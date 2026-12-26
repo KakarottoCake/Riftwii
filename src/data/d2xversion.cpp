@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/d2xversion.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cctype>
-#include <cstring>
+#include <string_view>
 
 namespace riftwii {
 namespace {
@@ -17,12 +18,8 @@ std::string field(const std::uint8_t* p) {
     return out;
 }
 
-bool starts_with(const std::string& text, const char* prefix) {
-    const std::size_t n = std::strlen(prefix);
-    if (text.size() < n) return false;
-    for (std::size_t i = 0; i < n; ++i)
-        if (std::tolower(static_cast<unsigned char>(text[i])) != prefix[i]) return false;
-    return true;
+bool starts_with(std::string_view text, std::string_view prefix) {
+    return same_no_case(text.substr(0, prefix.size()), prefix);
 }
 
 // The number after a prefix ("beta3" -> 3), -1 when there is none.

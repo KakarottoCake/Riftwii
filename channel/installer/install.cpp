@@ -15,6 +15,8 @@
 
 #include <bearssl.h>
 
+#include "riftwii/byteorder.hpp"
+
 #include "riftwii_channel_info.h"
 #include "riftwii_channel_vwii_bin.h"
 #include "riftwii_channel_wii_bin.h"
@@ -48,15 +50,6 @@ constexpr u32 kCommonKeyHandle = 4;  // IOS's handle for the console's common ke
 // it encrypted with the console's common key, which only ES applies.
 constexpr u8 kTitleKey[16] = {'R', 'i', 'f', 't', 'W', 'i', 'i', ' ', 'c', 'h', 'a', 'n', 'n', 'e', 'l', '1'};
 
-u32 be32(const u8* p) { return (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | p[3]; }
-u64 be64(const u8* p) { return (u64(be32(p)) << 32) | be32(p + 4); }
-void put32(u8* p, u32 v) {
-    p[0] = u8(v >> 24);
-    p[1] = u8(v >> 16);
-    p[2] = u8(v >> 8);
-    p[3] = u8(v);
-}
-
 struct Part {
     const u8* data = nullptr;
     u32 size = 0;
@@ -74,17 +67,17 @@ bool parse(Package& out, std::string& error) {
     const bool vwii = installer::OnVWii();
     const u32 size = vwii ? riftwii_channel_vwii_bin_size : riftwii_channel_wii_bin_size;
     const u8* p = vwii ? riftwii_channel_vwii_bin : riftwii_channel_wii_bin;
-    const u32 parts = size >= 0x20 ? be32(p + 0x14) : 0;
-    if (size < 0x20 + 8 * kMaxParts || be32(p) != kPackageMagic || be32(p + 4) != kPackageFormat ||
+    const u32 parts = size >= 0x20 ? riftwii::be32(p + 0x14) : 0;
+    if (size < 0x20 + 8 * kMaxParts || riftwii::be32(p) != kPackageMagic || riftwii::be32(p + 4) != kPackageFormat ||
         parts < 3 || parts > kMaxParts) {
         error = "the channel package in this installer is damaged";
         return false;
     }
-    out.title = be64(p + 8);
-    out.version = be32(p + 0x10);
+    out.title = riftwii::be64(p + 8);
+    out.version = riftwii::be32(p + 0x10);
     out.contents = parts - 2;
     for (u32 i = 0; i < parts; ++i) {
-        const u32 at = be32(p + 0x18 + 8 * i), n = be32(p + 0x1C + 8 * i);
+        const u32 at = riftwii::be32(p + 0x18 + 8 * i), n = riftwii::be32(p + 0x1C + 8 * i);
         if (at > size || n > size - at) {
             error = "the channel package in this installer is damaged";
             return false;
@@ -118,7 +111,7 @@ Buffer aligned_copy(const u8* data, u32 size) {
 void fakesign(u8* blob, u32 size, u32 counter_at) {
     std::memset(blob + 4, 0, 0x100);
     for (u32 n = 0;; ++n) {
-        put32(blob + counter_at, n);
+        riftwii::put_be32(blob + counter_at, n);
         br_sha1_context sha;
         br_sha1_init(&sha);
         br_sha1_update(&sha, blob + kSignedFrom, size - kSignedFrom);
@@ -270,11 +263,8 @@ bool remove_title(u64 title, std::string& error) {
 
 }  // namespace
 
-// The channel as it was up to version 5 (00010001-RFTW, 4:3 on a vWii)
-// counts too, as one to update.
 bool Installed(unsigned& version) {
-    if (installed_as(RIFTWII_CHANNEL_TITLE, version)) return true;
-    return installed_as(RIFTWII_CHANNEL_OLD_TITLE, version);
+    return installed_as(RIFTWII_CHANNEL_TITLE, version);
 }
 
 bool Install(std::string& error) {
@@ -292,9 +282,8 @@ bool Install(std::string& error) {
         ok = tmd && ticket;
         if (!ok) error = "out of memory";
     }
-    // A failed first install must not leave its ticket: the channel would
-    // then look installed (a ticket and no TMD). A failed update keeps the
-    // ticket, which the channel already on the Wii still needs.
+    // Clean up a failed first install, but keep the ticket on a failed
+    // update because the installed channel still needs it.
     unsigned version_before = 0;
     const bool had_title = ok && installed_as(pkg.title, version_before);
     bool ticket_added = false;
@@ -326,12 +315,6 @@ bool Install(std::string& error) {
             }
         }
     }
-    unsigned old_version = 0;
-    if (ok && installed_as(RIFTWII_CHANNEL_OLD_TITLE, old_version)) {
-        std::string why;
-        if (remove_title(RIFTWII_CHANNEL_OLD_TITLE, why)) Log("Removed the old channel (00010001-RFTW, version %u)\n", old_version);
-        else Log("Could not remove the old channel: %s\n", why.c_str());
-    }
     if (!ok && ticket_added && !had_title) {
         std::string why;
         if (delete_tickets(pkg.title, why)) Log("Removed the ticket of the failed install\n");
@@ -344,7 +327,7 @@ bool Install(std::string& error) {
 
 bool Remove(std::string& error) {
     Log("Removing the channel\n");
-    const bool ok = remove_title(RIFTWII_CHANNEL_TITLE, error) && remove_title(RIFTWII_CHANNEL_OLD_TITLE, error);
+    const bool ok = remove_title(RIFTWII_CHANNEL_TITLE, error);
     if (ok) Log("Removed\n");
     else Log("Removal failed: %s\n", error.c_str());
     return ok;

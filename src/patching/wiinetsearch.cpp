@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wiinetsearch.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/osrestart.hpp"
 #include "riftwii/symsearch.hpp"
@@ -16,17 +17,24 @@ namespace {
 
 bool read_u32(const CodeRange& r, std::size_t off, std::uint32_t& out) {
     if (off + 4 > r.size) return false;
-    const std::uint8_t* p = r.bytes + off;
-    out = (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
-          (static_cast<std::uint32_t>(p[2]) << 8) | static_cast<std::uint32_t>(p[3]);
+    out = be32(r.bytes + off);
     return true;
 }
 
+// Read relative to the matched code, never across a range boundary. For
+// overlapping ranges the last successful read wins, as in the movie scans.
+std::uint32_t word_from(const std::vector<CodeRange>& text, std::uint32_t base, std::uint32_t offset) {
+    std::uint32_t word = 0;
+    for (const CodeRange& range : text) {
+        if (base >= range.address && base - range.address < range.size)
+            read_u32(range, base - range.address + offset, word);
+    }
+    return word;
+}
+
 bool decode_bl(std::uint32_t insn, std::uint32_t at, std::uint32_t& target) {
-    if ((insn & 0xFC000003u) != 0x48000001u) return false;
-    std::int32_t delta = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
-    if (delta & 0x02000000) delta -= 0x04000000;
-    target = at + static_cast<std::uint32_t>(delta);
+    if (!codescan::is_call(insn)) return false;
+    target = codescan::branch_target(insn, at);
     return true;
 }
 
@@ -264,8 +272,6 @@ bool is_li_one(std::uint32_t insn) {
     return (insn & 0xFFFFu) == 1u;
 }
 
-bool is_bl(std::uint32_t insn) { return (insn & 0xFC000003u) == 0x48000001u; }
-
 std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
     // BOOL SCFindByteArrayItem(void* dst, u32 len, SCItemID id) in the
     // Revolution SDK: it saves the three arguments, looks the item id up in
@@ -366,7 +372,7 @@ std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
                 std::size_t call_at = 0;
                 bool saw_call = false;
                 for (std::size_t j = pi + 1; j <= pi + 3 && j < words; ++j) {
-                    if (is_bl(word(j))) {
+                    if (codescan::is_call(word(j))) {
                         call_at = j;
                         saw_call = true;
                         break;
@@ -407,7 +413,7 @@ std::uint32_t find_sc_find_byte_array(const std::vector<CodeRange>& text) {
                                 if (dm == 5u && sm == len_reg) saw_len = true;
                                 continue;
                             }
-                            if (is_bl(x)) {
+                            if (codescan::is_call(x)) {
                                 if (saw_dst && saw_len) {
                                     for (std::size_t k = 1; k <= 2u && j + k < end; ++k) {
                                         if (is_li_one(word(j + k))) copied = true;
@@ -932,13 +938,8 @@ std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
         std::uint32_t word = 0;
         for (std::uint32_t at = 0; read_u32(r, at, word); at += 4) {
             std::uint32_t call = 0, target = 0;
-            std::size_t n = 0;
-            for (; n < sizeof(shape) / sizeof(shape[0]); ++n) {
-                const std::uint32_t offset = at + static_cast<std::uint32_t>(n * 4);
-                if (!read_u32(r, offset, word) || (word & shape[n].mask) != (shape[n].value & shape[n].mask)) break;
-                if (n == kCall) call = word;
-            }
-            if (n != sizeof(shape) / sizeof(shape[0])) continue;
+            if (!matches_shape(r, at, shape, sizeof(shape) / sizeof(shape[0]))) continue;
+            if (!read_u32(r, at + kCall * 4, call)) return 0;
             if (!decode_bl(call, r.address + at + static_cast<std::uint32_t>(kCall * 4), target)) return 0;
             if (found != 0 && found != target) return 0;
             found = target;
@@ -953,10 +954,7 @@ std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
     if (found == 0) return 0;
     for (const CodeRange& r : text) {
         if (found < r.address || found - r.address >= r.size) continue;
-        for (std::uint32_t n = 0; n < 3; ++n) {
-            std::uint32_t word = 0;
-            if (!read_u32(r, found - r.address + n * 4, word) || (word & start[n].mask) != start[n].value) return 0;
-        }
+        if (!matches_shape(r, found - r.address, start, sizeof(start) / sizeof(start[0]))) return 0;
         return found + 12;
     }
     return 0;
@@ -1021,14 +1019,10 @@ bool find_preview_player(const std::vector<CodeRange>& text, std::uint32_t wait_
     // Before the picture it goes round until the picture's size, then the
     // picture, has been read.
     const std::uint32_t size = count - 0x84u, picture = count - 0x4Cu, look = size - 0x1Cu;
-    std::uint32_t size_word = 0, picture_word = 0, yield_word = 0, yield = 0;
-    for (const CodeRange& r : text) {
-        if (look >= r.address && look - r.address < r.size) {
-            read_u32(r, size - r.address, size_word);
-            read_u32(r, picture - r.address, picture_word);
-        }
-        if (read >= r.address && read - r.address < r.size) read_u32(r, read - r.address + 12, yield_word);
-    }
+    const std::uint32_t size_word = word_from(text, look, size - look);
+    const std::uint32_t picture_word = word_from(text, look, picture - look);
+    const std::uint32_t yield_word = word_from(text, read, 12);
+    std::uint32_t yield = 0;
     if (size_word != 0x4181FFE4u || picture_word != 0x4181FFD0u || !decode_bl(yield_word, read + 12, yield)) return false;
     constexpr std::uint32_t kBgt = 0x41810000u, kNothing = 0x60000000u;
     const std::uint32_t sleep = count + 12;
@@ -1109,35 +1103,24 @@ MoviePlayer find_movie_player(const std::vector<CodeRange>& text) {
     const std::uint32_t clear = find_one_shape(text, start, sizeof(start) / sizeof(start[0]));
     const std::uint32_t loop = find_one_shape(text, decode, sizeof(decode) / sizeof(decode[0]));
     if (at == 0 || clear == 0 || loop == 0) return out;
-    std::uint32_t not_yet = 0, store = 0, high = 0, low = 0;
+    const std::uint32_t high = word_from(text, at, 0);
+    const std::uint32_t low = word_from(text, at, 4);
+    const std::uint32_t not_yet = word_from(text, at, 36);
+    const std::uint32_t store = word_from(text, clear, 16);
     unsigned uses = 0, waits = 0;
-    for (const CodeRange& r : text) {
-        if (at >= r.address && at - r.address < r.size) {
-            read_u32(r, at - r.address, high);
-            read_u32(r, at - r.address + 4, low);
-        }
-        if (at >= r.address && at - r.address < r.size) read_u32(r, at - r.address + 36, not_yet);
-        if (clear >= r.address && clear - r.address < r.size) read_u32(r, clear - r.address + 16, store);
-    }
     const std::uint32_t offset = store & 0xFFFFu;
     for (const CodeRange& r : text) {
         std::uint32_t word = 0;
         for (std::uint32_t i = 0; read_u32(r, i, word); i += 4) {
             uses += (word & 0x001FFFFFu) == (0x000D0000u | offset);
-            std::size_t n = 0;
-            while (n < sizeof(wait) / sizeof(wait[0]) && read_u32(r, i + static_cast<std::uint32_t>(n * 4), word) &&
-                   (word & wait[n].mask) == wait[n].value)
-                ++n;
-            if (n != sizeof(wait) / sizeof(wait[0])) continue;
+            if (!matches_shape(r, i, wait, sizeof(wait) / sizeof(wait[0]))) continue;
             if (waits < 2) out.yields[waits] = r.address + i + 8;
             ++waits;
         }
     }
     if (uses != 1 || waits != 2) return out;
-    std::uint32_t wait_word = 0, wait_retrace = 0;
-    for (const CodeRange& r : text) {
-        if (loop >= r.address && loop - r.address < r.size) read_u32(r, loop - r.address + 44, wait_word);
-    }
+    const std::uint32_t wait_word = word_from(text, loop, 44);
+    std::uint32_t wait_retrace = 0;
     if (!decode_bl(wait_word, loop + 44, wait_retrace) || !find_preview_player(text, wait_retrace, out.preview)) return out;
     // All 121 movies of Mario Party 8 have 24.976 pictures a second: 5 in 12
     // retraces of a 60 Hz picture. The word counts down from picture to

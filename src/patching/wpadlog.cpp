@@ -8,14 +8,11 @@
 #include <cstring>
 
 #include "rtwlog.h"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/hidconfig.hpp"
 
 namespace riftwii {
 namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 // The compiler's empty varargs function, word for word.
 constexpr std::uint32_t kPrintStub[] = {
@@ -99,10 +96,9 @@ std::vector<bool> address_bytes(const std::string& format, const std::vector<Con
 // One integer argument as its conversion asks.
 std::string integer_text(const Conversion& c, std::uint32_t value) {
     char buffer[48];
-    std::string spec = c.spec;
     // printf's length letters ("l", "h") mean nothing for a 32-bit word.
     std::string flags;
-    for (char ch : spec) {
+    for (char ch : c.spec) {
         if (ch != 'l' && ch != 'h' && ch != 'L' && ch != 'z') flags += ch;
     }
     const std::string pattern = "%" + flags;
@@ -242,10 +238,7 @@ void put_word(const std::vector<CodeSpan>& spans, std::uint32_t address, std::ui
     const CodeSpan* s = span_at(spans, address);
     if (s == nullptr) return;
     std::uint8_t* p = s->bytes + (address - s->address);
-    p[0] = static_cast<std::uint8_t>(word >> 24);
-    p[1] = static_cast<std::uint8_t>(word >> 16);
-    p[2] = static_cast<std::uint8_t>(word >> 8);
-    p[3] = static_cast<std::uint8_t>(word);
+    put_be32(p, word);
 }
 
 unsigned rd(std::uint32_t word) { return (word >> 21) & 31; }
@@ -330,9 +323,6 @@ void apply_wpad_probe(const std::vector<CodeSpan>& spans, const WpadProbePatch& 
 }
 
 namespace {
-
-std::uint32_t be16(const std::uint8_t* p) { return (std::uint32_t(p[0]) << 8) | p[1]; }
-std::uint32_t le16(const std::uint8_t* p) { return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8); }
 
 // The Bluetooth core specification's names, for the events and commands
 // a game's stack uses.
@@ -500,7 +490,8 @@ std::vector<Hide> hci_hidden(bool command, const std::uint8_t* data, std::size_t
         } else if (code == 0x0C11) {
             pairs();
         } else if (code == 0x0405 || code == 0x0409 || code == 0x040A || code == 0x040C || code == 0x040E ||
-                   code == 0x0419 || code == 0x0C0D || code == 0x0C12) {
+                   code == 0x0408 || code == 0x0419 || code == 0x041A || code == 0x080B || code == 0x0C0D ||
+                   code == 0x0C12) {
             hide_address(hide, p);
         }
         return hide;
@@ -514,9 +505,17 @@ std::vector<Hide> hci_hidden(bool command, const std::uint8_t* data, std::size_t
         hide_address(hide, p + 3);
     } else if (code == 0x07 || code == 0x12) {
         hide_address(hide, p + 1);
-    } else if (code == 0x04 || code == 0x16 || code == 0x17) {
+    } else if (code == 0x04 || code == 0x16 || code == 0x17 || code == 0x20) {
         hide_address(hide, p);
-    } else if (code == 0x02) {
+    } else if (code == 0x0E && n >= p + 3) {
+        // Command Complete: a packet count, the command, its status, then
+        // for these the address the command was about (0x1009: the Wii's).
+        const unsigned command_code = le16(data + p + 1);
+        if (command_code == 0x1009 || command_code == 0x0408 || command_code == 0x040B || command_code == 0x040C ||
+            command_code == 0x040D || command_code == 0x040E || command_code == 0x041A) {
+            hide_address(hide, p + 4);
+        }
+    } else if (code == 0x02 || code == 0x22) {
         hide_secret(hide, p);  // inquiry results: addresses of anything nearby
     }
     return hide;
@@ -604,10 +603,6 @@ std::string bt_line(const std::uint8_t* e) {
     }
     return line;
 }
-
-}  // namespace
-
-namespace {
 
 // 256 bytes that hold every value once. Random data shows a repeat within
 // a few dozen bytes, so most places are turned down at once.
@@ -778,16 +773,15 @@ bool describe_wpad_log(const std::uint8_t* bytes, std::size_t size, std::string&
         text += "\n";
     };
 
-    // The first messages, then (when there were more than fit) the last ones.
-    const std::uint32_t first = total < RTWLOG_FIRST ? total : RTWLOG_FIRST;
-    for (std::uint32_t n = 0; n < first; ++n) write_message(n);
-    if (total > RTWLOG_FIRST) {
-        const std::uint32_t last_start = total - RTWLOG_LAST > RTWLOG_FIRST ? total - RTWLOG_LAST : RTWLOG_FIRST;
-        if (last_start > RTWLOG_FIRST) {
-            text += "... " + std::to_string(last_start - RTWLOG_FIRST) + " message(s) not kept ...\n";
-        }
-        for (std::uint32_t n = last_start; n < total; ++n) write_message(n);
-    }
+    const auto write_kept = [&](std::uint32_t count, std::uint32_t first, std::uint32_t last,
+                                const char* noun, const auto& write) {
+        for (std::uint32_t index = 0; index < count && index < first; ++index) write(index);
+        if (count <= first) return;
+        const std::uint32_t tail = count - first > last ? count - last : first;
+        if (tail > first) text += "... " + std::to_string(tail - first) + " " + noun + "(s) not kept ...\n";
+        for (std::uint32_t index = tail; index < count; ++index) write(index);
+    };
+    write_kept(total, RTWLOG_FIRST, RTWLOG_LAST, "message", write_message);
     if (!traced || pro_word(1) == 0) return true;
 
     // The Bluetooth trace, on the messages' clock.
@@ -809,16 +803,7 @@ bool describe_wpad_log(const std::uint8_t* bytes, std::size_t size, std::string&
         text += bt_line(e);
         text += "\n";
     };
-    const std::uint32_t first_bt = bt_total < RTWLOG_BT_FIRST ? bt_total : RTWLOG_BT_FIRST;
-    for (std::uint32_t n = 0; n < first_bt; ++n) write_packet(n);
-    if (bt_total > RTWLOG_BT_FIRST) {
-        const std::uint32_t last_start =
-            bt_total - RTWLOG_BT_LAST > RTWLOG_BT_FIRST ? bt_total - RTWLOG_BT_LAST : RTWLOG_BT_FIRST;
-        if (last_start > RTWLOG_BT_FIRST) {
-            text += "... " + std::to_string(last_start - RTWLOG_BT_FIRST) + " packet(s) not kept ...\n";
-        }
-        for (std::uint32_t n = last_start; n < bt_total; ++n) write_packet(n);
-    }
+    write_kept(bt_total, RTWLOG_BT_FIRST, RTWLOG_BT_LAST, "packet", write_packet);
     return true;
 }
 

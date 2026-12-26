@@ -23,8 +23,4 @@ std::size_t parse_po(const std::string& text, Translations& out);
 // Replaces {1}, {2}... in `text` with `args` (missing ones stay as they are).
 std::string fill_placeholders(const std::string& text, const std::vector<std::string>& args);
 
-// Decodes UTF-8 into code points. A byte that does not start a valid
-// sequence is taken as Latin-1, so older text files still show.
-std::vector<char32_t> decode_utf8(const std::string& text);
-
 }  // namespace riftwii

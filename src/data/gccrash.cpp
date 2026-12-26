@@ -162,21 +162,23 @@ std::string bt_stage_name(std::uint32_t stage) {
     }
 }
 
-}  // namespace
-
-bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& text) {
+const std::uint8_t* newest_record(const std::vector<std::uint8_t>& trace, bool fatal_only) {
     const std::uint8_t* newest = nullptr;
-    std::uint32_t newest_seq = 0;
     for (std::size_t at = 0; at + kRecordBytes <= trace.size(); at += kRecordBytes) {
         const std::uint8_t* record = trace.data() + at;
         if (word(record, GC_TR_MAGIC) != GC_TRACE_MAGIC) continue;
-        const std::uint32_t seq = word(record, GC_TR_SEQ);
-        if (newest == nullptr || seq > newest_seq) {
-            newest = record;
-            newest_seq = seq;
-        }
+        if (fatal_only && word(record, GC_TR_WHERE) != GC_TRACE_FATAL) continue;
+        if (!newest || word(record, GC_TR_SEQ) > word(newest, GC_TR_SEQ)) newest = record;
     }
+    return newest;
+}
+
+}  // namespace
+
+bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& text) {
+    const std::uint8_t* newest = newest_record(trace, false);
     if (newest == nullptr) return false;
+    const std::uint32_t newest_seq = word(newest, GC_TR_SEQ);
     const std::uint32_t progress = word(newest, GC_TR_BT_PROGRESS);
     const std::uint32_t keys = word(newest, GC_TR_BT_KEYS);
     const std::uint32_t link = word(newest, GC_TR_BT_LINK);
@@ -203,10 +205,9 @@ bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& te
         problems += problem.name;
     }
     if (!problems.empty()) text += "On the way: " + problems + ".\n";
-    if (progress & GC_BT_SEEN_PRO)
+    if (progress & GC_BT_SEEN_PRO) {
         text += "A Wii U Pro Controller connected (extension ID 01 20) and played with the Classic Controller's "
                 "controls.\n";
-    if (progress & GC_BT_SEEN_PRO) {
         // The raw 12-bit range each stick axis reached, to size GC_PRO_STICK_REACH.
         static const char* const kAxes[4] = {"left X", "right X", "left Y", "right Y"};
         text += "Pro Controller stick range (raw, lowest-highest):";
@@ -234,17 +235,7 @@ bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& te
 }
 
 bool describe_gc_crash(const std::vector<std::uint8_t>& trace, const std::string& game_id, std::string& text) {
-    const std::uint8_t* crash = nullptr;
-    std::uint32_t newest = 0;
-    for (std::size_t at = 0; at + kRecordBytes <= trace.size(); at += kRecordBytes) {
-        const std::uint8_t* record = trace.data() + at;
-        if (word(record, GC_TR_MAGIC) != GC_TRACE_MAGIC || word(record, GC_TR_WHERE) != GC_TRACE_FATAL) continue;
-        const std::uint32_t seq = word(record, GC_TR_SEQ);
-        if (crash == nullptr || seq > newest) {
-            crash = record;
-            newest = seq;
-        }
-    }
+    const std::uint8_t* crash = newest_record(trace, true);
     if (crash == nullptr) return false;
     text = "GameCube game " + (game_id.empty() ? std::string("(unknown)") : game_id) + " crashed: " +
            exception_name(word(crash, GC_TR_EXCEPTION)) + "\n";

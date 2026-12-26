@@ -112,6 +112,8 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, const 
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, bool (*stop)() = nullptr);
 // Whether the image at `path` is an RVZ (by its name, as the scan lists it).
 bool GcImageIsRvz(const std::string& path);
+// A disc or patch header of at least 0x60 bytes. An unsafe ID leaves the game unchanged.
+bool DecodeGcImageHeader(const std::uint8_t* head, ImageGame& game);
 // The ID, revision, disc number and title in the header of the GameCube
 // image at `path` (sd:/ or usb:/), into `game`, and for an RVZ whether it
 // plays. False when it cannot be read or is not a GameCube image.
@@ -127,8 +129,8 @@ GcConsoleSettings GcConsoleNow();
 
 // Starts the game (prepared from its patch first, when it is one) with
 // the packs, in order, each with the choices picked over its defaults
-// (none: the game as it is). Packs with memory, savegame or shift patches
-// stop the launch. Returns only on failure.
+// (none: the game as it is). Savegame patches stop the launch.
+// Returns only on failure.
 bool LaunchGcGame(const GcImage& image, const std::vector<PackageChoices>& packages, std::string& error);
 
 }  // namespace riftwii::wii

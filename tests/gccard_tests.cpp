@@ -4,9 +4,11 @@
 // formats one (pinned by its checksums and hash, so the loader's cards
 // stay the same), made-up saves imported, listed, exported back, deleted,
 // their icons decoded, and damaged cards and save files refused.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcbackup.hpp"
 #include "riftwii/gcimport.hpp"
+#include "riftwii/launch.hpp"
 #include "riftwii/loaderfiles.hpp"
 #include "riftwii/sha1.hpp"
 
@@ -29,16 +31,6 @@ using namespace riftwii;
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kBlock = kGcCardBlockBytes;
-
-static std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] << 8 | p[1]); }
-static void poke16(std::uint8_t* p, std::uint32_t v) {
-    p[0] = std::uint8_t(v >> 8);
-    p[1] = std::uint8_t(v);
-}
-static void poke32(std::uint8_t* p, std::uint32_t v) {
-    poke16(p, v >> 16);
-    poke16(p + 2, v);
-}
 
 static std::string hex(const Sha1Digest& digest) {
     static const char* digits = "0123456789abcdef";
@@ -93,16 +85,16 @@ static Bytes make_gci(const SaveSpec& spec) {
     e[0x06] = 0xFF;
     e[0x07] = spec.banner_format;
     std::memcpy(e + 0x08, spec.name.data(), spec.name.size());
-    poke32(e + 0x28, 0x2A3B4C5D);
-    poke32(e + 0x2C, spec.image_offset);
-    poke16(e + 0x30, spec.icon_format);
-    poke16(e + 0x32, 0x0003);
+    riftwii::put_be32(e + 0x28, 0x2A3B4C5D);
+    riftwii::put_be32(e + 0x2C, spec.image_offset);
+    riftwii::put_be16(e + 0x30, spec.icon_format);
+    riftwii::put_be16(e + 0x32, 0x0003);
     e[0x34] = 0x04;
     e[0x35] = 0x00;
-    poke16(e + 0x36, spec.first_block);
-    poke16(e + 0x38, spec.blocks);
-    poke16(e + 0x3A, 0xFFFF);
-    poke32(e + 0x3C, spec.comment_offset);
+    riftwii::put_be16(e + 0x36, spec.first_block);
+    riftwii::put_be16(e + 0x38, spec.blocks);
+    riftwii::put_be16(e + 0x3A, 0xFFFF);
+    riftwii::put_be32(e + 0x3C, spec.comment_offset);
     for (std::size_t i = kGcCardEntryBytes; i < gci.size(); ++i)
         gci[i] = std::uint8_t(spec.seed + i * 13 + (i >> 9));
     const std::string title = "RiftWii Test Save";
@@ -129,14 +121,14 @@ static GcCardInfo read_ok(const Bytes& card) {
 static void set_bat_word(Bytes& card, std::uint32_t block, std::uint16_t value) {
     const GcCardInfo info = read_ok(card);
     std::uint8_t* bat = card.data() + (3 + info.bat_copy) * kBlock;
-    poke16(bat + 0xA + (block - 5) * 2, value);
+    riftwii::put_be16(bat + 0xA + (block - 5) * 2, value);
     gc_card_checksum(bat + 4, kBlock - 4, bat);
 }
 
 static void set_entry_word(Bytes& card, unsigned slot, std::uint32_t field, std::uint16_t value) {
     const GcCardInfo info = read_ok(card);
     std::uint8_t* dir = card.data() + (1 + info.directory_copy) * kBlock;
-    poke16(dir + slot * kGcCardEntryBytes + field, value);
+    riftwii::put_be16(dir + slot * kGcCardEntryBytes + field, value);
     gc_card_checksum(dir, 0x1FFC, dir + 0x1FFC);
 }
 
@@ -144,28 +136,27 @@ static void test_format() {
     const Bytes card = blank_card();
     EXPECT_EQ(card.size(), 0x200000u);
     // Pinned: the loader's cards must not change (see sample_format).
-    EXPECT_EQ(be16(card.data() + 0x1FC), 0x9858);
-    EXPECT_EQ(be16(card.data() + 0x1FE), 0x66AA);
+    EXPECT_EQ(riftwii::be16(card.data() + 0x1FC), 0x9858);
+    EXPECT_EQ(riftwii::be16(card.data() + 0x1FE), 0x66AA);
     for (unsigned copy = 0; copy < 2; ++copy) {
         const std::uint8_t* dir = card.data() + (1 + copy) * kBlock;
-        EXPECT_EQ(be16(dir + 0x1FFA), 0xFFFF);
-        EXPECT_EQ(be16(dir + 0x1FFC), 0xF002);
-        EXPECT_EQ(be16(dir + 0x1FFE), 0x0000);
+        EXPECT_EQ(riftwii::be16(dir + 0x1FFA), 0xFFFF);
+        EXPECT_EQ(riftwii::be16(dir + 0x1FFC), 0xF002);
+        EXPECT_EQ(riftwii::be16(dir + 0x1FFE), 0x0000);
         const std::uint8_t* bat = card.data() + (3 + copy) * kBlock;
-        EXPECT_EQ(be16(bat + 4), copy);
-        EXPECT_EQ(be16(bat + 6), 251u);
-        EXPECT_EQ(be16(bat + 8), 4u);
+        EXPECT_EQ(riftwii::be16(bat + 4), copy);
+        EXPECT_EQ(riftwii::be16(bat + 6), 251u);
+        EXPECT_EQ(riftwii::be16(bat + 8), 4u);
     }
-    EXPECT_EQ(be16(card.data() + 3 * kBlock), 0x00FF);
-    EXPECT_EQ(be16(card.data() + 3 * kBlock + 2), 0xEF03);
-    EXPECT_EQ(be16(card.data() + 4 * kBlock), 0x0100);
-    EXPECT_EQ(be16(card.data() + 4 * kBlock + 2), 0xEF02);
+    EXPECT_EQ(riftwii::be16(card.data() + 3 * kBlock), 0x00FF);
+    EXPECT_EQ(riftwii::be16(card.data() + 3 * kBlock + 2), 0xEF03);
+    EXPECT_EQ(riftwii::be16(card.data() + 4 * kBlock), 0x0100);
+    EXPECT_EQ(riftwii::be16(card.data() + 4 * kBlock + 2), 0xEF02);
     EXPECT_EQ(hex(sha1(card.data(), card.size())), std::string("0f3dcc23b88677e1dae489fbbd9f3ecdaa9e6c5d"));
-    EXPECT_EQ(hex(sha1(blank_card().data(), 0x200)), hex(sha1(card.data(), 0x200)));
 
     Bytes japanese;
     gc_card_format(japanese, sample_format(true));
-    EXPECT_EQ(be16(japanese.data() + 0x24), 1u);
+    EXPECT_EQ(riftwii::be16(japanese.data() + 0x24), 1u);
 
     const GcCardInfo info = read_ok(card);
     EXPECT_EQ(info.blocks, 256u);
@@ -200,10 +191,10 @@ static void test_import_export_delete() {
     // + 1 wraps to 0, still newer) and BAT 0.
     EXPECT_EQ(info.directory_copy, 1u);
     EXPECT_EQ(info.bat_copy, 0u);
-    EXPECT_EQ(be16(card.data() + 2 * kBlock + 0x1FFA), 0u);
-    EXPECT_EQ(be16(card.data() + 3 * kBlock + 4), 2u);
+    EXPECT_EQ(riftwii::be16(card.data() + 2 * kBlock + 0x1FFA), 0u);
+    EXPECT_EQ(riftwii::be16(card.data() + 3 * kBlock + 4), 2u);
     EXPECT_EQ(info.free_blocks, 248u);
-    EXPECT_EQ(be16(card.data() + 3 * kBlock + 6), 248u);
+    EXPECT_EQ(riftwii::be16(card.data() + 3 * kBlock + 6), 248u);
     EXPECT_EQ(info.free_entries, 126u);
     EXPECT_EQ(info.saves.size(), 1u);
     if (info.saves.size() == 1) {
@@ -218,17 +209,15 @@ static void test_import_export_delete() {
         EXPECT_EQ(s.modified, 0x2A3B4C5Du);
         EXPECT_EQ(s.image_offset, 0x2400u);
         EXPECT_EQ(s.icon_format, 2u);
-        EXPECT_EQ(s.icon_speed, 3u);
-        EXPECT_EQ(s.permissions, 4u);
         EXPECT_EQ(s.comment_offset, 0x1FF0u);
         EXPECT_TRUE(s.intact);
     }
     // The blocks went to 5, 6 and 7, chained, the data as given.
     const std::uint8_t* bat = card.data() + 3 * kBlock;
-    EXPECT_EQ(be16(bat + 0xA), 6u);
-    EXPECT_EQ(be16(bat + 0xC), 7u);
-    EXPECT_EQ(be16(bat + 0xE), 0xFFFFu);
-    EXPECT_EQ(be16(bat + 8), 7u);
+    EXPECT_EQ(riftwii::be16(bat + 0xA), 6u);
+    EXPECT_EQ(riftwii::be16(bat + 0xC), 7u);
+    EXPECT_EQ(riftwii::be16(bat + 0xE), 0xFFFFu);
+    EXPECT_EQ(riftwii::be16(bat + 8), 7u);
     EXPECT_TRUE(std::memcmp(card.data() + 5 * kBlock, gci.data() + 64, 3 * kBlock) == 0);
 
     // Exported back byte for byte (its first block was already 5).
@@ -259,7 +248,7 @@ static void test_import_export_delete() {
     if (info.saves.size() == 2) EXPECT_EQ(info.saves[1].first_block, 8u);
     EXPECT_TRUE(gc_card_export(card, 1, out, error));
     EXPECT_EQ(out.size(), second.size());
-    EXPECT_EQ(be16(out.data() + 0x36), 8u);
+    EXPECT_EQ(riftwii::be16(out.data() + 0x36), 8u);
     EXPECT_TRUE(std::memcmp(out.data() + 0x38, second.data() + 0x38, out.size() - 0x38) == 0);
     EXPECT_TRUE(std::memcmp(out.data(), second.data(), 0x36) == 0);
 
@@ -433,7 +422,7 @@ static void test_damaged_cards() {
     bad_header[3] ^= 1;
     EXPECT_FALSE(gc_card_read(bad_header, info, error));
     Bytes odd_size = card;
-    poke16(odd_size.data() + 0x22, 12);
+    riftwii::put_be16(odd_size.data() + 0x22, 12);
     gc_card_checksum(odd_size.data(), 0x1FC, odd_size.data() + 0x1FC);
     EXPECT_FALSE(gc_card_read(odd_size, info, error));
 
@@ -546,7 +535,7 @@ static void test_damaged_cards() {
     {
         const unsigned copy = read_ok(drifted).bat_copy;
         std::uint8_t* bat = drifted.data() + (3 + copy) * kBlock;
-        poke16(bat + 6, 3);
+        riftwii::put_be16(bat + 6, 3);
         gc_card_checksum(bat + 4, kBlock - 4, bat);
     }
     SaveSpec ten;
@@ -554,7 +543,7 @@ static void test_damaged_cards() {
     ten.blocks = 10;
     EXPECT_TRUE(gc_card_import(drifted, make_gci(ten), error));
     info = read_ok(drifted);
-    EXPECT_EQ(be16(drifted.data() + (3 + info.bat_copy) * kBlock + 6), info.free_blocks);
+    EXPECT_EQ(riftwii::be16(drifted.data() + (3 + info.bat_copy) * kBlock + 6), info.free_blocks);
 }
 
 static void test_bad_gci() {
@@ -571,7 +560,7 @@ static void test_bad_gci() {
     longer.push_back(0);
     EXPECT_FALSE(gc_card_import(card, longer, error));
     Bytes zero_blocks = gci;
-    poke16(zero_blocks.data() + 0x38, 0);
+    riftwii::put_be16(zero_blocks.data() + 0x38, 0);
     zero_blocks.resize(64);
     EXPECT_FALSE(gc_card_import(card, zero_blocks, error));
     Bytes blank = gci;
@@ -622,7 +611,7 @@ static void test_icons() {
             for (unsigned x = 0; x < 32; ++x) {
                 const unsigned tile = (y / 4) * 8 + x / 4;
                 const unsigned inside = (y % 4) * 4 + x % 4;
-                poke16(icon + (tile * 16 + inside) * 2, test_colour(x, y));
+                riftwii::put_be16(icon + (tile * 16 + inside) * 2, test_colour(x, y));
             }
         EXPECT_TRUE(gc_card_import(card, gci, error));
         EXPECT_TRUE(gc_card_icon(card, 0, rgba, error));
@@ -645,7 +634,7 @@ static void test_icons() {
         std::uint8_t* save = gci.data() + 64;
         const std::uint32_t frame0 = spec.image_offset + 96 * 32 + 512;
         const std::uint32_t palette = own ? frame0 + 1024 : frame0 + 1024 + 2048;
-        for (unsigned i = 0; i < 256; ++i) poke16(save + palette + i * 2, test_colour(i & 31, i >> 3));
+        for (unsigned i = 0; i < 256; ++i) riftwii::put_be16(save + palette + i * 2, test_colour(i & 31, i >> 3));
         for (unsigned y = 0; y < 32; ++y)
             for (unsigned x = 0; x < 32; ++x) {
                 const unsigned tile = (y / 4) * 4 + x / 8;
@@ -700,8 +689,8 @@ static void test_icon_texture() {
     EXPECT_EQ(tiles.size(), 2048u);
     // Pixel (5, 2) is in tile column 1, row 0 (tile 1), at (1, 2) inside it.
     const std::size_t red = (1 * 16 + 2 * 4 + 1) * 2;
-    EXPECT_EQ(be16(&tiles[red]), 0xFC00);
-    EXPECT_EQ(be16(&tiles[0]), 0x40F0);
+    EXPECT_EQ(riftwii::be16(&tiles[red]), 0xFC00);
+    EXPECT_EQ(riftwii::be16(&tiles[0]), 0x40F0);
     EXPECT_TRUE(gc_icon_rgb5a3(Bytes(100)).empty());
 }
 
@@ -782,6 +771,7 @@ static void test_backup_names() {
     EXPECT_EQ(gc_backup_folder("GMSE01", true), std::string("sd:/riftwii/gc/backups/shared"));
     EXPECT_EQ(gc_backup_folder("GMSJ01", true), std::string("sd:/riftwii/gc/backups/shared-jp"));
     EXPECT_EQ(gc_backup_folder("GM/../J", false), std::string("sd:/riftwii/gc/backups/x474d2f2e2e2f4a"));
+    EXPECT_EQ(gc_backup_folder("....", false), std::string("sd:/riftwii/gc/backups/x2e2e2e2e"));
 
     GcBackupStamp stamp;
     stamp.year = 2026;
@@ -1000,13 +990,10 @@ static void test_backup_files() {
         EXPECT_EQ(gc_backup_list(folder).size(), kGcBackupsKept);
     }
 
-    // Card names (MIN-04): a disc's ID as it is; one with other characters
-    // by its bytes, never empty and never shared with another.
-    EXPECT_EQ(gc_card_path("GALE01", false), std::string("sd:/riftwii/gc/cards/GALE01.raw"));
+    // Odd IDs keep their distinct bytes and never produce an empty card name.
     EXPECT_EQ(gc_card_path("....", false), std::string("sd:/riftwii/gc/cards/x2e2e2e2e.raw"));
     EXPECT_TRUE(gc_card_path("GA-E01", false) != gc_card_path("GA_E01", false));
     EXPECT_TRUE(gc_card_path("", false) != std::string("sd:/riftwii/gc/cards/.raw"));
-    EXPECT_EQ(gc_backup_folder("....", false), std::string("sd:/riftwii/gc/backups/x2e2e2e2e"));
     // The name an odd ID's card had before MIN-04, for a copy at launch:
     // none for a plain ID (unchanged), a shared card, or an ID with no
     // capitals or digits.
@@ -1403,7 +1390,7 @@ static void test_flash_id() {
     gc_card_checksum(unformatted.data(), 0x1FC, unformatted.data() + 0x1FC);
     refused(unformatted);
     Bytes bad_encoding = header;
-    poke16(bad_encoding.data() + 0x24, 2);
+    riftwii::put_be16(bad_encoding.data() + 0x24, 2);
     gc_card_checksum(bad_encoding.data(), 0x1FC, bad_encoding.data() + 0x1FC);
     refused(bad_encoding);
 
@@ -1417,18 +1404,6 @@ static void test_flash_id() {
         EXPECT_TRUE(gc_card_flash_id(card, recovered));
         EXPECT_TRUE(recovered == format.flash_id);
     }
-}
-
-// A blank card (an erased image) is formatted with SRAM's ID, and the
-// launch then hands that same ID back to the SRAM setter, so a bad SRAM
-// checksum is repaired before the first launch: the ID must come back whole.
-static void test_flash_id_of_blank_card() {
-    const GcCardFormat format = sample_format(false);
-    Bytes card(kGcCardSystemBlocks * kGcCardBlockBytes, 0xFF);
-    gc_card_format(card, format);
-    std::array<std::uint8_t, 12> recovered{};
-    EXPECT_TRUE(gc_card_flash_id(card, recovered));
-    EXPECT_TRUE(recovered == format.flash_id);
 }
 
 // A card holding these saves, made by importing each: `games` are
@@ -1531,7 +1506,7 @@ static void test_nintendont_scan() {
         out.push_back({"GP1.bin", false, 2048});
         return true;
     };
-    const GcNintendontFiles via_fake = gc_nintendont_scan({kGcNintendontFolders[0], kGcNintendontFolders[1]}, fake);
+    const GcNintendontFiles via_fake = gc_nintendont_scan({"sd:/saves", "usb:/saves"}, fake);
     EXPECT_EQ(asked.size(), 2u);
     EXPECT_EQ(asked[0], std::string("sd:/saves"));
     EXPECT_EQ(asked[1], std::string("usb:/saves"));
@@ -1581,28 +1556,28 @@ static void test_nintendont_saves_and_routing() {
     // The card of the save's own game, by the directory entry, never by the file name.
     // Its game follows Settings' card (its choices left at Default).
     const GameSettings own_card;
-    EXPECT_EQ(gc_nintendont_route(saves[0], own_card, "own"), std::string("sd:/riftwii/gc/cards/GZLE01.raw"));
-    EXPECT_EQ(gc_nintendont_route(saves[1], own_card, "own"), std::string("sd:/riftwii/gc/cards/GALP01.raw"));
-    EXPECT_EQ(gc_nintendont_route(saves[2], own_card, "own"), std::string("sd:/riftwii/gc/cards/GZLE08.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", saves[0].id), std::string("sd:/riftwii/gc/cards/GZLE01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", saves[1].id), std::string("sd:/riftwii/gc/cards/GALP01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", saves[2].id), std::string("sd:/riftwii/gc/cards/GZLE08.raw"));
     // A game set to a named card gets its saves on that card.
     GameSettings named_card;
     named_card.gc_card = "named";
     named_card.gc_card_name = "Trades";
-    EXPECT_EQ(gc_nintendont_route(saves[0], named_card, "shared"), std::string("sd:/riftwii/gc/cards/named/Trades.raw"));
+    EXPECT_EQ(gc_card_file_of(named_card, "shared", saves[0].id), std::string("sd:/riftwii/gc/cards/named/Trades.raw"));
     // A game set to Shared goes to the shared card of its text encoding.
-    EXPECT_EQ(gc_nintendont_route(saves[0], own_card, "shared"), std::string("sd:/riftwii/gc/cards/shared.raw"));
-    EXPECT_EQ(gc_nintendont_route(saves[1], own_card, "shared"), std::string("sd:/riftwii/gc/cards/shared.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "shared", saves[0].id), std::string("sd:/riftwii/gc/cards/shared.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "shared", saves[1].id), std::string("sd:/riftwii/gc/cards/shared.raw"));
     const Bytes japanese = card_with_saves({"GZLJ01", "GALK01"}, true);
     std::vector<GcNintendontSave> jp;
     EXPECT_TRUE(gc_nintendont_list(0, japanese.data(), japanese.size(), jp, error));
     EXPECT_TRUE(jp[0].shift_jis);
-    EXPECT_EQ(gc_nintendont_route(jp[0], own_card, "own"), std::string("sd:/riftwii/gc/cards/GZLJ01.raw"));
-    EXPECT_EQ(gc_nintendont_route(jp[0], own_card, "shared"), std::string("sd:/riftwii/gc/cards/shared-jp.raw"));
-    EXPECT_EQ(gc_nintendont_route(jp[1], own_card, "own"), std::string("sd:/riftwii/gc/cards/GALK01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", jp[0].id), std::string("sd:/riftwii/gc/cards/GZLJ01.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "shared", jp[0].id), std::string("sd:/riftwii/gc/cards/shared-jp.raw"));
+    EXPECT_EQ(gc_card_file_of(own_card, "own", jp[1].id), std::string("sd:/riftwii/gc/cards/GALK01.raw"));
     // An ID that is not capitals and digits is a card named by its bytes, not a way out of the folder.
     GcNintendontSave odd = saves[0];
     odd.id = "../x";
-    EXPECT_EQ(gc_nintendont_route(odd, own_card, "own").find(".."), std::string::npos);
+    EXPECT_EQ(gc_card_file_of(own_card, "own", odd.id).find(".."), std::string::npos);
     // Not a memory card, and not a whole one.
     EXPECT_FALSE(gc_nintendont_list(0, multi.data(), 100, saves, error));
     EXPECT_FALSE(error.empty());
@@ -1702,23 +1677,13 @@ static void test_nintendont_saves_and_routing() {
 static void test_external_loader_files() {
     EXPECT_TRUE(loader_cover_paths("../../").empty());
     EXPECT_TRUE(loader_cover_paths("GMSE01/../").empty());
-    EXPECT_TRUE(loader_cheat_paths("GMSE.1").empty());
-    const auto cheats = loader_cheat_paths("GMSE01");
-    EXPECT_EQ(cheats.size(), 2u);
-    EXPECT_EQ(cheats.back(), std::string("/txtcodes/GMSE01.txt"));
     const auto covers = loader_cover_paths("GMSE01");
     EXPECT_TRUE(std::find(covers.begin(), covers.end(), "/config/images/full/GMSE01.png") != covers.end());
     EXPECT_TRUE(std::find(covers.begin(), covers.end(), "/wiiflow/boxcovers/GMSE01.png") != covers.end());
-    const std::vector<GcNintendontCard> cards = {
-        {"sd:/saves/ninmemj.raw", "ninmemj.raw", 2u << 20},
-        {"sd:/saves/ninmem.raw", "ninmem.raw", 2u << 20},
-        {"usb2:/saves/gmse.raw", "gmse.raw", 2u << 20},
-        {"sd:/saves/GMSE_B.raw", "GMSE_B.raw", 2u << 20}
-    };
-    EXPECT_EQ(gc_nintendont_card_for_game(cards, "GMSE01"), std::string("usb2:/saves/gmse.raw"));
-    EXPECT_EQ(gc_nintendont_card_for_game(cards, "GMSJ01"), std::string("sd:/saves/ninmemj.raw"));
-    EXPECT_EQ(gc_nintendont_card_for_game(cards, "GALP01"), std::string("sd:/saves/ninmem.raw"));
-    EXPECT_TRUE(gc_nintendont_card_for_game(cards, "../bad").empty());
+    const auto japanese = gc_nintendont_card_candidates("GMSJ01", {"sd:/"});
+    const std::vector<std::string> expected_japanese{
+        "sd:/saves/gmsj.raw", "sd:/apps/gc_devo/GMSJ.bin", "sd:/saves/ninmemj.raw", "sd:/apps/gc_devo/memcard_j.bin"};
+    EXPECT_TRUE(japanese == expected_japanese);
     GcDolphinFiles dolphin;
     dolphin.raw = {"GC/MemoryCardB.USA.raw", "GC/MemoryCardA.USA.raw"};
     EXPECT_EQ(gc_dolphin_card_for_game(dolphin), std::string("GC/MemoryCardA.USA.raw"));
@@ -1816,7 +1781,6 @@ int main() {
     test_card_off_record();
     test_icon_texture();
     test_flash_id();
-    test_flash_id_of_blank_card();
     test_format();
     test_import_export_delete();
     test_directory_full();

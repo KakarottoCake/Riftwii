@@ -28,12 +28,7 @@ extern "C" {
 #endif
 
 #define RTWLOG_MAGIC 0x5257574Cu   /* "RWWL" */
-/* 2: the Pro Controller probe's state; 3: the Bluetooth trace; 4: the
- * game's packet and the translator's both traced, two more counts; 5: half
- * the size (43 KB, from 82): every byte of it is MEM2 the game goes
- * without, and Newer Super Mario Bros. Wii from an RVZ ran out; 6: a Pro
- * Controller recognised late, its corrective mode request, and the game's
- * first reporting mode requests. */
+/* Keep this small: Newer Super Mario Bros. Wii ran out of MEM2 with a larger log. */
 #define RTWLOG_VERSION 6u
 /* rtwlog_file.probe: what the loader did to the Wii Remote library's
  * firmware probe (riftwii/wpadlog.hpp, settings.txt "wpad_probe"). */

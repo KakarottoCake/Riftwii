@@ -20,11 +20,6 @@
 // jelly.bin, which these keys open (docs/CTGPR.md).
 namespace riftwii {
 
-struct CtgpTables {
-    CtgpChunkIv efa_iv;
-    CtgpEfbKeyWords efb_key;
-};
-
 // blob.bin's AES-128 key: four CTGP-R instruction words (not a secret).
 std::array<std::uint8_t, 16> ctgp_blob_key();
 // blob.bin's and jelly.bin's chunk IV: words 0, 1 and 3 (word 2 is the chunk's

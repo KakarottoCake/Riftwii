@@ -36,10 +36,6 @@ std::string home_order_key(const std::string& place, const std::string& game_id,
 // ('#'), lines that are no game's name and a game named twice (its first
 // place kept) are skipped, and reading stops at kHomeOrderMaxGames.
 std::vector<std::string> parse_home_order(const std::string& text);
-// The first kHomeOrderMaxBytes of a larger file, as read: cut back to its
-// last whole line, so a name cut in two ("usb:RMCE0") is not read as
-// another game. Text that was read whole is kept as it is.
-std::string home_order_whole_lines(const std::string& head, bool cut);
 // The file, with a comment line first; at most kHomeOrderMaxGames games.
 std::string serialize_home_order(const std::vector<std::string>& order);
 

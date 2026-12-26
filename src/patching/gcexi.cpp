@@ -3,7 +3,6 @@
 #include "riftwii/gcexi.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <map>
 #include <string>
 
@@ -15,59 +14,16 @@ namespace {
 
 static_assert(kGcExiHooks == GC_EXI_HOOKS, "The EXI finder must match the runtime's hook table.");
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& range : text_) {
-            for (std::uint32_t offset = 0; offset + 4 <= range.size; offset += 4) {
-                const std::uint32_t address = range.address + offset;
-                f(address, at(address));
-            }
-        }
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
-
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if ((w & 0xFC000003) != 0x48000001) return 0;
-    std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (d & 0x02000000) d -= 0x04000000;
-    return at + d;
-}
+using codescan::Words;
+using codescan::bl_target;
 
 // Where any relative branch goes, linked or not, conditional or not (b, bl,
 // bc, bcl): a tail call reaches a function as surely as a call does. 0 for
 // anything else and for absolute branches.
-std::uint32_t any_branch_target(std::uint32_t at, std::uint32_t w) {
-    const unsigned op = w >> 26;
-    if ((w & 2) != 0) return 0;  // AA: an absolute address, not code reached from here
-    if (op == 18) {
-        std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFC);
-        if (d & 0x02000000) d -= 0x04000000;
-        return at + d;
-    }
-    if (op == 16) {
-        std::int32_t d = static_cast<std::int32_t>(w & 0xFFFC);
-        if (d & 0x8000) d -= 0x10000;
-        return at + d;
-    }
-    return 0;
+std::uint32_t any_branch_target(std::uint32_t at, std::uint32_t word) {
+    const unsigned op = codescan::opcode(word);
+    if ((word & 2) != 0 || (op != 16 && op != 18)) return 0;
+    return codescan::branch_target(word, at);
 }
 
 std::uint32_t function_start(const Words& code, std::uint32_t at) {
@@ -217,21 +173,13 @@ std::uint32_t next_function(const Words& code, std::uint32_t end) {
     return code.has(a) ? a : 0;
 }
 
-// Why a listed game's missing EXIProbeEx was not accepted (for the log).
-struct Refusal {
-    GcExiFunctions::ListedRefusal reason = GcExiFunctions::ListedRefusal::None;
-    std::uint32_t at = 0;
-};
-
 // The functions using one table, and whether all of them were placed. `out`
 // keeps what was placed either way (for the log); a doubtful one stays 0.
 bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uint32_t ecb,
                            const BlockTables& tables, bool probe_ex_may_be_absent,
-                           std::array<std::uint32_t, kGcExiHooks>& out, bool& probe_ex_absent,
-                           Refusal& refusal) {
+                           std::array<std::uint32_t, kGcExiHooks>& out, bool& probe_ex_absent) {
     out.fill(0);
     probe_ex_absent = false;
-    refusal = Refusal{};
     struct Fn {
         std::uint32_t start = 0;
         std::uint32_t size = 0;
@@ -275,7 +223,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
             if (op == 36 && (x & 0xFFFF) == 20) stores_length = true;
             if (x == 0x3860FFFF) fn.minus_one = true;  // li r3,-1
             if (op == 14 && (x & 0xFFFF) == 0x30C0) fn.probe_times = true;
-            if (std::uint32_t t = bl_target(a, x)) fn.calls.push_back(t);
+            if (std::uint32_t t = codescan::bl_target(a, x)) fn.calls.push_back(t);
             if (x == 0x4E800020) {
                 fn.size = a + 4 - f;
                 break;
@@ -375,7 +323,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         bool minus_one = false;
         for (std::uint32_t a = after; after != 0 && code.has(a) && a < after + 0x100; a += 4) {
             const std::uint32_t x = code.at(a);
-            if (bl_target(a, x) == out[GC_EXI_PROBE]) calls_probe = true;
+            if (codescan::bl_target(a, x) == out[GC_EXI_PROBE]) calls_probe = true;
             if ((x >> 26) == 14 && (x & 0xFFFF) == 0x30C0) probe_times = true;
             if (x == 0x3860FFFF) minus_one = true;
             if (x == 0x4E800020) break;
@@ -431,8 +379,6 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
     // Anything else rejects: a branch from outside the EXI functions, a span
     // longer than kLongestSpan, a placed function of unknown size.
     constexpr std::uint32_t kLongestSpan = 0x1000;
-    // The first branch to the probe that failed, for the log.
-    std::uint32_t refused_branch = 0;
     auto only_exi_code_branches_to_probe = [&]() {
         // A 0 target is what any_branch_target gives a word that is not a
         // branch: never compared against.
@@ -474,7 +420,6 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                                                    [a](const Fn* fn) { return a >= fn->start && a < fn->start + fn->size; });
             if (!inside_placed && !bracketed_span_is_clean(a)) {
                 clear = false;
-                refused_branch = a;
             }
         });
         return clear;
@@ -498,25 +443,8 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                                               ? next_function(code, probe_function->start + probe_function->size)
                                               : 0;
         const bool attach_follows = after_probe != 0 && after_probe == out[GC_EXI_ATTACH];
-        // The checks in turn, the first that refuses named for the log.
-        using Reason = GcExiFunctions::ListedRefusal;
-        Refusal why;
-        if (probe_like != out[GC_EXI_PROBE]) {
-            why.reason = Reason::ProbeLike;
-        } else if (!attach_follows) {
-            why = {Reason::AttachDoesNotFollow, after_probe};
-        } else if (!only_exi_code_branches_to_probe()) {
-            why = {Reason::ProbeCaller, refused_branch};
-        } else {
-            modern_without_probe_ex = true;
-        }
-        // Named only when the other ten were all placed: otherwise a missing
-        // function is the reason, and the log says that.
-        bool others_placed = true;
-        for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
-            if (i != GC_EXI_PROBE_EX && out[i] == 0) others_placed = false;
-        }
-        if (others_placed) refusal = why;
+        modern_without_probe_ex = probe_like == out[GC_EXI_PROBE] && attach_follows &&
+                                  only_exi_code_branches_to_probe();
     }
     for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
         const bool may_be_absent = i == GC_EXI_PROBE_EX && (old_probe || modern_without_probe_ex);
@@ -547,7 +475,6 @@ struct LayoutResult {
     // (for the log only).
     std::uint32_t best_partial_blocks = 0;
     std::array<std::uint32_t, kGcExiHooks> best_partial{};
-    Refusal best_partial_refusal;
 };
 
 LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, const BlockTables& tables,
@@ -558,8 +485,7 @@ LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, 
         ++result.tables_tried;
         std::array<std::uint32_t, kGcExiHooks> hooks{};
         bool absent = false;
-        Refusal refusal;
-        if (resolve_exi_functions(code, index_word, table, tables, probe_ex_may_be_absent, hooks, absent, refusal)) {
+        if (resolve_exi_functions(code, index_word, table, tables, probe_ex_may_be_absent, hooks, absent)) {
             if (++result.resolving_tables == 1) {
                 result.first_blocks = table;
                 result.first_hooks = hooks;
@@ -568,7 +494,6 @@ LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, 
         } else if (result.best_partial_blocks == 0 || placed(hooks) > placed(result.best_partial)) {
             result.best_partial_blocks = table;
             result.best_partial = hooks;
-            result.best_partial_refusal = refusal;
         }
     }
     return result;
@@ -629,8 +554,6 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
     const LayoutResult& best = old_placed_more ? old_sdk : modern;
     found.partial = best.best_partial;
     found.partial_blocks = best.best_partial_blocks;
-    found.listed_refusal = best.best_partial_refusal.reason;
-    found.listed_refusal_at = best.best_partial_refusal.at;
     return found;
 }
 
@@ -641,19 +564,10 @@ GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector
             decision.verdict = GcExiVerdict::SeveralTables;
         } else if (found.tables_tried == 0) {
             decision.verdict = GcExiVerdict::NoTables;
-        } else if (found.listed_refusal != GcExiFunctions::ListedRefusal::None) {
-            decision.verdict = GcExiVerdict::ListedRefused;
         } else {
             decision.verdict = GcExiVerdict::NotAllFound;
         }
         return decision;
-    }
-    for (unsigned i = 0; i < kGcExiHooks; ++i) {
-        const bool may_be_absent = i == GC_EXI_PROBE_EX && found.probe_ex_absent;
-        if (found.hooks[i] == 0 && !may_be_absent) {
-            decision.verdict = GcExiVerdict::Incomplete;
-            return decision;
-        }
     }
     // Every hooked function at least kGcExiHookSpan from every other: two
     // roles on one address would replay the first hook's branch (the word

@@ -5,12 +5,45 @@
 #include <algorithm>
 #include <cmath>
 
+#include "libwiigui/gui.h"
 #include "menutheme.hpp"
 #include "skin.hpp"
 #include "transition.hpp"
+#include "riftwii/menumotion.hpp"
 #include "video.h"
+#include "wiidrc.h"
 
 namespace riftwii::wii {
+
+bool AnyPointer() {
+    for (int i = 0; i < 4; i++)
+        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
+    return false;
+}
+
+bool Pressed(GuiTrigger* t, u32 wpad, u16 pad, u16 drc) {
+    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->pad.btns_d & pad) || (t->wiidrcdata.btns_d & drc);
+}
+
+bool PressedPage(GuiTrigger* t, int delta) {
+    const u32 wpad = delta < 0 ? (WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS)
+                               : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS);
+    const u32 drc = delta < 0 ? WIIDRC_BUTTON_MINUS : WIIDRC_BUTTON_PLUS;
+    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
+}
+
+bool PressedA(GuiTrigger* t) {
+    return Pressed(t, WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A, WIIDRC_BUTTON_A);
+}
+
+bool HeldA(GuiTrigger* t) {
+    return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_h & PAD_BUTTON_A) ||
+           (t->wiidrcdata.btns_h & WIIDRC_BUTTON_A);
+}
+
+bool PressedB(GuiTrigger* t) {
+    return Pressed(t, WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
+}
 
 float HoverSwell::Advance(bool selected) {
     if (selected != selected_) {
@@ -21,7 +54,7 @@ float HoverSwell::Advance(bool selected) {
     const float duration = selected_ ? 240.0f : 180.0f;
     elapsed_ = std::min(duration, elapsed_ + transition::FrameMilliseconds());
     const float progress = elapsed_ / duration;
-    const float eased = selected_ ? transition::EaseBack(progress) : transition::EaseOut(progress);
+    const float eased = selected_ ? riftwii::menumotion::ease_back(progress) : riftwii::menumotion::ease_out(progress);
     const float target = selected_ ? 1.0f : 0.0f;
     amount_ = from_ + (target - from_) * eased;
     return amount_;

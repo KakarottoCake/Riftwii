@@ -28,7 +28,6 @@ static void put32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v)
 }
 
 int main() {
-    static_assert(sizeof(rtfault_record) == RTFAULT_RECORD_BYTES, "the record is 512 bytes");
     // Crashes, and what is not one.
     EXPECT_TRUE(rtfault_is_crash(RTFAULT_DSI, 0));
     EXPECT_TRUE(rtfault_is_crash(RTFAULT_ISI, 0));

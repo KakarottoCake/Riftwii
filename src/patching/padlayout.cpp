@@ -3,6 +3,7 @@
 #include "riftwii/padlayout.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cctype>
 
@@ -72,14 +73,9 @@ bool wii_button(const std::string& word, GcShape shape, std::uint32_t& out) {
 // false with `why` for options it can't use. `word` starts with "shake ".
 bool shake_options(const std::string& word, GcLayout& layout, std::string& why) {
     std::vector<std::string> parts;
-    std::size_t at = 5;
-    while (at < word.size()) {
-        while (at < word.size() && std::isspace(static_cast<unsigned char>(word[at]))) ++at;
-        std::size_t end = at;
-        while (end < word.size() && !std::isspace(static_cast<unsigned char>(word[end]))) ++end;
-        if (end > at) parts.push_back(word.substr(at, end - at));
-        at = end;
-    }
+    WordReader words(word.substr(5));
+    std::string part;
+    while (words.next(part)) parts.push_back(part);
     if (parts.size() % 2 != 0) {
         why = "the shake's options come in pairs (`burst 11`, `speed 8`, `strength 3.0`)";
         return false;
@@ -152,17 +148,22 @@ void stick_jobs(GcShape shape, const char*& first, const char*& second) {
 constexpr int kNoVersionLine = -1;
 constexpr int kBadVersion = -2;
 
-int file_version(const std::string& text, const std::string& tag = "riftwii-layout") {
-    std::size_t line_start = 0;
-    while (line_start <= text.size()) {
-        std::size_t line_end = text.find('\n', line_start);
-        if (line_end == std::string::npos) line_end = text.size();
-        std::string line = text.substr(line_start, line_end - line_start);
-        line_start = line_end + 1;
+bool next_layout_line(LineReader& reader, std::string& line, unsigned& number) {
+    while (reader.next(line)) {
+        ++number;
         const std::size_t hash = line.find('#');
         if (hash != std::string::npos) line.erase(hash);
         line = trimmed_lower(line);
-        if (line.empty()) continue;
+        if (!line.empty()) return true;
+    }
+    return false;
+}
+
+int file_version(const std::string& text, const std::string& tag = "riftwii-layout") {
+    LineReader reader(text);
+    std::string line;
+    unsigned number_read = 0;
+    if (next_layout_line(reader, line, number_read)) {
         if (line.compare(0, tag.size(), tag) != 0) return kNoVersionLine;
         if (line.size() > tag.size() && !std::isspace(static_cast<unsigned char>(line[tag.size()])))
             return kNoVersionLine;  // riftwii-layouts, riftwii-layout1: not the tag
@@ -258,25 +259,11 @@ struct Line {
 // The file's lines that say something, after the version line.
 std::vector<Line> meaningful_lines(const std::string& text) {
     std::vector<Line> lines;
-    bool seen_version = false;
-    std::size_t line_start = 0;
+    LineReader reader(text);
+    std::string line;
     unsigned number = 0;
-    while (line_start <= text.size()) {
-        std::size_t line_end = text.find('\n', line_start);
-        if (line_end == std::string::npos) line_end = text.size();
-        std::string line = text.substr(line_start, line_end - line_start);
-        line_start = line_end + 1;
-        ++number;
-        const std::size_t hash = line.find('#');
-        if (hash != std::string::npos) line.erase(hash);
-        line = trimmed_lower(line);
-        if (line.empty()) continue;
-        if (!seen_version) {
-            seen_version = true;  // the version line, checked by the caller
-            continue;
-        }
-        lines.push_back({number, line});
-    }
+    next_layout_line(reader, line, number);  // the version line, checked by the caller
+    while (next_layout_line(reader, line, number)) lines.push_back({number, line});
     return lines;
 }
 
@@ -450,31 +437,6 @@ unsigned gestures_in_use(const GcLayout& layout, const GcContext* skip_context, 
     for (const GcContext* c : kept) mark(c->buttons, c->named, c == skip_context);
     if (used_out != nullptr) *used_out = used;
     return count;
-}
-
-// The gesture names renumbered to only those a table that plays names (the
-// plain one and the contexts a launch keeps, as gestures_in_use counts them:
-// a context past the limit holds no name's place; GitHub CodeRabbit on #837),
-// in order: room again for new names once lines have replaced old ones.
-void renumber_gestures(GcLayout& layout) {
-    std::vector<std::uint32_t> to(layout.gestures.size() + 1, 0);
-    std::vector<std::string> names;
-    std::vector<bool> used;
-    (void)gestures_in_use(layout, nullptr, kGcLayoutButtons, &used);  // no button skipped
-    for (std::size_t n = 1; n < to.size(); ++n) {
-        if (n >= used.size() || !used[n]) continue;
-        names.push_back(layout.gestures[n - 1]);
-        to[n] = static_cast<std::uint32_t>(names.size());
-    }
-    const auto apply = [&](std::uint32_t* buttons) {
-        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
-            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
-            buttons[k] = (buttons[k] & ~kGcLayoutGestureMask) | ((n < to.size() ? to[n] : 0u) << kGcLayoutGestureShift);
-        }
-    };
-    apply(layout.buttons);
-    for (GcContext& c : layout.contexts) apply(c.buttons);
-    layout.gestures = names;
 }
 
 GcContext* find_context(GcLayout& layout, const std::string& name) {
@@ -676,7 +638,8 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
                     if (n == layout.gestures.size()) {
                         if (n == kGcLayoutGestureNames) {
                             // The bits are full of names lines have since replaced: drop those first.
-                            renumber_gestures(layout);
+                            // Contexts past the launch limit hold no name's place (#837).
+                            gc_layout_keep_gestures(layout, notes);
                             kept_gestures = layout.gestures.size();
                             n = layout.gestures.size();
                         }
@@ -719,20 +682,8 @@ GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std
 
 void gc_layout_keep_gestures(GcLayout& layout, std::vector<std::string>& notes) {
     if (layout.gestures.empty()) return;
-    // Which numbers a table that plays still names.
-    std::vector<bool> used(layout.gestures.size() + 1, false);
-    const auto mark = [&](const std::uint32_t* buttons, const bool* named) {
-        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
-            if (named != nullptr && !named[k]) continue;
-            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
-            if (n != 0 && n < used.size()) used[n] = true;
-        }
-    };
-    mark(layout.buttons, nullptr);
-    std::vector<const GcContext*> kept;
-    std::vector<std::string> context_notes;  // gc_layout_launch_contexts notes the contexts it skips
-    (void)gc_layout_context_tables(layout, kept, context_notes);
-    for (const GcContext* c : kept) mark(c->buttons, c->named);
+    std::vector<bool> used;
+    (void)gestures_in_use(layout, nullptr, kGcLayoutButtons, &used);  // no button skipped
     // The names still used, in the order first named, at most kGcLayoutGestures.
     std::vector<std::uint32_t> renumber(layout.gestures.size() + 1, 0);
     std::vector<std::string> names;
@@ -833,14 +784,9 @@ bool parse_gc_gesture(const std::string& file_text, GcGesture& out, std::string&
             return false;
         }
         std::vector<std::int16_t> values;
-        std::size_t at = 0;
-        while (at < l.text.size()) {
-            while (at < l.text.size() && std::isspace(static_cast<unsigned char>(l.text[at]))) ++at;
-            std::size_t end = at;
-            while (end < l.text.size() && !std::isspace(static_cast<unsigned char>(l.text[end]))) ++end;
-            if (end == at) break;
-            const std::string word = l.text.substr(at, end - at);
-            at = end;
+        WordReader words(l.text);
+        std::string word;
+        while (words.next(word)) {
             const bool negative = word[0] == '-';
             std::uint32_t v = 0;
             if ((negative && word.size() == 1) || word.compare(negative ? 1 : 0, 2, "0x") == 0 ||

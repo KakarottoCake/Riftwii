@@ -5,6 +5,8 @@
 
 #include <cstddef>
 
+#include "riftwii/byteorder.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -108,10 +110,6 @@ constexpr Site kAlignDef = site("the offset check", kAlign, 1, 2);
 constexpr Site kScaleDef = site("the address", kScale, 1, 2);
 constexpr Site kStepDef = site("the address step", kStep, 1, 2);
 
-std::uint32_t word_at(const std::uint8_t* p) {
-    return (std::uint32_t{p[0]} << 24) | (std::uint32_t{p[1]} << 16) | (std::uint32_t{p[2]} << 8) | p[3];
-}
-
 // The addresses the pattern matches at (the site's, not the pattern's
 // start): one past the expected count is enough to tell it is wrong.
 std::vector<std::uint32_t> find_site(const std::vector<CodeRange>& text, const Site& s) {
@@ -122,7 +120,7 @@ std::vector<std::uint32_t> find_site(const std::vector<CodeRange>& text, const S
         for (std::size_t i = 0; i + s.length <= words; ++i) {
             bool match = true;
             for (std::size_t k = 0; k < s.length && match; ++k) {
-                const std::uint32_t word = word_at(range.bytes + 4 * (i + k));
+                const std::uint32_t word = be32(range.bytes + 4 * (i + k));
                 match = (word & s.pattern[k].mask) == s.pattern[k].bits;
             }
             if (!match) continue;

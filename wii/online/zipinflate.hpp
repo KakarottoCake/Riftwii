@@ -21,6 +21,8 @@ constexpr std::size_t kZipChunkBytes = 16u << 10;
 // must stay valid while it is used; one inflate at a time.
 void ZipInflateUse(std::uint8_t* zlib_block, std::uint8_t* chunk_block);
 
+// A PNG's zlib stream into exactly `out_size` bytes (pngdecode.hpp).
+bool ZipPngInflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size);
 // A riftwii::ZipInflater: raw deflate data to `sink`, exactly `expected` bytes.
 bool ZipInflate(const std::uint8_t* in, std::size_t in_size, std::uint64_t expected, const ZipSink& sink);
 

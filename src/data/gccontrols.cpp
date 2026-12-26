@@ -77,13 +77,6 @@ constexpr TargetName kTargets[] = {
     {"CStickRight", GC_OUT_CSTICK_RIGHT},
 };
 
-std::string lower(const std::string& text) {
-    std::string out = text;
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
-
 bool is_space(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
 std::string trim(const std::string& text) { return trim_text(text, " \t\r"); }
@@ -104,27 +97,27 @@ std::string loggable(const std::string& word) {
 }
 
 const KindName* find_kind(const std::string& name) {
-    const std::string wanted = lower(name);
+    const std::string wanted = path_fold_case(name);
     for (const KindName& k : kKinds)
         if (wanted == k.name) return &k;
     return nullptr;
 }
 
 const InputName* find_input(const std::string& name) {
-    const std::string wanted = lower(name);
+    const std::string wanted = path_fold_case(name);
     for (const InputName& i : kInputs)
         if (wanted == i.name) return &i;
     return nullptr;
 }
 
 bool find_target(const std::string& name, std::uint32_t& bits) {
-    const std::string wanted = lower(name);
+    const std::string wanted = path_fold_case(name);
     if (wanted == "none" || wanted == "nothing") {
         bits = 0;
         return true;
     }
     for (const TargetName& t : kTargets)
-        if (wanted == lower(t.name)) {
+        if (wanted == path_fold_case(t.name)) {
             bits = t.bits;
             return true;
         }

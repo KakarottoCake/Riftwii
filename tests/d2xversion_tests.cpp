@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The d2x information block (riftwii/d2xversion.hpp) and which versions
 // RiftWii runs games on.
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -20,10 +21,7 @@ using namespace riftwii;
 namespace {
 
 void put32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
+    riftwii::put_be32(&b[at], v);
 }
 
 // A first content as the d2x installer patches it.

@@ -20,25 +20,20 @@ std::uint64_t folder_name_hash(const std::string& name) {
 
 bool FolderNames::add(const std::string& name) {
     if (hashes_.size() >= kMaxNames) return false;
-    finished_ = false;
     return try_push_back(hashes_, folder_name_hash(name));
 }
 
 void FolderNames::finish() {
     std::sort(hashes_.begin(), hashes_.end());
-    finished_ = true;
 }
 
 bool FolderNames::has(const std::string& name) const {
     const std::uint64_t hash = folder_name_hash(name);
-    if (finished_) return std::binary_search(hashes_.begin(), hashes_.end(), hash);
-    // Asked before finish(): still the right answer, only slower.
-    return std::find(hashes_.begin(), hashes_.end(), hash) != hashes_.end();
+    return std::binary_search(hashes_.begin(), hashes_.end(), hash);
 }
 
 void FolderNames::clear() {
     std::vector<std::uint64_t>().swap(hashes_);
-    finished_ = false;
 }
 
 }  // namespace riftwii

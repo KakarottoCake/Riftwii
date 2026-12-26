@@ -3,7 +3,6 @@
 #include "menutheme.hpp"
 
 #include <dirent.h>
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -11,6 +10,7 @@
 #include "covers.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "textfile.hpp"
 #include "riftwii/titles.hpp"
 
 namespace riftwii::wii {
@@ -39,11 +39,6 @@ bool ReadFile(const std::string& path, long max, Bytes& out) {
     return ok;
 }
 
-bool Exists(const std::string& path) {
-    struct stat st;
-    return stat(path.c_str(), &st) == 0;
-}
-
 }  // namespace
 
 void LoadMenuTheme() {
@@ -56,7 +51,7 @@ void LoadMenuTheme() {
         // theme.ini there, so the Theme row never lists it).
         g_theme = time_theme();
         const std::string dir = std::string(kThemesDir) + "TheTime/";
-        if (Exists(dir)) g_dir = dir;
+        if (PathExists(dir)) g_dir = dir;
         logf("Theme: %s (built in%s)\n", g_theme.name.c_str(), g_dir.empty() ? ", no themes/TheTime" : "");
         return;
     }
@@ -95,22 +90,14 @@ std::vector<ThemeEntry> ListMenuThemes() {
     return out;
 }
 
-bool ThemeImageExists(const char* name) { return !g_dir.empty() && Exists(g_dir + name + ".png"); }
+bool ThemeImageExists(const char* name) { return !g_dir.empty() && PathExists(g_dir + name + ".png"); }
 
 bool LoadThemeImage(const char* name, int w, int h, std::vector<std::uint8_t>& rgba) {
-    if (g_dir.empty()) return false;
-    const std::string path = g_dir + name + ".png";
-    if (!Exists(path)) return false;
-    std::vector<std::uint8_t> png;
-    if (!ReadFile(path, kMaxPng, png)) {
-        logf("Theme: %s.png is unreadable or over 2 MiB; RiftWii paints its own\n", name);
-        return false;
-    }
     int pw = 0, ph = 0;
     std::string error;
-    if (!DecodePngRgba(png, rgba, pw, ph, error)) {
+    if (!ThemeImageExists(name)) return false;
+    if (!LoadThemePng(name, rgba, pw, ph, error)) {
         logf("Theme: %s.png: %s; RiftWii paints its own\n", name, error.c_str());
-        rgba.clear();
         return false;
     }
     if (pw != w || ph != h) {
@@ -129,7 +116,7 @@ bool LoadThemePng(const std::string& name, std::vector<std::uint8_t>& rgba, int&
         return false;
     }
     const std::string path = g_dir + name + ".png";
-    if (!Exists(path)) {
+    if (!PathExists(path)) {
         why = "missing";
         return false;
     }
@@ -148,7 +135,7 @@ bool LoadThemePng(const std::string& name, std::vector<std::uint8_t>& rgba, int&
 std::string MenuThemeMusic() {
     if (g_dir.empty()) return "";
     const std::string path = g_dir + "music.ogg";
-    return Exists(path) ? path : "";
+    return PathExists(path) ? path : "";
 }
 
 }  // namespace riftwii::wii

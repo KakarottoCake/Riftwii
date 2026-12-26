@@ -25,7 +25,12 @@ using Bytes = std::vector<std::uint8_t>;
 
 static Bytes ReadFile(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
-    return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    Bytes bytes(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+    if (bytes.empty()) {
+        std::cerr << "FAILED: missing or empty file: " << path << std::endl;
+        ++g_failures;
+    }
+    return bytes;
 }
 
 static std::uint32_t Get16(const Bytes& b, std::size_t at) {

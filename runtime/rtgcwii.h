@@ -224,13 +224,6 @@ uint32_t rtgcwii_usb_port(const struct rtgcwii* w, uint32_t channel);
 uint32_t rtgcwii_usb_ports(const struct rtgcwii* w, uint32_t channels);
 #endif
 
-/* The Wii Remote + Nunchuk and sideways forms' buttons for a PADStatus
- * (rtshape_nunchuk_buttons, rtshape_sideways_buttons): in every build;
- * the forms' builds take theirs. */
-uint32_t rtgcwii_map_nunchuk(const uint8_t* pad);
-uint32_t rtgcwii_map_sideways(const uint8_t* pad);
-uint32_t rtgcwii_map_pointing(const uint8_t* pad);
-
 /* The game wants `channel`'s Wii Remote camera on (`mode` not 0) or off,
  * as KPAD's switch says (KPADEnableDPD, KPADDisableDPD): a game turns it on
  * for its pointer menus (Batman: The Brave and the Bold from its title
@@ -254,18 +247,6 @@ void rtgcwii_camera(struct rtgcwii* w, uint32_t channel, uint32_t mode);
 #define RTGCWII_NO_GESTURE 4u
 void rtgcwii_wii_remote(struct rtgcwii* w, uint32_t channel, uint32_t now, struct rtshape_out* out, uint32_t takes);
 
-/* The same as the game's KPAD read takes them, in the Nunchuk shape
- * (rtshape_nunchuk) or the sideways one (rtshape_sideways), whatever the
- * build's form: the host tests take each. */
-void rtgcwii_nunchuk(struct rtgcwii* w, uint32_t channel, uint32_t now, struct rtshape_out* out);
-void rtgcwii_sideways(struct rtgcwii* w, uint32_t channel, uint32_t now, struct rtshape_out* out);
-#ifdef RT_PAD_FORM_POINTING
-/* The pointing Wii Remote on `channel` for the game's KPAD read (the words
- * taken, the shake's step too): rtshape_pointing's state, all 0 where the
- * stand-in isn't on. Built only with RT_PAD_FORM_POINTING. */
-void rtgcwii_pointing(struct rtgcwii* w, uint32_t channel, struct rtshape_out* out);
-#endif
-
 /* The stand-in's Classic Controller on `channel`, for the game's KPAD read:
  * its hold, trig (newly pressed since the game last got it) and release
  * words, the same for every read until the next sample, and its sticks and
@@ -280,7 +261,7 @@ uint32_t rtgcwii_hold(const struct rtgcwii* w, uint32_t channel);
 
 /* Its sticks and triggers alone, as rtgcwii_classic gives them, for a raw
  * status too (moving nothing on). Only where the stand-in answers
- * (rtgcwii_on): the caller checks. */
+ * (rtslot_on): the caller checks. */
 void rtgcwii_classic_axes(const struct rtgcwii* w, uint32_t channel, int32_t axes[6]);
 
 /* At a KPAD read or WPADProbe: whether the blob should call the game's
@@ -297,6 +278,7 @@ int rtgcwii_should_read(struct rtgcwii* w, uint32_t now, uint32_t ticks_per_ms);
  * else the game's. */
 void rtgcwii_read_by(struct rtgcwii* w, uint32_t now, int own);
 
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 /* The stand-in's raw status on `channel` (the Wii Remote forms) into `out`,
  * for a game that reads WPAD itself: its form's buttons and acceleration
  * and, while the camera is on (KPAD's switch, `kpad_camera`, or a data
@@ -306,7 +288,7 @@ void rtgcwii_read_by(struct rtgcwii* w, uint32_t now, int own);
  * (rtgcwii_read_format) before anything in the read can run the game's
  * code: a connect or extension callback there may ask for a longer format,
  * which counts from the next read. Returns the bytes written, 0 (none) where the
- * stand-in isn't on. In the Classic Controller form it writes nothing. */
+ * stand-in isn't on. */
 uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
                              uint32_t format);
 
@@ -328,6 +310,7 @@ uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel);
  * stand-in's (nothing written). */
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
                          uint32_t now, uint32_t sample_ticks, int kpad_camera);
+#endif
 
 /* --- Rumble (#658 step 3): the stand-in's output direction. A game
  * rumbles a Wii Remote with WPADControlMotor (on or off; a game that wants
@@ -373,48 +356,5 @@ struct rtgcwii_motor_steps rtgcwii_motor(struct rtgcwii* w, uint32_t slot, uint3
  * controller was pulled out or moved, the console's rumble setting went
  * off), to be turned off (and forgotten); 0: none. */
 uint32_t rtgcwii_motor_check(struct rtgcwii* w, uint32_t slot, enum rtslot_owner owner, uint32_t source, int allowed);
-
-/* --- The layers' names as the hooks and tests knew them before the
- * restructure. */
-#define RTGCWII_NO_ERROR RTSLOT_NO_ERROR
-#define RTGCWII_EMPTY_READS RTSLOT_EMPTY_READS
-#define RTGCWII_RETELLS RTSLOT_RETELLS
-#define rtgcwii_probed(w, channel, result) rtslot_probed(&(w)->slot, (channel), (result))
-#define rtgcwii_probe_count(w, channel) rtslot_probe_count(&(w)->slot, (channel))
-#define rtgcwii_real_check_due(w, now, ticks_per_ms) rtslot_real_check_due(&(w)->slot, (now), (ticks_per_ms))
-#define rtgcwii_on(w, channel) rtslot_on(&(w)->slot, (channel))
-#define rtgcwii_shaped(w) rtslot_shaped(&(w)->slot)
-#define rtgcwii_home_took(w, channel) rtslot_home_took(&(w)->slot, (channel))
-#define rtgcwii_home_keeps_shape(w, channel) rtslot_home_keeps_shape(&(w)->slot, (channel))
-#define rtgcwii_connect_change(w, leave, join) rtslot_connect_change(&(w)->slot, (leave), (join))
-#define rtgcwii_not_told(w, channel) rtslot_not_told(&(w)->slot, (channel))
-#define rtgcwii_still_told(w, channel) rtslot_still_told(&(w)->slot, (channel))
-#define rtgcwii_next_change(w, skip, keep, channel, reason) rtslot_next_change(&(w)->slot, (skip), (keep), (channel), (reason))
-#define rtgcwii_kpad_read(w, channel, result, error, now) rtslot_kpad_read(&(w)->slot, (channel), (result), (error), (now))
-#define rtgcwii_heard(w, channel) rtslot_heard(&(w)->slot, (channel))
-#define rtgcwii_wii_read(w, now) rtslot_wii_read(&(w)->slot, (now))
-#define rtgcwii_quiet_due(w, now, ticks_per_ms) rtslot_quiet_due(&(w)->slot, (now), (ticks_per_ms))
-#define rtgcwii_retell(w, now) rtslot_retell(&(w)->slot, (now))
-#define RTGCWII_SHAKE_G RTSHAPE_SHAKE_G
-#define RTGCWII_SHAKE_VALUE RTSHAPE_SHAKE_VALUE
-#define RTGCWII_SHAKE_FLIP RTSHAPE_SHAKE_FLIP
-#define RTGCWII_SHAKE_PERIOD RTSHAPE_SHAKE_PERIOD
-#define RTGCWII_SHAKE_SPEED RTSHAPE_SHAKE_SPEED
-#define RTGCWII_SHAKE_TOP RTSHAPE_SHAKE_TOP
-#define RTGCWII_POINTER_STEP RTSHAPE_POINTER_STEP
-#define RTGCWII_POINTER_EDGE RTSHAPE_POINTER_EDGE
-#define RTGCWII_TILT_SIN RTSHAPE_TILT_SIN
-#define RTGCWII_TICKS_PER_FRAME RTSHAPE_TICKS_PER_FRAME
-#define RTGCWII_POINTER_GAP_FRAMES RTSHAPE_POINTER_GAP_FRAMES
-#define rtgcwii_float_bits rtdeliver_float_bits
-#define RTGCWII_WPAD_CORE_BYTES RTDELIVER_WPAD_CORE_BYTES
-#define RTGCWII_WPAD_FS_BYTES RTDELIVER_WPAD_FS_BYTES
-#define RTGCWII_WPAD_ERR RTDELIVER_WPAD_ERR
-#define RTGCWII_ACC_G RTDELIVER_ACC_G
-#define RTGCWII_FS_STICK_FULL RTDELIVER_FS_STICK_FULL
-#define RTGCWII_DOT_RANGE_X RTDELIVER_DOT_RANGE_X
-#define RTGCWII_DOT_RANGE_Y RTDELIVER_DOT_RANGE_Y
-#define RTGCWII_DOT_APART RTDELIVER_DOT_APART
-#define RTGCWII_DOT_SIZE RTDELIVER_DOT_SIZE
 
 #endif

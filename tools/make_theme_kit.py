@@ -80,9 +80,7 @@ def main():
             "MyTheme/theme.ini": (gen / "MyTheme/theme.ini").read_bytes(),
             "MyTheme/LICENSE": (ROOT / "themes/kit/MyTheme/LICENSE").read_bytes(),
         }
-        # The sample themes whole: Midnight is colours only, Bookshelf and
-        # Indigo have
-        # its own pictures (and music, if it ever gets some).
+        # Midnight sets colours only; Bookshelf and Indigo also supply pictures.
         for theme in ("Midnight", "Bookshelf", "Indigo"):
             for f in sorted((ROOT / "themes" / theme).iterdir()):
                 files[theme + "/" + f.name] = f.read_bytes()

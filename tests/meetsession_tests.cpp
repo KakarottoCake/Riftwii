@@ -12,7 +12,7 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -43,14 +43,11 @@ struct Pending {
 
 std::deque<Pending> g_inbox;
 std::vector<std::string> g_logs;
-bool g_require_ios8 = true;
 bool g_reject_sends = false;
 bool g_refuse_create = false;
 int g_receive_error = 0;
 int g_rejected_send_lengths = 0;
 int g_rejected_receive_lengths = 0;
-int g_sends = 0;
-socklen_t g_bind_length = 0;
 std::uint16_t g_bind_port = 0;
 bool g_answer_join = false;
 std::array<std::uint8_t, 8> g_last_punch_nonce{};
@@ -75,14 +72,11 @@ bool has_log(const char* part) {
 void reset() {
     g_inbox.clear();
     g_logs.clear();
-    g_require_ios8 = true;
     g_reject_sends = false;
     g_refuse_create = false;
     g_receive_error = 0;
     g_rejected_send_lengths = 0;
     g_rejected_receive_lengths = 0;
-    g_sends = 0;
-    g_bind_length = 0;
     g_bind_port = 0;
     g_answer_join = false;
     g_last_punch_nonce = {};
@@ -142,14 +136,7 @@ std::string tr(const char* english, std::initializer_list<std::string> args) {
     return out;
 }
 
-void logf(const char* format, ...) {
-    char line[512];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof(line), format, args);
-    va_end(args);
-    g_logs.emplace_back(line);
-}
+DEFINE_TEST_LOGF(g_logs, 512)
 
 bool NetStart(std::string&, bool) { return true; }
 
@@ -192,10 +179,9 @@ u32 WPAD_ButtonsHeld(int) { return 0; }
 
 s32 net_socket(int, int, int) { return 3; }
 
-s32 net_bind(s32, sockaddr* address, socklen_t length) {
+s32 net_bind(s32, sockaddr* address, socklen_t) {
     if (address == nullptr) return -1;
     const auto* in = reinterpret_cast<const sockaddr_in*>(address);
-    g_bind_length = length;
     g_bind_port = in->sin_port;
     return 0;
 }
@@ -205,8 +191,7 @@ s32 net_fcntl(s32, int, u32) { return 0; }
 s32 net_close(s32) { return 0; }
 
 s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* address, socklen_t length) {
-    if (g_require_ios8 && (length != 8 || address == nullptr ||
-                           reinterpret_cast<const sockaddr_in*>(address)->sin_len != 8)) {
+    if (length != 8 || address == nullptr || reinterpret_cast<const sockaddr_in*>(address)->sin_len != 8) {
         ++g_rejected_send_lengths;
         return -22;
     }
@@ -236,7 +221,6 @@ s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* address, so
                                          1, 2, 3, 4, 5, 6, 7, 8});
             enqueue(joined);
         }
-        ++g_sends;
         return size;
     }
     if (size < 8 || std::memcmp(bytes, "RWBA", 4) != 0 || bytes[5] != 0x10) {
@@ -252,7 +236,6 @@ s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* address, so
     } else {
         enqueue(created_for(bytes));
     }
-    ++g_sends;
     return size;
 }
 
@@ -260,7 +243,7 @@ s32 net_recvfrom(s32, void* data, s32 size, int, sockaddr* address, socklen_t* l
     // Keep the join timeout moving even if a bad address length fails first.
     if (g_receive_error != 0) meetsession_test_time += 1000;
     if (length == nullptr) return -1;
-    if (g_require_ios8 && *length != 8) {
+    if (*length != 8) {
         // A wrong length must fail the test, not leave its clock standing still.
         if (g_receive_error == 0) meetsession_test_time += 1000;
         ++g_rejected_receive_lengths;

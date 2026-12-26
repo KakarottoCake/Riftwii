@@ -1,9 +1,9 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Resident runtime blob: header + trampoline first, then the C code. The
- * blob must be position independent, so the build links it twice at
- * different RT_BASE values and compares; .rodata/.data/.bss must stay
- * empty (rt_hook.c keeps all state in the context). */
+/* Resident, screenshot, virtual SD, crash, Wii Remote log and Wii netplay
+ * blobs all start with their header and trampolines. Each keeps its state
+ * in its context, leaving .rodata/.data/.bss empty. The build links each
+ * at two RT_BASE values and compares the bytes for position independence. */
 OUTPUT_FORMAT("elf32-powerpc")
 OUTPUT_ARCH(powerpc)
 ENTRY(_rt_blob_start)
