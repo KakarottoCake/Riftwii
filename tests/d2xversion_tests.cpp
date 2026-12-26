@@ -89,12 +89,80 @@ void test_allowed() {
     EXPECT_FALSE(d2x_allowed(D2xInfo{}));
 }
 
+void test_slot_status() {
+    const D2xInfo latest = parse(block(11, 56, "beta3"));
+    const D2xInfo old = parse(block(6, 56, ""));
+    const D2xInfo waninkoko = parse(block(21, 56, "", "cios"));
+    EXPECT_TRUE(d2x_slot_status(249, true, &latest).state == D2xSlotState::Current);
+    EXPECT_TRUE(d2x_slot_status(249, true, &old).state == D2xSlotState::OutOfDate);
+    EXPECT_EQ(d2x_slot_status(249, true, &old).name, std::string("d2x v6"));
+    EXPECT_TRUE(d2x_slot_status(249, true, &waninkoko).state == D2xSlotState::NotD2x);
+    EXPECT_TRUE(d2x_slot_status(249, true, nullptr).state == D2xSlotState::Unread);
+    EXPECT_TRUE(d2x_slot_status(249, false, nullptr).state == D2xSlotState::Empty);
+    EXPECT_EQ(d2x_slot_status(251, true, &latest).slot, 251);
+}
+
+D2xSlotStatus status(int slot, D2xSlotState state) {
+    D2xSlotStatus s;
+    s.slot = slot;
+    s.state = state;
+    return s;
+}
+
+void test_setup_verdict() {
+    using S = D2xSlotState;
+    std::vector<D2xSlotStatus> behind;
+
+    // All four on the latest: nothing to say.
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Current), status(249, S::Current), status(250, S::Current),
+                                   status(251, S::Current)},
+                                  behind) == D2xSetup::Complete);
+    EXPECT_TRUE(behind.empty());
+
+    // The tester's Wii: the latest in 248 and 250, d2x v6 and v5 in 249
+    // and 251. Some are updated, so the set is incomplete.
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Current), status(249, S::OutOfDate), status(250, S::Current),
+                                   status(251, S::OutOfDate)},
+                                  behind) == D2xSetup::Incomplete);
+    EXPECT_EQ(behind.size(), 2u);
+    EXPECT_EQ(behind[0].slot, 249);
+    EXPECT_EQ(behind[1].slot, 251);
+
+    // One slot on the latest and the rest never installed: incomplete too.
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Empty), status(249, S::Current), status(250, S::Empty),
+                                   status(251, S::NotD2x)},
+                                  behind) == D2xSetup::Incomplete);
+    EXPECT_EQ(behind.size(), 3u);
+
+    // None on the latest: out of date, every slot that needs it listed.
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Empty), status(249, S::OutOfDate), status(250, S::OutOfDate),
+                                   status(251, S::Empty)},
+                                  behind) == D2xSetup::OutOfDate);
+    EXPECT_EQ(behind.size(), 4u);
+
+    // Nothing in any slot: the launch's own message covers it.
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Empty), status(249, S::Empty), status(250, S::Empty),
+                                   status(251, S::Empty)},
+                                  behind) == D2xSetup::Complete);
+    EXPECT_TRUE(behind.empty());
+
+    // A slot that could not be read counts neither way.
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Unread), status(249, S::Current), status(250, S::Unread),
+                                   status(251, S::Current)},
+                                  behind) == D2xSetup::Complete);
+    EXPECT_TRUE(d2x_setup_verdict({status(248, S::Unread), status(249, S::Unread), status(250, S::Unread),
+                                   status(251, S::Unread)},
+                                  behind) == D2xSetup::Complete);
+}
+
 }  // namespace
 
 int main() {
     test_parse();
     test_current();
     test_allowed();
+    test_slot_status();
+    test_setup_verdict();
     if (g_failures == 0) std::cout << "d2xversion: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }
