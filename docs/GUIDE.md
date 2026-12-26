@@ -1406,10 +1406,19 @@ Ethernet adapter. Open the game's **Options** page and set **LAN play**:
   settings and forward **UDP port 53780** to the Wii IP address shown
   before the game starts, then give friends your public IP address (look
   it up by searching "what is my IP" on a phone or computer). Up to 7
-  friends can join.
-- **Join over the internet:** Type the host's public IP address or host
-  name (with an optional `:port` if different from `53780`). RiftWii
-  remembers the last address per game.
+  friends can join. **Room** under it is Unlisted (only friends with the
+  room code) or Public: a public room is listed for everyone, and whoever
+  joins can see your internet address.
+- **Join over the internet:** Pick **Type a code or address** and enter
+  the host's room code, or their public IP address or host name (with an
+  optional `:port` if different from `53780`). Or pick one of the public
+  rooms listed under it, each with its players, for example 2 of 4; only
+  rooms for your game and disc revision with a free place are shown.
+  **Refresh** asks for the list again. The two consoles connect directly,
+  so joining a public room also lets its host, who may be a stranger, see
+  your internet address. The list needs **Settings > Online >
+  Downloads** turned on; typing a code works without it. RiftWii remembers
+  the last code or address per game.
 
 RiftWii gives each Wii its own local LAN address automatically so
 connecting finishes in a couple of seconds, and reconnects in the

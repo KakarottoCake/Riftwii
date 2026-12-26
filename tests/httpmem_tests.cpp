@@ -23,6 +23,7 @@ std::size_t read_size = 1;
 std::vector<std::string> replies;
 std::size_t reply_index = 0;
 void* tls_memory = nullptr;
+bool dns_can_stop = false, tls_can_stop = false;
 std::size_t tls_memory_bytes = 0;
 int failures = 0;
 
@@ -128,6 +129,23 @@ void test_release_redirects() {
     download("https://objects.githubusercontent.com/download", HttpRedirects::GitHubRelease, true);
     download("https://release-assets.githubusercontent.com/download", HttpRedirects::SameHost, false);
     download("https://example.com/download", HttpRedirects::GitHubRelease, false);
+
+    // A request that must stop when told says so to both name look-ups: the
+    // server's own, and the certificate date's inside the TLS connection.
+    for (const bool can_stop : {true, false}) {
+        response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npack";
+        read_size = 7;
+        std::vector<std::uint8_t> buffer(1024);
+        MemoryGet get;
+        get.buffer = buffer.data();
+        get.capacity = buffer.size();
+        get.can_stop = can_stop;
+        dns_can_stop = tls_can_stop = !can_stop;
+        std::string error;
+        expect(HttpGetInMemory("https://example.com/list", get, error, 15000, nullptr, HttpRedirects::SameHost),
+               "The stoppable request failed");
+        expect(dns_can_stop == can_stop && tls_can_stop == can_stop, "can_stop did not reach both look-ups");
+    }
     download("http://release-assets.githubusercontent.com/download", HttpRedirects::GitHubRelease, false);
 }
 
@@ -196,7 +214,8 @@ namespace riftwii::wii {
 
 bool NetStart(std::string&, bool) { return true; }
 
-bool ResolveServer(const std::string&, std::uint16_t port, NetServer& server, std::string&, bool) {
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& server, std::string&, bool can_stop, bool) {
+    dns_can_stop = can_stop;
     server.ip = 0x08080808;
     server.port = port;
     return true;
@@ -231,7 +250,10 @@ void TlsStream::use_memory(void* memory, std::size_t bytes) {
 }
 void TlsStream::set_deadline(std::uint64_t) {}
 std::size_t TlsStream::memory_needed() { return 64; }
-bool TlsStream::open(SocketTransport&, const std::string&, std::string&) { return true; }
+bool TlsStream::open(SocketTransport&, const std::string&, std::string&) {
+    tls_can_stop = can_stop_;
+    return true;
+}
 bool TlsStream::timed_out() const { return false; }
 bool TlsStream::send(const void*, std::size_t) { return true; }
 bool TlsStream::receive_some(void* data, std::size_t max, std::size_t& got) {
