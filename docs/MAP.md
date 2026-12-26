@@ -47,7 +47,7 @@ headers, generated data and assets with the code that uses them.
 | The entire menu font from `font.ttf` on the card, kept in MEM2 | `tools/make_menu_font.py`, `wii/menu/fullfont.cpp`, `SetMissingGlyphSource` in `vendor-libgui/source/FreeTypeGX.cpp`, `tests/menufont_tests.cpp` |
 | Settings and what they mean | `src/data/settingsfile.cpp`, `wii/core/loadersettings.cpp`, the Settings screen in `wii/menu/rift_menu.cpp` |
 | Parental controls (a PIN that locks or hides games by age rating) | `src/data/parental.cpp` (ages, the PIN's salted hash), `src/data/settingsfile.cpp` (`parental_*` lines), Settings > Games > Parental controls, Home's list and the game page's Start in `wii/menu/rift_menu.cpp`, the PIN pad in `wii/menu/gui_searchkeys.cpp`, `tests/parental_tests.cpp` |
-| Finding games on the SD card and USB drives | `wii/menu/homescan.cpp` (Home's scan thread), `wii/storage/usbcatalog.cpp`, `src/fs/usbgame.cpp`, `src/fs/imagevolume.cpp`, `src/fs/fat32.cpp`, `src/fs/ntfs.cpp`, `src/fs/wbfspart.cpp`; USB discovery deadlines: `wii/storage/usbscanlimit.cpp`, `src/fs/usbscan.cpp`, [USB_SCAN.md](USB_SCAN.md) |
+| Finding games on the SD card and USB drives | `wii/menu/homescan.cpp` (Home's scan thread), `wii/storage/usbcatalog.cpp`, `src/fs/usbgame.cpp`, `src/fs/imagevolume.cpp`, `src/fs/fat32.cpp`, `src/fs/ntfs.cpp`, `src/fs/wbfspart.cpp`; USB discovery deadlines: `wii/storage/usbscanlimit.cpp`, `src/fs/usbscan.cpp`; whether a drive opened again is still the mounted one: `src/fs/usbdrive.cpp`; [USB_SCAN.md](USB_SCAN.md) |
 | Riivolution packs: reading the XML | `src/patching/patch.cpp` |
 | Riivolution packs: what a launch does with them | `wii/launch/modplan.cpp`, `src/patching/apply.cpp`, `src/patching/expand.cpp`, `src/patching/redirect.cpp`, `src/patching/mempatch.cpp` |
 | Starting a game (IOS, disc, apploader, patches) | `wii/launch/boot.cpp` |
@@ -82,7 +82,7 @@ headers, generated data and assets with the code that uses them.
 | Fixes for particular games, automatic cIOS choice (from USB Loader GX) | `src/patching/gxpatches.cpp`, `src/patching/gxkirby.inc` (`tools/gx_kirby_table.py`), the GX lines in `wii/launch/boot.cpp`, `image_cios_order` in `wii/storage/usbcatalog.cpp` |
 | A game's About page (GameTDB's details) | `wii/menu/rift_menu.cpp` (`MenuAbout`), `wii/online/gameinfo.cpp`, `src/data/gametdb.cpp` |
 | Downloads: game names, covers, cheats, updates | `wii/online/online.cpp`, `src/net/http.cpp`, `wii/online/netsock.cpp`, `wii/online/tls.cpp`, `src/data/titles.cpp`, `src/art/coverart.cpp`, `src/net/update.cpp` |
-| Packs served from a PC (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `docs/RIIFS.md` |
+| Packs served from a PC (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `src/net/riifs_plan.cpp`, `docs/RIIFS.md` |
 | Games on SMB/NFS shares (ISO, WBFS, RVZ) | `include/riftwii/netshare*.hpp`, `src/net/netshare*`, `wii/online/netshares.*`, Home's network tiles and `ShowNetShareGame` in `wii/menu/rift_menu.cpp`, `wii/launch/netlaunch.*` (selecting a network game), the network RVZ launch in `wii/storage/usbcatalog.cpp` (`open_share_game`, `share_stream_for_runtime`), the runtime's reader `runtime/rtnet.*` and `rt_rvz_net_*` in `runtime/resident/rt_hook.c`, an ISO or WBFS read as clusters (`RvzImage::open_disc` in `src/fs/rvz.cpp`) and decrypted in the game by `runtime/rtaes.*`, `tests/netshare_tests.cpp`, `tests/rtnet_tests.cpp`, `tests/rtaes_tests.cpp`, [NETSHARES.md](NETSHARES.md) |
 | A Wii game's own Reset (HOME Menu > Reset) starting the game again through RiftWii | `prepare_restart_request` and `plan_restart` in `wii/launch/boot.cpp`, `RestartArguments` in `wii/menu/gameextras.cpp`, `src/patching/launchargs.cpp` (the request), `src/patching/osrestart.cpp` (OSRestart), `rt_reset_*` in `runtime/resident/` (or, with no runtime and the adapter in use, `pad_on_restart` in `runtime/pad/` with `runtime/rtrestart.c`, `plan_pad_restart` in `wii/launch/boot.cpp`), `HeadlessArguments` in `wii/launch/headless.cpp`, [HEADLESS.md](HEADLESS.md) |
 | Returning to RiftWii (or another title) when a game exits | `src/patching/returnto.cpp`, `apply_return_to` in `wii/launch/boot.cpp`, `wii/core/restart.cpp` |
@@ -304,6 +304,7 @@ The build compiles every folder into one, so no two files share a name.
 | `netshares.cpp` | Background game discovery on SMB2 and NFSv4.0 shares |
 | `online.cpp` | Downloads (names, covers, cheats, the update check) |
 | `netsock.cpp` | Network sockets |
+| `portmap.cpp` | The port a host asks its router to open (UPnP, NAT-PMP), and closing one the last game left open (`open-ports.txt`) |
 | `tls.cpp`, `tlsroots.c` | https with BearSSL, and the certificates it trusts |
 | `httpmem.cpp` | One https GET read straight into a caller's block of memory (the theme browser's, MEM2) |
 | `ghfallback.cpp` | Cheats from GameHacking.org when rc24 has none: the newest Wii zip fetched at most once in 30 days, kept in `sd:/riftwii/cheats/gamehacking/`, read from the card after that; its memory is MEM2 |
@@ -417,7 +418,7 @@ reader helpers stay beside their source.
 | `applist` | The app store's list: apps.json read as untrusted, and where each zip entry of an app installs |
 | `appcatalog` | The app store's categories, install state, search and install plan, and a zip read piece by piece from the card |
 | `httpchunk` | A chunked HTTP body decoded as it arrives (streamed downloads) |
-| `riifs`, `riifs_sync` | The RiiFS client and its mirror |
+| `riifs`, `riifs_sync`, `riifs_plan` | The RiiFS client, its mirror, and what a pack's launch asks of the PC |
 | `netshare`, `netshare_client` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
 | `riitag` | RiiTag: Wiinnertag.xml, the launch URL, the tag picture's URL for a Discord ID and its fit to the menu |
 | `dnsquery` | Looking up a host through the DNS servers typed into the Wii's settings when IOS's own lookup fails: the question, the bounded answer, the servers from `config.dat` |
@@ -468,6 +469,7 @@ reader helpers stay beside their source.
 | `cardlog` | The runtime's SD card log, as text |
 | `shotfile` | Screenshot file headers and conversion |
 | `problemreport` | A problem report's text |
+| `reportprivacy` | What a problem report leaves out: addresses, room codes, user, PC and host names, console IDs |
 | `gamefault` | A game's crash record, as text |
 | `gccrash` | A GameCube game's crash, from its loader's trace, as text |
 | `gccontrols` | A GameCube game's Wii Remote controls: the built-in map and `sd:/riftwii/gc/controls/` files that change it (built into the `gamecube` plugin only, not the DOL: `Makefile.wii`'s `EXCLUDES`) |
@@ -492,7 +494,9 @@ reader helpers stay beside their source.
 | `homebrewmatch` | A homebrew app's GameTDB entry found by its name, for its cover |
 | `modcover` | A mod's own GameTDB cover, found by its name, strictly (one match or none) |
 | `loaderfiles` | Covers and cheats in other loaders' folders (USB Loader GX, WiiFlow), by disc ID only |
+| `reservedfolders` | The folders at the card's root no store entry and no pack's save folder may use, and the one RiftWii was started from |
 | `wiiflowplugin` | WiiFlow's emulator plugin files (`sd:/wiiflow/plugins/*.ini`) read as RiftWii's emulator files |
+| `logtext` | One log message as printable text on one line (`wii/core/log.cpp`), and the same rule for names quoted in warnings and errors |
 | `streamformat` | `FILE` output through `snprintf`'s formatter (`wii/core/streamprint.cpp`) |
 
 Header-only helpers in `include/riftwii/`: `checkedalloc.hpp` checks
@@ -576,7 +580,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comments and attached pictures; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `ci_rules_tests.py` checks how `tools/ci_rules.py` reads a change; `riifs_server_tests.py` checks the test server's length limits (`tools/dolphin/riifs_server.py`). `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
@@ -611,7 +615,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `dolphin/` | Dolphin test harness: `run.sh`, the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
-| `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
+| `bannerdump.cpp`, `bannercanvas.hpp` | Inspecting banner layouts, animation and textures; the size of the picture it draws |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |
 | `make_bookshelf_theme.py`, `make_indigo_theme.py` | Generating the built-in themes' artwork |
 | `make_dashboard_theme.py`, `make_wave_theme.py`, `make_plaza_theme.py`, `themepaint.py` | Generating the Dashboard, Wave and Plaza community themes (RiftWii/themes) from arithmetic alone: pictures, looping backdrops, sounds and music; `themepaint.py` holds Wave's and Plaza's shared painting and sound helpers |

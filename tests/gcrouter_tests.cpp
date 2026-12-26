@@ -210,5 +210,43 @@ int main() {
     CHECK(!location("HTTP/1.1 2000 OK\r\nLOCATION: http://192.168.1.1:5000/a.xml\r\n", gateway, ssdp_ep));
     CHECK(!location("HTTP/1.1 404 Not Found\r\nLOCATION: http://192.168.1.1:5000/a.xml\r\n", gateway, ssdp_ep));
     CHECK(!location("HTTP/1.1 200 OK\n\nLOCATION: http://192.168.1.1:5000/a.xml\n", gateway, ssdp_ep));
+
+    // The note of ports a game left open, for the next start to close.
+    constexpr std::uint32_t now = 1790000000u;
+    std::vector<OpenPort> open;
+    add_open_port(open, {true, 53780, now - 60});
+    add_open_port(open, {false, 53790, now});
+    add_open_port(open, {true, 53780, now});  // opened again: one line, the new time
+    CHECK(format_open_ports(open) == "pmp 53790 1790000000\nupnp 53780 1790000000\n");
+    auto read = parse_open_ports(format_open_ports(open), now + lease - 1);
+    CHECK(read.size() == 2 && !read[0].upnp && read[0].port == 53790 && read[1].upnp && read[1].port == 53780 &&
+          read[1].opened == now);
+    drop_open_port(read, true, 53790);  // the other kind's
+    CHECK(read.size() == 2);
+    drop_open_port(read, true, 53780);
+    CHECK(read.size() == 1 && read[0].port == 53790);
+    // Both kinds noted for one port: each closed one goes, and nothing is left.
+    std::vector<OpenPort> both;
+    add_open_port(both, {true, 53780, now});
+    add_open_port(both, {false, 53780, now});
+    CHECK(both.size() == 2);
+    drop_open_port(both, true, 53780);
+    CHECK(both.size() == 1 && !both[0].upnp);
+    drop_open_port(both, false, 53780);
+    CHECK(both.empty() && format_open_ports(both).empty());
+    // The router has closed it by itself, or the clock went back.
+    CHECK(parse_open_ports(format_open_ports(open), now + lease).empty());
+    CHECK(parse_open_ports(format_open_ports(open), now - 1).empty());
+    // Lines that aren't whole or aren't ones are passed over.
+    read = parse_open_ports("\nupnp\nupnp 0 1790000000\nupnp 65536 1790000000\nupnp 53780\nupnp 53780 x\n"
+                            "tcp 53780 1790000000\nupnp 53780 99999999999\nupnp 53781 1790000000\r\n"
+                            "upnp 53782 1790000000",
+                            now);
+    CHECK(read.size() == 1 && read[0].port == 53781);
+    for (unsigned port = 1; port <= 20; ++port) add_open_port(open, {true, static_cast<std::uint16_t>(port), now});
+    CHECK(open.size() == max_open_ports && open.front().port == 13 && open.back().port == 20);
+    std::string long_note;
+    for (unsigned line = 0; line < 100; ++line) long_note += "upnp 53780 1790000000\n";
+    CHECK(parse_open_ports(long_note, now).size() == max_open_ports);
     return 0;
 }

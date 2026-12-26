@@ -2235,6 +2235,7 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
          * (CodeRabbit on #797). A test's peer address stays as it is. */
         net->broadcast_ip = 0xFFFFFFFFu;
     }
+    if ((((uint32_t)ip_raw ^ net->local_ip) & net->netmask) != 0u) net->netmask = 0u;  /* likewise */
     net->local_ip = (uint32_t)ip_raw;
     BBA_RECOVER_WAIT();
     net->tx_params[0] = GC_BBA_IOS_AF_INET;
@@ -2393,15 +2394,13 @@ static uint32_t bbanet_send_packed_list(struct gc_rt_context* ctx, struct gc_bba
     return sent_frames;
 }
 
-static int bbanet_send_hello(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t dst_ip,
+/* The Hello or Check just built in rx_buf (dlen bytes; 0: it wasn't). */
+static int bbanet_send_small(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t dlen, uint32_t dst_ip,
                              uint16_t dst_port, uint32_t now_ms) {
-    const uint32_t dlen =
-        gc_bbanet_encode_hello(net->rx_buf, GC_BBA_NET_BUF_BYTES, net->game_id, net->disc_rev, net->mac);
     int32_t res;
     if (dlen == 0u || dst_ip == 0u || dst_port == 0u) return 0;
     res = bbanet_sendto_buf(ctx, net, net->rx_buf, dlen, dst_ip, dst_port);
     if (res >= 0) {
-        net->hello_tx++;
         bbanet_note_io_ok(net);
         return 1;
     }
@@ -2704,6 +2703,11 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
             continue;
         }
         kind = gc_bbanet_kind(net->rx_buf, (uint32_t)result);
+        if (!gc_bbanet_source_ok(net->mode, src_ip, net->host_ip, net->local_ip, net->netmask)) {
+            if (kind == (int)GC_BBA_NET_KIND_HELLO) net->hello_refused++;
+            net->rx_refused++;
+            continue;
+        }
         if (kind == (int)GC_BBA_NET_KIND_HELLO) {
             struct gc_bbanet_hello hello;
             if (!gc_bbanet_decode_hello(net->rx_buf, (uint32_t)result, &hello) ||
@@ -2715,9 +2719,20 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
             if (net->mode == GC_BBA_NET_MODE_HOST) {
                 int slot = -1;
                 int endpoint_changed = 0;
-                if (!from_inet || src_port == 0u ||
+                const uint32_t answer =
+                    gc_bbanet_host_answer(&net->peers, &hello, src_ip, src_port, now_ms, net->proof_key);
+                if (answer == GC_BBA_NET_ANSWER_CHECK) {
+                    uint8_t proof[GC_BBA_NET_PROOF_BYTES];
+                    gc_bbanet_make_proof(net->proof_key, src_ip, src_port, hello.mac, proof);
+                    bbanet_send_small(ctx, net,
+                                      gc_bbanet_encode_check(net->rx_buf, GC_BBA_NET_BUF_BYTES, proof, hello.mac),
+                                      src_ip, src_port, now_ms);
+                    continue;
+                }
+                if (src_port == 0u ||
                     !gc_bbanet_hub_learn_ex(&net->peers, hello.mac, src_ip, src_port, now_ms,
-                                            GC_BBA_NET_MAX_JOINERS, &slot, &endpoint_changed)) {
+                                            GC_BBA_NET_MAX_JOINERS, answer == GC_BBA_NET_ANSWER_PROVEN, &slot,
+                                            &endpoint_changed)) {
                     net->hello_refused++;
                     net->rx_refused++;
                     continue;
@@ -2729,27 +2744,40 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
                     }
                     if (gc_bbanet_host_needs_hello_reply(net->peer_tx_seen[slot], net->peer_last_tx_ms[slot],
                                                          now_ms, GC_BBA_NET_HELLO_INTERVAL_MS)) {
-                        if (bbanet_send_hello(ctx, net, src_ip, src_port, now_ms)) {
+                        if (bbanet_send_small(ctx, net,
+                                              gc_bbanet_encode_hello(net->rx_buf, GC_BBA_NET_BUF_BYTES, net->game_id,
+                                                                     net->disc_rev, net->mac),
+                                              src_ip, src_port, now_ms)) {
+                            net->hello_tx++;
                             net->peer_last_tx_ms[slot] = now_ms;
                             net->peer_tx_seen[slot] = 1u;
                         }
                     }
                 }
             } else if (net->mode == GC_BBA_NET_MODE_JOIN) {
-                /* The host's address only: a router that forwards a port
-                 * or rewrites it sends the host's packets from another
-                 * port than the one the joiner typed (DeepSeek on #797). */
-                if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
-                    net->hello_refused++;
-                    net->rx_refused++;
-                    continue;
-                }
                 net->hello_rx++;
                 net->join_acked = 1u;
+                if (net->proof_left != 0u) net->proof_left = GC_BBA_NET_PROOF_TRIES;
                 gc_bbanet_learn(&net->peers, hello.mac, src_ip);
             } else {
                 net->hello_rx++;
             }
+            continue;
+        }
+        if (kind == (int)GC_BBA_NET_KIND_CHECK && net->mode == GC_BBA_NET_MODE_JOIN) {
+            /* The host doesn't know this console yet (or no longer): its
+             * proof goes back with a hello, at once but not more than once
+             * a second. */
+            if (!gc_bbanet_decode_check(net->rx_buf, (uint32_t)result, net->mac, net->proof)) {
+                net->rx_refused++;
+                continue;
+            }
+            if (net->proof_left == 0u || (uint32_t)(now_ms - net->last_check_ms) >= GC_BBA_NET_HELLO_INTERVAL_MS) {
+                net->link_pad = 1u;
+                net->last_check_ms = now_ms;
+            }
+            net->proof_left = GC_BBA_NET_PROOF_TRIES;
+            net->join_acked = 0u;
             continue;
         }
         if (kind == (int)GC_BBA_NET_KIND_FRAME) {
@@ -2771,12 +2799,9 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->rx_carried_frames += frame_count;
 
         if (net->mode == GC_BBA_NET_MODE_JOIN) {
-            if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
-                net->rx_refused++;
-                continue;
-            }
             net->join_acked = 1u;
-        } else if (net->mode == GC_BBA_NET_MODE_HOST && (!from_inet || src_port == 0u)) {
+            if (net->proof_left != 0u) net->proof_left = GC_BBA_NET_PROOF_TRIES;
+        } else if (net->mode == GC_BBA_NET_MODE_HOST && src_port == 0u) {
             net->rx_refused++;
             continue;
         }
@@ -2971,7 +2996,13 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
         gc_bbanet_joiner_needs_hello(net->hello_tx, net->link_pad, net->join_acked, now_ms, net->last_hello_ms,
                                      net->last_tx_to_host_ms, GC_BBA_NET_HELLO_INTERVAL_MS)) {
         const uint16_t hport = (uint16_t)(net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT);
-        if (bbanet_send_hello(ctx, net, net->host_ip, hport, now_ms)) {
+        if (bbanet_send_small(ctx, net,
+                              gc_bbanet_encode_join_hello(net->rx_buf, GC_BBA_NET_BUF_BYTES, net->game_id,
+                                                          net->disc_rev, net->mac,
+                                                          net->proof_left != 0u ? net->proof : 0),
+                              net->host_ip, hport, now_ms)) {
+            net->hello_tx++;
+            if (net->proof_left != 0u) net->proof_left--;
             net->link_pad = 0u;
             net->last_hello_ms = now_ms;
             net->last_tx_to_host_ms = now_ms;

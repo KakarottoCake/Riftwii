@@ -13,7 +13,7 @@ struct usmb2_context* rift_smb_context(int fd, const char* user, const char* pas
     strcpy(smb->username, user);
     strcpy(smb->password, password);
     if (usmb2_negotiateprotocol(smb)) {
-        memset(smb, 0, sizeof(*smb));
+        rift_wipe(smb, sizeof(*smb));
         free(smb);
         return NULL;
     }
@@ -24,7 +24,7 @@ struct usmb2_context* rift_smb_context(int fd, const char* user, const char* pas
     // many NAS boxes offer less than 64 KiB).
     *max_read = le32toh(*(const uint32_t*)&smb->buf[32]);
     if (usmb2_sessionsetup(smb)) {
-        memset(smb, 0, sizeof(*smb));
+        rift_wipe(smb, sizeof(*smb));
         free(smb);
         return NULL;
     }

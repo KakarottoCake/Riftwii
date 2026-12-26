@@ -12,6 +12,10 @@ bool UsbScanAllocationFailed();
 // Only the current readiness scope, not abandoned requests on closed handles.
 bool UsbScanPending();
 bool UsbScanPending(std::int32_t device);
+// The mounted drive's sector size. A read or write command whose data does
+// not come to that many bytes a sector is then not sent, because its buffer
+// was sized by it. 0: any size (no drive is mounted yet).
+void UsbExpectSectorBytes(std::uint32_t bytes);
 // The request adapter and catalog share the same recursive storage lock.
 void LockUsbScan();
 void UnlockUsbScan();

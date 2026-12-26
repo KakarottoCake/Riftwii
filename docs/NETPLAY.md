@@ -120,6 +120,13 @@ shows which controller to use for three seconds and starts the game.
 
 Every console starts from the host's save. For Wii games the host plays on the game's SD save (copied from the Wii first when there isn't one, unless the game's Saves is *SD, fresh start*), which is sent during the setup (a few seconds for a big one, nothing when a guest still has it from last time) and the others play on a copy in `sd:/riftwii/netplay/save/<GAME ID>`, and their own saves aren't touched. After the game, a guest is asked once whether to keep that copy as the game's SD save or delete it. A Wii room's host can pick **Saves: Fresh** instead, so everyone, the host too, starts with no save ([WIINETPLAY.md](WIINETPLAY.md#6-saves-everyone-starts-from-the-hosts-save)). The exception is a Wii pack that keeps its own saves: each console then plays on, and writes to, its own save for that pack. Every console's Wii game also gets the host's language and TV shape. A console that can't be given them stops the launch ([WIINETPLAY.md](WIINETPLAY.md#7-settings-the-hosts-language-tv-shape-and-miis)).
 
+The host can take anyone out of the room: **Remove a player** (-) lists the
+others in it. The one picked is told so, and the room refuses its address
+until it closes. Two Wiis in one home share an internet address: the others
+already in the room stay, but one that leaves can't come back to it. The room
+remembers the last eight addresses, and a ninth lets the first one back in. A
+new room starts afresh.
+
 ## Room codes
 
 A room asks the meeting server, `meet.riftwii.com` (UDP 53781), for a code
@@ -162,7 +169,10 @@ below. The server never carries them. Codes are not listed anywhere.
 ## Joining by address
 
 A friend outside the home network can also join by the host's public
-address, and the host's router is asked to open the port (UPnP).
+address, and the host's router is asked to open the port (UPnP or NAT-PMP).
+Closing the room closes it. A game can't, so the port is noted in
+`sd:/riftwii/open-ports.txt` and RiftWii closes it the next time it starts,
+or the router does after 8 hours.
 
 When the router doesn't open it (UPnP off, as on many Xfinity gateways),
 the address card shows **Set up internet play**: in a room with a code only
@@ -176,6 +186,11 @@ once: `https://api4.ipify.org/`, then `https://ipv4.icanhazip.com/` if the
 first fails. Those sites only learn the address the request comes from,
 and the answer is kept only if it is one dotted public address
 (`public_ipv4`), and the log shows its first two numbers.
+
+RiftWii can't check the public address the card shows. It is what the
+router (or the look-up site) said, and a router behind another one names an
+address nobody outside can reach. If friends can't join by it, compare it
+with what a "what is my IP" page shows on the same network.
 
 A `netplay.txt` only steers a launch that came from a room. One left on
 the card by an earlier session is ignored, with a line in `boot.log`, so a
@@ -261,6 +276,10 @@ timing and read confirmations. For a remote guest the host asks its router
 to open the port using UPnP, then NAT-PMP if needed. A router can change the
 guest's source port: a `peer` line needs the port the host sees, which the
 room fills in by itself.
+
+A room also writes `peer_seats 1 0 2` on a GameCube host: the controllers
+each guest had in the room, in the order of the `peer` lines. The start stops
+if a guest asks for another number.
 
 ## How other games synchronize
 
@@ -507,8 +526,8 @@ update. Leave the generators intact. Loaded modules may have other sources.
 
 ## Transport
 
-RWBA packet kinds: 1 for LAN greetings, 2 for Ethernet bundles (both
-version 1), 3 for controller data (version 2, and version 1 controller packets
+RWBA packet kinds (5 is LAN play's Check, see GCNET.md): 1 for LAN greetings,
+2 for Ethernet bundles (both version 1), 3 for controller data (version 2, and version 1 controller packets
 are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
 before copying the host card. Allow half the minimum plus the full spread,
 rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use

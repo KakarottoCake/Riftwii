@@ -944,7 +944,10 @@ changes at once.
   it: turn it off for those.
 - **Downloads** (Settings > Online > Downloads) allows downloads of game
   names, covers, cheats, game details, themes and updates. Files already
-  on the card still work when it is off. **Settings > Online > Get the
+  on the card still work when it is off. While it is on, starting
+  CTGP-R from a game on the USB drive also asks CTGP-R's own servers for an update, as
+  CTGP-R's channel does. That sends them the Wii's network (MAC) address
+  and the CTGP-R versions installed. **Settings > Online > Get the
   latest game names** downloads the names again.
 - **RiftPlay rooms** without a room code, or where a friend couldn't
   connect with it, show **Set up internet play** when the router won't
@@ -1407,13 +1410,19 @@ Ethernet adapter. Open the game's **Options** page and set **LAN play**:
 - **This network:** Finds and plays with other Wiis on the same home
   network (no router setup needed).
 - **Host over the internet:** Lets this Wii act as the host so friends
-  outside your home can connect. Before playing, open your router's
-  settings and forward **UDP port 53780** to the Wii IP address shown
-  before the game starts, then give friends your public IP address (look
-  it up by searching "what is my IP" on a phone or computer). Up to 7
-  friends can join. **Room** under it is Unlisted (only friends with the
-  room code) or Public: a public room is listed for everyone, and whoever
-  joins can see your internet address.
+  outside your home can connect. Before the game starts, RiftWii shows a
+  room code to give to your friends. Up to 7 friends can join. **Room**
+  under it is Unlisted (only friends with the room code) or Public: a
+  public room is listed for everyone, and whoever joins can see your
+  internet address.
+  A friend the code doesn't work for can use your public IP address (look
+  it up by searching "what is my IP" on a phone or computer). For that,
+  RiftWii asks your router to open **UDP port 53780** to the internet when
+  the game starts, unless every friend came in with the code. The port
+  stays open during the game and closes the next time RiftWii starts, or
+  after 8 hours. If your router doesn't open it, forward UDP port 53780 in
+  the router's settings to the Wii IP address shown before the game starts.
+  A port you forward yourself stays open until you remove it.
 - **Join over the internet:** Pick **Type a code or address** and enter
   the host's room code, or their public IP address or host name (with an
   optional `:port` if different from `53780`). Or pick one of the public
@@ -1539,7 +1548,8 @@ servers on your
 network. A server's packs show with `@ address` after their name.
 RiftWii copies what a launch needs into `sd:/riftwii/riifs/` first (only
 files whose size changed), then boots from the card. Saves stay on the
-card. More in [RIIFS.md](RIIFS.md).
+card. Files whose path holds `{$__ngid}` (this Wii's own number) are not
+fetched from the PC. More in [RIIFS.md](RIIFS.md).
 
 ### Online play
 
@@ -2390,7 +2400,10 @@ channel, only when you leave it.
 An update is installed only when its download matches the SHA-256
 GitHub gives for it. While the new RiftWii is being put in place, the
 power button waits until it is: the screen stays on for a moment, then
-the Wii turns off.
+the Wii turns off. If the power is cut at that moment and `boot.dol` is
+missing from `sd:/apps/riftwii`, the RiftWii channel (version 18 or newer)
+puts the version before, `boot.dol.old`, back in its place. Without the
+channel, rename `boot.dol.old` to `boot.dol` on a computer.
 
 **Experimental** features are in releases too, but they are not
 yet confirmed on real Wiis and may not work on yours. The menu marks
@@ -2476,6 +2489,15 @@ shows its link and a QR code
 of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
+
+RiftWii leaves out what could name you, your Wii or your network: your
+RiiTag key and Discord ID, the parental PIN's hash, passwords, room codes,
+the user and PC names of network shares, the LAN play host you typed in
+and your console's ID. IP addresses keep only their first two numbers,
+and the addresses of network cards and controllers only their last part.
+File and folder names, the packs' XMLs and the names of shared folders
+stay as they are. The log files on the SD card are not changed, so send
+the report's link or `report.txt` rather than those.
 
 The last launch's card log also counts the game's requests for a pack's
 DLC that RiftWii answered (counts, not a list of songs). Those include

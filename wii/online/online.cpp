@@ -109,9 +109,11 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
     // Each read waits at most the socket's timeout; the whole answer gets
     // four times this call's timeout, or longer for a large download at
     // 16 KiB/s, so a server sending a trickle cannot hold the menu forever.
-    // The TLS handshake counts, and so does each TLS record as it arrives.
+    // The TLS handshake counts, sending the request (a problem report's is
+    // long, so it adds its own time at 4 KiB/s) and each TLS record as it
+    // arrives.
     const std::uint64_t budget_ms =
-        std::max<std::uint64_t>(4ull * static_cast<std::uint64_t>(timeout_ms), max_bytes / 16u);
+        std::max<std::uint64_t>(4ull * static_cast<std::uint64_t>(timeout_ms), max_bytes / 16u) + request.size() / 4u;
     const u64 started = gettime();
     const auto too_slow = [&] {
         error = url.host + " is answering too slowly; given up after " + std::to_string(budget_ms / 1000) + " s";
@@ -119,9 +121,11 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
     };
     TlsStream tls;
     tls.set_deadline(started + millisecs_to_ticks(budget_ms));
+    socket.set_send_deadline(started + millisecs_to_ticks(budget_ms));
     if (url.tls && !tls.open(socket, url.host, error)) return tls.timed_out() ? too_slow() : false;
     const bool sent = url.tls ? tls.send(request.data(), request.size()) : socket.send(request.data(), request.size());
     if (!sent) {
+        if (ticks_to_millisecs(diff_ticks(started, gettime())) >= budget_ms) return too_slow();
         error = "cannot send the request to " + url.host;
         return false;
     }
@@ -1539,15 +1543,18 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     std::size_t kept = 0;
     std::size_t held = 0;
     bool kept_old = false;
+    bool too_big = false;
     if (!old.empty()) {
         const std::string merged =
-            merge_cheat_text(std::string(body.begin(), body.end()), old, kept, enabled, &held, &kept_old);
+            merge_cheat_text(std::string(body.begin(), body.end()), old, kept, enabled, &held, &kept_old,
+                             &too_big);
         body.assign(merged.begin(), merged.end());
     }
     if (kept_old) {
         // The player's file stays as it was; the menu shows why (in 90
         // characters) and the log says it whole.
-        error = "a new cheat would take the name of one you turned on; turn it off first";
+        error = too_big ? "the download and your own cheats are too much for one file; your file was kept"
+                        : "a new cheat would take the name of one you turned on; turn it off first";
         return false;
     }
     if (held != 0)

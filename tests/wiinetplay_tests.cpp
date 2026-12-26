@@ -1277,6 +1277,33 @@ void test_sampled_delay() {
     assert(wnet_check_due(60 + RT_WNET_CHECK_LAG, false) == 60);
 }
 
+// A guest takes the host's delay and batch only when the in-game part can use
+// them, and everything a host works out is such a pair.
+void test_setup_timing() {
+    for (unsigned delay = 0; delay < 256; ++delay) {
+        for (unsigned batch = 0; batch < 256; ++batch) {
+            const bool usable = delay >= 1 && delay <= WNET_MAX_DELAY && batch >= 1 && batch <= WNET_MAX_BATCH;
+            assert(riftwii::wiinet_timing_ok(static_cast<uint8_t>(delay), static_cast<uint8_t>(batch)) == usable);
+        }
+    }
+    riftwii::WiinetConfig config;
+    for (unsigned fixed : {0u, 1u, 16u, 255u}) {
+        for (uint8_t slack : {0, 2, 4, 8}) {
+            for (unsigned wanted : {0u, 8u, 255u}) {
+                for (uint32_t trip : {0u, 40u, 400u, 100000u}) {
+                    config.delay = static_cast<uint8_t>(fixed);
+                    config.slack = slack;
+                    riftwii::WiinetTrips trips[riftwii::kMaxWiinetPeers]{};
+                    for (unsigned sample = 0; sample < 12; ++sample) trips[0].add(trip);
+                    const uint8_t delay = riftwii::wiinet_sampled_delay(config, trips);
+                    const uint8_t batch = riftwii::wiinet_batch(static_cast<uint8_t>(wanted), delay, trip);
+                    assert(riftwii::wiinet_timing_ok(delay, batch));
+                }
+            }
+        }
+    }
+}
+
 void test_delay_vote() {
     rt_wnet_state host{}, guest{};
     wnet_seat_map map{};
@@ -1611,6 +1638,53 @@ void test_extension_change() {
     assert(wnet_decode_packet(&guest, packet, length, &info));
     const auto* slot = wnet_sync_get_slot(&guest, 2);
     assert(slot && slot->seats[0].cl_hold == 0 && slot->seats[0].rstick_y == 0);
+}
+
+// An update names only devices and errors WPAD can report, as the game's own
+// code gets them.
+void test_known_devices() {
+    // decode_seat_delta reads both sticks and the triggers in one go.
+    static_assert(offsetof(wnet_seat_input, dev_type) - offsetof(wnet_seat_input, stick_x) == 6);
+    const auto arrives = [](uint8_t device, int8_t error) {
+        wnet_seat_map host_map{}, guest_map{};
+        assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+        assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+        wnet_sync host{}, guest{};
+        wnet_sync_init(&host, &host_map, 1, 1, 0);
+        wnet_sync_init(&guest, &guest_map, 1, 1, 0);
+        wnet_seat_input seats[WNET_MAX_SEATS]{};
+        seats[0].dev_type = device;
+        seats[0].wpad_err = error;
+        seats[0].hold = 1;
+        seats[0].stick_x = 1;
+        seats[0].stick_y = -2;
+        if (device == WNET_DEV_CLASSIC) {
+            seats[0].rstick_x = 3;
+            seats[0].rstick_y = -4;
+            seats[0].l_trig = 200;
+            seats[0].r_trig = 201;
+        }
+        assert(wnet_sync_record_local(&host, 1, seats, 0));
+        uint8_t packet[WNET_MAX_PACKET_BYTES];
+        const size_t length = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+        wnet_rx_info info{};
+        const auto before = guest;
+        if (!wnet_decode_packet(&guest, packet, length, &info)) {
+            assert(std::memcmp(&guest, &before, sizeof(guest)) == 0);
+            return false;
+        }
+        const auto& seat = wnet_sync_get_slot(&guest, 1)->seats[0];
+        assert(seat.dev_type == device && seat.wpad_err == error);
+        const bool sticks = device == WNET_DEV_CLASSIC || device == WNET_DEV_FREESTYLE;
+        assert(seat.stick_x == (sticks ? 1 : 0) && seat.stick_y == (sticks ? -2 : 0));
+        if (device == WNET_DEV_CLASSIC)
+            assert(seat.rstick_x == 3 && seat.rstick_y == -4 && seat.l_trig == 200 && seat.r_trig == 201);
+        return true;
+    };
+    for (unsigned device = 0; device < 256; ++device)
+        assert(arrives(static_cast<uint8_t>(device), 0) == (device < 32 || device >= 251));
+    for (int error = -128; error < 128; ++error)
+        assert(arrives(WNET_DEV_NONE, static_cast<int8_t>(error)) == (error >= -7 && error <= 0));
 }
 
 // A Remote's motion between two updates: a throw's quick peak reaches every
@@ -2972,10 +3046,12 @@ int main() {
     test_seat_map();
     test_lockstep_exchange_and_loss();
     test_extension_change();
+    test_known_devices();
     test_pointer_tilt();
     test_early_inputs();
     test_checkpoint_order();
     test_sampled_delay();
+    test_setup_timing();
     test_delay_vote();
     test_unified_samples();
     test_motion_readings();

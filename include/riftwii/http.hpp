@@ -72,7 +72,8 @@ struct HttpResponse {
 // Whether `raw` holds a whole response already: headers and a body of
 // Content-Length bytes, or a chunked body through its trailers' final empty
 // line. A response with neither ends when the server closes the connection.
-// Also stops on malformed framing: parse_http_response reports the error.
+// Also stops on malformed framing and on headers past 64 KiB or 128 lines:
+// parse_http_response reports the error.
 // `reading` carries what earlier calls on the same, growing `raw`
 // learned, so reading a response in pieces costs time in its length,
 // not its square; the one-argument form starts afresh.

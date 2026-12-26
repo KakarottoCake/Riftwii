@@ -91,8 +91,16 @@ s32 read_nand(const char* path, Bytes& out) {
     return result;
 }
 
+// Closes a file that was written. `result` is the write's own; a close
+// that fails means it is not all there.
+s32 close_written(s32 fd, s32 result) {
+    const s32 closed = ISFS_Close(fd);
+    return result < 0 || closed >= 0 ? result : closed;
+}
+
 // A new file in Priiloader's folder, made as Priiloader makes its own
-// (readable and writable by every title).
+// (readable and writable by every title), and read back: only a file that
+// is on the Wii byte for byte counts as written.
 s32 write_nand(const char* path, const u8* data, std::size_t size) {
     Bytes buffer;
     if (!make_bytes(buffer, size)) return kNoMemory;
@@ -105,9 +113,22 @@ s32 write_nand(const char* path, const u8* data, std::size_t size) {
     const s32 fd = ISFS_Open(name.text, ISFS_OPEN_WRITE);
     if (fd < 0) return fd;
     const s32 written = size == 0 ? 0 : ISFS_Write(fd, buffer.data.get(), size);
-    ISFS_Close(fd);
-    if (written != static_cast<s32>(size)) return written < 0 ? written : -1;
-    return 0;
+    result = close_written(fd, written == static_cast<s32>(size) || written < 0 ? written : -1);
+    if (result < 0) return result;
+    const s32 back = ISFS_Open(name.text, ISFS_OPEN_READ);
+    if (back < 0) return back;
+    alignas(32) fstats stats;
+    result = ISFS_GetFileStats(back, &stats);
+    if (result >= 0 && stats.file_length != size) result = -1;
+    if (result >= 0 && size > 0) {
+        std::memset(buffer.data.get(), 0, size);
+        const s32 read = ISFS_Read(back, buffer.data.get(), size);
+        const bool same = read == static_cast<s32>(size) && std::memcmp(buffer.data.get(), data, size) == 0;
+        result = same ? 0 : read < 0 ? read : -1;
+    }
+    ISFS_Close(back);
+    if (result < 0) logf("Start at power-on: %s does not read back as it was written (%d).\n", path, static_cast<int>(result));
+    return result < 0 ? result : 0;
 }
 
 // loader.ini is written over in place, as Priiloader saves it, so the
@@ -121,8 +142,7 @@ s32 write_settings(const Bytes& settings) {
         const s32 written = ISFS_Write(fd, settings.data.get(), settings.size);
         result = written == static_cast<s32>(settings.size) ? 0 : (written < 0 ? written : -1);
     }
-    ISFS_Close(fd);
-    return result;
+    return close_written(fd, result);
 }
 
 s32 delete_nand(const char* path) {

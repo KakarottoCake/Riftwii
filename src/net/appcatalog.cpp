@@ -240,6 +240,10 @@ bool app_install_replaces(const AppListing& app, const std::string& path, AppFil
     return record == nullptr || !record->has_files;
 }
 
+bool app_install_asks(const AppListing& app, const std::string& path, AppFileOnCard on_card, const AppRecord* record) {
+    return app.mod && on_card == AppFileOnCard::NotOurs && app_install_replaces(app, path, on_card, record);
+}
+
 std::vector<std::string> app_remove_files(const AppListing& app, const AppRecord* record,
                                           const std::vector<AppFileOnCard>& on_card) {
     std::vector<std::string> files;

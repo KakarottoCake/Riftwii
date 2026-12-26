@@ -101,6 +101,7 @@ struct SetupPacket {
 // loads and movies, 12 for a game's own random numbers in the check beside
 // the library's, and for tunes that stop at once (both Wii Party).
 constexpr std::uint8_t kSetupVersion = 12;
+constexpr char kTimingError[] = "RiftPlay: the host sent a button delay this version can't use";
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -520,6 +521,10 @@ bool run_watch_handshake(s32 sock, const WiinetConfig& cfg, const NetPackCheck& 
                     encode_setup(ack, tx);
                     wiinet_services->RoomSend_fn(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
                 } else if (rp.phase == 3) {
+                    if (!wiinet_timing_ok(rp.delay, rp.max_batch)) {
+                        error = kTimingError;
+                        return false;
+                    }
                     total_players = rp.total_players;
                     agreed_delay = rp.delay;
                     agreed_batch = rp.max_batch;
@@ -793,6 +798,10 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
                         encode_setup(ack, tx);
                         wiinet_services->RoomSend_fn(sock, tx, sizeof(tx), 0, reinterpret_cast<sockaddr*>(&peer_addr), kIosAddressSize);
                     } else if (rp.phase == 3) {
+                        if (!wiinet_timing_ok(rp.delay, rp.max_batch)) {
+                            error = kTimingError;
+                            return false;
+                        }
                         agreed_flags = rp.flags;
                         handshaked = confirm_setup(sock, addresses, 1, rp, false);
                         break;

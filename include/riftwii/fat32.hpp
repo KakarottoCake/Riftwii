@@ -100,6 +100,10 @@ struct Fat32Limits {
     std::uint32_t max_depth = 64;              // path components
     std::uint32_t max_directory_entries = 65536;
     std::uint32_t max_name = 255;              // UCS-2 units in a long name
+    // Separate pieces a file may lie in: 1 MiB of list. d2x plays a game of
+    // at most 20,000; the pieces of one file cannot be counted before its
+    // chain is read.
+    std::uint32_t max_file_pieces = 65536;
 };
 
 class Fat32Volume {

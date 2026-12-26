@@ -503,6 +503,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
             return false;
         }
     }
+    if (RefuseNetworkPack(selection, text, error)) return false;
     net_pack_add(mod.netplay_packs, selection, net_pack_hash(text));
     Package package;
     if (!parse_package(text, package, error, PackFolderOf(xml_sd_path))) return false;

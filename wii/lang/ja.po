@@ -4359,6 +4359,12 @@ msgstr "GameBananaにはこのゲームのRiivolution MODがまだありませ�
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "このMODはここから入れたものではなく、すでにSDカードにあります。バージョン{1}がXMLとフォルダ内のファイルを置き換えます。"
 
+msgid "Replace files for {1}?"
+msgstr "{1}のためにファイルを置き換えますか?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "一部のファイルはすでにSDカードの{1}にあり、ここから入れたものではありません。「置き換える」でこのMODのファイルに置き換わります。「キャンセル」では何も入れません。"
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "入りました。このゲームのMODページにあります。"
 
@@ -5511,6 +5517,9 @@ msgstr "ゲームが止まったり画面が黒いままなら、使わない機
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Wiiメニューと同じように起動し、チートなどのRiftWiiの機能を使いません。"
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Wiiのファイル保護を元に戻せなかったため、ゲームを起動しませんでした。Wiiの電源を入れ直してから、もう一度試してください。"
+
 msgid "This game can't be played online."
 msgstr "このゲームはオンラインで遊べません。"
 
@@ -6642,6 +6651,15 @@ msgstr "長い"
 msgid "Start game"
 msgstr "ゲーム開始"
 
+msgid "Remove a player"
+msgstr "プレイヤーを外す"
+
+msgid "They can't join this room again."
+msgstr "この部屋にはもう参加できなくなります。"
+
+msgid "The host removed you from this room."
+msgstr "ホストがあなたをこの部屋から外しました。"
+
 msgid "The host turned off watching."
 msgstr "ホストが観戦をオフにしました。"
 
@@ -6770,3 +6788,21 @@ msgstr "たいてい「ポート転送」「ファイアウォール」「詳細
 
 msgid "I've forwarded it"
 msgstr "転送しました"
+
+msgid "This mod comes from a PC"
+msgstr "このMODはPCから来ています"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1}はネットワーク上のPCからコピーされます。そのPCを信頼できる場合だけ使ってください。"
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1}は、前に許可したあとPCで変更されました。そのPCを信頼できる場合だけ使ってください。"
+
+msgid "It can run its own code in the game."
+msgstr "ゲーム内で独自のコードを実行できます。"
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1}はPCから来たMODで、まだ許可されていません。RiftWiiのゲームのページから起動すると確認できます。"
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1}は、前に許可したあとPCで変更されました。RiftWiiのゲームのページから起動すると、もう一度確認できます。"

@@ -24,6 +24,7 @@ import subprocess
 import sys
 import urllib.request
 import zipfile
+import zlib
 
 MAX_DOWNLOAD = 32 << 20
 MAX_UNPACKED = 64 << 20
@@ -350,7 +351,8 @@ def main():
     args = parser.parse_args()
     try:
         run(args)
-    except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError, zlib.error, EOFError,
+            subprocess.CalledProcessError) as error:
         print(f"Save list: {error}", file=sys.stderr)
         raise SystemExit(1) from error
 

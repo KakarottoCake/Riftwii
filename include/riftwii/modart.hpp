@@ -24,7 +24,8 @@ std::vector<std::string> mod_art_paths(const std::string& pack_path, const std::
                                        const std::string& image_location);
 
 // An RGBA picture (rows, 4 bytes a pixel) fitted whole into a `bw` x `bh`
-// box, as large as it goes, centred, the rest transparent.
+// box, as large as it goes, centred, the rest transparent. Empty when there
+// is no memory for it.
 std::vector<std::uint8_t> fit_art(const std::uint8_t* rgba, int w, int h, int bw, int bh);
 
 // Where a `w` x `h` picture goes to fit whole inside the rectangle

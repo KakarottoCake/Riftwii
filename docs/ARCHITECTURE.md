@@ -30,7 +30,7 @@ below names the files that own it.
 | Online servers (Wiimmfi, WiiLink WFC, AltWFC, custom, RiftWii, NoSSL) | `src/patching/wfcpatch.cpp`, `wii/launch/wfc.cpp`, `include/riftwii/ca_riftwii_wfc.hpp`, `vendor-wwfc/` |
 | Per-game fixes (Kirby's MetaFortress, NSMBW, Prince of Persia, RE4, Excite Truck, error #002, 480p) and the automatic cIOS choice, as USB Loader GX makes them | `src/patching/gxpatches.cpp`, `src/patching/gxkirby.inc`, `wii/launch/boot.cpp`, `wii/storage/usbcatalog.cpp` |
 | Update check (GitHub over https: BearSSL, `Makefile.bearssl`) | `wii/online/online.cpp`, `src/net/update.cpp`, `wii/online/tls.cpp`, `wii/online/tlsroots.c` |
-| Network packs (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `docs/RIIFS.md` |
+| Network packs (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `src/net/riifs_plan.cpp`, `docs/RIIFS.md` |
 | Settings, play history, translations | `wii/core/loadersettings.cpp`, `src/data/settingsfile.cpp`, `src/data/playhistory.cpp`, `wii/core/i18n.cpp`, `tools/lang_source.py` |
 | Menu IOS (IOS 58 or a d2x cIOS slot) | `wii/launch/menuios.cpp` |
 | GameCube adapter in the menu (its controllers work the menu; Settings' test page) | `wii/controllers/gcadapter.cpp` (drives `runtime/rtgcad.c` with libogc's IPC, or on IOS 58 through libogc's USB handle), `vendor-libgui/source/input.cpp` |
@@ -95,7 +95,9 @@ disc at another offset. Failed SD and disc reads are retried three times.
 With `<savegame>` it also answers the game's NAND file calls from a
 folder on the card (`runtime/rtfs.c` on the FAT32 engine
 `runtime/rtfat.c`), and it serves Riivolution's `file` device for
-Pulsar packs. On the raw `/dev/sdio/slot0` path the card gets one
+Pulsar packs. A pack writes anywhere on the card through that device
+except in RiftWii's own folders (`/apps/riftwii` and `/riftwii`), which it
+can only read. On the raw `/dev/sdio/slot0` path the card gets one
 command at a time: savegame transfers and mod file reads wait for each
 other, and a failed transfer is tried again after a pause (2, 8, 32 ms).
 What still fails is written to a one-sector card log
@@ -1202,7 +1204,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |
 | `sd:/riftwii/titles-<lang>.txt` | GameTDB's game names |
 | `sd:/riftwii/lang/<lang>.po` | A translation that overrides the built-in one |
-| `sd:/riftwii/riifs/` | Files copied from network packs |
+| `sd:/riftwii/riifs/` | Files copied from network packs, a folder for each PC. `<address>_<port>.saves.txt` beside a PC's folder lists its packs' save folders, which no copy touches (`docs/RIIFS.md`) |
 | `sd:/riftwii/riifs-controls/` | A network pack's layout and gestures, copied apart from its patches and saves |
 | `sd:/riftwii/session.log`, `session-previous.log`, `boot.log` | The menu's log, the one of the start before, and the last launch's log |
 | `sd:/riftwii/crash.txt` | RiftWii's last crash |

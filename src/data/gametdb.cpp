@@ -203,7 +203,9 @@ void WiitdbScanner::take_block(const std::string& block) {
     }
     if (!wanted_.count(id) || found_.count(id)) return;
     GameInfo info;
-    if (parse_wiitdb_game(block, lang_, info)) found_[info.id] = std::move(info);
+    // The ID it was picked by is the block's first <id>, which could be
+    // another element's: only a game that was asked for is kept.
+    if (parse_wiitdb_game(block, lang_, info) && info.id == id) found_[id] = std::move(info);
     else ++skipped_;
 }
 

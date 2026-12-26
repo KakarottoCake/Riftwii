@@ -457,6 +457,7 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
             error = "cannot open " + xml;
             return false;
         }
+        if (RefuseNetworkPack(pack, text, error)) return false;
         net_pack_add(netplay_packs, pack, net_pack_hash(text));
         Package package;
         if (!parse_package(text, package, error, PackFolderOf(xml))) {
@@ -1034,8 +1035,12 @@ bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, 
         logf("GameCube: %s\n", error.c_str());
         return false;
     }
-    std::vector<std::uint8_t> fst_bytes(fst_size);
-    if (fst_bytes.empty() || !iso.read(be32(&boot[0x424]), fst_bytes.data(), fst_bytes.size())) {
+    std::vector<std::uint8_t> fst_bytes;
+    if (!try_resize(fst_bytes, fst_size)) {
+        error = "not enough memory for the game's FST";
+        return false;
+    }
+    if (!iso.read(be32(&boot[0x424]), fst_bytes.data(), fst_bytes.size())) {
         error = "cannot read the game's FST";
         return false;
     }

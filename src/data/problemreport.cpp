@@ -5,12 +5,14 @@
 #include "riftwii/byteorder.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/loaderfiles.hpp"
+#include "riftwii/reportprivacy.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace riftwii {
 namespace {
@@ -193,39 +195,30 @@ std::string hide_url_keys(const std::string& text) {
     return out;
 }
 
-std::string hide_wii_address(const std::string& text) {
-    static const std::string kLead = "Network: up, this Wii is ";
-    const auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
-    std::string out;
-    std::size_t at = 0;
-    for (std::size_t found = text.find(kLead); found != std::string::npos; found = text.find(kLead, found + 1)) {
-        // Past the first two numbers and their dots: what follows is the
-        // part that names this Wii on its network.
-        std::size_t cut = found + kLead.size();
-        for (unsigned dots = 0; dots < 2 && cut < text.size(); ++cut) {
-            if (text[cut] == '.') ++dots;
-            else if (!is_digit(text[cut])) break;
-        }
-        // Only a whole "a.b." followed by a digit (an address logged in
-        // full, before RiftWii logged only "a.b.x.x").
-        if (cut >= text.size() || !is_digit(text[cut]) || text[cut - 1] != '.') continue;
-        std::size_t end = cut;
-        while (end < text.size() && (is_digit(text[end]) || text[end] == '.')) ++end;
-        out.append(text, at, cut - at);
-        out += "x.x";
-        at = end;
-    }
-    out.append(text, at, std::string::npos);
-    return out;
+namespace {
+
+// One text as a report may show it. Each step's result replaces the last,
+// so no more than two copies are held (reportsend.cpp asks for that much).
+std::string public_text(std::string text, const std::vector<std::string>& hosts, std::uint32_t console_id) {
+    text = printable_utf8(text);
+    text = hide_settings_secrets(text);
+    text = hide_url_keys(text);
+    return hide_private_text(std::move(text), hosts, console_id);
 }
 
+}  // namespace
+
 std::string assemble_report(const std::string& raw_summary, const std::vector<ReportPart>& raw_parts,
-                            std::size_t limit) {
-    const std::string summary = hide_url_keys(printable_utf8(raw_summary));
+                            std::size_t limit, std::uint32_t console_id) {
+    // A host's name in one part (the choices file) is looked for in all.
+    std::vector<std::string> hosts;
+    collect_private_hosts(raw_summary, hosts);
+    for (const ReportPart& p : raw_parts) collect_private_hosts(p.text, hosts);
+    const std::string summary = public_text(raw_summary, hosts, console_id);
     std::vector<ReportPart> parts = raw_parts;
     for (ReportPart& p : parts) {
-        p.name = printable_utf8(p.name);
-        p.text = hide_wii_address(hide_url_keys(printable_utf8(p.text)));
+        p.name = public_text(std::move(p.name), hosts, console_id);
+        p.text = public_text(std::move(p.text), hosts, console_id);
     }
     std::size_t fixed = summary.size() + 64;
     std::size_t largest = 0;
@@ -276,35 +269,43 @@ std::string game_id_at(const std::string& text) {
     return loader_file_id(id) ? id : "";
 }
 
-// Whether `line` sets `name` (its key starting at `at`): the name whole,
-// then a space or the '='.
-bool secret_key(const std::string& line, std::size_t at, const char* name) {
-    const std::size_t length = std::char_traits<char>::length(name);
-    if (line.compare(at, length, name) != 0) return false;
-    const std::size_t after = at + length;
-    return after < line.size() && (line[after] == ' ' || line[after] == '\t' || line[after] == '=');
+// Whether text[at, eq) is a secret setting's key. Only its letters and
+// digits count, in any case, so a byte order mark before it or another
+// separator in it makes no difference. False for text that is no plain key
+// (a log line, XML), which an '=' may follow just as well.
+bool secret_key(const std::string& text, std::size_t at, std::size_t eq) {
+    constexpr std::size_t kLongestKey = 64;
+    if (eq - at > kLongestKey) return false;
+    std::string key;
+    for (std::size_t i = at; i < eq; ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c < 0x80 && std::isalnum(c) != 0) key += static_cast<char>(std::tolower(c));
+        // The mark's bytes, or the '?' printable_utf8 put for another kind.
+        else if (c < 0x80 && std::strchr("_- \t?", c) == nullptr) return false;
+    }
+    if (key == "pin") return true;
+    for (const char* secret : {"riitag", "tagkey", "tagid", "parentalpin", "password", "apikey"}) {
+        if (key.find(secret) != std::string::npos) return true;
+    }
+    return false;
 }
 
 }  // namespace
 
 std::string hide_settings_secrets(const std::string& settings) {
     std::string out;
+    out.reserve(settings.size() + 64);
     std::size_t at = 0;
     while (at < settings.size()) {
-        std::size_t end = settings.find('\n', at);
-        if (end == std::string::npos) end = settings.size();
-        std::string line = settings.substr(at, end - at);
-        std::size_t key = line.find_first_not_of(" \t");
-        if (key != std::string::npos && (secret_key(line, key, "riitag_key") || secret_key(line, key, "riitag_id") ||
-                                         secret_key(line, key, "parental_pin"))) {
-            const std::size_t eq = line.find('=', key);
-            if (eq != std::string::npos) {
-                const bool cr = !line.empty() && line.back() == '\r';
-                line = line.substr(0, eq + 1) + " (hidden)" + (cr ? "\r" : "");
-            }
+        const std::size_t end = std::min(settings.find_first_of("\r\n", at), settings.size());
+        const std::size_t eq = settings.find_first_of("=\r\n", at);
+        if (eq < end && secret_key(settings, at, eq)) {
+            out.append(settings, at, eq + 1 - at);
+            out += " (hidden)";
+        } else {
+            out.append(settings, at, end - at);
         }
-        out += line;
-        if (end < settings.size()) out += '\n';
+        if (end < settings.size()) out += settings[end];
         at = end + 1;
     }
     return out;
@@ -338,6 +339,29 @@ std::vector<std::string> enabled_pack_files(const std::string& choices) {
         if (std::find(out.begin(), out.end(), file) == out.end()) out.push_back(file);
     }
     return out;
+}
+
+bool pack_xml_name(const std::string& file) {
+    static const std::string kEnding = ".xml";
+    if (file.size() <= kEnding.size()) return false;
+    const std::size_t start = file.size() - kEnding.size();
+    for (std::size_t i = 0; i < kEnding.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(file[start + i])) != kEnding[i]) return false;
+    }
+    return true;
+}
+
+bool pack_xml_text(const std::string& text) {
+    // NUL bytes are passed over, for a file saved as UTF-16.
+    static const char kElement[] = "<wiidisc";
+    std::size_t matched = 0;
+    for (char c : text) {
+        if (c == '\0') continue;
+        if (c == kElement[matched]) ++matched;
+        else matched = c == kElement[0] ? 1 : 0;
+        if (kElement[matched] == '\0') return true;
+    }
+    return false;
 }
 
 std::string picked_cheats_report(const std::string& choices, const std::string& cheat_text) {

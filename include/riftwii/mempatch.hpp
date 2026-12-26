@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "riftwii/patch.hpp"
@@ -23,6 +24,14 @@ struct MemoryRegion {
 // the top of the 32-bit address space cannot wrap into low memory.
 std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion>& regions,
                                                    const std::vector<MemoryRegion>& exclusions);
+// The same into `out`, or false, with `out` empty, when there is no memory
+// for it. `out` is neither of the inputs.
+bool try_subtract_memory_regions(const std::vector<MemoryRegion>& regions, const std::vector<MemoryRegion>& exclusions,
+                                 std::vector<MemoryRegion>& out);
+
+// The first of `regions` that [start, start + length) overlaps, nullptr when
+// it is clear of them all.
+const MemoryRegion* overlapped_region(const std::vector<MemoryRegion>& regions, std::uint32_t start, std::uint32_t length);
 
 // The memory the patches read and write, so the same code runs against a
 // host buffer in the tests and against the console's RAM (where a write
@@ -32,6 +41,33 @@ public:
     virtual ~MemoryAccess() = default;
     virtual bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) = 0;
     virtual bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) = 0;
+};
+
+// Writes into `held` wait until release(): places the loader itself still
+// uses until the game starts (its exception vectors, its pictures). A read
+// sees the waiting bytes, so patches that build on one another work as if
+// they were written. Everything else goes straight to `memory`.
+class HeldWrites final : public MemoryAccess {
+public:
+    HeldWrites(MemoryAccess& memory, std::vector<MemoryRegion> held) : memory_(memory), held_(std::move(held)) {}
+    bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override;
+    // False too when there is no memory to keep the bytes in: what waits
+    // stays as it was, and nothing is written.
+    bool write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) override;
+    std::size_t waiting() const { return waiting_.size(); }
+    // Writes what waits, in order, stopping at a write `memory` refuses. It
+    // frees nothing: the launch calls it when libogc has shut down and the
+    // heap is no longer to be used.
+    bool release() const;
+
+private:
+    struct Waiting {
+        std::uint32_t address;
+        std::vector<std::uint8_t> bytes;
+    };
+    MemoryAccess& memory_;
+    std::vector<MemoryRegion> held_;
+    std::vector<Waiting> waiting_;
 };
 
 // Applies a plan's <memory> patches once the apploader has loaded the

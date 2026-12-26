@@ -565,6 +565,35 @@ void TestHttp() {
     EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n"), bad_chunk_state));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n"), r, error));
 
+    // Headers past 64 KiB or 128 lines are an error, and the read stops there
+    // instead of taking the rest.
+    {
+        const std::string start = "HTTP/1.1 200 OK\r\n";
+        const std::string end = "Content-Length: 2\r\n\r\nok";
+        const auto lines = [](int count) {
+            std::string text;
+            for (int i = 0; i < count; ++i) text += "X-" + std::to_string(i) + ": 1\r\n";
+            return text;
+        };
+        EXPECT_TRUE(parse_http_response(bytes(start + lines(127) + end), r, error));
+        EXPECT_EQ(std::string(r.body.begin(), r.body.end()), "ok");
+        const auto many = bytes(start + lines(128) + end);
+        HttpReadState many_state;
+        EXPECT_TRUE(http_response_complete(many, many_state));
+        EXPECT_FALSE(parse_http_response(many, r, error));
+        EXPECT_EQ(error, "the response has too many header lines");
+
+        EXPECT_TRUE(parse_http_response(bytes(start + "X: " + std::string(60000, 'a') + "\r\n" + end), r, error));
+        const std::string endless = start + "X: " + std::string(70000, 'a');
+        HttpReadState reading;
+        EXPECT_FALSE(http_response_complete(bytes(endless.substr(0, 65536)), reading));
+        EXPECT_TRUE(http_response_complete(bytes(endless), reading));
+        EXPECT_FALSE(parse_http_response(bytes(endless), r, error));
+        EXPECT_EQ(error, "the response's headers are too long");
+        EXPECT_FALSE(parse_http_response(bytes(endless + "\r\n" + end), r, error));
+        EXPECT_EQ(error, "the response's headers are too long");
+    }
+
     // Addresses: no user info, a numeric port, the query kept as the path,
     // the fragment left out, and never a key in a message.
     EXPECT_FALSE(parse_http_url("http://user@evil@example.org/", url, error));
@@ -891,6 +920,23 @@ void TestCheats() {
     }
     EXPECT_TRUE(cheat_fields(old_text, "infinite health [wiiztec]").empty());
 
+    // Together over what RiftWii reads back: the player's file stays.
+    {
+        std::string big = "SB4E01\nSuper Mario Galaxy 2\n\nBig\n04000000 00000001\n";
+        while (big.size() < kMaxCheatText - 200) big += "* a note to fill the file up with some text\n";
+        std::string mine = "SB4E01\nSuper Mario Galaxy 2\n";
+        for (int i = 0; i < 20; ++i) mine += "\nMine " + std::to_string(i) + "\n04000000 00000002\n";
+        bool kept_old = false, too_big = false;
+        EXPECT_TRUE(big.size() <= kMaxCheatText);
+        EXPECT_EQ(merge_cheat_text(big, mine, kept, {}, nullptr, &kept_old, &too_big), mine);
+        EXPECT_TRUE(kept_old && too_big);
+        EXPECT_EQ(kept, 0u);
+        // One that fits is merged as before.
+        const std::string small = merge_cheat_text(fresh_text, mine, kept, {}, nullptr, &kept_old, &too_big);
+        EXPECT_TRUE(!kept_old && !too_big && small != mine);
+        EXPECT_EQ(kept, 20u);
+    }
+
     // Nothing before: the download as it came.
     EXPECT_TRUE(parse_cheat_text(merge_cheat_text(fresh_text, "", kept), file, error));
     EXPECT_EQ(kept, 0u);
@@ -935,6 +981,71 @@ void TestCheats() {
         EXPECT_EQ(file.cheats.size(), 1u);
         if (file.cheats.size() == 1) EXPECT_EQ(file.cheats[0].words[0], 0x28000001u);
     }
+}
+
+// Long cheat files: many cheats of one name keep the names they had, and a
+// file with more lines or cheats than any real one is refused, not read.
+void TestLongCheatFiles() {
+    CheatFile file;
+    std::string error;
+    const std::string code = "\n04000000 00000001\n\n";
+    // 2,000 cheats named "A (2)" to "A (2001)", then 2,000 named "A".
+    std::string text;
+    for (int i = 0; i < 2000; ++i) text += "A (" + std::to_string(i + 2) + ")" + code;
+    for (int i = 0; i < 2000; ++i) text += "A" + code;
+    EXPECT_TRUE(parse_cheat_text(text, file, error));
+    EXPECT_EQ(file.cheats.size(), 4000u);
+    if (file.cheats.size() == 4000) {
+        EXPECT_EQ(file.cheats[0].name, "A (2)");
+        EXPECT_EQ(file.cheats[2000].name, "A");
+        EXPECT_EQ(file.cheats[2001].name, "A (2002)");
+        EXPECT_EQ(file.cheats[3999].name, "A (4000)");
+    }
+    std::string many;
+    for (std::size_t i = 0; i < kMaxCheatsInFile; ++i) many += "Cheat " + std::to_string(i) + code;
+    EXPECT_TRUE(parse_cheat_text(many, file, error));
+    EXPECT_EQ(file.cheats.size(), kMaxCheatsInFile);
+    EXPECT_FALSE(parse_cheat_text(many + "One more" + code, file, error));
+    EXPECT_EQ(error, "the cheat file has more than 4096 cheats");
+    EXPECT_TRUE(file.cheats.empty());
+    EXPECT_FALSE(parse_cheat_text(std::string(kMaxCheatText, '\n'), file, error));
+    EXPECT_EQ(error, "the cheat file has too many lines");
+
+    // Two files that are each read, but not together: the download is not
+    // taken and the player's file comes back as it was.
+    const auto numbered = [&code](const char* name, int count) {
+        std::string out;
+        for (int i = 0; i < count; ++i) out += name + std::to_string(i) + code;
+        return out;
+    };
+    const auto noted = [](const char* name, int lines) {
+        std::string out = std::string(name) + "\n04000000 00000001\n";
+        for (int i = 0; i < lines; ++i) out += "n\n";
+        return out;
+    };
+    const auto expect_refused = [&](const std::string& fresh, const std::string& old) {
+        std::size_t kept = 9, held = 9;
+        bool kept_old = false, too_big = false;
+        EXPECT_TRUE(parse_cheat_text(fresh, file, error));
+        EXPECT_TRUE(parse_cheat_text(old, file, error));
+        EXPECT_TRUE(merge_cheat_text(fresh, old, kept, {}, &held, &kept_old, &too_big) == old);
+        EXPECT_TRUE(kept_old && too_big);
+        EXPECT_EQ(kept, 0u);
+        EXPECT_EQ(held, 0u);
+    };
+    expect_refused(numbered("New ", 2200), numbered("Mine ", 2200));  // cheats
+    expect_refused(noted("New", 60000), noted("Mine", 60000));        // lines
+    expect_refused("New\n04000000 00000001\n" + std::string(600000, 'n') + "\n",
+                   "Mine\n04000000 00000001\n" + std::string(600000, 'n') + "\n");  // bytes
+    // Exactly at the limit is a file like any other.
+    std::size_t kept = 0;
+    bool kept_old = true, too_big = true;
+    const std::string full = merge_cheat_text(numbered("New ", 2048), numbered("Mine ", 2048), kept, {}, nullptr,
+                                              &kept_old, &too_big);
+    EXPECT_FALSE(kept_old || too_big);
+    EXPECT_EQ(kept, 2048u);
+    EXPECT_TRUE(parse_cheat_text(full, file, error));
+    EXPECT_EQ(file.cheats.size(), kMaxCheatsInFile);
 }
 
 // A cheat file with a section per release of the game, in the shape the
@@ -3422,6 +3533,12 @@ void TestResetRequest() {
     EXPECT_TRUE(parse_headless_launch({"--launch", "game=SMNP03", "choices=prof+1_a-b.txt"}, back, error));
     // A game's extra Home tile keeps its choices in <ID>@<tile>.txt; the Reset restart passes that name.
     EXPECT_TRUE(parse_headless_launch({"--launch", "game=SUPE01", "choices=SUPE01@combined.txt"}, back, error));
+    EXPECT_EQ(headless_choices_file(back, "SUPE01"), std::string("SUPE01@combined.txt"));
+    // The same for a GameCube game, whose launch looks there for the yes to a mod from a PC.
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=GMSE01", "xml=mod.xml", "choices=GMSE01@eclipse.txt"}, back, error));
+    EXPECT_EQ(headless_choices_file(back, "GMSE01"), std::string("GMSE01@eclipse.txt"));
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=GMSE01", "xml=mod.xml"}, back, error));
+    EXPECT_EQ(headless_choices_file(back, "GMSE01"), std::string("GMSE01.txt"));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SUPE01", "choices=SUPE01@a/b.txt"}, back, error));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SUPE01", "choices=SUPE01@..x.txt"}, back, error));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SMNP03", "choices=../SMNP03.txt"}, back, error));
@@ -4317,6 +4434,7 @@ int main() {
     TestReleaseMetadataPolicy();
     TestCheats();
     TestCheatRevisions();
+    TestLongCheatFiles();
     TestVideo();
     TestVideoModes();
     TestKeepsPictureWidth();

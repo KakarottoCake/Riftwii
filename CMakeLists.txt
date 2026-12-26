@@ -75,13 +75,14 @@ target_compile_definitions(riftwii_runtime PUBLIC RT_PAD_STANDIN)
 target_link_libraries(riftwii_runtime PRIVATE zstddec)
 set_target_properties(riftwii_runtime PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_options(riftwii_runtime PRIVATE -ffreestanding -fno-builtin -Wall -Wextra -Wpedantic -Werror)
-add_library(riftwii STATIC src/patching/patch.cpp src/patching/overlay.cpp src/patching/source.cpp src/patching/apply.cpp src/patching/expand.cpp src/patching/mempatch.cpp src/patching/launch.cpp src/disc/fst.cpp src/disc/disc.cpp src/patching/redirect.cpp src/fs/fragments.cpp src/fs/fat32.cpp src/fs/cardvolume.cpp src/fs/ntfs.cpp src/fs/imagevolume.cpp src/fs/wbfspart.cpp src/fs/wfs.cpp src/fs/wfstitle.cpp src/fs/usbgame.cpp src/data/titles.cpp src/art/canvas.cpp src/disc/dol.cpp src/patching/hook.cpp src/patching/symsearch.cpp src/net/riifs.cpp src/net/riifs_sync.cpp src/net/http.cpp src/data/cheats.cpp src/patching/videopatch.cpp src/patching/gamelang.cpp src/patching/riiconfig.cpp src/net/update.cpp src/patching/wfcpatch.cpp src/data/sha1.cpp src/fs/rvz.cpp src/art/coverart.cpp src/art/pngdecode.cpp src/data/settingsfile.cpp src/data/langfile.cpp src/data/playhistory.cpp src/data/playtime.cpp src/data/gametdb.cpp src/data/homebrewmatch.cpp src/patching/returnto.cpp src/patching/launchargs.cpp src/data/cardlog.cpp src/patching/codehook.cpp src/patching/gameconfig.cpp src/art/pngencode.cpp src/data/shotfile.cpp src/art/qrcode.cpp src/data/problemreport.cpp src/data/gamefault.cpp src/patching/gxpatches.cpp src/patching/ctgpconfig.cpp src/ctgpr/ctgpapply.cpp src/ctgpr/ctgpefa.cpp src/ctgpr/ctgpfat.cpp src/ctgpr/ctgpfields.cpp src/ctgpr/ctgpfiles.cpp src/ctgpr/ctgpdsa.cpp src/ctgpr/ctgphash.cpp src/ctgpr/ctgpimage.cpp src/ctgpr/ctgplaunch.cpp src/ctgpr/ctgpmmu.cpp src/ctgpr/ctgppackages.cpp src/ctgpr/ctgpsign.cpp src/ctgpr/ctgptables.cpp src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgphashupdate.cpp src/ctgpr/ctgpchain.cpp src/ctgpr/ctgppackwrite.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgpyaz0.cpp src/ctgpr/ctgpjournal.cpp src/ctgpr/ctgpcheck.cpp src/ctgpr/ctgphashlookup.cpp src/ctgpr/ctgpstage2.cpp src/ctgpr/ctgprowdata.cpp src/ctgpr/ctgpplace.cpp src/art/theme.cpp src/art/skinpaint.cpp src/art/inputicons.cpp src/art/inputicons_data.cpp src/art/disccase_data.cpp src/net/riitag.cpp src/net/dnsquery.cpp src/disc/sysfont.cpp src/disc/brfnt.cpp src/patching/vsdparts.cpp src/patching/vsdbuild.cpp src/art/modart.cpp src/disc/bnr.cpp src/disc/bnrsound.cpp src/art/themepack.cpp src/disc/tpl.cpp src/disc/brlyt.cpp src/disc/brlan.cpp src/disc/wiicrypt.cpp src/disc/discdump.cpp src/data/d2xversion.cpp src/data/nandcheck.cpp src/data/offlinegames.cpp src/art/casecolour.cpp src/patching/extrasbudget.cpp src/patching/wpadlog.cpp src/patching/vcdiff.cpp src/patching/gcoverlay.cpp src/patching/gcrequest.cpp src/patching/gcmempatch.cpp src/patching/gcexecpacks.cpp src/fs/gccard.cpp src/fs/gccard_text.cpp src/fs/gcbackup.cpp src/fs/gcimport.cpp src/fs/gcreal.cpp src/data/gccrash.cpp src/patching/gclayout.cpp src/patching/gcload.cpp src/patching/gcclock.cpp src/disc/gcbanner.cpp src/data/sharednand.cpp src/data/emunand.cpp src/data/nandchannel.cpp src/data/channelchecks.cpp src/data/wadfile.cpp src/data/contentbin.cpp src/data/dlcfiles.cpp src/data/homeorder.cpp src/data/foldernames.cpp src/data/homelist.cpp src/data/imagecache.cpp src/data/vsdbuildcache.cpp src/data/profiles.cpp src/data/namekeys.cpp src/data/gccontrols.cpp src/patching/gcvideo.cpp src/patching/gcfont.cpp src/patching/gcdsp.cpp src/patching/gcreset.cpp src/patching/gcprograms.cpp src/disc/gctgc.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcaram.cpp src/data/stashimage.cpp src/data/sha256.cpp src/data/appmeta.cpp src/data/pluginfile.cpp src/patching/osrestart.cpp src/data/textlines.cpp src/fs/zipread.cpp src/art/themelist.cpp src/net/applist.cpp src/patching/padplace.cpp src/patching/codeledger.cpp src/patching/classicroute.cpp src/patching/padfeatures.cpp src/data/priiloaderboot.cpp src/patching/padseg.cpp src/net/netplayconfig.cpp src/net/netlobby.cpp src/patching/gcnetsearch.cpp
-    src/net/appcatalog.cpp src/disc/gcdiscs.cpp src/data/ghcheats.cpp src/patching/returnstub.cpp src/data/channelupdate.cpp src/fs/sdhotplug.cpp src/fs/sdwrite.cpp src/disc/wiisound.cpp src/disc/wiisequence.cpp src/data/nandlist.cpp src/data/ctgprsave.cpp src/art/ratingmark.cpp src/data/parental.cpp src/data/musiclist.cpp src/data/streamformat.cpp src/data/emulatorfile.cpp src/data/wiiflowplugin.cpp src/art/emulatorart.cpp src/art/emulatorbanner.cpp src/art/picturepick.cpp src/data/hidconfig.cpp src/data/hidimport.cpp src/data/builtinpads.cpp src/data/builtinpads_data.cpp src/data/builtinpads_text.cpp src/data/timetext.cpp src/data/codemods.cpp src/data/modcover.cpp src/data/gamepage.cpp src/data/loaderfiles.cpp src/data/padcal.cpp src/patching/hbmsearch.cpp src/patching/sdhcdriver.cpp src/patching/codescan.cpp src/art/storeicons.cpp src/data/miidb.cpp src/patching/padlayout.cpp)
+add_library(riftwii STATIC src/patching/patch.cpp src/patching/overlay.cpp src/patching/source.cpp src/patching/apply.cpp src/patching/expand.cpp src/patching/mempatch.cpp src/patching/launch.cpp src/disc/fst.cpp src/disc/disc.cpp src/patching/redirect.cpp src/fs/fragments.cpp src/fs/fat32.cpp src/fs/cardvolume.cpp src/fs/ntfs.cpp src/fs/imagevolume.cpp src/fs/wbfspart.cpp src/fs/wfs.cpp src/fs/wfstitle.cpp src/fs/usbgame.cpp src/data/titles.cpp src/art/canvas.cpp src/disc/dol.cpp src/patching/hook.cpp src/patching/symsearch.cpp src/net/riifs.cpp src/net/riifs_sync.cpp src/net/riifs_plan.cpp src/net/http.cpp src/data/cheats.cpp src/patching/videopatch.cpp src/patching/gamelang.cpp src/patching/riiconfig.cpp src/net/update.cpp src/patching/wfcpatch.cpp src/data/sha1.cpp src/fs/rvz.cpp src/art/coverart.cpp src/art/pngdecode.cpp src/data/settingsfile.cpp src/data/langfile.cpp src/data/playhistory.cpp src/data/playtime.cpp src/data/gametdb.cpp src/data/homebrewmatch.cpp src/patching/returnto.cpp src/patching/launchargs.cpp src/data/cardlog.cpp src/patching/codehook.cpp src/patching/gameconfig.cpp src/art/pngencode.cpp src/data/shotfile.cpp src/art/qrcode.cpp src/data/problemreport.cpp src/data/reportprivacy.cpp src/data/gamefault.cpp src/patching/gxpatches.cpp src/patching/ctgpconfig.cpp src/ctgpr/ctgpapply.cpp src/ctgpr/ctgpefa.cpp src/ctgpr/ctgpfat.cpp src/ctgpr/ctgpfields.cpp src/ctgpr/ctgpfiles.cpp src/ctgpr/ctgpdsa.cpp src/ctgpr/ctgphash.cpp src/ctgpr/ctgpimage.cpp src/ctgpr/ctgplaunch.cpp src/ctgpr/ctgpmmu.cpp src/ctgpr/ctgppackages.cpp src/ctgpr/ctgpsign.cpp src/ctgpr/ctgptables.cpp src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgphashupdate.cpp src/ctgpr/ctgpchain.cpp src/ctgpr/ctgppackwrite.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgpyaz0.cpp src/ctgpr/ctgpjournal.cpp src/ctgpr/ctgpcheck.cpp src/ctgpr/ctgphashlookup.cpp src/ctgpr/ctgpstage2.cpp src/ctgpr/ctgprowdata.cpp src/ctgpr/ctgpplace.cpp src/art/theme.cpp src/art/skinpaint.cpp src/art/inputicons.cpp src/art/inputicons_data.cpp src/art/disccase_data.cpp src/net/riitag.cpp src/net/dnsquery.cpp src/disc/sysfont.cpp src/disc/brfnt.cpp src/patching/vsdparts.cpp src/patching/vsdbuild.cpp src/art/modart.cpp src/disc/bnr.cpp src/disc/bnrsound.cpp src/art/themepack.cpp src/disc/tpl.cpp src/disc/brlyt.cpp src/disc/brlan.cpp src/disc/wiicrypt.cpp src/disc/discdump.cpp src/data/d2xversion.cpp src/data/nandcheck.cpp src/data/offlinegames.cpp src/art/casecolour.cpp src/patching/extrasbudget.cpp src/patching/wpadlog.cpp src/patching/vcdiff.cpp src/patching/gcoverlay.cpp src/patching/gcrequest.cpp src/patching/gcmempatch.cpp src/patching/gcexecpacks.cpp src/fs/gccard.cpp src/fs/gccard_text.cpp src/fs/gcbackup.cpp src/fs/gcimport.cpp src/fs/gcreal.cpp src/data/gccrash.cpp src/patching/gclayout.cpp src/patching/gcload.cpp src/patching/gcclock.cpp src/disc/gcbanner.cpp src/data/sharednand.cpp src/data/emunand.cpp src/data/nandchannel.cpp src/data/channelchecks.cpp src/data/wadfile.cpp src/data/contentbin.cpp src/data/dlcfiles.cpp src/data/homeorder.cpp src/data/foldernames.cpp src/data/homelist.cpp src/data/imagecache.cpp src/data/vsdbuildcache.cpp src/data/profiles.cpp src/data/namekeys.cpp src/data/gccontrols.cpp src/patching/gcvideo.cpp src/patching/gcfont.cpp src/patching/gcdsp.cpp src/patching/gcreset.cpp src/patching/gcprograms.cpp src/disc/gctgc.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcaram.cpp src/data/stashimage.cpp src/data/sha256.cpp src/data/appmeta.cpp src/data/pluginfile.cpp src/patching/osrestart.cpp src/data/textlines.cpp src/fs/zipread.cpp src/art/themelist.cpp src/net/applist.cpp src/patching/padplace.cpp src/patching/codeledger.cpp src/patching/classicroute.cpp src/patching/padfeatures.cpp src/data/priiloaderboot.cpp src/patching/padseg.cpp src/net/netplayconfig.cpp src/net/netlobby.cpp src/patching/gcnetsearch.cpp
+    src/net/appcatalog.cpp src/disc/gcdiscs.cpp src/data/ghcheats.cpp src/patching/returnstub.cpp src/data/channelupdate.cpp src/fs/sdhotplug.cpp src/fs/sdwrite.cpp src/disc/wiisound.cpp src/disc/wiisequence.cpp src/data/nandlist.cpp src/data/ctgprsave.cpp src/art/ratingmark.cpp src/data/parental.cpp src/data/musiclist.cpp src/data/streamformat.cpp src/data/emulatorfile.cpp src/data/wiiflowplugin.cpp src/art/emulatorart.cpp src/art/emulatorbanner.cpp src/art/picturepick.cpp src/data/hidconfig.cpp src/data/hidimport.cpp src/data/builtinpads.cpp src/data/builtinpads_data.cpp src/data/builtinpads_text.cpp src/data/timetext.cpp src/data/codemods.cpp src/data/modcover.cpp src/data/gamepage.cpp src/data/loaderfiles.cpp src/data/reservedfolders.cpp src/data/padcal.cpp src/patching/hbmsearch.cpp src/patching/sdhcdriver.cpp src/patching/codescan.cpp src/art/storeicons.cpp src/data/miidb.cpp src/patching/padlayout.cpp)
 target_include_directories(riftwii PUBLIC include PRIVATE runtime/gc)
 target_sources(riftwii PRIVATE src/data/playerorder.cpp)
 target_sources(riftwii PRIVATE src/data/mem2ledger.cpp)
+target_sources(riftwii PRIVATE src/data/logtext.cpp)
 target_sources(riftwii PRIVATE src/data/menuheap.cpp)
-target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
+target_sources(riftwii PRIVATE src/fs/usbscan.cpp src/fs/usbdrive.cpp)
 target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motionplus.cpp src/net/wiinetconfig.cpp)
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
@@ -253,10 +254,11 @@ if(BUILD_TESTING)
     add_executable(startupnote_tests tests/startupnote_tests.cpp)
     target_link_libraries(startupnote_tests PRIVATE riftwii)
     add_test(NAME startupnote COMMAND startupnote_tests)
-    # Offline tool tests and host harnesses for the GameCube loader.
+    # Offline tool tests, the project rules' own (tools/ci_rules.py) and
+    # host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ingame_mem1 mod_list release_notes)
+        foreach(suite app_list channel_package ci_rules ingame_mem1 mod_list release_notes riifs_server)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
@@ -282,6 +284,13 @@ if(BUILD_TESTING)
     find_package(Threads REQUIRED)
     target_link_libraries(nandpermissions_tests PRIVATE riftwii Threads::Threads)
     add_test(NAME nandpermissions COMMAND nandpermissions_tests)
+    # Hardware access kept over an IOS reload, and put back when it fails.
+    add_executable(keepaccess_tests tests/keepaccess_tests.cpp)
+    target_include_directories(keepaccess_tests PRIVATE tests/installer_mock channel/common)
+    # The channel deliberately casts between Wii pointers and 32-bit addresses.
+    target_compile_options(keepaccess_tests PRIVATE -Wall -Wextra -Werror -Wno-int-to-pointer-cast)
+    add_test(NAME keepaccess COMMAND keepaccess_tests)
+    set_tests_properties(keepaccess PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(nandpermissions PROPERTIES SKIP_RETURN_CODE 77)
     target_compile_options(startupnote_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_compile_options(nandpermissions_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -299,6 +308,15 @@ if(BUILD_TESTING)
     add_test(NAME movedchannels COMMAND movedchannels_tests)
     set_tests_properties(movedchannels PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/movedchannels-test")
+    # Start at power-on, with a stand-in for the Wii's memory that can fail.
+    add_executable(poweronboot_tests tests/poweronboot_tests.cpp wii/storage/poweronboot.cpp)
+    target_include_directories(poweronboot_tests PRIVATE
+        tests/movedchannels_mock tests/wii_mock wii/storage wii/core wii/online wii/launch)
+    target_link_libraries(poweronboot_tests PRIVATE riftwii)
+    target_compile_options(poweronboot_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/poweronboot-test")
+    add_test(NAME poweronboot COMMAND poweronboot_tests)
+    set_tests_properties(poweronboot PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/poweronboot-test")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Refuse each optional artwork buffer after a download, in turn.
         # MSYS replaces malloc through its C++ runtime too, which makes
@@ -314,6 +332,12 @@ if(BUILD_TESTING)
         target_link_options(codebuildmemory_tests PRIVATE -Wl,--wrap=malloc)
         target_compile_options(codebuildmemory_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
         add_test(NAME codebuildmemory COMMAND codebuildmemory_tests)
+        # Each of a held write's requests for memory, refused.
+        add_executable(heldwritesmemory_tests tests/heldwritesmemory_tests.cpp)
+        target_link_libraries(heldwritesmemory_tests PRIVATE riftwii)
+        target_link_options(heldwritesmemory_tests PRIVATE -Wl,--wrap=malloc)
+        target_compile_options(heldwritesmemory_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        add_test(NAME heldwritesmemory COMMAND heldwritesmemory_tests)
         set_tests_properties(covermemory PROPERTIES
             PASS_REGULAR_EXPRESSION "Art conversion handles every refused buffer")
     endif()
@@ -326,6 +350,24 @@ if(BUILD_TESTING)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gameinfo-test")
     add_test(NAME gameinfo COMMAND gameinfo_tests)
     set_tests_properties(gameinfo PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gameinfo-test")
+    # The Rift Store's installs, with a folder for the card and a stand-in for
+    # RiftWii's side of the plugin.
+    add_executable(appstore_tests tests/appstore_tests.cpp plugins/appstore/storedata.cpp)
+    target_include_directories(appstore_tests PRIVATE plugins/appstore plugins/common)
+    target_link_libraries(appstore_tests PRIVATE riftwii ZLIB::ZLIB)
+    target_compile_options(appstore_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/appstore-test")
+    add_test(NAME appstore COMMAND appstore_tests)
+    set_tests_properties(appstore PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/appstore-test")
+    # The Rift Store's installs, stopped at every step in turn, on a card
+    # that is a folder.
+    add_executable(storemoves_tests tests/storemoves_tests.cpp plugins/appstore/storedata.cpp)
+    target_include_directories(storemoves_tests PRIVATE plugins/appstore plugins/common)
+    target_link_libraries(storemoves_tests PRIVATE riftwii ZLIB::ZLIB)
+    target_compile_options(storemoves_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storemoves-test")
+    add_test(NAME storemoves COMMAND storemoves_tests)
+    set_tests_properties(storemoves PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storemoves-test")
     # Exercise game deletion against an isolated card and mocked USB writes.
     add_executable(gamefiles_tests tests/gamefiles_tests.cpp wii/storage/gamefiles.cpp)
     target_include_directories(gamefiles_tests PRIVATE wii/storage wii/core wii/launch runtime)
@@ -354,6 +396,16 @@ if(BUILD_TESTING)
     target_link_libraries(meetsession_tests PRIVATE riftwii)
     target_compile_options(meetsession_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME meetsession COMMAND meetsession_tests)
+    # The random pool against a made-up console and card: bytes taken before
+    # the start's own call, and a seed file that cannot be read.
+    add_executable(entropy_tests tests/entropy_tests.cpp wii/online/entropy.cpp
+        vendor-bearssl/src/hash/sha2small.c vendor-bearssl/src/codec/dec32be.c vendor-bearssl/src/codec/enc32be.c)
+    target_include_directories(entropy_tests BEFORE PRIVATE tests/entropy_mock)
+    target_include_directories(entropy_tests PRIVATE include wii/online vendor-bearssl/inc vendor-bearssl/src)
+    target_compile_options(entropy_tests PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic -Werror>)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/entropy-test")
+    add_test(NAME entropy COMMAND entropy_tests)
+    set_tests_properties(entropy PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/entropy-test")
     # The public room list's turn on the network's thread: it waits for the
     # update pack and stops the jobs that can be stopped.
     add_executable(roomfetch_tests tests/roomfetch_tests.cpp wii/online/roomfetch.cpp)
@@ -621,7 +673,7 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
-    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
+    foreach(suite logtext gclan hardwareaccess meet roomlist menuheap usbscan usbdrive timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")

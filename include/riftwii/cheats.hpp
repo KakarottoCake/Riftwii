@@ -46,6 +46,10 @@ namespace riftwii {
 constexpr std::size_t kMaxCheatFiles = 64;
 constexpr std::size_t kMaxCheatFileName = 128;
 constexpr std::size_t kMaxCheatText = 1u << 20;
+// A megabyte of code lines has under 60,000 lines, and the largest lists for
+// one game have one or two thousand cheats. A file past either is not read.
+constexpr std::size_t kMaxCheatLines = 100000;
+constexpr std::size_t kMaxCheatsInFile = 4096;
 
 // Only direct children of the three cheat folders on SD or mounted USB.
 bool valid_cheat_source(const std::string& path);
@@ -132,12 +136,14 @@ std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::s
 // Names are numbered across the file ("Name (2)"), so a download that adds
 // a cheat of an enabled one's name ahead of it would make that name run the
 // download's code: then the download is not taken, `old` comes back as it
-// was and `kept_old` is set (FU-02).
+// was and `kept_old` is set (FU-02). The same, with `too_big` set, when the
+// two together make a file that would not be read back: over kMaxCheatText,
+// or one parse_cheat_text refuses (kMaxCheatLines, kMaxCheatsInFile, memory).
 // Text in, text out ("\n" lines). Cheats are matched by name within the
 // same revision heading.
 std::string merge_cheat_text(const std::string& fresh, const std::string& old, std::size_t& kept,
                              const std::set<std::string>& enabled = {}, std::size_t* held = nullptr,
-                             bool* kept_old = nullptr);
+                             bool* kept_old = nullptr, bool* too_big = nullptr);
 
 // The placeholders of cheat `name` (as parse_cheat_text names it) in
 // `text`, in the order they first come. Empty when it has none (or no

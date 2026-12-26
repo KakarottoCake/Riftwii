@@ -164,6 +164,15 @@ struct wnet_motion {
 /* Any Motion Plus device WPAD reports: alone, or with an extension. */
 static inline int wnet_is_motion_device(uint8_t dev_type) { return dev_type >= 5u && dev_type <= 7u; }
 
+/* Whether WPAD could have reported this device and error, as both go on to
+ * the game's own code. Its extensions are numbered from 0 (the balance board,
+ * guitar, drums and the like stay under 32) and its other answers down from
+ * 0xFF (none, not found, unknown, not supported). Its errors are 0 to -7. */
+static inline int wnet_known_device(uint8_t dev_type, int8_t wpad_err) {
+    /* Each range moved to start at 0, so one comparison does for both ends. */
+    return (uint8_t)(dev_type + 5u) < 5u + 32u && (uint8_t)(wpad_err + 7) <= 7u;
+}
+
 struct wnet_seat_map {
     uint8_t role;         /* host, guest or watcher */
     uint8_t total_players;/* 1..4; a host can play alone for watchers */

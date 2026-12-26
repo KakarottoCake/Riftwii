@@ -4359,6 +4359,12 @@ msgstr "GameBanana n'a pas encore de mod Riivolution pour ce jeu."
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "Ce mod est déjà sur la carte SD, sans être venu d'ici. La version {1} remplace son XML et les fichiers de ses dossiers."
 
+msgid "Replace files for {1}?"
+msgstr "Remplacer des fichiers pour {1} ?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "Certains de ses fichiers sont déjà sur la carte SD, dans {1}, sans être venus d'ici. Remplacer met les fichiers de ce mod à leur place. Annuler n'installe rien."
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "Installé. Il est dans la page Mods de ce jeu."
 
@@ -5511,6 +5517,9 @@ msgstr "Si le jeu plante ou reste sur un écran noir, coupez les options inutile
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Lancez le jeu comme depuis le menu Wii, sans codes de triche ni autres fonctions de RiftWii."
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "La protection des fichiers de la Wii n'a pas pu être réactivée, le jeu n'a donc pas été lancé. Éteignez puis rallumez la Wii et réessayez."
+
 msgid "This game can't be played online."
 msgstr "Ce jeu ne se joue pas en ligne."
 
@@ -6642,6 +6651,15 @@ msgstr "Long"
 msgid "Start game"
 msgstr "Lancer le jeu"
 
+msgid "Remove a player"
+msgstr "Retirer un joueur"
+
+msgid "They can't join this room again."
+msgstr "Cette personne ne pourra plus rejoindre ce salon."
+
+msgid "The host removed you from this room."
+msgstr "L’hôte vous a retiré de ce salon."
+
 msgid "The host turned off watching."
 msgstr "L’hôte refuse les spectateurs."
 
@@ -6770,3 +6788,21 @@ msgstr "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez
 
 msgid "I've forwarded it"
 msgstr "C'est fait"
+
+msgid "This mod comes from a PC"
+msgstr "Ce mod vient d'un PC"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1} est copié depuis un PC de votre réseau. N'y jouez que si vous faites confiance à ce PC."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. N'y jouez que si vous faites confiance à ce PC."
+
+msgid "It can run its own code in the game."
+msgstr "Il peut exécuter son propre code dans le jeu."
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1} vient d'un PC et vous ne l'avez pas encore autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous pose la question."
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous repose la question."

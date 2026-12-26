@@ -42,6 +42,7 @@ const char* refusal(Reason reason) {
         case Reason::Mods: return tr("Your mods or cheats differ from the host's.");
         case Reason::Full: return tr("The room is full.");
         case Reason::WatchersOff: return tr("The host turned off watching.");
+        case Reason::Removed: return tr("The host removed you from this room.");
         default: return tr("Could not reach the host.");
     }
 }
@@ -341,9 +342,13 @@ bool Session::open(bool create, bool watch) {
     self.seats = watch ? 0 : 1;
     self.ip.set(host().net_local_ip());
     self.port.set(port);
-    const uint32_t now = host().milliseconds();
-    self.token.set((now ^ self.ip.get() ^ port) | 1u);
-    last_send = now - 1000;
+    // The token is the start of a fresh public key, so it is random and
+    // tells nothing, and a host's key is the one its first guest gets.
+    // Never 0, which is no token (valid() in netlobby.cpp).
+    crypto.generate(secret, next_key);
+    std::memcpy(self.token.bytes, next_key, sizeof(self.token.bytes));
+    self.token.bytes[3] |= 1u;
+    last_send = host().milliseconds() - 1000;
     if (create) {
         room = Room{};
         room.roster = identity;
@@ -568,6 +573,20 @@ void Session::ask_seats() {
     send(request, Type::Seats, server);
 }
 
+void Session::remove_player(Endpoint guest, uint32_t now) {
+    if (!hosting || page != Page::Room) return;
+    const int index = room.find(guest.ip, guest.port);
+    if (index <= 0) return;
+    Packet message = room.roster;
+    message.recipient = index;
+    message.reason = Reason::Removed;
+    send(message, Type::Leave, guest);
+    host().log("The host removed a player from the room.");
+    room.remove_for_good(index);
+    prune();
+    last_send = now - 1000;  // the others see it at once
+}
+
 void Session::call_off(uint32_t now, const char* why) {
     // Back to the room on every console: a guest still waiting on Go goes
     // back when the next roster comes, and the saved files go.
@@ -599,10 +618,12 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
                 peer.welcome = room.roster;
                 peer.welcome.type = Type::Welcome;
                 peer.welcome.recipient = admitted;
-                crypto.generate(secret, peer.welcome.public_key);
+                std::memcpy(peer.welcome.public_key, next_key, sizeof(next_key));
                 if (!crypto.derive(&peer.link, secret, &packet, &peer.welcome, true)) break;
                 peer.endpoint = sender;
                 send(peer.welcome, Type::Welcome, sender);
+                // Used now: every guest gets a key of its own.
+                crypto.generate(secret, next_key);
                 return;
             }
             room.remove(admitted);
@@ -655,7 +676,7 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     }
     if (packet.session.get() != room.roster.session.get()) return;
     last_host = now;
-    if (packet.type == Type::Leave) error = refusal(Reason::Ok);
+    if (packet.type == Type::Leave) error = refusal(packet.reason);
     if (packet.type == Type::Ping) send(packet, Type::Pong, server);
     if (packet.type == Type::Roster) {
         // A roster from this start attempt or a later one while waiting on

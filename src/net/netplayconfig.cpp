@@ -72,6 +72,33 @@ std::string FormatNetplayConfig(const NetplayConfig& config) {
     return out;
 }
 
+bool PeerSeats::allows(std::size_t peer, unsigned asked) const {
+    return peer < kNetplayMaxPeers && (seats[peer] < 0 || static_cast<unsigned>(seats[peer]) == asked);
+}
+
+std::string FormatPeerSeats(const unsigned* seats, std::size_t count) {
+    std::string line = "peer_seats";
+    for (std::size_t i = 0; i < std::min(count, kNetplayMaxPeers); ++i) line += " " + std::to_string(seats[i]);
+    return line;
+}
+
+bool ParsePeerSeats(const char* line, PeerSeats& out) {
+    constexpr char key[] = "peer_seats";
+    for (std::size_t i = 0; key[i]; ++i) {
+        if (*line++ != key[i]) return false;
+    }
+    PeerSeats read;
+    std::size_t count = 0;
+    while (*line == ' ' && line[1] >= '0' && line[1] <= '4') {
+        if (count == kNetplayMaxPeers) return false;
+        read.seats[count++] = line[1] - '0';
+        line += 2;
+    }
+    if (count == 0 || (*line != 0 && *line != '\r' && *line != '\n')) return false;
+    out = read;
+    return true;
+}
+
 bool NormalizePeer(const std::string& typed, std::uint16_t default_port, std::string& out, std::string& error) {
     out.clear();
     error.clear();

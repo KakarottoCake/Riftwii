@@ -130,6 +130,9 @@ std::vector<std::string> numbered_cheat_names(const std::vector<std::string>& ti
             ++occurrence;
             name = title + " (" + std::to_string(occurrence) + ")";
         }
+        // The next one of this title starts after it: the numbers before are
+        // all taken, and trying them again each time adds up in a long file.
+        repeats[title] = occurrence;
         taken.insert(name);
         names.push_back(name);
     }
@@ -568,10 +571,12 @@ bool enabled_code_moved(const CheatBlocks& before, const CheatBlocks& after, con
 }  // namespace
 
 std::string merge_cheat_text(const std::string& fresh, const std::string& old, std::size_t& kept,
-                             const std::set<std::string>& enabled, std::size_t* held, bool* kept_old) {
+                             const std::set<std::string>& enabled, std::size_t* held, bool* kept_old,
+                             bool* too_big) {
     kept = 0;
     if (held) *held = 0;
     if (kept_old) *kept_old = false;
+    if (too_big) *too_big = false;
     CheatBlocks merged = split_blocks(fresh);
     const CheatBlocks before = split_blocks(old);
     std::vector<std::size_t> added;  // indexes into before.blocks
@@ -629,12 +634,35 @@ std::string merge_cheat_text(const std::string& fresh, const std::string& old, s
         if (kept_old) *kept_old = true;
         return old;
     }
-    return join_blocks(merged);
+    std::string text = join_blocks(merged);
+    merged = CheatBlocks{};  // room for the check
+    // The reader itself decides: what it would refuse must not replace the
+    // player's file.
+    CheatFile read_back;
+    std::string why;
+    if (text.size() > kMaxCheatText || !parse_cheat_text(text, read_back, why)) {
+        kept = 0;
+        if (held) *held = 0;
+        if (kept_old) *kept_old = true;
+        if (too_big) *too_big = true;
+        return old;
+    }
+    return text;
 }
 
 bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& error,
                        int revision, bool locate_codes) {
     out = CheatFile{};
+    const std::size_t line_count = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
+    if (line_count > kMaxCheatLines) {
+        error = "the cheat file has too many lines";
+        return false;
+    }
+    // The lines, then their codes, names and notes again; in small pieces.
+    if (!locate_codes && !have_room(text.size() * 4 + line_count * sizeof(std::string) * 3)) {
+        error = "not enough memory to read the cheat file";
+        return false;
+    }
     if (locate_codes) {
         if (text.size() > kMaxCheatText) {
             error = "the cheat file is larger than 1 MiB";
@@ -642,7 +670,6 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
         }
         // Empty lines still take vector entries. Account for them as well
         // as the strings, codes and notes that the parser keeps and copies.
-        const std::size_t line_count = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
         const std::size_t line_bytes = line_count * (sizeof(std::string) + sizeof(std::size_t)) * 3;
         if (!can_allocate(text.size() * 12 + line_bytes + 4096)) {
             error = "not enough memory to edit the cheat file";
@@ -680,11 +707,17 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
         }
         current = Cheat{};
         open = false;
+        return out.cheats.size() + out.other_revision_cheats <= kMaxCheatsInFile;
+    };
+    const auto too_many = [&]() {
+        out = CheatFile{};
+        error = "the cheat file has more than " + std::to_string(kMaxCheatsInFile) + " cheats";
+        return false;
     };
     for (; i < lines.size(); ++i) {
         const std::string& line = lines[i];
         if (line.empty()) {
-            close();
+            if (!close()) return too_many();
             continue;
         }
         std::uint32_t a = 0, b = 0;
@@ -715,7 +748,7 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
         }
         if (locate_codes && kind != 0) current.code_lines.push_back({offsets[i], line});
     }
-    close();
+    if (!close()) return too_many();
     // Names must tell cheats apart: they are how choices are saved.
     std::vector<std::string> titles;
     for (const Cheat& c : out.cheats) titles.push_back(c.name);

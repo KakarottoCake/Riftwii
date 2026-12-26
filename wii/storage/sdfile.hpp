@@ -63,4 +63,8 @@ void forget_sd_layout();
 // is the card's root. The root's cluster is filled in either way.
 bool resolve_sd_directory(const std::string& sd_path, rtfat_volume& out, std::string& error);
 
+// The first cluster of a folder on the card ("sd:/riftwii"), 0 when the card
+// has no such folder or cannot be read.
+std::uint32_t sd_folder_cluster(const std::string& sd_path);
+
 }  // namespace riftwii::wii

@@ -217,7 +217,11 @@ bool open_gc_tgc(const ByteSource& f, const std::vector<std::uint8_t>& disc_boot
         error = "the disc's FST size is not one a disc has, so its TGC image cannot be found";
         return false;
     }
-    std::vector<std::uint8_t> disc_fst(disc_fst_size);
+    std::vector<std::uint8_t> disc_fst;
+    if (!try_resize(disc_fst, disc_fst_size)) {
+        error = "not enough memory for the disc's FST";
+        return false;
+    }
     if (!read_at(f, be32(&disc_boot[0x424]), disc_fst.data(), disc_fst.size())) {
         error = "cannot read the disc's FST to find its TGC image";
         return false;
@@ -3132,7 +3136,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         logf("GameCube: %s\n", error.c_str());
         return false;
     }
-    std::vector<std::uint8_t> fst(fst_size);
+    std::vector<std::uint8_t> fst;
+    if (!pack && tgc_offset == 0 && !try_resize(fst, fst_size)) {
+        error = "not enough memory for the game's FST";
+        logf("GameCube: %s\n", error.c_str());
+        return false;
+    }
     if (pack) {
         fst = pack->fst;
 #if GC_PROGRAMS
@@ -4033,6 +4042,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                                        : GC_BBA_NET_MODE_LAN;
         net->host_ip = extras.bba_host_ip;
         net->local_port = extras.bba_local_port;
+        net->netmask = extras.bba_netmask;
+        std::memcpy(net->proof_key, extras.bba_proof_key.data(), sizeof(net->proof_key));
         std::memcpy(net->game_id, boot.data(), sizeof(net->game_id));
         net->disc_rev = boot[7];
         net->link_state = GC_BBA_NET_STATE_UP;

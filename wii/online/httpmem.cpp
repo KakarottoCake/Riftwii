@@ -150,12 +150,15 @@ struct DownloadConnection {
         started = gettime();
         tls.use_memory(tls_block, tls_bytes);
         tls.set_deadline(started + millisecs_to_ticks(budget_ms));
+        socket.set_send_deadline(started + millisecs_to_ticks(budget_ms));
         tls.set_can_stop(can_stop);
         if (url.tls && !tls.open(socket, url.host, error)) return tls.timed_out() ? too_slow() : false;
         const std::string request = agent && *agent ? http_get_request(url, agent) : http_get_request(url);
         const bool sent = url.tls ? tls.send(request.data(), request.size()) : socket.send(request.data(), request.size());
-        if (!sent) error = "cannot send the request to " + url.host;
-        return sent;
+        if (sent) return true;
+        if (ticks_to_millisecs(diff_ticks(started, gettime())) >= budget_ms) return too_slow();
+        error = "cannot send the request to " + url.host;
+        return false;
     }
 
     bool receive(std::uint8_t* at, std::size_t room, std::size_t& got) {

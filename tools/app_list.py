@@ -42,9 +42,11 @@ CATEGORIES = ["games", "emulators", "media", "internet", "online", "gametools", 
 FORMATS = {"zip", "dol", "7z", "rar", "tar", "tar.bz2", "tar.gz"}
 PLATFORMS = {"wii", "vwii", "mini"}
 CONTROLLERS = ["wiimote", "nunchuk", "classic", "gamecube", "keyboard"]
-RESERVED = {"apps", "riftwii", "private", "title", "ticket", "shared1", "shared2", "sys", "import", "meta",
+# The Wii's list: src/data/reservedfolders.cpp (tests/app_list_tests.py compares them).
+RESERVED = {"riftwii", "apps", "private", "title", "ticket", "shared1", "shared2", "sys", "import", "meta",
             "tmp", "wfs", "nands", "wbfs", "games", "wad", "wads", "wiiware", "riivolution", "codes",
-            "txtcodes", "gct", "saves", "bootmii", "wiiflow", "usbloader_gx", "nintendont", "roms"}
+            "txtcodes", "gct", "roms", "saves", "bootmii", "wiiflow", "usbloader_gx", "usb-loader", "config",
+            "nintendont", "controllers", "ctgpr", "music"}
 RESERVED_IDS = {"riftwii", "riftwii_channel", "riftwii-channel"}
 MAX_DOWNLOAD = 128 << 20
 MAX_FILES = 8192

@@ -114,6 +114,9 @@ contains theirs names them in its file header, and
   **hid-nintendo** and **SDL**'s Switch driver: the wired Switch Pro
   Controller's start-up messages and reports, read as documentation; no
   code copied.
+- **SipHash** by Jean-Philippe Aumasson and Daniel J. Bernstein: the
+  published short hash (its 32-bit form) with which a GameCube LAN host
+  checks a joiner's address; RiftWii's code is its own.
 - **pugixml** by Arseny Kapoulkine, **Zstandard** by Meta, **BearSSL**
   by Thomas Pornin, **FreeType**, **zlib**, **libogg**, **Tremor**, **libmad**.
 - **usmb2** (MIT) and **unfs4** (BSD-2-Clause) by Ronnie Sahlberg, for

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netshares.hpp"
 
+#include "entropy.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
 #include "textfile.hpp"
@@ -73,6 +74,7 @@ public:
     void close() override { socket_.close(); }
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
+    void random(void* data, std::size_t length) override { EntropyTake(data, length); }
 
 private:
     SocketTransport socket_;

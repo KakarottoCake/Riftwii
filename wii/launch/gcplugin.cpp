@@ -21,6 +21,7 @@
 #include <ogc/lwp_watchdog.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -30,6 +31,7 @@
 #include "boot.hpp"
 #include "channel.hpp"
 #include "codehandleronly_bin.h"
+#include "entropy.hpp"
 #include "gc_bbanet.h"
 #include "gc_netplay.h"
 #include "gc_crash.h"
@@ -48,6 +50,7 @@
 #include "riftwii/gccard.hpp"
 #include "riftwii/gclan.hpp"
 #include "riftwii/gcrequest.hpp"
+#include "riftwii/netplayconfig.hpp"
 #include "riftwii/pluginfile.hpp"
 #include "riftwii/returnto.hpp"
 #include "umsdev.hpp"
@@ -208,13 +211,12 @@ bool recover_card(const std::string& id, bool shared, const std::string& path, s
 
 // Settings from netplay.txt or the bba test file. The latter lets two
 // Dolphins on one PC play each other: Windows lets only one socket have
-// a port, and Dolphin gives every copy the same console ID (so the same
-// adapter address, and each
-// would drop the other's frames as its own). One per line:
+// a port, and a fixed adapter address makes a run repeatable (without one
+// each start makes its own at random). One per line:
 //   port 53781               listen on this port
 //   peer 127.0.0.1:53780     send every frame there
 //   mac 00:09:bf:00:00:02    this adapter's address
-// An empty file keeps RiftWii's LAN port, broadcasts and the console ID.
+// An empty file keeps RiftWii's LAN port, broadcasts and the random address.
 struct BbaTestSettings {
     unsigned role = 0, players = 2, delay = 4, jitter = 0;
     unsigned seats = 1, links = 0;
@@ -222,6 +224,7 @@ struct BbaTestSettings {
     struct Endpoint {
         unsigned ip, port;
     } peers[3]{};
+    PeerSeats peer_seats;  // what the room gave each of them
     unsigned port = GC_BBA_NET_PORT;
     u32 peer_ip = 0;
     unsigned peer_port = 0;
@@ -242,6 +245,7 @@ BbaTestSettings read_bba_test_settings(const char* path) {
         else if (std::strncmp(line, "role guest", 10) == 0) settings.role = GC_NET_GUEST;
         else if (std::sscanf(line, "players %u", &settings.players) == 1) continue;
         else if (std::sscanf(line, "seats %u", &settings.seats) == 1) continue;
+        else if (ParsePeerSeats(line, settings.peer_seats)) continue;
         else if (std::sscanf(line, "delay %u", &settings.delay) == 1) continue;
         else if (std::sscanf(line, "slack %u", &settings.slack) == 1) continue;
 #ifdef RIFTWII_TEST_BUILD
@@ -320,6 +324,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     struct Partner {
         sockaddr_in address{};
         uint32_t session = 0, first = 0, seats = 0, travel = 0;
+        unsigned place = 0;  // which peer line of netplay.txt it is
         uint32_t acknowledged = 0;
         bool ready = false;
         bool accepted = false;
@@ -331,6 +336,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     unsigned joined = 0, ready = 0, total = settings.seats;
     unsigned travel = 0;
     for (unsigned index = 0; index < settings.links; ++index) {
+        partners[index].place = index;
         auto& address = partners[index].address;
         address.sin_family = AF_INET;
         address.sin_len = kIosAddressSize;
@@ -533,6 +539,11 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         if (host && index >= joined) {
             if (!is_probe_offset(incoming.offset) || incoming.delay || got != header) continue;
+            if (!settings.peer_seats.allows(partners[index].place, incoming.seats)) {
+                logf("GameCube: a guest asked for %u controllers, which isn't the number it had in the room.\n",
+                     static_cast<unsigned>(incoming.seats));
+                return 0;
+            }
             if (total + incoming.seats > 4) {
                 logf("GameCube: The requested seats exceed four players.\n");
                 return 0;
@@ -755,23 +766,13 @@ void open_gc_port_map(PortMap& mapping, std::uint32_t gateway, std::uint32_t loc
     ProgressNote(message.c_str(), english.c_str());
 }
 
+// The Broadband Adapter's address for this launch. Every console in the
+// room sees it, so it is made at random and says nothing about this one.
 void set_bba_mac(rwp_gc_launch& request, const uint8_t* override_mac) {
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
+    std::array<std::uint8_t, 3> random{};
+    EntropyTake(random.data(), random.size());
+    const std::array<std::uint8_t, 6> address = gc_lan_adapter_address(random);
+    std::copy(address.begin(), address.end(), request.bba_mac);
     if (override_mac) {
         std::memcpy(request.bba_mac, override_mac, sizeof(request.bba_mac));
         logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
@@ -780,11 +781,14 @@ void set_bba_mac(rwp_gc_launch& request, const uint8_t* override_mac) {
     request.bba_mac_set = 1;
 }
 
-u32 bba_broadcast_ip(s32 cfg_rc, const in_addr& netmask, u32 host_ip) {
+// `mask_out`, when given, gets the netmask in host order; it is left alone
+// when the netmask could not be read.
+u32 bba_broadcast_ip(s32 cfg_rc, const in_addr& netmask, u32 host_ip, u32* mask_out = nullptr) {
     u32 broadcast_ip = 0xFFFFFFFFu;
     if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
         const u32 mask = ntohl(netmask.s_addr);
         broadcast_ip = (host_ip & mask) | ~mask;
+        if (mask_out) *mask_out = mask;
         logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
              static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
              static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
@@ -1043,7 +1047,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         return fail_net(tr("The Wii did not get an IP address. Check your network connection and try again."));
     }
 
-    const u32 broadcast_ip = bba_broadcast_ip(cfg_rc, netmask, host_ip);
+    const u32 broadcast_ip = bba_broadcast_ip(cfg_rc, netmask, host_ip, &request.bba_netmask);
 
     if (mode == RWP_GC_LAN_JOIN && !join_target.is_room_code) {
         if (join_target.is_ipv4) {
@@ -1051,9 +1055,17 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         } else {
             NetServer resolved;
             std::string resolve_error;
-            if (!ResolveServer(join_target.host, join_target.port, resolved, resolve_error)) {
-                logf("GameCube: LAN play could not find host \"%s\" (%s).\n", join_target.host.c_str(),
-                     resolve_error.c_str());
+            bool found = ResolveServer(join_target.host, join_target.port, resolved, resolve_error);
+            // An answer that is no console's address (0.0.0.0, this Wii itself,
+            // multicast or broadcast) is as good as no answer.
+            if (found && !meet::usable_public({resolved.ip, join_target.port})) {
+                found = false;
+                logf("GameCube: the LAN play host's name gave %s, which is not a usable address.\n",
+                     meet::log_ip(resolved.ip).c_str());
+            }
+            if (!found) {
+                // resolve_error names the host, which stays out of the log.
+                logf("GameCube: LAN play could not find the address of the host's name.\n");
                 close_lan_socket(request, net_started);
                 error = tr("Could not find \"{1}\". Check the host address and your internet connection.",
                            {join_target.host});
@@ -1099,10 +1111,13 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
     }
 
-    // Hosting over the internet: ask the router to open the port too, so a
-    // friend given the host's IP address can reach the game as well as one
-    // brought in by the meeting server. Its result is logged.
-    if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
+    // Hosting over the internet: ask the router to open the port for friends
+    // given the host's IP address. Its result is logged. When the meeting
+    // server brought everyone in, no open port is needed: the room said
+    // nobody can join after Start.
+    if (mode == RWP_GC_LAN_HOST && !MeetHostNeedsPort()) {
+        logf("GameCube: every friend came in with the room code, so the router isn't asked to open a port.\n");
+    } else if (mode == RWP_GC_LAN_HOST && cfg_rc >= 0 && gateway.s_addr != 0) {
         open_gc_port_map(mapping, ntohl(gateway.s_addr), host_ip, static_cast<std::uint16_t>(bind_port));
     }
 
@@ -1121,7 +1136,10 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         request.bba_host_ip = room_host.ip;
         request.bba_peer_port = room_host.port;
     }
-    if (mode == RWP_GC_LAN_HOST) MeetHostReopenPaths(sock);
+    if (mode == RWP_GC_LAN_HOST) {
+        EntropyTake(request.bba_proof_key, sizeof(request.bba_proof_key));
+        MeetHostReopenPaths(sock);
+    }
 
     const s32 net_fd = IOS_Open("/dev/net/ip/top", 0);
     if (net_fd < 0) {
@@ -1136,7 +1154,9 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     request.bba_broadcast_ip = broadcast_ip;
     request.bba_local_port = bind_port;
     if (mode == RWP_GC_LAN_LOCAL && test_override_peer) {
-        // Every frame goes to the named peer, which replies from its own port.
+        // Every frame goes to the named peer, which replies from its own port
+        // and may be on another network (two Dolphins on one PC).
+        request.bba_netmask = 0;
         if (test_peer_port != 0) {
             request.bba_broadcast_ip = test_peer_ip;
             request.bba_peer_port = test_peer_port;

@@ -38,6 +38,8 @@ RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA D
 
 # Learned from
 
+SipHash by Jean-Philippe Aumasson and Daniel J. Bernstein // the short hash with which a GameCube LAN host checks a joiner's address.
+
 netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.
 
 miniupnpc by Thomas Bernard (BSD-3-Clause) // how home routers misbehave when asked to open a port (read, not copied).

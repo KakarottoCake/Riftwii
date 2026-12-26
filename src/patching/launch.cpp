@@ -9,6 +9,7 @@
 
 #include "riftwii/gccard.hpp"
 #include "riftwii/riifs_sync.hpp"
+#include "riftwii/sha256.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
@@ -16,6 +17,17 @@
 
 namespace riftwii {
 namespace {
+
+// The choices file's option name for a network pack's accepted_hash (a real
+// option's name has a "/" in it).
+constexpr const char* kAcceptedKey = "*accepted*";
+
+char ascii_lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+
+bool same_ignoring_case(const std::string& a, const std::string& b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
+}
 
 std::string option_key(const Option& o) {
     return o.section + "/" + o.name;
@@ -247,12 +259,60 @@ bool PackIndex::has_packs(const std::string& game_id) const {
     return false;
 }
 
+bool is_network_pack(const std::string& path) {
+    const std::string cache = std::string(kNetworkPackCache) + "/";
+    return path.size() > cache.size() && same_ignoring_case(path.substr(0, cache.size()), cache);
+}
+
+std::string pack_xml_hash(const std::string& xml) {
+    static const char digits[] = "0123456789abcdef";
+    std::string hex;
+    for (const std::uint8_t byte : sha256(reinterpret_cast<const std::uint8_t*>(xml.data()), xml.size())) {
+        hex += digits[byte >> 4];
+        hex += digits[byte & 15];
+    }
+    return hex;
+}
+
+bool pack_can_carry_code(const Package& package) {
+    for (const auto& entry : package.patches) {
+        const Patch& patch = entry.second;
+        if (!patch.memory.empty()) return true;
+        for (const FilePatch& f : patch.files) {
+            if (same_ignoring_case(f.disc.substr(f.disc.find_last_of('/') + 1), "main.dol")) return true;
+        }
+        // A folder whose files are placed by name: a main.dol in it is the
+        // game's program (expand.cpp).
+        for (const FolderPatch& f : patch.folders) {
+            if (f.disc.empty() || f.disc[0] != '/') return true;
+        }
+    }
+    return false;
+}
+
+NetworkPackAnswer network_pack_answer(const PackageChoices& pack, const std::string& xml) {
+    if (!is_network_pack(pack.xml_sd_path) || pack.accepted_hash == pack_xml_hash(xml)) return NetworkPackAnswer::Allowed;
+    return pack.accepted_hash.empty() ? NetworkPackAnswer::NotAsked : NetworkPackAnswer::HasChanged;
+}
+
+std::string accepted_pack_hash(const std::string& choices_text, const std::string& file) {
+    const std::string start = clean(file) + "\t" + kAcceptedKey + "\t";
+    LineReader lines(choices_text);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.compare(0, start.size(), start) == 0) return line.substr(start.size());
+    }
+    return "";
+}
+
 void LaunchModel::add(const std::string& file, const std::string& path, const std::string& xml,
                       const DiscIdentity* disc) {
     if (is_foreign_xml(xml)) return;  // not a pack: listed nowhere
     LaunchPackage p;
     p.file = file;
     p.path = path;
+    if (is_network_pack(path)) p.xml_hash = pack_xml_hash(xml);
     std::string error;
     p.valid = parse_package(xml, p.package, error);
     if (!p.valid) {
@@ -306,6 +366,19 @@ bool LaunchModel::set_enabled(std::size_t package, bool enabled) {
     // exclusive or independently meaningful and must stay explicit.
     if (enabled) select_simple_choice_on_enable(p);
     return true;
+}
+
+void LaunchModel::accept_network_pack(std::size_t package) {
+    if (package < packages.size()) packages[package].accepted_hash = packages[package].xml_hash;
+}
+
+std::vector<std::size_t> LaunchModel::network_packs_to_confirm() const {
+    std::vector<std::size_t> out;
+    for (std::size_t i = 0; i < packages.size(); ++i) {
+        const LaunchPackage& p = packages[i];
+        if (p.enabled && p.valid && p.for_disc && p.accepted_hash != p.xml_hash) out.push_back(i);
+    }
+    return out;
 }
 
 bool LaunchModel::keep_only_package(std::size_t package) {
@@ -535,6 +608,7 @@ std::vector<PackageChoices> LaunchModel::selections() const {
         if (!p.enabled || !p.valid || !p.for_disc || p.code_build()) continue;
         PackageChoices s;
         s.xml_sd_path = p.path;
+        s.accepted_hash = p.accepted_hash;
         for (const Option& o : p.package.options) {
             const std::string choice = (o.selected == 0 || o.selected > o.choices.size()) ? "" : o.choices[o.selected - 1].name;
             s.choices.emplace_back(option_key(o), choice);
@@ -652,6 +726,7 @@ std::string LaunchModel::save(const std::string& existing) const {
             const std::string choice = (o.selected == 0 || o.selected > o.choices.size()) ? "" : o.choices[o.selected - 1].name;
             text += file + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
         }
+        if (!p.accepted_hash.empty()) text += file + "\t" + kAcceptedKey + "\t" + p.accepted_hash + "\n";
     }
     // A drive may be unplugged or a pack may have been left out of the
     // scan. Keep its choices without activating it on this launch.
@@ -796,6 +871,10 @@ void LaunchModel::restore(const std::string& text) {
         }
         const std::string option = line.substr(t1 + 1, t2 - t1 - 1);
         const std::string choice = line.substr(t2 + 1);
+        if (option == kAcceptedKey) {
+            if (!packages[index].xml_hash.empty()) packages[index].accepted_hash = clean(choice);
+            continue;
+        }
         std::string error;
         select_choice(packages[index].package, option, choice, error);  // unknown: ignored
     }

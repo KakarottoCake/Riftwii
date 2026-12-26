@@ -211,6 +211,13 @@ int main() {
         bad[at] ^= 0x01;
         EXPECT_TRUE(!ctgp_load_hash_list(bad, "TEST", 0x01020304, other, error, &key));
     }
+    // the signature alone covers the header up to the first 8 bytes of the
+    // body's SHA-1 (0x0C-0x13) and nothing after them
+    for (std::size_t at = 0; at < 0x2C; ++at) {
+        auto bad = good;
+        bad[at] ^= 0x01;
+        EXPECT_TRUE(ctgp_hash_list_signature_ok(bad.data(), bad.size(), error, &key) == (at >= 0x14));
+    }
     // the covered header bytes and the signature
     for (std::size_t at : {std::size_t(0), std::size_t(5), std::size_t(10), std::size_t(15), std::size_t(19), std::size_t(0x34), std::size_t(0x40)}) {
         auto bad = good;

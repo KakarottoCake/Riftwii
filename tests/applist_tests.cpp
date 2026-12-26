@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "riftwii/applist.hpp"
+#include "riftwii/reservedfolders.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -336,12 +337,82 @@ void test_hostile_lists() {
     EXPECT_TRUE(app_download_url_ok("https://objects.github-cdn.example.com/a.zip"));
 }
 
+std::string upper(std::string text) {
+    for (char& c : text) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return text;
+}
+
+// No app and no mod may keep its data in a folder on the shared list
+// (reservedfolders.hpp), however the name is written, nor install into one.
+void test_reserved_folders() {
+    std::size_t count = 0;
+    const char* const* folders = reserved_root_folders(count);
+    EXPECT_TRUE(count > 30);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::string folder = folders[i];
+        for (const std::string& name : {folder, upper(folder), folder + ".", folder + " ", upper(folder) + ". ",
+                                        "x/../" + folder, folder.substr(0, 2) + "~1"}) {
+            const bool refused = !app_data_folder_ok(name) &&
+                                 left_out("\"data_folders\":[\"snes9xgx\"]", "\"data_folders\":[\"" + name + "\"]") &&
+                                 left_out("\"to\":\"snes9xgx/\"", "\"to\":\"" + name + "/\"") &&
+                                 left_out("\"to\":\"snes9xgx/\"", "\"to\":\"snes9xgx/../" + name + "/\"");
+            if (!refused) std::cerr << "accepted: '" << name << "'" << std::endl;
+            EXPECT_TRUE(refused);
+        }
+    }
+    for (const char* added : {"ctgpr", "controllers", "config", "usb-loader", "music"}) EXPECT_TRUE(!app_data_folder_ok(added));
+    // Names that only begin alike are the apps' own.
+    for (const char* fine : {"snes9xgx", "musicplayer", "ctgp", "configs", "BetaPlanets", "wii64", "Project+"})
+        EXPECT_TRUE(app_data_folder_ok(fine));
+}
+
+// The folder RiftWii was started from is its own, whatever its name.
+void test_running_folder() {
+    EXPECT_TRUE(app_id_ok("riftwii-old"));
+    EXPECT_TRUE(!left_out("\"platforms\"", "\"ignored\":1,\"platforms\""));
+    for (const char* dol : {"sd:/apps/riftwii-old/boot.dol", "/apps/riftwii-old/boot.dol", "sd:/apps/./x/../RiftWii-Old/boot.dol",
+                            "sd://Apps/riftwii-old./sub/boot.dol"}) {
+        set_running_folders(dol, "");
+        EXPECT_TRUE(running_app_folder("riftwii-old"));
+        EXPECT_TRUE(!app_id_ok("riftwii-old") && !app_id_ok("RIFTWII-OLD"));
+        EXPECT_TRUE(app_id_ok("snes9xgx") && app_id_ok("riftwii-older"));
+        // Its folder is in apps/: one of that name at the card's root is not it.
+        EXPECT_TRUE(!reserved_root_folder("riftwii-old"));
+    }
+    // The whole entry is left out while RiftWii runs from its folder.
+    set_running_folders("sd:/apps/snes9xgx/boot.dol", nullptr);
+    EXPECT_TRUE(left_out("\"platforms\"", "\"ignored\":1,\"platforms\""));
+    // Its plugins kept somewhere else (the `plugins` setting).
+    set_running_folders("sd:/apps/riftwii/boot.dol", "sd:/apps/parts/");
+    EXPECT_TRUE(!app_id_ok("parts") && app_id_ok("snes9xgx"));
+    // Started from a folder at the card's root.
+    set_running_folders("sd:/MyWii/boot.dol", nullptr);
+    EXPECT_TRUE(!app_data_folder_ok("mywii") && app_data_folder_ok("mywii2"));
+    // The card's root and a USB drive are no folder of the card's.
+    for (const char* elsewhere : {"sd:/boot.dol", "usb:/snes9xgx/boot.dol", "usb:/apps/snes9xgx/boot.dol", "", "boot.dol"}) {
+        set_running_folders(elsewhere, nullptr);
+        EXPECT_TRUE(app_id_ok("snes9xgx") && app_data_folder_ok("snes9xgx"));
+    }
+    set_running_folders(nullptr, nullptr);
+    EXPECT_TRUE(app_id_ok("riftwii-old") && app_data_folder_ok("mywii"));
+}
+
 void test_checks_on_their_own() {
     EXPECT_TRUE(app_id_ok("Wii64 (glN64)"));
     EXPECT_TRUE(!app_id_ok("a:b"));
     EXPECT_TRUE(!app_id_ok("name."));
     EXPECT_TRUE(app_category_ok("games"));
     EXPECT_TRUE(!app_category_ok("game tools"));
+    // The part of the rule that needs no list.
+    for (const char* path : {"apps/demo/boot.dol", "apps/demo/data/b..c.bin", "fceugx/a.txt", "riivolution/Mod.xml"})
+        EXPECT_TRUE(app_card_path_ok("demo", path));
+    for (const char* path : {"", "boot.dol", "apps/demo", "apps/demo/", "apps/demo/..", "apps/demo/../x", "apps//x", "/apps/demo/x",
+                             "apps/other/boot.dol", "apps/riftwii/boot.dol", "riftwii/settings.txt", "RiftWii/settings.txt",
+                             "riivolution/save/a.bin", "Riivolution/a.xml", "wbfs/a.wbfs", "apps/demo/a\\..\\b"})
+        EXPECT_TRUE(!app_card_path_ok("demo", path));
+    EXPECT_TRUE(!app_card_path_ok("riftwii", "apps/riftwii/boot.dol") && !app_card_path_ok("..", "apps/../x"));
     EXPECT_TRUE(app_data_folder_ok("fceugx"));
     EXPECT_TRUE(!app_data_folder_ok("NANDS"));
     EXPECT_TRUE(app_download_url_ok("https://static.wiidatabase.de/InspectMii.zip"));
@@ -442,6 +513,8 @@ int main() {
     test_unknown_fields_are_skipped();
     test_app_rules();
     test_data_folders_and_install_rules();
+    test_reserved_folders();
+    test_running_folder();
     test_other_formats_are_listed();
     test_duplicates_and_room();
     test_install_paths();

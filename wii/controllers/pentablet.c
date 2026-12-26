@@ -299,6 +299,9 @@ static void read_name(u8 index, char *out, u32 size)
 		tb_log("  name string %u: %d\n", index, (int)ret);
 		return;
 	}
+	/* Never past what was asked for, whatever the transfer's result counts. */
+	if (ret > (s32)sizeof(buf))
+		ret = sizeof(buf);
 	if (buf[0] < (u32)ret)
 		ret = buf[0];
 	for (i = 2; i + 1 < (u32)ret && n + 1 < size; i += 2) {

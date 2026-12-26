@@ -1270,7 +1270,90 @@ static void test_choice_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/d/layout.txt"));
 }
 
+// A mod copied from a PC plays with the XML the player said yes to, and only
+// that one; the yes is kept in the game's choices.
+static void test_network_pack_yes() {
+    riftwii::DiscIdentity disc;
+    disc.id = "RMCE01";
+    const std::string file = "mod.xml @ 192.168.1.20:1137";
+    const std::string path = "sd:/riftwii/riifs/192.168.1.20_1137/riivolution/mod.xml";
+    // No options: applies as a whole.
+    const std::string plain = "<wiidisc version=\"1\"><id game=\"RMC\"/><patch><file disc=\"/a.bin\" external=\"/a.bin\"/>"
+                              "</patch></wiidisc>";
+    const std::string with_code = "<wiidisc version=\"1\"><id game=\"RMC\"/><patch><file disc=\"/a.bin\" external=\"/a.bin\"/>"
+                                  "<memory offset=\"0x80004000\" value=\"60000000\"/></patch></wiidisc>";
+    const auto scan = [&](const std::string& xml, const std::string& choices) {
+        riftwii::LaunchModel model;
+        model.add(file, path, xml, &disc);
+        model.add("card.xml", "sd:/riivolution/card.xml", with_code, &disc);
+        model.restore(choices);
+        return model;
+    };
+    // The hash is the SHA-256 other tools print.
+    EXPECT_EQ(riftwii::pack_xml_hash("abc"),
+              std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+
+    // A choices file from before the yes was kept: on, and asked once.
+    riftwii::LaunchModel model = scan(plain, file + "\ton\ncard.xml\ton\n");
+    EXPECT_TRUE(model.packages[0].enabled);
+    std::vector<std::size_t> ask = model.network_packs_to_confirm();
+    EXPECT_EQ(ask.size(), std::size_t(1));  // not the card's
+    EXPECT_TRUE(!ask.empty() && ask[0] == 0);
+    EXPECT_EQ(model.packages[0].accepted_hash, std::string());
+    std::vector<riftwii::PackageChoices> sel = model.selections();
+    EXPECT_EQ(sel.size(), std::size_t(2));
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[0], plain) == riftwii::NetworkPackAnswer::NotAsked);
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[1], with_code) == riftwii::NetworkPackAnswer::Allowed);
+
+    // Said yes: launches, and still does after a save and a restart.
+    model.accept_network_pack(0);
+    model.accept_network_pack(1);  // nothing for a pack on the card
+    model.accept_network_pack(9);
+    EXPECT_TRUE(model.network_packs_to_confirm().empty());
+    const std::string saved = model.save();
+    EXPECT_EQ(saved.find("card.xml\t*accepted*"), std::string::npos);
+    EXPECT_EQ(riftwii::accepted_pack_hash(saved, file), riftwii::pack_xml_hash(plain));
+    EXPECT_EQ(riftwii::accepted_pack_hash(saved, "card.xml"), std::string());
+    model = scan(plain, saved);
+    EXPECT_TRUE(model.network_packs_to_confirm().empty());
+    sel = model.selections();
+    EXPECT_EQ(sel.size(), std::size_t(2));
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[0], plain) == riftwii::NetworkPackAnswer::Allowed);
+
+    // Changed on the PC: still on, asked again, and the launch would not
+    // take the new XML in place of the one it was started with.
+    EXPECT_TRUE(riftwii::network_pack_answer(sel[0], with_code) == riftwii::NetworkPackAnswer::HasChanged);
+    model = scan(with_code, saved);
+    EXPECT_TRUE(model.packages[0].enabled);
+    EXPECT_EQ(model.network_packs_to_confirm().size(), std::size_t(1));
+    EXPECT_EQ(model.packages[0].accepted_hash, riftwii::pack_xml_hash(plain));
+    // Turned on by a launch file or a scan: no yes by itself.
+    EXPECT_TRUE(model.set_enabled(0, true));
+    EXPECT_EQ(model.network_packs_to_confirm().size(), std::size_t(1));
+    // Off: nothing to ask.
+    EXPECT_TRUE(model.set_enabled(0, false));
+    EXPECT_TRUE(model.network_packs_to_confirm().empty());
+
+    EXPECT_TRUE(riftwii::is_network_pack(path));
+    EXPECT_TRUE(riftwii::is_network_pack("SD:/RiftWii/RIIFS/10.0.0.2_1137/riivolution/a.xml"));
+    EXPECT_FALSE(riftwii::is_network_pack("sd:/riivolution/a.xml"));
+    EXPECT_FALSE(riftwii::is_network_pack("sd:/riftwii/riifs-controls/a.xml"));
+
+    // What the question says about code.
+    const auto carries = [](const std::string& patch) {
+        riftwii::Package package;
+        std::string error;
+        EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\">" + patch + "</patch></wiidisc>", package, error));
+        return riftwii::pack_can_carry_code(package);
+    };
+    EXPECT_FALSE(carries("<file disc=\"/a.bin\" external=\"/a.bin\"/><folder disc=\"/Race\" external=\"/race\"/>"));
+    EXPECT_TRUE(carries("<memory offset=\"0x80004000\" value=\"60000000\"/>"));
+    EXPECT_TRUE(carries("<file disc=\"Main.dol\" external=\"/m.dol\"/>"));
+    EXPECT_TRUE(carries("<folder external=\"/files\"/>"));
+}
+
 int main() {
+    test_network_pack_yes();
     test_save_keeps_unavailable_packs();
     test_cheat_sources();
     test_pack_gc_layout();

@@ -86,8 +86,10 @@ int main() {
     assert(room.ready());
     host.type = Type::Start;
     assert(config(host, 53830, 0, 0).peers[0] == "192.168.1.2:53831");
+    assert(config(host, 53830, 0, 0).other_lines == std::vector<std::string>{"peer_seats 3"});
     host.recipient = 1;
     assert(config(host, 53831, remote, 53830).seats == 3);
+    assert(config(host, 53831, remote, 53830).other_lines.empty());
     host.recipient = 0;
     hello.members[0].seats = 0;
     host.watchers = 0;
@@ -102,7 +104,42 @@ int main() {
     assert(host.count == 3 && host.members[1].port.get() == 53832);
     room.expire(5102);
     assert(host.count == 1 && !room.ready());
+    // A player the host took out stays out, from any port; the others in the
+    // room stay, and so does anyone at another address.
+    Room taken = room;
+    hello.members[0].seats = 1;
+    for (unsigned index = 0; index < 2; ++index)
+        assert(taken.join(hello, remote, 53840 + index, 101) == Reason::Ok);
+    taken.remove_for_good(0);  // never the host itself
+    taken.remove_for_good(5);
+    assert(taken.roster.count == 3 && !taken.removals);
+    taken.remove_for_good(1);
+    assert(taken.roster.count == 2 && taken.roster.members[1].port.get() == 53841);
+    assert(taken.join(hello, remote, 53840, 101) == Reason::Removed);
+    assert(taken.join(hello, remote, 6000, 101) == Reason::Removed);
+    assert(taken.join(hello, remote + 1, 53840, 101) == Reason::Ok);
+    // What it runs differently is still said first.
+    Packet other = hello;
+    other.mods.set(1);
+    assert(taken.join(other, remote, 53840, 101) == Reason::Mods);
+    // The list holds the last eight, and a new room starts with none.
+    for (unsigned index = 0; index < Room::max_removed; ++index) {
+        while (taken.roster.count > 1) taken.remove(1);
+        assert(taken.join(hello, remote + 1 + index, 53840, 101) == Reason::Ok);
+        taken.remove_for_good(1);
+    }
+    assert(taken.join(hello, remote + 1, 53840, 101) == Reason::Removed);
+    assert(taken.join(hello, remote, 53840, 101) == Reason::Ok);
+    assert(!Room{}.removals && !Room{}.removed[0]);
+    // Both messages that carry the reason are valid packets.
+    Packet farewell = hello;
+    farewell.type = Type::Refuse;
+    farewell.reason = Reason::Removed;
+    assert(valid(farewell, sizeof(farewell)));
+    farewell.reason = static_cast<Reason>(static_cast<unsigned>(Reason::Removed) + 1);
+    assert(!valid(farewell, sizeof(farewell)));
     host.cube = hello.cube = 0;
+    hello.members[0].seats = 0;
     // One player and a watcher is a room (a tester's host could never start).
     assert(!playable(host));
     assert(join(hello) == Reason::Ok && playable(host));

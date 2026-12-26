@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/jsonreader.hpp"
+#include "riftwii/reservedfolders.hpp"
 
 namespace riftwii {
 namespace {
@@ -18,15 +19,6 @@ constexpr std::size_t kMaxCardPath = 255;
 // (apps/riftwii holds the running boot.dol and the plugins) or the
 // channel installer's. Compared without case (FAT).
 const char* const kReservedIds[] = {"riftwii", "riftwii_channel", "riftwii-channel"};
-
-// Folders on the card an app may never claim as its data: the Wii's own
-// (an emulated NAND's tree at the card's root), RiftWii's, and the ones
-// games, mods and other loaders read. Compared without case (FAT).
-const char* const kReservedFolders[] = {
-    "apps", "riftwii", "private", "title", "ticket", "shared1", "shared2", "sys", "import", "meta",
-    "tmp", "wfs", "nands", "wbfs", "games", "wad", "wads", "wiiware", "riivolution", "codes",
-    "txtcodes", "gct", "saves", "bootmii", "wiiflow", "usbloader_gx", "nintendont", "roms",
-};
 
 // One part of a path inside a download: not empty or only dots, nothing
 // FAT refuses or reads as a separator, no control character, no trailing
@@ -485,6 +477,9 @@ bool app_id_ok(const std::string& id) {
     for (const char* reserved : kReservedIds) {
         if (same_text_nocase(id, reserved)) return false;
     }
+    // A RiftWii started from another folder (sd:/apps/riftwii-old): that
+    // one is RiftWii's own too.
+    if (running_app_folder(id)) return false;
     return id != "." && id != "..";
 }
 
@@ -497,11 +492,7 @@ bool app_category_ok(const std::string& key) {
 }
 
 bool app_data_folder_ok(const std::string& name) {
-    if (name.size() >= 32 || !app_id_ok(name)) return false;
-    for (const char* reserved : kReservedFolders) {
-        if (same_text_nocase(name, reserved)) return false;
-    }
-    return true;
+    return name.size() < 32 && app_id_ok(name) && !reserved_root_folder(name);
 }
 
 bool app_download_url_ok(const std::string& url) { return web_url_ok(url, 300, true); }
@@ -578,13 +569,22 @@ bool app_install_path(const AppListing& app, const std::string& raw_entry, std::
             if (zip_entry != from) continue;
             card_path = to;
         }
-        // Riivolution keeps the saves it redirects in riivolution/save: the
-        // player's, whatever a mod's archive brings, by a folder rule or a
-        // single-file one.
-        if (app.mod && is_riivolution_save(card_path)) return false;
-        return card_path.size() <= kMaxCardPath;
+        return app_card_path_ok(app.id, card_path);
     }
     return false;
+}
+
+bool app_card_path_ok(const std::string& id, const std::string& card_path) {
+    if (card_path.size() > kMaxCardPath || !relative_path_ok(card_path, false)) return false;
+    const std::size_t slash = card_path.find('/');
+    if (slash == std::string::npos) return false;  // a file at the card's root
+    const std::string own = "apps/" + id + "/";
+    if (card_path.compare(0, own.size(), own) == 0) return app_id_ok(id);
+    // Riivolution keeps the saves it redirects in riivolution/save: the
+    // player's, whatever a mod's archive brings, by a folder rule or a
+    // single-file one.
+    if (card_path.compare(0, slash, "riivolution") == 0) return !is_riivolution_save(card_path);
+    return app_data_folder_ok(card_path.substr(0, slash));
 }
 
 bool app_mod_for_game(const AppListing& app, const char* game_id) {

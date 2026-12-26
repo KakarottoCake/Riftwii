@@ -360,6 +360,8 @@ void RunAutorun() {
             } else {
                 PackageSelection selection;
                 selection.xml_sd_path = sd_path;
+                // A test names its packs: that is the yes to a network one.
+                if (is_network_pack(sd_path)) selection.accepted_hash = pack_xml_hash(ReadPackText(sd_path));
                 packages.push_back(selection);
                 ok = recompile(error);
                 if (!ok) packages.pop_back();
@@ -424,6 +426,7 @@ void RunAutorun() {
                          state.model.choice_name(i, o).c_str());
                 }
             }
+            for (const std::size_t pack : state.model.network_packs_to_confirm()) state.model.accept_network_pack(pack);
             const std::vector<PackageChoices> selections = state.model.selections();
             PrepareLaunchExtras(state);  // the game's cheats and video settings
             if (state.game_id.empty()) {

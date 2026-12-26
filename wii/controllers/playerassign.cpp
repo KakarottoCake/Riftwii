@@ -114,8 +114,8 @@ void SavePlayerOrderAfterShutdown() {
         if (player_address_empty(address)) {
             logf("Player %u was left empty in the Wii's saved controller order.\n", player + 1);
         } else {
-            logf("Player %u was saved for controller %02x:%02x:%02x:%02x:%02x:%02x.\n", player + 1,
-                 address[5], address[4], address[3], address[2], address[1], address[0]);
+            // Its last byte tells controllers apart, as in the Wii Remote log.
+            logf("Player %u was saved for controller xx:xx:xx:xx:xx:%02x.\n", player + 1, address[0]);
         }
     }
 }

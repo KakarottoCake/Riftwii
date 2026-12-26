@@ -25,7 +25,17 @@ and break games that reset the network themselves. So:
    server and copies its `/riivolution/*.xml` into
    `sd:/riftwii/riifs/<address>_<port>/riivolution/`. Those packs show
    beside the card's ones, named `mod.xml @ 192.168.1.20:1137`.
-3. **A launch.** Before the compile, RiftWii plans each network pack with
+3. **The player's yes.** The protocol does not say who answers, so a
+   network pack plays only with the XML the player said yes to: by turning
+   it on on the Mods page, or in the question Start asks. RiftWii keeps the
+   XML's SHA-256 with the game's choices (`*accepted*` in
+   `sd:/riftwii/choices/<ID>.txt`, or the file of the Home tile it was
+   started from) and asks again at Start when the XML has
+   changed since. The launch checks it once more before it copies or
+   compiles anything, so a launch file or a Reset stops with an error for a
+   pack that is waiting for an answer. Only the XML counts: a file the pack
+   names may change on the PC without a question.
+4. **A launch.** Before the compile, RiftWii plans each network pack with
    the chosen options and copies the files and folders the plan names
    into the cache, laid out as on the server. The plan's paths are then
    rebased onto the cache (`RebasePlan`) and everything after (file
@@ -42,17 +52,43 @@ file.
 
 Saves: a pack's `<savegame>` folder is copied from the PC once, when the
 cache has none, and lives on the card after that; nothing is written
-back to the PC.
+back to the PC. RiftWii notes each such folder in
+`sd:/riftwii/riifs/<address>_<port>.saves.txt`, one a line, at the first
+launch that uses it. From then on no copy replaces or removes what is in
+it, also when a later pack list no longer calls it a save folder, or
+another pack copies the folder around it. If a pack's author moves the
+saves elsewhere and the old folder should be copied like any other again,
+delete its line.
+
+A path with `{$__ngid}` in it holds this Wii's own number, so the PC is
+never asked for it: the launch uses the file or folder of that name on the
+card (in the PC's folder under `sd:/riftwii/riifs/`), if there is one. A
+`<savegame>` folder named that way works, and starts without the PC's copy.
 
 Limits: anything on the network can answer as a server, so nothing it
-sends may reach outside the cache. A name in a listing must be one name
-the card can store (no `/`, `\`, `:` or NUL, not `.` or `..`, at most
-255 bytes), and a pack's own paths have their `.` and `..` worked out
-and may not climb above the server's root; anything else stops the copy
-with an error. Folders are followed at most 32 deep and 16384 in all,
-and one listing holds at most 65536 entries (FAT's own limit), so a
-folder that links back to itself on the PC stops with an error instead
-of copying for ever.
+sends may reach outside the cache. A name in a listing is used only when
+it is one name the card can store under exactly that name: no `/`, `\`,
+`:`, `*`, `?`, `"`, `<`, `>`, `|` or control byte, not `.` or `..`, at
+most 255 bytes, no dot or space at the end, and not in the form of the
+short names FAT makes up (`SAVEGA~1.BIN`: at most eight characters
+ending in `~` and hexadecimal digits, then at most three after a dot).
+The last two are other names for a file the card may already have. A
+file or folder with any other name (`notes?.txt` or `Old Stuff.` on a
+Mac or Linux PC) is left on the PC as if it weren't there, and the rest
+of its folder is used; the log says how many were left out of each
+folder. A pack's own paths lose the dots and spaces at a name's end, as
+on the card, have their `.` and `..` worked out and may not climb above
+the server's root; anything else stops the copy with an error. Folders
+are followed at most 32 deep and 16384 in all, one listing holds at most
+65536 entries (FAT's own limit; the ones left out count too), and the
+listings open at once take at most 6 MiB of the menu's memory (each
+entry its name and 64 bytes), so a folder that links back to itself on
+the PC stops with an error instead of copying for ever.
+
+The pack list, read at every look at the drives, has limits of its own:
+from one server the first 256 XMLs, none bigger than the 1 MiB a pack's
+XML may be (the log says how many were left out), and 30 seconds in all.
+The search for servers takes the first eight that answer.
 
 ## The protocol
 

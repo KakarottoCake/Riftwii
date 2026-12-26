@@ -283,6 +283,10 @@ bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string
     return true;
 }
 
+bool wiinet_timing_ok(std::uint8_t delay, std::uint8_t batch) {
+    return delay >= 1 && delay <= WNET_MAX_DELAY && batch >= 1 && batch <= WNET_MAX_BATCH;
+}
+
 bool wiinet_relays(const WiinetConfig& config) {
     return config.role == WNET_ROLE_HOST && config.peer_count > 1;
 }

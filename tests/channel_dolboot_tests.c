@@ -69,8 +69,47 @@ static int far_plan_tests(void) {
     return failures;
 }
 
+static int write_text(const char* path, const char* text) {
+    FILE* f = fopen(path, "wb");
+    if (!f) return 0;
+    const int wrote = fputs(text, f) >= 0;
+    return fclose(f) == 0 && wrote;
+}
+
+static int holds(const char* path, const char* text) {
+    char got[16] = {0};
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    const size_t bytes = fread(got, 1, sizeof(got) - 1, f);
+    fclose(f);
+    return bytes == strlen(text) && strcmp(got, text) == 0;
+}
+
+// An update cut short between its two renames: the old DOL takes its name
+// back, and only then.
+static int put_back_tests(void) {
+    static const char kDol[] = "channel_dolboot_boot.dol", kOld[] = "channel_dolboot_boot.dol.old";
+    int failures = 0;
+    remove(kDol);
+    remove(kOld);
+    if (dolboot_put_back_old(kDol)) ++failures;  // nothing to put back
+    if (!write_text(kOld, "old") || !dolboot_put_back_old(kDol) || !holds(kDol, "old") || holds(kOld, "old")) ++failures;
+    // With a boot.dol there, a finished update's .old stays where it is.
+    if (!write_text(kDol, "new") || !write_text(kOld, "old") || dolboot_put_back_old(kDol)) ++failures;
+    if (!holds(kDol, "new") || !holds(kOld, "old")) ++failures;
+    remove(kDol);
+    remove(kOld);
+    // A path too long for the name with .old is refused, not cut short.
+    char longest[200];
+    memset(longest, 'a', sizeof(longest) - 1);
+    longest[sizeof(longest) - 1] = 0;
+    if (dolboot_put_back_old(longest)) ++failures;
+    if (failures) printf("FAILED: %d check(s) of putting boot.dol.old back.\n", failures);
+    return failures;
+}
+
 int main(void) {
-    if (far_plan_tests()) return 1;
+    if (far_plan_tests() || put_back_tests()) return 1;
 #if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
     puts("Channel argument test needs the Wii's MEM1 addresses, reserved by AddressSanitizer.");
     return 77;

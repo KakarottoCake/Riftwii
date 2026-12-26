@@ -4359,6 +4359,12 @@ msgstr "GameBanana에 아직 이 게임의 Riivolution 모드가 없습니다."
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "이 모드는 여기서 넣은 것이 아니라 이미 SD 카드에 있습니다. 버전 {1}이(가) XML과 폴더의 파일을 바꿉니다."
 
+msgid "Replace files for {1}?"
+msgstr "{1}에 필요한 파일을 바꿀까요?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "일부 파일이 이미 SD 카드의 {1}에 있으며 여기서 넣은 것이 아닙니다. 바꾸기를 누르면 이 모드의 파일로 바뀝니다. 취소를 누르면 아무것도 설치하지 않습니다."
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "설치했습니다. 이 게임의 모드 페이지에 있습니다."
 
@@ -5511,6 +5517,9 @@ msgstr "게임이 멈추거나 화면이 검게 나오면 필요 없는 기능�
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Wii 메뉴처럼 치트와 다른 RiftWii 기능 없이 시작해요."
 
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Wii의 파일 보호를 다시 켤 수 없어 게임을 시작하지 않았어요. Wii를 껐다 켠 뒤 다시 시도해 보세요."
+
 msgid "This game can't be played online."
 msgstr "이 게임은 온라인으로 플레이할 수 없어요."
 
@@ -6642,6 +6651,15 @@ msgstr "길게"
 msgid "Start game"
 msgstr "게임 시작"
 
+msgid "Remove a player"
+msgstr "플레이어 내보내기"
+
+msgid "They can't join this room again."
+msgstr "이 방에 다시 참가할 수 없게 됩니다."
+
+msgid "The host removed you from this room."
+msgstr "호스트가 이 방에서 내보냈습니다."
+
 msgid "The host turned off watching."
 msgstr "호스트가 관전을 껐습니다."
 
@@ -6770,3 +6788,21 @@ msgstr "보통 포트 포워딩, 방화벽 또는 고급 설정에 있습니다.
 
 msgid "I've forwarded it"
 msgstr "포워딩했습니다"
+
+msgid "This mod comes from a PC"
+msgstr "이 모드는 PC에서 왔습니다"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1}은(는) 네트워크의 PC에서 복사됩니다. 그 PC를 신뢰할 때만 사용하세요."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. 그 PC를 신뢰할 때만 사용하세요."
+
+msgid "It can run its own code in the game."
+msgstr "게임에서 자체 코드를 실행할 수 있습니다."
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1}은(는) PC에서 온 모드이며 아직 허용하지 않았습니다. RiftWii의 게임 페이지에서 게임을 시작하면 물어봅니다."
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. RiftWii의 게임 페이지에서 게임을 시작하면 다시 물어봅니다."

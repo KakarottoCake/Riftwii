@@ -33,7 +33,7 @@ TITLE_ID = 0x0001000155465457  # 00010001-UFTW
 # The version the installer puts on. Raising it means deciding who is asked
 # to update, and whether they have to, on a Wii and on a Wii U:
 # docs/CHANNEL.md, "Raising the version".
-TITLE_VERSION = 17
+TITLE_VERSION = 18
 # The TMD's access rights (0x1D8): bit 0 asks ES for hardware access (AHBPROT
 # off), as the Homebrew Channel's own title does. Without it RiftWii started
 # from the channel could not open IOS's NAND permission check (the Wii Menu's

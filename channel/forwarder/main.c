@@ -568,9 +568,23 @@ static void log_sd_read(u64 read_begin, u64 read_end) {
     fclose(log);
 }
 
+static void log_put_back(void) {
+    FILE* log = fopen("sd:/riftwii/channel.log", "a");
+    if (!log) return;
+    fprintf(log, "Channel: boot.dol was missing (an update cut short?), so boot.dol.old was put back in its place.\n");
+    fclose(log);
+}
+
 static void read_dol(int which) {
     const u64 read_begin = gettime();
     u8* dol = dolboot_read(kPaths[which], &g_size, mem2, mem2_release);
+    if (!dol) {
+        device_begin();
+        const bool put_back = dolboot_put_back_old(kPaths[which]);
+        if (put_back && which == 0) log_put_back();
+        device_end();
+        if (put_back) dol = dolboot_read(kPaths[which], &g_size, mem2, mem2_release);
+    }
     const u64 read_end = gettime();
     device_begin();
     if (dol && which == 0) log_sd_read(read_begin, read_end);

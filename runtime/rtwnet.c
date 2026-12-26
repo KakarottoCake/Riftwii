@@ -869,6 +869,17 @@ static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mas
     return at;
 }
 
+/* Both sticks and the two triggers, read and cleared in one go: the build
+ * stops here if they ever stop lying in the wire's order, a byte each. */
+#define WNET_STICKS_AT offsetof(struct wnet_seat_input, stick_x)
+#define WNET_STICKS_BYTES 6u
+#define WNET_STICK_IS(field, place)                                  \
+    (offsetof(struct wnet_seat_input, field) == WNET_STICKS_AT + (place) && \
+     sizeof(((struct wnet_seat_input*)0)->field) == 1u)
+typedef char wnet_sticks_layout[(WNET_STICK_IS(stick_x, 0u) && WNET_STICK_IS(stick_y, 1u) &&
+                                 WNET_STICK_IS(rstick_x, 2u) && WNET_STICK_IS(rstick_y, 3u) &&
+                                 WNET_STICK_IS(l_trig, 4u) && WNET_STICK_IS(r_trig, 5u)) ? 1 : -1];
+
 /* `motion` is null for a game without Motion Plus: a packet with a reading
  * then comes from a console that found more in the game than this one. */
 static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct wnet_seat_input* c,
@@ -889,19 +900,16 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
     }
     if (mask & WNET_CH_POS) {
         uint32_t packed;
-        int16_t px, py;
         if (at + 3u > len) return len + 1u;
         packed = ((uint32_t)in[at] << 16) | ((uint32_t)in[at + 1u] << 8) | (uint32_t)in[at + 2u];
         at += 3u;
         c->dpd_valid = (int8_t)((packed >> 20) & 0x3u);
         if (c->dpd_valid > 2) return len + 1u;
         if (!c->dpd_valid) c->tilt = 0u;
-        px = (int16_t)((packed >> 10) & 0x3FFu);
-        py = (int16_t)(packed & 0x3FFu);
-        if (px & 0x200) px |= (int16_t)~0x3FF;
-        if (py & 0x200) py |= (int16_t)~0x3FF;
-        c->pos_x = px;
-        c->pos_y = py;
+        /* Ten signed bits each: moved to the word's top, then back down with
+         * their sign, which is smaller in the game than testing for it. */
+        c->pos_x = (int16_t)((int32_t)(packed << 12) >> 22);
+        c->pos_y = (int16_t)((int32_t)(packed << 22) >> 22);
     }
     if (mask & WNET_CH_TILT) {
         if (at >= len || !c->dpd_valid) return len + 1u;
@@ -923,29 +931,22 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
         if (at + 2u > len) return len + 1u;
         c->dev_type = in[at++];
         c->wpad_err = (int8_t)in[at++];
+        if (!wnet_known_device(c->dev_type, c->wpad_err)) return len + 1u;
         /* An extension change carries a complete replacement, not just
-         * the fields the new device happens to use. */
+         * the fields the new device happens to use: both sticks and the
+         * triggers, which lie one after another as they do on the wire. */
         c->cl_hold = 0;
-        c->stick_x = 0;
-        c->stick_y = 0;
-        c->rstick_x = 0;
-        c->rstick_y = 0;
-        c->l_trig = 0;
-        c->r_trig = 0;
+        wnet_zero((uint8_t*)c + WNET_STICKS_AT, WNET_STICKS_BYTES);
         if (c->dev_type == WNET_DEV_FREESTYLE) {
             if (at + 2u > len) return len + 1u;
             c->stick_x = (int8_t)in[at++];
             c->stick_y = (int8_t)in[at++];
         } else if (c->dev_type == WNET_DEV_CLASSIC) {
+            uint32_t i;
             if (at + 8u > len) return len + 1u;
             c->cl_hold = wnet_be16(in + at);
             at += 2u;
-            c->stick_x = (int8_t)in[at++];
-            c->stick_y = (int8_t)in[at++];
-            c->rstick_x = (int8_t)in[at++];
-            c->rstick_y = (int8_t)in[at++];
-            c->l_trig = in[at++];
-            c->r_trig = in[at++];
+            for (i = 0u; i < WNET_STICKS_BYTES; ++i) ((uint8_t*)c)[WNET_STICKS_AT + i] = in[at++];
         }
     }
     if (mask & WNET_CH_MOTION) {

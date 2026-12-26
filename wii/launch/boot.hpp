@@ -342,6 +342,9 @@ void close_nand_permissions(const char* who);
 // caller in the log. False without AHBPROT access or when ES's check was
 // not found.
 bool keep_hardware_access(const char* who);
+// Puts that back when the reload it was for failed and the same IOS goes on
+// running. After the last try: a retried reload still needs it.
+void undo_keep_hardware_access(const char* who);
 // Test switches from settings.txt (debug_off = a, b, ...; docs/DEVELOPING.md).
 bool debug_off(const char* what);
 

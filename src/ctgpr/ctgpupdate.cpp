@@ -831,6 +831,20 @@ bool dif_head_unsupported(const std::uint8_t* head, std::size_t size, std::size_
     return false;
 }
 
+// Whether a path in an update stays inside the package it is for: no "."
+// or ".." part.
+bool stays_in_package(const std::string& path) {
+    std::size_t at = 0;
+    while (at <= path.size()) {
+        std::size_t end = path.find('/', at);
+        if (end == std::string::npos) end = path.size();
+        const std::size_t length = end - at;
+        if ((length == 1 && path[at] == '.') || (length == 2 && path.compare(at, 2, "..") == 0)) return false;
+        at = end + 1;
+    }
+    return true;
+}
+
 bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section, const CtgpUpdatePeek& peek,
                     CtgpUpdateTarget& target, const std::function<void(const std::string&)>& log,
                     const CtgpUpdateFileDone& file_done, const CtgpUpdateStep& step, CtgpUpdateFailure& failure,
@@ -1020,6 +1034,11 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
             failure = CtgpUpdateFailure::BadUpdate;
             return false;
         }
+        if (!stays_in_package(path)) {
+            error = "an update section's file path leaves its package: " + path;
+            failure = CtgpUpdateFailure::BadUpdate;
+            return false;
+        }
         unpacked_total += files.unpacked_size;
         if (unpacked_total > update.unpacked_size) {
             error = "the update's files are larger than its header says";
@@ -1052,6 +1071,11 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
             const std::string base_path = ctgp_dif_path(data, section.size(), entry.path_offset);
             if (base_path.empty()) {
                 error = "an update entry has no path";
+                failure = CtgpUpdateFailure::BadUpdate;
+                return false;
+            }
+            if (!stays_in_package(base_path)) {
+                error = "an update entry's path leaves its package: " + base_path;
                 failure = CtgpUpdateFailure::BadUpdate;
                 return false;
             }

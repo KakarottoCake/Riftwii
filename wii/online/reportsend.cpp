@@ -156,9 +156,8 @@ ReportPart file_part(const std::string& path) {
         part.found = false;
         return part;
     }
+    // Secrets in it (settings.txt's) are left out by assemble_report.
     part.found = read_text(path, part.text);
-    // The player's RiiTag key never goes into a report: it is posted publicly.
-    if (part.found && path == "sd:/riftwii/settings.txt") part.text = hide_settings_secrets(part.text);
     return part;
 }
 
@@ -335,11 +334,16 @@ void add_packs(const std::string& choices, std::vector<ReportPart>& parts) {
             continue;
         }
         if (file.find("..") != std::string::npos) continue;
+        if (!pack_xml_name(file)) {
+            parts.push_back({file + " (not a mod pack's XML, left out)", "", false});
+            continue;
+        }
         bool found = false;
         for (const char* dir : {"sd:/riivolution/", "sd:/apps/riivolution/", "usb:/riivolution/",
                                 "usb:/apps/riivolution/", "sd:/"}) {
             ReportPart part = file_part(dir + file);
             if (!part.found) continue;
+            if (!pack_xml_text(part.text)) part = {part.name + " (not a mod pack's XML, left out)", "", false};
             parts.push_back(part);
             found = true;
             break;
@@ -419,7 +423,9 @@ bool gather(const std::string& reason, std::size_t limit, std::string& report) {
     std::size_t held = 0;
     for (const ReportPart& part : parts) held += part.text.size();
     if (out_of_memory.failed() || !have_room(2 * held + limit)) return false;
-    report = assemble_report(describe_system(reason), parts, limit);
+    u32 console_id = 0;
+    if (ES_GetDeviceID(&console_id) < 0) console_id = 0;
+    report = assemble_report(describe_system(reason), parts, limit, console_id);
     return true;
 }
 
@@ -724,7 +730,7 @@ void ImportNetplayWaits() {
                      static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
             if (stats.reason == WNET_END_OUT_OF_STEP) {
                 LogBatch batch;
-                if (!print_wiinet_history(stats, got, [](const char* text) { logf("%s", text); }))
+                if (!print_wiinet_history(stats, got, LogLines))
                     logf("Wii netplay: the saved update history is missing, incomplete or damaged.\n");
             }
             stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';

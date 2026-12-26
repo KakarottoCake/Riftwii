@@ -192,8 +192,8 @@ static void put_stats(uint32_t out, uint32_t id, uint32_t size, uint32_t is_dir)
 
 /* What a failed request answers: opens say "not opened". */
 static int32_t riivo_failure(const struct rtfs_request* r) {
-    return (r->final_action == RTFS_ACTION_R_OPEN || r->final_action == RTFS_ACTION_R_OPEN_CREATE ||
-            r->final_action == RTFS_ACTION_R_OPENDIR) ? RTFS_RIIVO_NOT_OPENED : RTFS_RIIVO_ERROR;
+    return (r->final_action == RTFS_ACTION_R_OPEN || r->final_action == RTFS_ACTION_R_OPENDIR) ? RTFS_RIIVO_NOT_OPENED
+                                                                                              : RTFS_RIIVO_ERROR;
 }
 
 /* Copies the game's path: an ioctl's buffer of `limit` bytes, which the
@@ -274,36 +274,41 @@ static void riivo_at_folder(struct rtfs_context* ctx, struct rtfs_request* r) {
 /* Goes on from r->path_at in r->walk_dir: the next folder's lookup, the
  * final action on the last name, or an answer with no I/O. */
 static void riivo_walk(struct rtfs_context* ctx, struct rtfs_request* r) {
+    uint32_t op = RTFAT_OP_LOOKUP, action = r->final_action;
     int last = 0;
     const int c = next_component(r, &last);
     if (c < 0) { finish(ctx, r, riivo_failure(r)); return; }
     if (c == 0) { riivo_at_folder(ctx, r); return; }
     r->fat.dir_cluster = r->walk_dir;
     r->fat.want_dirs = 1;
-    if (!last) { start_fat(ctx, r, RTFAT_OP_LOOKUP, RTFS_ACTION_WALK); return; }
-    switch (r->final_action) {
-        case RTFS_ACTION_R_OPEN:
-            r->fat.want_dirs = 0;
-            start_fat(ctx, r, RTFAT_OP_LOOKUP, RTFS_ACTION_R_OPEN);
-            return;
-        case RTFS_ACTION_R_CREATEFILE: start_fat(ctx, r, RTFAT_OP_CREATE, RTFS_ACTION_R_CREATEFILE); return;
-        case RTFS_ACTION_R_CREATEDIR: start_fat(ctx, r, RTFAT_OP_MKDIR, RTFS_ACTION_R_CREATEDIR); return;
-        case RTFS_ACTION_R_DELETE: start_fat(ctx, r, RTFAT_OP_LOOKUP, RTFS_ACTION_R_DELETE_CHECK); return;
-        default: start_fat(ctx, r, RTFAT_OP_LOOKUP, r->final_action); return; /* OPENDIR, STAT */
+    if (!last) {
+        action = RTFS_ACTION_WALK;
+    } else if (action == RTFS_ACTION_R_OPEN) {
+        r->fat.want_dirs = 0;
+    } else if (action == RTFS_ACTION_R_CREATEFILE) {
+        op = RTFAT_OP_CREATE;
+    } else if (action == RTFS_ACTION_R_CREATEDIR) {
+        op = RTFAT_OP_MKDIR;
+    } else if (action == RTFS_ACTION_R_DELETE) {
+        action = RTFS_ACTION_R_DELETE_CHECK;
     }
+    start_fat(ctx, r, op, action);
 }
 
-/* Starts a path request at the card's root. Riivolution's name for the
- * card's mount, "/mnt/sd", is the root too. */
-static void riivo_start(struct rtfs_context* ctx, struct rtfs_request* r, uint32_t action) {
+/* Starts a path request (r->final_action) at the card's root. Riivolution's
+ * name for the card's mount, "/mnt/sd", is the root too. */
+static void riivo_start(struct rtfs_context* ctx, struct rtfs_request* r) {
     const char* p = r->path;
-    r->final_action = action;
+    /* "/mnt" and "/sd", last letter first (a loop is smaller than seven
+     * compares, and the runtime has no string literals). */
+    uint32_t name = 0x746E6D2Fu, i = 0;
     r->walk_dir = ctx->volume.root_cluster;
     r->path_at = 0;
-    if (p[0] == '/' && p[1] == 'm' && p[2] == 'n' && p[3] == 't' && p[4] == '/' && p[5] == 's' && p[6] == 'd' &&
-        (p[7] == 0 || p[7] == '/')) {
-        r->path_at = 7;
+    while (name != 0 && (uint8_t)p[i] == (name & 0xFFu)) {
+        name >>= 8;
+        if (++i == 4) name = 0x64732Fu;
     }
+    if (i == 7 && (p[7] == 0 || p[7] == '/')) r->path_at = 7;
     if (busy(ctx, r)) { finish(ctx, r, RTFAT_EACCESS); return; }
     riivo_walk(ctx, r);
 }
@@ -315,7 +320,7 @@ static void riivo_open(struct rtfs_context* ctx, struct rtfs_request* r, const c
     if (!take_path(r, path, RTFS_PATH_BYTES - 4, 1)) { finish(ctx, r, RTFS_RIIVO_NOT_OPENED); return; }
     r->flags = flags;
     r->fat.length = access == 0 ? RTFS_MODE_READ : access == 1 ? RTFS_MODE_WRITE : RTFS_MODE_READ | RTFS_MODE_WRITE;
-    riivo_start(ctx, r, RTFS_ACTION_R_OPEN);
+    riivo_start(ctx, r);
 }
 
 static void riivo_ioctl(struct rtfs_context* ctx, struct rtfs_request* r, const struct rtfs_ipc* ipc) {
@@ -352,7 +357,7 @@ static void riivo_ioctl(struct rtfs_context* ctx, struct rtfs_request* r, const 
         }
         r->out0 = ipc->args.ioctl.out;
     }
-    riivo_start(ctx, r, action);
+    riivo_start(ctx, r);
 }
 
 static void riivo_ioctlv(struct rtfs_context* ctx, struct rtfs_request* r, const struct rtfs_ipc* ipc) {
@@ -680,6 +685,14 @@ static void open_found(struct rtfs_context* ctx, struct rtfs_request* r, int32_t
     finish(ctx, r, make_fd(f, r->slot));
 }
 
+/* Whether a path request may not go into this folder: it would change what
+ * is in one of RiftWii's own. Reading there is served as anywhere else. */
+static int riivo_read_only(const struct rtfs_context* ctx, const struct rtfs_request* r, uint32_t folder) {
+    if (folder != ctx->own_folders[0] && folder != ctx->own_folders[1]) return 0;
+    return (r->flags & (RTFS_RIIVO_ACCMODE | RTFS_RIIVO_CREAT | RTFS_RIIVO_TRUNC)) != 0 ||
+           (r->final_action >= RTFS_ACTION_R_CREATEFILE && r->final_action <= RTFS_ACTION_R_DELETE);
+}
+
 /* A file device operation ended: 1 when it started another. */
 static int riivo_after(struct rtfs_context* ctx, struct rtfs_request* r) {
     const int32_t res = r->fat.result;
@@ -688,7 +701,7 @@ static int riivo_after(struct rtfs_context* ctx, struct rtfs_request* r) {
     const uint32_t folder = found->first_cluster != 0 ? found->first_cluster : ctx->volume.root_cluster;
     switch (r->action) {
         case RTFS_ACTION_WALK:
-            if (res != RTFAT_OK || !is_dir) break;
+            if (res != RTFAT_OK || !is_dir || riivo_read_only(ctx, r, folder)) break;
             r->walk_dir = folder;
             riivo_walk(ctx, r);
             return (int)r->active;

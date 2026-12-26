@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/appmeta.hpp"
+#include "riftwii/logtext.hpp"
 
 #include <cctype>
 #include <cstddef>
@@ -36,6 +37,13 @@ std::string cleaned(const char* text, std::size_t most) {
     return out;
 }
 
+// A value shown or logged on one line, such as the app's name.
+std::string line_of(const char* text, std::size_t most) {
+    std::string out = cleaned(text, most);
+    make_one_line(out);
+    return out;
+}
+
 }
 
 bool parse_app_meta(const std::string& text, AppMeta& out) {
@@ -46,9 +54,9 @@ bool parse_app_meta(const std::string& text, AppMeta& out) {
     if (!result) return false;
     const pugi::xml_node app = doc.child("app");
     if (!app) return true;
-    out.name = cleaned(app.child_value("name"), kNameMax);
-    out.coder = cleaned(app.child_value("coder"), kValueMax);
-    out.version = cleaned(app.child_value("version"), kValueMax);
+    out.name = line_of(app.child_value("name"), kNameMax);
+    out.coder = line_of(app.child_value("coder"), kValueMax);
+    out.version = line_of(app.child_value("version"), kValueMax);
     std::size_t total = 0;
     for (pugi::xml_node arg = app.child("arguments").child("arg"); arg;
          arg = arg.next_sibling("arg")) {
