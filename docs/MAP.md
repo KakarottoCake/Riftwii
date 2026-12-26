@@ -243,6 +243,7 @@ The build compiles every folder into one, so no two files share a name.
 | `padhook.cpp` | Installing the GameCube adapter blob |
 | `hidsession.cpp` | Owning the adapter's USB HID handle, closing or forgetting it across IOS reloads |
 | `shothook.cpp` | Installing the screenshot blob |
+| `hookmemory.hpp` | Hook alignment, instruction writes, cache flushes, branches and raw patch offsets |
 | `faulthook.cpp` | Installing the crash blob (and its retail BCA answer) |
 | `wpadhook.cpp` | Installing the Wii Remote log blob |
 | `vsdhook.cpp` | Finding `sd.raw` for a launch and installing the virtual SD card blob |

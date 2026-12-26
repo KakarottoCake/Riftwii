@@ -20,6 +20,7 @@
 
 #include "boot.hpp"
 #include "hidsession.hpp"
+#include "hookmemory.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -156,7 +157,6 @@ bool await_async(s32 submitted, s32& result) {
     result = g_async_result;
     return true;
 }
-std::uint32_t align_up(std::uint32_t v) { return (v + 31) & ~31u; }
 
 // The launch's own /dev/usb/hid, opened before libogc's USB touches it:
 // libogc's USB_Deinitialize sends v5 a Shutdown, after which a Wii U's
@@ -623,16 +623,6 @@ std::uint32_t close_up_build(int kind, std::uint32_t drop) {
              parts.c_str(), static_cast<unsigned>(whole - g_build_closed_bytes));
     }
     return g_build_closed_bytes;
-}
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
-}
-
-void sync_code(std::uint32_t address, std::uint32_t bytes) {
-    DCFlushRange(reinterpret_cast<void*>(address), bytes);
-    ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
 }
 
 // Its address as the patcher takes it (0xC0..., 0x80... or a short one:
@@ -3642,7 +3632,7 @@ public:
     std::uint32_t read(std::uint32_t at) const override { return *reinterpret_cast<const std::uint32_t*>(at); }
     void write(std::uint32_t at, const std::uint32_t* words, unsigned count) override {
         store_words(at, words, count);
-        sync_code(at & ~31u, ((at & 31u) + count * 4 + 31u) & ~31u);
+        sync_hook_code(at & ~31u, ((at & 31u) + count * 4 + 31u) & ~31u);
     }
 };
 
@@ -4064,7 +4054,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             wread_site.function = 0;
         }
     }
-    sync_code(hook.code_base, hook.code_bytes);
+    sync_hook_code(hook.code_base, hook.code_bytes);
     // The game's MEM2 set-ups rewritten (checked unchanged above) only now
     // that nothing above can turn the adapter off, and before any branch
     // into MEM2 goes in (CodeRabbit on fork #28). PADRead's reach, the one
@@ -4081,7 +4071,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         ledger.add_mapping(site);
         if (!site.rewrites()) continue;
         store_words(site.at, site.patched, site.words);
-        sync_code(site.at, site.words * 4);
+        sync_hook_code(site.at, site.words * 4);
         ++rewritten;
     }
     if (rewritten != 0)
@@ -4113,7 +4103,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             ++veneers;
             const auto jump = encode_absolute_jump(kScratchRegister, target);
             store_words(at, jump.data(), 4);
-            sync_code(at, 16);
+            sync_hook_code(at, 16);
             target = at;
         }
         std::uint32_t branch = 0;
@@ -4145,7 +4135,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         }
         site_record[&s - sites] = recorded;
         store_words(s.function, &branch, 1);
-        sync_code(s.function & ~31u, 32);
+        sync_hook_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
         if (&s == &wread_site) wpad_read_in = true;
         if (&s == &format_site) wpad_format_in = true;

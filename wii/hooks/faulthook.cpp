@@ -3,13 +3,13 @@
 #include "faulthook.hpp"
 
 #include <gccore.h>
-#include <ogc/cache.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 #include "fault_hook.h"
+#include "hookmemory.hpp"
 #include "log.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/padplace.hpp"
@@ -30,33 +30,7 @@ constexpr std::uint32_t kBusClock = 0x0E7BE2C0;
 constexpr unsigned kScratchRegister = 12;             // fault_entry.S's jump back
 constexpr std::uint32_t kNop = 0x60000000;
 
-std::uint32_t align_up(std::uint32_t v) { return (v + 31) & ~31u; }
-
 const rt_fault_header& header() { return *reinterpret_cast<const rt_fault_header*>(riftwii_fault_bin); }
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
-}
-
-void sync_code(std::uint32_t address, std::uint32_t bytes) {
-    DCFlushRange(reinterpret_cast<void*>(address), bytes);
-    ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
-}
-
-// A plain `b` (not bl, not absolute): another blob's hook.
-bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target) {
-    if ((word & 0xFC000003u) != 0x48000000u) return false;
-    std::int32_t delta = static_cast<std::int32_t>(word & 0x03FFFFFCu);
-    if (delta & 0x02000000) delta -= 0x04000000;
-    target = at + static_cast<std::uint32_t>(delta);
-    return true;
-}
-
-bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
-    if (!p.has_offset || p.value.empty()) return false;
-    return p.offset < static_cast<std::uint64_t>(start) + bytes && p.offset + p.value.size() > start;
-}
 
 }  // namespace
 
@@ -126,9 +100,10 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
         }
     }
     for (const MemoryPatch& p : patches) {
-        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
-            (out.veneer != 0 && overlaps(p, out.veneer, 2 * 16)) ||
-            (out.function != 0 && overlaps(p, out.function, 4)) || (out.ioctl != 0 && overlaps(p, out.ioctl, 4))) {
+        if (raw_overlap(p, out.code_base, out.code_bytes) || raw_overlap(p, out.state_base, out.state_bytes) ||
+            (out.veneer != 0 && raw_overlap(p, out.veneer, 2 * 16)) ||
+            (out.function != 0 && raw_overlap(p, out.function, 4)) ||
+            (out.ioctl != 0 && raw_overlap(p, out.ioctl, 4))) {
             char buf[128];
             std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
                           static_cast<unsigned>(p.offset));
@@ -216,7 +191,7 @@ bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
         const auto resume = encode_absolute_jump(kScratchRegister, s.function + 4);
         store_words(hook.code_base + s.resume, resume.data(), 4);
     }
-    sync_code(hook.code_base, hook.code_bytes);
+    sync_hook_code(hook.code_base, hook.code_bytes);
     unsigned hooked = 0;
     unsigned veneers = 0;
     for (Site& s : sites) {
@@ -227,7 +202,7 @@ bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
             const std::uint32_t at = hook.veneer + veneers++ * 16;
             const auto jump = encode_absolute_jump(kScratchRegister, target);
             store_words(at, jump.data(), 4);
-            sync_code(at, 16);
+            sync_hook_code(at, 16);
             target = at;
         }
         std::uint32_t branch = 0;
@@ -247,7 +222,7 @@ bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
             continue;
         }
         store_words(s.function, &branch, 1);
-        sync_code(s.function & ~31u, 32);
+        sync_hook_code(s.function & ~31u, 32);
         ++hooked;
     }
     if (hooked == 0) {
