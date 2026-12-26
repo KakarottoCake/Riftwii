@@ -2660,6 +2660,9 @@ The destination is backed up first under
 `wii-save.bak0`. Later backups use the next free number. Copying to the Wii
 requires the title to be installed there and asks twice. Only that title's
 save folder is written; its program, ticket and system files are kept.
+Each new file is given to the game before anything is written in it; if
+the Wii refuses that, the copy stops, the save there stays as it was, and
+`sd:/riftwii/session.log` names the step and the Wii's error number.
 These tools copy saves, so the source stays in place.
 
 **Miis** shows the Wii's Miis on the left and the emulated NAND's on the

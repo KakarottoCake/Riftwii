@@ -484,6 +484,7 @@ reader helpers stay beside their source.
 | `channelupdate` | Deciding whether the installed RiftWii channel needs an update and tracking installer attempts |
 | `d2xversion` | Reading a cIOS's d2x identity, accepted versions and update reminders |
 | `nandcheck`, `nandlist` | The saved NAND-permission repair note and bounded NAND folder listings |
+| `nandwrite` | A file put in the Wii's memory for the title that owns it, with every step's failure named |
 | `priiloaderboot` | Priiloader's files for Start at power-on: the autoboot byte of `loader.ini`, the installed file's `main.nfo`, and finding the forwarder in the RiftWii Channel Installer (`tests/priiloaderboot_tests.cpp`) |
 | `offlinegames`, `offlinegames.inc` | GameTDB-derived game IDs with no online play |
 | `sha1`, `sha256` | Hashes used for game data, plugins and downloads |
