@@ -1829,7 +1829,6 @@ T = {
         "{1}: {2}. Está ligado.",
         "{1}: {2}. È attivo."),
     "Your cIOS is out of date": ("Tu cIOS está desactualizado", "cIOSが古くなっています", "Seu cIOS está desatualizado", "Il tuo cIOS non è aggiornato"),
-    "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}": ("IOS{1} es {2}. Usas un cIOS desactualizado, y eso hace más difícil saber qué causa cada error, así que actualiza al cIOS más reciente (d2x v11 beta3). Sigue esta guía: {3}", "IOS{1}は{2}です。古いcIOSでは、どの不具合が何によって起きているのか調べにくくなります。最新のcIOS (d2x v11 beta3) に更新してください。手順はこのガイドを見てください: {3}", "IOS{1} é {2}. Você está num cIOS desatualizado, o que dificulta descobrir a causa de cada erro; atualize para o cIOS mais recente (d2x v11 beta3). Siga este guia: {3}", "IOS{1} è {2}. Stai usando un cIOS non aggiornato, e questo rende più difficile capire quale bug causa cosa: aggiorna al cIOS più recente (d2x v11 beta3). Segui questa guida: {3}"),
     "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.": ("Aún no hay archivo de trucos y la red no está activa. Revisa la configuración de Internet de la Wii y luego elige Descargar.", "チートファイルがまだなく、ネットワークもつながっていません。Wiiのインターネット設定を確認してから「ダウンロード」を選んでください。", "Ainda não há arquivo de trapaças e a rede não está ativa. Verifique as configurações de Internet do Wii e depois escolha Baixar.", "Nessun file di trucchi e la rete non è attiva. Controlla le impostazioni Internet della Wii, poi scegli Scarica."),
     "This cIOS can't start games": ("Este cIOS no puede iniciar juegos", "このcIOSではゲームを起動できません", "Este cIOS não pode iniciar jogos", "Questo cIOS non può avviare giochi"),
     "The build has too many files to make an image of here (out of memory).": (
@@ -3559,8 +3558,6 @@ KO = {
         "{1}: {2}. 켜져 있습니다.",
     "Your cIOS is out of date":
         "cIOS가 오래되었습니다",
-    "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}":
-        "IOS{1}은(는) {2}입니다. 오래된 cIOS를 쓰면 어떤 버그가 무엇 때문에 생기는지 알아내기 어려우므로 최신 cIOS(d2x v11 beta3)로 업데이트하세요. 이 가이드를 따르세요: {3}",
     "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.":
         "아직 치트 파일이 없고 네트워크도 연결되지 않았습니다. Wii의 인터넷 설정을 확인한 뒤 다운로드를 선택하세요.",
     "This cIOS can't start games":
@@ -4887,8 +4884,6 @@ FR = {
         "{1} : {2}. Activé.",
     "Your cIOS is out of date":
         "Votre cIOS n'est pas à jour",
-    "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}":
-        "L'IOS{1} est {2}. Votre cIOS n'est pas à jour, ce qui complique la recherche de la cause des bugs : mettez à jour vers le dernier cIOS (d2x v11 beta3). Suivez ce guide : {3}",
     "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.":
         "Aucun fichier de triche, et le réseau n'est pas actif. Vérifiez les paramètres Internet de la Wii, puis choisissez Télécharger.",
     "This cIOS can't start games":
@@ -14321,6 +14316,43 @@ KO.update({
 FR.update({
     "Waiting for the other consoles ({1} s)": 'En attente des autres consoles ({1} s)',
     "Connected to the other consoles": 'Connecté aux autres consoles',
+})
+
+# The cIOS reminder before an SD or USB game when the four slots the guide
+# fills are not all on d2x v11 beta3 (wii/menu/rift_menu.cpp, ShowCiosReminder):
+# "empty" and "not d2x" describe a slot in its list.
+T.update({
+    "empty": ('vacío', '空き', 'vazio', 'vuoto'),
+    "not d2x": ('no es d2x', 'd2xではない', 'não é d2x', 'non è d2x'),
+    "Your cIOS installation is incomplete": ('Tu instalación de cIOS está incompleta', 'cIOSのインストールが不完全です', 'Sua instalação de cIOS está incompleta', "L'installazione dei cIOS è incompleta"),
+    "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}": (
+        'Solo algunos de tus slots de cIOS tienen el cIOS más reciente (d2x v11 beta3). Los juegos usan slots distintos, así que estos también lo necesitan: {1}. Sigue esta guía: {2}',
+        '最新のcIOS (d2x v11 beta3) が入っているのは一部のスロットだけです。ゲームによって使うスロットが違うので、これらにも必要です: {1}。手順はこのガイドを見てください: {2}',
+        'Só alguns dos seus slots de cIOS têm o cIOS mais recente (d2x v11 beta3). Os jogos usam slots diferentes, então estes também precisam dele: {1}. Siga este guia: {2}',
+        'Solo alcuni dei tuoi slot cIOS hanno il cIOS più recente (d2x v11 beta3). Giochi diversi usano slot diversi, quindi serve anche a questi: {1}. Segui questa guida: {2}'),
+    "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}": (
+        'Estos slots de cIOS necesitan el cIOS más reciente (d2x v11 beta3): {1}. Con un cIOS desactualizado cuesta más encontrar la causa de los errores. Sigue esta guía: {2}',
+        'これらのcIOSスロットには最新のcIOS (d2x v11 beta3) が必要です: {1}。古いcIOSでは不具合の原因を調べにくくなります。手順はこのガイドを見てください: {2}',
+        'Estes slots de cIOS precisam do cIOS mais recente (d2x v11 beta3): {1}. Um cIOS desatualizado dificulta achar a causa dos erros. Siga este guia: {2}',
+        'Questi slot cIOS hanno bisogno del cIOS più recente (d2x v11 beta3): {1}. Con un cIOS non aggiornato è più difficile trovare la causa dei bug. Segui questa guida: {2}'),
+})
+KO.update({
+    "empty": '비어 있음',
+    "not d2x": 'd2x 아님',
+    "Your cIOS installation is incomplete": 'cIOS 설치가 완료되지 않았습니다',
+    "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}":
+        '일부 cIOS 슬롯에만 최신 cIOS(d2x v11 beta3)가 있습니다. 게임마다 쓰는 슬롯이 다르므로 이 슬롯에도 필요합니다: {1}. 이 가이드를 따르세요: {2}',
+    "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}":
+        '이 cIOS 슬롯에는 최신 cIOS(d2x v11 beta3)가 필요합니다: {1}. 오래된 cIOS를 쓰면 버그의 원인을 찾기 어렵습니다. 이 가이드를 따르세요: {2}',
+})
+FR.update({
+    "empty": 'vide',
+    "not d2x": 'pas d2x',
+    "Your cIOS installation is incomplete": 'Votre installation de cIOS est incomplète',
+    "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}":
+        "Seuls certains de vos slots cIOS ont le dernier cIOS (d2x v11 beta3). Les jeux n'utilisent pas tous le même slot, donc ceux-ci en ont aussi besoin : {1}. Suivez ce guide : {2}",
+    "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}":
+        "Ces slots cIOS ont besoin du dernier cIOS (d2x v11 beta3) : {1}. Un cIOS pas à jour complique la recherche de la cause des bugs. Suivez ce guide : {2}",
 })
 
 if __name__ == "__main__":

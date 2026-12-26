@@ -439,6 +439,12 @@ IOS58), so a game needs no squeeze to have a Wii's memory;
 `wii_mem2_top = 1` forces IOS58's layout, and `game_mem2_top_kib`
 alone builds a layout no Wii has (Project+ goes black in it).
 
+Dolphin has no cIOS and Gecko can't read its slots, so neither shows the
+cIOS reminder before an SD or USB game ("Your cIOS is out of date", "Your
+cIOS installation is incomplete"). In a test build,
+`sd:/riftwii/test_cios.txt` stands in for the slots, one a line:
+`249 current`, `251 old d2x v5`, `250 notd2x` or `248 empty`.
+
 A slow network, as a real Wii's Wi-Fi often is (Dolphin uses the PC's):
 in a test build, `sd:/riftwii/test_slow_net.txt` makes every download
 through `HttpGet` (covers, 3D covers, boxes) slower, one `name value` a

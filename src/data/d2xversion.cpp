@@ -63,4 +63,41 @@ std::string d2x_name(const D2xInfo& info) {
     return name;
 }
 
+D2xSlotStatus d2x_slot_status(int slot, bool installed, const D2xInfo* info) {
+    D2xSlotStatus status;
+    status.slot = slot;
+    if (!installed) {
+        status.state = D2xSlotState::Empty;
+    } else if (info == nullptr) {
+        status.state = D2xSlotState::Unread;
+    } else if (!info->d2x) {
+        status.state = D2xSlotState::NotD2x;
+    } else {
+        status.state = d2x_current(*info) ? D2xSlotState::Current : D2xSlotState::OutOfDate;
+        status.name = d2x_name(*info);
+    }
+    return status;
+}
+
+D2xSetup d2x_setup_verdict(const std::vector<D2xSlotStatus>& slots, std::vector<D2xSlotStatus>& behind) {
+    behind.clear();
+    bool any_current = false;
+    bool any_installed = false;
+    for (const D2xSlotStatus& status : slots) {
+        if (status.state == D2xSlotState::Current) any_current = true;
+        if (status.state == D2xSlotState::OutOfDate || status.state == D2xSlotState::NotD2x) any_installed = true;
+        const bool needs_update = status.state == D2xSlotState::OutOfDate ||
+                                  status.state == D2xSlotState::NotD2x || status.state == D2xSlotState::Empty;
+        if (needs_update) behind.push_back(status);
+    }
+    if (behind.empty()) return D2xSetup::Complete;
+    if (any_current) return D2xSetup::Incomplete;
+    if (!any_installed) {
+        // Nothing in any of the slots: no reminder, the launch says it.
+        behind.clear();
+        return D2xSetup::Complete;
+    }
+    return D2xSetup::OutOfDate;
+}
+
 }  // namespace riftwii
