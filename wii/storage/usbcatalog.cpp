@@ -146,9 +146,10 @@ std::unique_ptr<RvzImage> g_rvz;
 // still the same one.
 std::uint64_t g_stub_file_bytes = 0;
 Sha1Digest g_stub_digest{};
-// And whether a share session of this Play signed: the game must not then
-// be read over an unsigned one, after the reload or when another cIOS slot
-// is tried (#751). Only a new Play clears it (open_share_game).
+// And whether a share session of this Play signed, or a reply's signature
+// was wrong: the game must not then be read over an unsigned one, after the
+// reload or when another cIOS slot is tried (#751). Only a new Play clears
+// it (open_share_game).
 bool g_play_signed = false;
 std::string signing_lost_error() {
     return std::string("RVZ: ") +
@@ -175,14 +176,12 @@ public:
         }
         netshare::Entry entry;
         const bool connected = client_->connect(game_.share, error);
-        // Kept across reconnect: the group table and header were read over a
-        // signed session, so the game's must be too (#751 review). Noted
-        // whether or not the connection came up: one that signed and then
-        // failed, or failed over its signing, is no reason for the next one
-        // to go without.
-        if (client_->next_must_sign()) signed_once_ = true;
+        note_signing();
         if (!connected) return false;
-        if (!client_->stat(game_.path, entry, error)) return false;
+        if (!client_->stat(game_.path, entry, error)) {
+            note_signing();
+            return false;
+        }
         size_ = entry.size;
         entry_ = entry;
         return true;
@@ -190,9 +189,6 @@ public:
 
     // Whether the loader's own session signs (SMB signing, #715).
     bool signing() const { return client_ && client_->signing_active(); }
-    // Whether any session of this file signed or had to, one that then
-    // failed too.
-    bool signed_once() const { return signed_once_; }
     // Whether reconnect found the server no longer signing after it had.
     bool signing_lost() const { return signing_lost_; }
 
@@ -213,11 +209,12 @@ public:
             error = "the file changed on the share since it was opened";
             return false;
         }
-        // The image's header and group table came over a signing session: an
-        // unsigned replacement must not stand in for it.
+        // The image's header and group table came over a signing session, or a
+        // reply since was signed wrongly: an unsigned replacement must not
+        // stand in for it.
         if (signed_once_ && !signing()) {
             signing_lost_ = true;
-            error = "the share stopped signing since the file was opened";
+            error = "the share's new connection is not signed, and this game's has to be";
             return false;
         }
         return true;
@@ -229,6 +226,7 @@ public:
         if (!client_) return false;
         std::string error;
         if (client_->read(game_.path, offset, destination, length, error)) return true;
+        note_signing();
         logf("Network share: reading %s at 0x%llx failed (%s)\n", game_.path.c_str(),
              static_cast<unsigned long long>(offset), error.c_str());
         return false;
@@ -239,11 +237,22 @@ public:
     const netshare::Entry& opened() const { return entry_; }
 
 private:
+    // Kept across reconnect, as the group table and header were read over a
+    // signed session, and for the whole Play, whose next cIOS slot opens the
+    // file anew (#751 review). Noted when a connection is made, and again
+    // when a stat or a read fails: a reply's signature can be wrong at any
+    // point, on a session that had not needed signing too.
+    void note_signing() const {
+        if (!client_->next_must_sign()) return;
+        signed_once_ = true;
+        g_play_signed = true;
+    }
+
     netshare::Game game_;
     std::uint64_t size_ = 0;
     netshare::Entry entry_;
-    bool signed_once_ = false;   // a session of this image signed
-    bool signing_lost_ = false;  // and reconnect found a session that did not
+    mutable bool signed_once_ = false;  // a session of this image signed, or stopped over signing
+    bool signing_lost_ = false;         // and reconnect found a session that did not
     std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
     mutable std::unique_ptr<netshare::Client> client_;
 };
@@ -1129,9 +1138,6 @@ bool open_share_rvz_reads(const netshare::Game& game, std::string& error, bool m
     close_rvz_reads();
     auto source = std::make_shared<ShareFileSource>(game);
     const bool connected = NetStart(error, true) && source->connect(error);
-    // Noted even when this open then fails (a reply whose signature is
-    // wrong, say): the next cIOS slot must not go on without signing.
-    if (source->signed_once()) g_play_signed = true;
     if (!connected) {
         error = game.share.label() + ": " + error;
         return false;

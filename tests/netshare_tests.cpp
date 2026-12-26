@@ -681,6 +681,7 @@ public:
     bool key_exchange = false;
     bool guest = false;
     bool corrupt_signature = false;  // replies after the login
+    bool sign_unasked = false;       // replies after the login, to unsigned requests too
     bool unsigned_replies = false;   // replies after the login
     bool has_random = true;
     std::uint32_t negotiate_flags = 0;  // the NTLM NEGOTIATE's flags, as offered
@@ -963,7 +964,7 @@ public:
             little(reply, 20, 1 | 2);
             little(reply, 36, 0x0000000500000007ull, 8);
         }
-        if (have_key && (require_signing || request_signed) && !leave_unsigned) {
+        if (have_key && (require_signing || request_signed || (sign_unasked && after_login)) && !leave_unsigned) {
             smb2_sign(reply.data() + 4, reply.size() - 4, signing_key);
             if (final_setup && corrupt_final) reply[4 + kSmb2SignatureAt] ^= 1;
             if (after_login && corrupt_signature && (corrupt_command == 0xffff || corrupt_command == command)) reply[4 + kSmb2SignatureAt] ^= 1;
@@ -1466,6 +1467,30 @@ void smb_signing() {
         EXPECT(!client.read("game.iso", 0, data, 4, error));
         EXPECT(server.pending_sent >= 1);
         EXPECT(error.find("signature check") != std::string::npos);
+        EXPECT(client.next_must_sign());
+    }
+    // A server that only offers signing, whose reply to a file's CREATE or
+    // READ is signed wrongly: the connection came up without signing, and
+    // only after the failed stat or read must the next one sign.
+    for (const std::uint16_t command : {std::uint16_t{5}, std::uint16_t{8}}) {
+        Server server;
+        server.challenge = true;
+        server.sign_unasked = true;
+        Client client(server);
+        Entry entry;
+        char data[4] = {};
+        EXPECT(client.connect(address, error));
+        EXPECT(client.stat("game.iso", entry, error) && client.read("game.iso", 0, data, 4, error));
+        EXPECT(!client.signing_active() && !client.next_must_sign());
+        server.corrupt_signature = true;
+        server.corrupt_command = command;
+        if (command == 5) {
+            EXPECT(!client.stat("game.iso", entry, error));
+        } else {
+            EXPECT(!client.read("game.iso", 0, data, 4, error));
+        }
+        EXPECT(error.find("signature check") != std::string::npos);
+        EXPECT(client.signing_failed() && client.next_must_sign());
     }
 
     // Only ISOs in the root, every header READ reply badly signed: the scan
