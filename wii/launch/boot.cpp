@@ -3549,18 +3549,22 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const bool runs_no_mem2_code = game_runs_no_mem2_code(probe.header.game_id);
     const bool pad_slim = code_build;
     const bool pad_code_fits = !pad_slim && !(clears_mem1_top && runs_no_mem2_code);
-    // Wii netplay shares the Wii Remotes only. The GameCube controllers'
-    // stand-in tells the game another controller connected, and only on the
-    // console whose player turned it on (a Wii U has no GameCube ports), so
+    // Wii netplay shares Wii Remotes (with what is plugged into them), read
+    // through the hooks already in the game. So a controller that plays as
+    // one is shared like a real one: the stand-in feeds the read, and no
+    // more. On its own it also told the game that a controller connected,
+    // on the one console that has it (a Wii U has no GameCube ports), and
     // the two games split from the first screen (tester, NSMBW, 18 Dec: the
-    // Wii's game stopped at the wrist strap screen). The adapter's hook goes
-    // with it: it reads the same Wii Remote statuses netplay replaces.
+    // Wii's game stopped at the wrist strap screen). A controller that stays
+    // a GameCube controller reaches one console's game only: off.
     const bool wii_netplay = wiinet.active;
-    if (wii_netplay && (gc_adapter || g_extras.gc_standin || g_native_home))
-        logf("GameCube adapter: off: Wii netplay shares the Wii Remotes only, so every console's game sees the "
-             "same controllers\n");
-    gc_adapter = prepare_gc_pads(dol, gc_adapter && !wii_netplay, gx_protected,
-                                 g_extras.gc_standin && pad_code_fits && !wii_netplay,
+    const bool shared_pads = wii_netplay && g_extras.gc_standin && !g_extras.gc_standin_gamecube && pad_code_fits;
+    const bool pads_allowed = !wii_netplay || shared_pads;
+    if (!pads_allowed && (gc_adapter || g_extras.gc_standin || g_native_home))
+        logf("GameCube adapter: off: RiftPlay shares Wii Remotes only, and no controller plays as one here "
+             "(the game's Controllers act as setting)\n");
+    gc_adapter = prepare_gc_pads(dol, gc_adapter && pads_allowed, gx_protected,
+                                 g_extras.gc_standin && pad_code_fits && pads_allowed,
                                  g_native_home && pad_code_fits && !wii_netplay, options.memory_patches, loaded,
                                  !options.main_dol.empty(), extras.pad);
     // Its code from the pads plugin while the card is still RiftWii's.
@@ -3616,6 +3620,16 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
     }
     if (gc_adapter && !fetch_pad_build(extras.pad, pad_slim, error)) return false;
+    extras.pad.standin_shared = shared_pads;
+    // The game lacks what the stand-in needs, a pack brings its own
+    // controller code, or no USB controller can be used after all: then the
+    // hook would only give this console's game presses the others never get.
+    if (shared_pads && gc_adapter && !extras.pad.standin) {
+        logf("GameCube adapter: off: no controller can play as a Wii Remote in this game (an earlier line says why), "
+             "and RiftPlay shares only those\n");
+        drop_pad_hook(extras.pad);
+        gc_adapter = false;
+    }
     if (gc_adapter && extras.pad.no_usb) close_adapter_session();  // the Wii's own ports only (prepare_gc_pads)
     if (!gc_adapter) release_pads_plugin();
 

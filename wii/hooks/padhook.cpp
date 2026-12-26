@@ -2555,6 +2555,15 @@ void give_back_or_close(PadHook& out) {
     close_pad_handles(out);
 }
 
+}  // namespace
+
+void drop_pad_hook(PadHook& hook) {
+    close_pad_handles(hook);
+    hook = PadHook{};
+}
+
+namespace {
+
 // Which USB controllers the game's state makes room for, and so which
 // build of the pad code it takes: from the menu's catalog of USB pads and
 // the handles find_pad_functions opened. fetch_pad_build takes the
@@ -2696,10 +2705,10 @@ PadsPluginForLaunch::PadsPluginForLaunch(bool wanted) {
 }
 
 // Only a launch that failed and came back gets here (a started game never
-// returns): the copy goes with the plugin. Guarded on pads being loaded so an
-// unused guard never shuts down another launch plugin (wiinet).
+// returns): the copy goes with the plugin. Its own alone, here and below: a
+// RiftPlay launch still needs the wiinet plugin.
 PadsPluginForLaunch::~PadsPluginForLaunch() {
-    if (plugin::Loaded(kPadsPlugin)) plugin::ShutdownAll("the launch no longer needs it");
+    plugin::Shutdown(kPadsPlugin, "the launch no longer needs it");
     forget_build();
 }
 
@@ -2713,7 +2722,7 @@ void pads_plugin_forget_refusal() {
 std::string pads_plugin_refusal() { return g_pads_refusal; }
 
 void release_pads_plugin() {
-    if (plugin::Loaded(kPadsPlugin)) plugin::ShutdownAll("this game takes no pad code");
+    plugin::Shutdown(kPadsPlugin, "this game takes no pad code");
     forget_build();
 }
 
@@ -2795,8 +2804,9 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
         }
     }
     // The copy needs none of the plugin's code: its arena goes back to the
-    // heap before anything else of the launch is placed.
-    plugin::ShutdownAll("the pad code is copied");
+    // heap before anything else of the launch is placed (in RiftPlay it stays
+    // for the wiinet plugin, until that has set up the game).
+    plugin::Shutdown(kPadsPlugin, "the pad code is copied");
     const auto fail = [&](const std::string& why, bool damaged) {
         logf("GameCube adapter and USB controllers: the game can't start without the pad code from RiftWii's %s "
              "plugin in %s: %s\n",
@@ -3395,7 +3405,12 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->kpad_dpd = out.kpad_dpd.base;
         state->kpad_dpd_stride = out.kpad_dpd.stride;
         state->kpad_dpd_offset = out.kpad_dpd.offset;
-        state->wpad_connect_table = out.wpad_connect_table;
+        // In RiftPlay the pad code tells the game nothing of its own (0
+        // here, in wpad_ext_table and in the context's kpad_connect): only
+        // this console's game would hear that a controller connected, and
+        // New Super Mario Bros. Wii split at its first screen from that.
+        state->shared = out.standin_shared ? 1u : 0u;
+        state->wpad_connect_table = out.standin_shared ? 0u : out.wpad_connect_table;
         state->wpad_connect_offset = out.wpad_connect_offset;
         state->wpad_connect_later = out.wpad_connect_later ? 1u : 0u;
         state->slot.inputless = out.standin_inputless ? 1u : 0u;
@@ -3474,7 +3489,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                     RTSHAPE_SHAKE_FLIP * ((kBusClock / 4u) / (out.layout->shake_hz * RTSHAPE_SHAKE_PERIOD));
             state->shape.layout_on = 1u;
         }
-        state->wpad_ext_table = out.wpad_ext_table;
+        state->wpad_ext_table = out.standin_shared ? 0u : out.wpad_ext_table;
         state->wpad_ext_offset = out.wpad_ext_offset;
         state->info_answers = out.info_answers;
         // The Wii's own ports read by the pad code (`native`, above).
@@ -4213,7 +4228,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     ctx->kpad_takes_error = hook.kpad_takes_error ? 1u : 0u;
     ctx->pad_read = hook.read;
     ctx->kpad_unified_bytes = unified ? hook.kpad_unified_bytes : 0u;
-    ctx->kpad_connect = home || standin_reads ? hook.kpad_connect : 0u;
+    ctx->kpad_connect = (home || standin_reads) && !hook.standin_shared ? hook.kpad_connect : 0u;
     ctx->kpad_connect_info = hook.kpad_connect_stride & 0xFFFFu;
     ctx->home.hold = kLeaveHoldMs * ctx->ticks_per_ms;
     ctx->home.press = kHomePressMs * ctx->ticks_per_ms;
@@ -4303,14 +4318,15 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                  state->classic_wpad_read != 0 ? "read through WPADRead" : "read through the KPAD read", ctx->gcwii);
         }
     } else if (ctx->gcwii != 0) {
-        logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "
-             "state at 0x%08x)%s\n",
+        logf("GameCube adapter: GameCube controllers are %s in this game (%s; state at 0x%08x)%s\n",
              hook.standin_nunchuk    ? "Wii Remotes + Nunchuks"
              : hook.standin_sideways ? "sideways Wii Remotes"
              : hook.standin_pointing ? "pointing Wii Remotes"
                                      : "Classic Controllers",
-             ctx->gcwii,
-             hook.kpad_connect != 0 ? "; the game's connect callback hears of each" : "");
+             hook.standin_shared ? "RiftPlay: the first one plays as this console's first Wii Remote, whatever its "
+                                   "port, and the game hears of it from RiftPlay alone"
+                                 : "port 1 plays as Wii Remote 1 and so on",
+             ctx->gcwii, ctx->kpad_connect != 0 ? "; the game's connect callback hears of each" : "");
     } else if (hook.standin && hook.gcwii_base != 0) {
         logf(hook.standin_gamecube
                  ? "GameCube adapter: Classic Controllers don't play as GameCube controllers here: the KPAD read's or "
