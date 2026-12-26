@@ -418,6 +418,7 @@ void GuiGameGrid::SetItems(const std::vector<GridItem>* list) {
     // A click not yet taken was an index into the old list: after a rescan
     // the same place is another game (the old grid stays live meanwhile).
     clicked = -1;
+    blockedMove = false;
     // A game being moved was an index into the old list as well: it goes
     // back (a rescan, another view).
     carryFrom = carryTo = -1;
@@ -1600,6 +1601,12 @@ void GuiGameGrid::SetMovable(bool on, int fixed) {
     }
 }
 
+bool GuiGameGrid::TakeBlockedMove() {
+    const bool blocked = blockedMove;
+    blockedMove = false;
+    return blocked;
+}
+
 bool GuiGameGrid::TakeMove(int& from, int& to) {
     if (!carryDropped) return false;
     from = carryFrom;
@@ -1669,19 +1676,28 @@ bool GuiGameGrid::CarryKeys(GuiTrigger* t, int shoulderPage) {
     }
     const int ch = t->chan;
     if (carryFrom < 0) {
-        if (!movable || shelf || !PressedA(t) || !HeldLetterB(t)) return false;
+        if (!PressedA(t) || !HeldLetterB(t)) return false;
         const bool pointing = t->wpad && t->wpad->ir.valid;
         int index = focus;
-        if (pointing) {
+        if (pointing && shelf) {
+            index = ShelfHit(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
+        } else if (pointing) {
             const int slot = SlotAt(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
             if (slot < 0) return false;
             index = page * kPerPage + slot;
             carryX = t->wpad->ir.x;
             carryY = t->wpad->ir.y;
-        } else if (AnyPointer() || focus / kPerPage != page) {
+        } else if (AnyPointer() || (!shelf && focus / kPerPage != page)) {
             return false;
         }
-        if (index < fixedFirst || index >= Count()) return false;
+        if (index < 0 || index >= Count()) return false;
+        // A blocked pickup must not open the tile or jump a letter on B release.
+        if (!movable || shelf || index < fixedFirst) {
+            blockedMove = true;
+            LettersDone(t);
+            KeepFromSearch(t);
+            return true;
+        }
         carryFrom = carryTo = index;
         carryChan = ch;
         carryPointer = pointing;

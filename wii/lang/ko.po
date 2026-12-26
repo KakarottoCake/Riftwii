@@ -5604,8 +5604,23 @@ msgstr "숨긴 게임을 표시합니다. 자녀 보호 설정은 그대로 적�
 msgid "Open Home on the first page or the page with your last game."
 msgstr "홈에서 첫 페이지나 마지막 게임이 있는 페이지를 열어요."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "홈의 게임 순서를 정해요. 직접 정한 순서에서는 B를 누른 채 A를 눌러 게임을 옮겨요."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "홈 순서를 정해요. B+A: 이동이 보이면 타일에서 B를 누른 채 A를 누르세요."
+
+msgid "Clear the search to move tiles."
+msgstr "타일을 옮기려면 검색을 지우세요."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "최근 플레이한 게임은 최신순으로 표시돼요. 타일을 옮기려면 보기를 바꾸세요."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채널 또는 이름으로 바꾸세요."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요."
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "홈 정렬 순서를 SD 카드에 저장할 수 없어요. RiftWii를 닫을 때까지만 유지돼요."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요."

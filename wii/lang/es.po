@@ -5604,8 +5604,23 @@ msgstr "Muestra los juegos que ocultaste. El control parental sigue activo."
 msgid "Open Home on the first page or the page with your last game."
 msgstr "Abre Inicio en la primera página o en la de tu último juego."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "Elige el orden de Inicio. En tu propio orden, mantén B y pulsa A para mover un juego."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "Elige el orden de Inicio. Cuando veas B+A: mover, mantén B y pulsa A sobre una ficha."
+
+msgid "Clear the search to move tiles."
+msgstr "Borra la búsqueda para mover fichas."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "Jugados hace poco muestra primero lo más reciente. Cambia de vista para mover fichas."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "Esta vista no tiene cuadrícula. Usa Portadas, Canales o Nombres para mover fichas."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "El Canal Disco siempre va primero. Mueve otra ficha."
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "No se pudo guardar el orden de Inicio en la tarjeta SD. Durará hasta que cierres RiftWii."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Elige cuándo se apaga la música del menú al iniciar un juego."

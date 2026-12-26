@@ -5604,8 +5604,23 @@ msgstr "隠したゲームを表示します。保護者による制限はその
 msgid "Open Home on the first page or the page with your last game."
 msgstr "ホームを最初のページか、前に遊んだゲームのページから開きます。"
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "ホームの並び順を選べます。自分で並べるときはBを押しながらAでゲームを動かします。"
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "ホームの並び順を選びます。「B+A: 動かす」と出たら、タイルの上でBを押しながらAを押します。"
+
+msgid "Clear the search to move tiles."
+msgstr "タイルを動かすには検索を解除してください。"
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "最近遊んだゲームは新しい順です。タイルを動かすには表示を変えてください。"
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "この表示ではタイルを動かせません。パッケージ、チャンネル、名前に変えてください。"
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "ディスクチャンネルは先頭のままです。他のタイルを動かしてください。"
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "ホームの並び順をSDカードに保存できませんでした。RiftWiiを閉じるまで有効です。"
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。"

@@ -456,7 +456,7 @@ reader helpers stay beside their source.
 | `playhistory` | `history.txt` |
 | `profiles` | `profiles.txt`: a game's extra Home tiles with their own mods; their names, keys and limits |
 | `namekeys` | The Shift of the keyboard a tile's name is typed on: what each key types with Shift off, on by itself (capitals) or pressed (capitals and symbols), and how Shift follows the name |
-| `homeorder` | `order.txt`: Home's own order (Settings > Home order: Your order) |
+| `homeorder` | `order.txt` and `homebrew-order.txt`: Home's own order and the Homebrew view's (Settings > Home order: Your order) |
 | `miidb` | The Wii's Mii database (`RFL_DB.dat`): its check, its Miis by name and ID, one Mii copied in or taken out (Manage emulated NAND > Miis) |
 | `homelist` | `homelist.txt`: the games Home found the last time it read the drives, shown at the next start until each drive is read again |
 | `imagecache` | `imagecache.txt`: what the scan read from game images whose name has no ID and from GameCube images, by path, size and time, so the next start lists them without opening them |
