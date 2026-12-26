@@ -2565,7 +2565,7 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
     return true;
 }
 
-std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
+std::string rvz_warning(const ImageGame& game) {
     if (game.format != UsbImageFormat::Rvz) return std::string();
     if (gx_protected_game(game.id)) {
         // Serving an RVZ's reads means hooking the game's code, which these
@@ -2581,9 +2581,8 @@ std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
         return "This game overwrites the memory RiftWii needs to play it from an RVZ: it will likely freeze partway. "
                "Use a WBFS or ISO copy.";
     }
-    std::string text = "RVZ is experimental; if it fails, use a WBFS or ISO copy.";
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
-    text += " Play at your own risk:";
+    if (game.rvz_support != RvzSupport::AtOwnRisk) return std::string();
+    std::string text = tr("Play at your own risk:");
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
 }

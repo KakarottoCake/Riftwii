@@ -885,9 +885,6 @@ msgstr "Ce jeu utilise presque toute la mémoire de la Wii, et les blocs de {1} 
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "Les packs sur USB sont expérimentaux; en cas de problème, copiez-les sur la carte SD."
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "Le RVZ est expérimental pour les jeux GameCube; en cas de problème, utilisez une copie ISO."
-
 msgid "Play at your own risk:"
 msgstr "À utiliser à vos risques :"
 
@@ -3356,21 +3353,6 @@ msgstr "Déplacez les applis Homebrew sur l'Accueil : B et A"
 
 msgid "Settings > Drives: turn off the game search at start"
 msgstr "Paramètres > Supports : pas de recherche au démarrage"
-
-msgid "RVZ note before a game starts"
-msgstr "Avis RVZ avant le début d'un jeu"
-
-msgid "Show again"
-msgstr "Réafficher"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "Ne plus afficher a désactivé l'avis RVZ avant le début d'un jeu."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "Vous avez désactivé l'avis « RVZ est expérimental » qui précède un jeu RVZ. Réafficher le rétablit. Les avertissements propres à un jeu restent actifs."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "L'avis RVZ précède de nouveau les jeux RVZ."
 
 msgid "Channel background"
 msgstr "Fond des chaînes"

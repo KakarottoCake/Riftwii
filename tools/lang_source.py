@@ -772,13 +772,8 @@ T = {
         "USBのパックは試験的な機能です。うまくいかない場合はSDにコピーしてください。",
         "Packs no USB são experimentais; se falhar, copie-os para o SD.",
         "I pacchetti su USB sono sperimentali; se non funziona, copiali sulla SD."),
-    # A GameCube game from an RVZ: the note at Start, and before check_rvz's
-    # reasons (in English, as a Wii game's) when it plays at the player's risk.
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.": (
-        "El RVZ es experimental para los juegos de GameCube; si falla, usa una copia ISO.",
-        "GameCubeのゲームのRVZは試験的な機能です。うまくいかない場合はISOのコピーを使ってください。",
-        "O RVZ é experimental para jogos de GameCube; se falhar, use uma cópia ISO.",
-        "L'RVZ è sperimentale per i giochi GameCube; se non funziona, usa una copia ISO."),
+    # An RVZ, Wii or GameCube, that plays at the player's risk: before
+    # check_rvz's reasons (those are in English).
     "Play at your own risk:": (
         "Juega bajo tu propia responsabilidad:",
         "自己責任でプレイしてください:",
@@ -2718,8 +2713,6 @@ KO = {
         "이 게임은 Wii의 메모리를 거의 전부 사용하며, 이 RVZ의 {1} KiB 블록은 게임 중에 약 {2} KB를 차지합니다. Newer Super Mario Bros. Wii가 이 때문에 멈췄습니다. 멈추면 Dolphin에서 블록 크기 32 KiB로 RVZ를 다시 변환하세요.",
     "Packs on USB are experimental; if it fails, copy them to SD.":
         "USB의 팩은 실험적인 기능입니다. 실패할 경우 SD 카드로 복사하세요.",
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.":
-        "GameCube 게임의 RVZ는 실험적인 기능입니다. 실패할 경우 ISO 사본을 사용하세요.",
     "Play at your own risk:":
         "사용 시 발생하는 문제는 사용자의 책임입니다:",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
@@ -4415,8 +4408,6 @@ FR = {
         "Ce jeu utilise presque toute la mémoire de la Wii, et les blocs de {1} Kio de ce RVZ en prennent environ {2} Ko pendant le jeu: c'est ainsi que Newer Super Mario Bros. Wii plantait. S'il plante, reconvertissez le RVZ dans Dolphin avec une taille de bloc de 32 Kio.",
     "Packs on USB are experimental; if it fails, copy them to SD.":
         "Les packs sur USB sont expérimentaux; en cas de problème, copiez-les sur la carte SD.",
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.":
-        "Le RVZ est expérimental pour les jeux GameCube; en cas de problème, utilisez une copie ISO.",
     "Play at your own risk:":
         "À utiliser à vos risques :",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
@@ -6632,44 +6623,6 @@ FR.update({
     "GameCube LAN play: pick a public room from a list": "Jeu en LAN GameCube : choisissez un salon public",
     "Move homebrew apps on Home: hold B and press A": "Déplacez les applis Homebrew sur l'Accueil : B et A",
     "Settings > Drives: turn off the game search at start": "Paramètres > Supports : pas de recherche au démarrage",
-})
-
-T.update({
-    "RVZ note before a game starts": (
-        "Aviso de RVZ antes de empezar un juego",
-        "ゲーム開始前のRVZの注意",
-        "Aviso de RVZ antes de iniciar um jogo",
-        "Avviso RVZ prima di avviare un gioco"),
-    "Show again": ("Mostrar de nuevo", "再び表示する", "Mostrar de novo", "Mostra di nuovo"),
-    "Don't show again turned off the RVZ note before a game starts.": (
-        "No volver a mostrar desactivó el aviso de RVZ antes de empezar un juego.",
-        "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。",
-        "Não mostrar de novo desativou o aviso de RVZ antes de iniciar um jogo.",
-        "Non mostrare più ha disattivato l'avviso RVZ prima dell'avvio di un gioco."),
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": (
-        "Desactivaste el aviso «RVZ es experimental» que aparece antes de empezar un juego RVZ. Mostrar de nuevo lo vuelve a activar. Los avisos de un juego concreto siguen activos.",
-        "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。",
-        "Você desativou o aviso \"RVZ é experimental\" que aparece antes de iniciar um jogo RVZ. Mostrar de novo o traz de volta. Os avisos de um jogo específico continuam ativos.",
-        "Hai disattivato l'avviso \"RVZ è sperimentale\" che compare prima dell'avvio di un gioco RVZ. Mostra di nuovo lo riattiva. Gli avvisi su un gioco specifico restano attivi."),
-    "The RVZ note comes before RVZ games again.": (
-        "El aviso de RVZ vuelve a aparecer antes de los juegos RVZ.",
-        "RVZゲームの前にRVZの注意が再び表示されます。",
-        "O aviso de RVZ volta a aparecer antes dos jogos RVZ.",
-        "L'avviso RVZ torna a comparire prima dei giochi RVZ."),
-})
-MORE["ko"].update({
-    "RVZ note before a game starts": "게임 시작 전 RVZ 안내",
-    "Show again": "다시 표시",
-    "Don't show again turned off the RVZ note before a game starts.": "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다.",
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다.",
-    "The RVZ note comes before RVZ games again.": "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다.",
-})
-MORE["fr"].update({
-    "RVZ note before a game starts": "Avis RVZ avant le début d'un jeu",
-    "Show again": "Réafficher",
-    "Don't show again turned off the RVZ note before a game starts.": "Ne plus afficher a désactivé l'avis RVZ avant le début d'un jeu.",
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "Vous avez désactivé l'avis « RVZ est expérimental » qui précède un jeu RVZ. Réafficher le rétablit. Les avertissements propres à un jeu restent actifs.",
-    "The RVZ note comes before RVZ games again.": "L'avis RVZ précède de nouveau les jeux RVZ.",
 })
 
 def escape(s):
