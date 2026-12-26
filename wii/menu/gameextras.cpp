@@ -677,8 +677,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);
     AddGcPadSettings(extras);
-    extras.screenshots = Settings().screenshots == "on" || Settings().screenshots == "demo";
-    extras.screenshots_demo = Settings().screenshots == "demo";
+    extras.screenshots = Settings().screenshots == "on";
     extras.cheat_gct = CheatGct(state, extras.cheat_count, true);
     CodeBuildLaunch builds;
     std::string error;

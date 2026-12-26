@@ -190,10 +190,8 @@ std::vector<std::uint32_t> restart_trigger_stub(std::uint32_t stub_address, std:
     w[0x70 / 4] = 0x4E800420u;                            // bctr
     w[kReplay / 4] = displaced;                           // OSSleepThread's own first word
     w[kReplay / 4 + 1] = 0x48000000u | (static_cast<std::uint32_t>(delta) & 0x03FFFFFCu);  // b OSSleepThread+4
-    w[d / 4] = 0;
     w[d / 4 + 1] = ticks;
     w[d / 4 + 2] = os_restart;
-    w[d / 4 + 3] = 0;
     return w;
 }
 

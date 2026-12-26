@@ -147,6 +147,13 @@ void test_every_partition() {
     EXPECT_EQ(partitions[0].lba, std::uint64_t(second));
 }
 
+bool first_partition(const BlockReader& reader, WbfsPartition& first, std::string& error) {
+    std::vector<WbfsPartition> partitions;
+    if (!find_wbfs_partitions(reader, partitions, error) || partitions.empty()) return false;
+    first = partitions.front();
+    return true;
+}
+
 void test_mbr_partition_with_fat16_type() {
     // WBFS tools leave a FAT16 type byte; the partition is found by content.
     for (std::uint8_t type : {std::uint8_t(0x04), std::uint8_t(0x06), std::uint8_t(0x0E), std::uint8_t(0x07)}) {
@@ -159,7 +166,7 @@ void test_mbr_partition_with_fat16_type() {
         wbfs_disc(d, kStart, kUserInfo, 7, "RYQP69", "Quiz");
         WbfsPartition p;
         std::string error;
-        EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+        EXPECT_TRUE(first_partition(d.reader(), p, error));
         EXPECT_EQ(p.lba, std::uint64_t(kStart));
         EXPECT_EQ(p.layout.used.size(), std::size_t(3));
         std::vector<WbfsDisc> discs;
@@ -190,7 +197,7 @@ void test_second_partition_and_gpt() {
     wbfs_header(d, 4096, 100000000);
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     EXPECT_EQ(p.lba, std::uint64_t(4096));
 
     // In a GPT, with the size from the entry's last LBA.
@@ -206,7 +213,7 @@ void test_second_partition_and_gpt() {
     le64(entries.data() + 0x20, 8192);
     le64(entries.data() + 0x28, 8192 + 100000000 - 1);
     wbfs_header(g, 8192, 100000000);
-    EXPECT_TRUE(find_wbfs_partition(g.reader(), p, error));
+    EXPECT_TRUE(first_partition(g.reader(), p, error));
     EXPECT_EQ(p.lba, std::uint64_t(8192));
     const std::vector<DrivePartition> parts = drive_partitions(g.reader(), g.at(0).data());
     EXPECT_EQ(parts.size(), std::size_t(1));
@@ -262,7 +269,7 @@ void test_block_zero_without_mbr() {
     wbfs_disc(d, 0, kUserInfo, 499, "RMCP01", "Mario Kart Wii");  // the last slot
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     EXPECT_EQ(p.lba, std::uint64_t(0));
     std::vector<WbfsDisc> discs;
     std::vector<std::string> skipped;
@@ -274,7 +281,7 @@ void test_block_zero_without_mbr() {
 bool refuses(Drive& d, const std::string& want) {
     WbfsPartition p;
     std::string error;
-    if (find_wbfs_partition(d.reader(), p, error)) return false;
+    if (first_partition(d.reader(), p, error)) return false;
     if (error.find(want) == std::string::npos) {
         std::cerr << "  error was: " << error << std::endl;
         return false;
@@ -336,7 +343,7 @@ void test_damaged_slots_are_skipped() {
     d.bad.insert(1 + 3 * kUserInfo);
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     std::vector<WbfsDisc> discs;
     std::vector<std::string> skipped;
     EXPECT_TRUE(list_wbfs_discs(d.reader(), p, discs, skipped, error));
@@ -365,7 +372,7 @@ void test_damaged_slots_are_skipped() {
     wbfs_header(all_bad, 0, kUserSectors);
     wbfs_disc(all_bad, 0, kUserInfo, 0, "RMAP01", "Gone");
     all_bad.bad.insert(1);
-    EXPECT_TRUE(find_wbfs_partition(all_bad.reader(), p, error));
+    EXPECT_TRUE(first_partition(all_bad.reader(), p, error));
     EXPECT_FALSE(list_wbfs_discs(all_bad.reader(), p, discs, skipped, error));
 }
 
@@ -385,7 +392,7 @@ void test_slot_fragments() {
     d.at(kStart + 9 * 4096 + 4095)[511] = 0xB9;
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     const UsbImage image = wbfs_slot_image(d.reader(), p, 3);
     D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(image, list, error));

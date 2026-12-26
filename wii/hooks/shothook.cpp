@@ -66,12 +66,10 @@ bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target
 }  // namespace
 
 bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
-                    std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch, bool demo,
-                    bool direct,
+                    std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch,
                     const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why,
                     const BlobHookPlacement& placement) {
     out = ShotHook{};
-    out.demo = demo;
     const stash::LaunchBlob packed = blob();
     const std::uint32_t blob_bytes = packed.size;
     if (blob_bytes < sizeof(rt_shot_header)) {
@@ -138,8 +136,7 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     //    A state floor moves only state to MEM2's top; a low-memory
     //    veneer moves code there too for games that clear MEM1's top.
     out.code_bytes = align_up(h.size);
-    const std::uint32_t state_bytes = align_up(sizeof(rt_shot_state));
-    out.state_bytes = state_bytes + (direct ? 0u : align_up(RTSHOT_FRAME_BYTES));
+    out.state_bytes = align_up(sizeof(rt_shot_state));
     const std::uint32_t read_arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
     const std::uint32_t arena2_end = placement.arena2_hi != 0
                                         ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
@@ -191,7 +188,6 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
         return false;
     }
     ctx->state = out.state_base;
-    ctx->frame = direct ? 0u : out.state_base + state_bytes;
     ctx->open_async = ipc.open_async;
     ctx->close_async = ipc.close_async;
     ctx->write_async = ipc.write_async;
@@ -202,15 +198,14 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     // The console's TV setting, not the game's own choice: a Wii U set to
     // 16:9 stretches every vWii picture across the screen, a 4:3 game's too.
     const bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
-    ctx->flags = (demo ? RT_SHOT_FLAG_DEMO : 0u) | (direct ? RT_SHOT_FLAG_DIRECT : 0u) |
-                 (wide ? RT_SHOT_FLAG_WIDE : 0u);
+    ctx->flags = wide ? RT_SHOT_FLAG_WIDE : 0u;
     ctx->ticks_per_second = kBusClock / 4u;
     ctx->number = 1;
     out.active = true;
-    logf("Screenshots: blob %u bytes at 0x%08x, state%s %u bytes at 0x%08x; IOS_IoctlvAsync 0x%08x, "
-         "PADRead 0x%08x%s; pictures saved %s%s\n",
-         h.size, out.code_base, direct ? " (direct: no frame copy)" : " and frame", out.state_bytes, out.state_base,
-         out.ioctlv, out.pad_read, demo ? " (demo)" : "", wide ? "at 16:9 (the console is set to 16:9)" : "at 4:3",
+    logf("Screenshots: blob %u bytes at 0x%08x, state %u bytes at 0x%08x; IOS_IoctlvAsync 0x%08x, "
+         "PADRead 0x%08x; pictures saved %s%s\n",
+         h.size, out.code_base, out.state_bytes, out.state_base,
+         out.ioctlv, out.pad_read, wide ? "at 16:9 (the console is set to 16:9)" : "at 4:3",
          placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
     return true;
 }

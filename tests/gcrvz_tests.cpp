@@ -90,9 +90,9 @@ struct Seed {
 Bytes junk(const Seed& seed, std::uint64_t disc_offset, std::uint32_t length) {
     rtrvz_junk j;
     rtrvz_junk_seed(&j, seed.bytes);
-    rtrvz_junk_skip(&j, static_cast<std::uint32_t>(disc_offset % 0x8000));
+    rtrvz_junk_skip(&j, static_cast<std::uint32_t>(disc_offset % 0x8000), nullptr, nullptr);
     Bytes out(length);
-    rtrvz_junk_out(&j, out.data(), length);
+    rtrvz_junk_out(&j, out.data(), length, nullptr, nullptr);
     return out;
 }
 

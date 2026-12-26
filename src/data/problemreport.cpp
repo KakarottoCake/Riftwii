@@ -407,16 +407,15 @@ std::string picked_cheats_report(const std::string& choices, const std::string& 
     return out;
 }
 
-bool paste_link(int status, const std::string& answer, std::string& link, bool& partial, std::string& error,
+bool paste_link(int status, const std::string& answer, std::string& link, std::string& error,
                 const std::string& site) {
-    partial = status == 206;
     const std::string text = trim(answer);
     // dpaste.com answers 201, paste.c-net.org 200; both with the link alone.
     // The link must be a page on the site that was sent the report
     // (https://<site>/<name>, the name letters, digits, - or _): the answer
     // goes on screen and into the QR code a phone opens, and a TLS
     // connection only proves who answered, not where its link leads.
-    const bool stored = status == 200 || status == 201 || status == 206;
+    const bool stored = status == 200 || status == 201;
     const std::string origin = "https://" + site + "/";
     if (stored && text.size() > origin.size() && text.size() <= origin.size() + 64 &&
         text.compare(0, origin.size(), origin) == 0 &&

@@ -112,15 +112,10 @@ void LoadThemeSounds() {
     g_loaded = true;
     const std::string& dir = MenuThemeDir();
     if (dir.empty()) return;
-    unsigned replaced = 0;
     for (Slot& slot : g_slots) {
-        if (slot.data) {
-            ++replaced;
-            continue;
-        }
+        if (slot.data) continue;
         std::string why;
         if (Load(slot, dir + slot.file, why)) {
-            ++replaced;
             logf("Theme: %s, %u ms at %u Hz\n", slot.file,
                  static_cast<unsigned>(slot.bytes / 4 * 1000ull / static_cast<unsigned>(slot.rate)),
                  static_cast<unsigned>(slot.rate));
@@ -128,7 +123,6 @@ void LoadThemeSounds() {
             logf("Theme: %s skipped (%s); the menu's fallback sound plays\n", slot.file, why.c_str());
         }
     }
-    if (replaced) GuiSound::substitute = Substitute;
 }
 
 void ReleaseThemeSounds() {

@@ -291,15 +291,6 @@ bool AppendSink(void* user, const std::uint8_t* data, std::size_t size) {
 }
 }  // namespace
 
-bool encode_png_rgb(const std::uint8_t* rgb, std::uint32_t width, std::uint32_t height,
-                    std::vector<std::uint8_t>& out) {
-    out.clear();
-    PngWriter w(width, height, AppendSink, &out);
-    for (std::uint32_t y = 0; y < height; ++y)
-        if (!w.add_row(rgb + static_cast<std::size_t>(y) * width * 3)) return false;
-    return w.finish();
-}
-
 bool encode_png_rgba(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
                      std::vector<std::uint8_t>& out) {
     out.clear();

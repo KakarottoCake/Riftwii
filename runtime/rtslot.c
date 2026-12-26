@@ -18,12 +18,11 @@ void rtslot_probed(struct rtslot* s, uint32_t channel, int32_t result) {
     bit = 1u << channel;
     /* Connected only: a controller found on a slot with a GameCube
      * controller behind it is the pack's, not a real one; on any other slot
-     * it's a real Wii Remote, which keeps its slot (CodeRabbit CLI). */
+     * it's a real Wii Remote, which keeps its slot. */
     if (result == 0 && s->inputless && (s->present & bit)) {
         /* A real Wii Remote that held the slot first (a GameCube controller
          * plugged in behind it later) keeps it, and its run of empty reads
-         * starts over, as any probe that finds it does (CodeRabbit, fork
-         * #25). */
+         * starts over, as any probe that finds it does. */
         if (s->real & bit) {
             s->empty_since[channel] = 0;
             s->empty_reads[channel] = 0;
@@ -45,7 +44,7 @@ void rtslot_probed(struct rtslot* s, uint32_t channel, int32_t result) {
         /* Its "connected" retells start afresh too, as for a newly plugged
          * GameCube controller: a real Wii Remote that came and went between
          * two retell passes mustn't leave the new announcement with the old
-         * one's spent budget (CodeRabbit on #650). */
+         * one's spent budget. */
         s->heard &= ~bit;
         s->retell &= ~bit;
         s->told_at[channel] = 0;
@@ -67,14 +66,6 @@ void rtslot_home_took(struct rtslot* s, uint32_t channel) {
 
 int rtslot_home_keeps_shape(const struct rtslot* s, uint32_t channel) {
     return channel < RTSLOT_SLOTS && ((s->home_shaped >> channel) & 1u);
-}
-
-void rtslot_connect_change(struct rtslot* s, uint32_t* leave, uint32_t* join) {
-    const uint32_t now_on = s->present & ~s->real;
-    *join = now_on & ~s->told;
-    /* Only channels it was told about and no real controller holds. */
-    *leave = s->told & ~now_on & ~s->real;
-    s->told = (s->told | *join) & ~*leave;
 }
 
 void rtslot_wii_read(struct rtslot* s, uint32_t now) {
@@ -109,7 +100,7 @@ int rtslot_next_change(struct rtslot* s, uint32_t skip, uint32_t keep, uint32_t*
     /* A channel due to be told again is told "connected" once more; one
      * that left before that is told it's gone (it still counts as told). */
     /* A retell the game has heard since it came due (a read in between)
-     * is dropped, not told (CodeRabbit, fork #24); a first "connected"
+     * is dropped, not told; a first "connected"
      * never waits on `heard`. */
     join = now_on & (~s->told | (s->retell & ~s->heard)) & ~skip;
     s->retell &= ~s->heard;
@@ -157,14 +148,13 @@ void rtslot_kpad_read(struct rtslot* s, uint32_t channel, int32_t result, int32_
          * a row, so a pause in the game's reading doesn't count) has left. */
         /* Reads that keep coming: a pause longer than `grace` between two
          * empty ones starts the count over (a burst, a pause and one more
-         * read isn't a controller gone; CodeRabbit on #609). */
+         * read isn't a controller gone). */
         if (s->empty_since[channel] != 0 && now - s->empty_last[channel] > s->grace)
             s->empty_since[channel] = 0;
         /* The tick itself (valid while a run is counted, empty_since not
          * 0), and the gap from it as it is (not rtslot_elapsed, which drops
          * a tagged tick's low bit), so a gap of exactly `grace` keeps the
-         * run and one tick more doesn't, from odd ticks too (CodeRabbit,
-         * fork #22). */
+         * run and one tick more doesn't, from odd ticks too. */
         s->empty_last[channel] = now;
         if (s->empty_since[channel] == 0) {
             s->empty_since[channel] = now | 1u;
@@ -176,14 +166,6 @@ void rtslot_kpad_read(struct rtslot* s, uint32_t channel, int32_t result, int32_
             rtslot_probed(s, channel, -1);
         }
     }
-}
-
-void rtslot_still_told(struct rtslot* s, uint32_t channel) {
-    if (channel < RTSLOT_SLOTS) s->told |= 1u << channel;
-}
-
-void rtslot_not_told(struct rtslot* s, uint32_t channel) {
-    if (channel < RTSLOT_SLOTS) s->told &= ~(1u << channel);
 }
 
 void rtslot_heard(struct rtslot* s, uint32_t channel) {
@@ -252,15 +234,15 @@ enum rtslot_after rtslot_told(struct rtslot* s, uint32_t slot, int32_t reason, i
         if (retold) {
             s->retell |= bit;
         } else if (reason == 0) {
-            rtslot_not_told(s, slot);
+            s->told &= ~bit;
         } else {
-            rtslot_still_told(s, slot);
+            s->told |= bit;
         }
         return RTSLOT_AFTER_NOTHING;
     }
     /* The attachment only for an announcement that still stands: a probe
      * during the callback may have found a real Wii Remote, and a later
-     * one its leaving, which unannounces the slot (CodeRabbit CLI). */
+     * one its leaving, which unannounces the slot. */
     if (reason == 0) return rtslot_on(s, slot) && (s->told & bit) ? RTSLOT_AFTER_EXTENSION : RTSLOT_AFTER_NOTHING;
     /* A real controller that came while "gone" was told: its own "connected"
      * may have come first, so the game hears last that one is there. */
@@ -299,8 +281,7 @@ uint32_t rtslot_home_announced(const struct rtslot* s, uint32_t home, int remote
     uint32_t covered;
     if (home >= RTSLOT_SLOTS) return RTSLOT_NO_SLOT;
     covered = ((rtslot_standin_slots(s) | s->told) >> home) & 1u;
-    /* A real Wii Remote there: its library tells the game of it
-     * (CodeRabbit, fork #22). */
+    /* A real Wii Remote there: its library tells the game of it. */
     if ((s->real >> home) & 1u) return RTSLOT_NO_SLOT;
     if (covered && (!remote_shapes || rtslot_home_keeps_shape(s, home))) return RTSLOT_NO_SLOT;
     return home;
@@ -319,7 +300,7 @@ void rtslot_corrected(struct rtslot* s, uint32_t slot) {
     /* The game's last word for the slot is now "connected": with the real
      * controller gone, that's told, so "gone" follows if nothing stands in
      * there by the next pass, and nothing does if a GameCube controller is
-     * there (CodeRabbit CLI). */
+     * there. */
     if (!((s->real >> slot) & 1u)) s->told |= 1u << slot;
 }
 
@@ -346,11 +327,10 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
     if (slot >= RTSLOT_SLOTS) return format;
     /* An ask of RiftWii's under way may reach WPAD before or after this
      * call: whichever does last is what the slot reports in, so its result
-     * leaves that unknown (rtslot_own_format_result; CodeRabbit CLI on
-     * #670). */
+     * leaves that unknown (rtslot_own_format_result). */
     if (s->busy & (1u << slot)) s->overtaken |= 1u << slot;
     /* The bound is the smallest of the calls under way: an older smaller
-     * one may still be taken after this one (CodeRabbit on fork #30). A
+     * one may still be taken after this one. A
      * later device's (size unknown) gives way to a known one. */
     if (s->pending[slot] == 0 || s->asking[slot] > RTSLOT_FORMAT_KNOWN_LAST ||
         (format <= RTSLOT_FORMAT_KNOWN_LAST && format < s->asking[slot]))
@@ -369,8 +349,7 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
     if (s->pending[slot] > 0) --s->pending[slot];
     if (result == 0) {
         /* Where RiftWii's own ask was taken while this call was under way,
-         * either may have reached WPAD last: not known (CodeRabbit CLI on
-         * #670). */
+         * either may have reached WPAD last: not known. */
         const int unsure = (s->overtaken & bit) && !(s->busy & bit);
         s->format[slot] = unsure ? RTSLOT_FORMAT_UNKNOWN : (uint8_t)asked;
         if (unsure) s->restore |= bit;
@@ -381,8 +360,7 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
         if (rtslot_is_classic(asked)) s->asked[slot] = now | 1u;
     }
     /* The last call under way has come back, taken or refused: the game's
-     * reads are bounded by what WPAD took for it alone again (CodeRabbit
-     * CLI). */
+     * reads are bounded by what WPAD took for it alone again. */
     if (s->pending[slot] == 0) {
         s->asking[slot] = s->game[slot];
         /* Both sides back: nothing overlaps any more. */
@@ -416,8 +394,7 @@ void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask
     }
     else if (result == RTSLOT_WPAD_NO_CONTROLLER)
         /* No Wii Remote there: one put back on may come back in any
-         * format until the game's is taken again (CodeRabbit CLI on
-         * #670). */
+         * format until the game's is taken again. */
         s->format[slot] = RTSLOT_FORMAT_UNKNOWN;
     /* Refused (busy): the slot reports in what it did, and the next
      * reconcile asks again. */
@@ -430,8 +407,7 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
     /* Just after a Classic Controller's format was taken, a status from
      * before the switch may still show the old one: a bare format, or the
      * game's own Classic Controller's other format (7 where it just took
-     * 8), which would make the slot look like RiftWii's (CodeRabbit on
-     * #680). */
+     * 8), which would make the slot look like RiftWii's. */
     if (format != was && was >= RTSLOT_FORMAT_CLASSIC &&
         (format < RTSLOT_FORMAT_CLASSIC || was <= RTSLOT_FORMAT_KNOWN_LAST) && s->asked[slot] != 0 &&
         rtslot_elapsed(now, s->asked[slot]) < interval)
@@ -506,9 +482,9 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
     if (empty) return RTSLOT_READ_EMPTY;
     /* A slot with no Classic Controller and the game's own format is read
      * through RiftWii's buffer too, within that format's size: RiftWii may
-     * ask for a Classic Controller's between this answer and WPAD's copy
-     * (CodeRabbit on #670). Only a later device's format, which RiftWii
-     * never changes, leaves the original as it is. */
+     * ask for a Classic Controller's between this answer and WPAD's copy.
+     * Only a later device's format, which RiftWii never changes, leaves the
+     * original as it is. */
     n = rtslot_game_bytes(s, slot);
     if (n == 0) return RTSLOT_READ_GAMES;
     *bytes = n;

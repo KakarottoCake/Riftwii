@@ -1226,10 +1226,6 @@ constexpr std::uint32_t kOrisMotorMask = 0xFC00FFFFu;     // oris rA, rS, 0x40, 
 constexpr std::uint32_t kOrisMotor = 0x64000040u;
 constexpr std::uint32_t kMotorFunctionBytes = 0x100;      // the function is about 0x80 bytes long
 
-// Whether `start` begins as a function does, `mflr r0` or `stwu r1,-N(r1)`
-// within its first three words: the word after a `blr` can also be the
-// rest of a function with an early return, where a hook would land in the
-// middle.
 bool looks_like_function_start(const std::vector<CodeRange>& text, std::uint32_t start) {
     // PADControlMotor calls two functions, so it sets up a frame: a stwu
     // r1,-N(r1) among its first three words (after mflr r0 and its stw in

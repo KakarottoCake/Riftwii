@@ -61,7 +61,7 @@ struct rtnative {
     /* Each port's PADStatus from its last fresh answer (or "no controller"),
      * given again when a read brings nothing new, so a reading kept from an
      * earlier transfer never counts as a new one (an X+Y+Start hold's
-     * recentring, the origin's steady readings; CodeRabbit CLI). */
+     * recentring, the origin's steady readings). */
     uint8_t status[RTNATIVE_PORTS][RTNATIVE_STATUS_BYTES];
     uint32_t has_status;  /* ports whose `status` is filled, one bit each */
     /* Ports whose motor is on, one bit each (the stand-in's rumble, #658):

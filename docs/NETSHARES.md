@@ -337,12 +337,11 @@ build over both SMB and NFS, started from Home and from autorun.
 
 `include/riftwii/netshare.hpp` owns address parsing, the small `Share`
 interface and discovery. `netshare_client.hpp` owns the real client and
-transport interface. Host callers can use `socket_transport()`; Wii
-callers can use `NetShareTransport()`. Connect before discovery, and
-disconnect before an IOS reload. All paths passed to `Share` operations
-are relative to the configured folder. A returned `Game` retains the
-private connection settings for the launch side; print only
-`game.share.label()`.
+transport interface. Wii callers can use `NetShareTransport()`. Connect
+before discovery, and disconnect before an IOS reload. All paths passed
+to `Share` operations are relative to the configured folder. A returned
+`Game` retains the private connection settings for the launch side;
+print only `game.share.label()`.
 
 Home keeps the discovered games in memory rather than adding them to
 `homelist.txt`. Its saved tile order uses a hash of the share label,

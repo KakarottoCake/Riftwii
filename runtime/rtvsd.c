@@ -221,8 +221,6 @@ static uint32_t r1(const struct rtvsd_card* card, uint32_t app) {
 }
 
 static void answer_done(struct rtvsd_answer* a, uint32_t reply0) {
-    a->kind = RTVSD_DONE;
-    a->result = RTVSD_OK;
     a->reply[0] = reply0;
 }
 
@@ -235,28 +233,23 @@ static void transfer(struct rtvsd_card* card, const struct rtvsd_request* req, u
         sector = req->arg;
     } else {
         if (req->arg & (RTVSD_SECTOR_BYTES - 1u)) {
-            a->kind = RTVSD_DONE;
             a->result = RTVSD_EINVAL;
             a->reply[0] = r1(card, 0) | RTVSD_R1_ADDRESS_ERROR;
             return;
         }
         sector = req->arg >> 9;
     }
-    if (req->blk_size != RTVSD_SECTOR_BYTES || count == 0 || count > (data_len >> 9) ||
-        (kind == RTVSD_WRITE && card->read_only)) {
-        a->kind = RTVSD_DONE;
+    if (req->blk_size != RTVSD_SECTOR_BYTES || count == 0 || count > (data_len >> 9)) {
         a->result = RTVSD_EINVAL;
         a->reply[0] = r1(card, 0);
         return;
     }
     if (sector >= card->sectors || count > card->sectors - sector) {
-        a->kind = RTVSD_DONE;
         a->result = RTVSD_EINVAL;
         a->reply[0] = r1(card, 0) | RTVSD_R1_OUT_OF_RANGE;
         return;
     }
     a->kind = kind;
-    a->result = RTVSD_OK;
     a->reply[0] = r1(card, 0);
     a->sector = sector;
     a->count = count;

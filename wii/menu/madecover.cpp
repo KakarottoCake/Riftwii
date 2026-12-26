@@ -19,8 +19,6 @@
 namespace riftwii::wii {
 namespace {
 
-namespace skin = riftwii::wii::skin;
-
 // Drawn at twice the cover's size and halved by the copy (its box
 // filter), so the name's edges come out smooth at the cover's size.
 constexpr int kDrawW = riftwii::kCoverWidth * 2;

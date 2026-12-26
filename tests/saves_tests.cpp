@@ -151,11 +151,6 @@ void path_tests() {
     std::string relative, error;
     CHECK(save_wii_zip_path("data/banner.bin", relative) && relative == "banner.bin");
     CHECK(save_wii_zip_path("data/sub/save.dat", relative));
-    for (const char* bad : {"data/../other", "data//save", "data/", "data/.hidden", "data/file.",
-                            "data/a /b", "data/a:b", "data/a\\b", "/data/save", "title/other/data/save",
-                            "data/1234567890123", "data/a/b/c/d/e/f/g/h/i", "data/é"}) {
-        CHECK(!save_wii_zip_path(bad, relative));
-    }
     SaveListing save = listing();
     std::vector<ZipEntry> entries(2);
     entries[0].name = "data/banner.bin";
@@ -164,6 +159,12 @@ void path_tests() {
     entries[1].unpacked_size = 9;
     std::vector<std::size_t> plan;
     CHECK(save_plan_wii_zip(save, entries, plan, error) && plan.size() == 2);
+    for (const char* bad : {"data/../other", "data//save", "data/", "data/.hidden", "data/file.",
+                            "data/a /b", "data/a:b", "data/a\\b", "/data/save", "title/other/data/save",
+                            "data/1234567890123", "data/a/b/c/d/e/f/g/h/i", "data/é"}) {
+        entries[1].name = bad;
+        CHECK(!save_plan_wii_zip(save, entries, plan, error));
+    }
     entries[1].name = "data/BANNER.BIN";
     CHECK(!save_plan_wii_zip(save, entries, plan, error));
     entries[1].name = "data/banner.bin/sub";

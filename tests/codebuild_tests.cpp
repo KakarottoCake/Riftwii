@@ -744,7 +744,7 @@ void test_codes_writing_into() {
     // The loader's range, as run_codes_before_game keeps it.
     const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
     KeptOutScan scan;
-    const auto into = [&](const Bytes& list) { return codes_writing_into(list, lo, hi, &scan); };
+    const auto into = [&](const Bytes& list) { return codes_writing_into(list.data(), list.size(), lo, hi, &scan); };
 
     // Project+'s kind: a word, a C2 hook and a string written into Brawl's
     // modules (the loader's memory until the game runs), between codes for
@@ -951,10 +951,10 @@ void test_codes_writing_into() {
     // and 0x80001008 don't write the four bytes between them.
     {
         const Bytes serial = gct({0x08001000, 0x00000000, 0x00010008, 0x00000000});
-        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001008u, &scan).size(), 0u);
+        EXPECT_EQ(codes_writing_into(serial.data(), serial.size(), 0x80001004u, 0x80001008u, &scan).size(), 0u);
         EXPECT_EQ(scan.unknown, 0u);
-        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001009u, &scan).size(), 1u);
-        EXPECT_EQ(codes_writing_into(serial, 0x80000FFFu, 0x80001001u, &scan).size(), 1u);
+        EXPECT_EQ(codes_writing_into(serial.data(), serial.size(), 0x80001004u, 0x80001009u, &scan).size(), 1u);
+        EXPECT_EQ(codes_writing_into(serial.data(), serial.size(), 0x80000FFFu, 0x80001001u, &scan).size(), 1u);
     }
 
     // Writes the list alone can't place: through the pointer, by a C0's
@@ -994,7 +994,8 @@ void test_codes_writing_into() {
     // An 8E is run as an 8C (codehandleronly.s, _op56): YYYY bytes to the
     // base with M = 0xF, which lands in a range at 0x80000000; to a
     // register's address it can't be told.
-    EXPECT_EQ(codes_writing_into(gct({0x8E00100F, 0x00000000}), 0x80000000u, 0x80000010u, &scan).size(), 1u);
+    const Bytes crossing = gct({0x8E00100F, 0x00000000});
+    EXPECT_EQ(codes_writing_into(crossing.data(), crossing.size(), 0x80000000u, 0x80000010u, &scan).size(), 1u);
     EXPECT_EQ(into(gct({0x8E001001, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
     // A 94 stores a Gecko register as an 84 does: at the value's own

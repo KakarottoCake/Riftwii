@@ -73,7 +73,6 @@ public:
     NetSaveWriter();
     bool add_folder(std::string_view path, std::string& error);
     bool add_file(std::string_view path, const void* bytes, std::size_t size, std::string& error);
-    std::size_t entries() const { return entries_; }
     // The finished bundle; the writer can't be added to afterwards.
     std::vector<std::uint8_t> finish();
 
@@ -257,7 +256,6 @@ public:
     bool next(std::uint32_t& offset);
     bool heard() const { return heard_; }
     bool complete() const { return heard_ && acked_ >= size_; }
-    std::uint32_t acked() const { return acked_; }
 
 private:
     std::uint32_t size_;
@@ -326,7 +324,6 @@ public:
     bool status(unsigned peer, std::uint32_t offset, std::uint32_t now);
     State step(std::uint32_t now, Outbox& out);
     bool dropped(unsigned peer) const { return peer < count_ && peers_[peer].dropped; }
-    unsigned peers() const { return count_; }
 
 private:
     struct Peer {

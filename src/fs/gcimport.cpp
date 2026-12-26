@@ -183,15 +183,6 @@ std::vector<std::string> gc_nintendont_card_candidates(const std::string& game_i
     return candidates;
 }
 
-std::string gc_nintendont_card_for_game(const std::vector<GcNintendontCard>& cards, const std::string& game_id) {
-    for (const std::string& wanted : gc_nintendont_card_names(game_id)) {
-        for (const GcNintendontCard& card : cards) {
-            if (lower(card.name) == wanted) return card.path;
-        }
-    }
-    return {};
-}
-
 std::string gc_dolphin_card_for_game(const GcDolphinFiles& files) {
     std::string fallback;
     for (const std::string& path : files.raw) {
@@ -352,10 +343,6 @@ bool gc_nintendont_list(std::size_t card_index, const std::uint8_t* card, std::s
         out.push_back(listed);
     }
     return true;
-}
-
-std::string gc_nintendont_route(const GcNintendontSave& save, const GameSettings& game, const std::string& settings_card) {
-    return gc_card_file_of(game, settings_card, save.id);
 }
 
 void gc_nintendont_blank_card(std::vector<std::uint8_t>& card, const std::uint8_t* source, std::size_t source_bytes,

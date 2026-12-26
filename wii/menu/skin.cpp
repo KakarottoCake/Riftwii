@@ -480,9 +480,6 @@ const Slot kSlots[] = {
     {"icon_online", &iconOnline}, {"icon_home", &iconHome}, {"icon_sound", &iconSound}, {"icon_power", &iconPower}, {"icon_exit", &iconExit},
     {"icon_wii", &iconWii}, {"icon_gamecube", &iconGameCube},
     {"background_wide", &backgroundWide}, {"bar_wide", &barWide},
-    {"background_shelf", &backgroundShelf}, {"background_shelf_wide", &backgroundShelfWide},
-    {"background_plain", &backgroundPlain}, {"background_plain_wide", &backgroundPlainWide},
-    {"background_channels", &backgroundChannels}, {"background_channels_wide", &backgroundChannelsWide},
     {"layout_covers", &layoutIcons[0]}, {"layout_covers3d", &layoutIcons[1]},
     {"layout_carousel", &layoutIcons[2]}, {"layout_shelf", &layoutIcons[3]},
     {"layout_channels", &layoutIcons[4]}, {"layout_names", &layoutIcons[5]},
@@ -550,11 +547,6 @@ void Init() {
     g_ready = true;
 }
 
-// A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
-// menu keeps them once loaded: each is read the first time the menu
-// can show it. On a widescreen menu a wall's _wide picture when the theme
-// has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
-// menu's shape (Settings) reads the other set then.
 const Tex& Picture(const std::string& name) {
     static const Tex kNone;
     for (const Slot& s : kSlots) {
@@ -610,6 +602,11 @@ const Tex& DiscCase3d() {
     return picture;
 }
 
+// A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
+// menu keeps them once loaded: each is read the first time the menu
+// can show it. On a widescreen menu a wall's _wide picture when the theme
+// has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
+// menu's shape (Settings) reads the other set then.
 void EnsureBackgrounds() {
     if (g_loop.data) return;  // the loop is drawn on every screen instead
     struct Wall {
@@ -686,8 +683,6 @@ void SetOnHome(bool home) {
                                                             : HomeWall::Plain;
     g_onHome = home;
 }
-
-bool Ready() { return g_ready; }
 
 GXColor BannerTint() { return g_banner_tint; }
 

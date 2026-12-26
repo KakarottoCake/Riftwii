@@ -105,11 +105,6 @@ std::string failure_text(CtgprFailure why) {
     return tr("CTGP-R could not be started. Its files on the SD card may be damaged or incomplete: install CTGP-R again. The reason is in sd:/riftwii/boot.log.");
 }
 
-// The DOL's raw SD reads, as the plugin takes them (CtgprSdAccess).
-bool resolve_for_plugin(const std::string& sd_path, Fat32File& out, std::string& error) {
-    return resolve_sd_file(sd_path, out, error);
-}
-
 }  // namespace
 
 bool ctgpr_native_wanted() {
@@ -203,7 +198,7 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
             logf("CTGP-R: leaving for the CTGP-R Channel will not come back to RiftWii (its path '%s' does not fit)\n",
                  self.c_str());
     }
-    request.sd.resolve = resolve_for_plugin;
+    request.sd.resolve = resolve_sd_file;
     request.sd.read = read_sd_file;
     request.sd.boot_sector = read_sd_boot_sector;
 

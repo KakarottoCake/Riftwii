@@ -179,7 +179,7 @@ PluginRefusal plugin_parse_header(const std::uint8_t* bytes, std::size_t availab
     if (out.shutdown_offset != 0 && !entry_ok(out.shutdown_offset, 4)) {
         return Damaged(why, "shutdown offset 0x%x is outside the image", static_cast<unsigned>(out.shutdown_offset));
     }
-    // The whole table: the loader reads its probe and shutdown pointers too.
+    // The whole table: the loader reads its launch and shutdown pointers too.
     if (!entry_ok(out.table_offset, kPluginTableBytes)) {
         return Damaged(why, "table offset 0x%x is outside the image", static_cast<unsigned>(out.table_offset));
     }
@@ -279,11 +279,6 @@ PluginRefusal plugin_check_table(const std::uint8_t* image, const PluginHeader& 
         const std::uint32_t offset = address - base;
         return address > base && (offset & 3) == 0 && offset < header.image_bytes;
     };
-    const std::uint32_t probe = Read32(table + 16);
-    if (probe != 0 && !code_inside(probe)) {
-        return Damaged(why, "its table's probe 0x%08x is not a word of code inside its image",
-                       static_cast<unsigned>(probe));
-    }
     const std::uint32_t launch = Read32(table + 24);
     if (launch != 0 && !code_inside(launch)) {
         return Damaged(why, "its table's launch 0x%08x is not a word of code inside its image",

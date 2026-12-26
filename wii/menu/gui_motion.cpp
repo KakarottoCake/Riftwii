@@ -8,6 +8,7 @@
 #include "menutheme.hpp"
 #include "skin.hpp"
 #include "transition.hpp"
+#include "riftwii/menumotion.hpp"
 #include "video.h"
 
 namespace riftwii::wii {
@@ -21,7 +22,7 @@ float HoverSwell::Advance(bool selected) {
     const float duration = selected_ ? 240.0f : 180.0f;
     elapsed_ = std::min(duration, elapsed_ + transition::FrameMilliseconds());
     const float progress = elapsed_ / duration;
-    const float eased = selected_ ? transition::EaseBack(progress) : transition::EaseOut(progress);
+    const float eased = selected_ ? riftwii::menumotion::ease_back(progress) : riftwii::menumotion::ease_out(progress);
     const float target = selected_ ? 1.0f : 0.0f;
     amount_ = from_ + (target - from_) * eased;
     return amount_;

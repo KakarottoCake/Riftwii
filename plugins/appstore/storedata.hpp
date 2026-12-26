@@ -56,9 +56,6 @@ public:
         std::uint32_t done = 0;   // bytes (download) or files (unpack)
         std::uint32_t total = 0;
     };
-    // One thread writes at a time (the menu before an install starts, then
-    // the install's own); the writer keeps its own copy of what it wrote,
-    // so it never has to read the shared one.
     void Set(InstallStage stage, std::uint32_t done, std::uint32_t total) {
         written_ = Snapshot{stage, done, total};
         sequence_.fetch_add(1);
@@ -157,7 +154,6 @@ public:
     std::size_t Find(const char* id) const;
     // Re-reads what the card has of apps[index].
     void Refresh(std::size_t index);
-    // The installed apps (and those with updates) in the store's order.
     std::size_t UpdateCount() const;
 
     // The job that was started, on the network thread.

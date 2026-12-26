@@ -107,9 +107,7 @@ bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcC
     if (gc_widescreen_off(id) != GcWidescreenOff::no) return false;
     if (game.gc_widescreen == "16:9") return true;
     if (game.gc_widescreen == "game") return false;
-    if (console.aspect == "16:9") return true;
-    if (console.aspect == "4:3") return false;
-    return kGcWidescreenFollowsWiiTv && console.wii_widescreen;
+    return console.aspect == "16:9";
 }
 
 bool gc_progressive_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {

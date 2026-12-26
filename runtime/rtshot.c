@@ -112,7 +112,7 @@ void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, c
     if (remote == RTSHOT_REMOTES) return;  /* rtshot_acl hasn't seen it */
     if (m->connection[remote] != connection) {
         /* The slot went to another connection: the calibration read before
-         * was the last Wii Remote's (CodeRabbit CLI), and so were its
+         * was the last Wii Remote's, and so were its
          * samples, which the new one's calibration would scale wrongly: the
          * window starts again (a recording is one Wii Remote's swing). */
         if (m->connection[remote] != 0) {

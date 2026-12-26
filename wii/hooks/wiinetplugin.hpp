@@ -45,7 +45,6 @@ struct WiinetServices {
     decltype(&net_socket) net_socket_fn;
     decltype(&net_bind) net_bind_fn;
     decltype(&net_fcntl) net_fcntl_fn;
-    decltype(&net_close) net_close_fn;
     decltype(&net_recvfrom) net_recvfrom_fn;
     decltype(&usleep) usleep_fn;
     decltype(&stash::GetLaunchBlob) GetLaunchBlob_fn;

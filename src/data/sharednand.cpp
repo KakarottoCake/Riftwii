@@ -25,10 +25,6 @@ std::string without_bom(const std::string& line) {
     return line;
 }
 
-}  // namespace
-
-namespace {
-
 // "<key> = <value>" as GXGlobal.cfg writes it.
 bool global_value(const std::string& raw_line, const char* key, std::string& path) {
     const std::string line = trimmed(without_bom(raw_line));

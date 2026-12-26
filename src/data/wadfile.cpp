@@ -146,15 +146,6 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
     return true;
 }
 
-bool read_wad_banner(const ByteSource& source, const WadMetadata& metadata,
-                     const std::uint8_t common_key[16], std::vector<std::uint8_t>& out, std::string& error) {
-    std::uint8_t title_key[16] = {};
-    const bool decrypted = decrypt_title_key(metadata.ticket.data(), metadata.ticket.size(), common_key, title_key, error);
-    const bool read = decrypted && read_wad_banner_with_title_key(source, metadata, title_key, out, error);
-    clear_wad_key(title_key, sizeof title_key);
-    return read;
-}
-
 void clear_wad_key(std::uint8_t* bytes, std::size_t size) {
     volatile std::uint8_t* destination = bytes;
     for (std::size_t i = 0; i < size; ++i) destination[i] = 0;

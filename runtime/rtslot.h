@@ -51,7 +51,7 @@ struct rtslot {
     uint32_t probe_counts[RTSLOT_SLOTS];  /* answers each slot has had (rtslot_probe_count) */
     /* Slots whose "connected" being told now is a retell: the first one was
      * delivered, so a retell the game's callback can't take yet leaves the
-     * slot told (and the retell due), not unannounced (CodeRabbit CLI). */
+     * slot told (and the retell due), not unannounced. */
     uint32_t retelling;
     /* "Connected only" (a pack does the controls: it reads the GameCube
      * ports itself): the stand-in's slots are connected and told as usual,
@@ -65,7 +65,7 @@ struct rtslot {
 /* --- Who holds a slot. */
 
 /* Decided in one place for every hook: a real controller first (its samples
- * are the game's, the HOME Menu's stand-in included: CodeRabbit on #609),
+ * are the game's, the HOME Menu's stand-in included),
  * then the HOME Menu's stand-in on its own slot (`home`: rthome_stand_in's
  * slot, RTSLOT_NO_SLOT for none), then the permanent stand-in where a
  * controller is plugged in, else nobody. */
@@ -112,7 +112,7 @@ void rtslot_kpad_read(struct rtslot* s, uint32_t slot, int32_t result, int32_t e
  * controller), its report blank (all zeros) or not. Returns 1 when the
  * game's own report stays: a real Wii Remote's, or, in connected-only mode,
  * the pack's own report on a slot the stand-in still owns. It says nothing
- * about who holds the slot: rtslot_owner does (CodeRabbit on #650). */
+ * about who holds the slot: rtslot_owner does. */
 int rtslot_wpad_read(struct rtslot* s, uint32_t slot, int32_t error, int blank);
 
 /* Whether the real controllers' slots are due a check of their own (the
@@ -125,8 +125,7 @@ int rtslot_real_check_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms)
 /* That recheck runs the game's WPADProbe, with interrupts as the hook found
  * them (on at a read, off at a sleep; WPADProbe turns them off itself
  * around the channel's state): begin notes where the slot's answers stand,
- * and its answer counts only if no newer one came meanwhile (CodeRabbit on
- * #610). */
+ * and its answer counts only if no newer one came meanwhile. */
 uint32_t rtslot_recheck_begin(const struct rtslot* s, uint32_t slot);
 void rtslot_rechecked(struct rtslot* s, uint32_t slot, int32_t result, uint32_t begun);
 
@@ -143,8 +142,7 @@ int rtslot_next_change(struct rtslot* s, uint32_t skip, uint32_t keep, uint32_t*
  * never told "gone" while it is up, and where it holds the slot in another
  * shape than the permanent stand-in's (`remote_shapes`: the Wii Remote
  * forms, whose HOME stand-in may be a Classic Controller), the permanent
- * stand-in's "connected" there waits until it ends (CodeRabbit on #610 and
- * #616). `skip`: slots passed over this pass. */
+ * stand-in's "connected" there waits until it ends. `skip`: slots passed over this pass. */
 int rtslot_next_tell(struct rtslot* s, uint32_t home, int remote_shapes, uint32_t skip, uint32_t* slot,
                      int32_t* reason);
 
@@ -160,19 +158,8 @@ enum rtslot_after rtslot_told(struct rtslot* s, uint32_t slot, int32_t reason, i
 /* A corrective "connected" (rtslot_told's RTSLOT_AFTER_CONNECTED) was just
  * delivered for `slot`: if the real controller has left meanwhile, the slot
  * counts as told, so the next pass tells the game "gone" (the last word it
- * heard is then the slot's real state; CodeRabbit, fork #22). */
+ * heard is then the slot's real state). */
 void rtslot_corrected(struct rtslot* s, uint32_t slot);
-
-/* The callback couldn't take a "connected" (rtslot_not_told: told again
- * next time) or a "gone" (rtslot_still_told: it counts as told connected
- * until then). */
-void rtslot_not_told(struct rtslot* s, uint32_t slot);
-void rtslot_still_told(struct rtslot* s, uint32_t slot);
-
-/* All changes at once, for a caller that tells them together: the slots to
- * report gone (*leave) and connected (*join), one bit each, noted as told.
- * A slot a real controller took is neither: the game's library tells it. */
-void rtslot_connect_change(struct rtslot* s, uint32_t* leave, uint32_t* join);
 
 /* One telling at a time: the HOME Menu's news and the permanent stand-in's
  * (a PADRead nested in the game's callback leaves its own telling to the
@@ -212,15 +199,14 @@ int rtslot_home_keeps_shape(const struct rtslot* s, uint32_t slot);
  * (`remote_shapes`) a HOME stand-in that took a free slot in its own
  * Classic shape keeps that claim while it lasts, though a GameCube
  * controller plugs in there: the game hears the Classic one gone only when
- * the HOME Menu ends (CodeRabbit on #610). Nor one a real Wii Remote
- * holds, whose library tells the game of it (CodeRabbit, fork #22). */
+ * the HOME Menu ends. Nor one a real Wii Remote
+ * holds, whose library tells the game of it. */
 uint32_t rtslot_home_announced(const struct rtslot* s, uint32_t home, int remote_shapes);
 
 /* The HOME Menu's stand-in leaving `slot`: "gone" is told unless a real
- * controller is there now (CodeRabbit on #610), or the permanent stand-in
+ * controller is there now, or the permanent stand-in
  * has told the game it's connected (a GameCube controller there while the
- * HOME Menu was up: its own "gone" comes when that one leaves; CodeRabbit,
- * fork #22). */
+ * HOME Menu was up: its own "gone" comes when that one leaves). */
 int rtslot_home_may_leave(const struct rtslot* s, uint32_t slot);
 
 /* --- The quiet rule (later-WPAD games' sleeps). */
@@ -246,7 +232,7 @@ int rtslot_quiet_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms);
  * the game asks WPADSetDataFormat for one, and RiftWii needs the Classic
  * Controller's. These rules decide who set it, what to ask for, and how much
  * of a report the game's own reads may get, so a game never gets a report
- * larger than the format it asked for (CodeRabbit on fork #27). The hooks
+ * larger than the format it asked for. The hooks
  * report what they saw and do what these return; interrupts are theirs. */
 
 /* Data formats: 0 to 2 a bare Wii Remote's, 3 to 5 a Nunchuk's, 6 to 8 a
@@ -285,8 +271,7 @@ static inline uint32_t rtslot_report_bytes(uint32_t format) {
  * (rtslot_reconcile) asks WPAD for the format the slot should have when it
  * has another, one call at a time. A refused ask, a Classic Controller taken
  * off, or one put back on needs nothing of its own: the next poll asks
- * again (these had each been a special case, and CodeRabbit kept finding
- * gaps between them on #670). */
+ * again. */
 struct rtslot_wpad {
     /* The format each slot reports in, as WPAD last took it or a KPAD status
      * showed it (0, WPAD's first, at first; RTSLOT_FORMAT_UNKNOWN). */
@@ -306,8 +291,7 @@ struct rtslot_wpad {
     /* Slots where the game's own format was taken while an ask of
      * RiftWii's was under way: either may have reached WPAD last, so the
      * game's is asked for again until WPAD takes it, whatever a KPAD status
-     * shows meanwhile (one KPAD kept from before may show either: CodeRabbit
-     * CLI and on #670). */
+     * shows meanwhile (one KPAD kept from before may show either). */
     uint32_t restore;
     /* The game's WPADSetDataFormat calls under way on each slot (started,
      * not yet come back). */
@@ -322,12 +306,12 @@ struct rtslot_wpad {
  * `playing`, from the sources layer's placement) and the HOME Menu by the
  * controller is in (`home_on`; its stand-in is how the Classic Controller's
  * HOME opens the game's HOME Menu there); one with no port is the game's own
- * Classic Controller (CodeRabbit CLI and on #670), which takes no one's
+ * Classic Controller, which takes no one's
  * place. In the Wii Remote choices: wherever a Classic Controller is there
  * (a bit in `present`), playing or not: the slot's number is then whoever
  * plays as it, so one that came when every number was taken has none and
  * does nothing until one is free, and whoever is playing keeps playing
- * (Grant, 3 Dec; CodeRabbit on #670: shown to the game, it took over its
+ * (shown to the game, it took over its
  * own Wii Remote's number from the GameCube controller or Classic
  * Controller playing as it). */
 int rtslot_classic_hidden(uint32_t playing, uint32_t present, uint32_t slot, int reads, int gamecube_form,
@@ -362,7 +346,7 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
 /* The game's WPADSetDataFormat call on `slot` for `game` came back done
  * though WPAD refused it (no Wii Remote: a stand-in plays there and
  * takes it): what the slot reports in stays as WPAD last took it, and
- * `game` is the game's own, bounding its reads (CodeRabbit on #670: a
+ * `game` is the game's own, bounding its reads (a
  * Nunchuk's 50 bytes kept as the bound after the game asked for a bare
  * Wii Remote's 42). Call after rtslot_game_format_result. */
 void rtslot_game_format_shown(struct rtslot_wpad* s, uint32_t slot, uint32_t game);
@@ -393,7 +377,7 @@ void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot);
  * Controller's data (rtslot_classic_format; one of its own, or a later
  * device's, as it is). Without, the game's own where the slot reports in a
  * format of RiftWii's or one not known (a Classic Controller taken off, or
- * one with nowhere to play: CodeRabbit on #670), else what it reports in
+ * one with nowhere to play), else what it reports in
  * now. */
 uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int classic);
 
@@ -418,11 +402,10 @@ uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int
  * later device's, past 8, leaves it to the other): RTSLOT_READ_COPY as WPAD
  * sends it (the format is the game's own, and the Classic Controller plays
  * nowhere else or there is none: RiftWii may ask for its format between
- * this answer and WPAD's copy, CodeRabbit on #670),
+ * this answer and WPAD's copy),
  * RTSLOT_READ_AS_REMOTE as a bare Wii Remote's (the format is RiftWii's
  * Classic Controller one, or the Classic Controller `plays` as a GameCube
- * controller in a port: the game gets it there, not here too; CodeRabbit
- * on #670). */
+ * controller in a port: the game gets it there, not here too). */
 enum rtslot_read { RTSLOT_READ_GAMES, RTSLOT_READ_EMPTY, RTSLOT_READ_COPY, RTSLOT_READ_AS_REMOTE };
 
 /* The size of the game's report on `slot` (rtslot_game_read's bound), 0
@@ -457,7 +440,7 @@ static inline int rtslot_maybe_ours(const struct rtslot_wpad* s, uint32_t slot) 
  * (`*stamp`, the time with the low bit set, 0: none) is 0, or `quiet` or
  * more old at `now`. A stamp found that old is cleared, so it stays
  * "stopped" until the game reads again: kept, the time base's wrap (about
- * 70 s) would make it look new again (CodeRabbit CLI on #670). Inline:
+ * 70 s) would make it look new again. Inline:
  * the one caller is the pad code's poll, where every byte counts. */
 static inline int rtslot_reads_stopped(uint32_t* stamp, uint32_t now, uint32_t quiet) {
     if (*stamp == 0) return 1;

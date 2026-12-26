@@ -31,7 +31,6 @@ void GeckoRetakeStdout();
 void GeckoLeaveOutStdout(bool leave_out);
 // Sends `text` as it is (no line ending added); nothing while inactive.
 void GeckoWrite(const char* text, std::size_t length);
-void GeckoPrintf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
 // Whether a USB Gecko answers in slot (EXI channel) 0 (A) or 1 (B). Probes
 // the slot; for the WiiRD debugger's choice of handler at a launch.

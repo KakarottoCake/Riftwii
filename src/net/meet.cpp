@@ -428,7 +428,6 @@ void Client::enter_room(const Message& m, std::uint32_t now_ms) {
     public_ = m.pub;
     max_players_ = m.kind == kCreated ? m.max_players : 0;
     opened_path_count_ = 0;
-    untracked_paths_ = 0;
     host_path_ = Addr{};
     if (table_ != nullptr) std::memset(table_, 0, kPathSlots * sizeof(PathSlot));
     // The server's interval, kept to something sane whatever it says.
@@ -578,21 +577,9 @@ void Client::keep_opened(const OpenedPath& path) {
         write_path_slot(table_[path.id], path.path);
         return;
     }
-    if (path.id != 0) {
-        ++untracked_paths_;
-        return;
-    }
+    if (path.id != 0) return;
     if (host_path_ == Addr{}) ++opened_path_count_;
     host_path_ = path.path;
-}
-
-OpenedPath Client::opened_path(std::size_t i) const {
-    if (table_ == nullptr) return i == 0 && opened_path_count_ != 0 ? OpenedPath{0, host_path_} : OpenedPath{};
-    for (std::size_t id = 0; id < kPathSlots; ++id) {
-        Addr path;
-        if (read_path_slot(table_[id], path) && i-- == 0) return OpenedPath{static_cast<std::uint8_t>(id), path};
-    }
-    return OpenedPath{};
 }
 
 std::optional<Addr> Client::opened_path_of(std::uint8_t id) const {

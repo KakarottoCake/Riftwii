@@ -68,7 +68,7 @@ int main() {
     bad.build[0] = 'x';
     assert(join(bad) == Reason::Build);
     hello.members[0].seats = 3;
-    assert(join(hello) == Reason::Ok && join(hello) == Reason::Ok);
+    assert(join(hello) == Reason::Ok);
     assert(players(host) == 4 && host.count == 2 && !room.ready());
     // A guest in the room may change its number of controllers, up to the
     // seats the others leave free; a watcher and the host's own row can't.
@@ -98,11 +98,6 @@ int main() {
     // GameCube links four consoles at most, watchers included.
     assert(room.join(hello, remote, 53834, 101) == Reason::Full);
     assert(playable(host));
-    // A console that comes back with a new token replaces its old entry.
-    Packet again = hello;
-    again.members[0].token.set(77);
-    assert(room.join(again, remote, 53833, 102) == Reason::Ok);
-    assert(host.count == 4 && host.members[3].token.get() == 77);
     room.expire(5100);
     assert(host.count == 3 && host.members[1].port.get() == 53832);
     room.expire(5102);

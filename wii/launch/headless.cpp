@@ -85,8 +85,7 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
         return false;
     }
     if (usb_looked && (h.from.empty() || h.from == "usb")) {
-        std::string& scan_error = usb_error;
-        if (ready_usb_drive(state.usb_catalog, scan_error)) {
+        if (ready_usb_drive(state.usb_catalog, usb_error)) {
             for (std::size_t i = 0; i < state.usb_catalog.games.size(); ++i) {
                 const auto match = wanted(h, state.usb_catalog.games[i], error);
                 if (match == HeadlessImageMatch::Unreadable) return false;
@@ -94,7 +93,7 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
             }
         }
         if (h.from == "usb") {
-            error = what + " is not on the USB drive" + (scan_error.empty() ? "" : " (" + scan_error + ")");
+            error = what + " is not on the USB drive" + (usb_error.empty() ? "" : " (" + usb_error + ")");
             return false;
         }
     }
@@ -452,26 +451,22 @@ bool HeadlessArguments(std::vector<std::string>& args, HeadlessSource& source) {
     if (args.size() == 1 && args[0].compare(0, 4, "sd:/") == 0) {
         const std::string path = args[0];
         if (read_launch_lines(path, args)) return true;
-        args.clear();
     }
     // A loader that cannot pass arguments (and Dolphin, which starts a DOL
     // without any) writes them to a file instead, one per line. It is
     // read once: deleted before the launch, so a failed one never repeats.
-    args.clear();
     if (read_launch_lines(kLaunchFile, args)) {
         std::remove(kLaunchFile);
         return true;
     }
     // A GameCube game's switch to another program, taken up once: the file
     // goes, and the loader makes it again for the next game.
-    args.clear();
     if (read_launch_lines(kGcExecFile, args)) {
         std::remove(kGcExecFile);
         source = HeadlessSource::Continuation;
         return true;
     }
     // A Wii game's own Reset, taken up once the same way.
-    args.clear();
     if (!read_launch_lines(kRestartFile, args)) return false;
     std::remove(kRestartFile);
     source = HeadlessSource::Continuation;

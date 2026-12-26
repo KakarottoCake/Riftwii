@@ -44,9 +44,6 @@ constexpr std::size_t kMaxTextures = 256;
 constexpr std::size_t kMaxTextureBytes = 4u << 20;
 std::size_t g_textureBytes = 0;
 constexpr std::size_t kMaxWidthCache = 1024;
-// The bottom bar's flat ends and body, as Home's (rift_menu.cpp's HomeBar).
-constexpr int kBarFlat = 140;
-constexpr int kBarBody = 8;
 // A page's bottom band, as rift_menu.cpp's PageControlsBand.
 constexpr int kFooterTop = 410;
 
@@ -375,20 +372,6 @@ private:
         const float x = c.x, y = c.y, w = c.w, h = c.h;
         const bool lit = (c.flags & RWP_LIT) != 0;
         switch (c.arg) {
-            case RWP_SKIN_BAR: {
-                f32 vx, vy, vw, vh;
-                Menu_VisibleArea(&vx, &vy, &vw, &vh);
-                const skinns::Tex& picture = skinns::WideMenu() && skinns::barWide.data ? skinns::barWide : skinns::bar;
-                skinns::DrawExtended(picture, 320.0f - picture.w / 2.0f, y, vx, y, vx + vw, vy + vh, kBarFlat, kBarBody);
-                break;
-            }
-            case RWP_SKIN_ROUND:
-            case RWP_SKIN_ROUND_LIT: {
-                const skinns::Tex& t = c.arg == RWP_SKIN_ROUND_LIT || lit ? skinns::roundBtnOver : skinns::roundBtn;
-                const float scale = w > 0 && t.w > 4 ? w / (t.w - 4) : 1.0f;
-                skinns::Draw(t, x - 2 * scale, y - 2 * scale, alpha, scale);
-                break;
-            }
             case RWP_SKIN_PILL:
             case RWP_SKIN_PILL_LIT: {
                 const skinns::Tex& t = c.arg == RWP_SKIN_PILL_LIT || lit ? skinns::pillOver : skinns::pill;
@@ -456,9 +439,6 @@ private:
     std::vector<std::pair<uint32_t, std::string>> promptList_;
     int promptEdge_ = 600;
     rwp_input input_{};
-    // The A waiting in input_.pressed is the A prompt's: kept until the plugin
-    // takes its input, so a later controller's update (or a later frame with
-    // the pointer still on the prompt) does not drop it.
     volatile uint32_t frames_ = 0;
 };
 

@@ -7,7 +7,6 @@
 #include "hex.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/hook.hpp"
-#include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/source.hpp"
@@ -1044,26 +1043,16 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
         // A file on the card: 2000 bytes from byte 100 of sector 8 (below
         // the RVZ's pieces, which start at sector 64).
         for (std::size_t k = 8 * 512; k < 16 * 512; ++k) g_card[k] = static_cast<std::uint8_t>(k * 13 + 5);
-        SdReplacement sd;
-        sd.virtual_offset = 0x20000;
-        EXPECT_TRUE(place_on_fragments({{8, 8}}, 100, 2000, sd.runs, error));
-        pieces.sd.push_back(sd);
+        pieces.entries.push_back({0x20000, 8, 2000, 100, RT_KIND_SD, 0});
         // A pack's file on the USB drive: 1500 bytes of sector 10 on.
         for (std::size_t k = 10 * 512; k < 14 * 512; ++k) g_usb[k] = static_cast<std::uint8_t>(k * 29 + 3);
-        SdReplacement on_usb;
-        on_usb.virtual_offset = 0x30000;
-        EXPECT_TRUE(place_on_fragments({{10, 4}}, 0, 1500, on_usb.runs, error, RT_KIND_USB));
-        pieces.sd.push_back(on_usb);
+        pieces.entries.push_back({0x30000, 10, 1500, 0, RT_KIND_USB, 0});
         // A relocated file: the game's bytes from elsewhere in the partition.
-        DiscReplacement d;
-        d.virtual_offset = 0x40000;
-        d.disc_offset = 0x123450;
-        d.length = 0x1000;
-        pieces.disc.push_back(d);
+        pieces.entries.push_back({0x40000, 0x123450, 0x1000, 0, RT_KIND_DISC, 0});
         EXPECT_TRUE(pieces.needs_usb());
         const std::uint32_t table_address = Low(out) + 0x48000;
         std::vector<std::uint8_t> payload;
-        EXPECT_TRUE(build_payload(pieces, table_address, 0, 9, payload, error));
+        EXPECT_TRUE(build_payload(pieces, table_address, payload, error));
         EXPECT_TRUE(payload.size() < 0x18000);
         std::memcpy(out + 0x48000, payload.data(), payload.size());
         ctx.table = table_address;
@@ -2225,7 +2214,7 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
             pieces.mem.push_back(replacement);
             std::vector<std::uint8_t> payload;
             const auto table_address = Low(low + 0x18000);
-            EXPECT_TRUE(build_payload(pieces, table_address, 0, 9, payload, error));
+            EXPECT_TRUE(build_payload(pieces, table_address, payload, error));
             EXPECT_TRUE(payload.size() <= 0x8000u);
             std::memcpy(low + 0x18000, payload.data(), payload.size());
             ctx.table = table_address;

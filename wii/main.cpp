@@ -340,10 +340,6 @@ void ExitApp() {
 
 namespace {
 
-// Leaves the libwiigui renderer for the disc phase (the GUI thread is
-// already halted by MainMenu): its last frame, the launch screen, stays
-// up and the log prints into the themed card on it. Music kept for the
-// launch plays on, and LaunchMusicEnd shuts the audio down later.
 // A game launch with Settings > Launch screen on Game's box: the box
 // stays on the card (ShowLaunchFrame drew it) and the log is held back
 // until a button or a failure asks for it (console.hpp).
@@ -402,6 +398,10 @@ void ShowContinuationScreen(const std::vector<std::string>& args) {
                                        riftwii::wii::Settings().launch_log == "on" || !gamecube_pad);
 }
 
+// Leaves the libwiigui renderer for the disc phase (the GUI thread is
+// already halted by MainMenu): its last frame, the launch screen, stays
+// up and the log prints into the themed card on it. Music kept for the
+// launch plays on, and LaunchMusicEnd shuts the audio down later.
 void EnterConsolePhase(bool music_kept) {
     ShutoffRumble();
     if (!music_kept) ShutdownAudio();
@@ -470,8 +470,6 @@ bool MountStartupSd() {
     return false;
 }
 
-// The Homebrew Channel passes the DOL's path, "usb:/apps/..." when it
-// started RiftWii from a USB drive.
 // Started with a path (argv[0]): the Homebrew Channel and the RiftWii
 // channel pass the DOL's path; CTGP-R's way back to its channel does not.
 bool StartedWithPath() {
@@ -513,6 +511,8 @@ void AdoptCtgprReturnPath(bool sd_mounted) {
     g_path_from_ctgpr_note = true;
 }
 
+// The Homebrew Channel passes the DOL's path, "usb:/apps/..." when it
+// started RiftWii from a USB drive.
 bool StartedFromUsb() {
     return __system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
            __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr &&
@@ -887,9 +887,9 @@ int main() {
         riftwii::wii::NetWaitForBackground();
         riftwii::wii::logf("Menu closed: the background job is done\n");
         // The launch frame said it was waiting; it is not any more.
-        if (action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_DUMP || action == MENU_CHANNEL ||
+        if (action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_CHANNEL ||
             action == MENU_PLAY_CHANNEL || action == MENU_HOMEBREW)
-            RefreshLaunchFrame(state, action);
+            ShowLaunchFrame(state, action);
     }
     riftwii::wii::ReleaseUpdatePacks();
     // The menu's background work is over: the launch gets its spare back.
@@ -1040,16 +1040,6 @@ int main() {
         riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
         riftwii::wii::WaitForExit();
         std::exit(0);
-    } else if (action == MENU_DUMP) {
-        riftwii::wii::LogOpen("sd:/riftwii/dump.log");
-        riftwii::wii::logf("RiftWii: dump test files\n");
-        riftwii::wii::GuiScriptFinalShot(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
-        const std::vector<std::string> files = {"/opening.bnr"};
-        if (riftwii::wii::RunDump(files, "sd:/riftwii/dump", error)) {
-            riftwii::wii::logf("Done.\n");
-        } else {
-            riftwii::wii::logf("FAILED: %s\n", error.c_str());
-        }
     }
     riftwii::wii::LaunchMusicEnd("the launch ended");
     riftwii::wii::LogClose();

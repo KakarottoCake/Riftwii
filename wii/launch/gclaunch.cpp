@@ -115,7 +115,7 @@ private:
 
 // The image file at `path`, on the card or the USB drive; null when it
 // cannot be opened.
-std::shared_ptr<ByteSource> open_image_file(const std::string& path) {
+std::unique_ptr<ByteSource> open_image_file(const std::string& path) {
     std::unique_ptr<ByteSource> file;
     if (GcImageOnUsb(path)) {
         std::unique_ptr<UsbFile> usb(new UsbFile(path));
@@ -124,21 +124,8 @@ std::shared_ptr<ByteSource> open_image_file(const std::string& path) {
         std::unique_ptr<CardFile> card(new CardFile(path));
         if (card->ok()) file = std::move(card);
     }
-    return std::shared_ptr<ByteSource>(std::move(file));
+    return file;
 }
-
-// A file shared with what else reads it (an RVZ's reader), as the disc.
-class SharedFile final : public ByteSource {
-public:
-    explicit SharedFile(std::shared_ptr<ByteSource> file) : file_(std::move(file)) {}
-    std::uint64_t size() const override { return file_->size(); }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        return file_->read(offset, destination, length);
-    }
-
-private:
-    std::shared_ptr<ByteSource> file_;
-};
 
 // "SD" or "USB", for the scan's lines.
 const char* drive_of(const std::string& path) { return GcImageOnUsb(path) ? "USB" : "SD"; }
@@ -161,7 +148,7 @@ struct GcHead {
 bool read_gc_head(const std::string& path, GcHead& out) {
     out = GcHead{};
     out.rvz = GcImageIsRvz(path);
-    const std::shared_ptr<ByteSource> file = open_image_file(path);
+    const std::unique_ptr<ByteSource> file = open_image_file(path);
     if (!file) return false;
     if (out.rvz) {
         RvzHead head;
@@ -291,10 +278,6 @@ public:
                 const OpenStatus status = missing ? OpenStatus::NotFound : OpenStatus::IoError;
                 error = "external file '" + sd_path + "' " + to_string(status) + ": " + error;
                 return status;
-            }
-            if (file.entry.is_directory) {
-                error = "'" + key + "' is a directory";
-                return OpenStatus::Invalid;
             }
             found = files_.emplace(key, std::move(file)).first;
         }
@@ -509,9 +492,6 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
             }
         }
         PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_memory = true;
-        allowed.allow_folders = true;
         Plan plan;
         if (!plan_package(package, disc, allowed, plan, error)) {
             error = xml + ": " + error;
@@ -597,17 +577,17 @@ bool GcImageIsRvz(const std::string& path) { return ends_with(path, ".rvz"); }
 bool GcImageOnUsb(const std::string& path) { return riftwii::is_usb_path(path); }
 
 bool OpenGcDisc(const std::string& path, std::unique_ptr<ByteSource>& out, std::string& error) {
-    const std::shared_ptr<ByteSource> file = open_image_file(path);
+    std::unique_ptr<ByteSource> file = open_image_file(path);
     if (!file) {
         error = "cannot open " + path;
         return false;
     }
     if (!GcImageIsRvz(path)) {
-        out.reset(new SharedFile(file));
+        out = std::move(file);
         return true;
     }
     std::unique_ptr<RvzDiscSource> disc;
-    if (!RvzDiscSource::open(file, disc, error)) {
+    if (!RvzDiscSource::open(std::move(file), disc, error)) {
         error = path + ": " + error;
         return false;
     }
@@ -1315,7 +1295,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         const GameSettings& game = choices.game;
         image.progressive = gc_progressive_on(game, image.id, console);
         image.line240 = gc_line240_on(game, image.id, console);
-        image.widescreen = kGcWidescreenReady && gc_widescreen_on(game, image.id, console);
+        image.widescreen = gc_widescreen_on(game, image.id, console);
         image.language = gc_language_number(game, console);
         image.sharp = game.gc_sharp == "on";
         image.sixty_hz = gc_sixty_hz_on(game, image.id);
@@ -1357,8 +1337,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
              "the Wii's TV %s), Game language %s (Settings' %s, the Wii's language %d)\n",
              game.gc_progressive.c_str(), console.wii_progressive ? "on" : "off",
              console.component_cable ? "plugged in" : "not seen", gc_pal_game(image.id) ? ", a PAL game never gets 480p" : "",
-             !kGcWidescreenReady ? "held back from this release"
-             : gc_widescreen_off(image.id) != GcWidescreenOff::no
+             gc_widescreen_off(image.id) != GcWidescreenOff::no
                  ? "off for this game (its screen effects copy the picture over the scene, gxpatches.cpp)"
                  : game.gc_widescreen.c_str(),
              console.aspect.c_str(), console.wii_widescreen ? "16:9" : "4:3", game.gc_language.c_str(),

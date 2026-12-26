@@ -32,10 +32,6 @@ std::string emunand_title_text(std::uint64_t title) {
     return text;
 }
 
-bool emunand_system_title(std::uint64_t title) {
-    return (title >> 32) == 1;
-}
-
 std::string emunand_title_code(std::uint64_t title) {
     std::string code;
     for (int shift = 24; shift >= 0; shift -= 8) {

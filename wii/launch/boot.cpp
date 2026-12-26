@@ -54,7 +54,6 @@
 #include "playtimemark.hpp"
 #include "netsock.hpp"
 #include "riftwii/mempatch.hpp"
-#include "riftwii/nandcheck.hpp"
 #include "gcadapter.hpp"
 #include "hidpads.hpp"
 #include "padhook.hpp"
@@ -97,7 +96,6 @@
 #include "netmiis.hpp"
 #include "netsavepack.hpp"
 #include "riftwii/miidb.hpp"
-#include "riftwii/motionplus.hpp"
 #include "riftwii/netplaysave.hpp"
 #include "channel.hpp"
 #include "loadersettings.hpp"
@@ -477,12 +475,6 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
 // a mod with code of its own there.
 std::uint32_t g_code_handler_entry = kCodeHandlerEntry;
 
-// The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
-// the end of the game's video retrace handler. Leaves the game untouched
-// and says why when that cannot be done. With the WiiRD debugger and no
-// cheats it is installed with an empty list, for the PC's own codes.
-// `debugger_handler`, when given, says whether the handler installed is
-// the WiiRD debugger's (with no USB Gecko answering it is the plain one).
 // gameconfig.txt's pokes: whole words in the game's memory below this
 // loader ("<= limit - 4": address + 4 wraps to 0 for 0xFFFFFFFC), and a
 // pokeifequal's check anywhere in MEM1.
@@ -492,6 +484,12 @@ constexpr PokeLimits kPokeLimits{kMem1Start, kLoaderStart - 4, kMem1End - 4};
 // off (install_cheats): on a Wii U, whose vWii has no card slots.
 bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb"); }
 
+// The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
+// the end of the game's video retrace handler. Leaves the game untouched
+// and says why when that cannot be done. With the WiiRD debugger and no
+// cheats it is installed with an empty list, for the PC's own codes.
+// `debugger_handler`, when given, says whether the handler installed is
+// the WiiRD debugger's (with no USB Gecko answering it is the plain one).
 // `game_zeroed`: the memory the game's program wants zeroed (its BSS). A moved
 // code handler stays out of it; a code build's own list may be there on
 // purpose (a Project+ build stops the game clearing it).
@@ -915,51 +913,11 @@ void apply_motion_plus_video_seen(const std::vector<MemoryRegion>& loaded) {
 // has already mounted successfully. In particular, launch-era IOSes such
 // as IOS9 cannot initialise modern SDHC/SDXC cards after an IOS reload.
 bool needs_resident_sd(const BootOptions& options) {
-    if (!options.savegame_dir.empty() || !options.dlc_dir.empty() || !options.sd_replacements.empty()) return true;
-    for (const VirtualFile& file : options.virtual_files) {
-        if (!file.sd_runs.empty()) return true;
-    }
+    if (!options.savegame_dir.empty() || !options.dlc_dir.empty()) return true;
     for (const rt_entry& entry : options.table_entries) {
         if (entry.kind == RT_KIND_SD || entry.kind == RT_KIND_USB) return true;  // USB: d2x's /dev/usb2 is open here
     }
     return false;
-}
-
-// E4 self-check: reads every SD run of a replacement through the loader's
-// own client and logs the checksum of the bytes the game will see (the
-// same h = h * 31 + byte the runtime reports).
-bool verify_sd_replacement(const sdio::Card& card, const SdReplacement& r, std::string& error) {
-    std::uint8_t* sectors = static_cast<std::uint8_t*>(memalign(32, 64 * 512));
-    if (!sectors) {
-        error = "out of memory";
-        return false;
-    }
-    std::uint32_t checksum = 0;
-    std::uint64_t total = 0;
-    bool ok = true;
-    for (const PlacedRun& run : r.runs) {
-        std::uint64_t done = 0;
-        while (done < run.length && ok) {
-            const std::uint64_t at = run.skip + done;
-            const std::uint32_t sector = static_cast<std::uint32_t>(run.source + at / 512);
-            const std::uint32_t skip = static_cast<std::uint32_t>(at % 512);
-            std::uint32_t count = static_cast<std::uint32_t>(std::min<std::uint64_t>(64, (skip + run.length - done + 511) / 512));
-            if (!sdio::read_sectors(card, sector, count, sectors, error)) {
-                ok = false;
-                break;
-            }
-            const std::uint32_t take = static_cast<std::uint32_t>(std::min<std::uint64_t>(count * 512 - skip, run.length - done));
-            for (std::uint32_t k = 0; k < take; ++k) checksum = checksum * 31u + sectors[skip + k];
-            done += take;
-        }
-        total += run.length;
-    }
-    free(sectors);
-    if (ok) {
-        logf("SD check: 0x%llx bytes at partition offset 0x%llx read back, checksum %08x\n",
-             static_cast<unsigned long long>(total), static_cast<unsigned long long>(r.virtual_offset), checksum);
-    }
-    return ok;
 }
 
 // Low memory is written through the data cache, like the apploader's own
@@ -972,7 +930,6 @@ bool verify_sd_replacement(const sdio::Card& card, const SdReplacement& r, std::
 // apploader and the table build, where a hardware hang is otherwise
 // invisible. They go right before the runtime's raw SD handle opens (two
 // drivers must not drive the slot at once) or, without one, before the jump.
-// (g_card_live_for_log is defined with g_extras, above.)
 void release_card_and_log() {
     if (!g_card_live_for_log) return;
 #ifdef RIFTWII_TEST_BUILD
@@ -1464,16 +1421,6 @@ namespace {
 // MEM2 arena, one below the other in that order (docs/ARCHITECTURE.md,
 // "Memory").
 
-// Settings > GameCube adapter, against what the launch allows: Automatic
-// turns it off where it broke launches on hardware, and only looks for an
-// adapter when one may work; On tries anyway and says what it risks.
-// `game_ios` is the IOS the game will run on. `d2x_device` is what d2x
-// reads the game from while it runs (di::frag_device()'s numbers: 0
-// nothing, 1 the USB drive, 2 the SD card), and `d2x_reads` names it for
-// the log ("the game", "the emulated NAND"). `fresh_ios`: that IOS was
-// started for the game, so libogc's USB holds nothing of the menu's.
-// Leaves g_extras.gc_adapter On or Off (Demo stays Demo), and the
-// adapter's USB handle open only when it is On.
 // Whether a launch may put the pad code in, for loading the pads plugin
 // while the card is RiftWii's (PadsPluginForLaunch): Settings > GameCube
 // adapter not Off, the game's GameCube controllers setting on (it works on
@@ -1534,6 +1481,16 @@ bool pads_may_be_wanted() {
            HidPadsConnected();
 }
 
+// Settings > GameCube adapter, against what the launch allows: Automatic
+// turns it off where it broke launches on hardware, and only looks for an
+// adapter when one may work; On tries anyway and says what it risks.
+// `game_ios` is the IOS the game will run on. `d2x_device` is what d2x
+// reads the game from while it runs (di::frag_device()'s numbers: 0
+// nothing, 1 the USB drive, 2 the SD card), and `d2x_reads` names it for
+// the log ("the game", "the emulated NAND"). `fresh_ios`: that IOS was
+// started for the game, so libogc's USB holds nothing of the menu's.
+// Leaves g_extras.gc_adapter On or Off (Demo stays Demo), and the
+// adapter's USB handle open only when it is On.
 void settle_gc_adapter(int game_ios, int d2x_device, const char* d2x_reads, bool fresh_ios) {
     HidPadsPreload();
     const bool usb_pads = HidPadsConnected();
@@ -1665,7 +1622,6 @@ void move_bi2_arguments_below(std::uint32_t arena_end) {
          "(the game sets that end to them)\n", count, list, moved);
 }
 
-// Why a game gets none of the blobs below its MEM1 arena's top, or nullptr.
 // The last of the CTGP-R launch, after libogc's shutdown and the system call
 // vector (ctgplaunch.hpp, ctgpmmu.hpp), with interrupts off until the game
 // turns them on:
@@ -1690,7 +1646,6 @@ void start_ctgp_memory_map(const CtgpLaunchPlan& plan) {
     mtspr(DBAT2U, 0xE0000003);
     mtspr(DBAT2L, 0xE0000002);
     __asm__ volatile("isync");
-    if (!plan.mmu) return;
     const CtgpMmu& m = plan.mmu_regs;
     mtspr(DBAT7U, m.dbat7u);
     mtspr(DBAT7L, m.dbat7l);
@@ -1894,7 +1849,6 @@ struct ExtrasContext {
     bool gc_adapter = false;  // prepare_gc_pads found the adapter's functions
     bool gx_protected = false;
     bool code_build = false;
-    bool plain_code_build = false;
     bool code_build_crash_logs = false;  // its Mods page's switch (#496)
     // Code mods switched on, small ones in the code handler's own space
     // included: their crash logs switch holds for them too.
@@ -2190,9 +2144,8 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         // HAL's Kirby games (Return to Dream Land, Dream Collection)
         // without packs failed to make a heap and stayed black. Direct
         // shots read the frame buffer itself.
-        const bool direct = true;
         if (!plan_shot_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo), known,
-                            out.pad.read, out.pad.read_in_patch, g_extras.screenshots_demo, direct, patches,
+                            out.pad.read, out.pad.read_in_patch, patches,
                             out.shot, why, hook_placement(mem2_top_extras ? kShotVeneers : 0))) {
             logf("Screenshots: off: %s\n", why.c_str());
         }
@@ -2986,33 +2939,6 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
          os_restart, seconds, sleep_thread, kRestartTriggerStub + kRestartTriggerDataOffset);
 }
 
-// Why a launch can't keep the game connected to the SD card, in the plain
-// words the menu's question uses (FileDeviceReason there, with translations;
-// these are the launch's, as every other launch message is English).
-static const char* FileDeviceOffText(FileDeviceOffReason reason) {
-    switch (reason) {
-    case FileDeviceOffReason::PackExecutable:
-        return "RiftWii couldn't connect the pack's program to the SD card";
-    case FileDeviceOffReason::CodeBuild:
-        return "the selected code mod uses the SD card directly";
-    case FileDeviceOffReason::CardOpen:
-        return "RiftWii couldn't open the SD card for the game";
-    case FileDeviceOffReason::CardRoot:
-        return "RiftWii couldn't find the SD card's main folder";
-    case FileDeviceOffReason::GameIpc:
-        return "RiftWii couldn't find how this game opens files";
-    case FileDeviceOffReason::GameIpcFunctions:
-        return "the game is missing some functions needed for SD card access";
-    case FileDeviceOffReason::GameHook:
-        return "RiftWii couldn't connect one of the game's file functions to the SD card";
-    case FileDeviceOffReason::TestSwitch:
-        return "a test switch turned off SD card access for packs";
-    case FileDeviceOffReason::None:
-        break;
-    }
-    return "";
-}
-
 // The menu leaves the sound chip at 48 kHz. A game's sound start-up (the
 // SDK's AIInit) wants 32 kHz, and to change over it times the chip's sample
 // counter against the clock until the result is in range. In netplay the clock
@@ -3107,15 +3033,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // E5: files with new sizes move into the virtual window. The FST the
     // apploader loads is patched from an override while it goes by, and
     // the same bytes are served from memory should the game read the FST
-    // again; the files themselves become MEM replacements in the window.
+    // again. The pack's redirect entries serve the relocated files.
     // E6: created files add entries, so the table is rebuilt and grows in
     // place; the partition data header the apploader reads first (its FST
     // size field) is overridden the same way.
     // Moved, not copied: boot_game's options are this launch's own.
-    const bool file_replacements = !options.replacements.empty() || !options.sd_replacements.empty();
+    const bool file_replacements = !options.replacements.empty();
     PayloadPieces pieces;
     pieces.mem = std::move(options.replacements);
-    pieces.sd = std::move(options.sd_replacements);
     pieces.entries = std::move(options.table_entries);
     struct LoadOverride {
         std::uint64_t offset = 0;  // in the partition data
@@ -3146,7 +3071,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // offsets are the virtual handles of CTGP's open-file records, which its
     // own code in the game serves (no runtime).
     const bool ctgp_files = options.ctgpr && !options.ctgpr->files.empty();
-    const bool runtime_relocates = !options.virtual_files.empty() || !options.relocations.empty();
+    const bool runtime_relocates = !options.relocations.empty();
     const bool relocates = runtime_relocates || ctgp_files;
     if (relocates) {
         if (runtime_relocates && !options.install_resident) {
@@ -3190,8 +3115,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             const std::uint64_t end = r.offset + ((static_cast<std::uint64_t>(r.size) + 31) & ~std::uint64_t(31));
             if (end > window_cursor) window_cursor = end;
         }
-        if (!plan_virtual_window(fst, options.virtual_files, pieces.mem, pieces.sd, pieces.disc, window_cursor,
-                                 error)) {
+        if (window_cursor < kVirtualWindowStart || (window_cursor & 31) != 0) {
+            error = "virtual window cursor is not in the window";
             return false;
         }
         LoadOverride fst_override;
@@ -3256,7 +3181,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         overrides.push_back(std::move(fst_override));
         if (wiinet.active) layout.fst = std::move(fst);
         logf("Virtual window: %u file(s) at 0x%llx-0x%llx, FST rewritten\n",
-             static_cast<unsigned>(options.virtual_files.size() + options.relocations.size()),
+             static_cast<unsigned>(options.relocations.size()),
              static_cast<unsigned long long>(kVirtualWindowStart), static_cast<unsigned long long>(window_cursor));
     }
     // A replaced executable is read only by the apploader, from memory: in
@@ -3653,8 +3578,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
              forced ? "on anyway (the setting is On)" : "off", rvz.usb_fd >= 0 ? "the RVZ is read from" : "packs are read from");
         gc_adapter = forced;
     }
-    // Every launch needs it: the game crash hook (wii/hooks/faulthook.hpp) is
-    // always on.
     DolHeader dol;
     {
         if (!options.main_dol.empty()) {
@@ -3904,12 +3827,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     if (card.fd >= 0) {
         logf("SD card: fd %d, rca 0x%04x, %s\n", card.fd, card.rca,
              card.d2x ? "through d2x's /dev/sdio/sdhc (the game is on this card)" : card.sdhc ? "SDHC" : "SDSC");
-        if (options.verify_sd) {
-            for (const SdReplacement& r : pieces.sd) {
-                if (!r.runs.empty() && r.runs[0].kind != RT_KIND_SD) continue;  // on the USB drive
-                if (!verify_sd_replacement(card, r, error)) return false;
-            }
-        }
     }
 
     // The loader still owns IOS and the raw card handle. The popup uses
@@ -3944,7 +3861,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         const auto gecko = Settings().other.find("debug_gecko");
         ro.gecko = options.resident_gecko || (gecko != Settings().other.end() && gecko->second == "on");
         ro.pieces = std::move(pieces);
-        ro.table_tag = static_cast<std::uint64_t>(probe.partition.offset);
         ro.virtual_start_words = relocates ? static_cast<std::uint32_t>(kVirtualWindowStart >> 2) : 0;
         ro.sdio_fd = card.fd;
         ro.sdio_sdhc = card.sdhc;
@@ -3959,26 +3875,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         ro.savegame = savegame;
         ro.savegame.volume.sort_names = wii_netplay ? 1 : 0;
         ro.savegame.file_device = file_device && card.fd >= 0;
-        if (dlc.enabled && !ro.savegame.file_device) {
-            // In words a player can act on: the technical "file device"
-            // message left a player stuck on a pack whose own code has the
-            // card (boot_game checks its reason too).
-            if (file_device_off == FileDeviceOffReason::CodeBuild) {
-                error = "the pack's own code uses the SD card itself, so RiftWii can't serve the pack's downloadable "
-                        "content at the same time: turn the pack's code off (or the choice that adds its downloadable "
-                        "content) and start again";
-            } else {
-                // The reason the menu names in plain words, too.
-                const char* why = FileDeviceOffText(file_device_off);
-                error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
-                        "this launch can't";
-                if (why[0] != '\0') {
-                    error += ": ";
-                    error += why;
-                }
-            }
-            return false;
-        }
         ro.dlc = dlc;
         ro.rvz = rvz;
         ro.retail_bca = options.retail_bca;
@@ -4206,7 +4102,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.gc_adapter = gc_adapter;
     extras_context.gx_protected = gx_protected;
     extras_context.code_build = code_build;
-    extras_context.plain_code_build = plain_code_build;
     extras_context.code_mods_on = !g_extras.code_builds.empty();
     extras_context.code_build_crash_logs = extras_context.code_mods_on && g_extras.code_build_crash_logs;
     extras_context.clears_mem1_top = clears_mem1_top;
@@ -4690,8 +4585,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
              options.ctgpr->arena1_hi);
         leave_ctgpr_return_note();
     } else if (g_extras.server != WfcServer::Off) {
-        const bool packs = !options.memory_patches.empty() || !options.virtual_files.empty() ||
-                           file_replacements;
+        const bool packs = !options.memory_patches.empty() || file_replacements;
         if (!allow_game_patch(GamePatchKind::Wfc, "Online server")) {
             // The reason was logged above.
         } else if (packs) logf("WFC: not patched; packs are on\n");
@@ -4887,7 +4781,7 @@ bool LaunchMayTakePadCode(bool ctgpr_native) {
     // pads_may_be_wanted reads the USB pads' list (HidPadsPreload), which
     // only the pad code uses: not even asked for CTGP-R.
     if (ctgpr_native) g_native_home = false;
-    return launch_preloads_pads(ctgpr_native, !ctgpr_native && pads_may_be_wanted());
+    return !ctgpr_native && pads_may_be_wanted();
 }
 
 void ForgetGcPortCheck() { g_gc_port_answer = -1; }
@@ -4949,10 +4843,6 @@ static bool remount_sd(const char* after, std::string& error) {
     return mounted;
 }
 
-// The savegame folder: created when missing, then located on the card
-// for the runtime's FAT engine. libfat writes back lazily, so the card is
-// unmounted (which flushes) and mounted again before the raw reads, the
-// log closed and reopened around that.
 // A save folder as this launch finds it: whether it is there, holds the
 // clone marker (a hidden file left until the runtime's copy of the Wii's
 // save finishes), and so whether the runtime copies the Wii's save in. One
@@ -5444,15 +5334,6 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         logf("DLC: more than %u titles in %s: the rest are not served\n",
              static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str());
         titles.resize(RTDLC_MAX_TITLES);
-        // Each title's card TMD follows its own, so the last served
-        // title's card TMD and filenames end the block.
-        std::size_t end = 0;
-        for (const rtdlc_title& title : titles) {
-            const std::size_t card_end = static_cast<std::size_t>(title.card_offset) + title.card_size +
-                static_cast<std::size_t>(title.count) * RTDLC_CONTENT_NAME_BYTES;
-            if (card_end > end) end = card_end;
-        }
-        tmds.resize(end);
     }
     dlc.titles = std::move(titles);
     dlc.tmd_bytes = std::move(tmds);
@@ -5615,7 +5496,8 @@ bool apply_return_to(const std::vector<MemoryRegion>& loaded, u64 title, std::ui
 
 // Test switches for a game that only fails on a console: settings.txt
 // "debug_off = bca, fault, dolswitch, 480p, returnto, consoletype, prerun,
-// closepart, identify, padmem2, netmem2, netaudio"
+// closepart, identify, padmem2, netmem2, netaudio, startfile, prerunkeep,
+// wpadlog, sdshare, reset, slotb, musicresume"
 // turns those extras off one by one (PMEX Remix's SD files fail under
 // RiftWii on a Wii but not under USB Loader GX with the same cIOS).
 // padmem2 puts the pad code back below the MEM1 arena's top, for a game
@@ -5976,8 +5858,6 @@ static bool send_netplay_host_save(const DiscProbe& probe, BootOptions& effectiv
     return send_host_shared(wiinet, bundle, note, error);
 }
 
-// A guest's (or watcher's) side: the host's save, received in the setup,
-// in the game's netplay folder.
 // The language and TV shape the host's game will see, sent to every
 // console with the host's pack list (docs/WIINETPLAY.md, section 7): the
 // game's own choices, or the console's settings where RiftWii won't patch
@@ -6057,6 +5937,8 @@ static void netplay_use_60hz(const DiscProbe& probe) {
          to_string(mode), to_string(was));
 }
 
+// A guest's (or watcher's) side: the host's save, received in the setup,
+// in the game's netplay folder.
 static bool use_netplay_guest_save(const DiscProbe& probe, BootOptions& effective,
                                    FileDeviceOffReason file_device_off, WiinetSession& wiinet, std::string& error) {
     if (LaunchPackKeepsSaves()) {
@@ -6105,8 +5987,6 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         options.install_resident = false;
         options.resident_gecko = false;
         options.replacements.clear();
-        options.virtual_files.clear();
-        options.sd_replacements.clear();
         options.table_entries.clear();
         options.relocations.clear();
         options.memory_patches.clear();
@@ -6130,7 +6010,6 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         g_extras.wiird_pause = false;
         g_extras.gc_adapter = GcAdapterMode::Off;
         g_extras.screenshots = false;
-        g_extras.screenshots_demo = false;
         g_extras.video = VideoSettings{};
         g_extras.region_video = false;
         g_extras.aspect = -1;
@@ -6153,7 +6032,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     if (!options.memory_patches.empty() && !gx_patch_allowed(g_extras.game_id, GamePatchKind::PackMemory))
         refused = "this pack's memory patches";
     else if ((!options.main_dol.empty() || !options.table_entries.empty() || !options.relocations.empty() ||
-              !options.replacements.empty() || !options.virtual_files.empty() || !options.sd_replacements.empty()) &&
+              !options.replacements.empty()) &&
              !gx_patch_allowed(g_extras.game_id, GamePatchKind::PackFiles))
         refused = "this pack's file or program replacements";
     else if (!g_extras.code_builds.empty() && !gx_patch_allowed(g_extras.game_id, GamePatchKind::Cheats))
@@ -6198,8 +6077,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         std::string why;
         if (!executable_has_ipc(effective.main_dol, why)) {
             const bool files = !effective.table_entries.empty() || !effective.relocations.empty() ||
-                               !effective.replacements.empty() || !effective.virtual_files.empty() ||
-                               !effective.sd_replacements.empty() || di::has_partition_resolver();
+                               !effective.replacements.empty() || di::has_partition_resolver();
             if (files) {
                 error = "this pack replaces main.dol with a program RiftWii can't hook (" + why +
                         "), so its file replacements can't be served" +
@@ -6353,8 +6231,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // with no pack picked at all.
     if (g_extras.code_build_in_image && effective.install_resident && !effective.savegame_dir.empty()) {
         const bool pack_needs_runtime = !effective.table_entries.empty() || !effective.relocations.empty() ||
-                                        !effective.replacements.empty() || !effective.virtual_files.empty() ||
-                                        !effective.sd_replacements.empty() || effective.resident_gecko ||
+                                        !effective.replacements.empty() || effective.resident_gecko ||
                                         di::has_partition_resolver();
         if (!pack_needs_runtime) {
             logf("Saves: the save stays on the console (NAND), not in %s: the code build inside %s reads the SD "
@@ -6476,7 +6353,14 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
                     "content) and start again";
         } else {
             error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
-                    "this launch can't (boot.log says why)";
+                    "this launch can't";
+            if (file_device_off == FileDeviceOffReason::PackExecutable) {
+                error += ": RiftWii couldn't connect the pack's program to the SD card";
+            } else if (file_device_off == FileDeviceOffReason::CardRoot) {
+                error += ": RiftWii couldn't find the SD card's main folder";
+            } else if (file_device_off == FileDeviceOffReason::TestSwitch) {
+                error += ": a test switch turned off SD card access for packs";
+            }
         }
         return false;
     }

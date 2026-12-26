@@ -174,7 +174,7 @@ void restart() {
     const auto source_start = record.find('\n') + 1;
     const auto source_end = record.find('\n', source_start);
     const std::string identity = record.substr(source_start, source_end - source_start);
-    const std::string expired = emulator_art_miss(EmulatorArtMissSource::SteamGrid, identity,
+    const std::string expired = emulator_art_miss(identity,
                                                   std::time(nullptr) - kEmulatorArtWeek);
     EXPECT(WriteWholeFile(miss_path, expired.data(), expired.size()));
     EXPECT(EmulatorCoverWanted(missing));

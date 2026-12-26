@@ -14,7 +14,7 @@
 // (/releases/latest, which leaves pre-releases out).
 namespace riftwii {
 
-// The release's own decoded "tag_name" (the first release's for an array answer), 1..64 bytes of
+// The release's own decoded "tag_name", 1..64 bytes of
 // A-Z a-z 0-9 . _ + - (it is stored and later appended to a GitHub API URL; release tags look
 // like v2610-691), but not "." or "..". Any other byte after decoding refuses it. False, with
 // `tag` unchanged, otherwise.
@@ -51,10 +51,7 @@ bool riftwii_release_asset_url(const std::string& url);
 // malformed, unmatched, or refused, with `out` unchanged.
 bool release_asset_from_json(const std::string& json, const std::string& name, ReleaseAsset& out);
 
-// Orders versions such as "2.0.0-beta", "v1.0.9-beta" and "2.0.1": the
-// numbers first, then a final release after any "-suffix" of the same
-// numbers, then the suffixes as text ("beta" after "alpha", "rc" after
-// "beta"). -1, 0 or 1.
+// Compare YYMM or YYMM-N, with an optional v prefix. Returns -1, 0 or 1.
 int compare_versions(const std::string& a, const std::string& b);
 
 // One file the in-app update writes, in the order it writes them.
@@ -64,6 +61,18 @@ struct UpdateWrite {
     std::size_t size = 0;
     bool dol = false;         // the new boot.dol, which comes as its own download
 };
+
+// The apps part's name for the full menu font (tools/make_update_pack.py).
+constexpr const char* kMenuFontFile = "riftwii/font.ttf";
+constexpr const char* kMenuFontLicense = "riftwii/OFL.txt";
+constexpr const char* kKoreanFontFile = "riftwii/korean.ttf";
+constexpr const char* kKoreanFontLicense = "riftwii/Korean-OFL.txt";
+
+// Fonts and their license go beside the DOL, before the new DOL is written.
+inline bool is_menu_font_file(const std::string& path) {
+    return path == kMenuFontFile || path == kMenuFontLicense ||
+           path == kKoreanFontFile || path == kKoreanFontLicense;
+}
 
 // The in-app update's writes, in order (docs/PLUGINS.md, "Updates: plugins
 // first"): every plugin of the release's apps pack (`apps`, the apps part
@@ -78,18 +87,6 @@ struct UpdateWrite {
 // in `dol_path`'s folder. The rest of the apps part waits for the new DOL's
 // first start.
 // False, with `error`, and nothing to write, otherwise.
-// The apps part's name for the full menu font (tools/make_update_pack.py).
-constexpr const char* kMenuFontFile = "riftwii/font.ttf";
-constexpr const char* kMenuFontLicense = "riftwii/OFL.txt";
-constexpr const char* kKoreanFontFile = "riftwii/korean.ttf";
-constexpr const char* kKoreanFontLicense = "riftwii/Korean-OFL.txt";
-
-// Fonts and their license go beside the DOL, before the new DOL is written.
-inline bool is_menu_font_file(const std::string& path) {
-    return path == kMenuFontFile || path == kMenuFontLicense ||
-           path == kKoreanFontFile || path == kKoreanFontLicense;
-}
-
 bool plan_update_writes(const ThemePack& apps, const std::string& release, const std::string& plugin_dir,
                         const std::string& dol_path, std::vector<UpdateWrite>& out, std::string& error);
 

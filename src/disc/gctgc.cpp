@@ -220,7 +220,7 @@ constexpr std::size_t kNearSteps = 3;
 constexpr std::size_t kNearList = 12;
 
 // The list's address when the words before `end` (a stwx storing the
-// list's 0) are the run find_gc_tgc_menu_args describes; 0 when not.
+// list's 0) are the run find_gc_tgc_menu_start describes; 0 when not.
 std::uint32_t menu_args_ending_at(const std::uint8_t* bytes, std::size_t end) {
     const auto word = [&](std::size_t i) { return be32(bytes + i * 4); };
     const std::uint32_t last = word(end);

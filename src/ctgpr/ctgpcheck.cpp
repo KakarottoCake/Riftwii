@@ -100,7 +100,6 @@ bool ctgp_check_parse_reply(const std::uint8_t* data, std::size_t size, CtgpChec
     out = CtgpCheckReply();
     out.timestamp = be32(data + 0x4C);
     out.status = data[0x50];
-    out.flag = data[0x51];
     if (be32(data) == kReplyWithUpdate) {
         const std::uint32_t second = be32(data + 0x56);
         if (second > kMaxSignature || 0x5A + second > total) {

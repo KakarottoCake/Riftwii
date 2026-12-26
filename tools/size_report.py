@@ -6,7 +6,7 @@ that changed against a baseline from the base branch.
 
     python3 tools/size_report.py --dol riftwii.dol \\
         --blob build-runtime/riftwii_rt.bin ... \\
-        --plugin build-plugins/selftest.rwp ... \\
+        --plugin build-plugins/gamecube.rwp ... \\
         [--elf riftwii.elf] [--baseline base.json] [--json-out size-report.json]
 
 Prints a Markdown table on stdout (CI appends it to the job summary) and

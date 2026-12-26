@@ -35,18 +35,12 @@ std::unique_ptr<ByteSource> open_wad_source(const std::string& path, std::string
 bool read_console_wad_banner(const ByteSource& source, const WadMetadata& metadata,
                               std::uint8_t title_key[16], std::vector<std::uint8_t>& banner,
                               std::string& error);
-// The same sources, proven on the WAD's smallest content instead of its
-// banner, for installing a WAD that has no banner or a large one.
-bool read_console_wad_install_key(const ByteSource& source, const WadMetadata& metadata,
-                                  std::uint8_t title_key[16], std::string& error);
 
 // Installs the WAD at `path` into the emulated NAND `folder` (sd:/...).
 // `progress` gets the fraction done. False with `error` in a plain
 // sentence; a content that does not match its hash is not kept. `code`
 // is the title's four-letter code once known.
-// A null common_key selects the verified OTP / IOS / BootMii route for
-// this WAD. Explicit keys are retained for tools and synthetic host tests.
-bool install_wad(const std::string& path, const std::string& folder, const std::uint8_t common_key[16],
+bool install_wad(const std::string& path, const std::string& folder,
                  const std::function<void(double)>& progress, std::string& code, std::string& error,
                  std::uint64_t expected_title = 0, const Sha1Digest* source_stamp = nullptr);
 

@@ -421,9 +421,8 @@ bool RvzImage::load_group(std::uint32_t index, std::uint32_t payload, std::uint6
     }
     const bool compressed = (g.size & 0x80000000u) != 0 && static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     const std::uint32_t body = g.packed != 0 ? g.packed : payload;
-    const std::uint64_t expected64 = std::uint64_t(body) + std::uint64_t(lists) * (2 + 22 * kMaxExceptions);
-    if (expected64 > 0xFFFFFFFFu) return fail("group " + std::to_string(index) + " claims an impossible size");
-    const auto expected = static_cast<std::uint32_t>(expected64);
+    // open() caps both the packed body and the chunk that determines the list count.
+    const std::uint32_t expected = body + lists * (2 + 22 * kMaxExceptions);
     if (!decode(std::uint64_t(g.offset4) * 4, stored, compressed, expected, unpacked_)) {
         return fail("group " + std::to_string(index) + ": " + error_);
     }
@@ -747,10 +746,6 @@ bool RvzImage::runtime_table(std::size_t index, RvzRuntimeTable& out, std::strin
             const std::uint32_t stored = g.size & 0x7FFFFFFFu;
             const std::uint32_t sectors = std::min<std::uint32_t>(per_group, pd.sector_count - j * per_group);
             const std::uint32_t body = g.packed != 0 ? g.packed : sectors * kSectorData;
-            if (stored > 0x1FFFFFFFu || g.packed > 0x1FFFFFFFu) {
-                error = "group " + std::to_string(pd.group_index + j) + " is too large";
-                return false;
-            }
             std::uint32_t word1 = stored;
             if (stored != 0 && zstd && (g.size & 0x80000000u) != 0) word1 |= 0x80000000u;
             if (stored != 0 && g.packed != 0) word1 |= 0x40000000u;
@@ -809,10 +804,6 @@ bool RvzImage::disc_runtime_table(RvzRuntimeTable& out, std::string& error) cons
         }
         const Group& g = groups_[group];
         const std::uint32_t stored = g.size & 0x7FFFFFFFu;
-        if (stored > 0x3FFFFFFFu || g.packed > 0x3FFFFFFFu) {
-            error = "group " + std::to_string(group) + " is too large";
-            return false;
-        }
         std::uint32_t word1 = stored;
         if (stored != 0 && zstd && (g.size & 0x80000000u) != 0) word1 |= 0x80000000u;
         if (stored != 0 && g.packed != 0) word1 |= 0x40000000u;

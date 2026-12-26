@@ -3,12 +3,10 @@
 #include "wiifont.hpp"
 
 #include <gccore.h>
-#include <malloc.h>
 
 #include <sys/stat.h>
 
 #include <cstdio>
-#include <cstdlib>
 
 #include "FreeTypeGX.h"
 #include "loadersettings.hpp"

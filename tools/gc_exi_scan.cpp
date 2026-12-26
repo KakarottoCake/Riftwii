@@ -120,12 +120,6 @@ int scan(const char* path) {
     if (found.blocks == 0 && found.partial_blocks != 0) {
         std::printf("  partial list from the table at 0x%08x\n", found.partial_blocks);
     }
-    if (found.listed_refusal != GcExiFunctions::ListedRefusal::None) {
-        static const char* const kReasons[] = {"none", "EXIProbe not alone", "EXIAttach does not follow EXIProbe",
-                                               "a branch to the probe outside the EXI functions"};
-        std::printf("  listed-game check refused: %s at 0x%08x\n",
-                    kReasons[static_cast<unsigned>(found.listed_refusal)], found.listed_refusal_at);
-    }
     const GcExiDecision decision = decide_gc_exi_hooks(found, text);
     if (decision.verdict != GcExiVerdict::Hook && found.blocks != 0) {
         std::printf("  the loader's gate would refuse it (verdict %u)\n", static_cast<unsigned>(decision.verdict));

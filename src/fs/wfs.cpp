@@ -43,7 +43,6 @@ constexpr std::size_t kAreaIv = 0x00;
 constexpr std::size_t kAreaBlocksCount = 0x04;
 constexpr std::size_t kAreaRootDirectory = 0x08;
 constexpr std::size_t kAreaBlockLog2 = 0x15;
-constexpr std::size_t kAreaHeaderBytes = 0x60;
 
 // A directory tree block: the block header, a 32-byte sub-allocator, then
 // the tree's root node offset and its count of names.
@@ -87,7 +86,6 @@ std::uint32_t div_ceil(std::uint32_t n, std::uint32_t d) {
 // The SHA-1 a metadata block carries of itself: over the whole block, its
 // own 20 bytes counted as 0xFF.
 bool metadata_hash_ok(const std::vector<std::uint8_t>& block) {
-    if (block.size() < kBlockHeaderBytes) return false;
     static const std::uint8_t kPlaceholder[kHashBytes] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
                                                           0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     Sha1 sha;
@@ -134,13 +132,8 @@ void WfsVolume::decrypt_block0(std::vector<std::uint8_t>& block, std::uint32_t s
     aes.cbc_decrypt(aes_iv, block.data(), block.data(), block.size());
 }
 
-bool WfsVolume::read_block(std::uint32_t physical, std::uint8_t log2, std::uint32_t data_bytes, std::uint32_t iv,
+bool WfsVolume::read_block(std::uint32_t physical, std::uint32_t data_bytes, std::uint32_t iv,
                            bool encrypted, std::vector<std::uint8_t>& out, std::string& error) const {
-    const std::uint32_t capacity = std::uint32_t{1} << log2;
-    if (data_bytes == 0 || data_bytes > capacity) {
-        error = block_text(physical) + " was asked for " + std::to_string(data_bytes) + " bytes";
-        return false;
-    }
     // Sectors are read and decrypted whole; the data's own size is what
     // the caller keeps.
     const std::uint32_t aligned = div_ceil(data_bytes, kSectorBytes) * kSectorBytes;
@@ -196,7 +189,7 @@ bool WfsVolume::metadata_block(const Area& area, std::uint32_t area_block, std::
     Cached fresh;
     fresh.physical = physical32;
     fresh.log2 = log2;
-    if (!read_block(physical32, log2, std::uint32_t{1} << log2, block_iv(area, physical32), true, fresh.bytes, error))
+    if (!read_block(physical32, std::uint32_t{1} << log2, block_iv(area, physical32), true, fresh.bytes, error))
         return false;
     if (!metadata_hash_ok(fresh.bytes)) {
         error = block_text(physical32) + " (metadata) fails its hash: the drive is damaged";
@@ -208,7 +201,7 @@ bool WfsVolume::metadata_block(const Area& area, std::uint32_t area_block, std::
     return true;
 }
 
-bool WfsVolume::data_block(const Area& area, std::uint32_t area_block, std::uint8_t log2, std::uint32_t data_bytes,
+bool WfsVolume::data_block(const Area& area, std::uint32_t area_block, std::uint32_t data_bytes,
                            const std::uint8_t* hash, bool encrypted, std::vector<std::uint8_t>& out,
                            std::string& error) const {
     const std::uint8_t area_shift = static_cast<std::uint8_t>(area.log2 - kPhysicalLog2);
@@ -218,7 +211,7 @@ bool WfsVolume::data_block(const Area& area, std::uint32_t area_block, std::uint
         return false;
     }
     const auto physical32 = static_cast<std::uint32_t>(physical);
-    if (!read_block(physical32, log2, data_bytes, block_iv(area, physical32), encrypted, out, error)) return false;
+    if (!read_block(physical32, data_bytes, block_iv(area, physical32), encrypted, out, error)) return false;
     // The hash covers the sectors read, the padding after the data too.
     Sha1 sha;
     sha.update(out.data(), out.size());
@@ -313,10 +306,6 @@ bool WfsVolume::open(BlockReader reader, std::uint64_t first_lba, std::uint64_t 
     version_ = be32(block0.data() + kDeviceVersion);
     device_type_ = be16(block0.data() + kDeviceType);
     const std::uint8_t* area = block0.data() + kBlockHeaderBytes + kDeviceHeaderBytes;
-    if (kBlockHeaderBytes + kDeviceHeaderBytes + kAreaHeaderBytes > block0.size()) {
-        error = "block 0 is too small for the root area's header";
-        return false;
-    }
     root_.first = 0;
     root_.iv = be32(area + kAreaIv);
     root_.log2 = area[kAreaBlockLog2];
@@ -331,10 +320,6 @@ bool WfsVolume::open(BlockReader reader, std::uint64_t first_lba, std::uint64_t 
 bool WfsVolume::tree_pairs(const std::vector<std::uint8_t>& block, bool parent_tree,
                            std::vector<std::pair<std::string, std::uint32_t>>& out, std::string& error) const {
     out.clear();
-    if (block.size() < kTreeFirstNode) {
-        error = "a directory block is too small for its tree";
-        return false;
-    }
     const std::uint16_t count = be16(block.data() + kTreeCount);
     if (count == 0) return true;
 
@@ -405,10 +390,6 @@ bool WfsVolume::quota_area(const Area& parent, std::uint32_t area_block, std::ui
     // parent's); everything inside it then counts from that block.
     const std::vector<std::uint8_t>* header = nullptr;
     if (!metadata_block(parent, area_block, log2, header, error)) return false;
-    if (header->size() < kBlockHeaderBytes + kAreaHeaderBytes) {
-        error = "a quota's header block is too small";
-        return false;
-    }
     const std::uint8_t* area = header->data() + kBlockHeaderBytes;
     const std::uint8_t area_shift = static_cast<std::uint8_t>(parent.log2 - kPhysicalLog2);
     out.first = parent.first + (area_block << area_shift);
@@ -696,7 +677,7 @@ bool WfsVolume::read(const WfsEntry& file, std::uint32_t offset, std::uint8_t* o
         const std::uint64_t block_start = std::uint64_t{index} << log2;
         const auto data_bytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{1} << log2,
                                                                                     file.size - block_start));
-        if (!data_block(area, area_block, log2, data_bytes, hash, encrypted, data, error)) return false;
+        if (!data_block(area, area_block, data_bytes, hash, encrypted, data, error)) return false;
         const auto skip = static_cast<std::size_t>(at - block_start);
         const std::size_t take = std::min<std::size_t>(length, data.size() - skip);
         std::memcpy(out, data.data() + skip, take);

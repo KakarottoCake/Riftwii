@@ -58,7 +58,7 @@ void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out
     }
     /* No such port, or nothing in it (unplugged past the grace period):
      * nothing pressed, everything centred (no table: the blob has no data
-     * section of its own to keep one in; CodeRabbit CLI). */
+     * section of its own to keep one in). */
     out->buttons = 0;
     for (k = 0; k < 6; ++k) out->axes[k] = 0;
     out->trigger[0] = out->trigger[1] = 0;
@@ -219,7 +219,7 @@ static void rtsrc_raw_stick(const uint8_t* p, int32_t* out) {
     const uint32_t length2 = (uint32_t)(x * x + y * y);
     if (length2 > (uint32_t)(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL)) {
         /* The root rounded up, so the pair lands inside: (308, 61) reads
-         * as (256, 1), whose root rounds down to 256 (CodeRabbit on #680). */
+         * as (256, 1), whose root rounds down to 256. */
         uint32_t root = rtsrc_isqrt(length2);
         if (root * root < length2) ++root;
         const int32_t length = (int32_t)root;
@@ -284,7 +284,6 @@ enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, i
         const int arrived = !(c->present & bit);
         rtsrc_encode(sample, c->pad[channel]);
         c->seen[channel] = now | 1u;
-        ++c->taken[channel];
         c->present |= bit;
         return arrived ? RTSRC_ARRIVED : RTSRC_REPORT;
     }
@@ -313,8 +312,8 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
     /* Ports held by Classic Controllers that are here (`given`), and by ones
      * taken off (`kept`): one taken off keeps its port to come back to
      * while another Classic Controller finds a port nobody holds; with none
-     * such, it gives its up (CodeRabbit CLI: it had kept a free port from
-     * another for good). */
+     * such, it gives its up (it had kept a free port from another for
+     * good). */
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         if (c->port[chan] == 0) continue;
         if ((c->present >> chan) & 1u)
@@ -325,7 +324,7 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
     /* The Wii Remote choices: each Classic Controller that needs a number
      * this read and whose own is free keeps that one for itself before any
      * other takes a number, so one that came in the same read on a lower
-     * channel doesn't take it as its first free (CodeRabbit on #670). */
+     * channel doesn't take it as its first free. */
     if (own_first)
         for (chan = 0; chan < RTSRC_PORTS; ++chan)
             if (((c->present >> chan) & 1u) && rtsrc_classic_needs_port(c, status, chan, taken) &&
@@ -337,7 +336,7 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         /* Stale (no sample for `grace`): the sample kept and its raw buttons
          * (its HOME, - and +) are cleared now, whether or not it gets a port
          * this read, so a port freed after the clock wraps back to the old
-         * sample's time can't bring them back (CodeRabbit on #670). */
+         * sample's time can't bring them back. */
         if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) c->pad[chan][k] = 0;
             c->hold[chan] = 0;
@@ -378,16 +377,9 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         }
         port = c->port[chan] - 1u;
         out = status + port * RTSRC_PAD_BYTES;
-        if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
-            /* Stale: plugged in, nothing pressed (no error, all else 0; its
-             * kept sample was cleared above, CodeRabbit). */
-            for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = 0;
-        } else {
-            for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k];
-        }
+        for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k];
         mask |= 1u << port;
         c->playing |= 1u << chan;
-        ++c->filled;
     }
     return mask;
 }

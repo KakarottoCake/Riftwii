@@ -320,12 +320,6 @@ void ScanEmulators(EmulatorCatalog& out, bool (*stop)()) {
          static_cast<unsigned>(out.addons.size()), static_cast<unsigned>(out.games.size()));
 }
 
-void ForgetSdEmulators(EmulatorCatalog& catalog) {
-    // App indexes belong to this snapshot. Drop it whole when the SD card
-    // leaves, and rebuild it at the next drive scan.
-    catalog = {};
-}
-
 // A save interrupted before the new file takes its place leaves the old
 // settings in the backup. The temporary file is never a committed save.
 static bool read_values_file(const std::string& path, std::string& text) {

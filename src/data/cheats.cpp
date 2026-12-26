@@ -16,8 +16,6 @@
 namespace riftwii {
 namespace {
 
-std::string trim(const std::string& s) { return trim_text(s); }
-
 // "XXXXXXXX XXXXXXXX": 1 with the two words, 2 when it has that shape
 // with placeholders (letters beyond F) in it, 0 otherwise.
 int code_line(const std::string& line, std::uint32_t& a, std::uint32_t& b) {
@@ -151,7 +149,7 @@ CheatBlocks split_blocks(const std::string& text) {
     LineReader in(text);
     std::string raw;
     std::vector<std::string> lines;
-    while (in.next(raw)) lines.push_back(trim(raw));
+    while (in.next(raw)) lines.push_back(trim_text(raw));
     if (!lines.empty() && lines[0].compare(0, 3, "\xEF\xBB\xBF") == 0) lines[0] = lines[0].substr(3);
     std::size_t i = 0;
     // As parse_cheat_text reads the header.
@@ -249,7 +247,7 @@ std::vector<std::string> template_of(const std::vector<std::string>& block) {
     const std::size_t n = std::char_traits<char>::length(kCheatTemplateNote);
     std::uint32_t a, b;
     for (std::size_t k = 1; k < block.size(); ++k) {
-        if (is_template(block[k])) kept.push_back(trim(block[k].substr(n)));
+        if (is_template(block[k])) kept.push_back(trim_text(block[k].substr(n)));
         else if (code_line(block[k], a, b) != 0) codes.push_back(block[k]);
     }
     return kept.empty() ? codes : kept;
@@ -661,7 +659,7 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
             offsets.push_back(offset + (first == std::string::npos ? 0 : first));
         }
         offset += raw.size() + 1;
-        lines.push_back(trim(raw));
+        lines.push_back(trim_text(raw));
     }
     // A UTF-8 byte order mark from a PC editor.
     if (!lines.empty() && lines[0].compare(0, 3, "\xEF\xBB\xBF") == 0) lines[0] = lines[0].substr(3);
@@ -698,7 +696,6 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
             if (heading >= 0) {
                 section = heading;
                 shown = shown_for(section, revision);
-                out.revisions.push_back(static_cast<std::uint8_t>(heading));
                 continue;
             }
             current.name = line;
@@ -1148,14 +1145,6 @@ std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* contex
     return end;
 }
 
-// Where a goto (66) or gosub (68 to 6E) may land, added to `entries`
-// (a std::vector<std::size_t>), from the line after it: the count as a
-// signed 16-bit number (for a list made for a handler that goes back), and
-// as this handler reads it (codehandleronly.s, _b: the count sign-extended,
-// times 8, masked to bits 9 to 28, so a negative count goes far forward,
-// to 8 * count mod 0x800000). A repeat (62)
-// and a return (64) land on the line after a 60 or a gosub, which the walk
-// visits anyway.
 // Where this handler takes the goto or gosub at byte `at` (the second of
 // note_jump_entries' landings): never back, and past the list's end code
 // for a count that reaches it.
@@ -1164,6 +1153,14 @@ std::uint64_t handler_landing(std::size_t at, std::uint32_t first) {
     return std::uint64_t(at) + 8 + ((static_cast<std::uint32_t>(count) << 3) & 0x007FFFF8u);
 }
 
+// Where a goto (66) or gosub (68 to 6E) may land, added to `entries`
+// (a std::vector<std::size_t>), from the line after it: the count as a
+// signed 16-bit number (for a list made for a handler that goes back), and
+// as this handler reads it (codehandleronly.s, _b: the count sign-extended,
+// times 8, masked to bits 9 to 28, so a negative count goes far forward,
+// to 8 * count mod 0x800000). A repeat (62)
+// and a return (64) land on the line after a 60 or a gosub, which the walk
+// visits anyway.
 void note_jump_entries(void* entries, std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type,
                        std::size_t) {
     if (type != 0x66 && (type < 0x68 || type > 0x6E)) return;
@@ -1425,14 +1422,13 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     TopSet tops;
     tops.add(0x80000000u);
     bool tops_unknown = false;
-    const auto add_top = [&](std::uint32_t top) { tops.add(top); };
     const auto change_base = [&](BaseChange change, std::uint32_t to, bool maybe_skipped) {
         if (change == BaseChange::None) return;
         if (!maybe_skipped) {
             tops.clear();
             tops_unknown = false;
         }
-        if (change == BaseChange::Set) add_top(to & 0xFE000000u);
+        if (change == BaseChange::Set) tops.add(to & 0xFE000000u);
         else tops_unknown = true;
     };
     // Conditions still open: an E2 closes its count of them, an E0 all.
@@ -1456,7 +1452,7 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
                                                      std::uint32_t type, std::size_t extra) {
         if (!in_revisits && at >= revisits.from) {
             in_revisits = true;
-            for (const std::uint32_t top : revisits.tops) add_top(top);
+            for (const std::uint32_t top : revisits.tops) tops.add(top);
             if (revisits.unknown) tops_unknown = true;
         }
         // How many bytes this code writes on the base address; 0 when it
@@ -1642,11 +1638,6 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
 }
 
 }  // namespace
-
-std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
-    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan, SIZE_MAX, false);
-}
 
 std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found,

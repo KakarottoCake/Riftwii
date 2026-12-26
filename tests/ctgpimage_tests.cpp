@@ -96,7 +96,6 @@ static void test_image() {
     std::string error;
     EXPECT_TRUE(ctgp_build_image(boot, boat, beat, rows, CtgpRegion::P, img, error));
     EXPECT_EQ(img.hooks.size(), (std::size_t)37);
-    EXPECT_EQ(img.optional_hooks.size(), (std::size_t)2);
     // hook 0: a plain branch from row 0 (PAL column) to the first destination
     EXPECT_EQ(img.hooks[0].site, rows.row(0, CtgpRegion::P));
     EXPECT_EQ(img.hooks[0].dest, kCtgpBoatBase + 0x100);
@@ -135,19 +134,18 @@ static void test_row_table() {
     set(f, 8, 0x80001234);
     CtgpRowTable t;
     std::string error;
-    EXPECT_TRUE(ctgp_parse_row_table(f.data(), f.size(), t, error));
-    EXPECT_EQ(t.rows(), kCtgpRowCount);
-    EXPECT_EQ(t.row(0, CtgpRegion::E), 0x80001234u);
-    EXPECT_TRUE(t.low.empty());
-    // with the 54 extra words
+    EXPECT_TRUE(!ctgp_parse_row_table(f.data(), f.size(), t, error));
     CtgpBytes g = f;
     g.resize(g.size() + 54 * 4, 0);
     set(g, g.size() - 4, 0x80004444);
     EXPECT_TRUE(ctgp_parse_row_table(g.data(), g.size(), t, error));
+    EXPECT_EQ(t.rows(), kCtgpRowCount);
+    EXPECT_EQ(t.row(0, CtgpRegion::E), 0x80001234u);
     EXPECT_EQ(t.low.size(), (std::size_t)54);
     EXPECT_EQ(t.low[53], 0x80004444u);
     g.pop_back();
     EXPECT_TRUE(!ctgp_parse_row_table(g.data(), g.size(), t, error));
+    f.resize(f.size() + 54 * 4);
     f[0] = 'X';
     EXPECT_TRUE(!ctgp_parse_row_table(f.data(), f.size(), t, error));
     f[0] = 'C';

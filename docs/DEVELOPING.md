@@ -130,8 +130,7 @@ Two scripts on the card drive a run without hands on a controller:
   line, logging to `sd:/riftwii/autorun.log`: `disc`, `sd <path-or-id>
   [cios]`, `usb <path-or-id> [cios]`, `probe`, `layout`, `meta [dir]`,
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
-  `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
-  path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
+  `set <option>=<choice>`, `hook`, `nofallback`, `boot`,
   `launch`, `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
   (a room code in place of the address joins through the meeting server),
   `channelread <16-digit-title>` (reads a channel's program,
@@ -154,8 +153,6 @@ Two scripts on the card drive a run without hands on a controller:
   start the extra guests with the same host address and a different local
   port each. The Wii test host waits six seconds after the last room size
   change and needs a reply from each guest before starting.
-  `test_channel_layout` checks the channel's SD header overlay using
-  synthetic one- and two-partition tables, without changing a game image.
   `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`
   on the network worker and logs every game's safe share label, relative
   path, size, format, ID6 and title. It waits for the scan before the next
@@ -181,7 +178,7 @@ Two scripts on the card drive a run without hands on a controller:
   release build logs that it ignored the file) plays input into the menu and saves
   screenshots (`wait`, `point`, `nopoint`, `press`, `gcpress` for a GameCube
   controller's A or B on port 1, `hold`, `release`,
-  `glide`, `shot`, `finalshot`, `slowmo <factor>` to stretch every
+  `glide`, `shot`, `slowmo <factor>` to stretch every
   transition for frame-by-frame screenshots, and `failnext` and `crash`
   to test the way back from a failed launch and the crash screen; see
   `wii/menu/guiscript.hpp`). After a restart the menu reads
@@ -308,16 +305,10 @@ Gecko lines and Dolphin's DI and SD logs), savegames, and heap placement
 nothing else does, and logs every step to `session.log`:
 
 ```
-load selftest
+load gamecube
 ```
 
-`selftest` (`plugins/selftest/`) logs its version, the address its code
-runs from, a value computed through relocated function pointers (it must
-come out `0x8af4bb0e`), a block from the plugin arena, and a read of the
-test file through the host table; then its probe and, when the menu
-closes, its shutdown. A line `crash` in the same file makes it crash on
-purpose after that, to check that the crash screen and `crash.txt` name
-`plugin selftest +0x...`. The plugins are read from the running DOL's
+The plugins are read from the running DOL's
 folder (`argv[0]`, else `sd:/apps/riftwii/plugins/`; Dolphin passes no
 path), or from `plugins = <folder>` in `settings.txt`.
 

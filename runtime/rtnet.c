@@ -191,14 +191,12 @@ uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count,
     c->got = 0;
     c->data_len = 0;
     c->message_len = 0;
-    c->message_done = 0;
     c->head_want = 0;
     c->head_have = 0;
     c->skip = 0;
     c->tail = 0;
     c->interim = 0;
     c->status = 0;
-    c->eof = 0;
     c->mark_have = 0;
     return length;
 }
@@ -252,12 +250,10 @@ static int rtnet_advance(struct rtnet_conn* c) {
         c->interim = 0;
         c->mark_have = 0;
         c->head_have = 0;
-        c->message_done = 0;
         c->state = RTNET_ST_MARK;
         return RTNET_MORE;
     }
     c->state = RTNET_ST_DONE;
-    c->reads++;
     return RTNET_DONE;
 }
 
@@ -285,8 +281,7 @@ static int rtnet_smb2_header(struct rtnet_conn* c) {
     if (status == RTNET_SMB2_STATUS_PENDING && (flags & RTNET_SMB2_FLAG_ASYNC) != 0) {
         /* The server will answer later: the rest of this one goes. */
         c->interim = 1;
-        c->pending++;
-        c->tail = c->message_len - c->message_done;
+        c->tail = c->message_len - have;
         if (c->tail > RTNET_SMB2_SLACK) return rtnet_fail(c, RTNET_ERR_SIZE);
         return rtnet_advance(c);
     }
@@ -341,7 +336,6 @@ static int rtnet_nfs_header(struct rtnet_conn* c) {
         rtnet_be32(w + 44) != RTNET_NFS_OP_READ || rtnet_be32(w + 48) != 0u) {
         return rtnet_fail(c, RTNET_ERR_FORMAT);
     }
-    c->eof = rtnet_be32(w + 52) != 0u;
     c->data_len = rtnet_be32(w + 56);
     if (c->data_len > c->want) return rtnet_fail(c, RTNET_ERR_SIZE);
     c->skip = 0;
@@ -374,7 +368,6 @@ static int rtnet_marked(struct rtnet_conn* c) {
     c->head_want = c->message_len < full ? c->message_len : full;
     if (c->head_want == 0 || c->head_want > RTNET_HEAD_BYTES - 4u) return rtnet_fail(c, RTNET_ERR_FORMAT);
     c->head_have = 0;
-    c->message_done = 0;
     c->state = RTNET_ST_HEAD;
     return RTNET_MORE;
 }
@@ -391,20 +384,16 @@ int rtnet_received(struct rtnet_conn* c, uint32_t n) {
         return c->mark_have < 4u ? RTNET_MORE : rtnet_marked(c);
     case RTNET_ST_HEAD:
         c->head_have += n;
-        c->message_done += n;
         if (c->head_have < c->head_want) return RTNET_MORE;
         return c->protocol == RTNET_SMB2 ? rtnet_smb2_header(c) : rtnet_nfs_header(c);
     case RTNET_ST_SKIP:
         c->skip -= n;
-        c->message_done += n;
         return c->skip != 0 ? RTNET_MORE : rtnet_advance(c);
     case RTNET_ST_DATA:
         c->got += n;
-        c->message_done += n;
         return c->got < c->data_len ? RTNET_MORE : rtnet_advance(c);
     case RTNET_ST_TAIL:
         c->tail -= n;
-        c->message_done += n;
         return c->tail != 0 ? RTNET_MORE : rtnet_advance(c);
     default:
         return rtnet_fail(c, RTNET_ERR_STATE);

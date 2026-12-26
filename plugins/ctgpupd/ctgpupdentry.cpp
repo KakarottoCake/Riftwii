@@ -71,9 +71,6 @@ void add_card_checks(const CtgpUpdRequest& request, riftwii::CtgpPackIo& io) {
                                          std::uint8_t* out) { return read_from_card(path, offset, out, bytes); };
 }
 
-// riftwii/ctgppending.hpp: false when the card would not give the size.
-bool file_size(std::FILE* file, std::uint64_t& size) { return riftwii::ctgp_file_size(file, size); }
-
 bool read_list(riftwii::CtgpPackWriter& disk, std::vector<riftwii::CtgpPackage>& out, std::string& error) {
     std::vector<std::uint8_t> bytes;
     return disk.read_file("/PACKAGES.BIN", bytes, error) &&
@@ -132,7 +129,7 @@ bool read_dia(const std::string& path, std::uint64_t expected, riftwii::CtgpDia&
         error = path + " could not be opened";
         return false;
     }
-    if (!file_size(file, length)) {
+    if (!riftwii::ctgp_file_size(file, length)) {
         std::fclose(file);
         error = path + ": the SD card would not give its size";
         return false;
@@ -181,7 +178,7 @@ std::uint32_t pack_version(const CtgpUpdRequest& request, const std::string& com
     std::FILE* blob = std::fopen(request.blob_path.c_str(), "rb");
     if (blob == nullptr) return 0;
     std::uint64_t size = 0;
-    if (!file_size(blob, size)) {
+    if (!riftwii::ctgp_file_size(blob, size)) {
         std::fclose(blob);
         return 0;
     }
@@ -207,7 +204,7 @@ bool verify_signature(const std::string& path, std::string& error, bool* bad = n
         return false;
     }
     std::uint64_t size = 0;
-    if (!file_size(file, size)) {
+    if (!riftwii::ctgp_file_size(file, size)) {
         std::fclose(file);
         error = path + ": the SD card would not give its size";
         return false;
@@ -282,7 +279,7 @@ bool installed_packages(const CtgpUpdRequest& request, std::vector<riftwii::Ctgp
             return false;
         }
         std::uint64_t size = 0;
-        if (!file_size(blob, size)) {
+        if (!riftwii::ctgp_file_size(blob, size)) {
             std::fclose(blob);
             error = request.blob_path + ": the SD card would not give its size";
             return false;
@@ -610,7 +607,7 @@ bool install_hash(CtgpUpdRequest& request, const riftwii::CtgpDia& dia, std::uin
     // when it returns.
     const bool ok = riftwii::ctgp_hash_update_install(raw, jelly->entry.size & ~511ull, key, riftwii::ctgp_blob_chunk_iv(),
                                                       lists, dia.version, request.jelly_journal_path,
-                                                      [] { return true; }, rolled_back, error, nullptr, &needs_growth);
+                                                      [] { return true; }, rolled_back, error, &needs_growth);
     // Genuine, but only CTGP-R's channel (which makes jelly.bin larger) can
     // install it: not "bad". Nothing was written.
     if (!ok && needs_growth) request.channel_installs = 1;
@@ -643,7 +640,7 @@ bool install(CtgpUpdRequest& request) {
         return false;
     }
     std::uint64_t blob_size = 0;
-    if (!file_size(blob, blob_size)) {
+    if (!riftwii::ctgp_file_size(blob, blob_size)) {
         std::fclose(blob);
         error = request.blob_path + ": the SD card would not give its size";
         return false;
@@ -776,12 +773,11 @@ int32_t ctgpupd_launch(const void* raw, uint32_t bytes) {
 extern "C" {
 
 int32_t rwp_init(const rwp_host* host);
-void rwp_shutdown(void);
 
 // extern: a C++ const at namespace scope would otherwise be local to this
 // file, and make_plugin.py looks the table up by this name.
 extern const rwp_plugin rwp_exports = {
-    sizeof(rwp_plugin), RWP_API_VERSION, kCtgpUpdVersion, 0, nullptr, rwp_shutdown, ctgpupd_launch,
+    sizeof(rwp_plugin), RWP_API_VERSION, kCtgpUpdVersion, 0, nullptr, nullptr, ctgpupd_launch,
 };
 
 int32_t rwp_init(const rwp_host* host) {
@@ -791,8 +787,6 @@ int32_t rwp_init(const rwp_host* host) {
               host->build_stamp());
     return 0;
 }
-
-void rwp_shutdown(void) {}
 
 // The C library calls the runtime has no host function for, on the DOL's own
 // (CtgpUpdLibc). Only called inside an operation.

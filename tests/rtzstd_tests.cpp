@@ -103,6 +103,14 @@ void directed_frames() {
         Frame frame{"handwritten-" + std::to_string(type), raw_frame(Bytes(32768, 0x6D), type), Bytes(32768, 0x6D), {}};
         valid_frame(frame);
     }
+    // The corpus uses compressed Huffman weights and has no run-length literals.
+    // These single compressed blocks end with a zero sequence count.
+    auto repeated = raw_frame({0x21, 0x6D, 0}, 2);
+    repeated[5] = 4;  // Four copies of 0x6D.
+    valid_frame({"run-length literals", repeated, Bytes(4, 0x6D), {}});
+    // One explicit weight and one implied weight, eight zero bits.
+    const auto direct = raw_frame({0x82, 0, 1, 0x80, 0x10, 0, 1, 0}, 2);
+    valid_frame({"direct Huffman weights", direct, Bytes(8, 0), {}});
     Bytes output(32);
     auto frame = raw_frame(Bytes(16, 42));
     for (unsigned flag : {1u, 2u, 3u, 8u}) {
@@ -162,11 +170,16 @@ int main(int argc, char** argv) {
     std::mt19937 random(8878);
     directed_frames();
     for (const auto& frame : frames) valid_frame(frame);
-    for (unsigned kind = 0; kind < 5; ++kind) {
-        std::cout << "Coverage " << kind << ':';
-        for (auto count : observations[kind]) std::cout << ' ' << count;
-        std::cout << '\n';
+    for (unsigned type = 0; type < 3; ++type) {
+        expect(observations[0][type], "block type " + std::to_string(type));
     }
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        expect(observations[1][mode], "literal type " + std::to_string(mode));
+        expect(observations[3][mode], "sequence table mode " + std::to_string(mode));
+    }
+    expect(observations[2][1] && observations[2][4], "one and four Huffman streams");
+    expect(observations[4][0] && observations[4][1], "direct and compressed Huffman weights");
+    expect(checkpoints != 0, "worker checkpoint");
     std::cout << "Valid frames: " << frames.size() << "; worker checkpoints: " << checkpoints << '\n';
     for (const auto& frame : frames) damaged_frames(frame, random);
     random_inputs(random);

@@ -106,12 +106,4 @@ bool ini_set(std::string& text, const std::string& section, const std::string& k
     return ini_add_default(text, section, key, value);
 }
 
-bool ctgp_channel_disc_config(std::string& text, std::string* old_value) {
-    return ini_set(text, "sd", "compatible_mode", "yes", old_value);
-}
-
-bool ctgp_channel_disc_patches(std::string& text, std::string* old_value) {
-    return ini_set(text, "exploit", "disable_patches", "yes", old_value);
-}
-
 }  // namespace riftwii

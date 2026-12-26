@@ -550,27 +550,12 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
     std::vector<FilePatch> files;
     std::vector<std::string> lines;
     std::size_t expanded = 0;
-    // Plans built in code may leave `order` empty (plan_package always fills
-    // it); then the kinds go one after the other, files first.
-    std::vector<PatchStep> order = plan.order;
-    if (order.empty()) {
-        for (std::size_t i = 0; i < plan.files.size(); ++i) order.push_back(PatchStep{PatchKind::File, i});
-        for (std::size_t i = 0; i < plan.folders.size(); ++i) order.push_back(PatchStep{PatchKind::Folder, i});
-    }
-    for (const PatchStep& step : order) {
+    for (const PatchStep& step : plan.order) {
         switch (step.kind) {
         case PatchKind::File:
-            if (step.index >= plan.files.size()) {
-                error = "corrupt plan order";
-                return false;
-            }
             files.push_back(plan.files[step.index]);
             break;
         case PatchKind::Folder: {
-            if (step.index >= plan.folders.size()) {
-                error = "corrupt plan order";
-                return false;
-            }
             const FolderPatch& folder = plan.folders[step.index];
             Expansion x;
             if (!expand_folder(folder, fst, provider, x, error)) return false;

@@ -156,12 +156,10 @@ TAU = 2 * math.pi
 
 # --- the wall ----------------------------------------------------------------
 
-def wall(W, H, t, u0=0.0, u1=1.0, scale=None):
+def wall(W, H, t, u0=0.0, u1=1.0, *, scale):
     """The wall at loop time t (0..1) as an opaque float canvas. u0..u1 is
     the part of the 16:9 picture shown across W (a 4:3 picture is its
     middle). `scale` is pixels per loop pixel (line widths and sparkles)."""
-    if scale is None:
-        scale = H / LOOP_H
     x, y = tp.grid(W, H)
     u = u0 + (u1 - u0) * x / W
     v = y / H
@@ -255,10 +253,11 @@ def wall(W, H, t, u0=0.0, u1=1.0, scale=None):
     return c
 
 
-def wall_smooth(W, H, t, u0=0.0, u1=1.0, ss=3):
+def wall_smooth(W, H, t):
     """The wall drawn at ss times the size and averaged down, so the fine
     lines stay smooth at the loop's small size."""
-    big = wall(W * ss, H * ss, t, u0, u1, scale=H * ss / LOOP_H)
+    ss = 3
+    big = wall(W * ss, H * ss, t, scale=H * ss / LOOP_H)
     small = big[..., :3].reshape(H, ss, W, ss, 3).mean(axis=(1, 3))
     out = tp.canvas(W, H)
     out[..., :3] = small
@@ -276,7 +275,7 @@ def loop_frames(out):
 
 def background(W):
     # The 16:9 picture's middle on 4:3; the whole of it on 16:9.
-    span = 0.75 * (640 / W) if W == 640 else 1.0
+    span = 0.75 if W == 640 else 1.0
     u0 = 0.5 - span / 2
     return tp.to_image(wall(W, 480, 0.0, u0, u0 + span, scale=480 / LOOP_H), opaque=True)
 
@@ -284,7 +283,7 @@ def background(W):
 # --- frosted glass -------------------------------------------------------------
 
 def glass(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, alpha=0.62, sheen=0.10, rim=0.42,
-          glow_size=None, shadow=0.45, circle=False, bands=None, flat_top=False, pale=False):
+          glow_size=None, shadow=0.45, circle=False, bands=None, pale=False):
     """A frosted glass shape in a cw x ch canvas: a soft shadow, a dark
     translucent body (lighter at the top), a faint sheen on its upper half
     and a fine light rim; lit, a brighter blue body, a bright rim and a
@@ -338,10 +337,6 @@ def glass(cw, ch, x0, y0, w, h, r, *, lit=False, primary=False, alpha=0.62, shee
     return c
 
 
-def img(c):
-    return tp.to_image(c)
-
-
 # --- the pictures --------------------------------------------------------------
 
 def bar(W):
@@ -364,7 +359,7 @@ def bar(W):
 
 
 def tile(lit=False):
-    return img(glass(140, 100, 8, 8, 124, 84, 9, lit=lit))
+    return tp.to_image(glass(140, 100, 8, 8, 124, 84, 9, lit=lit))
 
 
 def tile_empty():
@@ -383,34 +378,32 @@ def tile_empty():
 
 def cover_tile(lit=False):
     if lit:
-        return img(glass(96, 128, 5, 5, 86, 118, 7, lit=True, glow_size=2))
-    return img(glass(96, 128, 8, 8, 80, 112, 6))
+        return tp.to_image(glass(96, 128, 5, 5, 86, 118, 7, lit=True, glow_size=2))
+    return tp.to_image(glass(96, 128, 8, 8, 80, 112, 6))
 
 
 def tile9(lit=False, primary=False):
-    return img(glass(64, 64, 8, 8, 48, 48, 10, lit=lit, primary=primary))
+    return tp.to_image(glass(64, 64, 8, 8, 48, 48, 10, lit=lit, primary=primary))
 
 
 def pill(lit=False, primary=False):
-    return img(glass(252, 60, 4, 4, 244, 52, 26, lit=lit, primary=primary, glow_size=2, shadow=0.35))
+    return tp.to_image(glass(252, 60, 4, 4, 244, 52, 26, lit=lit, primary=primary, glow_size=2, shadow=0.35))
 
 
 def home_button(lit=False):
-    # The HOME Menu's buttons: a paler frosted glass, so they read as
-    # buttons on the menu's black bars.
     # The HOME Menu's buttons: pale frosted glass, as RiftWii draws their
     # labels in dark ink; lit, white with the white glow.
     c = glass(264, 88, 8, 8, 248, 72, 36, lit=lit, pale=True, sheen=0.22, rim=0.9, glow_size=4)
-    return img(c)
+    return tp.to_image(c)
 
 
 def round_button(lit=False):
-    return img(glass(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, glow_size=2, shadow=0.35))
+    return tp.to_image(glass(80, 80, 3, 3, 74, 74, 37, lit=lit, circle=True, glow_size=2, shadow=0.35))
 
 
 def chip(on):
     c = glass(212, 36, 2, 2, 208, 30, 9, primary=on, alpha=0.55, shadow=0.25)
-    return img(c)
+    return tp.to_image(c)
 
 
 def row_focus():
@@ -437,7 +430,7 @@ def round_arrow(direction, lit):
     list's scroll arrows)."""
     c = glass(44, 44, 4, 4, 34, 34, 17, lit=lit, circle=True, glow_size=2, shadow=0.3)
     tp.chevron(c, 22, 21.5 if direction in ("left", "right") else 22, 13, direction, width=2.6)
-    return img(c)
+    return tp.to_image(c)
 
 
 def switch(on):
@@ -467,7 +460,7 @@ def switch(on):
 
 
 def panel(h):
-    return img(glass(580, h, 4, 4, 572, h - 8, 12, alpha=0.58, sheen=0.06, rim=0.5, shadow=0.4))
+    return tp.to_image(glass(580, h, 4, 4, 572, h - 8, 12, alpha=0.58, sheen=0.06, rim=0.5, shadow=0.4))
 
 
 def popup():
@@ -483,7 +476,7 @@ def popup():
         k = np.where(line, 0.6, k)
         return rgb, k, np.where(head | foot, 0.8, 0.70)
 
-    return img(glass(580, 284, 4, 4, 572, 276, 12, alpha=0.70, sheen=0.05, rim=0.55, shadow=0.45, bands=bands))
+    return tp.to_image(glass(580, 284, 4, 4, 572, 276, 12, alpha=0.70, sheen=0.05, rim=0.55, shadow=0.45, bands=bands))
 
 
 def banner_stripes():

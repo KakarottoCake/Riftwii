@@ -46,9 +46,11 @@ void TestDefaultsMatchTheStandIn() {
         pad[0] = static_cast<std::uint8_t>(gc >> 8);
         pad[1] = static_cast<std::uint8_t>(gc);
         if (pressed(classic, gc) != rthome_map_classic(gc, RTHOME_CL_PLUS)) ++differ;
-        if (pressed(nunchuk, gc) != rtgcwii_map_nunchuk(pad)) ++differ;
-        if (pressed(sideways, gc) != rtgcwii_map_sideways(pad)) ++differ;
-        if (pressed(pointing, gc) != rtgcwii_map_pointing(pad)) ++differ;
+        rtsrc_sample sample;
+        rtsrc_decode(pad, &sample);
+        if (pressed(nunchuk, gc) != rtshape_nunchuk_buttons(&sample)) ++differ;
+        if (pressed(sideways, gc) != rtshape_sideways_buttons(&sample)) ++differ;
+        if (pressed(pointing, gc) != rtshape_pointing_buttons(&sample)) ++differ;
     }
     EXPECT_EQ(differ, 0u);
     // The shakes: X with a Nunchuk, R held sideways.

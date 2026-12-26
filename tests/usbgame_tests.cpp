@@ -112,7 +112,7 @@ void test_basic() {
     UsbImage iso = iso_image();
     EXPECT_TRUE(build_usb_fragments(iso, list, error));
     EXPECT_EQ(list.size, std::uint32_t(4));
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(100));
     EXPECT_EQ(list.entries[1].offset, std::uint32_t(2));
     EXPECT_EQ(list.entries[1].sector, std::uint32_t(200));
@@ -120,12 +120,12 @@ void test_basic() {
     EXPECT_TRUE(UsbDiscSource::open(iso, disc, error));
     std::uint8_t out[4] = {};
     EXPECT_TRUE(disc->read(1022, out, sizeof(out)) && out[0] == 254 && out[2] == 7);
-    EXPECT_TRUE(build_usb_fragments(iso_image(true), list, error) && list.num == 1 && list.entries[0].count == 4);
+    EXPECT_TRUE(build_usb_fragments(iso_image(true), list, error) && list.entries.size() == 1 && list.entries[0].count == 4);
 
     UsbImage wbfs = wbfs_image();
     EXPECT_TRUE(build_usb_fragments(wbfs, list, error));
     EXPECT_EQ(list.size, std::uint32_t(143432u * 64u));  // single layer: nothing past 4.7 GB
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[0].offset, std::uint32_t(0));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(2280));
     EXPECT_EQ(list.entries[0].count, std::uint32_t(16));
@@ -163,9 +163,9 @@ void test_basic() {
     }
     EXPECT_FALSE(build_usb_fragments(wbfs_image(true, 20, false, false, 14), list, error));
 
-    D2xFragmentList bad; bad.size = 4; bad.num = 2; bad.entries = {{0, 1, 3}, {2, 5, 1}};
+    D2xFragmentList bad; bad.size = 4; bad.entries = {{0, 1, 3}, {2, 5, 1}};
     EXPECT_FALSE(bad.encode(bytes, error));
-    bad.size = 4; bad.num = 1; bad.entries = {{0, 0xFFFFFFFFu, 2}};
+    bad.size = 4; bad.entries = {{0, 0xFFFFFFFFu, 2}};
     EXPECT_FALSE(bad.encode(bytes, error));
 
     UsbImage excessive; excessive.format = UsbImageFormat::Iso;
@@ -194,7 +194,7 @@ void test_large_iso() {
     std::string error; D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(x, list, error));
     EXPECT_EQ(list.size, std::uint32_t(12582912));
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[0].offset, std::uint32_t(0));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(100));
     EXPECT_EQ(list.entries[0].count, std::uint32_t(6291456));
@@ -247,7 +247,7 @@ void test_large_wbfs() {
     x.pieces.push_back(std::move(p));
     std::string error; D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(x, list, error));
-    EXPECT_EQ(list.num, std::uint32_t(1));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(1));
     EXPECT_EQ(list.entries[0].offset, std::uint32_t(0));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(3048));
     EXPECT_EQ(list.entries[0].count, std::uint32_t(64));
@@ -351,7 +351,7 @@ void test_dual_layer_split_wbfs() {
     D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(image, list, error));
     EXPECT_EQ(list.size, std::uint32_t(143432u * 2u * 64u));
-    EXPECT_EQ(list.num, std::uint32_t(1));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(1));
     EXPECT_EQ(list.entries[0].offset, static_cast<std::uint32_t>(kSecondLayerBlock * kBlockSectors));
     EXPECT_EQ(list.entries[0].sector, static_cast<std::uint32_t>(20000000ull + kSecondLocal / 512));
     EXPECT_EQ(list.entries[0].count, static_cast<std::uint32_t>(kBlockSectors));
@@ -399,7 +399,7 @@ void test_single_layer_wbfs_size() {
     D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(image, list, error));
     EXPECT_EQ(list.size, static_cast<std::uint32_t>(kSingleLayerSectors));
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[1].offset, static_cast<std::uint32_t>(kLastBlock * kBlockSectors));
     EXPECT_EQ(list.entries[1].sector, static_cast<std::uint32_t>(1000 + kBlockSectors));
     EXPECT_EQ(list.entries[1].count, static_cast<std::uint32_t>(kSingleLayerSectors - kLastBlock * kBlockSectors));
@@ -650,23 +650,6 @@ void test_gc_container_by_magic() {
     EXPECT_TRUE(gc_container_skip_reason(GcContainer::Gcz).find("Convert File") != std::string::npos);
     EXPECT_TRUE(gc_container_skip_reason(GcContainer::Wia).find("WIA image") != std::string::npos);
     EXPECT_TRUE(gc_container_skip_reason(GcContainer::Rvz).find(".rvz") != std::string::npos);
-}
-
-// A two-disc game's folder (issue #173, Splinter Cell Double Agent): disc 2
-// goes with disc 1, in either order the folder lists them; alone, or beside
-// another game's first disc, it is listed itself.
-void test_gc_second_disc_of() {
-    std::vector<int> first = gc_second_disc_of({{"GWYE41", 0}, {"GWYE41", 1}});
-    EXPECT_EQ(first[0], -1);
-    EXPECT_EQ(first[1], 0);
-    first = gc_second_disc_of({{"GWYE41", 1}, {"GWYE41", 0}});
-    EXPECT_EQ(first[0], 1);
-    EXPECT_EQ(first[1], -1);
-    first = gc_second_disc_of({{"GWYE41", 1}});
-    EXPECT_EQ(first[0], -1);
-    first = gc_second_disc_of({{"GALE01", 0}, {"GWYE41", 1}});
-    EXPECT_EQ(first[1], -1);
-    EXPECT_TRUE(gc_second_disc_of({}).empty());
 }
 
 // The disc a two-disc game changes to (runtime/gc/gc_disc.h): the same ID's
@@ -974,7 +957,6 @@ void test_unordered_sparse_fragments() {
     std::string error;
     EXPECT_TRUE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 512, list, error));
     EXPECT_TRUE(error.empty());
-    EXPECT_EQ(list.num, 1u);
     EXPECT_EQ(list.entries.size(), std::size_t(1));
     if (list.entries.size() == 1) {
         EXPECT_EQ(list.entries[0].offset, 0u);
@@ -1016,7 +998,7 @@ void test_raw_disc_fragments() {
     D2xFragmentList list;
     EXPECT_TRUE(build_raw_disc_fragments(end, 2048, list, error));
     EXPECT_EQ(list.size, static_cast<std::uint32_t>(kSingle / 2048));
-    EXPECT_EQ(list.num, 1u);
+    EXPECT_EQ(list.entries.size(), 1u);
     EXPECT_EQ(list.entries[0].offset, 0u);
     EXPECT_EQ(list.entries[0].sector, 0u);
     EXPECT_EQ(list.entries[0].count, static_cast<std::uint32_t>((end + 2047) / 2048));
@@ -1099,7 +1081,6 @@ void test_replace_d2x_sector() {
     D2xFragmentList list;
     list.size = 1024;
     list.entries = {{0, 1000, 600}, {700, 5000, 100}};
-    list.num = 2;
     std::string error;
     EXPECT_TRUE(replace_d2x_sector(list, 0x40000 / 512, 9000, error));
     std::vector<std::uint8_t> encoded;
@@ -1134,7 +1115,6 @@ void test_replace_d2x_sector() {
     EXPECT_TRUE(list.encode(encoded, error));
     D2xFragmentList invalid = list;
     invalid.entries.push_back({512, 12, 1});
-    invalid.num = static_cast<std::uint32_t>(invalid.entries.size());
     EXPECT_FALSE(replace_d2x_sector(invalid, 512, 9000, error));
 }
 
@@ -1155,7 +1135,6 @@ int main() {
     test_collect_split_pieces();
     test_cios_readiness();
     test_ciso_detection();
-    test_gc_second_disc_of();
     test_gc_disc_change_partner();
     test_gc_top_folder_probe();
     test_gc_folder_skip_reason();

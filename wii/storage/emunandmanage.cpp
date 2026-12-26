@@ -469,7 +469,6 @@ bool card_file_matches(const std::string& path, std::uint64_t size, const Sha1Di
     if (inspect({false, path}, listed_size) != Kind::File || listed_size != size) return false;
     FILE* file = std::fopen(path.c_str(), "rb");
     if (!file) return false;
-    constexpr std::size_t kChunk = 32 * 1024;
     std::unique_ptr<std::uint8_t[]> buffer(new (std::nothrow) std::uint8_t[kChunk]);
     Sha1 hash;
     std::uint64_t read_total = 0;

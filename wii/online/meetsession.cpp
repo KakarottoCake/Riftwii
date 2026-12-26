@@ -179,7 +179,6 @@ void give_back(meet::PathSlot*& table) {
 // (a room never opens without one). 20 bytes of .bss. The table is given back at the next room (or Cancel), never during
 // a launch, whose MEM2 is the game's next.
 struct HostPaths {
-    std::uint32_t attempt = 0;  // the room (MeetHostRoom::Open) they came from
     meet::Code code{};
     meet::PathSlot* table = nullptr;
     std::size_t count = 0;
@@ -195,9 +194,6 @@ void forget_host_paths() {
     give_back(g_host_paths.table);
     g_host_paths = HostPaths{};
 }
-// Counts host rooms: only the paths of the latest one are ever used, so a
-// launch never sends to an earlier room's friends.
-std::uint32_t g_host_attempt = 0;
 
 std::string room_refused_text(std::uint8_t reason) {
     if (reason == meet::kErrRateLimited || reason == meet::kErrServerBusy)
@@ -361,7 +357,6 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
 
 bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan_ip_text) {
     Close();
-    attempt_ = ++g_host_attempt;
     forget_host_paths();
     lan_ip_text_ = lan_ip_text;
     listed_ = request.is_public;
@@ -404,13 +399,12 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     logged_unreachable_ = 0;
     client_.emplace(server, request, make_nonce(sock));
     client_->attach_path_table(table_);
-    server_ip_ = server.ip;
     // A late reply to an earlier attempt (same port) can still come: the
     // client takes only the Created that echoes this attempt's nonce and
     // public flag (protocol version 2), so it is sent at once.
     SocketSink sink(sock_);
     client_->create(now_ms(), sink);
-    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server_ip_).c_str());
+    logf("Meeting server: asking %s for a room.\n", meet::log_ip(server.ip).c_str());
     return true;
 }
 
@@ -494,23 +488,15 @@ void MeetHostRoom::Finish() {
             pump_socket(sock_, *client_, received_);
         }
         forget_host_paths();
-        g_host_paths.attempt = attempt_;
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
         g_host_paths.table = table_;  // the launch's now
         table_ = nullptr;
     }
-    Leave();
-    attempt_ = 0;  // done: the paths are the launch's now, not this room's to forget
+    Close();
 }
 
 void MeetHostRoom::Close() {
-    // Backed out: this room's paths are never sent to.
-    if (attempt_ != 0 && g_host_paths.attempt == attempt_) forget_host_paths();
-    Leave();
-}
-
-void MeetHostRoom::Leave() {
     if (sock_ >= 0) {
         if (client_) {
             SocketSink sink(sock_);
@@ -527,14 +513,10 @@ void MeetHostReopenPaths(std::int32_t sock) {
     // Used once: the table itself is given back at the next room.
     const HostPaths& saved = g_host_paths;
     const std::size_t count = saved.count;
-    // Only the latest room's (Cancel forgets a room's paths, Open starts a
-    // new attempt). No age limit: a long wait in the launch doesn't close
-    // them, the joiners' games keep their own routers' ways open with a
-    // Hello every second, and this send opens the host's again.
-    const bool fresh = saved.attempt == g_host_attempt;
+    // Joiners keep their paths open with a Hello every second, so even
+    // after a long launch this send can reopen the host's side.
     g_host_paths.count = 0;
-    g_host_paths.attempt = 0;
-    if (count == 0 || !fresh || saved.table == nullptr) return;
+    if (count == 0 || saved.table == nullptr) return;
     SocketSink sink(sock);
     const std::array<std::uint8_t, 8> no_nonce{};
     meet::Datagram d;

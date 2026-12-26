@@ -72,7 +72,7 @@ void test_installer_rollback() {
     auto good = make_wad(20, true);
     write("sd:/wiiware/game.wad", good);
     std::string code, error;
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     const auto original_tmd = read(title + "/content/title.tmd");
     const auto original_program = read(title + "/content/00000011.app");
     const auto original_map = read("sd:/nands/01/shared1/content.map");
@@ -84,20 +84,20 @@ void test_installer_rollback() {
     // Break a later content, after earlier files have been staged.
     changed[changed.size() - 64] ^= 1;
     write("sd:/wiiware/game.wad", changed);
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(read("sd:/nands/01/shared1/content.map") == original_map);
     CHECK(read("sd:/nands/01/ticket/00010001/57413445.tik") == original_ticket);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({7, 8, 9}));
     CHECK(!fs::exists(title + "/.riftwii-stage"));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/broken", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/broken", {}, code, error));
     CHECK(!fs::exists("sd:/nands/broken/title/00010001/57413445"));
 
     write("sd:/wiiware/game.wad", make_wad(90, true));
     fail_commit = true;
 #ifdef RIFTWII_TEST_WRAP_RENAME
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read("sd:/nands/01/shared1/content.map") == original_map);
     CHECK(read("sd:/nands/01/ticket/00010001/57413445.tik") == original_ticket);
@@ -105,18 +105,18 @@ void test_installer_rollback() {
     CHECK(!fs::exists("sd:/nands/01/shared1/00000001.app"));
     fail_commit = false;
     writes_before_failure = 1;
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(!fs::exists(title + "/.riftwii-stage"));
     writes_before_failure = -1;
 #endif
     fail_commit = false;
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/00000011.app") != original_program);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({7, 8, 9}));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/../escape", kCommonKey, {}, code, error));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error, kTitle + 1));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/../escape", {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error, kTitle + 1));
 }
 
 void test_verified_installer_sources() {
@@ -125,7 +125,7 @@ void test_verified_installer_sources() {
     std::string code, error;
     key_choices = {0, 1, 1};
     key_sources.clear();
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", nullptr, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(key_sources == std::vector<WadKeySource>({WadKeySource::Otp, WadKeySource::Ios}));
     const auto original_program = read(title + "/content/00000011.app");
     write(title + "/data/save.dat", {3, 2, 1});
@@ -134,7 +134,7 @@ void test_verified_installer_sources() {
     key_choices = {0, -1, 0};
     key_sources.clear();
     write("sd:/wiiware/game.wad", make_wad(90));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", nullptr, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(key_sources.size() == 3);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({3, 2, 1}));

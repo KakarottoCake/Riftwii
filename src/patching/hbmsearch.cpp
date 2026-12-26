@@ -276,7 +276,7 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
             bool info_kept = false, callback_kept = false;
             const std::size_t end = function_end(r.bytes, start, i);
             if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
-            RegTrack regs(text, r, start, end, RegTrack::kArguments);
+            RegTrack regs(text, r, end, RegTrack::kArguments);
             regs.follow(4);
             regs.follow(5);
             for (std::size_t k = start; k < end; ++k) {
@@ -311,7 +311,7 @@ WpadConnect2006 find_wpad_connect_2006(const std::vector<CodeRange>& text) {
     // The setter ends at its return: leaf code after it, before the next
     // framed function, isn't counted (function_end).
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(4);  // the new callback, the second argument
         std::uint32_t table = 0;
         std::uint32_t swapped = 0;  // the table whose block's callback was loaded and stored
@@ -392,7 +392,7 @@ std::vector<std::pair<std::uint32_t, std::int32_t>> wpad_setters(const std::vect
     bool out_of_room = false;
     each_framed_function(text, kMaxSetterWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         if (out_of_room) return;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(4);  // the new callback, the second argument
         std::uint32_t table = 0;
         const std::size_t first_of_function = setters.size();
@@ -463,7 +463,7 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
     std::uint32_t found = 0;
     bool two = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kAddresses);
         bool table = false, several = false;
         std::uint32_t target = 0;
         for (std::size_t k = start; k < end; ++k) {
@@ -499,9 +499,7 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
         for (const CodeRange& c : text)
             in_code = in_code || (c.bytes != nullptr && target >= c.address && target - c.address + 4 <= c.size);
         if (!in_code) return;
-        // Only a function that makes the table counts, and its own
-        // ambiguity with it (CodeRabbit CLI, #616).
-        if (several || (found != 0 && found != target)) two = true;
+        if (found != 0 && found != target) two = true;
         found = target;
     });
     return two ? 0 : found;
@@ -547,7 +545,7 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
     std::uint32_t found = 0;
     unsigned matches = 0;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kAddresses);
         bool table = false, busy = false, request = false;
         std::vector<std::uint32_t> built;  // addresses made here (the handler's among them)
         std::vector<std::int32_t> queues;  // `addi r3,rX,Q` just before a call
@@ -586,7 +584,7 @@ std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text,
     std::uint32_t found = 0;
     unsigned matches = 0;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kAddresses);
         bool table = false, gone = false, request = false, stored = false;
         std::uint32_t kept = 0;  // registers holding the third argument (`mr rX,r5`), a bit each
         bool argument = true;    // r5 still the third argument (nothing wrote it yet; CodeRabbit CLI)
@@ -764,7 +762,7 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text, bool* unusable)
     bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         bool index = false, copy = false, corrupt = false, busy = false, error = false;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        RegTrack regs(text, r, end, RegTrack::kArguments);
         regs.follow(3);  // the channel
         regs.follow(4);  // the status
         for (std::size_t k = start; k < end; ++k) {
@@ -799,7 +797,7 @@ std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
         bool none = false, busy = false, compares = false, stores = false;
         // r4 (the format) and its copies, one bit each; the checks count
         // its copies only, as this setter keeps the format in a copy.
-        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        RegTrack regs(text, r, end, RegTrack::kArguments);
         regs.follow(4);
         for (std::size_t k = start; k < end; ++k) {
             const std::uint32_t insn = be32(r.bytes + 4 * k);
@@ -832,7 +830,7 @@ WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
         // r3 (the channel) and r4 (the command), with their copies; the
         // command's checks count its copies only, as the function keeps it
         // in a saved register across its OSDisableInterrupts call.
-        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        RegTrack regs(text, r, end, RegTrack::kArguments);
         regs.follow(3);
         regs.follow(4);
         bool index = false, one = false, stores_block = false;
@@ -936,7 +934,7 @@ WpadControlSpeaker find_wpad_control_speaker(const std::vector<CodeRange>& text)
     unsigned matches = 0;
     bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         regs.follow(4);  // command
         regs.follow(5);  // callback
@@ -1036,7 +1034,7 @@ WpadSendStream find_wpad_send_stream_data(const std::vector<CodeRange>& text) {
     unsigned matches = 0;
     bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         regs.follow(4);  // data buffer
         regs.follow(5);  // length
@@ -1112,7 +1110,7 @@ std::uint32_t find_wpad_can_send_stream_data(const std::vector<CodeRange>& text,
     each_framed_function(text, max_words, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         const std::uint32_t addr = r.address + static_cast<std::uint32_t>(4 * start);
         if (addr == send.address) return;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         bool has_block = false, has_cmp_neg1 = false, calls_helper = false;
         bool returns_zero = false, returns_one = false, returns_error = false;
@@ -1184,7 +1182,7 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         const std::uint32_t addr = r.address + static_cast<std::uint32_t>(4 * start);
         if (addr == control.address) return;
-        RegTrack regs(text, r, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+        RegTrack regs(text, r, end, RegTrack::kArguments | RegTrack::kAddresses);
         regs.follow(3);  // channel
         bool has_block = false, loaded_enabled = false, returned_enabled = false;
         bool has_compare = false, has_non_stack_store = false, has_other_block_load = false;
@@ -1417,13 +1415,6 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
     return 0;
 }
 
-// Whether HBMCalc itself returns the button the menu ended on: after its
-// one call (into the menu), `li r3,-1` for a menu still running and a
-// load into r3 from the menu object (`lwz r3,d(r3)`: the button, once its
-// state says it ended), before its `blr` (the 2007 C++ HOME Menu: Wii
-// Sports, Wii Play, Wario Land: Shake It!, Mario Super Sluggers, Donkey
-// Kong Barrel Blast, all the same ten instructions), matched exactly. Only
-// the epilogue may follow, and nothing there may write r3 (writes_r3).
 static bool writes_r3(std::uint32_t insn) {
     const std::uint32_t op = opcode(insn);
     const std::uint32_t d = reg_d(insn), a = (insn >> 16) & 31u;
@@ -1453,6 +1444,13 @@ static bool writes_r3(std::uint32_t insn) {
 constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)
 constexpr std::uint32_t kButtonAt172 = 0x806300ACu;  // lwz r3,172(r3)
 
+// Whether HBMCalc itself returns the button the menu ended on: after its
+// one call (into the menu), `li r3,-1` for a menu still running and a
+// load into r3 from the menu object (`lwz r3,d(r3)`: the button, once its
+// state says it ended), before its `blr` (the 2007 C++ HOME Menu: Wii
+// Sports, Wii Play, Wario Land: Shake It!, Mario Super Sluggers, Donkey
+// Kong Barrel Blast, all the same ten instructions), matched exactly. Only
+// the epilogue may follow, and nothing there may write r3 (writes_r3).
 static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc,
                                 std::uint32_t button_load = kButtonAt176) {
     // After its one call, exactly the five games' tail: the menu's pointer

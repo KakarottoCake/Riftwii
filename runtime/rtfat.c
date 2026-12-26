@@ -20,12 +20,9 @@
 
 #define FAT_MASK 0x0FFFFFFFu
 #define FAT_EOC 0x0FFFFFFFu
-#define FAT_BAD 0x0FFFFFF7u
 #define ENTRY_BYTES 32u
 #define ENTRIES_PER_SECTOR 16u
-#define ATTR_READ_ONLY 0x01u
 #define ATTR_HIDDEN 0x02u
-#define ATTR_SYSTEM 0x04u
 #define ATTR_LABEL 0x08u
 #define ATTR_DIRECTORY 0x10u
 #define ATTR_ARCHIVE 0x20u
@@ -1490,14 +1487,12 @@ void rtfat_begin(struct rtfat_op* op, uint32_t kind) {
     op->io_buffer = 0;
     op->io_status = 0;
     op->io_pending = 0;
-    op->io_transfers = 0;
 }
 
 int rtfat_step(struct rtfat_volume* vol, struct rtfat_op* op) {
     int r;
     if (op->io_pending) {
         op->io_pending = 0;
-        op->io_transfers++;
         if (op->io_status != 0) {
             op->fat_cached_lba = 0;
             if (recovery_state(op->state)) {

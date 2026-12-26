@@ -643,7 +643,6 @@ void GcAdapterStop() {
     }
     ServeShared();
     const bool idle = gcad_idle(g_state);
-    gcad_release(g_state);
     for (auto& fd : g_ogc_dev_fd) {
         if (fd >= 0) USB_CloseDevice(&fd);
         fd = -1;
@@ -665,10 +664,6 @@ void GcAdapterMenuPads(GcAdapterView& out) {
         GcAdapterStop();
         g_menu_checked = 0;
         g_menu_failed = false;
-    }
-    if (g_running && g_menu_started && Settings().gc_adapter == "off" && Settings().usb_input != "on") {
-        GcAdapterStop();
-        return;
     }
     if (!g_running) {
         if (!g_menu_allowed) return;
@@ -805,11 +800,7 @@ int32_t gcad_env_ioctl(gcad* g, uint32_t tag, uint32_t cmd, void* in, uint32_t i
     }
     if (g_ogc) {
         switch (cmd) {
-            // libogc attached it (its AttachFinish) and releases nothing.
-            case GCAD_V5_ATTACH:
-            case GCAD_V5_RELEASE:
             // USB_OpenDevice read the descriptors with the resume.
-                Answer(tag, 0); return 0;
             case GCAD_V5_GET_DEVICE_INFO:
                 if (!g->mapping) { Answer(tag, 0); return 0; }
                 return Defer(tag, cmd, g->dev_id, g) ? 0 : -22;

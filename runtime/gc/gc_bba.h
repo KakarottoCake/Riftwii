@@ -151,7 +151,6 @@ struct gc_bba {
     uint32_t data_offset;
 
     /* EXI bridge registers. */
-    uint8_t exi_rev_id;
     uint8_t exi_int_mask;
     uint8_t exi_int;
     uint8_t exi_acstart;
@@ -194,8 +193,6 @@ uint32_t gc_bba_discard_sent_frame(struct gc_bba* bba);
 /* Returns 1 when an enabled and unmasked interrupt is asserted on EXI line 2. */
 int gc_bba_interrupt_pending(const struct gc_bba* bba);
 
-/* Returns 1 if an EXI hook call on (chan, arg1) belongs to the adapter
- * rather than the memory card or hardware. */
 /* EXILock(0, 2, callback) for the adapter. Channel 0 has one lock, as on
  * the console, shared with the memory card in slot A (other_locked): a
  * second taker is refused, and its callback is kept for when the channel
@@ -210,6 +207,8 @@ static inline int gc_bba_try_lock(uint32_t* locked, uint32_t other_locked, uint3
     return 1;
 }
 
+/* Returns 1 if an EXI hook call on (chan, arg1) belongs to the adapter
+ * rather than the memory card or hardware. */
 static inline int gc_bba_handles_exi(uint32_t fn, uint32_t chan, uint32_t arg1,
                                       uint32_t selected, uint32_t locked) {
     if (chan != GC_BBA_EXI_CHAN) {

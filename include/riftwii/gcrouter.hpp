@@ -53,14 +53,9 @@ struct MappingEntry {
     unsigned seconds_left = 0;  // 0: no end, or the router didn't say
 };
 
-struct SsdpReply {
-    std::uint32_t sender = 0;
-    std::string_view data;
-};
-
 // How long a router is asked to keep the port open: 8 hours. The loader
-// can't ask again once the game runs, so this has to outlast a session (it
-// was 2 hours, #799). It still ends by itself, as nothing closes the port
+// can't ask again once the game runs, so the lease has to outlast a session.
+// It still ends by itself, as nothing closes the port
 // after a game that never returns.
 constexpr unsigned lease = 28800;
 static_assert(lease <= 0xffff, "mapping() writes the time in 16 bits");
@@ -73,10 +68,8 @@ AddressClass classify_address(std::uint32_t ip);
 bool is_behind_another_router(AddressClass cls);
 std::string masked_address(std::uint32_t ip);
 bool location(std::string_view reply, std::uint32_t gateway, Endpoint& endpoint);
-bool pick_ssdp_reply(const SsdpReply* replies, std::size_t count, std::uint32_t gateway, Endpoint& endpoint);
 bool control(std::string_view xml, std::uint32_t gateway, Endpoint& endpoint);
 bool external_ip(std::string_view xml, std::uint32_t& ip);
-bool external(std::string_view xml, std::string& ip);
 std::string request(const Endpoint& endpoint, Action action, std::uint32_t local, std::uint16_t port,
                     unsigned lease_seconds = lease);
 SoapReply parse_soap_reply(int http_status, std::string_view xml);
@@ -102,9 +95,7 @@ std::uint16_t granted(const std::uint8_t* data, unsigned size, std::uint16_t por
 // The seconds that answer grants, which can be fewer than were asked for;
 // 0 when granted() is 0.
 unsigned granted_seconds(const std::uint8_t* data, unsigned size, std::uint16_t port);
-bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port);
 bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip);
-bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip);
 
 }  // namespace riftwii::gcrouter
 

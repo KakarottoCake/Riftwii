@@ -197,20 +197,6 @@ const u8* ModPicture(const LaunchPackage& p) {
     return victim->data;
 }
 
-std::string ModPictureName(const LaunchPackage& p) {
-    const std::vector<std::string> c = candidates(p);
-    if (c.empty()) return "";
-    const std::string& path = c.front();
-    const std::size_t slash = path.rfind('/');
-    std::string name = path.substr(slash + 1);
-    // A code build's cover.png: say which folder it goes in.
-    if (p.code_build() && image_location(p).empty() && slash != std::string::npos) {
-        const std::size_t up = path.rfind('/', slash - 1);
-        if (up != std::string::npos) name = path.substr(up + 1);
-    }
-    return name;
-}
-
 void ForgetModPictures() {
     g_none.clear();
     std::size_t released = 0;

@@ -149,7 +149,7 @@ static inline int rtleave_own_context(uint32_t running, uint32_t current_context
 /* Whether the latest sample (`last_read`, low bit set; 0: none yet) is at
  * most `max_age` ticks old: a KPAD read made with interrupts off can't take
  * a fresh one first, so it leaves only on a recent one, whose check would
- * have taken the ask back had the combo been let go (CodeRabbit CLI). */
+ * have taken the ask back had the combo been let go. */
 static inline int rtleave_sample_fresh(uint32_t now, uint32_t last_read, uint32_t max_age) {
     return last_read != 0 && now - (last_read & ~1u) <= max_age;
 }

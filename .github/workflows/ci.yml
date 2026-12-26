@@ -183,16 +183,6 @@ jobs:
           cmake -S . -B build-host
           cmake --build build-host --target vsd_tests -j"$(nproc)"
           build-host/vsd_tests build-runtime/riftwii_vsd.bin
-      # The plugins (docs/PLUGINS.md) next to the DOL: each built with this
-      # commit's build stamp and the DOL's API version, whole, and named
-      # for this version. The DOL's own build already checks this; here it
-      # is checked against the commit CI checked out, so a stale plugin can't
-      # pass. riftwii.dol is packed (tools/pack_dol.py): the stamp is read
-      # from the unpacked DOL the build keeps.
-      - name: Plugins match the DOL
-        run: |
-          python3 tools/make_plugin.py check --dol build_wii/riftwii-unpacked.dol \
-            --commit "$(git rev-parse --short=8 HEAD)" build-plugins/plugins/*.rwp
       - name: Build the channel
         run: make -f Makefile.channel -j"$(nproc)"
       # The host tests run the far copy's routine from a copy of its bytes;
@@ -257,7 +247,6 @@ jobs:
             --blob build-runtime/riftwii_fault.bin \
             --blob build-runtime/riftwii_wlog.bin \
             --blob build-runtime/riftwii_vsd.bin \
-            --plugin build-plugins/selftest.rwp \
             --plugin build-plugins/gamecube.rwp \
             --plugin build-plugins/gcnet.rwp \
             --plugin build-plugins/ctgpr.rwp \

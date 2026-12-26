@@ -105,11 +105,7 @@ bool jelly_write(const Fat32File& file, std::uint64_t offset, const std::uint8_t
 }
 
 // The DOL's C library calls, as the plugin takes them (CtgpUpdLibc).
-int libc_remove(const char* path) { return std::remove(path); }
-int libc_rename(const char* from, const char* to) { return std::rename(from, to); }
-int libc_fflush(std::FILE* file) { return std::fflush(file); }
 int libc_fileno(std::FILE* file) { return fileno(file); }
-int libc_fsync(int fd) { return fsync(fd); }
 int libc_ftruncate(int fd, long long length) { return ftruncate(fd, off_t(length)); }
 int* libc_errno() { return &errno; }
 
@@ -165,11 +161,11 @@ bool CtgpUpdater::run(CtgpUpdRequest& request, std::string& error) {
     g_jelly_cut_armed = request.op == CtgpUpdOp::Install && mem::TestJellyCutAfter() != 0;
     g_jelly_blocks_left = mem::TestJellyCutAfter();
     if (g_jelly_cut_armed) logf("CTGP-R update: TEST: jelly.bin writes stop after %u blocks\n", unsigned(g_jelly_blocks_left));
-    request.libc.remove = libc_remove;
-    request.libc.rename = libc_rename;
-    request.libc.fflush = libc_fflush;
+    request.libc.remove = std::remove;
+    request.libc.rename = std::rename;
+    request.libc.fflush = std::fflush;
     request.libc.fileno = libc_fileno;
-    request.libc.fsync = libc_fsync;
+    request.libc.fsync = fsync;
     request.libc.ftruncate = libc_ftruncate;
     request.libc.errno_location = libc_errno;
     request.log = [](const std::string& line) { logf("CTGP-R update: %s\n", line.c_str()); };

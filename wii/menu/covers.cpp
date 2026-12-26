@@ -130,17 +130,6 @@ bool Inflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std:
     return z.avail_out == 0 && (result == Z_OK || result == Z_STREAM_END || result == Z_BUF_ERROR);
 }
 
-// PNG to RGBA rows (src/art/pngdecode.cpp, in place of libpng: about 110 KiB
-// less of the DOL, which is MEM1 the menu's heap gets back).
-bool DecodePng(const std::vector<std::uint8_t>& png, std::vector<std::uint8_t>& rgba, int& w, int& h) {
-    std::string error;
-    if (!DecodePngRgba(png, rgba, w, h, error)) {
-        logf("Covers: %s\n", error.c_str());
-        return false;
-    }
-    return true;
-}
-
 // The pool is filled by a loader thread, so the GUI thread never waits on
 // the card: it asks for covers (the page shown, then its neighbours) and
 // draws those that are ready. A cover read is a FAT lookup and an 18 KB
@@ -224,17 +213,10 @@ bool ReadStoredCover(const std::string& id, u8* pixels) {
 std::map<std::string, std::string> g_modCoverIds;
 unsigned g_modCoverIdsCleared = 0;  // ForgetAllCovers calls: matched again
 
-std::string ModCoverId(const std::string& tile_key) {
-    if (g_lock == LWP_MUTEX_NULL) return {};
-    Lock lock;
-    const auto it = g_modCoverIds.find(tile_key);
-    return it == g_modCoverIds.end() ? std::string() : it->second;
-}
-
 // Whether what is stored for the mod tile (its cover, or its miss) is for
 // the GameTDB entry it matches now. Never while it matches none.
 bool TileStoredForMatch(const std::string& tile_key) {
-    return tile_art_current(ReadTileArtFrom(ModFromPath(tile_key)), ModCoverId(tile_key));
+    return tile_art_current(ReadTileArtFrom(ModFromPath(tile_key)), ModTileCoverId(tile_key));
 }
 
 Slot* Find(const std::string& game_id) {
@@ -526,7 +508,7 @@ bool CoverWanted(const std::string& game_id) {
     // A mod's tile: only when GameTDB lists the mod as a game of its own;
     // a cover or miss stored for another match (the tile renamed) is none.
     const bool tile = tile_game_id(game_id) != game_id;
-    if (tile && ModCoverId(game_id).empty()) return false;
+    if (tile && ModTileCoverId(game_id).empty()) return false;
     // A game's stored cover (of the set chosen: one of the other, whose
     // download never came, is downloaded again), or a recent miss: nothing
     // to ask. Looked at first, as the player's own PNG may take a USB
@@ -603,33 +585,13 @@ bool CoverStored(const std::string& game_id) {
 }
 
 namespace {
-CoverFetch FetchCoverNow(const std::string& game_id, std::string& error);
-}  // namespace
-
-// Each download, decode and write checked: a tester's heap broke in a
-// menu session that downloaded 25 covers (wii/core/memlimits.hpp WatchHeap).
-CoverFetch FetchCover(const std::string& game_id, std::string& error) {
-    OutOfMemoryScope out_of_memory;
-    CoverFetch got = FetchCoverNow(game_id, error);
-    if (got != CoverFetch::Stored && out_of_memory.failed()) {
-        // Not the card's fault: NoAnswer skips this picture without
-        // turning the session's cover downloads off, and it is tried again.
-        got = CoverFetch::NoAnswer;
-        error = "out of memory for the cover";
-        logf("Covers: no room to prepare the cover of %s.\n", game_id.c_str());
-    }
-    mem::WatchHeap(("after the cover download of " + game_id).c_str());
-    return got;
-}
-
-namespace {
 CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
     if (emulator_cover_id(game_id) || emulator_banner_id(game_id)) return FetchEmulatorCover(game_id, error);
     if (!ValidId(game_id)) return CoverFetch::NotFound;
     // A mod's tile: the cover of the mod's own GameTDB entry, kept under
     // the tile's key (sd:/riftwii/covers/RMCE01@retro-rewind.rwc).
     const bool tile = tile_game_id(game_id) != game_id;
-    const std::string art_of = tile ? ModCoverId(game_id) : game_id;
+    const std::string art_of = tile ? ModTileCoverId(game_id) : game_id;
     if (art_of.empty()) return CoverFetch::NotFound;
     mkdir("sd:/riftwii", 0777);
     mkdir(kCoverDir, 0777);
@@ -661,9 +623,11 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
             }
             std::vector<std::uint8_t> rgba;
             int w = 0, h = 0;
-            if (!DecodePng(png, rgba, w, h)) {
+            std::string reason;
+            if (!DecodePngRgba(png, rgba, w, h, reason)) {
+                logf("Covers: GameTDB's %s cover of %s is not a PNG we can read: %s\n",
+                     region.c_str(), game_id.c_str(), reason.c_str());
                 if (took_out_of_memory()) return CoverFetch::Failed;
-                logf("Covers: GameTDB's %s cover of %s is not a PNG we can read\n", region.c_str(), game_id.c_str());
                 continue;
             }
             const std::vector<std::uint8_t> file = make_cover_file(rgba.data(), w, h);
@@ -732,6 +696,22 @@ CoverFetch FetchCoverNow(const std::string& game_id, std::string& error) {
     return CoverFetch::NotFound;
 }
 }  // namespace
+
+// Each download, decode and write checked: a tester's heap broke in a
+// menu session that downloaded 25 covers (wii/core/memlimits.hpp WatchHeap).
+CoverFetch FetchCover(const std::string& game_id, std::string& error) {
+    OutOfMemoryScope out_of_memory;
+    CoverFetch got = FetchCoverNow(game_id, error);
+    if (got != CoverFetch::Stored && out_of_memory.failed()) {
+        // Not the card's fault: NoAnswer skips this picture without
+        // turning the session's cover downloads off, and it is tried again.
+        got = CoverFetch::NoAnswer;
+        error = "out of memory for the cover";
+        logf("Covers: no room to prepare the cover of %s.\n", game_id.c_str());
+    }
+    mem::WatchHeap(("after the cover download of " + game_id).c_str());
+    return got;
+}
 
 namespace {
 // The background fetch: written by its thread only between Start and the
@@ -851,7 +831,12 @@ void CoverPrefetch(const std::string& game_id, int rank) {
     }
 }
 
-std::string ModTileCoverId(const std::string& tile_key) { return ModCoverId(tile_key); }
+std::string ModTileCoverId(const std::string& tile_key) {
+    if (g_lock == LWP_MUTEX_NULL) return {};
+    Lock lock;
+    const auto it = g_modCoverIds.find(tile_key);
+    return it == g_modCoverIds.end() ? std::string() : it->second;
+}
 
 std::string ReadTileArtFrom(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -927,8 +912,7 @@ void ForgetCover(const std::string& game_id) {
 }
 
 void ForgetGameCoversBeforeUsb() {
-    g_ownReads.clear();
-    // Loader checks are cleared under the lock below.  // the drive may have the player's PNGs
+    g_ownReads.clear();  // The drive may have the player's PNGs.
     ForgetUsbCoversFolder();
     if (g_lock == LWP_MUTEX_NULL) return;
     Lock lock;
@@ -944,7 +928,6 @@ void ForgetGameCoversBeforeUsb() {
 
 void ForgetAllCovers() {
     g_ownReads.clear();
-    // Loader checks are cleared under the lock below.
     if (g_lock == LWP_MUTEX_NULL) return;
     Lock lock;
     g_loaderReads.clear();

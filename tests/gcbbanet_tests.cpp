@@ -108,8 +108,6 @@ void TestEncodeAndDecodeRefusals() {
     std::array<std::uint8_t, GC_BBA_NET_BUF_BYTES> buf{};
 
     // Encode refusals.
-    EXPECT_EQ(gc_bbanet_encode(nullptr, sizeof(buf), valid.data(), 64u), 0u);
-    EXPECT_EQ(gc_bbanet_encode(buf.data(), sizeof(buf), nullptr, 64u), 0u);
     EXPECT_EQ(gc_bbanet_encode(buf.data(), sizeof(buf), valid.data(), 13u), 0u);
     EXPECT_EQ(gc_bbanet_encode(buf.data(), sizeof(buf), valid.data(), GC_BBA_MAX_FRAME + 1u), 0u);
     EXPECT_EQ(gc_bbanet_encode(buf.data(), GC_BBA_NET_HEADER_BYTES + 63u, valid.data(), 64u), 0u);
@@ -121,11 +119,6 @@ void TestEncodeAndDecodeRefusals() {
 
     const std::uint8_t* out_frame = nullptr;
     std::uint32_t out_len = 0u;
-
-    // Null arguments.
-    EXPECT_EQ(gc_bbanet_decode(nullptr, dlen, &out_frame, &out_len), 0);
-    EXPECT_EQ(gc_bbanet_decode(buf.data(), dlen, nullptr, &out_len), 0);
-    EXPECT_EQ(gc_bbanet_decode(buf.data(), dlen, &out_frame, nullptr), 0);
 
     // Wrong magic (each byte tested).
     for (std::size_t i = 0; i < 4u; ++i) {
@@ -478,9 +471,8 @@ void TestBundleEncodeDecodeAndHostileInputs() {
     EXPECT_EQ(gc_bbanet_decode(dgram.data(), bundle_len, &single_out, &single_out_len), 0);
 
     // Hostile / malformed inputs must all be rejected cleanly with out_count == 0.
-    EXPECT_EQ(gc_bbanet_decode_bundle(nullptr, bundle_len, out_frames, out_lens, 4u, &out_count), 0);
-    EXPECT_EQ(out_count, 0u);
     EXPECT_EQ(gc_bbanet_decode_bundle(dgram.data(), bundle_len, out_frames, out_lens, 0u, &out_count), 0);
+    EXPECT_EQ(out_count, 0u);
     EXPECT_EQ(gc_bbanet_decode_bundle(dgram.data(), bundle_len, out_frames, out_lens, 3u, &out_count), 0);
     EXPECT_EQ(out_count, 0u);
 

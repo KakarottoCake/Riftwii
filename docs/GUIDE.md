@@ -2143,7 +2143,7 @@ RiftWii reads the whole documented Riivolution patch format
 (<https://riivolution.github.io/wiki/Patch_Format/>): `<file>` (with
 `offset`, `fileoffset`, `length`, `resize` and `create`), `<folder>`,
 `<memory>` (plain, `search` and `ocarina`, `value` or `valuefile`),
-`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, `shiftfiles`, and the
+`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, and the
 `{$__gameid}`, `{$__region}`, `{$__maker}`, `{$__ngid}` and param
 placeholders. Unknown attributes and elements are tolerated and noted in
 the log. Packs match a game by its `<id>` (game ID, revision and disc

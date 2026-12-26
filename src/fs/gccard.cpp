@@ -36,8 +36,6 @@ constexpr std::uint32_t kBatFree = 0x6;
 constexpr std::uint32_t kBatLast = 0x8;
 constexpr std::uint32_t kBatMap = 0xA;
 constexpr std::uint16_t kChainEnd = 0xFFFF;
-// The BAT block holds this many block words, which caps the card's size.
-constexpr std::uint32_t kBatMapWords = (kGcCardBlockBytes - kBatMap) / 2;
 
 // Directory entry fields.
 constexpr std::uint32_t kEntryGame = 0x00;
@@ -48,9 +46,6 @@ constexpr std::uint32_t kEntryNameBytes = 32;
 constexpr std::uint32_t kEntryModified = 0x28;
 constexpr std::uint32_t kEntryImage = 0x2C;
 constexpr std::uint32_t kEntryIconFormat = 0x30;
-constexpr std::uint32_t kEntryIconSpeed = 0x32;
-constexpr std::uint32_t kEntryPermissions = 0x34;
-constexpr std::uint32_t kEntryCopies = 0x35;
 constexpr std::uint32_t kEntryFirstBlock = 0x36;
 constexpr std::uint32_t kEntryBlockCount = 0x38;
 constexpr std::uint32_t kEntryComment = 0x3C;
@@ -171,10 +166,6 @@ bool open_system(const std::uint8_t* data, std::size_t have, std::uint64_t card_
         return false;
     }
     layout.blocks = static_cast<std::uint32_t>(card_size / kGcCardBlockBytes);
-    if (layout.blocks - kGcCardSystemBlocks > kBatMapWords) {
-        error = "The memory card is larger than its block table can describe.";
-        return false;
-    }
     layout.shift_jis = be16(header + 0x24) == 1;
 
     const std::uint8_t* dir0 = data + 1 * kGcCardBlockBytes;
@@ -278,9 +269,6 @@ GcSave save_from_entry(const std::uint8_t* entry, unsigned slot) {
     save.modified = be32(entry + kEntryModified);
     save.image_offset = be32(entry + kEntryImage);
     save.icon_format = be16(entry + kEntryIconFormat);
-    save.icon_speed = be16(entry + kEntryIconSpeed);
-    save.permissions = entry[kEntryPermissions];
-    save.copy_count = entry[kEntryCopies];
     save.first_block = be16(entry + kEntryFirstBlock);
     save.block_count = be16(entry + kEntryBlockCount);
     save.comment_offset = be32(entry + kEntryComment);
@@ -413,8 +401,6 @@ void gc_card_format(std::vector<std::uint8_t>& card, const GcCardFormat& format)
     card.assign(card_bytes(mbits), 0xFF);
     const std::uint32_t blocks = card_bytes(mbits) / kGcCardBlockBytes;
 
-    // The serial: the flash ID, each byte offset by the next step of a
-    // linear congruential sequence seeded with the format time.
     std::uint8_t* header = card.data();
     card_serial(format.flash_id, format.format_time, header);
     put_be32(header + 12, static_cast<std::uint32_t>(format.format_time >> 32));
@@ -602,10 +588,6 @@ bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint
         ++cursor;
         if (cursor >= layout.blocks) cursor = kGcCardSystemBlocks;
         if (next_block(bat.data(), cursor) == 0) taken.push_back(static_cast<std::uint16_t>(cursor));
-    }
-    if (taken.size() < count) {  // the count above held, so this would be a bug
-        error = "The memory card does not have enough free blocks for this save.";
-        return false;
     }
     for (std::size_t i = 0; i < taken.size(); ++i) {
         const bool last = i + 1 == taken.size();

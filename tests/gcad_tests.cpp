@@ -414,7 +414,7 @@ void Start(FakeHid& hid, Driver& driver, std::uint32_t version) {
     g_hid = &hid;
     g_driver = &driver;
     driver.g = NewState();
-    gcad_init(driver.g, &driver, 7, version, 1);
+    gcad_init_bytes(driver.g, sizeof(*driver.g), &driver, 7, version, 1);
     gcad_tick(driver.g, driver.now);
     Pump();
     if (version == 5) {
@@ -836,7 +836,7 @@ static void TestV5KnownDevice() {
     Driver d;
     g_driver = &d;
     d.g = NewState();
-    gcad_init(d.g, &d, 7, 5, 1);
+    gcad_init_bytes(d.g, sizeof(*d.g), &d, 7, 5, 1);
     gcad_expect(d.g, static_cast<std::int32_t>(hid.dev_id));
     gcad_tick(d.g, d.now);
     Pump();
@@ -1118,7 +1118,7 @@ static void TestListErrorRetries() {
     g_hid = &hid;
     g_driver = &d;
     d.g = NewState();
-    gcad_init(d.g, &d, 7, 5, 1);
+    gcad_init_bytes(d.g, sizeof(*d.g), &d, 7, 5, 1);
     hid.waiting_list.push_back(Request{});  // someone else's hook: the first list is refused
     gcad_tick(d.g, d.now);
     Pump();

@@ -394,6 +394,14 @@ void test_video_pick() {
     EXPECT_EQ(riftwii::gc_vi_width("1080"), 0u);
 }
 
+std::vector<riftwii::CodeRange> apply_tlut(Text& text, const riftwii::GcTlutSites& sites) {
+    for (const auto address : sites.stale) {
+        const auto word = text.words.at((address - kBase) / 4);
+        text.put(address, riftwii::gc_tlut_li_for(word));
+    }
+    return text.ranges();
+}
+
 // GXInitTlutObj's stale palette address (riftwii/gcvideo.hpp): every word
 // built from its fields, never copied from a game.
 void test_tlut() {
@@ -423,8 +431,7 @@ void test_tlut() {
         EXPECT_EQ(sites.clean.size(), 0u);
         if (sites.stale.size() == 1) EXPECT_EQ(sites.stale[0], kBase + 4 * 9);
         EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 9])), addi(4, 0, 0));
-        const std::vector<std::uint32_t> patched = riftwii::patch_gc_tlut(ranges);
-        EXPECT_EQ(patched.size(), 1u);
+        ranges = apply_tlut(t, sites);
         EXPECT_EQ(riftwii::be32(&t.bytes[4 * 9]), 0x38800000u);
         EXPECT_EQ(riftwii::be32(&t.bytes[4 * 14]), oris_word(0, 0, 0x6400));
         const riftwii::GcTlutSites after = riftwii::find_gc_tlut_sites(ranges);
@@ -446,7 +453,7 @@ void test_tlut() {
         const riftwii::GcTlutSites sites = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(sites.stale.size(), 1u);
         EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 1])), addi(9, 0, 0));
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 1u);
+        ranges = apply_tlut(t, sites);
         EXPECT_EQ(riftwii::be32(&t.bytes[4 * 1]), addi(9, 0, 0));
     }
     {
@@ -462,7 +469,6 @@ void test_tlut() {
         const riftwii::GcTlutSites sites = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(sites.stale.size(), 0u);
         EXPECT_EQ(sites.clean.size(), 1u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
     }
     // Sonic Gems Collection's shape: the `lwz` of the old word immediately
     // followed by `rlwimi rA,rB,27,11,31`, with an `rlwimi rX,rY,24,0,7`
@@ -493,8 +499,7 @@ void test_tlut() {
         EXPECT_EQ(sites.clean.size(), 0u);
         if (sites.stale.size() == 1) EXPECT_EQ(sites.stale[0], kBase + 4 * 6);
         EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 6])), addi(5, 0, 0));
-        const std::vector<std::uint32_t> patched = riftwii::patch_gc_tlut(ranges);
-        EXPECT_EQ(patched.size(), 1u);
+        ranges = apply_tlut(t, sites);
         EXPECT_EQ(riftwii::be32(&t.bytes[4 * 6]), 0x38A00000u);
         const riftwii::GcTlutSites after = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(after.stale.size(), 0u);
@@ -516,7 +521,7 @@ void test_tlut() {
         EXPECT_EQ(sites.clean.size(), 0u);
         if (sites.stale.size() == 1) EXPECT_EQ(sites.stale[0], kBase);
         EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 0])), addi(9, 0, 0));
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 1u);
+        ranges = apply_tlut(t, sites);
         EXPECT_EQ(riftwii::be32(&t.bytes[4 * 0]), addi(9, 0, 0));
     }
     {
@@ -529,7 +534,6 @@ void test_tlut() {
         const riftwii::GcTlutSites sites = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(sites.stale.size(), 0u);
         EXPECT_EQ(sites.clean.size(), 1u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
     }
     const struct {
         void (*build)(Text&);
@@ -551,7 +555,6 @@ void test_tlut() {
         auto ranges = code.ranges();
         const int before = g_failures;
         EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
         if (g_failures != before) std::cerr << test.reason << '\n';
     }
 }

@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "riftwii/redirect.hpp"  // PlacedRun
 #include "rtable.h"               // rt_entry
 
 // Installing the resident runtime: the blob format (runtime/resident/
@@ -35,11 +34,6 @@ struct ResidentBlob {
     // (rt_reset_on_os_restart).
     std::uint32_t os_restart_offset = 0;
     std::uint32_t os_restart_replay_offset = 0;
-    // 4A compatibility aliases for the legacy DI-only loader.  They are
-    // derived from the async-Ioctl table entry, never serialized.
-    std::uint32_t hook_ioctl_async_offset = 0;
-    std::uint32_t replay_ioctl_async_offset = 0;
-    std::uint32_t continue_ioctl_async_offset = 0;
 };
 static_assert(4 * (4 + 3 * kResidentIpcEntries + 4 + 2) == 208, "resident blob ABI v6 header size");
 constexpr std::size_t kResidentContextBytes = 1280;  // the slot for struct rt_context (it may be smaller)
@@ -62,75 +56,28 @@ struct MemReplacement {
     std::uint32_t in_place = 0;
 };
 
-// Bytes the game must see at [virtual_offset, virtual_offset + total run
-// length) that live on the SD card (E4) or the USB drive: the runs place_on_fragments
-// produced for that range, in file order. The runtime fetches them
-// through the SD (or USB) fd the loader hands it; a replacement's runs are
-// all on one device.
-struct SdReplacement {
-    std::uint64_t virtual_offset = 0;
-    std::vector<PlacedRun> runs;
-};
-
-// Bytes the game must see at [virtual_offset, virtual_offset + length)
-// that are the disc's own bytes at [disc_offset, disc_offset + length)
-// (E7): the untouched part of a relocated or partially patched file. The
-// runtime fetches them with its own DVDLowRead.
-struct DiscReplacement {
-    std::uint64_t virtual_offset = 0;
-    std::uint64_t disc_offset = 0;
-    std::uint64_t length = 0;
-};
-
-// Everything one redirect table is made of: replacements the loader
-// authored directly, plus ready-made entries (from build_redirect_table,
-// the XML pipeline's compiler) whose sources need no memory.
+// Memory replacements need their bytes here. The pack compiler supplies
+// the other sources as ready-made entries.
 struct PayloadPieces {
     std::vector<MemReplacement> mem;
-    std::vector<SdReplacement> sd;
-    std::vector<DiscReplacement> disc;
-    std::vector<rt_entry> entries;  // SD, DISC or ZERO kinds only (MEM needs bytes)
-    bool empty() const { return mem.empty() && sd.empty() && disc.empty() && entries.empty(); }
+    std::vector<rt_entry> entries;  // SD, USB, DISC or ZERO kinds only (MEM needs bytes)
+    bool empty() const { return mem.empty() && entries.empty(); }
     bool needs_sd() const;
     bool needs_usb() const;  // entries on the USB drive (d2x's /dev/usb2)
 };
 
 // Lays out the payload the loader puts after the blob: the redirect table
 // (at payload offset 0) followed by the MEM replacement data, each 32-byte
-// aligned, with MEM sources computed for `payload_address`; SD
-// replacements become one SD entry per run. The size does not depend on
+// aligned, with MEM sources computed for `payload_address`. The size does not depend on
 // the address, so callers may size the reservation with a placeholder
 // address first. Fails on empty or overlapping pieces.
-bool build_payload(const PayloadPieces& pieces, std::uint32_t payload_address, std::uint64_t tag,
-                   std::uint32_t sdio_fd, std::vector<std::uint8_t>& payload, std::string& error);
-// MEM only, no SD fd.
+bool build_payload(const PayloadPieces& pieces, std::uint32_t payload_address,
+                   std::vector<std::uint8_t>& payload, std::string& error);
+// MEM replacements only.
 bool build_mem_payload(const std::vector<MemReplacement>& replacements, std::uint32_t payload_address,
-                       std::uint64_t tag, std::vector<std::uint8_t>& payload, std::string& error);
+                       std::vector<std::uint8_t>& payload, std::string& error);
 
-// A file whose content the game must see with a new size (grown, shrunk
-// or created). It is relocated to the virtual window: partition offsets
-// above any physical disc (word offsets from 0x80000000, i.e. 8 GiB), which
-// the runtime serves entirely from the redirect table.
-struct VirtualFile {
-    std::string disc_path;             // absolute FST path of an existing file
-    std::vector<std::uint8_t> bytes;   // new content in memory, any size; or
-    std::vector<PlacedRun> sd_runs;    // new content on the card (its size is the runs' total); or
-    bool original = false;             // the file's own disc bytes, relocated as they are (E7)
-    std::uint64_t size() const;        // 0 for `original`: the planner takes the FST entry's size
-};
 constexpr std::uint64_t kVirtualWindowStart = 0x200000000ull;  // byte offset; word 0x80000000
-
-// Assigns each virtual file a 32-byte aligned slot in the window from
-// `window_cursor` (in/out: the next free byte), rewrites the FST entries
-// (offset and size) and appends the corresponding MEM, SD or DISC
-// replacement. MEM content is padded with zeros to a 32-byte multiple;
-// SD and DISC content is not, the runtime zero-fills the window's gaps,
-// so a read rounded up by the DVD driver is served either way. Fails on
-// unknown paths, directories, empty content, or a window that would
-// leave the 32-bit word space.
-bool plan_virtual_window(class Fst& fst, const std::vector<VirtualFile>& files,
-                         std::vector<MemReplacement>& mem, std::vector<SdReplacement>& sd,
-                         std::vector<DiscReplacement>& disc, std::uint64_t& window_cursor, std::string& error);
 
 // lis/ori/mtctr/bctr through `reg` (0-31): an absolute jump in four words.
 std::array<std::uint32_t, 4> encode_absolute_jump(unsigned reg, std::uint32_t target);

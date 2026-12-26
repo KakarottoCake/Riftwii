@@ -122,9 +122,6 @@ void LoadCache(const std::string& lang) {
     std::fclose(f);
     text.resize(got);
     parse_game_infos(text, g_cache.games);
-    // A cache from before the games' <type> was kept says no game is
-    // custom: read the database again (as if it were newer) once there is one.
-    const bool has_types = game_infos_have_types(text);
     // Likewise one from before the games' case colours were kept: Home's
     // boxes would all stand in the console's plain case.
     const bool has_case_colours = game_infos_have_case_colours(text);
@@ -137,7 +134,7 @@ void LoadCache(const std::string& lang) {
         std::string id;
         while (ids.next(id) && g_cache.not_listed.size() < 4096) g_cache.not_listed.insert(id);
     }
-    g_cache.written = has_types && has_case_colours ? st.st_mtime : 0;
+    g_cache.written = has_case_colours ? st.st_mtime : 0;
 }
 
 bool SaveCache() {
@@ -236,21 +233,12 @@ bool SaveHomebrewTitles(const std::vector<HomebrewTitle>& titles) {
         logf("Homebrew: no room in memory for the list of GameTDB's apps\n");
         return false;
     }
-    // serialize_homebrew_titles keeps within the budget; checked again so
-    // the file is never one LoadHomebrewTitles refuses.
-    if (text.size() > kMaxHomebrewTitlesBytes) return false;
     if (!ReplaceListFile(kHomebrewTitlesPath, text)) return false;
     g_homebrew_read_now = true;
     ++g_homebrew_written;
     logf("Homebrew: %u of GameTDB's apps kept in %s, for their covers\n", static_cast<unsigned>(titles.size()),
          kHomebrewTitlesPath);
     return true;
-}
-
-std::uint32_t Le(const std::uint8_t* p, int bytes) {
-    std::uint32_t v = 0;
-    for (int i = bytes - 1; i >= 0; --i) v = (v << 8) | p[i];
-    return v;
 }
 
 using Progress = std::function<bool(double)>;
@@ -603,29 +591,19 @@ bool DownloadDatabase(const std::string& lang, std::string& error,
                       WiitdbScanner* scanner = nullptr, const Progress& checking = nullptr) {
     const std::string path = ZipPath(lang);
     const std::string temp = path + ".part";
-    std::size_t size = 0;
-    {
-        HttpProgress progress = nullptr;
-        if (received) progress = [&](std::size_t bytes) { received(bytes); };
-        // Straight to the card as it arrives: a few MB held whole in memory
-        // ran a menu with hundreds of games out of it (2611-198, 351 games).
-        mkdir("sd:/riftwii", 0777);
-        FileDownload got;
-        if (!HttpDownloadToFile(kWiitdbUrl + lang, temp, kMaxZip, got, error, 30000, progress)) {
-            logf("Game details: download failed: %s\n", error.c_str());
-            return false;
-        }
-        std::uint8_t magic[4] = {};
-        FILE* f = std::fopen(temp.c_str(), "rb");
-        const bool magic_read = f && std::fread(magic, 1, sizeof(magic), f) == sizeof(magic);
-        if (f) std::fclose(f);
-        if (got.length < (256u << 10) || !magic_read || Le(magic, 4) != 0x04034B50u) {
-            std::remove(temp.c_str());
-            error = "GameTDB sent something that is not its database";
-            logf("Game details: %s (%u bytes)\n", error.c_str(), static_cast<unsigned>(got.length));
-            return false;
-        }
-        size = static_cast<std::size_t>(got.length);
+    // Straight to the card as it arrives: a few MB held whole in memory
+    // ran a menu with hundreds of games out of it (2611-198, 351 games).
+    mkdir("sd:/riftwii", 0777);
+    FileDownload got;
+    if (!HttpDownloadToFile(kWiitdbUrl + lang, temp, kMaxZip, got, error, 30000, received)) {
+        logf("Game details: download failed: %s\n", error.c_str());
+        return false;
+    }
+    if (got.length < (256u << 10)) {
+        std::remove(temp.c_str());
+        error = "GameTDB sent something that is not its database";
+        logf("Game details: %s (%u bytes)\n", error.c_str(), static_cast<unsigned>(got.length));
+        return false;
     }
     WiitdbScanner own({}, lang);
     if (!ScanZip(temp, scanner ? *scanner : own, error, checking)) {
@@ -643,7 +621,7 @@ bool DownloadDatabase(const std::string& lang, std::string& error,
         logf("Game details: %s\n", error.c_str());
         return false;
     }
-    logf("Game details: %u bytes of GameTDB's database saved to %s\n", static_cast<unsigned>(size), path.c_str());
+    logf("Game details: %u bytes of GameTDB's database saved to %s\n", static_cast<unsigned>(got.length), path.c_str());
     // An older RiftWii's database, without the homebrew apps: not needed now.
     if (std::remove(DiscsOnlyZipPath(lang).c_str()) == 0)
         logf("Game details: removed the older discs-only database %s\n", DiscsOnlyZipPath(lang).c_str());

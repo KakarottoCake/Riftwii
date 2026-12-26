@@ -31,7 +31,6 @@ const char* kind_name(unsigned kind) {
     case 4: return "card still busy when the wait gave up";
     case 5: return "card reported a write error";
     case 6: return "gave up, the error reached the game";
-    case 7: return "mod file read failed";
     default: return "unknown event";
     }
 }

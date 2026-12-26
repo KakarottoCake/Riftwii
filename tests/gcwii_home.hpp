@@ -33,7 +33,7 @@ static void TestClassicHomeMenuPointer() {
         Pads ports;
         std::uint8_t* p = ports.plug(1, i < 2 ? kGcStart : 0, 100, 0);
         p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
-        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
+        rthome_pads_map(&h, ports.s, t, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
         rthome_classic(&h, t, &hold, &trig, &release, axes);
         rthome_menu_frame(&h, t);
         rthome_remote(&h, &hold, &trig, &release, pointer);
@@ -48,7 +48,7 @@ static void TestClassicHomeMenuPointer() {
         std::uint8_t* p = ports.plug(1);
         p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
         p[5] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
-        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
+        rthome_pads_map(&h, ports.s, t, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
         rthome_classic(&h, t, &hold, &trig, &release, axes);
         rthome_menu_frame(&h, t);
         rthome_remote(&h, &hold, &trig, &release, pointer);
@@ -59,7 +59,7 @@ static void TestClassicHomeMenuPointer() {
     // sideways layout's 2 (console, 5 Dec: A did nothing there).
     Pads pick;
     pick.plug(1, kGcA);
-    rthome_pads_own(&h, pick.s, t, 1u << 1, 0u);
+    rthome_pads_map(&h, pick.s, t, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
     rthome_classic(&h, t, &hold, &trig, &release, axes);
     rthome_menu_frame(&h, t);
     rthome_remote(&h, &hold, &trig, &release, pointer);
@@ -69,7 +69,7 @@ static void TestClassicHomeMenuPointer() {
     // HOME pressed again closes the menu: the Wii Remote's HOME, newly.
     Pads again;
     again.plug(1, kGcStart);
-    rthome_pads_own(&h, again.s, t, 1u << 1, 0u);
+    rthome_pads_map(&h, again.s, t, 1u << 1, 0u, RTHOME_PORT_MAP_SAME);
     rthome_classic(&h, t, &hold, &trig, &release, axes);
     rthome_remote(&h, &hold, &trig, &release, pointer);
     EXPECT_EQ(trig & RTHOME_WR_HOME, static_cast<std::uint32_t>(RTHOME_WR_HOME));

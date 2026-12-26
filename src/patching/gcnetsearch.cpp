@@ -152,29 +152,6 @@ void step_constants(std::uint32_t addr, std::uint32_t w, std::uint32_t val[32], 
     }
 }
 
-std::vector<std::pair<std::uint32_t, std::uint32_t>> reachable_function(const Words& code, std::uint32_t fn,
-                                                                        std::uint32_t limit);
-
-bool callback_calls_target(const Words& code, std::uint32_t fn, std::uint32_t target, unsigned depth,
-                           std::vector<std::uint32_t>& visited) {
-    if (!code.has(fn) || std::find(visited.begin(), visited.end(), fn) != visited.end()) return false;
-    if (visited.size() >= 64) return false;
-    visited.push_back(fn);
-
-    constexpr std::uint32_t kScanBytes = 0x1000;
-    for (const auto& [address, word] : reachable_function(code, fn, kScanBytes - 4)) {
-        if (const std::uint32_t callee = bl_target(address, word)) {
-            if (callee == target) return true;
-            if (depth > 0 && code.has(callee) && callback_calls_target(code, callee, target, depth - 1, visited))
-                return true;
-        }
-        std::uint32_t dest = 0;
-        if (is_uncond_branch(address, word, dest) && (dest < fn || dest - fn >= kScanBytes) && depth > 0 &&
-            callback_calls_target(code, dest, target, depth - 1, visited)) return true;
-    }
-    return false;
-}
-
 // Every instruction reachable from `fn` without following calls (a call
 // returns to the next instruction) or crossing a return. An early `blr` in
 // one switch arm does not hide the rest of the function.
@@ -226,6 +203,26 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> reachable_function(const Wo
     }
     std::sort(out.begin(), out.end());
     return out;
+}
+
+bool callback_calls_target(const Words& code, std::uint32_t fn, std::uint32_t target, unsigned depth,
+                           std::vector<std::uint32_t>& visited) {
+    if (!code.has(fn) || std::find(visited.begin(), visited.end(), fn) != visited.end()) return false;
+    if (visited.size() >= 64) return false;
+    visited.push_back(fn);
+
+    constexpr std::uint32_t kScanBytes = 0x1000;
+    for (const auto& [address, word] : reachable_function(code, fn, kScanBytes - 4)) {
+        if (const std::uint32_t callee = bl_target(address, word)) {
+            if (callee == target) return true;
+            if (depth > 0 && code.has(callee) && callback_calls_target(code, callee, target, depth - 1, visited))
+                return true;
+        }
+        std::uint32_t dest = 0;
+        if (is_uncond_branch(address, word, dest) && (dest < fn || dest - fn >= kScanBytes) && depth > 0 &&
+            callback_calls_target(code, dest, target, depth - 1, visited)) return true;
+    }
+    return false;
 }
 
 // HSD's raw pad queue push keeps qread, qwrite and qcount as bytes 1..3 of
@@ -354,8 +351,6 @@ bool reads_register(std::uint32_t w, unsigned reg) {
     if (op >= 36 && op <= 39) return d == reg || a == reg;  // integer stores
     if (op == 40 || op == 41 || op == 42 || op == 43) return a == reg;  // halfword loads
     if (op == 44 || op == 45) return d == reg || a == reg;  // halfword stores
-    if (op == 20 || op == 21 || op == 23 || (op >= 24 && op <= 29)) return d == reg || a == reg || b == reg;
-    if (op == 31) return d == reg || a == reg || b == reg;
     return d == reg || a == reg || b == reg;
 }
 
@@ -392,7 +387,6 @@ void scan_mt_function(const Words& code, std::uint32_t fn, std::uint32_t end, Gc
     for (std::uint32_t a = fn; a <= end; a += 4) {
         const std::uint32_t w = code.at(a);
         step_constants(a, w, val, known, last_write);
-        if (w == 0x4E800020u) break;
         const unsigned op = opcode(w);
         if ((op == 10 || op == 11 || op == 8) && (w & 0xFFFFu) == 0x0270u) has_624 = true;
         if ((w & 0xFC1F0000u) == 0x800D0000u || (w & 0xFC1F0000u) == 0x900D0000u) {
@@ -597,8 +591,8 @@ std::uint32_t find_gc_dvd_queue_fallback(const std::vector<CodeRange>& text, std
         for (std::uint32_t p = a - 8; a - p <= 0x48 && code.has(p); p -= 4) {
             const std::uint32_t wp = code.at(p);
             if (wp == 0x4E800020u) break;
-            if (wp == 0x2C03000Au) seen_canceled = true;  // cmplwi r3, 10
-            if (wp == 0x2C030003u) seen_cover = true;     // cmplwi r3, 3
+            if (wp == 0x2C03000Au) seen_canceled = true;  // cmpwi r3, 10
+            if (wp == 0x2C030003u) seen_cover = true;     // cmpwi r3, 3
         }
         if (seen_canceled && seen_cover)
             queues.insert(static_cast<std::uint32_t>(static_cast<std::int16_t>(load & 0xFFFFu)));

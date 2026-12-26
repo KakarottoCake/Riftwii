@@ -60,7 +60,7 @@ bool save_select_game(const SaveListing& save, const std::string& game_id, SaveP
                       SaveListing& selected);
 bool save_archive_path_ok(const std::string& name, bool directory);
 
-// The legacy data/<relative NAND filename> layout uses NAND path limits.
+// After save_archive_path_ok, check the NAND limits for data/<relative filename>.
 // save_wii_zip_relative removes an explicit root (or the default data/).
 bool save_wii_zip_path(const std::string& name, std::string& relative);
 bool save_wii_zip_relative(const SaveListing& save, const std::string& name, std::string& relative);

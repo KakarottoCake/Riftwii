@@ -57,9 +57,9 @@ std::string Directory();
 void RemoveOtherVersions();
 
 // For the crash screen, with no allocation: the address ranges of the
-// loaded plugins and what they registered. Returns how many it wrote.
+// loaded plugins. Returns how many it wrote.
 std::size_t CrashRanges(PluginRange* out, std::size_t max);
-// "selftest 1 at 0x933b0000-0x933b0800 (2610-460-g1a2b3c4d)", one per
+// "gamecube 1 at 0x933b0000-0x933b0800 (2610-460-g1a2b3c4d)", one per
 // loaded plugin, into `out`; "none" when none is loaded. No allocation.
 void CrashSummary(char* out, std::size_t bytes);
 
@@ -68,8 +68,8 @@ void CrashSummary(char* out, std::size_t bytes);
 std::string Summary();
 
 // The test switch (docs/DEVELOPING.md): sd:/riftwii/plugin_test.txt's
-// "load <name>" lines load those plugins at start, log what happened and
-// call their probe. False when there is no test file (nothing happens);
+// "load <name>" lines load those plugins at start and log what happened.
+// False when there is no test file (nothing happens);
 // otherwise `refused` gets the first refusal's sentence for Home's notice,
 // "" when every plugin loaded.
 bool RunTestSwitch(std::string& refused);

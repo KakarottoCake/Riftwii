@@ -89,7 +89,6 @@ struct HttpReadState {
     bool head = false;            // set by the caller: a HEAD's answer ends with its headers
 };
 bool http_response_complete(const std::vector<std::uint8_t>& raw, HttpReadState& reading);
-bool http_response_complete(const std::vector<std::uint8_t>& raw);
 // Parses a response read to its end (or to the connection's close).
 // `head`: the answer to a HEAD request, whose Content-Length describes a
 // body that is never sent; only its status and headers are read.

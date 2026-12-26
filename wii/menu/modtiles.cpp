@@ -22,8 +22,7 @@ ProfileList g_profiles;
 bool g_profilesRead = false;
 
 // Written whole beside it, then put in its place, as settings.txt
-// (ReplaceWholeFile). It used to remove the old list before the rename, so a
-// failed rename or a power cut there lost every tile.
+// (ReplaceWholeFile).
 bool SaveProfiles(std::string& error) {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_profiles.serialize();

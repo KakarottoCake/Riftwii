@@ -64,11 +64,6 @@ std::string OwnKey(const std::string& id) { return "!" + id; }
 // GameTDB's large full cover scans (1024 x 680) are about 1.1 MB.
 constexpr std::size_t kOwnPngMax = 4u << 20;
 
-// A game's six characters, a homebrew app's four (GameTDB keeps full and
-// 3D covers for those too, riftwii/homebrewmatch.hpp), or a mod tile's
-// key (riftwii/modcover.hpp).
-bool ValidId(const std::string& id) { return valid_art_name(id); }
-
 // The GameTDB entry a mod tile matches now; "" for a game, or a tile GameTDB doesn't list.
 std::string TileMatch(const std::string& id) { return is_tile_art_name(id) ? ModTileCoverId(id) : std::string(); }
 
@@ -603,7 +598,7 @@ Slot* ClaimSlot(const std::string& key) {
 // reader's thread, so the shelf never waits for a PNG to be decoded.
 const u8* OwnBoxTexture(const std::string& id) {
     const bool app = valid_app_tile_key(id);
-    if (!ValidId(id) && !app) return nullptr;
+    if (!valid_art_name(id) && !app) return nullptr;
     if (app && HomebrewArtName(id, HomebrewArt::Box).empty()) return nullptr;
     const std::string key = OwnKey(id);
     TakeRead();
@@ -665,11 +660,11 @@ void BoxReaderRelease() {
 }
 
 void ForgetBoxMiss(const std::string& game_id) {
-    if (ValidId(game_id)) std::remove(MissPath(game_id).c_str());
+    if (valid_art_name(game_id)) std::remove(MissPath(game_id).c_str());
 }
 
 bool BoxWanted(const std::string& game_id) {
-    if (!ValidId(game_id)) return false;
+    if (!valid_art_name(game_id)) return false;
     const std::string match = TileMatch(game_id);
     // A mod tile GameTDB doesn't list: nothing to ask for (it shows its game's).
     if (is_tile_art_name(game_id) && match.empty()) return false;
@@ -708,7 +703,7 @@ bool TakeBoxFetch(std::string& game_id, CoverFetch& got, std::string& error) {
 }
 
 const u8* BoxTexture(const std::string& game_id) {
-    if (!ValidId(game_id)) return nullptr;
+    if (!valid_art_name(game_id)) return nullptr;
     const bool tile = is_tile_art_name(game_id);
     const std::string match = tile ? ModTileCoverId(game_id) : std::string();
     if (tile) {

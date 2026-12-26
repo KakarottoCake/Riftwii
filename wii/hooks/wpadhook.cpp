@@ -34,17 +34,6 @@ constexpr std::uint32_t kNop = 0x60000000;
 
 std::uint32_t align_up(std::uint32_t v) { return (v + 31) & ~31u; }
 
-struct WlogImage {
-    const unsigned char* data;
-    std::uint32_t bytes;
-};
-
-WlogImage image_for(bool record, bool translate) {
-    const stash::LaunchBlob blob =
-        stash::GetLaunchBlob(!record ? "wlog_translate.bin" : !translate ? "wlog_trace.bin" : "wlog.bin");
-    return {blob.data, blob.size};
-}
-
 std::uint32_t load_word(std::uint32_t address) { return *reinterpret_cast<const volatile std::uint32_t*>(address); }
 
 void store_word(std::uint32_t address, std::uint32_t word) {
@@ -192,14 +181,15 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         why = "the game lacks IOS_IoctlvAsync for Pro Controller translation";
         return false;
     }
-    const WlogImage image = image_for(record, out.translate);
-    if (image.bytes == 0) {
+    const stash::LaunchBlob image =
+        stash::GetLaunchBlob(!record ? "wlog_translate.bin" : !out.translate ? "wlog_trace.bin" : "wlog.bin");
+    if (image.size == 0) {
         why = stash::kNoLaunchBlob;
         return false;
     }
     const rt_wlog_header& h = *reinterpret_cast<const rt_wlog_header*>(image.data);
-    if (image.bytes < sizeof(rt_wlog_header) || h.magic != RT_WLOG_MAGIC ||
-        h.version != RT_WLOG_VERSION || h.size > image.bytes || h.size < RT_WLOG_CONTEXT_BYTES ||
+    if (image.size < sizeof(rt_wlog_header) || h.magic != RT_WLOG_MAGIC ||
+        h.version != RT_WLOG_VERSION || h.size > image.size || h.size < RT_WLOG_CONTEXT_BYTES ||
         h.context_offset > h.size - RT_WLOG_CONTEXT_BYTES) {
         why = "the embedded Wii Remote log blob is damaged";
         return false;
@@ -265,8 +255,6 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     ctx->ios_close = ios[1];
     ctx->ios_write = ios[2];
     ctx->ios_ioctl = ios[3];
-    ctx->saved = 0;
-    ctx->result = 0;
     ctx->ticks_per_second = kBusClock / 4u;
     ctx->stubs = static_cast<std::uint32_t>(out.stubs.size());
     ctx->complete_bt = out.code_base + h.complete_bt;

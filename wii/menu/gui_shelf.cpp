@@ -54,7 +54,6 @@ namespace {
 constexpr float kEye = 600.0f;
 constexpr float kFovY = 43.6028f;  // 2 * atan(240 / kEye), in degrees
 
-// A Wii case, to scale: 190 tall, 135 wide, 14 thick (mm).
 constexpr float kBoxH = 164.0f;
 // A Wii case's shape: a DVD keep case, 190 x 135 x 14 mm.
 constexpr float kBoxW = kBoxH * 135.0f / 190.0f;  // spine to front edge, along z

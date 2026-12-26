@@ -35,7 +35,6 @@ constexpr const char* kClientVersion = "1.03";
 constexpr std::int32_t kMinServerVersion = 3;
 constexpr std::size_t kNameBytes = 1024;  // a listing's name comes in a fixed field
 constexpr std::size_t kStatBytes = 24;
-constexpr std::size_t kMaxChunk = 0x100000;
 // FAT's own limit on one folder: a listing longer than that is not a pack
 // the card could hold, and would only fill the Wii's memory.
 constexpr std::size_t kMaxListing = 65536;
@@ -89,9 +88,7 @@ bool Client::result(std::int32_t& value) {
 bool Client::read_stat(Stat& out) {
     std::uint8_t raw[kStatBytes];
     if (!transport_.receive(raw, sizeof(raw))) return false;
-    out.identifier = get64(raw);
     out.size = get64(raw + 8);
-    out.device = get32(raw + 16);
     out.mode = get32(raw + 20);
     return true;
 }
@@ -219,9 +216,8 @@ void Client::close_file(std::int32_t fd) {
 }
 
 bool Client::fetch(const std::string& path, std::uint64_t expected,
-                   const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error,
-                   std::size_t chunk) {
-    if (chunk == 0 || chunk > kMaxChunk) chunk = kMaxChunk;
+                   const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error) {
+    constexpr std::size_t chunk = 0x10000;
     // The menu's memory can be short: no room fails the read, not the menu
     // (CodeRabbit on GitHub, 17 Dec).
     std::vector<std::uint8_t> buffer;

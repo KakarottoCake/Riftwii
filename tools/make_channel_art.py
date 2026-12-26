@@ -133,7 +133,7 @@ def nebula(w, h):
 
 def letters(out):
     font = ImageFont.truetype(FONT, LETTER_PX)
-    info = {"letters": [], "height": 0}
+    info = {"letters": []}
     _, word_top, _, word_bottom = font.getbbox(WORD)
     height = int(word_bottom - word_top) + 2 * GLOW_PAD
     height += -height % 4
@@ -151,11 +151,10 @@ def letters(out):
             blur = np.asarray(img.filter(ImageFilter.GaussianBlur(9)), np.float64) / 255
             save_alpha(os.path.join(out, name + "_glow.png"), np.clip(blur * 2.6, 0, 1))
         advance = font.getlength(ch)
-        info["letters"].append({"char": ch, "tex": name, "w": w, "h": height,
+        info["letters"].append({"tex": name, "w": w, "h": height,
                                 "x": x + left - GLOW_PAD, "advance": advance})
         x += advance
     info["width"] = x
-    info["height"] = height
     # the whole word, for the icon
     font_s = ImageFont.truetype(FONT, 44)
     l, t, r, b = font_s.getbbox(WORD)

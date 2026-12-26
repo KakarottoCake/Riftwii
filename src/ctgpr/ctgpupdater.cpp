@@ -201,9 +201,6 @@ bool CtgpPackUpdateTarget::load_base(const std::string& component, const std::st
     if (std::fflush(file) != 0) {
         return fail("a scratch file could not be written");
     }
-    if (written > 0xffffffffull) {
-        return fail(path + " is too large");
-    }
     out = std::make_unique<ScratchBase>(file, std::uint32_t(written), scratch);
     return true;
 }

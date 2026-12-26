@@ -111,7 +111,7 @@ bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory,
                 }
                 bytes = state.chunk.data();
             }
-            const std::size_t starts = want >= n ? want - n + 1 : 0;
+            const std::size_t starts = want - n + 1;
             for (std::size_t i = 0; i < starts; i += static_cast<std::size_t>(align)) {
                 if (std::memcmp(bytes + i, pattern.data(), n) == 0) {
                     found = static_cast<std::uint32_t>(pos + i);
@@ -119,7 +119,6 @@ bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory,
                     return true;
                 }
             }
-            if (starts == 0) break;
             // Next chunk begins at the first candidate not yet examined.
             std::uint64_t next = pos + starts;
             if (next % align != 0) next += align - next % align;

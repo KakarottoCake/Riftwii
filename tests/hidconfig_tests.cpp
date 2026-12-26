@@ -177,9 +177,6 @@ void ParserAndReports() {
     bad.buttons[RTHID_POWER].offset = 128;
     CHECK(!rthid_valid(&bad));
     bad = mapping;
-    bad.bytes--;
-    CHECK(!rthid_valid(&bad));
-    bad = mapping;
     bad.axes[0].scale = 0xFFFFFFFF;
     CHECK(!rthid_valid(&bad));
     bad = rumble;

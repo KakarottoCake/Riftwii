@@ -54,7 +54,6 @@ int main() {
     CHECK(paths.data == "/title/00010001/57424d45/data");
     CHECK(paths.ticket == "/ticket/00010001/57424d45.tik");
     for (const std::uint64_t system : {0x100000002ULL, 0x10000003AULL, 0x1000000FAULL}) {
-        CHECK(emunand_system_title(system));
         CHECK(!emunand_manageable_title(system));
         CHECK(!emunand_title_paths(system, paths));
         CHECK(paths.title.empty() && paths.data.empty() && paths.ticket.empty());

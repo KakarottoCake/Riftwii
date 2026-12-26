@@ -102,11 +102,11 @@ public:
 
 private:
     void decrypt_block0(std::vector<std::uint8_t>& block, std::uint32_t sectors) const;
-    bool read_block(std::uint32_t physical, std::uint8_t log2, std::uint32_t data_bytes, std::uint32_t iv,
+    bool read_block(std::uint32_t physical, std::uint32_t data_bytes, std::uint32_t iv,
                     bool encrypted, std::vector<std::uint8_t>& out, std::string& error) const;
     bool metadata_block(const Area& area, std::uint32_t area_block, std::uint8_t log2,
                         const std::vector<std::uint8_t>*& out, std::string& error) const;
-    bool data_block(const Area& area, std::uint32_t area_block, std::uint8_t log2, std::uint32_t data_bytes,
+    bool data_block(const Area& area, std::uint32_t area_block, std::uint32_t data_bytes,
                     const std::uint8_t* hash, bool encrypted, std::vector<std::uint8_t>& out,
                     std::string& error) const;
     std::uint32_t block_iv(const Area& area, std::uint32_t physical) const;

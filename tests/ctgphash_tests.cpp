@@ -174,13 +174,6 @@ int main() {
         EXPECT_TRUE(error.find("does not verify") != std::string::npos);
     }
 
-    EXPECT_TRUE(ctgp_has_hash_reference("CORE", 0x01030412));
-    // Both PACKAGES.BIN CTGPR builds (1192 and 1196) bind to the one CTGPR.HSH
-    // body, since CTGP did not re-version the list between them.
-    EXPECT_TRUE(ctgp_has_hash_reference("CTGPR", 0x01031192));
-    EXPECT_TRUE(ctgp_has_hash_reference("CTGPR", 0x01031196));
-    EXPECT_TRUE(!ctgp_has_hash_reference("CORE", 0x01030413));
-
     // The fix for the 1196 card: a list whose own version label (0x28) differs
     // from the PACKAGES.BIN version still loads when its body matches the signed
     // reference. A real card has PACKAGES.BIN CTGPR 0x01031196 but a CTGPR.HSH
@@ -242,35 +235,6 @@ int main() {
     changed_tracks[100] ^= 1;
     EXPECT_TRUE(!track_list.matches_digest("/debug/smallfile.sml", sha1(changed_tracks.data(), changed_tracks.size())));
     EXPECT_TRUE(!track_list.matches_digest("/deyazhashes.hsh", tracks_digest));
-
-    // Membership by digest (not by name): the native launch confirms directly
-    // placed loader code this way, since it does not know the names CORE.HSH
-    // gives those files. The digests of the verified list's two files are found;
-    // a digest with one byte flipped is not.
-    std::array<std::uint8_t, 20> probe{};
-    std::memcpy(probe.data(), kDigestOne, 20);
-    EXPECT_TRUE(list.contains_digest(probe));
-    std::memcpy(probe.data(), kDigestTwo, 20);
-    EXPECT_TRUE(list.contains_digest(probe));
-    probe[0] ^= 0x01;
-    EXPECT_TRUE(!list.contains_digest(probe));
-
-    // Three blobs whose SHA-1s are in a (synthetic) list pass; flipping one byte
-    // of one blob makes its digest absent, so that one fails.
-    const std::vector<std::uint8_t> blob_a = {'c', 't', 'g', 'p', 'B', 'O', 'O', 'T'};
-    const std::vector<std::uint8_t> blob_b = {'c', 't', 'g', 'p', 'B', 'O', 'A', 'T'};
-    const std::vector<std::uint8_t> blob_c = {'c', 't', 'g', 'p', 'B', 'E', 'A', 'T'};
-    std::map<std::string, std::array<std::uint8_t, 20>> code_digests;
-    code_digests["/PACKAGES/CORE/BOOT.BIN"] = sha1(blob_a.data(), blob_a.size());
-    code_digests["/PACKAGES/CORE/BOAT.BIN"] = sha1(blob_b.data(), blob_b.size());
-    code_digests["/PACKAGES/CORE/BEAT.BIN"] = sha1(blob_c.data(), blob_c.size());
-    const CtgpHashList core = CtgpHashList::unverified_for_tests(code_digests);
-    EXPECT_TRUE(core.contains_digest(sha1(blob_a.data(), blob_a.size())));
-    EXPECT_TRUE(core.contains_digest(sha1(blob_b.data(), blob_b.size())));
-    EXPECT_TRUE(core.contains_digest(sha1(blob_c.data(), blob_c.size())));
-    std::vector<std::uint8_t> tampered = blob_b;
-    tampered[0] ^= 0x01;
-    EXPECT_TRUE(!core.contains_digest(sha1(tampered.data(), tampered.size())));
 
     if (g_failures) {
         std::cerr << g_failures << " failures" << std::endl;

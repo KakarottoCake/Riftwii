@@ -6,16 +6,8 @@
 #define RIFTWII_GC_LAYOUT_H
 
 /* The room gc_entry.S keeps for struct gc_rt_context: the magic, then
- * zeros. Fixed, with spare bytes at the end, so a field added to the
- * struct changes neither this nor the assembly; gc_rt.h checks that the
- * struct still fits. The native-controller state (#191) and the TGC
- * watch (#192), followed by the asynchronous I/O continuation, then the
- * programs a game loads itself (gc_programs.h), the ports a probe
- * finds nothing on (gc_ports_idle_update), and the PAD sampling
- * stand-in's alarm (gc_sample_tick). What neither the game nor the hot
- * paths touch is in struct gc_rt_cold, in MEM2 (gc_rt.h). */
-/* sizeof(struct gc_rt_context) is 0x5C0 (9 Nov 2026, after 16:9's matrix
- * copy moved to gc_rt_cold): no slack, so a new field grows this too. */
+ * zeros. The size check in gc_rt.h keeps the context inside this space.
+ * State the hot paths do not need lives in gc_rt_cold in MEM2. */
 #define GC_RT_CONTEXT_BYTES 0x5C0
 
 /* gc_entry.S's gc_program_saved: a program the game loaded itself keeps
@@ -39,8 +31,7 @@
  * bl gc_di_common; lwz r0,12(r1); mtlr r0; lwz r0,8(r1); addi r1,r1,16;
  * b back. At most GC_DI_SITES of them. The loader writes them into a MEM1
  * piece of its own, sized to the sites the game has, and only for a
- * libogc game: they used to be 2,112 bytes of every blob, unused by every
- * other game. */
+ * libogc game. */
 #define GC_DI_SITES 48
 #define GC_DI_SLOT_WORDS 11
 

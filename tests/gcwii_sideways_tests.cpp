@@ -42,7 +42,9 @@ std::uint32_t map(std::uint32_t buttons, int stick_x = 0, int stick_y = 0) {
     pad[1] = static_cast<std::uint8_t>(buttons);
     pad[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(stick_x));
     pad[3] = static_cast<std::uint8_t>(static_cast<std::int8_t>(stick_y));
-    return rtgcwii_map_sideways(pad);
+    rtsrc_sample sample;
+    rtsrc_decode(pad, &sample);
+    return rtshape_sideways_buttons(&sample);
 }
 
 // The buttons, one by one: A 2, B 1, X A, Y B, Z -, Start +; L and R
@@ -80,7 +82,7 @@ void TestTilt() {
     std::uint8_t* s = p.plug(0);
     rtgcwii_pads(&w, p.s, 1);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc[0], 0);
     EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
     EXPECT_EQ(f.acc[2], 0);
@@ -89,13 +91,13 @@ void TestTilt() {
     EXPECT_EQ(f.vertical[1], 0);
     s[4] = 72;  // C-stick full right
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc[0], 0);
-    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);
+    EXPECT_EQ(f.acc[2], -RTSHAPE_TILT_SIN);
     // acc_vertical turns with the tilt, as KPAD works it out from acc:
     // (sqrt(x^2 + y^2), -z) over acc's length (New Super Mario Bros. Wii's
     // tilting platforms read it; awesome, console 29 Nov).
-    EXPECT_TRUE(f.vertical[1] >= RTGCWII_TILT_SIN && f.vertical[1] <= RTGCWII_TILT_SIN + 1);
+    EXPECT_TRUE(f.vertical[1] >= RTSHAPE_TILT_SIN && f.vertical[1] <= RTSHAPE_TILT_SIN + 1);
     EXPECT_TRUE(f.vertical[0] > 0 && f.vertical[0] < RTHOME_AXIS_FULL);
     EXPECT_TRUE(f.vertical[0] >= -f.acc[1] && f.vertical[0] <= -f.acc[1] + 1);
     EXPECT_TRUE(f.acc[1] < 0);
@@ -105,13 +107,13 @@ void TestTilt() {
     EXPECT_EQ(f.pointer_shown, 0);
     s[4] = static_cast<std::uint8_t>(-72);  // full left
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_EQ(f.acc[2], RTGCWII_TILT_SIN);
-    EXPECT_TRUE(f.vertical[1] <= -RTGCWII_TILT_SIN && f.vertical[1] >= -RTGCWII_TILT_SIN - 1);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.acc[2], RTSHAPE_TILT_SIN);
+    EXPECT_TRUE(f.vertical[1] <= -RTSHAPE_TILT_SIN && f.vertical[1] >= -RTSHAPE_TILT_SIN - 1);
     s[4] = static_cast<std::uint8_t>(-36);  // half left: about half as far
     rtgcwii_pads(&w, p.s, 49);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_TRUE(f.acc[2] > 0 && f.acc[2] < RTGCWII_TILT_SIN);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_TRUE(f.acc[2] > 0 && f.acc[2] < RTSHAPE_TILT_SIN);
     // The Nunchuk's fields stay at rest in this form.
     EXPECT_EQ(f.stick[0], 0);
     EXPECT_EQ(f.fs_acc[1], -RTHOME_AXIS_FULL);
@@ -128,16 +130,16 @@ void TestCamera() {
     rtgcwii_pads(&w, p.s, 1);
     rtgcwii_pads(&w, p.s, 17);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 17, &f);
+    rtgcwii_wii_remote(&w, 0, 17, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
-    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+    EXPECT_EQ(f.pointer[0], 2 * RTSHAPE_POINTER_STEP);
     EXPECT_EQ(f.acc[2], 0);
     EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
     rtgcwii_camera(&w, 0, 0);
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
-    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);
+    EXPECT_EQ(f.acc[2], -RTSHAPE_TILT_SIN);
     EXPECT_EQ(f.pointer[0], 0);  // hidden: not reported
 }
 
@@ -153,18 +155,18 @@ void TestPointerInHomeMenu() {
     w.shape.menu = 1;
     s[2] = 72;  // control stick full right
     rtgcwii_pads(&w, p.s, 1);
-    rtgcwii_sideways(&w, 0, 1, &f);
+    rtgcwii_wii_remote(&w, 0, 1, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
     s[2] = 0;
     s[4] = 72;  // C-stick full right
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_sideways(&w, 0, 17, &f);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 17, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
     w.shape.menu = 0;
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_sideways(&w, 0, 33, &f);
-    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 33, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], 2 * RTSHAPE_POINTER_STEP);
 }
 
 // While the game's HOME Menu runs, A and B (2 and 1 held sideways) are the
@@ -180,7 +182,7 @@ void TestAbInHomeMenu() {
     auto read = [&](std::uint32_t buttons) {
         p.plug(0, buttons);
         rtgcwii_pads(&w, p.s, t);
-        rtgcwii_sideways(&w, 0, t, &f);
+        rtgcwii_wii_remote(&w, 0, t, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         t += 16;
         return f.hold & (kWr2 | kWr1 | kWrA | kWrB);
     };
@@ -226,34 +228,34 @@ void TestPointerOnDemand() {
     rtgcwii_camera(&w, 0, 1);
     rtgcwii_pads(&w, p.s, 1);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 1, &f);
+    rtgcwii_wii_remote(&w, 0, 1, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);  // the camera on, nothing asked: off screen
     EXPECT_EQ(f.acc[2], 0);
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 101);
-    rtgcwii_sideways(&w, 0, 101, &f);
+    rtgcwii_wii_remote(&w, 0, 101, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);  // the C-stick moved it
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
     s[4] = 0;
     rtgcwii_pads(&w, p.s, 1000);
-    rtgcwii_sideways(&w, 0, 1000, &f);
+    rtgcwii_wii_remote(&w, 0, 1000, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);  // still, within pointer_show
     rtgcwii_pads(&w, p.s, 2101);
-    rtgcwii_sideways(&w, 0, 2101, &f);
+    rtgcwii_wii_remote(&w, 0, 2101, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);  // gone after it
     // L tapped alone: on to stay, where it was left.
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 2200);
-    rtgcwii_sideways(&w, 0, 2200, &f);
+    rtgcwii_wii_remote(&w, 0, 2200, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);  // turns as it is let go
     EXPECT_EQ(f.hold, 0u);          // L is no Wii Remote button
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 2300);
-    rtgcwii_sideways(&w, 0, 2300, &f);
+    rtgcwii_wii_remote(&w, 0, 2300, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
     rtgcwii_pads(&w, p.s, 60000);
-    rtgcwii_sideways(&w, 0, 60000, &f);
+    rtgcwii_wii_remote(&w, 0, 60000, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
     // The analog L pulled lightly (a quarter of a GameCube controller's
     // travel) taps it too: off again.
@@ -261,7 +263,7 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 60100);
     s[6] = 0;
     rtgcwii_pads(&w, p.s, 60200);
-    rtgcwii_sideways(&w, 0, 60200, &f);
+    rtgcwii_wii_remote(&w, 0, 60200, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // L with the combo's other buttons: the switch stays as it was.
     p.plug(0, kGcL);
@@ -272,14 +274,14 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 60500);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 60600);
-    rtgcwii_sideways(&w, 0, 60600, &f);
+    rtgcwii_wii_remote(&w, 0, 60600, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // Let go of L and A on the same sample: not alone, nothing turns.
     p.plug(0, kGcL | kGcA);
     rtgcwii_pads(&w, p.s, 60700);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 60800);
-    rtgcwii_sideways(&w, 0, 60800, &f);
+    rtgcwii_wii_remote(&w, 0, 60800, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // The camera off: L counts for nothing, and the C-stick tilts.
     rtgcwii_camera(&w, 0, 0);
@@ -289,7 +291,7 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 61000);
     rtgcwii_camera(&w, 0, 1);
     rtgcwii_pads(&w, p.s, 61100);
-    rtgcwii_sideways(&w, 0, 61100, &f);
+    rtgcwii_wii_remote(&w, 0, 61100, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // L still down as the camera comes back on (the combo's L+R, then R let
     // go with the camera off): letting go of it turns nothing; it takes a
@@ -297,50 +299,50 @@ void TestPointerOnDemand() {
     rtgcwii_camera(&w, 0, 0);
     p.plug(0, kGcL | kGcR);
     rtgcwii_pads(&w, p.s, 61110);
-    rtgcwii_sideways(&w, 0, 61110, &f);
+    rtgcwii_wii_remote(&w, 0, 61110, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 61120);
-    rtgcwii_sideways(&w, 0, 61120, &f);
+    rtgcwii_wii_remote(&w, 0, 61120, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     rtgcwii_camera(&w, 0, 1);
     rtgcwii_pads(&w, p.s, 61130);
-    rtgcwii_sideways(&w, 0, 61130, &f);
+    rtgcwii_wii_remote(&w, 0, 61130, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 61140);
-    rtgcwii_sideways(&w, 0, 61140, &f);
+    rtgcwii_wii_remote(&w, 0, 61140, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // The camera off and on again between two reports while L is held: the
     // hold counts for nothing either.
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 61150);
-    rtgcwii_sideways(&w, 0, 61150, &f);
+    rtgcwii_wii_remote(&w, 0, 61150, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     rtgcwii_camera(&w, 0, 0);
     rtgcwii_camera(&w, 0, 1);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 61160);
-    rtgcwii_sideways(&w, 0, 61160, &f);
+    rtgcwii_wii_remote(&w, 0, 61160, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // On, then the controller unplugged and back: off again.
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 61200);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 61300);
-    rtgcwii_sideways(&w, 0, 61300, &f);
+    rtgcwii_wii_remote(&w, 0, 61300, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
     Pads none;
     rtgcwii_pads(&w, none.s, 61300 + 2 * kGrace);
     rtgcwii_pads(&w, p.s, 62000);
     rtgcwii_pads(&w, p.s, 62100);
-    rtgcwii_sideways(&w, 0, 62100, &f);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    rtgcwii_wii_remote(&w, 0, 62100, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(rtslot_on(&w.slot, 0), 1);
     EXPECT_EQ(f.pointer_shown, 0);
     // Plugged in with L already held: letting go of it is no tap.
     rtgcwii_pads(&w, none.s, 62100 + 2 * kGrace);
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 63000);
-    rtgcwii_sideways(&w, 0, 63000, &f);
+    rtgcwii_wii_remote(&w, 0, 63000, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 63100);
-    rtgcwii_sideways(&w, 0, 63100, &f);
+    rtgcwii_wii_remote(&w, 0, 63100, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
 }
 
@@ -351,33 +353,33 @@ void TestShake() {
     std::uint8_t* s = p.plug(0, kGcX);
     rtgcwii_pads(&w, p.s, 1);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
     p.plug(0, kGcR);
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
-    EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.acc_value, RTSHAPE_SHAKE_VALUE);
+    EXPECT_EQ(f.acc[0], -RTSHAPE_SHAKE_G);
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
     s[7] = 60;  // the analog R pulled about a quarter of a GameCube controller's travel
     rtgcwii_pads(&w, p.s, 49);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.acc_value, RTSHAPE_SHAKE_VALUE);
     // Shaking wins over tilt (the swing's next count, on its ramp), turned
     // with it (TestShakeTurnsWithTilt).
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 65);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.acc_speed, RTSHAPE_SHAKE_SPEED);
     EXPECT_TRUE(f.acc[1] != f.acc[0]);
     // Still held: the swing moves on down its ramp, not stuck at the peak
     // (CodeRabbit on #650).
     rtgcwii_pads(&w, p.s, 81);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.acc[0], -RTSHAPE_SHAKE_G * 5 / 6);
 }
 
 int s16_at(const std::uint8_t* p);  // a raw report's signed 16 bits (below)
@@ -402,13 +404,13 @@ void TestShakeTurnsWithTilt() {
         s[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(72 * way));  // C-stick: left, centre, right
         rtgcwii_pads(&w, p.s, 1);
         rtshape_out still;
-        rtgcwii_sideways(&w, 0, 0, &still);
+        rtgcwii_wii_remote(&w, 0, 0, &still, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         p.plug(0, kGcR);
         s[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(72 * way));
         rtgcwii_pads(&w, p.s, 17);
         rtshape_out f;
-        rtgcwii_sideways(&w, 0, 0, &f);
-        const int v = -static_cast<int>(RTGCWII_SHAKE_G);  // the first count: the negative top
+        rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+        const int v = -static_cast<int>(RTSHAPE_SHAKE_G);  // the first count: the negative top
         EXPECT_EQ(f.vertical[1], still.vertical[1]);  // acc_vertical keeps the tilt under the shake
         EXPECT_EQ(f.acc[0], v);
         EXPECT_TRUE(near(along_up(f.acc, still.acc), v, 3));
@@ -442,13 +444,13 @@ void TestRawShakeTurnsWithTilt() {
     EXPECT_EQ(rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 40, 0), kCount);
     // Raw axes are KPAD's (-x, z, -y): back to KPAD's, over RTHOME_AXIS_FULL.
     auto kpad = [](const std::uint8_t* e, std::int32_t acc[3]) {
-        acc[0] = -s16_at(e + 2) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
-        acc[1] = -s16_at(e + 6) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
-        acc[2] = s16_at(e + 4) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+        acc[0] = -s16_at(e + 2) * RTHOME_AXIS_FULL / static_cast<int>(RTDELIVER_ACC_G);
+        acc[1] = -s16_at(e + 6) * RTHOME_AXIS_FULL / static_cast<int>(RTDELIVER_ACC_G);
+        acc[2] = s16_at(e + 4) * RTHOME_AXIS_FULL / static_cast<int>(RTDELIVER_ACC_G);
     };
     std::int32_t tilt[3], acc[3];
     kpad(out + (kCount - 1) * kBytes, tilt);  // 600 ticks back, before the shake
-    EXPECT_TRUE(near(tilt[2], -static_cast<int>(RTGCWII_TILT_SIN), 2));
+    EXPECT_TRUE(near(tilt[2], -static_cast<int>(RTSHAPE_TILT_SIN), 2));
     EXPECT_TRUE(tilt[1] < 0 && tilt[1] > -RTHOME_AXIS_FULL);
     kpad(out, acc);  // now, during it
     EXPECT_TRUE(acc[0] != 0);
@@ -465,9 +467,9 @@ void TestWords() {
     rtgcwii_pads(&w, p.s, 1);
     rtgcwii_pads(&w, p.s, 17);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold, kWr2 | kWrUp);
-    rtgcwii_sideways(&w, 1, 0, &f);
+    rtgcwii_wii_remote(&w, 1, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold, 0u);
     EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
     EXPECT_EQ(f.pointer_shown, 0);
@@ -485,22 +487,22 @@ void TestWpadStatus() {
     Pads p;
     std::uint8_t* s = p.plug(0, kGcA | kGcUp);
     rtgcwii_pads(&w, p.s, 1);
-    std::uint8_t out[RTGCWII_WPAD_FS_BYTES + 4];
+    std::uint8_t out[RTDELIVER_WPAD_FS_BYTES + 4];
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTDELIVER_WPAD_CORE_BYTES);
     EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWr2 | kWrRight));
     EXPECT_EQ(s16_at(out + 2), 0);
     EXPECT_EQ(s16_at(out + 4), 0);
-    EXPECT_EQ(s16_at(out + 6), RTGCWII_ACC_G);
+    EXPECT_EQ(s16_at(out + 6), RTDELIVER_ACC_G);
     for (int i = 8; i < 40; ++i) EXPECT_EQ(out[i], 0);
     EXPECT_EQ(out[40], 0);  // a bare Wii Remote
     EXPECT_EQ(out[41], 0);  // no error
-    EXPECT_EQ(out[RTGCWII_WPAD_CORE_BYTES], 0xEE);  // nothing past the status
+    EXPECT_EQ(out[RTDELIVER_WPAD_CORE_BYTES], 0xEE);  // nothing past the status
     // Tilted right by the C-stick (camera off): along the remote's length.
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 17);
     rtgcwii_wpad_status(&w, 0, out, 17, 0, w.format[0]);
-    EXPECT_EQ(s16_at(out + 4), -RTGCWII_TILT_SIN * RTGCWII_ACC_G / RTHOME_AXIS_FULL);
+    EXPECT_EQ(s16_at(out + 4), -RTSHAPE_TILT_SIN * RTDELIVER_ACC_G / RTHOME_AXIS_FULL);
     EXPECT_TRUE(s16_at(out + 6) > 0);
     // The game asked for the camera's format: the dots, centred while the
     // pointer is, and the C-stick now moves the pointer (right: dots left).
@@ -518,11 +520,11 @@ void TestWpadStatus() {
     s[1] = 0;
     rtgcwii_pads(&w, p.s, 35);
     rtgcwii_wpad_status(&w, 0, out, 35, 0, w.format[0]);
-    EXPECT_EQ(s16_at(out + 8), 512 + RTGCWII_DOT_APART / 2 + 1);
+    EXPECT_EQ(s16_at(out + 8), 512 + RTDELIVER_DOT_APART / 2 + 1);
     EXPECT_EQ(s16_at(out + 10), 384);
-    EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTGCWII_DOT_SIZE));
+    EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTDELIVER_DOT_SIZE));
     EXPECT_EQ(out[14], 0);
-    EXPECT_EQ(s16_at(out + 16), 512 - RTGCWII_DOT_APART / 2);
+    EXPECT_EQ(s16_at(out + 16), 512 - RTDELIVER_DOT_APART / 2);
     EXPECT_EQ(out[22], 1);
     EXPECT_EQ(s16_at(out + 24), 0);
     EXPECT_EQ(s16_at(out + 26), 767);
@@ -533,13 +535,13 @@ void TestWpadStatus() {
     s[5] = 72;  // C-stick right and up
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_wpad_status(&w, 0, out, 49, 0, w.format[0]);
-    EXPECT_TRUE(s16_at(out + 8) < 512 + RTGCWII_DOT_APART / 2 + 1);
+    EXPECT_TRUE(s16_at(out + 8) < 512 + RTDELIVER_DOT_APART / 2 + 1);
     EXPECT_TRUE(s16_at(out + 10) > 384);  // pointing up: the bar lower in the camera's view
-    EXPECT_EQ(s16_at(out + 6), RTGCWII_ACC_G);  // the camera on: no tilt
+    EXPECT_EQ(s16_at(out + 6), RTDELIVER_ACC_G);  // the camera on: no tilt
     // Camera off again, but KPAD's switch on: still the dots.
     w.format[0] = 1;
     rtgcwii_wpad_status(&w, 0, out, 49, 1, w.format[0]);
-    EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTGCWII_DOT_SIZE));
+    EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTDELIVER_DOT_SIZE));
     rtgcwii_wpad_status(&w, 0, out, 49, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 12), 0);
     // A channel with no stand-in: nothing written.
@@ -554,19 +556,19 @@ void TestWpadStatus() {
         p2.plug(0, 0);
         rtgcwii_pads(&w2, p2.s, 1);
         rtshape_out f;
-        rtgcwii_sideways(&w2, 0, 0, &f);
+        rtgcwii_wii_remote(&w2, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         p2.plug(0, kGcX);
         rtgcwii_pads(&w2, p2.s, 17);
         rtgcwii_wpad_status(&w2, 0, out, 17, 0, w2.format[0]);
         EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWrA));
         // The same sample: the KPAD read still sees A as new.
-        rtgcwii_sideways(&w2, 0, 0, &f);
+        rtgcwii_wii_remote(&w2, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         EXPECT_EQ(f.trig, kWrA);
         // A raw read on a later sample, X still held, then the KPAD read
         // works its words out again: no new press, nothing lost or doubled.
         rtgcwii_pads(&w2, p2.s, 33);
         rtgcwii_wpad_status(&w2, 0, out, 33, 0, w2.format[0]);
-        rtgcwii_sideways(&w2, 0, 0, &f);
+        rtgcwii_wii_remote(&w2, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         EXPECT_EQ(f.hold, kWrA);
         EXPECT_EQ(f.trig, 0u);
     }
@@ -579,22 +581,22 @@ void TestWpadStatus() {
         p3.plug(0, 0);
         rtgcwii_pads(&w3, p3.s, 1);
         rtshape_out f;
-        rtgcwii_sideways(&w3, 0, 0, &f);
+        rtgcwii_wii_remote(&w3, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         p3.plug(0, kGcX);
         rtgcwii_pads(&w3, p3.s, 17);
         // The raw read itself works and gives the press (CodeRabbit on #650).
-        std::uint8_t raw[RTGCWII_WPAD_CORE_BYTES];
+        std::uint8_t raw[RTDELIVER_WPAD_CORE_BYTES];
         std::memset(raw, 0, sizeof(raw));
-        EXPECT_EQ(rtgcwii_wpad_status(&w3, 0, raw, 17, 0, w3.format[0]), RTGCWII_WPAD_CORE_BYTES);
+        EXPECT_EQ(rtgcwii_wpad_status(&w3, 0, raw, 17, 0, w3.format[0]), RTDELIVER_WPAD_CORE_BYTES);
         EXPECT_TRUE((((raw[0] << 8) | raw[1]) & kWrA) != 0);
         rtgcwii_pads(&w3, p3.s, 33);
-        rtgcwii_sideways(&w3, 0, 0, &f);
+        rtgcwii_wii_remote(&w3, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         EXPECT_EQ(f.trig, kWrA);
     }
 }
 
-// Telling again (rtgcwii_retell): a channel told and not read since is told
-// again every retell_ticks, at most RTGCWII_RETELLS times; one the game read
+// Telling again (rtslot_retell): a channel told and not read since is told
+// again every retell_ticks, at most RTSLOT_RETELLS times; one the game read
 // isn't; its controller unplugged and back starts afresh. Off at 0.
 void TestRetell() {
     rtgcwii w = fresh();
@@ -603,45 +605,45 @@ void TestRetell() {
     rtgcwii_pads(&w, p.s, 1);
     std::uint32_t chan = 9;
     std::int32_t reason = 9;
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(chan, 0u);
     EXPECT_EQ(reason, 0);
-    rtgcwii_retell(&w, 10);  // off
-    rtgcwii_retell(&w, 100000);
+    rtslot_retell(&w.slot, 10);  // off
+    rtslot_retell(&w.slot, 100000);
     EXPECT_EQ(w.slot.told, 1u);
     EXPECT_EQ(w.slot.retell, 0u);  // nothing queued while it's off (CodeRabbit on #650)
     w.slot.retell_ticks = 100;
-    rtgcwii_retell(&w, 200);  // notes when
-    rtgcwii_retell(&w, 299);
+    rtslot_retell(&w.slot, 200);  // notes when
+    rtslot_retell(&w.slot, 299);
     EXPECT_EQ(w.slot.told, 1u);
     EXPECT_EQ(w.slot.retell, 0u);  // not due yet, a tick short (CodeRabbit on #650)
-    rtgcwii_retell(&w, 300);
+    rtslot_retell(&w.slot, 300);
     EXPECT_EQ(w.slot.told, 1u);  // still told...
     EXPECT_EQ(w.slot.retell, 1u);  // ...and due to be told again
     EXPECT_EQ(w.slot.retells[0], 1u);
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 1);
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 1);
     EXPECT_EQ(reason, 0);
     // Read now: never again.
-    rtgcwii_heard(&w, 0);
-    rtgcwii_retell(&w, 400);
-    rtgcwii_retell(&w, 1000);
+    rtslot_heard(&w.slot, 0);
+    rtslot_retell(&w.slot, 400);
+    rtslot_retell(&w.slot, 1000);
     EXPECT_EQ(w.slot.told, 1u);
     EXPECT_EQ(w.slot.retell, 0u);  // nothing due again once read
-    EXPECT_EQ(rtgcwii_next_change(&w, 0, 0, &chan, &reason), 0);
-    // At most RTGCWII_RETELLS times while it stays.
+    EXPECT_EQ(rtslot_next_change(&w.slot, 0, 0, &chan, &reason), 0);
+    // At most RTSLOT_RETELLS times while it stays.
     w.slot.heard = 0;
     std::uint32_t t = 2000;
-    for (unsigned i = 0; i < 2 * RTGCWII_RETELLS; ++i) {
-        rtgcwii_retell(&w, t);
-        rtgcwii_retell(&w, t + 100);
-        rtgcwii_next_change(&w, 0, 0, &chan, &reason);
+    for (unsigned i = 0; i < 2 * RTSLOT_RETELLS; ++i) {
+        rtslot_retell(&w.slot, t);
+        rtslot_retell(&w.slot, t + 100);
+        rtslot_next_change(&w.slot, 0, 0, &chan, &reason);
         t += 200;
     }
-    EXPECT_EQ(w.slot.retells[0], RTGCWII_RETELLS);
+    EXPECT_EQ(w.slot.retells[0], RTSLOT_RETELLS);
     // Unplugged: forgotten, so the next controller is told again as new.
     Pads none;
     rtgcwii_pads(&w, none.s, t + kGrace);
-    rtgcwii_retell(&w, t + kGrace);
+    rtslot_retell(&w.slot, t + kGrace);
     EXPECT_EQ(w.slot.retells[0], 0u);
     EXPECT_EQ(w.slot.heard, 0u);
     // A read before the callback was told (a WPADRead) doesn't count as
@@ -651,8 +653,8 @@ void TestRetell() {
         Pads p3;
         p3.plug(0);
         rtgcwii_pads(&w3, p3.s, 1);
-        rtgcwii_heard(&w3, 0);
-        EXPECT_EQ(rtgcwii_next_change(&w3, 0, 0, &chan, &reason), 1);
+        rtslot_heard(&w3.slot, 0);
+        EXPECT_EQ(rtslot_next_change(&w3.slot, 0, 0, &chan, &reason), 1);
         EXPECT_EQ(w3.slot.heard, 0u);
     }
     // Due to be told again, but unplugged first: told it's gone, not left
@@ -662,17 +664,17 @@ void TestRetell() {
         Pads p4;
         p4.plug(0);
         rtgcwii_pads(&w4, p4.s, 1);
-        EXPECT_EQ(rtgcwii_next_change(&w4, 0, 0, &chan, &reason), 1);
+        EXPECT_EQ(rtslot_next_change(&w4.slot, 0, 0, &chan, &reason), 1);
         w4.slot.retell_ticks = 100;
-        rtgcwii_retell(&w4, 200);
-        rtgcwii_retell(&w4, 300);
+        rtslot_retell(&w4.slot, 200);
+        rtslot_retell(&w4.slot, 300);
         EXPECT_EQ(w4.slot.retell, 1u);
         Pads none4;
         rtgcwii_pads(&w4, none4.s, 300 + 2 * kGrace);
-        EXPECT_EQ(rtgcwii_on(&w4, 0), 0);
+        EXPECT_EQ(rtslot_on(&w4.slot, 0), 0);
         chan = 9;
         reason = 9;
-        EXPECT_EQ(rtgcwii_next_change(&w4, 0, 0, &chan, &reason), 1);
+        EXPECT_EQ(rtslot_next_change(&w4.slot, 0, 0, &chan, &reason), 1);
         EXPECT_EQ(chan, 0u);
         EXPECT_EQ(reason, -1);
         EXPECT_EQ(w4.slot.told, 0u);
@@ -682,8 +684,8 @@ void TestRetell() {
     rtgcwii w2 = fresh();
     w2.slot.retell_ticks = 100;
     rtgcwii_pads(&w2, p.s, 1);
-    rtgcwii_retell(&w2, 1);
-    rtgcwii_retell(&w2, 500);
+    rtslot_retell(&w2.slot, 1);
+    rtslot_retell(&w2.slot, 500);
     EXPECT_EQ(w2.slot.retells[0], 0u);
     EXPECT_EQ(w2.slot.told_at[0], 0u);
 }
@@ -738,13 +740,13 @@ void TestPackLayout() {
     s[2] = 72;  // control stick full right
     rtgcwii_pads(&w, p.s, 33);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);  // no D-pad from the control stick now
-    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);  // steering right
+    EXPECT_EQ(f.acc[2], -RTSHAPE_TILT_SIN);  // steering right
     s[2] = 0;
     s[4] = static_cast<std::uint8_t>(-72);  // C-stick full left
     rtgcwii_pads(&w, p.s, 49);
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWrUp);  // the D-pad's screen left
     EXPECT_EQ(f.acc[2], 0);                 // no tilt from the C-stick
     s[4] = 0;
@@ -752,14 +754,14 @@ void TestPackLayout() {
     p.plug(0, kGcR);
     s[7] = 200;
     rtgcwii_pads(&w, p.s, 65);
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
     EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);
     p.plug(0, kGcX);
     s[7] = 0;
     rtgcwii_pads(&w, p.s, 81);
-    rtgcwii_sideways(&w, 0, 0, &f);
-    EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.acc_value, RTSHAPE_SHAKE_VALUE);
     EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);  // the shake presses no button
     // Off again: the built-in layout (R shakes, Y is B, A is 2).
     w.shape.layout_on = 0;
@@ -809,14 +811,14 @@ void TestPackContexts() {
     s[2] = 72;  // control stick full right, B held: the throw's aim
     rtgcwii_pads(&w, p.s, 1);
     rtshape_out f;
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(w.shape.active[0], 1u);
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1);         // B still grabs (1); no D-pad from the stick
-    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);       // the main stick tilts
+    EXPECT_EQ(f.acc[2], -RTSHAPE_TILT_SIN);       // the main stick tilts
     // B let go: the plain layout, the stick is the D-pad again (screen right: the remote's Down).
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_sideways(&w, 0, 0, &f);
+    rtgcwii_wii_remote(&w, 0, 0, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(w.shape.active[0], 0u);
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWrDown);
     EXPECT_EQ(f.acc[2], 0);
@@ -883,7 +885,7 @@ void TestPackContexts() {
     p.plug(0, kGcB);
     rtgcwii_pads(&w, p.s, 200 + 2 * kGrace);
     rtgcwii_pads(&w, p.s, 216 + 2 * kGrace);
-    EXPECT_TRUE(rtgcwii_on(&w, 0));
+    EXPECT_TRUE(rtslot_on(&w.slot, 0));
     EXPECT_EQ(w.shape.active[0], 0u);
     rtshape_test_memory = nullptr;
 }
@@ -911,28 +913,28 @@ void TestShakeBurst() {
     // A tap of two frames: the burst still plays its ten.
     p.plug(0, kGcR);
     rtgcwii_pads(&w, p.s, 1 * F);
-    rtgcwii_sideways(&w, 0, 1 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 1 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
     const std::int32_t first_start = f.acc[0];
     EXPECT_TRUE(first_start == 512 || first_start == -512);  // the peak, not 3.4 g
     p.plug(0, 0);
     rtgcwii_pads(&w, p.s, 3 * F);
-    rtgcwii_sideways(&w, 0, 3 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 3 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // let go, still swinging
     rtgcwii_pads(&w, p.s, 12 * F);
-    rtgcwii_sideways(&w, 0, 12 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 12 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // ten frames over: at rest
     // Held: the next burst at once, starting the other way; held past it, a rest; then the next.
     p.plug(0, kGcR);
     rtgcwii_pads(&w, p.s, 20 * F);
-    rtgcwii_sideways(&w, 0, 20 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 20 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
     EXPECT_EQ(f.acc[0], -first_start);
     rtgcwii_pads(&w, p.s, 31 * F);
-    rtgcwii_sideways(&w, 0, 31 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 31 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // resting though held
     rtgcwii_pads(&w, p.s, 39 * F);
-    rtgcwii_sideways(&w, 0, 39 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 39 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // 10 + 8 frames on: the next burst
     EXPECT_EQ(f.acc[0], first_start);
     // A tap, let go, then pressed again before a sample saw the burst end:
@@ -942,13 +944,13 @@ void TestShakeBurst() {
     Pads r;
     r.plug(0, kGcR);
     rtgcwii_pads(&t, r.s, 1 * F);
-    rtgcwii_sideways(&t, 0, 1 * F, &f);
+    rtgcwii_wii_remote(&t, 0, 1 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     const std::int32_t tap_start = f.acc[0];
     r.plug(0, 0);
     rtgcwii_pads(&t, r.s, 3 * F);
     r.plug(0, kGcR);
     rtgcwii_pads(&t, r.s, 12 * F);
-    rtgcwii_sideways(&t, 0, 12 * F, &f);
+    rtgcwii_wii_remote(&t, 0, 12 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // shaking at once, not resting till frame 19
     EXPECT_EQ(f.acc[0], -tap_start);              // from its first count, the other way round
     // Two taps inside one burst: the second's burst still plays as the first ends
@@ -962,10 +964,10 @@ void TestShakeBurst() {
         rtgcwii_pads(&u, v.s, at[k] * F);
     }
     rtgcwii_pads(&u, v.s, 12 * F);
-    rtgcwii_sideways(&u, 0, 12 * F, &f);
+    rtgcwii_wii_remote(&u, 0, 12 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // the second tap's burst
     rtgcwii_pads(&u, v.s, 23 * F);
-    rtgcwii_sideways(&u, 0, 23 * F, &f);
+    rtgcwii_wii_remote(&u, 0, 23 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // and no third
     // The waiting tap's burst begins with R up already: a tap during it
     // waits in its turn, as one during the first did (GitHub CodeRabbit on
@@ -978,14 +980,14 @@ void TestShakeBurst() {
         rtgcwii_pads(&u2, v.s, at2[k] * F);
     }
     rtgcwii_pads(&u2, v.s, 22 * F);
-    rtgcwii_sideways(&u2, 0, 22 * F, &f);
+    rtgcwii_wii_remote(&u2, 0, 22 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // the third tap's burst, after the second's
     // No options: the held wave, as without a layout (shakes as long as R is held, the usual peak).
     rtgcwii h = shake_layout(0);
     Pads q;
     q.plug(0, kGcR);
     for (std::uint32_t t = 1; t <= 60; t += 5) rtgcwii_pads(&h, q.s, t * F);
-    rtgcwii_sideways(&h, 0, 60 * F, &f);
+    rtgcwii_wii_remote(&h, 0, 60 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
 }
 
@@ -1018,7 +1020,7 @@ void TestGesturePlayer() {
     rtgcwii_pads(&w, p.s, 1 * F);  // plugged in, nothing held
     p.plug(0, kGcA);
     rtgcwii_pads(&w, p.s, 10 * F);
-    rtgcwii_sideways(&w, 0, 10 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 10 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold & kWrA, kWrA);
     EXPECT_EQ(f.hold & RTSHAPE_LAYOUT_GESTURE, 0u);  // never a Wii button
     EXPECT_EQ(f.acc[0], 0);
@@ -1026,7 +1028,7 @@ void TestGesturePlayer() {
     EXPECT_EQ(f.acc_value, 256);
     EXPECT_EQ(f.acc_speed, 0);
     rtgcwii_pads(&w, p.s, 12 * F);
-    rtgcwii_sideways(&w, 0, 12 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 12 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc[0], 100);  // moment 1, by time
     EXPECT_EQ(f.acc[2], 50);
     EXPECT_EQ(f.acc_speed, 125);  // |(100, 56, 50)|
@@ -1035,7 +1037,7 @@ void TestGesturePlayer() {
     EXPECT_EQ(f.vertical[1], -55);
     // KPAD's raw samples: three of them, a frame apart, back from now.
     {
-        constexpr std::uint32_t kEntry = RTGCWII_WPAD_FS_BYTES + 2;
+        constexpr std::uint32_t kEntry = RTDELIVER_WPAD_FS_BYTES + 2;
         std::uint8_t entries[3 * kEntry];
         EXPECT_EQ(rtgcwii_unified(&w, 0, entries, kEntry, 3, 12 * F, F, 0), 3u);
         // Each entry's x as WPAD has it (GitHub CodeRabbit on fork #30): the
@@ -1061,7 +1063,7 @@ void TestGesturePlayer() {
     EXPECT_EQ(acc[0], 300);
     EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 18 * F, 0, acc, fs), 0u);  // from its end on: none
     rtgcwii_pads(&w, p.s, 30 * F);
-    rtgcwii_sideways(&w, 0, 30 * F, &f);
+    rtgcwii_wii_remote(&w, 0, 30 * F, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(w.shape.gesture_play[0], 0u);
     EXPECT_EQ(f.acc[0], 0);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // the form's own rest

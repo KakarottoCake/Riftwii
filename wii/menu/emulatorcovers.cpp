@@ -125,12 +125,12 @@ bool WriteAtomic(const std::string& path, const void* data, std::size_t size) {
 bool MissFresh(const std::string& id, EmulatorArtMissSource source, const std::string& identity) {
     std::string text;
     return ReadTextFile(MissPath(id, source), text, 256) &&
-           emulator_art_miss_fresh(text, source, identity, std::time(nullptr));
+           emulator_art_miss_fresh(text, identity, std::time(nullptr));
 }
 
 bool RememberMiss(const std::string& id, EmulatorArtMissSource source, const std::string& identity,
                   std::string& error) {
-    const std::string text = emulator_art_miss(source, identity, std::time(nullptr));
+    const std::string text = emulator_art_miss(identity, std::time(nullptr));
     if (!text.empty() && WriteAtomic(MissPath(id, source), text.data(), text.size())) return true;
     error = "The missing picture could not be remembered on the SD card.";
     return false;

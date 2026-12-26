@@ -390,7 +390,6 @@ int32_t (*rt_host_fs_ioctl_async)(int32_t fd, uint32_t request, uint32_t in, uin
                                    uint32_t out_len, uint32_t callback, void* tag) = 0;
 int rt_host_fs_in_thread = 1;
 struct rt_restart_block* rt_host_restart_block = 0;
-void (*rt_host_game_callback)(uint32_t cb, int32_t result, uint32_t user_data) = 0;
 static int32_t rt_fs_open_async(struct rt_fs_state* st, const char* path, uint32_t mode, void* tag) {
     return rt_host_fs_open_async == 0 ? -1 : rt_host_fs_open_async(path, mode, st->complete_fs, tag);
 }
@@ -1425,7 +1424,6 @@ static int rt_fs_deliver(struct rt_context* ctx, struct rt_fs_state* st, uint32_
             rt_interrupts_restore(clear_msr);
         }
     }
-    st->delivery_failures++;
     st->dead = 1;
     return 0;
 }
@@ -1448,7 +1446,6 @@ static int rt_fs_admit(struct rt_fs_state* st, uint32_t entry_index, const struc
         r = RT_FS_ADMIT_BEGUN;
     } else if (may_queue && st->queue_count < RT_FS_QUEUE) {
         struct rt_fs_queued* q = &st->queue[(st->queue_head + st->queue_count) % RT_FS_QUEUE];
-        q->in_use = 1;
         q->entry_index = entry_index;
         q->job = (uint32_t)job;
         q->ipc = *ipc;
@@ -1460,7 +1457,7 @@ static int rt_fs_admit(struct rt_fs_state* st, uint32_t entry_index, const struc
 }
 
 /* rtfs_probe under interrupts off (the scratch record is shared by both
- * contexts); the classification and result come back in the arguments. */
+ * contexts); only the classification is needed after interrupts resume. */
 static void rt_fs_probe(struct rt_fs_state* st, const struct rtfs_ipc* ipc, uint32_t* classification) {
     const uint32_t msr = rt_interrupts_off();
     rtfs_probe(&st->fs, &st->probe, ipc);
@@ -1484,7 +1481,6 @@ static void rt_fs_start_queued(struct rt_context* ctx, struct rt_fs_state* st) {
         int32_t r;
         const uint32_t msr = rt_interrupts_off();
         q = st->queue[st->queue_head];
-        st->queue[st->queue_head].in_use = 0;
         st->queue_head = (st->queue_head + 1u) % RT_FS_QUEUE;
         st->queue_count--;
         if (!st->dead) {
@@ -2193,7 +2189,6 @@ static int rt_fs_job_run(struct rt_context* ctx, struct rt_fs_state* st) {
  * null round trip). */
 static void rt_fs_job_end(struct rt_context* ctx, struct rt_fs_state* st) {
     struct rt_fs_job* j = &st->job;
-    j->active = 0;
     rt_fs_release_copy(st);
     j->phase = RT_FS_JOB_IDLE;
     if (j->result < 0) st->import_failures++;
@@ -2219,7 +2214,7 @@ static void rt_fs_job_resume(struct rt_context* ctx, struct rt_fs_state* st, int
  * the async originals are unknown: the caller falls back), 1 when it is
  * in flight (the game's callback follows from a completion), 2 when it
  * ended at once (job.result, ended: the caller delivers). */
-static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint32_t entry_index,
+static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st,
                            const struct rtfs_ipc* ipc, const char* src, const char* dst) {
     struct rt_fs_job* j = &st->job;
     uint32_t i;
@@ -2229,15 +2224,12 @@ static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint3
      * held from here to rt_fs_job_end). */
     if (!rt_fs_claim_copy(st)) return 0;
     rt_zero_bytes((uint8_t*)j, sizeof(*j));
-    j->active = 1;
     j->tag.kind = RT_FS_OP_JOB;
     j->fs_fd = ipc->fd;
     j->src_fd = -1;
     j->fake_fd = -1;
     j->callback = ipc->callback;
     j->user_data = ipc->user_data;
-    j->entry_index = entry_index;
-    j->ipc = *ipc;
     for (i = 0; i < RTFS_PATH_BYTES - 1 && src[i] != 0; ++i) j->src[i] = src[i];
     for (i = 0; i < RTFS_PATH_BYTES - 1 && dst[i] != 0; ++i) j->dst[i] = dst[i];
     {
@@ -2246,7 +2238,6 @@ static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint3
         rt_backup_name(backup_name);
         if (!rt_fs_internal_path(st, j->stage, stage_name) ||
             !rt_fs_internal_path(st, j->backup, backup_name)) {
-            j->active = 0;
             rt_fs_release_copy(st);
             return 0;
         }
@@ -2448,7 +2439,6 @@ static int rt_on_sync_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_t
         int32_t fd = rt_fs_open_sync(st, ipc.args.open.path, ipc.args.open.mode);
         if (fd >= 0) {
             rtdlc_learn_es_fd(&st->dlc, fd);
-            st->es_fd_learned++;
         }
         *result = (uint32_t)fd;
         return 1;
@@ -2642,7 +2632,7 @@ static int rt_on_async_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_
             rtfs_learn_fs_fd(&st->fs, ipc.fd);
             ctx->fs_hijacked++;
             if (kind > 0) {
-                started = rt_fs_job_start(ctx, st, entry_index, &ipc, src, dst);
+                started = rt_fs_job_start(ctx, st, &ipc, src, dst);
                 if (started == 2) r = st->job.result;
                 else if (started == 0 && rt_fs_in_thread()) r = rt_fs_import(ctx, st, ipc.fd, src, dst);
                 else if (started == 0) st->import_refused++;
@@ -3078,13 +3068,12 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     return 1;
 }
 
-/* One of the call's in vectors: its data and length. */
+/* One of the call's in vectors: check its length before returning its data. */
 static int rt_dlc_in(const struct rtfs_iovec* v, uint32_t in_count, uint32_t i, uint32_t need,
-                     const uint8_t** data, uint32_t* len) {
+                     const uint8_t** data) {
     if (v == 0 || in_count > RTDLC_MAX_IN || i >= in_count) return 0;
     if (v[i].data == 0 || v[i].len < need) return 0;
     *data = (const uint8_t*)(uintptr_t)v[i].data;
-    *len = v[i].len;
     return 1;
 }
 
@@ -3106,11 +3095,11 @@ static int rt_dlc_content_count(struct rtdlc_state* d, const struct rtfs_iovec* 
                                 uint32_t out_count, int32_t* result) {
     const uint8_t* title;
     uint8_t* out;
-    uint32_t title_len, out_len;
+    uint32_t out_len;
     const struct rtdlc_title* t;
     /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
     if (in_count != 1u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
@@ -3125,14 +3114,14 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     const uint8_t* title;
     const uint8_t* num;
     uint8_t* out;
-    uint32_t title_len, num_len, out_len, want, i;
+    uint32_t out_len, want, i;
     const struct rtdlc_title* t;
     const uint8_t* tmd;
     uint32_t header;
     /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
     if (in_count != 2u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
@@ -3156,10 +3145,10 @@ static int rt_dlc_view_count(struct rtdlc_state* d, const struct rtfs_iovec* v, 
                              uint32_t out_count, int32_t* result) {
     const uint8_t* title;
     uint8_t* out;
-    uint32_t title_len, out_len;
+    uint32_t out_len;
     /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
     if (in_count != 1u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     if (rt_dlc_title_of(d, rt_dlc_id(title)) == 0) return 0;
     rt_dlc_wr32(out, 1);
@@ -3175,12 +3164,12 @@ static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint3
     const uint8_t* title;
     const uint8_t* num;
     uint8_t* out;
-    uint32_t title_len, num_len, out_len, i;
+    uint32_t out_len, i;
     const struct rtdlc_title* t;
     /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
     if (in_count != 2u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, RTDLC_VIEW_BYTES, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
@@ -3198,11 +3187,11 @@ static int rt_dlc_tmd_size(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
                            uint32_t out_count, int32_t* result) {
     const uint8_t* title;
     uint8_t* out;
-    uint32_t title_len, out_len;
+    uint32_t out_len;
     const struct rtdlc_title* t;
     /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
     if (in_count != 1u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
@@ -3217,13 +3206,13 @@ static int rt_dlc_tmd_read(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     const uint8_t* title;
     const uint8_t* size_in;
     uint8_t* out;
-    uint32_t title_len, size_len, out_len, size;
+    uint32_t out_len, size;
     const struct rtdlc_title* t;
     const uint8_t* tmd;
     /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
     if (in_count != 2u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &size_in, &size_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &size_in)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
@@ -3246,12 +3235,12 @@ static int rt_dlc_open_content(struct rt_context* ctx, struct rt_fs_state* st, c
     const uint8_t* title;
     const uint8_t* view;
     const uint8_t* idx;
-    uint32_t title_len, view_len, idx_len, index, slot;
+    uint32_t index, slot;
     struct rtdlc_title* t;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, RTDLC_VIEW_BYTES, &view, &view_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 2, 4u, &idx, &idx_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, RTDLC_VIEW_BYTES, &view)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &idx)) return 0;
     if (out_count != 0) return 0;
     t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
@@ -3273,9 +3262,9 @@ static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, c
     struct rtdlc_state* d = &st->dlc;
     const uint8_t* fd_in;
     uint8_t* out;
-    uint32_t fd_len, out_len;
+    uint32_t out_len;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
     if (out_count != 1u || out_len == 0) return 0;
     file = rt_dlc_file_of(d, rt_dlc_rd32(fd_in));
@@ -3313,11 +3302,10 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
     const uint8_t* fd_in;
     const uint8_t* where;
     const uint8_t* whence;
-    uint32_t fd_len, where_len, whence_len;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &where, &where_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 2, 4u, &whence, &whence_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &where)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &whence)) return 0;
     if (out_count != 0) return 0;
     file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
@@ -3354,9 +3342,8 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
 static int rt_dlc_close_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
                                 uint32_t in_count, uint32_t out_count, int32_t* result) {
     const uint8_t* fd_in;
-    uint32_t fd_len;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
     if (out_count != 0) return 0;
     file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
@@ -3374,7 +3361,7 @@ int rtdlc_is_es_device(const char* path) {
 }
 
 void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
-    if (d == 0 || fd < 0) return;
+    if (fd < 0) return;
     if (rtdlc_es_fd_known(d, fd)) return;
     /* A game opens /dev/es once or twice; past four at once the fifth
      * one's requests go to IOS, as they did before the first open. */
@@ -3385,7 +3372,6 @@ void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
 
 int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd) {
     uint32_t i;
-    if (d == 0) return 0;
     for (i = 0; i < d->known; ++i) {
         if (d->es_fds[i] == fd) return 1;
     }
@@ -3395,7 +3381,6 @@ int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd) {
 void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd) {
     struct rtdlc_state* d;
     uint32_t i;
-    if (st == 0) return;
     d = &st->dlc;
     for (i = 0; i < d->known; ++i) {
         if (d->es_fds[i] != fd) continue;
@@ -4164,7 +4149,6 @@ static int rt_rvz_net_recv(struct rt_context* ctx, struct rt_rvz_state* st, stru
     rt_flush_range((uintptr_t)record->vec, sizeof(record->vec));
     rt_flush_range(where, len); /* no stale lines over what IOS writes */
     record->phase = RT_PHASE_NET_RECV;
-    st->net_recvs++;
     if (rt_ioctlv_async_counts(ctx, record, st->net_fd, RT_NET_RECVFROM, 1, 2) < 0) {
         return rt_rvz_net_broke(st, -1);
     }
@@ -4262,7 +4246,6 @@ static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, stru
     }
     if (r == RTNET_MORE) return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLIN);
     if (r != RTNET_DONE) {
-        st->net_status = st->net.status;
         return rt_rvz_net_broke(st, r);
     }
     st->net_reads++;
@@ -4541,7 +4524,6 @@ static int rt_rvz_decrypt(struct rt_rvz_state* st, uint32_t group, uint32_t word
     const uint8_t* stored = (const uint8_t*)(uintptr_t)target + skip;
     uint8_t* data = (uint8_t*)(uintptr_t)st->group_buffer;
     uint32_t c;
-    uint32_t t0;
     if (size % RT_CLUSTER_BYTES != 0 || clusters * RT_CLUSTER_DATA_BYTES > st->group_bytes ||
         clusters * RT_CLUSTER_DATA_BYTES < st->cached_payload || st->dctx_bytes < RTAES_WORKSPACE_BYTES) {
         return rt_rvz_fail(st, RT_RVZ_ERR_DATA);
@@ -4550,13 +4532,11 @@ static int rt_rvz_decrypt(struct rt_rvz_state* st, uint32_t group, uint32_t word
         rtaes_setup((struct rtaes*)(uintptr_t)st->dctx_buffer, st->title_key);
         st->dctx = st->dctx_buffer;
     }
-    t0 = rt_rvz_ticks();
     for (c = 0; c < clusters; ++c) {
         const uint8_t* cluster = stored + c * RT_CLUSTER_BYTES;
         rtaes_cbc_decrypt((const struct rtaes*)(uintptr_t)st->dctx, cluster + RT_CLUSTER_IV_AT,
                           cluster + RT_CLUSTER_HASH_BYTES, data + c * RT_CLUSTER_DATA_BYTES, RT_CLUSTER_DATA_BYTES);
     }
-    st->decode_ticks += rt_rvz_ticks() - t0;
     st->cached_data = (uint32_t)(uintptr_t)data;
     st->cached_bytes = clusters * RT_CLUSTER_DATA_BYTES;
     st->cached_skip = 0;
@@ -4576,14 +4556,11 @@ static int rt_rvz_decode(struct rt_rvz_state* st, uint32_t group, uint32_t word1
     uint32_t lists = 0;
     if (word1 & RT_RVZ_ENCRYPTED) return rt_rvz_decrypt(st, group, word1, target, skip);
     if (compressed) {
-        uint32_t t0;
         int32_t got;
         if (st->dctx == 0) st->dctx = rt_zstd_init(st->dctx_buffer, st->dctx_bytes);
         if (st->dctx == 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODER);
-        t0 = rt_rvz_ticks();
         got = rt_zstd_decode(st->dctx, (uint8_t*)(uintptr_t)st->group_buffer, st->group_bytes,
                              (const uint8_t*)(uintptr_t)target + skip, size);
-        st->decode_ticks += rt_rvz_ticks() - t0;
         if (got < 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODE);
         data = (const uint8_t*)(uintptr_t)st->group_buffer;
         bytes = (uint32_t)got;

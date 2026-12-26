@@ -2,10 +2,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Sources, the first of the stand-in's four layers (sources, shapes, slot
  * ownership, delivery; notes in #587): what each player's controller is
- * doing, one sample per report, whatever the controller is. Today the
- * GameCube controllers' PADStatus (the adapter's and the Wii's own ports,
- * merged before the game's PADRead returns); a USB pad or a real Classic
- * Controller later fills the same sample. The shapes (rtshape) read only
+ * doing, one sample per report. GameCube controllers (the adapter and the
+ * Wii's own ports), USB pads and real Classic Controllers all fill the
+ * same kind of sample. The shapes (rtshape) read only
  * samples, never a controller's own report. Free of the hardware, so the
  * host tests run it. */
 #ifndef RIFTWII_RTSRC_H
@@ -120,8 +119,6 @@ void rtsrc_classic_decode(uint32_t hold, const uint32_t axes_bits[6], struct rts
 struct rtsrc_classic {
     uint32_t present;                           /* channels with a Classic Controller, one bit each */
     uint32_t seen[RTSRC_PORTS];                 /* when its last sample came (low bit set), 0: none */
-    uint32_t taken[RTSRC_PORTS];                /* samples taken from the game's KPAD reads */
-    uint32_t filled;                            /* PADStatus ports filled from one */
     uint8_t pad[RTSRC_PORTS][RTSRC_PAD_BYTES];  /* each one's last sample as a PADStatus */
     uint8_t port[RTSRC_PORTS];                  /* the GameCube port it plays in, plus 1; 0: none given yet */
     /* Read from WPAD itself (rtsrc_classic_raw): */

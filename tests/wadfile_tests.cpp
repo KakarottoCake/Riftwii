@@ -158,7 +158,7 @@ void test_metadata_and_banner() {
     EXPECT_TRUE(read_wad_metadata(MemorySource(bytes), metadata, error));
     EXPECT_EQ(metadata.tmd.title_id, kTitle);
     std::vector<std::uint8_t> banner;
-    EXPECT_TRUE(read_wad_banner(MemorySource(bytes), metadata, kCommonKey, banner, error));
+    EXPECT_TRUE(read_wad_banner_with_title_key(MemorySource(bytes), metadata, kTitleKey, banner, error));
     EXPECT_TRUE(banner == build_wad().plain[0]);
     const Sha1Digest original_stamp = metadata.fingerprint;
     const std::size_t ticket = static_cast<std::size_t>(metadata.layout.ticket_offset);
@@ -182,7 +182,7 @@ void test_metadata_and_banner() {
     EXPECT_TRUE(read_wad_metadata(MemorySource(bytes), metadata, error));
     EXPECT_TRUE(metadata.fingerprint != original_stamp);
     bytes[static_cast<std::size_t>(metadata.places[0].offset)] ^= 1;
-    EXPECT_TRUE(!read_wad_banner(MemorySource(bytes), metadata, kCommonKey, banner, error));
+    EXPECT_TRUE(!read_wad_banner_with_title_key(MemorySource(bytes), metadata, kTitleKey, banner, error));
 }
 
 void test_title_key_sources() {

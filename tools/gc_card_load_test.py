@@ -35,8 +35,7 @@ constexpr unsigned GC_CARD_MAX_RUNS = 64;
 constexpr std::uint32_t RWP_GC_ERROR_CARD_MEMORY = 1;
 struct Image {
     std::string id;
-    bool shared_card = false;
-    std::string card_path;  // a named card's file; empty: gc_card_path
+    std::string card_path;
 };
 struct Extras {
     bool netplay_role = false;
@@ -58,12 +57,11 @@ std::size_t read_bytes;
 unsigned writes;
 unsigned formats;
 bool erased_header;
-std::string card_path;     // the launch's card_path for the next load
+std::string card_path = "card.raw";
 std::string opened_path;   // the last path opened
 std::string made_folder;   // the last folder made
 bool mapped;               // the last load found every sector of the card's file
 
-std::string gc_card_path(const std::string&, bool) { return "card.raw"; }
 bool gc_card_shift_jis(const std::string&) { return false; }
 void logf(const char*, ...) {}
 void forget_sd_layout() {}
@@ -154,7 +152,6 @@ int main() {
     check(false, -1, 0, false, true, true, false);
     assert(opened_path == card_path);
     assert(made_folder == "sd:/riftwii/gc/cards/named");
-    card_path.clear();
     std::puts("GameCube card load: failed reads preserve the file; only new, empty or erased cards format");
 }
 '''
@@ -166,7 +163,7 @@ def main():
     args = parser.parse_args()
     source = (ROOT / "plugins/gamecube/gcnative.cpp").read_text()
     card_start = source.index("    std::vector<std::uint8_t> card_image;")
-    start = source.index("            const std::string path = ", card_start)
+    start = source.index("            const std::string& path = ", card_start)
     end = source.index("        // The unlocked emulated card", start)
     block = source[start:end]
     for name in ("fopen", "fseek", "ftell", "fclose", "fread", "fwrite"):

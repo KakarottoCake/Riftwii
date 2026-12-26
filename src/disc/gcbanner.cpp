@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <new>
 
 #include "riftwii/bnr.hpp"
 #include "riftwii/checkedalloc.hpp"
@@ -99,10 +98,7 @@ bool parse_gc_banner(const std::uint8_t* data, std::size_t size, bool shift_jis,
         const std::uint8_t* record = data + kGcBannerTextOffset + static_cast<std::size_t>(i) * kGcBannerTextBytes;
         GcBannerText text;
         text.short_name = field_text(record + 0x00, 0x20, shift_jis);
-        text.short_maker = field_text(record + 0x20, 0x20, shift_jis);
         text.long_name = field_text(record + 0x40, 0x40, shift_jis);
-        text.long_maker = field_text(record + 0x80, 0x40, shift_jis);
-        text.description = field_text(record + 0xC0, 0x80, shift_jis);
         banner.texts.push_back(std::move(text));
     }
     out = std::move(banner);
@@ -359,7 +355,6 @@ Layout gc_banner_layout(Layout layout, const GcPictureColours& colours) {
 
 Layout gc_picture_layout(bool icon, const GcPictureColours& colours) {
     Layout layout;
-    layout.centered = true;
     layout.width = icon ? kIconWidth : 608.0f;
     layout.height = icon ? kIconHeight : 456.0f;
     layout.textures.push_back(kGcPictureTexture);

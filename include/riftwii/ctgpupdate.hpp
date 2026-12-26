@@ -55,9 +55,6 @@ public:
     bool feed(const std::uint8_t* data, std::size_t length, std::string& error);
     // True when the whole file came out.
     bool finish(std::string& error);
-    // The header's size (0 until the header has been fed) and the bytes so far.
-    std::uint32_t unpacked_size() const { return unpacked_; }
-    std::uint64_t produced() const { return produced_; }
 
 private:
     bool run(bool last, std::string& error);
@@ -74,15 +71,10 @@ private:
     bool failed_ = false;
 };
 
-// A rebuilt file, kept until it has been checked. In memory it is held in
-// 64 KiB pieces, so no single large block is ever asked for (the Wii's heap
-// breaks into holes that a few-megabyte block won't fit). With use_file it
-// goes to a scratch file instead and only 64 KiB of it is ever in memory: a
-// packed course file is several megabytes, more than the Wii's heap can
-// spare next to the section being applied.
+// A rebuilt course can be several megabytes. Keep it in a scratch file
+// until it has been checked rather than holding it beside the section.
 class CtgpPieces {
 public:
-    static constexpr std::size_t kPieceBytes = 64 * 1024;
     CtgpPieces() = default;
     ~CtgpPieces();
     CtgpPieces(const CtgpPieces&) = delete;
@@ -96,7 +88,6 @@ public:
     void clear();
 
 private:
-    std::vector<std::unique_ptr<std::uint8_t[]>> pieces_;
     std::size_t size_ = 0;
     std::FILE* file_ = nullptr;
     std::string path_;
@@ -175,8 +166,7 @@ struct CtgpDif {
     std::vector<CtgpDifEntry> entries;
 };
 
-bool ctgp_dif_parse(const std::uint8_t* data, std::size_t size, CtgpDif& out, std::string& error);
-// The same; `unsupported` (may be null) is set when it failed only because
+// `unsupported` (may be null) is set when it failed only because
 // the section uses a flag RiftWii doesn't know, rather than being malformed.
 bool ctgp_dif_parse(const std::uint8_t* data, std::size_t size, CtgpDif& out, bool* unsupported,
                     std::string& error);
@@ -263,9 +253,8 @@ public:
     // `progress` (may be empty) is told how much of the file is written.
     virtual bool store_file(const std::string& path, const CtgpPieces& packed, const CtgpProgress& progress,
                             std::string& error) = 0;
-    // Where each packed file is kept until it is stored: a scratch file's
-    // path, or empty to keep it in memory.
-    virtual std::string packed_scratch_path() const { return std::string(); }
+    // The scratch file holds one packed file at a time.
+    virtual std::string packed_scratch_path() const = 0;
     // For the progress bar only, before the install starts: a base file's
     // unpacked size, from as little of it as can be read (its Yaz0 header).
     // False when the target can't say; the bar then weighs files by their
@@ -280,22 +269,10 @@ public:
     }
 };
 
-// Applies every section of a downloaded DIA0, in order. `log` (may be empty)
-// gets one line per file. Stops at the first failure; files already stored
-// keep their new contents. A later section can rebuild from a file an
-// earlier one replaced, so a retry must start from the original files: the
-// caller rolls back what was stored (the plugin's undo journal does) before
-// trying again.
-bool ctgp_update_apply(const std::uint8_t* dia, std::size_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log, std::string& error);
-
-// The same, telling the caller after each file is stored, for a progress bar:
+// Tell the caller after each file is stored, for a progress bar:
 // `index` is 0-based, `total` the section count.
 using CtgpUpdateFileDone =
     std::function<void(std::size_t index, std::size_t total, const std::string& path)>;
-bool ctgp_update_apply(const std::uint8_t* dia, std::size_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log,
-                       const CtgpUpdateFileDone& file_done, std::string& error);
 
 // Progress inside file `index` (0-based) of `total`: `part` runs from 0 to 1
 // while its base files are unpacked, it is rebuilt and packed, and stored.
@@ -306,19 +283,18 @@ bool ctgp_update_apply(const std::uint8_t* dia, std::size_t size, CtgpUpdateTarg
 using CtgpUpdateStep = std::function<void(std::size_t index, std::size_t total, const std::string& path,
                                           double part, double overall)>;
 
-// The same, reading the download on demand: `read` fills `length` bytes at
+// Read the download on demand: `read` fills `length` bytes at
 // `offset` and `size` is the file's length. Only the header and one section
 // are in memory at a time, which is what the Wii needs. `step` may be empty.
 using CtgpUpdateRead =
     std::function<bool(std::uint64_t offset, std::uint8_t* out, std::size_t length)>;
-bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log,
-                       const CtgpUpdateFileDone& file_done, std::string& error);
-bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdateTarget& target,
-                       const std::function<void(const std::string&)>& log,
-                       const CtgpUpdateFileDone& file_done, const CtgpUpdateStep& step,
-                       std::string& error);
 
+// Applies every section of a downloaded DIA0, in order. `log` (may be empty)
+// gets one line per file. Stops at the first failure; files already stored
+// keep their new contents. A later section can rebuild from a file an
+// earlier one replaced, so a retry must start from the original files: the
+// caller rolls back what was stored (the plugin's undo journal does) before
+// trying again.
 bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdateTarget& target,
                        const std::function<void(const std::string&)>& log,
                        const CtgpUpdateFileDone& file_done, const CtgpUpdateStep& step,

@@ -267,7 +267,6 @@ bool find_vsd_image(const std::string& name, VsdImage& out, std::string& why) {
         return false;
     }
     out.readahead_sectors = kReadAheadSectors;
-    out.readahead_anchor = 0;
     if (kReadAheadSectors != 0 && !out.on_usb) {
         out.readahead_anchor =
             sd_image_data_first(stat(out.path.c_str(), &st) == 0 ? out.path : vsd_part_name(out.path, 1));
@@ -352,18 +351,12 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     //    as Project M 3.6's codes read fixed addresses in Brawl's MEM2
     //    heaps (0x90e60f10, its sound loader) and crashed when they moved.
     out.code_bytes = align_up(h.size);
-    // The bounce buffer after the extent table, sized for the device.
-    const std::uint32_t bounce_bytes = vsd_bounce_bytes_for(device.backend);
-    static_assert(VSD_BOUNCE_BYTES_USB % RTVSD_SECTOR_BYTES == 0 && VSD_BOUNCE_BYTES_SD % RTVSD_SECTOR_BYTES == 0 &&
-                      VSD_BOUNCE_BYTES_USB >= RTVSD_SECTOR_BYTES && VSD_BOUNCE_BYTES_SD >= RTVSD_SECTOR_BYTES,
+    // The bounce buffer after the extent table.
+    constexpr std::uint32_t bounce_bytes = VSD_BOUNCE_BYTES;
+    static_assert(bounce_bytes % RTVSD_SECTOR_BYTES == 0 && bounce_bytes >= RTVSD_SECTOR_BYTES,
                   "the bounce buffer holds whole sectors, 32-aligned");
-    // The read-ahead's windows live in the bounce buffer. A buffer smaller
-    // than the largest window turns the read-ahead off for that window size
-    // (below, with a boot.log line): shrinking VSD_BOUNCE_BYTES_SD that far
-    // has to be a choice, so this stops the build until it is made here.
-    static_assert(RTVSD_RA_MAX_SECTORS * RTVSD_SECTOR_BYTES <= VSD_BOUNCE_BYTES_SD &&
-                      RTVSD_RA_MAX_SECTORS * RTVSD_SECTOR_BYTES <= VSD_BOUNCE_BYTES_USB,
-                  "the largest read-ahead window must fit the bounce buffer (else read-ahead turns off)");
+    static_assert(RTVSD_RA_MAX_SECTORS * RTVSD_SECTOR_BYTES <= bounce_bytes,
+                  "the largest read-ahead window must fit the bounce buffer");
     const bool paged = !image.pages.empty();
     out.state_bytes = align_up(vsd_state_bytes(paged, image.extents.size(), bounce_bytes));
     out.code_in_mem2 = mem1_veneers != 0;
@@ -493,10 +486,7 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     }
     vsd_card_registers(st->card.sectors, st->card.sdhc != 0, st->card.cid, st->card.csd);
     const std::uint32_t window_bytes = image.readahead_sectors * RTVSD_SECTOR_BYTES;
-    if (image.readahead_sectors != 0 && window_bytes > bounce_bytes) {
-        logf("Virtual SD card: read-ahead off; its %u KiB window does not fit the %u KiB bounce buffer\n",
-             window_bytes / 1024, bounce_bytes / 1024);
-    } else if (image.readahead_sectors != 0) {
+    if (image.readahead_sectors != 0) {
         // In the bounce buffer: no MEM2 of its own. Project+ leaves Brawl
         // only a few KB to spare (a separate 32 KiB buffer stopped it
         // making its menu heap in Dolphin, a black screen).

@@ -95,17 +95,15 @@ bool g_force_ctgpr_native = false;  // autorun's "ctgpnative" (test builds)
 // SD image as the disc, as its way of starting. A file ctgpnative.txt in the
 // running boot.dol's folder opts out: the native launch is used instead when
 // its files are on the card.
-std::string switch_file(const char* name) {
+std::string ctgpr_native_file() {
     std::string folder = plugin::Directory();
     const std::string plugins = "plugins/";
     if (folder.size() >= plugins.size() &&
         folder.compare(folder.size() - plugins.size(), plugins.size(), plugins) == 0)
         folder.erase(folder.size() - plugins.size());
     if (!folder.empty() && folder.back() != '/') folder.push_back('/');
-    return folder + name;
+    return folder + "ctgpnative.txt";
 }
-
-std::string ctgpr_native_file() { return switch_file("ctgpnative.txt"); }
 
 bool file_present(const std::string& path) {
     struct stat st;
@@ -143,12 +141,12 @@ std::string basename_of(const std::string& disc_path) {
 // can wait forever there for hardware access, so sd:/ctgpr/config.ini gets
 // "disable_ios_exploit = yes" in [exploit] unless the player set that key.
 // On d2x's virtual disc (a USB or SD image) that key is set to yes whatever
-// it was, and so are "[sd] compatible_mode" and "[exploit] disable_patches"
-// (ctgpconfig.hpp says why): the channel then reloads into the d2x cIOS
-// before the game, and d2x carries its fragment list across that reload (it
-// saves it to the NAND when a disc game's program reloads IOS, and the
-// reloaded cIOS reads it back). Before any IOS reload, while libfat has the
-// card. Returns false, with `error` set, when a virtual disc's changed file
+// it was, and so are "[sd] compatible_mode" and "[exploit] disable_patches": the
+// channel then reloads into the d2x cIOS before the game, and d2x carries
+// its fragment list across that reload (it saves it to the NAND when a
+// disc game's program reloads IOS, and the reloaded cIOS reads it back).
+// Before any IOS reload, while libfat has the card. Returns false, with
+// `error` set, when a virtual disc's changed file
 // cannot be written: the channel would then run its own IOS exploit, which
 // can hang under d2x.
 bool SetCtgpDefaults(const std::string& given_app, bool virtual_disc, std::string& error) {
@@ -189,6 +187,10 @@ bool SetCtgpDefaults(const std::string& given_app, bool virtual_disc, std::strin
         std::string old_value;
         bool changed;
     };
+    // Without compatible_mode the channel retries its reload into IOS36.
+    // d2x redirects only the first try, so the retry loses the virtual disc.
+    // Disable the channel's short pattern patches across MEM2: they can hit
+    // d2x modules, and d2x already grants the access the patches seek.
     Key keys[3] = {{"exploit", "disable_ios_exploit", "", false},
                    {"sd", "compatible_mode", "", false},
                    {"exploit", "disable_patches", "", false}};
@@ -979,17 +981,6 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);
-}
-
-bool RunDump(const std::vector<std::string>& disc_paths, const std::string& sd_dir, std::string& error) {
-    LaunchSource source;
-    Session s(source, nullptr);
-    if (!s.ensure_layout(error)) return false;
-    if (!dump_metadata(s.probe, s.partition, sd_dir, error)) return false;
-    for (const std::string& p : disc_paths) {
-        if (!dump_file(s.partition, p, sd_dir + "/" + basename_of(p), error)) return false;
-    }
-    return true;
 }
 
 }  // namespace riftwii::wii

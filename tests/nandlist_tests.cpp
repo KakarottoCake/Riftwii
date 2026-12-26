@@ -62,7 +62,7 @@ void test_normal_list() {
     std::vector<char> list = sized_buffer(3, bytes);
     pack_entries(list.data(), {"alpha", "beta", "gamma"});
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3, 3, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 3, names) == NandParse::Ok);
     EXPECT_TRUE((names == std::vector<std::string>{"alpha", "beta", "gamma"}));
 }
 
@@ -71,7 +71,7 @@ void test_empty_skipped() {
     std::vector<char> list = sized_buffer(3, bytes);
     pack_entries(list.data(), {"a", "", "b"});
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3, 3, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 3, names) == NandParse::Ok);
     EXPECT_TRUE((names == std::vector<std::string>{"a", "b"}));
 }
 
@@ -81,11 +81,11 @@ void test_got_asked() {
     pack_entries(list.data(), {"one", "two"});
     std::vector<std::string> names;
     // Fewer back than asked for is fine.
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3, 2, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3, 2, names) == NandParse::Ok);
     EXPECT_TRUE((names == std::vector<std::string>{"one", "two"}));
     // More back than the buffer was sized for is refused.
     names.assign(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(list.data(), bytes, 2, 3, names));
+    EXPECT_FALSE(parse_nand_list_checked(list.data(), bytes, 2, 3, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -95,13 +95,13 @@ void test_name_lengths() {
     std::vector<std::string> names;
     // Twelve characters fit.
     pack_entries(list.data(), {"123456789012"});
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 1, 1, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 1, 1, names) == NandParse::Ok);
     EXPECT_TRUE((names == std::vector<std::string>{"123456789012"}));
     // Thirteen do not.
     std::fill(list.begin(), list.end(), '\0');
     pack_entries(list.data(), {"1234567890123"});
     names.assign(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(list.data(), bytes, 1, 1, names));
+    EXPECT_FALSE(parse_nand_list_checked(list.data(), bytes, 1, 1, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -109,7 +109,7 @@ void test_missing_nul() {
     // The last entry runs into the end with no NUL.
     const char raw[] = {'a', 'b', '\0', 'c', 'd'};
     std::vector<std::string> names;
-    EXPECT_FALSE(parse_nand_list(raw, sizeof(raw), 2, 2, names));
+    EXPECT_FALSE(parse_nand_list_checked(raw, sizeof(raw), 2, 2, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -272,13 +272,13 @@ void test_got_zero() {
     std::vector<char> list = sized_buffer(3, bytes);
     pack_entries(list.data(), {"a", "b"});
     std::vector<std::string> names(1, std::string("old"));
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, 3u, 0u, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, 3u, 0u, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
 void test_null_list() {
     std::vector<std::string> names(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(nullptr, 32, 1u, 1u, names));
+    EXPECT_FALSE(parse_nand_list_checked(nullptr, 32, 1u, 1u, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 
@@ -293,7 +293,7 @@ void test_full_buffer() {
         at += entry.size() + 1;
     }
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(list.data(), bytes, kNandMaxEntries, kNandMaxEntries, names));
+    EXPECT_TRUE(parse_nand_list_checked(list.data(), bytes, kNandMaxEntries, kNandMaxEntries, names) == NandParse::Ok);
     EXPECT_EQ(names.size(), static_cast<std::size_t>(kNandMaxEntries));
     if (!names.empty()) {
         EXPECT_EQ(names[0], entry);
@@ -304,7 +304,7 @@ void test_full_buffer() {
 void test_nul_at_end() {
     const char raw[] = {'a', '\0', 'b', 'c', '\0'};
     std::vector<std::string> names;
-    EXPECT_TRUE(parse_nand_list(raw, sizeof(raw), 2u, 2u, names));
+    EXPECT_TRUE(parse_nand_list_checked(raw, sizeof(raw), 2u, 2u, names) == NandParse::Ok);
     EXPECT_TRUE((names == std::vector<std::string>{"a", "bc"}));
 }
 
@@ -314,7 +314,7 @@ void test_long_name_no_overread() {
     EXPECT_EQ(bytes, std::size_t(32));
     std::vector<char> list(bytes, 'x');
     std::vector<std::string> names(1, std::string("old"));
-    EXPECT_FALSE(parse_nand_list(list.data(), bytes, 1u, 1u, names));
+    EXPECT_FALSE(parse_nand_list_checked(list.data(), bytes, 1u, 1u, names) == NandParse::Ok);
     EXPECT_TRUE(names.empty());
 }
 

@@ -274,8 +274,6 @@ static gcad* list_owner(gcad* g) {
 static void hid_diagnostic(gcad* g, uint32_t step, uint32_t detail, int32_t result) {
     if (!GCAD_MAPPING(g) || (g->diagnostic_seen & BIT(step))) return;
     g->diagnostic_seen |= BIT(step);
-    g->diagnostic_detail[step] = detail;
-    g->diagnostic_result[step] = result;
     gcad_env_event(g, GCAD_EV_HID_DIAG, step | (detail << 8), result);
 }
 
@@ -1280,7 +1278,7 @@ static void take_report(gcad* g, uint32_t now) {
 /* `bytes`: sizeof(gcad), GCAD_OWNER_BYTES or GCAD_DORMANT_BYTES, or
  * GCAD_LINK_BYTES for a pad link that stops short of the list owner's
  * fields and holds one port of the four. */
-static void init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
+void gcad_init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
     uint32_t i;
     zero(g, bytes);
     g->env_ctx = env_ctx;
@@ -1299,14 +1297,6 @@ static void init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint3
     for (i = 0; i < g->port_count; ++i) g->port[i].rumble_sent = 0xFF;  /* unknown: the first poll turns rumble off */
 }
 
-void gcad_init(gcad* g, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
-    init_bytes(g, (uint32_t)sizeof(*g), env_ctx, fd, version, ticks_per_ms);
-}
-
-void gcad_init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
-    init_bytes(g, bytes, env_ctx, fd, version, ticks_per_ms);
-}
-
 void gcad_hub_init(gcad_hub* hub, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
     gcad_links_init(&hub->adapter, hub->pads, GCAD_HID_PADS, (uint32_t)sizeof(gcad), &hub->catalog, env_ctx, fd,
                     version, ticks_per_ms);
@@ -1320,7 +1310,7 @@ void gcad_links_init(gcad* g, gcad* pads, uint32_t count, uint32_t stride, rthid
 void gcad_links_init_ex(gcad* g, uint32_t owner_bytes, int dormant, gcad* pads, uint32_t count, uint32_t stride,
                         rthid_catalog* catalog, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
     uint32_t i;
-    init_bytes(g, owner_bytes, env_ctx, fd, version, ticks_per_ms);
+    gcad_init_bytes(g, owner_bytes, env_ctx, fd, version, ticks_per_ms);
     if (count > GCAD_HID_PADS) count = GCAD_HID_PADS;
     if (!rthid_catalog_valid(catalog)) {
         catalog->count = 0;
@@ -1335,7 +1325,7 @@ void gcad_links_init_ex(gcad* g, uint32_t owner_bytes, int dormant, gcad* pads, 
     g->peer_stride = (uint16_t)stride;
     for (i = 0; i < GCAD_NPEERS(g); ++i) {
         gcad* peer = GCAD_PEER(g, i);
-        init_bytes(peer, stride, env_ctx, fd, version, ticks_per_ms);
+        gcad_init_bytes(peer, stride, env_ctx, fd, version, ticks_per_ms);
         peer->owner = g;
         peer->slot = i + 1;
         peer->started = 1; /* only the owner requests a device list */
@@ -1363,7 +1353,7 @@ void gcad_ven_init_ex(gcad* g, gcad* ven, uint32_t ven_bytes, gcad_xbox_layout* 
                       uint32_t ticks_per_ms) {
     /* fd may be -1 where the environment serves the list itself (the
      * menu, through libogc's handles). */
-    init_bytes(ven, ven_bytes, env_ctx, fd, 5, ticks_per_ms);
+    gcad_init_bytes(ven, ven_bytes, env_ctx, fd, 5, ticks_per_ms);
     if (!GCAD_PEERS(g)) return;
     ven->ven = 1;
     ven->slot = GCAD_VEN_SLOT;
@@ -1878,7 +1868,7 @@ void gcad_rumble(gcad* g, uint32_t port, uint32_t command) {
      * with or without USB pads: an adapter controller moved off its own
      * number by one in the Wii's own port rumbles where the game sees it,
      * not the adapter port of that number. Before any read the routing is
-     * each adapter port to itself (gcad_init), as gcad_port's callers use. */
+     * each adapter port to itself (gcad_init_bytes), as gcad_port's callers use. */
     source = g->port_source[port];
     if (GCAD_PEERS(g) && source >= GCAD_PORTS && source < GCAD_PORTS + GCAD_NPEERS(g)) {
         gcad* peer = GCAD_PEER(g, source - GCAD_PORTS);
@@ -1953,5 +1943,3 @@ int gcad_idle(const gcad* g) {
     if (GCAD_VEN_LIST(g) && GCAD_VEN_LIST(g)->busy) return 0;
     return 1;
 }
-
-void gcad_release(gcad* g) { (void)g; }

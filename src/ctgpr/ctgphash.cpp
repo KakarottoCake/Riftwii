@@ -71,10 +71,6 @@ bool ctgp_core_code_is_tested(const std::string& file, const std::array<std::uin
     return want && std::memcmp(digest.data(), want, 20) == 0;
 }
 
-bool ctgp_has_hash_reference(const std::string& package, std::uint32_t version) {
-    return reference_body(package, version) != nullptr;
-}
-
 bool ctgp_hash_list_signature_ok(const std::uint8_t* list, std::size_t size, std::string& error,
                                  const CtgpDsaKey* key) {
     if (list == nullptr || size < kBody + 12) {
@@ -149,9 +145,8 @@ bool ctgp_load_hash_list(const CtgpBytes& file, const std::string& package, std:
     // has new CTGPR.HSH and CORE.HSH bodies under the same labels). A known
     // body still vouches for a list whose label lags PACKAGES.BIN
     // (known_identity). CORE's fixed addresses are protected by its code
-    // itself (ctgp_core_code_is_tested), not by the list's body. The signature
-    // has been checked by now, with whichever key is in use (CTGP-R's own
-    // unless a test gives another), so this does not depend on `key`.
+    // itself (ctgp_core_code_is_tested). Tests can supply a key for lists
+    // that have no built-in reference.
     if (!known_identity && package != "CTGPR" && package != "CORE" && !key) {
         error = "the signed hash-list body is not a known reference for this package version";
         return false;
@@ -193,19 +188,6 @@ bool CtgpHashList::find(const std::string& path, std::array<std::uint8_t, 20>& d
 bool CtgpHashList::matches_digest(const std::string& path, const std::array<std::uint8_t, 20>& digest) const {
     std::array<std::uint8_t, 20> expected{};
     return find(path, expected) && expected == digest;
-}
-
-bool CtgpHashList::contains_digest(const std::array<std::uint8_t, 20>& digest) const {
-    // The test-only direct lists hold their digests by value.
-    for (const auto& named : direct_) {
-        if (named.second == digest) return true;
-    }
-    // A real list points each file entry at a 20-byte digest inside the body.
-    for (const FstEntry& e : tree_.entries()) {
-        if (e.is_directory || e.size != 20 || e.offset > body_.size() || body_.size() - e.offset < 20) continue;
-        if (std::memcmp(body_.data() + e.offset, digest.data(), 20) == 0) return true;
-    }
-    return false;
 }
 
 }  // namespace riftwii

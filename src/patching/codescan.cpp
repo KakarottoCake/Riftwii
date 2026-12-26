@@ -264,17 +264,15 @@ static void track_addresses(std::uint32_t insn, bool call_counts, std::uint32_t 
     if (new_address != 0) address[d] = new_address;
 }
 
-RegTrack::RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, std::size_t start, std::size_t end,
+RegTrack::RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, std::size_t end,
                    unsigned what)
-    : RegTrack(range.bytes, range.size / 4, start, end, what) {
+    : RegTrack(range.bytes, range.size / 4, end, what) {
     text_ = &text;
     base_ = range.address;
 }
 
-RegTrack::RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t start, std::size_t end, unsigned what)
-    : bytes_(bytes), words_(words), end_(end), what_(what) {
-    (void)start;  // the scan starts where the caller's step()s do; kept for the call sites' shape
-}
+RegTrack::RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t end, unsigned what)
+    : bytes_(bytes), words_(words), end_(end), what_(what) {}
 
 void RegTrack::follow(unsigned reg) {
     reg &= 31u;

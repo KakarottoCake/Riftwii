@@ -431,9 +431,7 @@ int main(int argc, char** argv) {
         card_csd(eight.get(), csd);
         EXPECT_EQ(((csd[1] & 0x3Fu) << 16) | (csd[2] >> 16), 16383u);
     }
-    // CRC7 of a known register: the CID example of the SD specification's
-    // CRC7 section works on bytes; check the CRC over our CID recomputed
-    // bit by bit here.
+    // Recompute the CRC7 of the card's CID bit by bit.
     {
         std::uint32_t cid[4], csd[4];
         vsd_card_registers(0x800000, true, cid, csd);
@@ -545,9 +543,6 @@ int main(int argc, char** argv) {
         EXPECT_TRUE(a.result < 0);
         EXPECT_TRUE(a.reply[0] & RTVSD_R1_OUT_OF_RANGE);
         a = send(card.get(), RTVSD_CMD_READ_MULTIPLE, 0, 4, 1024);
-        EXPECT_TRUE(a.result < 0);
-        card->read_only = 1;
-        a = send(card.get(), RTVSD_CMD_WRITE_SINGLE, 0, 1, 512);
         EXPECT_TRUE(a.result < 0);
         a = send(card.get(), RTVSD_CMD_EVENT_UNREGISTER, 0);
         EXPECT_EQ(a.kind, RTVSD_EVENT_RELEASE);

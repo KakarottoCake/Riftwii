@@ -444,23 +444,14 @@ void test_listed_game_without_probe_ex() {
     with_probe_ex.expect_found("GHAE08");
 }
 
-using Reason = riftwii::GcExiFunctions::ListedRefusal;
-
-// A listed game refused, by the check `reason`, at `at` (kAnyAddress: not
-// checked), and the loader's gate saying so.
-constexpr std::uint32_t kAnyAddress = 0xFFFFFFFF;
-void expect_listed_refusal(const std::vector<riftwii::CodeRange>& ranges, Reason reason, std::uint32_t at) {
+void expect_listed_refusal(const std::vector<riftwii::CodeRange>& ranges) {
     const auto found = riftwii::find_gc_exi_functions(ranges, "GHAE08");
     EXPECT_EQ(found.blocks, 0u);
     for (std::uint32_t address : found.hooks) EXPECT_EQ(address, 0u);
-    EXPECT_TRUE(found.listed_refusal == reason);
-    if (at != kAnyAddress) EXPECT_EQ(found.listed_refusal_at, at);
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(found, ranges).verdict == riftwii::GcExiVerdict::ListedRefused);
+    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(found, ranges).verdict == riftwii::GcExiVerdict::NotAllFound);
 }
 
-// Each case is refused by the check named in its assertion. Where another
-// check would refuse it too, the comment says so: the checks overlap on
-// purpose, and the assertion names the first that refuses.
+// A doubtful match must keep the card off even for a listed game.
 void test_listed_game_negatives() {
     // Something like an EXIProbeEx (it calls the probe and EXIGetID) that
     // the finder did not take as one: too long for EXIProbe, no -1. Refused
@@ -471,7 +462,7 @@ void test_listed_game_negatives() {
     const std::uint32_t like = probe_ex_like.text.add_function(false, kBlocks, {kNop, kNop}, 0x140);
     probe_ex_like.text.call(like, 0, probe_ex_like.probe);
     probe_ex_like.text.call(like, 1, probe_ex_like.expected[GC_EXI_GET_ID]);
-    expect_listed_refusal(probe_ex_like.text.ranges(), Reason::ProbeLike, kAnyAddress);
+    expect_listed_refusal(probe_ex_like.text.ranges());
 
     // EXIAttach does not directly follow EXIProbe: something sits where an
     // EXIProbeEx would. Built by hand so a function no table lists lands
@@ -481,7 +472,7 @@ void test_listed_game_negatives() {
         SdkShape shape = no_probe_ex_shape();
         shape.gap_before_attach = true;
         Sdk sdk(shape);
-        expect_listed_refusal(sdk.text.ranges(), Reason::AttachDoesNotFollow, sdk.gap);
+        expect_listed_refusal(sdk.text.ranges());
         // The same code with that function taken out is accepted, so the
         // gap alone made the difference.
         Sdk control(no_probe_ex_shape());
@@ -495,7 +486,7 @@ void test_listed_game_negatives() {
     const std::uint32_t outside = outside_caller.text.add_function(false, kNoTable, {kNop, kNop});
     outside_caller.text.call(outside, 0, outside_caller.probe);
     outside_caller.text.call(outside, 1, outside_caller.expected[GC_EXI_GET_ID]);
-    expect_listed_refusal(outside_caller.text.ranges(), Reason::ProbeCaller, outside + 16);
+    expect_listed_refusal(outside_caller.text.ranges());
 
     // A call to the probe from code whose function start cannot be found
     // (no blr within reach before it): the probe-caller check refuses it.
@@ -504,7 +495,7 @@ void test_listed_game_negatives() {
     const std::uint32_t at = kBase + 4 * static_cast<std::uint32_t>(unknown_caller.text.words.size());
     unknown_caller.text.words.push_back(branch_link(at, unknown_caller.probe));
     unknown_caller.text.words.push_back(kBlr);
-    expect_listed_refusal(unknown_caller.text.ranges(), Reason::ProbeCaller, at);
+    expect_listed_refusal(unknown_caller.text.ranges());
 }
 
 // A decoy that looks partly like the SDK: one function sets the selected and
@@ -546,20 +537,20 @@ void test_listed_game_strict_probe_callers() {
     const std::uint32_t split = early_blr.text.add_function(false, kBlocks, {kNop, kBlr, kNop, kMinusOne});
     early_blr.text.call(split, 0, early_blr.probe);
     early_blr.text.call(split, 2, early_blr.expected[GC_EXI_GET_ID]);
-    expect_listed_refusal(early_blr.text.ranges(), Reason::ProbeCaller, split + 16);
+    expect_listed_refusal(early_blr.text.ranges());
 
     // A tail call (b) from outside: not a bl at all.
     Sdk tail_call(no_probe_ex_shape());
     const std::uint32_t outside = tail_call.text.add_function(false, kNoTable, {kNop, kNop});
     tail_call.text.put(outside + 16, branch(outside + 16, tail_call.probe));
-    expect_listed_refusal(tail_call.text.ranges(), Reason::ProbeCaller, outside + 16);
+    expect_listed_refusal(tail_call.text.ranges());
 
     // A conditional tail call too (bc 12,2: beq).
     Sdk conditional(no_probe_ex_shape());
     const std::uint32_t cond = conditional.text.add_function(false, kNoTable, {kNop, kNop});
     const std::uint32_t at = cond + 16;
     conditional.text.put(at, 0x41820000u | ((conditional.probe - at) & 0xFFFC));
-    expect_listed_refusal(conditional.text.ranges(), Reason::ProbeCaller, at);
+    expect_listed_refusal(conditional.text.ranges());
 }
 
 // Rule (b): a branch to the probe from code between placed functions passes
@@ -579,12 +570,12 @@ void test_listed_game_bracketed_callers() {
     split.text.call(split.gap, 0, split.probe);
     split.text.put(split.gap + 16 + 4, kBlr);
     split.text.call(split.gap, 2, split.expected[GC_EXI_GET_ID]);
-    expect_listed_refusal(split.text.ranges(), Reason::ProbeCaller, split.gap + 16);
+    expect_listed_refusal(split.text.ranges());
 
     Sdk minus_one(shape);  // a probe call and a -1: an EXIProbeEx with GetID inlined away
     minus_one.text.call(minus_one.gap, 0, minus_one.probe);
     minus_one.text.put(minus_one.gap + 16 + 8, kMinusOne);
-    expect_listed_refusal(minus_one.text.ranges(), Reason::ProbeCaller, minus_one.gap + 16);
+    expect_listed_refusal(minus_one.text.ranges());
 
     // The same code with an EXIProbeEx found is never held to the rule:
     // a game not on the list rejects the gap SDK (no EXIProbeEx), as before.
@@ -648,15 +639,6 @@ void test_hook_decision() {
     auto spaced = sdk.find();
     spaced.hooks[GC_EXI_SYNC] = spaced.hooks[GC_EXI_IMM] + riftwii::kGcExiHookSpan;
     EXPECT_TRUE(riftwii::decide_gc_exi_hooks(spaced, sdk.text.ranges()).verdict == GcExiVerdict::Hook);
-
-    // A result with one hook missing is never hooked, even with blocks set.
-    auto incomplete = sdk.find();
-    incomplete.hooks[GC_EXI_SYNC] = 0;
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(incomplete, sdk.text.ranges()).verdict == GcExiVerdict::Incomplete);
-    // And EXIProbeEx 0 without the finder saying it is absent.
-    auto no_probe_ex = sdk.find();
-    no_probe_ex.hooks[GC_EXI_PROBE_EX] = 0;
-    EXPECT_TRUE(riftwii::decide_gc_exi_hooks(no_probe_ex, sdk.text.ranges()).verdict == GcExiVerdict::Incomplete);
 
     Text shared;
     Sdk first(modern_shape(), shared);

@@ -274,6 +274,7 @@ bool parse_brlyt(const std::uint8_t* data, std::size_t size, Layout& out, std::s
     std::size_t pos = be16(data + 0xC);
     int last = -1;                // the pane read last: a pas1 opens its children
     std::vector<int> parents;     // the open pas1s
+    std::vector<std::string> font_names;  // Validate the combined limit across font lists.
     std::size_t group_entries = 0;  // pane names in all grp1s so far
     while (pos + 8 <= size) {
         const std::uint8_t* s = data + pos;
@@ -288,13 +289,12 @@ bool parse_brlyt(const std::uint8_t* data, std::size_t size, Layout& out, std::s
                 error = "lyt1 too short";
                 return false;
             }
-            lyt.centered = s[8] != 0;
             lyt.width = bef(s + 0xC);
             lyt.height = bef(s + 0x10);
         } else if (magic == "txl1") {
             if (!name_list(s, len, lyt.textures, error)) return false;
         } else if (magic == "fnl1") {
-            if (!name_list(s, len, lyt.fonts, error)) return false;
+            if (!name_list(s, len, font_names, error)) return false;
         } else if (magic == "mat1") {
             if (len < 12) {
                 error = "mat1 too short";

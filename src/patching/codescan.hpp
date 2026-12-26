@@ -45,22 +45,12 @@ inline bool lr_saved_before_frame(const std::uint8_t* bytes, std::size_t start) 
 }
 inline bool is_call(std::uint32_t insn) { return opcode(insn) == 18 && (insn & 3u) == 1u; }    // bl
 
-// Whether `insn` writes register `reg`, for the common integer instructions.
 bool writes_register(std::uint32_t insn, std::uint32_t reg);
 
-// Where a framed function that starts at word `start` ends, before word
-// `next` (the next `stwu r1`): after its last `blr` or tail call that follows
-// the frame's undoing, else after its first `blr`, else at `next`.
 std::size_t function_end(const std::uint8_t* bytes, std::size_t start, std::size_t next);
 
-// Whether the word at `k` (before word `end`) restores a register in an
-// epilogue: a load off r1 followed, through nothing but more such loads and
-// `mtlr`, by the frame's undoing and then a return or tail call.
 bool epilogue_restore(const std::uint8_t* bytes, std::size_t k, std::size_t end);
 
-// Whether the call at word `k` ends an error path: only the return value set
-// (`li`, `mr`, `nop`) before the function leaves. The code a branch around
-// it reaches never runs its call, so the call clobbers nothing there.
 bool call_then_returns(const std::uint8_t* bytes, std::size_t k, std::size_t end);
 
 // Calls `visit(range, start, end)` (word indexes) for each framed function
@@ -90,7 +80,7 @@ void each_framed_function(const std::vector<CodeRange>& text, std::size_t max_wo
 // `addi` from it) and, for each argument register the finder follows, the
 // registers holding its value (it and its `mr` copies). Read a word's
 // registers as it finds them, then step() past it:
-//   RegTrack t(text, range, start, end, RegTrack::kArguments | RegTrack::kAddresses);
+//   RegTrack t(text, range, end, RegTrack::kArguments | RegTrack::kAddresses);
 //   t.follow(4);
 //   for (k = start; k < end; ++k) { ... t.copies(4), t.address(a) ...; t.step(k); }
 // A register written loses what it held; a call clobbers r0 and r3-r12
@@ -104,10 +94,10 @@ public:
 
     // A function in `range` of the game's code `text` (a call's target is
     // looked up across all of it).
-    RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, std::size_t start, std::size_t end,
+    RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, std::size_t end,
              unsigned what);
     // `bytes` holding `words` words (a call's target is looked up within them).
-    RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t start, std::size_t end, unsigned what);
+    RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t end, unsigned what);
 
     // From here on, follow what `reg` holds now (an argument, a loaded slot).
     void follow(unsigned reg);

@@ -398,7 +398,7 @@ bool Fat32Volume::chain(std::uint32_t first_cluster, std::vector<Fragment>& out,
 }
 
 bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
-                                 const std::function<bool(const Fat32Entry&, bool& stop)>& visit,
+                                 const std::function<void(const Fat32Entry&)>& visit,
                                  std::string& error) const {
     // One read per cluster rather than per sector, but the first cluster's
     // head on its own (kDirHeadBlocks): a game's folder holds a file or two,
@@ -499,12 +499,7 @@ bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
                 entry.write_date = le16(e + 0x18);
                 entry.size = entry.is_directory ? 0 : le32(e + 0x1C);
                 if (entry.short_name == "." || entry.short_name == "..") continue;
-                bool stop = false;
-                if (!visit(entry, stop)) return false;
-                if (stop) {
-                    error.clear();
-                    return true;
-                }
+                visit(entry);
             }
         }
         std::uint32_t next = 0;
@@ -556,10 +551,7 @@ bool Fat32Volume::directory_entries(std::uint32_t directory_cluster, const std::
     std::vector<Fat32Entry> entries;
     if (!walk_directory(
             directory_cluster,
-            [&](const Fat32Entry& e, bool&) {
-                entries.push_back(e);
-                return true;
-            },
+            [&](const Fat32Entry& entry) { entries.push_back(entry); },
             error)) {
         return false;
     }

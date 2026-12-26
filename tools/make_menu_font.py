@@ -15,11 +15,11 @@ rounds it. No part of this font goes in the DOL.
              ones), and half-width kana;
            - every other character in the files given with --text (the
              Japanese translation, GameTDB's Japanese game names).
-  round  every outline point of the simple glyphs moved to a multiple of 8
-         font units (1000 to the em: 0.2 px at 24 px), the advance widths
-         kept and the bounds recomputed. It looks the same at 18 to 60 px
-         and packs about a third smaller. Not 16 units: the letter spacing
-         shifts at 24 px. `cut` rounds too.
+The cut rounds each simple glyph outline point to a multiple of 8
+font units (1000 to the em: 0.2 px at 24 px), the advance widths
+kept and the bounds recomputed. It looks the same at 18 to 60 px
+and packs about a third smaller. Not 16 units: the letter spacing
+shifts at 24 px.
 The default subset includes the sources, translations and the extra Japanese
 title characters retained in tools/japanese_title_chars.txt. Use --text for
 additional GameTDB titles. The whole file ships beside boot.dol as font.ttf
@@ -222,15 +222,6 @@ def cut(args):
     print("%d characters kept, rounded to %d units, written to %s" % (len(unicodes), GRID, args.out))
 
 
-def round_only(args):
-    from fontTools.ttLib import TTFont
-
-    font = TTFont(args.font, recalcTimestamp=False)
-    count = round_outlines(font)
-    font.save(args.out)
-    print("%d glyphs rounded to %d units, written to %s" % (count, GRID, args.out))
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     steps = ap.add_subparsers(dest="step", required=True)
@@ -238,11 +229,8 @@ def main():
     cut_step.add_argument("font")
     cut_step.add_argument("out")
     cut_step.add_argument("--text", action="append", default=[], help="a UTF-8 file whose characters are kept")
-    round_step = steps.add_parser("round", help="rounds a font's outlines")
-    round_step.add_argument("font")
-    round_step.add_argument("out")
     args = ap.parse_args()
-    {"cut": cut, "round": round_only}[args.step](args)
+    cut(args)
 
 
 if __name__ == "__main__":
