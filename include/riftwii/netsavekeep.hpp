@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <vector>
@@ -29,7 +30,12 @@ bool netplay_ask_read(const std::string& text, std::uint64_t& title_id);
 
 // "/title/<type>/<id>", the part of a save folder under its root that
 // title_id's save is in.
-std::string save_title_dir(std::uint64_t title_id);
+inline std::string save_title_dir(std::uint64_t title_id) {
+    char path[40];
+    std::snprintf(path, sizeof(path), "/title/%08x/%08x", static_cast<unsigned>(title_id >> 32),
+                  static_cast<unsigned>(title_id & 0xFFFFFFFFu));
+    return path;
+}
 
 // A backup of a save: a data.before-<YYYYMMDD-HHMMSS>-<n> folder beside
 // its data folder.

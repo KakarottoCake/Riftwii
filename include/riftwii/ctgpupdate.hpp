@@ -25,6 +25,14 @@
 // is the *uncompressed* file; the pack stores its files with Yaz0 (below).
 namespace riftwii {
 
+// A package version as CTGP-R shows it: 0x01031193 is "1.03.1193".
+inline std::string ctgp_version_text(std::uint32_t version) {
+    char text[16];
+    std::snprintf(text, sizeof text, "%x.%02x.%04x", unsigned(version >> 24), unsigned((version >> 16) & 0xFF),
+                  unsigned(version & 0xFFFF));
+    return text;
+}
+
 // Files in the pack and on the game disc are both stored with Nintendo's
 // Yaz0: a 16-byte header ("Yaz0", the uncompressed size big-endian, eight
 // zero bytes), then a flag byte for each eight items, most significant bit

@@ -53,6 +53,16 @@ u32 __SYS_UnlockSramEx(u32 write);
 u32 __SYS_SyncSram(void);
 }
 
+namespace riftwii::wii {
+const char* ReadArgv0() {
+    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
+        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
+        return __system_argv->argv[0];
+    }
+    return nullptr;
+}
+}  // namespace riftwii::wii
+
 namespace riftwii::wii::plugin {
 namespace {
 
@@ -317,12 +327,6 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
-// libogc passes the size given here straight through (only net_bind fixes
-// it), and Dolphin doesn't check, so this only failed on real consoles.
-constexpr socklen_t kIosAddressSize = 8;
-
 static PluginPortClaims port_claims;
 // The home network's broadcast address, looked up at a room's first
 // announcement and forgotten when a socket opens: the next room may be on
@@ -677,14 +681,6 @@ void Say(std::string& why, const char* format, ...) {
     why = text;
 }
 
-std::string ReadArgv0() {
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
-        return __system_argv->argv[0];
-    }
-    return "";
-}
-
 // Another version's file of `name` in `directory` ("" when none): an
 // old plugin from before an update, which is never loaded.
 std::string OtherVersionFile(const std::string& directory, const char* name) {
@@ -862,7 +858,8 @@ std::string Directory() {
         if (directory.back() != '/') directory += '/';
         return directory;
     }
-    return plugin_directory_for(ReadArgv0());
+    const char* path = ReadArgv0();
+    return plugin_directory_for(path ? path : "");
 }
 
 const rwp_plugin* Use(const char* name, std::string* message) {

@@ -13,10 +13,13 @@
 #include <memory>
 
 #include "log.hpp"
+#include "textfile.hpp"
 #include "otpkey.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/wadfile.hpp"
 
 namespace riftwii::wii {
@@ -59,13 +62,6 @@ bool exists(const std::string& path) {
     return stat(path.c_str(), &info) == 0;
 }
 
-void make_folders(const std::string& path) {
-    for (std::size_t at = path.find('/', 4); at != std::string::npos; at = path.find('/', at + 1)) {
-        mkdir(path.substr(0, at).c_str(), 0777);
-    }
-    mkdir(path.c_str(), 0777);
-}
-
 // These are private staging/content folders, never the title's data folder.
 // Do not recurse into any unexpected subfolder.
 void clear_content_folder(const std::string& folder) {
@@ -81,10 +77,7 @@ void clear_content_folder(const std::string& folder) {
 }
 
 bool write_file(const std::string& path, const std::vector<std::uint8_t>& bytes, std::string& error) {
-    FILE* file = std::fopen(path.c_str(), "wb");
-    const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    const bool closed = file && std::fclose(file) == 0;
-    if (!written || !closed) {
+    if (!WriteWholeFile(path, bytes.data(), bytes.size())) {
         error = "the SD card could not save " + path + " (is it full or locked?)";
         std::remove(path.c_str());
         return false;
@@ -245,9 +238,7 @@ bool install_wad(const std::string& path, const std::string& folder,
     error.clear();
     // Only a checked, plain SD folder can be a NAND destination. Never let
     // a configured path write outside the card or into the console's NAND.
-    if (folder.compare(0, 4, "sd:/") != 0 || folder.size() <= 4 ||
-        folder.find("..") != std::string::npos || folder.find_first_of("\\", 4) != std::string::npos ||
-        folder.find(':', 3) != std::string::npos) {
+    if (!plain_sd_nand_folder(folder)) {
         error = "the emulated NAND must be a folder on the SD card";
         return false;
     }
@@ -265,10 +256,7 @@ bool install_wad(const std::string& path, const std::string& folder,
         clear_wad_key(title_key, sizeof title_key);
         return false;
     }
-    char relative[64];
-    std::snprintf(relative, sizeof relative, "/title/%08x/%08x", static_cast<unsigned>(metadata.tmd.title_id >> 32),
-                  static_cast<unsigned>(metadata.tmd.title_id));
-    const std::string title_dir = folder + relative;
+    const std::string title_dir = folder + save_title_dir(metadata.tmd.title_id);
     const std::string stage = title_dir + "/.riftwii-stage";
     const std::string stage_content = stage + "/content";
     const bool new_title = !exists(title_dir + "/content");

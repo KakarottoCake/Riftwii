@@ -83,48 +83,35 @@ bool lz77_nand(const std::uint8_t* data, std::size_t size, std::vector<std::uint
         error = "there is not enough memory to unpack it (" + std::to_string(want) + " bytes)";
         return false;
     }
+    const auto available = [&](std::size_t bytes) {
+        if (at <= size && bytes <= size - at) return true;
+        error = "the compressed data ends early";
+        return false;
+    };
     while (unpacked.size() < want) {
-        if (at >= size) {
-            error = "the compressed data ends early";
-            return false;
-        }
+        if (!available(1)) return false;
         const std::uint8_t flags = data[at++];
         for (int bit = 7; bit >= 0 && unpacked.size() < want; --bit) {
             if ((flags & (1u << bit)) == 0) {
-                if (at >= size) {
-                    error = "the compressed data ends early";
-                    return false;
-                }
+                if (!available(1)) return false;
                 unpacked.push_back(data[at++]);
                 continue;
             }
             std::size_t length = 0, distance = 0;
             if (type == 0x10) {
-                if (at + 1 >= size) {
-                    error = "the compressed data ends early";
-                    return false;
-                }
+                if (!available(2)) return false;
                 length = 3 + (data[at] >> 4);
                 distance = (((static_cast<std::size_t>(data[at]) & 0x0F) << 8) | data[at + 1]) + 1;
                 at += 2;
             } else {
-                if (at + 1 >= size) {
-                    error = "the compressed data ends early";
-                    return false;
-                }
+                if (!available(2)) return false;
                 const std::uint8_t first = data[at];
                 const std::uint8_t second = data[at + 1];
                 if (first < 0x20) {
-                    if (at + 2 >= size) {
-                        error = "the compressed data ends early";
-                        return false;
-                    }
+                    if (!available(3)) return false;
                     const std::uint8_t third = data[at + 2];
                     if (first >= 0x10) {
-                        if (at + 3 >= size) {
-                            error = "the compressed data ends early";
-                            return false;
-                        }
+                        if (!available(4)) return false;
                         distance = (((static_cast<std::size_t>(third) & 0x0F) << 8) | data[at + 3]) + 1;
                         length = ((static_cast<std::size_t>(second) << 4) |
                                   ((static_cast<std::size_t>(first) & 0x0F) << 12) |

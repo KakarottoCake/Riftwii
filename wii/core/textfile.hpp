@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -28,11 +29,24 @@ bool ReadTextFile(const std::string& path, std::string& out, std::size_t cap = k
 bool ReadWholeFile(const std::string& path, std::string& out);
 bool ReadWholeFile(const std::string& path, std::vector<std::uint8_t>& out);
 
+// For callers that report which step failed.
+enum class FileResult { Ok, OpenFailed, WriteFailed, RenameFailed };
+// Inline, so that a plugin can write files without the rest of textfile.cpp.
+inline FileResult WriteFileResult(const std::string& path, const void* data, std::size_t size) {
+    FILE* file = std::fopen(path.c_str(), "wb");
+    if (!file) return FileResult::OpenFailed;
+    const std::size_t written = size == 0 ? 0 : std::fwrite(data, 1, size, file);
+    const bool closed = std::fclose(file) == 0;
+    return written == size && closed ? FileResult::Ok : FileResult::WriteFailed;
+}
+
 // `size` bytes written to `path` in place of what it held. True only when
 // the file opened, every byte was written and it closed cleanly. A power cut
 // or a full card halfway leaves the file cut short: for caches, logs and
 // files RiftWii can make again. A player's own file uses ReplaceWholeFile.
-bool WriteWholeFile(const std::string& path, const void* data, std::size_t size);
+inline bool WriteWholeFile(const std::string& path, const void* data, std::size_t size) {
+    return WriteFileResult(path, data, size) == FileResult::Ok;
+}
 
 // `size` bytes saved as `path` without ever leaving it half-written. They go
 // to `path.part` first; once that is whole, the old file steps aside as
@@ -44,8 +58,6 @@ bool WriteWholeFile(const std::string& path, const void* data, std::size_t size)
 // by an earlier cut-off save stays until this save has succeeded.
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size);
 
-// For callers that report which step failed.
-enum class FileResult { Ok, OpenFailed, WriteFailed, RenameFailed };
 FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size);
 
 // ReplaceWholeFile, told whether the caller's contents came from `path.bak`

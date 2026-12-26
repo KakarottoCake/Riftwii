@@ -15,6 +15,7 @@
 #include <tuple>
 
 #include "riftwii/gccard.hpp"
+#include "riftwii/makefolders.hpp"
 
 namespace riftwii {
 
@@ -49,18 +50,6 @@ long long file_length(const std::string& path) {
     struct stat st;
     if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return -1;
     return static_cast<long long>(st.st_size);
-}
-
-// Makes `folder` and every folder above it after the device ("sd:/").
-void make_folders(const std::string& folder) {
-    const std::size_t device = folder.find(":/");
-    std::size_t at = device == std::string::npos ? 1 : device + 2;
-    while (at <= folder.size()) {
-        const std::size_t slash = folder.find('/', at);
-        const std::size_t end = slash == std::string::npos ? folder.size() : slash;
-        mkdir(folder.substr(0, end).c_str(), 0777);
-        at = end + 1;
-    }
 }
 
 }  // namespace

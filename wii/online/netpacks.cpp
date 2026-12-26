@@ -28,6 +28,7 @@
 #include "riftwii/patch.hpp"
 #include "riftwii/riifs_sync.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/makefolders.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -91,19 +92,7 @@ public:
         closedir(d);
         return true;
     }
-    bool make_dirs(const std::string& dir) override {
-        std::string::size_type pos = dir.find(":/");
-        if (pos == std::string::npos) return false;
-        pos += 2;
-        for (;;) {
-            pos = dir.find('/', pos);
-            const std::string part = pos == std::string::npos ? dir : dir.substr(0, pos);
-            struct stat st;
-            if (stat(part.c_str(), &st) != 0 && mkdir(part.c_str(), 0777) != 0) return false;
-            if (pos == std::string::npos) return true;
-            ++pos;
-        }
-    }
+    bool make_dirs(const std::string& dir) override { return make_folders(dir); }
     bool begin_file(const std::string& path) override {
         // A file replaced gives its space back: counted again when asked.
         struct stat st;
@@ -594,33 +583,19 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
         Plan plan;
         if (!plan_package(package, disc, allowed, plan, error)) return false;
         std::vector<riifs::SyncItem>& list = items[root];
-        for (const FilePatch& f : plan.files) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            list.push_back(item);
+        for (const FilePatch& file : plan.files) {
+            if (!file.external.empty()) list.push_back({file.external, false, true, {}});
         }
-        for (const FolderPatch& f : plan.folders) {
-            if (f.external.empty()) continue;
-            riifs::SyncItem item;
-            item.path = f.external;
-            item.folder = true;
-            item.recursive = f.recursive;
-            list.push_back(item);
+        for (const FolderPatch& folder : plan.folders) {
+            if (!folder.external.empty()) list.push_back({folder.external, true, folder.recursive, {}});
         }
-        for (const MemoryPatch& m : plan.memory) {
-            if (m.valuefile.empty()) continue;
-            riifs::SyncItem item;
-            item.path = m.valuefile;
-            list.push_back(item);
+        for (const MemoryPatch& patch : plan.memory) {
+            if (!patch.valuefile.empty()) list.push_back({patch.valuefile, false, true, {}});
         }
-        for (const SavegamePatch& s : plan.savegames) {
+        for (const SavegamePatch& save : plan.savegames) {
             // Copied from the PC once, when the card has no save yet.
-            keep[root].push_back(s.external);
-            riifs::SyncItem item;
-            item.path = s.external;
-            item.folder = true;
-            list.push_back(item);
+            keep[root].push_back(save.external);
+            list.push_back({save.external, true, true, {}});
         }
     }
     if (!controls.root.empty()) signature += "\ncontrols\t" + controls.root + controls.layout;

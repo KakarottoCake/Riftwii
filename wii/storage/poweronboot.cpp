@@ -18,6 +18,7 @@
 #include "nandchannels.hpp"
 #include "nandpermissions.hpp"
 #include "nanduse.hpp"
+#include "textfile.hpp"
 #include "online.hpp"
 #include "riftwii/priiloaderboot.hpp"
 
@@ -147,14 +148,6 @@ CardRead read_card(const char* path, Bytes& out) {
     return read == out.size ? CardRead::Read : CardRead::Failed;
 }
 
-bool write_card(const char* path, const u8* data, std::size_t size) {
-    FILE* file = std::fopen(path, "wb");
-    if (file == nullptr) return false;
-    const bool wrote = size == 0 || std::fwrite(data, 1, size, file) == size;
-    const bool closed = std::fclose(file) == 0;
-    return wrote && closed;
-}
-
 bool card_file_exists(const char* path) {
     struct stat st;
     return stat(path, &st) == 0;
@@ -216,7 +209,7 @@ bool remove_backup() {
 
 bool mark_unfinished() {
     static const char kLine[] = "A change to Priiloader's files is under way.\n";
-    return write_card(kUnfinishedMark, reinterpret_cast<const u8*>(kLine), sizeof kLine - 1);
+    return WriteWholeFile(kUnfinishedMark, reinterpret_cast<const u8*>(kLine), sizeof kLine - 1);
 }
 
 // Keeps what Priiloader starts now on the card: its program and that
@@ -230,18 +223,18 @@ bool save_backup(int choice, const Bytes& program, bool has_program) {
         std::remove(kBackupProgram);
         std::remove(kBackupInfo);
     } else {
-        if (!write_card(kBackupProgram, program.data.get(), program.size)) return false;
+        if (!WriteWholeFile(kBackupProgram, program.data.get(), program.size)) return false;
         Bytes info;
         const s32 info_read = read_nand(kPriiloaderProgramInfoPath, info);
         if (info_read == kNandNoSuchFile) {
             std::remove(kBackupInfo);
-        } else if (info_read < 0 || !write_card(kBackupInfo, info.data.get(), info.size)) {
+        } else if (info_read < 0 || !WriteWholeFile(kBackupInfo, info.data.get(), info.size)) {
             return false;
         }
     }
     char line[16];
     const int length = std::snprintf(line, sizeof line, "%d\n", choice);
-    return write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
+    return WriteWholeFile(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
 }
 
 // Priiloader still holds RiftWii's program but was set to start something
@@ -261,7 +254,7 @@ bool save_backup_choice(int choice) {
     }
     char line[16];
     const int length = std::snprintf(line, sizeof line, "%d\n", choice);
-    if (!write_card(kBackupChoiceNew, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) {
+    if (!WriteWholeFile(kBackupChoiceNew, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) {
         std::remove(kBackupChoiceNew);
         return false;
     }
@@ -286,14 +279,6 @@ PowerOnError read_error(s32 result) {
     if (result == kNoMemory) return PowerOnError::OutOfMemory;
     return PowerOnError::ReadFailed;
 }
-
-// The NAND, opened for this file's whole job and closed after it.
-struct NandUse {
-    s32 opened = NandOpen();
-    ~NandUse() {
-        if (opened >= 0) NandClose();
-    }
-};
 
 // What Priiloader starts now, read with the NAND open.
 struct PriiloaderNow {

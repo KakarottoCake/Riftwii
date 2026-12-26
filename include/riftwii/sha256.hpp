@@ -5,10 +5,22 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace riftwii {
 
 using Sha256Digest = std::array<std::uint8_t, 32>;
+
+inline std::string digest_hex(const std::uint8_t* digest, std::size_t length) {
+    constexpr char hex[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(length * 2);
+    for (std::size_t index = 0; index < length; ++index) {
+        result += hex[digest[index] >> 4];
+        result += hex[digest[index] & 15];
+    }
+    return result;
+}
 
 // SHA-256 (FIPS 180-4), written from the standard: catches a plugin file
 // that was cut short or damaged on the card before any of it runs. No

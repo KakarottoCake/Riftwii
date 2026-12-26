@@ -73,14 +73,8 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
     }
 
     // 1. The functions: from the game as loaded. Either one is enough.
-    std::vector<CodeRange> text, all;
-    for (std::size_t i = 0; i < kDolSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (!s.used()) continue;
-        const CodeRange r{s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size};
-        all.push_back(r);
-        if (i < kDolTextSections) text.push_back(r);
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
+    const auto all = loaded_ranges(dol, DolRanges::All);
     std::string crash_why, bca_why;
     if (!record_crashes) {
         out.function = 0;  // the BCA read only

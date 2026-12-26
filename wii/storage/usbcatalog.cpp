@@ -272,25 +272,12 @@ bool picked_write(sec_t sector, sec_t count, const void* in) {
     }
     return true;
 }
-// As for libogc's driver (usb_read_sectors): a failed read finds the drive
-// again once, under its new device id after a USB device change (a USB
-// LAN adapter starting), and is tried again.
-bool picked_read(sec_t sector, sec_t count, void* out) {
-    if (picked_read_once(sector, count, out)) return true;
-    const bool back = reopen_picked();
-    logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
-         back ? "was opened again (a USB device change, such as a network adapter starting?)" : "is gone");
-    return back && picked_read_once(sector, count, out);
-}
 bool picked_yes() { return g_picked.open; }
 bool picked_shutdown() {
     if (g_picked.open) USBStorage_Close(&g_picked.handle);
     g_picked.open = false;
     return true;
 }
-const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | FEATURE_MEDIUM_CANWRITE | FEATURE_WII_USB,
-                                  picked_yes, picked_yes, picked_read, picked_write, picked_yes, picked_shutdown};
-
 // libogc's storage driver takes a USB device change reported by IOS as
 // the drive's removal and fails every read from then on: bringing up the
 // network of a USB LAN adapter does that on IOS 58. isInserted() finds
@@ -298,13 +285,18 @@ const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | 
 // that once and is tried again.
 bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
     UsbLocked locked;
-    if (g_picked.open) return picked_read(sector, count, out);
-    if (__io_usbstorage.readSectors(sector, count, out)) return true;
-    const bool back = __io_usbstorage.isInserted();
+    // Reopening can clear g_picked.open. Retry with the reader we started with.
+    const bool picked = g_picked.open;
+    const auto read = picked ? picked_read_once : __io_usbstorage.readSectors;
+    if (read(sector, count, out)) return true;
+    const bool back = picked ? reopen_picked() : __io_usbstorage.isInserted();
     logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
          back ? "was opened again (a USB device change, such as a network adapter starting?)" : "is gone");
-    return back && __io_usbstorage.readSectors(sector, count, out);
+    return back && read(sector, count, out);
 }
+const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | FEATURE_MEDIUM_CANWRITE | FEATURE_WII_USB,
+                                  picked_yes, picked_yes, usb_read_sectors, picked_write, picked_yes, picked_shutdown};
+
 // libfat's usb: goes through the same retry.
 DISC_INTERFACE g_usb_io;
 
@@ -331,11 +323,6 @@ bool sd_read(std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
     return false;
 }
 const char* device_name(ImageDevice device) { return device == ImageDevice::Usb ? "USB" : "SD"; }
-bool extension(const std::string& name, const char* ext) {
-    const std::size_t n = std::strlen(ext); if (name.size() < n) return false;
-    for (std::size_t i=0;i<n;++i) if (std::tolower(static_cast<unsigned char>(name[name.size()-n+i])) != ext[i]) return false;
-    return true;
-}
 // On IOS 58 libogc lists every USB device that is not HID under the
 // mass-storage class, a USB LAN adapter too (once IOS has seen it, so not
 // always on the first start). Such an entry is asked for its interfaces as
@@ -491,25 +478,25 @@ PickDriveResult pick_drive(const usb_device_entry* devices, u8 listed, UsbScanDi
                 diagnosis.readable_media();
                 const u8* b = g_picked.bounce;
                 hash = usb_sector0_hash(b, bytes);
+                const u8 unit = static_cast<u8>(lun);
+                const BlockReader read = [&h, unit](std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
+                    while (count > 0) {
+                        const u32 n = std::min<u32>(count, kPickedBounce / 512);
+                        if (sector > 0xFFFFFFFFull ||
+                            USBStorage_Read(&h, unit, static_cast<u32>(sector), static_cast<u16>(n), g_picked.bounce) < 0)
+                            return false;
+                        std::memcpy(out, g_picked.bounce, n * 512);
+                        out += n * 512;
+                        sector += n;
+                        count -= n;
+                    }
+                    return true;
+                };
                 if (bytes == 512 && b[510] == 0x55 && b[511] == 0xAA) {
                     ok = true;
                     what = "a partition table or a FAT32/NTFS volume";
                     // Whether its volume holds a game folder, read through
                     // this drive's own handle.
-                    const u8 l = static_cast<u8>(lun);
-                    const BlockReader read = [&h, l](std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
-                        while (count > 0) {
-                            const u32 n = std::min<u32>(count, kPickedBounce / 512);
-                            if (sector > 0xFFFFFFFFull ||
-                                USBStorage_Read(&h, l, static_cast<u32>(sector), static_cast<u16>(n), g_picked.bounce) < 0)
-                                return false;
-                            std::memcpy(out, g_picked.bounce, n * 512);
-                            out += n * 512;
-                            sector += n;
-                            count -= n;
-                        }
-                        return true;
-                    };
                     std::unique_ptr<ImageVolume> volume;
                     std::string why;
                     if (mount_image_volume(read, volume, why, wanted)) {
@@ -530,20 +517,6 @@ PickDriveResult pick_drive(const usb_device_entry* devices, u8 listed, UsbScanDi
                 } else if (bytes == 512 && classify_drive_block0(b) == DriveBlock0::WiiU) {
                     // Encrypted: a Wii U's own drive, or this Wii's WFS drive
                     // (Dragon Quest X's), which only this Wii's key opens.
-                    const u8 l = static_cast<u8>(lun);
-                    const BlockReader read = [&h, l](std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
-                        while (count > 0) {
-                            const u32 n = std::min<u32>(count, kPickedBounce / 512);
-                            if (sector > 0xFFFFFFFFull ||
-                                USBStorage_Read(&h, l, static_cast<u32>(sector), static_cast<u16>(n), g_picked.bounce) < 0)
-                                return false;
-                            std::memcpy(out, g_picked.bounce, n * 512);
-                            out += n * 512;
-                            sector += n;
-                            count -= n;
-                        }
-                        return true;
-                    };
                     char which[48];
                     std::snprintf(which, sizeof which, "drive %04x:%04x LUN %d", d.vid, d.pid, static_cast<int>(lun));
                     what = ProbeWfsDrive(read, sectors, which) ? "this Wii's WFS drive (Dragon Quest X's; its game is not read from here)"
@@ -659,6 +632,15 @@ bool open_usb_raw_disc(std::string& error) {
          static_cast<unsigned>(bytes));
     g_usb_disc_game = std::move(game);
     g_usb_raw_disc = true;
+    return true;
+}
+
+bool lock_volumes(std::vector<MountedImageVolume>& volumes) {
+    for (MountedImageVolume& item : volumes) {
+        auto* wrapped = new (std::nothrow) LockedVolume(std::move(item.volume));
+        if (!wrapped) return false;
+        item.volume.reset(wrapped);
+    }
     return true;
 }
 
@@ -849,15 +831,7 @@ bool ensure_usb(std::string& error) {
     // Every volume behind the lock, or none used: with no memory for a
     // wrapper, the drive counts as not mounted (an unlocked volume's caches
     // would be open to every thread).
-    bool wrapped_all = mounted;
-    for (MountedImageVolume& mounted_volume : g_usb_volumes) {
-        LockedVolume* wrapped = new (std::nothrow) LockedVolume(std::move(mounted_volume.volume));
-        if (!wrapped) {
-            wrapped_all = false;
-            break;
-        }
-        mounted_volume.volume.reset(wrapped);
-    }
+    const bool wrapped_all = lock_volumes(g_usb_volumes);
     if (mounted && !wrapped_all) {
         error = "no memory to share the USB drive between threads";
         unmount_usb_games();
@@ -910,12 +884,9 @@ bool ensure_usb(std::string& error) {
         if (block_read && classify_drive_block0(block0) == DriveBlock0::WiiU) {
             if (ProbeWfsDrive(&usb_read, 0, "the USB drive")) {
                 logf("USB: the drive is this Wii's WFS drive (Dragon Quest X's); it holds no Wii game images\n");
-                g_usb_wiiu_drive = true;
-                error = kWiiUDriveError;
-                unmount_usb_games();
-                return false;
+            } else {
+                logf("USB: %s\n", kWiiUDriveError);
             }
-            logf("USB: %s\n", kWiiUDriveError);
             g_usb_wiiu_drive = true;
             error = kWiiUDriveError;
             unmount_usb_games();
@@ -963,16 +934,7 @@ bool make_image(const ImageVolume& volume, const std::string& prefix, const std:
     }
     return true;
 }
-// An RVZ game: its headers and what check_rvz says. The stub and fragment
-// list d2x needs are made at launch (prepare_rvz_launch).
-bool open_rvz_game(const ImageVolume& volume, const std::string& prefix, ImageGame& game, std::string& error) {
-    UsbImage image;
-    if (!add_piece(volume, prefix, game.path, image, error)) return false;
-    RvzHead head;
-    if (!read_rvz_head(*image.pieces[0].source, head, error)) return false;
-    DiscHeader header;
-    if (!parse_disc_header(head.disc_header.data(), head.disc_header.size(), header, error)) return false;
-    RvzVerdict verdict = check_rvz(head, image.pieces[0].file.entry.size);
+void set_rvz_details(ImageGame& game, const RvzHead& head, const DiscHeader& header, const RvzVerdict& verdict) {
     game.gamecube = head.disc_type == 1;
     game.id = header.game_id;
     game.title = header.title;
@@ -983,6 +945,19 @@ bool open_rvz_game(const ImageVolume& volume, const std::string& prefix, ImageGa
     game.rvz_disc_bytes = head.iso_size;
     game.rvz_chunk_bytes = head.chunk_size;
     game.checked = true;
+}
+
+// An RVZ game: its headers and what check_rvz says. The stub and fragment
+// list d2x needs are made at launch (prepare_rvz_launch).
+bool open_rvz_game(const ImageVolume& volume, const std::string& prefix, ImageGame& game, std::string& error) {
+    UsbImage image;
+    if (!add_piece(volume, prefix, game.path, image, error)) return false;
+    RvzHead head;
+    if (!read_rvz_head(*image.pieces[0].source, head, error)) return false;
+    DiscHeader header;
+    if (!parse_disc_header(head.disc_header.data(), head.disc_header.size(), header, error)) return false;
+    RvzVerdict verdict = check_rvz(head, image.pieces[0].file.entry.size);
+    set_rvz_details(game, head, header, verdict);
     logf("  %s\n", describe_rvz(head).c_str());
     for (const std::string& r : game.rvz_reasons) logf("  %s\n", r.c_str());
     return true;
@@ -2196,7 +2171,7 @@ std::vector<std::string> usb_file_names(const std::string& folder, const char* e
     const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
     if (!volume || !volume->list(image_volume_path(path), entries, error)) return out;
     for (const VolumeEntry& e : entries) {
-        if (!e.is_directory && !e.name.empty() && e.name[0] != '.' && extension(e.name, ext)) out.push_back(e.name);
+        if (!e.is_directory && !e.name.empty() && e.name[0] != '.' && has_extension(e.name, ext)) out.push_back(e.name);
     }
     std::sort(out.begin(), out.end());
     return out;
@@ -2282,16 +2257,9 @@ bool refresh_usb_file_views(std::string& error) {
     std::string refresh_error;
     const auto* preferred = g_usb_preferred_known ? &g_usb_preferred_lba : nullptr;
     bool refresh_ok = mount_image_volumes(&usb_read, refreshed, refresh_error, usb_wanted_folders(), nullptr, preferred);
-    if (refresh_ok) {
-        for (MountedImageVolume& item : refreshed) {
-            auto* wrapped = new (std::nothrow) LockedVolume(std::move(item.volume));
-            if (!wrapped) {
-                refresh_error = "There was not enough memory to refresh the USB drive's file views.";
-                refresh_ok = false;
-                break;
-            }
-            item.volume.reset(wrapped);
-        }
+    if (refresh_ok && !lock_volumes(refreshed)) {
+        refresh_error = "There was not enough memory to refresh the USB drive's file views.";
+        refresh_ok = false;
     }
     if (refresh_ok) {
         g_usb_volumes.swap(refreshed);
@@ -2582,13 +2550,8 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
     UsbLocked locked;
     out.clear();
     size = 0;
-    const ImageVolume* volume = find_image_volume(g_usb_volumes, usb_path);
-    if (!volume) {
-        error = "not on the USB drive";
-        return false;
-    }
     VolumeFile file;
-    if (!volume->lookup(image_volume_path(usb_path), file, error)) return false;
+    if (!usb_file_lookup(usb_path, file, error)) return false;
     if (file.entry.is_directory) {
         error = "it is a folder";
         return false;
@@ -2650,17 +2613,8 @@ bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::stri
     out.path = share_game.share.label() + "/" + share_game.path;
     out.format = UsbImageFormat::Rvz;
     out.share = std::make_shared<const netshare::Game>(share_game);
-    out.gamecube = head.disc_type == 1;
-    out.id = header.game_id;
-    out.title = header.title;
+    set_rvz_details(out, head, header, verdict);
     out.display = share_game.title.empty() ? header.title : share_game.title;
-    out.revision = header.version;
-    out.disc_number = header.disc_number;
-    out.rvz_support = verdict.support;
-    out.rvz_reasons = verdict.reasons;
-    out.rvz_disc_bytes = head.iso_size;
-    out.rvz_chunk_bytes = head.chunk_size;
-    out.checked = true;
     for (const std::string& r : out.rvz_reasons) logf("  %s\n", r.c_str());
     if (out.gamecube) {
         error = "GameCube games cannot be played from a network share yet.";
@@ -2947,13 +2901,11 @@ const std::vector<SlotInfo>& slot_infos() {
     if (done) return infos;
     done = true;
     logf("cIOS: reading the cIOS slots 200-255\n");
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         logf("cIOS check: the Wii's filesystem could not be opened.\n");
         return infos;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     NandPermissionSession permissions("cIOS check");
     for (int ios = 200; ios <= 255; ++ios) {
         SlotInfo info;
@@ -3198,7 +3150,7 @@ bool wait_for_usb_drive(int seconds) {
 // Without them, a Wii whose only d2x sits in an unusual slot was told its
 // image games could not boot. For the SD card's scan, only the extras
 // an SD game falls back to (bases 56-60) count.
-static std::vector<CiosSlotState> readiness_slots(bool sd_card) {
+static CiosReadiness slot_readiness(bool sd_card) {
     std::vector<CiosSlotState> slots = {{249, slot_has_ticket(249)}, {250, slot_has_ticket(250)},
                                         {251, slot_has_ticket(251)}};
     for (const D2xSlot& d2x : d2x_slots()) {
@@ -3208,7 +3160,7 @@ static std::vector<CiosSlotState> readiness_slots(bool sd_card) {
         // one without a launchable ticket.
         slots.push_back(CiosSlotState{d2x.slot, slot_has_ticket(d2x.slot)});
     }
-    return slots;
+    return cios_readiness(slots.data(), slots.size());
 }
 
 bool mount_usb_files(std::string& error) {
@@ -3260,8 +3212,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
         out.status = "USB DVD drive: " + g_usb_disc_game.id;
         logf("%s\n", out.status.c_str());
         if (!running_in_dolphin()) {
-            const std::vector<CiosSlotState> slots = readiness_slots(false);
-            out.cios = cios_readiness(slots.data(), slots.size());
+            out.cios = slot_readiness(false);
         }
         error.clear();
         return true;
@@ -3298,16 +3249,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     // Dolphin has no cIOS slots by design; warning there would be noise.
     if (!running_in_dolphin()) {
         logf("USB: checking cIOS slots\n");
-        // RVZ games and GameCube games launch through the SD card
-        // (image_cios_order; gclaunch passes uses_sd), so a drive holding
-        // only those counts only SD-capable extras. One WBFS or ISO Wii
-        // game can use any base.
-        bool every_game_reads_sd = !out.games.empty();
-        for (const ImageGame& game : out.games) {
-            if (!game.gamecube && game.format != UsbImageFormat::Rvz) every_game_reads_sd = false;
-        }
-        const std::vector<CiosSlotState> slots = readiness_slots(every_game_reads_sd);
-        out.cios = cios_readiness(slots.data(), slots.size());
+        check_saved_usb_cios(out);
         if (out.cios == CiosReadiness::Missing)
             logf("USB games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
@@ -3316,13 +3258,15 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
 
 void check_saved_usb_cios(ImageCatalog& catalog) {
     if (running_in_dolphin()) return;
-    // As scan_usb_games counts them.
+    // RVZ games and GameCube games launch through the SD card
+    // (image_cios_order; gclaunch passes uses_sd), so a drive holding
+    // only those counts only SD-capable extras. One WBFS or ISO Wii
+    // game can use any base.
     bool every_game_reads_sd = !catalog.games.empty();
     for (const ImageGame& game : catalog.games) {
         if (!game.gamecube && game.format != UsbImageFormat::Rvz) every_game_reads_sd = false;
     }
-    const std::vector<CiosSlotState> slots = readiness_slots(every_game_reads_sd);
-    catalog.cios = cios_readiness(slots.data(), slots.size());
+    catalog.cios = slot_readiness(every_game_reads_sd);
 }
 
 void prepare_saved_game(ImageGame& game) {
@@ -3407,8 +3351,7 @@ bool open_saved_sd_games(ImageCatalog& catalog, std::string& error) {
     if (!libogc_sd_inserted()) { error = "no SD card is inserted"; return false; }
     if (!mount_image_volume(&sd_read, g_sd_volume, error)) { error = "SD has no readable FAT32 or NTFS volume: " + error; return false; }
     if (!running_in_dolphin()) {
-        const std::vector<CiosSlotState> slots = readiness_slots(true);
-        catalog.cios = cios_readiness(slots.data(), slots.size());
+        catalog.cios = slot_readiness(true);
     }
     error.clear();
     return true;
@@ -3438,8 +3381,7 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     logf("%s\n", out.status.c_str());
     if (!running_in_dolphin()) {
         logf("SD: checking cIOS slots\n");
-        const std::vector<CiosSlotState> slots = readiness_slots(true);
-        out.cios = cios_readiness(slots.data(), slots.size());
+        out.cios = slot_readiness(true);
         if (out.cios == CiosReadiness::Missing)
             logf("SD games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
@@ -3511,15 +3453,22 @@ void log_release_heap(const std::string& before_reload) {
     if (!before_reload.empty()) logf("Heap across the reload: %s\n", before_reload.c_str());
     else if (!mem::HeapIntact(after)) logf("Heap across the reload: whole after releasing, broken by the reload itself: %s\n", after.c_str());
 }
+
+// A d2x USB request that never answered stays outstanding for the rest of
+// this run (ums::Stuck), and an IOS reload with it outstanding may hang.
+// A later launch in the same run (none after A on the failure screen,
+// which restarts RiftWii with fresh memory, but any other way back) fails
+// at once with the same reason instead of reloading.
+bool refuse_reload_while_stuck(std::string& error) {
+    if (!ums::Stuck()) return false;
+    logf("USB (d2x): an earlier d2x request never answered; not reloading IOS again this run\n");
+    error = d2x_usb_unreadable_error(kD2xStuckReason);
+    return true;
+}
 }  // namespace
 
 bool activate_disc_cios(int cios_slot, const char* log_path, std::string& error, const char* purpose) {
-    // As for USB and SD games (refuse_reload_while_stuck below).
-    if (ums::Stuck()) {
-        logf("USB (d2x): an earlier d2x request never answered; not reloading IOS again this run\n");
-        error = d2x_usb_unreadable_error(kD2xStuckReason);
-        return false;
-    }
+    if (refuse_reload_while_stuck(error)) return false;
     const int slots[] = {cios_slot ? cios_slot : 249, cios_slot ? 0 : 250, cios_slot ? 0 : 251};
     std::string skipped;
     for (int slot : slots) {
@@ -3700,43 +3649,49 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
 bool d2x_usb_drive_failed() { return g_d2x_usb_drive_failed; }
 
 namespace {
-// A d2x USB request that never answered stays outstanding for the rest of
-// this run (ums::Stuck), and an IOS reload with it outstanding may hang.
-// A later launch in the same run (none after A on the failure screen,
-// which restarts RiftWii with fresh memory, but any other way back) fails
-// at once with the same reason instead of reloading.
-bool refuse_reload_while_stuck(std::string& error) {
-    if (!ums::Stuck()) return false;
-    logf("USB (d2x): an earlier d2x request never answered; not reloading IOS again this run\n");
-    error = d2x_usb_unreadable_error(kD2xStuckReason);
-    g_d2x_usb_drive_failed = true;
-    return true;
+// Check while IPC, SD and USB still work: after teardown a failed start
+// cannot be reported or recovered. A null device denotes GameCube USB.
+bool check_reload_slot(int cios_slot, const char* device, std::string& error) {
+    g_d2x_usb_drive_failed = refuse_reload_while_stuck(error);
+    if (g_d2x_usb_drive_failed) return false;
+    if (cios_slot < 3 || cios_slot > 255) {
+        error = "cIOS slot must be 3..255";
+        return false;
+    }
+    // Dolphin has no cIOS slots and reload_ios() special-cases it there.
+    if (running_in_dolphin()) return true;
+    std::string why;
+    if (!slot_title_is_launchable(cios_slot, why)) {
+        const std::string need = device ? std::string(device) + " boot needs" : "GameCube games on a USB drive need";
+        error = "IOS slot " + std::to_string(cios_slot) + ": " + why + "; " + need +
+                " d2x (v11 beta3 is the latest) in 249, 250 or 251";
+    } else if (!d2x_slot_allowed(cios_slot, why)) {
+        error = why;
+    } else {
+        return true;
+    }
+    logf("%s: skipping IOS%d (%s)\n", device ? device : "GameCube (USB)", cios_slot, why.c_str());
+    return false;
+}
+
+bool check_reload_revision(int cios_slot, s32 revision, std::string& error) {
+    if (revision < 0 || !cios_revision_is_stub(static_cast<std::uint32_t>(revision))) return true;
+    error = "IOS slot " + std::to_string(cios_slot) +
+            " holds a stub, not a cIOS: install d2x (v11 beta3 is the latest) in 249, 250 or 251";
+    return false;
+}
+
+bool check_reload_heap(int cios_slot, std::string& error) {
+    if (mem::CheckHeap("after the cIOS reload")) return true;
+    error = "RiftWii's memory was damaged during the reload into IOS" + std::to_string(cios_slot) +
+            " (the details are in boot.log)";
+    return false;
 }
 }  // namespace
 
 bool activate_gamecube_usb(const std::uint8_t* first_bytes, std::uint64_t first_sector, int cios_slot,
                            const char* log_path, std::string& error) {
-    g_d2x_usb_drive_failed = false;
-    if (refuse_reload_while_stuck(error)) return false;
-    if (cios_slot < 3 || cios_slot > 255) {
-        error = "cIOS slot must be 3..255";
-        return false;
-    }
-    // Vetted while IPC, SD and USB are still up, as for a Wii game.
-    if (!running_in_dolphin()) {
-        std::string why;
-        if (!slot_title_is_launchable(cios_slot, why)) {
-            error = "IOS slot " + std::to_string(cios_slot) + ": " + why +
-                    "; GameCube games on a USB drive need d2x (v11 beta3 is the latest) in 249, 250 or 251";
-            logf("GameCube (USB): skipping IOS%d (%s)\n", cios_slot, why.c_str());
-            return false;
-        }
-        if (!d2x_slot_allowed(cios_slot, why)) {
-            error = why;
-            logf("GameCube (USB): skipping IOS%d (%s)\n", cios_slot, why.c_str());
-            return false;
-        }
-    }
+    if (!check_reload_slot(cios_slot, nullptr, error)) return false;
     // The game keeps this cIOS: its loader reads the image through d2x's
     // USB device while it runs, as the resident runtime does for a Wii RVZ
     // on the drive (libogc's USB driver only works under IOS 58).
@@ -3757,21 +3712,13 @@ bool activate_gamecube_usb(const std::uint8_t* first_bytes, std::uint64_t first_
     log_release_heap(released);
     logf("GameCube (USB): reloaded IOS%d rev %d for slot %d (%s)\n", running, revision, cios_slot,
          last_reload_detail().c_str());
-    if (revision >= 0 && cios_revision_is_stub(static_cast<std::uint32_t>(revision))) {
-        error = "IOS slot " + std::to_string(cios_slot) +
-                " holds a stub, not a cIOS: install d2x (v11 beta3 is the latest) in 249, 250 or 251";
-        return post_reload_failure(log_path, error);
-    }
+    if (!check_reload_revision(cios_slot, revision, error)) return post_reload_failure(log_path, error);
     if (!g_sd_back) {
         error = "the SD card could not be mounted again after the reload into IOS" + std::to_string(cios_slot) +
                 " (GameCube games keep their memory cards there)";
         return post_reload_failure(log_path, error);
     }
-    if (!mem::CheckHeap("after the cIOS reload")) {
-        error = "RiftWii's memory was damaged during the reload into IOS" + std::to_string(cios_slot) +
-                " (the details are in boot.log)";
-        return post_reload_failure(log_path, error);
-    }
+    if (!check_reload_heap(cios_slot, error)) return post_reload_failure(log_path, error);
     if (!debug_off("musicresume")) LaunchMusicResumeAfterReload();
     // Some drives take a while to start after the reload (OpenWaiting).
     char stage[64];
@@ -3826,27 +3773,7 @@ bool prepare_image_launch(const ImageGame& game, D2xFragmentList& rvz_map, std::
 bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,
                          std::size_t& storage_bytes, const char* log_path, std::string& error,
                          bool block_ios_reload) {
-    g_d2x_usb_drive_failed = false;
-    if (refuse_reload_while_stuck(error)) return false;
-    if (cios_slot < 3 || cios_slot > 255) { error = "cIOS slot must be 3..255"; return false; }
-    // Vet the slot while IPC, SD and USB are still up: past the teardown
-    // below a title that fails to start cannot be reported or recovered.
-    // Dolphin has no cIOS slots and reload_ios() special-cases it there.
-    if (!running_in_dolphin()) {
-        std::string why;
-        if (!slot_title_is_launchable(cios_slot, why)) {
-            error = "IOS slot " + std::to_string(cios_slot) + ": " + why +
-                    "; " + std::string(device_name(game.device)) +
-                    " boot needs d2x (v11 beta3 is the latest) in 249, 250 or 251";
-            logf("%s: skipping IOS%d (%s)\n", device_name(game.device), cios_slot, why.c_str());
-            return false;
-        }
-        if (!d2x_slot_allowed(cios_slot, why)) {
-            error = why;
-            logf("%s: skipping IOS%d (%s)\n", device_name(game.device), cios_slot, why.c_str());
-            return false;
-        }
-    }
+    if (!check_reload_slot(cios_slot, device_name(game.device), error)) return false;
     const bool rvz = game.format == UsbImageFormat::Rvz;
     if (block_ios_reload && rvz) {
         // RiftWii's own resident code reads an RVZ; d2x only has its stub.
@@ -3914,10 +3841,7 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
         logf("%s: %s%s\n", device_name(game.device), DescribePadPairings(pads).c_str(),
              pads.fake > pads_before.fake ? ", added by this IOS just now (fakemote is in it)" : "");
     }
-    if (revision >= 0 && cios_revision_is_stub(static_cast<std::uint32_t>(revision))) {
-        error = "IOS slot " + std::to_string(cios_slot) + " holds a stub, not a cIOS: install d2x (v11 beta3 is the latest) in 249, 250 or 251";
-        return post_reload_failure(log_path, error);
-    }
+    if (!check_reload_revision(cios_slot, revision, error)) return post_reload_failure(log_path, error);
     if (!di::open(error)) { error = "after cIOS reload: " + error; return post_reload_failure(log_path, error); }
     std::uint32_t mode=0;
     logf("%s: d2x probe\n", device_name(game.device));
@@ -3927,11 +3851,7 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
         return post_reload_failure(log_path, error);
     }
     const std::uint32_t device = disc_device == ImageDevice::Usb ? 1 : 2;
-    if (!mem::CheckHeap("after the cIOS reload")) {
-        error = "RiftWii's memory was damaged during the reload into IOS" + std::to_string(cios_slot) +
-                " (the details are in boot.log)";
-        return post_reload_failure(log_path, error);
-    }
+    if (!check_reload_heap(cios_slot, error)) return post_reload_failure(log_path, error);
     // The cIOS is up and the heap whole: the menu's music again for the
     // rest of the launch (debug_off = musicresume keeps it quiet).
     if (!debug_off("musicresume")) LaunchMusicResumeAfterReload();

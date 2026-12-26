@@ -22,7 +22,6 @@
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 
-#include "bearssl.h"
 #include "loadersettings.hpp"
 #include "fullfont.hpp"
 #include "log.hpp"
@@ -42,7 +41,9 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/gcbanner.hpp"
 #include "riftwii/http.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/pluginfile.hpp"
+#include "riftwii/sha256.hpp"
 #include "riftwii/themepack.hpp"
 #include "riftwii/update.hpp"
 
@@ -514,20 +515,6 @@ void WriteUpdateNote(const UpdateNote& note) {
     }
 }
 
-bool Sha256Matches(const std::uint8_t* bytes, std::size_t size, const std::string& expected) {
-    if (expected.size() != 64) return false;
-    br_sha256_context ctx;
-    br_sha256_init(&ctx);
-    br_sha256_update(&ctx, bytes, size);
-    unsigned char digest[32];
-    br_sha256_out(&ctx, digest);
-    static const char hex[] = "0123456789abcdef";
-    for (std::size_t i = 0; i < sizeof(digest); ++i) {
-        if (expected[2 * i] != hex[digest[i] >> 4] || expected[2 * i + 1] != hex[digest[i] & 15]) return false;
-    }
-    return true;
-}
-
 // <ahb_access/> before </app> when meta.xml lacks it: the Homebrew
 // Channel then starts RiftWii with hardware access, which a pack's
 // Homebrew Channel app (CTGP-R 1.03's) gets passed on. False when the
@@ -670,7 +657,7 @@ public:
     }
 
     bool Check(const ReleaseAsset& asset, std::string& error) const {
-        if (!Sha256Matches(data(), size(), asset.sha256)) {
+        if (!DigestMatches(sha256(data(), size()), asset.sha256)) {
             error = "riftwii-update.pack does not match GitHub's SHA-256";
             return false;
         }
@@ -918,14 +905,6 @@ std::string AppsFileTarget(const std::string& path) {
     return PluginTargetDirectory() + path.substr(sizeof(kPluginsPrefix) - 1);
 }
 
-// Each folder on the way to `path` ("sd:/apps/riftwii/plugins/x.rwp" is
-// three deep below the card's root).
-void MakeFoldersFor(const std::string& path) {
-    for (std::size_t slash = path.find('/', 4); slash != std::string::npos; slash = path.find('/', slash + 1)) {
-        mkdir(path.substr(0, slash).c_str(), 0777);
-    }
-}
-
 // Write changed files to sd:/riftwii/themes or sd:/apps on the pack worker.
 void ApplyPack(PackKind& k) {
     const bool themes = &k == &g_themes;
@@ -952,7 +931,7 @@ void ApplyPack(PackKind& k) {
             continue;
         }
         const std::string path = themes ? root + f.path : AppsFileTarget(f.path);
-        MakeFoldersFor(path);
+        make_folders_for(path);
         if (SameFile(path, bytes + f.offset, f.size)) {
             ++same;
             continue;
@@ -1215,7 +1194,7 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
     const CardWriteHold hold;
     for (const UpdateWrite& w : writes) {
         if (w.dol) break;  // the caller's, last
-        MakeFoldersFor(w.path);
+        make_folders_for(w.path);
         if (pack.same_as(w.path, w.offset, w.size)) {
             ++same;
             continue;
@@ -1665,11 +1644,7 @@ BannerDownload DownloadGameCubeBanner(const std::string& game_id, bool regional_
 // Homebrew Channel passes its path as argv[0]. Empty when it is not a file on
 // the SD card, including a start from the USB drive.
 std::string SelfDolPath() {
-    const char* launch_path = nullptr;
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr)
-        launch_path = __system_argv->argv[0];
-    return running_dol_path(launch_path, [](const std::string& path) {
+    return running_dol_path(ReadArgv0(), [](const std::string& path) {
         struct stat st;
         return stat(path.c_str(), &st) == 0;
     });

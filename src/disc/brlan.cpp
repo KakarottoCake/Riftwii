@@ -12,24 +12,6 @@
 namespace riftwii {
 namespace {
 
-// Offsets may alias arbitrarily long names: bound the copied list, not
-// just the encoded table. Real banner texture names are short file names.
-constexpr std::size_t kMaxTextureNames = 1024;
-constexpr std::size_t kMaxTextureNameBytes = 255;
-
-float bef(const std::uint8_t* p) {
-    const std::uint32_t v = be32(p);
-    float f;
-    std::memcpy(&f, &v, 4);
-    return f;
-}
-
-std::string fixed_name(const std::uint8_t* p, std::size_t n) {
-    std::size_t len = 0;
-    while (len < n && p[len]) ++len;
-    return std::string(reinterpret_cast<const char*>(p), len);
-}
-
 bool kind_of(const std::uint8_t* tag, AnimKind& kind) {
     static const struct {
         const char* magic;
@@ -94,7 +76,7 @@ bool parse_brlan(const std::uint8_t* data, std::size_t size, Animation& out, std
             error = "more than " + std::to_string(kMaxAnimTargets) + " animated panes and materials";
             return false;
         }
-        if (ntex > kMaxTextureNames) {
+        if (ntex > kMaxBannerNames) {
             error = "pai1 has too many texture names";
             return false;
         }
@@ -104,17 +86,10 @@ bool parse_brlan(const std::uint8_t* data, std::size_t size, Animation& out, std
                 error = "pai1 texture name outside it";
                 return false;
             }
-            const std::uint8_t* name = s + 0x14 + off;
-            const std::size_t room = len - 0x14 - off;
-            std::size_t name_bytes = 0;
-            while (name_bytes < room && name_bytes <= kMaxTextureNameBytes && name[name_bytes] != 0) {
-                ++name_bytes;
-            }
-            if (name_bytes == room || name_bytes > kMaxTextureNameBytes) {
+            if (!append_banner_name(s + 0x14 + off, len - 0x14 - off, a.textures)) {
                 error = "pai1 texture name is too long or has no terminator";
                 return false;
             }
-            a.textures.emplace_back(reinterpret_cast<const char*>(name), name_bytes);
         }
         for (std::uint16_t i = 0; i < nanim; ++i) {
             const std::uint32_t ao = be32(s + table + i * 4);

@@ -10,6 +10,11 @@
 #include "riftwii/plugin_api.h"
 #include "riftwii/pluginfile.hpp"
 
+namespace riftwii::wii {
+// A loader can pass an empty path. Only nullptr means it passed none.
+const char* ReadArgv0();
+}  // namespace riftwii::wii
+
 // The plugin loader (docs/PLUGINS.md). A plugin is read from
 // <plugins dir>/<name>.<version>.rwp the first time RiftWii needs it,
 // checked (header before any allocation, then its SHA-256, API version and

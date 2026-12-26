@@ -181,6 +181,17 @@ bool usb_buffers() {
     return true;
 }
 
+bool ask_usb_version(s32 fd, s32& result) {
+    std::memset(g_version_out, 0, kVersionBytes);
+    DCFlushRange(g_version_out, kVersionBytes);
+    g_async_done = false;
+    const s32 request = IOS_IoctlAsync(fd, GCAD_V5_GET_VERSION, nullptr, 0, g_version_out, kVersionBytes,
+                                      on_async, nullptr);
+    if (!await_async(request, result)) return false;
+    DCInvalidateRange(g_version_out, kVersionBytes);
+    return true;
+}
+
 // v5's first device-change request on a handle answers at once with the
 // devices there (its result is their number). True with the list.
 bool own_list(std::int32_t fd, s32& count) {
@@ -729,17 +740,11 @@ bool open_usb_hid(std::int32_t& fd, std::uint32_t& version, std::string& why) {
         // answered at launch, and the game's disc reads failed after it.
         s32 v5 = 0;  // not asked on v4
         if (!g_hid_v4) {
-            std::memset(g_version_out, 0, kVersionBytes);
-            DCFlushRange(g_version_out, kVersionBytes);
-            g_async_done = false;
-            if (!await_async(IOS_IoctlAsync(fd, GCAD_V5_GET_VERSION, nullptr, 0, g_version_out, kVersionBytes,
-                                            on_async, nullptr),
-                             v5)) {
+            if (!ask_usb_version(fd, v5)) {
                 why = "/dev/usb/hid did not answer its v5 GetVersion";
                 fd = -1;  // left open: closing it could wait too
                 return false;
             }
-            DCInvalidateRange(g_version_out, kVersionBytes);
             if (v5 == 0 && g_version_out[0] == GCAD_V5_VERSION) {
                 version = 5;
                 return true;
@@ -785,18 +790,12 @@ bool open_usb_hid(std::int32_t& fd, std::uint32_t& version, std::string& why) {
         }
         if (ret >= 0) {
             fd = ret;
-            std::memset(g_version_out, 0, kVersionBytes);
-            DCFlushRange(g_version_out, kVersionBytes);
             s32 v5 = 0;
-            g_async_done = false;
-            if (!await_async(IOS_IoctlAsync(fd, GCAD_V5_GET_VERSION, nullptr, 0, g_version_out, kVersionBytes,
-                                            on_async, nullptr),
-                             v5)) {
+            if (!ask_usb_version(fd, v5)) {
                 why = "/dev/usb/ven did not answer its v5 GetVersion";
                 fd = -1;
                 return false;
             }
-            DCInvalidateRange(g_version_out, kVersionBytes);
             if (v5 == 0 && g_version_out[0] == GCAD_V5_VERSION) {
                 version = 5;
                 g_usb_path_used = "/dev/usb/ven";
@@ -962,13 +961,6 @@ AdapterSeen own_adapter_list(std::string& how) {
         }
         std::string devices;
         const auto* list = reinterpret_cast<const std::uint8_t*>(g_own_list);
-        for (s32 i = 0; i < count && i < 32; ++i) {
-            char one[16];
-            std::snprintf(one, sizeof(one), "%s%04x:%04x", i ? ", " : "",
-                          static_cast<unsigned>(gcad_get32(list + i * 12 + 4) >> 16),
-                          static_cast<unsigned>(gcad_get32(list + i * 12 + 4) & 0xFFFF));
-            devices += one;
-        }
         rthid_device hid_devices[RTHID_DEVICE_MAX];
         bool hid_found = false;
         for (s32 i = 0; i < count && i < static_cast<s32>(RTHID_DEVICE_MAX); ++i) {
@@ -977,19 +969,16 @@ AdapterSeen own_adapter_list(std::string& how) {
         const unsigned restored = g_handoff_devices.restore_if_empty(hid_devices, static_cast<unsigned>(count));
         if (restored != static_cast<unsigned>(count)) {
             count = static_cast<s32>(restored);
-            devices.clear();
-            for (s32 i = 0; i < count; ++i) {
-                const auto id = hid_devices[i].vid_pid;
-                char one[16];
-                std::snprintf(one, sizeof(one), "%s%04x:%04x", i ? ", " : "",
-                              static_cast<unsigned>(id >> 16), static_cast<unsigned>(id & 65535u));
-                devices += one;
-            }
             logf("USB controllers: using the device list read before USB shutdown; the game will verify each interface.\n");
         }
         HidPadsRemember(hid_devices, count);
         for (s32 i = 0; i < count && i < static_cast<s32>(RTHID_DEVICE_MAX); ++i) {
-            hid_found = hid_found || HidPadsConfigured(hid_devices[i].vid_pid);
+            const auto id = hid_devices[i].vid_pid;
+            char one[16];
+            std::snprintf(one, sizeof(one), "%s%04x:%04x", i ? ", " : "",
+                          static_cast<unsigned>(id >> 16), static_cast<unsigned>(id & 65535u));
+            devices += one;
+            hid_found = hid_found || HidPadsConfigured(id);
         }
         g_own.device = -1;
         for (s32 i = 0; i < count; ++i) {
@@ -1056,11 +1045,7 @@ namespace {
 // thread's, every frame) and the SDK's IPC submit routine (save activity).
 // Any missing: the adapter works without it, and boot.log says why.
 void find_way_back(const DolHeader& dol, const std::vector<CodeRange>& text, PadHook& out) {
-    std::vector<CodeRange> all;
-    for (std::size_t i = 0; i < kDolSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) all.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto all = loaded_ranges(dol, DolRanges::All);
     std::string error;
     std::uint32_t menu = 0;
     if (!find_os_return_to_menu(text, all, menu, error)) {
@@ -1098,11 +1083,7 @@ void find_way_back(const DolHeader& dol, const std::vector<CodeRange>& text, Pad
 // it without a controller.
 void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, const std::vector<CodeRange>& patched,
                     PadHook& out) {
-    std::vector<CodeRange> all;
-    for (std::size_t i = 0; i < kDolSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) all.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto all = loaded_ranges(dol, DolRanges::All);
     const KpadRead kpad = find_kpad_read(text);
     const std::uint32_t probe = find_wpad_probe(text);
     const std::uint32_t small_data = find_small_data_base(all, dol.entry);
@@ -1361,6 +1342,21 @@ struct PackWrite {
     std::uint32_t at;
     std::size_t patch;
 };
+bool pack_search_ranges(const DolHeader& dol, const std::vector<MemoryRegion>& loaded,
+                        std::vector<CodeRange>& image) {
+    if (!try_reserve(image, loaded.empty() ? kDolSections : loaded.size())) return false;
+    for (const MemoryRegion& region : loaded) {
+        image.push_back({region.address, reinterpret_cast<const std::uint8_t*>(region.address), region.length});
+    }
+    if (loaded.empty()) {
+        for (const DolSection& section : dol.sections) {
+            if (!section.used()) continue;
+            image.push_back({section.address, reinterpret_cast<const std::uint8_t*>(section.address), section.size});
+        }
+    }
+    return true;
+}
+
 struct PackWrites {
     std::vector<bool> applies;
     std::vector<PackWrite> writes;
@@ -1515,61 +1511,14 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
             out.incomplete = true;
             return out;
         }
-        if (!patch.valuefile.empty() && patch.value.empty() && patch.search) {
-            // ...when its pattern is there: one that matches nowhere
-            // writes nothing.
-            // Only the program image, as the search itself reads only the
-            // loaded sections: the game's own bytes (a plain compare), or,
-            // where an earlier write reaches, the writes over them.
-            const std::uint64_t align = search_stride(patch.align);  // as the patcher takes it
-            const std::size_t n = patch.original.size();
-            // Starts whose pattern reaches into an earlier write are checked
-            // with the writes over them: a pattern an earlier patch replaced
-            // isn't there when this search runs (CodeRabbit, fork #25).
-            std::vector<std::pair<std::uint64_t, std::uint64_t>> near;
-            if (!try_reserve(near, out.writes.size())) {
-                out.incomplete = true;
-                return out;
-            }
-            for (const PackWrite& w : out.writes) {
-                const std::uint64_t lo = w.at >= n ? w.at - n + 1 : 0;
-                near.push_back({lo, std::uint64_t(w.at) + patches[w.patch].value.size()});
-            }
-            std::sort(near.begin(), near.end());
-            bool found = false;
-            for (const CodeRange& r : image) {
-                if (found || n == 0 || r.size < n) continue;
-                std::size_t next = 0;  // sections aren't in address order
-                std::uint64_t pos = r.address;
-                if (pos % align != 0) pos += align - pos % align;
-                const std::uint64_t last = std::uint64_t(r.address) + r.size - n;
-                if (!charge(pos, last, n)) {
-                    out.incomplete = true;
-                    return out;
-                }
-                for (; pos <= last && !found; pos += align) {
-                    while (next < near.size() && near[next].second <= pos) ++next;
-                    bool overlaid = false;
-                    for (std::size_t k = next; !overlaid && k < near.size() && near[k].first <= pos; ++k)
-                        overlaid = pos < near[k].second;
-                    const std::uint8_t* raw = r.bytes + (pos - r.address);
-                    found = overlaid ? matches_at(static_cast<std::uint32_t>(pos), patch.original)
-                                     : raw[0] == patch.original[0] && std::memcmp(raw, patch.original.data(), n) == 0;
-                }
-            }
-            if (found) {
-                out.incomplete = true;
-                return out;
-            }
-            continue;
-        }
-        if (!patch.valuefile.empty() && patch.value.empty()) {
-            if (patch.has_offset && !patch.search && !patch.ocarina &&
+        const bool from_file = !patch.valuefile.empty() && patch.value.empty();
+        if (from_file && !patch.search) {
+            if (patch.has_offset && !patch.ocarina &&
                 in_files(memory_patch_target(patch), std::uint64_t(memory_patch_target(patch)) + patch.original.size())) {
                 out.incomplete = true;
                 return out;
             }
-            if (patch.has_offset && !patch.search && !patch.ocarina &&
+            if (patch.has_offset && !patch.ocarina &&
                 matches_at(memory_patch_target(patch), patch.original)) {
                 out.applies[i] = true;
                 if (!try_push_back(out.files, PackWrites::File{memory_patch_target(patch), i})) {
@@ -1579,14 +1528,15 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
             }
             continue;
         }
-        if (patch.ocarina || patch.value.empty()) continue;
+        if (!from_file && (patch.ocarina || patch.value.empty())) continue;
         if (patch.search) {
             if (patch.original.empty()) continue;
             const std::uint64_t align = search_stride(patch.align);  // as the patcher takes it
             const std::size_t step = std::max(patch.original.size(), patch.value.size());
             // Starts whose pattern reaches into an earlier write: the bytes
             // there may be the write's, not the game's, so those are checked
-            // whatever the game's byte (as disjoint ranges, in order).
+            // whatever the game's byte (as disjoint ranges, in order;
+            // CodeRabbit, fork #25).
             std::vector<std::pair<std::uint64_t, std::uint64_t>> near;
             if (!try_reserve(near, out.writes.size())) {
                 out.incomplete = true;
@@ -1629,6 +1579,12 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
                     if (overlaid ? matches_at(static_cast<std::uint32_t>(pos), patch.original)
                                  : raw[0] == patch.original[0] &&
                                        std::memcmp(raw, patch.original.data(), patch.original.size()) == 0) {
+                        // A file search that matches nowhere writes nothing. At
+                        // its first match we need bytes that aren't available yet.
+                        if (from_file) {
+                            out.incomplete = true;
+                            return out;
+                        }
                         // One more write than the planning follows: incomplete
                         // (a plan with exactly the limit is complete).
                         if (found >= kMaxMatches || out.writes.size() >= kMaxWrites) {
@@ -2011,11 +1967,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     out.standin_sideways = standin && sideways;
     out.standin_pointing = standin && pointing;
     out.standin_gamecube = standin && gamecube;
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     // A pack's PADRead in its <memory> patches is searched where it will
     // be written; the hooks go in after the patches, so they find it there.
     PatchedCode patched_code;
@@ -2085,13 +2037,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     // that can't be held is a plan the checks can't vouch for, so the
     // stand-in steps aside; AGENTS.md's rule, CodeRabbit on #650.)
     std::vector<CodeRange> image;
-    const bool image_held = !standin || try_reserve(image, loaded.empty() ? std::size_t(kDolSections) : loaded.size());
-    for (std::size_t i = 0; standin && image_held && i < loaded.size(); ++i)
-        image.push_back({loaded[i].address, reinterpret_cast<const std::uint8_t*>(loaded[i].address), loaded[i].length});
-    for (std::size_t i = 0; standin && image_held && loaded.empty() && i < kDolSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const bool image_held = !standin || pack_search_ranges(dol, loaded, image);
     PackWrites plan;
     if (standin && image_held) plan = plan_pack_writes(patches, image);
     else if (standin) plan.incomplete = true;
@@ -2570,17 +2516,11 @@ std::int32_t open_usb_ven_for_game() {
              static_cast<int>(fd));
         return -1;
     }
-    std::memset(g_version_out, 0, kVersionBytes);
-    DCFlushRange(g_version_out, kVersionBytes);
     s32 v5 = 0;
-    g_async_done = false;
-    if (!await_async(IOS_IoctlAsync(fd, GCAD_V5_GET_VERSION, nullptr, 0, g_version_out, kVersionBytes, on_async,
-                                    nullptr),
-                     v5)) {
+    if (!ask_usb_version(fd, v5)) {
         logf("USB controllers: /dev/usb/ven did not answer its GetVersion; no Xbox 360 pads in this game.\n");
         return -1;  // left open: closing it could wait too
     }
-    DCInvalidateRange(g_version_out, kVersionBytes);
     if (v5 != 0 || g_version_out[0] != GCAD_V5_VERSION) {
         logf("USB controllers: /dev/usb/ven is not v5 (%d, %08x); no Xbox 360 pads in this game.\n",
              static_cast<int>(v5), static_cast<unsigned>(g_version_out[0]));
@@ -2601,6 +2541,13 @@ void close_pad_handles(PadHook& out) {
     if (out.ven_fd >= 0) IOS_Close(out.ven_fd);
     out.fd = -1;
     out.ven_fd = -1;
+}
+
+// Return the plan's USB handles on every failure, including during installation (#609).
+bool fail_pad_hook(PadHook& hook) {
+    hook.active = false;
+    close_pad_handles(hook);
+    return false;
 }
 
 // A launch the pads plugin refused after the adapter's handle was taken:
@@ -2909,11 +2856,7 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
 Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>& patches,
                             const std::vector<MemoryRegion>& loaded, bool incomplete_is_reason) {
     Mem2CodePlan out;
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     out.scan = scan_mem2_code(text);
     Mem2CodeScan& scan = out.scan;
     char (&reason)[sizeof(out.reason)] = out.reason;
@@ -2937,14 +2880,7 @@ Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>
         // CodeRabbit CLI), or the DOL's sections without that list, as
         // find_pad_functions takes them.
         std::vector<CodeRange> image;
-        const bool held = try_reserve(image, loaded.empty() ? std::size_t(kDolSections) : loaded.size());
-        for (std::size_t i = 0; held && i < loaded.size(); ++i)
-            image.push_back({loaded[i].address, reinterpret_cast<const std::uint8_t*>(loaded[i].address),
-                             loaded[i].length});
-        for (std::size_t i = 0; held && loaded.empty() && i < kDolSections; ++i) {
-            const DolSection& s = dol.sections[i];
-            if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-        }
+        const bool held = pack_search_ranges(dol, loaded, image);
         PackWrites plan;
         if (held) plan = plan_pack_writes(patches, image);
         constexpr std::uint64_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
@@ -3013,15 +2949,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // go on (checked again once their KPAD hooks are known, below).
     if (out.read == 0 && !out.standin) {
         why = "PADRead was not found";
-        return false;
+        return fail_pad_hook(out);
     }
 
     // 1. The game's IOS calls.
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     std::string error;
     if (ioctl_async == 0) {
         IpcSymbols ipc;
@@ -3031,8 +2963,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         const bool found = find_ipc_symbols(text, ipc, error);
         if (!found && !out.no_usb) {
             why = "the game's IOS_IoctlAsync was not found: " + error;
-            close_pad_handles(out);
-            return false;
+            return fail_pad_hook(out);
         }
         if (found) {
             ioctl_async = ipc.ioctl_async;
@@ -3047,8 +2978,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // 2. /dev/usb/hid, opened by find_pad_functions.
     if (out.version == 5 && ioctlv_async == 0 && !out.no_usb) {
         why = "/dev/usb/hid v5 needs the game's IOS_IoctlvAsync, which was not found";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
 
     // 2b. Whether the game runs code from MEM2 (riftwii/padplace.hpp). A
@@ -3074,8 +3004,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             out.place = PadPlace::Mem1;
         } else if (scan.verdict == Mem2Code::DataOnly) {
             why = std::string("no room for its code: the game keeps MEM2 for data only, and ") + reason;
-            close_pad_handles(out);
-            return false;
+            return fail_pad_hook(out);
         } else if (check_sites || scan.no_memory || scan.mixed || scan.data_only_seen) {
             // At MEM2's top, where there's no MEM1 to fall back to: a pack's
             // patch on a set-up that maps MEM2 for code (CodeRabbit on fork
@@ -3083,8 +3012,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             // (CodeRabbit CLI), both SDKs' shapes in one game, or a data-only
             // set-up beside one in neither shape (CodeRabbit on #669).
             why = std::string("no room for its code: ") + reason;
-            close_pad_handles(out);
-            return false;
+            return fail_pad_hook(out);
         } else if (out.code_build) {
             // A code build at MEM2's top as always: its codes have always
             // run from MEM2, whatever the scan made of the game's set-up.
@@ -3095,8 +3023,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             // Dolphin on 2 Dec). Not knowing, MEM1 would be wiped and MEM2
             // might not run the adapter's code: no place is safe.
             why = std::string("no room for its code: the game clears the top of MEM1, and ") + reason;
-            close_pad_handles(out);
-            return false;
+            return fail_pad_hook(out);
         }
     }
 
@@ -3118,8 +3045,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // all of MEM1, and the pad code takes what was plugged in at the start.
     if (out.place == PadPlace::Mem2Top && mem1_veneer == 0) {
         why = "no veneers for the pad code at MEM2's top";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     const bool code_build = out.slim_build;
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
@@ -3134,14 +3060,12 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (out.no_usb && out.standin && !out.home_blob) {
         why = "GameCube controllers as Wii controllers need the game's KPAD read, WPADProbe and HOME Menu, which "
               "weren't found";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     if (out.read == 0 && !out.home_blob) {
         why = "the game has no PADRead, and the KPAD read, WPADProbe or HOME Menu that GameCube controllers as "
               "Classic Controllers would use instead wasn't found";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     if (!out.home_blob) {
         if (code_build && out.kpad_read != 0)
@@ -3153,8 +3077,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (kind != g_build_kind) {
         why = "the pad code copied at the launch is another build (" + std::to_string(g_build_kind) + ", this game takes " +
               std::to_string(kind) + ")";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     const rt_pad_header& h = header(kind);
     // No PADRead to read the Wii's own ports: the pad code does, on a Wii (a
@@ -3185,8 +3108,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (copied == 0) {
         // fetch_pad_build checked the table: only a bug gets here.
         why = "the pad code's build couldn't be closed up without the parts this launch doesn't run";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     out.code_bytes = align_up(copied);
     out.state_bytes = align_up(out.adapter_only ? GCAD_OWNER_BYTES(version) : layout.bytes);
@@ -3379,8 +3301,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     }
     if (chosen < 0) {
         why = first_clash != nullptr ? clash_reason(*first_clash, "the memory it needs") : first_why;
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     if (!choices[chosen].with_block && has_block) {
         // The Reset's block goes: the calibrations and the stand-in's state
@@ -3451,8 +3372,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     rt_pad_context* ctx = reinterpret_cast<rt_pad_context*>(out.code_base + h.context_offset);
     if (ctx->magic != RT_PAD_CONTEXT_MAGIC) {
         why = "the pad blob's context is not where its header says";
-        close_pad_handles(out);
-        return false;
+        return fail_pad_hook(out);
     }
     if (!out.adapter_only) {
         auto* game_catalog = reinterpret_cast<rthid_catalog*>(out.state_base + layout.catalog);
@@ -3811,9 +3731,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             changed = "the game's arena bounds, as the patches left them, give its memory to the game's heap";
         if (changed != nullptr) {
             why = changed;
-            hook.active = false;
-            close_pad_handles(hook);
-            return false;
+            return fail_pad_hook(hook);
         }
     }
     // A PADRead from the packs' memory patches was chosen from a preview
@@ -3824,9 +3742,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         std::snprintf(buf, sizeof(buf), "the pack's PADRead at 0x%08x isn't there once its memory patches are in",
                       hook.read);
         why = buf;
-        hook.active = false;
-        close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
-        return false;
+        return fail_pad_hook(hook);
     }
     // MEM2 mapped for code in a game whose SDK keeps it for data only
     // (plan_pad_hook found the set-ups): checked again now the patches and
@@ -3848,9 +3764,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                           "mapped for its code",
                           static_cast<unsigned>(site.window_at));
             why = buf;
-            hook.active = false;
-            close_pad_handles(hook);
-            return false;
+            return fail_pad_hook(hook);
         }
     }
     const int kind = kind_of(hook);
@@ -4027,6 +3941,25 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
              "rumble through the stand-in\n");
         wmotor_site.function = 0;
     }
+    const auto optional_hook_lost = [&](const Site& site, const std::string& reason) {
+        if (&site == &unified_site) {
+            logf("GameCube adapter: KPADGetUnifiedWpadStatus %s; the stand-in's raw status isn't given\n", reason.c_str());
+        } else if (&site == &suspend_site) {
+            logf("GameCube adapter: OSSuspendThread %s; the way back leaves only from sleeps\n", reason.c_str());
+        } else if (&site == &restart_site) {
+            logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: OSRestart %s\n",
+                 reason.c_str());
+        } else if (&site == &probe_site) {
+            logf("GameCube adapter: SIProbe %s; a game that asks it sees no controller there\n", reason.c_str());
+        } else if (&site == &info_site) {
+            info_missing(reason);
+        } else if (is_wpad_site(site)) {
+            logf("GameCube adapter: %s %s; a game that reads WPAD itself may not take the stand-in\n",
+                 site.name, reason.c_str());
+        } else if (&site == &submit_site || &site == &sleep_site) {
+            way_back_off(site.name, reason);
+        }
+    };
     // Checked now, after the packs' patches: an instruction a pack
     // replaced with a branch of its own cannot be moved.
     for (Site& s : sites) {
@@ -4038,9 +3971,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                 char buf[64];
                 std::snprintf(buf, sizeof(buf), "PADRead's first instruction (0x%08x)", first);
                 why = std::string(buf) + " cannot be moved: " + reason + "; a pack or code has hooked it";
-                hook.active = false;
-                close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
-                return false;
+                return fail_pad_hook(hook);
             }
             if (&s == &motor_site) {
                 logf("GameCube adapter: PADControlMotor cannot be hooked (%s); no rumble\n", reason.c_str());
@@ -4057,25 +3988,6 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                     reads_off = std::string(buf) + " cannot be moved: " + reason;
                     standin_reads = false;
                 }
-            } else if (&s == &unified_site) {
-                logf("GameCube adapter: KPADGetUnifiedWpadStatus cannot be hooked (%s); the stand-in's raw status "
-                     "isn't given\n",
-                     reason.c_str());
-            } else if (&s == &suspend_site) {
-                logf("GameCube adapter: OSSuspendThread cannot be hooked (%s); the way back leaves only from sleeps\n",
-                     reason.c_str());
-            } else if (&s == &restart_site) {
-                logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: OSRestart "
-                     "cannot be hooked (%s)\n", reason.c_str());
-            } else if (&s == &probe_site) {
-                logf("GameCube adapter: SIProbe cannot be hooked (%s); a game that asks it sees no controller there\n",
-                     reason.c_str());
-            } else if (&s == &info_site) {
-                info_missing("cannot be hooked (" + reason + ")");
-            } else if (is_wpad_site(s)) {
-                logf("GameCube adapter: %s cannot be hooked (%s); a game that reads WPAD itself may not take the "
-                     "stand-in\n",
-                     s.name, reason.c_str());
             } else if (&s == &wmotor_site) {
                 // Wii Remote rumble Off for this game returns from it at once
                 // (gx_rumble_off): the stand-in doesn't rumble either.
@@ -4086,7 +3998,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                     logf("GameCube adapter: WPADControlMotor cannot be hooked (%s); no rumble through the stand-in\n",
                          reason.c_str());
             } else {
-                way_back_off(s.name, "cannot be hooked (" + reason + ")");
+                optional_hook_lost(s, "cannot be hooked (" + reason + ")");
             }
             s.function = 0;
             continue;
@@ -4133,9 +4045,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                 why = reads_off + "; with no PADRead in this game, it and WPADProbe's are the only way in";
             else if (why.empty())
                 why = "the KPAD read's and WPADProbe's hooks, the only way in for a game with no PADRead, can't go in";
-            hook.active = false;
-            close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
-            return false;
+            return fail_pad_hook(hook);
         }
     }
     // WPADRead's hook goes in only with WPADSetDataFormat's (CodeRabbit on
@@ -4161,9 +4071,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // refusal the loop below has, is checked first.
     if (read_site.function != 0 && !reaches(read_site)) {
         why = "PADRead is out of a branch's reach";
-        hook.active = false;
-        close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
-        return false;
+        return fail_pad_hook(hook);
     }
     unsigned rewritten = 0;
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
@@ -4212,30 +4120,13 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         if (!encode_branch(s.function, target, branch)) {
             why = std::string(s.name) + " is out of a branch's reach";
             if (&s == &read_site) {
-                hook.active = false;
-                close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
-                return false;
+                return fail_pad_hook(hook);
             }
-            if (&s == &submit_site || &s == &sleep_site) way_back_off(s.name, "is out of a branch's reach");
+            optional_hook_lost(s, "is out of a branch's reach");
             // Another of the four may already be in: harmless alone, as each
             // returns at once while home_on is 0.
             if (is_home_site(s)) home_off(s.name, "is out of a branch's reach");
             if (reads_site(s)) standin_reads = false;
-            if (&s == &unified_site)
-                logf("GameCube adapter: KPADGetUnifiedWpadStatus is out of a branch's reach; the stand-in's raw "
-                     "status isn't given\n");
-            if (&s == &suspend_site)
-                logf("GameCube adapter: OSSuspendThread is out of a branch's reach; the way back leaves only from sleeps\n");
-            if (&s == &restart_site)
-                logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: OSRestart is "
-                     "out of a branch's reach\n");
-            if (&s == &probe_site)
-                logf("GameCube adapter: SIProbe is out of a branch's reach; a game that asks it sees no controller there\n");
-            if (&s == &info_site) info_missing("is out of a branch's reach");
-            if (is_wpad_site(s))
-                logf("GameCube adapter: %s is out of a branch's reach; a game that reads WPAD itself may not take the "
-                     "stand-in\n",
-                     s.name);
             if (&s == &wmotor_site)
                 logf("GameCube adapter: WPADControlMotor is out of a branch's reach; no rumble through the stand-in\n");
             continue;
@@ -4248,9 +4139,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             logf("GameCube adapter: %s not hooked: no room to record it\n", s.name);
             if (&s == &read_site) {
                 why = "no room to record PADRead's hook";
-                hook.active = false;
-                close_pad_handles(hook);
-                return false;
+                return fail_pad_hook(hook);
             }
             continue;
         }

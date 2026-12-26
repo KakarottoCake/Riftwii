@@ -64,13 +64,6 @@ bool netplay_ask_read(const std::string& text, std::uint64_t& title_id) {
     return true;
 }
 
-std::string save_title_dir(std::uint64_t title_id) {
-    char path[40];
-    std::snprintf(path, sizeof(path), "/title/%08x/%08x", static_cast<unsigned>(title_id >> 32),
-                  static_cast<unsigned>(title_id & 0xFFFFFFFFu));
-    return path;
-}
-
 std::vector<SaveBackup> save_backups(const std::vector<std::string>& names) {
     std::vector<SaveBackup> found;
     for (const std::string& name : names) {

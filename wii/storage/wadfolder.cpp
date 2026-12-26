@@ -13,11 +13,14 @@
 
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "textfile.hpp"
 #include "sharednandfind.hpp"
 #include "usbcatalog.hpp"
 #include "wadinstall.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/settingsfile.hpp"
+#include "riftwii/sha256.hpp"
 #include "riftwii/usbgame.hpp"
 #include "riftwii/wadfile.hpp"
 
@@ -29,10 +32,7 @@ constexpr std::size_t kMaxWads = 1024;
 constexpr std::size_t kMaxEntries = 8192;
 
 std::string title_folder(const std::string& nand, std::uint64_t title) {
-    char relative[48];
-    std::snprintf(relative, sizeof relative, "/title/%08x/%08x", static_cast<unsigned>(title >> 32),
-                  static_cast<unsigned>(title));
-    return nand + relative;
+    return nand + save_title_dir(title);
 }
 
 bool file_size_is(const std::string& path, std::uint64_t size) {
@@ -51,34 +51,6 @@ bool read_file(const std::string& path, std::size_t most, std::vector<std::uint8
                       std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
     std::fclose(file);
     return read;
-}
-
-bool write_file(const std::string& path, const std::uint8_t* bytes, std::size_t size) {
-    const std::string part = path + ".part";
-    FILE* file = std::fopen(part.c_str(), "wb");
-    const bool written = file && std::fwrite(bytes, 1, size, file) == size;
-    const bool closed = file && std::fclose(file) == 0;
-    // libfat's rename refuses a name that is taken, so a stale entry (a WAD
-    // replaced, an older cache format) could never be written again and its
-    // banner was read from the WAD at every start, seconds each on a Wii.
-    // It is only a cache: the old one goes first, and a power cut between
-    // the two steps leaves none, which the next start makes again.
-    if (written && closed) std::remove(path.c_str());
-    if (!written || !closed || std::rename(part.c_str(), path.c_str()) != 0) {
-        std::remove(part.c_str());
-        return false;
-    }
-    return true;
-}
-
-std::string digest_name(const Sha1Digest& digest) {
-    std::string name;
-    for (std::uint8_t byte : digest) {
-        char hex[3];
-        std::snprintf(hex, sizeof hex, "%02x", byte);
-        name += hex;
-    }
-    return name;
 }
 
 std::uint64_t modified_time(const std::string& path) {
@@ -264,8 +236,8 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
         const ChannelClass kind = classify_channel(metadata.tmd.title_id);
         if (kind.kind == ChannelKind::None) continue;
         const std::uint64_t modified = modified_time(path);
-        const std::string cache = std::string(kCache) + "/" +
-            digest_name(sha1(reinterpret_cast<const std::uint8_t*>(path.data()), path.size()));
+        const auto digest = sha1(reinterpret_cast<const std::uint8_t*>(path.data()), path.size());
+        const std::string cache = std::string(kCache) + "/" + digest_hex(digest.data(), digest.size());
         std::vector<std::uint8_t> bytes;
         WadCacheRecord record;
         bool cached = read_file(cache + ".meta", 0x800, bytes) && decode_wad_cache(bytes.data(), bytes.size(), record) &&
@@ -286,8 +258,10 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
             record.title_id = metadata.tmd.title_id;
             record.banner_size = static_cast<std::uint32_t>(bytes.size());
             if (!try_assign_range(record.banner_head, bytes.begin(), bytes.begin() + std::min<std::size_t>(bytes.size(), 0x700))) continue;
-            cached = write_file(cache + ".bnr", bytes.data(), bytes.size()) && encode_wad_cache(record, bytes) &&
-                     write_file(cache + ".meta", bytes.data(), bytes.size());
+            // libfat cannot rename over a stale banner. Replace it so a changed WAD
+            // or cache format doesn't cost seconds of rereading on every start.
+            cached = ReplaceWholeFile(cache + ".bnr", bytes.data(), bytes.size()) && encode_wad_cache(record, bytes) &&
+                     ReplaceWholeFile(cache + ".meta", bytes.data(), bytes.size());
             logf("WiiWare folder: %s had its banner read; the SD cache %s.\n", path.c_str(), cached ? "was saved" : "could not be saved");
         }
         NandChannel channel;

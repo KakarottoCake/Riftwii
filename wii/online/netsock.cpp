@@ -167,21 +167,8 @@ void* run_job(void*) {
     return nullptr;
 }
 
-// /dev/net/ip/top's non-blocking flag for fcntl: 4 (Dolphin's socket code
-// checks the same bit). Not newlib's O_NONBLOCK (0x4000), which
-// <fcntl.h> defines first, nor libogc's (04000): with either, IOS kept the
-// socket blocking and a server that never answered held connect for the
-// stack's own three minutes (a 2.4.3 tester's GameTDB download).
-constexpr u32 kIosNonBlock = 4;
 // A TCP handshake takes well under a second; this allows a lost SYN or two.
 constexpr int kConnectTimeoutMs = 8000;
-
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22):
-// every DNS question to a public server failed at once on real consoles.
-// libogc passes the size straight through (only net_bind and net_connect
-// fix it), and Dolphin doesn't check.
-constexpr socklen_t kIosAddressSize = 8;
 
 sockaddr_in address_of(const NetServer& server) {
     sockaddr_in a;

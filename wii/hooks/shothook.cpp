@@ -85,11 +85,7 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
 
     // 1. The game's IOS calls: the NAND ones the blob makes, and the
     //    IOS_IoctlvAsync its Bluetooth reads go through.
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     ShotIpc ipc = known;
     if (!ipc.open_async || !ipc.close_async || !ipc.write_async || !ipc.ioctl_async || !ipc.ioctlv_async) {
         IpcSymbols symbols;

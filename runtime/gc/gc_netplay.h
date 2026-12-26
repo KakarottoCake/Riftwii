@@ -60,11 +60,6 @@ struct gc_net_digest {
     uint32_t random[3], inputs, reads, count, logic, history;
 };
 
-struct gc_net_judge {
-    uint32_t frame, reports, differences;
-    struct gc_net_digest reference;
-};
-
 /* A fixed-size flight recorder. The SD file is reserved before launch. */
 struct gc_net_report {
     uint32_t frame, differences, waiting, timeout;
@@ -251,8 +246,6 @@ static inline uint32_t gc_net_delay(uint32_t latency, uint32_t slack) {
 }
 
 uint32_t gc_net_period(uint32_t delay, uint32_t latency);
-int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
-                uint32_t frame, const struct gc_net_digest* digest);
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_complete_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);

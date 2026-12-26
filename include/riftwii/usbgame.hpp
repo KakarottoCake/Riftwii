@@ -59,6 +59,9 @@ struct UsbImagePiece {
 // Rvz: Dolphin's compressed format (riftwii/rvz.hpp).
 enum class UsbImageFormat { Iso, Wbfs, Rvz };
 
+// A nonempty stem followed by the extension (lower case, with its dot), in any case.
+bool has_extension(const std::string& name, const char* extension);
+
 // The Wii scan's folder rules: games (Iso) takes ISO and RVZ; wbfs
 // (Wbfs) and custom folders (Rvz) also take WBFS. Case does not matter.
 bool catalog_image_format(const std::string& name, UsbImageFormat folder, UsbImageFormat& out);

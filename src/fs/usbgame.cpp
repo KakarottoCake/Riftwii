@@ -387,9 +387,6 @@ CiosReadiness cios_readiness(const CiosSlotState* slots, std::size_t count) {
     return CiosReadiness::Missing;
 }
 
-namespace {
-
-// `name` ends in `extension` (lower case, with its dot), in any case.
 bool has_extension(const std::string& name, const char* extension) {
     const std::size_t length = std::strlen(extension);
     if (name.size() <= length) return false;
@@ -399,8 +396,6 @@ bool has_extension(const std::string& name, const char* extension) {
     }
     return true;
 }
-
-}  // namespace
 
 bool is_ciso_image_name(const std::string& name) {
     return !name.empty() && name[0] != '.' && has_extension(name, ".ciso");

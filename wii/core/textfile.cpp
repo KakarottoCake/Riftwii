@@ -112,24 +112,12 @@ bool ReadWholeFile(const std::string& path, std::string& out) { return read_whol
 
 bool ReadWholeFile(const std::string& path, std::vector<std::uint8_t>& out) { return read_whole(path, out); }
 
-static FileResult write_file(const std::string& path, const void* data, std::size_t size) {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return FileResult::OpenFailed;
-    const std::size_t written = size == 0 ? 0 : std::fwrite(data, 1, size, f);
-    const bool closed = std::fclose(f) == 0;
-    return written == size && closed ? FileResult::Ok : FileResult::WriteFailed;
-}
-
-bool WriteWholeFile(const std::string& path, const void* data, std::size_t size) {
-    return write_file(path, data, size) == FileResult::Ok;
-}
-
 // libfat's rename refuses a name that is taken, so the old file is moved
 // aside before the new one takes its name (and a .bak from an earlier save
 // is removed first).
 FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size) {
     const std::string temp = path + ".part";
-    const FileResult written = write_file(temp, data, size);
+    const FileResult written = WriteFileResult(temp, data, size);
     if (written != FileResult::Ok) {
         std::remove(temp.c_str());
         return written;

@@ -3,16 +3,16 @@
 #include "emulators.hpp"
 
 #include <dirent.h>
-#include <gccore.h>
 #include <sys/stat.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <set>
 
 #include "log.hpp"
+#include "plugins.hpp"
+#include "riftwii/usbgame.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/wiiflowplugin.hpp"
@@ -32,13 +32,7 @@ constexpr unsigned kMaxDepth = 4;
 
 std::string digest_key(const std::string& text) {
     const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string key;
-    for (const auto byte : digest) {
-        key += hex[byte >> 4];
-        key += hex[byte & 15];
-    }
-    return key;
+    return digest_hex(digest.data(), digest.size());
 }
 
 std::string values_path(const EmulatorAddon& addon, const std::string& game) {
@@ -127,20 +121,9 @@ bool file_present(const std::string& path) {
 // The DOL an emulator started from a WiiFlow plugin may be told to go back
 // to ({loader}): this RiftWii's own boot.dol.
 std::string riftwii_dol() {
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
-        const std::string self = __system_argv->argv[0];
-        if (emulator_path_valid(self)) return self;
-    }
+    const char* self = ReadArgv0();
+    if (self && emulator_path_valid(self)) return self;
     return "sd:/apps/riftwii/boot.dol";
-}
-
-bool same_dol(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
 }
 
 void add_wiiflow_plugin(EmulatorCatalog& out, const std::string& ini, const std::string& folder,
@@ -176,8 +159,9 @@ void add_wiiflow_plugin(EmulatorCatalog& out, const std::string& ini, const std:
     // Plugin packs list emulators the player may not have: those stay quiet.
     if (plugin.file.dol.empty()) return;
     const std::string identity = wiiflow_plugin_identity(plugin.file);
+    const std::string folded_dol = path_fold_case(plugin.file.dol);
     for (const auto& addon : out.addons) {
-        if (!same_dol(addon.file.dol, plugin.file.dol)) continue;
+        if (path_fold_case(addon.file.dol) != folded_dol) continue;
         if (addon.plugin_identity.empty()) {
             logf("Emulators: the WiiFlow plugin %s was left out: %s has its own riftwii-emulator.ini.\n",
                  ini.c_str(), plugin.file.dol.c_str());
@@ -215,29 +199,25 @@ void discover_wiiflow(EmulatorCatalog& out, const std::string& root, bool (*stop
         limited = ++files > 512 || out.addons.size() >= kMaxEmulators;
         return limited;
     };
-    const auto visit = [&](const std::string& folder, const std::vector<VolumeEntry>& list, bool descend) {
-        for (const auto& entry : list) {
-            if ((stop && stop()) || full()) return;
-            const std::string path = folder + "/" + entry.name;
-            if (!emulator_path_valid(path)) continue;
-            if (entry.is_directory) {
-                std::vector<VolumeEntry> inner;
-                if (descend && list_folder(path, inner)) {
-                    for (const auto& file : inner) {
-                        if ((stop && stop()) || full()) return;
-                        const std::string inner_path = path + "/" + file.name;
-                        if (!file.is_directory && file.name.size() > 4 &&
-                            same_dol(file.name.substr(file.name.size() - 4), ".ini") && emulator_path_valid(inner_path))
-                            add_wiiflow_plugin(out, inner_path, path, loader);
-                    }
-                }
-                continue;
-            }
-            if (entry.name.size() > 4 && same_dol(entry.name.substr(entry.name.size() - 4), ".ini"))
-                add_wiiflow_plugin(out, path, folder, loader);
+    for (const auto& entry : entries) {
+        if ((stop && stop()) || full()) break;
+        const std::string path = root + "/" + entry.name;
+        if (!emulator_path_valid(path)) continue;
+        if (!entry.is_directory) {
+            if (has_extension(entry.name, ".ini")) add_wiiflow_plugin(out, path, root, loader);
+            continue;
         }
-    };
-    visit(root, entries, true);
+        std::vector<VolumeEntry> inner;
+        if (!list_folder(path, inner)) continue;
+        for (const auto& file : inner) {
+            if (stop && stop()) return;
+            if (full()) break;
+            if (file.is_directory || !has_extension(file.name, ".ini")) continue;
+            const std::string inner_path = path + "/" + file.name;
+            if (emulator_path_valid(inner_path)) add_wiiflow_plugin(out, inner_path, path, loader);
+        }
+        if (limited) break;
+    }
     if (limited) {
         logf("Emulators: the WiiFlow plugin scan of %s stopped at its limit of 512 entries or 48 emulators; the rest were left out.\n",
              root.c_str());

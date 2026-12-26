@@ -14,6 +14,7 @@
 #include <new>
 #include <vector>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/ctgpcheck.hpp"
 #include "riftwii/ctgpefa.hpp"
 #include "riftwii/ctgphashupdate.hpp"
@@ -106,17 +107,56 @@ bool read_hash_list(const CtgpUpdRequest& request, std::vector<std::uint8_t>& ou
     return ok;
 }
 
-// The version of `component` jelly.bin's /PACKAGES.BIN names; 0 when it
-// can't be read.
-std::uint32_t jelly_version(const CtgpUpdRequest& request, const std::string& component) {
+bool blob_packages(const CtgpUpdRequest& request, std::vector<riftwii::CtgpPackage>& packages,
+                   std::string& error) {
+    std::FILE* blob = std::fopen(request.blob_path.c_str(), "rb");
+    if (blob == nullptr) {
+        error = request.blob_path + " could not be opened";
+        return false;
+    }
+    std::uint64_t size = 0;
+    if (!riftwii::ctgp_file_size(blob, size)) {
+        std::fclose(blob);
+        error = request.blob_path + ": the SD card would not give its size";
+        return false;
+    }
     riftwii::CtgpPackWriter disk;
+    const bool ok = disk.open(file_io(blob, false), size & ~511ull, error) && read_list(disk, packages, error);
+    disk.close();
+    std::fclose(blob);
+    if (!ok) {
+        error = "blob.bin: " + error;
+        return false;
+    }
+    return true;
+}
+
+bool jelly_packages(const CtgpUpdRequest& request, std::vector<riftwii::CtgpPackage>& packages,
+                   std::string& error) {
+    riftwii::CtgpPackWriter disk;
+    const bool ok = open_jelly(request, disk, error) && read_list(disk, packages, error);
+    disk.close();
+    if (!ok) {
+        error = "jelly.bin: " + error;
+        return false;
+    }
+    return true;
+}
+
+// HASH is kept on jelly.bin, the other components on blob.bin. Return
+// zero if the installed list can't be read during a version check.
+std::uint32_t installed_version(const CtgpUpdRequest& request, const std::string& component) {
     std::vector<riftwii::CtgpPackage> packages;
     std::string error;
-    std::uint32_t version = 0;
-    if (open_jelly(request, disk, error) && read_list(disk, packages, error))
-        version = riftwii::ctgp_package_version(packages, component);
-    disk.close();
-    return version;
+    const bool ok = component == "HASH" ? jelly_packages(request, packages, error)
+                                        : blob_packages(request, packages, error);
+    return ok ? riftwii::ctgp_package_version(packages, component) : 0;
+}
+
+riftwii::CtgpUpdateRead update_reader(std::FILE* file) {
+    return [file](std::uint64_t offset, std::uint8_t* out, std::size_t bytes) {
+        return fseeko(file, static_cast<off_t>(offset), SEEK_SET) == 0 && std::fread(out, 1, bytes, file) == bytes;
+    };
 }
 
 // The update's header and tables, from the first bytes of the file.
@@ -155,14 +195,6 @@ bool read_dia(const std::string& path, std::uint64_t expected, riftwii::CtgpDia&
     return true;
 }
 
-// A package version as CTGP-R shows it: 0x01031193 is "1.03.1193".
-std::string version_text(std::uint32_t version) {
-    char text[16];
-    std::snprintf(text, sizeof text, "%x.%02x.%04x", unsigned(version >> 24), unsigned((version >> 16) & 0xFF),
-                  unsigned(version & 0xFFFF));
-    return text;
-}
-
 // The version the update rebuilds from: its base record for its own
 // component (an update with none rebuilds from itself).
 std::uint32_t base_version_of(const riftwii::CtgpDia& dia) {
@@ -171,26 +203,6 @@ std::uint32_t base_version_of(const riftwii::CtgpDia& dia) {
         if (base.component == dia.component) base_version = base.version;
     }
     return base_version;
-}
-
-// The version of `component` blob.bin holds now; 0 when it can't be read.
-std::uint32_t pack_version(const CtgpUpdRequest& request, const std::string& component) {
-    std::FILE* blob = std::fopen(request.blob_path.c_str(), "rb");
-    if (blob == nullptr) return 0;
-    std::uint64_t size = 0;
-    if (!riftwii::ctgp_file_size(blob, size)) {
-        std::fclose(blob);
-        return 0;
-    }
-    riftwii::CtgpPackWriter disk;
-    std::vector<riftwii::CtgpPackage> packages;
-    std::string error;
-    std::uint32_t version = 0;
-    if (disk.open(file_io(blob, false), size & ~511ull, error) && read_list(disk, packages, error))
-        version = riftwii::ctgp_package_version(packages, component);
-    disk.close();
-    std::fclose(blob);
-    return version;
 }
 
 // The whole file at `path` against CTGP-R's signature (ctgpupdate.hpp): an
@@ -261,7 +273,7 @@ bool inspect(CtgpUpdRequest& request) {
     request.dia_component = dia.component;
     request.dia_version = dia.version;
     request.dia_base_version = base_version_of(dia);
-    request.pack_version = dia.component == "HASH" ? jelly_version(request, "HASH") : pack_version(request, dia.component);
+    request.pack_version = installed_version(request, dia.component);
     // A HASH update brings whole lists: it goes onto any older set.
     if (dia.component == "HASH" && request.pack_version != 0 && request.pack_version < dia.version)
         request.dia_base_version = request.pack_version;
@@ -272,36 +284,7 @@ bool inspect(CtgpUpdRequest& request) {
 
 bool installed_packages(const CtgpUpdRequest& request, std::vector<riftwii::CtgpPackage>& out, std::string& error) {
     std::vector<riftwii::CtgpPackage> package_disk, hash_disk;
-    {
-        std::FILE* blob = std::fopen(request.blob_path.c_str(), "rb");
-        if (blob == nullptr) {
-            error = request.blob_path + " could not be opened";
-            return false;
-        }
-        std::uint64_t size = 0;
-        if (!riftwii::ctgp_file_size(blob, size)) {
-            std::fclose(blob);
-            error = request.blob_path + ": the SD card would not give its size";
-            return false;
-        }
-        riftwii::CtgpPackWriter disk;
-        const bool ok = disk.open(file_io(blob, false), size & ~511ull, error) && read_list(disk, package_disk, error);
-        disk.close();
-        std::fclose(blob);
-        if (!ok) {
-            error = "blob.bin: " + error;
-            return false;
-        }
-    }
-    {
-        riftwii::CtgpPackWriter disk;
-        const bool ok = open_jelly(request, disk, error) && read_list(disk, hash_disk, error);
-        disk.close();
-        if (!ok) {
-            error = "jelly.bin: " + error;
-            return false;
-        }
-    }
+    if (!blob_packages(request, package_disk, error) || !jelly_packages(request, hash_disk, error)) return false;
     out = riftwii::ctgp_check_records(package_disk, hash_disk);
     return true;
 }
@@ -406,16 +389,12 @@ bool note_version(riftwii::CtgpPackWriter& pack, std::uint32_t version, std::str
         error = "the pack's version list could not be read: " + error;
         return false;
     }
-    const std::uint32_t count = (std::uint32_t(list[12]) << 24) | (std::uint32_t(list[13]) << 16) |
-                                (std::uint32_t(list[14]) << 8) | list[15];
+    const std::uint32_t count = riftwii::be32(list.data() + 12);
     for (std::uint32_t i = 0; i < count && 16 + i * 16 + 16 <= list.size(); ++i) {
         std::uint8_t* record = list.data() + 16 + i * 16;
         // Exactly "CTGPR" (the name ends at its first NUL): not a CTGPRX.
         if (std::memcmp(record, "CTGPR", 5) != 0 || record[5] != 0) continue;
-        record[8] = std::uint8_t(version >> 24);
-        record[9] = std::uint8_t(version >> 16);
-        record[10] = std::uint8_t(version >> 8);
-        record[11] = std::uint8_t(version);
+        riftwii::put_be32(record + 8, version);
     }
     if (!pack.replace_file("/PACKAGES.BIN", list.data(), list.size(), error)) {
         error = "the pack's version list was not updated: " + error;
@@ -474,8 +453,8 @@ bool install_into(CtgpUpdRequest& request, riftwii::CtgpPackWriter& pack, const 
     if (read_list(pack, packages, error)) installed = riftwii::ctgp_package_version(packages, "CTGPR");
     const std::uint32_t base_version = base_version_of(dia);
     if (installed != base_version) {
-        error = "this pack is CTGP-R " + version_text(installed) + ", but the update rebuilds from " +
-                version_text(base_version);
+        error = "this pack is CTGP-R " + riftwii::ctgp_version_text(installed) + ", but the update rebuilds from " +
+                riftwii::ctgp_version_text(base_version);
         return false;
     }
     // Every rebuilt file is checked against jelly.bin's CTGPR.HSH before it
@@ -493,12 +472,12 @@ bool install_into(CtgpUpdRequest& request, riftwii::CtgpPackWriter& pack, const 
     // rather than have every file fail its check. (The list's own checks come
     // later, in ctgp_hash_list_digest; here only its label is read.)
     if (hash_list.size() >= 0x2C) {
-        const std::uint32_t label = (std::uint32_t(hash_list[0x28]) << 24) | (std::uint32_t(hash_list[0x29]) << 16) |
-                                    (std::uint32_t(hash_list[0x2A]) << 8) | hash_list[0x2B];
+        const std::uint32_t label = riftwii::be32(hash_list.data() + 0x28);
         if (label < dia.version) {
             // Short enough for the menu's notice (140 characters) to show whole.
-            error = "CTGP-R's hash list in jelly.bin is for " + version_text(label) + ", older than this update (" +
-                    version_text(dia.version) + "), so its files can't be checked";
+            error = "CTGP-R's hash list in jelly.bin is for " + riftwii::ctgp_version_text(label) +
+                    ", older than this update (" + riftwii::ctgp_version_text(dia.version) +
+                    "), so its files can't be checked";
             request.hash_list_trouble = 1;
             request.hash_list_label = label;
             return false;
@@ -512,13 +491,8 @@ bool install_into(CtgpUpdRequest& request, riftwii::CtgpPackWriter& pack, const 
         error = "the update file could not be reopened";
         return false;
     }
-    const riftwii::CtgpUpdateRead read_update = [update_file](std::uint64_t offset, std::uint8_t* out,
-                                                              std::size_t bytes) {
-        return fseeko(update_file, static_cast<off_t>(offset), SEEK_SET) == 0 &&
-               std::fread(out, 1, bytes, update_file) == bytes;
-    };
     const bool ok = riftwii::ctgp_update_apply(
-        read_update, length, target, [&](const std::string& line) { log_line(request, line); },
+        update_reader(update_file), length, target, [&](const std::string& line) { log_line(request, line); },
         riftwii::CtgpUpdateFileDone(), request.step, failure, error);
     std::fclose(update_file);
     if (!ok && target.list_did_not_vouch()) request.hash_list_trouble = 1;
@@ -542,14 +516,14 @@ bool install_hash(CtgpUpdRequest& request, const riftwii::CtgpDia& dia, std::uin
         error = "jelly.bin: " + (request.sd.jelly_error.empty() ? std::string("not found") : request.sd.jelly_error);
         return false;
     }
-    const std::uint32_t installed = jelly_version(request, "HASH");
+    const std::uint32_t installed = installed_version(request, "HASH");
     if (installed == 0) {
         error = "jelly.bin's version list could not be read";
         return false;
     }
     if (dia.version <= installed) {
-        error = "jelly.bin already has hash lists " + version_text(installed) + ", not older than this update (" +
-                version_text(dia.version) + ")";
+        error = "jelly.bin already has hash lists " + riftwii::ctgp_version_text(installed) +
+                ", not older than this update (" + riftwii::ctgp_version_text(dia.version) + ")";
         return false;
     }
     if (request.step) request.step(0, 1, "jelly.bin", 0.0, 0.0);
@@ -558,14 +532,9 @@ bool install_hash(CtgpUpdRequest& request, const riftwii::CtgpDia& dia, std::uin
         error = "the update file could not be reopened";
         return false;
     }
-    const riftwii::CtgpUpdateRead read_update = [update_file](std::uint64_t offset, std::uint8_t* out,
-                                                              std::size_t bytes) {
-        return fseeko(update_file, static_cast<off_t>(offset), SEEK_SET) == 0 &&
-               std::fread(out, 1, bytes, update_file) == bytes;
-    };
     std::vector<riftwii::CtgpHashUpdateList> lists;
     riftwii::CtgpUpdateFailure failure = riftwii::CtgpUpdateFailure::Temporary;
-    const bool built = riftwii::ctgp_hash_update_build(read_update, length, dia, lists, failure, error);
+    const bool built = riftwii::ctgp_hash_update_build(update_reader(update_file), length, dia, lists, failure, error);
     std::fclose(update_file);
     if (!built) {
         // Nothing was written: a broken update can be set aside at once.
@@ -576,7 +545,7 @@ bool install_hash(CtgpUpdRequest& request, const riftwii::CtgpDia& dia, std::uin
     }
     for (const riftwii::CtgpHashUpdateList& list : lists)
         log_line(request, list.disk_path + ": " + std::to_string(list.bytes.size()) + " bytes, signed list for " +
-                              version_text(list.label));
+                              riftwii::ctgp_version_text(list.label));
     if (request.step) request.step(0, 1, "jelly.bin", 0.3, 0.3);
     const auto key = riftwii::ctgp_efb_key(riftwii::ctgp_jelly_key_words(), jelly->entry.write_time,
                                            jelly->entry.write_date, jelly->entry.create_time, jelly->entry.create_date);
@@ -602,7 +571,8 @@ bool install_hash(CtgpUpdRequest& request, const riftwii::CtgpDia& dia, std::uin
     // memory may turn the success into a reported failure (the journal is
     // already gone, so the DOL would have nothing to replay).
     const std::string done_line =
-        "jelly.bin now has hash lists " + version_text(dia.version) + " (written in place; its entry and key unchanged)";
+        "jelly.bin now has hash lists " + riftwii::ctgp_version_text(dia.version) +
+        " (written in place; its entry and key unchanged)";
     // libogc's SD driver writes synchronously: a raw write is on the card
     // when it returns.
     const bool ok = riftwii::ctgp_hash_update_install(raw, jelly->entry.size & ~511ull, key, riftwii::ctgp_blob_chunk_iv(),

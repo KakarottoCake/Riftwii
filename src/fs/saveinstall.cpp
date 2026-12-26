@@ -13,9 +13,11 @@
 #include "riftwii/emunand.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/netsavekeep.hpp"
 
 namespace riftwii {
+
 namespace {
 
 bool exists(const std::string& path) {
@@ -23,15 +25,6 @@ bool exists(const std::string& path) {
     // Any error other than absence must fail closed at a later mkdir/move,
     // rather than assume permission errors mean an available backup name.
     return stat(path.c_str(), &status) == 0 || errno != ENOENT;
-}
-
-bool mkdirs(const std::string& path) {
-    for (std::size_t i = path.find('/'); i != std::string::npos; i = path.find('/', i + 1)) {
-        if (i == 0 || path[i - 1] == ':') continue;
-        const std::string parent = path.substr(0, i);
-        if (mkdir(parent.c_str(), 0777) != 0 && errno != EEXIST) return false;
-    }
-    return mkdir(path.c_str(), 0777) == 0 || errno == EEXIST;
 }
 
 // Only paths from the validated plan are removed, in reverse depth order.
@@ -237,7 +230,7 @@ bool save_install_wii_zip(const SaveListing& save, const std::string& root, cons
         return false;
     }
     const std::string destination = save_backup_path(title, timestamp, exists);
-    if (destination.empty() || !mkdirs(title) || mkdir(stage.c_str(), 0777) != 0) {
+    if (destination.empty() || !make_folders(title) || mkdir(stage.c_str(), 0777) != 0) {
         error = "the save's staging folder or backup name could not be made";
         return false;
     }
@@ -256,7 +249,7 @@ bool save_install_wii_zip(const SaveListing& save, const std::string& root, cons
         written.push_back(relative);
         const std::string path = stage + "/" + relative;
         const std::size_t slash = path.rfind('/');
-        if (!mkdirs(path.substr(0, slash))) {
+        if (!make_folders(path.substr(0, slash))) {
             error = "a folder for the save could not be made";
             ok = false;
             break;

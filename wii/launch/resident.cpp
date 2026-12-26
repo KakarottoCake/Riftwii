@@ -120,11 +120,7 @@ std::uint32_t game_arena1_hi() {
 }
 
 bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, std::string& why) {
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     // The same search install_resident makes: the runtime writes the
     // request and starts the channel through the game's own IOS_Ioctlv.
     // IOS_Open and IOS_Close acquire ES only for that transition.
@@ -168,12 +164,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     if (!parse_resident_blob(blob_bytes.data(), blob_bytes.size(), blob, error)) return false;
 
     // 1. Find the SDK's IPC entry points in the text the apploader loaded.
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (!s.used()) continue;
-        text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     IpcSymbols symbols;
     if (!find_ipc_symbols(text, symbols, error)) return false;
     logf("Resident: IOS_IoctlAsync at 0x%08x (%u DI commands agree), IOS_IoctlvAsync at 0x%08x\n",
@@ -208,7 +199,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     std::uint32_t displaced[RT_IPC_ENTRIES][4] = {};
     std::uint32_t hook_site[RT_IPC_ENTRIES] = {};
     bool hooked[RT_IPC_ENTRIES] = {};
-    unsigned hooked_count = 0;
     bool open_at_second = false;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
         if (entry_address[e] == 0) continue;
@@ -225,7 +215,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
                 hook_site[e] = entry_address[e] + 4;
                 open_at_second = true;
                 hooked[e] = true;
-                ++hooked_count;
                 continue;
             }
         }
@@ -247,7 +236,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             }
         }
         hooked[e] = ok;
-        if (ok) ++hooked_count;
     }
 
     // 3. Reserve the top of the MEM1 arena for the blob and the bottom of
@@ -666,7 +654,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
         logf("Resident: %s; not hooked\n", buf);
         hooked[e] = false;
-        --hooked_count;
     }
     unsigned veneers = 0;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
@@ -684,7 +671,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             // Checked above; kept so nothing is ever written out of reach.
             logf("Resident: %s is out of a branch's reach; not hooked\n", ipc_entry_name(e));
             hooked[e] = false;
-            --hooked_count;
             continue;
         }
         store_words(hook_site[e], &branch, 1);
@@ -754,7 +740,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     out.fs_state = has_fs ? fs_state_address : 0;
     out.context_now = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(ctx));
     logf("Resident: %u bytes at 0x%08x, MEM1 arena top 0x%08x -> 0x%08x, gecko %s, %u IPC function(s) hooked\n",
-         blob.size, place.code_base, arena1_hi, place.new_arena1_hi, options.gecko ? "on" : "off", hooked_count);
+         blob.size, place.code_base, arena1_hi, place.new_arena1_hi, options.gecko ? "on" : "off", out.hook_site_count);
     if (options.veneers_at_arena_top) {
         logf("Resident: code in MEM2 with the data; %u veneer(s)%s at the MEM1 arena's top, 0x%08x (%u bytes of MEM1 "
              "instead of the code's %u)\n", veneers, out.restart_hooked ? " and OSRestart's" : "", veneer_room,

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/zipread.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/zipread.hpp"
 
@@ -177,10 +178,6 @@ bool png_header_plausible(const std::uint8_t* head, std::size_t size, std::uint3
     return width >= 1 && height >= 1 && width <= max_side && height <= max_side;
 }
 
-std::uint32_t png_crc32(const std::uint8_t* data, std::size_t size) {
-    return zip_crc32_update(0, data, size);
-}
-
 namespace {
 
 bool decode_core(const std::uint8_t* png, std::size_t size, ZlibInflate inflate, std::uint32_t max_side,
@@ -210,7 +207,7 @@ bool decode_core(const std::uint8_t* png, std::size_t size, ZlibInflate inflate,
         const std::uint8_t* type = png + at + 4;
         const std::uint8_t* data = png + at + 8;
         const bool critical = (type[0] & 0x20) == 0;
-        const bool crc_ok = png_crc32(type, length + 4) == Be32(data + length);
+        const bool crc_ok = zip_crc32_update(0, type, length + 4) == Be32(data + length);
         at += 12 + std::size_t(length);
         auto named = [&](const char* name) { return std::memcmp(type, name, 4) == 0; };
         if (!crc_ok) {

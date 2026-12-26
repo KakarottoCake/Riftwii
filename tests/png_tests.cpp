@@ -4,6 +4,7 @@
 // filters, Adam7, transparency and gamma, against images this file
 // writes itself (zlib "stored" blocks, so the host needs no zlib).
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/zipread.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -28,7 +29,7 @@ void Chunk(Bytes& png, const char* type, const Bytes& data, bool break_crc = fal
     const std::size_t start = png.size();
     png.insert(png.end(), type, type + 4);
     png.insert(png.end(), data.begin(), data.end());
-    std::uint32_t crc = riftwii::png_crc32(png.data() + start, data.size() + 4);
+    std::uint32_t crc = riftwii::zip_crc32_update(0, png.data() + start, data.size() + 4);
     if (break_crc) crc ^= 1;
     Put32(png, crc);
 }
@@ -411,7 +412,7 @@ static void test_refusals() {
     Chunk(gap, "IDAT", Bytes(z.begin() + 4, z.end()));
     Chunk(gap, "IEND", {});
     EXPECT_TRUE(!Decode(gap, rgba, w, h, error));
-    EXPECT_EQ(riftwii::png_crc32(reinterpret_cast<const std::uint8_t*>("IEND"), 4), 0xAE426082u);
+    EXPECT_EQ(riftwii::zip_crc32_update(0, reinterpret_cast<const std::uint8_t*>("IEND"), 4), 0xAE426082u);
 }
 
 // decode_png_in: the same picture from a caller's block, which is all it
