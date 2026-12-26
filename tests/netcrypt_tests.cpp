@@ -341,7 +341,7 @@ static void set_up(lobby::Session* consoles) {
 }
 
 static void run(lobby::Session* consoles, unsigned milliseconds) {
-    for (const uint32_t end = clock_ms + milliseconds; clock_ms < end; clock_ms += 16) {
+    for (const uint32_t start = clock_ms; clock_ms - start < milliseconds; clock_ms += 16) {
         for (int index = 0; index < 2; ++index) {
             if (!consoles[index].error) consoles[index].pump(clock_ms);
         }
@@ -600,6 +600,29 @@ static void server_away() {
         assert(consoles[0].code_text(is_code) == "KART-42QX" && is_code && created == 1);
     }
 }
+
+// The milliseconds follow the Wii's clock and start over every 49.7 days. In
+// the upper half of their range (January 6 to 31, 2027, say) a host sent its
+// room to nobody, and every guest left after five seconds.
+static void room_on_any_date() {
+    using namespace riftwii::lobby;
+    // The last one starts over during the test.
+    for (const uint32_t start : {1000u, 0x7ffff000u, 0x80000000u, 0xb45a4a00u, 0xffff0000u, 0xffffe000u}) {
+        Session consoles[2];
+        set_up(consoles);
+        clock_ms = start;
+        // The timer open() sets is left at 0 here, which has to work too, except
+        // in the last minute: there 0 really is only moments ahead.
+        if (start == 0xffffe000u) consoles[0].last_send = start - 1000;
+        homes[0].sent_to.push_back(homes[1].outside);  // the host's port is forwarded
+        consoles[1].connect(homes[0].outside, clock_ms);
+        run(consoles, 12000);
+        for (const Session& console : consoles) {
+            assert(!console.error && console.page == Page::Room);
+            assert(console.room.roster.count == 2);
+        }
+    }
+}
 }  // namespace internet
 
 static Bytes hex(const char* text) {
@@ -850,6 +873,7 @@ int main() {
     internet::look_up_again();
     internet::no_way_through();
     internet::server_away();
+    internet::room_on_any_date();
     packets();
     traffic(false);
     traffic(true);
