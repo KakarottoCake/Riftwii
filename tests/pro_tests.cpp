@@ -79,6 +79,20 @@ std::uint32_t Out(rtpro_state& st, Bytes& acl) {
     return OutIn(st, acl, static_cast<std::uint32_t>(acl.size()));
 }
 
+void ReadProId(rtpro_state& state, std::uint16_t handle) {
+    Bytes read = Acl(handle, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
+    Out(state, read);
+    Bytes reply = Acl(handle, ReadReply(0x00FA, 6, 0, {0x00, 0x00, 0xA4, 0x20, 0x01, 0x20}));
+    In(state, reply);
+}
+
+Bytes Report34(std::uint16_t handle, const Bytes& buttons) {
+    Bytes report = {0xA1, 0x34, 0x00, 0x00};
+    report.insert(report.end(), buttons.begin(), buttons.end());
+    report.resize(23, 0);
+    return Acl(handle, report);
+}
+
 // The Pro Controller's eleven bytes: sticks (12 bits LE), buttons (active low).
 Bytes ProBytes(int lx, int rx, int ly, int ry, std::uint8_t b8, std::uint8_t b9) {
     return {static_cast<std::uint8_t>(lx), static_cast<std::uint8_t>(lx >> 8), static_cast<std::uint8_t>(rx),
@@ -119,10 +133,7 @@ void test_late_pro() {
     EXPECT_EQ(mode[11], 0x37);
     EXPECT_EQ(st.links[0].physical_mode, 0x37);
     // The ID read says it is a Pro Controller.
-    Bytes read = Acl(kRemote, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
-    Out(st, read);
-    Bytes reply = Acl(kRemote, ReadReply(0x00FA, 6, 0, {0x00, 0x00, 0xA4, 0x20, 0x01, 0x20}));
-    In(st, reply);
+    ReadProId(st, kRemote);
     EXPECT_EQ(st.links[0].pro, RTPRO_BY_ID);
     EXPECT_EQ(st.late_pros, 1u);
     EXPECT_EQ(st.links[0].needs_mode, 1u);
@@ -153,18 +164,11 @@ void test_late_pro() {
     EXPECT_EQ(st.links[0].physical_mode, RTPRO_MODE);
     // The Pro now answers 0x34; the game still gets its 0x37.
     const Bytes pro = ProBytes(0x800, 0x800, 0x800, 0x800, 0xFF, 0xEF);
-    Bytes r = {0xA1, 0x34, 0x00, 0x00};
-    r.insert(r.end(), pro.begin(), pro.end());
-    r.resize(23, 0x00);
-    Bytes acl = Acl(kRemote, r);
+    Bytes acl = Report34(kRemote, pro);
     In(st, acl);
     EXPECT_EQ(acl[9], 0x37);
 }
 
-// Only a report that can carry the fix without losing anything takes it:
-// a rumble report, or an LED report whose LEDs are already what the game
-// last set, and only when no acknowledgement is asked (wiibrew: a 0x22
-// answers a report whose first byte has bit 1 set).
 // Issue #216 (CodeRabbit on #508): the camera switched on while the link
 // was not yet known to be a Pro is still in its status once it is.
 void test_late_pro_camera() {
@@ -175,26 +179,24 @@ void test_late_pro_camera() {
     EXPECT_EQ(Out(st, camera) & RTPRO_CHANGED, 0u);  // a Wii Remote's, as it is
     Bytes speaker = Acl(kRemote, {0xA2, 0x14, 0x04});
     EXPECT_EQ(Out(st, speaker) & RTPRO_CHANGED, 0u);
-    Bytes read = Acl(kRemote, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
-    Out(st, read);
-    Bytes reply = Acl(kRemote, ReadReply(0x00FA, 6, 0, {0x00, 0x00, 0xA4, 0x20, 0x01, 0x20}));
-    In(st, reply);
+    ReadProId(st, kRemote);
     EXPECT_EQ(st.links[0].pro, RTPRO_BY_ID);
     Bytes status = Acl(kRemote, {0xA1, 0x20, 0x00, 0x00, 0x02, 0x00, 0x00, 0xC0});
     In(st, status);
     EXPECT_EQ(status[12], 0x0E);  // the camera and the speaker
 }
 
+// Only a report that can carry the fix without losing anything takes it:
+// a rumble report, or an LED report whose LEDs are already what the game
+// last set, and only when no acknowledgement is asked (wiibrew: a 0x22
+// answers a report whose first byte has bit 1 set).
 void test_late_pro_choices() {
     rtpro_state st;
     rtpro_init(&st);
     Connect(st, kRemote, kOtherAddress);
     Bytes mode = Acl(kRemote, {0xA2, 0x12, 0x04, 0x37});
     Out(st, mode);
-    Bytes read = Acl(kRemote, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
-    Out(st, read);
-    Bytes reply = Acl(kRemote, ReadReply(0x00FA, 6, 0, {0x00, 0x00, 0xA4, 0x20, 0x01, 0x20}));
-    In(st, reply);
+    ReadProId(st, kRemote);
     EXPECT_EQ(st.links[0].needs_mode, 1u);
     // LEDs that change: sent as they are, and remembered.
     Bytes leds = Acl(kRemote, {0xA2, 0x11, 0x10});
@@ -230,10 +232,7 @@ void test_known_pro_needs_no_fix() {
     Bytes mode = Acl(kPro, {0xA2, 0x12, 0x04, 0x37});
     EXPECT_TRUE(Out(st, mode) & RTPRO_CHANGED);
     EXPECT_EQ(mode[11], RTPRO_MODE);
-    Bytes read = Acl(kPro, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
-    Out(st, read);
-    Bytes reply = Acl(kPro, ReadReply(0x00FA, 6, 0, {0x00, 0x00, 0xA4, 0x20, 0x01, 0x20}));
-    In(st, reply);
+    ReadProId(st, kPro);
     EXPECT_EQ(st.late_pros, 0u);
     EXPECT_EQ(st.links[0].needs_mode, 0u);
     Bytes rumble = Acl(kPro, {0xA2, 0x10, 0x00});
@@ -256,10 +255,7 @@ void test_mode_log() {
     EXPECT_EQ(st.mode_log[0].continuous, 0x04);
     EXPECT_EQ(st.mode_log[0].pro, 0u);
     EXPECT_EQ(st.mode_log[0].rewritten, 0u);
-    Bytes read = Acl(kRemote, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
-    Out(st, read);
-    Bytes reply = Acl(kRemote, ReadReply(0x00FA, 6, 0, {0x00, 0x00, 0xA4, 0x20, 0x01, 0x20}));
-    In(st, reply);
+    ReadProId(st, kRemote);
     // 0x34 already: nothing to change, but now known to be a Pro.
     Bytes same = Acl(kRemote, {0xA2, 0x12, 0x00, 0x34});
     EXPECT_EQ(Out(st, same) & RTPRO_CHANGED, 0u);
@@ -603,16 +599,10 @@ void test_data_reports() {
     rtpro_init(&st);
     Connect(st, kPro, kProAddress);
     const Bytes pro = ProBytes(0x800, 0x800, 0x800, 0x800, 0xFF, 0xEF);
-    const auto report34 = [&]() {
-        Bytes r = {0xA1, 0x34, 0x00, 0x00};
-        r.insert(r.end(), pro.begin(), pro.end());
-        r.resize(23, 0x00);
-        return Acl(kPro, r);
-    };
     // The game asked for 0x37 (buttons, accelerometer, IR, 6 extension bytes).
     Bytes mode = Acl(kPro, {0xA2, 0x12, 0x04, 0x37});
     Out(st, mode);
-    Bytes r = report34();
+    Bytes r = Report34(kPro, pro);
     std::uint32_t what = 0;
     const std::uint32_t n = In(st, r, &what);
     EXPECT_TRUE(what & RTPRO_CHANGED);
@@ -631,7 +621,7 @@ void test_data_reports() {
     Connect(st2, kPro, kProAddress);
     Bytes mode30 = Acl(kPro, {0xA2, 0x12, 0x00, 0x30});
     Out(st2, mode30);
-    Bytes r2 = report34();
+    Bytes r2 = Report34(kPro, pro);
     const std::uint32_t n2 = In(st2, r2);
     EXPECT_EQ(n2, 8u + 4u);
     EXPECT_EQ(r2[2], 8);   // ACL length: L2CAP header + 4
@@ -643,7 +633,7 @@ void test_data_reports() {
     Connect(st3, kPro, kProAddress);
     Bytes mode3d = Acl(kPro, {0xA2, 0x12, 0x00, 0x3D});
     Out(st3, mode3d);
-    Bytes r3 = report34();
+    Bytes r3 = Report34(kPro, pro);
     In(st3, r3);
     EXPECT_EQ(r3[9], 0x3D);
     EXPECT_EQ(r3[10] & 0x3F, 32);
@@ -760,10 +750,7 @@ void test_encryption() {
         EXPECT_EQ(st.bad_keys, 0u);
         // A report with A held: what the game decrypts is the Classic's bytes.
         const Bytes pro = ProBytes(0x800, 0x800, 0x800, 0x800, 0xFF, 0xEF);
-        Bytes r = {0xA1, 0x34, 0x00, 0x00};
-        r.insert(r.end(), pro.begin(), pro.end());
-        r.resize(23, 0);
-        Bytes acl = Acl(kPro, r);
+        Bytes acl = Report34(kPro, pro);
         In(st, acl);
         std::uint8_t plain[6];
         rtpro_classic(pro.data(), plain);
@@ -830,10 +817,7 @@ void test_encryption() {
         Bytes mode = Acl(kPro, {0xA2, 0x12, 0x04, 0x34});
         Out(st, mode);
         const Bytes pro = ProBytes(0x800, 0x800, 0x800, 0x800, 0xFF, 0xEF);
-        Bytes r = {0xA1, 0x34, 0x00, 0x00};
-        r.insert(r.end(), pro.begin(), pro.end());
-        r.resize(23, 0);
-        Bytes rep = Acl(kPro, r);
+        Bytes rep = Report34(kPro, pro);
         In(st, rep);
         // The old games decrypt with (x ^ 0x17) + 0x17.
         EXPECT_EQ(static_cast<std::uint8_t>((rep[8 + 4 + 5] ^ 0x17) + 0x17), 0xEF);

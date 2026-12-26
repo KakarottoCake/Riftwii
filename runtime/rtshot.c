@@ -3,6 +3,8 @@
 /* In-game screenshots: combo, picture and file (rtshot.h). */
 #include "rtshot.h"
 
+#include "rtbytes.h"
+
 static struct rtshot_remote* rtshot_remote_for(struct rtshot_input* in, uint16_t handle) {
     const uint16_t connection = handle + 1u;
     uint32_t i;
@@ -85,13 +87,6 @@ int rtshot_frame(uint16_t vtr, uint16_t picture, uint32_t top_base, struct rtsho
     return 1;
 }
 
-static void put32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
 void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, const uint8_t* acl, uint32_t size,
                        uint32_t time) {
     uint32_t l2cap_len, id, i, remote = RTSHOT_REMOTES;
@@ -112,7 +107,7 @@ void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, c
     if (remote == RTSHOT_REMOTES) return;  /* rtshot_acl hasn't seen it */
     if (m->connection[remote] != connection) {
         /* The slot went to another connection: the calibration read before
-         * was the last Wii Remote's (CodeRabbit CLI), and so were its
+         * was the last Wii Remote's, and so were its
          * samples, which the new one's calibration would scale wrongly: the
          * window starts again (a recording is one Wii Remote's swing). */
         if (m->connection[remote] != 0) {
@@ -157,18 +152,18 @@ uint32_t rtshot_motion_file(const struct rtshot_motion* m, uint8_t* out, const u
     const uint32_t count = m->count < RTSHOT_MOTION_SAMPLES ? m->count : RTSHOT_MOTION_SAMPLES;
     const uint32_t first = (m->next + RTSHOT_MOTION_SAMPLES - count) % RTSHOT_MOTION_SAMPLES;
     for (i = 0; i < RTSHOT_MOTION_HEADER_BYTES; ++i) out[i] = 0;
-    put32(out, RTSHOT_MOTION_MAGIC);
-    put32(out + 4, RTSHOT_MOTION_VERSION);
-    put32(out + 8, count);
-    put32(out + 12, ticks_per_second);
+    rt_put_be32(out, RTSHOT_MOTION_MAGIC);
+    rt_put_be32(out + 4, RTSHOT_MOTION_VERSION);
+    rt_put_be32(out + 8, count);
+    rt_put_be32(out + 12, ticks_per_second);
     for (i = 0; i < 6u; ++i) out[16 + i] = game_id[i];
-    put32(out + 24, m->calibrated);
+    rt_put_be32(out + 24, m->calibrated);
     for (i = 0; i < RTSHOT_REMOTES; ++i)
         for (k = 0; k < RTSHOT_CALIBRATION_BYTES; ++k) out[28 + i * RTSHOT_CALIBRATION_BYTES + k] = m->calibration[i][k];
     at = RTSHOT_MOTION_HEADER_BYTES;
     for (i = 0; i < count; ++i) {
         const struct rtshot_motion_sample* s = &m->samples[(first + i) % RTSHOT_MOTION_SAMPLES];
-        put32(out + at, s->time);
+        rt_put_be32(out + at, s->time);
         for (k = 0; k < 3u; ++k) {
             out[at + 4 + k * 2] = (uint8_t)(s->axes[k] >> 8);
             out[at + 5 + k * 2] = (uint8_t)s->axes[k];
@@ -184,14 +179,14 @@ void rtshot_header(uint8_t* out, const struct rtshot_frame* f, const uint8_t* ga
                    uint32_t time) {
     uint32_t i;
     for (i = 0; i < RTSHOT_HEADER_BYTES; ++i) out[i] = 0;
-    put32(out, RTSHOT_MAGIC);
-    put32(out + 4, RTSHOT_VERSION);
-    put32(out + 8, f->width);
-    put32(out + 12, f->lines);
-    put32(out + 16, f->flags);
+    rt_put_be32(out, RTSHOT_MAGIC);
+    rt_put_be32(out + 4, RTSHOT_VERSION);
+    rt_put_be32(out + 8, f->width);
+    rt_put_be32(out + 12, f->lines);
+    rt_put_be32(out + 16, f->flags);
     for (i = 0; i < 6u; ++i) out[20 + i] = game_id[i];
-    put32(out + 28, index);
-    put32(out + 32, time);
+    rt_put_be32(out + 28, index);
+    rt_put_be32(out + 32, time);
 }
 
 /* Character by character: the blob has no constant data. */

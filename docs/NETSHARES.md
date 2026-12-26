@@ -145,8 +145,8 @@ The settings file is not added to problem reports.
   - The signature is checked on the final SESSION_SETUP reply and on
     every reply after it; the earlier NEGOTIATE and SESSION_SETUP
     replies of the login are not covered by it.
-  - The random key of the key exchange comes from the operating system on
-    the host and from the TLS entropy pool on the Wii (started by the
+  - The random key of the key exchange comes from the TLS entropy pool on
+    the Wii (started by the
     first take when the menu hasn't started it, as in a test build's
     autorun). The Wii has no random source of its own: the pool is
     seeded from the card's seed file (`sd:/riftwii/seed.bin`, renewed at
@@ -470,12 +470,11 @@ build over both SMB and NFS, started from Home and from autorun.
 
 `include/riftwii/netshare.hpp` owns address parsing, the small `Share`
 interface and discovery. `netshare_client.hpp` owns the real client and
-transport interface. Host callers can use `socket_transport()`; Wii
-callers can use `NetShareTransport()`. Connect before discovery, and
-disconnect before an IOS reload. All paths passed to `Share` operations
-are relative to the configured folder. A returned `Game` retains the
-private connection settings for the launch side; print only
-`game.share.label()`.
+transport interface. Wii callers can use `NetShareTransport()`. Connect
+before discovery, and disconnect before an IOS reload. All paths passed
+to `Share` operations are relative to the configured folder. A returned
+`Game` retains the private connection settings for the launch side;
+print only `game.share.label()`.
 
 Home keeps the discovered games in memory rather than adding them to
 `homelist.txt`. Its saved tile order uses a hash of the share label,
@@ -484,8 +483,8 @@ the order file contains no connection settings. Password changes do not
 move a tile.
 
 `StartNetShareScan()` starts work only on the existing network worker.
-Wait until `NetSharesBusy()` is false before reading `NetShareGames()` and
-`NetShareError()`; the accessors join the worker before returning.
+Wait until `NetSharesBusy()` is false, then call `TakeNetShareGames()` once.
+It joins the worker and returns the game list and any error.
 
 The libraries and exact upstream commits are recorded in
 [NOTICE.md](../NOTICE.md) and each vendor folder's `README.riftwii.md`.

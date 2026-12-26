@@ -28,16 +28,11 @@ import zlib
 
 # A vWii forces 4:3 (or title checks) on a title ID that starts with C, D,
 # E, F, H, J, L, M, N, P, Q, R, S, T, W or X, unless Priiloader's
-# pillarboxing hacks are on. U is none of them. (Versions 1 to 5 were
-# 00010001-RFTW, in 4:3 on a vWii; the installer removes that one.)
+# pillarboxing hacks are on. U is none of them.
 TITLE_ID = 0x0001000155465457  # 00010001-UFTW
-OLD_TITLE_ID = 0x0001000152465457  # 00010001-RFTW
 # The version the installer puts on. Raising it means deciding who is asked
 # to update, and whether they have to, on a Wii and on a Wii U:
-# docs/CHANNEL.md, "Raising the version". Version 17 changes the line under the logo. Version 15 keeps the banner
-# and icon's shapes on 16:9 and centres the art above the Menu's buttons; its
-# start animation no longer tears (two framebuffers). Version 16 reads RiftWii
-# while its start animation plays.
+# docs/CHANNEL.md, "Raising the version".
 TITLE_VERSION = 17
 # The TMD's access rights (0x1D8): bit 0 asks ES for hardware access (AHBPROT
 # off), as the Homebrew Channel's own title does. Without it RiftWii started
@@ -256,8 +251,6 @@ def hermite_at(keys, f):
         return keys[-1][1]
     for (f0, v0, s0), (f1, v1, s1) in zip(keys, keys[1:]):
         if f0 <= f < f1:
-            if f1 == f0:
-                continue
             t = (f - f0) / (f1 - f0)
             d = f1 - f0
             return (v0 * (2 * t ** 3 - 3 * t ** 2 + 1) + v1 * (-2 * t ** 3 + 3 * t ** 2) +
@@ -930,12 +923,9 @@ LOADER_HI = 0x80010000
 
 
 def check_loader(dol):
-    """The channel's boot program (channel/loader), checked for the layout
-    both a Wii and a vWii need: a Wii starts it at physical 0x3400 whatever
-    the DOL's entry field says, a vWii (the Wii U's BC-NAND) jumps to that
-    field. So: the first text section at 0x80003400 holding start.S (its
-    "RFTW" mark at +4), the entry field at vwii_entry (0x80003408), and
-    all of it small and below 0x80010000, under the forwarder."""
+    """Check the vWii loader. BC-NAND jumps to vwii_entry (0x80003408).
+    Keep start.S at 0x80003400 with its RFTW mark at +4 and the whole
+    loader below the forwarder at 0x80010000."""
     if len(dol) < 0x100:
         sys.exit("loader: not a DOL")
     offsets = struct.unpack_from(">18I", dol, 0x00)
@@ -1011,7 +1001,6 @@ def main(argv):
         info = os.path.join(out, "riftwii_channel_info.h")
         open(info, "w").write("// Written by tools/make_channel.py.\n#pragma once\n"
                               f"#define RIFTWII_CHANNEL_TITLE 0x{TITLE_ID:016x}ull\n"
-                              f"#define RIFTWII_CHANNEL_OLD_TITLE 0x{OLD_TITLE_ID:016x}ull\n"
                               f"#define RIFTWII_CHANNEL_VERSION {TITLE_VERSION}u\n")
         if len(argv) == 9:
             open(os.path.join(argv[8], "00000000.app"), "wb").write(app0)

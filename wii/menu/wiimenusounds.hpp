@@ -8,6 +8,7 @@
 
 namespace riftwii::wii {
 
+void StopVoicesUsing(const u8* pcm);
 enum class MenuSoundEvent { Hover, Click, Tile, Back, Popup, PageNext, PagePrevious, Start, HomeOpen, HomeClose, Count };
 
 // Called on the menu thread, before GUI construction or with the GUI halted.

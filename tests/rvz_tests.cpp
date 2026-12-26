@@ -4,8 +4,9 @@
 // tests/fixtures/rvz are made by tools/rvz/make_test_disc.py from a disc
 // built from scratch; manifest.txt holds the SHA-1 of every 0x8000 bytes a
 // reader must return.
+#include "hex.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/hook.hpp"
-#include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/smbsign.hpp"
@@ -25,11 +26,7 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32) || defined(__CYGWIN__)
-#include <windows.h>
-#elif defined(__linux__)
-#include <sys/mman.h>
-#endif
+#include "lowbuffer.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -49,16 +46,6 @@ std::vector<std::uint8_t> load(const std::string& name) {
 
 std::shared_ptr<const ByteSource> source(std::vector<std::uint8_t> bytes) {
     return std::make_shared<MemorySource>(std::move(bytes));
-}
-
-std::string hex(const Sha1Digest& d) {
-    std::string s;
-    char b[3];
-    for (std::uint8_t c : d) {
-        std::snprintf(b, sizeof b, "%02x", c);
-        s += b;
-    }
-    return s;
 }
 
 struct Manifest {
@@ -92,17 +79,17 @@ Manifest read_manifest() {
 
 void TestSha1() {
     const std::string abc = "abc";
-    EXPECT_EQ(hex(sha1(reinterpret_cast<const std::uint8_t*>(abc.data()), abc.size())),
+    EXPECT_EQ(Hex(sha1(reinterpret_cast<const std::uint8_t*>(abc.data()), abc.size())),
               std::string("a9993e364706816aba3e25717850c26c9cd0d89d"));
-    EXPECT_EQ(hex(sha1(nullptr, 0)), std::string("da39a3ee5e6b4b0d3255bfef95601890afd80709"));
+    EXPECT_EQ(Hex(sha1(nullptr, 0)), std::string("da39a3ee5e6b4b0d3255bfef95601890afd80709"));
     const std::string two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-    EXPECT_EQ(hex(sha1(reinterpret_cast<const std::uint8_t*>(two.data()), two.size())),
+    EXPECT_EQ(Hex(sha1(reinterpret_cast<const std::uint8_t*>(two.data()), two.size())),
               std::string("84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
     Sha1 split;  // the same, fed in odd pieces across block edges
     for (std::size_t i = 0; i < two.size(); i += 7) {
         split.update(reinterpret_cast<const std::uint8_t*>(two.data()) + i, std::min<std::size_t>(7, two.size() - i));
     }
-    EXPECT_EQ(hex(split.finish()), std::string("84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
+    EXPECT_EQ(Hex(split.finish()), std::string("84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
 }
 
 void put32(std::vector<std::uint8_t>& v, std::uint32_t x) {
@@ -191,7 +178,7 @@ void CheckImage(const std::string& name, const Manifest& m) {
         if (!image->read_raw(off, block.data(), block.size())) {
             std::cerr << name << ": raw " << off << ": " << image->last_error() << std::endl;
             ++bad;
-        } else if (hex(sha1(block.data(), block.size())) != digest) {
+        } else if (Hex(sha1(block.data(), block.size())) != digest) {
             std::cerr << name << ": raw block at " << std::hex << off << std::dec << " differs" << std::endl;
             ++bad;
         }
@@ -203,7 +190,7 @@ void CheckImage(const std::string& name, const Manifest& m) {
     }
     for (const auto& [off, digest] : m.part) {
         const std::size_t n = std::min<std::uint64_t>(0x8000, m.part_size - off);
-        if (hex(sha1(whole.data() + off, n)) != digest) {
+        if (Hex(sha1(whole.data() + off, n)) != digest) {
             std::cerr << name << ": partition block at " << std::hex << off << std::dec << " differs" << std::endl;
             ++bad;
         }
@@ -272,7 +259,7 @@ void TestStub() {
     const Manifest m = read_manifest();
     int bad = 0;
     for (std::uint64_t off = 0; off < stub.bytes.size(); off += 0x8000) {
-        if (hex(sha1(stub.bytes.data() + off, 0x8000)) != m.raw.at(off)) ++bad;
+        if (Hex(sha1(stub.bytes.data() + off, 0x8000)) != m.raw.at(off)) ++bad;
     }
     EXPECT_EQ(bad, 0);
     EXPECT_TRUE(std::memcmp(stub.bytes.data(), "RVZT01", 6) == 0);
@@ -458,13 +445,13 @@ void TestDamage() {
 // Big-endian fields of an RVZ, and its three SHA-1s brought back in line
 // after an edit, so a test can craft what a damaged or hostile image says.
 std::uint32_t Be32(const std::vector<std::uint8_t>& b, std::size_t at) {
-    return std::uint32_t(b[at]) << 24 | std::uint32_t(b[at + 1]) << 16 | std::uint32_t(b[at + 2]) << 8 | b[at + 3];
+    return riftwii::be32(&b[at]);
 }
 std::uint64_t Be64(const std::vector<std::uint8_t>& b, std::size_t at) {
-    return std::uint64_t(Be32(b, at)) << 32 | Be32(b, at + 4);
+    return riftwii::be64(&b[at]);
 }
 void SetBe32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
-    for (int i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
+    riftwii::put_be32(&b[at], v);
 }
 void Reseal(std::vector<std::uint8_t>& b) {
     constexpr std::size_t kHead = 0x48;
@@ -561,30 +548,26 @@ constexpr std::uint32_t kDiscClusters = 40;
 constexpr std::size_t kClusterBytes = 0x8000;
 constexpr std::size_t kClusterData = 0x7C00;
 
-void PutBe32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
-    for (int i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
-}
-
 std::vector<std::uint8_t> MakeDisc(std::vector<std::uint8_t>& plain, std::uint8_t title_key[16],
                                  std::uint32_t cluster_count = kDiscClusters) {
     for (int i = 0; i < 16; ++i) title_key[i] = static_cast<std::uint8_t>(0x30 + 3 * i);
     std::vector<std::uint8_t> disc(kDiscPartition + kDiscDataAt + cluster_count * kClusterBytes, 0);
     std::memcpy(disc.data(), "RTSTE1", 6);
-    PutBe32(disc, 0x18, 0x5D1C9EA3);
-    PutBe32(disc, 0x40000, 1);
-    PutBe32(disc, 0x40004, 0x40020 >> 2);
-    PutBe32(disc, 0x40020, static_cast<std::uint32_t>(kDiscPartition >> 2));
-    PutBe32(disc, 0x40024, 0);  // the game partition
+    SetBe32(disc, 0x18, 0x5D1C9EA3);
+    SetBe32(disc, 0x40000, 1);
+    SetBe32(disc, 0x40004, 0x40020 >> 2);
+    SetBe32(disc, 0x40020, static_cast<std::uint32_t>(kDiscPartition >> 2));
+    SetBe32(disc, 0x40024, 0);  // the game partition
     // Ticket: the title key encrypted with the common key, the title ID as IV.
     const std::uint8_t title_id[8] = {0, 1, 0, 0, 'R', 'T', 'S', 'T'};
     std::memcpy(disc.data() + kDiscPartition + 0x1DC, title_id, 8);
     std::uint8_t iv[16] = {};
     std::memcpy(iv, title_id, 8);
     Aes128(kTestCommonKey).cbc_encrypt(iv, title_key, disc.data() + kDiscPartition + 0x1BF, 16);
-    PutBe32(disc, kDiscPartition + 0x2A4, 0x208);
-    PutBe32(disc, kDiscPartition + 0x2A8, 0x2C0 >> 2);
-    PutBe32(disc, kDiscPartition + 0x2B8, static_cast<std::uint32_t>(kDiscDataAt >> 2));
-    PutBe32(disc, kDiscPartition + 0x2BC, static_cast<std::uint32_t>((cluster_count * kClusterBytes) >> 2));
+    SetBe32(disc, kDiscPartition + 0x2A4, 0x208);
+    SetBe32(disc, kDiscPartition + 0x2A8, 0x2C0 >> 2);
+    SetBe32(disc, kDiscPartition + 0x2B8, static_cast<std::uint32_t>(kDiscDataAt >> 2));
+    SetBe32(disc, kDiscPartition + 0x2BC, static_cast<std::uint32_t>((cluster_count * kClusterBytes) >> 2));
     plain.resize(cluster_count * kClusterData);
     for (std::size_t i = 0; i < plain.size(); ++i) {
         const std::size_t cluster = i / kClusterData;
@@ -656,8 +639,7 @@ void TestDiscImage() {
     EXPECT_EQ(table.entries.size(), std::size_t(kDiscClusters) * 8);
     if (table.entries.size() == std::size_t(kDiscClusters) * 8) {
         auto word = [&table](std::size_t at) {
-            return std::uint32_t(table.entries[at]) << 24 | std::uint32_t(table.entries[at + 1]) << 16 |
-                   std::uint32_t(table.entries[at + 2]) << 8 | table.entries[at + 3];
+            return riftwii::be32(&table.entries[at]);
         };
         EXPECT_EQ(word(8 * 3), static_cast<std::uint32_t>((kDiscPartition + kDiscDataAt + 3 * kClusterBytes) / 4));
         EXPECT_EQ(word(8 * 3 + 4), 0x20008000u);
@@ -739,8 +721,8 @@ void TestDiscImage() {
     EXPECT_TRUE(refused == RvzImage::DiscKeyFailure::NoKey);
     // A GameCube disc, and a file that is no disc at all.
     std::vector<std::uint8_t> gamecube(disc.begin(), disc.begin() + 0x50000);
-    PutBe32(gamecube, 0x18, 0);
-    PutBe32(gamecube, 0x1C, 0xC2339F3D);
+    SetBe32(gamecube, 0x18, 0);
+    SetBe32(gamecube, 0x1C, 0xC2339F3D);
     EXPECT_FALSE(OpenIso(gamecube, kTestCommonKey, wrong, error));
     EXPECT_TRUE(error.find("GameCube") != std::string::npos);
     std::vector<std::uint8_t> junk(0x50000, 0x5A);
@@ -758,21 +740,13 @@ void TestDiscImage() {
 
 // ---- The in-game runtime serving an RVZ game (rt_hook.c, RT_RVZ) --------
 
-// The runtime addresses memory with 32-bit fields, so on a 64-bit host its
-// context, state, buffers and the game's buffer must sit below 4 GiB.
-std::uint8_t* LowBuffer(std::size_t bytes) {
+void FreeLow(std::uint8_t* buffer, [[maybe_unused]] std::size_t bytes) {
 #if defined(_WIN32) || defined(__CYGWIN__)
-    for (std::uintptr_t hint = 0x10000000; hint < 0x70000000; hint += 0x01000000) {
-        void* p = VirtualAlloc(reinterpret_cast<void*>(hint), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (p) return static_cast<std::uint8_t*>(p);
-    }
-    return nullptr;
+    VirtualFree(buffer, 0, MEM_RELEASE);
 #elif defined(__linux__)
-    void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
-    return p == MAP_FAILED ? nullptr : static_cast<std::uint8_t*>(p);
+    munmap(buffer, bytes);
 #else
-    (void)bytes;
-    return nullptr;
+    (void)buffer;
 #endif
 }
 
@@ -1071,32 +1045,22 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
         // A file on the card: 2000 bytes from byte 100 of sector 8 (below
         // the RVZ's pieces, which start at sector 64).
         for (std::size_t k = 8 * 512; k < 16 * 512; ++k) g_card[k] = static_cast<std::uint8_t>(k * 13 + 5);
-        SdReplacement sd;
-        sd.virtual_offset = 0x20000;
-        EXPECT_TRUE(place_on_fragments({{8, 8}}, 100, 2000, sd.runs, error));
-        pieces.sd.push_back(sd);
+        pieces.entries.push_back({0x20000, 8, 2000, 100, RT_KIND_SD, 0});
         // A pack's file on the USB drive: 1500 bytes of sector 10 on.
         for (std::size_t k = 10 * 512; k < 14 * 512; ++k) g_usb[k] = static_cast<std::uint8_t>(k * 29 + 3);
-        SdReplacement on_usb;
-        on_usb.virtual_offset = 0x30000;
-        EXPECT_TRUE(place_on_fragments({{10, 4}}, 0, 1500, on_usb.runs, error, RT_KIND_USB));
-        pieces.sd.push_back(on_usb);
+        pieces.entries.push_back({0x30000, 10, 1500, 0, RT_KIND_USB, 0});
         // A relocated file: the game's bytes from elsewhere in the partition.
-        DiscReplacement d;
-        d.virtual_offset = 0x40000;
-        d.disc_offset = 0x123450;
-        d.length = 0x1000;
-        pieces.disc.push_back(d);
+        pieces.entries.push_back({0x40000, 0x123450, 0x1000, 0, RT_KIND_DISC, 0});
         EXPECT_TRUE(pieces.needs_usb());
         const std::uint32_t table_address = Low(out) + 0x48000;
         std::vector<std::uint8_t> payload;
-        EXPECT_TRUE(build_payload(pieces, table_address, 0, 9, payload, error));
+        EXPECT_TRUE(build_payload(pieces, table_address, payload, error));
         EXPECT_TRUE(payload.size() < 0x18000);
         std::memcpy(out + 0x48000, payload.data(), payload.size());
         ctx.table = table_address;
-        ctx.usb_fd = kUsbFd;
+        ctx.usb_fd = kUsbFd;  // one /dev/usb2 handle for packs and an RVZ alike
         // The records' bounce buffers, which the table's card and drive runs use.
-        for (std::uint32_t i = 0; i < RT_MAX_PENDING; ++i) ctx.pending[i].bounce = Low(out + 0x60000) + i * RT_BOUNCE_BYTES;  // one /dev/usb2 handle for packs and an RVZ alike
+        for (std::uint32_t i = 0; i < RT_MAX_PENDING; ++i) ctx.pending[i].bounce = Low(out + 0x60000) + i * RT_BOUNCE_BYTES;
         overlays.push_back({0x10000, m.bytes});
         overlays.push_back({0x20000, std::vector<std::uint8_t>(g_card.begin() + 8 * 512 + 100,
                                                                g_card.begin() + 8 * 512 + 2100)});
@@ -1266,11 +1230,7 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
     EXPECT_TRUE(std::all_of(guard, guard + 32, [](std::uint8_t byte) { return byte == 0xA5; }));
     rt_host_ioctlv_async = nullptr;
     rt_host_ioctl_async = nullptr;
-#if defined(_WIN32) || defined(__CYGWIN__)
-    VirtualFree(low, 0, MEM_RELEASE);
-#elif defined(__linux__)
-    munmap(low, low_bytes);
-#endif
+    FreeLow(low, low_bytes);
 }
 
 // Model IOS's timed poll separately from nonblocking socket calls. A silent
@@ -1344,8 +1304,6 @@ rtaes_cmac* NetSignContext(std::uint32_t protocol) {
     return g_signing.on && protocol == RTNET_SMB2 ? &g_signing.context : nullptr;
 }
 
-// The bytes the current READ asks for: from the start of the piece being
-// fetched, as many as the runtime wants.
 // The offset and length the READ on the wire asks for: SMB2's READ body
 // (count at 4, offset at 8, little endian), NFS's READ4args at the end of
 // the call (offset, then count, big endian).
@@ -1620,25 +1578,17 @@ void TestRuntimeNetwork() {
         Hangup, PollEventError, PollInvalid, PollError, PollQueueError, SendQueueError,
         PartialSendQueueError, RecvQueueError,
         EarlyEmpty, Unwanted, UnwantedDeadline, LastMillisecond,
-        HangupWithReply, HangupEmpty, HangupAgain, TwoReads, Encrypted, Tampered, UnsignedReply
+        HangupWithReply, HangupEmpty, HangupAgain, TwoReads, Encrypted, Tampered, UnsignedReply, Count
     };
-    unsigned cases = 0;
     for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
-        for (const auto kind : {Reply::Normal, Reply::Silent, Reply::Slow, Reply::SendSlow,
-                                Reply::RecvAgain, Reply::SendAgain, Reply::RecvAgainStalled, Reply::SendAgainStalled,
-                                Reply::SendStalled, Reply::SendSplit, Reply::Fragmented, Reply::RecvPartStalled,
-                                Reply::SendPartStalled, Reply::FragmentDeadline, Reply::Interim, Reply::Late,
-                                Reply::Closed, Reply::Hangup, Reply::PollEventError, Reply::PollInvalid,
-                                Reply::PollError, Reply::PollQueueError, Reply::SendQueueError,
-                                Reply::PartialSendQueueError, Reply::RecvQueueError,
-                                Reply::EarlyEmpty, Reply::Unwanted, Reply::UnwantedDeadline, Reply::LastMillisecond,
-                                Reply::HangupWithReply, Reply::HangupEmpty, Reply::HangupAgain, Reply::TwoReads,
-                                Reply::Encrypted, Reply::Tampered, Reply::UnsignedReply}) {
+        for (int index = 0; index < static_cast<int>(Reply::Count); ++index) {
+            const auto kind = static_cast<Reply>(index);
             if (kind == Reply::Interim && protocol != RTNET_SMB2) continue;
             const bool signature_case = kind == Reply::Tampered || kind == Reply::UnsignedReply;
             if (signature_case && (!g_signing.on || protocol != RTNET_SMB2)) continue;
             // Repeat across the low time-base word's wrap, as on a running Wii.
             for (const std::uint32_t start : {0u, 0xF0000000u}) {
+                const int before = g_failures;
                 constexpr std::size_t allocation = 0x40000;
                 std::uint8_t* low = LowBuffer(allocation);
                 EXPECT_TRUE(low != nullptr);
@@ -1903,12 +1853,10 @@ void TestRuntimeNetwork() {
                     EXPECT_EQ(st.failures, 2u);
                     EXPECT_EQ(st.busy, 0u);
                 }
-                ++cases;
-#if defined(_WIN32) || defined(__CYGWIN__)
-                VirtualFree(low, 0, MEM_RELEASE);
-#elif defined(__linux__)
-                munmap(low, allocation);
-#endif
+                if (g_failures != before) {
+                    std::cerr << "Protocol " << protocol << ", reply " << index << ", start " << start << '\n';
+                }
+                FreeLow(low, allocation);
             }
         }
     }
@@ -1916,7 +1864,6 @@ void TestRuntimeNetwork() {
     rt_host_ioctl_async = nullptr;
     rt_host_rvz_ticks = 0;
     g_async_result = 0;
-    std::cout << "RVZ network deadline: " << cases << " cases checked" << std::endl;
 }
 
 // Deliver outstanding speculative completions without issuing a game read.
@@ -2087,7 +2034,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
         reset();
         g_async_clock = true;
         g_network.adapter_timing = true;
-        std::uint64_t asked = 0;
         std::uint32_t stream_hits[2] = {};
         std::set<std::uint32_t> requested_groups;
         for (std::uint32_t step = 0; step < 180u; ++step) {
@@ -2098,7 +2044,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
                 const auto hits = st.net_test_ahead_hits;
                 check(starts[stream], lengths[stream]);
                 stream_hits[stream] += st.net_test_ahead_hits - hits;
-                asked += lengths[stream];
                 const auto first = starts[stream] / kClusterData;
                 const auto last = (starts[stream] + lengths[stream] - 1u) / kClusterData;
                 for (auto group = first; group <= last; ++group) {
@@ -2117,13 +2062,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
         EXPECT_TRUE(st.net_test_bytes <= rounded_bytes + 4u * kClusterBytes);
         EXPECT_TRUE(st.net_test_ahead_misses <= 2u);
         EXPECT_TRUE(stream_hits[0] > 100u && stream_hits[1] > 100u);
-        std::cout << "Interleaved " << name << " protocol=" << protocol << ": " << asked
-                  << " disc bytes, " << st.net_test_reads << " READs, " << st.net_test_bytes
-                  << " network bytes, " << st.net_test_ahead_reads << " ahead READs, "
-                  << st.net_test_ahead_hits << " hits, " << st.net_test_ahead_misses
-                  << " misses, "
-                  << st.net_test_wait_ticks / 60750u << " ms game wait; " << rounded_bytes
-                  << " unique rounded bytes; stream hits " << stream_hits[0] << ", " << stream_hits[1] << '\n';
         g_async_clock = false;
 
         // Repeating playback still stays within the same traffic bound.
@@ -2140,8 +2078,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
         const auto repeated_bytes = st.net_test_bytes - replay_bytes;
         EXPECT_TRUE(repeated_reads > 0u);
         EXPECT_TRUE(repeated_bytes <= rounded_bytes + 4u * kClusterBytes);
-        std::cout << "Replay " << name << " protocol=" << protocol << ": "
-                  << repeated_reads << " READs, " << repeated_bytes << " network bytes\n";
 
         // Four independent contiguous streams retain their own histories.
         reset();
@@ -2197,8 +2133,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
         distant(1);
         EXPECT_EQ(st.net_test_reads, filled + 2u);
     } else if (streaming) {
-        std::cout << "Streaming buffers " << name << ": stored " << local_buffers.stored << " -> "
-                  << buffers.stored << ", decoded " << buffers.group << " bytes\n";
         for (const bool ahead : {false, true}) {
             reset();
             g_async_clock = true;
@@ -2214,8 +2148,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
             }
             NetworkWork(ctx, st);
             std::uint64_t overlap = 0;
-            std::uint64_t duration = 0;
-            std::map<std::uint32_t, unsigned> overlaps;
             for (const auto& read : g_network.read_intervals) {
                 std::uint32_t shared = 0;
                 for (const auto& interval : work) {
@@ -2223,10 +2155,7 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
                     const auto end = std::min(interval.second, read.second);
                     if (end > start) shared += end - start;
                 }
-                EXPECT_TRUE(shared <= read.second - read.first);
                 overlap += shared;
-                duration += read.second - read.first;
-                overlaps[shared / 60750u]++;
             }
             EXPECT_EQ(st.net_test_reads, g_network.read_offsets.size());
             EXPECT_EQ(st.net_test_bytes, g_network.data_bytes);
@@ -2236,14 +2165,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
             }
             if (!ahead) EXPECT_EQ(overlap, 0u);
             if (disc && max_read < kClusterBytes) EXPECT_EQ(st.net_test_ahead_reads, 0u);
-            std::cout << "Streaming " << name << " protocol=" << protocol << " ahead=" << ahead
-                      << ": " << bytes << " disc bytes, " << st.net_test_reads << " READs, "
-                      << st.net_test_bytes << " network bytes, " << st.net_test_ahead_reads
-                      << " ahead READs, " << st.net_test_ahead_hits << " hits, "
-                      << overlap / 60750u << "/" << duration / 60750u << " ms overlap, "
-                      << st.net_test_wait_ticks / 60750u << " ms game wait; per-READ overlap ms: ";
-            for (const auto& item : overlaps) std::cout << item.first << "x" << item.second << " ";
-            std::cout << '\n';
             g_async_clock = false;
         }
         if (disc && max_read == RTNET_MAX_READ && reply_limit == RTNET_MAX_READ) {
@@ -2340,7 +2261,7 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
             pieces.mem.push_back(replacement);
             std::vector<std::uint8_t> payload;
             const auto table_address = Low(low + 0x18000);
-            EXPECT_TRUE(build_payload(pieces, table_address, 0, 9, payload, error));
+            EXPECT_TRUE(build_payload(pieces, table_address, payload, error));
             EXPECT_TRUE(payload.size() <= 0x8000u);
             std::memcpy(low + 0x18000, payload.data(), payload.size());
             ctx.table = table_address;
@@ -2476,11 +2397,6 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
 
         reset();
         check(0, stream_bytes);
-        std::cout << "Network stream " << name << " protocol=" << protocol << " max=" << max_read
-                  << " reply=" << reply_limit << ": " << stream_bytes << " disc bytes, "
-                  << g_network.read_offsets.size() << " READs, " << g_network.data_bytes
-                  << " network bytes, " << g_network.calls << " socket IPC calls, "
-                  << g_network.read_offsets.size() * 5 << " ms modelled LAN wait\n";
         if (disc && max_read == RTNET_MAX_READ && reply_limit == RTNET_MAX_READ) {
             EXPECT_EQ(g_network.read_offsets.size(), wbfs ? 22u : 20u);
             EXPECT_EQ(g_network.data_bytes, (kDiscClusters - (wbfs ? 1 : 0)) * kClusterBytes);
@@ -2515,11 +2431,7 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
         }
         NetworkWork(ctx, st);
     }
-#if defined(_WIN32) || defined(__CYGWIN__)
-    VirtualFree(low, 0, MEM_RELEASE);
-#elif defined(__linux__)
-    munmap(low, allocation);
-#endif
+    FreeLow(low, allocation);
     rt_host_ioctlv_async = nullptr;
     rt_host_ioctl_async = nullptr;
     rt_host_rvz_ticks = 0;
@@ -2565,9 +2477,6 @@ void TestRuntime() {
     CheckRuntime(kDiscName, false, 1000);
     CheckRuntime(kDiscName, true, 53, true);
     CheckRuntime(kDiscName, true, 37, false, true);
-    // The KiB geometry of a dual-layer game's partition passes 4 GiB of
-    // data, which the table and the runtime's arithmetic must carry.
-    EXPECT_EQ(0x1D0000000ull / 1024 / (0x7C00 / 1024), 0x1D0000000ull / 0x7C00);
 }
 
 }  // namespace

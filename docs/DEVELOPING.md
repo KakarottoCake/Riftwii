@@ -21,6 +21,11 @@ make -f Makefile.wii
 
 The host build needs zlib's headers and library (`zlib1g-dev` on Debian/Ubuntu,
 `zlib-devel` in devkitPro's MSYS2), for the streaming ZIP reader and its tests.
+With Python 3 installed, `ctest` also runs the offline tool tests and three
+GameCube loader checks. The theme picture test needs Pillow. Install it with
+`python3 -m pip install Pillow` or `py -3 -m pip install Pillow` on Windows. `vsd_entries`
+shows as skipped until the Wii build makes `build-runtime/riftwii_vsd.bin`.
+The Wii CI job requires that file and checks its entry points.
 
 The Wii build needs devkitPPC, libogc, libfat and the portlibs `Makefile.wii`
 lists (FreeType, zlib, libogg/tremor), and the `zstd` command-line
@@ -73,7 +78,7 @@ Things that bite:
 
 ## Tests
 
-`ctest` runs about 200 suites, one per area (`tests/<area>_tests.cpp`): the XML
+`ctest` runs nearly 300 suites, mostly one per area (`tests/<area>_tests.cpp`): the XML
 parser and planner, the patch engine, FST and disc parsing, FAT32 and
 NTFS walkers, the WBFS mapper and WBFS drives, the resident runtime's C code (compiled
 for the host with fake IOS calls), the FAT32 and NTFS engines, the
@@ -125,8 +130,7 @@ Two scripts on the card drive a run without hands on a controller:
   line, logging to `sd:/riftwii/autorun.log`: `disc`, `sd <path-or-id>
   [cios]`, `usb <path-or-id> [cios]`, `probe`, `layout`, `meta [dir]`,
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
-  `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
-  path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
+  `set <option>=<choice>`, `hook`, `nofallback`, `boot`,
   `launch`, `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
   (a room code in place of the address joins through the meeting server),
   `channelread <16-digit-title>` (reads a channel's program,
@@ -144,13 +148,11 @@ Two scripts on the card drive a run without hands on a controller:
   launches automatically, also with `online = off` on the card. `room host code` also asks the live meeting
   server for a room code and, in a test build only, writes it to `autorun.log`
   (`Test build only, room code: ...`) for the other side's `room join
-  <code>`. The test room skips router setup; the game
+  <code>`. The test room skips router setup, but the game
   launch still uses the normal network settings. For three or four Wiis,
   start the extra guests with the same host address and a different local
   port each. The Wii test host waits six seconds after the last room size
   change and needs a reply from each guest before starting.
-  `test_channel_layout` checks the channel's SD header overlay using
-  synthetic one- and two-partition tables, without changing a game image.
   `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`
   on the network worker and logs every game's safe share label, relative
   path, size, format, ID6 and title. It waits for the scan before the next
@@ -176,7 +178,7 @@ Two scripts on the card drive a run without hands on a controller:
   release build logs that it ignored the file) plays input into the menu and saves
   screenshots (`wait`, `point`, `nopoint`, `press`, `gcpress` for a GameCube
   controller's A or B on port 1, `hold`, `release`,
-  `glide`, `shot`, `finalshot`, `slowmo <factor>` to stretch every
+  `glide`, `shot`, `slowmo <factor>` to stretch every
   transition for frame-by-frame screenshots, and `failnext` and `crash`
   to test the way back from a failed launch and the crash screen; see
   `wii/menu/guiscript.hpp`). After a restart the menu reads
@@ -242,8 +244,8 @@ Two scripts on the card drive a run without hands on a controller:
   can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
   GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
   Broadband Adapter so a game sees one, and bridges Ethernet frames over
-  UDP port 53780 when Wi-Fi is up—falling back to stage 2 drop-only mode
-  if network setup fails; use `tools/gcnet_peer.py` on a PC on the same LAN,
+  UDP port 53780 when Wi-Fi is up, falling back to stage 2 drop-only mode
+  if network setup fails. Use `tools/gcnet_peer.py` on a PC on the same LAN,
   optionally with `--echo-arp`, to inspect frames and test ARP replies) and
   `reset` (the blob presses Reset twice, the
   restart, `GC_FLAG_RESET_TEST`). The first GameCube
@@ -303,16 +305,10 @@ Gecko lines and Dolphin's DI and SD logs), savegames, and heap placement
 nothing else does, and logs every step to `session.log`:
 
 ```
-load selftest
+load gamecube
 ```
 
-`selftest` (`plugins/selftest/`) logs its version, the address its code
-runs from, a value computed through relocated function pointers (it must
-come out `0x8af4bb0e`), a block from the plugin arena, and a read of the
-test file through the host table; then its probe and, when the menu
-closes, its shutdown. A line `crash` in the same file makes it crash on
-purpose after that, to check that the crash screen and `crash.txt` name
-`plugin selftest +0x...`. The plugins are read from the running DOL's
+The plugins are read from the running DOL's
 folder (`argv[0]`, else `sd:/apps/riftwii/plugins/`; Dolphin passes no
 path), or from `plugins = <folder>` in `settings.txt`.
 
@@ -345,7 +341,7 @@ It is on when the menu saw a Wii U Pro Controller: a pairing alone is not
 enough, because the log takes 43 KB of the game's MEM2 and the blob 10 KB of
 MEM1 (Newer Super Mario Bros. Wii from an RVZ ran out of MEM2 with them).
 `wpad_log = on` in `settings.txt` keeps it for every launch but code builds
-(Dolphin tests; a code build needs `pro_controller = every`, below),
+(Dolphin tests, while a code build needs `pro_controller = every`, below),
 `wpad_log = off` never. Not in games that clear MEM1's top. A code build
 (Super Smash Bros. REX, Project+, the Project M mods) has no room for the
 log: it gets the Pro Controller translator alone (`riftwii_wlog_translate`,
@@ -358,8 +354,8 @@ except where the log ends before the plan (a virtual SD card on the SD card,
 or the game-time runtime reading the SD card): it then says only that the
 translator was wanted, and the rest is on screen. A code in the run before
 the game that changes its memory, or moves the MEM2 arena's end over it,
-takes its hook back out (as the adapter's check does for its own code);
-codes that change it later, while the game runs, aren't seen.
+takes its hook back out (as the adapter's check does for its own code).
+Codes that change it later, while the game runs, aren't seen.
 
 Test builds (`make -f Makefile.wii WII_DEFINES=-DRIFTWII_TEST_LIMITS`) can
 also run a game short of memory, to find out whether a crash is one:

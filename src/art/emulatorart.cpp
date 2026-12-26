@@ -11,6 +11,7 @@
 #include "riftwii/homebrewmatch.hpp"
 #include "riftwii/http.hpp"
 #include "riftwii/jsonreader.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -18,13 +19,6 @@ namespace {
 bool png_name(const std::string& name) {
     return emulator_art_component(name) && name.size() > 4 &&
            name.compare(name.size() - 4, 4, ".png") == 0;
-}
-
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
 }
 
 bool json_digit(char c) {
@@ -203,13 +197,7 @@ public:
                     if (!unicode(low) || low < 0xDC00 || low > 0xDFFF) return false;
                     code = 0x10000 + ((code - 0xD800) << 10) + low - 0xDC00;
                 } else if (code >= 0xDC00 && code <= 0xDFFF) return false;
-                if (code < 0x80) out += static_cast<char>(code);
-                else {
-                    if (code >= 0x10000) out += static_cast<char>(0xF0 | (code >> 18));
-                    if (code >= 0x800) out += static_cast<char>((code >= 0x10000 ? 0x80 : 0xE0) | ((code >> 12) & 63));
-                    out += static_cast<char>((code >= 0x800 ? 0x80 : 0xC0) | ((code >> 6) & 63));
-                    out += static_cast<char>(0x80 | (code & 63));
-                }
+                append_utf8(out, code);
             } else return false;
         }
         return false;
@@ -413,17 +401,6 @@ namespace {
 constexpr std::size_t kMirrorStringMax = 2048;
 constexpr std::size_t kMirrorDepthMax = 16;
 
-void append_utf8(std::string& out, unsigned code) {
-    if (code < 0x80) {
-        out += static_cast<char>(code);
-        return;
-    }
-    if (code >= 0x10000) out += static_cast<char>(0xF0 | (code >> 18));
-    if (code >= 0x800) out += static_cast<char>((code >= 0x10000 ? 0x80 : 0xE0) | ((code >> 12) & 63));
-    out += static_cast<char>((code >= 0x800 ? 0x80 : 0xC0) | ((code >> 6) & 63));
-    out += static_cast<char>(0x80 | (code & 63));
-}
-
 bool json_space(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
 bool scalar_char(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-' || c == '+' || c == '.' || c == 'E';
@@ -546,8 +523,7 @@ bool LibretroMirrorListReader::feed(const char* data, std::size_t size) {
             if (in_scalar_) {
                 if (scalar_char(c)) {
                     text_ += c;
-                    if (text_.size() > 32) ok = false;
-                    if (!ok) {
+                    if (text_.size() > 32) {
                         failed_ = true;
                         return false;
                     }
@@ -746,23 +722,18 @@ std::string match_emulator_cover(const std::string& game, const std::vector<std:
     return best;
 }
 
-static const char* miss_header(EmulatorArtMissSource source) {
-    // Older libretro misses predate the GitHub lookup. SteamGridDB still
-    // accepts the records it already wrote.
-    return source == EmulatorArtMissSource::Libretro ? "RIFTWII-ART-MISS-2\n" : "RIFTWII-ART-MISS-1\n";
-}
+static constexpr const char* kMissHeader = "RIFTWII-ART-MISS-2\n";
 
-std::string emulator_art_miss(EmulatorArtMissSource source, const std::string& identity, std::int64_t now) {
+std::string emulator_art_miss(const std::string& identity, std::int64_t now) {
     if (identity.empty() || identity.size() > 128 ||
         identity.find_first_of("\r\n\0", 0, 3) != std::string::npos || now <= 0) return "";
-    return miss_header(source) + identity + "\n" + std::to_string(now) + "\n";
+    return kMissHeader + identity + "\n" + std::to_string(now) + "\n";
 }
 
-bool emulator_art_miss_fresh(const std::string& text, EmulatorArtMissSource source,
-                             const std::string& identity, std::int64_t now) {
+bool emulator_art_miss_fresh(const std::string& text, const std::string& identity, std::int64_t now) {
     if (text.size() > 256 || identity.empty() || identity.size() > 128 ||
         identity.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
-    const std::string prefix = miss_header(source) + identity + "\n";
+    const std::string prefix = kMissHeader + identity + "\n";
     if (text.compare(0, prefix.size(), prefix) != 0 || text.empty() || text.back() != '\n') return false;
     const auto stamp = std::string_view(text).substr(prefix.size(), text.size() - prefix.size() - 1);
     std::int64_t when = 0;

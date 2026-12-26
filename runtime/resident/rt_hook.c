@@ -12,6 +12,7 @@
  * at two different addresses and checks the binaries are identical.
  */
 #include "rt_hook.h"
+#include "../rtppc.h"
 #include "rtable.h"
 
 #define RT_DI_READ 0x71u
@@ -160,54 +161,17 @@ static int rt_gecko_putc(struct rt_context* ctx, uint32_t ch) {
     return 0;
 }
 
-/* Writes the CPU's copy of [address, address + length) back to RAM and
- * drops it from the cache, so DMA readers (GX, IOS) see what the game
- * will see, and DMA writers (IOS) are not shadowed by stale lines. */
-static void rt_flush_range(uintptr_t address, uint32_t length) {
-    uintptr_t line = address & ~(uintptr_t)31u;
-    const uintptr_t end = address + length;
-    while (line < end) {
-        __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-        line += 32u;
-    }
-    __asm__ volatile("sync" : : : "memory");
-}
-
-/* External interrupts off/on around the claim of a pending record: the
- * hook runs on game threads and from the IPC interrupt handler (the DVD
- * driver issues its next command from the completion callback), so the
- * claim must not be interleaved. MSR[EE] is 0x8000; mtmsr is what the
- * SDK's OSDisableInterrupts uses too. */
-static uint32_t rt_interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-static void rt_interrupts_restore(uint32_t msr) {
-    __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory");
-}
-
 /* The game's IOS_IoctlvAsync (SDK: fd, ioctl, in count, out count,
  * vectors, callback, user data), reached through the context, so the
  * call is a register-indirect one and the blob stays relocatable. */
 typedef int32_t (*rt_ioctlv_async_fn)(uint32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                        struct rt_ioctlv* vec, uint32_t callback, struct rt_pending* record);
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
-    rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
-    if (fn == 0) return -1;
-    return fn(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
-}
-#ifdef RT_RVZ
-/* The same with other vector counts (a socket's send and receive, for an
- * RVZ on a network share). */
 static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
                                       uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
     if (fn == 0) return -1;
     return fn(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
-#endif
 
 /* The unhooked IOS_IoctlAsync (the replay slot runs the displaced
  * instructions and continues in the original), for DVDLowReads of our
@@ -344,9 +308,7 @@ static int rt_fs_in_thread(void) {
     return (msr & 0x8000u) != 0;
 }
 static uint32_t rt_fs_ticks(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
+    return rt_ticks();
 }
 /* One turn of a sync arrival's wait: a synchronous SD GETSTATUS through
  * the game's IOS_Ioctl. The SDK sleeps this thread until IOS answers,
@@ -390,7 +352,6 @@ int32_t (*rt_host_fs_ioctl_async)(int32_t fd, uint32_t request, uint32_t in, uin
                                    uint32_t out_len, uint32_t callback, void* tag) = 0;
 int rt_host_fs_in_thread = 1;
 struct rt_restart_block* rt_host_restart_block = 0;
-void (*rt_host_game_callback)(uint32_t cb, int32_t result, uint32_t user_data) = 0;
 static int32_t rt_fs_open_async(struct rt_fs_state* st, const char* path, uint32_t mode, void* tag) {
     return rt_host_fs_open_async == 0 ? -1 : rt_host_fs_open_async(path, mode, st->complete_fs, tag);
 }
@@ -491,17 +452,11 @@ static uint32_t rt_interrupts_off(void) {
 static void rt_interrupts_restore(uint32_t msr) {
     (void)msr;
 }
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
-    if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
-    return rt_host_ioctlv_async(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
-}
-#ifdef RT_RVZ
 static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
                                       uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
     return rt_host_ioctlv_async(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
-#endif
 #endif
 
 static void rt_gecko_hex(struct rt_context* ctx, uint32_t value) {
@@ -538,9 +493,6 @@ static void rt_copy(uint8_t* dst, const uint8_t* src, uint32_t n) {
         }
     }
     while (n--) *dst++ = *src++;
-}
-static void rt_zero(uint8_t* dst, uint32_t n) {
-    while (n--) *dst++ = 0;
 }
 
 /* Splits `length` bytes at partition byte `offset` against the table into
@@ -921,11 +873,23 @@ static void rt_cardlog_note(struct rt_context* ctx, struct rt_fs_state* st, uint
                             uint32_t sector, uint32_t count, uint32_t attempt, uint32_t flags, uint32_t status,
                             uint32_t polls) {
     uint32_t msr;
+    uint32_t slot;
     if (st->cardlog_lba == 0) return;
     flags |= rt_mod_reading(ctx);
     msr = rt_interrupts_off();
-    if (st->cardlog.events < RT_CARDLOG_RECORDS) {
-        struct rt_cardlog_record* r = &st->cardlog.records[st->cardlog.events];
+    slot = st->cardlog.events;
+    if (kind != RT_CARDLOG_STATUS_FAILED) {
+        /* Some cards answer no status check after a bigger write, and a few
+         * saves fill the log with those: what went wrong takes the last
+         * one's place, so the log still says what it was. */
+        st->cardlog.trouble++;
+        if (slot >= RT_CARDLOG_RECORDS &&
+            st->cardlog.records[RT_CARDLOG_RECORDS - 1u].kind == RT_CARDLOG_STATUS_FAILED) {
+            slot = RT_CARDLOG_RECORDS - 1u;
+        }
+    }
+    if (slot < RT_CARDLOG_RECORDS) {
+        struct rt_cardlog_record* r = &st->cardlog.records[slot];
         const uint32_t now = rt_fs_ticks();
         r->kind = (uint8_t)kind;
         r->attempt = (uint8_t)attempt;
@@ -1413,7 +1377,6 @@ static int rt_fs_deliver(struct rt_context* ctx, struct rt_fs_state* st, uint32_
             rt_interrupts_restore(clear_msr);
         }
     }
-    st->delivery_failures++;
     st->dead = 1;
     return 0;
 }
@@ -1436,7 +1399,6 @@ static int rt_fs_admit(struct rt_fs_state* st, uint32_t entry_index, const struc
         r = RT_FS_ADMIT_BEGUN;
     } else if (may_queue && st->queue_count < RT_FS_QUEUE) {
         struct rt_fs_queued* q = &st->queue[(st->queue_head + st->queue_count) % RT_FS_QUEUE];
-        q->in_use = 1;
         q->entry_index = entry_index;
         q->job = (uint32_t)job;
         q->ipc = *ipc;
@@ -1448,7 +1410,7 @@ static int rt_fs_admit(struct rt_fs_state* st, uint32_t entry_index, const struc
 }
 
 /* rtfs_probe under interrupts off (the scratch record is shared by both
- * contexts); the classification and result come back in the arguments. */
+ * contexts); only the classification is needed after interrupts resume. */
 static void rt_fs_probe(struct rt_fs_state* st, const struct rtfs_ipc* ipc, uint32_t* classification) {
     const uint32_t msr = rt_interrupts_off();
     rtfs_probe(&st->fs, &st->probe, ipc);
@@ -1472,7 +1434,6 @@ static void rt_fs_start_queued(struct rt_context* ctx, struct rt_fs_state* st) {
         int32_t r;
         const uint32_t msr = rt_interrupts_off();
         q = st->queue[st->queue_head];
-        st->queue[st->queue_head].in_use = 0;
         st->queue_head = (st->queue_head + 1u) % RT_FS_QUEUE;
         st->queue_count--;
         if (!st->dead) {
@@ -2181,7 +2142,6 @@ static int rt_fs_job_run(struct rt_context* ctx, struct rt_fs_state* st) {
  * null round trip). */
 static void rt_fs_job_end(struct rt_context* ctx, struct rt_fs_state* st) {
     struct rt_fs_job* j = &st->job;
-    j->active = 0;
     rt_fs_release_copy(st);
     j->phase = RT_FS_JOB_IDLE;
     if (j->result < 0) st->import_failures++;
@@ -2207,7 +2167,7 @@ static void rt_fs_job_resume(struct rt_context* ctx, struct rt_fs_state* st, int
  * the async originals are unknown: the caller falls back), 1 when it is
  * in flight (the game's callback follows from a completion), 2 when it
  * ended at once (job.result, ended: the caller delivers). */
-static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint32_t entry_index,
+static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st,
                            const struct rtfs_ipc* ipc, const char* src, const char* dst) {
     struct rt_fs_job* j = &st->job;
     uint32_t i;
@@ -2217,15 +2177,12 @@ static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint3
      * held from here to rt_fs_job_end). */
     if (!rt_fs_claim_copy(st)) return 0;
     rt_zero_bytes((uint8_t*)j, sizeof(*j));
-    j->active = 1;
     j->tag.kind = RT_FS_OP_JOB;
     j->fs_fd = ipc->fd;
     j->src_fd = -1;
     j->fake_fd = -1;
     j->callback = ipc->callback;
     j->user_data = ipc->user_data;
-    j->entry_index = entry_index;
-    j->ipc = *ipc;
     for (i = 0; i < RTFS_PATH_BYTES - 1 && src[i] != 0; ++i) j->src[i] = src[i];
     for (i = 0; i < RTFS_PATH_BYTES - 1 && dst[i] != 0; ++i) j->dst[i] = dst[i];
     {
@@ -2234,7 +2191,6 @@ static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint3
         rt_backup_name(backup_name);
         if (!rt_fs_internal_path(st, j->stage, stage_name) ||
             !rt_fs_internal_path(st, j->backup, backup_name)) {
-            j->active = 0;
             rt_fs_release_copy(st);
             return 0;
         }
@@ -2436,7 +2392,6 @@ static int rt_on_sync_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_t
         int32_t fd = rt_fs_open_sync(st, ipc.args.open.path, ipc.args.open.mode);
         if (fd >= 0) {
             rtdlc_learn_es_fd(&st->dlc, fd);
-            st->es_fd_learned++;
         }
         *result = (uint32_t)fd;
         return 1;
@@ -2630,7 +2585,7 @@ static int rt_on_async_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_
             rtfs_learn_fs_fd(&st->fs, ipc.fd);
             ctx->fs_hijacked++;
             if (kind > 0) {
-                started = rt_fs_job_start(ctx, st, entry_index, &ipc, src, dst);
+                started = rt_fs_job_start(ctx, st, &ipc, src, dst);
                 if (started == 2) r = st->job.result;
                 else if (started == 0 && rt_fs_in_thread()) r = rt_fs_import(ctx, st, ipc.fd, src, dst);
                 else if (started == 0) st->import_refused++;
@@ -2864,10 +2819,6 @@ static void rt_dlc_wr64(uint8_t* p, uint64_t v) {
     rt_dlc_wr32(p + 4, (uint32_t)v);
 }
 
-static uint64_t rt_dlc_id(const uint8_t* in) {
-    return ((uint64_t)rt_dlc_rd32(in) << 32) | rt_dlc_rd32(in + 4);
-}
-
 static const struct rtdlc_title* rt_dlc_title_of(const struct rtdlc_state* d, uint64_t id) {
     uint32_t i;
     const uint32_t type = (uint32_t)(id >> 32);
@@ -3066,13 +3017,12 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     return 1;
 }
 
-/* One of the call's in vectors: its data and length. */
+/* One of the call's in vectors: check its length before returning its data. */
 static int rt_dlc_in(const struct rtfs_iovec* v, uint32_t in_count, uint32_t i, uint32_t need,
-                     const uint8_t** data, uint32_t* len) {
+                     const uint8_t** data) {
     if (v == 0 || in_count > RTDLC_MAX_IN || i >= in_count) return 0;
     if (v[i].data == 0 || v[i].len < need) return 0;
     *data = (const uint8_t*)(uintptr_t)v[i].data;
-    *len = v[i].len;
     return 1;
 }
 
@@ -3089,20 +3039,22 @@ static int rt_dlc_out(const struct rtfs_iovec* v, uint32_t in_count, uint32_t ou
     return 1;
 }
 
-/* 0x10: how many contents the title has. 1 when the card holds it. */
-static int rt_dlc_content_count(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
-                                uint32_t out_count, int32_t* result) {
+/* One title in, one number out: contents, ticket views or metadata bytes. */
+static int rt_dlc_title_number(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                               uint32_t out_count, uint32_t request, int32_t* result) {
     const uint8_t* title;
     uint8_t* out;
-    uint32_t title_len, out_len;
+    uint32_t out_len;
     const struct rtdlc_title* t;
     /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
     if (in_count != 1u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(title));
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
     if (t == 0) return 0;
-    rt_dlc_wr32(out, t->count);
+    if (request == RTDLC_GETCONTENTSCNT) rt_dlc_wr32(out, t->count);
+    else if (request == RTDLC_GETTMDSIZE) rt_dlc_wr32(out, t->tmd_size);
+    else rt_dlc_wr32(out, 1);  /* The card's one view is the title's own. */
     *result = 0;
     return 1;
 }
@@ -3113,16 +3065,16 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     const uint8_t* title;
     const uint8_t* num;
     uint8_t* out;
-    uint32_t title_len, num_len, out_len, want, i;
+    uint32_t out_len, want, i;
     const struct rtdlc_title* t;
     const uint8_t* tmd;
     uint32_t header;
     /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
     if (in_count != 2u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(title));
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
     if (t == 0) return 0;
     want = rt_dlc_rd32(num);
     if (want > out_len / 4u) want = out_len / 4u;
@@ -3139,22 +3091,6 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     return 1;
 }
 
-/* 0x12: one view (the card's is the title's own). */
-static int rt_dlc_view_count(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
-                             uint32_t out_count, int32_t* result) {
-    const uint8_t* title;
-    uint8_t* out;
-    uint32_t title_len, out_len;
-    /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
-    if (in_count != 1u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
-    if (rt_dlc_title_of(d, rt_dlc_id(title)) == 0) return 0;
-    rt_dlc_wr32(out, 1);
-    *result = 0;
-    return 1;
-}
-
 /* 0x13: that view. Its title ID is what the open checks read, and its
  * masks are all ones, as the real ticket has them: the title's contents
  * are the pack's, so every bit of a content set is on. */
@@ -3163,14 +3099,14 @@ static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint3
     const uint8_t* title;
     const uint8_t* num;
     uint8_t* out;
-    uint32_t title_len, num_len, out_len, i;
+    uint32_t out_len, i;
     const struct rtdlc_title* t;
     /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
     if (in_count != 2u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, RTDLC_VIEW_BYTES, &out, &out_len)) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(title));
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
     if (t == 0) return 0;
     rt_zero_bytes(out, RTDLC_VIEW_BYTES);
     rt_dlc_wr64(out + RTDLC_VIEW_TITLE_AT, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
@@ -3181,39 +3117,21 @@ static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint3
     return 1;
 }
 
-/* 0x34: the title metadata's size. */
-static int rt_dlc_tmd_size(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
-                           uint32_t out_count, int32_t* result) {
-    const uint8_t* title;
-    uint8_t* out;
-    uint32_t title_len, out_len;
-    const struct rtdlc_title* t;
-    /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
-    if (in_count != 1u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(title));
-    if (t == 0) return 0;
-    rt_dlc_wr32(out, t->tmd_size);
-    *result = 0;
-    return 1;
-}
-
 /* 0x35: the title metadata itself. */
 static int rt_dlc_tmd_read(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
                            uint32_t out_count, int32_t* result) {
     const uint8_t* title;
     const uint8_t* size_in;
     uint8_t* out;
-    uint32_t title_len, size_len, out_len, size;
+    uint32_t out_len, size;
     const struct rtdlc_title* t;
     const uint8_t* tmd;
     /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
     if (in_count != 2u || out_count != 1u) return 0;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &size_in, &size_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &size_in)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(title));
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
     if (t == 0) return 0;
     tmd = rt_dlc_tmd_of(d, t);
     if (tmd == 0) return 0;
@@ -3234,14 +3152,14 @@ static int rt_dlc_open_content(struct rt_context* ctx, struct rt_fs_state* st, c
     const uint8_t* title;
     const uint8_t* view;
     const uint8_t* idx;
-    uint32_t title_len, view_len, idx_len, index, slot;
+    uint32_t index, slot;
     struct rtdlc_title* t;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, RTDLC_VIEW_BYTES, &view, &view_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 2, 4u, &idx, &idx_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, RTDLC_VIEW_BYTES, &view)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &idx)) return 0;
     if (out_count != 0) return 0;
-    t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_id(title));
+    t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_rd64(title));
     if (t == 0) return 0;
     index = rt_dlc_rd32(idx);
     if (rt_dlc_record_of(d, t, index) == 0) return 0;
@@ -3261,9 +3179,9 @@ static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, c
     struct rtdlc_state* d = &st->dlc;
     const uint8_t* fd_in;
     uint8_t* out;
-    uint32_t fd_len, out_len;
+    uint32_t out_len;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
     if (out_count != 1u || out_len == 0) return 0;
     file = rt_dlc_file_of(d, rt_dlc_rd32(fd_in));
@@ -3301,11 +3219,10 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
     const uint8_t* fd_in;
     const uint8_t* where;
     const uint8_t* whence;
-    uint32_t fd_len, where_len, whence_len;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 1, 4u, &where, &where_len)) return 0;
-    if (!rt_dlc_in(v, in_count, 2, 4u, &whence, &whence_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &where)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &whence)) return 0;
     if (out_count != 0) return 0;
     file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
@@ -3342,9 +3259,8 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
 static int rt_dlc_close_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
                                 uint32_t in_count, uint32_t out_count, int32_t* result) {
     const uint8_t* fd_in;
-    uint32_t fd_len;
     struct rtdlc_file* file;
-    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
     if (out_count != 0) return 0;
     file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
@@ -3362,7 +3278,7 @@ int rtdlc_is_es_device(const char* path) {
 }
 
 void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
-    if (d == 0 || fd < 0) return;
+    if (fd < 0) return;
     if (rtdlc_es_fd_known(d, fd)) return;
     /* A game opens /dev/es once or twice; past four at once the fifth
      * one's requests go to IOS, as they did before the first open. */
@@ -3373,7 +3289,6 @@ void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
 
 int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd) {
     uint32_t i;
-    if (d == 0) return 0;
     for (i = 0; i < d->known; ++i) {
         if (d->es_fds[i] == fd) return 1;
     }
@@ -3383,7 +3298,6 @@ int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd) {
 void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd) {
     struct rtdlc_state* d;
     uint32_t i;
-    if (st == 0) return;
     d = &st->dlc;
     for (i = 0; i < d->known; ++i) {
         if (d->es_fds[i] != fd) continue;
@@ -3416,11 +3330,13 @@ int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t reques
     if (!d->known) return 0;
     v = (const struct rtfs_iovec*)(uintptr_t)vectors;
     switch (request) {
-        case RTDLC_GETCONTENTSCNT: handled = rt_dlc_content_count(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETCONTENTSCNT:
+        case RTDLC_GETVIEWCNT:
+        case RTDLC_GETTMDSIZE:
+            handled = rt_dlc_title_number(d, v, in_count, out_count, request, &r);
+            break;
         case RTDLC_GETCONTENTS: handled = rt_dlc_contents(d, v, in_count, out_count, &r); break;
-        case RTDLC_GETVIEWCNT: handled = rt_dlc_view_count(d, v, in_count, out_count, &r); break;
         case RTDLC_GETVIEWS: handled = rt_dlc_views(d, v, in_count, out_count, &r); break;
-        case RTDLC_GETTMDSIZE: handled = rt_dlc_tmd_size(d, v, in_count, out_count, &r); break;
         case RTDLC_GETTMD: handled = rt_dlc_tmd_read(d, v, in_count, out_count, &r); break;
         case RTDLC_OPENTITLECONTENT: handled = rt_dlc_open_content(ctx, st, v, in_count, out_count, &r); break;
         case RTDLC_READCONTENT: handled = rt_dlc_read_content(ctx, st, v, in_count, out_count, &r); break;
@@ -3577,7 +3493,7 @@ static int rt_issue_sd_read(struct rt_context* ctx, struct rt_pending* record, i
     ctx->sd_requests++;
     /* A read of /dev/sdio/slot0 in flight: savegame commands wait for it. */
     record->pad_request[1] = !usb && ctx->sdio_sdhc != RT_SD_D2X ? 1u : 0u;
-    if (fd == 0xFFFFFFFFu || rt_ioctlv_async(ctx, record, fd, ioctl) < 0) {
+    if (fd == 0xFFFFFFFFu || rt_ioctlv_async_counts(ctx, record, fd, ioctl, 2, 1) < 0) {
         record->pad_request[1] = 0;
         ctx->sd_failures++;
         if (!usb) rt_cardlog_mod_read(ctx, record, -1);
@@ -3691,7 +3607,7 @@ static void rt_fill_memory_runs(struct rt_pending* record) {
         if (run->kind == RT_KIND_MEM) {
             rt_copy(dst, (const uint8_t*)(uintptr_t)run->source, n);
         } else if (run->kind == RT_KIND_ZERO || (run->kind == RT_KIND_PASSTHROUGH && record->is_virtual)) {
-            rt_zero(dst, n); /* nothing on the disc belongs in a virtual gap */
+            rt_zero_bytes(dst, n); /* nothing on the disc belongs in a virtual gap */
         } else {
             continue; /* PASSTHROUGH: the disc already filled it; SD and DISC: fetched later */
         }
@@ -3740,9 +3656,7 @@ static struct rt_rvz_state* rt_rvz_of(const struct rt_context* ctx) {
 
 static uint32_t rt_rvz_ticks(void) {
 #ifdef RT_TARGET_PPC
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
+    return rt_ticks();
 #else
     return rt_host_rvz_ticks;
 #endif
@@ -3869,8 +3783,7 @@ static void rt_rvz_net_track(struct rt_rvz_state* st, uint64_t start, uint32_t l
 
 /* Word `i` of the table sector held (big endian on the card). */
 static uint32_t rt_rvz_entry_word(const struct rt_rvz_state* st, uint32_t i) {
-    const uint8_t* p = (const uint8_t*)st->entries + 4u * i;
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+    return rt_dlc_rd32((const uint8_t*)st->entries + 4u * i);
 }
 
 /* The card sector holding sector `file_sector` of a file, and how many of
@@ -4162,7 +4075,6 @@ static int rt_rvz_net_recv(struct rt_context* ctx, struct rt_rvz_state* st, stru
     rt_flush_range((uintptr_t)record->vec, sizeof(record->vec));
     rt_flush_range(where, len); /* no stale lines over what IOS writes */
     record->phase = RT_PHASE_NET_RECV;
-    st->net_recvs++;
     if (rt_ioctlv_async_counts(ctx, record, st->net_fd, RT_NET_RECVFROM, 1, 2) < 0) {
         return rt_rvz_net_broke(st, -1);
     }
@@ -4266,7 +4178,6 @@ static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, stru
     }
     if (r == RTNET_MORE) return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLIN);
     if (r != RTNET_DONE) {
-        st->net_status = st->net.status;
         return rt_rvz_net_broke(st, r);
     }
     st->net_reads++;
@@ -4546,7 +4457,6 @@ static int rt_rvz_decrypt(struct rt_rvz_state* st, uint32_t group, uint32_t word
     const uint8_t* stored = (const uint8_t*)(uintptr_t)target + skip;
     uint8_t* data = (uint8_t*)(uintptr_t)st->group_buffer;
     uint32_t c;
-    uint32_t t0;
     if (size % RT_CLUSTER_BYTES != 0 || clusters * RT_CLUSTER_DATA_BYTES > st->group_bytes ||
         clusters * RT_CLUSTER_DATA_BYTES < st->cached_payload || st->dctx_bytes < RTAES_WORKSPACE_BYTES) {
         return rt_rvz_fail(st, RT_RVZ_ERR_DATA);
@@ -4555,13 +4465,11 @@ static int rt_rvz_decrypt(struct rt_rvz_state* st, uint32_t group, uint32_t word
         rtaes_setup((struct rtaes*)(uintptr_t)st->dctx_buffer, st->title_key);
         st->dctx = st->dctx_buffer;
     }
-    t0 = rt_rvz_ticks();
     for (c = 0; c < clusters; ++c) {
         const uint8_t* cluster = stored + c * RT_CLUSTER_BYTES;
         rtaes_cbc_decrypt((const struct rtaes*)(uintptr_t)st->dctx, cluster + RT_CLUSTER_IV_AT,
                           cluster + RT_CLUSTER_HASH_BYTES, data + c * RT_CLUSTER_DATA_BYTES, RT_CLUSTER_DATA_BYTES);
     }
-    st->decode_ticks += rt_rvz_ticks() - t0;
     st->cached_data = (uint32_t)(uintptr_t)data;
     st->cached_bytes = clusters * RT_CLUSTER_DATA_BYTES;
     st->cached_skip = 0;
@@ -4581,14 +4489,11 @@ static int rt_rvz_decode(struct rt_rvz_state* st, uint32_t group, uint32_t word1
     uint32_t lists = 0;
     if (word1 & RT_RVZ_ENCRYPTED) return rt_rvz_decrypt(st, group, word1, target, skip);
     if (compressed) {
-        uint32_t t0;
         int32_t got;
         if (st->dctx == 0) st->dctx = rt_zstd_init(st->dctx_buffer, st->dctx_bytes);
         if (st->dctx == 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODER);
-        t0 = rt_rvz_ticks();
         got = rt_zstd_decode(st->dctx, (uint8_t*)(uintptr_t)st->group_buffer, st->group_bytes,
                              (const uint8_t*)(uintptr_t)target + skip, size);
-        st->decode_ticks += rt_rvz_ticks() - t0;
         if (got < 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODE);
         data = (const uint8_t*)(uintptr_t)st->group_buffer;
         bytes = (uint32_t)got;
@@ -4626,7 +4531,7 @@ static int rt_rvz_copy(struct rt_rvz_state* st, uint32_t within, uint8_t* dst, u
     const uint8_t* data = (const uint8_t*)(uintptr_t)st->cached_data + st->cached_skip;
     const uint32_t available = st->cached_bytes - st->cached_skip;
     if (st->cached_data == 0) {
-        rt_zero(dst, n);
+        rt_zero_bytes(dst, n);
         return 0;
     }
     if (st->cached_packed) {

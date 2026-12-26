@@ -164,7 +164,7 @@ struct rtnet_conn {
     uint32_t got;           /* data bytes landed */
     uint32_t data_len;      /* data bytes the reply carries */
     uint32_t message_len;   /* the record's length after its 4-byte marker */
-    uint32_t message_done;  /* of those, bytes received */
+    uint32_t message_done;  /* of those, bytes received (rtsign.c finds the reply's last byte with it) */
     uint32_t head_want;     /* bytes of the header phase to collect in `head` */
     uint32_t head_have;
     uint32_t skip;          /* bytes to throw away before the data */
@@ -175,13 +175,9 @@ struct rtnet_conn {
     uint32_t error_status;  /* SMB2 with signing: the reply's status, held by the signing
                              * code until its signature has checked, then given out as
                              * `status` with RTNET_ERR_STATUS when it isn't 0 (rtsign.c) */
-    uint32_t eof;           /* NFS: the server said the file ends with this read */
     uint32_t mark_have;     /* bytes of the 4-byte record marker received */
     uint32_t signed_reply;  /* SMB2: this reply's bytes are going into the CMAC */
     uint32_t signature[4];  /* SMB2: the signature the reply came with, its bytes as they came */
-    /* Counters. */
-    uint32_t reads;
-    uint32_t pending;       /* SMB2 interim "pending" replies passed over */
     uint8_t head[RTNET_HEAD_BYTES] __attribute__((aligned(32)));
 };
 

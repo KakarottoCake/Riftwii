@@ -6,8 +6,10 @@
 #include <cstring>
 #include <utility>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/netplaypacks.hpp"
+#include "riftwii/textlines.hpp"
 
 // Kept small, like the pack check: the menu's program sits under the
 // 16 MiB line with little room to spare (wii/core/mem1tail.ld). A bundle
@@ -15,10 +17,6 @@
 namespace riftwii {
 
 namespace {
-
-std::uint32_t get_word(const std::uint8_t* at) {
-    return (std::uint32_t(at[0]) << 24) | (std::uint32_t(at[1]) << 16) | (std::uint32_t(at[2]) << 8) | at[3];
-}
 
 void put_word(std::vector<std::uint8_t>& out, std::uint32_t word) {
     for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(word >> shift));
@@ -64,9 +62,8 @@ std::string named(const char* what, std::string_view path, const char* problem) 
     return text;
 }
 
-// A name as an SD card compares it: upper and lower case are one.
-char fold_char(char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+bool passed(std::uint32_t now, std::uint32_t then, std::uint32_t ticks) {
+    return static_cast<std::uint32_t>(now - then) >= ticks;
 }
 
 }  // namespace
@@ -97,7 +94,7 @@ bool net_save_path_ok(std::string_view path) {
     const std::string_view top = path.substr(0, path.find('/'));
     if (top.size() == kMarker.size()) {
         bool same = true;
-        for (std::size_t i = 0; i < top.size(); ++i) same = same && fold_char(top[i]) == fold_char(kMarker[i]);
+        for (std::size_t i = 0; i < top.size(); ++i) same = same && ascii_lower(top[i]) == ascii_lower(kMarker[i]);
         if (same) return false;
     }
     std::size_t start = 0;
@@ -138,7 +135,7 @@ NetSaveWriter::NetSaveWriter() {
 bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t size, std::string& error) {
     const char* what = kind == NetSaveKind::Folder ? "The save's folder" : "The save's file";
     if (!net_save_path_ok(path)) {
-        error = named(what, path, "has a name netplay can't send");
+        error = named(what, path, "has a name RiftPlay can't send");
         return false;
     }
     const std::string_view last(last_, last_size_);
@@ -154,7 +151,7 @@ bool NetSaveWriter::add(NetSaveKind kind, std::string_view path, std::size_t siz
     const std::size_t entry = 2 + path.size() + (kind == NetSaveKind::File ? 4 + size : 0);
     if (size > kNetSaveMaxBytes || out_.size() + entry > kNetSaveMaxBytes) {
         error = "The save is larger than " + std::to_string(kNetSaveMaxBytes / (1024 * 1024)) +
-                " MB, more than netplay can send.";
+                " MB, more than RiftPlay can send.";
         return false;
     }
     // Room for the whole entry first, so a Wii short of memory gets a
@@ -214,7 +211,7 @@ bool net_save_read(const std::uint8_t*& at, const std::uint8_t* end, NetSaveEntr
     entry.size = 0;
     if (kind == NetSaveKind::File) {
         if (end - next < 4) return false;
-        const std::uint32_t size = get_word(next);
+        const std::uint32_t size = be32(next);
         next += 4;
         if (static_cast<std::size_t>(end - next) < size) return false;
         entry.data = next;
@@ -226,7 +223,7 @@ bool net_save_read(const std::uint8_t*& at, const std::uint8_t* end, NetSaveEntr
 }
 
 bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& error) {
-    if (bytes == nullptr || size < kNetSaveHeaderBytes || get_word(bytes) != kNetSaveMagic) {
+    if (bytes == nullptr || size < kNetSaveHeaderBytes || be32(bytes) != kNetSaveMagic) {
         error = "The host's save didn't arrive as a save.";
         return false;
     }
@@ -235,10 +232,10 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
         return false;
     }
     if (size > kNetSaveMaxBytes) {
-        error = "The host's save is larger than netplay can take.";
+        error = "The host's save is larger than RiftPlay can take.";
         return false;
     }
-    const std::uint32_t count = get_word(bytes + 8);
+    const std::uint32_t count = be32(bytes + 8);
     if (count > kNetSaveMaxEntries) {
         error = "The host's save lists too many files.";
         return false;
@@ -274,7 +271,7 @@ bool net_save_check(const std::uint8_t* bytes, std::size_t size, std::string& er
         last_folder = entry.kind == NetSaveKind::Folder;
         // The reserve above keeps every name in place while others are added.
         const std::size_t start = folded_names.size();
-        for (const char c : entry.path) folded_names.push_back(fold_char(c));
+        for (const char c : entry.path) folded_names.push_back(ascii_lower(c));
         folded.emplace_back(folded_names.data() + start, entry.path.size());
     }
     if (at != end) {
@@ -358,7 +355,7 @@ std::size_t encode_net_save_xfer(const NetSaveXfer& message, std::uint8_t* out) 
 
 bool decode_net_save_xfer(const void* data, std::size_t size, NetSaveXfer& out) {
     const auto* bytes = static_cast<const std::uint8_t*>(data);
-    if (size < kNetSaveXferHeaderBytes || size > kNetSaveXferMaxBytes || get_word(bytes) != kNetSaveXferMagic ||
+    if (size < kNetSaveXferHeaderBytes || size > kNetSaveXferMaxBytes || be32(bytes) != kNetSaveXferMagic ||
         bytes[5] != 0)
         return false;
     const auto kind = static_cast<NetSaveMsg>(bytes[4]);
@@ -370,9 +367,9 @@ bool decode_net_save_xfer(const void* data, std::size_t size, NetSaveXfer& out) 
         (kind == NetSaveMsg::Data && length == 0))
         return false;
     out.kind = kind;
-    out.print = get_word(bytes + 8);
-    out.size = get_word(bytes + 12);
-    out.offset = get_word(bytes + 16);
+    out.print = be32(bytes + 8);
+    out.size = be32(bytes + 12);
+    out.offset = be32(bytes + 16);
     out.data = length != 0 ? bytes + kNetSaveXferHeaderBytes : nullptr;
     out.length = static_cast<std::uint16_t>(length);
     return out.size >= kNetSaveHeaderBytes && out.size <= kNetSaveMaxBytes && out.offset <= out.size &&

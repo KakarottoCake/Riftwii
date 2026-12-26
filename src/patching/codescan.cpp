@@ -14,36 +14,47 @@ namespace codescan {
 // compares, traps, cache, sync and move-to ones write no general register
 // (beyond an update form's base); the rest (arithmetic, indexed integer
 // loads, mfspr and the like) write rD.
-// One reading for every finder (symsearch.cpp's writes_gpr calls it):
+// One reading for every finder (including the controller hooks):
 // the floating-point update forms write their base, and lfsx..stfdx write
 // no general register (JackW6809 on #651).
-bool writes_register(std::uint32_t insn, std::uint32_t reg) {
-    const std::uint32_t op = opcode(insn), rd = (insn >> 21) & 31u, ra = (insn >> 16) & 31u;
-    const bool update = op == 33 || op == 35 || op == 37 || op == 39 || op == 41 || op == 43 || op == 45 ||
-                        op == 49 || op == 51 || op == 53 || op == 55;  // lwzu..sthu, lfsu..stfdu
-    if (update && ra == reg) return true;
-    if (op == 46) return reg >= rd;  // lmw
-    if (op == 7 || op == 8 || op == 12 || op == 13 || op == 14 || op == 15 || (op >= 32 && op <= 35) ||
-        (op >= 40 && op <= 43)) {
-        return rd == reg;  // mulli..addis, the integer loads
+std::uint32_t written_registers(std::uint32_t insn) {
+    const std::uint32_t d = 1u << reg_d(insn), a = 1u << reg_a(insn);
+    switch (opcode(insn)) {
+        case 7: case 8: case 12: case 13: case 14: case 15:  // mulli..addis
+        case 32: case 34: case 40: case 42:                  // lwz, lbz, lhz, lha
+            return d;
+        case 33: case 35: case 41: case 43:  // the same loads with update: their base too
+            return d | a;
+        case 46:  // lmw: rD to r31
+            return ~0u << reg_d(insn);
+        case 20: case 21: case 23: case 24: case 25: case 26: case 27: case 28: case 29:  // rlwimi..andis.
+        case 37: case 39: case 45:                    // stwu, stbu, sthu: their base
+        case 49: case 51: case 53: case 55:           // lfsu, lfdu, stfsu, stfdu
+        case 57: case 61:                             // psq_lu, psq_stu
+            return a;
+        case 4: {  // of the other paired singles, only psq_lux and psq_stux write one: their base
+            const std::uint32_t extended = (insn >> 1) & 0x3Fu;
+            return extended == 38 || extended == 39 ? a : 0;
+        }
+        case 31: break;
+        default: return 0;
     }
-    if (op == 20 || op == 21 || op == 23 || (op >= 24 && op <= 29)) return ra == reg;  // rlwimi..andis.
-    if (op != 31) return false;
     switch ((insn >> 1) & 0x3FFu) {
         case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:  // and..nand
         case 24: case 536: case 792: case 824: case 26: case 922: case 954:            // shifts, cntlzw, extsh/b
-            return ra == reg;
         case 183: case 247: case 439:            // stwux, stbux, sthux: their base
         case 567: case 631: case 695: case 759:  // lfsux, lfdux, stfsux, stfdux: their base
-            return ra == reg;
+            return a;
         case 55: case 119: case 311: case 375:  // lwzux, lbzux, lhzux, lhaux: rD and their base
-            return rd == reg || ra == reg;
+            return d | a;
         case 597: {  // lswi: as many registers as its byte count needs, from rD, wrapping past r31
             const std::uint32_t bytes = ((insn >> 11) & 31u) != 0 ? (insn >> 11) & 31u : 32u;
-            return ((reg - rd) & 31u) < (bytes + 3u) / 4u;
+            std::uint32_t written = 0;
+            for (std::uint32_t n = 0; n < (bytes + 3u) / 4u; ++n) written |= 1u << ((reg_d(insn) + n) & 31u);
+            return written;
         }
         case 533:  // lswx: its count is known only when it runs
-            return true;
+            return ~0u;
         case 150: case 151: case 215: case 407: case 662: case 918:  // the other integer stores
         case 661: case 725: case 438:                                // stswx, stswi, ecowx
         case 535: case 599: case 663: case 727: case 983:            // lfsx, lfdx, stfsx, stfdx, stfiwx
@@ -51,20 +62,12 @@ bool writes_register(std::uint32_t insn, std::uint32_t reg) {
         case 144: case 146: case 210: case 242: case 467:            // mtcrf, mtmsr, mtsr, mtsrin, mtspr
         case 54: case 86: case 246: case 278: case 470: case 982: case 1014:  // dcbst, dcbf, dcbtst, dcbt, dcbi, icbi, dcbz
         case 306: case 566: case 598: case 854:                               // tlbie, tlbsync, sync, eieio
-            return false;
+            return 0;
         default:
-            return rd == reg;
+            return d;
     }
 }
 
-// Where a framed function that starts at word `start` ends, before word
-// `next` (the next `stwu r1`): after its last `blr`, or tail call (a `b` out
-// of the function or a `bctr`), that follows a stack frame's undoing (`addi
-// r1,r1,N` or `lwz r1,...` within the four words before, with no other
-// return or tail call between), else after its first `blr`, else at `next`.
-// Leaf code (no frame of its own) between it and the next framed function
-// isn't counted, so its instructions can't lend the function marks it
-// doesn't have.
 std::size_t function_end(const std::uint8_t* bytes, std::size_t start, std::size_t next) {
     // A tail call: `bctr`, or `b` (no link) to somewhere outside start..next.
     const auto tail_call = [&](std::size_t k) {
@@ -264,17 +267,15 @@ static void track_addresses(std::uint32_t insn, bool call_counts, std::uint32_t 
     if (new_address != 0) address[d] = new_address;
 }
 
-RegTrack::RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, std::size_t start, std::size_t end,
+RegTrack::RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, std::size_t end,
                    unsigned what)
-    : RegTrack(range.bytes, range.size / 4, start, end, what) {
+    : RegTrack(range.bytes, range.size / 4, end, what) {
     text_ = &text;
     base_ = range.address;
 }
 
-RegTrack::RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t start, std::size_t end, unsigned what)
-    : bytes_(bytes), words_(words), end_(end), what_(what) {
-    (void)start;  // the scan starts where the caller's step()s do; kept for the call sites' shape
-}
+RegTrack::RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t end, unsigned what)
+    : bytes_(bytes), words_(words), end_(end), what_(what) {}
 
 void RegTrack::follow(unsigned reg) {
     reg &= 31u;

@@ -6,6 +6,8 @@
 #include <cstring>
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -27,24 +29,6 @@ std::array<std::uint8_t, 4> slot_id(const std::vector<std::uint8_t>& db, std::si
     std::array<std::uint8_t, 4> id{};
     std::memcpy(id.data(), slot_bytes(db, slot) + kIdAt, id.size());
     return id;
-}
-
-void append_utf8(std::string& out, std::uint32_t code) {
-    if (code < 0x80) {
-        out += static_cast<char>(code);
-    } else if (code < 0x800) {
-        out += static_cast<char>(0xC0 | (code >> 6));
-        out += static_cast<char>(0x80 | (code & 0x3F));
-    } else if (code < 0x10000) {
-        out += static_cast<char>(0xE0 | (code >> 12));
-        out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (code & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (code >> 18));
-        out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (code & 0x3F));
-    }
 }
 
 // The name: up to the first zero, a surrogate pair joined, a lone half or a

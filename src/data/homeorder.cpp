@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/profiles.hpp"
 #include "riftwii/appmeta.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -13,13 +14,6 @@
 
 namespace riftwii {
 namespace {
-
-bool plausible_id(const std::string& id) {
-    if (id.size() < 4 || id.size() > 6) return false;
-    for (char c : id)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
-}
 
 // "usb:", "sd:" or "wii:", a game ID (on a drive also a profile's tile
 // key, "RMCE01@retro-rewind", riftwii/profiles.hpp), and "/2" to "/9" for
@@ -48,7 +42,7 @@ bool plausible_key(const std::string& key) {
     const std::string tile = key.substr(at, slash == std::string::npos ? std::string::npos : slash - at);
     // The Wii's channels take no packs, so they have no profiles.
     const bool profile = tile.find('@') != std::string::npos;
-    if (profile ? key.compare(0, 4, "wii:") == 0 || !valid_tile_key(tile) : !plausible_id(tile)) return false;
+    if (profile ? key.compare(0, 4, "wii:") == 0 || !valid_tile_key(tile) : !saved_game_id(tile)) return false;
     if (slash == std::string::npos) return true;
     const std::string disc = key.substr(slash + 1);
     return disc.size() == 1 && disc[0] >= '2' && disc[0] <= '9';
@@ -77,12 +71,6 @@ std::vector<std::string> parse_home_order(const std::string& text) {
         order.push_back(line);
     }
     return order;
-}
-
-std::string home_order_whole_lines(const std::string& head, bool cut) {
-    if (!cut) return head;
-    const std::size_t lastNewline = head.rfind('\n');
-    return lastNewline == std::string::npos ? std::string() : head.substr(0, lastNewline + 1);
 }
 
 std::string serialize_home_order(const std::vector<std::string>& order) {

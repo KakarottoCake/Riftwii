@@ -3,6 +3,8 @@
 /* The virtual SD card (rtvsd.h). */
 #include "rtvsd.h"
 
+#include "rtbytes.h"
+
 /* Card states (R1 bits 9-12). */
 #define STATE_IDLE 0u
 #define STATE_READY 1u
@@ -59,16 +61,11 @@ static uint32_t page_of(const struct rtvsd_card* card, uint32_t sector) {
     return lo;
 }
 
-/* The page's bytes are the device's, big-endian whatever the CPU. */
-static uint32_t load_be32(const uint8_t* p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-}
-
 static void page_extent(const uint8_t* page, uint32_t i, struct rtvsd_extent* out) {
     const uint8_t* p = page + i * 12u;
-    out->file_sector = load_be32(p);
-    out->device_sector = load_be32(p + 4);
-    out->count = load_be32(p + 8);
+    out->file_sector = rt_be32(p);
+    out->device_sector = rt_be32(p + 4);
+    out->count = rt_be32(p + 8);
 }
 
 uint32_t rtvsd_page_wanted(struct rtvsd_card* card, uint32_t sector, uint32_t* device_sector, uint8_t** slot_address) {
@@ -123,7 +120,7 @@ static int extent_of(const struct rtvsd_card* card, uint32_t sector, struct rtvs
         if (bytes == 0) return 0;
         while (hi - lo > 1u) {
             const uint32_t mid = lo + ((hi - lo) >> 1);
-            if (load_be32(bytes + mid * 12u) <= sector) lo = mid;
+            if (rt_be32(bytes + mid * 12u) <= sector) lo = mid;
             else hi = mid;
         }
         page_extent(bytes, lo, out);
@@ -221,8 +218,6 @@ static uint32_t r1(const struct rtvsd_card* card, uint32_t app) {
 }
 
 static void answer_done(struct rtvsd_answer* a, uint32_t reply0) {
-    a->kind = RTVSD_DONE;
-    a->result = RTVSD_OK;
     a->reply[0] = reply0;
 }
 
@@ -235,28 +230,23 @@ static void transfer(struct rtvsd_card* card, const struct rtvsd_request* req, u
         sector = req->arg;
     } else {
         if (req->arg & (RTVSD_SECTOR_BYTES - 1u)) {
-            a->kind = RTVSD_DONE;
             a->result = RTVSD_EINVAL;
             a->reply[0] = r1(card, 0) | RTVSD_R1_ADDRESS_ERROR;
             return;
         }
         sector = req->arg >> 9;
     }
-    if (req->blk_size != RTVSD_SECTOR_BYTES || count == 0 || count > (data_len >> 9) ||
-        (kind == RTVSD_WRITE && card->read_only)) {
-        a->kind = RTVSD_DONE;
+    if (req->blk_size != RTVSD_SECTOR_BYTES || count == 0 || count > (data_len >> 9)) {
         a->result = RTVSD_EINVAL;
         a->reply[0] = r1(card, 0);
         return;
     }
     if (sector >= card->sectors || count > card->sectors - sector) {
-        a->kind = RTVSD_DONE;
         a->result = RTVSD_EINVAL;
         a->reply[0] = r1(card, 0) | RTVSD_R1_OUT_OF_RANGE;
         return;
     }
     a->kind = kind;
-    a->result = RTVSD_OK;
     a->reply[0] = r1(card, 0);
     a->sector = sector;
     a->count = count;

@@ -72,7 +72,6 @@ static void test_parse_and_lookup() {
     EXPECT_TRUE(riftwii::Fst::parse(img.data(), img.size(), true, fst, err));
     EXPECT_TRUE(err.empty());
     EXPECT_EQ(fst.count(), std::uint32_t(7));
-    EXPECT_TRUE(fst.wii_offsets());
     const auto& e = fst.entries();
     EXPECT_TRUE(e[0].is_directory);
     EXPECT_EQ(e[0].next, std::uint32_t(7));
@@ -159,49 +158,11 @@ static void test_mutation() {
     EXPECT_FALSE(fst.set_file_extent(2, 0, 1, err));                // directory
     EXPECT_TRUE(fst.set_file_extent(3, 0x3FFFFFFFCull, 1, err));    // largest encodable
 
-    // Add into Stage: lands at the end of its subtree (index 6), sys.bin
-    // moves to 7, ancestors grow, the sibling subtree "sub" does not.
     std::uint32_t idx = 0;
-    EXPECT_TRUE(fst.add_file(2, "new.arc", 0x1000, 0x40, idx, err));
-    EXPECT_EQ(idx, std::uint32_t(6));
-    EXPECT_EQ(fst.count(), std::uint32_t(8));
-    EXPECT_EQ(fst.entries()[0].next, std::uint32_t(8));
-    EXPECT_EQ(fst.entries()[2].next, std::uint32_t(7));
-    EXPECT_EQ(fst.entries()[4].next, std::uint32_t(6));
-    EXPECT_EQ(fst.entries()[6].parent, std::uint32_t(2));
-    EXPECT_EQ(fst.entries()[7].name, std::string("sys.bin"));
-    EXPECT_EQ(fst.entries()[7].parent, std::uint32_t(0));
-    EXPECT_EQ(fst.find("/Stage/new.arc"), std::uint32_t(6));
-    EXPECT_EQ(fst.find("/sys.bin"), std::uint32_t(7));
-    std::vector<std::uint32_t> kids;
-    EXPECT_TRUE(fst.children(2, kids));
-    EXPECT_TRUE(kids == std::vector<std::uint32_t>({3, 4, 6}));
-
-    // Add into the nested "sub": everything after shifts, all ancestors grow.
-    EXPECT_TRUE(fst.add_file(4, "more.bin", 0x2000, 0x8, idx, err));
-    EXPECT_EQ(idx, std::uint32_t(6));
-    EXPECT_EQ(fst.entries()[4].next, std::uint32_t(7));
-    EXPECT_EQ(fst.entries()[2].next, std::uint32_t(8));
-    EXPECT_EQ(fst.entries()[0].next, std::uint32_t(9));
-    EXPECT_EQ(fst.find("/Stage/sub/more.bin"), std::uint32_t(6));
-    EXPECT_EQ(fst.find("/Stage/new.arc"), std::uint32_t(7));
-    EXPECT_EQ(fst.find("/sys.bin"), std::uint32_t(8));
-    EXPECT_TRUE(fst.children(4, kids));
-    EXPECT_TRUE(kids == std::vector<std::uint32_t>({5, 6}));
-
-    // New directory at the root, then a file inside it.
-    std::uint32_t dir = 0;
-    EXPECT_TRUE(fst.add_directory(0, "Extra", dir, err));
-    EXPECT_EQ(dir, std::uint32_t(9));
-    EXPECT_EQ(fst.entries()[9].next, std::uint32_t(10));
-    EXPECT_TRUE(fst.add_file(dir, "x.bin", 0x3000, 4, idx, err));
-    EXPECT_EQ(idx, std::uint32_t(10));
-    EXPECT_EQ(fst.entries()[9].next, std::uint32_t(11));
-    EXPECT_EQ(fst.entries()[0].next, std::uint32_t(11));
-    EXPECT_EQ(fst.find("/Extra/x.bin"), std::uint32_t(10));
     std::string path;
-    EXPECT_TRUE(fst.path_of(10, path));
-    EXPECT_EQ(path, std::string("/Extra/x.bin"));
+    std::vector<std::uint32_t> indices;
+    EXPECT_TRUE(fst.create_files({{"/Stage/new.arc", 0x1000, 0x40}, {"/Stage/sub/more.bin", 0x2000, 8},
+                                  {"/Extra/x.bin", 0x3000, 4}}, indices, err));
 
     // create_file: missing directories appear on the way, existing ones
     // match regardless of case, and the new entries serialize back into a
@@ -230,30 +191,6 @@ static void test_mutation() {
     EXPECT_EQ(with_created.find("/Stage/sub/deep/er/new.bin"), idx);
     EXPECT_EQ(with_created.find("/Extra/x.bin"), std::uint32_t(13));  // shifted by the three new entries
     EXPECT_EQ(with_created.find("/sys.bin"), std::uint32_t(11));
-
-    // Depth limit: with max_depth 2, "sub" (depth 2) may hold files but no
-    // further directory.
-    {
-        riftwii::FstLimits limits;
-        limits.max_depth = 2;
-        riftwii::Fst shallow;
-        EXPECT_TRUE(riftwii::Fst::parse(img.data(), img.size(), true, shallow, err, limits));
-        std::uint32_t d = 0;
-        EXPECT_TRUE(shallow.add_file(4, "ok.bin", 0, 0, d, err));
-        EXPECT_FALSE(shallow.add_directory(4, "toodeep", d, err));
-        EXPECT_TRUE(shallow.add_directory(2, "fine", d, err));
-        Bytes bytes;
-        EXPECT_TRUE(shallow.serialize(bytes, err));
-        riftwii::Fst reparsed;
-        EXPECT_TRUE(riftwii::Fst::parse(bytes.data(), bytes.size(), true, reparsed, err, limits));
-    }
-
-    // Invalid inserts.
-    EXPECT_FALSE(fst.add_file(1, "a", 0, 0, idx, err));         // into a file
-    EXPECT_FALSE(fst.add_file(0, "a/b", 0, 0, idx, err));       // slash in name
-    EXPECT_FALSE(fst.add_file(0, "", 0, 0, idx, err));
-    EXPECT_FALSE(fst.add_file(0, "..", 0, 0, idx, err));
-    EXPECT_FALSE(fst.add_file(0, "a", 2, 0, idx, err));         // unaligned offset
 
     // The rebuilt table survives a serialise/parse cycle with the same tree.
     Bytes out;

@@ -3,6 +3,9 @@
 #include "riftwii/fat32.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagevolume.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -26,36 +29,6 @@ constexpr std::uint8_t kAttrReadOnly = 0x01, kAttrHidden = 0x02, kAttrSystem = 0
                        kAttrDirectory = 0x10;
 constexpr std::uint8_t kAttrLfn = kAttrReadOnly | kAttrHidden | kAttrSystem | kAttrLabel;
 constexpr std::uint8_t kAttrMask = 0x3F;
-
-bool ascii_ieq(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        unsigned char x = static_cast<unsigned char>(a[i]);
-        unsigned char y = static_cast<unsigned char>(b[i]);
-        if (x >= 'A' && x <= 'Z') x = static_cast<unsigned char>(x + 32);
-        if (y >= 'A' && y <= 'Z') y = static_cast<unsigned char>(y + 32);
-        if (x != y) return false;
-    }
-    return true;
-}
-
-void append_utf8(std::string& out, std::uint32_t cp) {
-    if (cp < 0x80) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
-}
 
 // UCS-2 (UTF-16 in practice) units up to the first NUL, as UTF-8.
 std::string ucs2_to_utf8(const std::vector<std::uint16_t>& units) {
@@ -398,7 +371,7 @@ bool Fat32Volume::chain(std::uint32_t first_cluster, std::vector<Fragment>& out,
 }
 
 bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
-                                 const std::function<bool(const Fat32Entry&, bool& stop)>& visit,
+                                 const std::function<void(const Fat32Entry&)>& visit,
                                  std::string& error) const {
     // One read per cluster rather than per sector, but the first cluster's
     // head on its own (kDirHeadBlocks): a game's folder holds a file or two,
@@ -499,12 +472,7 @@ bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
                 entry.write_date = le16(e + 0x18);
                 entry.size = entry.is_directory ? 0 : le32(e + 0x1C);
                 if (entry.short_name == "." || entry.short_name == "..") continue;
-                bool stop = false;
-                if (!visit(entry, stop)) return false;
-                if (stop) {
-                    error.clear();
-                    return true;
-                }
+                visit(entry);
             }
         }
         std::uint32_t next = 0;
@@ -536,7 +504,7 @@ bool Fat32Volume::find_in_directory(std::uint32_t directory_cluster, const std::
     const std::vector<Fat32Entry>* entries = nullptr;
     if (!directory_entries(directory_cluster, entries, error)) return false;
     for (const Fat32Entry& e : *entries) {
-        if (ascii_ieq(e.name, name) || ascii_ieq(e.short_name, name)) {
+        if (same_no_case(e.name, name) || same_no_case(e.short_name, name)) {
             out = e;
             found = true;
             break;
@@ -556,10 +524,7 @@ bool Fat32Volume::directory_entries(std::uint32_t directory_cluster, const std::
     std::vector<Fat32Entry> entries;
     if (!walk_directory(
             directory_cluster,
-            [&](const Fat32Entry& e, bool&) {
-                entries.push_back(e);
-                return true;
-            },
+            [&](const Fat32Entry& entry) { entries.push_back(entry); },
             error)) {
         return false;
     }

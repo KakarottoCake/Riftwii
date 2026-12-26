@@ -2,40 +2,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/motionplus.hpp"
 
+#include "codescan.hpp"
 #include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
 
-constexpr std::uint32_t kReturn = 0x4E800020;           // blr
+using namespace codescan;
+
 constexpr std::uint32_t kReturnIfEqual = 0x4D820020;    // beqlr
 constexpr std::uint32_t kRotationBytes = 60;            // speed, angle and direction: 15 floats
 constexpr std::uint32_t kKpadReadWords = 0x240;         // more than the longest KPAD read seen
 constexpr std::uint32_t kIntegrateWords = 0x120;
-
-unsigned opcode(std::uint32_t w) { return w >> 26; }
-unsigned reg_d(std::uint32_t w) { return (w >> 21) & 31u; }
-unsigned reg_a(std::uint32_t w) { return (w >> 16) & 31u; }
-std::int32_t simm(std::uint32_t w) { return static_cast<std::int16_t>(w & 0xFFFFu); }
 
 class Code {
 public:
     explicit Code(const std::vector<CodeRange>& text) : text_(text) {}
     // The word at `address`, 0 (no instruction) outside the program.
     std::uint32_t at(std::uint32_t address) const {
-        for (const CodeRange& r : text_) {
-            if (r.bytes != nullptr && address >= r.address && address - r.address + 4 <= r.size)
-                return be32(r.bytes + (address - r.address));
-        }
-        return 0;
+        std::uint32_t word = 0;
+        word_at(text_, address, word);
+        return word;
     }
     // Where the `bl` at `address` goes, 0 for anything else.
     std::uint32_t call(std::uint32_t address) const {
         const std::uint32_t w = at(address);
-        if ((w & 0xFC000003u) != 0x48000001u) return 0;
-        std::uint32_t distance = w & 0x03FFFFFCu;
-        if (distance & 0x02000000u) distance |= 0xFC000000u;
-        return address + distance;
+        return codescan::is_call(w) ? codescan::branch_target(w, address) : 0;
     }
     // The one place where all the words match (0xFFFFFFFF in `mask` for a
     // whole word). 0 when there is none, or more than one.
@@ -90,7 +82,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
         load = code.at(target);
         if ((load & kHigh) == 0x806D0000u && code.at(target + 4) == 0x7C0300D0u &&
             code.at(target + 8) == 0x7C001B78u && code.at(target + 12) == 0x54030FFEu &&
-            code.at(target + 16) == kReturn)
+            code.at(target + 16) == kBlr)
             asks = kpad_read + k * 4;
     }
     if (asks == 0) return {};  // no Motion Plus in this library
@@ -141,7 +133,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
     // never asks either has neither in its program (Wii Play: Motion,
     // SC8E01, keeps only the start), and then there is nothing to change.
     const std::uint32_t progress[] = {0x808D0000u | offset, scale, 0x2C040000u, 0x7C640214u, 0x4082000Cu, 0xC0220000u,
-                                      kReturn, 0x88030000u};
+                                      kBlr, 0x88030000u};
     const std::uint32_t progress_mask[] = {kAll, kAll, kAll, kAll, kAll, kHigh, kAll, kHigh};
     out.progress = code.only(progress, progress_mask);
     if (out.progress != 0) {
@@ -150,13 +142,13 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
         if (measuring >= out.channel_bytes) return lost("the zero point's place in the work block");
         out.measuring_offset = measuring;
         const std::uint32_t end[] = {0x80AD0000u | offset, 0x2C050000u, kReturnIfEqual, scale, 0x38800000u,
-                                     0x7C650214u, 0x98830000u | measuring, kReturn};
+                                     0x7C650214u, 0x98830000u | measuring, kBlr};
         const std::uint32_t end_mask[] = {kAll, kAll, kAll, kAll, kAll, kAll, kAll, kAll};
         out.end_measuring = code.only(end, end_mask);
         if (out.end_measuring == 0) return lost("the end of measuring the zero point");
     }
     const std::uint32_t ready[] = {0x80AD0000u | offset, scale, 0x2C050000u, 0x7C650214u, kReturnIfEqual, 0x2C040000u,
-                                   0x40820010u, 0x38000001u, 0x98030000u, kReturn, 0x3800FFFFu, 0x98030000u, kReturn};
+                                   0x40820010u, 0x38000001u, 0x98030000u, kBlr, 0x3800FFFFu, 0x98030000u, kBlr};
     const std::uint32_t ready_mask[] = {kAll, kAll, kAll, kAll, kAll, kAll, kAll, kAll, kHigh, kAll, kAll, kHigh, kAll};
     const std::uint32_t ready_at = code.only(ready, ready_mask);
     if (ready_at == 0) return lost("the step after a write to the Remote");
@@ -170,7 +162,7 @@ MotionPlusSites find_motion_plus(const std::vector<CodeRange>& text, std::uint32
         if (opcode(w) == 7 && reg_a(w) == 3 && simm(w) >= 256) out.kpad_stride = static_cast<std::uint32_t>(simm(w));
     }
     const std::uint32_t enable[] = {0x1C030000u | out.kpad_stride, 0x3C600000u, 0x38630000u, 0x7C630214u, 0x98830000u,
-                                    0x88030000u, 0x2C000000u, kReturnIfEqual, 0x98830000u, kReturn};
+                                    0x88030000u, 0x2C000000u, kReturnIfEqual, 0x98830000u, kBlr};
     const std::uint32_t enable_mask[] = {kAll, kHigh, kHigh, kAll, kHigh, kHigh, kAll, kAll, kHigh, kAll};
     const std::uint32_t enable_at = out.kpad_stride != 0 ? code.only(enable, enable_mask) : 0;
     if (enable_at == 0 || !pair_address(code.at(enable_at + 4), code.at(enable_at + 8), out.kpad_block))
@@ -259,8 +251,8 @@ void motion_plus_netplay_words(const MotionPlusSites& sites, std::uint32_t asked
     // repeat the first change, so the list keeps its length.
     if (sites.progress != 0) {
         put(sites.progress, sites.progress_done);
-        put(sites.progress + 4, kReturn);
-        put(sites.end_measuring, kReturn);
+        put(sites.progress + 4, kBlr);
+        put(sites.end_measuring, kBlr);
     } else {
         while (n < kMotionPlusWords) put(words[0].address, words[0].value);
     }
@@ -281,10 +273,7 @@ unsigned patch_motion_plus_video_seen(std::uint8_t* bytes, std::size_t size) {
         while (k < kWords && ((be32(bytes + at + k * 4) ^ kReader[k]) & (k == kCall ? 0xFC000003u : kAll)) == 0) ++k;
         if (k < kWords) continue;
         std::uint8_t* last = bytes + at + (kWords - 1) * 4;
-        last[0] = 0x38;
-        last[1] = 0x60;
-        last[2] = 0x00;
-        last[3] = 0x01;
+        put_be32(last, 0x38600001u);
         ++changed;
     }
     return changed;

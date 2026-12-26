@@ -163,8 +163,6 @@ s32 ISFS_Write(s32 fd, const void* buffer, u32 length) {
 }
 s32 ISFS_Close(s32 fd) { return riftwii::wii::wiinet_services->isfs_close_fn(fd); }
 
-int32_t rwp_init(const rwp_host* host);
-
 extern const rwp_plugin rwp_exports = {
     sizeof(rwp_plugin), RWP_API_VERSION, riftwii::wii::kWiinetPluginVersion, 0, nullptr, nullptr,
     riftwii::wii::launch,

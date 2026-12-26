@@ -444,9 +444,6 @@ msgstr "ゲーム"
 msgid "Menu"
 msgstr "メニュー"
 
-msgid "Finding games"
-msgstr "ゲームを探す"
-
 msgid "Games on the SD card"
 msgstr "SDカードのゲーム"
 
@@ -560,9 +557,6 @@ msgstr "次にRiftWiiを起動したときに反映されます。"
 
 msgid "Starting"
 msgstr "起動中"
-
-msgid "Dumping files from"
-msgstr "ファイルをコピー中"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "準備ができるとゲームの画面に切り替わります。"
@@ -1292,9 +1286,6 @@ msgstr "24時間"
 
 msgid "Menu font"
 msgstr "メニューのフォント"
-
-msgid "Add a picture:"
-msgstr "画像を追加:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。"
@@ -3348,23 +3339,23 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "The menu no longer runs out of memory in long sessions"
-msgstr "長く使ってもメニューのメモリが足りなくならない"
+msgid "RiftPlay: play Wii and GameCube games with friends online"
+msgstr "RiftPlay: Wiiとゲームキューブのゲームをフレンドとオンラインで"
 
-msgid "Screens give their memory back when you leave them"
-msgstr "画面を閉じるとメモリを返すように"
+msgid "GameCube LAN games over the internet with a room code"
+msgstr "ゲームキューブのLAN対応ゲームをルームコードでネット対戦"
 
-msgid "On Default, USB controllers play as Classic Controllers"
-msgstr "標準ではUSBコントローラがクラシックコントローラに"
+msgid "Cheats work together with mods like Newer Super Mario Bros."
+msgstr "Newer Super Mario Bros.などのMODとチートを同時に使える"
 
-msgid "Screenshots from GameCube and USB controllers in Wii games"
-msgstr "Wiiのゲームでゲームキューブ・USBコントローラから画面写真"
+msgid "Wii U Pro Controller in Project+ and other Brawl mods"
+msgstr "Project+などのBrawlのMODでWii U PROコントローラが使える"
 
-msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
-msgstr "ウイニングイレブン2013でWii U PROコントローラを修正"
+msgid "The menu shows sooner after you start RiftWii"
+msgstr "RiftWiiの起動後、メニューが早く表示される"
 
-msgid "Bookshelf boxes stay put with other loaders' covers"
-msgstr "他のローダーのパッケージがあってもBookshelfの箱が変わらない"
+msgid "Controls packs: a button layout of its own for a game"
+msgstr "操作パック: ゲームごとのボタン配置"
 
 msgid "RVZ note before a game starts"
 msgstr "ゲーム開始前のRVZの注意"
@@ -3644,6 +3635,12 @@ msgstr "表面"
 
 msgid "Spin"
 msgstr "回す"
+
+msgid "Take out the disc"
+msgstr "ディスクを出す"
+
+msgid "Put the disc back"
+msgstr "ディスクを戻す"
 
 msgid "Music file"
 msgstr "音楽ファイル"
@@ -5418,15 +5415,6 @@ msgstr "暗証番号を消し、すべてのゲームの制限を解除します
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "選んだ年齢をこえるゲームには暗証番号が必要です。忘れたらsd:/riftwii/settings.txtのparental_pinを消してください。"
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Wiiメニューに戻るか、電源を切ります。"
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Homebrew Channel か Wiiメニューに行くか、再起動するか、電源を切ります。"
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Homebrew Channel、Wiiメニュー、Priiloader に行くか、電源を切ります。"
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "設定をさらに表示します。オフでも検索で見つかります。"
 
@@ -5780,9 +5768,6 @@ msgstr "{1}の音楽を再生できません。Aで別の音楽を選べます�
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "メニューで流す曲、リスト、フォルダを選べます。"
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "テスト設定でWiiメニューに戻ります。Aで解除できます。"
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "HOMEメニューからゲームをやめるとWiiメニューに戻ります。"
@@ -6237,8 +6222,8 @@ msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから�
 msgid "Checking your network..."
 msgstr "ネットワークを確認中..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "ルームコードで友だちのルームに参加するか、IPアドレスまたはホスト名で接続します。"
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "公開ルームを選ぶか、友だちのコード、IPアドレス、ホスト名を入力します。"
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。"
@@ -6272,6 +6257,27 @@ msgstr "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "または、ルーターのUDPポート53780を {1} に転送し、友だちにグローバルIPアドレスを伝えてください。"
+
+msgid "Type a code or address"
+msgstr "コードかアドレスを入力"
+
+msgid "No public rooms to join for this game right now."
+msgstr "今、このゲームで参加できるルームはありません。"
+
+msgid "The room list could not be loaded."
+msgstr "ルームの一覧を読み込めませんでした。"
+
+msgid "Downloads are off in Settings."
+msgstr "設定でダウンロードがオフになっています。"
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "ルームコード、または友だちのIPアドレスかホスト名を入力します。"
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "公開ルームです。Aで選ぶと、ゲーム開始時にこのルームに参加します。ホストにあなたのIPアドレスが見えます。"
+
+msgid "Get the list of public rooms again."
+msgstr "公開ルームの一覧をもう一度取得します。"
 
 msgid "Room code or host address"
 msgstr "ルームコードまたはホストのアドレス"
@@ -6327,8 +6333,8 @@ msgstr "非公開"
 msgid "Public"
 msgstr "公開"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "「公開」にするとriftwii.com/roomsにルームが載り、誰でも参加できます。「非公開」ならコードを知っている友だちだけです。"
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "「公開」はルームが一覧に載り、誰でも参加できてあなたのIPアドレスが見えます。「非公開」はコードを知る友だち向けです。"
 
 msgid "Friends join with this code."
 msgstr "友だちはこのコードで参加できます。"
@@ -6339,8 +6345,8 @@ msgstr "ルームコードはKART-42QXのような8文字の英数字です。"
 msgid "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first."
 msgstr "ホストに直接接続できませんでした。ホストのルームに表示されるアドレスで参加してみてください。先にホストがインターネットで遊ぶ設定をする必要があるかもしれません。"
 
-msgid "That code is for a LAN play room, not a netplay room."
-msgstr "そのコードはLANプレイのルームのもので、ネットプレイのルームではありません。"
+msgid "That code is for a LAN play room, not a RiftPlay room."
+msgstr "そのコードはLANプレイのルームのもので、RiftPlayのルームではありません。"
 
 msgid "The meeting server could not open a room (error {1})."
 msgstr "マッチングサーバーがルームを開けませんでした（エラー{1}）。"
@@ -6423,6 +6429,24 @@ msgstr "このネットワーク"
 msgid "Wait for friends over the internet. RiftWii gets a room code for them when it can."
 msgstr "インターネットで友だちを待ちます。できるときは、RiftWiiが友だち用のルームコードを用意します。"
 
+msgid "Look for games at start"
+msgstr "起動時にゲームを探す"
+
+msgid "Whether RiftWii looks for games each time it starts."
+msgstr "RiftWiiの起動のたびにゲームを探すかどうか。"
+
+msgid "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again."
+msgstr "オフ：前回のゲームを表示し、USBドライブは必要なときだけ開きます。新しいゲームは「ゲームをもう一度探す」で探します。"
+
+msgid "Look for new games on your drives every time RiftWii starts."
+msgstr "RiftWiiの起動のたびに、ドライブの新しいゲームを探します。"
+
+msgid "The USB drive isn't connected or can't be read. Check it, then open the game again."
+msgstr "USBドライブが接続されていないか、読み込めません。確認してから、もう一度ゲームを開いてください。"
+
+msgid "This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again."
+msgstr "このゲームは移動か削除されたか、読み込めません。設定 > ドライブ > ゲームをもう一度探すを使ってください。"
+
 msgid "Games on a USB drive"
 msgstr "USBドライブのゲーム"
 
@@ -6459,26 +6483,32 @@ msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。"
 
-msgid "Netplay"
-msgstr "ネットプレイ"
+msgid "RiftPlay"
+msgstr "RiftPlay"
 
 msgid "To play Melee online, use Melee Unlocked."
 msgstr "Meleeをオンラインで遊ぶには、Melee Unlockedを使ってください。"
 
-msgid "RiftWii's netplay doesn't support Melee."
-msgstr "RiftWiiのネットプレイはMeleeに対応していません。"
+msgid "RiftPlay doesn't support Melee."
+msgstr "RiftPlayはMeleeに対応していません。"
 
 msgid "To play Mario Kart Wii online, use RiftWFC."
 msgstr "Mario Kart Wiiをオンラインで遊ぶには、RiftWFCを使ってください。"
 
-msgid "RiftWii's netplay doesn't support Mario Kart Wii."
-msgstr "RiftWiiのネットプレイはMario Kart Wiiに対応していません。"
+msgid "RiftPlay doesn't support Mario Kart Wii."
+msgstr "RiftPlayはMario Kart Wiiに対応していません。"
+
+msgid "To play Brawl online, use Brawl Online."
+msgstr "Brawlをオンラインで遊ぶには、Brawl Onlineを使ってください。"
+
+msgid "RiftPlay doesn't support Brawl."
+msgstr "RiftPlayはBrawlに対応していません。"
 
 msgid "Type here"
 msgstr "ここに入力"
 
-msgid "Play a game with other Wiis on your network."
-msgstr "ネットワーク上の他のWiiと一緒にゲームを遊べます。"
+msgid "Play with friends on other Wiis, at home or online."
+msgstr "他のWiiのフレンドと、家の中でもオンラインでも遊べます。"
 
 msgid "Host"
 msgstr "ホスト"
@@ -6549,11 +6579,11 @@ msgstr "友だちのゲームを観戦します。コントローラーはオフ
 msgid "Looking for rooms..."
 msgstr "部屋を探しています..."
 
-msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
-msgstr "ネットプレイのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。"
+msgid "Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "RiftPlayのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。"
 
-msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
-msgstr "ネットプレイにはネットワークが必要です。設定 > オンライン > ダウンロードをオンにしてください。"
+msgid "RiftPlay needs the network. Turn on Settings > Online > Downloads."
+msgstr "RiftPlayにはネットワークが必要です。設定 > オンライン > ダウンロードをオンにしてください。"
 
 msgid "A player left, so the game did not start."
 msgstr "プレイヤーが抜けたため、ゲームは始まりませんでした。"
@@ -6585,8 +6615,8 @@ msgstr "部屋を出る"
 msgid "Leave the other controllers off."
 msgstr "ほかのコントローラーはオフにしてください。"
 
-msgid "Netplay room"
-msgstr "ネットプレイの部屋"
+msgid "RiftPlay room"
+msgstr "RiftPlayの部屋"
 
 msgid "Button delay"
 msgstr "ボタンの遅延"
@@ -6660,29 +6690,29 @@ msgstr "ホストのテレビが16:9なので、このテレビでは画面が�
 msgid "The host's TV is set to 4:3, so the picture will look stretched on this TV"
 msgstr "ホストのテレビが4:3なので、このテレビでは画面が横にのびて見えます"
 
-msgid "Keep your netplay save?"
-msgstr "ネットプレイのセーブデータを残しますか？"
+msgid "Keep your RiftPlay save?"
+msgstr "RiftPlayのセーブデータを残しますか？"
 
-msgid "You played {1} in a netplay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
-msgstr "{1}をネットプレイで、ホストのセーブデータのコピーで遊びました。そのセーブデータをこのゲームのものとしてSDカードに残しますか？それとも消しますか？"
+msgid "You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?"
+msgstr "{1}をRiftPlayで、ホストのセーブデータのコピーで遊びました。そのセーブデータをこのゲームのものとしてSDカードに残しますか？それとも消しますか？"
 
 msgid "Replace this game's SD save?"
 msgstr "このゲームのSDのセーブデータを置き換えますか？"
 
-msgid "{1} already has a save on the SD card. Replace it with your netplay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
-msgstr "{1}にはすでにSDカードにセーブデータがあります。ネットプレイのセーブデータで置き換えますか？前のセーブデータはバックアップとして残り、ゲームのセーブのページで戻せます。"
+msgid "{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back."
+msgstr "{1}にはすでにSDカードにセーブデータがあります。RiftPlayのセーブデータで置き換えますか？前のセーブデータはバックアップとして残り、ゲームのセーブのページで戻せます。"
 
 msgid "Don't replace"
 msgstr "置き換えない"
 
-msgid "Your SD save for {1} stays as it is. The netplay save stays on the SD card until your next netplay game."
-msgstr "{1}のSDのセーブデータはそのままです。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。"
+msgid "Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game."
+msgstr "{1}のSDのセーブデータはそのままです。RiftPlayのセーブデータは次のRiftPlayまでSDカードに残ります。"
 
-msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in netplay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it."
-msgstr "{1}のセーブデータとしてSDカードに残しました。ゲームのセーブが「SD (Wiiのセーブから)」のときと、セーブが「Wii本体」でこのゲームのネットプレイのホストになるときに使います。ルームのセーブが「新規」のときは使いません。"
+msgid "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it."
+msgstr "{1}のセーブデータとしてSDカードに残しました。ゲームのセーブが「SD (Wiiのセーブから)」のときと、セーブが「Wii本体」でこのゲームのRiftPlayのホストになるときに使います。ルームのセーブが「新規」のときは使いません。"
 
-msgid "The save could not be kept. The netplay save stays on the SD card until your next netplay game. See session.log for details."
-msgstr "セーブデータを残せませんでした。ネットプレイのセーブデータは次のネットプレイまでSDカードに残ります。くわしくはsession.logを見てください。"
+msgid "The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."
+msgstr "セーブデータを残せませんでした。RiftPlayのセーブデータは次のRiftPlayまでSDカードに残ります。くわしくはsession.logを見てください。"
 
 msgid "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first."
 msgstr "Aを押すと、このゲームのSDのセーブデータをそのときの状態に戻します。今のセーブデータは先にバックアップとして残ります。"
@@ -6693,8 +6723,8 @@ msgstr "SDのセーブデータを{1}の状態に戻します。今のセーブ�
 msgid "The save could not be restored. See session.log for details."
 msgstr "セーブデータを戻せませんでした。くわしくはsession.logを見てください。"
 
-msgid "Put this game's SD save back to an older one: the save a netplay save or a download replaced."
-msgstr "このゲームのSDのセーブデータを前のものに戻します。ネットプレイのセーブデータやダウンロードで置き換えられたものです。"
+msgid "Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced."
+msgstr "このゲームのSDのセーブデータを前のものに戻します。RiftPlayのセーブデータやダウンロードで置き換えられたものです。"
 
 msgid "This save has too many backups. Delete some old ones on a computer first."
 msgstr "このセーブデータはバックアップが多すぎます。先にパソコンで古いものを消してください。"
@@ -6720,8 +6750,8 @@ msgstr "インターネットで遊ぶ"
 msgid "The router still didn't open the port."
 msgstr "ルーターはまだポートを開いていません。"
 
-msgid "Your router didn't open the port for netplay by itself."
-msgstr "ルーターがネットプレイ用のポートを自動で開きませんでした。"
+msgid "Your router didn't open the port for RiftPlay by itself."
+msgstr "ルーターがRiftPlay用のポートを自動で開きませんでした。"
 
 msgid "In your router's settings, forward this port to this Wii:"
 msgstr "ルーターの設定で、このポートをこのWiiに転送してください:"

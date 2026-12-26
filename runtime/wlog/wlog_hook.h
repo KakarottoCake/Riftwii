@@ -6,7 +6,7 @@
  * to wlog_hook_exit, which saves the log to NAND through the game's own
  * IOS functions and goes on.
  *
- * Since version 2 it also hooks the game's IOS_IoctlvAsync, as the
+ * It also hooks the game's IOS_IoctlvAsync, as the
  * screenshot blob does (and chained with it and the resident runtime the
  * same way): in the game's traffic with the Bluetooth dongle it runs the
  * Wii U Pro Controller translator (runtime/rtpro.h) and keeps the
@@ -58,15 +58,13 @@ struct rt_wlog_context {
     uint32_t ios_close;
     uint32_t ios_write;
     uint32_t ios_ioctl;
-    uint32_t saved;                /* the exit hook ran (and what it got: the write's result) */
-    int32_t result;
     /* For the log's header, which the blob writes at its first use: the
      * MEM2 it lives in is the loader's own until the jump. */
     uint32_t ticks_per_second;
     uint32_t stubs;
     uint32_t probe;                /* RTWLOG_PROBE_*, for the header */
     uint32_t probe_at;
-    /* The Bluetooth side (version 2). */
+    /* The Bluetooth side. */
     uint32_t complete_bt;          /* this blob's completion entry */
     uint32_t flags;                /* RT_WLOG_FLAG_* */
     uint32_t hooked;               /* IOS_IoctlvAsync was hooked */

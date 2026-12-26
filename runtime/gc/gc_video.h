@@ -17,6 +17,8 @@
 
 #include <stdint.h>
 
+#include "../rtbytes.h"
+
 #define GC_RM_BYTES 60u
 #define GC_RM_TV_MODE 0u
 #define GC_RM_FB_WIDTH 4u
@@ -34,16 +36,7 @@
  * frame buffer's width (no side scaling), else the width in pixels. */
 #define GC_VI_WIDTH_FRAMEBUFFER 1u
 
-static inline uint32_t gc_video_get32(const uint8_t* p) {
-    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-}
 static inline uint32_t gc_video_get16(const uint8_t* p) { return (uint32_t)p[0] << 8 | p[1]; }
-static inline void gc_video_put32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
 static inline void gc_video_put16(uint8_t* p, uint32_t v) {
     p[0] = (uint8_t)(v >> 8);
     p[1] = (uint8_t)v;
@@ -65,10 +58,10 @@ static inline uint32_t gc_video_pick(const uint8_t* mode, uint32_t progressive, 
     uint32_t i;
     uint32_t changed = 0;
     for (i = 0; i < GC_RM_BYTES; ++i) copy[i] = mode[i];
-    if (progressive && gc_video_get32(mode + GC_RM_TV_MODE) == GC_VI_NTSC_INTERLACED &&
-        gc_video_get32(mode + GC_RM_XFB_MODE) == GC_VI_XFB_DOUBLE && mode[GC_RM_FIELD_RENDERING] == 0) {
-        gc_video_put32(copy + GC_RM_TV_MODE, GC_VI_NTSC_PROGRESSIVE);
-        gc_video_put32(copy + GC_RM_XFB_MODE, GC_VI_XFB_SINGLE);
+    if (progressive && rt_be32(mode + GC_RM_TV_MODE) == GC_VI_NTSC_INTERLACED &&
+        rt_be32(mode + GC_RM_XFB_MODE) == GC_VI_XFB_DOUBLE && mode[GC_RM_FIELD_RENDERING] == 0) {
+        rt_put_be32(copy + GC_RM_TV_MODE, GC_VI_NTSC_PROGRESSIVE);
+        rt_put_be32(copy + GC_RM_XFB_MODE, GC_VI_XFB_SINGLE);
         changed = 1;
     }
     if (vi_width != 0) {

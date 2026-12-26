@@ -38,17 +38,13 @@ enum class CtgprFailure : std::int32_t {
     Version = 4,       // a CTGP-R the launch is not made for
 };
 
-// The DOL's raw reads of the SD card (wii/core/sdfile.hpp), which the plugin
+// The DOL's raw reads of the SD card (wii/storage/sdfile.hpp), which the plugin
 // uses to read the package disks without a file system in the way.
 struct CtgprSdAccess {
     bool (*resolve)(const std::string& sd_path, Fat32File& out, std::string& error) = nullptr;
     bool (*read)(const Fat32File& file, std::uint64_t offset, std::uint8_t* out, std::size_t length) = nullptr;
     bool (*boot_sector)(std::uint64_t& volume_lba, std::vector<std::uint8_t>& sector, std::string& error) = nullptr;
 };
-
-// The sizes of the shared types, as one number both sides work out the same
-// way from their own headers.
-constexpr std::uint32_t ctgpr_request_layout();
 
 struct CtgprLaunchRequest {
     std::uint32_t size = sizeof(CtgprLaunchRequest);
@@ -61,7 +57,7 @@ struct CtgprLaunchRequest {
     CtgprSdAccess sd;
 
     // Out. `plan` is the DOL's, empty when it comes in; on success the
-    // plugin's launch returns RWP_CTGPR_PLAN_READY with it filled.
+    // plugin's launch returns kCtgprPlanReady with it filled.
     CtgpLaunchPlan* plan = nullptr;
     CtgprFailure failure = CtgprFailure::Other;
     std::string error;  // technical, for boot.log
@@ -73,6 +69,8 @@ struct CtgprLaunchRequest {
     std::uint32_t escaped = 0;
 };
 
+// The sizes of the shared types, as one number both sides work out the same
+// way from their own headers.
 constexpr std::uint32_t ctgpr_request_layout() {
     return static_cast<std::uint32_t>(sizeof(CtgprLaunchRequest) + 0x100u * sizeof(CtgpLaunchPlan) +
                                       0x10000u * sizeof(CtgpGameOp) + 0x1000000u * sizeof(CtgpMergedFile)) ^

@@ -8,12 +8,13 @@
 #include "libwiigui/gui.h"
 
 // The lists of the game page, its Mods and Cheats pages and Settings: rows
-// in a white panel, each with its control on the right.
+// that can be pressed on cards, notes and facts as plain text, each row's
+// control on the right.
 //   Option  a value between two arrow buttons: the right one (or the row)
 //           steps it on, the left one (or -) steps it back
 //   Toggle  an On/Off switch
-//   Action  a chip that opens a page or does something, with a ">"
-//   Header  a fixed chip (a broken pack's "Broken")
+//   Action  opens a page or does something
+//   Header  a fixed value (a broken pack's "Broken")
 //   Info    plain text
 // With the pointer, holding A and moving the Wii Remote drags the list; a
 // press that does not move acts on the row when A is let go. The D-pad
@@ -29,6 +30,9 @@ struct FlowRow {
     bool on = false;       // accent colour; a Toggle's state
     bool dim = false;      // greyed and fixed (broken pack, notes, unavailable)
     bool heading = false;  // larger label (a pack)
+    // An Info row between two controls (a list's "none" line): the D-pad
+    // passes over it. Without it the focus stops there, so text scrolls.
+    bool passed = false;
     bool indent = false;   // under a heading (a pack's options)
     bool accent = false;   // the label in the accent's ink (a credit's name on the credits page)
     // An Action with no value that opens another screen, a choice or the
@@ -59,12 +63,6 @@ public:
     GuiFlowList(int x, int y, int rowWidth, int visibleRows);
     ~GuiFlowList() override;
     void SetRows(const std::vector<FlowRow>* rows);  // must outlive the list
-    // The rows on the backdrop with no panel under them. What can be
-    // pressed looks it: each such row on a card (the lit one with the
-    // tiles' ring), an option's value between its arrows, an action's
-    // ending in ">". What is only read (an Info row: a note, or a fact
-    // with a value) is plain text, never lit.
-    void SetCards(bool on) { cards = on; }
     // The rows always end short of the scroll column, so they keep one
     // width when rows come and go (the Mods page: a mod turned on shows its
     // options). Off by default: only a list that scrolls gives it room.
@@ -89,8 +87,6 @@ public:
     void Refresh();                                  // after the rows changed
     void Select(int index);
     int Selected() const { return focus; }
-    // Where row `index` is on screen now (its top), scrolled.
-    int RowTop(int index) const { return y0 + index * rowH - static_cast<int>(scroll); }
     // Taller rows for a list whose rows have a second line (FlowRow::detail);
     // kRowHeight by default. Set before the list is shown.
     void SetRowHeight(int h) { rowH = h; }
@@ -154,13 +150,11 @@ private:
     float arrowLift[2] = {};
     int hoverArrow = 0;
     int textFirst = -1;
-    // Each shown row's stepper: the room between its arrows (kChipW, or on
-    // cards as much as its value needs), set with the rows' texts.
+    // Room between each stepper's arrows, set when its text changes.
     int stepperMiddle[kMaxVisible + 1] = {};
     int labelMax[kMaxVisible + 1] = {};  // each shown row's label's widest (a badge goes after its text)
     int StepperWidth(int row) const;
     bool dirty = true;
-    bool cards = false;
     bool keepScrollColumn = false;
     bool keysActive = true;
     int rowH = kRowHeight;

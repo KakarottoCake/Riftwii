@@ -5,6 +5,9 @@
 - **miniupnpc** by Thomas Bernard (https://github.com/miniupnp/miniupnp,
   BSD-3-Clause): how home routers misbehave when asked to open a port, read
   for RiftWii's own port forwarding (no code copied).
+- **Nintendoesn't** by AveyCole (https://github.com/AveyCole/Nintendoesnt):
+  its 3D case inspect, read as the design for RiftWii's box close-up (turn
+  it over, spin it, tilt the Wii Remote, slide the disc out). No code copied.
 
 RiftWii stands on a lot of other people's work. Code that follows or
 contains theirs names them in its file header, and
@@ -49,7 +52,7 @@ contains theirs names them in its file header, and
   encoding behavior (read only; no code copied).
 - **Swiftshine's Kirby's Epic Yarn decompilation**: documentation of the
   MSL C library random-number generator and how the game seeds it, so
-  netplay can watch the seed (read only; no code copied).
+  netplay can watch the seed (read only, with no code copied).
 - **OGWS community decompilation**: documentation of Wii sequence envelopes,
   volume controls and pan, checked against the Wii Menu in Dolphin, and of
   how a reconnecting Wii Remote gets its player number, with libogc and

@@ -89,10 +89,6 @@ private:
 // The volumes' own "not there" errors (fat32.cpp, ntfs.cpp).
 bool is_missing(const std::string& error) { return error.find("no such ") != std::string::npos; }
 
-// A pack on the USB drive names its files with this in front
-// ("usb:/riivolution/..."); every other external is on the SD card.
-bool OnUsb(const std::string& external) { return is_usb_path(external); }
-
 // The disc path the compile gives the game's executable, which the FST
 // does not list (absolute, as patches need; no FST name holds '<').
 constexpr const char* kMainDolPath = "/<main.dol>";
@@ -132,7 +128,7 @@ public:
 
     OpenStatus open_external(const std::string& sd_path, std::unique_ptr<ByteSource>& out,
                              std::string& error) override {
-        const bool usb = OnUsb(sd_path);
+        const bool usb = is_usb_path(sd_path);
         std::string abs = usb ? image_volume_path(sd_path) : sd_path;
         if (abs.empty() || abs[0] != '/') abs = "/" + abs;
         const std::string key = (usb ? usb_path_device(sd_path) : "sd:") + abs;
@@ -184,7 +180,7 @@ public:
     }
 
     OpenStatus list_external(const std::string& sd_dir, std::vector<ExternalEntry>& out, std::string& error) override {
-        const bool usb = OnUsb(sd_dir);
+        const bool usb = is_usb_path(sd_dir);
         std::string abs = usb ? image_volume_path(sd_dir) : sd_dir;
         if (abs.empty() || abs[0] != '/') abs = "/" + abs;
         out.clear();
@@ -207,7 +203,6 @@ public:
         if (!list_sd_directory("sd:" + abs, entries, missing, error)) {
             return missing ? OpenStatus::NotFound : OpenStatus::IoError;
         }
-        out.clear();
         out.reserve(entries.size());
         for (const Fat32Entry& e : entries) {
             ExternalEntry x;
@@ -308,7 +303,7 @@ std::string similar_folder(const std::string& name, const std::string& xml_dir) 
 // "sd:/projectm/pf holds: menu2, sound, system": the deepest folder of
 // `sd_path` that exists and its first names. Empty when nothing is found.
 std::string nearest_on_card(const std::string& sd_path) {
-    if (OnUsb(sd_path)) return "";  // the card's folders only
+    if (is_usb_path(sd_path)) return "";  // the card's folders only
     std::string dir = sd_path;
     if (dir.empty() || dir[0] != '/') dir = "/" + dir;
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
@@ -495,7 +490,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     const std::string& xml_sd_path = selection.xml_sd_path;
     // A pack on the USB drive is read through d2x (libogc's driver is
     // gone by now), and so are its files.
-    const bool on_usb = OnUsb(xml_sd_path);
+    const bool on_usb = is_usb_path(xml_sd_path);
     std::string text;
     if (on_usb) {
         if (!ums::ReadText(xml_sd_path, text, error)) {
@@ -520,9 +515,6 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     }
     const DiscIdentity disc = PackIdentity(probe);
     PlanOptions allowed;
-    allowed.allow_filename_targets = true;
-    allowed.allow_folders = true;
-    allowed.allow_memory = true;
     allowed.allow_savegames = true;
     allowed.allow_dlc = true;
     Plan plan;
@@ -734,7 +726,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         const std::string& what = !missing_value.empty() ? missing_value
                                   : !first_missing.empty() ? first_missing
                                                            : first_missing_file;
-        const bool usb = OnUsb(what);
+        const bool usb = is_usb_path(what);
         std::string path = usb ? image_volume_path(what) : what;
         if (path.empty() || path[0] != '/') path = "/" + path;
         const std::string device = usb ? usb_path_device(what) : "sd:";
@@ -808,7 +800,7 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
     std::string found;
     for (const PackageSelection& selection : packages) {
         const std::string& xml_sd_path = selection.xml_sd_path;
-        if (OnUsb(xml_sd_path) || xml_sd_path.compare(0, 4, "sd:/") != 0 || !NetworkRootOf(xml_sd_path).empty())
+        if (is_usb_path(xml_sd_path) || xml_sd_path.compare(0, 4, "sd:/") != 0 || !NetworkRootOf(xml_sd_path).empty())
             return false;
         std::string xml;
         if (!ReadWholeFile(xml_sd_path, xml)) return false;
@@ -819,9 +811,6 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
             if (!select_choice(package, c.first, c.second, error)) return false;
         }
         PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_folders = true;
-        allowed.allow_memory = true;
         allowed.allow_savegames = true;
         Plan plan;
         if (!plan_package(package, disc, allowed, plan, error)) return false;
@@ -829,7 +818,7 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
         if (!plan.savegames.empty() && dropped.empty()) dropped = "the save redirect";
         for (const FilePatch& f : plan.files) {
             const bool main_dol = f.is_filename && strcasecmp(f.disc.c_str(), "main.dol") == 0;
-            std::string external = OnUsb(f.external) ? std::string() : f.external;
+            std::string external = is_usb_path(f.external) ? std::string() : f.external;
             if (!external.empty() && external[0] != '/') external = "/" + external;
             const bool from_apps = external.size() > 10 && strncasecmp(external.c_str(), "/apps/", 6) == 0 &&
                                    strcasecmp(external.c_str() + external.size() - 4, ".dol") == 0 &&
@@ -1163,16 +1152,10 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
         return place_on_fragments(*fragments, source_offset, length, runs, e, usb ? RT_KIND_USB : RT_KIND_SD);
     };
     std::vector<std::uint8_t> table;
-    if (!build_redirect_table(layouts, placer, 0xFFFFFFFFu, static_cast<std::uint64_t>(probe.partition.offset), table,
-                              error)) {
+    if (!build_redirect_table(layouts, placer, table, error)) {
         return false;
     }
     const auto* header = reinterpret_cast<const rt_header*>(table.data());
-    const int status = rt_validate(header, table.size());
-    if (status != RT_OK) {
-        error = "compiled table failed validation: " + std::to_string(status);
-        return false;
-    }
     mod.entries.clear();
     for (std::uint32_t i = 0; i < header->entry_count; ++i) {
         const rt_entry entry = rt_read_entry(header, i);

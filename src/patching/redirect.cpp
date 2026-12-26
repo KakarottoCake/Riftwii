@@ -49,7 +49,6 @@ bool push_entry(std::vector<rt_entry>& entries, std::uint64_t vstart, std::uint6
 }  // namespace
 
 bool build_redirect_table(const std::vector<VirtualFileLayout>& files, const ExternalPlacer& place,
-                          std::uint32_t sdio_fd, std::uint64_t tag,
                           std::vector<std::uint8_t>& out, std::string& error) {
     std::vector<rt_entry> entries;
     for (std::size_t fi = 0; fi < files.size(); ++fi) {
@@ -138,17 +137,11 @@ bool build_redirect_table(const std::vector<VirtualFileLayout>& files, const Ext
         }
         merged.push_back(e);
     }
-    if (merged.size() > std::numeric_limits<std::uint32_t>::max()) {
-        error = "too many redirect entries";
-        return false;
-    }
     rt_header header;
     std::memset(&header, 0, sizeof(header));
     header.magic = RT_MAGIC;
     header.version = RT_VERSION;
     header.entry_count = static_cast<std::uint32_t>(merged.size());
-    header.sdio_fd = sdio_fd;
-    header.tag = tag;
     header.entry_bytes = rt_entry_format(merged.data(), header.entry_count);
     std::vector<std::uint8_t> bytes;
     if (!try_resize(bytes, rt_table_bytes(header.entry_count, header.entry_bytes))) {

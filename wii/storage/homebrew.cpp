@@ -26,7 +26,6 @@ namespace riftwii::wii {
 namespace {
 
 constexpr std::size_t kMaxApps = 120;
-constexpr std::size_t kProblemChars = 120;
 
 struct Scan {
     std::vector<HomebrewApp> apps;
@@ -49,7 +48,7 @@ HomebrewApp* to_start() {
     return &app;
 }
 
-void add_app(Scan& state, const std::string& badge, const std::string& path, const std::string& folder) {
+void add_app(Scan& state, const std::string& path, const std::string& folder) {
     struct stat info {};
     std::string program;
     bool elf = false;
@@ -71,14 +70,10 @@ void add_app(Scan& state, const std::string& badge, const std::string& path, con
 
     HomebrewApp app;
     app.name = app_display_name(meta, folder);
-    if (app.name.empty()) app.name = folder;
     app.folder = path;
     app.program = program;
-    app.device = badge;
     app.coder = meta.coder;
     app.version = meta.version;
-    app.date = app_release_date(meta.release_date);
-    app.description = meta.description;
     app.arguments = meta.arguments;
     app.meta_name = meta.name;
     if (elf) {
@@ -86,11 +81,10 @@ void add_app(Scan& state, const std::string& badge, const std::string& path, con
     } else {
         app.path = program;
     }
-    if (app.problem.size() > kProblemChars) app.problem.resize(kProblemChars);
     state.apps.push_back(std::move(app));
 }
 
-void scan_drive(Scan& state, const char* device, const char* badge) {
+void scan_drive(Scan& state, const char* device) {
     const std::string root = std::string(device) + "/apps";
     DIR* dir = opendir(root.c_str());
     if (dir == nullptr) return;
@@ -106,7 +100,7 @@ void scan_drive(Scan& state, const char* device, const char* badge) {
             logf("Homebrew: more than %u apps; the rest are left out\n", static_cast<unsigned>(kMaxApps));
             break;
         }
-        add_app(state, badge, path, folder);
+        add_app(state, path, folder);
     }
     closedir(dir);
 }
@@ -139,7 +133,7 @@ void RescanHomebrewApps() {
     Scan& state = scan();
     state.apps.clear();
     state.read = false;
-    scan_drive(state, "sd:", "SD");
+    scan_drive(state, "sd:");
     // USB game volumes are not libfat devices. Until app reads use the
     // volume reader too, only offer binaries the stdio launcher can open.
     std::stable_sort(state.apps.begin(), state.apps.end(), [](const HomebrewApp& a, const HomebrewApp& b) {
@@ -183,14 +177,6 @@ bool StartHomebrew(const HomebrewApp& app, std::string& error) {
         for (std::size_t i = 0; i < app.arguments.size(); ++i)
             logf("Emulators: argv[%u] = %s\n", static_cast<unsigned>(i + 1), app.arguments[i].c_str());
         return StartHomebrewApp(app.path, app.emulator_command_line, error);
-    }
-    if (!app.problem.empty()) {
-        error = app.problem;
-        return false;
-    }
-    if (app.path.empty()) {
-        error = app.folder + " has no boot.dol to start";
-        return false;
     }
     // CTGP-R's channel app started from its Homebrew tile goes through the
     // same gate as every CTGP-R launch: not on a pack an interrupted update

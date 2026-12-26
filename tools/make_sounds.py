@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes the menu's two sounds, made here from sine waves (no recordings):
+"""Writes the menu's four sounds, made here from sine waves (no recordings):
 
   vendor-libgui/source/sounds/button_over.pcm   the hover tick
   vendor-libgui/source/sounds/button_click.ogg  the press
