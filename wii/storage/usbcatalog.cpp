@@ -2732,15 +2732,6 @@ bool share_reconnect_for_launch(std::string& error) {
 // failure after it only has this connection to give back.
 bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     const netshare::Game& game = g_rvz_share->game();
-    // The game's connection must follow the loader's: a server that
-    // required signing for the loader's reads does not get an unsigned
-    // game connection because the second login happened to negotiate none.
-    // The runtime cannot sign its reads yet (#715's second part).
-    if (g_rvz_share->signing()) {
-        error = std::string("RVZ: ") +
-                tr("this SMB server requires signing, which playing a game from a share does not support yet");
-        return false;
-    }
     std::unique_ptr<netshare::Transport> transport = NetShareTransport();
     if (!transport) {
         error = "RVZ: out of memory for the game's share connection";
@@ -2749,6 +2740,16 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     netshare::Client client(*transport);
     if (!client.connect(game.share, error) || !client.hand_off(game.path, out.net, error)) {
         error = "RVZ: the game's connection to the network share could not be opened: " + error;
+        return false;
+    }
+    // The game's connection must follow the loader's: a server that
+    // required signing for the loader's reads does not get an unsigned
+    // game connection because the second login happened to negotiate none.
+    if (g_rvz_share->signing() && !out.net.signing) {
+        logf("RVZ: the game's connection to the network share came up unsigned, although the share signs\n");
+        error = signing_lost_error();
+        net_close(out.net.socket);
+        out.net = netshare::StreamHandle{};
         return false;
     }
     // As reconnect: the file the game reads must still be the one the group
@@ -2770,8 +2771,9 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     }
     out.on_net = true;
     g_share_stream_given = false;
-    logf("RVZ: the game reads %s over its own %s connection (socket %d)\n", game.path.c_str(),
-         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket));
+    logf("RVZ: the game reads %s over its own %s connection (socket %d)%s\n", game.path.c_str(),
+         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket),
+         out.net.signing ? ", its READs signed" : "");
     return true;
 }
 

@@ -278,6 +278,14 @@ SHOTOUT  := $(OUT)/shot
 SHOTBLOB := $(OUT)/riftwii_shot.bin
 SHOTOBJS := $(SHOTOUT)/shot_entry.o $(SHOTOUT)/shot_hook.o $(SHOTOUT)/rtshot.o
 
+# SMB signing for the RVZ runtime's READs (runtime/rtsign.h, #715): its own
+# blob, which the loader copies into the runtime's data area in MEM2 only
+# for a share that requires signing, so none of it is in MEM1.
+SIGNSRC  := runtime/sign
+SIGNOUT  := $(OUT)/sign
+SIGNBLOB := $(OUT)/riftwii_sign.bin
+SIGNOBJS := $(SIGNOUT)/sign_entry.o $(SIGNOUT)/rtsign.o $(SIGNOUT)/rtaes.o
+
 # The Wii netplay blob (runtime/wiinet): KPADRead gate, WPADProbe, UDP sync, clock & DI hold.
 WNETSRC  := runtime/wiinet
 WNETOUT  := $(OUT)/wiinet
@@ -393,6 +401,8 @@ $(RVZOUT)/rt_zstd.o: private ZSTDFLAGS += -flto=auto
 # stack audit uses these .su files rather than host pointer sizes.
 $(FAULTOBJS) $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf: private CFLAGS += -fstack-usage
 $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
+# The signing blob is built without LTO, so it is in neither list.
+$(SIGNOBJS) $(SIGNOUT)/riftwii_sign.elf $(SIGNOUT)/riftwii_sign_alt.elf: Makefile.runtime
 
 # The seventeen pad builds with LTO too (phase 3 diet): each build seen whole
 # saves 2 to 6 KB of the game's memory. Two objects stay out: the entry
@@ -487,7 +497,7 @@ PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
 PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
-all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(GCZST) $(GCNETBLOB) $(GCNETZST) $(SHOTBLOB) $(WNETBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
+all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(GCZST) $(GCNETBLOB) $(GCNETZST) $(SHOTBLOB) $(SIGNBLOB) $(WNETBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(GCNETRVZBLOB) $(GCNETRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):
@@ -563,6 +573,7 @@ $(eval $(call BLOB_OBJECTS,$(GCRVZOUT),$(GCSRC),-DRT_RVZ,-I$(GCSRC)))
 $(eval $(call BLOB_OBJECTS,$(GCNETOUT),$(GCSRC),-DGC_NETPLAY=1,-I$(GCSRC)))
 $(eval $(call BLOB_OBJECTS,$(GCNETRVZOUT),$(GCSRC),-DGC_NETPLAY=1 -DRT_RVZ,-I$(GCSRC)))
 $(eval $(call BLOB_OBJECTS,$(SHOTOUT),$(SHOTSRC),$(SHOT_DEFINES),-I$(SHOTSRC)))
+$(eval $(call BLOB_OBJECTS,$(SIGNOUT),$(SIGNSRC),,-Iruntime))
 $(eval $(call BLOB_OBJECTS,$(WNETOUT),$(WNETSRC),,-I$(WNETSRC)))
 $(eval $(call BLOB_OBJECTS,$(FAULTOUT),$(FAULTSRC),,-I$(FAULTSRC)))
 $(eval $(call BLOB_OBJECTS,$(WLOGOUT),$(WLOGSRC),,-I$(WLOGSRC) -Iruntime))
@@ -596,7 +607,7 @@ $(eval $(call PAD_STANDIN_BLOB,padapt,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_POINTIN
 $(eval $(call PAD_STANDIN_BLOB,padgc,,rthid.o,-DRT_PAD_FORM_GAMECUBE))
 $(eval $(call PAD_STANDIN_BLOB,padagc,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_GAMECUBE))
 
-$(GCOUT) $(GCRVZOUT) $(GCNETOUT) $(GCNETRVZOUT) $(SHOTOUT) $(WNETOUT) $(FAULTOUT) $(WLOGOUT) $(VSDOUT) $(RVZOUT):
+$(GCOUT) $(GCRVZOUT) $(GCNETOUT) $(GCNETRVZOUT) $(SHOTOUT) $(SIGNOUT) $(WNETOUT) $(FAULTOUT) $(WLOGOUT) $(VSDOUT) $(RVZOUT):
 	@mkdir -p $@
 
 # The RVZ decoder alone is built at -O2: it runs while the game loads, and
@@ -673,6 +684,7 @@ $(eval $(call LINK_BLOB,GCRVZ,$(GCSRC)/gc_rvz.ld,GameCube RVZ))
 $(eval $(call LINK_BLOB,GCNET,$(GCSRC)/gc.ld,gc netplay))
 $(eval $(call LINK_BLOB,GCNETRVZ,$(GCSRC)/gc_rvz.ld,GameCube netplay RVZ))
 $(eval $(call LINK_BLOB,SHOT,$(SRC)/rt.ld,shot))
+$(eval $(call LINK_BLOB,SIGN,$(SIGNSRC)/sign.ld,sign))
 $(eval $(call LINK_BLOB,WNET,$(SRC)/rt.ld,wiinet))
 $(eval $(call LINK_BLOB,FAULT,$(SRC)/rt.ld,fault))
 $(eval $(call LINK_BLOB,WLOG,$(SRC)/rt.ld,wlog))

@@ -3372,9 +3372,6 @@ msgstr "Você desativou o aviso \"RVZ é experimental\" que aparece antes de ini
 msgid "The RVZ note comes before RVZ games again."
 msgstr "O aviso de RVZ volta a aparecer antes dos jogos RVZ."
 
-msgid "this SMB server requires signing, which playing a game from a share does not support yet"
-msgstr "este servidor SMB exige assinatura, e jogar a partir de um compartilhamento ainda não a suporta"
-
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "este servidor SMB precisava de assinatura antes, mas agora não a usa, então o jogo não foi iniciado"
 

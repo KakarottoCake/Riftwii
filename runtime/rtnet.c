@@ -11,16 +11,6 @@
 
 #include "rtbytes.h"
 
-enum {
-    RTNET_ST_IDLE = 0,
-    RTNET_ST_MARK,  /* the 4-byte record marker (NetBIOS length, RPC record mark) */
-    RTNET_ST_HEAD,  /* the reply's fixed header, or the whole of a short reply */
-    RTNET_ST_SKIP,  /* bytes between the header and the data */
-    RTNET_ST_DATA,  /* the data, straight to the caller's buffer */
-    RTNET_ST_TAIL,  /* bytes after the data (padding, or the rest of an interim reply) */
-    RTNET_ST_DONE,
-};
-
 /* SMB2: the header (64) and the READ response's fixed part (16). The
  * data starts right after it on every server seen; DataOffset may place
  * it a little further. */
@@ -86,6 +76,62 @@ static uint32_t rtnet_xdr_pad(uint32_t len) {
     return (4u - (len & 3u)) & 3u;
 }
 
+#ifdef RT_TARGET_PPC
+/* The signing code is in MEM2, and a game built with a 2009 or later SDK
+ * maps MEM2 for data only: its start-up clears the IBATs (New Super Mario
+ * Bros. Wii; include/riftwii/padplace.hpp), so the first call into the code
+ * was an instruction fault and the game stopped at its first read. The
+ * code is at MEM2's bottom, which DBAT4 maps, or its top, which DBAT7 maps
+ * in the SDK's 52 and 56 MiB layouts (DBAT4 maps all of MEM2 in the 64
+ * MiB one), and every SDK sets IBATn as DBATn or clears it. So before
+ * every signed READ (a restarted game's start-up clearing them again is
+ * followed) the BAT pair whose DBAT maps the code, 4 first, then 7, is
+ * looked at: an IBAT that is on must hold its DBAT's upper word, so it
+ * maps the same block (Resident Evil 4's older SDK maps MEM2's top for
+ * code with IBAT7 as DBAT7: nothing changes; RiftWii's own rewrite of a
+ * cleared pair, padplace.hpp, copies the DBAT too), and one
+ * that is off gets its DBAT's words, as the older SDKs set it, without W
+ * and G (not allowed in an IBAT). When neither DBAT maps the code, or the
+ * IBAT that is on maps something else, 0: the READ is refused rather than
+ * the game crashed. IBAT0 to 3 are not looked at: every SDK maps MEM1 with
+ * them (0x80000000 and 0xC0000000, 256 MiB blocks that end below MEM2's
+ * 0x90000000), so they never map the code. This is kept this small
+ * because the RVZ runtime's MEM1 cap is tight (tools/check_ingame_mem1.py). rtnet_sign_range_plan (rtnet.h) is
+ * the same decision for the host tests. "Maps the code" is all of it, from
+ * its first instruction `first` to its last word (`first` ^ `span`), in one
+ * block: code that ran past its block's end would fault part way through.
+ *
+ * BATs 4 to 7 exist only while HID4[SBE] (0x02000000) is set; with it
+ * clear the processor ignores them, so nothing can map the code. Every
+ * Wii SDK sets SBE in its start-up. */
+static int rtnet_sign_code_mapped(uint32_t first, uint32_t span) {
+    uint32_t hid4, ibat, dbat, lower;
+    __asm__ volatile("mfspr %0,1011" : "=r"(hid4));
+    if ((hid4 & 0x02000000u) == 0) return 0;
+    __asm__ volatile("mfspr %0,568" : "=r"(dbat));
+    if (rtnet_bat_covers_span(dbat, first, span)) {
+        __asm__ volatile("mfspr %0,560" : "=r"(ibat));
+        if ((ibat & 2u) == 0) {
+            __asm__ volatile("mfspr %0,569" : "=r"(lower));
+            __asm__ volatile("mtspr 561,%0\n\tmtspr 560,%1\n\tisync" : : "r"(lower & ~0x48u), "r"(dbat) : "memory");
+            return 1;
+        }
+    } else {
+        __asm__ volatile("mfspr %0,574" : "=r"(dbat));
+        if (!rtnet_bat_covers_span(dbat, first, span)) return 0;
+        __asm__ volatile("mfspr %0,566" : "=r"(ibat));
+        if ((ibat & 2u) == 0) {
+            __asm__ volatile("mfspr %0,575" : "=r"(lower));
+            __asm__ volatile("mtspr 567,%0\n\tmtspr 566,%1\n\tisync" : : "r"(lower & ~0x48u), "r"(dbat) : "memory");
+            return 1;
+        }
+    }
+    return ibat == dbat;
+}
+#else
+#define rtnet_sign_code_mapped(first, span) ((void)(first), (void)(span), 1)
+#endif
+
 static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32_t count, uint8_t* out) {
     uint8_t* h = out + 4;
     uint8_t* b = h + RTNET_SMB2_HEADER;
@@ -111,6 +157,24 @@ static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32
     {
         uint32_t i;
         for (i = 0; i < 16u; ++i) b[16 + i] = c->file_id[i];
+    }
+    /* SMB signing: the code in MEM2 signs it (rtsign.h), once the game
+     * lets code run there. When no IBAT maps it, calling it would be an
+     * instruction fault in the game, so no request goes out: `status` says
+     * why (rtnet_begin_read), and the runtime fails the READ as it does
+     * for a broken connection (a read error for the game, the reason in
+     * its net_last; runtime/resident/rt_hook.c). The reply's bytes go to
+     * the same code without another check: the game's start-up, the only
+     * thing that clears the IBATs, doesn't run between a READ and its
+     * reply, and no reply is awaited unless its READ went out. */
+    if (c->sign_hook != 0) {
+        /* From its first instruction to its last word: a blob that ran
+         * past the end of its block would fault part way through. */
+        if (!rtnet_sign_code_mapped((uint32_t)(uintptr_t)c->sign_hook, c->sign_span)) {
+            c->status = (uint32_t)RTNET_ERR_SIGN_CODE;
+            return 0;
+        }
+        c->sign_hook(c, RTNET_SIGN_REQUEST, (uintptr_t)h, RTNET_SMB2_READ_REQUEST);
     }
     c->expect_id = c->message_id;
     c->message_id++;
@@ -168,6 +232,22 @@ uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count,
                           uint8_t* out) {
     uint32_t length;
     if (c == 0 || out == 0 || count == 0 || count > RTNET_MAX_READ) return 0;
+#ifndef RT_TARGET_PPC
+    /* One READ at a time: bytes of a reply already coming in would be
+     * taken for the new one's, and with signing they are in the one CMAC
+     * context. The runtime never starts a READ while a reply is being
+     * received: its read and its read-ahead share the connection through
+     * net_ahead and net_waiter (rt_hook.c), and a READ ends (done, or the
+     * connection broken) before the next begins; one IOS refused before
+     * anything came back leaves no reply bytes behind. This check is for
+     * the host tests, which run rt_hook.c's network path (rvz_tests), so a
+     * change that broke the rule would fail there; the Wii build leaves it
+     * out to keep the runtime in MEM1 small. */
+    if ((c->state == RTNET_ST_MARK && c->mark_have != 0) ||
+        (c->state >= RTNET_ST_HEAD && c->state <= RTNET_ST_TAIL)) {
+        return 0;
+    }
+#endif
     if (c->protocol == RTNET_SMB2) {
         length = rtnet_smb2_request(c, offset, count, out);
     } else if (c->protocol == RTNET_NFS4) {
@@ -176,12 +256,16 @@ uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count,
     } else {
         return 0;
     }
+    /* 0: the SMB2 READ could not be signed (rtnet_smb2_request). One
+     * check after both, so the reset below is not built twice. */
+    if (length == 0) return 0;
     c->state = RTNET_ST_MARK;
     c->want = count;
     c->target = target;
     c->got = 0;
     c->data_len = 0;
     c->message_len = 0;
+    c->message_done = 0;
     c->head_want = 0;
     c->head_have = 0;
     c->skip = 0;
@@ -241,6 +325,7 @@ static int rtnet_advance(struct rtnet_conn* c) {
         c->interim = 0;
         c->mark_have = 0;
         c->head_have = 0;
+        c->message_done = 0;
         c->state = RTNET_ST_MARK;
         return RTNET_MORE;
     }
@@ -272,13 +357,20 @@ static int rtnet_smb2_header(struct rtnet_conn* c) {
     if (status == RTNET_SMB2_STATUS_PENDING && (flags & RTNET_SMB2_FLAG_ASYNC) != 0) {
         /* The server will answer later: the rest of this one goes. */
         c->interim = 1;
+    } else if (status != 0 && c->sign_hook == 0) {
+        c->status = status;
+        return rtnet_fail(c, RTNET_ERR_STATUS);
+    }
+    if (status != 0) {
+        /* An interim reply, or an error on a signed session, whose status
+         * is the server's only once the reply's signature has checked, at
+         * its last byte: the rest of the reply is taken, and the signing
+         * code gives the status out then, as RTNET_ERR_STATUS, or none
+         * with RTNET_ERR_SIGNATURE (rtsign.c). (A reply all in the header
+         * has been checked before this runs.) */
         c->tail = c->message_len - have;
         if (c->tail > RTNET_SMB2_SLACK) return rtnet_fail(c, RTNET_ERR_SIZE);
         return rtnet_advance(c);
-    }
-    if (status != 0) {
-        c->status = status;
-        return rtnet_fail(c, RTNET_ERR_STATUS);
     }
     if (have < RTNET_SMB2_READ_HEAD || rtnet_le16(h + RTNET_SMB2_HEADER) != 17u) {
         return rtnet_fail(c, RTNET_ERR_FORMAT);
@@ -359,6 +451,7 @@ static int rtnet_marked(struct rtnet_conn* c) {
     c->head_want = c->message_len < full ? c->message_len : full;
     if (c->head_want == 0 || c->head_want > RTNET_HEAD_BYTES - 4u) return rtnet_fail(c, RTNET_ERR_FORMAT);
     c->head_have = 0;
+    c->message_done = 0;
     c->state = RTNET_ST_HEAD;
     return RTNET_MORE;
 }
@@ -369,22 +462,33 @@ int rtnet_received(struct rtnet_conn* c, uint32_t n) {
     if (rtnet_next(c, &where, &room) != RTNET_MORE) return rtnet_fail(c, RTNET_ERR_STATE);
     if (n == 0) return rtnet_fail(c, RTNET_ERR_CLOSED);
     if (n > room) return rtnet_fail(c, RTNET_ERR_SIZE);
+    /* SMB signing: every byte of the reply goes past the code in MEM2
+     * (rtsign.h) before it is counted, which checks the signature as the
+     * reply's last byte comes in. */
+    if (c->sign_hook != 0) {
+        const int refused = c->sign_hook(c, RTNET_SIGN_RECEIVED, where, n);
+        if (refused != 0) return rtnet_fail(c, refused);
+    }
     switch (c->state) {
     case RTNET_ST_MARK:
         c->mark_have += n;
         return c->mark_have < 4u ? RTNET_MORE : rtnet_marked(c);
     case RTNET_ST_HEAD:
         c->head_have += n;
+        c->message_done += n;
         if (c->head_have < c->head_want) return RTNET_MORE;
         return c->protocol == RTNET_SMB2 ? rtnet_smb2_header(c) : rtnet_nfs_header(c);
     case RTNET_ST_SKIP:
         c->skip -= n;
+        c->message_done += n;
         return c->skip != 0 ? RTNET_MORE : rtnet_advance(c);
     case RTNET_ST_DATA:
         c->got += n;
+        c->message_done += n;
         return c->got < c->data_len ? RTNET_MORE : rtnet_advance(c);
     case RTNET_ST_TAIL:
         c->tail -= n;
+        c->message_done += n;
         return c->tail != 0 ? RTNET_MORE : rtnet_advance(c);
     default:
         return rtnet_fail(c, RTNET_ERR_STATE);

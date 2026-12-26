@@ -14,12 +14,14 @@
 #include "hookmemory.hpp"
 #include "log.hpp"
 #include "riftwii/blobstate.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii_rt_rvz_rel.h"
 #include "zstd.h"
 #include "rt_hook.h"
 #include "rtfs.h"
+#include "rtsign.h"
 #include "stash.hpp"
 
 namespace riftwii::wii {
@@ -79,7 +81,21 @@ bool unpack_blob(const std::uint8_t* packed, std::size_t size, std::vector<std::
 // An RVZ on a network share: the connection the loader opened and handed
 // over (netshare::Client::hand_off), as runtime/rtnet.h's reader goes on
 // from it.
-void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz) {
+// SMB signing's code (runtime/rtsign.h): the blob built beside the
+// runtime, from the start-up stash. Its size, or 0 when it is not what this
+// loader was built with.
+std::uint32_t sign_blob_bytes(const stash::LaunchBlob& blob) {
+    if (blob.size < sizeof(rtsign_header)) return 0;
+    const auto& h = *reinterpret_cast<const rtsign_header*>(blob.data);
+    if (h.magic != RTSIGN_MAGIC || h.version != RTSIGN_VERSION || h.size > blob.size ||
+        h.size % 32 != 0 || h.hook_offset < sizeof(rtsign_header) || h.hook_offset >= h.size) {
+        return 0;
+    }
+    return h.size;
+}
+
+void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz, std::uint32_t sign_address,
+                  std::uint8_t* sign_staged, const std::vector<std::uint8_t>& sign_code) {
     const netshare::StreamHandle& net = rvz.net;
     st.on_net = 1;
     st.net_fd = static_cast<std::uint32_t>(rvz.net_fd);
@@ -98,6 +114,31 @@ void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz) {
     const std::size_t handle_bytes = std::min(net.file_handle.size(), sizeof(conn.fh));
     conn.fh_len = static_cast<std::uint32_t>(handle_bytes);
     if (handle_bytes != 0) std::memcpy(conn.fh, net.file_handle.data(), handle_bytes);
+    // A share that requires SMB signing (#715): the CMAC context for the
+    // session's signing key, built here once (tables, round keys,
+    // subkeys), then the code that signs and checks (riftwii_sign.bin),
+    // both in the data area in MEM2 at their final addresses, so the MEM1
+    // runtime only calls it. 0 leaves the READs unsigned.
+    conn.sign = nullptr;
+    conn.sign_hook = nullptr;
+    conn.sign_span = 0;
+    if (sign_staged != nullptr) {
+        const std::uint32_t context_bytes = (RTAES_CMAC_BYTES + 31) & ~31u;
+        const auto& header = *reinterpret_cast<const rtsign_header*>(sign_code.data());
+        rtaes_cmac_setup(reinterpret_cast<rtaes_cmac*>(sign_staged), net.signing_key.data());
+        std::memcpy(sign_staged + context_bytes, sign_code.data(), header.size);
+        // Run from here when nothing copies it down at the jump (which
+        // does this again for the whole data area).
+        sync_code(reinterpret_cast<std::uint32_t>(sign_staged + context_bytes), header.size);
+        // The code runs from rtsign_hook, its first instruction, to the
+        // blob's last word; the runtime checks that one BAT maps all of it
+        // before each signed READ (runtime/rtnet.c).
+        const std::uint32_t code = sign_address + context_bytes;
+        conn.sign = reinterpret_cast<rtaes_cmac*>(sign_address);
+        conn.sign_hook = reinterpret_cast<int (*)(rtnet_conn*, std::uint32_t, std::uintptr_t, std::uint32_t)>(
+            code + header.hook_offset);
+        conn.sign_span = (code + header.hook_offset) ^ (code + header.size - 4);
+    }
 }
 
 }  // namespace
@@ -261,6 +302,8 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     RvzBufferSizes rvz_buffers;
     std::uint32_t rvz_dctx_bytes = 0;
     std::uint32_t rvz_state_bytes = 0;
+    std::uint32_t rvz_sign_bytes = 0;
+    std::vector<std::uint8_t> sign_code;
     std::uint32_t rvz_bytes = 0;
     if (rvz) {
         if (symbols.ioctlv_async == 0 || options.sdio_fd < 0) {
@@ -288,8 +331,30 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         // The decoder's workspace, or for an ISO or WBFS the AES tables
         // in its place (an image is one or the other).
         rvz_dctx_bytes = rvz_buffers.decoder ? RT_RVZ_DCTX_BYTES : rvz_buffers.aes ? RTAES_WORKSPACE_BYTES : 0;
+        // SMB signing's CMAC context and code, only for a share that
+        // requires it: both in MEM2 (fill_rvz_net).
+        if (options.rvz.on_net && options.rvz.net.signing) {
+            const stash::LaunchBlob sign_blob = stash::GetLaunchBlob("sign.bin");
+            if (sign_blob.size == 0) {
+                error = stash::kNoLaunchBlob;
+                return false;
+            }
+            const std::uint32_t code_bytes = sign_blob_bytes(sign_blob);
+            if (code_bytes == 0) {
+                error = "the SMB signing code built into RiftWii is damaged";
+                return false;
+            }
+            // Copied while the stash is known to be whole (GetLaunchBlob).
+            if (!try_reserve(sign_code, code_bytes)) {
+                error = "no memory for the SMB signing code";
+                return false;
+            }
+            sign_code.assign(sign_blob.data, sign_blob.data + code_bytes);
+            rvz_sign_bytes = ((RTAES_CMAC_BYTES + 31) & ~31u) + code_bytes;
+        }
         rvz_state_bytes = rt_rvz_state_bytes(options.rvz.extents.size(), options.rvz.table_extents.size());
         rvz_bytes = ((rvz_state_bytes + 31) & ~31u) + rvz_buffers.stored + rvz_buffers.group + rvz_dctx_bytes + 32;
+        if (rvz_sign_bytes != 0) rvz_bytes += rvz_sign_bytes + 32;  // after the workspace, aligned
     }
     bool has_fs = options.savegame.enabled;
     bool file_device = options.savegame.file_device;
@@ -484,6 +549,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     const std::uint32_t rvz_stored_address = rvz_state_address + ((rvz_state_bytes + 31) & ~31u);
     const std::uint32_t rvz_group_address = rvz_stored_address + rvz_buffers.stored;
     const std::uint32_t rvz_dctx_address = rvz_group_address + rvz_buffers.group;
+    const std::uint32_t rvz_sign_address = (rvz_dctx_address + rvz_dctx_bytes + 31) & ~31u;
     const std::uint32_t restart_address = (rvz_state_address + rvz_bytes + 31) & ~31u;
     // Where each final address is written now.
     const auto staged = [&](std::uint32_t address) { return address - place.data_base + place.stage_base; };
@@ -619,7 +685,10 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         st->extent_count = static_cast<std::uint32_t>(options.rvz.extents.size());
         st->table_extent_count = static_cast<std::uint32_t>(options.rvz.table_extents.size());
         st->on_usb = options.rvz.usb_fd >= 0 ? 1 : 0;
-        if (options.rvz.on_net) fill_rvz_net(*st, options.rvz);
+        if (options.rvz.on_net) {
+            auto* sign = rvz_sign_bytes != 0 ? reinterpret_cast<std::uint8_t*>(staged(rvz_sign_address)) : nullptr;
+            fill_rvz_net(*st, options.rvz, rvz_sign_address, sign, sign_code);
+        }
         st->cached_group = RT_RVZ_NO_GROUP;
         st->entry_sector = RT_RVZ_NO_GROUP;
         std::copy(options.rvz.extents.begin(), options.rvz.extents.end(), st->extents);

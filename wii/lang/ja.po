@@ -3372,9 +3372,6 @@ msgstr "RVZゲームの開始前に出る「RVZは実験的」の注意を非表
 msgid "The RVZ note comes before RVZ games again."
 msgstr "RVZゲームの前にRVZの注意が再び表示されます。"
 
-msgid "this SMB server requires signing, which playing a game from a share does not support yet"
-msgstr "このSMBサーバーは署名を必要とします。共有からのゲームのプレイはまだ署名に対応していません"
-
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "このSMBサーバーは先ほどは署名が必要でしたが、今は使っていないため、ゲームは起動しませんでした"
 

@@ -6673,11 +6673,6 @@ MORE["fr"].update({
 })
 
 T.update({
-    "this SMB server requires signing, which playing a game from a share does not support yet": (
-        "este servidor SMB exige firma, y jugar desde un recurso compartido todavía no la admite",
-        "このSMBサーバーは署名を必要とします。共有からのゲームのプレイはまだ署名に対応していません",
-        "este servidor SMB exige assinatura, e jogar a partir de um compartilhamento ainda não a suporta",
-        "questo server SMB richiede la firma, e giocare da una condivisione non la supporta ancora"),
     "this SMB server needed signing earlier but does not use it now, so the game was not started": (
         "este servidor SMB necesitaba firma antes, pero ahora no la usa, así que no se inició el juego",
         "このSMBサーバーは先ほどは署名が必要でしたが、今は使っていないため、ゲームは起動しませんでした",
@@ -6685,14 +6680,10 @@ T.update({
         "questo server SMB prima richiedeva la firma ma ora non la usa, quindi il gioco non è stato avviato"),
 })
 MORE["ko"].update({
-    "this SMB server requires signing, which playing a game from a share does not support yet":
-        "이 SMB 서버는 서명이 필요하지만, 공유에서 게임을 실행할 때는 아직 서명을 지원하지 않습니다",
     "this SMB server needed signing earlier but does not use it now, so the game was not started":
         "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다",
 })
 MORE["fr"].update({
-    "this SMB server requires signing, which playing a game from a share does not support yet":
-        "ce serveur SMB exige la signature, que le lancement d'un jeu depuis un partage ne gère pas encore",
     "this SMB server needed signing earlier but does not use it now, so the game was not started":
         "ce serveur SMB exigeait la signature auparavant mais ne l'utilise plus, donc le jeu n'a pas été lancé",
 })
