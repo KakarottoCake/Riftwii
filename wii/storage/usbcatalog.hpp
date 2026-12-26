@@ -96,6 +96,7 @@ struct LaunchSource {
     enum class Kind { Disc, Usb, Sd } kind = Kind::Disc;
     ImageGame game;
     int cios_slot = 0;  // 0 selects 249, then 250, then 251
+    std::string cios_note{};  // where cios_slot comes from, for the launch's log (cios_choice_note)
 };
 
 using UsbGame = ImageGame;
@@ -384,13 +385,22 @@ int wii_u_adapter_slot(std::string* why = nullptr);
 // that reads a USB keyboard starts on another slot first, so never.
 bool cios_reaches_front_ports(const ImageGame& game, int cios_slot);
 
+// What a launch of `game` reads from its drive before the IOS reload. Called
+// once, before the first cIOS slot is tried: a slot that fails has closed the
+// menu's USB driver, so the drive could not be read again for the next slot
+// (a tester's RVZ on a Wii U failed on IOS249 and never got to IOS251).
+// An RVZ's headers go on the SD card, and `rvz_map` gets the disc map that
+// places them for d2x; other images carry their own map and leave it empty.
+bool prepare_image_launch(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error);
 // The transition after the GUI has stopped. It leaves d2x owning the selected
-// image device and remounts SD, so XML and redirect files remain available. `storage` is
-// caller-owned memory that must outlive d2x configuration and the game boot.
+// image device and remounts SD, so XML and redirect files remain available.
+// `rvz_map` is prepare_image_launch's. `storage` is caller-owned memory that
+// must outlive d2x configuration and the game boot.
 // `block_ios_reload`: d2x keeps its cIOS (and so the virtual disc) when the
 // program started next reloads IOS itself (see di::set_ios_reload_block).
-bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, std::size_t& storage_bytes,
-                         const char* log_path, std::string& error, bool block_ios_reload = false);
+bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,
+                         std::size_t& storage_bytes, const char* log_path, std::string& error,
+                         bool block_ios_reload = false);
 // For a disc whose packs are on the USB drive while the menu runs a non-d2x
 // IOS: reloads the cIOS (`cios_slot`, or 249, then 250, then 251) with the
 // same teardown as activate_image_game, and brings the SD card and the log

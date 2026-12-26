@@ -3876,8 +3876,18 @@ bool activate_gamecube_usb(const std::uint8_t* first_bytes, std::uint64_t first_
     return true;
 }
 
-bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, std::size_t& storage_bytes,
-                         const char* log_path, std::string& error, bool block_ios_reload) {
+bool prepare_image_launch(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error) {
+    if (!game.checked) {
+        error = "internal: the game was not opened before launch";
+        return false;
+    }
+    if (game.format != UsbImageFormat::Rvz) return true;
+    return prepare_rvz_launch(game, rvz_map, error);
+}
+
+bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,
+                         std::size_t& storage_bytes, const char* log_path, std::string& error,
+                         bool block_ios_reload) {
     g_d2x_usb_drive_failed = false;
     if (refuse_reload_while_stuck(error)) return false;
     if (cios_slot < 3 || cios_slot > 255) { error = "cIOS slot must be 3..255"; return false; }
@@ -3906,9 +3916,8 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
         error = "an RVZ game can't be kept as the disc for another program: use an ISO or WBFS";
         return false;
     }
-    D2xFragmentList rvz_fragments;
-    if (rvz && !prepare_rvz_launch(game, rvz_fragments, error)) return false;
-    std::vector<std::uint8_t> bytes; if (!(rvz ? rvz_fragments : game.fragments).encode(bytes,error)) return false;
+    const D2xFragmentList& disc_map = rvz ? rvz_map : game.fragments;
+    std::vector<std::uint8_t> bytes; if (!disc_map.encode(bytes,error)) return false;
     const std::size_t padded = (bytes.size()+31)&~std::size_t(31); void* allocated=memalign(32,padded);
     if (!allocated) { error="out of memory for d2x fragment list"; return false; }
     std::memset(allocated,0,padded); std::memcpy(allocated,bytes.data(),bytes.size());
@@ -3995,7 +4004,6 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
     if (disc_device == ImageDevice::Usb && !rvz && !check_d2x_usb_drive(game, cios_slot, error)) {
         return post_reload_failure(log_path, error);
     }
-    const D2xFragmentList& disc_map = rvz ? rvz_fragments : game.fragments;
     std::uint32_t mapped_sectors = 0;
     unsigned short_runs = 0;
     for (const D2xFragment& fragment : disc_map.entries) {

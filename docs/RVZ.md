@@ -28,7 +28,13 @@ involves encryption, hashing or Nintendo's keys. Format: Dolphin's
    drive through d2x's USB device, `/dev/usb2` (`wii/storage/umsdev.cpp`), once
    the loader is in the cIOS, since libogc's USB driver and d2x's cannot
    both own the drive (`wii/storage/umsdev.cpp`, which packs on the USB drive use
-   too: one handle serves both). `di::read` answers partition
+   too: one handle serves both). The stub and its fragment list are made
+   once, before the first cIOS slot is tried (`prepare_image_launch`): a
+   slot that can't start the drive has already closed libogc's driver, so
+   the next slot could not read the RVZ again to make them. (On a
+   Wii U the next slot can matter: with the GameCube adapter, d2x on base
+   56 or 57 reached the lower back USB port at most, base 58 every port,
+   #540.) `di::read` answers partition
    reads from the RVZ (`di::set_partition_resolver`), so the probe, the
    FST for the packs and the apploader's loads all come from the image,
    and the loader keeps the running IOS so the card stays up through the

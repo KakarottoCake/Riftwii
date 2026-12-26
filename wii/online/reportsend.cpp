@@ -745,6 +745,22 @@ void ImportNetplayWaits() {
                      "%u TV refreshes given up, longest %u ms.\n",
                      static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.extra_reads) {
+                logf("Wii netplay: %u read(s) ended on this console only. The game got each one after 10 seconds and "
+                     "went on shared.\n", static_cast<unsigned>(stats.extra_reads));
+                // Finished loads and calls to the Wii's own memory are held like
+                // disc reads, but have no size, and their place is an older read's.
+                if (stats.extra_bytes)
+                    logf("Wii netplay: the first, at update %u, was a disc read: %u bytes from word 0x%08x of the disc.\n",
+                         static_cast<unsigned>(stats.extra_frame), static_cast<unsigned>(stats.extra_bytes),
+                         static_cast<unsigned>(stats.extra_word));
+                else
+                    logf("Wii netplay: the first, at update %u, was not a disc read, but the end of a load or a call to "
+                         "the Wii's own memory.\n", static_cast<unsigned>(stats.extra_frame));
+            }
+            if (stats.failed_reads)
+                logf("Wii netplay: %u of that game's disc reads failed on this console, and the game asked again.\n",
+                     static_cast<unsigned>(stats.failed_reads));
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
@@ -754,7 +770,17 @@ void ImportNetplayWaits() {
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
+                     : stats.reason == WNET_END_DISC      ? "a disc read took this console more than 5 seconds"
                                                           : "this console left the game");
+            // An older build's record has nothing here.
+            if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])
+                logf("Wii netplay: by then this console had sent %u packets to the other one (the first other one, "
+                     "with more than two) and had its number %u; %u were refused as damaged or old. IOS's last "
+                     "answers: %d to a send (-1: none), %d to a receive (-6: nothing there). In the other console's "
+                     "report, the same numbers tell whose packets got lost.\n",
+                     static_cast<unsigned>(stats.own_words[0]), static_cast<unsigned>(stats.other_words[0]),
+                     static_cast<unsigned>(stats.other_words[2]),
+                     static_cast<int>(stats.own_words[1]), static_cast<int>(stats.other_words[1]));
             static const char* const kStages[] = {
                 "it was still playing",
                 "it started to leave for the menu, but didn't get as far as telling the other consoles",

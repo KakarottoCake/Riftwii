@@ -666,6 +666,8 @@ USB drive: choose another Saves option on its page.
   on the SD card gets a base from 56 to 60), then 249, 250 and 251,
   then other installed d2x slots. With no slot fixed, a Wii U with the
   GameCube adapter tries a d2x based on IOS 58 first so every USB port can work.
+  A game's own *Automatic* also wins over the slot in Settings > **Game cIOS**;
+  choose *Default* to follow Settings. `boot.log` says where the choice came from.
 - **Online server** lets the game play online again (below).
 
   *Default* follows Settings, where the same rows apply to every game.
