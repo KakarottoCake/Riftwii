@@ -304,6 +304,18 @@ bool temporary_path(const Location& root, const std::string& destination, Locati
     return false;
 }
 
+bool publish_temp(const Location& temp, const Location& to, const Location& temp_root,
+                  Kind existing, Location& old, bool log_restore_failure) {
+    if (existing == Kind::Missing) return rename_one(temp, to);
+    if (existing != Kind::File) return false;
+    if (!temporary_path(temp_root, to.path, old) || !rename_one(to, old)) return false;
+    if (rename_one(temp, to)) return true;
+    if (!rename_one(old, to) && log_restore_failure) {
+        logf("Emulated NAND: the old file could not be put back; it remains at %s.\n", old.path.c_str());
+    }
+    return false;
+}
+
 // Both endpoints are already bounded by the manifest. Copy in small aligned
 // pieces, close successfully, then publish with rename. Never delete the old
 // file to make room for the new one.
@@ -371,21 +383,12 @@ bool copy_file(const Location& from, const Location& to, std::uint64_t size,
     if (ok && to.real) ok = set_attributes(temp.path, attributes);
 
     Location old;
-    bool moved_old = false;
-    if (ok && destination_kind == Kind::File) {
-        ok = temporary_path(temp_root, to.path, old) && rename_one(to, old);
-        moved_old = ok;
-    }
-    if (ok) ok = rename_one(temp, to);
-    if (!ok && moved_old && !rename_one(old, to)) {
-        logf("Emulated NAND: the old file could not be put back; it remains at %s.\n", old.path.c_str());
-    }
-    if (!ok) {
+    if (!ok || !publish_temp(temp, to, temp_root, destination_kind, old, true)) {
         if (created) remove_one(temp, false);
         error = "could not finish copying " + from.path + " to " + to.path;
         return false;
     }
-    if (moved_old && !remove_one(old, false)) {
+    if (destination_kind == Kind::File && !remove_one(old, false)) {
         error = "the copy finished, but an old temporary file could not be removed: " + old.path;
         return false;
     }
@@ -808,21 +811,12 @@ bool write_card_file(const Location& to, const std::vector<std::uint8_t>& bytes,
     std::uint64_t ignored = 0;
     const Kind existing = ok ? inspect(to, ignored) : Kind::Failed;
     Location old;
-    bool moved_old = false;
-    if (ok && existing == Kind::File) {
-        ok = temporary_path(temp_root, to.path, old) && rename_one(to, old);
-        moved_old = ok;
-    } else if (ok && existing != Kind::Missing) {
-        ok = false;
-    }
-    if (ok) ok = rename_one(temp, to);
-    if (!ok && moved_old) rename_one(old, to);
-    if (!ok) {
+    if (!ok || !publish_temp(temp, to, temp_root, existing, old, false)) {
         if (file) remove_one(temp, false);
         error = "could not write " + to.path;
         return false;
     }
-    if (moved_old) remove_one(old, false);
+    if (existing == Kind::File) remove_one(old, false);
     return true;
 }
 
