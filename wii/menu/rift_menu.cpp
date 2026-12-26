@@ -9762,8 +9762,14 @@ static int MenuSource(FrontendState& state)
 		}
 		// B+A on a tile that can't be moved here, taken before a scan part
 		// joins below: the new list clears it, and the notice would be lost.
+		// The reason is copied, because an SD card put back later in this
+		// turn reloads the translations that tr() points into.
 		const bool moveBlocked = grid.TakeBlockedMove();
-		const char* const moveBlockedReason = moveBlocked ? HomeMoveBlock() : nullptr;
+		std::string moveBlockedReason;
+		if (moveBlocked) {
+			const char* const reason = HomeMoveBlock();
+			if (reason) moveBlockedReason = reason;
+		}
 		// The scan's parts as they come in: the SD card's games, then the
 		// USB drive's. Not while a game is carried: its grid stays as it is.
 		std::string openNow;
@@ -10166,8 +10172,10 @@ static int MenuSource(FrontendState& state)
 
 		int movedFrom = -1, movedTo = -1;
 		if (moveBlocked) {
-			const char* const reason = moveBlockedReason;
-			toast.Show(reason ? reason : tr("The Disc Channel stays first. Move another tile instead."), false);
+			if (moveBlockedReason.empty())
+				toast.Show(tr("The Disc Channel stays first. Move another tile instead."), false);
+			else
+				toast.Show(moveBlockedReason, false);
 		}
 		if (grid.TakeMove(movedFrom, movedTo)) {
 			const HomeMoveResult moved = MoveHomeGame(state, items, entries, movedFrom, movedTo);

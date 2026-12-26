@@ -430,8 +430,17 @@ bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
         logf("Home order: the move lasts until RiftWii closes; %s is left as it was\n", path);
         return false;
     }
-    mkdir("sd:/riftwii", 0777);
     const std::string text = serialize_home_order(order);
+    // Only what ReadHomeOrderFile reads back counts as saved: a longer file
+    // (120 apps with very long folder names) would lose its end at the
+    // next start, so the file on the card stays as it was.
+    if (text.size() > kHomeOrderMaxBytes) {
+        logf("Home order: %s would be %u KiB, more than the %u KiB read back, so it is left as it was and the "
+             "new order lasts until RiftWii closes\n",
+             path, static_cast<unsigned>((text.size() + 1023) >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));
+        return false;
+    }
+    mkdir("sd:/riftwii", 0777);
     if (!ReplaceWholeFile(path, text.data(), text.size())) {
         logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", path);
         return false;
