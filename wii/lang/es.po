@@ -3339,23 +3339,23 @@ msgstr "Quién hizo las partes de RiftWii y su licencia."
 msgid "Your SteamGridDB key."
 msgstr "Tu clave de SteamGridDB."
 
-msgid "RiftPlay: play Wii and GameCube games with friends online"
-msgstr "RiftPlay: juega a Wii y GameCube en línea con amigos"
+msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
+msgstr "RiftPlay: mandos de GameCube y USB como mandos de Wii"
 
-msgid "GameCube LAN games over the internet with a room code"
-msgstr "Juegos LAN de GameCube por internet con código de sala"
+msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
+msgstr "RiftPlay: arreglos para Wii Party y Mario Super Sluggers"
 
-msgid "Cheats work together with mods like Newer Super Mario Bros."
-msgstr "Los trucos funcionan con mods como Newer Super Mario Bros."
+msgid "See a game's box in 3D, and take the disc out"
+msgstr "Mira la caja de un juego en 3D y saca el disco"
 
-msgid "Wii U Pro Controller in Project+ and other Brawl mods"
-msgstr "Mando Pro de Wii U en Project+ y otros mods de Brawl"
+msgid "GameCube LAN play: pick a public room from a list"
+msgstr "Juego en LAN de GameCube: elige una sala pública"
 
-msgid "The menu shows sooner after you start RiftWii"
-msgstr "El menú aparece antes al iniciar RiftWii"
+msgid "Move homebrew apps on Home: hold B and press A"
+msgstr "Mueve las apps de Homebrew en Inicio: mantén B y pulsa A"
 
-msgid "Controls packs: a button layout of its own for a game"
-msgstr "Packs de controles: una asignación propia para un juego"
+msgid "Settings > Drives: turn off the game search at start"
+msgstr "Ajustes > Unidades: no buscar juegos al iniciar"
 
 msgid "RVZ note before a game starts"
 msgstr "Aviso de RVZ antes de empezar un juego"
@@ -5613,8 +5613,23 @@ msgstr "Muestra los juegos que ocultaste. El control parental sigue activo."
 msgid "Open Home on the first page or the page with your last game."
 msgstr "Abre Inicio en la primera página o en la de tu último juego."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "Elige el orden de Inicio. En tu propio orden, mantén B y pulsa A para mover un juego."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "Elige el orden de Inicio. Cuando veas B+A: mover, mantén B y pulsa A sobre una ficha."
+
+msgid "Clear the search to move tiles."
+msgstr "Borra la búsqueda para mover fichas."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "Jugados hace poco muestra primero lo más reciente. Cambia de vista para mover fichas."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "Esta vista no tiene cuadrícula. Usa Portadas, Canales o Nombres para mover fichas."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "El Canal Disco siempre va primero. Mueve otra ficha."
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "No se pudo guardar el orden de Inicio en la tarjeta SD. Durará hasta que cierres RiftWii."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Elige cuándo se apaga la música del menú al iniciar un juego."

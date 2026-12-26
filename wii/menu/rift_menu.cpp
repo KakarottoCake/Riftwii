@@ -214,6 +214,7 @@ namespace transition = riftwii::wii::transition;
 #define THREAD_SLEEP 100
 
 using riftwii::wii::logf;
+using riftwii::wii::OrderList;
 using riftwii::wii::ScanPackages;
 using riftwii::wii::SaveChoices;
 using riftwii::wii::CompileSelection;
@@ -1481,7 +1482,8 @@ static riftwii::ParentalVerdict ParentalVerdictFor(const std::string& id, bool c
 
 // The games in Settings > Home > Home order (`ordered`; else A to Z), before a
 // view or a search picks from them.
-static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, bool everySource = false)
+static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, bool everySource = false,
+	const std::vector<std::string>* appOrder = nullptr)
 {
 	std::vector<HomeRow> rows;
 	// Only hiding drops rows: locking leaves them all, so no rating is looked up.
@@ -1582,15 +1584,16 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 		return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
 	});
 	const std::string& order = riftwii::wii::Settings().home_sort;
-	if (ordered && order == "custom") {
-		// Your order: the games sd:/riftwii/order.txt lists first, as it
-		// lists them, the rest after them A to Z.
+	if (ordered && (appOrder || order == "custom")) {
+		// Only BuildHome's app view uses the separate order. Other callers
+		// still need Home's full order, including app tiles in Favorites.
+		const auto& saved = appOrder ? *appOrder : riftwii::wii::HomeOrder();
 		std::vector<std::string> keys;
 		keys.reserve(rows.size());
 		for (const HomeRow& r : rows) keys.push_back(HomeKey(state, r.entry));
 		std::vector<HomeRow> arranged;
 		arranged.reserve(rows.size());
-		for (const std::size_t i : riftwii::arrange_home_order(riftwii::wii::HomeOrder(), keys)) arranged.push_back(rows[i]);
+		for (const std::size_t index : riftwii::arrange_home_order(saved, keys)) arranged.push_back(rows[index]);
 		rows.swap(arranged);
 	} else if (ordered && order != "az") {
 		// Settings > Home > Home order: the played games first (latest or most
@@ -1702,6 +1705,18 @@ static std::string GenreName(const std::string& genre)
 	return name;
 }
 
+// Homebrew's own list (sd:/riftwii/homebrew-order.txt), apart from Home's so
+// moving an app can't rearrange Favorites. It is part of Your order: another
+// Home order shows the apps in that order, and A to Z puts them back. Until an
+// app is moved, the apps keep Home's order.
+static const std::vector<std::string>* HomebrewOrder()
+{
+	if (g_filter != Filter::Homebrew || !g_search.empty()) return nullptr;
+	if (riftwii::wii::Settings().home_sort != "custom") return nullptr;
+	const auto& saved = riftwii::wii::HomeOrder(OrderList::Homebrew);
+	return saved.empty() ? nullptr : &saved;
+}
+
 static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, std::vector<HomeEntry>& entries,
 	bool searchOpen = false)
 {
@@ -1726,7 +1741,8 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		items.push_back(disc);
 		entries.push_back({HomeEntry::Kind::Disc, 0, "", ""});
 	}
-	std::vector<HomeRow> rows = HomeRows(state, !searching && g_filter != Filter::Recent, searching);
+	const auto* appOrder = searching ? nullptr : HomebrewOrder();
+	std::vector<HomeRow> rows = HomeRows(state, !searching && g_filter != Filter::Recent, searching, appOrder);
 	if (!searching && g_filter == Filter::Recent) {
 		// The games played from RiftWii, the latest first.
 		const riftwii::PlayHistory& history = riftwii::wii::History();
@@ -1815,37 +1831,65 @@ static void MoveInList(std::vector<T>& list, int from, int to)
 	else std::rotate(list.begin() + to, list.begin() + from, list.begin() + from + 1);
 }
 
-// The player moved a game on Home (GuiGameGrid::TakeMove): the list
-// follows, and sd:/riftwii/order.txt takes the new order. In another
-// Home order, the order shown becomes the player's own, moved, so nothing
-// jumps; true then, for the notice that says so.
-static bool MoveHomeGame(const FrontendState& state, std::vector<GridItem>& items, std::vector<HomeEntry>& entries,
-	int from, int to)
+// What a move on Home did, for the notices: Home went from another order to
+// the player's own, and whether the order reached the SD card.
+struct HomeMoveResult {
+	bool switched = false;
+	bool saved = true;
+};
+
+// The player moved a tile on Home (GuiGameGrid::TakeMove): the list follows,
+// and the order is saved, an app's in Homebrew's own list. A game moved in
+// another Home order makes the order shown the player's own, moved, so
+// nothing jumps. An app moved there leaves the games' saved order alone.
+static HomeMoveResult MoveHomeGame(const FrontendState& state, std::vector<GridItem>& items,
+	std::vector<HomeEntry>& entries, int from, int to)
 {
+	HomeMoveResult result;
 	const int count = static_cast<int>(items.size());
-	if (from < 0 || to < 0 || from >= count || to >= count || from == to) return false;
+	if (from < 0 || to < 0 || from >= count || to >= count || from == to) return result;
 	const std::string title = items[static_cast<std::size_t>(from)].title;
 	MoveInList(items, from, to);
 	MoveInList(entries, from, to);
-	// Every game on the drives in the order Home had, the ones this view
-	// leaves out too.
-	std::vector<std::string> before;
-	for (const HomeRow& r : HomeRows(state, true)) before.push_back(HomeKey(state, r.entry));
+	std::vector<std::string> shown;
+	for (const HomeEntry& entry : entries)
+		if (entry.kind != HomeEntry::Kind::Disc) shown.push_back(HomeKey(state, entry));
 	riftwii::LoaderSettings& settings = riftwii::wii::Settings();
 	const bool switched = settings.home_sort != "custom";
-	const std::vector<std::string> order = switched ? riftwii::merge_home_order(before, riftwii::wii::HomeOrder())
-		: riftwii::merge_home_order(riftwii::wii::HomeOrder(), before);
-	std::vector<std::string> shown;
-	for (const HomeEntry& e : entries)
-		if (e.kind != HomeEntry::Kind::Disc) shown.push_back(HomeKey(state, e));
-	riftwii::wii::SaveHomeOrder(riftwii::refill_home_order(order, shown));
-	logf("Home order: %s moved from place %d to place %d\n", title.c_str(), from + 1, to + 1);
-	if (switched) {
-		logf("Home order: was %s, now the player's own, starting from the order shown\n", settings.home_sort.c_str());
-		settings.home_sort = "custom";
-		riftwii::wii::SaveSettings();
+	const bool app = g_filter == Filter::Homebrew;
+	if (app) {
+		// Apps not on the card now keep their places in the list.
+		const auto& saved = riftwii::wii::HomeOrder(OrderList::Homebrew);
+		const auto complete = riftwii::merge_home_order(saved, shown);
+		if (!riftwii::wii::SaveHomeOrder(riftwii::refill_home_order(complete, shown), OrderList::Homebrew))
+			result.saved = false;
+		logf("Home order: %s moved from place %d to place %d in Homebrew\n", title.c_str(), from + 1, to + 1);
 	}
-	return switched;
+	if (!app || switched) {
+		// Every game on the drives in the order Home had, the ones this view
+		// leaves out too.
+		std::vector<std::string> before;
+		for (const HomeRow& r : HomeRows(state, true)) before.push_back(HomeKey(state, r.entry));
+		// A game moved in another order: the order shown comes first. An
+		// app's move keeps the games' saved order, which may be one the player
+		// made before picking A to Z; only the games it lacks follow the order
+		// shown (all of them when there was none, so then nothing jumps).
+		const bool fromShown = switched && !app;
+		const std::vector<std::string> order = fromShown
+			? riftwii::merge_home_order(before, riftwii::wii::HomeOrder())
+			: riftwii::merge_home_order(riftwii::wii::HomeOrder(), before);
+		if (!riftwii::wii::SaveHomeOrder(app ? order : riftwii::refill_home_order(order, shown))) result.saved = false;
+		if (!app) logf("Home order: %s moved from place %d to place %d\n", title.c_str(), from + 1, to + 1);
+	}
+	if (switched) {
+		logf("Home order: was %s, now the player's own, %s\n", settings.home_sort.c_str(),
+			app ? "with the games in their saved order" : "starting from the order shown");
+		settings.home_sort = "custom";
+		// Without it the next start is back in the old order.
+		if (!riftwii::wii::SaveSettings()) result.saved = false;
+	}
+	result.switched = switched;
+	return result;
 }
 
 // Home's views in the order Settings > Home tiles and 1 and 2 together
@@ -1889,20 +1933,23 @@ static int HomeLayoutIndex(const std::string& tiles)
 	return 0;
 }
 
-// Games can be moved where the tiles are the drives' in Home's order:
-// not in a search, nor in Recently played (always latest first), nor on
-// the shelf views, which have no grid to move them in.
-static bool HomeCanMove()
+// Why B+A can't move a tile here, for the notice; null where it can. A
+// search and Recently played (always latest first) aren't Home's order,
+// and the shelf views have no grid to move them in.
+static const char* HomeMoveBlock()
 {
+	if (!g_search.empty()) return tr("Clear the search to move tiles.");
+	if (g_filter == Filter::Recent) return tr("Recently played shows the latest first. Switch views to move tiles.");
 	const std::string& tiles = riftwii::wii::Settings().home_tiles;
-	const bool shelf = tiles == "shelf" || tiles == "carousel" || tiles == "covers3d";
-	return g_search.empty() && g_filter != Filter::Recent && g_filter != Filter::Homebrew && !shelf;
+	if (tiles == "shelf" || tiles == "carousel" || tiles == "covers3d")
+		return tr("This layout has no grid. Switch to Covers, Channels or Names to move tiles.");
+	return nullptr;
 }
 
 static void SetHomeMovable(GuiGameGrid& grid, const std::vector<HomeEntry>& entries)
 {
 	const bool discFirst = !entries.empty() && entries[0].kind == HomeEntry::Kind::Disc;
-	grid.SetMovable(HomeCanMove(), discFirst ? 1 : 0);
+	grid.SetMovable(!HomeMoveBlock(), discFirst ? 1 : 0);
 }
 
 // A flat band in the bar's colours from `top` down to the screen's
@@ -2976,7 +3023,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 	// What B does here: letters in A to Z order (GuiGameGrid::LetterKeys),
 	// and with A it picks a game up where games can be moved.
 	const bool letters = riftwii::wii::Settings().home_sort == "az";
-	const bool moving = HomeCanMove();
+	const bool moving = !HomeMoveBlock();
 	const char* keys = letters && moving ? tr("1: view  2: settings  B: A-Z  B+A: move")
 		: letters ? tr("1: view   2: settings   -/+: pages   B: A to Z")
 		: moving ? tr("1: view   2: settings   -/+: pages   B+A: move")
@@ -5863,12 +5910,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"RiftPlay: play Wii and GameCube games with friends online",
-	"GameCube LAN games over the internet with a room code",
-	"Cheats work together with mods like Newer Super Mario Bros.",
-	"Wii U Pro Controller in Project+ and other Brawl mods",
-	"The menu shows sooner after you start RiftWii",
-	"Controls packs: a button layout of its own for a game",
+	"RiftPlay: GameCube and USB controllers play as Wii Remotes",
+	"RiftPlay: fixes for Wii Party and Mario Super Sluggers",
+	"See a game's box in 3D, and take the disc out",
+	"GameCube LAN play: pick a public room from a list",
+	"Move homebrew apps on Home: hold B and press A",
+	"Settings > Drives: turn off the game search at start",
 };
 
 static std::string WhatsNewText()
@@ -9746,6 +9793,16 @@ static int MenuSource(FrontendState& state)
 			viewSave.failed = false;
 			toast.Show(tr("Could not save the settings to the SD card."), true);
 		}
+		// B+A on a tile that can't be moved here, taken before a scan part
+		// joins below: the new list clears it, and the notice would be lost.
+		// The reason is copied, because an SD card put back later in this
+		// turn reloads the translations that tr() points into.
+		const bool moveBlocked = grid.TakeBlockedMove();
+		std::string moveBlockedReason;
+		if (moveBlocked) {
+			const char* const reason = HomeMoveBlock();
+			if (reason) moveBlockedReason = reason;
+		}
 		// The scan's parts as they come in: the SD card's games, then the
 		// USB drive's. Not while a game is carried: its grid stays as it is.
 		std::string openNow;
@@ -10147,8 +10204,17 @@ static int MenuSource(FrontendState& state)
 		}
 
 		int movedFrom = -1, movedTo = -1;
+		if (moveBlocked) {
+			if (moveBlockedReason.empty())
+				toast.Show(tr("The Disc Channel stays first. Move another tile instead."), false);
+			else
+				toast.Show(moveBlockedReason, false);
+		}
 		if (grid.TakeMove(movedFrom, movedTo)) {
-			if (MoveHomeGame(state, items, entries, movedFrom, movedTo))
+			const HomeMoveResult moved = MoveHomeGame(state, items, entries, movedFrom, movedTo);
+			if (!moved.saved)
+				toast.Show(tr("Could not save Home's order to the SD card. It lasts until RiftWii closes."), true);
+			else if (moved.switched)
 				toast.Show(tr("Home is in your own order now. Settings > Home > Home order puts it back A to Z."), false);
 		}
 		if (grid.Carrying() != carryNoteShown) {
@@ -23339,7 +23405,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kStartLastGame: return tr("Starts your last game after five seconds. Press any button to cancel.");
 			case kShowHidden: return tr("Show the games you hid. Parental controls still apply.");
 			case kHomeStart: return tr("Open Home on the first page or the page with your last game.");
-			case kHomeSort: return tr("Choose the order on Home. To move a game in your own order, hold B and press A.");
+			case kHomeSort: return tr("Choose the order on Home. When you see B+A: move, hold B and press A on a tile.");
 			case kLaunchMusic: return tr("Choose when the menu music fades out as you start a game.");
 			case kLaunchLog: return tr("Show the game's box or the steps as it starts. Press any button to see the steps from the box.");
 			case kPageBannerSound: return tr("Play the game's music when you open its page.");

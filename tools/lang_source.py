@@ -6610,28 +6610,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: play Wii and GameCube games with friends online": ("RiftPlay: juega a Wii y GameCube en línea con amigos", "RiftPlay: Wiiとゲームキューブのゲームをフレンドとオンラインで", "RiftPlay: jogue Wii e GameCube online com amigos", "RiftPlay: gioca a Wii e GameCube online con gli amici"),
-    "GameCube LAN games over the internet with a room code": ("Juegos LAN de GameCube por internet con código de sala", "ゲームキューブのLAN対応ゲームをルームコードでネット対戦", "Jogos LAN de GameCube pela internet com código de sala", "Giochi LAN GameCube via internet con un codice stanza"),
-    "Cheats work together with mods like Newer Super Mario Bros.": ("Los trucos funcionan con mods como Newer Super Mario Bros.", "Newer Super Mario Bros.などのMODとチートを同時に使える", "Truques funcionam com mods como Newer Super Mario Bros.", "I trucchi vanno con mod come Newer Super Mario Bros."),
-    "Wii U Pro Controller in Project+ and other Brawl mods": ("Mando Pro de Wii U en Project+ y otros mods de Brawl", "Project+などのBrawlのMODでWii U PROコントローラが使える", "Controle Pro do Wii U no Project+ e outros mods de Brawl", "Wii U Pro Controller in Project+ e altre mod di Brawl"),
-    "The menu shows sooner after you start RiftWii": ("El menú aparece antes al iniciar RiftWii", "RiftWiiの起動後、メニューが早く表示される", "O menu aparece mais rápido ao iniciar o RiftWii", "Il menu compare prima all'avvio di RiftWii"),
-    "Controls packs: a button layout of its own for a game": ("Packs de controles: una asignación propia para un juego", "操作パック: ゲームごとのボタン配置", "Pacotes de controles: botões próprios para um jogo", "Pacchetti di comandi: tasti su misura per un gioco"),
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes": ("RiftPlay: mandos de GameCube y USB como mandos de Wii", "RiftPlay: ゲームキューブやUSBのコントローラをWiiリモコンとして", "RiftPlay: controles de GameCube e USB como Wii Remote", "RiftPlay: controller GameCube e USB come Telecomando Wii"),
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": ("RiftPlay: arreglos para Wii Party y Mario Super Sluggers", "RiftPlay: Wii PartyとMario Super Sluggersを修正", "RiftPlay: correções para Wii Party e Mario Super Sluggers", "RiftPlay: correzioni per Wii Party e Mario Super Sluggers"),
+    "See a game's box in 3D, and take the disc out": ("Mira la caja de un juego en 3D y saca el disco", "ゲームのケースを3Dで見て、ディスクを取り出せる", "Veja a caixa do jogo em 3D e tire o disco", "Guarda la custodia del gioco in 3D ed estrai il disco"),
+    "GameCube LAN play: pick a public room from a list": ("Juego en LAN de GameCube: elige una sala pública", "ゲームキューブのLANプレイ: 公開ルームを一覧から選べる", "Jogo em LAN do GameCube: escolha uma sala pública", "Gioco in LAN GameCube: scegli una stanza pubblica"),
+    "Move homebrew apps on Home: hold B and press A": ("Mueve las apps de Homebrew en Inicio: mantén B y pulsa A", "ホームでHomebrewのアプリを移動: Bを押しながらA", "Mova apps do Homebrew no Início: segure B e aperte A", "Sposta le app Homebrew nella Home: tieni B e premi A"),
+    "Settings > Drives: turn off the game search at start": ("Ajustes > Unidades: no buscar juegos al iniciar", "設定 > ドライブ: 起動時のゲーム検索をオフにできる", "Configurações > Unidades: sem busca de jogos ao iniciar", "Impostazioni > Unità: niente ricerca all'avvio"),
 })
 KO.update({
-    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로",
-    "GameCube LAN games over the internet with a room code": "게임큐브 LAN 게임을 방 코드로 인터넷에서",
-    "Cheats work together with mods like Newer Super Mario Bros.": "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용",
-    "Wii U Pro Controller in Project+ and other Brawl mods": "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용",
-    "The menu shows sooner after you start RiftWii": "RiftWii를 시작하면 메뉴가 더 빨리 표시됨",
-    "Controls packs: a button layout of its own for a game": "조작 팩: 게임별 전용 버튼 배치",
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay: 게임큐브·USB 컨트롤러를 Wii 리모컨으로",
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay: Wii Party와 Mario Super Sluggers 수정",
+    "See a game's box in 3D, and take the disc out": "게임 케이스를 3D로 보고 디스크를 꺼내기",
+    "GameCube LAN play: pick a public room from a list": "게임큐브 LAN 플레이: 목록에서 공개 방 선택",
+    "Move homebrew apps on Home: hold B and press A": "홈에서 홈브류 앱 이동: B를 누른 채 A",
+    "Settings > Drives: turn off the game search at start": "설정 > 드라이브: 시작할 때 게임 찾기 끄기",
 })
 FR.update({
-    "RiftPlay: play Wii and GameCube games with friends online": "RiftPlay : jouez à la Wii et à la GameCube en ligne",
-    "GameCube LAN games over the internet with a room code": "Jeux LAN GameCube par internet avec un code de salon",
-    "Cheats work together with mods like Newer Super Mario Bros.": "Triches avec des mods comme Newer Super Mario Bros.",
-    "Wii U Pro Controller in Project+ and other Brawl mods": "Manette Pro Wii U dans Project+ et d'autres mods Brawl",
-    "The menu shows sooner after you start RiftWii": "Le menu s'affiche plus vite au démarrage de RiftWii",
-    "Controls packs: a button layout of its own for a game": "Packs de commandes : des touches propres à un jeu",
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay : manettes GameCube et USB comme Wiimote",
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay : Wii Party et Mario Super Sluggers corrigés",
+    "See a game's box in 3D, and take the disc out": "Voyez le boîtier d'un jeu en 3D et sortez le disque",
+    "GameCube LAN play: pick a public room from a list": "Jeu en LAN GameCube : choisissez un salon public",
+    "Move homebrew apps on Home: hold B and press A": "Déplacez les applis Homebrew sur l'Accueil : B et A",
+    "Settings > Drives: turn off the game search at start": "Paramètres > Supports : pas de recherche au démarrage",
 })
 
 T.update({
@@ -11021,11 +11021,36 @@ T.update({
         "ホームを最初のページか、前に遊んだゲームのページから開きます。",
         "Abra a tela inicial na primeira página ou na do último jogo.",
         "Apri la Home sulla prima pagina o su quella dell’ultimo gioco."),
-    "Choose the order on Home. To move a game in your own order, hold B and press A.": (
-        "Elige el orden de Inicio. En tu propio orden, mantén B y pulsa A para mover un juego.",
-        "ホームの並び順を選べます。自分で並べるときはBを押しながらAでゲームを動かします。",
-        "Escolha a ordem da tela inicial. Na sua própria ordem, segure B e aperte A para mover um jogo.",
-        "Scegli l’ordine della Home. Nel tuo ordine, tieni B e premi A per spostare un gioco."),
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.": (
+        "Elige el orden de Inicio. Cuando veas B+A: mover, mantén B y pulsa A sobre una ficha.",
+        "ホームの並び順を選びます。「B+A: 動かす」と出たら、タイルの上でBを押しながらAを押します。",
+        "Escolha a ordem da tela inicial. Quando vir B+A: mover, segure B e aperte A sobre um bloco.",
+        "Scegli l’ordine della Home. Quando vedi B+A: sposta, tieni B e premi A su un riquadro."),
+    "Clear the search to move tiles.": (
+        "Borra la búsqueda para mover fichas.",
+        "タイルを動かすには検索を解除してください。",
+        "Limpe a busca para mover os blocos.",
+        "Cancella la ricerca per spostare i riquadri."),
+    "Recently played shows the latest first. Switch views to move tiles.": (
+        "Jugados hace poco muestra primero lo más reciente. Cambia de vista para mover fichas.",
+        "最近遊んだゲームは新しい順です。タイルを動かすには表示を変えてください。",
+        "Jogados recentemente mostra os mais recentes primeiro. Mude de visualização para mover os blocos.",
+        "Giocati di recente mostra prima gli ultimi giochi. Cambia vista per spostare i riquadri."),
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.": (
+        "Esta vista no tiene cuadrícula. Usa Portadas, Canales o Nombres para mover fichas.",
+        "この表示ではタイルを動かせません。パッケージ、チャンネル、名前に変えてください。",
+        "Este layout não tem grade. Use Capas, Canais ou Nomes para mover os blocos.",
+        "Qui non c’è una griglia. Usa Copertine, Canali o Nomi per spostare i riquadri."),
+    "The Disc Channel stays first. Move another tile instead.": (
+        "El Canal Disco siempre va primero. Mueve otra ficha.",
+        "ディスクチャンネルは先頭のままです。他のタイルを動かしてください。",
+        "O Canal Disco fica sempre em primeiro. Mova outro bloco.",
+        "Il Canale Disco resta al primo posto. Sposta un altro riquadro."),
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.": (
+        "No se pudo guardar el orden de Inicio en la tarjeta SD. Durará hasta que cierres RiftWii.",
+        "ホームの並び順をSDカードに保存できませんでした。RiftWiiを閉じるまで有効です。",
+        "Não foi possível salvar a ordem do Início no cartão SD. Ela vale até você fechar o RiftWii.",
+        "Impossibile salvare l'ordine della Home sulla scheda SD. Resta fino alla chiusura di RiftWii."),
     "Choose when the menu music fades out as you start a game.": (
         "Elige cuándo se apaga la música del menú al iniciar un juego.",
         "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。",
@@ -11735,8 +11760,18 @@ KO.update({
         "숨긴 게임을 표시합니다. 자녀 보호 설정은 그대로 적용됩니다.",
     "Open Home on the first page or the page with your last game.":
         "홈에서 첫 페이지나 마지막 게임이 있는 페이지를 열어요.",
-    "Choose the order on Home. To move a game in your own order, hold B and press A.":
-        "홈의 게임 순서를 정해요. 직접 정한 순서에서는 B를 누른 채 A를 눌러 게임을 옮겨요.",
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.":
+        "홈 순서를 정해요. B+A: 이동이 보이면 타일에서 B를 누른 채 A를 누르세요.",
+    "Clear the search to move tiles.":
+        "타일을 옮기려면 검색을 지우세요.",
+    "Recently played shows the latest first. Switch views to move tiles.":
+        "최근 플레이한 게임은 최신순으로 표시돼요. 타일을 옮기려면 보기를 바꾸세요.",
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.":
+        "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채널 또는 이름으로 바꾸세요.",
+    "The Disc Channel stays first. Move another tile instead.":
+        "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요.",
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.":
+        "홈 정렬 순서를 SD 카드에 저장할 수 없어요. RiftWii를 닫을 때까지만 유지돼요.",
     "Choose when the menu music fades out as you start a game.":
         "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요.",
     "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
@@ -12155,8 +12190,18 @@ FR.update({
         "Affiche les jeux que vous avez cachés. Le contrôle parental reste actif.",
     "Open Home on the first page or the page with your last game.":
         "Ouvrez l’accueil sur la première page ou sur celle du dernier jeu.",
-    "Choose the order on Home. To move a game in your own order, hold B and press A.":
-        "Choisissez l’ordre des jeux à l’accueil. Dans votre ordre, maintenez B et appuyez sur A pour déplacer un jeu.",
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.":
+        "Choisissez l’ordre de l’accueil. Quand B+A : déplacer apparaît, maintenez B et appuyez sur A sur une tuile.",
+    "Clear the search to move tiles.":
+        "Effacez la recherche pour déplacer les tuiles.",
+    "Recently played shows the latest first. Switch views to move tiles.":
+        "Les jeux récents apparaissent en premier. Changez de vue pour déplacer les tuiles.",
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.":
+        "Cette disposition n’a pas de grille. Pour déplacer les tuiles, passez à Jaquettes, Chaînes ou Noms.",
+    "The Disc Channel stays first. Move another tile instead.":
+        "La chaîne disque reste en premier. Déplacez une autre tuile.",
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.":
+        "Impossible d'enregistrer l'ordre de l'accueil sur la carte SD. Il dure jusqu'à la fermeture de RiftWii.",
     "Choose when the menu music fades out as you start a game.":
         "Choisissez quand la musique du menu s’arrête au lancement d’un jeu.",
     "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
