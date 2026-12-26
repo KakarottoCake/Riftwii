@@ -97,4 +97,14 @@ bool wiinet_host_ready_to_start(const WiinetConfig& config, const WiinetWatcherS
 unsigned wiinet_missing_watcher_ips(const WiinetConfig& config, const WiinetWatcherSlot slots[2],
                                     std::uint32_t out_ips[2]);
 
+// The error a RiftPlay console gives when it stops waiting for the others
+// after `wait_seconds` (wii/hooks/wiinethook.cpp). The host says how many
+// of its `peer_count` guests never got ready (`missing`); a guest or a
+// watcher says whether it heard from the host at all (`heard_host`). A
+// console whose own launch fails never joins, and the consoles waiting for
+// it all used to say only "timed out waiting for peer" (a tester's
+// three-console Wii Party room).
+std::string wiinet_wait_timeout_error(bool host, unsigned peer_count, unsigned missing, bool heard_host,
+                                      unsigned wait_seconds);
+
 }  // namespace riftwii

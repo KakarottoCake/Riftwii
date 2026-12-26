@@ -6810,6 +6810,12 @@ msgstr "{1} vient d'un PC et vous ne l'avez pas encore autorisé. Lancez le jeu 
 msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
 msgstr "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous repose la question."
 
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "En attente des autres consoles ({1} s)"
+
+msgid "Connected to the other consoles"
+msgstr "Connecté aux autres consoles"
+
 msgid "empty"
 msgstr "vide"
 

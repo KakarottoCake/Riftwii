@@ -6810,6 +6810,12 @@ msgstr "{1}はPCから来たMODで、まだ許可されていません。RiftWii
 msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
 msgstr "{1}は、前に許可したあとPCで変更されました。RiftWiiのゲームのページから起動すると、もう一度確認できます。"
 
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "ほかの本体を待っています（あと{1}秒）"
+
+msgid "Connected to the other consoles"
+msgstr "ほかの本体と接続しました"
+
 msgid "empty"
 msgstr "空き"
 

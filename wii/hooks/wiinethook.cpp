@@ -54,6 +54,45 @@ constexpr std::uint32_t kTicksPerFrame = kTicksPerSec / 60u;
 constexpr unsigned kScratchRegister = 12;
 constexpr std::uint32_t kNop = 0x60000000;
 
+// The launch screen's step while this console waits for the others, with
+// the seconds left, redrawn once a second. Before, the screen kept the last
+// step ("Opening the game image") for up to a minute, and a tester switched
+// off a console that was only waiting for one whose launch had failed.
+// `shown` is the count last drawn, ~0u before the first.
+void show_wait_countdown(std::uint32_t start_tb, std::uint32_t now_tb, std::uint32_t wait_seconds,
+                         std::uint32_t& shown) {
+    const std::uint32_t waited = static_cast<std::uint32_t>(now_tb - start_tb) / kTicksPerSec;
+    const std::uint32_t left = waited >= wait_seconds ? 0u : wait_seconds - waited;
+    if (left == shown) return;
+    shown = left;
+    const std::string seconds = std::to_string(left);
+    const std::string english = "Waiting for the other consoles (" + seconds + " s)";
+    const std::string stage = tr("Waiting for the other consoles ({1} s)", {seconds});
+    wiinet_services->ProgressStage_fn(stage.c_str(), english.c_str(), 0);
+}
+
+// The wait is over: without a new step the countdown would stay on screen,
+// stopped, through the save transfer until the launch's next step.
+void show_connected() {
+    wiinet_services->ProgressStage_fn(tr("Connected to the other consoles"), "Connected to the other consoles", 0);
+}
+
+// The consoles a wait is for, as the log names them: problem reports are
+// posted publicly, so addresses keep only their first two numbers, as in
+// netsock.cpp.
+std::string masked_peers(const WiinetConfig& cfg) {
+    std::string list;
+    for (unsigned index = 0; index < cfg.peer_count && index < kMaxWiinetPeers; ++index) {
+        const std::uint32_t ip = cfg.peer_ips[index];
+        char one[32];
+        std::snprintf(one, sizeof(one), "%u.%u.x.x:%u", (ip >> 24) & 255u, (ip >> 16) & 255u,
+                      static_cast<unsigned>(cfg.peer_ports[index]));
+        if (!list.empty()) list += ", ";
+        list += one;
+    }
+    return list;
+}
+
 stash::LaunchBlob blob() { return wiinet_services->GetLaunchBlob_fn("wnet.bin"); }
 // Fetched once by each step: a later look can fail (stash::GetLaunchBlob).
 const rt_wnet_header& header_of(const stash::LaunchBlob& packed) {
@@ -477,10 +516,14 @@ bool run_watch_handshake(s32 sock, const WiinetConfig& cfg, const NetPackCheck& 
 
     const std::uint32_t start_tb = read_tb32();
     std::uint32_t last_send_tb = start_tb - kTicksPerSec;
-
     // Allow the player's full wait plus the host's five seconds for watchers.
-    while (static_cast<std::uint32_t>(read_tb32() - start_tb) < (kPeerWaitSeconds + 6u) * kTicksPerSec) {
+    constexpr std::uint32_t kWatchWaitSeconds = kPeerWaitSeconds + 6u;
+    std::uint32_t countdown_shown = ~0u;
+    bool heard_host = false;
+
+    while (static_cast<std::uint32_t>(read_tb32() - start_tb) < kWatchWaitSeconds * kTicksPerSec) {
         const std::uint32_t now_tb = read_tb32();
+        show_wait_countdown(start_tb, now_tb, kWatchWaitSeconds, countdown_shown);
         if (static_cast<std::uint32_t>(now_tb - last_send_tb) >= kTicksPerSec / 4u) {
             wiinet_services->RoomSend_fn(sock, packs.datagram.data(), static_cast<s32>(packs.datagram.size()), 0,
                        reinterpret_cast<sockaddr*>(&host_addr), kIosAddressSize);
@@ -495,6 +538,7 @@ bool run_watch_handshake(s32 sock, const WiinetConfig& cfg, const NetPackCheck& 
         socklen_t flen = kIosAddressSize;
         const s32 got = wiinet_services->receive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         if (got > 0 && same_endpoint(from, host_addr)) {
+            heard_host = true;
             const auto result = packs.check(rx, static_cast<std::size_t>(got), "The host", error,
                                             tr("The other console's pack list was cut short."), &out.host_settings);
             if (result == NetPackCheck::Result::Match) {
@@ -539,7 +583,8 @@ bool run_watch_handshake(s32 sock, const WiinetConfig& cfg, const NetPackCheck& 
     }
 
     if (!handshaked || total_players < 1 || total_players > WNET_MAX_SEATS) {
-        error = handshaked ? "RiftPlay: host sent invalid player count" : "RiftPlay: timed out waiting for host";
+        error = handshaked ? "RiftPlay: host sent invalid player count"
+                           : wiinet_wait_timeout_error(false, 1, 1, heard_host, kWatchWaitSeconds);
         return false;
     }
 
@@ -556,6 +601,7 @@ bool run_watch_handshake(s32 sock, const WiinetConfig& cfg, const NetPackCheck& 
     out.seat_note = "Watching only. All Wii Remotes are turned off.";
     out.seat_note_tr = tr("Watching only. All Wii Remotes are turned off.");
 
+    show_connected();
     wiinet_services->logf_fn("Wii netplay: watching %u players (delay %u frames, batch %u, clock %s, di_hold %s)\n",
          out.total_players, out.delay, out.max_batch, out.clock_sync ? "on" : "off", out.di_hold ? "on" : "off");
     wiinet_services->logf_fn("Wii netplay: %s\n", out.seat_note.c_str());
@@ -634,11 +680,17 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         (cfg.di_hold ? RT_WNET_FLAG_DI_HOLD : 0u);
     const unsigned last_peer = cfg.peer_count ? cfg.peer_count - 1 : 0;
 
-    // Problem reports are posted publicly, so addresses keep only their
-    // first two numbers, as in netsock.cpp.
-    wiinet_services->logf_fn("Wii netplay: %s on UDP %u waiting for peer %u.%u.x.x:%u...\n",
-         cfg.role == WNET_ROLE_HOST ? "host" : (cfg.role == WNET_ROLE_WATCH ? "watcher" : "guest"),
-         cfg.local_port, (cfg.peer_ips[last_peer] >> 24) & 255u, (cfg.peer_ips[last_peer] >> 16) & 255u, cfg.peer_ports[last_peer]);
+    // Every console waited for is named: a host of three waits for two, and
+    // naming only the last one hid the other in a tester's report.
+    const char* const role_name =
+        cfg.role == WNET_ROLE_HOST ? "host" : (cfg.role == WNET_ROLE_WATCH ? "watcher" : "guest");
+    if (cfg.peer_count == 0) {
+        wiinet_services->logf_fn("Wii netplay: host on UDP %u waiting for its watchers...\n", cfg.local_port);
+    } else {
+        wiinet_services->logf_fn("Wii netplay: %s on UDP %u waiting for %u console%s: %s...\n", role_name,
+                                 cfg.local_port, static_cast<unsigned>(cfg.peer_count), cfg.peer_count == 1 ? "" : "s",
+                                 masked_peers(cfg).c_str());
+    }
 
     if (cfg.role == WNET_ROLE_HOST) open_wiinet_port_map(cfg, out.port_map);
     if (cfg.role == WNET_ROLE_WATCH) {
@@ -660,6 +712,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     // list until the setup ends, and agrees only once the other's list
     // matched its own.
     const char* const who = cfg.role == WNET_ROLE_HOST ? "The guest" : "The host";
+    // Any packet from each peer, for the error if the wait runs out.
+    bool heard[kMaxWiinetPeers]{};
     bool matched[kMaxWiinetPeers]{};
     std::uint32_t trips[kMaxWiinetPeers]{};
     WiinetTrips samples[kMaxWiinetPeers];
@@ -676,6 +730,8 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         for (unsigned index = 0; index < cfg.peer_count; ++index)
             send_to_addr(sock, cfg.peer_ips[index], cfg.peer_ports[index], packs.datagram.data(), packs.datagram.size());
     };
+    std::uint32_t countdown_shown = ~0u;
+    bool timed_out = false;
 
     for (;;) {
         const std::uint32_t now_tb = read_tb32();
@@ -684,7 +740,13 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
             guest_ready = true;
             guest_ready_tb = now_tb;
         }
-        if (!guest_ready && static_cast<std::uint32_t>(now_tb - start_tb) >= kPeerWaitSeconds * kTicksPerSec) break;
+        if (!guest_ready && static_cast<std::uint32_t>(now_tb - start_tb) >= kPeerWaitSeconds * kTicksPerSec) {
+            timed_out = true;
+            break;
+        }
+        // A host with every guest ready starts within seconds: the count
+        // stops there rather than run on toward a limit no longer kept.
+        if (!guest_ready) show_wait_countdown(start_tb, now_tb, kPeerWaitSeconds, countdown_shown);
         SetupPacket host_sp{};
         host_sp.role = WNET_ROLE_HOST;
         host_sp.local_count = cfg.local_count;
@@ -716,6 +778,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         const s32 got = wiinet_services->receive(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
         const unsigned sender = setup_sender(from, addresses, cfg.peer_count);
         const bool from_peer = got > 0 && sender < cfg.peer_count;
+        if (from_peer) heard[sender] = true;
         bool pack_list = false;
         if (cfg.role == WNET_ROLE_HOST && got > 0 && !from_peer)
             handle_host_watcher_packet(sock, from, rx, got, cfg, packs, watchers, host_sp, host_seed, clock_start);
@@ -882,9 +945,33 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     }
 
     if (!handshaked) {
-        error = g_other_setup_version ? "RiftPlay: the other console has another version of RiftWii. Put the same "
-                                        "version on every console, then try again."
-                                      : "RiftPlay: timed out waiting for peer";
+        if (g_other_setup_version) {
+            error = "RiftPlay: the other console has another version of RiftWii. Put the same version on every "
+                    "console, then try again.";
+            return false;
+        }
+        if (!timed_out) {
+            // Every console was there, then the last check (confirm_setup)
+            // went unanswered for a few seconds.
+            error = "RiftPlay: the consoles lost each other just as the game was starting. Try again.";
+            return false;
+        }
+        // Which console the wait was for, one line each, so a report from
+        // any console of the room shows which one never came.
+        const bool hosting = cfg.role == WNET_ROLE_HOST;
+        unsigned missing = 0;
+        for (unsigned index = 0; index < cfg.peer_count && index < kMaxWiinetPeers; ++index) {
+            const bool ready = hosting && out.peers[index].seats != 0;
+            if (hosting && !ready) ++missing;
+            const char* state = "answered but never started the game";
+            if (!heard[index]) state = "never answered";
+            else if (ready) state = "was ready";
+            else if (hosting) state = "answered but never got ready";
+            const std::uint32_t ip = cfg.peer_ips[index];
+            wiinet_services->logf_fn("Wii netplay: %u.%u.x.x:%u %s.\n", (ip >> 24) & 255u, (ip >> 16) & 255u,
+                                     static_cast<unsigned>(cfg.peer_ports[index]), state);
+        }
+        error = wiinet_wait_timeout_error(hosting, cfg.peer_count, missing, heard[0], kPeerWaitSeconds);
         return false;
     }
 
@@ -916,6 +1003,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
     wnet_format_seat_note(&map, note, sizeof(note));
     out.seat_note = note;
 
+    show_connected();
     wiinet_services->logf_fn("Wii netplay: connected (RTT ~%u ms, delay %u frames, batch %u, clock %s, di_hold %s, watchers %u)\n",
          rtt_ms, out.delay, out.max_batch, out.clock_sync ? "on" : "off", out.di_hold ? "on" : "off",
          out.watcher_count);

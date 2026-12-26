@@ -454,4 +454,31 @@ unsigned wiinet_missing_watcher_ips(const WiinetConfig& config, const WiinetWatc
     return missing;
 }
 
+std::string wiinet_wait_timeout_error(bool host, unsigned peer_count, unsigned missing, bool heard_host,
+                                      unsigned wait_seconds) {
+    const std::string within = " within " + std::to_string(wait_seconds) + " seconds";
+    if (!host) {
+        // A guest can't tell a host still waiting for a third console from
+        // one that never hears this console: it hears the host either way.
+        if (heard_host) {
+            return "RiftPlay: the host didn't start the game" + within +
+                   ". It may have been waiting for another console whose launch failed, or not getting this "
+                   "console's messages. Check the host's screen.";
+        }
+        return "RiftPlay: the host never answered" + within +
+               ". Its launch may have failed or its connection dropped. Check the host's screen.";
+    }
+    if (peer_count <= 1) {
+        return "RiftPlay: the other console didn't connect" + within +
+               ". Its launch may have failed or its connection dropped. Check its screen.";
+    }
+    const std::string others = std::to_string(peer_count);
+    if (missing >= peer_count) {
+        return "RiftPlay: none of the other " + others + " consoles connected" + within +
+               ". Their launches may have failed or their connections dropped. Check their screens.";
+    }
+    return "RiftPlay: " + std::to_string(missing) + " of the other " + others + " consoles didn't connect" + within +
+           ". A launch may have failed there or a connection dropped. Check their screens.";
+}
+
 }  // namespace riftwii

@@ -6810,6 +6810,12 @@ msgstr "{1}은(는) PC에서 온 모드이며 아직 허용하지 않았습니�
 msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
 msgstr "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. RiftWii의 게임 페이지에서 게임을 시작하면 다시 물어봅니다."
 
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "다른 본체를 기다리는 중 ({1}초)"
+
+msgid "Connected to the other consoles"
+msgstr "다른 본체와 연결되었습니다"
+
 msgid "empty"
 msgstr "비어 있음"
 

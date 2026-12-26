@@ -14365,6 +14365,21 @@ FR.update({
 })
 
 
+# The launch screen while a RiftPlay console waits for the others
+# (wii/hooks/wiinethook.cpp, show_wait_countdown and show_connected).
+T.update({
+    "Waiting for the other consoles ({1} s)": ('Esperando a las demás consolas ({1} s)', 'ほかの本体を待っています（あと{1}秒）', 'Aguardando os outros consoles ({1} s)', 'In attesa delle altre console ({1} s)'),
+    "Connected to the other consoles": ('Conectado con las demás consolas', 'ほかの本体と接続しました', 'Conectado aos outros consoles', 'Connesso alle altre console'),
+})
+KO.update({
+    "Waiting for the other consoles ({1} s)": '다른 본체를 기다리는 중 ({1}초)',
+    "Connected to the other consoles": '다른 본체와 연결되었습니다',
+})
+FR.update({
+    "Waiting for the other consoles ({1} s)": 'En attente des autres consoles ({1} s)',
+    "Connected to the other consoles": 'Connecté aux autres consoles',
+})
+
 # The cIOS reminder before an SD or USB game when the four slots the guide
 # fills are not all on d2x v11 beta3 (wii/menu/rift_menu.cpp, ShowCiosReminder):
 # "empty" and "not d2x" describe a slot in its list.
