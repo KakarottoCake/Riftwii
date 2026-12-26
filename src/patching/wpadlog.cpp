@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wpadlog.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <cctype>
 #include <cstddef>
@@ -9,6 +8,7 @@
 #include <cstring>
 
 #include "rtwlog.h"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/hidconfig.hpp"
 
 namespace riftwii {

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/http.hpp"
-#include "riftwii/textlines.hpp"
-#include "riftwii/gcrouter.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/gcrouter.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/timetext.hpp"
 
 #include <algorithm>
@@ -131,9 +131,9 @@ int walk_chunks(const std::vector<std::uint8_t>& raw, std::size_t& at, std::vect
         // Hex digits, then perhaps an extension (";name=value") to ignore.
         std::uint64_t size = 0;
         std::size_t i = at;
-        for (; i < line && ascii_hex_digit(raw[i]) >= 0; ++i) {
+        for (; i < line && hex_digit(raw[i]) >= 0; ++i) {
             if (i - at >= 15) return -1;  // no chunk is that large
-            size = size * 16 + static_cast<std::uint64_t>(ascii_hex_digit(raw[i]));
+            size = size * 16 + static_cast<std::uint64_t>(hex_digit(raw[i]));
         }
         if (i == at || (i < line && raw[i] != ';' && raw[i] != ' ' && raw[i] != '\t')) return -1;
         const std::size_t data = line + 2;
@@ -165,18 +165,6 @@ std::string http_url_for_messages(const std::string& url) {
 }
 
 namespace {
-
-// Days from 1970-01-01 to `day` of `month` of `year`, in the Gregorian
-// calendar (the year counted from March, so leap days come last).
-long long days_since_1970(int year, int month, int day) {
-    const int y = month <= 2 ? year - 1 : year;
-    const int era = y / 400;
-    const int year_of_era = y - era * 400;
-    const int month_from_march = month > 2 ? month - 3 : month + 9;
-    const int day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    const int day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    return static_cast<long long>(era) * 146097 + day_of_era - 719468;
-}
 
 int days_in_month(int year, int month) {
     static const int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -557,7 +545,7 @@ bool HttpChunkDecoder::chunk_size(const std::uint8_t* text, std::size_t length, 
     std::size_t at = 0;
     for (; at < length && text[at] != ';' && text[at] != ' ' && text[at] != '\t'; ++at) {
         const unsigned char c = text[at];
-        const int digit = ascii_hex_digit(c);
+        const int digit = hex_digit(c);
         if (digit < 0) return false;
         if (at >= 15) return false;
         size = size * 16 + digit;

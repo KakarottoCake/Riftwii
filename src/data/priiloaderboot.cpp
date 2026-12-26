@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2008-2019 DacoTaco and crediar (Priiloader's settings and installed-file layouts, read as documentation)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/priiloaderboot.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/dol.hpp"
 
 namespace riftwii {

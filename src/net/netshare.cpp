@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netshare.hpp"
-#include "riftwii/textlines.hpp"
-#include "riftwii/gclan.hpp"
-#include "riftwii/jsonreader.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/gclan.hpp"
+#include "riftwii/jsonreader.hpp"
 #include "riftwii/source.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/usbgame.hpp"
 #include "riftwii/wbfspart.hpp"
 
@@ -24,8 +24,8 @@ bool decode(const std::string& encoded, std::size_t limit, std::string& out) {
         unsigned char c = encoded[i];
         if (c == '%') {
             if (encoded.size() - i < 3) return false;
-            const int high = ascii_hex_digit(encoded[i + 1]);
-            const int low = ascii_hex_digit(encoded[i + 2]);
+            const int high = hex_digit(encoded[i + 1]);
+            const int low = hex_digit(encoded[i + 2]);
             if (high < 0 || low < 0) return false;
             c = static_cast<unsigned char>((high << 4) | low);
             i += 2;

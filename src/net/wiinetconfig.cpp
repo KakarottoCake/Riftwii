@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wiinetconfig.hpp"
-#include "riftwii/textlines.hpp"
-#include "riftwii/gcrouter.hpp"
 
 #include <algorithm>
 #include <cstdint>
+
+#include "riftwii/gcrouter.hpp"
+#include "riftwii/textlines.hpp"
 
 #include "rtwnet.h"
 
@@ -45,7 +46,7 @@ std::uint32_t parse_hex_u32(const std::string& text) {
     if (at + 1 < text.size() && text[at] == '0' && (text[at + 1] == 'x' || text[at + 1] == 'X')) at += 2;
     std::uint64_t value = 0;
     for (; at < text.size(); ++at) {
-        const int digit = ascii_hex_digit(text[at]);
+        const int digit = hex_digit(text[at]);
         if (digit < 0) break;
         value = (value << 4) | digit;
         if (value > 0xFFFFFFFFull) value = 0xFFFFFFFFull;

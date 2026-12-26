@@ -41,6 +41,10 @@ enum gc_exi_fn {
     GC_EXI_HOOKS
 };
 
+#define GC_EXI_READ 0u
+#define GC_EXI_WRITE 1u
+#define GC_EXI_READ_WRITE 2u
+
 /* 251 blocks (16 Mbit), 8 KB sectors, the shortest read latency. */
 #define GC_CARD_ID 0x00000010u
 #define GC_CARD_BYTES 0x00200000u

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/appcatalog.hpp"
-#include "riftwii/textlines.hpp"
-#include "riftwii/jsonreader.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+
+#include "riftwii/jsonreader.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {

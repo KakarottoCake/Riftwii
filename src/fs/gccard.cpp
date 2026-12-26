@@ -535,7 +535,8 @@ bool gc_card_export(const std::uint8_t* card_bytes, std::size_t card_size, unsig
 }
 
 bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint8_t>& gci, std::string& error,
-                    unsigned* slot_out) {
+                    unsigned* slot_out, GcImportFailure* failure) {
+    if (failure) *failure = GcImportFailure::Unusable;
     Scan scan;
     if (!scan_card(card, scan, error)) return false;
     const Layout& layout = scan.layout;
@@ -557,6 +558,7 @@ bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint
     for (const GcSave& save : scan.info.saves) {
         if (save.game_code == incoming.game_code && save.maker == incoming.maker &&
             save.file_name == incoming.file_name) {
+            if (failure) *failure = GcImportFailure::Duplicate;
             error = "The memory card already has this save; delete the one on the card first.";
             return false;
         }
@@ -570,10 +572,12 @@ bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint
         }
     }
     if (slot == kGcCardMaxEntries) {
+        if (failure) *failure = GcImportFailure::Full;
         error = "The memory card has no room left in its directory for another save.";
         return false;
     }
     if (count > scan.info.free_blocks) {
+        if (failure) *failure = GcImportFailure::Full;
         error = "The memory card does not have enough free blocks for this save.";
         return false;
     }

@@ -19,8 +19,8 @@
 #include "textfile.hpp"
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/emulatorbanner.hpp"
-#include "riftwii/picturepick.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/picturepick.hpp"
 #include "riftwii/pngencode.hpp"
 #include "riftwii/pngdecode.hpp"
 

@@ -26,12 +26,6 @@ bool quoted(const std::string& line, std::size_t from, std::string& out) {
     return true;  // unterminated: take what is there
 }
 
-std::string trim_left(const std::string& s) {
-    std::size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
-    return s.substr(i);
-}
-
 }  // namespace
 
 std::size_t parse_po(const std::string& text, Translations& out) {
@@ -58,7 +52,7 @@ std::size_t parse_po(const std::string& text, Translations& out) {
         if (first && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         first = false;
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        line = trim_left(line);
+        line.erase(0, line.find_first_not_of(" \t"));
         if (line.empty() || line[0] == '#') continue;
         std::string part;
         if (line[0] == '"') {

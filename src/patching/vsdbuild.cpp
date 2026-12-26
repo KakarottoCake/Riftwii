@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/vsdbuild.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <map>
+
+#include "riftwii/byteorder.hpp"
 
 // The layout follows Microsoft's FAT specification (fatgen103, "Microsoft
 // Extensible Firmware Initiative FAT32 File System Specification"): the

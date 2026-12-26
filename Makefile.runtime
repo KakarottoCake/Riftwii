@@ -920,7 +920,7 @@ $(FAULTOUT)/riftwii_fault_alt.elf: $(FAULTOBJS) $(SRC)/rt.ld
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SRC)/rt.ld \
 		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(FAULTOBJS) -lgcc
 
-$(FAULTBLOB): $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf tools/check_fault_stack.py
+$(FAULTBLOB): $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf tools/check_fault_stack.py tools/check_pad_stack.py
 	$(OBJCOPY) -O binary $(FAULTOUT)/riftwii_fault.elf $@
 	$(OBJCOPY) -O binary $(FAULTOUT)/riftwii_fault_alt.elf $(FAULTOUT)/riftwii_fault_alt.bin
 	@cmp $@ $(FAULTOUT)/riftwii_fault_alt.bin || { echo "runtime: fault blob differs between link bases; not position independent"; rm -f $@; exit 1; }

@@ -29,14 +29,15 @@ void add_note(std::vector<std::string>& notes, int line_num, const std::string& 
     notes.push_back(std::string(buf) + msg);
 }
 
-// A cut at `limit` bytes moved back to the start of a UTF-8 character,
-// so a long name never ends inside one (as riftwii/profiles.hpp does).
-std::size_t utf8_cut(const std::string& text, std::size_t limit) {
-    if (text.size() <= limit) return text.size();
-    std::size_t at = limit;
-    while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;
-    return at;
+bool parse_boolean(const std::string& key, const std::string& value, bool fallback,
+                   std::vector<std::string>& notes, int line_num) {
+    const std::string word = to_lower(value);
+    if (word == "yes" || word == "true" || word == "on" || word == "1") return true;
+    if (word == "no" || word == "false" || word == "off" || word == "0") return false;
+    add_note(notes, line_num, key + ": \"" + value + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
+    return fallback;
 }
+
 bool parse_decimal(const std::string& s, float& out) {
     if (s.empty()) return false;
     std::size_t i = 0;
@@ -154,22 +155,10 @@ bool parse_theme_color(const std::string& text, ThemeColor& out) {
         return false;
     }
     for (std::size_t i = offset; i < text.size(); ++i) {
-        const char c = text[i];
-        const bool is_hex = (c >= '0' && c <= '9') ||
-                            (c >= 'a' && c <= 'f') ||
-                            (c >= 'A' && c <= 'F');
-        if (!is_hex) {
-            return false;
-        }
+        if (hex_digit(text[i]) < 0) return false;
     }
-    auto hex_val = [](char c) -> unsigned int {
-        if (c >= '0' && c <= '9') return static_cast<unsigned int>(c - '0');
-        if (c >= 'a' && c <= 'f') return static_cast<unsigned int>(c - 'a' + 10);
-        if (c >= 'A' && c <= 'F') return static_cast<unsigned int>(c - 'A' + 10);
-        return 0;
-    };
     auto parse_byte = [&](std::size_t idx) -> std::uint8_t {
-        return static_cast<std::uint8_t>((hex_val(text[idx]) << 4) | hex_val(text[idx + 1]));
+        return static_cast<std::uint8_t>((hex_digit(text[idx]) << 4) | hex_digit(text[idx + 1]));
     };
 
     ThemeColor parsed;
@@ -207,19 +196,12 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
         at = 3;
     }
 
+    LineReader lines(std::string_view(text).substr(at));
+    std::string raw_line;
     int line_num = 0;
-    while (at < text.size()) {
+    while (lines.next(raw_line)) {
         ++line_num;
-        std::size_t end = text.find('\n', at);
-        const std::size_t next = (end == std::string::npos) ? text.size() : end + 1;
-        if (end == std::string::npos) end = text.size();
-
-        std::size_t len = end - at;
-        if (len > 0 && text[at + len - 1] == '\r') {
-            --len;
-        }
-        const std::string raw_line = text.substr(at, len);
-        at = next;
+        if (!raw_line.empty() && raw_line.back() == '\r') raw_line.pop_back();
 
         const std::string line = trim(raw_line);
         if (line.empty() || line[0] == '#' || line[0] == ';') {
@@ -316,36 +298,15 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
                     theme.corners = corners_val;
                 }
             } else if (key == "gloss") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.gloss = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.gloss = false;
-                } else {
-                    add_note(notes, line_num, "gloss: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.gloss = parse_boolean(key, val, theme.gloss, notes, line_num);
             } else if (key == "bar") {
                 // Retired: Home's bar always dips under the clock now. Older
                 // themes still say "bar = dip" (or "bump"), so the key is
                 // accepted and ignored rather than reported as unknown.
             } else if (key == "shelf_grain") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.shelf_grain = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.shelf_grain = false;
-                } else {
-                    add_note(notes, line_num, "shelf_grain: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.shelf_grain = parse_boolean(key, val, theme.shelf_grain, notes, line_num);
             } else if (key == "cover_frames") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.cover_frames = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.cover_frames = false;
-                } else {
-                    add_note(notes, line_num, "cover_frames: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.cover_frames = parse_boolean(key, val, theme.cover_frames, notes, line_num);
             } else if (key == "home_menu") {
                 const std::string lower_val = to_lower(val);
                 if (lower_val == "ios6") theme.home_ios6 = true;
@@ -356,15 +317,7 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
             }
         } else if (section == Section::Backdrop) {
             if (key == "stripes") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.stripes = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.stripes = false;
-                } else {
-                    theme.stripes = true;
-                    add_note(notes, line_num, "stripes: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.stripes = parse_boolean(key, val, true, notes, line_num);
             } else if (key == "frames") {
                 int value = 0;
                 if (!parse_int(val, value)) {

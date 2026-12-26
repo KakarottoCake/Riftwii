@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gclan.hpp"
-#include "riftwii/gcrouter.hpp"
 
+#include "riftwii/gcrouter.hpp"
 #include "riftwii/meet.hpp"
 
 namespace riftwii {

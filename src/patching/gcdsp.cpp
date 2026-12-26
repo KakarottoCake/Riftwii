@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: FIX94 and the Nintendont contributors, used with permission <https://github.com/FIX94/Nintendont>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcdsp.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <cstring>
 #include <vector>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/sha1.hpp"
 
 namespace riftwii {

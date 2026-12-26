@@ -3,6 +3,7 @@
 #include "riftwii/channelchecks.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -28,17 +29,12 @@ void append_hex(std::string& text, std::uint64_t value, int digits) {
     for (int i = digits - 1; i >= 0; --i) text += kHex[(value >> (4 * i)) & 0xF];
 }
 
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;  // the file is written in lower case only
-}
-
+// The file is written in lower case only.
 bool parse_hex(std::string_view text, std::uint8_t* out, std::size_t bytes) {
     if (text.size() != bytes * 2) return false;
     for (std::size_t i = 0; i < bytes; ++i) {
-        const int high = hex_digit(text[2 * i]);
-        const int low = hex_digit(text[2 * i + 1]);
+        const int high = lower_hex_digit(text[2 * i]);
+        const int low = lower_hex_digit(text[2 * i + 1]);
         if (high < 0 || low < 0) return false;
         out[i] = static_cast<std::uint8_t>(high << 4 | low);
     }

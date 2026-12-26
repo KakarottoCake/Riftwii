@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/pngdecode.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/zipread.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -177,19 +178,7 @@ bool png_header_plausible(const std::uint8_t* head, std::size_t size, std::uint3
 }
 
 std::uint32_t png_crc32(const std::uint8_t* data, std::size_t size) {
-    static std::uint32_t table[256];
-    static bool ready = false;
-    if (!ready) {
-        for (std::uint32_t n = 0; n < 256; ++n) {
-            std::uint32_t c = n;
-            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[n] = c;
-        }
-        ready = true;
-    }
-    std::uint32_t c = 0xFFFFFFFFu;
-    for (std::size_t i = 0; i < size; ++i) c = table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
+    return zip_crc32_update(0, data, size);
 }
 
 namespace {

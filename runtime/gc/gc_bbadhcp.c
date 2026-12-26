@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "gc_bbadhcp.h"
+
 #include "gc_bbanet.h"
 
 #define GC_DHCP_ETH_BYTES 14u

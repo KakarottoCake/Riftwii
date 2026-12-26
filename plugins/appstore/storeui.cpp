@@ -198,7 +198,7 @@ public:
         store_.StartList();
         bool leave = false;
         while (!leave) {
-            store_.Pump(input_.frame);
+            store_.Pump();
             TakeFinishedInstall();
             frame_.Clear();
             hits_.clear();
@@ -220,7 +220,7 @@ public:
         // page that says so: the plugin may not be unloaded under its job.
         store_.Shutdown();
         while (store_.Busy()) {
-            store_.Pump(input_.frame);  // takes the last job's answer, starts nothing
+            store_.Pump();  // takes the last job's answer, starts nothing
             frame_.Clear();
             frame_.Skin(RWP_SKIN_TITLE_BAND, info_.left, 0, info_.width, kBand);
             Message(tr("Finishing..."));

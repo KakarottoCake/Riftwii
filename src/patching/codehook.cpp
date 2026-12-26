@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: USB Loader GX contributors <https://github.com/wiidev/usbloadergx>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/codehook.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <array>
+
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {

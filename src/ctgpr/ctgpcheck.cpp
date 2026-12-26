@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgpcheck.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <cstring>
+
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 

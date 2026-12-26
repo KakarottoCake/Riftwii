@@ -59,6 +59,8 @@ bool save_matches(const SaveListing& save, const std::string& game_id, SavePlatf
 bool save_select_game(const SaveListing& save, const std::string& game_id, SavePlatform platform,
                       SaveListing& selected);
 bool save_archive_path_ok(const std::string& name, bool directory);
+// Check the entire ZIP, including companions that will not be installed.
+bool save_archive_ok(const std::vector<ZipEntry>& entries);
 
 // After save_archive_path_ok, check the NAND limits for data/<relative filename>.
 // save_wii_zip_relative removes an explicit root (or the default data/).

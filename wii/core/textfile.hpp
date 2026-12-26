@@ -44,6 +44,10 @@ bool WriteWholeFile(const std::string& path, const void* data, std::size_t size)
 // by an earlier cut-off save stays until this save has succeeded.
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size);
 
+// For callers that report which step failed.
+enum class FileResult { Ok, OpenFailed, WriteFailed, RenameFailed };
+FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size);
+
 // ReplaceWholeFile, told whether the caller's contents came from `path.bak`
 // (`path` unreadable or unusable). ReplaceWholeFile would remove that
 // readable .bak before moving the main file aside, so a failed rename could

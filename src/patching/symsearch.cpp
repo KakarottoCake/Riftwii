@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <numeric>
 #include <set>
 
 namespace riftwii {
@@ -205,64 +206,6 @@ std::set<std::uint32_t> call_targets(const std::vector<CodeRange>& text, std::ui
     return targets;
 }
 
-// Whether the instruction may write general register `r`. Errs towards yes:
-// a "yes" only makes the caller give up on that call.
-bool may_write_gpr(std::uint32_t p, unsigned r) {
-    const std::uint32_t op = p >> 26;
-    const unsigned rd = rd_of(p);
-    const unsigned ra = (p >> 16) & 31u;
-    switch (op) {
-        case 7: case 8: case 12: case 13: case 14: case 15:  // mulli, subfic, addic(.), addi, addis
-            return rd == r;
-        case 20: case 21: case 23:                            // rlwimi, rlwinm, rlwnm
-        case 24: case 25: case 26: case 27: case 28: case 29:  // ori, oris, xori, xoris, andi., andis.
-            return ra == r;
-        case 32: case 34: case 40: case 42:  // lwz, lbz, lhz, lha
-            return rd == r;
-        case 33: case 35: case 41: case 43:  // their update forms also write rA
-            return rd == r || ra == r;
-        case 46:  // lmw rD: rD to r31
-            return rd <= r;
-        case 37: case 39: case 45: case 49: case 51: case 53: case 55:  // stores and FP loads with update
-        case 57: case 61:                                               // psq_lu, psq_stu
-            return ra == r;
-        case 4: {
-            // Paired singles: only psq_lux and psq_stux (6-bit extended
-            // opcodes 38 and 39) write a GPR, their rA; the rest write FPRs
-            // or CR.
-            const std::uint32_t xo6 = (p >> 1) & 0x3Fu;
-            return (xo6 == 38 || xo6 == 39) && ra == r;
-        }
-        case 31: {
-            const std::uint32_t xo = (p >> 1) & 0x3FFu;
-            switch (xo) {
-                case 28: case 60: case 444: case 412: case 316: case 476: case 124: case 284:  // and..eqv, or (mr)
-                case 24: case 536: case 792: case 824: case 26: case 922: case 954:  // shifts, cntlzw, exts
-                    return ra == r;
-                case 0: case 32:                                            // cmp, cmpl
-                case 144: case 146: case 210: case 242: case 467:          // mtcrf, mtmsr, mtsr(in), mtspr
-                case 151: case 215: case 407: case 662: case 918: case 150:  // stores
-                case 663: case 727: case 983:                               // FP stores
-                case 535: case 599:                                         // lfsx, lfdx (an FPR)
-                case 54: case 86: case 246: case 278: case 470: case 982: case 1014:  // cache
-                case 598: case 854:                                         // sync, eieio
-                    return false;
-                case 183: case 247: case 439: case 695: case 759:  // stores with update write rA
-                case 567: case 631:  // lfsux, lfdux: rA too (their destination is an FPR)
-                    return ra == r;
-                case 55: case 119: case 311: case 375:  // loads with update write rD and rA
-                    return rd == r || ra == r;
-                case 533: case 597:  // lswx, lswi: from rD on, as many registers as the count
-                    return true;
-                default:
-                    return rd == r;
-            }
-        }
-        default:
-            return false;
-    }
-}
-
 // Any branch: b, bc, bclr and bcctr, linked or not. A call (bl, bctrl,
 // blrl) may change r4, and code reached from a branch may come with
 // another r4, so the scan for r4's value stops at one.
@@ -311,7 +254,7 @@ std::int64_t r4_immediate_before(const std::vector<CodeRange>& text, std::uint32
             if (branch_lands_between(text, start, end, at, call)) return -1;
             return static_cast<std::int16_t>(p & 0xFFFFu);
         }
-        if (is_any_branch(p) || may_write_gpr(p, 4)) return -1;
+        if (is_any_branch(p) || codescan::writes_register(p, 4)) return -1;
     }
     return -1;
 }
@@ -1003,14 +946,11 @@ bool code_with_patches(const std::vector<CodeRange>& text, const std::vector<Cod
     // The game's ranges in address order (a DOL has a few text sections).
     std::vector<std::size_t> order;
     if (!try_resize(order, text.size())) return false;
-    for (std::size_t k = 0; k < order.size(); ++k) {
-        std::size_t at = k;
-        while (at > 0 && text[order[at - 1]].address > text[k].address) {
-            order[at] = order[at - 1];
-            --at;
-        }
-        order[at] = k;
-    }
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right) {
+        if (text[left].address == text[right].address) return left < right;
+        return text[left].address < text[right].address;
+    });
     // Each patch splits at most one game range in two, so the pieces and
     // then the whole view fit in these (their sizes come from a pack).
     std::vector<CodeRange> pieces;
@@ -1163,6 +1103,20 @@ std::set<std::uint32_t> functions_using(const std::vector<CodeRange>& text, cons
     return functions;
 }
 
+bool unique_text_user(const std::vector<CodeRange>& text, const std::vector<std::uint32_t>& targets,
+                      const char* description, std::uint32_t& out, std::string& error) {
+    const std::set<std::uint32_t> functions = functions_using(text, targets);
+    if (functions.size() != 1) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%u functions use %s", static_cast<unsigned>(functions.size()), description);
+        error = buf;
+        return false;
+    }
+    out = *functions.begin();
+    error.clear();
+    return true;
+}
+
 }  // namespace
 
 bool find_unhandled_exception(const std::vector<CodeRange>& text, const std::vector<CodeRange>& data,
@@ -1175,17 +1129,7 @@ bool find_unhandled_exception(const std::vector<CodeRange>& text, const std::vec
         error = "the game has no \"Unhandled Exception\" string";
         return false;
     }
-    const std::set<std::uint32_t> functions = functions_using(text, targets);
-    if (functions.size() != 1) {
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "%u functions use the \"Unhandled Exception\" string",
-                      static_cast<unsigned>(functions.size()));
-        error = buf;
-        return false;
-    }
-    out = *functions.begin();
-    error.clear();
-    return true;
+    return unique_text_user(text, targets, "the \"Unhandled Exception\" string", out, error);
 }
 
 bool find_os_return_to_menu(const std::vector<CodeRange>& text, const std::vector<CodeRange>& data,
@@ -1201,16 +1145,7 @@ bool find_os_return_to_menu(const std::vector<CodeRange>& text, const std::vecto
         error = "the game has no OSReturnToMenu text";
         return false;
     }
-    const std::set<std::uint32_t> functions = functions_using(text, targets);
-    if (functions.size() != 1) {
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "%u functions use OSReturnToMenu's text", static_cast<unsigned>(functions.size()));
-        error = buf;
-        return false;
-    }
-    out = *functions.begin();
-    error.clear();
-    return true;
+    return unique_text_user(text, targets, "OSReturnToMenu's text", out, error);
 }
 
 }  // namespace riftwii
@@ -1380,6 +1315,19 @@ std::uint32_t si_status_type_cache(const std::vector<CodeRange>& text, std::uint
     return cache;
 }
 
+// The functions PADRead calls directly, up to its blr.
+std::set<std::uint32_t> pad_read_callees(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
+    std::set<std::uint32_t> callees;
+    for (std::uint32_t offset = 0; offset < 0x600; offset += 4) {
+        const std::uint32_t call = pad_read + offset;
+        if (!inside(text, call)) return {};
+        const std::uint32_t word = word_at(text, call);
+        if (word == kBlr) return callees;
+        if (is_bl(word)) callees.insert(bl_target(call, word));
+    }
+    return {};
+}
+
 }  // namespace
 
 std::uint32_t find_gc_si_type_cache(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
@@ -1387,20 +1335,14 @@ std::uint32_t find_gc_si_type_cache(const std::vector<CodeRange>& text, std::uin
     std::set<std::uint32_t> caches;
     // Only PADRead's direct callees qualify. Stop at the function's end;
     // an unrelated SDK copy elsewhere must not select a different table.
-    for (std::uint32_t offset = 0; offset < 0x600; offset += 4) {
-        const std::uint32_t call = pad_read + offset;
-        if (!inside(text, call)) return 0;
-        const std::uint32_t word = word_at(text, call);
-        if (word == 0x4E800020u) return caches.size() == 1 ? *caches.begin() : 0;
-        if (!is_bl(word)) continue;
-        const std::uint32_t target = bl_target(call, word);
+    for (const std::uint32_t target : pad_read_callees(text, pad_read)) {
         for (std::uint32_t step = 0; step < 0x40; step += 4) {
             if (!inside(text, target + step) || word_at(text, target + step) == 0x4E800020u) break;
             const std::uint32_t cache = si_status_type_cache(text, target + step);
             if (cache != 0) caches.insert(cache);
         }
     }
-    return 0;
+    return caches.size() == 1 ? *caches.begin() : 0;
 }
 
 namespace {
@@ -1433,19 +1375,6 @@ bool loads_wavebird_type(const std::vector<CodeRange>& text, std::uint32_t fn) {
         if ((word_at(text, fn + step) & 0xFC1FFFFFu) == 0x3C008B10u) return true;
     }
     return false;
-}
-
-// The functions PADRead calls directly, up to its blr.
-std::set<std::uint32_t> pad_read_callees(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
-    std::set<std::uint32_t> callees;
-    for (std::uint32_t offset = 0; offset < 0x600; offset += 4) {
-        const std::uint32_t call = pad_read + offset;
-        if (!inside(text, call)) return {};
-        const std::uint32_t word = word_at(text, call);
-        if (word == kBlr) return callees;
-        if (is_bl(word)) callees.insert(bl_target(call, word));
-    }
-    return {};
 }
 
 }  // namespace
@@ -1694,10 +1623,6 @@ std::int32_t find_gc_pad_enabled_offset(const std::vector<CodeRange>& text, std:
 
 namespace {
 
-// Whether `insn` writes general register `reg` (codescan.cpp, shared with
-// the controller finders).
-bool writes_gpr(std::uint32_t insn, std::uint32_t reg) { return codescan::writes_register(insn, reg); }
-
 // Whether `insn` is an update form whose base is `reg` and that leaves it
 // the address it used (the base plus an offset, as an add does), with no
 // load into it: lwzu..sthu, lfsu..stfdu and their indexed forms.
@@ -1786,7 +1711,7 @@ bool reads_gc_ports(const std::uint8_t* bytes, std::size_t size) {
             const bool keeps = (op == 31 && xo == 266 && rd == reg && (ra == reg || rb == reg)) ||
                                (op == 14 && rd == reg && ra == reg && reg != 0) ||
                                (op == 24 && rd == reg && ra == reg && low == 0) || base_update(insn, reg);
-            if (writes_gpr(insn, reg) && !keeps) break;
+            if (codescan::writes_register(insn, reg) && !keeps) break;
         }
     }
     return false;

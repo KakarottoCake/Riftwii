@@ -6,9 +6,10 @@
 #include <algorithm>
 #include <cstring>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/fst.hpp"
-#include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -34,24 +35,6 @@ std::string normal_path(const std::string& p) {
         i = j + 1;
     }
     return out.empty() ? "/" : out;
-}
-
-void append_utf8(std::string& s, std::uint32_t c) {
-    if (c < 0x80) {
-        s += static_cast<char>(c);
-    } else if (c < 0x800) {
-        s += static_cast<char>(0xC0 | (c >> 6));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    } else if (c < 0x10000) {
-        s += static_cast<char>(0xE0 | (c >> 12));
-        s += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
-        s += static_cast<char>(0xF0 | (c >> 18));
-        s += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-        s += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    }
 }
 
 // Big-endian UTF-16, up to `chars` or a zero.

@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 quatric
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/sdhcdriver.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <cstddef>
+
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {

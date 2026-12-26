@@ -1480,10 +1480,9 @@ static std::string TileDetailsId(const FrontendState& state)
 // cache knows (riftwii/parental.hpp).
 static int RatedAgeFor(const std::string& id, bool channel)
 {
-	std::string system, rating;
 	const std::string key = GameInfoKey(id, channel);
-	if (key.empty() || !riftwii::wii::PeekGameRating(key, system, rating)) return -1;
-	return riftwii::rating_minimum_age(system, rating);
+	const auto* info = key.empty() ? nullptr : riftwii::wii::PeekGameInfo(key);
+	return info ? riftwii::rating_minimum_age(info->rating_system, info->rating) : -1;
 }
 
 // What parental controls (riftwii/parental.hpp) do with the game `id`
@@ -1690,13 +1689,12 @@ static std::vector<std::size_t> HomeFilterCounts(const FrontendState& state)
 // none for an emulator's game, or before GameTDB's database was read.
 static std::vector<std::string> HomeRowGenres(const HomeRow& row)
 {
-	std::vector<std::string> genres;
-	if (row.entry.kind == HomeEntry::Kind::Channel && row.id.size() >= 4)
-		// GameTDB lists channels under their four letters ("WBME"), not the six of the game ID.
-		riftwii::wii::PeekGameGenres(row.id.substr(0, 4), genres);
-	else if (row.entry.kind != HomeEntry::Kind::Emulator && row.entry.kind != HomeEntry::Kind::App && !row.id.empty())
-		riftwii::wii::PeekGameGenres(row.id, genres);
-	return genres;
+	if (row.entry.kind == HomeEntry::Kind::Emulator || row.entry.kind == HomeEntry::Kind::App || row.id.empty())
+		return {};
+	// GameTDB lists channels under their four letters ("WBME"), not the six of the game ID.
+	const bool channel = row.entry.kind == HomeEntry::Kind::Channel;
+	const auto* info = riftwii::wii::PeekGameInfo(channel ? row.id.substr(0, 4) : row.id);
+	return info ? info->genres : std::vector<std::string>();
 }
 
 // The genres of the games the view shows, the most common first: what B
@@ -1803,8 +1801,8 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		// GameTDB lists a channel under its four-letter key ("WBME"), and
 		// the game details keep it there; the player's file still goes by
 		// the whole ID.
-		std::string databaseCase;
-		riftwii::wii::PeekCaseColour(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel), databaseCase);
+		const auto* details = riftwii::wii::PeekGameInfo(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel));
+		const std::string databaseCase = details ? details->case_colour : "";
 		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), databaseCase, caseRgb);
 		item.caseColour = {caseRgb[0], caseRgb[1], caseRgb[2], 255};
 		items.push_back(std::move(item));
@@ -15790,8 +15788,8 @@ static std::string PageCoverName(const FrontendState& state) {
 // shelf): from GameTDB's details, or the player's own pick.
 static GXColor PageCaseColour(const FrontendState& state) {
 	std::uint8_t rgb[3];
-	std::string databaseCase;
-	riftwii::wii::PeekCaseColour(GameInfoKey(state.game_id, state.use_channel), databaseCase);
+	const auto* details = riftwii::wii::PeekGameInfo(GameInfoKey(state.game_id, state.use_channel));
+	const std::string databaseCase = details ? details->case_colour : "";
 	riftwii::resolve_case_colour(state.game_id, SelectedGcGame(state) != nullptr, riftwii::wii::PlayerCaseColours(),
 				     databaseCase, rgb);
 	return {rgb[0], rgb[1], rgb[2], 255};

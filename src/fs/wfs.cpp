@@ -2,13 +2,13 @@
 // SPDX-FileCopyrightText: 2017 koolkdev (the WFS layout, learned from wfslib)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wfs.hpp"
-#include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cstring>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wiicrypt.hpp"
 #include "riftwii/byteorder.hpp"
 

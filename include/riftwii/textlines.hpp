@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,21 +15,37 @@
 // the streams' rules exactly, so the parsers behave as they did.
 namespace riftwii {
 
-inline int ascii_hex_digit(unsigned char digit) {
-    if (digit >= '0' && digit <= '9') return digit - '0';
-    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
-    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
-    return -1;
-}
-
 inline char ascii_lower(char letter) {
     return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
 }
 
-// FAT, NTFS and WFS compare paths without regard to ASCII letter case.
+// FAT, NTFS and WFS names compare without regard to ASCII case, including
+// bytes after an embedded zero in a name supplied by a pack.
 inline std::string path_fold_case(std::string path) {
     for (char& letter : path) letter = ascii_lower(letter);
     return path;
+}
+
+inline bool same_path_name(const std::string& left, const std::string& right) {
+    if (left.size() != right.size()) return false;
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        if (ascii_lower(left[index]) != ascii_lower(right[index])) return false;
+    }
+    return true;
+}
+
+// Only decimal digits. The file format decides the length and whether leading zeros are allowed.
+inline bool decimal_value(std::string_view text, std::uint64_t max, std::uint64_t& out) {
+    if (text.empty()) return false;
+    std::uint64_t value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return false;
+        const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
+        if (digit > max || value > (max - digit) / 10) return false;
+        value = value * 10 + digit;
+    }
+    out = value;
+    return true;
 }
 
 // std::getline over a string: each call gives the text up to the next
@@ -95,10 +112,29 @@ private:
     bool failed_ = false;
 };
 
-// Whether `c` is white space to operator>> in the "C" locale.
-bool is_stream_space(char c);
+inline std::string hex_bytes(const std::uint8_t* data, std::size_t size) {
+    static const char kDigits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(size * 2);
+    for (std::size_t i = 0; i < size; ++i) {
+        out += kDigits[data[i] >> 4];
+        out += kDigits[data[i] & 15];
+    }
+    return out;
+}
 
-// The "C" locale's white space, as std::isspace and is_stream_space see it.
+inline int lower_hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+inline int hex_digit(char digit) {
+    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    return lower_hex_digit(digit);
+}
+
+// White space in the C locale.
 inline constexpr std::string_view kTextSpace = " \t\n\v\f\r";
 
 // `text` without any of `chars` at either end. Each file format says which
@@ -110,6 +146,44 @@ inline std::string trim_text(std::string_view text, std::string_view chars = kTe
     if (first == std::string_view::npos) return std::string();
     const std::size_t last = text.find_last_not_of(chars);
     return std::string(text.substr(first, last - first + 1));
+}
+
+// The caller checks for surrogate halves and values above U+10FFFF.
+inline void append_utf8(std::string& out, std::uint32_t code) {
+    if (code < 0x80) {
+        out += static_cast<char>(code);
+    } else if (code < 0x800) {
+        out += static_cast<char>(0xC0 | (code >> 6));
+        out += static_cast<char>(0x80 | (code & 0x3F));
+    } else if (code < 0x10000) {
+        out += static_cast<char>(0xE0 | (code >> 12));
+        out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (code & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (code >> 18));
+        out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (code & 0x3F));
+    }
+}
+
+// The length of `text` cut to at most `limit` bytes without splitting a
+// UTF-8 character (a continuation byte is never the first one kept out).
+inline std::size_t utf8_cut(const std::string& text, std::size_t limit) {
+    if (text.size() <= limit) return text.size();
+    std::size_t at = limit;
+    while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;
+    return at;
+}
+
+// Tabs and line breaks divide fields in the title indexes, so keep them as spaces.
+inline std::string single_line_title(std::string text, std::size_t limit) {
+    for (char& byte : text) {
+        if (static_cast<unsigned char>(byte) < 32) byte = ' ';
+    }
+    text = trim_text(text, " ");
+    text.resize(utf8_cut(text, limit));
+    return text;
 }
 
 }  // namespace riftwii

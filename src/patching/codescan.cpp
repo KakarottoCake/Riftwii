@@ -14,7 +14,7 @@ namespace codescan {
 // compares, traps, cache, sync and move-to ones write no general register
 // (beyond an update form's base); the rest (arithmetic, indexed integer
 // loads, mfspr and the like) write rD.
-// One reading for every finder (symsearch.cpp's writes_gpr calls it):
+// One reading for every finder (including the controller hooks):
 // the floating-point update forms write their base, and lfsx..stfdx write
 // no general register (JackW6809 on #651).
 std::uint32_t written_registers(std::uint32_t insn) {
@@ -32,6 +32,10 @@ std::uint32_t written_registers(std::uint32_t insn) {
         case 49: case 51: case 53: case 55:           // lfsu, lfdu, stfsu, stfdu
         case 57: case 61:                             // psq_lu, psq_stu
             return a;
+        case 4: {  // of the other paired singles, only psq_lux and psq_stux write one: their base
+            const std::uint32_t extended = (insn >> 1) & 0x3Fu;
+            return extended == 38 || extended == 39 ? a : 0;
+        }
         case 31: break;
         default: return 0;
     }

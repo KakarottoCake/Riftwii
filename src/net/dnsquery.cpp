@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/dnsquery.hpp"
-#include "riftwii/textlines.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
+
+#include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {

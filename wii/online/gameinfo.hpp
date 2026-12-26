@@ -47,19 +47,9 @@ GameInfoResult LookUpTypedGameInfo(const std::string& id, GameInfo& out, std::st
 // facts. Reads nothing but the cache file (once a session), never the
 // database.
 bool PeekGameInfo(const std::string& id, GameInfo& out);
-// Only `id`'s genres, from the cache as PeekGameInfo reads it: Home asks
-// for every game it lists when the player picks a genre. False when the
-// cache has no details for it.
-bool PeekGameGenres(const std::string& id, std::vector<std::string>& out);
-// Only `id`'s rating system and value, from the cache as PeekGameInfo reads
-// it, without copying the rest of its details. False when the cache has
-// none for it.
-bool PeekGameRating(const std::string& id, std::string& system, std::string& rating);
+// For immediate use only: a database read or language change replaces the cache.
+const GameInfo* PeekGameInfo(const std::string& id);
 
-// The colour GameTDB's database gives the game's case (GameInfo::case_colour,
-// "rrggbb", empty for the usual case), from the cache as PeekGameInfo reads
-// it. False when the database was not read for the game yet.
-bool PeekCaseColour(const std::string& id, std::string& rrggbb);
 // What the cache says that changes how Home draws a game, by game: its case
 // colour, and whether it is custom (the MODS badge, the Mods view). Compared
 // before and after something that may read the database (Home's network

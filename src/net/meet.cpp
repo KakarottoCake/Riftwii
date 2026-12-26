@@ -5,9 +5,10 @@
 // RiftWii/riftwii-meet; tests/meet_tests.cpp checks it against bytes made
 // by that repository's own encoder.
 #include "riftwii/meet.hpp"
-#include "riftwii/gcrouter.hpp"
 
 #include <cstring>
+
+#include "riftwii/gcrouter.hpp"
 
 namespace riftwii::meet {
 namespace {

@@ -4,6 +4,7 @@
 
 #include "riftwii/disc.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagevolume.hpp"
 #include "riftwii/langfile.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/byteorder.hpp"
@@ -338,17 +339,6 @@ bool UsbContainerSource::read(std::uint64_t offset, std::uint8_t* destination, s
     return true;
 }
 
-namespace {
-unsigned char lower_ascii(unsigned char c) { return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + 32) : c; }
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (lower_ascii(static_cast<unsigned char>(a[i])) != lower_ascii(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-}  // namespace
-
 bool collect_split_pieces(const std::string& dir, const std::string& primary_leaf,
                           const std::vector<std::string>& siblings, UsbImageFormat format,
                           std::vector<std::string>& out_paths, std::string& error) {
@@ -366,13 +356,13 @@ bool collect_split_pieces(const std::string& dir, const std::string& primary_lea
         const std::string want = stem + ".wbf" + std::to_string(n);
         bool present = false;
         for (const std::string& s : siblings) {
-            if (same_name(s, want)) { present = true; break; }
+            if (same_path_name(s, want)) { present = true; break; }
         }
         if (!present) {
             for (unsigned later = n + 1; later < 1000; ++later) {
                 const std::string later_want = stem + ".wbf" + std::to_string(later);
                 for (const std::string& s : siblings) {
-                    if (same_name(s, later_want)) {
+                    if (same_path_name(s, later_want)) {
                         error = "WBFS split image is missing " + want;
                         return false;
                     }
@@ -397,16 +387,23 @@ CiosReadiness cios_readiness(const CiosSlotState* slots, std::size_t count) {
     return CiosReadiness::Missing;
 }
 
-bool is_ciso_image_name(const std::string& name) {
-    static const char kExtension[] = ".ciso";
-    const std::size_t extension_length = sizeof(kExtension) - 1;
-    if (name.empty() || name[0] == '.' || name.size() <= extension_length) return false;
-    const std::size_t start = name.size() - extension_length;
-    for (std::size_t i = 0; i < extension_length; ++i) {
-        const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(name[start + i])));
-        if (lower != kExtension[i]) return false;
+namespace {
+
+// `name` ends in `extension` (lower case, with its dot), in any case.
+bool has_extension(const std::string& name, const char* extension) {
+    const std::size_t length = std::strlen(extension);
+    if (name.size() <= length) return false;
+    for (std::size_t i = 0; i < length; ++i) {
+        const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(name[name.size() - length + i])));
+        if (lower != extension[i]) return false;
     }
     return true;
+}
+
+}  // namespace
+
+bool is_ciso_image_name(const std::string& name) {
+    return !name.empty() && name[0] != '.' && has_extension(name, ".ciso");
 }
 
 bool scan_reaches_path(const std::string& folder, const std::string& path, bool nested) {
@@ -445,21 +442,6 @@ void CisoFinds::merge(const CisoFinds& other) {
     // Finds past the other's kSeenKept: counted, without names to compare.
     if (other.total > other.seen.size()) total += other.total - other.seen.size();
 }
-
-namespace {
-
-// `name` ends in `extension` (lower case, with its dot), in any case.
-bool has_extension(const std::string& name, const char* extension) {
-    const std::size_t length = std::strlen(extension);
-    if (name.size() <= length) return false;
-    for (std::size_t i = 0; i < length; ++i) {
-        const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(name[name.size() - length + i])));
-        if (lower != extension[i]) return false;
-    }
-    return true;
-}
-
-}  // namespace
 
 bool catalog_image_format(const std::string& name, UsbImageFormat folder, UsbImageFormat& out) {
     if (name.empty() || name[0] == '.' || name.find_first_of("/\\:") != std::string::npos) return false;
@@ -780,13 +762,19 @@ bool replace_d2x_sector(D2xFragmentList& list, std::uint32_t logical, std::uint3
     return true;
 }
 
-bool build_usb_fragments(const UsbImage& image, D2xFragmentList& out, std::string& error) {
-    std::vector<D2xFragment> raw, checked; std::uint64_t sectors = 0;
-    if (!build_map(image, raw, sectors, error) || !validate_fragments(raw, sectors, checked, error)) return false;
+static bool finish_fragments(const std::vector<D2xFragment>& raw, std::uint64_t sectors,
+                             D2xFragmentList& out, std::string& error) {
+    if (!validate_fragments(raw, sectors, out.entries, error)) return false;
     out.size = static_cast<std::uint32_t>(sectors);
-    out.entries = std::move(checked);
     error.clear();
     return true;
+}
+
+bool build_usb_fragments(const UsbImage& image, D2xFragmentList& out, std::string& error) {
+    std::vector<D2xFragment> raw;
+    std::uint64_t sectors = 0;
+    if (!build_map(image, raw, sectors, error)) return false;
+    return finish_fragments(raw, sectors, out, error);
 }
 
 bool build_raw_disc_fragments(std::uint64_t disc_end, std::uint32_t sector_bytes, D2xFragmentList& out,
@@ -801,12 +789,8 @@ bool build_raw_disc_fragments(std::uint64_t disc_end, std::uint32_t sector_bytes
     }
     const std::uint64_t size = (disc_end > kSingleLayerBytes ? kWiiDiscBytes : kSingleLayerBytes) / sector_bytes;
     const std::uint64_t count = std::min<std::uint64_t>((disc_end + sector_bytes - 1) / sector_bytes, size);
-    std::vector<D2xFragment> raw{D2xFragment{0, 0, static_cast<std::uint32_t>(count)}}, checked;
-    if (!validate_fragments(raw, size, checked, error)) return false;
-    out.size = static_cast<std::uint32_t>(size);
-    out.entries = std::move(checked);
-    error.clear();
-    return true;
+    std::vector<D2xFragment> raw{D2xFragment{0, 0, static_cast<std::uint32_t>(count)}};
+    return finish_fragments(raw, size, out, error);
 }
 
 bool disc_data_end(const ByteSource& disc, std::uint64_t& end, std::string& error) {
@@ -837,7 +821,7 @@ bool build_sparse_fragments(const UsbImage& file, const std::vector<DiscRange>& 
     std::sort(ordered.begin(), ordered.end(), [](const DiscRange& a, const DiscRange& b) {
         return a.disc_offset < b.disc_offset;
     });
-    std::vector<D2xFragment> raw, checked;
+    std::vector<D2xFragment> raw;
     for (const DiscRange& r : ordered) {
         if ((r.disc_offset | r.file_offset | r.length) % kUsbSectorBytes != 0 || r.length == 0) {
             error = "sparse disc ranges must be nonempty and 512-byte aligned";
@@ -852,11 +836,7 @@ bool build_sparse_fragments(const UsbImage& file, const std::vector<DiscRange>& 
             return false;
         }
     }
-    if (!validate_fragments(raw, sectors, checked, error)) return false;
-    out.size = static_cast<std::uint32_t>(sectors);
-    out.entries = std::move(checked);
-    error.clear();
-    return true;
+    return finish_fragments(raw, sectors, out, error);
 }
 
 bool UsbDiscSource::open(const UsbImage& image, std::unique_ptr<UsbDiscSource>& out, std::string& error) {

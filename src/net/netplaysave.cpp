@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netplaysave.hpp"
-#include "riftwii/textlines.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <utility>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/netplaypacks.hpp"
+#include "riftwii/textlines.hpp"
 
 // Kept small, like the pack check: the menu's program sits under the
 // 16 MiB line with little room to spare (wii/core/mem1tail.ld). A bundle

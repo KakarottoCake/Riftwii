@@ -121,12 +121,15 @@ bool gc_card_export(const std::vector<std::uint8_t>& card, unsigned slot, std::v
 bool gc_card_export(const std::uint8_t* card, std::size_t card_bytes, unsigned slot, std::vector<std::uint8_t>& gci,
                     std::string& error);
 
+// Batch imports skip duplicates and stop at the first full card.
+enum class GcImportFailure { Unusable, Duplicate, Full };
+
 // Adds a .gci's save to the card. Refused when the same game code, maker
 // and file name are already there, or blocks or directory slots run out.
 // The save's blocks are taken after the BAT's last allocated block, as
 // the SDK takes them; `slot_out`, when given, gets its directory slot.
 bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint8_t>& gci, std::string& error,
-                    unsigned* slot_out = nullptr);
+                    unsigned* slot_out = nullptr, GcImportFailure* failure = nullptr);
 
 // The save's first icon frame as 32x32 RGBA8 (4096 bytes, rows top
 // down). False when the save has no icon or its icon does not fit in it.

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "portmap.hpp"
-#include "riftwii/meet.hpp"
 
 #include <cstring>
 #include <fcntl.h>
@@ -13,6 +12,7 @@
 #include "netsock.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/http.hpp"
+#include "riftwii/meet.hpp"
 
 namespace riftwii::wii {
 namespace {

@@ -42,6 +42,8 @@ struct SaveBackup {
 std::vector<SaveBackup> save_backups(const std::vector<std::string>& names);
 // "2026-12-19 07:52" for the page, from a stamp.
 std::string save_backup_date(const std::string& stamp);
+// A save folder's YYYYMMDD-HHMMSS stamp, with digits only on each side.
+bool save_timestamp_ok(const std::string& stamp);
 // The first unused backup folder for a save made at `timestamp` (as
 // save_install_wii_zip names them), or empty when 999 are taken or the
 // timestamp isn't YYYYMMDD-HHMMSS.

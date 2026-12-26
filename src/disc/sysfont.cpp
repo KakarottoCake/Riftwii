@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/sysfont.hpp"
+#include "riftwii/bnr.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cstring>
-
-#include "riftwii/bnr.hpp"
-#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 

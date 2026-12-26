@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgpjournal.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -9,6 +8,7 @@
 #include <cstring>
 #include <sys/stat.h>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 #if defined(__unix__) || defined(__APPLE__) || defined(__PPC__)

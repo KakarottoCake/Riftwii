@@ -14,41 +14,8 @@ namespace {
 
 static_assert(kGcExiHooks == GC_EXI_HOOKS, "The EXI finder must match the runtime's hook table.");
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& range : text_) {
-            for (std::uint32_t offset = 0; offset + 4 <= range.size; offset += 4) {
-                const std::uint32_t address = range.address + offset;
-                f(address, at(address));
-            }
-        }
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
-
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if ((w & 0xFC000003) != 0x48000001) return 0;
-    std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (d & 0x02000000) d -= 0x04000000;
-    return at + d;
-}
+using codescan::Words;
+using codescan::bl_target;
 
 // Where any relative branch goes, linked or not, conditional or not (b, bl,
 // bc, bcl): a tail call reaches a function as surely as a call does. 0 for

@@ -98,16 +98,6 @@ void logical_partitions(const BlockReader& reader, std::uint64_t extended, std::
     }
 }
 
-int ascii_lower(int c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
-
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (ascii_lower(static_cast<unsigned char>(a[i])) != ascii_lower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-
 // How well a volume's top folder matches `wanted`: the first name counts
 // most. Leading slashes and anything past the first folder are ignored.
 std::size_t score_volume(const ImageVolume& volume, const std::vector<std::string>& wanted) {
@@ -121,7 +111,7 @@ std::size_t score_volume(const ImageVolume& volume, const std::vector<std::strin
         name = name.substr(0, name.find('/'));
         if (name.empty()) continue;
         for (const VolumeEntry& entry : top) {
-            if (entry.is_directory && same_name(entry.name, name)) {
+            if (entry.is_directory && same_path_name(entry.name, name)) {
                 score += wanted.size() - i;
                 break;
             }

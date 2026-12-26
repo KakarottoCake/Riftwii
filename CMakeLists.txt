@@ -316,7 +316,7 @@ if(BUILD_TESTING)
             PASS_REGULAR_EXPRESSION "Art conversion handles every refused buffer")
     endif()
     # The production GameTDB caller and its disk cache, with no network or UI.
-    add_executable(gameinfo_tests tests/gameinfo_tests.cpp wii/online/gameinfo.cpp)
+    add_executable(gameinfo_tests tests/gameinfo_tests.cpp wii/online/gameinfo.cpp wii/core/textfile.cpp)
     target_include_directories(gameinfo_tests PRIVATE wii/online wii/core)
     target_link_libraries(gameinfo_tests PRIVATE riftwii ZLIB::ZLIB)
     target_compile_options(gameinfo_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)

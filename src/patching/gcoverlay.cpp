@@ -6,6 +6,7 @@
 
 #include "riftwii/fst.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/imagevolume.hpp"
 #include "rtable.h"
 
 namespace riftwii {
@@ -14,12 +15,6 @@ namespace {
 
 constexpr std::uint64_t kAlign = 0x8000;  // window slots start on a 32 KiB boundary, like the disc's own files
 
-void poke32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = std::uint8_t(v >> 24);
-    p[1] = std::uint8_t(v >> 16);
-    p[2] = std::uint8_t(v >> 8);
-    p[3] = std::uint8_t(v);
-}
 std::uint64_t round_up(std::uint64_t v, std::uint64_t a) { return (v + a - 1) / a * a; }
 
 std::uint64_t pieces_size(const std::vector<GcPiece>& pieces) {
@@ -135,9 +130,9 @@ bool plan_gc_overlay(const std::vector<std::uint8_t>& boot, const std::vector<st
     // The header points at the new FST. Its maximum size is what the
     // apploader reserves (the largest of a game's discs), so it only grows.
     plan.header.assign(boot.begin() + 0x420, boot.begin() + 0x440);
-    poke32(plan.header.data() + 4, std::uint32_t(plan.fst_offset));
-    poke32(plan.header.data() + 8, std::uint32_t(plan.fst.size()));
-    if (be32(plan.header.data() + 12) < plan.fst.size()) poke32(plan.header.data() + 12, std::uint32_t(plan.fst.size()));
+    put_be32(plan.header.data() + 4, std::uint32_t(plan.fst_offset));
+    put_be32(plan.header.data() + 8, std::uint32_t(plan.fst.size()));
+    if (be32(plan.header.data() + 12) < plan.fst.size()) put_be32(plan.header.data() + 12, std::uint32_t(plan.fst.size()));
 
     out = std::move(plan);
     error.clear();
@@ -258,15 +253,6 @@ bool gc_disc_runs_rvz(std::uint64_t image_size, const GcOverlayPlan* plan, std::
 
 namespace {
 
-bool same_disc_path(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-        if (lower(a[i]) != lower(b[i])) return false;
-    }
-    return true;
-}
-
 // The disc file at `path` (the SDK's paths are case-insensitive), or
 // Fst::npos for none or a folder.
 std::uint32_t find_disc_file(const Fst& fst, const std::string& path) {
@@ -282,7 +268,7 @@ void apply_gc_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, std:
                      std::vector<std::string>& notes) {
     const auto file_named = [&files](const std::string& path) -> GcFile* {
         for (GcFile& f : files) {
-            if (same_disc_path(f.disc_path, path)) return &f;
+            if (same_path_name(f.disc_path, path)) return &f;
         }
         return nullptr;
     };

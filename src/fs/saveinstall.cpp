@@ -6,13 +6,14 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/emunand.hpp"
+#include "riftwii/imagevolume.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netsavekeep.hpp"
 
 namespace riftwii {
 namespace {
@@ -31,14 +32,6 @@ bool mkdirs(const std::string& path) {
         if (mkdir(parent.c_str(), 0777) != 0 && errno != EEXIST) return false;
     }
     return mkdir(path.c_str(), 0777) == 0 || errno == EEXIST;
-}
-
-bool timestamp_ok(const std::string& timestamp) {
-    if (timestamp.size() != 15 || timestamp[8] != '-') return false;
-    for (std::size_t i = 0; i < timestamp.size(); ++i) {
-        if (i != 8 && (timestamp[i] < '0' || timestamp[i] > '9')) return false;
-    }
-    return true;
 }
 
 // Only paths from the validated plan are removed, in reverse depth order.
@@ -75,42 +68,24 @@ bool save_read_gci(const SaveListing& save, const ZipReadAt& read, ZipInflateStr
     }
     std::vector<ZipEntry> entries;
     if (!zip_read_directory_at(read, save.size, entries, error, kSaveMaxFiles * 2)) return false;
-    std::set<std::string> names, regular;
     std::size_t chosen = entries.size();
     unsigned gci_count = 0;
-    std::uint64_t total = 0;
     const auto bad = [&] {
         gci.clear();
         error = "the save ZIP has unsafe paths, conflicting files or more than one GCI";
         return false;
     };
+    if (!save_archive_ok(entries)) return bad();
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const ZipEntry& entry = entries[i];
-        if (!save_archive_path_ok(entry.name, entry.directory)) return bad();
-        std::string folded = entry.name;
-        if (entry.directory) folded.pop_back();
-        for (char& c : folded) {
-            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        }
-        if (!names.insert(folded).second) return bad();
         if (entry.directory) continue;
-        regular.insert(folded);
-        total += entry.unpacked_size;
-        if (total > kSaveMaxUnpackedBytes || regular.size() > kSaveMaxFiles) return bad();
+        const std::string folded = path_fold_case(entry.name);
         if (folded.size() >= 4 && folded.compare(folded.size() - 4, 4, ".gci") == 0) ++gci_count;
         if (entry.name == save.member) chosen = i;
     }
-    for (const std::string& name : names) {
-        for (std::size_t slash = name.find('/'); slash != std::string::npos; slash = name.find('/', slash + 1)) {
-            if (regular.count(name.substr(0, slash))) return bad();
-        }
-    }
     if (gci_count != 1 || chosen == entries.size()) return bad();
     const ZipEntry& entry = entries[chosen];
-    std::string member = save.member;
-    for (char& c : member) {
-        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-    }
+    const std::string member = path_fold_case(save.member);
     if (member.size() < 4 || member.compare(member.size() - 4, 4, ".gci") != 0 ||
         entry.unpacked_size < 64 + 8192 || entry.unpacked_size > 64 + 2043u * 8192 ||
         (entry.unpacked_size - 64) % 8192 != 0) return bad();
@@ -229,7 +204,7 @@ bool save_install_wii_zip(const SaveListing& save, const std::string& root, cons
     std::string checked;
     const bool usb_mount = root.compare(0, 8, "rwnand:/") == 0;
     const std::string configured = usb_mount ? "usb:/" + root.substr(8) : root;
-    if (!emunand_root(configured, checked) || !timestamp_ok(timestamp) ||
+    if (!emunand_root(configured, checked) || !save_timestamp_ok(timestamp) ||
         !save_listing_ok(save) || save.format != SaveFormat::WiiZip) {
         error = "the download has no safe emulated NAND destination";
         return false;
@@ -261,12 +236,7 @@ bool save_install_wii_zip(const SaveListing& save, const std::string& root, cons
         error = "this game already has a save; replacement needs confirmation";
         return false;
     }
-    std::string destination;
-    for (unsigned serial = 1; serial <= 999; ++serial) {
-        destination = title + "/data.before-" + timestamp + "-" + std::to_string(serial);
-        if (!exists(destination)) break;
-        destination.clear();
-    }
+    const std::string destination = save_backup_path(title, timestamp, exists);
     if (destination.empty() || !mkdirs(title) || mkdir(stage.c_str(), 0777) != 0) {
         error = "the save's staging folder or backup name could not be made";
         return false;

@@ -405,14 +405,17 @@ std::string LaunchModel::pack_save_owner() const {
 }
 
 namespace {
+bool enabled_for_disc(const LaunchPackage& pack) {
+    return pack.valid && pack.for_disc && pack.enabled && !pack.code_build();
+}
+
 // An enabled pack for this disc that applies: something of it chosen, or
 // no options at all (it applies as a whole). Code builds don't count.
 bool pack_applies(const LaunchPackage& p) {
-    if (!p.valid || !p.for_disc || !p.enabled || p.code_build()) return false;
-    bool chosen = p.package.options.empty();
-    for (const Option& o : p.package.options)
-        if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
-    return chosen;
+    if (!enabled_for_disc(p)) return false;
+    for (const Option& option : p.package.options)
+        if (option.selected != 0 && option.selected <= option.choices.size()) return true;
+    return p.package.options.empty();
 }
 }  // namespace
 
@@ -499,12 +502,8 @@ std::string LaunchModel::effective_gc_controllers() const {
 }
 
 bool LaunchModel::packs_patch_game() const {
-    for (const LaunchPackage& p : packages) {
-        if (!p.enabled || !p.valid || !p.for_disc || p.code_build()) continue;
-        if (p.package.options.empty()) return true;
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) return true;
-    }
+    for (const LaunchPackage& p : packages)
+        if (pack_applies(p)) return true;
     return false;
 }
 
@@ -545,12 +544,7 @@ std::vector<std::size_t> LaunchModel::packs_with_nothing_picked() const {
     std::vector<std::size_t> out;
     for (std::size_t i = 0; i < packages.size(); ++i) {
         const LaunchPackage& p = packages[i];
-        // A pack with no options applies as a whole: nothing to pick.
-        if (!p.enabled || !p.valid || !p.for_disc || p.code_build() || p.package.options.empty()) continue;
-        bool picked = false;
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) picked = true;
-        if (!picked) out.push_back(i);
+        if (enabled_for_disc(p) && !pack_applies(p)) out.push_back(i);
     }
     return out;
 }

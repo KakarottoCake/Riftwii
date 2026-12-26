@@ -17,17 +17,17 @@ bool game_id_ok(const std::string& id) {
     return true;
 }
 
-bool stamp_ok(const std::string& stamp) {
-    if (stamp.size() != 15 || stamp[8] != '-') return false;
-    for (std::size_t i = 0; i < stamp.size(); ++i)
-        if (i != 8 && !std::isdigit(static_cast<unsigned char>(stamp[i]))) return false;
-    return true;
-}
-
 constexpr char kBackupPrefix[] = "data.before-";
 constexpr std::size_t kBackupPrefixSize = sizeof(kBackupPrefix) - 1;
 
 }  // namespace
+
+bool save_timestamp_ok(const std::string& stamp) {
+    if (stamp.size() != 15 || stamp[8] != '-') return false;
+    for (std::size_t i = 0; i < stamp.size(); ++i)
+        if (i != 8 && (stamp[i] < '0' || stamp[i] > '9')) return false;
+    return true;
+}
 
 std::string netplay_ask_path(const std::string& game_id) {
     if (!game_id_ok(game_id)) return std::string();
@@ -80,7 +80,7 @@ std::vector<SaveBackup> save_backups(const std::vector<std::string>& names) {
         if (rest.size() < 17 || rest.size() > 19 || rest[15] != '-') continue;
         const std::string stamp = rest.substr(0, 15);
         const std::string serial = rest.substr(16);
-        if (!stamp_ok(stamp) || serial.empty() || serial[0] == '0') continue;
+        if (!save_timestamp_ok(stamp) || serial.empty() || serial[0] == '0') continue;
         bool digits = true;
         for (const char c : serial) digits = digits && std::isdigit(static_cast<unsigned char>(c));
         if (!digits) continue;
@@ -94,14 +94,14 @@ std::vector<SaveBackup> save_backups(const std::vector<std::string>& names) {
 }
 
 std::string save_backup_date(const std::string& stamp) {
-    if (!stamp_ok(stamp)) return stamp;
+    if (!save_timestamp_ok(stamp)) return stamp;
     return stamp.substr(0, 4) + "-" + stamp.substr(4, 2) + "-" + stamp.substr(6, 2) + " " + stamp.substr(9, 2) + ":" +
            stamp.substr(11, 2);
 }
 
 std::string save_backup_path(const std::string& title_dir, const std::string& timestamp,
                              const std::function<bool(const std::string&)>& exists) {
-    if (!stamp_ok(timestamp) || !exists) return std::string();
+    if (!save_timestamp_ok(timestamp) || !exists) return std::string();
     for (unsigned serial = 1; serial <= 999; ++serial) {
         const std::string path = title_dir + "/" + kBackupPrefix + timestamp + "-" + std::to_string(serial);
         if (!exists(path)) return path;

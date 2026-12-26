@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/emulatorbanner.hpp"
-#include "riftwii/picturepick.hpp"
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/coverart.hpp"
+#include "riftwii/picturepick.hpp"
 
 #include <cmath>
 #include <iostream>

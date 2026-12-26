@@ -4,6 +4,7 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/usbgame.hpp"
 
 #include <algorithm>
@@ -63,15 +64,7 @@ bool valid_cached_image(const CachedImage& entry) {
 bool parse_number(const std::string& text, std::uint64_t max, std::uint64_t& out) {
     if (text.empty() || text.size() > 20) return false;
     if (text.size() > 1 && text[0] == '0') return false;
-    std::uint64_t value = 0;
-    for (const char c : text) {
-        if (c < '0' || c > '9') return false;
-        const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
-        if (value > (max - digit) / 10) return false;
-        value = value * 10 + digit;
-    }
-    out = value;
-    return true;
+    return decimal_value(text, max, out);
 }
 
 std::size_t digits(std::uint64_t value) {

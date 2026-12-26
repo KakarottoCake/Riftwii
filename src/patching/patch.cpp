@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/patch.hpp"
-#include "riftwii/textlines.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/textlines.hpp"
 #include <pugixml.hpp>
 #include <algorithm>
 #include <cctype>
@@ -93,7 +93,7 @@ bool ParseU64(const std::string& s, std::uint64_t& out) {
         if (s.size() > 18) return false;
         std::uint64_t v = 0;
         for (std::size_t i = 2; i < s.size(); ++i) {
-            const int digit = ascii_hex_digit(s[i]);
+            const int digit = hex_digit(s[i]);
             if (digit < 0) return false;
             if (v > (std::numeric_limits<std::uint64_t>::max() - digit) / 16) return false;
             v = v * 16 + digit;
@@ -138,7 +138,7 @@ bool ParseHex(const std::string& s, std::vector<std::uint8_t>& out, bool& odd) {
     if (s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) start = 2;
     const std::size_t digits = s.size() - start;
     odd = (digits % 2) != 0;
-    if (odd && ascii_hex_digit(s.back()) < 0) return false;
+    if (odd && hex_digit(s.back()) < 0) return false;
     if (digits < 2) return false;
     const std::size_t end = s.size() - (odd ? 1 : 0);
     std::vector<std::uint8_t> bytes;
@@ -148,7 +148,7 @@ bool ParseHex(const std::string& s, std::vector<std::uint8_t>& out, bool& odd) {
     for (std::size_t i = start; i < end; i += 2) {
         unsigned v = 0;
         for (std::size_t k = 0; k < 2; ++k) {
-            const int digit = ascii_hex_digit(s[i + k]);
+            const int digit = hex_digit(s[i + k]);
             if (digit < 0) return false;
             v = v * 16 + digit;
         }

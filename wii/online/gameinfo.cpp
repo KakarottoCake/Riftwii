@@ -16,6 +16,7 @@
 #include "log.hpp"
 #include "netsock.hpp"
 #include "online.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/saveinflate.hpp"
 #include "riftwii/textlines.hpp"
@@ -138,6 +139,12 @@ void LoadCache(const std::string& lang) {
     g_cache.written = has_case_colours ? st.st_mtime : 0;
 }
 
+bool ReplaceListFile(const std::string& path, const std::string& text) {
+    if (ReplaceWholeFile(path, text.data(), text.size())) return true;
+    std::remove((path + ".part").c_str());
+    return false;
+}
+
 bool SaveCache() {
     std::string text = serialize_game_infos(g_cache.games);
     if (!g_cache.not_listed.empty()) {
@@ -146,49 +153,8 @@ bool SaveCache() {
         text += "\n";
     }
     const std::string path = CachePath(g_cache.lang);
-    const std::string temp = path + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    std::fclose(f);
-    std::remove(path.c_str());
-    if (!ok || std::rename(temp.c_str(), path.c_str()) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
+    if (!ReplaceListFile(path, text)) return false;
     g_cache.written = std::time(nullptr);
-    return true;
-}
-
-// `path` made `text`, through a ".part" file: the old file stays until the
-// new one is whole.
-bool ReplaceListFile(const char* path, const std::string& text) {
-    const std::string temp = std::string(path) + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return false;
-    bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    ok = std::fclose(f) == 0 && ok;
-    if (!ok) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    // FAT can't rename over a file: the old list is moved aside first and
-    // put back if the new one can't take its place, so a failed save never
-    // leaves the view with no list at all.
-    const std::string backup = std::string(path) + ".backup";
-    struct stat st;
-    const bool had_old = stat(path, &st) == 0;
-    std::remove(backup.c_str());
-    if (had_old && std::rename(path, backup.c_str()) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    if (std::rename(temp.c_str(), path) != 0) {
-        if (had_old) std::rename(backup.c_str(), path);
-        std::remove(temp.c_str());
-        return false;
-    }
-    if (had_old) std::remove(backup.c_str());
     return true;
 }
 
@@ -461,28 +427,16 @@ GameInfoResult LookUpTypedGameInfo(const std::string& id, GameInfo& out, std::st
     return GameInfoResult::Found;
 }
 
+const GameInfo* PeekGameInfo(const std::string& id) {
+    LoadCache(MenuLocale());
+    const auto found = g_cache.games.find(id);
+    return found == g_cache.games.end() ? nullptr : &found->second;
+}
+
 bool PeekGameInfo(const std::string& id, GameInfo& out) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    out = found->second;
-    return true;
-}
-
-bool PeekGameGenres(const std::string& id, std::vector<std::string>& out) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    out = found->second.genres;
-    return true;
-}
-
-bool PeekGameRating(const std::string& id, std::string& system, std::string& rating) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    system = found->second.rating_system;
-    rating = found->second.rating;
+    const GameInfo* info = PeekGameInfo(id);
+    if (!info) return false;
+    out = *info;
     return true;
 }
 
@@ -741,14 +695,6 @@ bool DownloadGameInfo(std::string& error, const std::function<void(std::size_t r
     return true;
 }
 
-bool PeekCaseColour(const std::string& id, std::string& rrggbb) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    rrggbb = found->second.case_colour;
-    return true;
-}
-
 std::map<std::string, std::string> CachedHomeDetails() {
     LoadCache(MenuLocale());
     std::map<std::string, std::string> details;
@@ -760,9 +706,8 @@ std::map<std::string, std::string> CachedHomeDetails() {
 }
 
 bool IsCustomGame(const std::string& id) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    return found != g_cache.games.end() && found->second.custom;
+    const GameInfo* info = PeekGameInfo(id);
+    return info && info->custom;
 }
 
 void ForgetGameInfo() {

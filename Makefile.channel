@@ -193,7 +193,7 @@ $(OBJDIR)/inst_nandcheck.o: src/data/nandcheck.cpp include/riftwii/nandcheck.hpp
 	@echo $(notdir $<)
 	@$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(OBJDIR)/install.o: channel/installer/install.cpp channel/installer/install.hpp $(OBJDIR)/riftwii_channel_vwii_bin.h $(OBJDIR)/riftwii_channel_wii_bin.h | $(OBJDIR)
+$(OBJDIR)/install.o: channel/installer/install.cpp channel/installer/install.hpp include/riftwii/byteorder.hpp $(OBJDIR)/riftwii_channel_vwii_bin.h $(OBJDIR)/riftwii_channel_wii_bin.h | $(OBJDIR)
 	@echo $(notdir $<)
 	@$(CXX) $(CXXFLAGS) -I$(OUT) -c $< -o $@
 

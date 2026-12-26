@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/zipread.hpp"
-#include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cstring>
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/themepack.hpp"
 
 namespace riftwii {

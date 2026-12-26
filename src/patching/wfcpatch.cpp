@@ -4,8 +4,8 @@
 // SPDX-FileCopyrightText: USB Loader GX contributors <https://github.com/wiidev/usbloadergx>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wfcpatch.hpp"
-#include "riftwii/byteorder.hpp"
 #include "codescan.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <cstring>
 

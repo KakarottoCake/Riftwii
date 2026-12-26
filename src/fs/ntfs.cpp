@@ -8,8 +8,10 @@
 #include <limits>
 #include <set>
 
+#include "riftwii/imagevolume.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -121,24 +123,6 @@ bool resident_value(const std::uint8_t* attr, std::uint32_t len, const std::uint
     return true;
 }
 
-void append_utf8(std::string& out, std::uint32_t cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
 std::string utf16_to_utf8(const std::uint8_t* p, std::size_t units) {
     std::string out;
     for (std::size_t i = 0; i < units; ++i) {
@@ -157,17 +141,6 @@ std::string utf16_to_utf8(const std::uint8_t* p, std::size_t units) {
         append_utf8(out, c);
     }
     return out;
-}
-
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
-        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
-        if (x != y) return false;
-    }
-    return true;
 }
 
 const std::u16string kI30 = u"$I30";
@@ -733,7 +706,7 @@ bool NtfsVolume::resolve(const std::string& path, DirEntry& out, std::string& er
                 hit = &d;
                 break;
             }
-            if (hit == nullptr && same_name(d.entry.name, part)) hit = &d;
+            if (hit == nullptr && same_path_name(d.entry.name, part)) hit = &d;
         }
         if (hit == nullptr) {
             error = "no such file or directory '" + path + "'";

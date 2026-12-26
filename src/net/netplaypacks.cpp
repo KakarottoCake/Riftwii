@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netplaypacks.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <cstdarg>
 #include <cstdio>
 #include <utility>
+
+#include "riftwii/byteorder.hpp"
 
 // Kept small: the menu's program sits under the 16 MiB line with little
 // room to spare (wii/core/mem1tail.ld). Lists are walked in place, and

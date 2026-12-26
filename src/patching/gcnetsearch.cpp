@@ -10,41 +10,13 @@
 namespace riftwii {
 namespace {
 
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& r : text_)
-            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (r.size >= 4 && a >= r.address && a - r.address <= r.size - 4) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 unsigned opcode(std::uint32_t w) { return w >> 26; }
 unsigned reg_d(std::uint32_t w) { return (w >> 21) & 31u; }
 unsigned reg_a(std::uint32_t w) { return (w >> 16) & 31u; }
 unsigned reg_b(std::uint32_t w) { return (w >> 11) & 31u; }
-
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if ((w & 0xFC000003u) != 0x48000001u) return 0;
-    std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFCu);
-    if (d & 0x02000000) d -= 0x04000000;
-    return at + static_cast<std::uint32_t>(d);
-}
 
 bool is_uncond_branch(std::uint32_t at, std::uint32_t w, std::uint32_t& target) {
     if ((w & 0xFC000003u) != 0x48000000u) return false;
@@ -80,41 +52,9 @@ std::uint32_t function_end(const Words& code, std::uint32_t start, std::uint32_t
     return 0;
 }
 
-unsigned written_register(std::uint32_t w) {
-    const unsigned op = opcode(w), d = reg_d(w), ra = reg_a(w);
-    switch (op) {
-    case 7: case 8: case 12: case 13: case 14: case 15:
-    case 32: case 33: case 34: case 35:
-    case 40: case 41: case 42: case 43: case 46:
-        return d;
-    case 20: case 21: case 23:
-    case 24: case 25: case 26: case 27: case 28: case 29:
-        return ra;
-    case 31: break;
-    default: return 32;
-    }
-    const unsigned xo = (w >> 1) & 0x3FFu;
-    switch (xo) {
-    case 24: case 26: case 28: case 60: case 124: case 284: case 316:
-    case 412: case 444: case 476: case 536: case 792: case 824:
-    case 922: case 954:
-        return ra;
-    case 19: case 23: case 55: case 87: case 119: case 279: case 311:
-    case 339: case 343: case 375:
-        return d;
-    default: break;
-    }
-    switch (xo & 0x1FFu) {
-    case 8: case 10: case 11: case 40: case 75: case 104: case 136:
-    case 138: case 200: case 202: case 232: case 234: case 235:
-    case 266: case 459: case 491:
-        return d;
-    default: return 32;
-    }
-}
-
-void step_constants(std::uint32_t addr, std::uint32_t w, std::uint32_t val[32], bool known[32],
-                    std::uint32_t last_write[32]) {
+// The register whose value we just computed, or 32 when none was computed.
+unsigned step_constants(std::uint32_t addr, std::uint32_t w, std::uint32_t val[32], bool known[32],
+                        std::uint32_t last_write[32]) {
     const unsigned op = opcode(w), d = reg_d(w), ra = reg_a(w);
     const std::int32_t simm = static_cast<std::int16_t>(w & 0xFFFFu);
     const std::uint32_t uimm = w & 0xFFFFu;
@@ -124,32 +64,38 @@ void step_constants(std::uint32_t addr, std::uint32_t w, std::uint32_t val[32], 
         val[d] = (ra == 0 ? 0u : val[ra]) + (static_cast<std::uint32_t>(simm) << 16);
         known[d] = ra == 0 || from;
         last_write[d] = addr;
+        return d;
     } else if (op == 14) {  // li / addi
         const bool from = ra != 0 && known[ra];
         val[d] = (ra == 0 ? 0u : val[ra]) + static_cast<std::uint32_t>(simm);
         known[d] = ra == 0 || from;
         last_write[d] = addr;
+        return d;
     } else if (op == 24) {  // ori
         val[ra] = val[d] | uimm;
         known[ra] = known[d];
         last_write[ra] = addr;
+        return ra;
     } else if (is_mr(w, dst, src)) {
         val[dst] = val[src];
         known[dst] = known[src];
         last_write[dst] = addr;
-    } else {
-        if (op == 46) {
-            for (unsigned r = d; r < 32; ++r) known[r] = false;
-            return;
-        }
-        const unsigned wreg = written_register(w);
-        if (wreg < 32) known[wreg] = false;
-        if ((op == 33 || op == 35 || op == 41 || op == 43) && ra != 0) known[ra] = false;
-        if (bl_target(addr, w)) {
-            known[0] = false;
-            for (unsigned r = 3; r <= 12; ++r) known[r] = false;
-        }
+        return dst;
     }
+    // Multiple and string loads can overwrite registers named by neither field.
+    const unsigned extended = (w >> 1) & 0x3FFu;
+    if (op == 46 || (op == 31 && (extended == 533 || extended == 597))) {
+        for (unsigned reg = 0; reg < 32; ++reg)
+            if (codescan::writes_register(w, reg)) known[reg] = false;
+    } else {
+        if (codescan::writes_register(w, d)) known[d] = false;
+        if (codescan::writes_register(w, ra)) known[ra] = false;
+    }
+    if (bl_target(addr, w)) {
+        known[0] = false;
+        for (unsigned reg = 3; reg <= 12; ++reg) known[reg] = false;
+    }
+    return 32;
 }
 
 // Every instruction reachable from `fn` without following calls (a call
@@ -432,9 +378,9 @@ bool may_write_r12(std::uint32_t w) {
     if (op == 10 || op == 11) return false;                       // cmpli, cmpi
     if (op == 16) return (w & 1u) != 0;                           // bc; bcl calls
     if (op == 18 || op == 19) return true;                        // b/bl, blr/bctr
-    if (op >= 48 && op <= 55) return false;                       // float loads/stores: FPRs
-    if (op == 36 || op == 38 || op == 44) return false;           // stw, stb, sth
-    if (op == 37 || op == 39 || op == 45) return reg_a(w) == 12;  // their update forms write rA
+    if (codescan::writes_register(w, 12)) return true;
+    if (op >= 48 && op <= 55) return false;  // floating-point accesses without an r12 update
+    if ((op >= 36 && op <= 39) || op == 44 || op == 45) return false;  // stores without an r12 update
     if (op == 31) {
         const unsigned extended = (w >> 1) & 0x3FFu;
         if (extended == 0u || extended == 32u) return false;      // cmp, cmpl
@@ -813,8 +759,7 @@ GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text) {
         std::uint32_t last_write[32]{};
         bool has_twist_const = false, has_init_const = false;
         for (std::uint32_t a = fn; a <= end; a += 4) {
-            step_constants(a, code.at(a), val, known, last_write);
-            const unsigned wreg = written_register(code.at(a));
+            const unsigned wreg = step_constants(a, code.at(a), val, known, last_write);
             if (wreg < 32 && known[wreg]) {
                 if (val[wreg] == 0x9908B0DFu) has_twist_const = true;
                 if (val[wreg] == 0x6C078965u) has_init_const = true;

@@ -6,6 +6,8 @@
 #include <deque>
 #include <memory>
 
+#include "riftwii/timetext.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -176,16 +178,8 @@ BlockReader ctgp_efa_block_reader(ByteReader raw, std::uint64_t size, const std:
 
 std::uint32_t ctgp_fat_seconds(std::uint16_t time, std::uint16_t date) {
     const int sec = (time & 0x1F) * 2, min = (time >> 5) & 0x3F, hour = time >> 11;
-    const int mday = date & 0x1F, mon = ((date >> 5) & 0xF) - 1, year = (date >> 9) + 1980;
-    // days from 1970-01-01 to the date (civil-from-days, proleptic Gregorian)
-    int y = year;
-    const int m = mon + 1;
-    y -= m <= 2;
-    const int era = (y >= 0 ? y : y - 399) / 400;
-    const int yoe = y - era * 400;
-    const int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + mday - 1;
-    const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    const long days = static_cast<long>(era) * 146097 + doe - 719468;
+    const int day = date & 0x1F, month = (date >> 5) & 0xF, year = (date >> 9) + 1980;
+    const long long days = days_since_1970(year, month, day);
     return static_cast<std::uint32_t>(days * 86400 + hour * 3600 + min * 60 + sec);
 }
 

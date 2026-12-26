@@ -7,25 +7,7 @@
 #if GC_BBA
 #include "gc_bba.h"
 #include "gc_bbanet.h"
-
-GC_FLAG_CHECK(gc_bba_fn_match,
-              GC_BBA_FN_IMM == GC_EXI_IMM &&
-              GC_BBA_FN_DMA == GC_EXI_DMA &&
-              GC_BBA_FN_SYNC == GC_EXI_SYNC &&
-              GC_BBA_FN_SELECT == GC_EXI_SELECT &&
-              GC_BBA_FN_DESELECT == GC_EXI_DESELECT &&
-              GC_BBA_FN_LOCK == GC_EXI_LOCK &&
-              GC_BBA_FN_UNLOCK == GC_EXI_UNLOCK &&
-              GC_BBA_FN_PROBE == GC_EXI_PROBE &&
-              GC_BBA_FN_PROBE_EX == GC_EXI_PROBE_EX &&
-              GC_BBA_FN_ATTACH == GC_EXI_ATTACH &&
-              GC_BBA_FN_GET_ID == GC_EXI_GET_ID,
-              "gc_bba.h EXI function indices must match gc_card.h");
 #endif
-
-#define GC_EXI_READ 0u
-#define GC_EXI_WRITE 1u
-#define GC_EXI_READ_WRITE 2u
 
 #define GC_CARD_READ 0x52u
 #define GC_CARD_ERASE_SECTOR 0xF1u

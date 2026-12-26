@@ -95,6 +95,48 @@ SharedNandLookup unreadable_settings(const std::string& path, const std::string&
     return found;
 }
 
+SharedNandLookup lookup_settings(const std::string* game_id) {
+    std::string configured = kDefaultSharedNand;
+    std::string from = "the default folder";
+    bool drive_unchecked = false;
+    for (const char* settings : kSettingsFolders) {
+        const std::string global = std::string(settings) + "GXGlobal.cfg";
+        std::string global_path;
+        std::string error;
+        const SettingsRead result = each_line(global, [&](const std::string& line) {
+            if (!game_id) return shared_nand_channels_line(line, global_path);
+            return shared_nand_global_line(line, global_path);
+        }, error);
+        if (result == SettingsRead::NoDrive) drive_unchecked = true;
+        if (result == SettingsRead::Missing || result == SettingsRead::NoDrive) continue;
+        if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
+        if (!global_path.empty()) {
+            configured = global_path;
+            from = global;
+        }
+        drive_unchecked = false;
+        if (!game_id) break;
+        // A game's own folder wins over the global one.
+        const std::string games = std::string(settings) + "GXGameSettings.cfg";
+        std::string game_path;
+        const SettingsRead game_result = each_line(games, [&](const std::string& line) {
+            return shared_nand_game_line(line, *game_id, game_path);
+        }, error);
+        if (game_result == SettingsRead::Unreadable) return unreadable_settings(games, error);
+        if (!game_path.empty()) {
+            configured = game_path;
+            from = games + " (this game's own)";
+        }
+        break;
+    }
+    SharedNandLookup found;
+    found.configured = configured;
+    found.from = from;
+    found.drive_unchecked = drive_unchecked;
+    found.usable = shared_nand_folder(configured, found.folder, found.error);
+    return found;
+}
+
 }  // namespace
 
 SharedNandLookup look_up_shared_nand(const std::string& game_id) {
@@ -108,72 +150,11 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
         found.usable = shared_nand_folder(found.configured, found.folder, found.error);
         return found;
     }
-    std::string configured = kDefaultSharedNand;
-    std::string from = "the default folder";
-    bool drive_unchecked = false;
-    for (const char* settings : kSettingsFolders) {
-        const std::string global = std::string(settings) + "GXGlobal.cfg";
-        std::string global_path;
-        std::string error;
-        const SettingsRead result = each_line(global, [&](const std::string& line) {
-            return shared_nand_global_line(line, global_path);
-        }, error);
-        if (result == SettingsRead::NoDrive) drive_unchecked = true;
-        if (result == SettingsRead::Missing || result == SettingsRead::NoDrive) continue;
-        if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
-        if (!global_path.empty()) {
-            configured = global_path;
-            from = global;
-        }
-        // A game's own folder wins over the global one.
-        const std::string games = std::string(settings) + "GXGameSettings.cfg";
-        std::string game_path;
-        const SettingsRead game_result = each_line(games, [&](const std::string& line) {
-            return shared_nand_game_line(line, game_id, game_path);
-        }, error);
-        if (game_result == SettingsRead::Unreadable) return unreadable_settings(games, error);
-        if (!game_path.empty()) {
-            configured = game_path;
-            from = games + " (this game's own)";
-        }
-        drive_unchecked = false;
-        break;
-    }
-    SharedNandLookup found;
-    found.configured = configured;
-    found.from = from;
-    found.drive_unchecked = drive_unchecked;
-    found.usable = shared_nand_folder(configured, found.folder, found.error);
-    return found;
+    return lookup_settings(&game_id);
 }
 
 SharedNandLookup look_up_channel_nand() {
-    std::string configured = kDefaultSharedNand;
-    std::string from = "the default folder";
-    bool drive_unchecked = false;
-    for (const char* settings : kSettingsFolders) {
-        const std::string global = std::string(settings) + "GXGlobal.cfg";
-        std::string path;
-        std::string error;
-        const SettingsRead result = each_line(global, [&](const std::string& line) {
-            return shared_nand_channels_line(line, path);
-        }, error);
-        if (result == SettingsRead::NoDrive) drive_unchecked = true;
-        if (result == SettingsRead::Missing || result == SettingsRead::NoDrive) continue;
-        if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
-        if (!path.empty()) {
-            configured = path;
-            from = global;
-        }
-        drive_unchecked = false;
-        break;
-    }
-    SharedNandLookup found;
-    found.configured = configured;
-    found.from = from;
-    found.drive_unchecked = drive_unchecked;
-    found.usable = shared_nand_folder(configured, found.folder, found.error);
-    return found;
+    return lookup_settings(nullptr);
 }
 
 bool find_shared_nand(const std::string& game_id, std::string& folder, std::string& error) {

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netshare_client.hpp"
-#include "riftwii/jsonreader.hpp"
 
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/jsonreader.hpp"
 #include "netshare_vendor.h"
 
 #include <algorithm>
@@ -50,7 +50,7 @@ bool utf16_name(const std::uint8_t* bytes, std::size_t length, std::string& name
         } else if (code >= 0xdc00 && code <= 0xdfff) {
             return false;
         }
-        append_utf8_codepoint(name, code);
+        append_utf8(name, code);
         if (name.size() > 255) return false;
     }
     return true;

@@ -110,7 +110,7 @@ public:
     // The list to download: the apps' (the default) or the mods'.
     void SetListUrl(const char* url) { list_url_ = url; }
     // Called every frame: takes a finished job's answer, starts the next icon.
-    void Pump(std::uint32_t frame);
+    void Pump();
     // The icons of these apps are wanted now (the page shows them).
     void WantIcons(const std::vector<std::size_t>& shown, std::uint32_t frame);
 

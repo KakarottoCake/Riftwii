@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ctgpconfig.hpp"
-#include "riftwii/textlines.hpp"
 
 #include <vector>
+
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {

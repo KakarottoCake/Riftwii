@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "riftwii/sharednand.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
@@ -13,12 +14,8 @@ bool emunand_parse_title(const std::string& text, std::uint64_t& title) {
     std::uint64_t parsed = 0;
     for (std::size_t i = 0; i < text.size(); ++i) {
         if (text.size() == 17 && i == 8) continue;
-        const char digit = text[i];
-        unsigned value = 0;
-        if (digit >= '0' && digit <= '9') value = digit - '0';
-        else if (digit >= 'a' && digit <= 'f') value = digit - 'a' + 10;
-        else if (digit >= 'A' && digit <= 'F') value = digit - 'A' + 10;
-        else return false;
+        const int value = hex_digit(text[i]);
+        if (value < 0) return false;
         parsed = (parsed << 4) | value;
     }
     title = parsed;

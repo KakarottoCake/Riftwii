@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
+
+#include "riftwii/textlines.hpp"
 
 // A small JSON reader for the lists RiftWii downloads (themes.json,
 // apps.json): it reads in place from the downloaded text, bounds every
@@ -19,25 +22,6 @@ namespace riftwii {
 constexpr int kJsonMaxDepth = 6;
 // Keep only a bounded amount of text. Read through longer strings and flag them.
 constexpr std::size_t kJsonMaxStringBytes = 1024;
-
-// The caller checks for surrogate halves and values above U+10FFFF.
-inline void append_utf8_codepoint(std::string& out, unsigned code) {
-    if (code < 0x80) {
-        out += static_cast<char>(code);
-    } else if (code < 0x800) {
-        out += static_cast<char>(0xc0 | (code >> 6));
-        out += static_cast<char>(0x80 | (code & 63));
-    } else if (code < 0x10000) {
-        out += static_cast<char>(0xe0 | (code >> 12));
-        out += static_cast<char>(0x80 | ((code >> 6) & 63));
-        out += static_cast<char>(0x80 | (code & 63));
-    } else {
-        out += static_cast<char>(0xf0 | (code >> 18));
-        out += static_cast<char>(0x80 | ((code >> 12) & 63));
-        out += static_cast<char>(0x80 | ((code >> 6) & 63));
-        out += static_cast<char>(0x80 | (code & 63));
-    }
-}
 
 class JsonReader {
 public:
@@ -114,7 +98,7 @@ public:
                     else return false;
                 }
                 if (code >= 0xD800 && code <= 0xDFFF) out += '?';
-                else append_utf8_codepoint(out, code);
+                else append_utf8(out, code);
                 break;
             }
             default: return false;
@@ -253,6 +237,67 @@ inline bool sha256_hex_ok(const std::string& text) {
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
     }
     return true;
+}
+
+// apps.json and themes.json share the same envelope. Each repeated array
+// replaces the last one; its reader decides which records to keep or skip.
+template <typename ReadItem>
+bool read_catalogue(JsonReader& reader, const char* array_key, const char* list_name,
+                    std::size_t& count, std::size_t& skipped, std::string& error, ReadItem read_item) {
+    const auto bad = [&] {
+        error = std::string(list_name) + " is not in a form RiftWii reads";
+        return false;
+    };
+    if (!reader.take('{')) return bad();
+    bool have_schema = false, have_items = false;
+    if (!reader.take('}')) {
+        do {
+            std::string key;
+            if (!reader.string(key) || !reader.take(':')) return bad();
+            if (key == "schema") {
+                std::uint64_t value;
+                bool ok;
+                if (!reader.number(value, ok) || !ok || value != 1) {
+                    error = std::string(list_name) + " is from a newer RiftWii than this one (schema is not 1)";
+                    return false;
+                }
+                have_schema = true;
+            } else if (key == array_key) {
+                if (!reader.take('[')) return bad();
+                have_items = true;
+                count = 0;
+                skipped = 0;
+                if (reader.take(']')) continue;
+                do {
+                    if (!read_item()) return bad();
+                } while (reader.take(','));
+                if (!reader.take(']')) return bad();
+            } else if (!reader.skip_value(1)) {
+                return bad();
+            }
+        } while (reader.take(','));
+        if (!reader.take('}')) return bad();
+    }
+    if (!reader.at_end()) return bad();
+    if (!have_schema) {
+        error = std::string(list_name) + " says nothing about its schema";
+        return false;
+    }
+    return have_items || bad();
+}
+
+inline bool same_text_nocase(const std::string& a, const char* b) {
+    std::size_t i = 0;
+    for (; i < a.size() && b[i] != '\0'; ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+    }
+    return i == a.size() && b[i] == '\0';
+}
+
+inline void copy_field(char* to, std::size_t room, const std::string& from) {
+    const std::size_t n = from.size() < room ? from.size() : room - 1;
+    std::memcpy(to, from.data(), n);
+    to[n] = '\0';
 }
 
 }  // namespace riftwii

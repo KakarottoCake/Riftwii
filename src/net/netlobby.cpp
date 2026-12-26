@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/netlobby.hpp"
-#include "riftwii/gcrouter.hpp"
 
 #include <cstring>
+
+#include "riftwii/gcrouter.hpp"
 
 namespace riftwii::lobby {
 

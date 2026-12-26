@@ -4,6 +4,7 @@
  * No globals, no heap and no libc calls so the same C source builds for
  * both host tests and the GameCube blob's MEM2 body. */
 #include "gc_bba.h"
+
 #include "gc_bbanet.h"
 
 /* Default EXI bridge values reported by hardware and Dolphin's
@@ -406,24 +407,24 @@ static uint8_t bba_give_byte(struct gc_bba* bba) {
 static void bba_transfer_byte(struct gc_bba* bba, uint8_t* byte, uint32_t type) {
     const int header_done = bba->cmd_len != 0u && bba->cmd_count >= bba->cmd_len;
     if (!header_done) {
-        if (type != GC_BBA_EXI_READ) {
+        if (type != GC_EXI_READ) {
             bba_take_byte(bba, *byte);
         }
-        if (type != GC_BBA_EXI_WRITE) {
+        if (type != GC_EXI_WRITE) {
             *byte = 0u;
         }
         return;
     }
     if (bba->cmd_is_write != 0u) {
-        if (type != GC_BBA_EXI_READ) {
+        if (type != GC_EXI_READ) {
             bba_take_byte(bba, *byte);
         }
-        if (type != GC_BBA_EXI_WRITE) {
+        if (type != GC_EXI_WRITE) {
             *byte = 0u;
         }
         return;
     }
-    if (type != GC_BBA_EXI_WRITE) {
+    if (type != GC_EXI_WRITE) {
         *byte = bba_give_byte(bba);
     }
 }
@@ -478,7 +479,7 @@ int gc_bba_imm(struct gc_bba* bba, uint8_t* buf, uint32_t len, uint32_t type) {
     if (bba == 0 || bba->selected == 0u || buf == 0 || len == 0u || len > 4u) {
         return 0;
     }
-    if (type > GC_BBA_EXI_READ_WRITE) {
+    if (type > GC_EXI_READ_WRITE) {
         return 0;
     }
     for (i = 0u; i < len; ++i) {
@@ -495,13 +496,13 @@ int gc_bba_dma(struct gc_bba* bba, uint8_t* buf, uint32_t len, uint32_t type) {
     if (bba->cmd_len == 0u || bba->cmd_count < bba->cmd_len) {
         return 0;
     }
-    if (type == GC_BBA_EXI_READ) {
+    if (type == GC_EXI_READ) {
         for (i = 0u; i < len; ++i) {
             buf[i] = bba_give_byte(bba);
         }
         return 1;
     }
-    if (type == GC_BBA_EXI_WRITE) {
+    if (type == GC_EXI_WRITE) {
         for (i = 0u; i < len; ++i) {
             bba_take_byte(bba, buf[i]);
         }

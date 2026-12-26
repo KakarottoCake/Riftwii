@@ -103,7 +103,7 @@ def read_frames(reports):
     return frames
 
 
-def read_code(elf, objdump):
+def read_code(elf, objdump, *, strict=False):
     assembly = subprocess.check_output([str(objdump), "-d", str(elf)], text=True)
     calls, own_frame, register_exits, name = {}, {}, set(), None
     for line in assembly.splitlines():
@@ -119,6 +119,9 @@ def read_code(elf, objdump):
         stwu = re.search(r"\sstwu\s+r1,-(\d+)\(r1\)", line)
         if stwu and name not in own_frame:
             own_frame[name] = int(stwu[1])
+        # The crash recorder refuses even an unexpected stack update in a restore helper.
+        if strict and name.startswith("_restgpr_") and re.search(r"stwu\s+r1,", line):
+            raise ValueError(f"Restore helper allocates a frame: {name}")
         if REGISTER_EXIT.search(line):
             register_exits.add(name)
         # Every branch with a target in the build, whatever its condition
@@ -129,6 +132,11 @@ def read_code(elf, objdump):
             # A branch inside the function is a loop, not a call; but a
             # call (bl) to its own entry is recursion, kept for deepest()
             # to reject.
+            if strict and "+" in target:
+                # The recorder counts jumps into another function, not its own loops.
+                target = target.split("+")[0]
+                if target == name:
+                    continue
             inside = "+" in target or (target == name and not LINKS.match(mnemonic))
             if not inside:
                 calls[name].add(target)

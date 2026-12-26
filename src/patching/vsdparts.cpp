@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/vsdparts.hpp"
-#include "riftwii/byteorder.hpp"
 
 #include <cstdio>
+
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 
