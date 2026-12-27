@@ -273,6 +273,13 @@ std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr,
                                             std::size_t max_found = SIZE_MAX, bool with_unknown = false);
 
+// Whether a code in the `size` bytes at `gct` writes over the word at `address` (a hook of ours,
+// say), as codes_writing_into tells; also when it couldn't look at the whole
+// list (KeptOutScan). A code that writes through a pointer or runs
+// instructions doesn't count: most lists have some, and they change the
+// game's data, not the start of one of its functions.
+bool codes_write_over(const std::uint8_t* gct, std::size_t size, std::uint32_t address);
+
 // The most codes a code build's run before the game can leave out: the
 // size of wii/launch/boot.cpp's plan (8 bytes a code, in the loader's own
 // MEM1, nothing in game), and the `max_found` it scans with. A list with

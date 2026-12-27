@@ -20,7 +20,7 @@
 #define WNET_FLOAT_ONE 0x3F800000u
 #define WNET_FLOAT_MINUS_ONE 0xBF800000u
 
-static void wnet_zero(void* dst, size_t n) {
+void wnet_zero(void* dst, size_t n) {
     uint8_t* p = (uint8_t*)dst;
     size_t i;
     for (i = 0; i < n; ++i) p[i] = 0u;
@@ -331,7 +331,8 @@ static uint8_t wnet_read_tilt(const uint8_t* status, const struct wnet_seat_inpu
     return (uint8_t)(axis + (offset + (offset < 0 ? -16 : 16)) / 32);
 }
 
-static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
+/* The sensor bar's direction as (line[0], line[1]) over the returned length. */
+static int32_t wnet_tilt_line(uint8_t tilt, int32_t* line) {
     /* Invert the half-angle using (1-t*t, 2*t) / (1+t*t), then undo
      * the quarter turns. Every possible wire byte is a valid direction. */
     const int32_t numerator = ((int32_t)((tilt + 32u) & 63u) - 32) * 4;
@@ -345,8 +346,31 @@ static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
         vertical = saved;
         --turns;
     }
-    wnet_put_be32(status + WNET_KPAD_HORIZON_X, wnet_fixed_to_float_bits(horizontal, scale));
-    wnet_put_be32(status + WNET_KPAD_HORIZON_Y, wnet_fixed_to_float_bits(vertical, scale));
+    line[0] = horizontal;
+    line[1] = vertical;
+    return scale;
+}
+
+static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
+    int32_t line[2];
+    const int32_t scale = wnet_tilt_line(tilt, line);
+    wnet_put_be32(status + WNET_KPAD_HORIZON_X, wnet_fixed_to_float_bits(line[0], scale));
+    wnet_put_be32(status + WNET_KPAD_HORIZON_Y, wnet_fixed_to_float_bits(line[1], scale));
+}
+
+void wnet_put_dots(uint8_t* objects, const struct wnet_seat_input* seat) {
+    int32_t line[2];
+    const int32_t scale = wnet_tilt_line(seat->tilt, line);
+    uint32_t dot;
+    for (dot = 0u; dot < 2u; ++dot, objects += 8) {
+        const int32_t reach = dot ? -68 : 69;
+        const uint32_t x = (uint32_t)(512 - seat->pos_x * 3 / 2 + reach * line[0] / scale);
+        const uint32_t y = (uint32_t)(384 - seat->pos_y * 9 / 8 + reach * line[1] / scale);
+        /* Past the camera's edge it isn't seen: size 0. */
+        if (x >= 1024u || y >= 768u) continue;
+        wnet_put_be32(objects, (x << 16) | y);
+        wnet_put_be32(objects + 4, (3u << 16) | (dot << 8));
+    }
 }
 
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
