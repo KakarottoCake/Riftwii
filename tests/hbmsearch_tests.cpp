@@ -1473,23 +1473,29 @@ void TestSmallDataBase() {
     t.put(lis(1, 0x8060));
     t.put(lis(13, 0x805A));
     t.put(ori(13, 13, 0x4420));
-    EXPECT_EQ(riftwii::find_small_data_base({t.range()}, 0x80004000), 0x805A4420u);
+    EXPECT_EQ(riftwii::find_small_data_base({t.range()}, {t.range()}, 0x80004000), 0x805A4420u);
     Section n{0x80004000, {}};
     n.put(lis(13, 0x805A));
     n.put(addi(13, 13, -0x7BE0));
-    EXPECT_EQ(riftwii::find_small_data_base({n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
+    EXPECT_EQ(riftwii::find_small_data_base({n.range()}, {n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
 
     // A game that starts in code of its own (Mario & Sonic at the Olympic
     // Winter Games): the one place in the program that loads r13.
     Section own{0x80100000, {}};
     for (unsigned i = 0; i < 300; ++i) own.put(kBlr);
-    EXPECT_EQ(riftwii::find_small_data_base({t.range(), own.range()}, 0x80100000), 0x805A4420u);
+    const std::vector<riftwii::CodeRange> code{t.range(), own.range()};
+    EXPECT_EQ(riftwii::find_small_data_base(code, code, 0x80100000), 0x805A4420u);
     // Two places that disagree, or none, give no answer.
     Section other{0x80200000, {}};
     other.put(lis(13, 0x805B));
     other.put(ori(13, 13, 0x4420));
-    EXPECT_EQ(riftwii::find_small_data_base({t.range(), other.range(), own.range()}, 0x80100000), 0u);
-    EXPECT_EQ(riftwii::find_small_data_base({own.range()}, 0x80100000), 0u);
+    const std::vector<riftwii::CodeRange> three{t.range(), other.range(), own.range()};
+    EXPECT_EQ(riftwii::find_small_data_base(three, three, 0x80100000), 0u);
+    EXPECT_EQ(riftwii::find_small_data_base({own.range()}, {own.range()}, 0x80100000), 0u);
+    // The same words in a data section are not code: they neither give an
+    // answer of their own nor argue with the real one.
+    EXPECT_EQ(riftwii::find_small_data_base({own.range()}, {own.range(), other.range()}, 0x80100000), 0u);
+    EXPECT_EQ(riftwii::find_small_data_base(code, three, 0x80100000), 0x805A4420u);
 }
 
 std::uint32_t put_banner(Section& data, const char* text) {

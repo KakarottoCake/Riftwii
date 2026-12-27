@@ -915,7 +915,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     find_graphics_reset(text, out.os_get_system_time, out.gx_reset_start, out.gx_reset_bytes);
     out.ipc_log_read = find_ipc_log_read(text, out);
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
-    const std::uint32_t r13 = find_small_data_base(all, dol_entry);
+    const std::uint32_t r13 = find_small_data_base(text, all, dol_entry);
     out.small_data_base = r13;
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
     if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;

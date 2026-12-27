@@ -248,9 +248,11 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
 
 // The small-data base the game's start-up code loads into r13 (`lis
 // r13,hi` then `ori` or `addi r13,r13,lo`), within its first 256 words
-// from `entry`, or in the one other place that loads it, for a game that
-// starts in code of its own; 0 when not found or not the same everywhere.
-std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry);
+// from `entry` (in `all`, every loaded section), or in the one other place in
+// `text` that loads it, for a game that starts in code of its own; 0 when not
+// found or not the same everywhere. Data is never taken for such code.
+std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std::vector<CodeRange>& all,
+                                   std::uint32_t entry);
 
 // HBMInit and HBMCalc. Every HOME Menu build since 2007 carries its
 // version banner, "<< RVL_SDK - HBM release build: ... >>", and one data

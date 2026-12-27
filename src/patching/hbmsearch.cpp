@@ -1343,18 +1343,19 @@ static std::uint32_t small_data_base_set_at(const std::vector<CodeRange>& sectio
     return 0;
 }
 
-std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
-    if (const std::uint32_t base = small_data_base_set_at(sections, entry, 256)) return base;
+std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std::vector<CodeRange>& all,
+                                   std::uint32_t entry) {
+    if (const std::uint32_t base = small_data_base_set_at(all, entry, 256)) return base;
     // Mario & Sonic at the Olympic Winter Games starts in a check of its own
     // (0x803d8e7c), megabytes from the SDK's start-up code, which it runs
     // later. That code is still the one place that loads r13.
     std::uint32_t only = 0;
-    for (const CodeRange& r : sections) {
+    for (const CodeRange& r : text) {
         if (r.bytes == nullptr) continue;
         for (std::size_t offset = 0; offset + 8 <= r.size; offset += 4) {
             if ((be32(r.bytes + offset) & 0xFFFF0000u) != 0x3DA00000u) continue;  // lis r13,hi
             const std::uint32_t base =
-                small_data_base_set_at(sections, r.address + static_cast<std::uint32_t>(offset), 2);
+                small_data_base_set_at(text, r.address + static_cast<std::uint32_t>(offset), 2);
             if (base == 0) continue;
             if (only != 0 && only != base) return 0;
             only = base;
