@@ -87,9 +87,8 @@ struct FrontendState {
     std::size_t usb_index = 0;
     std::size_t sd_index = 0;
     std::size_t channel_index = 0;
-    // Shown on the first press of Start for an RVZ: the plain "experimental"
-    // note, or the at-own-risk warning (with its reasons); the second press
-    // starts it.
+    // Shown on the first press of Start: a burned disc's warning, or an RVZ's
+    // when it may not play (with its reasons); the second press starts it.
     std::string launch_warning;
     bool warning_shown = false;
     // The incomplete-cheat warning the player chose to go on with, after the
@@ -102,10 +101,6 @@ struct FrontendState {
     // since, and the game's other one used). Not set by a launch nobody can
     // answer for (autorun, another loader).
     bool cheat_warning_asked = false;
-    // launch_warning is the plain "RVZ is experimental" note, which the
-    // player may turn off (Don't show again). The menu offers the button only
-    // when it is also all the Start box holds (LaunchNote in rift_menu.cpp).
-    bool rvz_note_hideable = false;
     // Picked at Start for a code mod: without RiftWii's extras (as the
     // mod's own loader would start it).
     bool code_build_plain = false;
