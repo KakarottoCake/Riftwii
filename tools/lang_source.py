@@ -14355,6 +14355,15 @@ FR.update({
         "Ces slots cIOS ont besoin du dernier cIOS (d2x v11 beta3) : {1}. Un cIOS pas à jour complique la recherche de la cause des bugs. Suivez ce guide : {2}",
 })
 
+T["This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"] = (
+    "Este truco parece incompleto y puede bloquear el juego. Desactívalo o cámbialo: {1}",
+    "このチートは一部がなく、ゲームが止まることがあります。オフにするか、別のものに変更してください：{1}",
+    "Este código parece incompleto e pode travar o jogo. Desative-o ou substitua-o: {1}",
+    "Questo trucco sembra incompleto e può bloccare il gioco. Disattivalo o sostituiscilo: {1}",
+)
+KO["This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"] = "이 치트는 일부가 누락된 것 같아 게임이 멈출 수 있습니다. 끄거나 교체하세요: {1}"
+FR["This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"] = "Ce code semble incomplet et risque de bloquer le jeu. Désactivez-le ou remplacez-le : {1}"
+
 # Russian menu text.
 NAMES["ru"] = "Russian"
 MORE["ru"] = {
@@ -18882,6 +18891,8 @@ MORE["ru"] = {
         "Версия d2x v11 beta3 установлена только в части слотов cIOS. Разным играм нужны разные слоты. Обновите и эти слоты: {1}. Инструкция: {2}",
     "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}":
         "Обновите cIOS до d2x v11 beta3 в слотах {1}. Старые версии мешают найти причину ошибок. Инструкция: {2}",
+    "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}":
+        "Этот чит-код, похоже, неполный, и игра может зависнуть. Отключите его или замените: {1}",
 }
 
 

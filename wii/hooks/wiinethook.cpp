@@ -138,8 +138,11 @@ struct SetupPacket {
 // echo word, which nothing else uses there), 10 for what a guest's report says
 // about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
 // loads and movies, 12 for a game's own random numbers in the check beside
-// the library's, and for tunes that stop at once (both Wii Party).
-constexpr std::uint8_t kSetupVersion = 12;
+// the library's, and for tunes that stop at once (both Wii Party), 13 for the
+// buttons a game reads straight from WPADRead (Mario Strikers Charged), and for
+// a missing Remote and the random numbers in the check in Mario & Sonic's
+// London 2012 and Olympic Winter Games.
+constexpr std::uint8_t kSetupVersion = 13;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1246,7 +1249,8 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     local_policy = static_cast<std::uint8_t>(local_policy & kPolicyMask);
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
-            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies.\n");
+            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies, or only some of them share "
+                                     "the buttons the game reads through WPADRead.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
@@ -1571,6 +1575,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const WiinetGameSymbols wsyms = find_wiinet_game_symbols(text, all, dol.entry);
 
     out.kpad_read = kpad.address;
+    bool unusable = false;
+    const auto read = find_wpad_read(text, &unusable);
+    const auto set_format = find_wpad_set_format(text);
+    if (!unusable && read && set_format) {
+        out.wpad_read = read;
+        out.wpad_set_format = set_format;
+    }
     out.kpad_status_bytes = kpad.status_bytes;
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
@@ -2031,6 +2042,9 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.force_load, h.hook_force, h.replay_force, h.continue_force, "load loop", hook.force_load != 0, false, false,
          false, false, 0, 1},
         {hook.ipc_send, h.hook_ipc, h.replay_ipc, h.continue_ipc, "__ios_Ipc2", hook.ipc_send != 0, false, false, false, false, 0, 1},
+        {hook.wpad_read, h.hook_read, h.replay_read, h.continue_read, "WPADRead", false, false, false, false, false, 0, 1},
+        {hook.wpad_set_format, h.hook_format, h.replay_format, h.continue_format, "WPADSetDataFormat", false,
+         false, false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
          false, false, false, true, 0, 1},
@@ -2142,9 +2156,17 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     int speaker_ledger[4] = {-1, -1, -1, -1};
     unsigned speaker_ledger_start = ledger.hook_count;
     bool speaker_ledger_marked = false;
+    Site* first_raw = nullptr;
+    int first_raw_index = -1;
     bool wrapper_installed = false;
     for (Site& s : sites) {
         if (s.speaker && !speaker_ledger_marked) {
+            // The two raw hooks immediately precede the speakers. Roll back
+            // a lone hook before anything else uses the ledger.
+            if (first_raw) {
+                first_raw->branch = 0;
+                ledger.hook_count = first_raw_index;
+            }
             speaker_ledger_start = ledger.hook_count;
             speaker_ledger_marked = true;
         }
@@ -2195,6 +2217,18 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             continue;
         }
         s.branch = branch;
+        if (s.hook == h.hook_read || s.hook == h.hook_format) {
+            // A virtual format is safe only while we also control how many
+            // bytes WPADRead writes, even if a cheat replaces one hook.
+            if (!first_raw) {
+                first_raw = &s;
+                first_raw_index = ledger_index;
+            } else {
+                ledger.require(first_raw_index, ledger_index);
+                ledger.require(ledger_index, first_raw_index);
+                first_raw = nullptr;
+            }
+        }
         if (s.clock_release) {
             ++clock_hooks;
             if (s.alarm_wrapper) wrapper_installed = true;
@@ -2308,6 +2342,14 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         return false;
     }
     if (ioctl_hooks == 0) hook.ioctl_async = 0;
+    // On one console alone, these would show its game every player's buttons
+    // where another's sees only its own Remotes: the room compares this too.
+    for (const Site& s : sites) {
+        if (!s.branch || s.hook != h.hook_read) continue;
+        hook.stream_print = net_pack_hash_word(s.function, hook.stream_print);
+        wiinet_services->logf_fn("Wii netplay: the game's own WPADRead calls (at 0x%08x) get every player's buttons.\n",
+                                 s.function);
+    }
     for (const Site& s : sites) {
         if (s.branch && s.replay == h.replay_info)
             wiinet_services->logf_fn("Wii netplay: WPADGetInfoAsync at 0x%08x answers for every player's Wii Remote.\n", s.function);

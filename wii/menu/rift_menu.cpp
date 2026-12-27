@@ -15063,6 +15063,17 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
 }
 
+// `warning` names a picked cheat whose code is cut short; no text when there
+// is none. False: Cancel.
+static bool ConfirmIncompleteCheat(FrontendState& state, const riftwii::wii::CheatWarning& warning)
+{
+	state.cheat_warning_asked = true;
+	if (warning.text.empty() || warning.key() == state.cheat_warning_accepted) return true;
+	if (ShowPopupSafeFirst(tr("Before you play"), warning.text, tr("Cancel"), tr("Continue")) != 1) return false;
+	state.cheat_warning_accepted = warning.key();
+	return true;
+}
+
 // `sdCard`: the launch uses an SD card in slot A whatever the saved choice
 // says (a real card's fallback to the game's own SD card).
 static bool ConfirmGcCardOff(const FrontendState& state, bool sdCard = false)
@@ -19887,7 +19898,9 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 		std::string error;
 		selected = riftwii::wii::SelectNetShareGame(state, game, error);
 		HaltGui();
-		if (selected && !NetShareCiosReady(state)) {
+		// A network game keeps its cheats too, so it gets the game page's question.
+		if (selected && (!NetShareCiosReady(state) ||
+				 !ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state)))) {
 			selected = false;
 			state.use_share = false;
 			continue;
@@ -20535,7 +20548,11 @@ static int MenuHome(FrontendState& state)
 				const unsigned matchChangesBefore = g_tileMatchChanges;
 				const std::string nameBefore = state.profile_name;
 				if (tile == GameTile::Mods) MenuMods(state, scanStatus);
-				else if (tile == GameTile::Cheats) MenuCheats(state);
+				else if (tile == GameTile::Cheats) {
+					MenuCheats(state);
+					// Another file or pick is another question.
+					state.cheat_warning_accepted.clear();
+				}
 				else MenuGameSettings(state, askedCover);
 				transition::Hold(transition::Kind::SlideBack);
 				mainWindow->Append(&w);
@@ -20610,6 +20627,10 @@ static int MenuHome(FrontendState& state)
 					if ((!copies.wii && !copies.emu) || (nand_source == "real" && !copies.wii) ||
 					    (emulated && !copies.emu)) {
 						say(ChannelBootNote(state));
+					} else if (!riftwii::wii::ChannelStartsWithoutRiftWii(state) &&
+						   !ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
+						// Cancel stays on the page. A channel the Wii itself starts
+						// gets no cheats, so there is nothing to ask.
 					} else if (emulated && !PrepareWadInMenu(channel)) {
 						// The preparation popup explains the failure; stay on the page.
 					} else {
@@ -20650,6 +20671,8 @@ static int MenuHome(FrontendState& state)
 			} else if (std::string codes_error; !riftwii::wii::CheckCodeBuilds(state, codes_error)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
+			} else if (!ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
+				// Keep the picks intact so the player can edit the named cheat.
 			} else if (!ConfirmGcCardOff(state)) {
 				// Cancel stays on the game's page.
 			} else if (!PrepareGcGameInMenu(state)) {

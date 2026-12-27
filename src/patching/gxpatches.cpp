@@ -271,7 +271,11 @@ bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
 // update began at player 2's, in the middle of a sweep, and moved to player
 // 1's on one console alone once a load made its steps longer than a
 // retrace: the consoles split before the title screen.
-bool game_polls_connected_remotes(const std::string& id) { return id_is(id, "SF8"); }
+// Mario & Sonic at the London 2012 Olympic Games does the same. After a start
+// from the menu no Remote is connected yet, so nothing read a controller and
+// RiftPlay made only one update every three seconds, from the clock: the
+// first picture's fade from black took minutes (a tester's black screen).
+bool game_polls_connected_remotes(const std::string& id) { return id_is(id, "SF8") || id_is(id, "SII"); }
 
 // Donkey Kong Country Returns asks for a controller's buttons only once the
 // Remote's "connected" message has come, and goes on loading until then.

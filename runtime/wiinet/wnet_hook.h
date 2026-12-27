@@ -62,6 +62,8 @@ struct rt_wnet_header {
     uint32_t hook_ipc, replay_ipc, continue_ipc;
     uint32_t hook_gravity, replay_gravity, continue_gravity;
     uint32_t hook_force, replay_force, continue_force;
+    uint32_t hook_read, replay_read, continue_read;
+    uint32_t hook_format, replay_format, continue_format;
     uint32_t hook_retrace;
     uint32_t movie_picture; /* wnet_on_movie_picture, called by the game itself */
 
@@ -470,6 +472,7 @@ struct rt_wnet_state {
     uint32_t info_cb[WNET_MAX_SEATS];
     uint32_t speaker_cb[WNET_MAX_SEATS]; /* the same for WPADControlSpeaker */
     uint8_t connected_at[WNET_MAX_SEATS]; /* the update each Remote connected at (its low byte) */
+    uint8_t raw_bytes[WNET_MAX_SEATS]; /* set by the game, independent of the physical Remote */
     uint32_t pending_music;
     /* Playing links first, followed by the watchers. Keep their keys in
      * the game's state allocation rather than in the code reservation. */
@@ -538,6 +541,21 @@ static inline int wnet_disable_sync(struct rt_wnet_context* context, struct rt_w
  * 0 the first KPADRead would show. A game that polls WPADProbe before
  * KPADRead would otherwise see the physical controller result (none on a
  * watch-only console) and stop before the gate ever starts. */
+/* The pose of a Remote that can't be read just now, connected and at rest.
+ * It keeps the Nunchuk or Classic Controller it had: a Remote is busy for a
+ * moment whenever its data format is set, and Mario Strikers Charged sets it
+ * by the extension it sees. Shown a bare Remote for that moment, some updates
+ * later it asked for a bare one's format, which made the Remote busy again:
+ * it went round for good, and no button got through. */
+static inline void wnet_rest_pose(struct wnet_seat_input* out, const struct wnet_seat_input* previous) {
+    uint8_t device = WNET_DEV_CORE;
+    if (previous && (previous->dev_type == WNET_DEV_FREESTYLE || previous->dev_type == WNET_DEV_CLASSIC))
+        device = previous->dev_type;
+    for (uint32_t index = 0; index < sizeof(*out); ++index) ((uint8_t*)out)[index] = 0u;
+    out->dev_type = device;
+    out->acc_y = -32;
+}
+
 static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t total_players) {
     for (uint32_t seat = 0; seat < WNET_MAX_SEATS; ++seat) {
         struct wnet_seat_input* in = &slot->seats[seat];
@@ -839,21 +857,116 @@ static inline int wnet_in_kpad(uint32_t kpad_read, uint32_t address) {
 /* The synchronized axes are in 32nds of a g. Raw Wii Remote samples use
  * 104 counts per g and different axes (rtdeliver_put_acc). */
 #define WNET_COUNTS_PER_G 104
-static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
-    for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
+
+/* A stick or trigger in a raw report, from the shared one. The shared one is
+ * what the game's KPAD library made of the raw one: nothing up to `rest`,
+ * then `span` more for 128 of ours, a full push (32 of 34 game programs hold
+ * the pairs 60 and 308 for a Classic Controller's stick, 15 and 71 for a
+ * Nunchuk's). Turned back the same way, so that a light push isn't lost. */
+static __attribute__((noinline)) int32_t wnet_raw_axis(int32_t value, int32_t rest, int32_t span) {
+    if (value == 0) return 0;
+    return value * span / 128 + (value < 0 ? -rest : rest);
+}
+
+/* Whether the game itself reads through WPAD, not its KPAD library or ours. */
+static inline int wnet_game_call(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t caller) {
+    return !st->in_sampler && !wnet_in_kpad(c->kpad_read, caller);
+}
+
+/* WPADRead can be the only way to reach the first KPADRead. Use the
+ * startup seats as soon as sync is active, just like WPADProbe. */
+static inline int wnet_wpad_shared(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
+    return (c->flags & RT_WNET_FLAG_ACTIVE) && !st->stopped;
+}
+
+/* The game's report is as big as the format it asked for on `chan`, shared
+ * or not. Each family has buttons, acceleration and pointer variants. A
+ * later device's size isn't known here: WNET_RAW_UNKNOWN. 0: never asked. */
+#define WNET_RAW_UNKNOWN 1u
+#define WNET_RAW_FORMATS 9u /* 0 to 8: a bare Remote, a Nunchuk, a Classic Controller */
+static inline void wnet_note_format(struct rt_wnet_state* st, int32_t chan, uint32_t format) {
+    const uint32_t family = format / 3u;
+    if ((uint32_t)chan >= WNET_MAX_SEATS) return;
+    st->raw_bytes[chan] = family == 0u ? 42u : family == 1u ? 50u : family == 2u ? 54u : WNET_RAW_UNKNOWN;
+}
+
+/* Whether the Remote on `phys` takes the format the game asked for on the
+ * seat it plays (noted for that seat already: it can be the same channel).
+ * Not when the game put the Remote's own channel in a later device's format:
+ * that channel is read as it is, on every console, so its Remote stays as the
+ * game set it. If the game asked for none on the Remote's channel, its report
+ * there is the shortest one (format 0) from now on, whatever the Remote sends
+ * once sharing stops. */
+static inline int wnet_move_format(struct rt_wnet_state* st, int32_t phys) {
+    if (st->raw_bytes[phys] == WNET_RAW_UNKNOWN) return 0;
+    if (st->raw_bytes[phys] == 0u) st->raw_bytes[phys] = 42u;
+    return 1;
+}
+
+static __attribute__((noinline)) void wnet_copy_bytes(uint8_t* to, const uint8_t* from, uint32_t bytes) {
+    while (bytes-- != 0u) *to++ = *from++;
+}
+
+/* WPADRead after sharing stopped. The Remote on a channel can still be in the
+ * format another seat asked for on it, whose longer report would run past
+ * the game's: `native` (the game's own WPADRead) fills a buffer with room
+ * for any, and the game gets the `bytes` it has room for. A shorter one
+ * leaves the rest of the game's as it was, as WPADRead does. */
+typedef void (*wnet_read_fn)(int32_t chan, uint8_t* status);
+#define WNET_REPORT_ROOM 256u /* PAD_WPAD_ROOM */
+static inline void wnet_read_native(int32_t chan, uint8_t* status, uint32_t bytes, wnet_read_fn native) {
+    uint8_t report[WNET_REPORT_ROOM];
+    if (bytes < 42u) bytes = 0u; /* never asked for, or a size we don't know: the game's own */
+    wnet_copy_bytes(report, status, bytes);
+    native(chan, bytes ? report : status);
+    wnet_copy_bytes(status, report, bytes);
+}
+
+static __attribute__((noinline)) void wnet_raw_sample(uint8_t* status, uint32_t bytes,
+                                                      const struct wnet_seat_input* seat) {
+    const int8_t* const sticks = (const int8_t*)seat + offsetof(struct wnet_seat_input, stick_x);
+    uint32_t axis;
+    wnet_zero(status, bytes);
     wnet_put_be16(status, seat->hold);
     wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * WNET_COUNTS_PER_G / 32));
     wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * WNET_COUNTS_PER_G / 32));
     wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * WNET_COUNTS_PER_G / 32));
     status[40] = seat->dev_type;
-    if (seat->dev_type == WNET_DEV_CLASSIC) {
+    if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
-        wnet_put_be16(status + 44, (uint16_t)(int16_t)seat->stick_x);
-        wnet_put_be16(status + 46, (uint16_t)(int16_t)seat->stick_y);
-        wnet_put_be16(status + 48, (uint16_t)(int16_t)seat->rstick_x);
-        wnet_put_be16(status + 50, (uint16_t)(int16_t)seat->rstick_y);
-        status[52] = seat->l_trig;
-        status[53] = seat->r_trig;
+        for (axis = 0u; axis < 4u; ++axis)
+            wnet_put_be16(status + 44 + axis * 2u, (uint16_t)wnet_raw_axis(sticks[axis], 60, 250));
+        status[52] = (uint8_t)wnet_raw_axis(seat->l_trig, 30, 76);
+        status[53] = (uint8_t)wnet_raw_axis(seat->r_trig, 30, 76);
+    }
+    if (seat->dev_type == WNET_DEV_FREESTYLE && bytes >= 50u) {
+        /* The packet has no Nunchuk acceleration. Match KPAD's resting -1 g on Y. */
+        wnet_put_be16(status + 46, WNET_COUNTS_PER_G);
+        for (axis = 0u; axis < 2u; ++axis) status[48 + axis] = (uint8_t)wnet_raw_axis(sticks[axis], 15, 57);
+    }
+}
+
+/* The game's report of a shared seat. One that can't be read has zeros, as
+ * the game's own WPADRead gives: left as they were, the last buttons would
+ * stay held, and a buffer on the stack could differ between consoles. */
+static inline void wnet_read_seat(const struct rt_wnet_context* c, const struct rt_wnet_state* st, int32_t chan,
+                                  uint8_t* status, uint32_t bytes) {
+    const int32_t error = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);
+    if (bytes < 42u) bytes = 42u;
+    if (error) {
+        wnet_zero(status, bytes);
+        status[40] = WNET_DEV_NONE;
+        status[41] = (uint8_t)error;
+        return;
+    }
+    const struct wnet_seat_input* const seat = &st->cur_slot.seats[chan];
+    wnet_raw_sample(status, bytes, seat);
+    if (seat->dpd_valid) wnet_put_dots(status + 8, seat);
+}
+
+static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    wnet_raw_sample(status, bytes, seat);
+    if (seat->dev_type == WNET_DEV_CLASSIC) {
         status[bytes - 2] = 7;
     } else {
         status[bytes - 2] = wnet_is_motion_device(seat->dev_type)     ? WNET_FORMAT_MOTION
