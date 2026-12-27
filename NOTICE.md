@@ -145,6 +145,8 @@ only (how its choices files and macros work), never copied. Behavioural referenc
 - Dolphin's independent parser/patcher (GPL-2.0-or-later), read for
   behaviour only, at commit `f6a67aa6e722350db3fc778e4f881cb60090faa1`:
   `Source/Core/DiscIO/RiivolutionParser.cpp`, `RiivolutionPatcher.cpp`
+  (`FindFilenameNodeInFST`: a by-name patch takes the first file of that
+  name in disc table order, ignoring case)
 - WiiBrew hardware/format pages (`/dev/di`, `/dev/sdio/slot0`, Wii Disc,
   Apploader, Memory map).
 - Dolphin's HLE (GPL-2.0-or-later), read for behaviour only, at

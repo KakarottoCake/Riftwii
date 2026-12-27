@@ -932,22 +932,28 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
             continue;
         }
         if (patch.is_filename) {
-            // A bare name is a search: every disc file called that is
-            // patched (as a by-name <folder> does).
-            const std::vector<std::uint32_t> matches = fst.find_files_named(patch.disc, true);
-            if (matches.empty()) {
-                mod.notes.push_back("no disc file is called '" + patch.disc + "', skipped");
-                continue;
-            }
-            patch.is_filename = false;
-            for (std::uint32_t m : matches) {
-                FilePatch one = patch;
-                if (!fst.path_of(m, one.disc)) {
-                    error = "cannot name '" + patch.disc + "'";
+            // Dolphin uses the first file in table order for both <file> and <folder>.
+            bool multiple = false;
+            const std::uint32_t match = fst.first_file_named(patch.disc, &multiple);
+            if (match == Fst::npos) {
+                if (!try_push_back(mod.notes, "no disc file is called '" + patch.disc + "', skipped")) {
+                    error = "no memory to list the names that are not on the disc";
                     return false;
                 }
-                add(one);
+                continue;
             }
+            std::string path;
+            if (!fst.path_of(match, path)) {
+                error = "cannot name '" + patch.disc + "'";
+                return false;
+            }
+            if (multiple && !try_push_back(mod.notes, multiple_matches_note(patch.disc, path))) {
+                error = "no memory to list the disc files with the same name";
+                return false;
+            }
+            patch.disc = std::move(path);
+            patch.is_filename = false;
+            add(patch);
             continue;
         }
         const std::uint32_t index = fst.find(patch.disc, true);

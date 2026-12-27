@@ -43,6 +43,11 @@ bool record_missing_mod_input(std::vector<MissingModInput>& out, const std::stri
 // Riivolution skips without a word. The log's notes still name it.
 void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 
+// Log which disc file won a by-name search with several matches.
+std::string multiple_matches_note(const std::string& name, const std::string& path);
+// Whether a note is one of those: a long log leaves out the routine notes only.
+bool is_multiple_matches_note(const std::string& note);
+
 // Turns a plan's <folder> patches into <file> patches against a disc's FST,
 // keeping document order with the plan's own <file> patches (memory,
 // savegame and DLC steps are left to their own runtimes). Semantics, from the
@@ -56,7 +61,8 @@ void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 //     with it). A rooted disc folder that does not exist is skipped unless
 //     `create` is set; multi-region packages use this for other regions.
 //   - An empty `disc` is a filename search: every file of the external
-//     folder replaces every disc file of that name, wherever it is;
+//     folder replaces the first disc file of that name in table order,
+//     ignoring ASCII case, as in Dolphin's RiivolutionPatcher.cpp;
 //     `recursive` includes subfolders. A bare name (not rooted) works the
 //     same way, since the documentation gives it no folder meaning.
 //   - `resize` and `length` carry over to each file patch.
@@ -64,9 +70,9 @@ void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 //     Riivolution does) with a note; any other listing failure is an error.
 // External entries are visited in name order (ASCII case folded) so the
 // result does not depend on the card's directory order. `notes` receives
-// one line per folder saying what it expanded to. `missing_folders`, when
-// given, receives each external folder that is not there although this
-// disc would take its files (its disc folder exists, or it is a by-name
+// one summary per folder and the chosen path for each ambiguous name.
+// `missing_folders`, when given, lists missing external folders whose
+// files this disc would take (the disc folder exists, or it is a by-name
 // search): a folder for another region's directory, or one that would only
 // add files (it creates its disc folder, or creates into one that holds no
 // file it could replace), is not counted, as file_patch_replaces_disc_file
@@ -76,8 +82,9 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                  std::vector<std::string>* missing_folders = nullptr);
 
 // User-visible diagnosis for a package whose plan produced nothing at all.
-// `folder_notes` are the per-folder summary lines expand_plan appended for
-// this package ("<folder ..>: R replaced, C created, S skipped"). A plan
+// `folder_notes` are the notes expand_plan appended for this package: a
+// summary line per folder ("<folder ..>: R replaced, C created, S skipped").
+// The other kind, multiple_matches_note, only comes with a replaced file. A plan
 // with no steps means no choice was on; folders that matched nothing name
 // themselves so a misplaced external folder or a missing create="true" is
 // fixable instead of looking like a wrong-game refusal.

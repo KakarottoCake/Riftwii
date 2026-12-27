@@ -98,6 +98,7 @@ bool game_needs_runtime_code_in_mem2(const std::string& game_id);
 bool game_needs_most_of_mem2(const std::string& game_id);
 bool game_shares_music_beat(const std::string& game_id);
 bool game_polls_one_remote(const std::string& game_id);
+bool game_times_its_draw_wait(const std::string& game_id);
 bool game_polls_connected_remotes(const std::string& game_id);
 bool game_loads_until_remote_connects(const std::string& game_id);
 bool game_loads_in_small_reads(const std::string& game_id);

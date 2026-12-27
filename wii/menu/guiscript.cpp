@@ -101,6 +101,7 @@ void Shot(const std::string& path, const void* xfb, int width, int height) {
 
 bool g_fail_launch = false;
 bool g_launch_shots = false;
+bool g_power_off = false;
 
 // Runs commands until one needs frames to pass.
 void Advance(const void* xfb, int width, int height) {
@@ -162,6 +163,9 @@ void Advance(const void* xfb, int width, int height) {
             g_launch_shots = true;
         } else if (cmd == "failnext") {
             g_fail_launch = true;
+        } else if (cmd == "poweroff") {
+            logf("guiscript: pressing the power button\n");
+            g_power_off = true;
         } else if (cmd == "crash") {
             logf("guiscript: crashing on purpose\n");
             asm volatile("trap");  // a program exception, in Dolphin too
@@ -182,6 +186,8 @@ void Advance(const void* xfb, int width, int height) {
 }  // namespace
 
 bool GuiScriptFailLaunch() { return g_fail_launch; }
+
+bool GuiScriptPowerOff() { return g_power_off; }
 
 void GuiScriptLaunchShot(int percent, const void* xfb, int width, int height) {
     if (g_launch_shots) Shot("sd:/riftwii/launch_" + std::to_string(percent) + ".bmp", xfb, width, height);

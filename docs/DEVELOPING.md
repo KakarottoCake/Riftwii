@@ -183,8 +183,9 @@ Two scripts on the card drive a run without hands on a controller:
   screenshots (`wait`, `point`, `nopoint`, `press`, `gcpress` for a GameCube
   controller's A or B on port 1, `hold`, `release`,
   `glide`, `shot`, `slowmo <factor>` to stretch every
-  transition for frame-by-frame screenshots, and `failnext` and `crash`
-  to test the way back from a failed launch and the crash screen; see
+  transition for frame-by-frame screenshots, `failnext` and `crash`
+  to test the way back from a failed launch and the crash screen, and
+  `poweroff` as the last line to end the Dolphin run; see
   `wii/menu/guiscript.hpp`). After a restart the menu reads
   `guiscript-restart.txt` instead. Pull the screenshots (and
   `crashscreen.bmp`) out of the SD image afterwards.

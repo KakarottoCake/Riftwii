@@ -509,24 +509,25 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
     // Patches on the same file apply in order, one on top of the other.
     std::vector<std::string> order;
     std::map<std::string, std::vector<FilePatch>> groups;
-    for (const FilePatch& patch : files) {
-        std::vector<std::string> targets;
+    for (FilePatch patch : files) {
         if (patch.is_filename) {
-            std::vector<std::uint32_t> named = fst.find_files_named(patch.disc, true);
-            for (std::uint32_t i : named) {
-                std::string path;
-                if (fst.path_of(i, path)) targets.push_back(path);
+            bool multiple = false;
+            const std::uint32_t match = fst.first_file_named(patch.disc, &multiple);
+            if (match == Fst::npos) {
+                logf("GameCube: no disc file is called '%s', skipped\n", patch.disc.c_str());
+                continue;
             }
-        } else {
-            targets.push_back(patch.disc);
+            std::string path;
+            if (!fst.path_of(match, path)) {
+                error = "cannot name '" + patch.disc + "'";
+                return false;
+            }
+            if (multiple) logf("GameCube: %s\n", multiple_matches_note(patch.disc, path).c_str());
+            patch.disc = std::move(path);
+            patch.is_filename = false;
         }
-        for (const std::string& t : targets) {
-            FilePatch one = patch;
-            one.disc = t;
-            one.is_filename = false;
-            if (!groups.count(t)) order.push_back(t);
-            groups[t].push_back(one);
-        }
+        if (!groups.count(patch.disc)) order.push_back(patch.disc);
+        groups[patch.disc].push_back(std::move(patch));
     }
     out.clear();
     for (const std::string& disc_path : order) {

@@ -2390,24 +2390,44 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
     rt_host_rvz_ticks = 0;
 }
 
-void TestNetworkStreams() {
-    for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
-        for (const char* name : {"iso", "wbfs"}) {
-            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, false, true);
-        }
-        for (const char* name : {"iso", "wbfs", "none-128k.rvz", "zstd-32k-l19.rvz",
-                                 "zstd-128k-l5.rvz", "zstd-256k-l22.rvz", "zstd-2m-l3.rvz"}) {
-            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ);
-        }
-        CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ);
-        CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097);
-        CheckNetworkStream("zstd-32k-l19.rvz", protocol, RTNET_MAX_READ, 4097);
-        for (const char* name : {"iso", "wbfs", "zstd-32k-l19.rvz", "zstd-128k-l5.rvz", "none-128k.rvz"}) {
-            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, true);
-        }
-        CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ, true);
-        CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097, true);
+void TestNetworkStreams(std::uint32_t protocol) {
+    for (const char* name : {"iso", "wbfs", "none-128k.rvz", "zstd-32k-l19.rvz",
+                             "zstd-128k-l5.rvz", "zstd-256k-l22.rvz", "zstd-2m-l3.rvz"}) {
+        CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ);
     }
+    CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ);
+    CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097);
+    CheckNetworkStream("zstd-32k-l19.rvz", protocol, RTNET_MAX_READ, 4097);
+    for (const char* name : {"iso", "wbfs", "zstd-32k-l19.rvz", "zstd-128k-l5.rvz", "none-128k.rvz"}) {
+        CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, true);
+    }
+    CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ, true);
+    CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097, true);
+}
+
+// The network cases in parts of similar length, which ctest runs side by
+// side (CMakeLists.txt): one after another they took a minute. A part with
+// `interleaved` set is that one disc, read by several streams in turn.
+struct NetworkPart {
+    const char* name;
+    std::uint32_t protocol;
+    const char* interleaved;
+};
+constexpr NetworkPart kNetworkParts[] = {
+    {"smb2", RTNET_SMB2, nullptr},
+    {"smb2_iso", RTNET_SMB2, "iso"},
+    {"smb2_wbfs", RTNET_SMB2, "wbfs"},
+    {"nfs4", RTNET_NFS4, nullptr},
+    {"nfs4_iso", RTNET_NFS4, "iso"},
+    {"nfs4_wbfs", RTNET_NFS4, "wbfs"},
+};
+// Everything else: the image reader, and the runtime off the card and USB.
+constexpr char kLocalPart[] = "local";
+
+bool KnownPart(const std::string& part) {
+    if (part == kLocalPart) return true;
+    return std::any_of(std::begin(kNetworkParts), std::end(kNetworkParts),
+                       [&part](const NetworkPart& network) { return part == network.name; });
 }
 
 void TestRuntime() {
@@ -2435,19 +2455,25 @@ void TestRuntime() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "usage: rvz_tests <tests/fixtures>" << std::endl;
+    // Without a part, all of them run.
+    const bool everything = argc == 2;
+    const std::string part = argc == 3 ? argv[2] : "";
+    if (!everything && !KnownPart(part)) {
+        std::cerr << "usage: rvz_tests <tests/fixtures> [part]" << std::endl;
         return 2;
     }
     g_dir = argv[1];
-    TestSha1();
-    TestUnpackWindows();
-    TestImages();
-    TestStub();
-    TestVerdicts();
-    TestDamage();
-    TestHostile();
-    TestDiscImage();
+    const bool local = everything || part == kLocalPart;
+    if (local) {
+        TestSha1();
+        TestUnpackWindows();
+        TestImages();
+        TestStub();
+        TestVerdicts();
+        TestDamage();
+        TestHostile();
+        TestDiscImage();
+    }
     // The runtime keeps 32-bit addresses, so its tests need memory below
     // 4 GiB, which not every host gives (macOS has no way to ask for it).
     // The image tests above have run and still count.
@@ -2455,9 +2481,18 @@ int main(int argc, char** argv) {
         std::cerr << "no memory below 4 GiB on this host; skipping the runtime tests" << std::endl;
         return g_failures == 0 ? 77 : 1;  // 77: ctest counts the run skipped, not passed
     }
-    TestRuntime();
-    TestRuntimeNetwork();
-    TestNetworkStreams();
+    if (local) {
+        TestRuntime();
+        TestRuntimeNetwork();
+    }
+    for (const NetworkPart& network : kNetworkParts) {
+        if (!everything && part != network.name) continue;
+        if (network.interleaved != nullptr) {
+            CheckNetworkStream(network.interleaved, network.protocol, RTNET_MAX_READ, RTNET_MAX_READ, false, true);
+        } else {
+            TestNetworkStreams(network.protocol);
+        }
+    }
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

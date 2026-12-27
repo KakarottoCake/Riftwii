@@ -613,7 +613,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `app_list.py`, `app_list_check.cpp` | The app store's list: pins each app's release, checks its download and writes apps.json; reads it back as the Wii does |
 | `mod_list.py` | The Riivolution mods list: finds GameBanana mods that really are Riivolution packs and writes mods.json and their icons (docs/MODS.md) |
 | `rvz/make_test_disc.py` | The RVZ test fixtures |
-| `dolphin/` | Dolphin test harness: `run.sh`, the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
+| `dolphin/` | Dolphin test harness: `run.sh`, `waitfor.py` (waits for a log line, the memory bridge or the end of a run), the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp`, `bannercanvas.hpp` | Inspecting banner layouts, animation and textures; the size of the picture it draws |

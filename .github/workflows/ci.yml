@@ -110,7 +110,7 @@ jobs:
       # memory, so those mappings fail and the suites skip or break. They
       # run in the next step with UBSan alone.
       - name: Test (AddressSanitizer and UBSan)
-        run: ctest --test-dir build-asan --output-on-failure -j4 -E '^(rtfs|rtfat|hook|rvz|vsdblob)$'
+        run: ctest --test-dir build-asan --output-on-failure -j4 -E '^(rtfs|rtfat|hook|rvz(_.*)?|vsdblob)$'
       - name: Configure (UBSan only)
         run: cmake -S . -B build-ubsan -G Ninja -DRIFTWII_SANITIZE=ON -DRIFTWII_SANITIZE_ADDRESS=OFF
       - name: Build (UBSan only)
@@ -118,7 +118,7 @@ jobs:
       - name: Test low-memory suites (UBSan only)
         run: |
           set -o pipefail
-          ctest --test-dir build-ubsan --output-on-failure -V -R '^(rtfs|rtfat|hook|rvz|vsdblob)$' 2>&1 | tee ctest.log
+          ctest --test-dir build-ubsan --output-on-failure -j4 -V -R '^(rtfs|rtfat|hook|rvz(_.*)?|vsdblob)$' 2>&1 | tee ctest.log
           # As in the host-tests job: a suite that found no low memory
           # skips (ctest's exit 77) and still passes, so a skip is a failure.
           if grep -F '***Skipped' ctest.log; then
