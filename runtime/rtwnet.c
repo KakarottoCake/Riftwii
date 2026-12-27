@@ -20,7 +20,7 @@
 #define WNET_FLOAT_ONE 0x3F800000u
 #define WNET_FLOAT_MINUS_ONE 0xBF800000u
 
-static void wnet_zero(void* dst, size_t n) {
+void wnet_zero(void* dst, size_t n) {
     uint8_t* p = (uint8_t*)dst;
     size_t i;
     for (i = 0; i < n; ++i) p[i] = 0u;

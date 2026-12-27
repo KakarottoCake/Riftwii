@@ -3,9 +3,11 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -1538,7 +1540,7 @@ void test_raw_wpad() {
     uint8_t sample[55];
     auto read = [&](int chan, unsigned bytes) {
         std::memset(sample, 0xa5, sizeof(sample));
-        wnet_read_seat(&context, &state, chan, sample);
+        wnet_read_seat(&context, &state, chan, sample, chan >= 0 && chan < 4 ? state.raw_bytes[chan] : 0);
         for (unsigned i = bytes; i < sizeof(sample); ++i) assert(sample[i] == 0xa5);
     };
     auto& host = state.cur_slot.seats[0];
@@ -1557,15 +1559,29 @@ void test_raw_wpad() {
     read(1, 50);
     assert(sample[40] == WNET_DEV_FREESTYLE && sample[41] == 0);
     assert(wnet_be16(sample + 42) == 0 && wnet_be16(sample + 44) == 0 && wnet_be16(sample + 46) == 104);
-    // A Nunchuk's stick reaches about 100, not our 127.
-    assert(static_cast<int8_t>(sample[48]) == -71 && sample[49] == 28);
+    // As the game counts a Nunchuk's stick: from 15, 56 more for a full push.
+    assert(static_cast<int8_t>(sample[48]) == -55 && sample[49] == 31);
     guest.stick_x = 127;
     guest.stick_y = -127;
     read(1, 50);
-    assert(sample[48] == 100 && static_cast<int8_t>(sample[49]) == -100);
+    assert(sample[48] == 71 && static_cast<int8_t>(sample[49]) == -71);
     uint8_t unified[56];
     wnet_unified_sample(unified, sizeof(unified), &guest);
-    assert(unified[54] == 4 && unified[47] == 0 && unified[48] == 0 && unified[49] == 0);
+    assert(std::memcmp(sample, unified, 50) == 0 && unified[54] == 4);
+    for (unsigned i = 50; i < 54; ++i) assert(unified[i] == 0);
+    // Every push of a stick or trigger comes back as the game read it from
+    // the player's own report (KPAD: nothing up to `rest`, then `span`).
+    const auto game_reads = [](int raw, int rest, int span, int full) {
+        const int past = std::max(std::abs(raw) - rest, 0);
+        const int value = std::min((past * full + span / 2) / span, full);
+        return raw < 0 ? -value : value;
+    };
+    for (int push = -127; push <= 127; ++push) {
+        assert(std::abs(game_reads(wnet_raw_axis(push, 15, 57), 15, 56, 127) - push) <= 2);
+        assert(std::abs(game_reads(wnet_raw_axis(push, 60, 250), 60, 248, 127) - push) <= 1);
+    }
+    for (int pull = 0; pull <= 255; ++pull)
+        assert(std::abs(game_reads(wnet_raw_axis(pull, 30, 76), 30, 150, 255) - pull) <= 2);
 
     // A changed device cannot enlarge the buffer the game already allocated.
     host.dev_type = WNET_DEV_CLASSIC;
@@ -1582,10 +1598,11 @@ void test_raw_wpad() {
     assert(set_format(0, 8) == 0);
     read(0, 54);
     assert(sample[40] == WNET_DEV_CLASSIC && sample[41] == 0 && wnet_be16(sample + 42) == 0x4321);
-    // Games take 308 for a full push of a Classic Controller's stick.
-    assert(static_cast<int16_t>(wnet_be16(sample + 44)) == -381 && wnet_be16(sample + 46) == 267);
-    assert(wnet_be16(sample + 48) == 123 && static_cast<int16_t>(wnet_be16(sample + 50)) == -27);
-    assert(sample[52] == 128 && sample[53] == 255);
+    // Games count a Classic Controller's stick from 60 and take 308 for a
+    // full push, and its triggers from 30 to 180.
+    assert(static_cast<int16_t>(wnet_be16(sample + 44)) == -308 && wnet_be16(sample + 46) == 233);
+    assert(wnet_be16(sample + 48) == 140 && static_cast<int16_t>(wnet_be16(sample + 50)) == -77);
+    assert(sample[52] == 106 && sample[53] == 181);
     wnet_unified_sample(unified, sizeof(unified), &host);
     assert(std::memcmp(sample, unified, 54) == 0 && unified[54] == 7 && unified[55] == 0);
     assert(set_format(0, 2) == 0);
@@ -1625,14 +1642,17 @@ void test_raw_wpad() {
     host.dpd_valid = 0;
 
     guest.wpad_err = -2;
-    read(1, 42);
+    read(1, 50);
     assert(sample[41] == 0xfe);
     host.dev_type = WNET_DEV_NONE;
     guest.wpad_err = -1;
     for (int chan : {-1, 0, 1, 2, 4}) {
         assert(set_format(chan, 8) == -1);
-        read(chan, 42);
+        const unsigned bytes = chan == 1 ? 50 : 42;  // the format asked for above
+        read(chan, bytes);
         assert(sample[40] == WNET_DEV_NONE && sample[41] == 0xff);
+        // Nothing stays held, whatever the seat or the buffer had.
+        for (unsigned i = 0; i < bytes; ++i) assert(sample[i] == 0 || i == 40 || i == 41);
     }
     state.stopped = 1;
     assert(!wnet_wpad_shared(&context, &state));
@@ -1645,7 +1665,7 @@ void test_raw_wpad() {
     };
     auto read_native = [&](int chan, unsigned bytes) {
         std::memset(sample, 0xa5, sizeof(sample));
-        wnet_read_native(&state, chan, sample, native);
+        wnet_read_native(chan, sample, chan >= 0 && chan < 4 ? state.raw_bytes[chan] : 0, native);
         for (unsigned i = 0; i < sizeof(sample); ++i) assert(sample[i] == (i < bytes ? 0x10 + chan : 0xa5));
     };
     native_bytes = 54;
@@ -1663,6 +1683,15 @@ void test_raw_wpad() {
     wnet_note_format(&state, 0, 9);
     read_native(0, 55);
     read_native(3, 55);
+    // Once its Remote was set for another seat, such a channel has the
+    // shortest report; a later device's stays unknown.
+    wnet_note_moved_format(&state, 3);
+    read_native(3, 42);
+    wnet_note_moved_format(&state, 0);
+    read_native(0, 55);
+    wnet_note_format(&state, 0, 4);
+    wnet_note_moved_format(&state, 0);
+    read_native(0, 50);
     wnet_note_format(&state, 4, 2);
     wnet_note_format(&state, -1, 2);
     read_native(4, 55);

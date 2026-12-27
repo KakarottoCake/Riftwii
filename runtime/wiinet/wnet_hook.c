@@ -1401,14 +1401,15 @@ static int wnet_output_channel(const struct rt_wnet_context* c, int32_t* chan) {
 void wnet_on_read(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t unused1, uint32_t unused2,
                   uint32_t caller_lr) {
     struct rt_wnet_state* st = wnet_st(c);
+    const uint32_t bytes = (uint32_t)chan < WNET_MAX_SEATS ? st->raw_bytes[chan] : 0u;
     (void)unused1;
     (void)unused2;
     if (!status || !wnet_game_call(c, st, caller_lr))
         wnet_replay_read(chan, status);
     else if (wnet_wpad_shared(c, st))
-        wnet_read_seat(c, st, chan, status);
+        wnet_read_seat(c, st, chan, status, bytes);
     else
-        wnet_read_native(st, chan, status, wnet_replay_read);
+        wnet_read_native(chan, status, bytes, wnet_replay_read);
 }
 
 int32_t wnet_on_format(struct rt_wnet_context* c, int32_t chan, uint32_t format, uint32_t unused1, uint32_t unused2,
@@ -1423,7 +1424,10 @@ int32_t wnet_on_format(struct rt_wnet_context* c, int32_t chan, uint32_t format,
         /* Local setup can fail while a Remote reconnects. Only the agreed
          * seat decides whether the game continues to WPADRead on every console. */
         result = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);
-        if (result == 0 && wnet_output_channel(c, &phys)) wnet_replay_format(phys, format);
+        if (result == 0 && wnet_output_channel(c, &phys)) {
+            wnet_replay_format(phys, format);
+            wnet_note_moved_format(st, phys);
+        }
     } else {
         result = wnet_replay_format(chan, format);
     }

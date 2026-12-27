@@ -379,6 +379,7 @@ uint32_t wnet_be32(const uint8_t* p);
 void wnet_put_be32(uint8_t* p, uint32_t v);
 uint16_t wnet_be16(const uint8_t* p);
 void wnet_put_be16(uint8_t* p, uint16_t v);
+void wnet_zero(void* dst, size_t n);
 
 /* The two sensor-bar dots the Wii Remote's camera would see where `seat`
  * points, as WPADRead's first two camera objects (rtdeliver.h's layout: x and
