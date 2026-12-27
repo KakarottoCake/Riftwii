@@ -441,6 +441,10 @@ void test_find_draw_wait() {
     put_word(kBranch, call(kBranch, kClock) & ~1u);
     put(kAt, wait(kAt, kBranch, kBranch));
     assert(riftwii::find_draw_wait(text, kClock) == kAt);
+    put(kAt, wait(kAt, kClock, kBranch)); /* or only one of the two does */
+    assert(riftwii::find_draw_wait(text, kClock) == kAt);
+    put(kAt, wait(kAt, kBranch, kClock));
+    assert(riftwii::find_draw_wait(text, kClock) == kAt);
     put(kAt, wait(kAt, kBranch, kBranch + 4u)); /* the second read is something else */
     assert(riftwii::find_draw_wait(text, kClock) == 0u);
     put(kAt, wait(kAt, kBranch, kBranch));

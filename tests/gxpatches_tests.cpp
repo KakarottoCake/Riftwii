@@ -42,6 +42,8 @@ void test_protected() {
     EXPECT_TRUE(game_clears_mem1_top("RB4E08"));
     EXPECT_TRUE(game_polls_one_remote("RB4E08"));
     EXPECT_FALSE(game_polls_one_remote("RGQE70"));
+    EXPECT_TRUE(game_times_its_draw_wait("R4QP01"));
+    EXPECT_FALSE(game_times_its_draw_wait("RB4E08"));
     EXPECT_TRUE(game_polls_connected_remotes("SF8E01"));
     EXPECT_TRUE(game_polls_connected_remotes("SIIE8P"));
     EXPECT_FALSE(game_polls_connected_remotes("ROLE8P"));
