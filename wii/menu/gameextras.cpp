@@ -501,8 +501,7 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
         // now (a drive pulled out after Continue), and this one's cheat is
         // another one (CodeRabbit on #894).
         if (log && state.cheat_warning_asked && state.cheat_warning_accepted != warning.key()) {
-            logf("Cheats: all left out: that cheat is from %s, which isn't the file you were asked about.\n",
-                 source.c_str());
+            logf("Cheats: all left out: that cheat, from %s, isn't the one you were asked about.\n", source.c_str());
             count = 0;
             return {};
         }

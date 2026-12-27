@@ -756,7 +756,7 @@ void ImportNetplayWaits() {
             // the shared counts leave those out (wnet_note_extra_read).
             if (stats.reason == WNET_END_DISC && stats.other_words[0]) {
                 if (stats.own_words[0])
-                    logf("Wii netplay: this console waited for %u shared disc reads to end.\n",
+                    logf("Wii netplay: this console waited until %u of the disc reads every console shares had ended.\n",
                          static_cast<unsigned>(stats.own_words[0]));
                 else
                     logf("Wii netplay: this console waited for the disc reads it had begun itself.\n");
