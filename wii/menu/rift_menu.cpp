@@ -17385,6 +17385,14 @@ static void MenuCheats(FrontendState& state)
 	mainWindow->Append(&w);
 
 	const auto say = [&](const std::string& text) { noteTxt.SetText(text.c_str()); };
+	// The rows again, as they are now. A press still waiting was made on the
+	// old rows, and must not act on whatever has taken their place.
+	const auto rebuild = [&]() {
+		build();
+		list.GetClicked();
+		list.GetClickedBack();
+		list.Refresh();
+	};
 	// Fetching blocks for a few seconds: the message is drawn first.
 	const auto fetch = [&]() {
 		BusyScope busy;
@@ -17418,8 +17426,7 @@ static void MenuCheats(FrontendState& state)
 		if (ok) {
 			if (game.cheat_source != main) {
 				say(tr("Downloaded cheats to {1}. Your chosen file stays selected.", {main}));
-				build();
-				list.Refresh();
+				rebuild();
 				return;
 			}
 			// Said plainly either way: the same list again looked like
@@ -17435,8 +17442,7 @@ static void MenuCheats(FrontendState& state)
 			logf("Cheats: download failed: %s\n", error.c_str());
 			say(tr("Could not download cheats: {1}", {FlatCapped(error, 90)}));
 		}
-		build();
-		list.Refresh();
+		rebuild();
 	};
 	// A game opened for the first time gets its cheats straight away, with
 	// the page drawn and saying so (it was blank and still while the
@@ -17447,8 +17453,7 @@ static void MenuCheats(FrontendState& state)
 		if (riftwii::wii::NetDown()) {
 			status = tr("No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.");
 			logf("Cheats: none for %s yet; not downloaded, the network failed earlier\n", state.game_id.c_str());
-			build();
-			list.Refresh();
+			rebuild();
 		} else {
 			fetch();
 		}
@@ -17480,11 +17485,7 @@ static void MenuCheats(FrontendState& state)
 			name = file.cheats[ref.cheat].name;
 		}
 		search.clear();
-		build();
-		// A press still waiting was made on the results' rows, not on these.
-		list.GetClicked();
-		list.GetClickedBack();
-		list.Refresh();
+		rebuild();
 		list.Select(cheatRow(name, act));
 		shownRow = -1;
 	};
@@ -17532,8 +17533,7 @@ static void MenuCheats(FrontendState& state)
 			return;
 		}
 		search = words;
-		build();
-		list.Refresh();
+		rebuild();
 		list.Select(0);
 	};
 	bool done = false;
@@ -17633,8 +17633,7 @@ static void MenuCheats(FrontendState& state)
 					showSource();
 					std::string saveError;
 					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
-					build();
-					list.Refresh();
+					rebuild();
 					// Another file shown now: its cheat of that name is not this one.
 					shownRow = game.cheat_source == source ? cheatRow(c.name, ref.act) : 0;
 					list.Select(shownRow);
@@ -17654,8 +17653,7 @@ static void MenuCheats(FrontendState& state)
 					const std::string source = game.cheat_source;
 					load();
 					showSource();
-					build();
-					list.Refresh();
+					rebuild();
 					shownRow = game.cheat_source == source ? cheatRow(name, ref.act) : 0;
 					list.Select(shownRow);
 					// Said plainly: the page looks the same after a save.
@@ -17674,8 +17672,7 @@ static void MenuCheats(FrontendState& state)
 				std::string error;
 				const bool saved = saveChoices(error);
 				if (!saved) say(error);
-				build();
-				list.Refresh();
+				rebuild();
 				list.Select(acted);
 				shownRow = saved ? -1 : acted;  // why it was not saved stays up
 			}
