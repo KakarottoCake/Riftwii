@@ -15063,6 +15063,16 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
 }
 
+// `warning` names a picked cheat whose code is cut short (CheckCodeBuilds);
+// empty when there is none. False: Cancel.
+static bool ConfirmIncompleteCheat(FrontendState& state, const std::string& warning)
+{
+	if (warning.empty() || warning == state.cheat_warning_accepted) return true;
+	if (ShowPopupSafeFirst(tr("Before you play"), warning, tr("Cancel"), tr("Continue")) != 1) return false;
+	state.cheat_warning_accepted = warning;
+	return true;
+}
+
 // `sdCard`: the launch uses an SD card in slot A whatever the saved choice
 // says (a real card's fallback to the game's own SD card).
 static bool ConfirmGcCardOff(const FrontendState& state, bool sdCard = false)
@@ -20650,8 +20660,7 @@ static int MenuHome(FrontendState& state)
 			} else if (std::string codes_error, cheat_warning; !riftwii::wii::CheckCodeBuilds(state, codes_error, &cheat_warning)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
-			} else if (!cheat_warning.empty() &&
-				   ShowPopupSafeFirst(tr("Before you play"), cheat_warning, tr("Cancel"), tr("Continue")) != 1) {
+			} else if (!ConfirmIncompleteCheat(state, cheat_warning)) {
 				// Keep the picks intact so the player can edit the named cheat.
 			} else if (!ConfirmGcCardOff(state)) {
 				// Cancel stays on the game's page.
