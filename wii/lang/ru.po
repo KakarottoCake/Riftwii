@@ -6788,3 +6788,6 @@ msgstr "Версия d2x v11 beta3 установлена только в час
 
 msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
 msgstr "Обновите cIOS до d2x v11 beta3 в слотах {1}. Старые версии мешают найти причину ошибок. Инструкция: {2}"
+
+msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
+msgstr "Этот чит-код, похоже, неполный, и игра может зависнуть. Отключите его или замените: {1}"

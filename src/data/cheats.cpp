@@ -755,13 +755,20 @@ bool replace_cheat_code_lines(std::string& text, const std::string& name,
     return false;
 }
 
-std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count) {
+namespace {
+bool truncated_cheat(const Cheat& cheat);
+}
+
+std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count,
+                                    std::string* incomplete) {
     std::vector<std::uint8_t> out;
     count = 0;
     put32(out, 0x00D0C0DE);
     put32(out, 0x00D0C0DE);
+    if (incomplete) incomplete->clear();
     for (const Cheat& c : file.cheats) {
         if (c.needs_values || c.words.empty() || enabled.count(c.name) == 0) continue;
+        if (incomplete && incomplete->empty() && truncated_cheat(c)) *incomplete = c.name;
         for (std::uint32_t w : c.words) put32(out, w);
         ++count;
     }
@@ -1059,6 +1066,32 @@ bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
     if (type >= 0x80 && type <= 0x8E) return true;
     if (type >= 0xA0 && type <= 0xAE) return true;
     if ((type >= 0xC6 && type <= 0xCE) || type == 0xE0 || type == 0xE2) return true;
+    return false;
+}
+
+// Check each pick before joining them. Otherwise missing instructions
+// can consume the next cheat or the list terminator. Leave unfamiliar
+// formats alone since we cannot tell where their next header starts.
+bool truncated_cheat(const Cheat& cheat) {
+    const auto& words = cheat.words;
+    if (words.size() % 2 != 0) return true;
+    for (std::size_t line = 0; line < words.size() / 2; ++line) {
+        const auto first = words[2 * line];
+        const auto value = words[2 * line + 1];
+        const auto type = (first >> 24) & 0xFEu;
+        // Without the bit that changes nothing on a goto (66) or a gosub (68
+        // to 6E, all four to the handler).
+        const auto jump = type & ~0x10u;
+        std::size_t extra = 0;
+        if (type == 0xF2 || type == 0xF4) extra = value & 0xFFu;
+        else if (type == 0xF6) extra = first & 0xFFu;
+        // A jump can skip data or lead into another pick. Its offset
+        // isn't a block length, and the following lines may be data.
+        else if (jump == 0x66 || (jump >= 0x68 && jump <= 0x6E)) return false;
+        else if (!lines_after(type, value, extra)) return false;
+        if (extra > words.size() / 2 - line - 1) return true;
+        line += extra;
+    }
     return false;
 }
 

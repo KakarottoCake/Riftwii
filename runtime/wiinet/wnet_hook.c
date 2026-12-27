@@ -866,6 +866,13 @@ static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c
         if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
             st->stopped = 1u;
             st->stats.reason = WNET_END_DISC;
+            /* A watcher can be short of the agreed count with no read
+             * outstanding. Keep the evidence in the unused checkpoint. */
+            st->stats.own_words[0] = count;
+            st->stats.own_words[1] = st->local_reads_completed & WNET_READS_MASK;
+            st->stats.own_words[2] = st->reads_started;
+            st->stats.own_words[3] = st->reads_released;
+            st->stats.other_words[0] = 1u; /* these are filled in: a count can be 0 */
             break;
         }
         if (!st->in_wnet) continue;
@@ -1143,8 +1150,10 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
                 /* The players don't wait for a spectator's disc, nor for its
                  * loader thread, which has to end a load before it counts. */
                 if (is_watch) {
+                    const uint32_t start = rt_ticks();
                     wnet_settle_threads(c, st);
                     wnet_wait_states(c, st, 0u, min_reads);
+                    idle_tb += rt_ticks() - start;
                 }
                 wnet_release_di_reads(st, min_reads);
                 if (st->small_reads) wnet_finish_small_reads(c, st);
