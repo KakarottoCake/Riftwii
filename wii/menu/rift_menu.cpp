@@ -15067,9 +15067,13 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 // empty when there is none. False: Cancel.
 static bool ConfirmIncompleteCheat(FrontendState& state, const std::string& warning)
 {
-	if (warning.empty() || warning == state.cheat_warning_accepted) return true;
+	if (warning.empty()) return true;
+	// With the file in use: when the chosen one is gone from the card, the
+	// game's other file can have a cheat of the same name.
+	const std::string asked = riftwii::wii::GameCheatPath(state.game_id, state.model.game.cheat_source, false) + "\n" + warning;
+	if (asked == state.cheat_warning_accepted) return true;
 	if (ShowPopupSafeFirst(tr("Before you play"), warning, tr("Cancel"), tr("Continue")) != 1) return false;
-	state.cheat_warning_accepted = warning;
+	state.cheat_warning_accepted = asked;
 	return true;
 }
 
