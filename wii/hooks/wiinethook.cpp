@@ -1251,7 +1251,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
             wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies, or only some of them share "
-                                     "the buttons the game reads through WPADRead, stop its tunes at once or changed "
+                                     "the buttons the game reads through WPADRead, stop its tunes at once or change "
                                      "its wait for the graphics chip.\n");
             return false;
         }
@@ -1488,8 +1488,9 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     }
 }
 
-// The instructions the changes at the controllers' start, in the movie player
-// and in the look at a stopped tune replace, as one number (FNV-1a). They are
+// The instructions the changes at the controllers' start, in the movie player,
+// in the look at a stopped tune and in the wait for the graphics chip replace,
+// as one number (FNV-1a). They are
 // found before a pack's memory patches go in and replaced after, so a patch
 // in between shows.
 static std::uint32_t words_to_replace(const WiinetHook& hook) {
@@ -1711,6 +1712,9 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     if (out.draw_wait != 0)
         wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip (0x%08x) keeps the real clock.\n",
                                  out.draw_wait);
+    else if (out.os_get_tick != 0 && game_id.compare(0, 3, "R4Q") == 0)
+        wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip was not found, so it stays on the "
+                                 "shared clock, and slow frames can make extra updates.\n");
     out.replaced_words = words_to_replace(out);
 
     out.code_bytes = align_up(h.size);
