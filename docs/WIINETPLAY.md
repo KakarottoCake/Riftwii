@@ -196,6 +196,11 @@ console that stops first can still tell the other, whose report then says
 either way. Losing every packet for 12 seconds one way, or 6 seconds both ways,
 does no harm (two Dolphins, Mario Super Sluggers).
 
+One cause is a phone hotspot or shared connection that gives a console another
+outside port in the middle of a game. The other console follows it there
+(`wnet_open_packet`; [NETPLAY.md](NETPLAY.md) says when that can't work), and
+its report says how often.
+
 **Disc reads on one console only.** When a read ended on this console alone
 (see the disc read hold below), the record says how many there were and where
 on the disc the first one began, in words from the start of the game's

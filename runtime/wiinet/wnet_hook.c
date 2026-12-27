@@ -175,26 +175,15 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
     st->next_send = (st->next_send + 1u) % WNET_SENDS;
 }
 
-static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len) {
+static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t len) {
     struct wnet_rx_info rx;
     uint32_t ack_frame;
-    const uint16_t port = (uint16_t)st->rx_from[0];
-    const unsigned players = st->sync.peer_count;
-    unsigned index;
-    for (index = 0; index < players + c->watcher_count; ++index) {
-        struct wnet_endpoint* source = &st->endpoints[index];
-        if (!wnet_peer_endpoint_matches(source->ip, source->port, st->rx_from[1], port)) continue;
-        const uint32_t previous = source->link.received;
-        size_t plain = net_game_open(&source->link, st->rx_buf, len, WNET_MAGIC_INPUT);
-        if (!plain) continue;
-        /* A packet overtaken on the wire is as unusable as one lost. */
-        st->stats.skipped_packets += source->link.received - previous - 1u;
-        len = plain;
-        break;
-    }
-    if (index == players + c->watcher_count) return;
+    const uint32_t players = st->sync.peer_count;
+    const uint32_t links = players + c->watcher_count;
+    const uint32_t index = wnet_open_packet(st->endpoints, links, st->rx_from[1], (uint16_t)st->rx_from[0],
+                                            st->rx_buf, &len, &st->stats);
+    if (index == links) return;
     if (index >= players) {
-        /* The verified link identifies the watcher even if IOS omitted the port. */
         struct wnet_watch_peer* watcher = &st->watchers[index - players];
         if (!wnet_decode_watch_ack(st->rx_buf, len, &ack_frame, 0)) return;
         if (ack_frame <= st->cur_frame && (watcher->ack_frame == WNET_NO_FRAME || ack_frame > watcher->ack_frame)) {

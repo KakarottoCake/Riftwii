@@ -662,14 +662,15 @@ static inline void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t fram
  * what came from it: beside that console's own record it shows whose packets
  * got lost, and whether IOS still took and answered them. (Two testers' Mario
  * Super Sluggers ended this way after 2 and 21 minutes, and nothing told
- * why.) A send IOS never answered keeps the -1 of wnet_submit. */
+ * why.) A send IOS never answered keeps the -1 of wnet_submit. The packets
+ * no link could open are counted in other_words[2] as they come
+ * (wnet_open_packet). */
 static inline void wnet_note_network(struct rt_wnet_state* st) {
     const struct net_link* const link = &st->endpoints[0].link;
     st->stats.own_words[0] = link->sent;
     st->stats.own_words[1] = (uint32_t)st->sends[0].request.result;
     st->stats.other_words[0] = link->received;
     st->stats.other_words[1] = (uint32_t)st->rx.result;
-    st->stats.other_words[2] = link->rejected;
 }
 
 /* A disc read that failed (1 is the drive's "transfer complete"). The game's
@@ -1172,6 +1173,43 @@ static inline uint64_t wnet_game_time(uint64_t startup, uint64_t elapsed, uint32
 static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_port, uint32_t from_ip,
                                              uint16_t from_port) {
     return from_ip == peer_ip && (from_port == 0u || from_port == peer_port);
+}
+
+/* Opens a received packet in place. Returns the link it came in on, or
+ * `count` when no link's key opens it.
+ *
+ * The key alone names the console, not the address: a phone hotspot or a
+ * shared connection can give a console another outside port, or another
+ * address, in the middle of a game. Its packets then come from there and
+ * nothing sent to the old one arrives. They used to be ignored, and both
+ * consoles gave up after 15 seconds (a tester's Wii U on a hotspot, after 19
+ * minutes). The link now sends to wherever its newest packet came from. Only
+ * the console that has the key can make a packet that opens, and one that
+ * somebody else sends again is refused for its old number. IOS can leave the
+ * port out (0): then the address stays as it was. */
+static inline uint32_t wnet_open_packet(struct wnet_endpoint* endpoints, uint32_t count, uint32_t from_ip,
+                                        uint16_t from_port, uint8_t* packet, uint32_t* size,
+                                        struct wnet_stats* stats) {
+    uint32_t index;
+    for (index = 0u; index < count; ++index) {
+        struct wnet_endpoint* const source = &endpoints[index];
+        const uint32_t previous = source->link.received;
+        const uint32_t plain = net_game_open(&source->link, packet, *size, WNET_MAGIC_INPUT);
+        if (!plain) continue;
+        if (from_port != 0u && !wnet_peer_endpoint_matches(source->ip, source->port, from_ip, from_port)) {
+            source->ip = from_ip;
+            source->port = from_port;
+            ++stats->moves;
+        }
+        /* A packet overtaken on the wire is as unusable as one lost. */
+        stats->skipped_packets += source->link.received - previous - 1u;
+        *size = plain;
+        return index;
+    }
+    /* For wnet_note_network. A link's own count also has every packet that
+     * was meant for a later link. */
+    ++stats->other_words[2];
+    return count;
 }
 
 /* WPADInfo: five flags in words (camera, speaker, attachment, battery low,
