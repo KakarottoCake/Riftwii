@@ -412,6 +412,40 @@ void test_find_controller_start_wait() {
     assert(riftwii::find_controller_start_wait(text) == 0u);
 }
 
+// Mario Strikers Charged's wait for the graphics chip, as in its US release.
+void test_find_draw_wait() {
+    constexpr uint32_t kText = 0x80100000u, kClock = 0x80100200u, kBranch = 0x80100300u, kAt = 0x80100040u;
+    const auto call = [](uint32_t from, uint32_t to) { return 0x48000001u | ((to - from) & 0x03FFFFFCu); };
+    const auto wait = [&](uint32_t at, uint32_t first, uint32_t second) {
+        return std::vector<uint32_t>{call(at, first), 0x7C7D1B78u, 0x3BC00001u, 0x3FE08053u, 0x48000050u,
+                                        call(at + 0x14u, second), 0x7C641B78u, 0x7FA3EB78u, 0x4BF3D5BDu, 0xC00DF004u,
+                                        0xFC010040u, 0x40810034u, 0x9BCDEFFCu, 0x387F5554u, 0x4CC63182u, 0x4804870Du};
+    };
+    std::vector<uint8_t> code(0x400, 0);
+    const std::vector<riftwii::CodeRange> text = {{kText, code.data(), code.size()}};
+    const auto put = [&](uint32_t at, const std::vector<uint32_t>& words) {
+        for (size_t i = 0; i < words.size(); ++i)
+            for (int b = 0; b < 4; ++b) code[at - kText + 4 * i + b] = static_cast<uint8_t>(words[i] >> (24 - 8 * b));
+    };
+    const auto put_word = [&](uint32_t at, uint32_t word) {
+        for (int b = 0; b < 4; ++b) code[at - kText + b] = static_cast<uint8_t>(word >> (24 - 8 * b));
+    };
+    assert(riftwii::find_draw_wait(text, kClock) == 0u);
+    put(kAt, wait(kAt, kClock, kClock));
+    assert(riftwii::find_draw_wait(text, kClock) == kAt);
+    assert(riftwii::find_draw_wait(text, 0u) == 0u); /* no clock found: nothing to keep apart from it */
+    assert(riftwii::find_draw_wait(text, kClock + 4u) == 0u);
+    /* The game goes through a branch to the clock. */
+    put_word(kBranch, call(kBranch, kClock) & ~1u);
+    put(kAt, wait(kAt, kBranch, kBranch));
+    assert(riftwii::find_draw_wait(text, kClock) == kAt);
+    put(kAt, wait(kAt, kBranch, kBranch + 4u)); /* the second read is something else */
+    assert(riftwii::find_draw_wait(text, kClock) == 0u);
+    put(kAt, wait(kAt, kClock, kClock));
+    put(0x80100100u, wait(0x80100100u, kClock, kClock)); /* twice: not the code this knows */
+    assert(riftwii::find_draw_wait(text, kClock) == 0u);
+}
+
 // Wii Party's look at a stopped tune, as in its US release, and what it becomes.
 void test_find_tune_gone() {
     const uint32_t words[] = {0x880D8939u, 0x888D8938u, 0x7C000034u, 0x80AD8930u, 0x5400D97Eu, 0x7C800039u, 0x41820014u,
@@ -2959,6 +2993,7 @@ int main() {
     test_find_acc_gravity_unit();
     test_find_force_load_loop();
     test_find_controller_start_wait();
+    test_find_draw_wait();
     test_find_tune_gone();
     test_find_read_status();
     test_find_movie_player();

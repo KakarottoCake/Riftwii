@@ -964,6 +964,38 @@ std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text) {
     return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
 }
 
+std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t os_get_tick) {
+    constexpr ShapeWord shape[] = {
+        {0x48000001u, kCallOnly},       // bl the clock
+        {0x7C7D1B78u, kExact},          // mr r29, r3
+        {0x3BC00001u, kExact},          // li r30, 1
+        {0x3FE00000u, kKeepRegisters},  // lis r31, "Hung in WaitDrawDone"
+        {0x48000050u, kExact},          // b is it drawn
+        {0x48000001u, kCallOnly},       // again: bl the clock
+        {0x7C641B78u, kExact},          // mr r4, r3
+        {0x7FA3EB78u, kExact},          // mr r3, r29
+        {0x48000001u, kCallOnly},       // bl milliseconds between the two
+        {0xC00D0000u, kKeepRegisters},  // lfs f0, the limit(r13)
+        {0xFC010040u, kExact},          // fcmpo cr0, f1, f0
+        {0x40810034u, kExact},          // ble is it drawn
+        {0x9BCD0000u, kKeepRegisters},  // stb r30, drawn(r13)
+        {0x387F0000u, kKeepRegisters},  // addi r3, r31, "Hung in WaitDrawDone"
+        {0x4CC63182u, kExact},          // crclr cr1eq
+        {0x48000001u, kCallOnly},       // bl print
+    };
+    const std::uint32_t found = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    if (found == 0 || os_get_tick == 0) return 0;
+    // Both reads go to the clock, directly or through a branch to it.
+    for (const std::uint32_t at : {found, found + kDrawWaitSecondRead}) {
+        std::uint32_t insn = 0, clock = 0;
+        if (!codescan::word_at(text, at, insn) || !decode_bl(insn, at, clock)) return 0;
+        if (clock == os_get_tick) continue;
+        if (!codescan::word_at(text, clock, insn) || (insn & 0xFC000003u) != 0x48000000u) return 0;
+        if (!decode_bl(insn | 1u, clock, clock) || clock != os_get_tick) return 0;
+    }
+    return found;
+}
+
 TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     constexpr ShapeWord shape[] = {
         {0x880D0000u, kKeepRegisters},  // lbz r0, the sound is off(r13)

@@ -186,6 +186,15 @@ struct TuneGone {
     std::uint32_t words[kWords] = {};
 };
 TuneGone find_tune_gone(const std::vector<CodeRange>& text);
+
+// Mario Strikers Charged's wait for the graphics chip to finish a frame. It
+// asks the clock (os_get_tick) over and over, and after a second takes the
+// chip for hung, throws away what it still has to draw and resets it.
+// Answers the address of the first of its two clock reads (the calls), 0 when
+// the wait isn't there once or reads another clock. The second read is
+// kDrawWaitSecondRead further on.
+constexpr std::uint32_t kDrawWaitSecondRead = 0x14;
+std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t os_get_tick);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
 
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a

@@ -1493,6 +1493,10 @@ static std::uint32_t words_to_replace(const WiinetHook& hook) {
             sum = (sum ^ reinterpret_cast<const std::uint32_t*>(address)[i]) * 16777619u;
     };
     if (hook.tune_gone.address != 0) add(hook.tune_gone.address, TuneGone::kWords);
+    if (hook.draw_wait != 0) {
+        add(hook.draw_wait, 1);
+        add(hook.draw_wait + kDrawWaitSecondRead, 1);
+    }
     if (hook.start_wait == 0) return sum;
     add(hook.start_wait, 1);
     add(hook.start_wait + kRetraceWorkAddress, 2);
@@ -1684,6 +1688,16 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     if (out.tune_gone.address != 0)
         wiinet_services->logf_fn("Wii netplay: a tune the game waits for stops at once (0x%08x), so the game goes on at "
                                  "the same update on every console.\n", out.tune_gone.address);
+
+    // Mario Strikers Charged asks the clock until the graphics chip has drawn
+    // the frame. A thousand reads make an update, so a console with a slower
+    // frame made more of them. And when the other console was gone, the wait
+    // for it ended in there with the change to the real clock: more than a
+    // second at once, so the game took its graphics chip for hung and reset it.
+    out.draw_wait = find_draw_wait(text, out.os_get_tick);
+    if (out.draw_wait != 0)
+        wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip (0x%08x) keeps the real clock.\n",
+                                 out.draw_wait);
     out.replaced_words = words_to_replace(out);
 
     out.code_bytes = align_up(h.size);
@@ -2068,6 +2082,13 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     if (hook.tune_gone.address != 0) {
         store_words(hook.tune_gone.address, hook.tune_gone.words, TuneGone::kWords);
         sync_code(hook.tune_gone.address, TuneGone::kWords * 4);
+    }
+    if (hook.draw_wait != 0) {
+        const std::uint32_t real_clock = 0x7C6C42E6u;  // mftb r3
+        for (const std::uint32_t at : {hook.draw_wait, hook.draw_wait + kDrawWaitSecondRead}) {
+            store_words(at, &real_clock, 1);
+            sync_code(at, 4);
+        }
     }
     if (hook.start_wait != 0) {
         const std::uint32_t no_wait = 0x38000000u;  // li r0, 0
