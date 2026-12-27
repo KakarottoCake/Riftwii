@@ -1415,25 +1415,25 @@ void wnet_on_read(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint
 int32_t wnet_on_format(struct rt_wnet_context* c, int32_t chan, uint32_t format, uint32_t unused1, uint32_t unused2,
                        uint32_t caller_lr) {
     struct rt_wnet_state* st = wnet_st(c);
-    int32_t phys = chan;
+    uint32_t phys = 0xFFu; /* the Remote here that plays the seat: none */
     int32_t result;
     (void)unused1;
     (void)unused2;
     if (!wnet_game_call(c, st, caller_lr)) return wnet_replay_format(chan, format);
-    /* A later device's report isn't one we can make: that channel stays this
-     * console's own, request and reads, as it is without these hooks. */
     if (format < WNET_RAW_FORMATS && wnet_wpad_shared(c, st)) {
         /* Local setup can fail while a Remote reconnects. Only the agreed
          * seat decides whether the game continues to WPADRead on every console. */
         result = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);
-        if (result == 0 && wnet_output_channel(c, &phys)) {
-            wnet_replay_format(phys, format);
-            wnet_note_moved_format(st, phys);
-        }
+        phys = wnet_map_seat(c, chan);
     } else {
+        /* A later device's report isn't one we can make: that channel stays
+         * this console's own, request and reads, as without these hooks. */
         result = wnet_replay_format(chan, format);
     }
-    if (result == 0) wnet_note_format(st, chan, format);
+    if (result == 0) {
+        wnet_note_format(st, chan, format);
+        if (phys != 0xFFu && wnet_move_format(st, (int32_t)phys)) wnet_replay_format((int32_t)phys, format);
+    }
     return result;
 }
 

@@ -885,21 +885,22 @@ static inline int wnet_wpad_shared(const struct rt_wnet_context* c, const struct
 #define WNET_RAW_UNKNOWN 1u
 #define WNET_RAW_FORMATS 9u /* 0 to 8: a bare Remote, a Nunchuk, a Classic Controller */
 static inline void wnet_note_format(struct rt_wnet_state* st, int32_t chan, uint32_t format) {
-    uint8_t bytes = 42;
+    const uint32_t family = format / 3u;
     if ((uint32_t)chan >= WNET_MAX_SEATS) return;
-    if (format >= 3u) bytes = 50;
-    if (format >= 6u) bytes = 54;
-    if (format >= WNET_RAW_FORMATS) bytes = WNET_RAW_UNKNOWN;
-    st->raw_bytes[chan] = bytes;
+    st->raw_bytes[chan] = family == 0u ? 42u : family == 1u ? 50u : family == 2u ? 54u : WNET_RAW_UNKNOWN;
 }
 
-/* The Remote on `phys` takes a format the game asked for on another seat. If
- * it asked for none on this channel itself, its report here is the shortest
- * one (format 0), whatever the Remote sends once sharing stops. The same if it
- * asked for a later device's: the Remote no longer sends that, and what it
- * sends now has another layout. */
-static inline void wnet_note_moved_format(struct rt_wnet_state* st, int32_t phys) {
-    if (st->raw_bytes[phys] < 42u) st->raw_bytes[phys] = 42u;
+/* Whether the Remote on `phys` takes the format the game asked for on the
+ * seat it plays (noted for that seat already: it can be the same channel).
+ * Not when the game put the Remote's own channel in a later device's format:
+ * that channel is read as it is, on every console, so its Remote stays as the
+ * game set it. If the game asked for none on the Remote's channel, its report
+ * there is the shortest one (format 0) from now on, whatever the Remote sends
+ * once sharing stops. */
+static inline int wnet_move_format(struct rt_wnet_state* st, int32_t phys) {
+    if (st->raw_bytes[phys] == WNET_RAW_UNKNOWN) return 0;
+    if (st->raw_bytes[phys] == 0u) st->raw_bytes[phys] = 42u;
+    return 1;
 }
 
 static __attribute__((noinline)) void wnet_copy_bytes(uint8_t* to, const uint8_t* from, uint32_t bytes) {

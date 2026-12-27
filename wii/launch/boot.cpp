@@ -497,6 +497,7 @@ bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots(
 
 // The code list in memory for the game, once install_cheats put it there
 // (none, 0 bytes, when it had no room), with gameconfig.txt's pokes in it.
+// plan_game_extras forgets the one of a launch that failed before.
 const std::uint8_t* g_installed_list = nullptr;
 std::size_t g_installed_list_bytes = 0;
 
@@ -2028,6 +2029,8 @@ bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::st
 // blob goes, and whether it can go in at all. `out.pad` holds what
 // prepare_gc_pads found. Says in boot.log what is off and why.
 void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras& out) {
+    g_installed_list = nullptr;
+    g_installed_list_bytes = 0;
     const std::vector<MemoryPatch> no_patches;
     const std::vector<MemoryPatch>& patches = ctx.memory_patches != nullptr ? *ctx.memory_patches : no_patches;
     const ResidentInstall* resident = ctx.resident;

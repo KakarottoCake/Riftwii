@@ -1684,16 +1684,17 @@ void test_raw_wpad() {
     wnet_note_format(&state, 0, 9);
     read_native(0, 55);
     read_native(3, 55);
-    // Once its Remote was set for another seat, such a channel has the
-    // shortest report, shared again.
-    wnet_note_moved_format(&state, 3);
+    // Player 2's seat, played by the Remote on channel 3, is set: channel 3
+    // has the shortest report from then on. The Remote of a channel in a later
+    // device's format isn't touched for another seat, and the channel stays
+    // the console's own, but the game can set that channel itself again.
+    assert(wnet_move_format(&state, 3));
     read_native(3, 42);
+    assert(!wnet_move_format(&state, 0));
     assert(state.raw_bytes[0] == WNET_RAW_UNKNOWN);
-    wnet_note_moved_format(&state, 0);
-    assert(state.raw_bytes[0] == 42);
-    read_native(0, 42);
+    read_native(0, 55);
     wnet_note_format(&state, 0, 4);
-    wnet_note_moved_format(&state, 0);
+    assert(wnet_move_format(&state, 0));
     read_native(0, 50);
     wnet_note_format(&state, 4, 2);
     wnet_note_format(&state, -1, 2);
