@@ -1987,6 +1987,23 @@ void test_finder_patterns() {
         assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0x802FFF00u);
         put_msl(0x514, 0x900DFF04u); /* the store's offset must match the load's */
         assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
+
+        /* A game that starts in code of its own (Mario & Sonic at the
+         * Olympic Winter Games), with the start-up code past what is read
+         * from the entry: the seed is still found, and only the seed uses
+         * that base. Without r2 set beside r13 it isn't start-up code. */
+        put_msl(0x514, 0x900DFF00u);
+        put_msl(0x000, 0x4E800020u);
+        put_msl(0x004, 0x4E800020u);
+        put_msl(0x600, 0x3C408031u); /* lis r2, 0x8031 */
+        put_msl(0x604, 0x38420000u); /* addi r2, r2, 0 */
+        put_msl(0x608, 0x3DA08030u); /* lis r13, 0x8030 */
+        put_msl(0x60C, 0x39AD0000u); /* addi r13, r13, 0 */
+        const riftwii::WiinetGameSymbols own_start = riftwii::find_wiinet_game_symbols(msl_text, msl_all, base);
+        assert(own_start.rng_seed == 0x802FFF00u);
+        assert(own_start.small_data_base == 0u);
+        put_msl(0x600, 0x60000000u);
+        assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
     }
 
     /* Wii Party's own generator (Schrage's multiply by 16807), the

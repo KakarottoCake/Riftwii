@@ -1469,15 +1469,73 @@ void TestWpadProbe() {
 }
 
 void TestSmallDataBase() {
+    using riftwii::find_small_data_base;
+    using riftwii::find_small_data_base_anywhere;
     Section t{0x80004000, {}};
     t.put(lis(1, 0x8060));
+    t.put(ori(1, 1, 0x1230));
+    t.put(lis(2, 0x805B));
+    t.put(ori(2, 2, 0x0400));
     t.put(lis(13, 0x805A));
     t.put(ori(13, 13, 0x4420));
-    EXPECT_EQ(riftwii::find_small_data_base({t.range()}, 0x80004000), 0x805A4420u);
+    EXPECT_EQ(find_small_data_base({t.range()}, 0x80004000), 0x805A4420u);
     Section n{0x80004000, {}};
     n.put(lis(13, 0x805A));
     n.put(addi(13, 13, -0x7BE0));
-    EXPECT_EQ(riftwii::find_small_data_base({n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
+    EXPECT_EQ(find_small_data_base({n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
+    // A high half that something else replaced before the low one came.
+    Section replaced{0x80004000, {}};
+    replaced.put(lis(13, 0x8045));
+    replaced.put(0x81A30010u);  // lwz r13,16(r3)
+    replaced.put(addi(13, 13, 4));
+    EXPECT_EQ(find_small_data_base({replaced.range()}, 0x80004000), 0u);
+
+    // A game that starts in code of its own (Mario & Sonic at the Olympic
+    // Winter Games): not found from there, but as the one place in the
+    // program that loads r13 right after r2, by `ori` or by `addi`.
+    Section own{0x80100000, {}};
+    for (unsigned i = 0; i < 300; ++i) own.put(kBlr);
+    EXPECT_EQ(find_small_data_base({t.range(), own.range()}, 0x80100000), 0u);
+    EXPECT_EQ(find_small_data_base_anywhere({t.range(), own.range()}), 0x805A4420u);
+    Section by_addi{0x80004000, {}};
+    by_addi.put(lis(2, 0x805B));
+    by_addi.put(addi(2, 2, 0x0400));
+    by_addi.put(lis(13, 0x805A));
+    by_addi.put(addi(13, 13, 0x4420));
+    EXPECT_EQ(find_small_data_base_anywhere({own.range(), by_addi.range()}), 0x805A4420u);
+    // Two places that disagree, or none, give no answer.
+    Section other{0x80200000, {}};
+    other.put(lis(13, 0x805B));
+    other.put(ori(13, 13, 0x4420));
+    EXPECT_EQ(find_small_data_base_anywhere({t.range(), other.range(), own.range()}), 0u);
+    EXPECT_EQ(find_small_data_base_anywhere({own.range()}), 0u);
+    // Without r2 beside it, it isn't the start-up code: no answer of its own,
+    // but one that agrees with the real one does no harm.
+    EXPECT_EQ(find_small_data_base_anywhere({own.range(), other.range()}), 0u);
+    Section again{0x80300000, {}};
+    again.put(lis(13, 0x805A));
+    again.put(ori(13, 13, 0x4420));
+    EXPECT_EQ(find_small_data_base_anywhere({again.range(), t.range(), own.range()}), 0x805A4420u);
+    // The same shape with an address no game's small data can have: not taken,
+    // and no argument with the real one.
+    for (const std::uint32_t high : {0x0000u, 0x8000u, 0x8180u, 0x9000u, 0xC000u}) {
+        Section outside{0x80300000, {}};
+        outside.put(lis(2, 0x805B));
+        outside.put(ori(2, 2, 0x0400));
+        outside.put(lis(13, high));
+        outside.put(ori(13, 13, 0x0020));
+        EXPECT_EQ(find_small_data_base_anywhere({outside.range(), own.range()}), 0u);
+        EXPECT_EQ(find_small_data_base_anywhere({outside.range(), t.range()}), 0x805A4420u);
+    }
+    // The last base whose furthest word is still all in MEM1, and the next.
+    for (const std::uint32_t low : {0x7FFDu, 0x7FFEu}) {
+        Section last{0x80300000, {}};
+        last.put(lis(2, 0x805B));
+        last.put(ori(2, 2, 0x0400));
+        last.put(lis(13, 0x817F));
+        last.put(ori(13, 13, low));
+        EXPECT_EQ(find_small_data_base_anywhere({last.range()}), low == 0x7FFDu ? 0x817F7FFDu : 0u);
+    }
 }
 
 std::uint32_t put_banner(Section& data, const char* text) {

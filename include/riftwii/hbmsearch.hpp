@@ -251,6 +251,16 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
 // from `entry`; 0 when not found.
 std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry);
 
+// The same for a game that starts in code of its own, far from the SDK's
+// start-up code (Mario & Sonic at the Olympic Winter Games, 0x803d8e7c):
+// what the code in `text` loads into r13 anywhere, right after r2 as the
+// start-up code does (it is the one such place in all 34 game programs
+// looked at); 0 when nothing does or two places disagree. It rests on that
+// shape alone, not on where the game starts, so it is only for reading and
+// comparing (the random numbers), never for a hook that writes (CodeRabbit
+// on #892).
+std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text);
+
 // HBMInit and HBMCalc. Every HOME Menu build since 2007 carries its
 // version banner, "<< RVL_SDK - HBM release build: ... >>", and one data
 // word pointing at it; exactly one function loads that word (through
