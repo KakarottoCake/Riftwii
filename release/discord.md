@@ -7,35 +7,33 @@ by the release workflow after the GitHub release is up. Discord's own
 markdown: at most 2000 characters once filled in (the workflow counts).
 
 -->
-{{TESTER_ROLE}} RiftWii {{VERSION}} is out. Please update before January 6: from then on, older versions can't host a RiftPlay room. Everyone in a room needs this version.
+{{TESTER_ROLE}} RiftWii {{VERSION}} is out. For RiftPlay, everyone in the room needs this version.
 
 **RiftPlay**
-* GameCube, USB and Classic Controllers play as Wii Remotes in Wii games (set Controllers act as on the game's page)
-* Wii Party players no longer get different minigames
-* One failed SD or USB read no longer ends a shared game. That was one of the ways Sluggers games split
-* When a game splits, the reports now show where the connection got lost
+* On a phone hotspot, a game goes on when the connection changes instead of losing the other player after 15 seconds. The other player's router may need the port forwarded
+* Mario Strikers Charged works for two players
+* London 2012 no longer stays on a black screen
+* The launch screen counts down while it waits for the others and says who is missing
 
 **Also new**
-* Press A on a game's box to turn it around in 3D and take the disc out (needs Disc art on)
-* Move homebrew apps on Home with B+A
-* GameCube LAN play lists the public rooms, no code to type
-* Settings > Drives > Look for games at start can be turned off
-* Big mods like Mario World Series for Sluggers start
-* RVZ games on USB try the next d2x cIOS when the first can't read the drive
-* RESET or HOME on a keyboard no longer drops you to the Wii Menu
-* A big code cleanup with 18 bug fixes. If something worked before and doesn't now, tell us
+* Home opens games right away and looks for new ones in the background
+* Search on the Cheats page (thanks JackW), and a warning for cheats that are cut short
+* The menu in Russian
+* RiftWii checks all four cIOS slots before SD and USB games, so you may see a reminder you didn't get before
+* The menu no longer runs out of memory when an update's themes can't download
+* Mods that name a file without its folder no longer replace every file of that name
 
 **To test, please**
-1. RiftPlay with a GameCube or USB controller as a Wii Remote
-2. Wii Party and Sluggers in RiftPlay
-3. Start RiftWii from its channel, then go back to the Wii Menu
-4. A disc with a pack and a USB game: save, quit, load
-5. The HOME Menu with a GameCube controller, closed with Start, and an in-game screenshot
-6. GameCube LAN play from the room list
+1. RiftPlay on a phone hotspot for more than 20 minutes
+2. Mario Strikers Charged and London 2012 in RiftPlay
+3. Open a game in the first seconds after the start, from SD and from USB
+4. The search on the Cheats page
+5. If the cIOS reminder shows, does its list match your Wii?
 
 Sending logs (you don't need to take out your SD card anymore): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here with what you tested. For RiftPlay, send one from every console.
 
 {{RELEASE_URL}}
 
-![A game's box in 3D](docs/screenshots/box-inspect-disc.png)
-![What's new](docs/screenshots/2612-1489-whats-new.png)
+![Searching a game's cheats](docs/screenshots/2612-1570-cheat-search.png)
+![The menu in Russian](docs/screenshots/2612-1570-russian-home.png)
+![What's new](docs/screenshots/2612-1570-whats-new.png)

@@ -5918,12 +5918,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"RiftPlay: GameCube and USB controllers play as Wii Remotes",
-	"RiftPlay: fixes for Wii Party and Mario Super Sluggers",
-	"See a game's box in 3D, and take the disc out",
-	"GameCube LAN play: pick a public room from a list",
-	"Move homebrew apps on Home: hold B and press A",
-	"Settings > Drives: turn off the game search at start",
+	"RiftPlay: fewer dropouts over a phone hotspot",
+	"RiftPlay: fixes for Mario Strikers Charged and London 2012",
+	"Home opens games right away and checks drives quietly",
+	"Search a game's cheats by name",
+	"The menu is available in Russian",
+	"The cIOS check now looks at all four slots",
 };
 
 static std::string WhatsNewText()

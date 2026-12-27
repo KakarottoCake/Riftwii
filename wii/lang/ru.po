@@ -3333,23 +3333,23 @@ msgstr "Который сделал детали RiftWii и его лиценз�
 msgid "Your SteamGridDB key."
 msgstr "Ключ SteamGridDB."
 
-msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
-msgstr "RiftPlay: геймпады GameCube и USB вместо пультов Wii"
+msgid "RiftPlay: fewer dropouts over a phone hotspot"
+msgstr "RiftPlay: меньше обрывов через точку доступа телефона"
 
-msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
-msgstr "RiftPlay: исправления для Wii Party и Mario Super Sluggers"
+msgid "RiftPlay: fixes for Mario Strikers Charged and London 2012"
+msgstr "RiftPlay: исправлены Mario Strikers Charged и London 2012"
 
-msgid "See a game's box in 3D, and take the disc out"
-msgstr "Поверните 3D-коробку игры и достаньте диск"
+msgid "Home opens games right away and checks drives quietly"
+msgstr "Игры открываются сразу, без ожидания проверки"
 
-msgid "GameCube LAN play: pick a public room from a list"
-msgstr "Игра по сети на GameCube: выберите открытую комнату"
+msgid "Search a game's cheats by name"
+msgstr "Поиск чит-кодов игры по названию"
 
-msgid "Move homebrew apps on Home: hold B and press A"
-msgstr "Чтобы переместить приложение, удерживайте B и нажмите A."
+msgid "The menu is available in Russian"
+msgstr "Меню доступно на русском языке"
 
-msgid "Settings > Drives: turn off the game search at start"
-msgstr "Настройки > Накопители: отключение поиска при запуске"
+msgid "The cIOS check now looks at all four slots"
+msgstr "Проверка cIOS теперь охватывает все четыре слота"
 
 msgid "Channel background"
 msgstr "Фон канала"
