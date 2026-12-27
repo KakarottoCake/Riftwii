@@ -596,8 +596,10 @@ StartCheck g_start_check;
 // memory and restarted at each start for as long as the download failed
 // (#750).
 // The pack to fetch, noted before the start-up check can replace update.txt;
-// without a url there is none.
+// without a url there is none. The menu's thread alone uses it: the job gets
+// a copy of its own before it starts.
 ReleaseAsset g_update_asset;
+ReleaseAsset g_job_asset;
 volatile bool g_packs_job = false;   // RunUpdatePacks is running
 struct PackKind {
     const char* header;
@@ -699,7 +701,7 @@ public:
             return false;
         }
         if (!InstallPartFile(path)) {
-            error = "cannot put the new " + path + " in place; the one before it stays";
+            error = "cannot put the new " + path + " in place";
             return false;
         }
         return true;
@@ -784,6 +786,9 @@ struct RemovePack {
 
 // Write changed files to sd:/riftwii/themes or sd:/apps on the pack worker.
 void ApplyPack(const PackKind& k, PackFile& file, const ThemePack& pack) {
+    // The power button waits for these files, as for the in-app update's.
+    const CardWriteHold hold;
+    if (CardWritesClosed()) return;
     const bool themes = &k == &g_themes;
     std::string error;
     const std::string root = themes ? "sd:/riftwii/themes/" : "sd:/apps/";
@@ -829,7 +834,7 @@ void FetchAndApplyPacks() {
     const bool apps_due = FirstLine(kAppsDone) != RIFTWII_VERSION;
     // update.txt named the installed release's asset, size and digest at
     // the start: that snapshot is used instead of asking GitHub again.
-    const ReleaseAsset asset = g_update_asset;
+    const ReleaseAsset& asset = g_job_asset;
     logf("Packs: downloading %s (%llu bytes) to %s\n", kUpdatePackAsset, asset.size, kUpdatePackPart);
     std::string error;
     const RemovePack remove_pack;
@@ -871,7 +876,6 @@ void FetchAndApplyPacks() {
 
 void RunUpdatePacks() {
     FetchAndApplyPacks();
-    g_update_asset = ReleaseAsset{};
     g_packs_job = false;
 }
 
@@ -944,6 +948,8 @@ bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& er
     error = g_start_check.error;
     // Fetch the installed version's themes and apps unless a newer version is ready.
     if (Settings().online && !g_update_asset.url.empty() && !(ok && newer)) {
+        g_job_asset = g_update_asset;
+        g_update_asset = ReleaseAsset{};
         g_packs_job = true;
         if (!NetRunInBackground(RunUpdatePacks, true)) {
             g_packs_job = false;
