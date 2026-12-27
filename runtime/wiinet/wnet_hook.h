@@ -62,6 +62,8 @@ struct rt_wnet_header {
     uint32_t hook_ipc, replay_ipc, continue_ipc;
     uint32_t hook_gravity, replay_gravity, continue_gravity;
     uint32_t hook_force, replay_force, continue_force;
+    uint32_t hook_read, replay_read, continue_read;
+    uint32_t hook_format, replay_format, continue_format;
     uint32_t hook_retrace;
     uint32_t movie_picture; /* wnet_on_movie_picture, called by the game itself */
 
@@ -470,6 +472,7 @@ struct rt_wnet_state {
     uint32_t info_cb[WNET_MAX_SEATS];
     uint32_t speaker_cb[WNET_MAX_SEATS]; /* the same for WPADControlSpeaker */
     uint8_t connected_at[WNET_MAX_SEATS]; /* the update each Remote connected at (its low byte) */
+    uint8_t raw_bytes[WNET_MAX_SEATS]; /* set by the game, independent of the physical Remote */
     uint32_t pending_music;
     /* Playing links first, followed by the watchers. Keep their keys in
      * the game's state allocation rather than in the code reservation. */
@@ -839,14 +842,32 @@ static inline int wnet_in_kpad(uint32_t kpad_read, uint32_t address) {
 /* The synchronized axes are in 32nds of a g. Raw Wii Remote samples use
  * 104 counts per g and different axes (rtdeliver_put_acc). */
 #define WNET_COUNTS_PER_G 104
-static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+
+/* WPADRead can be the only way to reach the first KPADRead. Use the
+ * startup seats as soon as sync is active, just like WPADProbe. */
+static inline int wnet_game_wpad(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t caller) {
+    return (c->flags & RT_WNET_FLAG_ACTIVE) && !st->stopped && !st->in_sampler && !wnet_in_kpad(c->kpad_read, caller);
+}
+
+static inline int wnet_set_format(const struct rt_wnet_context* c, struct rt_wnet_state* st, int32_t chan,
+                                  uint32_t format) {
+    if (wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0)) return -1;
+    /* Each family has buttons, acceleration and pointer variants. */
+    uint8_t bytes = 42;
+    if (format >= 3u && format <= 5u) bytes = 50;
+    if (format >= 6u && format <= 8u) bytes = 54;
+    st->raw_bytes[chan] = bytes;
+    return 0;
+}
+
+static inline void wnet_raw_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
     for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
     wnet_put_be16(status, seat->hold);
     wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * WNET_COUNTS_PER_G / 32));
     wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * WNET_COUNTS_PER_G / 32));
     wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * WNET_COUNTS_PER_G / 32));
     status[40] = seat->dev_type;
-    if (seat->dev_type == WNET_DEV_CLASSIC) {
+    if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
         wnet_put_be16(status + 44, (uint16_t)(int16_t)seat->stick_x);
         wnet_put_be16(status + 46, (uint16_t)(int16_t)seat->stick_y);
@@ -854,6 +875,31 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
         wnet_put_be16(status + 50, (uint16_t)(int16_t)seat->rstick_y);
         status[52] = seat->l_trig;
         status[53] = seat->r_trig;
+    }
+}
+
+static inline void wnet_read_seat(const struct rt_wnet_context* c, const struct rt_wnet_state* st, int32_t chan,
+                                  uint8_t* status) {
+    const int32_t error = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);
+    if (error) {
+        status[40] = WNET_DEV_NONE;
+        status[41] = (uint8_t)error;
+        return;
+    }
+    const struct wnet_seat_input* seat = &st->cur_slot.seats[chan];
+    const uint32_t bytes = st->raw_bytes[chan] ? st->raw_bytes[chan] : 42u;
+    wnet_raw_sample(status, bytes, seat);
+    if (bytes == 50u && seat->dev_type == WNET_DEV_FREESTYLE) {
+        /* The packet has no Nunchuk acceleration. Match KPAD's resting -1 g on Y. */
+        wnet_put_be16(status + 46, WNET_COUNTS_PER_G);
+        status[48] = (uint8_t)seat->stick_x;
+        status[49] = (uint8_t)seat->stick_y;
+    }
+}
+
+static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    wnet_raw_sample(status, bytes, seat);
+    if (seat->dev_type == WNET_DEV_CLASSIC) {
         status[bytes - 2] = 7;
     } else {
         status[bytes - 2] = wnet_is_motion_device(seat->dev_type)     ? WNET_FORMAT_MOTION

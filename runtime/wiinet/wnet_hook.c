@@ -45,6 +45,8 @@ int32_t wnet_replay_spkenabled(int32_t chan);
 int32_t wnet_replay_info(int32_t chan, uint8_t* info, uint32_t callback);
 int32_t wnet_replay_motion(int32_t chan);
 int32_t wnet_replay_ipc(uint32_t* request, uint32_t callback);
+void wnet_replay_read(int32_t chan, uint8_t* status);
+int32_t wnet_replay_format(int32_t chan, uint32_t format);
 void wnet_replay_gravity(int32_t chan, uint32_t extension, int16_t* counts);
 static void wnet_wait_early_reads(struct rt_wnet_context* c, struct rt_wnet_state* st);
 
@@ -1399,6 +1401,31 @@ static int wnet_output_channel(const struct rt_wnet_context* c, int32_t* chan) {
     if (phys == 0xFFu) return 0;
     *chan = (int32_t)phys;
     return 1;
+}
+
+void wnet_on_read(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t unused1, uint32_t unused2,
+                  uint32_t caller_lr) {
+    struct rt_wnet_state* st = wnet_st(c);
+    (void)unused1;
+    (void)unused2;
+    if (!status || !wnet_game_wpad(c, st, caller_lr)) {
+        wnet_replay_read(chan, status);
+        return;
+    }
+    wnet_read_seat(c, st, chan, status);
+}
+
+int32_t wnet_on_format(struct rt_wnet_context* c, int32_t chan, uint32_t format, uint32_t unused1, uint32_t unused2,
+                       uint32_t caller_lr) {
+    struct rt_wnet_state* st = wnet_st(c);
+    (void)unused1;
+    (void)unused2;
+    if (!wnet_game_wpad(c, st, caller_lr)) return wnet_replay_format(chan, format);
+    if (wnet_set_format(c, st, chan, format)) return -1;
+    /* Local setup can fail while a Remote reconnects. Only the agreed
+     * seat decides whether the game continues to WPADRead on every console. */
+    if (wnet_output_channel(c, &chan)) wnet_replay_format(chan, format);
+    return 0;
 }
 
 /* The game rumbles a channel, which netplay made a seat: the rumble goes to

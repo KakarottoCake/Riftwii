@@ -1506,6 +1506,92 @@ void test_unified_samples() {
     assert(wnet_be16(&many[15 * 66 + 4]) == 208 && many[16 * 66] == 0xff);
 }
 
+void test_raw_wpad() {
+    rt_wnet_context context{};
+    rt_wnet_state state{};
+    context.total_players = 2;
+    context.kpad_read = 0x80400000;
+    constexpr uint32_t game = 0x80100000;
+    assert(!wnet_game_wpad(&context, &state, game));
+    context.flags = RT_WNET_FLAG_ACTIVE;
+    assert(wnet_seat_map_init(&state.sync.map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_seed_startup_slot(&state.cur_slot, 2);
+
+    // A guest must get past the host's format request before the first KPADRead.
+    assert(wnet_game_wpad(&context, &state, game));
+    assert(!wnet_game_wpad(&context, &state, context.kpad_read + 0x100));
+    state.in_sampler = 1;
+    assert(!wnet_game_wpad(&context, &state, game));
+    state.in_sampler = 0;
+    assert(wnet_seat_to_phys(&state.sync.map, 0) == 0xff);
+    assert(wnet_set_format(&context, &state, 0, 2) == 0);
+    assert(wnet_seat_to_phys(&state.sync.map, 1) == 0);
+    assert(wnet_set_format(&context, &state, 1, 5) == 0);
+
+    uint8_t sample[55];
+    auto read = [&](int chan, unsigned bytes) {
+        std::memset(sample, 0xa5, sizeof(sample));
+        wnet_read_seat(&context, &state, chan, sample);
+        for (unsigned i = bytes; i < sizeof(sample); ++i) assert(sample[i] == 0xa5);
+    };
+    auto& host = state.cur_slot.seats[0];
+    host.hold = 0x0804;
+    host.acc_x = 16;
+    host.acc_z = -64;
+    read(0, 42);
+    assert(wnet_be16(sample) == 0x0804 && sample[40] == WNET_DEV_CORE && sample[41] == 0);
+    assert(static_cast<int16_t>(wnet_be16(sample + 2)) == -52);
+    assert(static_cast<int16_t>(wnet_be16(sample + 4)) == -208 && wnet_be16(sample + 6) == 104);
+
+    auto& guest = state.cur_slot.seats[1];
+    guest.dev_type = WNET_DEV_FREESTYLE;
+    guest.stick_x = -90;
+    guest.stick_y = 36;
+    read(1, 50);
+    assert(sample[40] == WNET_DEV_FREESTYLE && sample[41] == 0);
+    assert(wnet_be16(sample + 42) == 0 && wnet_be16(sample + 44) == 0 && wnet_be16(sample + 46) == 104);
+    assert(static_cast<int8_t>(sample[48]) == -90 && sample[49] == 36);
+    uint8_t unified[56];
+    wnet_unified_sample(unified, sizeof(unified), &guest);
+    assert(unified[54] == 4 && unified[47] == 0 && unified[48] == 0 && unified[49] == 0);
+
+    // A changed device cannot enlarge the buffer the game already allocated.
+    host.dev_type = WNET_DEV_CLASSIC;
+    host.cl_hold = 0x4321;
+    host.stick_x = -127;
+    host.stick_y = 89;
+    host.rstick_x = 41;
+    host.rstick_y = -9;
+    host.l_trig = 128;
+    host.r_trig = 255;
+    read(0, 42);
+    assert(wnet_set_format(&context, &state, 0, 5) == 0);
+    read(0, 50);
+    assert(wnet_set_format(&context, &state, 0, 8) == 0);
+    read(0, 54);
+    assert(sample[40] == WNET_DEV_CLASSIC && sample[41] == 0 && wnet_be16(sample + 42) == 0x4321);
+    assert(static_cast<int16_t>(wnet_be16(sample + 44)) == -127 && wnet_be16(sample + 46) == 89);
+    assert(wnet_be16(sample + 48) == 41 && static_cast<int16_t>(wnet_be16(sample + 50)) == -9);
+    assert(sample[52] == 128 && sample[53] == 255);
+    wnet_unified_sample(unified, sizeof(unified), &host);
+    assert(std::memcmp(sample, unified, 54) == 0 && unified[54] == 7 && unified[55] == 0);
+    assert(wnet_set_format(&context, &state, 0, 2) == 0);
+    read(0, 42);
+
+    guest.wpad_err = -2;
+    read(1, 42);
+    assert(sample[41] == 0xfe);
+    host.dev_type = WNET_DEV_NONE;
+    guest.wpad_err = -1;
+    for (int chan : {-1, 0, 1, 2, 4}) {
+        assert(wnet_set_format(&context, &state, chan, 8) == -1);
+        read(chan, 42);
+        assert(sample[40] == WNET_DEV_NONE && sample[41] == 0xff);
+    }
+    state.stopped = 1;
+    assert(!wnet_game_wpad(&context, &state, game));
+}
+
 void test_pointer_tilt() {
     static_assert(sizeof(wnet_seat_input) == 32);
     wnet_seat_map host_map{}, guest_map{}, watch_map{};
@@ -2978,6 +3064,7 @@ int main() {
     test_sampled_delay();
     test_delay_vote();
     test_unified_samples();
+    test_raw_wpad();
     test_motion_readings();
     test_full_packets();
     test_late_packet();

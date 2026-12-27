@@ -1567,6 +1567,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const WiinetGameSymbols wsyms = find_wiinet_game_symbols(text, all, dol.entry);
 
     out.kpad_read = kpad.address;
+    bool unusable = false;
+    const auto read = find_wpad_read(text, &unusable);
+    const auto set_format = find_wpad_set_format(text);
+    if (!unusable && read && set_format) {
+        out.wpad_read = read;
+        out.wpad_set_format = set_format;
+    }
     out.kpad_status_bytes = kpad.status_bytes;
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
@@ -2017,6 +2024,9 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         {hook.force_load, h.hook_force, h.replay_force, h.continue_force, "load loop", hook.force_load != 0, false, false,
          false, false, 0, 1},
         {hook.ipc_send, h.hook_ipc, h.replay_ipc, h.continue_ipc, "__ios_Ipc2", hook.ipc_send != 0, false, false, false, false, 0, 1},
+        {hook.wpad_read, h.hook_read, h.replay_read, h.continue_read, "WPADRead", false, false, false, false, false, 0, 1},
+        {hook.wpad_set_format, h.hook_format, h.replay_format, h.continue_format, "WPADSetDataFormat", false,
+         false, false, false, false, 0, 1},
         // Speaker hooks stay last so a partial speaker failure rolls back cleanly.
         {hook.wpad_speaker_control, h.hook_spkctrl, h.replay_spkctrl, h.continue_spkctrl, "WPADControlSpeaker", false,
          false, false, false, true, 0, 1},
@@ -2121,9 +2131,17 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     int speaker_ledger[4] = {-1, -1, -1, -1};
     unsigned speaker_ledger_start = ledger.hook_count;
     bool speaker_ledger_marked = false;
+    Site* first_raw = nullptr;
+    int first_raw_index = -1;
     bool wrapper_installed = false;
     for (Site& s : sites) {
         if (s.speaker && !speaker_ledger_marked) {
+            // The two raw hooks immediately precede the speakers. Roll back
+            // a lone hook before anything else uses the ledger.
+            if (first_raw) {
+                first_raw->branch = 0;
+                ledger.hook_count = first_raw_index;
+            }
             speaker_ledger_start = ledger.hook_count;
             speaker_ledger_marked = true;
         }
@@ -2174,6 +2192,18 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
             continue;
         }
         s.branch = branch;
+        if (s.hook == h.hook_read || s.hook == h.hook_format) {
+            // A virtual format is safe only while we also control how many
+            // bytes WPADRead writes, even if a cheat replaces one hook.
+            if (!first_raw) {
+                first_raw = &s;
+                first_raw_index = ledger_index;
+            } else {
+                ledger.require(first_raw_index, ledger_index);
+                ledger.require(ledger_index, first_raw_index);
+                first_raw = nullptr;
+            }
+        }
         if (s.clock_release) {
             ++clock_hooks;
             if (s.alarm_wrapper) wrapper_installed = true;
