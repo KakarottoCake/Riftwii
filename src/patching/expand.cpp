@@ -100,6 +100,7 @@ FilePatch make_file(const FolderPatch& folder, const std::string& disc_path, con
 
 struct Expansion {
     std::vector<FilePatch> files;
+    std::vector<std::string> match_notes;
     unsigned replaced = 0;
     unsigned created = 0;
     unsigned skipped = 0;
@@ -189,7 +190,7 @@ bool walk_rooted(const FolderPatch& folder, const Fst& fst, ContentProvider& pro
     return true;
 }
 
-// Filename search: each external file replaces every disc file of its name;
+// Like Dolphin, replace only the first file of that name in disc table order;
 // with `recursive`, the files in the external folder's subfolders too.
 bool search_by_name(const FolderPatch& folder, const Fst& fst, ContentProvider& provider, const std::string& sd_dir,
                     unsigned depth, Expansion& x, std::string& error) {
@@ -221,19 +222,19 @@ bool search_by_name(const FolderPatch& folder, const Fst& fst, ContentProvider& 
             if (!x.add(dol, sd_dir, error)) return false;
             continue;
         }
-        const std::vector<std::uint32_t> matches = fst.find_files_named(e.name, true);
-        if (matches.empty()) {
+        bool multiple = false;
+        const std::uint32_t match = fst.first_file_named(e.name, &multiple);
+        if (match == Fst::npos) {
             ++x.skipped;
             continue;
         }
-        for (std::uint32_t m : matches) {
-            std::string spelled;
-            if (!fst.path_of(m, spelled)) {
-                error = "cannot name a disc file called '" + e.name + "'";
-                return false;
-            }
-            if (!x.add(make_file(folder, spelled, join(sd_dir, e.name), false), sd_dir, error)) return false;
+        std::string spelled;
+        if (!fst.path_of(match, spelled)) {
+            error = "cannot name a disc file called '" + e.name + "'";
+            return false;
         }
+        if (multiple) x.match_notes.push_back(multiple_matches_note(e.name, spelled));
+        if (!x.add(make_file(folder, spelled, join(sd_dir, e.name), false), sd_dir, error)) return false;
     }
     return true;
 }
@@ -401,7 +402,7 @@ void search_regions(RegionSearch& search, const FolderPatch& folder, const std::
             note_region_with_twin(search, e.name, [&search](const std::string& twin) {
                 if (search.table_reads_left == 0) return false;
                 --search.table_reads_left;
-                return !search.fst.find_files_named(twin, true).empty();
+                return search.fst.first_file_named(twin) != Fst::npos;
             });
         } else if (index == Fst::npos) {
             note_region_with_twin(search, e.name, [&](const std::string& twin) {
@@ -439,6 +440,10 @@ void search_regions_of_target(RegionSearch& search, const std::string& disc_dir)
 }
 
 }  // namespace
+
+std::string multiple_matches_note(const std::string& name, const std::string& path) {
+    return "several disc files are called '" + name + "', using the first: " + path;
+}
 
 PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider& provider) {
     RegionSearch search{fst, provider, PackRegions()};
@@ -498,7 +503,7 @@ bool note_names_missing(const std::string& note) {
 bool file_patch_replaces_disc_file(const FilePatch& patch, const Fst& fst) {
     if (patch.is_filename) {
         if (same_folded(patch.disc, "main.dol")) return true;
-        return !fst.find_files_named(patch.disc, true).empty();
+        return fst.first_file_named(patch.disc) != Fst::npos;
     }
     const std::uint32_t index = fst.find(patch.disc, true);
     return index != Fst::npos && !fst.entries()[index].is_directory;
@@ -565,6 +570,7 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                                       : head + std::to_string(x.replaced) + " replaced, " +
                                             std::to_string(x.created) + " created, " + std::to_string(x.skipped) +
                                             " skipped");
+            for (std::string& note : x.match_notes) lines.push_back(std::move(note));
             break;
         }
         case PatchKind::Memory:
