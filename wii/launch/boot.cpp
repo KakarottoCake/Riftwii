@@ -2347,8 +2347,21 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
                               *ctx.wiinet, known_ioctl, known_ioctlv, original, *ctx.wiinet_fst, patches,
                               g_extras.game_id, out.wiinet, why, placement)) {
             logf("Wii netplay: off: %s\n", why.c_str());
-        } else if (out.wiinet.veneer != 0 && out.mem2_extra_code.sites.empty()) {
-            out.mem2_extra_code = std::move(mem2.scan);
+        } else {
+            if (out.wiinet.veneer != 0 && out.mem2_extra_code.sites.empty())
+                out.mem2_extra_code = std::move(mem2.scan);
+            // A cheat's own hook over one of these two would take only that
+            // one out, and a report could then be longer than the format the
+            // game was told it has. The code ledger takes both out for codes
+            // that run before the game, but some only start with it
+            // (codes_run_first). A room's consoles have the same cheats, so
+            // they all leave the two out (CodeRabbit on #893).
+            if (out.wiinet.wpad_read != 0 && (codes_write_over(g_extras.cheat_gct, out.wiinet.wpad_read) ||
+                                              codes_write_over(g_extras.cheat_gct, out.wiinet.wpad_set_format))) {
+                out.wiinet.wpad_read = out.wiinet.wpad_set_format = 0;
+                logf("Wii netplay: a cheat changes how the game reads its Wii Remotes (WPADRead), so what the game "
+                     "reads that way isn't shared\n");
+            }
         }
     }
     reserve_top(out.wiinet.active, out.wiinet.new_arena2_hi);

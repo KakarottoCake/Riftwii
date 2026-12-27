@@ -1640,4 +1640,11 @@ std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t
     return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan, max_found, with_unknown);
 }
 
+bool codes_write_over(const std::vector<std::uint8_t>& gct, std::uint32_t address) {
+    KeptOutScan scan;
+    // A code too long for one goto is only counted.
+    return !codes_writing_into(gct.data(), gct.size(), address, address + 4, &scan, 1).empty() || scan.more ||
+           scan.too_long != 0;
+}
+
 }  // namespace riftwii
