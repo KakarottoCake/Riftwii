@@ -250,8 +250,8 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
 // r13,hi` then `ori` or `addi r13,r13,lo`), within its first 256 words
 // from `entry` (in `all`, every loaded section). When it isn't there, for a
 // game that starts in code of its own: what the code in `text` loads into r13
-// anywhere, or 0 when nothing does or two places disagree. Data is never taken
-// for such code.
+// anywhere, right after r2 as the start-up code does, or 0 when nothing does
+// or two places disagree. Data is never taken for such code.
 std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std::vector<CodeRange>& all,
                                    std::uint32_t entry);
 

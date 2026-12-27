@@ -1471,6 +1471,9 @@ void TestWpadProbe() {
 void TestSmallDataBase() {
     Section t{0x80004000, {}};
     t.put(lis(1, 0x8060));
+    t.put(ori(1, 1, 0x1230));
+    t.put(lis(2, 0x805B));
+    t.put(ori(2, 2, 0x0400));
     t.put(lis(13, 0x805A));
     t.put(ori(13, 13, 0x4420));
     EXPECT_EQ(riftwii::find_small_data_base({t.range()}, {t.range()}, 0x80004000), 0x805A4420u);
@@ -1478,6 +1481,12 @@ void TestSmallDataBase() {
     n.put(lis(13, 0x805A));
     n.put(addi(13, 13, -0x7BE0));
     EXPECT_EQ(riftwii::find_small_data_base({n.range()}, {n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
+    // A high half that something else replaced before the low one came.
+    Section replaced{0x80004000, {}};
+    replaced.put(lis(13, 0x8045));
+    replaced.put(0x81A30010u);  // lwz r13,16(r3)
+    replaced.put(addi(13, 13, 4));
+    EXPECT_EQ(riftwii::find_small_data_base({replaced.range()}, {replaced.range()}, 0x80004000), 0u);
 
     // A game that starts in code of its own (Mario & Sonic at the Olympic
     // Winter Games): the one place in the program that loads r13.
@@ -1492,6 +1501,14 @@ void TestSmallDataBase() {
     const std::vector<riftwii::CodeRange> three{t.range(), other.range(), own.range()};
     EXPECT_EQ(riftwii::find_small_data_base(three, three, 0x80100000), 0u);
     EXPECT_EQ(riftwii::find_small_data_base({own.range()}, {own.range()}, 0x80100000), 0u);
+    // Without r2 beside it, it isn't the start-up code: no answer of its own,
+    // but one that agrees with the real one does no harm.
+    EXPECT_EQ(riftwii::find_small_data_base({own.range(), other.range()}, {own.range(), other.range()}, 0x80100000), 0u);
+    Section again{0x80300000, {}};
+    again.put(lis(13, 0x805A));
+    again.put(ori(13, 13, 0x4420));
+    const std::vector<riftwii::CodeRange> agreeing{again.range(), t.range(), own.range()};
+    EXPECT_EQ(riftwii::find_small_data_base(agreeing, agreeing, 0x80100000), 0x805A4420u);
     // The same words in a data section are not code: they neither give an
     // answer of their own nor argue with the real one.
     EXPECT_EQ(riftwii::find_small_data_base({own.range()}, {own.range(), other.range()}, 0x80100000), 0u);

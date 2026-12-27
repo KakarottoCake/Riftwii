@@ -1338,9 +1338,20 @@ static std::uint32_t small_data_base_set_at(const std::vector<CodeRange>& sectio
             return high | (insn & 0xFFFFu);
         } else if (have_high && opcode(insn) == 14 && reg_d(insn) == 13 && reg_a(insn) == 13) {  // addi r13,r13,lo
             return high + static_cast<std::uint32_t>(simm(insn));
+        } else if (writes_register(insn, 13)) {
+            have_high = false;  // r13 holds something else by now
         }
     }
     return 0;
+}
+
+// Whether the two words before `offset` load r2, the other small-data base
+// (`lis r2,hi`, then `ori` or `addi r2,r2,lo`).
+static bool loads_r2_before(const CodeRange& range, std::size_t offset) {
+    if (offset < 8) return false;
+    const std::uint32_t high = be32(range.bytes + offset - 8) >> 16;
+    const std::uint32_t low = be32(range.bytes + offset - 4) >> 16;
+    return high == 0x3C40u && (low == 0x6042u || low == 0x3842u);
 }
 
 std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std::vector<CodeRange>& all,
@@ -1348,8 +1359,12 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std
     if (const std::uint32_t base = small_data_base_set_at(all, entry, 256)) return base;
     // Mario & Sonic at the Olympic Winter Games starts in a check of its own
     // (0x803d8e7c), megabytes from the SDK's start-up code, which it runs
-    // later. That code is still the one place that loads r13.
+    // later. That code is still the one place that loads r13, and it loads
+    // r2 right before (all 34 game programs looked at): only a pair like
+    // that is taken, as a wrong base would have our hooks read and write
+    // memory that isn't what they take it for (CodeRabbit on #892).
     std::uint32_t only = 0;
+    bool start_up_code = false;
     for (const CodeRange& r : text) {
         if (r.bytes == nullptr) continue;
         for (std::size_t offset = 0; offset + 8 <= r.size; offset += 4) {
@@ -1359,9 +1374,10 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std
             if (base == 0) continue;
             if (only != 0 && only != base) return 0;
             only = base;
+            start_up_code = start_up_code || loads_r2_before(r, offset);
         }
     }
-    return only;
+    return start_up_code ? only : 0;
 }
 
 constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)
