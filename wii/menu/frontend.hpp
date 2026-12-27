@@ -134,7 +134,7 @@ void InitializeFrontend(FrontendState& state);
 // until removal or DI invalidation. Launches still perform their own fresh probe.
 void IdentifyDisc(FrontendState& state, void (*progress)(const char*) = nullptr);
 // A channel the system's own loader starts, with none of RiftWii's pad
-// code (main.cpp's StartChannel): one on the Wii's own NAND (Boot from:
+// code or cheats (main.cpp's StartChannel): one on the Wii's own NAND (Boot from:
 // Real NAND), or one on a WFS drive.
 inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
     if (!state.use_channel) return false;

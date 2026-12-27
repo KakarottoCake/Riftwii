@@ -20624,10 +20624,10 @@ static int MenuHome(FrontendState& state)
 					if ((!copies.wii && !copies.emu) || (nand_source == "real" && !copies.wii) ||
 					    (emulated && !copies.emu)) {
 						say(ChannelBootNote(state));
-					} else if (nand_source != "real" &&
+					} else if (!riftwii::wii::ChannelStartsWithoutRiftWii(state) &&
 						   !ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
-						// Cancel stays on the page. Started by the Wii itself ("real"),
-						// the game gets no cheats.
+						// Cancel stays on the page. A channel the Wii itself starts
+						// gets no cheats, so there is nothing to ask.
 					} else if (emulated && !PrepareWadInMenu(channel)) {
 						// The preparation popup explains the failure; stay on the page.
 					} else {
