@@ -1685,11 +1685,13 @@ void test_raw_wpad() {
     read_native(0, 55);
     read_native(3, 55);
     // Once its Remote was set for another seat, such a channel has the
-    // shortest report; a later device's stays unknown.
+    // shortest report, shared again.
     wnet_note_moved_format(&state, 3);
     read_native(3, 42);
+    assert(state.raw_bytes[0] == WNET_RAW_UNKNOWN);
     wnet_note_moved_format(&state, 0);
-    read_native(0, 55);
+    assert(state.raw_bytes[0] == 42);
+    read_native(0, 42);
     wnet_note_format(&state, 0, 4);
     wnet_note_moved_format(&state, 0);
     read_native(0, 50);

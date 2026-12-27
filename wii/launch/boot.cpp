@@ -495,6 +495,11 @@ constexpr PokeLimits kPokeLimits{kMem1Start, kLoaderStart - 4, kMem1End - 4};
 // off (install_cheats): on a Wii U, whose vWii has no card slots.
 bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb"); }
 
+// The code list in memory for the game, once install_cheats put it there
+// (none, 0 bytes, when it had no room), with gameconfig.txt's pokes in it.
+const std::uint8_t* g_installed_list = nullptr;
+std::size_t g_installed_list_bytes = 0;
+
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
 // and says why when that cannot be done. With the WiiRD debugger and no
@@ -754,6 +759,8 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         patch_word(p.address, p.value);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
+    g_installed_list = reinterpret_cast<const std::uint8_t*>(list);
+    g_installed_list_bytes = gct.size();
     plan_codes_left_out(list, gct.size());
     return true;
 }
@@ -1874,8 +1881,6 @@ struct GameExtras {
     // Every branch the hooks above write into the game, and the MEM2 set-up
     // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
     CodeLedger ledger;
-    // The cheats' list is in memory for the game: it had room there.
-    bool cheats_installed = false;
 
     bool any() const { return pad.active || shot.active || fault.active || wlog.active || wiinet.active; }
     // `with_wlog` false: all but the Wii Remote log's blob (a code build's
@@ -2460,9 +2465,9 @@ void install_game_extras(GameExtras& extras) {
         // room's consoles have the same cheats, so they all leave the two out
         // (CodeRabbit on #893).
         WiinetHook& wiinet = extras.wiinet;
-        if (extras.cheats_installed && wiinet.wpad_read != 0 &&
-            (codes_write_over(g_extras.cheat_gct, wiinet.wpad_read) ||
-             codes_write_over(g_extras.cheat_gct, wiinet.wpad_set_format))) {
+        if (wiinet.wpad_read != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.wpad_read) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.wpad_set_format))) {
             wiinet.wpad_read = wiinet.wpad_set_format = 0;
             logf("Wii netplay: a cheat changes, or may change, how the game reads its Wii Remotes (WPADRead), so what "
                  "the game reads that way isn't shared\n");
@@ -4410,10 +4415,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler,
                             MemoryRegion{dol.bss_address, dol.bss_size}))
             logf("Codes are off: %s\n", why.c_str());
-        else {
-            extras.cheats_installed = true;
+        else
             codes_first = codes_run_first(debugger_handler, !late.empty());
-        }
     }
     if (!options.ctgpr && allow_game_patch(GamePatchKind::Fix480p, "480p fix")) {
         GxReport gx;
@@ -6884,7 +6887,6 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
                             &debugger_handler, MemoryRegion{dol.bss_address, dol.bss_size})) {
             logf("Codes are off: %s\n", why.c_str());
         } else {
-            extras.cheats_installed = true;
             codes_first = codes_run_first(debugger_handler, false);
         }
     }

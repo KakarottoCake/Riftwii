@@ -895,9 +895,11 @@ static inline void wnet_note_format(struct rt_wnet_state* st, int32_t chan, uint
 
 /* The Remote on `phys` takes a format the game asked for on another seat. If
  * it asked for none on this channel itself, its report here is the shortest
- * one (format 0), whatever the Remote sends once sharing stops. */
+ * one (format 0), whatever the Remote sends once sharing stops. The same if it
+ * asked for a later device's: the Remote no longer sends that, and what it
+ * sends now has another layout. */
 static inline void wnet_note_moved_format(struct rt_wnet_state* st, int32_t phys) {
-    if (st->raw_bytes[phys] == 0u) st->raw_bytes[phys] = 42u;
+    if (st->raw_bytes[phys] < 42u) st->raw_bytes[phys] = 42u;
 }
 
 static __attribute__((noinline)) void wnet_copy_bytes(uint8_t* to, const uint8_t* from, uint32_t bytes) {
