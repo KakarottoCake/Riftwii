@@ -5032,7 +5032,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // problem report shows the cause.
             if (menu_without_card)
                 logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card in slot A\n");
-            else switch (decision.verdict) {
+            switch (decision.verdict) {
             case GcExiVerdict::Hook:
                 if (test_card_off) {
                     logf("GameCube: memory card off: the test switch left the EXI functions unhooked.\n");
@@ -5057,9 +5057,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 }
                 break;
             case GcExiVerdict::NoTables:
+                if (menu_without_card) break;
                 logf("GameCube: memory card off: no EXI control-block table with more than 7 users was found\n");
                 break;
             case GcExiVerdict::NotAllFound:
+                if (menu_without_card) break;
                 logf("GameCube: memory card off: the EXI functions were not all found (%u table(s) tried)\n",
                      found_exi.tables_tried);
                 logf("GameCube: memory card: in the table at 0x%08x, the finder could not place these EXI functions: "
@@ -5686,7 +5688,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // older versions left one here. A game whose card failed writes its note
     // again when the menu starts it, and the player was asked about this one
     // before the menu began.
-    if (uses_sd_card) record_card_connection(gc_card_off_path(image.id), card_connected || menu_without_card);
+    if (uses_sd_card || menu_without_card)
+        record_card_connection(gc_card_off_path(image.id), card_connected || menu_without_card);
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
     rwp_sd_card card{};

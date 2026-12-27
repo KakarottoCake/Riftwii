@@ -892,7 +892,9 @@ RiftWii's next start reads it once. Two kinds of start are caught:
   is mounted with (`gc_exi_cannot_mount_card`; the Zelda disc's) is not a
   game whose card failed: it leaves no `.card-off` note, so Home doesn't
   say the game couldn't save, and takes away one an older version left.
-  The game it starts gets the card, or leaves a note of its own.
+  The game it starts gets the card, or leaves a note of its own. That
+  holds for the disc's own program only, on a disc without ELF files, as
+  any other start can bring up a game whose card failed.
 
 Only for an image on the SD card, with a way back. If IOS refuses to
 leave, exec.txt goes back to `--idle--` and the start runs as the game
