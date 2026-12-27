@@ -943,7 +943,10 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
                 error = "cannot name '" + patch.disc + "'";
                 return false;
             }
-            if (multiple) mod.notes.push_back(multiple_matches_note(patch.disc, path));
+            if (multiple && !try_push_back(mod.notes, multiple_matches_note(patch.disc, path))) {
+                error = "no memory to list the disc files with the same name";
+                return false;
+            }
             patch.disc = std::move(path);
             patch.is_filename = false;
             add(patch);

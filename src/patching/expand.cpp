@@ -577,12 +577,13 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                 error = "no memory to list the missing folders";
                 return false;
             }
-            lines.push_back(x.missing ? head + not_on_device(folder.external) + ", skipped"
-                                      : head + std::to_string(x.replaced) + " replaced, " +
-                                            std::to_string(x.created) + " created, " + std::to_string(x.skipped) +
-                                            " skipped");
-            if (!try_append(lines, x.match_notes.begin(), x.match_notes.end())) {
-                error = "no memory to list the disc files with the same name";
+            const std::string line = x.missing ? head + not_on_device(folder.external) + ", skipped"
+                                               : head + std::to_string(x.replaced) + " replaced, " +
+                                                     std::to_string(x.created) + " created, " +
+                                                     std::to_string(x.skipped) + " skipped";
+            if (!try_push_back(lines, line) ||
+                !try_append(lines, x.match_notes.begin(), x.match_notes.end())) {
+                error = "no memory to list what the pack's folders do";
                 return false;
             }
             break;
