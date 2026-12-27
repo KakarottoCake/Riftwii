@@ -517,7 +517,10 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
                 continue;
             }
             std::string path;
-            if (!fst.path_of(match, path)) continue;
+            if (!fst.path_of(match, path)) {
+                error = "cannot name '" + patch.disc + "'";
+                return false;
+            }
             if (multiple) logf("GameCube: %s\n", multiple_matches_note(patch.disc, path).c_str());
             patch.disc = std::move(path);
             patch.is_filename = false;

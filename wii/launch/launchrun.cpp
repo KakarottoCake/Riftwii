@@ -569,13 +569,15 @@ void LogCompileNotes(const CompiledMod& mod) {
     }
     std::size_t skipped = 0, several = 0, hidden = 0;
     for (const std::string& n : mod.notes) {
-        std::size_t& shown = is_multiple_matches_note(n) ? several : skipped;
-        if (shown < kMaxNoteLines && (&shown == &several || n.find("skipped") != std::string::npos)) {
+        bool show = false;
+        if (is_multiple_matches_note(n))
+            show = ++several <= kMaxNoteLines;
+        else if (n.find("skipped") != std::string::npos)
+            show = ++skipped <= kMaxNoteLines;
+        if (show)
             logf("  %s\n", n.c_str());
-            ++shown;
-        } else {
+        else
             ++hidden;
-        }
     }
     logf("  (%u more note(s): files placed, relocated or created, or past %u of a kind)\n",
          static_cast<unsigned>(hidden), static_cast<unsigned>(kMaxNoteLines));
