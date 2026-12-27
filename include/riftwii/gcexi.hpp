@@ -33,6 +33,10 @@ struct GcExiFunctions {
     // of a game on the list (not `old_sdk`).
     bool probe_ex_absent = false;
     bool old_sdk = false;
+    // Whether any table that was tried placed EXIProbe, EXIProbeEx, EXIAttach
+    // or EXIGetID, the functions a memory card is mounted with. `partial` is
+    // one table's, and another could have placed them.
+    bool mount_function_placed = false;
 };
 
 // How far apart two hooked functions must start: a hook overwrites the
@@ -74,11 +78,10 @@ struct GcExiDecision {
 };
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text);
 
-// Whether the program has none of the functions a memory card is mounted
-// with: no table resolved, and EXIProbe, EXIProbeEx, EXIAttach and EXIGetID
-// were all left unplaced. A game whose card the finder failed on can look the
-// same, so this alone doesn't tell the two apart: the loader asks it only
-// about a bonus disc's menu, whose games get their card when they start.
+// Whether the finder saw none of the functions a memory card is mounted with
+// in any table. A game whose card it failed on can look the same, so this
+// alone doesn't tell the two apart: the loader asks it only about a bonus
+// disc's menu, whose games get their card when they start.
 bool gc_exi_cannot_mount_card(const GcExiFunctions& found);
 
 }  // namespace riftwii

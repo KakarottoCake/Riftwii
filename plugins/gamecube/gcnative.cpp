@@ -4265,7 +4265,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     std::uint32_t restart_count = 0;
     GcClocks clocks = kWiiClocks;
     // A bonus disc's menu that uses no memory card itself: the game it starts
-    // comes back through RiftWii and gets the card then.
+    // comes back through RiftWii and gets the card then. Never set when this
+    // start can bring up a game of its own: another program of the disc
+    // (image.exec) or one of its ELF files.
     bool menu_without_card = false;
     auto patch_program = [&](Dol& dol, Code& code, const DvdLow& low, bool ogc, std::uint32_t ogc_di_handler,
                              std::uint32_t ogc_create_alarm, const std::vector<std::uint32_t>& di_starts,
@@ -4964,8 +4966,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // finder says the SDK has none of may stay unhooked.
             const GcExiDecision decision = decide_gc_exi_hooks(found_exi, code.ranges());
 #if GC_PROGRAMS
-            if (main_program && ctx->tgc_count != 0 && decision.verdict != GcExiVerdict::Hook)
-                menu_without_card = gc_exi_cannot_mount_card(found_exi);
+            if (main_program && !image.exec && ctx->tgc_count != 0 && gc_exi_cannot_mount_card(found_exi))
+                menu_without_card = find_gc_fst_files_ending(fst, ".elf", 1).empty();
 #endif
             if (decision.verdict == GcExiVerdict::Hook && !test_card_off) {
                 for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
@@ -5027,7 +5029,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // Without the hooks the game talks to the Wii's own EXI, which has no
             // GameCube card: it reports "no card". The first line says why, so a
             // problem report shows the cause.
-            switch (decision.verdict) {
+            if (menu_without_card)
+                logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card in slot A\n");
+            else switch (decision.verdict) {
             case GcExiVerdict::Hook:
                 if (test_card_off) {
                     logf("GameCube: memory card off: the test switch left the EXI functions unhooked.\n");
@@ -5055,10 +5059,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: memory card off: no EXI control-block table with more than 7 users was found\n");
                 break;
             case GcExiVerdict::NotAllFound:
-                if (menu_without_card) {
-                    logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card in slot A\n");
-                    break;
-                }
                 logf("GameCube: memory card off: the EXI functions were not all found (%u table(s) tried)\n",
                      found_exi.tables_tried);
                 logf("GameCube: memory card: in the table at 0x%08x, the finder could not place these EXI functions: "

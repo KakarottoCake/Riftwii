@@ -475,6 +475,7 @@ struct LayoutResult {
     // (for the log only).
     std::uint32_t best_partial_blocks = 0;
     std::array<std::uint32_t, kGcExiHooks> best_partial{};
+    bool mount_function_placed = false;  // by any table, not only that one
 };
 
 LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, const BlockTables& tables,
@@ -485,7 +486,11 @@ LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, 
         ++result.tables_tried;
         std::array<std::uint32_t, kGcExiHooks> hooks{};
         bool absent = false;
-        if (resolve_exi_functions(code, index_word, table, tables, probe_ex_may_be_absent, hooks, absent)) {
+        const bool resolved =
+            resolve_exi_functions(code, index_word, table, tables, probe_ex_may_be_absent, hooks, absent);
+        for (const unsigned index : {GC_EXI_PROBE, GC_EXI_PROBE_EX, GC_EXI_ATTACH, GC_EXI_GET_ID})
+            result.mount_function_placed = result.mount_function_placed || hooks[index] != 0;
+        if (resolved) {
             if (++result.resolving_tables == 1) {
                 result.first_blocks = table;
                 result.first_hooks = hooks;
@@ -533,6 +538,7 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
     GcExiFunctions found;
     found.tables_tried = modern.tables_tried + old_sdk.tables_tried;
     found.resolving_tables = modern.resolving_tables + old_sdk.resolving_tables;
+    found.mount_function_placed = modern.mount_function_placed || old_sdk.mount_function_placed;
     const LayoutResult& first_resolving = modern.resolving_tables != 0 ? modern : old_sdk;
     if (found.resolving_tables == 1) {
         found.blocks = first_resolving.first_blocks;
@@ -558,11 +564,7 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
 }
 
 bool gc_exi_cannot_mount_card(const GcExiFunctions& found) {
-    if (found.resolving_tables != 0) return false;
-    for (const unsigned index : {GC_EXI_PROBE, GC_EXI_PROBE_EX, GC_EXI_ATTACH, GC_EXI_GET_ID}) {
-        if (found.partial[index] != 0) return false;
-    }
-    return true;
+    return found.resolving_tables == 0 && !found.mount_function_placed;
 }
 
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text) {
