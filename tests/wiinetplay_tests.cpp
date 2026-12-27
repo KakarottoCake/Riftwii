@@ -65,7 +65,7 @@ void test_check_after_stop() {
     // Then the report says how far the packets got, and what IOS answered.
     state->endpoints[0].link.sent = 500;
     state->endpoints[0].link.received = 420;
-    state->endpoints[0].link.rejected = 3;
+    state->stats.other_words[2] = 3;  // counted as they come (wnet_open_packet)
     state->sends[0].request.result = -1;
     state->rx.result = -6;
     wnet_note_network(state.get());

@@ -268,7 +268,11 @@ struct wnet_stats {
     uint32_t other_words[WNET_CKPT_WORDS];
     /* The loader's: how the game's Motion Plus was set up. The log ends
      * before the game's program is searched. Whole cache lines for IOS. */
-    char motion_plus[64];
+    char motion_plus[60];
+    /* How often another console was followed to a new address
+     * (wnet_open_packet). In an older build's record a long text above can
+     * reach in here. */
+    uint32_t moves;
     struct wnet_history history;
 };
 

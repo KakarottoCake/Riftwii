@@ -730,6 +730,12 @@ void ImportNetplayWaits() {
             stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
             if (stats.motion_plus[0])
                 logf("Wii netplay: Wii Motion Plus in that game: %s.\n", stats.motion_plus);
+            // In an older build's record a long text above can reach into the
+            // count. The Wii keeps a number's highest byte first, so a letter
+            // there makes it far bigger than any game's.
+            if (stats.moves && stats.moves < 0x01000000u)
+                logf("Wii netplay: another console's internet address or port changed %u time(s) during that game, as on "
+                     "a phone hotspot. This console followed it there.\n", static_cast<unsigned>(stats.moves));
             if (stats.settled)
                 logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
                      "%u TV refreshes given up, longest %u ms.\n",
@@ -778,7 +784,7 @@ void ImportNetplayWaits() {
             // An older build's record has nothing here.
             if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])
                 logf("Wii netplay: by then this console had sent %u packets to the other one (the first other one, "
-                     "with more than two) and had its number %u; %u were refused as damaged or old. IOS's last "
+                     "with more than two) and had its number %u; %u were refused as damaged, old or a stranger's. IOS's last "
                      "answers: %d to a send (-1: none), %d to a receive (-6: nothing there). In the other console's "
                      "report, the same numbers tell whose packets got lost.\n",
                      static_cast<unsigned>(stats.own_words[0]), static_cast<unsigned>(stats.other_words[0]),

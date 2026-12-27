@@ -2848,7 +2848,6 @@ static void gc_netplay_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, 
 /* One waiting datagram, handed to the console it came from. */
 static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
     struct gc_netplay* play = gc_play(ctx);
-    uint32_t port;
     int32_t result;
     if (!bba_net_idle(ctx, net)) return;  /* a timed-out send still owns the request */
     result = bba_receive(ctx, net);
@@ -2861,19 +2860,13 @@ static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state
         return;
     }
     net->rx_dgrams++;
-    port = net->rx_from[0] & 65535u;
-    if ((uint32_t)result > GC_NET_BYTES + NET_GAME_OVERHEAD) {
-        ++net->rx_refused;
-        return;
-    }
-    for (unsigned index = 0; index < play->links; ++index) {
-        const struct gc_net_link* peer = &play->peers[index];
-        if (net->rx_from[1] != peer->ip || (port && port != peer->port)) continue;
-        uint32_t plain = net_game_open(&play->peers[index].protection, net->rx_buf, (uint32_t)result, GC_NET_MAGIC);
-        if (!plain) continue;
-        if (!gc_net_receive_from(play, index, net->rx_buf, plain)) break;
-        ++net->rx_frames;
-        return;
+    if ((uint32_t)result <= GC_NET_BYTES + NET_GAME_OVERHEAD) {
+        uint32_t size = (uint32_t)result;
+        const unsigned link = gc_net_open(play, net->rx_from[1], net->rx_from[0] & 65535u, net->rx_buf, &size);
+        if (link < play->links && gc_net_receive_from(play, link, net->rx_buf, size)) {
+            ++net->rx_frames;
+            return;
+        }
     }
     ++net->rx_refused;
 }
