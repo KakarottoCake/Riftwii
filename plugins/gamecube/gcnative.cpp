@@ -5645,8 +5645,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // A loader can have no card functions of its own (EA's loader, for
     // example). Count an ELF's hooks only if its table made it into the game.
     const bool card_connected = main_card_hooked || (ctx->programs != 0 && card_hooked);
-    logf("GameCube: text at 0x%08x and 0x%08x (%s, %s) was %08x %08x on load and %08x %08x after patches. "
-         "The IOS guard is %s.\n",
+    // The last line the SD card can take on this: cheats and a pack's memory
+    // patches go in later, and the crash record keeps what they leave.
+    logf("GameCube: text at 0x%08x and 0x%08x (%s, %s) was %08x %08x on load and %08x %08x with RiftWii's own "
+         "changes, before any cheats and pack patches. The IOS guard is %s.\n",
          kIosCounter, line_end, code.has(kIosCounter) ? "present" : "absent", code.has(line_end) ? "present" : "absent",
          loaded_counter, loaded_end, code.at(kIosCounter), code.at(line_end), ctx->guard_addr ? "on" : "off");
     // The console's TV format the game reads (0x800000CC): its own region

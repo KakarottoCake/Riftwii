@@ -743,9 +743,17 @@ void TestCheats() {
     short_file.cheats[0].words[1] = 0xFFFFFFFFu;
     build_gct(short_file, {"Short"}, count, &incomplete);
     EXPECT_EQ(incomplete, "Short");
-    short_file.cheats[0].words = {0x66200002, 0, 0xC2001000, 10};
+    // What follows a goto or a gosub (68 to 6E, and the same with bit 0x10)
+    // may be data.
+    for (std::uint32_t jump : {0x66200002u, 0x68000002u, 0x6A000002u, 0x6C000002u, 0x6E000002u, 0x7E000002u}) {
+        short_file.cheats[0].words = {jump, 0, 0xC2001000, 10};
+        build_gct(short_file, {"Short"}, count, &incomplete);
+        EXPECT_TRUE(incomplete.empty());
+    }
+    // A return (64) is one line like any other.
+    short_file.cheats[0].words = {0x64000000, 0, 0xC2001000, 10};
     build_gct(short_file, {"Short"}, count, &incomplete);
-    EXPECT_TRUE(incomplete.empty());
+    EXPECT_EQ(incomplete, "Short");
     incomplete = "old";
     build_gct(short_file, {"Other"}, count, &incomplete);
     EXPECT_TRUE(incomplete.empty());

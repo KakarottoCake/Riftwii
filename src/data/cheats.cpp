@@ -1079,12 +1079,15 @@ bool truncated_cheat(const Cheat& cheat) {
         const auto first = words[2 * line];
         const auto value = words[2 * line + 1];
         const auto type = (first >> 24) & 0xFEu;
+        // Without the bit that changes nothing on a goto (66) or a gosub (68
+        // to 6E, all four to the handler).
+        const auto jump = type & ~0x10u;
         std::size_t extra = 0;
         if (type == 0xF2 || type == 0xF4) extra = value & 0xFFu;
         else if (type == 0xF6) extra = first & 0xFFu;
         // A jump can skip data or lead into another pick. Its offset
         // isn't a block length, and the following lines may be data.
-        else if ((type & ~0x10u) == 0x66 || (type & ~0x10u) == 0x68) return false;
+        else if (jump == 0x66 || (jump >= 0x68 && jump <= 0x6E)) return false;
         else if (!lines_after(type, value, extra)) return false;
         if (extra > words.size() / 2 - line - 1) return true;
         line += extra;
