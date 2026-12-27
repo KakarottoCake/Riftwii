@@ -728,6 +728,28 @@ void TestCheats() {
     EXPECT_EQ(gct[8], 0x04);
     EXPECT_EQ(gct[gct.size() - 8], 0xF0);
 
+    // Warn about a block reaching into the next pick without changing the list.
+    CheatFile short_file;
+    EXPECT_TRUE(parse_cheat_text("TEST01\nTest\n\nShort\nC2001000 00000002\n60000000 00000000\n\n"
+                                 "Other\n04002000 00000001\n", short_file, error));
+    std::string incomplete;
+    const auto warned = build_gct(short_file, {"Short", "Other"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    EXPECT_EQ(count, 2u);
+    EXPECT_TRUE(warned == build_gct(short_file, {"Short", "Other"}, count));
+    short_file.cheats[0].words = {0xC2001000, 1, 0xC2002000, 0xFFFFFFFF};
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+    short_file.cheats[0].words[1] = 0xFFFFFFFFu;
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    short_file.cheats[0].words = {0x66200002, 0, 0xC2001000, 10};
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+    incomplete = "old";
+    build_gct(short_file, {"Other"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+
     // A download over a file with the player's own work in it: a cheat
     // added by hand and values filled in stay; the rest is the download's.
     const std::string old_text =

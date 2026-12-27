@@ -43,7 +43,8 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
 void PrepareGcPadSettings();
 // Whether the code builds turned on for the game (with its cheats) can
 // run; `error` says why not, for the game page. Needs the card mounted.
-bool CheckCodeBuilds(const FrontendState& state, std::string& error);
+// A possible overrun in a cheat is a warning the player can accept.
+bool CheckCodeBuilds(const FrontendState& state, std::string& error, std::string* warning = nullptr);
 // "Controllers act as" on Default (where no pack asks for a form): whether USB
 // controllers play as Classic Controllers in this game (a USB pad RiftWii
 // can use plugged in, HidPadsConnected: a layout on the card alone isn't

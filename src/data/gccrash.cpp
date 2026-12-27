@@ -245,7 +245,23 @@ bool describe_gc_crash(const std::vector<std::uint8_t>& trace, const std::string
     text += "r1 " + hex(word(crash, GC_TR_CRASH_R1)) + "  r3 " + hex(word(crash, GC_TR_CRASH_R3)) + "  r4 " +
             hex(word(crash, GC_TR_CRASH_R4)) + "  r5 " + hex(word(crash, GC_TR_CRASH_R5)) + "  r31 " +
             hex(word(crash, GC_TR_CRASH_R31)) + "\n";
-    text += "instruction at SRR0 " + hex(word(crash, GC_TR_CRASH_WORD)) + "\ncalled from";
+    text += "instruction at SRR0 " + hex(word(crash, GC_TR_CRASH_WORD)) + "\n";
+    const auto pc = word(crash, GC_TR_BEAT_PC);
+    if (pc - GC_COUNTER_LINE < 32u && word(crash, GC_TR_COUNTER_TAG) == GC_COUNTER_TAG) {
+        text += "Before the game started, " + hex(pc) + " held " + hex(word(crash, GC_TR_COUNTER_START)) + ". ";
+        const auto guard = word(crash, GC_TR_COUNTER_GUARD);
+        const auto hits = word(crash, GC_TR_GUARD_HITS);
+        if (guard == 0) {
+            text += "The IOS guard was off.\n";
+        } else {
+            text += "The IOS guard restored " + std::to_string(hits) + " word(s).";
+            if (hits != 0)
+                text += " The first change was " + hex(word(crash, GC_TR_GUARD_FIRST_VALUE)) + " at " +
+                        hex(guard + word(crash, GC_TR_GUARD_FIRST_OFFSET)) + ".";
+            text += "\n";
+        }
+    }
+    text += "called from";
     for (unsigned i = 0; i < 4; ++i) {
         const std::uint32_t lr = word(crash, GC_TR_CRASH_CHAIN + i);
         if (lr == 0) break;

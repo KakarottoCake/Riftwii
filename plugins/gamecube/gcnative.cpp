@@ -1526,7 +1526,7 @@ unsigned patch_dsp_programs(Dol& dol) {
 // the relative branches that leave the copy aimed back where they went;
 // the original's first word becomes a branch to the copy. The blob's
 // guard still puts IOS's writes back, for anything else in the area.
-constexpr std::uint32_t kIosCounter = 0x800031A0;
+constexpr std::uint32_t kIosCounter = GC_COUNTER_LINE;
 constexpr std::uint32_t kMovedBytes = 0x100;
 
 bool move_out_of_ios(Code& code, std::uint32_t moved_addr, std::vector<std::uint32_t>& moved) {
@@ -3153,6 +3153,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 
 
     Code code(dol.text);
+    const std::uint32_t line_end = kIosCounter + 28;
+    const std::uint32_t loaded_counter = code.at(kIosCounter);
+    const std::uint32_t loaded_end = code.at(line_end);
     DvdLow low;
     if (!find_dvd_low(code, low, error)) return false;
 #if GC_TRIFORCE
@@ -5642,6 +5645,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // A loader can have no card functions of its own (EA's loader, for
     // example). Count an ELF's hooks only if its table made it into the game.
     const bool card_connected = main_card_hooked || (ctx->programs != 0 && card_hooked);
+    logf("GameCube: text at 0x%08x and 0x%08x (%s, %s) was %08x %08x on load and %08x %08x after patches. "
+         "The IOS guard is %s.\n",
+         kIosCounter, line_end, code.has(kIosCounter) ? "present" : "absent", code.has(line_end) ? "present" : "absent",
+         loaded_counter, loaded_end, code.at(kIosCounter), code.at(line_end), ctx->guard_addr ? "on" : "off");
     // The console's TV format the game reads (0x800000CC): its own region
     // always, even in PAL 60: the VI it sets up for that is the same, and
     // a game told PAL might pick its 576-line modes or refuse to start.
@@ -5840,6 +5847,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         DCFlushRange(card, sizeof(*card));
     }
     DCFlushRange(ctx, sizeof(*ctx));
+    // The SD log is closed. Keep the same uncached view the crash handler
+    // reads, after the section copies, pack writes and last IOS requests.
+    auto* const cold = gc_cold(ctx);
+    for (unsigned i = 0; i < 8; ++i)
+        cold->counter_start[i] = load32((kIosCounter | 0x40000000u) + 4 * i);
+    DCFlushRange(cold->counter_start, sizeof(cold->counter_start));
     reinterpret_cast<void (*)()>(dol.entry)();
     return false;
 }

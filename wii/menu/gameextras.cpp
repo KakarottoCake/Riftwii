@@ -468,7 +468,8 @@ std::string PlayNote(const std::string& game_id, bool compact) {
 namespace {
 
 // The cheats picked for the game, as a code list (empty when none).
-std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log) {
+std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log,
+                                   std::string* problem = nullptr) {
     count = 0;
     if (!state.model.game.cheats) return {};
     CheatFile file;
@@ -488,7 +489,12 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
         names = &saved->second;
     }
     if (names->empty()) return {};
-    std::vector<std::uint8_t> gct = build_gct(file, *names, count);
+    std::string incomplete;
+    std::vector<std::uint8_t> gct = build_gct(file, *names, count, &incomplete);
+    if (!incomplete.empty()) {
+        if (log) logf("Cheats: %s may run past the end of its code.\n", incomplete.c_str());
+        if (problem) *problem = tr("This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}", {incomplete});
+    }
     if (log)
         logf("Cheats: %u of %u picked for %s\n", static_cast<unsigned>(count),
              static_cast<unsigned>(names->size()), state.game_id.c_str());
@@ -593,11 +599,15 @@ std::vector<std::string> RestartArguments(const FrontendState& state, const Laun
 
 }  // namespace
 
-bool CheckCodeBuilds(const FrontendState& state, std::string& error) {
-    if (state.model.code_builds().empty()) return true;
+bool CheckCodeBuilds(const FrontendState& state, std::string& error, std::string* warning) {
+    if (warning) warning->clear();
+    error.clear();
+    if ((!warning || !state.model.game.cheats) && state.model.code_builds().empty()) return true;
     std::size_t count = 0;
+    const auto cheats = CheatGct(state, count, false, warning);
+    if (state.model.code_builds().empty()) return true;
     CodeBuildLaunch launch;
-    return PrepareCodeBuilds(state.model, state.game_id, CheatGct(state, count, false), launch, error);
+    return PrepareCodeBuilds(state.model, state.game_id, cheats, launch, error);
 }
 
 bool UsbClassicOnDefault(const FrontendState& state) {

@@ -116,8 +116,10 @@ bool replace_cheat_code_lines(std::string& text, const std::string& name,
                                int revision = kAnyRevision);
 
 // The GCT of the cheats named in `enabled` (cheats that need values are
-// skipped). `count` is how many went in.
-std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count);
+// skipped). count is how many went in. If requested, incomplete names
+// the first pick whose block extends past its end. This is advisory only.
+std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count,
+                                    std::string* incomplete = nullptr);
 
 // A fresh download (`fresh`) put together with the file it replaces
 // (`old`), so a download never loses the player's own work: cheats in

@@ -749,8 +749,11 @@ void ImportNetplayWaits() {
                          "the Wii's own memory.\n", static_cast<unsigned>(stats.extra_frame));
             }
             if (stats.failed_reads)
-                logf("Wii netplay: %u of that game's disc reads failed on this console, and the game asked again.\n",
+                logf("Wii netplay: %u of that game's disc reads failed on this console.\n",
                      static_cast<unsigned>(stats.failed_reads));
+            if (stats.reason == WNET_END_DISC && stats.own_words[0])
+                logf("Wii netplay: the watcher needed %u completions. It started %u, completed %u and released %u.\n",
+                     stats.own_words[0], stats.own_words[2], stats.own_words[1], stats.own_words[3]);
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
@@ -760,7 +763,7 @@ void ImportNetplayWaits() {
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
-                     : stats.reason == WNET_END_DISC      ? "a disc read took this console more than 5 seconds"
+                     : stats.reason == WNET_END_DISC      ? "this console waited over 5 seconds for loading to catch up"
                                                           : "this console left the game");
             // An older build's record has nothing here.
             if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])

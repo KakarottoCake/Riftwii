@@ -20647,9 +20647,12 @@ static int MenuHome(FrontendState& state)
 				// Mods where they cannot work: not even tried. In a popup: the
 				// remedy takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), problem, tr("OK"));
-			} else if (std::string codes_error; !riftwii::wii::CheckCodeBuilds(state, codes_error)) {
+			} else if (std::string codes_error, cheat_warning; !riftwii::wii::CheckCodeBuilds(state, codes_error, &cheat_warning)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
+			} else if (!cheat_warning.empty() &&
+				   ShowPopupSafeFirst(tr("Before you play"), cheat_warning, tr("Cancel"), tr("Continue")) != 1) {
+				// Keep the picks intact so the player can edit the named cheat.
 			} else if (!ConfirmGcCardOff(state)) {
 				// Cancel stays on the game's page.
 			} else if (!PrepareGcGameInMenu(state)) {
