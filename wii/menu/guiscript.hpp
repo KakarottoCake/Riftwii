@@ -19,6 +19,9 @@
 //   gcpress <A|B>        press a GameCube button on port 1 for one frame
 //   slowmo <factor>      stretch the menu transitions
 //   mem <label>          log memory use under this label
+//   poweroff             the console's power button. As the last line it ends
+//                        a Dolphin run: Dolphin closes and writes the SD
+//                        folder back, so nobody waits longer than needed
 //   failnext             the next launch fails at once (tests the way back)
 //   crash                a trap instruction (tests wii/core/crash.cpp)
 //   launchshots          save the launch screen at each progress stage
@@ -38,6 +41,8 @@ void GuiScriptApply();
 void GuiScriptAfterFrame(const void* xfb, int width, int height);
 // Whether the script asked the next launch to fail (failnext).
 bool GuiScriptFailLaunch();
+// Whether the script pressed the power button (poweroff).
+bool GuiScriptPowerOff();
 // The crash screen, saved as sd:/riftwii/crashscreen.bmp when a script
 // was loaded (Dolphin's frame dump misses screens drawn without GX).
 void GuiScriptCrashShot(const void* xfb, int width, int height);
