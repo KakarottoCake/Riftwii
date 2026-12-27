@@ -141,8 +141,8 @@ struct SetupPacket {
 // the library's, and for tunes that stop at once (both Wii Party), 13 for the
 // buttons a game reads straight from WPADRead (Mario Strikers Charged), and for
 // a missing Remote and the random numbers in the check in Mario & Sonic's
-// London 2012 and Olympic Winter Games. Whether that game's wait for the
-// graphics chip was changed is compared in the echo word (stream_print).
+// London 2012 and Olympic Winter Games. Whether Mario Strikers Charged's wait
+// for the graphics chip was changed is compared in the echo word (stream_print).
 constexpr std::uint8_t kSetupVersion = 13;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
@@ -1250,9 +1250,9 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     local_policy = static_cast<std::uint8_t>(local_policy & kPolicyMask);
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
-            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies, or one of them doesn't share "
-                                     "the buttons the game reads through WPADRead, stop its tunes at once or change "
-                                     "its wait for the graphics chip as the other does.\n");
+            wiinet_services->logf_fn("Wii netplay: the consoles differ in the music and movies they found, in sharing the "
+                                     "buttons the game reads through WPADRead, in stopping its tunes at once or in its "
+                                     "wait for the graphics chip.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
