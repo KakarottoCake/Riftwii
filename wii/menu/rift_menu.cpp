@@ -2873,9 +2873,9 @@ static bool FrontPortsReached(const FrontendState& state)
 	return riftwii::wii::cios_reaches_front_ports(source.game, source.cios_slot);
 }
 
-// Shown once before a launch that uses what is still experimental: an
-// RVZ game (the catalog's note), packs on the USB drive. What cannot work
-// at all is refused instead (ModPlaceProblem).
+// Shown once before a launch that may not work as it should: a burned disc
+// or an RVZ played at the player's risk (launch_warning), packs on the USB
+// drive. What cannot work at all is refused instead (ModPlaceProblem).
 static std::string LaunchNote(const FrontendState& state)
 {
 	std::string note = state.launch_warning;
@@ -20814,29 +20814,10 @@ static int MenuHome(FrontendState& state)
 				state.warning_shown = true;
 				// In a popup: the status line holds two rows, which cut
 				// the CTGP warning off before it said what to do.
-				// Don't show again only when the box holds nothing but the plain
-				// RVZ note: other notes (memory, CTGP, USB packs) must come back.
-				const bool hideable = state.rvz_note_hideable && LaunchNote(state) == state.launch_warning;
 				if (fromBanner) {
 					// Start on the banner screen: Play goes on with it.
 					if (ShowPopup(tr("Before you play"), LaunchNote(state), tr("Play"), tr("Not now")) == 0)
 						startBtn.button.SetState(STATE::CLICKED);
-					else if (hideable) {
-						// Auto-start and random start only come here: the next
-						// Start on the page asks again, with Don't show again.
-						state.warning_shown = false;
-						fromBanner = false;
-					}
-				} else if (hideable) {
-					// Safe first: B or a stray A only closes it.
-					if (ShowPopupSafeFirst(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."),
-						tr("OK"), tr("Don't show again")) == 1) {
-						riftwii::wii::Settings().other["rvz_note"] = "off";
-						if (riftwii::wii::SaveSettings())
-							logf("RVZ: the experimental note before a game starts is turned off\n");
-						else
-							logf("RVZ: the experimental note is off until RiftWii closes (settings.txt could not be saved)\n");
-					}
 				} else {
 					ShowPopup(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."), tr("OK"));
 				}
@@ -20848,7 +20829,7 @@ static int MenuHome(FrontendState& state)
 				ShowPopup(tr("RiftPlay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
 			} else if (openRoom && ![&]() {
 				// The room starts the game on every Wii at once, so a note
-				// before playing (an RVZ image, low memory) is read here, once,
+				// before playing (an at-risk RVZ, low memory) is read here, once,
 				// and the room opens on the same press.
 				// Titled Netplay, not "Before you play": a tester took the
 				// same popup Play shows for a press of Play.
@@ -22858,7 +22839,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return folder;
 	};
 	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kStartScan, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
-		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kNone, kAdvanced };
+		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kNone, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
@@ -22959,7 +22940,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kRiiTag: return tr("Shows your RiiTag.");
 			case kUpdate: return tr("Checks for a newer version of RiftWii.");
 			case kTests: return tr("Test switches are turning parts of RiftWii off.");
-			case kRvzNote: return tr("Don't show again turned off the RVZ note before a game starts.");
 			case kGeckoLog: return tr("Sends RiftWii's log to a USB Gecko.");
 			case kWiirdDebugger: return tr("Starts games with the WiiRD debugger.");
 			case kReport: return tr("Sends a report to help fix a problem.");
@@ -23460,11 +23440,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		if (tests != settings.other.end() && !tests->second.empty()) {
 			command(tr("Test switches are on"), tr("Clear"), kTests);
 		}
-		// Only after Don't show again on the "RVZ is experimental" note.
-		const auto rvzNote = settings.other.find("rvz_note");
-		if (rvzNote != settings.other.end() && rvzNote->second == "off") {
-			command(tr("RVZ note before a game starts"), tr("Show again"), kRvzNote);
-		}
 		// For developers with a USB Gecko (wii/core/gecko.hpp, vendor-gecko).
 		option(tr("USB Gecko log"), settings.usb_gecko_log == "on" ? tr("On") : tr("Off"), settings.usb_gecko_log == "on",
 			kGeckoLog, FlowRow::Kind::Toggle);
@@ -23805,7 +23780,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kWhatsNew: return tr("See the main changes in this version.");
 			case kTests:
 				return tr("Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.");
-			case kRvzNote: return tr("You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.");
 			case kCredits: return tr("See who helped make RiftWii and how you can share it.");
 			case kResetAll: return tr("Restore the default settings without deleting your games, saves or mods.");
 			case kIos: return MenuIosNote(iosSlot);
@@ -24716,11 +24690,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					note(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
 					break;
 				}
-				case kRvzNote:
-					settings.other.erase("rvz_note");
-					saveAndNote(tr("The RVZ note comes before RVZ games again."));
-					rebuild();
-					break;
 				case kTests:
 					logf("Settings: test switches cleared (debug_off = %s)\n", settings.other["debug_off"].c_str());
 					settings.other.erase("debug_off");

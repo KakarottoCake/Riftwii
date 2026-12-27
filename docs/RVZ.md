@@ -154,14 +154,14 @@ Nintendont names them (`game1/<game>/game.iso`). The usual
 (`ScanGcImages`), with its ID, title, cover and the disc's own banner,
 read through `RvzDiscSource` (`OpenGcDisc`). `check_rvz` gives it the same
 verdicts as a Wii game's: the table above. A refused one says why at
-Start; otherwise the first press of Start shows the note every RVZ gets
-(experimental), with the reasons when it plays at the player's risk, as
-for a Wii game. The disc does not need a folder of its own: memory cards
-already live in `sd:/riftwii/gc` and use the game's ID. A loose copy of a
-game also present in a game folder is left out in favor of the folder
-copy, with both paths in the log. Disc 2 stays beside disc 1 and is found
-by its ID and disc number, including when both are loose. Patch-only
-mods (`sd:/riftwii/patches`) are made from ISOs only.
+Start; one that plays at the player's risk shows its reasons on the
+first press of Start, as for a Wii game. The disc does not need a folder
+of its own: memory cards already live in `sd:/riftwii/gc` and use the
+game's ID. A loose copy of a game also present in a game folder is left
+out in favor of the folder copy, with both paths in the log. Disc 2
+stays beside disc 1 and is found by its ID and disc number, including
+when both are loose. Patch-only mods (`sd:/riftwii/patches`) are made
+from ISOs only.
 
 At launch (`plugins/gamecube/gcnative.cpp`) the loader reads boot.bin, bi2.bin,
 the FST and the DOL from the RVZ, writes the group table for the disc to

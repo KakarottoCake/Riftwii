@@ -2413,7 +2413,6 @@ them (a note before the launch, or "Experimental" in the Settings note):
   2610-670, and with GameCube RVZ games. Wii RVZ games with the adapter
   still need testing from both SD and USB; use **On** to try a USB RVZ
   where **Automatic** keeps the adapter off.
-- **RVZ games**: if one does not start or play, use a WBFS or ISO copy.
 - **Packs on the USB drive** (`usb:/riivolution`): if the game does not
   start, copy the pack to the SD card.
 

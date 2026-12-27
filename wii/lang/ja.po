@@ -885,9 +885,6 @@ msgstr "このゲームはWiiのメモリをほぼすべて使います。この
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "USBのパックは試験的な機能です。うまくいかない場合はSDにコピーしてください。"
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "GameCubeのゲームのRVZは試験的な機能です。うまくいかない場合はISOのコピーを使ってください。"
-
 msgid "Play at your own risk:"
 msgstr "自己責任でプレイしてください:"
 
@@ -3353,21 +3350,6 @@ msgstr "ホームでHomebrewのアプリを移動: Bを押しながらA"
 
 msgid "Settings > Drives: turn off the game search at start"
 msgstr "設定 > ドライブ: 起動時のゲーム検索をオフにできる"
-
-msgid "RVZ note before a game starts"
-msgstr "ゲーム開始前のRVZの注意"
-
-msgid "Show again"
-msgstr "再び表示する"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。"
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。"
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "RVZゲームの前にRVZの注意が再び表示されます。"
 
 msgid "Channel background"
 msgstr "チャンネルの背景"

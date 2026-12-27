@@ -72,6 +72,11 @@ bool ReplacePictureFile(const std::string& path, const void* data, std::size_t s
 
 FileResult ReplaceFileResult(const std::string& path, const void* data, std::size_t size);
 
+// The last step of ReplaceWholeFile, for a file too big to hold in memory:
+// `path.part`, already written whole and closed, takes the name `path`. When
+// it can't, the old file stays at `path` and the .part is removed.
+bool InstallPartFile(const std::string& path);
+
 // ReplaceWholeFile, told whether the caller's contents came from `path.bak`
 // (`path` unreadable or unusable). ReplaceWholeFile would remove that
 // readable .bak before moving the main file aside, so a failed rename could

@@ -189,8 +189,10 @@ before growing again. Equal-sized slots fit exactly; larger gaps split
 when enough remains for another block. This keeps large stretches together
 for temporary buffers such as the theme browser. Live buffers and malloc
 segments cannot move, so several gaps may still not fit one large request.
-The update pack uses `TryMem2Alloc` and `free` instead: its space goes back
-to malloc, not the menu list.
+Short-lived buffers (a NAND save's copy, CTGP-R's program) use
+`TryMem2Alloc` and `free` instead: their space goes back to malloc, not the
+menu list. The update pack is never held whole: it goes to the SD card as it
+downloads.
 
 In `Memory (label)` the MEM2 free count includes both the shared gap and
 released menu spans (including their headers). A separate line reports the

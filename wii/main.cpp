@@ -712,7 +712,7 @@ int main() {
         }
     }
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();
-    if (sd_mounted) riftwii::wii::ReserveUpdatePacks();
+    if (sd_mounted) riftwii::wii::NoteUpdatePacks();
     const bool selected_wii_font = riftwii::wii::Settings().menu_font == "wii";
     const bool own_font_tried = !selected_wii_font;
     bool font_ready = own_font_tried && riftwii::wii::fullfont::Load();
@@ -891,7 +891,7 @@ int main() {
             action == MENU_PLAY_CHANNEL || action == MENU_HOMEBREW)
             ShowLaunchFrame(state, action);
     }
-    riftwii::wii::ReleaseUpdatePacks();
+    riftwii::wii::ForgetUpdatePacks();
     // The menu's background work is over: the launch gets its spare back.
     riftwii::wii::mem::EndMenuMemoryGuard();
     // Before the adapter stops: what the player had plugged in, for the

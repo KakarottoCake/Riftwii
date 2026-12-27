@@ -885,9 +885,6 @@ msgstr "이 게임은 Wii의 메모리를 거의 전부 사용하며, 이 RVZ의
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "USB의 팩은 실험적인 기능입니다. 실패할 경우 SD 카드로 복사하세요."
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "GameCube 게임의 RVZ는 실험적인 기능입니다. 실패할 경우 ISO 사본을 사용하세요."
-
 msgid "Play at your own risk:"
 msgstr "사용 시 발생하는 문제는 사용자의 책임입니다:"
 
@@ -3353,21 +3350,6 @@ msgstr "홈에서 홈브류 앱 이동: B를 누른 채 A"
 
 msgid "Settings > Drives: turn off the game search at start"
 msgstr "설정 > 드라이브: 시작할 때 게임 찾기 끄기"
-
-msgid "RVZ note before a game starts"
-msgstr "게임 시작 전 RVZ 안내"
-
-msgid "Show again"
-msgstr "다시 표시"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다."
 
 msgid "Channel background"
 msgstr "채널 배경"

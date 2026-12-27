@@ -885,9 +885,6 @@ msgstr "Для этой игры требуется почти вся памят
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "Пакеты на USB являются экспериментальными; если это не удается, скопируйте их на SD."
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "RVZ является экспериментальным для игр GameCube; если он не работает, используйте копию ISO."
-
 msgid "Play at your own risk:"
 msgstr "Играйте на свой риск:"
 
@@ -3353,21 +3350,6 @@ msgstr "Чтобы переместить приложение, удержива
 
 msgid "Settings > Drives: turn off the game search at start"
 msgstr "Настройки > Накопители: отключение поиска при запуске"
-
-msgid "RVZ note before a game starts"
-msgstr "Подсказка об RVZ"
-
-msgid "Show again"
-msgstr "Показать снова"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "Не показывайте снова выключенную ноту RVZ перед началом игры."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "Вы выключили заметку \"RVZ - экспериментальная\", которая появляется перед началом игры RVZ. Шоу снова возвращает ее. Предупреждения о конкретной игре остаются."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "Нота RVZ снова появляется перед играми RVZ."
 
 msgid "Channel background"
 msgstr "Фон канала"
