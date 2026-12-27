@@ -2475,6 +2475,19 @@ void install_game_extras(GameExtras& extras) {
             logf("Wii netplay: a cheat changes, or may change, how the game reads its Wii Remotes (WPADRead), so what "
                  "the game reads that way isn't shared\n");
         }
+        // One over a single clock read of the wait for the graphics chip would
+        // leave the two on different clocks, and the game would take its chip
+        // for hung: both stay as the game has them then (CodeRabbit on #898).
+        // As above, only a write the list itself shows counts, not one by a
+        // cheat's own instructions. A pack's memory patch over either refuses
+        // the room instead (words_to_replace).
+        if (wiinet.draw_wait != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.draw_wait) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.draw_wait + kDrawWaitSecondRead))) {
+            wiinet.draw_wait_left = true;
+            logf("Wii netplay: a cheat changes, or may change, the game's wait for the graphics chip, so it stays on "
+                 "the shared clock\n");
+        }
         std::string why;
         if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
     }

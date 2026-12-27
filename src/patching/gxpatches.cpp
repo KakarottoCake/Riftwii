@@ -267,6 +267,11 @@ bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN") || 
 // retrace. Counting only one left the random sequence a whole step apart.
 bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
 
+// Mario Strikers Charged times its wait for the graphics chip and resets the
+// chip after a second (find_draw_wait). Only R4QE01 was checked, so a tester's
+// log says when the wait wasn't found in another release.
+bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); }
+
 // Donkey Kong Country Returns reads only the channels with a controller. An
 // update began at player 2's, in the middle of a sweep, and moved to player
 // 1's on one console alone once a load made its steps longer than a
