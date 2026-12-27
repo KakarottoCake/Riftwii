@@ -256,7 +256,7 @@ if(BUILD_TESTING)
     # Offline tool tests and host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ingame_mem1 mod_list release_notes)
+        foreach(suite app_list channel_package ingame_mem1 mod_list release_notes waitfor)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)

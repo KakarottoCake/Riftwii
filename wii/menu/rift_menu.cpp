@@ -469,6 +469,7 @@ static const s32 kPowerFromNobody = -1;
 static const s32 kPowerFromConsole = 100;
 static volatile s32 g_powerSource = kPowerFromNobody;
 static void LogPowerOffSource();
+static void PowerPressed();
 
 static void *
 UpdateGUI(void *arg)
@@ -580,6 +581,7 @@ UpdateGUI(void *arg)
 			Menu_Render();
 			riftwii::wii::GuiPhase("after the frame");
 			riftwii::wii::GuiScriptAfterFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
+			if (riftwii::wii::GuiScriptPowerOff()) PowerPressed();
 			if (!launchPopup)
 				riftwii::wii::ScreenshotAfterFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
 

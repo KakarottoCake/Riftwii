@@ -29,7 +29,24 @@ nothing. Pass args as one quoted string.
 `DOLPHIN_DIR` set to the emulator folder) boots the DOL, captures
 USB Gecko output (TCP 55020) to `build-dolphin/gecko.log`, then kills
 Dolphin after SECS. Dolphin log lands in
-`build-dolphin/user/Logs/dolphin.log`.
+`build-dolphin/user/Logs/dolphin.log`. `run.sh SECS 'last line'` stops as
+soon as one of the logs holds that line; SECS is then only the limit.
+
+## Waiting
+
+Don't sleep a fixed time in a script: too short fails now and then, too
+long costs that time on every run. `tools/dolphin/waitfor.py` waits for a
+log line (`--log`), the memory bridge (`--bridge`) or the emulator's end
+(`--exit`), and stops when the emulator dies or the time is up. The exit
+code says which.
+
+- End a scripted menu run (`guiscript.txt`) with the line `poweroff`: the
+  menu turns the Wii off as for its power button, Dolphin (started with `-b`)
+  writes the SD folder back and closes, and `waitfor.py --exit` sees it.
+  `autorun.txt` runs without a launch end that way by themselves.
+- RiftWii's own log is on the SD card, which Dolphin locks while it runs.
+  To wait for one of its lines, read it from the USB Gecko
+  (`usb_gecko_log = on` in `settings.txt`, `gecko_log.py`).
 
 ## Disc images
 

@@ -89,8 +89,15 @@ need Wii code use the mocks in `tests/wii_mock`.
 - Configure host tests with -O1 for C and C++, plus
   -Wno-error=array-bounds -Wno-error=maybe-uninitialized
   -Wno-error=stringop-overflow (14-19 s instead of 34-41 s). Still run all of them.
-- In emulator runs, wait for a log line, file or process exit with a time
-  limit, not a fixed sleep. Delete the old log first.
+- In emulator runs, wait for the real signal with a time limit, not a fixed
+  sleep. `tools/dolphin/waitfor.py` waits for a log line, the memory bridge
+  or the emulator's end (docs/HARNESS.md, "Waiting"). Delete the old log
+  first.
+- End a scripted menu run (`guiscript.txt`, test build) with `poweroff` and
+  wait with `--exit`: 14-15 s instead of 63-79 s, and the run lasts until
+  the script is through.
+- When a test starts two consoles, go on as soon as each one's memory bridge
+  answers (`--bridge`): 21 s instead of 30 s.
 - Use 128 MiB test cards unless the test needs more.
 - Find files with es.exe and text with `git grep`, not `find`, `du` or
   recursive searches.
