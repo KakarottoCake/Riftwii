@@ -17481,6 +17481,9 @@ static void MenuCheats(FrontendState& state)
 		}
 		search.clear();
 		build();
+		// A press still waiting was made on the results' rows, not on these.
+		list.GetClicked();
+		list.GetClickedBack();
 		list.Refresh();
 		list.Select(cheatRow(name, act));
 		shownRow = -1;
@@ -17505,7 +17508,17 @@ static void MenuCheats(FrontendState& state)
 					  : std::string(tr("{1} cheats", {std::to_string(count)}));
 		};
 		std::string text = search;
-		const bool confirmed = AskSearch(text, typed, tr("Search cheats"));
+		const auto findsNothing = [&]() {
+			const auto words = riftwii::cheat_search_words(text);
+			return !words.empty() && std::none_of(file.cheats.begin(), file.cheats.end(),
+				[&](const riftwii::Cheat& c) { return riftwii::cheat_name_matches(c.name, words); });
+		};
+		// The dimmed keys can't stop two letters typed at once on a USB
+		// keyboard, so words that find nothing are asked for again.
+		bool confirmed;
+		do {
+			confirmed = AskSearch(text, typed, tr("Search cheats"));
+		} while (confirmed && findsNothing());
 		// Presses the keyboard took must not land on the page.
 		list.GetClicked();
 		list.GetClickedBack();
@@ -17615,12 +17628,15 @@ static void MenuCheats(FrontendState& state)
 					// to a chosen file that came back meanwhile.
 					game.cheat_names.insert(c.name);
 					game.cheats = true;
+					const std::string source = game.cheat_source;
 					load();
+					showSource();
 					std::string saveError;
 					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
 					build();
 					list.Refresh();
-					shownRow = cheatRow(c.name, ref.act);
+					// Another file shown now: its cheat of that name is not this one.
+					shownRow = game.cheat_source == source ? cheatRow(c.name, ref.act) : 0;
 					list.Select(shownRow);
 					say(tr("{1}: {2}. It is on.", {FlatCapped(c.name, 60), values}));
 				} else if (!error.empty()) {
@@ -17635,10 +17651,12 @@ static void MenuCheats(FrontendState& state)
 				backBtn.button.ResetState();
 				shownRow = -1;
 				if (saved) {
+					const std::string source = game.cheat_source;
 					load();
+					showSource();
 					build();
 					list.Refresh();
-					shownRow = cheatRow(name, ref.act);
+					shownRow = game.cheat_source == source ? cheatRow(name, ref.act) : 0;
 					list.Select(shownRow);
 					// Said plainly: the page looks the same after a save.
 					say(tr("Saved the code of {1}.", {FlatCapped(name, 60)}));
