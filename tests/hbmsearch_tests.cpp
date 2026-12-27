@@ -1527,6 +1527,15 @@ void TestSmallDataBase() {
         EXPECT_EQ(find_small_data_base_anywhere({outside.range(), own.range()}), 0u);
         EXPECT_EQ(find_small_data_base_anywhere({outside.range(), t.range()}), 0x805A4420u);
     }
+    // The last base whose furthest word is still all in MEM1, and the next.
+    for (const std::uint32_t low : {0x7FFDu, 0x7FFEu}) {
+        Section last{0x80300000, {}};
+        last.put(lis(2, 0x805B));
+        last.put(ori(2, 2, 0x0400));
+        last.put(lis(13, 0x817F));
+        last.put(ori(13, 13, low));
+        EXPECT_EQ(find_small_data_base_anywhere({last.range()}), low == 0x7FFDu ? 0x817F7FFDu : 0u);
+    }
 }
 
 std::uint32_t put_banner(Section& data, const char* text) {

@@ -1368,8 +1368,9 @@ std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text) 
             const std::uint32_t base =
                 small_data_base_set_at(text, r.address + static_cast<std::uint32_t>(offset), 2);
             // Small data is part of the program, in MEM1, up to 32 KiB to
-            // either side of its base: anything else isn't this code.
-            if (base < 0x80008000u || base >= 0x817F8000u) continue;
+            // either side of its base (a word at the last offset, 0x7FFF,
+            // ends there too): anything else isn't this code.
+            if (base < 0x80008000u || base > 0x81800000u - 0x7FFFu - 4u) continue;
             if (only != 0 && only != base) return 0;
             only = base;
             start_up_code = start_up_code || loads_r2_before(r, offset);
