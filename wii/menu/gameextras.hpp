@@ -48,6 +48,10 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error, std::string
 // The same warning alone, for a WiiWare or Virtual Console game, which has no
 // code builds; empty when there is none. Needs the card mounted.
 std::string IncompleteCheatWarning(const FrontendState& state);
+// What the player's Continue on that warning stands for (cheat_warning_accepted):
+// the warning together with the cheat file it is about. When the chosen file
+// is gone from the card, the game's other file can have a cheat of the same name.
+std::string IncompleteCheatKey(const std::string& cheat_file, const std::string& warning);
 // "Controllers act as" on Default (where no pack asks for a form): whether USB
 // controllers play as Classic Controllers in this game (a USB pad RiftWii
 // can use plugged in, HidPadsConnected: a layout on the card alone isn't

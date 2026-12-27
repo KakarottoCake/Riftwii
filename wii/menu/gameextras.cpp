@@ -493,7 +493,18 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
     std::vector<std::uint8_t> gct = build_gct(file, *names, count, &incomplete);
     if (!incomplete.empty()) {
         if (log) logf("Cheats: %s may run past the end of its code.\n", incomplete.c_str());
-        if (problem) *problem = tr("This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}", {incomplete});
+        const std::string warning =
+            tr("This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}", {incomplete});
+        if (problem) *problem = warning;
+        // The launch itself: the file the player answered for may be gone by
+        // now (a drive pulled out after Continue), and this one's cheat is
+        // another one (CodeRabbit on #894).
+        if (log && state.cheat_warning_asked && state.cheat_warning_accepted != IncompleteCheatKey(source, warning)) {
+            logf("Cheats: all left out: that cheat is from %s, which isn't the file you were asked about.\n",
+                 source.c_str());
+            count = 0;
+            return {};
+        }
     }
     if (log)
         logf("Cheats: %u of %u picked for %s\n", static_cast<unsigned>(count),
@@ -615,6 +626,10 @@ std::string IncompleteCheatWarning(const FrontendState& state) {
     std::string warning;
     CheatGct(state, count, false, &warning);
     return warning;
+}
+
+std::string IncompleteCheatKey(const std::string& cheat_file, const std::string& warning) {
+    return cheat_file + "\n" + warning;
 }
 
 bool UsbClassicOnDefault(const FrontendState& state) {

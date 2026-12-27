@@ -183,6 +183,7 @@ void IdentifyDisc(FrontendState& state, void (*progress)(const char*)) {
 // Even an unsuccessful pick drops the last tile's choices and compiled mod.
 void ResetPickedGame(FrontendState& state) {
     state.cheat_warning_accepted.clear();
+    state.cheat_warning_asked = false;
     state.profile_key.clear();
     state.profile_name.clear();
     state.has_compiled = false;

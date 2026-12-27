@@ -97,6 +97,11 @@ struct FrontendState {
     // one isn't asked twice. Cleared when a game is picked and when its
     // Cheats page was open.
     std::string cheat_warning_accepted;
+    // A start from the menu asked about cut-short cheats: the launch then
+    // leaves out one the player wasn't asked about (their cheat file gone
+    // since, and the game's other one used). Not set by a launch nobody can
+    // answer for (autorun, another loader).
+    bool cheat_warning_asked = false;
     // launch_warning is the plain "RVZ is experimental" note, which the
     // player may turn off (Don't show again). The menu offers the button only
     // when it is also all the Start box holds (LaunchNote in rift_menu.cpp).
