@@ -250,14 +250,21 @@ std::uint32_t Fst::find(const std::string& absolute_path, bool case_insensitive)
     return npos;
 }
 
-std::vector<std::uint32_t> Fst::find_files_named(const std::string& name, bool case_insensitive) const {
-    std::vector<std::uint32_t> result;
-    for (std::uint32_t i = 1; i < entries_.size(); ++i) {
-        if (!entries_[i].is_directory && names_equal(entries_[i].name, name, case_insensitive)) {
-            result.push_back(i);
+std::uint32_t Fst::first_file_named(const std::string& name, bool* multiple) const {
+    // The table already lists files in depth-first order, as Dolphin searches them.
+    std::uint32_t first = npos;
+    if (multiple) *multiple = false;
+    for (std::uint32_t index = 1; index < entries_.size(); ++index) {
+        const FstEntry& entry = entries_[index];
+        if (entry.is_directory || !names_equal(entry.name, name, true)) continue;
+        if (!multiple) return index;
+        if (first != npos) {
+            *multiple = true;
+            break;
         }
+        first = index;
     }
-    return result;
+    return first;
 }
 
 bool Fst::path_of(std::uint32_t index, std::string& out) const {

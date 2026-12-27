@@ -100,11 +100,11 @@ static void test_parse_and_lookup() {
     EXPECT_EQ(fst.find("/STAGE/01.ARC"), riftwii::Fst::npos);
     EXPECT_EQ(fst.find("/STAGE/01.ARC", true), std::uint32_t(3));
 
-    std::vector<std::uint32_t> named = fst.find_files_named("deep.bin");
-    EXPECT_EQ(named.size(), std::size_t(1));
-    if (!named.empty()) EXPECT_EQ(named[0], std::uint32_t(5));
-    EXPECT_TRUE(fst.find_files_named("Stage").empty());  // directories are not files
-    EXPECT_EQ(fst.find_files_named("SYS.BIN", true).size(), std::size_t(1));
+    bool multiple = true;
+    EXPECT_EQ(fst.first_file_named("deep.bin", &multiple), std::uint32_t(5));
+    EXPECT_FALSE(multiple);
+    EXPECT_EQ(fst.first_file_named("Stage"), riftwii::Fst::npos);  // directories are not files
+    EXPECT_EQ(fst.first_file_named("SYS.BIN"), std::uint32_t(6));
 
     std::vector<std::uint32_t> kids;
     EXPECT_TRUE(fst.children(0, kids));
@@ -124,6 +124,13 @@ static void test_parse_and_lookup() {
     EXPECT_TRUE(fst.path_of(2, path));
     EXPECT_EQ(path, std::string("/Stage"));
     EXPECT_FALSE(fst.path_of(7, path));
+
+    std::uint32_t later = 0;
+    EXPECT_TRUE(fst.create_file("/DEEP.BIN", 0x800, 4, later, err));
+    EXPECT_EQ(fst.first_file_named("DEEP.BIN", &multiple), std::uint32_t(5));
+    EXPECT_TRUE(multiple);
+    EXPECT_EQ(fst.first_file_named("missing", &multiple), riftwii::Fst::npos);
+    EXPECT_FALSE(multiple);
 
     // GameCube encoding: offsets are plain bytes.
     riftwii::Fst gc;

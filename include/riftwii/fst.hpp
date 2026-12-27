@@ -63,8 +63,9 @@ public:
     // Absolute path ("/dir/file.bin") to entry index, or npos. Names are
     // compared byte for byte; `case_insensitive` folds ASCII letters.
     std::uint32_t find(const std::string& absolute_path, bool case_insensitive = false) const;
-    // Every file (not directory) whose name matches, in table order.
-    std::vector<std::uint32_t> find_files_named(const std::string& name, bool case_insensitive = false) const;
+    // First file in table order, ignoring ASCII case, or npos. If requested,
+    // report whether another file also matches.
+    std::uint32_t first_file_named(const std::string& name, bool* multiple = nullptr) const;
     // Direct children of a directory entry, in table order.
     bool children(std::uint32_t directory, std::vector<std::uint32_t>& out) const;
     // Absolute path of an entry ("/" for the root).
