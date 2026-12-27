@@ -252,6 +252,10 @@ static void test_by_name() {
         EXPECT_EQ(notes[0], std::string("<folder /mod/loose -> by name>: 3 replaced, 0 created, 1 skipped"));
         EXPECT_EQ(notes[1], std::string("several disc files are called 'a.arc', using the first: /Stage/a.arc"));
         EXPECT_EQ(notes[2], std::string("several disc files are called 'x.bin', using the first: /Stage/sub/X.BIN"));
+        // The boot log keeps these where it leaves out the routine ones.
+        EXPECT_TRUE(!riftwii::is_multiple_matches_note(notes[0]));
+        EXPECT_TRUE(riftwii::is_multiple_matches_note(notes[1]) && riftwii::is_multiple_matches_note(notes[2]));
+        EXPECT_TRUE(!riftwii::is_multiple_matches_note("no disc file is called 'a.arc', skipped"));
     }
 
     // Not recursive: nested/ is left alone.

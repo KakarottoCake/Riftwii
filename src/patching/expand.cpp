@@ -233,7 +233,10 @@ bool search_by_name(const FolderPatch& folder, const Fst& fst, ContentProvider& 
             error = "cannot name a disc file called '" + e.name + "'";
             return false;
         }
-        if (multiple) x.match_notes.push_back(multiple_matches_note(e.name, spelled));
+        if (multiple && !try_push_back(x.match_notes, multiple_matches_note(e.name, spelled))) {
+            error = "no memory to list the disc files with the same name";
+            return false;
+        }
         if (!x.add(make_file(folder, spelled, join(sd_dir, e.name), false), sd_dir, error)) return false;
     }
     return true;
@@ -441,8 +444,16 @@ void search_regions_of_target(RegionSearch& search, const std::string& disc_dir)
 
 }  // namespace
 
+static constexpr char kSeveralFiles[] = "several disc files are called '";
+static constexpr char kUsingTheFirst[] = "', using the first: ";
+
 std::string multiple_matches_note(const std::string& name, const std::string& path) {
-    return "several disc files are called '" + name + "', using the first: " + path;
+    return kSeveralFiles + name + kUsingTheFirst + path;
+}
+
+bool is_multiple_matches_note(const std::string& note) {
+    return note.compare(0, sizeof(kSeveralFiles) - 1, kSeveralFiles) == 0 &&
+           note.find(kUsingTheFirst) != std::string::npos;
 }
 
 PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider& provider) {
@@ -570,7 +581,10 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                                       : head + std::to_string(x.replaced) + " replaced, " +
                                             std::to_string(x.created) + " created, " + std::to_string(x.skipped) +
                                             " skipped");
-            for (std::string& note : x.match_notes) lines.push_back(std::move(note));
+            if (!try_append(lines, x.match_notes.begin(), x.match_notes.end())) {
+                error = "no memory to list the disc files with the same name";
+                return false;
+            }
             break;
         }
         case PatchKind::Memory:
@@ -581,7 +595,10 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
         }
     }
     out = std::move(files);
-    notes.insert(notes.end(), lines.begin(), lines.end());
+    if (!try_append(notes, lines.begin(), lines.end())) {
+        error = "no memory to list what the pack's folders do";
+        return false;
+    }
     error.clear();
     return true;
 }

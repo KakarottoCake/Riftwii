@@ -566,9 +566,11 @@ void LogCompileNotes(const CompiledMod& mod) {
         for (const std::string& n : mod.notes) logf("  %s\n", n.c_str());
         return;
     }
-    std::size_t shown = 0, hidden = 0;
+    std::size_t skipped = 0, several = 0, hidden = 0;
     for (const std::string& n : mod.notes) {
-        if (shown < kMaxNoteLines && n.find("skipped") != std::string::npos) {
+        // Which of several files a name took, too: each kind up to the limit.
+        std::size_t& shown = is_multiple_matches_note(n) ? several : skipped;
+        if (shown < kMaxNoteLines && (&shown == &several || n.find("skipped") != std::string::npos)) {
             logf("  %s\n", n.c_str());
             ++shown;
         } else {

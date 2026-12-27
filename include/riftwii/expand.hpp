@@ -45,6 +45,8 @@ void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 
 // Log which disc file won a by-name search with several matches.
 std::string multiple_matches_note(const std::string& name, const std::string& path);
+// Whether a note is one of those: a long log leaves out the routine notes only.
+bool is_multiple_matches_note(const std::string& note);
 
 // Turns a plan's <folder> patches into <file> patches against a disc's FST,
 // keeping document order with the plan's own <file> patches (memory,
