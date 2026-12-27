@@ -915,15 +915,17 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     find_graphics_reset(text, out.os_get_system_time, out.gx_reset_start, out.gx_reset_bytes);
     out.ipc_log_read = find_ipc_log_read(text, out);
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
-    const std::uint32_t r13 = find_small_data_base(text, all, dol_entry);
+    const std::uint32_t r13 = find_small_data_base(all, dol_entry);
     out.small_data_base = r13;
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
     if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
-    out.rng_seed = find_lcg_rng_seed(text, all, r13);
-    if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, r13);
-    if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, r13);
-    if (!out.rng_seed) out.rng_seed = find_rand_state_seed(text, r13);
-    if (const std::uint32_t own = find_schrage_rng_seed(text, r13)) {
+    // The random numbers are only read, to compare the consoles.
+    const std::uint32_t seed_base = r13 != 0 ? r13 : find_small_data_base_anywhere(text);
+    out.rng_seed = find_lcg_rng_seed(text, all, seed_base);
+    if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, seed_base);
+    if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, seed_base);
+    if (!out.rng_seed) out.rng_seed = find_rand_state_seed(text, seed_base);
+    if (const std::uint32_t own = find_schrage_rng_seed(text, seed_base)) {
         out.rng_other = out.rng_seed;
         out.rng_seed = own;
     }

@@ -1469,6 +1469,8 @@ void TestWpadProbe() {
 }
 
 void TestSmallDataBase() {
+    using riftwii::find_small_data_base;
+    using riftwii::find_small_data_base_anywhere;
     Section t{0x80004000, {}};
     t.put(lis(1, 0x8060));
     t.put(ori(1, 1, 0x1230));
@@ -1476,43 +1478,44 @@ void TestSmallDataBase() {
     t.put(ori(2, 2, 0x0400));
     t.put(lis(13, 0x805A));
     t.put(ori(13, 13, 0x4420));
-    EXPECT_EQ(riftwii::find_small_data_base({t.range()}, {t.range()}, 0x80004000), 0x805A4420u);
+    EXPECT_EQ(find_small_data_base({t.range()}, 0x80004000), 0x805A4420u);
     Section n{0x80004000, {}};
     n.put(lis(13, 0x805A));
     n.put(addi(13, 13, -0x7BE0));
-    EXPECT_EQ(riftwii::find_small_data_base({n.range()}, {n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
+    EXPECT_EQ(find_small_data_base({n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
     // A high half that something else replaced before the low one came.
     Section replaced{0x80004000, {}};
     replaced.put(lis(13, 0x8045));
     replaced.put(0x81A30010u);  // lwz r13,16(r3)
     replaced.put(addi(13, 13, 4));
-    EXPECT_EQ(riftwii::find_small_data_base({replaced.range()}, {replaced.range()}, 0x80004000), 0u);
+    EXPECT_EQ(find_small_data_base({replaced.range()}, 0x80004000), 0u);
 
     // A game that starts in code of its own (Mario & Sonic at the Olympic
-    // Winter Games): the one place in the program that loads r13.
+    // Winter Games): not found from there, but as the one place in the
+    // program that loads r13 right after r2, by `ori` or by `addi`.
     Section own{0x80100000, {}};
     for (unsigned i = 0; i < 300; ++i) own.put(kBlr);
-    const std::vector<riftwii::CodeRange> code{t.range(), own.range()};
-    EXPECT_EQ(riftwii::find_small_data_base(code, code, 0x80100000), 0x805A4420u);
+    EXPECT_EQ(find_small_data_base({t.range(), own.range()}, 0x80100000), 0u);
+    EXPECT_EQ(find_small_data_base_anywhere({t.range(), own.range()}), 0x805A4420u);
+    Section by_addi{0x80004000, {}};
+    by_addi.put(lis(2, 0x805B));
+    by_addi.put(addi(2, 2, 0x0400));
+    by_addi.put(lis(13, 0x805A));
+    by_addi.put(addi(13, 13, 0x4420));
+    EXPECT_EQ(find_small_data_base_anywhere({own.range(), by_addi.range()}), 0x805A4420u);
     // Two places that disagree, or none, give no answer.
     Section other{0x80200000, {}};
     other.put(lis(13, 0x805B));
     other.put(ori(13, 13, 0x4420));
-    const std::vector<riftwii::CodeRange> three{t.range(), other.range(), own.range()};
-    EXPECT_EQ(riftwii::find_small_data_base(three, three, 0x80100000), 0u);
-    EXPECT_EQ(riftwii::find_small_data_base({own.range()}, {own.range()}, 0x80100000), 0u);
+    EXPECT_EQ(find_small_data_base_anywhere({t.range(), other.range(), own.range()}), 0u);
+    EXPECT_EQ(find_small_data_base_anywhere({own.range()}), 0u);
     // Without r2 beside it, it isn't the start-up code: no answer of its own,
     // but one that agrees with the real one does no harm.
-    EXPECT_EQ(riftwii::find_small_data_base({own.range(), other.range()}, {own.range(), other.range()}, 0x80100000), 0u);
+    EXPECT_EQ(find_small_data_base_anywhere({own.range(), other.range()}), 0u);
     Section again{0x80300000, {}};
     again.put(lis(13, 0x805A));
     again.put(ori(13, 13, 0x4420));
-    const std::vector<riftwii::CodeRange> agreeing{again.range(), t.range(), own.range()};
-    EXPECT_EQ(riftwii::find_small_data_base(agreeing, agreeing, 0x80100000), 0x805A4420u);
-    // The same words in a data section are not code: they neither give an
-    // answer of their own nor argue with the real one.
-    EXPECT_EQ(riftwii::find_small_data_base({own.range()}, {own.range(), other.range()}, 0x80100000), 0u);
-    EXPECT_EQ(riftwii::find_small_data_base(code, three, 0x80100000), 0x805A4420u);
+    EXPECT_EQ(find_small_data_base_anywhere({again.range(), t.range(), own.range()}), 0x805A4420u);
 }
 
 std::uint32_t put_banner(Section& data, const char* text) {

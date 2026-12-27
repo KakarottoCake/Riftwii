@@ -1076,7 +1076,7 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     const auto all = loaded_ranges(dol, DolRanges::All);
     const KpadRead kpad = find_kpad_read(text);
     const std::uint32_t probe = find_wpad_probe(text);
-    const std::uint32_t small_data = find_small_data_base(text, all, dol.entry);
+    const std::uint32_t small_data = find_small_data_base(all, dol.entry);
     HbmFunctions hbm = find_hbm_functions(text, all, small_data);
     // HBMCalc giving the button itself (no HBMGetSelectBtnNum) counts only
     // in a stand-in launch: only the stand-in builds' HBMCalc hook passes

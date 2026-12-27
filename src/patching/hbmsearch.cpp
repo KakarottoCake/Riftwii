@@ -1354,15 +1354,11 @@ static bool loads_r2_before(const CodeRange& range, std::size_t offset) {
     return high == 0x3C40u && (low == 0x6042u || low == 0x3842u);
 }
 
-std::uint32_t find_small_data_base(const std::vector<CodeRange>& text, const std::vector<CodeRange>& all,
-                                   std::uint32_t entry) {
-    if (const std::uint32_t base = small_data_base_set_at(all, entry, 256)) return base;
-    // Mario & Sonic at the Olympic Winter Games starts in a check of its own
-    // (0x803d8e7c), megabytes from the SDK's start-up code, which it runs
-    // later. That code is still the one place that loads r13, and it loads
-    // r2 right before (all 34 game programs looked at): only a pair like
-    // that is taken, as a wrong base would have our hooks read and write
-    // memory that isn't what they take it for (CodeRabbit on #892).
+std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+    return small_data_base_set_at(sections, entry, 256);
+}
+
+std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text) {
     std::uint32_t only = 0;
     bool start_up_code = false;
     for (const CodeRange& r : text) {

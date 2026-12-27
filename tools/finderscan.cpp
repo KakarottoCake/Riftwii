@@ -38,7 +38,7 @@ bool scan(const std::string& path) {
     const riftwii::WpadConnect2006 slot = c2006.table != 0 ? c2006 : later;
     const riftwii::WpadConnect2006 ext = riftwii::find_wpad_extension(text, slot);
     const riftwii::KpadDpd dpd = riftwii::find_kpad_enable_dpd(text);
-    const std::uint32_t small_data = riftwii::find_small_data_base(text, all, program.dol.entry);
+    const std::uint32_t small_data = riftwii::find_small_data_base(all, program.dol.entry);
     const riftwii::HbmFunctions hbm = riftwii::find_hbm_functions(text, all, small_data);
     riftwii::PadSymbols pad;
     std::string pad_error;
