@@ -18,7 +18,7 @@ bool SaveSettings();
 void ReloadSettings();
 
 // The menu's language: the setting, or with "auto" the Wii's own when
-// RiftWii has it (English otherwise). "en", "es", "ja", "pt", "it", "ko" or "fr".
+// RiftWii has it (English otherwise). "en", "es", "ja", "pt", "it", "ko", "fr" or "ru".
 std::string MenuLanguage();
 
 // Whether the menu draws for a 16:9 TV: the setting, or with "auto" the

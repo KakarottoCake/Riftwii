@@ -210,9 +210,9 @@ static void TestMenuFont(const std::string& repo) {
     for (std::uint32_t cp = 0xFF61; cp <= 0xFF9F; ++cp) {
         EXPECT_TRUE(characters.count(cp) != 0);
     }
-    // Latin translations and English keys must also stay drawable without
+    // Latin and Cyrillic translations and English keys must also stay drawable without
     // the card. Korean has its separate retained face, checked below.
-    for (const char* language : {"es", "fr", "it", "pt"}) {
+    for (const char* language : {"es", "fr", "it", "pt", "ru"}) {
         const Bytes translation = ReadFile(repo + "/wii/lang/" + language + ".po");
         for (std::uint32_t cp : Utf8Characters(translation)) {
             if (cp < 0x20 || cp == 0x7F) continue;
@@ -304,7 +304,7 @@ static int TextAdvance(const Bytes& font, const std::map<std::uint32_t, std::uin
 }
 
 static void TestKeyboardLabels(const std::string& repo) {
-    for (const char* language : {"en", "es", "ja", "pt", "it", "ko", "fr"}) {
+    for (const char* language : {"en", "es", "ja", "pt", "it", "ko", "fr", "ru"}) {
         const bool korean = std::string(language) == "ko";
         const Bytes font = ReadFile(repo + (korean ? "/wii/font/korean.ttf" : "/wii/font/menu.ttf"));
         std::map<std::uint32_t, std::uint32_t> glyphs;

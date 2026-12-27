@@ -20803,7 +20803,7 @@ static int MenuHome(FrontendState& state)
 // ---------------------------------------------------------------------------
 // Settings
 
-static const char* const kLanguages[] = {"auto", "en", "es", "ja", "pt", "it", "fr", "ko"};
+static const char* const kLanguages[] = {"auto", "en", "es", "ja", "pt", "it", "fr", "ko", "ru"};
 
 // Each language by its own name, as players look for it.
 static std::string LanguageName(const std::string& lang)
@@ -20814,6 +20814,7 @@ static std::string LanguageName(const std::string& lang)
 	if (lang == "pt") return "Português";
 	if (lang == "it") return "Italiano";
 	if (lang == "fr") return "Français";
+	if (lang == "ru") return "Русский";
 	// With its English name too: RiftWii's own font has no Hangul.
 	if (lang == "ko") return "한국어 (Korean)";
 	return tr("Wii: {1}", {LanguageName(riftwii::wii::MenuLanguage())});
