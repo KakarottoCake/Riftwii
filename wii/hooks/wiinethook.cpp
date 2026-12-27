@@ -138,8 +138,11 @@ struct SetupPacket {
 // echo word, which nothing else uses there), 10 for what a guest's report says
 // about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
 // loads and movies, 12 for a game's own random numbers in the check beside
-// the library's, and for tunes that stop at once (both Wii Party).
-constexpr std::uint8_t kSetupVersion = 12;
+// the library's, and for tunes that stop at once (both Wii Party), 13 for the
+// buttons a game reads straight from WPADRead (Mario Strikers Charged), and for
+// a missing Remote and the random numbers in the check in Mario & Sonic's
+// London 2012 and Olympic Winter Games.
+constexpr std::uint8_t kSetupVersion = 13;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 

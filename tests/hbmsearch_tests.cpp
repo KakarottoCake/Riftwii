@@ -1516,6 +1516,17 @@ void TestSmallDataBase() {
     again.put(lis(13, 0x805A));
     again.put(ori(13, 13, 0x4420));
     EXPECT_EQ(find_small_data_base_anywhere({again.range(), t.range(), own.range()}), 0x805A4420u);
+    // The same shape with an address no game's small data can have: not taken,
+    // and no argument with the real one.
+    for (const std::uint32_t high : {0x0000u, 0x8000u, 0x8180u, 0x9000u, 0xC000u}) {
+        Section outside{0x80300000, {}};
+        outside.put(lis(2, 0x805B));
+        outside.put(ori(2, 2, 0x0400));
+        outside.put(lis(13, high));
+        outside.put(ori(13, 13, 0x0020));
+        EXPECT_EQ(find_small_data_base_anywhere({outside.range(), own.range()}), 0u);
+        EXPECT_EQ(find_small_data_base_anywhere({outside.range(), t.range()}), 0x805A4420u);
+    }
 }
 
 std::uint32_t put_banner(Section& data, const char* text) {

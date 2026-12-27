@@ -1367,7 +1367,9 @@ std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text) 
             if ((be32(r.bytes + offset) & 0xFFFF0000u) != 0x3DA00000u) continue;  // lis r13,hi
             const std::uint32_t base =
                 small_data_base_set_at(text, r.address + static_cast<std::uint32_t>(offset), 2);
-            if (base == 0) continue;
+            // Small data is part of the program, in MEM1, up to 32 KiB to
+            // either side of its base: anything else isn't this code.
+            if (base < 0x80008000u || base >= 0x817F8000u) continue;
             if (only != 0 && only != base) return 0;
             only = base;
             start_up_code = start_up_code || loads_r2_before(r, offset);
