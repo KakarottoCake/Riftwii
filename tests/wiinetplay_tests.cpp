@@ -1521,6 +1521,7 @@ void test_raw_wpad() {
 
     // As wnet_on_format does: the agreed seat decides, wherever its Remote is.
     auto set_format = [&](int chan, unsigned format) {
+        assert(format < WNET_RAW_FORMATS);
         const int32_t result = wnet_probe_seat(&state.cur_slot, context.total_players, chan, nullptr);
         if (result == 0) wnet_note_format(&state, chan, format);
         return result;

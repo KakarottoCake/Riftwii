@@ -1406,7 +1406,7 @@ void wnet_on_read(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint
     (void)unused2;
     if (!status || !wnet_game_call(c, st, caller_lr))
         wnet_replay_read(chan, status);
-    else if (wnet_wpad_shared(c, st))
+    else if (bytes != WNET_RAW_UNKNOWN && wnet_wpad_shared(c, st))
         wnet_read_seat(c, st, chan, status, bytes);
     else
         wnet_read_native(chan, status, bytes, wnet_replay_read);
@@ -1420,7 +1420,9 @@ int32_t wnet_on_format(struct rt_wnet_context* c, int32_t chan, uint32_t format,
     (void)unused1;
     (void)unused2;
     if (!wnet_game_call(c, st, caller_lr)) return wnet_replay_format(chan, format);
-    if (wnet_wpad_shared(c, st)) {
+    /* A later device's report isn't one we can make: that channel stays this
+     * console's own, request and reads, as it is without these hooks. */
+    if (format < WNET_RAW_FORMATS && wnet_wpad_shared(c, st)) {
         /* Local setup can fail while a Remote reconnects. Only the agreed
          * seat decides whether the game continues to WPADRead on every console. */
         result = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);

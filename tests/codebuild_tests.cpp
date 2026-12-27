@@ -756,6 +756,13 @@ void test_codes_write_over() {
     EXPECT_FALSE(codes_write_over(gct({0xC21D8F54u, 1u, 0x60000000u, 0u, 0x041D8F4Cu, 1u}), hook));
     EXPECT_FALSE(codes_write_over(gct({0xC2100000u, 1u, 0x041D8F50u, 0u}), hook));
     EXPECT_FALSE(codes_write_over({}, hook));
+    // A list the walk can't follow to its end (a goto back among a skip's
+    // lines, before the write; one with no end code) may write there.
+    EXPECT_TRUE(codes_write_over(gct({0x66200001u, 0u, 0x04A00000u, 1u, 0x66000001u, 0u, 0x66200001u, 0u,
+                                      0x60000000u, 0u, 0x6600FFFBu, 0u, 0x041D8F50u, 0x60000000u}), hook));
+    EXPECT_TRUE(codes_write_over(Bytes{0x00, 0xD0, 0xC0, 0xDE, 0x00, 0xD0, 0xC0, 0xDE}, hook));
+    // Through a pointer (48, then 14): the list alone can't say where.
+    EXPECT_FALSE(codes_write_over(gct({0x48000000u, 0x80001800u, 0x14000010u, 0x00000001u}), hook));
 }
 
 void test_codes_writing_into() {

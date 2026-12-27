@@ -883,12 +883,13 @@ static inline int wnet_wpad_shared(const struct rt_wnet_context* c, const struct
  * or not. Each family has buttons, acceleration and pointer variants. A
  * later device's size isn't known here: WNET_RAW_UNKNOWN. 0: never asked. */
 #define WNET_RAW_UNKNOWN 1u
+#define WNET_RAW_FORMATS 9u /* 0 to 8: a bare Remote, a Nunchuk, a Classic Controller */
 static inline void wnet_note_format(struct rt_wnet_state* st, int32_t chan, uint32_t format) {
     uint8_t bytes = 42;
     if ((uint32_t)chan >= WNET_MAX_SEATS) return;
     if (format >= 3u) bytes = 50;
     if (format >= 6u) bytes = 54;
-    if (format >= 9u) bytes = WNET_RAW_UNKNOWN;
+    if (format >= WNET_RAW_FORMATS) bytes = WNET_RAW_UNKNOWN;
     st->raw_bytes[chan] = bytes;
 }
 

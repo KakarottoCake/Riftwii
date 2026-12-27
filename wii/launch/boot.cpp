@@ -1874,6 +1874,8 @@ struct GameExtras {
     // Every branch the hooks above write into the game, and the MEM2 set-up
     // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
     CodeLedger ledger;
+    // The cheats' list is in memory for the game: it had room there.
+    bool cheats_installed = false;
 
     bool any() const { return pad.active || shot.active || fault.active || wlog.active || wiinet.active; }
     // `with_wlog` false: all but the Wii Remote log's blob (a code build's
@@ -2347,21 +2349,8 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
                               *ctx.wiinet, known_ioctl, known_ioctlv, original, *ctx.wiinet_fst, patches,
                               g_extras.game_id, out.wiinet, why, placement)) {
             logf("Wii netplay: off: %s\n", why.c_str());
-        } else {
-            if (out.wiinet.veneer != 0 && out.mem2_extra_code.sites.empty())
-                out.mem2_extra_code = std::move(mem2.scan);
-            // A cheat's own hook over one of these two would take only that
-            // one out, and a report could then be longer than the format the
-            // game was told it has. The code ledger takes both out for codes
-            // that run before the game, but some only start with it
-            // (codes_run_first). A room's consoles have the same cheats, so
-            // they all leave the two out (CodeRabbit on #893).
-            if (out.wiinet.wpad_read != 0 && (codes_write_over(g_extras.cheat_gct, out.wiinet.wpad_read) ||
-                                              codes_write_over(g_extras.cheat_gct, out.wiinet.wpad_set_format))) {
-                out.wiinet.wpad_read = out.wiinet.wpad_set_format = 0;
-                logf("Wii netplay: a cheat changes how the game reads its Wii Remotes (WPADRead), so what the game "
-                     "reads that way isn't shared\n");
-            }
+        } else if (out.wiinet.veneer != 0 && out.mem2_extra_code.sites.empty()) {
+            out.mem2_extra_code = std::move(mem2.scan);
         }
     }
     reserve_top(out.wiinet.active, out.wiinet.new_arena2_hi);
@@ -2464,6 +2453,20 @@ void install_game_extras(GameExtras& extras) {
         if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
     }
     if (extras.wiinet.active) {
+        // A cheat's own hook over one of these two would take only that one
+        // out, and a report could then be longer than the format the game was
+        // told it has. The code ledger takes both out for codes that run
+        // before the game, but some only start with it (codes_run_first). A
+        // room's consoles have the same cheats, so they all leave the two out
+        // (CodeRabbit on #893).
+        WiinetHook& wiinet = extras.wiinet;
+        if (extras.cheats_installed && wiinet.wpad_read != 0 &&
+            (codes_write_over(g_extras.cheat_gct, wiinet.wpad_read) ||
+             codes_write_over(g_extras.cheat_gct, wiinet.wpad_set_format))) {
+            wiinet.wpad_read = wiinet.wpad_set_format = 0;
+            logf("Wii netplay: a cheat changes, or may change, how the game reads its Wii Remotes (WPADRead), so what "
+                 "the game reads that way isn't shared\n");
+        }
         std::string why;
         if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
     }
@@ -4407,8 +4410,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler,
                             MemoryRegion{dol.bss_address, dol.bss_size}))
             logf("Codes are off: %s\n", why.c_str());
-        else
+        else {
+            extras.cheats_installed = true;
             codes_first = codes_run_first(debugger_handler, !late.empty());
+        }
     }
     if (!options.ctgpr && allow_game_patch(GamePatchKind::Fix480p, "480p fix")) {
         GxReport gx;
@@ -6879,6 +6884,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
                             &debugger_handler, MemoryRegion{dol.bss_address, dol.bss_size})) {
             logf("Codes are off: %s\n", why.c_str());
         } else {
+            extras.cheats_installed = true;
             codes_first = codes_run_first(debugger_handler, false);
         }
     }
