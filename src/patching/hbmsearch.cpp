@@ -1322,12 +1322,15 @@ KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t 
     return matches == 1 && found.address != 0 ? found : KpadConnect{};
 }
 
-std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+// The base set within `words` words from `start` (`lis r13,hi`, then `ori`
+// or `addi r13,r13,lo`), or 0.
+static std::uint32_t small_data_base_set_at(const std::vector<CodeRange>& sections, std::uint32_t start,
+                                            unsigned words) {
     std::uint32_t high = 0;
     bool have_high = false;
-    for (unsigned i = 0; i < 256; ++i) {
+    for (unsigned i = 0; i < words; ++i) {
         std::uint32_t insn = 0;
-        if (!word_at(sections, entry + i * 4, insn)) return 0;
+        if (!word_at(sections, start + i * 4, insn)) return 0;
         if (opcode(insn) == 15 && reg_d(insn) == 13 && reg_a(insn) == 0) {  // lis r13,hi
             high = (insn & 0xFFFFu) << 16;
             have_high = true;
@@ -1338,6 +1341,26 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
         }
     }
     return 0;
+}
+
+std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+    if (const std::uint32_t base = small_data_base_set_at(sections, entry, 256)) return base;
+    // Mario & Sonic at the Olympic Winter Games starts in a check of its own
+    // (0x803d8e7c), megabytes from the SDK's start-up code, which it runs
+    // later. That code is still the one place that loads r13.
+    std::uint32_t only = 0;
+    for (const CodeRange& r : sections) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t offset = 0; offset + 8 <= r.size; offset += 4) {
+            if ((be32(r.bytes + offset) & 0xFFFF0000u) != 0x3DA00000u) continue;  // lis r13,hi
+            const std::uint32_t base =
+                small_data_base_set_at(sections, r.address + static_cast<std::uint32_t>(offset), 2);
+            if (base == 0) continue;
+            if (only != 0 && only != base) return 0;
+            only = base;
+        }
+    }
+    return only;
 }
 
 constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)

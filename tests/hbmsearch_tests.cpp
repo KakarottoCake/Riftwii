@@ -1478,6 +1478,18 @@ void TestSmallDataBase() {
     n.put(lis(13, 0x805A));
     n.put(addi(13, 13, -0x7BE0));
     EXPECT_EQ(riftwii::find_small_data_base({n.range()}, 0x80004000), 0x80598420u);  // addi takes a signed low half
+
+    // A game that starts in code of its own (Mario & Sonic at the Olympic
+    // Winter Games): the one place in the program that loads r13.
+    Section own{0x80100000, {}};
+    for (unsigned i = 0; i < 300; ++i) own.put(kBlr);
+    EXPECT_EQ(riftwii::find_small_data_base({t.range(), own.range()}, 0x80100000), 0x805A4420u);
+    // Two places that disagree, or none, give no answer.
+    Section other{0x80200000, {}};
+    other.put(lis(13, 0x805B));
+    other.put(ori(13, 13, 0x4420));
+    EXPECT_EQ(riftwii::find_small_data_base({t.range(), other.range(), own.range()}, 0x80100000), 0u);
+    EXPECT_EQ(riftwii::find_small_data_base({own.range()}, 0x80100000), 0u);
 }
 
 std::uint32_t put_banner(Section& data, const char* text) {
