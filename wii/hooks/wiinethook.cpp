@@ -139,7 +139,8 @@ struct SetupPacket {
 // about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
 // loads and movies, 12 for a game's own random numbers in the check beside
 // the library's, and for tunes that stop at once (both Wii Party), 13 for the
-// buttons a game reads straight from WPADRead (Mario Strikers Charged), and for
+// buttons a game reads straight from WPADRead and for its wait for the graphics
+// chip, which no longer makes updates (both Mario Strikers Charged), and for
 // a missing Remote and the random numbers in the check in Mario & Sonic's
 // London 2012 and Olympic Winter Games.
 constexpr std::uint8_t kSetupVersion = 13;
@@ -1753,6 +1754,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // A console whose tunes stop at once and one whose tunes fade would go on
     // at different updates, so the room compares this change too.
     if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
+    // So would one that makes updates while it waits for the graphics chip.
+    if (out.draw_wait != 0) out.stream_print = net_pack_hash_word(out.draw_wait, out.stream_print);
     if (streams_full)
         wiinet_services->logf_fn("Wii netplay: some music and movie files will wait with game loads because the list is full.\n");
     std::string no_motion;
@@ -1987,8 +1990,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         return false;
     }
     if (words_to_replace(hook) != hook.replaced_words) {
-        why = "a memory patch changed the game's controller start, its movie player or its music, which RiftPlay "
-              "changes too";
+        why = "a memory patch changed the game's controller start, its movie player, its music or its wait for the "
+              "graphics chip, which RiftPlay changes too";
         hook.active = false;
         return false;
     }
