@@ -15,6 +15,7 @@
 
 #include "textfile.hpp"
 
+using riftwii::wii::InstallPartFile;
 using riftwii::wii::ReadReplacedFile;
 using riftwii::wii::ReplaceWholeFile;
 
@@ -77,6 +78,19 @@ void test_save_over_old() {
     write(kPath, "old");
     CHECK(replace("new"));
     CHECK(read(kPath) == "new");
+    CHECK(!exists(kPath + ".part"));
+    CHECK(!exists(kPath + ".bak"));
+}
+
+// A big file, copied to its .part a piece at a time, then put in place.
+void test_install_part() {
+    clean();
+    write(kPath + ".part", "first");
+    CHECK(InstallPartFile(kPath));
+    CHECK(read(kPath) == "first");
+    write(kPath + ".part", "second");
+    CHECK(InstallPartFile(kPath));
+    CHECK(read(kPath) == "second");
     CHECK(!exists(kPath + ".part"));
     CHECK(!exists(kPath + ".bak"));
 }
@@ -180,6 +194,22 @@ void test_last_rename_fails() {
     CHECK(text == "old");
 }
 
+// A copied .part that can't be put in place, whichever rename fails: the old
+// file stays and the .part goes, as it can be copied again.
+void test_install_part_keeps_old() {
+    for (const int which : {1, 2}) {
+        clean();
+        write(kPath, "old");
+        write(kPath + ".part", "new");
+        fail_rename(which);
+        CHECK(!InstallPartFile(kPath));
+        fail_rename(0);
+        CHECK(read(kPath) == "old");
+        CHECK(!exists(kPath + ".part"));
+        CHECK(!exists(kPath + ".bak"));
+    }
+}
+
 // Only a .bak from an earlier cut-off save, and this save's one rename (the
 // .part into place) fails: the .bak is still what ReadReplacedFile reads,
 // and a later save that works installs the new copy and removes it.
@@ -223,12 +253,14 @@ void test_short_read_uses_backup() {
 int main() {
     test_first_save();
     test_save_over_old();
+    test_install_part();
     test_empty_save();
     test_read_falls_back_to_backup();
     test_backup_kept_without_file();
 #ifdef RIFTWII_TEST_WRAP_RENAME
     test_first_rename_fails();
     test_last_rename_fails();
+    test_install_part_keeps_old();
     test_failed_save_keeps_backup_only_state();
     test_short_read_uses_backup();
 #endif

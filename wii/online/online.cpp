@@ -698,9 +698,8 @@ public:
             error = "cannot write " + temp + " (card full?)";
             return false;
         }
-        std::remove(path.c_str());
-        if (std::rename(temp.c_str(), path.c_str()) != 0) {
-            error = "cannot rename " + temp;
+        if (!InstallPartFile(path)) {
+            error = "cannot put the new " + path + " in place; the one before it stays";
             return false;
         }
         return true;
@@ -777,7 +776,7 @@ bool PackArrived(const FileDownload& download, const ReleaseAsset& asset, std::s
     return true;
 }
 
-// Removes the pack from the card when its reader is done with it, however
+// Removes the pack from the card at the end of its download and use, however
 // that ends: the next try fetches it again.
 struct RemovePack {
     ~RemovePack() { std::remove(kUpdatePackPart); }
@@ -833,13 +832,13 @@ void FetchAndApplyPacks() {
     const ReleaseAsset asset = g_update_asset;
     logf("Packs: downloading %s (%llu bytes) to %s\n", kUpdatePackAsset, asset.size, kUpdatePackPart);
     std::string error;
+    const RemovePack remove_pack;
     FileDownload download;
     if (!HttpDownloadToFile(asset.url, kUpdatePackPart, asset.size, download, error, 30000, nullptr,
                             HttpRedirects::GitHubRelease)) {
         logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
         return;
     }
-    const RemovePack remove_pack;
     if (!PackArrived(download, asset, error)) {
         logf("Packs: %s; it is tried at a later start.\n", error.c_str());
         return;
@@ -855,14 +854,19 @@ void FetchAndApplyPacks() {
     const std::size_t size = static_cast<std::size_t>(download.length);
     std::size_t split = 0;
     ThemePack themes;
-    ThemePack apps;
-    if (!parse_theme_pack(file.reader(), size, 0, themes, error, g_themes.header, &split) ||
-        !parse_theme_pack(file.reader(), size, split, apps, error, g_apps.header)) {
+    if (!parse_theme_pack(file.reader(), size, 0, themes, error, g_themes.header, &split)) {
         logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
         return;
     }
+    // Before the apps part is read: a fault there doesn't hold the themes back.
     if (themes_due) ApplyPack(g_themes, file, themes);
-    if (apps_due) ApplyPack(g_apps, file, apps);
+    if (!apps_due) return;
+    ThemePack apps;
+    if (!parse_theme_pack(file.reader(), size, split, apps, error, g_apps.header)) {
+        logf("Packs: %s: %s; its apps part is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    ApplyPack(g_apps, file, apps);
 }
 
 void RunUpdatePacks() {
@@ -874,6 +878,8 @@ void RunUpdatePacks() {
 }  // namespace
 
 void NoteUpdatePacks() {
+    // Left by a run that was cut off during the download: nothing reads it again.
+    std::remove(kUpdatePackPart);
     if (!Settings().online) return;
     const UpdateNote note = ReadUpdateNote();
     if (note.installed.empty() || compare_versions(note.installed, RIFTWII_VERSION) != 0 ||
@@ -881,7 +887,8 @@ void NoteUpdatePacks() {
     // The start-up check will overwrite the latest release's asset. Save
     // only metadata that still belongs to the version installed here.
     if (compare_versions(note.latest, note.installed) != 0) {
-        logf("Packs: the saved download describes another release; %s is tried at a later start.\n", kUpdatePackAsset);
+        logf("Packs: update.txt describes %s now, so this version's %s is not fetched; that release's comes with it.\n",
+             note.latest.c_str(), kUpdatePackAsset);
         return;
     }
     if (note.pack.url.empty()) {
@@ -1053,13 +1060,13 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
     const HttpProgress got = [&report, total](std::size_t received) {
         report(UpdateStep::DownloadingPlugins, std::min<std::uint64_t>(received, total), total);
     };
+    const RemovePack remove_pack;
     FileDownload download;
     if (!HttpDownloadToFile(note.pack.url, kUpdatePackPart, note.pack.size, download, error, 30000, got,
                             HttpRedirects::GitHubRelease)) {
         error = std::string("the update's ") + kUpdatePackAsset + ": " + error;
         return false;
     }
-    const RemovePack remove_pack;
     logf("Update: %s downloaded (%u bytes); checking it\n", kUpdatePackAsset, static_cast<unsigned>(download.length));
     report(UpdateStep::CheckingPlugins, download.length, download.length);
     if (!PackArrived(download, note.pack, error)) return false;
