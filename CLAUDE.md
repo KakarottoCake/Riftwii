@@ -88,7 +88,7 @@ need Wii code use the mocks in `tests/wii_mock`.
   folder recompiles about 400 files (140-160 s instead of 20 s).
 - Configure host tests with -O1 for C and C++, plus
   -Wno-error=array-bounds -Wno-error=maybe-uninitialized
-  -Wno-error=stringop-overflow (33 s instead of 75 s). Still run all of them.
+  -Wno-error=stringop-overflow (14-19 s instead of 34-41 s). Still run all of them.
 - In emulator runs, wait for a log line, file or process exit with a time
   limit, not a fixed sleep. Delete the old log first.
 - Use 128 MiB test cards unless the test needs more.
