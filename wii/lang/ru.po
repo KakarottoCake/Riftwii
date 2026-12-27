@@ -190,7 +190,7 @@ msgid "Back"
 msgstr "Назад"
 
 msgid "Start"
-msgstr "Играть"
+msgstr "Старт"
 
 msgid "Saves"
 msgstr "Сохранения"
@@ -475,7 +475,7 @@ msgid "Wii: {1}"
 msgstr "Wii: {1}"
 
 msgid "Download missing covers"
-msgstr "Скачать недостающие обложки"
+msgstr "Недостающие обложки"
 
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "Недостающие обложки будут скачаны, когда вы вернетесь домой."
@@ -598,7 +598,7 @@ msgid "Buttons"
 msgstr "Кнопки"
 
 msgid "Point with the Wii Remote and press A, or use the D-pad. -/+ turn Home pages; Classic and GameCube L/R do too (GameCube: full clicks). Hold L with the D-pad for GameCube letter jumps. On Home, GameCube Z opens Settings and B searches. B goes back on other screens; HOME (GameCube Start) opens the HOME Menu; on a Channels banner, GameCube Start plays the game instead."
-msgstr "Наведите пульт Wii и нажмите A или используйте крестовину. Листайте страницы кнопками -/+ или L/R (на GameCube нажимайте до упора). На GameCube L и крестовина переключают буквы, Z открывает настройки, B открывает поиск. На других экранах B возвращает назад. HOME или Start открывает меню HOME. На баннере канала Start запускает игру."
+msgstr "Выберите пункт пультом Wii или крестовиной и нажмите A. Страницы: -/+ или L/R (на GameCube до упора). На GameCube L и крестовина листают по буквам, Z открывает настройки, B — поиск. В других меню B вернёт назад. HOME или Start откроет меню HOME. На баннере канала Start запустит игру."
 
 msgid "You're all set"
 msgstr "Всё готово"
@@ -730,7 +730,7 @@ msgid "Korean"
 msgstr "Корейский"
 
 msgid "The TV signal the game sends. PAL 50 Hz needs a TV that takes it, 480p a component cable."
-msgstr "Телевизионный сигнал, который посылает игра. PAL 50 Гц нуждается в телевизоре, который его принимает, 480p компонентного кабеля."
+msgstr "Видеосигнал игры. Для PAL 50 Гц нужен совместимый телевизор, для 480p — компонентный кабель."
 
 msgid "Online server"
 msgstr "Сервер игры"
@@ -1030,7 +1030,7 @@ msgid "Before you play"
 msgstr "Перед игрой"
 
 msgid "Press Start again to play."
-msgstr "Нажмите «Играть» ещё раз."
+msgstr "Нажмите «Старт» ещё раз."
 
 msgid "Game cIOS"
 msgstr "cIOS игры"
@@ -1087,7 +1087,7 @@ msgid "RiftWii starts again when it is done."
 msgstr "RiftWii снова запускается, когда это будет сделано."
 
 msgid "Copy apps/riftwii_channel from the RiftWii zip to the SD card first"
-msgstr "Сначала скопируйте папку apps/riftwii_channel из архива RiftWii на SD-карту."
+msgstr "Сначала скопируйте apps/riftwii_channel из архива RiftWii на SD-карту"
 
 msgid "Dolphin checks real signatures, so the channel can only be installed on a Wii"
 msgstr "Dolphin проверяет реальные подписи, поэтому канал можно установить только на Wii"
@@ -1249,7 +1249,7 @@ msgid "Send"
 msgstr "Отправить"
 
 msgid "Send a problem report"
-msgstr "Отправить отчёт об ошибке"
+msgstr "Отчёт об ошибке"
 
 msgid "Send a problem report?"
 msgstr "Отправить отчёт об ошибке?"
@@ -1417,7 +1417,7 @@ msgid "Pointing Wii Remote"
 msgstr "Пульт Wii с указателем"
 
 msgid "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it."
-msgstr "Каждый контроллер GameCube играет как пульт Wii, направленный на экран (порт 1 как пульт Wii 1 и так далее): управляющая палочка перемещает указатель, X - 1, Y - 2, C-палка наклоняет его, R встряхивает его."
+msgstr "Каждый геймпад GameCube заменяет пульт Wii с тем же номером. Стик двигает указатель, X и Y заменяют кнопки 1 и 2, стик C задаёт наклон, R имитирует встряхивание."
 
 msgid "Don't show again"
 msgstr "Больше не показывать"
@@ -1900,10 +1900,10 @@ msgid "Add a code build"
 msgstr "Добавить сборку кодов"
 
 msgid "Achievement unlocked: License Enthusiast"
-msgstr "Оригинальное название: License Enthusiast"
+msgstr "Достижение: знаток лицензии"
 
 msgid "Congratulations! You read all 5,644 words of the GNU GPL, version 3. Are you really that bored? Respect to the developers whose work RiftWii builds on: every one of you is credited above. The GPL is there to protect people who share their code, not to be waved around only when it's handy for picking a fight. Your reward: absolutely nothing, as the license says (\"WITHOUT ANY WARRANTY\")."
-msgstr "Поздравляю! Вы прочли все 5 644 слова GNU GPL, версия 3. Вам действительно скучно? Уважение к разработчикам, чья работа RiftWii строится на: каждому из вас приписывают выше. GPL существует для защиты людей, которые делятся своим кодом, чтобы их не размахивали только тогда, когда это удобно для выбора борьбы. Ваша награда: абсолютно ничего, как говорится в лицензии (\"Без какой-либо гарантии\")."
+msgstr "Поздравляем! Вы прочли все 5644 слова GNU GPL версии 3. Неужели так скучно? Спасибо всем, на чьих работах основан RiftWii. Ваши имена указаны выше. GPL защищает тех, кто делится кодом. Вспоминайте о ней и вне споров. Награда? Ничего, и даже на это «НИКАКИХ ГАРАНТИЙ»."
 
 msgid "Fair enough"
 msgstr "Понятно"
@@ -2464,7 +2464,7 @@ msgid "This game has {1} tiles already, as many as it can have."
 msgstr "В этой игре уже есть плитки {1}, столько, сколько может."
 
 msgid "Home has {1} extra tiles already, as many as it can have."
-msgstr "Дом уже имеет {1} дополнительные плитки, столько, сколько он может иметь."
+msgstr "На главном экране уже есть все {1} дополнительные плитки. Больше добавить нельзя."
 
 msgid "This game has no ID to keep its tile under."
 msgstr "У этой игры нет идентификатора, чтобы держать ее плитку под."
@@ -3130,7 +3130,7 @@ msgid "Finds mod packs shared from a PC."
 msgstr "Найти пакеты модов, совместно используемые с ПК."
 
 msgid "Fix worn sticks and triggers."
-msgstr "Исправьте изношенные палки и триггеры."
+msgstr "Калибровка стиков и курков."
 
 msgid "GameCube controllers through a USB adapter."
 msgstr "Контроллеры GameCube через USB-адаптер."
@@ -3355,7 +3355,7 @@ msgid "Settings > Drives: turn off the game search at start"
 msgstr "Настройки > Накопители: отключение поиска при запуске"
 
 msgid "RVZ note before a game starts"
-msgstr "Подсказка об RVZ перед игрой"
+msgstr "Подсказка об RVZ"
 
 msgid "Show again"
 msgstr "Показать снова"
@@ -3379,7 +3379,7 @@ msgid "Transparent"
 msgstr "Прозрачный"
 
 msgid "Show non-game channels"
-msgstr "Показать неигровые каналы"
+msgstr "Каналы без игр"
 
 msgid "Nintendo's own channels are listed on Home now."
 msgstr "Собственные каналы Nintendo теперь указаны на Home."
@@ -3622,16 +3622,16 @@ msgid "There is no box art for this game yet."
 msgstr "Для этой игры пока нет бокс-арта."
 
 msgid "Back of the box"
-msgstr "Задняя сторона"
+msgstr "Оборот"
 
 msgid "Front of the box"
-msgstr "Лицевая сторона"
+msgstr "Обложка"
 
 msgid "Spin"
-msgstr "Повернуть"
+msgstr "Крутить"
 
 msgid "Take out the disc"
-msgstr "Извлечь диск"
+msgstr "Вынуть диск"
 
 msgid "Put the disc back"
 msgstr "Вернуть диск"
@@ -4003,7 +4003,7 @@ msgid "No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named w
 msgstr "Поместите свои игры (WBFS, ISO или RVZ) в папку с именем wbfs или игры в верхней части SD-карты или USB-накопителя, а затем используйте Настройки > Диски > Ищите игры снова."
 
 msgid "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again."
-msgstr "Настройки имеют видео, язык, онлайн и опции обновления. Для получения дополнительной помощи см. руководство на странице GitHub RiftWii или присоединяйтесь к Discord. Настройки > Помощь > Учебник снова показывает этот тур."
+msgstr "В настройках можно выбрать язык, настроить изображение, сеть и обновления. Справка есть на странице RiftWii в GitHub и в Discord. Чтобы пройти обучение снова, выберите «Настройки > Справка > Обучение»."
 
 msgid "You can bring it back any time in Settings > Home > Disc Channel."
 msgstr "Вернуть канал можно в разделе «Настройки > Главный экран > Канал диска»."
@@ -4411,7 +4411,7 @@ msgid "RiftWii is still reading the drives. Open the Rift Store again in a momen
 msgstr "RiftWii все еще читает диски. Откройте Rift Store снова через минуту."
 
 msgid "Type the PIN to open the Rift Store."
-msgstr "Введите PIN-код, чтобы открыть Rift Store."
+msgstr "Введите PIN для Rift Store."
 
 msgid "1 installed"
 msgstr "Установлено: 1"
@@ -4513,10 +4513,10 @@ msgid "CTGP-R could not be started. Its files on the SD card may be damaged or i
 msgstr "CTGP-R не удалось запустить. Его файлы на SD-карте могут быть повреждены или неполными: снова установить CTGP-R. Причина в sd:/riftwii/boot.log."
 
 msgid "Calibrate a GameCube controller"
-msgstr "Настройка контроллера GameCube"
+msgstr "Калибровка геймпада GameCube"
 
 msgid "Wii's GameCube port {1}"
-msgstr "Порт GameCube от Wii {1}"
+msgstr "Порт GameCube {1} на Wii"
 
 msgid "Adapter port {1}"
 msgstr "Порт адаптера {1}"
@@ -4540,67 +4540,67 @@ msgid "Right"
 msgstr "Вправо"
 
 msgid "Calibrate"
-msgstr "Калибровка"
+msgstr "Калибр."
 
 msgid "Reset to default"
-msgstr "Сбросить"
+msgstr "Сброс"
 
 msgid "Dead zone -"
-msgstr "Мёртвая зона -"
+msgstr "Зона-"
 
 msgid "Dead zone +"
-msgstr "Мёртвая зона +"
+msgstr "Зона+"
 
 msgid "Dead zone: {1}"
 msgstr "Мёртвая зона: {1}"
 
 msgid "RiftWii keeps the calibrations of four USB controllers at most. Reset one to make room."
-msgstr "RiftWii сохраняет калибровку не более четырех USB-контроллеров. Сбросьте один, чтобы освободить место."
+msgstr "Можно сохранить настройки четырёх USB-геймпадов. Сбросьте один из них, чтобы добавить новый."
 
 msgid "The SD card could not take the calibration. Is it locked or full?"
-msgstr "SD-карта не может пройти калибровку. Она заперта или заполнена?"
+msgstr "Не удалось записать калибровку. Проверьте свободное место на SD-карте и защиту от записи."
 
 msgid "Turn the control stick slowly around its edge two or three times, pushing it into every corner. Then press A."
-msgstr "Поверните управляющую палку медленно вокруг ее края два или три раза, толкая ее в каждый угол."
+msgstr "Медленно проведите стиком по краю 2–3 раза, касаясь всех углов. Нажмите A."
 
 msgid "Now turn the C stick around its edge the same way. Then press A."
-msgstr "Теперь поверни палочку Си вокруг края так же, а затем нажми А."
+msgstr "Так же проведите стиком C по краю. Нажмите A."
 
 msgid "Press L all the way down and let go, then R. Then press A."
-msgstr "Нажмите L вниз и отпустите, затем R. Затем нажмите A."
+msgstr "Нажмите L до упора и отпустите. Повторите с R. Нажмите A."
 
 msgid "Plug a GameCube controller into the Wii or the adapter, or plug in a USB controller."
-msgstr "Подключите контроллер GameCube к Wii или адаптеру или подключите контроллер USB."
+msgstr "Подключите геймпад GameCube к Wii или адаптеру либо подключите USB-геймпад."
 
 msgid "Press a button on another controller to show it. On the controller, hold Start to calibrate it or B to go back."
-msgstr "Нажмите на другом контроллере, чтобы показать его. На контроллере удерживайте Начните калибровать его или B, чтобы вернуться."
+msgstr "Нажмите кнопку для выбора геймпада. Удерживайте Start для калибровки или B для возврата."
 
 msgid "The controller was unplugged. Nothing was changed."
-msgstr "Контроллер был отключен, ничего не изменилось."
+msgstr "Геймпад отключён. Изменений нет."
 
 msgid "Reset this controller?"
-msgstr "Перезагрузить контроллер?"
+msgstr "Сбросить калибровку?"
 
 msgid "{1} goes back to how it is without a calibration: no stretch and no dead zone."
-msgstr "{1} возвращается к тому, как это происходит без калибровки: нет растяжения и нет мертвой зоны."
+msgstr "Для {1} будут отключены коррекция диапазона и мёртвая зона."
 
 msgid "Back to default."
 msgstr "Настройки сброшены."
 
 msgid "Calibration canceled. Nothing was changed."
-msgstr "Калибровка отменена, ничего не изменилось."
+msgstr "Калибровка отменена. Изменений нет."
 
 msgid "The stick did not reach every side yet. Keep turning it around its edge."
-msgstr "Палка еще не дошла до каждой стороны, продолжайте поворачивать ее по краю."
+msgstr "Проведите стиком по всему краю."
 
 msgid "The C stick did not reach every side yet. Keep turning it around its edge."
-msgstr "Ствол С еще не дошел до каждой стороны. Продолжайте поворачивать его по краю."
+msgstr "Проведите стиком C по всему краю."
 
 msgid "Calibrated. GameCube games now get this controller's full range, and Wii games do while a GameCube adapter or USB controller is in use."
-msgstr "Игры GameCube теперь получают полный спектр этого контроллера, а игры Wii делают это, когда используется адаптер GameCube или контроллер USB."
+msgstr "Готово. Весь диапазон доступен в играх GameCube, а с адаптером GameCube или USB-геймпадом и в играх Wii."
 
 msgid "Stick {1}, {2}   C stick {3}, {4}   L {5}   R {6}"
-msgstr "Стук {1}, {2} C палочка {3}, {4} L {5} R {6}"
+msgstr "Стик {1}, {2}   Стик C {3}, {4}   L {5}   R {6}"
 
 msgid "not calibrated"
 msgstr "не настроено"
@@ -4636,13 +4636,13 @@ msgid "Add a folder"
 msgstr "Добавить папку"
 
 msgid "RiftWii always looks for games in wbfs and games. It also looks in these folders, and in the folders inside them. Press a folder to remove it."
-msgstr "RiftWii всегда ищет игры в wbfs и играх. Он также смотрит в этих папках, и в папках внутри них. Нажмите папку, чтобы удалить ее."
+msgstr "RiftWii всегда проверяет папки wbfs и games, а также папки из списка и их подпапки. Выберите папку, чтобы убрать её из списка."
 
 msgid "Stop looking for games in {1}? The games stay on the drive."
 msgstr "Перестаньте искать игры в {1}? Игры остаются на диске."
 
 msgid "Removed. Its games leave Home when you leave Settings."
-msgstr "Его игры покидают Дом, когда вы покидаете Настройки."
+msgstr "Папка удалена. Игры исчезнут с главного экрана после выхода из настроек."
 
 msgid "There are already {1} folders. Remove one to add another."
 msgstr "Уже добавлено папок: {1}. Уберите одну, чтобы добавить другую."
@@ -4852,7 +4852,7 @@ msgid "RiftWii can't save new files, so settings, game choices, covers and logs 
 msgstr "RiftWii не может сохранять новые файлы, поэтому настройки, выбор игр, обложки и журналы могут не сохраняться. Поместите карту в компьютер и проверьте ее на наличие ошибок."
 
 msgid "Manage emulated NAND"
-msgstr "Управляйте эмулированной NAND"
+msgstr "Управление NAND"
 
 msgid "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings."
 msgstr "Управление копией NAND. Можно удалить каналы или копию настроек Wii, перенести сохранения и Mii между консолью и копией NAND."
@@ -4879,7 +4879,7 @@ msgid "{1}\nfrom {2}\nto {3}\nThe game, its save and its ticket are copied; the 
 msgstr "{1} от {2} до {3} Игра, её сохранение и её билет копируются; оригинал остаётся. Держите Wii включенным до окончания копирования."
 
 msgid "Copied to {1}. Home shows it after the drives are read again."
-msgstr "Скопировано на {1}.Дом показывает это после того, как диски снова прочитаны."
+msgstr "Скопировано в {1}. На главном экране появится после повторного поиска."
 
 msgid "The title could not be copied. See session.log for details."
 msgstr "Заголовок не удалось скопировать. Подробности см. в session.log."
@@ -5149,7 +5149,7 @@ msgid "No Miis"
 msgstr "Нет Mii"
 
 msgid "Other side"
-msgstr "Другая сторона"
+msgstr "Сменить"
 
 msgid "Puts this Mii in the Wii's own memory, or updates its copy there. Your other Miis stay."
 msgstr "Помещает этот Mii в собственную память Wii, или обновляет там его копию."
@@ -5686,7 +5686,7 @@ msgid "Copy your controller layouts from Nintendont."
 msgstr "Скопируйте макеты контроллеров от Nintendont."
 
 msgid "Adjust sticks that drift and triggers that don't reach all the way."
-msgstr "Настройте палки, которые дрейфуют, и триггеры, которые не достигают всего пути."
+msgstr "Устраните дрейф стиков и настройте полный ход курков."
 
 msgid "Let games and menus use USB controllers, keyboards and mice."
 msgstr "Пусть игры и меню используют USB-контроллеры, клавиатуры и мыши."
@@ -5800,7 +5800,7 @@ msgid "Set up your controllers and their buttons."
 msgstr "Настройте контроллеры и их кнопки."
 
 msgid "Choose what Home shows and how it looks."
-msgstr "Выберите, что показывает Дом и как он выглядит."
+msgstr "Настройте вид главного экрана и выберите игры для показа."
 
 msgid "Change the menu's look, language and sound."
 msgstr "Измените внешний вид меню, язык и звук."
@@ -5818,25 +5818,25 @@ msgid "Download homebrew apps."
 msgstr "Скачать приложения Homebrew."
 
 msgid "Test USB controllers"
-msgstr "Проверка USB-контроллеров"
+msgstr "Проверка USB-ввода"
 
 msgid "Calibrate GameCube pads"
-msgstr "Калибровка геймпадов GameCube"
+msgstr "Калибровка GameCube"
 
 msgid "Auto-start last game"
-msgstr "Автозапуск последней игры"
+msgstr "Запуск прошлой игры"
 
 msgid "Hide Home clock"
 msgstr "Скрыть часы"
 
 msgid "Game page music"
-msgstr "Музыка на странице игры"
+msgstr "Музыка страницы игры"
 
 msgid "USB drive issues"
 msgstr "Ошибки USB"
 
 msgid "Update game names"
-msgstr "Обновление названий игр"
+msgstr "Обновить названия"
 
 msgid "Test network"
 msgstr "Проверить сеть"

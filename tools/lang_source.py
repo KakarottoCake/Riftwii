@@ -14483,7 +14483,7 @@ MORE["ru"] = {
     "Back":
         "Назад",
     "Start":
-        "Играть",
+        "Старт",
     "Saves":
         "Сохранения",
     "On the Wii":
@@ -14673,7 +14673,7 @@ MORE["ru"] = {
     "Wii: {1}":
         "Wii: {1}",
     "Download missing covers":
-        "Скачать недостающие обложки",
+        "Недостающие обложки",
     "Missing covers will be downloaded when you go back to Home.":
         "Недостающие обложки будут скачаны, когда вы вернетесь домой.",
     "Download all 3D covers":
@@ -14755,7 +14755,7 @@ MORE["ru"] = {
     "Buttons":
         "Кнопки",
     "Point with the Wii Remote and press A, or use the D-pad. -/+ turn Home pages; Classic and GameCube L/R do too (GameCube: full clicks). Hold L with the D-pad for GameCube letter jumps. On Home, GameCube Z opens Settings and B searches. B goes back on other screens; HOME (GameCube Start) opens the HOME Menu; on a Channels banner, GameCube Start plays the game instead.":
-        "Наведите пульт Wii и нажмите A или используйте крестовину. Листайте страницы кнопками -/+ или L/R (на GameCube нажимайте до упора). На GameCube L и крестовина переключают буквы, Z открывает настройки, B открывает поиск. На других экранах B возвращает назад. HOME или Start открывает меню HOME. На баннере канала Start запускает игру.",
+        "Выберите пункт пультом Wii или крестовиной и нажмите A. Страницы: -/+ или L/R (на GameCube до упора). На GameCube L и крестовина листают по буквам, Z открывает настройки, B — поиск. В других меню B вернёт назад. HOME или Start откроет меню HOME. На баннере канала Start запустит игру.",
     "You're all set":
         "Всё готово",
     "Next":
@@ -14843,7 +14843,7 @@ MORE["ru"] = {
     "Korean":
         "Корейский",
     "The TV signal the game sends. PAL 50 Hz needs a TV that takes it, 480p a component cable.":
-        "Телевизионный сигнал, который посылает игра. PAL 50 Гц нуждается в телевизоре, который его принимает, 480p компонентного кабеля.",
+        "Видеосигнал игры. Для PAL 50 Гц нужен совместимый телевизор, для 480p — компонентный кабель.",
     "Online server":
         "Сервер игры",
     "Home tiles":
@@ -15043,7 +15043,7 @@ MORE["ru"] = {
     "Before you play":
         "Перед игрой",
     "Press Start again to play.":
-        "Нажмите «Играть» ещё раз.",
+        "Нажмите «Старт» ещё раз.",
     "Game cIOS":
         "cIOS игры",
     "Add RiftWii to the Wii Menu?":
@@ -15081,7 +15081,7 @@ MORE["ru"] = {
     "RiftWii starts again when it is done.":
         "RiftWii снова запускается, когда это будет сделано.",
     "Copy apps/riftwii_channel from the RiftWii zip to the SD card first":
-        "Сначала скопируйте папку apps/riftwii_channel из архива RiftWii на SD-карту.",
+        "Сначала скопируйте apps/riftwii_channel из архива RiftWii на SD-карту",
     "Dolphin checks real signatures, so the channel can only be installed on a Wii":
         "Dolphin проверяет реальные подписи, поэтому канал можно установить только на Wii",
     "Installing the channel needs a d2x cIOS in slot 249, 250 or 251":
@@ -15189,7 +15189,7 @@ MORE["ru"] = {
     "Send":
         "Отправить",
     "Send a problem report":
-        "Отправить отчёт об ошибке",
+        "Отчёт об ошибке",
     "Send a problem report?":
         "Отправить отчёт об ошибке?",
     "Left as it was.":
@@ -15301,7 +15301,7 @@ MORE["ru"] = {
     "Pointing Wii Remote":
         "Пульт Wii с указателем",
     "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
-        "Каждый контроллер GameCube играет как пульт Wii, направленный на экран (порт 1 как пульт Wii 1 и так далее): управляющая палочка перемещает указатель, X - 1, Y - 2, C-палка наклоняет его, R встряхивает его.",
+        "Каждый геймпад GameCube заменяет пульт Wii с тем же номером. Стик двигает указатель, X и Y заменяют кнопки 1 и 2, стик C задаёт наклон, R имитирует встряхивание.",
     "Don't show again":
         "Больше не показывать",
     "Report sent: {1}":
@@ -15623,9 +15623,9 @@ MORE["ru"] = {
     "Add a code build":
         "Добавить сборку кодов",
     "Achievement unlocked: License Enthusiast":
-        "Оригинальное название: License Enthusiast",
+        "Достижение: знаток лицензии",
     "Congratulations! You read all 5,644 words of the GNU GPL, version 3. Are you really that bored? Respect to the developers whose work RiftWii builds on: every one of you is credited above. The GPL is there to protect people who share their code, not to be waved around only when it's handy for picking a fight. Your reward: absolutely nothing, as the license says (\"WITHOUT ANY WARRANTY\").":
-        "Поздравляю! Вы прочли все 5 644 слова GNU GPL, версия 3. Вам действительно скучно? Уважение к разработчикам, чья работа RiftWii строится на: каждому из вас приписывают выше. GPL существует для защиты людей, которые делятся своим кодом, чтобы их не размахивали только тогда, когда это удобно для выбора борьбы. Ваша награда: абсолютно ничего, как говорится в лицензии (\"Без какой-либо гарантии\").",
+        "Поздравляем! Вы прочли все 5644 слова GNU GPL версии 3. Неужели так скучно? Спасибо всем, на чьих работах основан RiftWii. Ваши имена указаны выше. GPL защищает тех, кто делится кодом. Вспоминайте о ней и вне споров. Награда? Ничего, и даже на это «НИКАКИХ ГАРАНТИЙ».",
     "Fair enough":
         "Понятно",
     "Only a build in a folder can go into an image.":
@@ -15999,7 +15999,7 @@ MORE["ru"] = {
     "This game has {1} tiles already, as many as it can have.":
         "В этой игре уже есть плитки {1}, столько, сколько может.",
     "Home has {1} extra tiles already, as many as it can have.":
-        "Дом уже имеет {1} дополнительные плитки, столько, сколько он может иметь.",
+        "На главном экране уже есть все {1} дополнительные плитки. Больше добавить нельзя.",
     "This game has no ID to keep its tile under.":
         "У этой игры нет идентификатора, чтобы держать ее плитку под.",
     "Could not save the tile's mods to the SD card.":
@@ -16443,7 +16443,7 @@ MORE["ru"] = {
     "Finds mod packs shared from a PC.":
         "Найти пакеты модов, совместно используемые с ПК.",
     "Fix worn sticks and triggers.":
-        "Исправьте изношенные палки и триггеры.",
+        "Калибровка стиков и курков.",
     "GameCube controllers through a USB adapter.":
         "Контроллеры GameCube через USB-адаптер.",
     "How games look on Home.":
@@ -16593,7 +16593,7 @@ MORE["ru"] = {
     "Settings > Drives: turn off the game search at start":
         "Настройки > Накопители: отключение поиска при запуске",
     "RVZ note before a game starts":
-        "Подсказка об RVZ перед игрой",
+        "Подсказка об RVZ",
     "Show again":
         "Показать снова",
     "Don't show again turned off the RVZ note before a game starts.":
@@ -16609,7 +16609,7 @@ MORE["ru"] = {
     "Transparent":
         "Прозрачный",
     "Show non-game channels":
-        "Показать неигровые каналы",
+        "Каналы без игр",
     "Nintendo's own channels are listed on Home now.":
         "Собственные каналы Nintendo теперь указаны на Home.",
     "Only games are listed on Home now.":
@@ -16771,13 +16771,13 @@ MORE["ru"] = {
     "There is no box art for this game yet.":
         "Для этой игры пока нет бокс-арта.",
     "Back of the box":
-        "Задняя сторона",
+        "Оборот",
     "Front of the box":
-        "Лицевая сторона",
+        "Обложка",
     "Spin":
-        "Повернуть",
+        "Крутить",
     "Take out the disc":
-        "Извлечь диск",
+        "Вынуть диск",
     "Put the disc back":
         "Вернуть диск",
     "Music file":
@@ -17025,7 +17025,7 @@ MORE["ru"] = {
     "No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.":
         "Поместите свои игры (WBFS, ISO или RVZ) в папку с именем wbfs или игры в верхней части SD-карты или USB-накопителя, а затем используйте Настройки > Диски > Ищите игры снова.",
     "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again.":
-        "Настройки имеют видео, язык, онлайн и опции обновления. Для получения дополнительной помощи см. руководство на странице GitHub RiftWii или присоединяйтесь к Discord. Настройки > Помощь > Учебник снова показывает этот тур.",
+        "В настройках можно выбрать язык, настроить изображение, сеть и обновления. Справка есть на странице RiftWii в GitHub и в Discord. Чтобы пройти обучение снова, выберите «Настройки > Справка > Обучение».",
     "You can bring it back any time in Settings > Home > Disc Channel.":
         "Вернуть канал можно в разделе «Настройки > Главный экран > Канал диска».",
     "Home is in your own order now. Settings > Home > Home order puts it back A to Z.":
@@ -17297,7 +17297,7 @@ MORE["ru"] = {
     "RiftWii is still reading the drives. Open the Rift Store again in a moment.":
         "RiftWii все еще читает диски. Откройте Rift Store снова через минуту.",
     "Type the PIN to open the Rift Store.":
-        "Введите PIN-код, чтобы открыть Rift Store.",
+        "Введите PIN для Rift Store.",
     "1 installed":
         "Установлено: 1",
     "No app in the list is marked as working without a Wii Remote. Press - to show them all.":
@@ -17365,9 +17365,9 @@ MORE["ru"] = {
     "CTGP-R could not be started. Its files on the SD card may be damaged or incomplete: install CTGP-R again. The reason is in sd:/riftwii/boot.log.":
         "CTGP-R не удалось запустить. Его файлы на SD-карте могут быть повреждены или неполными: снова установить CTGP-R. Причина в sd:/riftwii/boot.log.",
     "Calibrate a GameCube controller":
-        "Настройка контроллера GameCube",
+        "Калибровка геймпада GameCube",
     "Wii's GameCube port {1}":
-        "Порт GameCube от Wii {1}",
+        "Порт GameCube {1} на Wii",
     "Adapter port {1}":
         "Порт адаптера {1}",
     "USB controller {1}":
@@ -17383,47 +17383,47 @@ MORE["ru"] = {
     "Right":
         "Вправо",
     "Calibrate":
-        "Калибровка",
+        "Калибр.",
     "Reset to default":
-        "Сбросить",
+        "Сброс",
     "Dead zone -":
-        "Мёртвая зона -",
+        "Зона-",
     "Dead zone +":
-        "Мёртвая зона +",
+        "Зона+",
     "Dead zone: {1}":
         "Мёртвая зона: {1}",
     "RiftWii keeps the calibrations of four USB controllers at most. Reset one to make room.":
-        "RiftWii сохраняет калибровку не более четырех USB-контроллеров. Сбросьте один, чтобы освободить место.",
+        "Можно сохранить настройки четырёх USB-геймпадов. Сбросьте один из них, чтобы добавить новый.",
     "The SD card could not take the calibration. Is it locked or full?":
-        "SD-карта не может пройти калибровку. Она заперта или заполнена?",
+        "Не удалось записать калибровку. Проверьте свободное место на SD-карте и защиту от записи.",
     "Turn the control stick slowly around its edge two or three times, pushing it into every corner. Then press A.":
-        "Поверните управляющую палку медленно вокруг ее края два или три раза, толкая ее в каждый угол.",
+        "Медленно проведите стиком по краю 2–3 раза, касаясь всех углов. Нажмите A.",
     "Now turn the C stick around its edge the same way. Then press A.":
-        "Теперь поверни палочку Си вокруг края так же, а затем нажми А.",
+        "Так же проведите стиком C по краю. Нажмите A.",
     "Press L all the way down and let go, then R. Then press A.":
-        "Нажмите L вниз и отпустите, затем R. Затем нажмите A.",
+        "Нажмите L до упора и отпустите. Повторите с R. Нажмите A.",
     "Plug a GameCube controller into the Wii or the adapter, or plug in a USB controller.":
-        "Подключите контроллер GameCube к Wii или адаптеру или подключите контроллер USB.",
+        "Подключите геймпад GameCube к Wii или адаптеру либо подключите USB-геймпад.",
     "Press a button on another controller to show it. On the controller, hold Start to calibrate it or B to go back.":
-        "Нажмите на другом контроллере, чтобы показать его. На контроллере удерживайте Начните калибровать его или B, чтобы вернуться.",
+        "Нажмите кнопку для выбора геймпада. Удерживайте Start для калибровки или B для возврата.",
     "The controller was unplugged. Nothing was changed.":
-        "Контроллер был отключен, ничего не изменилось.",
+        "Геймпад отключён. Изменений нет.",
     "Reset this controller?":
-        "Перезагрузить контроллер?",
+        "Сбросить калибровку?",
     "{1} goes back to how it is without a calibration: no stretch and no dead zone.":
-        "{1} возвращается к тому, как это происходит без калибровки: нет растяжения и нет мертвой зоны.",
+        "Для {1} будут отключены коррекция диапазона и мёртвая зона.",
     "Back to default.":
         "Настройки сброшены.",
     "Calibration canceled. Nothing was changed.":
-        "Калибровка отменена, ничего не изменилось.",
+        "Калибровка отменена. Изменений нет.",
     "The stick did not reach every side yet. Keep turning it around its edge.":
-        "Палка еще не дошла до каждой стороны, продолжайте поворачивать ее по краю.",
+        "Проведите стиком по всему краю.",
     "The C stick did not reach every side yet. Keep turning it around its edge.":
-        "Ствол С еще не дошел до каждой стороны. Продолжайте поворачивать его по краю.",
+        "Проведите стиком C по всему краю.",
     "Calibrated. GameCube games now get this controller's full range, and Wii games do while a GameCube adapter or USB controller is in use.":
-        "Игры GameCube теперь получают полный спектр этого контроллера, а игры Wii делают это, когда используется адаптер GameCube или контроллер USB.",
+        "Готово. Весь диапазон доступен в играх GameCube, а с адаптером GameCube или USB-геймпадом и в играх Wii.",
     "Stick {1}, {2}   C stick {3}, {4}   L {5}   R {6}":
-        "Стук {1}, {2} C палочка {3}, {4} L {5} R {6}",
+        "Стик {1}, {2}   Стик C {3}, {4}   L {5}   R {6}",
     "not calibrated":
         "не настроено",
     "calibrated":
@@ -17447,11 +17447,11 @@ MORE["ru"] = {
     "Add a folder":
         "Добавить папку",
     "RiftWii always looks for games in wbfs and games. It also looks in these folders, and in the folders inside them. Press a folder to remove it.":
-        "RiftWii всегда ищет игры в wbfs и играх. Он также смотрит в этих папках, и в папках внутри них. Нажмите папку, чтобы удалить ее.",
+        "RiftWii всегда проверяет папки wbfs и games, а также папки из списка и их подпапки. Выберите папку, чтобы убрать её из списка.",
     "Stop looking for games in {1}? The games stay on the drive.":
         "Перестаньте искать игры в {1}? Игры остаются на диске.",
     "Removed. Its games leave Home when you leave Settings.":
-        "Его игры покидают Дом, когда вы покидаете Настройки.",
+        "Папка удалена. Игры исчезнут с главного экрана после выхода из настроек.",
     "There are already {1} folders. Remove one to add another.":
         "Уже добавлено папок: {1}. Уберите одну, чтобы добавить другую.",
     "Added. Its games show on Home when you leave Settings.":
@@ -17591,7 +17591,7 @@ MORE["ru"] = {
     "RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. Put the card in a computer and check it for errors.":
         "RiftWii не может сохранять новые файлы, поэтому настройки, выбор игр, обложки и журналы могут не сохраняться. Поместите карту в компьютер и проверьте ее на наличие ошибок.",
     "Manage emulated NAND":
-        "Управляйте эмулированной NAND",
+        "Управление NAND",
     "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.":
         "Управление копией NAND. Можно удалить каналы или копию настроек Wii, перенести сохранения и Mii между консолью и копией NAND.",
     "Copy save from Wii":
@@ -17609,7 +17609,7 @@ MORE["ru"] = {
     "{1}\nfrom {2}\nto {3}\nThe game, its save and its ticket are copied; the original stays. Keep the Wii turned on until copying finishes.":
         "{1} от {2} до {3} Игра, её сохранение и её билет копируются; оригинал остаётся. Держите Wii включенным до окончания копирования.",
     "Copied to {1}. Home shows it after the drives are read again.":
-        "Скопировано на {1}.Дом показывает это после того, как диски снова прочитаны.",
+        "Скопировано в {1}. На главном экране появится после повторного поиска.",
     "The title could not be copied. See session.log for details.":
         "Заголовок не удалось скопировать. Подробности см. в session.log.",
     "Checking the memory card in slot {1}...":
@@ -17789,7 +17789,7 @@ MORE["ru"] = {
     "No Miis":
         "Нет Mii",
     "Other side":
-        "Другая сторона",
+        "Сменить",
     "Puts this Mii in the Wii's own memory, or updates its copy there. Your other Miis stay.":
         "Помещает этот Mii в собственную память Wii, или обновляет там его копию.",
     "Puts this Mii in the emulated NAND, or updates its copy there. The Wii's own Miis are not changed.":
@@ -18147,7 +18147,7 @@ MORE["ru"] = {
     "Copy your controller layouts from Nintendont.":
         "Скопируйте макеты контроллеров от Nintendont.",
     "Adjust sticks that drift and triggers that don't reach all the way.":
-        "Настройте палки, которые дрейфуют, и триггеры, которые не достигают всего пути.",
+        "Устраните дрейф стиков и настройте полный ход курков.",
     "Let games and menus use USB controllers, keyboards and mice.":
         "Пусть игры и меню используют USB-контроллеры, клавиатуры и мыши.",
     "Use a PIN to lock or hide games by age rating.":
@@ -18223,7 +18223,7 @@ MORE["ru"] = {
     "Set up your controllers and their buttons.":
         "Настройте контроллеры и их кнопки.",
     "Choose what Home shows and how it looks.":
-        "Выберите, что показывает Дом и как он выглядит.",
+        "Настройте вид главного экрана и выберите игры для показа.",
     "Change the menu's look, language and sound.":
         "Измените внешний вид меню, язык и звук.",
     "Set up downloads, online play and updates.":
@@ -18235,19 +18235,19 @@ MORE["ru"] = {
     "Download homebrew apps.":
         "Скачать приложения Homebrew.",
     "Test USB controllers":
-        "Проверка USB-контроллеров",
+        "Проверка USB-ввода",
     "Calibrate GameCube pads":
-        "Калибровка геймпадов GameCube",
+        "Калибровка GameCube",
     "Auto-start last game":
-        "Автозапуск последней игры",
+        "Запуск прошлой игры",
     "Hide Home clock":
         "Скрыть часы",
     "Game page music":
-        "Музыка на странице игры",
+        "Музыка страницы игры",
     "USB drive issues":
         "Ошибки USB",
     "Update game names":
-        "Обновление названий игр",
+        "Обновить названия",
     "Test network":
         "Проверить сеть",
     "Check for updates":
