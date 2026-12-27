@@ -15063,17 +15063,14 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
 }
 
-// `warning` names a picked cheat whose code is cut short (CheckCodeBuilds);
-// empty when there is none. False: Cancel.
-static bool ConfirmIncompleteCheat(FrontendState& state, const std::string& warning)
+// `warning` names a picked cheat whose code is cut short; no text when there
+// is none. False: Cancel.
+static bool ConfirmIncompleteCheat(FrontendState& state, const riftwii::wii::CheatWarning& warning)
 {
 	state.cheat_warning_asked = true;
-	if (warning.empty()) return true;
-	const std::string asked = riftwii::wii::IncompleteCheatKey(
-		riftwii::wii::GameCheatPath(state.game_id, state.model.game.cheat_source, false), warning);
-	if (asked == state.cheat_warning_accepted) return true;
-	if (ShowPopupSafeFirst(tr("Before you play"), warning, tr("Cancel"), tr("Continue")) != 1) return false;
-	state.cheat_warning_accepted = asked;
+	if (warning.text.empty() || warning.key() == state.cheat_warning_accepted) return true;
+	if (ShowPopupSafeFirst(tr("Before you play"), warning.text, tr("Cancel"), tr("Continue")) != 1) return false;
+	state.cheat_warning_accepted = warning.key();
 	return true;
 }
 
@@ -20671,10 +20668,10 @@ static int MenuHome(FrontendState& state)
 				// Mods where they cannot work: not even tried. In a popup: the
 				// remedy takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), problem, tr("OK"));
-			} else if (std::string codes_error, cheat_warning; !riftwii::wii::CheckCodeBuilds(state, codes_error, &cheat_warning)) {
+			} else if (std::string codes_error; !riftwii::wii::CheckCodeBuilds(state, codes_error)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
-			} else if (!ConfirmIncompleteCheat(state, cheat_warning)) {
+			} else if (!ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
 				// Keep the picks intact so the player can edit the named cheat.
 			} else if (!ConfirmGcCardOff(state)) {
 				// Cancel stays on the game's page.
