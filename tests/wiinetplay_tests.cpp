@@ -443,6 +443,9 @@ void test_find_draw_wait() {
     assert(riftwii::find_draw_wait(text, kClock) == kAt);
     put(kAt, wait(kAt, kBranch, kBranch + 4u)); /* the second read is something else */
     assert(riftwii::find_draw_wait(text, kClock) == 0u);
+    put(kAt, wait(kAt, kBranch, kBranch));
+    put_word(kBranch, call(kBranch, kClock + 8u) & ~1u); /* a branch to something else */
+    assert(riftwii::find_draw_wait(text, kClock) == 0u);
     put(kAt, wait(kAt, kClock, kClock));
     put(0x80100100u, wait(0x80100100u, kClock, kClock)); /* twice: not the code this knows */
     assert(riftwii::find_draw_wait(text, kClock) == 0u);

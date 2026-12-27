@@ -985,8 +985,9 @@ std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t o
         {0x4CC63182u, kExact},          // crclr cr1eq
         {0x48000001u, kCallOnly},       // bl print
     };
+    if (os_get_tick == 0) return 0;
     const std::uint32_t found = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
-    if (found == 0 || os_get_tick == 0) return 0;
+    if (found == 0) return 0;
     // Both reads go to the clock, directly or through a branch to it.
     for (const std::uint32_t at : {found, found + kDrawWaitSecondRead}) {
         std::uint32_t insn = 0, clock = 0;
