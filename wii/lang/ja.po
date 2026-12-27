@@ -6773,3 +6773,12 @@ msgstr "これらのcIOSスロットには最新のcIOS (d2x v11 beta3) が必�
 
 msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
 msgstr "このチートは一部がなく、ゲームが止まることがあります。オフにするか、別のものに変更してください：{1}"
+
+msgid "Search cheats"
+msgstr "チートを検索"
+
+msgid "1 cheat"
+msgstr "1件のチート"
+
+msgid "{1} cheats"
+msgstr "{1}件のチート"

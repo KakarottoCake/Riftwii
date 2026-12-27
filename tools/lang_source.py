@@ -18837,5 +18837,13 @@ MORE["ru"] = {
 }
 
 
+# The Cheats page's search.
+T['Search cheats'] = ('Buscar trucos', 'チートを検索', 'Buscar trapaças', 'Cerca trucchi')
+T['1 cheat'] = ('1 truco', '1件のチート', '1 trapaça', '1 trucco')
+T['{1} cheats'] = ('{1} trucos', '{1}件のチート', '{1} trapaças', '{1} trucchi')
+MORE["ko"].update({'Search cheats': '치트 검색', '1 cheat': '치트 1개', '{1} cheats': '치트 {1}개'})
+MORE["fr"].update({'Search cheats': 'Chercher un code', '1 cheat': '1 code', '{1} cheats': '{1} codes'})
+MORE["ru"].update({'Search cheats': 'Поиск чит-кодов', '1 cheat': '1 чит-код', '{1} cheats': 'Чит-кодов: {1}'})
+
 if __name__ == "__main__":
     main()

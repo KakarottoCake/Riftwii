@@ -115,6 +115,17 @@ bool replace_cheat_code_lines(std::string& text, const std::string& name,
                                const std::vector<std::string>& lines, std::string& error,
                                int revision = kAnyRevision);
 
+// The words of a cheat search: what the player typed, split at spaces.
+std::vector<std::string> cheat_search_words(const std::string& typed);
+
+// Whether every word is somewhere in the cheat's name, ASCII case ignored
+// (other bytes must be the same). No words match every name.
+bool cheat_name_matches(const std::string& name, const std::vector<std::string>& words);
+
+// The characters of the search keyboard that still find a cheat when typed
+// after `typed`: lower case letters, digits, - ' . and the space.
+std::string cheat_search_next(const std::vector<Cheat>& cheats, const std::string& typed);
+
 // The GCT of the cheats named in `enabled` (cheats that need values are
 // skipped). count is how many went in. If requested, incomplete names
 // the first pick whose block extends past its end. This is advisory only.

@@ -6773,3 +6773,12 @@ msgstr "Ces slots cIOS ont besoin du dernier cIOS (d2x v11 beta3) : {1}. Un cIOS
 
 msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
 msgstr "Ce code semble incomplet et risque de bloquer le jeu. Désactivez-le ou remplacez-le : {1}"
+
+msgid "Search cheats"
+msgstr "Chercher un code"
+
+msgid "1 cheat"
+msgstr "1 code"
+
+msgid "{1} cheats"
+msgstr "{1} codes"
