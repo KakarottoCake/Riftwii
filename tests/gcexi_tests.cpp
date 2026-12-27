@@ -689,7 +689,7 @@ void test_program_that_cannot_mount_a_card() {
 
     Sdk complete(modern_shape());
     EXPECT_TRUE(!cannot_mount(complete.find()));
-    // A game with one function the finder missed keeps its warning.
+    // A game with one of these missed keeps its warning.
     for (const unsigned index : {GC_EXI_DMA, GC_EXI_SELECT, GC_EXI_DESELECT, GC_EXI_UNLOCK, GC_EXI_PROBE,
                                  GC_EXI_PROBE_EX, GC_EXI_ATTACH}) {
         Sdk game(modern_shape());
@@ -697,6 +697,14 @@ void test_program_that_cannot_mount_a_card() {
         const auto found = game.find();
         EXPECT_EQ(found.resolving_tables, 0u);
         EXPECT_TRUE(!cannot_mount(found));
+    }
+
+    // The known limit: without one of these three the others aren't found
+    // either, so such a game looks like the menu.
+    for (const unsigned index : {GC_EXI_IMM, GC_EXI_LOCK, GC_EXI_GET_ID}) {
+        Sdk game(modern_shape());
+        drop(game, index);
+        EXPECT_TRUE(cannot_mount(game.find()));
     }
 
     // The table the log names placed more functions, but none of those; the

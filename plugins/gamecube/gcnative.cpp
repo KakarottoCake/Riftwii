@@ -5031,7 +5031,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // GameCube card: it reports "no card". The first line says why, so a
             // problem report shows the cause.
             if (menu_without_card)
-                logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card in slot A\n");
+                logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card\n");
             switch (decision.verdict) {
             case GcExiVerdict::Hook:
                 if (test_card_off) {

@@ -79,9 +79,10 @@ struct GcExiDecision {
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text);
 
 // Whether the finder saw none of the functions a memory card is mounted with
-// in any table. A game whose card it failed on can look the same, so this
-// alone doesn't tell the two apart: the loader asks it only about a bonus
-// disc's menu, whose games get their card when they start.
+// in any table. A game whose card it failed on can look the same: those four
+// are found through EXIImm, EXILock and EXIGetID, so missing one of the three
+// loses them all. This alone doesn't tell the two apart, and the loader asks
+// it only about a bonus disc's menu, whose games get their card when they start.
 bool gc_exi_cannot_mount_card(const GcExiFunctions& found);
 
 }  // namespace riftwii
