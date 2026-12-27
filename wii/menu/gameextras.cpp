@@ -610,6 +610,13 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error, std::string
     return PrepareCodeBuilds(state.model, state.game_id, cheats, launch, error);
 }
 
+std::string IncompleteCheatWarning(const FrontendState& state) {
+    std::size_t count = 0;
+    std::string warning;
+    CheatGct(state, count, false, &warning);
+    return warning;
+}
+
 bool UsbClassicOnDefault(const FrontendState& state) {
     // A channel on the Wii's own NAND or a WFS drive is handed to the
     // system's loader, with none of RiftWii's pad code: not promised there

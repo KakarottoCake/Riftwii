@@ -94,7 +94,7 @@ struct FrontendState {
     bool warning_shown = false;
     // The incomplete-cheat warning the player chose to go on with: when
     // another note asks for Start again, this one isn't asked twice. Cleared
-    // when a game is picked.
+    // when a game is picked and when its Cheats page was open.
     std::string cheat_warning_accepted;
     // launch_warning is the plain "RVZ is experimental" note, which the
     // player may turn off (Don't show again). The menu offers the button only

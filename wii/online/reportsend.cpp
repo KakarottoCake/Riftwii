@@ -751,9 +751,19 @@ void ImportNetplayWaits() {
             if (stats.failed_reads)
                 logf("Wii netplay: %u of that game's disc reads failed on this console.\n",
                      static_cast<unsigned>(stats.failed_reads));
-            if (stats.reason == WNET_END_DISC && stats.own_words[0])
-                logf("Wii netplay: the watcher needed %u completions. It started %u, completed %u and released %u.\n",
-                     stats.own_words[0], stats.own_words[2], stats.own_words[1], stats.own_words[3]);
+            // An older build's record has nothing here. The game's own count of
+            // started reads takes in the ones that ended on this console only;
+            // the shared counts leave those out (wnet_note_extra_read).
+            if (stats.reason == WNET_END_DISC && stats.other_words[0]) {
+                if (stats.own_words[0])
+                    logf("Wii netplay: this console waited for %u shared disc reads to end.\n",
+                         static_cast<unsigned>(stats.own_words[0]));
+                else
+                    logf("Wii netplay: this console waited for the disc reads it had begun itself.\n");
+                logf("Wii netplay: of the reads every console shares, %u had ended here and %u were given to the game. "
+                     "The game had begun %u in all.\n", static_cast<unsigned>(stats.own_words[1]),
+                     static_cast<unsigned>(stats.own_words[3]), static_cast<unsigned>(stats.own_words[2]));
+            }
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",

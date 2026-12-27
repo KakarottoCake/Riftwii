@@ -875,6 +875,7 @@ static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c
             st->stats.own_words[1] = st->local_reads_completed & WNET_READS_MASK;
             st->stats.own_words[2] = st->reads_started;
             st->stats.own_words[3] = st->reads_released;
+            st->stats.other_words[0] = 1u; /* these are filled in: a count can be 0 */
             break;
         }
         if (!st->in_wnet) continue;

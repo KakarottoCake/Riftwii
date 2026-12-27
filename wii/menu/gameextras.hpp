@@ -45,6 +45,9 @@ void PrepareGcPadSettings();
 // run; `error` says why not, for the game page. Needs the card mounted.
 // A possible overrun in a cheat is a warning the player can accept.
 bool CheckCodeBuilds(const FrontendState& state, std::string& error, std::string* warning = nullptr);
+// The same warning alone, for a WiiWare or Virtual Console game, which has no
+// code builds; empty when there is none. Needs the card mounted.
+std::string IncompleteCheatWarning(const FrontendState& state);
 // "Controllers act as" on Default (where no pack asks for a form): whether USB
 // controllers play as Classic Controllers in this game (a USB pad RiftWii
 // can use plugged in, HidPadsConnected: a layout on the card alone isn't

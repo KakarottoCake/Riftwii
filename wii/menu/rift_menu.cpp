@@ -20545,7 +20545,11 @@ static int MenuHome(FrontendState& state)
 				const unsigned matchChangesBefore = g_tileMatchChanges;
 				const std::string nameBefore = state.profile_name;
 				if (tile == GameTile::Mods) MenuMods(state, scanStatus);
-				else if (tile == GameTile::Cheats) MenuCheats(state);
+				else if (tile == GameTile::Cheats) {
+					MenuCheats(state);
+					// Another file or pick is another question.
+					state.cheat_warning_accepted.clear();
+				}
 				else MenuGameSettings(state, askedCover);
 				transition::Hold(transition::Kind::SlideBack);
 				mainWindow->Append(&w);
@@ -20620,6 +20624,10 @@ static int MenuHome(FrontendState& state)
 					if ((!copies.wii && !copies.emu) || (nand_source == "real" && !copies.wii) ||
 					    (emulated && !copies.emu)) {
 						say(ChannelBootNote(state));
+					} else if (nand_source != "real" &&
+						   !ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
+						// Cancel stays on the page. Started by the Wii itself ("real"),
+						// the game gets no cheats.
 					} else if (emulated && !PrepareWadInMenu(channel)) {
 						// The preparation popup explains the failure; stay on the page.
 					} else {
