@@ -17200,9 +17200,45 @@ static void MenuCheats(FrontendState& state)
 	};
 	std::vector<FlowRow> rows;
 	std::vector<Ref> refs;
+	// The words searched for; empty shows the whole page.
+	std::string search;
+	const auto addCheat = [&](std::size_t i) {
+		const riftwii::Cheat& c = file.cheats[i];
+		FlowRow row;
+		row.kind = FlowRow::Kind::Toggle;
+		row.label = FlatCapped(c.name, 48);
+		if (c.needs_values) {
+			// Its X's are filled in here (a tester: "Edit first" meant
+			// a computer).
+			row.kind = FlowRow::Kind::Action;
+			row.value = tr("Set values");
+		} else {
+			row.on = game.cheat_names.count(c.name) != 0;
+			row.value = row.on ? tr("On") : tr("Off");
+		}
+		rows.push_back(row);
+		refs.push_back({Act::Cheat, i});
+		if (c.has_template) {
+			// Values filled in here: they can be changed again.
+			rows.push_back(ActionRow(tr("Its values"), tr("Change")));
+			rows.back().indent = true;
+			refs.push_back({Act::Values, i});
+		}
+		rows.push_back(ActionRow(tr("Edit code")));
+		rows.back().indent = true;
+		refs.push_back({Act::Edit, i});
+	};
 	const auto build = [&]() {
 		rows.clear();
 		refs.clear();
+		if (loaded && !search.empty()) {
+			const auto words = riftwii::cheat_search_words(search);
+			for (std::size_t i = 0; i < file.cheats.size(); ++i)
+				if (riftwii::cheat_name_matches(file.cheats[i].name, words)) addCheat(i);
+			if (!rows.empty()) return;
+		}
+		// No search, or a changed file has nothing left for it.
+		search.clear();
 		rows.push_back(ToggleRow(tr("Use cheats"), game.cheats));
 		refs.push_back({Act::Use, 0});
 		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
@@ -17223,32 +17259,7 @@ static void MenuCheats(FrontendState& state)
 			}
 			return;
 		}
-		for (std::size_t i = 0; i < file.cheats.size(); ++i) {
-			const riftwii::Cheat& c = file.cheats[i];
-			FlowRow row;
-			row.kind = FlowRow::Kind::Toggle;
-			row.label = FlatCapped(c.name, 48);
-			if (c.needs_values) {
-				// Its X's are filled in here (a tester: "Edit first" meant
-				// a computer).
-				row.kind = FlowRow::Kind::Action;
-				row.value = tr("Set values");
-			} else {
-				row.on = game.cheat_names.count(c.name) != 0;
-				row.value = row.on ? tr("On") : tr("Off");
-			}
-			rows.push_back(row);
-			refs.push_back({Act::Cheat, i});
-			if (c.has_template) {
-				// Values filled in here: they can be changed again.
-				rows.push_back(ActionRow(tr("Its values"), tr("Change")));
-				rows.back().indent = true;
-				refs.push_back({Act::Values, i});
-			}
-			rows.push_back(ActionRow(tr("Edit code")));
-			rows.back().indent = true;
-			refs.push_back({Act::Edit, i});
-		}
+		for (std::size_t i = 0; i < file.cheats.size(); ++i) addCheat(i);
 	};
 	// Picks of cheats the file no longer has are dropped, so the game page
 	// counts only what will be applied.
@@ -17297,6 +17308,11 @@ static void MenuCheats(FrontendState& state)
 	GuiText gameTxt(gameName.c_str(), 16, skin::kInkDim);
 	gameTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	gameTxt.SetPosition(-40, 40);
+	// Search the cheats: at the band's right, as in Settings; 1 (Classic Y,
+	// GameCube Y) too. The margin of 2 is 1 pixel at half size.
+	constexpr int kSearchX = 562, kSearchY = 27;
+	SkinButton searchBtn(skin::roundBtn, skin::roundBtnOver, 2, kSearchX, kSearchY, nullptr,
+		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f);
 	// Whenever the codes came from GameHacking.org (the note beside the file,
 	// kept by DownloadCheats): a small line at a fixed place just under the note
 	// card, left with the note's text, above the prompts. The list
@@ -17305,6 +17321,7 @@ static void MenuCheats(FrontendState& state)
 	Place(sourceTxt, NoteCard::kTextX, NoteCard::kY + NoteCard::kH);
 	NoteCard noteCard;
 	GuiFlowList list(40, 84, 560, 5);
+	list.SetSideKeys(true);  // Y searches, so a GameCube controller steps back with L
 	list.SetRows(&rows);
 	list.Select(0);
 	RollingText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
@@ -17325,9 +17342,34 @@ static void MenuCheats(FrontendState& state)
 	HideButton(backBtn);
 	GuiPrompts prompts;
 	prompts.Add("B", tr("Back"));
+	const int searchPrompt = prompts.Add("1", tr("Search"));
 	prompts.Add("A", tr("Select"));
 
+	// The title, the game's name and the search button share the band. The
+	// button is there only with a cheat file; the name stops short of it, and
+	// of a long search's words in the title.
+	const auto fitted = [](const std::string& text, int width, int size) {
+		const std::vector<std::string> lines = ChunksFitting(text, width, size, 1);
+		return lines.empty() ? std::string() : lines.front();
+	};
+	bool headerLoaded = false;
+	std::string headerSearch;
+	const auto showHeader = [&]() {
+		headerLoaded = loaded;
+		headerSearch = search;
+		const std::string title = search.empty() ? std::string(tr("Cheats"))
+			: fitted(tr("Search: {1}", {search}), 270, 30);
+		titleTxt.SetText(title.c_str());
+		const int nameRight = loaded ? kSearchX - 10 : 600;
+		gameTxt.SetText(fitted(gameName, nameRight - (78 + titleTxt.GetTextWidth() + 16), 16).c_str());
+		gameTxt.SetPosition(nameRight - 640, 40);
+		searchBtn.button.SetVisible(loaded);
+		searchBtn.button.SetPosition(loaded ? kSearchX - 1 : -4000, kSearchY - 1);
+		prompts.SetShown(searchPrompt, loaded);
+	};
+
 	HaltGui();
+	showHeader();
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&titleBand);
 	w.Append(&pageIcon);
@@ -17338,6 +17380,7 @@ static void MenuCheats(FrontendState& state)
 	w.Append(&list);
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
+	w.Append(&searchBtn.button);
 	w.Append(&prompts);
 	mainWindow->Append(&w);
 
@@ -17345,6 +17388,8 @@ static void MenuCheats(FrontendState& state)
 	// Fetching blocks for a few seconds: the message is drawn first.
 	const auto fetch = [&]() {
 		BusyScope busy;
+		// The waiting ring turns where the search button is.
+		searchBtn.button.SetVisible(false);
 		std::string text = tr("Downloading cheats...");
 		say(text);
 		ResumeGui();
@@ -17365,9 +17410,12 @@ static void MenuCheats(FrontendState& state)
 			: savedMain == game.cheat_picks.end() ? none : savedMain->second;
 		const bool ok = riftwii::wii::DownloadCheats(state.game_id, error, mainPicks, &source);
 		HaltGui();
+		// A press made while waiting must not open the keyboard now.
+		searchBtn.button.ResetState();
 		showSource();
+		if (ok) load();
+		showHeader();
 		if (ok) {
-			load();
 			if (game.cheat_source != main) {
 				say(tr("Downloaded cheats to {1}. Your chosen file stays selected.", {main}));
 				build();
@@ -17408,12 +17456,85 @@ static void MenuCheats(FrontendState& state)
 	ResumeGui();
 
 	int shownRow = -1;
+	// Where `act`'s row of the cheat called `name` is after the rows were
+	// built again, else the cheat's first row, else the top.
+	const auto cheatRow = [&](const std::string& name, Act act) {
+		int first = -1;
+		for (std::size_t i = 0; i < refs.size(); ++i) {
+			const Ref& ref = refs[i];
+			const bool ofCheat = ref.act == Act::Cheat || ref.act == Act::Values || ref.act == Act::Edit;
+			if (!ofCheat || file.cheats[ref.cheat].name != name) continue;
+			if (ref.act == act) return static_cast<int>(i);
+			if (first < 0) first = static_cast<int>(i);
+		}
+		return std::max(first, 0);
+	};
+	// The whole page again, on the cheat the search was left on.
+	const auto showAll = [&]() {
+		const int at = list.Selected();
+		std::string name;
+		Act act = Act::None;
+		if (at >= 0 && static_cast<std::size_t>(at) < refs.size()) {
+			const Ref& ref = refs[static_cast<std::size_t>(at)];
+			act = ref.act;
+			name = file.cheats[ref.cheat].name;
+		}
+		search.clear();
+		build();
+		list.Refresh();
+		list.Select(cheatRow(name, act));
+		shownRow = -1;
+	};
+	// Asks for the words, counting the matches as they are typed; the rows
+	// change only on OK. An empty search shows everything again.
+	const auto askSearch = [&]() {
+		constexpr std::size_t kNamesShown = 6;
+		const auto typed = [&](const std::string& text, std::string& matches, std::string& next) {
+			next = riftwii::cheat_search_next(file.cheats, text);
+			matches.clear();
+			if (TrimSearch(text).empty()) return std::string();
+			const auto words = riftwii::cheat_search_words(text);
+			std::size_t count = 0;
+			for (const riftwii::Cheat& c : file.cheats) {
+				if (!riftwii::cheat_name_matches(c.name, words)) continue;
+				if (count < kNamesShown) matches += (count ? ", " : "") + FlatCapped(c.name, 24);
+				++count;
+			}
+			if (count > kNamesShown) matches += ", ...";
+			return count == 1 ? std::string(tr("1 cheat"))
+					  : std::string(tr("{1} cheats", {std::to_string(count)}));
+		};
+		std::string text = search;
+		const bool confirmed = AskSearch(text, typed, tr("Search cheats"));
+		// Presses the keyboard took must not land on the page.
+		list.GetClicked();
+		list.GetClickedBack();
+		backBtn.button.ResetState();
+		searchBtn.button.ResetState();
+		shownRow = -1;
+		if (!confirmed) return;
+		const std::string words = TrimSearch(text);
+		if (words.empty()) {
+			if (!search.empty()) showAll();
+			return;
+		}
+		search = words;
+		build();
+		list.Refresh();
+		list.Select(0);
+	};
 	bool done = false;
 	while (!done)
 	{
 		usleep(10000);
 		HaltGui();
-		ClearStaleButtons({&backBtn.button});
+		ClearStaleButtons({&backBtn.button, &searchBtn.button});
+		if (loaded != headerLoaded || search != headerSearch) showHeader();
+		// Its hotkeys fire even while it is off the screen.
+		if (searchBtn.Clicked(loaded)) {
+			searchBtn.button.ResetState();
+			if (loaded) askSearch();
+		}
 
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < refs.size()) {
@@ -17499,8 +17620,8 @@ static void MenuCheats(FrontendState& state)
 					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
 					build();
 					list.Refresh();
-					list.Select(acted);
-					shownRow = acted;
+					shownRow = cheatRow(c.name, ref.act);
+					list.Select(shownRow);
 					say(tr("{1}: {2}. It is on.", {FlatCapped(c.name, 60), values}));
 				} else if (!error.empty()) {
 					say(tr("The values were not saved: {1}", {FlatCapped(error, 120)}));
@@ -17517,8 +17638,8 @@ static void MenuCheats(FrontendState& state)
 					load();
 					build();
 					list.Refresh();
-					list.Select(acted);
-					shownRow = acted;
+					shownRow = cheatRow(name, ref.act);
+					list.Select(shownRow);
 					// Said plainly: the page looks the same after a save.
 					say(tr("Saved the code of {1}.", {FlatCapped(name, 60)}));
 				}
@@ -17541,7 +17662,15 @@ static void MenuCheats(FrontendState& state)
 				shownRow = saved ? -1 : acted;  // why it was not saved stays up
 			}
 		}
-		if (backBtn.Clicked()) done = true;
+		if (backBtn.Clicked()) {
+			// Back leaves a search first, then the page.
+			if (search.empty()) {
+				done = true;
+			} else {
+				backBtn.button.ResetState();
+				showAll();
+			}
+		}
 		ResumeGui();
 	}
 

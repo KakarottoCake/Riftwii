@@ -6791,3 +6791,12 @@ msgstr "이 cIOS 슬롯에는 최신 cIOS(d2x v11 beta3)가 필요합니다: {1}
 
 msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
 msgstr "이 치트는 일부가 누락된 것 같아 게임이 멈출 수 있습니다. 끄거나 교체하세요: {1}"
+
+msgid "Search cheats"
+msgstr "치트 검색"
+
+msgid "1 cheat"
+msgstr "치트 1개"
+
+msgid "{1} cheats"
+msgstr "치트 {1}개"

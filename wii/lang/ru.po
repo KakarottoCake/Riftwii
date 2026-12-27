@@ -6791,3 +6791,12 @@ msgstr "Обновите cIOS до d2x v11 beta3 в слотах {1}. Стары
 
 msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
 msgstr "Этот чит-код, похоже, неполный, и игра может зависнуть. Отключите его или замените: {1}"
+
+msgid "Search cheats"
+msgstr "Поиск чит-кодов"
+
+msgid "1 cheat"
+msgstr "1 чит-код"
+
+msgid "{1} cheats"
+msgstr "Чит-кодов: {1}"
