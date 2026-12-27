@@ -182,6 +182,8 @@ void IdentifyDisc(FrontendState& state, void (*progress)(const char*)) {
 
 // Even an unsuccessful pick drops the last tile's choices and compiled mod.
 void ResetPickedGame(FrontendState& state) {
+    state.cheat_warning_accepted.clear();
+    state.cheat_warning_asked = false;
     state.profile_key.clear();
     state.profile_name.clear();
     state.has_compiled = false;
@@ -336,6 +338,7 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
         error = "no such channel";
         return false;
     }
+    if (!open_saved_channel(state.channels[index], error)) return false;
     const NandChannel& channel = state.channels[index];
     if (!channel.playable) {
         error = tr("This game's data was removed from the Wii, so it can't start.");

@@ -432,7 +432,12 @@ bool HttpPost(const std::string& url, const std::string& content_type, const std
     return true;
 }
 
-std::string TitlesPath(const std::string& lang) { return "sd:/riftwii/titles-" + lang + ".txt"; }
+std::string TitlesPath(const std::string& lang) {
+    // Russian menus request English names. Share that download with the
+    // English menu so switching languages never needs a second copy.
+    if (lang == "ru") return "sd:/riftwii/titles-en.txt";
+    return "sd:/riftwii/titles-" + lang + ".txt";
+}
 
 bool UpdateTitles(const std::string& lang, bool force, std::string& error) {
     const std::string path = TitlesPath(lang);

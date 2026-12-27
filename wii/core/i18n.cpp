@@ -22,7 +22,7 @@ Translations g_catalog;
 // lines once, as "msgids.zst", and each language's translated lines alone,
 // as "<lang>.str.zst", in the same order. Only the menu's language is
 // unpacked, and paired up again into .po text for parse_po.
-const char* const kBuiltIn[] = {"es", "ja", "pt", "it", "fr", "ko"};
+const char* const kBuiltIn[] = {"es", "ja", "pt", "it", "fr", "ko", "ru"};
 
 std::string UnpackItem(const std::string& name) {
     std::string text;

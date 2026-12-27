@@ -3,9 +3,11 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -1533,6 +1535,229 @@ void test_unified_samples() {
     assert(wnet_be16(&many[15 * 66 + 4]) == 208 && many[16 * 66] == 0xff);
 }
 
+void test_raw_wpad() {
+    rt_wnet_context context{};
+    rt_wnet_state state{};
+    context.total_players = 2;
+    context.kpad_read = 0x80400000;
+    constexpr uint32_t game = 0x80100000;
+    assert(!wnet_wpad_shared(&context, &state));
+    context.flags = RT_WNET_FLAG_ACTIVE;
+    assert(wnet_seat_map_init(&state.sync.map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_seed_startup_slot(&state.cur_slot, 2);
+
+    // As wnet_on_format does: the agreed seat decides, wherever its Remote is.
+    auto set_format = [&](int chan, unsigned format) {
+        assert(format < WNET_RAW_FORMATS);
+        const int32_t result = wnet_probe_seat(&state.cur_slot, context.total_players, chan, nullptr);
+        if (result == 0) wnet_note_format(&state, chan, format);
+        return result;
+    };
+
+    // A guest must get past the host's format request before the first KPADRead.
+    assert(wnet_wpad_shared(&context, &state) && wnet_game_call(&context, &state, game));
+    assert(!wnet_game_call(&context, &state, context.kpad_read + 0x100));
+    state.in_sampler = 1;
+    assert(!wnet_game_call(&context, &state, game));
+    state.in_sampler = 0;
+    assert(wnet_seat_to_phys(&state.sync.map, 0) == 0xff);
+    assert(set_format(0, 2) == 0);
+    assert(wnet_seat_to_phys(&state.sync.map, 1) == 0);
+    assert(set_format(1, 5) == 0);
+
+    uint8_t sample[55];
+    auto read = [&](int chan, unsigned bytes) {
+        std::memset(sample, 0xa5, sizeof(sample));
+        wnet_read_seat(&context, &state, chan, sample, chan >= 0 && chan < 4 ? state.raw_bytes[chan] : 0);
+        for (unsigned i = bytes; i < sizeof(sample); ++i) assert(sample[i] == 0xa5);
+    };
+    auto& host = state.cur_slot.seats[0];
+    host.hold = 0x0804;
+    host.acc_x = 16;
+    host.acc_z = -64;
+    read(0, 42);
+    assert(wnet_be16(sample) == 0x0804 && sample[40] == WNET_DEV_CORE && sample[41] == 0);
+    assert(static_cast<int16_t>(wnet_be16(sample + 2)) == -52);
+    assert(static_cast<int16_t>(wnet_be16(sample + 4)) == -208 && wnet_be16(sample + 6) == 104);
+
+    auto& guest = state.cur_slot.seats[1];
+    guest.dev_type = WNET_DEV_FREESTYLE;
+    guest.stick_x = -90;
+    guest.stick_y = 36;
+    read(1, 50);
+    assert(sample[40] == WNET_DEV_FREESTYLE && sample[41] == 0);
+    assert(wnet_be16(sample + 42) == 0 && wnet_be16(sample + 44) == 0 && wnet_be16(sample + 46) == 104);
+    // As the game counts a Nunchuk's stick: from 15, 56 more for a full push.
+    assert(static_cast<int8_t>(sample[48]) == -55 && sample[49] == 31);
+    guest.stick_x = 127;
+    guest.stick_y = -127;
+    read(1, 50);
+    assert(sample[48] == 71 && static_cast<int8_t>(sample[49]) == -71);
+    uint8_t unified[56];
+    wnet_unified_sample(unified, sizeof(unified), &guest);
+    assert(std::memcmp(sample, unified, 50) == 0 && unified[54] == 4);
+    for (unsigned i = 50; i < 54; ++i) assert(unified[i] == 0);
+    // Every push of a stick or trigger comes back as the game read it from
+    // the player's own report (KPAD: nothing up to `rest`, then `span`).
+    const auto game_reads = [](int raw, int rest, int span, int full) {
+        const int past = std::max(std::abs(raw) - rest, 0);
+        const int value = std::min((past * full + span / 2) / span, full);
+        return raw < 0 ? -value : value;
+    };
+    for (int push = -127; push <= 127; ++push) {
+        assert(std::abs(game_reads(wnet_raw_axis(push, 15, 57), 15, 56, 127) - push) <= 2);
+        assert(std::abs(game_reads(wnet_raw_axis(push, 60, 250), 60, 248, 127) - push) <= 1);
+    }
+    for (int pull = 0; pull <= 255; ++pull)
+        assert(std::abs(game_reads(wnet_raw_axis(pull, 30, 76), 30, 150, 255) - pull) <= 2);
+
+    // A changed device cannot enlarge the buffer the game already allocated.
+    host.dev_type = WNET_DEV_CLASSIC;
+    host.cl_hold = 0x4321;
+    host.stick_x = -127;
+    host.stick_y = 89;
+    host.rstick_x = 41;
+    host.rstick_y = -9;
+    host.l_trig = 128;
+    host.r_trig = 255;
+    read(0, 42);
+    assert(set_format(0, 5) == 0);
+    read(0, 50);
+    assert(set_format(0, 8) == 0);
+    read(0, 54);
+    assert(sample[40] == WNET_DEV_CLASSIC && sample[41] == 0 && wnet_be16(sample + 42) == 0x4321);
+    // Games count a Classic Controller's stick from 60 and take 308 for a
+    // full push, and its triggers from 30 to 180.
+    assert(static_cast<int16_t>(wnet_be16(sample + 44)) == -308 && wnet_be16(sample + 46) == 233);
+    assert(wnet_be16(sample + 48) == 140 && static_cast<int16_t>(wnet_be16(sample + 50)) == -77);
+    assert(sample[52] == 106 && sample[53] == 181);
+    wnet_unified_sample(unified, sizeof(unified), &host);
+    assert(std::memcmp(sample, unified, 54) == 0 && unified[54] == 7 && unified[55] == 0);
+    assert(set_format(0, 2) == 0);
+    read(0, 42);
+
+    // The camera's two dots, where the seat points; none when it doesn't.
+    auto dot = [&](unsigned index, unsigned x, unsigned y) {
+        const uint8_t* object = sample + 8 + 8 * index;
+        return wnet_be16(object) == x && wnet_be16(object + 2) == y && wnet_be16(object + 4) == 3 &&
+               object[6] == index && object[7] == 0;
+    };
+    auto no_dots = [&](unsigned from) {
+        for (unsigned i = 8 + 8 * from; i < 40; ++i) {
+            if (sample[i] != 0) return false;
+        }
+        return true;
+    };
+    assert(no_dots(0));
+    host.dpd_valid = 2;
+    read(0, 42);
+    assert(dot(0, 512 + 69, 384) && dot(1, 512 - 68, 384) && no_dots(2));
+    host.pos_x = 256;   // the right edge
+    host.pos_y = -256;  // the top
+    read(0, 42);
+    assert(dot(0, 128 + 69, 672) && dot(1, 128 - 68, 672));
+    host.pos_x = host.pos_y = 0;
+    host.tilt = 64;  // a quarter turn
+    read(0, 42);
+    assert(dot(0, 512, 384 + 69) && dot(1, 512, 384 - 68));
+    host.tilt = 0;
+    host.pos_x = 340;  // one dot past the camera's edge
+    read(0, 42);
+    assert(dot(0, 2 + 69, 384) && no_dots(1));
+    host.pos_x = 511;
+    read(0, 42);
+    assert(no_dots(0));
+    host.dpd_valid = 0;
+
+    guest.wpad_err = -2;
+    read(1, 50);
+    assert(sample[41] == 0xfe);
+    host.dev_type = WNET_DEV_NONE;
+    guest.wpad_err = -1;
+    for (int chan : {-1, 0, 1, 2, 4}) {
+        assert(set_format(chan, 8) == -1);
+        const unsigned bytes = chan == 1 ? 50 : 42;  // the format asked for above
+        read(chan, bytes);
+        assert(sample[40] == WNET_DEV_NONE && sample[41] == 0xff);
+        // Nothing stays held, whatever the seat or the buffer had.
+        for (unsigned i = 0; i < bytes; ++i) assert(sample[i] == 0 || i == 40 || i == 41);
+    }
+    state.stopped = 1;
+    assert(!wnet_wpad_shared(&context, &state));
+
+    // Sharing stopped: this console's Remote is still in the 54-byte format
+    // player 2's seat asked for, and the game's buffer for player 1 is 42.
+    static unsigned native_bytes;
+    const wnet_read_fn native = [](int32_t chan, uint8_t* status) {
+        for (unsigned i = 0; i < native_bytes; ++i) status[i] = static_cast<uint8_t>(0x10 + chan);
+    };
+    auto read_native = [&](int chan, unsigned bytes) {
+        std::memset(sample, 0xa5, sizeof(sample));
+        wnet_read_native(chan, sample, chan >= 0 && chan < 4 ? state.raw_bytes[chan] : 0, native);
+        for (unsigned i = 0; i < sizeof(sample); ++i) assert(sample[i] == (i < bytes ? 0x10 + chan : 0xa5));
+    };
+    native_bytes = 54;
+    wnet_note_format(&state, 0, 2);
+    read_native(0, 42);
+    wnet_note_format(&state, 0, 4);
+    read_native(0, 50);
+    wnet_note_format(&state, 0, 8);
+    read_native(0, 54);
+    native_bytes = 42;  // a shorter report leaves the rest as it was
+    read_native(0, 42);
+    // No format of the game's, or a later device's, whose size isn't known:
+    // WPADRead as it is.
+    native_bytes = 55;
+    wnet_note_format(&state, 0, 9);
+    read_native(0, 55);
+    read_native(3, 55);
+    // Player 2's seat, played by the Remote on channel 3, is set: channel 3
+    // has the shortest report from then on. The Remote of a channel in a later
+    // device's format isn't touched for another seat, and the channel stays
+    // the console's own, but the game can set that channel itself again.
+    assert(wnet_move_format(&state, 3));
+    read_native(3, 42);
+    assert(!wnet_move_format(&state, 0));
+    assert(state.raw_bytes[0] == WNET_RAW_UNKNOWN);
+    read_native(0, 55);
+    wnet_note_format(&state, 0, 4);
+    assert(wnet_move_format(&state, 0));
+    read_native(0, 50);
+    wnet_note_format(&state, 4, 2);
+    wnet_note_format(&state, -1, 2);
+    read_native(4, 55);
+}
+
+void test_busy_remote() {
+    // A Remote that is busy while its data format is set stands still with
+    // the extension it had. Shown a bare Remote instead, Mario Strikers
+    // Charged set the format again, which made it busy again, for good.
+    wnet_seat_input before{}, pose;
+    auto rest = [&](const wnet_seat_input* previous) {
+        std::memset(&pose, 0xa5, sizeof(pose));
+        wnet_rest_pose(&pose, previous);
+        wnet_seat_input expected{};
+        expected.dev_type = pose.dev_type;
+        expected.acc_y = -32;
+        assert(std::memcmp(&pose, &expected, sizeof(pose)) == 0);
+        return static_cast<int>(pose.dev_type);
+    };
+    assert(rest(nullptr) == WNET_DEV_CORE);
+    before.hold = 0x0800;
+    before.stick_x = 90;
+    for (int device : {static_cast<int>(WNET_DEV_CORE), static_cast<int>(WNET_DEV_FREESTYLE), static_cast<int>(WNET_DEV_CLASSIC)}) {
+        before.dev_type = static_cast<uint8_t>(device);
+        assert(rest(&before) == device);
+        const wnet_seat_input first = pose;
+        assert(rest(&first) == device);  // and for as long as it stays busy
+    }
+    // A Remote that was gone, or in a Wii Motion Plus mode, is a bare one.
+    for (int device : {static_cast<int>(WNET_DEV_NONE), 5, 7}) {
+        before.dev_type = static_cast<uint8_t>(device);
+        assert(rest(&before) == WNET_DEV_CORE);
+    }
+}
+
 void test_pointer_tilt() {
     static_assert(sizeof(wnet_seat_input) == 32);
     wnet_seat_map host_map{}, guest_map{}, watch_map{};
@@ -2060,6 +2285,23 @@ void test_finder_patterns() {
             msl_text[0], {0x802FFF00u, msl_sdata.data(), msl_sdata.size()}};
         assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0x802FFF00u);
         put_msl(0x514, 0x900DFF04u); /* the store's offset must match the load's */
+        assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
+
+        /* A game that starts in code of its own (Mario & Sonic at the
+         * Olympic Winter Games), with the start-up code past what is read
+         * from the entry: the seed is still found, and only the seed uses
+         * that base. Without r2 set beside r13 it isn't start-up code. */
+        put_msl(0x514, 0x900DFF00u);
+        put_msl(0x000, 0x4E800020u);
+        put_msl(0x004, 0x4E800020u);
+        put_msl(0x600, 0x3C408031u); /* lis r2, 0x8031 */
+        put_msl(0x604, 0x38420000u); /* addi r2, r2, 0 */
+        put_msl(0x608, 0x3DA08030u); /* lis r13, 0x8030 */
+        put_msl(0x60C, 0x39AD0000u); /* addi r13, r13, 0 */
+        const riftwii::WiinetGameSymbols own_start = riftwii::find_wiinet_game_symbols(msl_text, msl_all, base);
+        assert(own_start.rng_seed == 0x802FFF00u);
+        assert(own_start.small_data_base == 0u);
+        put_msl(0x600, 0x60000000u);
         assert(riftwii::find_wiinet_game_symbols(msl_text, msl_all, base).rng_seed == 0u);
     }
 
@@ -3054,6 +3296,8 @@ int main() {
     test_setup_timing();
     test_delay_vote();
     test_unified_samples();
+    test_raw_wpad();
+    test_busy_remote();
     test_motion_readings();
     test_full_packets();
     test_late_packet();

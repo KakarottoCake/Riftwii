@@ -1322,12 +1322,15 @@ KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t 
     return matches == 1 && found.address != 0 ? found : KpadConnect{};
 }
 
-std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+// The base set within `words` words from `start` (`lis r13,hi`, then `ori`
+// or `addi r13,r13,lo`), or 0.
+static std::uint32_t small_data_base_set_at(const std::vector<CodeRange>& sections, std::uint32_t start,
+                                            unsigned words) {
     std::uint32_t high = 0;
     bool have_high = false;
-    for (unsigned i = 0; i < 256; ++i) {
+    for (unsigned i = 0; i < words; ++i) {
         std::uint32_t insn = 0;
-        if (!word_at(sections, entry + i * 4, insn)) return 0;
+        if (!word_at(sections, start + i * 4, insn)) return 0;
         if (opcode(insn) == 15 && reg_d(insn) == 13 && reg_a(insn) == 0) {  // lis r13,hi
             high = (insn & 0xFFFFu) << 16;
             have_high = true;
@@ -1335,9 +1338,45 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
             return high | (insn & 0xFFFFu);
         } else if (have_high && opcode(insn) == 14 && reg_d(insn) == 13 && reg_a(insn) == 13) {  // addi r13,r13,lo
             return high + static_cast<std::uint32_t>(simm(insn));
+        } else if (writes_register(insn, 13)) {
+            have_high = false;  // r13 holds something else by now
         }
     }
     return 0;
+}
+
+// Whether the two words before `offset` load r2, the other small-data base
+// (`lis r2,hi`, then `ori` or `addi r2,r2,lo`).
+static bool loads_r2_before(const CodeRange& range, std::size_t offset) {
+    if (offset < 8) return false;
+    const std::uint32_t high = be32(range.bytes + offset - 8) >> 16;
+    const std::uint32_t low = be32(range.bytes + offset - 4) >> 16;
+    return high == 0x3C40u && (low == 0x6042u || low == 0x3842u);
+}
+
+std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+    return small_data_base_set_at(sections, entry, 256);
+}
+
+std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text) {
+    std::uint32_t only = 0;
+    bool start_up_code = false;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t offset = 0; offset + 8 <= r.size; offset += 4) {
+            if ((be32(r.bytes + offset) & 0xFFFF0000u) != 0x3DA00000u) continue;  // lis r13,hi
+            const std::uint32_t base =
+                small_data_base_set_at(text, r.address + static_cast<std::uint32_t>(offset), 2);
+            // Small data is part of the program, in MEM1, up to 32 KiB to
+            // either side of its base (a word at the last offset, 0x7FFF,
+            // ends there too): anything else isn't this code.
+            if (base < 0x80008000u || base > 0x81800000u - 0x7FFFu - 4u) continue;
+            if (only != 0 && only != base) return 0;
+            only = base;
+            start_up_code = start_up_code || loads_r2_before(r, offset);
+        }
+    }
+    return start_up_code ? only : 0;
 }
 
 constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)

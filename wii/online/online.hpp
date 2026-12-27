@@ -12,7 +12,7 @@
 #include "riftwii/http.hpp"
 
 // With "Download names and cheats" on, RiftWii downloads over HTTPS:
-//   - game names from GameTDB, in the menu's language, to
+//   - game names from GameTDB, in the menu's language (English for Russian), to
 //     sd:/riftwii/titles-<lang>.txt (checked at most once a week);
 //   - a game's cheats from the GeckoCodes archive (RiiConnect24), to
 //     sd:/riftwii/cheats/<ID>.txt, a text file anyone can edit.

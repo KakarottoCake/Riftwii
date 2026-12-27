@@ -496,6 +496,12 @@ constexpr PokeLimits kPokeLimits{kMem1Start, kLoaderStart - 4, kMem1End - 4};
 // off (install_cheats): on a Wii U, whose vWii has no card slots.
 bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb"); }
 
+// The code list in memory for the game, once install_cheats put it there
+// (none, 0 bytes, when it had no room), with gameconfig.txt's pokes in it.
+// plan_game_extras forgets the one of a launch that failed before.
+const std::uint8_t* g_installed_list = nullptr;
+std::size_t g_installed_list_bytes = 0;
+
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
 // and says why when that cannot be done. With the WiiRD debugger and no
@@ -755,6 +761,8 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         patch_word(p.address, p.value);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
+    g_installed_list = reinterpret_cast<const std::uint8_t*>(list);
+    g_installed_list_bytes = gct.size();
     plan_codes_left_out(list, gct.size());
     return true;
 }
@@ -2052,6 +2060,8 @@ bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::st
 // blob goes, and whether it can go in at all. `out.pad` holds what
 // prepare_gc_pads found. Says in boot.log what is off and why.
 void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras& out) {
+    g_installed_list = nullptr;
+    g_installed_list_bytes = 0;
     const std::vector<MemoryPatch> no_patches;
     const std::vector<MemoryPatch>& patches = ctx.memory_patches != nullptr ? *ctx.memory_patches : no_patches;
     const ResidentInstall* resident = ctx.resident;
@@ -2482,6 +2492,20 @@ void install_game_extras(GameExtras& extras) {
         if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
     }
     if (extras.wiinet.active) {
+        // A cheat's own hook over one of these two would take only that one
+        // out, and a report could then be longer than the format the game was
+        // told it has. The code ledger takes both out for codes that run
+        // before the game, but some only start with it (codes_run_first). A
+        // room's consoles have the same cheats, so they all leave the two out
+        // (CodeRabbit on #893).
+        WiinetHook& wiinet = extras.wiinet;
+        if (wiinet.wpad_read != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.wpad_read) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.wpad_set_format))) {
+            wiinet.wpad_read = wiinet.wpad_set_format = 0;
+            logf("Wii netplay: a cheat changes, or may change, how the game reads its Wii Remotes (WPADRead), so what "
+                 "the game reads that way isn't shared\n");
+        }
         std::string why;
         if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
     }

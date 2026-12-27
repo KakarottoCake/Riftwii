@@ -772,7 +772,7 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
 // `folder_roots`: the folders besides games and wbfs whose subfolders are
 // game folders (gc_catalog_hidden_by).
 void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out,
-                      const std::vector<std::string>& folder_roots, GcScanCounts& counts) {
+                      const std::vector<std::string>& folder_roots, GcScanCounts& counts, bool (*stop)()) {
     std::vector<GcCatalogImage> images;
     if (!try_reserve(images, found.size())) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
@@ -792,6 +792,7 @@ void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out
             for (const std::size_t member : {index, static_cast<std::size_t>(hidden_by[index])}) {
                 ImageGame& game = found[member];
                 if (!game.cached_gamecube) continue;
+                if (stop && stop()) return;  // nothing is listed: the look goes on later
                 --counts.from_cache;
                 ++counts.opened;
                 if (!refresh_cached_gamecube(game)) {
@@ -912,7 +913,7 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
     }
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
-    append_gc_images(found, out, walked, counts);
+    append_gc_images(found, out, walked, counts, stop);
 }
 
 void finish_gc_scan(ImageDevice device, std::vector<ImageGame>& games, GcScanCounts counts, u64 started,
@@ -956,7 +957,7 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     return true;
 }
 
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card) {
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card, bool (*stop)()) {
     forget_sd_layout();
     const u64 started = gettime();
     // The folders through the SD scan's view of the card when it is the
@@ -979,8 +980,8 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolum
         card = nullptr;
     }
     GcScanCounts counts;
-    scan_gc_images("sd", out, ciso, counts, nullptr, card);
-    finish_gc_scan(ImageDevice::Sd, out, counts, started);
+    scan_gc_images("sd", out, ciso, counts, stop, card);
+    if (!stop || !stop()) finish_gc_scan(ImageDevice::Sd, out, counts, started, stop);
 }
 
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)()) {

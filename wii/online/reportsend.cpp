@@ -755,8 +755,21 @@ void ImportNetplayWaits() {
                          "the Wii's own memory.\n", static_cast<unsigned>(stats.extra_frame));
             }
             if (stats.failed_reads)
-                logf("Wii netplay: %u of that game's disc reads failed on this console, and the game asked again.\n",
+                logf("Wii netplay: %u of that game's disc reads failed on this console.\n",
                      static_cast<unsigned>(stats.failed_reads));
+            // An older build's record has nothing here. The game's own count of
+            // started reads takes in the ones that ended on this console only;
+            // the shared counts leave those out (wnet_note_extra_read).
+            if (stats.reason == WNET_END_DISC && stats.other_words[0]) {
+                if (stats.own_words[0])
+                    logf("Wii netplay: this console waited until %u of the disc reads every console shares had ended.\n",
+                         static_cast<unsigned>(stats.own_words[0]));
+                else
+                    logf("Wii netplay: this console waited for the disc reads it had begun itself.\n");
+                logf("Wii netplay: of the reads every console shares, %u had ended here and %u were given to the game. "
+                     "The game had begun %u in all.\n", static_cast<unsigned>(stats.own_words[1]),
+                     static_cast<unsigned>(stats.own_words[3]), static_cast<unsigned>(stats.own_words[2]));
+            }
             if (stats.reason == WNET_END_OUT_OF_STEP)
                 logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
                      "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
@@ -766,7 +779,7 @@ void ImportNetplayWaits() {
                 logf("Wii netplay: last game stopped sharing because %s.\n",
                      stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
                      : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
-                     : stats.reason == WNET_END_DISC      ? "a disc read took this console more than 5 seconds"
+                     : stats.reason == WNET_END_DISC      ? "this console waited over 5 seconds for loading to catch up"
                                                           : "this console left the game");
             // An older build's record has nothing here.
             if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])

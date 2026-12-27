@@ -652,6 +652,11 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
     for (i = 0; i < 5; ++i) w[GC_TR_CRASH_R1 + i] = cold->crash_gpr[i];
     for (i = 0; i < 4; ++i) w[GC_TR_CRASH_CHAIN + i] = cold->crash_chain[i];
     w[GC_TR_CRASH_WORD] = cold->crash_word;
+    if (where == GC_TRACE_FATAL && ctx->beat_pc - GC_COUNTER_LINE < 32u) {
+        w[GC_TR_COUNTER_TAG] = GC_COUNTER_TAG;
+        w[GC_TR_COUNTER_START] = cold->counter_start[(ctx->beat_pc - GC_COUNTER_LINE) / 4u];
+        w[GC_TR_COUNTER_GUARD] = ctx->guard_addr;
+    }
 #if GC_NETPLAY
     if (where == GC_TRACE_BEAT && gc_play(ctx) && gc_play(ctx)->mismatch) {
         w[GC_TR_CRASH_WORD] = gc_play(ctx)->mismatch;

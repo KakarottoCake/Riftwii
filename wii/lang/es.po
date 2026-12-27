@@ -6830,3 +6830,6 @@ msgstr "Solo algunos de tus slots de cIOS tienen el cIOS más reciente (d2x v11 
 
 msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
 msgstr "Estos slots de cIOS necesitan el cIOS más reciente (d2x v11 beta3): {1}. Con un cIOS desactualizado cuesta más encontrar la causa de los errores. Sigue esta guía: {2}"
+
+msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
+msgstr "Este truco parece incompleto y puede bloquear el juego. Desactívalo o cámbialo: {1}"

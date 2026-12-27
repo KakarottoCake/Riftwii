@@ -6830,3 +6830,6 @@ msgstr "最新のcIOS (d2x v11 beta3) が入っているのは一部のスロッ
 
 msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
 msgstr "これらのcIOSスロットには最新のcIOS (d2x v11 beta3) が必要です: {1}。古いcIOSでは不具合の原因を調べにくくなります。手順はこのガイドを見てください: {2}"
+
+msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
+msgstr "このチートは一部がなく、ゲームが止まることがあります。オフにするか、別のものに変更してください：{1}"

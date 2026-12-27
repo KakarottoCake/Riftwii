@@ -14417,5 +14417,4577 @@ FR.update({
         "Ces slots cIOS ont besoin du dernier cIOS (d2x v11 beta3) : {1}. Un cIOS pas à jour complique la recherche de la cause des bugs. Suivez ce guide : {2}",
 })
 
+T["This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"] = (
+    "Este truco parece incompleto y puede bloquear el juego. Desactívalo o cámbialo: {1}",
+    "このチートは一部がなく、ゲームが止まることがあります。オフにするか、別のものに変更してください：{1}",
+    "Este código parece incompleto e pode travar o jogo. Desative-o ou substitua-o: {1}",
+    "Questo trucco sembra incompleto e può bloccare il gioco. Disattivalo o sostituiscilo: {1}",
+)
+KO["This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"] = "이 치트는 일부가 누락된 것 같아 게임이 멈출 수 있습니다. 끄거나 교체하세요: {1}"
+FR["This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"] = "Ce code semble incomplet et risque de bloquer le jeu. Désactivez-le ou remplacez-le : {1}"
+
+# Russian menu text.
+NAMES["ru"] = "Russian"
+MORE["ru"] = {
+    "Give guests this address: {1}":
+        "Сообщите гостям этот адрес: {1}",
+    "Watching only. All controller ports are off.":
+        "Только просмотр. Все порты отключены.",
+    "Watching only. All Wii Remotes are turned off.":
+        "Только просмотр. Все пульты Wii отключены.",
+    "You are player {1}. Use controller port 1. The other ports are off.":
+        "Вы игрок {1}. Подключите контроллер к порту 1. Остальные порты отключены.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.":
+        "Ваши номера: {1}. Подключите контроллеры к портам {2}. Остальные порты отключены.",
+    "Player numbers":
+        "Номера игроков",
+    "Player {1}":
+        "Игрок {1}",
+    "Assign":
+        "Назначить",
+    "Wii Remote + Classic Controller":
+        "Пульт Wii + классический контроллер",
+    "Player numbers need registered controllers. Pair them with SYNC first.":
+        "Чтобы назначить номера, сначала подключите контроллеры кнопкой SYNC.",
+    "Choose Assign, then press a controller button.":
+        "Выберите «Назначить» и нажмите любую кнопку контроллера.",
+    "Wii games use these numbers. The menu keeps its current numbers.":
+        "Эти номера действуют в играх Wii. В меню номера останутся прежними.",
+    "Pair this controller with SYNC first.":
+        "Сначала подключите контроллер кнопкой SYNC.",
+    "Press any button on the controller for Player {1}.":
+        "Нажмите любую кнопку на контроллере игрока {1}.",
+    "Y: view  Z: settings  L/R: pages":
+        "Y: вид  Z: настройки  L/R: страницы",
+    "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
+        "Файл игры GameCube изменён или не читается. Выберите «Настройки > Накопители > Повторить поиск игр».",
+    "Layout":
+        "Вид",
+    "Choose":
+        "Выбрать",
+    "All games":
+        "Все игры",
+    "Recently played":
+        "Недавние",
+    "No game on these drives was played from RiftWii yet. Press 1 for all games.":
+        "С этих накопителей ещё не запускали игры через RiftWii. Нажмите 1 для показа всех игр.",
+    "{1}/{2}":
+        "{1}/{2}",
+    "Played once, on {1}":
+        "Один запуск: {1}",
+    "Played {1} times, last on {2}":
+        "Запусков: {1}. Последний: {2}",
+    "1: view   2: settings   -/+: pages   B: A to Z":
+        "1: вид   2: настройки   -/+: страницы   B: по алфавиту",
+    "Page {1} of {2}":
+        "Страница {1} из {2}",
+    "{1}: no games in /wbfs or /games":
+        "{1}: в /wbfs и /games нет игр",
+    "SD: no card":
+        "SD: нет карты",
+    "No d2x cIOS in 249-251: games cannot boot yet":
+        "Нет d2x cIOS в слотах 249–251. Запуск игр пока недоступен.",
+    "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
+        "Игры не найдены (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
+    "No games found (usb:/wbfs, usb:/games)":
+        "Игры не найдены (usb:/wbfs, usb:/games)",
+    "No games found (sd:/wbfs, sd:/games)":
+        "Игры не найдены (sd:/wbfs, sd:/games)",
+    "No games found":
+        "Игры не найдены",
+    "Reading the SD card...":
+        "Чтение SD-карты...",
+    "Reading the USB drive... (a big drive takes a moment)":
+        "Чтение USB... Большой диск займёт время.",
+    "{1} opens once RiftWii has finished reading the drives.":
+        "Раздел «{1}» откроется после проверки накопителей.",
+    "{1} opens once RiftWii has finished reading the SD card.":
+        "Раздел «{1}» откроется после проверки SD-карты.",
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.":
+        "Настройки модов откроются после поиска. «Играть» проверит моды и пропустит остальные игры.",
+    "Checking for mods before play...":
+        "Проверка модов перед запуском...",
+    "RiftWii is still reading the drives.":
+        "RiftWii ещё читает накопители.",
+    "Go back to Home and open this again once your games are shown.":
+        "Вернитесь на главный экран. Когда появятся игры, откройте этот раздел снова.",
+    "Waiting for RiftWii to finish reading the drives...":
+        "В ожидании RiftWii, чтобы закончить чтение дисков.",
+    "Reading the disc...":
+        "Чтение диска...",
+    "scan failed":
+        "ошибка поиска",
+    "(the menu runs under IOS {1}; USB drives need a base-58 cIOS for that, or set the menu IOS back to 58)":
+        "(Мену работает под IOS {1}; USB-накопителям для этого нужна базовая 58 cIOS, или установите меню IOS обратно на 58)",
+    "(after the failed launch RiftWii came back under IOS {1}, which cannot read the drive here; start RiftWii again from the Homebrew Channel)":
+        "(После неудачного запуска RiftWii вернулся под IOS {1}, который не может прочитать диск здесь; запустите RiftWii снова с канала Homebrew)",
+    "No disc in the drive":
+        "В приводе нет диска",
+    "Disc drive":
+        "Дисковод",
+    "USB drive":
+        "USB-накопитель",
+    "SD card":
+        "SD-карта",
+    "Sun":
+        "Вс",
+    "Mon":
+        "Пн",
+    "Tue":
+        "Вт",
+    "Wed":
+        "Ср",
+    "Thu":
+        "Чт",
+    "Fri":
+        "Пт",
+    "Sat":
+        "Сб",
+    "{1}:{2} AM":
+        "{1}:{2} AM",
+    "{1}:{2} PM":
+        "{1}:{2} PM",
+    "{1} {2}/{3}":
+        "{1} {3}.{2}",
+    "MODS":
+        "МОДЫ",
+    "Back":
+        "Назад",
+    "Start":
+        "Старт",
+    "Saves":
+        "Сохранения",
+    "On the Wii":
+        "На Wii",
+    "SD, from Wii save":
+        "SD, копия с Wii",
+    "SD, fresh start":
+        "SD, новая игра",
+    "SD, emulated NAND":
+        "SD, эмуляция NAND",
+    "Kept by the pack":
+        "Задаёт набор модов",
+    "This pack keeps its own saves. Turn it off to choose here.":
+        "У этого набора свои сохранения. Чтобы выбрать другое место, отключите набор.",
+    "Saves go to the SD card, starting from the Wii's save.":
+        "Сохранения на SD-карте. Игра начнётся с копии сохранения Wii.",
+    "Saves go to the SD card, starting fresh.":
+        "Сохранения на SD-карте. Игра начнётся с нуля.",
+    "Saves go to {1}, shared with other loaders.":
+        "Сохранения в {1} доступны и другим загрузчикам.",
+    "{1} can't hold saves: use a short folder on the SD card or the USB drive.":
+        "Нельзя сохранить в {1}. Выберите короткий путь на SD-карте или USB-накопителе.",
+    "Saves stay on the Wii, as usual.":
+        "Сохранения остаются на Wii, как обычно.",
+    "Broken":
+        "Ошибка",
+    "On":
+        "Вкл.",
+    "Off":
+        "Выкл.",
+    "Mods":
+        "Моды",
+    "None":
+        "Нет",
+    "{1} switched on":
+        "Включено: {1}",
+    "On: {1}":
+        "Вкл.: {1}",
+    "No mods for this game.":
+        "Для этой игры нет модов.",
+    "1 mod pack for this game. Press A to turn it on.":
+        "Для игры есть один набор модов. Нажмите A, чтобы включить его.",
+    "{1} mod packs for this game. Press A to turn them on.":
+        "Наборов модов для игры: {1}. Нажмите A для включения.",
+    "No mods on the SD card":
+        "На SD-карте нет модов",
+    "No mods for this game":
+        "Для этой игры нет модов",
+    "1 XML file is for another game":
+        "1 XML-файл для другой игры",
+    "{1} XML files are for other games":
+        "XML-файлов для других игр: {1}",
+    "Package scan failed; go back and try again":
+        "Сканирование пакета не получилось, вернитесь и попробуйте снова",
+    "This XML cannot be read; the error is listed under it.":
+        "Этот XML не может быть прочитан; ошибка указана под ним.",
+    "This XML cannot be read; fix it on the card and come back.":
+        "Этот XML не может быть прочитан; зафиксируйте его на карте и вернитесь.",
+    "This pack cannot be turned on.":
+        "Этот набор нельзя включить.",
+    "Off. A turns it on.":
+        "Выкл. Нажмите A для включения.",
+    "Off. A turns it on and shows its setting.":
+        "Выключи, включи и покажи его настройки.",
+    "Off. A turns it on and shows its {1} settings.":
+        "Выключено. А включает и показывает его настройки {1}.",
+    "On. It applies as a whole.":
+        "Вкл. Применяется целиком.",
+    "On, but nothing chosen yet: pick its settings below.":
+        "Включено, но пока ничего не выбрано: выберите его настройки ниже.",
+    "On, {1} of {2} settings chosen.":
+        "Выбрано параметров: {1} из {2}.",
+    "No game is selected; go back and pick one.":
+        "Игра не выбирается; вернитесь и выберите одну.",
+    "Preparing the mods...":
+        "Подготовка модов...",
+    "Cheats":
+        "Чит-коды",
+    "Picture width":
+        "Ширина экрана",
+    "Deflicker":
+        "Фильтр мерцания",
+    "Black borders":
+        "Чёрные полосы",
+    "Region video fix":
+        "Видео для региона",
+    "Framebuffer":
+        "Буфер кадра",
+    "704 pixels":
+        "704 пикселя",
+    "720 pixels (full)":
+        "720 пикселей (вся ширина)",
+    "Game's own":
+        "Как в игре",
+    "Off (sharp)":
+        "Выкл. (чётко)",
+    "Low":
+        "Слабый",
+    "Medium":
+        "Средний",
+    "High":
+        "Сильный",
+    "Remove":
+        "Убрать",
+    "Keep":
+        "Оставить",
+    "Remove all (experimental)":
+        "Убрать все (тест)",
+    "Remove all":
+        "Убрать все",
+    "Default ({1})":
+        "По умолчанию ({1})",
+    "On, none picked":
+        "Вкл., ничего не выбрано",
+    "On, {1} picked":
+        "Вкл., выбрано: {1}",
+    "Remove stretches the picture over the bars at the sides. Remove all also stretches it over the bars at the top and bottom: experimental, some games show a broken picture or crash with it.":
+        "Удаление растягивает картинку над брусьями по бокам. Удаление всех также растягивает ее над брусьями вверху и внизу: экспериментально, некоторые игры показывают разбитую картину или сбой с ней.",
+    "Last time, this game left black borders on all sides.":
+        "В прошлый раз эта игра оставила черные границы со всех сторон.",
+    "Last time, this game left black borders at the sides.":
+        "В прошлый раз эта игра оставила черные границы по бокам.",
+    "Last time, this game left black borders at the top and bottom.":
+        "В прошлый раз эта игра оставила черные границы вверху и внизу.",
+    "Last time, this game filled the whole screen.":
+        "В прошлый раз эта игра заполнила весь экран.",
+    "Use cheats":
+        "Включить чит-коды",
+    "Get the latest cheats":
+        "Обновить чит-коды",
+    "Download cheats":
+        "Скачать чит-коды",
+    "Download":
+        "Скачать",
+    "Edit first":
+        "Сначала изменить",
+    "The cheats are in {1}. Edit it on a computer to add your own.":
+        "Читы находятся в {1}. Редактировать его на компьютере, чтобы добавить свой собственный.",
+    "Downloading cheats...":
+        "Загрузка чит-кодов...",
+    "{1} cheats. Turn on the ones you want.":
+        "Чит-кодов: {1}. Включите нужные.",
+    "Cheats from GameHacking.org":
+        "Чит-коды с GameHacking.org",
+    "{1} cheats from GameHacking.org, as the RiiConnect24 archive had none or could not be reached. Turn on the ones you want.":
+        "{1} читы от GameHacking.org, так как архив RiiConnect24 не имел или не мог быть достигнут. Включите те, которые вы хотите.",
+    "Could not download cheats: {1}":
+        "Не удалось скачать чит-коды: {1}",
+    "No cheats found online for this game.":
+        "Никаких читов в интернете для этой игры не найдено.",
+    "Cheats are only applied when this is On.":
+        "Читы применяются только тогда, когда это включено.",
+    "No game is selected.":
+        "Игра не выбрана.",
+    "No cheat file yet. Choose Download to get one.":
+        "Пока нет чит-файла. Выберите Download, чтобы получить его.",
+    "No cheat file at {1}":
+        "Нет файла чит-кодов в {1}",
+    "The cheat file has no cheats in it: {1}":
+        "В файле читов нет читов: {1}",
+    "The cheat file only has cheats for other versions of this game.":
+        "В файле читов есть читы только для других версий этой игры.",
+    "Settings":
+        "Настройки",
+    "Games":
+        "Игры",
+    "Menu":
+        "Меню",
+    "Games on the SD card":
+        "Игры на SD-карте",
+    "Look for them":
+        "Искать",
+    "Don't look":
+        "Не искать",
+    "Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work.":
+        "Не искать игры на SD-карте, включая GameCube. Подходит, если все игры Wii на USB. Моды, темы и сохранения на карте продолжат работать.",
+    "Online":
+        "Сеть",
+    "More":
+        "Ещё",
+    "Picture":
+        "Изображение",
+    "Other":
+        "Прочее",
+    "Language":
+        "Язык",
+    "Wii: {1}":
+        "Wii: {1}",
+    "Download missing covers":
+        "Недостающие обложки",
+    "Missing covers will be downloaded when you go back to Home.":
+        "Недостающие обложки будут скачаны, когда вы вернетесь домой.",
+    "Download all 3D covers":
+        "Скачать все 3D-обложки",
+    "Downloads a 3D cover for every game.":
+        "Скачивает 3D обложку для каждой игры.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "3D обложки для каждой игры будут скачаны, когда вы вернетесь домой.",
+    "Getting 3D covers: {1} of {2}":
+        "Загрузка 3D-обложек: {1} из {2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "3D обложки загружаются для каждой игры, для которой у GameTDB есть одна.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "Не удалось записать 3D-обложку. Проверьте свободное место на SD-карте.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "{1} 3D обложки загружены; {2} не получил ответа. Нажмите Скачайте все 3D обложки позже.",
+    "Update":
+        "Обновить",
+    "Menu IOS":
+        "IOS меню",
+    "Menu IOS: IOS 58 (no d2x cIOS found)":
+        "Меню IOS: IOS 58 (не найдено d2x cIOS)",
+    "Find network packs (RiiFS)":
+        "Поиск модов в сети (RiiFS)",
+    "Copy network packs again":
+        "Заново скачать сетевые моды",
+    "Resync":
+        "Синхронизировать",
+    "Look for games again":
+        "Повторить поиск игр",
+    "Rescan":
+        "Найти заново",
+    "Exit":
+        "Выход",
+    "Game names follow the language when they are downloaded.":
+        "В русском меню названия игр загружаются на английском языке.",
+    "Downloading game names...":
+        "Загрузка названий игр...",
+    "Game names updated.":
+        "Названия игр обновлены.",
+    "Could not download game names: {1}":
+        "Не удалось скачать названия игр: {1}",
+    "Cannot write sd:/riftwii/settings.txt":
+        "Невозможно написать sd:/riftwii/settings.txt",
+    "Cannot write sd:/riftwii/menu_ios.txt":
+        "Невозможно написать sd:/riftwii/menu_ios.txt",
+    "The menu runs under the Homebrew Channel's IOS (the default).":
+        "Меню работает под IOS канала Homebrew (по умолчанию).",
+    "The menu and every game run under cIOS {1}, so a cIOS with fakemote makes USB DS3/DS4 pads work as Wii Remotes. USB drives in the menu need a base-58 cIOS.":
+        "Меню и игры используют cIOS {1}. С fakemote геймпады DS3/DS4 по USB заменяют пульты Wii. Для работы USB-накопителей в меню нужна cIOS на базе IOS 58.",
+    "Takes effect the next time RiftWii starts.":
+        "Вступает в силу в следующий раз, когда начнется RiftWii.",
+    "Starting":
+        "Запуск",
+    "The game takes over the screen when it is ready.":
+        "Игра захватывает экран, когда он готов.",
+    "Opening the game...":
+        "Запуск игры...",
+    "Waiting for a cover download to finish...":
+        "В ожидании загрузки обложки, чтобы закончить...",
+    "Waiting for a box art download to finish...":
+        "В ожидании загрузки бокс-арта, чтобы закончить...",
+    "Stopping the theme download...":
+        "Остановить загрузку темы...",
+    "Waiting for the update check to finish...":
+        "В ожидании завершения проверки обновлений...",
+    "GameCube adapter":
+        "Адаптер GameCube",
+    "Test":
+        "Проверка",
+    "Welcome to RiftWii":
+        "Добро пожаловать в RiftWii",
+    "RiftWii starts your Wii games with Riivolution-format mods, from the disc, a USB drive or the SD card. Your game files are never changed. This short tour shows the basics.":
+        "RiftWii запускает игры Wii с модами формата Riivolution с диска, USB-накопителя или SD-карты. Файлы игр остаются без изменений. Вот как начать.",
+    "Your games":
+        "Ваши игры",
+    "Put games in the wbfs or games folder at the top of the SD card or the USB drive (WBFS, ISO or RVZ). A disc in the drive shows up too. Home lists games that have mods first: press 1, or the round button at the bottom left, to see all your games.":
+        "Поместите игры WBFS, ISO или RVZ в папку wbfs или games в корне SD-карты или USB-накопителя. Диск в приводе тоже появится на главном экране. Сначала видны игры с модами. Чтобы увидеть все игры, нажмите 1 или круглую кнопку слева внизу.",
+    "Buttons":
+        "Кнопки",
+    "Point with the Wii Remote and press A, or use the D-pad. -/+ turn Home pages; Classic and GameCube L/R do too (GameCube: full clicks). Hold L with the D-pad for GameCube letter jumps. On Home, GameCube Z opens Settings and B searches. B goes back on other screens; HOME (GameCube Start) opens the HOME Menu; on a Channels banner, GameCube Start plays the game instead.":
+        "Выберите пункт пультом Wii или крестовиной и нажмите A. Страницы: -/+ или L/R (на GameCube до упора). На GameCube L и крестовина листают по буквам, Z открывает настройки, B — поиск. В других меню B вернёт назад. HOME или Start откроет меню HOME. На баннере канала Start запустит игру.",
+    "You're all set":
+        "Всё готово",
+    "Next":
+        "Далее",
+    "Skip":
+        "Пропустить",
+    "Let's go":
+        "Начать",
+    "Tutorial":
+        "Обучение",
+    "Show":
+        "Показать",
+    "Credits and license":
+        "Авторы и лицензия",
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.":
+        "Notice.md в источнике и в каждом выпуске перечисляет каждую часть RiftWii с ее происхождением и лицензией.",
+    "View":
+        "Открыть",
+    "A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.":
+        "Игра GameCube идет в собственной папке, как usb:/games/<its ID>/game.iso.",
+    "Adapter: working":
+        "Адаптер работает",
+    "Adapter: working. For rumble, plug in its gray USB plug too.":
+        "Адаптер: работает. Для грохота подключите и серый USB-разъем.",
+    "Adapter: starting...":
+        "Запуск адаптера...",
+    "Adapter: another program is using it, waiting":
+        "Адаптер: другая программа использует его, ожидая",
+    "Adapter: it did not answer ({1}), trying again":
+        "Адаптер: он не отвечает ({1}), пробует снова",
+    "Adapter: not found. Plug in its black USB plug.":
+        "Адаптер: не найден. Подключите черный USB-разъем.",
+    "Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in.":
+        "Нажмите кнопки на контроллере в адаптере или на USB-накопителе, чтобы увидеть их здесь. В игре, которая поддерживает контроллер GameCube, они заполняют порты, в которые не подключен контроллер.",
+    "This IOS has no USB HID (IOS{1}). Choose IOS 58 or a d2x cIOS as the Menu IOS.":
+        "Этот IOS не имеет USB HID (IOS{1}). Выберите IOS 58 или d2x cIOS в качестве меню IOS.",
+    "Port {1}":
+        "Порт {1}",
+    "nothing plugged in":
+        "не подключено",
+    "Check":
+        "Проверить",
+    "Asking GitHub...":
+        "Запрос к GitHub...",
+    "RiftWii {1} is out: {2}":
+        "Вышла версия RiftWii {1}: {2}",
+    "RiftWii {1} is the newest version.":
+        "RiftWii {1} — самая новая версия.",
+    "Could not check: {1}":
+        "Ошибка проверки: {1}",
+    "Favourites":
+        "Избранное",
+    "Favourite":
+        "В избранное",
+    "No favourite is on these drives. Mark games on their page. Press 1 for all games.":
+        "На этих дисках нет фаворитов. Марк игры на их странице. Нажмите 1 для всех игр.",
+    "Could not save the settings to the SD card.":
+        "Не удалось записать настройки на SD-карту.",
+    "Video mode":
+        "Видеорежим",
+    "Game language":
+        "Язык игры",
+    "The console's":
+        "Как на консоли",
+    "Automatic":
+        "Авто",
+    "Japanese":
+        "Японский",
+    "English":
+        "Английский",
+    "German":
+        "Немецкий",
+    "French":
+        "Французский",
+    "Spanish":
+        "Испанский",
+    "Italian":
+        "Итальянский",
+    "Dutch":
+        "Нидерландский",
+    "Chinese (simplified)":
+        "Китайский (упр.)",
+    "Chinese (traditional)":
+        "Китайский (традиц.)",
+    "Korean":
+        "Корейский",
+    "The TV signal the game sends. PAL 50 Hz needs a TV that takes it, 480p a component cable.":
+        "Видеосигнал игры. Для PAL 50 Гц нужен совместимый телевизор, для 480p — компонентный кабель.",
+    "Online server":
+        "Сервер игры",
+    "Home tiles":
+        "Плитки главного экрана",
+    "Covers":
+        "Обложки",
+    "Names":
+        "Названия",
+    "Shelf":
+        "Полка",
+    "Carousel":
+        "Карусель",
+    "Plays with":
+        "Управление",
+    "3D covers":
+        "3D-обложки",
+    "Channels":
+        "Каналы",
+    "Channel corners":
+        "Углы каналов",
+    "Square corners":
+        "Прямые",
+    "Slightly round":
+        "Слегка скруглённые",
+    "Round corners":
+        "Скруглённые",
+    "Extra round":
+        "Очень круглые",
+    "Grid spacing":
+        "Интервал сетки",
+    "Roomy":
+        "Свободно",
+    "Widescreen menu":
+        "Широкое меню",
+    "Screen size":
+        "Размер экрана",
+    "Custom (no wfc_domain set)":
+        "Свой (нет wfc_domain)",
+    "Getting covers: {1} left":
+        "Осталось обложек: {1}",
+    "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
+        "Ошибка загрузки обложек ({1}). Повторите попытку в разделе «Настройки > Сеть > Недостающие обложки».",
+    "Cover":
+        "Обложка",
+    "Download again":
+        "Скачать снова",
+    "GameTDB cover":
+        "Обложка GameTDB",
+    "Choose cover":
+        "Выбрать обложку",
+    "Second cover":
+        "Вторая обложка",
+    "The mod's cover":
+        "Обложка мода",
+    "Third cover":
+        "Третья обложка",
+    "Fourth cover":
+        "Четвёртая обложка",
+    "First":
+        "Первая",
+    "Second":
+        "Вторая",
+    "GameTDB has only one cover for this game.":
+        "В GameTDB для этой игры есть только одна обложка.",
+    "Downloading the cover...":
+        "Загрузка обложки...",
+    "Cover downloaded.":
+        "Обложка загружена.",
+    "GameTDB has no cover for this game.":
+        "GameTDB не имеет прикрытия для этой игры.",
+    "Could not download the cover: {1}":
+        "Не удалось скачать обложку: {1}",
+    "Menu sounds":
+        "Звуки меню",
+    "Normal":
+        "Обычно",
+    "Quiet":
+        "Тихо",
+    "Quitting a game":
+        "При выходе из игры",
+    "Back to RiftWii":
+        "Вернуться в RiftWii",
+    "Menu music":
+        "Музыка в меню",
+    "In-game screenshots":
+        "Снимки экрана в игре",
+    "Launch music":
+        "Музыка при запуске",
+    "Keep playing":
+        "Продолжать",
+    "Fade out":
+        "Плавно выключить",
+    "The Channels view already plays a game's banner music on its banner screen.":
+        "Вид Channels уже воспроизводит баннерную музыку игры на экране баннера.",
+    "Disc art":
+        "Рисунок на диске",
+    "On a Wii U the GameCube adapter may only work in game from the lower back USB port.":
+        "На Wii U адаптер GameCube может работать только в игре с нижнего USB-порта.",
+    "This game needs nearly all of the Wii's memory, and this RVZ's {1} KiB blocks take about {2} KB of it in game: Newer Super Mario Bros. Wii crashed that way. If it crashes, convert the RVZ again in Dolphin with a block size of 32 KiB.":
+        "Для этой игры требуется почти вся память Wii, и блоки {1} KiB этого RVZ занимают около {2} KB его в игре: Newer Super Mario Bros. Wii разбился таким образом. Если он разбивается, снова преобразуйте RVZ в Dolphin с размером блока 32 KiB.",
+    "Packs on USB are experimental; if it fails, copy them to SD.":
+        "Пакеты на USB являются экспериментальными; если это не удается, скопируйте их на SD.",
+    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.":
+        "RVZ является экспериментальным для игр GameCube; если он не работает, используйте копию ISO.",
+    "Play at your own risk:":
+        "Играйте на свой риск:",
+    "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
+        "RiftWii запускает CTGP Revolution только без сети. Игра по сети и отправка записей заездов недоступны.",
+    "CTGP-R's channel (sd:/apps/ctgpr/boot.dol) is missing, so nothing was started. Put CTGP-R's apps/ctgpr folder on the SD card.":
+        "Канал CTGP-R не найден (sd:/apps/ctgpr/boot.dol). Скопируйте папку apps/ctgpr из CTGP-R на SD-карту.",
+    "CTGP-R's settings file (sd:/ctgpr/config.ini) could not be written, so nothing was started. Check that the SD card is not locked or full.":
+        "Файл настроек CTGP-R (sd:/ctgpr/config.ini) не мог быть написан, поэтому ничего не было начато. Проверьте, что SD-карта не заблокирована или не заполнена.",
+    "CTGP-R can't start Mario Kart Wii from the SD card, because CTGP-R uses the SD card for its own files. Put Mario Kart Wii on a USB drive, or use the disc.":
+        "CTGP-R не может запустить Mario Kart Wii с SD-карты, потому что CTGP-R использует SD-карту для собственных файлов. Поместите Mario Kart Wii на USB-накопитель или используйте диск.",
+    " (and {1} more)":
+        " (и ещё {1})",
+    "Code builds on the USB drive won't work. Move {1} to the SD card.":
+        "Сборки кодов не работают с USB. Перенесите {1} на SD-карту.",
+    "This won't work: code builds like Project+ have to be on the SD card, not the USB drive. Move {1} to the same spot on your SD card and try again. Your games can stay on USB.":
+        "Для таких сборок, как Project+, нужна SD-карта. Перенесите {1} в ту же папку на SD-карте и повторите попытку. Игры можно оставить на USB.",
+    "This SD card ({1} GB) is too big for code builds. Make an SD image.":
+        "Эта SD-карта ({1} GB) слишком велика для сборки кода.",
+    "This won't work: this SD card is bigger than 32 GB ({1} GB, SDXC), and Brawl only reads SD cards up to 32 GB, so the build's files never load. Pick \"Make an SD image...\" under the build on the Mods page: the game then reads a small card inside a file on this one. Or copy the build to a 32 GB or smaller card.":
+        "Это не сработает: эта SD-карта больше 32 ГБ ({1} GB, SDXC), а Brawl считывает только SD-карты до 32 ГБ, поэтому файлы сборки никогда не загружаются. Выберите «Сделать SD-изображение...» под сборкой на странице Моды: игра затем считывает небольшую карту внутри файла на этой. Или скопируйте сборку на 32 ГБ или меньшую карту.",
+    "Code builds need the game on USB or disc, not the SD card.":
+        "Для сборки кода нужна игра на USB или диске, а не на SD-карте.",
+    "This won't work: code builds like Project+ read the SD card while you play, so the game can't be on the SD card too. Put it on a USB drive, use the disc, or pick \"Make an SD image...\" under the build on the Mods page.":
+        "Это не сработает: код строит как Project+ читать SD-карту во время игры, так что игра не может быть на SD-карте тоже. Поместите его на USB-накопитель, используйте диск, или выберите «Сделать SD-изображение...» под сборкой на странице Моды.",
+    "Make an SD image...":
+        "Создать образ SD-карты...",
+    "{1} is on the USB drive: the game has to be there too.":
+        "{1} находится на USB-накопителе: игра тоже должна быть там.",
+    "This won't work: {1} is on the USB drive, and RiftWii reads the USB drive during a game only when the game is on it too. Put the game on the USB drive, or put {1} in the riftwii folder on your SD card.":
+        "Это не сработает: {1} находится на USB-накопителе, а RiftWii считывает USB-накопитель во время игры только тогда, когда игра на нем тоже. Поместите игру на USB-накопитель или поместите {1} в папку riftwii на SD-карте.",
+    "Updating RiftWii":
+        "Обновление RiftWii",
+    "RiftWii {1} is out. Installing it now; this takes a few minutes.":
+        "RiftWii {1} выключен. Установка сейчас; это занимает несколько минут.",
+    "Downloading RiftWii ({1} of {2} MB)":
+        "Скачать RiftWii ({1} из {2} MB)",
+    "Downloading RiftWii...":
+        "Загрузка RiftWii...",
+    "Downloading plugins ({1} of {2} MB)":
+        "Загрузка плагинов ({1} из {2} MB)",
+    "Downloading plugins...":
+        "Загрузка плагинов...",
+    "Checking the download...":
+        "Проверка файлов...",
+    "Writing to the SD card...":
+        "Запись на SD-карту...",
+    "Update failed":
+        "Ошибка обновления",
+    "RiftWii {1} could not be installed: {2}. This version keeps working; the new one is at {3}":
+        "RiftWii {1} установить не удалось: {2} Эта версия продолжает работать; новая находится на {3}",
+    "OK":
+        "OK",
+    "RiftWii updated":
+        "RiftWii обновлён",
+    "RiftWii {1} is installed ({2}). Restart RiftWii now to use it?":
+        "RiftWii {1} установлена ({2}). Перезапустить RiftWii сейчас, чтобы использовать его?",
+    "Later":
+        "Позже",
+    "RiftWii {1} is installed. Start RiftWii again to use it.":
+        "RiftWii {1} установлен. Начните использовать RiftWii снова.",
+    "Update available":
+        "Есть обновление",
+    "Not now":
+        "Не сейчас",
+    "Are you sure?":
+        "Продолжить?",
+    "No release is out yet. This is RiftWii {1}.":
+        "Пока нет выхода. Это RiftWii {1}.",
+    "SD card: {1}":
+        "SD-карта: {1}",
+    "USB drive: {1}":
+        "USB-накопитель: {1}",
+    "Drive problem":
+        "Ошибка накопителя",
+    "Wii U drive":
+        "Накопитель Wii U",
+    "USB: a Wii U drive (RiftWii leaves it alone)":
+        "USB: диск Wii U (RiftWii оставляет его в покое)",
+    "USB: Dragon Quest X's drive":
+        "USB: накопитель Dragon Quest X",
+    "Encrypted drive":
+        "Зашифрованный накопитель",
+    "USB: an encrypted drive, maybe Dragon Quest X's (left alone)":
+        "USB: зашифрованный диск, возможно, Dragon Quest X (слева)",
+    "The USB drive plugged in is encrypted: it may be Dragon Quest X's drive, or a Wii U's own drive. RiftWii can't read it without this Wii's WFS key (sd:/riftwii/wfskey.bin), so it leaves it alone. If it holds Dragon Quest X, keep it as it is: the game starts from the Wii's channels.":
+        "Встроенный USB-накопитель зашифрован: это может быть диск Dragon Quest X или собственный диск Wii U. RiftWii не может прочитать его без ключа WFS этого Wii (sd:/riftwii/wfskey.bin), поэтому он оставляет его в покое. Если он удерживает Dragon Quest X, держите его как есть: игра начинается с каналов Wii.",
+    "Games on that drive are not listed. Check the drive on a computer; details are in sd:/riftwii/session.log.":
+        "Игры на этом диске не перечислены. Проверьте диск на компьютере; подробности в sd:/riftwii/session.log.",
+    "SD card problems":
+        "Ошибка SD-карты",
+    "The SD card had trouble while the last game was saving. The details are in sd:/riftwii/cardlog.txt; please send that file to the RiftWii developers.":
+        "У SD-карты были проблемы, пока последняя игра была сохранена. Подробности в sd:/riftwii/cardlog.txt; пожалуйста, отправьте этот файл разработчикам RiftWii.",
+    "Before you play":
+        "Перед игрой",
+    "Press Start again to play.":
+        "Нажмите «Старт» ещё раз.",
+    "Game cIOS":
+        "cIOS игры",
+    "Add RiftWii to the Wii Menu?":
+        "Добавить RiftWii в меню Wii?",
+    "RiftWii can have a channel on the Wii Menu, so it starts without the Homebrew Channel. The channel only starts RiftWii from your SD card: RiftWii's updates keep working and the channel never needs reinstalling. The channel installer opens, then brings you back here. Settings can open it again later.":
+        "RiftWii может иметь канал в меню Wii, поэтому он начинается без канала Homebrew. Канал запускает RiftWii только с вашей SD-карты: обновления RiftWii продолжают работать и каналу никогда не нужна переустановка. Открывается установщик канала, затем возвращает вас сюда. Настройки могут открыть его снова позже.",
+    "Open installer":
+        "Открыть установщик",
+    "No thanks":
+        "Нет, спасибо",
+    "Installed":
+        "Установлено",
+    "Add":
+        "Добавить",
+    "Open the channel installer?":
+        "Открыть установщик канала?",
+    "Open":
+        "Открыть",
+    "Cancel":
+        "Отмена",
+    "and {1} more":
+        "и ещё {1}",
+    "No online play":
+        "Сетевая игра недоступна",
+    "Left to the pack":
+        "Решает набор модов",
+    "Nothing picked in this mod":
+        "В моде ничего не выбрано",
+    "{1} is switched on, but none of its options are picked, so it would change nothing. Turn it off and start the game?":
+        "{1} включен, но ни один из его вариантов не выбран, так что это ничего не изменит. Выключите его и начните игру?",
+    "The RiftWii channel":
+        "Канал RiftWii",
+    "Opening the installer for":
+        "Запуск установщика для",
+    "RiftWii starts again when it is done.":
+        "RiftWii снова запускается, когда это будет сделано.",
+    "Copy apps/riftwii_channel from the RiftWii zip to the SD card first":
+        "Сначала скопируйте apps/riftwii_channel из архива RiftWii на SD-карту",
+    "Dolphin checks real signatures, so the channel can only be installed on a Wii":
+        "Dolphin проверяет реальные подписи, поэтому канал можно установить только на Wii",
+    "Installing the channel needs a d2x cIOS in slot 249, 250 or 251":
+        "Установка канала требует d2x cIOS в слоте 249, 250 или 251",
+    "this start of RiftWii has no hardware access, which the installer needs. Start RiftWii from the Homebrew Channel or the RiftWii channel (version 9 or newer)":
+        "Этот старт RiftWii не имеет аппаратного доступа, который нужен установщику. Start RiftWii с канала Homebrew или канала RiftWii (версия 9 или новее)",
+    "(Log: sd:/riftwii/session.log)":
+        "(Журнал: sd:/riftwii/session.log)",
+    "RiftWii needs an SD card":
+        "Для RiftWii нужна SD-карта",
+    "USB mode is not supported yet":
+        "Режим USB пока не поддерживается",
+    "No SD card was found":
+        "SD-карта не найдена",
+    "RiftWii was started from a USB drive. It keeps its settings, logs and saves on the SD card, so for now it needs one to run. Copy the sd-card folder from the RiftWii zip to a FAT32 SD card, put the card in the Wii and start RiftWii from it.":
+        "Вы запустили RiftWii с USB. Для настроек, журналов и сохранений нужна SD-карта. Скопируйте содержимое папки sd-card из архива RiftWii на SD-карту FAT32, вставьте её в Wii и запустите RiftWii с карты.",
+    "RiftWii keeps its settings, logs and saves on the SD card and could not read one. Put a FAT32 SD card in the Wii with the sd-card folder from the RiftWii zip on it, then start RiftWii again.":
+        "RiftWii не видит SD-карту для настроек, журналов и сохранений. Скопируйте содержимое папки sd-card из архива RiftWii на SD-карту FAT32, вставьте её в Wii и снова запустите RiftWii.",
+    "Need a card? Scan this.":
+        "Нужна карта? Сканируйте код.",
+    "The SD card could not be read":
+        "Не удалось прочитать SD-карту",
+    "RiftWii started again and could not read the SD card this time. Press Try again. If that doesn't help, turn the Wii off, push the card in firmly and start RiftWii again.":
+        "RiftWii снова стартовал и не смог прочитать SD-карту на этот раз. Нажмите Попробуйте еще раз. Если это не поможет, выключите Wii, нажмите на карту и снова начните RiftWii.",
+    "Try again":
+        "Повторить",
+    "The SD card was read.":
+        "SD-карта прочитана.",
+    "Is this a burned disc?":
+        "Это записанный диск?",
+    "The drive could not read this disc. If it is a burned disc, RiftWii can read it through d2x on older Wiis (later Wii drives read only Nintendo discs). Burned discs can wear out the disc drive sooner: use them at your own risk. The menu then restarts under IOS{1} for this session.":
+        "Привод не мог прочитать этот диск. Если это сгоревший диск, RiftWii может прочитать его через d2x на старых Wiis (позже диски Wii читают только диски Nintendo). Сгоревшие диски могут изнашивать дисковый диск раньше: используйте их на свой страх и риск. Меню затем перезапускается под IOS{1} для этой сессии.",
+    "Burned disc: it wears the Wii's disc drive more than a pressed disc does. Play at your own risk.":
+        "Сожженный диск: он носит диск Wii больше, чем нажатый диск. Играйте на свой страх и риск.",
+    "Try with d2x":
+        "Проверить с d2x",
+    "The menu runs under IOS{1} for this session, to read burned discs. Pick the disc.":
+        "Меню работает под IOS{1} для этой сессии, чтобы читать сожженные диски. Выберите диск.",
+    "The drive cannot read this disc, even through d2x. Later Wii drives read only Nintendo discs, never burned ones; on an older Wii, the burn may be bad.":
+        "Привод не может прочитать этот диск, даже через d2x.Поздние диски Wii читают только диски Nintendo, никогда не сжигаемые; на старшем Wii ожог может быть плохим.",
+    "The drive cannot read this disc. If it is a burned disc, RiftWii needs a d2x cIOS to read it.":
+        "Привод не может прочитать этот диск. Если это сгоревший диск, RiftWii нужен d2x cIOS, чтобы прочитать его.",
+    "RiftWii could not restart. Start it again from the Homebrew Channel.":
+        "RiftWii не смогла перезапустить. Начать снова с канала Homebrew.",
+    "1 game":
+        "1 игра",
+    "{1} games":
+        "Игр: {1}",
+    "Search \"{1}\"":
+        "Поиск «{1}»",
+    "No game matches \"{1}\". Press 1 for all games.":
+        "Никаких игровых матчей \"{1}\". Нажмите 1 для всех игр.",
+    "1: all games":
+        "1: все игры",
+    "Search games":
+        "Поиск игр",
+    "Search":
+        "Поиск",
+    "Space":
+        "Пробел",
+    "Clear":
+        "Очистить",
+    "Del":
+        "Удал.",
+    "Homebrew Channel":
+        "Homebrew Channel",
+    "Wii Menu":
+        "Меню Wii",
+    "Power off":
+        "Выключить",
+    "HOME Menu":
+        "Меню HOME",
+    "Close":
+        "Закрыть",
+    "Sending a report":
+        "Отправка отчёта",
+    "Gathering the logs and sending them. This can take half a minute...":
+        "Сбор бревен и отправка их. Это может занять полминуты...",
+    "Report not sent":
+        "Отчёт не отправлен",
+    "It could not be sent: {1}. It is saved on the SD card as sd:/riftwii/report.txt: send that file instead.":
+        "Ошибка отправки: {1}. Отправьте файл отчёта с SD-карты: sd:/riftwii/report.txt.",
+    "It could not be sent or saved: {1}":
+        "Не удалось отправить или сохранить: {1}",
+    "Send this link to whoever is helping you, or scan the code with a phone:":
+        "Отправьте эту ссылку тому, кто вам помогает, или отсканируйте код с помощью телефона:",
+    "The report was too big, so parts of it were left out.":
+        "Отчет был слишком большим, поэтому некоторые его части были исключены.",
+    "Report sent":
+        "Отчёт отправлен",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Он содержит журналы и настройки RiftWii, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его.",
+    "RiftWii crashed last time":
+        "В прошлый раз произошёл сбой RiftWii",
+    "The game crashed last time":
+        "В прошлый раз игра зависла",
+    "The last launch failed":
+        "Ошибка при прошлом запуске",
+    "RiftWii ran out of memory last time":
+        "У RiftWii в прошлый раз закончилась память",
+    "RiftWii ran out of memory and restarted.":
+        "У RiftWii закончилась память и она была перезапущена.",
+    "Send a report of what happened?":
+        "Отправить отчёт о сбое?",
+    "Send":
+        "Отправить",
+    "Send a problem report":
+        "Отчёт об ошибке",
+    "Send a problem report?":
+        "Отправить отчёт об ошибке?",
+    "Left as it was.":
+        "Без изменений.",
+    "Theme":
+        "Тема",
+    "Default":
+        "Стандартная",
+    "No themes in sd:/riftwii/themes. The zip's themes folder has one to copy there.":
+        "Никаких тем в sd:/riftwii/themes. В папке тем zip есть одна, которую можно скопировать.",
+    "Restart the menu?":
+        "Перезапустить меню?",
+    "Restart":
+        "Перезапустить",
+    "Theme: {1}":
+        "Тема: {1}",
+    "Clock":
+        "Часы",
+    "12-hour":
+        "12 часов",
+    "24-hour":
+        "24 часа",
+    "Menu font":
+        "Шрифт меню",
+    "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed.":
+        "RiftWii остановился во время чтения шрифта Wii Menu в прошлый раз, поэтому он использует свой собственный. Отправьте отчет о проблеме, чтобы это можно было исправить.",
+    "The Wii Menu's font could not be read, so RiftWii's is used.":
+        "Шрифт меню Wii не читается, поэтому используется шрифт RiftWii.",
+    "Files from a Mac on the SD card":
+        "Файлы с Mac на SD-карте",
+    "This SD card has hidden files that macOS makes when it copies (names that start with \"._\"). RiftWii skips them, but they fill the card and can confuse other homebrew. To remove them, put the card in your Mac, open Terminal and type: dot_clean -m /Volumes/ followed by the card's name. On Windows, delete the files whose names start with \"._\".":
+        "На SD-карте есть скрытые файлы macOS с именами на «._». RiftWii их пропускает, но они занимают место и могут мешать другим приложениям. На Mac откройте Терминал и введите dot_clean -m /Volumes/ и сразу после косой черты имя карты. В Windows удалите файлы, имена которых начинаются на «._».",
+    "RiftWii doesn't play CISO files. Convert it to ISO or RVZ with Dolphin (right-click the game, Convert File).":
+        "RiftWii не воспроизводит файлы CISO. Преобразуйте его в ISO или RVZ с помощью Dolphin (нажмите правой кнопкой мыши, преобразуйте файл).",
+    "This code mod can't start":
+        "Не удалось запустить мод",
+    "Start with RiftWii's extras?":
+        "Запустить с дополнениями RiftWii?",
+    "Most code mods run with RiftWii's extras. If one stays on a black screen, start it without. Set Extras on the Mods page to stop this question.":
+        "Большинство модов кода работают с дополнениями RiftWii. Если один остается на черном экране, начните его без. Настройте дополнительные на странице Моды, чтобы остановить этот вопрос.",
+    "Back to RiftWii, game settings":
+        "Назад в RiftWii, игровые настройки",
+    "Extras":
+        "Дополнения",
+    "Crash logs":
+        "Отчёты о сбоях",
+    "On: the way back to RiftWii, Reset, this page's game settings, the 480p fix and online play. Off: as the mod's own loader. Ask every launch: this question at every launch.":
+        "На: На обратном пути к RiftWii, Reset, настройкам игры на этой странице, исправлению 480p и онлайн-игре. Off: как собственный загрузчик мода. Задайте каждый запуск: этот вопрос при каждом запуске.",
+    "Off: no crash report. On: saves a crash report to the SD card if {1} crashes, using about 4 KB of the game's memory (some mods freeze with it on).":
+        "Off: no crash report. On: сохраняет аварийный отчет на SD-карту, если {1} падает, используя около 4 КБ памяти игры (некоторые моды зависают с ней).",
+    "Could not write sd:/riftwii/codemods.txt: the answer lasts until RiftWii closes.":
+        "Не удалось написать sd:/riftwii/codemods.txt: ответ длится до закрытия RiftWii.",
+    "This answer was not kept: sd:/riftwii/codemods.txt can't take it now.":
+        "Этот ответ не сохранился: sd:/riftwii/codemods.txt не может принять его сейчас.",
+    "Ask every launch":
+        "Спрашивать при запуске",
+    "With extras":
+        "С дополнениями",
+    "Without extras":
+        "Без дополнений",
+    "As the mod's own loader":
+        "Как в загрузчике мода",
+    "{1} has more codes than the game has room for ({2}, room for {3}). It needs the file gameconfig.txt (or gc.txt) from the same download as the mod. Copy it into the mod's own folder on the SD card, {4}, so it can't replace another mod's. Not in the download? Ask whoever made the mod.":
+        "{1} имеет больше кодов, чем в игре есть место для ({2}, место для {3}). Ему нужен файл gameconfig.txt (или gc.txt) из той же загрузки, что и мод. Скопируйте его в собственную папку мода на SD-карте, {4}, чтобы он не мог заменить другой мод. Не в загрузке? Спросите, кто сделал мод.",
+    "The codes take {1}, but {2} only makes room for {3}. Turn off some cheats on this game's Cheats page, or turn off a code mod.":
+        "Коды принимают {1}, но {2} только освобождает место для {3}.Выключите некоторые читы на странице этой игры, или выключите мод кода.",
+    "Aspect ratio":
+        "Формат экрана",
+    "Wii Remote speaker":
+        "Динамик пульта Wii",
+    "Region strings fix":
+        "Смена региона",
+    "Controllers act as":
+        "Режим контроллера",
+    "Classic":
+        "Классический",
+    "Controls from a pack: 'Controllers act as' is off.":
+        "Управление из пакета: «Контролеры действуют как» отключено.",
+    "Pack not checked: 'Controllers act as' is off.":
+        "Набор не проверен. Параметр «Режим контроллера» выключен.",
+    "Sideways":
+        "Боком",
+    "Pointing":
+        "Указатель",
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
+        "Каждый контроллер GameCube играет как классический контроллер (порт 1 как пульт Wii 1 и так далее), для игр, которые берут один.",
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
+        "По умолчанию: включенный пакет запрашивает {1}, поэтому контроллеры GameCube играют таким образом. Выберите другой вариант, чтобы изменить его.",
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.":
+        "В игре, где RiftWii не может читать классические контроллеры, игра получает их как классические контроллеры.",
+    "A code build doesn't use it.":
+        "Сборка кодов это не использует.",
+    "Not in this game: it clears the memory RiftWii needs for this.":
+        "Не в этой игре: она очищает память, в которой нуждается RiftWii.",
+    "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
+        "По умолчанию: контроллеры GameCube работают только в играх, созданных для них. Выберите контроллер Wii, чтобы они играли как один в этой игре.",
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.":
+        "В играх без поддержки классического контроллера он заменяет геймпад GameCube в первом свободном порту. ZR и ZL работают как Z, + и - как Start. HOME открывает меню HOME, а пульт Wii скрыт от игры. Если RiftWii не может открыть меню HOME, игра видит пульт без аксессуаров и получает нажатия HOME. Если все порты заняты, контроллер остаётся классическим.",
+    "In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is.":
+        "В совместимых играх правый стик заменяет C-стик, а - и HOME работают как обычно. Контроллер получает номер своего пульта Wii. Если номер занят геймпадом GameCube или другим классическим контроллером, используется первый свободный номер. Если свободных номеров нет, контроллер ждёт.",
+    "Wii Remote + Nunchuk":
+        "Пульт Wii + нунчак",
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
+        "Каждый контроллер GameCube играет как пульт Wii с Nunchuk (порт 1 как пульт Wii 1 и так далее): X встряхивает его, C-палка перемещает указатель.",
+    "Sideways Wii Remote":
+        "Пульт Wii боком",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
+        "Каждый контроллер GameCube играет как пульт Wii, удерживаемый боком (порт 1 как пульт Wii 1 и так далее): A - 2, B - 1, управляющая палка - это его D-pad, C-палка наклоняет его или цели, нажатие L переключает указатель, R потрясает его.",
+    "Pointing Wii Remote":
+        "Пульт Wii с указателем",
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
+        "Каждый геймпад GameCube заменяет пульт Wii с тем же номером. Стик двигает указатель, X и Y заменяют кнопки 1 и 2, стик C задаёт наклон, R имитирует встряхивание.",
+    "Don't show again":
+        "Больше не показывать",
+    "Report sent: {1}":
+        "Отчёт отправлен: {1}",
+    "SD image":
+        "Образ SD-карты",
+    "Looking at the build's files...":
+        "Проверка файлов сборки...",
+    "No SD image made":
+        "Образ не создан",
+    " and ":
+        " и ",
+    "RiftWii copies {1} into sd:/riftwii/{2} ({3}). The game then gets the image as its SD card, so it can be on the SD card too. This takes about {4} minutes.":
+        "RiftWii копирует {1} в sd:/riftwii/{2} ({3}). Затем игра получает изображение в качестве своей SD-карты, поэтому оно может быть и на SD-карте. Это занимает около {4} минут.",
+    "It is saved in {1} parts, as a FAT32 card holds no file of 4 GB.":
+        "Он сохраняется в {1} частях, так как на карте FAT32 нет файла объемом 4 ГБ.",
+    "It replaces the {1} there now.":
+        "Текущий файл {1} будет заменён.",
+    "Make an SD image?":
+        "Создать образ SD-карты?",
+    "Make it":
+        "Создать",
+    "The SD card is too fragmented":
+        "SD-карта слишком фрагментирована",
+    "The free space on the SD card is too scattered. {1} would be written in more than {2} pieces, which is more than RiftWii can follow, so the game would not start from it. Free up space or format the SD card (copy its files off first), then try again. Or build it anyway.":
+        "Свободное пространство на SD-карте слишком разбросано. {1} было бы написано более чем {2} штук, что больше, чем RiftWii может последовать, поэтому игра не начинала бы с него. Освободите пространство или отформатируйте SD-карту (сначала скопируйте ее файлы), затем попробуйте снова. Или создайте ее в любом случае.",
+    "Build anyway":
+        "Всё равно создать",
+    "Making {1}":
+        "Создание {1}",
+    "Stop":
+        "Остановить",
+    "{1} minutes left":
+        "Осталось минут: {1}",
+    "{1} seconds left":
+        "Осталось секунд: {1}",
+    "Free space":
+        "Свободно",
+    "Stopped. Nothing was kept.":
+        "Остановлено. Ничего не сохранено.",
+    "{1} could not be made: {2}. Nothing was kept.":
+        "{1} не могло быть сделано: {2} Ничего не сохранилось.",
+    "GameCube":
+        "GameCube",
+    "Memory Card":
+        "Карта памяти",
+    "Build and play":
+        "Создать и играть",
+    "Stop making {1}?":
+        "Прервать создание {1}?",
+    "What is made so far is deleted. It can be made again later, from the start.":
+        "Незавершённые файлы будут удалены. Позже можно начать заново.",
+    "Keep going":
+        "Продолжить",
+    "{1} can't be built":
+        "Не удалось создать {1}",
+    "It is built from {1}, and RiftWii cannot open it on the SD card any more. Put it back in sd:/games and try again.":
+        "Он построен из {1}, и RiftWii больше не может открыть его на SD-карте. Поместите его обратно в sd:/games и попробуйте снова.",
+    "Building it needs {1} free on the SD card, and only {2} is free. Free some space and press Start again.":
+        "Для его создания нужна {1} бесплатная на SD-карте, и только {2} бесплатная. Освободите немного места и нажмите Начать снова.",
+    "Build this game first?":
+        "Сначала создайте игру",
+    "Build {1} from your {2}? This happens once.":
+        "Создать {1} из {2}? Это нужно сделать один раз.",
+    "Needs {1}":
+        "Требуется {1}",
+    "Once only":
+        "Один раз",
+    "Build it":
+        "Создать",
+    "Building {1}":
+        "Создание {1}",
+    "Reading {1} and writing {2}":
+        "Чтение {1} и запись {2}",
+    "{1} not built":
+        "Не удалось создать {1}",
+    "Hold HOME and - for two seconds to leave the game.":
+        "Для выхода из игры удерживайте HOME и - две секунды.",
+    "Hold L, R, Z and Start for two seconds to leave the game.":
+        "Для выхода из игры удерживайте L, R, Z и Start две секунды.",
+    "{1}/{2}/{3}":
+        "{1}/{2}/{3}",
+    "Not for European games":
+        "Не для европейских игр",
+    "Only with a component or HDMI cable: without one the picture stays black.":
+        "Только с компонентом или кабелем HDMI: без него изображение остается черным.",
+    "Turn on":
+        "Включить",
+    "Wii Remote and Nunchuk":
+        "Пульт Wii и нунчак",
+    "Wii Remote, held sideways":
+        "Пульт Wii боком",
+    "GameCube controls: {1}":
+        "Управление GameCube: {1}",
+    "Its buttons are the game's own, as on a GameCube.":
+        "Его кнопки являются собственными, как на GameCube.",
+    "Stick":
+        "Стик",
+    "C-stick":
+        "C-стик",
+    "Saved {1}":
+        "Сохранено: {1}",
+    "{1} of {2} blocks free":
+        "Свободно блоков: {1} из {2}",
+    "Working out the time left...":
+        "Подсчёт времени...",
+    "Stop building {1}?":
+        "Прервать создание {1}?",
+    "What is built so far is deleted. It can be built again later, from the start.":
+        "Незавершённые файлы будут удалены. Позже можно начать заново.",
+    "{1} could not be built: {2}. Nothing was kept.":
+        "{1} не мог быть построен: {2} Ничего не было сохранено.",
+    "About a minute":
+        "Около минуты",
+    "About {1}-{2} minutes":
+        "Около {1}-{2} минут",
+    "The game stopped.":
+        "Игра остановилась.",
+    "Press HOME or A to go back to RiftWii and send a problem report.":
+        "Нажмите HOME или A, чтобы вернуться в RiftWii и отправить отчет о проблеме.",
+    "Press HOME or A to go back to the Homebrew Channel. RiftWii offers to send a problem report when it next starts.":
+        "Нажмите HOME или A, чтобы вернуться на канал Homebrew. RiftWii предлагает отправить отчет о проблеме, когда она начнется.",
+    "Press HOME or A to go back to the Wii Menu. RiftWii offers to send a problem report when it next starts.":
+        "Нажмите HOME или A, чтобы вернуться к меню Wii. RiftWii предлагает отправить отчет о проблеме, когда она начнется.",
+    "Turn the Wii off and on again. RiftWii offers to send a problem report when it next starts.":
+        "Выключите Wii и снова включите её. При следующем запуске RiftWii предложит отправить отчёт об ошибке.",
+    "Called from":
+        "Вызов из",
+    "Hold HOME for two seconds to leave the game.":
+        "Для выхода из игры удерживайте HOME две секунды.",
+    "1 block":
+        "1 блок",
+    "{1} blocks":
+        "Блоков: {1}",
+    "Add a save":
+        "Добавить сохранение",
+    "Add a save from the SD card":
+        "Добавить сохранение с SD-карты",
+    "Restore an older save":
+        "Вернуть старое сохранение",
+    "Go back to how your save was on a day you pick.":
+        "Выберите дату, чтобы вернуть сохранение за этот день.",
+    "Go back to how the shared memory card was on a day you pick, for every game on it.":
+        "Вернитесь к тому, как карта общей памяти была в день, который вы выбрали, для каждой игры на ней.",
+    "Press A to put this game's save back to how it was then.":
+        "Нажмите A, чтобы вернуть сохранение игры за этот день.",
+    "Press A to put the shared memory card back to how it was then, for every game on it.":
+        "Нажмите A, чтобы вернуть карту памяти к тому, как она была тогда, для каждой игры на ней.",
+    "Restore":
+        "Восстановить",
+    "Save restored":
+        "Сохранение восстановлено",
+    "The memory card is as it was on {1}. The save from before is kept among the older saves, so you can go back to it.":
+        "Карта памяти восстановлена на {1}. Предыдущее состояние можно вернуть из копии.",
+    "Save not restored":
+        "Ошибка восстановления",
+    "RiftWii could not read that copy.":
+        "RiftWii не смог прочитать эту копию.",
+    "That copy is damaged, so your save was not changed.":
+        "Копия повреждена. Сохранение не изменилось.",
+    "RiftWii could not keep a copy of the save as it is now, so it was not changed: {1}":
+        "Не удалось создать копию. Сохранение не изменилось: {1}",
+    "RiftWii could not write the memory card: {1}":
+        "RiftWii не смогла написать карту памяти: {1}",
+    "Memory card full":
+        "Карта памяти заполнена",
+    "Restore this save?":
+        "Восстановить сохранение?",
+    "Your save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.":
+        "Вернуть сохранение за {1}? Сначала RiftWii сделает копию текущего сохранения, чтобы вы могли его вернуть.",
+    "Every game's save on the shared memory card goes back to how it was on {1}. How they are now is kept as a copy first, so you can come back to them.":
+        "Все игры на общей карте памяти вернутся к состоянию на {1}. Сначала RiftWii сделает копию текущих сохранений.",
+    "(before you restored)":
+        "(до восстановления)",
+    "1 save":
+        "1 сохранение",
+    "{1} saves":
+        "Сохранений: {1}",
+    "RiftWii keeps a copy each time you start the game.":
+        "RiftWii сохраняет копию каждый раз, когда вы начинаете игру.",
+    "Bring your Dolphin saves":
+        "Перенести сохранения из Dolphin",
+    "Copy every save from Dolphin's GC folder in one go.":
+        "Скопировать все сохранения из папки GC в Dolphin.",
+    "To bring all of Dolphin's saves at once, copy its GC folder (in Dolphin: File > Open User Folder) to {1}.":
+        "Чтобы перенести все сохранения, скопируйте папку GC из Dolphin в {1}. В Dolphin выберите «Файл > Открыть папку пользователя».",
+    "Added: {1}. Already on the card, so skipped: {2}.":
+        "Добавлено: {1} Уже на карточке, так что пропущено: {2}.",
+    "Could not be used: {1}.":
+        "Не удалось использовать: {1}.",
+    "The memory card is full, so the rest did not fit.":
+        "Карта памяти полная, поэтому остальные не подходили.",
+    "No saves from Dolphin":
+        "Нет сохранений из Dolphin",
+    "RiftWii found no saves for this memory card in {1}. Copy Dolphin's GC folder there (in Dolphin: File > Open User Folder, then GC): it holds the USA, EUR and JAP folders.":
+        "В {1} нет сохранений для этой карты. Скопируйте туда папку GC из папки пользователя Dolphin. В ней должны быть папки USA, EUR и JAP.",
+    "Bring your Dolphin saves?":
+        "Перенести сохранения из Dolphin?",
+    "RiftWii found {1} files in Dolphin's folder. Their saves are copied to this memory card, and the ones it has already are left alone. The card is kept as a copy first, so Restore an older save can undo it.":
+        "В папке Dolphin найдено файлов: {1}. RiftWii перенесёт на карту только новые сохранения. Перед этим программа сделает копию карты, чтобы вы могли вернуть прежние данные.",
+    "Bring them":
+        "Перенести",
+    "Saves not brought":
+        "Ошибка переноса",
+    "RiftWii could not keep a copy of the memory card, so it was not changed: {1}":
+        "RiftWii не смогла сохранить копию карты памяти, поэтому она не была изменена: {1}",
+    "Nothing new to add":
+        "Новых сохранений нет",
+    "Dolphin saves brought":
+        "Сохранения из Dolphin перенесены",
+    "Some files were left out because there were too many.":
+        "Файлов слишком много. Часть из них пропущена.",
+    "Some files will be left out because there are too many.":
+        "Файлов слишком много. Часть из них будет пропущена.",
+    "Shared Memory Card":
+        "Общая карта памяти",
+    "The shared memory card is made the first time a game that uses it starts: {1}.":
+        "Карта общей памяти создается в первый раз, когда начинается игра, которая ее использует: {1}.",
+    "Memory card":
+        "Карта памяти",
+    "About this":
+        "Подробнее",
+    "Save to this game's SD card, a shared SD card, or a real card in slot A (original Wii only).":
+        "Выберите отдельную или общую карту памяти на SD-карте либо карту в слоте A (только на оригинальной Wii).",
+    "Switching copies no saves: they stay on the other card. Move them with Copy to the SD card and Add a save from the SD card on the Saves page. Japanese games have a shared card of their own.":
+        "При смене карты сохранения останутся на старой карте. В разделе «Сохранения» скопируйте их на SD-карту и добавьте на новую карту. Для японских игр есть отдельная общая карта.",
+    "Switch":
+        "Сменить",
+    "Shared":
+        "Общая",
+    "This game's own":
+        "Для этой игры",
+    "Adds a .gci save file from {1}.":
+        "Добавляет файл сохранения .gci из {1}.",
+    "As a save file for Dolphin":
+        "Как файл сохранения для Dolphin",
+    "Copy to the SD card":
+        "Копировать на SD-карту",
+    "Delete":
+        "Удалить",
+    "Delete {1}?":
+        "Удалить {1}?",
+    "From this memory card":
+        "С этой карты памяти",
+    "It is gone from the memory card for good. Copy it to the SD card first to keep it.":
+        "Сохранение будет удалено с карты памяти навсегда. Чтобы оставить копию, сначала скопируйте его на SD-карту.",
+    "Keep it":
+        "Оставить",
+    "Memory card damaged":
+        "Карта памяти повреждена",
+    "Memory card not changed":
+        "Карта памяти не изменена",
+    "No memory card yet":
+        "Карты памяти пока нет",
+    "No saves on the SD card":
+        "На SD-карте нет сохранений",
+    "Press A to add this save to the memory card.":
+        "Нажмите A, чтобы добавить сохранение на карту памяти.",
+    "Press A to see its saves.":
+        "Нажмите A, чтобы увидеть сохранения.",
+    "Put .gci save files (from Dolphin, Nintendont or another card) in {1}, then try again.":
+        "Поместите файлы .gci из Dolphin, Nintendont или с другой карты в {1} и повторите попытку.",
+    "Save copied":
+        "Сохранение скопировано",
+    "Save not added":
+        "Ошибка добавления",
+    "Save not copied":
+        "Ошибка копирования",
+    "Save not deleted":
+        "Ошибка удаления",
+    "This game's memory card is made the first time the game starts: {1}.":
+        "Карта памяти этой игры создается при первом запуске игры: {1}.",
+    "This save is damaged: its blocks do not add up. It can only be deleted.":
+        "Число блоков не совпадает. Сохранение повреждено, его можно только удалить.",
+    "It is {1}.":
+        "Это {1}.",
+    "RiftWii cannot read {1}: it is damaged or is not a GameCube memory card.":
+        "RiftWii не может читать {1}: он поврежден или не является картой памяти GameCube.",
+    "RiftWii could not read {1}.":
+        "RiftWii не может читать {1}.",
+    "RiftWii could not write {1}.":
+        "RiftWii не мог писать {1}.",
+    "Not made yet":
+        "Ещё не создано",
+    "A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.":
+        "Игра GameCube входит в собственную папку в играх, как games/<its ID>/game.iso, на SD-карте или USB-накопителе.",
+    "Loading speed":
+        "Скорость загрузки",
+    "Fast":
+        "Быстро",
+    "As on a GameCube (slower)":
+        "Как на GameCube (медленнее)",
+    "480p picture":
+        "Изображение 480p",
+    "On (480p)":
+        "Вкл. (480p)",
+    "Widescreen":
+        "Широкий экран",
+    "16:9 isn't available for this game yet.":
+        "16:9 пока недоступна для игры.",
+    "Not for this game":
+        "Не для этой игры",
+    "Controls":
+        "Управление",
+    "SD image made":
+        "Образ SD-карты создан",
+    "{1} is in sd:/riftwii, and the build in it is turned on: the game gets the image as its SD card.":
+        "{1} находится в sd:/riftwii, и встроенная в него сборка включена: игра получает изображение в качестве своей SD-карты.",
+    "Remove from the list":
+        "Удалить из списка",
+    "Add a code build...":
+        "Добавить сборку кодов...",
+    "..  (up a folder)":
+        "..  (наверх)",
+    "Pick":
+        "Выбрать",
+    "Nothing here":
+        "Здесь пусто",
+    "Add a code build":
+        "Добавить сборку кодов",
+    "Achievement unlocked: License Enthusiast":
+        "Достижение: знаток лицензии",
+    "Congratulations! You read all 5,644 words of the GNU GPL, version 3. Are you really that bored? Respect to the developers whose work RiftWii builds on: every one of you is credited above. The GPL is there to protect people who share their code, not to be waved around only when it's handy for picking a fight. Your reward: absolutely nothing, as the license says (\"WITHOUT ANY WARRANTY\").":
+        "Поздравляем! Вы прочли все 5644 слова GNU GPL версии 3. Неужели так скучно? Спасибо всем, на чьих работах основан RiftWii. Ваши имена указаны выше. GPL защищает тех, кто делится кодом. Вспоминайте о ней и вне споров. Награда? Ничего, и даже на это «НИКАКИХ ГАРАНТИЙ».",
+    "Fair enough":
+        "Понятно",
+    "Only a build in a folder can go into an image.":
+        "Только сборка в папке может войти в изображение.",
+    "The build cannot go into an image: {1}.":
+        "Строение не может войти в изображение: {1}.",
+    "The image needs {1} on the SD card and {2} is free. Make room (or use a bigger card) and try again.":
+        "Изображение нужно {1} на SD-карте и {2} бесплатно. Освободите место (или используйте большую карту) и попробуйте снова.",
+    "Cannot replace {1}.":
+        "Не может заменить {1}.",
+    "{1} has folders too deep to copy.":
+        "{1} имеет слишком глубокие папки для копирования.",
+    "Cannot read sd:{1}.":
+        "Не могу прочитать sd:{1}.",
+    "The build has more than {1} files.":
+        "В сборке больше {1} файлов.",
+    "Disc Channel":
+        "Канал диска",
+    "Would you like the Disc Channel to appear on the home screen?":
+        "Показать канал диска на главном экране?",
+    "Yes":
+        "Да",
+    "No":
+        "Нет",
+    "The Wii Menu's font needs hardware access or a d2x cIOS, and neither worked this time, so RiftWii's font is used. Start RiftWii from an up to date Homebrew Channel or the RiftWii channel (version 9).":
+        "Шрифт Wii Menu нуждается в аппаратном доступе или d2x cIOS, и ни один из них не работал на этот раз, поэтому используется шрифт RiftWii. Start RiftWii с современного канала Homebrew или канала RiftWii (версия 9).",
+    "A to Z":
+        "По алфавиту",
+    "Change":
+        "Изменить",
+    "Check each cIOS":
+        "Проверить все cIOS",
+    "Check each cIOS?":
+        "Проверить все cIOS?",
+    "Checking the USB ports":
+        "Проверка портов USB",
+    "Downloaded: still {1} cheats, the list was already the latest.":
+        "Загружено: по-прежнему {1} читы, список был уже последним.",
+    "Downloaded: {1} cheats now ({2} before).":
+        "Скачать: {1} читы сейчас ({2} раньше)",
+    "Front":
+        "Спереди",
+    "GameCube rumble":
+        "Вибрация GameCube",
+    "Games from":
+        "Источник игр",
+    "Games from the SD card or a USB drive run on a d2x cIOS, not on the menu's IOS 58. RiftWii restarts, asks each IOS whether it sees the adapter where it is plugged in now, and shows the answer on Home. Then send a problem report.":
+        "Игры с SD и USB используют d2x cIOS. Меню использует IOS 58. RiftWii перезапустится и проверит, какие IOS видят адаптер в этом порту. Результат появится на главном экране. Затем отправьте отчёт об ошибке.",
+    "Gets the latest cheats from the GeckoCodes archive. Your own cheats and values stay.":
+        "Получает последние читы из архива GeckoCodes. Ваши собственные читы и ценности остаются.",
+    "Getting a USB drive working":
+        "Настройка USB-накопителя",
+    "Help":
+        "Справка",
+    "Home order":
+        "Порядок игр",
+    "Home starts on":
+        "При открытии",
+    "Home starts on: {1}":
+        "Начальная страница: {1}",
+    "First page":
+        "Первая страница",
+    "Last game":
+        "Последняя игра",
+    "Its values":
+        "Значения",
+    "Its values could not be found in the file.":
+        "Его значения не могут быть найдены в файле.",
+    "Last played":
+        "Недавние",
+    "Most played":
+        "Популярные",
+    "Play":
+        "Играть",
+    "Play history":
+        "История игр",
+    "Scan the code for the guide.":
+        "Сканируйте код для справки.",
+    "Set values":
+        "Задать значения",
+    "Test switches are on":
+        "Включён тестовый режим",
+    "Test switches cleared: games start with all of RiftWii's fixes again.":
+        "Тестовые выключатели очищены: игры начинаются со всех исправлений RiftWii снова.",
+    "The cheat has no notes about its values: its author's page may say what they are.":
+        "У чита нет заметок о его ценностях: на его авторской странице можно сказать, что они собой представляют.",
+    "The menu restarts to show it when you leave Settings.":
+        "Меню перезагружается, чтобы показать его, когда вы покидаете настройки.",
+    "Your order":
+        "Свой порядок",
+    "Let go of A: put it down   At a side: turn the page":
+        "Отпустите A: поставить   К краю: листать",
+    "D-pad: move   A: put it down   B: put it back":
+        "Крестовина: сдвиг   A: поставить   B: вернуть",
+    "1: view   2: settings   -/+: pages   B+A: move":
+        "1: просмотр 2: настройки -/+: страницы B+A: перемещение",
+    "1: view  2: settings  B: A-Z  B+A: move":
+        "1: просмотр 2: настройки B: A-Z B+A: перемещение",
+    "1: view   2: settings   -/+: pages":
+        "1: просмотр 2: настройки -/+: страницы",
+    "The values were not saved: {1}":
+        "Значения не были сохранены: {1}",
+    "This cheat has values to fill in (the X's): press A to set them.":
+        "Вместо X введите значения чит-кода. Нажмите A для ввода.",
+    "This is the font on screen now.":
+        "Теперь это шрифт на экране.",
+    "This is the theme on screen now.":
+        "Сейчас это тема на экране.",
+    "USB drive help":
+        "Справка по USB",
+    "Values of {1}: {2}. Press A to change them.":
+        "Значения {1}: {2} Нажмите A, чтобы изменить их.",
+    "What's new":
+        "Что нового",
+    "What's new in RiftWii {1}":
+        "Что нового в RiftWii {1}",
+    "Which USB port is the adapter plugged into?":
+        "В какой порт USB подключен адаптер?",
+    "Which port?":
+        "Какой порт?",
+    "USB controllers":
+        "USB-контроллеры",
+    "USB controllers: working":
+        "USB-контроллеры работают",
+    "USB input devices":
+        "Устройства ввода USB",
+    "Wii Remote rumble":
+        "Вибрация пульта Wii",
+    "{1}: {2} ({3} digits)":
+        "{1}: {2} ({3} цифры)",
+    "{1}: {2}. It is on.":
+        "{1}: {2}.",
+    "Your cIOS is out of date":
+        "Ваша версия cIOS устарела",
+    "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.":
+        "Пока нет чит-файла, и сеть не работает. Проверьте настройки Wii в Интернете, а затем выберите Download.",
+    "This cIOS can't start games":
+        "Эта cIOS не запускает игры",
+    "The build has too many files to make an image of here (out of memory).":
+        "В сборке слишком много файлов, чтобы сделать изображение здесь (вне памяти).",
+    "Turns off the clock on Home.":
+        "Скрывает часы на главном экране.",
+    "Nothing o'clock. The clock stays.":
+        "Ничего, часы остаются.",
+    "USA":
+        "США",
+    "Europe":
+        "Европа",
+    "Japan":
+        "Япония",
+    "Korea":
+        "Корея",
+    "Taiwan":
+        "Тайвань",
+    "Not played yet":
+        "Ещё не играли",
+    "Played once":
+        "Один запуск",
+    "Played {1} times":
+        "Запусков: {1}",
+    "Recent":
+        "Недавние",
+    "Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).":
+        "Версия {1} канала RiftWii в меню Wii готова (у вас есть {2}).",
+    "The channel's new installer is still downloading. Try again later.":
+        "Новый установщик канала все еще загружается. Попробуй еще раз позже.",
+    "Update the RiftWii channel":
+        "Обновить канал RiftWii",
+    "Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.":
+        "Ваш канал RiftWii в меню Wii является версией {1}, и этот RiftWii нуждается в версии {2}: он показывает каждый шаг во время его запуска и ошибку вместо замораживания.",
+    "The installer opens, then brings you back here.":
+        "Инсталлятор открывается, а потом возвращает вас сюда.",
+    "RiftWii can't update it from here: {1}.":
+        "RiftWii не может обновлять его здесь: {1}.",
+    "Update now":
+        "Обновить сейчас",
+    "Check again":
+        "Проверить снова",
+    "Exit RiftWii":
+        "Выйти из RiftWii",
+    "The RiftWii channel needs updating. Its new installer is still downloading; RiftWii asks you to install it at the next start.":
+        "Канал RiftWii нуждается в обновлении. Его новый установщик все еще загружается; RiftWii просит установить его на следующем старте.",
+    "Reset all settings":
+        "Сбросить все настройки",
+    "Reset":
+        "Сбросить",
+    "Reset all settings?":
+        "Сбросить все настройки?",
+    "Install WAD files":
+        "Установить WAD",
+    "{1} found":
+        "Найдено: {1}",
+    "Installs the .wad files in the wad folder of the SD card into the emulated NAND where USB Loader GX keeps its channels, and lists them on Home. The Wii itself is not changed.":
+        "Устанавливает файлы .wad в папку wad SD-карты в эмулированную NAND, где USB Loader GX сохраняет свои каналы, и перечисляет их на Home. Сам Wii не изменяется.",
+    "No .wad files in the wad folder of the SD card.":
+        "Никаких файлов .wad в папке SD-карты.",
+    "Install {1} WAD file(s) into {2}? The Wii itself is not changed.":
+        "Установите {1} WAD файл(ы) в {2}? Сам Wii не изменяется.",
+    "Install":
+        "Установить",
+    "Installing WAD files":
+        "Установка файлов WAD",
+    "{1} of {2}: {3}":
+        "{1} из {2}: {3}",
+    "Installed {1} of {2}. They are on Home now.":
+        "Установлено: {1} из {2}. Они уже на главном экране.",
+    "Not installed: {1}. The reasons are in sd:/riftwii/session.log.":
+        "Не установлено: {1}. Причины указаны в sd:/riftwii/session.log.",
+    "The emulated NAND folder can't be used: {1}":
+        "Эмулированная папка NAND не может быть использована: {1}",
+    "Wii channels":
+        "Каналы Wii",
+    "This game's data was removed from the Wii, so it can't start.":
+        "Данные этой игры были удалены из Wii, поэтому она не может начаться.",
+    "Memory for RiftWii's extras":
+        "Память для дополнений RiftWii",
+    "about {1} KB":
+        "около {1} КБ",
+    "(a lot)":
+        "(много)",
+    "RVZ and mods":
+        "RVZ и моды",
+    "mods":
+        "моды",
+    "saves on the card":
+        "сохранения на карте",
+    "SD card for the game":
+        "SD-карта для игры",
+    "crash recorder":
+        "запись сбоев",
+    "screenshots":
+        "снимки экрана",
+    "About this game":
+        "Об игре",
+    "Wii Remote":
+        "Пульт Wii",
+    "Nunchuk":
+        "Нунчак",
+    "Wii U Pro Controller":
+        "Контроллер Wii U Pro",
+    "Classic Controller":
+        "Классический контроллер",
+    "GameCube controller":
+        "Контроллер GameCube",
+    "Balance Board":
+        "Balance Board",
+    "Wii MotionPlus":
+        "Wii MotionPlus",
+    "Wii Wheel":
+        "Wii Wheel",
+    "Wii Zapper":
+        "Wii Zapper",
+    "Microphone (Wii Speak)":
+        "Микрофон (Wii Speak)",
+    "USB keyboard":
+        "USB-клавиатура",
+    "Nintendo DS":
+        "Nintendo DS",
+    "Guitar":
+        "Гитара",
+    "Drums":
+        "Барабаны",
+    "Dance mat":
+        "Танцевальный коврик",
+    "uDraw tablet":
+        "Планшет uDraw",
+    "January":
+        "января",
+    "February":
+        "февраля",
+    "March":
+        "марта",
+    "April":
+        "апреля",
+    "May":
+        "мая",
+    "June":
+        "июня",
+    "July":
+        "июля",
+    "August":
+        "августа",
+    "September":
+        "сентября",
+    "October":
+        "октября",
+    "November":
+        "ноября",
+    "December":
+        "декабря",
+    "{1} {2}, {3}":
+        "{2} {1} {3}",
+    "Downloading game details":
+        "Загрузка сведений об играх",
+    "No game details":
+        "Нет данных об игре",
+    "Could not download them: {1}":
+        "Ошибка загрузки: {1}",
+    "Reading game details...":
+        "Чтение сведений об играх...",
+    "Once for all your games: next time they open at once.":
+        "Один раз для всех игр. В следующий раз сведения откроются сразу.",
+    "No details for this game":
+        "Нет сведений об игре",
+    "GameTDB's database does not list {1}.":
+        "База данных GameTDB не содержит {1}.",
+    "Could not read them: {1}":
+        "Ошибка чтения: {1}",
+    "No game details yet":
+        "Сведений об играх пока нет",
+    "Download game details?":
+        "Скачать сведения об играх?",
+    "They come from GameTDB's database of every Wii game: about 3 MB, kept on the SD card. Download it now?":
+        "Они приходят из базы данных GameTDB каждой игры Wii: около 3 МБ, хранящихся на SD-карте",
+    "Players":
+        "Игроки",
+    "1 player":
+        "1 игрок",
+    "1 to {1} players":
+        "Игроков: 1–{1}",
+    "Needed to play":
+        "Для игры нужны",
+    "Also works with":
+        "Также подходит",
+    "Connected":
+        "Подключено",
+    "Not connected":
+        "Нет подключения",
+    "Story":
+        "Сюжет",
+    "Game details of {1}":
+        "Об игре {1}",
+    "From GameTDB, the database of Wii games its community keeps.":
+        "Из GameTDB хранится база данных игр Wii своего сообщества.",
+    "Select":
+        "Выбрать",
+    "Controllers":
+        "Контроллеры",
+    "Game settings":
+        "Настройки игры",
+    "Mods on: {1}":
+        "Модов включено: {1}",
+    "{1} changed":
+        "Изменено: {1}",
+    "About":
+        "Сведения",
+    "Drives":
+        "Накопители",
+    "Home":
+        "Главный экран",
+    "Options":
+        "Параметры",
+    "Released":
+        "Дата выхода",
+    "Genre":
+        "Жанр",
+    "Made by":
+        "Авторы",
+    "Developer":
+        "Разработчик",
+    "Publisher":
+        "Издатель",
+    "Up to {1} players":
+        "Игроков: до {1}",
+    "Pages at the sides":
+        "Страницы по бокам",
+    "Could not save the tiles to the SD card.":
+        "Не удалось сохранить плитки на SD-карте.",
+    "The tile needs a name.":
+        "Введите название плитки.",
+    "This game has {1} tiles already, as many as it can have.":
+        "В этой игре уже есть плитки {1}, столько, сколько может.",
+    "Home has {1} extra tiles already, as many as it can have.":
+        "На главном экране уже есть все {1} дополнительные плитки. Больше добавить нельзя.",
+    "This game has no ID to keep its tile under.":
+        "У этой игры нет идентификатора, чтобы держать ее плитку под.",
+    "Could not save the tile's mods to the SD card.":
+        "Не удалось сохранить модули плитки на SD-карте.",
+    "This tile is not on the list any more.":
+        "Эта плитка больше не находится в списке.",
+    "Shift":
+        "Shift",
+    "Make a Home tile with these mods...":
+        "Создать плитку с этими модами...",
+    "Rename this tile...":
+        "Переименовать плитку...",
+    "GameTDB entry":
+        "Запись GameTDB",
+    "Current entry":
+        "Текущая запись",
+    "Type an ID":
+        "Введите ID",
+    "Use the tile's name to look for a match.":
+        "Используйте имя плитки, чтобы найти совпадение.",
+    "Use the tile's name to look for a match. Now: {1}":
+        "Поиск по названию плитки. Сейчас: {1}",
+    "Enter six letters or numbers.":
+        "Введите шесть букв или цифр.",
+    "This ID is not in the GameTDB data on the SD card.":
+        "Этот идентификатор не содержится в данных GameTDB на SD-карте.",
+    "Remove this tile from Home":
+        "Убрать с главного экрана",
+    "Puts this game on Home again as a tile of its own, which starts it with the mods and settings set here.":
+        "Помещает эту игру на Home снова как собственную плитку, которая начинается с модов и настроек, установленных здесь.",
+    "This page is the \"{1}\" tile's: what is changed here is changed for it only.":
+        "Эта страница - плитка \"{1}\": то, что здесь изменено, изменено только для него.",
+    "Takes the \"{1}\" tile off Home. The game and its mods stay.":
+        "Убирает плитку «{1}» с главного экрана. Игра и моды останутся.",
+    "Rename the tile":
+        "Переименовать плитку",
+    "Name the new tile":
+        "Название новой плитки",
+    "Renamed \"{1}\".":
+        "Новое имя: «{1}».",
+    "\"{1}\" is on Home now: its tile starts the game with these mods. Its own picture can go in sd:/riftwii/profiles/{2}.png.":
+        "\"{1}\" теперь на Home: его плитка начинает игру с этих модов. Его собственная картинка может идти в sd:/riftwii/profiles/{2}.png.",
+    "Remove this tile?":
+        "Убрать плитку?",
+    "\"{1}\" goes from Home, with its own mods and settings, and its picture in sd:/riftwii/profiles if it has one. The game and its mods stay.":
+        "Плитка «{1}» исчезнет с главного экрана. Её настройки, выбор модов и картинка из sd:/riftwii/profiles будут удалены. Игра и моды останутся.",
+    "Removed \"{1}\". This page is the game's own again.":
+        "Снято \"{1}\". Эта страница снова принадлежит самой игре.",
+    "The game did not start: {1}":
+        "Игра не запустилась: {1}",
+    "A part of RiftWii is missing (the {1} add-on). Update RiftWii again.":
+        "Часть RiftWii отсутствует (добавление {1}). Обновить RiftWii снова.",
+    "A part of RiftWii is damaged (the {1} add-on). Update RiftWii again.":
+        "Часть RiftWii повреждена (дополнение {1}). Обновить RiftWii снова.",
+    "A part of RiftWii couldn't be used (the {1} add-on). Update RiftWii again.":
+        "Часть RiftWii не может быть использована (добавление {1}). Обновить RiftWii снова.",
+    "The {1} add-on is from a different RiftWii ({2}, this one is {3}). Update RiftWii again.":
+        "Добавление {1} происходит от другого RiftWii ({2}, это {3}). Обновить RiftWii снова.",
+    "There was not enough memory for the {1} add-on. Restart RiftWii and try again.":
+        "Для дополнения {1} не хватало памяти. Перезагрузите RiftWii и попробуйте еще раз.",
+    "The {1} add-on did not start. Send a problem report so this can be fixed.":
+        "Добавление {1} не началось. Отправьте сообщение о проблеме, чтобы это можно было исправить.",
+    "Sharper picture":
+        "Чёткое изображение",
+    "Off (as made)":
+        "Выкл. (как в игре)",
+    "Turns off the soft blur some games add.":
+        "Выключает мягкое размытие, которое добавляют некоторые игры.",
+    "Game speed":
+        "Скорость игры",
+    "Smoother (60 Hz)":
+        "Плавнее (60 Гц)",
+    "As made (50 Hz)":
+        "Как в игре (50 Гц)",
+    "There is not enough memory to copy this card. Nothing was copied.":
+        "Не хватает памяти, чтобы скопировать эту карту.",
+    "Real card in slot A":
+        "Карта в слоте A",
+    "Copy from a memory card in the Wii":
+        "Копия с карты памяти в Wii",
+    "Save a copy of the whole card":
+        "Сделать копию всей карты",
+    "Choose the slot holding the memory card.":
+        "Выберите слот с картой памяти.",
+    "Slot A":
+        "Слот A",
+    "Slot B":
+        "Слот B",
+    "Choose which saves to copy. Nothing is written to the card.":
+        "Выберите, какие сохранения копировать. На карточку ничего не написано.",
+    "This game's saves":
+        "Для этой игры",
+    "Every save":
+        "Все сохранения",
+    "Copy":
+        "Копировать",
+    "Copy {1} saves and the whole card to sd:/riftwii/gc/backups/real/? Nothing is written to the card.":
+        "Копия {1} сохраняет и всю карту в sd:/riftwii/gc/backups/real/? На карту ничего не написано.",
+    "Copied to {1}.":
+        "Скопировано в {1}.",
+    "Found {1} matching saves. Destination: {2}.":
+        "Подходящих сохранений: {1}. Куда копировать: {2}.",
+    "To copy: {1}. Already present: {2}. Unusable: {3}.":
+        "Копировать: {1} Уже присутствует: {2} Неиспользуемое: {3}.",
+    "No memory card was found in this slot. Check slot A or slot B.":
+        "В этом слоте не было найдено карты памяти. Проверь слот А или слот В.",
+    "This card uses the other text encoding. Japanese and Western cards cannot be mixed.":
+        "Эта карта использует другую кодировку текста. Японские и западные карты не могут быть смешаны.",
+    "The memory card is unformatted or damaged. It was left unchanged.":
+        "Карта памяти неформатирована или повреждена. Она осталась без изменений.",
+    "The memory card could not be read. It may have changed or been removed. Nothing was copied.":
+        "Карта памяти не могла быть прочитана, она могла быть изменена или удалена, ничего не было скопировано.",
+    "The SD image is damaged or uses the other text encoding. Nothing was copied.":
+        "Изображение SD повреждено или использует кодирование другого текста.",
+    "Copy failed. The card in the Wii was left unchanged.":
+        "Копия не удалась, карта в Wii осталась без изменений.",
+    "Nothing is written to the card. Copies go to the SD card.":
+        "На карточку ничего не написано. Копии идут на SD-карту.",
+    "Use SD card":
+        "На SD-карту",
+    "Use slot B":
+        "В слот B",
+    "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B? RiftWii will remember this for this game.":
+        "Слот A пуст, но в слоте B есть карта памяти. Играйте с картой в слоте B? RiftWii запомнит это для этой игры.",
+    "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now.":
+        "Карту памяти в слоте {1} прочитать не удалось. Проверьте, что она проталкивается до конца, или используйте SD-карту пока.",
+    "Wii U has no GameCube memory card slots.":
+        "Wii U не имеет слотов для карт памяти GameCube.",
+    "Reading the memory card":
+        "Чтение карты памяти",
+    "Keep the card in its slot. Nothing is written to it.":
+        "Держите карту в слоте, ничего не написано.",
+    "The real card could not be prepared. Check the card and try again.":
+        "Настоящая карта не могла быть подготовлена, проверьте карту и попробуйте еще раз.",
+    "Get more themes":
+        "Другие темы",
+    "Browse":
+        "Обзор",
+    "The theme in use was deleted, so the menu goes back to the default look. It restarts when you leave Settings.":
+        "Тема удалена. При выходе из настроек меню перезапустится со стандартной темой.",
+    "There is not enough free memory for the theme browser.":
+        "Бесплатной памяти для браузера темы не хватает.",
+    "Get":
+        "Скачать",
+    "On the card":
+        "На карте",
+    "Getting the list of themes...":
+        "Загрузка списка тем...",
+    "Could not get the list":
+        "Не удалось получить список",
+    "There are no themes in the list yet.":
+        "Темы в списке пока нет.",
+    "A newer copy of {1} is out. Press A to update it, or delete it.":
+        "Есть новая версия {1}. Нажмите A для обновления или удаления.",
+    "A theme called {1} is already in sd:/riftwii/themes, and was not put there from here. Press A to replace it.":
+        "Тема под названием {1} уже в sd:/riftwii/themes, и не была поставлена оттуда. Нажмите A, чтобы заменить ее.",
+    "{1} themes":
+        "Тем: {1}",
+    "by {1}":
+        "Автор: {1}",
+    "License: {1}":
+        "Лицензия: {1}",
+    "Size: {1}":
+        "Размер: {1}",
+    "Has its own music":
+        "Своя музыка",
+    "No preview":
+        "Нет образца",
+    "Loading the preview...":
+        "Загрузка образца...",
+    "Could not get the list of themes: {1}":
+        "Не удалось получить список тем: {1}",
+    "The theme's folder is removed from sd:/riftwii/themes. You can download it again from here.":
+        "Папка темы удалена из sd:/riftwii/themes. Вы можете скачать ее снова отсюда.",
+    "A newer copy of this theme is out.":
+        "Вышла новая копия этой темы.",
+    "Get the newer copy":
+        "Скачать обновление",
+    "Remove the theme":
+        "Удалить тему",
+    "Replace {1}?":
+        "Заменить {1}?",
+    "A theme called {1} is already in sd:/riftwii/themes, and it was not put there from here. The download replaces it.":
+        "Тема под названием {1} уже в sd:/riftwii/themes, и она не была поставлена туда отсюда.",
+    "Replace":
+        "Заменить",
+    "{1} is deleted. It was the theme in use, so the menu goes back to the default look.":
+        "Удалено: {1}. Меню вернётся к стандартной теме.",
+    "{1} is deleted.":
+        "Удалено: {1}.",
+    "Theme not deleted":
+        "Тема не удалена",
+    "{1} could not be deleted: {2}":
+        "Не удалось удалить {1}: {2}",
+    "Stopped. Nothing was changed.":
+        "Остановлено. Изменений нет.",
+    "Theme not installed":
+        "Тема не установлена",
+    "{1} could not be installed: {2}. Nothing was changed.":
+        "{1} установить не удалось: {2} Ничего не изменилось.",
+    "{1} was not installed.":
+        "Не удалось установить {1}.",
+    "Downloading a theme":
+        "Загрузка темы",
+    "Stopping...":
+        "Остановка...",
+    "The theme browser is busy. Try again in a moment.":
+        "Тематика браузера занята. Попробуй еще раз через минуту.",
+    "{1}: {2} of {3} downloaded":
+        "{1}: загружено {2} из {3}",
+    "{1}: checking the download...":
+        "{1}: проверка загрузки...",
+    "{1}: unpacking, file {2} of {3}":
+        "{1}: распаковка, файл {2} {3}",
+    "{1}: checking the theme...":
+        "{1}: проверка темы...",
+    "{1}: putting it in place...":
+        "{1}: установка...",
+    "1 theme":
+        "1 тема",
+    "Wii Menu sounds":
+        "Звуки меню Wii",
+    "Wii Menu music":
+        "Музыка меню Wii",
+    "The SD card was taken out.":
+        "Карта SD была удалена.",
+    "Put the SD card back in first.":
+        "Сначала вставьте SD-карту.",
+    "The SD card is back in. Reading it again.":
+        "SD-карта вернулась и снова читает.",
+    "USB Gecko log":
+        "Журнал USB Gecko",
+    "WiiRD debugger":
+        "Отладчик WiiRD",
+    "Pause at start":
+        "Пауза при запуске",
+    "Off from the next start of RiftWii.":
+        "Начало следующего старта RiftWii.",
+    "On, but nothing on the PC reads the USB Gecko in slot B, so the log stopped. Start the reader on the PC, then turn this off and on again.":
+        "Включено, но ничего на ПК не считывает USB Gecko в слоте B, поэтому журнал остановился. Запустите считыватель на ПК, затем выключите его и снова включите.",
+    "On. RiftWii's log now also goes to the USB Gecko in slot B.":
+        "Журнал RiftWii теперь также идет на USB Gecko в слоте B.",
+    "On from the next start of RiftWii. No USB Gecko answers in slot B now.":
+        "Начиная со следующего старта RiftWii. Никаких ответов USB Gecko в слоте B сейчас.",
+    "Games start with the plain code handler.":
+        "Игры начинаются с простого обработчика кода.",
+    "Wii games start with the WiiRD debugger, except ones whose RiftWii hooks need its memory. Connect from the PC once the game is running.":
+        "Игры Wii начинаются с отладчика WiiRD, за исключением тех, чьи крючки RiftWii нуждаются в его памяти. Подключайтесь с ПК после запуска игры.",
+    "No USB Gecko answers in slot B or A now. Without one, games start without the debugger.":
+        "USB Gecko не отвечает в слоте B или A. Без него игры начинаются без отладчика.",
+    "A search looks through every genre. Press 1 to end it first.":
+        "Поиск просматривает каждый жанр. Нажмите 1, чтобы закончить его первым.",
+    "Homebrew apps have no genres.":
+        "Приложения Homebrew не имеют жанров.",
+    "No genres yet.":
+        "Жанров пока нет.",
+    "Every genre":
+        "Все жанры",
+    "Up/Down: genre   Let go: show":
+        "Вверх/вниз: жанр. Отпустите для выбора",
+    "The menu is in English: copy apps/riftwii/korean.ttf from the RiftWii zip to the SD card and select RiftWii's menu font, or use the Wii Menu font on a Korean Wii.":
+        "Меню на английском. Скопируйте apps/riftwii/korean.ttf из архива RiftWii на SD-карту и выберите шрифт RiftWii. На корейской Wii можно выбрать шрифт меню Wii.",
+    "Copy a game disc":
+        "Копировать диск",
+    "Reading a whole disc needs a d2x cIOS, and this Wii has none. Install d2x (wii.hacks.guide/cios), then try again.":
+        "Для чтения всего диска требуется d2x cIOS, а у этого Wii его нет. Установите d2x (wii.hacks.guide/cios), а затем попробуйте еще раз.",
+    "The Wii's own IOS reads only the start of a disc. RiftWii restarts under IOS{1} (d2x) for this session; then choose Copy a game disc again.":
+        "Собственная IOS Wii читает только начало диска. RiftWii перезагружается под IOS{1} (d2x) для этой сессии; затем выберите Копировать игровой диск снова.",
+    "The menu runs under IOS{1} for this session, to copy a game disc. Settings > Drives > Copy a game disc.":
+        "Меню работает под IOS{1} для этой сессии, чтобы скопировать игровой диск. Настройки > Драйвы > Копировать игровой диск.",
+    "There is no SD card or FAT32 USB drive to copy the disc to.":
+        "Нет SD-карты или USB-накопителя FAT32 для копирования диска.",
+    "The disc can't be copied: {1}":
+        "Ошибка копирования диска: {1}",
+    "Where should {1} go? It needs {2}.":
+        "Куда {1} идти? Ему нужно {2}.",
+    "{1} free":
+        "Свободно: {1}",
+    "{1} needs {2}, and the {3} has {4} free.":
+        "{1} нуждается в {2}, а {3} свободен {4}.",
+    "Copy {1} ({2}) to {3}? Every partition of the disc goes in: the game, the system update and any channel. This takes about {4} minutes.":
+        "Копировать {1} ({2}) на {3}? Каждый раздел диска входит: игра, обновление системы и любой канал. Это занимает около {4} минут.",
+    "{1} partition(s) could not be looked into, so they are copied whole.":
+        "{1} разделы (разделы) не могут быть рассмотрены, поэтому они копируются целиком.",
+    "Copying {1}":
+        "Копирование {1}",
+    "From the disc to the {1}":
+        "С диска на {1}",
+    "Stop copying {1}?":
+        "Прервать копирование {1}?",
+    "What is copied so far is deleted. It can be copied again later, from the start.":
+        "То, что копируется до сих пор, удаляется. Его можно скопировать снова позже, с самого начала.",
+    "{1} is already on the {2}: {3}":
+        "{1} уже находится на {2}: {3}",
+    "{1} could not be copied: {2}. Nothing was kept.":
+        "{1} не удалось скопировать: {2} Ничего не сохранилось.",
+    "{1} is copied to the {2}. It is on Home now, and plays without the disc.":
+        "Игра {1} скопирована на {2}. Теперь её можно запустить с главного экрана без диска.",
+    "Copying a disc needs a real Wii: Dolphin can't read a whole disc.":
+        "Для копирования нужна консоль Wii. Dolphin не может прочитать весь диск.",
+    "The menu runs under IOS{1}, which is not d2x, so it can't read a whole disc. Choose IOS 58 or a d2x cIOS in Settings > Menu > Menu IOS, start RiftWii again, then choose Copy a game disc.":
+        "Меню работает под IOS{1}, которое не является d2x, поэтому оно не может читать целый диск. Выберите IOS 58 или d2x cIOS в Настройках > Меню > Меню IOS, снова запустите RiftWii, затем выберите Копировать игровой диск.",
+    "Settings > Menu > Menu IOS is set to IOS{1}, which takes effect the next time RiftWii starts. Start RiftWii again, then choose Copy a game disc.":
+        "Настройки > Меню > Меню IOS установлено на IOS{1}, которое вступает в силу в следующий раз, когда RiftWii запускается. Начните RiftWii снова, затем выберите Копировать игровой диск.",
+    "The USB drive is not FAT32 (NTFS, for example), and a copy can only go to a FAT32 USB drive or the SD card.":
+        "USB-накопитель не является FAT32 (например, NTFS), и копия может перейти только на USB-накопитель FAT32 или SD-карту.",
+    "The USB drive is not FAT32, so the copy goes to the SD card.":
+        "USB-накопитель не FAT32, поэтому копия переходит на SD-карту.",
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on the SD card is set to Look for them.":
+        "Игра {1} скопирована на {2}. Диск больше не нужен. Чтобы увидеть игру, выберите «Настройки > Накопители > Игры на SD-карте > Искать».",
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Home > Games from is set to All games.":
+        "Игра {1} скопирована на {2}. Диск больше не нужен. Выберите «Настройки > Главный экран > Источник игр > Все игры».",
+    "{1} is copied to the {2}, and plays without the disc. Parental controls hide it on Home: its age rating is above the highest age allowed.":
+        "{1} копируется на {2} и играет без диска. Родительский контроль скрывает его на Доме: его возрастной рейтинг выше максимально допустимого возраста.",
+    "{1} is copied to the {2}, and plays without the disc. To see it on Home, choose Show > All games.":
+        "{1} копируется на {2} и играет без диска. Чтобы увидеть его на Home, выберите Show > All games.",
+    "Parental controls":
+        "Родительский контроль",
+    "Parental controls PIN":
+        "Родительский контроль PIN",
+    "Wrong PIN":
+        "Неверный PIN",
+    "That is not the parental controls PIN.":
+        "Это не родительский контроль PIN.",
+    "This game has no known age rating, and parental controls lock games without one. Type the PIN to play it.":
+        "Эта игра не имеет известного возрастного рейтинга, и родительский контроль блокирует игры без него.",
+    "This game's age rating could not be read, so parental controls lock it. Type the PIN to play it.":
+        "Возрастной рейтинг этой игры не может быть прочитан, поэтому родительский контроль блокирует его.",
+    "This game's age rating is above what parental controls allow. Type the PIN to play it.":
+        "Возрастной рейтинг этой игры выше того, что позволяет родительский контроль. Введите PIN-код для игры.",
+    "Type the PIN to change parental controls.":
+        "Введите PIN-код для изменения родительского контроля.",
+    "New PIN":
+        "Новый PIN",
+    "Type the new PIN again":
+        "Введите новый PIN-код снова",
+    "PIN not changed":
+        "PIN не изменён",
+    "Lock them":
+        "Заблокировать",
+    "Hide them":
+        "Скрыть",
+    "Treat as too old":
+        "Считать взрослыми",
+    "Allow":
+        "Разрешить",
+    "PIN":
+        "PIN",
+    "Set":
+        "Задать",
+    "Games rated too old":
+        "Игры признаны слишком старыми",
+    "Highest age allowed":
+        "Максимальный возраст разрешен",
+    "Games with no rating":
+        "Игры без рейтинга",
+    "Turn off parental controls":
+        "Отключить родительский контроль",
+    "Turn off":
+        "Выключить",
+    "Parental controls are on":
+        "Родительский контроль осуществляется",
+    "Turn off parental controls?":
+        "Отключить родительский контроль?",
+    "Every game can be started without the PIN again.":
+        "Каждая игра может быть запущена без PIN-кода.",
+    "Ask for the PIN":
+        "Запрашивать PIN",
+    "No PIN":
+        "Без PIN",
+    "Shown":
+        "Видно",
+    "Hidden":
+        "Скрыто",
+    "HOME Menu buttons":
+        "Кнопки меню HOME",
+    "Type the PIN to leave for the Homebrew Channel.":
+        "Введите PIN-код, чтобы выйти на канал Homebrew.",
+    "Type the PIN to leave for Priiloader.":
+        "Введите PIN-код, чтобы выйти на Priiloader.",
+    "Type the PIN to restart the Wii.":
+        "Введите PIN-код для перезапуска Wii.",
+    "Type the PIN to open Settings.":
+        "Введите PIN для открытия настроек.",
+    "Are you sure you want to continue?":
+        "Вы уверены, что хотите продолжить?",
+    "This disc is intended to erase your Wii's system memory. You really shouldn't be opening this unless you know what you're doing.":
+        "Этот диск предназначен для стирания системной памяти вашего Wii. Вы действительно не должны открывать его, если не знаете, что делаете.",
+    "Inserting the Wii Startup Disc doesn't have any effect on your Wii. Your Wii already has started up. You really shouldn't be opening this unless you know what you're doing.":
+        "Вставка диска Wii Startup не оказывает никакого влияния на ваш Wii. Ваш Wii уже запущен. Вы действительно не должны открывать его, если не знаете, что делаете.",
+    "Well, I warned you.\nI hope you made a NAND backup.":
+        "Я предупреждал.\nНадеюсь, у вас есть резервная копия NAND.",
+    "Not started":
+        "Нет запусков",
+    "If you actually considered launching that, you are really bored. Consider using RiftWii to play actual games instead.":
+        "Если вы действительно думали о запуске, вам действительно скучно. Подумайте о том, чтобы использовать RiftWii для игры в реальные игры.",
+    "I think your kids are going to guess the passcode correctly. Are you sure you want to use it?":
+        "Я думаю, что ваши дети будут правильно угадывать пароль. Вы уверены, что хотите его использовать?",
+    "If your kid is a hacker, they're going to guess the passcode correctly. Are you sure you want to use it?":
+        "Если ваш ребенок - хакер, они будут правильно угадывать пароль",
+    "1 setting":
+        "1 настройка",
+    "{1} settings":
+        "Настроек: {1}",
+    "12-hour or 24-hour time.":
+        "12-часовое или 24-часовое время.",
+    "A short tour of RiftWii.":
+        "Краткое знакомство с RiftWii.",
+    "A white box behind channel banners.":
+        "Белая коробка за баннерами канала.",
+    "Blinks the disc slot while a game loads.":
+        "Мгновение дискового слота во время загрузки игры.",
+    "Checks that the Wii is online.":
+        "Проверяет, что Wii находится в сети.",
+    "Copies GameCube saves before each game starts.":
+        "Копии сохранения GameCube перед началом каждой игры.",
+    "Copies a Wii disc to your USB drive or SD card.":
+        "Копирует диск Wii на ваш USB-накопитель или SD-карту.",
+    "Copies network packs again on the next launch.":
+        "Копии сетевых пакетов снова на следующем запуске.",
+    "Copy controller layouts from Nintendont.":
+        "Копирование макетов контроллеров от Nintendont.",
+    "Copy your saves over from Nintendont.":
+        "Перенос сохранений из Nintendont.",
+    "Counts the games you play, for Recently played.":
+        "Подсчитывает игры, в которые вы играете, за недавно сыгранные.",
+    "Default options for installed emulators.":
+        "Варианты по умолчанию для установленных эмуляторов.",
+    "Download themes made by the community.":
+        "Загрузите темы, созданные сообществом.",
+    "Downloads covers Home doesn't have yet.":
+        "Скачивать обложки Home пока не приходится.",
+    "Downloads covers for emulator games.":
+        "Загрузка обложек для игр эмулятора.",
+    "Downloads the newest game names.":
+        "Загружает свежий список названий игр на английском языке.",
+    "Draws the menu for a 4:3 or a 16:9 TV.":
+        "Нарисуйте меню для телевизора 4:3 или 16:9.",
+    "Extra covers from SteamGridDB.":
+        "Дополнительные обложки от SteamGridDB.",
+    "Finds mod packs shared from a PC.":
+        "Найти пакеты модов, совместно используемые с ПК.",
+    "Fix worn sticks and triggers.":
+        "Калибровка стиков и курков.",
+    "GameCube controllers through a USB adapter.":
+        "Контроллеры GameCube через USB-адаптер.",
+    "How games look on Home.":
+        "Вид игр на главном экране",
+    "How loud the menu's clicks are.":
+        "Насколько громки клики в меню.",
+    "How round the Channels view's tiles are.":
+        "Как круглые плитки для просмотра каналов.",
+    "How to set up a USB drive.":
+        "Как подключить USB-накопитель.",
+    "How wide the game's picture is drawn.":
+        "Насколько широка картина игры.",
+    "Install WADs, or copy saves and Miis.":
+        "Установите WAD или скопируйте сохранения и Miis.",
+    "Keeps the music playing while a game starts.":
+        "Музыка продолжает играть, пока игра начинается.",
+    "Lets GameCube controllers rumble.":
+        "Позволяет контроллерам GameCube грохотать.",
+    "Lets RiftWii download names, covers and updates.":
+        "RiftWii позволяет загружать имена, обложки и обновления.",
+    "Lets Wii Remotes rumble.":
+        "Вибрация пультов Wii.",
+    "Lists the Wii's own channels on Home too.":
+        "Также есть собственные каналы Wii на Home.",
+    "Lock games by age rating with a PIN.":
+        "Заблокируйте игры по возрастному рейтингу с помощью PIN-кода.",
+    "Makes games use 4:3 or widescreen.":
+        "Игры используют 4:3 или широкоэкранные.",
+    "More folders to look for games in.":
+        "Больше папок для поиска игр.",
+    "No d2x cIOS was found.":
+        "Не найдена cIOS d2x.",
+    "No settings match \"{1}\".":
+        "Нет настроек по запросу «{1}».",
+    "Plays a game's banner music on its page.":
+        "Играет баннерную музыку игры на своей странице.",
+    "Plays music while the menu is open.":
+        "Играет музыка, пока меню открыто.",
+    "Puts every setting back as it came.":
+        "И каждый раз возвращает все, как было.",
+    "Reads your drives again.":
+        "Повторный поиск на накопителях.",
+    "Removes black bars at the picture's edges.":
+        "Снимает черные полосы по краям картины.",
+    "Removes your SteamGridDB key.":
+        "Удалите ключ SteamGridDB.",
+    "Search settings":
+        "Поиск настроек",
+    "See what your USB controllers are pressing.":
+        "Проверка кнопок USB-контроллеров.",
+    "Sends RiftWii's log to a USB Gecko.":
+        "Отправляет журнал RiftWii на USB Gecko.",
+    "Sends a report to help fix a problem.":
+        "Отправляет отчет, чтобы помочь решить проблему.",
+    "Show advanced settings":
+        "Показать расширенные настройки",
+    "Shows the disc drive on Home.":
+        "Показывает дисковод на Домой.",
+    "Shows the edges of the next and previous pages.":
+        "Показывает края следующей и предыдущей страниц.",
+    "Shows the game's disc on its page.":
+        "Показывает диск игры на своей странице.",
+    "Shows the games you hid from Home.":
+        "Показывает скрытые игры.",
+    "Shows your RiiTag.":
+        "Показывает ваш RiiTag.",
+    "Shrinks the menu if your TV cuts off its edges.":
+        "Сократите меню, если ваш телевизор отрежет его края.",
+    "Smaller tiles with more room between them.":
+        "Маленькие плитки с большим пространством между ними.",
+    "Softens the picture to hide flicker.":
+        "Смягчает картинку, чтобы скрыть мерцание.",
+    "Some USB partitions could not be read.":
+        "Некоторые разделы USB не могут быть прочитаны.",
+    "Start RiftWii from the Wii Menu.":
+        "Начните RiftWii с меню Wii.",
+    "Starts games with the WiiRD debugger.":
+        "Игра начинается с отладчика WiiRD.",
+    "Starts your last game after a short countdown.":
+        "Начинайте свою последнюю игру после короткого отсчета.",
+    "Take pictures while you play.":
+        "Фотографируйте, пока играете.",
+    "Test switches are turning parts of RiftWii off.":
+        "Тестовые выключатели выключают части RiftWii.",
+    "The TV signal games use: 60 Hz, 50 Hz, 480p or 240p.":
+        "Игры с телевизионными сигналами используют: 60 Гц, 50 Гц, 480p или 240p.",
+    "The language games are told to use.":
+        "Языковые игры рекомендуется использовать.",
+    "The language the menu is written in.":
+        "Язык, на котором написано меню.",
+    "The letters the menu is written in.":
+        "Буквы в меню написаны.",
+    "The menu's colors, pictures and sounds.":
+        "Цвета меню, картинки и звуки.",
+    "The online service that replaces Nintendo's.":
+        "Онлайн-сервис, который заменит Nintendo.",
+    "The order games are listed in.":
+        "Игры заказа перечислены в.",
+    "The system software games run under.":
+        "Системные программные игры работают под.",
+    "The system software the menu runs under.":
+        "Системное программное обеспечение, под которым работает меню.",
+    "Use USB controllers, keyboards and mice.":
+        "Используйте контроллеры USB, клавиатуры и мыши.",
+    "Uses this Wii's own menu music.":
+        "Использует собственную музыку меню Wii.",
+    "Uses this Wii's own menu sounds.":
+        "Использует собственное меню Wii.",
+    "What changed in this version.":
+        "Что изменилось в этой версии.",
+    "What the copy of the Wii's memory keeps.":
+        "Что сохранит копия памяти Wii.",
+    "What you see while a game starts.":
+        "Что вы видите, когда начинается игра.",
+    "Where Wii games keep their saves.":
+        "Место для сохранений игр Wii.",
+    "Where you go when you quit a game.":
+        "Куда ты идешь, когда бросаешь игру?",
+    "Whether games are looked for on the SD card.":
+        "Ищете ли вы игры на SD-карте?",
+    "Which buttons take you out of a game.":
+        "Какие кнопки выводят вас из игры?",
+    "Which drive holds the copy of the Wii's memory.":
+        "На каком диске хранится копия памяти Wii.",
+    "Which games Home shows.":
+        "Игры на главном экране",
+    "Which memory card GameCube games use.":
+        "Какую карту памяти используют игры GameCube.",
+    "Which page Home opens on.":
+        "Начальная страница",
+    "Which song the menu plays.":
+        "Музыка в меню",
+    "Who made RiftWii's parts, and its license.":
+        "Который сделал детали RiftWii и его лицензию.",
+    "Your SteamGridDB key.":
+        "Ключ SteamGridDB.",
+    "RiftPlay: GameCube and USB controllers play as Wii Remotes":
+        "RiftPlay: геймпады GameCube и USB вместо пультов Wii",
+    "RiftPlay: fixes for Wii Party and Mario Super Sluggers":
+        "RiftPlay: исправления для Wii Party и Mario Super Sluggers",
+    "See a game's box in 3D, and take the disc out":
+        "Поверните 3D-коробку игры и достаньте диск",
+    "GameCube LAN play: pick a public room from a list":
+        "Игра по сети на GameCube: выберите открытую комнату",
+    "Move homebrew apps on Home: hold B and press A":
+        "Чтобы переместить приложение, удерживайте B и нажмите A.",
+    "Settings > Drives: turn off the game search at start":
+        "Настройки > Накопители: отключение поиска при запуске",
+    "RVZ note before a game starts":
+        "Подсказка об RVZ",
+    "Show again":
+        "Показать снова",
+    "Don't show again turned off the RVZ note before a game starts.":
+        "Не показывайте снова выключенную ноту RVZ перед началом игры.",
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.":
+        "Вы выключили заметку \"RVZ - экспериментальная\", которая появляется перед началом игры RVZ. Шоу снова возвращает ее. Предупреждения о конкретной игре остаются.",
+    "The RVZ note comes before RVZ games again.":
+        "Нота RVZ снова появляется перед играми RVZ.",
+    "Channel background":
+        "Фон канала",
+    "White":
+        "Белый",
+    "Transparent":
+        "Прозрачный",
+    "Show non-game channels":
+        "Каналы без игр",
+    "Nintendo's own channels are listed on Home now.":
+        "Собственные каналы Nintendo теперь указаны на Home.",
+    "Only games are listed on Home now.":
+        "В настоящее время на сайте Home представлены только игры.",
+    "Boot from":
+        "Источник запуска",
+    "Boot":
+        "Запуск",
+    "Real NAND":
+        "NAND консоли",
+    "Emulated NAND":
+        "Эмуляция NAND",
+    "Game IOS":
+        "IOS игры",
+    "The IOS RiftWii starts the channel under.":
+        "IOS RiftWii запускает новый канал.",
+    "Emulated NAND (not here)":
+        "Эмуляция NAND (недоступно)",
+    "Real NAND (not here)":
+        "NAND консоли (недоступно)",
+    "The Wii has no copy of this game that can start. Pick the emulated NAND, or install the game there.":
+        "У Wii нет копии этой игры, которая может начаться. Выберите эмулированную NAND или установите игру там.",
+    "Starts like the Wii Menu, with saves on the Wii. Game IOS, cheats and RiftWii loader extras do not apply.":
+        "Запуск через меню Wii с сохранениями на Wii. Настройки IOS игры, чит-коды и дополнения RiftWii не применяются.",
+    "The copy RiftWii lists starts, with its own save.":
+        "Копия списков RiftWii начинается с собственного сохранения.",
+    "The copy in {1} starts, and saves stay there on the SD card.":
+        "Копия в {1} начинается и сохраняет оставаться там на SD-карте.",
+    "The emulated NAND's copy starts; its save is on the SD card in {1}.":
+        "Начинается копия эмулированного NAND; его сохранение находится на SD-карте в {1}.",
+    "{1} has no copy of this game. Install it there from its WAD first.":
+        "{1} не имеет копии этой игры. Установите ее там из своего WAD первым.",
+    "No copy of this channel has its program data. Install it on the Wii or in the emulated NAND.":
+        "Ни одна копия этого канала не имеет программных данных. Установите его на Wii или в эмулируемом NAND.",
+    "Homebrew":
+        "Homebrew",
+    "1 app":
+        "1 приложение",
+    "{1} apps":
+        "Приложений: {1}",
+    "No homebrew matches \"{1}\". Press 1 to change the view.":
+        "Нет приложений по запросу «{1}». Нажмите 1 для смены вида.",
+    "No homebrew yet: each app is a folder in sd:/apps with its boot.dol and meta.xml. Press 1 to change the view.":
+        "Приложений пока нет. Поместите каждое в отдельную папку в sd:/apps с файлами boot.dol и meta.xml. Для смены вида нажмите 1.",
+    "The apps folder (sd:/apps) could not be read. Press 1 to change the view.":
+        "Папку приложений (sd:/apps) читать не удалось. Нажмите 1, чтобы изменить вид.",
+    "It cannot start: {1}.":
+        "Ошибка запуска: {1}.",
+    "The app will start when ready.":
+        "Приложение начнется, когда будет готово.",
+    "Start {1}?":
+        "Запустить {1}?",
+    "Would you like to start {1} ({2}) by {3}?":
+        "Вы хотите начать с {1} ({2}) на {3}?",
+    "Would you like to start {1} ({2})?":
+        "Вы хотите начать с {1} ({2})?",
+    "Would you like to start {1} by {2}?":
+        "Хотите начать с {1} на {2}?",
+    "Would you like to start {1}?":
+        "Хотели бы вы начать {1}?",
+    "this app's program is a boot.elf, and RiftWii starts boot.dol apps only":
+        "Программа этого приложения - boot.elf, и RiftWii запускает только приложения boot.dol",
+    "Apps keep RiftWii's IOS and hardware access.":
+        "Приложения поддерживают IOS и аппаратный доступ RiftWii.",
+    "When the app exits, it comes back to RiftWii.":
+        "Когда приложение выходит, оно возвращается в RiftWii.",
+    "When the app exits, it goes back to the Homebrew Channel, which started RiftWii.":
+        "Когда приложение выходит, оно возвращается на канал Homebrew, который запустил RiftWii.",
+    "When the app exits, it goes to the Wii Menu, because Quitting a game is set to Wii Menu.":
+        "Когда приложение выходит, оно переходит в меню Wii, потому что выход из игры настроен на меню Wii.",
+    "1: all apps":
+        "1: все приложения",
+    "Testing the network...":
+        "Тестирование сети...",
+    "Offline":
+        "Без сети",
+    "The network could not start. Check the Wii's Internet settings.":
+        "Сеть не могла запуститься. Проверьте настройки Wii в Интернете.",
+    "No HTTP response. Check the connection and try again.":
+        "Нет HTTP-ответа. Проверьте соединение и попробуйте еще раз.",
+    "The network is busy. Try again when the download finishes.":
+        "Сеть занята. Попробуй еще раз, когда загрузка закончится.",
+    "The USB drive plugged in is a Wii U's own storage drive. RiftWii can't read it, so it leaves it alone. For Wii games on USB, use a drive formatted FAT32 on a computer (NTFS works too).":
+        "Подключенный USB-накопитель - это собственный накопитель Wii U. RiftWii не может его прочитать, поэтому он оставляет его в покое. Для игр Wii на USB используйте диск, отформатированный FAT32 на компьютере (NTFS также работает).",
+    "1. Use the USB port nearest to the edge.":
+        "1.Используйте порт USB, ближайший к краю.",
+    "2. For big drives: a Y-cable or their own power.":
+        "2. Для больших дисков: Y-кабель или их собственная мощность.",
+    "3. FAT32 recommended; NTFS and WBFS work too.":
+        "3. Рекомендуемый FAT32; работают также NTFS и WBFS.",
+    "4. Games in the /wbfs or /games folder.":
+        "4. Игры в папке /wbfs или /games.",
+    "5. A d2x cIOS in slot 249/250/251.":
+        "5. D2x cIOS в слоте 249/250/251.",
+    "RiftWii's font is missing. Copy apps/riftwii/font.ttf from the RiftWii zip to the SD card.":
+        "Нет шрифта RiftWii. Скопируйте apps/riftwii/font.ttf из архива RiftWii на SD-карту.",
+    "Bring your Nintendont saves?":
+        "Перенести сохранения Nintendont?",
+    "RiftWii found {1} Nintendont memory cards in {2}. Copy their saves? Nintendont's files are not changed.":
+        "Карт памяти Nintendont в папке {2}: {1}. Скопировать сохранения? Файлы Nintendont останутся без изменений.",
+    "Choose saves":
+        "Выбрать сохранения",
+    "Bring all":
+        "Перенести все",
+    "Bring your Nintendont saves":
+        "Перенос из Nintendont",
+    "No saves from Nintendont":
+        "Нет сохранений Nintendont",
+    "RiftWii found no Nintendont memory cards in {1}. Nintendont keeps them in its saves folder when its memory card emulation is on.":
+        "RiftWii не обнаружил карт памяти Nintendont в {1}. Nintendont хранит их в папке сохранения при включенной эмуляции карты памяти.",
+    "The Nintendont memory cards RiftWii found hold no saves it can bring.":
+        "Карты памяти Nintendont, найденные RiftWii, не содержат сейвов, которые они могут принести.",
+    "Press A to tick or untick this save.":
+        "Нажмите A, чтобы поставить или снять отметку.",
+    "This save is damaged, so it cannot be brought.":
+        "Сохранение повреждено. Перенос невозможен.",
+    "Tick all":
+        "Выбрать всё",
+    "Ticks every save that can be brought.":
+        "Отмечает все доступные сохранения.",
+    "Bring the ticked saves":
+        "Перенести выбранные",
+    "Copies the ticked saves to RiftWii's memory cards. Nintendont's files are not changed.":
+        "Копии сохранений на картах памяти RiftWii. Файлы Nintendont не изменены.",
+    "Tick the saves you want to bring first.":
+        "Нажмите на сейфы, которые вы хотите принести первым.",
+    "Nintendont saves brought":
+        "Сохранения Nintendont перенесены",
+    "The installer ran, but the channel is still version {1}.":
+        "Установщик работал, но канал по-прежнему версия {1}.",
+    "The channel installer ({1}) is missing or damaged":
+        "Установщик канала ({1}) отсутствует или поврежден",
+    "{1} could not be read again after the IOS restart":
+        "{1} после перезапуска IOS читать больше нельзя",
+    "RiftWii opened the installer and hasn't seen it finish. A problem report with sd:/riftwii/channel.log helps.":
+        "RiftWii открыл установщик и не видел, как он закончил. Помогает отчет о проблеме с sd:/riftwii/channel.log.",
+    "The channel installer could not be opened: {1}.":
+        "Установщик канала открыть не удалось: {1}.",
+    "the SD card would not save a note before the installer (is it locked?)":
+        "SD-карта не будет сохранять заметку перед установщиком (она заблокирована?)",
+    "RiftWii can't leave a note on the SD card, so if the installer hangs the next start won't know":
+        "RiftWii не может оставить заметку на SD-карте, поэтому, если установщик повесит следующий запуск, он не будет знать, что это такое",
+    "Open anyway":
+        "Всё равно открыть",
+    "My RiiTag":
+        "Мой RiiTag",
+    "Refresh":
+        "Обновить",
+    "Downloading your tag...":
+        "Скачать свой тег...",
+    "No tag to show":
+        "Нет данных RiiTag",
+    "There is not enough free memory to show your tag.":
+        "Не хватает свободной памяти, чтобы показать ваш тег.",
+    "Your tag could not be downloaded: {1}. Press A to try again.":
+        "Ваш тег не мог быть загружен: {1} Нажмите А, чтобы попробовать еще раз.",
+    "Your tag from riitag.t0g3pii.de, for the Discord ID riitag_id in sd:/riftwii/settings.txt. It shows the game you last played when riitag_key is set too.":
+        "Ваш тег от riitag.t0g3pii.de, для идентификатора Discord riitag_id в sd:/riftwii/settings.txt. Он показывает игру, в которую вы в последний раз играли, когда установлен riitag_key.",
+    "There is no box art for this game yet.":
+        "Для этой игры пока нет бокс-арта.",
+    "Back of the box":
+        "Оборот",
+    "Front of the box":
+        "Обложка",
+    "Spin":
+        "Крутить",
+    "Take out the disc":
+        "Вынуть диск",
+    "Put the disc back":
+        "Вернуть диск",
+    "Music file":
+        "Файл музыки",
+    "RiftWii's own":
+        "Музыка RiftWii",
+    "{1} (shuffled)":
+        "{1} (вразброс)",
+    "Menu music is off. Turn it on first.":
+        "Музыка меню выключена. Сначала включите ее.",
+    "RiftWii's own music":
+        "Собственная музыка RiftWii",
+    "Up a folder":
+        "На уровень выше",
+    "Shuffle this folder":
+        "Перемешать треки в папке",
+    "Shuffle":
+        "Перемешать",
+    "Pick a song (.ogg or .mp3) or a playlist (.m3u/.m3u8), or open a folder and pick Shuffle this folder to hear all its songs in a shuffled order.":
+        "Выберите песню (.ogg или .mp3) или плейлист (.m3u/.m3u8), или откройте папку и выберите эту папку, чтобы услышать все ее песни в перетасованном порядке.",
+    "There is no USB drive, or RiftWii has not finished reading it yet.":
+        "USB-накопитель отсутствует, а RiftWii еще не закончил его чтение.",
+    "There are no .ogg or .mp3 songs in this folder or the folders in it.":
+        "В этой папке или в папках нет песен .ogg или .mp3.",
+    "Emulators":
+        "Эмуляторы",
+    "Emulator defaults":
+        "Настройки эмулятора",
+    "Started with {1} ({2}).":
+        "Началось с {1} ({2}).",
+    "Could not save emulator settings.":
+        "Не удалось сохранить настройки эмулятора.",
+    "The emulator arguments are invalid or too long. See session.log.":
+        "Аргументы эмулятора недействительны или слишком длинные. См. session.log.",
+    "Covers for emulator games":
+        "Игры для эмуляторов",
+    "SteamGridDB covers":
+        "Обложки SteamGridDB",
+    "Key found":
+        "Ключ найден",
+    "No API key":
+        "Нет ключа API",
+    "Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.":
+        "Эмуляторные обложки // либретто-этикетки авторов, MobyGames и Fandom. Факультативные обложки: SteamGridDB авторов. Оригинальные работы принадлежат разработчикам игр и издателям.",
+    "Mod files are missing":
+        "Не хватает файлов мода",
+    "Some mod files are missing. Their file or memory changes will be left out. Copy the files and try again, or review the list to play anyway.":
+        "Некоторые мод-файлы отсутствуют. Их файл или изменения памяти будут исключены. Копируйте файлы и попробуйте снова, или просмотрите список, чтобы играть в любом случае.",
+    "Review files":
+        "Проверить файлы",
+    "Play anyway":
+        "Всё равно играть",
+    "Missing for {1}:":
+        "Для {1} не хватает:",
+    "USB: {1} partition(s) could not be opened. See Drives.":
+        "USB: {1} раздел(ы) открыть нельзя. См. Диски.",
+    "{1} MiB":
+        "{1} МиБ",
+    "Check this partition on a computer, then choose Look for games again. Other partitions' games are kept.":
+        "Проверьте этот раздел на компьютере, затем выберите Ищите игры снова. Другие игры разделов сохранены.",
+    "USB partition {1} could not be opened":
+        "USB-раздел {1} открыть не удалось",
+    "The partition could not be read from the drive.":
+        "Перегородка не могла быть прочитана с диска.",
+    "RiftWii cannot read exFAT. Move these games to a FAT32 or NTFS partition.":
+        "RiftWii не может читать exFAT. Переместите эти игры в раздел FAT32 или NTFS.",
+    "The {1} data could not be read.":
+        "Данные {1} не могут быть прочитаны.",
+    "RiftWii could not read this partition as FAT32, NTFS or WBFS.":
+        "RiftWii не может читать этот раздел как FAT32, NTFS или WBFS.",
+    "This pack can't save to the SD card":
+        "Этот пакет не может сохраняться на SD-карте",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.":
+        "Режимы, которые хранят файлы на SD-карте, такие как пакеты Pulsar, не найдут и не сохранят свои настройки, призраки или таблицы лидеров. Ваши файлы на SD-карте в безопасности.",
+    "RiftWii couldn't connect the pack's program to the SD card.":
+        "RiftWii не смог подключить программу пакета к SD-карте.",
+    "The selected code mod uses the SD card directly.":
+        "Выбранный мод кода использует SD-карту напрямую.",
+    "RiftWii couldn't open the SD card for the game.":
+        "RiftWii не смогла открыть SD-карту для игры.",
+    "RiftWii couldn't find the SD card's main folder.":
+        "RiftWii не смог найти основную папку SD-карты.",
+    "RiftWii couldn't find how this game opens files.":
+        "RiftWii не смог найти, как эта игра открывает файлы.",
+    "The game is missing some functions needed for SD card access.":
+        "В игре отсутствуют некоторые функции, необходимые для доступа к SD-картам.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.":
+        "RiftWii не смогла подключить одну из файловых функций игры к SD-карте.",
+    "A test switch turned off SD card access for packs.":
+        "Тестовый выключатель отключил доступ к SD-карте для пакетов.",
+    "Memory card could not be read":
+        "Карту памяти читать нельзя",
+    "RiftWii could not read {1}. The file was not changed. Check the SD card and keep a copy of this file before trying again.":
+        "RiftWii не смог прочитать {1}. Файл не был изменен. Проверьте SD-карту и сохраните копию этого файла, прежде чем пытаться снова.",
+    "The file was not changed. Check the SD card and keep a copy of this file before trying again.":
+        "Файл не был изменен. Проверьте SD-карту и сохраните копию этого файла, прежде чем пытаться снова.",
+    "Games cannot start":
+        "Не удалось запустить игры",
+    "USB games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
+        "USB-игры нуждаются в d2x cIOS, который не установлен. Установите d2x cIOS, следуя руководству по настройке на wii.hacks.guide, а затем попробуйте еще раз.",
+    "SD games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
+        "SD-игры нуждаются в d2x cIOS, который не установлен. Установите d2x cIOS, следуя руководству по настройке на wii.hacks.guide, а затем попробуйте еще раз.",
+    "Mods could not be prepared":
+        "Не удалось подготовить моды",
+    "{1} needs its mod folder to be {2}.":
+        "{1} нуждается в папке мод {2}.",
+    "Required file: {1}":
+        "Необходимый файл: {1}",
+    "This mod is for {1}. Your game is {2}.":
+        "Это мод для {1}. Ваша игра {2}.",
+    "Use the mod's files for {1} instead. If it has none, it doesn't work with your game.":
+        "Вместо этого используйте файлы мода для {1}. Если у него нет, он не работает с вашей игрой.",
+    "{1} is one folder too deep. Move its contents into {2}.":
+        "{1} - это слишком глубокая папка. Переместите ее содержимое в {2}.",
+    "Rename {1} to exactly {2}.":
+        "Переименовать {1} в {2}.",
+    "Move {1} to {2}.":
+        "Переместите {1} в {2}.",
+    "Copy the {1} folder from the mod's download so that it is {2} itself.":
+        "Скопируйте папку {1} из загрузки мода так, чтобы она была самой {2}.",
+    "Needs the internet":
+        "Нужен интернет",
+    "Choose the picture shown in Channels.":
+        "Выберите картинку, показанную на каналах.",
+    "Back to automatic":
+        "Вернуть автовыбор",
+    "Title screen":
+        "Заставка",
+    "Screenshot":
+        "Снимок экрана",
+    "Box art":
+        "Обложка",
+    "SteamGridDB":
+        "SteamGridDB",
+    "Connect the Wii to the internet, then turn on {1} in {2} > {3}.":
+        "Подключите Wii к Интернету, затем включите {1} в {2} > {3}.",
+    "No pictures found.":
+        "Изображений нет.",
+    "Could not load pictures.":
+        "Не удалось загрузить изображения.",
+    "Could not load this picture.":
+        "Не удалось загрузить эту картину.",
+    "A picture could not be loaded.":
+        "Фотография не может быть загружена.",
+    "Not enough memory.":
+        "Недостаточно памяти.",
+    "Could not save the picture.":
+        "Не удалось сохранить изображение.",
+    "This picture was added or changed by hand. Delete it and use automatic pictures?":
+        "Вы добавили или изменили это изображение вручную. Удалить его и включить автовыбор?",
+    "This picture was added or changed by hand. Replace it with the one you picked?":
+        "Вы добавили или изменили это изображение вручную. Заменить его выбранным?",
+    "Save location":
+        "Место сохранения",
+    "Changing this never moves or deletes saves already made.":
+        "Уже созданные сохранения останутся на месте.",
+    "In use":
+        "Используется",
+    "Use default options for this game":
+        "Используйте опции по умолчанию для этой игры",
+    "Needed: {1}":
+        "Нужно: {1}",
+    "Also works with: {1}":
+        "Также работает с: {1}",
+    "Up and Down scroll":
+        "Вверх и вниз для загрузки",
+    "Up and Down scroll the story":
+        "Вверх и вниз прокрутите историю",
+    "Controllers and story":
+        "Контроллеры и история",
+    "Some WAD files could not be read. Check sd:/riftwii/session.log for the file names and reasons.":
+        "Некоторые файлы WAD не могут быть прочитаны. Проверьте sd:/riftwii/session.log по именам файлов и причинам.",
+    "The WAD is prepared on first play. Saves stay in {1} on the SD card.":
+        "При первом запуске RiftWii подготовит WAD. Сохранения будут в {1} на SD-карте.",
+    "Getting the game ready":
+        "Подготовить игру",
+    "Getting {1} ready, first time only":
+        "Приготовление {1}, только в первый раз",
+    "The game could not be prepared":
+        "Игра не могла быть подготовлена",
+    "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log.":
+        "WAD может быть поврежден, или SD-карта может быть полной или заблокированной. Проверьте файл и свободное пространство, а затем попробуйте еще раз. Подробности в sd:/riftwii/session.log.",
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.":
+        "Dolphin and libogc // Как ведет себя широкополосный адаптер GameCube, для LAN-игры; читать как документацию, не копировать код.",
+    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.":
+        "Служба ES Dolphin (GPL-2.0-или более поздняя) и Wiibrew // расшифровка ключа WAD только для чтения через IOS, читается как документация; ни кода, ни байтов ключей не копируется.",
+    "No games here":
+        "Здесь нет игр",
+    "Show all games":
+        "Показать все игры",
+    "Show every drive":
+        "Все накопители",
+    "Games from: {1}":
+        "Источник игр: {1}",
+    "No game matches \"{1}\".":
+        "По запросу «{1}» ничего не найдено.",
+    "No games with mods were found.":
+        "Игр с модами не найдено.",
+    "No homebrew apps were found in sd:/apps.":
+        "В sd:/apps нет приложений.",
+    "No emulator games were found.":
+        "Никаких эмуляторных игр обнаружено не было.",
+    "No games here have been played from RiftWii yet.":
+        "На данный момент никаких игр от RiftWii не проводилось.",
+    "Mark a game as a favourite on its page.":
+        "Отметьте игру как любимую на своей странице.",
+    "Wii games":
+        "Игры Wii",
+    "GameCube games":
+        "Игры GameCube",
+    "Wii":
+        "Wii",
+    "No Wii games were found.":
+        "Игры для Wii не найдены.",
+    "No GameCube games were found.":
+        "Игры GameCube не найдены.",
+    "Downloads":
+        "Загрузки",
+    "Back up GameCube saves":
+        "Копия сохранений GameCube",
+    "Copy the mod pack to the top of the SD card or USB drive as it came. Its XML goes in riivolution; keep the other folders where the pack puts them. Pick a game, open Mods, switch a pack on and choose its options. Press B to go back to the game's page, where Play (or +) plays the game with them.":
+        "Скопируйте набор модов в корень SD-карты или USB-накопителя. Поместите XML в папку riivolution, остальные папки оставьте как в наборе. Выберите игру, откройте «Моды», включите набор и настройте его. Нажмите B для возврата к игре, затем «Играть» или +.",
+    "Downloads are off. Turn on Settings > Online > Downloads first.":
+        "Загрузки отключены. Включите их в разделе «Настройки > Сеть > Загрузки».",
+    "They come from GameTDB's database of Wii games. Turn on Settings > Online > Downloads to get it.":
+        "Источник данных об играх Wii — GameTDB. Включите «Настройки > Сеть > Загрузки».",
+    "No emulators found. Put an emulator with its RiftWii add-on file in its app folder, or add WiiFlow plugin files. Then use Settings > Drives > Look for games again. See Emulators in the guide on GitHub.":
+        "Никаких эмуляторов не найдено. Поместите эмулятор с его дополнительным файлом RiftWii в папку приложения или добавьте файлы плагинов WiiFlow. Затем используйте Настройки > Драйвы > Опять ищите игры. См. эмуляторы в руководстве по GitHub.",
+    "Left to the mod":
+        "Задаёт мод",
+    "Off: no server chosen":
+        "Выключено: сервер не выбран",
+    "Through {1}":
+        "Через {1}",
+    "Match the width the game draws.":
+        "Сопоставьте ширину, которую рисует игра.",
+    "Use the broadcast-safe width of 704 pixels.":
+        "Используйте широковещательную безопасную ширину 704 пикселей.",
+    "Fill the screen from side to side.":
+        "Заполните экран из стороны в сторону.",
+    "Keep the game's own picture width.":
+        "Сохраняйте собственную ширину изображения игры.",
+    "No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.":
+        "Игр пока нет. Поиск на SD-карте отключён в разделе «Настройки > Накопители > Игры на SD-карте». Поместите игры WBFS, ISO или RVZ в папку wbfs или games на USB-накопителе. Выберите «Настройки > Накопители > Повторить поиск игр».",
+    "No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.":
+        "Игр пока нет. Поместите игры WBFS, ISO или RVZ в папку wbfs или games в корне SD-карты или USB-накопителя. Выберите «Настройки > Накопители > Повторить поиск игр».",
+    "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again.":
+        "В настройках можно выбрать язык, настроить изображение, сеть и обновления. Справка есть на странице RiftWii в GitHub и в Discord. Чтобы пройти обучение снова, выберите «Настройки > Справка > Обучение».",
+    "You can bring it back any time in Settings > Home > Disc Channel.":
+        "Вернуть канал можно в разделе «Настройки > Главный экран > Канал диска».",
+    "Home is in your own order now. Settings > Home > Home order puts it back A to Z.":
+        "Теперь порядок свой. Чтобы вернуть сортировку по алфавиту, откройте «Настройки > Главный экран > Порядок игр».",
+    "{1} is installed. Pick it in Settings > Menu > Theme to use it. Press A to delete it.":
+        "Тема {1} установлена. Выберите её в разделе «Настройки > Меню > Тема». Для удаления нажмите A.",
+    "Press A to download {1} into sd:/riftwii/themes. Nothing changes until you pick it in Settings > Menu > Theme.":
+        "Нажмите A, чтобы загрузить {1} в sd:/riftwii/themes. Ничто не меняется, пока вы не выберете его в Настройках > Меню > Тема.",
+    "{1} is installed. Pick it in Settings > Menu > Theme to use it.":
+        "{1} установлен. Выберите его в Настройках > Меню > Тема для его использования.",
+    "Not applied":
+        "Не применено",
+    "This game checks its own code. Picture, language, region, controller, online and cheat changes stay off so it can start.":
+        "Эта игра проверяет свой собственный код. Картинка, язык, регион, контроллер, онлайн и изменения чита остаются в стороне, чтобы он мог начаться.",
+    "Off (CTGP-R)":
+        "Выкл. (CTGP-R)",
+    "Cheats can't be turned on while CTGP-R is enabled. Turn CTGP-R off in Mods to use cheats.":
+        "Читы нельзя включить, пока включена CTGP-R. Выключите CTGP-R в модах, чтобы использовать читы.",
+    "Other mods can't be enabled while CTGP-R is on. Turn CTGP-R off to use them.":
+        "Другие моды не могут быть включены, пока включен CTGP-R. Выключите CTGP-R, чтобы использовать их.",
+    "CTGP-R is on, so cheats and other mods were turned off. They can't be enabled while it is on.":
+        "CTGP-R включена, поэтому читы и другие моды были отключены. Они не могут быть включены, пока он включен.",
+    "RiftWii ran out of memory while starting the game. Turn off menu music and try again, or send a problem report.":
+        "У RiftWii закончилась память во время запуска игры. Выключите музыку меню и попробуйте снова, или отправьте отчет о проблеме.",
+    "Nintendont's card":
+        "Карта Nintendont",
+    "Dolphin's card":
+        "Карта Dolphin",
+    "The selected memory card is missing. Choose another card on the game's page.":
+        "Выбранная карта памяти отсутствует. Выберите другую карту на странице игры.",
+    "The memory card file could not be read. Nothing was changed.":
+        "Файл карты памяти не мог быть прочитан. Ничего не менялось.",
+    "The memory card could not be backed up. The game was not started.":
+        "Карта памяти не могла быть подкреплена. Игра не была начата.",
+    "This memory card needs a FAT32 drive so the game can save to it.":
+        "Чтобы игра могла записывать сохранения на эту карту, нужен накопитель FAT32.",
+    "Cheat file":
+        "Файл чит-кодов",
+    "Report how it runs":
+        "Сообщите, как он работает",
+    "This game has no ID, so it can't be reported.":
+        "У этой игры нет удостоверения личности, поэтому о ней нельзя сообщить.",
+    "Scan the code with a phone to report how this game runs. The form opens with the game filled in. Or go to:":
+        "Отсканируйте код с телефона, чтобы сообщить, как работает эта игра. Форма открывается с заполненной игрой. Или перейдите к:",
+    "Go to this link to report how this game runs. The form opens with the game filled in:":
+        "Перейдите по этой ссылке, чтобы сообщить, как работает эта игра. Форма открывается с заполненной игрой:",
+    "Report":
+        "Отчёт",
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.":
+        "Перезагрузите сейчас, чтобы применить эти настройки: {1} Позже сохраняйте свои изменения для следующего старта.",
+    "Settings changed: {1}":
+        "Изменены настройки: {1}",
+    "Wii saves":
+        "Сохранения Wii",
+    "NAND keeps":
+        "В памяти NAND",
+    "USB Loader GX's":
+        "Из USB Loader GX",
+    "Saves, settings and Miis":
+        "Сохранения, настройки и Mii",
+    "Settings > Games > Wii saves decides.":
+        "Задаётся в «Настройки > Игры > Сохранения Wii».",
+    "Launch screen":
+        "Экран запуска",
+    "Game's box":
+        "Коробка игры",
+    "Log":
+        "Журнал",
+    "Press any button to see what RiftWii is doing.":
+        "Нажмите любую кнопку, чтобы увидеть, что делает RiftWii.",
+    "Press a button on a GameCube controller to see what RiftWii is doing.":
+        "Нажмите на контроллере GameCube, чтобы увидеть, что делает RiftWii.",
+    "Manage game":
+        "Управление игрой",
+    "Hide from Home":
+        "Скрыть с главного экрана",
+    "Unhide from Home":
+        "Вернуть на главный экран",
+    "Rename":
+        "Переименовать",
+    "Restore name":
+        "Вернуть название",
+    "Delete this game":
+        "Удалить игру",
+    "Show hidden games":
+        "Показать скрытые игры",
+    "The game could not be deleted. See session.log for the reason.":
+        "Не удалось удалить игру. Причина указана в session.log.",
+    "Hide or rename this game, manage its files, or read about it.":
+        "Спрячьте или переименуйте эту игру, управляйте ее файлами или читайте об этом.",
+    "Use the game's original name again.":
+        "Используйте оригинальное название игры.",
+    "Kept":
+        "Оставлено",
+    "Could not delete {1}. Some files may already be gone. See session.log for details.":
+        "Не удалось удалить {1}. Часть файлов могла быть удалена. Подробности в session.log.",
+    "Starting in {1} seconds. Press any button to cancel.":
+        "Начиная с {1} секунд. Нажмите любую кнопку, чтобы отменить.",
+    "Use this game's card, a shared card, Nintendont's card, Dolphin's card, or a real card in slot A (Wii only).":
+        "Выберите карту игры, общую карту, карту Nintendont, Dolphin или карту в слоте A (только Wii).",
+    "Use this game's card, a shared card, Nintendont's card, or a real card in slot A (Wii only).":
+        "Выберите карту игры, общую карту, карту Nintendont или карту в слоте A (только Wii).",
+    "Use this game's card, a shared card, Dolphin's card, or a real card in slot A (Wii only).":
+        "Используйте карту этой игры, общую карту, карту Dolphin или настоящую карту в слоте A (только для Wii).",
+    "Could not save choices":
+        "Ошибка записи настроек",
+    "Choices for this game could not be saved. Check the SD card is not full or locked.":
+        "Не удалось сохранить настройки игры. Проверьте свободное место на SD-карте и защиту от записи.",
+    "Play anyway?":
+        "Всё равно играть?",
+    "Search apps":
+        "Поиск приложений",
+    "System tools":
+        "Системные утилиты",
+    "Game tools":
+        "Игровые утилиты",
+    "Creative":
+        "Творчество",
+    "Demos and toys":
+        "Демо и мини-игры",
+    "Media":
+        "Мультимедиа",
+    "Internet":
+        "Интернет",
+    "Online services":
+        "Сетевые сервисы",
+    "Loaders":
+        "Загрузчики",
+    "My apps":
+        "Мои приложения",
+    "Getting the list of apps...":
+        "Получить список приложений...",
+    "Could not get the list of apps: {1}":
+        "Не удалось получить список приложений: {1}",
+    "No app matches {1}.":
+        "Ни одно приложение не совпадает {1}.",
+    "No apps from here are on the SD card yet.":
+        "Никаких приложений на SD-карте пока нет.",
+    "On the SD card":
+        "На SD-карте",
+    "You have RiftWii {1}.":
+        "У вас есть RiftWii {1}.",
+    "Get it on a PC":
+        "Скачать на ПК",
+    "Its own page":
+        "Страница приложения",
+    "{1} does the same and is kept up to date.":
+        "{1} делает то же самое и обновляется.",
+    "Newer app":
+        "Новая версия",
+    "Next page":
+        "Далее",
+    "Installed, version {1}":
+        "Установка, версия {1}",
+    "Version {1}, {2}":
+        "Версия {1}, {2}",
+    "It is on the SD card already. Put version {1} in its place.":
+        "Он уже на SD-карте. Поставьте на его место версию {1}.",
+    "The Wii can't unpack it: scan the code.":
+        "Wii не может распаковать его: отсканируйте код.",
+    "To the SD card, {1}":
+        "Для SD-карты {1}",
+    "Finishing...":
+        "Завершение...",
+    "Remove {1}?":
+        "Удалить {1}?",
+    "This app is in sd:/apps already, not put there from here. Version {1} replaces its files; its own settings stay.":
+        "Приложение уже есть в sd:/apps. Его установили другим способом. Версия {1} заменит файлы приложения. Настройки сохранятся.",
+    "Installed. Find it in Home's Homebrew view.":
+        "Готово. Откройте Homebrew на главном экране.",
+    "Its program goes. Its saves and settings stay until you say otherwise.":
+        "Будет удалена только программа. Сохранения и настройки останутся, пока вы не решите их удалить.",
+    "Remove its saves too?":
+        "Удалить и сохранения?",
+    "Remove them deletes everything in {1}: its saves and settings, and an emulator's games, covers and cheats if it keeps them there.":
+        "«Удалить» сотрёт всё в {1}, включая сохранения и настройки. Если эмулятор хранит там игры, обложки и чит-коды, они тоже будут удалены.",
+    "The list has no apps.":
+        "В списке нет приложений.",
+    "Remove them":
+        "Удалить",
+    "Keep them":
+        "Оставить",
+    "Removed. Its saves are kept.":
+        "Приложение удалено. Сохранения остались.",
+    "Without a Wii Remote":
+        "Без пульт Wii",
+    "Wii only":
+        "Только Wii",
+    "Install {1}?":
+        "Установить {1}?",
+    "It is listed for the Wii only and may not work on a Wii U.":
+        "Он указан только для Wii и не может работать на Wii U.",
+    "Install anyway":
+        "Всё равно установить",
+    "Works with":
+        "Совместимость",
+    "Listed for the Wii only, {1}":
+        "Только для Wii, {1}",
+    "{1} is removed.":
+        "Удалено: {1}.",
+    "{1} was not installed":
+        "{1} не был установлен",
+    "{1} was not removed":
+        "{1} не удаляется",
+    "Search: {1}":
+        "Поиск: {1}",
+    "My apps ({1})":
+        "Мои приложения ({1})",
+    "Downloading...":
+        "Загрузка...",
+    "Checking the file...":
+        "Проверить файл...",
+    "Unpacking...":
+        "Распаковка...",
+    "{1} of {2}":
+        "{1} из {2}",
+    "{1} of {2} files":
+        "Файлов: {1} из {2}",
+    "Another app is being installed. Try again when it is done.":
+        "Устанавливается еще одно приложение. Попробуйте еще раз, когда это будет сделано.",
+    "Get more mods...":
+        "Другие моды...",
+    "Riivolution mods for this game from GameBanana: pick one and it is put on the SD card.":
+        "Моды Riivolution для этой игры от GameBanana: выберите один, и он будет помещен на SD-карту.",
+    "Mods for {1}":
+        "Моды для {1}",
+    "Getting the list of mods...":
+        "Получить список модов...",
+    "Could not get the list of mods: {1}":
+        "Не удалось получить список модов: {1}",
+    "GameBanana has no Riivolution mods for this game yet.":
+        "В GameBanana пока нет модов Riivolution для этой игры.",
+    "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.":
+        "Этот мод уже есть на SD-карте. Его установили другим способом. Версия {1} заменит XML и файлы в папках мода.",
+    "Installed. It is on this game's Mods page.":
+        "Установлено. Это на странице модов этой игры.",
+    "Game":
+        "Игра",
+    "Riivolution mods for your games, from GameBanana.":
+        "Моды Riivolution для ваших игр от GameBanana.",
+    "Games made by the homebrew community.":
+        "Игры от сообщества Homebrew.",
+    "Play games made for older consoles and computers.":
+        "Играйте в игры, созданные для старых консолей и компьютеров.",
+    "Look after the Wii itself: backups, storage and setup.":
+        "Позаботьтесь о самом Wii: резервное копирование, хранение и настройка.",
+    "Save editors, mod tools and other help for games.":
+        "Редакторы сохранений, инструменты для модов и другие игровые утилиты.",
+    "Change how the Wii Menu looks and what it does.":
+        "Измените внешний вид меню Wii и то, что оно делает.",
+    "Test, set up and use more kinds of controllers.":
+        "Тестируйте, настраивайте и используйте больше типов контроллеров.",
+    "Draw, paint, write and make music.":
+        "Рисовать, рисовать, писать и делать музыку.",
+    "Small demos, toys and fun experiments.":
+        "Маленькие демо, игрушки и забавные эксперименты.",
+    "Watch videos, play music and look at pictures.":
+        "Смотрите видео, играйте музыку и смотрите фотографии.",
+    "Browse, chat and read on the internet.":
+        "Просматривайте, чат и читайте в Интернете.",
+    "Bring the Wii's online play and channels back.":
+        "Верните онлайн-игры и каналы Wii.",
+    "Start games and apps from USB drives and SD cards.":
+        "Запустите игры и приложения с USB-накопителей и SD-карт.",
+    "Everything else.":
+        "Прочее.",
+    "{1} installed":
+        "Установлено: {1}",
+    "RiftWii is still reading the drives. Open the Rift Store again in a moment.":
+        "RiftWii все еще читает диски. Откройте Rift Store снова через минуту.",
+    "Type the PIN to open the Rift Store.":
+        "Введите PIN для Rift Store.",
+    "1 installed":
+        "Установлено: 1",
+    "No app in the list is marked as working without a Wii Remote. Press - to show them all.":
+        "Ни одно приложение в списке не помечено как работающее без пульт Wii. Пресса - чтобы показать их всем.",
+    "Version {1}, for the Wii only":
+        "Версия {1}, только для Wii",
+    "Size":
+        "Размер",
+    "Works on":
+        "Платформа",
+    "License":
+        "Лицензия",
+    "{1}.{2} MB":
+        "{1},{2} МБ",
+    "{1} KB":
+        "{1} КБ",
+    "The SD card is too full. Make {1} of room and try again.":
+        "SD-карта слишком полная. Сделайте {1} номер и попробуйте еще раз.",
+    "Rift Store":
+        "Rift Store",
+    "The Rift Store could not open.":
+        "Магазин Рифта открыть не удалось.",
+    "The Rift Store could not open: {1}":
+        "Магазин не смог открыться: {1}",
+    "Disc slot light":
+        "Подсветка привода",
+    "Real card in slot B":
+        "Реальная карта в слоте B",
+    "GameCube memory card":
+        "Карта памяти GameCube",
+    "The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.":
+        "Карту памяти в слоте B нельзя было прочесть. Поместите ее обратно или выберите другую карту на странице игры.",
+    "Volume boost":
+        "Усиление звука",
+    "Louder (+3 dB)":
+        "Громче (+3 дБ)",
+    "Loudest (+6 dB)":
+        "Максимум (+6 дБ)",
+    "Real card in slot B, as slot A":
+        "Реальная карта в слоте B, как слот A",
+    "Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A.":
+        "Слот А не имеет считываемой карты памяти. Для карты в слоте В выберите Реальную карту в слоте В, как слот А.",
+    "240p is for CRT TVs and pixel art: the game's 480-line picture goes out every other line, progressive, with no flicker. Games that draw fewer lines keep their own picture.":
+        "240p предназначен для CRT-телевизоров и пиксельного искусства: 480-строчная картинка игры выходит за любую другую линию, прогрессивную, без мерцания. Игры, которые рисуют меньше строк, сохраняют свою собственную картинку.",
+    "GameCube games left on Default get it too.":
+        "Игры GameCube, оставшиеся на Default, тоже получают это.",
+    "Picture lines":
+        "Строки изображения",
+    "Leaving a game":
+        "Выход из игры",
+    "HOME or buttons":
+        "HOME или кнопки",
+    "HOME only":
+        "Только HOME",
+    "L, R, Z and Start are off (Settings > Games > Leaving a game): hold HOME on a Wii Remote or a Wii U Pro Controller for two seconds to leave the game.":
+        "Комбинация L, R, Z и Start отключена в разделе «Настройки > Игры > Выход из игры». Для выхода удерживайте HOME на пульте Wii или контроллере Wii U Pro две секунды.",
+    "CTGP-R only starts with the Mario Kart Wii game.":
+        "CTGP-R начинается с игры Mario Kart Wii.",
+    "CTGP-R works with the US, Japanese and European versions of Mario Kart Wii only.":
+        "CTGP-R работает только с американской, японской и европейской версиями Mario Kart Wii.",
+    "CTGP-R is not installed on the SD card. Install it with its own installer first.":
+        "CTGP-R не устанавливается на SD-карту. Сначала установите его с помощью собственного установщика.",
+    "This version of CTGP-R can't be started from RiftWii yet. Start CTGP-R from the Homebrew Channel instead.":
+        "Эту версию CTGP-R пока нельзя запустить с RiftWii. Начните CTGP-R с канала Homebrew.",
+    "CTGP-R could not be started. Its files on the SD card may be damaged or incomplete: install CTGP-R again. The reason is in sd:/riftwii/boot.log.":
+        "CTGP-R не удалось запустить. Его файлы на SD-карте могут быть повреждены или неполными: снова установить CTGP-R. Причина в sd:/riftwii/boot.log.",
+    "Calibrate a GameCube controller":
+        "Калибровка геймпада GameCube",
+    "Wii's GameCube port {1}":
+        "Порт GameCube {1} на Wii",
+    "Adapter port {1}":
+        "Порт адаптера {1}",
+    "USB controller {1}":
+        "USB контроллер {1}",
+    "C stick":
+        "Стик C",
+    "Up":
+        "Вверх",
+    "Down":
+        "Вниз",
+    "Left":
+        "Влево",
+    "Right":
+        "Вправо",
+    "Calibrate":
+        "Калибр.",
+    "Reset to default":
+        "Сброс",
+    "Dead zone -":
+        "Зона-",
+    "Dead zone +":
+        "Зона+",
+    "Dead zone: {1}":
+        "Мёртвая зона: {1}",
+    "RiftWii keeps the calibrations of four USB controllers at most. Reset one to make room.":
+        "Можно сохранить настройки четырёх USB-геймпадов. Сбросьте один из них, чтобы добавить новый.",
+    "The SD card could not take the calibration. Is it locked or full?":
+        "Не удалось записать калибровку. Проверьте свободное место на SD-карте и защиту от записи.",
+    "Turn the control stick slowly around its edge two or three times, pushing it into every corner. Then press A.":
+        "Медленно проведите стиком по краю 2–3 раза, касаясь всех углов. Нажмите A.",
+    "Now turn the C stick around its edge the same way. Then press A.":
+        "Так же проведите стиком C по краю. Нажмите A.",
+    "Press L all the way down and let go, then R. Then press A.":
+        "Нажмите L до упора и отпустите. Повторите с R. Нажмите A.",
+    "Plug a GameCube controller into the Wii or the adapter, or plug in a USB controller.":
+        "Подключите геймпад GameCube к Wii или адаптеру либо подключите USB-геймпад.",
+    "Press a button on another controller to show it. On the controller, hold Start to calibrate it or B to go back.":
+        "Нажмите кнопку для выбора геймпада. Удерживайте Start для калибровки или B для возврата.",
+    "The controller was unplugged. Nothing was changed.":
+        "Геймпад отключён. Изменений нет.",
+    "Reset this controller?":
+        "Сбросить калибровку?",
+    "{1} goes back to how it is without a calibration: no stretch and no dead zone.":
+        "Для {1} будут отключены коррекция диапазона и мёртвая зона.",
+    "Back to default.":
+        "Настройки сброшены.",
+    "Calibration canceled. Nothing was changed.":
+        "Калибровка отменена. Изменений нет.",
+    "The stick did not reach every side yet. Keep turning it around its edge.":
+        "Проведите стиком по всему краю.",
+    "The C stick did not reach every side yet. Keep turning it around its edge.":
+        "Проведите стиком C по всему краю.",
+    "Calibrated. GameCube games now get this controller's full range, and Wii games do while a GameCube adapter or USB controller is in use.":
+        "Готово. Весь диапазон доступен в играх GameCube, а с адаптером GameCube или USB-геймпадом и в играх Wii.",
+    "Stick {1}, {2}   C stick {3}, {4}   L {5}   R {6}":
+        "Стик {1}, {2}   Стик C {3}, {4}   L {5}   R {6}",
+    "not calibrated":
+        "не настроено",
+    "calibrated":
+        "настроено",
+    "calibrating":
+        "калибровка",
+    "No GameCube controller found":
+        "Контроллер GameCube не найден",
+    "CTGP-R can't start from an RVZ image. Use a disc, ISO or WBFS instead.":
+        "CTGP-R не может начинаться с изображения RVZ. Используйте диск, ISO или WBFS вместо этого.",
+    "Game folders":
+        "Папки с играми",
+    "Use this folder":
+        "Выбрать эту папку",
+    "Choose a folder":
+        "Выбрать папку",
+    "Open the folder that holds your games, then pick Use this folder.":
+        "Откройте папку, в которой хранятся ваши игры, затем выберите Используйте эту папку.",
+    "SD card and USB drive":
+        "SD-карта и USB-накопитель",
+    "Add a folder":
+        "Добавить папку",
+    "RiftWii always looks for games in wbfs and games. It also looks in these folders, and in the folders inside them. Press a folder to remove it.":
+        "RiftWii всегда проверяет папки wbfs и games, а также папки из списка и их подпапки. Выберите папку, чтобы убрать её из списка.",
+    "Stop looking for games in {1}? The games stay on the drive.":
+        "Перестаньте искать игры в {1}? Игры остаются на диске.",
+    "Removed. Its games leave Home when you leave Settings.":
+        "Папка убрана из списка. Игры исчезнут с главного экрана после выхода из настроек.",
+    "There are already {1} folders. Remove one to add another.":
+        "Уже добавлено папок: {1}. Уберите одну, чтобы добавить другую.",
+    "Added. Its games show on Home when you leave Settings.":
+        "Добавлено. Его игры показывают на Доме, когда вы покидаете Настройки.",
+    "That folder is in the list already.":
+        "Эта папка уже есть в списке.",
+    "RiftWii always looks in wbfs and games, so there is no need to add them.":
+        "RiftWii всегда выглядит в wbfs и играх, поэтому добавлять их не нужно.",
+    "That folder can't be added. Pick a folder inside the drive with a shorter path, without ; in its name.":
+        "Эта папка не может быть добавлена. Выберите папку внутри диска с более коротким маршрутом, без ; в его названии.",
+    "Home looks for games in these folders when you leave Settings.":
+        "Home ищет игры в этих папках, когда вы покидаете Настройки.",
+    "Named: {1}":
+        "Имя: {1}",
+    "Name the new card":
+        "Назовите новую карту",
+    "New card":
+        "Новая карта",
+    "Other kinds of card":
+        "Другие виды карточек",
+    "A new, empty card. It is made the first time a game uses it.":
+        "Новая, пустая карточка. Она сделана в первый раз, когда игра использует ее.",
+    "Named cards are kept in {1}. Give one to several games, or several to one game.":
+        "Названные карты хранятся в {1}.Давайте одну на несколько игр, или несколько на одну игру.",
+    "Named cards":
+        "Именные карты",
+    "Japanese games' cards":
+        "Карты японских игр",
+    "Cards for this game's region":
+        "Карты для региона этой игры",
+    "Use 1 to {1} letters, digits, spaces, - or ' for a card's name.":
+        "Используйте от 1 до {1} букв, цифр, пробелов или 'для имени карты.",
+    "Press A to put this named memory card back to how it was then, for every game that uses it.":
+        "Нажмите A, чтобы вернуть эту карту памяти к тому, как она была тогда, для каждой игры, которая ее использует.",
+    "Every save on this named memory card goes back to how it was on {1}. How they are now is kept as a copy first, so you can come back to them.":
+        "Все сохранения на этой именной карте вернутся к состоянию на {1}. Сначала RiftWii создаст копию, чтобы вы могли отменить изменения.",
+    "A named memory card is made the first time a game that uses it starts: {1}.":
+        "Названная карта памяти создается в первый раз, когда начинается игра, в которой она используется: {1}.",
+    "Go back to how this named memory card was on a day you pick, for every game that uses it.":
+        "Вернитесь к тому, как эта карта памяти была в день, который вы выбираете, для каждой игры, которая ее использует.",
+    "Switches this game to {1}. Back keeps the card it has.":
+        "Переключает эту игру на {1}. Назад сохраняет карту, которая у него есть.",
+    "CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.":
+        "CTGP-R хранит сохранение в {1} на SD-карте. Если его там нет, RiftWii скопирует сохранение с Wii.",
+    "CTGP-R update":
+        "Обновление CTGP-R",
+    "Updating CTGP-R":
+        "Обновление CTGP-R",
+    "CTGP-R update failed":
+        "Обновление CTGP-R провалилось",
+    "The update could not be installed: {1}. CTGP-R starts without it.":
+        "Обновление установить не удалось: {1}. CTGP-R запускается без него.",
+    "The update could not be installed: {1}.":
+        "Обновление установить не удалось: {1}.",
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.":
+        "Списки хеширования CTGP-R были обновлены, но следующее обновление установить не удалось: {1}.",
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.":
+        "CTGP-R был обновлен до {1}, но следующее обновление установить не удалось: {2}.",
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.":
+        "То, что он изменил, пока не может быть возвращено. RiftWii пытается снова, прежде чем начнется CTGP-R, а CTGP-R начинается только после того, как это сработает.",
+    "Checking for a CTGP-R update...":
+        "Проверка обновлений CTGP-R...",
+    "The update could not be downloaded: {1}. CTGP-R starts without it.":
+        "Обновление не удалось загрузить: {1}. CTGP-R начинается без него.",
+    "An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card.":
+        "Более раннее обновление CTGP-R было прервано и не могло быть отменено: {1}.Установите CTGP-R снова с помощью собственного установщика, затем удалите update-journal.bin и update-journal-jelly.bin из папки ctgpr на SD-карте.",
+    "The CTGP-R update on the SD card can't be used ({1}), so it was set aside.":
+        "Обновление CTGP-R на SD-карте не может быть использовано ({1}), поэтому оно было отложено.",
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside.":
+        "Обновление CTGP-R на SD-карте предназначено для версии {1}, но CTGP-R {2} установлен, поэтому он был отложен.",
+    "The CTGP-R update on the SD card can't be used ({1}), and it could not be moved aside. CTGP-R starts without it.":
+        "Обновление CTGP-R на SD-карте не может быть использовано ({1}), и его нельзя было отодвинуть в сторону.",
+    "The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now.":
+        "Обновление CTGP-R на SD-карте уже установлено, но его нельзя было отодвинуть в сторону. CTGP-R стартует сейчас.",
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it.":
+        "Обновление CTGP-R на SD-карте предназначено для версии {1}, но CTGP-R {2} установлен, и его нельзя было отодвинуть в сторону. CTGP-R начинается без него.",
+    "Less than a minute left":
+        "Осталось меньше минуты",
+    "About a minute left":
+        "Осталась минута",
+    "About {1} minutes left":
+        "Осталось {1} минуты",
+    "A CTGP-R update is available. Update CTGP-R to the latest version now? The first update is {1} MB; there may be more after it.":
+        "Обновление CTGP-R доступно. Обновление CTGP-R до последней версии сейчас? Первое обновление {1} MB; после него может быть больше.",
+    "A CTGP-R update is ready. Update CTGP-R to the latest version now?":
+        "Обновление CTGP-R готово. Обновление CTGP-R до последней версии?",
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}. CTGP-R starts now.":
+        "CTGP-R был обновлен до {1}, но следующее обновление установить не удалось: {2}. CTGP-R начинается сейчас.",
+    "CTGP-R was updated to {1}. CTGP-R starts now.":
+        "CTGP-R был обновлен до {1}. CTGP-R начинается сейчас.",
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}. CTGP-R starts now.":
+        "Списки хеширования CTGP-R были обновлены, но следующее обновление установить не удалось: {1}. CTGP-R начинается сейчас.",
+    "CTGP-R's hash lists were updated. CTGP-R starts now.":
+        "Списки хеш-кодов CTGP-R были обновлены. CTGP-R начинается сейчас.",
+    "File {1} of {2}":
+        "Файл {1} из {2}",
+    "Update {1}: CTGP-R {2} to {3}":
+        "Обновление {1}: CTGP-R {2} to {3}",
+    "Update {1}: CTGP-R's hash lists":
+        "Обновление {1}: хеш-списки CTGP-R",
+    "Update {1}: downloading...":
+        "Обновление {1}: скачать...",
+    "the server offered an update for {1}, which RiftWii doesn't install":
+        "сервер предложил обновление для {1}, которое RiftWii не устанавливает",
+    "the server offered {1} {2}, which is not newer than what is installed":
+        "сервер, предлагаемый {1} {2}, который не новее установленного",
+    "the server offered {1} {2} again after it was installed":
+        "После установки сервер снова предложил {1} {2}",
+    "{1} updates were installed in a row, the most at one start; the rest install next time":
+        "{1} обновления устанавливались подряд, больше всего в один старт; остальные устанавливаются в следующий раз",
+    "the last update went in, but its file on the SD card could not be moved aside":
+        "Последнее обновление вошло, но его файл на SD-карте нельзя было отодвинуть в сторону",
+    "The next CTGP-R update needs more room in jelly.bin, so CTGP-R's channel installs it itself. CTGP-R starts now.":
+        "Следующее обновление CTGP-R требует больше места в jelly.bin, поэтому канал CTGP-R устанавливает его сам. CTGP-R начинается сейчас.",
+    "The next CTGP-R update is in a form RiftWii can't install, so CTGP-R's channel installs it itself. CTGP-R starts now.":
+        "Следующее обновление CTGP-R находится в форме, которую RiftWii не может установить, поэтому канал CTGP-R устанавливает его сам.",
+    "CTGP-R's hash lists were updated. CTGP-R's channel installs the next update itself. CTGP-R starts now.":
+        "Обновлены хеш-списки CTGP-R. Канал CTGP-R сам устанавливает следующее обновление. CTGP-R начинается сейчас.",
+    "CTGP-R was updated to {1}. CTGP-R's channel installs the next update itself. CTGP-R starts now.":
+        "CTGP-R был обновлен до {1}. Канал CTGP-R сам устанавливает следующее обновление. CTGP-R начинается сейчас.",
+    "The CTGP-R update the server offers changed after Update was chosen, so nothing was downloaded. RiftWii checks again the next time CTGP-R starts. CTGP-R starts now.":
+        "Обновление CTGP-R, предлагаемое сервером, изменилось после того, как было выбрано Обновление, поэтому ничего не было загружено. RiftWii снова проверяет в следующий раз, когда запускается CTGP-R. CTGP-R запускается сейчас.",
+    "the update the server offers changed after Update was chosen, so nothing was downloaded":
+        "Обновление, которое предлагает сервер, изменилось после того, как было выбрано Обновление, поэтому ничего не было загружено",
+    "CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log.":
+        "Изображение игры CTGP-R не удалось подготовить. Причина в sd:/riftwii/boot.log.",
+    "CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are.":
+        "Каналу CTGP-R нужен раздел FAT32 на этом USB-накопителе, и RiftWii не нашел ни одного, который он может использовать. На компьютере сжать раздел на диске и добавить небольшой FAT32 один (достаточно 64 МБ); ваши игры остаются там, где они есть.",
+    "The SD card is full":
+        "SD-карта полностью заполнена",
+    "The SD card can't be written":
+        "SD-карта не может быть написана",
+    "RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. Put the card in a computer, then move files to the computer or delete files you do not need to make room.":
+        "RiftWii не может сохранять новые файлы, поэтому настройки, выбор игр, обложки и журналы могут не сохраняться. Поместите карту в компьютер, затем переместите файлы на компьютер или удалите файлы, которые вам не нужно делать.",
+    "RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. The card may be locked or read-only. Put the card in a computer and check its lock switch.":
+        "RiftWii не может сохранять новые файлы, поэтому настройки, выбор игр, обложки и журналы могут быть не сохранены. Карта может быть заблокирована или только для чтения. Поместите карту в компьютер и проверьте ее переключатель блокировки.",
+    "RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. Put the card in a computer and check it for errors.":
+        "RiftWii не может сохранять новые файлы, поэтому настройки, выбор игр, обложки и журналы могут не сохраняться. Поместите карту в компьютер и проверьте ее на наличие ошибок.",
+    "Manage emulated NAND":
+        "Управление NAND",
+    "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.":
+        "Управление копией NAND. Можно удалить каналы или копию настроек Wii, перенести сохранения и Mii между консолью и копией NAND.",
+    "Copy save from Wii":
+        "Скопировать сохранение с Wii",
+    "Copy save to Wii":
+        "Скопировать сохранение на Wii",
+    "Delete emulated save":
+        "Удалить сохранение из копии NAND",
+    "Delete emulated title":
+        "Удалить игру или канал из копии NAND",
+    "Copy to {1}":
+        "Копировать в {1}",
+    "Copies this game, its save and its ticket to {1}. RiftWii plays WiiWare and Virtual Console games from an emulated NAND on the SD card.":
+        "Копии этой игры, ее сохранение и билет на {1}. RiftWii играет в игры WiiWare и Virtual Console из эмулированной NAND на SD-карте.",
+    "{1}\nfrom {2}\nto {3}\nThe game, its save and its ticket are copied; the original stays. Keep the Wii turned on until copying finishes.":
+        "{1}\nОткуда: {2}\nКуда: {3}\nИгра, сохранение и билет будут скопированы. Оригинал останется на месте. Не выключайте Wii до конца копирования.",
+    "Copied to {1}. Home shows it after the drives are read again.":
+        "Скопировано в {1}. На главном экране появится после повторного поиска.",
+    "The title could not be copied. See session.log for details.":
+        "Заголовок не удалось скопировать. Подробности см. в session.log.",
+    "Checking the memory card in slot {1}...":
+        "Проверка карты памяти в слоте {1}...",
+    "The memory card in slot {1} did not answer. Take it out, put it back in and restart RiftWii, or use this game's SD card for now.":
+        "Карта памяти в слоте {1} не ответила. Выньте ее, вставьте обратно и перезапустите RiftWii, или используйте на данный момент SD-карту этой игры.",
+    "This title is already in {1}. Delete it there first to copy it again.":
+        "Этот заголовок уже в {1} Удалите его там, чтобы скопировать снова.",
+    "Remove Wii settings":
+        "Удалить настройки Wii",
+    "SYSCONF: {1}; setting.txt: {2}":
+        "SYSCONF: {1}, setting.txt: {2}",
+    "Present":
+        "Есть",
+    "Missing":
+        "Нет",
+    "Wii memory":
+        "Память Wii",
+    "Continue":
+        "Продолжить",
+    "Write to Wii":
+        "Записать на Wii",
+    "Working...":
+        "Подождите...",
+    "Done.":
+        "Готово.",
+    "The emulated NAND folder could not be read. See session.log for details.":
+        "Не удалось прочитать папку эмуляции NAND. Подробности в session.log.",
+    "The destination will be replaced. A backup is kept in the emulated NAND folder first. Keep the Wii turned on until copying finishes.":
+        "Данные будут заменены. Сначала RiftWii создаст копию в папке эмуляции NAND. Не выключайте Wii до конца копирования.",
+    "This replaces data in the Wii's own memory. Your current save or Miis will change. Are you sure you want to write to the Wii?":
+        "Сохранение или персонажи Mii в памяти Wii будут заменены. Записать данные на Wii?",
+    "The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone.":
+        "Выбранная игра, канал или сохранение будут удалены из копии NAND. Вместе с игрой или каналом удалятся сохранение и билет. Отменить это действие нельзя.",
+    "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details.":
+        "Действие не могло закончиться. Сохранение, возможно, было частично скопировано. Резервные копии остаются в эмулированной папке NAND. См. session.log для деталей.",
+    "The emulated Wii settings will be backed up and removed. The Wii's own settings stay as they are.":
+        "Эмулированные настройки Wii будут сохранены и удалены. Собственные настройки Wii останутся такими, какие они есть.",
+    "SteamGridDB key":
+        "Ключ SteamGridDB",
+    "Clear SteamGridDB key":
+        "Ключ SteamGridDB",
+    "Ends in {1}":
+        "Конец ключа: {1}",
+    "Use 16 to 128 letters, numbers, - or _.":
+        "Используйте от 16 до 128 букв, цифр или _.",
+    "SteamGridDB key saved.":
+        "Ключ SteamGridDB сохранен.",
+    "SteamGridDB key cleared.":
+        "Ключ SteamGridDB очищен.",
+    "Could not change the SteamGridDB key. Check the SD card.":
+        "Не удалось изменить ключ SteamGridDB. Проверьте SD-карту.",
+    "Import from Nintendont":
+        "Импорт из Nintendont",
+    "There is not enough free memory.":
+        "Свободной памяти не хватает.",
+    "No controller files were found. Check controller.ini in the root or nintendont folder, or VID_PID.ini in controllers, on the SD card or USB drive.":
+        "Никаких файлов контроллера обнаружено не было. Проверьте controller.ini в корневой или папке nintendont, или VID_PID.ini в контроллерах, на SD-карте или USB-накопителе.",
+    "Only the first 64 files and 512 entries per folder are checked. Move the files you want into a smaller controllers folder, then try again.":
+        "Проверяются только первые 64 файла и 512 записей в каждой папке. Переместите файлы, которые вы хотите, в меньшую папку контроллеров, а затем попробуйте еще раз.",
+    "Import":
+        "Импорт",
+    "Press A to check and copy this layout to sd:/riftwii/controllers. Existing files ask before being replaced. Restart RiftWii to use imported layouts.":
+        "Нажмите A, чтобы проверить и скопировать раскладку в sd:/riftwii/controllers. Перед заменой файлов появится запрос. Перезапустите RiftWii, чтобы использовать раскладку.",
+    "The file could not be read.":
+        "Файл не мог быть прочитан.",
+    "The controller file is larger than 8 KiB.":
+        "Контроллерный файл больше 8 киб.",
+    "This layout is invalid or unsupported. See session.log for details.":
+        "Этот макет недействителен или не поддерживается. См. session.log для деталей.",
+    "The device IDs in the file do not match its filename.":
+        "Идентификаторы устройства в файле не совпадают с его именем файла.",
+    "Skipped":
+        "Пропущено",
+    "The layout could not be saved. Check the SD card's free space and lock switch.":
+        "Макет не удалось сохранить. Проверьте свободное пространство SD-карты и выключатель блокировки.",
+    "{1} already exists. Replace it with {2}?":
+        "Файл {1} уже есть. Заменить его на {2}?",
+    "The existing layout was kept.":
+        "Существующая планировка сохранилась.",
+    "Imported":
+        "Импортировано",
+    "Copied {1} to {2}. Restart RiftWii to use it.":
+        "Файл {1} скопирован в {2}. Перезапустите RiftWii, чтобы использовать его.",
+    "Wii Menu or power off.":
+        "Меню Wii или выключение питания.",
+    "Homebrew Channel, Wii Menu, restart or power off.":
+        "Homebrew Channel, Wii Menu, перезапуск или выключение питания.",
+    "Homebrew Channel, Wii Menu, Priiloader or power off.":
+        "Homebrew Channel, Wii Menu, Priiloader или выключите питание.",
+    "System titles cannot be deleted.":
+        "Системные компоненты удалить нельзя.",
+    "Reading titles...":
+        "Чтение заголовков...",
+    "Reading folders...":
+        "Чтение папок...",
+    "Disc game saves":
+        "Сохранения игр с дисков",
+    "System channels":
+        "Системные каналы",
+    "Hidden titles":
+        "Скрытые игры и каналы",
+    "Other titles":
+        "Прочие игры и каналы",
+    "Emulated + Wii":
+        "Эмуляция и Wii",
+    "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.":
+        "Канал CTGP-R // как CTGP-R подписывает свои файлы обновлений и хеш-списки (что охватывает подпись и 48-байтовый шаблон наполнителя, который ее обозначает), читается как документация поведения. Паттерн и открытый ключ подписи CTGP-R переносятся как данные; код не копируется.",
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.":
+        "Обновление CTGP-R на SD-карте предназначено для {1}, но хеш-списки этой карты предназначены для {2}, которая старше, поэтому ее файлы не могут быть проверены.",
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.":
+        "Обновление CTGP-R на SD-карте не может быть проверено по хеш-спискам этой карты: они не ручаются за один из ее файлов.",
+    "The update server had no newer hash lists for it.":
+        "На сервере обновлений не было новых списков хеширования.",
+    "Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again.":
+        "Загрузки отключены, поэтому RiftWii не запрашивал сервер обновлений для новых. Включите Загрузки и снова играйте.",
+    "RiftWii could not reach the update server to ask for newer ones. Try again later.":
+        "RiftWii не смог связаться с сервером обновлений, чтобы запросить новые. Попробуйте позже.",
+    "RiftWii could not download or read what the update server offered.":
+        "RiftWii не мог загрузить или прочитать то, что предлагал сервер обновлений.",
+    "The update server offered an update that is not newer, and no newer hash lists.":
+        "Сервер обновлений предлагает обновление, которое не новее и не содержит новых списков хеширования.",
+    "RiftWii got a newer update from the update server, but it still can't be checked.":
+        "RiftWii получил новое обновление с сервера обновлений, но его все еще нельзя проверить.",
+    "CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update.":
+        "Собственный канал CTGP-R может обновить CTGP-R: запустить CTGP-R через него один раз (если ctgpnative.txt находится рядом с boot.dol, удалите его первым).",
+    "CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To update: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.":
+        "Канал CTGP-R должен установить следующее обновление, но ctgpnative.txt заставляет RiftWii запускать сам CTGP-R. Чтобы обновить: выберите Back, удалите ctgpnative.txt с SD-карты и снова запустите CTGP-R. Или выберите Play в любом случае.",
+    "CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.":
+        "Канал CTGP-R должен установить следующее обновление, но ctgpnative.txt заставляет RiftWii запустить сам CTGP-R. Чтобы закончить: выберите Back, удалите ctgpnative.txt с SD-карты и снова запустите CTGP-R. Или выберите Play в любом случае.",
+    "Get a save":
+        "Скачать сохранение",
+    "Download a save for this game. The current save is backed up first.":
+        "Скачайте сейв для этой игры. Текущий сейв резервируется первым.",
+    "Installing the save...":
+        "Установка сейфа...",
+    "The save list could not be downloaded. Check the connection and try again.":
+        "Список сохранения не удалось загрузить. Проверьте соединение и попробуйте еще раз.",
+    "There are no saves listed for this version of the game yet.":
+        "Никаких сейвов для этой версии игры пока нет.",
+    "This save needs to be extracted on a PC first. Source: {1}":
+        "Сначала распакуйте сохранение на ПК. Источник: {1}",
+    "Choose a RiftWii SD memory card in Options before installing a download.":
+        "Выберите карту памяти RiftWii SD в опциях перед установкой загрузки.",
+    "Downloads go only to emulated NAND, never to the Wii. Choose an SD or emulated NAND save location first.":
+        "Загрузки идут только для эмуляции NAND, но не для Wii. Сначала выберите SD или эмулируемое местоположение сохранения NAND.",
+    "Install {1} in {2}? Any save it replaces is backed up first.":
+        "Установить {1} в {2}? Перед заменой RiftWii сделает копию сохранения.",
+    "The save could not be installed: {1}":
+        "Не удалось установить сохранение: {1}",
+    "The save is installed.":
+        "Сохранение установлено.",
+    "The save is installed. Your previous save is kept next to it as {1}.":
+        "Сохранение установлено. Предыдущее сохранено рядом под именем {1}.",
+    "A game on a disc can't use an emulated NAND on the USB drive. Choose a save location on the SD card first.":
+        "Игра на диске не может использовать эмулированную NAND на USB-накопителе. Сначала выберите место сохранения на SD-карте.",
+    "The save is installed. The memory card was backed up first ({1}).":
+        "Сохранение установлено. Перед этим создана копия карты памяти ({1}).",
+    "{1} is copied into the emulated NAND, where it replaces its own older copy if there is one. A backup of the emulated NAND's Miis is kept first.":
+        "RiftWii скопирует {1} в копию NAND и заменит старую версию, если она есть. Сначала программа создаст резервную копию Mii.",
+    "Copy all":
+        "Копировать всё",
+    "(no name)":
+        "(без имени)",
+    "A Mii in the emulated NAND. Press A to copy it to the Wii or remove it.":
+        "Мии в эмулированной NAND. Нажмите A, чтобы скопировать его на Wii или удалить.",
+    "A Mii on the Wii. Press A to copy it to the emulated NAND.":
+        "Мии на Wii. Нажмите А, чтобы скопировать его на эмулированную NAND.",
+    "Copy to the Wii":
+        "Копировать на Wii",
+    "Copy to the emulated NAND":
+        "Копия для эмулированной NAND",
+    "In the emulated NAND":
+        "В эмулируемом NAND",
+    "Miis":
+        "Mii",
+    "No Miis":
+        "Нет Mii",
+    "Other side":
+        "Сменить",
+    "Puts this Mii in the Wii's own memory, or updates its copy there. Your other Miis stay.":
+        "Помещает этот Mii в собственную память Wii, или обновляет там его копию.",
+    "Puts this Mii in the emulated NAND, or updates its copy there. The Wii's own Miis are not changed.":
+        "Помещает этот Mii в эмулированную NAND, или обновляет там его копию. Собственный Miis Wii не изменяется.",
+    "Reading Miis...":
+        "Чтение Mii...",
+    "Remove from the emulated NAND":
+        "Удалить из эмулированной NAND",
+    "Replaces all the Wii's Miis with the emulated NAND's. A backup is kept first.":
+        "Все Mii на Wii будут заменены персонажами из копии NAND. Сначала RiftWii создаст резервную копию.",
+    "Replaces all the emulated NAND's Miis with the Wii's. A backup is kept first.":
+        "Все Mii в копии NAND будут заменены персонажами с Wii. Сначала RiftWii создаст резервную копию.",
+    "Takes this Mii out of the emulated NAND. The Wii's own Miis are not changed.":
+        "Извлекает эту Мии из эмулированной NAND. Собственные Мии Wii не меняются.",
+    "The Mii could not be changed. See session.log for the reason.":
+        "Mii не может быть изменен. См. session.log по причине.",
+    "The Miis could not be read. See session.log for the reason.":
+        "Мии не могли быть прочитаны. См. session.log по этой причине.",
+    "The Wii has no Miis.":
+        "У Wii нет Miis.",
+    "The Wii's Miis and this emulated NAND's side by side: copy one or all of them either way.":
+        "Wii's Miis и это эмулировало NAND бок о бок: копируйте один или все из них в любом случае.",
+    "The emulated NAND has no Miis yet.":
+        "У эмулированной NAND пока нет Miis.",
+    "This writes {1} into the Wii's own memory. A backup of the Wii's Miis is kept in the emulated NAND folder first. Keep the Wii turned on until it finishes.":
+        "Это записывает {1} в собственную память Wii. Резервная копия Miis Wii сначала хранится в эмулированной папке NAND. Держите Wii включенным, пока он не закончит.",
+    "{1} is taken out of the emulated NAND. A backup of its Miis is kept first.":
+        "{1} вынимается из эмулируемой NAND, резервная копия её Miis сохраняется первой.",
+    "Layout and order":
+        "Вид и порядок",
+    "Home order: {1}":
+        "Порядок игр: {1}",
+    "The update file update.dif in the ctgpr folder on the SD card could not be removed. Delete it on a computer.":
+        "Удалите файл обновления update.dif из папки ctgpr на SD-карте с помощью компьютера. RiftWii не удалось его удалить.",
+    "the SD card could not be read; try again":
+        "SD-карту невозможно прочитать, попробуйте еще раз",
+    "the update server could not be asked for the next one ({1})":
+        "Сервер обновлений не может быть запрошен для следующего ({1})",
+    "A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time.":
+        "Не удалось вернуть обновление CTGP-R. В папке ctgpr на SD-карте переименуйте update.dif.held в update.dif. Обновление установится при следующем запуске.",
+    "Play time {1}":
+        "Время в игре: {1}",
+    "Play time not recorded":
+        "Время игры не записано",
+    "{1} h {2} min":
+        "{1} ч {2} мин",
+    "{1} min":
+        "{1} мин",
+    "under 1 min":
+        "меньше минуты",
+    "A game couldn't use its memory card":
+        "Игра не может использовать карту памяти",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "При прошлом запуске {1} карта памяти не подключилась. Игра не могла читать и записывать данные. Сохранения целы. Отправьте отчёт об ошибке через «Настройки > Справка».",
+    "This game can't use its memory card yet":
+        "Эта игра еще не может использовать карту памяти",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "При прошлом запуске {1} карта памяти не подключилась. Игра не могла записать данные. Сохранения целы.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "В прошлый раз не удалось подключить карту памяти на SD-карте. Сохранения целы. Отправьте отчёт об ошибке.",
+    "Pack folder":
+        "Папка набора",
+    "Use default folders":
+        "Используйте папки по умолчанию",
+    "Where to look for Riivolution XML files first.":
+        "Где искать файлы Riivolution XML в первую очередь?",
+    "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.":
+        "Выберите еще одну папку на SD или USB для чтения пакетов, после обычных папок. Выбор и сохранение остаются на SD.",
+    "Open the folder that holds your Riivolution XML files, then pick Use this folder.":
+        "Откройте папку, в которой хранятся ваши файлы Riivolution XML, затем выберите «Использовать эту папку».",
+    "Packs are read again when you leave Settings.":
+        "Пакеты читаются снова, когда вы покидаете настройки.",
+    "No mod packs found. Choose a pack folder in Settings > Drives.":
+        "Никаких пакетов модов не найдено. Выберите папку пакетов в Настройках > Драйвы.",
+    "No game here has mod packs yet. Press 1 for all games.":
+        "В этой игре пока нет пакетов модов. Нажмите 1 для всех игр.",
+    "Choose a pack folder in Settings > Drives.":
+        "Выберите папку пакетов в настройках > Drives.",
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.":
+        "Имя папки не может быть сохранено. Выберите более короткое, простое имя папки.",
+    "Choose where Wii games save unless a game uses its own setting.":
+        "Выберите, где хранятся игры Wii, если игра не использует свою собственную настройку.",
+    "Choose which drive holds the Wii copy, or use USB Loader GX's copy.":
+        "Выберите, какой диск содержит копию Wii, или используйте копию USB Loader GX.",
+    "Keep just saves, or use Wii settings and Miis too if you have a full copy.":
+        "Сохраняйте только сохранения или используйте настройки Wii и Miis, если у вас есть полная копия.",
+    "Leave the adapter off.":
+        "Оставьте адаптер.",
+    "This can freeze a Wii U when starting a game from SD or USB. Use Automatic for normal play.":
+        "Это может заморозить Wii U при запуске игры с SD или USB. Используйте автоматически для обычной игры.",
+    "Lets you plug in the adapter after a game starts. Requires IOS 58 or d2x cIOS.":
+        "Позволяет подключать адаптер после начала игры. Требуется IOS 58 или d2x cIOS.",
+    "Plug in the adapter before play to use GameCube controllers in free ports. Requires IOS 58 or d2x cIOS.":
+        "Подключите адаптер перед игрой, чтобы использовать контроллеры GameCube в свободных портах. Требуется IOS 58 или d2x cIOS.",
+    "To see your RiiTag, set riitag_id to your Discord user ID in sd:/riftwii/settings.txt.":
+        "Чтобы увидеть свой RiiTag, установите riitag_id на свой идентификатор пользователя Discord в sd:/riftwii/settings.txt.",
+    "See the game you last played on your RiiTag.":
+        "Последняя игра в вашем RiiTag.",
+    "Your Wii U may freeze":
+        "Wii U может замерзнуть",
+    "The adapter can freeze your Wii U when you start a game from SD or USB. If it freezes, hold the power button to turn the console off.":
+        "Адаптер может заморозить ваш Wii U, когда вы начинаете игру с SD или USB. Если он замерзает, удерживайте кнопку питания, чтобы выключить консоль.",
+    "Turn on anyway":
+        "Всё равно включить",
+    "Turn this on only to test the adapter. You can switch back to Automatic here at any time.":
+        "Включите это только для тестирования адаптера. Вы можете вернуться к Автоматическому здесь в любое время.",
+    "Keep current":
+        "Оставить как есть",
+    "RiftWii will reset and restart. Your per-game settings, favorites, play history, mods and parental controls stay as they are.":
+        "RiftWii перезагрузит и перезапустит. Ваши настройки в каждой игре, фавориты, история игр, моды и родительский контроль остаются такими, какие они есть.",
+    "Default settings restored.":
+        "Восстановлены настройки по умолчанию.",
+    "Show games from the SD card on Home.":
+        "Показать игры с SD-карты на Home.",
+    "Checking for updates...":
+        "Проверка обновлений...",
+    "RiftWii will close while you add, update or remove its Wii Menu channel. It opens again when you're done.":
+        "RiftWii закроется, когда вы добавите, обновите или удалите его канал Wii Menu. Он откроется снова, когда вы закончите.",
+    "Show only GameCube games from USB because SD game search is off.":
+        "Покажите только игры GameCube с USB, потому что поиск SD-игр отключен.",
+    "Show only GameCube games from SD and USB.":
+        "Показать только игры GameCube с SD и USB.",
+    "Show all your games, or only the ones on one drive or on the Wii itself.":
+        "Покажите все свои игры или только на одном диске или на самом Wii.",
+    "Show the front cover of each game.":
+        "Лицевая сторона обложки каждой игры.",
+    "Show 3D game boxes on a turning wheel.":
+        "Показать 3D игровые коробки на поворотном колесе.",
+    "Fan out the game boxes.":
+        "Включите игровые коробки.",
+    "Line up the game boxes on a shelf.":
+        "Выстраивайте игровые коробки на полке.",
+    "Show moving game icons like the Wii Menu.":
+        "Покажите движущиеся иконки игр, такие как меню Wii.",
+    "List games by name without pictures.":
+        "Список игр по названию без картинок.",
+    "This game uses the card in slot B as slot A, not the SD card.":
+        "Эта игра использует карту в слоте B в качестве слота A, а не SD-карты.",
+    "This game saves to the card in slot A, not the SD card.":
+        "Эта игра сохраняет на карту в слоте А, а не на SD-карту.",
+    "The card is full. Make room on the Memory Card page or use a different card to save.":
+        "Карта полная. Освободите место на странице Карты памяти или используйте другую карту для сохранения.",
+    "The card is full. Free up space on the Memory Card page before you play.":
+        "Карта заполнена. Освободите место на странице Карты памяти перед игрой.",
+    "CTGP Revolution only plays offline here.":
+        "CTGP Revolution играет только в автономном режиме.",
+    "CTGP Revolution starts from its own channel.":
+        "Революция КТГП начинается с собственного канала.",
+    "Choose four digits that are hard to guess.":
+        "Выберите четыре цифры, которые трудно угадать.",
+    "Enter the same four digits.":
+        "Введите те же четыре цифры.",
+    "The two PINs didn't match.":
+        "Два PIN-кода не совпадают.",
+    "Change the four-digit PIN.":
+        "Измените четырехзначный PIN.",
+    "Set a four-digit PIN to turn on parental controls.":
+        "Установите четырехзначный PIN-код, чтобы включить родительский контроль.",
+    "Locked games need the PIN to start. Hidden games also disappear from Home.":
+        "Для запуска заблокированных игр нужен PIN. Скрытые игры также исчезнут с главного экрана.",
+    "Games rated above this age need the PIN.":
+        "Игры, оцененные выше этого возраста, нуждаются в PIN-коде.",
+    "Choose whether games with no age rating need the PIN.":
+        "Выберите, нужны ли играм без возрастного рейтинга PIN-код.",
+    "Hide extra HOME Menu buttons or make them ask for the PIN.":
+        "Спрячьте дополнительные кнопки меню HOME или заставьте их запросить PIN-код.",
+    "Choose whether opening Settings from Home needs the PIN. This page always needs it.":
+        "Запрашивать ли PIN при входе в настройки с главного экрана. Для этой страницы PIN нужен всегда.",
+    "Remove the PIN and unlock all games.":
+        "Удалите PIN-код и разблокируйте все игры.",
+    "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt.":
+        "Для игр выше возрастного ограничения нужен PIN. Если вы его забыли, удалите строку parental_pin из файла sd:/riftwii/settings.txt.",
+    "Show more settings. You can find them in Search even when this is off.":
+        "Покажите больше настроек. Вы можете найти их в Поиске, даже когда это выключено.",
+    "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.":
+        "RiftWii не смог найти d2x cIOS. Установите его для игры в Wii с SD или USB.",
+    "Play with the mods and settings shown here.":
+        "Играйте с модами и настройками, показанными здесь.",
+    "The first start makes a copy of {1}. After that, it starts right away.":
+        "Первый старт делает копию {1}. После этого он начинается сразу.",
+    "Saves to your {1} memory card and backs it up before play.":
+        "Сохраняет карту памяти {1} и резервирует ее перед игрой.",
+    "Saves to the memory card named {1}.":
+        "Сохраняется на карте памяти с именем {1}.",
+    "Saves to the shared memory card.":
+        "Сохраняется на карте общей памяти.",
+    "Saves to this game's own memory card.":
+        "Отдельная карта памяти для этой игры.",
+    "Remove the side bars, or try removing the top and bottom bars too.":
+        "Удалите боковые полосы или попробуйте удалить верхние и нижние полосы.",
+    "Try this if an imported US or Japanese game has no picture.":
+        "Попробуй это, если в импортной американской или японской игре нет картинки.",
+    "Turn rumble off for this game only.":
+        "Отключите грохот только для этой игры.",
+    "Turn Wii Remote sound off for this game only.":
+        "Отключите звук пульт Wii только для этой игры.",
+    "Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working.":
+        "Сохраняет запись, когда игра падает, для отчета о проблеме. Выключите его, если собственный экран сбоя игры перестанет работать.",
+    "Lets an imported game use the country names it expects.":
+        "Позволяет импортной игре использовать названия стран, которые она ожидает.",
+    "Downloads this game's cover.":
+        "Скачать обложку этой игры.",
+    "Use another cover if one is available. A cover you added takes priority.":
+        "Используйте другую обложку, если она доступна. Добавленная вами обложка имеет приоритет.",
+    "Pick a cover to keep offline. Back to automatic removes your choice.":
+        "Выберите обложку, чтобы оставаться в автономном режиме.",
+    "Choose which cover and game details to show.":
+        "Выберите, какую обложку и детали игры показать.",
+    "Use Fast unless the game needs the original speed. Original speed can freeze some games.":
+        "Используйте Быстрый, если игра не нуждается в первоначальной скорости. Оригинальная скорость может заморозить некоторые игры.",
+    "Lets a game use the real card in slot B as slot A (original Wii only).":
+        "Позволяет игре использовать реальную карту в слоте B в качестве слота A (только для Wii).",
+    "Press A to choose or make a named card. Press Left for other kinds.":
+        "Нажмите А, чтобы выбрать или сделать поименованную карту. Нажмите Левый для других видов.",
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.":
+        "480p и 240p для американских и японских игр. Эта игра сохраняет свою собственную картину.",
+    "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.":
+        "Попробуйте 240p для пиксельного искусства на старом тюбиковом телевизоре. Некоторые игры сохраняют свой режим изображения.",
+    "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway.":
+        "По умолчанию используется 480p, если Wii и кабель настроены для него. Выберите On (480p), чтобы попробовать его в любом случае.",
+    "A sharper, steadier picture on a component cable, even in games without 480p.":
+        "Более четкое и устойчивое изображение на компонентном кабеле, даже в играх без 480p.",
+    "Makes the game fill a widescreen TV, but menus and text still stretch.":
+        "Заставляет игру заполнять широкоэкранный телевизор, но меню и текст все равно растягиваются.",
+    "Choose 60 Hz for smoother play if the game and TV support it.":
+        "Выберите 60 Гц для более плавной игры, если игра и телевизор поддерживают ее.",
+    "Makes quiet games louder. At +6 dB, loud sounds may sound rough.":
+        "При +6 дБ громкие звуки могут звучать грубо.",
+    "Change this game's language without changing the Wii's language.":
+        "Измените язык игры, не изменяя язык Wii.",
+    "See which buttons to use to play or quit a GameCube game.":
+        "Кнопки управления и выхода из игры GameCube.",
+    "RiftWii uses memory for {1}.":
+        "RiftWii использует память для {1}.",
+    "If the game crashes or stays black, turn off extras you don't need and try again.":
+        "Если игра терпит неудачу или остается черной, выключите дополнительные функции, которые вам не нужны, и попробуйте снова.",
+    "Start like the Wii Menu to skip cheats and other RiftWii features.":
+        "Начните как меню Wii, чтобы пропустить читы и другие функции RiftWii.",
+    "This game can't be played online.":
+        "В эту игру нельзя играть онлайн.",
+    "Turn off the mod pack to choose your own online server.":
+        "Выключите пакет модов, чтобы выбрать свой собственный онлайн-сервер.",
+    "Restore this game's default options without changing saves, cheats, mods or favorites.":
+        "Восстановите параметры по умолчанию в этой игре, не изменяя сейвы, читы, моды или фавориты.",
+    "Show extra options. Any option you already changed stays visible.":
+        "Покажите дополнительные варианты. Любой вариант, который вы уже изменили, остается видимым.",
+    "Reset this game's options?":
+        "Сбросить настройки игры?",
+    "This game will use the default settings again. Your saves, save location, cheats, mods and favorite star stay as they are.":
+        "Эта игра снова будет использовать настройки по умолчанию. Ваши сохранения, сохранение местоположения, читы, моды и любимые звезды остаются такими, какие они есть.",
+    "See the game's story, release date and how many can play.":
+        "Сюжет, дата выхода и число игроков.",
+    "Hide the game without deleting it. Find it again in Settings > Home > Show hidden games.":
+        "Скрыть игру без удаления. Вернуть её можно в разделе «Настройки > Главный экран > Показать скрытые игры».",
+    "Change the name you see without renaming any files.":
+        "Измените имя, которое вы видите, не переименовывая файлы.",
+    "Delete the game files, covers and cheats. On USB, this only works on FAT32 drives.":
+        "Удалить файлы игры, обложки и чит-коды. На USB это возможно только с FAT32.",
+    "Delete saves too":
+        "Удалить и сохранения",
+    "Your saves stay because you have another copy of this game.":
+        "У вас есть ещё одна копия игры, поэтому сохранения останутся.",
+    "Only deletes this game's separate saves. Shared cards, named cards, mod saves and Wii saves stay.":
+        "Удалятся только отдельные сохранения этой игры. Общие и именные карты, сохранения модов и Wii останутся.",
+    "Delete the game, covers and cheats. Your saves stay unless you choose to delete them too.":
+        "Удалить игру, обложки и чит-коды. Сохранения останутся, если вы не выберете их удаление.",
+    "This permanently deletes the game files, covers and cheats.":
+        "Файлы игры, обложки и чит-коды будут удалены навсегда.",
+    "Play with the cheats and settings shown here.":
+        "Запустить игру с выбранными чит-кодами и настройками.",
+    "Press A to choose cheats for this game.":
+        "Нажмите A, чтобы выбрать чит-коды.",
+    "On Home, press 1 to find your favorites.":
+        "Нажмите 1 на главном экране, чтобы найти избранное.",
+    "Change the read speed and controls for this game.":
+        "Измените скорость чтения и элементы управления для этой игры.",
+    "Change the picture, language and other options for this game only.":
+        "Измените картинку, язык и другие варианты только для этой игры.",
+    "Press A to see the box up close.":
+        "Нажмите A, чтобы увидеть коробку.",
+    "Press A to spin the disc.":
+        "Нажмите A, чтобы раскрутить диск.",
+    "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.":
+        "Для выхода из игры GameCube удерживайте HOME две секунды. На пульте Wii без аксессуаров удерживайте HOME и минус. В режиме «HOME или кнопки» можно также удерживать L, R, Z и Start на геймпаде GameCube.",
+    "Hold 1 and press HOME to take a picture (hold L and R, then press Down on GameCube). Pictures are saved when RiftWii opens again, but some games and mods don't support this.":
+        "Держите 1 и нажмите HOME, чтобы сделать снимок (держите L и R, затем нажмите Down на GameCube). Фотографии сохраняются, когда RiftWii снова открывается, но некоторые игры и моды не поддерживают это.",
+    "Blinks while a game loads or a disc is copied.":
+        "мигает, когда загружается игра или копируется диск.",
+    "Choose the card GameCube games use unless you pick another for a game.":
+        "Выберите карту, которую используют игры GameCube, если вы не выберете другую для игры.",
+    "Keeps the last five copies of each card so you can restore an older save.":
+        "Сохраняет последние пять копий каждой карты, чтобы вы могли восстановить старую сейв.",
+    "Remembers what you play so you can find recent games on Home.":
+        "Помните, во что вы играете, чтобы вы могли найти последние игры в Интернете.",
+    "Starts your last game after five seconds. Press any button to cancel.":
+        "Начните свою последнюю игру через пять секунд. Нажмите любую кнопку, чтобы отменить.",
+    "Show the games you hid. Parental controls still apply.":
+        "Покажи игры, которые ты спрятал. Родительский контроль все еще применяется.",
+    "Open Home on the first page or the page with your last game.":
+        "Откройте Домой на первой странице или на странице с последней игрой.",
+    "Choose the order on Home. When you see B+A: move, hold B and press A on a tile.":
+        "Выберите порядок на главном экране. Когда появится «B+A», удерживайте B и нажмите A на плитке, чтобы переместить её.",
+    "Clear the search to move tiles.":
+        "Очистите поиск для перемещения плитки.",
+    "Recently played shows the latest first. Switch views to move tiles.":
+        "Недавно сыгранные шоу показывают последний первый. Переключайте просмотры, чтобы перемещать плитки.",
+    "This layout has no grid. Switch to Covers, Channels or Names to move tiles.":
+        "В этой компоновке нет сетки. Переключитесь на петли, каналы или имена для перемещения плитки.",
+    "The Disc Channel stays first. Move another tile instead.":
+        "Диск-канал остается первым. Переместите другую плитку.",
+    "Could not save Home's order to the SD card. It lasts until RiftWii closes.":
+        "Не удалось сохранить заказ Хоума на SD-карту. Он длится до закрытия RiftWii.",
+    "Choose when the menu music fades out as you start a game.":
+        "Выберите, когда музыка меню исчезает, когда вы начинаете игру.",
+    "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
+        "Покажите коробку игры или шаги, как она начинается. Нажмите любую кнопку, чтобы увидеть шаги из коробки.",
+    "Play the game's music when you open its page.":
+        "Играйте в музыку игры, когда вы открываете ее страницу.",
+    "Show the disc under the box on the game's page.":
+        "Покажите диск под коробкой на странице игры.",
+    "Play music while you use the menu.":
+        "Записывайте музыку, используя меню.",
+    "No music found. Pick a theme with music or add music.ogg to sd:/riftwii.":
+        "Выберите тему с музыкой или добавьте music.ogg в sd:/riftwii.",
+    "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.":
+        "Выберите сервер для игры онлайн. NoSSL сохраняет собственный сервер игры без https. Для Custom установите wfc_domain в settings.txt.",
+    "Without https":
+        "Без HTTPS",
+    "Let RiftWii get files and updates online. Your saved files still work when this is off.":
+        "Позвольте RiftWii получать файлы и обновления в Интернете. Ваши сохраненные файлы все еще работают, когда это отключено.",
+    "Get covers for emulator games instead of adding them yourself.":
+        "Получите обложки для игр-эмуляторов вместо того, чтобы добавлять их самостоятельно.",
+    "Get missing covers from SteamGridDB after adding your key.":
+        "Получите пропущенные обложки от SteamGridDB после добавления ключа.",
+    "Enter your SteamGridDB key. Only the last four characters are shown.":
+        "Введите ключ SteamGridDB. Показаны только последние четыре символа.",
+    "Remove the key without deleting your covers.":
+        "Удалите ключ, не удаляя обложки.",
+    "Gets up-to-date names for your games.":
+        "Получите актуальные имена для ваших игр.",
+    "Checks your Wii's internet connection.":
+        "Проверяет подключение к интернету Wii.",
+    "Browse and download homebrew apps.":
+        "Просмотр и загрузка приложений Homebrew.",
+    "Downloads the covers Home is missing.":
+        "Загрузка недостающих обложек для главного экрана.",
+    "Downloads all available 3D covers instead of waiting until you scroll to each game.":
+        "Загружает все доступные 3D-обложки, а не ждет, пока вы прокрутите каждую игру.",
+    "Turn rumble on or off for GameCube controllers in games.":
+        "Включите или выключите грохот для контроллеров GameCube в играх.",
+    "Turn Wii Remote rumble on or off. Each game can have its own setting.":
+        "Включите или выключите пульт Wii. Каждая игра может иметь свою собственную настройку.",
+    "See which buttons your controllers are pressing.":
+        "Проверка кнопок контроллеров.",
+    "Copy your controller layouts from Nintendont.":
+        "Скопируйте макеты контроллеров от Nintendont.",
+    "Adjust sticks that drift and triggers that don't reach all the way.":
+        "Устраните дрейф стиков и настройте полный ход курков.",
+    "Let games and menus use USB controllers, keyboards and mice.":
+        "Пусть игры и меню используют USB-контроллеры, клавиатуры и мыши.",
+    "Use a PIN to lock or hide games by age rating.":
+        "Используйте PIN-код для блокировки или скрытия игр по возрастному рейтингу.",
+    "Bring your saves over without changing your Nintendont files.":
+        "Перенос сохранений без изменения файлов Nintendont.",
+    "Learn how to get started with RiftWii.":
+        "Узнайте, как начать работу с RiftWii",
+    "Learn how to set up a USB drive.":
+        "Узнайте, как настроить USB-накопитель.",
+    "See the main changes in this version.":
+        "Основные изменения в этой версии.",
+    "Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.":
+        "Некоторые функции RiftWii отключены для тестирования. Очистите эти настройки, если вас не попросили их сохранить.",
+    "See who helped make RiftWii and how you can share it.":
+        "Кто создал RiftWii и как делиться программой.",
+    "Restore the default settings without deleting your games, saves or mods.":
+        "Восстановите настройки по умолчанию, не удаляя ваши игры, сохранения или моды.",
+    "Find mod packs shared from a computer when RiftWii looks for games.":
+        "Найдите пакеты модов, совместно используемые с компьютера, когда RiftWii ищет игры.",
+    "Only looks for computers listed in your mod packs.":
+        "Ищите только компьютеры, перечисленные в ваших пакетах модов.",
+    "Copies all files from shared packs again the next time you start a game.":
+        "Копии всех файлов из общих пакетов снова при следующем запуске игры.",
+    "Copy a Wii disc to SD or USB so you can play without the disc.":
+        "Скопируйте диск Wii на SD или USB, чтобы вы могли играть без диска.",
+    "Add channels or copy saves and Miis between your Wii and its backup.":
+        "Добавляйте каналы или копируйте сохранения и Miis между вашим Wii и его резервной копией.",
+    "Skip SD games but keep using mods, themes and saves from the card.":
+        "Пропустите SD-игры, но продолжайте использовать моды, темы и сохранения с карты.",
+    "Add more folders where RiftWii looks for games.":
+        "Добавьте больше папок, где RiftWii ищет игры.",
+    "Add a folder where RiftWii looks for mod packs.":
+        "Добавьте папку, где RiftWii ищет пакеты модов.",
+    "Look for games again and retry missing covers.":
+        "Ищите игры снова и повторите пропущенные обложки.",
+    "See which parts of the USB drive RiftWii couldn't read and how to fix them.":
+        "Какие разделы USB не читаются и как это исправить.",
+    "Checks for a newer version of RiftWii.":
+        "Проверка новой версии RiftWii.",
+    "Send details about a problem and get a link you can share.":
+        "Отправьте подробную информацию о проблеме и получите ссылку, которой вы можете поделиться.",
+    "Send RiftWii's log to a USB Gecko in slot B so you can read it on a computer.":
+        "Отправьте журнал RiftWii на USB Gecko в слоте B, чтобы вы могли прочитать его на компьютере.",
+    "Use WiiRD to check games for bugs. Pause at start waits for your computer before play begins.":
+        "Используйте WiiRD для проверки игр на наличие ошибок. Пауза на старте ждет ваш компьютер до начала игры.",
+    "Add, update or remove the channel that opens RiftWii from the Wii Menu.":
+        "Добавьте, обновите или удалите канал, который открывает RiftWii из меню Wii.",
+    "RiftWii {1} is out (you have {2}). Update now?":
+        "RiftWii {1} вышла (у вас есть {2}). Обновление сейчас?",
+    "Skip this update?":
+        "Пропустить это обновление?",
+    "RiftWii {1} is out. Go to Settings > Online > Check for updates.":
+        "Вышла версия RiftWii {1}. Выберите «Настройки > Сеть > Проверить обновления».",
+    "Your music starts when the USB drive is ready.":
+        "Ваша музыка начинается, когда USB-накопитель готов.",
+    "Nothing in {1} played. Press A to pick other music.":
+        "В {1} ничего не играло. Нажмите А, чтобы выбрать другую музыку.",
+    "Choose a song, playlist or folder for the menu.":
+        "Выберите песню, плейлист или папку для меню.",
+    "Quit from the HOME Menu to return to the Wii Menu.":
+        "Выйдите из меню «Домой» и вернитесь в меню Wii.",
+    "Quit from the HOME Menu to return to RiftWii.":
+        "Выйдите из меню HOME, чтобы вернуться в RiftWii.",
+    "Install the RiftWii channel to return here when you quit a game.":
+        "Установите канал RiftWii, чтобы вернуться сюда после выхода из игры.",
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.":
+        "Диск все еще проигрывается, когда он выключен, и вы можете включить его здесь.",
+    "Change how games look on your TV.":
+        "Измените внешний вид игр на телевизоре.",
+    "Choose the language, saves and other settings games use.":
+        "Выберите язык, сохранения и другие настройки игры.",
+    "Set up your controllers and their buttons.":
+        "Настройте контроллеры и их кнопки.",
+    "Choose what Home shows and how it looks.":
+        "Настройте вид главного экрана и выберите игры для показа.",
+    "Change the menu's look, language and sound.":
+        "Измените внешний вид меню, язык и звук.",
+    "Set up downloads, online play and updates.":
+        "Настройка загрузок, онлайн-игры и обновления.",
+    "Find games and mods or copy a Wii disc.":
+        "Найдите игры и моды или скопируйте диск Wii.",
+    "Get help, see what's new or report a problem.":
+        "Обратитесь за помощью, посмотрите, что нового или сообщите о проблеме.",
+    "Download homebrew apps.":
+        "Скачать приложения Homebrew.",
+    "Test USB controllers":
+        "Проверка USB-ввода",
+    "Calibrate GameCube pads":
+        "Калибровка GameCube",
+    "Auto-start last game":
+        "Запуск прошлой игры",
+    "Hide Home clock":
+        "Скрыть часы",
+    "Game page music":
+        "Музыка страницы игры",
+    "USB drive issues":
+        "Ошибки USB",
+    "Update game names":
+        "Обновить названия",
+    "Test network":
+        "Проверить сеть",
+    "Check for updates":
+        "Проверить обновления",
+    "RiftWii channel":
+        "Канал RiftWii",
+    "Choose the settings your emulators start with.":
+        "Выберите настройки, с которых начинаются эмуляторы.",
+    "Choose a menu language or use the Wii's setting.":
+        "Выберите язык меню или используйте настройки Wii.",
+    "Softens flicker. Turn it off for a sharper picture.":
+        "Мягкое мерцание. Выключите его для более четкой картины.",
+    "Choose 4:3 or widescreen for games that can switch.":
+        "Выберите 4:3 или широкоформатный экран для игр, которые могут переключаться.",
+    "Choose the game's language. Some games won't start in one they don't have.":
+        "Выберите язык игры. Некоторые игры не начнутся в той, которой у них нет.",
+    "Choose a game cIOS or let RiftWii pick one that works.":
+        "Выберите игру cIOS или дайте RiftWii выбрать ту, которая работает.",
+    "Show Wii channels that aren't games on Home too.":
+        "Показывать на главном экране и неигровые каналы Wii.",
+    "Choose how round the channel tiles are or use the theme's shape.":
+        "Выберите, насколько круглыми являются канальные плитки, или используйте форму темы.",
+    "Put a white background behind channel banners.":
+        "Поставьте белый фон за баннерами канала.",
+    "Roomy makes Names and Channels tiles smaller and farther apart.":
+        "Roomy делает плитки Names and Channels меньше и дальше друг от друга.",
+    "Point at a page edge and press A to open that page.":
+        "Нажмите на край страницы и нажмите A, чтобы открыть эту страницу.",
+    "Match the menu to your TV so pictures keep their shape.":
+        "Сопоставьте меню с телевизором, чтобы фотографии сохраняли свою форму.",
+    "Make the menu smaller if your TV cuts off the edges.":
+        "Сделайте меню меньше, если телевизор отрезает края.",
+    "Change the menu's colors and pictures.":
+        "Измените цвет меню и картинки.",
+    "Preview and download themes made by other players.":
+        "Просмотр и загрузка тем, созданных другими игроками.",
+    "Turn on Downloads in Settings > Online first.":
+        "Сначала включите «Настройки > Сеть > Загрузки».",
+    "Choose a 12-hour or 24-hour clock for Home.":
+        "Формат часов на главном экране: 12 или 24 часа.",
+    "Use RiftWii's letters or the Wii Menu's.":
+        "Используйте буквы RiftWii или меню Wii.",
+    "Use Wii Menu sounds if your theme has none.":
+        "Используйте звуки меню Wii, если у вас нет темы.",
+    "Use Wii Menu music if your theme has none.":
+        "Используйте музыку Wii Menu, если у вас нет темы.",
+    "Quiet makes the pointer click softer.":
+        "Тишина делает клик указателя более мягким.",
+    "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).":
+        "usmb2 Ронни Сальберга (MIT), unfs4 Ронни Сальберга (BSD-2-Clause).",
+    "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.":
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5, полученный из RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+    "NET":
+        "СЕТЬ",
+    "Network share":
+        "Сетевая папка",
+    "Some network shares could not be read. See session.log for details.":
+        "Некоторые сетевые акции не могли быть прочитаны. См. session.log для подробностей.",
+    "GameCube games cannot be played from a network share yet.":
+        "Игры GameCube еще не могут быть воспроизведены из сетевой доли.",
+    "The game could not start":
+        "Ошибка запуска игры",
+    "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
+        "Сетевые игры нуждаются в d2x cIOS, который не установлен. Установите d2x cIOS, следуя руководству по настройке на wii.hacks.guide, а затем попробуйте еще раз.",
+    "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details.":
+        "Игру нельзя было прочитать из раздела сети. Проверьте, включен ли компьютер, а затем попробуйте еще раз. См. session.log для подробностей.",
+    "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again.":
+        "Файл игры на сетевой доле изменился с тех пор, как Home перечислил его. Перезагрузите RiftWii, чтобы Home нашел его снова.",
+    "Network shares":
+        "Сетевые папки",
+    "Add share":
+        "Добавить папку",
+    "Edit share":
+        "Изменить папку",
+    "Edit":
+        "Изменить",
+    "Kind":
+        "Тип",
+    "Server":
+        "Сервер",
+    "Share and folder":
+        "Ресурс и папка",
+    "User name":
+        "Имя пользователя",
+    "Password":
+        "Пароль",
+    "Guest":
+        "Гость",
+    "Save":
+        "Сохранить",
+    "Symbols":
+        "Символы",
+    "Test connection":
+        "Проверить связь",
+    "Remove share?":
+        "Убрать папку?",
+    "Connected. Found {1} games.":
+        "Найдены игры {1}",
+    "Connected. Found 1 game.":
+        "Найдена 1 игра.",
+    "Checking the share and looking for games...":
+        "Проверка доли и поиск игр...",
+    "The connection test was stopped.":
+        "Тест на подключение был остановлен.",
+    "The network is busy. Try Test connection again in a moment.":
+        "Сеть занята. Попробуйте снова подключиться через минуту.",
+    "The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server.":
+        "Сервер отказался от имени пользователя или пароля, или имя акции неверно. Проверьте их, или включите гостевой доступ на сервере.",
+    "The share name was not found. Check Share and folder on the server.":
+        "Имя акции не найдено. Проверь Share и папку на сервере.",
+    "The folder could not be read. Check its path and read access. See session.log for details.":
+        "Не удалось прочитать папку. Проверьте путь и права доступа. Подробности в session.log.",
+    "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.":
+        "Не удалось подключиться к серверу. Проверьте его адрес, что он включен, и сетевое соединение Wii. См. session.log для получения подробной информации.",
+    "SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export.":
+        "SMB: Windows, Samba или NAS. NFS: экспорт NFSv4.0.",
+    "Enter an IP address or server name, without a protocol, port or folder.":
+        "Введите IP-адрес или имя сервера без протокола, порта или папки.",
+    "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root.":
+        "Например, Games/wbfs. NFS использует путь от корня NFSv4 сервера.",
+    "SMB only. Leave empty for guest access. At most 31 ASCII characters.":
+        "Оставьте пустой для гостевого доступа максимум 31 символ ASCII.",
+    "SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card.":
+        "Не более 31 символа ASCII. Пароль остается замаскированным и сохраняется в виде простого текста на SD-карте.",
+    "Check these details without saving. The menu keeps responding while the share is checked.":
+        "Проверяйте эти данные без сохранения. Меню продолжает отвечать, пока проверяется доля.",
+    "Save to shares.txt and look for games again on Home. B goes back without saving.":
+        "Сохранить в shares.txt и снова найти игры на главном экране. Нажмите B для выхода без сохранения.",
+    "Add an SMB or NFS share. You can keep up to 32 shares.":
+        "Добавьте SMB или NFS акции. Вы можете сохранить до 32 акций.",
+    "Some lines in shares.txt could not be used.":
+        "Часть строк в shares.txt пропущена.",
+    "Those lines are kept unchanged. See session.log for details.":
+        "Эти строки остаются неизменными. См. session.log для деталей.",
+    "Add, edit, remove or test the network shares that hold your games.":
+        "Добавьте, отредактируйте, удалите или протестируйте сетевые акции, которые содержат ваши игры.",
+    "Could not read shares.txt. Check the SD card and the 64 KiB file limit.":
+        "Не удалось прочитать shares.txt. Проверьте SD-карту. Размер файла не должен превышать 64 КиБ.",
+    "The share changed. Open Network shares again.":
+        "Акции изменились. Акции \"Открытой сети\" снова.",
+    "At most 32 shares may be configured. Remove a share first.":
+        "При максимуме 32 акции могут быть сконфигурированы. Сначала удалите акцию.",
+    "Enter a valid server IP address or name (up to 253 bytes).":
+        "Введите действительный IP-адрес или имя сервера (до 253 байт).",
+    "User name and password must each use at most 31 ASCII characters, with no control characters.":
+        "Имя пользователя и пароль должны использовать не более 31 символа ASCII, без управляющих символов.",
+    "Leave the password empty for guest access. NFS does not use a user name or password.":
+        "Оставьте пароль пустым для гостевого доступа. NFS не использует имя пользователя или пароль.",
+    "The share name must fit in 255 bytes and the folder must fit in 768 bytes.":
+        "Имя должно соответствовать 255 байтам, а папка должна соответствовать 768 байтам.",
+    "Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters.":
+        "Используйте путь обмена и папки максимум 768 байтов, максимум 32 названия 255 байтов. Никаких пустых имен, точечных имен, толстых кистей, бэкслэшей или управляющих символов.",
+    "The encoded share address must fit in 2048 bytes and use valid text.":
+        "Закодированный адрес должен соответствовать 2048 байтам и использовать действительный текст.",
+    "shares.txt exceeds 64 KiB. Make room in the file on a computer.":
+        "Размер shares.txt превышает 64 КиБ. Уменьшите файл на компьютере.",
+    "Could not save shares.txt. Check that the SD card has room and can be written.":
+        "Не удалось записать shares.txt. Проверьте свободное место на SD-карте и защиту от записи.",
+    "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.":
+        "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешить SMB 3.0 без обязательной подписи или шифрования.",
+    "The server accepted the login, but this user may not read the share. Check the share's permissions.":
+        "Сервер принял логин, но этот пользователь может не прочитать акцию. Проверьте разрешения на акцию.",
+    "The connection could not be set up. See session.log for details.":
+        "Подключение установить не удалось. Подробности см. в session.log.",
+    "Cheat file: {1}":
+        "Файл чит-кодов: {1}",
+    "Edit code":
+        "Изменить код",
+    "Line {1}":
+        "Строка {1}",
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.":
+        "Выберите строку для редактирования, затем Сохраните. Отмените сохранение файла таким, каким он был.",
+    "Could not save code. Check that the drive has room and can be written.":
+        "Не удалось сохранить код. Проверьте, что на диске есть место и его можно записать.",
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.":
+        "Код был сохранен, но USB-накопитель не мог быть прочитан снова. Перезагрузите RiftWii, чтобы использовать его.",
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
+        "Файл читов изменился, пока вы редактировали, так что код не сохранился.",
+    "Saved the code of {1}.":
+        "Код {1} сохранён.",
+    "Downloaded cheats to {1}. Your chosen file stays selected.":
+        "Загруженные читы на {1}.Выбранный файл остается выбранным.",
+    "Start at power-on":
+        "Начать с Power-on",
+    "Starts RiftWii when the Wii is turned on.":
+        "RiftWii запускается, когда Wii включен.",
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
+        "RiftWii не может прочитать настройки этого Priiloader. Обновить Priiloader, а затем попробовать еще раз.",
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.":
+        "Теперь Priiloader запускает другую программу. Включение сохраняет копию на SD-карте, а выключение возвращает ее обратно.",
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.":
+        "Когда это включено, Priiloader запускает RiftWii на вашей SD-карте или USB-накопителе по мере включения Wii, поэтому обновления применяются сразу же.",
+    "RiftWii couldn't write to the SD card, so nothing was changed.":
+        "RiftWii не мог писать на SD-карту, поэтому ничего не изменилось.",
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.":
+        "RiftWii не мог читать файлы Priiloader, поэтому ничего не изменилось.",
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.":
+        "Priiloader запускает RiftWii в следующий раз, когда вы включаете Wii.",
+    "Off. Priiloader starts what it started before.":
+        "Priiloader начинает то, что он начал раньше.",
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.":
+        "Скопируйте установщик канала (apps/riftwii_channel) из архива RiftWii на SD-карту.",
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.":
+        "Установщик канала повреждён. Снова скопируйте apps/riftwii_channel из архива RiftWii.",
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.":
+        "Priiloader еще не сохранил настройки. Выключите Wii и включите один раз, а затем попробуйте еще раз.",
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.":
+        "Wii не позволила RiftWii изменить Priiloader. Начните RiftWii с канала Homebrew, а затем попробуйте еще раз.",
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.":
+        "Программа Priiloader теперь не могла быть сохранена на SD-карте, поэтому ничего не изменилось.",
+    "RiftWii ran out of memory. Restart RiftWii, then try again.":
+        "У RiftWii закончилась память, перезагрузите RiftWii, а затем попробуйте еще раз.",
+    "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.":
+        "Изменение в Priiloader не закончилось. Выключите это, чтобы вернуть то, что Priiloader начал раньше.",
+    "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.":
+        "Копию того, что Priiloader начал раньше, нельзя было прочитать с SD-карты, поэтому ничего не изменилось.",
+    "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was.":
+        "Смена Priiloader не закончилась, но Wii все еще начинается безопасно. Выключите это, чтобы вернуть Priiloader в прежнее состояние.",
+    "Start RiftWii when the Wii turns on?":
+        "Начните RiftWii, когда Wii включится?",
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.":
+        "Priiloader запустит RiftWii каждый раз, когда вы включаете Wii. Чтобы добраться до меню Wii, используйте меню HOME в RiftWii или удерживайте RESET, пока вы включаете Wii, чтобы открыть Priiloader.",
+    "Changing Priiloader's settings...":
+        "Изменение настроек Priiloader...",
+    "USB {1} is listed but cannot be read. See session.log; try another USB enclosure.":
+        "USB {1} указан, но не может быть прочитан. См. session.log; попробуйте другое USB-вложение.",
+    "USB scanning is waiting for earlier requests. Try again later, or restart the console.":
+        "Сканирование USB ждет более ранних запросов. Попробуйте еще раз позже, или перезапустите консоль.",
+    "libogc // USB storage request lifetime and interface reference.":
+        "libogc // Срок службы USB-запроса и ссылка на интерфейс.",
+    "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.":
+        "Netslug-wii от MrBean35000vr и Chadderz: сохранение синхронизации игр по сети.",
+    "# Code in RiftWii":
+        "# Код RiftWii",
+    "# Learned from":
+        "# Источники",
+    "# Fonts, pictures and music":
+        "# Шрифты, изображения и музыка",
+    "# Translations":
+        "# Переводы",
+    "# Game names, covers and cheats":
+        "# Названия игр, обложки и чит-коды",
+    "# The GNU General Public License, version 3":
+        "GNU General Public License, версия 3",
+    "USB {1} has no storage connection supported by this Wii. Try another USB enclosure.":
+        "USB {1} не имеет соединения для хранения данных, поддерживаемого этим Wii. Попробуйте другой корпус USB.",
+    "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors.":
+        "USB {1} использует неподдерживаемые размеры секторов. Игровым файлам нужны 512-байтовые секторы.",
+    "USB: Classic":
+        "USB: классический",
+    "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers.":
+        "Контроллеры USB играют как классические контроллеры; контроллеры адаптера GameCube не меняются. В игре, в которой используются только контроллеры GameCube, выберите контроллер GameCube для воспроизведения контроллеров USB в качестве контроллеров GameCube.",
+    "The Wii Menu sounds start the next time RiftWii starts.":
+        "Звуки меню Wii начинаются в следующий раз, когда начинается RiftWii.",
+    "The Wii Menu music starts the next time RiftWii starts.":
+        "Музыка в меню Wii начинается в следующий раз, когда RiftWii запускается.",
+    "Checking your network...":
+        "Проверка сети...",
+    "Pick a public room, or type a friend's code, IP address or host name.":
+        "Выберите публичную комнату или введите код друга, IP-адрес или имя хоста.",
+    "Could not connect to your home network. Check the Wii's internet settings, then try again.":
+        "Не удалось подключиться к домашней сети. Проверьте настройки Wii в Интернете, а затем попробуйте еще раз.",
+    "Could not find \"{1}\". Check the host address and your internet connection.":
+        "Не удалось найти \"{1}\". Проверьте адрес хоста и ваше интернет-соединение.",
+    "Could not open UDP port {1} for LAN play. Try again.":
+        "Не удалось открыть UDP порт {1} для LAN play. Попробуйте еще раз.",
+    "Could not open the Wii network service for LAN play. Try again.":
+        "Не удалось открыть сетевой сервис Wii для LAN play. Попробуйте еще раз.",
+    "Could not open the network connection for LAN play. Try again.":
+        "Не удалось открыть сетевое соединение для LAN play. Попробуйте еще раз.",
+    "Could not prepare the network connection for LAN play. Try again.":
+        "Не смог подготовить сетевое соединение для игры в локальной сети.",
+    "Enter a room code or the host's address in LAN play before starting.":
+        "Введите код комнаты или адрес хоста в игре LAN перед началом.",
+    "Enter a room code or the host's address in Options > LAN play before starting.":
+        "Введите код комнаты или адрес хоста в Options > LAN play перед началом.",
+    "Enter the host's IP address or name.":
+        "Введите IP-адрес или имя хоста.",
+    "Find and play with other Wiis on the same home network.":
+        "Найти и играть с другими Wiis в той же домашней сети.",
+    "Or forward UDP port 53780 on your router to {1} and give friends your public IP address.":
+        "Или перенаправьте UDP-порт 53780 на маршрутизатор {1} и дайте друзьям свой публичный IP-адрес.",
+    "Type a code or address":
+        "Введите код или адрес",
+    "No public rooms to join for this game right now.":
+        "Никаких публичных залов для участия в этой игре прямо сейчас.",
+    "The room list could not be loaded.":
+        "Список номеров не мог быть загружен.",
+    "Downloads are off in Settings.":
+        "Загрузки выключены в настройках.",
+    "Type a room code, or a friend's IP address or host name.":
+        "Введите код комнаты или IP-адрес друга или имя хоста.",
+    "Public room. Press A to join it when the game starts. Its host can see your internet address.":
+        "Открытая комната. Нажмите A, чтобы войти при запуске игры. Ведущий сможет увидеть ваш IP-адрес.",
+    "Get the list of public rooms again.":
+        "Получите список публичных комнат снова.",
+    "Room code or host address":
+        "Код комнаты или адрес ведущего",
+    "No room has that code. Check it with the host. A room closes when its host starts the game.":
+        "Комнаты с таким кодом нет. Уточните код у ведущего. При запуске игры комната закрывается.",
+    "That room is full.":
+        "Эта комната заполнена.",
+    "That room is for another game or another version of this game.":
+        "Эта комната для другой игры или другой версии этой игры.",
+    "The meeting server is busy. Wait a moment and try again.":
+        "Сервер собраний занят, подождите минутку и попробуйте еще раз.",
+    "The meeting server could not put this Wii in that room (error {1}).":
+        "Сервер встречи не мог поместить этот Wii в эту комнату (ошибка {1}).",
+    "Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.":
+        "Не смог добраться до сервера встречи. Проверьте свое интернет-соединение или присоединитесь к IP-адресу хоста.",
+    "Could not connect to the host directly. The host can forward UDP port 53780 on their router, then you can join with their IP address.":
+        "Хост может перенаправить UDP-порт 53780 на свой маршрутизатор, затем вы можете присоединиться к их IP-адресу.",
+    "No room code: not enough memory.":
+        "Нет кода комнаты: недостаточно памяти.",
+    "No room code: the meeting server could not be reached.":
+        "Нет кода номера: сервер встречи не может быть достигнут.",
+    "Getting a room code...":
+        "Получение кода комнаты...",
+    "The meeting server closed the room.":
+        "Сервер встречи закрыл помещение.",
+    "Public room code: {1}":
+        "Код открытой комнаты: {1}",
+    "Unlisted room code: {1}":
+        "Код комнаты: {1}",
+    "The code is on riftwii.com/rooms, so anyone can join.":
+        "Код находится на riftwii.com/rooms, поэтому присоединиться может любой желающий.",
+    "Room":
+        "Комната",
+    "Unlisted":
+        "По приглашению",
+    "Public":
+        "Открытая",
+    "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code.":
+        "Публичные списки вашей комнаты: любой может присоединиться и увидеть ваш интернет-адрес. Unlisted предназначен для друзей, у которых есть код.",
+    "Friends join with this code.":
+        "Друзья присоединяются к этому коду.",
+    "A room code has 8 letters and numbers, like KART-42QX.":
+        "Код комнаты состоит из 8 букв и цифр, таких как KART-42QX.",
+    "Could not connect to the host directly. Try joining with the host's address, shown in the host's room. The host may have to set up internet play first.":
+        "Не мог подключиться к хосту напрямую. Попробуйте соединиться с адресом хоста, показанным в комнате хоста. Возможно, хосту придется сначала настроить интернет-игру.",
+    "That code is for a LAN play room, not a RiftPlay room.":
+        "Этот код предназначен для игровой комнаты LAN, а не для комнаты RiftPlay.",
+    "The meeting server could not open a room (error {1}).":
+        "Сервер встречи не мог открыть комнату (ошибка {1}).",
+    "The room is closed: its host left or started the game. Ask the host for a new room.":
+        "Ведущий вышел или запустил игру. Попросите его создать новую комнату.",
+    "A friend could not connect directly.":
+        "Друг не мог связаться напрямую.",
+    "Joining the LAN play room":
+        "Войти в комнату по сети",
+    "Joining the room...":
+        "Вход в комнату...",
+    "Joining the room... Hold B to stop.":
+        "Вход в комнату... Удерживайте B для отмены.",
+    "Joining the room was stopped.":
+        "Присоединение к комнате было остановлено.",
+    "The host has already started the game, so the room is closed. Ask the host for a new room.":
+        "Ведущий уже запустил игру. Попросите его создать новую комнату.",
+    "Finding the meeting server...":
+        "Поиск сервера встречи...",
+    "Friends choose Join over the internet and enter this code.":
+        "Друзья выбирают Присоединяйтесь через Интернет и введите этот код.",
+    "Nobody can join after you press Start.":
+        "Никто не может присоединиться после того, как вы нажмете «Пуск».",
+    "Friends ready: {1}":
+        "Друзья готовы: {1}",
+    "Host over the internet":
+        "Создать через интернет",
+    "Invalid host address. Use an IP address or name, with an optional :port.":
+        "Недействительный адрес хоста. Используйте IP-адрес или имя, с дополнительным :port.",
+    "Join over the internet":
+        "Войти через интернет",
+    "Join: {1}":
+        "Войти: {1}",
+    "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off.":
+        "LAN play нужна карта памяти на SD-карте. Измените карту памяти или выключите LAN play.",
+    "LAN play couldn't be set up for this game. Turn LAN play off to play it.":
+        "Игра в локальной сети не может быть настроена для этой игры.",
+    "LAN play":
+        "Локальная сеть",
+    "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet.":
+        "Играйте в игры GameCube LAN: выключайте, в своей домашней сети, или хост, или присоединяйтесь к друзьям через Интернет.",
+    "Play by yourself or split-screen without the Broadband Adapter.":
+        "Играйте самостоятельно или сплит-экран без широкополосного адаптера.",
+    "The Wii could not connect to the network. Check your internet settings and try again.":
+        "Wii не мог подключиться к сети. Проверьте настройки интернета и попробуйте еще раз.",
+    "The Wii did not get an IP address. Check your network connection and try again.":
+        "Wii не получил IP-адрес, проверьте подключение к сети и попробуйте еще раз.",
+    "The host address is too long.":
+        "Адрес хоста слишком длинный.",
+    "The port number must be between 1 and 65535.":
+        "Номер порта должен быть от 1 до 65535.",
+    "This network":
+        "Эта сеть",
+    "Wait for friends over the internet. RiftWii gets a room code for them when it can.":
+        "Ожидание друзей из интернета. По возможности RiftWii получит для них код комнаты.",
+    "Look for games at start":
+        "Искать игры при запуске",
+    "Whether RiftWii looks for games each time it starts.":
+        "RiftWii ищет игры каждый раз, когда они начинаются.",
+    "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again.":
+        "Выключено: покажите игры в прошлый раз и откройте USB-накопитель только тогда, когда это необходимо. Чтобы найти новые игры, используйте Ищите игры снова.",
+    "Look for new games on your drives every time RiftWii starts.":
+        "Ищите новые игры на своих дисках каждый раз, когда запускается RiftWii.",
+    "The USB drive isn't connected or can't be read. Check it, then open the game again.":
+        "USB-накопитель не подключен или не может быть прочитан. Проверьте его, а затем снова откройте игру.",
+    "This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again.":
+        "Эта игра была перемещена или удалена, или не может быть прочитана. Используйте Настройки > Драйвы > Ищите игры снова.",
+    "Games on a USB drive":
+        "Игры на USB-накопителе",
+    "Whether a USB drive is looked for.":
+        "Искать ли USB-накопитель.",
+    "Skip the USB drive for a faster start: nothing on it is used.":
+        "Пропустить USB для быстрого запуска. Файлы на нём будут недоступны.",
+    "Show games from a USB drive on Home.":
+        "Показывать игры с USB на главном экране.",
+    "Show only GameCube games from the SD card and network shares because USB game search is off.":
+        "Поиск на USB выключен. Видны только игры GameCube с SD-карты и из сетевых папок.",
+    "No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again.":
+        "Игр пока нет. Поиск на USB отключён в разделе «Настройки > Накопители > Игры на USB-накопителе». Поместите игры WBFS, ISO или RVZ в папку wbfs или games на SD-карте. Выберите «Настройки > Накопители > Повторить поиск игр».",
+    "Show only GameCube games on network shares because SD and USB game search are off.":
+        "Поиск на SD и USB выключен. Видны только игры GameCube из сетевых папок.",
+    "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso.":
+        "Для каждой игры GameCube нужна отдельная папка: sd:/games/<ID игры>/game.iso.",
+    "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.":
+        "Поиск игр на SD и USB выключен. В разделе «Настройки > Накопители» для обоих источников выбрано «Не искать».",
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them.":
+        "Игра {1} скопирована на {2}. Диск больше не нужен. Чтобы увидеть игру, выберите «Настройки > Накопители > Игры на USB-накопителе > Искать».",
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games.":
+        "Игра {1} скопирована на {2}. Диск больше не нужен. Выберите «Настройки > Накопители > {3} > Искать» и «Настройки > Главный экран > Источник игр > Все игры».",
+    "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them.":
+        "Музыка находится на USB. Чтобы включить поиск, выберите «Настройки > Накопители > Игры на USB-накопителе > Искать».",
+    "RiftPlay":
+        "RiftPlay",
+    "To play Melee online, use Melee Unlocked.":
+        "Чтобы играть в Melee онлайн, используйте Melee Unlocked.",
+    "RiftPlay doesn't support Melee.":
+        "RiftPlay не поддерживает Melee",
+    "To play Mario Kart Wii online, use RiftWFC.":
+        "Чтобы играть в Mario Kart Wii онлайн, используйте RiftWFC.",
+    "RiftPlay doesn't support Mario Kart Wii.":
+        "RiftPlay не поддерживает Mario Kart Wii",
+    "To play Brawl online, use Brawl Online.":
+        "Чтобы играть в Brawl онлайн, используйте Brawl Online.",
+    "RiftPlay doesn't support Brawl.":
+        "RiftPlay не поддерживает Brawl.",
+    "Type here":
+        "Введите текст",
+    "Play with friends on other Wiis, at home or online.":
+        "Играйте с друзьями на других Wiis, дома или в Интернете.",
+    "Host":
+        "Ведущий",
+    "This Wii's address":
+        "Адрес этой Wii",
+    "Checking the network...":
+        "Проверка сети...",
+    "Not connected to the network. Check the Wii's Internet settings.":
+        "Не подключен к сети. Проверьте настройки Wii в Интернете.",
+    "Port":
+        "Порт",
+    "Host address":
+        "Адрес ведущего",
+    "Controllers on this Wii":
+        "Контроллеры этой Wii",
+    "Watch only":
+        "Только смотреть",
+    "The other console's pack list was cut short.":
+        "Список пакетов другой консоли был сокращен.",
+    "Could not save netplay.txt. Check that the SD card has room and can be written.":
+        "Не удалось сохранить netplay.txt. Проверьте, что SD-карта имеет место и может быть написана.",
+    "Could not remove netplay.txt. Check the SD card.":
+        "Не удалось удалить netplay.txt. Проверьте SD-карту.",
+    "Allow watchers":
+        "Пустить зрителей",
+    "Connect":
+        "Подключиться",
+    "Connecting...":
+        "Подключение...",
+    "Controller":
+        "Контроллер",
+    "Could not reach the host.":
+        "Нет связи с ведущим.",
+    "Enter an IP address, then a port from 1 to 65535.":
+        "Введите IP-адрес, затем порт от 1 до 65535.",
+    "Everyone's ready":
+        "Все готовы",
+    "Rooms on your home network":
+        "Комнаты в вашей домашней сети",
+    "Open a room on this Wii. Friends join you.":
+        "Откройте комнату на этой Wii. Друзья присоединяются к вам.",
+    "Play in a friend's room.":
+        "Играть в комнате друга.",
+    "See a friend's game. Your controllers stay off.":
+        "Смотреть игру друга. Ваши контроллеры будут отключены.",
+    "Looking for rooms...":
+        "Поиск комнат...",
+    "Every RiftPlay port (53790 to 53798) is in use. Close the other room and try again.":
+        "Каждый порт RiftPlay (53790-53798) используется. Закройте другую комнату и попробуйте еще раз.",
+    "RiftPlay needs the network. Turn on Settings > Online > Downloads.":
+        "Для RiftPlay нужна сеть. Включите «Настройки > Сеть > Загрузки».",
+    "A player left, so the game did not start.":
+        "Игрок ушел, так что игра не началась.",
+    "A player did not answer, so the game did not start. Try again.":
+        "Игрок не ответил, так что игра не началась. Попробуйте еще раз.",
+    "Getting everyone ready...":
+        "Проверка готовности...",
+    "Can't look for rooms here. Type the host's address.":
+        "Поиск комнат недоступен. Введите адрес ведущего.",
+    "This Wii":
+        "Эта Wii",
+    "Type the host's address":
+        "Введите адрес ведущего",
+    "Host a room":
+        "Создать комнату",
+    "Join a room":
+        "Войти в комнату",
+    "Leave room":
+        "Выйти из комнаты",
+    "Leave the other controllers off.":
+        "Оставьте остальных контроллеров.",
+    "RiftPlay room":
+        "Комната RiftPlay",
+    "Button delay":
+        "Задержка ввода",
+    "Short":
+        "Короткая",
+    "Room code":
+        "Код комнаты",
+    "Same game / Same mods":
+        "Та же игра и те же моды",
+    "Long":
+        "Длинная",
+    "Start game":
+        "Начать игру",
+    "The host turned off watching.":
+        "Ведущий отключил просмотр.",
+    "The room is full.":
+        "Нет свободных мест.",
+    "Turn off all controllers.":
+        "Выключите все контроллеры.",
+    "Use the same game and revision as the host.":
+        "Используйте ту же игру и доработку, что и хост.",
+    "Use the same version of RiftWii as the host.":
+        "Используйте ту же версию RiftWii, что и хост.",
+    "Waiting for players":
+        "Ожидание игроков",
+    "Waiting for the host to start":
+        "Ждём запуска игры",
+    "Watch":
+        "Смотреть",
+    "Watchers":
+        "Зрители",
+    "Your mods or cheats differ from the host's.":
+        "Ваши моды или чит-коды отличаются от настроек ведущего.",
+    "Fresh":
+        "С нуля",
+    "Host's":
+        "У ведущего",
+    "Sending your SD save to the other consoles":
+        "Отправка сохранения SD на другие консоли",
+    "Copied your Wii save to the SD card; sending it":
+        "Скопирован ваш Wii-сейв на SD-карту; отправка",
+    "This game has no save yet: everyone starts fresh":
+        "У игры ещё нет сохранения. Все начнут с нуля.",
+    "Everyone starts a fresh save (the room's choice)":
+        "В этой комнате все начинают с нуля.",
+    "The host's TV is set to 16:9, so the picture will look squeezed on this TV":
+        "Телевизор ведущего установлен на 16:9, поэтому картинка будет выглядеть сжатой на этом телевизоре",
+    "The host's TV is set to 4:3, so the picture will look stretched on this TV":
+        "Телевизор ведущего установлен на 4:3, поэтому картинка будет выглядеть растянутой на этом телевизоре",
+    "Keep your RiftPlay save?":
+        "Оставить сохранение RiftPlay?",
+    "You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?":
+        "Вы играли в {1} через RiftPlay на копии сохранения ведущего. Оставить его на SD-карте как сохранение игры или удалить?",
+    "Replace this game's SD save?":
+        "Заменить сохранение на SD-карте?",
+    "{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.":
+        "На SD-карте уже есть сохранение для {1}. Заменить его сохранением RiftPlay? Прежнюю копию можно будет вернуть в разделе «Сохранения».",
+    "Don't replace":
+        "Не заменять",
+    "Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game.":
+        "Сохранение {1} на SD-карте не изменится. Копия RiftPlay останется до следующей игры в RiftPlay.",
+    "Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.":
+        "Сохранение {1} записано на SD-карту. Оно используется в режиме «SD, копия с Wii» и когда вы ведёте игру RiftPlay с настройкой «На Wii». Режим «С нуля» его не использует.",
+    "The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details.":
+        "Не удалось записать сохранение. Копия останется на SD-карте до следующей игры в RiftPlay. Подробности в session.log.",
+    "Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.":
+        "Нажмите A для восстановления сохранения на SD-карте за этот день. Сначала RiftWii сделает копию текущего сохранения.",
+    "Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.":
+        "Вернуть сохранение на SD-карте за {1}? Сначала RiftWii сделает копию текущего сохранения.",
+    "The save could not be restored. See session.log for details.":
+        "Не удалось восстановить сохранение. Подробности в session.log.",
+    "Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced.":
+        "Вернуть прежнее сохранение на SD-карте, которое заменили после RiftPlay или загрузки.",
+    "This save has too many backups. Delete some old ones on a computer first.":
+        "Слишком много резервных копий. Удалите старые копии на компьютере.",
+    "Getting the host's save":
+        "Загрузка сохранения ведущего",
+    "Getting the host's save ({1}%)":
+        "Загрузка сохранения ведущего ({1}%)",
+    "Checking the router...":
+        "Проверка роутера...",
+    "If the port is forwarded":
+        "Если порт перенаправлен",
+    "Set up internet play":
+        "Настройка игры через интернет",
+    "Play over the internet":
+        "Играть через интернет",
+    "The router still didn't open the port.":
+        "Маршрутизатор до сих пор не открыл порт.",
+    "Your router didn't open the port for RiftPlay by itself.":
+        "Ваш маршрутизатор сам по себе не открыл порт для RiftPlay.",
+    "In your router's settings, forward this port to this Wii:":
+        "В настройках вашего маршрутизатора перенаправьте этот порт на этот Wii:",
+    "UDP port":
+        "Порт UDP",
+    "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.":
+        "Обычно он находится под Port Forwarding, Firewall или Advanced. Или включите UPnP, который позволяет играм открывать порт самостоятельно.",
+    "I've forwarded it":
+        "Порт перенаправлен",
+    "Waiting for the other consoles ({1} s)":
+        "В ожидании других консолей ({1}s)",
+    "Connected to the other consoles":
+        "Подключен к другим консолям",
+    "empty":
+        "пусто",
+    "not d2x":
+        "не d2x",
+    "Your cIOS installation is incomplete":
+        "Установка cIOS не завершена",
+    "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}":
+        "Версия d2x v11 beta3 установлена только в части слотов cIOS. Разным играм нужны разные слоты. Обновите и эти слоты: {1}. Инструкция: {2}",
+    "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}":
+        "Обновите cIOS до d2x v11 beta3 в слотах {1}. Старые версии мешают найти причину ошибок. Инструкция: {2}",
+    "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}":
+        "Этот чит-код, похоже, неполный, и игра может зависнуть. Отключите его или замените: {1}",
+}
+# Russian for the texts that reached main after the Russian table was written.
+MORE["ru"].update({
+    "Replace files for {1}?":
+        "Заменить файлы для {1}?",
+    "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing.":
+        "Часть его файлов уже есть на SD-карте, в {1}, и они попали туда не отсюда. «Заменить» поставит на их место файлы этого мода. «Отмена» ничего не установит.",
+    "The Wii did not allow this change. Nothing was changed. See session.log for details.":
+        "Wii не разрешила это изменение. Ничего не изменено. Подробности в session.log.",
+    "The action could not be done. Nothing was changed. See session.log for details.":
+        "Не удалось выполнить действие. Ничего не изменено. Подробности в session.log.",
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.":
+        "Не удалось снова включить защиту файлов Wii, поэтому игра не запущена. Выключите и включите Wii, затем повторите попытку.",
+    "Remove a player":
+        "Убрать игрока",
+    "They can't join this room again.":
+        "Этот игрок больше не сможет войти в эту комнату.",
+    "The host removed you from this room.":
+        "Ведущий убрал вас из этой комнаты.",
+    "This mod comes from a PC":
+        "Этот мод получен с ПК",
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.":
+        "{1} копируется с ПК в вашей сети. Играйте с ним, только если доверяете этому ПК.",
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.":
+        "{1} изменился на ПК с тех пор, как вы его разрешили. Играйте с ним, только если доверяете этому ПК.",
+    "It can run its own code in the game.":
+        "Он может выполнять в игре свой код.",
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.":
+        "{1} получен с ПК, и вы его ещё не разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас.",
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.":
+        "{1} изменился на ПК с тех пор, как вы его разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас снова.",
+})
+
+
 if __name__ == "__main__":
     main()

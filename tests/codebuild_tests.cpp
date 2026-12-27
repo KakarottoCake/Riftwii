@@ -742,6 +742,29 @@ void test_codes_writing_into_mem2_top() {
     EXPECT_TRUE(list == table);
 }
 
+void test_codes_write_over() {
+    // A hook of ours at 0x801D8F50: a code's own hook (C2) or word (04) there,
+    // or a string (06) across it, wherever it is in the list.
+    const auto over = [](const Bytes& list) { return codes_write_over(list.data(), list.size(), 0x801D8F50u); };
+    EXPECT_TRUE(over(gct({0xC21D8F50u, 1u, 0x60000000u, 0u})));
+    EXPECT_TRUE(over(gct({0x041D8F50u, 0x60000000u})));
+    EXPECT_TRUE(over(gct({0x061D8F48u, 16u, 1u, 2u, 3u, 4u})));
+    // Behind a button's condition, which keeps the list from running early.
+    EXPECT_TRUE(over(gct({0x04100000u, 1u, 0x28500000u, 0x00000800u, 0xC21D8F50u, 1u, 0x60000000u, 0u,
+                         0xE0000000u, 0x80008000u})));
+    // Beside it, or instructions that only look like a code there.
+    EXPECT_FALSE(over(gct({0xC21D8F54u, 1u, 0x60000000u, 0u, 0x041D8F4Cu, 1u})));
+    EXPECT_FALSE(over(gct({0xC2100000u, 1u, 0x041D8F50u, 0u})));
+    EXPECT_FALSE(over({}));
+    // A list the walk can't follow to its end (a goto back among a skip's
+    // lines, before the write; one with no end code) may write there.
+    EXPECT_TRUE(over(gct({0x66200001u, 0u, 0x04A00000u, 1u, 0x66000001u, 0u, 0x66200001u, 0u,
+                         0x60000000u, 0u, 0x6600FFFBu, 0u, 0x041D8F50u, 0x60000000u})));
+    EXPECT_TRUE(over(Bytes{0x00, 0xD0, 0xC0, 0xDE, 0x00, 0xD0, 0xC0, 0xDE}));
+    // Through a pointer (48, then 14): the list alone can't say where.
+    EXPECT_FALSE(over(gct({0x48000000u, 0x80001800u, 0x14000010u, 0x00000001u})));
+}
+
 void test_codes_writing_into() {
     // The loader's range, as run_codes_before_game keeps it.
     const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
@@ -1301,6 +1324,7 @@ int main(int argc, char** argv) {
     test_join();
     test_runs_before_start();
     test_slot_b_codes();
+    test_codes_write_over();
     test_codes_writing_into();
     test_codes_writing_into_mem2_top();
     test_left_out_plan_size();

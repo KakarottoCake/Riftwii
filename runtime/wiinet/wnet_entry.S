@@ -32,6 +32,8 @@ wnet_context_data:
     .long wnet_hook_ipc - _rt_blob_start, wnet_replay_ipc - _rt_blob_start, wnet_continue_ipc - _rt_blob_start
     .long wnet_hook_gravity - _rt_blob_start, wnet_replay_gravity - _rt_blob_start, wnet_continue_gravity - _rt_blob_start
     .long wnet_hook_force - _rt_blob_start, wnet_replay_force - _rt_blob_start, wnet_continue_force - _rt_blob_start
+    .long wnet_hook_read - _rt_blob_start, wnet_replay_read - _rt_blob_start, wnet_continue_read - _rt_blob_start
+    .long wnet_hook_format - _rt_blob_start, wnet_replay_format - _rt_blob_start, wnet_continue_format - _rt_blob_start
     .long wnet_hook_retrace - _rt_blob_start
     .long wnet_on_movie_picture - _rt_blob_start
     .long wnet_complete_net - _rt_blob_start
@@ -93,6 +95,8 @@ wnet_hook_\name:
     WNET_FORWARD motion, motion_mode
     WNET_FORWARD ipc, ipc
     WNET_FORWARD gravity, gravity
+    WNET_FORWARD read, read
+    WNET_FORWARD format, format
 
 /* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
  * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
@@ -369,6 +373,8 @@ wnet_hook_beat:
     WNET_REPLAY ipc
     WNET_REPLAY gravity
     WNET_REPLAY force
+    WNET_REPLAY read
+    WNET_REPLAY format
 
 /* Native WPAD events on a guest's physical channel belong to a local seat,
  * not the game channel of the same number, so netplay ignores them. */
