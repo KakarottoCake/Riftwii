@@ -45,6 +45,8 @@ int32_t wnet_replay_spkenabled(int32_t chan);
 int32_t wnet_replay_info(int32_t chan, uint8_t* info, uint32_t callback);
 int32_t wnet_replay_motion(int32_t chan);
 int32_t wnet_replay_ipc(uint32_t* request, uint32_t callback);
+void wnet_replay_read(int32_t chan, uint8_t* status);
+int32_t wnet_replay_format(int32_t chan, uint32_t format);
 void wnet_replay_gravity(int32_t chan, uint32_t extension, int16_t* counts);
 static void wnet_wait_early_reads(struct rt_wnet_context* c, struct rt_wnet_state* st);
 
@@ -457,8 +459,8 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
             kpad_res = wnet_replay_kpad((int32_t)phys, st->readings, WNET_KPAD_ASKED, &kpad_err, c->kpad_takes_error);
         }
         const uint32_t seat = st->sync.map.local_start + phys;
-        wnet_kpad_to_input(st->readings, c->kpad_status_bytes, kpad_res, probe_res, probe_dev,
-                           previous ? &previous->seats[seat] : 0, &out[phys]);
+        const struct wnet_seat_input* const before = previous ? &previous->seats[seat] : 0;
+        wnet_kpad_to_input(st->readings, c->kpad_status_bytes, kpad_res, probe_res, probe_dev, before, &out[phys]);
         wnet_add_older_readings(st->readings, c->kpad_status_bytes, kpad_res, &out[phys]);
         /* The emulated remote can report "not ready" (-2) for the first few
          * frames of a launch. Games treat a probe of -2 as no controller yet
@@ -470,13 +472,8 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
          * when all are gone, as they are for a moment after a launch from the
          * menu, and no update could bring them back: there the pose stands
          * for a missing one too, and its player stands still until it's back. */
-        if (out[phys].wpad_err == -2 || (out[phys].wpad_err != 0 && st->connected_sweep)) {
-            uint32_t j;
-            for (j = 0u; j < sizeof(out[phys]); ++j) ((uint8_t*)&out[phys])[j] = 0u;
-            out[phys].dev_type = WNET_DEV_CORE;
-            out[phys].wpad_err = 0;
-            out[phys].acc_y = -32;
-        }
+        if (out[phys].wpad_err == -2 || (out[phys].wpad_err != 0 && st->connected_sweep))
+            wnet_rest_pose(&out[phys], before);
     }
     out[0].music = st->pending_music;
     /* A position stands until the game asks again; a beat is this update's. */
@@ -869,6 +866,13 @@ static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c
         if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
             st->stopped = 1u;
             st->stats.reason = WNET_END_DISC;
+            /* A watcher can be short of the agreed count with no read
+             * outstanding. Keep the evidence in the unused checkpoint. */
+            st->stats.own_words[0] = count;
+            st->stats.own_words[1] = st->local_reads_completed & WNET_READS_MASK;
+            st->stats.own_words[2] = st->reads_started;
+            st->stats.own_words[3] = st->reads_released;
+            st->stats.other_words[0] = 1u; /* these are filled in: a count can be 0 */
             break;
         }
         if (!st->in_wnet) continue;
@@ -1146,8 +1150,10 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
                 /* The players don't wait for a spectator's disc, nor for its
                  * loader thread, which has to end a load before it counts. */
                 if (is_watch) {
+                    const uint32_t start = rt_ticks();
                     wnet_settle_threads(c, st);
                     wnet_wait_states(c, st, 0u, min_reads);
+                    idle_tb += rt_ticks() - start;
                 }
                 wnet_release_di_reads(st, min_reads);
                 if (st->small_reads) wnet_finish_small_reads(c, st);
@@ -1399,6 +1405,45 @@ static int wnet_output_channel(const struct rt_wnet_context* c, int32_t* chan) {
     if (phys == 0xFFu) return 0;
     *chan = (int32_t)phys;
     return 1;
+}
+
+void wnet_on_read(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t unused1, uint32_t unused2,
+                  uint32_t caller_lr) {
+    struct rt_wnet_state* st = wnet_st(c);
+    const uint32_t bytes = (uint32_t)chan < WNET_MAX_SEATS ? st->raw_bytes[chan] : 0u;
+    (void)unused1;
+    (void)unused2;
+    if (!status || !wnet_game_call(c, st, caller_lr))
+        wnet_replay_read(chan, status);
+    else if (bytes != WNET_RAW_UNKNOWN && wnet_wpad_shared(c, st))
+        wnet_read_seat(c, st, chan, status, bytes);
+    else
+        wnet_read_native(chan, status, bytes, wnet_replay_read);
+}
+
+int32_t wnet_on_format(struct rt_wnet_context* c, int32_t chan, uint32_t format, uint32_t unused1, uint32_t unused2,
+                       uint32_t caller_lr) {
+    struct rt_wnet_state* st = wnet_st(c);
+    uint32_t phys = 0xFFu; /* the Remote here that plays the seat: none */
+    int32_t result;
+    (void)unused1;
+    (void)unused2;
+    if (!wnet_game_call(c, st, caller_lr)) return wnet_replay_format(chan, format);
+    if (format < WNET_RAW_FORMATS && wnet_wpad_shared(c, st)) {
+        /* Local setup can fail while a Remote reconnects. Only the agreed
+         * seat decides whether the game continues to WPADRead on every console. */
+        result = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);
+        phys = wnet_map_seat(c, chan);
+    } else {
+        /* A later device's report isn't one we can make: that channel stays
+         * this console's own, request and reads, as without these hooks. */
+        result = wnet_replay_format(chan, format);
+    }
+    if (result == 0) {
+        wnet_note_format(st, chan, format);
+        if (phys != 0xFFu && wnet_move_format(st, (int32_t)phys)) wnet_replay_format((int32_t)phys, format);
+    }
+    return result;
 }
 
 /* The game rumbles a channel, which netplay made a seat: the rumble goes to

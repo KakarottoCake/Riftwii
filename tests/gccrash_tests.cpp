@@ -113,6 +113,19 @@ void test_crash_only_capture() {
     EXPECT_TRUE(riftwii::describe_gc_crash(trace, "GM4E01", text));
     EXPECT_TRUE(text.find("DSI") != std::string::npos);
     EXPECT_TRUE(text.find("SRR0 0x80001234") != std::string::npos);
+    put(trace, 0, GC_TR_BEAT_PC, GC_COUNTER_LINE + 28);
+    EXPECT_TRUE(riftwii::describe_gc_crash(trace, "", text));
+    EXPECT_TRUE(text.find("Before the game started") == std::string::npos);
+    put(trace, 0, GC_TR_COUNTER_TAG, GC_COUNTER_TAG);
+    put(trace, 0, GC_TR_COUNTER_START, 0x60000000);
+    EXPECT_TRUE(riftwii::describe_gc_crash(trace, "", text));
+    EXPECT_TRUE(text.find("0x800031bc held 0x60000000") != std::string::npos);
+    EXPECT_TRUE(text.find("guard was off") != std::string::npos);
+    put(trace, 0, GC_TR_COUNTER_GUARD, 0x80003100);
+    put(trace, 0, GC_TR_GUARD_HITS, 1);
+    put(trace, 0, GC_TR_GUARD_FIRST_OFFSET, 0xA0);
+    EXPECT_TRUE(riftwii::describe_gc_crash(trace, "", text));
+    EXPECT_TRUE(text.find("first change was 0x00000000 at 0x800031a0") != std::string::npos);
 }
 
 void test_crash() {

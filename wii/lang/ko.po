@@ -6770,3 +6770,6 @@ msgstr "일부 cIOS 슬롯에만 최신 cIOS(d2x v11 beta3)가 있습니다. 게
 
 msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
 msgstr "이 cIOS 슬롯에는 최신 cIOS(d2x v11 beta3)가 필요합니다: {1}. 오래된 cIOS를 쓰면 버그의 원인을 찾기 어렵습니다. 이 가이드를 따르세요: {2}"
+
+msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
+msgstr "이 치트는 일부가 누락된 것 같아 게임이 멈출 수 있습니다. 끄거나 교체하세요: {1}"

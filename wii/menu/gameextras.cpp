@@ -468,7 +468,8 @@ std::string PlayNote(const std::string& game_id, bool compact) {
 namespace {
 
 // The cheats picked for the game, as a code list (empty when none).
-std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log) {
+std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log,
+                                   CheatWarning* problem = nullptr) {
     count = 0;
     if (!state.model.game.cheats) return {};
     CheatFile file;
@@ -488,7 +489,23 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
         names = &saved->second;
     }
     if (names->empty()) return {};
-    std::vector<std::uint8_t> gct = build_gct(file, *names, count);
+    std::string incomplete;
+    std::vector<std::uint8_t> gct = build_gct(file, *names, count, &incomplete);
+    if (!incomplete.empty()) {
+        if (log) logf("Cheats: %s may run past the end of its code.\n", incomplete.c_str());
+        const CheatWarning warning{
+            tr("This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}", {incomplete}),
+            source};
+        if (problem) *problem = warning;
+        // The launch itself: the file the player answered for may be gone by
+        // now (a drive pulled out after Continue), and this one's cheat is
+        // another one (CodeRabbit on #894).
+        if (log && state.cheat_warning_asked && state.cheat_warning_accepted != warning.key()) {
+            logf("Cheats: all left out: that cheat, from %s, isn't the one you were asked about.\n", source.c_str());
+            count = 0;
+            return {};
+        }
+    }
     if (log)
         logf("Cheats: %u of %u picked for %s\n", static_cast<unsigned>(count),
              static_cast<unsigned>(names->size()), state.game_id.c_str());
@@ -598,6 +615,13 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error) {
     std::size_t count = 0;
     CodeBuildLaunch launch;
     return PrepareCodeBuilds(state.model, state.game_id, CheatGct(state, count, false), launch, error);
+}
+
+CheatWarning IncompleteCheatWarning(const FrontendState& state) {
+    std::size_t count = 0;
+    CheatWarning warning;
+    CheatGct(state, count, false, &warning);
+    return warning;
 }
 
 bool UsbClassicOnDefault(const FrontendState& state) {

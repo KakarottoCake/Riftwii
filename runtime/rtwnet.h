@@ -379,6 +379,14 @@ uint32_t wnet_be32(const uint8_t* p);
 void wnet_put_be32(uint8_t* p, uint32_t v);
 uint16_t wnet_be16(const uint8_t* p);
 void wnet_put_be16(uint8_t* p, uint16_t v);
+void wnet_zero(void* dst, size_t n);
+
+/* The two sensor-bar dots the Wii Remote's camera would see where `seat`
+ * points, as WPADRead's first two camera objects (rtdeliver.h's layout: x and
+ * y on 1024 x 768, a size of 3, an id): around (512, 384) at the screen's
+ * centre, moving against the pointer by up to 384 x 288 at its edge, 137
+ * apart along the bar's direction. `objects` starts zeroed. */
+void wnet_put_dots(uint8_t* objects, const struct wnet_seat_input* seat);
 
 /* Convert raw KPADStatus <-> quantized wnet_seat_input symmetrically. */
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,

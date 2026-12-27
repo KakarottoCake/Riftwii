@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -210,9 +211,9 @@ static void TestMenuFont(const std::string& repo) {
     for (std::uint32_t cp = 0xFF61; cp <= 0xFF9F; ++cp) {
         EXPECT_TRUE(characters.count(cp) != 0);
     }
-    // Latin translations and English keys must also stay drawable without
+    // Latin and Cyrillic translations and English keys must also stay drawable without
     // the card. Korean has its separate retained face, checked below.
-    for (const char* language : {"es", "fr", "it", "pt"}) {
+    for (const char* language : {"es", "fr", "it", "pt", "ru"}) {
         const Bytes translation = ReadFile(repo + "/wii/lang/" + language + ".po");
         for (std::uint32_t cp : Utf8Characters(translation)) {
             if (cp < 0x20 || cp == 0x7F) continue;
@@ -303,8 +304,8 @@ static int TextAdvance(const Bytes& font, const std::map<std::uint32_t, std::uin
     return width;
 }
 
-static void TestKeyboardLabels(const std::string& repo) {
-    for (const char* language : {"en", "es", "ja", "pt", "it", "ko", "fr"}) {
+static void TestMenuLabels(const std::string& repo) {
+    for (const char* language : {"en", "es", "ja", "pt", "it", "ko", "fr", "ru"}) {
         const bool korean = std::string(language) == "ko";
         const Bytes font = ReadFile(repo + (korean ? "/wii/font/korean.ttf" : "/wii/font/menu.ttf"));
         std::map<std::uint32_t, std::uint32_t> glyphs;
@@ -324,8 +325,7 @@ static void TestKeyboardLabels(const std::string& repo) {
                 }
             }
         }
-        for (const char* key : {"Del", "Space", "Shift", "Clear", "Cancel", "Search", "OK"}) {
-            const int room = std::string(key) == "Del" ? 40 : 92;
+        const auto checkKey = [&](const char* key, int room) {
             const auto found = translated.find(key);
             const std::string caption = found == translated.end() || found->second.empty() ? key : found->second;
             int width = -1;
@@ -336,7 +336,40 @@ static void TestKeyboardLabels(const std::string& repo) {
             if (width < 0 || width > room)
                 std::cerr << language << ": keyboard label " << key << " needs " << width << " pixels, room " << room << '\n';
             EXPECT_TRUE(width >= 0 && width <= room);
+        };
+        checkKey("Del", 40);
+        for (const char* key : {"Space", "Shift", "Clear", "Cancel", "Search", "OK"}) {
+            checkKey(key, 92);
         }
+        // Connection keyboards share one row of seven 70-pixel keys.
+        for (const char* key : {"Space", "Shift", "Symbols", "Del", "Clear", "Cancel", "OK"}) {
+            checkKey(key, 62);
+        }
+        if (std::string(language) != "ru") continue;
+
+        // GuiPrompts draws all visible actions on one line, from x=600
+        // back towards x=40. The box viewer and calibration can fill it.
+        const auto checkPrompts = [&](std::initializer_list<const char*> keys) {
+            constexpr int badge = 24, textGap = 8, padding = 9, gap = 10;
+            int total = 0;
+            for (const char* key : keys) {
+                const auto found = translated.find(key);
+                const std::string caption = found == translated.end() ? "" : found->second;
+                const int width = TextAdvance(font, glyphs, caption, 16);
+                EXPECT_TRUE(width > 0);
+                if (total) total += gap;
+                total += badge + textGap + width + 2 * padding;
+            }
+            if (total > 560)
+                std::cerr << "ru: prompt row starting with " << *keys.begin() << " needs " << total << " pixels\n";
+            EXPECT_TRUE(total <= 560);
+        };
+        for (const char* turn : {"Back of the box", "Front of the box"}) {
+            for (const char* disc : {"Take out the disc", "Put the disc back"}) {
+                checkPrompts({"Close", turn, "Spin", disc});
+            }
+        }
+        checkPrompts({"Back", "Calibrate", "Reset to default", "Dead zone -", "Dead zone +"});
     }
 }
 
@@ -346,7 +379,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::string repo = argv[1];
-    TestKeyboardLabels(repo);
+    TestMenuLabels(repo);
     TestMenuFont(repo);
     TestRounded(repo);
     TestKorean(repo);

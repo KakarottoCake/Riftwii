@@ -44,6 +44,17 @@ void PrepareGcPadSettings();
 // Whether the code builds turned on for the game (with its cheats) can
 // run; `error` says why not, for the game page. Needs the card mounted.
 bool CheckCodeBuilds(const FrontendState& state, std::string& error);
+// A picked cheat whose code is cut short, which the player can go on with.
+struct CheatWarning {
+    std::string text;  // for the player; empty when there is none
+    std::string file;  // the cheat file it was read from
+    // What the player's Continue stands for (cheat_warning_accepted): this
+    // text about this file. When the chosen file is gone from the card, the
+    // game's other file can have a cheat of the same name.
+    std::string key() const { return file + "\n" + text; }
+};
+// Needs the card mounted.
+CheatWarning IncompleteCheatWarning(const FrontendState& state);
 // "Controllers act as" on Default (where no pack asks for a form): whether USB
 // controllers play as Classic Controllers in this game (a USB pad RiftWii
 // can use plugged in, HidPadsConnected: a layout on the card alone isn't
