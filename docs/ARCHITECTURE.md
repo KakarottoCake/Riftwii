@@ -888,6 +888,10 @@ RiftWii's next start reads it once. Two kinds of start are caught:
   turns the read rule back on as it runs, so a start it can't carry out
   is still caught the old way. The Collector's Edition menu has no such routine
   and keeps the read rule: each of its games is a TGC of its own.
+  A menu that links none of the functions a memory card is mounted with
+  (`gc_exi_cannot_mount_card`; the Zelda disc's) is not a game whose card
+  failed: it leaves no `.card-off` note, so Home doesn't say the game
+  couldn't save. The game it starts gets the card.
 
 Only for an image on the SD card, with a way back. If IOS refuses to
 leave, exec.txt goes back to `--idle--` and the start runs as the game

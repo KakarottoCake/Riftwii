@@ -4264,6 +4264,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     gc_restart_region restart_table[GC_RESTART_REGIONS] = {};
     std::uint32_t restart_count = 0;
     GcClocks clocks = kWiiClocks;
+    // A bonus disc's menu that uses no memory card itself: the game it starts
+    // comes back through RiftWii and gets the card then.
+    bool menu_without_card = false;
     auto patch_program = [&](Dol& dol, Code& code, const DvdLow& low, bool ogc, std::uint32_t ogc_di_handler,
                              std::uint32_t ogc_create_alarm, const std::vector<std::uint32_t>& di_starts,
                              bool main_program, std::string& error) -> bool {
@@ -4960,6 +4963,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // own EXI half way through a card command. Only an EXIProbeEx the
             // finder says the SDK has none of may stay unhooked.
             const GcExiDecision decision = decide_gc_exi_hooks(found_exi, code.ranges());
+#if GC_PROGRAMS
+            if (main_program && ctx->tgc_count != 0 && decision.verdict != GcExiVerdict::Hook)
+                menu_without_card = gc_exi_cannot_mount_card(found_exi);
+#endif
             if (decision.verdict == GcExiVerdict::Hook && !test_card_off) {
                 for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
                     if (exi[i] == 0) continue;  // an EXIProbeEx the game's SDK does not have
@@ -5048,6 +5055,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: memory card off: no EXI control-block table with more than 7 users was found\n");
                 break;
             case GcExiVerdict::NotAllFound:
+                if (menu_without_card) {
+                    logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card in slot A\n");
+                    break;
+                }
                 logf("GameCube: memory card off: the EXI functions were not all found (%u table(s) tried)\n",
                      found_exi.tables_tried);
                 logf("GameCube: memory card: in the table at 0x%08x, the finder could not place these EXI functions: "
@@ -5669,7 +5680,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                                                          : "NTSC 480i");
     // Last, while the frame on screen is still the launch screen.
     gc_progress("Starting the game", 100);
-    if (uses_sd_card) record_card_connection(gc_card_off_path(image.id), card_connected);
+    // The menu's start says nothing about the card, so a note a game left
+    // stays, and the menu leaves none of its own: Home would tell the player
+    // the game couldn't save and ask for a problem report.
+    if (uses_sd_card && (card_connected || !menu_without_card))
+        record_card_connection(gc_card_off_path(image.id), card_connected);
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
     rwp_sd_card card{};

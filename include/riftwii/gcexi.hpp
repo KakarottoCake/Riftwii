@@ -74,4 +74,11 @@ struct GcExiDecision {
 };
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text);
 
+// Whether the program has none of the functions a memory card is mounted
+// with: no table resolved, and EXIProbe, EXIProbeEx, EXIAttach and EXIGetID
+// were all left unplaced. A game whose card the finder failed on can look the
+// same, so this alone doesn't tell the two apart: the loader asks it only
+// about a bonus disc's menu, whose games get their card when they start.
+bool gc_exi_cannot_mount_card(const GcExiFunctions& found);
+
 }  // namespace riftwii

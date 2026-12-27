@@ -557,6 +557,14 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
     return found;
 }
 
+bool gc_exi_cannot_mount_card(const GcExiFunctions& found) {
+    if (found.resolving_tables != 0) return false;
+    for (const unsigned index : {GC_EXI_PROBE, GC_EXI_PROBE_EX, GC_EXI_ATTACH, GC_EXI_GET_ID}) {
+        if (found.partial[index] != 0) return false;
+    }
+    return true;
+}
+
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text) {
     GcExiDecision decision;
     if (found.blocks == 0) {
