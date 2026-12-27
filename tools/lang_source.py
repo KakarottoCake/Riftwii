@@ -17451,7 +17451,7 @@ MORE["ru"] = {
     "Stop looking for games in {1}? The games stay on the drive.":
         "Перестаньте искать игры в {1}? Игры остаются на диске.",
     "Removed. Its games leave Home when you leave Settings.":
-        "Папка удалена. Игры исчезнут с главного экрана после выхода из настроек.",
+        "Папка убрана из списка. Игры исчезнут с главного экрана после выхода из настроек.",
     "There are already {1} folders. Remove one to add another.":
         "Уже добавлено папок: {1}. Уберите одну, чтобы добавить другую.",
     "Added. Its games show on Home when you leave Settings.":

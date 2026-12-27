@@ -4642,7 +4642,7 @@ msgid "Stop looking for games in {1}? The games stay on the drive."
 msgstr "Перестаньте искать игры в {1}? Игры остаются на диске."
 
 msgid "Removed. Its games leave Home when you leave Settings."
-msgstr "Папка удалена. Игры исчезнут с главного экрана после выхода из настроек."
+msgstr "Папка убрана из списка. Игры исчезнут с главного экрана после выхода из настроек."
 
 msgid "There are already {1} folders. Remove one to add another."
 msgstr "Уже добавлено папок: {1}. Уберите одну, чтобы добавить другую."
