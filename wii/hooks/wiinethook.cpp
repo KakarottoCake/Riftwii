@@ -138,8 +138,9 @@ struct SetupPacket {
 // echo word, which nothing else uses there), 10 for what a guest's report says
 // about the delay (WNET_PKT_VOTE), 11 for Mario Party 8's refresh work, file
 // loads and movies, 12 for a game's own random numbers in the check beside
-// the library's, and for tunes that stop at once (both Wii Party).
-constexpr std::uint8_t kSetupVersion = 12;
+// the library's, and for tunes that stop at once (both Wii Party), 13 for the
+// buttons a game reads straight from WPADRead (Mario Strikers Charged).
+constexpr std::uint8_t kSetupVersion = 13;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1246,7 +1247,8 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     local_policy = static_cast<std::uint8_t>(local_policy & kPolicyMask);
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
-            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies.\n");
+            wiinet_services->logf_fn("Wii netplay: the consoles found different music and movies, or only some of them share "
+                                     "the buttons the game reads through WPADRead.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
@@ -2317,6 +2319,14 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         return false;
     }
     if (ioctl_hooks == 0) hook.ioctl_async = 0;
+    // On one console alone, these would show its game every player's buttons
+    // where another's sees only its own Remotes: the room compares this too.
+    for (const Site& s : sites) {
+        if (!s.branch || s.hook != h.hook_read) continue;
+        hook.stream_print = net_pack_hash_word(s.function, hook.stream_print);
+        wiinet_services->logf_fn("Wii netplay: the game's own WPADRead calls (at 0x%08x) get every player's buttons.\n",
+                                 s.function);
+    }
     for (const Site& s : sites) {
         if (s.branch && s.replay == h.replay_info)
             wiinet_services->logf_fn("Wii netplay: WPADGetInfoAsync at 0x%08x answers for every player's Wii Remote.\n", s.function);

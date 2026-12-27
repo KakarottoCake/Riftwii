@@ -1512,21 +1512,28 @@ void test_raw_wpad() {
     context.total_players = 2;
     context.kpad_read = 0x80400000;
     constexpr uint32_t game = 0x80100000;
-    assert(!wnet_game_wpad(&context, &state, game));
+    assert(!wnet_wpad_shared(&context, &state));
     context.flags = RT_WNET_FLAG_ACTIVE;
     assert(wnet_seat_map_init(&state.sync.map, WNET_ROLE_GUEST, 2, 1, 1));
     wnet_seed_startup_slot(&state.cur_slot, 2);
 
+    // As wnet_on_format does: the agreed seat decides, wherever its Remote is.
+    auto set_format = [&](int chan, unsigned format) {
+        const int32_t result = wnet_probe_seat(&state.cur_slot, context.total_players, chan, nullptr);
+        if (result == 0) wnet_note_format(&state, chan, format);
+        return result;
+    };
+
     // A guest must get past the host's format request before the first KPADRead.
-    assert(wnet_game_wpad(&context, &state, game));
-    assert(!wnet_game_wpad(&context, &state, context.kpad_read + 0x100));
+    assert(wnet_wpad_shared(&context, &state) && wnet_game_call(&context, &state, game));
+    assert(!wnet_game_call(&context, &state, context.kpad_read + 0x100));
     state.in_sampler = 1;
-    assert(!wnet_game_wpad(&context, &state, game));
+    assert(!wnet_game_call(&context, &state, game));
     state.in_sampler = 0;
     assert(wnet_seat_to_phys(&state.sync.map, 0) == 0xff);
-    assert(wnet_set_format(&context, &state, 0, 2) == 0);
+    assert(set_format(0, 2) == 0);
     assert(wnet_seat_to_phys(&state.sync.map, 1) == 0);
-    assert(wnet_set_format(&context, &state, 1, 5) == 0);
+    assert(set_format(1, 5) == 0);
 
     uint8_t sample[55];
     auto read = [&](int chan, unsigned bytes) {
@@ -1550,7 +1557,12 @@ void test_raw_wpad() {
     read(1, 50);
     assert(sample[40] == WNET_DEV_FREESTYLE && sample[41] == 0);
     assert(wnet_be16(sample + 42) == 0 && wnet_be16(sample + 44) == 0 && wnet_be16(sample + 46) == 104);
-    assert(static_cast<int8_t>(sample[48]) == -90 && sample[49] == 36);
+    // A Nunchuk's stick reaches about 100, not our 127.
+    assert(static_cast<int8_t>(sample[48]) == -71 && sample[49] == 28);
+    guest.stick_x = 127;
+    guest.stick_y = -127;
+    read(1, 50);
+    assert(sample[48] == 100 && static_cast<int8_t>(sample[49]) == -100);
     uint8_t unified[56];
     wnet_unified_sample(unified, sizeof(unified), &guest);
     assert(unified[54] == 4 && unified[47] == 0 && unified[48] == 0 && unified[49] == 0);
@@ -1565,18 +1577,52 @@ void test_raw_wpad() {
     host.l_trig = 128;
     host.r_trig = 255;
     read(0, 42);
-    assert(wnet_set_format(&context, &state, 0, 5) == 0);
+    assert(set_format(0, 5) == 0);
     read(0, 50);
-    assert(wnet_set_format(&context, &state, 0, 8) == 0);
+    assert(set_format(0, 8) == 0);
     read(0, 54);
     assert(sample[40] == WNET_DEV_CLASSIC && sample[41] == 0 && wnet_be16(sample + 42) == 0x4321);
-    assert(static_cast<int16_t>(wnet_be16(sample + 44)) == -127 && wnet_be16(sample + 46) == 89);
-    assert(wnet_be16(sample + 48) == 41 && static_cast<int16_t>(wnet_be16(sample + 50)) == -9);
+    // Games take 308 for a full push of a Classic Controller's stick.
+    assert(static_cast<int16_t>(wnet_be16(sample + 44)) == -381 && wnet_be16(sample + 46) == 267);
+    assert(wnet_be16(sample + 48) == 123 && static_cast<int16_t>(wnet_be16(sample + 50)) == -27);
     assert(sample[52] == 128 && sample[53] == 255);
     wnet_unified_sample(unified, sizeof(unified), &host);
     assert(std::memcmp(sample, unified, 54) == 0 && unified[54] == 7 && unified[55] == 0);
-    assert(wnet_set_format(&context, &state, 0, 2) == 0);
+    assert(set_format(0, 2) == 0);
     read(0, 42);
+
+    // The camera's two dots, where the seat points; none when it doesn't.
+    auto dot = [&](unsigned index, unsigned x, unsigned y) {
+        const uint8_t* object = sample + 8 + 8 * index;
+        return wnet_be16(object) == x && wnet_be16(object + 2) == y && wnet_be16(object + 4) == 3 &&
+               object[6] == index && object[7] == 0;
+    };
+    auto no_dots = [&](unsigned from) {
+        for (unsigned i = 8 + 8 * from; i < 40; ++i) {
+            if (sample[i] != 0) return false;
+        }
+        return true;
+    };
+    assert(no_dots(0));
+    host.dpd_valid = 2;
+    read(0, 42);
+    assert(dot(0, 512 + 69, 384) && dot(1, 512 - 68, 384) && no_dots(2));
+    host.pos_x = 256;   // the right edge
+    host.pos_y = -256;  // the top
+    read(0, 42);
+    assert(dot(0, 128 + 69, 672) && dot(1, 128 - 68, 672));
+    host.pos_x = host.pos_y = 0;
+    host.tilt = 64;  // a quarter turn
+    read(0, 42);
+    assert(dot(0, 512, 384 + 69) && dot(1, 512, 384 - 68));
+    host.tilt = 0;
+    host.pos_x = 340;  // one dot past the camera's edge
+    read(0, 42);
+    assert(dot(0, 2 + 69, 384) && no_dots(1));
+    host.pos_x = 511;
+    read(0, 42);
+    assert(no_dots(0));
+    host.dpd_valid = 0;
 
     guest.wpad_err = -2;
     read(1, 42);
@@ -1584,12 +1630,72 @@ void test_raw_wpad() {
     host.dev_type = WNET_DEV_NONE;
     guest.wpad_err = -1;
     for (int chan : {-1, 0, 1, 2, 4}) {
-        assert(wnet_set_format(&context, &state, chan, 8) == -1);
+        assert(set_format(chan, 8) == -1);
         read(chan, 42);
         assert(sample[40] == WNET_DEV_NONE && sample[41] == 0xff);
     }
     state.stopped = 1;
-    assert(!wnet_game_wpad(&context, &state, game));
+    assert(!wnet_wpad_shared(&context, &state));
+
+    // Sharing stopped: this console's Remote is still in the 54-byte format
+    // player 2's seat asked for, and the game's buffer for player 1 is 42.
+    static unsigned native_bytes;
+    const wnet_read_fn native = [](int32_t chan, uint8_t* status) {
+        for (unsigned i = 0; i < native_bytes; ++i) status[i] = static_cast<uint8_t>(0x10 + chan);
+    };
+    auto read_native = [&](int chan, unsigned bytes) {
+        std::memset(sample, 0xa5, sizeof(sample));
+        wnet_read_native(&state, chan, sample, native);
+        for (unsigned i = 0; i < sizeof(sample); ++i) assert(sample[i] == (i < bytes ? 0x10 + chan : 0xa5));
+    };
+    native_bytes = 54;
+    wnet_note_format(&state, 0, 2);
+    read_native(0, 42);
+    wnet_note_format(&state, 0, 4);
+    read_native(0, 50);
+    wnet_note_format(&state, 0, 8);
+    read_native(0, 54);
+    native_bytes = 42;  // a shorter report leaves the rest as it was
+    read_native(0, 42);
+    // No format of the game's, or a later device's, whose size isn't known:
+    // WPADRead as it is.
+    native_bytes = 55;
+    wnet_note_format(&state, 0, 9);
+    read_native(0, 55);
+    read_native(3, 55);
+    wnet_note_format(&state, 4, 2);
+    wnet_note_format(&state, -1, 2);
+    read_native(4, 55);
+}
+
+void test_busy_remote() {
+    // A Remote that is busy while its data format is set stands still with
+    // the extension it had. Shown a bare Remote instead, Mario Strikers
+    // Charged set the format again, which made it busy again, for good.
+    wnet_seat_input before{}, pose;
+    auto rest = [&](const wnet_seat_input* previous) {
+        std::memset(&pose, 0xa5, sizeof(pose));
+        wnet_rest_pose(&pose, previous);
+        wnet_seat_input expected{};
+        expected.dev_type = pose.dev_type;
+        expected.acc_y = -32;
+        assert(std::memcmp(&pose, &expected, sizeof(pose)) == 0);
+        return static_cast<int>(pose.dev_type);
+    };
+    assert(rest(nullptr) == WNET_DEV_CORE);
+    before.hold = 0x0800;
+    before.stick_x = 90;
+    for (int device : {static_cast<int>(WNET_DEV_CORE), static_cast<int>(WNET_DEV_FREESTYLE), static_cast<int>(WNET_DEV_CLASSIC)}) {
+        before.dev_type = static_cast<uint8_t>(device);
+        assert(rest(&before) == device);
+        const wnet_seat_input first = pose;
+        assert(rest(&first) == device);  // and for as long as it stays busy
+    }
+    // A Remote that was gone, or in a Wii Motion Plus mode, is a bare one.
+    for (int device : {static_cast<int>(WNET_DEV_NONE), 5, 7}) {
+        before.dev_type = static_cast<uint8_t>(device);
+        assert(rest(&before) == WNET_DEV_CORE);
+    }
 }
 
 void test_pointer_tilt() {
@@ -3065,6 +3171,7 @@ int main() {
     test_delay_vote();
     test_unified_samples();
     test_raw_wpad();
+    test_busy_remote();
     test_motion_readings();
     test_full_packets();
     test_late_packet();

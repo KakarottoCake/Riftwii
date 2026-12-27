@@ -541,6 +541,21 @@ static inline int wnet_disable_sync(struct rt_wnet_context* context, struct rt_w
  * 0 the first KPADRead would show. A game that polls WPADProbe before
  * KPADRead would otherwise see the physical controller result (none on a
  * watch-only console) and stop before the gate ever starts. */
+/* The pose of a Remote that can't be read just now, connected and at rest.
+ * It keeps the Nunchuk or Classic Controller it had: a Remote is busy for a
+ * moment whenever its data format is set, and Mario Strikers Charged sets it
+ * by the extension it sees. Shown a bare Remote for that moment, some updates
+ * later it asked for a bare one's format, which made the Remote busy again:
+ * it went round for good, and no button got through. */
+static inline void wnet_rest_pose(struct wnet_seat_input* out, const struct wnet_seat_input* previous) {
+    uint8_t device = WNET_DEV_CORE;
+    if (previous && (previous->dev_type == WNET_DEV_FREESTYLE || previous->dev_type == WNET_DEV_CLASSIC))
+        device = previous->dev_type;
+    for (uint32_t index = 0; index < sizeof(*out); ++index) ((uint8_t*)out)[index] = 0u;
+    out->dev_type = device;
+    out->acc_y = -32;
+}
+
 static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t total_players) {
     for (uint32_t seat = 0; seat < WNET_MAX_SEATS; ++seat) {
         struct wnet_seat_input* in = &slot->seats[seat];
@@ -843,24 +858,59 @@ static inline int wnet_in_kpad(uint32_t kpad_read, uint32_t address) {
  * 104 counts per g and different axes (rtdeliver_put_acc). */
 #define WNET_COUNTS_PER_G 104
 
-/* WPADRead can be the only way to reach the first KPADRead. Use the
- * startup seats as soon as sync is active, just like WPADProbe. */
-static inline int wnet_game_wpad(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t caller) {
-    return (c->flags & RT_WNET_FLAG_ACTIVE) && !st->stopped && !st->in_sampler && !wnet_in_kpad(c->kpad_read, caller);
+/* The sticks in a raw report, for a full push of 127. A Nunchuk's reaches
+ * about 100 (RTDELIVER_FS_STICK_FULL), 101/128 of ours. A Classic
+ * Controller's is finer: games count from 60 and take 308 for full (32 of 34
+ * game programs hold that pair, and 15 and 71 for a Nunchuk), so three times
+ * ours is past it. */
+#define WNET_FS_STICK(value) ((value) * 101 / 128)
+#define WNET_CLASSIC_STICK(value) ((value) * 3)
+
+/* Whether the game itself reads through WPAD, not its KPAD library or ours. */
+static inline int wnet_game_call(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t caller) {
+    return !st->in_sampler && !wnet_in_kpad(c->kpad_read, caller);
 }
 
-static inline int wnet_set_format(const struct rt_wnet_context* c, struct rt_wnet_state* st, int32_t chan,
-                                  uint32_t format) {
-    if (wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0)) return -1;
-    /* Each family has buttons, acceleration and pointer variants. */
+/* WPADRead can be the only way to reach the first KPADRead. Use the
+ * startup seats as soon as sync is active, just like WPADProbe. */
+static inline int wnet_wpad_shared(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
+    return (c->flags & RT_WNET_FLAG_ACTIVE) && !st->stopped;
+}
+
+/* The game's report is as big as the format it asked for on `chan`, shared
+ * or not. Each family has buttons, acceleration and pointer variants. A
+ * later device's size isn't known here: 0. */
+static inline void wnet_note_format(struct rt_wnet_state* st, int32_t chan, uint32_t format) {
     uint8_t bytes = 42;
-    if (format >= 3u && format <= 5u) bytes = 50;
-    if (format >= 6u && format <= 8u) bytes = 54;
+    if ((uint32_t)chan >= WNET_MAX_SEATS) return;
+    if (format >= 3u) bytes = 50;
+    if (format >= 6u) bytes = 54;
+    if (format >= 9u) bytes = 0;
     st->raw_bytes[chan] = bytes;
-    return 0;
+}
+
+static __attribute__((noinline)) void wnet_copy_bytes(uint8_t* to, const uint8_t* from, uint32_t bytes) {
+    while (bytes-- != 0u) *to++ = *from++;
+}
+
+/* WPADRead after sharing stopped. The Remote on `chan` can still be in the
+ * format another seat asked for on it, whose longer report would run past
+ * the game's: `native` (the game's own WPADRead) fills a buffer with room
+ * for any, and the game gets what it has room for. A shorter one leaves the
+ * rest of the game's as it was, as WPADRead does. */
+typedef void (*wnet_read_fn)(int32_t chan, uint8_t* status);
+#define WNET_REPORT_ROOM 256u /* PAD_WPAD_ROOM */
+static inline void wnet_read_native(const struct rt_wnet_state* st, int32_t chan, uint8_t* status,
+                                    wnet_read_fn native) {
+    uint8_t report[WNET_REPORT_ROOM];
+    const uint32_t bytes = (uint32_t)chan < WNET_MAX_SEATS ? st->raw_bytes[chan] : 0u;
+    wnet_copy_bytes(report, status, bytes);
+    native(chan, bytes ? report : status);
+    wnet_copy_bytes(status, report, bytes);
 }
 
 static inline void wnet_raw_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    const int8_t* const sticks = (const int8_t*)seat + offsetof(struct wnet_seat_input, stick_x);
     for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
     wnet_put_be16(status, seat->hold);
     wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * WNET_COUNTS_PER_G / 32));
@@ -869,10 +919,8 @@ static inline void wnet_raw_sample(uint8_t* status, uint32_t bytes, const struct
     status[40] = seat->dev_type;
     if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
-        wnet_put_be16(status + 44, (uint16_t)(int16_t)seat->stick_x);
-        wnet_put_be16(status + 46, (uint16_t)(int16_t)seat->stick_y);
-        wnet_put_be16(status + 48, (uint16_t)(int16_t)seat->rstick_x);
-        wnet_put_be16(status + 50, (uint16_t)(int16_t)seat->rstick_y);
+        for (uint32_t axis = 0; axis < 4u; ++axis)
+            wnet_put_be16(status + 44 + axis * 2u, (uint16_t)WNET_CLASSIC_STICK(sticks[axis]));
         status[52] = seat->l_trig;
         status[53] = seat->r_trig;
     }
@@ -889,11 +937,12 @@ static inline void wnet_read_seat(const struct rt_wnet_context* c, const struct 
     const struct wnet_seat_input* seat = &st->cur_slot.seats[chan];
     const uint32_t bytes = st->raw_bytes[chan] ? st->raw_bytes[chan] : 42u;
     wnet_raw_sample(status, bytes, seat);
+    if (seat->dpd_valid) wnet_put_dots(status + 8, seat);
     if (bytes == 50u && seat->dev_type == WNET_DEV_FREESTYLE) {
         /* The packet has no Nunchuk acceleration. Match KPAD's resting -1 g on Y. */
         wnet_put_be16(status + 46, WNET_COUNTS_PER_G);
-        status[48] = (uint8_t)seat->stick_x;
-        status[49] = (uint8_t)seat->stick_y;
+        status[48] = (uint8_t)WNET_FS_STICK(seat->stick_x);
+        status[49] = (uint8_t)WNET_FS_STICK(seat->stick_y);
     }
 }
 
