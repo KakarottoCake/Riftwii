@@ -1631,6 +1631,14 @@ const char* const kTitleFiles[] = {
     "sd:/config/titles.txt", "sd:/apps/usbloader_gx/titles.txt", "sd:/usb-loader/titles.txt",
 };
 
+std::vector<std::string> TitleListPaths(const std::string& lang) {
+    std::vector<std::string> paths = {TitlesPath(lang)};
+    const std::string english = TitlesPath("en");
+    if (paths.front() != english) paths.push_back(english);
+    for (const char* path : kTitleFiles) paths.push_back(path);
+    return paths;
+}
+
 bool less_folded(const std::string& a, const std::string& b) {
     const std::size_t n = std::min(a.size(), b.size());
     for (std::size_t i = 0; i < n; ++i) {
@@ -1676,9 +1684,7 @@ const TitleTable* titles() {
             logf("Titles: not downloaded now: the network is busy\n");
         }
     }
-    std::vector<std::string> paths = {TitlesPath(lang)};
-    if (lang != "en") paths.push_back(TitlesPath("en"));
-    for (const char* p : kTitleFiles) paths.push_back(p);
+    const auto paths = TitleListPaths(lang);
     for (const std::string& path : paths) {
         std::string text;
         if (!ReadWholeFile(path, text)) continue;
@@ -2824,9 +2830,7 @@ bool GameTitleListed(const std::string& id, std::string& title) {
 std::string GameTitleOnCard(const std::string& id) {
     if (id.empty()) return std::string();
     const std::string lang = MenuLanguage();
-    std::vector<std::string> paths = {TitlesPath(lang)};
-    if (lang != "en") paths.push_back(TitlesPath("en"));
-    for (const char* p : kTitleFiles) paths.push_back(p);
+    const auto paths = TitleListPaths(lang);
     // Lists may name a game by its first four characters alone (GALE for
     // GALE01), which TitleTable::find falls back to.
     std::set<std::string> wanted = {id};

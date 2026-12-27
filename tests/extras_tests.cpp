@@ -1664,6 +1664,8 @@ void TestSettings() {
     EXPECT_EQ(again.language, "ja");
     again.parse("language = ko\n");
     EXPECT_EQ(again.language, "ko");
+    again.parse("language = ru\n");
+    EXPECT_EQ(again.language, "ru");
     again.parse("language = fr\n");
     EXPECT_EQ(again.language, "fr");
     EXPECT_EQ(again.other["future"], "1");
