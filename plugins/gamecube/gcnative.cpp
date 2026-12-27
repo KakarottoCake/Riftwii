@@ -4266,8 +4266,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     GcClocks clocks = kWiiClocks;
     // A bonus disc's menu that uses no memory card itself: the game it starts
     // comes back through RiftWii and gets the card then. Never set when this
-    // start can bring up a game of its own: another program of the disc
-    // (image.exec) or one of its ELF files.
+    // start can bring up a game of its own: a packed one (tgc_offset),
+    // another program of the disc (image.exec) or one of its ELF files.
     bool menu_without_card = false;
     auto patch_program = [&](Dol& dol, Code& code, const DvdLow& low, bool ogc, std::uint32_t ogc_di_handler,
                              std::uint32_t ogc_create_alarm, const std::vector<std::uint32_t>& di_starts,
@@ -4966,7 +4966,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // finder says the SDK has none of may stay unhooked.
             const GcExiDecision decision = decide_gc_exi_hooks(found_exi, code.ranges());
 #if GC_PROGRAMS
-            if (main_program && !image.exec && ctx->tgc_count != 0 && gc_exi_cannot_mount_card(found_exi))
+            if (main_program && !image.exec && tgc_offset == 0 && ctx->tgc_count != 0 &&
+                gc_exi_cannot_mount_card(found_exi))
                 menu_without_card = find_gc_fst_files_ending(fst, ".elf", 1).empty();
 #endif
             if (decision.verdict == GcExiVerdict::Hook && !test_card_off) {
@@ -5680,11 +5681,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                                                          : "NTSC 480i");
     // Last, while the frame on screen is still the launch screen.
     gc_progress("Starting the game", 100);
-    // The menu's start says nothing about the card, so a note a game left
-    // stays, and the menu leaves none of its own: Home would tell the player
-    // the game couldn't save and ask for a problem report.
-    if (uses_sd_card && (card_connected || !menu_without_card))
-        record_card_connection(gc_card_off_path(image.id), card_connected);
+    // A menu without a card leaves no note: Home would tell the player the
+    // game couldn't save and ask for a problem report. It takes one away, as
+    // older versions left one here. A game whose card failed writes its note
+    // again when the menu starts it, and the player was asked about this one
+    // before the menu began.
+    if (uses_sd_card) record_card_connection(gc_card_off_path(image.id), card_connected || menu_without_card);
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
     rwp_sd_card card{};

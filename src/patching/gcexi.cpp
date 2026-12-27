@@ -564,7 +564,7 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
 }
 
 bool gc_exi_cannot_mount_card(const GcExiFunctions& found) {
-    return found.resolving_tables == 0 && !found.mount_function_placed;
+    return !found.mount_function_placed;  // a table that resolved placed them all
 }
 
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text) {
