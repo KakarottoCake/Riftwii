@@ -49,7 +49,7 @@ struct FilePatch {
 
 struct FolderPatch {
     // Absolute disc directory, a bare directory name (is_name), or empty to
-    // match files anywhere on the disc by name.
+    // match files anywhere on the disc by name, the first of each name.
     std::string disc;
     std::string external;
     std::uint64_t length = 0;

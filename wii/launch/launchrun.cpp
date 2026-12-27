@@ -548,7 +548,8 @@ bool ProbeInserted(std::string& game_id, std::string& title, std::string& error,
 
 // A compile's warnings and notes for the log. A big mod has a note per
 // file and every log line is a card write, so past kMaxNoteLines only the
-// skipped files are listed and the rest counted.
+// skipped files and the names several disc files have are listed, up to that
+// many of each, and the rest counted.
 void LogCompileNotes(const CompiledMod& mod) {
     constexpr std::size_t kMaxNoteLines = 60;
     LogBatch batch;
@@ -566,16 +567,21 @@ void LogCompileNotes(const CompiledMod& mod) {
         for (const std::string& n : mod.notes) logf("  %s\n", n.c_str());
         return;
     }
-    std::size_t shown = 0, hidden = 0;
+    std::size_t skipped = 0, several = 0, hidden = 0;
     for (const std::string& n : mod.notes) {
-        if (shown < kMaxNoteLines && n.find("skipped") != std::string::npos) {
+        bool show = false;
+        if (is_multiple_matches_note(n))
+            show = ++several <= kMaxNoteLines;
+        else if (n.find("skipped") != std::string::npos)
+            show = ++skipped <= kMaxNoteLines;
+        if (show)
             logf("  %s\n", n.c_str());
-            ++shown;
-        } else {
+        else
             ++hidden;
-        }
     }
-    logf("  (%u more note(s): files placed, relocated or created)\n", static_cast<unsigned>(hidden));
+    if (hidden == 0) return;
+    logf("  (%u more note(s): files placed, relocated or created, or past %u of a kind)\n",
+         static_cast<unsigned>(hidden), static_cast<unsigned>(kMaxNoteLines));
 }
 
 bool CompileSelection(const std::vector<PackageChoices>& packages, CompiledMod& out, std::string& error, const LaunchSource& source) {
