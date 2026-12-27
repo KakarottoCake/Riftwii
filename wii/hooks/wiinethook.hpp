@@ -122,6 +122,7 @@ struct WiinetHook {
     bool motion_needed = false;     // no launch without both: game_loads_in_small_reads
     std::uint32_t force_load = 0;  // find_force_load_loop, for game_loads_in_small_reads
     std::uint32_t draw_wait = 0;   // find_draw_wait
+    bool draw_wait_left = false;   // a cheat writes there, so it stays as the game has it
     std::uint32_t start_wait = 0;  // find_controller_start_wait
     std::uint32_t first_waiting = 0;  // find_first_waiting_read, with start_wait
     MoviePlayer movies;            // with start_wait

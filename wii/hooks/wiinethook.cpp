@@ -2105,7 +2105,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         store_words(hook.tune_gone.address, hook.tune_gone.words, TuneGone::kWords);
         sync_code(hook.tune_gone.address, TuneGone::kWords * 4);
     }
-    if (hook.draw_wait != 0) {
+    if (hook.draw_wait != 0 && !hook.draw_wait_left) {
         const std::uint32_t real_clock = 0x7C6C42E6u;  // mftb r3
         for (const std::uint32_t at : {hook.draw_wait, hook.draw_wait + kDrawWaitSecondRead}) {
             store_words(at, &real_clock, 1);
