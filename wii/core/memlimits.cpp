@@ -64,8 +64,8 @@ void Init() {
 
 void* TryMem2Alloc(std::size_t& bytes) {
     if (g_mem1_floor == 0 || bytes == 0 || bytes > kMaxCheckedBytes) return nullptr;
-    // Keep the early update pack on malloc's free list so other heap users
-    // can reuse it even if menu art has since grown above it.
+    // On malloc's free list afterwards, so other heap users can reuse the
+    // block even if menu art has since grown above it.
     const std::size_t mem1_bytes = kMem1Ceiling > g_mem1_floor ? kMem1Ceiling - g_mem1_floor : 0;
     bytes = std::max(bytes, mem1_bytes + 32);
     // malloc/memalign return null when _sbrk_r refuses growth. Only

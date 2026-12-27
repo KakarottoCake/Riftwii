@@ -956,7 +956,7 @@ Where the plugin goes in MEM2: the loader's MEM2 heap runs from
 above the start-up stash's copy (`0x90809000` up, about 927 KiB, after the
 restart snapshot; MEMORY.md) to just under IOS at
 `0x933E0000`. The current users inside it are the menu's covers and
-decoded art, the update pack and file downloads, the screenshot buffer
+decoded art, file downloads, the screenshot buffer
 and the game being read for a launch. A game launch then puts its own
 data at the arena ends, and a GameCube launch uses `0x90000000`–`0x91500000`
 ([Memory](ARCHITECTURE.md#memory)). A plugin therefore:
