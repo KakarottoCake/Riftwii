@@ -45,7 +45,7 @@ struct WordSetting {
 };
 
 constexpr WordSetting kWordSettings[] = {
-    {"language", &LoaderSettings::language, {"auto", "en", "es", "ja", "pt", "it", "fr", "ko"}},
+    {"language", &LoaderSettings::language, {"auto", "en", "es", "ja", "pt", "it", "fr", "ko", "ru"}},
     {"borders", &LoaderSettings::borders, {"keep", "remove", "remove_all"}},
     {"aspect", &LoaderSettings::aspect, {"game", "4:3", "16:9"}},
     {"home_tiles", &LoaderSettings::home_tiles, {"covers", "names", "shelf", "carousel", "covers3d", "channels"}},
