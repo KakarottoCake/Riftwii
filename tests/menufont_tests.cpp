@@ -325,8 +325,7 @@ static void TestMenuLabels(const std::string& repo) {
                 }
             }
         }
-        for (const char* key : {"Del", "Space", "Shift", "Clear", "Cancel", "Search", "OK"}) {
-            const int room = std::string(key) == "Del" ? 40 : 92;
+        const auto checkKey = [&](const char* key, int room) {
             const auto found = translated.find(key);
             const std::string caption = found == translated.end() || found->second.empty() ? key : found->second;
             int width = -1;
@@ -337,6 +336,14 @@ static void TestMenuLabels(const std::string& repo) {
             if (width < 0 || width > room)
                 std::cerr << language << ": keyboard label " << key << " needs " << width << " pixels, room " << room << '\n';
             EXPECT_TRUE(width >= 0 && width <= room);
+        };
+        checkKey("Del", 40);
+        for (const char* key : {"Space", "Shift", "Clear", "Cancel", "Search", "OK"}) {
+            checkKey(key, 92);
+        }
+        // Connection keyboards share one row of seven 70-pixel keys.
+        for (const char* key : {"Space", "Shift", "Symbols", "Del", "Clear", "Cancel", "OK"}) {
+            checkKey(key, 62);
         }
         if (std::string(language) != "ru") continue;
 

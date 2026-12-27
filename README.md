@@ -108,6 +108,8 @@ You can see your games as covers, 3D cases, a carousel, a shelf or animated chan
 - You can download themes from inside RiftWii, and use sounds and music read from your own Wii Menu into memory.
 - The Rift Store downloads and updates homebrew apps and emulators without a computer.
 - The menu speaks English, Spanish, Japanese, Portuguese, Italian, French, Korean and Russian.
+  With Russian selected, game names download in English. If an older version
+  without Russian support saves your settings, select **Русский** again after upgrading.
 - RiftWii has a Wii Menu channel, on a Wii or a Wii U, and updates itself to the latest release.
 - When something goes wrong, RiftWii uploads its logs and shows a QR code to send us. You don't need to take out your SD card.
 
