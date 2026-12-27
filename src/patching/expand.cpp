@@ -595,11 +595,11 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
             break;
         }
     }
-    out = std::move(files);
     if (!try_append(notes, lines.begin(), lines.end())) {
         error = "no memory to list what the pack's folders do";
         return false;
     }
+    out = std::move(files);
     error.clear();
     return true;
 }

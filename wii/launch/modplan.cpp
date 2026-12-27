@@ -935,7 +935,10 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
             bool multiple = false;
             const std::uint32_t match = fst.first_file_named(patch.disc, &multiple);
             if (match == Fst::npos) {
-                mod.notes.push_back("no disc file is called '" + patch.disc + "', skipped");
+                if (!try_push_back(mod.notes, "no disc file is called '" + patch.disc + "', skipped")) {
+                    error = "no memory to list the names that are not on the disc";
+                    return false;
+                }
                 continue;
             }
             std::string path;

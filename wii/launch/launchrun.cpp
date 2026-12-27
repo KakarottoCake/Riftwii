@@ -579,6 +579,7 @@ void LogCompileNotes(const CompiledMod& mod) {
         else
             ++hidden;
     }
+    if (hidden == 0) return;
     logf("  (%u more note(s): files placed, relocated or created, or past %u of a kind)\n",
          static_cast<unsigned>(hidden), static_cast<unsigned>(kMaxNoteLines));
 }

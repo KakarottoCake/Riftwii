@@ -83,8 +83,8 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
 
 // User-visible diagnosis for a package whose plan produced nothing at all.
 // `folder_notes` are the notes expand_plan appended for this package: a
-// summary line per folder ("<folder ..>: R replaced, C created, S skipped");
-// the ones on names several files have need a file replaced. A plan
+// summary line per folder ("<folder ..>: R replaced, C created, S skipped").
+// The other kind, multiple_matches_note, only comes with a replaced file. A plan
 // with no steps means no choice was on; folders that matched nothing name
 // themselves so a misplaced external folder or a missing create="true" is
 // fixable instead of looking like a wrong-game refusal.
