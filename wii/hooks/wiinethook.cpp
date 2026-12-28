@@ -144,8 +144,9 @@ struct SetupPacket {
 // London 2012 and Olympic Winter Games. Whether Mario Strikers Charged's wait
 // for the graphics chip was changed is compared in the echo word (stream_print).
 // 14 for a press in every reading of an update instead of the newest alone (Wii
-// Sports baseball): a game on the other version would miss the press.
-constexpr std::uint8_t kSetupVersion = 14;
+// Sports baseball): a game on the other version would miss the press. 15 for
+// the Nunchuk's movement (Wii Sports boxing), which makes the packets longer.
+constexpr std::uint8_t kSetupVersion = 15;
 constexpr char kTimingError[] = "RiftPlay: the host sent a button delay this version can't use";
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
