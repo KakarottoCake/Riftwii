@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/ftp.hpp"
+#include "../plugins/ftp/ftpintegrity.hpp"
+#include "../plugins/ftp/ftprecovery.hpp"
 #include "riftwii/parental.hpp"
 #include "riftwii/problemreport.hpp"
 #include "riftwii/settingsfile.hpp"
@@ -57,7 +59,110 @@ static void check_log_sharing(Options options, Session client) {
     CHECK(run("LIST " + folder).text == "550 Path unavailable");
 }
 
+static void check_usb_writes() {
+    // Simulate a temporary file across a 4 MiB verification boundary.
+    // Errors are local to this write. A previous syscall can leave errno set.
+    struct File {
+        int first = 0;
+        int error = 0;
+        bool stuck = false;
+        bool moved = false;
+        bool wrong_size = false;
+        mutable unsigned calls = 0;
+        mutable unsigned seeks = 0;
+        mutable int last = ENOSPC;
+        mutable std::string contents;
+
+        unsigned usb_generation() const { return moved && calls ? 9 : 8; }
+        void reset_error() const { last = 0; }
+        int last_error() const { return last; }
+        int write(int fd, const unsigned char* data, unsigned count) const {
+            CHECK(fd == 3);
+            ++calls;
+            const int wrote = calls == 1 || stuck ? first : static_cast<int>(count);
+            if (calls == 1) last = error;
+            if (wrote > 0) contents.append(reinterpret_cast<const char*>(data), wrote);
+            return wrote;
+        }
+        long lseek(int fd, int offset, int whence) const {
+            CHECK(fd == 3 && offset == 0 && whence == SEEK_END);
+            ++seeks;
+            return 8388608 + static_cast<long>(contents.size()) + (wrong_size ? 1 : 0);
+        }
+    };
+    const auto send = [](const File& file, unsigned expected_retries) {
+        unsigned retries = 0;
+        const unsigned char block[] = "abcdef";
+        const int result = write_usb_block(file, 3, 8, block, 6, 8388608, retries);
+        CHECK(retries == expected_retries);
+        if (!result) CHECK(file.contents == "abcdef");
+        return result;
+    };
+    File file;
+    CHECK(send(file, 1) == 0 && file.calls == 2);
+    file = {};
+    file.first = 2;
+    CHECK(send(file, 1) == 0 && file.calls == 2);
+    file = {};
+    file.first = 6;
+    CHECK(send(file, 0) == 0 && file.seeks == 0);
+    file = {};
+    file.first = -1;
+    file.error = EINTR;
+    CHECK(send(file, 1) == 0);
+    file = {};
+    file.stuck = true;
+    CHECK(send(file, 2) == EIO && file.calls == 3);
+    file = {};
+    file.wrong_size = true;
+    CHECK(send(file, 0) == EIO && file.calls == 1);
+    file = {};
+    file.moved = true;
+    CHECK(send(file, 0) == ENODEV && file.calls == 1 && file.seeks == 0);
+    file = {};
+    file.moved = true;
+    file.first = 6;
+    CHECK(send(file, 0) == ENODEV && file.calls == 1);
+    for (int error : {ENOSPC, EIO, EROFS}) {
+        file = {};
+        file.error = error;
+        CHECK(send(file, 0) == error && file.calls == 1 && file.seeks == 0);
+    }
+}
+
+static void check_upload_integrity() {
+    UploadIntegrity stream;
+    CHECK(stream.readback_matches());
+    CHECK(stream.matches_sender("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    const std::uint8_t block[] = {'a', 'b', 'c'};
+    stream.received.update(block, 1);
+    stream.received.update(block + 1, 2);
+    UploadIntegrity damaged = stream;
+    CHECK(!damaged.before_write(block, 2));
+    CHECK(stream.before_write(block, 3));
+    CHECK(stream.matches_sender("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    CHECK(stream.matches_sender(""));
+    CHECK(!stream.matches_sender(std::string(64, '0')));
+    CHECK(!stream.readback_matches());
+    stream.reopened.update(block, 3);
+    CHECK(stream.readback_matches());
+
+    // A later block can be damaged in memory or on disk without changing size.
+    stream.received.update(block, 3);
+    const std::uint8_t changed[] = {'a', 'x', 'c'};
+    damaged = stream;
+    CHECK(!damaged.before_write(changed, 3));
+    CHECK(stream.before_write(block, 3));
+    damaged = stream;
+    damaged.reopened.update(changed, 3);
+    CHECK(!damaged.readback_matches());
+    stream.reopened.update(block, 3);
+    CHECK(stream.readback_matches());
+}
+
 int main() {
+    check_usb_writes();
+    check_upload_integrity();
     Options options = load({});
     CHECK(options.port == 21 && options.sd && options.usb);
     CHECK(load({{"ftp_port", "2121"}}).port == 2121);
