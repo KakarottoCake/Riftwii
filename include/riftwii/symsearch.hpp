@@ -260,6 +260,17 @@ std::uint32_t find_gc_pad_sampling(const std::vector<CodeRange>& text);
 bool find_unhandled_exception(const std::vector<CodeRange>& text, const std::vector<CodeRange>& data,
                               std::uint32_t& out, std::string& error);
 
+// The call of PPCHalt at the end of the SDK's OSPanic(file, line, message,
+// ...), where a failed check of the game's own ends. It turns interrupts
+// off, prints the message and up to 16 return addresses, and stays in
+// PPCHalt's loop: no exception, and nothing reads the clock any more, so
+// neither of the crash recorder's hooks sees it. With kPanicTrap in the
+// call's place it is an exception like any other. PPCHalt has more callers;
+// only OSPanic's call follows the loop over the 16 addresses. Found once in
+// each of the 26 programs checked. 0 with `error` when it isn't there once.
+constexpr std::uint32_t kPanicTrap = 0x0FE05257u;  // twi 31, r0, "RW": always taken
+bool find_panic_halt(const std::vector<CodeRange>& text, std::uint32_t& out, std::string& error);
+
 // The SDK's OSReturnToMenu(): the game's own way to the Wii Menu, the one
 // the HOME Menu's "Wii Menu" button takes. It shuts the game down as the
 // SDK means it to and ends in the System Menu's launch, which

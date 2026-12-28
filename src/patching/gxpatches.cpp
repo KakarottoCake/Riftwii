@@ -287,12 +287,15 @@ bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
 // when the check wasn't found in another release.
 bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
 
-// The same game stands still for good on the ESRB page on a tester's Wii,
-// every time, and never on emulated consoles. In RiftPlay the crash recorder
-// saves where it stands (fault_hook.h). Only for a game under investigation:
-// the record is written past the game's own calls to IOS, whose answers in
-// that moment are lost, so a game that only pauses very long would not go on.
-bool game_records_freezes(const std::string& id) { return id_is(id, "SII"); }
+// Games that stood still for good on a tester's Wii and never on emulated
+// consoles: London 2012 on the ESRB page, Wii Sports and Wii Party in the
+// first second. In RiftPlay the crash recorder saves where they stand
+// (fault_hook.h, find_panic_halt). Only for games under investigation: the
+// record is written past the game's own calls to IOS, whose answers in that
+// moment are lost, so a game that only pauses very long would not go on.
+bool game_records_freezes(const std::string& id) {
+    return id_is(id, "SII") || id_is(id, "RSP") || id_is(id, "SUP");
+}
 
 // Donkey Kong Country Returns reads only the channels with a controller. An
 // update began at player 2's, in the middle of a sweep, and moved to player
