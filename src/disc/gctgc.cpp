@@ -7,13 +7,6 @@ namespace riftwii {
 
 namespace {
 
-void write_be32(std::uint8_t* p, std::uint32_t value) {
-    p[0] = static_cast<std::uint8_t>(value >> 24);
-    p[1] = static_cast<std::uint8_t>(value >> 16);
-    p[2] = static_cast<std::uint8_t>(value >> 8);
-    p[3] = static_cast<std::uint8_t>(value);
-}
-
 // [offset, offset + size) within [0, limit), without overflowing.
 bool within(std::uint64_t offset, std::uint64_t size, std::uint64_t limit) {
     return offset <= limit && size <= limit - offset;
@@ -152,14 +145,14 @@ bool gc_tgc_rebase_fst(std::vector<std::uint8_t>& fst, const GcTgc& tgc, std::st
         const std::uint32_t size = be32(entry + 8);
         const std::int64_t placed = std::int64_t(be32(entry + 4)) + shift;
         if (size == 0) {
-            write_be32(entry + 4, tgc.disc_offset);
+            put_be32(entry + 4, tgc.disc_offset);
             continue;
         }
         if (placed < std::int64_t(tgc.disc_offset) || !within(std::uint64_t(placed), size, tgc_end)) {
             why = "a file of the TGC's FST (entry " + std::to_string(i) + ") lies outside the TGC";
             return false;
         }
-        write_be32(entry + 4, static_cast<std::uint32_t>(placed));
+        put_be32(entry + 4, static_cast<std::uint32_t>(placed));
     }
     fst.swap(rebased);
     return true;
@@ -220,7 +213,7 @@ constexpr std::size_t kNearSteps = 3;
 constexpr std::size_t kNearList = 12;
 
 // The list's address when the words before `end` (a stwx storing the
-// list's 0) are the run find_gc_tgc_menu_args describes; 0 when not.
+// list's 0) are the run find_gc_tgc_menu_start describes; 0 when not.
 std::uint32_t menu_args_ending_at(const std::uint8_t* bytes, std::size_t end) {
     const auto word = [&](std::size_t i) { return be32(bytes + i * 4); };
     const std::uint32_t last = word(end);

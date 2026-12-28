@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "codescan.hpp"
+
 namespace riftwii {
 
 GcMem2Plan plan_gc_mem2(std::uint32_t card_bytes, std::uint32_t body_bytes, bool rvz) {
@@ -96,11 +98,8 @@ GcStackTop find_gc_stack_top(const GcCodeReader& read, std::uint32_t entry) {
             if (direct.address != 0) return direct;
             continue;
         }
-        const bool is_bl = (word & 0xFC000003) == 0x48000001;
-        if (!is_bl) continue;
-        std::int32_t offset = static_cast<std::int32_t>(word & 0x03FFFFFC);
-        if (offset & 0x02000000) offset -= 0x04000000;
-        const std::uint32_t callee = at + static_cast<std::uint32_t>(offset);
+        if (!codescan::is_call(word)) continue;
+        const std::uint32_t callee = codescan::branch_target(word, at);
         const GcStackTop in_callee = stack_top_in(read, callee, kCalleeWords);
         if (in_callee.address != 0) return in_callee;
     }

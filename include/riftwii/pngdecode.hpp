@@ -44,7 +44,4 @@ constexpr std::size_t kPngHeaderBytes = 24;
 // way. A cheap look before a whole read, not a promise the rest decodes.
 bool png_header_plausible(const std::uint8_t* head, std::size_t size, std::uint32_t max_side);
 
-// The PNG CRC-32 (ISO 3309) of `size` bytes.
-std::uint32_t png_crc32(const std::uint8_t* data, std::size_t size);
-
 }  // namespace riftwii

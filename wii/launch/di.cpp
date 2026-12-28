@@ -443,7 +443,7 @@ bool RawDiscSource::read(std::uint64_t offset, std::uint8_t* destination, std::s
 }
 
 bool PartitionSource::read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const {
-    if (offset > bytes_ || length > bytes_ - offset) return false;
+    if (offset > size() || length > size() - offset) return false;
     std::string error;
     return bounced_read(true, offset, destination, length, error);
 }

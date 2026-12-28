@@ -15,13 +15,6 @@ namespace {
 
 #include "gxkirby.inc"
 
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = std::uint8_t(v >> 24);
-    p[1] = std::uint8_t(v >> 16);
-    p[2] = std::uint8_t(v >> 8);
-    p[3] = std::uint8_t(v);
-}
-
 // The loaded bytes at `address` when all `length` of them are loaded.
 std::uint8_t* at(const std::vector<CodeSpan>& loaded, std::uint32_t address, std::size_t length) {
     for (const CodeSpan& s : loaded) {
@@ -55,7 +48,7 @@ unsigned store_all(const std::vector<CodeSpan>& loaded, const Store* stores, std
             ++missing;
             continue;
         }
-        put32(p, stores[i].value);
+        put_be32(p, stores[i].value);
         ++done;
     }
     return done;
@@ -78,7 +71,7 @@ unsigned kirby(const std::string& id, const std::vector<CodeSpan>& loaded, GxRep
             ++missing;
             continue;
         }
-        put32(p, kKirbyValues[table[i] >> 24]);
+        put_be32(p, kKirbyValues[table[i] >> 24]);
         ++done;
     }
     report.notes.push_back("MetaFortress (Kirby's Return to Dream Land): " + std::to_string(done) + " checks patched" +
@@ -175,7 +168,7 @@ unsigned anti_002(const std::vector<CodeSpan>& loaded, GxReport& report) {
         for (std::size_t i = 0; i + 12 <= s.size; i += 4) {
             if (be32(s.bytes + i) == 0x2C000000u && be32(s.bytes + i + 4) == 0x48000214u &&
                 be32(s.bytes + i + 8) == 0x3C608000u) {
-                put32(s.bytes + i + 4, 0x40820214u);
+                put_be32(s.bytes + i + 4, 0x40820214u);
                 report.notes.push_back("Error #002 check at " + hex(s.address + std::uint32_t(i + 4)) + " patched");
                 ++done;
                 break;
@@ -195,32 +188,8 @@ bool gx_protected_game(const std::string& id) {
 bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
     // Prince of Persia hangs even when only its video tables or language
     // read change. Its data needs the same protection as its instructions.
-    switch (kind) {
-    case GamePatchKind::PerGameFix:
-    case GamePatchKind::SystemGlobals:
-        return true;
-    case GamePatchKind::VideoModes:
-    case GamePatchKind::Language:
-    case GamePatchKind::RegionVideo:
-    case GamePatchKind::RegionStrings:
-    case GamePatchKind::PictureFilters:
-    case GamePatchKind::Rumble:
-    case GamePatchKind::Speaker:
-    case GamePatchKind::Aspect:
-    case GamePatchKind::Error002:
-    case GamePatchKind::SdCard:
-    case GamePatchKind::Fix480p:
-    case GamePatchKind::Cheats:
-    case GamePatchKind::PackMemory:
-    case GamePatchKind::PackFiles:
-    case GamePatchKind::RuntimeHooks:
-    case GamePatchKind::VirtualSd:
-    case GamePatchKind::Wfc:
-    case GamePatchKind::ReturnTo:
-    case GamePatchKind::Debug:
-        return !gx_protected_game(game_id);
-    }
-    return false;
+    if (kind == GamePatchKind::PerGameFix || kind == GamePatchKind::SystemGlobals) return true;
+    return kind >= GamePatchKind::VideoModes && kind <= GamePatchKind::Debug && !gx_protected_game(game_id);
 }
 
 // Resident Evil 4 clears the top of MEM1 at its title screen, taking the
@@ -286,6 +255,68 @@ bool game_needs_runtime_code_in_mem2(const std::string& id) { return id_is(id, "
 // Wii U (2610-408), and in Dolphin it dies at its start with 352 KiB less
 // MEM2 than it gets from a disc.
 bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
+
+// New Super Mario Bros. Wii makes enemies hop to music that keeps playing
+// while a console waits for inputs. Give gameplay the host's beat instead.
+// Wii Play: Motion launches its title screen's pictures from the music's
+// playing position, and draws random numbers for each of them.
+bool game_shares_music_beat(const std::string& id) { return id_is(id, "SMN") || id_is(id, "SC8"); }
+
+// Resident Evil 4 reads only channel zero per step (RB4E08, return
+// address 0x80129e04). After a network wait two steps can land in one
+// retrace. Counting only one left the random sequence a whole step apart.
+bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
+
+// Mario Strikers Charged times its wait for the graphics chip and resets the
+// chip after a second (find_draw_wait). Only R4QE01 was checked, so a tester's
+// log says when the wait wasn't found in another release.
+bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); }
+
+// Wii Party never sets the timer that starts a board character's next idle
+// move, so it begins as whatever its memory held before. A move draws random
+// numbers: when the island came back after a minigame, two testers' consoles
+// drew 318 and 315 in a second and split. In RiftPlay it starts at 0
+// (find_operator_new). Clearing all memory the game hands out did the same
+// for the timer, but three of four emulated pairs then froze within 20,000
+// updates, waiting for the graphics chip. Only SUPE01 was checked.
+bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
+
+// Mario & Sonic at the London 2012 Olympic Games resets its graphics chip
+// when a frame takes it 0.4 seconds, by a clock that runs fast in RiftPlay
+// (find_hung_chip_check). Only SIIE8P was checked, so a tester's log says
+// when the check wasn't found in another release.
+bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
+
+// The same game stands still for good on the ESRB page on a tester's Wii,
+// every time, and never on emulated consoles. In RiftPlay the crash recorder
+// saves where it stands (fault_hook.h). Only for a game under investigation:
+// the record is written past the game's own calls to IOS, whose answers in
+// that moment are lost, so a game that only pauses very long would not go on.
+bool game_records_freezes(const std::string& id) { return id_is(id, "SII"); }
+
+// Donkey Kong Country Returns reads only the channels with a controller. An
+// update began at player 2's, in the middle of a sweep, and moved to player
+// 1's on one console alone once a load made its steps longer than a
+// retrace: the consoles split before the title screen.
+// Mario & Sonic at the London 2012 Olympic Games does the same. After a start
+// from the menu no Remote is connected yet, so nothing read a controller and
+// RiftPlay made only one update every three seconds, from the clock: the
+// first picture's fade from black took minutes (a tester's black screen).
+bool game_polls_connected_remotes(const std::string& id) { return id_is(id, "SF8") || id_is(id, "SII"); }
+
+// Donkey Kong Country Returns asks for a controller's buttons only once the
+// Remote's "connected" message has come, and goes on loading until then.
+// That moment is each console's own: in Dolphin one console was 15 disc
+// reads ahead of the other when netplay's updates began, and they split at
+// the title screen.
+bool game_loads_until_remote_connects(const std::string& id) { return id_is(id, "SF8"); }
+
+// The same game loads a level with well over a thousand small reads, one
+// after the other. In netplay each waited for the other consoles' word, a
+// button delay long, so the clouds before the first level stayed for
+// minutes. It has a single thread, which starts every read at the same
+// update everywhere, so in a long load no word is needed.
+bool game_loads_in_small_reads(const std::string& id) { return id_is(id, "SF8"); }
 
 // Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
 // title screen, then fills it despite the lower ArenaHi. In Felk Dolphin
@@ -461,7 +492,7 @@ unsigned gx_region_video_fix(char region, const std::vector<CodeSpan>& loaded, G
                 continue;
             for (std::size_t read = at; read + 4 <= s.size; read += 4) {
                 if (be32(s.bytes + read) != kReadBit) continue;
-                put32(s.bytes + read, value);
+                put_be32(s.bytes + read, value);
                 report.notes.push_back("Region video fix: the NTSC-J bit read at " +
                                        hex(s.address + static_cast<std::uint32_t>(read)) + " gives " +
                                        (region == 'E' ? "0" : "1"));
@@ -490,7 +521,7 @@ unsigned gx_speaker_off(const std::vector<CodeSpan>& loaded, GxReport& report) {
     for (const CodeSpan& s : loaded) {
         for (std::size_t at = 0; at + sizeof(kSpeaker) <= s.size; at += 4) {
             if (!words_at(s.bytes + at, kSpeaker, 4)) continue;
-            put32(s.bytes + at, 0x4E800020);  // blr
+            put_be32(s.bytes + at, 0x4E800020);  // blr
             report.notes.push_back("Wii Remote speaker off: WPADControlSpeaker at " +
                                    hex(s.address + static_cast<std::uint32_t>(at)) + " returns at once");
             ++done;
@@ -511,7 +542,7 @@ unsigned gx_rumble_off(const std::vector<CodeSpan>& loaded, GxReport& report) {
             if (!words_at(s.bytes + at, kStart, 2) || !words_at(s.bytes + at + 68, kAt68, 4) ||
                 !words_at(s.bytes + at + 148, kAt148, 5))
                 continue;
-            put32(s.bytes + at, 0x4E800020);  // blr
+            put_be32(s.bytes + at, 0x4E800020);  // blr
             report.notes.push_back("Rumble off: WPADControlMotor at " + hex(s.address + static_cast<std::uint32_t>(at)) +
                                    " returns at once");
             ++done;
@@ -531,7 +562,7 @@ unsigned gx_force_aspect(bool widescreen, const std::vector<CodeSpan>& loaded, G
     for (const CodeSpan& s : loaded) {
         for (std::size_t at = 0; at + 24 + sizeof(kSecond) <= s.size; at += 4) {
             if (!words_at(s.bytes + at, kFirst, 5) || !words_at(s.bytes + at + 24, kSecond, 15)) continue;
-            put32(s.bytes + at + 0x44, widescreen ? 0x38600001u : 0x38600000u);  // li r3, 1 / 0
+            put_be32(s.bytes + at + 0x44, widescreen ? 0x38600001u : 0x38600000u);  // li r3, 1 / 0
             report.notes.push_back(std::string("Aspect ratio: ") + (widescreen ? "16:9" : "4:3") + ", the read at " +
                                    hex(s.address + static_cast<std::uint32_t>(at)));
             ++done;
@@ -591,11 +622,6 @@ bool gx_fix_480p(const std::vector<CodeSpan>& loaded, GxReport& report) {
     static const std::uint32_t kMkwFix[2] = {0x38600003, 0x98610019};
     static const std::uint32_t kNsmb[6] = {0x38000065, 0x9801001c, 0x3881001c, 0x386000e0, 0x9b81001d, 0x38a00002};
     static const std::uint32_t kNsmbFix[2] = {0x38a00003, 0x98a1001d};
-    const auto matches = [](const std::uint8_t* p, const std::uint32_t* words) {
-        for (int i = 0; i < 6; ++i)
-            if (be32(p + 4 * i) != words[i]) return false;
-        return true;
-    };
     const auto bl_prefix = [](const std::uint8_t* p) { return p[0] == 0x4b && p[1] == 0xff; };
     std::uint32_t site = 0;
     const std::uint32_t* fix = nullptr;
@@ -604,8 +630,8 @@ bool gx_fix_480p(const std::vector<CodeSpan>& loaded, GxReport& report) {
         for (std::size_t i = 4; i + 9 * 4 <= s.size && !site; i += 4) {
             const std::uint8_t* p = s.bytes + i;
             if (!bl_prefix(p - 4) || !bl_prefix(p + 8 * 4)) continue;
-            if (matches(p, kMkw)) site = s.address + std::uint32_t(i) + 4, fix = kMkwFix;
-            else if (matches(p, kNsmb)) site = s.address + std::uint32_t(i) + 16, fix = kNsmbFix;
+            if (words_at(p, kMkw, 6)) site = s.address + std::uint32_t(i) + 4, fix = kMkwFix;
+            else if (words_at(p, kNsmb, 6)) site = s.address + std::uint32_t(i) + 16, fix = kNsmbFix;
         }
         if (site) break;
     }
@@ -632,10 +658,10 @@ bool gx_fix_480p(const std::vector<CodeSpan>& loaded, GxReport& report) {
     std::uint8_t* code = at(loaded, patch, 12);
     std::uint8_t* from = at(loaded, site, 4);
     if (!code || !from) return false;
-    put32(code, fix[0]);
-    put32(code + 4, fix[1]);
-    put32(from, 0x48000000u + ((patch - site) & 0x3ffffffu));
-    put32(code + 8, 0x48000000u + (((site + 4) - (patch + 8)) & 0x3ffffffu));
+    put_be32(code, fix[0]);
+    put_be32(code + 4, fix[1]);
+    put_be32(from, 0x48000000u + ((patch - site) & 0x3ffffffu));
+    put_be32(code + 8, 0x48000000u + (((site + 4) - (patch + 8)) & 0x3ffffffu));
     report.notes.push_back("480p fix: " + hex(site) + " branches to " + hex(patch));
     return true;
 }

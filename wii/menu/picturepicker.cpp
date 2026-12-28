@@ -3,7 +3,6 @@
 #include "picturepicker.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
@@ -74,34 +73,7 @@ void draw_cover(const u8* pixels, const RoundClip& clip, int alpha) {
     const float w = h * kCoverWidth / kCoverHeight;
     const float x = clip.x + (clip.w - w) / 2;
     const float y = clip.y;
-    GXTexObj texture;
-    GX_InitTexObj(&texture, const_cast<u8*>(pixels), kCoverWidth, kCoverHeight, GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
-                  GX_FALSE);
-    GX_InitTexObjLOD(&texture, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
-    GX_LoadTexObj(&texture, GX_TEXMAP0);
-    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    Mtx view;
-    guMtxIdentity(view);
-    guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    GX_LoadPosMtxImm(view, GX_PNMTX0);
-    const u8 a = static_cast<u8>(alpha);
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(x, y, 0);
-    GX_Color4u8(255, 255, 255, a);
-    GX_TexCoord2f32(0, 0);
-    GX_Position3f32(x + w, y, 0);
-    GX_Color4u8(255, 255, 255, a);
-    GX_TexCoord2f32(1, 0);
-    GX_Position3f32(x + w, y + h, 0);
-    GX_Color4u8(255, 255, 255, a);
-    GX_TexCoord2f32(1, 1);
-    GX_Position3f32(x, y + h, 0);
-    GX_Color4u8(255, 255, 255, a);
-    GX_TexCoord2f32(0, 1);
-    GX_End();
-    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+    skin::DrawRgb5a3Part(pixels, kCoverWidth, kCoverHeight, 0, 1, x, y, w, h, static_cast<u8>(alpha));
 }
 }  // namespace
 
@@ -212,11 +184,10 @@ void GuiPicturePicker::Choose(int slot) {
         choice_ = Result::Automatic;
     } else if (job_ == Job::Pick) {
         return;
-    } else if (slot >= 0 && slot < Count() && tiles_[slot].ready && job_ == Job::None) {
-        pick_slot_ = slot;
     } else if (slot >= 0 && slot < Count() && tiles_[slot].ready) {
-        // Selection takes priority over the remaining thumbnails.
         pick_slot_ = slot;
+        if (job_ == Job::None) return;
+        // Selection takes priority over the remaining thumbnails.
         discard_job_ = true;
         NetCancelBackground();
     }
@@ -235,8 +206,7 @@ void GuiPicturePicker::Work() {
         std::vector<std::uint8_t> rgba;
         int image_width = 0, image_height = 0;
         const auto& candidate = candidates_[index];
-        if (picture_candidate_valid(candidate) &&
-            HttpGet(candidate.url, png, error_, kEmulatorCoverMax, 10000, nullptr, HttpRedirects::Never) &&
+        if (HttpGet(candidate.url, png, error_, kEmulatorCoverMax, 10000, nullptr, HttpRedirects::Never) &&
             !NetCancelRequested() && DecodePngRgba(png, rgba, image_width, image_height, error_) &&
             !NetCancelRequested()) {
             if (job_ == Job::Pick) {

@@ -28,14 +28,6 @@ const char* const kReservedFolders[] = {
     "txtcodes", "gct", "saves", "bootmii", "wiiflow", "usbloader_gx", "nintendont", "roms",
 };
 
-bool same_text_nocase(const std::string& a, const char* b) {
-    std::size_t i = 0;
-    for (; i < a.size() && b[i] != '\0'; ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return i == a.size() && b[i] == '\0';
-}
-
 // One part of a path inside a download: not empty or only dots, nothing
 // FAT refuses or reads as a separator, no control character, no trailing
 // dot or space (FAT drops them, so "boot.dol." would land on boot.dol), at
@@ -327,12 +319,6 @@ bool read_app(JsonReader& r, RawApp& a) {
     }
 }
 
-void copy_field(char* to, std::size_t room, const std::string& from) {
-    const std::size_t n = from.size() < room ? from.size() : room - 1;
-    std::memcpy(to, from.data(), n);
-    to[n] = '\0';
-}
-
 // Whether `to` is a place an install rule may write: "apps/<id>/..." or
 // "<data folder>/...", with every part plain. A folder `from` (ending in
 // '/', or "" for the download's top level) needs a folder `to`; a file
@@ -537,64 +523,23 @@ bool parse_app_list(const char* text, std::size_t text_size, AppListing* out, st
         return false;
     }
     if (max > kAppListMaxApps) max = kAppListMaxApps;
-    const auto bad = [&] {
-        error = "the app list is not in a form RiftWii reads";
-        return false;
-    };
-    JsonReader r(text, text_size);
-    if (!r.take('{')) return bad();
-    bool have_schema = false, have_apps = false;
-    if (!r.take('}')) {
-        for (;;) {
-            std::string key;
-            if (!r.string(key) || !r.take(':')) return bad();
-            if (key == "schema") {
-                std::uint64_t value;
-                bool ok;
-                if (!r.number(value, ok) || !ok || value != 1) {
-                    error = "the app list is from a newer RiftWii than this one (schema is not 1)";
-                    return false;
-                }
-                have_schema = true;
-            } else if (key == "apps") {
-                if (!r.take('[')) return bad();
-                have_apps = true;
-                count = 0;
-                skipped = 0;
-                if (!r.take(']')) {
-                    for (;;) {
-                        RawApp a;
-                        if (r.peek() != '{' || !read_app(r, a)) return bad();
-                        AppListing listing;
-                        if (!app_from_raw(a, listing) || count >= max) {
-                            ++skipped;
-                        } else {
-                            // One id twice (FAT: whatever the case): the first stands.
-                            bool again = false;
-                            for (std::size_t i = 0; i < count && !again; ++i) again = same_text_nocase(a.id, out[i].id);
-                            if (again) ++skipped;
-                            else out[count++] = listing;
-                        }
-                        if (r.take(',')) continue;
-                        if (!r.take(']')) return bad();
-                        break;
-                    }
-                }
-            } else if (!r.skip_value(1)) {
-                return bad();
-            }
-            if (r.take(',')) continue;
-            if (!r.take('}')) return bad();
-            break;
+    JsonReader reader(text, text_size);
+    const auto read_item = [&] {
+        RawApp a;
+        if (reader.peek() != '{' || !read_app(reader, a)) return false;
+        AppListing listing;
+        if (!app_from_raw(a, listing) || count >= max) {
+            ++skipped;
+        } else {
+            // One id twice (FAT: whatever the case): the first stands.
+            bool again = false;
+            for (std::size_t i = 0; i < count && !again; ++i) again = same_text_nocase(a.id, out[i].id);
+            if (again) ++skipped;
+            else out[count++] = listing;
         }
-    }
-    if (!r.at_end()) return bad();
-    if (!have_schema) {
-        error = "the app list says nothing about its schema";
-        return false;
-    }
-    if (!have_apps) return bad();
-    return true;
+        return true;
+    };
+    return read_catalogue(reader, "apps", "the app list", count, skipped, error, read_item);
 }
 
 bool parse_app_list(const std::string& text, AppListing* out, std::size_t max, std::size_t& count,

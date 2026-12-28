@@ -11,6 +11,14 @@ bool in_ram(std::uint32_t start, std::uint64_t length) {
     return (start >= 0x80000000u && end <= 0x81800000ull) || (start >= 0x90000000u && end <= 0x94000000ull);
 }
 
+bool entry_in_a_section(const DolHeader& h, bool text_only) {
+    for (const DolSection& s : h.sections) {
+        if (!s.used() || (text_only && !s.is_text)) continue;
+        if (h.entry >= s.address && h.entry - s.address < s.size) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 std::uint64_t DolHeader::image_size() const {
@@ -67,12 +75,7 @@ bool parse_dol_header(const std::uint8_t* bytes, std::size_t length, DolHeader& 
         error = "DOL BSS does not lie inside RAM";
         return false;
     }
-    bool entry_in_text = false;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = h.sections[i];
-        if (s.used() && h.entry >= s.address && h.entry < s.address + s.size) entry_in_text = true;
-    }
-    if (!entry_in_text) {
+    if (!entry_in_a_section(h, true)) {
         error = "DOL entry point is not inside a text section";
         return false;
     }
@@ -90,14 +93,6 @@ std::uint32_t cached_address(std::uint32_t a) {
     if (a < 0x01800000u || (a >= 0x10000000u && a < 0x14000000u)) return a | 0x80000000u;
     if ((a >= 0xC0000000u && a < 0xC1800000u) || (a >= 0xD0000000u && a < 0xD4000000u)) return a - 0x40000000u;
     return a;
-}
-
-bool entry_in_a_section(const DolHeader& h, bool text_only) {
-    for (const DolSection& s : h.sections) {
-        if (!s.used() || (text_only && !s.is_text)) continue;
-        if (h.entry >= s.address && h.entry - s.address < s.size) return true;
-    }
-    return false;
 }
 
 // A 32-bit big-endian PowerPC ELF's loaded segments as sections.

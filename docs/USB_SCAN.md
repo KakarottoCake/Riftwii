@@ -63,12 +63,38 @@ An already-open picked handle is not descriptor-probed.
 ten-second deadline, including the default reader's `isInserted()` calls.
 An empty or non-storage-only device list is retried within that same budget;
 a drive appearing later gets only the time remaining. A Wii with no drive
-waits the whole budget at every start; Settings > Drives > Games on a USB
+waits the whole budget at every start. Settings > Drives > Games on a USB
 drive set to *Don't look* (`usb_games = off`) skips the search, so Home's
 scan ends sooner. The GameCube adapter then starts as Home opens instead
 of waiting for the scan (the scan waits for its first look instead, so
-its start meets none of the card reads); the USB keyboard, mouse and pen
+its start meets none of the card reads). The USB keyboard, mouse and pen
 tablet still wait for the scan, which ends sooner.
+
+Settings > Drives > Look for games at start *Off* (`start_scan = off`,
+issue #862) keeps the drive for those who use it, but not at the start.
+Home shows `homelist.txt`'s library, and the scan thread reads only the SD
+card's packs (`DriveLook::SavedList` in
+`wii/menu/homescan.hpp`). The drive is opened, with the same ten-second
+deadline, when a game's page or a Settings page needs it
+(`DriveLook::OpenUsb`): it is mounted and its packs are read, but its game
+folders are not. The picked game is then opened on its own
+(`check_image_game`). The GameCube adapter and USB controllers start
+as Home opens, as with *Don't look*. A drive with the menu's music is opened
+at the start (`DriveLook::SavedListAndUsb`). A drive that could not be read is
+looked for again at the next start, so one bad start does not lose its games.
+A full look that was asked for (Look for games again, another game folder, a
+drive turned on) is noted in `homelist-due.txt` until it ends, so leaving
+RiftWii or starting a game before then makes the next start look.
+
+With the setting on, a start that has the whole library in `homelist.txt`
+only checks it (`DriveScanRequest::stoppable`). When the last look found no
+drive and the player opens something, the search for one ends early too
+(`SetUsbSearchStop`), and the check that goes on later searches again. A
+drive that was there last time is still waited for and mounted, as its
+packs may belong to the game, but its folders are not listed. The check
+that goes on keeps the drive open instead of mounting it again
+(`scan_usb_games`' `keep_open`).
+
 Picked-reader buffer
 and storage initialization failures stop immediately with their setup error,
 instead of being retried and relabeled as a drive failure.

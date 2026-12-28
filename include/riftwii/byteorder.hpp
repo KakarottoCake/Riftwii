@@ -12,6 +12,7 @@
 // freestanding and don't include C++ headers.
 
 #include <cstdint>
+#include <cstring>
 
 namespace riftwii {
 
@@ -22,6 +23,13 @@ constexpr std::uint16_t be16(const std::uint8_t* p) {
 constexpr std::uint32_t be32(const std::uint8_t* p) {
     return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
            (static_cast<std::uint32_t>(p[2]) << 8) | static_cast<std::uint32_t>(p[3]);
+}
+
+inline float bef(const std::uint8_t* data) {
+    const std::uint32_t bits = be32(data);
+    float value;
+    std::memcpy(&value, &bits, sizeof value);
+    return value;
 }
 
 constexpr std::uint64_t be64(const std::uint8_t* p) {

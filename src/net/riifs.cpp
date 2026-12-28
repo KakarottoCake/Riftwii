@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/riifs.hpp"
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 #include <algorithm>
@@ -35,64 +36,45 @@ constexpr const char* kClientVersion = "1.03";
 constexpr std::int32_t kMinServerVersion = 3;
 constexpr std::size_t kNameBytes = 1024;  // a listing's name comes in a fixed field
 constexpr std::size_t kStatBytes = 24;
-constexpr std::size_t kMaxChunk = 0x100000;
 // FAT's own limit on one folder: a listing longer than that is not a pack
 // the card could hold, and would only fill the Wii's memory.
 constexpr std::size_t kMaxListing = 65536;
-
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
-
-std::uint32_t get32(const std::uint8_t* p) {
-    return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
-           (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
-}
-
-std::uint64_t get64(const std::uint8_t* p) {
-    return (static_cast<std::uint64_t>(get32(p)) << 32) | get32(p + 4);
-}
 
 }  // namespace
 
 bool Client::set_option(std::uint32_t option, const void* data, std::size_t length) {
     std::uint8_t head[12];
-    put32(head, kActionSet);
-    put32(head + 4, option);
-    put32(head + 8, static_cast<std::uint32_t>(length));
+    put_be32(head, kActionSet);
+    put_be32(head + 4, option);
+    put_be32(head + 8, static_cast<std::uint32_t>(length));
     return transport_.send(head, sizeof(head)) && (length == 0 || transport_.send(data, length));
 }
 
 bool Client::set_word(std::uint32_t option, std::uint32_t value) {
     std::uint8_t word[4];
-    put32(word, value);
+    put_be32(word, value);
     return set_option(option, word, sizeof(word));
 }
 
 bool Client::command(std::uint32_t cmd) {
     std::uint8_t head[8];
-    put32(head, kActionCall);
-    put32(head + 4, cmd);
+    put_be32(head, kActionCall);
+    put_be32(head + 4, cmd);
     return transport_.send(head, sizeof(head));
 }
 
 bool Client::result(std::int32_t& value) {
     std::uint8_t word[4];
     if (!transport_.receive(word, sizeof(word))) return false;
-    value = static_cast<std::int32_t>(get32(word));
+    value = static_cast<std::int32_t>(be32(word));
     return true;
 }
 
 bool Client::read_stat(Stat& out) {
     std::uint8_t raw[kStatBytes];
     if (!transport_.receive(raw, sizeof(raw))) return false;
-    out.identifier = get64(raw);
-    out.size = get64(raw + 8);
-    out.device = get32(raw + 16);
-    out.mode = get32(raw + 20);
+    out.size = be64(raw + 8);
+    out.mode = be32(raw + 20);
     return true;
 }
 
@@ -219,9 +201,8 @@ void Client::close_file(std::int32_t fd) {
 }
 
 bool Client::fetch(const std::string& path, std::uint64_t expected,
-                   const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error,
-                   std::size_t chunk) {
-    if (chunk == 0 || chunk > kMaxChunk) chunk = kMaxChunk;
+                   const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error) {
+    constexpr std::size_t chunk = 0x10000;
     // The menu's memory can be short: no room fails the read, not the menu
     // (CodeRabbit on GitHub, 17 Dec).
     std::vector<std::uint8_t> buffer;

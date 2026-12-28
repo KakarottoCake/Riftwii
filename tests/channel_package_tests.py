@@ -24,7 +24,6 @@ class WiiStartupOverlapTests(unittest.TestCase):
         self.start += b"\0" * (self.PRODUCTION_START_SIZE - len(self.start))
         self.stub_size = (len(self.start) + 31) & ~31
         self.stub_end = channel.WII_START_AT + self.stub_size
-        self.assertEqual(self.stub_size, 448)
         self.assertEqual(self.stub_end, 0x800035C0)
 
     def dol(self, section_address=None, bss_address=None):

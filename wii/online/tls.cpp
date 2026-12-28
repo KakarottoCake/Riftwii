@@ -5,6 +5,7 @@
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstring>
@@ -86,20 +87,32 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // last about three months and GitHub's are renewed every few weeks, so no
 // fixed date can stand in for it: the date is asked of a server instead
 // (example.com, which the network test asks too, else GameTDB; github.com
-// sends no date over plain HTTP), once a session, and kept as the
-// difference from the Wii's clock. The answer comes over plain HTTP, so
-// someone on the network could give a wrong one; accepted only when it is
-// after this release came out, it can at most let a certificate count that
-// expired after that, while the chain itself is still checked in full.
+// sends no date over plain HTTP), until one gives it or each had its turn,
+// and kept as the difference from the Wii's clock. The answer comes over
+// plain HTTP, so someone on the network could give a wrong one; accepted
+// only when it is after this release came out, it can at most let a
+// certificate count that expired after that, while the chain itself is
+// still checked in full.
 // With no answer, certificates are checked against the release's first
 // day: a forged answer could set that date too, so it adds no new risk,
 // and it still passes the certificates current when this release came out.
-// Each host gets kDateSeconds in all, so a slow one can't hold the lock
-// the other downloads wait on.
+// Each host gets kDateSeconds once its name is found, so a slow one can't
+// hold the lock the other downloads wait on. A job told to stop meanwhile
+// leaves the host to be asked again, until such tries took kDateStopSeconds
+// in all (its name's look-up counts too): a page that gives up after a few
+// seconds would otherwise never get past a network that drops plain HTTP.
+// Such a job's tries leave the other downloads' own untouched: it does
+// without IOS's look-up, which may be the only one that finds the host.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
+constexpr unsigned kDateStopSeconds = 6;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
-bool g_server_date_asked = false;
+struct DateTries {
+    std::size_t hosts_asked = 0;  // of kDateHosts, in order
+    u64 stopped_ticks = 0;        // spent on the next one, in tries that were stopped
+};
+DateTries g_date_tries;            // the downloads'
+DateTries g_stoppable_date_tries;  // those of jobs that can be stopped
 bool g_server_date_known = false;
 std::time_t g_server_offset = 0;  // the server's date minus the Wii's clock
 
@@ -112,11 +125,11 @@ std::string DateText(std::time_t when) {
 }
 
 // The Date header of a HEAD request to `host` over plain HTTP.
-bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
+bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop) {
     HttpUrl url;
     if (!parse_http_url(std::string("http://") + host + "/", url, error)) return false;
     NetServer server;
-    if (!ResolveServer(url.host, url.port, server, error)) return false;
+    if (!ResolveServer(url.host, url.port, server, error, can_stop)) return false;
     const u64 give_up = gettime() + secs_to_ticks(kDateSeconds);
     SocketTransport socket;
     if (!socket.connect(server, kDateSeconds * 1000, error)) return false;
@@ -161,7 +174,7 @@ bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
 }
 
 // The time certificates are checked against (see kDateHosts above).
-std::time_t CertificateTime() {
+std::time_t CertificateTime(bool can_stop) {
     const std::time_t wii_now = std::time(nullptr);
     const std::time_t released = release_month_start(RIFTWII_VERSION);
     if (released == 0 || wii_now >= released) return wii_now;
@@ -175,13 +188,48 @@ std::time_t CertificateTime() {
     }
     // Without the lock, another download may be asking right now: the
     // release's first day is the safe answer, with no shared state read.
-    if (g_clock_lock == LWP_MUTEX_NULL || LWP_MutexLock(g_clock_lock) != 0) return released;
-    if (!g_server_date_asked) {
-        g_server_date_asked = true;
-        for (const char* host : kDateHosts) {
+    if (g_clock_lock == LWP_MUTEX_NULL) return released;
+    if (can_stop) {
+        // Another download may hold it for as long as the servers take: a
+        // job told to stop does not wait that out.
+        while (LWP_MutexTryLock(g_clock_lock) != 0) {
+            if (NetCancelRequested()) return released;
+            usleep(20 * 1000);
+        }
+    } else if (LWP_MutexLock(g_clock_lock) != 0) {
+        return released;
+    }
+    constexpr std::size_t kHosts = sizeof(kDateHosts) / sizeof(kDateHosts[0]);
+    DateTries& tries = can_stop ? g_stoppable_date_tries : g_date_tries;
+    // A host that gave the other downloads no date gives this one none.
+    if (can_stop && tries.hosts_asked < g_date_tries.hosts_asked) tries = {g_date_tries.hosts_asked, 0};
+    if (!g_server_date_known && tries.hosts_asked < kHosts) {
+        while (tries.hosts_asked < kHosts) {
+            const char* host = kDateHosts[tries.hosts_asked];
             std::time_t date = 0;
             std::string error;
-            if (!AskServerDate(host, date, error)) {
+            const u64 asked_at = gettime();
+            const bool answered = AskServerDate(host, date, error, can_stop);
+            // The connection itself was lost: that says nothing about the
+            // host, and the next one could not be reached either.
+            if (!answered && NetDown()) {
+                logf("TLS: the network was lost while asking %s for the date; it is asked again next time\n", host);
+                break;
+            }
+            if (!answered && NetCancelRequested()) {
+                tries.stopped_ticks += gettime() - asked_at;
+                const bool passed_over = tries.stopped_ticks >= secs_to_ticks(kDateStopSeconds);
+                if (passed_over) {
+                    ++tries.hosts_asked;
+                    tries.stopped_ticks = 0;
+                }
+                logf("TLS: stopped while asking %s for the date; %s\n", host,
+                     passed_over ? "that took too long, so the next such try passes it over" : "it is asked again next time");
+                break;
+            }
+            ++tries.hosts_asked;
+            tries.stopped_ticks = 0;
+            if (!answered) {
                 logf("TLS: the Wii's clock says %s, before this RiftWii came out, and %s gave no date (%s)\n",
                      DateText(wii_now).c_str(), host, error.c_str());
                 continue;
@@ -191,18 +239,19 @@ std::time_t CertificateTime() {
                      "that date is not used\n", DateText(wii_now).c_str(), host, DateText(date).c_str());
                 continue;
             }
-            g_server_offset = date - wii_now;
+            g_server_offset = date - std::time(nullptr);  // now: the answer took a while
             g_server_date_known = true;
             logf("TLS: the Wii's clock says %s, before this RiftWii came out, so certificates are checked against "
                  "%s's date, %s (set the clock in Wii Settings to stop this)\n",
                  DateText(wii_now).c_str(), host, DateText(date).c_str());
             break;
         }
-        if (!g_server_date_known)
+        if (!g_server_date_known && tries.hosts_asked == kHosts)
             logf("TLS: no server gave the date, so certificates are checked against the first day of the month "
-                 "this RiftWii came out; a newer certificate will fail until the clock is set in Wii Settings\n");
+                 "this RiftWii came out; a newer certificate will fail until %sthe clock is set in Wii Settings\n",
+                 can_stop ? "a download gets the date or " : "");
     }
-    const std::time_t checked = g_server_date_known ? wii_now + g_server_offset : released;
+    const std::time_t checked = g_server_date_known ? std::time(nullptr) + g_server_offset : released;
     LWP_MutexUnlock(g_clock_lock);
     return checked;
 }
@@ -309,9 +358,8 @@ const br_x509_class kSorterVtable = {
     sizeof(ChainSorter), SorterStartChain, SorterStartCert, SorterAppend, SorterEndCert, SorterEndChain, SorterGetPkey,
 };
 
-// Only what GitHub needs, to keep the DOL small: TLS 1.2, ECDHE with
-// AES-GCM, P-256/P-384 (BearSSL's compact i15 code), SHA-256/384, and RSA
-// signatures in case its certificate changes kind.
+// Keep the DOL small with TLS 1.2, ECDHE with AES-GCM, P-256/P-384
+// (BearSSL's compact i15 code), SHA-256/384 and RSA signatures.
 void Configure(br_ssl_client_context& cc, br_x509_minimal_context& xc, ChainSorter& sorter) {
     static const std::uint16_t kSuites[] = {
         BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
@@ -386,7 +434,7 @@ bool TlsStream::open(SocketTransport& socket, const std::string& host, std::stri
     // text still shows the Wii's own clock, the one the player can fix.
     const std::time_t now = std::time(nullptr);
     const u64 asking_from = gettime();
-    const std::time_t checked = CertificateTime();
+    const std::time_t checked = CertificateTime(can_stop_);
     // Asking a server for the date isn't part of the handshake's time.
     if (s.deadline != 0) s.deadline += gettime() - asking_from;
     br_x509_minimal_set_time(&s.x509, static_cast<std::uint32_t>(checked / 86400 + 719528),

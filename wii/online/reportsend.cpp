@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "reportsend.hpp"
+#include "rtwnet.h"
+#include "riftwii/wiinethistory.hpp"
 
 #include <dirent.h>
 #include <malloc.h>
@@ -25,6 +27,7 @@
 
 #include "boot.hpp"
 #include "gcadapter.hpp"
+#include "textfile.hpp"
 #include "usbinput.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -40,6 +43,7 @@
 #include "riftwii/problemreport.hpp"
 #include "riftwii/profiles.hpp"
 #include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wpadlog.hpp"
 #include "riftwii/timetext.hpp"
 #include "rtwlog.h"
@@ -165,9 +169,9 @@ std::string crash_stamp() {
     return std::to_string(static_cast<long long>(st.st_mtime)) + " " + std::to_string(static_cast<long long>(st.st_size));
 }
 
-std::string asked_stamp(bool& known) {
+std::string asked_stamp() {
     std::string text;
-    known = read_text(kStateFile, text);
+    if (!read_text(kStateFile, text)) return "";
     const std::size_t at = text.find("crash ");
     if (at == std::string::npos) return "";
     return text.substr(at + 6, text.find('\n', at) - at - 6);
@@ -353,6 +357,9 @@ void add_gc_remotes(std::vector<ReportPart>& parts) {
         if (riftwii::describe_gc_usb_pads(trace, text)) {
             parts.push_back({std::string("USB controllers in the GameCube game (") + path + ")", text, true});
         }
+        if (riftwii::describe_gc_lan(trace, text)) {
+            parts.push_back({std::string("GameCube LAN play (") + path + ")", text, true});
+        }
         if (!riftwii::describe_gc_remotes(trace, text)) continue;
         parts.push_back({std::string("Wii Remotes in the GameCube game (") + path + ")", text, true});
         return;
@@ -488,18 +495,13 @@ void DeleteFolder(const std::string& path) {
 }
 
 bool LogFolderName(const std::string& name) {
-    std::size_t suffix = 15;
-    if (name.rfind("undated-", 0) == 0) {
-        suffix = 7;
-    } else {
-        if (name.size() < 15 || name[8] != '-') return false;
-        for (std::size_t i = 0; i < 15; ++i) {
-            if (i != 8 && (name[i] < '0' || name[i] > '9')) return false;
-        }
-        if (name.size() == 15) return true;
+    if (name.rfind("undated", 0) == 0) return true;
+    if (name.size() < 15 || name[8] != '-') return false;
+    for (std::size_t index = 0; index < 15; ++index) {
+        if (index != 8 && (name[index] < '0' || name[index] > '9')) return false;
     }
-    if (name.size() <= suffix + 1 || name[suffix] != '-') return false;
-    return name.find_first_not_of("0123456789", suffix + 1) == std::string::npos;
+    if (name.size() == 15) return true;
+    return name.size() > 16 && name[15] == '-' && name.find_first_not_of("0123456789", 16) == std::string::npos;
 }
 
 struct LogFolder {
@@ -512,7 +514,7 @@ void PruneLogFolders(const std::string& current) {
     if (DIR* dir = opendir(kLogDir)) {
         while (const dirent* entry = readdir(dir)) {
             const std::string name = entry->d_name;
-            if (!LogFolderName(name) && name.rfind("undated", 0) != 0) continue;
+            if (!LogFolderName(name)) continue;
             const std::string path = std::string(kLogDir) + "/" + name;
             struct stat st;
             folders.push_back({name, stat(path.c_str(), &st) == 0 ? st.st_mtime : 0});
@@ -554,23 +556,12 @@ void CopyNewDiagnostic(const char* source, const std::string& folder, const char
     if (!read_text(source, contents) || contents.size() != static_cast<std::size_t>(info.st_size)) return;
     const Sha256Digest digest = sha256(reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size());
     std::string fingerprint = std::to_string(static_cast<long long>(info.st_mtime)) + " ";
-    constexpr char hex[] = "0123456789abcdef";
-    for (std::uint8_t byte : digest) {
-        fingerprint.push_back(hex[byte >> 4]);
-        fingerprint.push_back(hex[byte & 15]);
-    }
+    fingerprint += hex_bytes(digest.data(), digest.size());
     const std::string marker = std::string(kLogDir) + "/" + name + ".last";
     std::string previous;
     if (read_text(marker, previous) && previous == fingerprint) return;
     if (!CopyFile(source, folder + "/" + name)) return;
-    const std::string temp = marker + ".part";
-    FILE* file = std::fopen(temp.c_str(), "wb");
-    if (!file) return;
-    bool ok = std::fwrite(fingerprint.data(), 1, fingerprint.size(), file) == fingerprint.size();
-    if (std::fflush(file) != 0 || fsync(fileno(file)) != 0) ok = false;
-    if (std::fclose(file) != 0) ok = false;
-    if (ok) PublishFile(temp, marker);
-    std::remove(temp.c_str());
+    ReplaceWholeFile(marker, fingerprint.data(), fingerprint.size());
 }
 
 }  // namespace
@@ -662,6 +653,29 @@ std::string DescribeControllers() {
     return out + "; " + DescribePadPairings(pairings);
 }
 
+// Whether the text is on the card now; it is in the log either way.
+static bool save_game_crash(const std::string& text, const char* source) {
+    bool saved = false;
+    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
+        const bool written = std::fputs(text.c_str(), f) >= 0;
+        saved = std::fclose(f) == 0 && written;
+    }
+    g_game_crashed = true;
+    const std::string first = text.substr(0, text.find('\n'));
+    const std::string from = source ? std::string("from ") + source + ", " : std::string();
+    logf("Game crash: %s (%s%s %s)\n", first.c_str(), from.c_str(), saved ? "saved as" : "couldn't be saved as",
+         kGameCrashFile);
+    // The whole record in the log too, so an older report still has it.
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t end = text.find('\n', at);
+        logf("  %s\n", text.substr(at, end - at).c_str());
+        if (end == std::string::npos) break;
+        at = end + 1;
+    }
+    return saved;
+}
+
 // A GameCube game's crash: its loader's trace (riftwii/gccrash.hpp), kept
 // as trace-crash.bin once read so it is asked about once; the next launch
 // makes a new trace.bin. The game's ID from the launch's log.
@@ -682,20 +696,117 @@ static bool import_gc_crash() {
     if (!describe_gc_crash(trace, id, text)) return false;
     std::remove(kKept);
     std::rename(kTrace, kKept);
-    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
-    }
-    g_game_crashed = true;
-    logf("Game crash: %s (from %s, saved as %s)\n", text.substr(0, text.find('\n')).c_str(), kTrace, kGameCrashFile);
-    std::size_t line = 0;
-    while (line < text.size()) {
-        const std::size_t end = text.find('\n', line);
-        logf("  %s\n", text.substr(line, end - line).c_str());
-        if (end == std::string::npos) break;
-        line = end + 1;
-    }
+    save_game_crash(text, kTrace);
     return true;
+}
+
+void ImportNetplayWaits() {
+    if (NandOpen() < 0) return;
+    // Keep the ring off the menu thread's stack. IOS needs whole cache lines.
+    static_assert(sizeof(wnet_stats) <= 16384, "Waits must fit in one NAND cluster");
+    auto* record = static_cast<wnet_stats*>(memalign(32, (sizeof(wnet_stats) + 31u) & ~31u));
+    if (!record) {
+        NandClose();
+        return;
+    }
+    auto& stats = *record;
+    const s32 fd = ISFS_Open(WNET_STATS_PATH, ISFS_OPEN_READ);
+    if (fd >= 0) {
+        const s32 got = ISFS_Read(fd, &stats, sizeof(stats));
+        ISFS_Close(fd);
+        ISFS_Delete(WNET_STATS_PATH);
+        if (got >= static_cast<s32>(offsetof(wnet_stats, history)) && stats.magic == WNET_STATS_MAGIC) {
+            logf("Wii netplay: last game waited on %u of %u frames (delay %u). Over a quarter frame: %u; "
+                 "over a full frame: %u. Longest wait: %u us. Late or lost packets: %u.\n",
+                 stats.waited, stats.frames, stats.delay, stats.quarter, stats.whole,
+                 static_cast<unsigned>(stats.longest_ticks * 1000000ull / 60750000u), stats.skipped_packets);
+            if (stats.frames)
+                logf("Wii netplay: its own work took %u us a frame on average.\n",
+                     static_cast<unsigned>(stats.own_time * 16ull * 1000000ull / 60750000u / stats.frames));
+            if (stats.reason == WNET_END_OUT_OF_STEP) {
+                LogBatch batch;
+                if (!print_wiinet_history(stats, got, [](const char* text) { logf("%s", text); }))
+                    logf("Wii netplay: the saved update history is missing, incomplete or damaged.\n");
+            }
+            stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
+            if (stats.motion_plus[0])
+                logf("Wii netplay: Wii Motion Plus in that game: %s.\n", stats.motion_plus);
+            // In an older build's record a long text above can reach into the
+            // count. The Wii keeps a number's highest byte first, so a letter
+            // there makes it far bigger than any game's.
+            if (stats.moves && stats.moves < 0x01000000u)
+                logf("Wii netplay: another console's internet address or port changed %u time(s) during that game, as on "
+                     "a phone hotspot. This console followed it there.\n", static_cast<unsigned>(stats.moves));
+            if (stats.settled)
+                logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
+                     "%u TV refreshes given up, longest %u ms.\n",
+                     static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
+                     static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.extra_reads) {
+                logf("Wii netplay: %u read(s) ended on this console only. The game got each one after 10 seconds and "
+                     "went on shared.\n", static_cast<unsigned>(stats.extra_reads));
+                // Finished loads and calls to the Wii's own memory are held like
+                // disc reads, but have no size, and their place is an older read's.
+                if (stats.extra_bytes)
+                    logf("Wii netplay: the first, at update %u, was a disc read: %u bytes from word 0x%08x of the disc.\n",
+                         static_cast<unsigned>(stats.extra_frame), static_cast<unsigned>(stats.extra_bytes),
+                         static_cast<unsigned>(stats.extra_word));
+                else
+                    logf("Wii netplay: the first, at update %u, was not a disc read, but the end of a load or a call to "
+                         "the Wii's own memory.\n", static_cast<unsigned>(stats.extra_frame));
+            }
+            if (stats.failed_reads)
+                logf("Wii netplay: %u of that game's disc reads failed on this console.\n",
+                     static_cast<unsigned>(stats.failed_reads));
+            // An older build's record has nothing here. The game's own count of
+            // started reads takes in the ones that ended on this console only;
+            // the shared counts leave those out (wnet_note_extra_read).
+            if (stats.reason == WNET_END_DISC && stats.other_words[0]) {
+                if (stats.own_words[0])
+                    logf("Wii netplay: this console waited until %u of the disc reads every console shares had ended.\n",
+                         static_cast<unsigned>(stats.own_words[0]));
+                else
+                    logf("Wii netplay: this console waited for the disc reads it had begun itself.\n");
+                logf("Wii netplay: of the reads every console shares, %u had ended here and %u were given to the game. "
+                     "The game had begun %u in all.\n", static_cast<unsigned>(stats.own_words[1]),
+                     static_cast<unsigned>(stats.own_words[3]), static_cast<unsigned>(stats.own_words[2]));
+            }
+            if (stats.reason == WNET_END_OUT_OF_STEP)
+                logf("Wii netplay: last game stopped sharing because the consoles were out of step at the check of "
+                     "frame %u. Compared here: %08x %08x %08x %08x; on the other console: %08x %08x %08x %08x.\n",
+                     stats.reason_frame, stats.own_words[0], stats.own_words[1], stats.own_words[2], stats.own_words[3],
+                     stats.other_words[0], stats.other_words[1], stats.other_words[2], stats.other_words[3]);
+            else if (stats.reason != WNET_END_LEFT || stats.stage > WNET_STAGE_PLAYING)
+                logf("Wii netplay: last game stopped sharing because %s.\n",
+                     stats.reason == WNET_END_PEER_LEFT ? "another console stopped"
+                     : stats.reason == WNET_END_NO_ANSWER ? "another console didn't answer for 15 seconds"
+                     : stats.reason == WNET_END_DISC      ? "this console waited over 5 seconds for loading to catch up"
+                                                          : "this console left the game");
+            // An older build's record has nothing here.
+            if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])
+                logf("Wii netplay: by then this console had sent %u packets to the other one (the first other one, "
+                     "with more than two) and had its number %u; %u were refused as damaged, old or a stranger's. IOS's last "
+                     "answers: %d to a send (-1: none), %d to a receive (-6: nothing there). In the other console's "
+                     "report, the same numbers tell whose packets got lost.\n",
+                     static_cast<unsigned>(stats.own_words[0]), static_cast<unsigned>(stats.other_words[0]),
+                     static_cast<unsigned>(stats.other_words[2]),
+                     static_cast<int>(stats.own_words[1]), static_cast<int>(stats.other_words[1]));
+            static const char* const kStages[] = {
+                "it was still playing",
+                "it started to leave for the menu, but didn't get as far as telling the other consoles",
+                "it told the other consoles that it was leaving, but didn't get as far as closing its connection",
+                "it closed its connection, but didn't get as far as shutting the network down",
+                "it shut the network down; anything after that is the game's own way back to the menu"};
+            // A frozen record deliberately stops following the exit stages.
+            if (stats.reason != WNET_END_OUT_OF_STEP && stats.stage >= WNET_STAGE_PLAYING &&
+                stats.stage <= WNET_STAGE_NETWORK_OFF)
+                logf("Wii netplay: the last thing that game saved: %s.\n", kStages[stats.stage - WNET_STAGE_PLAYING]);
+        } else {
+            logf("Wii netplay: the last game left no complete record in the Wii's memory (read %d).\n", static_cast<int>(got));
+        }
+    }
+    free(record);
+    NandClose();
 }
 
 void ImportGameCrash() {
@@ -709,29 +820,19 @@ void ImportGameCrash() {
     }
     const s32 got = ISFS_Read(fd, record, sizeof(record));
     ISFS_Close(fd);
-    ISFS_Delete(kGameCrashRecord);
     // /dev/fs is not kept open: an IOS reload with it open damages the heap.
     NandClose();
     std::string text, error;
     if (got < 0 || !describe_game_fault(record, static_cast<std::size_t>(got), text, error)) {
         logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
+    } else if (!save_game_crash(text, nullptr)) {
+        // The only copy: a tester's freeze may take a long evening to get.
+        logf("Game crash: the record stays in the Wii's memory for the next start\n");
         return;
     }
-    if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
-    }
-    g_game_crashed = true;
-    const std::string first = text.substr(0, text.find('\n'));
-    logf("Game crash: %s (saved as %s)\n", first.c_str(), kGameCrashFile);
-    // The whole record in the log too, so an older report still has it.
-    std::size_t at = 0;
-    while (at < text.size()) {
-        const std::size_t end = text.find('\n', at);
-        logf("  %s\n", text.substr(at, end - at).c_str());
-        if (end == std::string::npos) break;
-        at = end + 1;
-    }
+    if (NandOpen() < 0) return;
+    ISFS_Delete(kGameCrashRecord);
+    NandClose();
 }
 
 void ImportWpadLog() {
@@ -775,8 +876,7 @@ bool UnreportedCrash(std::string& what) {
         return true;
     }
     const RestartNote& note = CurrentRestartNote();
-    bool known = false;
-    const std::string asked = asked_stamp(known);
+    const std::string asked = asked_stamp();
     const std::string stamp = crash_stamp();
     if (note.kind == RestartKind::Crashed) {
         what = "crash";
@@ -791,11 +891,6 @@ bool UnreportedCrash(std::string& what) {
         return true;
     }
     if (stamp.empty() || stamp == asked) return false;
-    // The first run with reports: an old crash.txt is not asked about.
-    if (!known) {
-        save_asked(stamp);
-        return false;
-    }
     what = "crash";
     return true;
 }
@@ -852,11 +947,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             out.bytes = small.size();
             std::string().swap(small);
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
-                bool partial = false;
-                out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
-                // A 206 means the site cut the paste short, even when the
-                // whole report was sent.
-                out.partial = out.sent && partial;
+                out.sent = paste_link(status, answer, out.link, why, "dpaste.com");
             }
             if (!out.sent) {
                 add_failure(out.error, site_failure("dpaste.com", why));
@@ -896,7 +987,7 @@ ReportOutcome SendProblemReport(const std::string& reason) {
         } else {
             out.bytes = report.size();
             if (HttpPost(kCnetUrl, "text/plain; charset=utf-8", report, status, answer, why))
-                out.sent = paste_link(status, answer, out.link, out.partial, why, "paste.c-net.org");
+                out.sent = paste_link(status, answer, out.link, why, "paste.c-net.org");
         }
         std::string().swap(report);
         // Every failure is kept, the first 5xx too, so a later out-of-memory
@@ -942,11 +1033,10 @@ bool TestPasteSites() {
         std::string link;
         bool sent = false;
         if (HttpPost(site.url, site.type, site.body, status, answer, why)) {
-            bool partial = false;
             if (std::strcmp(site.name, "mclo.gs") == 0) {
                 sent = mclogs_link(status, answer, link, why);
             } else {
-                sent = paste_link(status, answer, link, partial, why, site.name);
+                sent = paste_link(status, answer, link, why, site.name);
             }
         }
         if (sent) {

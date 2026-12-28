@@ -27,11 +27,4 @@ private:
 // with libogc's shutdown hooks, so power-off/restart cannot leave a pulse.
 void StopDiscLight();
 
-// Called at the start of every IOS reload: the light goes dark now, since the
-// IOS (and with it the pulse's context) is about to change. It comes back only
-// through Restart() or a new scope, and only while the running IOS is not a
-// cIOS (slot 200 or up); Restart() and the alarm both check, so a failed launch
-// that leaves the menu on d2x never pulses.
-void DiscLightIosReloaded();
-
 }  // namespace riftwii::wii

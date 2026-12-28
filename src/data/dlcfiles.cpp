@@ -2,34 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/dlcfiles.hpp"
 
+#include "riftwii/textlines.hpp"
+
 namespace riftwii {
-namespace {
-
-char lower_ascii(char value) {
-    if (value >= 'A' && value <= 'Z') return static_cast<char>(value + ('a' - 'A'));
-    return value;
-}
-
-bool has_suffix(const std::string& name, const char* suffix) {
-    if (name.size() < 4) return false;
-    const std::size_t start = name.size() - 4;
-    for (std::size_t i = 0; i < 4; ++i) {
-        if (lower_ascii(name[start + i]) != suffix[i]) return false;
-    }
-    return true;
-}
-
-}  // namespace
-
 bool parse_dlc_content_name(const std::string& name, DlcContentName& out) {
-    const bool by_index = name.size() == 7 && has_suffix(name, ".bin");
-    const bool by_id = name.size() == 12 && has_suffix(name, ".app");
+    const bool by_index = name.size() == 7 && ends_with_no_case(name, ".bin");
+    const bool by_id = name.size() == 12 && ends_with_no_case(name, ".app");
     if (!by_index && !by_id) return false;
     const std::size_t digits = name.size() - 4;
     const std::uint32_t base = by_id ? 16u : 10u;
     std::uint32_t number = 0;
     for (std::size_t i = 0; i < digits; ++i) {
-        const char digit = lower_ascii(name[i]);
+        const char digit = ascii_lower(name[i]);
         std::uint32_t value;
         if (digit >= '0' && digit <= '9') {
             value = static_cast<std::uint32_t>(digit - '0');
@@ -74,17 +58,10 @@ bool choose_dlc_tmd(const std::vector<Fat32Entry>& files, const Fat32Entry*& out
     std::size_t count = 0;
     std::string names;
     for (const Fat32Entry& file : files) {
-        if (file.is_directory || !has_suffix(file.name, ".tmd")) continue;
-        if (file.name.size() == 9) {
-            bool title = true;
-            const char* expected = "title";
-            for (std::size_t i = 0; i < 5; ++i) {
-                if (lower_ascii(file.name[i]) != expected[i]) title = false;
-            }
-            if (title) {
-                out = &file;
-                return true;
-            }
+        if (file.is_directory || !ends_with_no_case(file.name, ".tmd")) continue;
+        if (same_no_case(file.name, "title.tmd")) {
+            out = &file;
+            return true;
         }
         ++count;
         out = &file;

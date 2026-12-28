@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "riftwii/homeorder.hpp"
+#include "riftwii/textlines.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -141,7 +142,7 @@ static void TestOversize() {
     const std::size_t lineStart = big.rfind("\nusb:", riftwii::kHomeOrderMaxBytes - 9) + 1;
     const std::string head = big.substr(0, lineStart + 8);
     EXPECT_TRUE(head.size() <= riftwii::kHomeOrderMaxBytes);
-    const std::string whole = riftwii::home_order_whole_lines(head, true);
+    const std::string whole = riftwii::whole_lines(head, true);
     EXPECT_EQ(whole, head.substr(0, lineStart));
     const Keys order = riftwii::parse_home_order(whole);
     // Every game read is one the file named whole, in its order.
@@ -152,9 +153,9 @@ static void TestOversize() {
     // Read without the cut, the half name would have been taken for a game.
     EXPECT_EQ(riftwii::parse_home_order(head).size(), named + 1);
     // A file read whole is kept whole, its last line without a newline too.
-    EXPECT_EQ(riftwii::home_order_whole_lines("usb:RMCE01\nsd:SMNE01", false), "usb:RMCE01\nsd:SMNE01");
+    EXPECT_EQ(riftwii::whole_lines("usb:RMCE01\nsd:SMNE01", false), "usb:RMCE01\nsd:SMNE01");
     // A cut with no whole line before it reads nothing.
-    EXPECT_EQ(riftwii::home_order_whole_lines("usb:RMC", true), "");
+    EXPECT_EQ(riftwii::whole_lines("usb:RMC", true), "");
 }
 
 static void TestMergeRefillEdges() {

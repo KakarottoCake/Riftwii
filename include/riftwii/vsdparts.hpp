@@ -19,7 +19,7 @@ constexpr unsigned kMaxVsdParts = 64;
 // "rex.raw.001" for part 1 of "rex.raw".
 std::string vsd_part_name(const std::string& image, unsigned part);
 
-// "rex.raw" for a first part's name "rex.raw.001" (any case); "" for any
+// "rex.raw" for a first part's name "rex.raw.001"; "" for any
 // other name.
 std::string vsd_split_image(const std::string& file);
 

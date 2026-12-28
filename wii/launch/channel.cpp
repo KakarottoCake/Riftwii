@@ -9,6 +9,7 @@
 #include <ogc/machine/processor.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <sys/stat.h>
 
 #include <cstring>
@@ -42,21 +43,15 @@ const char* const kChannelMarkerError = "the SD card would not save a note befor
 
 namespace {
 
-// 00010001-UFTW (tools/make_channel.py); up to its version 5 it was
-// 00010001-RFTW, which counts too until the installer replaces it.
-constexpr u64 kChannelTitles[] = {0x0001000155465457ull, 0x0001000152465457ull};
+constexpr u64 kChannelTitle = 0x0001000155465457ull;  // UFTW (tools/make_channel.py)
 constexpr const char* kInstaller = "sd:/apps/riftwii_channel/boot.dol";
 constexpr const char* kInstallerMarker = "sd:/riftwii/channel_installer_opened.txt";
+constexpr const char* kUpdateDeclined = "sd:/riftwii/channel_update_declined.txt";
 
 void clear_installer_marker(const char* reason) {
     if (std::remove(kInstallerMarker) == 0) {
         logf("Channel: the installer marker was cleared because %s.\n", reason);
     }
-}
-
-bool installer_on_card() {
-    struct stat st;
-    return stat(kInstaller, &st) == 0;
 }
 
 // A ticket and a TMD: a ticket alone is what a failed install leaves, and
@@ -86,13 +81,8 @@ unsigned long long ChannelTitle() {
     static u64 found = 0;
     if (found != 0) return found;
     unsigned version = 0;
-    for (u64 title : kChannelTitles) {
-        if (title_installed(title, version)) {
-            found = title;
-            return title;
-        }
-    }
-    return 0;
+    if (title_installed(kChannelTitle, version)) found = kChannelTitle;
+    return found;
 }
 
 // RiftWii's own return stub (plant_return_stub, below) has "STUBHAXX" too:
@@ -114,15 +104,38 @@ unsigned long long HomebrewChannelTitle() {
 }
 
 bool ChannelInstalled(unsigned& version) {
-    for (u64 title : kChannelTitles) {
-        if (title_installed(title, version)) return true;
-    }
-    return false;
+    return title_installed(kChannelTitle, version);
 }
 
 unsigned ChannelVersionNeeded() {
-    return is_wii_u() ? kChannelVersion : 11;
+    return riftwii::channel_version_needed(is_wii_u());
 }
+
+bool ChannelUpdateAvailable(unsigned& version) {
+    const bool installed = ChannelInstalled(version);
+    return riftwii::channel_update_available(installed, version, ChannelVersionNeeded(), kChannelVersion);
+}
+
+unsigned ChannelUpdateDeclined() {
+    unsigned declined = 0;
+    if (FILE* f = std::fopen(kUpdateDeclined, "r")) {
+        char line[16];
+        if (std::fgets(line, sizeof(line), f)) declined = static_cast<unsigned>(std::strtoul(line, nullptr, 10));
+        std::fclose(f);
+    }
+    return declined;
+}
+
+void NoteChannelUpdateDeclined() {
+    bool saved = false;
+    if (FILE* f = std::fopen(kUpdateDeclined, "w")) {
+        const bool wrote = std::fprintf(f, "%u\n", kChannelVersion) > 0;
+        saved = std::fclose(f) == 0 && wrote;
+    }
+    if (!saved) logf("Channel: the answer could not be saved to the SD card, so the next start asks again.\n");
+}
+
+void ForgetChannelUpdateDeclined() { std::remove(kUpdateDeclined); }
 
 riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     struct stat st;
@@ -143,19 +156,14 @@ riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     const bool installed = ChannelInstalled(version);
     const auto state = channel_update_state(installed, version, ChannelVersionNeeded(), attempt, refused);
     if (state.clear_marker) {
-        clear_installer_marker(refused ? "the installer could not be opened" : "the channel needs no update");
+        clear_installer_marker(refused ? "the installer could not be opened" : "the installed channel is new enough");
     }
     return state;
 }
 
-void ChannelUpdateNotNow() {
-    // Keep the marker so later starts still offer Not now until a completed
-    // update removes it or the channel no longer needs updating.
-    logf("Channel: the update was postponed for this start; Home opens and the next start asks again.\n");
-}
-
 bool ChannelInstallerPresent(std::string& why) {
-    if (installer_on_card()) return true;
+    struct stat st;
+    if (stat(kInstaller, &st) == 0) return true;
     why = "Copy apps/riftwii_channel from the RiftWii zip to the SD card first";
     return false;
 }

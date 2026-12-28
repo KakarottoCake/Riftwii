@@ -32,11 +32,11 @@ enum class CtgpRegion : unsigned { E = 0, J = 1, P = 2 };
 // The channel's table of game addresses: rows of three words (E, J, P). Built
 // into RiftWii (src/ctgpr/ctgprowdata.cpp, made by tools/ctgpr/gen_rowdata.py)
 // and parsed from that data in this layout: "CRT0", the row count, the rows and
-// optionally 54 more words, all big endian.
+// 54 more words, all big endian.
 struct CtgpRowTable {
     std::vector<std::uint32_t> words;  // 3 per row
     // 54 words that precede the rows in the channel (0x809e36c4..): game
-    // addresses by region (E, J, P in threes) for the entry routine's patches. May be absent.
+    // addresses by region (E, J, P in threes) for the entry routine's patches.
     std::vector<std::uint32_t> low;
     std::uint32_t row(std::size_t index, CtgpRegion region) const {
         return words[index * 3 + static_cast<unsigned>(region)];
@@ -67,8 +67,6 @@ struct CtgpImage {
     CtgpBytes boot;  // linked, slot tables filled in
     CtgpBytes boat;  // linked
     std::vector<CtgpHook> hooks;     // 37 of them, in the channel's order
-    // Only installed when the HID flag (0x816ff9e8) is set; never offline.
-    std::vector<CtgpHook> optional_hooks;
 };
 
 // Links, fills BOOT's slot tables (slot k = hook site k + 4, then the 2534

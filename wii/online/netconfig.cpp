@@ -15,13 +15,11 @@ namespace riftwii::wii {
 
 bool ReadSavedNetConfig(std::vector<std::uint8_t>& config, std::string& why) {
     config.clear();
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         why = "the NAND could not be opened";
         return false;
     }
-    struct NandUse {
-        ~NandUse() { NandClose(); }
-    } nand_use;
 
     const s32 file = ISFS_Open(kNetConfigPath, ISFS_OPEN_READ);
     if (file < 0) {

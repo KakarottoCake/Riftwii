@@ -42,7 +42,7 @@ enum class ChannelKind {
 
 // The first letter of Nintendo's own channels' codes (HAA Photo, HAB Shop,
 // HAC Mii, HAD Forecast, HAE, HAF, HAG, HCF, HAY, HCC...). None is a game, so
-// the whole letter stays out; this is the one place that says so.
+// leave out every code starting with this letter.
 constexpr char kNintendoChannelLetter = 'H';
 
 struct ChannelClass {
@@ -70,8 +70,7 @@ ChannelClass classify_channel(std::uint64_t title_id);
 // never scanned).
 std::string channel_left_out_reason(std::uint64_t title_id);
 
-// Whether `code` is one of the known homebrew channels' (the Homebrew
-// Channel's LULZ and JODI, RiftWii's UFTW).
+// Whether `code` belongs to a known homebrew channel.
 bool is_homebrew_code(const std::string& code);
 
 bool is_nintendo_channel(std::uint64_t title_id);

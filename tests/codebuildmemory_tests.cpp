@@ -56,12 +56,12 @@ int main() {
     put(list, 0);
 
     KeptOutScan scan;
-    std::vector<KeptOutCode> found = codes_writing_into(list, 0x80A00000u, 0x81800000u, &scan);
+    std::vector<KeptOutCode> found = codes_writing_into(list.data(), list.size(), 0x80A00000u, 0x81800000u, &scan);
     expect(scan.complete && !scan.out_of_memory && found.size() == 1,
            "With memory free, the scan must walk the whole list and find the write");
 
     refuse_from_bytes = 64 * 1024;
-    found = codes_writing_into(list, 0x80A00000u, 0x81800000u, &scan);
+    found = codes_writing_into(list.data(), list.size(), 0x80A00000u, 0x81800000u, &scan);
     refuse_from_bytes = 0;
     expect(scan.out_of_memory, "A refused note of the jumps must say so in the scan");
     expect(!scan.complete, "A refused note of the jumps must leave the scan incomplete");
@@ -79,12 +79,12 @@ int main() {
     put(writes, 0xF0000000);
     put(writes, 0);
 
-    found = codes_writing_into(writes, 0x80A00000u, 0x81800000u, &scan);
+    found = codes_writing_into(writes.data(), writes.size(), 0x80A00000u, 0x81800000u, &scan);
     expect(scan.complete && !scan.out_of_memory && found.size() == 8192,
            "With memory free, the scan must find all 8,192 writes");
 
     refuse_from_bytes = 64 * 1024;
-    found = codes_writing_into(writes, 0x80A00000u, 0x81800000u, &scan);
+    found = codes_writing_into(writes.data(), writes.size(), 0x80A00000u, 0x81800000u, &scan);
     refuse_from_bytes = 0;
     expect(scan.out_of_memory, "A refused list of the codes found must say so in the scan");
     expect(!scan.complete, "A refused list of the codes found must leave the scan incomplete");

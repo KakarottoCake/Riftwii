@@ -99,6 +99,19 @@ void allocation_failures() {
     refuse_buffer = 0;
 }
 
+// A line longer than the reader's buffer is left out whole: what fits could
+// name a shorter folder.
+void cut_line() {
+    reset();
+    const std::string head = "game:RMCE01 = Pad:";
+    const std::string fits = ";NandEmuPath:sd:/per";
+    const std::string line = head + std::string(kBufferBytes - 1 - head.size() - fits.size(), 'a') + fits + "-game/;\n";
+    write_settings(kSdSettings + "GXGlobal.cfg", "NandEmuPath = sd:/global/\n");
+    write_settings(kSdSettings + "GXGameSettings.cfg", line);
+    const auto result = look_up_shared_nand("RMCE01");
+    check(result.usable && result.folder == "sd:/global", "A line cut by the buffer must not name a folder");
+}
+
 void file_read_failures() {
     reset();
     const std::string global = kSdSettings + "GXGlobal.cfg";
@@ -139,6 +152,7 @@ void logf(const char*, ...) {}
 int main() {
     missing_and_readable_settings();
     allocation_failures();
+    cut_line();
     file_read_failures();
     reset();
     if (failures != 0) return 1;

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/sha256.hpp"
 
 namespace riftwii {
@@ -14,22 +15,6 @@ namespace {
 constexpr char kMagic[4] = {'R', 'W', 'P', 'L'};
 constexpr char kDefaultDirectory[] = "sd:/apps/riftwii/plugins/";
 constexpr char kExtension[] = ".rwp";
-
-std::uint32_t Read32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-void Write32(std::uint8_t* p, std::uint32_t value) {
-    p[0] = static_cast<std::uint8_t>(value >> 24);
-    p[1] = static_cast<std::uint8_t>(value >> 16);
-    p[2] = static_cast<std::uint8_t>(value >> 8);
-    p[3] = static_cast<std::uint8_t>(value);
-}
-
-void Write16(std::uint8_t* p, std::uint32_t value) {
-    p[0] = static_cast<std::uint8_t>(value >> 8);
-    p[1] = static_cast<std::uint8_t>(value);
-}
 
 // In 64 bits: a damaged size near 4 GiB must not wrap round to a small one.
 std::uint64_t Align32(std::uint32_t value) { return (std::uint64_t(value) + 31u) & ~std::uint64_t(31); }
@@ -140,18 +125,18 @@ PluginRefusal plugin_parse_header(const std::uint8_t* bytes, std::size_t availab
     if (out.name != expected_name) {
         return Damaged(why, "the header names \"%s\", the file is %s's", out.name.c_str(), expected_name.c_str());
     }
-    out.plugin_version = Read32(bytes + 24);
-    out.api_version = Read32(bytes + 28);
+    out.plugin_version = be32(bytes + 24);
+    out.api_version = be32(bytes + 28);
     out.stamp = PaddedText(bytes + 32, kPluginStampBytes, text_ok);
     if (!text_ok || out.stamp.empty()) return Damaged(why, "the build stamp in the header is not text");
-    out.init_offset = Read32(bytes + 64);
-    out.shutdown_offset = Read32(bytes + 68);
-    out.table_offset = Read32(bytes + 72);
-    out.image_bytes = Read32(bytes + 76);
-    out.bss_bytes = Read32(bytes + 80);
-    out.reloc_count = Read32(bytes + 84);
-    out.state_bytes = Read32(bytes + 88);
-    out.flags = Read32(bytes + 92);
+    out.init_offset = be32(bytes + 64);
+    out.shutdown_offset = be32(bytes + 68);
+    out.table_offset = be32(bytes + 72);
+    out.image_bytes = be32(bytes + 76);
+    out.bss_bytes = be32(bytes + 80);
+    out.reloc_count = be32(bytes + 84);
+    out.state_bytes = be32(bytes + 88);
+    out.flags = be32(bytes + 92);
     std::memcpy(out.hash, bytes + kPluginHashOffset, sizeof(out.hash));
 
     if (out.image_bytes == 0 || (out.image_bytes & 31) != 0) {
@@ -179,7 +164,7 @@ PluginRefusal plugin_parse_header(const std::uint8_t* bytes, std::size_t availab
     if (out.shutdown_offset != 0 && !entry_ok(out.shutdown_offset, 4)) {
         return Damaged(why, "shutdown offset 0x%x is outside the image", static_cast<unsigned>(out.shutdown_offset));
     }
-    // The whole table: the loader reads its probe and shutdown pointers too.
+    // The whole table: the loader reads its launch and shutdown pointers too.
     if (!entry_ok(out.table_offset, kPluginTableBytes)) {
         return Damaged(why, "table offset 0x%x is outside the image", static_cast<unsigned>(out.table_offset));
     }
@@ -221,9 +206,9 @@ bool plugin_relocate(std::uint8_t* image, const PluginHeader& header, const std:
     // Checked as a whole first, so a bad record leaves the image as it was.
     for (std::uint32_t i = 0; i < header.reloc_count; ++i) {
         const std::uint8_t* record = relocs + std::size_t(i) * kPluginRelocBytes;
-        const std::uint32_t offset = Read32(record);
-        const std::uint32_t type = Read32(record + 4);
-        const std::uint32_t target = Read32(record + 8);
+        const std::uint32_t offset = be32(record);
+        const std::uint32_t type = be32(record + 4);
+        const std::uint32_t target = be32(record + 8);
         std::uint32_t width = 0;
         if (type == kRelocAddr32) width = 4;
         else if (type == kRelocAddr16Lo || type == kRelocAddr16Hi || type == kRelocAddr16Ha) width = 2;
@@ -244,20 +229,20 @@ bool plugin_relocate(std::uint8_t* image, const PluginHeader& header, const std:
     }
     for (std::uint32_t i = 0; i < header.reloc_count; ++i) {
         const std::uint8_t* record = relocs + std::size_t(i) * kPluginRelocBytes;
-        const std::uint32_t offset = Read32(record);
-        const std::uint32_t type = Read32(record + 4);
-        const std::uint32_t address = base + Read32(record + 8);
+        const std::uint32_t offset = be32(record);
+        const std::uint32_t type = be32(record + 4);
+        const std::uint32_t address = base + be32(record + 8);
         std::uint8_t* field = image + offset;
         if (type == kRelocAddr32) {
-            Write32(field, address);
+            put_be32(field, address);
         } else if (type == kRelocAddr16Lo) {
-            Write16(field, address & 0xFFFFu);
+            put_be16(field, address & 0xFFFFu);
         } else if (type == kRelocAddr16Hi) {
-            Write16(field, address >> 16);
+            put_be16(field, address >> 16);
         } else {
             // The high half adjusted for the signed low half an addi or a
             // load adds to it.
-            Write16(field, ((address + 0x8000u) >> 16) & 0xFFFFu);
+            put_be16(field, ((address + 0x8000u) >> 16) & 0xFFFFu);
         }
     }
     return true;
@@ -266,8 +251,8 @@ bool plugin_relocate(std::uint8_t* image, const PluginHeader& header, const std:
 PluginRefusal plugin_check_table(const std::uint8_t* image, const PluginHeader& header, std::uint32_t base,
                                  std::uint32_t api_version, std::string& why) {
     const std::uint8_t* table = image + header.table_offset;
-    const std::uint32_t size = Read32(table);
-    const std::uint32_t table_api = Read32(table + 4);
+    const std::uint32_t size = be32(table);
+    const std::uint32_t table_api = be32(table + 4);
     if (table_api != api_version || size < kPluginTableBytes) {
         return Damaged(why, "its own table says API %u and %u bytes", static_cast<unsigned>(table_api),
                        static_cast<unsigned>(size));
@@ -279,17 +264,12 @@ PluginRefusal plugin_check_table(const std::uint8_t* image, const PluginHeader& 
         const std::uint32_t offset = address - base;
         return address > base && (offset & 3) == 0 && offset < header.image_bytes;
     };
-    const std::uint32_t probe = Read32(table + 16);
-    if (probe != 0 && !code_inside(probe)) {
-        return Damaged(why, "its table's probe 0x%08x is not a word of code inside its image",
-                       static_cast<unsigned>(probe));
-    }
-    const std::uint32_t launch = Read32(table + 24);
+    const std::uint32_t launch = be32(table + 24);
     if (launch != 0 && !code_inside(launch)) {
         return Damaged(why, "its table's launch 0x%08x is not a word of code inside its image",
                        static_cast<unsigned>(launch));
     }
-    const std::uint32_t shutdown = Read32(table + 20);
+    const std::uint32_t shutdown = be32(table + 20);
     const std::uint32_t header_shutdown = header.shutdown_offset != 0 ? base + header.shutdown_offset : 0;
     if (shutdown == base) {
         // Linked without plugins/plugin.ld's reserved word: a shutdown at

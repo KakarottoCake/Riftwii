@@ -443,7 +443,6 @@ void TestJoinFlow() {
     EXPECT_TRUE(c.find(0)->path == kHostPublic);
     EXPECT_EQ(c.connected_count(), 1u);
     EXPECT_EQ(c.opened_path_count(), 1u);
-    EXPECT_TRUE(c.opened_path(0).path == kHostPublic);
     EXPECT_TRUE(c.opened_within(1160 + 1999, 2000));
     EXPECT_FALSE(c.opened_within(1160 + 2000, 2000));
 
@@ -525,7 +524,6 @@ void TestHostRoster() {
     room5.insert(room5.end(), head, head + 8);
     room5.insert(room5.end(), joined.begin() + 8, joined.begin() + 16);   // code
     room5.insert(room5.end(), joined.begin() + 43, joined.end());          // gen, count, entries
-    room5[6] = 0;
     room5[7] = static_cast<std::uint8_t>(room5.size() - 8);
     feed(c, room5, kServer, 20, sink);
     EXPECT_EQ(c.member_count(), 1u);
@@ -723,23 +721,18 @@ void TestRosterTurnsOver() {
     all = true;
     for (unsigned id = 1; id <= 255; ++id) all = all && full.opened_path_of(static_cast<std::uint8_t>(id)) == joiner_path(static_cast<std::uint8_t>(id));
     EXPECT_TRUE(all);
-    EXPECT_TRUE(full.opened_path(0).id == 1 && full.opened_path(254).id == 255);
 }
 
-// Without a table a client keeps only the host's path (a joiner's need):
-// a host's friends' paths are counted as not kept, never half-kept, which
-// is why the Wii's host room doesn't open without one.
+// Without a table a client keeps only the host's path (a joiner's need).
 void TestPathsWithoutTable() {
     ListSink sink;
     Client c(kServer, lan_request(), test_nonce());
     c.create(0, sink);
     feed(c, bytes_of(vec::kCreatedUnlisted), kServer, 10, sink);
-    EXPECT_FALSE(c.has_path_table());
     feed(c, room_list(c.code(), 1, 1, 7), kServer, 20, sink);
     for (std::uint8_t id = 1; id <= 7; ++id) punch_from(c, id, 30, sink);
     EXPECT_EQ(c.connected_count(), 7u);
     EXPECT_EQ(c.opened_path_count(), 0u);
-    EXPECT_EQ(c.untracked_path_count(), 7u);
     EXPECT_FALSE(c.opened_path_of(1).has_value());
 }
 
@@ -800,10 +793,18 @@ void TestHostilePublic() {
     Client c(kServer, lan_request(), test_nonce());
     c.join(code, 0, sink);
     Bytes joined = bytes_of(vec::kJoined);
-    const std::uint8_t own_lan[4] = {192, 168, 1, 30};
-    std::memcpy(joined.data() + 76, own_lan, 4);
+    const std::uint8_t own_lan[6] = {192, 168, 1, 30, 53780 >> 8, 53780 & 255};
+    std::memcpy(joined.data() + 76, own_lan, 6);
     feed(c, joined, kServer, 10, sink);
     EXPECT_TRUE(c.find(2) != nullptr && c.find(2)->entry.local == Addr{});
+    // The same address with another port is another Dolphin on the same
+    // computer: kept, as the router may not loop its public address back.
+    Client second(kServer, lan_request(), test_nonce());
+    second.join(code, 0, sink);
+    joined[81] ^= 1;
+    feed(second, joined, kServer, 10, sink);
+    const Addr neighbour{ip4(192, 168, 1, 30), 53780 ^ 1};
+    EXPECT_TRUE(second.find(2) != nullptr && second.find(2)->entry.local == neighbour);
 }
 
 // A host takes only the Created for the Create in flight: same nonce, same

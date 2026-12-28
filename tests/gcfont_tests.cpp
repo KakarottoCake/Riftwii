@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "ppctext.hpp"
 #include "riftwii/gcfont.hpp"
 
 #include <algorithm>
@@ -40,13 +41,7 @@ struct Fixture {
     unsigned result = 3;
 
     std::vector<riftwii::CodeRange> ranges() {
-        bytes.clear();
-        for (std::uint32_t word : words) {
-            bytes.push_back(static_cast<std::uint8_t>(word >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(word >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(word >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(word));
-        }
+        bytes = code_bytes(words);
         return {{kBase, bytes.data(), bytes.size()}};
     }
 

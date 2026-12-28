@@ -25,7 +25,7 @@
 #include "gc_load.h"
 
 #define GC_RT_MAGIC 0x52574744u          /* "RWGD" */
-#define GC_RT_VERSION 15u                /* also in gc_entry.S's header */
+#define GC_RT_VERSION 16u                /* also in gc_entry.S's header */
 #define GC_RT_CONTEXT_MAGIC 0x52574743u  /* "RWGC" */
 
 /* The way back owns its IPC memory even when storage DMA is quarantined. */
@@ -111,7 +111,7 @@ struct gc_rt_header {
     uint32_t replay_boot_dol;
     uint32_t continue_boot_dol;
     uint32_t hook_stop_motor;       /* DVDLowStopMotor(cb): gc_on_stop_motor (a two-disc game's change, gc_disc.h) */
-    uint32_t hook_si_probe;         /* SIProbe(chan): the original, then gc_on_si_probe (gc_ports_probe) */
+    uint32_t hook_si_probe;         /* SIProbe(chan): the original, then gc_on_si_probe (rt_si_probe) */
     uint32_t replay_si_probe;
     uint32_t continue_si_probe;
     /* A program the game loaded itself starts (gc_programs.h): its first
@@ -137,6 +137,15 @@ struct gc_rt_header {
     uint32_t veneers;
     uint32_t front_bytes;
     uint32_t fatal_report;
+    uint32_t hook_net_frame, replay_net_frame, continue_net_frame, hook_net_clock, hook_net_tick;
+    uint32_t hook_net_poll, hook_net_push;
+#if GC_NETPLAY
+    uint32_t hook_net_periodic_pad;
+    uint32_t hook_net_periodic_read, hook_net_periodic_push;
+    uint32_t replay_net_periodic_read, replay_net_periodic_push, replay_net_periodic_registration;
+    uint32_t hook_net_periodic_queue, replay_net_periodic_queue, continue_net_periodic_queue;
+    uint32_t hook_net_retrace, hook_net_retrace2;
+#endif
 };
 
 /* libogc. A game built on libogc (Sonic Riders Tournament Edition, a
@@ -246,6 +255,15 @@ enum gc_trace_word {
     GC_TR_VI_TFBL, /* the top field's frame buffer register (0x1C) as written */
     GC_TR_WORDS
 };
+
+/* A fatal record in the counter's cache line uses three of the video
+ * diagnostic words. The tag distinguishes older records with VI data. */
+#define GC_COUNTER_LINE 0x800031A0u
+#define GC_COUNTER_TAG 0x47434C4Du
+#define GC_TR_COUNTER_TAG GC_TR_PROJECTION_CALLERS
+#define GC_TR_COUNTER_START (GC_TR_COUNTER_TAG + 1)
+#define GC_TR_COUNTER_GUARD (GC_TR_COUNTER_TAG + 2)
+
 typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 /* Pad records with SI diagnostics reuse ten crash-only words. A distinct
  * where value keeps older traces readable without treating crash registers
@@ -270,6 +288,19 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TR_DISC_STOPS (GC_TR_CRASH_R1 + 1)
 #define GC_TR_DISC_DICVR (GC_TR_CRASH_R1 + 2)
 #define GC_TR_DISC_STEP (GC_TR_CRASH_R1 + 3)
+/* LAN play's records (GC_TRACE_BBA) reuse seven crash-only words: what
+ * the game sent through the adapter, what IOS refused, what came in and
+ * reached the game, what came in and was turned away, the last IOS error,
+ * the adapter's state, and frames dropped while the network was down. The
+ * log ends when the game starts, so on a real Wii this is the only way to
+ * tell "never sent", "IOS refused" and "nothing arrived" apart. */
+#define GC_TR_BBA_TX GC_TR_CRASH_R1
+#define GC_TR_BBA_TX_DROPPED (GC_TR_CRASH_R1 + 1)
+#define GC_TR_BBA_RX (GC_TR_CRASH_R1 + 2)
+#define GC_TR_BBA_RX_REFUSED (GC_TR_CRASH_R1 + 3)
+#define GC_TR_BBA_LAST_ERROR (GC_TR_CRASH_R1 + 4)
+#define GC_TR_BBA_STATE (GC_TR_CRASH_R1 + 5) /* bit 0: adapter ready; bit 1: socket open */
+#define GC_TR_BBA_DOWN_DROPS (GC_TR_CRASH_R1 + 6)
 /* Heartbeats after a stream request reuse six crash-only words. */
 #define GC_TR_STREAM_START GC_TR_CRASH_R1
 #define GC_TR_STREAM_LENGTH (GC_TR_CRASH_R1 + 1)
@@ -294,6 +325,7 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TRACE_HID 14u    /* crash_r1 overlay: VID/PID, diagnostic, result, pad slot */
 #define GC_TRACE_PROGRAM 15u /* a program the game loaded itself starts (gc_programs.h) */
 #define GC_TRACE_STREAM 16u /* a heartbeat with disc audio diagnostics */
+#define GC_TRACE_BBA 17u    /* crash_r1 overlay: the Broadband Adapter's LAN counts (below) */
 /* The last records of the trace go round; the others stay. */
 #define GC_TRACE_RING 16u
 
@@ -414,7 +446,8 @@ GC_FLAG_CHECK(gc_flags_single_bits, GC_FLAG_IS_BIT(GC_FLAG_PRESS) &&
 /* A stopped game's crash record remains available to problem reports
  * without making normal play wait for diagnostic SD writes. */
 static inline int gc_trace_allowed(uint32_t flags, uint32_t where) {
-    return where == GC_TRACE_FATAL || where == GC_TRACE_HID || (flags & GC_FLAG_TRACE_GAMEPLAY) != 0;
+    return where == GC_TRACE_FATAL || where == GC_TRACE_HID || where == GC_TRACE_BBA ||
+           (flags & GC_FLAG_TRACE_GAMEPLAY) != 0;
 }
 
 /* The callers of GXSetProjection that gc_on_projection notes for the
@@ -528,7 +561,6 @@ struct gc_rt_context {
     uint32_t load_post;       /* post(request): hands the request to the loading thread */
     uint32_t load_group;      /* old = group(id): the heaps' group ID for what is allocated next */
     uint32_t load_alloc;      /* alloc(length, alignment) from the current heap */
-    uint32_t loads_steered;   /* buffers allocated from the heap their load was queued from */
     uint32_t load_heap_offset; /* JKRHeap's current heap: its offset from r13 (the game's small data) */
     uint32_t load_saved_heap; /* the temporary heap the callbacks interrupted; 0: no steering */
     uint32_t load_next;       /* the next slot of load_request/load_heap to take */
@@ -606,7 +638,6 @@ struct gc_rt_context {
     uint32_t crash_card;      /* the crash screen's card and strip, GC_CRASH_SCREEN_BYTES (loader-placed), 0: none */
     uint32_t leave_card_activity; /* the memory card's activity at the last pad read */
     uint32_t leave_card_quiet;    /* since when the card has had no write or erase (timebase) */
-    uint32_t ipc_no_timeout;      /* 1: the request being sent waits for its reply however long (the launch) */
     uint32_t crash_a_was_down;    /* the crash screen: A was down at the last look */
     /* The picture options (the game's Options: 480p, 16:9). */
     uint32_t vi_configures;
@@ -705,21 +736,19 @@ struct gc_rt_context {
     uint32_t io_stream_restart; /* a leave discarded an unpublished ring top-up */
     uint8_t io_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     /* Programs the game loads itself (gc_programs.h): their struct
-     * gc_programs in MEM2 (loader-placed, 0: none), how many have started,
+     * gc_programs in MEM2 (loader-placed, 0: none),
      * the one running (0: the disc's own) and the patches put into reads. */
     uint32_t programs;
-    uint32_t program_starts;
     uint32_t program_current;
     uint32_t program_patches;
     /* The PAD sampling stand-in (gc_sample_tick): the program's SDK
      * SamplingHandler(interrupt, context), loader-found (0: none, and the
      * stand-in stays off), pad_reads at its last tick, its ticks in a row
-     * with no PADRead from elsewhere, the calls it made, and whether its
+     * with no PADRead from elsewhere, and whether its
      * alarm is in the OS's queue. */
     uint32_t pad_sampling;
     uint32_t sample_reads;
     uint32_t sample_quiet;
-    uint32_t samples_stood_in;
     uint32_t sample_queued;
     /* Volume boost (gc_volume.h): the gain in 1/256ths each AI buffer is
      * scaled by in gc_on_ai_dma (loader-filled; 0 or GC_VOLUME_UNITY: off),
@@ -728,7 +757,6 @@ struct gc_rt_context {
      * that fell behind replays its last) is not made louder twice. */
     uint32_t volume_gain;
     uint32_t volume_last;
-    uint32_t volume_buffers;  /* buffers scaled, for a memory dump */
     /* A Triforce arcade game: its boards' struct gc_tri (gc_tri.h,
      * loader-placed in MEM2); 0: a GameCube game. In the bytes the alarm's
      * 32-byte alignment pads to anyway, so the context's size stays. */
@@ -755,8 +783,8 @@ GC_FLAG_CHECK(gc_rt_context_fits, sizeof(struct gc_rt_context) <= GC_RT_CONTEXT_
  * projection by the game's GXSetProjection, which reads MEM2 as well as
  * MEM1. None of it differs between the programs a game loads
  * (gc_programs.h), so it needs no part in their switch, and the loader
- * sets the MEM2 probe (mem2_code, docs/GCMEM2.md), the bonus disc menu's
- * hook and TGC locations, and the crash screen's MEM1 bounds. */
+ * sets the bonus disc menu's hook and TGC locations, and the crash
+ * screen's MEM1 bounds. */
 struct gc_rt_cold {
     uint32_t ipc[16] __attribute__((aligned(32)));      /* the IPC request */
     uint32_t vec[8] __attribute__((aligned(32)));       /* three vectors */
@@ -789,14 +817,6 @@ struct gc_rt_cold {
     uint32_t ar_alarm_queued;
     uint32_t ar_held;
     uint32_t ar_release_at;
-    /* Test builds (sd:/riftwii/gc/test/mem2code, docs/GCMEM2.md): a few
-     * instructions the loader puts here, in MEM2, that the first pad read
-     * calls once the game's OS is up, to prove MEM2 still runs code after
-     * OSInit. mem2_code_ran gets what they return (GC_MEM2_CODE_RAN); a
-     * MEM2 that no longer runs code stops at the crash screen instead (an
-     * ISI at this address). Zero words: no test. */
-    uint32_t mem2_code[7] __attribute__((aligned(32)));
-    uint32_t mem2_code_ran;
     /* 1: a bonus disc menu's start routine is hooked (gc_on_tgc_start),
      * so the game it starts goes back through RiftWii from there, with
      * the arguments the menu hands it, and its reads of a TGC start
@@ -830,10 +850,8 @@ struct gc_rt_cold {
     uint8_t bba_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     uint32_t bba_alarm_set;
     uint32_t bba_net;               /* struct gc_bbanet_state* (gc_bbanet.h), 0: stage 2 drop mode */
-    int32_t bba_socket;             /* UDP socket, -1 when off */
-    int32_t bba_net_fd;             /* /dev/net/ip/top fd, -1 when off */
-    uint32_t bba_ip;                /* this Wii's IPv4 address */
-    uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
+    uint32_t bba_trace_beats;       /* heartbeats since the last LAN record (GC_TRACE_BBA) */
+    uint32_t bba_traced_sum;        /* the counts that record held, summed (0: none written) */
     /* EXILock's callback from a caller refused because channel 0 was
      * taken, called when it's free again (0: none waiting). */
     uint32_t bba_unlock_callback;  /* the adapter's EXILock that was refused */
@@ -848,8 +866,8 @@ struct gc_rt_cold {
      * set can't keep the alarm going. Device 1's next unlock sets the alarm
      * again anyway. */
     uint32_t chan0_sdk_retries;
+    uint32_t counter_start[8]; /* uncached words just before entering the main program */
 };
-#define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
  * lines each: every one starts on a line, and the struct is whole lines, so
  * nothing after it shares the last one (the loader places it 32-aligned). */
@@ -909,6 +927,8 @@ void gc_on_di_start(struct gc_rt_context* ctx);
 /* Sets `alarm` (GC_ALARM_BYTES) to call the blob `ticks` from now, through
  * OSSetAlarm or libogc's alarms. Shared with gc_card.c. */
 int gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks);
+/* The finished disc read's result to the game. */
+void gc_deliver(struct gc_rt_context* ctx);
 void gc_on_fatal(struct gc_rt_context* ctx, uint32_t exception, uint32_t os_context, uint32_t dsisr, uint32_t dar);
 void gc_on_stray(struct gc_rt_context* ctx, uint32_t os_context, uint32_t ctr);
 /* Controllers own separate request buffers, so storage ownership only

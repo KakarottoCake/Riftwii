@@ -7,14 +7,11 @@
 #include <array>
 #include <cstring>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/dol.hpp"
 
 namespace riftwii {
 namespace {
-
-std::uint32_t read_be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 // The channel package's header (tools/make_channel.py): "RWCH", its
 // format, the title ID, the channel's version and the part count, then
@@ -52,11 +49,11 @@ bool forwarder_in_package(const std::uint8_t* file, std::size_t size, std::size_
     const std::size_t room = size - at;
     if (room < kPackageHeaderBytes + 8 * kVwiiPackageParts) return false;
     const std::uint8_t* package = file + at;
-    if (read_be32(package + 4) != kPackageFormat) return false;
-    if (read_be32(package + 0x14) != kVwiiPackageParts) return false;
+    if (be32(package + 4) != kPackageFormat) return false;
+    if (be32(package + 0x14) != kVwiiPackageParts) return false;
     for (std::uint32_t part = 0; part < kVwiiPackageParts; ++part) {
-        const std::uint32_t part_at = read_be32(package + kPackageHeaderBytes + 8 * part);
-        const std::uint32_t part_size = read_be32(package + kPackageHeaderBytes + 8 * part + 4);
+        const std::uint32_t part_at = be32(package + kPackageHeaderBytes + 8 * part);
+        const std::uint32_t part_size = be32(package + kPackageHeaderBytes + 8 * part + 4);
         if (part_at > room || part_size > room - part_at) return false;
         if (part == kVwiiForwarderPart) {
             offset = at + part_at;
@@ -105,13 +102,12 @@ bool holds_forwarder_line(const std::uint8_t* program, std::size_t size) {
 
 // Whether `file` carries a whole vWii channel package: the channel
 // installer does (the forwarder is one of its parts), the forwarder doesn't.
-bool holds_channel_package(const std::uint8_t* file, std::size_t size) {
+// Try every occurrence of the magic: the letters alone don't identify a package.
+bool find_package(const std::uint8_t* file, std::size_t size, std::size_t& offset, std::size_t& length) {
     const std::uint8_t* magic = reinterpret_cast<const std::uint8_t*>(kPackageMagic);
     const std::uint8_t* end = file + size;
     for (const std::uint8_t* at = file; (at = std::search(at, end, magic, magic + sizeof kPackageMagic)) != end;
          ++at) {
-        std::size_t offset = 0;
-        std::size_t length = 0;
         if (forwarder_in_package(file, size, static_cast<std::size_t>(at - file), offset, length)) return true;
     }
     return false;
@@ -121,7 +117,9 @@ bool holds_channel_package(const std::uint8_t* file, std::size_t size) {
 
 bool is_riftwii_forwarder(const std::uint8_t* program, std::size_t size) {
     // The installer holds the line too, inside the forwarder it carries.
-    return holds_forwarder_line(program, size) && !holds_channel_package(program, size);
+    std::size_t offset = 0;
+    std::size_t length = 0;
+    return holds_forwarder_line(program, size) && !find_package(program, size, offset, length);
 }
 
 bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std::size_t& offset,
@@ -132,17 +130,9 @@ bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std
         error = "the channel installer is empty";
         return false;
     }
-    // The four letters may also turn up elsewhere in the program: every
-    // place is tried until one holds a whole vWii package.
-    const std::uint8_t* magic = reinterpret_cast<const std::uint8_t*>(kPackageMagic);
-    const std::uint8_t* end = installer + size;
-    for (const std::uint8_t* at = installer;
-         (at = std::search(at, end, magic, magic + sizeof kPackageMagic)) != end; ++at) {
-        std::size_t found_at = 0;
-        std::size_t found_size = 0;
-        if (!forwarder_in_package(installer, size, static_cast<std::size_t>(at - installer), found_at, found_size)) {
-            continue;
-        }
+    std::size_t found_at = 0;
+    std::size_t found_size = 0;
+    if (find_package(installer, size, found_at, found_size)) {
         DolHeader header;
         std::string dol_error;
         if (!parse_dol_header(installer + found_at, found_size, header, dol_error) ||

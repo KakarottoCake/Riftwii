@@ -8,6 +8,7 @@
 #include <cstring>
 #include <sys/stat.h>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 #if defined(__unix__) || defined(__APPLE__) || defined(__PPC__)
@@ -63,10 +64,7 @@ void put32(std::uint8_t* p, std::uint32_t v) {
     p[0] = std::uint8_t(v >> 24); p[1] = std::uint8_t(v >> 16); p[2] = std::uint8_t(v >> 8); p[3] = std::uint8_t(v);
 }
 void put64(std::uint8_t* p, std::uint64_t v) { put32(p, std::uint32_t(v >> 32)); put32(p + 4, std::uint32_t(v)); }
-std::uint32_t get32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-std::uint64_t get64(const std::uint8_t* p) { return (std::uint64_t(get32(p)) << 32) | get32(p + 4); }
+std::uint64_t get64(const std::uint8_t* p) { return (std::uint64_t(be32(p)) << 32) | be32(p + 4); }
 void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v >> 8); p[1] = std::uint8_t(v); }
 
 // Room for one entry, or one chunk read back from the card.
@@ -149,7 +147,7 @@ EntryRead read_entry(std::FILE* f, std::uint64_t pos, std::uint64_t size, std::u
     if (size - pos < sizeof head) return EntryRead::Torn;
     if (std::fread(head, 1, sizeof head, f) != sizeof head) return EntryRead::ReadError;
     e.offset = get64(head);
-    length = get32(head + 8);
+    length = be32(head + 8);
     if (length == 0 || length > kCtgpJournalChunkBytes || e.offset > pack_size || length > pack_size - e.offset)
         return EntryRead::Bad;
     if (size - pos < sizeof head + length + 4) return EntryRead::Torn;
@@ -159,7 +157,7 @@ EntryRead read_entry(std::FILE* f, std::uint64_t pos, std::uint64_t size, std::u
         return EntryRead::ReadError;
     std::uint32_t crc = crc_update(0, head, sizeof head);
     crc = crc_update(crc, e.data.data(), e.data.size());
-    stored_crc = get32(tail);
+    stored_crc = be32(tail);
     return crc == stored_crc ? EntryRead::Ok : EntryRead::BadSum;
 }
 
@@ -261,11 +259,11 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         error = "the journal could not be read";
         return CtgpJournalRecovery::Failed;
     }
-    if (get32(header) != kMagic) {
+    if (be32(header) != kMagic) {
         error = "journal header is not recognised";
         return CtgpJournalRecovery::Failed;
     }
-    if (get32(header + 4) != kVersion) {
+    if (be32(header + 4) != kVersion) {
         error = "the journal was made by another version of RiftWii, which this one can't play back";
         return CtgpJournalRecovery::Failed;
     }
@@ -274,8 +272,8 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         error = "the journal could not be read";
         return CtgpJournalRecovery::Failed;
     }
-    if (get32(header + kHeaderCrcAt) != crc_update(0, header, kHeaderCrcAt) ||
-        get32(header + 16) != kCtgpJournalChunkBytes) {
+    if (be32(header + kHeaderCrcAt) != crc_update(0, header, kHeaderCrcAt) ||
+        be32(header + 16) != kCtgpJournalChunkBytes) {
         error = "the journal's header is damaged";
         return CtgpJournalRecovery::Failed;
     }
@@ -286,7 +284,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
     // Nothing goes back into a pack this journal wasn't made for: after
     // CTGP-R was installed again, a pack of the same size holds other bytes
     // (jelly.bin's are even encrypted for other file times).
-    if ((get32(header + 20) & kFlagIdentity) != 0) {
+    if ((be32(header + 20) & kFlagIdentity) != 0) {
         if (!pack.identity.known) {
             error = "the pack file could not be identified, so the journal is not played back into it";
             return CtgpJournalRecovery::Failed;
@@ -299,7 +297,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
     }
     // Which chunks the journal covers, from the entries' heads alone, then
     // the content samples outside them: all before the first write.
-    if (get32(header + kSampleCountAt) != kSamples) {
+    if (be32(header + kSampleCountAt) != kSamples) {
         error = "the journal's header is damaged";
         return CtgpJournalRecovery::Failed;
     }
@@ -316,7 +314,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
             return CtgpJournalRecovery::Failed;
         }
         const std::uint64_t offset = get64(head);
-        const std::uint32_t length = get32(head + 8);
+        const std::uint32_t length = be32(head + 8);
         if (length == 0 || length > kCtgpJournalChunkBytes || offset > pack_size || length > pack_size - offset) {
             if (!confirmed_only && unwritten_tail(f, at, size, pack_size)) break;  // the last append, never written
             error = "the journal is damaged";
@@ -347,7 +345,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
             error = "the pack could not be read to check it is the one the journal was made for";
             return CtgpJournalRecovery::Failed;
         }
-        if (crc_update(0, sample, length) != get32(header + kSamplesAt + 4 * i)) {
+        if (crc_update(0, sample, length) != be32(header + kSamplesAt + 4 * i)) {
             error = "the pack's contents are not those the journal was made for (was CTGP-R installed again?), "
                     "so nothing was put back";
             return CtgpJournalRecovery::Failed;

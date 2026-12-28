@@ -56,7 +56,6 @@ using ExternalPlacer = std::function<bool(const ByteSource* external, std::uint6
 // at their disc position become gaps; relocated ones become DISC entries.
 // Fails if two files overlap in virtual space or a placement fails.
 bool build_redirect_table(const std::vector<VirtualFileLayout>& files, const ExternalPlacer& place,
-                          std::uint32_t sdio_fd, std::uint64_t tag,
                           std::vector<std::uint8_t>& out, std::string& error);
 
 }  // namespace riftwii

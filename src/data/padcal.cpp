@@ -28,29 +28,19 @@ std::size_t usb_count(const std::vector<PadCalibrations::Entry>& entries) {
 
 // A number from 0 to `top`, all digits; false for anything else.
 bool parse_small(const std::string& word, unsigned top, std::uint8_t& out) {
-    if (word.empty() || word.size() > 3) return false;
-    unsigned value = 0;
-    for (char ch : word) {
-        if (ch < '0' || ch > '9') return false;
-        value = value * 10 + static_cast<unsigned>(ch - '0');
-    }
-    if (value > top) return false;
+    std::uint64_t value;
+    if (word.size() > 3 || !decimal_value(word, top, value)) return false;
     out = static_cast<std::uint8_t>(value);
     return true;
 }
 
 std::vector<std::string> split_words(const std::string& text) {
     std::vector<std::string> words;
+    // Calibration files only allow spaces, tabs and CR between fields.
+    if (text.find_first_of("\v\f") != std::string::npos) return {};
+    WordReader reader(text);
     std::string word;
-    for (char ch : text) {
-        if (ch == ' ' || ch == '\t' || ch == '\r') {
-            if (!word.empty()) words.push_back(word);
-            word.clear();
-        } else {
-            word += ch;
-        }
-    }
-    if (!word.empty()) words.push_back(word);
+    while (reader.next(word)) words.push_back(word);
     return words;
 }
 
@@ -119,16 +109,9 @@ bool parse_pad_slot(const std::string& key, PadSlot& slot) {
     if (key.size() != 12 || key.compare(0, 4, "usb-") != 0) return false;
     std::uint32_t id = 0;
     for (std::size_t i = 4; i < key.size(); ++i) {
-        const char ch = key[i];
-        std::uint32_t nibble = 0;
-        if (ch >= '0' && ch <= '9') {
-            nibble = static_cast<std::uint32_t>(ch - '0');
-        } else if (ch >= 'a' && ch <= 'f') {
-            nibble = static_cast<std::uint32_t>(ch - 'a' + 10);
-        } else {
-            return false;
-        }
-        id = id << 4 | nibble;
+        const int digit = lower_hex_digit(key[i]);
+        if (digit < 0) return false;
+        id = (id << 4) | static_cast<std::uint32_t>(digit);
     }
     if (id == 0) return false;  // 0 marks an empty USB row in the game's table
     slot.kind = PadSlot::Kind::Usb;

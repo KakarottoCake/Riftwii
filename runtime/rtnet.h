@@ -79,18 +79,13 @@ struct rtnet_conn {
     uint32_t got;           /* data bytes landed */
     uint32_t data_len;      /* data bytes the reply carries */
     uint32_t message_len;   /* the record's length after its 4-byte marker */
-    uint32_t message_done;  /* of those, bytes received */
     uint32_t head_want;     /* bytes of the header phase to collect in `head` */
     uint32_t head_have;
     uint32_t skip;          /* bytes to throw away before the data */
     uint32_t tail;          /* bytes to throw away after it */
     uint32_t interim;       /* SMB2: the reply is an interim one, and the real one follows */
     uint32_t status;        /* the server's status when it refused */
-    uint32_t eof;           /* NFS: the server said the file ends with this read */
     uint32_t mark_have;     /* bytes of the 4-byte record marker received */
-    /* Counters. */
-    uint32_t reads;
-    uint32_t pending;       /* SMB2 interim "pending" replies passed over */
     uint8_t head[RTNET_HEAD_BYTES] __attribute__((aligned(32)));
 };
 

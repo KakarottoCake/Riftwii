@@ -3,6 +3,7 @@
 // A sound engine's ARAM pool clamped to ARGetSize() (riftwii/gcaram.hpp).
 // The code here is made up instruction by instruction in the shape MusyX's
 // ARAM setup has in Doshin the Giant PAL (GKDP01).
+#include "ppctext.hpp"
 #include "riftwii/gcaram.hpp"
 
 #include <cstdint>
@@ -28,22 +29,7 @@ std::uint32_t stw_r13(unsigned reg, std::int16_t offset) {
 }
 std::uint32_t cmplw(unsigned a, unsigned b) { return 0x7C000040u | (a << 16) | (b << 11); }
 
-struct Text {
-    std::vector<std::uint32_t> words;
-    std::vector<std::uint8_t> bytes;
-    std::uint32_t here() const { return kBase + 4 * static_cast<std::uint32_t>(words.size()); }
-    void add(std::uint32_t w) { words.push_back(w); }
-    std::vector<riftwii::CodeRange> ranges() {
-        bytes.clear();
-        for (std::uint32_t w : words) {
-            bytes.push_back(static_cast<std::uint8_t>(w >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(w));
-        }
-        return {riftwii::CodeRange{kBase, bytes.data(), bytes.size()}};
-    }
-};
+using Text = PpcText<kBase>;
 
 constexpr std::int16_t kSizeVar = -29620;  // __AR_Size, as Doshin keeps it
 constexpr std::int16_t kTopVar = -30120;   // the pool's top
@@ -71,24 +57,17 @@ std::uint32_t add_clamp(Text& t, std::uint32_t getter, unsigned top_reg, std::in
 // Doshin's own words at 0x8008e384-0x8008e398, and its ARGetSize at
 // 0x80098a60, read from the game: the finder must take exactly these.
 void test_doshin_words() {
-    std::vector<std::uint32_t> words((0x80098a68 - kBase) / 4, kNop);
-    std::vector<std::uint8_t> bytes;
-    auto put = [&](std::uint32_t at, std::uint32_t w) { words[(at - kBase) / 4] = w; };
-    put(0x8008e384, 0x4800A6DD);
-    put(0x8008e388, 0x800D8A58);
-    put(0x8008e38c, 0x7C001840);
-    put(0x8008e390, 0x4081000C);
-    put(0x8008e394, 0x4800A6CD);
-    put(0x8008e398, 0x906D8A58);
-    put(0x80098a60, 0x806D8C4C);
-    put(0x80098a64, kBlr);
-    for (std::uint32_t w : words) {
-        bytes.push_back(static_cast<std::uint8_t>(w >> 24));
-        bytes.push_back(static_cast<std::uint8_t>(w >> 16));
-        bytes.push_back(static_cast<std::uint8_t>(w >> 8));
-        bytes.push_back(static_cast<std::uint8_t>(w));
-    }
-    const auto found = riftwii::find_gc_aram_size_clamps({riftwii::CodeRange{kBase, bytes.data(), bytes.size()}});
+    Text text;
+    text.words.assign((0x80098a68 - kBase) / 4, kNop);
+    text.put(0x8008e384, 0x4800A6DD);
+    text.put(0x8008e388, 0x800D8A58);
+    text.put(0x8008e38c, 0x7C001840);
+    text.put(0x8008e390, 0x4081000C);
+    text.put(0x8008e394, 0x4800A6CD);
+    text.put(0x8008e398, 0x906D8A58);
+    text.put(0x80098a60, 0x806D8C4C);
+    text.put(0x80098a64, kBlr);
+    const auto found = riftwii::find_gc_aram_size_clamps(text.ranges());
     EXPECT_EQ(found.size(), 1u);
     if (found.size() == 1) {
         EXPECT_EQ(found[0].first_call, 0x8008e384u);
@@ -277,7 +256,114 @@ void test_finds_end_after_base() {
     Text other_getter = t;
     other_getter.words[(getter - kBase) / 4] = 0x38608000;  // li r3,-0x8000
     EXPECT_TRUE(riftwii::find_gc_aram_ends_after_base(other_getter.ranges()).empty());
-    (void)call;
+}
+
+void test_paged_heap() {
+    Text text;
+    const auto init = text.here();
+    text.add(kBlr);
+    const auto map = text.here();
+    text.add(kBlr);
+    const auto constructor = text.here();
+    text.add(kBlr);
+    text.add(0x3C600010);  // 1 MiB cache
+    text.add(0x980DFF10);  // mark initialized
+    const auto backing = text.here();
+    text.add(0x3C800070);  // backing starts at 7 MiB
+    text.add(0x3CA00090);  // 9 MiB
+    const auto init_call = text.here();
+    text.add(bl(init_call, init));
+    text.add(0x3C607E00);
+    text.add(0x3C800090);
+    const auto map_call = text.here();
+    text.add(bl(map_call, map));
+    text.add(kNop);
+    text.add(0x386DFF00);
+    text.add(bl(text.here(), constructor));
+    text.add(0x386DFF04);
+    const auto load = text.here();
+    text.add(0x3C807E00);
+    text.add(0x3CA00090);
+    const auto constructor_call = text.here();
+    text.add(bl(constructor_call, constructor));
+
+    // nlFree's virtual-or-main pointer test, and an inlined copy (operator
+    // delete / delete[]).
+    const auto free_fn = text.here();
+    text.add(kBlr);
+    const auto free_test = text.here();
+    text.add(0x54600001);  // clrrwi. r0,r3,31
+    const auto free_branch = text.here();
+    text.add(0x40820014);  // bne +0x14 (bit 31 set: main heap)
+    text.add(0x7C641B78);  // mr r4,r3
+    text.add(0x386DFF04);  // VirtualAllocator
+    text.add(bl(text.here(), free_fn));
+    text.add(0x48000010);  // b +0x10
+    text.add(0x7C641B78);  // mr r4,r3
+    text.add(0x386DFF00);  // StandardAllocator
+    text.add(bl(text.here(), free_fn));
+    const auto free_test2 = text.here();
+    text.add(0x54600001);
+    const auto free_branch2 = text.here();
+    text.add(0x40820014);
+    text.add(0x7C641B78);
+    text.add(0x386DFF04);
+    text.add(bl(text.here(), free_fn));
+    text.add(0x48000010);
+    text.add(0x7C641B78);
+    text.add(0x386DFF00);
+    text.add(bl(text.here(), free_fn));
+
+    const auto found = riftwii::find_gc_aram_heap(text.ranges());
+    EXPECT_EQ(found.init_call, init_call);
+    EXPECT_EQ(found.map_call, map_call);
+    EXPECT_EQ(found.heap_load, load);
+    EXPECT_EQ(found.backing_offset, 0x700000u);
+    EXPECT_EQ(found.free_test_count, 2u);
+    if (found.free_test_count == 2) {
+        EXPECT_EQ(found.free_tests[0].test, free_test);
+        EXPECT_EQ(found.free_tests[0].branch, free_branch);
+        EXPECT_EQ(found.free_tests[1].test, free_test2);
+        EXPECT_EQ(found.free_tests[1].branch, free_branch2);
+    }
+
+    Text duplicate = text;
+    duplicate.words.insert(duplicate.words.end(), text.words.begin(), text.words.end());
+    EXPECT_EQ(riftwii::find_gc_aram_heap(duplicate.ranges()).init_call, 0u);
+    Text overflow = text;
+    overflow.words[(backing - kBase) / 4] = 0x3C800071;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(overflow.ranges()).init_call, 0u);
+    Text partial = text;
+    partial.words[(load - kBase) / 4 + 1] = 0x3CA00080;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(partial.ranges()).init_call, 0u);
+    Text wrong_constructor = text;
+    wrong_constructor.words[(constructor_call - kBase) / 4] = bl(constructor_call, map);
+    EXPECT_EQ(riftwii::find_gc_aram_heap(wrong_constructor.ranges()).init_call, 0u);
+
+    // Without the pointer tests (or with different ones) the heap is left
+    // at 0x7e000000, since a MEM2 heap would send frees to the main heap.
+    Text no_free = text;
+    no_free.words[(free_test - kBase) / 4] = kNop;
+    no_free.words[(free_test2 - kBase) / 4] = kNop;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(no_free.ranges()).init_call, 0u);
+    Text wrong_heap_word = text;
+    wrong_heap_word.words[(free_test + 12 - kBase) / 4] = 0x386DFF08;
+    wrong_heap_word.words[(free_test2 + 12 - kBase) / 4] = 0x386DFF08;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(wrong_heap_word.ranges()).init_call, 0u);
+    Text wrong_branch = text;
+    wrong_branch.words[(free_branch - kBase) / 4] = 0x40820010;
+    wrong_branch.words[(free_branch2 - kBase) / 4] = 0x40820010;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(wrong_branch.ranges()).init_call, 0u);
+    Text wrong_then = text;
+    wrong_then.words[(free_test + 8 - kBase) / 4] = kNop;
+    wrong_then.words[(free_test2 + 8 - kBase) / 4] = kNop;
+    EXPECT_EQ(riftwii::find_gc_aram_heap(wrong_then.ranges()).init_call, 0u);
+    // One broken copy still leaves the remaining copy patched.
+    Text one_copy = text;
+    one_copy.words[(free_branch2 - kBase) / 4] = 0x40820010;
+    const auto one = riftwii::find_gc_aram_heap(one_copy.ranges());
+    EXPECT_EQ(one.free_test_count, 1u);
+    if (one.free_test_count == 1) EXPECT_EQ(one.free_tests[0].test, free_test);
 }
 
 void test_raised_end_word() {
@@ -288,6 +374,7 @@ void test_raised_end_word() {
 }  // namespace
 
 int main() {
+    test_paged_heap();
     test_doshin_words();
     test_finds_clamps();
     test_leaves_other_code();

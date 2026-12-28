@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // /PACKAGES.BIN of CTGP-R's package disk (riftwii/ctgppackages.hpp).
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -89,7 +90,7 @@ static void test_record_cap() {
         std::vector<std::uint8_t> bytes((std::size_t(count) + 1) * 16, 0);
         std::memcpy(bytes.data(), "PAK0", 4);
         auto put = [&](std::size_t offset, std::uint32_t value) {
-            for (unsigned i = 0; i < 4; ++i) bytes[offset + i] = value >> (24 - i * 8);
+            riftwii::put_be32(&bytes[offset], value);
         };
         put(4, bytes.size());
         put(12, count);

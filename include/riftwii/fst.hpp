@@ -57,15 +57,15 @@ public:
     // file/directory flags disagree with the table.
     bool patch_image(std::vector<std::uint8_t>& image, std::string& error) const;
 
-    bool wii_offsets() const { return wii_offsets_; }
     const std::vector<FstEntry>& entries() const { return entries_; }
     std::uint32_t count() const { return static_cast<std::uint32_t>(entries_.size()); }
 
     // Absolute path ("/dir/file.bin") to entry index, or npos. Names are
     // compared byte for byte; `case_insensitive` folds ASCII letters.
     std::uint32_t find(const std::string& absolute_path, bool case_insensitive = false) const;
-    // Every file (not directory) whose name matches, in table order.
-    std::vector<std::uint32_t> find_files_named(const std::string& name, bool case_insensitive = false) const;
+    // First file in table order, ignoring ASCII case, or npos. If requested,
+    // report whether another file also matches.
+    std::uint32_t first_file_named(const std::string& name, bool* multiple = nullptr) const;
     // Direct children of a directory entry, in table order.
     bool children(std::uint32_t directory, std::vector<std::uint32_t>& out) const;
     // Absolute path of an entry ("/" for the root).
@@ -73,12 +73,6 @@ public:
 
     // Mutation used when rewriting the table for resized/created files.
     bool set_file_extent(std::uint32_t index, std::uint64_t offset, std::uint32_t size, std::string& error);
-    // Appends a file at the end of `directory`'s subtree; returns its index.
-    bool add_file(std::uint32_t directory, const std::string& name, std::uint64_t offset,
-                  std::uint32_t size, std::uint32_t& index, std::string& error);
-    // Appends an empty directory at the end of `directory`'s subtree.
-    bool add_directory(std::uint32_t directory, const std::string& name, std::uint32_t& index,
-                       std::string& error);
     // Creates a file at an absolute path, adding the directories along the
     // way that do not exist yet (existing ones match case-insensitively, as
     // the SDK resolves paths). Fails when the path already exists.
@@ -91,7 +85,6 @@ public:
                       std::string& error);
 
 private:
-    bool insert_entry(std::uint32_t directory, FstEntry entry, std::uint32_t& index, std::string& error);
     std::vector<FstEntry> entries_;
     bool wii_offsets_ = true;
     FstLimits limits_;

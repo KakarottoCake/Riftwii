@@ -32,12 +32,6 @@
  * falls out of them. A .bss that ends below the low one leaves a gap that
  * nothing uses, which the build reports.
  *
- * Until 10 Dec 2026 the line had to be inside Home's scan stack, which
- * came first, so the section could start at most 252 KiB below the line,
- * and the libraries' buffers stayed in .bss, under it: the release build
- * had 55 KiB of room left there and the test build 2 KiB. From 5 to 8 Dec
- * 2026 the section was pinned at 0x80FFC000.
- *
  * __bss_end (what wii/core/stash.cpp reads) and __Arena1Lo (libogc's)
  * are the section's end, which is where tools/dol_stash.py puts the
  * start-up stash; crt0 copies that to MEM2 before anything else runs, and

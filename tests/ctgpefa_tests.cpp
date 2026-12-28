@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The package disk's decryption (riftwii/ctgpefa.hpp), with published AES vectors.
+#include "hex.hpp"
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "riftwii/ctgpefa.hpp"
+#include "riftwii/wiicrypt.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -16,37 +18,31 @@ static int g_failures = 0;
 
 using namespace riftwii;
 
-static std::vector<std::uint8_t> hex(const std::string& s) {
-    std::vector<std::uint8_t> out;
-    for (std::size_t i = 0; i + 1 < s.size(); i += 2) out.push_back(static_cast<std::uint8_t>(std::stoi(s.substr(i, 2), nullptr, 16)));
-    return out;
-}
-
 static void test_fips_197() {
     // FIPS-197 appendix C.1
     std::array<std::uint8_t, 16> key;
-    const auto k = hex("000102030405060708090a0b0c0d0e0f");
+    const auto k = from_hex("000102030405060708090a0b0c0d0e0f");
     std::memcpy(key.data(), k.data(), 16);
-    const Aes128Decrypt aes(key);
-    const auto c = hex("69c4e0d86a7b0430d8cdb78070b4c55a");
+    const Aes128 aes(key.data());
+    const auto c = from_hex("69c4e0d86a7b0430d8cdb78070b4c55a");
     std::uint8_t p[16];
     aes.decrypt_block(c.data(), p);
-    EXPECT_TRUE(std::memcmp(p, hex("00112233445566778899aabbccddeeff").data(), 16) == 0);
+    EXPECT_TRUE(std::memcmp(p, from_hex("00112233445566778899aabbccddeeff").data(), 16) == 0);
 }
 
 static void test_cbc_sp800_38a() {
     std::array<std::uint8_t, 16> key;
-    const auto k = hex("2b7e151628aed2a6abf7158809cf4f3c");
+    const auto k = from_hex("2b7e151628aed2a6abf7158809cf4f3c");
     std::memcpy(key.data(), k.data(), 16);
-    const Aes128Decrypt aes(key);
-    const auto iv = hex("000102030405060708090a0b0c0d0e0f");
-    const auto c = hex("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2");
+    const Aes128 aes(key.data());
+    const auto iv = from_hex("000102030405060708090a0b0c0d0e0f");
+    const auto c = from_hex("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2");
     std::vector<std::uint8_t> p(32);
-    aes.decrypt_cbc(iv.data(), c.data(), p.data(), 32);
-    EXPECT_TRUE(p == hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"));
+    aes.cbc_decrypt(iv.data(), c.data(), p.data(), 32);
+    EXPECT_TRUE(p == from_hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"));
     // in place gives the same
     std::vector<std::uint8_t> q = c;
-    aes.decrypt_cbc(iv.data(), q.data(), q.data(), 32);
+    aes.cbc_decrypt(iv.data(), q.data(), q.data(), 32);
     EXPECT_TRUE(q == p);
 }
 
@@ -66,7 +62,7 @@ static void test_reader() {
 
     std::array<std::uint8_t, 16> key{};
     for (int i = 0; i < 16; ++i) key[i] = static_cast<std::uint8_t>(0xA0 + i);
-    const Aes128Decrypt aes(key);
+    const Aes128 aes(key.data());
     // 2.5 chunks of arbitrary "ciphertext"
     const std::size_t size = 2 * kCtgpEfaChunkBytes + 40 * 512;
     std::vector<std::uint8_t> cipher(size);
@@ -76,7 +72,7 @@ static void test_reader() {
         const std::size_t at = c * kCtgpEfaChunkBytes;
         const std::size_t len = std::min<std::size_t>(kCtgpEfaChunkBytes, size - at);
         const auto chunk_iv = ctgp_efa_chunk_iv(fixed, static_cast<std::uint32_t>(c * kCtgpEfaChunkSectors));
-        aes.decrypt_cbc(chunk_iv.data(), cipher.data() + at, plain.data() + at, len);
+        aes.cbc_decrypt(chunk_iv.data(), cipher.data() + at, plain.data() + at, len);
     }
     int raw_reads = 0;
     BlockReader reader = ctgp_efa_block_reader(

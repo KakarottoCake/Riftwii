@@ -7,17 +7,22 @@ by the release workflow after the GitHub release is up. Discord's own
 markdown: at most 2000 characters once filled in (the workflow counts).
 
 -->
-{{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
+{{TESTER_ROLE}} RiftWii {{VERSION}} is out, with RiftPlay fixes from your reports. Everyone in the room needs this version.
 
-* **The menu no longer runs out of memory** in long sessions with a big library: freed memory is used again, and screens give theirs back when you leave them.
-* **Wii Menu sounds or music turned on when memory is short** wait for the next start, with a note saying so.
-* **On Default, USB controllers play as Classic Controllers**; the adapter's stay GameCube controllers.
-* **Screenshots work from GameCube, USB and Classic Controllers** playing as Wii controllers.
-* **Wii U Pro Controller** no longer keeps disconnecting in Pro Evolution Soccer 2013.
-* **Bookshelf boxes stay put** with USB Loader GX or WiiFlow covers on the card.
+* **Wii Sports:** both hands work in boxing, and two players can start baseball
+* **Wii Party:** a fix for "Wii Remote disconnected" when the island comes back after a minigame
+* **London 2012:** slow frames are no longer cut off. We're still looking for the freeze on the ESRB page, and RiftWii now saves where the game stopped
 
-Please test: leave RiftWii open a while with a big library (scroll, switch views, open the theme browser, turn the Wii Menu sounds on and off) and check it doesn't restart; the memory work was only tried in emulators. Then try a USB controller on Default in Mario Kart Wii, alone and beside an adapter controller, and a screenshot from a GameCube or USB controller (hold L and R, press Down).
+We only tried this in emulators so far, so your Wiis are the real test.
 
-Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
+**To test, please**
+1. Wii Sports boxing with Nunchuks, and a whole baseball game
+2. A few rounds of Board Game Island in Wii Party
+3. London 2012. **If it freezes, leave it like that for a full minute**, then turn the Wii off, start RiftWii again and send the report it offers
+4. If Wii Party drops you during a minigame, tell us which one
 
-![What's new](docs/screenshots/2612-629-whats-new.png)
+Sending logs (you don't need to take out your SD card anymore): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here with what you tested. For RiftPlay, send one from every console.
+
+{{RELEASE_URL}}
+
+![What's new](docs/screenshots/2612-1587-whats-new.png)

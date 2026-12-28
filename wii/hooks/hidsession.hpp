@@ -49,11 +49,6 @@ struct OwnHidHandle {
     // fields are cleared.
     void close(bool stuck);
 
-    // Before an IOS reload, while the old IOS still runs: the handle is
-    // closed (unless stuck) and forgotten, so the next use opens a fresh one
-    // on the new IOS. The caller's stuck flag is left as it is.
-    void forget_for_reload(bool stuck) { close(stuck); }
-
     // The handle goes to the game: it is no longer ours to close.
     void hand_over() { *this = OwnHidHandle{}; }
 

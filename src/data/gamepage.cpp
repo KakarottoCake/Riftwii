@@ -2,22 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gamepage.hpp"
 
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/profiles.hpp"
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcbackup.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <algorithm>
-#include <cctype>
 
 namespace riftwii {
 namespace {
-
-std::string lower(std::string value) {
-    for (char& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return value;
-}
 
 bool safe_leaf(const std::string& name) {
     if (name.empty() || name.size() > 240 || name.back() == '.' || name.back() == ' ' ||
@@ -52,32 +48,25 @@ std::string preference(const LoaderSettings& settings, const std::string& key) {
 
 }  // namespace
 
-bool game_page_id(const std::string& id) {
-    if (id.size() != 4 && id.size() != 6) return false;
-    for (char c : id)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
-}
-
 std::string game_page_name(const LoaderSettings& settings, const std::string& id, const std::string& original) {
-    if (!game_page_id(id)) return original;
+    if (!loader_file_id(id)) return original;
     const std::string name = clean_profile_name(preference(settings, "game_name_" + id));
     return name.empty() ? original : name;
 }
 
 void game_page_rename(LoaderSettings& settings, const std::string& id, const std::string& name) {
-    if (!game_page_id(id)) return;
+    if (!loader_file_id(id)) return;
     const std::string cleaned = clean_profile_name(name);
     if (cleaned.empty()) settings.other.erase("game_name_" + id);
     else settings.other["game_name_" + id] = cleaned;
 }
 
 bool game_page_hidden(const LoaderSettings& settings, const std::string& id) {
-    return game_page_id(id) && preference(settings, "game_hidden_" + id) == "on";
+    return loader_file_id(id) && preference(settings, "game_hidden_" + id) == "on";
 }
 
 void game_page_hide(LoaderSettings& settings, const std::string& id, bool hidden) {
-    if (!game_page_id(id)) return;
+    if (!loader_file_id(id)) return;
     if (hidden) settings.other["game_hidden_" + id] = "on";
     else settings.other.erase("game_hidden_" + id);
 }
@@ -93,7 +82,7 @@ bool game_deletion_files(const std::string& primary, bool gamecube, const std::v
     const std::size_t slash = primary.find_last_of('/');
     const std::string directory = primary.substr(0, slash);
     const std::string leaf = primary.substr(slash + 1);
-    const std::string name = lower(leaf);
+    const std::string name = path_fold_case(leaf);
     const std::size_t dot = name.find_last_of('.');
     if (dot == std::string::npos) return false;
     const std::string ext = name.substr(dot);
@@ -103,7 +92,7 @@ bool game_deletion_files(const std::string& primary, bool gamecube, const std::v
     const std::string split_stem = name.substr(0, dot) + ".wbf";
     for (const std::string& sibling : siblings) {
         if (!safe_leaf(sibling) || directory.size() + 1 + sibling.size() > 240) continue;
-        const std::string candidate = lower(sibling);
+        const std::string candidate = path_fold_case(sibling);
         bool belongs = false;
         if (ext == ".wbfs" && candidate.compare(0, split_stem.size(), split_stem) == 0) {
             const std::string number = candidate.substr(split_stem.size());
@@ -125,7 +114,7 @@ bool game_deletion_files(const std::string& primary, bool gamecube, const std::v
 }
 
 std::vector<std::string> game_deletion_extras(const std::string& id, bool saves) {
-    if (!game_page_id(id)) return {};
+    if (!loader_file_id(id)) return {};
     std::vector<std::string> paths;
     for (const char* extension : {".rwc", ".png", ".none", ".second", ".rwc-second"})
         paths.push_back("sd:/riftwii/covers/" + id + extension);

@@ -9,7 +9,7 @@
 
 // Looking up a host name without IOS's resolver.
 //
-// The Wii's own lookup (IOS, through net_gethostbyname) is all RiftWii used.
+// RiftWii first asks the Wii's own resolver (IOS, through net_gethostbyname).
 // When a connection in the Wii's Internet settings has DNS servers typed in
 // by hand, that lookup can fail even though the same servers answer a
 // phone or a PC. So the menu keeps those servers' addresses from the

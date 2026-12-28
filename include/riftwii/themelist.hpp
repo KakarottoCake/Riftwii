@@ -76,10 +76,6 @@ std::string theme_fetch_url(const std::string& url);
 // is over the size cap.
 bool parse_theme_list(const char* text, std::size_t text_size, ThemeListing* out, std::size_t max,
                       std::size_t& count, std::size_t& skipped, std::string& error);
-// The same for text in a string (the tests'); the Wii reads it in place from
-// the downloaded buffer, so the list is never copied into the heap.
-bool parse_theme_list(const std::string& text, ThemeListing* out, std::size_t max, std::size_t& count,
-                      std::size_t& skipped, std::string& error);
 
 // A theme's lines in sd:/riftwii/themes/.browser.txt, which records what the
 // browser installed ("<folder> <sha256>" per line): the theme the browser

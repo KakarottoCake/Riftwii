@@ -204,8 +204,6 @@ void test_card_is_released_before_the_mount() {
     CHECK(logged("the SD card is d2x's now"));
     CHECK(logged("FAT module 4, mount 0, set 0, mode 0x1\n"));
     CHECK(!logged_on_card("d2x's FAT module mounted the SD card"));
-    std::cout << "d2x's FAT module mounted the card with libogc's slot " << (console.slot_open_at_first_mount ? "open" : "closed")
-              << ", libfat " << (console.libfat_mounted_at_first_mount ? "mounted" : "unmounted") << '\n';
 }
 
 // A channel of an emulated NAND: the whole NAND, d2x's full flag.
@@ -326,36 +324,24 @@ void test_refused_mount_lets_go_and_falls_back() {
 // A game on the card, carried by d2x's own device, and the mount fails:
 // asked once, never told to let go (that would stop the card under the
 // device that reads the game).
-void test_d2x_sd_device_mount_failure_is_left_alone() {
+void test_d2x_sd_device_mount_failure_is_left_alone(int answer) {
+    const int previous = failures;
     start_over();
     put_fat32_card();
     console.d2x_driver = true;
     console.libogc_slot_open = false;
-    console.mount_answers = {-101};
+    console.mount_answers = {answer};
     std::string error;
     CHECK(!riftwii::wii::enable_d2x_saves("sd:/riftwii/saves/RMCP01/fresh", error));
-    CHECK(error == "d2x could not mount the SD card (-101)");
+    CHECK(error == "d2x could not mount the SD card (" + std::to_string(answer) + ")");
     CHECK(count_of("fat 0xF0") == 1);
     CHECK(count_of("fat 0xF1") == 0);
     CHECK(console.d2x_shutdowns == 0 && console.d2x_forgets == 0);
     CHECK(console.d2x_driver && console.libfat_mounted && !console.held);
     CHECK(!logged("at the second try"));
-}
-
-// The same with the first answer -4 (the module's driver did not start the
-// card): still no second try and no 0xF1 under d2x's own device.
-void test_d2x_sd_device_first_mount_minus_4() {
-    start_over();
-    put_fat32_card();
-    console.d2x_driver = true;
-    console.libogc_slot_open = false;
-    console.mount_answers = {-4};
-    std::string error;
-    CHECK(!riftwii::wii::enable_d2x_saves("sd:/riftwii/saves/RMCP01/fresh", error));
-    CHECK(error == "d2x could not mount the SD card (-4)");
-    CHECK(count_of("fat 0xF0") == 1 && count_of("fat 0xF1") == 0);
-    CHECK(console.d2x_shutdowns == 0);
-    CHECK(logged_on_card("d2x's FAT module could not start the SD card (-4)\n"));
+    if (failures != previous) {
+        std::cerr << "SD device mount answer: " << answer << '\n';
+    }
 }
 
 // d2x's own device carries the game, the module mounts, the emulation is
@@ -629,7 +615,6 @@ void test_usb_folder_goes_through_the_usb_mount() {
     CHECK(riftwii::wii::enable_d2x_saves("usb1:/nands/01", error, riftwii::wii::D2xNandScope::WholeNand, nullptr,
                                          nullptr, 2));
     CHECK(error.empty());
-    CHECK(console.events.size() >= 3);
     CHECK(console.events.size() >= 4 && console.events[0] == "fat open" && console.events[1] == "usb libfat off" &&
           console.events[2] == "fat 0xF2" && console.events[3] == "fs set");
     CHECK(console.usb_partition == 2);
@@ -755,11 +740,6 @@ s32 IOS_Close(s32 fd) {
     return 0;
 }
 
-s32 IOS_Ioctl(s32, s32, void*, u32, void*, u32) {
-    CHECK(false);
-    return -1;
-}
-
 s32 IOS_Ioctlv(s32 fd, s32 command, u32 in, u32, ioctlv* vectors) {
     if (fd == kFatFd && command == kMountSd) {
         if (count_of("fat 0xF0") == 0) {
@@ -808,8 +788,9 @@ int main() {
     test_card_is_released_before_the_mount();
     test_whole_nand_sets_the_full_flag();
     test_refused_mount_lets_go_and_falls_back();
-    test_d2x_sd_device_mount_failure_is_left_alone();
-    test_d2x_sd_device_first_mount_minus_4();
+    test_d2x_sd_device_mount_failure_is_left_alone(-101);
+    test_d2x_sd_device_mount_failure_is_left_alone(-4);
+    CHECK(logged_on_card("d2x's FAT module could not start the SD card (-4)\n"));
     test_d2x_sd_device_refused_emulation();
     test_d2x_sd_device_and_remount_both_fail();
     test_second_try_mounts();

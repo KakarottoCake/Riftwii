@@ -7,16 +7,11 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
-
-std::uint64_t be64(const std::uint8_t* p) {
-    std::uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) v = (v << 8) | p[i];
-    return v;
-}
 
 bool number(const std::string& text, unsigned long long& out) {
     if (text.empty() || text[0] < '0' || text[0] > '9') return false;

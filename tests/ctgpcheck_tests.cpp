@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // CTGP-R's update check and download (riftwii/ctgpcheck.hpp), against a
 // scripted server built from synthetic bytes.
+#include "riftwii/byteorder.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -20,15 +21,8 @@ using namespace riftwii;
 
 namespace {
 
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
 void put32(std::vector<std::uint8_t>& out, std::size_t at, std::uint32_t value) {
-    out[at] = std::uint8_t(value >> 24);
-    out[at + 1] = std::uint8_t(value >> 16);
-    out[at + 2] = std::uint8_t(value >> 8);
-    out[at + 3] = std::uint8_t(value);
+    riftwii::put_be32(&out[at], value);
 }
 
 // A reply of the given kind with made-up signature bytes.
@@ -101,17 +95,17 @@ void test_request() {
     EXPECT_EQ(out.size(), (records.size() + 9) * 16);
     if (out.size() != (records.size() + 9) * 16) return;  // the checks below read it
     EXPECT_TRUE(std::memcmp(out.data(), "CTG0", 4) == 0);
-    EXPECT_EQ(be32(out.data() + 4), kCtgpCheckClientVersion);
+    EXPECT_EQ(riftwii::be32(out.data() + 4), kCtgpCheckClientVersion);
     EXPECT_EQ(out[8], 0);
     EXPECT_EQ(out[9], records.size());
     EXPECT_TRUE(std::memcmp(out.data() + 10, mac.data(), 6) == 0);
     // The 0x80-byte block is all zeros.
     for (std::size_t i = 0x10; i < 0x90; ++i) EXPECT_EQ(out[i], 0);
     EXPECT_TRUE(std::memcmp(out.data() + 0x90, "ALPHA\0\0\0", 8) == 0);
-    EXPECT_EQ(be32(out.data() + 0x98), 0x00040250u);
-    EXPECT_EQ(be32(out.data() + 0x9C), 0x0A000000u);
+    EXPECT_EQ(riftwii::be32(out.data() + 0x98), 0x00040250u);
+    EXPECT_EQ(riftwii::be32(out.data() + 0x9C), 0x0A000000u);
     EXPECT_TRUE(std::memcmp(out.data() + 0xA0, "HASH\0\0\0\0", 8) == 0);
-    EXPECT_EQ(be32(out.data() + 0xAC), 0x0B000000u);
+    EXPECT_EQ(riftwii::be32(out.data() + 0xAC), 0x0B000000u);
 
     EXPECT_TRUE(!ctgp_check_request(mac, {}, out, error));
 }
@@ -183,10 +177,10 @@ void test_exchange_and_download() {
     // Sent: the request, the download request, the goodbye.
     EXPECT_EQ(server.sent.size(), 4u + 8u + 8u);
     if (server.sent.size() != 4u + 8u + 8u) return;
-    EXPECT_EQ(be32(server.sent.data() + 4), 0u);
-    EXPECT_EQ(be32(server.sent.data() + 8), payload.size());
-    EXPECT_EQ(be32(server.sent.data() + 12), 0u);
-    EXPECT_EQ(be32(server.sent.data() + 16), 0u);
+    EXPECT_EQ(riftwii::be32(server.sent.data() + 4), 0u);
+    EXPECT_EQ(riftwii::be32(server.sent.data() + 8), payload.size());
+    EXPECT_EQ(riftwii::be32(server.sent.data() + 12), 0u);
+    EXPECT_EQ(riftwii::be32(server.sent.data() + 16), 0u);
 }
 
 void test_download_failures() {
@@ -207,6 +201,7 @@ void test_download_failures() {
     full.script.assign(500, 0xAB);
     EXPECT_TRUE(!ctgp_download(full.io(), 500, [](const std::uint8_t*, std::size_t) { return false; },
                                CtgpDownloadProgress(), error));
+    EXPECT_TRUE(!ctgp_download_closed_at_start(error));
 
     // Cancelled from the progress callback.
     ScriptedServer cancel;
@@ -228,11 +223,6 @@ void test_download_failures() {
         ScriptedServer later;  // closes after some bytes
         later.script.assign(10, 0xAB);
         EXPECT_TRUE(!ctgp_download(later.io(), 1000, keep, CtgpDownloadProgress(), error));
-        EXPECT_TRUE(!ctgp_download_closed_at_start(error));
-        ScriptedServer card_full;
-        card_full.script.assign(500, 0xAB);
-        EXPECT_TRUE(!ctgp_download(card_full.io(), 500, [](const std::uint8_t*, std::size_t) { return false; },
-                                   CtgpDownloadProgress(), error));
         EXPECT_TRUE(!ctgp_download_closed_at_start(error));
         ScriptedServer broken;
         CtgpCheckIo io = broken.io();

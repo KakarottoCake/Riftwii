@@ -62,12 +62,7 @@ struct Session {
     // A launch that comes back failed: d2x's IOS reload block (set for
     // every USB/SD game) would send the menu's later IOS reloads, and the
     // next game's, into this cIOS.
-    ~Session() {
-        TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
-        if (keep_reload_block) return;
-        std::string ignored;
-        ClearIosReloadBlock(ignored);
-    }
+    ~Session();
 
     // Saves on the game's page (RiftWii's own folder, not a pack's): the
     // folder, whether the Wii's save is copied in, and whether d2x's NAND

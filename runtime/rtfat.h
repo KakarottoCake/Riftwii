@@ -82,6 +82,10 @@ struct rtfat_volume {
     /* The card's root directory (what ".." names as cluster 0), 0 when
      * unknown; folder creation writes it. */
     uint32_t root_cluster;
+    /* LIST gives the names in order of their characters, not as they lie in
+     * the folder. In netplay the players' folders hold the same files, made
+     * in a different order. */
+    uint32_t sort_names;
 };
 
 /* An open file as the engine tracks it. The directory entry's location is
@@ -120,7 +124,7 @@ struct rtfat_dirent {
 #define RTFAT_OP_DELETE 5   /* name: entries freed, chain released; a folder only when empty (else EACCESS) */
 #define RTFAT_OP_RENAME 6   /* name -> name2 (EEXIST when name2 is another file; nothing done when it
                              * names the file itself: the same name in another case, or its 8.3 alias) */
-#define RTFAT_OP_LIST 7     /* file names into `buffer` as 13-byte slots, up to `length` of them; result = count */
+#define RTFAT_OP_LIST 7     /* up to `length` packed NUL-terminated names in `buffer`; result = count */
 #define RTFAT_OP_COUNT 8    /* result = number of files */
 #define RTFAT_OP_USAGE 9    /* result = number of files; usage_blocks = 16 KiB blocks their sizes take */
 #define RTFAT_OP_MKDIR 10   /* name: a new folder, its "." and ".." written (EEXIST when the name is taken) */
@@ -148,7 +152,6 @@ struct rtfat_op {
     uint32_t io_buffer;
     int32_t io_status;
     uint32_t io_pending;     /* a transfer was requested and not yet reported */
-    uint32_t io_transfers;   /* transfers completed for this operation (diagnostics) */
     /* Parameters. */
     struct rtfat_file* file;
     uint32_t buffer;         /* caller's data buffer (READ/WRITE/LIST) */
@@ -210,6 +213,7 @@ struct rtfat_op {
     uint8_t use_lfn;
     uint8_t need_entries;
     uint8_t new_attr;
+    uint8_t sort_names;          /* the volume's, for the scan */
     uint32_t short_taken[4];     /* ~1..~99 aliases already taken for the base (bit n) */
     uint32_t free_lba;           /* first sector holding need_entries free entries in a row */
     uint32_t free_index;
@@ -263,7 +267,7 @@ void rtfat_begin(struct rtfat_op* op, uint32_t kind);
 int rtfat_step(struct rtfat_volume* vol, struct rtfat_op* op);
 
 /* Helpers exposed for the tests. */
-int rtfat_valid_name(const char* name); /* an ISFS name the engine can store */
+int rtfat_valid_name(const char* name); /* a name the engine can store; it may hold spaces, not at its end */
 /* Whether `name` is an 8.3 name storable without long entries; fills the
  * 11-byte short form and the NT case flags either way (the alias base
  * with "~1" when it is not). */

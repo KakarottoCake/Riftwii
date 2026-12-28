@@ -65,7 +65,7 @@ typedef struct rwp_gc_launch {
     const rwp_fragment* card_fragments;
     uint32_t card_fragment_count;
     uint32_t shared_card;  /* the shared memory card, not the game's own */
-    const char* card_path; /* the emulated card's file (own, shared or named card); NULL: by the ID and shared_card */
+    const char* card_path; /* the emulated card's file (own, shared or named card) */
     uint32_t drive_timing; /* reads take a GameCube drive's time */
     uint32_t progressive;  /* 480p */
     uint32_t line240;      /* 240p: every other line of whole 480-line pictures, progressive (never with 480p) */
@@ -191,6 +191,9 @@ typedef struct rwp_gc_launch {
     /* The UDP port frames are sent to (0: RiftWii's LAN port). Only a test
      * build's switch file changes it, or Join's host :port. */
     uint32_t bba_peer_port;
+    /* Exchange the staged netplay card before the SD handoff. */
+    uint32_t netplay_role, netplay_delay, netplay_jitter;
+    uint32_t (*sync_card)(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options);
     uint32_t bba_mode;       /* RWP_GC_LAN_* */
     uint32_t bba_host_ip;    /* resolved host IPv4 when joining over internet */
     uint32_t bba_local_port; /* bound local UDP port (53780 or 0) */

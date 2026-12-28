@@ -94,9 +94,6 @@ struct CheatFile {
     std::string game_id;
     std::string title;
     std::vector<Cheat> cheats;
-    // The revisions the file has headings for, in the order they come,
-    // whether or not their cheats were read.
-    std::vector<std::uint8_t> revisions;
     // Cheats left out because they are for another revision.
     std::size_t other_revision_cheats = 0;
 };
@@ -118,9 +115,22 @@ bool replace_cheat_code_lines(std::string& text, const std::string& name,
                                const std::vector<std::string>& lines, std::string& error,
                                int revision = kAnyRevision);
 
+// The words of a cheat search: what the player typed, split at spaces.
+std::vector<std::string> cheat_search_words(const std::string& typed);
+
+// Whether every word is somewhere in the cheat's name, ASCII case ignored
+// (other bytes must be the same). No words match every name.
+bool cheat_name_matches(const std::string& name, const std::vector<std::string>& words);
+
+// The characters of the search keyboard that still find a cheat when typed
+// after `typed`: lower case letters, digits, - ' . and the space.
+std::string cheat_search_next(const std::vector<Cheat>& cheats, const std::string& typed);
+
 // The GCT of the cheats named in `enabled` (cheats that need values are
-// skipped). `count` is how many went in.
-std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count);
+// skipped). count is how many went in. If requested, incomplete names
+// the first pick whose block extends past its end. This is advisory only.
+std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count,
+                                    std::string* incomplete = nullptr);
 
 // A fresh download (`fresh`) put together with the file it replaces
 // (`old`), so a download never loses the player's own work: cheats in
@@ -265,9 +275,7 @@ struct KeptOutScan {
 // in `gct`: `scan->jump_out_line` says which.
 // Its note of the list's jumps and its list of the codes found try for their memory
 // first (checkedalloc.hpp): with no room, nothing is returned and `scan->out_of_memory` says so.
-std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
-// The same for the `size` bytes of a list at `gct`, read where they are
+// Reads the `size` bytes of a list at `gct`, read where they are
 // (the list as installed, with no copy to make), returning at most
 // `max_found` codes (`scan->more` says when there were more), so the
 // result's memory doesn't grow with the list. `with_unknown` returns the
@@ -277,6 +285,13 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
 std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr,
                                             std::size_t max_found = SIZE_MAX, bool with_unknown = false);
+
+// Whether a code in the `size` bytes at `gct` writes over the word at `address` (a hook of ours,
+// say), as codes_writing_into tells; also when it couldn't look at the whole
+// list (KeptOutScan). A code that writes through a pointer or runs
+// instructions doesn't count: most lists have some, and they change the
+// game's data, not the start of one of its functions.
+bool codes_write_over(const std::uint8_t* gct, std::size_t size, std::uint32_t address);
 
 // The most codes a code build's run before the game can leave out: the
 // size of wii/launch/boot.cpp's plan (8 bytes a code, in the loader's own

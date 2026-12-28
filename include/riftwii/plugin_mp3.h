@@ -35,8 +35,6 @@ static inline int16_t rwp_mp3_scale_sample(int32_t sample) {
     if (sample >= max_sample - round_bias) return 32767;
     if (sample < min_sample) return -32768;
     sample += round_bias;
-    if (sample >= max_sample) sample = max_sample;
-    else if (sample < min_sample) sample = min_sample;
     return (int16_t)(sample >> (28 + 1 - 16));
 }
 

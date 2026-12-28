@@ -11,6 +11,10 @@ namespace riftwii::wii {
 
 void LogOpen(const char* sd_path, bool append = false);
 void LogClose();
+// No more lines for the card, for good: called right before the game takes the
+// console over, when a line kept for later would only touch heap memory that
+// may already be the game's. The USB Gecko still gets every line.
+void LogCardGone();
 // Opens the last path again, appending: for code that must close the
 // file around an unmount of the card.
 void LogReopen();

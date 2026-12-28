@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/brfnt.hpp"
+#include "riftwii/bnr.hpp"
 #include "riftwii/byteorder.hpp"
 
 #include <algorithm>
@@ -25,24 +26,15 @@ constexpr float kAsFreeType = 32.5f;
 
 bool u8_find_file(const std::uint8_t* data, std::size_t size, const char* want, std::size_t& offset,
                   std::size_t& length) {
-    if (size < 32 || be32(data) != 0x55AA382D) return false;
-    const std::size_t root = be32(data + 4);
-    if (root > size || size - root < 12) return false;
-    const std::size_t count = be32(data + root + 8);
-    if (count == 0 || count > (size - root) / 12) return false;
-    const std::size_t names = root + count * 12;
-    for (std::size_t i = 1; i < count; ++i) {
-        const std::uint8_t* node = data + root + i * 12;
-        if (node[0] != 0) continue;  // a folder
-        const std::size_t name_at = names + (be32(node) & 0xFFFFFF);
-        if (name_at >= size) return false;
-        const char* name = reinterpret_cast<const char*>(data + name_at);
-        const std::size_t room = size - name_at, n = std::strlen(want);
-        if (room <= n || std::memcmp(name, want, n) != 0 || name[n] != 0) continue;
-        const std::size_t at = be32(node + 4), len = be32(node + 8);
-        if (at > size || len > size - at) return false;
-        offset = at;
-        length = len;
+    U8Archive archive;
+    std::string error;
+    if (!U8Archive::parse(data, size, archive, error)) return false;
+    const std::string name = std::string("/") + want;
+    for (const std::string& path : archive.files()) {
+        if (path.size() < name.size() || path.compare(path.size() - name.size(), name.size(), name) != 0) continue;
+        const std::uint8_t* file = nullptr;
+        if (!archive.find(path, file, length)) return false;
+        offset = static_cast<std::size_t>(file - data);
         return true;
     }
     return false;

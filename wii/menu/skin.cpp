@@ -110,6 +110,21 @@ bool Mem2Release(u8* block, std::size_t bytes) {
     return released;
 }
 
+bool PageBlock::Ensure(std::size_t need, Mem2Part part) {
+    if (data && bytes >= need) return true;
+    GiveBack();
+    data = Mem2Alloc(need, part);
+    bytes = data ? need : 0;
+    return data != nullptr;
+}
+
+std::size_t PageBlock::GiveBack() {
+    if (!data || !Mem2Release(data, bytes)) return 0;
+    const std::size_t released = bytes;
+    *this = PageBlock{};
+    return released;
+}
+
 std::size_t Mem2ReusableBytes() {
     return g_menu_heap.reusable_bytes();
 }
@@ -264,17 +279,20 @@ void LoadBackdropLoop() {
          Mebibytes(total));
 }
 
-Tex Upload(const Canvas& c) {
-    Tex t;
-    const std::vector<std::uint8_t> gx = to_gx_rgba8(c);
-    if (gx.empty()) return t;
-    t.data = Mem2Alloc(gx.size(), Mem2Part::MenuPictures);
-    if (!t.data) return t;
-    std::memcpy(t.data, gx.data(), gx.size());
-    DCFlushRange(t.data, gx.size());
-    t.w = c.width();
-    t.h = c.height();
-    return t;
+Tex UploadRgba(const std::vector<std::uint8_t>& pixels, int width, int height) {
+    if (width <= 0 || height <= 0 || pixels.size() != std::uint64_t(width) * height * 4) return {};
+    u8* data = Mem2Alloc(pixels.size(), Mem2Part::MenuPictures);
+    if (!data) return {};
+    if (!to_gx_rgba8(pixels.data(), width, height, data)) {
+        Mem2Release(data, pixels.size());
+        return {};
+    }
+    DCFlushRange(data, pixels.size());
+    return {data, width, height};
+}
+
+Tex Upload(const Canvas& canvas) {
+    return UploadRgba(canvas.pixels(), canvas.width(), canvas.height());
 }
 
 // The clock-dial theme's soyjak (themes/TheTime/soyjak.png, by
@@ -328,14 +346,8 @@ Tex Pick(const ThemeImage& im) {
                                ThemeImageExists("icon_power");
     if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba) ||
         (std::strcmp(im.name, "disc_case") == 0 && LoadDiscCase(im, rgba))) {
-        Tex t;
-        t.data = Mem2Alloc(rgba.size(), Mem2Part::MenuPictures);
-        if (t.data && to_gx_rgba8(rgba.data(), im.w, im.h, t.data)) {
-            DCFlushRange(t.data, rgba.size());
-            t.w = im.w;
-            t.h = im.h;
-            return t;
-        }
+        const Tex picture = UploadRgba(rgba, im.w, im.h);
+        if (picture.data) return picture;
     }
     if (std::strcmp(im.name, "disc_case") == 0) {
         logf("The disc drive's flat case could not be loaded from the theme or the start-up data\n");
@@ -480,9 +492,6 @@ const Slot kSlots[] = {
     {"icon_online", &iconOnline}, {"icon_home", &iconHome}, {"icon_sound", &iconSound}, {"icon_power", &iconPower}, {"icon_exit", &iconExit},
     {"icon_wii", &iconWii}, {"icon_gamecube", &iconGameCube},
     {"background_wide", &backgroundWide}, {"bar_wide", &barWide},
-    {"background_shelf", &backgroundShelf}, {"background_shelf_wide", &backgroundShelfWide},
-    {"background_plain", &backgroundPlain}, {"background_plain_wide", &backgroundPlainWide},
-    {"background_channels", &backgroundChannels}, {"background_channels_wide", &backgroundChannelsWide},
     {"layout_covers", &layoutIcons[0]}, {"layout_covers3d", &layoutIcons[1]},
     {"layout_carousel", &layoutIcons[2]}, {"layout_shelf", &layoutIcons[3]},
     {"layout_channels", &layoutIcons[4]}, {"layout_names", &layoutIcons[5]},
@@ -550,11 +559,6 @@ void Init() {
     g_ready = true;
 }
 
-// A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
-// menu keeps them once loaded: each is read the first time the menu
-// can show it. On a widescreen menu a wall's _wide picture when the theme
-// has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
-// menu's shape (Settings) reads the other set then.
 const Tex& Picture(const std::string& name) {
     static const Tex kNone;
     for (const Slot& s : kSlots) {
@@ -599,17 +603,15 @@ const Tex& DiscCase3d() {
             return picture;
         }
     }
-    picture.data = Mem2Alloc(rgba.size(), Mem2Part::MenuPictures);
-    if (!picture.data || !to_gx_rgba8(rgba.data(), kWidth, kHeight, picture.data)) {
-        picture.data = nullptr;
-        return picture;
-    }
-    DCFlushRange(picture.data, rgba.size());
-    picture.w = kWidth;
-    picture.h = kHeight;
+    picture = UploadRgba(rgba, kWidth, kHeight);
     return picture;
 }
 
+// A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
+// menu keeps them once loaded: each is read the first time the menu
+// can show it. On a widescreen menu a wall's _wide picture when the theme
+// has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
+// menu's shape (Settings) reads the other set then.
 void EnsureBackgrounds() {
     if (g_loop.data) return;  // the loop is drawn on every screen instead
     struct Wall {
@@ -687,8 +689,6 @@ void SetOnHome(bool home) {
     g_onHome = home;
 }
 
-bool Ready() { return g_ready; }
-
 GXColor BannerTint() { return g_banner_tint; }
 
 GXColor HueFor(const std::string& id) {
@@ -726,24 +726,21 @@ void DrawNine(const Tex& t, float x, float y, float w, float h, float corner, in
     }
 }
 
-void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha, float scale) {
-    if (!data || alpha <= 0) return;
-    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
-    GXTexObj tex;
-    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
-                  GX_FALSE);
-    GX_LoadTexObj(&tex, GX_TEXMAP0);
-    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    // Scaled about the centre, as Menu_DrawImg does, in libgui's 2D view
-    // (the identity moved to z = -50, video.cpp).
+// The caller binds the texture and sets up its own colour and mask stages.
+void DrawCentredQuad(float x, float y, float width, float height, int alpha, QuadTransform transform, float value) {
+    // Scale or turn about the centre in libgui's 2D view (video.cpp).
     Mtx view;
     guMtxIdentity(view);
     guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    const f32 hw = w / 2.0f, hh = h / 2.0f;
+    const f32 hw = width / 2.0f, hh = height / 2.0f;
     Mtx m, mv;
-    guMtxIdentity(m);
-    guMtxScaleApply(m, m, scale, scale, 1.0f);
+    if (transform == QuadTransform::Turn) {
+        // Screen y runs down, so a positive angle is clockwise.
+        guMtxRotRad(m, 'z', value);
+    } else {
+        guMtxIdentity(m);
+        guMtxScaleApply(m, m, value, value, 1.0f);
+    }
     guMtxTransApply(m, m, x + hw, y + hh, 0);
     guMtxConcat(view, m, mv);
     GX_LoadPosMtxImm(mv, GX_PNMTX0);
@@ -763,6 +760,18 @@ void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha, float
     GX_TexCoord2f32(0, 1);
     GX_End();
     GX_LoadPosMtxImm(view, GX_PNMTX0);
+}
+
+void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha, float scale) {
+    if (!data || alpha <= 0) return;
+    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
+    GXTexObj tex;
+    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
+                  GX_FALSE);
+    GX_LoadTexObj(&tex, GX_TEXMAP0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    DrawCentredQuad(x, y, w, h, alpha, QuadTransform::Scale, scale);
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
 }
@@ -777,34 +786,7 @@ void DrawRgb5a3Turned(const u8* data, int w, int h, float x, float y, float dw, 
     GX_LoadTexObj(&tex, GX_TEXMAP0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
     GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    // libgui's 2D view (the identity moved to z = -50, video.cpp); the
-    // quad is drawn about its own middle and turned there. The screen's y
-    // runs down, so a positive angle is clockwise.
-    Mtx view;
-    guMtxIdentity(view);
-    guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    const f32 hw = dw / 2.0f, hh = dh / 2.0f;
-    Mtx m, mv;
-    guMtxRotRad(m, 'z', angle);
-    guMtxTransApply(m, m, x + hw, y + hh, 0);
-    guMtxConcat(view, m, mv);
-    GX_LoadPosMtxImm(mv, GX_PNMTX0);
-    const u8 a = static_cast<u8>(alpha > 255 ? 255 : alpha);
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(-hw, -hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(0, 0);
-    GX_Position3f32(hw, -hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(1, 0);
-    GX_Position3f32(hw, hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(1, 1);
-    GX_Position3f32(-hw, hh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, a);
-    GX_TexCoord2f32(0, 1);
-    GX_End();
-    GX_LoadPosMtxImm(view, GX_PNMTX0);
+    DrawCentredQuad(x, y, dw, dh, alpha, QuadTransform::Turn, angle);
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
 }
@@ -816,12 +798,12 @@ void DrawRgb5a3Part(const u8* data, int w, int h, float u0, float u1, float x, f
                      (GXColor){0xFF, 0xFF, 0xFF, a}, opaque);
 }
 
-void DrawRgb5a3Region(const u8* data, int w, int h, float u0, float v0, float u1, float v1, float x, float y, float dw,
-                      float dh, GXColor top, GXColor bottom, bool opaque) {
+static void DrawRgbRegion(const u8* data, int w, int h, u8 format, float u0, float v0, float u1, float v1,
+                          float x, float y, float dw, float dh, GXColor top, GXColor bottom, bool opaque) {
     if (!data || (top.a == 0 && bottom.a == 0)) return;
-    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
+    GxTraceTexture(data, w, h, format);
     GXTexObj tex;
-    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
+    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), format, GX_CLAMP, GX_CLAMP,
                   GX_FALSE);
     GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GX_LoadTexObj(&tex, GX_TEXMAP0);
@@ -852,6 +834,11 @@ void DrawRgb5a3Region(const u8* data, int w, int h, float u0, float v0, float u1
     GX_End();
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+}
+
+void DrawRgb5a3Region(const u8* data, int w, int h, float u0, float v0, float u1, float v1, float x, float y, float dw,
+                      float dh, GXColor top, GXColor bottom, bool opaque) {
+    DrawRgbRegion(data, w, h, GX_TF_RGB5A3, u0, v0, u1, v1, x, y, dw, dh, top, bottom, opaque);
 }
 
 GXColor WithAlpha(GXColor c, int alpha) {
@@ -903,43 +890,6 @@ int Runs(float pos, int size, int band, float lo, float hi, Run* out, int max) {
     return n;
 }
 
-// Texels [u0, u1) x [v0, v1) of a w x h RGB565 texture drawn at (x, y),
-// dw x dh, smoothed (a small frame scaled up stays soft). Each frame sits
-// at its own address in the loop's block, so GX loads the new one without
-// invalidating its texture cache.
-void DrawRgb565Region(const u8* data, int w, int h, float u0, float v0, float u1, float v1, float x, float y,
-                      float dw, float dh) {
-    GxTraceTexture(data, w, h, GX_TF_RGB565);
-    GXTexObj tex;
-    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB565, GX_CLAMP,
-                  GX_CLAMP, GX_FALSE);
-    GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
-    GX_LoadTexObj(&tex, GX_TEXMAP0);
-    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    // libgui's 2D view: the identity moved to z = -50 (video.cpp).
-    Mtx view;
-    guMtxIdentity(view);
-    guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    GX_LoadPosMtxImm(view, GX_PNMTX0);
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(x, y, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u0, v0);
-    GX_Position3f32(x + dw, y, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u1, v0);
-    GX_Position3f32(x + dw, y + dh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u1, v1);
-    GX_Position3f32(x, y + dh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u0, v1);
-    GX_End();
-    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
-}
-
 // Which frame the clock says (not how many were drawn): the same speed at
 // 50 and 60 a second, and after a dropped frame.
 int LoopFrame() {
@@ -961,7 +911,9 @@ void DrawBackdropLoop(float vx, float vy, float vw, float vh) {
     const float ox = vx + (vw - dw) / 2.0f, oy = vy + (vh - dh) / 2.0f;
     const float u0 = (vx - ox) / dw, u1 = (vx + vw - ox) / dw;
     const float v0 = (vy - oy) / dh, v1 = (vy + vh - oy) / dh;
-    DrawRgb565Region(data, g_loop.w, g_loop.h, u0, v0, u1, v1, vx, vy, vw, vh);
+    // Each frame has its own address, so GX needs no texture cache invalidation.
+    constexpr GXColor white = {255, 255, 255, 255};
+    DrawRgbRegion(data, g_loop.w, g_loop.h, GX_TF_RGB565, u0, v0, u1, v1, vx, vy, vw, vh, white, white, false);
 }
 
 }  // namespace

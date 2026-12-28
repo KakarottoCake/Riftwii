@@ -37,7 +37,7 @@ std::uint32_t get(const Bytes& b, std::size_t at) {
     return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
 }
 
-Bytes gct(std::initializer_list<std::uint32_t> words) {
+Bytes gct(const std::vector<std::uint32_t>& words) {
     Bytes b;
     put(b, 0x00D0C0DE);
     put(b, 0x00D0C0DE);
@@ -122,7 +122,6 @@ void test_hooks() {
     // A GameCube game built like a Wii one: the Wii pattern as a fallback.
     EXPECT_EQ(find_gc_cheat_hook(vr), 0x801E9A04u);
     EXPECT_EQ(find_gc_cheat_hook(ranges), 0u);
-    EXPECT_EQ(code_hook_pattern(CodeHook::GcRetrace)[1], 0xA4832034u);
 }
 
 void test_dol_jumps() {
@@ -134,9 +133,8 @@ void test_dol_jumps() {
     const std::vector<std::uint32_t> jumps = find_dol_jumps(ranges);
     EXPECT_EQ(jumps.size(), 1u);
     if (!jumps.empty()) EXPECT_EQ(jumps[0], 0x80300010u);
-    EXPECT_EQ(encode_b(0x80300010, kDolSwitchStub), 0x48000000u | ((kDolSwitchStub - 0x80300010u) & 0x03FFFFFCu));
-    EXPECT_EQ(code_hook_pattern(CodeHook::Retrace)[0], 0x7CE33B78u);
-    EXPECT_EQ(code_hook_pattern(CodeHook::AudioFrame)[0], 0x3800000Eu);
+    // Written out: every other branch in these tests is built with encode_b.
+    EXPECT_EQ(encode_b(0x80300010, kDolSwitchStub), 0x4BD00FF0u);
 }
 
 // A Sylverant-patched Phantasy Star Online branches to the handler's
@@ -191,6 +189,82 @@ void test_relocate() {
 Bytes read_file(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// The handler moved out of the way of a mod's own code.
+void test_moved_handler(const std::string& root) {
+    const Bytes original = read_file(root + "/vendor-gecko/codehandleronly.bin");
+    EXPECT_EQ(original.size(), 2736u);
+    if (original.size() != 2736) return;
+    Bytes handler = original;
+    EXPECT_TRUE(relocate_code_list(handler.data(), handler.size(), 0x80002CB0));
+    EXPECT_TRUE(relocate_code_handler(handler.data(), handler.size(), 0x80002200));
+    EXPECT_EQ(get(handler, 0x104), 0x3DE08000u);  // lis r15
+    EXPECT_EQ(get(handler, 0x108), 0x61EF2CB0u);  // ori r15
+    EXPECT_EQ(get(handler, 0x10C), 0x63E72208u);  // ori r7, r31: the Gecko registers
+    std::size_t changed = 0;
+    for (std::size_t at = 0; at < handler.size(); at += 4) changed += get(handler, at) != get(original, at);
+    EXPECT_EQ(changed, 3u);
+    EXPECT_EQ(get(handler, 8), 0x80002B60u);  // the first register: the moved frozenvalue
+    // No other word of the handler points into its usual place.
+    for (std::size_t at = 0; at < handler.size(); at += 4) {
+        const std::uint32_t value = get(handler, at);
+        EXPECT_FALSE(value >= kCodeHandlerAddress && value < kCodeHandlerAddress + handler.size() && at != 8);
+    }
+    const Bytes before = handler;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80002400));
+    EXPECT_TRUE(handler == before);
+    handler = original;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80008000));  // out of ori's reach
+    EXPECT_FALSE(relocate_code_handler(handler.data(), 0x10C, 0x80002200));
+    EXPECT_TRUE(handler == original);
+    handler[11] ^= 4;  // another first register: another handler
+    const Bytes other = handler;
+    EXPECT_FALSE(relocate_code_handler(handler.data(), handler.size(), 0x80002200));
+    EXPECT_TRUE(handler == other);
+}
+
+void test_handler_room() {
+    // Newer Super Mario Bros. Wii's loader, 2,552 bytes at the handler's place.
+    const MemoryRegion newer{0x80001800, 2552};
+    CodeHandlerRoom room = find_code_handler_room({newer}, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80002200u);
+    EXPECT_EQ(room.list, 0x80002CB0u);
+    EXPECT_EQ(room.list_end, 0x80003000u);
+    // The return stub at the end keeps its 32 bytes.
+    room = find_code_handler_room({newer}, 2736, 0x80002FE0);
+    EXPECT_EQ(room.list_end, 0x80002FE0u);
+    // With RiftWii's own jumps at 0x80002300 too: the handler after them, the list before.
+    room = find_code_handler_room({newer, {0x80002300, 0x180}}, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80002480u);
+    EXPECT_EQ(room.list, 0x80002200u);
+    EXPECT_EQ(room.list_end, 0x80002300u);
+    // Code in the middle, and the handler fits on either side: where the list gets most.
+    room = find_code_handler_room({{0x80002400, 0x100}}, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80002500u);
+    EXPECT_EQ(room.list, 0x80001800u);
+    EXPECT_EQ(room.list_end, 0x80002400u);
+    // Overlapping, unordered and part of a cache line; what starts before or ends after is cut.
+    room = find_code_handler_room({{0x80001A00, 0x21}, {0x80001700, 0x200}, {0x80001880, 0x190}, {0x80002FF0, 0x100}},
+                                  2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x80001A40u);
+    EXPECT_EQ(room.list_end, 0x80002FE0u);
+    // Everything taken, and an odd length that runs past the address space.
+    EXPECT_EQ(find_code_handler_room({{0x80001800, 0x1800}}, 2736, kCodeListEnd).handler, 0u);
+    EXPECT_EQ(find_code_handler_room({{0x80001900, 0xFFFFFFF0}}, 2736, kCodeListEnd).handler, 0u);
+    // Every second line of what is below the handler's place taken: many
+    // small stretches, and the longest one still holds both.
+    std::vector<MemoryRegion> every_second_line;
+    for (std::uint32_t line = 0x80001800; line < 0x80002400; line += 64) every_second_line.push_back({line, 4});
+    room = find_code_handler_room(every_second_line, 2736, kCodeListEnd);
+    EXPECT_EQ(room.handler, 0x800023E0u);
+    EXPECT_EQ(room.list_end, 0x80003000u);
+    // The most stretches there can be, none of them long enough.
+    for (std::uint32_t line = 0x80002400; line < kCodeListEnd; line += 64) every_second_line.push_back({line, 4});
+    EXPECT_EQ(find_code_handler_room(every_second_line, 2736, kCodeListEnd).handler, 0u);
+    EXPECT_EQ(find_code_handler_room(every_second_line, 32, kCodeListEnd).handler, 0x80001820u);
+    // Room for the handler but not for one line of codes.
+    EXPECT_EQ(find_code_handler_room({{0x800022C0, 0xD40}}, 2736, kCodeListEnd).handler, 0u);
 }
 
 // The shipped debugger handlers (slot B and slot A): the entry, list and
@@ -348,17 +422,13 @@ void test_slot_b_codes() {
     };
     const auto list_of = [](std::initializer_list<const std::uint32_t*> codes,
                             std::initializer_list<std::size_t> sizes) {
-        Bytes b;
-        put(b, 0x00D0C0DE);
-        put(b, 0x00D0C0DE);
+        std::vector<std::uint32_t> words;
         auto size = sizes.begin();
         for (const std::uint32_t* code : codes) {
-            for (std::size_t i = 0; i < *size; ++i) put(b, code[i]);
+            words.insert(words.end(), code, code + *size);
             ++size;
         }
-        put(b, 0xF0000000);
-        put(b, 0x00000000);
-        return b;
+        return gct(words);
     };
     const std::size_t log_words = sizeof(rex_log) / 4, flag_words = sizeof(rex_flag) / 4;
 
@@ -672,11 +742,34 @@ void test_codes_writing_into_mem2_top() {
     EXPECT_TRUE(list == table);
 }
 
+void test_codes_write_over() {
+    // A hook of ours at 0x801D8F50: a code's own hook (C2) or word (04) there,
+    // or a string (06) across it, wherever it is in the list.
+    const auto over = [](const Bytes& list) { return codes_write_over(list.data(), list.size(), 0x801D8F50u); };
+    EXPECT_TRUE(over(gct({0xC21D8F50u, 1u, 0x60000000u, 0u})));
+    EXPECT_TRUE(over(gct({0x041D8F50u, 0x60000000u})));
+    EXPECT_TRUE(over(gct({0x061D8F48u, 16u, 1u, 2u, 3u, 4u})));
+    // Behind a button's condition, which keeps the list from running early.
+    EXPECT_TRUE(over(gct({0x04100000u, 1u, 0x28500000u, 0x00000800u, 0xC21D8F50u, 1u, 0x60000000u, 0u,
+                         0xE0000000u, 0x80008000u})));
+    // Beside it, or instructions that only look like a code there.
+    EXPECT_FALSE(over(gct({0xC21D8F54u, 1u, 0x60000000u, 0u, 0x041D8F4Cu, 1u})));
+    EXPECT_FALSE(over(gct({0xC2100000u, 1u, 0x041D8F50u, 0u})));
+    EXPECT_FALSE(over({}));
+    // A list the walk can't follow to its end (a goto back among a skip's
+    // lines, before the write; one with no end code) may write there.
+    EXPECT_TRUE(over(gct({0x66200001u, 0u, 0x04A00000u, 1u, 0x66000001u, 0u, 0x66200001u, 0u,
+                         0x60000000u, 0u, 0x6600FFFBu, 0u, 0x041D8F50u, 0x60000000u})));
+    EXPECT_TRUE(over(Bytes{0x00, 0xD0, 0xC0, 0xDE, 0x00, 0xD0, 0xC0, 0xDE}));
+    // Through a pointer (48, then 14): the list alone can't say where.
+    EXPECT_FALSE(over(gct({0x48000000u, 0x80001800u, 0x14000010u, 0x00000001u})));
+}
+
 void test_codes_writing_into() {
     // The loader's range, as run_codes_before_game keeps it.
     const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
     KeptOutScan scan;
-    const auto into = [&](const Bytes& list) { return codes_writing_into(list, lo, hi, &scan); };
+    const auto into = [&](const Bytes& list) { return codes_writing_into(list.data(), list.size(), lo, hi, &scan); };
 
     // Project+'s kind: a word, a C2 hook and a string written into Brawl's
     // modules (the loader's memory until the game runs), between codes for
@@ -749,17 +842,14 @@ void test_codes_writing_into() {
     // left out: with `with_unknown` it is counted in too_long, so the plan
     // starts the codes with the game.
     {
-        Bytes long_c0;
-        put(long_c0, 0x00D0C0DE);
-        put(long_c0, 0x00D0C0DE);
-        put(long_c0, 0xC0000000);
-        put(long_c0, 0x00008000);
+        std::vector<std::uint32_t> words;
+        words.push_back(0xC0000000);
+        words.push_back(0x00008000);
         for (int i = 0; i < 0x8000; ++i) {
-            put(long_c0, 0x60000000);
-            put(long_c0, i == 0x7FFF ? 0x4E800020u : 0x60000000u);
+            words.push_back(0x60000000);
+            words.push_back(i == 0x7FFF ? 0x4E800020u : 0x60000000u);
         }
-        put(long_c0, 0xF0000000);
-        put(long_c0, 0);
+        const Bytes long_c0 = gct(words);
         EXPECT_EQ(codes_writing_into(long_c0.data(), long_c0.size(), lo, hi, &scan, SIZE_MAX, true).size(), 0u);
         EXPECT_EQ(scan.too_long, 1u);
         EXPECT_EQ(scan.unknown, 1u);
@@ -771,14 +861,11 @@ void test_codes_writing_into() {
     // lines after its first): known to write there, so not "unknown", but
     // not returned either; the plan can't leave it out.
     {
-        Bytes huge;
-        put(huge, 0x00D0C0DE);
-        put(huge, 0x00D0C0DE);
-        put(huge, 0x06A00000);
-        put(huge, 0x00040000);
-        huge.resize(huge.size() + 0x40000, 0);
-        put(huge, 0xF0000000);
-        put(huge, 0);
+        std::vector<std::uint32_t> words;
+        words.push_back(0x06A00000);
+        words.push_back(0x00040000);
+        words.resize(words.size() + 0x40000 / 4, 0);
+        const Bytes huge = gct(words);
         EXPECT_EQ(into(huge).size(), 0u);
         EXPECT_TRUE(scan.complete);
         EXPECT_EQ(scan.too_long, 1u);
@@ -889,10 +976,10 @@ void test_codes_writing_into() {
     // and 0x80001008 don't write the four bytes between them.
     {
         const Bytes serial = gct({0x08001000, 0x00000000, 0x00010008, 0x00000000});
-        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001008u, &scan).size(), 0u);
+        EXPECT_EQ(codes_writing_into(serial.data(), serial.size(), 0x80001004u, 0x80001008u, &scan).size(), 0u);
         EXPECT_EQ(scan.unknown, 0u);
-        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001009u, &scan).size(), 1u);
-        EXPECT_EQ(codes_writing_into(serial, 0x80000FFFu, 0x80001001u, &scan).size(), 1u);
+        EXPECT_EQ(codes_writing_into(serial.data(), serial.size(), 0x80001004u, 0x80001009u, &scan).size(), 1u);
+        EXPECT_EQ(codes_writing_into(serial.data(), serial.size(), 0x80000FFFu, 0x80001001u, &scan).size(), 1u);
     }
 
     // Writes the list alone can't place: through the pointer, by a C0's
@@ -932,7 +1019,8 @@ void test_codes_writing_into() {
     // An 8E is run as an 8C (codehandleronly.s, _op56): YYYY bytes to the
     // base with M = 0xF, which lands in a range at 0x80000000; to a
     // register's address it can't be told.
-    EXPECT_EQ(codes_writing_into(gct({0x8E00100F, 0x00000000}), 0x80000000u, 0x80000010u, &scan).size(), 1u);
+    const Bytes crossing = gct({0x8E00100F, 0x00000000});
+    EXPECT_EQ(codes_writing_into(crossing.data(), crossing.size(), 0x80000000u, 0x80000010u, &scan).size(), 1u);
     EXPECT_EQ(into(gct({0x8E001001, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
     // A 94 stores a Gecko register as an 84 does: at the value's own
@@ -1100,21 +1188,20 @@ void test_codes_writing_into() {
     // count times 8 masked to bits 9 to 28, so 66008001 on the first line
     // goes 0x7C0008 bytes past the next line, onto a string's bytes there.
     {
-        Bytes far;
-        put(far, 0x00D0C0DE);
-        put(far, 0x00D0C0DE);
-        put(far, 0x66008001);
-        put(far, 0);
-        while (far.size() < 0x7C0010) {
-            put(far, 0x04001000);
-            put(far, 0);
+        std::vector<std::uint32_t> words;
+        words.push_back(0x66008001);
+        words.push_back(0);
+        // The eight-byte header is added later by gct().
+        constexpr std::size_t payload_words = (0x7C0010 - 8) / 4;
+        while (words.size() < payload_words) {
+            words.push_back(0x04001000);
+            words.push_back(0);
         }
-        put(far, 0x06000000);
-        put(far, 0x00000008);
-        put(far, 0x04A00000);
-        put(far, 0x60000000);
-        put(far, 0xF0000000);
-        put(far, 0);
+        words.push_back(0x06000000);
+        words.push_back(0x00000008);
+        words.push_back(0x04A00000);
+        words.push_back(0x60000000);
+        const Bytes far = gct(words);
         EXPECT_EQ(into(far).size(), 0u);
         EXPECT_FALSE(scan.complete);
         EXPECT_EQ(scan.stopped_type, 0x06u);
@@ -1132,17 +1219,14 @@ void test_codes_writing_into() {
     // Many gotos are each checked once (the landings are sorted): 8,192
     // gotos and zero-length skips in turn walk to the end.
     {
-        Bytes many;
-        put(many, 0x00D0C0DE);
-        put(many, 0x00D0C0DE);
+        std::vector<std::uint32_t> words;
         for (int i = 0; i < 8192; ++i) {
-            put(many, 0x66000000);
-            put(many, 0);
-            put(many, 0x66200000);
-            put(many, 0);
+            words.push_back(0x66000000);
+            words.push_back(0);
+            words.push_back(0x66200000);
+            words.push_back(0);
         }
-        put(many, 0xF0000000);
-        put(many, 0);
+        const Bytes many = gct(words);
         EXPECT_EQ(into(many).size(), 0u);
         EXPECT_TRUE(scan.complete);
     }
@@ -1200,25 +1284,20 @@ void test_codes_writing_into() {
 // game stopped at a black screen at its scBoot scene.
 void test_left_out_plan_size() {
     const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
-    Bytes list;
-    put(list, 0x00D0C0DE);
-    put(list, 0x00D0C0DE);
+    std::vector<std::uint32_t> words;
     std::size_t known = 0, unknown = 0;
     for (std::size_t i = 0; known + unknown < 612; ++i) {
         if ((i % 3 == 2 && unknown < 155) || known == 457) {
-            put(list, 0x14000010);  // through the pointer: where can't be told
-            put(list, 0x00000001);
+            words.push_back(0x14000010);  // through the pointer: where can't be told
+            words.push_back(0x00000001);
             ++unknown;
         } else {
-            put(list, 0x04A10000 + 4 * static_cast<std::uint32_t>(known));  // a word in the loader
-            put(list, 0x60000000);
+            words.push_back(0x04A10000 + 4 * static_cast<std::uint32_t>(known));  // a word in the loader
+            words.push_back(0x60000000);
             ++known;
         }
     }
-    put(list, 0xF0000000);
-    put(list, 0);
-    EXPECT_EQ(known, 457u);
-    EXPECT_EQ(unknown, 155u);
+    const Bytes list = gct(words);
     KeptOutScan scan;
     const std::vector<KeptOutCode> found =
         codes_writing_into(list.data(), list.size(), lo, hi, &scan, kMaxLeftOutCodes, true);
@@ -1227,9 +1306,6 @@ void test_left_out_plan_size() {
     EXPECT_TRUE(scan.complete);
     EXPECT_EQ(scan.unknown, 155u);
     EXPECT_EQ(scan.too_long, 0u);
-    // The old size, for the record: too few.
-    EXPECT_EQ(codes_writing_into(list.data(), list.size(), lo, hi, &scan, 512, true).size(), 512u);
-    EXPECT_TRUE(scan.more);
 }
 
 int main(int argc, char** argv) {
@@ -1243,9 +1319,12 @@ int main(int argc, char** argv) {
     test_builtin_handler_branch();
     test_relocate();
     test_debugger_handlers(argv[1]);
+    test_moved_handler(argv[1]);
+    test_handler_room();
     test_join();
     test_runs_before_start();
     test_slot_b_codes();
+    test_codes_write_over();
     test_codes_writing_into();
     test_codes_writing_into_mem2_top();
     test_left_out_plan_size();

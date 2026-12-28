@@ -9,8 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "riftwii/launch.hpp"
-
 namespace riftwii {
 
 // Bringing the saves from Dolphin's GC folder into a GameCube memory card
@@ -110,9 +108,6 @@ constexpr std::size_t kGcNintendontMaxCards = 32;            // card files looke
 constexpr std::uint64_t kGcNintendontMinBytes = 512u << 10;  // the smallest card (59 blocks, 0.5 MB)
 // The largest is kGcDolphinMaxRawBytes (16 MB, 2043 blocks).
 
-// Where the cards are, in the order they are listed.
-constexpr const char* kGcNintendontFolders[] = {"sd:/saves", "usb:/saves"};
-
 // One entry of a folder, as a lister reports it.
 struct GcFolderEntry {
     std::string name;
@@ -138,9 +133,6 @@ struct GcNintendontCard {
     std::uint64_t bytes = 0;
 };
 
-// Prefer this game's slot A card, then its region's shared slot A card.
-// Uses the same scan and name rules as the save importer.
-std::string gc_nintendont_card_for_game(const std::vector<GcNintendontCard>& cards, const std::string& game_id);
 std::string gc_dolphin_card_for_game(const GcDolphinFiles& files);
 // Candidate names in preference order, also used for direct filesystem lookups.
 std::vector<std::string> gc_nintendont_card_names(const std::string& game_id);
@@ -186,15 +178,6 @@ struct GcNintendontSave {
 // be read as a memory card. The image is only read.
 bool gc_nintendont_list(std::size_t card_index, const std::uint8_t* card, std::size_t card_bytes,
                         std::vector<GcNintendontSave>& out, std::string& error);
-
-// The RiftWii card file a save goes to, by the six-character ID of its
-// own directory entry, never by the name of the Nintendont file (a
-// "GMSE.raw" can hold a second maker's game, and ninmem.raw holds many):
-// the card that game uses, by its own choices (`game`, from its choices
-// file) and Settings' card (`settings_card`): sd:/riftwii/gc/cards/<ID>.raw,
-// shared.raw / shared-jp.raw, or its named card (riftwii/launch.hpp's
-// gc_card_file_of).
-std::string gc_nintendont_route(const GcNintendontSave& save, const GameSettings& game, const std::string& settings_card);
 
 // A new, empty RiftWii card for a save's game, formatted like the card the
 // save came from (the first 0x200 bytes of `source` give its flash ID) in

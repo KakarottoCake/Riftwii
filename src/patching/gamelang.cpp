@@ -15,13 +15,6 @@ constexpr std::uint32_t kPattern[3] = {0x7C600775, 0x40820010, 0x38000000};
 constexpr std::uint32_t kLoad = 0x88610008;  // lbz r3,8(r1)
 constexpr std::size_t kSearchWords = 64;     // the function is short
 
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
-
 }  // namespace
 
 const char* game_language_name(int code) {
@@ -79,7 +72,7 @@ unsigned patch_game_language(std::uint8_t* bytes, std::size_t size, int code) {
         }
         for (std::size_t w = 3; w < kSearchWords && at + w * 4 + 4 <= size; ++w) {
             if (be32(bytes + at + w * 4) == kLoad) {
-                put32(bytes + at + w * 4, 0x38600000u | static_cast<std::uint32_t>(code));  // li r3,code
+                put_be32(bytes + at + w * 4, 0x38600000u | static_cast<std::uint32_t>(code));  // li r3,code
                 ++patched;
                 break;
             }

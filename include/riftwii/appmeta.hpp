@@ -11,17 +11,12 @@ struct AppMeta {
     std::string name;
     std::string coder;
     std::string version;
-    std::string release_date;
-    std::string description;
     std::vector<std::string> arguments;
-    bool valid = false;
 };
 
 bool parse_app_meta(const std::string& text, AppMeta& out);
 
 std::string app_display_name(const AppMeta& meta, const std::string& folder);
-
-std::string app_release_date(const std::string& raw);
 
 // Safe PNG stems, metadata name first and folder basename second. Invalid
 // FAT characters are removed; empty names and dot-only names are omitted.

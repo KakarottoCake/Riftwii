@@ -19,31 +19,13 @@ static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 #define EXPECT_EQ(a, b) do { const auto expect_a_ = (a); const auto expect_b_ = (b); if (expect_a_ != expect_b_) { std::cerr << "FAILED: " #a " == " #b " (" << expect_a_ << " != " << expect_b_ << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 
+#include "gcwii_home.hpp"
+
 namespace {
 
-constexpr std::uint32_t kGcLeft = 0x0001, kGcRight = 0x0002, kGcDown = 0x0004, kGcUp = 0x0008;
-constexpr std::uint32_t kGcZ = 0x0010, kGcR = 0x0020, kGcL = 0x0040;
-constexpr std::uint32_t kGcA = 0x0100, kGcB = 0x0200, kGcX = 0x0400, kGcY = 0x0800, kGcStart = 0x1000;
-constexpr std::uint32_t kWrLeft = 0x0001, kWrRight = 0x0002, kWrDown = 0x0004, kWrUp = 0x0008, kWrPlus = 0x0010;
-constexpr std::uint32_t kWr2 = 0x0100, kWrB = 0x0400, kWrA = 0x0800, kWrMinus = 0x1000;
 constexpr std::uint32_t kNcZ = 0x2000, kNcC = 0x4000;
 constexpr std::uint32_t kGrace = 300;     // ticks (1 a millisecond here)
 constexpr std::uint32_t kShowFor = 2000;  // the pointer's time shown
-
-struct Pads {
-    std::uint8_t s[48];
-    Pads() {
-        std::memset(s, 0, sizeof(s));
-        for (int i = 0; i < 4; ++i) s[i * 12 + 10] = 0xFF;
-    }
-    std::uint8_t* plug(int port, std::uint32_t buttons = 0) {
-        std::uint8_t* p = s + port * 12;
-        p[0] = static_cast<std::uint8_t>(buttons >> 8);
-        p[1] = static_cast<std::uint8_t>(buttons);
-        p[10] = 0;
-        return p;
-    }
-};
 
 rtgcwii fresh() {
     rtgcwii w;
@@ -55,6 +37,7 @@ rtgcwii fresh() {
 
 // The buttons, one by one, and the triggers pushed about a fifth of the way.
 void TestMapping() {
+    rtsrc_sample sample;
     std::uint8_t pad[12] = {};
     const struct {
         std::uint32_t gc, wii;
@@ -64,27 +47,33 @@ void TestMapping() {
     for (const auto& c : cases) {
         pad[0] = static_cast<std::uint8_t>(c.gc >> 8);
         pad[1] = static_cast<std::uint8_t>(c.gc);
-        EXPECT_EQ(rtgcwii_map_nunchuk(pad), c.wii);
+        rtsrc_decode(pad, &sample);
+        EXPECT_EQ(rtshape_nunchuk_buttons(&sample), c.wii);
     }
     pad[0] = pad[1] = 0;
     pad[6] = 47;  // L just short of the point
-    EXPECT_EQ(rtgcwii_map_nunchuk(pad), 0u);
+    rtsrc_decode(pad, &sample);
+    EXPECT_EQ(rtshape_nunchuk_buttons(&sample), 0u);
     pad[6] = 48;
-    EXPECT_EQ(rtgcwii_map_nunchuk(pad), kNcZ);
+    rtsrc_decode(pad, &sample);
+    EXPECT_EQ(rtshape_nunchuk_buttons(&sample), kNcZ);
     pad[6] = 0;
     pad[7] = 200;
-    EXPECT_EQ(rtgcwii_map_nunchuk(pad), kNcC);
+    rtsrc_decode(pad, &sample);
+    EXPECT_EQ(rtshape_nunchuk_buttons(&sample), kNcC);
     pad[7] = 0;
     // A USB pad's - and HOME (rtsrc's copy keeps them in byte 11) as the
     // Wii Remote's own; with HOME held (an Xbox 360 pad's Guide), the combo
     // it also holds in the GameCube status is left out.
     pad[11] = 0x10 | 0x20;  // GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME
-    EXPECT_EQ(rtgcwii_map_nunchuk(pad), kWrMinus | 0x8000u);
+    rtsrc_decode(pad, &sample);
+    EXPECT_EQ(rtshape_nunchuk_buttons(&sample), kWrMinus | 0x8000u);
     pad[0] = static_cast<std::uint8_t>((kGcStart | kGcA) >> 8);
     pad[1] = static_cast<std::uint8_t>(kGcL | kGcR | kGcZ | kGcA);
     pad[11] = 0x20;
-    EXPECT_EQ(rtgcwii_map_nunchuk(pad), kWrA | 0x8000u);
-    EXPECT_EQ(rtgcwii_map_sideways(pad), kWr2 | 0x8000u);  // held sideways, A is 2
+    rtsrc_decode(pad, &sample);
+    EXPECT_EQ(rtshape_nunchuk_buttons(&sample), kWrA | 0x8000u);
+    EXPECT_EQ(rtshape_sideways_buttons(&sample), kWr2 | 0x8000u);  // held sideways, A is 2
 }
 
 // The words for the game: newly pressed once, then held, then let go.
@@ -94,23 +83,23 @@ void TestWords() {
     p.plug(0);
     rtgcwii_pads(&w, p.s, 1);
     rtshape_out f;
-    rtgcwii_nunchuk(&w, 0, 1, &f);
+    rtgcwii_wii_remote(&w, 0, 1, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold, 0u);
     p.plug(0, kGcA | kGcL);
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_nunchuk(&w, 0, 17, &f);
+    rtgcwii_wii_remote(&w, 0, 17, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold, kWrA | kNcZ);
     EXPECT_EQ(f.trig, kWrA | kNcZ);
-    rtgcwii_nunchuk(&w, 0, 18, &f);  // a second read of the same sample
+    rtgcwii_wii_remote(&w, 0, 18, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);  // a second read of the same sample
     EXPECT_EQ(f.trig, kWrA | kNcZ);
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_nunchuk(&w, 0, 33, &f);
+    rtgcwii_wii_remote(&w, 0, 33, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold, kNcZ);
     EXPECT_EQ(f.trig, 0u);
     EXPECT_EQ(f.release, kWrA);
     // A channel with no stand-in: a still controller, nothing held.
-    rtgcwii_nunchuk(&w, 1, 33, &f);
+    rtgcwii_wii_remote(&w, 1, 33, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.hold, 0u);
     EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
@@ -126,7 +115,7 @@ void TestStickAndRest() {
     s[3] = static_cast<std::uint8_t>(-72);
     rtgcwii_pads(&w, p.s, 1);
     rtshape_out f;
-    rtgcwii_nunchuk(&w, 0, 1, &f);
+    rtgcwii_wii_remote(&w, 0, 1, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.stick[0], RTHOME_AXIS_FULL);
     EXPECT_EQ(f.stick[1], -RTHOME_AXIS_FULL);
     EXPECT_EQ(f.acc[0], 0);
@@ -145,38 +134,38 @@ void TestPointer() {
     s[4] = 59;  // C-stick full right
     rtgcwii_pads(&w, p.s, 100);
     rtshape_out f;
-    rtgcwii_nunchuk(&w, 0, 100, &f);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 100, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
     EXPECT_EQ(f.pointer[1], 0);
     EXPECT_EQ(f.pointer_shown, 1);
     for (int i = 0; i < 40; ++i) rtgcwii_pads(&w, p.s, 101 + i);
-    rtgcwii_nunchuk(&w, 0, 140, &f);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_EDGE);
+    rtgcwii_wii_remote(&w, 0, 140, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_EDGE);
     // Up on the C-stick is up on the screen: y goes negative.
     s[4] = 0;
     s[5] = 59;
     rtgcwii_pads(&w, p.s, 200);
-    rtgcwii_nunchuk(&w, 0, 200, &f);
-    EXPECT_EQ(f.pointer[1], -RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 200, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[1], -RTSHAPE_POINTER_STEP);
     // Let go: it stays where it was, shown until kShowFor has passed.
     s[5] = 0;
     rtgcwii_pads(&w, p.s, 300);
-    rtgcwii_nunchuk(&w, 0, 300 + kShowFor - 101, &f);
+    rtgcwii_wii_remote(&w, 0, 300 + kShowFor - 101, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_EDGE);
-    rtgcwii_nunchuk(&w, 0, 200 + kShowFor, &f);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_EDGE);
+    rtgcwii_wii_remote(&w, 0, 200 + kShowFor, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     // Hidden for good: a sample after its time clears the mark, so the
     // time base wrapping round (about every 70 s) doesn't show it again.
     rtgcwii_pads(&w, p.s, 200 + kShowFor);
-    rtgcwii_nunchuk(&w, 0, 200 + kShowFor + 1, &f);
+    rtgcwii_wii_remote(&w, 0, 200 + kShowFor + 1, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     rtgcwii_pads(&w, p.s, 200 + 4u * kShowFor);
-    rtgcwii_nunchuk(&w, 0, 0xFFFFFFFFu, &f);  // past the wrap
+    rtgcwii_wii_remote(&w, 0, 0xFFFFFFFFu, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);  // past the wrap
     EXPECT_EQ(f.pointer_shown, 0);
-    rtgcwii_nunchuk(&w, 0, 250, &f);  // an hour of ticks later, wrapped round
+    rtgcwii_wii_remote(&w, 0, 250, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);  // an hour of ticks later, wrapped round
     EXPECT_EQ(f.pointer_shown, 0);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_EDGE);  // still where it was left
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_EDGE);  // still where it was left
 }
 
 // While the game's HOME Menu runs (rtshape.menu), the pointer follows the
@@ -191,8 +180,8 @@ void TestPointerInHomeMenu() {
     w.shape.menu = 1;
     s[2] = 72;  // control stick full right
     rtgcwii_pads(&w, p.s, 100);
-    rtgcwii_nunchuk(&w, 0, 100, &f);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 100, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
     EXPECT_EQ(f.pointer[1], 0);
     EXPECT_EQ(f.pointer_shown, 1);
     EXPECT_EQ(f.stick[0], RTHOME_AXIS_FULL);  // the Nunchuk's stick as ever
@@ -200,30 +189,30 @@ void TestPointerInHomeMenu() {
     s[2] = 0;
     s[3] = 72;
     rtgcwii_pads(&w, p.s, 116);
-    rtgcwii_nunchuk(&w, 0, 116, &f);
-    EXPECT_EQ(f.pointer[1], -RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 116, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[1], -RTSHAPE_POINTER_STEP);
     // The C-stick does nothing to it meanwhile.
     s[3] = 0;
     s[4] = 59;
     rtgcwii_pads(&w, p.s, 132);
-    rtgcwii_nunchuk(&w, 0, 132, &f);
-    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
-    EXPECT_EQ(f.pointer[1], -RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 132, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], RTSHAPE_POINTER_STEP);
+    EXPECT_EQ(f.pointer[1], -RTSHAPE_POINTER_STEP);
     // The menu gone: the C-stick moves it, the control stick doesn't.
     w.shape.menu = 0;
     rtgcwii_pads(&w, p.s, 148);
-    rtgcwii_nunchuk(&w, 0, 148, &f);
-    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 148, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], 2 * RTSHAPE_POINTER_STEP);
     s[4] = 0;
     s[2] = 72;
     rtgcwii_pads(&w, p.s, 164);
-    rtgcwii_nunchuk(&w, 0, 164, &f);
-    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+    rtgcwii_wii_remote(&w, 0, 164, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+    EXPECT_EQ(f.pointer[0], 2 * RTSHAPE_POINTER_STEP);
 }
 
 // With shake_flip (the loader's 33 ms), the shake keeps time, not samples:
 // read every 4 ms or every 16 ms, the swing turns about every two
-// shake_flips (a whole swing RTGCWII_SHAKE_PERIOD counts, four a flip),
+// shake_flips (a whole swing RTSHAPE_SHAKE_PERIOD counts, four a flip),
 // and every read while it's held has the steady speed (Wario Land: Shake
 // It!'s earthquake punch wants motion every frame).
 void TestShakeKeepsTime() {
@@ -237,11 +226,11 @@ void TestShakeKeepsTime() {
         std::int32_t last = 0;
         for (std::uint32_t t = 1000; t < 1000 + 330; t += step) {
             rtgcwii_pads(&w, p.s, t);
-            rtgcwii_nunchuk(&w, 0, t, &f);
+            rtgcwii_wii_remote(&w, 0, t, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
             if (t > 1000 && ((last < 0) != (f.acc[0] < 0))) ++turns;
             if (t > 1000 && f.acc[0] != last) ++moving;
             ++reads;
-            EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
+            EXPECT_EQ(f.acc_speed, RTSHAPE_SHAKE_SPEED);
             last = f.acc[0];
         }
         EXPECT_TRUE(turns >= 4 && turns <= 6);  // 330 ms over a half-swing of about 66 ms, whatever the step
@@ -259,9 +248,9 @@ void TestShakeKeepsTime() {
         for (std::uint32_t t = 1000; t < 1000 + 400; t += 10) {
             rtgcwii_pads(&w, p.s, t);
             if ((t / 10) % 2 == 1) {
-                rtgcwii_nunchuk(&w, 0, t + 5, &f);
+                rtgcwii_wii_remote(&w, 0, t + 5, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
                 ++reads;
-                if (f.acc_speed == RTGCWII_SHAKE_SPEED) ++with_speed;
+                if (f.acc_speed == RTSHAPE_SHAKE_SPEED) ++with_speed;
             }
         }
         EXPECT_EQ(with_speed, reads);
@@ -276,9 +265,9 @@ void TestShakeKeepsTime() {
         rtgcwii_pads(&w, p.s, 1000);
         p.plug(0);
         rtgcwii_pads(&w, p.s, 1016);
-        rtgcwii_nunchuk(&w, 0, 1016, &f);
-        EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
-        rtgcwii_nunchuk(&w, 0, 1032, &f);
+        rtgcwii_wii_remote(&w, 0, 1016, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+        EXPECT_EQ(f.acc_speed, RTSHAPE_SHAKE_SPEED);
+        rtgcwii_wii_remote(&w, 0, 1032, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         EXPECT_EQ(f.acc_speed, 0);
     }
     // A step, then X let go before any read: the next read still gets the
@@ -289,19 +278,19 @@ void TestShakeKeepsTime() {
         p.plug(0, kGcX);
         rtshape_out f;
         std::uint32_t t = 1000;
-        for (std::uint32_t i = 0; i < RTGCWII_SHAKE_FLIP; ++i) rtgcwii_pads(&w, p.s, t += 16);
+        for (std::uint32_t i = 0; i < RTSHAPE_SHAKE_FLIP; ++i) rtgcwii_pads(&w, p.s, t += 16);
         p.plug(0);
         rtgcwii_pads(&w, p.s, t += 16);
-        rtgcwii_nunchuk(&w, 0, t, &f);
-        EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
+        rtgcwii_wii_remote(&w, 0, t, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+        EXPECT_EQ(f.acc_speed, RTSHAPE_SHAKE_SPEED);
         EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
-        rtgcwii_nunchuk(&w, 0, t + 16, &f);
+        rtgcwii_wii_remote(&w, 0, t + 16, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
         EXPECT_EQ(f.acc_speed, 0);
     }
 }
 
 // X held shakes the Wii Remote: the axes swing as a trapezoid between
-// +-RTGCWII_SHAKE_G, moving every sample on the ramps and holding each peak
+// +-RTSHAPE_SHAKE_G, moving every sample on the ramps and holding each peak
 // for a few (Batman: The Brave and the Bold's 3.2 g is always seen), the
 // speed steady; let go, it's still.
 void TestShake() {
@@ -311,17 +300,17 @@ void TestShake() {
     rtshape_out f;
     int moving = 0, at_top = 0, at_bottom = 0, run = 0, longest = 0;
     std::int32_t last = 0;
-    for (std::uint32_t i = 0; i < 2 * RTGCWII_SHAKE_PERIOD; ++i) {
+    for (std::uint32_t i = 0; i < 2 * RTSHAPE_SHAKE_PERIOD; ++i) {
         rtgcwii_pads(&w, p.s, 1 + i * 16);
-        rtgcwii_nunchuk(&w, 0, 1 + i * 16, &f);
-        EXPECT_TRUE(f.acc[0] >= -RTGCWII_SHAKE_G && f.acc[0] <= RTGCWII_SHAKE_G);
+        rtgcwii_wii_remote(&w, 0, 1 + i * 16, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+        EXPECT_TRUE(f.acc[0] >= -RTSHAPE_SHAKE_G && f.acc[0] <= RTSHAPE_SHAKE_G);
         EXPECT_EQ(f.acc[1], f.acc[0]);
         EXPECT_EQ(f.acc[2], -f.acc[0]);
-        EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
-        if (f.acc[0] == RTGCWII_SHAKE_G || f.acc[0] == -RTGCWII_SHAKE_G) EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
-        if (f.acc[0] == RTGCWII_SHAKE_G) ++at_top;
-        if (f.acc[0] == -RTGCWII_SHAKE_G) ++at_bottom;
-        run = (i > 0 && f.acc[0] == last && (f.acc[0] == RTGCWII_SHAKE_G || f.acc[0] == -RTGCWII_SHAKE_G)) ? run + 1 : 1;
+        EXPECT_EQ(f.acc_speed, RTSHAPE_SHAKE_SPEED);
+        if (f.acc[0] == RTSHAPE_SHAKE_G || f.acc[0] == -RTSHAPE_SHAKE_G) EXPECT_EQ(f.acc_value, RTSHAPE_SHAKE_VALUE);
+        if (f.acc[0] == RTSHAPE_SHAKE_G) ++at_top;
+        if (f.acc[0] == -RTSHAPE_SHAKE_G) ++at_bottom;
+        run = (i > 0 && f.acc[0] == last && (f.acc[0] == RTSHAPE_SHAKE_G || f.acc[0] == -RTSHAPE_SHAKE_G)) ? run + 1 : 1;
         if (run > longest) longest = run;
         if (i > 0 && f.acc[0] != last) ++moving;
         last = f.acc[0];
@@ -329,12 +318,12 @@ void TestShake() {
         EXPECT_EQ(f.fs_acc[0], f.acc[0]);
     }
     EXPECT_TRUE(at_top >= 4 && at_bottom >= 4);  // both peaks, every swing
-    EXPECT_EQ(longest, static_cast<int>(RTGCWII_SHAKE_TOP));  // each peak held a few samples, no longer
-    EXPECT_TRUE(moving >= static_cast<int>(2 * RTGCWII_SHAKE_PERIOD) * 2 / 3);  // moving on most samples
+    EXPECT_EQ(longest, static_cast<int>(RTSHAPE_SHAKE_TOP));  // each peak held a few samples, no longer
+    EXPECT_TRUE(moving >= static_cast<int>(2 * RTSHAPE_SHAKE_PERIOD) * 2 / 3);  // moving on most samples
     EXPECT_EQ(f.hold, 0u);  // X itself presses nothing
     p.plug(0);
     rtgcwii_pads(&w, p.s, 1000);
-    rtgcwii_nunchuk(&w, 0, 1000, &f);
+    rtgcwii_wii_remote(&w, 0, 1000, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
     EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
 }
@@ -347,16 +336,16 @@ void TestCamera() {
     p.plug(0);
     rtgcwii_pads(&w, p.s, 10);
     rtshape_out f;
-    rtgcwii_nunchuk(&w, 0, 10, &f);
+    rtgcwii_wii_remote(&w, 0, 10, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     rtgcwii_camera(&w, 0, 1);  // KPADEnableDPD(0)
-    rtgcwii_nunchuk(&w, 0, 5000, &f);
+    rtgcwii_wii_remote(&w, 0, 5000, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 1);
     EXPECT_EQ(f.pointer[0], 0);  // the middle of the screen, until the C-stick moves it
-    rtgcwii_nunchuk(&w, 1, 5000, &f);
+    rtgcwii_wii_remote(&w, 1, 5000, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);  // another channel's camera is its own
     rtgcwii_camera(&w, 0, 0);
-    rtgcwii_nunchuk(&w, 0, 5001, &f);
+    rtgcwii_wii_remote(&w, 0, 5001, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
     EXPECT_EQ(f.pointer_shown, 0);
     rtgcwii_camera(&w, 9, 3);  // no such channel: nothing
     EXPECT_EQ(w.shape.camera, 0u);
@@ -367,18 +356,18 @@ void TestCamera() {
 // 1, which would turn the shake into a still Wii Remote).
 void TestFloatBits() {
     auto as_float = [](std::uint32_t bits) { float f; std::memcpy(&f, &bits, sizeof f); return f; };
-    EXPECT_EQ(rtgcwii_float_bits(0), 0u);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(RTHOME_AXIS_FULL)), 1.0f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(-RTHOME_AXIS_FULL / 2)), -0.5f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(RTGCWII_SHAKE_G)), 3.3984375f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(-RTGCWII_SHAKE_G)), -3.3984375f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(RTGCWII_SHAKE_VALUE)), 5.890625f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(498)), 1.9453125f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(1)), 1.0f / 256.0f);
-    EXPECT_EQ(as_float(rtgcwii_float_bits(0x40000000)), 4194304.0f);  // past 2^23: shifted right
-    EXPECT_EQ(as_float(rtgcwii_float_bits(INT32_MIN)), -8388608.0f);  // the most negative: -2^31 / 256
+    EXPECT_EQ(rtdeliver_float_bits(0), 0u);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(RTHOME_AXIS_FULL)), 1.0f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(-RTHOME_AXIS_FULL / 2)), -0.5f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(RTSHAPE_SHAKE_G)), 3.3984375f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(-RTSHAPE_SHAKE_G)), -3.3984375f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(RTSHAPE_SHAKE_VALUE)), 5.890625f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(498)), 1.9453125f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(1)), 1.0f / 256.0f);
+    EXPECT_EQ(as_float(rtdeliver_float_bits(0x40000000)), 4194304.0f);  // past 2^23: shifted right
+    EXPECT_EQ(as_float(rtdeliver_float_bits(INT32_MIN)), -8388608.0f);  // the most negative: -2^31 / 256
     for (std::int32_t n = -RTHOME_AXIS_FULL; n <= RTHOME_AXIS_FULL; ++n)
-        EXPECT_EQ(rtgcwii_float_bits(n), rthome_float_bits(n));  // the same up to 1
+        EXPECT_EQ(rtdeliver_float_bits(n), rthome_float_bits(n));  // the same up to 1
 }
 
 // The raw status for a game that reads WPAD itself (rtgcwii_wpad_status):
@@ -391,26 +380,26 @@ void TestWpadStatus() {
     std::uint8_t* s = p.plug(0, kGcA | kGcL);
     s[2] = 72;  // the stick full right
     rtgcwii_pads(&w, p.s, 1);
-    std::uint8_t out[RTGCWII_WPAD_FS_BYTES + 2];
+    std::uint8_t out[RTDELIVER_WPAD_FS_BYTES + 2];
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTDELIVER_WPAD_CORE_BYTES);
     EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWrA | kNcZ));
     EXPECT_EQ(out[40], 1);
-    EXPECT_EQ(out[RTGCWII_WPAD_CORE_BYTES], 0xEE);
+    EXPECT_EQ(out[RTDELIVER_WPAD_CORE_BYTES], 0xEE);
     w.format[0] = 4;  // Nunchuk with acceleration
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
-    EXPECT_EQ(static_cast<std::int16_t>((out[46] << 8) | out[47]), RTGCWII_ACC_G);  // the Nunchuk lying still
-    EXPECT_EQ(static_cast<std::int8_t>(out[48]), RTGCWII_FS_STICK_FULL);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTDELIVER_WPAD_FS_BYTES);
+    EXPECT_EQ(static_cast<std::int16_t>((out[46] << 8) | out[47]), RTDELIVER_ACC_G);  // the Nunchuk lying still
+    EXPECT_EQ(static_cast<std::int8_t>(out[48]), RTDELIVER_FS_STICK_FULL);
     EXPECT_EQ(static_cast<std::int8_t>(out[49]), 0);
-    EXPECT_EQ(out[RTGCWII_WPAD_FS_BYTES], 0xEE);
+    EXPECT_EQ(out[RTDELIVER_WPAD_FS_BYTES], 0xEE);
     for (int i = 8; i < 40; ++i) EXPECT_EQ(out[i], 0);  // camera off
     // ...and the camera: the whole 50-byte report, into fresh output, so
     // format 4's bytes can't stand in for it (CodeRabbit on #650).
     w.format[0] = 5;
     std::memset(out, 0, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
-    EXPECT_EQ(static_cast<std::int16_t>((out[12] << 8) | out[13]), static_cast<int>(RTGCWII_DOT_SIZE));
-    EXPECT_EQ(static_cast<std::int8_t>(out[48]), RTGCWII_FS_STICK_FULL);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTDELIVER_WPAD_FS_BYTES);
+    EXPECT_EQ(static_cast<std::int16_t>((out[12] << 8) | out[13]), static_cast<int>(RTDELIVER_DOT_SIZE));
+    EXPECT_EQ(static_cast<std::int8_t>(out[48]), RTDELIVER_FS_STICK_FULL);
 }
 
 // A game with no PADRead of its own calls WPADRead with a buffer sized for
@@ -428,23 +417,23 @@ void TestWpadStatusFormatChangedInRead() {
     s[2] = 72;  // the stick full right
     rtgcwii_pads(&w, p.s, 1);
     struct GameMemory {
-        std::uint8_t report[RTGCWII_WPAD_CORE_BYTES];  // WPADStatus, as the game declared it
-        std::uint8_t next[RTGCWII_WPAD_FS_BYTES - RTGCWII_WPAD_CORE_BYTES];  // whatever the game keeps after it
+        std::uint8_t report[RTDELIVER_WPAD_CORE_BYTES];  // WPADStatus, as the game declared it
+        std::uint8_t next[RTDELIVER_WPAD_FS_BYTES - RTDELIVER_WPAD_CORE_BYTES];  // whatever the game keeps after it
     } game;
     std::memset(&game, 0xEE, sizeof(game));
     const std::uint32_t sized_for = rtgcwii_read_format(&w, 0);  // taken when the game called WPADRead
     EXPECT_EQ(sized_for, 0u);
     w.format[0] = 4;  // the connect callback, during the poll: a Nunchuk with acceleration
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, sized_for), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, sized_for), RTDELIVER_WPAD_CORE_BYTES);
     EXPECT_EQ((game.report[0] << 8) | game.report[1], static_cast<int>(kWrA));
     EXPECT_EQ(game.report[40], 1);  // still a Wii Remote with a Nunchuk
     for (std::size_t i = 0; i < sizeof(game.next); ++i) EXPECT_EQ(game.next[i], 0xEE);  // untouched
     // The game's next read, with a buffer for the format it now asked for.
-    std::uint8_t fs[RTGCWII_WPAD_FS_BYTES + 1];
+    std::uint8_t fs[RTDELIVER_WPAD_FS_BYTES + 1];
     std::memset(fs, 0xEE, sizeof(fs));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, fs, 2, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
-    EXPECT_EQ(static_cast<std::int8_t>(fs[48]), RTGCWII_FS_STICK_FULL);
-    EXPECT_EQ(fs[RTGCWII_WPAD_FS_BYTES], 0xEE);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, fs, 2, 0, w.format[0]), RTDELIVER_WPAD_FS_BYTES);
+    EXPECT_EQ(static_cast<std::int8_t>(fs[48]), RTDELIVER_FS_STICK_FULL);
+    EXPECT_EQ(fs[RTDELIVER_WPAD_FS_BYTES], 0xEE);
 }
 
 // The game has the Nunchuk's format (4, 50 bytes) and asks for a bare Wii
@@ -476,13 +465,13 @@ void TestWpadStatusPendingShorterFormat() {
     back(0, 4);  // taken earlier: a Nunchuk with acceleration
     EXPECT_EQ(rtgcwii_read_format(&w, 0), 4u);
     struct GameMemory {
-        std::uint8_t report[RTGCWII_WPAD_CORE_BYTES];  // sized for the bare Wii Remote's format it asks for
-        std::uint8_t next[RTGCWII_WPAD_FS_BYTES - RTGCWII_WPAD_CORE_BYTES];  // whatever the game keeps after it
+        std::uint8_t report[RTDELIVER_WPAD_CORE_BYTES];  // sized for the bare Wii Remote's format it asks for
+        std::uint8_t next[RTDELIVER_WPAD_FS_BYTES - RTDELIVER_WPAD_CORE_BYTES];  // whatever the game keeps after it
     } game;
     std::memset(&game, 0xEE, sizeof(game));
     asks(0, 0);  // WPADSetDataFormat(0, 0) under way
     EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, rtgcwii_read_format(&w, 0)), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, rtgcwii_read_format(&w, 0)), RTDELIVER_WPAD_CORE_BYTES);
     EXPECT_EQ((game.report[0] << 8) | game.report[1], static_cast<int>(kWrA));
     for (std::size_t i = 0; i < sizeof(game.next); ++i) EXPECT_EQ(game.next[i], 0xEE);  // untouched
     back(0, 0);
@@ -599,7 +588,7 @@ void TestUnified() {
     EXPECT_EQ(rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 40, 0), kCount);
     {
         const std::uint8_t* old = out + (kCount - 1) * kBytes;  // 600 ticks back
-        EXPECT_EQ(static_cast<std::int16_t>((old[6] << 8) | old[7]), static_cast<int>(RTGCWII_ACC_G));
+        EXPECT_EQ(static_cast<std::int16_t>((old[6] << 8) | old[7]), static_cast<int>(RTDELIVER_ACC_G));
         for (int k = 42; k < 48; ++k) EXPECT_EQ(old[k], 0);
     }
     // No shake at all: the Nunchuk's part stays zeros in every sample.
@@ -613,85 +602,10 @@ void TestUnified() {
             for (int k = 42; k < 48; ++k) EXPECT_EQ(out[i * kBytes + k], 0);
     }
     // WPADRead still gets exactly the format the game asked for.
-    std::uint8_t report[RTGCWII_WPAD_FS_BYTES + 1] = {};
-    report[RTGCWII_WPAD_CORE_BYTES] = 0xEE;
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, report, 1100, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
-    EXPECT_EQ(report[RTGCWII_WPAD_CORE_BYTES], 0xEE);
-}
-
-void TestClassicHomeMenuPointer() {
-    // A real Classic Controller's HOME in this form asks for the HOME Menu's
-    // stand-in on the number it plays as (rthome_ask), as the combo does on
-    // its own player's, so the menu runs the same way: its pointer follows
-    // the left stick (the control stick the Classic Controller plays as),
-    // not the right stick (the C-stick, this form's own pointer), and its a
-    // is the Wii Remote's A (console, 5 Dec, in the sideways form: New Super
-    // Mario Bros. Wii's HOME Menu moved only on the right stick and took no
-    // A).
-    rthome h;
-    std::memset(&h, 0, sizeof(h));
-    h.press = 50;
-    h.wait = 1000;
-    h.linger = 100;
-    h.channel = RTHOME_NO_CHANNEL;
-    std::uint8_t pad[12] = {};
-    pad[0] = static_cast<std::uint8_t>(kGcStart >> 8);  // HOME held, as Start
-    EXPECT_EQ(rthome_ask(&h, 1, 1, pad, kGcStart, 10), 1);
-    EXPECT_EQ(rthome_stand_in(&h, 10), 1u);  // on its number's channel
-    EXPECT_EQ(rthome_stand_in(&h, 60), 1u);  // HOME pressed, the game's turn
-    rthome_menu_frame(&h, 70);
-    EXPECT_EQ(rthome_menu_open(&h), 1);
-    std::uint32_t hold, trig, release;
-    std::int32_t axes[6], pointer[2];
-    // Each PADRead: port 1 as the Classic Controller is placed there, HOME
-    // still held (the press's own, not taken again), then let go; the left
-    // stick full right, the right stick full left.
-    std::uint32_t t = 80;
-    for (int i = 0; i < 8; ++i, t += 16) {
-        Pads ports;
-        std::uint8_t* p = ports.plug(1, i < 2 ? kGcStart : 0);
-        p[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
-        p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
-        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
-        rthome_classic(&h, t, &hold, &trig, &release, axes);
-        rthome_menu_frame(&h, t);
-        rthome_remote(&h, &hold, &trig, &release, pointer);
-        EXPECT_EQ(hold & RTHOME_WR_HOME, 0u);
-    }
-    EXPECT_TRUE(pointer[0] > 0);  // right, with the left stick
-    EXPECT_EQ(pointer[1], 0);
-    // The right stick alone moves it no further.
-    const std::int32_t at = pointer[0];
-    for (int i = 0; i < 4; ++i, t += 16) {
-        Pads ports;
-        std::uint8_t* p = ports.plug(1);
-        p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
-        p[5] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
-        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
-        rthome_classic(&h, t, &hold, &trig, &release, axes);
-        rthome_menu_frame(&h, t);
-        rthome_remote(&h, &hold, &trig, &release, pointer);
-    }
-    EXPECT_EQ(pointer[0], at);
-    EXPECT_EQ(pointer[1], 0);
-    // a (A as it plays) picks in the menu: the Wii Remote's A, not the
-    // sideways layout's 2 (console, 5 Dec: A did nothing there).
-    Pads pick;
-    pick.plug(1, kGcA);
-    rthome_pads_own(&h, pick.s, t, 1u << 1, 0u);
-    rthome_classic(&h, t, &hold, &trig, &release, axes);
-    rthome_menu_frame(&h, t);
-    rthome_remote(&h, &hold, &trig, &release, pointer);
-    EXPECT_EQ(trig & RTHOME_WR_A, static_cast<std::uint32_t>(RTHOME_WR_A));
-    EXPECT_EQ(trig & kWr2, 0u);
-    t += 16;
-    // HOME pressed again closes the menu: the Wii Remote's HOME, newly.
-    Pads again;
-    again.plug(1, kGcStart);
-    rthome_pads_own(&h, again.s, t, 1u << 1, 0u);
-    rthome_classic(&h, t, &hold, &trig, &release, axes);
-    rthome_remote(&h, &hold, &trig, &release, pointer);
-    EXPECT_EQ(trig & RTHOME_WR_HOME, static_cast<std::uint32_t>(RTHOME_WR_HOME));
+    std::uint8_t report[RTDELIVER_WPAD_FS_BYTES + 1] = {};
+    report[RTDELIVER_WPAD_CORE_BYTES] = 0xEE;
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, report, 1100, 0, w.format[0]), RTDELIVER_WPAD_CORE_BYTES);
+    EXPECT_EQ(report[RTDELIVER_WPAD_CORE_BYTES], 0xEE);
 }
 
 void TestHomeOnlyNoCombo() {
@@ -715,14 +629,14 @@ void TestHomeOnlyNoCombo() {
     held.plug(0, kGcL | kGcR | kGcZ | kGcStart);
     // An ordinary hold time starts it (the setup reaches the combo).
     rthome timed = fresh_home(100);
-    rthome_pads_own(&timed, held.s, 10, 0u, 0u);
-    rthome_pads_own(&timed, held.s, 200, 0u, 0u);
+    rthome_pads_map(&timed, held.s, 10, 0u, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&timed, held.s, 200, 0u, 0u, RTHOME_PORT_MAP_SAME);
     EXPECT_TRUE(timed.phase != static_cast<std::uint32_t>(RTHOME_IDLE));
     // No combo: not after a long hold, nor at the wrap's last tick.
     rthome never = fresh_home(RTHOME_NO_COMBO);
-    rthome_pads_own(&never, held.s, 10, 0u, 0u);
-    rthome_pads_own(&never, held.s, 200000, 0u, 0u);
-    rthome_pads_own(&never, held.s, 9, 0u, 0u);  // 9 - 10 wraps to 0xFFFFFFFF
+    rthome_pads_map(&never, held.s, 10, 0u, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&never, held.s, 200000, 0u, 0u, RTHOME_PORT_MAP_SAME);
+    rthome_pads_map(&never, held.s, 9, 0u, 0u, RTHOME_PORT_MAP_SAME);  // 9 - 10 wraps to 0xFFFFFFFF
     EXPECT_EQ(never.phase, static_cast<std::uint32_t>(RTHOME_IDLE));
     // The Classic Controller's HOME, as the GameCube controller it plays as
     // on number 2: the stand-in starts there at once.

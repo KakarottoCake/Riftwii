@@ -66,6 +66,23 @@ bool parse_int(const std::string& v, std::int32_t& out) {
     return true;
 }
 
+// Keep the file order: an invalid later value must not erase a valid setting.
+bool next_ini_field(const std::string& text, std::size_t& at, std::string& key, std::string& val) {
+    while (at < text.size()) {
+        std::size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = trim(text.substr(at, end - at));
+        at = end + 1;
+        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        key = trim(line.substr(0, eq));
+        val = trim(line.substr(eq + 1));
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 CtgpFieldList ctgp_fields() { return {kFields, sizeof kFields / sizeof kFields[0]}; }
@@ -80,16 +97,8 @@ bool ctgp_parse_ini_bool(const std::string& value, bool& out) {
 std::map<std::string, std::string> ctgp_parse_ini(const std::string& text) {
     std::map<std::string, std::string> out;
     std::size_t at = 0;
-    while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
-        if (end == std::string::npos) end = text.size();
-        const std::string line = trim(text.substr(at, end - at));
-        at = end + 1;
-        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
-        const auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        out[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
-    }
+    std::string key, val;
+    while (next_ini_field(text, at, key, val)) out[key] = val;
     return out;
 }
 
@@ -97,16 +106,8 @@ std::vector<CtgpWordWrite> ctgp_field_writes(const std::string& config_ini) {
     std::vector<std::int32_t> value;
     for (const auto& f : kFields) value.push_back(f.def);
     std::size_t at = 0;
-    while (at < config_ini.size()) {
-        std::size_t end = config_ini.find('\n', at);
-        if (end == std::string::npos) end = config_ini.size();
-        const std::string line = trim(config_ini.substr(at, end - at));
-        at = end + 1;
-        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
-        const auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        const std::string key = trim(line.substr(0, eq));
-        const std::string val = trim(line.substr(eq + 1));
+    std::string key, val;
+    while (next_ini_field(config_ini, at, key, val)) {
         // LAN play is multiplayer: it stays off for a launch from RiftWii,
         // whatever config.ini says.
         if (key == "lanmode") continue;

@@ -43,7 +43,6 @@ SECTIONS
         _pad_seg_unified_end = .;
         . += DEFINED(PAD_GAP3) ? PAD_GAP3 : 0;
         _pad_seg_native_start = .;
-        _pad_native_start = .;
         *(.seg.native .seg.native.*)
         . = ALIGN(32);
         _pad_seg_native_end = .;

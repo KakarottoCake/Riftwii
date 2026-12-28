@@ -11,7 +11,6 @@
 #include "riftwii/langfile.hpp"
 #include "stash.hpp"
 #include "textfile.hpp"
-#include "zstd.h"
 
 namespace riftwii::wii {
 namespace {
@@ -23,19 +22,15 @@ Translations g_catalog;
 // lines once, as "msgids.zst", and each language's translated lines alone,
 // as "<lang>.str.zst", in the same order. Only the menu's language is
 // unpacked, and paired up again into .po text for parse_po.
-const char* const kBuiltIn[] = {"es", "ja", "pt", "it", "fr", "ko"};
+const char* const kBuiltIn[] = {"es", "ja", "pt", "it", "fr", "ko", "ru"};
 
 std::string UnpackItem(const std::string& name) {
+    std::string text;
+    if (stash::UnpackText(name.c_str(), text)) return text;
     const u8* packed = nullptr;
     u32 packed_size = 0;
-    if (!stash::Find(name.c_str(), packed, packed_size)) {
+    if (!stash::Find(name.c_str(), packed, packed_size))
         logf("Language: %s is not in the start-up data\n", name.c_str());
-        return {};
-    }
-    const unsigned long long size = ZSTD_getFrameContentSize(packed, packed_size);
-    if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size == 0 || size > (1u << 20)) return {};
-    std::string text(static_cast<std::size_t>(size), '\0');
-    if (ZSTD_decompress(&text[0], text.size(), packed, packed_size) != text.size()) return {};
     return text;
 }
 

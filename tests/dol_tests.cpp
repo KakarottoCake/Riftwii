@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include "riftwii/dol.hpp"
 
 #include <iostream>
@@ -14,10 +15,7 @@ static int g_failures = 0;
 using Bytes = std::vector<std::uint8_t>;
 
 static void Put32(Bytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
+    riftwii::put_be32(&b[at], v);
 }
 
 // A header with one text and one data section, like a small game.
@@ -94,8 +92,7 @@ static void TestRejections() {
 }
 
 static void Put16(Bytes& b, std::size_t at, std::uint16_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 1] = static_cast<std::uint8_t>(v);
+    riftwii::put_be16(&b[at], v);
 }
 
 // WiiWare programs (riftwii::parse_channel_program): a DOL as before, an

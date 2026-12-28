@@ -174,18 +174,25 @@ static void test_chain_code_over_top() {
     EXPECT_EQ(same.read(kShotReplay), branch(kShotReplay, kPadJump));
 }
 
-// WPADRead's hook needs WPADSetDataFormat's (install's rule, CodeRabbit on
-// #650): a code that put its own hook over WPADSetDataFormat's takes
-// WPADRead's out, while the pad stays (CodeRabbit on #669).
-static void test_requires() {
+struct WpadHooks {
     CodeLedger ledger;
     Memory memory;
     const std::uint32_t read_branch = branch(kWpadRead, kPadJump);
     const std::uint32_t format_branch = branch(kWpadFormat, kPadJump + 16);
-    memory.words[kWpadRead] = read_branch;
-    memory.words[kWpadFormat] = format_branch;
     const int read = ledger.add_hook(CodeOwner::Pad, kWpadRead, kWpadReadFirst, read_branch);
     const int format = ledger.add_hook(CodeOwner::Pad, kWpadFormat, kWpadFormatFirst, format_branch);
+
+    WpadHooks() {
+        memory.words[kWpadRead] = read_branch;
+        memory.words[kWpadFormat] = format_branch;
+    }
+};
+
+// WPADRead's hook needs WPADSetDataFormat's (install's rule, CodeRabbit on
+// #650): a code that put its own hook over WPADSetDataFormat's takes
+// WPADRead's out, while the pad stays (CodeRabbit on #669).
+static void test_requires() {
+    auto [ledger, memory, read_branch, format_branch, read, format] = WpadHooks{};
     ledger.require(read, format);
     // Unchanged: nothing.
     settle_after_codes(ledger, memory, kAll);
@@ -203,11 +210,9 @@ static void test_requires() {
     EXPECT_EQ(mixed.hooks[pad].needs, 0u);
 }
 
-// The MEM2 mappings: put back as installed while the pad stays; left as a
-// code made them when it goes (CodeRabbit on #670, ded672f0).
-static void test_mappings() {
+static Mem2CodeSite mapping(std::uint32_t address) {
     Mem2CodeSite site;
-    site.window_at = 0x80381910u;
+    site.window_at = address;
     for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) site.window[i] = 0x60000000u + i;
     site.at = site.window_at + 16;
     site.words = 2;
@@ -215,6 +220,13 @@ static void test_mappings() {
     site.original[1] = site.window[5];
     site.patched[0] = 0x7C958BA6u;
     site.patched[1] = 0x7C748BA6u;
+    return site;
+}
+
+// The MEM2 mappings: put back as installed while the pad stays; left as a
+// code made them when it goes (CodeRabbit on #670, ded672f0).
+static void test_mappings() {
+    Mem2CodeSite site = mapping(0x80381910u);
     const auto load = [&](Memory& memory) {
         for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) memory.words[site.window_at + 4 * i] = site.window[i];
         memory.words[site.at] = site.patched[0];
@@ -291,15 +303,7 @@ static void test_extra_mem2_mappings() {
     CodeLedger ledger;
     EXPECT_FALSE(install_mem2_extra_code(scan, memory, ledger, why));
     EXPECT_EQ(memory.writes, 0u);
-    Mem2CodeSite site;
-    site.window_at = 0x80380000;
-    site.at = site.window_at + 16;
-    site.words = 2;
-    for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) site.window[i] = 0x60000000 + i;
-    site.original[0] = site.window[4];
-    site.original[1] = site.window[5];
-    site.patched[0] = 0x7C958BA6;
-    site.patched[1] = 0x7C748BA6;
+    Mem2CodeSite site = mapping(0x80380000u);
     scan.verdict = Mem2Code::DataOnly;
     scan.sites.push_back(site);
     Mem2CodeSite second = site;
@@ -431,14 +435,7 @@ static void test_guard() {
 // What the walk reports: which hooks a code wrote over and which came out,
 // for a part that depends on them (#670's Classic route) to check.
 static void test_report() {
-    CodeLedger ledger;
-    Memory memory;
-    const std::uint32_t read_branch = branch(kWpadRead, kPadJump);
-    const std::uint32_t format_branch = branch(kWpadFormat, kPadJump + 16);
-    memory.words[kWpadRead] = read_branch;
-    memory.words[kWpadFormat] = format_branch;
-    const int read = ledger.add_hook(CodeOwner::Pad, kWpadRead, kWpadReadFirst, read_branch);
-    const int format = ledger.add_hook(CodeOwner::Pad, kWpadFormat, kWpadFormatFirst, format_branch);
+    auto [ledger, memory, read_branch, format_branch, read, format] = WpadHooks{};
     // A code put WPADRead's own first instruction back: rewritten, and the
     // code's word stays.
     memory.words[kWpadRead] = kWpadReadFirst;

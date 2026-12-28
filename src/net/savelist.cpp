@@ -11,6 +11,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/emunand.hpp"
 #include "riftwii/jsonreader.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
@@ -136,13 +137,6 @@ bool read_save(JsonReader& reader, SaveListing& save, bool& valid) {
     return true;
 }
 
-std::string lower_path(std::string path) {
-    for (char& c : path) {
-        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-    }
-    return path;
-}
-
 }  // namespace
 
 bool save_game_id_ok(const std::string& id) {
@@ -204,7 +198,7 @@ bool save_listing_ok(const SaveListing& save) {
         if (save.format != SaveFormat::Gci || save.has_root || save.game_id_count > 1 ||
             save.files != 0 || save.unpacked_size != 0) return false;
         if (save.member[0]) {
-            const std::string member = lower_path(save.member);
+            const std::string member = path_fold_case(save.member);
             return save_archive_path_ok(member, false) && member.size() >= 4 &&
                    member.compare(member.size() - 4, 4, ".gci") == 0;
         }
@@ -263,7 +257,7 @@ bool parse_save_list(const char* text, std::size_t bytes, SaveListing* out, std:
                         if (!read_save(reader, save, valid)) return bad();
                         bool duplicate = false;
                         for (std::size_t i = 0; i < count; ++i) {
-                            if (lower_path(out[i].id) == lower_path(save.id)) duplicate = true;
+                            if (path_fold_case(out[i].id) == path_fold_case(save.id)) duplicate = true;
                         }
                         if (!valid || !save_listing_ok(save) || duplicate || count == capacity) ++skipped;
                         else out[count++] = save;
@@ -343,12 +337,6 @@ bool save_wii_zip_path(const std::string& name, std::string& relative) {
     relative.clear();
     if (name.compare(0, 5, "data/") != 0 || name.size() <= 5) return false;
     const std::string candidate = name.substr(5);
-    // Use the existing NAND rules as well as FAT rules. Only ASCII names
-    // are accepted so Unicode case folding cannot hide an alias on FAT.
-    for (unsigned char c : candidate) {
-        if (c < 32 || c >= 127 || c == '\\' || c == ':' || c == '*' || c == '?' ||
-            c == '"' || c == '<' || c == '>' || c == '|') return false;
-    }
     std::size_t from = 0;
     unsigned depth = 0;
     while (from < candidate.size()) {
@@ -368,6 +356,33 @@ bool save_wii_zip_path(const std::string& name, std::string& relative) {
     return true;
 }
 
+bool save_archive_ok(const std::vector<ZipEntry>& entries) {
+    if (entries.size() > kSaveMaxFiles * 2) return false;
+    std::set<std::string> names, file_names;
+    std::uint64_t total = 0;
+    for (const ZipEntry& entry : entries) {
+        if (!save_archive_path_ok(entry.name, entry.directory)) return false;
+        std::string folded = path_fold_case(entry.name);
+        if (entry.directory) folded.pop_back();
+        if (!names.insert(folded).second) return false;
+        if (entry.directory) {
+            if (entry.unpacked_size != 0) return false;
+            continue;
+        }
+        if (entry.method != 0 && entry.method != 8) return false;
+        file_names.insert(folded);
+        total += entry.unpacked_size;
+        if (total > kSaveMaxUnpackedBytes || file_names.size() > kSaveMaxFiles) return false;
+    }
+    // Refuse a file also used as an implied or explicit parent directory.
+    for (const std::string& name : names) {
+        for (std::size_t slash = name.find('/'); slash != std::string::npos; slash = name.find('/', slash + 1)) {
+            if (file_names.count(name.substr(0, slash))) return false;
+        }
+    }
+    return true;
+}
+
 bool save_plan_wii_zip(const SaveListing& save, const std::vector<ZipEntry>& entries,
                        std::vector<std::size_t>& files, std::string& error) {
     files.clear();
@@ -381,20 +396,13 @@ bool save_plan_wii_zip(const SaveListing& save, const std::vector<ZipEntry>& ent
         error = "there is not enough memory to check the save ZIP";
         return false;
     }
-    std::set<std::string> names, file_names;
+    if (!save_archive_ok(entries)) return bad();
     std::uint64_t total = 0;
-    std::uint64_t archive_total = 0;
     bool banner = false;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const ZipEntry& entry = entries[i];
-        if (!save_archive_path_ok(entry.name, entry.directory)) return bad();
         std::string name = entry.name;
-        if (entry.directory) {
-            if (name.empty() || name.back() != '/' || entry.unpacked_size != 0) return bad();
-            name.pop_back();
-        }
-        const std::string folded = lower_path(name);
-        if (!names.insert(folded).second) return bad();
+        if (entry.directory) name.pop_back();
         const std::string prefix = save.has_root ? save.root : "data/";
         if (entry.directory && name + "/" == prefix) continue;
         std::string relative;
@@ -402,10 +410,6 @@ bool save_plan_wii_zip(const SaveListing& save, const std::vector<ZipEntry>& ent
         if (!inside && !save.has_root) return bad();
         if (inside && !save_wii_zip_relative(save, name, relative)) return bad();
         if (!entry.directory) {
-            if (entry.method != 0 && entry.method != 8) return bad();
-            file_names.insert(folded);
-            archive_total += entry.unpacked_size;
-            if (archive_total > kSaveMaxUnpackedBytes || file_names.size() > kSaveMaxFiles) return bad();
             if (!inside) {
                 // Companion files are never written. The original data/ layout
                 // stays strict; named roots may have safe siblings.
@@ -415,12 +419,6 @@ bool save_plan_wii_zip(const SaveListing& save, const std::vector<ZipEntry>& ent
             if (total > save.unpacked_size || files.size() >= save.files) return bad();
             files.push_back(i);
             if (relative == "banner.bin") banner = entry.unpacked_size >= 4;
-        }
-    }
-    // Refuse a file also used as an implied or explicit parent directory.
-    for (const std::string& name : names) {
-        for (std::size_t slash = name.find('/'); slash != std::string::npos; slash = name.find('/', slash + 1)) {
-            if (file_names.count(name.substr(0, slash))) return bad();
         }
     }
     if (!banner || total != save.unpacked_size || files.size() != save.files) return bad();

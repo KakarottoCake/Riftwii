@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <cstring>
 
+#include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -25,24 +29,6 @@ std::array<std::uint8_t, 4> slot_id(const std::vector<std::uint8_t>& db, std::si
     std::array<std::uint8_t, 4> id{};
     std::memcpy(id.data(), slot_bytes(db, slot) + kIdAt, id.size());
     return id;
-}
-
-void append_utf8(std::string& out, std::uint32_t code) {
-    if (code < 0x80) {
-        out += static_cast<char>(code);
-    } else if (code < 0x800) {
-        out += static_cast<char>(0xC0 | (code >> 6));
-        out += static_cast<char>(0x80 | (code & 0x3F));
-    } else if (code < 0x10000) {
-        out += static_cast<char>(0xE0 | (code >> 12));
-        out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (code & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (code >> 18));
-        out += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (code & 0x3F));
-    }
 }
 
 // The name: up to the first zero, a surrogate pair joined, a lone half or a
@@ -153,6 +139,62 @@ bool mii_db_remove(std::vector<std::uint8_t>& db, std::size_t slot, std::string&
     std::memset(db.data() + kMiiFirst + slot * kMiiSize, 0, kMiiSize);
     store_crc(db);
     return true;
+}
+
+std::vector<std::uint8_t> mii_list_pack(const std::vector<std::uint8_t>& db) {
+    std::vector<std::uint8_t> list(1, 0);
+    std::string error;
+    if (!mii_db_valid(db, error)) return list;
+    for (std::size_t slot = 0; slot < kMiiSlots; ++slot) {
+        if (slot_empty(db, slot)) continue;
+        ++list[0];
+        list.push_back(static_cast<std::uint8_t>(slot));
+        list.insert(list.end(), slot_bytes(db, slot), slot_bytes(db, slot) + kMiiSize);
+    }
+    return list;
+}
+
+bool mii_list_build(const std::uint8_t* list, std::size_t size, std::vector<std::uint8_t>& db, std::string& error) {
+    error = "the list of Miis is damaged";
+    if (list == nullptr || size < 1) return false;
+    const std::size_t count = list[0];
+    if (count > kMiiSlots || size != 1 + count * (1 + kMiiSize)) return false;
+    db.clear();
+    if (!try_resize(db, kMiiDbMinSize)) {
+        error = "there is no room in memory for the Miis";
+        return false;
+    }
+    std::memcpy(db.data(), "RNOD", 4);
+    // What the Wii itself writes between the slots and the check when the
+    // Mii Parade is empty.
+    db[0x1CEC] = 0x80;
+    std::memcpy(db.data() + 0x1D00, "RNHD\xFF\xFF\xFF\xFF", 8);
+    int last = -1;
+    for (std::size_t index = 0; index < count; ++index) {
+        const std::uint8_t* entry = list + 1 + index * (1 + kMiiSize);
+        const int slot = entry[0];
+        if (slot <= last || slot >= static_cast<int>(kMiiSlots)) return false;
+        last = slot;
+        std::memcpy(db.data() + kMiiFirst + static_cast<std::size_t>(slot) * kMiiSize, entry + 1, kMiiSize);
+    }
+    store_crc(db);
+    error.clear();
+    return true;
+}
+
+unsigned patch_mii_path(std::uint8_t* bytes, std::size_t size) {
+    static_assert(sizeof(kSharedMiiPath) <= sizeof(kMiiDbPath));
+    unsigned changed = 0;
+    if (bytes == nullptr) return 0;
+    for (std::size_t at = 0; at + sizeof(kMiiDbPath) <= size; ++at) {
+        // With its final zero, so a longer name that starts the same stays.
+        if (bytes[at] != '/' || std::memcmp(bytes + at, kMiiDbPath, sizeof(kMiiDbPath)) != 0) continue;
+        std::memset(bytes + at, 0, sizeof(kMiiDbPath));
+        std::memcpy(bytes + at, kSharedMiiPath, sizeof(kSharedMiiPath));
+        ++changed;
+        at += sizeof(kMiiDbPath) - 1;
+    }
+    return changed;
 }
 
 }  // namespace riftwii

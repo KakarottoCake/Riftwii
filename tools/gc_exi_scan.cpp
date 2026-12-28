@@ -10,42 +10,19 @@
 // repository.
 #include <algorithm>
 #include <cstdio>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/gcexi.hpp"
 #include "riftwii/rvz.hpp"
+#include "streamsource.hpp"
 
 using namespace riftwii;
 
 namespace {
-
-class StreamSource final : public ByteSource {
-public:
-    explicit StreamSource(const char* path) : in_(path, std::ios::binary) {
-        in_.seekg(0, std::ios::end);
-        size_ = in_ ? static_cast<std::uint64_t>(in_.tellg()) : 0;
-    }
-    bool ok() const { return static_cast<bool>(in_); }
-    std::uint64_t size() const override { return size_; }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        in_.clear();
-        in_.seekg(static_cast<std::streamoff>(offset));
-        in_.read(reinterpret_cast<char*>(destination), static_cast<std::streamsize>(length));
-        return static_cast<std::size_t>(in_.gcount()) == length;
-    }
-
-private:
-    mutable std::ifstream in_;
-    std::uint64_t size_ = 0;
-};
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 int scan(const char* path) {
     auto file = std::make_shared<StreamSource>(path);
@@ -119,12 +96,6 @@ int scan(const char* path) {
     // No partial table when no table had enough users to be tried.
     if (found.blocks == 0 && found.partial_blocks != 0) {
         std::printf("  partial list from the table at 0x%08x\n", found.partial_blocks);
-    }
-    if (found.listed_refusal != GcExiFunctions::ListedRefusal::None) {
-        static const char* const kReasons[] = {"none", "EXIProbe not alone", "EXIAttach does not follow EXIProbe",
-                                               "a branch to the probe outside the EXI functions"};
-        std::printf("  listed-game check refused: %s at 0x%08x\n",
-                    kReasons[static_cast<unsigned>(found.listed_refusal)], found.listed_refusal_at);
     }
     const GcExiDecision decision = decide_gc_exi_hooks(found, text);
     if (decision.verdict != GcExiVerdict::Hook && found.blocks != 0) {

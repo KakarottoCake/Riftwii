@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "modplan.hpp"
 
+#include <ogc/lwp_watchdog.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -17,6 +18,7 @@
 #include "loadersettings.hpp"
 #include "boot.hpp"
 #include "netpacks.hpp"
+#include "netplayarm.hpp"
 #include "progress.hpp"
 #include "riftwii/apply.hpp"
 #include "riftwii/bnr.hpp"
@@ -27,6 +29,7 @@
 #include "riftwii/hook.hpp"
 #include "riftwii/launch.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/source.hpp"
@@ -86,10 +89,6 @@ private:
 // The volumes' own "not there" errors (fat32.cpp, ntfs.cpp).
 bool is_missing(const std::string& error) { return error.find("no such ") != std::string::npos; }
 
-// A pack on the USB drive names its files with this in front
-// ("usb:/riivolution/..."); every other external is on the SD card.
-bool OnUsb(const std::string& external) { return is_usb_path(external); }
-
 // The disc path the compile gives the game's executable, which the FST
 // does not list (absolute, as patches need; no FST name holds '<').
 constexpr const char* kMainDolPath = "/<main.dol>";
@@ -129,7 +128,7 @@ public:
 
     OpenStatus open_external(const std::string& sd_path, std::unique_ptr<ByteSource>& out,
                              std::string& error) override {
-        const bool usb = OnUsb(sd_path);
+        const bool usb = is_usb_path(sd_path);
         std::string abs = usb ? image_volume_path(sd_path) : sd_path;
         if (abs.empty() || abs[0] != '/') abs = "/" + abs;
         const std::string key = (usb ? usb_path_device(sd_path) : "sd:") + abs;
@@ -181,7 +180,7 @@ public:
     }
 
     OpenStatus list_external(const std::string& sd_dir, std::vector<ExternalEntry>& out, std::string& error) override {
-        const bool usb = OnUsb(sd_dir);
+        const bool usb = is_usb_path(sd_dir);
         std::string abs = usb ? image_volume_path(sd_dir) : sd_dir;
         if (abs.empty() || abs[0] != '/') abs = "/" + abs;
         out.clear();
@@ -204,7 +203,6 @@ public:
         if (!list_sd_directory("sd:" + abs, entries, missing, error)) {
             return missing ? OpenStatus::NotFound : OpenStatus::IoError;
         }
-        out.clear();
         out.reserve(entries.size());
         for (const Fat32Entry& e : entries) {
             ExternalEntry x;
@@ -305,7 +303,7 @@ std::string similar_folder(const std::string& name, const std::string& xml_dir) 
 // "sd:/projectm/pf holds: menu2, sound, system": the deepest folder of
 // `sd_path` that exists and its first names. Empty when nothing is found.
 std::string nearest_on_card(const std::string& sd_path) {
-    if (OnUsb(sd_path)) return "";  // the card's folders only
+    if (is_usb_path(sd_path)) return "";  // the card's folders only
     std::string dir = sd_path;
     if (dir.empty() || dir[0] != '/') dir = "/" + dir;
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
@@ -456,13 +454,43 @@ static void apply_shifts(const std::vector<ShiftPatch>& shifts, const Fst& fst, 
     }
 }
 
+// A region the way mod downloads name their folders, with the country.
+static std::string region_label(char region) {
+    switch (region) {
+    case 'E': return std::string("NTSC-U (") + tr("USA") + ")";
+    case 'P': return std::string("PAL (") + tr("Europe") + ")";
+    case 'J': return std::string("NTSC-J (") + tr("Japan") + ")";
+    case 'K': return std::string("NTSC-K (") + tr("Korea") + ")";
+    case 'W': return std::string("NTSC-J (") + tr("Taiwan") + ")";
+    default: return std::string();
+    }
+}
+
+// For a pack that changed nothing: what to say when its files are another
+// region's (a tester put a Wii Party mod's NTSC folder on the card of a PAL
+// game, and "check the external folders" didn't tell them). Empty when the
+// files don't show that, or when some are for this game's region: the pack
+// is for it then, and something else is wrong.
+static std::string wrong_region_message(const std::string& game_id, const PackRegions& pack) {
+    const char own = region_of_game_id(game_id);
+    const std::string game = region_label(own);
+    if (game.empty() || pack.named.find(own) != std::string::npos) return std::string();
+    std::string mod;
+    for (char region : pack.made_for) {
+        mod += (mod.empty() ? "" : ", ") + region_label(region);
+    }
+    if (mod.empty()) return std::string();
+    return tr("This mod is for {1}. Your game is {2}.", {mod, game}) + "\n" +
+           tr("Use the mod's files for {1} instead. If it has none, it doesn't work with your game.", {game});
+}
+
 static bool gather_package(const PackageSelection& selection, const DiscProbe& probe, const Fst& fst,
                            WiiProvider& provider, std::vector<FilePatch>& files, std::vector<ShiftPatch>& shifts,
                            CompiledMod& mod, std::size_t& memory_bytes, std::string& error) {
     const std::string& xml_sd_path = selection.xml_sd_path;
     // A pack on the USB drive is read through d2x (libogc's driver is
     // gone by now), and so are its files.
-    const bool on_usb = OnUsb(xml_sd_path);
+    const bool on_usb = is_usb_path(xml_sd_path);
     std::string text;
     if (on_usb) {
         if (!ums::ReadText(xml_sd_path, text, error)) {
@@ -475,6 +503,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
             return false;
         }
     }
+    net_pack_add(mod.netplay_packs, selection, net_pack_hash(text));
     Package package;
     if (!parse_package(text, package, error, PackFolderOf(xml_sd_path))) return false;
     mod.warnings.insert(mod.warnings.end(), package.warnings.begin(), package.warnings.end());
@@ -486,9 +515,6 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     }
     const DiscIdentity disc = PackIdentity(probe);
     PlanOptions allowed;
-    allowed.allow_filename_targets = true;
-    allowed.allow_folders = true;
-    allowed.allow_memory = true;
     allowed.allow_savegames = true;
     allowed.allow_dlc = true;
     Plan plan;
@@ -700,7 +726,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         const std::string& what = !missing_value.empty() ? missing_value
                                   : !first_missing.empty() ? first_missing
                                                            : first_missing_file;
-        const bool usb = OnUsb(what);
+        const bool usb = is_usb_path(what);
         std::string path = usb ? image_volume_path(what) : what;
         if (path.empty() || path[0] != '/') path = "/" + path;
         const std::string device = usb ? usb_path_device(what) : "sd:";
@@ -753,6 +779,13 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         }
         std::vector<std::string> folder_notes(mod.notes.begin() + expand_notes_from, mod.notes.end());
         error = describe_empty_plan(xml_sd_path, probe.header.game_id, plan, folder_notes);
+        const std::string wrong_region = wrong_region_message(
+            probe.header.game_id, find_pack_regions(plan, fst, provider));
+        if (!wrong_region.empty()) {
+            // The player gets the plain words, the log keeps the details.
+            logf("Mods: %s\n", error.c_str());
+            error = xml_sd_path.substr(xml_sd_path.find_last_of('/') + 1) + ":\n" + wrong_region;
+        }
         return false;
     }
     return true;
@@ -767,7 +800,7 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
     std::string found;
     for (const PackageSelection& selection : packages) {
         const std::string& xml_sd_path = selection.xml_sd_path;
-        if (OnUsb(xml_sd_path) || xml_sd_path.compare(0, 4, "sd:/") != 0 || !NetworkRootOf(xml_sd_path).empty())
+        if (is_usb_path(xml_sd_path) || xml_sd_path.compare(0, 4, "sd:/") != 0 || !NetworkRootOf(xml_sd_path).empty())
             return false;
         std::string xml;
         if (!ReadWholeFile(xml_sd_path, xml)) return false;
@@ -778,9 +811,6 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
             if (!select_choice(package, c.first, c.second, error)) return false;
         }
         PlanOptions allowed;
-        allowed.allow_filename_targets = true;
-        allowed.allow_folders = true;
-        allowed.allow_memory = true;
         allowed.allow_savegames = true;
         Plan plan;
         if (!plan_package(package, disc, allowed, plan, error)) return false;
@@ -788,7 +818,7 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
         if (!plan.savegames.empty() && dropped.empty()) dropped = "the save redirect";
         for (const FilePatch& f : plan.files) {
             const bool main_dol = f.is_filename && strcasecmp(f.disc.c_str(), "main.dol") == 0;
-            std::string external = OnUsb(f.external) ? std::string() : f.external;
+            std::string external = is_usb_path(f.external) ? std::string() : f.external;
             if (!external.empty() && external[0] != '/') external = "/" + external;
             const bool from_apps = external.size() > 10 && strncasecmp(external.c_str(), "/apps/", 6) == 0 &&
                                    strcasecmp(external.c_str() + external.size() - 4, ".dol") == 0 &&
@@ -804,6 +834,31 @@ bool homebrew_app_stand_in(const std::vector<PackageSelection>& packages, const 
     if (stat(("sd:" + found).c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
     app = "sd:" + found;
     return true;
+}
+
+// The paths in order stay put while we map files. Borrow their endings so
+// even a pack with a different ending for every file needs no string copies.
+struct StreamEnding {
+    const char* suffix;
+    bool probe_others;
+};
+
+static bool pack_stream(const std::string& path, const AppliedFile& file, std::vector<StreamEnding>& endings) {
+    const auto dot = path.find_last_of("/.");
+    const char* suffix = dot != std::string::npos && path[dot] == '.' ? path.c_str() + dot : "";
+    const auto match = std::lower_bound(endings.begin(), endings.end(), suffix,
+                                        [](const StreamEnding& entry, const char* key) {
+                                            return strcasecmp(entry.suffix, key) < 0;
+                                        });
+    const bool first = match == endings.end() || strcasecmp(match->suffix, suffix) != 0;
+    if (!first && !match->probe_others) return false;
+
+    // AppliedFile reads across patch boundaries and fills holes as the game sees them.
+    std::uint8_t header[kWiinetHeaderBytes];
+    const bool stream = file.size() >= sizeof(header) && file.read(0, header, sizeof(header)) &&
+                        wiinet_stream_header(header, sizeof(header), file.size());
+    if (first) endings.insert(match, StreamEnding{suffix, stream});
+    return stream;
 }
 
 bool compile_packages(const std::vector<PackageSelection>& packages, const DiscProbe& probe,
@@ -860,6 +915,8 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
             std::unique_ptr<ByteSource> external;
             std::string open_error;
             if (provider.open_external(patch.external, external, open_error) == OpenStatus::NotFound) {
+                // A file one console has and another lacks splits netplay.
+                mod.files_print = net_pack_hash(patch.disc, net_pack_hash_word(0xFFFFFFFFu, mod.files_print));
                 mod.notes.push_back(patch.disc + ": external '" + patch.external + "' " +
                                     not_on_device(patch.external) + ", skipped");
                 continue;
@@ -874,22 +931,28 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
             continue;
         }
         if (patch.is_filename) {
-            // A bare name is a search: every disc file called that is
-            // patched (as a by-name <folder> does).
-            const std::vector<std::uint32_t> matches = fst.find_files_named(patch.disc, true);
-            if (matches.empty()) {
-                mod.notes.push_back("no disc file is called '" + patch.disc + "', skipped");
-                continue;
-            }
-            patch.is_filename = false;
-            for (std::uint32_t m : matches) {
-                FilePatch one = patch;
-                if (!fst.path_of(m, one.disc)) {
-                    error = "cannot name '" + patch.disc + "'";
+            // Dolphin uses the first file in table order for both <file> and <folder>.
+            bool multiple = false;
+            const std::uint32_t match = fst.first_file_named(patch.disc, &multiple);
+            if (match == Fst::npos) {
+                if (!try_push_back(mod.notes, "no disc file is called '" + patch.disc + "', skipped")) {
+                    error = "no memory to list the names that are not on the disc";
                     return false;
                 }
-                add(one);
+                continue;
             }
+            std::string path;
+            if (!fst.path_of(match, path)) {
+                error = "cannot name '" + patch.disc + "'";
+                return false;
+            }
+            if (multiple && !try_push_back(mod.notes, multiple_matches_note(patch.disc, path))) {
+                error = "no memory to list the disc files with the same name";
+                return false;
+            }
+            patch.disc = std::move(path);
+            patch.is_filename = false;
+            add(patch);
             continue;
         }
         const std::uint32_t index = fst.find(patch.disc, true);
@@ -959,6 +1022,14 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     // kProgressStep files.
     constexpr std::size_t kProgressStep = 250;
     std::size_t done = 0;
+    const bool netplay = NetplayArmed();
+    std::vector<StreamEnding> endings;
+    if (netplay && (!try_reserve(endings, order.size()) || !try_reserve(mod.netplay_media, order.size()))) {
+        error = "Not enough memory to check the pack's music and movies.";
+        return false;
+    }
+    std::uint64_t media_ticks = 0;
+    unsigned streams = 0;
     ProgressStage("Patching the game's files", 25);
     for (const std::string& disc_path : order) {
         ProgressWithin(done, order.size(), 25, 55);
@@ -1002,6 +1073,8 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
         layout.file = file.get();
         layout.original_offset = entry.offset;
         const std::uint64_t size = file->size();
+        mod.files_print = net_pack_hash_word(static_cast<std::uint32_t>(size) | (create ? 0x80000000u : 0u),
+                                             net_pack_hash(disc_path, mod.files_print));
         if (!create && size == entry.size) {
             layout.virtual_offset = entry.offset;
             mod.notes.push_back(disc_path + ": " + std::to_string(size) + " bytes, in place");
@@ -1025,10 +1098,29 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
                                        : disc_path + ": " + std::to_string(entry.size) + " -> " +
                                              std::to_string(size) + " bytes, relocated");
         }
+        if (netplay) {
+            const auto started = gettime();
+            const bool stream = pack_stream(disc_path, *file, endings);
+            if (stream) ++streams;
+            // Empty files can share the next file's address but own none of its bytes.
+            if (size != 0) {
+                mod.netplay_media.push_back({static_cast<std::uint32_t>(layout.virtual_offset / 4), stream});
+            }
+            media_ticks += gettime() - started;
+        }
         layouts.push_back(layout);
         applied.push_back(std::move(file));
     }
 
+    if (netplay) {
+        const auto started = gettime();
+        std::sort(mod.netplay_media.begin(), mod.netplay_media.end(), [](const auto& left, const auto& right) {
+            return left.start_word < right.start_word;
+        });
+        media_ticks += gettime() - started;
+        logf("Wii netplay: recognized %u music and movie files by their contents in %u ms.\n",
+             streams, static_cast<unsigned>(ticks_to_millisecs(media_ticks)));
+    }
     if (layouts.empty()) {  // every file patch was skipped above
         apply_shifts(shifts, fst, mod);
         out = std::move(mod);
@@ -1066,16 +1158,10 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
         return place_on_fragments(*fragments, source_offset, length, runs, e, usb ? RT_KIND_USB : RT_KIND_SD);
     };
     std::vector<std::uint8_t> table;
-    if (!build_redirect_table(layouts, placer, 0xFFFFFFFFu, static_cast<std::uint64_t>(probe.partition.offset), table,
-                              error)) {
+    if (!build_redirect_table(layouts, placer, table, error)) {
         return false;
     }
     const auto* header = reinterpret_cast<const rt_header*>(table.data());
-    const int status = rt_validate(header, table.size());
-    if (status != RT_OK) {
-        error = "compiled table failed validation: " + std::to_string(status);
-        return false;
-    }
     mod.entries.clear();
     for (std::uint32_t i = 0; i < header->entry_count; ++i) {
         const rt_entry entry = rt_read_entry(header, i);

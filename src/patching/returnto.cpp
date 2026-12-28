@@ -8,13 +8,6 @@
 namespace riftwii {
 namespace {
 
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
-}
-
 // li rD,value
 constexpr std::uint32_t li(unsigned d, std::uint16_t value) { return 0x38000000u | (d << 21) | value; }
 
@@ -97,14 +90,14 @@ ReturnToReport patch_return_to(const std::vector<CodeSpan>& spans, std::uint32_t
     if (!stub || sites.size() != 3) return report;
 
     // lis rH,1; ori rH,rH,1; lis rL,title>>16; ori rL,rL,title; blr
-    put32(stub, 0x3C000000u | (rh << 21) | 1u);
-    put32(stub + 4, 0x60000000u | (rh << 21) | (rh << 16) | 1u);
-    put32(stub + 8, 0x3C000000u | (rl << 21) | (title_low >> 16));
-    put32(stub + 12, 0x60000000u | (rl << 21) | (rl << 16) | (title_low & 0xFFFF));
-    put32(stub + 16, 0x4E800020u);
+    put_be32(stub, 0x3C000000u | (rh << 21) | 1u);
+    put_be32(stub + 4, 0x60000000u | (rh << 21) | (rh << 16) | 1u);
+    put_be32(stub + 8, 0x3C000000u | (rl << 21) | (title_low >> 16));
+    put_be32(stub + 12, 0x60000000u | (rl << 21) | (rl << 16) | (title_low & 0xFFFF));
+    put_be32(stub + 16, 0x4E800020u);
     for (const Site& site : sites) {
-        put32(site.at, 0x48000001u | ((stub_address - site.address) & 0x03FFFFFCu));  // bl stub
-        put32(site.at + 4, 0x60000000u);                                              // nop
+        put_be32(site.at, 0x48000001u | ((stub_address - site.address) & 0x03FFFFFCu));  // bl stub
+        put_be32(site.at + 4, 0x60000000u);                                              // nop
     }
     report.patched = true;
     return report;

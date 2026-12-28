@@ -2,6 +2,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rtfs.h"
 
+#include "rtbytes.h"
+
 #define RTFS_MODE_READ 0x01u
 #define RTFS_MODE_WRITE 0x02u
 enum { PATH_OUTSIDE = RTFS_PATH_OUTSIDE, PATH_DIR = RTFS_PATH_DIR, PATH_FILE = RTFS_PATH_FILE, PATH_BAD = RTFS_PATH_BAD };
@@ -58,7 +60,7 @@ static int path_type(const struct rtfs_context* ctx, const char* path, char* nam
     if (n - ctx->prefix_len - 1u > RTFAT_NAME_MAX) return PATH_BAD;
     for (i = 0; i < n - ctx->prefix_len - 1u; ++i) {
         const char c = path[ctx->prefix_len + 1u + i];
-        if (c == '/' || c == '\\') return PATH_BAD;
+        if (c == '/' || c == '\\' || c == ' ') return PATH_BAD; /* ISFS has no names with spaces */
         name[i] = c;
     }
     name[i] = 0;
@@ -178,21 +180,14 @@ static int riivo_device_name(const char* p) {
     return p != 0 && p[0] == 'f' && p[1] == 'i' && p[2] == 'l' && p[3] == 'e';
 }
 
-static void put_be32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
 static void put_stats(uint32_t out, uint32_t id, uint32_t size, uint32_t is_dir) {
     uint8_t* s = (uint8_t*)(uintptr_t)out;
-    put_be32(s, 0);
-    put_be32(s + 4, id);
-    put_be32(s + 8, 0);
-    put_be32(s + 12, size);
-    put_be32(s + 16, 0);
-    put_be32(s + 20, is_dir ? RTFS_RIIVO_MODE_DIR : RTFS_RIIVO_MODE_FILE);
+    rt_put_be32(s, 0);
+    rt_put_be32(s + 4, id);
+    rt_put_be32(s + 8, 0);
+    rt_put_be32(s + 12, size);
+    rt_put_be32(s + 16, 0);
+    rt_put_be32(s + 20, is_dir ? RTFS_RIIVO_MODE_DIR : RTFS_RIIVO_MODE_FILE);
 }
 
 /* What a failed request answers: opens say "not opened". */
@@ -234,7 +229,7 @@ static int next_component(struct rtfs_request* r, int* last) {
     }
     for (k = r->path_at; r->path[k] == '/'; ++k) {}
     *last = r->path[k] == 0;
-    return rtfat_valid_name(r->fat.name) ? 1 : -1;
+    return rtfat_valid_name(r->fat.name) ? 1 : -1; /* spaces too: a pack's folder may be "My Pack" */
 }
 
 static struct rtfs_dir* dir_of(struct rtfs_context* ctx, int32_t handle, uint32_t* slot) {
@@ -667,7 +662,8 @@ void rtfs_probe(struct rtfs_context* ctx, struct rtfs_request* r, const struct r
 static void open_found(struct rtfs_context* ctx, struct rtfs_request* r, int32_t failure) {
     struct rtfs_file* f = free_file(ctx, &r->slot);
     if (f == 0) { finish(ctx, r, failure); return; }
-    f->in_use = 1; f->mode = r->fat.length; copy_name(f->name, r->fat.name);
+    f->in_use = 1;
+    f->mode = r->fat.length;
     f->append = r->action != RTFS_ACTION_OPEN && (r->flags & RTFS_RIIVO_APPEND) != 0;
     f->fat.first_cluster = r->fat.found.first_cluster; f->fat.size = r->fat.found.size; f->fat.position = 0;
     f->fat.entry_lba = r->fat.found.entry_lba; f->fat.entry_index = r->fat.found.entry_index;

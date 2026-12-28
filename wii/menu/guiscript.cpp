@@ -37,7 +37,6 @@ int g_pad_press_frames = 0;
 u32 g_held = 0, g_held_new = 0;
 float g_from_x = 0, g_from_y = 0, g_to_x = 0, g_to_y = 0;
 int g_glide = 0, g_glide_frames = 0;
-std::string g_final_shot;
 
 u32 ButtonNamed(const std::string& name) {
     if (name == "A") return WPAD_BUTTON_A;
@@ -102,6 +101,7 @@ void Shot(const std::string& path, const void* xfb, int width, int height) {
 
 bool g_fail_launch = false;
 bool g_launch_shots = false;
+bool g_power_off = false;
 
 // Runs commands until one needs frames to pass.
 void Advance(const void* xfb, int width, int height) {
@@ -163,11 +163,12 @@ void Advance(const void* xfb, int width, int height) {
             g_launch_shots = true;
         } else if (cmd == "failnext") {
             g_fail_launch = true;
+        } else if (cmd == "poweroff") {
+            logf("guiscript: pressing the power button\n");
+            g_power_off = true;
         } else if (cmd == "crash") {
             logf("guiscript: crashing on purpose\n");
             asm volatile("trap");  // a program exception, in Dolphin too
-        } else if (cmd == "finalshot") {
-            words.next(g_final_shot);
         } else if (cmd == "mem") {
             std::string label;
             words.next(label);
@@ -185,6 +186,8 @@ void Advance(const void* xfb, int width, int height) {
 }  // namespace
 
 bool GuiScriptFailLaunch() { return g_fail_launch; }
+
+bool GuiScriptPowerOff() { return g_power_off; }
 
 void GuiScriptLaunchShot(int percent, const void* xfb, int width, int height) {
     if (g_launch_shots) Shot("sd:/riftwii/launch_" + std::to_string(percent) + ".bmp", xfb, width, height);
@@ -253,12 +256,6 @@ void GuiScriptApply() {
         userInput[0].pad.btns_h |= g_pad_press;
         --g_pad_press_frames;
     }
-}
-
-void GuiScriptFinalShot(const void* xfb, int width, int height) {
-    if (g_final_shot.empty() || !xfb) return;
-    Shot(g_final_shot, xfb, width, height);
-    g_final_shot.clear();
 }
 
 void GuiScriptAfterFrame(const void* xfb, int width, int height) {

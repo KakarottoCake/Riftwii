@@ -10,13 +10,6 @@
 namespace riftwii {
 namespace {
 
-void write_be32(std::uint8_t* p, std::uint32_t value) {
-    p[0] = static_cast<std::uint8_t>(value >> 24);
-    p[1] = static_cast<std::uint8_t>(value >> 16);
-    p[2] = static_cast<std::uint8_t>(value >> 8);
-    p[3] = static_cast<std::uint8_t>(value);
-}
-
 bool overlaps_stub(std::uint32_t start, std::uint32_t size) {
     if (size == 0) return false;
     const std::uint64_t end = static_cast<std::uint64_t>(start) + size;
@@ -46,14 +39,14 @@ std::vector<std::uint8_t> fill_return_stub(const std::uint8_t* image, std::size_
         return {};
     }
     std::vector<std::uint8_t> filled(image, image + size);
-    write_be32(filled.data() + RTSTUB_OFFSET_COUNT, static_cast<std::uint32_t>(titles.size()));
-    write_be32(filled.data() + RTSTUB_OFFSET_RESULT, 0);
+    put_be32(filled.data() + RTSTUB_OFFSET_COUNT, static_cast<std::uint32_t>(titles.size()));
+    put_be32(filled.data() + RTSTUB_OFFSET_RESULT, 0);
     for (std::size_t i = 0; i < RTSTUB_MAX_TITLES; ++i) {
         std::uint8_t* slot = filled.data() + RTSTUB_OFFSET_TITLES + i * RTSTUB_TITLE_BYTES;
         std::fill(slot, slot + RTSTUB_TITLE_BYTES, 0);
         if (i >= titles.size()) continue;
-        write_be32(slot, static_cast<std::uint32_t>(titles[i].title >> 32));
-        write_be32(slot + 4, static_cast<std::uint32_t>(titles[i].title));
+        put_be32(slot, static_cast<std::uint32_t>(titles[i].title >> 32));
+        put_be32(slot + 4, static_cast<std::uint32_t>(titles[i].title));
         std::copy(titles[i].view.begin(), titles[i].view.end(), slot + RTSTUB_TITLE_VIEW);
     }
     return filled;

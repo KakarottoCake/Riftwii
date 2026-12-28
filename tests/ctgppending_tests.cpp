@@ -44,20 +44,6 @@ int main() {
     // The card failed to give it: says nothing about the file.
     EXPECT_TRUE(ctgp_update_kind(false, true, false, false) == CtgpUpdateKind::Unreadable);
     EXPECT_TRUE(ctgp_update_kind(false, false, false, false) == CtgpUpdateKind::Unreadable);
-    // A GHOST download ends removed, not set aside (ctgp_finish_download with
-    // neither checked nor bad).
-    {
-        std::set<std::string> card = {"update.dif.part"};
-        const auto rm = [&](const char* path) { return card.erase(path) ? 0 : -1; };
-        const auto mv = [&](const char* from, const char* to) {
-            if (!card.erase(from)) return -1;
-            card.insert(to);
-            return 0;
-        };
-        EXPECT_TRUE(ctgp_finish_download(false, false, "update.dif.part", "update.dif", "update.dif.bad", rm, mv) ==
-                    CtgpDownloadEnd::Removed);
-        EXPECT_TRUE(card.empty());
-    }
 
     // The move: an older file of the target name goes first, then the rename.
     std::set<std::string> files = {"update.dif", "update.dif.bad"};

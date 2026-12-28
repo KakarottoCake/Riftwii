@@ -11,7 +11,7 @@
 #include "riftwii/themelist.hpp"
 
 // The theme browser's engine (Settings > Theme > Get more themes): the list
-// from riftwii.github.io, each theme's preview as a small texture, and the
+// from riftwii.com, each theme's preview as a small texture, and the
 // download and safe install of a theme into sd:/riftwii/themes. The page
 // that shows it is MenuThemeBrowser in rift_menu.cpp.
 //

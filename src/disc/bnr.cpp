@@ -6,21 +6,14 @@
 #include <algorithm>
 #include <cstring>
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/fst.hpp"
-#include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
-
-char lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
-
-bool same_path(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i)
-        if (lower(a[i]) != lower(b[i])) return false;
-    return true;
-}
 
 // "/./arc//x" and "arc/x" both as "/arc/x".
 std::string normal_path(const std::string& p) {
@@ -34,24 +27,6 @@ std::string normal_path(const std::string& p) {
         i = j + 1;
     }
     return out.empty() ? "/" : out;
-}
-
-void append_utf8(std::string& s, std::uint32_t c) {
-    if (c < 0x80) {
-        s += static_cast<char>(c);
-    } else if (c < 0x800) {
-        s += static_cast<char>(0xC0 | (c >> 6));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    } else if (c < 0x10000) {
-        s += static_cast<char>(0xE0 | (c >> 12));
-        s += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
-        s += static_cast<char>(0xF0 | (c >> 18));
-        s += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-        s += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (c & 0x3F));
-    }
 }
 
 // Big-endian UTF-16, up to `chars` or a zero.
@@ -74,14 +49,79 @@ std::string utf16be(const std::uint8_t* p, std::size_t chars) {
 
 }  // namespace
 
+bool unpack_nand_lz77(const std::uint8_t* data, std::size_t size, std::size_t at, std::uint8_t type, std::size_t want,
+                      std::vector<std::uint8_t>& out, std::string& error) {
+    std::vector<std::uint8_t> unpacked;
+    // The file says how big it gets: all of it is asked for at once, so too
+    // little memory is an error here and nothing below has to grow it.
+    if (!try_reserve(unpacked, want)) {
+        error = "there is not enough memory to unpack it (" + std::to_string(want) + " bytes)";
+        return false;
+    }
+    const auto available = [&](std::size_t bytes) {
+        if (at <= size && bytes <= size - at) return true;
+        error = "the compressed data ends early";
+        return false;
+    };
+    while (unpacked.size() < want) {
+        if (!available(1)) return false;
+        const std::uint8_t flags = data[at++];
+        for (int bit = 7; bit >= 0 && unpacked.size() < want; --bit) {
+            if ((flags & (1u << bit)) == 0) {
+                if (!available(1)) return false;
+                unpacked.push_back(data[at++]);
+                continue;
+            }
+            std::size_t length = 0, distance = 0;
+            if (type == 0x10) {
+                if (!available(2)) return false;
+                length = 3 + (data[at] >> 4);
+                distance = (((static_cast<std::size_t>(data[at]) & 0x0F) << 8) | data[at + 1]) + 1;
+                at += 2;
+            } else {
+                if (!available(2)) return false;
+                const std::uint8_t first = data[at];
+                const std::uint8_t second = data[at + 1];
+                if (first < 0x20) {
+                    if (!available(3)) return false;
+                    const std::uint8_t third = data[at + 2];
+                    if (first >= 0x10) {
+                        if (!available(4)) return false;
+                        distance = (((static_cast<std::size_t>(third) & 0x0F) << 8) | data[at + 3]) + 1;
+                        length = ((static_cast<std::size_t>(second) << 4) |
+                                  ((static_cast<std::size_t>(first) & 0x0F) << 12) |
+                                  (static_cast<std::size_t>(third) >> 4)) + 273;
+                        at += 4;
+                    } else {
+                        distance = (((static_cast<std::size_t>(second) & 0x0F) << 8) | third) + 1;
+                        length = (((static_cast<std::size_t>(first) & 0x0F) << 4) | (second >> 4)) + 17;
+                        at += 3;
+                    }
+                } else {
+                    distance = (((static_cast<std::size_t>(first) & 0x0F) << 8) | second) + 1;
+                    length = (first >> 4) + 1;
+                    at += 2;
+                }
+            }
+            if (distance > unpacked.size()) {
+                error = "a back-reference points before its start";
+                return false;
+            }
+            for (std::size_t i = 0; i < length && unpacked.size() < want; ++i)
+                unpacked.push_back(unpacked[unpacked.size() - distance]);
+        }
+    }
+    out.swap(unpacked);
+    return true;
+}
+
 bool lz77_decompress(const std::uint8_t* data, std::size_t size, std::vector<std::uint8_t>& out, std::string& error,
                      std::size_t max_out) {
     if (!data || size < 8 || std::memcmp(data, "LZ77", 4) != 0) {
         error = "not LZ77 data";
         return false;
     }
-    const std::uint32_t word = static_cast<std::uint32_t>(data[4]) | (static_cast<std::uint32_t>(data[5]) << 8) |
-                               (static_cast<std::uint32_t>(data[6]) << 16) | (static_cast<std::uint32_t>(data[7]) << 24);
+    const std::uint32_t word = le32(data + 4);
     if ((word & 0xFF) != 0x10) {
         error = "LZ77 type " + std::to_string(word & 0xFF) + " is not supported";
         return false;
@@ -94,43 +134,7 @@ bool lz77_decompress(const std::uint8_t* data, std::size_t size, std::vector<std
         error = "LZ77 data unpacks too large";
         return false;
     }
-    std::vector<std::uint8_t> o;
-    if (!try_reserve(o, want)) {
-        error = "out of memory for the LZ77 data";
-        return false;
-    }
-    std::size_t i = 8;
-    while (o.size() < want) {
-        if (i >= size) {
-            error = "LZ77 data ends early";
-            return false;
-        }
-        const std::uint8_t flags = data[i++];
-        for (int bit = 7; bit >= 0 && o.size() < want; --bit) {
-            if (!(flags & (1u << bit))) {
-                if (i >= size) {
-                    error = "LZ77 data ends early";
-                    return false;
-                }
-                o.push_back(data[i++]);
-                continue;
-            }
-            if (i + 1 >= size) {
-                error = "LZ77 data ends early";
-                return false;
-            }
-            const std::size_t length = (data[i] >> 4) + 3;
-            const std::size_t distance = (((data[i] & 0x0F) << 8) | data[i + 1]) + 1;
-            i += 2;
-            if (distance > o.size()) {
-                error = "LZ77 reference before the start";
-                return false;
-            }
-            for (std::size_t k = 0; k < length && o.size() < want; ++k) o.push_back(o[o.size() - distance]);
-        }
-    }
-    out.swap(o);
-    return true;
+    return unpack_nand_lz77(data, size, 8, 0x10, want, out, error);
 }
 
 bool U8Archive::parse(const std::uint8_t* data, std::size_t size, U8Archive& out, std::string& error) {
@@ -258,7 +262,7 @@ bool locate_banner_icon(std::vector<std::uint8_t>& buf, const std::function<bool
 bool U8Archive::find(const std::string& path, const std::uint8_t*& data, std::size_t& size) const {
     const std::string want = normal_path(path);
     for (const File& f : files_) {
-        if (!same_path(f.path, want)) continue;
+        if (!same_no_case(f.path, want)) continue;
         data = base_ + f.offset;
         size = f.size;
         return true;
@@ -278,8 +282,8 @@ std::vector<std::string> U8Archive::files_in(const std::string& dir, const std::
     std::vector<std::string> out;
     for (const File& f : files_) {
         if (f.path.size() < prefix.size() + suffix.size()) continue;
-        if (!same_path(f.path.substr(0, prefix.size()), prefix)) continue;
-        if (!same_path(f.path.substr(f.path.size() - suffix.size()), suffix)) continue;
+        if (!same_no_case(f.path.substr(0, prefix.size()), prefix)) continue;
+        if (!same_no_case(f.path.substr(f.path.size() - suffix.size()), suffix)) continue;
         out.push_back(f.path);
     }
     return out;
@@ -365,27 +369,23 @@ bool parse_opening_bnr(const std::uint8_t* data, std::size_t size, OpeningBanner
     return true;
 }
 
-namespace {
-
-// The FST entry of a file in a Wii partition's data.
-bool find_partition_file(const ByteSource& data, const std::string& path, FstEntry& out, std::string& error) {
-    PartitionDataHeader header;
-    if (!read_partition_data_header(data, header, error)) return false;
-    if (header.fst_size > (8u << 20)) {
+bool find_disc_file(const ByteSource& disc, const std::string& path, std::uint64_t fst_offset, std::uint64_t fst_size,
+                    bool offsets_are_words, FstEntry& out, std::string& error) {
+    if (fst_size > (8u << 20)) {
         error = "FST too large";
         return false;
     }
     std::vector<std::uint8_t> fst_bytes;
-    if (!try_resize(fst_bytes, static_cast<std::size_t>(header.fst_size))) {
+    if (!try_resize(fst_bytes, static_cast<std::size_t>(fst_size))) {
         error = "out of memory for the FST";
         return false;
     }
-    if (!data.read(header.fst_offset, fst_bytes.data(), fst_bytes.size())) {
+    if (!disc.read(fst_offset, fst_bytes.data(), fst_bytes.size())) {
         error = "cannot read the FST";
         return false;
     }
     Fst fst;
-    if (!Fst::parse(fst_bytes.data(), fst_bytes.size(), true, fst, error)) return false;
+    if (!Fst::parse(fst_bytes.data(), fst_bytes.size(), offsets_are_words, fst, error)) return false;
     const std::uint32_t index = fst.find(path, true);
     if (index == Fst::npos || fst.entries()[index].is_directory) {
         error = path + " is not on the disc";
@@ -393,6 +393,15 @@ bool find_partition_file(const ByteSource& data, const std::string& path, FstEnt
     }
     out = fst.entries()[index];
     return true;
+}
+
+namespace {
+
+// The FST entry of a file in a Wii partition's data.
+bool find_partition_file(const ByteSource& data, const std::string& path, FstEntry& out, std::string& error) {
+    PartitionDataHeader header;
+    return read_partition_data_header(data, header, error) &&
+           find_disc_file(data, path, header.fst_offset, header.fst_size, true, out, error);
 }
 
 }  // namespace
@@ -425,29 +434,8 @@ bool read_partition_file(const ByteSource& data, const std::string& path, const 
 
 bool read_partition_file(const ByteSource& data, const std::string& path, std::vector<std::uint8_t>& out,
                          std::string& error, std::size_t max_size) {
-    PartitionDataHeader header;
-    if (!read_partition_data_header(data, header, error)) return false;
-    if (header.fst_size > (8u << 20)) {
-        error = "FST too large";
-        return false;
-    }
-    std::vector<std::uint8_t> fst_bytes;
-    if (!try_resize(fst_bytes, static_cast<std::size_t>(header.fst_size))) {
-        error = "out of memory for the FST";
-        return false;
-    }
-    if (!data.read(header.fst_offset, fst_bytes.data(), fst_bytes.size())) {
-        error = "cannot read the FST";
-        return false;
-    }
-    Fst fst;
-    if (!Fst::parse(fst_bytes.data(), fst_bytes.size(), true, fst, error)) return false;
-    const std::uint32_t index = fst.find(path, true);
-    if (index == Fst::npos || fst.entries()[index].is_directory) {
-        error = path + " is not on the disc";
-        return false;
-    }
-    const FstEntry& e = fst.entries()[index];
+    FstEntry e;
+    if (!find_partition_file(data, path, e, error)) return false;
     if (e.size > max_size) {
         error = path + " is too large";
         return false;

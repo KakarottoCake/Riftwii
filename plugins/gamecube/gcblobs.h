@@ -5,8 +5,7 @@
 
 /* The GameCube runtime blobs (Makefile.runtime's build-runtime/), carried
  * in the gamecube plugin's .rodata (gcblobs.S) instead of the DOL: only
- * this plugin copies them into a game. The names and types are bin2s's,
- * which the DOL used for them before. */
+ * this plugin copies them into a game. */
 
 #include <stdint.h>
 

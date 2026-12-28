@@ -16,7 +16,6 @@ UTF-8 (wii/online/online.cpp downloads it as sd:/riftwii/titles-ko.txt).
 Pass additional titles-*.txt with --titles to retain their characters too.
 The title snapshot in tools/korean_title_chars.txt, all 2,350 KS X 1001
 syllables, Jamo blocks, and ko.po are always kept.
-Bold at weight 700 matches the weight of the menu's M PLUS Rounded 1c.
 """
 
 import argparse
@@ -29,16 +28,9 @@ from fontTools.ttLib.tables._g_l_y_f import dropImpliedOnCurvePoints
 from fontTools.varLib.instancer import instantiateVariableFont
 
 import make_menu_font
+from menu_font_chars import korean_required_characters
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-JAMO_RANGES = ((0x1100, 0x11FF), (0x3131, 0x318E),
-               (0xA960, 0xA97C), (0xD7B0, 0xD7C6), (0xD7CB, 0xD7FB))
-
-
-def common_syllables():
-    """KS X 1001's Hangul rows, rather than CP949's extended syllables."""
-    return {ord(bytes((lead, trail)).decode("euc_kr"))
-            for lead in range(0xB0, 0xC9) for trail in range(0xA1, 0xFF)}
 
 
 def text_codepoints(path):
@@ -49,15 +41,7 @@ def build(args):
     expected_hash = "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252"
     if hashlib.sha256(args.font.read_bytes()).hexdigest() != expected_hash:
         raise SystemExit("Use Noto Sans KR from the Google Fonts commit above")
-    wanted = common_syllables()
-    # Retain the title snapshot even if a later GameTDB download changes.
-    manifest = ROOT / "tools/korean_title_chars.txt"
-    for line in manifest.read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith("#"):
-            wanted.update(int(point, 16) for point in line.split())
-    for first, last in JAMO_RANGES:
-        wanted.update(range(first, last + 1))
-    wanted.update(text_codepoints(ROOT / "wii/lang/ko.po"))
+    wanted = korean_required_characters(ROOT)
     for path in args.titles:
         wanted.update(text_codepoints(path))
 

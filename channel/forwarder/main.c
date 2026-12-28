@@ -64,12 +64,8 @@ static u32 yuv_pair(const int* c0, const int* c1) {
     const int y0 = (77 * c0[0] + 150 * c0[1] + 29 * c0[2]) >> 8;
     const int y1 = (77 * c1[0] + 150 * c1[1] + 29 * c1[2]) >> 8;
     const int r = (c0[0] + c1[0]) >> 1, g = (c0[1] + c1[1]) >> 1, b = (c0[2] + c1[2]) >> 1;
-    int cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8);
-    int cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8);
-    if (cb < 0) cb = 0;
-    if (cb > 255) cb = 255;
-    if (cr < 0) cr = 0;
-    if (cr > 255) cr = 255;
+    const int cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8);
+    const int cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8);
     return ((u32)y0 << 24) | ((u32)cb << 16) | ((u32)y1 << 8) | (u32)cr;
 }
 

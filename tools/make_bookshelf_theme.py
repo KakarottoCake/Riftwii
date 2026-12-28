@@ -146,8 +146,6 @@ def wood(w, h, light, dark, phase=0.0, ring=0.085, wave=7.0):
 def shade(img, y0, y1, top, bottom):
     """Multiplies rows y0..y1 by a factor going from `top` to `bottom`."""
     n = y1 - y0
-    if n <= 0:
-        return
     f = np.linspace(top, bottom, n)[:, None, None]
     img[y0:y1] *= f
 
@@ -160,15 +158,14 @@ def background(W=640, shelves=None):
     # The wall: planks 60 high, each its own cut of the wood.
     y = 0
     while y < H:
-        ph = min(60, H - y)
+        ph = 60
         tone = RNG.uniform(-10, 10)
         plank = wood(W, ph, (214 + tone, 176 + tone, 122 + tone), (176 + tone, 132 + tone, 84 + tone),
                      phase=RNG.uniform(0, 6))
         img[y:y + ph] = plank
         # The seam: a dark groove with a lit edge under it.
         img[y:y + 1] *= 0.62
-        if y + 1 < H:
-            img[y + 1:y + 2] *= 1.08
+        img[y + 1:y + 2] *= 1.08
         y += ph
     # Light from above, a little darker at the sides.
     yy, xx = np.mgrid[0:H, 0:W]

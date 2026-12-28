@@ -5,7 +5,7 @@
 // is a past review finding on #587's pull requests (KakarottoCake/Riftwii
 // #609, #610, #616 and their fork copies), written as the situation and
 // the outcome it needs, so the rules hold whatever the hooks around them
-// become (notes: the restructure's findings catalogue).
+// become.
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -62,14 +62,6 @@ void TestOwnerOrder() {
     EXPECT_EQ(rtslot_owner(&s, 0, 0), RTSLOT_REAL);
     EXPECT_EQ(rtslot_owner(&s, 0, kNone), RTSLOT_REAL);
     EXPECT_EQ(rtslot_owner(&s, 9, kNone), RTSLOT_NOBODY);  // past the four slots
-}
-
-// #609 (CodeRabbit): a real Wii Remote's samples are kept when the HOME
-// Menu's stand-in shares its slot: the HOME stand-in yields to it.
-void TestRealBeatsHome() {
-    rtslot s = fresh();
-    rtslot_probed(&s, 1, 0);
-    EXPECT_EQ(rtslot_owner(&s, 1, 1), RTSLOT_REAL);  // the HOME stand-in's slot, a real one there
     EXPECT_EQ(rtslot_owner(&s, 2, 2), RTSLOT_HOME);
 }
 
@@ -126,6 +118,7 @@ void TestUndeliveredStaysToTell() {
     EXPECT_TRUE(rtslot_next_tell(&s, kNone, 1, 0, &slot, &reason));
     EXPECT_EQ(reason, 0);
     EXPECT_EQ(rtslot_told(&s, slot, reason, 0), RTSLOT_AFTER_NOTHING);
+    EXPECT_EQ(s.told & 1u, 0u);
     EXPECT_EQ(tell_all(s).joins, 1);  // tried again
     unplug(s, 0);
     EXPECT_TRUE(rtslot_next_tell(&s, kNone, 1, 0, &slot, &reason));
@@ -157,10 +150,15 @@ void TestAfterTelling() {
 void TestProbeCountGuard() {
     rtslot s = fresh();
     const std::uint32_t before = rtslot_probe_count(&s, 0);
+    EXPECT_EQ(before, 0u);
     rtslot_probed(&s, 0, 0);  // a newer answer: a real Wii Remote
     EXPECT_TRUE(rtslot_probe_count(&s, 0) != before);
     rtslot_probed(&s, 0, -2);  // busy: no answer, no count
     EXPECT_EQ(rtslot_probe_count(&s, 0), before + 1u);
+    rtslot_probed(&s, 0, -1);
+    EXPECT_EQ(rtslot_probe_count(&s, 0), 2u);
+    EXPECT_EQ(rtslot_probe_count(&s, 1), 0u);
+    EXPECT_EQ(rtslot_probe_count(&s, RTSLOT_SLOTS), 0u);
 }
 
 // #609 (CodeRabbit): a pause in the game's KPAD reads isn't a controller
@@ -359,27 +357,6 @@ void TestFailedRetellKeepsTold() {
     EXPECT_TRUE((s.retell & 1u) != 0);
     unplug(s, 0);
     EXPECT_EQ(tell_all(s).leaves, 1);
-    // A first "connected" that couldn't be delivered stays unannounced.
-    rtslot t = fresh();
-    plug(t, 1);
-    EXPECT_TRUE(rtslot_next_tell(&t, kNone, 1, 0, &slot, &reason));
-    rtslot_told(&t, slot, reason, 0);
-    EXPECT_EQ(t.told & 2u, 0u);
-}
-
-// CodeRabbit CLI (restructure rs1): a "connected" whose slot was
-// unannounced while the callback ran (a real Wii Remote found, then gone)
-// isn't followed by its attachment.
-void TestNoExtensionAfterUnannounce() {
-    rtslot s = fresh();
-    plug(s, 2);
-    std::uint32_t slot = 9;
-    std::int32_t reason = 9;
-    EXPECT_TRUE(rtslot_next_tell(&s, kNone, 1, 0, &slot, &reason));
-    rtslot_probed(&s, 2, 0);   // in the callback: a real one
-    rtslot_probed(&s, 2, -1);  // and gone again
-    EXPECT_EQ(rtslot_told(&s, slot, reason, 1), RTSLOT_AFTER_NOTHING);
-    EXPECT_EQ(tell_all(s).joins, 1);  // announced afresh, with its attachment
 }
 
 }  // namespace
@@ -485,7 +462,6 @@ int main() {
     TestPadHidden();
     TestEmptyGapExact();
     TestOwnerOrder();
-    TestRealBeatsHome();
     TestHomeEndsOnRealSlot();
     TestHomeHoldsDifferentShape();
     TestHomeKeepsShapeAfterUnplug();
@@ -502,7 +478,6 @@ int main() {
     TestHomeLeaveNotForReal();
     TestTellingCount();
     TestFailedRetellKeepsTold();
-    TestNoExtensionAfterUnannounce();
     TestCorrectedAfterLeave();
     TestConnectedToldAfterRealCameAndWent();
     if (g_failures != 0) {

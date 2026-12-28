@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* What a game's SIProbe(chan) hears for a port RiftWii plays a controller
- * on, shared by the GameCube loader (runtime/gc, gc_ports_probe) and the
+ * on, shared by the GameCube loader (runtime/gc, rt_si_probe) and the
  * Wii games' pad blob (runtime/pad, #510). Some games ask SIProbe which
  * device is in a port and only read a port's PADStatus when it is a
  * controller: Mario Kart: Double Dash!!'s JUTGamePad::read takes a port

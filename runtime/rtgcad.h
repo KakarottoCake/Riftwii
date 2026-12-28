@@ -79,6 +79,26 @@ extern "C" {
 #define GCAD_SWITCH_ANSWER_MS 1000u /* a Switch Pro start-up message's answer is waited for this long */
 #define GCAD_SETTLE_MS 500u       /* v5: a newly listed adapter is set up this long after the change */
 
+static inline int8_t gcad_relative(uint8_t raw, uint8_t origin) {
+    const int32_t v = (int32_t)raw - (int32_t)origin;
+    return (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v);
+}
+
+/* Whether one of a report's six analog bytes (stick x, y, substick x, y,
+ * L, R) reads as a pad at rest: a stick near the middle, a trigger let
+ * go. */
+static inline int gcad_axis_at_rest(uint32_t axis, uint8_t value) {
+    if (axis >= 4) return value <= GCAD_ORIGIN_TRIGGER_MAX;
+    return value >= 128 - GCAD_ORIGIN_SPREAD && value <= 128 + GCAD_ORIGIN_SPREAD;
+}
+
+static inline uint8_t gcad_steady_reads(uint32_t axis, uint8_t value, uint8_t previous, uint8_t reads) {
+    const int change = (int)value - (int)previous;
+    if (!gcad_axis_at_rest(axis, value)) return 0;
+    if (change < -GCAD_ORIGIN_STEADY_STEP || change > GCAD_ORIGIN_STEADY_STEP) return 1;
+    return reads < GCAD_ORIGIN_STEADY_READS ? (uint8_t)(reads + 1) : reads;
+}
+
 /* /dev/usb/hid ioctls. */
 #define GCAD_V4_GET_DEVICE_CHANGE 0u
 #define GCAD_V4_CONTROL 2u
@@ -103,7 +123,7 @@ extern "C" {
 
 /* Request slots: each has at most one request in flight. */
 #define GCAD_TAG_CHANGE 1u   /* device list, then (v5) AttachFinish */
-#define GCAD_TAG_SETUP 2u    /* v5: Attach, SuspendResume, GetDeviceInfo */
+#define GCAD_TAG_SETUP 2u    /* v5: SuspendResume, GetDeviceInfo */
 #define GCAD_TAG_IN 3u       /* the report poll */
 #define GCAD_TAG_OUT 4u      /* init, then rumble */
 #define GCAD_TAG_STOP 5u     /* gcad_stop's cancels, and a Switch Pro's stuck start-up */
@@ -137,7 +157,6 @@ extern "C" {
 #define GCAD_EV_FIRST_REPORT 9u /* a = device id, b = the four ports' status bytes, port 1 highest */
 #define GCAD_EV_ORIGIN 10u   /* a = port | how << 8 | L << 16 | R << 24, b = stick x, y, substick x, y (x highest) */
 
-/* How a port's origin was taken (GCAD_EV_ORIGIN). */
 #define GCAD_EV_HID_FOUND 11u /* a = VID/PID, b = device id */
 #define GCAD_EV_HID_MISSING 12u /* a = VID/PID: no mapping, never claimed */
 #define GCAD_EV_HID_LOST 13u /* a = VID/PID */
@@ -170,6 +189,7 @@ extern "C" {
 #define GCAD_HID_SWITCH_READ 17u
 #define GCAD_HID_DIAGS 18u
 
+/* How a port's origin was taken (GCAD_EV_ORIGIN). */
 #define GCAD_ORIGIN_RESTING 0u /* from a reading of the pad at rest */
 #define GCAD_ORIGIN_MIDDLE 1u  /* nothing steady at rest for GCAD_ORIGIN_WAIT_MS: the axes not settled took the middle */
 #define GCAD_ORIGIN_RECAL 2u   /* X+Y+Start held */
@@ -351,8 +371,6 @@ typedef struct gcad {
      * plugged in. */
     uint8_t switch_step, switch_reads, switch_answers, switch_retried, switch_logs;
     uint32_t diagnostic_seen;
-    uint32_t diagnostic_detail[GCAD_HID_DIAGS];
-    int32_t diagnostic_result[GCAD_HID_DIAGS];
     gcad_pad hid_pad;
     /* The device list's discovery records, asked (0) and answered (1):
      * one per new result, so retries every GCAD_RESCAN_MS cannot fill a
@@ -461,8 +479,7 @@ void gcad_env_invalidate(gcad* g, void* p, uint32_t len);
 void gcad_env_event(gcad* g, uint32_t code, uint32_t a, int32_t b);
 
 /* Zeroes the state. `version` is what GetVersion answered (4 or 5). */
-void gcad_init(gcad* g, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
-/* The same for a state `bytes` long (GCAD_OWNER_BYTES, GCAD_DORMANT_BYTES or
+/* The state is `bytes` long (GCAD_OWNER_BYTES, GCAD_DORMANT_BYTES or
  * GCAD_LINK_BYTES: a state shorter than GCAD_DORMANT_BYTES holds one port). */
 void gcad_init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
 void gcad_hub_init(gcad_hub* hub, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
@@ -510,7 +527,7 @@ void gcad_refresh_hid(gcad* adapter, uint32_t now);
 /* The adapter's device id when the loader already knows it: v5 hands
  * its device list out once per change, to whoever asks first, and the
  * menu's USB had it; the list request still goes out, for later changes.
- * Call it right after gcad_init. */
+ * Call it right after gcad_init_bytes. */
 void gcad_expect(gcad* g, int32_t dev_id);
 /* Starts the first device list, retries what failed, notices silence.
  * Call it often (every PADRead). `now` is a free-running tick count. */
@@ -528,19 +545,13 @@ uint32_t gcad_read_ports(gcad* g, uint32_t taken, gcad_pad out[GCAD_PORTS], uint
 void gcad_rumble(gcad* g, uint32_t port, uint32_t command);
 /* Stops for good: cancels what is in flight (Shutdown for the device
  * list, the endpoints' transfers) and sends nothing more. Done when
- * gcad_idle is 1; then v5 releases the device and the handle may close. */
+ * gcad_idle is 1; the caller can then close the handle. */
 void gcad_stop(gcad* g, uint32_t now);
 int gcad_idle(const gcad* g);
-/* v5: gives the device back (after gcad_stop is idle). */
-void gcad_release(gcad* g);
 
 /* Pure helpers (the host tests use them too). */
 uint32_t gcad_get32(const uint8_t* p);
 void gcad_put32(uint8_t* p, uint32_t v);
-/* The adapter in a v4 list: its device id, or -1. */
-int32_t gcad_find_v4(const uint8_t* list, uint32_t list_bytes);
-/* The adapter in a v5 list of `count` entries: its device id, or -1. */
-int32_t gcad_find_v5(const uint8_t* list, uint32_t count);
 /* A report's port: 1 and `out` when a controller is plugged in. */
 int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out);
 /* 1 when `now` differs from `before` the way the SDK's PADRead counts a

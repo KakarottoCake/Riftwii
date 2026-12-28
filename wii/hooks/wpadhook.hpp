@@ -89,8 +89,7 @@ bool pro_translator_wanted();
 bool pro_translator_every_link();
 
 // `record = false` installs only translation, without print/exit hooks or
-// synchronous IOS requirements. Current launch policy requests a report whenever
-// it enables this hook, so boot.cpp passes true; settings gates stay unchanged.
+// synchronous IOS requirements. Code builds use this for translation alone.
 // Before the <memory> patches, on the game as loaded. `known_ios` are the
 // resident's unhooked synchronous IOS_Open, IOS_Close, IOS_Write and
 // IOS_Ioctl when it is installed (the resident's own would send the

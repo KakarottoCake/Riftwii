@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The roots wii/online/tls.cpp trusts, for github.com and api.github.com (Sectigo,
-// cross-signed by USERTrust), from the Mozilla CA list as Git for Windows
-// ships it; generated with BearSSL's "brssl ta". Replace them if GitHub
-// changes its certificate authority. ISRG Root X1 (fifth) covers the
-// release downloads, which redirect to release-assets.githubusercontent.com.
+// Trust roots for HTTPS downloads. The GitHub roots (Sectigo, cross-signed
+// by USERTrust) come from the Mozilla CA list shipped by Git for Windows,
+// converted with BearSSL's "brssl ta". ISRG Root X1 covers release downloads
+// redirected to release-assets.githubusercontent.com.
 //
 // ISRG Root YR (RSA 4096) and ISRG Root YE (ECDSA P-384) are Let's Encrypt's
 // 2025 roots, taken from https://letsencrypt.org/certificates/ (valid to

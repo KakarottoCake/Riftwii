@@ -112,9 +112,8 @@ std::string match_emulator_cover(const std::string& game, const std::vector<std:
 // Separate miss files for each source mean enabling a fallback (or changing
 // its system/key) does not inherit a miss from another source.
 enum class EmulatorArtMissSource { Libretro, SteamGrid };
-bool emulator_art_miss_fresh(const std::string& text, EmulatorArtMissSource source,
-                             const std::string& identity, std::int64_t now);
-std::string emulator_art_miss(EmulatorArtMissSource source, const std::string& identity, std::int64_t now);
+bool emulator_art_miss_fresh(const std::string& text, const std::string& identity, std::int64_t now);
+std::string emulator_art_miss(const std::string& identity, std::int64_t now);
 
 struct SteamGridGame {
     std::uint32_t id = 0;

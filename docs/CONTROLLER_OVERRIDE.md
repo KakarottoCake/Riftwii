@@ -123,7 +123,7 @@ Pick **GameCube controller** for a game that takes GameCube controllers but not 
 
 **It isn't** a full motion controller. A GameCube controller can't swing, twist or point the way a Wii Remote does, so:
 
-- **Swings, throws and gestures** (Wii Sports' tennis and bowling, a pitch in Mario Super Sluggers, The Godfather's jabs) don't happen from the shake button. Each game reads its own motion in its own way; giving those moves a button takes a pack made for that game, such as a controls pack with a recorded gesture (see [Writing a controls pack](#writing-a-controls-pack)).
+- **Swings, throws and gestures** (Wii Sports' tennis and bowling, a pitch in Mario Super Sluggers, The Godfather's jabs) don't happen from the shake button. Each game reads its own motion in its own way. Giving those moves a button takes a pack made for that game, such as a controls pack with a recorded gesture (see [Writing a controls pack](#writing-a-controls-pack)).
 - **The Nunchuk can't be shaken** separately from the Wii Remote, so a game that wants both shaken in turn (Donkey Kong: Barrel Blast's racing) needs a pack.
 - **The pointer moves from a stick**, so pointing is slower and less exact than a real Wii Remote. Fine for menus and most aiming, harder for fast pointer games.
 - **Crash logs, mostly.** With a choice picked in **Controllers act as**, RiftWii's game crash recorder still saves crash logs, as the override's code now sits in the Wii's second memory area. The recorder is off when that code has to go back into the game's main memory instead, where some games (New Super Mario Bros. Wii) have no room for both (`boot.log` then says "Game crashes: not recorded: the GameCube controllers' stand-in uses that memory (its code is in MEM1 in this game)"). If a game crashes then, set it back to Default and turn off any pack that asks for a controller form (Default follows such a pack), then play to the crash again for a crash log for your report. Twilight Princess also keeps crash recording: its code stays in main memory and its working data stays at the top of the second memory. A disc image without its disc's BCA (a short mark some games check before they start) is another exception: the recorder's code is what gives the game that mark, so it stays, and it records crashes as usual. Apart from this setting, a code mod records no crashes while its own **Crash logs** switch (on its Mods page) is off: `boot.log` says "Game crashes: not recorded: crash logs are off for this code build" ("... for this code mod", with "BCA: answered by the crash recorder's blob, ... (crashes not recorded)", where the recorder's code still gives the game its BCA), and switching **Crash logs** on brings them back; changing **Controllers act as** doesn't. In Ghostbusters (which clears the top of main memory and cannot run code from the second memory), the recorder is off whatever this setting, as the GUIDE says; changing **Controllers act as** won't bring it back there.
@@ -141,9 +141,9 @@ A controls pack gives one game better GameCube controls on top of the override: 
 Two attributes on the pack's `<wiidisc>` line:
 
 - `riftwii-controllers="sideways"` picks the Wii controller: `classic`, `nunchuk`, `sideways` or `pointing` (the choices in **Controllers act as**). With the pack turned on, **Default** follows it.
-- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way. For a network pack, the layout the game uses and the gestures it names (from the `gestures` folder beside it) are copied when the game starts, into a folder of their own, `sd:/riftwii/riifs-controls/<PC>/`, apart from the pack's patches and saves, each layout with its gestures in a folder of its own, named for the layout's file plus a code from its path on the PC (so two layouts beside one `gestures` folder keep their own copies). They're replaced as a set: a gesture the PC no longer has is gone from the card too (the shared one is used), a layout the PC no longer has goes with its gestures (the built-in layout is used), and a copy that fails partway never leaves a new layout with old gestures (one that can't read the PC, or can't remove the old layout from the card, keeps the last set; one that fails while writing leaves none). A launch that can't reach the PC uses the last set. The SD card ignores letter case, so two files on the PC whose paths differ only in case (`Swing.txt` and `swing.txt`) share one copy on the card: a pack must not rely on them being different. A layout over 16 KiB, or a gesture over 32 KiB, isn't copied.
+- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way. For a network pack, the layout the game uses and the gestures it names (from the `gestures` folder beside it) are copied when the game starts, into a folder of their own, `sd:/riftwii/riifs-controls/<PC>/`, apart from the pack's patches and saves, each layout with its gestures in a folder of its own, named for the layout's file plus a code from its path on the PC (so two layouts beside one `gestures` folder keep their own copies). They're replaced as a set: a gesture the PC no longer has is gone from the card too (the shared one is used), a layout the PC no longer has goes with its gestures (the built-in layout is used), and a copy that fails partway never leaves a new layout with old gestures (one that can't read the PC, or can't remove the old layout from the card, keeps the last set, but one that fails while writing leaves none). A launch that can't reach the PC uses the last set. The SD card ignores letter case, so two files on the PC whose paths differ only in case (`Swing.txt` and `swing.txt`) share one copy on the card: a pack must not rely on them being different. A layout over 16 KiB, or a gesture over 32 KiB, isn't copied.
 
-Packs written before these names said `riftwii-gc-controllers` and `riftwii-gc-layout`; those still work.
+Packs written before these names said `riftwii-gc-controllers` and `riftwii-gc-layout`, and those still work.
 
 ```xml
 <wiidisc version="1" riftwii-controllers="sideways" riftwii-layout="nsmbw-controls/layout.txt">
@@ -177,7 +177,7 @@ The pack needs no patches of its own: an option that turns it on is enough. In t
 
 ### The layout file
 
-A plain text file (UTF-8; Notepad's "UTF-8" or "UTF-8 with BOM" both work). The first line says which format it is; `#` starts a comment; upper or lower case doesn't matter.
+A plain text file (UTF-8, and Notepad's "UTF-8" or "UTF-8 with BOM" both work). The first line says which format it is. `#` starts a comment, and upper or lower case doesn't matter.
 
 ```
 riftwii-layout 1
@@ -188,7 +188,7 @@ a = 2
 ```
 
 - **One section per Wii controller:** `[classic]`, `[nunchuk]`, `[sideways]`, `[pointing]`. Only the section for the controller the game gets is used, so one file can serve several.
-- **Buttons:** a GameCube button on the left (`a`, `b`, `x`, `y`, `z`, `start`, `l`, `r`, `up`, `down`, `left`, `right`), the Wii buttons it presses on the right, by comma (`y = 1, 2` presses both). The Wii Remote's are `a`, `b`, `1`, `2`, `plus`, `minus`, `home`, `up`, `down`, `left`, `right` (named as the Wii Remote is held upright, so in `[sideways]` the screen's left is the Wii Remote's `up`); `[nunchuk]` adds the Nunchuk's `c` and `z`; the Classic Controller's are `a`, `b`, `x`, `y`, `l`, `r`, `zl`, `zr`, `plus`, `minus`, `home` and the D-pad. `none` gives a button nothing.
+- **Buttons:** a GameCube button on the left (`a`, `b`, `x`, `y`, `z`, `start`, `l`, `r`, `up`, `down`, `left`, `right`), the Wii buttons it presses on the right, by comma (`y = 1, 2` presses both). The Wii Remote's are `a`, `b`, `1`, `2`, `plus`, `minus`, `home`, `up`, `down`, `left`, `right` (named as the Wii Remote is held upright, so in `[sideways]` the screen's left is the Wii Remote's `up`). `[nunchuk]` adds the Nunchuk's `c` and `z`, and the Classic Controller's are `a`, `b`, `x`, `y`, `l`, `r`, `zl`, `zr`, `plus`, `minus`, `home` and the D-pad. `none` gives a button nothing.
 - **Sticks:** each Wii controller gives the two sticks two jobs (the tables above). `stick = <job>` or `cstick = <job>` swaps them: `[classic]` has `left` and `right`, `[nunchuk]` `nunchuk` and `pointer`, `[sideways]` `dpad` and `tilt`, `[pointing]` `pointer` and `tilt`. Excite Truck steers with the control stick with `stick = tilt`.
 - **Anything the file doesn't name** keeps the override's own button.
 
@@ -196,9 +196,9 @@ a = 2
 
 In the Wii Remote sections, `shake` on a button shakes the Wii Remote while it's held, as the override's own shake button does. Three options tune it for the whole layout:
 
-- `burst <frames>` (1 to 120): each press plays that much shake, even a quick tap; held, it comes again after a short rest. A press during a burst plays one more burst after it; further presses during the same burst are dropped. For games that want one clean shake per move.
+- `burst <frames>` (1 to 120): each press plays that much shake, even a quick tap. Held, it comes again after a short rest. A press during a burst plays one more burst after it, and further presses during the same burst are dropped. For games that want one clean shake per move.
 - `speed <shakes a second>` (2 to 30).
-- `strength <g>` (1.0 to 5.0, one decimal; the override's own is 3.4).
+- `strength <g>` (1.0 to 5.0, one decimal, and the override's own is 3.4).
 
 The options go on a line in the plain section (`[sideways]`), not in a `[sideways when ...]` section.
 
@@ -218,8 +218,8 @@ stick = tilt
 ```
 
 - `context <name> = held <button>[, <button>...]` matches while any of them is held. The control stick pushed past half way counts too: `stick-left`, `stick-right`, `stick-up`, `stick-down`.
-- `context <name> = u8 0x80400000 == 2` matches a byte in the game's memory (`u16` and `u32` for two and four bytes; `!=` for "not", `& 0x10` for "any of these bits set", at least one bit). `u16 [0x80401000] + 0x24 & 0x10` follows a pointer first. Finding these addresses takes a memory search in Dolphin.
-- A `[<controller> when <name>]` section changes only the lines it names. At most four contexts are kept; the first that matches plays, otherwise the plain section.
+- `context <name> = u8 0x80400000 == 2` matches a byte in the game's memory (`u16` and `u32` for two and four bytes, `!=` for "not", `& 0x10` for "any of these bits set", at least one bit). `u16 [0x80401000] + 0x24 & 0x10` follows a pointer first. Finding these addresses takes a memory search in Dolphin.
+- A `[<controller> when <name>]` section changes only the lines it names. At most four contexts are kept, and the first that matches plays, otherwise the plain section.
 
 ### Gestures
 
@@ -233,9 +233,9 @@ a = gesture forehand
 ```
 
 - Its file is `gestures/forehand.txt` in the pack's folder (beside the layout file), or RiftWii's shared one, `sd:/riftwii/gestures/forehand.txt`. The pack's wins.
-- A file starts `riftwii-gesture 1`, then `device remote` (or `nunchuk`, or `both`), `rate 200` (moments a second) and optionally `loop` (held, it plays again), then one line per moment: the accelerometer's x, y and z in thousandths of a g, as the game's own Wii Remote library reports them (a Wii Remote lying flat, buttons up, reads `0 -1000 0`; `both`: the Wii Remote's three, then the Nunchuk's).
+- A file starts `riftwii-gesture 1`, then `device remote` (or `nunchuk`, or `both`), `rate 200` (moments a second) and optionally `loop` (held, it plays again), then one line per moment: the accelerometer's x, y and z in thousandths of a g, as the game's own Wii Remote library reports them (a Wii Remote lying flat, buttons up, reads `0 -1000 0`. `both`: the Wii Remote's three, then the Nunchuk's).
 - At most eight gestures a layout, and a gesture at most 400 moments and 4 seconds long. All of a layout's gestures share 16 KB of motion: each moment takes 6 bytes for one device and 12 for `both`, so four long `both` gestures don't all fit, and the log says which one was skipped. Gestures are recorded from a real Wii Remote rather than made up: games check motion closely, and made-up curves rarely pass.
-- **Recording one** takes RiftWii's recording build, made from the source (`make -f Makefile.wii TEST=1 RECORD=1`; it's never a release). With **Screenshots** on in Settings, play the game with a real Wii Remote, make the motion, then hold 1 and press HOME: instead of a screenshot, that saves the Wii Remote's last few seconds of motion. At its next start RiftWii puts it in `sd:/riftwii/motion/<game ID>-NNNN.txt`, and `python tools/gesture_trim.py <that file> --name forehand -o forehand.txt` finds the motion in it, shows its strength over time, and writes the gesture file (`--start` and `--end` pick the part by hand).
+- **Recording one** takes RiftWii's recording build, made from the source (`make -f Makefile.wii TEST=1 RECORD=1`, and it's never a release). With **Screenshots** on in Settings, play the game with a real Wii Remote, make the motion, then hold 1 and press HOME: instead of a screenshot, that saves the Wii Remote's last few seconds of motion. The next time the recording build starts, it puts the file in `sd:/riftwii/motion/<game ID>-NNNN.txt`, and `python tools/gesture_trim.py <that file> --name forehand -o forehand.txt` finds the motion in it, shows its strength over time, and writes the gesture file (`--start` and `--end` pick the part by hand).
 
 ### The player's own file
 

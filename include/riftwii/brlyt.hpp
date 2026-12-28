@@ -20,6 +20,12 @@
 // previews, so both draw the same thing.
 namespace riftwii {
 
+// Layouts and animations can alias a long name many times. Limit the
+// copied names, not just the offset table. Real names are short file names.
+constexpr std::size_t kMaxBannerNames = 1024;
+std::string fixed_name(const std::uint8_t* data, std::size_t size);
+bool append_banner_name(const std::uint8_t* data, std::size_t room, std::vector<std::string>& names);
+
 struct LytColor {
     std::uint8_t r = 255, g = 255, b = 255, a = 255;
 };
@@ -86,10 +92,8 @@ struct LytGroup {
 };
 
 struct Layout {
-    bool centered = true;
     float width = 0, height = 0;
     std::vector<std::string> textures;  // TPL names, as in arc/timg
-    std::vector<std::string> fonts;
     std::vector<LytMaterial> materials;
     std::vector<LytPane> panes;  // in file order; panes[0] is the root
     std::vector<LytGroup> groups;

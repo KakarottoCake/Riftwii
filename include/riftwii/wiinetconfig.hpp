@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace riftwii {
+
+// A Wii room has the host plus up to three guests; each guest lists only
+// the host, and the host lists one peer line per guest.
+constexpr unsigned kMaxWiinetPeers = 3;
+
+struct WiinetTrips {
+    std::uint16_t samples[120]{};
+    unsigned count = 0;
+
+    void add(unsigned milliseconds);
+};
+
+struct WiinetConfig {
+    bool enabled = false;
+    std::uint8_t role = 1;           // 1=host, 2=guest, 3=watch
+    std::uint16_t local_port = 53800;
+    std::uint8_t peer_count = 1;
+    std::uint32_t peer_ips[kMaxWiinetPeers] = {0x7F000001u, 0u, 0u};
+    std::uint16_t peer_ports[kMaxWiinetPeers] = {53801, 0, 0};
+    std::uint8_t total_players = 2;
+    std::uint8_t local_count = 1;
+    std::uint8_t local_start = 0;
+    std::uint8_t watcher_count = 0;  // 0..2 expected watcher addresses (host only)
+    std::uint32_t watcher_ips[2] = {};
+    std::uint8_t delay = 0;          // 0 = estimate from samples; otherwise a fixed test delay
+    std::uint8_t slack = 0;          // 0 = 4, the room's Normal; Short writes 2, Long 8
+    std::uint8_t max_batch = 8;
+    bool low_bw = true;
+    bool clock_sync = true;
+    bool di_hold = true;
+    // "save fresh": everyone, the host too, starts from no save instead of
+    // the host's ("save host", the default).
+    bool fresh_save = false;
+    std::uint32_t rng_addrs[4] = {};
+    std::uint32_t fault_type = 0;
+    std::uint32_t fault_frame = 0;
+};
+
+struct WiinetWatcherSlot {
+    bool active = false;
+    bool packs_ok = false;
+    bool phase2 = false;
+    std::uint32_t ip = 0;
+    std::uint16_t port = 0;
+};
+
+// `text` is the whole of sd:/riftwii/netplay.txt. Read as plain text, not
+// through C++ streams: those would pull about 400 KB of the C++ library
+// into the menu's program, under the MEM1 line where room is scarce.
+bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string& error);
+// A fixed delay overrides the estimate from the sampled trips to each peer.
+std::uint8_t wiinet_sampled_delay(const WiinetConfig& config, const WiinetTrips* trips);
+// In the game: how many updates both ends together must have to spare before
+// the delay drops below that (rt_wnet_state's lead_goal). 0: it never does,
+// for a delay netplay.txt sets.
+std::uint8_t wiinet_lead_goal(const WiinetConfig& config);
+// Whether this console relays other players' inputs through the host (a
+// host with more than one guest): the return trip through the host is two
+// one-way trips instead of one.
+bool wiinet_relays(const WiinetConfig& config);
+// Where the shared clock starts, once another console reported its own
+// clock (`reported`, 0 from a build that sends none) in a setup answer the
+// host received at `host_now`. The shared clock must not run ahead of any
+// console's real clock: Wii Sports sets its Bluetooth timer from a shared
+// read and the OS fires it by the real clock, so on a console whose clock
+// was behind the host's the timer waited out the difference (an hour on a
+// tester's pair) and the game never drew a frame. So the start moves back
+// to the earliest console's clock, `margin` ticks more; `start` is the
+// value so far and `host_seed` the host's own clock when the setup began.
+std::uint64_t wiinet_clock_start(std::uint64_t start, std::uint64_t host_seed, std::uint64_t host_now,
+                                 std::uint64_t reported, std::uint64_t margin);
+// How many updates without a button change may go in one packet, at most
+// `wanted`: the oldest waits up to a third of the frames the delay has to
+// spare after the trip there, so two thirds stay free for Wi-Fi hiccups.
+// With `relay` the trip there includes the second guest's leg through the host.
+std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms, bool relay = false);
+bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask);
+int wiinet_match_watcher_slot(const WiinetConfig& config, WiinetWatcherSlot slots[2],
+                              std::uint32_t ip, std::uint16_t port);
+void wiinet_free_watcher_slot(WiinetWatcherSlot& slot);
+unsigned wiinet_count_watchers_ready(const WiinetWatcherSlot slots[2]);
+bool wiinet_host_ready_to_start(const WiinetConfig& config, const WiinetWatcherSlot slots[2],
+                                bool guest_ready, std::uint32_t now_tb,
+                                std::uint32_t guest_ready_tb, std::uint32_t ticks_per_sec);
+unsigned wiinet_missing_watcher_ips(const WiinetConfig& config, const WiinetWatcherSlot slots[2],
+                                    std::uint32_t out_ips[2]);
+
+// The error a RiftPlay console gives when it stops waiting for the others
+// after `wait_seconds` (wii/hooks/wiinethook.cpp). The host says how many
+// of its `peer_count` guests never got ready (`missing`); a guest or a
+// watcher says whether it heard from the host at all (`heard_host`). A
+// console whose own launch fails never joins, and the consoles waiting for
+// it all used to say only "timed out waiting for peer" (a tester's
+// three-console Wii Party room).
+std::string wiinet_wait_timeout_error(bool host, unsigned peer_count, unsigned missing, bool heard_host,
+                                      unsigned wait_seconds);
+
+}  // namespace riftwii

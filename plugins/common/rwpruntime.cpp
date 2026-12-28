@@ -136,10 +136,6 @@ std::uint32_t close_open_streams() {
 
 using riftwii::plugin::escape;
 using riftwii::plugin::host;
-namespace riftwii::plugin {
-bool note_allocated(void* block);
-void note_freed(void* block);
-}  // namespace riftwii::plugin
 using riftwii::plugin::note_allocated;
 using riftwii::plugin::note_freed;
 
@@ -253,6 +249,14 @@ int strcmp(const char* a, const char* b) {
         ++b;
     }
     return static_cast<unsigned char>(*a) - static_cast<unsigned char>(*b);
+}
+
+int strcasecmp(const char* a, const char* b) {
+    while (*a != '\0' && tolower(static_cast<unsigned char>(*a)) == tolower(static_cast<unsigned char>(*b))) {
+        ++a;
+        ++b;
+    }
+    return tolower(static_cast<unsigned char>(*a)) - tolower(static_cast<unsigned char>(*b));
 }
 
 char* strcpy(char* to, const char* from) {

@@ -281,7 +281,6 @@ class SaveListTests(unittest.TestCase):
 
 class ExcludeTests(unittest.TestCase):
     def test_ids_and_comments(self):
-        import save_gamebanana
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write("# asked 2026-11-26 (issue 1)\n709787\n  12345  # another\nnot-an-id\n\n")
         self.assertEqual(save_gamebanana.read_excluded(f.name), {709787, 12345})
@@ -289,7 +288,6 @@ class ExcludeTests(unittest.TestCase):
         Path(f.name).unlink()
 
     def test_bom_and_odd_lines(self):
-        import save_gamebanana
         with tempfile.NamedTemporaryFile("wb", suffix=".txt", delete=False) as f:
             f.write(b"\xef\xbb\xbf709787\n\xc2\xb2\n# caf\xe9 (Latin-1)\n12345\n")
         try:

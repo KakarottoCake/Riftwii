@@ -27,15 +27,16 @@ bool g_notice_shown = false;
 constexpr const char* kPath = "sd:/riftwii/writetest.tmp";
 constexpr const char* kDir = "sd:/riftwii";
 
+int IoError() {
+    const int error = errno;
+    return error == 0 ? EIO : error;
+}
+
 int RealOpen(void*, int* fd_out) {
     errno = 0;
     int fd = ::open(kPath, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) {
-        int open_error = errno;
-        if (open_error == 0) {
-            open_error = EIO;
-        }
-        return open_error;
+        return IoError();
     }
     *fd_out = fd;
     return 0;
@@ -46,11 +47,7 @@ int RealMkdir(void*) {
     if (::mkdir(kDir, 0777) == 0) {
         return 0;
     }
-    int mkdir_error = errno;
-    if (mkdir_error == 0) {
-        mkdir_error = EIO;
-    }
-    return mkdir_error;
+    return IoError();
 }
 
 int RealWrite(void*, int fd) {
@@ -60,11 +57,7 @@ int RealWrite(void*, int fd) {
     if (write_result == 1) {
         return 0;
     }
-    int write_error = errno;
-    if (write_error == 0) {
-        write_error = EIO;
-    }
-    return write_error;
+    return IoError();
 }
 
 int RealClose(void*, int fd) {
@@ -72,11 +65,7 @@ int RealClose(void*, int fd) {
     if (::close(fd) == 0) {
         return 0;
     }
-    int close_error = errno;
-    if (close_error == 0) {
-        close_error = EIO;
-    }
-    return close_error;
+    return IoError();
 }
 
 int RealRemove(void*) {
@@ -84,22 +73,14 @@ int RealRemove(void*) {
     if (std::remove(kPath) == 0) {
         return 0;
     }
-    int remove_error = errno;
-    if (remove_error == 0) {
-        remove_error = EIO;
-    }
-    return remove_error;
+    return IoError();
 }
 
 int RealFreeBytes(void*, unsigned long long* bytes_out) {
     errno = 0;
     struct statvfs info{};
     if (::statvfs("sd:/", &info) != 0) {
-        int free_error = errno;
-        if (free_error == 0) {
-            free_error = EIO;
-        }
-        return free_error;
+        return IoError();
     }
     unsigned long long unit = static_cast<unsigned long long>(info.f_frsize);
     if (unit == 0) {
@@ -115,9 +96,6 @@ void LogRemoveError(int remove_error) {
         return;
     }
     const char* detail = ::strerror(remove_error);
-    if (detail == nullptr) {
-        detail = "unknown";
-    }
     logf("SD card: the test file could not be removed (%s)\n", detail);
 }
 }  // namespace
@@ -156,9 +134,6 @@ void ProbeSdWrite(bool sd_mounted) {
     if (!::riftwii::SdWriteProbe(sd_mounted, ops, &result)) {
         return;
     }
-    if (!result.did_probe) {
-        return;
-    }
     g_kind.store(result.kind);
     if (result.kind == ::riftwii::SdWriteKind::Fine) {
         LogRemoveError(result.first_remove_error);
@@ -166,9 +141,6 @@ void ProbeSdWrite(bool sd_mounted) {
         return;
     }
     const char* detail = ::strerror(result.error);
-    if (detail == nullptr) {
-        detail = "unknown";
-    }
     char free_text[32];
     if (result.free_bytes_known) {
         unsigned long long free_kib = result.free_bytes / 1024ULL;

@@ -7,11 +7,12 @@ details live in `docs/`, and this file points there rather than repeating them.
 
 ## Project overview
 
-RiftWii is a Wii homebrew loader for Riivolution-format mod packs, written
-from scratch (clean room). It starts games from the disc, a USB drive or the
-SD card (WBFS, ISO or Dolphin's RVZ), patches them while they load and keeps a
-small runtime inside the running game to serve the pack's files. It is
-GPL-3.0-or-later.
+RiftWii is an all-in-one Wii and GameCube gaming platform for the Wii, written
+from scratch (clean room), with Riivolution-format mod packs at its core. Call
+it that, not a USB loader, in anything players read. It starts games from the
+disc, a USB drive or the SD card (WBFS, ISO or Dolphin's RVZ), patches them
+while they load and keeps a small runtime inside the running game to serve the
+pack's files. It is GPL-3.0-or-later.
 
 Where things are (the full map is [docs/MAP.md](docs/MAP.md), the design
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):

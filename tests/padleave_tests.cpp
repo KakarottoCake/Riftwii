@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The way back from a Wii game by a GameCube controller (runtime/rtleave.h,
 // #224): the combo, what counts as writing a save, and when it leaves.
+#include "gcwii_pads.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -18,39 +19,24 @@ static int g_failures = 0;
 
 namespace {
 
-// Four PADStatus records: no pad anywhere (err -1), unless set.
-struct Pads {
-    std::uint8_t bytes[RTLEAVE_PADS * RTLEAVE_STATUS_BYTES];
-    Pads() {
-        std::memset(bytes, 0, sizeof(bytes));
-        for (unsigned i = 0; i < RTLEAVE_PADS; ++i) bytes[i * RTLEAVE_STATUS_BYTES + 10] = 0xFF;
-    }
-    void pad(unsigned port, std::uint16_t buttons) {
-        std::uint8_t* s = bytes + port * RTLEAVE_STATUS_BYTES;
-        s[0] = static_cast<std::uint8_t>(buttons >> 8);
-        s[1] = static_cast<std::uint8_t>(buttons);
-        s[10] = 0;
-    }
-};
-
-constexpr std::uint16_t kStart = 0x1000, kL = 0x0040, kR = 0x0020, kZ = 0x0010, kA = 0x0100;
+static_assert(RTLEAVE_PADS == 4 && RTLEAVE_STATUS_BYTES == 12);
 
 void TestHeld() {
     Pads none;
-    EXPECT_FALSE(rtleave_held(none.bytes));
+    EXPECT_FALSE(rtleave_held(none.s));
     // The combo on port 3 (others empty), with A held too: held.
     Pads third;
-    third.pad(2, kStart | kL | kR | kZ | kA);
-    EXPECT_TRUE(rtleave_held(third.bytes));
+    third.plug(2, kGcStart | kGcL | kGcR | kGcZ | kGcA);
+    EXPECT_TRUE(rtleave_held(third.s));
     // Missing Z: not held.
     Pads partial;
-    partial.pad(0, kStart | kL | kR);
-    EXPECT_FALSE(rtleave_held(partial.bytes));
+    partial.plug(0, kGcStart | kGcL | kGcR);
+    EXPECT_FALSE(rtleave_held(partial.s));
     // The buttons in a port that reports no pad (err set): not held.
     Pads stale;
-    stale.pad(1, kStart | kL | kR | kZ);
-    stale.bytes[1 * RTLEAVE_STATUS_BYTES + 10] = 0xFD;  // PAD_ERR_TRANSFER
-    EXPECT_FALSE(rtleave_held(stale.bytes));
+    stale.plug(1, kGcStart | kGcL | kGcR | kGcZ);
+    stale.s[1 * RTLEAVE_STATUS_BYTES + 10] = 0xFD;  // PAD_ERR_TRANSFER
+    EXPECT_FALSE(rtleave_held(stale.s));
 }
 
 // An SDK request block: command, result, fd, then the arguments.
@@ -99,10 +85,15 @@ void TestSaveRequests() {
     }
 }
 
-void TestDue() {
+rtleave Fresh() {
     rtleave l{};
     l.hold = 100;
     l.quiet = 50;
+    return l;
+}
+
+void TestDue() {
+    rtleave l = Fresh();
     // The hold starts, then counts to `hold`.
     EXPECT_FALSE(rtleave_due(&l, 1, 10, 0, 0));
     EXPECT_FALSE(rtleave_due(&l, 1, 60, 0, 0));
@@ -116,18 +107,14 @@ void TestDue() {
 
     // A save while it is held: the hold runs out but the save is recent,
     // so it waits; still held once the save has been quiet: it goes.
-    rtleave s{};
-    s.hold = 100;
-    s.quiet = 50;
+    rtleave s = Fresh();
     EXPECT_FALSE(rtleave_due(&s, 1, 1000, 0, 0));
     rtleave_note_save(&s, 1090);
     EXPECT_FALSE(rtleave_due(&s, 1, 1101, 0, 0));
     EXPECT_FALSE(rtleave_due(&s, 1, 1130, 0, 0));
     EXPECT_TRUE(rtleave_due(&s, 1, 1142, 0, 0));
     // Let go while the save held it back: nothing, and a new hold is needed.
-    rtleave t{};
-    t.hold = 100;
-    t.quiet = 50;
+    rtleave t = Fresh();
     EXPECT_FALSE(rtleave_due(&t, 1, 2000, 0, 0));
     rtleave_note_save(&t, 2095);
     EXPECT_FALSE(rtleave_due(&t, 1, 2101, 0, 0));
@@ -138,9 +125,7 @@ void TestDue() {
 
     // Saves on the SD card: the resident's last write counts the same,
     // once it has written at all.
-    rtleave r{};
-    r.hold = 100;
-    r.quiet = 50;
+    rtleave r = Fresh();
     EXPECT_FALSE(rtleave_due(&r, 1, 3000, 0, 0));
     EXPECT_FALSE(rtleave_due(&r, 1, 3101, 1, 3080));
     EXPECT_TRUE(rtleave_due(&r, 1, 3131, 1, 3080));
@@ -162,9 +147,7 @@ void TestDue() {
     EXPECT_FALSE(rtleave_quiet(&r, 900000, rtleave_resident(1, 1, 0), 3080));
 
     // The time base's low word wraps every 70 seconds or so.
-    rtleave w{};
-    w.hold = 100;
-    w.quiet = 50;
+    rtleave w = Fresh();
     EXPECT_FALSE(rtleave_due(&w, 1, 0xFFFFFFC0u, 0, 0));
     EXPECT_FALSE(rtleave_due(&w, 1, 0x00000010u, 0, 0));
     EXPECT_TRUE(rtleave_due(&w, 1, 0x00000030u, 0, 0));
@@ -174,9 +157,7 @@ void TestDue() {
 // fork's test PR): a save between the PADRead that asked and that sleep
 // is seen, so the way back waits for it.
 void TestQuietAtLeave() {
-    rtleave l{};
-    l.hold = 100;
-    l.quiet = 50;
+    rtleave l = Fresh();
     EXPECT_FALSE(rtleave_due(&l, 1, 4000, 0, 0));
     EXPECT_TRUE(rtleave_due(&l, 1, 4101, 0, 0));  // asked at this PADRead
     EXPECT_TRUE(rtleave_quiet(&l, 4102, 0, 0));    // nothing since: it goes
@@ -190,11 +171,6 @@ void TestQuietAtLeave() {
     EXPECT_TRUE(rtleave_quiet(&l, 4209, 1, 4158));
 }
 
-// Which sleep leaves. The main thread's always does (every game that
-// works today). In N64 Virtual Console games the main thread never sleeps
-// and a second thread reads the pads (Cruis'n USA, in Dolphin): that
-// thread's sleep leaves once the fallback wait has passed since the ask,
-// any other thread's never does.
 // Excite Truck's main thread never sleeps (Dolphin 23 Nov): the way back
 // leaves from the KPAD read on the thread that asked, after the fallback
 // wait, with interrupts on; never another thread's, never before the wait,
@@ -240,6 +216,11 @@ void TestOwnContext() {
     EXPECT_TRUE(rtleave_sample_fresh(0x00000010u, 0xFFFFFFF1u, 50));  // across the time base's wrap
 }
 
+// Which sleep leaves. The main thread's always does (every game that
+// works today). In N64 Virtual Console games the main thread never sleeps
+// and a second thread reads the pads (Cruis'n USA, in Dolphin): that
+// thread's sleep leaves once the fallback wait has passed since the ask,
+// any other thread's never does.
 void TestSleepLeaves() {
     const std::uint32_t kMain = 0x8018df78u, kPadThread = 0x80186048u, kOther = 0x80184af0u;
     const std::uint32_t kAsked = 1000u | 1u, kFallback = 500u;
@@ -284,13 +265,6 @@ const std::uint32_t kWrite = 4;  // a block's command word as submitted
 const std::uint32_t kReply = 8;  // what IOS writes there when it answers
 const std::uint32_t kBlockA = 0x80401000u;
 const std::uint32_t kBlockB = 0x80401040u;
-
-rtleave Fresh() {
-    rtleave l{};
-    l.hold = 100;
-    l.quiet = 50;
-    return l;
-}
 
 // Each slot's command word as the game would read it: `a` for kBlockA's
 // slot, `b` for kBlockB's, a reply for anything else.
@@ -420,24 +394,18 @@ void TestPendingSave() {
 // keeps it waiting as any hold.
 void TestHeldThrough() {
     for (std::uint32_t now : {5000u, 5001u}) {
-        rtleave l{};
-        l.hold = 100;
-        l.quiet = 50;
+        rtleave l = Fresh();
         rtleave_held_through(&l, now);
         EXPECT_TRUE(rtleave_due(&l, 1, now + 16, 0, 0));
     }
     {
-        rtleave l{};
-        l.hold = 100;
-        l.quiet = 50;
+        rtleave l = Fresh();
         rtleave_held_through(&l, 5000);
         EXPECT_FALSE(rtleave_due(&l, 0, 5016, 0, 0));  // let go: not this hold
         EXPECT_FALSE(rtleave_due(&l, 1, 5032, 0, 0));  // a new hold starts its own count
     }
     {
-        rtleave l{};
-        l.hold = 100;
-        l.quiet = 50;
+        rtleave l = Fresh();
         rtleave_note_save(&l, 4990);
         rtleave_held_through(&l, 5000);
         EXPECT_FALSE(rtleave_due(&l, 1, 5016, 0, 0));  // a save just now: wait for the quiet

@@ -18,9 +18,8 @@
 // start and end (offsets, 32-byte aligned, in order); each entry
 // segment << 28 | zero << 27 | down << 26 | offset. An entry names a word
 // outside its segment: with zero it becomes 0 when the segment is left out
-// (a header hook word, its replay and its way back, or the ports'
-// native_from), otherwise it is corrected by the segment's size (minus,
-// plus with down).
+// (a header hook word, its replay and its way back), otherwise it is
+// corrected by the segment's size (minus, plus with down).
 
 #include <cstdint>
 

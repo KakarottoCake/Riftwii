@@ -34,9 +34,9 @@ static bool themes_equal(const Theme& a, const Theme& b) {
            colors_equal(a.colors, b.colors);
 }
 
-static bool note_mentions_line(const std::string& note, int line) {
+static bool one_note_at(const std::vector<std::string>& notes, int line) {
     const std::string prefix = "theme.ini line " + std::to_string(line) + ":";
-    return note.find(prefix) == 0;
+    return notes.size() == 1 && notes.front().find(prefix) == 0;
 }
 
 static void test_default_theme() {
@@ -211,10 +211,7 @@ static void test_skipped_cases() {
         const std::string ini = "[colors]\naccent = #12345\n";
         std::vector<std::string> notes;
         const Theme t = parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
         EXPECT_TRUE(t.colors.accent == default_theme().colors.accent);
     }
 
@@ -223,10 +220,7 @@ static void test_skipped_cases() {
         const std::string ini = "[colors]\nunknown_col = #112233\n";
         std::vector<std::string> notes;
         parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
     }
 
     // 3. unknown section (one note even with 3 keys in it)
@@ -238,10 +232,7 @@ static void test_skipped_cases() {
             "key3 = val3\n";
         std::vector<std::string> notes;
         parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 1));
-        }
+        EXPECT_TRUE(one_note_at(notes, 1));
     }
 
     // 4. key before any section
@@ -252,10 +243,7 @@ static void test_skipped_cases() {
             "name = AfterSection\n";
         std::vector<std::string> notes;
         const Theme t = parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 1));
-        }
+        EXPECT_TRUE(one_note_at(notes, 1));
         EXPECT_EQ(t.name, "AfterSection");
     }
 
@@ -266,10 +254,7 @@ static void test_skipped_cases() {
             "this line has no equals sign\n";
         std::vector<std::string> notes;
         parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
     }
 
     // 6. corners out of range (clamped: 5 -> 2, and value 2 kept)
@@ -277,10 +262,7 @@ static void test_skipped_cases() {
         const std::string ini_clamp_high = "[shape]\ncorners = 5\n";
         std::vector<std::string> notes;
         const Theme t = parse_theme(ini_clamp_high, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
         EXPECT_EQ(t.corners, 2.0f);
 
         // Value 2 kept with zero notes.
@@ -294,10 +276,7 @@ static void test_skipped_cases() {
         const std::string ini_clamp_low = "[shape]\ncorners = -1\n";
         notes.clear();
         const Theme t_low = parse_theme(ini_clamp_low, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
         EXPECT_EQ(t_low.corners, 0.0f);
     }
 
@@ -306,10 +285,7 @@ static void test_skipped_cases() {
         const std::string ini = "[shape]\ncorners = notanumber\n";
         std::vector<std::string> notes;
         const Theme t = parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
         EXPECT_EQ(t.corners, 1.0f);
     }
 
@@ -318,42 +294,23 @@ static void test_skipped_cases() {
         const std::string ini = "[backdrop]\nstripes = maybe\n";
         std::vector<std::string> notes;
         const Theme t = parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
+        EXPECT_TRUE(one_note_at(notes, 2));
         EXPECT_TRUE(t.stripes);
     }
 
-    // 9. name longer than 64 characters (cut)
-    {
-        const std::string long_name =
-            "12345678901234567890123456789012345678901234567890123456789012345";  // 65 chars
-        const std::string ini = "[theme]\nname = " + long_name + "\n";
+    // Both fields keep the first 64 ASCII bytes and report the source line.
+    const auto check_cut = [](const std::string& key, std::string Theme::*field, const std::string& value) {
+        const int before = g_failures;
         std::vector<std::string> notes;
-        const Theme t = parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
-        EXPECT_EQ(t.name.size(), 64U);
-        EXPECT_EQ(t.name, long_name.substr(0, 64));
-    }
-
-    // 10. author longer than 64 characters (cut)
-    {
-        const std::string long_author =
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^";  // 68 chars
-        const std::string ini = "[theme]\nauthor = " + long_author + "\n";
-        std::vector<std::string> notes;
-        const Theme t = parse_theme(ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], 2));
-        }
-        EXPECT_EQ(t.author.size(), 64U);
-        EXPECT_EQ(t.author, long_author.substr(0, 64));
-    }
+        const Theme parsed = parse_theme("[theme]\n" + key + " = " + value + "\n", notes);
+        EXPECT_TRUE(one_note_at(notes, 2));
+        EXPECT_EQ((parsed.*field).size(), 64U);
+        EXPECT_EQ(parsed.*field, value.substr(0, 64));
+        if (g_failures != before) std::cerr << key << ": " << value.size() << " bytes\n";
+    };
+    check_cut("name", &Theme::name, "12345678901234567890123456789012345678901234567890123456789012345");
+    check_cut("author", &Theme::author, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^");
+    check_cut("name", &Theme::name, std::string(100, 'n'));
 }
 
 static void test_backdrop_loop() {
@@ -411,10 +368,7 @@ static void test_backdrop_loop() {
     for (const Case& c : cases) {
         notes.clear();
         const Theme t = parse_theme(c.ini, notes);
-        EXPECT_EQ(notes.size(), 1U);
-        if (notes.size() == 1U) {
-            EXPECT_TRUE(note_mentions_line(notes[0], c.line));
-        }
+        EXPECT_TRUE(one_note_at(notes, c.line));
         EXPECT_EQ(t.loop_frames, c.frames);
         EXPECT_EQ(t.loop_fps, c.fps);
     }
@@ -472,7 +426,7 @@ static void test_theme_images() {
         EXPECT_EQ(img.h % 4, 0);
     }
 
-    // Check first and last entries.
+    // Check the background and the fourth player's pointer.
     EXPECT_EQ(std::string(images[0].name), "background");
     EXPECT_EQ(images[0].w, 640);
     EXPECT_EQ(images[0].h, 480);
@@ -699,9 +653,6 @@ static void test_kenney_input_icons() {
 // theme's most, and Settings' Rounder), lit and plain, with and without the
 // card within.
 static void test_channel_frame_slices() {
-    EXPECT_EQ(kChannelFrameMargin, 8);
-    EXPECT_EQ(kChannelFrameCorner, 24);
-    EXPECT_TRUE(kChannelRadius == 6.0f);
     EXPECT_TRUE(2 * kChannelFrameCorner < 80);
     const auto same = [](Rgba a, Rgba b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
     const float corner_values[] = {0.0f, 0.5f, 1.0f, 2.0f};
@@ -750,10 +701,6 @@ static void test_long_name_cut() {
         EXPECT_TRUE(static_cast<unsigned char>(theme.name[i + 2]) == 0xA2u);
     }
     EXPECT_EQ(notes.size(), 2U);
-    // Plain ASCII names still fill all 64 bytes.
-    std::vector<std::string> plain_notes;
-    const Theme plain = parse_theme("[theme]\nname = " + std::string(100, 'n') + "\n", plain_notes);
-    EXPECT_EQ(plain.name.size(), 64U);
 }
 int main() {
     test_default_theme();

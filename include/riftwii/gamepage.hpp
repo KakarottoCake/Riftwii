@@ -6,7 +6,6 @@
 
 namespace riftwii {
 
-bool game_page_id(const std::string& id);
 std::string game_page_name(const LoaderSettings& settings, const std::string& id, const std::string& original);
 void game_page_rename(LoaderSettings& settings, const std::string& id, const std::string& name);
 bool game_page_hidden(const LoaderSettings& settings, const std::string& id);

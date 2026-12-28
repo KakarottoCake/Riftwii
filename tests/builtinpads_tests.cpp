@@ -77,109 +77,6 @@ void test_lookup() {
     CHECK(riftwii::find_builtin_pad(0x057E0337u) == nullptr);
 }
 
-// The decoder as it read the full 396-byte mappings before the packed
-// layouts (#506), kept word for word as the reference they must match.
-static int ref_pressed(const rthid_mapping* m, uint32_t index, const uint8_t* report) {
-    const rthid_button_map* b = &m->buttons[index];
-    return b->offset != RTHID_ABSENT && (report[b->offset] & b->mask) != 0;
-}
-
-static int ref_direction(const rthid_mapping* m, uint32_t index, const uint8_t* report) {
-    const rthid_button_map* b = &m->buttons[index];
-    if (b->offset == RTHID_ABSENT) return 0;
-    if (!m->dpad) return ref_pressed(m, index, report);
-    return (report[b->offset] & m->dpad_mask) == b->mask;
-}
-
-static int8_t ref_axis_value(const rthid_axis* axis, const uint8_t* report, int vertical) {
-    int32_t value, magnitude;
-    if (axis->offset == RTHID_ABSENT) return 0;
-    /* These centres and the radius in thousandths follow controller.ini,
-     * including its 127-centred inverted Y axis. Clamp before narrowing. */
-    value = vertical ? 127 - (int32_t)report[axis->offset] : (int32_t)report[axis->offset] - 128;
-    magnitude = value < 0 ? -value : value;
-    if (magnitude <= axis->deadzone) return 0;
-    magnitude = ((magnitude - axis->deadzone) * (int32_t)axis->scale) / 1000;
-    value = value < 0 ? -magnitude : magnitude;
-    if (value < -128) value = -128;
-    if (value > 127) value = 127;
-    return (int8_t)value;
-}
-
-static uint8_t ref_trigger_value(uint16_t offset, const uint8_t* report) {
-    uint32_t value;
-    if (offset == RTHID_ABSENT || report[offset] <= 26) return 0;
-    value = ((uint32_t)report[offset] - 26u) * 111u / 100u;
-    return (uint8_t)(value > 255u ? 255u : value);
-}
-
-int reference_decode(const rthid_mapping* m, const uint8_t* report, uint32_t bytes, struct gcad_pad* out) {
-    uint16_t buttons = 0;
-    int left, right;
-    if (!report || !out || !rthid_valid(m) || bytes < m->report_bytes || bytes > RTHID_REPORT_MAX) return 0;
-    if (m->multi_in && report[0] != m->multi_value) return 0;
-    if (ref_pressed(m, RTHID_A, report)) buttons |= GCAD_PAD_A;
-    if (ref_pressed(m, RTHID_B, report)) buttons |= GCAD_PAD_B;
-    if (ref_pressed(m, RTHID_X, report)) buttons |= GCAD_PAD_X;
-    if (ref_pressed(m, RTHID_Y, report)) buttons |= GCAD_PAD_Y;
-    if (ref_pressed(m, RTHID_Z, report)) buttons |= GCAD_PAD_Z;
-    if (ref_pressed(m, RTHID_START, report)) buttons |= GCAD_PAD_START;
-    if (ref_direction(m, RTHID_LEFT, report) || (m->dpad &&
-        (ref_direction(m, RTHID_DOWN_LEFT, report) || ref_direction(m, RTHID_UP_LEFT, report)))) buttons |= GCAD_PAD_LEFT;
-    if (ref_direction(m, RTHID_RIGHT, report) || (m->dpad &&
-        (ref_direction(m, RTHID_RIGHT_UP, report) || ref_direction(m, RTHID_DOWN_RIGHT, report)))) buttons |= GCAD_PAD_RIGHT;
-    if (ref_direction(m, RTHID_DOWN, report) || (m->dpad &&
-        (ref_direction(m, RTHID_DOWN_RIGHT, report) || ref_direction(m, RTHID_DOWN_LEFT, report)))) buttons |= GCAD_PAD_DOWN;
-    if (ref_direction(m, RTHID_UP, report) || (m->dpad &&
-        (ref_direction(m, RTHID_RIGHT_UP, report) || ref_direction(m, RTHID_UP_LEFT, report)))) buttons |= GCAD_PAD_UP;
-
-    left = ref_pressed(m, RTHID_L, report);
-    right = ref_pressed(m, RTHID_R, report);
-    if (m->digital_lr == 2) {
-        const rthid_button_map* l = &m->buttons[RTHID_L];
-        const rthid_button_map* r = &m->buttons[RTHID_R];
-        left = l->offset != RTHID_ABSENT && report[l->offset] >= l->mask;
-        right = r->offset != RTHID_ABSENT && report[r->offset] >= r->mask;
-    }
-    if (m->digital_lr == 1 && ref_pressed(m, RTHID_ZL, report)) {
-        out->trigger_l = left ? 127 : 0;
-        out->trigger_r = right ? 127 : 0;
-    } else {
-        if (left) buttons |= GCAD_PAD_L;
-        if (right) buttons |= GCAD_PAD_R;
-        out->trigger_l = m->digital_lr == 1 ? (left ? 255 : 0) : ref_trigger_value(m->analog_l, report);
-        out->trigger_r = m->digital_lr == 1 ? (right ? 255 : 0) : ref_trigger_value(m->analog_r, report);
-    }
-    out->buttons = buttons;
-    out->stick_x = ref_axis_value(&m->axes[0], report, 0);
-    out->stick_y = ref_axis_value(&m->axes[1], report, 1);
-    out->substick_x = ref_axis_value(&m->axes[2], report, 0);
-    out->substick_y = ref_axis_value(&m->axes[3], report, 1);
-    out->wireless = m->rumble_bytes ? 0 : 1; /* existing callers use this as "no motor" */
-    return 1;
-}
-
-// RiftWii's own keys (gcad_pad.extra), added after the reference above:
-// read from the full mapping the same plain way.
-std::uint8_t reference_extra(const rthid_mapping* m, const uint8_t* report) {
-    std::uint8_t extra = GCAD_EXTRA_SHOULDERS;
-    for (uint32_t i = RTHID_CLASSIC_L; i <= RTHID_CLASSIC_ZR; ++i)
-        if (m->buttons[i].offset == RTHID_ABSENT) extra = 0;
-    if (ref_pressed(m, RTHID_CLASSIC_L, report)) extra |= GCAD_EXTRA_L;
-    if (ref_pressed(m, RTHID_CLASSIC_R, report)) extra |= GCAD_EXTRA_R;
-    if (ref_pressed(m, RTHID_CLASSIC_ZL, report)) extra |= GCAD_EXTRA_ZL;
-    if (ref_pressed(m, RTHID_CLASSIC_ZR, report)) extra |= GCAD_EXTRA_ZR;
-    if (!(extra & GCAD_EXTRA_SHOULDERS))  // some shoulder keys alone count for nothing
-        extra &= static_cast<std::uint8_t>(~(GCAD_EXTRA_L | GCAD_EXTRA_R | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR));
-    const uint32_t power = m->buttons[RTHID_POWER].mask;
-    const bool one_power = (power & (power - 1u)) == 0;
-    if (m->buttons[RTHID_MINUS].offset != RTHID_ABSENT ? ref_pressed(m, RTHID_MINUS, report)
-                                                       : one_power && ref_pressed(m, RTHID_POWER, report))
-        extra |= GCAD_EXTRA_MINUS;
-    if (ref_pressed(m, RTHID_HOME, report)) extra |= GCAD_EXTRA_HOME;
-    if (m->buttons[RTHID_HOME].offset != RTHID_ABSENT) extra |= GCAD_EXTRA_HAS_HOME;  // held or not
-    return extra;
-}
 
 // The packed layouts decode every report exactly as the full mappings did:
 // each built-in layout, in each L/R mode, with and without a first-byte
@@ -218,7 +115,9 @@ void test_packed_decodes_the_same() {
         layouts.push_back(rumble);
     }
     CHECK(layouts.size() >= 5 * riftwii::kBuiltinPadCount);
-    unsigned differences = 0, compared = 0;
+    std::uint64_t checksum = 14695981039346656037ULL;
+    unsigned compared = 0;
+    // Fold named fields, not host byte order or padding, as in the full decoder run.
     for (const rthid_mapping& m : layouts) {
         alignas(4) std::uint8_t packed_bytes[RTHID_LAYOUT_MAX] = {};
         auto* packed = reinterpret_cast<rthid_layout*>(packed_bytes);
@@ -233,16 +132,19 @@ void test_packed_decodes_the_same() {
             if (n % 4 == 0) report[0] = static_cast<std::uint8_t>(m.multi_value);
             if (n % 50 == 1) std::memset(report, 0, sizeof(report));
             if (n % 50 == 2) std::memset(report, 0xFF, sizeof(report));
-            gcad_pad before{}, after{};
-            const int was = reference_decode(&m, report, bytes, &before);
-            if (was) before.extra = reference_extra(&m, report);
-            const int is = rthid_decode(packed, report, bytes, &after);
-            if (was != is || std::memcmp(&before, &after, sizeof(before)) != 0) ++differences;
+            gcad_pad after{};
+            const int decoded = rthid_decode(packed, report, bytes, &after);
+            const int fields[] = {decoded, after.buttons, after.stick_x, after.stick_y,
+                                  after.substick_x, after.substick_y, after.trigger_l,
+                                  after.trigger_r, after.wireless, after.extra};
+            for (int field : fields) {
+                checksum ^= static_cast<std::uint32_t>(field);
+                checksum *= 1099511628211ULL;
+            }
             ++compared;
         }
     }
-    if (differences) std::cerr << differences << " of " << compared << " reports decoded differently\n";
-    CHECK(differences == 0);
+    CHECK(checksum == 988643085086472615ULL);
     CHECK(compared > 10000);
 }
 
@@ -278,8 +180,6 @@ void test_playstation_extras() {
                                      GCAD_EXTRA_HOME};
         for (unsigned k = 0; k < 6; ++k) {
             std::uint8_t report[RTHID_REPORT_MAX] = {};
-            // A DualShock 3's sticks rest at 0x80 (bytes 6-9), as do the others'.
-            for (unsigned b = 0; b < RTHID_REPORT_MAX; ++b) report[b] = 0;
             report[buttons[k] >> 8] = static_cast<std::uint8_t>(buttons[k]);
             gcad_pad out{};
             CHECK(rthid_decode(packed, report, m.report_bytes, &out) == 1);

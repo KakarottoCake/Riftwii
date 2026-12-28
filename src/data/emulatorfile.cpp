@@ -137,13 +137,6 @@ bool check_placeholders(const EmulatorFile& file, const std::string& word, bool 
     return true;
 }
 
-std::string lower(std::string text) {
-    for (char& c : text) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
-    return text;
-}
-
 struct EmulatorFileFields {
     std::string format;
     std::string dol;
@@ -249,13 +242,13 @@ const char* validate_emulator_file(EmulatorFile& file, EmulatorFileFields& field
     if (file.name.empty() || file.system.empty() || fields.dol.empty() || file.folders.empty() || file.extensions.empty() || !fields.keys.count("args"))
         return "The emulator file is missing a required field.";
     file.dol = fields.dol.find(':') == std::string::npos ? app_folder + "/" + fields.dol : fields.dol;
-    if (!emulator_path_valid(file.dol) || lower(file.dol.substr(file.dol.size() > 4 ? file.dol.size() - 4 : 0)) != ".dol")
+    if (!emulator_path_valid(file.dol) || !ends_with_no_case(file.dol, ".dol"))
         return "The emulator program must be a safe sd:/ or usb:/ DOL path.";
     for (const auto& folder : file.folders) {
         if (!emulator_path_valid(folder)) return "An emulator game folder is not a safe sd:/ or usb:/ path.";
     }
     for (auto& extension : file.extensions) {
-        extension = lower(extension);
+        extension = path_fold_case(extension);
         if (!identifier(extension) || extension.find('_') != std::string::npos)
             return "An emulator extension must contain only letters and digits.";
     }
@@ -384,7 +377,7 @@ bool emulator_game_matches(const EmulatorFile& emulator, const std::string& path
     }
     const auto dot = path.find_last_of('.');
     if (!inside || dot == std::string::npos) return false;
-    const auto extension = lower(path.substr(dot + 1));
+    const auto extension = path_fold_case(path.substr(dot + 1));
     return std::find(emulator.extensions.begin(), emulator.extensions.end(), extension) != emulator.extensions.end();
 }
 

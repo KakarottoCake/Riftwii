@@ -86,7 +86,9 @@ void shot_model_run(void* memory, const struct shot_model_script* script, struct
     context.close_async = 2;
     context.write_async = 3;
     context.ioctl_async = 4;
+#ifdef SHOT_LEGACY
     context.flags = RT_SHOT_FLAG_DIRECT;
+#endif
     context.inited = 1;
     context.number = 9998;
     state->fs_fd = -1;

@@ -37,9 +37,24 @@ std::string BorderNote(const std::string& game_id);
 // A headless launch (wii/launch/headless.hpp) passes what the other loader
 // chose: its cheat file, custom server domain and return-to title.
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless = nullptr);
+// Only Settings > Controllers of the above (the GameCube adapter, rumble and
+// calibrated sticks), for a GameCube game started without the menu, which
+// has no game page to take the rest from.
+void PrepareGcPadSettings();
 // Whether the code builds turned on for the game (with its cheats) can
 // run; `error` says why not, for the game page. Needs the card mounted.
 bool CheckCodeBuilds(const FrontendState& state, std::string& error);
+// A picked cheat whose code is cut short, which the player can go on with.
+struct CheatWarning {
+    std::string text;  // for the player; empty when there is none
+    std::string file;  // the cheat file it was read from
+    // What the player's Continue stands for (cheat_warning_accepted): this
+    // text about this file. When the chosen file is gone from the card, the
+    // game's other file can have a cheat of the same name.
+    std::string key() const { return file + "\n" + text; }
+};
+// Needs the card mounted.
+CheatWarning IncompleteCheatWarning(const FrontendState& state);
 // "Controllers act as" on Default (where no pack asks for a form): whether USB
 // controllers play as Classic Controllers in this game (a USB pad RiftWii
 // can use plugged in, HidPadsConnected: a layout on the card alone isn't
@@ -75,9 +90,11 @@ bool ForgetPlays(const std::string& game_id);
 // `compact` leaves the date out (the page line is too wide).
 std::string PlayNote(const std::string& game_id, bool compact = false);
 
-// Home's own order (sd:/riftwii/order.txt, riftwii/homeorder.hpp), read
-// once; and written back after the player moves a game.
-const std::vector<std::string>& HomeOrder();
+// Home's own order (sd:/riftwii/order.txt, riftwii/homeorder.hpp) and
+// Homebrew's (sd:/riftwii/homebrew-order.txt, apart so moving an app can't
+// rearrange Favorites), each read once, and written back after a move.
+enum class OrderList { Home, Homebrew };
+const std::vector<std::string>& HomeOrder(OrderList list = OrderList::Home);
 // The player's own case colours (sd:/riftwii/case_colors.txt,
 // riftwii/casecolour.hpp), read once; none when there is no file.
 const CaseColourOverrides& PlayerCaseColours();
@@ -86,6 +103,8 @@ const CaseColourOverrides& PlayerCaseColours();
 // card, so the next use reads them again (the card was taken out, maybe
 // swapped).
 void ForgetCardHistoryAndOrder();
-void SaveHomeOrder(const std::vector<std::string>& order);
+// False when the order isn't on the card afterwards (a file that couldn't
+// be read is kept, or the write failed): it lasts until RiftWii closes.
+bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list = OrderList::Home);
 
 }  // namespace riftwii::wii

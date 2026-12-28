@@ -87,12 +87,10 @@ PlayerOrderResult reorder_players(const PlayerDevices& input, const PlayerOrder&
         active[player] = *registered;
         // Keep the original active record when present. libogc may have
         // changed only its address, leaving name bytes from an older entry.
-        bool found = false;
         for (const auto& previous : input.active) {
             if (previous.address != address) continue;
-            if (found) return PlayerOrderResult::Invalid;
             active[player] = previous;
-            found = true;
+            break;
         }
     }
 

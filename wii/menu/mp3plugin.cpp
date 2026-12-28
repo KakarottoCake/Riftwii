@@ -36,7 +36,6 @@ lwp_t g_thread = LWP_THREAD_NULL;
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_ended{false};
 std::atomic<bool> g_paused{false};
-std::atomic<int> g_volume{110};
 bool g_initial_eof = false;
 // Bytes per second of the song's PCM, and the size of the last block given
 // to the voice: together they say how long the voice still plays at the end.
@@ -130,12 +129,9 @@ void* Mp3Thread(void*) {
     return nullptr;
 }
 
-}  // namespace
-
 // The audio buffers back to MEM2 once nothing plays from them: after a stop,
 // and after a start that failed (the fallback plays Wii Menu or Ogg music,
 // so no stop would come for them).
-namespace {
 void ReleaseStream() {
     if (g_stream != nullptr && skin::Mem2Release(g_stream, kStreamBytes * 2)) {
         g_stream = nullptr;
@@ -191,7 +187,6 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     g_last_block_bytes = req.out_bytes;
     g_ended.store(false, std::memory_order_release);
     g_paused.store(false, std::memory_order_release);
-    g_volume.store(volume, std::memory_order_release);
     g_running.store(true, std::memory_order_release);
 
     const s32 format = req.channels == 1 ? VOICE_MONO_16BIT : VOICE_STEREO_16BIT;
@@ -236,7 +231,6 @@ void Mp3PlayerPause(bool pause) {
 }
 
 void Mp3PlayerVolume(int volume) {
-    g_volume.store(volume, std::memory_order_release);
     if (g_thread != LWP_THREAD_NULL) ASND_ChangeVolumeVoice(0, volume, volume);
 }
 

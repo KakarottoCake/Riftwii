@@ -29,7 +29,7 @@ std::vector<std::uint8_t> code(const std::vector<std::uint32_t>& words) {
 
 // Runs the tracker over every word; returns it after the last.
 RegTrack run(const std::vector<std::uint8_t>& bytes, unsigned what, unsigned follow) {
-    RegTrack t(bytes.data(), bytes.size() / 4, 0, bytes.size() / 4, what);
+    RegTrack t(bytes.data(), bytes.size() / 4, bytes.size() / 4, what);
     if (follow < 32) t.follow(follow);
     for (std::size_t k = 0; k < bytes.size() / 4; ++k) t.step(k);
     return t;
@@ -74,11 +74,11 @@ void TestSaveHelperKeeps() {
     EXPECT_EQ((x.copies(4) >> 5) & 1u, 0u);
     // `bl +4; mflr r31`: the code's own address, no call (CodeRabbit CLI, rf6).
     const auto pc = code({0x48000005u, 0x7FE802A6u, kStw});
-    RegTrack q(pc.data(), pc.size() / 4, 0, pc.size() / 4, RegTrack::kArguments);
+    RegTrack q(pc.data(), pc.size() / 4, pc.size() / 4, RegTrack::kArguments);
     EXPECT_TRUE(!q.calls(0));
     // A `bl` at the first word read is a call (CodeRabbit CLI, rf5).
     const auto first = code({kBl, kStw});
-    RegTrack f(first.data(), first.size() / 4, 0, first.size() / 4, RegTrack::kArguments);
+    RegTrack f(first.data(), first.size() / 4, first.size() / 4, RegTrack::kArguments);
     EXPECT_TRUE(f.calls(0));
     EXPECT_TRUE(!f.calls(1));
     // The same `addi` before an ordinary call (CodeRabbit CLI): r5 is gone.
@@ -146,7 +146,7 @@ void TestFunctionEndAtBranch() {
 // A call clobbers the volatile register holding a table's block.
 void TestClobbers() {
     const auto bytes = code({kStwu, kMrR5R4, kBl, kStw, kAddiR11R1, kBlPlus8, kStw, kStwR14R11, kBlr});
-    RegTrack t(bytes.data(), bytes.size() / 4, 0, bytes.size() / 4, RegTrack::kArguments);
+    RegTrack t(bytes.data(), bytes.size() / 4, bytes.size() / 4, RegTrack::kArguments);
     EXPECT_TRUE(t.clobbers(2, 5));    // an ordinary call: r5 gone
     EXPECT_TRUE(!t.clobbers(2, 31));  // a kept register
     EXPECT_TRUE(!t.clobbers(5, 5));   // a save helper's call
@@ -154,7 +154,7 @@ void TestClobbers() {
     // A call that ends an error path (only `li r3` before the return): the
     // code a branch around it reaches still has r5 (CodeRabbit CLI, rf2).
     const auto error_path = code({kStwu, kMrR5R4, kBl, kLiR3, 0x4E800020u});
-    RegTrack e(error_path.data(), error_path.size() / 4, 0, error_path.size() / 4, RegTrack::kArguments);
+    RegTrack e(error_path.data(), error_path.size() / 4, error_path.size() / 4, RegTrack::kArguments);
     EXPECT_TRUE(!e.clobbers(2, 5));
 }
 

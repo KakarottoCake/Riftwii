@@ -13,7 +13,6 @@
 #include "riftwii/ctgpimage.hpp"
 #include "riftwii/ctgpmmu.hpp"
 #include "riftwii/ctgppackages.hpp"
-#include "riftwii/ctgptables.hpp"
 #include "riftwii/mempatch.hpp"
 
 // The native CTGP-R launch (docs/CTGPR.md): everything
@@ -51,7 +50,6 @@ struct CtgpInputs {
     std::string config_ini;                                  // sd:/ctgpr/config.ini, may be empty
     CtgpBytes track_hashes;                                                   // efa:/packages/ctgpr/deyazhashes.hsh, may be empty
     bool my_stuff_common = false;  // sd:/ctgpr/My Stuff holds a Common*.szs (kCtgpMyStuffCommons)
-    CtgpTables tables;                       // the package-disk keys and IV (ctgptables.hpp)
     // The cup layout config.ini's cup_course_layout_using picks, read from the
     // player's install (CtgpSettings::layout); empty (no cups) when not read.
     CtgpLayout cup_layout;
@@ -72,7 +70,6 @@ struct CtgpGameOp {
     // What the operation is (the start-up stub finds the first hook by it).
     enum Group { LowMemory, Settings, Hook, Environment, Startup, Mmu } group = LowMemory;
     int hook_index = -1;              // Hook: 0..36, the channel's order
-    int env_index = -1;               // Environment: 0 blr, 1 zero 808, 2 zero 1376, 3 and 4 nops
 };
 
 struct CtgpLaunchPlan {
@@ -87,7 +84,6 @@ struct CtgpLaunchPlan {
     std::vector<std::string> notes;
     // The channel's memory map: the page table is a game operation (group
     // Mmu); the launcher loads these registers right before the jump.
-    bool mmu = false;
     CtgpMmu mmu_regs;  // htab left empty here
 };
 

@@ -198,14 +198,8 @@ def main(argv=None):
         sys.exit("the window is %.2f s, %d moments at %d a second: a gesture holds %d moments and %d s (shorten it with "
                  "--start/--end, or lower --rate)" % (end - start, count, args.rate, MAX_MOMENTS, MAX_MILLISECONDS // 1000))
     moments = resample(times, g, args.rate, start, end)
-    if len(moments) > MAX_MOMENTS:
-        sys.exit("the window is %.2f s, %d moments at %d a second: a gesture holds %d (shorten it with --start/--end, "
-                 "or lower --rate)" % (end - start, len(moments), args.rate, MAX_MOMENTS))
     if len(moments) < 2:
         sys.exit("the window is too short for two moments")
-    if len(moments) * 1000 > MAX_MILLISECONDS * args.rate:
-        sys.exit("the window is %.2f s: a gesture is at most %d s long (shorten it with --start/--end)" %
-                 (end - start, MAX_MILLISECONDS // 1000))
     peak = max(moments, key=lambda v: math.sqrt(sum(c * c for c in v)))
     print("%s: Wii Remote %d, %d samples over %.2f s (about %.0f a second); the motion from %.3f s to %.3f s, "
           "%d moments at %d a second; peak %.2f g (%.2f, %.2f, %.2f)" %

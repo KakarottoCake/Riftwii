@@ -9,6 +9,29 @@
 
 namespace riftwii {
 
+struct GcAramFreeTest {
+    std::uint32_t test = 0;    // rlwinm./clrrwi. testing bit 31 of the pointer
+    std::uint32_t branch = 0;  // the bne to the main heap that follows it
+};
+
+// A paged heap whose entire backing store is already CPU-accessible on Wii.
+struct GcAramHeap {
+    static constexpr unsigned kMaxFreeTests = 8;
+    std::uint32_t init_call = 0;
+    std::uint32_t map_call = 0;
+    std::uint32_t heap_load = 0;
+    std::uint32_t backing_offset = 0;
+    // nlFree picks the virtual heap for pointers whose top bit is clear
+    // (the 0x7e000000 mapping). The direct MEM2 heap has that bit set like
+    // the main heap, so its bit-31 test and branch are patched to test bit 28
+    // (0x90000000-0x90ffffff, where the 16 MiB ARAM window sits). One copy
+    // is nlFree itself and the rest are its inlined uses in operator delete.
+    GcAramFreeTest free_tests[kMaxFreeTests];
+    unsigned free_test_count = 0;
+};
+
+GcAramHeap find_gc_aram_heap(const std::vector<CodeRange>& text);
+
 // A sound engine's ARAM pool clamped to ARGetSize(), in the shape MusyX's
 // ARAM setup has (Doshin the Giant PAL, GKDP01, at 0x8008e384):
 //
@@ -51,7 +74,7 @@ constexpr std::uint32_t kGcAramRaisedEndWord = 0x3C601100;
 // that top (0x00FFC000) and the game stopped in OSPanic, "ARAM Full", on
 // a black screen. Its call answers ARAM's raised end too, so the top is
 // 16 KB below 0x11000000. Taken: an `addi rD,r3,-N` right after the call
-// (N up to 64 KB, a multiple of 32), rD stored to a small-data variable
+// (N up to 32 KiB, a multiple of 32), rD stored to a small-data variable
 // within the next two words. The calls, in address order.
 std::vector<std::uint32_t> find_gc_aram_tops_below_size(const std::vector<CodeRange>& text);
 

@@ -28,10 +28,11 @@ struct Hooks {
     // rift_menu.cpp's ShowPopupSafeFirst: 0 for the safe (first) button, 1 for the risky one. With the GUI halted.
     int (*popup_safe_first)(const std::string& title, const std::string& body, const std::string& safe,
                             const std::string& risky) = nullptr;
-    // rift_menu.cpp's AskSearch. With the GUI halted.
+    // rift_menu.cpp's AskSearch, with `title` over the keys. With the GUI halted.
     bool (*search)(std::string& text,
                    const std::function<std::string(const std::string&, std::string& matches, std::string& next)>&
-                       typed) = nullptr;
+                       typed,
+                   const std::string& title) = nullptr;
 };
 // Called once by the menu at start.
 void SetHooks(const Hooks& hooks);

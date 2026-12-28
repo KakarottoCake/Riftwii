@@ -110,6 +110,13 @@ For things that worked, a short "works" with the game, where it ran from
   Power off.
 - [ ] **Power button**: the console's and a Wii Remote's turn the Wii off.
 - [ ] **Look for games again** (Settings) finds a game you just copied.
+- [ ] At a second start, Home shows the whole library at once, with
+      installed channels, WADs and emulator games, and a game picked in the
+      first seconds opens at once. A game copied to a drive or deleted from
+      it on a computer joins or goes a little later by itself.
+- [ ] With **Look for games at start** off (Settings > Drives), a restart
+      shows the same library without reading the USB drive or the SD card's
+      WADs and channels, and a USB game still opens and starts.
 - [ ] **Two USB drives** (Wii U: a drive in each port, or port 2 alone):
   the menu and the game read the drive with the games.
 - [ ] **Credits and license** (Settings) opens and scrolls.

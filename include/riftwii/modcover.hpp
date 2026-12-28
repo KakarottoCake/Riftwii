@@ -171,11 +171,6 @@ public:
     // page, maybe back to the one it had): what was asked for it is
     // forgotten, and a download already running for it is waited out.
     void retry_tile(const std::string& name);
-    // Back from the Mods page of the mod tile `name`: a fresh look at its
-    // box (retry_tile) only when a rename there changed its GameTDB match
-    // (`match_changed`, even back to the one it had), so unanswered tries
-    // can't pile up and stop the box downloads. True when it retries.
-    bool back_from_mods(const std::string& name, bool match_changed);
 
 private:
     std::set<std::string> asked_;

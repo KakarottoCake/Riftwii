@@ -7,14 +7,11 @@
 namespace riftwii::wii {
 
 // Starts only when the network worker is free; never scans on the GUI
-// thread. The result stays available until the next scan. Call the result
-// accessors after NetSharesBusy() becomes false (they join the worker).
+// thread. Take the result once, after the scan finishes.
 bool StartNetShareScan();
 bool NetSharesBusy();
-const std::vector<netshare::Game>& NetShareGames();
-const std::string& NetShareError();
-// Menu thread, after both busy flags are false: hands the completed list
-// to Home without copying connection settings or retaining two lists.
+
+// Joins the worker and hands over the list without copying connection settings.
 void TakeNetShareGames(std::vector<netshare::Game>& out, std::string& error);
 
 // Menu edits retain the original text; a missing file starts empty.

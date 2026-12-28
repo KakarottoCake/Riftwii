@@ -3,11 +3,14 @@
 /* The game crash blob's C side (fault_hook.h). */
 #include "fault_hook.h"
 
+#include "../rtppc.h"
+
 typedef char rt_fault_context_size_check[sizeof(struct rt_fault_context) == RT_FAULT_CONTEXT_BYTES ? 1 : -1];
 
 void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t* context, uint32_t dsisr,
                         uint32_t dar);
 void fault_on_ioctl(struct rt_fault_context* c, uint32_t* args);
+void fault_on_clock(struct rt_fault_context* c);
 
 /* IOS IPC (wiibrew "Hardware/IPC"): PPC message, control, ARM message;
  * the Broadway interrupt flags (the IPC bit is 30). */
@@ -26,11 +29,6 @@ void fault_on_ioctl(struct rt_fault_context* c, uint32_t* args);
 #define IOS_WRITE 4u
 #define IOS_IOCTL 6u
 
-#define FS_CREATE_DIR 3u
-#define FS_CREATE_FILE 9u
-#define FS_EXISTS (-105)
-#define FS_OPEN_WRITE 2u
-
 #define FAULT_STEP_FS 1u
 #define FAULT_STEP_DIR 2u
 #define FAULT_STEP_FILE 3u
@@ -43,25 +41,7 @@ void fault_on_ioctl(struct rt_fault_context* c, uint32_t* args);
 #ifdef RTFAULT_HOST_TEST
 #include "fault_host.h"
 #else
-static uint32_t now(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
-}
-
-static void flush(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-
-static void invalidate(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbi 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
+static void flush(const void* data, uint32_t length) { rt_flush(data, length); }
 
 static uint32_t physical(const void* p) { return (uint32_t)(uintptr_t)p & 0x3FFFFFFFu; }
 
@@ -90,22 +70,22 @@ static uint32_t take_signals(void) {
 static int32_t call(struct rt_fault_context* c, uint32_t* request) {
     const uint32_t limit = c->ticks_per_second;
     const uint32_t phys = physical(request);
-    uint32_t start = now();
+    uint32_t start = rt_ticks();
     flush(request, 64u);
     /* A request of the game's IOS has not taken yet goes first. */
     while (IPC_PPCCTRL & CTRL_X1) {
         take_signals();
-        if (now() - start > limit) return TIMED_OUT;
+        if (rt_ticks() - start > limit) return TIMED_OUT;
     }
     IPC_PPCMSG = phys;
     control(CTRL_X1);
-    start = now();
+    start = rt_ticks();
     for (;;) {
         if (take_signals() == phys) {
-            invalidate(request, 64u);
+            rt_invalidate(request, 64u);
             return (int32_t)request[1];
         }
-        if (now() - start > limit) return TIMED_OUT;
+        if (rt_ticks() - start > limit) return TIMED_OUT;
     }
 }
 
@@ -117,6 +97,17 @@ static void fault_time_base(uint32_t* hi, uint32_t* lo) {
         __asm__ volatile("mftbu %0" : "=r"(again));
     } while (*hi != again);
 }
+
+/* The SDK's current context: a thread's own, or an interrupt handler's
+ * while one runs. */
+static uint32_t current_context(void) { return *(volatile uint32_t*)0x800000D4u; }
+
+/* The command processor's status: which of its parts are idle, and whether
+ * it stopped at a breakpoint (YAGCD, 5.1). */
+static uint32_t chip_status(void) { return *(volatile uint16_t*)0xCC000000u; }
+
+/* The disc's header, which starts with the game's ID. */
+static const char* disc_header(void) { return (const char*)(uintptr_t)0x80000000u; }
 #endif
 
 static int32_t request(struct rt_fault_context* c, struct rt_fault_state* st, uint32_t command, int32_t fd,
@@ -189,17 +180,59 @@ static void save(struct rt_fault_context* c, struct rt_fault_state* st) {
     if (result == (int32_t)sizeof(st->record)) c->step = FAULT_STEP_DONE;
 }
 
+/* Only launches with the freeze watch have this part of the blob. */
+#define FREEZE_WATCH __attribute__((section(".rt_tail"), noinline))
+
+/* OSThread word offsets, after its context (the SDK's public header). */
+#define THREAD_STATE 0xB2u
+#define THREAD_SUSPEND 0xB3u
+#define THREAD_QUEUE 0xB7u
+#define THREAD_MUTEX 0xBCu
+
+/* What a freeze's record says beside the registers (rtfault.h). */
+FREEZE_WATCH static void note_freeze(uint32_t* own, const uint32_t* watch, const uint32_t* thread) {
+    uint32_t i;
+    for (i = 0; i < RTFAULT_FREEZE_WATCH_WORDS; ++i) own[RTFAULT_FREEZE_WATCH + i] = watch[i];
+    own[RTFAULT_FREEZE_CHIP] = chip_status();
+    own[RTFAULT_FREEZE_THREAD] = thread[THREAD_STATE];
+    own[RTFAULT_FREEZE_THREAD + 1u] = thread[THREAD_SUSPEND];
+    own[RTFAULT_FREEZE_THREAD + 2u] = thread[THREAD_QUEUE];
+    own[RTFAULT_FREEZE_THREAD + 3u] = thread[THREAD_MUTEX];
+}
+
 void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t* context, uint32_t dsisr,
                         uint32_t dar) {
     struct rt_fault_state* st = (struct rt_fault_state*)(uintptr_t)c->state;
     uint32_t hi, lo, i;
-    if (c->done || !rtfault_is_crash(exception, context[RTFAULT_CTX_SRR1])) return;
+    if (c->done || (exception != RTFAULT_FREEZE && !rtfault_is_crash(exception, context[RTFAULT_CTX_SRR1]))) return;
     c->done = 1;
     fault_time_base(&hi, &lo);
-    rtfault_fill(&st->record, exception, context, dsisr, dar, (const char*)(uintptr_t)0x80000000u, hi, lo,
-                 c->ticks_per_second, 1);
+    rtfault_fill(&st->record, exception, context, dsisr, dar, disc_header(), hi, lo, c->ticks_per_second, 1);
     for (i = 0; i < RTFAULT_VERSION_BYTES; ++i) st->record.riftwii[i] = c->version[i];
+    if (exception == RTFAULT_FREEZE)
+        note_freeze(st->record.reserved, (const uint32_t*)(uintptr_t)c->watch, context);
     save(c, st);
+}
+
+/* RiftPlay let no update through for too long: where the game thread stands
+ * goes into the record. Once only, and only with sharing still on: when it
+ * ends, the updates end too and the game goes on alone. A game that is only
+ * slow counts as well: the other consoles gave this one up after 15 seconds,
+ * so its room is over by then. */
+FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c) {
+    const volatile uint32_t* watch = (const volatile uint32_t*)(uintptr_t)c->watch;
+    /* Off for the look as well: an update let through between the two
+     * reads of the time would make the difference wrap. */
+    const uint32_t msr = rt_interrupts_off();
+    const uint32_t thread = watch[RT_FAULT_WATCH_THREAD];
+    /* The game thread's own read: its context is from its last sleep, so
+     * another thread's or an interrupt's read is waited for. */
+    if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] && watch[RT_FAULT_WATCH_UPDATE] != 0u &&
+        rt_ticks() - watch[RT_FAULT_WATCH_RELEASED] >= RT_FAULT_FREEZE_SECONDS * c->ticks_per_second &&
+        rtfault_in_ram(thread) && rtfault_in_ram(thread + THREAD_MUTEX * 4u) && current_context() != thread) {
+        fault_on_exception(c, RTFAULT_FREEZE, (uint32_t*)(uintptr_t)thread, 0, 0);
+    }
+    rt_interrupts_restore(msr);
 }
 
 /* IOS_IoctlAsync's eight arguments: a DVDLowReadDiskBca gets the retail
