@@ -91,6 +91,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     ExtrasBudget b;
     const LoaderSettings& settings = Settings();
     const std::string& id = state.game_id;
+    const bool is_channel = state.use_channel;
     bool packs = false, code_build = false;
     for (const LaunchPackage& p : state.model.packages) {
         if (!p.enabled) continue;
@@ -199,8 +200,12 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         // read the game's code (CodeRabbit on #670).
         const std::uint32_t code = pad_build_bytes(gc_controllers);
         const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
+        // A disc game's goes at the end of the IPC buffer first, which is
+        // neither of the game's arenas (plan_pad_hook). A channel's doesn't.
+        const bool in_ipc_buffer = pad_place == PadPlace::Mem2 && !is_channel &&
+                                   pad_fits_ipc_buffer(kIpcBufferUsualBytes, code + state);
         if ((adapter || standin) && !mem2_top_extras && pad_place == PadPlace::Mem2)
-            b.add(tr("GameCube adapter"), kPadVeneerRoom, code + state);
+            b.add(tr("GameCube adapter"), kPadVeneerRoom, in_ipc_buffer ? 0 : code + state);
         else if (adapter || standin)
             add_extra(tr("GameCube adapter"), code, state);
     } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {

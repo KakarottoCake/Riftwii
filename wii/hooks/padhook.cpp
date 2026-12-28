@@ -57,6 +57,8 @@ constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 constexpr std::uint32_t kArena1HiField = 0x80000034;
 constexpr std::uint32_t kOsArena1HiField = 0x80003110;
 constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
+constexpr std::uint32_t kIpcBufferStartField = 0x80003130;
+constexpr std::uint32_t kIpcBufferEndField = 0x80003134;
 // The top of MEM2 where a code build's pad code goes (under the game's MEM2
 // end, 0x93400000 or 0x935e0000 by IOS, less RiftWii's other blocks: the
 // runtime's and the virtual SD card's data and the pad code itself, a few
@@ -671,20 +673,21 @@ std::uint32_t pad_memory_sum(const riftwii::PadSpans& pad, bool veneers) {
 }
 
 // The game's arena bounds as the words in low memory hold them now: MEM1's
-// top twice, MEM2's start and end.
-void read_arena_bounds(std::uint32_t (&bounds)[4]) {
+// top twice, MEM2's start and end, the IPC buffer's end.
+void read_arena_bounds(std::uint32_t (&bounds)[5]) {
     bounds[0] = read32(kArena1HiField);
     bounds[1] = read32(kOsArena1HiField);
     bounds[2] = read32(kMem2ArenaStartField);
     bounds[3] = read32(kMem2ArenaEndField);
+    bounds[4] = read32(kIpcBufferEndField);
 }
 
-bool arenas_clear(const riftwii::PadSpans& pad, const std::uint32_t (&bounds)[4]) {
-    return riftwii::pad_arenas_clear(pad, bounds[0], bounds[1], bounds[2], bounds[3]);
+bool arenas_clear(const riftwii::PadSpans& pad, const std::uint32_t (&bounds)[5]) {
+    return riftwii::pad_arenas_clear(pad, bounds[0], bounds[1], bounds[2], bounds[3], bounds[4]);
 }
 
 bool arenas_clear_now(const riftwii::PadSpans& pad) {
-    std::uint32_t bounds[4];
+    std::uint32_t bounds[5];
     read_arena_bounds(bounds);
     return arenas_clear(pad, bounds);
 }
@@ -1404,8 +1407,8 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
                                                       {0x800000FC, 0x2B73A840}};
     static constexpr std::uint32_t kHandoverUnknown[][2] = {{0x8000002C, 0x80000030}, {0x80000034, 0x80000038},
                                                             {0x800000F4, 0x800000F8}, {0x80003110, 0x80003114},
-                                                            {0x80003124, 0x8000312C}, {0x80003140, 0x80003144},
-                                                            {0x80003180, 0x8000319C}};
+                                                            {0x80003124, 0x8000312C}, {0x80003134, 0x80003138},
+                                                            {0x80003140, 0x80003144}, {0x80003180, 0x8000319C}};
     bool unjudged = false;
     // No game's program is loaded over those words: one that is would have
     // its searches read them as they are before the handover, so its plan
@@ -3028,10 +3031,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     }
 
     // 3. Memory (riftwii/padplace.hpp): the blob and then its state at the
-    //    bottom of the MEM2 arena, reached through veneers just below the
-    //    MEM1 arena's top; on the MEM1 fallback the blob below the MEM1
-    //    arena's top instead. For a code build or a game that clears MEM1's
-    //    top both at the top of the MEM2 arena, the arena's start (and the
+    //    end of the IPC buffer, else at the bottom of the MEM2 arena,
+    //    reached through veneers just below the MEM1 arena's top; on the MEM1
+    //    fallback the blob below the MEM1 arena's top instead. For a code
+    //    build or a game that clears MEM1's top both at the top of the MEM2 arena, the arena's start (and the
     //    build's fixed addresses) left alone, the veneers in low memory. A
     //    pack's patch there turns it off.
     // Only the adapter's own state when no other USB pad could be used in
@@ -3219,9 +3222,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // checked as it is, at install and after the codes' run (CodeRabbit on
     // #669).
     const auto patch_on = [&](const PadLayout& at, std::uint32_t state_bytes) -> const MemoryPatch* {
-        const std::uint32_t veneer_room = at.place == PadPlace::Mem2      ? kPadVeneerRoom
-                                          : at.place == PadPlace::Mem2Top ? kPadVeneerBytes
-                                                                          : 0u;
+        const std::uint32_t veneer_room = riftwii::pad_jumps_at_arena_top(at.place) ? kPadVeneerRoom
+                                          : at.place == PadPlace::Mem2Top           ? kPadVeneerBytes
+                                                                                    : 0u;
         for (const MemoryPatch& p : patches) {
             if (overlaps(p, at.code_base, out.code_bytes, loaded) || overlaps(p, at.state_base, state_bytes, loaded) ||
                 (veneer_room != 0 && overlaps(p, at.veneer, veneer_room, loaded)))
@@ -3240,7 +3243,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                           static_cast<unsigned>(memory_patch_target(p)), what);
         return std::string(buf);
     };
-    // The layouts it can take, best first: with the Reset's request block,
+    // The layouts it can take, best first: the IPC buffer, whole, which costs
+    // the game's arenas nothing; then with the Reset's request block,
     // then without it (the game's Reset then stays its own), and for code in
     // MEM2 the same two with the code in MEM1, as before the move. The first
     // that fits and that no pack patch is on wins, so a patch where the code
@@ -3251,8 +3255,19 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         PadLayoutInput in;
         bool with_block;
     };
-    Choice choices[4];
+    Choice choices[5];
     unsigned choice_count = 0;
+    if (where.place == PadPlace::Mem2 && out.try_ipc_buffer) {
+        PadLayoutInput in_ipc = where;
+        in_ipc.place = PadPlace::Ipc;
+        in_ipc.ipc_lo = read32(kIpcBufferStartField);
+        in_ipc.ipc_hi = read32(kIpcBufferEndField);
+        // libogc takes its heaps from the start of the buffer it found when
+        // RiftWii started, and never gives one back.
+        in_ipc.loader_ipc_lo = reinterpret_cast<std::uint32_t>(IPC_GetBufferHi()) - riftwii::kIpcBufferUsualBytes;
+        in_ipc.loader_ipc_hi = reinterpret_cast<std::uint32_t>(IPC_GetBufferLo());
+        choices[choice_count++] = Choice{in_ipc, true};
+    }
     const bool has_block = out.restart_block_bytes != 0;
     PadLayoutInput without = where;
     without.state_bytes -= out.restart_block_bytes;
@@ -3270,6 +3285,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     PadLayout placed;
     int chosen = -1;
     std::string first_why;               // the best layout's own refusal
+    std::string ipc_why;                 // why the code isn't in the IPC buffer, tried first
     std::string mem2_why;                // why the code isn't in MEM2, where it was meant to go
     std::string block_why;               // why the Reset's block isn't kept
     const MemoryPatch* first_clash = nullptr;
@@ -3278,6 +3294,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         PadLayout at;
         std::string at_why, at_mem2_why;
         if (!lay_out_pad(c.in, at, at_why, &at_mem2_why)) {
+            if (c.in.place == PadPlace::Ipc) {
+                ipc_why = at_why;
+                continue;
+            }
             if (first_why.empty()) first_why = at_why;
             if (c.with_block) block_why = "no room in MEM2 for its request block beside this loader's memory";
             continue;
@@ -3292,6 +3312,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         if (const MemoryPatch* clash = patch_on(at, c.in.state_bytes)) {
             if (first_clash == nullptr) first_clash = clash;
             const std::string reason = clash_reason(*clash, "where it would go");
+            if (c.in.place == PadPlace::Ipc) {
+                ipc_why = reason;
+                continue;
+            }
             if (c.in.place == PadPlace::Mem2 && mem2_why.empty()) mem2_why = reason;
             if (c.with_block) block_why = reason;
             continue;
@@ -3315,6 +3339,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         out.restart_block_bytes = 0;
         out.restart_os = 0;
     }
+    if (!ipc_why.empty()) logf("GameCube adapter: its code not in the IPC buffer: %s\n", ipc_why.c_str());
     if (where.place == PadPlace::Mem2 && placed.place == PadPlace::Mem1)
         logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", mem2_why.c_str());
     out.place = placed.place;
@@ -3325,6 +3350,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.state_base = placed.state_base;
     out.veneer = placed.veneer;
     out.new_arena2_hi = placed.new_arena2_hi;
+    out.new_ipc_hi = placed.new_ipc_hi;
     // With state at MEM2's top, only the MEM1 code lowers MEM1's arena;
     // the MEM2 arena's start stays as it was.
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
@@ -3661,10 +3687,9 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     // put back only if they stay (CodeRabbit on #670).
     bool pad_stays = true;
     if (keep.active) {
-        std::uint32_t bounds[4];
+        std::uint32_t bounds[5];
         read_arena_bounds(bounds);
-        const bool bounds_kept = (bounds[0] == keep.bounds[0] && bounds[1] == keep.bounds[1] &&
-                                  bounds[2] == keep.bounds[2] && bounds[3] == keep.bounds[3]) ||
+        const bool bounds_kept = std::equal(std::begin(bounds), std::end(bounds), std::begin(keep.bounds)) ||
                                  arenas_clear(keep.spans, bounds);
         pad_stays = pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept;
     }
