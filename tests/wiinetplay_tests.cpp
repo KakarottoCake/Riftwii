@@ -2046,10 +2046,10 @@ void test_motion_readings() {
     assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
     assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
 
-    // Every third update brings four, as 200 readings a second do, the oldest
-    // twice. Wii Sports Resort's 3-on-3 basketball starts a shot only in an
-    // update whose fourth step has a reading with B held: with three every
-    // time nobody could shoot.
+    // Every third update brings four, as 200 readings a second do, the last
+    // with the motion of the update before. Wii Sports Resort's 3-on-3
+    // basketball starts a shot only in an update whose fourth step has a
+    // reading with B held: with three every time nobody could shoot.
     uint8_t four[WNET_KPAD_MOST * size + 4];
     uint32_t given = 0;
     for (uint32_t frame = 600; frame < 660; ++frame) {
@@ -2063,10 +2063,15 @@ void test_motion_readings() {
     assert(given == 200u);
     assert(wnet_input_to_kpads(&swing, &rest, four, size, 16u, 3u, &err) == 4);
     assert(field(four, 0, WNET_KPAD_ACC_Y) == -1.5f && field(four, 1, WNET_KPAD_ACC_Y) == -2.0f);
-    assert(field(four, 2, WNET_KPAD_ACC_Y) == -3.5f && field(four, 3, WNET_KPAD_ACC_Y) == -3.5f);
-    assert(field(four, 2, WNET_KPAD_ACC_SPEED) == 0.0f);
+    assert(field(four, 2, WNET_KPAD_ACC_Y) == -3.5f && field(four, 3, WNET_KPAD_ACC_Y) == -1.0f);
+    assert(field(four, 3, WNET_KPAD_ACC_SPEED) == 0.0f);
+    // The three shared ones are the same as in an update without the fourth, the peak in one of them only.
+    assert(wnet_input_to_kpads(&swing, &rest, out, size, 16u, 1u, &err) == 3 && std::memcmp(four, out, 3u * size) == 0);
+    // Never more than asked for, and three from a controller that wasn't there the update before.
     std::memset(four, 0xEE, sizeof(four));
     assert(wnet_input_to_kpads(&swing, &rest, four, size, 3u, 3u, &err) == 3 && four[3 * size] == 0xEE);
+    assert(wnet_input_to_kpads(&swing, &rest, four, size, 4u, 1u, &err) == 3 && four[3 * size] == 0xEE);
+    assert(wnet_input_to_kpads(&swing, &none, four, size, 16u, 3u, &err) == 3 && four[3 * size] == 0xEE);
     assert(wnet_input_to_kpads(&none, &rest, four, size, 16u, 3u, &err) == 0 && err == -1);
 
     // Fewer readings than usual (Bluetooth hiccup) still work.
@@ -2174,6 +2179,15 @@ void test_nunchuk_motion(uint32_t size) {
     assert(field(2, 16) == 0.0f && std::fabs(field(1, 16) - std::hypot(1.0f, 1.0f)) < 0.01f);
     assert(std::fabs(field(0, 16) - std::hypot(0.5f, 0.75f)) < 0.01f);
 
+    // The fourth reading has the Nunchuk's motion of the update before; one just plugged in has none.
+    uint8_t four[WNET_KPAD_MOST * size + 4];
+    std::memset(four, 0xEE, sizeof(four));
+    assert(wnet_input_to_kpads(&punch, &back, four, size, 16u, 3u, &err) == int32_t(WNET_KPAD_MOST));
+    assert(four[WNET_KPAD_MOST * size] == 0xEE);
+    assert(wnet_input_to_kpads(&punch, &back, out, size, 16u, 1u, &err) == 3 && std::memcmp(four, out, 3u * size) == 0);
+    const uint8_t* const last = four + 3u * size + ex + WNET_KPAD_FS_ACC_X;
+    assert(bits_float(wnet_be32(last)) == 1.0f && bits_float(wnet_be32(last + 16)) == 0.0f);
+    assert(wnet_input_to_kpads(&punch, &bare, four, size, 16u, 3u, &err) == 3);
     // A Remote that can't be read for a moment: its Nunchuk rests.
     struct wnet_seat_input waiting;
     wnet_rest_pose(&waiting, &back);

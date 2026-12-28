@@ -416,8 +416,10 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out);
 /* The statuses of update `frame` for a game that asked for up to `count`:
- * WNET_KPAD_READINGS, in every third update WNET_KPAD_MOST (the oldest twice:
- * no more are shared), the newest first as KPADRead gives them. Each carries the buttons as they
+ * WNET_KPAD_READINGS, in every third update WNET_KPAD_MOST, the newest first
+ * as KPADRead gives them. No more than three are shared, so the fourth has the
+ * motion of the update before; with no such update (a controller that was just
+ * connected or changed) there are three. Each carries the buttons as they
  * changed in this update, as the SDK does it. */
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
                             uint32_t kpad_status_bytes, uint32_t count, uint32_t frame, int32_t* out_err);
