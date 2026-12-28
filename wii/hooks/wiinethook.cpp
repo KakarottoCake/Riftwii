@@ -143,7 +143,9 @@ struct SetupPacket {
 // a missing Remote and the random numbers in the check in Mario & Sonic's
 // London 2012 and Olympic Winter Games. Whether Mario Strikers Charged's wait
 // for the graphics chip was changed is compared in the echo word (stream_print).
-constexpr std::uint8_t kSetupVersion = 13;
+// 14 for a press in every reading of an update instead of the newest alone (Wii
+// Sports baseball): a game on the other version would miss the press.
+constexpr std::uint8_t kSetupVersion = 14;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 

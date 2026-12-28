@@ -401,7 +401,8 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out);
 /* Up to WNET_KPAD_READINGS statuses for a game that asked for `count`, the
- * newest first as KPADRead gives them. A press shows in the newest alone. */
+ * newest first as KPADRead gives them. Each carries the buttons as they
+ * changed in this update, as the SDK does it. */
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
                             uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
