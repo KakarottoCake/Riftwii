@@ -41,7 +41,7 @@ To add a game or correct one, open a **Controller override: a game report** on t
 | Sonic and the Secret Rings | RSRE8P | Sideways Wii Remote | Works | The C-stick tilt steers Sonic | Dolphin |
 | Super Mario Galaxy 2 | SB4E01 | Wii Remote + Nunchuk | Works | X spins, the C-stick moves the Star Pointer | Console |
 | Super Monkey Ball: Banana Blitz | RSME8P | Sideways Wii Remote | Doesn't work yet | No button works on the title screen | Dolphin |
-| Super Paper Mario | R8PE01 | Sideways Wii Remote | Works | Mario walks on the D-pad or the stick. Tap L for Tippi's pointer, tap again to put it away. The file-select hand doesn't move on the D-pad; A picks File 1 | Dolphin |
+| Super Paper Mario | R8PE01 | Sideways Wii Remote | Works | Mario walks on the D-pad or the stick. Tap L for Tippi's pointer, tap again to put it away. The D-pad and the stick also move the hand in the file select, the name entry, the Yes/No boxes and the pause menu | Dolphin; the menus in Gecko |
 | Tetris Party Deluxe | STEETR | Classic Controller | Works | | Dolphin |
 | The Legend of Zelda: Twilight Princess | RZDE01 | Wii Remote + Nunchuk | Works | X (shake) swings the sword. Only a short run so far | Dolphin |
 | Trauma Center: Second Opinion | RKDEEB | Wii Remote + Nunchuk | Works | The pointer stays where the C-stick leaves it. Tools are picked with the control stick (right for stitches), then A held and the C-stick sews | Dolphin |

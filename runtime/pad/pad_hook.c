@@ -2316,9 +2316,14 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
     if (owner != RTSLOT_HOME) {
         /* The permanent stand-in's channel, where no real controller is. */
         if (owner == RTSLOT_STANDIN) {
+            /* The button repeat as the game set it in its own KPAD. */
+            struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
+            w->deliver.timing = *(const volatile uint32_t*)(uintptr_t)w->kpad_repeat[chan];
+            w->deliver.now = t;
+            w->deliver.room = (uint32_t)count;
             pad_gcwii_status(c, (uint32_t)chan, status, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
 #ifdef RT_PAD_FORM_REMOTE
-            rtslot_heard(&((struct rtgcwii*)(uintptr_t)c->gcwii)->slot, (uint32_t)chan);
+            rtslot_heard(&w->slot, (uint32_t)chan);
 #endif
             if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
             rt_interrupts_restore(msr);
