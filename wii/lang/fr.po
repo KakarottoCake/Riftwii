@@ -6825,8 +6825,11 @@ msgstr "Impossible d’enregistrer les paramètres FTP."
 msgid "Waiting for the FTP transfer to finish..."
 msgstr "En attente de la fin du transfert FTP..."
 
-msgid "Anyone on this network can read shared files. Use a trusted network."
-msgstr "Toute personne sur ce réseau peut lire les fichiers partagés. Utilisez un réseau de confiance."
+msgid "Anyone on this network can download shared files without a password. Use a trusted network."
+msgstr "Toute personne sur ce réseau peut télécharger les fichiers partagés sans mot de passe. Utilisez un réseau de confiance."
+
+msgid "FTP is using the USB drive. Wait for it to finish or stop FTP on Home."
+msgstr "FTP utilise le disque USB. Attendez la fin du transfert ou arrêtez FTP dans le menu HOME."
 
 msgid "FTP could not open port {1}."
 msgstr "FTP n’a pas pu ouvrir le port {1}."

@@ -6825,8 +6825,11 @@ msgstr "Не удалось сохранить настройки FTP."
 msgid "Waiting for the FTP transfer to finish..."
 msgstr "Ожидание завершения передачи по FTP..."
 
-msgid "Anyone on this network can read shared files. Use a trusted network."
-msgstr "Любой в этой сети может читать общие файлы. Используйте доверенную сеть."
+msgid "Anyone on this network can download shared files without a password. Use a trusted network."
+msgstr "Любой в этой сети может скачать общие файлы без пароля. Используйте доверенную сеть."
+
+msgid "FTP is using the USB drive. Wait for it to finish or stop FTP on Home."
+msgstr "FTP использует USB-накопитель. Дождитесь окончания передачи или остановите FTP в меню HOME."
 
 msgid "FTP could not open port {1}."
 msgstr "Не удалось открыть порт {1} для FTP."

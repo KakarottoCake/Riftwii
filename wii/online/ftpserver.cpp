@@ -382,11 +382,21 @@ PauseFtpUsb::PauseFtpUsb(ftp::Refresh scan) {
     {
         // Make the final check and the gate atomic with respect to claim_usb.
         const Critical lock;
-        if (scan != ftp::Refresh::None && shared.refresh.defer(scan, now(), usb_users != 0)) return;
+        if (scan != ftp::Refresh::None &&
+            shared.refresh.defer(scan, now(), usb_users != 0, shared.status.data_ports != 0)) return;
         ++usb_pauses;
         paused = true;
     }
     while (usb_users) usleep(1000);
+}
+
+PauseFtpUsb::PauseFtpUsb(bool writing_usb) {
+    if (!writing_usb) return;
+    const Critical lock;
+    busy = usb_users != 0;
+    if (busy) return;
+    ++usb_pauses;
+    paused = true;
 }
 
 PauseFtpUsb::~PauseFtpUsb() {

@@ -88,18 +88,18 @@ struct HomeRefresh {
         recent_usb = true;
     }
 
-    bool usb_busy(std::uint32_t time, bool open, bool data_pending) {
+    bool usb_busy(Refresh request, std::uint32_t time, bool open, bool data_pending) {
         if (recent_usb && time - last_usb >= quiet_ms) recent_usb = false;
         // A readback can spend the whole quiet period connecting. Keep
         // the queued scan until that port becomes a file or expires.
         // An idle control connection alone must not hold a manual scan.
-        return open || recent_usb || (pending == Refresh::Rescan && data_pending);
+        return open || recent_usb || (request == Refresh::Rescan && data_pending);
     }
 
     // Check both when the button is pressed and when the scan thread
     // reaches USB. A new transfer can start while Home reads the SD card.
     bool defer(Refresh request, std::uint32_t time, bool open, bool data_pending = false) {
-        if (!usb_busy(time, open, data_pending)) return false;
+        if (!usb_busy(request, time, open, data_pending)) return false;
         if (request == Refresh::Rescan) pending = Refresh::Rescan;
         else mark(true, time);
         return true;
@@ -111,7 +111,8 @@ struct HomeRefresh {
             if (clients) last_active = time;
             if (time - last_active < quiet_ms) return Refresh::None;
         }
-        if (pending != Refresh::Card && usb_busy(time, usb_open, data_pending)) return Refresh::None;
+        if (pending != Refresh::Card && usb_busy(pending, time, usb_open, data_pending))
+            return Refresh::None;
         const auto result = pending;
         pending = Refresh::None;
         return result;

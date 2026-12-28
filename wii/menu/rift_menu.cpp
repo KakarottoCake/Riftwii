@@ -6990,13 +6990,15 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		// Home starts a fresh look when it next takes over the drives.
 		state.package_catalog = std::move(part.package_catalog);
 		state.prepared_choices = riftwii::wii::PreparedGameChoices{};
-		state.usb_catalog = riftwii::wii::ImageCatalog{};
-		state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
-		auto& emulatorGames = state.emulators.games;
-		emulatorGames.erase(std::remove_if(emulatorGames.begin(), emulatorGames.end(),
-			[](const riftwii::wii::EmulatorGame& game) { return riftwii::is_usb_path(game.path); }),
-			emulatorGames.end());
-		riftwii::wii::ConfigureEmulatorCovers(state.emulators);
+		if (!part.keep_usb_catalog) {
+			state.usb_catalog = riftwii::wii::ImageCatalog{};
+			state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
+			auto& emulatorGames = state.emulators.games;
+			emulatorGames.erase(std::remove_if(emulatorGames.begin(), emulatorGames.end(),
+				[](const riftwii::wii::EmulatorGame& game) { return riftwii::is_usb_path(game.path); }),
+				emulatorGames.end());
+			riftwii::wii::ConfigureEmulatorCovers(state.emulators);
+		}
 		g_packs = std::move(part.packs);
 		g_wholeLibrary = false;
 		g_scanned = false;
@@ -7555,7 +7557,7 @@ static void ToggleFtpServer()
 	if (!options.warned) {
 		const auto warning = options.protect
 			? tr("Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network.")
-			: tr("Anyone on this network can read shared files. Use a trusted network.");
+			: tr("Anyone on this network can download shared files without a password. Use a trusted network.");
 		if (ShowPopupSafeFirst(tr("Start FTP?"), warning, tr("Cancel"), tr("Start FTP")) != 1) return;
 		options.warned = true;
 		auto& fields = riftwii::wii::Settings().other;
@@ -7820,6 +7822,15 @@ static bool RemoveNetplayFiles()
 	return true;
 }
 
+// Reserve USB before the write hold. A check alone would let a new FTP
+// transfer start between the confirmation and the first drive access.
+static bool CanWriteDrive(const riftwii::wii::PauseFtpUsb& pause)
+{
+	if (!pause.busy) return true;
+	ShowPopup(tr("FTP server"), tr("FTP is using the USB drive. Wait for it to finish or stop FTP on Home."), tr("OK"));
+	return false;
+}
+
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
 	std::uint64_t title, const std::string& label)
 {
@@ -7841,6 +7852,8 @@ static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNa
 	bool ok = false;
 	std::string error;
 	{
+		const riftwii::wii::PauseFtpUsb pause(riftwii::shared_nand_on_usb(folder));
+		if (!CanWriteDrive(pause)) return false;
 		const CardWriteHold hold;
 		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
 		ResumeGui();
@@ -7869,6 +7882,9 @@ static bool RunEmulatedNandCopy(const std::string& folder, const std::string& de
 	bool alreadyThere = false;
 	std::string error;  // English, for session.log
 	{
+		const riftwii::wii::PauseFtpUsb pause(riftwii::shared_nand_on_usb(folder) ||
+			riftwii::shared_nand_on_usb(destination));
+		if (!CanWriteDrive(pause)) return false;
 		const CardWriteHold hold;
 		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
 		ResumeGui();
@@ -7990,6 +8006,8 @@ static bool MenuOneMii(const std::string& folder, const std::string& name, std::
 		bool ok = false;
 		std::string error;
 		{
+			const riftwii::wii::PauseFtpUsb pause(riftwii::shared_nand_on_usb(folder));
+			if (!CanWriteDrive(pause)) return false;
 			const CardWriteHold hold;
 			RunBehindBox(tr("Miis"), tr("Working..."), [&] {
 				ok = emunand_manager_change_mii(folder, change, slot, error);
@@ -14924,6 +14942,8 @@ static bool RunSaveDownload(const riftwii::SaveListing* save, const std::string&
 	std::uint64_t title_id, std::string& backup, std::string& error)
 {
 	namespace saves = riftwii::wii::saves;
+	const riftwii::wii::PauseFtpUsb pause(save && riftwii::shared_nand_on_usb(destination));
+	if (!CanWriteDrive(pause)) return false;
 	ProgressBar bar(56, 280, 528);
 	PopupBox box(tr("Get a save"), tr("Downloading..."), "", tr("Cancel"));
 	box.CenterCancel();
@@ -17191,6 +17211,8 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 		if (keys.Result() < 0) return false;
 		f.value = keys.Text();
 	}
+	const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(state.model.game.cheat_source));
+	if (!CanWriteDrive(pause)) return false;
 	if (!riftwii::wii::FillCheatValues(state.model.game.cheat_source, c.name, fields, state.game_revision, error)) return false;
 	values.clear();
 	for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.model.game.cheat_source, c.name, state.game_revision))
@@ -17248,6 +17270,8 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 				const bool unchanged = readable && current == original;
 				current.clear();
 				if (unchanged) {
+					const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(path));
+					if (!CanWriteDrive(pause)) return false;
 					// The edit goes into a copy, so a failed write leaves
 					// `original` as the file still is and Save can be tried again.
 					std::string edited;
@@ -19950,6 +19974,8 @@ static bool MenuManageGame(FrontendState& state)
 				bool ok = false;
 				std::vector<std::string> remaining;
 				{
+					const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(game.path));
+					if (!CanWriteDrive(pause)) return false;
 					// HOME and power must wait until all file writes have finished.
 					const riftwii::wii::CardWriteHold hold;
 					ResumeGui();

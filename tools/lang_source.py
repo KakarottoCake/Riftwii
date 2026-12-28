@@ -18959,13 +18959,21 @@ _FTP = {
         "FTP 전송이 끝나기를 기다리는 중...",
         "En attente de la fin du transfert FTP...",
     ),
-    "Anyone on this network can read shared files. Use a trusted network.": (
-        "Cualquiera en esta red puede leer los archivos compartidos. Usa una red de confianza.",
-        "このネットワークのだれでも共有ファイルを読めます。信頼できるネットワークを使ってください。",
-        "Qualquer pessoa nesta rede pode ler os arquivos compartilhados. Use uma rede confiável.",
-        "Chiunque sulla rete può leggere i file condivisi. Usa una rete fidata.",
-        "이 네트워크의 누구나 공유 파일을 읽을 수 있습니다. 신뢰하는 네트워크를 사용하세요.",
-        "Toute personne sur ce réseau peut lire les fichiers partagés. Utilisez un réseau de confiance.",
+    "Anyone on this network can download shared files without a password. Use a trusted network.": (
+        "Cualquiera en esta red puede descargar archivos compartidos sin contraseña. Usa una red de confianza.",
+        "このネットワークのだれでもパスワードなしで共有ファイルをダウンロードできます。信頼できるネットワークを使ってください。",
+        "Qualquer pessoa nesta rede pode baixar arquivos compartilhados sem senha. Use uma rede confiável.",
+        "Chiunque sulla rete può scaricare i file condivisi senza password. Usa una rete fidata.",
+        "이 네트워크의 누구나 암호 없이 공유 파일을 다운로드할 수 있습니다. 신뢰하는 네트워크를 사용하세요.",
+        "Toute personne sur ce réseau peut télécharger les fichiers partagés sans mot de passe. Utilisez un réseau de confiance.",
+    ),
+    "FTP is using the USB drive. Wait for it to finish or stop FTP on Home.": (
+        "FTP está usando la unidad USB. Espera a que termine o detén FTP en el menú HOME.",
+        "FTPがUSBドライブを使用中です。終わるまで待つか、HOMEでFTPを停止してください。",
+        "O FTP está usando a unidade USB. Aguarde o fim da transferência ou pare o FTP no menu HOME.",
+        "FTP sta usando l’unità USB. Attendi la fine del trasferimento o ferma FTP nel menu HOME.",
+        "FTP에서 USB 드라이브를 사용 중입니다. 끝날 때까지 기다리거나 HOME에서 FTP를 중지하세요.",
+        "FTP utilise le disque USB. Attendez la fin du transfert ou arrêtez FTP dans le menu HOME.",
     ),
     "FTP could not open port {1}.": (
         "FTP no pudo abrir el puerto {1}.",
@@ -19015,8 +19023,10 @@ MORE["ru"].update({
         "Соединение FTP прервано. Проверьте сеть и запустите FTP снова.",
     "Could not save FTP settings.": "Не удалось сохранить настройки FTP.",
     "Waiting for the FTP transfer to finish...": "Ожидание завершения передачи по FTP...",
-    "Anyone on this network can read shared files. Use a trusted network.":
-        "Любой в этой сети может читать общие файлы. Используйте доверенную сеть.",
+    "Anyone on this network can download shared files without a password. Use a trusted network.":
+        "Любой в этой сети может скачать общие файлы без пароля. Используйте доверенную сеть.",
+    "FTP is using the USB drive. Wait for it to finish or stop FTP on Home.":
+        "FTP использует USB-накопитель. Дождитесь окончания передачи или остановите FTP в меню HOME.",
     "FTP could not open port {1}.": "Не удалось открыть порт {1} для FTP.",
     "FTP cannot start. Check your user name and password.": "Не удалось запустить FTP. Проверьте имя пользователя и пароль.",
     "FTP cannot start. SD card and USB access are off.": "Не удалось запустить FTP. Доступ к SD-карте и USB отключён.",

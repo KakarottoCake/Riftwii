@@ -6825,8 +6825,11 @@ msgstr "FTP 설정을 저장하지 못했습니다."
 msgid "Waiting for the FTP transfer to finish..."
 msgstr "FTP 전송이 끝나기를 기다리는 중..."
 
-msgid "Anyone on this network can read shared files. Use a trusted network."
-msgstr "이 네트워크의 누구나 공유 파일을 읽을 수 있습니다. 신뢰하는 네트워크를 사용하세요."
+msgid "Anyone on this network can download shared files without a password. Use a trusted network."
+msgstr "이 네트워크의 누구나 암호 없이 공유 파일을 다운로드할 수 있습니다. 신뢰하는 네트워크를 사용하세요."
+
+msgid "FTP is using the USB drive. Wait for it to finish or stop FTP on Home."
+msgstr "FTP에서 USB 드라이브를 사용 중입니다. 끝날 때까지 기다리거나 HOME에서 FTP를 중지하세요."
 
 msgid "FTP could not open port {1}."
 msgstr "FTP가 {1} 포트를 열 수 없습니다."

@@ -48,6 +48,10 @@ struct PauseFtpUsb {
     // Home can keep its old USB list and come back later. A mandatory
     // unmount (launch or shutdown) must still wait for every handle.
     explicit PauseFtpUsb(ftp::Refresh scan = ftp::Refresh::None);
+    // Optional writes must never wait on a network peer while Home and
+    // Power are held. Non-USB operations leave the gate alone.
+    explicit PauseFtpUsb(bool writing_usb);
+    bool busy = false;
     bool paused = false;
     ~PauseFtpUsb();
     PauseFtpUsb(const PauseFtpUsb&) = delete;

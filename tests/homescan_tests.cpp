@@ -674,6 +674,17 @@ int main(int argc, char** argv) {
     EXPECT(usb_reads == previous_reads);
     EXPECT(part.package_catalog.ready && part.package_catalog.files.size() == 2);
 
+    // Press Play during the card refresh. Deferring the rest of the
+    // library must still preserve Home's previously published USB list.
+    ++reused_catalogs;
+    during_sd_games = [] { PrioritizeDriveScanForPlay(); };
+    RequestDriveScan(changed);
+    WaitDriveScan();
+    during_sd_games = nullptr;
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part) && part.library_deferred && part.keep_usb_catalog);
+    EXPECT(usb_reads == previous_reads);
+
     // USB writes require fresh file views but no device discovery.
     changed.refresh = FileRefresh::CardAndUsb;
     RequestDriveScan(changed);

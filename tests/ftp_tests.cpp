@@ -141,8 +141,15 @@ static void check_readback_rescan() {
     CHECK(refresh.take(115999, true, false, true) == Refresh::None);
     CHECK(refresh.take(116000, true, false, false) == Refresh::Rescan);
     CHECK(refresh.take(116001, true, false, false) == Refresh::None);
+    // A new port can be reserved between taking the queued rescan and
+    // reaching USB. The final check must put that same request back.
+    CHECK(refresh.defer(Refresh::Rescan, 116002, false, true));
+    CHECK(refresh.take(117000, true, false, true) == Refresh::None);
+    CHECK(refresh.take(118000, true, false, false) == Refresh::Rescan);
+    CHECK(refresh.take(118001, true, false, false) == Refresh::None);
     // A reservation by itself must not trigger a rescan or block the SD list.
-    CHECK(!refresh.defer(Refresh::Rescan, 120000, false, true));
+    CHECK(refresh.take(120000, true, false, true) == Refresh::None);
+    CHECK(!refresh.defer(Refresh::Mounted, 120000, false, true));
     refresh.mark(false, 120000);
     CHECK(refresh.take(123000, false, false, true) == Refresh::Card);
 }

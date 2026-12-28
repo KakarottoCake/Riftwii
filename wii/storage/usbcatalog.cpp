@@ -1987,9 +1987,13 @@ bool check_image_game(ImageGame& game, std::string& error) {
 }
 
 bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool* no_fat32) {
-    PauseFtpUsb pause;
-    UsbLocked locked;
     if (no_fat32) *no_fat32 = false;
+    PauseFtpUsb pause(true);
+    if (pause.busy) {
+        error = "FTP is using the USB drive";
+        return false;
+    }
+    UsbLocked locked;
     if (!game.checked || game.format == UsbImageFormat::Rvz) {
         error = "a channel's disc needs a checked ISO or WBFS image";
         return false;
@@ -2326,7 +2330,11 @@ bool refresh_usb_file_views(std::string& error) {
 
 bool delete_usb_image_files(const std::vector<std::string>& paths, const std::string& empty_folder,
                             std::string& error, std::vector<std::string>* remaining) {
-    PauseFtpUsb pause;
+    PauseFtpUsb pause(true);
+    if (pause.busy) {
+        error = "FTP is using the USB drive";
+        return false;
+    }
     UsbLocked locked;
     if (paths.empty()) return false;
     const ImageVolume* volume = find_image_volume(g_usb_volumes, paths.front());
@@ -2366,9 +2374,13 @@ bool delete_usb_image_files(const std::vector<std::string>& paths, const std::st
 
 bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error,
                       bool* written) {
-    PauseFtpUsb pause;
-    UsbLocked locked;
     if (written) *written = false;
+    PauseFtpUsb pause(true);
+    if (pause.busy) {
+        error = "FTP is using the USB drive";
+        return false;
+    }
+    UsbLocked locked;
     const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
     if (!volume || std::strcmp(volume->kind(), "FAT32") != 0) {
         error = "the file is not on a writable FAT32 partition";
@@ -2456,7 +2468,11 @@ bool usb_d2x_nand_partition(const std::string& usb_folder, std::int32_t& index, 
 }
 
 bool mount_usb_nand_folder(const std::string& usb_folder, std::string& writable, std::string& why) {
-    PauseFtpUsb pause;
+    PauseFtpUsb pause(true);
+    if (pause.busy) {
+        why = "FTP is using the USB drive";
+        return false;
+    }
     UsbLocked locked;
     if (g_nand_folder_mounted) {
         why = "the emulated NAND's partition is already mounted";
