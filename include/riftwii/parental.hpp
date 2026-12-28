@@ -49,6 +49,11 @@ bool parental_record_valid(const std::string& record);
 // record or PIN. The hashes are compared in full whatever they hold.
 bool parental_pin_matches(const std::string& record, const std::string& pin);
 
+// The same password record for network logins, without the four-digit PIN rule.
+std::string password_record(const std::string& password, const std::uint8_t (&salt)[kParentalSaltSize],
+                            unsigned rounds = kParentalRounds);
+bool password_matches(const std::string& record, const std::string& password);
+
 // What parental controls do with one game.
 enum class ParentalVerdict { Allowed, Locked, Hidden };
 // The HOME Menu's ways out of RiftWii that lead past the games, to the
