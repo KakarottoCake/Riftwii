@@ -119,8 +119,12 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
  * was lost and the rest counted a third (a tester's throws came out weak).
  * So a game that asks for more than one reading gets WNET_KPAD_READINGS an
  * update: the newest and, while the Remote or its Nunchuk moves, the ones
- * before it. */
+ * before it. Every third update brings one more, as 200 readings a second at
+ * 60 updates do: Wii Sports Resort's 3-on-3 basketball takes four steps an
+ * update, a reading each, and starts a shot only when the last step had one
+ * with B held. With three every time nobody could shoot. */
 #define WNET_KPAD_READINGS 3u
+#define WNET_KPAD_MOST (WNET_KPAD_READINGS + 1u)
 #define WNET_READING_ACC 6u /* a reading's acceleration: x, y, z of the Remote, then of the Nunchuk */
 #define WNET_KPAD_ASKED 4u /* asked of the library: as many as an update can bring */
 #define WNET_STILL 2       /* in 1/32 g: no reading of the update is further from the newest */
@@ -411,11 +415,12 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
  * gave (newest first), into an input wnet_kpad_to_input filled. */
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out);
-/* Up to WNET_KPAD_READINGS statuses for a game that asked for `count`, the
- * newest first as KPADRead gives them. Each carries the buttons as they
+/* The statuses of update `frame` for a game that asked for up to `count`:
+ * WNET_KPAD_READINGS, in every third update WNET_KPAD_MOST (the oldest twice:
+ * no more are shared), the newest first as KPADRead gives them. Each carries the buttons as they
  * changed in this update, as the SDK does it. */
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
-                            uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err);
+                            uint32_t kpad_status_bytes, uint32_t count, uint32_t frame, int32_t* out_err);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
                            uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err);
 
