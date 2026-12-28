@@ -221,7 +221,8 @@ bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
          hook.ioctl ? "; the BCA read is answered as a retail disc's" : "");
     // The halt after a failed check becomes an exception, which the hook
     // above saves. The game stops there either way. Left alone when a pack
-    // or a cheat has changed the call.
+    // has changed the call; a cheat that does so later keeps its own word
+    // there (the ledger).
     if (hook.function != 0 && hook.panic_halt != 0) {
         const bool unchanged = *reinterpret_cast<const std::uint32_t*>(hook.panic_halt) == hook.panic_call;
         if (unchanged && ledger.add_hook(CodeOwner::Crashes, hook.panic_halt, hook.panic_call, kPanicTrap) >= 0) {
