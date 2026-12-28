@@ -611,6 +611,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `rvz/make_test_disc.py` | The RVZ test fixtures |
 | `dolphin/` | Dolphin test harness: `run.sh`, `waitfor.py` (waits for a log line, the memory bridge or the end of a run), the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
+| `ci_jobs.py` | Which of CI's slow jobs a pull request needs, from the files it changes |
 | `issue_triage.py` | The word rules that label a new issue, and the comment that asks for a problem report (`docs/DEVELOPING.md`, Issue triage) |
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
