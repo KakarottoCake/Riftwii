@@ -152,15 +152,15 @@ void TvShapeKeepAccess() {
 
 void TvShapeReloadRefused() {
     if (!g_asked) return;
+    // No IOS number in these lines: reload_ios has cleared the version word.
     g_asked = false;
     if (keepaccess_undo() == 0) {
         // Still counted as kept, so TvShapeEndAccess ends it for the game.
-        logf("Wii U picture: the reload was refused, and IOS%d's ES could not be put back as it was\n",
-             IOS_GetVersion());
+        logf("Wii U picture: the reload was refused, and the running IOS's ES could not be put back as it was\n");
         return;
     }
     g_kept_access = g_kept_before;
-    logf("Wii U picture: the reload was refused; IOS%d's ES is as it was\n", IOS_GetVersion());
+    logf("Wii U picture: the reload was refused; the running IOS's ES is as it was\n");
 }
 
 std::string TvShapeAccessNote() {
