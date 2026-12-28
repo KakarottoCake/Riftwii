@@ -635,6 +635,86 @@ void test_find_movie_player() {
     assert(riftwii::find_movie_player(text).pace == 0u);
 }
 
+// Whether a sleeping game thread waits for a read: Mario Super Sluggers' own
+// queues, and the retraces of its loads.
+void test_sleeps_for_read() {
+    constexpr uint32_t kDraw = 0x80796B78u, kPicture = 0x80796948u, kDisc = 0x80797120u;
+    rt_wnet_context context{};
+    context.draw_queue = kDraw;
+    context.retrace_queue = kPicture;
+    uint32_t picture_wait = 0, update = 5000;
+    const auto waits = [&](uint32_t queue, uint32_t now) {
+        return wnet_sleeps_for_read(&context, queue, now, now - update, &picture_wait) != 0;
+    };
+    // Any other queue: the disc's, or that of a thread which waits for the disc.
+    assert(waits(kDisc, update + 4) && waits(kDisc, update + 90));
+    // The graphics chip ends by itself, however long the frame was.
+    for (uint32_t now = update + 4; now < update + 120; ++now) assert(!waits(kDraw, now));
+    // One picture at the end of a long frame, after the wait for the chip.
+    assert(!waits(kPicture, update + 40) && !waits(kPicture, update + 41));
+    // The next update; its long frame ends in such a wait again.
+    update += 42;
+    assert(!waits(kDraw, update + 30) && !waits(kPicture, update + 31) && !waits(kPicture, update + 32));
+    // Picture after picture without an update: it waits for the read, and for the next ones too.
+    assert(!waits(kPicture, update + 34) && waits(kPicture, update + 35) && waits(kPicture, update + 36));
+    assert(!waits(kDraw, update + 37) && waits(kPicture, update + 60));
+    // An update in between starts the count again, also as the retrace count wraps around.
+    update = 0xFFFFFFFAu;
+    assert(!waits(kPicture, update + 5) && !waits(kPicture, update + 8) && waits(kPicture, update + 9));
+    // A game whose waits weren't found: each counts as one for a read, as before.
+    context.draw_queue = context.retrace_queue = 0;
+    assert(waits(kDraw, update + 20) && waits(kPicture, update + 20));
+}
+
+// Finding GXDrawDone's queue, with Mario Super Sluggers' distances and Kirby's
+// Return to Dream Land's, where the wait is a function of its own.
+void test_draw_queue_finder() {
+    constexpr uint32_t kBase = 0x80100000u, kSleep = 0x100u;
+    std::vector<uint8_t> code(0x1000, 0);
+    const auto put = [&](uint32_t at, uint32_t word) { wnet_put_be32(code.data() + at, word); };
+    const auto call = [&](uint32_t at, uint32_t target) { put(at, 0x48000001u | ((target - at) & 0x03FFFFFCu)); };
+    put(0x0, 0x3DA08030u);  // lis r13, 0x8030
+    put(0x4, 0x39AD0000u);  // addi r13, r13, 0
+    put(0x8, 0x4E800020u);
+    const uint32_t sleep[] = {0x9421FFF0u, 0x7C0802A6u, 0x90010014u, 0x7C7E1B78u, 0x48000001u, 0x3C808000u,
+                              0x38000004u, 0x808400E4u, 0xB00402C8u, 0x93C402DCu, 0x80BE0000u, 0x4E800020u};
+    put(kSleep - 4, 0x4E800020u);
+    for (uint32_t i = 0; i < 12; ++i) put(kSleep + 4 * i, sleep[i]);
+    const auto draw_done = [&](uint32_t at, uint32_t wait, uint32_t queue, uint32_t compare) {
+        put(at, 0x3C804500u);              // lis r4, 0x4500
+        put(at + 8, 0x38040002u);          // addi r0, r4, 2
+        put(wait, 0x386D0000u | queue);    // addi r3, r13, queue
+        call(wait + 4, kSleep);
+        put(wait + 8, 0x880D09C0u);        // lbz r0, 0x9C0(r13)
+        put(wait + 12, compare);
+        put(wait + 16, 0x4182FFF0u);       // beq back
+    };
+    const std::vector<riftwii::CodeRange> text = {{kBase, code.data(), code.size()}};
+    const auto queue = [&]() { return riftwii::find_wiinet_game_symbols(text, text, kBase).draw_queue_addr; };
+    assert(queue() == 0u);
+    draw_done(0x200, 0x200 + 0x6C, 0x09B8u, 0x2C000000u);  // cmpwi
+    assert(queue() == 0x803009B8u);
+    draw_done(0x400, 0x400 + 0xA4, 0x09B8u, 0x28000000u);  // cmplwi; the same queue again
+    assert(queue() == 0x803009B8u);
+    draw_done(0x400, 0x400 + 0xA4, 0x09C8u, 0x28000000u);  // another queue: which one is not known
+    assert(queue() == 0u);
+    std::fill(code.begin() + 0x400, code.begin() + 0x500, 0);
+    assert(queue() == 0x803009B8u);
+    put(0x208, 0x38040003u);  // another command
+    assert(queue() == 0u);
+    put(0x208, 0x38040002u);
+    put(0x200, 0x3C804700u);  // another register
+    assert(queue() == 0u);
+    put(0x200, 0x3C804500u);
+    call(0x270, 0x180);  // not OSSleepThread
+    assert(queue() == 0u);
+    call(0x270, kSleep);
+    put(0x278, 0x2C030000u);  // the comparison isn't of the flag
+    assert(queue() == 0u);
+    put(0x278, 0x2C000000u);
+    assert(queue() == 0x803009B8u);
+}
+
 // Whether a retrace finds the game at rest.
 void test_at_rest() {
     constexpr uint32_t kThread = 0x80500000u;
@@ -3511,6 +3591,8 @@ int main() {
     test_unified_samples();
     test_raw_wpad();
     test_busy_remote();
+    test_sleeps_for_read();
+    test_draw_queue_finder();
     test_motion_readings();
     for (const uint32_t status_bytes : {132u, 176u, 192u}) test_nunchuk_motion(status_bytes);
     test_updates_in_a_packet();

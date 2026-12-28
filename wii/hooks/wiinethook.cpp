@@ -158,8 +158,10 @@ struct SetupPacket {
 // 16 for a timer the game never sets (Wii Party): on the other version its
 // characters' first idle moves come at other times. 17 for a fourth reading in
 // every third update (Wii Sports Resort's basketball): a game that gets three
-// there would not start the same shot.
-constexpr std::uint8_t kSetupVersion = 17;
+// there would not start the same shot. 18 for a read that ends while the game
+// waits for the graphics chip or the next picture (Mario Super Sluggers): the
+// other version hands it back before the agreed update.
+constexpr std::uint8_t kSetupVersion = 18;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1663,6 +1665,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game's log of its system calls reads the clock at 0x%08x and keeps the real "
              "clock.\n", wsyms.ipc_log_read - 4u);
     }
+    if (wsyms.draw_queue_addr) {
+        wiinet_services->logf_fn("Wii netplay: the game waits for the graphics chip on queue 0x%08x; that isn't taken for a wait "
+             "for a file.\n", wsyms.draw_queue_addr);
+    } else {
+        wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip was not found, so it can be taken for a "
+             "wait for a file, as before.\n");
+    }
     out.retrace_count_addr = wsyms.retrace_count_addr;
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
     out.os_sleep_thread = wsyms.os_sleep_thread;
@@ -1922,8 +1931,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         ctx->rng_addrs[0] = wsyms.rng_seed;
         if (ctx->rng_addrs[1] == 0u) ctx->rng_addrs[1] = wsyms.rng_other;
     }
-    ctx->fault_type = session.fault_type;
-    ctx->fault_frame = session.fault_frame;
+    ctx->draw_queue = wsyms.draw_queue_addr;
+    ctx->fault_frame = session.fault_type != 0u ? session.fault_frame : 0xFFFFFFFFu;
     ctx->complete_net = out.code_base + h.complete_net;
     ctx->complete_di = out.code_base + h.complete_di;
 
