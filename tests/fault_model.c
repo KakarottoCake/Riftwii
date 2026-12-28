@@ -79,3 +79,46 @@ void fault_model_run(void* memory, uint32_t failure_at, int32_t failure, struct 
     trace->output = args[4];
     trace->output_length = args[5];
 }
+#ifndef FAULT_LEGACY
+/* RiftPlay's state holds its word numbers, the game thread a frame on its
+ * stack and the numbers of its own words. */
+void freeze_model_run(void* memory, const struct freeze_model_script* script, struct freeze_model_trace* trace) {
+    static struct fault_model_trace requests;
+    struct rt_fault_context context;
+    struct rt_fault_state* state = memory;
+    uint32_t* watch = (uint32_t*)((uint8_t*)memory + 0x12000);
+    uint32_t* thread = (uint32_t*)((uint8_t*)memory + 0x13000);
+    uint32_t* stack = (uint32_t*)((uint8_t*)memory + 0x14000);
+    uint32_t i;
+    memset(&context, 0, sizeof(context));
+    memset(state, 0xa5, sizeof(*state));
+    memset(&requests, 0, sizeof(requests));
+    for (i = 0; i < RTFAULT_FREEZE_WATCH_WORDS; ++i) watch[i] = 0x100u + i;
+    for (i = 0; i < 0xC0u; ++i) thread[i] = 0x1000u + i;
+    watch[RT_FAULT_WATCH_STOPPED] = script->stopped;
+    watch[RT_FAULT_WATCH_UPDATE] = script->update;
+    watch[RT_FAULT_WATCH_RELEASED] = script->released;
+    watch[RT_FAULT_WATCH_THREAD] = (uint32_t)(uintptr_t)thread;
+    stack[0] = (uint32_t)(uintptr_t)(stack + 4);
+    stack[4] = 0;
+    stack[5] = 0x80123456u;
+    thread[1] = (uint32_t)(uintptr_t)stack;
+    thread[RTFAULT_CTX_SRR0] = (uint32_t)(uintptr_t)memory + 0x15000u; /* the code around it is read too */
+    context.state = (uint32_t)(uintptr_t)state;
+    context.ticks_per_second = 60750000u;
+    context.done = script->done;
+    context.watch = (uint32_t)(uintptr_t)watch;
+    host_ticks = script->now;
+    host_context = (uint32_t)(uintptr_t)(script->own_read ? thread : thread + 0x400);
+    model_trace = &requests;
+    model_failure_at = 0;
+    fault_on_clock(&context);
+    trace->requests = requests.count;
+    trace->step = context.step;
+    trace->interrupts = host_interrupts;
+    memcpy(trace->record, &state->record, sizeof(trace->record));
+    /* The next read finds the record made and leaves it alone. */
+    fault_on_clock(&context);
+    if (requests.count != trace->requests) trace->requests = 0xFFFFFFFFu;
+}
+#endif

@@ -5941,12 +5941,10 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"RiftPlay: fewer dropouts over a phone hotspot",
-	"RiftPlay: fixes for Mario Strikers Charged and London 2012",
-	"Home opens games right away and checks drives quietly",
-	"Search a game's cheats by name",
-	"The menu is available in Russian",
-	"The cIOS check now looks at all four slots",
+	"RiftPlay: both hands count in Wii Sports boxing",
+	"RiftPlay: two players can start Wii Sports baseball",
+	"RiftPlay: fewer dropouts in Wii Party after a minigame",
+	"RiftPlay: a report shows where London 2012 froze",
 };
 
 static std::string WhatsNewText()

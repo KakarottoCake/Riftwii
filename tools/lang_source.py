@@ -6596,28 +6596,22 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: fewer dropouts over a phone hotspot": ("RiftPlay: menos cortes con el móvil como punto de acceso", "RiftPlay: スマホのテザリングでも切れにくくなりました", "RiftPlay: menos quedas usando a internet do celular", "RiftPlay: meno interruzioni con l'hotspot del telefono"),
-    "RiftPlay: fixes for Mario Strikers Charged and London 2012": ("RiftPlay: arreglos en Mario Strikers Charged y Londres 2012", "RiftPlay: Mario Strikers ChargedとLondon 2012を修正", "RiftPlay: Mario Strikers Charged e Londres 2012 corrigidos", "RiftPlay: Mario Strikers Charged e Londra 2012 corretti"),
-    "Home opens games right away and checks drives quietly": ("Inicio abre los juegos al momento, sin esperar", "ホームからすぐにゲームを開けます。確認は裏で行います", "O Início abre os jogos na hora, sem esperar", "La Home apre subito i giochi, senza aspettare"),
-    "Search a game's cheats by name": ("Busca los trucos de un juego por su nombre", "ゲームのチートを名前で検索できます", "Busque as trapaças de um jogo pelo nome", "Cerca i trucchi di un gioco per nome"),
-    "The menu is available in Russian": ("El menú también está en ruso", "メニューがロシア語に対応しました", "O menu também está em russo", "Il menu è disponibile anche in russo"),
-    "The cIOS check now looks at all four slots": ("La revisión de cIOS mira ahora los cuatro slots", "cIOSの確認が4つのスロットすべてに対応", "A verificação de cIOS agora olha os quatro slots", "Il controllo dei cIOS ora guarda tutti e quattro gli slot"),
+    "RiftPlay: both hands count in Wii Sports boxing": ("RiftPlay: las dos manos cuentan en el boxeo de Wii Sports", "RiftPlay: Wii Sportsのボクシングで両手が使えます", "RiftPlay: as duas mãos valem no boxe do Wii Sports", "RiftPlay: entrambe le mani contano nella boxe di Wii Sports"),
+    "RiftPlay: two players can start Wii Sports baseball": ("RiftPlay: el béisbol de Wii Sports ya empieza entre dos", "RiftPlay: Wii Sportsの野球を2人で始められます", "RiftPlay: o beisebol do Wii Sports já começa a dois", "RiftPlay: in due si può iniziare il baseball di Wii Sports"),
+    "RiftPlay: fewer dropouts in Wii Party after a minigame": ("RiftPlay: menos cortes en Wii Party tras un minijuego", "RiftPlay: Wii Partyのミニゲーム後に切れにくくなりました", "RiftPlay: menos quedas no Wii Party depois de um minijogo", "RiftPlay: meno interruzioni in Wii Party dopo un minigioco"),
+    "RiftPlay: a report shows where London 2012 froze": ("RiftPlay: un informe muestra dónde se paró Londres 2012", "RiftPlay: London 2012が止まった場所をレポートに記録", "RiftPlay: um relatório mostra onde Londres 2012 travou", "RiftPlay: una segnalazione dice dove si ferma Londra 2012"),
 })
 KO.update({
-    "RiftPlay: fewer dropouts over a phone hotspot": "RiftPlay: 휴대폰 핫스팟에서 덜 끊깁니다",
-    "RiftPlay: fixes for Mario Strikers Charged and London 2012": "RiftPlay: Mario Strikers Charged와 London 2012 수정",
-    "Home opens games right away and checks drives quietly": "홈에서 기다리지 않고 바로 게임을 엽니다",
-    "Search a game's cheats by name": "게임의 치트를 이름으로 검색",
-    "The menu is available in Russian": "메뉴에서 러시아어를 쓸 수 있습니다",
-    "The cIOS check now looks at all four slots": "cIOS 확인이 이제 슬롯 네 개를 모두 봅니다",
+    "RiftPlay: both hands count in Wii Sports boxing": "RiftPlay: Wii Sports 복싱에서 양손을 모두 씁니다",
+    "RiftPlay: two players can start Wii Sports baseball": "RiftPlay: Wii Sports 야구를 둘이서 시작할 수 있습니다",
+    "RiftPlay: fewer dropouts in Wii Party after a minigame": "RiftPlay: Wii Party 미니게임 뒤에 덜 끊깁니다",
+    "RiftPlay: a report shows where London 2012 froze": "RiftPlay: London 2012가 멈춘 곳을 보고서에 남깁니다",
 })
 FR.update({
-    "RiftPlay: fewer dropouts over a phone hotspot": "RiftPlay : moins de coupures en partage de connexion",
-    "RiftPlay: fixes for Mario Strikers Charged and London 2012": "RiftPlay : Mario Strikers Charged et Londres 2012 corrigés",
-    "Home opens games right away and checks drives quietly": "L'Accueil ouvre les jeux tout de suite, sans attendre",
-    "Search a game's cheats by name": "Cherchez les codes de triche d'un jeu par leur nom",
-    "The menu is available in Russian": "Le menu est aussi disponible en russe",
-    "The cIOS check now looks at all four slots": "La vérification des cIOS regarde les quatre slots",
+    "RiftPlay: both hands count in Wii Sports boxing": "RiftPlay : les deux mains comptent à la boxe de Wii Sports",
+    "RiftPlay: two players can start Wii Sports baseball": "RiftPlay : à deux, le baseball de Wii Sports démarre enfin",
+    "RiftPlay: fewer dropouts in Wii Party after a minigame": "RiftPlay : Wii Party coupe moins après un mini-jeu",
+    "RiftPlay: a report shows where London 2012 froze": "RiftPlay : un rapport montre où Londres 2012 s'est figé",
 })
 
 def escape(s):
@@ -16602,18 +16596,14 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "RiftPlay: fewer dropouts over a phone hotspot":
-        "RiftPlay: меньше обрывов через точку доступа телефона",
-    "RiftPlay: fixes for Mario Strikers Charged and London 2012":
-        "RiftPlay: исправлены Mario Strikers Charged и London 2012",
-    "Home opens games right away and checks drives quietly":
-        "Игры открываются сразу, без ожидания проверки",
-    "Search a game's cheats by name":
-        "Поиск чит-кодов игры по названию",
-    "The menu is available in Russian":
-        "Меню доступно на русском языке",
-    "The cIOS check now looks at all four slots":
-        "Проверка cIOS теперь охватывает все четыре слота",
+    "RiftPlay: both hands count in Wii Sports boxing":
+        "RiftPlay: в боксе Wii Sports работают обе руки",
+    "RiftPlay: two players can start Wii Sports baseball":
+        "RiftPlay: бейсбол в Wii Sports запускается вдвоём",
+    "RiftPlay: fewer dropouts in Wii Party after a minigame":
+        "RiftPlay: меньше обрывов в Wii Party после мини-игры",
+    "RiftPlay: a report shows where London 2012 froze":
+        "RiftPlay: отчёт покажет, где зависла London 2012",
     "Channel background":
         "Фон канала",
     "White":

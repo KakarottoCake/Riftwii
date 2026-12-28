@@ -3333,23 +3333,17 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "RiftPlay: fewer dropouts over a phone hotspot"
-msgstr "RiftPlay: スマホのテザリングでも切れにくくなりました"
+msgid "RiftPlay: both hands count in Wii Sports boxing"
+msgstr "RiftPlay: Wii Sportsのボクシングで両手が使えます"
 
-msgid "RiftPlay: fixes for Mario Strikers Charged and London 2012"
-msgstr "RiftPlay: Mario Strikers ChargedとLondon 2012を修正"
+msgid "RiftPlay: two players can start Wii Sports baseball"
+msgstr "RiftPlay: Wii Sportsの野球を2人で始められます"
 
-msgid "Home opens games right away and checks drives quietly"
-msgstr "ホームからすぐにゲームを開けます。確認は裏で行います"
+msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
+msgstr "RiftPlay: Wii Partyのミニゲーム後に切れにくくなりました"
 
-msgid "Search a game's cheats by name"
-msgstr "ゲームのチートを名前で検索できます"
-
-msgid "The menu is available in Russian"
-msgstr "メニューがロシア語に対応しました"
-
-msgid "The cIOS check now looks at all four slots"
-msgstr "cIOSの確認が4つのスロットすべてに対応"
+msgid "RiftPlay: a report shows where London 2012 froze"
+msgstr "RiftPlay: London 2012が止まった場所をレポートに記録"
 
 msgid "Channel background"
 msgstr "チャンネルの背景"

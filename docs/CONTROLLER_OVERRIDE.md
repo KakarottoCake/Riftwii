@@ -124,7 +124,7 @@ Pick **GameCube controller** for a game that takes GameCube controllers but not 
 **It isn't** a full motion controller. A GameCube controller can't swing, twist or point the way a Wii Remote does, so:
 
 - **Swings, throws and gestures** (Wii Sports' tennis and bowling, a pitch in Mario Super Sluggers, The Godfather's jabs) don't happen from the shake button. Each game reads its own motion in its own way. Giving those moves a button takes a pack made for that game, such as a controls pack with a recorded gesture (see [Writing a controls pack](#writing-a-controls-pack)).
-- **The Nunchuk can't be shaken** separately from the Wii Remote, so a game that wants both shaken in turn (Donkey Kong: Barrel Blast's racing) needs a pack.
+- **The shake button shakes both hands at once**, the Wii Remote and the Nunchuk. A game that wants them shaken in turn (Donkey Kong: Barrel Blast's racing), or that has a move for each (The Legend of Zelda: Twilight Princess swings the sword with one and does the spin attack with the other), needs a layout that puts each hand's shake on its own button: a pack's or your own (see [The shake](#the-shake)).
 - **The pointer moves from a stick**, so pointing is slower and less exact than a real Wii Remote. Fine for menus and most aiming, harder for fast pointer games.
 - **Crash logs, mostly.** With a choice picked in **Controllers act as**, RiftWii's game crash recorder still saves crash logs, as the override's code now sits in the Wii's second memory area. The recorder is off when that code has to go back into the game's main memory instead, where some games (New Super Mario Bros. Wii) have no room for both (`boot.log` then says "Game crashes: not recorded: the GameCube controllers' stand-in uses that memory (its code is in MEM1 in this game)"). If a game crashes then, set it back to Default and turn off any pack that asks for a controller form (Default follows such a pack), then play to the crash again for a crash log for your report. Twilight Princess also keeps crash recording: its code stays in main memory and its working data stays at the top of the second memory. A disc image without its disc's BCA (a short mark some games check before they start) is another exception: the recorder's code is what gives the game that mark, so it stays, and it records crashes as usual. Apart from this setting, a code mod records no crashes while its own **Crash logs** switch (on its Mods page) is off: `boot.log` says "Game crashes: not recorded: crash logs are off for this code build" ("... for this code mod", with "BCA: answered by the crash recorder's blob, ... (crashes not recorded)", where the recorder's code still gives the game its BCA), and switching **Crash logs** on brings them back; changing **Controllers act as** doesn't. In Ghostbusters (which clears the top of main memory and cannot run code from the second memory), the recorder is off whatever this setting, as the GUIDE says; changing **Controllers act as** won't bring it back there.
 
@@ -194,13 +194,29 @@ a = 2
 
 ### The shake
 
-In the Wii Remote sections, `shake` on a button shakes the Wii Remote while it's held, as the override's own shake button does. Three options tune it for the whole layout:
+In the Wii Remote sections, `shake` on a button shakes the Wii Remote while it's held, as the override's own shake button does. In `[nunchuk]` it shakes both hands together, and two more words shake only one of them:
+
+- `shake remote`: only the Wii Remote.
+- `shake nunchuk`: only the Nunchuk.
+
+```
+# The Legend of Zelda: Twilight Princess
+[nunchuk]
+x = shake remote               # swings the sword
+r = shake nunchuk burst 20     # the spin attack (R is no longer the Nunchuk's C)
+```
+
+The `burst 20` (see the options below) is there because the game takes no notice of a very short shake of the Nunchuk: without it, R has to be held for a moment, and a quick tap does nothing.
+
+Each hand shakes on its own, so one can start while the other still shakes. The other sections have no Nunchuk: there `shake remote` is the same as `shake`, and `shake nunchuk` is skipped.
+
+Three options tune the shake for the whole layout, both hands:
 
 - `burst <frames>` (1 to 120): each press plays that much shake, even a quick tap. Held, it comes again after a short rest. A press during a burst plays one more burst after it, and further presses during the same burst are dropped. For games that want one clean shake per move.
 - `speed <shakes a second>` (2 to 30).
 - `strength <g>` (1.0 to 5.0, one decimal, and the override's own is 3.4).
 
-The options go on a line in the plain section (`[sideways]`), not in a `[sideways when ...]` section.
+The options go after the hand, if the line names one (`shake nunchuk burst 11`), on a line in the plain section (`[sideways]`), not in a `[sideways when ...]` section.
 
 ```
 [sideways]

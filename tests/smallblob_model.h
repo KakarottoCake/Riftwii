@@ -28,6 +28,15 @@ struct fault_model_trace {
     uint8_t bca[97][96];
     uint32_t output, output_length;
 };
+/* One clock read in RiftPlay, for the freeze watch. */
+struct freeze_model_script {
+    uint32_t done, stopped, update, released, now;
+    uint32_t own_read; /* made by the game thread itself */
+};
+struct freeze_model_trace {
+    uint32_t requests, step, interrupts;
+    uint32_t record[128];
+};
 struct stub_model_script {
     uint32_t count, accept, timeout_at, stale;
     int32_t answers[6];
@@ -41,6 +50,7 @@ struct stub_model_trace {
 extern "C" {
 #endif
 void fault_model_run(void* memory, uint32_t failure_at, int32_t failure, struct fault_model_trace* trace);
+void freeze_model_run(void* memory, const struct freeze_model_script* script, struct freeze_model_trace* trace);
 void legacy_fault_model_run(void* memory, uint32_t failure_at, int32_t failure, struct fault_model_trace* trace);
 void stub_model_run(const struct stub_model_script* script, struct stub_model_trace* trace);
 void legacy_stub_model_run(const struct stub_model_script* script, struct stub_model_trace* trace);

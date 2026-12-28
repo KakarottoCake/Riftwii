@@ -543,6 +543,36 @@ lines name them, the one the GPU stopped in first. Drawing is slower with
 it. Off by default; a GX buffer that filled up is logged either way
 (`Graphics: the menu's drawing ran ahead of the GPU`).
 
+## Issue triage
+
+`.github/workflows/triage.yml` runs `tools/issue_triage.py` on every new
+issue. It uses plain word rules (no AI, no outside service, no secrets):
+
+- **Kind:** `bug`, `enhancement` or `question`, mostly from the title. When
+  the rules aren't sure, the issue gets none and waits for a person. A kind
+  someone already picked stays.
+- **Area:** `gamecube`, `controllers`, `mods`, `wii u`, from the title or the
+  controller override form's answers.
+- **`needs report`:** a bug without a problem report link, one of RiftWii's log
+  files or a crash record. The workflow also posts one comment that says how to send a report.
+  It doesn't ask maintainers, the controller override form, or reports about
+  how the menu looks. The label comes off when the player
+  comments, whatever they say, or adds the link to the issue.
+
+It never closes, assigns or removes anything else. A label the repository
+doesn't have yet is made the first time it is needed. Actions > Issue triage >
+Run workflow labels one older issue by its number, without a comment.
+
+To see what the rules make of an issue, without changing it:
+
+```bash
+gh api repos/KakarottoCake/Riftwii/issues/909 > issue.json
+python3 tools/issue_triage.py --issue-file issue.json
+```
+
+A wrong label is a rule to fix in `tools/issue_triage.py`, with the issue's
+title added to `tests/issue_triage_tests.py`.
+
 ## Releasing
 
 ### The release workflow

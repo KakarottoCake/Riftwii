@@ -100,6 +100,26 @@ int main() {
         EXPECT_TRUE(has(text, "R01 8055AA00"));
         EXPECT_TRUE(has(text, "Stack: 80010000 80020000\n"));
         EXPECT_TRUE(has(text, "Code at 801A2B2C: 60000000 60000001 60000002 60000003 [60000004] 60000005"));
+        // A game that stood still, from the freeze watch.
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_FREEZE);
+        put32(b, offsetof(rtfault_record, reserved) + 4 * 3, 1503);
+        put32(b, offsetof(rtfault_record, reserved) + 4 * RTFAULT_FREEZE_CHIP, 0x1E);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "The game stood still in RiftPlay: RMCE01 (disc 0, version 0), under RiftWii 2.4.3-beta\n"));
+        EXPECT_TRUE(has(text, "What: no shared update for 30 seconds after update 1503; the game thread is at 801A2B3C\n"));
+        EXPECT_TRUE(has(text, "RiftPlay: 00000000 00000000 00000000 000005DF 00000000"));
+        EXPECT_TRUE(has(text, "Graphics chip: 0000001E\n"));
+        EXPECT_TRUE(has(text, "Stack: 80010000 80020000\n"));
+        // The game's own halt after a failed check, which RiftWii made a trap.
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_PROGRAM);
+        put32(b, offsetof(rtfault_record, code) + 4 * 4, riftwii::kPanicTrap);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "The game crashed: RMCE01"));
+        EXPECT_TRUE(has(text, "What: a check of the game's own failed and it stopped itself (OSPanic) at 801A2B3C\n"));
+        // Any other trap is still a crash.
+        put32(b, offsetof(rtfault_record, code) + 4 * 4, 0x0FE00000);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "What: illegal instruction or trap (exception 6) at 801A2B3C\n"));
         // Not a record.
         b[0] = 0;
         EXPECT_FALSE(describe_game_fault(b.data(), b.size(), text, error));
@@ -144,6 +164,29 @@ int main() {
         const std::vector<riftwii::CodeRange> none = {{0x80301000, data.data(), 0x20}};
         text = {{0x80005000, direct.data(), direct.size()}};
         EXPECT_FALSE(riftwii::find_unhandled_exception(text, none, found, error));
+
+        // OSPanic's halt: PPCHalt at 0x80007000, called at 0x80007024 after
+        // the loop over 16 return addresses and at 0x80007030 by another
+        // function, as in Wii Sports.
+        std::vector<std::uint8_t> halts = words({0x7C0004AC, 0x60000000, 0x38600000, 0x60000000, 0x4BFFFFF4, kBlr,
+                                                 0x281E0010, 0x3BDE0001, 0x4180FFC4, 0x4BFFFFDD, kBlr, kPrologue,
+                                                 0x4BFFFFD1, kBlr});
+        text = {{0x80007000, halts.data(), halts.size()}};
+        EXPECT_TRUE(riftwii::find_panic_halt(text, found, error));
+        EXPECT_EQ(found, 0x80007024u);
+        // Without the loop it is some other halt; with two it could be either.
+        std::vector<std::uint8_t> other = halts;
+        other[0x1B] = 0x20;
+        text = {{0x80007000, other.data(), other.size()}};
+        EXPECT_FALSE(riftwii::find_panic_halt(text, found, error));
+        EXPECT_EQ(found, 0u);
+        const std::vector<std::uint8_t> again = words({0x281E0010, 0x3BDE0001, 0x4180FFC4, 0x4BFFEFF5});
+        text = {{0x80007000, halts.data(), halts.size()}, {0x80008000, again.data(), again.size()}};
+        EXPECT_FALSE(riftwii::find_panic_halt(text, found, error));
+        EXPECT_EQ(found, 0u);
+        // A range with nothing behind it is passed over.
+        text = {{0x80009000, nullptr, 0x40}, {0x80007000, halts.data(), halts.size()}};
+        EXPECT_TRUE(riftwii::find_panic_halt(text, found, error));
     }
 
     if (g_failures == 0) {

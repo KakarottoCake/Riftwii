@@ -3333,23 +3333,17 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "RiftPlay: fewer dropouts over a phone hotspot"
-msgstr "RiftPlay: menos quedas usando a internet do celular"
+msgid "RiftPlay: both hands count in Wii Sports boxing"
+msgstr "RiftPlay: as duas mãos valem no boxe do Wii Sports"
 
-msgid "RiftPlay: fixes for Mario Strikers Charged and London 2012"
-msgstr "RiftPlay: Mario Strikers Charged e Londres 2012 corrigidos"
+msgid "RiftPlay: two players can start Wii Sports baseball"
+msgstr "RiftPlay: o beisebol do Wii Sports já começa a dois"
 
-msgid "Home opens games right away and checks drives quietly"
-msgstr "O Início abre os jogos na hora, sem esperar"
+msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
+msgstr "RiftPlay: menos quedas no Wii Party depois de um minijogo"
 
-msgid "Search a game's cheats by name"
-msgstr "Busque as trapaças de um jogo pelo nome"
-
-msgid "The menu is available in Russian"
-msgstr "O menu também está em russo"
-
-msgid "The cIOS check now looks at all four slots"
-msgstr "A verificação de cIOS agora olha os quatro slots"
+msgid "RiftPlay: a report shows where London 2012 froze"
+msgstr "RiftPlay: um relatório mostra onde Londres 2012 travou"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"

@@ -21,6 +21,7 @@ struct WiinetGameSymbols {
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
     std::uint32_t os_sleep_thread = 0;     // set with the two above
+    std::uint32_t draw_queue_addr = 0;     // the thread queue GXDrawDone sleeps on, 0 when not found
     std::uint32_t rng_seed = 0;            // the random numbers the consoles compare, 0: none found
     std::uint32_t rng_other = 0;           // a second one the game has besides, compared too
     std::uint32_t sc_find_byte_array = 0;
@@ -32,6 +33,7 @@ struct WiinetGameSymbols {
 // (os_get_system_time), the return address of the clock read in the IPC
 // library's call log (newer SDKs), VI's sdata retraceCount
 // word with the queue VIWaitForRetrace sleeps on (and OSSleepThread), the
+// queue GXDrawDone sleeps on until the graphics chip has drawn everything, the
 // game RNG seed and the SDK's SCFindByteArrayItem by Revolution SDK
 // instruction structure.
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
@@ -215,6 +217,13 @@ std::uint32_t find_operator_new(const std::vector<CodeRange>& text);
 // kDrawWaitSecondRead further on. Checked on the US release only.
 constexpr std::uint32_t kDrawWaitSecondRead = 0x14;
 std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t os_get_tick);
+// Mario & Sonic at the London 2012 Olympic Games asks on another thread how
+// long the graphics chip has worked on a frame, and after 0.4 seconds throws
+// the frame away and resets the chip. Answers the address of the branch taken
+// while it isn't that late; kChipNeverHung there takes it always. 0 when the
+// check isn't there once. Checked on the US release only.
+constexpr std::uint32_t kChipNeverHung = 0x4800009Cu;  // b, over the reset
+std::uint32_t find_hung_chip_check(const std::vector<CodeRange>& text);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
 
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a

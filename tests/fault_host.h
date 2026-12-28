@@ -10,3 +10,17 @@ static void fault_time_base(uint32_t* hi, uint32_t* lo) {
     *hi = 1;
     *lo = 2;
 }
+#ifndef FAULT_LEGACY
+static const char* disc_header(void) { return "SIIE8P\0\1"; }
+/* The freeze watch's look at the console. */
+static uint32_t host_ticks, host_context, host_interrupts = 1;
+static uint32_t rt_ticks(void) { return host_ticks; }
+static uint32_t current_context(void) { return host_context; }
+static uint32_t chip_status(void) { return 0x1Eu; }
+static uint32_t rt_interrupts_off(void) {
+    const uint32_t before = host_interrupts;
+    host_interrupts = 0;
+    return before;
+}
+static void rt_interrupts_restore(uint32_t before) { host_interrupts = before; }
+#endif
