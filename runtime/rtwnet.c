@@ -612,8 +612,8 @@ int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet
      * baseball goes through the readings and ends on the second newest: with
      * the press in the newest alone, A did nothing on its "VS." screen. */
     for (at = count; at-- > 0u;) {
-        /* The fourth is the last of the update before once more: the three
-         * shared ones keep their speed, and no throw's peak counts twice. */
+        /* The fourth is the update before's newest reading once more, so the
+         * three shared ones and their speed stay as they are without it. */
         wnet_copy_seat(&reading, at == WNET_KPAD_READINGS ? prev : cur);
         reading.hold = cur->hold;
         reading.cl_hold = cur->cl_hold;
