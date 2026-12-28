@@ -93,6 +93,23 @@ struct NetServer {
 };
 bool ParseServerFolder(const std::string& name, NetServer& out);
 
+// Don't pay a full timeout per cover in a batch. Local FTP can keep
+// the network up throughout an Internet outage, so a reconnect cannot
+// be the only way a failed download gets another chance.
+class DownloadFailures {
+public:
+    bool waiting(const NetServer& server, std::uint32_t now_ms, bool force = false);
+    void remember(const NetServer& server, std::uint32_t now_ms);
+
+private:
+    struct Failure {
+        NetServer server;
+        std::uint32_t time;
+    };
+    std::vector<Failure> recent;
+    unsigned recoveries = 0;
+};
+
 // An address as written in <network address>: dotted IPv4 or a host name.
 // Names are asked of Cloudflare's DNS (1.1.1.1, then 1.0.0.1), then
 // Google's (8.8.8.8, 8.8.4.4), then the Wii's own settings. Home network

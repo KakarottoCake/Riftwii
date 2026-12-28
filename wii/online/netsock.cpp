@@ -752,6 +752,32 @@ void NetWaitForBackground() {
     g_job_thread = LWP_THREAD_NULL;
 }
 
+bool DownloadFailures::waiting(const NetServer& server, std::uint32_t now_ms, bool force) {
+    const unsigned current = NetRecoveries();
+    if (recoveries != current) {
+        recent.clear();
+        recoveries = current;
+    }
+    bool wait = false;
+    for (std::size_t i = 0; i < recent.size();) {
+        const auto& entry = recent[i];
+        const bool same = entry.server.ip == server.ip && entry.server.port == server.port;
+        if (now_ms - entry.time >= 30000 || (force && same)) {
+            recent[i] = recent.back();
+            recent.pop_back();
+        } else {
+            if (same) wait = true;
+            ++i;
+        }
+    }
+    return wait;
+}
+
+void DownloadFailures::remember(const NetServer& server, std::uint32_t now_ms) {
+    // Keep this small even if a batch uses many different servers.
+    if (!NetFailed() && recent.size() < 16) recent.push_back({server, now_ms});
+}
+
 std::string NetServer::label() const {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u:%u", (ip >> 24) & 0xFF, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF,
