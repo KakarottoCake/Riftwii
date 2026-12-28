@@ -169,10 +169,12 @@ static inline int wnet_long_load(uint32_t* loading, uint32_t reads_out) {
  * (GXDrawDone) and for the next picture (VIWaitForRetrace), at the end of any
  * long frame. A read that happened to end right then went back to the game,
  * on the other console only at the agreed update, so a load could end on
- * different updates (seen in Mario Super Sluggers). The graphics chip never
- * waits for a read. A game may wait for one picture after picture: that shows
- * once the first such wait since the last update (`picture_wait`) is four
- * retraces ago. */
+ * different updates (seen in Mario Super Sluggers, at both waits). The
+ * graphics chip never waits for a read. A game may wait for a read by looking
+ * once a picture: that shows once the first such wait seen since the last
+ * update (`picture_wait`) is four retraces ago. It is seen when a read ends
+ * and when the clock is read, as a read that ends in the first four retraces
+ * always had to wait for. */
 #define WNET_QUIET_RETRACES 4u
 static inline int wnet_sleeps_for_read(const struct rt_wnet_context* c, uint32_t queue, uint32_t now, uint32_t quiet,
                                        uint32_t* picture_wait) {
