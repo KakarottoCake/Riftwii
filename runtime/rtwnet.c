@@ -584,7 +584,7 @@ int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet
                             uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err) {
     struct wnet_seat_input reading, before;
     int8_t* const acc = (int8_t*)&reading + offsetof(struct wnet_seat_input, acc_x);
-    int8_t* const acc_before = (int8_t*)&before + offsetof(struct wnet_seat_input, acc_x);
+    const int connected = prev->dev_type != WNET_DEV_NONE && prev->wpad_err == 0;
     uint32_t at, i;
     int32_t result = 0;
     if (count > WNET_KPAD_READINGS) count = WNET_KPAD_READINGS;
@@ -598,7 +598,10 @@ int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet
         wnet_copy_seat(&reading, cur);
         for (i = 0u; cur->moving && at != 0u && i < 3u; ++i) acc[i] = cur->older[(at - 1u) * 3u + i];
         result = wnet_input_to_kpad(&reading, &before, statuses + at * kpad_status_bytes, kpad_status_bytes, out_err);
-        for (i = 0u; i < 3u; ++i) acc_before[i] = acc[i];
+        /* The next reading's speed is from this one, its buttons from the update before. */
+        wnet_copy_seat(&before, &reading);
+        before.hold = connected ? prev->hold : 0u;
+        before.cl_hold = connected ? prev->cl_hold : 0u;
     }
     return result > 0 ? (int32_t)count : 0;
 }

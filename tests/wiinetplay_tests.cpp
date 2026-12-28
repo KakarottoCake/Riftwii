@@ -1880,7 +1880,7 @@ void test_extension_change() {
 }
 
 // A Remote's motion between two updates: a throw's quick peak reaches every
-// console's game, a still Remote costs nothing, and a press shows once.
+// console's game, a still Remote costs nothing, and a press shows in one update.
 void test_motion_readings() {
     constexpr uint32_t size = 132u;
     const auto put = [](uint8_t* statuses, uint32_t at, float x, float y, float z, uint32_t hold) {
@@ -1985,6 +1985,13 @@ void test_motion_readings() {
     none.dev_type = WNET_DEV_NONE;
     none.wpad_err = -1;
     assert(wnet_input_to_kpads(&none, &rest, out, size, 16u, &err) == 0 && err == -1);
+    // One that comes back in mid-swing: what it holds is new in every reading,
+    // and its speed is right from the second oldest on.
+    assert(wnet_input_to_kpads(&swing, &none, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS) && err == 0);
+    buttons_in_every_reading(0x0400u, 0x0400u, 0u);
+    assert(field(out, 2, WNET_KPAD_ACC_SPEED) == 0.0f);
+    assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
+    assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
     // Fewer readings than usual (Bluetooth hiccup) still work.
     assert(read(asked, 2).older[1] == -64 && read(asked, 2).older[4] == -64 && !read(asked, 1).moving);
 }
