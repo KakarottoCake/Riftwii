@@ -117,6 +117,8 @@ struct BootOptions {
     // was successfully mounted under the current IOS. The game still sees
     // its TMD-requested IOS in low memory.
     bool preserve_current_ios = false;
+    // Start the game's IOS even when it is the one already running.
+    bool fresh_ios = false;
     // E2: install the resident runtime and hook the game's IOS_IoctlAsync
     // (wii/launch/resident.hpp); `resident_gecko` makes it report DI reads over
     // the USB Gecko.

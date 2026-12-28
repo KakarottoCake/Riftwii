@@ -2957,7 +2957,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
     if (options.preserve_current_ios) {
         logf("Keeping IOS%d for the launch; reporting IOS%u to the game\n", IOS_GetVersion(), required);
-    } else switch (reload_ios(static_cast<int>(required), error)) {
+    } else switch (reload_ios(static_cast<int>(required), error, options.fresh_ios)) {
     case ReloadResult::Ok:
         logf("IOS%u loaded\n", required);
         break;
@@ -5920,6 +5920,60 @@ static void drop_sd_save(BootOptions& options) {
     options.file_device = false;
 }
 
+// Whether the program this launch starts (the disc's main.dol, or the one a
+// pack put in its place) opens /dev/usb/hid itself, for a USB accessory of
+// its own: Skylanders: Swap Force does, for the Portal of Power (#906). The
+// SDK's HID library brings that name into the program, so no list of games
+// is needed; of 63 Wii games' programs only that one has it.
+static bool program_opens_usb_hid(const std::vector<std::uint8_t>& pack_dol) {
+    const std::string name = "/dev/usb/hid";
+    std::string why;
+    DolHeader dol;
+    bool found = false;
+    if (!pack_dol.empty()) {
+        // In memory already: with the zero byte that ends it.
+        const char* const text = name.c_str();
+        found = std::search(pack_dol.begin(), pack_dol.end(), text, text + name.size() + 1) != pack_dol.end();
+    } else {
+        di::PartitionSource partition;
+        PartitionDataHeader header;
+        std::uint8_t head[kDolHeaderBytes];
+        if (read_partition_data_header(partition, header, why)) {
+            if (!partition.read(header.dol_offset, head, sizeof(head))) why = "cannot read the DOL header";
+            else if (parse_dol_header(head, sizeof(head), dol, why))
+                found = dol_names(partition, header.dol_offset, dol, name, why);
+        }
+    }
+    if (!why.empty()) logf("USB: whether the game uses USB accessories of its own isn't known: %s\n", why.c_str());
+    return found;
+}
+
+// Leaves USB to a game that opens /dev/usb/hid itself, when the GameCube
+// adapter setting isn't On. IOS gives that service to one program at a time
+// (57 to 59), or its list of devices only once (older ones), so with the
+// adapter's driver in, the game never sees its accessory; Skylanders: Swap
+// Force says "Portal disconnected". With the setting On the adapter stays:
+// the player chose it. The Wii's own GameCube ports aren't USB and still
+// work. Returns whether the game has USB to itself.
+static bool leave_usb_to_game(const std::vector<std::uint8_t>& pack_dol, bool keeps_ios_for_sd) {
+    HidPadsPreload();
+    // The program is only read where the answer changes something: with an
+    // adapter or a USB controller seen, or an IOS that would be kept.
+    const bool adapter_may_come = g_extras.gc_adapter == GcAdapterMode::Auto && !GcAdapterMenuSawNone();
+    const bool usb_in_use = adapter_may_come || g_extras.gc_adapter == GcAdapterMode::On || HidPadsConnected();
+    if (g_extras.gc_adapter == GcAdapterMode::Demo || (!usb_in_use && !keeps_ios_for_sd)) return false;
+    if (!program_opens_usb_hid(pack_dol)) return false;
+    if (g_extras.gc_adapter == GcAdapterMode::On) {
+        logf("USB: the game uses USB accessories of its own, which it can't see now: the GameCube adapter setting "
+             "is On. Automatic leaves USB to this game\n");
+        return false;
+    }
+    logf("USB: left to the game, which uses USB accessories of its own: the GameCube adapter and USB controllers "
+         "don't play in it (the Wii's own GameCube ports do)\n");
+    g_extras.gc_adapter = GcAdapterMode::Off;
+    return true;
+}
+
 bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) {
     DiscLightActivity discLight;
     if (options.ctgpr) {
@@ -6041,7 +6095,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // (below). Not for CTGP-R: a plugged-in USB pad would switch the adapter
     // back on, keep the IOS for it and leave its handle open in a game that
     // has no pad hook to use it.
-    if (!options.ctgpr) settle_gc_adapter(running_ios, di::frag_device(), "the game", false);
+    const bool usb_is_the_games =
+        !options.ctgpr && leave_usb_to_game(effective.main_dol, running_ios != static_cast<int>(required) &&
+                                                                    needs_resident_sd(effective));
+    if (!options.ctgpr && !usb_is_the_games) settle_gc_adapter(running_ios, di::frag_device(), "the game", false);
     // Games on IOS57 start under it even when the runtime needs the card:
     // Just Dance 2014 goes black under IOS58 (on a tester's Wii U, with a
     // save-only pack and with a files-only one) and runs under IOS57, which
@@ -6053,17 +6110,28 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // A game that reads a USB keyboard (City Folk) gets the IOS it asks for
     // when that one has the keyboard driver, never IOS58, which has none
     // (Dolphin: City Folk under IOS58 found no /dev/usb/kbd, under IOS38 it
-    // opened it). Kept off the three rules below that keep the running IOS.
-    const bool keyboard_ios = !effective.preserve_current_ios && running_ios != static_cast<int>(required) &&
-                              game_uses_usb_keyboard(probe.header.game_id) &&
+    // opened it). So does a game with USB accessories of its own: IOS57 to 59
+    // have another /dev/usb/hid (version 5), which a game made for an older
+    // IOS can't talk to. Kept off the three rules below that keep the
+    // running IOS.
+    const bool older_usb_ios = !effective.preserve_current_ios && running_ios != static_cast<int>(required) &&
+                              (game_uses_usb_keyboard(probe.header.game_id) || usb_is_the_games) &&
                               ios_has_usb_keyboard(static_cast<int>(required)) &&
                               !ios_has_usb_keyboard(running_ios >= 200 ? d2x_base(running_ios) : running_ios) &&
                               sd_ios_setting != "menu";
     const bool reload_for_sd =
-        sd_ios_setting == "game" || (sd_ios_setting != "menu" && required == 57) || keyboard_ios;
-    if (keyboard_ios) {
-        logf("Starting IOS%u for the game: it reads a USB keyboard, which IOS%d has no driver for\n", required,
-             running_ios);
+        sd_ios_setting == "game" || (sd_ios_setting != "menu" && required == 57) || older_usb_ios;
+    // The menu runs on the IOS this game asks for, and holds its USB. Letting
+    // go isn't enough: a Wii U's IOS 58 then refuses every new handle
+    // (padhook.cpp, g_own). The same IOS is started afresh instead.
+    if (usb_is_the_games && !effective.preserve_current_ios && running_ios == static_cast<int>(required) &&
+        !(sd_ios_setting == "menu" && needs_resident_sd(effective))) {
+        effective.fresh_ios = true;
+        logf("Starting IOS%u afresh for the game: RiftWii's menu used its USB\n", required);
+    }
+    if (older_usb_ios) {
+        logf("Starting IOS%u for the game: it %s, which IOS%d has no driver for\n", required,
+             usb_is_the_games ? "uses USB accessories in the older IOSes' way" : "reads a USB keyboard", running_ios);
     } else if (!effective.preserve_current_ios && running_ios != static_cast<int>(required) &&
         needs_resident_sd(effective) && reload_for_sd) {
         logf("Starting IOS%u for the game although the runtime needs the SD card (%s)\n", required,
@@ -6084,13 +6152,13 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // as the disc asks, REX went to a black screen on a tester's Wii U
     // (2610-412). A cIOS the menu runs on is kept the same way.
     if (!effective.preserve_current_ios && running_ios != static_cast<int>(required) &&
-        !keyboard_ios && !g_extras.code_builds.empty() && (running_ios == 58 || running_ios >= 200)) {
+        !older_usb_ios && !g_extras.code_builds.empty() && (running_ios == 58 || running_ios >= 200)) {
         effective.preserve_current_ios = true;
         logf("Keeping IOS%d for the code build, as its own launcher does; reporting IOS%u to the game\n",
              running_ios, required);
     }
     if (gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks) &&
-        !effective.preserve_current_ios && running_ios != static_cast<int>(required) && !keyboard_ios &&
+        !effective.preserve_current_ios && running_ios != static_cast<int>(required) && !older_usb_ios &&
         g_extras.gc_adapter != GcAdapterMode::Off && usb_hid_present()) {
         // The adapter needs /dev/usb/hid, which the IOS a game asks for
         // often lacks (IOS36 has none); the running one has it.
@@ -6161,6 +6229,13 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             logf("Keeping IOS%d for the RVZ on the SD card; reporting IOS%u to the game\n", running_ios, required);
         }
     }
+    // Its accessory needs an older IOS's USB, which this launch doesn't give
+    // it: an image on a cIOS with a newer base, or an RVZ.
+    const int kept_base = running_ios >= 200 ? d2x_base(running_ios) : running_ios;
+    if (usb_is_the_games && effective.preserve_current_ios && !ios_has_usb_keyboard(kept_base) &&
+        ios_has_usb_keyboard(static_cast<int>(required)))
+        logf("USB: the game's own USB accessories may not work: it is made for IOS%u, and this launch keeps IOS%d, "
+             "whose USB is a newer kind\n", required, running_ios);
     // A code build inside an image (rex_.raw) can't share the SD card with
     // the resident runtime yet (below). When the runtime is there only for
     // the save redirect (saves on the SD card that d2x's NAND emulation

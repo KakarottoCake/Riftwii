@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include "riftwii/overlay.hpp"
+
 // The DOL executable header (0x100 bytes, big-endian): seven text and
 // eleven data sections as (file offset, load address, size) triples, then
 // the BSS address and size and the entry point. Layout per
@@ -38,6 +40,13 @@ struct DolHeader {
 // RAM (MEM1 or MEM2), file offsets must be at or past the header, and the
 // entry point must fall inside a text section.
 bool parse_dol_header(const std::uint8_t* bytes, std::size_t length, DolHeader& out, std::string& error);
+
+// Whether a DOL's data sections hold `name` as a string of its own (from a
+// zero byte or a section's start to a zero byte): the path of a device the
+// program opens. `dol_offset` is where the DOL starts in `source`. False
+// with `error` when it can't be read, false without one when it isn't there.
+bool dol_names(const ByteSource& source, std::uint64_t dol_offset, const DolHeader& dol, const std::string& name,
+               std::string& error);
 
 // A WiiWare or Virtual Console program's start as RiftWii's channel
 // loader takes it, laid out as a DOL header (sections, entry, BSS): a

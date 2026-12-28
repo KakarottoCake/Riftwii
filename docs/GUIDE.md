@@ -1881,6 +1881,14 @@ ignore it, and so do mods that bring their own controller code (mkwcat's
 NSMBW project) or read the controller hardware directly (Gecko codes
 that add GameCube controls to NSMBW).
 
+Some games talk to a USB accessory of their own, such as Skylanders: Swap
+Force with its Portal of Power, and only one program can use the Wii's USB
+controllers at a time. RiftWii sees this in the game's program, and with
+**Automatic** it leaves USB to the game: the GameCube adapter and other USB
+controllers don't play in it, and the game finds its accessory. A GameCube
+controller in the Wii's own ports still works, with **Controllers act as**
+too. With **On** the adapter plays, and the game doesn't see its accessory.
+
 GameCube games follow the same setting. Games and packs on the SD card
 keep the menu's IOS (usually IOS 58), so their reads do not go through d2x.
 A GameCube game or pack on USB switches to d2x; see the USB requirements
