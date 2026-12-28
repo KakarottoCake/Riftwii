@@ -18845,5 +18845,183 @@ MORE["ko"].update({'Search cheats': '치트 검색', '1 cheat': '치트 1개', '
 MORE["fr"].update({'Search cheats': 'Chercher un code', '1 cheat': '1 code', '{1} cheats': '{1} codes'})
 MORE["ru"].update({'Search cheats': 'Поиск чит-кодов', '1 cheat': '1 чит-код', '{1} cheats': 'Чит-кодов: {1}'})
 
+# FTP on Home (Spanish, Japanese, Portuguese, Italian, Korean, French)
+_FTP = {
+    "RiftWii will scan the drives when USB transfers finish.": (
+        "RiftWii buscará juegos al terminar las transferencias USB.",
+        "USB転送が終わるとドライブを確認します。",
+        "O RiftWii buscará jogos ao fim das transferências USB.",
+        "RiftWii cercherà i giochi al termine dei trasferimenti USB.",
+        "USB 전송이 끝나면 RiftWii가 드라이브를 검색합니다.",
+        "RiftWii recherchera les jeux à la fin des transferts USB.",
+    ),
+    "FTP": (
+        "FTP",
+        "FTP",
+        "FTP",
+        "FTP",
+        "FTP",
+        "FTP",
+    ),
+    "FTP server": (
+        "Servidor FTP",
+        "FTPサーバー",
+        "Servidor FTP",
+        "Server FTP",
+        "FTP 서버",
+        "Serveur FTP",
+    ),
+    "Start FTP": (
+        "Iniciar FTP",
+        "FTPを開始",
+        "Iniciar FTP",
+        "Avvia FTP",
+        "FTP 시작",
+        "Démarrer le FTP",
+    ),
+    "Stop FTP": (
+        "Detener FTP",
+        "FTPを停止",
+        "Parar FTP",
+        "Ferma FTP",
+        "FTP 중지",
+        "Arrêter le FTP",
+    ),
+    "IP: {1}": (
+        "IP: {1}",
+        "IP: {1}",
+        "IP: {1}",
+        "IP: {1}",
+        "IP: {1}",
+        "IP : {1}",
+    ),
+    "FTP could not start. Check the network and port.": (
+        "No se pudo iniciar FTP. Comprueba la red y el puerto.",
+        "FTPを開始できません。ネットワークとポートを確認してください。",
+        "Não foi possível iniciar o FTP. Verifique a rede e a porta.",
+        "Avvio FTP non riuscito. Controlla la rete e la porta.",
+        "FTP를 시작하지 못했습니다. 네트워크와 포트를 확인하세요.",
+        "Impossible de démarrer le FTP. Vérifiez le réseau et le port.",
+    ),
+    "Could not save the FTP log.": (
+        "No se pudo guardar el registro FTP.",
+        "FTPログを保存できません。",
+        "Não foi possível salvar o registro FTP.",
+        "Impossibile salvare il registro FTP.",
+        "FTP 로그를 저장하지 못했습니다.",
+        "Impossible d’enregistrer le journal FTP.",
+    ),
+    "Start FTP?": (
+        "¿Iniciar FTP?",
+        "FTPを開始しますか？",
+        "Iniciar FTP?",
+        "Avviare FTP?",
+        "FTP를 시작할까요?",
+        "Démarrer le FTP ?",
+    ),
+    "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network.": (
+        "Quien tenga tu contraseña podrá subir archivos y crear carpetas. FTP envía archivos y contraseñas sin cifrar. Usa una red de confianza.",
+        "パスワードを知っている人はファイルの送信とフォルダーの作成ができます。FTPはファイルとパスワードを暗号化しません。信頼できるネットワークで使ってください。",
+        "Quem tiver sua senha poderá enviar arquivos e criar pastas. O FTP envia arquivos e senhas sem criptografia. Use uma rede confiável.",
+        "Chi conosce la password può caricare file e creare cartelle. FTP invia file e password senza cifrarli. Usa una rete fidata.",
+        "비밀번호를 아는 사람은 파일을 올리고 폴더를 만들 수 있습니다. FTP는 파일과 비밀번호를 암호화하지 않습니다. 신뢰할 수 있는 네트워크에서 사용하세요.",
+        "Toute personne ayant votre mot de passe peut envoyer des fichiers et créer des dossiers. FTP transmet les fichiers et les mots de passe sans chiffrement. Utilisez un réseau de confiance.",
+    ),
+    "RiftWii could not start the FTP task. Restart RiftWii and try again.": (
+        "RiftWii no pudo iniciar la tarea FTP. Reinicia RiftWii e inténtalo de nuevo.",
+        "FTPを開始できません。RiftWiiを再起動してもう一度試してください。",
+        "O RiftWii não conseguiu iniciar a tarefa de FTP. Reinicie o RiftWii e tente de novo.",
+        "RiftWii non ha potuto avviare il servizio FTP. Riavvia RiftWii e riprova.",
+        "FTP 작업을 시작할 수 없습니다. RiftWii를 다시 시작하고 재시도하세요.",
+        "Impossible de lancer le service FTP. Redémarrez RiftWii et réessayez.",
+    ),
+    "FTP lost its connection. Check the network and start FTP again.": (
+        "Se perdió la conexión FTP. Revisa la red y vuelve a iniciar FTP.",
+        "FTPの接続が切れました。ネットワークを確認してFTPを再開してください。",
+        "A conexão FTP caiu. Verifique a rede e inicie o FTP de novo.",
+        "Connessione FTP persa. Controlla la rete e riavvia FTP.",
+        "FTP 연결이 끊겼습니다. 네트워크를 확인하고 FTP를 다시 시작하세요.",
+        "Connexion FTP perdue. Vérifiez le réseau et relancez le FTP.",
+    ),
+    "Could not save FTP settings.": (
+        "No se pudieron guardar los ajustes FTP.",
+        "FTP設定を保存できません。",
+        "Não foi possível salvar as configurações FTP.",
+        "Impossibile salvare le impostazioni FTP.",
+        "FTP 설정을 저장하지 못했습니다.",
+        "Impossible d’enregistrer les paramètres FTP.",
+    ),
+    "Waiting for the FTP transfer to finish...": (
+        "Esperando a que termine la transferencia FTP...",
+        "FTP転送の終了を待っています...",
+        "Aguardando o fim da transferência FTP...",
+        "Attendo la fine del trasferimento FTP...",
+        "FTP 전송이 끝나기를 기다리는 중...",
+        "En attente de la fin du transfert FTP...",
+    ),
+    "Anyone on this network can read shared files. Use a trusted network.": (
+        "Cualquiera en esta red puede leer los archivos compartidos. Usa una red de confianza.",
+        "このネットワークのだれでも共有ファイルを読めます。信頼できるネットワークを使ってください。",
+        "Qualquer pessoa nesta rede pode ler os arquivos compartilhados. Use uma rede confiável.",
+        "Chiunque sulla rete può leggere i file condivisi. Usa una rete fidata.",
+        "이 네트워크의 누구나 공유 파일을 읽을 수 있습니다. 신뢰하는 네트워크를 사용하세요.",
+        "Toute personne sur ce réseau peut lire les fichiers partagés. Utilisez un réseau de confiance.",
+    ),
+    "FTP could not open port {1}.": (
+        "FTP no pudo abrir el puerto {1}.",
+        "FTP はポート {1} を開けませんでした。",
+        "O FTP não conseguiu abrir a porta {1}.",
+        "FTP non ha potuto aprire la porta {1}.",
+        "FTP가 {1} 포트를 열 수 없습니다.",
+        "FTP n’a pas pu ouvrir le port {1}.",
+    ),
+    "FTP cannot start. Check your user name and password.": (
+        "No se pudo iniciar FTP. Comprueba tu nombre de usuario y contraseña.",
+        "FTP を開始できません。ユーザー名とパスワードを確認してください。",
+        "Não foi possível iniciar o FTP. Confira seu nome de usuário e senha.",
+        "Impossibile avviare FTP. Controlla nome utente e password.",
+        "FTP를 시작할 수 없습니다. 사용자 이름과 비밀번호를 확인하세요.",
+        "Impossible de démarrer FTP. Vérifiez votre nom d’utilisateur et votre mot de passe.",
+    ),
+    "FTP cannot start. SD card and USB access are off.": (
+        "FTP no puede iniciarse. El acceso a la tarjeta SD y al USB está desactivado.",
+        "FTP を開始できません。SD カードと USB へのアクセスがオフです。",
+        "O FTP não pode iniciar. O acesso ao cartão SD e ao USB está desativado.",
+        "FTP non può avviarsi. L’accesso alla scheda SD e a USB è disattivato.",
+        "FTP를 시작할 수 없습니다. SD 카드와 USB 접근이 꺼져 있습니다.",
+        "Impossible de démarrer FTP. Les accès SD et USB sont désactivés.",
+    ),
+}
+for _msgid, _vals in _FTP.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
+MORE["ru"].update({
+    "RiftWii will scan the drives when USB transfers finish.": "После передачи файлов по USB RiftWii проверит диски.",
+    "FTP": "FTP",
+    "FTP server": "FTP-сервер",
+    "Start FTP": "Запустить FTP",
+    "Stop FTP": "Остановить FTP",
+    "IP: {1}": "IP: {1}",
+    "FTP could not start. Check the network and port.": "Не удалось запустить FTP. Проверьте сеть и порт.",
+    "Could not save the FTP log.": "Не удалось сохранить журнал FTP.",
+    "Start FTP?": "Запустить FTP?",
+    "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network.":
+        "Любой, кто знает ваш пароль, может загружать файлы и создавать папки. FTP передаёт файлы и пароли без шифрования. Используйте доверенную сеть.",
+    "RiftWii could not start the FTP task. Restart RiftWii and try again.":
+        "Не удалось запустить FTP. Перезапустите RiftWii и повторите попытку.",
+    "FTP lost its connection. Check the network and start FTP again.":
+        "Соединение FTP прервано. Проверьте сеть и запустите FTP снова.",
+    "Could not save FTP settings.": "Не удалось сохранить настройки FTP.",
+    "Waiting for the FTP transfer to finish...": "Ожидание завершения передачи по FTP...",
+    "Anyone on this network can read shared files. Use a trusted network.":
+        "Любой в этой сети может читать общие файлы. Используйте доверенную сеть.",
+    "FTP could not open port {1}.": "Не удалось открыть порт {1} для FTP.",
+    "FTP cannot start. Check your user name and password.": "Не удалось запустить FTP. Проверьте имя пользователя и пароль.",
+    "FTP cannot start. SD card and USB access are off.": "Не удалось запустить FTP. Доступ к SD-карте и USB отключён.",
+})
+
+
 if __name__ == "__main__":
     main()

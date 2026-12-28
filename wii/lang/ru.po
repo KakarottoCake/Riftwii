@@ -6782,3 +6782,57 @@ msgstr "1 чит-код"
 
 msgid "{1} cheats"
 msgstr "Чит-кодов: {1}"
+
+msgid "RiftWii will scan the drives when USB transfers finish."
+msgstr "После передачи файлов по USB RiftWii проверит диски."
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "FTP-сервер"
+
+msgid "Start FTP"
+msgstr "Запустить FTP"
+
+msgid "Stop FTP"
+msgstr "Остановить FTP"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "Не удалось запустить FTP. Проверьте сеть и порт."
+
+msgid "Could not save the FTP log."
+msgstr "Не удалось сохранить журнал FTP."
+
+msgid "Start FTP?"
+msgstr "Запустить FTP?"
+
+msgid "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network."
+msgstr "Любой, кто знает ваш пароль, может загружать файлы и создавать папки. FTP передаёт файлы и пароли без шифрования. Используйте доверенную сеть."
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "Не удалось запустить FTP. Перезапустите RiftWii и повторите попытку."
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "Соединение FTP прервано. Проверьте сеть и запустите FTP снова."
+
+msgid "Could not save FTP settings."
+msgstr "Не удалось сохранить настройки FTP."
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "Ожидание завершения передачи по FTP..."
+
+msgid "Anyone on this network can read shared files. Use a trusted network."
+msgstr "Любой в этой сети может читать общие файлы. Используйте доверенную сеть."
+
+msgid "FTP could not open port {1}."
+msgstr "Не удалось открыть порт {1} для FTP."
+
+msgid "FTP cannot start. Check your user name and password."
+msgstr "Не удалось запустить FTP. Проверьте имя пользователя и пароль."
+
+msgid "FTP cannot start. SD card and USB access are off."
+msgstr "Не удалось запустить FTP. Доступ к SD-карте и USB отключён."

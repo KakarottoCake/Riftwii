@@ -6782,3 +6782,57 @@ msgstr "1 trapaça"
 
 msgid "{1} cheats"
 msgstr "{1} trapaças"
+
+msgid "RiftWii will scan the drives when USB transfers finish."
+msgstr "O RiftWii buscará jogos ao fim das transferências USB."
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "Servidor FTP"
+
+msgid "Start FTP"
+msgstr "Iniciar FTP"
+
+msgid "Stop FTP"
+msgstr "Parar FTP"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "Não foi possível iniciar o FTP. Verifique a rede e a porta."
+
+msgid "Could not save the FTP log."
+msgstr "Não foi possível salvar o registro FTP."
+
+msgid "Start FTP?"
+msgstr "Iniciar FTP?"
+
+msgid "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network."
+msgstr "Quem tiver sua senha poderá enviar arquivos e criar pastas. O FTP envia arquivos e senhas sem criptografia. Use uma rede confiável."
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "O RiftWii não conseguiu iniciar a tarefa de FTP. Reinicie o RiftWii e tente de novo."
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "A conexão FTP caiu. Verifique a rede e inicie o FTP de novo."
+
+msgid "Could not save FTP settings."
+msgstr "Não foi possível salvar as configurações FTP."
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "Aguardando o fim da transferência FTP..."
+
+msgid "Anyone on this network can read shared files. Use a trusted network."
+msgstr "Qualquer pessoa nesta rede pode ler os arquivos compartilhados. Use uma rede confiável."
+
+msgid "FTP could not open port {1}."
+msgstr "O FTP não conseguiu abrir a porta {1}."
+
+msgid "FTP cannot start. Check your user name and password."
+msgstr "Não foi possível iniciar o FTP. Confira seu nome de usuário e senha."
+
+msgid "FTP cannot start. SD card and USB access are off."
+msgstr "O FTP não pode iniciar. O acesso ao cartão SD e ao USB está desativado."

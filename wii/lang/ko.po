@@ -6782,3 +6782,57 @@ msgstr "치트 1개"
 
 msgid "{1} cheats"
 msgstr "치트 {1}개"
+
+msgid "RiftWii will scan the drives when USB transfers finish."
+msgstr "USB 전송이 끝나면 RiftWii가 드라이브를 검색합니다."
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "FTP 서버"
+
+msgid "Start FTP"
+msgstr "FTP 시작"
+
+msgid "Stop FTP"
+msgstr "FTP 중지"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "FTP를 시작하지 못했습니다. 네트워크와 포트를 확인하세요."
+
+msgid "Could not save the FTP log."
+msgstr "FTP 로그를 저장하지 못했습니다."
+
+msgid "Start FTP?"
+msgstr "FTP를 시작할까요?"
+
+msgid "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network."
+msgstr "비밀번호를 아는 사람은 파일을 올리고 폴더를 만들 수 있습니다. FTP는 파일과 비밀번호를 암호화하지 않습니다. 신뢰할 수 있는 네트워크에서 사용하세요."
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "FTP 작업을 시작할 수 없습니다. RiftWii를 다시 시작하고 재시도하세요."
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "FTP 연결이 끊겼습니다. 네트워크를 확인하고 FTP를 다시 시작하세요."
+
+msgid "Could not save FTP settings."
+msgstr "FTP 설정을 저장하지 못했습니다."
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "FTP 전송이 끝나기를 기다리는 중..."
+
+msgid "Anyone on this network can read shared files. Use a trusted network."
+msgstr "이 네트워크의 누구나 공유 파일을 읽을 수 있습니다. 신뢰하는 네트워크를 사용하세요."
+
+msgid "FTP could not open port {1}."
+msgstr "FTP가 {1} 포트를 열 수 없습니다."
+
+msgid "FTP cannot start. Check your user name and password."
+msgstr "FTP를 시작할 수 없습니다. 사용자 이름과 비밀번호를 확인하세요."
+
+msgid "FTP cannot start. SD card and USB access are off."
+msgstr "FTP를 시작할 수 없습니다. SD 카드와 USB 접근이 꺼져 있습니다."
