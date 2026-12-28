@@ -1993,6 +1993,13 @@ void test_motion_readings() {
     none.dev_type = WNET_DEV_NONE;
     none.wpad_err = -1;
     assert(wnet_input_to_kpads(&none, &rest, out, size, 16u, &err) == 0 && err == -1);
+    // One that comes back in mid-swing: what it holds is new in every reading,
+    // and its speed is right from the second oldest on.
+    assert(wnet_input_to_kpads(&swing, &none, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS) && err == 0);
+    buttons_in_every_reading(0x0400u, 0x0400u, 0u);
+    assert(field(out, 2, WNET_KPAD_ACC_SPEED) == 0.0f);
+    assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
+    assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
     // Fewer readings than usual (Bluetooth hiccup) still work.
     const struct wnet_seat_input two = read(asked, 2);
     assert(two.older[1] == -64 && two.older[WNET_READING_ACC + 1u] == -64 && !read(asked, 1).moving);
@@ -2092,6 +2099,11 @@ void test_nunchuk_motion(uint32_t size) {
     share(7, back);
     assert(wnet_input_to_kpads(&back, &bare, out, size, 1u, &err) == 1);
     assert(field(0, 0) == 1.0f && field(0, 12) == 1.0f && field(0, 16) == 0.0f);
+
+    // Plugged in and punching at once: its speed is right from the second oldest on.
+    assert(wnet_input_to_kpads(&punch, &bare, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS));
+    assert(field(2, 16) == 0.0f && std::fabs(field(1, 16) - std::hypot(1.0f, 1.0f)) < 0.01f);
+    assert(std::fabs(field(0, 16) - std::hypot(0.5f, 0.75f)) < 0.01f);
 
     // A Remote that can't be read for a moment: its Nunchuk rests.
     struct wnet_seat_input waiting;
