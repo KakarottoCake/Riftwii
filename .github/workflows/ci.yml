@@ -58,9 +58,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-      # For the theme pictures' test, which skips itself without it.
+      # For the theme pictures' test, which skips itself without it. One
+      # exact file, by its SHA-256 (.github/pillow-requirements.txt).
       - name: Install Pillow
-        run: python3 -m pip install --user --break-system-packages Pillow
+        run: |
+          python3 -m pip install --user --break-system-packages --only-binary :all: --require-hashes -r .github/pillow-requirements.txt
       - name: Test
         run: |
           failed=0
