@@ -6829,7 +6829,7 @@ msgid "Anyone on this network can download shared files without a password. Use 
 msgstr "Qualquer pessoa nesta rede pode baixar arquivos compartilhados sem senha. Use uma rede confiável."
 
 msgid "FTP is using the USB drive. Wait for it to finish or stop FTP on Home."
-msgstr "O FTP está usando a unidade USB. Aguarde o fim da transferência ou pare o FTP no menu HOME."
+msgstr "O FTP está usando a unidade USB. Aguarde o fim da transferência ou pare o FTP na tela Início."
 
 msgid "FTP could not open port {1}."
 msgstr "O FTP não conseguiu abrir a porta {1}."

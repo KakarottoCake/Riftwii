@@ -7822,12 +7822,17 @@ static bool RemoveNetplayFiles()
 	return true;
 }
 
+static const char* FtpUsbBusyMessage()
+{
+	return tr("FTP is using the USB drive. Wait for it to finish or stop FTP on Home.");
+}
+
 // Reserve USB before the write hold. A check alone would let a new FTP
 // transfer start between the confirmation and the first drive access.
 static bool CanWriteDrive(const riftwii::wii::PauseFtpUsb& pause)
 {
 	if (!pause.busy) return true;
-	ShowPopup(tr("FTP server"), tr("FTP is using the USB drive. Wait for it to finish or stop FTP on Home."), tr("OK"));
+	ShowPopup(tr("FTP server"), FtpUsbBusyMessage(), tr("OK"));
 	return false;
 }
 
@@ -14943,7 +14948,11 @@ static bool RunSaveDownload(const riftwii::SaveListing* save, const std::string&
 {
 	namespace saves = riftwii::wii::saves;
 	const riftwii::wii::PauseFtpUsb pause(save && riftwii::shared_nand_on_usb(destination));
-	if (!CanWriteDrive(pause)) return false;
+	if (pause.busy) {
+		// MenuGetSave already shows the reason for an unsuccessful install.
+		error = FtpUsbBusyMessage();
+		return false;
+	}
 	ProgressBar bar(56, 280, 528);
 	PopupBox box(tr("Get a save"), tr("Downloading..."), "", tr("Cancel"));
 	box.CenterCancel();
@@ -17265,13 +17274,14 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 		[&](int row, const PageAside&) {
 			if (row == 1) return true;
 			if (row == 0) {
+				// A replacement between this check and Save would lose the new file.
+				const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(path));
+				if (!CanWriteDrive(pause)) return false;
 				std::string current;
 				const bool readable = riftwii::wii::ReadGameCheatText(path, current);
 				const bool unchanged = readable && current == original;
 				current.clear();
 				if (unchanged) {
-					const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(path));
-					if (!CanWriteDrive(pause)) return false;
 					// The edit goes into a copy, so a failed write leaves
 					// `original` as the file still is and Save can be tried again.
 					std::string edited;
@@ -19974,7 +19984,9 @@ static bool MenuManageGame(FrontendState& state)
 				bool ok = false;
 				std::vector<std::string> remaining;
 				{
-					const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(game.path));
+					// Even SD games can have covers or cheats on USB. Reserve
+					// both parts of the operation before removing the first file.
+					const riftwii::wii::PauseFtpUsb pause(true);
 					if (!CanWriteDrive(pause)) return false;
 					// HOME and power must wait until all file writes have finished.
 					const riftwii::wii::CardWriteHold hold;

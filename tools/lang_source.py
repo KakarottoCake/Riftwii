@@ -18968,12 +18968,12 @@ _FTP = {
         "Toute personne sur ce réseau peut télécharger les fichiers partagés sans mot de passe. Utilisez un réseau de confiance.",
     ),
     "FTP is using the USB drive. Wait for it to finish or stop FTP on Home.": (
-        "FTP está usando la unidad USB. Espera a que termine o detén FTP en el menú HOME.",
-        "FTPがUSBドライブを使用中です。終わるまで待つか、HOMEでFTPを停止してください。",
-        "O FTP está usando a unidade USB. Aguarde o fim da transferência ou pare o FTP no menu HOME.",
-        "FTP sta usando l’unità USB. Attendi la fine del trasferimento o ferma FTP nel menu HOME.",
-        "FTP에서 USB 드라이브를 사용 중입니다. 끝날 때까지 기다리거나 HOME에서 FTP를 중지하세요.",
-        "FTP utilise le disque USB. Attendez la fin du transfert ou arrêtez FTP dans le menu HOME.",
+        "FTP está usando la unidad USB. Espera a que termine o detén FTP en Inicio.",
+        "FTPがUSBドライブを使用中です。終わるまで待つか、ホームでFTPを停止してください。",
+        "O FTP está usando a unidade USB. Aguarde o fim da transferência ou pare o FTP na tela Início.",
+        "FTP sta usando l’unità USB. Attendi la fine del trasferimento o ferma FTP nella schermata Home.",
+        "FTP에서 USB 드라이브를 사용 중입니다. 끝날 때까지 기다리거나 홈에서 FTP를 중지하세요.",
+        "FTP utilise le disque USB. Attendez la fin du transfert ou arrêtez FTP sur l’écran d’accueil.",
     ),
     "FTP could not open port {1}.": (
         "FTP no pudo abrir el puerto {1}.",
@@ -19026,7 +19026,7 @@ MORE["ru"].update({
     "Anyone on this network can download shared files without a password. Use a trusted network.":
         "Любой в этой сети может скачать общие файлы без пароля. Используйте доверенную сеть.",
     "FTP is using the USB drive. Wait for it to finish or stop FTP on Home.":
-        "FTP использует USB-накопитель. Дождитесь окончания передачи или остановите FTP в меню HOME.",
+        "FTP использует USB-накопитель. Дождитесь окончания передачи или остановите FTP на главном экране.",
     "FTP could not open port {1}.": "Не удалось открыть порт {1} для FTP.",
     "FTP cannot start. Check your user name and password.": "Не удалось запустить FTP. Проверьте имя пользователя и пароль.",
     "FTP cannot start. SD card and USB access are off.": "Не удалось запустить FTP. Доступ к SD-карте и USB отключён.",
