@@ -290,19 +290,13 @@ def handle_event(event_name, event, github):
         # maintainer a label, since GitHub sent the event.
         labels, ask = triage(github.issue(number))
         # The labels first, so that an answer to the comment finds "needs
-        # report" there to take off.
+        # report" there to take off. If GitHub fails at either step, the run
+        # fails as it stands, and running it again does what is missing: a
+        # label can be added twice, and it only asks while nobody commented.
         if labels:
             github.add_labels(number, labels)
         if ask:
-            try:
-                github.comment(number, REPORT_REQUEST)
-            except Exception:
-                # The comment may be there even so, when only GitHub's answer
-                # was lost: the label stays then. Otherwise nobody was asked,
-                # and a repeated run asks again.
-                if not github.issue(number).get("comments"):
-                    github.remove_label(number, NEEDS_REPORT)
-                raise
+            github.comment(number, REPORT_REQUEST)
         return f"#{number}: added {labels or 'no labels'}" + (", asked for a problem report" if ask else "")
 
     # The player answered, by a comment or by editing the issue. Whatever

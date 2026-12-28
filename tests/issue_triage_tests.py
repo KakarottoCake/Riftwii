@@ -213,24 +213,17 @@ class EventTests(unittest.TestCase):
                                  ("comment", 7, issue_triage.REPORT_REQUEST)])
         self.assertEqual(self.run_event("issues", {"action": "opened", "issue": make_issue("Hello")}), [])
 
-    def test_a_comment_that_fails_takes_the_label_off(self):
-        github = FakeGitHub(make_issue("Blue screen"))
-        github.comment = lambda number, text: (_ for _ in ()).throw(OSError("no answer"))
-        with self.assertRaises(OSError):
-            issue_triage.handle_event("issues", {"action": "opened", "issue": github.current}, github)
-        self.assertEqual(github.calls, [("add", 7, ["bug", "needs report"]), ("remove", 7, "needs report")])
-
-    def test_a_comment_that_arrived_without_an_answer_keeps_the_label(self):
-        github = FakeGitHub(make_issue("Blue screen"))
-
-        def comment(number, text):
-            github.current = dict(github.current, comments=1)
-            raise OSError("the answer was lost")
-
-        github.comment = comment
-        with self.assertRaises(OSError):
-            issue_triage.handle_event("issues", {"action": "opened", "issue": github.current}, github)
-        self.assertEqual(github.calls, [("add", 7, ["bug", "needs report"])])
+    def test_a_failed_run_is_finished_by_running_it_again(self):
+        labelled = make_issue("Blue screen", labels=["bug", "needs report"])
+        # The labels were stored, the comment wasn't: it asks now.
+        github = FakeGitHub(labelled)
+        event = {"action": "opened", "issue": make_issue("Blue screen")}
+        issue_triage.handle_event("issues", event, github)
+        self.assertEqual(github.calls, [("comment", 7, issue_triage.REPORT_REQUEST)])
+        # The comment arrived too, only GitHub's answer was lost.
+        github = FakeGitHub(dict(labelled, comments=1))
+        issue_triage.handle_event("issues", event, github)
+        self.assertEqual(github.calls, [])
 
     def test_a_report_added_right_after_opening_counts(self):
         event = {"action": "opened", "issue": make_issue("Blue screen")}
