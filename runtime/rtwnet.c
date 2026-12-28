@@ -582,28 +582,25 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
 
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
                             uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err) {
-    struct wnet_seat_input older[WNET_KPAD_READINGS - 1u];
+    struct wnet_seat_input reading, before;
+    int8_t* const acc = (int8_t*)&reading + offsetof(struct wnet_seat_input, acc_x);
+    int8_t* const acc_before = (int8_t*)&before + offsetof(struct wnet_seat_input, acc_x);
     uint32_t at, i;
+    int32_t result = 0;
     if (count > WNET_KPAD_READINGS) count = WNET_KPAD_READINGS;
     if (cur->dev_type == WNET_DEV_NONE || cur->wpad_err != 0) count = 1u;
-    for (at = count; at-- > 1u;) {
-        struct wnet_seat_input* const reading = &older[at - 1u];
-        wnet_copy_seat(reading, cur);
-        /* Buttons change in the newest reading: a game that looks at that
-         * one alone and one that goes through them all both see a press
-         * once. */
-        reading->hold = 0u;
-        reading->cl_hold = 0u;
-        if (prev->dev_type == cur->dev_type && prev->wpad_err == 0) {
-            reading->hold = prev->hold;
-            reading->cl_hold = prev->cl_hold;
-        }
-        for (i = 0u; cur->moving && i < 3u; ++i)
-            ((int8_t*)reading)[offsetof(struct wnet_seat_input, acc_x) + i] = cur->older[(at - 1u) * 3u + i];
-        wnet_input_to_kpad(reading, prev, statuses + at * kpad_status_bytes, kpad_status_bytes, out_err);
-        prev = reading;
+    wnet_copy_seat(&before, prev);
+    /* The SDK works the buttons out once a call and copies them into every
+     * reading it hands over, so all of them show the same press. Wii Sports
+     * baseball goes through the readings and ends on the second newest: with
+     * the press in the newest alone, A did nothing on its "VS." screen. */
+    for (at = count; at-- > 0u;) {
+        wnet_copy_seat(&reading, cur);
+        for (i = 0u; cur->moving && at != 0u && i < 3u; ++i) acc[i] = cur->older[(at - 1u) * 3u + i];
+        result = wnet_input_to_kpad(&reading, &before, statuses + at * kpad_status_bytes, kpad_status_bytes, out_err);
+        for (i = 0u; i < 3u; ++i) acc_before[i] = acc[i];
     }
-    return wnet_input_to_kpad(cur, prev, statuses, kpad_status_bytes, out_err) > 0 ? (int32_t)count : 0;
+    return result > 0 ? (int32_t)count : 0;
 }
 
 static uint32_t wnet_seat_mask_range(uint32_t start, uint32_t count) {

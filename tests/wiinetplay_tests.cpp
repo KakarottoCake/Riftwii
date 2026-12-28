@@ -1954,10 +1954,21 @@ void test_motion_readings() {
     assert(field(out, 2, WNET_KPAD_ACC_Y) == -3.5f);  // the peak, not the weaker reading beside it
     assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
     assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
-    uint32_t presses = 0;
-    for (uint32_t at = 0; at < WNET_KPAD_READINGS; ++at) presses += wnet_be32(out + at * size + WNET_KPAD_TRIG) != 0u;
-    assert(presses == 1 && wnet_be32(out + WNET_KPAD_TRIG) == 0x0400u);
-    assert(wnet_be32(out + size + WNET_KPAD_HOLD) == 0u);
+    // Every reading shows the press, as the SDK gives it: Wii Sports baseball
+    // ends on the second newest and never saw one in the newest alone.
+    const auto buttons_in_every_reading = [&](uint32_t hold, uint32_t pressed, uint32_t released) {
+        for (uint32_t at = 0; at < WNET_KPAD_READINGS; ++at) {
+            const uint8_t* const reading = out + at * size;
+            assert(wnet_be32(reading + WNET_KPAD_HOLD) == hold);
+            assert(wnet_be32(reading + WNET_KPAD_TRIG) == pressed);
+            assert(wnet_be32(reading + WNET_KPAD_RELEASE) == released);
+        }
+    };
+    buttons_in_every_reading(0x0400u, 0x0400u, 0u);
+    assert(wnet_input_to_kpads(&swing, &swing, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS));
+    buttons_in_every_reading(0x0400u, 0u, 0u);  // held: pressed in one update only
+    assert(wnet_input_to_kpads(&rest, &swing, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS));
+    buttons_in_every_reading(0u, 0u, 0x0400u);
 
     // One reading for a game that asks for one, and never past what it asked.
     std::memset(out, 0xEE, sizeof(out));
