@@ -123,6 +123,10 @@ RiftWFC or another server. For Smash use Brawl Online or Melee Unlocked.
 - If a room won't connect by code, the players' routers may not allow a
   direct connection. The host's room then shows **Set up internet play**, with
   the port to forward.
+- A phone hotspot can change a console's connection in the middle of a game.
+  RiftPlay follows it, but the other player's router may still block the new
+  one, and the game then ends after 15 seconds. Forwarding the port on that
+  router helps, and so does home internet instead of the hotspot.
 
 For how it works inside, see [NETPLAY.md](NETPLAY.md) (the design rules and
 GameCube games) and [WIINETPLAY.md](WIINETPLAY.md) (Wii games).

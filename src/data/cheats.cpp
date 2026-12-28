@@ -298,6 +298,66 @@ void insert_in_section(CheatBlocks& into, const CheatBlocks& from, std::size_t m
 
 }  // namespace
 
+namespace {
+
+// Where `word` next is in `name` from `from`, ASCII case ignored (names come
+// from downloaded files in whatever encoding, so other bytes must be the
+// same); npos when not.
+// Reads in place: it runs for thousands of names at each key.
+std::size_t find_word(const std::string& name, const std::string& word, std::size_t from) {
+    const auto same = [](char a, char b) { return ascii_lower(a) == ascii_lower(b); };
+    const auto at = std::search(name.begin() + static_cast<std::ptrdiff_t>(from), name.end(),
+                                word.begin(), word.end(), same);
+    return at == name.end() ? std::string::npos : static_cast<std::size_t>(at - name.begin());
+}
+
+}  // namespace
+
+std::vector<std::string> cheat_search_words(const std::string& typed) {
+    std::vector<std::string> words;
+    WordReader reader(typed);
+    std::string word;
+    while (reader.next(word)) words.push_back(word);
+    return words;
+}
+
+bool cheat_name_matches(const std::string& name, const std::vector<std::string>& words) {
+    for (const std::string& word : words) {
+        if (find_word(name, word, 0) == std::string::npos) return false;
+    }
+    return true;
+}
+
+std::string cheat_search_next(const std::vector<Cheat>& cheats, const std::string& typed) {
+    const std::vector<std::string> words = cheat_search_words(typed);
+    // After a space (or with nothing typed) a new word starts, which may be
+    // anywhere in a name; otherwise the last word grows where it is found.
+    const bool new_word = typed.empty() || std::isspace(static_cast<unsigned char>(typed.back()));
+    bool follows[256] = {};
+    bool found = false;
+    for (const Cheat& cheat : cheats) {
+        const std::string& name = cheat.name;
+        if (!cheat_name_matches(name, words)) continue;
+        found = true;
+        if (new_word) {
+            for (const char c : name) follows[static_cast<unsigned char>(ascii_lower(c))] = true;
+            continue;
+        }
+        const std::string& last = words.back();
+        for (std::size_t at = find_word(name, last, 0); at != std::string::npos; at = find_word(name, last, at + 1)) {
+            const std::size_t after = at + last.size();
+            if (after < name.size()) follows[static_cast<unsigned char>(ascii_lower(name[after]))] = true;
+        }
+    }
+    // A space takes nothing away, but two in a row say nothing.
+    follows[static_cast<unsigned char>(' ')] = found && !new_word;
+    std::string next;
+    for (const char c : std::string("abcdefghijklmnopqrstuvwxyz0123456789-'. ")) {
+        if (follows[static_cast<unsigned char>(c)]) next += c;
+    }
+    return next;
+}
+
 bool cheat_file_name(const std::string& game_id, const std::string& name) {
     if (!loader_file_id(game_id) || name.size() > kMaxCheatFileName ||
         name.size() < game_id.size() + 4 || name.compare(0, game_id.size(), game_id) != 0) return false;

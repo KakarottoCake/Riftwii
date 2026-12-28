@@ -678,7 +678,7 @@ if(BUILD_TESTING)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")
-            target_include_directories(netcrypt_tests PRIVATE runtime/gc vendor-bearssl/inc vendor-bearssl/src
+            target_include_directories(netcrypt_tests PRIVATE runtime runtime/gc vendor-bearssl/inc vendor-bearssl/src
                 plugins/netplay plugins/common)
             target_sources(netcrypt_tests PRIVATE runtime/netcrypt.c runtime/gc/gc_netplay.c src/net/netkeys.cpp
                 plugins/netplay/session.cpp

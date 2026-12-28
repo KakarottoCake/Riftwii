@@ -772,13 +772,8 @@ T = {
         "USBのパックは試験的な機能です。うまくいかない場合はSDにコピーしてください。",
         "Packs no USB são experimentais; se falhar, copie-os para o SD.",
         "I pacchetti su USB sono sperimentali; se non funziona, copiali sulla SD."),
-    # A GameCube game from an RVZ: the note at Start, and before check_rvz's
-    # reasons (in English, as a Wii game's) when it plays at the player's risk.
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.": (
-        "El RVZ es experimental para los juegos de GameCube; si falla, usa una copia ISO.",
-        "GameCubeのゲームのRVZは試験的な機能です。うまくいかない場合はISOのコピーを使ってください。",
-        "O RVZ é experimental para jogos de GameCube; se falhar, use uma cópia ISO.",
-        "L'RVZ è sperimentale per i giochi GameCube; se non funziona, usa una copia ISO."),
+    # An RVZ, Wii or GameCube, that plays at the player's risk: before
+    # check_rvz's reasons (those are in English).
     "Play at your own risk:": (
         "Juega bajo tu propia responsabilidad:",
         "自己責任でプレイしてください:",
@@ -2717,8 +2712,6 @@ KO = {
         "이 게임은 Wii의 메모리를 거의 전부 사용하며, 이 RVZ의 {1} KiB 블록은 게임 중에 약 {2} KB를 차지합니다. Newer Super Mario Bros. Wii가 이 때문에 멈췄습니다. 멈추면 Dolphin에서 블록 크기 32 KiB로 RVZ를 다시 변환하세요.",
     "Packs on USB are experimental; if it fails, copy them to SD.":
         "USB의 팩은 실험적인 기능입니다. 실패할 경우 SD 카드로 복사하세요.",
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.":
-        "GameCube 게임의 RVZ는 실험적인 기능입니다. 실패할 경우 ISO 사본을 사용하세요.",
     "Play at your own risk:":
         "사용 시 발생하는 문제는 사용자의 책임입니다:",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
@@ -4412,8 +4405,6 @@ FR = {
         "Ce jeu utilise presque toute la mémoire de la Wii, et les blocs de {1} Kio de ce RVZ en prennent environ {2} Ko pendant le jeu: c'est ainsi que Newer Super Mario Bros. Wii plantait. S'il plante, reconvertissez le RVZ dans Dolphin avec une taille de bloc de 32 Kio.",
     "Packs on USB are experimental; if it fails, copy them to SD.":
         "Les packs sur USB sont expérimentaux; en cas de problème, copiez-les sur la carte SD.",
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.":
-        "Le RVZ est expérimental pour les jeux GameCube; en cas de problème, utilisez une copie ISO.",
     "Play at your own risk:":
         "À utiliser à vos risques :",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
@@ -6605,66 +6596,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes": ("RiftPlay: mandos de GameCube y USB como mandos de Wii", "RiftPlay: ゲームキューブやUSBのコントローラをWiiリモコンとして", "RiftPlay: controles de GameCube e USB como Wii Remote", "RiftPlay: controller GameCube e USB come Telecomando Wii"),
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": ("RiftPlay: arreglos para Wii Party y Mario Super Sluggers", "RiftPlay: Wii PartyとMario Super Sluggersを修正", "RiftPlay: correções para Wii Party e Mario Super Sluggers", "RiftPlay: correzioni per Wii Party e Mario Super Sluggers"),
-    "See a game's box in 3D, and take the disc out": ("Mira la caja de un juego en 3D y saca el disco", "ゲームのケースを3Dで見て、ディスクを取り出せる", "Veja a caixa do jogo em 3D e tire o disco", "Guarda la custodia del gioco in 3D ed estrai il disco"),
-    "GameCube LAN play: pick a public room from a list": ("Juego en LAN de GameCube: elige una sala pública", "ゲームキューブのLANプレイ: 公開ルームを一覧から選べる", "Jogo em LAN do GameCube: escolha uma sala pública", "Gioco in LAN GameCube: scegli una stanza pubblica"),
-    "Move homebrew apps on Home: hold B and press A": ("Mueve las apps de Homebrew en Inicio: mantén B y pulsa A", "ホームでHomebrewのアプリを移動: Bを押しながらA", "Mova apps do Homebrew no Início: segure B e aperte A", "Sposta le app Homebrew nella Home: tieni B e premi A"),
-    "Settings > Drives: turn off the game search at start": ("Ajustes > Unidades: no buscar juegos al iniciar", "設定 > ドライブ: 起動時のゲーム検索をオフにできる", "Configurações > Unidades: sem busca de jogos ao iniciar", "Impostazioni > Unità: niente ricerca all'avvio"),
+    "RiftPlay: fewer dropouts over a phone hotspot": ("RiftPlay: menos cortes con el móvil como punto de acceso", "RiftPlay: スマホのテザリングでも切れにくくなりました", "RiftPlay: menos quedas usando a internet do celular", "RiftPlay: meno interruzioni con l'hotspot del telefono"),
+    "RiftPlay: fixes for Mario Strikers Charged and London 2012": ("RiftPlay: arreglos en Mario Strikers Charged y Londres 2012", "RiftPlay: Mario Strikers ChargedとLondon 2012を修正", "RiftPlay: Mario Strikers Charged e Londres 2012 corrigidos", "RiftPlay: Mario Strikers Charged e Londra 2012 corretti"),
+    "Home opens games right away and checks drives quietly": ("Inicio abre los juegos al momento, sin esperar", "ホームからすぐにゲームを開けます。確認は裏で行います", "O Início abre os jogos na hora, sem esperar", "La Home apre subito i giochi, senza aspettare"),
+    "Search a game's cheats by name": ("Busca los trucos de un juego por su nombre", "ゲームのチートを名前で検索できます", "Busque as trapaças de um jogo pelo nome", "Cerca i trucchi di un gioco per nome"),
+    "The menu is available in Russian": ("El menú también está en ruso", "メニューがロシア語に対応しました", "O menu também está em russo", "Il menu è disponibile anche in russo"),
+    "The cIOS check now looks at all four slots": ("La revisión de cIOS mira ahora los cuatro slots", "cIOSの確認が4つのスロットすべてに対応", "A verificação de cIOS agora olha os quatro slots", "Il controllo dei cIOS ora guarda tutti e quattro gli slot"),
 })
 KO.update({
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay: 게임큐브·USB 컨트롤러를 Wii 리모컨으로",
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay: Wii Party와 Mario Super Sluggers 수정",
-    "See a game's box in 3D, and take the disc out": "게임 케이스를 3D로 보고 디스크를 꺼내기",
-    "GameCube LAN play: pick a public room from a list": "게임큐브 LAN 플레이: 목록에서 공개 방 선택",
-    "Move homebrew apps on Home: hold B and press A": "홈에서 홈브류 앱 이동: B를 누른 채 A",
-    "Settings > Drives: turn off the game search at start": "설정 > 드라이브: 시작할 때 게임 찾기 끄기",
+    "RiftPlay: fewer dropouts over a phone hotspot": "RiftPlay: 휴대폰 핫스팟에서 덜 끊깁니다",
+    "RiftPlay: fixes for Mario Strikers Charged and London 2012": "RiftPlay: Mario Strikers Charged와 London 2012 수정",
+    "Home opens games right away and checks drives quietly": "홈에서 기다리지 않고 바로 게임을 엽니다",
+    "Search a game's cheats by name": "게임의 치트를 이름으로 검색",
+    "The menu is available in Russian": "메뉴에서 러시아어를 쓸 수 있습니다",
+    "The cIOS check now looks at all four slots": "cIOS 확인이 이제 슬롯 네 개를 모두 봅니다",
 })
 FR.update({
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay : manettes GameCube et USB comme Wiimote",
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay : Wii Party et Mario Super Sluggers corrigés",
-    "See a game's box in 3D, and take the disc out": "Voyez le boîtier d'un jeu en 3D et sortez le disque",
-    "GameCube LAN play: pick a public room from a list": "Jeu en LAN GameCube : choisissez un salon public",
-    "Move homebrew apps on Home: hold B and press A": "Déplacez les applis Homebrew sur l'Accueil : B et A",
-    "Settings > Drives: turn off the game search at start": "Paramètres > Supports : pas de recherche au démarrage",
-})
-
-T.update({
-    "RVZ note before a game starts": (
-        "Aviso de RVZ antes de empezar un juego",
-        "ゲーム開始前のRVZの注意",
-        "Aviso de RVZ antes de iniciar um jogo",
-        "Avviso RVZ prima di avviare un gioco"),
-    "Show again": ("Mostrar de nuevo", "再び表示する", "Mostrar de novo", "Mostra di nuovo"),
-    "Don't show again turned off the RVZ note before a game starts.": (
-        "No volver a mostrar desactivó el aviso de RVZ antes de empezar un juego.",
-        "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。",
-        "Não mostrar de novo desativou o aviso de RVZ antes de iniciar um jogo.",
-        "Non mostrare più ha disattivato l'avviso RVZ prima dell'avvio di un gioco."),
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": (
-        "Desactivaste el aviso «RVZ es experimental» que aparece antes de empezar un juego RVZ. Mostrar de nuevo lo vuelve a activar. Los avisos de un juego concreto siguen activos.",
-        "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。",
-        "Você desativou o aviso \"RVZ é experimental\" que aparece antes de iniciar um jogo RVZ. Mostrar de novo o traz de volta. Os avisos de um jogo específico continuam ativos.",
-        "Hai disattivato l'avviso \"RVZ è sperimentale\" che compare prima dell'avvio di un gioco RVZ. Mostra di nuovo lo riattiva. Gli avvisi su un gioco specifico restano attivi."),
-    "The RVZ note comes before RVZ games again.": (
-        "El aviso de RVZ vuelve a aparecer antes de los juegos RVZ.",
-        "RVZゲームの前にRVZの注意が再び表示されます。",
-        "O aviso de RVZ volta a aparecer antes dos jogos RVZ.",
-        "L'avviso RVZ torna a comparire prima dei giochi RVZ."),
-})
-MORE["ko"].update({
-    "RVZ note before a game starts": "게임 시작 전 RVZ 안내",
-    "Show again": "다시 표시",
-    "Don't show again turned off the RVZ note before a game starts.": "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다.",
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다.",
-    "The RVZ note comes before RVZ games again.": "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다.",
-})
-MORE["fr"].update({
-    "RVZ note before a game starts": "Avis RVZ avant le début d'un jeu",
-    "Show again": "Réafficher",
-    "Don't show again turned off the RVZ note before a game starts.": "Ne plus afficher a désactivé l'avis RVZ avant le début d'un jeu.",
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "Vous avez désactivé l'avis « RVZ est expérimental » qui précède un jeu RVZ. Réafficher le rétablit. Les avertissements propres à un jeu restent actifs.",
-    "The RVZ note comes before RVZ games again.": "L'avis RVZ précède de nouveau les jeux RVZ.",
+    "RiftPlay: fewer dropouts over a phone hotspot": "RiftPlay : moins de coupures en partage de connexion",
+    "RiftPlay: fixes for Mario Strikers Charged and London 2012": "RiftPlay : Mario Strikers Charged et Londres 2012 corrigés",
+    "Home opens games right away and checks drives quietly": "L'Accueil ouvre les jeux tout de suite, sans attendre",
+    "Search a game's cheats by name": "Cherchez les codes de triche d'un jeu par leur nom",
+    "The menu is available in Russian": "Le menu est aussi disponible en russe",
+    "The cIOS check now looks at all four slots": "La vérification des cIOS regarde les quatre slots",
 })
 
 def escape(s):
@@ -15017,8 +14970,6 @@ MORE["ru"] = {
         "Для этой игры требуется почти вся память Wii, и блоки {1} KiB этого RVZ занимают около {2} KB его в игре: Newer Super Mario Bros. Wii разбился таким образом. Если он разбивается, снова преобразуйте RVZ в Dolphin с размером блока 32 KiB.",
     "Packs on USB are experimental; if it fails, copy them to SD.":
         "Пакеты на USB являются экспериментальными; если это не удается, скопируйте их на SD.",
-    "RVZ is experimental for GameCube games; if it fails, use an ISO copy.":
-        "RVZ является экспериментальным для игр GameCube; если он не работает, используйте копию ISO.",
     "Play at your own risk:":
         "Играйте на свой риск:",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
@@ -16651,28 +16602,18 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes":
-        "RiftPlay: геймпады GameCube и USB вместо пультов Wii",
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers":
-        "RiftPlay: исправления для Wii Party и Mario Super Sluggers",
-    "See a game's box in 3D, and take the disc out":
-        "Поверните 3D-коробку игры и достаньте диск",
-    "GameCube LAN play: pick a public room from a list":
-        "Игра по сети на GameCube: выберите открытую комнату",
-    "Move homebrew apps on Home: hold B and press A":
-        "Чтобы переместить приложение, удерживайте B и нажмите A.",
-    "Settings > Drives: turn off the game search at start":
-        "Настройки > Накопители: отключение поиска при запуске",
-    "RVZ note before a game starts":
-        "Подсказка об RVZ",
-    "Show again":
-        "Показать снова",
-    "Don't show again turned off the RVZ note before a game starts.":
-        "Не показывайте снова выключенную ноту RVZ перед началом игры.",
-    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.":
-        "Вы выключили заметку \"RVZ - экспериментальная\", которая появляется перед началом игры RVZ. Шоу снова возвращает ее. Предупреждения о конкретной игре остаются.",
-    "The RVZ note comes before RVZ games again.":
-        "Нота RVZ снова появляется перед играми RVZ.",
+    "RiftPlay: fewer dropouts over a phone hotspot":
+        "RiftPlay: меньше обрывов через точку доступа телефона",
+    "RiftPlay: fixes for Mario Strikers Charged and London 2012":
+        "RiftPlay: исправлены Mario Strikers Charged и London 2012",
+    "Home opens games right away and checks drives quietly":
+        "Игры открываются сразу, без ожидания проверки",
+    "Search a game's cheats by name":
+        "Поиск чит-кодов игры по названию",
+    "The menu is available in Russian":
+        "Меню доступно на русском языке",
+    "The cIOS check now looks at all four slots":
+        "Проверка cIOS теперь охватывает все четыре слота",
     "Channel background":
         "Фон канала",
     "White":
@@ -18988,6 +18929,14 @@ MORE["ru"].update({
         "{1} изменился на ПК с тех пор, как вы его разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас снова.",
 })
 
+
+# The Cheats page's search.
+T['Search cheats'] = ('Buscar trucos', 'チートを検索', 'Buscar trapaças', 'Cerca trucchi')
+T['1 cheat'] = ('1 truco', '1件のチート', '1 trapaça', '1 trucco')
+T['{1} cheats'] = ('{1} trucos', '{1}件のチート', '{1} trapaças', '{1} trucchi')
+MORE["ko"].update({'Search cheats': '치트 검색', '1 cheat': '치트 1개', '{1} cheats': '치트 {1}개'})
+MORE["fr"].update({'Search cheats': 'Chercher un code', '1 cheat': '1 code', '{1} cheats': '{1} codes'})
+MORE["ru"].update({'Search cheats': 'Поиск чит-кодов', '1 cheat': '1 чит-код', '{1} cheats': 'Чит-кодов: {1}'})
 
 if __name__ == "__main__":
     main()

@@ -2874,9 +2874,9 @@ static bool FrontPortsReached(const FrontendState& state)
 	return riftwii::wii::cios_reaches_front_ports(source.game, source.cios_slot);
 }
 
-// Shown once before a launch that uses what is still experimental: an
-// RVZ game (the catalog's note), packs on the USB drive. What cannot work
-// at all is refused instead (ModPlaceProblem).
+// Shown once before a launch that may not work as it should: a burned disc
+// or an RVZ played at the player's risk (launch_warning), packs on the USB
+// drive. What cannot work at all is refused instead (ModPlaceProblem).
 static std::string LaunchNote(const FrontendState& state)
 {
 	std::string note = state.launch_warning;
@@ -5941,12 +5941,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"RiftPlay: GameCube and USB controllers play as Wii Remotes",
-	"RiftPlay: fixes for Wii Party and Mario Super Sluggers",
-	"See a game's box in 3D, and take the disc out",
-	"GameCube LAN play: pick a public room from a list",
-	"Move homebrew apps on Home: hold B and press A",
-	"Settings > Drives: turn off the game search at start",
+	"RiftPlay: fewer dropouts over a phone hotspot",
+	"RiftPlay: fixes for Mario Strikers Charged and London 2012",
+	"Home opens games right away and checks drives quietly",
+	"Search a game's cheats by name",
+	"The menu is available in Russian",
+	"The cIOS check now looks at all four slots",
 };
 
 static std::string WhatsNewText()
@@ -17245,9 +17245,45 @@ static void MenuCheats(FrontendState& state)
 	};
 	std::vector<FlowRow> rows;
 	std::vector<Ref> refs;
+	// The words searched for; empty shows the whole page.
+	std::string search;
+	const auto addCheat = [&](std::size_t i) {
+		const riftwii::Cheat& c = file.cheats[i];
+		FlowRow row;
+		row.kind = FlowRow::Kind::Toggle;
+		row.label = FlatCapped(c.name, 48);
+		if (c.needs_values) {
+			// Its X's are filled in here (a tester: "Edit first" meant
+			// a computer).
+			row.kind = FlowRow::Kind::Action;
+			row.value = tr("Set values");
+		} else {
+			row.on = game.cheat_names.count(c.name) != 0;
+			row.value = row.on ? tr("On") : tr("Off");
+		}
+		rows.push_back(row);
+		refs.push_back({Act::Cheat, i});
+		if (c.has_template) {
+			// Values filled in here: they can be changed again.
+			rows.push_back(ActionRow(tr("Its values"), tr("Change")));
+			rows.back().indent = true;
+			refs.push_back({Act::Values, i});
+		}
+		rows.push_back(ActionRow(tr("Edit code")));
+		rows.back().indent = true;
+		refs.push_back({Act::Edit, i});
+	};
 	const auto build = [&]() {
 		rows.clear();
 		refs.clear();
+		if (loaded && !search.empty()) {
+			const auto words = riftwii::cheat_search_words(search);
+			for (std::size_t i = 0; i < file.cheats.size(); ++i)
+				if (riftwii::cheat_name_matches(file.cheats[i].name, words)) addCheat(i);
+			if (!rows.empty()) return;
+		}
+		// No search, or a changed file has nothing left for it.
+		search.clear();
 		rows.push_back(ToggleRow(tr("Use cheats"), game.cheats));
 		refs.push_back({Act::Use, 0});
 		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
@@ -17268,32 +17304,7 @@ static void MenuCheats(FrontendState& state)
 			}
 			return;
 		}
-		for (std::size_t i = 0; i < file.cheats.size(); ++i) {
-			const riftwii::Cheat& c = file.cheats[i];
-			FlowRow row;
-			row.kind = FlowRow::Kind::Toggle;
-			row.label = FlatCapped(c.name, 48);
-			if (c.needs_values) {
-				// Its X's are filled in here (a tester: "Edit first" meant
-				// a computer).
-				row.kind = FlowRow::Kind::Action;
-				row.value = tr("Set values");
-			} else {
-				row.on = game.cheat_names.count(c.name) != 0;
-				row.value = row.on ? tr("On") : tr("Off");
-			}
-			rows.push_back(row);
-			refs.push_back({Act::Cheat, i});
-			if (c.has_template) {
-				// Values filled in here: they can be changed again.
-				rows.push_back(ActionRow(tr("Its values"), tr("Change")));
-				rows.back().indent = true;
-				refs.push_back({Act::Values, i});
-			}
-			rows.push_back(ActionRow(tr("Edit code")));
-			rows.back().indent = true;
-			refs.push_back({Act::Edit, i});
-		}
+		for (std::size_t i = 0; i < file.cheats.size(); ++i) addCheat(i);
 	};
 	// Picks of cheats the file no longer has are dropped, so the game page
 	// counts only what will be applied.
@@ -17342,6 +17353,11 @@ static void MenuCheats(FrontendState& state)
 	GuiText gameTxt(gameName.c_str(), 16, skin::kInkDim);
 	gameTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	gameTxt.SetPosition(-40, 40);
+	// Search the cheats: at the band's right, as in Settings; 1 (Classic Y,
+	// GameCube Y) too. The margin of 2 is 1 pixel at half size.
+	constexpr int kSearchX = 562, kSearchY = 27;
+	SkinButton searchBtn(skin::roundBtn, skin::roundBtnOver, 2, kSearchX, kSearchY, nullptr,
+		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f);
 	// Whenever the codes came from GameHacking.org (the note beside the file,
 	// kept by DownloadCheats): a small line at a fixed place just under the note
 	// card, left with the note's text, above the prompts. The list
@@ -17350,6 +17366,7 @@ static void MenuCheats(FrontendState& state)
 	Place(sourceTxt, NoteCard::kTextX, NoteCard::kY + NoteCard::kH);
 	NoteCard noteCard;
 	GuiFlowList list(40, 84, 560, 5);
+	list.SetSideKeys(true);  // Y searches, so a GameCube controller steps back with L
 	list.SetRows(&rows);
 	list.Select(0);
 	RollingText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
@@ -17370,9 +17387,34 @@ static void MenuCheats(FrontendState& state)
 	HideButton(backBtn);
 	GuiPrompts prompts;
 	prompts.Add("B", tr("Back"));
+	const int searchPrompt = prompts.Add("1", tr("Search"));
 	prompts.Add("A", tr("Select"));
 
+	// The title, the game's name and the search button share the band. The
+	// button is there only with a cheat file; the name stops short of it, and
+	// of a long search's words in the title.
+	const auto fitted = [](const std::string& text, int width, int size) {
+		const std::vector<std::string> lines = ChunksFitting(text, width, size, 1);
+		return lines.empty() ? std::string() : lines.front();
+	};
+	bool headerLoaded = false;
+	std::string headerSearch;
+	const auto showHeader = [&]() {
+		headerLoaded = loaded;
+		headerSearch = search;
+		const std::string title = search.empty() ? std::string(tr("Cheats"))
+			: fitted(tr("Search: {1}", {search}), 270, 30);
+		titleTxt.SetText(title.c_str());
+		const int nameRight = loaded ? kSearchX - 10 : 600;
+		gameTxt.SetText(fitted(gameName, nameRight - (78 + titleTxt.GetTextWidth() + 16), 16).c_str());
+		gameTxt.SetPosition(nameRight - 640, 40);
+		searchBtn.button.SetVisible(loaded);
+		searchBtn.button.SetPosition(loaded ? kSearchX - 1 : -4000, kSearchY - 1);
+		prompts.SetShown(searchPrompt, loaded);
+	};
+
 	HaltGui();
+	showHeader();
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&titleBand);
 	w.Append(&pageIcon);
@@ -17383,13 +17425,24 @@ static void MenuCheats(FrontendState& state)
 	w.Append(&list);
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
+	w.Append(&searchBtn.button);
 	w.Append(&prompts);
 	mainWindow->Append(&w);
 
 	const auto say = [&](const std::string& text) { noteTxt.SetText(text.c_str()); };
+	// The rows again, as they are now. A press still waiting was made on the
+	// old rows, and must not act on whatever has taken their place.
+	const auto rebuild = [&]() {
+		build();
+		list.GetClicked();
+		list.GetClickedBack();
+		list.Refresh();
+	};
 	// Fetching blocks for a few seconds: the message is drawn first.
 	const auto fetch = [&]() {
 		BusyScope busy;
+		// The waiting ring turns where the search button is.
+		searchBtn.button.SetVisible(false);
 		std::string text = tr("Downloading cheats...");
 		say(text);
 		ResumeGui();
@@ -17410,13 +17463,15 @@ static void MenuCheats(FrontendState& state)
 			: savedMain == game.cheat_picks.end() ? none : savedMain->second;
 		const bool ok = riftwii::wii::DownloadCheats(state.game_id, error, mainPicks, &source);
 		HaltGui();
+		// A press made while waiting must not open the keyboard now.
+		searchBtn.button.ResetState();
 		showSource();
+		if (ok) load();
+		showHeader();
 		if (ok) {
-			load();
 			if (game.cheat_source != main) {
 				say(tr("Downloaded cheats to {1}. Your chosen file stays selected.", {main}));
-				build();
-				list.Refresh();
+				rebuild();
 				return;
 			}
 			// Said plainly either way: the same list again looked like
@@ -17432,8 +17487,7 @@ static void MenuCheats(FrontendState& state)
 			logf("Cheats: download failed: %s\n", error.c_str());
 			say(tr("Could not download cheats: {1}", {FlatCapped(error, 90)}));
 		}
-		build();
-		list.Refresh();
+		rebuild();
 	};
 	// A game opened for the first time gets its cheats straight away, with
 	// the page drawn and saying so (it was blank and still while the
@@ -17444,8 +17498,7 @@ static void MenuCheats(FrontendState& state)
 		if (riftwii::wii::NetDown()) {
 			status = tr("No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.");
 			logf("Cheats: none for %s yet; not downloaded, the network failed earlier\n", state.game_id.c_str());
-			build();
-			list.Refresh();
+			rebuild();
 		} else {
 			fetch();
 		}
@@ -17453,12 +17506,93 @@ static void MenuCheats(FrontendState& state)
 	ResumeGui();
 
 	int shownRow = -1;
+	// Where `act`'s row of the cheat called `name` is after the rows were
+	// built again, else the cheat's first row, else the top.
+	const auto cheatRow = [&](const std::string& name, Act act) {
+		int first = -1;
+		for (std::size_t i = 0; i < refs.size(); ++i) {
+			const Ref& ref = refs[i];
+			const bool ofCheat = ref.act == Act::Cheat || ref.act == Act::Values || ref.act == Act::Edit;
+			if (!ofCheat || file.cheats[ref.cheat].name != name) continue;
+			if (ref.act == act) return static_cast<int>(i);
+			if (first < 0) first = static_cast<int>(i);
+		}
+		return std::max(first, 0);
+	};
+	// The whole page again, on the cheat the search was left on.
+	const auto showAll = [&]() {
+		const int at = list.Selected();
+		std::string name;
+		Act act = Act::None;
+		if (at >= 0 && static_cast<std::size_t>(at) < refs.size()) {
+			const Ref& ref = refs[static_cast<std::size_t>(at)];
+			act = ref.act;
+			name = file.cheats[ref.cheat].name;
+		}
+		search.clear();
+		rebuild();
+		list.Select(cheatRow(name, act));
+		shownRow = -1;
+	};
+	// Asks for the words, counting the matches as they are typed; the rows
+	// change only on OK. An empty search shows everything again.
+	const auto askSearch = [&]() {
+		constexpr std::size_t kNamesShown = 6;
+		const auto typed = [&](const std::string& text, std::string& matches, std::string& next) {
+			next = riftwii::cheat_search_next(file.cheats, text);
+			matches.clear();
+			if (TrimSearch(text).empty()) return std::string();
+			const auto words = riftwii::cheat_search_words(text);
+			std::size_t count = 0;
+			for (const riftwii::Cheat& c : file.cheats) {
+				if (!riftwii::cheat_name_matches(c.name, words)) continue;
+				if (count < kNamesShown) matches += (count ? ", " : "") + FlatCapped(c.name, 24);
+				++count;
+			}
+			if (count > kNamesShown) matches += ", ...";
+			return count == 1 ? std::string(tr("1 cheat"))
+					  : std::string(tr("{1} cheats", {std::to_string(count)}));
+		};
+		std::string text = search;
+		const auto findsNothing = [&]() {
+			const auto words = riftwii::cheat_search_words(text);
+			return !words.empty() && std::none_of(file.cheats.begin(), file.cheats.end(),
+				[&](const riftwii::Cheat& c) { return riftwii::cheat_name_matches(c.name, words); });
+		};
+		// The dimmed keys can't stop two letters typed at once on a USB
+		// keyboard, so words that find nothing are asked for again.
+		bool confirmed;
+		do {
+			confirmed = AskSearch(text, typed, tr("Search cheats"));
+		} while (confirmed && findsNothing());
+		// Presses the keyboard took must not land on the page.
+		list.GetClicked();
+		list.GetClickedBack();
+		backBtn.button.ResetState();
+		searchBtn.button.ResetState();
+		shownRow = -1;
+		if (!confirmed) return;
+		const std::string words = TrimSearch(text);
+		if (words.empty()) {
+			if (!search.empty()) showAll();
+			return;
+		}
+		search = words;
+		rebuild();
+		list.Select(0);
+	};
 	bool done = false;
 	while (!done)
 	{
 		usleep(10000);
 		HaltGui();
-		ClearStaleButtons({&backBtn.button});
+		ClearStaleButtons({&backBtn.button, &searchBtn.button});
+		if (loaded != headerLoaded || search != headerSearch) showHeader();
+		// Its hotkeys fire even while it is off the screen.
+		if (searchBtn.Clicked(loaded)) {
+			searchBtn.button.ResetState();
+			if (loaded) askSearch();
+		}
 
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < refs.size()) {
@@ -17539,13 +17673,15 @@ static void MenuCheats(FrontendState& state)
 					// to a chosen file that came back meanwhile.
 					game.cheat_names.insert(c.name);
 					game.cheats = true;
+					const std::string source = game.cheat_source;
 					load();
+					showSource();
 					std::string saveError;
 					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
-					build();
-					list.Refresh();
-					list.Select(acted);
-					shownRow = acted;
+					rebuild();
+					// Another file shown now: its cheat of that name is not this one.
+					shownRow = game.cheat_source == source ? cheatRow(c.name, ref.act) : 0;
+					list.Select(shownRow);
 					say(tr("{1}: {2}. It is on.", {FlatCapped(c.name, 60), values}));
 				} else if (!error.empty()) {
 					say(tr("The values were not saved: {1}", {FlatCapped(error, 120)}));
@@ -17559,11 +17695,12 @@ static void MenuCheats(FrontendState& state)
 				backBtn.button.ResetState();
 				shownRow = -1;
 				if (saved) {
+					const std::string source = game.cheat_source;
 					load();
-					build();
-					list.Refresh();
-					list.Select(acted);
-					shownRow = acted;
+					showSource();
+					rebuild();
+					shownRow = game.cheat_source == source ? cheatRow(name, ref.act) : 0;
+					list.Select(shownRow);
 					// Said plainly: the page looks the same after a save.
 					say(tr("Saved the code of {1}.", {FlatCapped(name, 60)}));
 				}
@@ -17580,13 +17717,20 @@ static void MenuCheats(FrontendState& state)
 				std::string error;
 				const bool saved = saveChoices(error);
 				if (!saved) say(error);
-				build();
-				list.Refresh();
+				rebuild();
 				list.Select(acted);
 				shownRow = saved ? -1 : acted;  // why it was not saved stays up
 			}
 		}
-		if (backBtn.Clicked()) done = true;
+		if (backBtn.Clicked()) {
+			// Back leaves a search first, then the page.
+			if (search.empty()) {
+				done = true;
+			} else {
+				backBtn.button.ResetState();
+				showAll();
+			}
+		}
 		ResumeGui();
 	}
 
@@ -20733,29 +20877,10 @@ static int MenuHome(FrontendState& state)
 				state.warning_shown = true;
 				// In a popup: the status line holds two rows, which cut
 				// the CTGP warning off before it said what to do.
-				// Don't show again only when the box holds nothing but the plain
-				// RVZ note: other notes (memory, CTGP, USB packs) must come back.
-				const bool hideable = state.rvz_note_hideable && LaunchNote(state) == state.launch_warning;
 				if (fromBanner) {
 					// Start on the banner screen: Play goes on with it.
 					if (ShowPopup(tr("Before you play"), LaunchNote(state), tr("Play"), tr("Not now")) == 0)
 						startBtn.button.SetState(STATE::CLICKED);
-					else if (hideable) {
-						// Auto-start and random start only come here: the next
-						// Start on the page asks again, with Don't show again.
-						state.warning_shown = false;
-						fromBanner = false;
-					}
-				} else if (hideable) {
-					// Safe first: B or a stray A only closes it.
-					if (ShowPopupSafeFirst(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."),
-						tr("OK"), tr("Don't show again")) == 1) {
-						riftwii::wii::Settings().other["rvz_note"] = "off";
-						if (riftwii::wii::SaveSettings())
-							logf("RVZ: the experimental note before a game starts is turned off\n");
-						else
-							logf("RVZ: the experimental note is off until RiftWii closes (settings.txt could not be saved)\n");
-					}
 				} else {
 					ShowPopup(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."), tr("OK"));
 				}
@@ -20767,7 +20892,7 @@ static int MenuHome(FrontendState& state)
 				ShowPopup(tr("RiftPlay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
 			} else if (openRoom && ![&]() {
 				// The room starts the game on every Wii at once, so a note
-				// before playing (an RVZ image, low memory) is read here, once,
+				// before playing (an at-risk RVZ, low memory) is read here, once,
 				// and the room opens on the same press.
 				// Titled Netplay, not "Before you play": a tester took the
 				// same popup Play shows for a press of Play.
@@ -22779,7 +22904,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return folder;
 	};
 	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kStartScan, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
-		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kNone, kAdvanced };
+		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kNone, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
@@ -22880,7 +23005,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kRiiTag: return tr("Shows your RiiTag.");
 			case kUpdate: return tr("Checks for a newer version of RiftWii.");
 			case kTests: return tr("Test switches are turning parts of RiftWii off.");
-			case kRvzNote: return tr("Don't show again turned off the RVZ note before a game starts.");
 			case kGeckoLog: return tr("Sends RiftWii's log to a USB Gecko.");
 			case kWiirdDebugger: return tr("Starts games with the WiiRD debugger.");
 			case kReport: return tr("Sends a report to help fix a problem.");
@@ -23381,11 +23505,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		if (tests != settings.other.end() && !tests->second.empty()) {
 			command(tr("Test switches are on"), tr("Clear"), kTests);
 		}
-		// Only after Don't show again on the "RVZ is experimental" note.
-		const auto rvzNote = settings.other.find("rvz_note");
-		if (rvzNote != settings.other.end() && rvzNote->second == "off") {
-			command(tr("RVZ note before a game starts"), tr("Show again"), kRvzNote);
-		}
 		// For developers with a USB Gecko (wii/core/gecko.hpp, vendor-gecko).
 		option(tr("USB Gecko log"), settings.usb_gecko_log == "on" ? tr("On") : tr("Off"), settings.usb_gecko_log == "on",
 			kGeckoLog, FlowRow::Kind::Toggle);
@@ -23726,7 +23845,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kWhatsNew: return tr("See the main changes in this version.");
 			case kTests:
 				return tr("Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.");
-			case kRvzNote: return tr("You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.");
 			case kCredits: return tr("See who helped make RiftWii and how you can share it.");
 			case kResetAll: return tr("Restore the default settings without deleting your games, saves or mods.");
 			case kIos: return MenuIosNote(iosSlot);
@@ -24637,11 +24755,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					note(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
 					break;
 				}
-				case kRvzNote:
-					settings.other.erase("rvz_note");
-					saveAndNote(tr("The RVZ note comes before RVZ games again."));
-					rebuild();
-					break;
 				case kTests:
 					logf("Settings: test switches cleared (debug_off = %s)\n", settings.other["debug_off"].c_str());
 					settings.other.erase("debug_off");

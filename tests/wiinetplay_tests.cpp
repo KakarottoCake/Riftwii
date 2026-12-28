@@ -65,7 +65,7 @@ void test_check_after_stop() {
     // Then the report says how far the packets got, and what IOS answered.
     state->endpoints[0].link.sent = 500;
     state->endpoints[0].link.received = 420;
-    state->endpoints[0].link.rejected = 3;
+    state->stats.other_words[2] = 3;  // counted as they come (wnet_open_packet)
     state->sends[0].request.result = -1;
     state->rx.result = -6;
     wnet_note_network(state.get());
@@ -1954,7 +1954,7 @@ void test_known_devices() {
 }
 
 // A Remote's motion between two updates: a throw's quick peak reaches every
-// console's game, a still Remote costs nothing, and a press shows once.
+// console's game, a still Remote costs nothing, and a press shows in one update.
 void test_motion_readings() {
     constexpr uint32_t size = 132u;
     const auto put = [](uint8_t* statuses, uint32_t at, float x, float y, float z, uint32_t hold) {
@@ -2028,10 +2028,21 @@ void test_motion_readings() {
     assert(field(out, 2, WNET_KPAD_ACC_Y) == -3.5f);  // the peak, not the weaker reading beside it
     assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
     assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
-    uint32_t presses = 0;
-    for (uint32_t at = 0; at < WNET_KPAD_READINGS; ++at) presses += wnet_be32(out + at * size + WNET_KPAD_TRIG) != 0u;
-    assert(presses == 1 && wnet_be32(out + WNET_KPAD_TRIG) == 0x0400u);
-    assert(wnet_be32(out + size + WNET_KPAD_HOLD) == 0u);
+    // Every reading shows the press, as the SDK gives it: Wii Sports baseball
+    // ends on the second newest and never saw one in the newest alone.
+    const auto buttons_in_every_reading = [&](uint32_t hold, uint32_t pressed, uint32_t released) {
+        for (uint32_t at = 0; at < WNET_KPAD_READINGS; ++at) {
+            const uint8_t* const reading = out + at * size;
+            assert(wnet_be32(reading + WNET_KPAD_HOLD) == hold);
+            assert(wnet_be32(reading + WNET_KPAD_TRIG) == pressed);
+            assert(wnet_be32(reading + WNET_KPAD_RELEASE) == released);
+        }
+    };
+    buttons_in_every_reading(0x0400u, 0x0400u, 0u);
+    assert(wnet_input_to_kpads(&swing, &swing, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS));
+    buttons_in_every_reading(0x0400u, 0u, 0u);  // held: pressed in one update only
+    assert(wnet_input_to_kpads(&rest, &swing, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS));
+    buttons_in_every_reading(0u, 0u, 0x0400u);
 
     // One reading for a game that asks for one, and never past what it asked.
     std::memset(out, 0xEE, sizeof(out));
@@ -2048,6 +2059,13 @@ void test_motion_readings() {
     none.dev_type = WNET_DEV_NONE;
     none.wpad_err = -1;
     assert(wnet_input_to_kpads(&none, &rest, out, size, 16u, &err) == 0 && err == -1);
+    // One that comes back in mid-swing: what it holds is new in every reading,
+    // and its speed is right from the second oldest on.
+    assert(wnet_input_to_kpads(&swing, &none, out, size, 16u, &err) == int32_t(WNET_KPAD_READINGS) && err == 0);
+    buttons_in_every_reading(0x0400u, 0x0400u, 0u);
+    assert(field(out, 2, WNET_KPAD_ACC_SPEED) == 0.0f);
+    assert(std::fabs(field(out, 1, WNET_KPAD_ACC_SPEED) - std::hypot(1.5f, 0.5f)) < 0.01f);
+    assert(std::fabs(field(out, 0, WNET_KPAD_ACC_SPEED) - std::hypot(0.5f, 0.5f)) < 0.01f);
     // Fewer readings than usual (Bluetooth hiccup) still work.
     assert(read(asked, 2).older[1] == -64 && read(asked, 2).older[4] == -64 && !read(asked, 1).moving);
 }

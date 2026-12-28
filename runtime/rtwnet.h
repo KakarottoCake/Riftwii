@@ -277,7 +277,11 @@ struct wnet_stats {
     uint32_t other_words[WNET_CKPT_WORDS];
     /* The loader's: how the game's Motion Plus was set up. The log ends
      * before the game's program is searched. Whole cache lines for IOS. */
-    char motion_plus[64];
+    char motion_plus[60];
+    /* How often another console was followed to a new address
+     * (wnet_open_packet). In an older build's record a long text above can
+     * reach in here. */
+    uint32_t moves;
     struct wnet_history history;
 };
 
@@ -406,7 +410,8 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out);
 /* Up to WNET_KPAD_READINGS statuses for a game that asked for `count`, the
- * newest first as KPADRead gives them. A press shows in the newest alone. */
+ * newest first as KPADRead gives them. Each carries the buttons as they
+ * changed in this update, as the SDK does it. */
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
                             uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,

@@ -196,6 +196,11 @@ console that stops first can still tell the other, whose report then says
 either way. Losing every packet for 12 seconds one way, or 6 seconds both ways,
 does no harm (two Dolphins, Mario Super Sluggers).
 
+One cause is a phone hotspot or shared connection that gives a console another
+outside port in the middle of a game. The other console follows it there
+(`wnet_open_packet`; [NETPLAY.md](NETPLAY.md) says when that can't work), and
+its report says how often.
+
 **Disc reads on one console only.** When a read ended on this console alone
 (see the disc read hold below), the record says how many there were and where
 on the disc the first one began, in words from the start of the game's
@@ -281,7 +286,7 @@ Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame ru
 - **Idle run-length encoding**: consecutive unchanged frames collapse into an idle run tag + count.
 - **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
 - **Pointer, buttons and accelerometer**: every frame. The pointer went every 2nd frame before, which saved under 1 KB/s and made it 30 steps a second and up to a frame late. Games detect a shake from the accelerometer's change between frames (New Super Mario Bros. Wii: the up-down reading changing by 0.28 g or more four frames running), so a repeated frame hid every shake.
-- **Motion between updates**: a Wii Remote reports its motion 200 times a second and `KPADRead` gives a game every reading since its last call, three or four an update. A game that asks for more than one gets three: the newest and, while the Remote moves (a reading more than 1/16 g from the newest on an axis), the two before it, 6 bytes more in that update. Of four the stronger of the two oldest stays. A still Remote sends nothing extra and the game gets the newest reading three times. Buttons change in the newest reading only. Before, a game got one reading an update: Wii Sports lost a throw's peak and counted the rest a third (testers on a Wii and a Wii U: weak throws).
+- **Motion between updates**: a Wii Remote reports its motion 200 times a second and `KPADRead` gives a game every reading since its last call, three or four an update. A game that asks for more than one gets three: the newest and, while the Remote moves (a reading more than 1/16 g from the newest on an axis), the two before it, 6 bytes more in that update. Of four the stronger of the two oldest stays. A still Remote sends nothing extra and the game gets the newest reading three times. Every reading carries the same held, pressed and released buttons, as the SDK works them out once a call and copies them into all (seen in the 2006, 2007 and later libraries). Wii Sports baseball goes through the readings and ends on the second newest, so while a press was in the newest alone, A did nothing on its "VS." screen (two testers). Later libraries can also give each reading its own buttons, but none of the 19 games checked that have the setting turns it on. Before, a game got one reading an update: Wii Sports lost a throw's peak and counted the rest a third (testers on a Wii and a Wii U: weak throws).
 - **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
 - **Bandwidth counters**: the runtime records packets and payload bytes sent and received over each 60 updates. This is one second at 60 updates per second, excluding network headers.
 

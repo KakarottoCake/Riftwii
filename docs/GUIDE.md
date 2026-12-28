@@ -582,7 +582,10 @@ USB drive: choose another Saves option on its page.
   first visit downloads the latest cheats from the GeckoCodes archive
   (**Download** gets them again later; cheats you added yourself and
   values you filled in stay). Tick the ones you want; **Use cheats**
-  turns them all on or off. The list is a plain text file,
+  turns them all on or off. To find one in a long list, press the
+  magnifier at the top (or 1, Classic Controller Y, GameCube Y, GamePad
+  X) and type words of its name: only the matching cheats show, and Back
+  brings the whole list back. The list is a plain text file,
   `sd:/riftwii/cheats/<ID>.txt`, in the format other loaders use, so you
   can add your own on a computer. Codes with values to fill in (`XXXX`)
   show **Set values**: A asks for each value on a keypad (0-9, A-F; +
@@ -2423,7 +2426,6 @@ them (a note before the launch, or "Experimental" in the Settings note):
   2610-670, and with GameCube RVZ games. Wii RVZ games with the adapter
   still need testing from both SD and USB; use **On** to try a USB RVZ
   where **Automatic** keeps the adapter off.
-- **RVZ games**: if one does not start or play, use a WBFS or ISO copy.
 - **Packs on the USB drive** (`usb:/riivolution`): if the game does not
   start, copy the pack to the SD card.
 

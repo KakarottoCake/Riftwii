@@ -885,9 +885,6 @@ msgstr "이 게임은 Wii의 메모리를 거의 전부 사용하며, 이 RVZ의
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "USB의 팩은 실험적인 기능입니다. 실패할 경우 SD 카드로 복사하세요."
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "GameCube 게임의 RVZ는 실험적인 기능입니다. 실패할 경우 ISO 사본을 사용하세요."
-
 msgid "Play at your own risk:"
 msgstr "사용 시 발생하는 문제는 사용자의 책임입니다:"
 
@@ -3336,38 +3333,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
-msgstr "RiftPlay: 게임큐브·USB 컨트롤러를 Wii 리모컨으로"
+msgid "RiftPlay: fewer dropouts over a phone hotspot"
+msgstr "RiftPlay: 휴대폰 핫스팟에서 덜 끊깁니다"
 
-msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
-msgstr "RiftPlay: Wii Party와 Mario Super Sluggers 수정"
+msgid "RiftPlay: fixes for Mario Strikers Charged and London 2012"
+msgstr "RiftPlay: Mario Strikers Charged와 London 2012 수정"
 
-msgid "See a game's box in 3D, and take the disc out"
-msgstr "게임 케이스를 3D로 보고 디스크를 꺼내기"
+msgid "Home opens games right away and checks drives quietly"
+msgstr "홈에서 기다리지 않고 바로 게임을 엽니다"
 
-msgid "GameCube LAN play: pick a public room from a list"
-msgstr "게임큐브 LAN 플레이: 목록에서 공개 방 선택"
+msgid "Search a game's cheats by name"
+msgstr "게임의 치트를 이름으로 검색"
 
-msgid "Move homebrew apps on Home: hold B and press A"
-msgstr "홈에서 홈브류 앱 이동: B를 누른 채 A"
+msgid "The menu is available in Russian"
+msgstr "메뉴에서 러시아어를 쓸 수 있습니다"
 
-msgid "Settings > Drives: turn off the game search at start"
-msgstr "설정 > 드라이브: 시작할 때 게임 찾기 끄기"
-
-msgid "RVZ note before a game starts"
-msgstr "게임 시작 전 RVZ 안내"
-
-msgid "Show again"
-msgstr "다시 표시"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다."
+msgid "The cIOS check now looks at all four slots"
+msgstr "cIOS 확인이 이제 슬롯 네 개를 모두 봅니다"
 
 msgid "Channel background"
 msgstr "채널 배경"
@@ -6833,3 +6815,12 @@ msgstr "이 cIOS 슬롯에는 최신 cIOS(d2x v11 beta3)가 필요합니다: {1}
 
 msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
 msgstr "이 치트는 일부가 누락된 것 같아 게임이 멈출 수 있습니다. 끄거나 교체하세요: {1}"
+
+msgid "Search cheats"
+msgstr "치트 검색"
+
+msgid "1 cheat"
+msgstr "치트 1개"
+
+msgid "{1} cheats"
+msgstr "치트 {1}개"

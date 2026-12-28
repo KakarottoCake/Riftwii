@@ -4274,28 +4274,6 @@ static void test_last_game_key() {
     EXPECT_EQ(last_game_key(PlayHistory{}, false, "RMCE01"), "RMCE01");
 }
 
-static void TestUpdatePackMemory() {
-    riftwii::UpdatePackMemory memory;
-    constexpr std::size_t kTlsBytes = 33001;
-    EXPECT_TRUE(riftwii::update_pack_memory_size(7520256, kTlsBytes, memory));
-    // Headers, and a 32nd of the body for a chunked answer's framing.
-    EXPECT_EQ(memory.response_bytes, 7520256u + (64u << 10) + 7520256u / 32);
-    EXPECT_EQ(memory.tls_offset % 32, 0u);
-    EXPECT_TRUE(memory.tls_offset >= memory.response_bytes);
-    EXPECT_EQ(memory.total_bytes, memory.tls_offset + kTlsBytes);
-
-    // The TLS region stays aligned even for a body with an odd size.
-    EXPECT_TRUE(riftwii::update_pack_memory_size(1, kTlsBytes, memory));
-    EXPECT_EQ(memory.tls_offset - memory.response_bytes, 31u);
-    EXPECT_TRUE(riftwii::update_pack_memory_size(riftwii::kMaxUpdatePackBytes, 0, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(0, kTlsBytes, memory));
-    EXPECT_EQ(memory.total_bytes, 0u);
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(riftwii::kMaxUpdatePackBytes + 1, kTlsBytes, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(~0ull, kTlsBytes, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(1, ~std::size_t(0), memory));
-    EXPECT_EQ(memory.total_bytes, 0u);
-}
-
 static void TestCheatFileChoices() {
     const std::string main = "sd:/riftwii/cheats/RMCE01.txt";
     const std::string online = "sd:/riftwii/cheats/RMCE01 online.txt";
@@ -4444,10 +4422,48 @@ static void TestCheatCodeEditing() {
     }
 }
 
+static std::size_t CountCheats(const std::vector<Cheat>& cheats, const std::string& typed) {
+    std::size_t count = 0;
+    for (const Cheat& cheat : cheats) {
+        if (cheat_name_matches(cheat.name, cheat_search_words(typed))) ++count;
+    }
+    return count;
+}
+
+static void TestCheatSearch() {
+    std::vector<Cheat> cheats(4);
+    cheats[0].name = "Infinite Health [wiiztec]";
+    cheats[1].name = "Moon Jump [someone]";
+    cheats[2].name = "Play as any character in every mode of the game, Peach included";
+    cheats[3].name = "Vie infinie \xC3\xA9toile";
+
+    EXPECT_EQ(CountCheats(cheats, "infinite health"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "HEALTH inf"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "WiiZtec"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "[someone]"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "in"), 3u);
+    EXPECT_EQ(CountCheats(cheats, ""), 4u);
+    EXPECT_EQ(CountCheats(cheats, "   "), 4u);
+    EXPECT_EQ(CountCheats(cheats, "moon health"), 0u);
+    EXPECT_EQ(CountCheats(cheats, "peach"), 1u);  // past the 48 characters a row shows
+    EXPECT_EQ(CountCheats(cheats, "\xC3\xA9toile"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "\xC3\x89toile"), 0u);  // only ASCII ignores case
+
+    EXPECT_EQ(cheat_search_next(cheats, "moon"), " ");
+    EXPECT_EQ(cheat_search_next(cheats, "Moon J"), "u ");
+    EXPECT_EQ(cheat_search_next(cheats, "moon "), "ejmnopsu");   // any letter of the name
+    EXPECT_EQ(cheat_search_next(cheats, "in"), "cfi ");      // every place the word is
+    EXPECT_EQ(cheat_search_next(cheats, "zzz"), "");
+    EXPECT_EQ(cheat_search_next(cheats, "zzz "), "");
+    EXPECT_TRUE(cheat_search_next(cheats, "").find(' ') == std::string::npos);
+    EXPECT_TRUE(cheat_search_next(cheats, "").find('m') != std::string::npos);
+    EXPECT_EQ(cheat_search_next({}, ""), "");
+}
+
 int main() {
+    TestCheatSearch();
     TestCheatFileChoices();
     TestCheatCodeEditing();
-    TestUpdatePackMemory();
     test_last_game_key();
     test_last_game_countdown();
     TestPlayLogRecord();

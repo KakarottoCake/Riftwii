@@ -885,9 +885,6 @@ msgstr "Questo gioco usa quasi tutta la memoria del Wii, e i blocchi da {1} KiB 
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "I pacchetti su USB sono sperimentali; se non funziona, copiali sulla SD."
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "L'RVZ è sperimentale per i giochi GameCube; se non funziona, usa una copia ISO."
-
 msgid "Play at your own risk:"
 msgstr "Gioca a tuo rischio:"
 
@@ -3336,38 +3333,23 @@ msgstr "Chi ha creato le parti di RiftWii e la sua licenza."
 msgid "Your SteamGridDB key."
 msgstr "La tua chiave SteamGridDB."
 
-msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
-msgstr "RiftPlay: controller GameCube e USB come Telecomando Wii"
+msgid "RiftPlay: fewer dropouts over a phone hotspot"
+msgstr "RiftPlay: meno interruzioni con l'hotspot del telefono"
 
-msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
-msgstr "RiftPlay: correzioni per Wii Party e Mario Super Sluggers"
+msgid "RiftPlay: fixes for Mario Strikers Charged and London 2012"
+msgstr "RiftPlay: Mario Strikers Charged e Londra 2012 corretti"
 
-msgid "See a game's box in 3D, and take the disc out"
-msgstr "Guarda la custodia del gioco in 3D ed estrai il disco"
+msgid "Home opens games right away and checks drives quietly"
+msgstr "La Home apre subito i giochi, senza aspettare"
 
-msgid "GameCube LAN play: pick a public room from a list"
-msgstr "Gioco in LAN GameCube: scegli una stanza pubblica"
+msgid "Search a game's cheats by name"
+msgstr "Cerca i trucchi di un gioco per nome"
 
-msgid "Move homebrew apps on Home: hold B and press A"
-msgstr "Sposta le app Homebrew nella Home: tieni B e premi A"
+msgid "The menu is available in Russian"
+msgstr "Il menu è disponibile anche in russo"
 
-msgid "Settings > Drives: turn off the game search at start"
-msgstr "Impostazioni > Unità: niente ricerca all'avvio"
-
-msgid "RVZ note before a game starts"
-msgstr "Avviso RVZ prima di avviare un gioco"
-
-msgid "Show again"
-msgstr "Mostra di nuovo"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "Non mostrare più ha disattivato l'avviso RVZ prima dell'avvio di un gioco."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "Hai disattivato l'avviso \"RVZ è sperimentale\" che compare prima dell'avvio di un gioco RVZ. Mostra di nuovo lo riattiva. Gli avvisi su un gioco specifico restano attivi."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "L'avviso RVZ torna a comparire prima dei giochi RVZ."
+msgid "The cIOS check now looks at all four slots"
+msgstr "Il controllo dei cIOS ora guarda tutti e quattro gli slot"
 
 msgid "Channel background"
 msgstr "Sfondo dei canali"
@@ -6833,3 +6815,12 @@ msgstr "Questi slot cIOS hanno bisogno del cIOS più recente (d2x v11 beta3): {1
 
 msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
 msgstr "Questo trucco sembra incompleto e può bloccare il gioco. Disattivalo o sostituiscilo: {1}"
+
+msgid "Search cheats"
+msgstr "Cerca trucchi"
+
+msgid "1 cheat"
+msgstr "1 trucco"
+
+msgid "{1} cheats"
+msgstr "{1} trucchi"
