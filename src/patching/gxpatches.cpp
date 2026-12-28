@@ -272,6 +272,15 @@ bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
 // log says when the wait wasn't found in another release.
 bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); }
 
+// Wii Party never sets the timer that starts a board character's next idle
+// move, so it begins as whatever its memory held before. A move draws random
+// numbers: when the island came back after a minigame, two testers' consoles
+// drew 318 and 315 in a second and split. In RiftPlay it starts at 0
+// (find_operator_new). Clearing all memory the game hands out did the same
+// for the timer, but three of four emulated pairs then froze within 20,000
+// updates, waiting for the graphics chip. Only SUPE01 was checked.
+bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
+
 // Donkey Kong Country Returns reads only the channels with a controller. An
 // update began at player 2's, in the middle of a sweep, and moved to player
 // 1's on one console alone once a load made its steps longer than a
