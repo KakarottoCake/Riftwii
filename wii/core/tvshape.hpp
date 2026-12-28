@@ -40,6 +40,11 @@ void SetTvShapeForWiiGame(bool told = true);
 // changes the running IOS.
 void TvShapeKeepAccess();
 
+// The running IOS refused that reload and stays: what TvShapeKeepAccess
+// changed in it is put back, so a title it starts next doesn't get the
+// hardware access.
+void TvShapeReloadRefused();
+
 // What became of that over the reload, as a clause for its log line ("");
 // empty when nothing was kept.
 std::string TvShapeAccessNote();

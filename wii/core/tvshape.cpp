@@ -9,6 +9,7 @@
 
 #include "boot.hpp"
 #include "ios_reload.hpp"
+#include "keepaccess.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
@@ -37,6 +38,10 @@ TvShape g_shape = TvShape::Console;
 bool g_gamecube = false;
 // TvShapeKeepAccess kept the hardware access over a reload.
 bool g_kept_access = false;
+// TvShapeKeepAccess changed the running IOS for the reload being tried, and
+// what g_kept_access was before.
+bool g_asked = false;
+bool g_kept_before = false;
 // What became of it, for the log once that is open again.
 std::string g_access_note;
 
@@ -134,13 +139,23 @@ void SetTvShapeForWiiGame(bool told) {
 
 void TvShapeKeepAccess() {
     g_access_note.clear();
+    g_asked = false;
     if (g_gamecube || !TvShapeSwitchable()) return;
     // Nothing to put back: the game and the menu both have the console's own.
     if (TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return;
     if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
-    const bool asked = keep_hardware_access("Wii U picture");
-    g_kept_access = asked || g_kept_access;
-    g_access_note = asked ? "asked to keep it" : "could not ask to keep it";
+    g_asked = keep_hardware_access("Wii U picture");
+    g_kept_before = g_kept_access;
+    g_kept_access = g_asked || g_kept_access;
+    g_access_note = g_asked ? "asked to keep it" : "could not ask to keep it";
+}
+
+void TvShapeReloadRefused() {
+    if (!g_asked) return;
+    g_asked = false;
+    g_kept_access = g_kept_before;
+    keepaccess_undo();
+    logf("Wii U picture: the reload was refused; IOS%d's ES is as it was\n", IOS_GetVersion());
 }
 
 std::string TvShapeAccessNote() {

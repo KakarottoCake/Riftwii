@@ -6548,6 +6548,8 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
         const bool system_launch = pass == 1;
         if (system_launch) {
             logf("Wii channels: RiftWii's loader did not start the game on any IOS; trying the Wii's own launch under d2x's NAND emulation, without RiftWii's extras.\n");
+            // Nor is it told the Aspect ratio picked for it.
+            SetTvShapeForWiiGame(classify_channel(files.title_id).kind == ChannelKind::VirtualConsole);
         }
         for (int ios : files.ios_order) {
             if (ios >= 0 && ios < 256 && mount_failures.ios[ios]) {

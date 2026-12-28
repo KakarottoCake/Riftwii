@@ -321,6 +321,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const int returned_ms = static_cast<int>(ticks_to_millisecs(returned - launched));
     if (res < 0) {
         restore_priority();
+        TvShapeReloadRefused();
         error = "ES launch failed: " + std::to_string(res);
         restore_subsystems();
         return ReloadResult::Failed;

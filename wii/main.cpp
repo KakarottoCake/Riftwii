@@ -152,6 +152,8 @@ void HandToSystem(u64 title) {
     UnmountDrives();
     riftwii::wii::StopDiscLight();
     if (WII_Initialize() >= 0) WII_LaunchTitle(title);
+    // It did not start: the Wii Menu gets the console's own shape.
+    riftwii::wii::SetTvShape(riftwii::TvShape::Console);
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 }
 
