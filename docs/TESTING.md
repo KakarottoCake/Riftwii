@@ -228,10 +228,14 @@ For things that worked, a short "works" with the game, where it ran from
   Here `/sd` means the card root. Start password-protected FTP, then
   download the file without listing the folder first. Check the bytes.
   Repeat with a different file already at the destination. Both copies
-  must survive. Stop FTP and compare both on a computer before choosing
-  which to keep. Move the spare to safety and remove the empty
-  `.rwftp.old` folder. If a recovery record remains, check the original
-  and its backup before removing it. Never use a real save for this test.
+  must survive. On the disposable card, delete the published test file
+  over FTP. List the folder twice and restart FTP. The file must stay
+  deleted. The older copy stays in a private .rwftp.saved folder with a
+  number at the end. Compare copies on a computer before removing any.
+- Repeat with an empty or unfinished .rwftp.pending file at the drive
+  root. Check that the record moves aside and that replacements work
+  in two different folders. A failed read or a full drive may require
+  manual recovery. Never pull a card during a write or test on real saves.
 - During a USB transfer, try a USB write from Home. The menu should say
   FTP is using the drive and let you cancel. Check that Home still works.
 - With a password-protected test profile, send two disposable files

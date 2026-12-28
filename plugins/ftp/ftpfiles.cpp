@@ -153,6 +153,16 @@ struct Replacement {
         backup = folder + path.substr(slash);
     }
 
+    // A published file and its predecessor can both survive a power loss.
+    // A successful delete must not make that predecessor eligible for restore.
+    bool prepare_delete(const std::string& target) const {
+        struct stat info = {};
+        if (io->stat(backup.c_str(), &info) != 0) return io->last_error() == ENOENT;
+        if (!S_ISREG(info.st_mode) || !ftp::keep_aside(*io, backup, target)) return false;
+        io->rmdir(folder.c_str());
+        return true;
+    }
+
     bool restore(const std::string& target, bool optional = false) const {
         struct stat info = {};
         if (io->stat(backup.c_str(), &info) != 0) return optional && io->last_error() == ENOENT;
@@ -193,14 +203,25 @@ bool recover_folder(const ftp::Options& options, const ftp::Request& request, co
 
 bool FtpRecover(const ftp::Options& options, bool usb) {
     const char* record = pending_path(usb);
-    const int fd = io->open(record, O_RDONLY);
-    if (fd < 0) return io->last_error() == ENOENT;
-    char line[482];
-    const int bytes = io->read(fd, line, sizeof(line));
-    if (io->close(fd) != 0 || bytes < 2 || bytes >= static_cast<int>(sizeof(line)) || line[bytes - 1] != '\n')
+    struct stat info = {};
+    if (io->stat(record, &info) != 0) return io->last_error() == ENOENT;
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) return false;
+    // The marker is closed before the first rename. A torn record cannot
+    // tell us what to restore. Preserve it without blocking the entire drive.
+    char line[481];
+    std::string path;
+    if (info.st_size > 0 && static_cast<Size>(info.st_size) <= sizeof(line)) {
+        const int fd = io->open(record, O_RDONLY);
+        if (fd < 0) return false;
+        const int bytes = io->read(fd, line, info.st_size);
+        // A transient read error is not evidence of an incomplete record.
+        if (io->close(fd) != 0 || bytes != info.st_size) return false;
+        if (line[bytes - 1] == '\n') path.assign(line, bytes - 1);
+    }
+    if (!ftp::recovery_target(options, usb, path)) {
+        ftp::keep_aside(*io, record, record);
         return false;
-    const std::string path(line, bytes - 1);
-    if (!ftp::recovery_target(options, usb, path)) return false;
+    }
 
     const Path target(path);
     const Replacement original(target.file);
@@ -214,7 +235,6 @@ bool FtpRecover(const ftp::Options& options, bool usb) {
     }
     // A crash after publication can leave both files intact. Never select
     // a winner or erase either one. Other folders can still be updated.
-    struct stat info = {};
     const bool clear = io->stat(original.backup.c_str(), &info) != 0 && io->last_error() == ENOENT;
     if (clear) io->rmdir(original.folder.c_str());
     return io->unlink(record) == 0 && clear;
@@ -476,12 +496,14 @@ bool FtpFile::finish(const ftp::Request& request, FtpStream& stream, bool ok) {
     const Replacement original(destination.file);
     const char* record = pending_path(ftp::on_usb(request.text));
     if (ok && replace) {
-        // An existing backup directory may contain a previous original.
-        // Do not reuse it until recovery has been checked.
+        // A power loss while writing the record can leave an empty folder.
+        // Never reuse one containing a previous original.
         ok = io->mkdir(original.folder.c_str(), 0777) == 0;
+        if (!ok && io->last_error() == EEXIST && io->rmdir(original.folder.c_str()) == 0)
+            ok = io->mkdir(original.folder.c_str(), 0777) == 0;
         if (!ok) {
             const int error = io->last_error();
-            if (error == EEXIST) stream.recovery_failed = true;
+            if (error == EEXIST || error == ENOTEMPTY) stream.recovery_failed = true;
             stream.storage_failure("backup folder", error);
         }
         if (ok) {
@@ -533,8 +555,10 @@ bool FtpModify(const ftp::Request& request) {
     if (request.op == Op::Make && kind == Kind::Missing) {
         return path.nand ? io->ISFS_CreateDir(path.name, 0, 3, 3, 0) >= 0 : io->mkdir(path.file.c_str(), 0777) == 0;
     }
-    if (request.op == Op::Delete && kind == Kind::File)
-        return path.nand ? io->ISFS_Delete(path.name) >= 0 : io->unlink(path.file.c_str()) == 0;
+    if (request.op == Op::Delete && kind == Kind::File) {
+        if (path.nand) return io->ISFS_Delete(path.name) >= 0;
+        return Replacement(path.file).prepare_delete(path.file) && io->unlink(path.file.c_str()) == 0;
+    }
     if (request.op == Op::RemoveDir && kind == Kind::Folder)
         return path.nand ? io->ISFS_Delete(path.name) >= 0 : io->rmdir(path.file.c_str()) == 0;
     return false;

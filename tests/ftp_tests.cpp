@@ -410,10 +410,43 @@ int main() {
     CHECK(run(expect).text.substr(0, 3) == "200");
     CHECK(run("sToR " + std::string(508, 'x')).text == "500 Bad command");
     CHECK(run("STOR file").expected_sha256.empty());
+    // Preserve a conflict before deletion, and an incomplete drive record
+    // before accepting another replacement. Never reuse an occupied slot.
+    struct SavedFile {
+        int error = EEXIST;
+        int occupied = 1;
+        bool fail_move = false;
+        std::string from, to, removed;
+        int last_error() const { return error; }
+        int mkdir(const char*, int) { return occupied-- > 0 ? -1 : 0; }
+        int rename(const char* source, const char* destination) {
+            from = source;
+            to = destination;
+            return fail_move ? -1 : 0;
+        }
+        int rmdir(const char* folder) {
+            removed = folder;
+            return 0;
+        }
+    } disk;
+    CHECK(keep_aside(disk, "sd:/games/.rwftp.old/file", "sd:/games/file"));
+    CHECK(disk.from == "sd:/games/.rwftp.old/file" && disk.to == "sd:/games/.rwftp.saved1/file");
+    CHECK(disk.removed.empty());
+    disk = {};
+    disk.fail_move = true;
+    CHECK(!keep_aside(disk, "usb:/.rwftp.pending", "usb:/.rwftp.pending"));
+    CHECK(disk.removed == "usb:/.rwftp.saved1" && disk.to == "usb:/.rwftp.saved1/.rwftp.pending");
+    disk = {};
+    disk.occupied = 16;
+    CHECK(!keep_aside(disk, "sd:/file", "sd:/file") && disk.from.empty());
+    disk = {};
+    disk.error = EIO;
+    CHECK(!keep_aside(disk, "sd:/file", "sd:/file") && disk.from.empty());
     CHECK(recovery_target(options, false, "/sd/folder/file.bin"));
     CHECK(recovery_target(options, true, "/usb/file.bin"));
     CHECK(!recovery_target(Options{}, false, "/sd/file.bin"));
     for (const char* path : {"/usb/file", "/sd/../usb/file", "/sd//file", "/sd/.rwftp.pending",
+                             "/sd/.rwftp.saved0/file", "/sd/test/.RWFTP.saved1/old",
                              "/sd/riftwii/logs/ftp.log", "/sd/", "/nand/00000000/file"}) {
         CHECK(!recovery_target(options, false, path));
     }

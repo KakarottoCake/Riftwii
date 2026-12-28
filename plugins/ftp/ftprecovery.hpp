@@ -19,6 +19,27 @@ inline bool recovery_target(const Options& options, bool usb, const std::string&
            writable(path) && resolve(options, "/", path) == path;
 }
 
+// Reserve a new private directory before moving anything. This keeps the
+// original leaf name and never overwrites another interrupted transaction.
+template <class Files>
+bool keep_aside(Files& files, const std::string& source, const std::string& target) {
+    const auto slash = target.rfind('/');
+    if (slash == std::string::npos) return false;
+    const auto prefix = target.substr(0, slash + 1) + ".rwftp.saved";
+    for (unsigned slot = 0; slot < 16; ++slot) {
+        const auto folder = prefix + std::to_string(slot);
+        if (files.mkdir(folder.c_str(), 0777) != 0) {
+            if (files.last_error() == EEXIST) continue;
+            return false;
+        }
+        const auto name = folder + target.substr(slash);
+        if (files.rename(source.c_str(), name.c_str()) == 0) return true;
+        files.rmdir(folder.c_str());
+        return false;
+    }
+    return false;
+}
+
 // Before the command a client may still be trying to connect. Once the
 // command arrives the peer may already have completed TCP setup, even
 // though IOS has not yet handed us its socket. Rebinding would reset it.
