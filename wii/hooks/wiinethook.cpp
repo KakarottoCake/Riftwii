@@ -156,8 +156,10 @@ struct SetupPacket {
 // Sports baseball): a game on the other version would miss the press. 15 for
 // the Nunchuk's movement (Wii Sports boxing), which makes the packets longer.
 // 16 for a timer the game never sets (Wii Party): on the other version its
-// characters' first idle moves come at other times.
-constexpr std::uint8_t kSetupVersion = 16;
+// characters' first idle moves come at other times. 17 for a fourth reading in
+// every third update (Wii Sports Resort's basketball): a game that gets three
+// there would not start the same shot.
+constexpr std::uint8_t kSetupVersion = 17;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
