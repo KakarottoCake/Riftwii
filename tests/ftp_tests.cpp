@@ -59,6 +59,64 @@ static void check_log_sharing(Options options, Session client) {
     CHECK(run("LIST " + folder).text == "550 Path unavailable");
 }
 
+static void check_receive_recovery() {
+    // A delayed SYN can still be rescued before a command. In the Wii
+    // trace, MLSD got 150 but IOS had not returned the socket two seconds
+    // later. Closing the listener then reset the connected client.
+    CHECK(!retry_passive(false, false, false, 1999));
+    CHECK(retry_passive(false, false, false, 2000));
+    CHECK(!retry_passive(true, false, false, 2001));
+    CHECK(!retry_passive(false, false, true, 3000));
+    CHECK(retry_passive(false, false, false, 14999));
+    CHECK(!retry_passive(false, false, false, 15000));
+    for (unsigned ms : {0u, 1999u, 2000u, 2052u, 14999u, 15000u}) {
+        CHECK(!retry_passive(false, true, false, ms));
+        CHECK(!retry_passive(true, true, false, ms));
+    }
+
+    // A slow listing may take longer than the old 1.2 s limit. A reset
+    // must remain distinguishable from a peer waiting for the FTP reply.
+    CHECK(close_step(-EAGAIN, 1200) == CloseStep::Wait);
+    CHECK(close_step(-EINTR, kCloseGrace - 1) == CloseStep::Wait);
+    CHECK(close_step(0, 3500) == CloseStep::Done);
+    CHECK(close_step(-ECONNRESET, 1600) == CloseStep::Failed);
+    CHECK(close_step(1, 0) == CloseStep::Failed);
+    CHECK(close_step(-EAGAIN, kCloseGrace) == CloseStep::Deadline);
+    CHECK(close_step(0, kCloseGrace) == CloseStep::Done);
+    CHECK(close_step(-ECONNRESET, kCloseGrace) == CloseStep::Failed);
+    CHECK(receive_interval(0) == 5);
+    CHECK(receive_interval(99) == 5);
+    CHECK(receive_interval(100) == kPollIntervalMs);
+
+    TransferTimer first{0xfffffff0u};
+    TransferTimer second = first;
+    const auto start = first.last_progress;
+    // Both clients keep making progress past the passive port lifetime.
+    // Readiness can be missed or interrupted across clock wrap.
+    for (unsigned elapsed = 0; elapsed <= 30000; elapsed += 1000) {
+        CHECK(first.check(16384, start + elapsed) == 16384);
+        CHECK(second.check(-EAGAIN, start + elapsed) == -EAGAIN);
+        CHECK(second.check(-EINTR, start + elapsed) == -EINTR);
+        if (elapsed % 10000 == 0) CHECK(second.check(1, start + elapsed) == 1);
+    }
+    // A healthy neighbor must not mask an actual stall or a reset.
+    CHECK(first.check(512, start + 45000) == 512);
+    CHECK(second.check(-EAGAIN, start + 44999) == -EAGAIN);
+    CHECK(second.check(-EAGAIN, start + 45000) == -ETIMEDOUT);
+    CHECK(first.check(-EAGAIN, start + 45000) == -EAGAIN);
+    CHECK(first.check(-ECONNRESET, start + 45001) == -ECONNRESET);
+    CHECK(first.check(0, start + 45002) == 0);
+
+    Session slots[kSlots];
+    slots[0].data_busy = true;
+    slots[1].data_busy = true;
+    CHECK(idle_slot(slots, 200000, -1) == 2);
+    slots[2].data_busy = true;
+    CHECK(idle_slot(slots, 200000, -1) == -1);
+    slots[1].data_busy = false;
+    CHECK(idle_slot(slots, 200000, -1) == 1);
+}
+
 static void check_usb_writes() {
     // Simulate a temporary file across a 4 MiB verification boundary.
     // Errors are local to this write. A previous syscall can leave errno set.
@@ -163,6 +221,7 @@ static void check_upload_integrity() {
 int main() {
     check_usb_writes();
     check_upload_integrity();
+    check_receive_recovery();
     Options options = load({});
     CHECK(options.port == 21 && options.sd && options.usb);
     CHECK(load({{"ftp_port", "2121"}}).port == 2121);

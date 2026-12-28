@@ -696,5 +696,388 @@ struct Client {
     }
 };
 
+struct Server {
+    Client clients[kSlots];
+    ftp::Session sessions[kSlots];
+    alignas(32) FtpBuffer buffer;
+
+    // FileZilla may connect before it sends MLSD or STOR. Keep that
+    // connection for this login only. A command is still required before
+    // we touch any files, and an unused connection expires like PASV.
+    void accept_data(Client& client) {
+        u32 address = 0;
+        int fd = accept_peer(client.passive, address);
+        if (fd < 0) {
+            if (fd != -EAGAIN && fd != -EWOULDBLOCK) client.accept_error = fd;
+            return;
+        }
+        if (address != client.peer) {
+            close_socket(fd);
+            client.accept_error = -EACCES;
+            return;
+        }
+        client.connected = fd;
+        close_socket(client.passive);
+    }
+
+    // A 227/229 reply already gave the client a port. Keep that port
+    // while retrying with a different socket so a retransmitted SYN can
+    // reach it. Only retry once, without extending the original timeout.
+    bool reopen_data(Client& client) {
+        client.retried = true;
+        const int original = client.passive;
+        int replacement = io->net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+        if (replacement < 0) return true;  // Still have the original.
+        // Check once more before switching so we do not drop a connection
+        // which arrived while the replacement socket was being allocated.
+        accept_data(client);
+        if (client.connected >= 0) {
+            close_socket(replacement);
+            return true;
+        }
+        last_failed_listener = original;
+        close_socket(client.passive);
+        // Let the stack select the local interface on retry. accept_data
+        // still requires the exact peer of the authenticated connection.
+        if (!listen_on(replacement, client.passive_port, INADDR_ANY, 1)) {
+            close_socket(replacement);
+            return false;
+        }
+        client.passive = replacement;
+        const auto detail = std::to_string(client.passive_port) + " #" + std::to_string(original) +
+                            " -> #" + std::to_string(replacement);
+        activity(client.extended_passive ? "EPSV" : "PASV", client.peer, detail);
+        return true;
+    }
+
+    bool service_passive(Client& client, ftp::Session& session) {
+        if (client.passive >= 0) accept_data(client);
+        // Start recovery at PASV, even when the client cannot yet send
+        // the transfer command. A command still gets its own wait for data.
+        const u32 elapsed = now() - (session.data_busy ? client.requested_at : session.passive_since);
+        if (ftp::retry_passive(client.connected >= 0, session.data_busy, client.retried, elapsed) &&
+            !reopen_data(client)) {
+            activity("Cannot reopen data port", client.peer, std::to_string(client.passive_port));
+            client.reset_data();
+            // PASV already got its reply. Do not queue a second reply.
+            return true;
+        }
+        if (!session.data_busy) return true;
+        if (client.connected < 0) {
+            if (elapsed < kDataTimeout) return true;
+            last_failed_listener = client.passive;
+            std::string detail = client.extended_passive ? "EPSV " : "PASV ";
+            detail += std::to_string(client.passive_port);
+            if (client.accept_error) detail += " accept " + std::to_string(client.accept_error);
+            else detail += " 15s";
+            activity("No data connection", client.peer, detail + " " + client.pending.text);
+            session.data_busy = false;
+            client.reset_data();
+            return client.reply("425 No data connection");
+        }
+
+        if (logging() && elapsed >= 2000)
+            activity("Delayed data connection accepted", client.peer, std::to_string(elapsed) + " ms");
+        int socket = std::exchange(client.connected, -1);
+        const auto request = std::move(client.pending);
+        // Take the USB hold before dropping the port reservation. Home
+        // must never see a gap between the two. Recheck the mount too.
+        auto& options = *client.settings;
+        UsbUse use(options, request.text);
+        client.reset_data();
+        session.data_busy = false;
+        const bool allowed = !ftp::on_usb(request.text) || (options.usb && use.generation == client.requested_mount);
+        if (!allowed) close_socket(socket);
+        const bool ok = allowed ? client.transfer(request, session, use, socket)
+                                : client.reply("550 Drive changed or unavailable");
+        session.last_command = now();
+        return ok;
+    }
+
+    int connect(int server) {
+        u32 peer = 0;
+        int fd = accept_peer(server, peer);
+        if (fd < 0) return fd;
+        int slot = -1;
+        for (unsigned i = 0; i < kSlots; ++i) {
+            if (clients[i].control < 0) {
+                slot = i;
+                break;
+            }
+        }
+        // A pending data connection and an open file both reserve a slot.
+        if (slot < 0) slot = ftp::idle_slot(sessions, now(), -1);
+        if (slot < 0) {
+            constexpr char busy[] = "421 Busy, retry shortly\r\n";
+            io->send_once(fd, busy, sizeof(busy) - 1);
+            close_socket(fd);
+            activity("All client slots busy", peer);
+            return 0;
+        }
+        auto& client = clients[slot];
+        client.disconnect();
+        sessions[slot] = {};
+        sessions[slot].last_command = now();
+        client.peer = peer;
+        client.control = fd;
+        {
+            const Critical lock;
+            ++status->clients;
+        }
+        if (logging())
+            activity("Client connected", peer, "#" + std::to_string(fd) + " slot " + std::to_string(slot + 1));
+        if (!client.reply("220 RiftWii FTP ready")) client.disconnect();
+        return 0;
+    }
+
+    // Only renew the listening socket. Existing logins, active mounts and
+    // the rest of the menu's network service must survive the switch.
+    unsigned repairs = 0;
+    u32 first_repair = 0;
+
+    bool renew(int& server, const char* reason, int error) {
+        const u32 time = now();
+        if (!repairs || time - first_repair >= 10000) {
+            first_repair = time;
+            repairs = 0;
+        }
+        if (++repairs > 3) return false;
+        const int old = server;
+        activity(reason, 0, "#" + std::to_string(old) + " code " + std::to_string(error));
+        close_socket(server);
+        for (unsigned attempt = 0; attempt < 3; ++attempt) {
+            if (attempt || repairs > 1) io->usleep(100000);
+            if (io->stopping() || io->draining()) return true;
+            server = listener(status->port, kSlots, old);
+            if (server >= 0) {
+                activity("Listening again", 0, std::to_string(status->port) + " #" + std::to_string(server));
+                return true;
+            }
+        }
+        activity("Cannot reopen FTP port", 0, std::to_string(status->port));
+        return false;
+    }
+
+    bool run(int& server) {
+        u32 last_probe = now();
+        bool waiting = false;
+        u32 queued_at = 0;
+        while (!io->stopping()) {
+            // Polling IOS after every few blocks slows a fast connection.
+            // Give every file a turn, then yield to control commands
+            // after one poll interval or as soon as all files would wait.
+            const u32 burst_start = now();
+            bool progressed = false;
+            while (active_transfers) {
+                progressed = false;
+                for (unsigned i = 0; i < kSlots && !io->stopping(); ++i) {
+                    if (clients[i].active() && clients[i].advance(sessions[i])) progressed = true;
+                }
+                if (!progressed || now() - burst_start >= kPollIntervalMs) break;
+            }
+            if (io->stopping()) break;
+            // A launch accepts no new work but must not abandon an upload.
+            if (io->draining()) {
+                if (!active_transfers) break;
+                if (!progressed) io->usleep(10000);
+                continue;
+            }
+            pollsd fds[2 * kSlots + 1] = {{server, POLLIN, 0}};
+            unsigned slots[kSlots] = {};
+            unsigned count = 1;
+            const u32 time = now();
+            for (unsigned i = 0; i < kSlots; ++i) {
+                auto& client = clients[i];
+                if (client.control < 0) continue;
+                if (!sessions[i].data_busy && sessions[i].expired(time)) {
+                    client.expire();
+                    continue;
+                }
+                if (!sessions[i].data_busy && (client.passive_port || client.active_port) &&
+                    sessions[i].passive_expired(time)) {
+                    if (client.passive >= 0) last_failed_listener = client.passive;
+                    const u16 port = client.passive_port ? client.passive_port : client.active_port;
+                    std::string detail = std::to_string(port);
+                    if (client.connected >= 0) detail += " connected without command";
+                    else if (client.passive >= 0) detail += " no connection";
+                    if (client.accept_error) detail += " accept " + std::to_string(client.accept_error);
+                    activity("Data port expired", client.peer, detail);
+                    client.reset_data();
+                }
+                slots[count - 1] = i;
+                fds[count++] = {client.control, POLLIN, 0};
+            }
+            // Let a new connection wait in the TCP backlog for a recently
+            // used slot to become idle. Continue serving existing clients
+            // meanwhile. Bound the wait if they really are all busy.
+            const bool defer = waiting && count == kSlots + 1 && time - queued_at < 5000 &&
+                               ftp::idle_slot(sessions, time, -1) < 0;
+            unsigned total = count;
+            unsigned wait_ms = kPollIntervalMs;
+            unsigned data_slots[kSlots] = {};
+            for (unsigned i = 0; i < kSlots; ++i) {
+                const auto& client = clients[i];
+                // A listener and an active transfer never coexist on one
+                // login. Use its data slot to wake up at the TCP handshake,
+                // including while the other two clients are uploading.
+                if (client.passive >= 0) {
+                    data_slots[total - count] = i;
+                    fds[total++] = {client.passive, POLLIN, 0};
+                    continue;
+                }
+                if (!client.active() || (client.file.upload && client.file.upload->checking)) continue;
+                const bool upload = client.pending.op == Op::Upload;
+                if (upload) {
+                    const unsigned interval = ftp::receive_interval(time - client.timer.last_progress);
+                    if (interval < wait_ms) wait_ms = interval;
+                }
+                const u32 events = upload || client.data.finishing ? POLLIN : POLLOUT;
+                data_slots[total - count] = i;
+                fds[total++] = {client.data.fd, events, 0};
+            }
+            const unsigned skip = defer ? 1 : 0;
+            const int result = io->net_poll(fds + skip, total - skip, progressed ? 0 : wait_ms);
+            if (ftp::temporary(result)) {
+                io->usleep(1000);
+                continue;
+            }
+            if (result < 0 || (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                waiting = false;
+                if (!renew(server, "Listener poll failed", result < 0 ? result : fds[0].revents)) return false;
+                continue;
+            }
+            if (!result && !progressed) io->usleep(1000);
+            for (unsigned j = count; j < total; ++j) {
+                auto& client = clients[data_slots[j - count]];
+                if (client.passive >= 0) {
+                    // Accept before processing a command from the same poll.
+                    // service_passive also probes when IOS misses the event.
+                    if (fds[j].revents & POLLIN) accept_data(client);
+                } else if (fds[j].revents & (POLLERR | POLLNVAL)) {
+                    client.data.failed("poll flags", fds[j].revents);
+                }
+            }
+            // Check for commands and connections even if IOS misses a
+            // readiness notification. A probe never refreshes idle time.
+            const bool probe = time - last_probe >= 1000;
+            if (probe) last_probe = time;
+            for (unsigned j = 1; j < count && !io->draining() && !io->stopping(); ++j) {
+                if (!fds[j].revents && !probe) continue;
+                const auto index = slots[j - 1];
+                auto& client = clients[index];
+                if (client.control < 0) continue;
+                const bool lost = fds[j].revents && !(fds[j].revents & POLLIN);
+                if (lost || !client.read_commands(sessions[index]))
+                    client.disconnect();
+            }
+            for (unsigned i = 0; i < kSlots && !io->draining() && !io->stopping(); ++i) {
+                auto& client = clients[i];
+                if (client.control < 0 || !client.passive_port) continue;
+                if (!service_passive(client, sessions[i])) client.disconnect();
+            }
+            if (defer || io->draining() || io->stopping()) continue;
+            bool stalled = false;
+            for (auto& client : clients) {
+                if (std::exchange(client.stalled, false)) stalled = true;
+            }
+            const bool pending = fds[0].revents & POLLIN;
+            const bool full = count == kSlots + 1 && ftp::idle_slot(sessions, now(), -1) < 0;
+            if (!pending && (full || (!probe && !stalled))) {
+                waiting = false;
+                continue;
+            }
+            if (pending && !waiting && full) {
+                waiting = true;
+                queued_at = now();
+                continue;
+            }
+            waiting = false;
+            // A data timeout says nothing about the health of the control
+            // listener. Closing it on EAGAIN can reset a reconnect arriving
+            // between accept and close, even after the client received 426.
+            const int accepted = connect(server);
+            if (accepted < 0 && !ftp::temporary(accepted) && accepted != -ECONNABORTED) {
+                if (!renew(server, "Listener accept failed", accepted)) return false;
+            } else if (stalled) {
+                activity("Listener checked after timeout", 0,
+                         "#" + std::to_string(server) + " accept " + std::to_string(accepted));
+            }
+        }
+        return true;
+    }
+
+    ~Server() {
+        for (auto& client : clients) client.disconnect();
+    }
+};
+
+void serve(ftp::Options& config) {
+    active_transfers = 0;
+    last_failed_listener = -1;
+    int server = listener(config.port, kSlots);
+    const bool listening = server >= 0;
+    bool ok = false;
+    if (listening) {
+        const bool nand = config.nand && io->nand_open() >= 0;
+        if (config.nand && !nand) activity("Wii memory unavailable");
+        config.nand = nand;
+        {
+            const Critical lock;
+            status->nand = nand;
+        }
+        io->state(FtpState::Listening, FtpFailure::None);
+        activity("Server started", 0, std::string(io->build) + " port " + std::to_string(config.port) +
+                 " #" + std::to_string(server));
+        io->listening(config.port);
+        {
+            Server service;
+            for (auto& client : service.clients) {
+                client.settings = &config;
+                client.peers = service.clients;
+                client.buffer = &service.buffer;
+            }
+            ok = service.run(server);
+        }
+        close_socket(server);
+        if (nand) io->nand_close();
+    }
+    activity(ok ? "Server stopped" : "Server failed");
+    if (ok) io->state(FtpState::Off, FtpFailure::None);
+    else io->state(FtpState::Failed, listening ? FtpFailure::Connection : FtpFailure::Port);
+}
+
+int32_t run(const void* raw, uint32_t bytes) {
+    if (!raw || bytes != sizeof(FtpJob)) return RWP_LAUNCH_FAILED;
+    const auto& job = *static_cast<const FtpJob*>(raw);
+    io = job.io;
+    status = job.status;
+    save_log = job.log;
+    host = job.address;
+    mask = job.mask;
+    ftp::Options config;
+    config.port = job.port;
+    config.sd = job.sd;
+    config.usb = job.usb;
+    config.protect = job.protect;
+    config.nand = job.nand;
+    config.remove = job.remove;
+    config.replace = job.replace;
+    config.share_logs = job.share_logs;
+    config.user = job.user;
+    config.protect_folders(job.app, job.plugins);
+    serve(config);
+    return RWP_LAUNCH_DONE;
+}
+
 }  // namespace
 }  // namespace riftwii::wii
+
+extern "C" {
+int32_t rwp_init(const rwp_host* host) {
+    return riftwii::plugin::start_runtime(host) ? 0 : 1;
+}
+
+extern const rwp_plugin rwp_exports = {
+    sizeof(rwp_plugin), RWP_API_VERSION, 1, 0, nullptr, nullptr, riftwii::wii::run,
+};
+}

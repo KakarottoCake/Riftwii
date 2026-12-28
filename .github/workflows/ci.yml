@@ -243,6 +243,7 @@ jobs:
             --plugin build-plugins/wiinet.rwp \
             --plugin build-plugins/appstore.rwp \
             --plugin build-plugins/mp3.rwp \
+            --plugin build-plugins/ftp.rwp \
             $baseline --json-out size-report.json > size-report.md
           cat size-report.md >> "$GITHUB_STEP_SUMMARY"
       # Sizes only, a few hundred bytes of JSON. Not the DOL: CI publishes
