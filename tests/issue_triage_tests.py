@@ -121,6 +121,15 @@ class TriageTests(unittest.TestCase):
         self.check(make_issue("Add Russian language to the launcher"), ["enhancement"], False)
         self.check(make_issue("[Question] is there a recommended rvz compression level?"), ["question"], False)
 
+    def test_a_failing_feature_is_a_bug(self):
+        self.check(make_issue("Support for GameCube controllers does not work"),
+                   ["bug", "controllers", "needs report"], True)
+
+    def test_question_or_bug_is_left_to_a_person(self):
+        for title in ("Does the game crash on boot?", "It is not a bug, does it crash?",
+                      "Doesn't crash anymore, how to add games?"):
+            self.check(make_issue(title), [], False)
+
     def test_unsure_adds_nothing(self):
         self.check(make_issue("Settings: sections on the left, options on the right"), [], False)
         self.check(make_issue("", ""), [], False)
@@ -200,9 +209,16 @@ class EventTests(unittest.TestCase):
     def test_opened(self):
         event = {"action": "opened", "issue": make_issue("Blue screen", "Secret words")}
         calls = self.run_event("issues", event)
-        self.assertEqual(calls, [("comment", 7, issue_triage.REPORT_REQUEST),
-                                 ("add", 7, ["bug", "needs report"])])
+        self.assertEqual(calls, [("add", 7, ["bug", "needs report"]),
+                                 ("comment", 7, issue_triage.REPORT_REQUEST)])
         self.assertEqual(self.run_event("issues", {"action": "opened", "issue": make_issue("Hello")}), [])
+
+    def test_a_comment_that_fails_takes_the_label_off(self):
+        github = FakeGitHub(make_issue("Blue screen"))
+        github.comment = lambda number, text: (_ for _ in ()).throw(OSError("no answer"))
+        with self.assertRaises(OSError):
+            issue_triage.handle_event("issues", {"action": "opened", "issue": github.current}, github)
+        self.assertEqual(github.calls, [("add", 7, ["bug", "needs report"]), ("remove", 7, "needs report")])
 
     def test_a_report_added_right_after_opening_counts(self):
         event = {"action": "opened", "issue": make_issue("Blue screen")}

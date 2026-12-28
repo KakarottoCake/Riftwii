@@ -72,18 +72,22 @@ def pattern(*alternatives):
 # say so there, even when the text then describes what bothers them.
 ASKS_FOR_FEATURE = pattern(
     r"\bfeature (request|suggestion|idea)\b", r"\[feature\]", r"\bsuggestion\b", r"\bproposal\b",
-    r"\[idea\]", r"^\W*ideas?\b", r"\beasy wins\b", r"\bplan:",
-    r"^\W*(please )?(add|allow|bring over|make|move|support|use)\b", r"\bplease add\b",
+    r"\[idea\]", r"^\W*ideas?\b", r"\beasy wins\b", r"\bplan:", r"\bplease add\b",
 )
 # Words that also turn up in bugs ("crashes after adding a mod", "request
 # timed out"): they only count when the title describes no bug.
 MAY_ASK_FOR_FEATURE = pattern(
+    r"^\W*(please )?(add|allow|bring over|make|move|support|use)\b",
     r"\bfeature\b", r"\bideas?\b", r"\brequest\b", r"\boption (to|for)\b",
     r"\badding\b", r"\bsupport for\b",
 )
 ASKS_QUESTION = pattern(
     r"\[question\]", r"^\W*question\b", r"^\W*(is it possible|is there|how (do|can|to)|can i|does (?!not))\b", r"\bdiscussion\b",
 )
+MAY_ASK_QUESTION = pattern(r"\bdoes (it|this|that)\b.*\?\s*$")
+# Taken out of a title before it is read: these are no problem.
+NO_PROBLEM = pattern(r"\b(not|isn['’]?t) a bug\b",
+                     r"\b(no longer|never|(does|do|did)( not|n['’]?t)) (crash|freez|hang)\w*")
 DESCRIBES_BUG = pattern(
     r"\bbugs?\b", r"\bcrash(es|ed|ing)?\b(?! (recorder|record|log|screen))", r"\bfreez", r"\bfroze", r"\bhangs?\b", r"\bstuck\b",
     r"\b(black|blue|green|white) ?screen", r"\bscreen goes black\b",
@@ -111,7 +115,7 @@ STOPS_PLAYING = pattern(r"\bcrash", r"\bfreez", r"\bfroze", r"\bhangs?\b", r"\bs
                         r"\b(black|blue|green|white) ?screen", r"\bgoes black\b")
 
 GAMECUBE = pattern(r"\bgame ?cube (games?|audio|clock|virtual memory card|blob|lan)\b",
-                   r"^\W*gamecube:", r"[\[(](gc|gcn|gamecube)[\])]", r"\bfor (the )?gamecube\b")
+                   r"^\W*gamecube:", r"[\[(](gc|gcn|gamecube)[\])]", r"\bfor (the )?gamecube\b(?! (and|controller))")
 # A GameCube game's ID: G or D, two more characters, the region, the company.
 # Without a digit it is more likely a word in capitals ("DELETE").
 GAMECUBE_ID = re.compile(r"\b(?=[A-Z]*[0-9])[GD][A-Z0-9]{2}[EPJ][A-Z0-9]{2}\b")
@@ -154,8 +158,12 @@ def issue_type(title, body):
     if is_controller_form(body):
         # "Works" is a result for the games list, not a bug.
         return None if form_answer(body, "How it went").startswith("Works") else "bug"
-    if ASKS_QUESTION.search(title):
+    title = NO_PROBLEM.sub(" ", title)
+    if re.search(r"\[question\]", title, re.IGNORECASE):
         return "question"
+    if ASKS_QUESTION.search(title) or MAY_ASK_QUESTION.search(title):
+        # "Does the game crash on boot?" can be either: left to a person.
+        return None if DESCRIBES_BUG.search(title) else "question"
     if re.search(r"\bbug\b", title, re.IGNORECASE):
         return "bug"
     if ASKS_FOR_FEATURE.search(title):
@@ -281,11 +289,17 @@ def handle_event(event_name, event, github):
         # The issue as it is now: the player may have added the report, or a
         # maintainer a label, since GitHub sent the event.
         labels, ask = triage(github.issue(number))
-        # The comment first: "needs report" must not claim we asked if it fails.
-        if ask:
-            github.comment(number, REPORT_REQUEST)
+        # The labels first, so that an answer to the comment finds "needs
+        # report" there to take off.
         if labels:
             github.add_labels(number, labels)
+        if ask:
+            try:
+                github.comment(number, REPORT_REQUEST)
+            except Exception:
+                # Nobody was asked. A repeated run then asks again.
+                github.remove_label(number, NEEDS_REPORT)
+                raise
         return f"#{number}: added {labels or 'no labels'}" + (", asked for a problem report" if ask else "")
 
     # The player answered, by a comment or by editing the issue. Whatever
