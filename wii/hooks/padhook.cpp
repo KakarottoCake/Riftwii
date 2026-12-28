@@ -3435,7 +3435,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // the GameCube controller choice has no layout.
         if (out.layout != nullptr && !out.standin_gamecube) {
             static_assert(RTSHAPE_LAYOUT_BUTTONS == kGcLayoutButtons, "a layout's table: one word per GameCube button");
-            static_assert(RTSHAPE_LAYOUT_SHAKE == kGcLayoutShake, "a layout's shake bit");
+            static_assert(RTSHAPE_LAYOUT_SHAKE_REMOTE == kGcLayoutShakeRemote &&
+                              RTSHAPE_LAYOUT_SHAKE_NUNCHUK == kGcLayoutShakeNunchuk,
+                          "a layout's shake bits");
             for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) state->shape.layout[k] = out.layout->buttons[k];
             state->shape.layout_sticks = out.layout_swap ? RTSHAPE_STICKS_SWAP : 0u;
             // Its contexts (layouts by situation, chords), each with its condition and whole table.

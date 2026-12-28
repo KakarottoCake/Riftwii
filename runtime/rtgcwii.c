@@ -353,6 +353,7 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
         {
 #ifdef RT_PAD_FORM_NUNCHUK
             int32_t acc[3], fs[3], shake[3] = {0, -RTHOME_AXIS_FULL, 0};  /* never tilted */
+            int32_t fs_shake[3] = {0, -RTHOME_AXIS_FULL, 0};
             (void)tilt;
 #else
             int32_t acc[3], fs[3], shake[3] = {tilt[0], tilt[1], tilt[2]};
@@ -366,7 +367,8 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
             if (gesture & RTSHAPE_GESTURE_REMOTE) rtdeliver_put_acc(e + 2, acc);
             else if (shaking != 0) rtdeliver_put_acc(e + 2, shake);
             /* The Nunchuk's part, where the sample has it: zeros, except
-             * while the shake swings it with the Wii Remote (rtshape_nunchuk).
+             * while a shake swings it (rtshape_nunchuk), with the Wii Remote
+             * or alone.
              * The stand-in's slot never had a real Nunchuk, so the game has
              * no calibration for one: any other steady value reads as the
              * Nunchuk moving. Batman: The Brave and the Bold's heavy attack
@@ -377,7 +379,8 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
             if (n == RTDELIVER_WPAD_FS_BYTES) {
                 for (k = 42; k < 48; ++k) e[k] = 0;
                 if (gesture & RTSHAPE_GESTURE_NUNCHUK) rtdeliver_put_acc(e + 42, fs);
-                else if (shaking == 2) rtdeliver_put_acc(e + 42, shake);
+                else if (rtshape_shake_at(&w->shape, RTSHAPE_NUNCHUK_HAND(channel), now, i * sample_ticks, fs_shake) == 2)
+                    rtdeliver_put_acc(e + 42, fs_shake);
             }
 #else
             (void)fs;
