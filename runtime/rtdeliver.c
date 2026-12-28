@@ -9,7 +9,9 @@
 #include "rthome.h"
 
 void rtdeliver_arrived(struct rtdeliver* d, uint32_t slot, uint32_t hold) {
-    if (slot < RTDELIVER_SLOTS) d->delivered[slot] = hold;
+    if (slot >= RTDELIVER_SLOTS) return;
+    d->delivered[slot] = hold;
+    d->paced[slot] = 0;  /* the delay starts over at its first read */
 }
 
 void rtdeliver_gone(struct rtdeliver* d, uint32_t slot) {
@@ -23,7 +25,8 @@ uint32_t rtdeliver_take(struct rtdeliver* d, uint32_t slot, uint32_t sample, uin
         return hold;
     }
     if (d->worked[slot] != sample) {
-        const uint32_t before = d->delivered[slot] & ~RTDELIVER_REPEAT, pulse = d->timing & 0xFFFFu;
+        const uint32_t before = d->delivered[slot] & ~RTDELIVER_REPEAT;
+        const uint32_t timing = d->timing, pulse = timing & 0xFFFFu;
         uint32_t reports = (d->now - d->counted[slot]) / RTDELIVER_REPORT_TICKS;
         uint32_t due;
         d->worked[slot] = sample;
@@ -32,8 +35,9 @@ uint32_t rtdeliver_take(struct rtdeliver* d, uint32_t slot, uint32_t sample, uin
         /* The button repeat, counted as KPAD counts it. */
         d->counted[slot] += reports * RTDELIVER_REPORT_TICKS;
         if (reports > d->room) reports = d->room;
-        if (hold != before) {
-            d->left[slot] = (int32_t)(d->timing >> 16);
+        if (hold != before || d->paced[slot] != timing) {
+            d->paced[slot] = timing;
+            d->left[slot] = (int32_t)(timing >> 16);
         } else if ((d->left[slot] -= (int32_t)reports) <= 0) {
             d->left[slot] += (int32_t)pulse;
             due = hold;

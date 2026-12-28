@@ -42,6 +42,10 @@ struct rtdeliver {
     uint32_t timing, now, room;
     uint32_t counted[RTDELIVER_SLOTS]; /* the time each slot's reports are counted up to */
     int32_t left[RTDELIVER_SLOTS];     /* reports until its next repeat */
+    /* The timing `left` was counted with. Another one starts the delay over
+     * with the buttons still held, as KPADSetBtnRepeat does; 0, on a slot
+     * whose controller just arrived, too. */
+    uint32_t paced[RTDELIVER_SLOTS];
 };
 
 /* A controller arrived on `slot` holding `hold`: what it holds already

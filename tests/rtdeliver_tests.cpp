@@ -124,11 +124,21 @@ void TestRepeatEdges() {
     EXPECT_EQ(repeat_read(d, 3, 8, 3 * kReport, 40000u << 16), 0u);
     std::uint32_t now = 3 * kReport, sample = 3;
     for (std::uint32_t i = 0; i < 2600; ++i) EXPECT_EQ(repeat_read(d, ++sample, 8, now += 16 * kReport, 40000u << 16), 0u);
-    // Asked for while a button is held already: from the next press on.
+    // Asked for while a button is held already: the delay starts at that
+    // read, as KPADSetBtnRepeat starts KPAD's count over.
     const std::uint32_t timing = 10u << 16 | 4u;
     EXPECT_EQ(repeat_read(d, ++sample, 0, now += kReport, 40000u << 16), 0u);
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, 40000u << 16), 0u);
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 9 * kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+    // Another timing under the same hold: its own delay, then its own pulse.
+    const std::uint32_t slower = 14u << 16 | 6u;
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 4 * kReport, slower), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 13 * kReport, slower), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, slower), RTDELIVER_REPEAT);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 5 * kReport, slower), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, slower), RTDELIVER_REPEAT);
     EXPECT_EQ(repeat_read(d, ++sample, 0, now += kReport, timing), 0u);
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += 9 * kReport, timing), 0u);
@@ -151,6 +161,22 @@ void TestRepeatEdges() {
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), 0u);
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += 9 * kReport, timing), 0u);
     EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+}
+
+// A controller plugged in with a button held: no press, so no bit until the
+// game's delay is over, on a new slot and on one another controller left.
+void TestRepeatArrival() {
+    rtdeliver d = fresh();
+    const std::uint32_t timing = 10u << 16 | 4u;
+    std::uint32_t now = 100 * kReport, sample = 0;
+    for (int again = 0; again < 2; ++again) {
+        rtdeliver_arrived(&d, 0, 8);
+        EXPECT_EQ(repeat_read(d, ++sample, 8, now += 50 * kReport, timing), 0u);
+        EXPECT_EQ(repeat_read(d, ++sample, 8, now += 9 * kReport, timing), 0u);
+        EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+        EXPECT_EQ(repeat_read(d, ++sample, 8, now += 3 * kReport, timing), 0u);
+        rtdeliver_gone(&d, 0);
+    }
 }
 
 rtshape_out still() {
@@ -209,6 +235,7 @@ int main() {
     TestWordsAgainstLastGot();
     TestRepeatAsKpad();
     TestRepeatEdges();
+    TestRepeatArrival();
     TestReportLength();
     TestSidewaysNunchukFormat();
     TestDotsFollowPointer();
