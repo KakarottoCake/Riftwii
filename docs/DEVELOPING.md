@@ -404,8 +404,9 @@ fades out before the reload either way). `identify` lets a
 WiiWare or Virtual Console game start with RiftWii's loader even when ES
 won't run it as its own title (only for testing in Dolphin, whose ES
 refuses that to anything but the Wii Menu; the game's saves may not open).
-`padipc` keeps the in-game pad code out of the IPC buffer and puts it at
-the start of the game's MEM2 arena, where it was before.
+`padipc` keeps the in-game pad code out of the IPC buffer. It then goes where
+it went before: usually the start of the game's MEM2 arena, or MEM1 where
+that has no room or `padmem2` is set too.
 `padmem2` puts the in-game pad code (the GameCube adapter and the
 stand-in) back below the MEM1 arena's top, where it was before it moved to
 MEM2, for a game that turns out not to run code from MEM2 (it then belongs
