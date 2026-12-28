@@ -279,8 +279,12 @@ int idle_slot(const Session (&sessions)[kSlots], std::uint32_t now, int transfer
 }
 
 Request Session::command(const Options& options, const std::string& line, std::uint32_t peer) {
-    if (line.empty() || line.size() > 512 || line.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+    if (line.empty() || line.size() > 512 || line.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
+        // Even a rejected upload consumes its one-use checksum. Inspect
+        // only the prefix of an invalid line, never copy its argument.
+        if (lower(line.substr(0, 5)) == "stor ") next_sha256.clear();
         return reply("500 Bad command");
+    }
     const auto space = line.find(' ');
     const auto verb = lower(line.substr(0, space));
     std::string arg = space == std::string::npos ? "" : line.substr(space + 1);

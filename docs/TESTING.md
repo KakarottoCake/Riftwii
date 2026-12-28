@@ -222,6 +222,18 @@ For things that worked, a short "works" with the game, where it ran from
 - For a test profile with both drives off, check the startup message,
   then restore SD and USB access. To check saved events, enable log
   saving on the test profile before starting the server again.
+- On a disposable test card, simulate an interrupted replacement with
+  the app closed. Put the original in `/sd/test/.rwftp.old/file.bin` and
+  write `/sd/test/file.bin` followed by one LF to `/sd/.rwftp.pending`.
+  Here `/sd` means the card root. Start password-protected FTP, then
+  download the file without listing the folder first. Check the bytes.
+  Repeat with a different file already at the destination. Both copies
+  must survive. Stop FTP and compare both on a computer before choosing
+  which to keep. Move the spare to safety and remove the empty
+  `.rwftp.old` folder. If a recovery record remains, check the original
+  and its backup before removing it. Never use a real save for this test.
+- During a USB transfer, try a USB write from Home. The menu should say
+  FTP is using the drive and let you cancel. Check that Home still works.
 - With a password-protected test profile, send two disposable files
   while listing the card. Download and compare both, wait three minutes
   without a client, reconnect and repeat. Check that Home still lists

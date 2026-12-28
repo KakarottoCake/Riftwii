@@ -544,6 +544,7 @@ struct Client {
             const bool abort = io->strcasecmp(line.c_str(), "ABOR") == 0;
             line.clear();
             if (!abort && !quit) return reply(active() ? "450 Transfer in progress" : "450 Waiting for data connection");
+            session.next_sha256.clear();
             reset_data();
             session.data_busy = false;
             if (quit) {
@@ -1025,6 +1026,11 @@ void serve(ftp::Options& config) {
         {
             const Critical lock;
             status->nand = nand;
+        }
+        if (config.protect) {
+            UsbUse use(config, "/");
+            if (config.sd && !FtpRecover(config, false)) activity("Check SD for an interrupted FTP replacement");
+            if (config.usb && !FtpRecover(config, true)) activity("Check USB for an interrupted FTP replacement");
         }
         io->state(FtpState::Listening, FtpFailure::None);
         activity("Server started", 0, std::string(io->build) + " port " + std::to_string(config.port) +

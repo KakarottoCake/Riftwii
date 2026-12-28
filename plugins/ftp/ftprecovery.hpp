@@ -12,6 +12,13 @@ namespace riftwii::ftp {
 
 constexpr unsigned kDataTimeout = 15000;
 
+// Treat a record left on removable media just like a request from a
+// client. It must point back to the same drive and a public, writable file.
+inline bool recovery_target(const Options& options, bool usb, const std::string& path) {
+    return options.protect && path.size() <= 480 && path.rfind(usb ? "/usb/" : "/sd/", 0) == 0 &&
+           writable(path) && resolve(options, "/", path) == path;
+}
+
 // Before the command a client may still be trying to connect. Once the
 // command arrives the peer may already have completed TCP setup, even
 // though IOS has not yet handed us its socket. Rebinding would reset it.

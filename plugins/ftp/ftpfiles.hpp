@@ -55,6 +55,8 @@ struct alignas(32) FtpUpload {
     };
 };
 
+bool FtpRecover(const ftp::Options& options, bool usb);
+
 struct FtpFile {
     std::unique_ptr<FtpUpload, FtpUpload::Release> upload;
     int fd = -1;

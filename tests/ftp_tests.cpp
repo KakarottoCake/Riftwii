@@ -407,6 +407,17 @@ int main() {
     CHECK(run("TYPE I").text == "200 OK" && run("PASV").op == Op::Passive);
     CHECK(run("STOR file").expected_sha256 == std::string(64, 'a'));
     CHECK(run("STOR other").expected_sha256.empty());
+    CHECK(run(expect).text.substr(0, 3) == "200");
+    CHECK(run("sToR " + std::string(508, 'x')).text == "500 Bad command");
+    CHECK(run("STOR file").expected_sha256.empty());
+    CHECK(recovery_target(options, false, "/sd/folder/file.bin"));
+    CHECK(recovery_target(options, true, "/usb/file.bin"));
+    CHECK(!recovery_target(Options{}, false, "/sd/file.bin"));
+    for (const char* path : {"/usb/file", "/sd/../usb/file", "/sd//file", "/sd/.rwftp.pending",
+                             "/sd/riftwii/logs/ftp.log", "/sd/", "/nand/00000000/file"}) {
+        CHECK(!recovery_target(options, false, path));
+    }
+    CHECK(!recovery_target(options, false, "/sd/" + std::string(477, 'a')));
     for (const auto& cancel : {expect + "0", expect.substr(0, expect.size() - 1),
                                expect.substr(0, expect.size() - 1) + "G", std::string("STOR /usb"),
                                std::string("ABOR")}) {
@@ -422,6 +433,7 @@ int main() {
     CHECK(!options.replace);
     options.protect_folders("sd:/apps//Custom/./boot.dol", "usb:/alternate/plugins/");
     CHECK(run("STOR /sd/apps/custom/boot.dol").op == Op::Reply);
+    CHECK(!recovery_target(options, false, "/sd/apps/custom/boot.dol"));
     CHECK(run("RETR /sd/APPS/CUSTOM/plugins/test.rwp").op == Op::Reply);
     CHECK(run("CWD /usb/alternate/plugins").op == Op::Reply);
     CHECK(run("RETR /sd/apps/custom2/boot.dol").op == Op::Download);

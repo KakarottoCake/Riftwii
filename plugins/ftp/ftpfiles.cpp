@@ -119,8 +119,30 @@ bool entry(const ftp::Options& options, const ftp::Request& request, Listing& li
     return true;
 }
 
-// Store the original leaf name in a private subdirectory. After an
-// interrupted rename there is no journal or client-supplied path to trust.
+// Publication runs on one worker without yielding to other clients. One
+// exclusive record per drive locates the old name without a tree walk.
+const char* pending_path(bool usb) {
+    return usb ? "usb:/.rwftp.pending" : "sd:/.rwftp.pending";
+}
+
+bool remember_original(const char* record, const std::string& path, FtpStream& stream) {
+    const int fd = io->open(record, O_CREAT | O_EXCL | O_WRONLY, 0666);
+    if (fd < 0) {
+        const int error = io->last_error();
+        if (error == EEXIST) stream.recovery_failed = true;
+        return stream.storage_failure("create recovery record", error);
+    }
+    // Close a complete record before moving the only copy of the old file.
+    const auto line = path + "\n";
+    const int written = io->write(fd, line.data(), line.size());
+    const int error = written < 0 ? io->last_error() : EIO;
+    const int closed = io->close(fd);
+    if (written == static_cast<int>(line.size()) && closed == 0) return true;
+    const int failure = closed != 0 ? io->last_error() : error;
+    io->unlink(record);
+    return stream.storage_failure("write recovery record", failure);
+}
+
 struct Replacement {
     std::string folder;
     std::string backup;
@@ -168,6 +190,35 @@ bool recover_folder(const ftp::Options& options, const ftp::Request& request, co
 }
 
 }  // namespace
+
+bool FtpRecover(const ftp::Options& options, bool usb) {
+    const char* record = pending_path(usb);
+    const int fd = io->open(record, O_RDONLY);
+    if (fd < 0) return io->last_error() == ENOENT;
+    char line[482];
+    const int bytes = io->read(fd, line, sizeof(line));
+    if (io->close(fd) != 0 || bytes < 2 || bytes >= static_cast<int>(sizeof(line)) || line[bytes - 1] != '\n')
+        return false;
+    const std::string path(line, bytes - 1);
+    if (!ftp::recovery_target(options, usb, path)) return false;
+
+    const Path target(path);
+    const Replacement original(target.file);
+    Size size = 0;
+    const Kind current = inspect(target, size);
+    if (current == Kind::Missing) {
+        if (!original.restore(target.file)) return false;
+        io->changed(usb);
+    } else if (current != Kind::File) {
+        return false;
+    }
+    // A crash after publication can leave both files intact. Never select
+    // a winner or erase either one. Other folders can still be updated.
+    struct stat info = {};
+    const bool clear = io->stat(original.backup.c_str(), &info) != 0 && io->last_error() == ENOENT;
+    if (clear) io->rmdir(original.folder.c_str());
+    return io->unlink(record) == 0 && clear;
+}
 
 FtpListing::~FtpListing() {
     if (directory) io->closedir(directory);
@@ -423,6 +474,7 @@ bool FtpFile::finish(const ftp::Request& request, FtpStream& stream, bool ok) {
         return false;
     }
     const Replacement original(destination.file);
+    const char* record = pending_path(ftp::on_usb(request.text));
     if (ok && replace) {
         // An existing backup directory may contain a previous original.
         // Do not reuse it until recovery has been checked.
@@ -432,9 +484,13 @@ bool FtpFile::finish(const ftp::Request& request, FtpStream& stream, bool ok) {
             if (error == EEXIST) stream.recovery_failed = true;
             stream.storage_failure("backup folder", error);
         }
-        if (ok && io->rename(destination.file.c_str(), original.backup.c_str()) != 0) {
-            ok = stream.storage_failure("backup", io->last_error());
-            io->rmdir(original.folder.c_str());
+        if (ok) {
+            ok = remember_original(record, request.text, stream);
+            if (ok && io->rename(destination.file.c_str(), original.backup.c_str()) != 0) {
+                ok = stream.storage_failure("backup", io->last_error());
+                io->unlink(record);
+            }
+            if (!ok) io->rmdir(original.folder.c_str());
         }
     }
     if (ok) {
@@ -442,11 +498,13 @@ bool FtpFile::finish(const ftp::Request& request, FtpStream& stream, bool ok) {
             if (replace) {
                 if (io->unlink(original.backup.c_str()) != 0) stream.recovery_failed = true;
                 io->rmdir(original.folder.c_str());
+                if (io->unlink(record) != 0) stream.recovery_failed = true;
             }
             return true;
         }
         stream.storage_failure("rename", io->last_error());
-        if (replace && !original.restore(destination.file)) stream.recovery_failed = true;
+        if (replace && (!original.restore(destination.file) || io->unlink(record) != 0))
+            stream.recovery_failed = true;
     }
     io->unlink(temp.file.c_str());
     return false;
