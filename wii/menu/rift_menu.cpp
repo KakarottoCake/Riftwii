@@ -19296,7 +19296,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				 riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no)
 				say(tr("16:9 isn't available for this game yet."));
 			else if (ref.what == RowRef::What::GcWidescreen && riftwii::wii::TvShapeSwitchable() &&
-				 !riftwii::gc_widescreen_on(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
+				 riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()) ==
+					 riftwii::TvShape::FourThree)
 				say(tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."));
 			else if (ref.what == RowRef::What::GcWidescreen)
 				say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
