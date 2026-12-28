@@ -308,7 +308,11 @@ a 256-byte stack of its own (sized at every build by
 `tools/check_fault_stack.py`). It writes `/shared2/riftwii/crash.bin`. At its
 next start the menu turns that into `sd:/riftwii/gamecrash.txt`, deletes
 it, and offers to send a problem report. A game that freezes without an
-exception leaves nothing.
+exception leaves nothing, except in RiftPlay in a game on the
+`game_records_freezes` list: there the blob's tail, which other launches
+leave out, also hooks `OSGetTime`, and when RiftPlay has let no update
+through for 30 seconds the game thread's registers and stack go into the
+same record (`fault_on_clock`).
 
 **Virtual SD card** (`runtime/vsd/`, `runtime/rtvsd.c`, `wii/hooks/vsdhook.cpp`).
 When the code builds launched are inside `riftwii/sd.raw` (a FAT32 card

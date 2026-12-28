@@ -281,6 +281,19 @@ bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); 
 // updates, waiting for the graphics chip. Only SUPE01 was checked.
 bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
 
+// Mario & Sonic at the London 2012 Olympic Games resets its graphics chip
+// when a frame takes it 0.4 seconds, by a clock that runs fast in RiftPlay
+// (find_hung_chip_check). Only SIIE8P was checked, so a tester's log says
+// when the check wasn't found in another release.
+bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
+
+// The same game stands still for good on the ESRB page on a tester's Wii,
+// every time, and never on emulated consoles. In RiftPlay the crash recorder
+// saves where it stands (fault_hook.h). Only for a game under investigation:
+// the record is written past the game's own calls to IOS, whose answers in
+// that moment are lost, so a game that only pauses very long would not go on.
+bool game_records_freezes(const std::string& id) { return id_is(id, "SII"); }
+
 // Donkey Kong Country Returns reads only the channels with a controller. An
 // update began at player 2's, in the middle of a sweep, and moved to player
 // 1's on one console alone once a load made its steps longer than a

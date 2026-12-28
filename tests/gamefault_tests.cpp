@@ -100,6 +100,16 @@ int main() {
         EXPECT_TRUE(has(text, "R01 8055AA00"));
         EXPECT_TRUE(has(text, "Stack: 80010000 80020000\n"));
         EXPECT_TRUE(has(text, "Code at 801A2B2C: 60000000 60000001 60000002 60000003 [60000004] 60000005"));
+        // A game that stood still, from the freeze watch.
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_FREEZE);
+        put32(b, offsetof(rtfault_record, reserved) + 4 * 3, 1503);
+        put32(b, offsetof(rtfault_record, reserved) + 4 * RTFAULT_FREEZE_CHIP, 0x1E);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "The game stood still in RiftPlay: RMCE01 (disc 0, version 0), under RiftWii 2.4.3-beta\n"));
+        EXPECT_TRUE(has(text, "What: no shared update for 30 seconds after update 1503; the game thread is at 801A2B3C\n"));
+        EXPECT_TRUE(has(text, "RiftPlay: 00000000 00000000 00000000 000005DF 00000000"));
+        EXPECT_TRUE(has(text, "Graphics chip: 0000001E\n"));
+        EXPECT_TRUE(has(text, "Stack: 80010000 80020000\n"));
         // Not a record.
         b[0] = 0;
         EXPECT_FALSE(describe_game_fault(b.data(), b.size(), text, error));

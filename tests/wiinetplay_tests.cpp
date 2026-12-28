@@ -455,6 +455,24 @@ void test_find_draw_wait() {
     assert(riftwii::find_draw_wait(text, kClock) == 0u);
 }
 
+// London 2012's check for a hung graphics chip, as in its US release.
+void test_find_hung_chip_check() {
+    const uint32_t words[] = {0x48367F45u, 0x3CA00006u, 0x3BA00000u, 0x38C51A80u, 0x6C608000u, 0x6FA58000u, 0x7C662010u,
+                              0x7CA50110u, 0x7CA00110u, 0x7CA500D1u, 0x4082009Cu, 0x482E63C5u, 0x482E6201u, 0x482E63CDu};
+    std::vector<uint8_t> code(0x200, 0);
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_hung_chip_check(text) == 0u);
+    put_words(code.data() + 0x40, words);
+    assert(riftwii::find_hung_chip_check(text) == 0x80100068u);
+    /* The branch it becomes goes to the same place, always. */
+    assert(words[10] == 0x4082009Cu && riftwii::kChipNeverHung == (0x48000000u | (words[10] & 0xFFFCu)));
+    code[0x4F] = 0x81; /* another limit */
+    assert(riftwii::find_hung_chip_check(text) == 0u);
+    put_words(code.data() + 0x40, words);
+    put_words(code.data() + 0x100, words); /* twice: not the code this knows */
+    assert(riftwii::find_hung_chip_check(text) == 0u);
+}
+
 // Wii Party's operator new, as in its US release, and what it becomes.
 void test_find_operator_new() {
     const uint32_t words[] = {0x9421FFD0u, 0x7C0802A6u, 0x2C030000u, 0x90010034u, 0x93E1002Cu, 0x7C3F0B78u, 0x93C10028u,
@@ -3432,6 +3450,7 @@ int main() {
     test_find_force_load_loop();
     test_find_controller_start_wait();
     test_find_draw_wait();
+    test_find_hung_chip_check();
     test_find_operator_new();
     test_find_tune_gone();
     test_find_read_status();

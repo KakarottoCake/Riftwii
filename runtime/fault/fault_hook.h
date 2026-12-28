@@ -36,12 +36,21 @@
  * for any other command. The same answer as the resident runtime's
  * (rt_answer_bca), for launches that need nothing else of it: the
  * runtime takes some 100 KB of the game's memory, and Super Smash Bros.
- * Brawl, a few KB short in MEM1, froze loading every stage. */
+ * Brawl, a few KB short in MEM1, froze loading every stage.
+ *
+ * Freezes in RiftPlay. A game that stands still raises no exception, so
+ * nothing above sees it. In a game on the list (game_records_freezes) the
+ * blob also hooks OSGetTime, in front of RiftPlay's own hook: other threads
+ * and the sound's interrupts go on reading the clock, and once RiftPlay has
+ * let no update through for RT_FAULT_FREEZE_SECONDS a record of where the
+ * game thread stands is written as for a crash. RiftPlay itself gives up on
+ * a silent console after 15 seconds, so no such wait gets that far. This
+ * part is the blob's tail: other launches leave it out (rt.ld). */
 #ifndef RIFTWII_FAULT_HOOK_H
 #define RIFTWII_FAULT_HOOK_H
 
 #define RT_FAULT_MAGIC 0x52574642u          /* "RWFB" */
-#define RT_FAULT_VERSION 2u                 /* also in fault_entry.S's header */
+#define RT_FAULT_VERSION 3u                 /* also in fault_entry.S's header */
 #define RT_FAULT_CONTEXT_MAGIC 0x52574658u  /* "RWFX" */
 #define RT_FAULT_CONTEXT_BYTES 128u
 /* Linked -fstack-usage audit: 112 bytes of C frames + 16 bytes of
@@ -53,6 +62,13 @@
 #define RT_FAULT_BCA_BYTES 0x40u
 #define RT_FAULT_BCA_MARK 0x33u             /* the byte that is 1 */
 #define RT_FAULT_SINK_BYTES 96u             /* the BCA's 64 bytes, 32-aligned somewhere inside */
+#define RT_FAULT_FREEZE_SECONDS 30u
+/* The words of RiftPlay's state at ctx->watch (rt_wnet_state.gate_started
+ * and on; wiinethook.cpp checks them against the struct). */
+#define RT_FAULT_WATCH_STOPPED 1u
+#define RT_FAULT_WATCH_UPDATE 3u
+#define RT_FAULT_WATCH_THREAD 4u
+#define RT_FAULT_WATCH_RELEASED 12u         /* the time base when the last update was let through */
 
 /* rt_fault_context byte offsets fault_entry.S uses. */
 #define RT_FAULT_CTX_STACK_TOP 8
@@ -79,6 +95,15 @@ struct rt_fault_header {
     uint32_t sink;          /* RT_FAULT_SINK_BYTES for IOS's BCA answer */
 };
 
+/* The freeze watch's own header, at `size`, where the rest of the blob ends;
+ * the file ends with it. Offsets from here. */
+struct rt_fault_tail {
+    uint32_t hook;          /* OSGetTime's trampoline */
+    uint32_t context;       /* loader-filled: the context's address into r3, two instructions */
+    uint32_t replay;
+    uint32_t resume;
+};
+
 /* Inside the blob, 32-aligned; the loader fills the fields up to
  * `version`, the blob the rest. */
 struct rt_fault_context {
@@ -94,7 +119,8 @@ struct rt_fault_context {
     uint32_t bca_sink;          /* loader-filled: the sink, 32-aligned */
     uint32_t bca_answers;       /* BCA reads answered */
     uint32_t save[6];           /* fault_entry.S: LR, r1, r3-r6 (at RT_FAULT_CTX_SAVE) */
-    uint32_t spare2[10];
+    uint32_t watch;             /* RiftPlay's state for the freeze watch, 0: none */
+    uint32_t spare2[9];
 };
 
 struct rt_fault_state {
