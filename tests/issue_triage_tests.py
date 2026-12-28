@@ -220,6 +220,18 @@ class EventTests(unittest.TestCase):
             issue_triage.handle_event("issues", {"action": "opened", "issue": github.current}, github)
         self.assertEqual(github.calls, [("add", 7, ["bug", "needs report"]), ("remove", 7, "needs report")])
 
+    def test_a_comment_that_arrived_without_an_answer_keeps_the_label(self):
+        github = FakeGitHub(make_issue("Blue screen"))
+
+        def comment(number, text):
+            github.current = dict(github.current, comments=1)
+            raise OSError("the answer was lost")
+
+        github.comment = comment
+        with self.assertRaises(OSError):
+            issue_triage.handle_event("issues", {"action": "opened", "issue": github.current}, github)
+        self.assertEqual(github.calls, [("add", 7, ["bug", "needs report"])])
+
     def test_a_report_added_right_after_opening_counts(self):
         event = {"action": "opened", "issue": make_issue("Blue screen")}
         current = make_issue("Blue screen", "https://dpaste.com/2QPUR42TY")

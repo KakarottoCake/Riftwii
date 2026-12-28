@@ -297,8 +297,11 @@ def handle_event(event_name, event, github):
             try:
                 github.comment(number, REPORT_REQUEST)
             except Exception:
-                # Nobody was asked. A repeated run then asks again.
-                github.remove_label(number, NEEDS_REPORT)
+                # The comment may be there even so, when only GitHub's answer
+                # was lost: the label stays then. Otherwise nobody was asked,
+                # and a repeated run asks again.
+                if not github.issue(number).get("comments"):
+                    github.remove_label(number, NEEDS_REPORT)
                 raise
         return f"#{number}: added {labels or 'no labels'}" + (", asked for a problem report" if ask else "")
 
