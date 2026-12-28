@@ -1319,7 +1319,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
     }
     {
         const int32_t result = wnet_input_to_kpads(&st->cur_slot.seats[chan], &st->prev_seats[chan], status,
-                                                   c->kpad_status_bytes, count, out_err);
+                                                   c->kpad_status_bytes, count, st->cur_frame, out_err);
         int32_t reading;
         for (reading = 0; st->motion != 0 && reading < result; ++reading) {
             wnet_motion_to_kpad(&wnet_motion_row(&st->sync, st->cur_frame)[chan],

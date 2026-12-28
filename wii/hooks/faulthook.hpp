@@ -47,6 +47,8 @@ struct FaultHook {
     std::uint32_t veneer = 0;  // 0: the blob is in MEM1
     std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
     bool watches_freezes = false;     // the blob's freeze watch is in place (install_freeze_watch hooks it)
+    std::uint32_t panic_halt = 0;     // with it: the call find_panic_halt found (0: none) and its word
+    std::uint32_t panic_call = 0;
 };
 
 // Before the <memory> patches; `arena1_hi` and `arena2_lo` are the arena

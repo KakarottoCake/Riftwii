@@ -186,6 +186,12 @@ static __attribute__((noinline)) void wnet_copy_seat(struct wnet_seat_input* to,
     *to = *from;
 }
 
+static __attribute__((noinline)) size_t wnet_copy_fields(void* to, const void* from, uint32_t bytes) {
+    uint32_t i;
+    for (i = 0u; i < bytes; ++i) ((uint8_t*)to)[i] = ((const uint8_t*)from)[i];
+    return bytes;
+}
+
 static __attribute__((noinline)) int wnet_motion_equal(const struct wnet_motion* a, const struct wnet_motion* b) {
     uint32_t i;
     if (a->mode != b->mode) return 0;
@@ -591,13 +597,14 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
 }
 
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
-                            uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err) {
+                            uint32_t kpad_status_bytes, uint32_t count, uint32_t frame, int32_t* out_err) {
     struct wnet_seat_input reading, before;
-    int8_t* const acc = (int8_t*)&reading + offsetof(struct wnet_seat_input, acc_x);
     const int connected = prev->dev_type != WNET_DEV_NONE && prev->wpad_err == 0;
-    uint32_t at, i;
+    const int same = connected && prev->dev_type == cur->dev_type;
+    const uint32_t most = same && frame % 3u == 0u ? WNET_KPAD_MOST : WNET_KPAD_READINGS;
+    uint32_t at;
     int32_t result = 0;
-    if (count > WNET_KPAD_READINGS) count = WNET_KPAD_READINGS;
+    if (count > most) count = most;
     if (cur->dev_type == WNET_DEV_NONE || cur->wpad_err != 0) count = 1u;
     wnet_copy_seat(&before, prev);
     /* The SDK works the buttons out once a call and copies them into every
@@ -605,9 +612,13 @@ int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet
      * baseball goes through the readings and ends on the second newest: with
      * the press in the newest alone, A did nothing on its "VS." screen. */
     for (at = count; at-- > 0u;) {
-        wnet_copy_seat(&reading, cur);
-        for (i = 0u; cur->moving && at != 0u && i < WNET_READING_ACC; ++i)
-            acc[i] = cur->older[(at - 1u) * WNET_READING_ACC + i];
+        /* The fourth is the update before's newest reading once more, so the
+         * three shared ones and their speed stay as they are without it. */
+        wnet_copy_seat(&reading, at == WNET_KPAD_READINGS ? prev : cur);
+        reading.hold = cur->hold;
+        reading.cl_hold = cur->cl_hold;
+        if (cur->moving && at - 1u < WNET_KPAD_READINGS - 1u)
+            (void)wnet_copy_fields(&reading.acc_x, cur->older + (at - 1u) * WNET_READING_ACC, WNET_READING_ACC);
         result = wnet_input_to_kpad(&reading, &before, statuses + at * kpad_status_bytes, kpad_status_bytes, out_err);
         /* The next reading's speed is from this one, its buttons from the update before. */
         wnet_copy_seat(&before, &reading);
@@ -856,12 +867,6 @@ static uint32_t wnet_acc_bytes(uint8_t mask, uint32_t used) {
 static uint32_t wnet_ext_bytes(uint8_t dev_type) {
     if (dev_type == WNET_DEV_FREESTYLE) return 2u;
     return dev_type == WNET_DEV_CLASSIC ? 8u : 0u;
-}
-
-static __attribute__((noinline)) size_t wnet_copy_fields(void* to, const void* from, uint32_t bytes) {
-    uint32_t i;
-    for (i = 0u; i < bytes; ++i) ((uint8_t*)to)[i] = ((const uint8_t*)from)[i];
-    return bytes;
 }
 
 static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mask, const struct wnet_seat_input* c,

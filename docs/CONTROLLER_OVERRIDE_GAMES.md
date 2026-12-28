@@ -19,7 +19,7 @@ To add a game or correct one, open a **Controller override: a game report** on t
 | --- | --- | --- | --- | --- | --- |
 | Batman: The Brave and the Bold – The Videogame | S3BEWR | Wii Remote + Nunchuk | Works | X (shake) gives the heavy attack | Dolphin |
 | Bully: Scholarship Edition | RB7E54 | Wii Remote + Nunchuk | Works | The stick walks, the D-pad turns the camera, X fights. The class minigames (shake and gesture ones) aren't checked yet | Dolphin |
-| Donkey Kong: Barrel Blast | RDKE01 | Wii Remote + Nunchuk | Works, some moves need a pack | Menus work. Racing wants the Wii Remote and the Nunchuk shaken in turn, which the shake button can't do. It shows "P1's batteries are running low" before every race | Dolphin |
+| Donkey Kong: Barrel Blast | RDKE01 | Wii Remote + Nunchuk | Works, some moves need a pack | Menus work. Racing wants the Wii Remote and the Nunchuk shaken in turn, which the shake button can't do (a layout with `shake remote` and `shake nunchuk` on two buttons might, not tried yet). It shows "P1's batteries are running low" before every race | Dolphin |
 | Donkey Kong Country Returns | SF8E01 | Wii Remote + Nunchuk | Works | X at "shake to start", X while running rolls, X while standing pounds | Dolphin |
 | Elebits | RELEA4 | Wii Remote + Nunchuk | Works | The C-stick turns the view and B fires the capture beam. Holding the view level is hard with a stick | Dolphin |
 | Excite Truck | REXE01 | Sideways Wii Remote | Works | The C-stick steers. Holding L + R + Z + Start in the middle of a race used to freeze the game on a console. It opens the HOME Menu now, but that has only been checked in emulators so far | Console |
@@ -41,9 +41,9 @@ To add a game or correct one, open a **Controller override: a game report** on t
 | Sonic and the Secret Rings | RSRE8P | Sideways Wii Remote | Works | The C-stick tilt steers Sonic | Dolphin |
 | Super Mario Galaxy 2 | SB4E01 | Wii Remote + Nunchuk | Works | X spins, the C-stick moves the Star Pointer | Console |
 | Super Monkey Ball: Banana Blitz | RSME8P | Sideways Wii Remote | Doesn't work yet | No button works on the title screen | Dolphin |
-| Super Paper Mario | R8PE01 | Sideways Wii Remote | Works | Mario walks on the D-pad or the stick. Tap L for Tippi's pointer, tap again to put it away. The file-select hand doesn't move on the D-pad; A picks File 1 | Dolphin |
+| Super Paper Mario | R8PE01 | Sideways Wii Remote | Works | Mario walks on the D-pad or the stick. Tap L for Tippi's pointer, tap again to put it away. The D-pad and the stick also move the hand in the file select, the name entry, the Yes/No boxes and the pause menu | Dolphin; the menus in Gecko |
 | Tetris Party Deluxe | STEETR | Classic Controller | Works | | Dolphin |
-| The Legend of Zelda: Twilight Princess | RZDE01 | Wii Remote + Nunchuk | Works | X (shake) swings the sword. Only a short run so far | Dolphin |
+| The Legend of Zelda: Twilight Princess | RZDE01 | Wii Remote + Nunchuk | Works | X (shake) swings the sword. The spin attack is a shake of the Nunchuk alone, which takes a layout with `shake nunchuk burst 20` on a button (an example is in [The shake](CONTROLLER_OVERRIDE.md#the-shake)). Only short runs so far | Dolphin, Gecko |
 | Trauma Center: Second Opinion | RKDEEB | Wii Remote + Nunchuk | Works | The pointer stays where the C-stick leaves it. Tools are picked with the control stick (right for stitches), then A held and the C-stick sews | Dolphin |
 | Wario Land: Shake It! | RWLE01 | Sideways Wii Remote | Works | R (shake) does the earthquake punch | Dolphin |
 | WarioWare: Smooth Moves | RODE01 | Pointing Wii Remote | Doesn't work yet | The pointer reaches START on the title, but A doesn't start the game | Dolphin |
