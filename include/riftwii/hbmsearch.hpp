@@ -138,6 +138,15 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
 // for gone. 0 when not exactly one.
 std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table);
 
+// The 2006 WPAD's WPADGetInfoAsync (find_wpad_get_info) in a game with a
+// newer KPAD, whose age says nothing about WPAD's: the file select of Super
+// Paper Mario's first pressing (Rev 0) asks for the battery (0x802ce4c4) and
+// takes no button until the callback comes; Rev 1 and 2 have a later WPAD.
+// The WPAD is the 2006 one when its connect callbacks are
+// (find_wpad_connect_2006). 0 when it isn't, or when a blocking WPADGetInfo
+// calls it.
+std::uint32_t find_wpad_get_info_2006(const std::vector<CodeRange>& text);
+
 // Where the 2006 WPAD (Excite Truck, Marvel Ultimate Alliance: both its
 // Oct 3 2006 build) keeps each channel's connect callback, which those games
 // wait on before they use a Wii Remote (KPAD has none of its own there):

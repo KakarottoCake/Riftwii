@@ -694,6 +694,37 @@ void TestWpadGetInfoAsyncLater() {
     }
 }
 
+// The 2006 WPAD's WPADGetInfoAsync in a game with a newer KPAD (Super Paper
+// Mario): found with that WPAD's connect callbacks only, and never when a
+// blocking WPADGetInfo waits on it.
+void TestWpadGetInfo2006() {
+    Section t{0x80040000, {}};
+    put_connect_setter(t, 2020);
+    const std::uint32_t info = t.here();
+    put_get_info(t, true);
+    EXPECT_EQ(riftwii::find_wpad_get_info_2006({t.range()}), info);
+    {
+        Section other{0x80040000, {}};  // not the 2006 WPAD's callback slot
+        put_connect_setter(other, 2024);
+        put_get_info(other, true);
+        EXPECT_EQ(riftwii::find_wpad_get_info_2006({other.range()}), 0u);
+    }
+    {
+        Section none{0x80040000, {}};
+        put_connect_setter(none, 2020);
+        EXPECT_EQ(riftwii::find_wpad_get_info_2006({none.range()}), 0u);
+    }
+    {
+        Section caller{0x80050000, {}};
+        caller.put(stwu_r1(0x20));
+        caller.put(bl(caller.here(), info));
+        caller.put(d_form(11, 0, 3, -2));  // cmpwi r3,-2
+        caller.put(addi(1, 1, 0x20));
+        caller.put(kBlr);
+        EXPECT_EQ(riftwii::find_wpad_get_info_2006({t.range(), caller.range()}), 0u);
+    }
+}
+
 // The later WPAD's WPADGetInfoAsync through its blocking caller: the table's
 // address made, then `bl X; cmpwi r3,-2` (find_wpad_get_info_later).
 void TestWpadGetInfoLater() {
@@ -2498,6 +2529,7 @@ int main() {
     TestWpadGetInfoLater();
     TestWpadGetInfoBlocking();
     TestWpadGetInfoAsyncLater();
+    TestWpadGetInfo2006();
     TestKpadRead();
     TestWpadProbe();
     TestWpadGetInfo();

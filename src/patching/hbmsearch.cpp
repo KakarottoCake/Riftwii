@@ -542,6 +542,26 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
     return matches == 1 ? found : 0;
 }
 
+namespace {
+
+// A blocking WPADGetInfo waits on `async` (`bl async; cmpwi r3,-2`): an
+// answer's callback would then have to wake a caller already asleep, and
+// such a game takes busy instead (find_wpad_get_info_later).
+bool has_blocking_caller(const std::vector<CodeRange>& text, std::uint32_t async) {
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t k = 0; k + 1 < words; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            if (!is_call(insn) || be32(r.bytes + 4 * (k + 1)) != kCmpwiR3Busy) continue;
+            if (branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k)) == async) return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
 std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table) {
     constexpr std::size_t kMaxWords = 160;
     if (block_table == 0) return 0;
@@ -574,20 +594,13 @@ std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text,
         if (here != found) ++matches;
         found = here;
     });
-    if (matches != 1) return 0;
-    // No blocking WPADGetInfo waits on it (`bl found; cmpwi r3,-2`): an
-    // answer's callback would then have to wake a caller already asleep,
-    // and such a game takes busy instead (find_wpad_get_info_later).
-    for (const CodeRange& r : text) {
-        if (r.bytes == nullptr) continue;
-        const std::size_t words = r.size / 4;
-        for (std::size_t k = 0; k + 1 < words; ++k) {
-            const std::uint32_t insn = be32(r.bytes + 4 * k);
-            if (!is_call(insn) || be32(r.bytes + 4 * (k + 1)) != kCmpwiR3Busy) continue;
-            if (branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k)) == found) return 0;
-        }
-    }
-    return found;
+    return matches == 1 && !has_blocking_caller(text, found) ? found : 0;
+}
+
+std::uint32_t find_wpad_get_info_2006(const std::vector<CodeRange>& text) {
+    if (find_wpad_connect_2006(text).table == 0) return 0;
+    const std::uint32_t found = find_wpad_get_info(text);
+    return found != 0 && !has_blocking_caller(text, found) ? found : 0;
 }
 
 WpadConnect2006 find_wpad_connect_later(const std::vector<CodeRange>& text) {

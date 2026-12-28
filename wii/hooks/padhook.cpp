@@ -1141,6 +1141,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     // in a 2006 KPAD game.
     if (out.standin && !old_kpad && out.wpad_info == 0) {
         out.wpad_info = find_wpad_get_info_async_later(text, later_table);
+        // The 2006 WPAD under a newer KPAD (Super Paper Mario Rev 0, whose
+        // file select waits on the answer).
+        if (out.wpad_info == 0) out.wpad_info = find_wpad_get_info_2006(text);
         if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_ANSWER;
     }
     if (out.standin) {
