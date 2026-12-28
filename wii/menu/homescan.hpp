@@ -44,7 +44,11 @@ enum class DriveLook {
     OpenUsb,
 };
 
+// A transfer changed files on drives Home has already opened.
+enum class FileRefresh { None, Card, CardAndUsb };
+
 struct DriveScanRequest {
+    FileRefresh refresh = FileRefresh::None;
     DriveLook look = DriveLook::Everything;
     // What the parts hand back as their catalogs (not for Everything).
     ImageCatalog saved_sd, saved_usb;
@@ -68,6 +72,7 @@ struct DriveScanRequest {
 };
 
 struct DriveScanPart {
+    bool keep_usb_catalog = false;  // Only files on the card changed.
     DriveLook look = DriveLook::Everything;
     bool ok = false;       // the drive was read
     // The channels, WADs and emulator games are in this part: false when

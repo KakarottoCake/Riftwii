@@ -59,6 +59,94 @@ static void check_log_sharing(Options options, Session client) {
     CHECK(run("LIST " + folder).text == "550 Path unavailable");
 }
 
+static void check_home_refresh() {
+    HomeRefresh refresh;
+    const std::uint32_t start = 0xfffffff0;
+    CHECK(refresh.take(0, false, false) == Refresh::None);
+    refresh.mark(false, start);
+    CHECK(refresh.take(start + 10000, true, false) == Refresh::None);
+    CHECK(refresh.take(start + 12000, false, false) == Refresh::None);
+    CHECK(refresh.take(start + 12100, true, false) == Refresh::None);
+    CHECK(refresh.take(start + 15100, false, false) == Refresh::Card);
+    CHECK(refresh.take(start + 25100, false, false) == Refresh::None);
+
+    // A later SD write must not hide pending changes to a USB file.
+    refresh.mark(true, 30000);
+    refresh.mark(false, 31000);
+    CHECK(refresh.take(33999, false, false) == Refresh::None);
+    CHECK(refresh.take(34000, false, false) == Refresh::Mounted);
+    refresh.mark(false, 35000);
+    CHECK(refresh.take(38000, false, true) == Refresh::Card);
+
+    // Two manual requests during overlapping uploads. One transfer
+    // finishing cannot unblock the scan while the other is still open.
+    CHECK(refresh.defer(Refresh::Rescan, 40000, true));
+    CHECK(refresh.defer(Refresh::Rescan, 74000, true));
+    refresh.mark(true, 80000);
+    CHECK(refresh.take(95000, true, true) == Refresh::None);
+    refresh.mark(true, 100000);
+    refresh.usb_closed(100000);
+    CHECK(refresh.take(102999, false, false) == Refresh::None);
+    // Readback within the quiet period, then an idle control connection.
+    CHECK(refresh.take(110000, true, true) == Refresh::None);
+    refresh.usb_closed(112000);
+    CHECK(refresh.take(114999, true, false) == Refresh::None);
+    CHECK(refresh.take(115000, true, false) == Refresh::Rescan);
+    CHECK(refresh.take(120000, false, false) == Refresh::None);
+
+    // A request in a gap between USB files still waits across clock wrap.
+    refresh.usb_closed(start);
+    CHECK(refresh.defer(Refresh::Rescan, start + 2000, false));
+    CHECK(refresh.defer(Refresh::Mounted, start + 2100, true));
+    CHECK(refresh.take(start + 3000, false, false) == Refresh::Rescan);
+    CHECK(!refresh.defer(Refresh::Rescan, 5000, false));
+    // The scan worker encounters a new upload after the initial check.
+    CHECK(refresh.defer(Refresh::Rescan, 5500, true));
+    refresh.usb_closed(6000);
+    CHECK(refresh.take(9000, false, false) == Refresh::Rescan);
+    CHECK(refresh.take(9001, false, false) == Refresh::None);
+    CHECK(refresh.defer(Refresh::Mounted, 10000, true));
+    refresh.usb_closed(10000);
+    CHECK(refresh.take(13000, false, false) == Refresh::Mounted);
+}
+
+static void check_readback_rescan() {
+    // Reproduce the Wii run in which PASV took 3012 ms to connect.
+    // Both Settings presses must lead to just one scan after readback.
+    HomeRefresh refresh;
+    const std::uint32_t end = 0xfffffff0u;
+    CHECK(refresh.defer(Refresh::Rescan, end - 76000, true));
+    CHECK(refresh.defer(Refresh::Rescan, end - 52000, true));
+    refresh.mark(true, end);
+    refresh.usb_closed(end);
+    CHECK(refresh.take(end + 450, true, false, true) == Refresh::None);
+    CHECK(refresh.take(end + 3000, true, false, true) == Refresh::None);
+    CHECK(refresh.defer(Refresh::Rescan, end + 3200, false, true));
+    CHECK(refresh.take(end + 3462, true, false, true) == Refresh::None);
+    // The handle takes over before the reservation is released.
+    CHECK(refresh.take(end + 3463, true, true, true) == Refresh::None);
+    CHECK(refresh.take(end + 47000, true, true, false) == Refresh::None);
+    refresh.usb_closed(end + 51000);
+    CHECK(refresh.take(end + 52000, true, true, false) == Refresh::None);
+    refresh.mark(true, end + 86000);
+    refresh.usb_closed(end + 86000);
+    CHECK(refresh.take(end + 88999, false, false) == Refresh::None);
+    CHECK(refresh.take(end + 89000, true, false) == Refresh::Rescan);
+    CHECK(refresh.take(end + 96000, false, false) == Refresh::None);
+
+    // A reserved but unused port can expire or be cancelled without
+    // touching USB. The signed-in client can stay on Home indefinitely.
+    CHECK(refresh.defer(Refresh::Rescan, 100000, true));
+    refresh.usb_closed(101000);
+    CHECK(refresh.take(115999, true, false, true) == Refresh::None);
+    CHECK(refresh.take(116000, true, false, false) == Refresh::Rescan);
+    CHECK(refresh.take(116001, true, false, false) == Refresh::None);
+    // A reservation by itself must not trigger a rescan or block the SD list.
+    CHECK(!refresh.defer(Refresh::Rescan, 120000, false, true));
+    refresh.mark(false, 120000);
+    CHECK(refresh.take(123000, false, false, true) == Refresh::Card);
+}
+
 static void check_receive_recovery() {
     // A delayed SYN can still be rescued before a command. In the Wii
     // trace, MLSD got 150 but IOS had not returned the socket two seconds
@@ -222,6 +310,8 @@ int main() {
     check_usb_writes();
     check_upload_integrity();
     check_receive_recovery();
+    check_home_refresh();
+    check_readback_rescan();
     Options options = load({});
     CHECK(options.port == 21 && options.sd && options.usb);
     CHECK(load({{"ftp_port", "2121"}}).port == 2121);

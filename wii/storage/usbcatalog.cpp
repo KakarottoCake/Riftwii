@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "usbcatalog.hpp"
+#include "ftpserver.hpp"
 
 #include <fat.h>
 #include <gccore.h>
@@ -259,14 +260,18 @@ bool picked_read_once(sec_t sector, sec_t count, void* out) {
     return true;
 }
 bool picked_write(sec_t sector, sec_t count, const void* in) {
+    // Reads and writes share the same aligned bounce buffer and device.
+    UsbLocked locked;
     if (!g_picked.open || g_picked.sector_bytes == 0) return false;
     const auto* src = static_cast<const std::uint8_t*>(in);
     const u32 per = kPickedBounce / g_picked.sector_bytes;
     while (count > 0) {
         const u32 n = std::min<u32>(count, per);
         std::memcpy(g_picked.bounce, src, n * g_picked.sector_bytes);
-        if (USBStorage_Write(&g_picked.handle, g_picked.lun, sector, static_cast<u16>(n), g_picked.bounce) < 0)
+        if (USBStorage_Write(&g_picked.handle, g_picked.lun, sector, static_cast<u16>(n), g_picked.bounce) < 0) {
+            FtpUsbChanged();
             return false;
+        }
         src += n * g_picked.sector_bytes;
         sector += n;
         count -= n;
@@ -290,6 +295,7 @@ bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
     const bool picked = g_picked.open;
     const auto read = picked ? picked_read_once : __io_usbstorage.readSectors;
     if (read(sector, count, out)) return true;
+    FtpUsbChanged();
     const bool back = picked ? reopen_picked() : __io_usbstorage.isInserted();
     logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
          back ? "was opened again (a USB device change, such as a network adapter starting?)" : "is gone");
@@ -300,6 +306,26 @@ const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | 
 
 // libfat's usb: goes through the same retry.
 DISC_INTERFACE g_usb_io;
+
+// The fallback driver also shares its device with the raw reader.
+// Never retry a write after a device change.
+bool storage_write(sec_t sector, sec_t count, const void* in) {
+    UsbLocked locked;
+    if (__io_usbstorage.writeSectors(sector, count, in)) return true;
+    FtpUsbChanged();
+    return false;
+}
+
+bool mount_menu_usb() {
+    const bool mounted = fatMountSimple("usb", &g_usb_io);
+    FtpUsbMounted(mounted);
+    return mounted;
+}
+
+void unmount_menu_usb() {
+    FtpUsbMounted(false);
+    fatUnmount("usb:");
+}
 
 bool usb_read(std::uint64_t sector, std::uint32_t count, std::uint8_t* out) {
     return sector <= 0xFFFFFFFFull && usb_read_sectors(static_cast<sec_t>(sector), count, out);
@@ -649,6 +675,8 @@ bool (*g_usb_search_stop)() = nullptr;  // SetUsbSearchStop
 bool g_usb_search_stopped = false;
 
 bool ensure_usb(std::string& error) {
+    // Failure paths below unmount while recursively holding the drive lock.
+    PauseFtpUsb pause;
     UsbLocked scan_locked;
     g_usb_search_stopped = false;
     if (g_raw_mounted && (!g_usb_volumes.empty() || g_usb_raw_disc || !g_usb_wbfs.empty())) {
@@ -814,7 +842,8 @@ bool ensure_usb(std::string& error) {
         logf("USB: mounting\n");
         g_usb_io = g_picked.open ? kPickedIo : __io_usbstorage;
         g_usb_io.readSectors = usb_read_sectors;
-        g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        if (!g_picked.open && g_usb_io.writeSectors) g_usb_io.writeSectors = storage_write;
+        g_libfat_mounted = mount_menu_usb();
         if (!g_libfat_mounted) logf("USB: libfat cannot mount it (not FAT32); reading it raw\n");
     }
     logf("USB: %u-byte sectors\n", static_cast<unsigned>(__io_usbstorage_sector_size));
@@ -1958,6 +1987,7 @@ bool check_image_game(ImageGame& game, std::string& error) {
 }
 
 bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool* no_fat32) {
+    PauseFtpUsb pause;
     UsbLocked locked;
     if (no_fat32) *no_fat32 = false;
     if (!game.checked || game.format == UsbImageFormat::Rvz) {
@@ -2013,10 +2043,10 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool*
         }
         cache_lba = volume->lba;
         legacy = g_libfat_mounted;
-        if (legacy) fatUnmount("usb:");
+        if (legacy) unmount_menu_usb();
         g_libfat_mounted = false;
         if (!fatMount("rwlayout", &g_usb_io, static_cast<sec_t>(cache_lba), 8, 64)) {
-            if (legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+            if (legacy) g_libfat_mounted = mount_menu_usb();
             error = "the channel's header folder could not be mounted";
             return false;
         }
@@ -2028,7 +2058,7 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool*
     const bool written = WriteWholeFile(path, sector.data(), sector.size());
     if (usb) {
         fatUnmount("rwlayout:");
-        if (legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        if (legacy) g_libfat_mounted = mount_menu_usb();
     }
     if (!written) {
         error = "the channel's replacement disc header could not be written";
@@ -2296,6 +2326,7 @@ bool refresh_usb_file_views(std::string& error) {
 
 bool delete_usb_image_files(const std::vector<std::string>& paths, const std::string& empty_folder,
                             std::string& error, std::vector<std::string>* remaining) {
+    PauseFtpUsb pause;
     UsbLocked locked;
     if (paths.empty()) return false;
     const ImageVolume* volume = find_image_volume(g_usb_volumes, paths.front());
@@ -2312,7 +2343,7 @@ bool delete_usb_image_files(const std::vector<std::string>& paths, const std::st
         if (usb_path_device(path) != device) return false;
     // Flush libfat's old directory cache before a second mount changes it.
     const bool remount_legacy = g_libfat_mounted;
-    if (remount_legacy) fatUnmount("usb:");
+    if (remount_legacy) unmount_menu_usb();
     g_libfat_mounted = false;
     const bool mounted = fatMount("rwdelete", &g_usb_io, static_cast<sec_t>(lba), 8, 64);
     bool ok = mounted;
@@ -2328,13 +2359,14 @@ bool delete_usb_image_files(const std::vector<std::string>& paths, const std::st
         if (ok && !empty_folder.empty()) rmdir(("rwdelete:" + image_volume_path(empty_folder)).c_str());
         fatUnmount("rwdelete:");
     } else error = "The game's FAT32 partition could not be opened for writing.";
-    if (remount_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (remount_legacy) g_libfat_mounted = mount_menu_usb();
     if (!refresh_usb_file_views(error)) return false;
     return ok;
 }
 
 bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error,
                       bool* written) {
+    PauseFtpUsb pause;
     UsbLocked locked;
     if (written) *written = false;
     const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
@@ -2353,7 +2385,7 @@ bool replace_usb_file(const std::string& path, const void* data, std::size_t siz
     // usb:/ may name a different partition in libfat than in our readers.
     // Mount the exact one, with the old writer flushed and out of the way.
     const bool remount_legacy = g_libfat_mounted;
-    if (remount_legacy) fatUnmount("usb:");
+    if (remount_legacy) unmount_menu_usb();
     g_libfat_mounted = false;
     const bool mounted = fatMount("rwcheat", &g_usb_io, static_cast<sec_t>(lba), 8, 64);
     bool saved = false;
@@ -2362,7 +2394,7 @@ bool replace_usb_file(const std::string& path, const void* data, std::size_t siz
         saved = ReplaceWholeFile(writable, data, size);
         fatUnmount("rwcheat:");
     }
-    if (remount_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (remount_legacy) g_libfat_mounted = mount_menu_usb();
     if (written) *written = saved;
     // Renaming changes clusters and directory entries. Refresh even after
     // failure: a failed final rename may have restored the backup.
@@ -2424,6 +2456,7 @@ bool usb_d2x_nand_partition(const std::string& usb_folder, std::int32_t& index, 
 }
 
 bool mount_usb_nand_folder(const std::string& usb_folder, std::string& writable, std::string& why) {
+    PauseFtpUsb pause;
     UsbLocked locked;
     if (g_nand_folder_mounted) {
         why = "the emulated NAND's partition is already mounted";
@@ -2432,10 +2465,10 @@ bool mount_usb_nand_folder(const std::string& usb_folder, std::string& writable,
     std::uint64_t lba = 0;
     if (!usb_fat32_volume(usb_folder, lba, why)) return false;
     g_nand_folder_legacy = g_libfat_mounted;
-    if (g_nand_folder_legacy) fatUnmount("usb:");
+    if (g_nand_folder_legacy) unmount_menu_usb();
     g_libfat_mounted = false;
     if (!fatMount("rwnand", &g_usb_io, static_cast<sec_t>(lba), 8, 64)) {
-        if (g_nand_folder_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        if (g_nand_folder_legacy) g_libfat_mounted = mount_menu_usb();
         why = "the emulated NAND's FAT32 partition could not be opened for writing";
         return false;
     }
@@ -2449,7 +2482,7 @@ void unmount_usb_nand_folder() {
     if (!g_nand_folder_mounted) return;
     fatUnmount("rwnand:");
     g_nand_folder_mounted = false;
-    if (g_nand_folder_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (g_nand_folder_legacy) g_libfat_mounted = mount_menu_usb();
 }
 
 namespace {
@@ -2457,16 +2490,17 @@ bool g_libfat_with_d2x = false;
 }  // namespace
 
 bool usb_libfat_hand_to_d2x() {
+    PauseFtpUsb pause;
     UsbLocked locked;
     g_libfat_with_d2x = g_libfat_mounted;
-    if (g_libfat_mounted) fatUnmount("usb:");
+    if (g_libfat_mounted) unmount_menu_usb();
     g_libfat_mounted = false;
     return g_libfat_with_d2x;
 }
 
 void usb_libfat_back_from_d2x() {
     UsbLocked locked;
-    if (g_libfat_with_d2x && !g_libfat_mounted) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (g_libfat_with_d2x && !g_libfat_mounted) g_libfat_mounted = mount_menu_usb();
     g_libfat_with_d2x = false;
 }
 
@@ -3257,10 +3291,28 @@ bool mount_usb_files(std::string& error) {
 void SetUsbSearchStop(bool (*stop)()) { g_usb_search_stop = stop; }
 bool usb_search_stopped() { return g_usb_search_stopped; }
 
-bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), bool keep_open) {
-    out = ImageCatalog{};
-    out.device = ImageDevice::Usb;
-    if (!keep_open || Settings().usb_games == "off") {
+// FTP has already closed its files. Discard cached directory sectors
+// without repeating device enumeration or disturbing the live USB driver.
+static bool refresh_mounted_games(std::string& error) {
+    UsbLocked locked;
+    if (!g_raw_mounted || !g_libfat_mounted) {
+        error = "The USB drive is no longer mounted.";
+        return false;
+    }
+    return refresh_usb_file_views(error);
+}
+
+static bool prepare_usb_scan(std::string& error, UsbScanMode mode, bool* keep_catalog) {
+    // Home can postpone the mount change if FTP took a file between the
+    // button press and this point. Release the gate before listing games.
+    const auto scan = mode == UsbScanMode::Detect ? ftp::Refresh::Rescan : ftp::Refresh::Mounted;
+    PauseFtpUsb pause(keep_catalog ? scan : ftp::Refresh::None);
+    if (keep_catalog && !pause.paused) {
+        *keep_catalog = true;
+        logf("Home: FTP is using USB. Keeping the USB list and retrying the scan later.\n");
+        return true;
+    }
+    if (mode == UsbScanMode::Detect || Settings().usb_games == "off") {
         // A rescan must retry partitions that failed earlier, including after
         // the player repairs the drive on a computer and plugs it back in.
         unmount_usb_games();
@@ -3287,7 +3339,17 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
         error.clear();
         return true;
     }
-    const bool mounted = ensure_usb(error);
+    return mode == UsbScanMode::RefreshMounted ? refresh_mounted_games(error) : ensure_usb(error);
+}
+
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), UsbScanMode mode,
+                    bool* keep_catalog) {
+    const bool keep_open = mode != UsbScanMode::Detect;
+    out = ImageCatalog{};
+    out.device = ImageDevice::Usb;
+    if (keep_catalog) *keep_catalog = false;
+    const bool mounted = prepare_usb_scan(error, mode, keep_catalog);
+    if ((keep_catalog && *keep_catalog) || Settings().usb_games == "off") return mounted;
     // Kept even when nothing mounted: then every partition failed, and
     // Home and USB scan details still name them.
     out.partition_failures = g_usb_partition_failures;
@@ -3490,8 +3552,9 @@ bool scan_sd_games(ImageCatalog& out, std::string& error, bool (*stop)()) {
     error.clear(); return true;
 }
 void unmount_usb_games() {
+    PauseFtpUsb pause;
     UsbLocked locked;
-    if (g_libfat_mounted) fatUnmount("usb:");
+    if (g_libfat_mounted) unmount_menu_usb();
     g_libfat_mounted = false;
     g_raw_mounted = false;
     ++g_usb_mount_generation;
