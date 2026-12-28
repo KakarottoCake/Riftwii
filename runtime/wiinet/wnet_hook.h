@@ -554,6 +554,7 @@ static inline void wnet_rest_pose(struct wnet_seat_input* out, const struct wnet
     for (uint32_t index = 0; index < sizeof(*out); ++index) ((uint8_t*)out)[index] = 0u;
     out->dev_type = device;
     out->acc_y = -32;
+    if (device == WNET_DEV_FREESTYLE) out->fs_acc_y = -32;
 }
 
 static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t total_players) {
@@ -923,15 +924,20 @@ static inline void wnet_read_native(int32_t chan, uint8_t* status, uint32_t byte
     wnet_copy_bytes(status, report, bytes);
 }
 
+/* An acceleration in the counts and on the axes of the raw report. */
+static __attribute__((noinline)) void wnet_put_raw_acc(uint8_t* counts, const int8_t* acc) {
+    wnet_put_be16(counts, (uint16_t)(-acc[0] * WNET_COUNTS_PER_G / 32));
+    wnet_put_be16(counts + 2, (uint16_t)(acc[2] * WNET_COUNTS_PER_G / 32));
+    wnet_put_be16(counts + 4, (uint16_t)(-acc[1] * WNET_COUNTS_PER_G / 32));
+}
+
 static __attribute__((noinline)) void wnet_raw_sample(uint8_t* status, uint32_t bytes,
                                                       const struct wnet_seat_input* seat) {
     const int8_t* const sticks = (const int8_t*)seat + offsetof(struct wnet_seat_input, stick_x);
     uint32_t axis;
     wnet_zero(status, bytes);
     wnet_put_be16(status, seat->hold);
-    wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * WNET_COUNTS_PER_G / 32));
-    wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * WNET_COUNTS_PER_G / 32));
-    wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * WNET_COUNTS_PER_G / 32));
+    wnet_put_raw_acc(status + 2, (const int8_t*)seat + offsetof(struct wnet_seat_input, acc_x));
     status[40] = seat->dev_type;
     if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
@@ -941,8 +947,7 @@ static __attribute__((noinline)) void wnet_raw_sample(uint8_t* status, uint32_t 
         status[53] = (uint8_t)wnet_raw_axis(seat->r_trig, 30, 76);
     }
     if (seat->dev_type == WNET_DEV_FREESTYLE && bytes >= 50u) {
-        /* The packet has no Nunchuk acceleration. Match KPAD's resting -1 g on Y. */
-        wnet_put_be16(status + 46, WNET_COUNTS_PER_G);
+        wnet_put_raw_acc(status + 42, (const int8_t*)seat + offsetof(struct wnet_seat_input, fs_acc_x));
         for (axis = 0u; axis < 2u; ++axis) status[48 + axis] = (uint8_t)wnet_raw_axis(sticks[axis], 15, 57);
     }
 }

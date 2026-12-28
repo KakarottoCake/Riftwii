@@ -88,8 +88,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_KPAD_DATA_FORMAT 0x5Fu
 #define WNET_KPAD_FS_STICK_X 0x60u
 #define WNET_KPAD_FS_STICK_Y 0x64u
-#define WNET_KPAD_FS_ACC_Y 0x6Cu
-#define WNET_KPAD_FS_ACC_VALUE 0x74u
+#define WNET_KPAD_FS_ACC_X 0x68u /* x, y, z, length and speed, as at WNET_KPAD_ACC_X */
 #define WNET_KPAD_CL_HOLD 0x60u
 #define WNET_KPAD_CL_TRIG 0x64u
 #define WNET_KPAD_CL_RELEASE 0x68u
@@ -115,6 +114,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
  * So a game that asks for more than one reading gets WNET_KPAD_READINGS an
  * update: the newest and, while the Remote moves, the ones before it. */
 #define WNET_KPAD_READINGS 3u
+#define WNET_READING_ACC 6u /* a reading's acceleration: x, y, z of the Remote, then of the Nunchuk */
 #define WNET_KPAD_ASKED 4u /* asked of the library: as many as an update can bring */
 #define WNET_STILL 2       /* in 1/32 g: no reading of the update is further from the newest */
 
@@ -127,6 +127,9 @@ struct wnet_seat_input {
     int8_t acc_x;       /* 8-bit signed [-127..127], units of 1/32 g */
     int8_t acc_y;
     int8_t acc_z;
+    int8_t fs_acc_x;    /* the Nunchuk's own, right behind the Remote's; zero without one */
+    int8_t fs_acc_y;
+    int8_t fs_acc_z;
     int8_t stick_x;     /* Nunchuk stick or Classic left stick [-127..127] */
     int8_t stick_y;
     int8_t rstick_x;    /* Classic right stick [-127..127] */
@@ -137,9 +140,10 @@ struct wnet_seat_input {
     int8_t wpad_err;    /* 0 connected, -1 no controller, -2 not ready */
     int8_t dpd_valid;   /* 0..2 */
     uint32_t music;     /* Seat zero: tempo, beat and accent, high to low. */
-    /* While `moving`: x, y, z of the readings before the newest, the nearest
-     * first. All zero while the Remote is still, which costs no traffic. */
-    int8_t older[(WNET_KPAD_READINGS - 1u) * 3u];
+    /* While `moving`: the readings before the newest, the nearest first, each
+     * the Remote's x, y, z and the Nunchuk's. All zero while both are still,
+     * which costs no traffic. */
+    int8_t older[(WNET_KPAD_READINGS - 1u) * WNET_READING_ACC];
     uint8_t moving;
     uint8_t tilt;       /* sensor-bar direction, 64 steps per quadrant, zero when level */
 };
