@@ -115,7 +115,7 @@ headers, generated data and assets with the code that uses them.
 | `.gitignore` | Files kept out of Git, including build output and local test data |
 | `.coderabbit.yaml` | Automated review settings |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | The build/test jobs and release packaging |
-| `.github/workflows/triage.yml` | Labels new issues and asks for a missing problem report (`tools/issue_triage.py`) |
+| `.github/workflows/triage.yml` | Labels new issues and pull requests, and asks for a missing problem report (`tools/issue_triage.py`) |
 | `themes/` | Built-in themes and their artwork, `README.txt`, and the theme kit: `kit/MyTheme/` (starter theme), `kit/templates/` (editable pictures), `kit/sounds/` (sound names), `kit/guide/` (instructions) |
 
 ## `wii/`: the Wii app
@@ -582,8 +582,12 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comments and attached pictures; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `ci_rules_tests.py` checks how `tools/ci_rules.py` reads a change; `riifs_server_tests.py` checks the test server's length limits (`tools/dolphin/riifs_server.py`); `issue_triage_tests.py` checks how new issues are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `issue_triage_tests.py` checks how new issues and pull requests are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
+`release_notes_tests.py` also checks the pictures attached to the release
+texts; `ci_rules_tests.py` checks how `tools/ci_rules.py` reads a change;
+`riifs_server_tests.py` checks the test server's length limits
+(`tools/dolphin/riifs_server.py`).
 
 ## `tools/`
 
@@ -616,7 +620,8 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `rvz/make_test_disc.py` | The RVZ test fixtures |
 | `dolphin/` | Dolphin test harness: `run.sh`, `waitfor.py` (waits for a log line, the memory bridge or the end of a run), the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
-| `issue_triage.py` | The word rules that label a new issue, and the comment that asks for a problem report (`docs/DEVELOPING.md`, Issue triage) |
+| `ci_jobs.py` | Which of CI's slow jobs a pull request needs, from the files it changes |
+| `issue_triage.py` | The rules that label a new issue or pull request, and the comment that asks for a problem report (`docs/DEVELOPING.md`, Issue triage) |
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp`, `bannercanvas.hpp` | Inspecting banner layouts, animation and textures; the size of the picture it draws |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sorts a new GitHub issue: labels it, and asks for a problem report when a
-bug came without one. .github/workflows/triage.yml runs it.
+"""Sorts new GitHub issues and pull requests: labels them, and asks for a
+problem report when a bug came without one. .github/workflows/triage.yml runs it.
 
-Plain word rules, no AI and no outside service. An issue's text is written by
+Plain word rules, no AI and no outside service. The text is written by
 anyone, so it is only ever matched against the patterns below: nothing in it
 is run, and none of it is repeated in the comment.
 
@@ -35,6 +35,11 @@ LABELS = {
     "controllers": ("1d76db", "Controllers and adapters"),
     "mods": ("0e8a16", "Mod packs"),
     "wii u": ("009ac7", "Seen on a Wii U (Wii mode)"),
+    "netplay": ("5319e7", "RiftPlay, netplay and LAN play"),
+    "menu": ("c5def5", "RiftWii's own screens, themes and pictures"),
+    "storage": ("d4c5f9", "USB drives, SD cards, NAND and game files"),
+    "documentation": ("0075ca", "Improvements or additions to documentation"),
+    "tests and tools": ("bfd4f2", "Tests, test tools or CI, not RiftWii's own code"),
     "needs report": ("fef2c0", "Waiting for a problem report link from the player"),
 }
 TYPE_LABELS = ("bug", "enhancement", "question")
@@ -120,10 +125,50 @@ GAMECUBE = pattern(r"\bgame ?cube (games?|audio|clock|virtual memory card|blob|l
 # Without a digit it is more likely a word in capitals ("DELETE").
 GAMECUBE_ID = re.compile(r"\b(?=[A-Z]*[0-9])[GD][A-Z0-9]{2}[EPJ][A-Z0-9]{2}\b")
 CONTROLLERS = pattern(r"\bcontrollers?\b", r"\bwii ?motes?\b", r"\bwii[ -]remotes?\b",
-                      r"\badapter\b", r"\bnunchuk\b", r"\brumble\b")
+                      r"(?<!broadband )\badapter\b", r"\bnunchuk\b", r"\brumble\b")
 MODS = pattern(r"\bmods?\b", r"\bmod ?packs?\b", r"\briivolution\b", r"\bproject ?(\+|plus\b)",
                r"\bctgp", r"\bretro ?rewind\b", r"\brex\b", r"\bnewer smbw?\b")
 WII_U = pattern(r"\bv ?wii\b", r"\bwii ?u\b(?! (pro\b|game ?cube|controller|adapter))")
+
+NETPLAY = pattern(r"\briftplay\b", r"\bnetplay\b", r"\blan play\b", r"\broom codes?\b")
+
+# A pull request's title says what changed for players, so it is read
+# differently: "no longer freezes" is a fix, "Add ..." is something new.
+PR_FIXES = pattern(r"\bfix(es)?\b(?! #)", r"\bno longer\b", r"\bcan['’]?t\b.{0,60}\bagain\b",
+                   r"(?<!don't )(?<!don’t )\b(works?|shows?|saves?|starts?|loads?)\b.{0,60}\bagain\b")
+PR_ADDS = pattern(r"^\W*add\b", r"\bcan (now|be turned (on|off))\b", r": a (new )?setting\b")
+
+# Which of RiftWii's own files belong to an area. docs/MAP.md has the map.
+AREA_FILES = {
+    "gamecube": pattern(r"^runtime/gc/(?!gc_gcad)", r"^plugins/gamecube/",
+                        r"^(src|include|wii)/(.+/)?gc(?!adapter)\w+\.\w+$"),
+    "controllers": pattern(r"^runtime/pad/", r"^runtime/gc/gc_gcad\.", r"^plugins/pads/", r"^wii/controllers/",
+                           r"^runtime/wlog/",
+                           r"^runtime/rt(gcad|gcwii|hid|home|padcal|pro|shape|siprobe|wlog)\.",
+                           r"^(src|include|wii)/(.+/)?(pad|wpad|hid|builtinpads|classicroute|motionplus)\w*\.\w+$"),
+    "mods": pattern(r"^plugins/ctgp", r"^src/ctgpr/",
+                    r"^(src|include|wii)/(.+/)?(ctgp|riifs|codemods|modplan|modtiles|modpicture|modcover|modart|packcatalog"
+                    r"|riiconfig|apply|expand|redirect|mempatch)\w*\.\w+$"),
+    "netplay": pattern(r"^runtime/wiinet/", r"^runtime/(rtwnet|netcrypt)\.", r"^runtime/gc/gc_(netplay|bba)",
+                       r"^plugins/(netplay|wiinet)/",
+                       r"^(src|include|wii)/(.+/)?(wiinet|netplay|gclan|meet|netlobby|netkeys|netwire|netlaunch|netsave"
+                       r"|netmiis|roomlist|roomfetch|portmap)\w*\.\w+$"),
+    "menu": pattern(r"^wii/menu/", r"^themes/", r"^src/art/", r"^vendor-libgui/"),
+    "storage": pattern(r"^wii/storage/", r"^src/fs/"),
+}
+DOCUMENTATION_FILE = pattern(r"\.md$", r"^docs/", r"^release/")
+# Only the tools that test, measure or look. Most others make something that
+# ships: the packed DOL, the plugins, the channel, the art, the translations.
+TEST_OR_TOOL_FILE = pattern(
+    r"^tests/", r"^\.github/(?!workflows/release\.yml$)", r"^\.(gitignore|coderabbit\.yaml)$",
+    r"^tools/(dolphin|rvz)/", r"^tools/\w+_(test|emutest|scan|trace|bench|corpus)\.\w+$",
+    r"^tools/(attribution_audit|bannerdump|ci_rules|finderscan|gcnet_peer|ipcscan|issue_triage"
+    r"|menusound_list|menusound_render|programfile|rvzstub|streamsource|wiinet_sim)\.\w+$",
+    # The lists the store and the Mods page download, made apart from RiftWii.
+    r"^tools/(app_list|mod_list|save_list|test_save_list)\w*\.\w+$",
+)
+# A new test is added here too, but so is the version: says nothing alone.
+TEST_LIST_FILE = "CMakeLists.txt"
 
 # The dpaste.com, mclo.gs, paste.c-net.org and older paste.rs links RiftWii
 # makes, one of its log files attached, or a crash record pasted into the
@@ -188,6 +233,8 @@ def area_labels(title, body):
         labels.append("controllers")
     if MODS.search(title):
         labels.append("mods")
+    if NETPLAY.search(title):
+        labels.append("netplay")
     if WII_U.search(title) or form_answer(body, "Played on").startswith("Wii U"):
         labels.append("wii u")
     return labels
@@ -220,6 +267,39 @@ def triage(issue):
     return [name for name in wanted if name not in present], ask
 
 
+def pull_request_labels(pull_request, paths):
+    """The labels to add to a pull request that changes these files."""
+    title = pull_request.get("title") or ""
+    present = {label["name"].lower() for label in pull_request.get("labels") or []}
+
+    wanted = []
+    if not any(name in present for name in TYPE_LABELS):
+        if PR_FIXES.search(title):
+            wanted.append("bug")
+        elif PR_ADDS.search(title):
+            wanted.append("enhancement")
+
+    # RiftWii's own code: without the files that go along with most changes.
+    code = [path for path in paths
+            if not DOCUMENTATION_FILE.search(path) and not TEST_OR_TOOL_FILE.search(path)
+            and not path.startswith(("Makefile", "wii/lang/"))
+            and path not in ("tools/lang_source.py", TEST_LIST_FILE)]
+    areas = area_labels(title, "")
+    for name, files in AREA_FILES.items():
+        # At least half of it, so a clean-up across everything isn't "gamecube".
+        if name not in areas and code and 2 * sum(bool(files.search(path)) for path in code) >= len(code):
+            areas.append(name)
+    wanted += areas
+
+    others = [path for path in paths if not DOCUMENTATION_FILE.search(path)]
+    if paths and not others:
+        wanted.append("documentation")
+    elif (any(TEST_OR_TOOL_FILE.search(path) for path in others)
+          and all(TEST_OR_TOOL_FILE.search(path) or path == TEST_LIST_FILE for path in others)):
+        wanted.append("tests and tools")
+    return [name for name in wanted if name not in present]
+
+
 class GitHub:
     def __init__(self, repository, token):
         self.base = f"https://api.github.com/repos/{repository}"
@@ -242,6 +322,17 @@ class GitHub:
 
     def issue(self, number):
         return self.request("GET", f"/issues/{number}")
+
+    def changed_files(self, number):
+        paths = []
+        for page in range(1, 31):
+            files = self.request("GET", f"/pulls/{number}/files?per_page=100&page={page}")
+            paths += [file["filename"] for file in files]
+            if len(files) < 100:
+                return paths
+        # GitHub lists 3,000 files at most. Part of a list could call a change
+        # to the runtime "documentation", so only the title counts then.
+        return []
 
     def has_label(self, name):
         try:
@@ -280,8 +371,19 @@ class GitHub:
         self.request("POST", f"/issues/{number}/comments", {"body": text})
 
 
+def label_pull_request(number, github):
+    # A pull request is an issue too, and its labels are the issue's.
+    labels = pull_request_labels(github.issue(number), github.changed_files(number))
+    if labels:
+        github.add_labels(number, labels)
+    return f"#{number}: added {labels or 'no labels'}"
+
+
 def handle_event(event_name, event, github):
     """One GitHub event. Returns a line that says what was done."""
+    if event_name == "pull_request_target":
+        return label_pull_request(event["number"], github)
+
     issue = event["issue"]
     number = issue["number"]
 
@@ -319,12 +421,15 @@ def main():
     parser = argparse.ArgumentParser(description="Label a new issue and ask for a missing problem report.")
     parser.add_argument("--issue-file", help="an issue's JSON: only print what would be done")
     parser.add_argument("--issue", type=int,
-                        help="label this older issue (never comments, never adds 'needs report')")
+                        help="label this older issue or pull request (never comments, never adds 'needs report')")
     arguments = parser.parse_args()
 
     if arguments.issue_file:
         with open(arguments.issue_file, encoding="utf-8") as file:
-            labels, ask = triage(json.load(file))
+            issue = json.load(file)
+        if "pull_request" in issue:
+            parser.error("this is a pull request; --issue-file is for issues")
+        labels, ask = triage(issue)
         print(json.dumps({"labels": labels, "ask_for_report": ask}))
         return 0
 
@@ -332,7 +437,8 @@ def main():
     if arguments.issue is not None:
         issue = github.issue(arguments.issue)
         if "pull_request" in issue:
-            parser.error(f"#{arguments.issue} is a pull request")
+            print(label_pull_request(arguments.issue, github))
+            return 0
         # An older issue has had its conversation already.
         labels = [name for name in triage(issue)[0] if name != NEEDS_REPORT]
         if labels:

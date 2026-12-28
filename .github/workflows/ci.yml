@@ -3,8 +3,10 @@
 #
 # The checks docs/DEVELOPING.md asks of every change, run on each pull
 # request and every push: the host tests (also under the sanitizers), the
-# Wii build (DOL and channel), the translations and the project rules. Nothing is published: no release, no downloadable
-# build.
+# Wii build (DOL and channel), the translations and the project rules. A pull
+# request leaves out the slow jobs that nothing in it can change
+# (tools/ci_jobs.py); a push to main runs them all. Nothing is published: no
+# release, no downloadable build.
 name: CI
 
 on:
@@ -29,8 +31,52 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: Pick the jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      host: ${{ steps.pick.outputs.host }}
+      wii: ${{ steps.pick.outputs.wii }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          # The change is compared with its base, as in project-rules.
+          fetch-depth: 0
+      - name: Pull request
+        id: pick
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 tools/ci_jobs.py --base "origin/$BASE_REF"
+
+  # The scripts' own tests: seconds, so they always run, also when the host
+  # tests (which run them too) are left out.
+  script-tests:
+    name: Script tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      # For the theme pictures' test, which skips itself without it.
+      - name: Install Pillow
+        run: python3 -m pip install --user --break-system-packages Pillow
+      - name: Test
+        run: |
+          failed=0
+          for test in tests/*_tests.py tools/test_save_list.py; do
+            echo "== $test"
+            # A test that skips itself (exit 77) counts as failed too: all
+            # of them can run here.
+            python3 "$test" || { echo "::error file=$test::$test failed or was skipped"; failed=1; }
+          done
+          exit "$failed"
+
   host-tests:
     name: Host tests (Linux)
+    needs: changes
+    # If the picking itself fails, the job runs.
+    if: ${{ !cancelled() && needs.changes.outputs.host != 'false' }}
     # x86-64 Linux: the low-memory suites (rtfs, rtfat, hook, rvz) need
     # buffers below 4 GiB (MAP_32BIT), which macOS and ARM don't give.
     runs-on: ubuntu-24.04
@@ -86,6 +132,9 @@ jobs:
 
   host-sanitizers:
     name: Host tests (sanitizers)
+    needs: changes
+    # If the picking itself fails, the job runs.
+    if: ${{ !cancelled() && needs.changes.outputs.host != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -128,6 +177,9 @@ jobs:
 
   wii-build:
     name: Wii build (devkitPPC)
+    needs: changes
+    # If the picking itself fails, the job runs.
+    if: ${{ !cancelled() && needs.changes.outputs.wii != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # actions: read lets the size report look up main's artifact. A pull

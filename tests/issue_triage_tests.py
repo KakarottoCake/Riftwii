@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests how tools/issue_triage.py sorts issues. The titles are real ones."""
+"""Tests how tools/issue_triage.py sorts issues and pull requests. Most titles
+are real ones."""
 
+import contextlib
+import io
+import json
+import os
+import re
 import sys
+import tempfile
 import time
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
 import issue_triage  # noqa: E402
 
 FORM = """### Game
@@ -52,6 +61,9 @@ class FakeGitHub:
 
     def issue(self, number):
         return self.current
+
+    def changed_files(self, number):
+        return ["docs/GUIDE.md"]
 
     def add_labels(self, number, names):
         self.calls.append(("add", number, names))
@@ -169,6 +181,119 @@ class TriageTests(unittest.TestCase):
             started = time.monotonic()
             issue_triage.triage(make_issue("Hello", text))
             self.assertLess(time.monotonic() - started, 5, repr(filler))
+
+
+class PullRequestTests(unittest.TestCase):
+    def check(self, title, paths, labels, present=()):
+        self.assertEqual(issue_triage.pull_request_labels(make_issue(title, labels=present), paths), labels)
+
+    def test_kind_from_a_plain_title(self):
+        self.check("The menu no longer runs out of memory", ["wii/core/memory.cpp"], ["bug"])
+        self.check("Add a NoSSL online server choice", ["wii/online/online.cpp"], ["enhancement"])
+        self.check("Problem reports: three paste sites", ["wii/online/reportsend.cpp"], [])
+        self.check("SMB signing (part 2, fixes #715)", ["src/net/smb.cpp"], [])
+        self.check("Runs end when done, not after a fixed time", ["wii/main.cpp"], [])
+
+    def test_area_from_the_files(self):
+        self.check("Billy Hatcher can save", ["src/patching/gcexi.cpp", "tests/gcexi_tests.cpp"], ["gamecube"])
+        self.check("Only the star reacts", ["wii/menu/rift_menu.cpp"], ["menu"])
+        self.check("SD card games start quicker", ["wii/storage/a.cpp", "include/riftwii/b.hpp"], ["storage"])
+        self.check("A stand-in's L and R", ["runtime/rtshape.c", "runtime/rtshape.h"], ["controllers"])
+        self.check("Files on time", ["runtime/wiinet/a.c", "wii/hooks/wiinethook.cpp"], ["netplay"])
+        self.check("A pack's memory search", ["src/patching/mempatch.cpp", "wii/launch/modplan.cpp"], ["mods"])
+        self.check("The lobby fills", ["src/net/netlobby.cpp", "wii/launch/netwire.cpp"], ["netplay"])
+        self.check("Pro Controller", ["wii/hooks/wpadhook.cpp", "wii/hooks/wpadsettings.cpp"], ["controllers"])
+        self.check("Packets arrive", ["runtime/gc/gc_bbanet.c"], ["gamecube", "netplay"])
+        # The adapter's code isn't a GameCube game's.
+        self.check("Starts as Home opens", ["wii/controllers/gcadapter.cpp"], ["controllers"])
+
+    def test_a_clean_up_everywhere_has_no_area(self):
+        self.check("Cleanup", ["runtime/gc/gc_rt.h", "wii/menu/a.cpp", "wii/storage/b.cpp", "wii/core/c.cpp",
+                               "src/net/d.cpp"], [])
+
+    def test_only_documentation_or_tests(self):
+        self.check("Words", ["docs/GUIDE.md", "README.md"], ["documentation"])
+        self.check("Faster", ["docs/MAP.md", "tests/rvz_tests.cpp", ".github/workflows/ci.yml"], ["tests and tools"])
+        # The translation table is what players read.
+        self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], [])
+        self.check("Nothing changed", [], [])
+
+    def test_words_that_mean_something_else(self):
+        self.check("A model of the Broadband Adapter", [], [])
+        self.check("Finds HOME, for GameCube and USB controllers", [], ["controllers"])
+
+        self.check("Don't show again for the RVZ note", [], [])
+
+    def test_the_version_alone_is_not_a_test(self):
+        self.check("Version", ["CMakeLists.txt"], [])
+        self.check("A test", ["CMakeLists.txt", "tests/rvz_tests.cpp"], ["tests and tools"])
+
+    def test_tools_that_make_what_ships_are_not_test_tools(self):
+        build_files = list(ROOT.glob("Makefile*")) + [ROOT / ".github/workflows/release.yml"]
+        named = set()
+        for file in build_files:
+            named.update(re.findall(r"tools/[\w./-]+\.\w+", file.read_text(encoding="utf-8")))
+        self.assertIn("tools/pack_dol.py", named)
+        for tool in sorted(named):
+            self.assertIsNone(issue_triage.TEST_OR_TOOL_FILE.search(tool), tool)
+
+    def test_labels_already_there_stay(self):
+        self.check("Fix the menu", ["wii/menu/a.cpp"], [], ["enhancement", "menu"])
+
+    def test_every_area_can_be_created(self):
+        for name in issue_triage.AREA_FILES:
+            self.assertIn(name, issue_triage.LABELS)
+
+    def test_opened(self):
+        event = {"action": "opened", "number": 7, "pull_request": {}}
+        github = FakeGitHub(make_issue("Words"))
+        issue_triage.handle_event("pull_request_target", event, github)
+        self.assertEqual(github.calls, [("add", 7, ["documentation"])])
+
+    def test_every_page_of_files_is_read(self):
+        github = issue_triage.GitHub("owner/repository", "token")
+        pages = [[{"filename": "a"}] * 100, [{"filename": "b"}]]
+        asked = []
+
+        def request(method, path):
+            asked.append(path)
+            return pages.pop(0)
+
+        github.request = request
+        self.assertEqual(len(github.changed_files(7)), 101)
+        self.assertEqual(asked, ["/pulls/7/files?per_page=100&page=1", "/pulls/7/files?per_page=100&page=2"])
+
+    def test_a_list_github_cut_short_is_not_used(self):
+        github = issue_triage.GitHub("owner/repository", "token")
+        github.request = lambda method, path: [{"filename": "docs/a.md"}] * 100
+        self.assertEqual(github.changed_files(7), [])
+
+
+class CommandTests(unittest.TestCase):
+    def run_main(self, arguments, github=None):
+        environment = {"GITHUB_REPOSITORY": "owner/repository", "GITHUB_TOKEN": "token"}
+        with mock.patch.object(sys, "argv", ["issue_triage.py"] + arguments), \
+                mock.patch.object(issue_triage, "GitHub", lambda repository, token: github), \
+                mock.patch.dict(os.environ, environment), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return issue_triage.main()
+
+    def test_an_older_issue_gets_labels_only(self):
+        github = FakeGitHub(make_issue("Blue screen"))
+        self.run_main(["--issue", "7"], github)
+        self.assertEqual(github.calls, [("add", 7, ["bug"])])
+
+    def test_an_older_pull_request(self):
+        github = FakeGitHub(dict(make_issue("Blue screen"), pull_request={}))
+        self.run_main(["--issue", "7"], github)
+        self.assertEqual(github.calls, [("add", 7, ["documentation"])])
+
+    def test_a_dry_run_refuses_a_pull_request(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "issue.json"
+            file.write_text(json.dumps(dict(make_issue("Blue screen"), pull_request={})), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                self.run_main(["--issue-file", str(file)])
 
 
 class LabelTests(unittest.TestCase):

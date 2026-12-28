@@ -546,12 +546,14 @@ it. Off by default; a GX buffer that filled up is logged either way
 ## Issue triage
 
 `.github/workflows/triage.yml` runs `tools/issue_triage.py` on every new
-issue. It uses plain word rules (no AI, no outside service, no secrets):
+issue and pull request. It uses plain word rules (no AI, no outside service, no secrets):
+
+For issues:
 
 - **Kind:** `bug`, `enhancement` or `question`, mostly from the title. When
   the rules aren't sure, the issue gets none and waits for a person. A kind
   someone already picked stays.
-- **Area:** `gamecube`, `controllers`, `mods`, `wii u`, from the title or the
+- **Area:** `gamecube`, `controllers`, `mods`, `netplay`, `wii u`, from the title or the
   controller override form's answers.
 - **`needs report`:** a bug without a problem report link, one of RiftWii's log
   files or a crash record. The workflow also posts one comment that says how to send a report.
@@ -559,11 +561,21 @@ issue. It uses plain word rules (no AI, no outside service, no secrets):
   how the menu looks. The label comes off when the player
   comments, whatever they say, or adds the link to the issue.
 
+For pull requests, when they are opened:
+
+- **Kind:** `bug` or `enhancement`, only when the title makes it plain
+  ("no longer freezes", "Add ...").
+- **Area:** the same as for issues, from the title or when at least half of
+  the changed code belongs to it, plus `menu` and `storage` from the code.
+- **`documentation`** or **`tests and tools`:** nothing else changed. A
+  tool that makes something that ships (the packed DOL, the art) doesn't count.
+
 It never closes, assigns or removes anything else. A label the repository
 doesn't have yet is made the first time it is needed. Actions > Issue triage >
-Run workflow labels one older issue by its number, without a comment.
+Run workflow labels one older issue or pull request by its number, without a
+comment.
 
-To see what the rules make of an issue, without changing it:
+To see what the rules make of an issue (not a pull request), without changing it:
 
 ```bash
 gh api repos/KakarottoCake/Riftwii/issues/909 > issue.json

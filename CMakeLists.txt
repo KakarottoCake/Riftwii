@@ -259,10 +259,14 @@ if(BUILD_TESTING)
     # host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ci_rules ingame_mem1 issue_triage mod_list release_notes riifs_server waitfor)
+        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes waitfor)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
+        # The project rules' own tests and the RiiFS test server's.
+        foreach(suite ci_rules riifs_server)
+            add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
+        endforeach()
         # devkitPro's MSYS Python has no Pillow package. Use the Windows
         # Python launcher there, as for the other artwork tools.
         set(theme_python ${Python3_EXECUTABLE})
