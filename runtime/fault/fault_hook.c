@@ -216,7 +216,9 @@ void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t
 
 /* RiftPlay let no update through for too long: where the game thread stands
  * goes into the record. Once only, and only with sharing still on: when it
- * ends, the updates end too and the game goes on alone. */
+ * ends, the updates end too and the game goes on alone. A game that is only
+ * slow counts as well: the other consoles gave this one up after 15 seconds,
+ * so its room is over by then. */
 FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c) {
     const volatile uint32_t* watch = (const volatile uint32_t*)(uintptr_t)c->watch;
     /* Off for the look as well: an update let through between the two
@@ -227,7 +229,7 @@ FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c) {
      * another thread's or an interrupt's read is waited for. */
     if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] && watch[RT_FAULT_WATCH_UPDATE] != 0u &&
         rt_ticks() - watch[RT_FAULT_WATCH_RELEASED] >= RT_FAULT_FREEZE_SECONDS * c->ticks_per_second &&
-        rtfault_in_ram(thread) && current_context() != thread) {
+        rtfault_in_ram(thread) && rtfault_in_ram(thread + THREAD_MUTEX * 4u) && current_context() != thread) {
         fault_on_exception(c, RTFAULT_FREEZE, (uint32_t*)(uintptr_t)thread, 0, 0);
     }
     rt_interrupts_restore(msr);
