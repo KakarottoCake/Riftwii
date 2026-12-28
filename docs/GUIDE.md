@@ -1885,9 +1885,16 @@ Some games talk to a USB accessory of their own, such as Skylanders: Swap
 Force with its Portal of Power, and only one program can use the Wii's USB
 controllers at a time. RiftWii sees this in the game's program, and with
 **Automatic** it leaves USB to the game: the GameCube adapter and other USB
-controllers don't play in it, and the game finds its accessory. A GameCube
-controller in the Wii's own ports still works, with **Controllers act as**
-too. With **On** the adapter plays, and the game doesn't see its accessory.
+controllers don't play in it, and a game started from its disc can find its
+accessory. A GameCube controller in the Wii's own ports still works, with
+**Controllers act as** too. With **On** the adapter plays, and the game
+doesn't see its accessory.
+
+A game image on the SD card or a USB drive runs on the system software
+RiftWii has already chosen, whose USB may be too new for the accessory. On a
+Wii U that is so with the GameCube adapter plugged in: unplug it before you
+start such a game (not tried yet with a real accessory). `boot.log` says when
+the accessory may not work.
 
 GameCube games follow the same setting. Games and packs on the SD card
 keep the menu's IOS (usually IOS 58), so their reads do not go through d2x.

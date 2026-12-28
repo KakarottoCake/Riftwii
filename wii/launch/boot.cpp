@@ -102,6 +102,7 @@
 #include "loadersettings.hpp"
 #include "restart.hpp"
 #include "riftwii/sdhcdriver.hpp"
+#include "riftwii/source.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/vsdparts.hpp"
 #include "riftwii/wpadlog.hpp"
@@ -5931,9 +5932,8 @@ static bool program_opens_usb_hid(const std::vector<std::uint8_t>& pack_dol) {
     DolHeader dol;
     bool found = false;
     if (!pack_dol.empty()) {
-        // In memory already: with the zero byte that ends it.
-        const char* const text = name.c_str();
-        found = std::search(pack_dol.begin(), pack_dol.end(), text, text + name.size() + 1) != pack_dol.end();
+        if (parse_dol_header(pack_dol.data(), pack_dol.size(), dol, why))
+            found = dol_names(MemoryView(pack_dol), 0, dol, name, why);
     } else {
         di::PartitionSource partition;
         PartitionDataHeader header;

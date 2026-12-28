@@ -67,6 +67,9 @@ static void TestNames() {
         EXPECT_TRUE(riftwii::parse_dol_header(file.data() + dol_offset, riftwii::kDolHeaderBytes, d, error));
         const bool found = riftwii::dol_names(riftwii::MemorySource(file), dol_offset, d, name, error);
         EXPECT_EQ(error.empty(), readable);
+        // A pack's program is looked through where it is, with the same answer.
+        EXPECT_EQ(riftwii::dol_names(riftwii::MemoryView(file), dol_offset, d, name, error), found);
+        EXPECT_EQ(error.empty(), readable);
         return found;
     };
     const std::string whole = std::string(1, '\0') + name + std::string(1, '\0');

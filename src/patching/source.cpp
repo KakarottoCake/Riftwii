@@ -27,6 +27,11 @@ std::uint64_t MemorySource::size() const {
 
 bool MemorySource::read(std::uint64_t offset, std::uint8_t* destination,
                         std::size_t length) const {
+    return MemoryView(data_).read(offset, destination, length);
+}
+
+bool MemoryView::read(std::uint64_t offset, std::uint8_t* destination,
+                      std::size_t length) const {
     if (offset > data_.size() ||
         static_cast<std::uint64_t>(length) > static_cast<std::uint64_t>(data_.size()) - offset) {
         return false;
