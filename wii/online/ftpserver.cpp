@@ -23,6 +23,7 @@
 #include "../../plugins/ftp/ftpio.hpp"
 #include "../../plugins/ftp/ftprecovery.hpp"
 #include "riftwii/parental.hpp"
+#include "riftwii/timetext.hpp"
 #include "log.hpp"
 #include "nanduse.hpp"
 #include "netsock.hpp"
@@ -124,7 +125,7 @@ bool append_log(const char* label, u32 peer, const char* detail) {
     std::tm time = {};
     localtime_r(&stamp, &time);
     char prefix[30] = {};
-    std::strftime(prefix, sizeof(prefix), "%H:%M:%S  ", &time);
+    format_time(prefix, sizeof(prefix), "%H:%M:%S  ", time);
     if (peer) {
         std::snprintf(prefix + 10, sizeof(prefix) - 10, "%u.%u.%u.%u  ",
                       peer >> 24, (peer >> 16) & 255, (peer >> 8) & 255, peer & 255);
