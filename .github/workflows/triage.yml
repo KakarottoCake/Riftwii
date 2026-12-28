@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 RiftWii contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Sorts new issues (docs/DEVELOPING.md, Issue triage): labels them, and asks
+# for a problem report when a bug came without one. The "needs report" label
+# comes off when the player answers.
+#
+# tools/issue_triage.py holds the rules. The issue's text reaches it only
+# through GitHub's event file: never put ${{ github.event.issue.title }} or
+# .body into a `run:` line, where a title could run as a command.
+name: Issue triage
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Label this older issue (its number). Never posts a comment."
+        type: number
+        required: true
+
+# Labels and comments on issues, nothing else.
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage:
+    name: Label the issue
+    # Not in forks. An edit or a comment only matters while a report is being
+    # waited for, and only from the player who opened the issue. GitHub also
+    # sends pull requests' comments here.
+    #
+    # No concurrency group: a waiting run would be dropped for a newer one,
+    # and the player's answer with it. Runs can't get in each other's way, as
+    # an answer only counts once the first run has added the label.
+    if: >-
+      github.repository == 'KakarottoCake/Riftwii' &&
+      !github.event.issue.pull_request &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.action == 'opened' ||
+       (contains(github.event.issue.labels.*.name, 'needs report') &&
+        github.event.sender.login == github.event.issue.user.login))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: New issue, edit or comment
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/issue_triage.py
+      - name: Older issue
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ inputs.issue }}
+        run: python3 tools/issue_triage.py --issue "$ISSUE"
