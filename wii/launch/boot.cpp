@@ -4281,10 +4281,6 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // below the runtime and virtual SD card.
     if (const std::uint32_t extras_arena2_hi = extras.arena2_hi(0); extras_arena2_hi != 0)
         write32(0x80003128, extras_arena2_hi);
-    // The pad code at the end of the IPC buffer: the SDK's heaps stop below it.
-    // Not put back if the launch fails after this: RiftWii then leaves or
-    // restarts, on a fresh IOS (StartMenuIos), which sets the end again.
-    if (extras.pad.active && extras.pad.new_ipc_hi != 0) write32(0x80003134, extras.pad.new_ipc_hi);
     {
         // Test builds: less of MEM2 for the game (mem::TestGameSqueeze),
         // after every blob has set the arena's ends.
