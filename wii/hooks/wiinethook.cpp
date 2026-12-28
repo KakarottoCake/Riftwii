@@ -32,11 +32,20 @@
 #include "stash.hpp"
 #include "wnet_hook.h"
 #include "rtwnet.h"
+#include "fault/fault_hook.h"
 
 namespace riftwii::wii {
 namespace {
 
 static_assert(sizeof(rt_wnet_context) == RT_WNET_CONTEXT_BYTES, "rt_wnet_context size mismatch");
+// What the crash recorder's freeze watch reads, from gate_started on.
+constexpr std::size_t watch_offset(std::size_t word) { return offsetof(rt_wnet_state, gate_started) + word * 4; }
+static_assert(offsetof(rt_wnet_state, stopped) == watch_offset(RT_FAULT_WATCH_STOPPED) &&
+                  offsetof(rt_wnet_state, cur_frame) == watch_offset(RT_FAULT_WATCH_UPDATE) &&
+                  offsetof(rt_wnet_state, main_thread) == watch_offset(RT_FAULT_WATCH_THREAD) &&
+                  offsetof(rt_wnet_state, released_tb) == watch_offset(RT_FAULT_WATCH_RELEASED) &&
+                  watch_offset(RTFAULT_FREEZE_WATCH_WORDS) <= sizeof(rt_wnet_state),
+              "the freeze watch's words moved: fault_hook.h");
 static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_state, sends) % 32 == 0 &&
                   sizeof(wnet_send) % 32 == 0,
               "Wii netplay DMA buffers must stay 32-byte aligned");
@@ -1494,10 +1503,10 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 }
 
 // The instructions the changes at the controllers' start, in the movie player,
-// in the look at a stopped tune, where the game makes its objects and in the
-// wait for the graphics chip replace, as one number (FNV-1a). They are found
-// before a pack's memory patches go in and replaced after, so a patch in
-// between shows.
+// in the look at a stopped tune, where the game makes its objects, in the wait
+// for the graphics chip and in the check for a hung one replace, as one number
+// (FNV-1a). They are found before a pack's memory patches go in and replaced
+// after, so a patch in between shows.
 static std::uint32_t words_to_replace(const WiinetHook& hook) {
     std::uint32_t sum = 2166136261u;
     const auto add = [&sum](std::uint32_t address, std::size_t words) {
@@ -1509,6 +1518,7 @@ static std::uint32_t words_to_replace(const WiinetHook& hook) {
         add(hook.operator_new + kNewGoesOnAt, 1);
         add(hook.operator_new + kNewSpareAt, std::size(kNewSpareWords));
     }
+    if (hook.hung_chip_check != 0) add(hook.hung_chip_check, 1);
     if (hook.draw_wait != 0) {
         add(hook.draw_wait, 1);
         add(hook.draw_wait + kDrawWaitSecondRead, 1);
@@ -1736,6 +1746,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     else if (out.os_get_tick != 0 && game_times_its_draw_wait(game_id))
         wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip was not found, so it stays on the "
                                  "shared clock, and slow frames can make extra updates.\n");
+
+    // Mario & Sonic at the London 2012 Olympic Games does the same on
+    // another thread, whose clock moves with each of its reads
+    // (wnet_clock_step): 0.4 seconds were over after 14 ms, and a frame that
+    // took the chip longer was thrown away and the chip reset.
+    out.hung_chip_check = find_hung_chip_check(text);
+    if (out.hung_chip_check != 0)
+        wiinet_services->logf_fn("Wii netplay: the game no longer takes its graphics chip for hung (0x%08x), as that "
+                                 "thread's clock runs fast here.\n", out.hung_chip_check);
+    else if (game_resets_a_hung_chip(game_id))
+        wiinet_services->logf_fn("Wii netplay: the game's check for a hung graphics chip was not found, so slow "
+                                 "frames can be cut off.\n");
     out.replaced_words = words_to_replace(out);
 
     out.code_bytes = align_up(h.size);
@@ -1781,6 +1803,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // at different updates, so the room compares this change too.
     if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
     if (out.operator_new != 0) out.stream_print = net_pack_hash_word(out.operator_new, out.stream_print);
+    if (out.hung_chip_check != 0) out.stream_print = net_pack_hash_word(out.hung_chip_check, out.stream_print);
     // So would one that makes updates while it waits for the graphics chip.
     if (out.draw_wait != 0) out.stream_print = net_pack_hash_word(out.draw_wait, out.stream_print);
     if (streams_full)
@@ -1996,6 +2019,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         prepared->sync.motion_local = motion->local;
     }
     riftwii::plugin::host().flush_range(prepared, out.state_bytes);
+    out.freeze_watch = out.state_base + offsetof(rt_wnet_state, gate_started);
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;
@@ -2133,6 +2157,10 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         sync_code(spare, sizeof(kNewSpareWords));
         store_words(hook.operator_new + kNewGoesOnAt, &kNewGoesOnWord, 1);
         sync_code(hook.operator_new + kNewGoesOnAt, 4);
+    }
+    if (hook.hung_chip_check != 0) {
+        store_words(hook.hung_chip_check, &kChipNeverHung, 1);
+        sync_code(hook.hung_chip_check, 4);
     }
     if (hook.draw_wait != 0 && !hook.draw_wait_left) {
         const std::uint32_t real_clock = 0x7C6C42E6u;  // mftb r3

@@ -244,7 +244,7 @@ The build compiles every folder into one, so no two files share a name.
 | `hidsession.cpp` | Owning the adapter's USB HID handle, closing or forgetting it across IOS reloads |
 | `shothook.cpp` | Installing the screenshot blob |
 | `hookmemory.hpp` | Hook alignment, instruction writes, cache flushes, branches and raw patch offsets |
-| `faulthook.cpp` | Installing the crash blob (and its retail BCA answer) |
+| `faulthook.cpp` | Installing the crash blob (and its retail BCA answer, and the watch for a freeze in RiftPlay) |
 | `wpadhook.cpp` | Installing the Wii Remote log blob |
 | `vsdhook.cpp` | Finding `sd.raw` for a launch and installing the virtual SD card blob |
 | `vsdimage.cpp` | `sd.raw` as the menu's read-only `vsd:` drive |
@@ -525,7 +525,7 @@ shared C parts (`runtime/*.c`) are also built into the host tests.
 | `pad/`, `rtgcad.c`, `rtleave.c`, `rthome.c` | The GameCube adapter blob and its WUP-028 driver (also used by the menu); with the way back, its hooks on the SDK's IPC submit routine and OSSleepThread, and `rtleave.c`'s decisions (host-tested in `tests/padleave_tests.cpp`); with the HOME Menu, its hooks on the KPAD read, WPADProbe and HBMCalc, and `rthome.c`'s decisions (`tests/padhome_tests.cpp`) |
 | `rtrestart.c` | The Reset's request as the pad blob writes it (one sector of the card, a CMD25 or d2x's write), host-tested in `tests/rtrestart_tests.cpp` |
 | `shot/`, `rtshot.c` | The in-game screenshot blob |
-| `fault/`, `rtfault.c` | The crash blob: the crash record to the NAND; also answers the BCA read |
+| `fault/`, `rtfault.c` | The crash blob: the crash record to the NAND; also answers the BCA read, and in RiftPlay can record a game that stands still |
 | `wlog/`, `rtwlog.h` | The Wii Remote log blob: the game's Bluetooth and Wii Remote debug prints and a trace of its Bluetooth traffic, saved to the NAND at HOME > Wii Menu; it runs the Pro Controller translator |
 | `rtpro.c` | The Wii U Pro Controller translator: the Pro presented to the game as a Wii Remote with a Classic Controller (host-tested in `tests/pro_tests.cpp`) |
 | `vsd/`, `rtvsd.c`, `rtvsdra.c` | The virtual SD card blob, the card it answers as and its read-ahead buffer (host-tested in `tests/vsdra_tests.cpp` and `tests/vsdblob_tests.cpp`) |

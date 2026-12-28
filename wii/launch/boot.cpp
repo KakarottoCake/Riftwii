@@ -2212,9 +2212,12 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     } else {
         std::string why;
         const bool answer_bca = ctx.retail_bca && resident == nullptr && !debug_off("bca");
+        const bool watch_freezes =
+            ctx.wiinet != nullptr && ctx.wiinet->active && game_records_freezes(g_extras.game_id);
         if (ctx.retail_bca && debug_off("bca")) logf("BCA: debug_off: not answered\n");
         if (!plan_fault_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
-                             answer_bca, patches, out.fault, why, !crash_logs_off, hook_placement(0))) {
+                             answer_bca, patches, out.fault, why, !crash_logs_off, hook_placement(0),
+                             watch_freezes)) {
             logf("Game crashes: not recorded%s: %s\n", answer_bca ? " and the BCA read not answered" : "",
                  why.c_str());
         }
@@ -2489,7 +2492,12 @@ void install_game_extras(GameExtras& extras) {
                  "the shared clock\n");
         }
         std::string why;
-        if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
+        if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) {
+            logf("Wii netplay: off: %s\n", why.c_str());
+        } else if (extras.fault.watches_freezes &&
+                   !install_freeze_watch(extras.fault, wiinet.os_get_time, wiinet.freeze_watch, extras.ledger, why)) {
+            logf("Game crashes: a freeze in RiftPlay is not recorded: %s\n", why.c_str());
+        }
     }
 }
 

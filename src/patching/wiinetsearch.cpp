@@ -999,6 +999,28 @@ std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t o
     return found;
 }
 
+std::uint32_t find_hung_chip_check(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x48000001u, kCallOnly},  // bl microseconds since the frame was handed over
+        {0x3CA00006u, kExact},     // lis r5, 6
+        {0x3BA00000u, kExact},     // li r29, 0
+        {0x38C51A80u, kExact},     // addi r6, r5, 0x1A80: 400,000
+        {0x6C608000u, kExact},     // xoris r0, r3, 0x8000
+        {0x6FA58000u, kExact},     // xoris r5, r29, 0x8000
+        {0x7C662010u, kExact},     // subfc r3, r6, r4
+        {0x7CA50110u, kExact},     // subfe r5, r5, r0
+        {0x7CA00110u, kExact},     // subfe r5, r0, r0
+        {0x7CA500D1u, kExact},     // neg. r5, r5
+        {0x4082009Cu, kExact},     // bne not that late
+        {0x48000001u, kCallOnly},  // bl the frame thrown away
+        {0x48000001u, kCallOnly},  // bl GXAbortFrame
+        {0x48000001u, kCallOnly},  // bl the picture drawn
+    };
+    constexpr std::uint32_t kBranchAt = 10 * 4;
+    const std::uint32_t found = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    return found != 0 ? found + kBranchAt : 0;
+}
+
 TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     constexpr ShapeWord shape[] = {
         {0x880D0000u, kKeepRegisters},  // lbz r0, the sound is off(r13)

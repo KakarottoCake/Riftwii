@@ -15,6 +15,11 @@ SECTIONS
         KEEP(*(.text.rt_entry))
         *(.text .text.*)
         . = ALIGN(32);
+        /* What a launch can leave out (the crash blob's freeze watch). */
+        _rt_tail_start = .;
+        KEEP(*(.rt_tail.entry))
+        *(.rt_tail)
+        . = ALIGN(32);
         _rt_blob_end = .;
     }
     .rodata : { *(.rodata .rodata.* .sdata2 .sbss2) }

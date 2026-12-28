@@ -215,6 +215,13 @@ std::uint32_t find_operator_new(const std::vector<CodeRange>& text);
 // kDrawWaitSecondRead further on. Checked on the US release only.
 constexpr std::uint32_t kDrawWaitSecondRead = 0x14;
 std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t os_get_tick);
+// Mario & Sonic at the London 2012 Olympic Games asks on another thread how
+// long the graphics chip has worked on a frame, and after 0.4 seconds throws
+// the frame away and resets the chip. Answers the address of the branch taken
+// while it isn't that late; kChipNeverHung there takes it always. 0 when the
+// check isn't there once. Checked on the US release only.
+constexpr std::uint32_t kChipNeverHung = 0x4800009Cu;  // b, over the reset
+std::uint32_t find_hung_chip_check(const std::vector<CodeRange>& text);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
 
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a

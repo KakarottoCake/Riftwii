@@ -47,6 +47,10 @@ void test_protected() {
     EXPECT_TRUE(game_leaves_timer_unset("SUPE01"));
     EXPECT_TRUE(game_leaves_timer_unset("SUPP01"));
     EXPECT_FALSE(game_leaves_timer_unset("SUKE01"));
+    EXPECT_TRUE(game_resets_a_hung_chip("SIIP8P"));
+    EXPECT_FALSE(game_resets_a_hung_chip("ROLE8P"));
+    EXPECT_TRUE(game_records_freezes("SIIE8P"));
+    EXPECT_FALSE(game_records_freezes("SUPE01"));
     EXPECT_TRUE(game_polls_connected_remotes("SF8E01"));
     EXPECT_TRUE(game_polls_connected_remotes("SIIE8P"));
     EXPECT_FALSE(game_polls_connected_remotes("ROLE8P"));
