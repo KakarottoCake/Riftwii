@@ -63,7 +63,13 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_PAUSED 0xF0u
 #define WNET_PKT_LEAD_SHIFT 5u
 
-#define WNET_MAX_PACKET_BYTES 512u
+/* A packet starts at the first update the other side hasn't confirmed and
+ * carries as many as fit, so its size also says how long a round trip can be
+ * before the packets alone slow the game down: with three players waving a
+ * Remote and a Nunchuk each, 13 updates (217 ms), and only 6 (100 ms) in 512
+ * bytes. With its headers it stays below the 1,400 bytes a connection carries
+ * in one piece. */
+#define WNET_MAX_PACKET_BYTES 1024u
 #define WNET_CKPT_WORDS 4u
 
 /* KPADStatus offsets (matches runtime/pad/pad_hook.c and Revolution SDK). */
@@ -112,13 +118,14 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
  * Sports adds a throw up from them: with only the newest one the quick peak
  * was lost and the rest counted a third (a tester's throws came out weak).
  * So a game that asks for more than one reading gets WNET_KPAD_READINGS an
- * update: the newest and, while the Remote moves, the ones before it. */
+ * update: the newest and, while the Remote or its Nunchuk moves, the ones
+ * before it. */
 #define WNET_KPAD_READINGS 3u
 #define WNET_READING_ACC 6u /* a reading's acceleration: x, y, z of the Remote, then of the Nunchuk */
 #define WNET_KPAD_ASKED 4u /* asked of the library: as many as an update can bring */
 #define WNET_STILL 2       /* in 1/32 g: no reading of the update is further from the newest */
 
-/* Synced and quantized controller snapshot for one seat on one frame (32 bytes). */
+/* Synced and quantized controller snapshot for one seat on one frame (44 bytes). */
 struct wnet_seat_input {
     uint16_t hold;      /* Wii Remote buttons */
     uint16_t cl_hold;   /* Classic Controller buttons (dev_type == WNET_DEV_CLASSIC) */

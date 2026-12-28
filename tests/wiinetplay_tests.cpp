@@ -2099,14 +2099,43 @@ void test_nunchuk_motion(uint32_t size) {
     assert(waiting.dev_type == WNET_DEV_FREESTYLE && waiting.fs_acc_x == 0 && waiting.fs_acc_y == -32);
 }
 
-// Two players a side with Classic Controllers, every button, stick and the
-// pointer changing each frame: about 40 bytes a frame, so 24 unacked frames
-// don't fit in one 512-byte packet. The packet carries what fits, and the
+// How slow a connection can be before the game slows down, in updates to a
+// packet, with every player waving both hands and the pointer all the time.
+void test_updates_in_a_packet() {
+    const uint32_t at_least[] = {24u, 19u, 13u};  // for one, two and three players sent
+    for (unsigned players = 1; players <= 3; ++players) {
+        wnet_seat_map map{};
+        assert(wnet_seat_map_init(&map, WNET_ROLE_HOST, players + 1, players, 0));
+        wnet_sync host{};
+        wnet_sync_init(&host, &map, 8, 7, 0);
+        for (uint32_t f = 8; f <= 40; ++f) {
+            wnet_seat_input inputs[WNET_MAX_SEATS]{};
+            for (unsigned seat = 0; seat < players; ++seat) {
+                wnet_seat_input& in = inputs[seat];
+                in.dev_type = WNET_DEV_FREESTYLE;
+                in.dpd_valid = 2;
+                in.pos_x = static_cast<int16_t>(f * 3);
+                in.tilt = static_cast<uint8_t>(f * 13);
+                in.acc_x = in.fs_acc_x = static_cast<int8_t>(f);
+                in.moving = 1;
+                for (int8_t& pull : in.older) pull = static_cast<int8_t>(f + seat);
+            }
+            assert(wnet_sync_record_local(&host, f, inputs, f / 8));
+        }
+        uint8_t packet[WNET_MAX_PACKET_BYTES];
+        assert(wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0) > 0);
+        assert(packet[15] >= at_least[players - 1]);
+    }
+}
+
+// Three players with Classic Controllers, every button, stick and the
+// pointer changing each frame: about 60 bytes a frame, so 24 unacked frames
+// don't fit in one 1,024-byte packet. The packet carries what fits, and the
 // rest follows once the peer acks it.
 void test_full_packets() {
     wnet_seat_map host_map{}, guest_map{};
-    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 2, 0));
-    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 4, 2, 2));
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 3, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 4, 1, 3));
     wnet_sync host{}, guest{};
     wnet_sync_init(&host, &host_map, 8, 7, 0);
     wnet_sync_init(&guest, &guest_map, 8, 7, 0);
@@ -2114,7 +2143,7 @@ void test_full_packets() {
     // A hiccup: frames 8..40 recorded with nothing sent.
     for (uint32_t f = 8; f <= 40; ++f) {
         wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
-        for (unsigned seat = 0; seat < 2; ++seat) {
+        for (unsigned seat = 0; seat < 3; ++seat) {
             wnet_seat_input& in = h_in[seat];
             in.dev_type = WNET_DEV_CLASSIC;
             in.hold = static_cast<uint16_t>(f * 7 + seat);
@@ -2158,7 +2187,7 @@ void test_full_packets() {
         const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
         const wnet_frame_slot* gs = wnet_sync_get_slot(&guest, f);
         assert(hs != nullptr && gs != nullptr && gs->remote_ready && gs->remote_reads == f);
-        for (unsigned seat = 0; seat < 2; ++seat) {
+        for (unsigned seat = 0; seat < 3; ++seat) {
             assert(std::memcmp(&hs->seats[seat], &gs->seats[seat], sizeof(wnet_seat_input)) == 0);
         }
     }
@@ -3387,6 +3416,7 @@ int main() {
     test_busy_remote();
     test_motion_readings();
     for (const uint32_t status_bytes : {132u, 176u, 192u}) test_nunchuk_motion(status_bytes);
+    test_updates_in_a_packet();
     test_full_packets();
     test_late_packet();
     test_finder_patterns();
