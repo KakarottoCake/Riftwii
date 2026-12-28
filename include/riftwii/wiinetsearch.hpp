@@ -187,13 +187,23 @@ struct TuneGone {
 };
 TuneGone find_tune_gone(const std::vector<CodeRange>& text);
 
-// Where the SDK's MEMCreateExpHeapEx(start, size, options) copies the new
-// heap's options: "mr r7, r5". kClearedHeapOptions there adds the option that
-// fills every block with zeros as it is handed out, so a value the game never
-// sets is 0 on every console (game_leaves_memory_unset). 0 when the function
-// isn't found once. Checked on Wii Party's US release only.
-constexpr std::uint32_t kClearedHeapOptions = 0x60A70001u;  // ori r7, r5, 1
-std::uint32_t find_heap_options(const std::vector<CodeRange>& text);
+// The C++ library's operator new in Wii Party. When memory comes back it goes
+// on to its end; the four words before that end are only for an exception that
+// can't be handled. The changed function goes through them and sets the timer
+// for a board character's next idle move to 0: the word at 876 of an object of
+// 884 bytes, which the character's own start never sets
+// (game_leaves_timer_unset). Answers where the function begins, 0 when it
+// isn't there once. Checked on the US release only.
+constexpr std::uint32_t kNewGoesOnAt = 0x34;            // bne to the end
+constexpr std::uint32_t kNewGoesOnWord = 0x40820044u;   // bne to the four words
+constexpr std::uint32_t kNewSpareAt = 0x78;
+constexpr std::uint32_t kNewSpareWords[4] = {
+    0x2C1E0374u,  // cmpwi r30, 884: its size
+    0x4082000Cu,  // bne the end
+    0x38000000u,  // li r0, 0
+    0x9003036Cu,  // stw r0, 876(r3)
+};
+std::uint32_t find_operator_new(const std::vector<CodeRange>& text);
 
 // Mario Strikers Charged's wait for the graphics chip to finish a frame. It
 // asks the clock (os_get_tick) over and over, and after a second takes the

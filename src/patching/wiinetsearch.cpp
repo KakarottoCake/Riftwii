@@ -1093,33 +1093,45 @@ TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     return out;
 }
 
-std::uint32_t find_heap_options(const std::vector<CodeRange>& text) {
+std::uint32_t find_operator_new(const std::vector<CodeRange>& text) {
     constexpr ShapeWord shape[] = {
-        {0x9421FFF0u, kExact},     // stwu r1, -16(r1)
-        {0x7C0802A6u, kExact},     // mflr r0
-        {0x7C841A14u, kExact},     // add r4, r4, r3
-        {0x90010014u, kExact},     // stw r0, 20(r1)
-        {0x38030003u, kExact},     // addi r0, r3, 3
-        {0x5486003Au, kExact},     // clrrwi r6, r4, 2: the end
-        {0x93E1000Cu, kExact},     // stw r31, 12(r1)
-        {0x541F003Au, kExact},     // clrrwi r31, r0, 2: the start
-        {0x7C1F3040u, kExact},     // cmplw r31, r6
-        {0x41810010u, kExact},     // bgt no heap
-        {0x7C1F3050u, kExact},     // subf r0, r31, r6
-        {0x28000064u, kExact},     // cmplwi r0, 100
-        {0x4080000Cu, kExact},     // bge +12
-        {0x38600000u, kExact},     // no heap: li r3, 0
-        {0x48000064u, kExact},     // b the end of the function
-        {0x3C804558u, kExact},     // lis r4, "EX"
-        {0x7CA72B78u, kExact},     // mr r7, r5: the options
-        {0x7FE3FB78u, kExact},     // mr r3, r31
-        {0x38BF0050u, kExact},     // addi r5, r31, 80
-        {0x38845048u, kExact},     // addi r4, r4, "PH"
-        {0x48000001u, kCallOnly},  // bl start the heap
+        {0x9421FFD0u, kExact},          // stwu r1, -48(r1)
+        {0x7C0802A6u, kExact},          // mflr r0
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x90010034u, kExact},          // stw r0, 52(r1)
+        {0x93E1002Cu, kExact},          // stw r31, 44(r1)
+        {0x7C3F0B78u, kExact},          // mr r31, r1
+        {0x93C10028u, kExact},          // stw r30, 40(r1)
+        {0x7C7E1B78u, kExact},          // mr r30, r3: the size
+        {0x40820008u, kExact},          // bne again
+        {0x3BC00004u, kExact},          // li r30, 4
+        {0x7FC3F378u, kExact},          // again: mr r3, r30
+        {0x48000001u, kCallOnly},       // bl allocate
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x40820054u, kExact},          // bne the end
+        {0x818D0000u, kKeepRegisters},  // lwz r12, the new handler(r13)
+        {0x2C0C0000u, kExact},          // cmpwi r12, 0
+        {0x41820010u, kExact},          // beq none
+        {0x7D8903A6u, kExact},          // mtctr r12
+        {0x4E800421u, kExact},          // bctrl
+        {0x4BFFFFDCu, kExact},          // b again
+        {0x3C800000u, kKeepRegisters},  // none: lis r4, std::bad_alloc
+        {0x3C600000u, kKeepRegisters},  // lis r3, its type
+        {0x38840000u, kKeepRegisters},  // addi r4, r4, std::bad_alloc
+        {0x3CA00000u, kKeepRegisters},  // lis r5, its destructor
+        {0x909F0008u, kExact},          // stw r4, 8(r31)
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, its type
+        {0x389F0008u, kExact},          // addi r4, r31, 8
+        {0x38A50000u, kKeepRegisters},  // addi r5, r5, its destructor
+        {0x48000001u, kCallOnly},       // bl throw, which never comes back
+        {0x4BFFFFB4u, kExact},          // b again
+        {0x48000010u, kExact},          // b the end
+        {0x387F0010u, kExact},          // an exception not allowed here: addi r3, r31, 16
+        {0x48000001u, kCallOnly},       // bl end the program
+        {0x48000000u, kExact},          // b here
+        {0x7FEAFB78u, kExact},          // the end: mr r10, r31
     };
-    constexpr std::uint32_t kOptionsAt = 16 * 4;
-    const std::uint32_t function = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
-    return function != 0 ? function + kOptionsAt : 0;
+    return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
 }
 
 std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
