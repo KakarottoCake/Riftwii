@@ -210,6 +210,38 @@ For things that worked, a short "works" with the game, where it ran from
   the game.
 - [ ] **RiiTag** (if you have one): the tag shows the game you started.
 
+### FTP on Home
+
+- On a trusted network, let the drive scan finish. Start FTP from Home.
+  Check the confirmation on first use and point at FTP for the address.
+  With fresh settings, sign in as anonymous. List and download a test
+  file. Check that creating, replacing, renaming and deleting are refused.
+- Run `python tools/dolphin/ftp_listing.py HOST --expect sd usb --retry`
+  with the Wii address in place of HOST. Leave out `usb` when no USB
+  volume is shared. All three listings must finish without a reset.
+- For a test profile with both drives off, check the startup message,
+  then restore SD and USB access. To check saved events, enable log
+  saving on the test profile before starting the server again.
+- With a password-protected test profile, send two disposable files
+  while listing the card. Download and compare both, wait three minutes
+  without a client, reconnect and repeat. Check that Home still lists
+  the USB games and stays responsive after the SD files change.
+- On a Wii, upload two disposable files to a spare USB drive while a
+  third connection lists their folder. Ask for free space with
+  `SITE USBFREE` before uploading. Check at least 30 listings, including
+  a client that sends MLSD before connecting and waits three seconds
+  before opening the data socket. The advertised port should stay open.
+  Choose Look for games again twice in Settings while both uploads are
+  moving. Check that each press returns to Home with a notice. Browsing
+  should continue without error 550. Leave Home open. Reserve a passive
+  port for the first download and wait four seconds before connecting.
+  Check that neither drive starts scanning during this gap, both downloads
+  match the originals, and one scan reads both drives after cleanup.
+  An idle login should not delay it. Wait ten seconds after the scan. Repeat
+  with the Home shortcut. Stop and restart FTP. Launch a game and check
+  that the server closes. Keep passwords and console logs out of public
+  reports.
+
 ## 9. The RiftWii channel
 
 - [ ] **Install** it with the RiftWii channel app, on a Wii and on a Wii

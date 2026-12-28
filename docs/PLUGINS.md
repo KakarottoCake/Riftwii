@@ -634,6 +634,92 @@ only set up, not plugged in, the plugin is loaded early in case one is
 
 Measured: see the pull request (the DOL and MEM1 before and after).
 
+## The ftp plugin
+
+The launcher provides `FtpStart` and `FtpStop` for the menu. No listener
+starts when the plugin is installed. A confirmed start loads
+`ftp.<version>.rwp`. The plugin accepts connections,
+processes commands and streams files. The launcher supplies the Wii system
+calls and checks login credentials. The plugin receives no password record.
+
+Anonymous clients can list and download shared files. They cannot change
+files, even with permissions saved by an older build. A verified password
+allows new uploads and folders. Replacement and deletion each need an
+additional setting. Access to Wii saves also requires consent for that
+one start attempt. Before remounting, Home checks for open FTP files
+again in case a transfer started while it was scanning the SD card.
+A mandatory unmount waits outside the USB lock. Changing the mount
+number prevents a pending transfer from following a replacement drive.
+
+Home groups file changes until the last client leaves and the service
+has been quiet for three seconds. This refresh keeps the USB game list
+for card-only changes. After USB writes it refreshes the mounted file
+views without closing the driver or probing devices again. The manual
+Rescan button still looks for newly connected drives. While FTP is using
+USB, repeated requests from Home and Settings queue one full scan. It
+replaces the automatic refresh after three seconds without USB activity.
+A download can take longer than that to connect. Home keeps the queued
+scan while a client has a data port reserved. The transfer takes its USB
+hold before giving up the reservation. Cancelling, disconnecting or
+letting an unused port expire releases it too. An idle login alone never
+holds a manual scan, and a reservation never locks the drive.
+
+One worker gives each open file a turn before returning to the control
+connections. A long upload cannot consume another client's passive port
+timeout. The server polls passive listeners alongside the other sockets.
+Before a command, it can try the same port on a new socket once if the
+connection has not arrived. After a command, it keeps the listener open.
+The peer may already have connected while IOS is still waiting to hand
+over the socket. A stalled client still has its own 15-second
+deadline. Active files keep their slots and USB claims until close or
+cancellation.
+
+After a listing or download, the worker shuts down the sending half of
+that socket. Other transfers keep their turns while it waits for the
+peer to close. A reset fails the transfer. For clients that wait for the
+completion reply first, the worker ends the wait after eight seconds.
+An active upload asks for a 32 KiB receive window if the stack reports a
+smaller one. When readiness signals are missed it checks for new data
+after 5 ms, returning to the normal 50 ms wait after 100 ms of silence.
+With logging enabled, long uploads report time spent on storage and
+verification and the longest gap between blocks.
+
+Directory listings, network reads and downloads share a 16 KiB scratch
+block. A download keeps a private copy only while it has unsent bytes.
+Each active upload allocates its own aligned 16 KiB block and combines
+short network reads before writing. For a short USB write, the worker
+checks the end of the staging file and continues with just the missing
+bytes. It makes at most two more attempts. A driver reopen, failed sector
+write, full drive or unexpected length stops recovery.
+SHA-256 checks the assembled bytes
+against the incoming stream before each write. The worker closes and
+reopens the temporary file and reads it back one block per turn. It
+checks each 4 MiB of SD or USB data and the final tail, or the whole
+file for size-limited NAND uploads. Only a verified upload can replace
+the destination. Errors discard the staged copy unless the USB drive
+may have changed. In that case the worker leaves the temporary name
+alone so it cannot remove a file on a different drive.
+
+A client signed in with a password can ask for USB space before uploading
+with `SITE USBFREE`. It returns `213` and the number of available bytes.
+The check can read the whole FAT, so it only runs on request, with USB
+enabled and no data transfers or reserved data ports.
+
+Ordinary FTP provides no source checksum. A signed-in client with write
+access can use the advertised `SITE EXPECTSHA256 <64 hex digits>` before
+`STOR` to check the source too. The next upload attempt consumes the
+checksum, even on failure. Sending `ABOR` or logging in again clears it.
+A mismatch returns `451`. A successful readback checks the filesystem's
+view of the bytes and cannot establish that a card has flushed its cache.
+
+FTP can still be running when the player leaves the store. It therefore
+uses a checked, aligned allocation sized to its image and state, separate
+from the shared plugin arena. The normal version, hash and relocation
+checks apply. Closing a store page releases its own arena without removing
+code from under the FTP thread. Before launching a game, the caller must
+drain transfers and stop the server. Stopping joins the worker before
+releasing the plugin. There is no FTP game hook or in-memory log history.
+
 ## The mp3 plugin
 
 MP3 menu music (a theme's or the player's `music_file`) is decoded by the

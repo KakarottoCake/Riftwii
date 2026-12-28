@@ -2711,3 +2711,12 @@ the Wii cannot store are refused before copying.
 The manager's file operations and refusal cases have host tests. Its menu,
 USB mounting, real-console save permissions and d2x behavior still need
 testing on a Wii; Dolphin cannot exercise d2x's storage path.
+
+## FTP on Home
+
+After the drive scan, point at **FTP** on Home and press **A** to start.
+Confirm the first start only on a trusted network. Point at FTP again to
+see the Wii address and port. Connect with an FTP client on the same
+network. Anonymous access is read-only. FTP sends passwords and files
+without encryption. Press **A** on FTP to stop. Starting a game also
+stops FTP. Let a transfer finish before turning the console off.
