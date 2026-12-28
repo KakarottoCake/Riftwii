@@ -455,6 +455,33 @@ void test_find_draw_wait() {
     assert(riftwii::find_draw_wait(text, kClock) == 0u);
 }
 
+// Wii Party's operator new, as in its US release, and what it becomes.
+void test_find_operator_new() {
+    const uint32_t words[] = {0x9421FFD0u, 0x7C0802A6u, 0x2C030000u, 0x90010034u, 0x93E1002Cu, 0x7C3F0B78u, 0x93C10028u,
+                              0x7C7E1B78u, 0x40820008u, 0x3BC00004u, 0x7FC3F378u, 0x4BE81771u, 0x2C030000u, 0x40820054u,
+                              0x818D9438u, 0x2C0C0000u, 0x41820010u, 0x7D8903A6u, 0x4E800421u, 0x4BFFFFDCu, 0x3C808023u,
+                              0x3C608020u, 0x38840BF0u, 0x3CA0801Cu, 0x909F0008u, 0x38636ECCu, 0x389F0008u, 0x38A57A4Cu,
+                              0x480027EDu, 0x4BFFFFB4u, 0x48000010u, 0x387F0010u, 0x480020D9u, 0x48000000u, 0x7FEAFB78u};
+    std::vector<uint8_t> code(0x200, 0);
+    const std::vector<riftwii::CodeRange> text = {{0x80100000u, code.data(), code.size()}};
+    assert(riftwii::find_operator_new(text) == 0u);
+    put_words(code.data() + 0x40, words);
+    assert(riftwii::find_operator_new(text) == 0x80100040u);
+    /* The branch that went to the end goes to the four words before it, and they run on into it. */
+    constexpr uint32_t kGoesOn = riftwii::kNewGoesOnAt, kSpare = riftwii::kNewSpareAt, kEnd = 34u * 4u;
+    assert(words[kGoesOn / 4u] == (0x40820000u | (kEnd - kGoesOn)));
+    assert(riftwii::kNewGoesOnWord == (0x40820000u | (kSpare - kGoesOn)));
+    assert(kSpare + sizeof(riftwii::kNewSpareWords) == kEnd);
+    assert(riftwii::kNewSpareWords[1] == (0x40820000u | (kEnd - (kSpare + 4u))));
+    /* An object of 884 bytes, the word at 876 of it. */
+    assert((riftwii::kNewSpareWords[0] & 0xFFFFu) == 884u && (riftwii::kNewSpareWords[3] & 0xFFFFu) == 876u);
+    code[0x40 + 13 * 4 + 3] = 0x50; /* another length */
+    assert(riftwii::find_operator_new(text) == 0u);
+    put_words(code.data() + 0x40, words);
+    put_words(code.data() + 0x100, words); /* twice: not the code this knows */
+    assert(riftwii::find_operator_new(text) == 0u);
+}
+
 // Wii Party's look at a stopped tune, as in its US release, and what it becomes.
 void test_find_tune_gone() {
     const uint32_t words[] = {0x880D8939u, 0x888D8938u, 0x7C000034u, 0x80AD8930u, 0x5400D97Eu, 0x7C800039u, 0x41820014u,
@@ -3405,6 +3432,7 @@ int main() {
     test_find_force_load_loop();
     test_find_controller_start_wait();
     test_find_draw_wait();
+    test_find_operator_new();
     test_find_tune_gone();
     test_find_read_status();
     test_find_movie_player();
