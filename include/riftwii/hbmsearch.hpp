@@ -79,6 +79,23 @@ struct KpadConnect {
 };
 KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t kpad_read);
 
+// KPADSetBtnRepeat(chan, delay, pulse), with which a game asks KPAD to
+// repeat held buttons (Super Paper Mario's menus), and where it keeps them:
+// the delay and the pulse, 16 bits each and in 200ths of a second, in each
+// channel's block. Found as the one leaf that turns two floats into whole
+// numbers and stores them there side by side, or 40000 and 0 for no pulse,
+// then starts the counts for the Wii Remote (just before them) and the
+// Classic Controller (just after) over. The same in every KPAD read, from
+// 2006 to 2010; the 2006 one also keeps a second copy for the Classic
+// Controller, which is always the same. A game without it never has its
+// buttons repeated.
+struct KpadRepeat {
+    std::uint32_t address = 0;  // the function, 0: not exactly one
+    std::uint32_t timing = 0;   // channel 0's delay (its pulse is the next 16 bits)
+    std::uint32_t stride = 0;   // KPAD's block's size per channel
+};
+KpadRepeat find_kpad_set_btn_repeat(const std::vector<CodeRange>& text);
+
 // WPADGetInfoAsync(chan, info, callback), which a 2006 KPAD game (Excite
 // Truck) waits on before it uses a Wii Remote: the one function that
 // indexes the channels as WPADProbe does (`slwi r0,r3,2`), answers busy

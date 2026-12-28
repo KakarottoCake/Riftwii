@@ -1285,6 +1285,104 @@ KpadUnified find_kpad_unified(const std::vector<CodeRange>& text) {
     return matches == 1 ? found : KpadUnified{};
 }
 
+namespace {
+
+// KPADSetBtnRepeat starting at `start`, or address 0. Read straight through,
+// both of its paths: they store to the same places.
+KpadRepeat btn_repeat_setter(const std::vector<CodeRange>& text, std::uint32_t start) {
+    constexpr unsigned kMaxWords = 64;
+    constexpr std::uint32_t kNoRepeatDelay = 40000;
+    std::uint32_t high[32] = {}, value[32] = {}, step[32] = {}, block[32] = {};
+    std::uint32_t base = 0, stride = 0, delay = 0;
+    std::vector<std::uint32_t> stored;
+    unsigned conversions = 0;
+    bool ended = false, bad = false;
+    each_word(text, start, kMaxWords, [&](std::uint32_t, std::uint32_t w) {
+        const std::uint32_t op = opcode(w), d = reg_d(w), a = reg_a(w), b = (w >> 11) & 31u;
+        std::uint32_t new_high = 0, new_value = 0, new_step = 0, new_block = 0;
+        if (w == kBlr) {
+            ended = true;
+        } else if (is_call(w)) {
+            bad = true;
+        } else if (op == 15 && a == 0) {
+            new_high = (w & 0xFFFFu) << 16;
+        } else if (op == 14 && a != 0 && high[a] != 0) {
+            new_value = high[a] + static_cast<std::uint32_t>(simm(w));
+        } else if (op == 7 && a == 3 && simm(w) > 0) {  // mulli rD,r3,stride
+            new_step = static_cast<std::uint32_t>(simm(w));
+        } else if (op == 21 && d == 3 && (w & 1u) == 0 && b != 0 && ((w >> 6) & 31u) == 0 &&
+                   ((w >> 1) & 31u) == 31u - b) {
+            new_step = 1u << b;  // slwi rA,r3,b
+        } else if (op == 31 && ((w >> 1) & 0x3FFu) == 266u) {  // add rD,rA,rB
+            if (value[a] != 0 && step[b] != 0) {
+                new_block = value[a];
+                new_step = step[b];
+            } else if (value[b] != 0 && step[a] != 0) {
+                new_block = value[b];
+                new_step = step[a];
+            }
+            if (new_block != 0) {
+                bad = bad || (base != 0 && (base != new_block || stride != new_step));
+                base = new_block;
+                stride = new_step;
+                new_step = 0;
+            }
+        } else if (op == 63 && ((w >> 1) & 0x3FFu) == 15u) {  // fctiwz
+            ++conversions;
+        } else if (op == 44) {  // sth rS,d(rA)
+            const std::uint32_t at = w & 0xFFFFu;
+            if (block[a] == 0 || at >= 0x8000u) {
+                bad = true;
+            } else {
+                if (stored.empty()) delay = at;
+                if (value[d] == kNoRepeatDelay) bad = bad || (at != delay && at != delay + 8);
+                if (!try_push_back(stored, at)) bad = true;
+            }
+        }
+        const std::uint32_t written = written_registers(w);
+        for (unsigned r = 0; r < 32; ++r) {
+            if (((written >> r) & 1u) == 0) continue;
+            high[r] = new_high;
+            value[r] = new_value;
+            step[r] = new_step;
+            block[r] = new_block;
+        }
+        return !bad;
+    });
+    if (!ended || bad || conversions != 2 || base == 0 || delay < 4 || delay + 8 > stride) return {};
+    if (((base + delay) & 3u) != 0 || (stride & 3u) != 0) return {};  // the pad code reads both as one word
+    const auto stores = [&](std::uint32_t at) { return std::find(stored.begin(), stored.end(), at) != stored.end(); };
+    // The counts and next repeats around them: the Wii Remote's, the Classic Controller's.
+    for (const int at : {2, -4, -2, 4, 6})
+        if (!stores(delay + at)) return {};
+    return {start, base + delay, stride};
+}
+
+}  // namespace
+
+KpadRepeat find_kpad_set_btn_repeat(const std::vector<CodeRange>& text) {
+    KpadRepeat found;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 0; i < r.size / 4; ++i) {
+            // Its `addi rD,rA,-25536`, the low half of 40000: few functions
+            // have one, so the rest is read only around it.
+            if ((be32(r.bytes + 4 * i) & 0xFC00FFFFu) != 0x38009C40u) continue;
+            // Back to the word after the function before's return (its own
+            // `stwu` isn't its first word), past padding.
+            std::uint32_t start = r.address + static_cast<std::uint32_t>(4 * i), before = 0;
+            for (unsigned back = 0; back < 48 && word_at(text, start - 4, before) && before != kBlr; ++back) start -= 4;
+            if (before != kBlr) continue;
+            while (word_at(text, start, before) && (before == 0 || before == kNop)) start += 4;
+            const KpadRepeat one = btn_repeat_setter(text, start);
+            if (one.address == 0) continue;
+            if (found.address != 0) return {};  // two: not guessed
+            found = one;
+        }
+    }
+    return found;
+}
+
 KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t kpad_read) {
     // The KPAD read's channel stride: its first `mulli rD,r3,K` with K at
     // least 256 (the per-channel block, not a status).

@@ -17,14 +17,31 @@
 
 #define RTDELIVER_SLOTS 4u
 
+/* KPAD's button repeat, as KPADRead does it (read in the code of games from
+ * 2006, 2007 and 2010): the held word carries RTDELIVER_REPEAT when a button
+ * goes down, again after the game's delay while the same buttons stay held,
+ * then once every pulse; a button let go starts the delay over. Only in a
+ * game that asks for it (KPADSetBtnRepeat): Super Paper Mario's menus take a
+ * press only where the bit is set. KPAD counts a Wii Remote's reports, 200 a
+ * second, and drops those a read has no room for. */
+#define RTDELIVER_REPEAT 0x80000000u
+#define RTDELIVER_REPORT_TICKS 303750u  /* 5 ms of the Wii's time base (60.75 MHz) */
+
 /* What the game's KPAD read last got on each slot. Newly pressed and let go
  * are against that, not the sample before: a sample taken at a WPADProbe
  * the game never reads in between still counts its press. Worked out once
  * per sample, so a second read in a frame sees the same words. */
 struct rtdeliver {
     uint32_t worked[RTDELIVER_SLOTS];     /* the sample the words below are from */
-    uint32_t delivered[RTDELIVER_SLOTS];  /* the buttons the game last got */
+    uint32_t delivered[RTDELIVER_SLOTS];  /* the buttons the game last got, with RTDELIVER_REPEAT if they had it */
     uint32_t trig[RTDELIVER_SLOTS], release[RTDELIVER_SLOTS];
+    /* The button repeat. For the read under way: KPAD's own word on that
+     * channel, the delay (its high half) and the pulse (its low one) in
+     * reports, a pulse of 0 for no repeats (0 altogether: the game has no
+     * KPADSetBtnRepeat); when it is, and its room for reports. */
+    uint32_t timing, now, room;
+    uint32_t counted[RTDELIVER_SLOTS]; /* the time each slot's reports are counted up to */
+    int32_t left[RTDELIVER_SLOTS];     /* reports until its next repeat */
 };
 
 /* A controller arrived on `slot` holding `hold`: what it holds already
@@ -36,9 +53,10 @@ void rtdeliver_gone(struct rtdeliver* d, uint32_t slot);
 
 /* The game's KPAD read takes `slot`'s words for sample number `sample`,
  * whose buttons are `hold`: newly pressed and let go since it last got
- * them, the same for every read until the next sample. */
-void rtdeliver_take(struct rtdeliver* d, uint32_t slot, uint32_t sample, uint32_t hold, uint32_t* trig,
-                    uint32_t* release);
+ * them, the same for every read until the next sample. Returns the held
+ * word: `hold`, with the button repeat's bit when it is due. */
+uint32_t rtdeliver_take(struct rtdeliver* d, uint32_t slot, uint32_t sample, uint32_t hold, uint32_t* trig,
+                        uint32_t* release);
 
 /* A numerator over RTHOME_AXIS_FULL as a float's bits, as rthome_float_bits
  * but with no cap at 1: the Wii Remote's shake swings past 3 g, and the

@@ -37,6 +37,7 @@ bool scan(const std::string& path) {
     const riftwii::WpadConnect2006 later = riftwii::find_wpad_connect_later(text);
     const riftwii::WpadConnect2006 slot = c2006.table != 0 ? c2006 : later;
     const riftwii::WpadConnect2006 ext = riftwii::find_wpad_extension(text, slot);
+    const riftwii::KpadRepeat repeat = riftwii::find_kpad_set_btn_repeat(text);
     const riftwii::KpadDpd dpd = riftwii::find_kpad_enable_dpd(text);
     const std::uint32_t small_data = riftwii::find_small_data_base(all, program.dol.entry);
     const riftwii::HbmFunctions hbm = riftwii::find_hbm_functions(text, all, small_data);
@@ -48,7 +49,7 @@ bool scan(const std::string& path) {
     std::printf("%s | kpad %08x/%u/%d | probe %08x | unified %08x/%u | connect %08x %08x/%u+%u | info %08x | "
                 "infolater %08x | c2006 %08x+%u | later %08x+%u | ext %08x+%u | read %08x | fmt %08x | "
                 "dpd %08x %08x/%u+%u | idle %08x | sleep %08x | r13 %08x | hbm %08x %08x %08x%s | pad %s %08x/%u %08x %08x | infoblock %08x | "
-                "wmotor %08x/%d | infoasync %08x | gxreset %08x+%u | ipclog %08x | fileopen %08x\n",
+                "wmotor %08x/%d | infoasync %08x | repeat %08x %08x/%u | gxreset %08x+%u | ipclog %08x | fileopen %08x\n",
                 path.c_str(), kpad.address, kpad.status_bytes, kpad.takes_error ? 1 : 0, probe, unified.address,
                 unified.status_bytes, connect.address, connect.block, connect.stride, connect.offset,
                 riftwii::find_wpad_get_info(text), riftwii::find_wpad_get_info_later(text, later.table), c2006.table,
@@ -58,6 +59,7 @@ bool scan(const std::string& path) {
                 hbm.init, hbm.calc, hbm.select, hbm.calc_selects ? " (HBMCalc gives the button)" : "", pad_found ? "ok" : "none", pad.read, pad.read_sites,
                 pad.control_motor, pad.idle_reset, riftwii::find_wpad_get_info_blocking(text, later.table), motor.address,
                 static_cast<int>(motor.rumble_setting), riftwii::find_wpad_get_info_async_later(text, later.table),
+                repeat.address, repeat.timing, repeat.stride,
                 netplay.gx_reset_start, netplay.gx_reset_bytes, netplay.ipc_log_read,
                 riftwii::find_file_open_end(text).address);
     return true;

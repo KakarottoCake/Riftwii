@@ -1961,6 +1961,67 @@ void TestKpadConnect() {
     EXPECT_EQ(riftwii::find_kpad_connect({t.range()}, 0).address, 0u);
 }
 
+// KPADSetBtnRepeat as two games have it, word for word: Super Paper Mario
+// (2007 KPAD) and Wii Play (2006, with the Classic Controller's own copy).
+constexpr std::uint32_t kRepeatPaperMario[] = {
+    0xC002FFC8u, 0x3C808056u, 0x1C030524u, 0x9421FFE0u, 0xFC020000u, 0x388447A0u,
+    0x7C840214u, 0x41820040u, 0xC002FFD0u, 0xC062FFCCu, 0xEC200072u, 0xEC0000B2u,
+    0xEC23082Au, 0xEC03002Au, 0xFC20081Eu, 0xFC00001Eu, 0xD8210008u, 0xD8010010u,
+    0x8061000Cu, 0x80010014u, 0xB06404D0u, 0xB00404D2u, 0x48000018u, 0x3C600001u,
+    0x38000000u, 0x38639C40u, 0xB06404D0u, 0xB00404D2u, 0x38600000u, 0xB06404CCu,
+    0xA00404D0u, 0xB00404CEu, 0xB06404D4u, 0xB00404D6u, 0x38210020u, 0x4E800020u,
+};
+constexpr std::uint32_t kRepeatWiiPlay[] = {
+    0xC0029078u, 0x9421FFD0u, 0xFC020000u, 0x41820070u, 0xC0029080u, 0x3C808037u,
+    0xC062907Cu, 0x5467502Au, 0xEC200072u, 0x38841D28u, 0x7C843A14u, 0xEC0000B2u,
+    0x38A403E0u, 0xEC23082Au, 0xEC03002Au, 0x38C403E8u, 0xFC20081Eu, 0xFC00001Eu,
+    0xD8210008u, 0xD8010010u, 0x8001000Cu, 0xD8210018u, 0x80610014u, 0xB00403E0u,
+    0x8001001Cu, 0xB06403E2u, 0xD8010020u, 0xB00403E8u, 0x80010024u, 0xB00403EAu,
+    0x48000038u, 0x3CA08037u, 0x3C800001u, 0x5467502Au, 0x38000000u, 0x38A51D28u,
+    0x38649C40u, 0x7C853A14u, 0xB06403E0u, 0x38A403E0u, 0x38C403E8u, 0xB00403E2u,
+    0xB06403E8u, 0xB00403EAu, 0x3C608037u, 0x38800000u, 0x38631D28u, 0x7C633A14u,
+    0xB08303DCu, 0xA0050000u, 0xB00303DEu, 0xB08303E4u, 0xA0060000u, 0xB00303E6u,
+    0x38210030u, 0x4E800020u,
+};
+
+void TestKpadSetBtnRepeat() {
+    const auto put = [](Section& t, const auto& words) {
+        for (std::uint32_t w : words) t.put(w);
+    };
+    Section t{0x802DC3D8, {}};
+    t.put(kBlr);
+    put(t, kRepeatPaperMario);
+    riftwii::KpadRepeat r = riftwii::find_kpad_set_btn_repeat({t.range()});
+    EXPECT_EQ(r.address, 0x802DC3DCu);
+    EXPECT_EQ(r.timing, 0x80564C70u);
+    EXPECT_EQ(r.stride, 1316u);
+    // Two that fit: neither is taken.
+    Section two = t;
+    put(two, kRepeatPaperMario);
+    EXPECT_EQ(riftwii::find_kpad_set_btn_repeat({two.range()}).address, 0u);
+    // Split across touching ranges (a pack's patch over some of its words),
+    // still read whole; with a word missing, not taken.
+    const std::uint8_t* p = t.bytes.data();
+    EXPECT_EQ(riftwii::find_kpad_set_btn_repeat({{t.address, p, 40}, {t.address + 40, p + 40, t.bytes.size() - 40}}).address,
+              0x802DC3DCu);
+    EXPECT_EQ(riftwii::find_kpad_set_btn_repeat({{t.address, p, 40}, {t.address + 44, p + 44, t.bytes.size() - 44}}).address, 0u);
+    // One that leaves the counts alone is something else.
+    Section other{0x802DC3D8, {}};
+    other.put(kBlr);
+    for (std::uint32_t w : kRepeatPaperMario) other.put(w == kRepeatPaperMario[29] ? 0x60000000u : w);
+    EXPECT_EQ(riftwii::find_kpad_set_btn_repeat({other.range()}).address, 0u);
+
+    Section old{0x800A2278, {}};
+    old.put(kBlr);
+    old.put(0);  // padding before it
+    put(old, kRepeatWiiPlay);
+    r = riftwii::find_kpad_set_btn_repeat({old.range()});
+    EXPECT_EQ(r.address, 0x800A2280u);
+    EXPECT_EQ(r.timing, 0x80372108u);
+    EXPECT_EQ(r.stride, 1024u);
+    EXPECT_EQ(riftwii::find_kpad_set_btn_repeat({}).address, 0u);
+}
+
 // WPADControlMotor as two games have it, word for word: Twilight Princess
 // (2006 WPAD, the rumble setting at -15492 from r13, the motor at +2068) and
 // Super Mario Galaxy 2 (2009 on: -2048, +2328). Its calls (OSDisableInterrupts,
@@ -2462,6 +2523,7 @@ int main() {
     TestNoBanner();
     TestKpadUnified();
     TestKpadConnect();
+    TestKpadSetBtnRepeat();
     if (g_failures == 0) std::cout << "hbmsearch: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

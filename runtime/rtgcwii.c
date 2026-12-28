@@ -208,7 +208,7 @@ void rtgcwii_classic(struct rtgcwii* w, uint32_t channel, uint32_t* hold, uint32
         return;
     }
     *hold = w->hold[channel];
-    rtdeliver_take(&w->deliver, channel, w->src.samples[channel], *hold, trig, release);
+    *hold = rtdeliver_take(&w->deliver, channel, w->src.samples[channel], *hold, trig, release);
     rtgcwii_classic_axes(w, channel, axes);
 }
 
@@ -234,7 +234,7 @@ void rtgcwii_wii_remote(struct rtgcwii* w, uint32_t channel, uint32_t now, struc
     if (!rtslot_on(&w->slot, channel)) return;
     out->hold = w->hold[channel];
     if (takes & RTGCWII_TAKE_WORDS)
-        rtdeliver_take(&w->deliver, channel, w->src.samples[channel], out->hold, &out->trig, &out->release);
+        out->hold = rtdeliver_take(&w->deliver, channel, w->src.samples[channel], out->hold, &out->trig, &out->release);
     rtgcwii_sample(w, channel, &p);
 #ifdef RT_PAD_FORM_POINTING
     (void)now;

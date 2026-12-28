@@ -49,6 +49,110 @@ void TestWordsAgainstLastGot() {
     EXPECT_EQ(trig, 0u);
 }
 
+// KPAD's own count, as its code has it (Super Paper Mario's KPADRead): the
+// reports counted since the buttons last changed, and the count at which
+// the next repeat is due.
+struct Kpad {
+    std::uint32_t count = 0, next = 0;
+    std::uint32_t read(std::uint32_t hold, std::uint32_t moved, std::uint32_t trig, std::uint32_t samples,
+                       std::uint32_t delay, std::uint32_t pulse) {
+        if (moved != 0) {
+            count = 0;
+            next = delay;
+            return trig != 0 && pulse != 0 ? RTDELIVER_REPEAT : 0u;
+        }
+        if (hold == 0) return 0;
+        count += samples;
+        if (count < next) return 0;
+        next += pulse;
+        return RTDELIVER_REPEAT;
+    }
+};
+
+constexpr std::uint32_t kReport = RTDELIVER_REPORT_TICKS;
+
+// One read: its sample, the buttons, the time, its room; the words as the
+// game gets them.
+std::uint32_t repeat_read(rtdeliver& d, std::uint32_t sample, std::uint32_t hold, std::uint32_t now, std::uint32_t timing,
+                          std::uint32_t room = 16) {
+    std::uint32_t trig = 0, release = 0;
+    d.now = now;
+    d.room = room;
+    d.timing = timing;
+    const std::uint32_t held = rtdeliver_take(&d, 0, sample, hold, &trig, &release);
+    // The bit is in the held word alone, with the buttons unchanged.
+    EXPECT_EQ(held & ~RTDELIVER_REPEAT, hold);
+    EXPECT_EQ((trig | release) & RTDELIVER_REPEAT, 0u);
+    return held & RTDELIVER_REPEAT;
+}
+
+// The game reads once a frame; the bit comes on the same frames as KPAD's.
+void TestRepeatAsKpad() {
+    const std::uint32_t frames[] = {1013512u, 1012500u, 1215000u, 2027025u, 303750u};
+    const std::uint32_t timings[][2] = {{75, 25}, {80, 20}, {100, 1}, {0, 10}, {40, 200}};
+    for (std::uint32_t frame : frames) {
+        for (const auto& timing : timings) {
+            rtdeliver d = fresh();
+            Kpad kpad;
+            std::uint32_t now = 0xFFF00000u, taken = now, before = 0, bits = 0;  // the time base's low word wraps on the way
+            d.counted[0] = now;
+            for (std::uint32_t i = 1; i < 400; ++i) {
+                // Held, tapped, a second button with it, and one of the two let go.
+                const std::uint32_t hold = i < 10 ? 0u : i < 150 ? 8u : i < 160 ? 0u : i < 163 ? 1u : i < 180 ? 0u
+                                         : i < 250 ? 4u : i < 300 ? 0xCu : 8u;
+                now += frame;
+                const std::uint32_t samples = (now - taken) / kReport;
+                taken += samples * kReport;
+                const std::uint32_t want = kpad.read(hold, hold ^ before, hold & ~before, samples, timing[0], timing[1]);
+                EXPECT_EQ(repeat_read(d, i, hold, now, timing[0] << 16 | timing[1]), want);
+                // A second read of the same sample, a little later: the same.
+                EXPECT_EQ(repeat_read(d, i, hold, now + 1000, timing[0] << 16 | timing[1]), want);
+                bits += want != 0;
+                before = hold;
+            }
+            EXPECT_TRUE(bits >= 4);
+        }
+    }
+}
+
+void TestRepeatEdges() {
+    rtdeliver d = fresh();
+    // No KPADSetBtnRepeat in the game, or KPAD's own start (40000 and 0):
+    // never, not even on a press, however long it is held.
+    EXPECT_EQ(repeat_read(d, 1, 8, kReport, 0), 0u);
+    EXPECT_EQ(repeat_read(d, 2, 0, 2 * kReport, 40000u << 16), 0u);
+    EXPECT_EQ(repeat_read(d, 3, 8, 3 * kReport, 40000u << 16), 0u);
+    std::uint32_t now = 3 * kReport, sample = 3;
+    for (std::uint32_t i = 0; i < 2600; ++i) EXPECT_EQ(repeat_read(d, ++sample, 8, now += 16 * kReport, 40000u << 16), 0u);
+    // Asked for while a button is held already: from the next press on.
+    const std::uint32_t timing = 10u << 16 | 4u;
+    EXPECT_EQ(repeat_read(d, ++sample, 0, now += kReport, 40000u << 16), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, 40000u << 16), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 0, now += kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 9 * kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 3 * kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+    // Room for one status a read: one report counted, the rest dropped.
+    for (std::uint32_t i = 0; i < 3; ++i) EXPECT_EQ(repeat_read(d, ++sample, 8, now += 3 * kReport, timing, 1), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 3 * kReport, timing, 1), RTDELIVER_REPEAT);
+    // A long time without a read (loading) counts as one read's worth, so
+    // the repeats don't pile up.
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 5000 * kReport, timing), RTDELIVER_REPEAT);  // 4 - 16 + 4
+    for (std::uint32_t i = 0; i < 2; ++i) EXPECT_EQ(repeat_read(d, ++sample, 8, now += 3 * kReport, timing), RTDELIVER_REPEAT);
+    // Nothing held: no bit.
+    EXPECT_EQ(repeat_read(d, ++sample, 0, now += 100 * kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 0, now += 100 * kReport, timing), 0u);
+    // One of two buttons let go: the delay starts over, with no bit for it,
+    // and what was let go doesn't carry the bit the held word had.
+    EXPECT_EQ(repeat_read(d, ++sample, 0xC, now += kReport, timing), RTDELIVER_REPEAT);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += 9 * kReport, timing), 0u);
+    EXPECT_EQ(repeat_read(d, ++sample, 8, now += kReport, timing), RTDELIVER_REPEAT);
+}
+
 rtshape_out still() {
     rtshape_out f;
     std::memset(&f, 0, sizeof(f));
@@ -103,6 +207,8 @@ void TestDotsFollowPointer() {
 
 int main() {
     TestWordsAgainstLastGot();
+    TestRepeatAsKpad();
+    TestRepeatEdges();
     TestReportLength();
     TestSidewaysNunchukFormat();
     TestDotsFollowPointer();
