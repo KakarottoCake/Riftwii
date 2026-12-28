@@ -685,6 +685,108 @@ void TestGestureKeepsNunchukShake() {
     EXPECT_TRUE(nunchuk_moving > 0);
 }
 
+// A layout's `shake remote` (X here), `shake nunchuk` (R) and `shake` (Y),
+// each on a button of its own.
+rtgcwii fresh_one_hand() {
+    rtgcwii w = fresh();
+    w.shape.shake_flip = 40;
+    w.shape.layout_on = 1;
+    w.shape.layout[10] = RTSHAPE_LAYOUT_SHAKE_REMOTE;
+    w.shape.layout[5] = RTSHAPE_LAYOUT_SHAKE_NUNCHUK;
+    w.shape.layout[11] = RTSHAPE_LAYOUT_SHAKE;
+    return w;
+}
+
+// A layout can shake one hand alone (Twilight Princess swings the sword with
+// the Wii Remote and spins with the Nunchuk): the other rests, in KPAD's
+// status and in its raw samples; plain `shake` still moves both together.
+void TestShakeOneHand() {
+    const struct {
+        std::uint32_t button;
+        bool remote, nunchuk;
+    } cases[] = {{kGcX, true, false}, {kGcR, false, true}, {kGcY, true, true}, {kGcX | kGcR, true, true}};
+    for (const auto& c : cases) {
+        rtgcwii w = fresh_one_hand();
+        Pads p;
+        p.plug(0, c.button);
+        rtshape_out f;
+        for (std::uint32_t t = 1000; t <= 1100; t += 10) {
+            rtgcwii_pads(&w, p.s, t);
+            rtgcwii_wii_remote(&w, 0, t, &f, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
+            EXPECT_EQ(f.hold, 0u);  // a shake presses no Wii button
+            EXPECT_EQ(f.acc_speed, c.remote ? RTSHAPE_SHAKE_SPEED : 0);
+            EXPECT_EQ(f.fs_acc_speed, c.nunchuk ? RTSHAPE_SHAKE_SPEED : 0);
+            if (!c.remote) EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
+            if (!c.nunchuk) EXPECT_EQ(f.fs_acc_value, RTHOME_AXIS_FULL);
+            if (c.remote && c.nunchuk) EXPECT_EQ(f.fs_acc[0], f.acc[0]);  // together
+        }
+        constexpr std::uint32_t kBytes = 66, kCount = 16;
+        std::uint8_t out[kBytes * kCount];
+        const std::uint32_t got = rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 5, 0);
+        EXPECT_EQ(got, kCount);
+        if (got != kCount) continue;
+        int remote_moving = 0, nunchuk_moving = 0;
+        for (std::uint32_t i = 0; i < kCount; ++i) {
+            const std::uint8_t* e = out + i * kBytes;
+            if (((e[2] << 8) | e[3]) != 0) ++remote_moving;
+            for (int k = 42; k < 48; ++k) {
+                if (e[k] == 0) continue;
+                ++nunchuk_moving;
+                break;
+            }
+        }
+        EXPECT_EQ(remote_moving, c.remote ? static_cast<int>(kCount) : 0);
+        EXPECT_EQ(nunchuk_moving, c.nunchuk ? static_cast<int>(kCount) : 0);
+    }
+}
+
+// The hands keep their own time: the Nunchuk's shake starts from its own
+// first count while the Wii Remote's goes on, one let go leaves the other
+// swinging, and with a burst a quick tap of each plays each to its own end.
+// Unplugged, both are forgotten.
+void TestShakeHandsApart() {
+    {
+        rtgcwii w = fresh_one_hand();
+        Pads p;
+        p.plug(0, kGcX);
+        rtgcwii_pads(&w, p.s, 1000);
+        rtgcwii_pads(&w, p.s, 1050);
+        p.plug(0, kGcX | kGcR);
+        rtgcwii_pads(&w, p.s, 1060);
+        EXPECT_EQ(w.shape.shake[0], 7u);                        // from 1, a count every ten ticks
+        EXPECT_EQ(w.shape.shake[RTSHAPE_NUNCHUK_HAND(0)], 1u);  // its first
+        p.plug(0, kGcR);
+        rtgcwii_pads(&w, p.s, 1070);
+        EXPECT_EQ(w.shape.shake[0], 0u);
+        EXPECT_EQ(w.shape.shake[RTSHAPE_NUNCHUK_HAND(0)], 1u + 1u);
+        EXPECT_EQ(w.shape.shake[1], 0u);  // the next player's hands never move
+        EXPECT_EQ(w.shape.shake[RTSHAPE_NUNCHUK_HAND(1)], 0u);
+        rtshape_reset(&w.shape, 0);
+        EXPECT_EQ(w.shape.shake[RTSHAPE_NUNCHUK_HAND(0)], 0u);
+        EXPECT_EQ(w.shape.shake_jump, 0u);
+    }
+    {
+        constexpr std::uint32_t kFrame = RTSHAPE_TICKS_PER_FRAME;
+        rtgcwii w = fresh_one_hand();
+        w.shape.shake_flip = 2 * kFrame;
+        w.shape.shake_burst = 10;
+        Pads p;
+        const auto at = [&](std::uint32_t frame, std::uint32_t buttons, bool remote, bool nunchuk) {
+            p.plug(0, buttons);
+            rtgcwii_pads(&w, p.s, 1000 + frame * kFrame);
+            EXPECT_EQ(w.shape.shake[0] != 0, remote);
+            EXPECT_EQ(w.shape.shake[RTSHAPE_NUNCHUK_HAND(0)] != 0, nunchuk);
+        };
+        at(1, kGcX, true, false);
+        at(2, 0, true, false);
+        at(6, kGcR, true, true);    // the Nunchuk's tap begins at once, inside the other's burst
+        at(7, 0, true, true);
+        at(12, 0, false, true);     // the Wii Remote's ten frames are over
+        at(15, 0, false, true);
+        at(17, 0, false, false);    // and the Nunchuk's
+    }
+}
+
 // KPAD's raw samples between two gestures carry neither: each sample gets
 // the gesture playing at its own time, and one between them the form's own
 // motion (CodeRabbit CLI: the newest one's gesture had been copied there).
@@ -733,6 +835,8 @@ int main() {
     TestUnified();
     TestGestureKeepsNunchukShake();
     TestGestureNotBetweenTwo();
+    TestShakeOneHand();
+    TestShakeHandsApart();
     TestShakeKeepsTime();
     TestMapping();
     TestWords();
