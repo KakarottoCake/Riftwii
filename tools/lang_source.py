@@ -13957,6 +13957,14 @@ _TV_SHAPE = {
         "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요.",
         "4:3 a des bandes sur les côtés. Choisissez Celui du jeu si le jeu a un mode écran large.",
     ),
+    "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.": (
+        "Usa el ajuste de pantalla de la Wii U. Elígelo si el juego tiene modo panorámico.",
+        "Wii Uの画面設定をそのまま使います。ゲームにワイド画面モードがあるときに選んでください。",
+        "Usa o ajuste de tela do Wii U. Escolha se o jogo tiver um modo widescreen.",
+        "Usa l'impostazione schermo del Wii U. Sceglilo se il gioco ha una modalità widescreen.",
+        "Wii U의 화면 설정을 그대로 써요. 게임에 와이드 화면 모드가 있으면 고르세요.",
+        "Utilise le réglage d'écran de la Wii U. À choisir si le jeu a un mode écran large.",
+    ),
 }
 for _msgid, _vals in _TV_SHAPE.items():
     T[_msgid] = _vals[:4]
@@ -18863,6 +18871,8 @@ MORE["ru"].update({
         "В режиме 4:3 игра показана с полосами по бокам, а не растянутой.",
     "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.":
         "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим.",
+    "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.":
+        "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
 })
 
 if __name__ == "__main__":

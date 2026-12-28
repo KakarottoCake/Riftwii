@@ -6468,6 +6468,9 @@ msgstr "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 
 msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
 msgstr "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요."
 
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Wii U의 화면 설정을 그대로 써요. 게임에 와이드 화면 모드가 있으면 고르세요."
+
 msgid "RiftPlay"
 msgstr "RiftPlay"
 

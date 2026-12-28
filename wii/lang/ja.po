@@ -6468,6 +6468,9 @@ msgstr "4:3では、横に伸びず、左右に黒い帯がついて表示され
 msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
 msgstr "4:3は左右に黒い帯がつきます。ゲームにワイド画面モードがあるときは「ゲームのまま」を選んでください。"
 
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Wii Uの画面設定をそのまま使います。ゲームにワイド画面モードがあるときに選んでください。"
+
 msgid "RiftPlay"
 msgstr "RiftPlay"
 

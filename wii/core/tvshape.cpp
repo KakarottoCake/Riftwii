@@ -35,6 +35,8 @@ TvShape g_shape = TvShape::Console;
 // A GameCube game's launch: its loader goes by the hardware access it finds
 // (gcnative.cpp's clocks), so none is kept for it.
 bool g_gamecube = false;
+// The shape for what starts next has been set: before that, the menu runs.
+bool g_starting = false;
 // A reload kept the hardware access for the picture (TvShapeAccessKept).
 bool g_kept_access = false;
 
@@ -96,6 +98,7 @@ bool TvShapeSwitchable() { return mem::TestWiiUPicture() || (is_wii_u() && !runn
 
 void TvShapeForMenu() {
     if (!TvShapeSwitchable()) return;
+    g_starting = false;
     RegisterRestoreAtExit();
     const bool wide = MenuWidescreen();
     if (g_sent == (wide ? 1 : 0)) return;  // called again for another menu setting
@@ -108,6 +111,7 @@ void TvShapeForMenu() {
 
 void SetTvShape(TvShape shape) {
     if (!TvShapeSwitchable()) return;
+    g_starting = true;
     RegisterRestoreAtExit();
     const bool sent = shape == TvShape::Console ? SendConsoleSetting() : Send(shape == TvShape::Wide, "for this game");
     if (sent) g_shape = shape;
@@ -133,7 +137,9 @@ void SetTvShapeForWiiGame(bool told) {
 bool TvShapeWantsAccess() {
     if (g_gamecube || !TvShapeSwitchable()) return false;
     // Nothing to put back: the game and the menu both have the console's own.
-    if (TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return false;
+    // Until something starts its shape isn't known, and a menu reloading into
+    // a cIOS (menuios.cpp) sends it from there.
+    if (g_starting && TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return false;
     return read32(kHardwareAccess) == 0xFFFFFFFF;
 }
 

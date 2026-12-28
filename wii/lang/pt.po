@@ -6468,6 +6468,9 @@ msgstr "Em 4:3, o jogo aparece com barras nas laterais em vez de esticado."
 msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
 msgstr "4:3 tem barras nas laterais. Escolha O do jogo se o jogo tiver um modo widescreen."
 
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Usa o ajuste de tela do Wii U. Escolha se o jogo tiver um modo widescreen."
+
 msgid "RiftPlay"
 msgstr "RiftPlay"
 

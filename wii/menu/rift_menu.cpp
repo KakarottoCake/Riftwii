@@ -19295,12 +19295,16 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcWidescreen &&
 				 riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no)
 				say(tr("16:9 isn't available for this game yet."));
-			else if (ref.what == RowRef::What::GcWidescreen && riftwii::wii::TvShapeSwitchable() &&
-				 riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()) ==
-					 riftwii::TvShape::FourThree)
-				say(tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."));
-			else if (ref.what == RowRef::What::GcWidescreen)
-				say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
+			else if (ref.what == RowRef::What::GcWidescreen) {
+				const riftwii::TvShape shape =
+					riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow());
+				if (!riftwii::wii::TvShapeSwitchable() || shape == riftwii::TvShape::Wide)
+					say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
+				else if (shape == riftwii::TvShape::FourThree)
+					say(tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."));
+				else
+					say(tr("Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."));
+			}
 			else if (ref.what == RowRef::What::GcLan)
 				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
 			else if (ref.what == RowRef::What::GcLanPublic)

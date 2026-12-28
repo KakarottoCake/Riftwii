@@ -33,9 +33,11 @@ void SetTvShapeForGcGame(TvShape shape);
 void SetTvShapeForWiiGame(bool told = true);
 
 // For an IOS reload (reload_ios): whether the next IOS is to keep the
-// hardware access, so that RiftWii can put the picture back later (a launch
-// cancelled or failed, a menu in 4:3 on a cIOS). Only with the picture in
-// another shape than the console's, and not for a GameCube game.
+// hardware access, so that RiftWii can still set the picture under it. Yes
+// for the menu's own reloads (a menu on a cIOS sends the game's shape from
+// there). For a launch's, only with the picture in another shape than the
+// console's, to put it back when the launch is cancelled or fails, and not
+// for a GameCube game.
 bool TvShapeWantsAccess();
 
 // It was kept only for that: TvShapeEndAccess ends it.
