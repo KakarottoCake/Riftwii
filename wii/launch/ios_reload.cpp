@@ -318,6 +318,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const u64 flush_started = gettime();
     mem::FlushMem2Cache();
     const int flush_ms = ms_since(flush_started);
+    const u32 running_version = read32(kIosVersionAddress);
     write32(kIosVersionAddress, 0);
     arm_mem2_check();
     const u64 launched = gettime();
@@ -328,10 +329,13 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const u64 returned = gettime();
     const int returned_ms = static_cast<int>(ticks_to_millisecs(returned - launched));
     if (res < 0) {
+        // Refused: the IOS from before runs on, and is asked for by number
+        // (IOS_GetVersion).
+        write32(kIosVersionAddress, running_version);
         restore_priority();
         if (es_asked) {
             const bool undone = keepaccess_undo(&es_change) != 0;
-            logf("Wii U picture: the reload was refused; the running IOS's ES %s\n",
+            logf("Wii U picture: the reload was refused; IOS%d's ES %s\n", IOS_GetVersion(),
                  !undone                ? "could not be put back as it was"
                  : es_change.count == 0 ? "was changed before it already, and stays so"
                                         : "is as it was before it");
