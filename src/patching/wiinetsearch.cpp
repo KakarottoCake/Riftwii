@@ -1093,6 +1093,35 @@ TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     return out;
 }
 
+std::uint32_t find_heap_options(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x9421FFF0u, kExact},     // stwu r1, -16(r1)
+        {0x7C0802A6u, kExact},     // mflr r0
+        {0x7C841A14u, kExact},     // add r4, r4, r3
+        {0x90010014u, kExact},     // stw r0, 20(r1)
+        {0x38030003u, kExact},     // addi r0, r3, 3
+        {0x5486003Au, kExact},     // clrrwi r6, r4, 2: the end
+        {0x93E1000Cu, kExact},     // stw r31, 12(r1)
+        {0x541F003Au, kExact},     // clrrwi r31, r0, 2: the start
+        {0x7C1F3040u, kExact},     // cmplw r31, r6
+        {0x41810010u, kExact},     // bgt no heap
+        {0x7C1F3050u, kExact},     // subf r0, r31, r6
+        {0x28000064u, kExact},     // cmplwi r0, 100
+        {0x4080000Cu, kExact},     // bge +12
+        {0x38600000u, kExact},     // no heap: li r3, 0
+        {0x48000064u, kExact},     // b the end of the function
+        {0x3C804558u, kExact},     // lis r4, "EX"
+        {0x7CA72B78u, kExact},     // mr r7, r5: the options
+        {0x7FE3FB78u, kExact},     // mr r3, r31
+        {0x38BF0050u, kExact},     // addi r5, r31, 80
+        {0x38845048u, kExact},     // addi r4, r4, "PH"
+        {0x48000001u, kCallOnly},  // bl start the heap
+    };
+    constexpr std::uint32_t kOptionsAt = 16 * 4;
+    const std::uint32_t function = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    return function != 0 ? function + kOptionsAt : 0;
+}
+
 std::uint32_t find_read_status(const std::vector<CodeRange>& text) {
     constexpr ShapeWord shape[] = {
         {0x800D0000u, kKeepRegisters},  // again: lwz r0, let the game go on meanwhile(r13)

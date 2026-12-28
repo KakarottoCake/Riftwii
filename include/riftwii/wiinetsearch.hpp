@@ -187,6 +187,14 @@ struct TuneGone {
 };
 TuneGone find_tune_gone(const std::vector<CodeRange>& text);
 
+// Where the SDK's MEMCreateExpHeapEx(start, size, options) copies the new
+// heap's options: "mr r7, r5". kClearedHeapOptions there adds the option that
+// fills every block with zeros as it is handed out, so a value the game never
+// sets is 0 on every console (game_leaves_memory_unset). 0 when the function
+// isn't found once. Checked on Wii Party's US release only.
+constexpr std::uint32_t kClearedHeapOptions = 0x60A70001u;  // ori r7, r5, 1
+std::uint32_t find_heap_options(const std::vector<CodeRange>& text);
+
 // Mario Strikers Charged's wait for the graphics chip to finish a frame. It
 // asks the clock (os_get_tick) over and over, and after a second takes the
 // chip for hung, throws away what it still has to draw and resets it.

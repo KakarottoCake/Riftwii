@@ -146,7 +146,9 @@ struct SetupPacket {
 // 14 for a press in every reading of an update instead of the newest alone (Wii
 // Sports baseball): a game on the other version would miss the press. 15 for
 // the Nunchuk's movement (Wii Sports boxing), which makes the packets longer.
-constexpr std::uint8_t kSetupVersion = 15;
+// 16 for memory that is cleared as the game gets it (Wii Party): on the other
+// version its characters' first idle moves come at other times.
+constexpr std::uint8_t kSetupVersion = 16;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1492,8 +1494,8 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 }
 
 // The instructions the changes at the controllers' start, in the movie player,
-// in the look at a stopped tune and in the wait for the graphics chip replace,
-// as one number (FNV-1a). They are found before a pack's memory patches go in
+// in the look at a stopped tune, in the start of the game's heaps and in the
+// wait for the graphics chip replace, as one number (FNV-1a). They are found before a pack's memory patches go in
 // and replaced after, so a patch in between shows.
 static std::uint32_t words_to_replace(const WiinetHook& hook) {
     std::uint32_t sum = 2166136261u;
@@ -1502,6 +1504,7 @@ static std::uint32_t words_to_replace(const WiinetHook& hook) {
             sum = (sum ^ reinterpret_cast<const std::uint32_t*>(address)[i]) * 16777619u;
     };
     if (hook.tune_gone.address != 0) add(hook.tune_gone.address, TuneGone::kWords);
+    if (hook.heap_options != 0) add(hook.heap_options, 1);
     if (hook.draw_wait != 0) {
         add(hook.draw_wait, 1);
         add(hook.draw_wait + kDrawWaitSecondRead, 1);
@@ -1705,6 +1708,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: a tune the game waits for stops at once (0x%08x), so the game goes on at "
                                  "the same update on every console.\n", out.tune_gone.address);
 
+    // A value the game never sets is whatever its memory held before, and
+    // that is each console's own.
+    if (game_leaves_memory_unset(game_id)) {
+        out.heap_options = find_heap_options(text);
+        if (out.heap_options != 0)
+            wiinet_services->logf_fn("Wii netplay: the game's memory is cleared as it is handed out (0x%08x), so what "
+                                     "the game never sets is the same on every console.\n", out.heap_options);
+        else
+            wiinet_services->logf_fn("Wii netplay: where the game sets up its memory was not found, so what it never "
+                                     "sets can differ and split the game.\n");
+    }
+
     // Mario Strikers Charged asks the clock until the graphics chip has drawn
     // the frame. A thousand reads make an update, so a console with a slower
     // frame made more of them. And when the other console was gone, the wait
@@ -1761,6 +1776,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // A console whose tunes stop at once and one whose tunes fade would go on
     // at different updates, so the room compares this change too.
     if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
+    if (out.heap_options != 0) out.stream_print = net_pack_hash_word(out.heap_options, out.stream_print);
     // So would one that makes updates while it waits for the graphics chip.
     if (out.draw_wait != 0) out.stream_print = net_pack_hash_word(out.draw_wait, out.stream_print);
     if (streams_full)
@@ -2106,6 +2122,10 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     if (hook.tune_gone.address != 0) {
         store_words(hook.tune_gone.address, hook.tune_gone.words, TuneGone::kWords);
         sync_code(hook.tune_gone.address, TuneGone::kWords * 4);
+    }
+    if (hook.heap_options != 0) {
+        store_words(hook.heap_options, &kClearedHeapOptions, 1);
+        sync_code(hook.heap_options, 4);
     }
     if (hook.draw_wait != 0 && !hook.draw_wait_left) {
         const std::uint32_t real_clock = 0x7C6C42E6u;  // mftb r3
