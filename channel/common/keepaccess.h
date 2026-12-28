@@ -24,8 +24,9 @@ enum {
 int keepaccess_for_next_ios(void);
 
 // Puts back what the last keepaccess_for_next_ios changed. Only while the
-// IOS it patched still runs: for a reload that IOS refused.
-void keepaccess_undo(void);
+// IOS it patched still runs: for a reload that IOS refused. 0 when it could
+// not, and the patch stays.
+int keepaccess_undo(void);
 
 #ifdef __cplusplus
 }

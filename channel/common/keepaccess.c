@@ -63,8 +63,9 @@ int keepaccess_for_next_ios(void) {
     return patched;
 }
 
-void keepaccess_undo(void) {
-    if (g_changed == 0 || read32(0x0D800064) != 0xFFFFFFFF) return;
+int keepaccess_undo(void) {
+    if (g_changed == 0) return 1;
+    if (read32(0x0D800064) != 0xFFFFFFFF) return 0;
     const u16 protection = read16(0x0D8B420A);
     write16(0x0D8B420A, 2);
     int off = 0;
@@ -75,4 +76,5 @@ void keepaccess_undo(void) {
         *(volatile u32*)g_before[g_changed].at = g_before[g_changed].word;
     }
     write16(0x0D8B420A, protection);
+    return off;
 }

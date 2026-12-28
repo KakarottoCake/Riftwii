@@ -153,8 +153,13 @@ void TvShapeKeepAccess() {
 void TvShapeReloadRefused() {
     if (!g_asked) return;
     g_asked = false;
+    if (keepaccess_undo() == 0) {
+        // Still counted as kept, so TvShapeEndAccess ends it for the game.
+        logf("Wii U picture: the reload was refused, and IOS%d's ES could not be put back as it was\n",
+             IOS_GetVersion());
+        return;
+    }
     g_kept_access = g_kept_before;
-    keepaccess_undo();
     logf("Wii U picture: the reload was refused; IOS%d's ES is as it was\n", IOS_GetVersion());
 }
 
