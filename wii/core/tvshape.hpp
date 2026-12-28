@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <string>
 
 #include "riftwii/launch.hpp"
 
@@ -33,23 +32,16 @@ void SetTvShapeForGcGame(TvShape shape);
 // so keeps the console's own shape.
 void SetTvShapeForWiiGame(bool told = true);
 
-// Before an IOS reload (reload_ios): with the picture in another shape than
-// the console's, the next IOS keeps the hardware access, so that RiftWii can
-// put it back later (a launch cancelled or failed, a menu in 4:3 on a cIOS).
-// Not for a GameCube game. Called once the reload is sure to be tried: it
-// changes the running IOS.
-void TvShapeKeepAccess();
+// For an IOS reload (reload_ios): whether the next IOS is to keep the
+// hardware access, so that RiftWii can put the picture back later (a launch
+// cancelled or failed, a menu in 4:3 on a cIOS). Only with the picture in
+// another shape than the console's, and not for a GameCube game.
+bool TvShapeWantsAccess();
 
-// The running IOS refused that reload and stays: what TvShapeKeepAccess
-// changed in it is put back, so a title it starts next doesn't get the
-// hardware access.
-void TvShapeReloadRefused();
+// It was kept only for that: TvShapeEndAccess ends it.
+void TvShapeAccessKept();
 
-// What became of that over the reload, as a clause for its log line ("");
-// empty when nothing was kept.
-std::string TvShapeAccessNote();
-
-// The game starts now: ends the hardware access TvShapeKeepAccess kept, so
+// The game starts now: ends the hardware access kept for the picture, so
 // the game runs without it, as it does otherwise.
 void TvShapeEndAccess();
 

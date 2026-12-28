@@ -29,6 +29,8 @@
 #include "di.hpp"
 #include "disclight.hpp"
 #include "gcadapter.hpp"
+#include "keepaccess.h"
+#include "log.hpp"
 #include "memlimits.hpp"
 #include "nandpermissions.hpp"
 #include "menumusic.hpp"
@@ -295,7 +297,13 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // (padhook.cpp), so a reload refused above (no such IOS, no ticket)
     // must leave the menu's USB as it was.
     USB_Deinitialize();
-    TvShapeKeepAccess();
+
+    // The hardware access, kept over the reload for the Wii U's picture. The
+    // change this makes to the running IOS is put back here too when that
+    // IOS refuses the reload: a title it starts next is not to have it.
+    const bool picture = TvShapeWantsAccess();
+    keepaccess_change es_change{};
+    const bool es_asked = picture && keep_hardware_access("Wii U picture", &es_change);
 
     // Every MEM2 line the data cache holds changed goes to memory first. A
     // changed line the cache writes back on its own inside the window
@@ -321,7 +329,15 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const int returned_ms = static_cast<int>(ticks_to_millisecs(returned - launched));
     if (res < 0) {
         restore_priority();
-        TvShapeReloadRefused();
+        if (es_asked) {
+            const bool undone = keepaccess_undo(&es_change) != 0;
+            logf("Wii U picture: the reload was refused; the running IOS's ES %s\n",
+                 !undone                ? "could not be put back as it was"
+                 : es_change.count == 0 ? "was changed before it already, and stays so"
+                                        : "is as it was before it");
+            // Then at least a game RiftWii starts itself goes without it.
+            if (!undone) TvShapeAccessKept();
+        }
         error = "ES launch failed: " + std::to_string(res);
         restore_subsystems();
         return ReloadResult::Failed;
@@ -416,7 +432,11 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
                       " ms before it); " + mem2_note + "; " +
                       (ipc_ms >= 0 ? "IPC ready after " + std::to_string(ipc_ms) + " ms"
                                    : std::string("IPC ack bit not seen in 400 ms, continued as libogc does")) +
-                      TvShapeAccessNote();
+                      (!picture ? ""
+                       : read32(0x0D800064) != 0xFFFFFFFF ? "; hardware access for the Wii U's picture: lost"
+                       : es_asked ? "; hardware access for the Wii U's picture: kept"
+                                  : "; hardware access for the Wii U's picture: kept, though not asked for");
+    if (es_asked) TvShapeAccessKept();
     IRQ_Request(IRQ_PI_ACR, handler, nullptr);
     __UnmaskIrq(IM_PI_ACR);
     __IPC_Reinitialize();

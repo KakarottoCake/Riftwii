@@ -9,7 +9,6 @@
 
 #include "boot.hpp"
 #include "ios_reload.hpp"
-#include "keepaccess.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
@@ -36,14 +35,8 @@ TvShape g_shape = TvShape::Console;
 // A GameCube game's launch: its loader goes by the hardware access it finds
 // (gcnative.cpp's clocks), so none is kept for it.
 bool g_gamecube = false;
-// TvShapeKeepAccess kept the hardware access over a reload.
+// A reload kept the hardware access for the picture (TvShapeAccessKept).
 bool g_kept_access = false;
-// TvShapeKeepAccess changed the running IOS for the reload being tried, and
-// what g_kept_access was before.
-bool g_asked = false;
-bool g_kept_before = false;
-// What became of it, for the log once that is open again.
-std::string g_access_note;
 
 bool ConsoleWide() { return CONF_GetAspectRatio() == CONF_ASPECT_16_9; }
 
@@ -137,37 +130,14 @@ void SetTvShapeForWiiGame(bool told) {
     SetTvShape(told ? wii_tv_shape(extras.aspect) : TvShape::Console);
 }
 
-void TvShapeKeepAccess() {
-    g_access_note.clear();
-    g_asked = false;
-    if (g_gamecube || !TvShapeSwitchable()) return;
+bool TvShapeWantsAccess() {
+    if (g_gamecube || !TvShapeSwitchable()) return false;
     // Nothing to put back: the game and the menu both have the console's own.
-    if (TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return;
-    if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
-    g_asked = keep_hardware_access("Wii U picture");
-    g_kept_before = g_kept_access;
-    g_kept_access = g_asked || g_kept_access;
-    g_access_note = g_asked ? "asked to keep it" : "could not ask to keep it";
+    if (TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return false;
+    return read32(kHardwareAccess) == 0xFFFFFFFF;
 }
 
-void TvShapeReloadRefused() {
-    if (!g_asked) return;
-    // No IOS number in these lines: reload_ios has cleared the version word.
-    g_asked = false;
-    if (keepaccess_undo() == 0) {
-        // Still counted as kept, so TvShapeEndAccess ends it for the game.
-        logf("Wii U picture: the reload was refused, and the running IOS's ES could not be put back as it was\n");
-        return;
-    }
-    g_kept_access = g_kept_before;
-    logf("Wii U picture: the reload was refused; the running IOS's ES is as it was\n");
-}
-
-std::string TvShapeAccessNote() {
-    if (g_access_note.empty()) return std::string();
-    return "; hardware access for the Wii U's picture: " + g_access_note +
-           (read32(kHardwareAccess) == 0xFFFFFFFF ? ", kept" : ", lost");
-}
+void TvShapeAccessKept() { g_kept_access = true; }
 
 void TvShapeEndAccess() {
     if (!g_kept_access) return;

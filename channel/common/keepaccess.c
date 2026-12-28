@@ -13,15 +13,8 @@
 #include <gccore.h>
 #include <ogc/machine/processor.h>
 
-// The words the last patch changed, as they were, for keepaccess_undo.
-#define KEEPACCESS_PLACES 4
-static struct {
-    u32 at, word;
-} g_before[KEEPACCESS_PLACES];
-static int g_changed;
-
-int keepaccess_for_next_ios(void) {
-    g_changed = 0;
+int keepaccess_for_next_ios(struct keepaccess_change* change) {
+    if (change != NULL) change->count = 0;
     if (read32(0x0D800064) != 0xFFFFFFFF) return KEEPACCESS_NO_ACCESS;
     static const u8 kRights[] = {0x68, 0x5B, 0x22, 0xEC, 0x00, 0x52, 0x18, 0x9B,
                                  0x68, 0x1B, 0x46, 0x98, 0x07, 0xDB};
@@ -51,10 +44,11 @@ int keepaccess_for_next_ios(void) {
         const unsigned shift = (3 - ((at + 25) & 3)) * 8;
         volatile u32* w = (volatile u32*)word;
         // Not one an earlier call patched: that caller still wants it.
-        if (((*w >> shift) & 0xFFu) != 0x01u && g_changed < KEEPACCESS_PLACES) {
-            g_before[g_changed].at = word;
-            g_before[g_changed].word = *w;
-            ++g_changed;
+        if (change != NULL && ((*w >> shift) & 0xFFu) != 0x01u) {
+            if (change->count == KEEPACCESS_PLACES) continue;  // no more than can be put back
+            change->at[change->count] = word;
+            change->word[change->count] = *w;
+            ++change->count;
         }
         *w = (*w & ~(0xFFu << shift)) | (0x01u << shift);
         ++patched;
@@ -63,18 +57,15 @@ int keepaccess_for_next_ios(void) {
     return patched;
 }
 
-int keepaccess_undo(void) {
-    if (g_changed == 0) return 1;
+int keepaccess_undo(const struct keepaccess_change* change) {
+    if (change->count == 0) return 1;
     if (read32(0x0D800064) != 0xFFFFFFFF) return 0;
     const u16 protection = read16(0x0D8B420A);
     write16(0x0D8B420A, 2);
     int off = 0;
     for (int tries = 0; tries < 1000 && !off; ++tries) off = (read16(0x0D8B420A) & 1) == 0;
     // Last one first: two places in one word leave it as it was at first.
-    while (off && g_changed > 0) {
-        --g_changed;
-        *(volatile u32*)g_before[g_changed].at = g_before[g_changed].word;
-    }
+    for (int i = change->count; off && i > 0; --i) *(volatile u32*)change->at[i - 1] = change->word[i - 1];
     write16(0x0D8B420A, protection);
     return off;
 }

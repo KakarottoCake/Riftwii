@@ -5476,8 +5476,8 @@ bool debug_off(const char* what) {
 
 // The patch itself is in channel/common/keepaccess.c, shared with the
 // channel installer, which makes the same reloads on its way back here.
-bool keep_hardware_access(const char* who) {
-    const int patched = keepaccess_for_next_ios();
+bool keep_hardware_access(const char* who, keepaccess_change* change) {
+    const int patched = keepaccess_for_next_ios(change);
     if (patched == KEEPACCESS_NO_ACCESS) {
         logf("%s: no AHBPROT access, IOS%d's ES left as it is\n", who, IOS_GetVersion());
         return false;
