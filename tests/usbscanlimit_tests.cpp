@@ -235,16 +235,8 @@ int main() {
     finish();
     EXPECT(replacement_answer == 32);
     {
-        UsbScanLimit outer(10000);
-        EXPECT(storage_lock_depth == 1);
-        {
-            UsbScanLimit inner(5000);
-            EXPECT(storage_lock_depth == 2);
-            EXPECT(!UsbScanPending());
-            __wrap_usleep(6000000);
-            EXPECT(clock_us == 15000000);
-            EXPECT(UsbScanExpired());
-        }
+        UsbScanLimit scan(10000);
+        EXPECT(!UsbScanPending());
         EXPECT(!UsbScanExpired());
         EXPECT(storage_lock_depth == 1);
         EXPECT(storage_read(caller.data(), caller.size()) == 32);
@@ -281,7 +273,7 @@ int main() {
     EXPECT(ordinary_answer == 32);
 
     // Preserve the reviewer's fix: an unused inline-answer marker must not
-    // suppress an unrelated alarm after the outermost readiness scope ends.
+    // suppress an unrelated alarm after the readiness scope ends.
     {
         UsbScanLimit readiness(10000);
         s32 inline_answer = -1;

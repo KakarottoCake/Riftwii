@@ -76,7 +76,7 @@ int32_t NetResolve(const char* name, uint32_t* ip) {
     if (name == nullptr || ip == nullptr) return 0;
     NetServer server;
     std::string why;
-    if (!ResolveServer(name, 0, server, why, true)) {
+    if (!ResolveServer(name, 0, server, why, true, true)) {
         logf("Network: %s\n", why.c_str());
         return 0;
     }

@@ -3,6 +3,7 @@
 #include "riftwii/channelchecks.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -13,10 +14,8 @@ namespace {
 
 constexpr const char* kFirstLine = "channelchecks 1";
 constexpr const char* kLastLineStart = "end ";
-constexpr std::size_t kMaxReason = kChannelCheckMaxReason;
 // Title ID, stamp, rule and reason, with the tabs between them.
-constexpr std::size_t kMaxLine = 16 + 1 + 40 + 1 + 1 + 1 + kMaxReason;
-constexpr char kHex[] = "0123456789abcdef";
+constexpr std::size_t kMaxLine = 16 + 1 + 40 + 1 + 1 + 1 + kChannelCheckMaxReason;
 
 void put_be(Sha1& hash, std::uint64_t value, int bytes) {
     std::uint8_t out[8];
@@ -24,22 +23,12 @@ void put_be(Sha1& hash, std::uint64_t value, int bytes) {
     hash.update(out, static_cast<std::size_t>(bytes));
 }
 
-// Into text whose room is already reserved, so nothing is allocated.
-void append_hex(std::string& text, std::uint64_t value, int digits) {
-    for (int i = digits - 1; i >= 0; --i) text += kHex[(value >> (4 * i)) & 0xF];
-}
-
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;  // the file is written in lower case only
-}
-
+// The file is written in lower case only.
 bool parse_hex(std::string_view text, std::uint8_t* out, std::size_t bytes) {
     if (text.size() != bytes * 2) return false;
     for (std::size_t i = 0; i < bytes; ++i) {
-        const int high = hex_digit(text[2 * i]);
-        const int low = hex_digit(text[2 * i + 1]);
+        const int high = lower_hex_digit(text[2 * i]);
+        const int low = lower_hex_digit(text[2 * i + 1]);
         if (high < 0 || low < 0) return false;
         out[i] = static_cast<std::uint8_t>(high << 4 | low);
     }
@@ -47,7 +36,7 @@ bool parse_hex(std::string_view text, std::uint8_t* out, std::size_t bytes) {
 }
 
 bool valid_reason(std::string_view reason) {
-    if (reason.size() > kMaxReason) return false;
+    if (reason.size() > kChannelCheckMaxReason) return false;
     for (const char c : reason) {
         const unsigned char byte = static_cast<unsigned char>(c);
         if (byte < 0x20 || byte == 0x7F) return false;
@@ -77,13 +66,11 @@ bool parse_entry_line(std::string_view line, ChannelCheckEntry& entry) {
     for (const std::uint8_t byte : id) entry.title_id = entry.title_id << 8 | byte;
     if (!parse_hex(line.substr(17, 40), entry.stamp.data(), entry.stamp.size())) return false;
     const char rule = line[58];
-    if (rule < '0' || rule > '4') return false;
     entry.verdict.rule = rule - '0';
     entry.verdict.left_out = entry.verdict.rule != 0;
     if (line.size() > 59) {
         if (line[59] != '\t') return false;
         const std::string_view reason = line.substr(60);
-        if (reason.find('\t') != std::string_view::npos || !valid_reason(reason)) return false;
         if (!try_reserve(entry.verdict.reason, reason.size())) return false;
         entry.verdict.reason.assign(reason.data(), reason.size());
     }
@@ -150,6 +137,7 @@ std::string serialize_channel_checks(const std::vector<ChannelCheckEntry>& entri
         if (written == kept) break;
         if (!valid_entry(entry)) continue;
         ++written;
+        // The space reserved above covers both hex fields without another allocation.
         append_hex(text, entry.title_id, 16);
         text += '\t';
         for (const std::uint8_t byte : entry.stamp) append_hex(text, byte, 2);

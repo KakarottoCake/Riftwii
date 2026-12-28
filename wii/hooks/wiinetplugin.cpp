@@ -36,6 +36,7 @@ int rename_path(const char* from, const char* to) { return std::rename(from, to)
 const WiinetServices kServices = {
     logf,
     ProgressNote,
+    ProgressStage,
     NetStart,
     RoomSend,
     RoomOpenWays,
@@ -46,7 +47,6 @@ const WiinetServices kServices = {
     net_socket,
     net_bind,
     net_fcntl,
-    net_close,
     net_recvfrom,
     usleep,
     stash::GetLaunchBlob,
@@ -292,24 +292,22 @@ bool CopyNetSaveInto(const std::uint8_t* bundle, std::size_t size, const std::st
     return call_wiinet(request, why);
 }
 
-std::vector<std::uint8_t> ReadOwnMiis() {
+static std::vector<std::uint8_t> read_bundle(WiinetAction action) {
     std::vector<std::uint8_t> out;
     std::string ignored;
     WiinetRequest request;
-    request.action = WiinetAction::ReadOwnMiis;
+    request.action = action;
     request.bundle = &out;
     (void)call_wiinet(request, ignored);
     return out;
 }
 
+std::vector<std::uint8_t> ReadOwnMiis() {
+    return read_bundle(WiinetAction::ReadOwnMiis);
+}
+
 std::vector<std::uint8_t> ReadSharedMiis() {
-    std::vector<std::uint8_t> out;
-    std::string ignored;
-    WiinetRequest request;
-    request.action = WiinetAction::ReadSharedMiis;
-    request.bundle = &out;
-    (void)call_wiinet(request, ignored);
-    return out;
+    return read_bundle(WiinetAction::ReadSharedMiis);
 }
 
 bool WriteSharedMiis(const std::uint8_t* list, std::size_t size, unsigned& count, std::string& error) {
@@ -323,13 +321,7 @@ bool WriteSharedMiis(const std::uint8_t* list, std::size_t size, unsigned& count
 }
 
 std::vector<std::uint8_t> wiinet_empty_save() {
-    std::vector<std::uint8_t> out;
-    std::string ignored;
-    WiinetRequest request;
-    request.action = WiinetAction::EmptySave;
-    request.bundle = &out;
-    (void)call_wiinet(request, ignored);
-    return out;
+    return read_bundle(WiinetAction::EmptySave);
 }
 
 std::vector<std::uint8_t> wiinet_shared_join(const std::vector<std::uint8_t>& miis,

@@ -19,9 +19,7 @@ int main() {
         // Expected: required, interrupted, returned, offer Not now, clear marker.
         {"first old-channel start", true, 13, 14, Attempt::None, false, {true, false, false, false, false}},
         {"installer opened without an observed finish", true, 13, 14, Attempt::Opened, false, {true, true, false, true, false}},
-        {"interruption still present next start", true, 13, 14, Attempt::Opened, false, {true, true, false, true, false}},
         {"installer returned without updating offers Not now", true, 13, 14, Attempt::Returned, false, {true, false, true, true, false}},
-        {"normal return still offers Not now next start", true, 13, 14, Attempt::Returned, false, {true, false, true, true, false}},
         {"refused hand-off clears a stale marker", true, 13, 14, Attempt::Opened, true, {true, false, false, true, true}},
         {"refused hand-off supersedes a returned marker", true, 13, 14, Attempt::Returned, true, {true, false, false, true, true}},
         {"refused without a marker", true, 13, 14, Attempt::None, true, {true, false, false, true, false}},

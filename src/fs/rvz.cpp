@@ -421,9 +421,8 @@ bool RvzImage::load_group(std::uint32_t index, std::uint32_t payload, std::uint6
     }
     const bool compressed = (g.size & 0x80000000u) != 0 && static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     const std::uint32_t body = g.packed != 0 ? g.packed : payload;
-    const std::uint64_t expected64 = std::uint64_t(body) + std::uint64_t(lists) * (2 + 22 * kMaxExceptions);
-    if (expected64 > 0xFFFFFFFFu) return fail("group " + std::to_string(index) + " claims an impossible size");
-    const auto expected = static_cast<std::uint32_t>(expected64);
+    // open() caps both the packed body and the chunk that determines the list count.
+    const std::uint32_t expected = body + lists * (2 + 22 * kMaxExceptions);
     if (!decode(std::uint64_t(g.offset4) * 4, stored, compressed, expected, unpacked_)) {
         return fail("group " + std::to_string(index) + ": " + error_);
     }
@@ -608,6 +607,36 @@ bool RvzImage::read_disc_partition(std::size_t index, std::uint64_t offset, std:
     return true;
 }
 
+static bool append_entry(RvzRuntimeTable& out, std::uint32_t offset4, std::uint32_t flags, std::string& error) {
+    std::uint8_t entry[8];
+    put_be32(entry, offset4);
+    put_be32(entry + 4, flags);
+    if (!try_append(out.entries, entry, entry + sizeof entry)) {
+        error = "not enough memory for the game's cluster table";
+        return false;
+    }
+    ++out.group_count;
+    return true;
+}
+
+bool RvzImage::append_runtime_group(const Group& group, std::uint32_t payload, RvzRuntimeTable& out,
+                                    std::string& error) const {
+    const std::uint32_t stored = group.size & 0x7FFFFFFFu;
+    const bool zstd = static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
+    std::uint32_t flags = stored;
+    if (stored != 0 && zstd && (group.size & 0x80000000u) != 0) flags |= 0x80000000u;
+    if (stored != 0 && group.packed != 0) flags |= 0x40000000u;
+    if (!append_entry(out, group.offset4, flags, error)) return false;
+    out.max_stored = std::max(out.max_stored, stored);
+    if (flags & 0x80000000u) {
+        out.max_compressed = std::max(out.max_compressed, stored);
+    } else {
+        out.max_raw = std::max(out.max_raw, stored);
+    }
+    if (stored != 0) out.max_body = std::max(out.max_body, group.packed != 0 ? group.packed : payload);
+    return true;
+}
+
 bool RvzImage::disc_runtime_table_for(std::size_t index, RvzRuntimeTable& out, std::string& error) const {
     const RvzPartition& part = head_.partitions[index];
     const std::uint32_t clusters = part.data[0].sector_count;
@@ -644,10 +673,7 @@ bool RvzImage::disc_runtime_table_for(std::size_t index, RvzRuntimeTable& out, s
             out.max_encrypted = kSector;
             out.max_body = kSectorData;
         }
-        for (std::uint32_t w : words) {
-            for (int shift = 24; shift >= 0; shift -= 8) out.entries.push_back(static_cast<std::uint8_t>(w >> shift));
-        }
-        ++out.group_count;
+        if (!append_entry(out, words[0], words[1], error)) return false;
     }
     out.first_groups = out.group_count;
     error.clear();
@@ -719,7 +745,6 @@ bool RvzImage::runtime_table(std::size_t index, RvzRuntimeTable& out, std::strin
     if (disc_) return disc_runtime_table_for(index, out, error);
     const RvzPartition& part = head_.partitions[index];
     const std::uint32_t per_group = head_.chunk_size / kSector;
-    const bool zstd = static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     if (per_group == 0 || part.data[0].sector_count == 0) {
         error = "partition " + std::to_string(index) + " holds no data";
         return false;
@@ -743,29 +768,8 @@ bool RvzImage::runtime_table(std::size_t index, RvzRuntimeTable& out, std::strin
         }
         if (s == 0) out.first_groups = needed;
         for (std::uint32_t j = 0; j < needed; ++j) {
-            const Group& g = groups_[pd.group_index + j];
-            const std::uint32_t stored = g.size & 0x7FFFFFFFu;
             const std::uint32_t sectors = std::min<std::uint32_t>(per_group, pd.sector_count - j * per_group);
-            const std::uint32_t body = g.packed != 0 ? g.packed : sectors * kSectorData;
-            if (stored > 0x1FFFFFFFu || g.packed > 0x1FFFFFFFu) {
-                error = "group " + std::to_string(pd.group_index + j) + " is too large";
-                return false;
-            }
-            std::uint32_t word1 = stored;
-            if (stored != 0 && zstd && (g.size & 0x80000000u) != 0) word1 |= 0x80000000u;
-            if (stored != 0 && g.packed != 0) word1 |= 0x40000000u;
-            const std::uint32_t words[2] = {g.offset4, word1};
-            for (std::uint32_t w : words) {
-                for (int shift = 24; shift >= 0; shift -= 8) out.entries.push_back(static_cast<std::uint8_t>(w >> shift));
-            }
-            out.max_stored = std::max(out.max_stored, stored);
-            if (word1 & 0x80000000u) {
-                out.max_compressed = std::max(out.max_compressed, stored);
-            } else {
-                out.max_raw = std::max(out.max_raw, stored);
-            }
-            if (stored != 0) out.max_body = std::max(out.max_body, body);
-            ++out.group_count;
+            if (!append_runtime_group(groups_[pd.group_index + j], sectors * kSectorData, out, error)) return false;
         }
     }
     error.clear();
@@ -778,7 +782,6 @@ bool RvzImage::disc_runtime_table(RvzRuntimeTable& out, std::string& error) cons
         error = "the image has partitions: its disc is not read as raw data";
         return false;
     }
-    const bool zstd = static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     const std::uint64_t chunk = head_.chunk_size;
     const std::uint64_t chunks = (head_.iso_size + chunk - 1) / chunk;
     if (chunks > 0xFFFFFu) {
@@ -807,27 +810,7 @@ bool RvzImage::disc_runtime_table(RvzRuntimeTable& out, std::string& error) cons
             error = "disc offset " + std::to_string(start) + " is not stored as a whole group";
             return false;
         }
-        const Group& g = groups_[group];
-        const std::uint32_t stored = g.size & 0x7FFFFFFFu;
-        if (stored > 0x3FFFFFFFu || g.packed > 0x3FFFFFFFu) {
-            error = "group " + std::to_string(group) + " is too large";
-            return false;
-        }
-        std::uint32_t word1 = stored;
-        if (stored != 0 && zstd && (g.size & 0x80000000u) != 0) word1 |= 0x80000000u;
-        if (stored != 0 && g.packed != 0) word1 |= 0x40000000u;
-        const std::uint32_t words[2] = {g.offset4, word1};
-        for (std::uint32_t w : words) {
-            for (int shift = 24; shift >= 0; shift -= 8) out.entries.push_back(static_cast<std::uint8_t>(w >> shift));
-        }
-        out.max_stored = std::max(out.max_stored, stored);
-        if (word1 & 0x80000000u) {
-            out.max_compressed = std::max(out.max_compressed, stored);
-        } else {
-            out.max_raw = std::max(out.max_raw, stored);
-        }
-        if (stored != 0) out.max_body = std::max(out.max_body, g.packed != 0 ? g.packed : payload);
-        ++out.group_count;
+        if (!append_runtime_group(groups_[group], payload, out, error)) return false;
     }
     out.first_groups = out.group_count;
     error.clear();

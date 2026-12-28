@@ -4,12 +4,12 @@
 
 #include <ogc/cache.h>
 #include <ogc/gx.h>
-#include <zlib.h>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 
+#include "covers.hpp"
 #include "httpmem.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
@@ -30,28 +30,7 @@ constexpr std::size_t kScratchBytes = kRiiTagImageMaxBytes + std::size_t(1200) *
 // The picture shrunk to the menu's size, as rows and then as GX's tiles.
 constexpr std::size_t kShownBytes = std::size_t(kRiiTagShownWidth) * kRiiTagShownHeight * 4;
 
-// A block of MEM2 that is kept between visits when it cannot be given back
-// (the arena only moves one way: see skin::Mem2Release).
-struct Block {
-    u8* data = nullptr;
-    std::size_t bytes = 0;
-};
-Block g_texture, g_work;
-
-bool Ensure(Block& block, std::size_t need) {
-    if (block.data && block.bytes >= need) return true;
-    if (block.data && skin::Mem2Release(block.data, block.bytes)) block = Block{};
-    block.data = skin::Mem2Alloc(need, skin::Mem2Part::RiiTag);
-    block.bytes = block.data ? need : 0;
-    return block.data != nullptr;
-}
-
-std::size_t Giveback(Block& block) {
-    if (!block.data || !skin::Mem2Release(block.data, block.bytes)) return 0;
-    const std::size_t released = block.bytes;
-    block = Block{};
-    return released;
-}
+skin::PageBlock g_texture, g_work;
 
 // The work block's parts.
 struct WorkParts {
@@ -73,21 +52,6 @@ std::string g_url;
 TagState g_state = TagState::Idle;
 std::string g_error;
 
-// The PNG's zlib stream (pngdecode.hpp). zlib's own state (about 45 KB)
-// comes from the heap, as the covers' does.
-bool Inflate(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size) {
-    z_stream z = {};
-    if (inflateInit(&z) != Z_OK) return false;
-    z.next_in = const_cast<Bytef*>(data);
-    z.avail_in = static_cast<uInt>(size);
-    z.next_out = out;
-    z.avail_out = static_cast<uInt>(out_size);
-    int result = Z_OK;
-    while (z.avail_out > 0 && result == Z_OK) result = inflate(&z, Z_SYNC_FLUSH);
-    inflateEnd(&z);
-    return z.avail_out == 0 && (result == Z_OK || result == Z_STREAM_END || result == Z_BUF_ERROR);
-}
-
 // On the network's thread: download, decode, shrink, into g_texture.
 void RunDownload() {
     g_jobOk = false;
@@ -104,7 +68,7 @@ void RunDownload() {
     }
     const std::uint8_t* rgba = nullptr;
     std::uint32_t width = 0, height = 0;
-    if (!decode_png_in(get.buffer + get.body_offset, get.body_length, &Inflate, kRiiTagImageMaxSide, g_parts.scratch,
+    if (!decode_png_in(get.buffer + get.body_offset, get.body_length, &InflateCoverPng, kRiiTagImageMaxSide, g_parts.scratch,
                        kScratchBytes, rgba, width, height, g_jobError)) {
         g_running = false;
         return;
@@ -127,10 +91,11 @@ bool Open(std::string& error) {
     const std::size_t work = tls + kRawBytes + kScratchBytes + kShownBytes;
     // The texture first: the work block, on top of it, is the one most
     // likely to be given back.
-    if (!Ensure(g_texture, kShownBytes) || !Ensure(g_work, work)) {
+    if (!g_texture.Ensure(kShownBytes, skin::Mem2Part::RiiTag) ||
+        !g_work.Ensure(work, skin::Mem2Part::RiiTag)) {
         error = "there is not enough free memory to show the tag";
-        Giveback(g_work);
-        Giveback(g_texture);
+        g_work.GiveBack();
+        g_texture.GiveBack();
         return false;
     }
     u8* at = g_work.data;
@@ -160,8 +125,8 @@ void Close() {
     g_state = TagState::Idle;
     // Last taken, first given back.
     std::size_t released = 0;
-    released += Giveback(g_work);
-    released += Giveback(g_texture);
+    released += g_work.GiveBack();
+    released += g_texture.GiveBack();
     if (released > 0) {
         logf("RiiTag: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
     }

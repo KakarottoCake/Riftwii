@@ -8,6 +8,7 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/wiicrypt.hpp"
 #include "riftwii/byteorder.hpp"
 
@@ -43,7 +44,6 @@ constexpr std::size_t kAreaIv = 0x00;
 constexpr std::size_t kAreaBlocksCount = 0x04;
 constexpr std::size_t kAreaRootDirectory = 0x08;
 constexpr std::size_t kAreaBlockLog2 = 0x15;
-constexpr std::size_t kAreaHeaderBytes = 0x60;
 
 // A directory tree block: the block header, a 32-byte sub-allocator, then
 // the tree's root node offset and its count of names.
@@ -87,7 +87,6 @@ std::uint32_t div_ceil(std::uint32_t n, std::uint32_t d) {
 // The SHA-1 a metadata block carries of itself: over the whole block, its
 // own 20 bytes counted as 0xFF.
 bool metadata_hash_ok(const std::vector<std::uint8_t>& block) {
-    if (block.size() < kBlockHeaderBytes) return false;
     static const std::uint8_t kPlaceholder[kHashBytes] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
                                                           0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     Sha1 sha;
@@ -113,34 +112,46 @@ std::string block_text(std::uint32_t physical) {
     return "block " + std::to_string(physical);
 }
 
-}  // namespace
-
-std::string wfs_lower(const std::string& name) {
-    std::string out = name;
-    for (char& c : out) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+bool physical_block(const WfsVolume::Area& area, std::uint32_t area_block, const char* kind,
+                    std::uint32_t& physical32, std::string& error) {
+    // An area block is 1 or 2 physical blocks; the IV and the drive's
+    // address both count from the area's first block.
+    const std::uint8_t area_shift = static_cast<std::uint8_t>(area.log2 - kPhysicalLog2);
+    const std::uint64_t physical = area.first + (std::uint64_t{area_block} << area_shift);
+    if (physical > 0xFFFFFFFFull) {
+        error = kind + std::to_string(area_block) + " lies past the end of the drive";
+        return false;
     }
-    return out;
+    physical32 = static_cast<std::uint32_t>(physical);
+    return true;
 }
 
-void WfsVolume::decrypt_block0(std::vector<std::uint8_t>& block, std::uint32_t sectors) const {
+bool read_area_header(const std::uint8_t* area, const char* owner, WfsVolume::Area& out, std::string& error) {
+    out.iv = be32(area + kAreaIv);
+    out.log2 = area[kAreaBlockLog2];
+    out.root_directory = be32(area + kAreaRootDirectory);
+    if (out.log2 < kPhysicalLog2 || out.log2 > kPhysicalLog2 + 1) {
+        error = std::string(owner) + " block size (2^" + std::to_string(out.log2) + ") is not 4 or 8 KiB";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+void WfsVolume::decrypt_block(std::vector<std::uint8_t>& block, std::uint32_t sectors, std::uint32_t iv) const {
     if (!encrypted_) return;
     std::uint8_t aes_iv[16];
     put_be32(aes_iv, static_cast<std::uint32_t>(block.size()));
-    put_be32(aes_iv + 4, 0);
+    put_be32(aes_iv + 4, iv);
     put_be32(aes_iv + 8, sectors);
     put_be32(aes_iv + 12, kSectorBytes);
     const Aes128 aes(key_);
     aes.cbc_decrypt(aes_iv, block.data(), block.data(), block.size());
 }
 
-bool WfsVolume::read_block(std::uint32_t physical, std::uint8_t log2, std::uint32_t data_bytes, std::uint32_t iv,
+bool WfsVolume::read_block(std::uint32_t physical, std::uint32_t data_bytes, std::uint32_t iv,
                            bool encrypted, std::vector<std::uint8_t>& out, std::string& error) const {
-    const std::uint32_t capacity = std::uint32_t{1} << log2;
-    if (data_bytes == 0 || data_bytes > capacity) {
-        error = block_text(physical) + " was asked for " + std::to_string(data_bytes) + " bytes";
-        return false;
-    }
     // Sectors are read and decrypted whole; the data's own size is what
     // the caller keeps.
     const std::uint32_t aligned = div_ceil(data_bytes, kSectorBytes) * kSectorBytes;
@@ -158,15 +169,7 @@ bool WfsVolume::read_block(std::uint32_t physical, std::uint8_t log2, std::uint3
         error = block_text(physical) + " could not be read from the drive";
         return false;
     }
-    if (encrypted_ && encrypted) {
-        std::uint8_t aes_iv[16];
-        put_be32(aes_iv, aligned);
-        put_be32(aes_iv + 4, iv);
-        put_be32(aes_iv + 8, sectors_);
-        put_be32(aes_iv + 12, kSectorBytes);
-        const Aes128 aes(key_);
-        aes.cbc_decrypt(aes_iv, out.data(), out.data(), aligned);
-    }
+    if (encrypted) decrypt_block(out, sectors_, iv);
     return true;
 }
 
@@ -177,15 +180,8 @@ std::uint32_t WfsVolume::block_iv(const Area& area, std::uint32_t physical) cons
 
 bool WfsVolume::metadata_block(const Area& area, std::uint32_t area_block, std::uint8_t log2,
                                const std::vector<std::uint8_t>*& out, std::string& error) const {
-    // An area block is 1 or 2 physical blocks; the IV and the drive's
-    // address both count from the area's first block.
-    const std::uint8_t area_shift = static_cast<std::uint8_t>(area.log2 - kPhysicalLog2);
-    const std::uint64_t physical = area.first + (std::uint64_t{area_block} << area_shift);
-    if (physical > 0xFFFFFFFFull) {
-        error = "area block " + std::to_string(area_block) + " lies past the end of the drive";
-        return false;
-    }
-    const auto physical32 = static_cast<std::uint32_t>(physical);
+    std::uint32_t physical32;
+    if (!physical_block(area, area_block, "area block ", physical32, error)) return false;
     for (auto it = cache_.begin(); it != cache_.end(); ++it) {
         if (it->physical == physical32 && it->log2 == log2) {
             cache_.splice(cache_.begin(), cache_, it);
@@ -196,7 +192,7 @@ bool WfsVolume::metadata_block(const Area& area, std::uint32_t area_block, std::
     Cached fresh;
     fresh.physical = physical32;
     fresh.log2 = log2;
-    if (!read_block(physical32, log2, std::uint32_t{1} << log2, block_iv(area, physical32), true, fresh.bytes, error))
+    if (!read_block(physical32, std::uint32_t{1} << log2, block_iv(area, physical32), true, fresh.bytes, error))
         return false;
     if (!metadata_hash_ok(fresh.bytes)) {
         error = block_text(physical32) + " (metadata) fails its hash: the drive is damaged";
@@ -208,17 +204,12 @@ bool WfsVolume::metadata_block(const Area& area, std::uint32_t area_block, std::
     return true;
 }
 
-bool WfsVolume::data_block(const Area& area, std::uint32_t area_block, std::uint8_t log2, std::uint32_t data_bytes,
+bool WfsVolume::data_block(const Area& area, std::uint32_t area_block, std::uint32_t data_bytes,
                            const std::uint8_t* hash, bool encrypted, std::vector<std::uint8_t>& out,
                            std::string& error) const {
-    const std::uint8_t area_shift = static_cast<std::uint8_t>(area.log2 - kPhysicalLog2);
-    const std::uint64_t physical = area.first + (std::uint64_t{area_block} << area_shift);
-    if (physical > 0xFFFFFFFFull) {
-        error = "data block " + std::to_string(area_block) + " lies past the end of the drive";
-        return false;
-    }
-    const auto physical32 = static_cast<std::uint32_t>(physical);
-    if (!read_block(physical32, log2, data_bytes, block_iv(area, physical32), encrypted, out, error)) return false;
+    std::uint32_t physical32;
+    if (!physical_block(area, area_block, "data block ", physical32, error)) return false;
+    if (!read_block(physical32, data_bytes, block_iv(area, physical32), encrypted, out, error)) return false;
     // The hash covers the sectors read, the padding after the data too.
     Sha1 sha;
     sha.update(out.data(), out.size());
@@ -269,7 +260,7 @@ bool WfsVolume::open(BlockReader reader, std::uint64_t first_lba, std::uint64_t 
     if (sectors != 0) candidates.push_back(static_cast<std::uint32_t>(sectors));
     if (sectors == 0 || encrypted_) {
         std::vector<std::uint8_t> peek(raw);
-        decrypt_block0(peek, 0);
+        decrypt_block(peek, 0, 0);
         const std::uint64_t quota_blocks = be32(peek.data() + kBlockHeaderBytes + kDeviceRootQuotaBlocks);
         const std::uint8_t* area = peek.data() + kBlockHeaderBytes + kDeviceHeaderBytes;
         const std::uint8_t area_log2 = area[kAreaBlockLog2];
@@ -295,7 +286,7 @@ bool WfsVolume::open(BlockReader reader, std::uint64_t first_lba, std::uint64_t 
         for (std::uint8_t log2 : {kPhysicalLog2, static_cast<std::uint8_t>(kPhysicalLog2 + 1)}) {
             if ((std::size_t{1} << log2) > raw.size()) continue;
             block0.assign(raw.begin(), raw.begin() + (std::ptrdiff_t{1} << log2));
-            decrypt_block0(block0, sectors_);
+            decrypt_block(block0, sectors_, 0);
             if (metadata_hash_ok(block0)) {
                 found = true;
                 break;
@@ -313,28 +304,13 @@ bool WfsVolume::open(BlockReader reader, std::uint64_t first_lba, std::uint64_t 
     version_ = be32(block0.data() + kDeviceVersion);
     device_type_ = be16(block0.data() + kDeviceType);
     const std::uint8_t* area = block0.data() + kBlockHeaderBytes + kDeviceHeaderBytes;
-    if (kBlockHeaderBytes + kDeviceHeaderBytes + kAreaHeaderBytes > block0.size()) {
-        error = "block 0 is too small for the root area's header";
-        return false;
-    }
     root_.first = 0;
-    root_.iv = be32(area + kAreaIv);
-    root_.log2 = area[kAreaBlockLog2];
-    root_.root_directory = be32(area + kAreaRootDirectory);
-    if (root_.log2 < kPhysicalLog2 || root_.log2 > kPhysicalLog2 + 1) {
-        error = "the root area's block size (2^" + std::to_string(root_.log2) + ") is not 4 or 8 KiB";
-        return false;
-    }
-    return true;
+    return read_area_header(area, "the root area's", root_, error);
 }
 
 bool WfsVolume::tree_pairs(const std::vector<std::uint8_t>& block, bool parent_tree,
                            std::vector<std::pair<std::string, std::uint32_t>>& out, std::string& error) const {
     out.clear();
-    if (block.size() < kTreeFirstNode) {
-        error = "a directory block is too small for its tree";
-        return false;
-    }
     const std::uint16_t count = be16(block.data() + kTreeCount);
     if (count == 0) return true;
 
@@ -405,21 +381,10 @@ bool WfsVolume::quota_area(const Area& parent, std::uint32_t area_block, std::ui
     // parent's); everything inside it then counts from that block.
     const std::vector<std::uint8_t>* header = nullptr;
     if (!metadata_block(parent, area_block, log2, header, error)) return false;
-    if (header->size() < kBlockHeaderBytes + kAreaHeaderBytes) {
-        error = "a quota's header block is too small";
-        return false;
-    }
     const std::uint8_t* area = header->data() + kBlockHeaderBytes;
     const std::uint8_t area_shift = static_cast<std::uint8_t>(parent.log2 - kPhysicalLog2);
     out.first = parent.first + (area_block << area_shift);
-    out.iv = be32(area + kAreaIv);
-    out.log2 = area[kAreaBlockLog2];
-    out.root_directory = be32(area + kAreaRootDirectory);
-    if (out.log2 < kPhysicalLog2 || out.log2 > kPhysicalLog2 + 1) {
-        error = "a quota's block size (2^" + std::to_string(out.log2) + ") is not 4 or 8 KiB";
-        return false;
-    }
-    return true;
+    return read_area_header(area, "a quota's", out, error);
 }
 
 bool WfsVolume::make_entry(const Area& area, const std::string& key, const std::uint8_t* metadata, std::size_t room,
@@ -538,7 +503,7 @@ WfsFind WfsVolume::find(const std::string& path, WfsEntry& out, std::string& err
         if (!out.directory || out.link) return WfsFind::Missing;
         const Area area{out.area_block, out.area_iv, out.area_log2, out.tree_block};
         WfsEntry next;
-        const WfsFind found = lookup(area, out.tree_block, wfs_lower(part), next, error);
+        const WfsFind found = lookup(area, out.tree_block, path_fold_case(part), next, error);
         if (found != WfsFind::Found) return found;
         out = std::move(next);
     }
@@ -696,7 +661,7 @@ bool WfsVolume::read(const WfsEntry& file, std::uint32_t offset, std::uint8_t* o
         const std::uint64_t block_start = std::uint64_t{index} << log2;
         const auto data_bytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{1} << log2,
                                                                                     file.size - block_start));
-        if (!data_block(area, area_block, log2, data_bytes, hash, encrypted, data, error)) return false;
+        if (!data_block(area, area_block, data_bytes, hash, encrypted, data, error)) return false;
         const auto skip = static_cast<std::size_t>(at - block_start);
         const std::size_t take = std::min<std::size_t>(length, data.size() - skip);
         std::memcpy(out, data.data() + skip, take);

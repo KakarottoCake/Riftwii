@@ -89,6 +89,41 @@ _gc_blob_start:
     .long 0
 #endif
 
+    .macro GC_CONTEXT reg=3
+    bl .Lcontext\@
+.Lcontext\@:
+    mflr \reg
+    addi \reg, \reg, gc_context_data - .Lcontext\@
+    .endm
+
+    .macro GC_DROP_FRAME size
+    lwz 0, (\size + 4)(1)
+    mtlr 0
+    addi 1, 1, \size
+    .endm
+
+    .macro GC_SAVE_ARGS
+    stw 3, 0x08(1)
+    stw 4, 0x0c(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1c(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    .endm
+
+    .macro GC_RESTORE_ARGS
+    lwz 3, 0x08(1)
+    lwz 4, 0x0c(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1c(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    .endm
+
 /* The assembler groups the front's header and tables (0), replay slots
  * (1) and veneers (2) before the body (3). Each veneer starts as four
  * words of offsets. The loader replaces it with a jump to the body and,
@@ -196,13 +231,9 @@ gc_hook_common:
     mr 6, 5
     mr 5, 4
     mr 4, 3
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bctrl
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     GC_HOOK read, gc_on_read
@@ -239,13 +270,9 @@ gc_fatal_report:
     mr 6, 5
     mr 5, 4
     mr 4, 3
-    bl 2f
-2:  mflr 3
-    addi 3, 3, gc_context_data - 2b
+    GC_CONTEXT
     bl gc_on_fatal
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -265,13 +292,9 @@ gc_hook_\name:
     mr 6, 30
     mr 5, 4
     mr 4, 3
-    bl 8f
-8:  mflr 3
-    addi 3, 3, gc_context_data - 8b
+    GC_CONTEXT
     bl \fn
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
     .endm
 
@@ -290,32 +313,24 @@ gc_hook_ai_dma:
     stw 4, 0x0C(1)
     mr 5, 4
     mr 4, 3
-    bl 4f
-4:  mflr 3
-    addi 3, 3, gc_context_data - 4b
+    GC_CONTEXT
     bl gc_on_ai_dma
     lwz 3, 0x08(1)
     lwz 4, 0x0C(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     b gc_replay_ai_dma
 
 #if GC_NETPLAY
 gc_hook_net_tick:
     mflr 4
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     mtlr 4
     b gc_net_tick
 
 /* __DVDPushWaitingQueue(priority, block): the context goes in r5. */
 gc_hook_net_push:
     mflr 0
-    bl 1f
-1:  mflr 5
-    addi 5, 5, gc_context_data - 1b
+    GC_CONTEXT 5
     mtlr 0
     b gc_net_push
 
@@ -328,30 +343,12 @@ gc_hook_net_periodic_pad:
     stwu 1, -0x40(1)
     mflr 0
     stw 0, 0x44(1)
-    stw 3, 0x08(1)
-    stw 4, 0x0c(1)
-    stw 5, 0x10(1)
-    stw 6, 0x14(1)
-    stw 7, 0x18(1)
-    stw 8, 0x1c(1)
-    stw 9, 0x20(1)
-    stw 10, 0x24(1)
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_SAVE_ARGS
+    GC_CONTEXT
     mr 4, 9
     bl gc_net_periodic_pad
-    lwz 3, 0x08(1)
-    lwz 4, 0x0c(1)
-    lwz 5, 0x10(1)
-    lwz 6, 0x14(1)
-    lwz 7, 0x18(1)
-    lwz 8, 0x1c(1)
-    lwz 9, 0x20(1)
-    lwz 10, 0x24(1)
-    lwz 0, 0x44(1)
-    mtlr 0
-    addi 1, 1, 0x40
+    GC_RESTORE_ARGS
+    GC_DROP_FRAME 0x40
     b gc_replay_net_periodic_registration
 
 /* Replaces the game's `bl` to the function its periodic pad handler uses
@@ -364,37 +361,17 @@ gc_hook_net_periodic_read:
     stwu 1, -0x40(1)
     mflr 0
     stw 0, 0x44(1)
-    stw 3, 0x08(1)
-    stw 4, 0x0c(1)
-    stw 5, 0x10(1)
-    stw 6, 0x14(1)
-    stw 7, 0x18(1)
-    stw 8, 0x1c(1)
-    stw 9, 0x20(1)
-    stw 10, 0x24(1)
-    bl 2f
-2:  mflr 3
-    addi 3, 3, gc_context_data - 2b
+    GC_SAVE_ARGS
+    GC_CONTEXT
     bl gc_net_periodic_read_begin
     cmpwi 3, 0
     beq 3f
-    lwz 3, 0x08(1)
-    lwz 4, 0x0c(1)
-    lwz 5, 0x10(1)
-    lwz 6, 0x14(1)
-    lwz 7, 0x18(1)
-    lwz 8, 0x1c(1)
-    lwz 9, 0x20(1)
-    lwz 10, 0x24(1)
+    GC_RESTORE_ARGS
     bl gc_replay_net_periodic_read
-    lwz 0, 0x44(1)
-    mtlr 0
-    addi 1, 1, 0x40
+    GC_DROP_FRAME 0x40
     blr
 3:  li 3, 0
-    lwz 0, 0x44(1)
-    mtlr 0
-    addi 1, 1, 0x40
+    GC_DROP_FRAME 0x40
     blr
 
 /* Replaces the handler's `bl` to a separate raw-queue push function when
@@ -403,37 +380,17 @@ gc_hook_net_periodic_push:
     stwu 1, -0x40(1)
     mflr 0
     stw 0, 0x44(1)
-    stw 3, 0x08(1)
-    stw 4, 0x0c(1)
-    stw 5, 0x10(1)
-    stw 6, 0x14(1)
-    stw 7, 0x18(1)
-    stw 8, 0x1c(1)
-    stw 9, 0x20(1)
-    stw 10, 0x24(1)
-    bl 4f
-4:  mflr 3
-    addi 3, 3, gc_context_data - 4b
+    GC_SAVE_ARGS
+    GC_CONTEXT
     bl gc_net_periodic_push_allowed
     cmpwi 3, 0
     beq 5f
-    lwz 3, 0x08(1)
-    lwz 4, 0x0c(1)
-    lwz 5, 0x10(1)
-    lwz 6, 0x14(1)
-    lwz 7, 0x18(1)
-    lwz 8, 0x1c(1)
-    lwz 9, 0x20(1)
-    lwz 10, 0x24(1)
+    GC_RESTORE_ARGS
     bl gc_replay_net_periodic_push
-    lwz 0, 0x44(1)
-    mtlr 0
-    addi 1, 1, 0x40
+    GC_DROP_FRAME 0x40
     blr
 5:  li 3, 0
-    lwz 0, 0x44(1)
-    mtlr 0
-    addi 1, 1, 0x40
+    GC_DROP_FRAME 0x40
     blr
 
     .balign 16
@@ -468,17 +425,13 @@ gc_hook_net_periodic_queue:
     lwz 4, 0x1c(1)
     bl gc_replay_net_periodic_queue
     mr 4, 3
-    bl 6f
-6:  mflr 3
-    addi 3, 3, gc_context_data - 6b
+    GC_CONTEXT
     bl gc_net_periodic_queue_result
     stw 3, 0x14(1)
     lwz 3, 0x10(1)
     bl gc_irq_restore
     lwz 3, 0x14(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -488,17 +441,13 @@ gc_replay_net_periodic_queue:
 
 gc_hook_net_poll:
     mflr 0
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     mtlr 0
     b gc_net_poll
 
 gc_hook_net_clock:
     mflr 4
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     mtlr 4
     b gc_net_clock
 
@@ -515,9 +464,7 @@ gc_hook_net_retrace0:
     mflr 0
     stw 0, 0x24(1)
     stw 3, 0x08(1)
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     li 4, 0
     addi 5, 1, 0x08
     bl gc_net_retrace
@@ -528,9 +475,7 @@ gc_hook_net_retrace2:
     mflr 0
     stw 0, 0x24(1)
     stw 3, 0x08(1)
-    bl 2f
-2:  mflr 3
-    addi 3, 3, gc_context_data - 2b
+    GC_CONTEXT
     li 4, 1
     addi 5, 1, 0x08
     bl gc_net_retrace
@@ -539,9 +484,7 @@ gc_net_retrace_tail:
     mr 12, 3
     cmpwi 12, 0
     lwz 3, 0x08(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     beq 3f
     mtctr 12
     bctr
@@ -551,13 +494,9 @@ gc_hook_net_frame:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_net_frame
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
 gc_replay_net_frame:
     .space 16
 #endif
@@ -570,21 +509,15 @@ gc_hook_pad_read:
     mflr 0
     stw 0, 0x24(1)
     stw 3, 0x08(1)
-    bl 4f
-4:  mflr 3
-    addi 3, 3, gc_context_data - 4b
+    GC_CONTEXT
     bl gc_before_pad_read
     lwz 3, 0x08(1)
     bl gc_replay_pad_read
     mr 5, 3
     lwz 4, 0x08(1)
-    bl 5f
-5:  mflr 3
-    addi 3, 3, gc_context_data - 5b
+    GC_CONTEXT
     bl gc_on_pad_read
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -605,9 +538,7 @@ gc_hook_pad_motor:
     stw 4, 0x0C(1)
 #if GC_NETPLAY
     mr 4, 3
-    bl 7f
-7:  mflr 3
-    addi 3, 3, gc_context_data - 7b
+    GC_CONTEXT
     bl gc_pad_motor_port
     cmplwi 3, 4
     bge 6f          /* another console's player */
@@ -617,13 +548,9 @@ gc_hook_pad_motor:
     bl gc_replay_pad_motor
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
-    bl 8f
-8:  mflr 3
-    addi 3, 3, gc_context_data - 8b
+    GC_CONTEXT
     bl gc_on_pad_motor
-6:  lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+6:  GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -644,13 +571,9 @@ gc_hook_si_probe:
     bl gc_replay_si_probe
     mr 5, 3
     lwz 4, 0x08(1)
-    bl 9f
-9:  mflr 3
-    addi 3, 3, gc_context_data - 9b
+    GC_CONTEXT
     bl gc_on_si_probe
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -681,22 +604,16 @@ gc_hook_ar_dma:
     mr 6, 5
     mr 5, 4
     mr 4, 3
-    bl 6f
-6:  mflr 3
-    addi 3, 3, gc_context_data - 6b
+    GC_CONTEXT
     bl gc_on_ar_dma
     mr 4, 3
     lwz 3, 0x08(1)
     lwz 5, 0x10(1)
     li 6, 32
     bl gc_replay_ar_dma
-    bl 7f
-7:  mflr 3
-    addi 3, 3, gc_context_data - 7b
+    GC_CONTEXT
     bl gc_after_ar_dma
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -720,13 +637,9 @@ gc_hook_vi_configure:
     mflr 0
     stw 0, 0x24(1)
     mr 4, 3
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_vi_configure
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     b gc_replay_vi_configure
 
     .balign 16
@@ -754,15 +667,11 @@ gc_hook_projection:
     mr 6, 0
     mr 5, 4
     mr 4, 3
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_projection
     lwz 4, 0x0C(1)
     bl gc_replay_projection
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
     .balign 16
@@ -782,16 +691,12 @@ gc_hook_reset_system:
     stw 4, 0x0C(1)
     stw 5, 0x10(1)
     addi 4, 1, 0x08
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_reset_system
     lwz 3, 0x08(1)
     lwz 4, 0x0C(1)
     lwz 5, 0x10(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     b gc_replay_reset_system
 
     .balign 16
@@ -818,9 +723,7 @@ gc_hook_boot_dol:
     stw 8, 0x1C(1)
     stw 9, 0x20(1)
     addi 4, 1, 0x08
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_boot_dol
     lwz 3, 0x08(1)
     lwz 4, 0x0C(1)
@@ -829,9 +732,7 @@ gc_hook_boot_dol:
     lwz 7, 0x18(1)
     lwz 8, 0x1C(1)
     lwz 9, 0x20(1)
-    lwz 0, 0x34(1)
-    mtlr 0
-    addi 1, 1, 0x30
+    GC_DROP_FRAME 0x30
     b gc_replay_boot_dol
 
     .balign 16
@@ -852,15 +753,11 @@ gc_hook_tgc_start:
     stw 4, 0x0C(1)
     mr 5, 4
     mr 4, 3
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_tgc_start
     lwz 3, 0x08(1)
     lwz 4, 0x0C(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     b gc_replay_tgc_start
 
     .balign 16
@@ -943,9 +840,7 @@ gc_program_saved:
 gc_hook_hot_reset:
     stwu 1, -0x20(1)
     mr 4, 3
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_hot_reset
 2:  b 2b
 
@@ -966,13 +861,9 @@ gc_done_common:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
-    bl 2f
-2:  mflr 3
-    addi 3, 3, gc_context_data - 2b
+    GC_CONTEXT
     bl gc_on_done
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
 /* trace_now(where): one trace record, for the loader. */
@@ -982,13 +873,9 @@ gc_trace_now:
     mflr 0
     stw 0, 0x24(1)
     mr 4, 3
-    bl 7f
-7:  mflr 3
-    addi 3, 3, gc_context_data - 7b
+    GC_CONTEXT
     bl gc_on_trace_now
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
 /* The OSAlarm handler (alarm, context): runs the pending callback, or
@@ -1000,13 +887,9 @@ gc_alarm:
     stw 0, 0x24(1)
     mr 5, 4
     mr 4, 3
-    bl 3f
-3:  mflr 3
-    addi 3, 3, gc_context_data - 3b
+    GC_CONTEXT
     bl gc_on_alarm
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
 /* libogc's alarm callback (handle, arg): the arg is the alarm's buffer,
@@ -1017,13 +900,9 @@ gc_alarm_ogc:
     mflr 0
     stw 0, 0x24(1)
     li 5, 0
-    bl 3f
-3:  mflr 3
-    addi 3, 3, gc_context_data - 3b
+    GC_CONTEXT
     bl gc_on_alarm
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
+    GC_DROP_FRAME 0x20
     blr
 
 /* Called by a DI start slot (gc_rt.h, "libogc"), in the middle of the
@@ -1052,9 +931,7 @@ gc_di_common:
     stw 10, 48(1)
     stw 11, 52(1)
     stw 12, 56(1)
-    bl 4f
-4:  mflr 3
-    addi 3, 3, gc_context_data - 4b
+    GC_CONTEXT
     bl gc_on_di_start
     lwz 3, 20(1)
     lwz 4, 24(1)
@@ -1072,9 +949,7 @@ gc_di_common:
     mtctr 0
     lwz 0, 8(1)
     mtcr 0
-    lwz 0, 0x64(1)
-    mtlr 0
-    addi 1, 1, 0x60
+    GC_DROP_FRAME 0x60
     blr
 
 /* An exception before the game's OS has its handlers. The loader's stub
@@ -1108,9 +983,7 @@ gc_dsi_entry:
     addi 5, 1, 8
     mfdsisr 6
     mfdar 7
-    bl 4f
-4:  mflr 3
-    addi 3, 3, gc_context_data - 4b
+    GC_CONTEXT
     bl gc_on_fatal
 5:  b 5b
 
@@ -1143,9 +1016,7 @@ gc_stray_entry:
     stw 0, 8 + 0x19C(1)
     mfctr 5
     addi 4, 1, 8
-    bl 6f
-6:  mflr 3
-    addi 3, 3, gc_context_data - 6b
+    GC_CONTEXT
     bl gc_on_stray
 7:  b 7b
 
@@ -1190,16 +1061,12 @@ gc_exi_common:
     mr 6, 4
     mr 5, 3
     mr 4, 12
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_exi
     lwz 0, 0x1C(1)
     cmpwi 0, 0
     bne 2f
-    lwz 0, 0x34(1)
-    mtlr 0
-    addi 1, 1, 0x30
+    GC_DROP_FRAME 0x30
     blr
 2:  lwz 3, 0x08(1)
     lwz 4, 0x0C(1)
@@ -1270,37 +1137,19 @@ gc_tri_common:
     stw 0, 0x44(1)
     mflr 0
     stw 0, 0x2C(1)
-    stw 3, 0x08(1)
-    stw 4, 0x0C(1)
-    stw 5, 0x10(1)
-    stw 6, 0x14(1)
-    stw 7, 0x18(1)
-    stw 8, 0x1C(1)
-    stw 9, 0x20(1)
-    stw 10, 0x24(1)
+    GC_SAVE_ARGS
     li 0, 0
     stw 0, 0x28(1)
     addi 5, 1, 0x08
     mr 4, 12
-    bl 1f
-1:  mflr 3
-    addi 3, 3, gc_context_data - 1b
+    GC_CONTEXT
     bl gc_on_tri
     lwz 0, 0x28(1)
     cmpwi 0, 0
     bne 2f
-    lwz 0, 0x44(1)
-    mtlr 0
-    addi 1, 1, 0x40
+    GC_DROP_FRAME 0x40
     blr
-2:  lwz 3, 0x08(1)
-    lwz 4, 0x0C(1)
-    lwz 5, 0x10(1)
-    lwz 6, 0x14(1)
-    lwz 7, 0x18(1)
-    lwz 8, 0x1C(1)
-    lwz 9, 0x20(1)
-    lwz 10, 0x24(1)
+2:  GC_RESTORE_ARGS
     lwz 12, 0x2C(1)
     mtlr 12
     lwz 0, 0x44(1)

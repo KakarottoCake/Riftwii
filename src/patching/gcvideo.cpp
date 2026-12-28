@@ -5,35 +5,14 @@
 #include <algorithm>
 #include <map>
 
+#include "codescan.hpp"
 #include "gc_video.h"
 
 namespace riftwii {
 namespace {
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& r : text_)
-            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 unsigned opcode(std::uint32_t w) { return w >> 26; }
 unsigned reg_d(std::uint32_t w) { return (w >> 21) & 31; }
@@ -72,15 +51,6 @@ bool takes_bit(const Words& code, std::uint32_t a, std::uint32_t take) {
     return false;
 }
 
-// `bl` (opcode 18, link set, not absolute) and where it goes; 0 for any
-// other word.
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if (opcode(w) != 18 || (w & 3) != 1) return 0;
-    std::int32_t offset = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (offset & 0x02000000) offset -= 0x04000000;
-    return at + static_cast<std::uint32_t>(offset);
-}
-
 bool is_extsb_of(std::uint32_t w, unsigned source) {
     return opcode(w) == 31 && ((w >> 1) & 0x3FF) == 954 && reg_d(w) == source;  // extsb rA,rS: rS in rD's field
 }
@@ -98,10 +68,6 @@ constexpr std::uint16_t kSharpHigh1 = 0x5400, kSharpLow1 = 0x0015;
 // How far before the sharp weights the test of vf may be: the function
 // writes the sample pattern (four registers) between them.
 constexpr std::uint32_t kTestReach = 0x80;
-
-}  // namespace
-
-namespace {
 
 // A later SDK's GXGetFifoPtrs (Puyo Pop Fever) with no GXSaveCPUFifo of
 // the shape above to vouch for the PI global: the write pointer is read
@@ -444,26 +410,6 @@ std::uint32_t gc_tlut_li_for(std::uint32_t stale_word) {
     // the second shape's `lwz rA,4(r3)` (target).
     const unsigned kept = reg_d(stale_word);
     return (14u << 26) | (kept << 21);  // addi rA,0,0
-}
-
-std::vector<std::uint32_t> patch_gc_tlut(const std::vector<CodeRange>& text) {
-    const GcTlutSites sites = find_gc_tlut_sites(text);
-    for (std::uint32_t at : sites.stale) {
-        for (const CodeRange& range : text) {
-            if (at < range.address || at + 4 > range.address + range.size) continue;
-            std::uint8_t* bytes = const_cast<std::uint8_t*>(range.bytes + (at - range.address));
-            const std::uint32_t old =
-                (std::uint32_t(bytes[0]) << 24) | (std::uint32_t(bytes[1]) << 16) |
-                (std::uint32_t(bytes[2]) << 8) | bytes[3];
-            const std::uint32_t patched = gc_tlut_li_for(old);
-            bytes[0] = static_cast<std::uint8_t>(patched >> 24);
-            bytes[1] = static_cast<std::uint8_t>(patched >> 16);
-            bytes[2] = static_cast<std::uint8_t>(patched >> 8);
-            bytes[3] = static_cast<std::uint8_t>(patched);
-            break;
-        }
-    }
-    return sites.stale;
 }
 
 }  // namespace riftwii

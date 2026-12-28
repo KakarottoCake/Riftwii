@@ -56,9 +56,6 @@ public:
         std::uint32_t done = 0;   // bytes (download) or files (unpack)
         std::uint32_t total = 0;
     };
-    // One thread writes at a time (the menu before an install starts, then
-    // the install's own); the writer keeps its own copy of what it wrote,
-    // so it never has to read the shared one.
     void Set(InstallStage stage, std::uint32_t done, std::uint32_t total) {
         written_ = Snapshot{stage, done, total};
         sequence_.fetch_add(1);
@@ -113,11 +110,13 @@ public:
     // The list to download: the apps' (the default) or the mods'.
     void SetListUrl(const char* url) { list_url_ = url; }
     // Called every frame: takes a finished job's answer, starts the next icon.
-    void Pump(std::uint32_t frame);
+    void Pump();
     // The icons of these apps are wanted now (the page shows them).
     void WantIcons(const std::vector<std::size_t>& shown, std::uint32_t frame);
 
-    // An install (or update) of apps[index]: false when a job is running.
+    // An install (or update) of apps[index]: false when another install or
+    // a removal is running. One of the three waits for an icon's or the
+    // list's download to end first.
     bool StartInstall(std::size_t index);
     // Removes the files the store put there and nobody changed; the app's
     // saves and settings stay (finished_leftovers says where).
@@ -128,8 +127,10 @@ public:
     // Running, or waiting for an icon's download to end first.
     bool InstallRunning(std::size_t index) const {
         return ((job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData) && job_index_ == index) ||
-               queued_install_ == index;
+               (queued_job_ != Job::None && queued_index_ == index);
     }
+    // Not begun yet: a Stop now drops a removal too.
+    bool Waiting() const { return queued_job_ != Job::None; }
     void CancelInstall();
     // The store is closing: no new job starts (a queued icon stays
     // queued) and an install is stopped. Busy() then says when the last
@@ -153,7 +154,6 @@ public:
     std::size_t Find(const char* id) const;
     // Re-reads what the card has of apps[index].
     void Refresh(std::size_t index);
-    // The installed apps (and those with updates) in the store's order.
     std::size_t UpdateCount() const;
 
     // The job that was started, on the network thread.
@@ -167,6 +167,9 @@ public:
 private:
     enum class Job { None, List, Icon, Install, Remove, RemoveData };
     void Start(Job job, std::size_t index);
+    // Starts an install or a removal, or lets it wait for the download that
+    // runs now. False when another one runs or waits already.
+    bool StartOrQueue(Job job, std::size_t index);
     void Finish();
 
     Job job_ = Job::None;
@@ -184,10 +187,11 @@ private:
     bool shutting_down_ = false;
     bool finished_pending_ = false;
     bool want_list_ = false;
-    // An install asked for while an icon (or the list) was downloading:
-    // it starts as soon as that job ends, before any further icon.
-    static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
-    std::size_t queued_install_ = kNone;
+    // An install or a removal asked for while an icon (or the list) was
+    // downloading: it starts as soon as that job ends, before any further
+    // icon.
+    Job queued_job_ = Job::None;
+    std::size_t queued_index_ = 0;
 
     // The jobs' download buffers, taken on the menu thread before they start.
     std::vector<std::uint8_t> list_buffer_;

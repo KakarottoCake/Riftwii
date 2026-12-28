@@ -1,12 +1,10 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The in-game screenshot blob: the combo (runtime/rtshot.h) watched in
- * the game's Bluetooth reads (IOS_IoctlvAsync hooked) and in PADRead,
- * the picture the video interface shows copied into MEM2 when it fires,
- * or, in direct mode, written straight from the game's frame buffer
- * (no copy, so no 0.8 MB of the game's MEM2; a moving picture may shear
- * a little, as the game redraws it while the write runs),
- * and the copy written to the NAND through the game's own asynchronous
+/* The in-game screenshot blob watches for the combo (runtime/rtshot.h)
+ * in Bluetooth reads (IOS_IoctlvAsync hooked) and PADRead. It writes
+ * the picture straight from the game's frame buffer to NAND.
+ * This saves 0.8 MB of MEM2, but the picture may shear while the game
+ * redraws it. The blob uses the game's own asynchronous
  * IOS calls, one request after the other from their completions, so the
  * game never waits for it: in /shared2/riftwii/part, moved to
  * /shared2/riftwii once it is whole and closed (a file cut short by the
@@ -18,8 +16,7 @@
  * Layout (shot_entry.S): the header below, the trampolines with their
  * loader-filled replay slots, the IPC completion entries, the C code,
  * then the context. Position independent like the other blobs (linked
- * at two bases and compared). The state and the picture are in MEM2,
- * at ctx->state and ctx->frame.
+ * at two bases and compared). The state is in MEM2 at ctx->state.
  *
  * Hooking: each hooked function's first instruction is replaced with a
  * `b` to its trampoline. The replay slot runs the displaced instruction
@@ -40,8 +37,6 @@
 #define RT_SHOT_CONTEXT_BYTES 96u
 
 /* rt_shot_context.flags */
-#define RT_SHOT_FLAG_DEMO 1u    /* also 20 and 40 seconds after the first Wii Remote report (Dolphin tests) */
-#define RT_SHOT_FLAG_DIRECT 2u  /* no frame copy: the NAND write reads the frame buffer on screen */
 #define RT_SHOT_FLAG_WIDE 4u    /* the console is set to 16:9: each shot's header says so (RTSHOT_WIDE) */
 
 #define RT_SHOT_MAX 32u       /* screenshots a game session keeps at most (about 26 MB of NAND) */
@@ -56,7 +51,7 @@
 #define RT_SHOT_WRITE 5u
 #define RT_SHOT_CLOSE_FILE 6u
 #define RT_SHOT_CLOSE_FS 7u
-#define RT_SHOT_WRITE_PIXELS 8u  /* direct mode: the picture, after the header */
+#define RT_SHOT_WRITE_PIXELS 8u  /* the picture, after the header */
 #define RT_SHOT_RENAME 9u        /* part/shotNNNN.raw to shotNNNN.raw, once closed */
 #define RT_SHOT_DELETE 10u       /* the part file of a job that failed */
 #define RT_SHOT_MKDIR_PART 11u   /* /shared2/riftwii/part */
@@ -82,7 +77,6 @@ struct rt_shot_header {
 struct rt_shot_context {
     uint32_t magic;
     uint32_t state;            /* struct rt_shot_state, MEM2 */
-    uint32_t frame;            /* RTSHOT_FRAME_BYTES, MEM2, 32-byte aligned; 0 in direct mode */
     uint32_t open_async;       /* the game's IOS_OpenAsync (not through another blob) */
     uint32_t close_async;
     uint32_t write_async;
@@ -95,7 +89,6 @@ struct rt_shot_context {
     uint32_t failures;         /* pictures that were not */
     uint32_t number;           /* the file number tried next */
     int32_t last_error;
-    uint32_t demo_start;       /* time base at the first Wii Remote report, 0: none yet */
     uint32_t inited;           /* the state is set up (at the first hooked call) */
 };
 
@@ -116,7 +109,7 @@ struct rt_shot_state {
     uint32_t bytes;            /* the file's size */
     uint32_t tries;            /* CreateFile names tried */
     int32_t error;             /* the job's first failure */
-    uint32_t pixels;           /* direct mode: the frame buffer on screen (cached address) */
+    uint32_t pixels;           /* the frame buffer on screen (cached address) */
     uint32_t pixel_bytes;
     uint32_t created;          /* the part file exists */
     uint32_t renamed;          /* it became the .raw */
@@ -131,7 +124,7 @@ struct rt_shot_state {
         } create;
         char names[128];
     } io __attribute__((aligned(32)));
-    uint8_t header[RTSHOT_HEADER_BYTES] __attribute__((aligned(32)));  /* direct mode */
+    uint8_t header[RTSHOT_HEADER_BYTES] __attribute__((aligned(32)));
 #ifdef RTSHOT_RECORD
     /* The recording build (rtshot.h): the Wii Remotes' motion, and the
      * file the combo writes from it (one write, no picture). */

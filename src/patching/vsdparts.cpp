@@ -4,16 +4,9 @@
 
 #include <cstdio>
 
+#include "riftwii/byteorder.hpp"
+
 namespace riftwii {
-
-namespace {
-
-std::uint32_t le16(const std::uint8_t* p) { return p[0] | (p[1] << 8); }
-std::uint32_t le32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-}
-
-}  // namespace
 
 bool sd_card_span(const std::uint8_t (&s)[512], std::uint32_t& sectors, std::string& why) {
     sectors = 0;

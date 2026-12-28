@@ -85,8 +85,6 @@ extern "C" {
 #define RTVSD_CMD_SEND_IF_COND 8u
 #define RTVSD_CMD_SEND_CSD 9u
 #define RTVSD_CMD_SEND_CID 10u
-#define RTVSD_CMD_STOP 12u
-#define RTVSD_CMD_SEND_STATUS 13u
 #define RTVSD_CMD_SET_BLOCKLEN 16u
 #define RTVSD_CMD_READ_SINGLE 17u
 #define RTVSD_CMD_READ_MULTIPLE 18u
@@ -178,7 +176,6 @@ struct rtvsd_card {
     uint32_t state;         /* RTVSD_STATE_* */
     uint32_t app_cmd;       /* the last command was CMD55 */
     uint32_t bus_width;     /* 0: 1 bit, 2: 4 bits */
-    uint32_t read_only;     /* writes fail (the image could not be written) */
     uint32_t extent_count;
     uint32_t hcr[64];       /* host controller registers 0x00-0xFF, one byte each, packed 4 to a word */
     uint32_t cid[4];        /* loader-filled: the CID and the CSD as the four words of an R2 response */

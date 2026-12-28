@@ -3,9 +3,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A small HID report descriptor parser, enough to find a pen tablet's fields.
  *
- * Kept free of libogc so it can be built and tested on a computer.  Every
- * usage is stored as (page << 16) | id, after folding Wacom's vendor page onto
- * the standard pages it mirrors (see hidp_equivalent). */
+ * Every usage is stored as (page << 16) | id, after folding Wacom's vendor
+ * page onto the standard pages it mirrors (see hidp_equivalent). */
 
 #ifndef RIFTWII_TABLETHID_H
 #define RIFTWII_TABLETHID_H
@@ -14,7 +13,6 @@
 #include <stdint.h>
 
 #define HIDP_MAX_FIELDS  256
-#define HIDP_MAX_REPORTS 64
 
 #define HIDP_INPUT   0
 #define HIDP_FEATURE 1

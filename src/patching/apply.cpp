@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/apply.hpp"
 
-#include <dirent.h>
-#include <sys/stat.h>
-
 #include <algorithm>
-#include <cerrno>
-#include <cstring>
 #include <limits>
 #include <new>
 #include <utility>
@@ -22,115 +17,10 @@ OpenStatus ContentProvider::list_external(const std::string& sd_dir, std::vector
     return OpenStatus::IoError;
 }
 
-OpenStatus list_native_directory(const std::string& native_path, std::vector<ExternalEntry>& out, std::string& error) {
-    DIR* dir = opendir(native_path.c_str());
-    if (!dir) {
-        const int err = errno;
-        error = std::string("opendir: ") + std::strerror(err);
-        return (err == ENOENT || err == ENOTDIR) ? OpenStatus::NotFound : OpenStatus::IoError;
-    }
-    std::vector<ExternalEntry> entries;
-    for (;;) {
-        errno = 0;
-        const dirent* e = readdir(dir);
-        if (!e) {
-            if (errno != 0) {
-                error = std::string("readdir: ") + std::strerror(errno);
-                closedir(dir);
-                return OpenStatus::IoError;
-            }
-            break;
-        }
-        const std::string name = e->d_name;
-        if (name == "." || name == "..") continue;
-        ExternalEntry entry;
-        entry.name = name;
-        bool known = false;
-#ifdef DT_DIR
-        if (e->d_type == DT_DIR) {
-            entry.is_directory = true;
-            known = true;
-        } else if (e->d_type == DT_REG) {
-            known = true;
-        }
-#endif
-        if (!known) {
-            struct stat st;
-            const std::string full = native_path + "/" + name;
-            if (stat(full.c_str(), &st) != 0) {
-                error = "stat '" + full + "': " + std::strerror(errno);
-                closedir(dir);
-                return OpenStatus::IoError;
-            }
-            entry.is_directory = S_ISDIR(st.st_mode);
-        }
-        entries.push_back(std::move(entry));
-    }
-    closedir(dir);
-    out = std::move(entries);
-    error.clear();
-    return OpenStatus::Ok;
-}
-
 bool is_mac_metadata(const std::string& name) {
     if (name.size() > 2 && name[0] == '.' && name[1] == '_') return true;
     return name == ".DS_Store" || name == ".Trashes" || name == ".Spotlight-V100" || name == ".fseventsd" ||
            name == ".TemporaryItems";
-}
-
-DirectoryProvider::DirectoryProvider(std::string disc_root, std::string sd_root)
-    : disc_root_(std::move(disc_root)), sd_root_(std::move(sd_root)) {}
-
-OpenStatus DirectoryProvider::list_external(const std::string& sd_dir, std::vector<ExternalEntry>& out,
-                                            std::string& error) {
-    std::string abs = sd_dir;
-    if (abs.empty() || abs[0] != '/') abs = "/" + abs;
-    return list_native_directory(join(sd_root_, abs), out, error);
-}
-
-std::string DirectoryProvider::join(const std::string& root, const std::string& abs_path) {
-    std::string r = root;
-    while (r.size() > 1 && (r.back() == '/' || r.back() == '\\')) {
-        r.pop_back();
-    }
-    if (r.empty()) r = ".";
-    return r + abs_path;  // abs_path always starts with '/'.
-}
-
-OpenStatus DirectoryProvider::open_disc(const std::string& disc_path,
-                                        std::unique_ptr<ByteSource>& out, std::string& error) {
-    if (disc_path.empty() || disc_path[0] != '/') {
-        error = "disc path must be absolute '" + disc_path + "'";
-        return OpenStatus::Invalid;
-    }
-    std::unique_ptr<FileByteSource> f;
-    const OpenStatus status = FileByteSource::open(join(disc_root_, disc_path), f, error);
-    if (status != OpenStatus::Ok) {
-        error = "disc file '" + disc_path + "' " + to_string(status) + ": " + error;
-        return status;
-    }
-    out = std::move(f);
-    return OpenStatus::Ok;
-}
-
-OpenStatus DirectoryProvider::open_external(const std::string& sd_path,
-                                            std::unique_ptr<ByteSource>& out, std::string& error) {
-    if (sd_path.empty()) {
-        error = "external path empty";
-        return OpenStatus::Invalid;
-    }
-    // Planned patches are always resolved to absolute SD paths, but accept a
-    // bare relative name defensively by treating it as root-relative.
-    std::string abs = sd_path;
-    if (abs[0] != '/') abs = "/" + abs;
-    std::unique_ptr<FileByteSource> f;
-    const OpenStatus status = FileByteSource::open(join(sd_root_, abs), f, error);
-    if (status != OpenStatus::Ok) {
-        error = "external file '" + sd_path + "' " + to_string(status) + ": " + error;
-        return status;
-    }
-    out = std::move(f);
-    return OpenStatus::Ok;
 }
 
 const ByteSource& AppliedFile::view() const {

@@ -24,21 +24,8 @@ bool is_homebrew_id(const std::string& id) {
     return true;
 }
 
-// A name as data: control characters (tabs and line breaks among them, as
-// they divide the index) made spaces, spaces trimmed, cut without
-// splitting a UTF-8 character.
 std::string clean_name(const std::string& in) {
-    std::string out;
-    for (char c : in) out += static_cast<unsigned char>(c) < 32 ? ' ' : c;
-    const std::size_t first = out.find_first_not_of(' ');
-    if (first == std::string::npos) return "";
-    out = out.substr(first, out.find_last_not_of(' ') - first + 1);
-    if (out.size() > kMaxHomebrewNameBytes) {
-        std::size_t cut = kMaxHomebrewNameBytes;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
-        out.resize(cut);
-    }
-    return out;
+    return single_line_title(in, kMaxHomebrewNameBytes);
 }
 
 // Adds `name` to the entry unless it is empty, adds nothing to compare

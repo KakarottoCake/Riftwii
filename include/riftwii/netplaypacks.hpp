@@ -38,13 +38,6 @@ enum class NetPackKind : std::uint8_t {
     Game = 5,       // the booted disc: name = its six-character disc ID, print = its revision
 };
 
-// One console's list: its entries one after another. An entry is its
-// kind (a byte), its name (a text), its fingerprint (4 bytes, most
-// significant first), how many choices follow (a byte), then each choice
-// as two texts, the option ("Section/Option", riftwii::option_key) and
-// the choice picked. A text is its length (a byte) and its bytes, at most
-// kNetPackNameBytes, never cut inside a UTF-8 character, so both consoles
-// compare the same text that travels.
 // The host's game settings that every console takes (docs/WIINETPLAY.md,
 // section 7): the language the host's game sees (the console's language
 // code, 0 Japanese ... 9 Korean, as riftwii/gamelang.hpp) and its TV shape
@@ -57,6 +50,13 @@ struct NetGameSettings {
     bool any() const { return language != kNetSettingUnset || aspect != kNetSettingUnset; }
 };
 
+// One console's list: its entries one after another. An entry is its
+// kind (a byte), its name (a text), its fingerprint (4 bytes, most
+// significant first), how many choices follow (a byte), then each choice
+// as two texts, the option ("Section/Option", riftwii::option_key) and
+// the choice picked. A text is its length (a byte) and its bytes, at most
+// kNetPackNameBytes, never cut inside a UTF-8 character, so both consoles
+// compare the same text that travels.
 struct NetPackList {
     std::string entries;
     // Set by decode_net_packs when the sender's list did not fit one

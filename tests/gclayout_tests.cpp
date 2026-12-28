@@ -5,11 +5,11 @@
 // set it, at the top of MEM1, and as Super Mario Sunshine's SDK sets it,
 // after the sections), the SDK's ArenaLo found in a synthetic OSInit, and
 // RiftWii's MEM1 pieces packed at either end of the arena around the DI stand-in.
+#include "gc_code_reader.hpp"
 #include "riftwii/gclayout.hpp"
 
 #include <cstdint>
 #include <iostream>
-#include <map>
 #include <vector>
 
 static int g_failures = 0;
@@ -39,24 +39,7 @@ void packs_the_body_before_the_buffers_and_restart() {
     EXPECT_EQ(plan_gc_mem2(0x01A00000, 32, true).body, 0u);
 }
 
-// A game's text, word by word.
-struct Text {
-    std::map<std::uint32_t, std::uint32_t> words;
-    void put(std::uint32_t address, std::initializer_list<std::uint32_t> list) {
-        for (std::uint32_t w : list) {
-            words[address] = w;
-            address += 4;
-        }
-    }
-    GcCodeReader reader() const {
-        return [this](std::uint32_t address, std::uint32_t& word) {
-            auto found = words.find(address);
-            if (found == words.end()) return false;
-            word = found->second;
-            return true;
-        };
-    }
-};
+using Text = GcTestText;
 
 std::uint32_t bl(std::uint32_t from, std::uint32_t to) { return 0x48000001 | ((to - from) & 0x03FFFFFC); }
 
@@ -166,8 +149,6 @@ void leaves_mario_golf_its_arena() {
     const GcMem1Plan plan = plan_gc_mem1(0x817f0000, pieces, 0x2000);
     EXPECT_EQ(plan.di_regs, 0x817e6000u);
     EXPECT_TRUE(plan.arena_hi >= 0x817dc000u);
-    // The old layout's 0x2c000 would not have fitted; what is left over
-    // stays the game's.
     EXPECT_TRUE(plan.arena_hi - 0x817dc000u >= 0x2000u);
 }
 
@@ -342,7 +323,8 @@ void finds_unhandled_exception_without_crossing_blr() {
     // match __OSUnhandledException's `addi r3, r31, 0x7c` and hook OSPanic.
     const std::uint32_t base = 0x800c3c9c;
     const std::uint32_t text_addr = 0x801e674c;  // 0x801e66d0 + 0x7c
-    const std::vector<std::uint32_t> words = {
+    Text text;
+    text.put(base, {
         0x4E800020,  // 0x800c3c9c: previous function's blr
         0x7C0802A6,  // 0x800c3ca0: OSPanic start
         0x3CC0801E,  // lis r6, 0x801e
@@ -354,15 +336,10 @@ void finds_unhandled_exception_without_crossing_blr() {
         0x3BE466D0,  // addi r31, r4, 0x66d0
         0x387F007C,  // addi r3, r31, 0x7c ("Unhandled Exception %d")
         0x4E800020,  // __OSUnhandledException blr
-    };
-    const GcCodeReader reader = [&](std::uint32_t addr, std::uint32_t& out) -> bool {
-        if (addr < base || (addr - base) % 4u != 0) return false;
-        const std::size_t idx = (addr - base) / 4u;
-        if (idx >= words.size()) return false;
-        out = words[idx];
-        return true;
-    };
-    const std::vector<GcTextRange> ranges = {{base, base + static_cast<std::uint32_t>(words.size() * 4u)}};
+    });
+    const auto reader = text.reader();
+    const auto size = static_cast<std::uint32_t>(text.words.size() * 4u);
+    const std::vector<GcTextRange> ranges = {{base, base + size}};
     EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, text_addr), 0x800c3cb4u);
     EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, 0u), 0u);
 }
@@ -372,7 +349,8 @@ void unhandled_exception_search_skips_a_match_without_a_start() {
     // function start is unknown: the search goes on to the next match
     // instead of giving up (CodeRabbit on #761).
     const std::uint32_t base = 0x80004000;
-    const std::vector<std::uint32_t> words = {
+    Text text;
+    text.put(base, {
         0x3C60801E,  // lis r3, 0x801e: no blr before it
         0x3863674C,  // addi r3, r3, 0x674c
         0x4E800020,  // blr
@@ -380,15 +358,10 @@ void unhandled_exception_search_skips_a_match_without_a_start() {
         0x3C60801E,  // lis r3, 0x801e
         0x3863674C,  // addi r3, r3, 0x674c
         0x4E800020,  // blr
-    };
-    const GcCodeReader reader = [&](std::uint32_t addr, std::uint32_t& out) -> bool {
-        if (addr < base || (addr - base) % 4u != 0) return false;
-        const std::size_t idx = (addr - base) / 4u;
-        if (idx >= words.size()) return false;
-        out = words[idx];
-        return true;
-    };
-    const std::vector<GcTextRange> ranges = {{base, base + static_cast<std::uint32_t>(words.size() * 4u)}};
+    });
+    const auto reader = text.reader();
+    const auto size = static_cast<std::uint32_t>(text.words.size() * 4u);
+    const std::vector<GcTextRange> ranges = {{base, base + size}};
     EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, 0x801e674cu), 0x8000400cu);
 }
 

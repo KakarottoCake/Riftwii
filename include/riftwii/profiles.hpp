@@ -88,10 +88,6 @@ public:
 
     const std::vector<Profile>& all() const { return profiles_; }
     std::vector<const Profile*> for_game(const std::string& game_id) const;
-    // The tiles Home shows for a game it lists: its profiles when the game
-    // is on a drive (USB or SD), none for the disc drive's tile or one of
-    // the Wii's own channels, which never read a choices file.
-    std::vector<const Profile*> tiles_for(const std::string& game_id, bool on_drive) const;
     const Profile* find(const std::string& key) const;
     // A new profile for `game_id` named `name` (cleaned), its slug made
     // unique among the game's ("retro-rewind-2"); `key` is set to its key.

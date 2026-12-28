@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -15,10 +16,7 @@ static int g_failures = 0;
 using namespace riftwii;
 
 static void put32(std::vector<std::uint8_t>& v, std::size_t at, std::uint32_t x) {
-    v[at] = x >> 24;
-    v[at + 1] = x >> 16;
-    v[at + 2] = x >> 8;
-    v[at + 3] = x;
+    riftwii::put_be32(&v[at], x);
 }
 
 // content.map: a banner content, then the font.

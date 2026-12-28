@@ -257,7 +257,6 @@ public:
         if (pos_ - delta_start != delta_len) return fail("a patch window's length does not match its contents");
 
         // The copy window: from the original, or from the image made so far.
-        seg_pos_ = seg_pos;
         seg_whole_ = seg_len <= limits_.whole_copy_window || (win & kTarget);
         seg_target_ = (win & kTarget) != 0;
         if (win & kSource) {
@@ -442,7 +441,6 @@ private:
     bool has_adler_ = false;
     bool names_compressor_ = false;  // the header names a secondary compressor
     std::vector<std::uint8_t> data_, inst_, addr_, seg_, cache_;
-    std::uint64_t seg_pos_ = 0;
     std::uint64_t seg_len_ = 0;
     std::uint64_t window_len_ = 0;
     bool seg_whole_ = true;

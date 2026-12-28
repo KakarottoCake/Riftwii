@@ -39,7 +39,7 @@ constexpr std::size_t kGcBanner2Size = kGcBannerTextOffset + 6 * kGcBannerTextBy
 // One language's record, as UTF-8 (a line break in the disc's text becomes
 // a space).
 struct GcBannerText {
-    std::string short_name, short_maker, long_name, long_maker, description;
+    std::string short_name, long_name;
 };
 
 struct GcBanner {

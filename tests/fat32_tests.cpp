@@ -573,12 +573,6 @@ static void test_mount_failures() {
         put16(fx.img.boot() + 0x28, 0x0085);  // active FAT 5 of 2
         EXPECT_FALSE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
         EXPECT_CONTAINS(err, "active FAT");
-        put16(fx.img.boot() + 0x28, 0x0081);  // active FAT 1: still readable (mirrored copy)
-        EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
-        EXPECT_EQ(v.geometry().active_fat, std::uint32_t(1));
-        riftwii::Fat32File f;
-        EXPECT_TRUE(v.lookup("/short.txt", f, err));
-        EXPECT_EQ(f.fragments.size(), std::size_t(1));
     }
     {
         // MBR whose partition does not hold a FAT32 volume.
@@ -812,7 +806,9 @@ static void test_active_fat_when_not_mirrored() {
     EXPECT_FALSE(v.lookup("/two.bin", f, err));  // mirrored: FAT 0 is read, and it is short
     put16(fx.img.boot() + 0x28, 0x81);           // not mirrored, FAT 1 active
     EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
+        EXPECT_EQ(v.geometry().active_fat, std::uint32_t(1));
     EXPECT_TRUE(v.lookup("/two.bin", f, err));
+        EXPECT_EQ(f.fragments.size(), std::size_t(1));
     EXPECT_EQ(f.fragments[0].sector_count, 2 * fx.bpc());
 }
 

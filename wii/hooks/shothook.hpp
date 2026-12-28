@@ -20,7 +20,7 @@
 // its next start (wii/menu/screenshot.hpp).
 //
 // The blob goes below the MEM1 arena's top, under the adapter's and the
-// resident runtime's; its state and a frame's room (about 830 KB) at the
+// resident runtime's; its state at the
 // bottom of the MEM2 arena, above theirs. A state floor moves only state
 // to MEM2's top; a low-memory veneer moves code there too. It chains with their hooks:
 // where the resident runtime (IOS_IoctlvAsync) or the adapter (PADRead)
@@ -32,13 +32,12 @@ namespace riftwii::wii {
 
 struct ShotHook {
     bool active = false;
-    bool demo = false;             // also shoots 20 and 40 s into the game (Dolphin tests)
     std::uint32_t ioctlv = 0;      // IOS_IoctlvAsync (0: no Wii Remote combo)
     std::uint32_t pad_read = 0;    // PADRead (0: no GameCube controller combo)
     bool pad_read_in_patch = false;  // found in the packs' memory patches (checked again once they're in)
     std::uint32_t code_base = 0;   // the blob (MEM1, or MEM2 with `veneer`)
     std::uint32_t code_bytes = 0;
-    std::uint32_t state_base = 0;  // state and frame (MEM2)
+    std::uint32_t state_base = 0;  // state (MEM2)
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
@@ -66,15 +65,14 @@ struct ShotIpc {
 // Before the <memory> patches. `arena1_hi` and `arena2_lo` are the arena
 // ends the other blobs left; `pad_read` is PADRead when the adapter found
 // it (0: searched here), and `pad_read_in_patch` whether it was in the
-// packs' memory patches. `direct`: no frame copy in MEM2 (the picture is
+// packs' memory patches. No frame copy in MEM2 (the picture is
 // written straight from the frame buffer), for games that need all their
 // memory, such as big mods: Newer Super Mario Bros. Wii crashes on its
 // title screen with 0.8 MB of MEM2 gone, and runs with 300 KB.
 // The placement can move code and state to MEM2's top through a
 // veneer, or move only state above the game's and loader's private floor.
 bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
-                    std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch, bool demo,
-                    bool direct,
+                    std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch,
                     const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why,
                     const BlobHookPlacement& placement = {});
 

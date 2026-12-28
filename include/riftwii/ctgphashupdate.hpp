@@ -68,17 +68,10 @@ bool ctgp_hash_update_write(CtgpPackWriter& jelly, const std::vector<CtgpHashUpd
                             std::uint32_t version, std::string& error,
                             std::vector<std::uint8_t>* written_packages = nullptr);
 
-// Reads back what ctgp_hash_update_write left: each list byte for byte and
-// checked again as a signed list, and the HASH record (its version and the
-// cleared 0x40000000 flag); with `expected_packages`, the whole PACKAGES.BIN
-// byte for byte, so the other records are checked too. `no_memory` (may be
-// null) is set when a list could not be checked for want of memory, which
-// says nothing about the card. Run on a writer
-// opened afresh over the card, so it reads what is really there.
+// Use a fresh reader to compare every byte with the signed lists checked
+// by ctgp_hash_update_build and the full PACKAGES.BIN written alongside them.
 bool ctgp_hash_update_verify(CtgpPackWriter& jelly, const std::vector<CtgpHashUpdateList>& lists,
-                             std::uint32_t version, std::string& error, const CtgpDsaKey* key = nullptr,
-                             const std::vector<std::uint8_t>* expected_packages = nullptr,
-                             bool* no_memory = nullptr);
+                             const std::vector<std::uint8_t>& expected_packages, std::string& error);
 
 // Sets the version of record `component` in a PACKAGES.BIN ("PAK0", the
 // count at 12, 16-byte records from 16: name[8], version, flags), and clears
@@ -112,6 +105,6 @@ bool ctgp_hash_update_install(const CtgpPackIo& raw, std::uint64_t size, const s
                               const CtgpChunkIv& iv, const std::vector<CtgpHashUpdateList>& lists,
                               std::uint32_t version, const std::string& journal_path,
                               const std::function<bool()>& sync, bool& rolled_back, std::string& error,
-                              const CtgpDsaKey* dsa_key = nullptr, bool* needs_growth = nullptr);
+                              bool* needs_growth = nullptr);
 
 }  // namespace riftwii

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#undef NDEBUG
 #include <cassert>
 #include <cstdio>
 #include <string>

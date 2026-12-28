@@ -28,7 +28,13 @@ involves encryption, hashing or Nintendo's keys. Format: Dolphin's
    drive through d2x's USB device, `/dev/usb2` (`wii/storage/umsdev.cpp`), once
    the loader is in the cIOS, since libogc's USB driver and d2x's cannot
    both own the drive (`wii/storage/umsdev.cpp`, which packs on the USB drive use
-   too: one handle serves both). `di::read` answers partition
+   too: one handle serves both). The stub and its fragment list are made
+   once, before the first cIOS slot is tried (`prepare_image_launch`): a
+   slot that can't start the drive has already closed libogc's driver, so
+   the next slot could not read the RVZ again to make them. (On a
+   Wii U the next slot can matter: with the GameCube adapter, d2x on base
+   56 or 57 reached the lower back USB port at most, base 58 every port,
+   #540.) `di::read` answers partition
    reads from the RVZ (`di::set_partition_resolver`), so the probe, the
    FST for the packs and the apploader's loads all come from the image,
    and the loader keeps the running IOS so the card stays up through the
@@ -148,14 +154,14 @@ Nintendont names them (`game1/<game>/game.iso`). The usual
 (`ScanGcImages`), with its ID, title, cover and the disc's own banner,
 read through `RvzDiscSource` (`OpenGcDisc`). `check_rvz` gives it the same
 verdicts as a Wii game's: the table above. A refused one says why at
-Start; otherwise the first press of Start shows the note every RVZ gets
-(experimental), with the reasons when it plays at the player's risk, as
-for a Wii game. The disc does not need a folder of its own: memory cards
-already live in `sd:/riftwii/gc` and use the game's ID. A loose copy of a
-game also present in a game folder is left out in favor of the folder
-copy, with both paths in the log. Disc 2 stays beside disc 1 and is found
-by its ID and disc number, including when both are loose. Patch-only
-mods (`sd:/riftwii/patches`) are made from ISOs only.
+Start; one that plays at the player's risk shows its reasons on the
+first press of Start, as for a Wii game. The disc does not need a folder
+of its own: memory cards already live in `sd:/riftwii/gc` and use the
+game's ID. A loose copy of a game also present in a game folder is left
+out in favor of the folder copy, with both paths in the log. Disc 2
+stays beside disc 1 and is found by its ID and disc number, including
+when both are loose. Patch-only mods (`sd:/riftwii/patches`) are made
+from ISOs only.
 
 At launch (`plugins/gamecube/gcnative.cpp`) the loader reads boot.bin, bi2.bin,
 the FST and the DOL from the RVZ, writes the group table for the disc to

@@ -44,6 +44,8 @@ miniupnpc by Thomas Bernard (BSD-3-Clause) // how home routers misbehave when as
 
 dolxz by FIX94 (MIT) // the idea of the packed boot.dol (RiftWii's own stub and format).
 
+Nintendoesn't by AveyCole // the 3D game box you can turn over, spin and take the disc out of (read, not copied).
+
 libruntimeiospatch by Joseph Jordan, damysteryman, Christopher Bratusek, DarkMatterCore, megazig and FIX94 // how a reloaded IOS keeps hardware access (followed, not copied).
 
 CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.

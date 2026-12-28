@@ -8,7 +8,7 @@
 #include "sharednandfind.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/settingsfile.hpp"
-#include "riftwii/wadfile.hpp"
+#include "wadbuild.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -30,6 +30,15 @@ constexpr std::uint64_t kTitle = 0x0001000157413445ull;
 const std::uint8_t kCommonKey[16] = {1, 2, 3};
 const std::uint8_t kTitleKey[16] = {4, 5, 6};
 std::map<std::string, std::vector<std::uint8_t>> usb_files;
+// When each file was last written, as its folder gives it. The SD card's
+// change with every write(); the USB drive's are all this one.
+std::map<std::string, std::uint16_t> card_times;
+std::uint16_t next_card_time = 1;
+std::uint64_t usb_modified = 5;
+// A card RiftWii's own reader can't list (FAT16): libfat lists it.
+bool card_reader_fails = false;
+// Why the USB drive's folders can't be listed; empty: they can.
+std::string usb_folder_error;
 // USB Loader GX's channel folder, as GXGlobal.cfg's NandEmuChanPath gives it.
 std::string channel_nand_folder = "sd:/nands/01";
 unsigned usb_banner_reads = 0;
@@ -42,60 +51,16 @@ LoaderSettings settings;
 int writes_before_failure = -1;  // only the rename-wrapped builds count writes
 #endif
 
-void put(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t value, unsigned count) {
-    for (unsigned i = 0; i < count; ++i) bytes[at + count - 1 - i] = static_cast<std::uint8_t>(value >> (8 * i));
-}
-
 std::vector<std::uint8_t> make_wad(std::uint8_t seed, bool shared = false) {
-    std::vector<std::uint8_t> ticket(kTicketBytes);
-    put(ticket, 0, 0x10001, 4);
-    put(ticket, 0x1DC, kTitle, 8);
-    std::uint8_t iv[16] = {};
-    std::memcpy(iv, ticket.data() + 0x1DC, 8);
-    Aes128(kCommonKey).cbc_encrypt(iv, kTitleKey, ticket.data() + 0x1BF, 16);
-    std::vector<std::uint8_t> tmd(0x1E4 + 3 * 36);
-    put(tmd, 0, 0x10001, 4);
-    put(tmd, 0x18C, kTitle, 8);
-    put(tmd, 0x198, 0x3031, 2);
-    put(tmd, 0x1DE, 3, 2);
-    put(tmd, 0x1E0, 1, 2);
-    std::vector<std::uint8_t> data;
-    for (unsigned i = 0; i < 3; ++i) {
-        std::vector<std::uint8_t> content(i == 0 ? 0x700 : 0x123, static_cast<std::uint8_t>(seed + i));
-        if (i == 0) {
-            std::fill(content.begin(), content.end(), 0);
-            std::memcpy(content.data() + 0x40, "IMET", 4);
-            // English name, UTF-16BE at IMET + 0x1C + 84.
-            const std::string name = "Test Game";
-            for (std::size_t c = 0; c < name.size(); ++c) content[0x40 + 0x1C + 84 + c * 2 + 1] = name[c];
-        }
-        const std::size_t at = 0x1E4 + i * 36;
-        put(tmd, at, i + 0x10, 4);
-        put(tmd, at + 4, i, 2);
-        put(tmd, at + 6, shared && i == 2 ? 0x8001 : 1, 2);
-        put(tmd, at + 8, content.size(), 8);
-        const auto hash = sha1(content.data(), content.size());
-        std::copy(hash.begin(), hash.end(), tmd.begin() + at + 16);
-        content.resize((content.size() + 15) & ~std::size_t(15));
-        std::memset(iv, 0, sizeof iv);
-        iv[1] = static_cast<std::uint8_t>(i);
-        Aes128(kTitleKey).cbc_encrypt(iv, content.data(), content.data(), content.size());
-        data.insert(data.end(), content.begin(), content.end());
-        data.resize((data.size() + 63) & ~std::size_t(63));
-    }
-    std::vector<std::uint8_t> header(0x20);
-    put(header, 0, 0x20, 4);
-    header[4] = 'I';
-    header[5] = 's';
-    put(header, 0x10, ticket.size(), 4);
-    put(header, 0x14, tmd.size(), 4);
-    put(header, 0x18, data.size(), 4);
-    std::vector<std::uint8_t> wad;
-    for (const auto* part : {&header, &ticket, &tmd, &data}) {
-        wad.insert(wad.end(), part->begin(), part->end());
-        wad.resize((wad.size() + 63) & ~std::size_t(63));
-    }
-    return wad;
+    std::vector<std::uint8_t> banner(0x700);
+    std::memcpy(banner.data() + 0x40, "IMET", 4);
+    // English name, UTF-16BE at IMET + 0x1C + 84.
+    const std::string name = "Test Game";
+    for (std::size_t index = 0; index < name.size(); ++index) banner[0x40 + 0x1C + 84 + index * 2 + 1] = name[index];
+    const std::vector<std::uint8_t> program(0x123, static_cast<std::uint8_t>(seed + 1));
+    const std::vector<std::uint8_t> extra(0x123, static_cast<std::uint8_t>(seed + 2));
+    return make_wad_file(kTitle, kCommonKey, kTitleKey, 0x3031, {},
+                         {{0x10, 0, banner}, {0x11, 1, program}, {0x12, 2, extra, shared}});
 }
 
 void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
@@ -103,6 +68,7 @@ void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     CHECK(file.good());
+    card_times[path] = next_card_time++;
 }
 
 std::vector<std::uint8_t> read(const std::string& path) {
@@ -116,7 +82,7 @@ void test_installer_rollback() {
     auto good = make_wad(20, true);
     write("sd:/wiiware/game.wad", good);
     std::string code, error;
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     const auto original_tmd = read(title + "/content/title.tmd");
     const auto original_program = read(title + "/content/00000011.app");
     const auto original_map = read("sd:/nands/01/shared1/content.map");
@@ -128,20 +94,20 @@ void test_installer_rollback() {
     // Break a later content, after earlier files have been staged.
     changed[changed.size() - 64] ^= 1;
     write("sd:/wiiware/game.wad", changed);
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(read("sd:/nands/01/shared1/content.map") == original_map);
     CHECK(read("sd:/nands/01/ticket/00010001/57413445.tik") == original_ticket);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({7, 8, 9}));
     CHECK(!fs::exists(title + "/.riftwii-stage"));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/broken", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/broken", {}, code, error));
     CHECK(!fs::exists("sd:/nands/broken/title/00010001/57413445"));
 
     write("sd:/wiiware/game.wad", make_wad(90, true));
     fail_commit = true;
 #ifdef RIFTWII_TEST_WRAP_RENAME
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read("sd:/nands/01/shared1/content.map") == original_map);
     CHECK(read("sd:/nands/01/ticket/00010001/57413445.tik") == original_ticket);
@@ -149,18 +115,18 @@ void test_installer_rollback() {
     CHECK(!fs::exists("sd:/nands/01/shared1/00000001.app"));
     fail_commit = false;
     writes_before_failure = 1;
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/title.tmd") == original_tmd);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(!fs::exists(title + "/.riftwii-stage"));
     writes_before_failure = -1;
 #endif
     fail_commit = false;
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(read(title + "/content/00000011.app") != original_program);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({7, 8, 9}));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/../escape", kCommonKey, {}, code, error));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", kCommonKey, {}, code, error, kTitle + 1));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/../escape", {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error, kTitle + 1));
 }
 
 void test_verified_installer_sources() {
@@ -169,7 +135,7 @@ void test_verified_installer_sources() {
     std::string code, error;
     key_choices = {0, 1, 1};
     key_sources.clear();
-    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", nullptr, {}, code, error));
+    CHECK(install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(key_sources == std::vector<WadKeySource>({WadKeySource::Otp, WadKeySource::Ios}));
     const auto original_program = read(title + "/content/00000011.app");
     write(title + "/data/save.dat", {3, 2, 1});
@@ -178,7 +144,7 @@ void test_verified_installer_sources() {
     key_choices = {0, -1, 0};
     key_sources.clear();
     write("sd:/wiiware/game.wad", make_wad(90));
-    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", nullptr, {}, code, error));
+    CHECK(!install_wad("sd:/wiiware/game.wad", "sd:/nands/01", {}, code, error));
     CHECK(key_sources.size() == 3);
     CHECK(read(title + "/content/00000011.app") == original_program);
     CHECK(read(title + "/data/save.dat") == std::vector<std::uint8_t>({3, 2, 1}));
@@ -257,6 +223,137 @@ void test_stale_cache_is_replaced() {
     CHECK(key_reads == keys_after);  // and cached again
 }
 
+// A look that has Home's channels opens only the WADs whose size or date
+// changed. What it did not open is shown by filling the file with nonsense
+// behind its back.
+void test_unchanged_wads_are_not_opened() {
+    for (const bool usb : {false, true}) {
+        fs::remove_all("sd:");
+        usb_files.clear();
+        const std::string path = std::string(usb ? "usb" : "sd") + ":/wiiware/game.wad";
+        const auto put = [&](const std::vector<std::uint8_t>& bytes, bool noticed) {
+            const std::uint16_t before = card_times[path];
+            if (usb) usb_files[path] = bytes;
+            else write(path, bytes);
+            if (usb && noticed) ++usb_modified;
+            if (!usb && !noticed) card_times[path] = before;
+        };
+        const std::vector<std::uint8_t> wad = make_wad(20);
+        put(wad, true);
+        std::vector<NandChannel> home;
+        list_wad_channels(usb, home);
+        CHECK(home.size() == 1);
+        if (home.empty()) return;
+        CHECK(home[0].wad_size == wad.size() && home[0].wad_modified != 0);
+        // As from the saved list, which has a name and no banner names.
+        home[0].from_saved_list = true;
+        home[0].listed_name = "Kept";
+        home[0].emu_nand = "sd:/nands/01";
+        ChannelLook look;
+        look.known = &home;
+
+        put(std::vector<std::uint8_t>(wad.size(), 0x77), false);
+        channel_nand_folder = "sd:/nands/gx";
+        std::vector<NandChannel> channels;
+        CHECK(list_wad_channels(usb, channels, look) == 0);
+        CHECK(channels.size() == 1 && channels[0].listed_name == "Kept" && channels[0].from_saved_list);
+        // The folder it is prepared in is this look's.
+        CHECK(channels.size() == 1 && channels[0].emu_nand == "sd:/nands/gx");
+        channel_nand_folder = "sd:/nands/01";
+
+        // The same file with another date: opened, and found to be no WAD.
+        put(std::vector<std::uint8_t>(wad.size(), 0x77), true);
+        channels.clear();
+        CHECK(list_wad_channels(usb, channels, look) == 1);
+        CHECK(channels.empty());
+        // Another size.
+        put(make_wad(60), true);
+        list_wad_channels(usb, channels, look);
+        CHECK(channels.size() == 1 && !channels[0].from_saved_list && channels[0].names[kBnrEnglish] == "Test Game");
+
+        // Gone: not listed, though Home still has it.
+        if (usb) usb_files.clear();
+        else fs::remove(path);
+        channels.clear();
+        list_wad_channels(usb, channels, look);
+        CHECK(channels.empty());
+        CHECK(home.size() == 1);
+
+        // A look that is stopped gives nothing.
+        put(wad, true);
+        look.stop = [] { return true; };
+        CHECK(list_wad_channels(usb, channels, look) == 0);
+        CHECK(channels.empty());
+    }
+    usb_files.clear();
+    // A second WAD of the same game, and one of a game the Wii has: neither
+    // is on Home, and neither is opened again once it is known.
+    const std::vector<std::uint8_t> wad = make_wad(20);
+    write("sd:/wiiware/a.wad", wad);
+    write("sd:/wiiware/b.wad", wad);
+    std::vector<NandChannel> shown, hidden;
+    list_wad_channels(false, shown, ChannelLook{}, &hidden);
+    CHECK(shown.size() == 1 && shown[0].wad_path == "sd:/wiiware/a.wad");
+    CHECK(hidden.size() == 1 && hidden[0].wad_path == "sd:/wiiware/b.wad");
+    std::vector<NandChannel> both = shown;
+    both.insert(both.end(), hidden.begin(), hidden.end());
+    ChannelLook known_both;
+    known_both.known = &both;
+    const std::uint16_t time_b = card_times["sd:/wiiware/b.wad"];
+    write("sd:/wiiware/b.wad", std::vector<std::uint8_t>(wad.size(), 0x77));
+    card_times["sd:/wiiware/b.wad"] = time_b;
+    shown.clear();
+    hidden.clear();
+    CHECK(list_wad_channels(false, shown, known_both, &hidden) == 0);
+    CHECK(shown.size() == 1 && hidden.size() == 1);
+    // The one on Home goes: the other takes its place.
+    fs::remove("sd:/wiiware/a.wad");
+    shown.clear();
+    hidden.clear();
+    list_wad_channels(false, shown, known_both, &hidden);
+    CHECK(shown.size() == 1 && shown[0].wad_path == "sd:/wiiware/b.wad" && hidden.empty());
+    fs::remove_all("sd:/wiiware");
+    // A folder that isn't there holds nothing. One that can't be read may.
+    bool unread = false;
+    ChannelLook asked;
+    asked.unread = &unread;
+    usb_folder_error = "no such directory 'wiiware' in '/wiiware'";
+    list_wad_channels(true, shown, asked);
+    CHECK(!unread);
+    usb_folder_error = "'wiiware' is not a directory in '/wiiware'";
+    list_wad_channels(true, shown, asked);
+    CHECK(!unread);
+    usb_folder_error = "NTFS root directory record is not a directory";
+    list_wad_channels(true, shown, asked);
+    CHECK(unread);
+    unread = false;
+    usb_folder_error = "read error in the directory";
+    list_wad_channels(true, shown, asked);
+    CHECK(unread);
+    usb_folder_error.clear();
+    // A card only libfat can list has no dates to go by: its WADs are opened.
+    card_reader_fails = true;
+    write("sd:/wiiware/game.wad", make_wad(20));
+    std::vector<NandChannel> home;
+    list_wad_channels(false, home);
+    CHECK(home.size() == 1 && home[0].wad_modified == 0);
+    ChannelLook look;
+    look.known = &home;
+    write("sd:/wiiware/game.wad", {1, 2, 3});
+    std::vector<NandChannel> channels;
+    CHECK(list_wad_channels(false, channels, look) == 1);
+    card_reader_fails = false;
+
+    // One WAD opened from the saved list.
+    write("sd:/wiiware/game.wad", make_wad(20));
+    channels.clear();
+    read_wad_channel("sd:/wiiware/game.wad", channels);
+    CHECK(channels.size() == 1 && channels[0].title_id == kTitle && channels[0].wad_path == "sd:/wiiware/game.wad");
+    channels.clear();
+    read_wad_channel("sd:/wiiware/gone.wad", channels);
+    CHECK(channels.empty());
+}
+
 void test_channel_nand_on_usb() {
     // A tester's USB Loader GX keeps its channels in usb1:/nands/01: a WAD
     // can only be prepared on the SD card, so it goes to sd:/nands/01.
@@ -311,7 +408,14 @@ void test_usb_partitions_and_merge() {
     for (auto& channel : channels) channel.emu_nand_recheck = true;
     merge_wad_channels(real, channels);
     CHECK(real.size() == 1 && real[0].emu_nand == "sd:/nands/old" && !real[0].wad_path.empty());
-    CHECK(!real[0].emu_nand_recheck);
+    CHECK(!real[0].emu_nand_recheck && real[0].emu_nand_installed);
+    // Known at the next look, it goes where the settings say until the
+    // merge finds the installed copy again.
+    ChannelLook known;
+    known.known = &real;
+    std::vector<NandChannel> again;
+    list_wad_channels(true, again, known);
+    CHECK(again.size() == 1 && again[0].emu_nand == "sd:/nands/01" && !again[0].emu_nand_installed);
     // An installed copy in an emulated NAND on the USB drive (USB Loader
     // GX's channel folder there): the WAD stays prepared on the SD card.
     channels.clear();
@@ -406,7 +510,33 @@ bool read_usb_range(const std::string& path, std::uint64_t offset, std::uint8_t*
     if (length) std::memcpy(out, bytes.data() + offset, length);
     return true;
 }
-bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std::string*) {
+void forget_sd_layout() {}
+bool list_sd_directory(const std::string& path, std::vector<Fat32Entry>& out, bool& missing, std::string& error) {
+    missing = false;
+    if (card_reader_fails) {
+        error = "not a FAT32 card";
+        return false;
+    }
+    if (!fs::is_directory(path)) {
+        missing = true;
+        return false;
+    }
+    for (const auto& found : fs::directory_iterator(path)) {
+        Fat32Entry entry;
+        entry.name = found.path().filename().string();
+        entry.is_directory = found.is_directory();
+        if (!entry.is_directory) entry.size = static_cast<std::uint32_t>(found.file_size());
+        entry.write_date = 0x5999;
+        entry.write_time = card_times[path + "/" + entry.name];
+        out.push_back(entry);
+    }
+    return true;
+}
+bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std::string* error) {
+    if (!usb_folder_error.empty()) {
+        if (error) *error = usb_folder_error;
+        return false;
+    }
     std::map<std::string, VolumeEntry> entries;
     const std::string prefix = path + "/";
     for (const auto& file : usb_files) {
@@ -414,7 +544,7 @@ bool list_usb_folder(const std::string& path, std::vector<VolumeEntry>& out, std
         const std::string rest = file.first.substr(prefix.size());
         const auto slash = rest.find('/');
         const std::string name = rest.substr(0, slash);
-        entries[name] = {name, slash != std::string::npos, file.second.size()};
+        entries[name] = {name, slash != std::string::npos, file.second.size(), usb_modified};
     }
     for (const auto& entry : entries) out.push_back(entry.second);
     return true;
@@ -427,6 +557,7 @@ int main() {
     test_verified_installer_sources();
     test_drop_play_and_cache();
     test_stale_cache_is_replaced();
+    test_unchanged_wads_are_not_opened();
     test_channel_nand_on_usb();
     test_usb_partitions_and_merge();
     test_game_folders();

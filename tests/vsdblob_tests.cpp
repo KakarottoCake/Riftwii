@@ -22,22 +22,7 @@ extern "C" {
 #include <iostream>
 #include <vector>
 
-#if defined(_WIN32) || defined(__CYGWIN__)
-#include <windows.h>
-static std::uint8_t* FixedBuffer(std::uintptr_t at, std::size_t bytes) {
-    return static_cast<std::uint8_t*>(
-        VirtualAlloc(reinterpret_cast<void*>(at), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-}
-#elif defined(__linux__)
-#include <sys/mman.h>
-static std::uint8_t* FixedBuffer(std::uintptr_t at, std::size_t bytes) {
-    void* p = mmap(reinterpret_cast<void*>(at), bytes, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    return p == MAP_FAILED || p != reinterpret_cast<void*>(at) ? nullptr : static_cast<std::uint8_t*>(p);
-}
-#else
-static std::uint8_t* FixedBuffer(std::uintptr_t, std::size_t) { return nullptr; }
-#endif
+#include "lowbuffer.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -226,19 +211,21 @@ struct Blob {
     vsd_state* st;
 };
 
-// `bounce_bytes` 0: the size the loader gives the device (vsd_bounce_bytes_for).
+// `bounce_bytes` 0: the size the loader gives the device (VSD_BOUNCE_BYTES).
 Blob MakeBlobWith(std::uint32_t backend, const std::vector<rtvsd_extent>& extents, std::uint32_t image_sectors,
-                  bool read_only = false, std::uint32_t bounce_bytes = 0);
+                  std::uint32_t bounce_bytes = 0,
+                  const std::vector<rtvsd_page>* index = nullptr);
 
 // Image sectors 0-999 at device sector 100, 1000-2999 at 3000: a read
 // across 1000 takes two extents.
-Blob MakeBlob(std::uint32_t backend, bool read_only = false) {
-    return MakeBlobWith(backend, {{0, 100, 1000}, {1000, 3000, 2000}}, kImageSectors, read_only);
+Blob MakeBlob(std::uint32_t backend) {
+    return MakeBlobWith(backend, {{0, 100, 1000}, {1000, 3000, 2000}}, kImageSectors);
 }
 
 Blob MakeBlobWith(std::uint32_t backend, const std::vector<rtvsd_extent>& extents, std::uint32_t image_sectors,
-                  bool read_only, std::uint32_t bounce_bytes) {
-    if (bounce_bytes == 0) bounce_bytes = vsd_bounce_bytes_for(backend);
+                  std::uint32_t bounce_bytes, const std::vector<rtvsd_page>* index) {
+    const bool paged = index != nullptr;
+    if (bounce_bytes == 0) bounce_bytes = VSD_BOUNCE_BYTES;
     g_mem1_used = g_mem2_used = 0;
     g_ios.pending.clear();
     g_ios.pieces.clear();
@@ -252,7 +239,7 @@ Blob MakeBlobWith(std::uint32_t backend, const std::vector<rtvsd_extent>& extent
         g_ios.device[i] = static_cast<std::uint8_t>((i * 7) ^ (i >> 9));
     Blob b;
     b.ctx = At<vsd_context>(Alloc(true, sizeof(vsd_context)));
-    b.st = At<vsd_state>(Alloc(true, vsd_state_bytes(false, extents.size(), bounce_bytes)));
+    b.st = At<vsd_state>(Alloc(true, vsd_state_bytes(paged, extents.size(), bounce_bytes)));
     b.ctx->magic = VSD_CONTEXT_MAGIC;
     b.ctx->state = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(b.st));
     vsd_state* st = b.st;
@@ -264,12 +251,16 @@ Blob MakeBlobWith(std::uint32_t backend, const std::vector<rtvsd_extent>& extent
     st->sdhc = g_ios.sdhc;
     st->rca = backend == VSD_BACKEND_SLOT0 ? 0x1234 : 0;
     // The bounce buffer after the extent table, as the loader places it.
-    st->bounce = b.ctx->state + vsd_bounce_offset(false, extents.size());
+    st->bounce = b.ctx->state + vsd_bounce_offset(paged, extents.size());
     st->bounce_sectors = bounce_bytes / 512;
     st->card.sectors = image_sectors;
-    for (std::size_t i = 0; i < extents.size(); ++i) rtvsd_extents(&st->card)[i] = extents[i];
+    st->card.paged = paged;
+    if (paged) {
+        std::copy(index->begin(), index->end(), rtvsd_pages(&st->card));
+    } else {
+        std::copy(extents.begin(), extents.end(), rtvsd_extents(&st->card));
+    }
     st->card.extent_count = static_cast<std::uint32_t>(extents.size());
-    st->card.read_only = read_only ? 1 : 0;
     EXPECT_EQ(rtvsd_reset(&st->card), 0);
     st->card.state = RTVSD_STATE_TRAN;
     return b;
@@ -631,20 +622,14 @@ void TestBounce() {
     PumpAll(b);
     EXPECT_TRUE(ImageMatches(buffer, 950, 100));
     for (const Piece& p : g_ios.pieces) EXPECT_EQ(p.data, b.st->bounce);
-    // Counted: two pieces (the read crosses an extent at 1000), both for
-    // an unaligned buffer, 50 sectors the most one wanted.
+    // Counted: two pieces, as the read crosses an extent at 1000.
     EXPECT_EQ(b.st->bounced, 2u);
-    EXPECT_EQ(b.st->bounced_unaligned, 2u);
-    EXPECT_EQ(b.st->bounced_sectors, 100u);
-    EXPECT_EQ(b.st->bounced_most, 50u);
     EXPECT_EQ(b.st->requests, 2u);
     Fill(buffer, 100 * 512, 0x77);
     EXPECT_EQ(SendAsync(b, MakeCommand(25, 1200 * 512, 100, buffer), 0xCA, 0xDA), 0);
     PumpAll(b);
     EXPECT_TRUE(ImageMatches(buffer, 1200, 100));
     EXPECT_EQ(b.st->bounced, 4u);  // 64 + 36: the bounce buffer's 64 sectors cut the first
-    EXPECT_EQ(b.st->bounced_most, 100u);
-    EXPECT_EQ(b.st->bounced_sectors, 200u);
     // An aligned buffer: straight in, not counted.
     const std::uint32_t aligned = Alloc(false, 100 * 512);
     EXPECT_EQ(SendSync(b, MakeCommand(18, 950 * 512, 100, aligned)), 0);
@@ -695,8 +680,6 @@ void TestUsb() {
     EXPECT_EQ(g_ios.bad_buffers, 0u);
     // Counted as bounced, but not for alignment: the buffer is in MEM1.
     EXPECT_TRUE(b.st->bounced >= 4u);
-    EXPECT_EQ(b.st->bounced_unaligned, 0u);
-    EXPECT_EQ(b.st->bounced_sectors, 200u);
     // MEM2 buffer: straight in.
     g_ios.pieces.clear();
     const std::uint32_t mem2 = Alloc(true, 100 * 512);
@@ -755,10 +738,6 @@ void TestErrors() {
     EXPECT_EQ(g_ios.answers.size(), 1u);
     if (!g_ios.answers.empty()) EXPECT_EQ(g_ios.answers[0].result, RTVSD_EINVAL);
     EXPECT_TRUE((At<std::uint32_t>(c.reply)[0] & RTVSD_R1_OUT_OF_RANGE) != 0);
-    // A read-only image refuses writes.
-    Blob ro = MakeBlob(VSD_BACKEND_SLOT0, true);
-    EXPECT_EQ(SendSync(ro, MakeCommand(25, 0, 1, buffer)), RTVSD_EINVAL);
-    EXPECT_TRUE(g_ios.pieces.empty());
     // Vector counts past what an ioctlv carries, and a command block with no
     // address, are refused before any vector is read (MIN-11).
     const Command wild = MakeCommand(18, 0, 1, buffer);
@@ -848,7 +827,7 @@ bool PieceIs(std::size_t i, std::uint32_t device_sector, std::uint32_t count, st
 // aligned ones still go straight in at full size, and the read-ahead holds
 // as many windows as fit.
 void TestSmallBounce(bool async) {
-    Blob b = MakeBlobWith(VSD_BACKEND_SLOT0, {{0, 100, 1000}, {1000, 3000, 2000}}, kImageSectors, false, 4096);
+    Blob b = MakeBlobWith(VSD_BACKEND_SLOT0, {{0, 100, 1000}, {1000, 3000, 2000}}, kImageSectors, 4096);
     EXPECT_EQ(b.st->bounce_sectors, 8u);
     const std::uint32_t buffer = Alloc(false, 100 * 512 + 64) + 4;
     std::memset(At<std::uint8_t>(buffer), 0xA5, 100 * 512);
@@ -860,8 +839,6 @@ void TestSmallBounce(bool async) {
     }
     EXPECT_EQ(g_ios.pieces.size(), 14u);  // 50 sectors on each side of 1000, 8 at a time
     EXPECT_EQ(b.st->bounced, 14u);
-    EXPECT_EQ(b.st->bounced_sectors, 100u);
-    EXPECT_EQ(b.st->bounced_most, 50u);
     // The state ends where the buffer does: nothing past it is written.
     const std::uint32_t end = b.st->bounce + 4096;
     std::memset(At<std::uint8_t>(end), 0x5A, 64);
@@ -1132,6 +1109,92 @@ void TestReadAheadDevices() {
     }
 }
 
+struct RandomSequence {
+    std::uint32_t& seed;
+
+    std::uint32_t operator()(std::uint32_t below) const {
+        seed = seed * 1103515245u + 12345u;
+        return ((seed >> 8) & 0xFFFFFFu) % below;
+    }
+};
+
+// Keep the layout and transfers on the same sequence for each run.
+std::vector<rtvsd_extent> ShuffledLayout(RandomSequence next, std::uint32_t pieces,
+                                         std::uint32_t max_length, std::uint32_t gap_range,
+                                         std::uint32_t& image_sectors, std::uint32_t& device_end) {
+    std::vector<std::uint32_t> lengths;
+    image_sectors = 0;
+    for (std::uint32_t i = 0; i < pieces; ++i) {
+        lengths.push_back(1 + next(max_length));
+        image_sectors += lengths.back();
+    }
+    std::vector<std::uint32_t> order(pieces);
+    for (std::uint32_t i = 0; i < pieces; ++i) order[i] = i;
+    for (std::uint32_t i = pieces; i > 1; --i) std::swap(order[i - 1], order[next(i)]);
+    std::vector<std::uint32_t> device_at(pieces);
+    std::uint32_t at = 64;
+    for (std::uint32_t i : order) {
+        device_at[i] = at;
+        at += lengths[i] + next(gap_range);
+    }
+    std::vector<rtvsd_extent> extents;
+    std::uint32_t file_sector = 0;
+    for (std::uint32_t i = 0; i < pieces; ++i) {
+        extents.push_back({file_sector, device_at[i], lengths[i]});
+        file_sector += lengths[i];
+    }
+    device_end = at;
+    return extents;
+}
+
+template <typename Card, typename Matches, typename Fits>
+void ExerciseTransfers(const Blob& blob, const Card& card, RandomSequence next, std::uint32_t window,
+                       Matches matches, Fits fits) {
+    const auto backend = blob.st->backend;
+    const auto image_sectors = blob.st->card.sectors;
+    const int previous = g_failures;
+    const std::uint32_t buffers[3] = {Alloc(false, 210 * 512), Alloc(false, 210 * 512) + 4,
+                                      Alloc(true, 210 * 512)};
+    const std::uint32_t data = Alloc(false, 210 * 512);
+    const std::size_t mark = g_mem2_used;
+    std::uint32_t position = 0;
+    for (int op = 0; op < 1500; ++op) {
+        g_mem2_used = mark;
+        g_ios.pieces.clear();
+        const bool async = next(2) != 0;
+        const bool big = next(10) == 0;
+        const std::uint32_t count = big ? 1 + next(200) : 1 + next(8);
+        std::uint32_t sector = next(4) != 0 ? position : next(image_sectors);
+        if (sector + count > image_sectors) sector = image_sectors - count;
+        position = sector + count;
+        if (next(20) == 0) g_ios.fail_next = 1;
+        const std::uint32_t buffer = buffers[next(3)];
+        if (next(7) == 0) {
+            for (std::uint32_t i = 0; i < count * 512; ++i) At<std::uint8_t>(data)[i] = static_cast<std::uint8_t>(next(256));
+            EXPECT_EQ(Write(blob, sector, count, data, async), 0);
+            EXPECT_TRUE(matches(card, data, sector, count));
+        } else {
+            std::memset(At<std::uint8_t>(buffer), 0xA5, std::size_t(count) * 512);
+            EXPECT_EQ(Read(blob, sector, count, buffer, async), 0);
+            if (!matches(card, buffer, sector, count)) {
+                std::cerr << "FAILED: read " << count << " at " << sector << " (window " << window
+                          << ", device " << backend << ", op " << op << ")" << std::endl;
+                ++g_failures;
+                break;
+            }
+        }
+        EXPECT_TRUE(fits(card, buffer));
+        g_ios.fail_next = 0;
+    }
+    EXPECT_EQ(g_ios.bad_buffers, 0u);
+    EXPECT_EQ(blob.st->transfer.in_use, 0u);
+    EXPECT_EQ(blob.st->gave_up, 0u);
+    if (g_failures != previous) {
+        std::cerr << (blob.st->card.paged ? "paged" : "plain") << " device " << backend
+                  << ", window " << window << std::endl;
+    }
+}
+
 // The whole thing against the device, byte for byte: an image in 40
 // pieces scattered over the device, every window size, every device, sync
 // and async, reads and writes of all lengths at random places (mostly
@@ -1139,79 +1202,23 @@ void TestReadAheadDevices() {
 // MEM1 and MEM2 buffers, with a failed try now and then.
 void TestReadAheadAgainstDevice() {
     std::uint32_t seed = 0x2611u;
-    const auto next = [&seed](std::uint32_t below) {
-        seed = seed * 1103515245u + 12345u;
-        return ((seed >> 8) & 0xFFFFFFu) % below;
-    };
+    RandomSequence next{seed};
     for (std::uint32_t backend : {VSD_BACKEND_SLOT0, VSD_BACKEND_D2X_SD, VSD_BACKEND_USB}) {
         for (std::uint32_t window : {8u, 16u, 32u, 64u}) {
-            // 40 pieces of 1-149 sectors, laid on the device in a shuffled
-            // order with gaps.
-            std::vector<std::uint32_t> lengths;
-            std::uint32_t image_sectors = 0;
-            for (int i = 0; i < 40; ++i) {
-                lengths.push_back(1 + next(149));
-                image_sectors += lengths.back();
-            }
-            std::vector<std::uint32_t> order(lengths.size());
-            for (std::uint32_t i = 0; i < order.size(); ++i) order[i] = i;
-            for (std::uint32_t i = static_cast<std::uint32_t>(order.size()); i > 1; --i) std::swap(order[i - 1], order[next(i)]);
-            std::vector<std::uint32_t> device_at(lengths.size());
-            std::uint32_t at = 64;
-            for (std::uint32_t i : order) {
-                device_at[i] = at;
-                at += lengths[i] + next(20);
-            }
-            std::vector<rtvsd_extent> extents;
-            std::uint32_t file_sector = 0;
-            for (std::uint32_t i = 0; i < lengths.size(); ++i) {
-                extents.push_back({file_sector, device_at[i], lengths[i]});
-                file_sector += lengths[i];
-            }
+            std::uint32_t image_sectors, device_end;
+            const auto extents = ShuffledLayout(next, 40, 149, 20, image_sectors, device_end);
             Blob b = MakeBlobWith(backend, extents, image_sectors);
             EnableReadAhead(b, window, next(window * 3));
-            const std::uint32_t buffers[3] = {Alloc(false, 210 * 512), Alloc(false, 210 * 512) + 4,
-                                              Alloc(true, 210 * 512)};
-            const std::uint32_t data = Alloc(false, 210 * 512);
-            const std::size_t mark = g_mem2_used;
-            std::uint32_t position = 0;
-            for (int op = 0; op < 1500; ++op) {
-                g_mem2_used = mark;
-                g_ios.pieces.clear();
-                const bool async = next(2) != 0;
-                const bool big = next(10) == 0;
-                const std::uint32_t count = big ? 1 + next(200) : 1 + next(8);
-                std::uint32_t sector = next(4) != 0 ? position : next(image_sectors);
-                if (sector + count > image_sectors) sector = image_sectors - count;
-                position = sector + count;
-                if (next(20) == 0) g_ios.fail_next = 1;
-                const std::uint32_t buffer = buffers[next(3)];
-                if (next(7) == 0) {
-                    for (std::uint32_t i = 0; i < count * 512; ++i) At<std::uint8_t>(data)[i] = static_cast<std::uint8_t>(next(256));
-                    EXPECT_EQ(Write(b, sector, count, data, async), 0);
-                    EXPECT_TRUE(CardMatches(b, data, sector, count));
-                } else {
-                    std::memset(At<std::uint8_t>(buffer), 0xA5, std::size_t(count) * 512);
-                    EXPECT_EQ(Read(b, sector, count, buffer, async), 0);
-                    if (!CardMatches(b, buffer, sector, count)) {
-                        std::cerr << "FAILED: read " << count << " at " << sector << " (window " << window
-                                  << ", device " << backend << ", op " << op << ")" << std::endl;
-                        ++g_failures;
-                        break;
-                    }
-                }
-                EXPECT_TRUE(PiecesInsideExtents(b));
+            const auto fits = [&](const Blob& card, std::uint32_t buffer) {
                 // With a buffer the device reaches, only windows go through
                 // the shared bounce buffer, never more than a window.
                 const bool reached = (buffer & 31) == 0 && (backend != VSD_BACKEND_USB || buffer >= kMem2);
                 for (const Piece& p : g_ios.pieces) {
-                    if (reached && !p.write && p.data == RaBuffer(b)) EXPECT_TRUE(p.count <= window);
+                    if (reached && !p.write && p.data == RaBuffer(card)) EXPECT_TRUE(p.count <= window);
                 }
-                g_ios.fail_next = 0;
-            }
-            EXPECT_EQ(g_ios.bad_buffers, 0u);
-            EXPECT_EQ(b.st->transfer.in_use, 0u);
-            EXPECT_EQ(b.st->gave_up, 0u);
+                return PiecesInsideExtents(card);
+            };
+            ExerciseTransfers(b, b, next, window, CardMatches, fits);
         }
     }
 }
@@ -1228,31 +1235,9 @@ struct PagedCard {
 // and the list's pages in two runs near the device's end, as the loader
 // lays them out (vsd_piece_list, vsd_piece_list_index).
 PagedCard MakePagedCard(std::uint32_t backend, std::uint32_t pieces, std::uint32_t& seed) {
-    const auto next = [&seed](std::uint32_t below) {
-        seed = seed * 1103515245u + 12345u;
-        return ((seed >> 8) & 0xFFFFFFu) % below;
-    };
     PagedCard pc;
-    std::vector<std::uint32_t> lengths;
-    std::uint32_t image_sectors = 0;
-    for (std::uint32_t i = 0; i < pieces; ++i) {
-        lengths.push_back(1 + next(24));
-        image_sectors += lengths.back();
-    }
-    std::vector<std::uint32_t> order(pieces);
-    for (std::uint32_t i = 0; i < pieces; ++i) order[i] = i;
-    for (std::uint32_t i = pieces; i > 1; --i) std::swap(order[i - 1], order[next(i)]);
-    std::vector<std::uint32_t> device_at(pieces);
-    std::uint32_t at = 64;
-    for (std::uint32_t i : order) {
-        device_at[i] = at;
-        at += lengths[i] + next(4);
-    }
-    std::uint32_t file_sector = 0;
-    for (std::uint32_t i = 0; i < pieces; ++i) {
-        pc.extents.push_back({file_sector, device_at[i], lengths[i]});
-        file_sector += lengths[i];
-    }
+    std::uint32_t image_sectors, device_end;
+    pc.extents = ShuffledLayout({seed}, pieces, 24, 4, image_sectors, device_end);
     const std::uint32_t pages = rtvsd_page_count(pieces);
     // The list file in two runs: the first half of its pages, then the rest further on.
     std::vector<riftwii::Fragment> file;
@@ -1261,33 +1246,10 @@ PagedCard MakePagedCard(std::uint32_t backend, std::uint32_t pieces, std::uint32
     std::vector<rtvsd_page> index;
     std::string error;
     EXPECT_TRUE(riftwii::vsd_piece_list_index(pc.extents, file, index, error));
-    EXPECT_TRUE(at < 8000);
+    EXPECT_TRUE(device_end < 8000);
 
-    const std::uint32_t bounce_bytes = vsd_bounce_bytes_for(backend);
-    // MakeBlobWith resets the fake IOS and the device; the state is then made again, paged.
-    pc.blob = MakeBlobWith(backend, {{0, 64, image_sectors}}, image_sectors, false, bounce_bytes);
-    g_mem2_used = 0;
-    Blob& b = pc.blob;
-    b.ctx = At<vsd_context>(Alloc(true, sizeof(vsd_context)));
-    b.st = At<vsd_state>(Alloc(true, vsd_state_bytes(true, pieces, bounce_bytes)));
-    b.ctx->magic = VSD_CONTEXT_MAGIC;
-    b.ctx->state = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(b.st));
-    vsd_state* st = b.st;
-    st->magic = VSD_STATE_MAGIC;
-    st->complete = kComplete;
-    for (std::uint32_t i = 0; i < VSD_ENTRIES; ++i) st->original[i] = 0x81000000 + i * 0x100;
-    st->backend = backend;
-    st->fd = kDeviceFd;
-    st->sdhc = g_ios.sdhc;
-    st->rca = backend == VSD_BACKEND_SLOT0 ? 0x1234 : 0;
-    st->bounce = b.ctx->state + vsd_bounce_offset(true, pieces);
-    st->bounce_sectors = bounce_bytes / 512;
-    st->card.sectors = image_sectors;
-    st->card.extent_count = pieces;
-    st->card.paged = 1;
-    for (std::size_t i = 0; i < index.size(); ++i) rtvsd_pages(&st->card)[i] = index[i];
-    EXPECT_EQ(rtvsd_reset(&st->card), 0);
-    st->card.state = RTVSD_STATE_TRAN;
+    pc.blob = MakeBlobWith(backend, pc.extents, image_sectors, 0, &index);
+    vsd_state* st = pc.blob.st;
     // The page slots and the bounce buffer stay inside the state.
     const std::uintptr_t slots_end =
         reinterpret_cast<std::uintptr_t>(rtvsd_page_slot(&st->card, RTVSD_PAGE_SLOTS - 1)) + 512;
@@ -1338,52 +1300,14 @@ bool PagedRequestsFit(const PagedCard& pc) {
 // the list's pages), reading only the pages it needs.
 void TestPagedAgainstDevice() {
     std::uint32_t seed = 0x2611u;
-    const auto next = [&seed](std::uint32_t below) {
-        seed = seed * 1103515245u + 12345u;
-        return ((seed >> 8) & 0xFFFFFFu) % below;
-    };
+    RandomSequence next{seed};
     for (std::uint32_t backend : {VSD_BACKEND_SLOT0, VSD_BACKEND_D2X_SD, VSD_BACKEND_USB}) {
         for (std::uint32_t window : {0u, 8u, 32u}) {
             PagedCard pc = MakePagedCard(backend, 430, seed);
             const Blob& b = pc.blob;
             if (window != 0) EnableReadAhead(b, window, next(window * 3));
-            const std::uint32_t image_sectors = b.st->card.sectors;
-            const std::uint32_t buffers[3] = {Alloc(false, 210 * 512), Alloc(false, 210 * 512) + 4,
-                                              Alloc(true, 210 * 512)};
-            const std::uint32_t data = Alloc(false, 210 * 512);
-            const std::size_t mark = g_mem2_used;
-            std::uint32_t position = 0;
-            for (int op = 0; op < 1500; ++op) {
-                g_mem2_used = mark;
-                g_ios.pieces.clear();
-                const bool async = next(2) != 0;
-                const bool big = next(10) == 0;
-                const std::uint32_t count = big ? 1 + next(200) : 1 + next(8);
-                std::uint32_t sector = next(4) != 0 ? position : next(image_sectors);
-                if (sector + count > image_sectors) sector = image_sectors - count;
-                position = sector + count;
-                if (next(20) == 0) g_ios.fail_next = 1;
-                const std::uint32_t buffer = buffers[next(3)];
-                if (next(7) == 0) {
-                    for (std::uint32_t i = 0; i < count * 512; ++i) At<std::uint8_t>(data)[i] = static_cast<std::uint8_t>(next(256));
-                    EXPECT_EQ(Write(b, sector, count, data, async), 0);
-                    EXPECT_TRUE(PagedMatches(pc, data, sector, count));
-                } else {
-                    std::memset(At<std::uint8_t>(buffer), 0xA5, std::size_t(count) * 512);
-                    EXPECT_EQ(Read(b, sector, count, buffer, async), 0);
-                    if (!PagedMatches(pc, buffer, sector, count)) {
-                        std::cerr << "FAILED: paged read " << count << " at " << sector << " (window " << window
-                                  << ", device " << backend << ", op " << op << ")" << std::endl;
-                        ++g_failures;
-                        break;
-                    }
-                }
-                EXPECT_TRUE(PagedRequestsFit(pc));
-                g_ios.fail_next = 0;
-            }
-            EXPECT_EQ(g_ios.bad_buffers, 0u);
-            EXPECT_EQ(b.st->transfer.in_use, 0u);
-            EXPECT_EQ(b.st->gave_up, 0u);
+            ExerciseTransfers(b, pc, next, window, PagedMatches,
+                              [](const PagedCard& card, std::uint32_t) { return PagedRequestsFit(card); });
             EXPECT_TRUE(b.st->page_reads > 0u);
             // Mostly the game moves on through the image: far fewer page
             // reads than transfers.

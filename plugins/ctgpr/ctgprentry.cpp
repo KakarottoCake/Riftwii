@@ -93,12 +93,11 @@ int32_t ctgpr_launch(const void* raw, uint32_t bytes) {
 extern "C" {
 
 int32_t rwp_init(const rwp_host* host);
-void rwp_shutdown(void);
 
 // extern: a C++ const at namespace scope would otherwise be local to this
 // file, and make_plugin.py looks the table up by this name.
 extern const rwp_plugin rwp_exports = {
-    sizeof(rwp_plugin), RWP_API_VERSION, kCtgprVersion, 0, nullptr, rwp_shutdown, ctgpr_launch,
+    sizeof(rwp_plugin), RWP_API_VERSION, kCtgprVersion, 0, nullptr, nullptr, ctgpr_launch,
 };
 
 int32_t rwp_init(const rwp_host* host) {
@@ -111,8 +110,6 @@ int32_t rwp_init(const rwp_host* host) {
               host->build_stamp());
     return 0;
 }
-
-void rwp_shutdown(void) {}
 
 // zlib's inflater (ctgpstage2.cpp's MAIN.DOL unpacking), on the loader's own
 // copy (rwp_host's zlib_*).

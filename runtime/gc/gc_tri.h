@@ -68,7 +68,6 @@
 #define GC_TRI_JVS_CHECKSUM 3u        /* status: the frame's sum was wrong */
 
 /* The player's inputs, as JVS bits. */
-#define GC_TRI_SYSTEM_TEST 0x80u      /* the cabinet's test switch */
 #define GC_TRI_P1_START 0x80u         /* player byte 0 */
 #define GC_TRI_P1_SERVICE 0x40u       /* player byte 0 */
 #define GC_TRI_P1_ITEM 0x20u          /* player byte 1: Mario Kart's item button */
@@ -86,7 +85,6 @@
 /* The media board. */
 #define GC_TRI_MEDIA_INQUIRY 0x29484100u  /* type 0x29 (DIMM board), as Mario Kart Arcade GP 2's expects */
 #define GC_TRI_BOARD_STATUS 0x80000000u   /* status words, 0x20 apart */
-#define GC_TRI_BOARD_DIMM 0x1F000000u     /* the board's own memory windows, past any game image */
 
 /* The boards' command mailboxes. The arcade SDK writes a 32-byte request
  * (an id, a byte, a big-endian command word, then its data) to a
@@ -162,7 +160,6 @@ struct gc_tri {
     /* The cabinet's inputs, from the controller (gc_tri_set_pad). */
     uint8_t system_in;
     uint8_t player_in[2];
-    uint8_t coin_in;                           /* bit per slot: the coin switch is down */
     uint16_t analog_in[GC_TRI_ANALOG];
     /* The EXI side. */
     uint32_t irq_status;
@@ -171,23 +168,8 @@ struct gc_tri {
     uint32_t irq_raise;                        /* an answer is in a box: the interrupt is due */
     uint8_t box_request[GC_TRI_BOXES][32];
     uint8_t box_answer[GC_TRI_BOXES][32];
-    /* Counters, for the trace and for checking a run in Dolphin. */
-    uint32_t si_packets;
-    uint32_t si_type_reads;
     uint32_t si_unknown;                       /* other one-off SI commands, the last in the top byte */
-    uint32_t bb_unknown;                       /* baseboard commands not known, the last in the top byte */
-    uint32_t jvs_frames;
     uint32_t jvs_errors;                       /* frames answered with an error status, the last command in the top byte */
-    uint32_t exi_calls;
-    uint32_t backup_writes;
-    uint32_t board_reads;
-    uint32_t board_writes;
-    uint32_t board_last;                       /* the last board offset read or written */
-    uint32_t board_executes;
-    uint32_t box_answers;                      /* answers put in a box, the last command in the top half */
-    uint32_t pad_polls;
-    uint32_t pad_errors;
-    uint32_t pad_last[2];                      /* the controller's last 8 bytes */
     uint8_t backup[GC_TRI_BACKUP_BYTES];
 };
 

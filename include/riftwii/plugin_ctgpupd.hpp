@@ -84,8 +84,6 @@ struct CtgpUpdLibc {
     int* (*errno_location)() = nullptr;
 };
 
-constexpr std::uint32_t ctgpupd_request_layout();
-
 struct CtgpUpdRequest {
     std::uint32_t size = sizeof(CtgpUpdRequest);
     std::uint32_t layout = 0;  // ctgpupd_request_layout() of the DOL

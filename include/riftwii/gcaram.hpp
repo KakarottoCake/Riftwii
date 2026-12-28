@@ -9,12 +9,12 @@
 
 namespace riftwii {
 
-// A paged heap whose entire backing store is already CPU-accessible on Wii.
 struct GcAramFreeTest {
     std::uint32_t test = 0;    // rlwinm./clrrwi. testing bit 31 of the pointer
     std::uint32_t branch = 0;  // the bne to the main heap that follows it
 };
 
+// A paged heap whose entire backing store is already CPU-accessible on Wii.
 struct GcAramHeap {
     static constexpr unsigned kMaxFreeTests = 8;
     std::uint32_t init_call = 0;
@@ -74,7 +74,7 @@ constexpr std::uint32_t kGcAramRaisedEndWord = 0x3C601100;
 // that top (0x00FFC000) and the game stopped in OSPanic, "ARAM Full", on
 // a black screen. Its call answers ARAM's raised end too, so the top is
 // 16 KB below 0x11000000. Taken: an `addi rD,r3,-N` right after the call
-// (N up to 64 KB, a multiple of 32), rD stored to a small-data variable
+// (N up to 32 KiB, a multiple of 32), rD stored to a small-data variable
 // within the next two words. The calls, in address order.
 std::vector<std::uint32_t> find_gc_aram_tops_below_size(const std::vector<CodeRange>& text);
 

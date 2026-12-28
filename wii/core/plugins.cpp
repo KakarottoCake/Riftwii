@@ -39,6 +39,7 @@
 #include "riftwii/sha256.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
+#include "textfile.hpp"
 #include "umsdev.hpp"
 #include "zstd.h"
 #include "zstd_errors.h"
@@ -51,6 +52,16 @@ syssramex* __SYS_LockSramEx(void);
 u32 __SYS_UnlockSramEx(u32 write);
 u32 __SYS_SyncSram(void);
 }
+
+namespace riftwii::wii {
+const char* ReadArgv0() {
+    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
+        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
+        return __system_argv->argv[0];
+    }
+    return nullptr;
+}
+}  // namespace riftwii::wii
 
 namespace riftwii::wii::plugin {
 namespace {
@@ -69,15 +80,6 @@ static_assert(sizeof(rwp_plugin) == kPluginTableBytes, "pluginfile.hpp's table s
 constexpr const char* kTestFile = "sd:/riftwii/plugin_test.txt";
 constexpr const char* kDefaultDirectory = "sd:/apps/riftwii/plugins/";
 constexpr std::size_t kMaxPlugins = 8;
-constexpr std::size_t kMaxExtraRanges = 4;
-constexpr std::size_t kRangeNameBytes = 24;
-
-struct ExtraRange {
-    char name[kRangeNameBytes];
-    u32 start;
-    u32 bytes;
-};
-
 // One plugin RiftWii was asked for this run: loaded, or refused (and not
 // asked for again, except a missing one, which the update may still bring).
 struct Slot {
@@ -92,8 +94,6 @@ struct Slot {
     u32 shutdown;      // address, 0 for none
     const rwp_plugin* table;
     PluginRefusal refusal;
-    ExtraRange extra[kMaxExtraRanges];
-    std::size_t extra_count;
     // A refusal's two sides (versions or stamps), for its message again.
     std::string theirs;
     std::string ours;
@@ -106,8 +106,7 @@ Slot g_slots[kMaxPlugins];
 u32 g_arena_lo = 0;
 u32 g_arena_hi = 0;
 u32 g_arena_next = 0;
-// The plugin whose code is running (init, probe, shutdown): its log lines
-// and crash ranges are its own.
+// Tag log lines with the plugin whose code is running.
 Slot* g_current = nullptr;
 
 u32 Align32(u32 value) { return (value + 31u) & ~31u; }
@@ -213,8 +212,6 @@ void HostMem1Free(void* block) { std::free(block); }
 
 void HostFlushRange(void* start, uint32_t bytes) { DCFlushRange(start, bytes); }
 
-void HostInvalidateRange(void* start, uint32_t bytes) { DCInvalidateRange(start, bytes); }
-
 void HostSyncCode(void* start, uint32_t bytes) {
     DCFlushRange(start, bytes);
     ICInvalidateRange(start, bytes);
@@ -230,24 +227,9 @@ int32_t HostFileRead(const char* path, uint32_t offset, void* buffer, uint32_t b
     return failed ? -1 : static_cast<int32_t>(got);
 }
 
-int32_t HostFileSize(const char* path) {
-    struct stat info;
-    if (stat(path, &info) != 0 || info.st_size > 0x7FFFFFFF) return -1;
-    return static_cast<int32_t>(info.st_size);
-}
-
 const char* HostVersion() { return RIFTWII_VERSION; }
 
 const char* HostBuildStamp() { return BuildStamp(); }
-
-int32_t HostCrashRegister(const char* what, uint32_t start, uint32_t bytes) {
-    if (g_current == nullptr || g_current->extra_count >= kMaxExtraRanges || bytes == 0) return 0;
-    ExtraRange& range = g_current->extra[g_current->extra_count++];
-    std::snprintf(range.name, sizeof(range.name), "%s", what ? what : g_current->name);
-    range.start = start;
-    range.bytes = bytes;
-    return 1;
-}
 
 // ---- API 2: what a launcher needs (docs/PLUGINS.md, "Stage (b)") ----
 
@@ -345,12 +327,6 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
-// libogc passes the size given here straight through (only net_bind fixes
-// it), and Dolphin doesn't check, so this only failed on real consoles.
-constexpr socklen_t kIosAddressSize = 8;
-
 static PluginPortClaims port_claims;
 // The home network's broadcast address, looked up at a room's first
 // announcement and forgotten when a socket opens: the next room may be on
@@ -577,13 +553,10 @@ const rwp_host kHost = {
     HostMem1Alloc,
     HostMem1Free,
     HostFlushRange,
-    HostInvalidateRange,
     HostSyncCode,
     HostFileRead,
-    HostFileSize,
     HostVersion,
     HostBuildStamp,
-    HostCrashRegister,
     // API 2
     HostFormat,
     HostMoveBytes,
@@ -662,7 +635,7 @@ const rwp_host kHost = {
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 77 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 74 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 
@@ -706,19 +679,6 @@ void Say(std::string& why, const char* format, ...) {
     std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
     why = text;
-}
-
-std::string ReadArgv0() {
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
-        return __system_argv->argv[0];
-    }
-    return "";
-}
-
-bool FileExists(const std::string& path) {
-    struct stat info;
-    return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
 }
 
 // Another version's file of `name` in `directory` ("" when none): an
@@ -898,7 +858,8 @@ std::string Directory() {
         if (directory.back() != '/') directory += '/';
         return directory;
     }
-    return plugin_directory_for(ReadArgv0());
+    const char* path = ReadArgv0();
+    return plugin_directory_for(path ? path : "");
 }
 
 const rwp_plugin* Use(const char* name, std::string* message) {
@@ -946,13 +907,37 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
         message = Message(PluginRefusal::InitFailed, name, "", "");
         return -1;
     }
-    // Its code runs as the plugin's: a crash report names it, and what it
-    // registers for the crash screen is its own.
+    // Tag launch messages with the plugin's name.
     Slot* const before = g_current;
     g_current = Find(name);
     const int32_t result = table->launch(request, request_bytes);
     g_current = before;
     return result;
+}
+
+// One slot's shutdown, then its name off the list; its place in the arena is
+// the caller's to give back.
+static void ShutDownSlot(Slot& slot, const char* why) {
+    if (slot.shutdown != 0) {
+        Slot* const before = g_current;
+        g_current = &slot;
+        reinterpret_cast<void (*)()>(slot.shutdown)();
+        g_current = before;
+    }
+    slot.loaded = false;
+    slot.used = false;
+    logf("Plugins: %s shut down (%s)\n", slot.name, why);
+}
+
+void Shutdown(const char* name, const char* why) {
+    if (!Loaded(name)) return;
+    Slot* const slot = Find(name);
+    for (const Slot& other : g_slots) {
+        if (&other == slot || !other.loaded) continue;
+        ShutDownSlot(*slot, why);
+        return;  // the arena stays for `other`
+    }
+    ShutdownAll(why);
 }
 
 void ShutdownAll(const char* why) {
@@ -965,15 +950,7 @@ void ShutdownAll(const char* why) {
     for (Slot& slot : g_slots) {
         if (!slot.loaded) continue;
         any = true;
-        if (slot.shutdown != 0) {
-            Slot* const before = g_current;
-            g_current = &slot;
-            reinterpret_cast<void (*)()>(slot.shutdown)();
-            g_current = before;
-        }
-        slot.loaded = false;
-        slot.used = false;
-        logf("Plugins: %s shut down (%s)\n", slot.name, why);
+        ShutDownSlot(slot, why);
     }
     if (any) {
         g_arena_next = g_arena_lo;
@@ -1025,9 +1002,6 @@ std::size_t CrashRanges(PluginRange* out, std::size_t max) {
     for (const Slot& slot : g_slots) {
         if (!slot.loaded) continue;
         if (count < max) out[count++] = PluginRange{slot.name, slot.base, slot.memory_bytes};
-        for (std::size_t i = 0; i < slot.extra_count && count < max; ++i) {
-            out[count++] = PluginRange{slot.extra[i].name, slot.extra[i].start, slot.extra[i].bytes};
-        }
     }
     return count;
 }
@@ -1093,16 +1067,7 @@ bool RunTestSwitch(std::string& refused) {
             if (refused.empty()) refused = message;
             continue;
         }
-        if (table->probe != nullptr) {
-            Slot* slot = Find(name.c_str());
-            Slot* const before = g_current;
-            g_current = slot;
-            const int32_t found = table->probe("sd:/");
-            g_current = before;
-            logf("Plugin test: %s loaded; its probe of sd:/ answered %d\n", name.c_str(), static_cast<int>(found));
-        } else {
-            logf("Plugin test: %s loaded\n", name.c_str());
-        }
+        logf("Plugin test: %s loaded\n", name.c_str());
     }
     return true;
 }

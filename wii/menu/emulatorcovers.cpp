@@ -24,13 +24,40 @@
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/homebrewmatch.hpp"
-#include "riftwii/sha256.hpp"
+#include "riftwii/picturepick.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/pngdecode.hpp"
 #include "textfile.hpp"
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {
+bool ReadSteamGridKey(std::string& key) {
+    key.clear();
+    // This reader reports sizes/paths only. Neither the key nor its hash is
+    // sent to a log, included in an error or passed to an image server.
+    if (!ReadTextFile("sd:/riftwii/steamgriddb.txt", key, 132)) return false;
+    if (!key.empty() && key.back() == '\n') key.pop_back();
+    if (!key.empty() && key.back() == '\r') key.pop_back();
+    if (steamgrid_key_valid(key)) return true;
+    key.clear();
+    return false;
+}
+
+bool SteamGridJson(const std::string& path, const std::string& key, std::string& json, std::string& error) {
+    std::vector<std::uint8_t> body;
+    if (!HttpSteamGridGet(path, key, body, error) || !try_reserve(json, body.size())) return false;
+    json.assign(body.begin(), body.end());
+    return true;
+}
+
+std::string SteamGridSearchTitle(const std::string& title) {
+    // Strip region/revision tags for the search, but retain the original
+    // title for matching. The match helper also ignores those tags.
+    std::string search = title.substr(0, title.find_first_of("(["));
+    while (!search.empty() && search.back() == ' ') search.pop_back();
+    return search;
+}
+
 namespace {
 
 struct CoverGame {
@@ -72,17 +99,6 @@ bool FindGame(const std::string& id, CoverGame& game) {
     return have;
 }
 
-std::string Hash(const std::string& text) {
-    const auto digest = sha256(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    static constexpr char hex[] = "0123456789abcdef";
-    std::string result;
-    for (const auto byte : digest) {
-        result += hex[byte >> 4];
-        result += hex[byte & 15];
-    }
-    return result;
-}
-
 std::string CoverPath(const std::string& id) {
     return emulator_art_cache_path(id);
 }
@@ -97,54 +113,17 @@ bool SavedCoverThere(const std::string& id) {
            info.st_size == static_cast<off_t>(size);
 }
 
-bool WriteAtomic(const std::string& path, const void* data, std::size_t size) {
-    const std::string temporary = path + ".part";
-    if (!WriteWholeFile(temporary, data, size)) {
-        std::remove(temporary.c_str());
-        return false;
-    }
-    // FAT rename cannot replace a file. Keep the previous key or picture
-    // until the replacement is complete, and restore it on a failed rename.
-    const std::string backup = path + ".old";
-    struct stat info {};
-    const bool existed = stat(path.c_str(), &info) == 0;
-    if (existed && (!S_ISREG(info.st_mode) || std::rename(path.c_str(), backup.c_str()) != 0)) {
-        std::remove(temporary.c_str());
-        return false;
-    }
-    if (std::rename(temporary.c_str(), path.c_str()) != 0) {
-        if (existed && std::rename(backup.c_str(), path.c_str()) != 0)
-            logf("Emulator pictures or settings: the previous file could not be restored; its .old copy was kept.\n");
-        std::remove(temporary.c_str());
-        return false;
-    }
-    if (existed) std::remove(backup.c_str());
-    return true;
-}
-
 bool MissFresh(const std::string& id, EmulatorArtMissSource source, const std::string& identity) {
     std::string text;
     return ReadTextFile(MissPath(id, source), text, 256) &&
-           emulator_art_miss_fresh(text, source, identity, std::time(nullptr));
+           emulator_art_miss_fresh(text, identity, std::time(nullptr));
 }
 
 bool RememberMiss(const std::string& id, EmulatorArtMissSource source, const std::string& identity,
                   std::string& error) {
-    const std::string text = emulator_art_miss(source, identity, std::time(nullptr));
-    if (!text.empty() && WriteAtomic(MissPath(id, source), text.data(), text.size())) return true;
+    const std::string text = emulator_art_miss(identity, std::time(nullptr));
+    if (!text.empty() && ReplacePictureFile(MissPath(id, source), text.data(), text.size())) return true;
     error = "The missing picture could not be remembered on the SD card.";
-    return false;
-}
-
-bool ReadKey(std::string& key) {
-    key.clear();
-    // This reader reports sizes/paths only. Neither the key nor its hash is
-    // sent to a log, included in an error or passed to an image server.
-    if (!ReadTextFile("sd:/riftwii/steamgriddb.txt", key, 132)) return false;
-    if (!key.empty() && key.back() == '\n') key.pop_back();
-    if (!key.empty() && key.back() == '\r') key.pop_back();
-    if (steamgrid_key_valid(key)) return true;
-    key.clear();
     return false;
 }
 
@@ -280,8 +259,8 @@ Asked NamedCover(const CoverGame& game, const std::string& name, std::vector<std
                  std::string& error, const char*& source) {
     Asked asked;
     source = "libretro";
-    asked.own = DownloadPng(game.banner ? libretro_title_url(game.covers, name) : libretro_cover_url(game.covers, name),
-                            file, error, game.banner, game.wide);
+    const auto kind = game.banner ? PictureSource::Title : PictureSource::Boxart;
+    asked.own = DownloadPng(picture_libretro_url(kind, game.covers, name), file, error, game.banner, game.wide);
     if (asked.own == Download::Found || libretro_mirror_repo(game.covers).empty()) return asked;
     const std::string own_error = error;
     error.clear();
@@ -333,7 +312,7 @@ bool ReadCachedIndex(const std::string& path, std::time_t now, std::time_t& modi
 
 bool LoadOwnIndex(const std::string& system, bool banner, std::vector<std::string>& names, std::string& error) {
     std::vector<std::uint8_t> body;
-    const std::string url = banner ? libretro_title_url(system) : libretro_cover_url(system);
+    const std::string url = picture_libretro_url(banner ? PictureSource::Title : PictureSource::Boxart, system);
     if (!HttpGet(url, body, error, kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never)) return false;
     std::string text;
     if (!try_reserve(text, body.size())) {
@@ -361,7 +340,7 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner, bool&
     g_indexNames.clear();
     g_indexSystem.clear();
     const std::string stem = std::string(banner ? "sd:/riftwii/banners/emulators/index-" :
-                                               "sd:/riftwii/covers/emulators/index-") + Hash(system);
+                                               "sd:/riftwii/covers/emulators/index-") + digest_key(system);
     const std::string own_path = stem + ".txt", mirror_path = stem + ".github.txt";
     const char* source = nullptr;
     std::time_t index_time = now;
@@ -399,7 +378,7 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner, bool&
     if (source) {
         std::string text;
         if (serialize_emulator_index(g_indexNames, text))
-            WriteAtomic(from_mirror ? mirror_path : own_path, text.data(), text.size());
+            ReplacePictureFile(from_mirror ? mirror_path : own_path, text.data(), text.size());
         logf("Emulator %s: read %u %s names for %s from %s.\n", banner ? "banners" : "covers",
              static_cast<unsigned>(g_indexNames.size()), banner ? "title-screen" : "cover", system.c_str(), source);
     }
@@ -434,23 +413,14 @@ Download LibretroCover(const CoverGame& game, std::vector<std::uint8_t>& file, s
     return match_answer;
 }
 
-bool ApiJson(const std::string& path, const std::string& key, std::string& json, std::string& error) {
-    std::vector<std::uint8_t> body;
-    if (!HttpSteamGridGet(path, key, body, error) || !try_reserve(json, body.size())) return false;
-    json.assign(body.begin(), body.end());
-    return true;
-}
-
 Download SteamGridCover(const CoverGame& game, const std::string& key,
                         std::vector<std::uint8_t>& file, std::string& error) {
     std::string json;
     std::vector<SteamGridGame> games;
-    // Strip region/revision tags for the search, but retain the original
-    // title for matching. The match helper also ignores those tags.
-    std::string search = game.name.substr(0, game.name.find_first_of("(["));
-    while (!search.empty() && search.back() == ' ') search.pop_back();
+    const std::string search = SteamGridSearchTitle(game.name);
     if (search.empty()) return Download::Missing;
-    if (!ApiJson("/api/v2/search/autocomplete/" + url_encode(search), key, json, error)) return Download::Unanswered;
+    if (!SteamGridJson("/api/v2/search/autocomplete/" + url_encode(search), key, json, error))
+        return Download::Unanswered;
     if (!parse_steamgrid_search(json, games)) {
         error = "SteamGridDB's search answer was invalid or exceeded its limits.";
         return Download::Unanswered;
@@ -458,7 +428,9 @@ Download SteamGridCover(const CoverGame& game, const std::string& key,
     const auto id = match_steamgrid_game(game.name, games);
     if (!id) return Download::Missing;
     json.clear();
-    if (!ApiJson(game.banner ? steamgrid_banner_path(id) : "/api/v2/grids/game/" + std::to_string(id) + "?dimensions=600x900&mimes=image/png", key, json, error)) return Download::Unanswered;
+    const std::string path = game.banner ? steamgrid_banner_path(id)
+        : "/api/v2/grids/game/" + std::to_string(id) + "?dimensions=600x900&mimes=image/png";
+    if (!SteamGridJson(path, key, json, error)) return Download::Unanswered;
     std::vector<std::string> urls;
     if (!parse_steamgrid_grids(json, urls, game.banner)) {
         error = "SteamGridDB's cover answer was invalid or exceeded its limits.";
@@ -477,7 +449,7 @@ Download SteamGridCover(const CoverGame& game, const std::string& key,
 
 CoverFetch StoreCover(const CoverGame& game, const std::vector<std::uint8_t>& file,
                       const char* source, std::string& error) {
-    if (!WriteAtomic(CoverPath(game.id), file.data(), file.size())) {
+    if (!ReplacePictureFile(CoverPath(game.id), file.data(), file.size())) {
         error = "The emulator cover could not be saved to the SD card.";
         return CoverFetch::Failed;
     }
@@ -510,12 +482,12 @@ bool EmulatorDownloadedCoversAllowed() { return g_showDownloaded.load(); }
 
 bool SteamGridKeyFound() {
     std::string key;
-    return ReadKey(key);
+    return ReadSteamGridKey(key);
 }
 
 std::string SteamGridKeySuffix() {
     std::string key;
-    return ReadKey(key) ? key.substr(key.size() - 4) : "";
+    return ReadSteamGridKey(key) ? key.substr(key.size() - 4) : "";
 }
 
 bool SaveSteamGridKey(const std::string& key) {
@@ -523,14 +495,14 @@ bool SaveSteamGridKey(const std::string& key) {
     CardWriteHold hold;
     mkdir("sd:/riftwii", 0777);
     const std::string text = key + "\n";
-    return WriteAtomic("sd:/riftwii/steamgriddb.txt", text.data(), text.size());
+    return ReplacePictureFile("sd:/riftwii/steamgriddb.txt", text.data(), text.size());
 }
 
 bool ClearSteamGridKey() {
     CardWriteHold hold;
     bool ok = true;
     for (const char* path : {"sd:/riftwii/steamgriddb.txt", "sd:/riftwii/steamgriddb.txt.part",
-                             "sd:/riftwii/steamgriddb.txt.old"}) {
+                             "sd:/riftwii/steamgriddb.txt.bak", "sd:/riftwii/steamgriddb.txt.old"}) {
         if (std::remove(path) != 0 && errno != ENOENT) ok = false;
     }
     return ok;
@@ -542,7 +514,8 @@ bool EmulatorCoverWanted(const std::string& id) {
     if (ArtFileThere(CoverPath(id))) return false;
     if (!game.covers.empty() && !MissFresh(id, EmulatorArtMissSource::Libretro, game.covers)) return true;
     std::string key;
-    return Settings().steamgrid_covers && ReadKey(key) && !MissFresh(id, EmulatorArtMissSource::SteamGrid, Hash(key));
+    return Settings().steamgrid_covers && ReadSteamGridKey(key) &&
+           !MissFresh(id, EmulatorArtMissSource::SteamGrid, digest_key(key));
 }
 
 void ForgetEmulatorCoverMiss(const std::string& id) {
@@ -701,13 +674,13 @@ CoverFetch FetchEmulatorCover(const std::string& id, std::string& error) {
         if (!RememberMiss(id, EmulatorArtMissSource::Libretro, game.covers, error)) return CoverFetch::Failed;
     }
     std::string key;
-    if (game.steamgrid && ReadKey(key) && !MissFresh(id, EmulatorArtMissSource::SteamGrid, Hash(key))) {
+    if (game.steamgrid && ReadSteamGridKey(key) && !MissFresh(id, EmulatorArtMissSource::SteamGrid, digest_key(key))) {
         if (game.banner) logf("Emulator banners: looking for %s's wide picture on SteamGridDB.\n", game.name.c_str());
         const auto got = SteamGridCover(game, key, file, error);
         if (got == Download::Found) return StoreCover(game, file, "SteamGridDB", error);
         if (got == Download::Unanswered) return CoverFetch::NoAnswer;
         if (game.banner) logf("Emulator banners: SteamGridDB has no wide picture for %s; keeping its cover if available.\n", game.name.c_str());
-        if (!RememberMiss(id, EmulatorArtMissSource::SteamGrid, Hash(key), error)) return CoverFetch::Failed;
+        if (!RememberMiss(id, EmulatorArtMissSource::SteamGrid, digest_key(key), error)) return CoverFetch::Failed;
     }
     logf("Emulator %s: no matching picture was found for %s; checked sources will be tried again in a week.\n",
          game.banner ? "banners" : "covers", game.name.c_str());

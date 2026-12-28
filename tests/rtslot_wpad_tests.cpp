@@ -492,14 +492,19 @@ void TestNoController() {
 // format included (CodeRabbit CLI on #670: RiftWii's give-back landing after
 // the game's 8 had left the game in 1).
 void TestOvertakenAsk() {
-    rtslot_wpad s = fresh();
-    game_call(s, 0, 1, 1, 0, 10);  // 7 for the game's 1
-    // Taken off: the give-back to 1 goes out...
-    EXPECT_EQ(rtslot_reconcile(&s, 0, 0, 0, kInterval, 10 + kInterval), 1u);
-    // ...while the game asks for a Classic Controller's 8 itself, taken.
-    const std::uint32_t asked = rtslot_game_asks(&s, 0, 8, 0);
-    rtslot_game_format_result(&s, 0, 8, asked, 0, 10 + kInterval);
-    rtslot_own_format_result(&s, 0, 1, 0);  // the give-back taken too
+    const auto overlap = [](int result, int line) {
+        rtslot_wpad state = fresh();
+        game_call(state, 0, 1, 1, 0, 10);
+        // While the give-back to 1 is out, the game asks for a Classic Controller's 8.
+        const auto format = rtslot_reconcile(&state, 0, 0, 0, kInterval, 10 + kInterval);
+        EXPECT_EQ(format, 1u);
+        if (format != 1) std::cerr << "Overlap at line " << line << '\n';
+        const auto asked = rtslot_game_asks(&state, 0, 8, 0);
+        rtslot_game_format_result(&state, 0, 8, asked, 0, 10 + kInterval);
+        rtslot_own_format_result(&state, 0, 1, result);
+        return state;
+    };
+    rtslot_wpad s = overlap(0, __LINE__);
     EXPECT_EQ(s.format[0], RTSLOT_FORMAT_UNKNOWN);
     EXPECT_EQ(s.overtaken, 0u);
     EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 8u);
@@ -508,12 +513,7 @@ void TestOvertakenAsk() {
     // The same overlap, then a KPAD status in the give-back's 1 before
     // the next reconcile: the game's 8 is still asked for (CodeRabbit on
     // #670: the seen 1 had been taken as the game's own).
-    rtslot_wpad k = fresh();
-    game_call(k, 0, 1, 1, 0, 10);
-    EXPECT_EQ(rtslot_reconcile(&k, 0, 0, 0, kInterval, 10 + kInterval), 1u);
-    const std::uint32_t asked4 = rtslot_game_asks(&k, 0, 8, 0);
-    rtslot_game_format_result(&k, 0, 8, asked4, 0, 10 + kInterval);
-    rtslot_own_format_result(&k, 0, 1, 0);
+    rtslot_wpad k = overlap(0, __LINE__);
     // A status KPAD kept from before the give-back landed, in the game's 8,
     // then one in 1 (CodeRabbit CLI): still owed.
     rtslot_format_seen(&k, 0, 8, kInterval, 10 + 2 * kInterval);
@@ -528,12 +528,7 @@ void TestOvertakenAsk() {
     // the next reconcile, WPAD really in the give-back's 1: the 8 is still
     // asked for, though the slot seems to report in it (KakarottoCake on
     // #670), and only until WPAD takes it.
-    rtslot_wpad st = fresh();
-    game_call(st, 0, 1, 1, 0, 10);
-    EXPECT_EQ(rtslot_reconcile(&st, 0, 0, 0, kInterval, 10 + kInterval), 1u);
-    const std::uint32_t asked5 = rtslot_game_asks(&st, 0, 8, 0);
-    rtslot_game_format_result(&st, 0, 8, asked5, 0, 10 + kInterval);
-    rtslot_own_format_result(&st, 0, 1, 0);
+    rtslot_wpad st = overlap(0, __LINE__);
     rtslot_format_seen(&st, 0, 8, kInterval, 10 + 2 * kInterval);
     EXPECT_EQ(st.format[0], 8u);
     EXPECT_EQ(rtslot_reconcile(&st, 0, 0, 0, kInterval, 10 + 2 * kInterval), 8u);
@@ -560,12 +555,7 @@ void TestOvertakenAsk() {
     game_call(o, 0, 1, 0, 0, 10 + 3 * kInterval);
     EXPECT_EQ(o.format[0], 1u);
     // Refused, RiftWii's ask leaves the game's taken format as it is.
-    rtslot_wpad r = fresh();
-    game_call(r, 0, 1, 1, 0, 10);
-    EXPECT_EQ(rtslot_reconcile(&r, 0, 0, 0, kInterval, 10 + kInterval), 1u);
-    const std::uint32_t asked2 = rtslot_game_asks(&r, 0, 8, 0);
-    rtslot_game_format_result(&r, 0, 8, asked2, 0, 10 + kInterval);
-    rtslot_own_format_result(&r, 0, 1, -2);
+    rtslot_wpad r = overlap(-2, __LINE__);
     EXPECT_EQ(r.format[0], 8u);
 }
 

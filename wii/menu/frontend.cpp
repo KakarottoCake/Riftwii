@@ -180,14 +180,24 @@ void IdentifyDisc(FrontendState& state, void (*progress)(const char*)) {
     SelectDisc(state, error, progress);
 }
 
-bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*)) {
+// Even an unsuccessful pick drops the last tile's choices and compiled mod.
+void ResetPickedGame(FrontendState& state) {
+    state.cheat_warning_accepted.clear();
+    state.cheat_warning_asked = false;
     state.profile_key.clear();
     state.profile_name.clear();
-    state.launch_warning.clear();
-    state.rvz_note_hideable = false;
-    state.warning_shown = false;
     state.has_compiled = false;
     state.compiled = CompiledMod{};
+}
+
+void ResetGameWarning(FrontendState& state) {
+    state.launch_warning.clear();
+    state.warning_shown = false;
+}
+
+bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*)) {
+    ResetPickedGame(state);
+    ResetGameWarning(state);
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = false;
@@ -243,23 +253,10 @@ bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const
     return true;
 }
 
-// Don't show again on the plain RVZ note at Start (rift_menu.cpp) keeps
-// rvz_note = off in settings.txt.
-static bool RvzNoteOff() {
-    const auto& other = Settings().other;
-    const auto it = other.find("rvz_note");
-    return it != other.end() && it->second == "off";
-}
-
 // The USB game the games screen hands over: index into the catalog.
 bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) {
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.launch_warning.clear();
-    state.rvz_note_hideable = false;
-    state.warning_shown = false;
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
+    ResetGameWarning(state);
     if (index >= state.usb_catalog.games.size()) {
         error = "no such USB game";
         return false;
@@ -272,15 +269,13 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     state.use_share = false;
     state.usb_index = index;
     state.sd_index = 0;
-    const UsbGame& g = state.usb_catalog.games[index];
+    const ImageGame& g = state.usb_catalog.games[index];
     state.game_id = g.id;
     state.disc_title = g.title;
     state.game_revision = g.revision;
     state.game_disc_number = g.disc_number;
     state.disc_status = "USB: " + (g.display.empty() ? g.title : g.display) + "  (" + g.id + ")";
-    state.launch_warning = rvz_warning(g, RvzNoteOff());
-    // Only the plain note can be turned off: it is gone without it.
-    state.rvz_note_hideable = !state.launch_warning.empty() && rvz_warning(g, true).empty();
+    state.launch_warning = rvz_warning(g);
     // A short note for logs; the menu shows translated setup advice.
     if (state.usb_catalog.cios == CiosReadiness::Missing)
         state.disc_status += "  [no cIOS: install d2x for USB boot]";
@@ -289,31 +284,23 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     return true;
 }
 
-// The note at Start for a GameCube game from an RVZ (wii/launch/gclaunch.hpp),
-// as rvz_warning gives a Wii game's: experimental, and at the player's own
-// risk when check_rvz says so, with its reasons.
-static std::string GcRvzWarning(const ImageGame& game, bool plain_note_off = false) {
-    if (game.format != UsbImageFormat::Rvz) return std::string();
-    std::string text = tr("RVZ is experimental for GameCube games; if it fails, use an ISO copy.");
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
-    text += " ";
-    text += tr("Play at your own risk:");
+// The warning at Start for a GameCube game from an RVZ (wii/launch/gclaunch.hpp),
+// as rvz_warning gives a Wii game's: only when check_rvz says it plays at the
+// player's own risk, with its reasons.
+static std::string GcRvzWarning(const ImageGame& game) {
+    if (game.format != UsbImageFormat::Rvz || game.rvz_support != RvzSupport::AtOwnRisk) return std::string();
+    std::string text = tr("Play at your own risk:");
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
 }
 
 bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.has_compiled = false; state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     if (index >= state.sd_catalog.games.size()) { error = "no such SD game"; return false; }
     if (!check_image_game(state.sd_catalog.games[index], error)) return false;
     state.use_usb = false; state.use_sd = true; state.use_channel = false; state.use_share = false; state.usb_index = 0; state.sd_index = index;
     const ImageGame& g = state.sd_catalog.games[index];
-    const bool note_off = RvzNoteOff();
-    state.launch_warning = g.gamecube ? GcRvzWarning(g, note_off) : rvz_warning(g, note_off);
-    const std::string without_note = g.gamecube ? GcRvzWarning(g, true) : rvz_warning(g, true);
-    state.rvz_note_hideable = !state.launch_warning.empty() && without_note.empty();
+    state.launch_warning = g.gamecube ? GcRvzWarning(g) : rvz_warning(g);
     state.warning_shown = false;
     state.game_id=g.id; state.disc_title=g.title; state.disc_status="SD: "+(g.display.empty() ? g.title : g.display)+"  ("+g.id+")";
     state.game_revision=g.revision; state.game_disc_number=g.disc_number;
@@ -329,12 +316,12 @@ bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
 }
 
 bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) {
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     if (index >= state.channels.size()) {
         error = "no such channel";
         return false;
     }
+    if (!open_saved_channel(state.channels[index], error)) return false;
     const NandChannel& channel = state.channels[index];
     if (!channel.playable) {
         error = tr("This game's data was removed from the Wii, so it can't start.");
@@ -345,9 +332,7 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
     state.use_channel = true;
     state.use_share = false;
     state.channel_index = index;
-    state.launch_warning.clear();
-    state.rvz_note_hideable = false;
-    state.warning_shown = false;
+    ResetGameWarning(state);
     state.game_id = channel.game_id;
     state.disc_title = nand_channel_name(channel, BannerLanguageIndex());
     state.disc_status = "Wii: " + state.disc_title + "  (" + channel.game_id + ")";
@@ -388,11 +373,11 @@ LaunchSource SelectedSource(const FrontendState& state) {
     // under, so its modules (fakemote) stay with the game.
     const int picked = effective_game_cios(state.model.game, Settings());
     source.cios_slot = picked != 0 ? picked : MenuCiosSlot();
+    source.cios_note = cios_choice_note(source.game.id, state.model.game, Settings(), MenuCiosSlot());
     return source;
 }
 
-void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key,
-                        void (*step)(const char*)) {
+void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key) {
     PreparedGameChoices choices;
     const std::string game_path = std::string(kChoicesDir) + "/" + game_id + ".txt";
     choices.path = profile_key.empty() ? game_path : std::string(kChoicesDir) + "/" + profile_key + ".txt";
@@ -405,13 +390,11 @@ void PrepareGameChoices(FrontendState& state, const std::string& game_id, const 
             choices.riivolution = ReadReplacedFile(config_path, choices.text);
         }
     }
-    if (step) step("reading saved choices");
     choices.usb_mods = usb_mod_folders(game_id);
-    if (step) step("checking USB mod folders");
     state.prepared_choices = std::move(choices);
 }
 
-std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(const char*)) {
+std::string ScanPackages(FrontendState& state, bool reuse_catalog) {
     // The card may have changed since the last scan (CTGP-R installed or
     // updated): the menu's notes ask the card again, once.
     riftwii::wii::CtgprNativeForget();
@@ -425,7 +408,6 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         std::vector<CodeBuildFile>().swap(state.package_catalog.found_code_builds);
         state.package_catalog.builds_reusable = false;
     }
-    if (step) step("reading the pack snapshot");
     const PackageCatalog& catalog = state.package_catalog;
     const bool limited = catalog.limited || catalog.files.size() > kMaxGamePackages;
     DiscIdentity identity;
@@ -437,17 +419,15 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         disc = &identity;
     }
     AddCatalogPackages(catalog, state.model, disc);
-    if (step) step("building the pack model");
     // Consume only the exact tile the banner prepared. A direct page, an
     // explicit rescan or a different profile reads its choices afresh.
     if (state.choices_path.empty()) {
         state.prepared_choices = PreparedGameChoices{};
         state.prepared_choices.usb_mods = usb_mod_folders(state.game_id);
     } else if (!reuse_catalog || state.prepared_choices.path != state.choices_path) {
-        PrepareGameChoices(state, state.game_id, state.profile_key, step);
+        PrepareGameChoices(state, state.game_id, state.profile_key);
     }
     state.usb_mods = std::move(state.prepared_choices.usb_mods);
-    if (step) step("checking USB mod folders");
     if (!state.choices_path.empty()) {
         const PreparedGameChoices& choices = state.prepared_choices;
         if (choices.riivolution) {
@@ -463,7 +443,6 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         }
     }
     state.prepared_choices = PreparedGameChoices{};
-    if (step) step("applying saved choices");
     std::size_t shown = 0;
     for (const LaunchPackage& p : state.model.packages) {
         if (!p.valid) logf("Package %s invalid: %s\n", p.file.c_str(), p.detail.c_str());
@@ -525,13 +504,12 @@ const CtgprPackCache& CtgprPackAnswers(const FrontendState& state) {
     if (cache.valid && cache.key == key) return cache;
     cache.key = key;
     cache.pack_on = SIZE_MAX;
-    cache.app_stand_in = false;
     cache.native_stand_in = false;
     if (!state.game_id.empty()) {
         cache.pack_on = FindCtgprPackOn(state, selections);
         std::string app, dropped;
-        cache.app_stand_in = homebrew_app_stand_in(selections, state.game_id, app, dropped);
-        cache.native_stand_in = cache.app_stand_in && ctgp_is_native_stand_in(state.game_id, app);
+        cache.native_stand_in = homebrew_app_stand_in(selections, state.game_id, app, dropped) &&
+                                ctgp_is_native_stand_in(state.game_id, app);
     }
     cache.valid = true;
     return cache;
@@ -540,8 +518,6 @@ const CtgprPackCache& CtgprPackAnswers(const FrontendState& state) {
 }  // namespace
 
 std::size_t CtgprPackOn(const FrontendState& state) { return CtgprPackAnswers(state).pack_on; }
-
-bool HomebrewAppPackOn(const FrontendState& state) { return CtgprPackAnswers(state).app_stand_in; }
 
 bool CtgprNativeStandIn(const FrontendState& state) { return CtgprPackAnswers(state).native_stand_in; }
 

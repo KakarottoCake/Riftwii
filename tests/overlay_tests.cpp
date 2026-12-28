@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/overlay.hpp"
+#include "riftwii/source.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -62,23 +63,7 @@ void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
         } \
     } while (0)
 
-class MemorySource final : public riftwii::ByteSource {
-public:
-    MemorySource(std::vector<std::uint8_t> data) : data_(std::move(data)) {}
-    std::uint64_t size() const override { return data_.size(); }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        if (offset > data_.size() || static_cast<std::uint64_t>(length) > data_.size() - offset) {
-            return false;
-        }
-        if (length > 0) {
-            if (destination == nullptr) return false;
-            std::memcpy(destination, data_.data() + offset, length);
-        }
-        return true;
-    }
-private:
-    std::vector<std::uint8_t> data_;
-};
+using riftwii::MemorySource;
 
 class FailingSource final : public riftwii::ByteSource {
 public:

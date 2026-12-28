@@ -5,7 +5,7 @@
 
 #include <gccore.h>
 
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <cstdint>
 #include <iostream>
@@ -79,14 +79,7 @@ int d2x_base(int slot) {
     return base;
 }
 
-void logf(const char* format, ...) {
-    char text[256];
-    va_list arguments;
-    va_start(arguments, format);
-    std::vsnprintf(text, sizeof(text), format, arguments);
-    va_end(arguments);
-    logs.emplace_back(text);
-}
+DEFINE_TEST_LOGF(logs, 256)
 
 }  // namespace riftwii::wii
 

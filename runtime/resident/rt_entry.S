@@ -24,7 +24,7 @@ _rt_blob_start:
     .long rt_reset_os_restart - _rt_blob_start, rt_reset_os_restart_replay - _rt_blob_start
 
 /* Frame: 0 back chain, 4 LR, 8..27 r3..r10, 28 result. */
-    .macro RT_HOOK n
+    .macro RT_HOOK n, undo=0
     .globl rt_hook_\n
 rt_hook_\n:
     stwu 1, -0x40(1)
@@ -59,58 +59,25 @@ rt_hook_\n:
     cmpwi 12, 0
     bne 2f
     addi 1, 1, 0x40
+    .if \undo
+    .globl rt_open_undo_0
+rt_open_undo_0:
+    nop
+    .endif
     b rt_replay_\n
 2:  lwz 3, 0x28(1)
     addi 1, 1, 0x40
+    .if \undo
+    .globl rt_open_undo_1
+rt_open_undo_1:
+    nop
+    .endif
     blr
     .endm
 
 /* Synchronous IOS_Open (entry 7): RT_HOOK with a loader-filled word after
  * each frame pop (rt_blob_header.open_undo_offset). */
-    .globl rt_hook_7
-rt_hook_7:
-    stwu 1, -0x40(1)
-    mflr 0
-    stw 0, 0x44(1)
-    stw 3, 0x08(1)
-    stw 4, 0x0C(1)
-    stw 5, 0x10(1)
-    stw 6, 0x14(1)
-    stw 7, 0x18(1)
-    stw 8, 0x1C(1)
-    stw 9, 0x20(1)
-    stw 10, 0x24(1)
-    bl 1f
-1:  mflr 3
-    addi 3, 3, rt_context_data - 1b
-    li 4, 7
-    addi 5, 1, 0x08
-    addi 6, 1, 0x28
-    bl rt_on_ipc
-    mr 12, 3
-    lwz 3, 0x08(1)
-    lwz 4, 0x0C(1)
-    lwz 5, 0x10(1)
-    lwz 6, 0x14(1)
-    lwz 7, 0x18(1)
-    lwz 8, 0x1C(1)
-    lwz 9, 0x20(1)
-    lwz 10, 0x24(1)
-    lwz 0, 0x44(1)
-    mtlr 0
-    cmpwi 12, 0
-    bne 2f
-    addi 1, 1, 0x40
-    .globl rt_open_undo_0
-rt_open_undo_0:
-    nop
-    b rt_replay_7
-2:  lwz 3, 0x28(1)
-    addi 1, 1, 0x40
-    .globl rt_open_undo_1
-rt_open_undo_1:
-    nop
-    blr
+    RT_HOOK 7, 1
 
     RT_HOOK 0
     RT_HOOK 1
@@ -157,8 +124,9 @@ rt_continue_\n:
     RT_REPLAY 12
     RT_REPLAY 13
 
-    .globl rt_complete_di
-rt_complete_di:
+    .macro RT_COMPLETE kind
+    .globl rt_complete_\kind
+rt_complete_\kind:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
@@ -170,7 +138,7 @@ rt_complete_di:
     addi 3, 3, rt_context_data - 3b
     addi 6, 1, 0x0C
     addi 7, 1, 0x10
-    bl rt_on_di_complete
+    bl rt_on_\kind\()_complete
     lwz 3, 0x08(1)
     lwz 4, 0x10(1)
     lwz 12, 0x0C(1)
@@ -181,34 +149,14 @@ rt_complete_di:
     beqlr
     mtctr 12
     bctr
+    .endm
+
+    RT_COMPLETE di
 
 /* Savegame completion entry (slice 4B3): same shape as rt_complete_di,
  * but the record tag selects an FS pend or snoop slot in rt_on_fs_complete.
  * Frame: 0 back chain, 4 LR, 8 result image, 12 callback, 16 user data. */
-    .globl rt_complete_fs
-rt_complete_fs:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    stw 3, 0x08(1)
-    mr 5, 4
-    addi 4, 1, 0x08
-    bl 4f
-4:  mflr 3
-    addi 3, 3, rt_context_data - 4b
-    addi 6, 1, 0x0C
-    addi 7, 1, 0x10
-    bl rt_on_fs_complete
-    lwz 3, 0x08(1)
-    lwz 4, 0x10(1)
-    lwz 12, 0x0C(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    cmpwi 12, 0
-    beqlr
-    mtctr 12
-    bctr
+    RT_COMPLETE fs
 
 /* OSRestart(resetCode)'s first word goes here: the runtime writes the
  * launch request and leaves for the RiftWii channel (rt_reset_on_os_restart,

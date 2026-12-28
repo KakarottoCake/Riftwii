@@ -62,6 +62,8 @@ struct rt_wnet_header {
     uint32_t hook_ipc, replay_ipc, continue_ipc;
     uint32_t hook_gravity, replay_gravity, continue_gravity;
     uint32_t hook_force, replay_force, continue_force;
+    uint32_t hook_read, replay_read, continue_read;
+    uint32_t hook_format, replay_format, continue_format;
     uint32_t hook_retrace;
     uint32_t movie_picture; /* wnet_on_movie_picture, called by the game itself */
 
@@ -118,6 +120,8 @@ struct rt_wnet_di_slot {
     uint32_t arg;
     uint32_t done_frame;
     uint32_t seq; /* start order: reads go back oldest first */
+    uint32_t word;  /* where a disc read begins, in words */
+    uint32_t bytes; /* its size; 0 for anything else */
 };
 
 /* A read begun before the first update. There is no agreed count to hold it
@@ -185,14 +189,6 @@ static inline int wnet_at_rest(const struct rt_wnet_di_slot* slots, uint32_t run
     return *waits > 3u;
 }
 
-static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
-    uint32_t i;
-    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
-        if (((const volatile struct rt_wnet_di_slot*)slots)[i].state >= WNET_DI_EARLY) return 1;
-    }
-    return 0;
-}
-
 /* A busy wait on the clock with clock sync on: the game's clock is frame
  * time and moves only at an update, and Excite Truck's loading screen waits
  * for it to move without reading the controllers, so it waited forever. Once
@@ -227,7 +223,7 @@ static inline int wnet_early_reads(const struct rt_wnet_di_slot* slots) {
  * done instead of losing it when the players clear their marks. */
 #define WNET_ASYNC_SLOTS 8u
 #define WNET_ASYNC_WATCH_SHIFT 8u
-static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
+static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
                                          int local_done, uint32_t agreed_mask, int watcher) {
     uint32_t i, slot = WNET_ASYNC_SLOTS, bit, watch_bits;
     if (name == 0u) return local_done;
@@ -253,18 +249,8 @@ static inline int wnet_async_answer_impl(uint32_t names[WNET_ASYNC_SLOTS], uint3
     return 1;
 }
 
-static inline int wnet_async_answer(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                    int local_done, uint32_t agreed_mask) {
-    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 0);
-}
-
-static inline int wnet_async_answer_watch(uint32_t names[WNET_ASYNC_SLOTS], uint32_t* local_mask, uint32_t name,
-                                          int local_done, uint32_t agreed_mask) {
-    return wnet_async_answer_impl(names, local_mask, name, local_done, agreed_mask, 1);
-}
-
 /* A clock read with interrupts off that must stay real: the clock wrapper
- * (outer, the SDK's OSGetTime, which calls __OSGetSystemTime and is what the
+ * (outer, the SDK's __OSGetSystemTime, which calls OSGetTime and is what the
  * alarm code calls), and the plain read the wrapper makes next, which *inner
  * marks. */
 static inline int wnet_clock_alarm_read(uint32_t* inner, uint32_t outer) {
@@ -404,7 +390,6 @@ struct rt_wnet_state {
     struct wnet_frame_slot cur_slot;
     struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
 
-    uint32_t initialized;
     uint32_t gate_started;
     volatile uint32_t stopped;
     uint32_t desynced;
@@ -487,6 +472,7 @@ struct rt_wnet_state {
     uint32_t info_cb[WNET_MAX_SEATS];
     uint32_t speaker_cb[WNET_MAX_SEATS]; /* the same for WPADControlSpeaker */
     uint8_t connected_at[WNET_MAX_SEATS]; /* the update each Remote connected at (its low byte) */
+    uint8_t raw_bytes[WNET_MAX_SEATS]; /* set by the game, independent of the physical Remote */
     uint32_t pending_music;
     /* Playing links first, followed by the watchers. Keep their keys in
      * the game's state allocation rather than in the code reservation. */
@@ -555,6 +541,22 @@ static inline int wnet_disable_sync(struct rt_wnet_context* context, struct rt_w
  * 0 the first KPADRead would show. A game that polls WPADProbe before
  * KPADRead would otherwise see the physical controller result (none on a
  * watch-only console) and stop before the gate ever starts. */
+/* The pose of a Remote that can't be read just now, connected and at rest.
+ * It keeps the Nunchuk or Classic Controller it had: a Remote is busy for a
+ * moment whenever its data format is set, and Mario Strikers Charged sets it
+ * by the extension it sees. Shown a bare Remote for that moment, some updates
+ * later it asked for a bare one's format, which made the Remote busy again:
+ * it went round for good, and no button got through. */
+static inline void wnet_rest_pose(struct wnet_seat_input* out, const struct wnet_seat_input* previous) {
+    uint8_t device = WNET_DEV_CORE;
+    if (previous && (previous->dev_type == WNET_DEV_FREESTYLE || previous->dev_type == WNET_DEV_CLASSIC))
+        device = previous->dev_type;
+    for (uint32_t index = 0; index < sizeof(*out); ++index) ((uint8_t*)out)[index] = 0u;
+    out->dev_type = device;
+    out->acc_y = -32;
+    if (device == WNET_DEV_FREESTYLE) out->fs_acc_y = -32;
+}
+
 static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t total_players) {
     for (uint32_t seat = 0; seat < WNET_MAX_SEATS; ++seat) {
         struct wnet_seat_input* in = &slot->seats[seat];
@@ -571,7 +573,7 @@ static inline void wnet_seed_startup_slot(struct wnet_frame_slot* slot, uint32_t
 }
 
 /* Seed the cleared state before handoff so the game doesn't need to
- * carry the one-time setup code in its 24 KiB. */
+ * carry the one-time setup code in its 32 KiB. */
 static inline int wnet_prepare_state(const struct rt_wnet_context* context, struct rt_wnet_state* state,
                                      uint32_t ticks_per_sec) {
     struct wnet_seat_map map;
@@ -599,7 +601,6 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->lower_after = WNET_LOWER_AFTER;
     for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) state->sends[slot].request.done = 1u;
     state->rx.done = 1u;
-    state->initialized = 1u;
     return 1;
 }
 
@@ -656,6 +657,46 @@ static inline void wnet_check_checkpoint(struct rt_wnet_state* st, uint32_t fram
         }
         break;
     }
+}
+
+/* Another console went silent. Saves what was sent to the first other one and
+ * what came from it: beside that console's own record it shows whose packets
+ * got lost, and whether IOS still took and answered them. (Two testers' Mario
+ * Super Sluggers ended this way after 2 and 21 minutes, and nothing told
+ * why.) A send IOS never answered keeps the -1 of wnet_submit. The packets
+ * no link could open are counted in other_words[2] as they come
+ * (wnet_open_packet). */
+static inline void wnet_note_network(struct rt_wnet_state* st) {
+    const struct net_link* const link = &st->endpoints[0].link;
+    st->stats.own_words[0] = link->sent;
+    st->stats.own_words[1] = (uint32_t)st->sends[0].request.result;
+    st->stats.other_words[0] = link->received;
+    st->stats.other_words[1] = (uint32_t)st->rx.result;
+}
+
+/* A disc read that failed (1 is the drive's "transfer complete"). The game's
+ * disc library asks for it again and tells nobody, so it goes back at once and
+ * only the one that works counts. Counted like the others, a single failed
+ * read on one console left its game a read behind for good: in Mario Super
+ * Sluggers it waited in a loading screen that the other had left, and netplay
+ * ended 10 seconds later. */
+static inline int wnet_read_failed(const struct rt_wnet_di_slot* slot, int32_t result) {
+    return slot->bytes != 0u && result != 1;
+}
+
+/* `slot` is held for a read that no other console finished in 10 seconds: this
+ * console's game made one more. It is about to go back to the game here
+ * alone. Taken out of both counts, the next read ends at the same update
+ * everywhere again; left in this console's, the others would get theirs
+ * before this one has it. If theirs was only slow, they do the same later.
+ * Interrupts are off. */
+static inline void wnet_note_extra_read(struct rt_wnet_state* st, const struct rt_wnet_di_slot* slot) {
+    --st->local_reads_completed;
+    --st->reads_released; /* wnet_hand_over counts it */
+    if (st->stats.extra_reads++ != 0u) return;
+    st->stats.extra_frame = st->cur_frame;
+    st->stats.extra_word = slot->word;
+    st->stats.extra_bytes = slot->bytes;
 }
 
 /* Another console stopped. If it was the first to see that they are out of
@@ -818,21 +859,120 @@ static inline int wnet_in_kpad(uint32_t kpad_read, uint32_t address) {
 /* The synchronized axes are in 32nds of a g. Raw Wii Remote samples use
  * 104 counts per g and different axes (rtdeliver_put_acc). */
 #define WNET_COUNTS_PER_G 104
-static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
-    for (uint32_t index = 0; index < bytes; ++index) status[index] = 0;
+
+/* A stick or trigger in a raw report, from the shared one. The shared one is
+ * what the game's KPAD library made of the raw one: nothing up to `rest`,
+ * then `span` more for 128 of ours, a full push (32 of 34 game programs hold
+ * the pairs 60 and 308 for a Classic Controller's stick, 15 and 71 for a
+ * Nunchuk's). Turned back the same way, so that a light push isn't lost. */
+static __attribute__((noinline)) int32_t wnet_raw_axis(int32_t value, int32_t rest, int32_t span) {
+    if (value == 0) return 0;
+    return value * span / 128 + (value < 0 ? -rest : rest);
+}
+
+/* Whether the game itself reads through WPAD, not its KPAD library or ours. */
+static inline int wnet_game_call(const struct rt_wnet_context* c, const struct rt_wnet_state* st, uint32_t caller) {
+    return !st->in_sampler && !wnet_in_kpad(c->kpad_read, caller);
+}
+
+/* WPADRead can be the only way to reach the first KPADRead. Use the
+ * startup seats as soon as sync is active, just like WPADProbe. */
+static inline int wnet_wpad_shared(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
+    return (c->flags & RT_WNET_FLAG_ACTIVE) && !st->stopped;
+}
+
+/* The game's report is as big as the format it asked for on `chan`, shared
+ * or not. Each family has buttons, acceleration and pointer variants. A
+ * later device's size isn't known here: WNET_RAW_UNKNOWN. 0: never asked. */
+#define WNET_RAW_UNKNOWN 1u
+#define WNET_RAW_FORMATS 9u /* 0 to 8: a bare Remote, a Nunchuk, a Classic Controller */
+static inline void wnet_note_format(struct rt_wnet_state* st, int32_t chan, uint32_t format) {
+    const uint32_t family = format / 3u;
+    if ((uint32_t)chan >= WNET_MAX_SEATS) return;
+    st->raw_bytes[chan] = family == 0u ? 42u : family == 1u ? 50u : family == 2u ? 54u : WNET_RAW_UNKNOWN;
+}
+
+/* Whether the Remote on `phys` takes the format the game asked for on the
+ * seat it plays (noted for that seat already: it can be the same channel).
+ * Not when the game put the Remote's own channel in a later device's format:
+ * that channel is read as it is, on every console, so its Remote stays as the
+ * game set it. If the game asked for none on the Remote's channel, its report
+ * there is the shortest one (format 0) from now on, whatever the Remote sends
+ * once sharing stops. */
+static inline int wnet_move_format(struct rt_wnet_state* st, int32_t phys) {
+    if (st->raw_bytes[phys] == WNET_RAW_UNKNOWN) return 0;
+    if (st->raw_bytes[phys] == 0u) st->raw_bytes[phys] = 42u;
+    return 1;
+}
+
+static __attribute__((noinline)) void wnet_copy_bytes(uint8_t* to, const uint8_t* from, uint32_t bytes) {
+    while (bytes-- != 0u) *to++ = *from++;
+}
+
+/* WPADRead after sharing stopped. The Remote on a channel can still be in the
+ * format another seat asked for on it, whose longer report would run past
+ * the game's: `native` (the game's own WPADRead) fills a buffer with room
+ * for any, and the game gets the `bytes` it has room for. A shorter one
+ * leaves the rest of the game's as it was, as WPADRead does. */
+typedef void (*wnet_read_fn)(int32_t chan, uint8_t* status);
+#define WNET_REPORT_ROOM 256u /* PAD_WPAD_ROOM */
+static inline void wnet_read_native(int32_t chan, uint8_t* status, uint32_t bytes, wnet_read_fn native) {
+    uint8_t report[WNET_REPORT_ROOM];
+    if (bytes < 42u) bytes = 0u; /* never asked for, or a size we don't know: the game's own */
+    wnet_copy_bytes(report, status, bytes);
+    native(chan, bytes ? report : status);
+    wnet_copy_bytes(status, report, bytes);
+}
+
+/* An acceleration in the counts and on the axes of the raw report. */
+static __attribute__((noinline)) void wnet_put_raw_acc(uint8_t* counts, const int8_t* acc) {
+    wnet_put_be16(counts, (uint16_t)(-acc[0] * WNET_COUNTS_PER_G / 32));
+    wnet_put_be16(counts + 2, (uint16_t)(acc[2] * WNET_COUNTS_PER_G / 32));
+    wnet_put_be16(counts + 4, (uint16_t)(-acc[1] * WNET_COUNTS_PER_G / 32));
+}
+
+static __attribute__((noinline)) void wnet_raw_sample(uint8_t* status, uint32_t bytes,
+                                                      const struct wnet_seat_input* seat) {
+    const int8_t* const sticks = (const int8_t*)seat + offsetof(struct wnet_seat_input, stick_x);
+    uint32_t axis;
+    wnet_zero(status, bytes);
     wnet_put_be16(status, seat->hold);
-    wnet_put_be16(status + 2, (uint16_t)(-seat->acc_x * WNET_COUNTS_PER_G / 32));
-    wnet_put_be16(status + 4, (uint16_t)(seat->acc_z * WNET_COUNTS_PER_G / 32));
-    wnet_put_be16(status + 6, (uint16_t)(-seat->acc_y * WNET_COUNTS_PER_G / 32));
+    wnet_put_raw_acc(status + 2, (const int8_t*)seat + offsetof(struct wnet_seat_input, acc_x));
     status[40] = seat->dev_type;
-    if (seat->dev_type == WNET_DEV_CLASSIC) {
+    if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
-        wnet_put_be16(status + 44, (uint16_t)(int16_t)seat->stick_x);
-        wnet_put_be16(status + 46, (uint16_t)(int16_t)seat->stick_y);
-        wnet_put_be16(status + 48, (uint16_t)(int16_t)seat->rstick_x);
-        wnet_put_be16(status + 50, (uint16_t)(int16_t)seat->rstick_y);
-        status[52] = seat->l_trig;
-        status[53] = seat->r_trig;
+        for (axis = 0u; axis < 4u; ++axis)
+            wnet_put_be16(status + 44 + axis * 2u, (uint16_t)wnet_raw_axis(sticks[axis], 60, 250));
+        status[52] = (uint8_t)wnet_raw_axis(seat->l_trig, 30, 76);
+        status[53] = (uint8_t)wnet_raw_axis(seat->r_trig, 30, 76);
+    }
+    if (seat->dev_type == WNET_DEV_FREESTYLE && bytes >= 50u) {
+        wnet_put_raw_acc(status + 42, (const int8_t*)seat + offsetof(struct wnet_seat_input, fs_acc_x));
+        for (axis = 0u; axis < 2u; ++axis) status[48 + axis] = (uint8_t)wnet_raw_axis(sticks[axis], 15, 57);
+    }
+}
+
+/* The game's report of a shared seat. One that can't be read has zeros, as
+ * the game's own WPADRead gives: left as they were, the last buttons would
+ * stay held, and a buffer on the stack could differ between consoles. */
+static inline void wnet_read_seat(const struct rt_wnet_context* c, const struct rt_wnet_state* st, int32_t chan,
+                                  uint8_t* status, uint32_t bytes) {
+    const int32_t error = wnet_probe_seat(&st->cur_slot, c->total_players, chan, 0);
+    if (bytes < 42u) bytes = 42u;
+    if (error) {
+        wnet_zero(status, bytes);
+        status[40] = WNET_DEV_NONE;
+        status[41] = (uint8_t)error;
+        return;
+    }
+    const struct wnet_seat_input* const seat = &st->cur_slot.seats[chan];
+    wnet_raw_sample(status, bytes, seat);
+    if (seat->dpd_valid) wnet_put_dots(status + 8, seat);
+}
+
+static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    wnet_raw_sample(status, bytes, seat);
+    if (seat->dev_type == WNET_DEV_CLASSIC) {
         status[bytes - 2] = 7;
     } else {
         status[bytes - 2] = wnet_is_motion_device(seat->dev_type)     ? WNET_FORMAT_MOTION
@@ -1040,10 +1180,41 @@ static inline int wnet_peer_endpoint_matches(uint32_t peer_ip, uint16_t peer_por
     return from_ip == peer_ip && (from_port == 0u || from_port == peer_port);
 }
 
-/* A watcher acknowledgement with source port 0 names its port inside the
- * packet instead. */
-static inline uint16_t wnet_watch_ack_port(uint16_t src_port, uint16_t ack_port) {
-    return src_port != 0u ? src_port : ack_port;
+/* Opens a received packet in place. Returns the link it came in on, or
+ * `count` when no link's key opens it.
+ *
+ * The key alone names the console, not the address: a phone hotspot or a
+ * shared connection can give a console another outside port, or another
+ * address, in the middle of a game. Its packets then come from there and
+ * nothing sent to the old one arrives. They used to be ignored, and both
+ * consoles gave up after 15 seconds (a tester's Wii U on a hotspot, after 19
+ * minutes). The link now sends to wherever its newest packet came from. Only
+ * the console that has the key can make a packet that opens, and one that
+ * somebody else sends again is refused for its old number. IOS can leave the
+ * port out (0): then the address stays as it was. */
+static inline uint32_t wnet_open_packet(struct wnet_endpoint* endpoints, uint32_t count, uint32_t from_ip,
+                                        uint16_t from_port, uint8_t* packet, uint32_t* size,
+                                        struct wnet_stats* stats) {
+    uint32_t index;
+    for (index = 0u; index < count; ++index) {
+        struct wnet_endpoint* const source = &endpoints[index];
+        const uint32_t previous = source->link.received;
+        const uint32_t plain = net_game_open(&source->link, packet, *size, WNET_MAGIC_INPUT);
+        if (!plain) continue;
+        if (from_port != 0u && !wnet_peer_endpoint_matches(source->ip, source->port, from_ip, from_port)) {
+            source->ip = from_ip;
+            source->port = from_port;
+            ++stats->moves;
+        }
+        /* A packet overtaken on the wire is as unusable as one lost. */
+        stats->skipped_packets += source->link.received - previous - 1u;
+        *size = plain;
+        return index;
+    }
+    /* For wnet_note_network. A link's own count also has every packet that
+     * was meant for a later link. */
+    ++stats->other_words[2];
+    return count;
 }
 
 /* WPADInfo: five flags in words (camera, speaker, attachment, battery low,

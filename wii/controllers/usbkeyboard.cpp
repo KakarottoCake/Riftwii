@@ -53,8 +53,6 @@ u8 LiveMods() {
     u8 mods = 0;
     if (BitGet(g_live, 0xE1) || BitGet(g_live, 0xE5)) mods |= kModShift;
     if (BitGet(g_live, 0xE0) || BitGet(g_live, 0xE4)) mods |= kModCtrl;
-    if (BitGet(g_live, 0xE2) || BitGet(g_live, 0xE6)) mods |= kModAlt;
-    if (BitGet(g_live, 0xE3) || BitGet(g_live, 0xE7)) mods |= kModGui;
     return mods;
 }
 
@@ -100,8 +98,8 @@ void OnKeyLocked(const USBKeyboard_event& event, bool& caps_changed) {
         if (next == g_queue_tail) return;  // full: the oldest are kept
         KeyPress& press = g_queue[g_queue_head];
         press.code = k;
-        press.mods = LiveMods();
-        press.ch = (press.mods & kModCtrl) ? 0 : KeyChar(k, (press.mods & kModShift) != 0);
+        const u8 mods = LiveMods();
+        press.ch = (mods & kModCtrl) ? 0 : KeyChar(k, (mods & kModShift) != 0);
         g_queue_head = next;
     } else if (event.type == USBKEYBOARD_RELEASED) {
         BitClear(g_live, k);

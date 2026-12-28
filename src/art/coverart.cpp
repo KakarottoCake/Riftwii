@@ -123,10 +123,14 @@ std::vector<std::string> gametdb_art_ids(const std::string& game_id) {
     return {code, game_id};
 }
 
-// GameTDB's pictures come over https, as the disc art does (disc_art_url):
-// they are kept on the card and shown, so nobody on the network may swap them.
+// Pictures stay on the card and are shown as received, so nobody on the
+// network may swap them. HttpGet keeps redirects on https too.
+std::string gametdb_url(const char* folder, const std::string& region, const std::string& game_id) {
+    return std::string("https://art.gametdb.com/wii/") + folder + "/" + region + "/" + game_id + ".png";
+}
+
 std::string cover_url(const std::string& region, const std::string& game_id, bool second) {
-    return std::string("https://art.gametdb.com/wii/") + (second ? "coverB/" : "cover/") + region + "/" + game_id + ".png";
+    return gametdb_url(second ? "coverB" : "cover", region, game_id);
 }
 
 int http_answered_status(const std::string& error) {
@@ -209,16 +213,13 @@ std::string CoverDownloads::take_summary() {
     return text + ".";
 }
 
-namespace {
-// Columns [left, left + sw) of a picture `stride` pixels wide, scaled to
-// dw x dh: what scale_rgba does, without copying the columns out first.
-std::vector<std::uint8_t> scale_columns(const std::uint8_t* src, int stride, int left, int sw, int sh, int dw, int dh) {
+std::vector<std::uint8_t> scale_rgba(const std::uint8_t* src, int sw, int sh, int dw, int dh) {
     std::vector<std::uint8_t> out;
     if (dw <= 0 || dh <= 0 || !within_checked_cap(static_cast<std::size_t>(dw), 4) ||
         !within_checked_cap(static_cast<std::size_t>(dh), static_cast<std::size_t>(dw) * 4)) return out;
     if (!try_resize(out, static_cast<std::size_t>(dw) * dh * 4)) return out;
-    if (!src || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return out;
-    const ColumnScale scale(src, stride, left, sw, sh, dw, dh);
+    if (!src || sw <= 0 || sh <= 0) return out;
+    const ColumnScale scale(src, sw, 0, sw, sh, dw, dh);
     for (int dy = 0; dy < dh; ++dy) {
         for (int dx = 0; dx < dw; ++dx) {
             std::uint8_t* q = &out[(static_cast<std::size_t>(dy) * dw + dx) * 4];
@@ -226,58 +227,6 @@ std::vector<std::uint8_t> scale_columns(const std::uint8_t* src, int stride, int
         }
     }
     return out;
-}
-}  // namespace
-
-std::vector<std::uint8_t> scale_rgba(const std::uint8_t* src, int sw, int sh, int dw, int dh) {
-    return scale_columns(src, sw, 0, sw, sh, dw, dh);
-}
-
-std::vector<std::uint8_t> make_cover_file(const std::uint8_t* rgba, int w, int h) {
-    if (!rgba || w < 8 || h < 8 || w > 2048 || h > 2048) return {};
-    std::vector<std::uint8_t> px = scale_rgba(rgba, w, h, kCoverWidth, kCoverHeight);
-    if (px.empty()) return {};
-    for (int y = 0; y < kCoverHeight; ++y) {
-        for (int x = 0; x < kCoverWidth; ++x) {
-            std::uint8_t& a = px[(static_cast<std::size_t>(y) * kCoverWidth + x) * 4 + 3];
-            a = static_cast<std::uint8_t>(a * corner_coverage(x, y, kCoverWidth, kCoverHeight) + 0.5f);
-        }
-    }
-    std::vector<std::uint8_t> out = {'R', 'W', 'C', '1', 0, static_cast<std::uint8_t>(kCoverWidth), 0,
-                                     static_cast<std::uint8_t>(kCoverHeight)};
-    if (!try_reserve(out, kCoverFileSize)) return {};
-    for (int ty = 0; ty < kCoverHeight; ty += 4) {
-        for (int tx = 0; tx < kCoverWidth; tx += 4) {
-            for (int y = ty; y < ty + 4; ++y) {
-                for (int x = tx; x < tx + 4; ++x) {
-                    const std::uint16_t v = rgb5a3(&px[(static_cast<std::size_t>(y) * kCoverWidth + x) * 4]);
-                    out.push_back(static_cast<std::uint8_t>(v >> 8));
-                    out.push_back(static_cast<std::uint8_t>(v));
-                }
-            }
-        }
-    }
-    return out;
-}
-
-std::string coverfull_url(const std::string& region, const std::string& game_id) {
-    return "https://art.gametdb.com/wii/coverfull/" + region + "/" + game_id + ".png";
-}
-
-bool spine_strip(int w, int h, int& x0, int& x1) {
-    // Wider than tall, and not by more than three faces' worth.
-    if (w <= h || h < 64 || w > 3 * h) return false;
-    const int face = h * 135 / 190;
-    const int spine = w - 2 * face;
-    const int expected = h * 14 / 190;
-    if (spine >= expected / 2 && spine <= expected * 2) {
-        x0 = face;
-        x1 = w - face;
-    } else {
-        x0 = (w - expected) / 2;
-        x1 = x0 + expected;
-    }
-    return x1 > x0;
 }
 
 namespace {
@@ -300,6 +249,35 @@ std::vector<std::uint8_t> rgb5a3_file(const char* magic, const std::vector<std::
 }
 
 }  // namespace
+
+std::vector<std::uint8_t> make_cover_file(const std::uint8_t* rgba, int w, int h) {
+    if (!rgba || w < 8 || h < 8 || w > 2048 || h > 2048) return {};
+    std::vector<std::uint8_t> px = scale_rgba(rgba, w, h, kCoverWidth, kCoverHeight);
+    if (px.empty()) return {};
+    for (int y = 0; y < kCoverHeight; ++y) {
+        for (int x = 0; x < kCoverWidth; ++x) {
+            std::uint8_t& a = px[(static_cast<std::size_t>(y) * kCoverWidth + x) * 4 + 3];
+            a = static_cast<std::uint8_t>(a * corner_coverage(x, y, kCoverWidth, kCoverHeight) + 0.5f);
+        }
+    }
+    return rgb5a3_file("RWC1", px, kCoverWidth, kCoverHeight);
+}
+
+bool spine_strip(int w, int h, int& x0, int& x1) {
+    // Wider than tall, and not by more than three faces' worth.
+    if (w <= h || h < 64 || w > 3 * h) return false;
+    const int face = h * 135 / 190;
+    const int spine = w - 2 * face;
+    const int expected = h * 14 / 190;
+    if (spine >= expected / 2 && spine <= expected * 2) {
+        x0 = face;
+        x1 = w - face;
+    } else {
+        x0 = (w - expected) / 2;
+        x1 = x0 + expected;
+    }
+    return x1 > x0;
+}
 
 std::vector<std::uint8_t> make_box_file(const std::uint8_t* rgba, int w, int h) {
     int x0 = 0, x1 = 0;
@@ -340,8 +318,6 @@ std::vector<std::uint8_t> make_box_file(const std::uint8_t* rgba, int w, int h) 
     return out;
 }
 
-namespace {
-// One RGB5A3 texel as RGBA.
 void from_rgb5a3(std::uint16_t v, std::uint8_t* p) {
     if (v & 0x8000) {
         p[0] = static_cast<std::uint8_t>(((v >> 10) & 31) * 255 / 31);
@@ -355,7 +331,6 @@ void from_rgb5a3(std::uint16_t v, std::uint8_t* p) {
         p[3] = static_cast<std::uint8_t>(((v >> 12) & 7) * 255 / 7);
     }
 }
-}  // namespace
 
 void make_backdrop(const std::uint8_t* tiles, int w, int h, int x0, int x1, std::uint8_t* out, bool rgba8) {
     if (!tiles || !out || w <= 0 || h <= 0 || w % 4 || h % 4 || x0 < 0 || x1 > w || x1 <= x0) return;
@@ -451,10 +426,6 @@ bool round_corners(const std::uint8_t* tiles, int w, int h, int x0, int x1, floa
     return true;
 }
 
-std::string cover3d_url(const std::string& region, const std::string& game_id) {
-    return "https://art.gametdb.com/wii/cover3D/" + region + "/" + game_id + ".png";
-}
-
 std::vector<std::uint8_t> make_cover3d_file(const std::uint8_t* rgba, int w, int h) {
     if (!rgba || w < 8 || h < 8 || w > 2048 || h > 2048) return {};
     // As large as fits, keeping the picture's shape.
@@ -476,12 +447,6 @@ std::vector<std::uint8_t> make_cover3d_file(const std::uint8_t* rgba, int w, int
 bool cover3d_header_valid(const std::uint8_t* h) {
     return h && h[0] == 'R' && h[1] == 'W' && h[2] == '3' && h[3] == 'D' && ((h[4] << 8) | h[5]) == kCover3dWidth &&
            ((h[6] << 8) | h[7]) == kCover3dHeight;
-}
-
-std::string disc_art_url(const std::string& region, const std::string& game_id) {
-    // Over https: the picture is stored and shown as GameTDB sent it, so
-    // nobody on the way may swap it (HttpGet keeps redirects on https).
-    return "https://art.gametdb.com/wii/disc/" + region + "/" + game_id + ".png";
 }
 
 std::vector<std::uint8_t> disc_art_texture(const std::uint8_t* rgba, int w, int h, int& tw, int& th) {

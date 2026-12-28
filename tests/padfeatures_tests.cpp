@@ -57,19 +57,6 @@ CodeSettled settle(const CodeLedger& ledger, Memory& memory) {
     return settle_after_codes(ledger, memory, stays);
 }
 
-// With no code touching them, both parts keep running.
-void TestNothingTaken() {
-    CodeLedger ledger;
-    Memory memory;
-    hook(ledger, memory, {kSetFormat, kWpadRead, kKpadRead, kProbe, kHbmCalc, kHbmSelect});
-    PadFeatureHooks features;
-    features.add(PadFeature::ClassicRoute, ledger, {kSetFormat, kWpadRead});
-    features.add(PadFeature::HomeByController, ledger, {kKpadRead, kProbe, kHbmCalc, kHbmSelect});
-    const CodeSettled settled = settle(ledger, memory);
-    EXPECT_FALSE(features.lost(PadFeature::ClassicRoute, settled));
-    EXPECT_FALSE(features.lost(PadFeature::HomeByController, settled));
-}
-
 // A code putting its own word over WPADRead's hook turns the Classic route
 // off and leaves the HOME Menu by the controller on (CodeRabbit on #670: a
 // code putting WPADRead's entry back had left the route on).
@@ -80,6 +67,9 @@ void TestClassicReadTaken() {
     PadFeatureHooks features;
     features.add(PadFeature::ClassicRoute, ledger, {kSetFormat, kWpadRead});
     features.add(PadFeature::HomeByController, ledger, {kKpadRead, kProbe, kHbmCalc, kHbmSelect});
+    const CodeSettled untouched = settle(ledger, memory);
+    EXPECT_FALSE(features.lost(PadFeature::ClassicRoute, untouched));
+    EXPECT_FALSE(features.lost(PadFeature::HomeByController, untouched));
     memory.words[kWpadRead] = kCodeWord;
     const CodeSettled settled = settle(ledger, memory);
     EXPECT_TRUE(features.lost(PadFeature::ClassicRoute, settled));
@@ -243,7 +233,6 @@ void TestTooMany() {
 }  // namespace
 
 int main() {
-    TestNothingTaken();
     TestClassicReadTaken();
     TestClassicKpadTaken();
     TestHomeCalcTaken();

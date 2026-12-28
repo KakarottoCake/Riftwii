@@ -4,8 +4,11 @@
 # Runs riftwii.dol in Dolphin with the project's isolated user directory
 # (build-dolphin/user), captures USB Gecko output to build-dolphin/gecko.log
 # and Dolphin's own log to build-dolphin/user/Logs/dolphin.log, then kills
-# Dolphin after $1 seconds (default 60).
+# Dolphin after $1 seconds (default 60), or as soon as one of the two logs
+# holds the regular expression $2: give the last line the test needs. A
+# Dolphin that ends by itself ends the run too.
 #   DOLPHIN_DIR=/c/path/to/Dolphin-x64 tools/dolphin/run.sh 45
+#   DOLPHIN_DIR=... tools/dolphin/run.sh 240 'autorun finished'
 # DOL=/path/to/other.dol runs that file instead of ./riftwii.dol. Only the
 # Dolphin started here is stopped: another Dolphin window stays open.
 # The user directory's Config/Logger.ini selects what dolphin.log holds
@@ -18,6 +21,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SECS="${1:-60}"
+LAST_LINE="${2:-}"
 DOLPHIN="${DOLPHIN_DIR:?set DOLPHIN_DIR to the folder holding Dolphin.exe}/Dolphin.exe"
 USER_DIR_WIN="$(cygpath -m "$ROOT/build-dolphin/user" 2>/dev/null || echo "$ROOT/build-dolphin/user")"
 DOL_PATH="${DOL:-$ROOT/riftwii.dol}"
@@ -27,7 +31,13 @@ python "$ROOT/tools/dolphin/gecko_log.py" "$ROOT/build-dolphin/gecko.log" "$SECS
 GECKO_PID=$!
 "$DOLPHIN" -u "$USER_DIR_WIN" -e "$DOL_WIN" -b > "$ROOT/build-dolphin/dolphin_stdout.txt" 2>&1 &
 DOLPHIN_PID=$!
-sleep "$SECS"
+WINDOWS_PID="$(cat "/proc/$DOLPHIN_PID/winpid" 2>/dev/null || echo "$DOLPHIN_PID")"
+if [ -n "$LAST_LINE" ]; then
+    python "$ROOT/tools/dolphin/waitfor.py" --pid "$WINDOWS_PID" --limit "$SECS" --log "$LAST_LINE" \
+        "$ROOT/build-dolphin/gecko.log" "$ROOT/build-dolphin/user/Logs/dolphin.log"
+else
+    python "$ROOT/tools/dolphin/waitfor.py" --pid "$WINDOWS_PID" --limit "$SECS" --exit
+fi
 # Ours is the one whose command line names this user directory.
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='Dolphin.exe'\" | Where-Object { \$_.CommandLine -like '*$USER_DIR_WIN*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" > /dev/null 2>&1
 kill $GECKO_PID 2>/dev/null

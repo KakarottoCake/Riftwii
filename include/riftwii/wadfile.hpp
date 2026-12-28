@@ -64,8 +64,6 @@ struct WadMetadata {
     Sha1Digest fingerprint{};  // header, ticket, TMD and total file size
 };
 bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& error);
-bool read_wad_banner(const ByteSource& source, const WadMetadata& metadata,
-                     const std::uint8_t common_key[16], std::vector<std::uint8_t>& out, std::string& error);
 
 // Providers return a title key, never an IOS common key. A successful read
 // is only a candidate: the banner's content hash must agree before use.

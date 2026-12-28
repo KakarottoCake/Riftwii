@@ -12,6 +12,7 @@
 
 #include "riftwii/saveinstall.hpp"
 #include "riftwii/saveinflate.hpp"
+#include "zipbuild.hpp"
 
 namespace fs = std::filesystem;
 using namespace riftwii;
@@ -150,11 +151,6 @@ void path_tests() {
     std::string relative, error;
     CHECK(save_wii_zip_path("data/banner.bin", relative) && relative == "banner.bin");
     CHECK(save_wii_zip_path("data/sub/save.dat", relative));
-    for (const char* bad : {"data/../other", "data//save", "data/", "data/.hidden", "data/file.",
-                            "data/a /b", "data/a:b", "data/a\\b", "/data/save", "title/other/data/save",
-                            "data/1234567890123", "data/a/b/c/d/e/f/g/h/i", "data/é"}) {
-        CHECK(!save_wii_zip_path(bad, relative));
-    }
     SaveListing save = listing();
     std::vector<ZipEntry> entries(2);
     entries[0].name = "data/banner.bin";
@@ -163,6 +159,12 @@ void path_tests() {
     entries[1].unpacked_size = 9;
     std::vector<std::size_t> plan;
     CHECK(save_plan_wii_zip(save, entries, plan, error) && plan.size() == 2);
+    for (const char* bad : {"data/../other", "data//save", "data/", "data/.hidden", "data/file.",
+                            "data/a /b", "data/a:b", "data/a\\b", "/data/save", "title/other/data/save",
+                            "data/1234567890123", "data/a/b/c/d/e/f/g/h/i", "data/é"}) {
+        entries[1].name = bad;
+        CHECK(!save_plan_wii_zip(save, entries, plan, error));
+    }
     entries[1].name = "data/BANNER.BIN";
     CHECK(!save_plan_wii_zip(save, entries, plan, error));
     entries[1].name = "data/banner.bin/sub";
@@ -272,17 +274,6 @@ void publish_tests() {
     }
 }
 
-void put16(std::vector<std::uint8_t>& bytes, unsigned value) {
-    bytes.push_back(value & 255);
-    bytes.push_back((value >> 8) & 255);
-}
-
-void put32(std::vector<std::uint8_t>& bytes, unsigned value) {
-    put16(bytes, value & 65535);
-    put16(bytes, value >> 16);
-}
-
-// Synthetic stored ZIPs. No commercial save bytes or console files.
 std::string deflate_bytes(const std::string& input) {
     z_stream stream{};
     CHECK(deflateInit2(&stream, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) == Z_OK);
@@ -297,55 +288,6 @@ std::string deflate_bytes(const std::string& input) {
     return output;
 }
 
-std::vector<std::uint8_t> archive_for(const std::vector<std::pair<std::string, std::string>>& files,
-                                     bool deflated = false) {
-    std::vector<std::uint8_t> bytes, directory;
-    for (const auto& file : files) {
-        const unsigned offset = bytes.size();
-        const unsigned crc = zip_crc32_update(0, reinterpret_cast<const std::uint8_t*>(file.second.data()), file.second.size());
-        const std::string packed = deflated ? deflate_bytes(file.second) : file.second;
-        put32(bytes, 0x04034b50);
-        put16(bytes, 20);
-        put16(bytes, 0);
-        put16(bytes, deflated ? 8 : 0);
-        put16(bytes, 0);
-        put16(bytes, 0);
-        put32(bytes, crc);
-        put32(bytes, packed.size());
-        put32(bytes, file.second.size());
-        put16(bytes, file.first.size());
-        put16(bytes, 0);
-        bytes.insert(bytes.end(), file.first.begin(), file.first.end());
-        bytes.insert(bytes.end(), packed.begin(), packed.end());
-        put32(directory, 0x02014b50);
-        put16(directory, 20);
-        put16(directory, 20);
-        put16(directory, 0);
-        put16(directory, deflated ? 8 : 0);
-        put16(directory, 0);
-        put16(directory, 0);
-        put32(directory, crc);
-        put32(directory, packed.size());
-        put32(directory, file.second.size());
-        put16(directory, file.first.size());
-        for (unsigned i = 0; i < 4; ++i) put16(directory, 0);
-        put32(directory, 0);
-        put32(directory, offset);
-        directory.insert(directory.end(), file.first.begin(), file.first.end());
-    }
-    const unsigned start = bytes.size();
-    bytes.insert(bytes.end(), directory.begin(), directory.end());
-    put32(bytes, 0x06054b50);
-    put16(bytes, 0);
-    put16(bytes, 0);
-    put16(bytes, files.size());
-    put16(bytes, files.size());
-    put32(bytes, directory.size());
-    put32(bytes, start);
-    put16(bytes, 0);
-    return bytes;
-}
-
 std::string read_text(const std::string& path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -356,7 +298,7 @@ void zipped_gci_tests() {
     const std::string contents(reinterpret_cast<const char*>(fixture.data()), fixture.size());
     SaveListing save = listing(true);
     std::strcpy(save.member, "Finished Save/progress.gci");
-    auto archive = archive_for({{save.member, contents}, {"README.txt", "Instructions"}}, true);
+    auto archive = ziptest::make_zip({{save.member, contents, 8}, {"README.txt", "Instructions", 8}}, deflate_bytes);
     save.size = archive.size();
     const ZipReadAt read = [&](std::uint64_t at, std::uint8_t* out, std::size_t count) {
         if (at > archive.size() || count > archive.size() - at) return false;
@@ -375,14 +317,14 @@ void zipped_gci_tests() {
     gci.clear();
     CHECK(!save_apply_gci(save, gci, card, true, error) && card == installed);
     for (const char* second : {"other.gci", "Finished Save/PROGRESS.GCI", "../escape", "Finished Save/progress.gci/sub"}) {
-        archive = archive_for({{save.member, contents}, {second, contents}});
+        archive = ziptest::make_zip({{save.member, contents}, {second, contents}});
         save.size = archive.size();
         CHECK(!save_read_gci(save, read, nullptr, gci, error) && gci.empty());
     }
-    archive = archive_for({{"other.gci", contents}});
+    archive = ziptest::make_zip({{"other.gci", contents}});
     save.size = archive.size();
     CHECK(!save_read_gci(save, read, nullptr, gci, error));
-    archive = archive_for({{save.member, contents}});
+    archive = ziptest::make_zip({{save.member, contents}});
     save.size = archive.size();
     CHECK(save_read_gci(save, read, nullptr, gci, error) && gci == fixture);
     archive[30 + std::strlen(save.member)] ^= 1;
@@ -396,7 +338,7 @@ void wii_install_tests() {
     fs::create_directories(scratch);
     fs::current_path(scratch);
     SaveListing save = listing();
-    auto archive = archive_for({{"data/banner.bin", "WIBN"}, {"data/sub/save.dat", "new-save!"}});
+    auto archive = ziptest::make_zip({{"data/banner.bin", "WIBN"}, {"data/sub/save.dat", "new-save!"}});
     save.size = archive.size();
     const ZipReadAt read = [&](std::uint64_t at, std::uint8_t* out, std::size_t bytes) {
         if (at > archive.size() || bytes > archive.size() - at) return false;
@@ -471,7 +413,7 @@ void wii_install_tests() {
     }
     CHECK(step == ZipInflateStream::Step::Done && inflated == large);
     inflater.end();
-    archive = archive_for({{"data/banner.bin", "WIBN"}, {"data/save.dat", large}}, true);
+    archive = ziptest::make_zip({{"data/banner.bin", "WIBN", 8}, {"data/save.dat", large, 8}}, deflate_bytes);
     save.size = archive.size();
     save.unpacked_size = 4 + large.size();
     CHECK(save_install_wii_zip(save, "sd:/nands/03", read, &inflater, false, "20261126-120000", backup, error));
@@ -487,8 +429,9 @@ void wii_install_tests() {
     save.game_id_count = 2;
     std::strcpy(save.game_ids[0], "RAAE01");
     std::strcpy(save.game_ids[1], "RAAP01");
-    archive = archive_for({{std::string(save.root) + "banner.bin", "WIBN"},
-                           {std::string(save.root) + "save.dat", "portable!"}, {"README.txt", "Read me"}}, true);
+    archive = ziptest::make_zip({{std::string(save.root) + "banner.bin", "WIBN", 8},
+                                 {std::string(save.root) + "save.dat", "portable!", 8},
+                                 {"README.txt", "Read me", 8}}, deflate_bytes);
     save.size = archive.size();
     save.unpacked_size = 13;
     SaveListing selected;
@@ -499,7 +442,7 @@ void wii_install_tests() {
     CHECK(read_text(pal_data + "/save.dat") == "portable!");
     CHECK(!fs::exists(named_root + save_wii_title_path("RAAE01")));
     CHECK(!fs::exists(pal_data + "/private") && !fs::exists(pal_data + "/README.txt"));
-    archive = archive_for({{std::string(save.root) + "banner.bin", "FAIL"},
+    archive = ziptest::make_zip({{std::string(save.root) + "banner.bin", "FAIL"},
                            {std::string(save.root) + "save.dat", "portable!"}});
     selected.size = archive.size();
     CHECK(!save_install_wii_zip(selected, named_root, read, nullptr, true, "20261126-120000", backup, error));

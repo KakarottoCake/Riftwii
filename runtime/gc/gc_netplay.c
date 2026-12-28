@@ -26,16 +26,6 @@ uint32_t gc_net_period(uint32_t delay, uint32_t latency) {
     return 1 + (delay - latency) / 3u;
 }
 
-uint32_t gc_net_targets(uint32_t sample, uint32_t effective, uint32_t old_delay,
-                        uint32_t new_delay, uint32_t* first) {
-    *first = sample + (sample <= effective ? old_delay : new_delay);
-    if (sample != effective) return 1;
-    /* For a one-step increase the first target repeats the previous pad.
-     * On a decrease discard this sample, never the already queued one. */
-    if (new_delay < old_delay) return 0;
-    return new_delay > old_delay ? 2 : 1;
-}
-
 static uint32_t gc_net_differences(const struct gc_net_digest* left, const struct gc_net_digest* right) {
     uint32_t mask = 0;
     unsigned index;
@@ -46,18 +36,6 @@ static uint32_t gc_net_differences(const struct gc_net_digest* left, const struc
     if (left->logic != right->logic) mask |= 32;
     if (left->history != right->history) mask |= 64;
     return mask;
-}
-
-int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
-                uint32_t frame, const struct gc_net_digest* digest) {
-    uint32_t bit;
-    if (players < 2 || players > 4 || !player || player > players || frame != judge->frame) return 0;
-    bit = 1u << (player - 1);
-    if (judge->reports & bit) return 0;
-    if (!judge->reports) judge->reference = *digest;
-    judge->differences |= gc_net_differences(&judge->reference, digest);
-    judge->reports |= bit;
-    return judge->reports == (1u << players) - 1;
 }
 
 static uint32_t gc_net_mix(uint32_t hash, uint32_t value) {
@@ -130,7 +108,6 @@ void gc_net_record(struct gc_netplay* play, const uint8_t* pads) {
 uint32_t gc_net_missing_player(const struct gc_netplay* play) {
     const uint32_t next = play->frame + 1;
     unsigned index;
-    if (play->links == 0) return 3 - play->role;  /* the original two-console form */
     for (index = 0; index < play->links; ++index) {
         const struct gc_net_link* peer = &play->peers[index];
         if (peer->received >= next) continue;
@@ -142,7 +119,6 @@ uint32_t gc_net_missing_player(const struct gc_netplay* play) {
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed) {
     if (elapsed >= GC_NET_SECOND / 4 && !play->report.waiting) {
         play->report.waiting = gc_net_missing_player(play);
-        play->waiting_frame = play->frame;
         ++play->waits;
     }
     if (elapsed >= GC_NET_TIMEOUT) play->report.timeout = play->report.waiting;
@@ -323,9 +299,9 @@ void gc_net_capture(struct gc_netplay* play, const uint8_t* status) {
 
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status) {
     const unsigned slot = SLOT(play->frame);
-    const unsigned total = play->total ? play->total : 2;
-    const unsigned first = play->total ? play->first : play->role - 1;
-    const unsigned seats = play->total ? play->seats : 1;
+    const unsigned total = play->total;
+    const unsigned first = play->first;
+    const unsigned seats = play->seats;
     for (unsigned port = 0; port < 4; ++port) {
         uint8_t* pad = status + port * 12;
         const int local = port >= first && port < first + seats;
@@ -356,23 +332,19 @@ int gc_net_due(const struct gc_netplay* play, uint32_t elapsed) {
 }
 
 static void gc_net_compare(struct gc_netplay* play) {
-    struct gc_net_judge judge;
+    uint32_t differences = 0;
     if (!play->hash_frame || play->peer_frame != play->hash_frame || play->compared == play->hash_frame) return;
-    judge.frame = play->hash_frame;
-    judge.reports = 0;
-    judge.differences = 0;
-    const unsigned links = play->links ? play->links : 1;
-    gc_net_vote(&judge, links + 1, 1, judge.frame, &play->report.own);
-    for (unsigned index = 0; index < links; ++index) {
+    for (unsigned index = 0; index < play->links; ++index) {
         const struct gc_net_link* peer = &play->peers[index];
-        gc_net_vote(&judge, links + 1, index + 2, judge.frame, &peer->digest);
-        if (peer->hash != play->hash || gc_net_differences(&play->report.own, &peer->digest))
+        const uint32_t changed = gc_net_differences(&play->report.own, &peer->digest);
+        differences |= changed;
+        if (peer->hash != play->hash || changed) {
             play->report.peer = peer->digest;
-        if (peer->hash != play->hash) play->mismatch = judge.frame;
+            play->mismatch = play->hash_frame;
+        }
     }
-    play->compared = judge.frame;
-    play->report.differences = judge.differences;
-    if (play->hash != play->peer_hash || judge.differences) play->mismatch = judge.frame;
+    play->compared = play->hash_frame;
+    play->report.differences = differences;
     play->urgent = 1;
     ++play->comparisons;
 }
@@ -392,10 +364,6 @@ void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash) {
 int gc_net_check_blocks(const struct gc_netplay* play) {
     if (!play->hash_frame || play->frame < play->hash_frame + GC_NET_CHECK_LAG) return 0;
     return !(play->verdict == play->hash_frame && play->peer_verdict == play->hash_frame);
-}
-
-uint32_t gc_net_encode(const struct gc_netplay* play, uint8_t* packet) {
-    return gc_net_encode_for(play, 0, packet);
 }
 
 /* The hub sends the other seats in player order. A guest already has
@@ -428,7 +396,7 @@ uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t
     gc_net_put_word(packet, GC_NET_MAGIC);
     packet[4] = 2;
     packet[5] = GC_NET_INPUT;
-    gc_net_put_word(packet + 8, play->links ? play->peers[link].session : play->session);
+    gc_net_put_word(packet + 8, play->peers[link].session);
     gc_net_put_word(packet + 12, play->ack + 1);
     gc_net_put_word(packet + 16, play->received);
     /* A peer verdict proves the digest arrived. Keep repeating the verdict
@@ -494,14 +462,10 @@ uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t
     return offset;
 }
 
-int gc_net_receive(struct gc_netplay* play, const uint8_t* packet, uint32_t size) {
-    return gc_net_receive_from(play, 0, packet, size);
-}
-
 /* Publish only the contiguous prefix confirmed by every console. The
  * slowest acknowledgement also pins the delta baseline for all links. */
 static void gc_net_collect(struct gc_netplay* play) {
-    const unsigned links = play->links ? play->links : 1;
+    const unsigned links = play->links;
     uint32_t received = play->peers[0].received;
     play->ack = play->peers[0].ack;
     play->peer_frame = play->peers[0].checkpoint;
@@ -522,25 +486,24 @@ static void gc_net_collect(struct gc_netplay* play) {
             const struct gc_net_link* peer = &play->peers[index];
             const struct gc_net_sample* sample = &peer->samples[slot];
             merged->reads = gc_net_min_word(merged->reads, sample->reads);
-            unsigned seats = play->links ? peer->seats : 1;
+            unsigned seats = peer->seats;
             for (unsigned byte = 0; byte < seats * 10; ++byte)
                 merged->pad.data[dest++] = sample->pad.data[byte];
         }
     }
     if (play->peer_frame && play->peer_frame != play->compared) {
-        play->peer_hash = play->peers[0].hash;
         play->report.peer = play->peers[0].digest;
         gc_net_compare(play);
     }
 }
 
 int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* packet, uint32_t size) {
-    if (link >= (play->links ? play->links : 1)) return 0;
+    if (link >= play->links) return 0;
     struct gc_net_link* peer = &play->peers[link];
     struct gc_net_sample* decoded = play->decoded;
     struct gc_net_sample sample;
     uint32_t first, ack, count, checkpoint, index = 0, offset = HEADER;
-    const uint32_t session = play->links ? peer->session : play->session;
+    const uint32_t session = peer->session;
     if (!gc_net_input_header(packet, size, session, 3 - play->role, play->delay)) return 0;
     const unsigned packet_status = packet[31] & 3u;
     const uint32_t packet_frame = ((packet[28] >> 2) & 0x3Fu) | (((packet[29] >> 4) & 15u) << 6) |
@@ -568,7 +531,7 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
             while (run--) gc_net_copy_sample(&decoded[index++], &sample);
             continue;
         }
-        const unsigned seats = play->links ? peer->seats : 1;
+        const unsigned seats = peer->seats;
         if (!changed || (changed & ~(16u | ((1u << seats) - 1)))) return 0;
         for (unsigned port = 0; port < seats; ++port) {
             if (!(changed & (1u << port))) continue;

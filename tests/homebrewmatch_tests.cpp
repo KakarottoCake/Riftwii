@@ -83,7 +83,6 @@ void test_likeness() {
 
 void test_matcher() {
     const HomebrewMatcher matcher(catalogue());
-    expect(!matcher.empty(), "the matcher has keys");
     expect(matcher.match("Snes9x GX", "snes9xgx") == "9XGX", "meta.xml name, spaced differently");
     expect(matcher.match("USB Loader GX", "usbloader_gx") == "DULA", "meta.xml name exactly");
     expect(matcher.match("Savegame Manager GX", "x") == "DSMA", "exact beats nothing");
@@ -107,7 +106,7 @@ void test_matcher() {
     expect(matcher.match("Wiimfi Patchr", "folder") == "D01A", "two letters off of fourteen");
     expect(matcher.match("Homebrw Brwsr", "hb").empty(), "three letters off of fifteen is too far");
     const HomebrewMatcher nothing({});
-    expect(nothing.empty() && nothing.match("WiiMC", "wiimc").empty(), "no entries, no match");
+    expect(nothing.match("WiiMC", "wiimc").empty(), "no entries, no match");
 }
 
 void test_wiitdb_blocks() {

@@ -27,13 +27,11 @@ _pad_blob_start:
 #ifdef RT_PAD_STANDIN
     /* The stand-in builds' own header after it (rt_pad_standin_header). */
     .long pad_hook_info - _pad_blob_start, pad_replay_info - _pad_blob_start, pad_continue_info - _pad_blob_start
-#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING) \
+    || defined(RT_PAD_FORM_GAMECUBE)
     /* The stand-in below KPAD (the Wii Remote forms, the pointing one too:
      * CodeRabbit, fork #24): WPADRead's and WPADSetDataFormat's. The
      * Classic Controller form has none (zeros). */
-    .long pad_hook_wread - _pad_blob_start, pad_replay_wread - _pad_blob_start, pad_continue_wread - _pad_blob_start
-    .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
-#elif defined(RT_PAD_FORM_GAMECUBE)
     /* Classic Controllers as GameCube controllers (#658): WPADRead's own
      * (no report larger than the game's format, pad_classic_wread) and
      * WPADSetDataFormat's (a Classic Controller's data asked for). */
@@ -49,8 +47,6 @@ _pad_blob_start:
 #else
     .long 0, 0, 0
 #endif
-    /* Where the Wii's own ports' code starts (rt_pad_standin_header.native_from). */
-    .long _pad_native_start - _pad_blob_start
 #endif
 #endif
     /* Without the HOME Menu (RT_PAD_NO_HOME) the header ends before its
@@ -149,28 +145,36 @@ pad_hook_submit:
  * Wii Menu button has them) and OSReturnToMenu takes over, never to
  * return; otherwise OSSleepThread runs from its first word, as if called
  * directly. Frame: 8 queue. */
-    .globl pad_hook_sleep
-pad_hook_sleep:
+    .macro PAD_RETURN name, thread=0
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
     stw 3, 0x08(1)
+    .if \thread
+    mr 4, 3
+    .endif
     bl 5f
 5:  mflr 3
     addi 3, 3, pad_context_data - 5b
-    bl pad_on_sleep
+    bl pad_on_\name
     mr 12, 3
     lwz 3, 0x08(1)
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
     cmpwi 12, 0
-    beq pad_replay_sleep
+    beq pad_replay_\name
     mfmsr 11
     ori 11, 11, 0x8000
     mtmsr 11
     mtctr 12
     bctr
+    .endm
+
+/* check_pad_stack.py reads these labels directly from the source. */
+    .globl pad_hook_sleep
+pad_hook_sleep:
+    PAD_RETURN sleep
 
 /* OSSuspendThread(thread): pad_on_suspend(ctx, thread) returns the game's
  * OSReturnToMenu when the way back was asked for and this is the running
@@ -179,27 +183,7 @@ pad_hook_sleep:
  * OSSuspendThread from its first word. Frame: 8 thread. */
     .globl pad_hook_suspend
 pad_hook_suspend:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    stw 3, 0x08(1)
-    mr 4, 3
-    bl 6f
-6:  mflr 3
-    addi 3, 3, pad_context_data - 6b
-    bl pad_on_suspend
-    mr 12, 3
-    lwz 3, 0x08(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    cmpwi 12, 0
-    beq pad_replay_suspend
-    mfmsr 11
-    ori 11, 11, 0x8000
-    mtmsr 11
-    mtctr 12
-    bctr
+    PAD_RETURN suspend, 1
 
 #ifndef GCAD_PADS_ONLY
 /* OSRestart(resetCode), the game's own Reset (#458): pad_on_restart(ctx)
@@ -210,26 +194,7 @@ pad_hook_suspend:
  * resetCode. */
     .globl pad_hook_restart
 pad_hook_restart:
-    stwu 1, -0x20(1)
-    mflr 0
-    stw 0, 0x24(1)
-    stw 3, 0x08(1)
-    bl 7f
-7:  mflr 3
-    addi 3, 3, pad_context_data - 7b
-    bl pad_on_restart
-    mr 12, 3
-    lwz 3, 0x08(1)
-    lwz 0, 0x24(1)
-    mtlr 0
-    addi 1, 1, 0x20
-    cmpwi 12, 0
-    beq pad_replay_restart
-    mfmsr 11
-    ori 11, 11, 0x8000
-    mtmsr 11
-    mtctr 12
-    bctr
+    PAD_RETURN restart
 #endif
 
 /* u32 SIProbe(s32 chan): the original through its replay slot, then
@@ -689,10 +654,8 @@ pad_continue_\name:
     PAD_REPLAY unified
 #ifdef RT_PAD_STANDIN
     PAD_REPLAY info
-#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-    PAD_REPLAY wread
-    PAD_REPLAY format
-#elif defined(RT_PAD_FORM_GAMECUBE)
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING) \
+    || defined(RT_PAD_FORM_GAMECUBE)
     PAD_REPLAY wread
     PAD_REPLAY format
 #endif

@@ -18,9 +18,8 @@
 #define WNET_CH_TILT 0x80u
 
 #define WNET_FLOAT_ONE 0x3F800000u
-#define WNET_FLOAT_MINUS_ONE 0xBF800000u
 
-static void wnet_zero(void* dst, size_t n) {
+void wnet_zero(void* dst, size_t n) {
     uint8_t* p = (uint8_t*)dst;
     size_t i;
     for (i = 0; i < n; ++i) p[i] = 0u;
@@ -249,11 +248,6 @@ uint32_t wnet_seat_to_phys(const struct wnet_seat_map* map, uint32_t seat) {
     return seat - map->local_start;
 }
 
-int wnet_phys_is_allowed(const struct wnet_seat_map* map, uint32_t phys_chan) {
-    if (map == 0) return 0;
-    return phys_chan < map->local_count;
-}
-
 static size_t wnet_append_str(char* dst, size_t cap, size_t at, const char* s) {
     while (*s != '\0') {
         if (at + 1u < cap) dst[at] = *s;
@@ -303,9 +297,9 @@ static uint32_t wnet_ex_offset(uint32_t status_bytes) {
     return status_bytes == 192u ? 16u : 0u;
 }
 
-static __attribute__((noinline)) void wnet_read_acc(const uint8_t* status, int8_t* acc) {
+static __attribute__((noinline)) void wnet_read_acc(const uint8_t* floats, int8_t* acc) {
     uint32_t i;
-    for (i = 0u; i < 3u; ++i) acc[i] = wnet_quantize_acc(wnet_be32(status + WNET_KPAD_ACC_X + i * 4u));
+    for (i = 0u; i < 3u; ++i) acc[i] = wnet_quantize_acc(wnet_be32(floats + i * 4u));
 }
 
 /* Rotate to the nearest axis. Within 45 degrees of it, tan(angle / 2)
@@ -336,7 +330,8 @@ static uint8_t wnet_read_tilt(const uint8_t* status, const struct wnet_seat_inpu
     return (uint8_t)(axis + (offset + (offset < 0 ? -16 : 16)) / 32);
 }
 
-static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
+/* The sensor bar's direction as (line[0], line[1]) over the returned length. */
+static int32_t wnet_tilt_line(uint8_t tilt, int32_t* line) {
     /* Invert the half-angle using (1-t*t, 2*t) / (1+t*t), then undo
      * the quarter turns. Every possible wire byte is a valid direction. */
     const int32_t numerator = ((int32_t)((tilt + 32u) & 63u) - 32) * 4;
@@ -350,8 +345,31 @@ static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
         vertical = saved;
         --turns;
     }
-    wnet_put_be32(status + WNET_KPAD_HORIZON_X, wnet_fixed_to_float_bits(horizontal, scale));
-    wnet_put_be32(status + WNET_KPAD_HORIZON_Y, wnet_fixed_to_float_bits(vertical, scale));
+    line[0] = horizontal;
+    line[1] = vertical;
+    return scale;
+}
+
+static void wnet_put_tilt(uint8_t* status, uint8_t tilt) {
+    int32_t line[2];
+    const int32_t scale = wnet_tilt_line(tilt, line);
+    wnet_put_be32(status + WNET_KPAD_HORIZON_X, wnet_fixed_to_float_bits(line[0], scale));
+    wnet_put_be32(status + WNET_KPAD_HORIZON_Y, wnet_fixed_to_float_bits(line[1], scale));
+}
+
+void wnet_put_dots(uint8_t* objects, const struct wnet_seat_input* seat) {
+    int32_t line[2];
+    const int32_t scale = wnet_tilt_line(seat->tilt, line);
+    uint32_t dot;
+    for (dot = 0u; dot < 2u; ++dot, objects += 8) {
+        const int32_t reach = dot ? -68 : 69;
+        const uint32_t x = (uint32_t)(512 - seat->pos_x * 3 / 2 + reach * line[0] / scale);
+        const uint32_t y = (uint32_t)(384 - seat->pos_y * 9 / 8 + reach * line[1] / scale);
+        /* Past the camera's edge it isn't seen: size 0. */
+        if (x >= 1024u || y >= 768u) continue;
+        wnet_put_be32(objects, (x << 16) | y);
+        wnet_put_be32(objects + 4, (3u << 16) | (dot << 8));
+    }
 }
 
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
@@ -377,6 +395,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
         out->dev_type = dev;
         out->wpad_err = 0;
         out->acc_y = -32; /* -1.0g pointing rest */
+        if (dev == WNET_DEV_FREESTYLE) out->fs_acc_y = -32;
         return;
     }
     dev = kpad_status[WNET_KPAD_DEV_TYPE + (old ? 3u : 0u)]; /* the word's low byte in 2006 */
@@ -390,10 +409,11 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     if (out->dpd_valid) out->tilt = wnet_read_tilt(kpad_status, previous);
     out->pos_x = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X));
     out->pos_y = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X + 4u));
-    wnet_read_acc(kpad_status, bytes + offsetof(struct wnet_seat_input, acc_x));
+    wnet_read_acc(kpad_status + WNET_KPAD_ACC_X, bytes + offsetof(struct wnet_seat_input, acc_x));
 
     ex = wnet_ex_offset(kpad_status_bytes);
     if (dev == WNET_DEV_FREESTYLE) {
+        wnet_read_acc(kpad_status + ex + WNET_KPAD_FS_ACC_X, bytes + offsetof(struct wnet_seat_input, fs_acc_x));
         out->stick_x = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X));
         out->stick_y = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X + 4u));
     } else if (dev == WNET_DEV_CLASSIC) {
@@ -418,20 +438,26 @@ static void wnet_hold_still(struct wnet_seat_input* seat) {
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out) {
     const int8_t* const newest = (const int8_t*)out + offsetof(struct wnet_seat_input, acc_x);
-    uint32_t i;
+    uint32_t hand, i;
     if (out->dev_type == WNET_DEV_NONE || out->wpad_err != 0 || kpad_result < 2) return;
-    wnet_read_acc(statuses + kpad_status_bytes, out->older);
-    wnet_read_acc(statuses + (kpad_result > 2 ? 2u : 1u) * kpad_status_bytes, out->older + 3);
-    if (kpad_result > 3) {
-        /* One more than fits: the stronger of the two oldest stays, so a
-         * throw keeps its peak. */
-        const uint8_t* const oldest = statuses + 3u * kpad_status_bytes;
-        const int32_t before = wnet_acc_square(out->older + 3);
-        wnet_read_acc(oldest, out->older + 3);
-        if (wnet_acc_square(out->older + 3) < before) wnet_read_acc(oldest - kpad_status_bytes, out->older + 3);
+    statuses += WNET_KPAD_ACC_X;
+    /* The Remote's readings, then the Nunchuk's: a boxer punches with both. */
+    for (hand = 0u; hand < WNET_READING_ACC; hand += 3u) {
+        int8_t* const oldest = out->older + WNET_READING_ACC + hand;
+        wnet_read_acc(statuses + kpad_status_bytes, out->older + hand);
+        wnet_read_acc(statuses + (kpad_result > 2 ? 2u : 1u) * kpad_status_bytes, oldest);
+        if (kpad_result > 3) {
+            /* One more than fits: the stronger of the two oldest stays, so a
+             * throw keeps its peak. */
+            const int32_t before = wnet_acc_square(oldest);
+            wnet_read_acc(statuses + 3u * kpad_status_bytes, oldest);
+            if (wnet_acc_square(oldest) < before) wnet_read_acc(statuses + 2u * kpad_status_bytes, oldest);
+        }
+        if (out->dev_type != WNET_DEV_FREESTYLE) break;
+        statuses += wnet_ex_offset(kpad_status_bytes) + WNET_KPAD_FS_ACC_X - WNET_KPAD_ACC_X;
     }
     for (i = 0u; i < sizeof(out->older); ++i) {
-        const int32_t apart = (int32_t)out->older[i] - (int32_t)newest[i % 3u];
+        const int32_t apart = (int32_t)out->older[i] - (int32_t)newest[i % WNET_READING_ACC];
         if (apart > WNET_STILL || apart < -WNET_STILL) out->moving = 1u;
     }
     if (!out->moving) wnet_hold_still(out);
@@ -458,14 +484,31 @@ static void wnet_put_device(uint8_t* kpad_status, uint32_t kpad_status_bytes, ui
     if (err == 0) kpad_status[WNET_KPAD_DATA_FORMAT] = wnet_data_format_for(dev, dpd_valid);
 }
 
+/* The five floats KPAD keeps for a Remote and for a Nunchuk: the pull on
+ * each axis, its length, and how far it went from `before` (null: nothing to
+ * compare with). Returns the length in 1/256 g. */
+static __attribute__((noinline)) uint32_t wnet_put_acc(uint8_t* floats, const int8_t* acc, const int8_t* before) {
+    const uint32_t length = wnet_isqrt32((uint32_t)wnet_acc_square(acc) * 64u);
+    uint32_t i, change = 0u;
+    for (i = 0u; i < 3u; ++i) {
+        const int32_t step = before != 0 ? (int32_t)acc[i] - (int32_t)before[i] : 0;
+        change += (uint32_t)(step * step);
+        wnet_put_be32(floats + i * 4u, wnet_dequantize_acc(acc[i]));
+    }
+    wnet_put_be32(floats + 12u, wnet_fixed_to_float_bits((int32_t)length, 256u));
+    wnet_put_be32(floats + 16u, wnet_fixed_to_float_bits((int32_t)wnet_isqrt32(change * 64u), 256u));
+    return length;
+}
+
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
                            uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err) {
+    const uint32_t acc = offsetof(struct wnet_seat_input, acc_x);
+    const uint32_t fs_acc = offsetof(struct wnet_seat_input, fs_acc_x);
     uint32_t i;
     uint32_t ex;
     uint32_t prev_hold = 0u;
     uint32_t prev_cl = 0u;
-    int32_t dx = 0, dy = 0, dz = 0;
-    uint32_t mag2, mag256, spd2, spd256;
+    uint32_t mag256;
 
     if (kpad_status == 0 || kpad_status_bytes < WNET_KPAD_EX_END) {
         if (out_err != 0) *out_err = -1;
@@ -481,32 +524,18 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
         return 0;
     }
 
-    if (prev != 0 && prev->dev_type != WNET_DEV_NONE && prev->wpad_err == 0) {
+    if (prev != 0 && (prev->dev_type == WNET_DEV_NONE || prev->wpad_err != 0)) prev = 0;
+    if (prev != 0) {
         prev_hold = prev->hold;
         prev_cl = prev->cl_hold;
-        dx = (int32_t)cur->acc_x - (int32_t)prev->acc_x;
-        dy = (int32_t)cur->acc_y - (int32_t)prev->acc_y;
-        dz = (int32_t)cur->acc_z - (int32_t)prev->acc_z;
     }
 
     wnet_put_be32(kpad_status + WNET_KPAD_HOLD, (uint32_t)cur->hold);
     wnet_put_be32(kpad_status + WNET_KPAD_TRIG, (uint32_t)cur->hold & ~prev_hold);
     wnet_put_be32(kpad_status + WNET_KPAD_RELEASE, prev_hold & ~(uint32_t)cur->hold);
 
-    {
-        const int8_t accel[3] = {cur->acc_x, cur->acc_y, cur->acc_z};
-        for (i = 0u; i < 3u; ++i)
-            wnet_put_be32(kpad_status + WNET_KPAD_ACC_X + i * 4u, wnet_dequantize_acc(accel[i]));
-    }
-
-    mag2 = (uint32_t)((int32_t)cur->acc_x * cur->acc_x + (int32_t)cur->acc_y * cur->acc_y +
-                      (int32_t)cur->acc_z * cur->acc_z);
-    mag256 = wnet_isqrt32(mag2 * 64u);
-    wnet_put_be32(kpad_status + WNET_KPAD_ACC_VALUE, wnet_fixed_to_float_bits((int32_t)mag256, 256u));
-
-    spd2 = (uint32_t)(dx * dx + dy * dy + dz * dz);
-    spd256 = wnet_isqrt32(spd2 * 64u);
-    wnet_put_be32(kpad_status + WNET_KPAD_ACC_SPEED, wnet_fixed_to_float_bits((int32_t)spd256, 256u));
+    mag256 = wnet_put_acc(kpad_status + WNET_KPAD_ACC_X, (const int8_t*)cur + acc,
+                          prev != 0 ? (const int8_t*)prev + acc : 0);
 
     {
         const int16_t pos[2] = {cur->pos_x, cur->pos_y};
@@ -522,7 +551,7 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
     if (mag256 > 0u) {
         /* KPAD's settled pitch uses the whole XY projection, even when
          * rolled onto an edge. Raising the remote's nose gives negative Y. */
-        const uint32_t planar2 = mag2 - (uint32_t)((int32_t)cur->acc_z * cur->acc_z);
+        const uint32_t planar2 = (uint32_t)((int32_t)cur->acc_x * cur->acc_x + (int32_t)cur->acc_y * cur->acc_y);
         const uint32_t planar256 = wnet_isqrt32(planar2 * 64u);
         const int32_t vertical_x = (int32_t)(planar256 * 256u / mag256);
         const int32_t vertical_y = -(int32_t)cur->acc_z * 2048 / (int32_t)mag256;
@@ -540,8 +569,8 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
         const int8_t sticks[2] = {cur->stick_x, cur->stick_y};
         for (i = 0u; i < 2u; ++i)
             wnet_put_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X + i * 4u, wnet_dequantize_stick(sticks[i]));
-        wnet_put_be32(kpad_status + ex + WNET_KPAD_FS_ACC_Y, WNET_FLOAT_MINUS_ONE);
-        wnet_put_be32(kpad_status + ex + WNET_KPAD_FS_ACC_VALUE, WNET_FLOAT_ONE);
+        wnet_put_acc(kpad_status + ex + WNET_KPAD_FS_ACC_X, (const int8_t*)cur + fs_acc,
+                     prev != 0 && prev->dev_type == WNET_DEV_FREESTYLE ? (const int8_t*)prev + fs_acc : 0);
     } else if (cur->dev_type == WNET_DEV_CLASSIC) {
         wnet_put_be32(kpad_status + ex + WNET_KPAD_CL_HOLD, (uint32_t)cur->cl_hold);
         wnet_put_be32(kpad_status + ex + WNET_KPAD_CL_TRIG, (uint32_t)cur->cl_hold & ~prev_cl);
@@ -563,28 +592,29 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
 
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
                             uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err) {
-    struct wnet_seat_input older[WNET_KPAD_READINGS - 1u];
+    struct wnet_seat_input reading, before;
+    int8_t* const acc = (int8_t*)&reading + offsetof(struct wnet_seat_input, acc_x);
+    const int connected = prev->dev_type != WNET_DEV_NONE && prev->wpad_err == 0;
     uint32_t at, i;
+    int32_t result = 0;
     if (count > WNET_KPAD_READINGS) count = WNET_KPAD_READINGS;
     if (cur->dev_type == WNET_DEV_NONE || cur->wpad_err != 0) count = 1u;
-    for (at = count; at-- > 1u;) {
-        struct wnet_seat_input* const reading = &older[at - 1u];
-        wnet_copy_seat(reading, cur);
-        /* Buttons change in the newest reading: a game that looks at that
-         * one alone and one that goes through them all both see a press
-         * once. */
-        reading->hold = 0u;
-        reading->cl_hold = 0u;
-        if (prev->dev_type == cur->dev_type && prev->wpad_err == 0) {
-            reading->hold = prev->hold;
-            reading->cl_hold = prev->cl_hold;
-        }
-        for (i = 0u; cur->moving && i < 3u; ++i)
-            ((int8_t*)reading)[offsetof(struct wnet_seat_input, acc_x) + i] = cur->older[(at - 1u) * 3u + i];
-        wnet_input_to_kpad(reading, prev, statuses + at * kpad_status_bytes, kpad_status_bytes, out_err);
-        prev = reading;
+    wnet_copy_seat(&before, prev);
+    /* The SDK works the buttons out once a call and copies them into every
+     * reading it hands over, so all of them show the same press. Wii Sports
+     * baseball goes through the readings and ends on the second newest: with
+     * the press in the newest alone, A did nothing on its "VS." screen. */
+    for (at = count; at-- > 0u;) {
+        wnet_copy_seat(&reading, cur);
+        for (i = 0u; cur->moving && at != 0u && i < WNET_READING_ACC; ++i)
+            acc[i] = cur->older[(at - 1u) * WNET_READING_ACC + i];
+        result = wnet_input_to_kpad(&reading, &before, statuses + at * kpad_status_bytes, kpad_status_bytes, out_err);
+        /* The next reading's speed is from this one, its buttons from the update before. */
+        wnet_copy_seat(&before, &reading);
+        before.hold = connected ? prev->hold : 0u;
+        before.cl_hold = connected ? prev->cl_hold : 0u;
     }
-    return wnet_input_to_kpad(cur, prev, statuses, kpad_status_bytes, out_err) > 0 ? (int32_t)count : 0;
+    return result > 0 ? (int32_t)count : 0;
 }
 
 static uint32_t wnet_seat_mask_range(uint32_t start, uint32_t count) {
@@ -630,11 +660,10 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     s->delay = (uint8_t)delay;
     s->max_batch = (uint8_t)max_batch;
     s->flags = (uint8_t)flags;
-    s->latest_local_frame = WNET_NO_FRAME;
-    s->last_sent_frame = WNET_NO_FRAME;
-    s->peer_ack_frame = WNET_NO_FRAME;
-    s->remote_recv_frame = WNET_NO_FRAME;
-    seed = delay > 0u ? delay - 1u : WNET_NO_FRAME;
+    seed = wnet_delay_seed(s);
+    s->latest_local_frame = seed;
+    s->last_sent_frame = seed;
+    s->remote_recv_frame = seed;
     for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) s->seat_recv[seat] = seed;
     remote = wnet_total_mask(s) & ~wnet_local_mask(s);
     if (remote != 0u) {
@@ -645,7 +674,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
     for (i = 0u; i < WNET_RING_FRAMES; ++i) {
         struct wnet_frame_slot* sl = &s->ring[i];
         sl->frame = WNET_NO_FRAME;
-        sl->remote_reads = 0u;
         for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) wnet_init_rest_seat(&sl->seats[seat]);
     }
     /* Seed startup frames 0..delay-1 deterministically on both consoles. */
@@ -654,8 +682,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
         sl->frame = i;
         sl->local_ready = 1u;
         sl->remote_ready = 1u;
-        sl->local_reads = 0u;
-        sl->remote_reads = 0u;
         /* Some games stop calling KPADRead when every probe reports disconnected.
          * Keep assigned seats neutral until their first delayed samples arrive. */
         for (seat = 0u; seat < map->total_players && seat < WNET_MAX_SEATS; ++seat) {
@@ -663,12 +689,6 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
             sl->seats[seat].wpad_err = 0;
             sl->seats[seat].acc_y = -32;
         }
-    }
-    if (delay > 0u) {
-        s->latest_local_frame = delay - 1u;
-        s->last_sent_frame = delay - 1u;
-        s->peer_ack_frame = delay - 1u;
-        s->remote_recv_frame = delay - 1u;
     }
 }
 
@@ -689,7 +709,6 @@ int wnet_sync_set_peers(struct wnet_sync* s, const uint8_t seat_masks[WNET_MAX_P
         wnet_peer_seed(&s->peers[i], seat_masks[i], wnet_delay_seed(s));
         ++s->peer_count;
     }
-    s->peer_ack_frame = s->peers[0].ack_frame;
     s->remote_recv_frame = s->peers[0].recv_frame;
     s->last_sent_frame = s->peers[0].last_sent_frame;
     return 1;
@@ -744,7 +763,6 @@ int wnet_sync_record_local(struct wnet_sync* s, uint32_t target_frame,
         sl->remote_ready = 1u;
         sl->remote_reads = reads_completed;
     }
-    s->latest_local_reads = reads_completed;
     if (s->latest_local_frame == WNET_NO_FRAME || target_frame > s->latest_local_frame)
         s->latest_local_frame = target_frame;
     return 1;
@@ -797,24 +815,53 @@ int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int 
     return 0;
 }
 
+/* Whether two seats differ in the byte fields from `from` up to `to`. */
+static __attribute__((noinline)) int wnet_bytes_differ(const struct wnet_seat_input* a, const struct wnet_seat_input* b,
+                                                       uint32_t from, uint32_t to) {
+    for (; from < to; ++from)
+        if (((const uint8_t*)a)[from] != ((const uint8_t*)b)[from]) return 1;
+    return 0;
+}
+
 static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev) {
+    const uint32_t acc = offsetof(struct wnet_seat_input, acc_x);
     uint8_t m = cur->moving ? WNET_CH_OLDER : 0u;
     if (cur->hold != prev->hold) m |= WNET_CH_BTN;
     if (cur->music != prev->music) m |= WNET_CH_MUSIC;
     if (cur->tilt != prev->tilt && cur->dpd_valid) m |= WNET_CH_TILT;
     if (cur->pos_x != prev->pos_x || cur->pos_y != prev->pos_y || cur->dpd_valid != prev->dpd_valid)
         m |= WNET_CH_POS;
-    if (cur->acc_x != prev->acc_x || cur->acc_y != prev->acc_y || cur->acc_z != prev->acc_z) m |= WNET_CH_ACC;
-    if (cur->dev_type != prev->dev_type || cur->wpad_err != prev->wpad_err ||
-        (cur->dev_type == WNET_DEV_FREESTYLE &&
-         (cur->stick_x != prev->stick_x || cur->stick_y != prev->stick_y)) ||
-        (cur->dev_type == WNET_DEV_CLASSIC &&
-         (cur->cl_hold != prev->cl_hold || cur->stick_x != prev->stick_x || cur->stick_y != prev->stick_y ||
-          cur->rstick_x != prev->rstick_x || cur->rstick_y != prev->rstick_y ||
-          cur->l_trig != prev->l_trig || cur->r_trig != prev->r_trig))) {
+    if (wnet_bytes_differ(cur, prev, acc, acc + WNET_READING_ACC)) m |= WNET_CH_ACC;
+    /* Sticks, triggers, the device and its error; what a device doesn't have is zero. */
+    if (cur->cl_hold != prev->cl_hold || wnet_bytes_differ(cur, prev, offsetof(struct wnet_seat_input, stick_x),
+                                                           offsetof(struct wnet_seat_input, dpd_valid)))
         m |= WNET_CH_EXT;
-    }
     return m;
+}
+
+/* How much of a reading's acceleration is sent: the Nunchuk's half only with
+ * a Nunchuk. The extension goes before it, so the reader knows. */
+static uint32_t wnet_acc_used(const struct wnet_seat_input* seat) {
+    return seat->dev_type == WNET_DEV_FREESTYLE ? WNET_READING_ACC : 3u;
+}
+
+/* What the accelerations `mask` names take in a packet: the newest reading,
+ * and the two before it. */
+static uint32_t wnet_acc_bytes(uint8_t mask, uint32_t used) {
+    return ((mask & WNET_CH_ACC) ? used : 0u) + ((mask & WNET_CH_OLDER) ? 2u * used : 0u);
+}
+
+/* What a device adds to a seat in a packet: a Nunchuk's stick, or a Classic
+ * Controller's buttons, sticks and triggers. */
+static uint32_t wnet_ext_bytes(uint8_t dev_type) {
+    if (dev_type == WNET_DEV_FREESTYLE) return 2u;
+    return dev_type == WNET_DEV_CLASSIC ? 8u : 0u;
+}
+
+static __attribute__((noinline)) size_t wnet_copy_fields(void* to, const void* from, uint32_t bytes) {
+    uint32_t i;
+    for (i = 0u; i < bytes; ++i) ((uint8_t*)to)[i] = ((const uint8_t*)from)[i];
+    return bytes;
 }
 
 static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mask, const struct wnet_seat_input* c,
@@ -846,35 +893,26 @@ static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mas
         if (at >= cap) return cap + 1u;
         out[at++] = c->tilt;
     }
-    if (mask & WNET_CH_ACC) {
-        if (at + 3u > cap) return cap + 1u;
-        out[at++] = (uint8_t)c->acc_x;
-        out[at++] = (uint8_t)c->acc_y;
-        out[at++] = (uint8_t)c->acc_z;
-    }
-    if (mask & WNET_CH_OLDER) {
-        uint32_t i;
-        if (at + sizeof(c->older) > cap) return cap + 1u;
-        for (i = 0u; i < sizeof(c->older); ++i) out[at++] = (uint8_t)c->older[i];
-    }
     if (mask & WNET_CH_EXT) {
-        if (at + 2u > cap) return cap + 1u;
+        uint32_t ext = wnet_ext_bytes(c->dev_type);
+        if (at + 2u + ext > cap) return cap + 1u;
         out[at++] = c->dev_type;
         out[at++] = (uint8_t)c->wpad_err;
-        if (c->dev_type == WNET_DEV_FREESTYLE) {
-            if (at + 2u > cap) return cap + 1u;
-            out[at++] = (uint8_t)c->stick_x;
-            out[at++] = (uint8_t)c->stick_y;
-        } else if (c->dev_type == WNET_DEV_CLASSIC) {
-            if (at + 8u > cap) return cap + 1u;
+        if (c->dev_type == WNET_DEV_CLASSIC) {
             wnet_put_be16(out + at, c->cl_hold);
             at += 2u;
-            out[at++] = (uint8_t)c->stick_x;
-            out[at++] = (uint8_t)c->stick_y;
-            out[at++] = (uint8_t)c->rstick_x;
-            out[at++] = (uint8_t)c->rstick_y;
-            out[at++] = c->l_trig;
-            out[at++] = c->r_trig;
+            ext -= 2u;
+        }
+        at += wnet_copy_fields(out + at, (const uint8_t*)c + offsetof(struct wnet_seat_input, stick_x), ext);
+    }
+    if (mask & (WNET_CH_ACC | WNET_CH_OLDER)) {
+        const uint32_t used = wnet_acc_used(c);
+        if (at + wnet_acc_bytes(mask, used) > cap) return cap + 1u;
+        if (mask & WNET_CH_ACC)
+            at += wnet_copy_fields(out + at, (const uint8_t*)c + offsetof(struct wnet_seat_input, acc_x), used);
+        if (mask & WNET_CH_OLDER) {
+            at += wnet_copy_fields(out + at, c->older, used);
+            at += wnet_copy_fields(out + at, c->older + WNET_READING_ACC, used);
         }
     }
     if (mask & WNET_CH_MOTION) {
@@ -924,45 +962,35 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
         if (at >= len || !c->dpd_valid) return len + 1u;
         c->tilt = in[at++];
     }
-    if (mask & WNET_CH_ACC) {
-        if (at + 3u > len) return len + 1u;
-        c->acc_x = (int8_t)in[at++];
-        c->acc_y = (int8_t)in[at++];
-        c->acc_z = (int8_t)in[at++];
-    }
-    if (mask & WNET_CH_OLDER) {
-        uint32_t i;
-        if (at + sizeof(c->older) > len) return len + 1u;
-        for (i = 0u; i < sizeof(c->older); ++i) c->older[i] = (int8_t)in[at++];
-        c->moving = 1u;
-    }
     if (mask & WNET_CH_EXT) {
+        uint8_t* const sticks = (uint8_t*)c + offsetof(struct wnet_seat_input, stick_x);
+        uint32_t ext;
         if (at + 2u > len) return len + 1u;
         c->dev_type = in[at++];
         c->wpad_err = (int8_t)in[at++];
+        ext = wnet_ext_bytes(c->dev_type);
+        if (at + ext > len) return len + 1u;
         /* An extension change carries a complete replacement, not just
          * the fields the new device happens to use. */
         c->cl_hold = 0;
-        c->stick_x = 0;
-        c->stick_y = 0;
-        c->rstick_x = 0;
-        c->rstick_y = 0;
-        c->l_trig = 0;
-        c->r_trig = 0;
-        if (c->dev_type == WNET_DEV_FREESTYLE) {
-            if (at + 2u > len) return len + 1u;
-            c->stick_x = (int8_t)in[at++];
-            c->stick_y = (int8_t)in[at++];
-        } else if (c->dev_type == WNET_DEV_CLASSIC) {
-            if (at + 8u > len) return len + 1u;
+        wnet_zero(sticks, offsetof(struct wnet_seat_input, dev_type) - offsetof(struct wnet_seat_input, stick_x));
+        if (c->dev_type != WNET_DEV_FREESTYLE) wnet_zero((uint8_t*)c + offsetof(struct wnet_seat_input, fs_acc_x), 3u);
+        if (c->dev_type == WNET_DEV_CLASSIC) {
             c->cl_hold = wnet_be16(in + at);
             at += 2u;
-            c->stick_x = (int8_t)in[at++];
-            c->stick_y = (int8_t)in[at++];
-            c->rstick_x = (int8_t)in[at++];
-            c->rstick_y = (int8_t)in[at++];
-            c->l_trig = in[at++];
-            c->r_trig = in[at++];
+            ext -= 2u;
+        }
+        at += wnet_copy_fields(sticks, in + at, ext);
+    }
+    if (mask & (WNET_CH_ACC | WNET_CH_OLDER)) {
+        const uint32_t used = wnet_acc_used(c);
+        if (at + wnet_acc_bytes(mask, used) > len) return len + 1u;
+        if (mask & WNET_CH_ACC)
+            at += wnet_copy_fields((uint8_t*)c + offsetof(struct wnet_seat_input, acc_x), in + at, used);
+        if (mask & WNET_CH_OLDER) {
+            at += wnet_copy_fields(c->older, in + at, used);
+            at += wnet_copy_fields(c->older + WNET_READING_ACC, in + at, used);
+            c->moving = 1u;
         }
     }
     if (mask & WNET_CH_MOTION) {
@@ -1259,15 +1287,12 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
 
     if (count == 0u) {
         if (!apply) return at == len;
-        ++s->rx_packets;
-        s->rx_bytes += (uint32_t)len;
         return 1;
     }
 
     if (apply && ack_frame != WNET_NO_FRAME &&
         (peer->ack_frame == WNET_NO_FRAME || ack_frame > peer->ack_frame)) {
         peer->ack_frame = ack_frame;
-        if (peer_index == 0u) s->peer_ack_frame = ack_frame;
     }
 
     wnet_zero(cur_motion, sizeof(cur_motion));
@@ -1356,11 +1381,6 @@ static int decode_packet(struct wnet_sync* s, uint32_t peer_index, const uint8_t
         }
         if (peer_index == 0u) s->remote_recv_frame = peer->recv_frame;
     }
-    if ((cur_reads & WNET_READS_MASK) > s->peer_reads_completed)
-        s->peer_reads_completed = cur_reads & WNET_READS_MASK;
-    info->remote_reads = cur_reads;
-    ++s->rx_packets;
-    s->rx_bytes += (uint32_t)len;
     return 1;
 }
 

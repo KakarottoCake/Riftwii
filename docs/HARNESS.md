@@ -29,7 +29,24 @@ nothing. Pass args as one quoted string.
 `DOLPHIN_DIR` set to the emulator folder) boots the DOL, captures
 USB Gecko output (TCP 55020) to `build-dolphin/gecko.log`, then kills
 Dolphin after SECS. Dolphin log lands in
-`build-dolphin/user/Logs/dolphin.log`.
+`build-dolphin/user/Logs/dolphin.log`. `run.sh SECS 'last line'` stops as
+soon as one of the logs holds that line; SECS is then only the limit.
+
+## Waiting
+
+Don't sleep a fixed time in a script: too short fails now and then, too
+long costs that time on every run. `tools/dolphin/waitfor.py` waits for a
+log line (`--log`), the memory bridge (`--bridge`) or the emulator's end
+(`--exit`), and stops when the emulator dies or the time is up. The exit
+code says which.
+
+- End a scripted menu run (`guiscript.txt`) with the line `poweroff`: the
+  menu turns the Wii off as for its power button, Dolphin (started with `-b`)
+  writes the SD folder back and closes, and `waitfor.py --exit` sees it.
+  `autorun.txt` runs without a launch end that way by themselves.
+- RiftWii's own log is on the SD card, which Dolphin locks while it runs.
+  To wait for one of its lines, read it from the USB Gecko
+  (`usb_gecko_log = on` in `settings.txt`, `gecko_log.py`).
 
 ## Disc images
 
@@ -92,8 +109,7 @@ Dolphin after SECS. Dolphin log lands in
   folder expand notes, FST/virtual-window lines, memory notes,
   `R`/`M` DI lines). Start `tools/dolphin/gecko_log.py` before
   booting, or use `run.sh`.
-- Screen scraping (`tools/dolphin/shot.ps1`) loses to focus fights
-  on a busy desktop. Deterministic alternative: set
+- To capture frames without relying on window focus, set
   `[Settings] DumpFrames = True` in the user `Config/GFX.ini`,
   reboot, kill Dolphin to flush, extract frames with ffmpeg
   (`ffmpeg -ss <sec> -i <avi> -frames:v 1 out.png`). Turn dumping
@@ -105,11 +121,6 @@ Dolphin after SECS. Dolphin log lands in
   slow machine are suspected). Proven instead: throwaway staged
   catalog statuses in `MenuSource` (a local-only hack, always
   reverted and rebuilt before committing).
-- DTM movies: `tools/dolphin/make_dtm.py` writes the header plus
-  Wiimote frames (`01 00` empty, `03 01 <b> <d>` pressed). Button
-  byte guess (A=0x01, B=0x02, 1=0x04, 2=0x08, -=0x10, +=0x20,
-  d-pad byte separate) is UNCONFIRMED. The prebuilt
-  `build-dolphin/ui_menu.dtm` predates this workflow.
 
 ## Quirks
 

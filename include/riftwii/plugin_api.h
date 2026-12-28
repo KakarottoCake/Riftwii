@@ -25,7 +25,7 @@ extern "C" {
 
 /* The version of both tables below. tools/make_plugin.py writes it into
  * every plugin's header; the loader refuses a plugin built for another. */
-#define RWP_API_VERSION 2
+#define RWP_API_VERSION 3
 
 /* The plugin arena in MEM2, taken from the top of the loader's MEM2 heap
  * the first time a plugin loads (wii/core/plugins.cpp). Every plugin's
@@ -130,7 +130,7 @@ typedef struct rwp_input {
 #define RWP_DRAW_BACKGROUND 9 /* the theme's background, the whole screen */
 #define RWP_DRAW_PROMPT 10    /* one of the page's prompts on its bottom band, as the menu's pages
                              * show them: `arg` the button (RWP_KEY_*), `text` what it does. The
-                             * first named is the rightmost. Pointed at and pressed, it is that button. */
+                             * first named is the rightmost. The host ignores A over this band. */
 
 #define RWP_LIT 1u
 #define RWP_PRIMARY 2u   /* RWP_DRAW_CARD: the tinted card of a page's main action */
@@ -139,9 +139,6 @@ typedef struct rwp_input {
 #define RWP_ALIGN_RIGHT 2u
 
 /* The theme's pictures for RWP_DRAW_SKIN. */
-#define RWP_SKIN_BAR 1          /* the curved bottom bar, the full width */
-#define RWP_SKIN_ROUND 2        /* the round bar button (w = h its size) */
-#define RWP_SKIN_ROUND_LIT 3
 #define RWP_SKIN_PILL 4         /* the pill button, stretched to w x h */
 #define RWP_SKIN_PILL_LIT 5
 #define RWP_SKIN_ARROW_LEFT 6   /* the page arrows */
@@ -200,29 +197,19 @@ typedef struct rwp_host {
     void* (*mem1_alloc)(uint32_t bytes);
     void (*mem1_free)(void* block);
     /* Cache maintenance. flush_range: data the plugin wrote, out to memory
-     * (before a DMA reads it). invalidate_range: the data cache dropped
-     * (before reading what a DMA wrote). sync_code: code the plugin wrote,
+     * (before a DMA reads it). sync_code: code the plugin wrote,
      * flushed and the instruction cache invalidated, so it can run. */
     void (*flush_range)(void* start, uint32_t bytes);
-    void (*invalidate_range)(void* start, uint32_t bytes);
     void (*sync_code)(void* start, uint32_t bytes);
 
     /* Files, through the loader's own mounts ("sd:/...", "usb:/..."). Bytes
      * read (fewer at the file's end), or -1 when the file cannot be read. */
     int32_t (*file_read)(const char* path, uint32_t offset, void* buffer, uint32_t bytes);
-    /* The file's size, or -1 when it is not there. */
-    int32_t (*file_size)(const char* path);
 
     /* RiftWii's version ("2610-460") and the build stamp both the DOL and
      * this plugin carry ("2610-460-g1a2b3c4d"). */
     const char* (*version)(void);
     const char* (*build_stamp)(void);
-
-    /* Crash reports name an address inside [start, start + bytes) as
-     * "<what> +0x..", for code or data the plugin placed outside its own
-     * image (its image is named already). Up to 4 ranges per plugin;
-     * 0 when the table is full. */
-    int32_t (*crash_register)(const char* what, uint32_t start, uint32_t bytes);
 
     /* ---- API 2: what a launcher needs (stage (b), the GameCube loader).
      * Each is a plain C function over RiftWii's own code; a C++ plugin's
@@ -456,11 +443,8 @@ typedef struct rwp_plugin {
     uint32_t size;        /* sizeof(rwp_plugin) as the plugin was built */
     uint32_t api_version; /* RWP_API_VERSION the plugin was built against */
     uint32_t version;     /* the plugin's own version, for logs */
-    uint32_t flags;       /* RWP_FLAG_* */
-    /* Whether the plugin has games on a mounted drive ("sd:/", "usb:/"):
-     * a directory test, not a scan. 1 yes, 0 no; NULL when the plugin has
-     * no games of its own. */
-    int32_t (*probe)(const char* drive_root);
+    uint32_t flags;       /* reserved */
+    void* reserved;
     /* Releases what init took. Called once, before the loader forgets the
      * plugin (a launch, RiftWii closing). May be NULL. */
     void (*shutdown)(void);
@@ -481,9 +465,6 @@ typedef struct rwp_plugin {
 /* The text of the gamecube plugin's real-card SRAM failure, for its log and
  * the request's error text; the DOL acts on rwp_gc_launch's error_code. */
 #define RWP_GC_REAL_CARD_SRAM_ERROR "The real memory card's ID could not be written to SRAM."
-
-/* rwp_plugin.flags and the header's flags. */
-#define RWP_FLAG_UNLOADABLE 1u /* may be dropped under memory pressure */
 
 /* The entry point every plugin has, named rwp_init (tools/make_plugin.py
  * looks the symbol up): 0 when the plugin is ready, otherwise a reason

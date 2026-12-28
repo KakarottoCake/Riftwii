@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The loader's check of the RiftWii DOL, in its own file so a host test
 // (tests/channel_loader_entry_tests.c) runs this very code. The includer
-// defines u32, MEM1_HI and LOADER_END (the loader's linked end): the
-// loader passes (u32)__loader_end, so its build is byte for byte what it
-// was with the function written inline.
+// defines u32, MEM1_HI and LOADER_END (the loader's linked end).
 #pragma once
 
 typedef struct {

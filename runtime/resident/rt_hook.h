@@ -222,13 +222,6 @@ struct rt_pending {
     rt_run runs[RT_MAX_RUNS];        /* offset 0xE0 */
 };
 
-/* Async game callbacks are plain C functions taking (result, user_data).
- * The completion entry tail-calls them from the IPC interrupt, as IOS
- * would; the dispatcher calls one directly only as a last resort (no
- * IOS round trip could be issued), and on the host, where the address
- * would truncate, tests observe that through a hook instead. */
-typedef void (*rt_game_callback_fn)(int32_t result, uint32_t user_data);
-
 /*
  * Savegame requests (docs section 24). One request runs at a time on the
  * one engine record; the FS completion entry is the callback of every
@@ -379,7 +372,8 @@ struct rt_cardlog {
     uint32_t es_short_reads;
     uint32_t es_card_opens;
     uint32_t es_learned;
-    uint32_t spare[3];       /* explicit: zero, so the records start at 64 bytes */
+    uint32_t trouble;        /* events other than RT_CARDLOG_STATUS_FAILED, kept or not */
+    uint32_t spare[2];       /* explicit: zero, so the records start at 64 bytes */
     struct rt_cardlog_record records[RT_CARDLOG_RECORDS];
 };
 /* Both come out of the game's MEM2 arena. Saves are small and written
@@ -442,13 +436,11 @@ struct rt_fs_pend {
     uint32_t job;        /* FILE: the request is the import job's; its completion resumes the job */
     int32_t fd;          /* CLOSE_SNOOP: forget only this fd after a successful completion */
     uint32_t reserved;   /* FILE: CMD13s sent since its write completed (rt_fs_settle_next), 0 = none */
-    char path[64];       /* SNOOP: the opened path, for the /dev/fs compare */
     uint32_t status[8] __attribute__((aligned(32)));  /* DELIVER: GETSTATUS's out word, its own line */
 };
 
 /* An async request that arrived while the engine was busy. */
 struct rt_fs_queued {
-    uint32_t in_use;
     uint32_t entry_index;
     uint32_t job;        /* the import job's request (no report, no game callback) */
     struct rtfs_ipc ipc;
@@ -457,7 +449,6 @@ struct rt_fs_queued {
 /* The asynchronous import (one at a time). */
 struct rt_fs_job {
     struct rt_fs_pend tag;       /* the NAND requests' tag (kind RT_FS_OP_JOB); in_use while one is in flight */
-    uint32_t active;
     uint32_t phase;              /* RT_FS_JOB_* */
     int32_t last;                /* the result the job was resumed with */
     int32_t fs_fd;               /* the game's /dev/fs fd the rename came on */
@@ -471,8 +462,6 @@ struct rt_fs_job {
     int32_t result;              /* the rename's */
     uint32_t callback;           /* the game's */
     uint32_t user_data;
-    uint32_t entry_index;
-    struct rtfs_ipc ipc;         /* the rename, for the report */
     char src[RTFS_PATH_BYTES] __attribute__((aligned(32)));  /* IOS reads it: its own lines */
     char dst[RTFS_PATH_BYTES] __attribute__((aligned(32)));
     char stage[RTFS_PATH_BYTES] __attribute__((aligned(32)));
@@ -574,30 +563,10 @@ struct rtdlc_state {
  * "/" for the card's root), `titles` the card's titles and `tmd` the
  * block their TMDs start in (the table and the block live in the
  * loader's state block and must outlive the game). Inline: the loader
- * links no runtime code, so it fills the same state in. */
+ * passes a zeroed state block and fills it in without linking runtime code. */
 static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles,
                              uint32_t count, const uint8_t* tmd) {
     uint32_t n = 0, i;
-    if (d == 0) return;
-    d->known = 0;
-    for (i = 0; i < RTDLC_MAX_ES_FDS; ++i) d->es_fds[i] = -1;
-    d->titles = 0;
-    d->root_len = 0;
-    d->requests = 0;
-    d->refused = 0;
-    d->short_reads = 0;
-    d->card_opens = 0;
-    d->learned = 0;
-    d->table = 0;
-    d->tmd = 0;
-    for (i = 0; i < RTDLC_MAX_FDS; ++i) {
-        d->files[i].in_use = 0;
-        d->files[i].title = 0;
-        d->files[i].content = 0;
-        d->files[i].size = 0;
-        d->files[i].position = 0;
-        d->files[i].fd = -1;
-    }
     /* An empty path is the card's root; a longer one (past the engine's
      * 64-byte path field) cannot be served. */
     if (root != 0) {
@@ -665,13 +634,10 @@ struct rt_fs_state {
     uint32_t transfers;            /* SD requests issued for FS operations */
     uint32_t failures;             /* of those, refused or failed */
     uint32_t deferred;             /* results carried by a null round trip */
-    uint32_t inline_deliveries;    /* retained ABI counter: always zero; callbacks are never inline */
-    uint32_t delivery_failures;    /* null delivery refused after retries; engine failed closed */
     uint32_t queued;               /* async arrivals queued behind a busy engine */
     uint32_t waits;                /* sync arrivals that waited */
     uint32_t wait_timeouts;        /* of those, answered -114 after RT_FS_WAIT_TICKS */
     uint32_t fs_fd_learned;        /* /dev/fs fds learned (snoop or sync call-through) */
-    uint32_t es_fd_learned;        /* /dev/es fds learned (the game's open, done for it) */
     uint32_t imports;              /* renames into the directory served by importing the file */
     uint32_t import_failures;      /* of those, failed (the destination is then absent) */
     uint32_t import_refused;       /* renames across the boundary refused with -102 */
@@ -722,13 +688,9 @@ struct rt_fs_state {
     struct rt_ioctlv dvec[4] __attribute__((aligned(32)));      /* the clone's ReadDir vectors */
     uint8_t bounce[RT_FS_BOUNCE_BYTES] __attribute__((aligned(32)));
     struct rt_cardlog cardlog __attribute__((aligned(32)));  /* one sector, DMAed to the card */
-    /* Savegame redirection only, from here to the end: the imports'
-     * buffers. With no save directory served (the file
-     * device alone) nothing classifies as inside it, so no import or clone
-     * runs, and the loader leaves this tail out. */
-    /* The card's downloadable content (rtdlc.h): always in the fixed
-     * part, empty until the loader lists a <dlc> folder. */
+    /* DLC stays in the fixed part even when no save folder is served. */
     struct rtdlc_state dlc;
+    /* The loader omits this tail when no save folder needs imports or clones. */
     uint8_t import[RT_FS_IMPORT_BYTES] __attribute__((aligned(32)));
     /* The synchronous import's stage/backup/rename paths. They cannot live
      * on the stack like the job's can in its record: the engine only ever
@@ -895,7 +857,6 @@ struct rt_rvz_state {
     uint32_t failures;            /* reads answered with RT_DI_ERROR */
     uint32_t past_end;            /* of those, reads past the partition's data */
     uint32_t busy_refusals;       /* of those, reads that arrived while another was served */
-    uint32_t decode_ticks;        /* time base ticks spent decoding, wraps */
     uint32_t last_error;          /* a code for the last failure (rt_hook.c) */
     /* The read of the card waiting for a savegame command (RT_PHASE_RVZ_WAIT). */
     uint32_t wait_sector;
@@ -909,9 +870,7 @@ struct rt_rvz_state {
     uint32_t net_broken;          /* a reply went wrong: the connection is out of step, so every
                                    * read after fails at once instead of reading the wrong bytes */
     int32_t net_last;             /* the last network result: a socket error, or rtnet's */
-    uint32_t net_status;          /* the server's status when it refused a read */
     uint32_t net_reads;           /* READs answered */
-    uint32_t net_recvs;           /* receives it took */
     uint32_t net_poll_events;     /* wanted readiness, kept apart from IOS's output */
     uint32_t net_params[10] __attribute__((aligned(32)));  /* sendto's and recv's parameter block */
     uint32_t net_poll[8] __attribute__((aligned(32)));     /* one pollsd, alone on its cache line */
@@ -989,7 +948,6 @@ struct rt_context {
     uint32_t magic;               /* RT_CONTEXT_MAGIC (non-zero so the struct lives in .data) */
     uint32_t flags;               /* RT_FLAG_* */
     uint32_t gecko_channel;       /* EXI channel of the USB Gecko (1 = memory card slot B) */
-    uint32_t original_ioctl_async; /* address of the hooked IOS_IoctlAsync, for diagnostics */
     /* Counters, updated by the hook. */
     uint32_t ioctl_async_calls;   /* every IOS_IoctlAsync call seen */
     uint32_t di_reads;            /* DVDLowRead (ioctl 0x71) calls */
@@ -1054,7 +1012,7 @@ typedef char rt_pending_layout[(offsetof(struct rt_context, pending) % 32u == 0 
  * the console, wider on the host where this is unit-tested). May rewrite
  * the callback and user data (the trampoline restores the registers from
  * this array). Returns 0 to let the original function run, non-zero to
- * return `*result` to the caller instead (unused so far).
+ * return `*result` to the caller instead.
  */
 int rt_on_ioctl_async(struct rt_context* ctx, uintptr_t* args, uint32_t* result);
 
@@ -1123,8 +1081,7 @@ extern int32_t (*rt_host_ioctl_async)(uint32_t fd, uint32_t ioctl, uint32_t* in,
  * the test's fake IOS records the request and later calls
  * rt_on_fs_complete with the tag; they return 0 when accepted, negative
  * when refused. Wait: the test's chance to run its fake IOS while a sync
- * arrival waits for the engine. Game callback: observes an inline
- * delivery (the last resort). Null stand-ins refuse. */
+ * arrival waits for the engine. Null stand-ins refuse. */
 extern int32_t (*rt_host_fs_transfer)(uint32_t lba, uint32_t count, uint32_t buffer, uint32_t is_write);
 extern int32_t (*rt_host_fs_issue)(uint32_t lba, uint32_t count, uint32_t buffer, uint32_t is_write, void* tag);
 extern int32_t (*rt_host_fs_defer)(void* tag);
@@ -1149,7 +1106,6 @@ extern int32_t (*rt_host_fs_ioctl_async)(int32_t fd, uint32_t request, uint32_t 
  * at rt_restart.block, a 32-bit address; a host test points here instead. */
 extern struct rt_restart_block* rt_host_restart_block;
 extern int rt_host_fs_in_thread; /* 1: hooks run as on a thread (interrupts on); 0: as from an IPC callback */
-extern void (*rt_host_game_callback)(uint32_t cb, int32_t result, uint32_t user_data);
 #endif
 
 #ifdef __cplusplus

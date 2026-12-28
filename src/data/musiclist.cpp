@@ -13,12 +13,6 @@ namespace riftwii {
 
 namespace {
 
-std::string lower(std::string text) {
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return text;
-}
-
 bool ends_with(const std::string& text, const char* tail) {
     const std::string end(tail);
     return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
@@ -43,8 +37,6 @@ bool climbs(const std::string& path) {
     }
     return false;
 }
-
-std::string trim(const std::string& text) { return trim_text(text); }
 
 // A small generator of its own, so a seed shuffles the same way on the
 // Wii and in the host tests (std::shuffle's engines differ by library).
@@ -114,14 +106,14 @@ bool music_try_song_batch(std::size_t& remaining, const std::function<bool()>& p
 }
 
 MusicFormat music_format(const std::string& name) {
-    const std::string low = lower(name);
+    const std::string low = path_fold_case(name);
     if (ends_with(low, ".ogg")) return MusicFormat::Ogg;
     if (ends_with(low, ".mp3")) return MusicFormat::Mp3;
     return MusicFormat::None;
 }
 
 bool music_is_playlist(const std::string& name) {
-    const std::string low = lower(name);
+    const std::string low = path_fold_case(name);
     return ends_with(low, ".m3u") || ends_with(low, ".m3u8");
 }
 
@@ -154,7 +146,7 @@ std::vector<std::string> music_playlist_songs(const std::string& text, const std
     LineReader lines(unified);
     std::string line;
     while (songs.size() < max_songs && lines.next(line)) {
-        line = trim(line);
+        line = trim_text(line);
         // A UTF-8 .m3u8 may start with a byte order mark.
         if (line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         if (line.empty() || line[0] == '#') continue;

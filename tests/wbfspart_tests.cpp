@@ -1,44 +1,16 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "riftwii/disc.hpp"
 #include "riftwii/imagevolume.hpp"
-#include "riftwii/titles.hpp"
 #include "riftwii/wbfspart.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
-
-// 64-bit seek and tell: fseeko/ftello are not declared on the Windows host builds
-// (MSVC/MinGW, or MSYS2's Cygwin-based compiler under strict -std=c++17).
-namespace {
-int seek64(std::FILE* f, std::uint64_t at) {
-#if defined(_WIN32)
-    return _fseeki64(f, static_cast<__int64>(at), SEEK_SET);
-#elif defined(__CYGWIN__)
-    return std::fseek(f, static_cast<long>(at), SEEK_SET);  // long is 64-bit there
-#else
-    return fseeko(f, static_cast<off_t>(at), SEEK_SET);
-#endif
-}
-std::uint64_t tell64(std::FILE* f) {
-#if defined(_WIN32)
-    return static_cast<std::uint64_t>(_ftelli64(f));
-#elif defined(__CYGWIN__)
-    return static_cast<std::uint64_t>(std::ftell(f));
-#else
-    return static_cast<std::uint64_t>(ftello(f));
-#endif
-}
-}  // namespace
 
 using namespace riftwii;
 
@@ -175,6 +147,13 @@ void test_every_partition() {
     EXPECT_EQ(partitions[0].lba, std::uint64_t(second));
 }
 
+bool first_partition(const BlockReader& reader, WbfsPartition& first, std::string& error) {
+    std::vector<WbfsPartition> partitions;
+    if (!find_wbfs_partitions(reader, partitions, error) || partitions.empty()) return false;
+    first = partitions.front();
+    return true;
+}
+
 void test_mbr_partition_with_fat16_type() {
     // WBFS tools leave a FAT16 type byte; the partition is found by content.
     for (std::uint8_t type : {std::uint8_t(0x04), std::uint8_t(0x06), std::uint8_t(0x0E), std::uint8_t(0x07)}) {
@@ -187,7 +166,7 @@ void test_mbr_partition_with_fat16_type() {
         wbfs_disc(d, kStart, kUserInfo, 7, "RYQP69", "Quiz");
         WbfsPartition p;
         std::string error;
-        EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+        EXPECT_TRUE(first_partition(d.reader(), p, error));
         EXPECT_EQ(p.lba, std::uint64_t(kStart));
         EXPECT_EQ(p.layout.used.size(), std::size_t(3));
         std::vector<WbfsDisc> discs;
@@ -218,7 +197,7 @@ void test_second_partition_and_gpt() {
     wbfs_header(d, 4096, 100000000);
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     EXPECT_EQ(p.lba, std::uint64_t(4096));
 
     // In a GPT, with the size from the entry's last LBA.
@@ -234,7 +213,7 @@ void test_second_partition_and_gpt() {
     le64(entries.data() + 0x20, 8192);
     le64(entries.data() + 0x28, 8192 + 100000000 - 1);
     wbfs_header(g, 8192, 100000000);
-    EXPECT_TRUE(find_wbfs_partition(g.reader(), p, error));
+    EXPECT_TRUE(first_partition(g.reader(), p, error));
     EXPECT_EQ(p.lba, std::uint64_t(8192));
     const std::vector<DrivePartition> parts = drive_partitions(g.reader(), g.at(0).data());
     EXPECT_EQ(parts.size(), std::size_t(1));
@@ -290,7 +269,7 @@ void test_block_zero_without_mbr() {
     wbfs_disc(d, 0, kUserInfo, 499, "RMCP01", "Mario Kart Wii");  // the last slot
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     EXPECT_EQ(p.lba, std::uint64_t(0));
     std::vector<WbfsDisc> discs;
     std::vector<std::string> skipped;
@@ -302,7 +281,7 @@ void test_block_zero_without_mbr() {
 bool refuses(Drive& d, const std::string& want) {
     WbfsPartition p;
     std::string error;
-    if (find_wbfs_partition(d.reader(), p, error)) return false;
+    if (first_partition(d.reader(), p, error)) return false;
     if (error.find(want) == std::string::npos) {
         std::cerr << "  error was: " << error << std::endl;
         return false;
@@ -364,7 +343,7 @@ void test_damaged_slots_are_skipped() {
     d.bad.insert(1 + 3 * kUserInfo);
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     std::vector<WbfsDisc> discs;
     std::vector<std::string> skipped;
     EXPECT_TRUE(list_wbfs_discs(d.reader(), p, discs, skipped, error));
@@ -393,7 +372,7 @@ void test_damaged_slots_are_skipped() {
     wbfs_header(all_bad, 0, kUserSectors);
     wbfs_disc(all_bad, 0, kUserInfo, 0, "RMAP01", "Gone");
     all_bad.bad.insert(1);
-    EXPECT_TRUE(find_wbfs_partition(all_bad.reader(), p, error));
+    EXPECT_TRUE(first_partition(all_bad.reader(), p, error));
     EXPECT_FALSE(list_wbfs_discs(all_bad.reader(), p, discs, skipped, error));
 }
 
@@ -413,7 +392,7 @@ void test_slot_fragments() {
     d.at(kStart + 9 * 4096 + 4095)[511] = 0xB9;
     WbfsPartition p;
     std::string error;
-    EXPECT_TRUE(find_wbfs_partition(d.reader(), p, error));
+    EXPECT_TRUE(first_partition(d.reader(), p, error));
     const UsbImage image = wbfs_slot_image(d.reader(), p, 3);
     D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(image, list, error));
@@ -452,191 +431,6 @@ void test_slot_fragments() {
     EXPECT_TRUE(error.find("exceeds") != std::string::npos);
 }
 
-void test_catalog_names() {
-    // The menu lists a WBFS drive's game as "usb:/wbfs slot N": its name
-    // comes from the title list, else the disc header, never the path.
-    const std::string path = "usb:/wbfs slot 242";
-    EXPECT_EQ(id_from_image_path(path), std::string());
-    EXPECT_EQ(folder_title(path, "RMCP01"), std::string());
-    EXPECT_EQ(display_title(nullptr, "RMCP01", path, "MARIO KART WII"), std::string("MARIO KART WII"));
-    TitleTable table;
-    table.add_text("RMCP01 = Mario Kart Wii\n");
-    EXPECT_EQ(display_title(&table, "RMCP01", path, "MARIO KART WII"), std::string("Mario Kart Wii"));
-}
-
-// The first 64 MiB of the user's WBFS partition (header, disc table and
-// every disc info), kept out of git in tests/local. Skipped when absent.
-void test_real_drive_backup(const std::string& dir) {
-    std::ifstream file(dir + "/wbfs-drive-backup.bin", std::ios::binary);
-    if (!file) {
-        std::cout << "wbfspart: no drive backup in " << dir << ", skipping that test\n";
-        return;
-    }
-    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    // At block 0 of a drive with no MBR, then behind an MBR at a nonzero
-    // block with a FAT16 type byte, as on the drive itself.
-    for (const std::uint64_t start : {std::uint64_t(0), std::uint64_t(2048)}) {
-        Drive d;
-        if (start != 0) mbr_entry(d, 0, 0x06, static_cast<std::uint32_t>(start), kUserSectors);
-        BlockReader base = d.reader();
-        BlockReader reader = [&](std::uint64_t lba, std::uint32_t count, std::uint8_t* out) {
-            if (lba < start) return base(lba, count, out);
-            const std::uint64_t at = (lba - start) * 512;
-            if (at > bytes.size() || std::uint64_t(count) * 512 > bytes.size() - at) return false;
-            std::memcpy(out, bytes.data() + at, std::size_t(count) * 512);
-            return true;
-        };
-        WbfsPartition p;
-        std::string error;
-        EXPECT_TRUE(find_wbfs_partition(reader, p, error));
-        EXPECT_EQ(p.lba, start);
-        EXPECT_EQ(p.layout.hd_sectors, kUserSectors);
-        EXPECT_EQ(p.layout.disc_blocks, 560u);
-        EXPECT_EQ(p.layout.slots, 500u);
-        std::vector<WbfsDisc> discs;
-        std::vector<std::string> skipped;
-        EXPECT_TRUE(list_wbfs_discs(reader, p, discs, skipped, error));
-        // 327 slots in use: 326 games and Configurable USB Loader's
-        // settings entry, which is not a game.
-        EXPECT_EQ(p.layout.used.size(), std::size_t(327));
-        EXPECT_EQ(discs.size(), std::size_t(326));
-        EXPECT_EQ(skipped.size(), std::size_t(1));
-        if (!skipped.empty()) EXPECT_TRUE(skipped[0].find("slot 242 (\"__CFG_\")") == 0);
-        if (discs.size() >= 3) {
-            EXPECT_EQ(discs[0].id, std::string("RMAP01"));
-            EXPECT_EQ(discs[1].id, std::string("RYQP69"));
-            EXPECT_EQ(discs[2].id, std::string("RSPP01"));
-        }
-        // Every game maps inside the partition, past its first block (the
-        // tables), and no two games share a sector.
-        const std::uint64_t first = start + p.layout.block_sectors;
-        const std::uint64_t end = start + std::uint64_t(p.layout.blocks) * p.layout.block_sectors;
-        std::vector<std::pair<std::uint64_t, std::uint64_t>> used;
-        std::size_t mapped = 0, dual_layer = 0;
-        for (const WbfsDisc& disc : discs) {
-            D2xFragmentList list;
-            if (!build_usb_fragments(wbfs_slot_image(reader, p, disc.slot), list, error)) {
-                std::cerr << "  slot " << disc.slot << " " << disc.id << ": " << error << std::endl;
-                continue;
-            }
-            ++mapped;
-            if (list.size > kSingleLayerSectors) ++dual_layer;
-            for (const D2xFragment& f : list.entries) {
-                EXPECT_TRUE(f.sector >= first && std::uint64_t(f.sector) + f.count <= end);
-                used.push_back({f.sector, std::uint64_t(f.sector) + f.count});
-            }
-        }
-        EXPECT_EQ(mapped, discs.size());
-        std::sort(used.begin(), used.end());
-        std::size_t overlaps = 0;
-        for (std::size_t i = 1; i < used.size(); ++i) overlaps += used[i].first < used[i - 1].second ? 1 : 0;
-        EXPECT_EQ(overlaps, std::size_t(0));
-        if (start == 0) {
-            std::cout << "wbfspart: drive backup: " << mapped << " games mapped (" << dual_layer
-                      << " dual-layer), " << used.size() << " fragments, no shared sectors\n";
-        }
-    }
-}
-
-// A WBFS partition image holding real games, behind a fake MBR at block
-// 2048, read as d2x will read it: each fragment's drive sectors must match
-// the disc's ISO, and what no fragment covers must be zeros there. Made
-// (git-ignored) with Wiimm's tools: `wwt ADD --part wbfs-partition.img`
-// on a copy of an empty WBFS file, and each disc's `<ID6>.iso` from
-// `wwt EXTRACT` or `wit COPY`. Skipped when absent.
-void test_real_game_image(const std::string& dir) {
-    std::FILE* img = std::fopen((dir + "/wbfs-partition.img").c_str(), "rb");
-    if (!img) {
-        std::cout << "wbfspart: no game image in " << dir << ", skipping that test\n";
-        return;
-    }
-    std::uint8_t head[512];
-    EXPECT_EQ(std::fread(head, 1, 512, img), std::size_t(512));
-    constexpr std::uint64_t kStart = 2048;
-    Drive mbr;
-    mbr_entry(mbr, 0, 0x06, kStart, (head[4] << 24) | (head[5] << 16) | (head[6] << 8) | head[7]);
-    BlockReader base = mbr.reader();
-    BlockReader reader = [&](std::uint64_t lba, std::uint32_t count, std::uint8_t* out) {
-        if (lba < kStart) return base(lba, count, out);
-        if (seek64(img, (lba - kStart) * 512) != 0) return false;
-        return std::fread(out, 512, count, img) == count;
-    };
-
-    WbfsPartition p;
-    std::string error;
-    EXPECT_TRUE(find_wbfs_partition(reader, p, error));
-    EXPECT_EQ(p.lba, kStart);
-    std::vector<WbfsDisc> discs;
-    std::vector<std::string> skipped;
-    EXPECT_TRUE(list_wbfs_discs(reader, p, discs, skipped, error));
-    EXPECT_TRUE(discs.size() >= 2);
-    std::vector<std::uint8_t> a(1 << 20), b(1 << 20);
-    for (const WbfsDisc& disc : discs) {
-        const UsbImage image = wbfs_slot_image(reader, p, disc.slot);
-        // The catalog's view: the disc's own header, through UsbDiscSource.
-        std::unique_ptr<UsbDiscSource> source;
-        DiscHeader header;
-        EXPECT_TRUE(UsbDiscSource::open(image, source, error));
-        if (!source || !read_disc_header(*source, header, error)) {
-            std::cerr << "FAILED: slot " << disc.slot << ": " << error << std::endl;
-            ++g_failures;
-            continue;
-        }
-        std::FILE* iso = std::fopen((dir + "/" + header.game_id + ".iso").c_str(), "rb");
-        if (!iso) {
-            std::cerr << "FAILED: slot " << disc.slot << ": no " << header.game_id << ".iso in " << dir << std::endl;
-            ++g_failures;
-            continue;
-        }
-        std::fseek(iso, 0, SEEK_END);
-        const std::uint64_t iso_bytes = tell64(iso);
-        auto iso_read = [&](std::uint64_t at, std::uint8_t* out, std::size_t n) {
-            std::memset(out, 0, n);  // wwt ends an ISO after its last data
-            if (at >= iso_bytes) return;
-            const std::size_t have = static_cast<std::size_t>(std::min<std::uint64_t>(n, iso_bytes - at));
-            seek64(iso, at);
-            if (std::fread(out, 1, have, iso) != have) std::memset(out, 0xEE, n);
-        };
-        iso_read(0x50000, b.data(), 0x8000);
-        EXPECT_TRUE(source->read(0x50000, a.data(), 0x8000));
-        EXPECT_TRUE(std::memcmp(a.data(), b.data(), 0x8000) == 0);
-
-        // The fragments d2x is given, read from the drive's own sectors.
-        D2xFragmentList list;
-        EXPECT_TRUE(build_usb_fragments(image, list, error));
-        std::vector<std::uint8_t> encoded;
-        EXPECT_TRUE(list.encode(encoded, error));
-        std::uint64_t covered_to = 0, mismatched = 0, compared = 0, gaps_nonzero = 0;
-        auto zeros_to = [&](std::uint64_t end) {  // not stored: zeros in the ISO
-            for (std::uint64_t at = covered_to * 512; at < end; at += a.size()) {
-                const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(a.size(), end - at));
-                iso_read(at, a.data(), n);
-                gaps_nonzero += std::any_of(a.begin(), a.begin() + n, [](std::uint8_t x) { return x != 0; });
-            }
-        };
-        for (const D2xFragment& f : list.entries) {
-            zeros_to(std::uint64_t(f.offset) * 512);
-            for (std::uint64_t done = 0; done < f.count; done += 2048) {
-                const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::uint64_t>(2048, f.count - done));
-                if (!reader(f.sector + done, n, a.data())) { ++mismatched; continue; }
-                iso_read((f.offset + done) * 512, b.data(), std::size_t(n) * 512);
-                mismatched += std::memcmp(a.data(), b.data(), std::size_t(n) * 512) != 0;
-                compared += n;
-            }
-            covered_to = std::uint64_t(f.offset) + f.count;
-        }
-        zeros_to(iso_bytes);
-        EXPECT_EQ(mismatched, std::uint64_t(0));
-        EXPECT_EQ(gaps_nonzero, std::uint64_t(0));
-        EXPECT_TRUE(compared > 0);
-        std::cout << "wbfspart: slot " << disc.slot << " (listed as " << disc.id << ", disc " << header.game_id
-                  << "): " << list.entries.size() << " fragments, " << compared * 512 / (1 << 20)
-                  << " MiB match the ISO\n";
-        std::fclose(iso);
-    }
-    std::fclose(img);
-}
-
 }  // namespace
 
 // Which MBR entry d2x's FAT module is told to mount for an emulated NAND
@@ -667,7 +461,7 @@ void test_d2x_usb_partition() {
     EXPECT_FALSE(d2x_usb_partition(blank.at(0).data(), 2048, index, why));
 }
 
-int main(int argc, char** argv) {
+int main() {
     test_d2x_usb_partition();
     test_every_partition();
     test_layout_matches_libwbfs();
@@ -678,9 +472,6 @@ int main(int argc, char** argv) {
     test_bad_headers();
     test_damaged_slots_are_skipped();
     test_slot_fragments();
-    test_catalog_names();
-    test_real_drive_backup(argc > 1 ? argv[1] : "tests/local");
-    test_real_game_image(argc > 1 ? argv[1] : "tests/local");
     if (g_failures == 0) std::cout << "wbfspart tests passed\n";
     else std::cerr << g_failures << " TEST CHECKS FAILED\n";
     return g_failures == 0 ? 0 : 1;

@@ -3,6 +3,7 @@
 #include "riftwii/vsdbuildcache.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/vsdparts.hpp"
 
 #include <cctype>
@@ -26,32 +27,6 @@ constexpr std::size_t kMaxStamp = kMaxVsdParts * 42;
 constexpr std::size_t kMaxLine =
     std::char_traits<char>::length(kFolder) + kMaxImageName + 1 + kMaxStamp + kVsdBuildCacheMaxBuilds * (1 + kMaxGctPath);
 
-bool has_control_character(std::string_view text) {
-    for (const char c : text) {
-        const unsigned char byte = static_cast<unsigned char>(c);
-        if (byte < 0x20 || byte == 0x7F) return true;
-    }
-    return false;
-}
-
-bool ends_with_no_case(std::string_view text, const char* end) {
-    const std::size_t length = std::strlen(end);
-    if (text.size() < length) return false;
-    for (std::size_t i = 0; i < length; ++i) {
-        const unsigned char a = static_cast<unsigned char>(text[text.size() - length + i]);
-        if (std::tolower(a) != std::tolower(static_cast<unsigned char>(end[i]))) return false;
-    }
-    return true;
-}
-
-bool same_no_case(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-
 // "sd:/riftwii/pm.raw": an image in the SD card's riftwii folder, as
 // ListVsdImages names one.
 bool valid_location(std::string_view location) {
@@ -63,18 +38,9 @@ bool valid_location(std::string_view location) {
            ends_with_no_case(name, ".raw");
 }
 
-// The decimal number `text` is (no leading zeros, as the file never writes
-// them, and no more than 64 bits).
 bool valid_number(std::string_view text) {
-    if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) return false;
     std::uint64_t value = 0;
-    for (const char c : text) {
-        if (c < '0' || c > '9') return false;
-        const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
-        if (value > (UINT64_MAX - digit) / 10) return false;
-        value = value * 10 + digit;
-    }
-    return true;
+    return parse_cache_number(text, UINT64_MAX, value);
 }
 
 // "<size>:<time>" pairs joined by ",", one for each of the image's files.

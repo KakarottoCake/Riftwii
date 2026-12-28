@@ -147,20 +147,6 @@ void test_disc_to_title() {
     EXPECT_EQ(wfs_title_for_disc("S4MJGD", titles), -1);
 }
 
-void test_empty_drive() {
-    Drive d(64, kKey);
-    const Area root{0, 1, 13};
-    d.put_header(root, 3);
-    put_dir(d, root, 3, {});
-    WfsVolume v;
-    std::string error;
-    EXPECT_TRUE(v.open(d.reader(), 0, d.sectors(), kKey, error));
-    std::vector<WfsTitle> titles;
-    std::vector<std::string> notes;
-    EXPECT_FALSE(find_wfs_titles(v, titles, notes, error));
-    EXPECT_TRUE(error.find("/title") != std::string::npos);
-}
-
 void test_disc_and_tmd_kinds() {
     std::vector<PartitionEntry> table(2);
     table[0].type = 0;
@@ -224,6 +210,7 @@ void test_complete_scan() {
     put_dir(empty, root, 3, {});
     EXPECT_TRUE(v.open(empty.reader(), 0, empty.sectors(), kKey, error));
     EXPECT_FALSE(find_wfs_titles(v, titles, notes, error, &complete));
+    EXPECT_TRUE(error.find("/title") != std::string::npos);
     EXPECT_TRUE(complete);
 }
 
@@ -264,7 +251,6 @@ int main() {
     test_key_file();
     test_finds_installed_titles();
     test_disc_to_title();
-    test_empty_drive();
     test_disc_and_tmd_kinds();
     if (g_failures == 0) std::cout << "wfstitle tests passed\n";
     else std::cerr << g_failures << " TEST CHECKS FAILED\n";

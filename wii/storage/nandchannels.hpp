@@ -46,9 +46,41 @@ struct NandChannel {
     // other loader's settings naming another folder: prepare_wad_channel
     // looks it up again first.
     bool emu_nand_recheck = false;
+    // A WAD whose emu_nand is an installed copy's folder, with its save
+    // (merge_wad_channels): no settings change where it goes.
+    bool emu_nand_installed = false;
     std::string wad_banner_cache;  // its decrypted banner on SD, never a key
     Sha1Digest wad_stamp{};
+    // The WAD's size and date as its folder lists them (VolumeEntry), to
+    // tell at the next look whether it changed. Zero when not known.
+    std::uint64_t wad_size = 0;
+    std::uint64_t wad_modified = 0;
     bool non_game = false;
+    // Listed from sd:/riftwii/homelist.txt without its files being read:
+    // `tmd` and `names` are empty (listed_name has the name), and it may be
+    // gone since. open_saved_channel reads it before anything uses them.
+    bool from_saved_list = false;
+};
+
+// How a listing below treats the channels Home has already.
+struct ChannelLook {
+    // The library as Home shows it: a channel found where this has it, with
+    // nothing to say it changed, is taken from here unread. Null: every one
+    // is read.
+    const std::vector<NandChannel>* known = nullptr;
+    // Asked between two channels; true ends the listing, whose result is
+    // then not the whole one.
+    bool (*stop)() = nullptr;
+    // Only this title (0: all), for open_saved_channel.
+    std::uint64_t only = 0;
+    // Set when a place that may hold channels could not be read, as opposed
+    // to not being there: the listing may lack some then.
+    bool* unread = nullptr;
+
+    bool stopped() const { return stop && stop(); }
+    void could_not_read() const {
+        if (unread) *unread = true;
+    }
 };
 
 // The WiiWare and Virtual Console games installed on this Wii, sorted by
@@ -60,7 +92,9 @@ struct NandChannel {
 // What was decided for each channel GameTDB's list does not name is kept
 // in sd:/riftwii/channelchecks.txt and used again while its TMD is the same
 // (riftwii/channelchecks.hpp).
-bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false);
+// False when the Wii's titles could not be read.
+bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false,
+                        const ChannelLook& look = ChannelLook{});
 
 // Look for games again: deletes sd:/riftwii/channelchecks.txt, and the
 // next list_nand_channels judges every unlisted channel afresh even if
@@ -72,7 +106,12 @@ void RejudgeUnlistedChannels();
 // in `out`) is not listed twice. `status` says how many, in a plain
 // sentence. False when the folder holds no channels.
 bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out, std::string& status,
-                       bool include_non_games = false);
+                       bool include_non_games = false, const ChannelLook& look = ChannelLook{});
+
+// Reads a channel of the saved list (NandChannel::from_saved_list) from
+// where it is, in its place. False when it is gone or can't be read, with
+// `error` in a sentence for the player. Any other channel is left as it is.
+bool open_saved_channel(NandChannel& channel, std::string& error);
 
 // Uses the listing's TMD and program-content check; a leftover TMD alone is not playable.
 bool emu_channel_program_present(const std::string& folder, std::uint64_t title_id);
@@ -128,7 +167,8 @@ struct ChannelBootFiles {
 // Reads them for `title_id`, under the running IOS (opening its NAND
 // permission check as the listing does). False with `error` saying why:
 // the system then starts the title as the Wii Menu does.
-// `emu_nand`: the emulated NAND folder the channel is in, empty for the
+// `emu_nand` is the channel's folder, empty for the Wii's own NAND.
+// A nonzero `ios_choice` puts the player's chosen IOS first in the launch order.
 bool read_channel_boot(std::uint64_t title_id, const std::string& emu_nand, ChannelBootFiles& out,
                        std::string& error, int ios_choice = 0);
 

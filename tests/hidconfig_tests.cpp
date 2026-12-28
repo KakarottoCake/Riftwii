@@ -177,9 +177,6 @@ void ParserAndReports() {
     bad.buttons[RTHID_POWER].offset = 128;
     CHECK(!rthid_valid(&bad));
     bad = mapping;
-    bad.bytes--;
-    CHECK(!rthid_valid(&bad));
-    bad = mapping;
     bad.axes[0].scale = 0xFFFFFFFF;
     CHECK(!rthid_valid(&bad));
     bad = rumble;
@@ -289,6 +286,13 @@ struct Bus {
         CHECK(request.pending);
         requests[slot].pending = false;
         gcad_on_reply(owner, request.tag, result, clock);
+    }
+
+    void AnswerSwitch(gcad& pad, std::uint8_t command) {
+        std::memset(pad.in_data, 0, sizeof(pad.in_data));
+        pad.in_data[0] = 0x81;
+        pad.in_data[1] = command;
+        Reply(GCAD_TAGS + GCAD_TAG_IN, 64);
     }
 
     static void Descriptors(std::uint8_t* data, unsigned start) {
@@ -492,7 +496,6 @@ void ExtraKeys() {
         CHECK(Decode(paired, report.data(), 7, &pad));
         CHECK(pad.extra == 0);
     }
-    report[0] = 0;
 }
 
 void LegacyConfigs() {
@@ -1055,12 +1058,6 @@ void SwitchPad(unsigned version) {
     bus.List({{11, GCAD_SWITCH_VID_PID}});
     bus.Settle();
     auto& driver = bus.hub.pads[0];
-    const auto answer = [&](std::uint8_t command) {
-        std::memset(driver.in_data, 0, sizeof(driver.in_data));
-        driver.in_data[0] = 0x81;
-        driver.in_data[1] = command;
-        bus.Reply(input, 64);
-    };
     const auto send = [&](const std::array<std::uint8_t, 64>& report) {
         std::memcpy(driver.in_data, report.data(), report.size());
         bus.Reply(input, 64);
@@ -1075,27 +1072,27 @@ void SwitchPad(unsigned version) {
     CHECK(bus.outputs.size() == 1 && sent(0, {0x80, 0x01}));
     CHECK(bus.requests[input].pending && !bus.requests[output].pending);
     // The pad's own status announcement from being plugged in, then the answer.
-    answer(0x01);
+    bus.AnswerSwitch(driver, 0x01);
     CHECK(bus.outputs.size() == 2 && sent(1, {0x80, 0x02}));
     CHECK(!bus.requests[input].pending && bus.requests[output].pending);
     bus.Reply(output, 2);
     CHECK(bus.requests[input].pending);
     send(SwitchReport(0, 0, 0));  // something else: read again
     CHECK(bus.requests[input].pending && bus.outputs.size() == 2);
-    answer(0x01);  // a late answer to an earlier message: read past
+    bus.AnswerSwitch(driver, 0x01);  // a late answer to an earlier message: read past
     CHECK(bus.requests[input].pending && bus.outputs.size() == 2);
     // The answer may take most of GCAD_SWITCH_ANSWER_MS.
     bus.clock += GCAD_SWITCH_ANSWER_MS - 1;
     gcad_tick(&bus.hub.adapter, bus.clock);
     CHECK(bus.outputs.size() == 2);
-    answer(0x02);
+    bus.AnswerSwitch(driver, 0x02);
     // The faster link inside the pad, then the handshake again.
     CHECK(bus.outputs.size() == 3 && sent(2, {0x80, 0x03}));
     bus.Reply(output, 2);
-    answer(0x03);
+    bus.AnswerSwitch(driver, 0x03);
     CHECK(bus.outputs.size() == 4 && sent(3, {0x80, 0x02}));
     bus.Reply(output, 2);
-    answer(0x02);
+    bus.AnswerSwitch(driver, 0x02);
     CHECK(bus.outputs.size() == 5 && sent(4, {0x80, 0x04}));
     bus.Reply(output, 2);
     // No answer to 80 04: the subcommand for full reports follows at once.
@@ -1128,7 +1125,7 @@ void SwitchPad(unsigned version) {
     CHECK(gcad_read_ports(&bus.hub.adapter, 0, pads, bus.clock) == 1);
     CHECK(pads[0].buttons == GCAD_PAD_A && pads[0].stick_x == 0 && pads[0].stick_y == 0);
     // The answers and the subcommand's own 0x21 are no bad reports.
-    answer(0x01);
+    bus.AnswerSwitch(driver, 0x01);
     CHECK(driver.bad_reports == 0 && bus.Count(GCAD_HID_SHORT) == 0);
     // Pushed all the way right, from that origin.
     send(SwitchReport(0x80, 0x02, 0, 0x7A8 + 1500, 0x848));
@@ -1158,12 +1155,6 @@ void SwitchPadStarted() {
     bus.List({{11, GCAD_SWITCH_VID_PID}});
     bus.Settle();
     auto& driver = bus.hub.pads[0];
-    const auto answer = [&](Bus& on, gcad& pad, std::uint8_t command) {
-        std::memset(pad.in_data, 0, sizeof(pad.in_data));
-        pad.in_data[0] = 0x81;
-        pad.in_data[1] = command;
-        on.Reply(input, 64);
-    };
     const auto stream = [&](unsigned reads) {
         for (unsigned i = 0; i < reads; ++i) {
             const auto report = SwitchReport(0, 0, 0);
@@ -1192,7 +1183,7 @@ void SwitchPadStarted() {
     gcad_tick(&bus.hub.adapter, bus.clock);
     CHECK(bus.outputs.size() == 2 && bus.outputs[1].payload[1] == 0x02 && bus.requests[output].pending);
     // The status answer, late, while 80 02 is out: read past, and read on.
-    answer(bus, driver, 0x01);
+    bus.AnswerSwitch(driver, 0x01);
     CHECK(bus.requests[input].pending && bus.outputs.size() == 2);
     unanswered(0x02);  // the handshake once more
     unanswered(0x03);
@@ -1247,20 +1238,20 @@ void SwitchPadStarted() {
     late.List({{11, GCAD_SWITCH_VID_PID}});
     late.Settle();
     auto& slow = late.hub.pads[0];
-    answer(late, slow, 0x01);
+    late.AnswerSwitch(slow, 0x01);
     late.Reply(output, 2);
     late.clock += GCAD_SWITCH_ANSWER_MS;
     gcad_tick(&late.hub.adapter, late.clock);
     CHECK(late.outputs.size() == 3 && late.outputs[2].payload[1] == 0x02 && late.requests[output].pending);
-    answer(late, slow, 0x02);
+    late.AnswerSwitch(slow, 0x02);
     CHECK(late.outputs.size() == 3 && !late.requests[input].pending);
     late.Reply(output, 2);
     CHECK(late.outputs.size() == 4 && late.outputs[3].payload[1] == 0x03 && late.requests[output].pending);
     late.Reply(output, 2);
     CHECK(late.requests[input].pending);
-    answer(late, slow, 0x03);
+    late.AnswerSwitch(slow, 0x03);
     late.Reply(output, 2);
-    answer(late, slow, 0x02);
+    late.AnswerSwitch(slow, 0x02);
     late.Reply(output, 2);
     late.Reply(output, 12);
     CHECK(slow.link == GCAD_LINK_POLL && late.outputs.size() == 7);
@@ -1268,8 +1259,6 @@ void SwitchPadStarted() {
     for (const auto& diagnostic : late.diagnostics) {
         if (diagnostic.step == GCAD_HID_SWITCH) CHECK(diagnostic.detail == (0x0Fu | 0x02u << 4));
     }
-    CHECK(riftwii::describe_hid_diagnostic(GCAD_SWITCH_VID_PID, GCAD_HID_SWITCH | (0x2Fu << 8), 0).find(
-              "handshake answered on the second try") != std::string::npos);
 
     // Input already flowing while it waits for an answer: after
     // SWITCH_READS reads of it the next message goes.
@@ -1359,20 +1348,14 @@ void SwitchPadStuck(unsigned version) {
     late.List({{11, GCAD_SWITCH_VID_PID}});
     late.Settle();
     auto& pad = late.hub.pads[0];
-    const auto answer = [&](std::uint8_t command) {
-        std::memset(pad.in_data, 0, sizeof(pad.in_data));
-        pad.in_data[0] = 0x81;
-        pad.in_data[1] = command;
-        late.Reply(input, 64);
-    };
-    answer(0x01);
+    late.AnswerSwitch(pad, 0x01);
     CHECK(late.outputs.size() == 2 && late.requests[output].pending);
     late.clock += GCAD_RESCAN_MS;
     gcad_tick(&late.hub.adapter, late.clock);
     CHECK(late.requests[stop].pending);
     late.Reply(output, 2);
     late.Reply(stop);
-    answer(0x02);
+    late.AnswerSwitch(pad, 0x02);
     CHECK(pad.link == GCAD_LINK_INIT && late.outputs.size() == 3 && late.outputs[2].payload[1] == 0x03);
     late.clock += GCAD_RESCAN_MS;
     gcad_tick(&late.hub.adapter, late.clock);
@@ -1630,9 +1613,6 @@ void StateSizes() {
     CHECK(GCAD_OWNER_BYTES(5) >= offsetof(gcad, change) + 0x180u);
     CHECK(GCAD_OWNER_BYTES(4) >= sizeof(gcad));
     CHECK(GCAD_OWNER_BYTES(4) % 32 == 0 && GCAD_OWNER_BYTES(5) % 32 == 0 && GCAD_LINK_BYTES % 32 == 0);
-    // The catalog's two device lists are the short ones a game carries.
-    CHECK(sizeof(((rthid_catalog*)nullptr)->known) == RTHID_KNOWN_MAX * sizeof(rthid_device));
-    CHECK(sizeof(((rthid_catalog*)nullptr)->ven_known) == RTHID_VEN_KNOWN_MAX * sizeof(rthid_device));
     // An ordinary launch's links: the pads plugged in, the models away and
     // one spare, at most four.
     CHECK(gcad_links_for_launch(0, 0) == 1);

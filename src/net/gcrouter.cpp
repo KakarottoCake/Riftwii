@@ -97,46 +97,8 @@ unsigned half(const std::uint8_t* data) {
 
 }  // namespace
 
-std::string address(std::uint32_t ip) {
-    return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 255) + "." +
-           std::to_string((ip >> 8) & 255) + "." + std::to_string(ip & 255);
-}
-
-bool parse_ipv4(View text, std::uint32_t& ip) {
-    std::uint32_t value = 0;
-    for (unsigned index = 0; index < 4; ++index) {
-        const auto dot = text.find('.');
-        unsigned part = 0;
-        if ((index == 3) != (dot == View::npos) || !number(text.substr(0, dot), 255, part)) return false;
-        value = value * 256 + part;
-        if (index != 3) text.remove_prefix(dot + 1);
-    }
-    ip = value;
-    return true;
-}
-
-AddressClass classify_address(std::uint32_t ip) {
-    if (ip == 0) return AddressClass::Zero;
-    const std::uint32_t a = ip >> 24;
-    const std::uint32_t b = (ip >> 16) & 0xFFu;
-    if (a == 10u || (a == 172u && b >= 16u && b <= 31u) || (a == 192u && b == 168u)) {
-        return AddressClass::Private;
-    }
-    if (a == 100u && b >= 64u && b <= 127u) {
-        return AddressClass::CarrierShared;
-    }
-    if (a == 0u || a == 127u || (a == 169u && b == 254u) || a >= 224u) {
-        return AddressClass::OtherReserved;
-    }
-    return AddressClass::Public;
-}
-
 bool is_behind_another_router(AddressClass cls) {
     return cls == AddressClass::Private || cls == AddressClass::CarrierShared;
-}
-
-std::string masked_address(std::uint32_t ip) {
-    return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 255) + ".x.x";
 }
 
 bool location(View reply, std::uint32_t gateway, Endpoint& endpoint) {
@@ -157,19 +119,6 @@ bool location(View reply, std::uint32_t gateway, Endpoint& endpoint) {
         if (!equals_ignore_case(header.substr(0, colon), "location")) continue;
         const View value = trim_spaces(header.substr(colon + 1));
         return url(value, gateway, endpoint, true);
-    }
-    return false;
-}
-
-bool pick_ssdp_reply(const SsdpReply* replies, std::size_t count, std::uint32_t gateway, Endpoint& endpoint) {
-    if (!replies) return false;
-    for (std::size_t i = 0; i < count; ++i) {
-        if (replies[i].sender != gateway) continue;
-        Endpoint candidate;
-        if (location(replies[i].data, gateway, candidate)) {
-            endpoint = candidate;
-            return true;
-        }
     }
     return false;
 }
@@ -196,13 +145,6 @@ bool external_ip(View xml, std::uint32_t& ip) {
     if (xml.size() > 32768) return false;
     const auto text = field(xml, "<NewExternalIPAddress>", "</NewExternalIPAddress>");
     return parse_ipv4(text, ip);
-}
-
-bool external(View xml, std::string& ip) {
-    std::uint32_t value = 0;
-    if (!external_ip(xml, value) || !value) return false;
-    ip = address(value);
-    return true;
 }
 
 std::string request(const Endpoint& endpoint, Action action, std::uint32_t local, std::uint16_t port,
@@ -333,20 +275,9 @@ unsigned granted_seconds(const std::uint8_t* data, unsigned size, std::uint16_t 
     return (static_cast<unsigned>(half(data + 12)) << 16) | static_cast<unsigned>(half(data + 14));
 }
 
-bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port) {
-    return port && granted(data, size, port) == port;
-}
-
 bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip) {
     if (size != 12 || half(data) != 128 || half(data + 2)) return false;
     ip = (half(data + 8) << 16) | half(data + 10);
-    return true;
-}
-
-bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
-    std::uint32_t value = 0;
-    if (!public_ipv4(data, size, value) || !value) return false;
-    ip = address(value);
     return true;
 }
 

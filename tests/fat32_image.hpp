@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A FAT32 image built in memory for the tests: boot sector, FATs, and
 // helpers to author directory entries (short, long-named) and chains.
-// Shared by the host resolver's tests (fat32_tests) and the runtime
-// engine's (rtfat_tests).
 #pragma once
 
 #include <algorithm>
@@ -148,6 +146,5 @@ struct Image {
         };
     }
 };
-
 
 }  // namespace fatimg

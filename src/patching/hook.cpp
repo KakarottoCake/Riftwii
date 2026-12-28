@@ -7,7 +7,6 @@
 #include <cstring>
 
 #include "riftwii/checkedalloc.hpp"
-#include "riftwii/fst.hpp"
 #include "riftwii/byteorder.hpp"
 #include "rt_hook.h"
 #include "rtable.h"
@@ -26,13 +25,13 @@ constexpr std::uint32_t kMem2ArenaFloor = 0x90800000;  // never stage below 8 Mi
 constexpr std::uint32_t kMem2End = 0x94000000;
 constexpr std::uint32_t kReserveGranule = 32;  // every MEM2 byte counts: the game's heaps live in this arena
 
+}  // namespace
+
 std::string hex32(std::uint32_t v) {
     char buf[11];
     std::snprintf(buf, sizeof(buf), "0x%08x", static_cast<unsigned>(v));
     return buf;
 }
-
-}  // namespace
 
 bool apply_resident_relocs(std::uint8_t* blob, std::size_t blob_bytes, const std::uint8_t* relocs,
                            std::size_t reloc_bytes, std::uint32_t base, std::string& error) {
@@ -63,13 +62,9 @@ bool apply_resident_relocs(std::uint8_t* blob, std::size_t blob_bytes, const std
         if (type == kAddr16Hi) value = address >> 16;
         if (type == kAddr16Ha) value = ((address + 0x8000u) >> 16) & 0xFFFFu;
         if (type == kAddr32) {
-            p[0] = static_cast<std::uint8_t>(value >> 24);
-            p[1] = static_cast<std::uint8_t>(value >> 16);
-            p[2] = static_cast<std::uint8_t>(value >> 8);
-            p[3] = static_cast<std::uint8_t>(value);
+            put_be32(p, value);
         } else {
-            p[0] = static_cast<std::uint8_t>(value >> 8);
-            p[1] = static_cast<std::uint8_t>(value);
+            put_be16(p, static_cast<std::uint16_t>(value));
         }
     }
     error.clear();
@@ -80,7 +75,7 @@ bool apply_resident_relocs(std::uint8_t* blob, std::size_t blob_bytes, const std
 // replay slot is four words and a four-word continuation, on 16 bytes.
 static bool restart_offsets_fit(const ResidentBlob& b) {
     for (std::uint32_t offset : {b.os_restart_offset, b.os_restart_replay_offset}) {
-        if (!slot_fits(offset, 4, b.size) || (offset & 3) != 0 || offset < sizeof(rt_blob_header)) return false;
+        if (!slot_fits(offset, 4, b.size) || offset < sizeof(rt_blob_header)) return false;
     }
     return slot_fits(b.os_restart_replay_offset, 32, b.size) && (b.os_restart_replay_offset & 15) == 0;
 }
@@ -121,7 +116,6 @@ bool parse_resident_blob(const std::uint8_t* bytes, std::size_t length, Resident
     if (!slot_fits(b.context_offset, kResidentContextBytes, b.size) || (b.context_offset & 31) != 0 ||
         !slot_fits(b.complete_di_offset, 4, b.size) || !slot_fits(b.complete_fs_offset, 4, b.size) ||
         !slot_fits(b.open_undo_offsets[0], 4, b.size) || !slot_fits(b.open_undo_offsets[1], 4, b.size) ||
-        (b.open_undo_offsets[0] & 3) != 0 || (b.open_undo_offsets[1] & 3) != 0 ||
         b.open_undo_offsets[0] < sizeof(rt_blob_header) || b.open_undo_offsets[1] < sizeof(rt_blob_header) ||
         !restart_offsets_fit(b)) {
         error = "resident blob offsets are inconsistent";
@@ -148,9 +142,6 @@ bool parse_resident_blob(const std::uint8_t* bytes, std::size_t length, Resident
         error = "resident blob context magic mismatch";
         return false;
     }
-    b.hook_ioctl_async_offset = b.hook_offsets[RT_IPC_ASYNC_IOCTL];
-    b.replay_ioctl_async_offset = b.replay_offsets[RT_IPC_ASYNC_IOCTL];
-    b.continue_ioctl_async_offset = b.continue_offsets[RT_IPC_ASYNC_IOCTL];
     out = b;
     error.clear();
     return true;
@@ -310,13 +301,8 @@ bool plan_resident_placement(std::uint32_t arena1_hi, std::uint32_t mem1_floor, 
 
 namespace {
 
-// Whether any run or ready-made entry reads sectors of this kind.
+// Whether any entry reads sectors of this kind.
 bool NeedsKind(const PayloadPieces& p, std::uint32_t kind) {
-    for (const SdReplacement& r : p.sd) {
-        for (const PlacedRun& run : r.runs) {
-            if (run.kind == kind) return true;
-        }
-    }
     for (const rt_entry& e : p.entries) {
         if (e.kind == kind) return true;
     }
@@ -329,11 +315,9 @@ bool PayloadPieces::needs_sd() const { return NeedsKind(*this, RT_KIND_SD); }
 
 bool PayloadPieces::needs_usb() const { return NeedsKind(*this, RT_KIND_USB); }
 
-bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address, std::uint64_t tag,
-                   std::uint32_t sdio_fd, std::vector<std::uint8_t>& payload, std::string& error) {
+bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address,
+                   std::vector<std::uint8_t>& payload, std::string& error) {
     const std::vector<MemReplacement>& mem = pieces_in.mem;
-    const std::vector<SdReplacement>& sd = pieces_in.sd;
-    const std::vector<DiscReplacement>& disc = pieces_in.disc;
     if (pieces_in.empty()) {
         error = "no replacements to lay out";
         return false;
@@ -353,11 +337,6 @@ bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address
             return false;
         }
         Piece p;
-        const std::uint64_t replacement_bytes = r.bytes.size();
-        if (replacement_bytes > 0xFFFFFFFFull) {
-            error = "a replacement is 4 GiB or longer";
-            return false;
-        }
         p.entry.vstart = r.virtual_offset;
         p.entry.length = static_cast<std::uint32_t>(r.bytes.size());
         p.entry.source = 0;
@@ -376,57 +355,6 @@ bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address
             }
             data_bytes += aligned_bytes;
         }
-        if (!try_push_back(pieces, p)) {
-            error = "no memory for the replacement entries";
-            return false;
-        }
-    }
-    for (const SdReplacement& r : sd) {
-        std::uint64_t at = r.virtual_offset;
-        if (r.runs.empty()) {
-            error = "an SD replacement has no runs";
-            return false;
-        }
-        for (const PlacedRun& run : r.runs) {
-            if ((run.kind != RT_KIND_SD && run.kind != RT_KIND_USB) || run.length == 0 || run.length > 0xFFFFFFFFull ||
-                run.skip >= RT_SECTOR_BYTES) {
-                error = "an SD replacement run is malformed";
-                return false;
-            }
-            Piece p;
-            p.entry.vstart = at;
-            p.entry.length = static_cast<std::uint32_t>(run.length);
-            p.entry.source = run.source;
-            p.entry.skip = static_cast<std::uint16_t>(run.skip);
-            p.entry.kind = run.kind;
-            p.entry.reserved = 0;
-            if (!try_push_back(pieces, p)) {
-                error = "no memory for the replacement entries";
-                return false;
-            }
-            if (at > UINT64_MAX - run.length) {
-                error = "an SD replacement wraps the virtual partition";
-                return false;
-            }
-            at += run.length;
-        }
-    }
-    for (const DiscReplacement& r : disc) {
-        if (r.length == 0) {
-            error = "a disc replacement is empty";
-            return false;
-        }
-        if (r.length > 0xFFFFFFFFull) {
-            error = "a disc replacement is 4 GiB or longer";
-            return false;
-        }
-        Piece p;
-        p.entry.vstart = r.virtual_offset;
-        p.entry.length = static_cast<std::uint32_t>(r.length);
-        p.entry.source = r.disc_offset;
-        p.entry.skip = 0;
-        p.entry.kind = RT_KIND_DISC;
-        p.entry.reserved = 0;
         if (!try_push_back(pieces, p)) {
             error = "no memory for the replacement entries";
             return false;
@@ -451,10 +379,6 @@ bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address
     }
     std::sort(pieces.begin(), pieces.end(),
               [](const Piece& a, const Piece& b) { return a.entry.vstart < b.entry.vstart; });
-    if (pieces.size() > UINT32_MAX) {
-        error = "too many replacement entries";
-        return false;
-    }
     std::vector<rt_entry> entries;
     if (!try_resize(entries, pieces.size())) {
         error = "no memory for the replacement entries";
@@ -465,8 +389,6 @@ bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address
     header.magic = RT_MAGIC;
     header.version = RT_VERSION;
     header.entry_count = static_cast<std::uint32_t>(entries.size());
-    header.sdio_fd = sdio_fd;
-    header.tag = tag;
     header.entry_bytes = rt_entry_format(entries.data(), header.entry_count);
     const std::size_t wide_bytes = rt_table_bytes(header.entry_count, RT_ENTRY_WIDE);
     if (wide_bytes == 0 || wide_bytes > 0x40000000u || data_bytes > 0x40000000u - wide_bytes) {
@@ -516,79 +438,10 @@ bool build_payload(const PayloadPieces& pieces_in, std::uint32_t payload_address
 }
 
 bool build_mem_payload(const std::vector<MemReplacement>& replacements, std::uint32_t payload_address,
-                       std::uint64_t tag, std::vector<std::uint8_t>& payload, std::string& error) {
+                       std::vector<std::uint8_t>& payload, std::string& error) {
     PayloadPieces pieces;
     pieces.mem = replacements;
-    return build_payload(pieces, payload_address, tag, 0xFFFFFFFFu, payload, error);
-}
-
-std::uint64_t VirtualFile::size() const {
-    if (!bytes.empty()) return bytes.size();
-    std::uint64_t total = 0;
-    for (const PlacedRun& run : sd_runs) total += run.length;
-    return total;
-}
-
-bool plan_virtual_window(Fst& fst, const std::vector<VirtualFile>& files, std::vector<MemReplacement>& mem,
-                         std::vector<SdReplacement>& sd, std::vector<DiscReplacement>& disc,
-                         std::uint64_t& window_cursor, std::string& error) {
-    constexpr std::uint64_t kWindowEnd = 0x400000000ull;  // word 0x100000000: past the 32-bit word space
-    std::uint64_t next = window_cursor;
-    if (next < kVirtualWindowStart || (next & 31) != 0) {
-        error = "virtual window cursor is not in the window";
-        return false;
-    }
-    for (const VirtualFile& f : files) {
-        const std::uint32_t index = fst.find(f.disc_path, false);
-        if (index == Fst::npos) {
-            error = "no such disc file '" + f.disc_path + "'";
-            return false;
-        }
-        if (fst.entries()[index].is_directory) {
-            error = "'" + f.disc_path + "' is a directory";
-            return false;
-        }
-        const FstEntry original_entry = fst.entries()[index];
-        const std::uint64_t size = f.original ? original_entry.size : f.size();
-        const std::uint64_t padded = (size + 31) & ~std::uint64_t(31);
-        if (padded > 0xFFFFFFFFull) {  // the FST size field is 32 bits
-            error = "'" + f.disc_path + "' is too large for an FST entry";
-            return false;
-        }
-        if (padded == 0) {
-            // A 0-byte file (resized to nothing, or an empty file on the
-            // card): its entry says so, and no read ever reaches it.
-            if (!fst.set_file_extent(index, next, 0, error)) return false;
-            continue;
-        }
-        if (next + padded > kWindowEnd) {
-            error = "virtual window is full";
-            return false;
-        }
-        if (!fst.set_file_extent(index, next, static_cast<std::uint32_t>(size), error)) return false;
-        if (f.original) {
-            DiscReplacement r;
-            r.virtual_offset = next;
-            r.disc_offset = original_entry.offset;
-            r.length = size;
-            disc.push_back(r);
-        } else if (!f.bytes.empty()) {
-            MemReplacement r;
-            r.virtual_offset = next;
-            r.bytes = f.bytes;
-            r.bytes.resize(static_cast<std::size_t>(padded), 0);
-            mem.push_back(std::move(r));
-        } else {
-            SdReplacement r;
-            r.virtual_offset = next;
-            r.runs = f.sd_runs;
-            sd.push_back(std::move(r));
-        }
-        next += padded;
-    }
-    window_cursor = next;
-    error.clear();
-    return true;
+    return build_payload(pieces, payload_address, payload, error);
 }
 
 }  // namespace riftwii

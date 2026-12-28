@@ -136,10 +136,6 @@ std::uint32_t close_open_streams() {
 
 using riftwii::plugin::escape;
 using riftwii::plugin::host;
-namespace riftwii::plugin {
-bool note_allocated(void* block);
-void note_freed(void* block);
-}  // namespace riftwii::plugin
 using riftwii::plugin::note_allocated;
 using riftwii::plugin::note_freed;
 

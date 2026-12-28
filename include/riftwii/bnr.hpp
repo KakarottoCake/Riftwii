@@ -24,6 +24,8 @@
 // layout), arc/anim/*.brlan (its animations) and arc/timg/*.tpl (textures).
 namespace riftwii {
 
+struct FstEntry;
+
 // Data after an "LZ77" magic: a little-endian word (type 0x10 in its low
 // byte, the unpacked size above), then flag bytes, most significant bit
 // first: 0 a literal byte, 1 a two-byte reference (length - 3 in the top
@@ -31,6 +33,11 @@ namespace riftwii {
 // when the unpacked size is over `max_out`.
 bool lz77_decompress(const std::uint8_t* data, std::size_t size, std::vector<std::uint8_t>& out, std::string& error,
                      std::size_t max_out = 16u << 20);
+
+// Unpacks `want` bytes of that kind of data from its first flag byte, at
+// `at`. Type 0x11 (compressed channel programs) has longer references too.
+bool unpack_nand_lz77(const std::uint8_t* data, std::size_t size, std::size_t at, std::uint8_t type, std::size_t want,
+                      std::vector<std::uint8_t>& out, std::string& error);
 
 // A U8 archive, read in place: `data` must outlive it. Paths are absolute
 // ("/arc/blyt/icon.brlyt"); the "." directory banners put at the top is
@@ -84,6 +91,11 @@ bool parse_banner_names(const std::uint8_t* data, std::size_t size, std::array<s
 // the icons).
 bool parse_opening_bnr(const std::uint8_t* data, std::size_t size, OpeningBanner& out, std::string& error,
                        bool want_banner = true);
+
+// The file table's entry of `path` (any case) on a disc or in a partition,
+// its table at `fst_offset`; a Wii's table gives offsets in words.
+bool find_disc_file(const ByteSource& disc, const std::string& path, std::uint64_t fst_offset, std::uint64_t fst_size,
+                    bool offsets_are_words, FstEntry& out, std::string& error);
 
 // A file from a Wii partition's decrypted data, found through its FST.
 bool read_partition_file(const ByteSource& data, const std::string& path, std::vector<std::uint8_t>& out,

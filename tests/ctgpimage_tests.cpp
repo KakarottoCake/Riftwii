@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Linking and hooks of CTGP-R's code image (riftwii/ctgpimage.hpp), on made-up data.
+#include "riftwii/byteorder.hpp"
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -19,17 +20,16 @@ static void rec(CtgpBytes& v, unsigned skip, unsigned type, unsigned section, st
     v.push_back(addend >> 24); v.push_back(addend >> 16); v.push_back(addend >> 8); v.push_back(addend);
 }
 static std::uint32_t get(const CtgpBytes& b, std::size_t at) {
-    return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
+    return riftwii::be32(&b[at]);
 }
 static void set(CtgpBytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = v >> 24; b[at + 1] = v >> 16; b[at + 2] = v >> 8; b[at + 3] = v;
+    riftwii::put_be32(&b[at], v);
 }
 
 static void test_link() {
     CtgpBytes boot(0x40, 0), boat(0x40, 0);
     set(boat, 0x10, 0x48000001);   // bl
     set(boat, 0x14, 0x40820000);   // bne
-    set(boot, 0x20, 0);
     CtgpBytes beat;
     rec(beat, 0, 0xCA, 1, 0);       // patch BOAT
     rec(beat, 0x10, 10, 1, 0x100);  // bl to BOAT+0x100 from BOAT+0x10: +0xF0
@@ -96,7 +96,6 @@ static void test_image() {
     std::string error;
     EXPECT_TRUE(ctgp_build_image(boot, boat, beat, rows, CtgpRegion::P, img, error));
     EXPECT_EQ(img.hooks.size(), (std::size_t)37);
-    EXPECT_EQ(img.optional_hooks.size(), (std::size_t)2);
     // hook 0: a plain branch from row 0 (PAL column) to the first destination
     EXPECT_EQ(img.hooks[0].site, rows.row(0, CtgpRegion::P));
     EXPECT_EQ(img.hooks[0].dest, kCtgpBoatBase + 0x100);
@@ -135,19 +134,18 @@ static void test_row_table() {
     set(f, 8, 0x80001234);
     CtgpRowTable t;
     std::string error;
-    EXPECT_TRUE(ctgp_parse_row_table(f.data(), f.size(), t, error));
-    EXPECT_EQ(t.rows(), kCtgpRowCount);
-    EXPECT_EQ(t.row(0, CtgpRegion::E), 0x80001234u);
-    EXPECT_TRUE(t.low.empty());
-    // with the 54 extra words
+    EXPECT_TRUE(!ctgp_parse_row_table(f.data(), f.size(), t, error));
     CtgpBytes g = f;
     g.resize(g.size() + 54 * 4, 0);
     set(g, g.size() - 4, 0x80004444);
     EXPECT_TRUE(ctgp_parse_row_table(g.data(), g.size(), t, error));
+    EXPECT_EQ(t.rows(), kCtgpRowCount);
+    EXPECT_EQ(t.row(0, CtgpRegion::E), 0x80001234u);
     EXPECT_EQ(t.low.size(), (std::size_t)54);
     EXPECT_EQ(t.low[53], 0x80004444u);
     g.pop_back();
     EXPECT_TRUE(!ctgp_parse_row_table(g.data(), g.size(), t, error));
+    f.resize(f.size() + 54 * 4);
     f[0] = 'X';
     EXPECT_TRUE(!ctgp_parse_row_table(f.data(), f.size(), t, error));
     f[0] = 'C';

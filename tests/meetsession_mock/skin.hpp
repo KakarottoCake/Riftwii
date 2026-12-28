@@ -11,7 +11,7 @@ using u8 = std::uint8_t;
 
 namespace skin {
 
-enum class Mem2Part { NotNamed, MeetingRoom };
+enum class Mem2Part { NotNamed, MeetingRoom, Downloads };
 
 u8* Mem2Alloc(std::size_t bytes, Mem2Part part = Mem2Part::NotNamed);
 bool Mem2Release(u8* block, std::size_t bytes);

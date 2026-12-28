@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cstring>
 
+#include "riftwii/http.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -18,21 +20,6 @@ bool http_url(const std::string& url) {
 void replace_all(std::string& s, const std::string& from, const std::string& to) {
     for (std::size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
         s.replace(at, from.size(), to);
-}
-
-std::string percent_encode(const std::string& s) {
-    static const char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (unsigned char c : s) {
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-            out += static_cast<char>(c);
-        } else {
-            out += '%';
-            out += kHex[c >> 4];
-            out += kHex[c & 15];
-        }
-    }
-    return out;
 }
 
 }  // namespace
@@ -63,7 +50,7 @@ std::string riitag_url(const RiiTagEntry& entry, const std::string& game_id) {
         if (!std::isalnum(c)) return "";
     std::string url = entry.url;
     replace_all(url, "{ID6}", game_id);
-    replace_all(url, "{KEY}", percent_encode(entry.key));
+    replace_all(url, "{KEY}", url_encode(entry.key));
     return url;
 }
 

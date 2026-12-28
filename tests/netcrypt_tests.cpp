@@ -16,6 +16,7 @@
 #include "riftwii/netlobby.hpp"
 #include "rtwnet.h"
 #include "session.hpp"
+#include "wiinet/wnet_hook.h"
 
 extern "C" {
 void net_stream(const uint8_t*, const uint8_t*, uint32_t, uint8_t*, uint32_t);
@@ -283,8 +284,6 @@ static void set_up(lobby::Session* consoles) {
     // As on a Wii, time passes within a frame: a stamp taken in pump() is
     // later than the time pump() was given.
     services.milliseconds = []() -> uint32_t { return clock_ms += 2; };
-    services.background_running = []() -> uint32_t { return 0; };
-    services.background_cancel = [] {};
     services.remove_path = [](const char*) -> int32_t { return 0; };
     services.background_start = [](void (*job)(void*), void* arg) -> int32_t {
         job(arg);
@@ -341,7 +340,7 @@ static void set_up(lobby::Session* consoles) {
 }
 
 static void run(lobby::Session* consoles, unsigned milliseconds) {
-    for (const uint32_t end = clock_ms + milliseconds; clock_ms < end; clock_ms += 16) {
+    for (const uint32_t start = clock_ms; clock_ms - start < milliseconds; clock_ms += 16) {
         for (int index = 0; index < 2; ++index) {
             if (!consoles[index].error) consoles[index].pump(clock_ms);
         }
@@ -600,6 +599,29 @@ static void server_away() {
         assert(consoles[0].code_text(is_code) == "KART-42QX" && is_code && created == 1);
     }
 }
+
+// The milliseconds follow the Wii's clock and start over every 49.7 days. In
+// the upper half of their range (January 6 to 31, 2027, say) a host sent its
+// room to nobody, and every guest left after five seconds.
+static void room_on_any_date() {
+    using namespace riftwii::lobby;
+    // The last one starts over during the test.
+    for (const uint32_t start : {1000u, 0x7ffff000u, 0x80000000u, 0xb45a4a00u, 0xffff0000u, 0xffffe000u}) {
+        Session consoles[2];
+        set_up(consoles);
+        clock_ms = start;
+        // The timer open() sets is left at 0 here, which has to work too, except
+        // in the last minute: there 0 really is only moments ahead.
+        if (start == 0xffffe000u) consoles[0].last_send = start - 1000;
+        homes[0].sent_to.push_back(homes[1].outside);  // the host's port is forwarded
+        consoles[1].connect(homes[0].outside, clock_ms);
+        run(consoles, 12000);
+        for (const Session& console : consoles) {
+            assert(!console.error && console.page == Page::Room);
+            assert(console.room.roster.count == 2);
+        }
+    }
+}
 }  // namespace internet
 
 static Bytes hex(const char* text) {
@@ -834,6 +856,82 @@ static void packets() {
     }
 }
 
+// A tester's Wii U on a phone hotspot got another outside port after 19 minutes
+// of play. The other console ignored everything from it and went on sending to
+// the old one, so both gave up 15 seconds later. A host with three guests: the
+// second one's packets start to come from elsewhere.
+template <typename Open, typename Address>
+static void moved_console(uint32_t magic, net_link* const (&links)[3], const Open& open, const Address& address) {
+    constexpr uint32_t kHome = 0x0A000002u, kPhone = 0x0A000003u, kStranger = 0x0A000063u;
+    constexpr unsigned kNobody = 3;
+    net_link guests[3]{};
+    for (unsigned index = 0; index < 3; ++index) {
+        links[index]->direction = NET_GAME;
+        guests[index].direction = NET_GAME + 1;
+        links[index]->key[0] = guests[index].key[0] = index + 1;
+    }
+    const auto packet = [&](unsigned guest) {
+        Bytes wire(48 + NET_GAME_OVERHEAD, uint8_t(guest));
+        for (unsigned index = 0; index < 4; ++index) wire[index] = magic >> (24 - 8 * index);
+        assert(net_seal(&guests[guest], wire.data(), 48, wire.size()) == wire.size());
+        return wire;
+    };
+    const auto at = [&](unsigned guest, uint32_t ip, uint32_t port) {
+        return address(guest) == std::pair<uint32_t, uint32_t>(ip, port);
+    };
+    // Guests 0 and 1 share one outside address, as behind one router.
+    assert(open(kHome, 5001, packet(0)) == 0 && open(kHome, 5002, packet(1)) == 1 && open(kPhone, 5003, packet(2)) == 2);
+    const auto old = packet(1);
+    assert(open(kHome, 5002, old) == 1 && at(1, kHome, 5002));
+    // Another port, then another address too: only guest 1's link follows.
+    assert(open(kHome, 6002, packet(1)) == 1 && at(1, kHome, 6002));
+    assert(open(kPhone, 7002, packet(1)) == 1 && at(1, kPhone, 7002));
+    // IOS can leave the port out: the link keeps the one it has.
+    assert(open(kPhone, 0, packet(1)) == 1 && at(1, kPhone, 7002));
+    // A stranger can't move a link: not with a packet of its own, a damaged
+    // one, or one it sends again; nor does an old one pull a link back.
+    auto damaged = packet(1);
+    damaged[20] ^= 1;
+    assert(open(kStranger, 9000, Bytes(64, 7)) == kNobody && open(kStranger, 9000, damaged) == kNobody);
+    assert(open(kStranger, 9000, old) == kNobody && open(kHome, 5002, old) == kNobody);
+    assert(at(0, kHome, 5001) && at(1, kPhone, 7002) && at(2, kPhone, 5003));
+    assert(open(kPhone, 7002, packet(1)) == 1 && open(kHome, 5001, packet(0)) == 0);
+}
+
+static void moved_consoles() {
+    wnet_endpoint endpoints[3]{};
+    wnet_stats stats{};
+    net_link* const wii[3] = {&endpoints[0].link, &endpoints[1].link, &endpoints[2].link};
+    const uint32_t start[3][2] = {{0x0A000002u, 5001}, {0x0A000002u, 5002}, {0x0A000003u, 5003}};
+    for (unsigned index = 0; index < 3; ++index) {
+        endpoints[index].ip = start[index][0];
+        endpoints[index].port = uint16_t(start[index][1]);
+    }
+    moved_console(WNET_MAGIC_INPUT, wii, [&](uint32_t ip, uint32_t port, Bytes wire) {
+        uint32_t size = wire.size();
+        const unsigned link = wnet_open_packet(endpoints, 3, ip, uint16_t(port), wire.data(), &size, &stats);
+        assert(size == (link < 3 ? 48 : wire.size()));
+        return link;
+    }, [&](unsigned index) { return std::pair<uint32_t, uint32_t>(endpoints[index].ip, endpoints[index].port); });
+    // For the report: two moves, four packets nobody's key opened and one
+    // lost (the damaged one).
+    assert(stats.moves == 2 && stats.other_words[2] == 4 && stats.skipped_packets == 1);
+
+    const auto play = std::make_unique<gc_netplay>();
+    play->links = 3;
+    net_link* const cube[3] = {&play->peers[0].protection, &play->peers[1].protection, &play->peers[2].protection};
+    for (unsigned index = 0; index < 3; ++index) {
+        play->peers[index].ip = start[index][0];
+        play->peers[index].port = start[index][1];
+    }
+    moved_console(GC_NET_MAGIC, cube, [&](uint32_t ip, uint32_t port, Bytes wire) {
+        uint32_t size = wire.size();
+        const unsigned link = gc_net_open(play.get(), ip, port, wire.data(), &size);
+        assert(size == (link < 3 ? 48 : wire.size()));
+        return link;
+    }, [&](unsigned index) { return std::pair<uint32_t, uint32_t>(play->peers[index].ip, play->peers[index].port); });
+}
+
 int main() {
     vectors();
     agreement();
@@ -850,7 +948,9 @@ int main() {
     internet::look_up_again();
     internet::no_way_through();
     internet::server_away();
+    internet::room_on_any_date();
     packets();
+    moved_consoles();
     traffic(false);
     traffic(true);
 }

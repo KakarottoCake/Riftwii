@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <algorithm>
+#include "riftwii/byteorder.hpp"
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -29,11 +29,7 @@ int failures = 0;
     } while (0)
 
 void put(std::vector<std::uint8_t>& trace, std::size_t record, unsigned index, std::uint32_t v) {
-    std::uint8_t* p = trace.data() + record * 512 + 4 * index;
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
+    riftwii::put_be32(trace.data() + record * 512 + 4 * index, v);
 }
 
 void record(std::vector<std::uint8_t>& trace, std::size_t at, std::uint32_t seq, std::uint32_t where) {
@@ -117,6 +113,19 @@ void test_crash_only_capture() {
     EXPECT_TRUE(riftwii::describe_gc_crash(trace, "GM4E01", text));
     EXPECT_TRUE(text.find("DSI") != std::string::npos);
     EXPECT_TRUE(text.find("SRR0 0x80001234") != std::string::npos);
+    put(trace, 0, GC_TR_BEAT_PC, GC_COUNTER_LINE + 28);
+    EXPECT_TRUE(riftwii::describe_gc_crash(trace, "", text));
+    EXPECT_TRUE(text.find("Before the game started") == std::string::npos);
+    put(trace, 0, GC_TR_COUNTER_TAG, GC_COUNTER_TAG);
+    put(trace, 0, GC_TR_COUNTER_START, 0x60000000);
+    EXPECT_TRUE(riftwii::describe_gc_crash(trace, "", text));
+    EXPECT_TRUE(text.find("0x800031bc held 0x60000000") != std::string::npos);
+    EXPECT_TRUE(text.find("guard was off") != std::string::npos);
+    put(trace, 0, GC_TR_COUNTER_GUARD, 0x80003100);
+    put(trace, 0, GC_TR_GUARD_HITS, 1);
+    put(trace, 0, GC_TR_GUARD_FIRST_OFFSET, 0xA0);
+    EXPECT_TRUE(riftwii::describe_gc_crash(trace, "", text));
+    EXPECT_TRUE(text.find("first change was 0x00000000 at 0x800031a0") != std::string::npos);
 }
 
 void test_crash() {
@@ -287,11 +296,6 @@ void test_pack() {
 
 // Pieces drawn as a bar in their first column, so the composed dump shows
 // where each one landed.
-struct Bars {
-    gc_crash_strip strip;
-    std::vector<std::uint8_t> card = std::vector<std::uint8_t>(GC_CRASH_CARD_BYTES, 0);
-};
-
 unsigned advance_of(unsigned piece) { return 5 + piece % 3; }
 
 void make_strip(gc_crash_strip& strip) {

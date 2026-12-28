@@ -222,6 +222,9 @@ struct PadHook {
     // Classic Controller stand-in for USB pads only (rtgcwii.usb_only); the
     // adapter's and the Wii's own GameCube controllers stay as they are.
     bool standin_usb_only = false;
+    // RiftPlay (Wii netplay): the stand-in feeds this console's shared Wii
+    // Remotes and the game hears of it from netplay alone (rtgcwii.shared).
+    bool standin_shared = false;
     // find_pad_functions got as far as taking the adapter's handle (its
     // refusals before that are about the game, not the adapter).
     bool handle_tried = false;
@@ -329,12 +332,6 @@ AdapterSeen look_for_gc_adapter(std::string& how);
 // Closes the handle look_for_gc_adapter opened (without v5's Shutdown),
 // when no game takes it.
 void close_adapter_session();
-// Diagnostics for a problem report (the GameCube adapter on a Wii U):
-// opens /dev/usb/hid and /dev/usb/ven in several open modes and asks
-// each for its v5 version, with the answer's buffer in MEM2 and in MEM1,
-// then closes them (no Shutdown). One line: the IOS, the time since its
-// reload, and each try's open and GetVersion results.
-std::string usb_open_matrix();
 // One look at libogc's USB device list (starting libogc's USB if need
 // be): the adapter's v5 device id when it has one, and every VID:PID.
 AdapterSeen ogc_adapter(std::int32_t& dev_id, std::string& devices);
@@ -405,6 +402,9 @@ std::string pads_plugin_refusal();
 // the adapter off): the plugin shut down now, before the resident runtime
 // and the extras are placed, rather than when the launch is over.
 void release_pads_plugin();
+// A hook find_pad_functions found that the launch then goes without: its USB
+// handles are closed.
+void drop_pad_hook(PadHook& hook);
 
 // The pads plugin loaded before a launch lets go of the card (an IOS
 // reload unmounts it; d2x's NAND emulation takes it for a channel), so

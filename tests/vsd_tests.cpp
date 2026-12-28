@@ -5,7 +5,7 @@
 // them), the registers and where the image's blocks lie. The CID and CSD
 // come from the loader (vsd_card_registers); they are checked against the
 // builder the blob used to carry (tests/vsd_legacy.c), word for word.
-#include "rtvsd.h"
+#include "vsdcard.hpp"
 #include "riftwii/vsdbuild.hpp"
 extern "C" {
 #include "vsd_hook.h"
@@ -34,25 +34,6 @@ static int g_failures = 0;
 #define EXPECT_EQ(a, b) do { if ((a) != (b)) { std::cerr << "FAILED: " #a " == " #b " (" << std::hex << (a) << " != " << (b) << std::dec << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 
 namespace {
-
-// The card with its extent table behind it, as the blob's state lays it out.
-struct CardDeleter {
-    void operator()(rtvsd_card* card) const { std::free(card); }
-};
-using CardPtr = std::unique_ptr<rtvsd_card, CardDeleter>;
-
-CardPtr make_card_sized(std::uint32_t sectors, std::size_t capacity) {
-    const std::size_t bytes = sizeof(rtvsd_card) + rtvsd_extent_bytes(capacity);
-    rtvsd_card* card = static_cast<rtvsd_card*>(std::calloc(1, bytes));
-    card->sectors = sectors;
-    return CardPtr(card);
-}
-
-CardPtr make_card(std::uint32_t sectors, std::initializer_list<rtvsd_extent> extents) {
-    CardPtr card = make_card_sized(sectors, extents.size());
-    for (const rtvsd_extent& e : extents) rtvsd_extents(card.get())[card->extent_count++] = e;
-    return card;
-}
 
 // The CSD the loader puts in the card for its size (after rtvsd_reset).
 void card_csd(const rtvsd_card* card, std::uint32_t csd[4]) {
@@ -143,12 +124,7 @@ bool in_blob(const std::vector<std::uint8_t>& b, std::uint32_t at, std::uint32_t
 
 std::int32_t simm(std::uint32_t word) { return static_cast<std::int16_t>(word & 0xFFFFu); }
 
-void check_blob_entries(const char* path) {
-    std::FILE* f = std::fopen(path, "rb");
-    if (f == nullptr) {
-        std::cout << "vsd: no blob at " << path << " (the Wii build makes it); entry check skipped" << std::endl;
-        return;
-    }
+void check_blob_entries(const char* path, std::FILE* f) {
     std::vector<std::uint8_t> blob;
     std::uint8_t chunk[4096];
     std::size_t got;
@@ -225,24 +201,29 @@ void check_blob_entries(const char* path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 1) check_blob_entries(argv[1]);
+    if (argc > 1) {
+        std::FILE* blob = std::fopen(argv[1], "rb");
+        if (!blob) {
+            std::perror(argv[1]);
+            return 77;  // CTest reports a skip; the Wii job runs this directly.
+        }
+        check_blob_entries(argv[1], blob);
+        return g_failures == 0 ? 0 : 1;
+    }
     // The loader's registers are the blob's old ones, word for word: every
     // size around the edges (the 8 MiB the loader accepts, each CSD 1.0
     // multiplier step, 1 GiB where the blocks grow, 2 GiB where SDHC
     // starts, the largest image) and a spread of others.
     {
-        std::uint32_t checked = 0;
         for (std::uint32_t edge : {0x4000u, 0x8000u, 0x10000u, 0x20000u, 0x40000u, 0x80000u, 0x100000u, 0x200000u,
                                    0x300000u, 0x400000u, 0x400400u, 0x800000u, 0x1000000u, 0x3B72400u, 0x80000000u,
                                    0xFFFFFC00u, 0xFFFFFFFFu}) {
             for (std::uint32_t delta : {0u, 1u, 2u, 511u, 512u, 1023u, 1024u, 4095u, 4096u}) {
                 if (edge >= delta) {
                     expect_registers_as_before(edge - delta);
-                    ++checked;
                 }
                 if (edge <= 0xFFFFFFFFu - delta) {
                     expect_registers_as_before(edge + delta);
-                    ++checked;
                 }
             }
         }
@@ -250,9 +231,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 20000; ++i) {
             seed = seed * 1664525u + 1013904223u;  // a fixed sequence of sizes, the same on every run
             expect_registers_as_before(0x4000u + (seed >> (i % 8)));
-            ++checked;
         }
-        EXPECT_TRUE(checked > 20000u);
     }
     // A paged card: the list file's bytes, its index, and lookups that need
     // a held page.
@@ -266,12 +245,10 @@ int main(int argc, char** argv) {
         const std::vector<std::uint8_t> list = riftwii::vsd_piece_list(extents);
         EXPECT_EQ(list.size(), std::size_t(3 * 512));  // 42 + 42 + 16 pieces
         // Piece 43 (page 1, slot 1), big-endian.
-        const std::uint8_t* p = list.data() + 512 + 12;
-        EXPECT_EQ((std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 | std::uint32_t(p[2]) << 8 | p[3]),
-                  extents[43].file_sector);
-        EXPECT_EQ((std::uint32_t(p[4]) << 24 | std::uint32_t(p[5]) << 16 | std::uint32_t(p[6]) << 8 | p[7]),
-                  extents[43].device_sector);
-        EXPECT_EQ(p[11], static_cast<std::uint8_t>(extents[43].count));
+        constexpr std::uint32_t piece = 512 + 12;
+        EXPECT_EQ(be32(list, piece), extents[43].file_sector);
+        EXPECT_EQ(be32(list, piece + 4), extents[43].device_sector);
+        EXPECT_EQ(list[piece + 11], static_cast<std::uint8_t>(extents[43].count));
         EXPECT_EQ(list[2 * 512 + 16 * 12], 0u);  // past the last piece: zeros
 
         std::vector<rtvsd_page> index;
@@ -454,9 +431,7 @@ int main(int argc, char** argv) {
         card_csd(eight.get(), csd);
         EXPECT_EQ(((csd[1] & 0x3Fu) << 16) | (csd[2] >> 16), 16383u);
     }
-    // CRC7 of a known register: the CID example of the SD specification's
-    // CRC7 section works on bytes; check the CRC over our CID recomputed
-    // bit by bit here.
+    // Recompute the CRC7 of the card's CID bit by bit.
     {
         std::uint32_t cid[4], csd[4];
         vsd_card_registers(0x800000, true, cid, csd);
@@ -568,9 +543,6 @@ int main(int argc, char** argv) {
         EXPECT_TRUE(a.result < 0);
         EXPECT_TRUE(a.reply[0] & RTVSD_R1_OUT_OF_RANGE);
         a = send(card.get(), RTVSD_CMD_READ_MULTIPLE, 0, 4, 1024);
-        EXPECT_TRUE(a.result < 0);
-        card->read_only = 1;
-        a = send(card.get(), RTVSD_CMD_WRITE_SINGLE, 0, 1, 512);
         EXPECT_TRUE(a.result < 0);
         a = send(card.get(), RTVSD_CMD_EVENT_UNREGISTER, 0);
         EXPECT_EQ(a.kind, RTVSD_EVENT_RELEASE);

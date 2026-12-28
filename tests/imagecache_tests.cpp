@@ -135,8 +135,6 @@ static void LookupTellsSwappedFilesApart() {
     const CachedImage& gc = entries[1];
     const CachedImage* gc_hit = riftwii::find_cached_image(entries, gc.path, gc.size, gc.modified);
     CHECK(gc_hit != nullptr && gc_hit->gamecube && gc_hit->id == "GALE01" && gc_hit->disc_number == 1);
-    CHECK(riftwii::find_cached_image(entries, gc.path, gc.size, gc.modified + 1) == nullptr);
-    CHECK(riftwii::find_cached_image(entries, gc.path, gc.size + 1, gc.modified) == nullptr);
 }
 
 static void ScanDropsChangedFilesOnly() {
@@ -149,6 +147,9 @@ static void ScanDropsChangedFilesOnly() {
         CHECK(riftwii::serialize_image_cache(entries) == before);
         const auto size = resized ? game.size + 1 : game.size;
         const auto modified = resized ? game.modified : game.modified + 1;
+        const auto* cached = riftwii::find_cached_image(entries, game.path, size, modified);
+        if (cached) std::cerr << "Cache ignored a change in " << (resized ? "size" : "modification time") << '\n';
+        CHECK(cached == nullptr);
         CHECK(riftwii::scan_cached_image(entries, game.path, size, modified) == nullptr);
         CHECK(entries.size() == 1 && !entries.front().gamecube);
         CHECK(riftwii::find_cached_image(entries, game.path, game.size, game.modified) == nullptr);

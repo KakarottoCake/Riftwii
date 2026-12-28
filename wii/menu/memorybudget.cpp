@@ -81,11 +81,8 @@ constexpr std::uint32_t kTypicalRvzBuffers = 127904 + 135872 + RT_RVZ_DCTX_BYTES
 constexpr std::uint32_t kTypicalRvzExtents = 16;
 
 bool is_rvz(const FrontendState& state) {
-    if (state.use_usb && state.usb_index < state.usb_catalog.games.size())
-        return state.usb_catalog.games[state.usb_index].format == UsbImageFormat::Rvz;
-    if (state.use_sd && state.sd_index < state.sd_catalog.games.size())
-        return state.sd_catalog.games[state.sd_index].format == UsbImageFormat::Rvz;
-    return false;
+    const auto* game = SelectedImage(state);
+    return game && game->format == UsbImageFormat::Rvz;
 }
 
 }  // namespace
@@ -129,11 +126,10 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     // count is only known at the launch (vsdhook.cpp walks the card's cluster
     // chain then). The menu has no cached count, and a scan here would read
     // the card on the menu thread, so this counts one piece: a scattered image
-    // (up to 192 KB of table) loses more than shown. The card passed through
-    // is always the SD slot's (VSD_BACKEND_SLOT0), so its bounce buffer is the
-    // SD card's size; a code build's image (SD or USB) is not counted here.
+    // (up to 192 KB of table) loses more than shown. A code
+    // build's image (SD or USB) is not counted here.
     if (runtime && !protected_game && !whole_mem1)
-        b.add(tr("SD card for the game"), blob_bytes<vsd_header>(riftwii_vsd_bin), align(vsd_state_bytes(false, 1, vsd_bounce_bytes_for(VSD_BACKEND_SLOT0))));
+        b.add(tr("SD card for the game"), blob_bytes<vsd_header>(riftwii_vsd_bin), align(vsd_state_bytes(false, 1, VSD_BOUNCE_BYTES)));
     GcAdapterView view;
     const bool plugged = GcAdapterMenuLastView(view) && view.open && view.link != GCAD_LINK_NONE;
     // A USB pad as the launch sees one (HidPadsConnected: plugged in with a
@@ -175,17 +171,24 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     place_input.runs_no_mem2_code = game_runs_no_mem2_code(id);
     const PadPlace pad_place = choose_pad_place(place_input);
     const bool mem2_top_extras = !code_build && clears_mem1_top && !game_runs_no_mem2_code(id);
-    if (!protected_game && !whole_mem1) {
+    if (!protected_game && (!whole_mem1 || mem2_top_extras)) {
+        // Resident Evil 4, 007 Quantum of Solace and Ghostbusters with its MEM2
+        // set-ups rewritten clear MEM1's top. Their extras run entirely from
+        // MEM2's top, reached through veneers in low memory.
+        const auto add_extra = [&](const char* label, std::uint32_t code, std::uint32_t data) {
+            if (mem2_top_extras) b.add(label, 0, code + data);
+            else b.add(label, code, data);
+        };
         // The stand-in's hook takes the crash recorder's place where its
         // code is in MEM1 (boot.cpp; it stays only for an image whose BCA
         // read it answers, which the menu can't tell, so it isn't counted
         // then either; JackW6809 on #651). With the code in MEM2 it's back.
         // The game page's Crash logs Off leaves it out the same way.
         const bool crash_logs = state.model.game.crash_logs != "off";
-        if (crash_logs && (!standin || pad_place != PadPlace::Mem1 || keeps_mem2_bottom))
-            b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
+        if (crash_logs && (mem2_top_extras || !standin || pad_place != PadPlace::Mem1 || keeps_mem2_bottom))
+            add_extra(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
-            b.add(tr("screenshots"), shot_bytes(), align(sizeof(rt_shot_state)));
+            add_extra(tr("screenshots"), shot_bytes(), align(sizeof(rt_shot_state)));
         // In MEM2 the code goes with its state, only its jumps at the MEM1
         // arena's top (wii/hooks/padhook.cpp); on the MEM1 fallback the code
         // is below that top, as before. The figure assumes MEM2 wherever
@@ -196,27 +199,10 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         // read the game's code (CodeRabbit on #670).
         const std::uint32_t code = pad_build_bytes(gc_controllers);
         const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
-        if ((adapter || standin) && pad_place == PadPlace::Mem2)
+        if ((adapter || standin) && !mem2_top_extras && pad_place == PadPlace::Mem2)
             b.add(tr("GameCube adapter"), kPadVeneerRoom, code + state);
         else if (adapter || standin)
-            b.add(tr("GameCube adapter"), code, state);
-    } else if (!protected_game && mem2_top_extras) {
-        // A game that clears MEM1's top and runs code from MEM2 (Resident
-        // Evil 4, 007 Quantum of Solace, and Ghostbusters with its MEM2
-        // set-ups rewritten): every extra's code and state go to
-        // the top of the MEM2 arena, reached through veneers in low memory.
-        const bool crash_logs = state.model.game.crash_logs != "off";
-        if (crash_logs)
-            b.add(tr("crash recorder"), 0,
-                  blob_bytes<rt_fault_header>(riftwii_fault_bin) + align(sizeof(rt_fault_state)));
-        if (settings.screenshots != "off")
-            b.add(tr("screenshots"), 0,
-                  shot_bytes() + align(sizeof(rt_shot_state)));
-        if (adapter || standin) {
-            const std::uint32_t code = pad_build_bytes(gc_controllers);
-            const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
-            b.add(tr("GameCube adapter"), 0, code + state);
-        }
+            add_extra(tr("GameCube adapter"), code, state);
     } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {
         // A code build keeps all of MEM1: the adapter's code and state go
         // to MEM2's top through low-memory veneers (wii/hooks/padhook.cpp).

@@ -35,6 +35,8 @@ std::vector<std::string> cover_regions(const std::string& game_id, const std::st
 // like a channel's ("PZLE01" is a disc, not a TurboGrafx-16 game). Any
 // other game: its six-character ID alone.
 std::vector<std::string> gametdb_art_ids(const std::string& game_id);
+// A picture in one of GameTDB's folders ("coverfull", "cover3D", "disc", ...).
+std::string gametdb_url(const char* folder, const std::string& region, const std::string& game_id);
 // `second`: GameTDB's second cover set (coverB), which some games have (#384).
 std::string cover_url(const std::string& region, const std::string& game_id, bool second = false);
 
@@ -154,8 +156,6 @@ constexpr std::size_t kBoxHeaderSize = 8;
 constexpr std::size_t kBoxPixelBytes = static_cast<std::size_t>(kBoxWidth) * kBoxHeight * 2;
 constexpr std::size_t kBoxFileSize = kBoxHeaderSize + kBoxPixelBytes;
 
-std::string coverfull_url(const std::string& region, const std::string& game_id);
-
 // GameTDB's 3D cover: a picture of the game's case standing turned a
 // little, on a see-through ground (176x248 as GameTDB serves it), for the
 // Home view of those pictures. Stored as "RW3D", the width and the height
@@ -165,7 +165,6 @@ constexpr int kCover3dWidth = 176;
 constexpr int kCover3dHeight = 248;
 constexpr std::size_t kCover3dHeaderSize = 8;
 constexpr std::size_t kCover3dPixelBytes = static_cast<std::size_t>(kCover3dWidth) * kCover3dHeight * 2;
-std::string cover3d_url(const std::string& region, const std::string& game_id);
 // The stored picture for an RGBA image of any size: scaled to fit
 // kCover3dWidth x kCover3dHeight keeping its shape, standing on the
 // bottom edge, centred across, the rest see-through. Empty when the size
@@ -177,7 +176,7 @@ bool cover3d_header_valid(const std::uint8_t* header);
 // see-through ground (160x160 as GameTDB serves it), shown under the box
 // on a game's page. Kept on the SD card as GameTDB's PNG, at its own size;
 // only the page's copy in memory is a texture.
-std::string disc_art_url(const std::string& region, const std::string& game_id);
+//
 // The largest side a disc picture may have (GameTDB's are 160): a bigger
 // one is not taken.
 constexpr int kDiscArtMaxSide = 512;
@@ -207,6 +206,9 @@ constexpr int kBackdropWidth = 32;
 constexpr int kBackdropHeight = 44;
 constexpr std::size_t kBackdropBytes = static_cast<std::size_t>(kBackdropWidth) * kBackdropHeight * 2;
 void make_backdrop(const std::uint8_t* tiles, int w, int h, int x0, int x1, std::uint8_t* out, bool rgba8 = false);
+
+// One RGB5A3 texel of a cover as RGBA.
+void from_rgb5a3(std::uint16_t v, std::uint8_t* p);
 
 // A game page's box: columns [x0, x1) of a w x h RGB5A3 texture (4x4
 // tiles) copied as (x1 - x0) x h tiles into `out`, its four corners

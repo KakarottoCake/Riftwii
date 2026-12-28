@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include "riftwii/riifs.hpp"
 #include "riftwii/riifs_sync.hpp"
 
@@ -30,10 +31,6 @@ void put32(std::vector<std::uint8_t>& out, std::uint32_t v) {
 void put64(std::vector<std::uint8_t>& out, std::uint64_t v) {
     put32(out, static_cast<std::uint32_t>(v >> 32));
     put32(out, static_cast<std::uint32_t>(v));
-}
-
-std::uint32_t get32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
 }
 
 // A RiiFS server in memory, answering the way the published servers do:
@@ -85,15 +82,15 @@ private:
     void pump() {
         for (;;) {
             if (in_.size() < 8) return;
-            const std::uint32_t action = get32(in_.data());
+            const std::uint32_t action = riftwii::be32(in_.data());
             if (action == 1) {
                 if (in_.size() < 12) return;
-                const std::uint32_t option = get32(in_.data() + 4), length = get32(in_.data() + 8);
+                const std::uint32_t option = riftwii::be32(in_.data() + 4), length = riftwii::be32(in_.data() + 8);
                 if (in_.size() < 12 + length) return;
                 options_[option].assign(in_.begin() + 12, in_.begin() + 12 + length);
                 in_.erase(in_.begin(), in_.begin() + 12 + length);
             } else {
-                const std::uint32_t command = get32(in_.data() + 4);
+                const std::uint32_t command = riftwii::be32(in_.data() + 4);
                 in_.erase(in_.begin(), in_.begin() + 8);
                 commands.push_back(command);
                 run(command);
@@ -106,7 +103,7 @@ private:
     }
     std::uint32_t word(std::uint32_t option) {
         const auto& v = options_[option];
-        return v.size() >= 4 ? get32(v.data()) : 0xFFFFFFFFu;
+        return v.size() >= 4 ? riftwii::be32(v.data()) : 0xFFFFFFFFu;
     }
     void result(std::int32_t v) {
         std::vector<std::uint8_t> b;
@@ -314,6 +311,11 @@ public:
         if (!keep) files.erase(open_);
         return true;
     }
+    void put(const std::string& path, const std::string& text = "") {
+        EXPECT_TRUE(begin_file(path));
+        EXPECT_TRUE(write(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+        EXPECT_TRUE(end_file(true));
+    }
     bool remove(const std::string& path) override {
         if (!remove_fails.empty() && fold(path) == fold(remove_fails)) return false;
         const std::string p = fold(path);
@@ -373,20 +375,22 @@ static void TestClient() {
     EXPECT_FALSE(client.list("/nothing", list, missing, error));
     EXPECT_TRUE(missing);
 
-    // A read in pieces: 7 + 7 + 6, then the probe past the end.
+    // Exercise two full reads and a short tail.
+    const std::string payload(2 * 0x10000 + 6, 'x');
+    server.files["/riivolution/Mod/a.arc"] = bytes(payload);
     std::string got;
     auto sink = [&](const std::uint8_t* d, std::size_t n) {
         got.append(reinterpret_cast<const char*>(d), n);
         return true;
     };
-    EXPECT_TRUE(client.fetch("/riivolution/Mod/a.arc", 20, sink, error, 7));
-    EXPECT_EQ(got, "0123456789abcdefghij");
+    EXPECT_TRUE(client.fetch("/riivolution/Mod/a.arc", payload.size(), sink, error));
+    EXPECT_EQ(got, payload);
     EXPECT_EQ(server.reads, 3u);
     // A file that changed since its stat fails the copy either way.
     got.clear();
-    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", 19, sink, error, 7));
+    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", payload.size() - 1, sink, error));
     got.clear();
-    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", 21, sink, error, 7));
+    EXPECT_FALSE(client.fetch("/riivolution/Mod/a.arc", payload.size() + 1, sink, error));
     // The stream stays in step after those: the next request works.
     EXPECT_TRUE(client.stat("/riivolution/mod.xml", st, missing, error));
     EXPECT_EQ(st.size, 10u);
@@ -413,6 +417,16 @@ static void TestClient() {
     EXPECT_EQ(riftwii::riifs::join_path("/a/", "c"), "/a/c");
 }
 
+static std::vector<riftwii::riifs::SyncItem> one_folder(const std::string& path,
+                                                       const std::string& suffix = "", bool recursive = true) {
+    riftwii::riifs::SyncItem item;
+    item.path = path;
+    item.folder = true;
+    item.suffix = suffix;
+    item.recursive = recursive;
+    return {item};
+}
+
 static void TestMissingSaveParent() {
     const std::string root = "sd:/riftwii/riifs/pc_1137";
     const std::string save = root + "/Pack/Data/Save/data.bin";
@@ -424,16 +438,10 @@ static void TestMissingSaveParent() {
         Client client(server);
         FakeCard card;
         card.make_dirs(root + "/Pack/Data/Save");
-        card.begin_file(save);
-        const auto saved = bytes("player save");
-        card.write(saved.data(), saved.size());
-        card.end_file(true);
-        card.begin_file(stale);
-        card.end_file(true);
+        card.put(save, "player save");
+        card.put(stale);
 
-        std::vector<riftwii::riifs::SyncItem> items(1);
-        items[0].path = list_parent ? "/Pack" : "/Pack/Data";
-        items[0].folder = true;
+        auto items = one_folder(list_parent ? "/Pack" : "/Pack/Data");
         riftwii::riifs::SyncOptions options;
         options.keep.push_back("/PACK/DATA/SAVE");  // FAT names ignore case.
         riftwii::riifs::SyncStats stats;
@@ -513,43 +521,34 @@ static void TestSync() {
     EXPECT_FALSE(card.has(root + "/riivolution/Pack/single.bin"));
 
     // A save folder the card lacks comes from the PC once...
-    std::vector<riftwii::riifs::SyncItem> save(1);
-    save[0].path = "/riivolution/Pack/SaveGame";
-    save[0].folder = true;
+    auto save = one_folder("/riivolution/Pack/SaveGame");
     stats = {};
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, save, options, stats, error));
     EXPECT_EQ(card.text(root + "/riivolution/Pack/SaveGame/data.bin"), "server save");
     // ...and one the PC lacks is just created (the game starts a save).
-    std::vector<riftwii::riifs::SyncItem> none(1);
-    none[0].path = "/riivolution/Pack/NoSave";
-    none[0].folder = true;
+    auto none = one_folder("/riivolution/Pack/NoSave");
     riftwii::riifs::SyncOptions keep_none = options;
     keep_none.keep.push_back("/riivolution/Pack/NoSave");
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, none, keep_none, stats, error));
     EXPECT_TRUE(card.dirs.count(FakeCard::fold(root + "/riivolution/Pack/NoSave")) != 0);
     // After that the card's save is never touched, even inside a mirrored folder.
     server.files["/riivolution/Pack/SaveGame/data.bin"] = bytes("newer server save");
+    const auto writes_before = card.writes;
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, save, options, stats, error));
-    card.make_dirs(root + "/riivolution/Pack/SaveGame");
-    card.begin_file(root + "/riivolution/Pack/SaveGame/data.bin");
-    card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10);
-    card.end_file(true);
-    std::vector<riftwii::riifs::SyncItem> whole(1);
-    whole[0].path = "/riivolution/Pack";
-    whole[0].folder = true;
+    EXPECT_EQ(card.writes, writes_before);
+    const std::string save_path = root + "/riivolution/Pack/SaveGame/data.bin";
+    EXPECT_EQ(card.text(save_path), "server save");
+    card.put(save_path, "card save!");
+    EXPECT_EQ(card.text(save_path), "card save!");
+    auto whole = one_folder("/riivolution/Pack");
     stats = {};
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, whole, options, stats, error));
-    EXPECT_EQ(card.text(root + "/riivolution/Pack/SaveGame/data.bin"), "card save!");
+    EXPECT_EQ(card.text(save_path), "card save!");
 
     // XML only, top level: the pack list.
-    std::vector<riftwii::riifs::SyncItem> xmls(1);
-    xmls[0].path = "/riivolution";
-    xmls[0].folder = true;
-    xmls[0].recursive = false;
-    xmls[0].suffix = ".XML";
-    card.make_dirs(root + "/riivolution");
-    card.begin_file(root + "/riivolution/Old.xml");
-    card.end_file(true);
+    auto xmls = one_folder("/riivolution", ".XML", false);
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution"));
+    card.put(root + "/riivolution/Old.xml");
     stats = {};
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, xmls, options, stats, error));
     EXPECT_TRUE(card.has(root + "/riivolution/Pack.xml"));
@@ -560,19 +559,11 @@ static void TestSync() {
     // A filtered folder the server does not have loses only what it was
     // named for (CodeRabbit on GitHub, 16 Dec): a pack's gestures folder
     // missing on the PC leaves another pack's save inside it alone.
-    card.make_dirs(root + "/riivolution/pad/gestures/save");
-    card.begin_file(root + "/riivolution/pad/gestures/old.txt");
-    card.end_file(true);
-    card.begin_file(root + "/riivolution/pad/gestures/save/data.bin");
-    card.write(reinterpret_cast<const std::uint8_t*>("card save!"), 10);
-    card.end_file(true);
-    card.begin_file(root + "/riivolution/pad/gestures/notes.bin");
-    card.end_file(true);
-    std::vector<riftwii::riifs::SyncItem> gestures(1);
-    gestures[0].path = "/riivolution/pad/gestures";
-    gestures[0].folder = true;
-    gestures[0].recursive = false;
-    gestures[0].suffix = ".txt";
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/pad/gestures/save"));
+    card.put(root + "/riivolution/pad/gestures/old.txt");
+    card.put(root + "/riivolution/pad/gestures/save/data.bin", "card save!");
+    card.put(root + "/riivolution/pad/gestures/notes.bin");
+    auto gestures = one_folder("/riivolution/pad/gestures", ".txt", false);
     stats = {};
     EXPECT_TRUE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
     EXPECT_EQ(stats.missing, 1u);
@@ -581,9 +572,8 @@ static void TestSync() {
     EXPECT_TRUE(card.has(root + "/riivolution/pad/gestures/notes.bin"));
     // A file the PC doesn't have leaves a folder by that name on the card
     // alone (CodeRabbit on GitHub, 17 Dec).
-    card.make_dirs(root + "/riivolution/pad/layout.txt/save");
-    card.begin_file(root + "/riivolution/pad/layout.txt/save/data.bin");
-    card.end_file(true);
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/pad/layout.txt/save"));
+    card.put(root + "/riivolution/pad/layout.txt/save/data.bin");
     std::vector<riftwii::riifs::SyncItem> layout(1);
     layout[0].path = "/riivolution/pad/layout.txt";
     stats = {};
@@ -594,18 +584,14 @@ static void TestSync() {
     // and so does it failing to list a whole folder the PC no longer has.
     card.list_fails = root + "/riivolution/pad/gestures";
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, gestures, options, stats, error));
-    std::vector<riftwii::riifs::SyncItem> whole_gone(1);
-    whole_gone[0].path = "/riivolution/pad/gestures";
-    whole_gone[0].folder = true;
+    auto whole_gone = one_folder("/riivolution/pad/gestures");
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, whole_gone, options, stats, error));
     card.list_fails.clear();
     // With subfolders too, a stale subfolder under the filter loses only its
     // matching files, and a kept save's folder nothing (CodeRabbit CLI).
-    card.begin_file(root + "/riivolution/pad/gestures/save/old.txt");
-    card.end_file(true);
-    card.make_dirs(root + "/riivolution/pad/gestures/kept");
-    card.begin_file(root + "/riivolution/pad/gestures/kept/slot.txt");
-    card.end_file(true);
+    card.put(root + "/riivolution/pad/gestures/save/old.txt");
+    EXPECT_TRUE(card.make_dirs(root + "/riivolution/pad/gestures/kept"));
+    card.put(root + "/riivolution/pad/gestures/kept/slot.txt");
     gestures[0].recursive = true;
     riftwii::riifs::SyncOptions keep_slot = options;
     keep_slot.keep.push_back("/riivolution/pad/gestures/kept");
@@ -632,15 +618,6 @@ static void TestSync() {
     server.broken = true;
     options.progress = nullptr;
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, options, stats, error));
-}
-
-// A server on the network must not reach outside the cache folder, nor
-// crash the Wii with folders that never end.
-// A set folder's name with its file name's letters folded, so two spellings
-// of one path compare equal (the code part is already case-blind).
-static std::string folded_set(std::string s) {
-    for (char& c : s) c = (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
-    return s;
 }
 
 // A network pack's controls: the layout and the gestures it names, into a
@@ -686,8 +663,7 @@ static void TestControls() {
     };
     // A gesture the layout no longer names goes when the set is replaced.
     card.make_dirs(set_of("/pad/layout.txt") + "/gestures");
-    card.begin_file(set_of("/pad/layout.txt") + "/gestures/old.txt");
-    card.end_file(true);
+    card.put(set_of("/pad/layout.txt") + "/gestures/old.txt");
     ControlsResult result;
     EXPECT_TRUE(riftwii::riifs::copy_controls(client, card, root, request, result, error));
     EXPECT_FALSE(result.layout_missing);
@@ -784,7 +760,7 @@ static void TestControls() {
     EXPECT_EQ(a_set.find('/', 1), std::string::npos);
     EXPECT_EQ(b_set.find('/', 1), std::string::npos);
     EXPECT_TRUE(a_set != b_set);
-    EXPECT_EQ(folded_set(a_set), folded_set(c_set));
+    EXPECT_EQ(FakeCard::fold(a_set), FakeCard::fold(c_set));
     EXPECT_FALSE(riftwii::riifs::controls_set_folder("/../x.txt", a_set));
     // A path out of the PC's shared folder is refused.
     request.layout = "/../x.txt";
@@ -818,13 +794,8 @@ static void TestListingStatFailure() {
     const std::string path = root + "/Pack/A.arc";
     FakeCard card;
     card.make_dirs(root + "/Pack");
-    card.begin_file(path);
-    const auto original = bytes("cached file");
-    card.write(original.data(), original.size());
-    card.end_file(true);
-    std::vector<riftwii::riifs::SyncItem> items(1);
-    items[0].path = "/Pack";
-    items[0].folder = true;
+    card.put(path, "cached file");
+    auto items = one_folder("/Pack");
     riftwii::riifs::SyncStats stats;
     EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, {}, stats, error));
     EXPECT_EQ(card.writes, 1u);  // only the fixture, never a replacement
@@ -833,6 +804,8 @@ static void TestListingStatFailure() {
     EXPECT_TRUE(error.find("stat") != std::string::npos);
 }
 
+// A server on the network must not reach outside the cache folder, nor
+// crash the Wii with folders that never end.
 static void TestHostileServer() {
     using riftwii::riifs::SyncItem;
     const std::string root = "sd:/riftwii/riifs/pc_1137";
@@ -842,9 +815,7 @@ static void TestHostileServer() {
         }
         return false;
     };
-    std::vector<SyncItem> stage(1);
-    stage[0].path = "/riivolution/Pack/Stage";
-    stage[0].folder = true;
+    auto stage = one_folder("/riivolution/Pack/Stage");
     for (const std::string& bad : std::vector<std::string>{"../../../apps/riftwii/boot.dol", "a/b.arc", "a\\b.arc", "sd:boot.dol",
                                   std::string(256, 'x')}) {
         FakeServer server;
@@ -895,9 +866,7 @@ static void TestHostileServer() {
         EXPECT_TRUE(client.handshake(error));
         FakeCard card;
         riftwii::riifs::SyncStats stats;
-        std::vector<SyncItem> items(1);
-        items[0].path = "/riivolution/Loop";
-        items[0].folder = true;
+        auto items = one_folder("/riivolution/Loop");
         EXPECT_FALSE(riftwii::riifs::sync(client, card, root, items, {}, stats, error));
         EXPECT_TRUE(error.find("too deep") != std::string::npos);
         // The connection is still in step after it.

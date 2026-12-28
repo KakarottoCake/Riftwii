@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/byteorder.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/source.hpp"
 
@@ -16,14 +17,10 @@ static int g_failures = 0;
 using Bytes = std::vector<std::uint8_t>;
 
 static void Put32(Bytes& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
+    riftwii::put_be32(&b[at], v);
 }
 static void Put16(Bytes& b, std::size_t at, std::uint16_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 1] = static_cast<std::uint8_t>(v);
+    riftwii::put_be16(&b[at], v);
 }
 static void Put64(Bytes& b, std::size_t at, std::uint64_t v) {
     Put32(b, at, static_cast<std::uint32_t>(v >> 32));
@@ -125,52 +122,6 @@ static void test_disc_header() {
     EXPECT_FALSE(riftwii::parse_disc_header(bad.data(), 0x40, out, err));
     riftwii::MemorySource tiny(Bytes(16, 0));
     EXPECT_FALSE(riftwii::read_disc_header(tiny, out, err));
-}
-
-// GameCube ISOs put straight into sd:/games (a player's report): the scan
-// says, per image and capped, where RiftWii wants them.
-static void test_misplaced_gamecube_log() {
-    Bytes gc = Disc();
-    PutStr(gc, 0, "GXXE01");
-    Put32(gc, 0x18, 0);
-    Put32(gc, 0x1C, riftwii::kGameCubeMagic);
-    std::memset(gc.data() + 0x20, 0, 0x40);
-    PutStr(gc, 0x20, "Foo: The Game?");
-    riftwii::DiscHeader h;
-    std::string err;
-    EXPECT_TRUE(riftwii::parse_disc_header(gc.data(), gc.size(), h, err));
-    EXPECT_TRUE(h.gamecube_magic);
-    EXPECT_FALSE(h.wii_magic);
-
-    // The title loses what FAT32 names cannot hold; the extension is kept.
-    EXPECT_EQ(riftwii::gamecube_folder_example("sd:/games/Foo.iso", h),
-              std::string("sd:/games/Foo The Game [GXXE01]/game.iso"));
-    EXPECT_EQ(riftwii::gamecube_folder_example("sd:/games/Foo.RVZ", h),
-              std::string("sd:/games/Foo The Game [GXXE01]/game.rvz"));
-    EXPECT_EQ(riftwii::gamecube_folder_example("sd:/wbfs/Foo [GXXE01]/GXXE01.gcm", h),
-              std::string("sd:/games/Foo The Game [GXXE01]/game.gcm"));
-    riftwii::DiscHeader untitled = h;
-    untitled.title = "";
-    EXPECT_EQ(riftwii::gamecube_folder_example("sd:/games/x.iso", untitled), std::string("sd:/games/GXXE01/game.iso"));
-
-    riftwii::MisplacedGameCubeLog log;
-    EXPECT_EQ(log.rest("SD scan"), std::string());
-    EXPECT_EQ(log.note("SD scan", "sd:/games/Foo.iso", h),
-              std::string("SD scan: sd:/games/Foo.iso is a GameCube game (GXXE01): RiftWii plays those from a folder "
-                          "of their own, e.g. sd:/games/Foo The Game [GXXE01]/game.iso"));
-    EXPECT_EQ(log.note("USB scan", "usb:/games/Foo.iso", h),
-              std::string("USB scan: usb:/games/Foo.iso is a GameCube game (GXXE01): RiftWii plays those from a "
-                          "folder of their own on the SD card, e.g. sd:/games/Foo The Game [GXXE01]/game.iso"));
-    // Ten lines, then a count of the rest.
-    for (unsigned i = 2; i < riftwii::MisplacedGameCubeLog::kLinesShown; ++i)
-        EXPECT_FALSE(log.note("SD scan", "sd:/games/Foo.iso", h).empty());
-    EXPECT_EQ(log.rest("SD scan"), std::string());
-    EXPECT_TRUE(log.note("SD scan", "sd:/games/Foo.iso", h).empty());
-    EXPECT_TRUE(log.note("SD scan", "sd:/games/Foo.iso", h).empty());
-    EXPECT_EQ(log.rest("SD scan"),
-              std::string("SD scan: 2 more GameCube image(s) not in a folder of their own, not listed one by one"));
-    log.reset();
-    EXPECT_FALSE(log.note("SD scan", "sd:/games/Foo.iso", h).empty());
 }
 
 static void test_partition_table() {
@@ -283,11 +234,13 @@ static void test_partition_data() {
 
     // The entry must be a complete instruction in the code, before the
     // trailer, rather than merely an address in MEM1 or the loaded image.
-    for (const std::uint32_t entry : {0x80003100u, 0x811FFFFCu, 0x81200400u, 0x81200440u,
+    for (const std::uint32_t entry : {0u, 0x80003100u, 0x811FFFFCu, 0x81200400u, 0x81200440u,
                                        0x817FFFFCu, 0x81200001u}) {
         Bytes invalid = Data();
         Put32(invalid, 0x2450, entry);
-        EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(invalid), a, err));
+        const bool accepted = riftwii::read_apploader_header(riftwii::MemorySource(invalid), a, err);
+        if (accepted) std::cerr << "Unexpected apploader entry: " << entry << '\n';
+        EXPECT_FALSE(accepted);
     }
     Bytes partial_entry = Data();
     Put32(partial_entry, 0x2454, 0x401);
@@ -337,9 +290,6 @@ static void test_partition_data() {
     Put32(bad, 0x2454, 0);
     EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(bad), a, err));
     bad = Data();
-    Put32(bad, 0x2450, 0);
-    EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(bad), a, err));
-    bad = Data();
     Put32(bad, 0x2454, 0x300000);
     EXPECT_FALSE(riftwii::read_apploader_header(riftwii::MemorySource(bad), a, err));
     bad = Data();
@@ -349,7 +299,6 @@ static void test_partition_data() {
 
 int main() {
     test_disc_header();
-    test_misplaced_gamecube_log();
     test_partition_table();
     test_partition_header_and_tmd();
     test_partition_data();

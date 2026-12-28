@@ -74,7 +74,7 @@ bool FreshStart() {
     return note()->magic == kNoteMagic && note()->outcome == kTakenNow;
 }
 
-void Check() {
+static void Check() {
     if (g_checked) return;
     g_checked = true;
     g_total = riftwii::stash_check(image(), kAvailable, RIFTWII_VERSION);

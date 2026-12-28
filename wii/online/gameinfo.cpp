@@ -16,9 +16,10 @@
 #include "log.hpp"
 #include "netsock.hpp"
 #include "online.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/saveinflate.hpp"
 #include "riftwii/textlines.hpp"
-#include "riftwii/zipstream.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -35,6 +36,7 @@ constexpr const char* kWiitdbUrl = "https://www.gametdb.com/wiitdb.zip?FALLBACK=
 // (2026); room to grow, and a stop for anything that unpacks without end.
 constexpr std::size_t kMaxZip = 24u << 20;
 constexpr std::uint64_t kMaxXml = 160ull << 20;
+constexpr std::size_t kProgressBytes = 64u << 10;
 
 // Other loaders keep the same database here; read when RiftWii has none.
 const char* const kOtherDatabases[] = {
@@ -122,9 +124,6 @@ void LoadCache(const std::string& lang) {
     std::fclose(f);
     text.resize(got);
     parse_game_infos(text, g_cache.games);
-    // A cache from before the games' <type> was kept says no game is
-    // custom: read the database again (as if it were newer) once there is one.
-    const bool has_types = game_infos_have_types(text);
     // Likewise one from before the games' case colours were kept: Home's
     // boxes would all stand in the console's plain case.
     const bool has_case_colours = game_infos_have_case_colours(text);
@@ -137,7 +136,13 @@ void LoadCache(const std::string& lang) {
         std::string id;
         while (ids.next(id) && g_cache.not_listed.size() < 4096) g_cache.not_listed.insert(id);
     }
-    g_cache.written = has_types && has_case_colours ? st.st_mtime : 0;
+    g_cache.written = has_case_colours ? st.st_mtime : 0;
+}
+
+bool ReplaceListFile(const std::string& path, const std::string& text) {
+    if (ReplaceWholeFile(path, text.data(), text.size())) return true;
+    std::remove((path + ".part").c_str());
+    return false;
 }
 
 bool SaveCache() {
@@ -148,49 +153,8 @@ bool SaveCache() {
         text += "\n";
     }
     const std::string path = CachePath(g_cache.lang);
-    const std::string temp = path + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    std::fclose(f);
-    std::remove(path.c_str());
-    if (!ok || std::rename(temp.c_str(), path.c_str()) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
+    if (!ReplaceListFile(path, text)) return false;
     g_cache.written = std::time(nullptr);
-    return true;
-}
-
-// `path` made `text`, through a ".part" file: the old file stays until the
-// new one is whole.
-bool ReplaceListFile(const char* path, const std::string& text) {
-    const std::string temp = std::string(path) + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return false;
-    bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    ok = std::fclose(f) == 0 && ok;
-    if (!ok) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    // FAT can't rename over a file: the old list is moved aside first and
-    // put back if the new one can't take its place, so a failed save never
-    // leaves the view with no list at all.
-    const std::string backup = std::string(path) + ".backup";
-    struct stat st;
-    const bool had_old = stat(path, &st) == 0;
-    std::remove(backup.c_str());
-    if (had_old && std::rename(path, backup.c_str()) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    if (std::rename(temp.c_str(), path) != 0) {
-        if (had_old) std::rename(backup.c_str(), path);
-        std::remove(temp.c_str());
-        return false;
-    }
-    if (had_old) std::remove(backup.c_str());
     return true;
 }
 
@@ -236,21 +200,12 @@ bool SaveHomebrewTitles(const std::vector<HomebrewTitle>& titles) {
         logf("Homebrew: no room in memory for the list of GameTDB's apps\n");
         return false;
     }
-    // serialize_homebrew_titles keeps within the budget; checked again so
-    // the file is never one LoadHomebrewTitles refuses.
-    if (text.size() > kMaxHomebrewTitlesBytes) return false;
     if (!ReplaceListFile(kHomebrewTitlesPath, text)) return false;
     g_homebrew_read_now = true;
     ++g_homebrew_written;
     logf("Homebrew: %u of GameTDB's apps kept in %s, for their covers\n", static_cast<unsigned>(titles.size()),
          kHomebrewTitlesPath);
     return true;
-}
-
-std::uint32_t Le(const std::uint8_t* p, int bytes) {
-    std::uint32_t v = 0;
-    for (int i = bytes - 1; i >= 0; --i) v = (v << 8) | p[i];
-    return v;
 }
 
 using Progress = std::function<bool(double)>;
@@ -282,7 +237,7 @@ bool ScanXml(const std::string& path, WiitdbScanner& scanner, std::string& error
     }
     struct stat st;
     const double total = Stat(path.c_str(), st) ? static_cast<double>(st.st_size) : 1.0;
-    std::vector<char> piece(64u << 10);
+    std::vector<char> piece(kProgressBytes);
     std::uint64_t done = 0;
     std::size_t got;
     bool ok = true;
@@ -312,15 +267,45 @@ bool ScanXml(const std::string& path, WiitdbScanner& scanner, std::string& error
     return ok && ScanComplete(path, scanner, error);
 }
 
-// Keep scanner results private until the complete entry passes its length
-// and CRC checks; FindGameInfo only updates the cache after success.
+// The database is the zip's first entry. Keep scanner results private until
+// the complete entry passes its length and CRC checks; FindGameInfo only
+// updates the cache after success.
 bool ScanZip(const std::string& path, WiitdbScanner& scanner, std::string& error, const Progress& progress) {
-    const ZipSink feed = [&](const std::uint8_t* bytes, std::size_t count) {
-        scanner.feed(reinterpret_cast<const char*>(bytes), count);
-        return true;
+    struct stat st;
+    FILE* file = Stat(path.c_str(), st) ? std::fopen(path.c_str(), "rb") : nullptr;
+    if (!file) {
+        error = "cannot open " + path;
+        return false;
+    }
+    const ZipReadAt read = [file](std::uint64_t offset, std::uint8_t* out, std::size_t bytes) {
+        return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 && std::fread(out, 1, bytes, file) == bytes;
     };
-    return zip_stream_first(path, kMaxZip, kMaxXml, feed, error, progress) &&
-           ScanComplete(path, scanner, error);
+    std::vector<ZipEntry> entries;
+    bool ok = false;
+    bool stopped = false;
+    if (static_cast<std::uint64_t>(st.st_size) > kMaxZip) {
+        error = path + " is larger than a database would be";
+    } else if (zip_read_directory_at(read, static_cast<std::uint64_t>(st.st_size), entries, error)) {
+        const std::uint64_t total = entries.empty() ? 0 : entries[0].unpacked_size;
+        std::uint64_t done = 0, reported = 0;
+        const auto stop = [&] {
+            reported = done;
+            stopped = progress && !progress(static_cast<double>(done) / static_cast<double>(total));
+            return stopped;
+        };
+        // The menu draws a frame for each report, so not every piece makes one.
+        const ZipSink feed = [&](const std::uint8_t* bytes, std::size_t count) {
+            scanner.feed(reinterpret_cast<const char*>(bytes), count);
+            done += count;
+            return (done - reported < kProgressBytes && done != total) || !stop();
+        };
+        SaveZipInflater inflater;
+        if (total == 0 || total > kMaxXml) error = path + " does not start with a database";
+        else ok = !stop() && zip_extract_at(read, entries[0], &inflater, feed, error);
+    }
+    std::fclose(file);
+    if (stopped) error = "stopped";
+    return ok && ScanComplete(path, scanner, error);
 }
 
 }  // namespace
@@ -442,28 +427,16 @@ GameInfoResult LookUpTypedGameInfo(const std::string& id, GameInfo& out, std::st
     return GameInfoResult::Found;
 }
 
+const GameInfo* PeekGameInfo(const std::string& id) {
+    LoadCache(MenuLocale());
+    const auto found = g_cache.games.find(id);
+    return found == g_cache.games.end() ? nullptr : &found->second;
+}
+
 bool PeekGameInfo(const std::string& id, GameInfo& out) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    out = found->second;
-    return true;
-}
-
-bool PeekGameGenres(const std::string& id, std::vector<std::string>& out) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    out = found->second.genres;
-    return true;
-}
-
-bool PeekGameRating(const std::string& id, std::string& system, std::string& rating) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    system = found->second.rating_system;
-    rating = found->second.rating;
+    const GameInfo* info = PeekGameInfo(id);
+    if (!info) return false;
+    out = *info;
     return true;
 }
 
@@ -603,29 +576,19 @@ bool DownloadDatabase(const std::string& lang, std::string& error,
                       WiitdbScanner* scanner = nullptr, const Progress& checking = nullptr) {
     const std::string path = ZipPath(lang);
     const std::string temp = path + ".part";
-    std::size_t size = 0;
-    {
-        HttpProgress progress = nullptr;
-        if (received) progress = [&](std::size_t bytes) { received(bytes); };
-        // Straight to the card as it arrives: a few MB held whole in memory
-        // ran a menu with hundreds of games out of it (2611-198, 351 games).
-        mkdir("sd:/riftwii", 0777);
-        FileDownload got;
-        if (!HttpDownloadToFile(kWiitdbUrl + lang, temp, kMaxZip, got, error, 30000, progress)) {
-            logf("Game details: download failed: %s\n", error.c_str());
-            return false;
-        }
-        std::uint8_t magic[4] = {};
-        FILE* f = std::fopen(temp.c_str(), "rb");
-        const bool magic_read = f && std::fread(magic, 1, sizeof(magic), f) == sizeof(magic);
-        if (f) std::fclose(f);
-        if (got.length < (256u << 10) || !magic_read || Le(magic, 4) != 0x04034B50u) {
-            std::remove(temp.c_str());
-            error = "GameTDB sent something that is not its database";
-            logf("Game details: %s (%u bytes)\n", error.c_str(), static_cast<unsigned>(got.length));
-            return false;
-        }
-        size = static_cast<std::size_t>(got.length);
+    // Straight to the card as it arrives: a few MB held whole in memory
+    // ran a menu with hundreds of games out of it (2611-198, 351 games).
+    mkdir("sd:/riftwii", 0777);
+    FileDownload got;
+    if (!HttpDownloadToFile(kWiitdbUrl + lang, temp, kMaxZip, got, error, 30000, received)) {
+        logf("Game details: download failed: %s\n", error.c_str());
+        return false;
+    }
+    if (got.length < (256u << 10)) {
+        std::remove(temp.c_str());
+        error = "GameTDB sent something that is not its database";
+        logf("Game details: %s (%u bytes)\n", error.c_str(), static_cast<unsigned>(got.length));
+        return false;
     }
     WiitdbScanner own({}, lang);
     if (!ScanZip(temp, scanner ? *scanner : own, error, checking)) {
@@ -643,7 +606,7 @@ bool DownloadDatabase(const std::string& lang, std::string& error,
         logf("Game details: %s\n", error.c_str());
         return false;
     }
-    logf("Game details: %u bytes of GameTDB's database saved to %s\n", static_cast<unsigned>(size), path.c_str());
+    logf("Game details: %u bytes of GameTDB's database saved to %s\n", static_cast<unsigned>(got.length), path.c_str());
     // An older RiftWii's database, without the homebrew apps: not needed now.
     if (std::remove(DiscsOnlyZipPath(lang).c_str()) == 0)
         logf("Game details: removed the older discs-only database %s\n", DiscsOnlyZipPath(lang).c_str());
@@ -732,14 +695,6 @@ bool DownloadGameInfo(std::string& error, const std::function<void(std::size_t r
     return true;
 }
 
-bool PeekCaseColour(const std::string& id, std::string& rrggbb) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    if (found == g_cache.games.end()) return false;
-    rrggbb = found->second.case_colour;
-    return true;
-}
-
 std::map<std::string, std::string> CachedHomeDetails() {
     LoadCache(MenuLocale());
     std::map<std::string, std::string> details;
@@ -751,9 +706,8 @@ std::map<std::string, std::string> CachedHomeDetails() {
 }
 
 bool IsCustomGame(const std::string& id) {
-    LoadCache(MenuLocale());
-    const auto found = g_cache.games.find(id);
-    return found != g_cache.games.end() && found->second.custom;
+    const GameInfo* info = PeekGameInfo(id);
+    return info && info->custom;
 }
 
 void ForgetGameInfo() {

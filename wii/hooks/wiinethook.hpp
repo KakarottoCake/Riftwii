@@ -27,7 +27,6 @@ struct WiinetPeer {
     std::uint32_t ip = 0;
     std::uint16_t port = 0;
     std::uint8_t seats = 0;
-    std::uint32_t rtt_ms = 0;
 };
 
 struct WiinetSession {
@@ -51,7 +50,6 @@ struct WiinetSession {
     WiinetPeer peers[kMaxWiinetPeers]{};
     std::uint32_t clock_seed_hi = 0;
     std::uint32_t clock_seed_lo = 0;
-    std::uint32_t rtt_ms = 0;
     std::uint32_t rng_addrs[4] = {};
     std::uint32_t fault_type = 0;
     std::uint32_t fault_frame = 0;
@@ -118,12 +116,20 @@ struct WiinetHook {
     std::uint32_t async_end = 0;
     FileOpenEnd file_open;  // a missing file is the same empty one on every console
     std::uint32_t scene_poll = 0;
+    std::uint32_t wpad_read = 0;
+    std::uint32_t wpad_set_format = 0;
     std::uint32_t acc_gravity = 0;  // find_acc_gravity_unit, with kpad_unified
     bool motion_needed = false;     // no launch without both: game_loads_in_small_reads
     std::uint32_t force_load = 0;  // find_force_load_loop, for game_loads_in_small_reads
+    std::uint32_t draw_wait = 0;   // find_draw_wait
+    bool draw_wait_left = false;   // a cheat writes there, so it stays as the game has it
     std::uint32_t start_wait = 0;  // find_controller_start_wait
     std::uint32_t first_waiting = 0;  // find_first_waiting_read, with start_wait
     MoviePlayer movies;            // with start_wait
+    TuneGone tune_gone;
+    std::uint32_t operator_new = 0;  // find_operator_new, for game_leaves_timer_unset
+    std::uint32_t hung_chip_check = 0;  // find_hung_chip_check
+    std::uint32_t freeze_watch = 0;  // the part of the state the crash recorder's freeze watch looks at
     std::uint32_t replaced_words = 0;  // what those changes replace, as found (install_wiinet_hook checks it)
     std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
     std::uint32_t load_done = 0;
@@ -143,9 +149,8 @@ struct WiinetHook {
     std::uint32_t stream_print = 0;
 };
 
-// One per hook site (install_wiinet_hook's list), should netplay ever be
-// placed through veneers.
-constexpr std::uint32_t kWiinetVeneerCount = 23;
+// One veneer per hook site in install_wiinet_hook.
+constexpr std::uint32_t kWiinetVeneerCount = 25;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

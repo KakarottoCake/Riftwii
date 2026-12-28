@@ -9,16 +9,9 @@
 namespace riftwii {
 namespace {
 
-std::string trim(const std::string& s) { return trim_text(s); }
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 // A 32-bit hex number, with or without 0x.
 bool parse_hex(const std::string& text, std::uint32_t& out) {
-    std::string s = trim(text);
+    std::string s = trim_text(text);
     if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s = s.substr(2);
     if (s.empty() || s.size() > 8) return false;
     std::uint32_t v = 0;
@@ -37,7 +30,7 @@ bool parse_hex(const std::string& text, std::uint32_t& out) {
 // A '?' stands for any character ("RSBE??:", as Project+ ships it).
 bool section_id(const std::string& line, std::string& id) {
     if (line.size() < 2 || line.back() != ':') return false;
-    const std::string s = trim(line.substr(0, line.size() - 1));
+    const std::string s = trim_text(line.substr(0, line.size() - 1));
     if (s.empty() || s.size() > 6) return false;
     for (char c : s)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '?') return false;
@@ -55,8 +48,8 @@ bool section_matches(const std::string& id, const std::string& game_id) {
 
 // The comma-separated hex words inside "name(...)".
 bool call_args(const std::string& line, const std::string& name, std::vector<std::uint32_t>& args) {
-    if (lower(line.substr(0, name.size())) != name) return false;
-    const std::string rest = trim(line.substr(name.size()));
+    if (path_fold_case(line.substr(0, name.size())) != name) return false;
+    const std::string rest = trim_text(line.substr(name.size()));
     if (rest.size() < 2 || rest.front() != '(' || rest.back() != ')') return false;
     const std::string inside = rest.substr(1, rest.size() - 2);
     LineReader parts(inside, ',');
@@ -79,7 +72,7 @@ GameConfig parse_gameconfig(const std::string& text, const std::string& game_id)
     std::string raw;
     while (lines.next(raw)) {
         const std::size_t hash = raw.find('#');
-        const std::string line = trim(hash == std::string::npos ? raw : raw.substr(0, hash));
+        const std::string line = trim_text(hash == std::string::npos ? raw : raw.substr(0, hash));
         if (line.empty()) continue;
         std::string id;
         if (section_id(line, id)) {
@@ -104,8 +97,8 @@ GameConfig parse_gameconfig(const std::string& text, const std::string& game_id)
             p.value = args[1];
             out.pokes.push_back(p);
         } else if (eq != std::string::npos) {
-            const std::string key = lower(trim(line.substr(0, eq)));
-            const std::string value = trim(line.substr(eq + 1));
+            const std::string key = path_fold_case(trim_text(line.substr(0, eq)));
+            const std::string value = trim_text(line.substr(eq + 1));
             std::uint32_t v = 0;
             if (key == "codeliststart" && parse_hex(value, v)) out.codelist_start = v;
             else if (key == "codelistend" && parse_hex(value, v)) out.codelist_end = v;

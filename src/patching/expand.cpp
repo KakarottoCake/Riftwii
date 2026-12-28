@@ -100,11 +100,23 @@ FilePatch make_file(const FolderPatch& folder, const std::string& disc_path, con
 
 struct Expansion {
     std::vector<FilePatch> files;
+    std::vector<std::string> match_notes;
     unsigned replaced = 0;
     unsigned created = 0;
     unsigned skipped = 0;
     bool missing = false;      // the external folder itself is not there
     bool targets_disc = true;  // this disc would take its files (expand_plan's missing_folders)
+
+    bool add(FilePatch file, const std::string& directory, std::string& error) {
+        files.push_back(std::move(file));
+        if (files.size() > kMaxExpandedFiles) {
+            error = "'" + directory + "' expands to too many files";
+            return false;
+        }
+        if (files.back().create) ++created;
+        else ++replaced;
+        return true;
+    }
 };
 
 // The child of directory `kids` (the FST indices) called `name`, matched
@@ -168,19 +180,9 @@ bool walk_rooted(const FolderPatch& folder, const Fst& fst, ContentProvider& pro
                 ++x.skipped;  // a folder on the disc where the card has a file
                 continue;
             }
-            x.files.push_back(make_file(folder, disc_path, sd_path, false));
-            if (x.files.size() > kMaxExpandedFiles) {
-                error = "'" + sd_dir + "' expands to too many files";
-                return false;
-            }
-            ++x.replaced;
+            if (!x.add(make_file(folder, disc_path, sd_path, false), sd_dir, error)) return false;
         } else if (folder.create) {
-            x.files.push_back(make_file(folder, disc_path, sd_path, true));
-            if (x.files.size() > kMaxExpandedFiles) {
-                error = "'" + sd_dir + "' expands to too many files";
-                return false;
-            }
-            ++x.created;
+            if (!x.add(make_file(folder, disc_path, sd_path, true), sd_dir, error)) return false;
         } else {
             ++x.skipped;
         }
@@ -188,7 +190,7 @@ bool walk_rooted(const FolderPatch& folder, const Fst& fst, ContentProvider& pro
     return true;
 }
 
-// Filename search: each external file replaces every disc file of its name;
+// Like Dolphin, replace only the first file of that name in disc table order;
 // with `recursive`, the files in the external folder's subfolders too.
 bool search_by_name(const FolderPatch& folder, const Fst& fst, ContentProvider& provider, const std::string& sd_dir,
                     unsigned depth, Expansion& x, std::string& error) {
@@ -211,40 +213,31 @@ bool search_by_name(const FolderPatch& folder, const Fst& fst, ContentProvider& 
                 return false;
             continue;
         }
-        if (e.name.size() == 8 && std::equal(e.name.begin(), e.name.end(), "main.dol", [](char a, char b) {
-                return (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == b;
-            })) {
+        if (same_folded(e.name, "main.dol")) {
             // Not an FST file: the game's executable (Riivolution and
             // Dolphin replace it this way; CT-CODE packs rely on it). The
             // bare name is kept for the compiler to recognise.
             FilePatch dol = make_file(folder, "main.dol", join(sd_dir, e.name), false);
             dol.is_filename = true;
-            x.files.push_back(dol);
-            if (x.files.size() > kMaxExpandedFiles) {
-                error = "'" + sd_dir + "' expands to too many files";
-                return false;
-            }
-            ++x.replaced;
+            if (!x.add(dol, sd_dir, error)) return false;
             continue;
         }
-        const std::vector<std::uint32_t> matches = fst.find_files_named(e.name, true);
-        if (matches.empty()) {
+        bool multiple = false;
+        const std::uint32_t match = fst.first_file_named(e.name, &multiple);
+        if (match == Fst::npos) {
             ++x.skipped;
             continue;
         }
-        for (std::uint32_t m : matches) {
-            std::string spelled;
-            if (!fst.path_of(m, spelled)) {
-                error = "cannot name a disc file called '" + e.name + "'";
-                return false;
-            }
-            x.files.push_back(make_file(folder, spelled, join(sd_dir, e.name), false));
-            if (x.files.size() > kMaxExpandedFiles) {
-                error = "'" + sd_dir + "' expands to too many files";
-                return false;
-            }
-            ++x.replaced;
+        std::string spelled;
+        if (!fst.path_of(match, spelled)) {
+            error = "cannot name a disc file called '" + e.name + "'";
+            return false;
         }
+        if (multiple && !try_push_back(x.match_notes, multiple_matches_note(e.name, spelled))) {
+            error = "no memory to list the disc files with the same name";
+            return false;
+        }
+        if (!x.add(make_file(folder, spelled, join(sd_dir, e.name), false), sd_dir, error)) return false;
     }
     return true;
 }
@@ -412,7 +405,7 @@ void search_regions(RegionSearch& search, const FolderPatch& folder, const std::
             note_region_with_twin(search, e.name, [&search](const std::string& twin) {
                 if (search.table_reads_left == 0) return false;
                 --search.table_reads_left;
-                return !search.fst.find_files_named(twin, true).empty();
+                return search.fst.first_file_named(twin) != Fst::npos;
             });
         } else if (index == Fst::npos) {
             note_region_with_twin(search, e.name, [&](const std::string& twin) {
@@ -450,6 +443,18 @@ void search_regions_of_target(RegionSearch& search, const std::string& disc_dir)
 }
 
 }  // namespace
+
+static constexpr char kSeveralFiles[] = "several disc files are called '";
+static constexpr char kUsingTheFirst[] = "', using the first: ";
+
+std::string multiple_matches_note(const std::string& name, const std::string& path) {
+    return kSeveralFiles + name + kUsingTheFirst + path;
+}
+
+bool is_multiple_matches_note(const std::string& note) {
+    return note.compare(0, sizeof(kSeveralFiles) - 1, kSeveralFiles) == 0 &&
+           note.find(kUsingTheFirst) != std::string::npos;
+}
 
 PackRegions find_pack_regions(const Plan& plan, const Fst& fst, ContentProvider& provider) {
     RegionSearch search{fst, provider, PackRegions()};
@@ -509,7 +514,7 @@ bool note_names_missing(const std::string& note) {
 bool file_patch_replaces_disc_file(const FilePatch& patch, const Fst& fst) {
     if (patch.is_filename) {
         if (same_folded(patch.disc, "main.dol")) return true;
-        return !fst.find_files_named(patch.disc, true).empty();
+        return fst.first_file_named(patch.disc) != Fst::npos;
     }
     const std::uint32_t index = fst.find(patch.disc, true);
     return index != Fst::npos && !fst.entries()[index].is_directory;
@@ -550,27 +555,12 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
     std::vector<FilePatch> files;
     std::vector<std::string> lines;
     std::size_t expanded = 0;
-    // Plans built in code may leave `order` empty (plan_package always fills
-    // it); then the kinds go one after the other, files first.
-    std::vector<PatchStep> order = plan.order;
-    if (order.empty()) {
-        for (std::size_t i = 0; i < plan.files.size(); ++i) order.push_back(PatchStep{PatchKind::File, i});
-        for (std::size_t i = 0; i < plan.folders.size(); ++i) order.push_back(PatchStep{PatchKind::Folder, i});
-    }
-    for (const PatchStep& step : order) {
+    for (const PatchStep& step : plan.order) {
         switch (step.kind) {
         case PatchKind::File:
-            if (step.index >= plan.files.size()) {
-                error = "corrupt plan order";
-                return false;
-            }
             files.push_back(plan.files[step.index]);
             break;
         case PatchKind::Folder: {
-            if (step.index >= plan.folders.size()) {
-                error = "corrupt plan order";
-                return false;
-            }
             const FolderPatch& folder = plan.folders[step.index];
             Expansion x;
             if (!expand_folder(folder, fst, provider, x, error)) return false;
@@ -587,10 +577,15 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
                 error = "no memory to list the missing folders";
                 return false;
             }
-            lines.push_back(x.missing ? head + not_on_device(folder.external) + ", skipped"
-                                      : head + std::to_string(x.replaced) + " replaced, " +
-                                            std::to_string(x.created) + " created, " + std::to_string(x.skipped) +
-                                            " skipped");
+            const std::string line = x.missing ? head + not_on_device(folder.external) + ", skipped"
+                                               : head + std::to_string(x.replaced) + " replaced, " +
+                                                     std::to_string(x.created) + " created, " +
+                                                     std::to_string(x.skipped) + " skipped";
+            if (!try_push_back(lines, line) ||
+                !try_append(lines, x.match_notes.begin(), x.match_notes.end())) {
+                error = "no memory to list what the pack's folders do";
+                return false;
+            }
             break;
         }
         case PatchKind::Memory:
@@ -600,8 +595,11 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
             break;
         }
     }
+    if (!try_append(notes, lines.begin(), lines.end())) {
+        error = "no memory to list what the pack's folders do";
+        return false;
+    }
     out = std::move(files);
-    notes.insert(notes.end(), lines.begin(), lines.end());
     error.clear();
     return true;
 }

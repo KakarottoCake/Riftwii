@@ -3,6 +3,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/coverart.hpp"
 #include "riftwii/pngdecode.hpp"
+#include "riftwii/zipread.hpp"
 
 #include <algorithm>
 #include <array>
@@ -55,7 +56,7 @@ void append_chunk(std::vector<std::uint8_t>& png, const char* type, const std::v
     const std::size_t start = png.size();
     png.insert(png.end(), type, type + 4);
     png.insert(png.end(), data.begin(), data.end());
-    append_word(png, riftwii::png_crc32(png.data() + start, data.size() + 4));
+    append_word(png, riftwii::zip_crc32_update(0, png.data() + start, data.size() + 4));
 }
 
 unsigned png_channels = 0;

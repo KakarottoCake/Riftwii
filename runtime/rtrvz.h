@@ -31,11 +31,15 @@ typedef struct rtrvz_junk {
     uint32_t pos; /* next byte of buf to output, 0 .. 4 * 521 */
 } rtrvz_junk;
 
+/* The GameCube worker can suspend long padding generation and copies.
+ * The callback runs at bounded work intervals; all continuation state
+ * remains on the caller's stack. A null callback is the normal decoder. */
+typedef void (*rtrvz_yield_fn)(void* io);
 /* Seeds from 17 big-endian words, ready to output the byte at a 0x8000
  * boundary. */
 void rtrvz_junk_seed(rtrvz_junk* j, const uint8_t seed[RTRVZ_SEED_BYTES]);
-void rtrvz_junk_skip(rtrvz_junk* j, uint32_t bytes);
-void rtrvz_junk_out(rtrvz_junk* j, uint8_t* dst, uint32_t len);
+void rtrvz_junk_skip(rtrvz_junk* j, uint32_t bytes, rtrvz_yield_fn yield, void* io);
+void rtrvz_junk_out(rtrvz_junk* j, uint8_t* dst, uint32_t len, rtrvz_yield_fn yield, void* io);
 
 /* Bytes taken by `lists` exception lists at the start of `in`, plus the
  * padding to a multiple of 4 that follows them when the group is stored
@@ -50,10 +54,6 @@ int rtrvz_exception_bytes(const uint8_t* in, uint32_t in_len, uint32_t lists, in
 int rtrvz_unpack(const uint8_t* in, uint32_t in_len, uint64_t data_offset, uint32_t skip,
                  uint8_t* dst, uint32_t len, rtrvz_junk* scratch);
 
-/* The GameCube worker can suspend long padding generation and copies.
- * The callback runs at bounded work intervals; all continuation state
- * remains on the caller's stack. A null callback is the normal decoder. */
-typedef void (*rtrvz_yield_fn)(void* io);
 int rtrvz_unpack_yield(const uint8_t* in, uint32_t in_len, uint64_t data_offset, uint32_t skip,
                        uint8_t* dst, uint32_t len, rtrvz_junk* scratch, rtrvz_yield_fn yield, void* io);
 

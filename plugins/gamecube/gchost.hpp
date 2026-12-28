@@ -42,13 +42,11 @@ struct GcImage {
     bool real_card_b_as_a = false;  // slot B's physical card as the game's slot A (gc_card.h's real_slot_b)
     std::array<std::uint8_t, 12> real_card_flash_id{};
     bool card_on_usb = false;
-    std::string external_card_path;
     const std::uint8_t* external_card = nullptr;
     std::uint32_t external_card_bytes = 0;
     const rwp_fragment* card_fragments = nullptr;  // borrowed from the launch request
     std::uint32_t card_fragment_count = 0;
-    bool shared_card = false;
-    std::string card_path{};  // the emulated card's file (own, shared or named; the request's card_path), "" by the ID
+    std::string card_path{};  // the emulated card's file (own, shared or named; the request's card_path)
     bool drive_timing = true;
     bool progressive = false;
     bool line240 = false;  // 240p (rwp_gc_launch's line240)
@@ -110,7 +108,6 @@ struct GcLaunchExtras {
     std::uint32_t bba_ip = 0;
     std::uint32_t bba_broadcast_ip = 0;
     std::array<std::uint8_t, 6> bba_mac{0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    bool bba_mac_set = false;
     bool bba_active = false;
     std::uint32_t bba_peer_port = 0;  // 0: RiftWii's LAN port
     std::uint32_t netplay_role = 0, netplay_delay = 0, netplay_jitter = 0;

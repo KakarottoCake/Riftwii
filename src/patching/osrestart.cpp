@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/osrestart.hpp"
+#include "codescan.hpp"
 #include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
 
-constexpr std::uint32_t kStwuR1Mask = 0xFFFF0000u;
-constexpr std::uint32_t kStwuR1 = 0x94210000u;          // stwu r1,d(r1)
 constexpr std::uint32_t kClrlwiR0Mask = 0xFC1FFFFFu;
 constexpr std::uint32_t kClrlwiR0To24 = 0x5400063Eu;    // rlwinm r0,rN,0,24,31
 constexpr std::uint32_t kCmplwiR0Channel = 0x28000081u; // cmplwi r0,0x81
@@ -25,14 +24,12 @@ bool is_conditional_branch(std::uint32_t insn) { return (insn >> 26) == 16; }
 // branch to the runtime, as OSRestart's is once the Reset is taken) is
 // found again. 0 when neither is close enough.
 std::uint32_t function_start(const CodeRange& r, std::size_t i) {
-    constexpr std::uint32_t kBlr = 0x4E800020u;
-    constexpr std::uint32_t kNop = 0x60000000u;
     for (std::size_t back = 1; back <= kPrologueWithin && back <= i; ++back) {
         const std::uint32_t insn = be32(r.bytes + 4 * (i - back));
-        if ((insn & kStwuR1Mask) == kStwuR1) return r.address + static_cast<std::uint32_t>(4 * (i - back));
-        if (insn != kBlr) continue;
+        if (codescan::is_stwu_r1(insn)) return r.address + static_cast<std::uint32_t>(4 * (i - back));
+        if (insn != codescan::kBlr) continue;
         std::size_t first = i - back + 1;
-        while (first < i && (be32(r.bytes + 4 * first) == 0 || be32(r.bytes + 4 * first) == kNop)) ++first;
+        while (first < i && (be32(r.bytes + 4 * first) == 0 || be32(r.bytes + 4 * first) == codescan::kNop)) ++first;
         return r.address + static_cast<std::uint32_t>(4 * first);
     }
     return 0;
@@ -190,10 +187,8 @@ std::vector<std::uint32_t> restart_trigger_stub(std::uint32_t stub_address, std:
     w[0x70 / 4] = 0x4E800420u;                            // bctr
     w[kReplay / 4] = displaced;                           // OSSleepThread's own first word
     w[kReplay / 4 + 1] = 0x48000000u | (static_cast<std::uint32_t>(delta) & 0x03FFFFFCu);  // b OSSleepThread+4
-    w[d / 4] = 0;
     w[d / 4 + 1] = ticks;
     w[d / 4 + 2] = os_restart;
-    w[d / 4 + 3] = 0;
     return w;
 }
 

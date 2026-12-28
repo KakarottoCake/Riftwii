@@ -174,13 +174,10 @@ static void test_code_build_adapter_budget() {
 // code from MEM2, and Ghostbusters' MEM2 set-ups are rewritten to, so the crash
 // recorder, screenshots, GameCube adapter and stand-in all go to MEM2's top (0 MEM1).
 static void test_clears_mem1_top_adapter_budget() {
-    const struct {
-        const char* id;
-        bool mem2_code;
-    } games[] = {{"RB4E08", true}, {"RJ2E52", true}, {"RGQE70", true}};
-    for (const auto& g : games) {
+    for (const char* id : {"RB4E08", "RJ2E52", "RGQE70"}) {
+        const int before = g_failures;
         FrontendState state;
-        state.game_id = g.id;
+        state.game_id = id;
         state.model.save_mode = "nand";
         state.use_sd = true;
         state.sd_catalog.games.push_back(ImageGame{});
@@ -189,21 +186,22 @@ static void test_clears_mem1_top_adapter_budget() {
         settings.screenshots = "on";
         const ExtrasBudget without_adapter = EstimateExtras(state);
         EXPECT_EQ(without_adapter.mem1(), 0u);
-        EXPECT_EQ(without_adapter.list().find("crash recorder") != std::string::npos, g.mem2_code);
-        EXPECT_EQ(without_adapter.list().find("screenshots") != std::string::npos, g.mem2_code);
+        EXPECT_TRUE(without_adapter.list().find("crash recorder") != std::string::npos);
+        EXPECT_TRUE(without_adapter.list().find("screenshots") != std::string::npos);
         settings.gc_adapter = "on";
         const ExtrasBudget with_adapter = EstimateExtras(state);
         const auto state_bytes = (sizeof(gcad_hub) + 31) & ~std::size_t(31);
         const auto standin_state_bytes = (sizeof(rtgcwii) + 31) & ~std::size_t(31);
         EXPECT_EQ(with_adapter.mem1(), 0u);
-        EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), g.mem2_code ? budget_pad.size + state_bytes : 0u);
-        EXPECT_EQ(with_adapter.list().find("GameCube adapter") != std::string::npos, g.mem2_code);
+        EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), budget_pad.size + state_bytes);
+        EXPECT_TRUE(with_adapter.list().find("GameCube adapter") != std::string::npos);
         // Stand-in ("Controllers act as") at MEM2's top too.
         state.model.game.gc_controllers = "sideways";
         const ExtrasBudget with_standin = EstimateExtras(state);
         EXPECT_EQ(with_standin.mem1(), 0u);
         EXPECT_EQ(with_standin.mem2() - without_adapter.mem2(),
-                  g.mem2_code ? kBudgetSidewaysFull + state_bytes + standin_state_bytes : 0u);
+                  kBudgetSidewaysFull + state_bytes + standin_state_bytes);
+        if (g_failures != before) std::cerr << id << '\n';
     }
     settings.gc_adapter = "off";
 }

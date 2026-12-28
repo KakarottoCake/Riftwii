@@ -11,10 +11,8 @@
 #include "riftwii/cheats.hpp"
 #include "riftwii/http.hpp"
 
-// What RiftWii fetches from the internet when the Wii is online and the
-// "Download names and cheats" setting is on, over plain HTTP
-// (riftwii/http.hpp):
-//   - game names from GameTDB, in the menu's language, to
+// With "Download names and cheats" on, RiftWii downloads over HTTPS:
+//   - game names from GameTDB, in the menu's language (English for Russian), to
 //     sd:/riftwii/titles-<lang>.txt (checked at most once a week);
 //   - a game's cheats from the GeckoCodes archive (RiiConnect24), to
 //     sd:/riftwii/cheats/<ID>.txt, a text file anyone can edit.
@@ -58,13 +56,12 @@ bool UpdateTitles(const std::string& lang, bool force, std::string& error);
 // stands in when GitHub cannot be reached (not with `force`). `newer`
 // says whether it is newer than this build.
 bool CheckForUpdate(bool force, std::string& latest, bool& newer, std::string& error);
-// Called once after the SD card/settings are ready, before fonts and art.
-// Holds the installed release's pending pack in freeable MEM2. A failed
-// reservation skips the background pack for this start.
-void ReserveUpdatePacks();
-// After the network job has ended, when leaving the menu or skipping packs.
-// A running pack job owns the block until it ends and is left alone here.
-void ReleaseUpdatePacks();
+// Called once after the SD card and settings are ready: notes the installed
+// release's pack when it still has to be fetched, before the start's check
+// can replace update.txt with a newer release's.
+void NoteUpdatePacks();
+// The noted pack is not fetched on this start. A running job is left alone.
+void ForgetUpdatePacks();
 // The check at start, on a thread of its own (NetRunInBackground) so the
 // menu answers while the network comes up. TakeUpdateCheck is true once,
 // when it has finished, with what CheckForUpdate said.
@@ -72,14 +69,12 @@ void StartUpdateCheck();
 bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& error);
 // The download of the update pack (themes, channel installer) that
 // follows the first start after an in-app update: running (a launch then
-// stops it, NetCancelBackground), and, on Home's thread, the player's theme
-// moved off one the pack retired.
+// stops it, NetCancelBackground). Home forgets the pack when offline.
 bool UpdatePacksBusy();
 void TakeUpdatePacks();
 
-// After an in-app update, until this version's riftwii-apps.pack has
-// been written (the channel installer in sd:/apps/riftwii_channel): the
-// installer there is still the old version's.
+// The channel installer is still the old version's until the apps part
+// of this version's update pack has been written.
 bool AppsPackPending();
 constexpr const char* kReleasesPage = "github.com/KakarottoCake/Riftwii/releases";
 
@@ -113,7 +108,7 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
 
 // Card writes RiftWii must not be stopped in the middle of (the update's
 // swap): while one runs, the GUI thread holds back the power button and
-// any exit until it has finished. Taken on the menu thread.
+// any exit until it has finished. Download threads can also take a hold.
 class CardWriteHold {
 public:
     CardWriteHold();

@@ -63,7 +63,13 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_PKT_PAUSED 0xF0u
 #define WNET_PKT_LEAD_SHIFT 5u
 
-#define WNET_MAX_PACKET_BYTES 512u
+/* A packet starts at the first update the other side hasn't confirmed and
+ * carries as many as fit, so its size also says how long a round trip can be
+ * before the packets alone slow the game down: with three players waving a
+ * Remote and a Nunchuk each, 13 updates (217 ms), and only 6 (100 ms) in 512
+ * bytes. With its headers it stays below the 1,400 bytes a connection carries
+ * in one piece. */
+#define WNET_MAX_PACKET_BYTES 1024u
 #define WNET_CKPT_WORDS 4u
 
 /* KPADStatus offsets (matches runtime/pad/pad_hook.c and Revolution SDK). */
@@ -88,11 +94,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 #define WNET_KPAD_DATA_FORMAT 0x5Fu
 #define WNET_KPAD_FS_STICK_X 0x60u
 #define WNET_KPAD_FS_STICK_Y 0x64u
-#define WNET_KPAD_FS_ACC_X 0x68u
-#define WNET_KPAD_FS_ACC_Y 0x6Cu
-#define WNET_KPAD_FS_ACC_Z 0x70u
-#define WNET_KPAD_FS_ACC_VALUE 0x74u
-#define WNET_KPAD_FS_ACC_SPEED 0x78u
+#define WNET_KPAD_FS_ACC_X 0x68u /* x, y, z, length and speed, as at WNET_KPAD_ACC_X */
 #define WNET_KPAD_CL_HOLD 0x60u
 #define WNET_KPAD_CL_TRIG 0x64u
 #define WNET_KPAD_CL_RELEASE 0x68u
@@ -116,12 +118,14 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
  * Sports adds a throw up from them: with only the newest one the quick peak
  * was lost and the rest counted a third (a tester's throws came out weak).
  * So a game that asks for more than one reading gets WNET_KPAD_READINGS an
- * update: the newest and, while the Remote moves, the ones before it. */
+ * update: the newest and, while the Remote or its Nunchuk moves, the ones
+ * before it. */
 #define WNET_KPAD_READINGS 3u
+#define WNET_READING_ACC 6u /* a reading's acceleration: x, y, z of the Remote, then of the Nunchuk */
 #define WNET_KPAD_ASKED 4u /* asked of the library: as many as an update can bring */
 #define WNET_STILL 2       /* in 1/32 g: no reading of the update is further from the newest */
 
-/* Synced and quantized controller snapshot for one seat on one frame (32 bytes). */
+/* Synced and quantized controller snapshot for one seat on one frame (44 bytes). */
 struct wnet_seat_input {
     uint16_t hold;      /* Wii Remote buttons */
     uint16_t cl_hold;   /* Classic Controller buttons (dev_type == WNET_DEV_CLASSIC) */
@@ -130,6 +134,9 @@ struct wnet_seat_input {
     int8_t acc_x;       /* 8-bit signed [-127..127], units of 1/32 g */
     int8_t acc_y;
     int8_t acc_z;
+    int8_t fs_acc_x;    /* the Nunchuk's own, right behind the Remote's; zero without one */
+    int8_t fs_acc_y;
+    int8_t fs_acc_z;
     int8_t stick_x;     /* Nunchuk stick or Classic left stick [-127..127] */
     int8_t stick_y;
     int8_t rstick_x;    /* Classic right stick [-127..127] */
@@ -140,9 +147,10 @@ struct wnet_seat_input {
     int8_t wpad_err;    /* 0 connected, -1 no controller, -2 not ready */
     int8_t dpd_valid;   /* 0..2 */
     uint32_t music;     /* Seat zero: tempo, beat and accent, high to low. */
-    /* While `moving`: x, y, z of the readings before the newest, the nearest
-     * first. All zero while the Remote is still, which costs no traffic. */
-    int8_t older[(WNET_KPAD_READINGS - 1u) * 3u];
+    /* While `moving`: the readings before the newest, the nearest first, each
+     * the Remote's x, y, z and the Nunchuk's. All zero while both are still,
+     * which costs no traffic. */
+    int8_t older[(WNET_KPAD_READINGS - 1u) * WNET_READING_ACC];
     uint8_t moving;
     uint8_t tilt;       /* sensor-bar direction, 64 steps per quadrant, zero when level */
 };
@@ -152,7 +160,6 @@ struct wnet_seat_input {
  * and the turned angle, then where the Remote's X and Y axes point. Z follows
  * from those two. `mode` is the Motion Plus mode the Remote is in (WPAD's:
  * 0 off, 4 on, 5 and 7 with a Nunchuk or Classic Controller behind it). */
-#define WNET_MOTION_SPEED 0u
 #define WNET_MOTION_ANGLE 3u
 #define WNET_MOTION_AXES 6u
 #define WNET_MOTION_VALUES 12u
@@ -169,20 +176,21 @@ struct wnet_motion {
 static inline int wnet_is_motion_device(uint8_t dev_type) { return dev_type >= 5u && dev_type <= 7u; }
 
 struct wnet_seat_map {
-    uint8_t role;         /* WNET_ROLE_HOST or WNET_ROLE_GUEST */
-    uint8_t total_players;/* 2..4 */
-    uint8_t local_count;  /* 1..4 */
-    uint8_t local_start;  /* 0 for host, host_count for guest */
+    uint8_t role;         /* host, guest or watcher */
+    uint8_t total_players;/* 1..4; a host can play alone for watchers */
+    uint8_t local_count;  /* 0 for watchers, 1..4 for players */
+    uint8_t local_start;  /* 0 for host or watcher, host_count for guest */
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414935u
+#define WNET_STATS_MAGIC 0x57414936u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
 #define WNET_END_PEER_LEFT 1u  /* another console said it stopped */
 #define WNET_END_NO_ANSWER 2u  /* another console sent nothing for 15 seconds */
 #define WNET_END_OUT_OF_STEP 3u
+#define WNET_END_DISC 4u /* a disc read took this console more than 5 seconds (wnet_wait_states) */
 
 /* How far the game got (wnet_stats.stage), saved at each step. Two real
  * consoles went dark on the way to the Wii Menu, which Dolphin never does,
@@ -256,13 +264,26 @@ struct wnet_stats {
     uint32_t settle_longest;
     uint32_t settle_refreshes;
     uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
+    /* Disc reads no other console had finished 10 seconds later
+     * (wnet_note_extra_read): how many, and the first one's update, place on
+     * the disc in words and size. Then all reads that failed. */
+    uint32_t extra_reads;
+    uint32_t extra_frame;
+    uint32_t extra_word;
+    uint32_t extra_bytes;
+    uint32_t failed_reads;
     /* WNET_END_OUT_OF_STEP: what the check compared (wnet_ckpt.words), here
-     * and on the console that differed. */
+     * and on the console that differed. WNET_END_NO_ANSWER: the network's
+     * state towards the silent console (wnet_note_network). */
     uint32_t own_words[WNET_CKPT_WORDS];
     uint32_t other_words[WNET_CKPT_WORDS];
     /* The loader's: how the game's Motion Plus was set up. The log ends
      * before the game's program is searched. Whole cache lines for IOS. */
-    char motion_plus[64];
+    char motion_plus[60];
+    /* How often another console was followed to a new address
+     * (wnet_open_packet). In an older build's record a long text above can
+     * reach in here. */
+    uint32_t moves;
     struct wnet_history history;
 };
 
@@ -305,7 +326,6 @@ struct wnet_ckpt {
 };
 
 struct wnet_rx_info {
-    uint32_t remote_reads;
     uint8_t ckpt_valid;
     uint8_t stop_requested;
     struct wnet_ckpt ckpt;
@@ -334,15 +354,7 @@ struct wnet_sync {
     /* Legacy single-peer mirrors of peer zero's values, so existing
      * two-console callers keep working. Multi-peer callers use peers[]. */
     uint32_t last_sent_frame;      /* highest target frame included in a sent packet */
-    uint32_t peer_ack_frame;       /* highest contiguous frame peer has acked (WNET_NO_FRAME initially) */
     uint32_t remote_recv_frame;    /* highest contiguous frame received from peer */
-    uint32_t peer_reads_completed; /* highest peer reads_completed observed */
-    uint32_t latest_local_reads;
-
-    uint32_t tx_packets;
-    uint32_t tx_bytes;
-    uint32_t rx_packets;
-    uint32_t rx_bytes;
 
     /* Highest contiguous frame available for each seat, local or received. */
     uint32_t seat_recv[WNET_MAX_SEATS];
@@ -354,7 +366,6 @@ struct wnet_sync {
     struct wnet_motion* motion;
     struct wnet_motion* motion_local;
 
-    struct wnet_seat_input prev_decoded_tx; /* cache not used for packets; ring stores exact history */
     struct wnet_frame_slot ring[WNET_RING_FRAMES];
 };
 
@@ -376,7 +387,6 @@ int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_
                        uint32_t local_count, uint32_t local_start);
 int wnet_seat_is_local(const struct wnet_seat_map* map, uint32_t seat);
 uint32_t wnet_seat_to_phys(const struct wnet_seat_map* map, uint32_t seat);
-int wnet_phys_is_allowed(const struct wnet_seat_map* map, uint32_t phys_chan);
 size_t wnet_format_seat_note(const struct wnet_seat_map* map, char* buf, size_t cap);
 
 /* Big-endian memory helpers for KPADStatus bytes (same on Wii PPC and host tests). */
@@ -384,6 +394,14 @@ uint32_t wnet_be32(const uint8_t* p);
 void wnet_put_be32(uint8_t* p, uint32_t v);
 uint16_t wnet_be16(const uint8_t* p);
 void wnet_put_be16(uint8_t* p, uint16_t v);
+void wnet_zero(void* dst, size_t n);
+
+/* The two sensor-bar dots the Wii Remote's camera would see where `seat`
+ * points, as WPADRead's first two camera objects (rtdeliver.h's layout: x and
+ * y on 1024 x 768, a size of 3, an id): around (512, 384) at the screen's
+ * centre, moving against the pointer by up to 384 x 288 at its edge, 137
+ * apart along the bar's direction. `objects` starts zeroed. */
+void wnet_put_dots(uint8_t* objects, const struct wnet_seat_input* seat);
 
 /* Convert raw KPADStatus <-> quantized wnet_seat_input symmetrically. */
 void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t kpad_result,
@@ -394,7 +412,8 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out);
 /* Up to WNET_KPAD_READINGS statuses for a game that asked for `count`, the
- * newest first as KPADRead gives them. A press shows in the newest alone. */
+ * newest first as KPADRead gives them. Each carries the buttons as they
+ * changed in this update, as the SDK does it. */
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
                             uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,

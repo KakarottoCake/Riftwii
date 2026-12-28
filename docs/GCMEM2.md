@@ -164,20 +164,6 @@ KiB of the card, the way back and the stubs.
    says so. With it, SpongeBob SquarePants: The Movie can show whether it
    crashes earlier with 100 KiB less, which tells whether MEM1 is its
    problem.
-2. **A probe that BAT4 still runs code after OSInit.** The blob's first
-   call after the game's OS is up runs one function from MEM2
-   (`gc/test/mem2code`). It leaves `RUN!` in `gc_rt_cold.mem2_code_ran`,
-   which Dolphin reads from memory. On a Wii the answer is what the player
-   sees: the game goes on, or the crash screen shows an ISI at that MEM2
-   address. In Dolphin first, then a test build for a tester.
-
-Two small parts of the probe ship in release builds too, and are not part
-of the move: `gc_rt_cold` (in MEM2, not the game's 24 MB) is one 32-byte
-line longer for the probe's code and its mark, and `gc_on_pad_read` checks
-`mem2_code[0] != 0` once per pad read. Only `gc/test/mem2code` puts code
-there; the MEM1 squeeze is in the test build alone (`RT_TEST_BUILD`).
-
-Only then the split itself.
 
 ## Testing the split
 
@@ -235,18 +221,13 @@ Then a test build for testers on a Wii and a vWii.
 
 - 22 November 2026, Dolphin, SpongeBob SquarePants: The Movie (USA,
   GGVE78) with a tester's settings (480p, 16:9, Wii Remotes on):
-  - `gc/test/mem2code`: the test code in MEM2 (0x91231560) ran at the first
-    pad read and left `RUN!` (0x52554E21) behind. MEM2 still runs code
-    after the game's OSInit, in Dolphin. A Wii is still to check.
   - `game_mem1_kib = 128`: the arena's top at 0x817C2140 (128 KiB and 32 bytes under
     the usual 0x817E2160); 15 minutes of play in the first level, no
     crash. 30 minutes without the squeeze, no crash either. The tester's
     crash (PAL, GGVP78: a DSI reading 0x0C0D0F2C through a pointer that is
     not one) has not been seen here.
 - 14 December 2026, Felk Dolphin, test builds of this change and of main
-  side by side (`riftwii/gc/test/mem2code` on, so every run also checks
-  that MEM2 still runs code after the game's OSInit: `RUN!` in all of
-  them). The front is 2,700 bytes in every game, and the body 77,056 bytes
+  side by side. The front is 2,700 bytes in every game, and the body 77,056 bytes
   from an ISO and 93,600 from an RVZ. The game's arena top before and
   after:
   - from an ISO, 75,488 bytes more: Luigi's Mansion, Super Smash Bros.

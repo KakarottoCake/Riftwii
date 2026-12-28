@@ -4,7 +4,7 @@
 // hand-built tables, then the full loader-side pipeline (composed files ->
 // flatten -> build_redirect_table -> rt_lookup + sources) against the
 // AppliedFile views as the oracle.
-#include "riftwii/apply.hpp"
+#include "patch_provider.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/source.hpp"
 #include "rtable.h"
@@ -35,16 +35,13 @@ static rt_entry E(std::uint64_t vstart, std::uint64_t length, std::uint32_t kind
     return e;
 }
 
-static Bytes MakeTable(const std::vector<rt_entry>& entries, bool fix_crc = true) {
+static Bytes MakeTable(const std::vector<rt_entry>& entries) {
     rt_header h;
     std::memset(&h, 0, sizeof(h));
     h.magic = RT_MAGIC;
     h.version = RT_VERSION;
     h.entry_count = static_cast<std::uint32_t>(entries.size());
     h.entry_bytes = RT_ENTRY_WIDE;
-    h.sdio_fd = 7;
-    h.tag = 0x1234;
-    h.entries_crc = fix_crc ? rt_crc32(entries.data(), entries.size() * sizeof(rt_entry)) : 0;
     Bytes b(rt_table_bytes(h.entry_count, h.entry_bytes));
     std::memcpy(b.data(), &h, sizeof(h));
     if (!entries.empty()) std::memcpy(b.data() + sizeof(h), entries.data(), entries.size() * sizeof(rt_entry));
@@ -52,12 +49,6 @@ static Bytes MakeTable(const std::vector<rt_entry>& entries, bool fix_crc = true
 }
 
 static const rt_header* T(const Bytes& b) { return reinterpret_cast<const rt_header*>(b.data()); }
-
-static void test_crc() {
-    // Standard check value for "123456789".
-    EXPECT_EQ(rt_crc32("123456789", 9), std::uint32_t(0xCBF43926u));
-    EXPECT_EQ(rt_crc32("", 0), std::uint32_t(0));
-}
 
 static void test_walker() {
     std::vector<rt_entry> entries = {
@@ -152,10 +143,6 @@ static void test_validate_rejects() {
     EXPECT_EQ(rt_validate(T(tb), 4), int(RT_ERR_SIZE));
     EXPECT_EQ(rt_validate(nullptr, 100), int(RT_ERR_SIZE));
     {
-        Bytes b = MakeTable(good, false);
-        EXPECT_EQ(rt_validate(T(b), b.size()), int(RT_ERR_CRC));
-    }
-    {
         Bytes b = MakeTable({E(0x200, 0x100, RT_KIND_MEM, 0x1000, 0), E(0x100, 0x100, RT_KIND_ZERO, 0, 0)});
         EXPECT_EQ(rt_validate(T(b), b.size()), int(RT_ERR_ORDER));
     }
@@ -234,13 +221,13 @@ static void CompareWalkers(const Bytes& old_table, const Bytes& new_table, std::
 }
 
 static void test_compact_boundaries() {
-    static_assert(sizeof(rt_header) == 32, "table header layout");
+    static_assert(sizeof(rt_header) == 16, "table header layout");
     static_assert(sizeof(rt_compact_entry) == RT_ENTRY_COMPACT, "compact entry layout");
     static_assert(sizeof(rt_entry) == RT_ENTRY_WIDE, "wide entry layout");
-    EXPECT_EQ(rt_table_bytes(1000, RT_ENTRY_COMPACT), 16292u);
-    EXPECT_EQ(rt_table_bytes(10000, RT_ENTRY_COMPACT), 160292u);
-    EXPECT_EQ(rt_table_bytes(1000, RT_ENTRY_WIDE), 24292u);
-    EXPECT_EQ(rt_table_bytes(10000, RT_ENTRY_WIDE), 240292u);
+    EXPECT_EQ(rt_table_bytes(1000, RT_ENTRY_COMPACT), 16276u);
+    EXPECT_EQ(rt_table_bytes(10000, RT_ENTRY_COMPACT), 160276u);
+    EXPECT_EQ(rt_table_bytes(1000, RT_ENTRY_WIDE), 24276u);
+    EXPECT_EQ(rt_table_bytes(10000, RT_ENTRY_WIDE), 240276u);
     EXPECT_EQ(rt_table_bytes(1, 20), 0u);
     const std::uint64_t compact_limit = std::uint64_t(UINT32_MAX) * 4 + 3;
     const std::vector<rt_entry> entries = {
@@ -325,11 +312,6 @@ static void test_compact_validation() {
             break;
         }
         EXPECT_EQ(rt_validate(T(broken), broken.size()), RT_ERR_ENTRY);
-    }
-    {
-        Bytes broken = valid;
-        broken[sizeof(rt_header)] ^= 0x10;
-        EXPECT_EQ(rt_validate(T(broken), broken.size()), RT_ERR_CRC);
     }
     const Bytes overlap = PackTable({E(1, 3, RT_KIND_ZERO, 0, 0), E(3, 1, RT_KIND_ZERO, 0, 0)});
     EXPECT_EQ(rt_validate(T(overlap), overlap.size()), RT_ERR_ORDER);
@@ -418,18 +400,8 @@ static void test_indexed_tables() {
                 }
             }
             if (count < RT_INDEX_MIN_ENTRIES) continue;
-            // A forged index is refused even when its CRC has been repaired.
             // Guards and truncation checks cover the index's actual byte span.
             for (const Bytes* source : {&compact_or_wide, &wide}) {
-                for (std::uint32_t slot : {0u, 1u, 32u, 64u}) {
-                    Bytes broken = *source;
-                    auto* header = reinterpret_cast<rt_header*>(broken.data());
-                    const std::size_t index_offset = sizeof(rt_header) + std::size_t(count) * header->entry_bytes;
-                    auto* index = reinterpret_cast<std::uint32_t*>(broken.data() + index_offset);
-                    index[slot] = UINT32_MAX;
-                    header->entries_crc = rt_crc32(broken.data() + sizeof(rt_header), broken.size() - sizeof(rt_header));
-                    EXPECT_EQ(rt_validate(T(broken), broken.size()), RT_ERR_ENTRY);
-                }
                 EXPECT_EQ(rt_validate(T(*source), source->size() - 1), RT_ERR_SIZE);
                 Bytes guarded(source->size() + 32, 0xA5);
                 std::memcpy(guarded.data(), source->data(), source->size());
@@ -481,40 +453,16 @@ static void test_place_on_fragments() {
 // Provider over in-memory disc files that also remembers which ByteSource
 // object it handed out for which external path, so the placer can map a
 // pointer back to a placement.
-class RecordingProvider final : public riftwii::ContentProvider {
+class RecordingProvider final : public MapProvider {
 public:
-    std::map<std::string, Bytes> disc;
-    std::map<std::string, Bytes> ext;
     std::map<const riftwii::ByteSource*, std::string> opened_externals;
-    riftwii::OpenStatus open_disc(const std::string& p, std::unique_ptr<riftwii::ByteSource>& out,
-                                  std::string& error) override {
-        auto it = disc.find(p);
-        if (it == disc.end()) { error = "no such disc file"; return riftwii::OpenStatus::NotFound; }
-        out.reset(new riftwii::MemorySource(it->second));
-        return riftwii::OpenStatus::Ok;
-    }
     riftwii::OpenStatus open_external(const std::string& p, std::unique_ptr<riftwii::ByteSource>& out,
                                       std::string& error) override {
-        auto it = ext.find(p);
-        if (it == ext.end()) { error = "no such external file"; return riftwii::OpenStatus::NotFound; }
-        out.reset(new riftwii::MemorySource(it->second));
-        opened_externals[out.get()] = p;
-        return riftwii::OpenStatus::Ok;
+        const auto status = MapProvider::open_external(p, out, error);
+        if (status == riftwii::OpenStatus::Ok) opened_externals[out.get()] = p;
+        return status;
     }
 };
-
-static riftwii::FilePatch P(const std::string& disc, const std::string& external, std::uint64_t offset,
-                            std::uint64_t length, std::uint64_t fileoffset, bool resize, bool create) {
-    riftwii::FilePatch f;
-    f.disc = disc;
-    f.external = external;
-    f.offset = offset;
-    f.length = length;
-    f.file_offset = fileoffset;
-    f.resize = resize;
-    f.create = create;
-    return f;
-}
 
 struct Scenario {
     Bytes disc;                                   // the "partition data" bytes
@@ -555,14 +503,14 @@ static bool BuildScenario(Scenario& s, std::string& err) {
     s.mem_e3 = e3;
 
     // A: same-size partial replacement, stays in place.
-    if (!riftwii::build_replacement(P("/A", "/E1", 0x100, 0x80, 0, false, false), s.provider, s.a, err)) return false;
+    if (!riftwii::build_replacement(MakePatch("/A", "/E1", 0x100, 0x80, 0, false, false), s.provider, s.a, err)) return false;
     // B: grows (0x400 -> 0x900) so it is relocated; two composed patches.
     std::vector<riftwii::FilePatch> bp;
-    bp.push_back(P("/B", "/E2", 0x300, 0x600, 0x100, true, false));   // [0x300,0x800) E2[0x100..0x600), [0x800,0x900) zero
-    bp.push_back(P("/B", "/E1", 0x10, 0x20, 0, false, false));        // [0x10,0x30) E1[0..0x20)
+    bp.push_back(MakePatch("/B", "/E2", 0x300, 0x600, 0x100, true, false));   // [0x300,0x800) E2[0x100..0x600), [0x800,0x900) zero
+    bp.push_back(MakePatch("/B", "/E1", 0x10, 0x20, 0, false, false));        // [0x10,0x30) E1[0..0x20)
     if (!riftwii::apply_patches(bp, s.provider, s.b, err)) return false;
     // C: created from a memory-held external, zero-padded to 0x180.
-    if (!riftwii::build_replacement(P("/C", "/E3", 0, 0x180, 0, true, true), s.provider, s.c, err)) return false;
+    if (!riftwii::build_replacement(MakePatch("/C", "/E3", 0, 0x180, 0, true, true), s.provider, s.c, err)) return false;
 
     s.layout = {
         {s.a.get(), kAOffset, kAOffset},
@@ -583,7 +531,7 @@ static bool BuildScenario(Scenario& s, std::string& err) {
         }
         return riftwii::place_on_fragments(s.sd_layout.at(it->second), off, len, out, e);
     };
-    return riftwii::build_redirect_table(s.layout, place, 7, 0xABCD, s.table, err);
+    return riftwii::build_redirect_table(s.layout, place, s.table, err);
 }
 
 // What the resident runtime will do with the runs.
@@ -698,8 +646,6 @@ static void test_flatten_shape() {
     // (DISC, SD, DISC, SD, SD, ZERO), C two (MEM, ZERO) = 9 entries.
     EXPECT_EQ(rt_validate(T(s.table), s.table.size()), int(RT_OK));
     EXPECT_EQ(T(s.table)->entry_count, std::uint32_t(9));
-    EXPECT_EQ(T(s.table)->sdio_fd, std::uint32_t(7));
-    EXPECT_EQ(T(s.table)->tag, std::uint64_t(0xABCD));
 }
 
 static void test_oracle() {
@@ -746,7 +692,7 @@ static void test_builder_table_formats() {
     provider.ext["/E"] = Bytes(20, 2);
     std::unique_ptr<riftwii::AppliedFile> file;
     std::string error;
-    EXPECT_TRUE(riftwii::build_replacement(P("/D", "/E", 0, 20, 0, false, false), provider, file, error));
+    EXPECT_TRUE(riftwii::build_replacement(MakePatch("/D", "/E", 0, 20, 0, false, false), provider, file, error));
     for (std::uint32_t kind : {RT_KIND_MEM, RT_KIND_SD, RT_KIND_USB}) {
         for (std::uint64_t source : {0xFFFFFFFFull, 0x100000000ull}) {
             const riftwii::ExternalPlacer place = [kind, source](const riftwii::ByteSource*, std::uint64_t,
@@ -756,7 +702,7 @@ static void test_builder_table_formats() {
                 return true;
             };
             Bytes table;
-            EXPECT_TRUE(riftwii::build_redirect_table({{file.get(), 3, 0}}, place, 9, 42, table, error));
+            EXPECT_TRUE(riftwii::build_redirect_table({{file.get(), 3, 0}}, place, table, error));
             EXPECT_EQ(T(table)->entry_bytes, source <= UINT32_MAX ? RT_ENTRY_COMPACT : RT_ENTRY_WIDE);
             EXPECT_EQ(rt_read_entry(T(table), 0).vstart, 3u);
             EXPECT_EQ(rt_read_entry(T(table), 0).source, source);
@@ -781,7 +727,7 @@ static void test_builder_rejects_overlap() {
         return true;
     };
     Bytes table;
-    EXPECT_FALSE(riftwii::build_redirect_table(bad, place, 0, 0, table, err));
+    EXPECT_FALSE(riftwii::build_redirect_table(bad, place, table, err));
     EXPECT_TRUE(err.find("overlap") != std::string::npos);
     // A placer that under-delivers is caught.
     riftwii::ExternalPlacer shortp = [](const riftwii::ByteSource*, std::uint64_t, std::uint64_t len,
@@ -794,20 +740,19 @@ static void test_builder_rejects_overlap() {
         return true;
     };
     std::vector<riftwii::VirtualFileLayout> one = {{s.a.get(), 0x1000, 0x1000}};
-    EXPECT_FALSE(riftwii::build_redirect_table(one, shortp, 0, 0, table, err));
-    // A file with nothing but in-place original bytes yields an empty table.
+    EXPECT_FALSE(riftwii::build_redirect_table(one, shortp, table, err));
+    // The external file replaces the whole file even when the bytes match.
     RecordingProvider p;
     p.disc["/X"] = Bytes(16, 1);
     p.ext["/Y"] = Bytes(16, 1);
     std::unique_ptr<riftwii::AppliedFile> x;
-    EXPECT_TRUE(riftwii::build_replacement(P("/X", "/Y", 0, 0, 0, true, false), p, x, err));
+    EXPECT_TRUE(riftwii::build_replacement(MakePatch("/X", "/Y", 0, 0, 0, true, false), p, x, err));
     std::vector<riftwii::VirtualFileLayout> same = {{x.get(), 0x100, 0x100}};
-    EXPECT_TRUE(riftwii::build_redirect_table(same, place, 0, 0, table, err));
+    EXPECT_TRUE(riftwii::build_redirect_table(same, place, table, err));
     EXPECT_EQ(T(table)->entry_count, std::uint32_t(1));  // the external replaces everything
 }
 
 int main() {
-    test_crc();
     test_walker();
     test_validate_rejects();
     test_compact_boundaries();

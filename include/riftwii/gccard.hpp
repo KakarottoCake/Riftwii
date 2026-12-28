@@ -69,9 +69,6 @@ struct GcSave {
     std::uint8_t banner_format = 0;     // entry byte 7: bits 0-1 banner (0 none, 1 CI8, 2 RGB5A3), bit 2 animation
     std::uint32_t image_offset = 0;     // the banner and icons, bytes into the save
     std::uint16_t icon_format = 0;      // 2 bits per icon frame, 8 frames
-    std::uint16_t icon_speed = 0;       // 2 bits per icon frame
-    std::uint8_t permissions = 0;
-    std::uint8_t copy_count = 0;
     std::uint32_t comment_offset = 0;   // bytes into the save
     // False when the save's blocks are out of range, loop, are shared with
     // another save or do not add up to its block count. It can still be
@@ -124,12 +121,15 @@ bool gc_card_export(const std::vector<std::uint8_t>& card, unsigned slot, std::v
 bool gc_card_export(const std::uint8_t* card, std::size_t card_bytes, unsigned slot, std::vector<std::uint8_t>& gci,
                     std::string& error);
 
+// Batch imports skip duplicates and stop at the first full card.
+enum class GcImportFailure { Unusable, Duplicate, Full };
+
 // Adds a .gci's save to the card. Refused when the same game code, maker
 // and file name are already there, or blocks or directory slots run out.
 // The save's blocks are taken after the BAT's last allocated block, as
 // the SDK takes them; `slot_out`, when given, gets its directory slot.
 bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint8_t>& gci, std::string& error,
-                    unsigned* slot_out = nullptr);
+                    unsigned* slot_out = nullptr, GcImportFailure* failure = nullptr);
 
 // The save's first icon frame as 32x32 RGBA8 (4096 bytes, rows top
 // down). False when the save has no icon or its icon does not fit in it.

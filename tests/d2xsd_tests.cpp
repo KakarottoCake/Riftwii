@@ -116,8 +116,6 @@ void test_reload_between_opens_opens_again() {
     CHECK(ios.reads == 2);
     CHECK(ios.dead_handle_calls == 0);
     CHECK(riftwii::wii::d2x_sd_last_error().empty());
-    std::cout << "second open after a reload: IOS_Open calls=" << ios.opens << " inits=" << ios.inits
-              << " fd=" << riftwii::wii::d2x_sd_fd() << " sector read=" << (ios.reads == 2) << '\n';
 }
 
 // Back to IOS 58 for the menu: the driver choice goes with the cIOS, so the
@@ -381,11 +379,6 @@ s32 IOS_Close(s32 fd) {
     ++ios.closes;
     ios.live_fd = -1;
     return 0;
-}
-
-s32 IOS_Ioctl(s32, s32, void*, u32, void*, u32) {
-    CHECK(false);
-    return -1;
 }
 
 s32 IOS_Ioctlv(s32 fd, s32 command, u32, u32, ioctlv*) {

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <sys/stat.h>
 
+#include "hookmemory.hpp"
 #include "log.hpp"
 #include "plugins.hpp"
 #include "riftwii/blobstate.hpp"
@@ -52,32 +53,7 @@ static_assert(kReadAheadSectors == 0 ||
                    (kReadAheadSectors & (kReadAheadSectors - 1u)) == 0),
               "RIFTWII_VSD_READAHEAD_KB must be 0, 4, 8, 16 or 32");
 
-std::uint32_t align_up(std::uint32_t v) { return (v + 31) & ~31u; }
-
 const vsd_header& header() { return *reinterpret_cast<const vsd_header*>(riftwii_vsd_bin); }
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
-}
-
-void sync_code(std::uint32_t address, std::uint32_t bytes) {
-    DCFlushRange(reinterpret_cast<void*>(address), bytes);
-    ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
-}
-
-bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target) {
-    if ((word & 0xFC000003u) != 0x48000000u) return false;
-    std::int32_t delta = static_cast<std::int32_t>(word & 0x03FFFFFCu);
-    if (delta & 0x02000000) delta -= 0x04000000;
-    target = at + static_cast<std::uint32_t>(delta);
-    return true;
-}
-
-bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
-    if (!p.has_offset || p.value.empty()) return false;
-    return p.offset < static_cast<std::uint64_t>(start) + bytes && p.offset + p.value.size() > start;
-}
 
 const char* entry_name(unsigned e) {
     static const char* const names[VSD_ENTRIES] = {"IOS_OpenAsync", "IOS_CloseAsync", "IOS_IoctlAsync",
@@ -267,7 +243,6 @@ bool find_vsd_image(const std::string& name, VsdImage& out, std::string& why) {
         return false;
     }
     out.readahead_sectors = kReadAheadSectors;
-    out.readahead_anchor = 0;
     if (kReadAheadSectors != 0 && !out.on_usb) {
         out.readahead_anchor =
             sd_image_data_first(stat(out.path.c_str(), &st) == 0 ? out.path : vsd_part_name(out.path, 1));
@@ -312,11 +287,7 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     if (known_functions != nullptr) {
         for (unsigned e = 0; e < VSD_ENTRIES; ++e) out.functions[e] = known_functions[e];
     } else {
-        std::vector<CodeRange> text;
-        for (std::size_t i = 0; i < kDolTextSections; ++i) {
-            const DolSection& s = dol.sections[i];
-            if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-        }
+        const auto text = loaded_ranges(dol, DolRanges::Text);
         IpcSymbols symbols;
         IpcApi api;
         if (!find_ipc_symbols(text, symbols, why) || !find_ipc_api(text, symbols, api, why)) {
@@ -352,18 +323,12 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     //    as Project M 3.6's codes read fixed addresses in Brawl's MEM2
     //    heaps (0x90e60f10, its sound loader) and crashed when they moved.
     out.code_bytes = align_up(h.size);
-    // The bounce buffer after the extent table, sized for the device.
-    const std::uint32_t bounce_bytes = vsd_bounce_bytes_for(device.backend);
-    static_assert(VSD_BOUNCE_BYTES_USB % RTVSD_SECTOR_BYTES == 0 && VSD_BOUNCE_BYTES_SD % RTVSD_SECTOR_BYTES == 0 &&
-                      VSD_BOUNCE_BYTES_USB >= RTVSD_SECTOR_BYTES && VSD_BOUNCE_BYTES_SD >= RTVSD_SECTOR_BYTES,
+    // The bounce buffer after the extent table.
+    constexpr std::uint32_t bounce_bytes = VSD_BOUNCE_BYTES;
+    static_assert(bounce_bytes % RTVSD_SECTOR_BYTES == 0 && bounce_bytes >= RTVSD_SECTOR_BYTES,
                   "the bounce buffer holds whole sectors, 32-aligned");
-    // The read-ahead's windows live in the bounce buffer. A buffer smaller
-    // than the largest window turns the read-ahead off for that window size
-    // (below, with a boot.log line): shrinking VSD_BOUNCE_BYTES_SD that far
-    // has to be a choice, so this stops the build until it is made here.
-    static_assert(RTVSD_RA_MAX_SECTORS * RTVSD_SECTOR_BYTES <= VSD_BOUNCE_BYTES_SD &&
-                      RTVSD_RA_MAX_SECTORS * RTVSD_SECTOR_BYTES <= VSD_BOUNCE_BYTES_USB,
-                  "the largest read-ahead window must fit the bounce buffer (else read-ahead turns off)");
+    static_assert(RTVSD_RA_MAX_SECTORS * RTVSD_SECTOR_BYTES <= bounce_bytes,
+                  "the largest read-ahead window must fit the bounce buffer");
     const bool paged = !image.pages.empty();
     out.state_bytes = align_up(vsd_state_bytes(paged, image.extents.size(), bounce_bytes));
     out.code_in_mem2 = mem1_veneers != 0;
@@ -434,8 +399,8 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
         return false;
     }
     for (const MemoryPatch& p : patches) {
-        bool hit = overlaps(p, out.data_base, out.data_bytes) || overlaps(p, out.code_base, out.code_bytes);
-        for (std::uint32_t f : out.functions) hit = hit || (f != 0 && overlaps(p, f, 4));
+        bool hit = raw_overlap(p, out.data_base, out.data_bytes) || raw_overlap(p, out.code_base, out.code_bytes);
+        for (std::uint32_t f : out.functions) hit = hit || (f != 0 && raw_overlap(p, f, 4));
         if (hit) {
             char buf[128];
             std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
@@ -493,10 +458,7 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     }
     vsd_card_registers(st->card.sectors, st->card.sdhc != 0, st->card.cid, st->card.csd);
     const std::uint32_t window_bytes = image.readahead_sectors * RTVSD_SECTOR_BYTES;
-    if (image.readahead_sectors != 0 && window_bytes > bounce_bytes) {
-        logf("Virtual SD card: read-ahead off; its %u KiB window does not fit the %u KiB bounce buffer\n",
-             window_bytes / 1024, bounce_bytes / 1024);
-    } else if (image.readahead_sectors != 0) {
+    if (image.readahead_sectors != 0) {
         // In the bounce buffer: no MEM2 of its own. Project+ leaves Brawl
         // only a few KB to spare (a separate 32 KiB buffer stopped it
         // making its menu heap in Dolphin, a black screen).
@@ -574,7 +536,7 @@ bool install_vsd_hook(VsdHook& hook, std::string& why) {
         return false;
     }
     DCFlushRange(reinterpret_cast<void*>(hook.stage_base), hook.data_bytes);
-    if (!hook.code_in_mem2) sync_code(hook.code_base, hook.code_bytes);
+    if (!hook.code_in_mem2) sync_hook_code(hook.code_base, hook.code_bytes);
     // The game's functions to the trampolines, through a veneer each when
     // the code is in MEM2 (out of a branch's reach).
     unsigned hooked = 0, veneer = 0;
@@ -586,7 +548,7 @@ bool install_vsd_hook(VsdHook& hook, std::string& why) {
             const std::uint32_t at = hook.veneers + veneer++ * 16;
             const auto jump = encode_absolute_jump(kScratchRegister, target);
             store_words(at, jump.data(), 4);
-            sync_code(at, 16);
+            sync_hook_code(at, 16);
             target = at;
         }
         std::uint32_t branch = 0;
@@ -595,7 +557,7 @@ bool install_vsd_hook(VsdHook& hook, std::string& why) {
             continue;
         }
         store_words(f, &branch, 1);
-        sync_code(f & ~31u, 32);
+        sync_hook_code(f & ~31u, 32);
         ++hooked;
     }
     if (hooked == 0) {

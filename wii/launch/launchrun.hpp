@@ -18,7 +18,6 @@ namespace riftwii::wii {
 using MissingModConfirmation = std::function<bool(const std::vector<MissingModInput>&)>;
 
 bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& source = LaunchSource());
-bool RunDump(const std::vector<std::string>& disc_paths, const std::string& sd_dir, std::string& error);
 bool ProbeInserted(std::string& game_id, std::string& title, std::string& error,
                    std::uint8_t* revision = nullptr, std::uint8_t* disc_number = nullptr);
 bool CompileSelection(const std::vector<PackageChoices>& packages, CompiledMod& out, std::string& error,

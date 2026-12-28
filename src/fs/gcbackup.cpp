@@ -15,6 +15,7 @@
 #include <tuple>
 
 #include "riftwii/gccard.hpp"
+#include "riftwii/makefolders.hpp"
 
 namespace riftwii {
 
@@ -29,12 +30,6 @@ constexpr unsigned kMaxSerial = 99;
 
 const char kExtension[] = ".raw";
 const char kUndo[] = "-undo";
-
-std::string two_digits(unsigned v) {
-    char buf[4];
-    std::snprintf(buf, sizeof buf, "%02u", v % 100);
-    return buf;
-}
 
 // Reads exactly `count` digits at `text`; false on anything else.
 bool read_digits(const char* text, unsigned count, unsigned& out) {
@@ -55,18 +50,6 @@ long long file_length(const std::string& path) {
     struct stat st;
     if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return -1;
     return static_cast<long long>(st.st_size);
-}
-
-// Makes `folder` and every folder above it after the device ("sd:/").
-void make_folders(const std::string& folder) {
-    const std::size_t device = folder.find(":/");
-    std::size_t at = device == std::string::npos ? 1 : device + 2;
-    while (at <= folder.size()) {
-        const std::size_t slash = folder.find('/', at);
-        const std::size_t end = slash == std::string::npos ? folder.size() : slash;
-        mkdir(folder.substr(0, end).c_str(), 0777);
-        at = end + 1;
-    }
 }
 
 }  // namespace
@@ -101,8 +84,8 @@ std::string gc_card_backup_folder(const std::string& card_path) {
 
 std::string gc_backup_name(const GcBackupStamp& stamp) {
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%04u-%s-%s_%s%s", stamp.year % 10000, two_digits(stamp.month).c_str(),
-                  two_digits(stamp.day).c_str(), two_digits(stamp.hour).c_str(), two_digits(stamp.minute).c_str());
+    std::snprintf(buf, sizeof buf, "%04u-%02u-%02u_%02u%02u", stamp.year % 10000, stamp.month % 100,
+                  stamp.day % 100, stamp.hour % 100, stamp.minute % 100);
     std::string name = buf;
     if (stamp.serial >= 2) name += "-" + std::to_string(stamp.serial);
     if (stamp.undo) name += kUndo;
@@ -163,10 +146,8 @@ std::string gc_backup_new_name(const std::vector<std::string>& existing, GcBacku
     }
     now.serial = 0;
     for (;;) {
-        const auto same = [&](const GcBackupStamp& t) {
-            return t.year == now.year && t.month == now.month && t.day == now.day && t.hour == now.hour &&
-                   t.minute == now.minute && t.serial == now.serial;
-        };
+        const auto same = [&](const GcBackupStamp& stamp) { return order_key(stamp) == order_key(now); };
+        // Even a date outside the parser's range can already have a file with that name.
         const std::string name = gc_backup_name(now);
         const bool free = std::none_of(taken.begin(), taken.end(), same) &&
                           std::find(existing.begin(), existing.end(), name) == existing.end();

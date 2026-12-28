@@ -91,9 +91,8 @@ To leave, hold one of these for two seconds:
 - HOME and - on a Wii Remote alone
 - L, R, Z and Start on a GameCube controller
 
-RVZ GAMES (EXPERIMENTAL)
-------------------------
-If an RVZ game does not start or play, use a WBFS or ISO copy.
+RVZ GAMES
+---------
 .rvz files play straight from games, without turning them back into an
 ISO, and mods work on them too. RiftWii checks each one when you pick
 it. Zstandard or no compression with chunks of 32 to 128 KiB plays
@@ -319,9 +318,9 @@ There is one kind of RiftWii release, and every RiftWii updates to
 the newest one (Settings > Check for a new version). Burned discs
 are at your own risk, because they wear the Wii's drive more than
 Nintendo's discs.
-Experimental features (packs on the USB drive, RVZ games, the
-GameCube adapter in games, in-game screenshots, code builds, the
-virtual SD card) are not yet confirmed on every Wii and may not
+Experimental features (packs on the USB drive, the GameCube
+adapter in games, in-game screenshots, code builds, the virtual SD
+card) are not yet confirmed on every Wii and may not
 work on yours.
 
 TROUBLESHOOTING
@@ -368,8 +367,6 @@ KNOWN LIMITS
   and are skipped.
 - Code builds read their files from the SD card or from a virtual SD
   card image (riftwii/sd.raw).
-- RVZ games are tested in Dolphin, which has no d2x: RVZ games on the
-  USB drive still need checking on a real Wii.
 
 LICENSE, SOURCE AND CREDITS
 ---------------------------

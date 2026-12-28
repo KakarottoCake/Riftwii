@@ -64,8 +64,8 @@ void Init() {
 
 void* TryMem2Alloc(std::size_t& bytes) {
     if (g_mem1_floor == 0 || bytes == 0 || bytes > kMaxCheckedBytes) return nullptr;
-    // Keep the early update pack on malloc's free list so other heap users
-    // can reuse it even if menu art has since grown above it.
+    // On malloc's free list afterwards, so other heap users can reuse the
+    // block even if menu art has since grown above it.
     const std::size_t mem1_bytes = kMem1Ceiling > g_mem1_floor ? kMem1Ceiling - g_mem1_floor : 0;
     bytes = std::max(bytes, mem1_bytes + 32);
     // malloc/memalign return null when _sbrk_r refuses growth. Only
@@ -88,7 +88,6 @@ bool g_console_type_as_wii = false;
 bool g_wii_u_card_slots = false;
 bool g_wii_u_picture = false;
 u32 g_jelly_cut_after = 0;
-u32 g_ctgp_accept_wait_ms = 0;
 #ifdef RIFTWII_TEST_LIMITS
 void* g_pieces[64];
 
@@ -133,7 +132,6 @@ void TestBallast() {
         else if (ReadSetting(line, "wii_u_card_slots", v)) g_wii_u_card_slots = v != 0;
         else if (ReadSetting(line, "wii_u_picture", v)) g_wii_u_picture = v != 0;
         else if (ReadSetting(line, "jelly_cut_after", v)) g_jelly_cut_after = v;
-        else if (ReadSetting(line, "ctgp_accept_wait_ms", v)) g_ctgp_accept_wait_ms = v;
     }
     std::fclose(f);
     // Never freed: the run (menu and launch) has that much less.
@@ -169,7 +167,6 @@ bool TestConsoleTypeAsWii() { return g_console_type_as_wii; }
 bool TestWiiUCardSlots() { return g_wii_u_card_slots; }
 bool TestWiiUPicture() { return g_wii_u_picture; }
 u32 TestJellyCutAfter() { return g_jelly_cut_after; }
-u32 TestCtgpAcceptWaitMs() { return g_ctgp_accept_wait_ms; }
 
 void DetectDolphin() {
     // Asked while IOS is up: PoisonReloadArea runs mid-reload. Once is

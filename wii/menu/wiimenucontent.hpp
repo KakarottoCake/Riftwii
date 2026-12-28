@@ -56,6 +56,6 @@ private:
 // A reader supplies its session to keep it open across all its contents.
 bool ReadMenuContentFromNand(const TmdContent& content, const MenuContentAllocator& allocate,
                              std::size_t& size, const char* who, std::string& why,
-                             NandPermissionSession* permissions = nullptr);
+                             NandPermissionSession& permissions);
 
 }  // namespace riftwii::wii

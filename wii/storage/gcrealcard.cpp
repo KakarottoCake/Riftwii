@@ -21,6 +21,7 @@
 
 #include "boot.hpp"
 #include "log.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcreal.hpp"
 
@@ -77,8 +78,6 @@ bool sram_card_id(int slot, std::array<u8, 12>& id) {
 // Keeping reads synchronous avoids CARD's async removal callback cancelling
 // its watchdog while a raw-read completion is still pending.
 int read_sector(int slot, unsigned address, unsigned latency, void* buffer) {
-    if (!gc_real_dma_range(reinterpret_cast<std::uintptr_t>(buffer), CARD_READSIZE))
-        return CARD_ERROR_FATAL_ERROR;
     const u64 started = gettime();
     while (!EXI_Lock(slot, EXI_DEVICE_0, nullptr)) {
         if (removed[slot] || ticks_to_millisecs(gettime() - started) >= 1000)
@@ -261,18 +260,13 @@ int GcRealCard::ReadBlocks(unsigned bytes, std::vector<std::uint8_t>& out) {
     // CARD_Mount has finished all DMA. Its MEM1 workarea is now our bounce
     // buffer; vectors and ordinary memalign allocations may be in MEM2.
     auto* buffer = static_cast<u8*>(card_workarea);
-    // A big third-party card is 16 MB, read whole. The DOL is built without
-    // exceptions, so a vector that cannot grow aborts the menu: ask malloc
-    // first, which says no instead, and report the card as unreadable.
-    void* room = std::malloc(bytes);
-    if (!room) {
+    // A large third-party card takes 16 MB. Report a full heap instead of aborting the menu.
+    if (!try_resize(out, bytes)) {
         logf("Memory card: no room for a copy of the %u KB card in slot %c; nothing was read (libogc code %d).\n",
              bytes >> 10, 'A' + slot_, CARD_ERROR_INSSPACE);
         Close();
         return CARD_ERROR_INSSPACE;
     }
-    std::free(room);
-    out.resize(bytes);
     s32 result = CARD_ERROR_READY;
     for (unsigned at = 0; at < bytes; at += CARD_READSIZE) {
         result = read_sector(slot_, at, latency_, buffer);

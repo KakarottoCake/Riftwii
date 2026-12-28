@@ -12,11 +12,8 @@ struct HomebrewApp {
     std::string folder;
     std::string program;
     std::string path;
-    std::string device;
     std::string coder;
     std::string version;
-    std::string date;
-    std::string description;
     std::vector<std::string> arguments;
     std::string problem;
     std::string meta_name;   // meta.xml's <name>, empty without one

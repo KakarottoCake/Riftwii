@@ -28,29 +28,36 @@
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/playtime.hpp"
 #include "riftwii/profiles.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
 namespace {
 
 constexpr const char* kHistoryPath = "sd:/riftwii/history.txt";
-constexpr const char* kPlayLogName = "/title/00000001/00000002/data/play_rec.dat";
+alignas(32) constexpr char kPlayLogName[] = "/title/00000001/00000002/data/play_rec.dat";
 PlayHistory g_history;
 PlayTotals g_totals;
 bool g_totals_loaded = false;
 bool g_totals_blocked = false;  // there, but not read: never written over
 bool g_totals_from_backup = false;  // read from the .bak: kept until a new file is in
 bool g_history_loaded = false;
-constexpr const char* kHomeOrderPath = "sd:/riftwii/order.txt";
-std::vector<std::string> g_home_order;
-bool g_home_order_loaded = false;
-bool g_home_order_unreadable = false;  // there, but not read: never written over
+
+struct SavedOrder {
+    const char* path;
+    std::vector<std::string> keys;
+    bool loaded = false;
+    bool unreadable = false;  // there, but not read: never written over
+};
+SavedOrder g_home_order{"sd:/riftwii/order.txt", {}};
+SavedOrder g_app_order{"sd:/riftwii/homebrew-order.txt", {}};
+
+SavedOrder& OrderFor(OrderList list) {
+    return list == OrderList::Homebrew ? g_app_order : g_home_order;
+}
+
 constexpr const char* kCaseColoursPath = "sd:/riftwii/case_colors.txt";
 CaseColourOverrides g_case_colours;
 bool g_case_colours_loaded = false;
-
-bool read_text(const std::string& path, std::string& text) {
-    return ReadTextFile(path, text);
-}
 
 }  // namespace
 
@@ -105,7 +112,7 @@ bool LoadGameCheats(const std::string& game_id, int revision, bool download, Che
 
 std::string BorderNote(const std::string& game_id) {
     std::string text;
-    if (game_id.empty() || !read_text("sd:/riftwii/choices/" + game_id + ".video", text)) return "";
+    if (game_id.empty() || !ReadTextFile("sd:/riftwii/choices/" + game_id + ".video", text)) return "";
     const bool side = text.find("side_borders = yes") != std::string::npos;
     const bool top = text.find("top_borders = yes") != std::string::npos;
     if (side && top) return tr("Last time, this game left black borders on all sides.");
@@ -118,7 +125,7 @@ const PlayHistory& History() {
     if (!g_history_loaded) {
         g_history_loaded = true;
         std::string text;
-        if (read_text(kHistoryPath, text)) g_history.parse(text);
+        if (ReadTextFile(kHistoryPath, text)) g_history.parse(text);
     }
     return g_history;
 }
@@ -140,8 +147,7 @@ const PlayTotals& Totals() {
         } else {
             // Absent is a first start; there but unreadable is not: writing a new file would erase every total.
             struct stat st;
-            const std::string backup = std::string(kPlayTotalsPath) + ".bak";
-            if (stat(kPlayTotalsPath, &st) == 0 || stat(backup.c_str(), &st) == 0) {
+            if (stat(kPlayTotalsPath, &st) == 0 || stat(backup_path.c_str(), &st) == 0) {
                 g_totals_blocked = true;
                 logf("Play time: %s is there but could not be read, so no play time is added or saved this time\n",
                      kPlayTotalsPath);
@@ -205,9 +211,13 @@ std::size_t ReadPlayLog(const std::string& emulated_nand, std::uint8_t* buffer) 
         return got;
     }
     if (NandOpen() < 0) return 0;
-    alignas(32) static const char kPath[] = "/title/00000001/00000002/data/play_rec.dat";
+    const auto read_and_close = [&](s32 handle) -> std::size_t {
+        const s32 bytes = ISFS_Read(handle, buffer, kPlayLogBytes);
+        ISFS_Close(handle);
+        return bytes > 0 ? static_cast<std::size_t>(bytes) : 0;
+    };
     std::size_t got = 0;
-    s32 fd = ISFS_Open(kPath, ISFS_OPEN_READ);
+    s32 fd = ISFS_Open(kPlayLogName, ISFS_OPEN_READ);
     // The Wii Menu's own file can be closed to an app until IOS's NAND
     // permission check is opened (as for its write, boot.cpp). That patch
     // runs under a marker on the card, as the Message Board's does: found at
@@ -226,20 +236,14 @@ std::size_t ReadPlayLog(const std::string& emulated_nand, std::uint8_t* buffer) 
             } else {
                 std::fclose(made);
                 NandPermissionSession permissions("Play time");
-                fd = ISFS_Open(kPath, ISFS_OPEN_READ);
+                fd = ISFS_Open(kPlayLogName, ISFS_OPEN_READ);
                 if (fd < 0) logf("Play time: play_rec.dat refused (%d), permission check %s\n", fd, permissions.IsOpen() ? "open" : "not open");
-                if (fd >= 0) {
-                    const s32 r = ISFS_Read(fd, buffer, kPlayLogBytes);
-                    ISFS_Close(fd);
-                    got = r > 0 ? static_cast<std::size_t>(r) : 0;
-                }
+                if (fd >= 0) got = read_and_close(fd);
             }
             std::remove(kTry);
         }
     } else if (fd >= 0) {
-        const s32 r = ISFS_Read(fd, buffer, kPlayLogBytes);
-        ISFS_Close(fd);
-        got = r > 0 ? static_cast<std::size_t>(r) : 0;
+        got = read_and_close(fd);
     }
     NandClose();
     return got;
@@ -347,10 +351,15 @@ namespace {
 // Reads at most kHomeOrderMaxBytes of the order file, however large it
 // is: a file grown past that still gives its first games, cut back to
 // its last whole line. False when it is there but cannot be read.
-bool ReadHomeOrderFile(std::vector<std::string>& order) {
+bool ReadHomeOrderFile(const char* file, std::vector<std::string>& order) {
     struct stat st;
-    if (stat(kHomeOrderPath, &st) != 0) return true;  // no file yet: nothing listed
-    FILE* f = std::fopen(kHomeOrderPath, "rb");
+    std::string path = file;
+    if (stat(path.c_str(), &st) != 0) {
+        // A power cut between the two renames leaves only the backup.
+        path += ".bak";
+        if (stat(path.c_str(), &st) != 0) return true;
+    }
+    FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     std::string head(kHomeOrderMaxBytes, '\0');
     const std::size_t got = std::fread(&head[0], 1, head.size(), f);
@@ -361,31 +370,33 @@ bool ReadHomeOrderFile(std::vector<std::string>& order) {
     if (failed) return false;
     head.resize(got);
     if (cut)
-        logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", kHomeOrderPath,
+        logf("Home order: %s is larger than %u KiB, so only its first %u KiB are read\n", path.c_str(),
              static_cast<unsigned>(kHomeOrderMaxBytes >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));
-    order = parse_home_order(home_order_whole_lines(head, cut));
+    order = parse_home_order(whole_lines(head, cut));
     return true;
 }
 
 }  // namespace
 
-const std::vector<std::string>& HomeOrder() {
-    if (!g_home_order_loaded) {
-        g_home_order_loaded = true;
-        g_home_order_unreadable = !ReadHomeOrderFile(g_home_order);
-        if (g_home_order_unreadable)
-            logf("Home order: %s is there but could not be read, so moves are not saved over it\n", kHomeOrderPath);
+const std::vector<std::string>& HomeOrder(OrderList list) {
+    SavedOrder& saved = OrderFor(list);
+    const char* path = saved.path;
+    if (!saved.loaded) {
+        saved.loaded = true;
+        saved.unreadable = !ReadHomeOrderFile(path, saved.keys);
+        if (saved.unreadable)
+            logf("Home order: %s is there but could not be read, so moves are not saved over it\n", path);
         else
-            logf("Home order: %u game(s) in %s\n", static_cast<unsigned>(g_home_order.size()), kHomeOrderPath);
+            logf("Home order: read %u tiles from %s.\n", static_cast<unsigned>(saved.keys.size()), path);
     }
-    return g_home_order;
+    return saved.keys;
 }
 
 const CaseColourOverrides& PlayerCaseColours() {
     if (!g_case_colours_loaded) {
         g_case_colours_loaded = true;
         std::string text;
-        if (read_text(kCaseColoursPath, text)) {
+        if (ReadTextFile(kCaseColoursPath, text)) {
             const int skipped = parse_case_colour_overrides(text, g_case_colours);
             logf("Case colors: %u line(s) in %s\n", static_cast<unsigned>(g_case_colours.size()), kCaseColoursPath);
             if (skipped > 0)
@@ -405,42 +416,41 @@ void ForgetCardHistoryAndOrder() {
     g_totals = PlayTotals{};
     g_totals_loaded = false;
     g_totals_blocked = false;
-    g_home_order.clear();
-    g_home_order_loaded = false;
-    g_home_order_unreadable = false;
+    g_home_order = SavedOrder{g_home_order.path, {}};
+    g_app_order = SavedOrder{g_app_order.path, {}};
 }
 
-void SaveHomeOrder(const std::vector<std::string>& order) {
-    HomeOrder();
-    g_home_order = order;
+bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
+    HomeOrder(list);
+    SavedOrder& saved = OrderFor(list);
+    const char* path = saved.path;
+    saved.keys = order;
     // A file that could not be read is kept: writing the moves over it
     // would lose every place it holds.
-    if (g_home_order_unreadable) {
-        logf("Home order: the move lasts until RiftWii closes; %s is left as it was\n", kHomeOrderPath);
-        return;
+    if (saved.unreadable) {
+        logf("Home order: the move lasts until RiftWii closes; %s is left as it was\n", path);
+        return false;
+    }
+    const std::string text = serialize_home_order(order);
+    // Homebrew's list: only what ReadHomeOrderFile reads back counts as
+    // saved. A longer file (120 apps with very long folder names) would lose
+    // its end at the next start, so the file on the card stays as it was.
+    // Home's own list is written as before: its first 64 KiB come back,
+    // and a move near the front is kept.
+    if (list == OrderList::Homebrew && text.size() > kHomeOrderMaxBytes) {
+        logf("Home order: %s would be %u KiB, more than the %u KiB read back, so it is left as it was and the "
+             "new order lasts until RiftWii closes\n",
+             path, static_cast<unsigned>((text.size() + 1023) >> 10), static_cast<unsigned>(kHomeOrderMaxBytes >> 10));
+        return false;
     }
     mkdir("sd:/riftwii", 0777);
-    // Written beside it and renamed over it, so a card pulled mid-write
-    // leaves the old order whole (as settings.txt is written).
-    const std::string temp = std::string(kHomeOrderPath) + ".part";
-    const std::string text = serialize_home_order(order);
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    bool ok = f != nullptr;
-    if (f) {
-        ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-        ok = std::fclose(f) == 0 && ok;
+    if (!ReplaceWholeFile(path, text.data(), text.size())) {
+        logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", path);
+        return false;
     }
-    if (ok) {
-        std::remove(kHomeOrderPath);
-        ok = std::rename(temp.c_str(), kHomeOrderPath) == 0;
-    }
-    if (!ok) {
-        std::remove(temp.c_str());
-        logf("Home order: %s could not be written, so the new order lasts until RiftWii closes\n", kHomeOrderPath);
-        return;
-    }
-    logf("Home order: %u game(s) written to %s\n", static_cast<unsigned>(std::min(order.size(), kHomeOrderMaxGames)),
-         kHomeOrderPath);
+    logf("Home order: wrote %u tiles to %s.\n", static_cast<unsigned>(std::min(order.size(), kHomeOrderMaxGames)),
+         path);
+    return true;
 }
 
 std::string PlayNote(const std::string& game_id, bool compact) {
@@ -459,7 +469,8 @@ std::string PlayNote(const std::string& game_id, bool compact) {
 namespace {
 
 // The cheats picked for the game, as a code list (empty when none).
-std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log) {
+std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log,
+                                   CheatWarning* problem = nullptr) {
     count = 0;
     if (!state.model.game.cheats) return {};
     CheatFile file;
@@ -479,7 +490,23 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
         names = &saved->second;
     }
     if (names->empty()) return {};
-    std::vector<std::uint8_t> gct = build_gct(file, *names, count);
+    std::string incomplete;
+    std::vector<std::uint8_t> gct = build_gct(file, *names, count, &incomplete);
+    if (!incomplete.empty()) {
+        if (log) logf("Cheats: %s may run past the end of its code.\n", incomplete.c_str());
+        const CheatWarning warning{
+            tr("This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}", {incomplete}),
+            source};
+        if (problem) *problem = warning;
+        // The launch itself: the file the player answered for may be gone by
+        // now (a drive pulled out after Continue), and this one's cheat is
+        // another one (CodeRabbit on #894).
+        if (log && state.cheat_warning_asked && state.cheat_warning_accepted != warning.key()) {
+            logf("Cheats: all left out: that cheat, from %s, isn't the one you were asked about.\n", source.c_str());
+            count = 0;
+            return {};
+        }
+    }
     if (log)
         logf("Cheats: %u of %u picked for %s\n", static_cast<unsigned>(count),
              static_cast<unsigned>(names->size()), state.game_id.c_str());
@@ -591,6 +618,13 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error) {
     return PrepareCodeBuilds(state.model, state.game_id, CheatGct(state, count, false), launch, error);
 }
 
+CheatWarning IncompleteCheatWarning(const FrontendState& state) {
+    std::size_t count = 0;
+    CheatWarning warning;
+    CheatGct(state, count, false, &warning);
+    return warning;
+}
+
 bool UsbClassicOnDefault(const FrontendState& state) {
     // A channel on the Wii's own NAND or a WFS drive is handed to the
     // system's loader, with none of RiftWii's pad code: not promised there
@@ -604,6 +638,24 @@ std::string DefaultAspectFor(const FrontendState& state) {
     const bool virtual_console = state.use_channel && state.channel_index < state.channels.size() &&
                                  state.channels[state.channel_index].kind.kind == ChannelKind::VirtualConsole;
     return default_aspect(Settings().aspect, virtual_console, TvShapeSwitchable());
+}
+
+// Settings > Controllers, the same for every game: the GameCube adapter,
+// GameCube controllers' rumble and their calibrated sticks.
+static void AddGcPadSettings(LaunchExtras& extras) {
+    const std::string& adapter = Settings().gc_adapter;
+    extras.gc_adapter = adapter == "on"     ? GcAdapterMode::On
+                        : adapter == "demo" ? GcAdapterMode::Demo
+                        : adapter == "off"  ? GcAdapterMode::Off
+                                            : GcAdapterMode::Auto;
+    extras.gc_rumble_off = Settings().gc_rumble == "off";
+    extras.pad_calibrated = LoadPadCalibrationTable(extras.pad_calibration);
+}
+
+void PrepareGcPadSettings() {
+    LaunchExtras extras = CurrentLaunchExtras();
+    AddGcPadSettings(extras);
+    SetLaunchExtras(std::move(extras));
 }
 
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless) {
@@ -632,8 +684,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     // The game's own setting, or with it Off, the form an enabled pack asks
     // for (riftwii-controllers).
     const std::string gc_controllers = state.model.effective_gc_controllers();
-    extras.gc_standin = gc_controllers == "classic" || gc_controllers == "nunchuk" || gc_controllers == "sideways" ||
-                        gc_controllers == "pointing" || gc_controllers == "gamecube";
+    extras.gc_standin = riftwii::is_controller_form(gc_controllers);
     extras.gc_standin_nunchuk = gc_controllers == "nunchuk";
     extras.gc_standin_sideways = gc_controllers == "sideways";
     extras.gc_standin_pointing = gc_controllers == "pointing";
@@ -665,15 +716,8 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     }
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);
-    const std::string& adapter = Settings().gc_adapter;
-    extras.gc_adapter = adapter == "on"     ? GcAdapterMode::On
-                        : adapter == "demo" ? GcAdapterMode::Demo
-                        : adapter == "off"  ? GcAdapterMode::Off
-                                            : GcAdapterMode::Auto;
-    extras.gc_rumble_off = Settings().gc_rumble == "off";
-    extras.pad_calibrated = LoadPadCalibrationTable(extras.pad_calibration);
-    extras.screenshots = Settings().screenshots == "on" || Settings().screenshots == "demo";
-    extras.screenshots_demo = Settings().screenshots == "demo";
+    AddGcPadSettings(extras);
+    extras.screenshots = Settings().screenshots == "on";
     extras.cheat_gct = CheatGct(state, extras.cheat_count, true);
     CodeBuildLaunch builds;
     std::string error;
@@ -737,10 +781,6 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.restart_args = RestartArguments(state, extras, headless);
     SetLaunchExtras(std::move(extras));
 }
-
-}  // namespace riftwii::wii
-
-namespace riftwii::wii {
 
 std::string PlayTimeNote(const std::string& game_id, bool gamecube) {
     if (Settings().play_history == "off") return "";

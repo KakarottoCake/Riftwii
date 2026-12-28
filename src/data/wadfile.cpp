@@ -146,15 +146,6 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
     return true;
 }
 
-bool read_wad_banner(const ByteSource& source, const WadMetadata& metadata,
-                     const std::uint8_t common_key[16], std::vector<std::uint8_t>& out, std::string& error) {
-    std::uint8_t title_key[16] = {};
-    const bool decrypted = decrypt_title_key(metadata.ticket.data(), metadata.ticket.size(), common_key, title_key, error);
-    const bool read = decrypted && read_wad_banner_with_title_key(source, metadata, title_key, out, error);
-    clear_wad_key(title_key, sizeof title_key);
-    return read;
-}
-
 void clear_wad_key(std::uint8_t* bytes, std::size_t size) {
     volatile std::uint8_t* destination = bytes;
     for (std::size_t i = 0; i < size; ++i) destination[i] = 0;
@@ -281,10 +272,8 @@ bool encode_wad_cache(const WadCacheRecord& record, std::vector<std::uint8_t>& o
         bytes[28 + i] = static_cast<std::uint8_t>(record.modified >> (56 - i * 8));
         bytes[36 + i] = static_cast<std::uint8_t>(record.title_id >> (56 - i * 8));
     }
-    for (unsigned i = 0; i < 4; ++i) {
-        bytes[44 + i] = static_cast<std::uint8_t>(record.banner_size >> (24 - i * 8));
-        bytes[48 + i] = static_cast<std::uint8_t>(record.banner_head.size() >> (24 - i * 8));
-    }
+    put_be32(bytes.data() + 44, record.banner_size);
+    put_be32(bytes.data() + 48, static_cast<std::uint32_t>(record.banner_head.size()));
     std::copy(record.banner_head.begin(), record.banner_head.end(), bytes.begin() + 52);
     const Sha1Digest hash = sha1(bytes.data(), bytes.size() - 20);
     std::copy(hash.begin(), hash.end(), bytes.end() - 20);

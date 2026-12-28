@@ -444,9 +444,6 @@ msgstr "Juegos"
 msgid "Menu"
 msgstr "Menú"
 
-msgid "Finding games"
-msgstr "Buscar juegos"
-
 msgid "Games on the SD card"
 msgstr "Juegos en la tarjeta SD"
 
@@ -560,9 +557,6 @@ msgstr "Se aplica la próxima vez que se abra RiftWii."
 
 msgid "Starting"
 msgstr "Iniciando"
-
-msgid "Dumping files from"
-msgstr "Copiando archivos de"
 
 msgid "The game takes over the screen when it is ready."
 msgstr "El juego aparecerá en pantalla cuando esté listo."
@@ -890,9 +884,6 @@ msgstr "Este juego necesita casi toda la memoria de la Wii, y los bloques de {1}
 
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "Los packs en USB son experimentales; si falla, cópialos a la SD."
-
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "El RVZ es experimental para los juegos de GameCube; si falla, usa una copia ISO."
 
 msgid "Play at your own risk:"
 msgstr "Juega bajo tu propia responsabilidad:"
@@ -1292,9 +1283,6 @@ msgstr "24 horas"
 
 msgid "Menu font"
 msgstr "Fuente del menú"
-
-msgid "Add a picture:"
-msgstr "Añade una imagen:"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "RiftWii se detuvo al leer la fuente del Menú de Wii la última vez, así que usa la suya. Envía un informe de problemas para que se pueda arreglar."
@@ -2114,9 +2102,6 @@ msgstr "{1}: {2}. Está activado."
 
 msgid "Your cIOS is out of date"
 msgstr "Tu cIOS está desactualizado"
-
-msgid "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}"
-msgstr "IOS{1} es {2}. Usas un cIOS desactualizado, y eso hace más difícil saber qué causa cada error, así que actualiza al cIOS más reciente (d2x v11 beta3). Sigue esta guía: {3}"
 
 msgid "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download."
 msgstr "Aún no hay archivo de trucos y la red no está activa. Revisa la configuración de Internet de la Wii y luego elige Descargar."
@@ -3348,38 +3333,17 @@ msgstr "Quién hizo las partes de RiftWii y su licencia."
 msgid "Your SteamGridDB key."
 msgstr "Tu clave de SteamGridDB."
 
-msgid "RiftPlay: play Wii and GameCube games with friends online"
-msgstr "RiftPlay: juega a Wii y GameCube en línea con amigos"
+msgid "RiftPlay: both hands count in Wii Sports boxing"
+msgstr "RiftPlay: las dos manos cuentan en el boxeo de Wii Sports"
 
-msgid "GameCube LAN games over the internet with a room code"
-msgstr "Juegos LAN de GameCube por internet con código de sala"
+msgid "RiftPlay: two players can start Wii Sports baseball"
+msgstr "RiftPlay: el béisbol de Wii Sports ya empieza entre dos"
 
-msgid "Cheats work together with mods like Newer Super Mario Bros."
-msgstr "Los trucos funcionan con mods como Newer Super Mario Bros."
+msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
+msgstr "RiftPlay: menos cortes en Wii Party tras un minijuego"
 
-msgid "Wii U Pro Controller in Project+ and other Brawl mods"
-msgstr "Mando Pro de Wii U en Project+ y otros mods de Brawl"
-
-msgid "The menu shows sooner after you start RiftWii"
-msgstr "El menú aparece antes al iniciar RiftWii"
-
-msgid "Controls packs: a button layout of its own for a game"
-msgstr "Packs de controles: una asignación propia para un juego"
-
-msgid "RVZ note before a game starts"
-msgstr "Aviso de RVZ antes de empezar un juego"
-
-msgid "Show again"
-msgstr "Mostrar de nuevo"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "No volver a mostrar desactivó el aviso de RVZ antes de empezar un juego."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "Desactivaste el aviso «RVZ es experimental» que aparece antes de empezar un juego RVZ. Mostrar de nuevo lo vuelve a activar. Los avisos de un juego concreto siguen activos."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "El aviso de RVZ vuelve a aparecer antes de los juegos RVZ."
+msgid "RiftPlay: a report shows where London 2012 froze"
+msgstr "RiftPlay: un informe muestra dónde se paró Londres 2012"
 
 msgid "Channel background"
 msgstr "Fondo de los canales"
@@ -3641,6 +3605,12 @@ msgstr "Parte delantera"
 
 msgid "Spin"
 msgstr "Girar"
+
+msgid "Take out the disc"
+msgstr "Sacar el disco"
+
+msgid "Put the disc back"
+msgstr "Guardar el disco"
 
 msgid "Music file"
 msgstr "Archivo de música"
@@ -5415,15 +5385,6 @@ msgstr "Quita el PIN y desbloquea todos los juegos."
 msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
 msgstr "Los juegos para mayores de la edad elegida piden este PIN. Si lo olvidas, borra parental_pin de sd:/riftwii/settings.txt."
 
-msgid "Return to the Wii Menu or turn off the console."
-msgstr "Vuelve al menú de Wii o apaga la consola."
-
-msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
-msgstr "Ve al Canal Homebrew o al Menú de Wii, reinicia o apaga la consola."
-
-msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
-msgstr "Ve al Canal Homebrew, al Menú de Wii o a Priiloader, o apaga la consola."
-
 msgid "Show more settings. You can find them in Search even when this is off."
 msgstr "Muestra más ajustes. Puedes encontrarlos con la búsqueda aunque esté desactivado."
 
@@ -5616,8 +5577,23 @@ msgstr "Muestra los juegos que ocultaste. El control parental sigue activo."
 msgid "Open Home on the first page or the page with your last game."
 msgstr "Abre Inicio en la primera página o en la de tu último juego."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "Elige el orden de Inicio. En tu propio orden, mantén B y pulsa A para mover un juego."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "Elige el orden de Inicio. Cuando veas B+A: mover, mantén B y pulsa A sobre una ficha."
+
+msgid "Clear the search to move tiles."
+msgstr "Borra la búsqueda para mover fichas."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "Jugados hace poco muestra primero lo más reciente. Cambia de vista para mover fichas."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "Esta vista no tiene cuadrícula. Usa Portadas, Canales o Nombres para mover fichas."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "El Canal Disco siempre va primero. Mueve otra ficha."
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "No se pudo guardar el orden de Inicio en la tarjeta SD. Durará hasta que cierres RiftWii."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "Elige cuándo se apaga la música del menú al iniciar un juego."
@@ -5777,9 +5753,6 @@ msgstr "No se pudo reproducir nada de {1}. Pulsa A para elegir otra música."
 
 msgid "Choose a song, playlist or folder for the menu."
 msgstr "Elige una canción, lista o carpeta para el menú."
-
-msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
-msgstr "Un ajuste de prueba te devuelve al menú de Wii. Pulsa A para quitarlo."
 
 msgid "Quit from the HOME Menu to return to the Wii Menu."
 msgstr "Sal del juego desde HOME para volver al menú de Wii."
@@ -6228,8 +6201,8 @@ msgstr "La música del menú de Wii empezará la próxima vez que se inicie Rift
 msgid "Checking your network..."
 msgstr "Comprobando la red..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "Únete a la sala de un amigo con su código, o conéctate con su dirección IP o nombre."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "Elige una sala pública, o escribe el código, la dirección IP o el nombre de host de un amigo."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "No se pudo conectar a tu red local. Comprueba los ajustes de internet de Wii e inténtalo de nuevo."
@@ -6263,6 +6236,27 @@ msgstr "Encuentra y juega con otras Wiis en la misma red local."
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "O redirige el puerto UDP 53780 en tu router a {1} y da a tus amigos tu dirección IP pública."
+
+msgid "Type a code or address"
+msgstr "Escribir código o dirección"
+
+msgid "No public rooms to join for this game right now."
+msgstr "Ahora no hay salas para unirse a este juego."
+
+msgid "The room list could not be loaded."
+msgstr "No se pudo cargar la lista de salas."
+
+msgid "Downloads are off in Settings."
+msgstr "Las descargas están desactivadas en Ajustes."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "Escribe un código de sala, o la dirección IP o el nombre de host de un amigo."
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "Sala pública. Pulsa A para unirte a ella cuando empiece el juego. Su anfitrión puede ver tu dirección de internet."
+
+msgid "Get the list of public rooms again."
+msgstr "Vuelve a pedir la lista de salas públicas."
 
 msgid "Room code or host address"
 msgstr "Código de sala o dirección del anfitrión"
@@ -6318,8 +6312,8 @@ msgstr "No listada"
 msgid "Public"
 msgstr "Pública"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "Pública pone tu sala en riftwii.com/rooms y cualquiera puede unirse. No listada la reserva a los amigos que tengan el código."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "Pública muestra tu sala: cualquiera puede entrar y ver tu dirección de internet. No listada es para amigos con el código."
 
 msgid "Friends join with this code."
 msgstr "Tus amigos se unen con este código."
@@ -6413,6 +6407,24 @@ msgstr "Esta red"
 
 msgid "Wait for friends over the internet. RiftWii gets a room code for them when it can."
 msgstr "Espera a tus amigos por internet. RiftWii consigue un código de sala para ellos cuando puede."
+
+msgid "Look for games at start"
+msgstr "Buscar juegos al iniciar"
+
+msgid "Whether RiftWii looks for games each time it starts."
+msgstr "Si RiftWii busca juegos cada vez que arranca."
+
+msgid "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again."
+msgstr "No: muestra los juegos de la última vez y abre la unidad USB solo si hace falta. Para los nuevos, usa Buscar juegos de nuevo."
+
+msgid "Look for new games on your drives every time RiftWii starts."
+msgstr "Busca juegos nuevos en tus unidades cada vez que arranca RiftWii."
+
+msgid "The USB drive isn't connected or can't be read. Check it, then open the game again."
+msgstr "La unidad USB no está conectada o no se puede leer. Revísala y abre el juego de nuevo."
+
+msgid "This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again."
+msgstr "Este juego se movió o se borró, o no se puede leer. Usa Ajustes > Unidades > Buscar juegos de nuevo."
 
 msgid "Games on a USB drive"
 msgstr "Juegos en una unidad USB"
@@ -6737,3 +6749,36 @@ msgstr "Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UP
 
 msgid "I've forwarded it"
 msgstr "Ya lo he redirigido"
+
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "Esperando a las demás consolas ({1} s)"
+
+msgid "Connected to the other consoles"
+msgstr "Conectado con las demás consolas"
+
+msgid "empty"
+msgstr "vacío"
+
+msgid "not d2x"
+msgstr "no es d2x"
+
+msgid "Your cIOS installation is incomplete"
+msgstr "Tu instalación de cIOS está incompleta"
+
+msgid "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}"
+msgstr "Solo algunos de tus slots de cIOS tienen el cIOS más reciente (d2x v11 beta3). Los juegos usan slots distintos, así que estos también lo necesitan: {1}. Sigue esta guía: {2}"
+
+msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
+msgstr "Estos slots de cIOS necesitan el cIOS más reciente (d2x v11 beta3): {1}. Con un cIOS desactualizado cuesta más encontrar la causa de los errores. Sigue esta guía: {2}"
+
+msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
+msgstr "Este truco parece incompleto y puede bloquear el juego. Desactívalo o cámbialo: {1}"
+
+msgid "Search cheats"
+msgstr "Buscar trucos"
+
+msgid "1 cheat"
+msgstr "1 truco"
+
+msgid "{1} cheats"
+msgstr "{1} trucos"

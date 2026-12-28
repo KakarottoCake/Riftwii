@@ -139,11 +139,4 @@ GcTlutSites find_gc_tlut_sites(const std::vector<CodeRange>& text);
 // the loader writes over each stale address.
 std::uint32_t gc_tlut_li_for(std::uint32_t stale_word);
 
-// Patches the stale sites in place (`text` points at writable code, as
-// the loader's sections are) by writing each `li`, and returns the
-// addresses changed. Host tests use this; the loader itself finds the
-// sites and writes through its own Code so the change is flushed with
-// the rest.
-std::vector<std::uint32_t> patch_gc_tlut(const std::vector<CodeRange>& text);
-
 }  // namespace riftwii

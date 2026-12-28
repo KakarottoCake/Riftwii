@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/dol.hpp"
+
 // Finds the SDK's IPC entry points in a loaded game without SDK-specific
 // byte patterns. The DVD driver issues every disc command as
 //     li r4, <DI command>   ...   bl IOS_IoctlAsync
@@ -22,6 +24,21 @@ struct CodeRange {
     const std::uint8_t* bytes = nullptr;  // big-endian instructions
     std::size_t size = 0;
 };
+
+// Only for an already loaded program: the addresses are live pointers, not file offsets.
+enum class DolRanges { Text, All };
+
+inline std::vector<CodeRange> loaded_ranges(const DolHeader& dol, DolRanges which) {
+    const std::size_t count = which == DolRanges::Text ? kDolTextSections : kDolSections;
+    std::vector<CodeRange> ranges;
+    for (std::size_t index = 0; index < count; ++index) {
+        const DolSection& section = dol.sections[index];
+        if (!section.used()) continue;
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(section.address);
+        ranges.push_back({section.address, bytes, section.size});
+    }
+    return ranges;
+}
 
 struct IpcSymbols {
     std::uint32_t ioctl_async = 0;
@@ -184,8 +201,8 @@ bool reads_gc_ports(const std::uint8_t* bytes, std::size_t size);
 // analog mode with 0x40 in the top half (`oris rA, rB, 0x40`, the serial
 // interface's motor command) and calls SISetCommand and SITransferCommands,
 // two `bl` in a row. The function runs from the word after the previous
-// `blr`, and is only taken when that word starts like a function (`mflr r0`
-// or `stwu r1,-N(r1)` within three words, else an early return's `blr`
+// `blr`, and is only taken when that word starts like a function (`stwu
+// r1,-N(r1)` within three words, else an early return's `blr`
 // could put a hook mid-function) and none of its first four words, which
 // the hook's replay slot runs from elsewhere, is a relative branch. The
 // same in Super Mario Sunshine and Luigi's Mansion. `out` is 0 with `error`

@@ -137,26 +137,4 @@ bool ctgp_build_partition(const CtgpFatVolume& vol, const CtgpPartitionPlacement
     return true;
 }
 
-bool ctgp_build_sda_partition(const BlockReader& reader, std::uint64_t volume_lba,
-                              const CtgpPartitionPlacement& placement,
-                              std::vector<std::uint8_t>& out, std::string& error) {
-    if (!reader) {
-        error = "no way to read the card";
-        return false;
-    }
-    if (volume_lba > 0xFFFFFFFFull) {
-        error = "volume starts beyond 2 TiB";
-        return false;
-    }
-    std::vector<std::uint8_t> sector(512, 0);
-    if (!reader(volume_lba, 1, sector.data())) {
-        error = "could not read the boot sector";
-        return false;
-    }
-    CtgpFatVolume vol;
-    if (!ctgp_parse_boot_sector(sector.data(), sector.size(), static_cast<std::uint32_t>(volume_lba), vol, error))
-        return false;
-    return ctgp_build_partition(vol, placement, out, error);
-}
-
 }  // namespace riftwii

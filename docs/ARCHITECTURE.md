@@ -131,7 +131,7 @@ blob calls the same reset (found by the call near PADRead) on each
 button or stick change. Where the game has `SIProbe` (most Wii games
 leave it out; Bomberman Land has it and asks it for all four ports
 every frame), the blob hooks it as RiftWii's GameCube loader does (see
-`gc_ports_probe` below): a port the last `PADRead` filled from the
+`rt_si_probe` below): a port the last `PADRead` filled from the
 adapter or a USB pad answers as a GameCube controller while nothing of
 the console's own answers there (`runtime/rtsiprobe.h`, #510).
 
@@ -308,7 +308,11 @@ a 256-byte stack of its own (sized at every build by
 `tools/check_fault_stack.py`). It writes `/shared2/riftwii/crash.bin`. At its
 next start the menu turns that into `sd:/riftwii/gamecrash.txt`, deletes
 it, and offers to send a problem report. A game that freezes without an
-exception leaves nothing.
+exception leaves nothing, except in RiftPlay in a game on the
+`game_records_freezes` list: there the blob's tail, which other launches
+leave out, also hooks `OSGetTime`, and when RiftPlay has let no update
+through for 30 seconds the game thread's registers and stack go into the
+same record (`fault_on_clock`).
 
 **Virtual SD card** (`runtime/vsd/`, `runtime/rtvsd.c`, `wii/hooks/vsdhook.cpp`).
 When the code builds launched are inside `riftwii/sd.raw` (a FAT32 card
@@ -338,10 +342,8 @@ instead of 50 KB for a 4234-piece image, whose list beside Project+ and
 the GameCube adapter's blob left Brawl too little MEM2 and a black screen;
 in Dolphin, Project+'s start then read 42 pages beside 1,923 requests for
 data. An image on the USB drive keeps its list in memory, as the menu
-cannot make a file there; then the bounce buffer, sized by the loader
-for the device: 32 KB on USB, where every read into MEM1 needs it, and
-`VSD_BOUNCE_BYTES_SD`, 32 KB for now, on the SD card, where only an
-unaligned buffer does; counters in the state say how often) go to the
+cannot make a file there; then the 32 KiB bounce buffer (`VSD_BOUNCE_BYTES`),
+needed for reads into MEM1 on USB and for unaligned buffers on either device) go to the
 bottom of the MEM2 arena, staged at its top and copied down at the jump;
 the game reaches them through veneers at `0x80002300`, the code handler's
 list room a code build leaves free (below the MEM1 arena's top without
@@ -540,7 +542,7 @@ non-NTSC paths and other game regions keep their own behavior.
   the small `SIDecodeType(SIGetType(chan))` wrapper whose first call is
   one of `PADRead`'s), and a port a remote or the adapter filled in the
   last read (the game's own err -1, err 0 after the fill) answers as a
-  controller while nothing of its own answers there (`gc_ports_probe`).
+  controller while nothing of its own answers there (`rt_si_probe`).
   Some games never call `PADRead` from their own loop: they hand
   `PADSetSamplingCallback` a function that does, and the SDK's
   `SamplingHandler` runs it at the SI's polling interrupt, which comes
@@ -753,7 +755,7 @@ low memory that is put back, so keep them there. The test switch is
 `sd:/riftwii/gc/test/reset`: two presses made by the blob.
 
 **Two-disc games** (`runtime/gc/gc_disc.h`, issue #173). Home lists a
-game's `disc2.iso` with its disc 1 (`gc_second_disc_of`); at the launch
+game's `disc2.iso` with its disc 1 (`gc_catalog_hidden_by`); at the launch
 `find_second_disc` (`wii/launch/gclaunch.cpp`) passes the folder's disc
 2 of the same game ID to the plugin, which checks its header
 (`src/disc/gcdiscs.cpp`), grows the FST's room at MEM1's top to the
@@ -890,6 +892,15 @@ RiftWii's next start reads it once. Two kinds of start are caught:
   turns the read rule back on as it runs, so a start it can't carry out
   is still caught the old way. The Collector's Edition menu has no such routine
   and keeps the read rule: each of its games is a TGC of its own.
+  A menu in which the finder places none of the functions a memory card
+  is mounted with (`gc_exi_cannot_mount_card`; the Zelda disc's) is not a
+  game whose card failed: it leaves no `.card-off` note, so Home doesn't
+  say the game couldn't save, and takes away one an older version left.
+  The game it starts gets the card, or leaves a note of its own. That
+  holds for the disc's own program only, on a disc without ELF files, as
+  any other start can bring up a game whose card failed. A card file that
+  can't be read or mapped is still reported at the menu's start: the game
+  couldn't use it either.
 
 Only for an image on the SD card, with a way back. If IOS refuses to
 leave, exec.txt goes back to `--idle--` and the start runs as the game
@@ -986,8 +997,8 @@ The menu reserves no pool in the game's memory map (see [MEMORY.md](MEMORY.md#sh
 | `0x81200000` | The game's apploader, while it runs |
 | Top of arena 2, below its high end (a homebrew app's start only) | When the app lands on RiftWii's own memory (WiiSX, Wii64): the routine that finishes copying it, its plan and a small stack, about 2 KB (`channel/common/dolfar.S`, the far copy in `dolboot.c`) |
 | `0x80002300`–`0x80002470` | With a code build whose code list is elsewhere, or a game that clears MEM1's top and runs code from MEM2 (Resident Evil 4, 007 Quantum of Solace): veneers into code at MEM2's top, for the resident runtime (`0x80002300`–`0x800023F0`, 15 veneers) or virtual SD card (`0x80002300`–`0x80002380`, 8 veneers), crash recorder (`0x80002400`–`0x80002420`, 2 veneers, while code builds keep `0x80002380`–`0x800023A0` after the virtual SD card), screenshots (`0x80002420`–`0x80002440`, 2 veneers), and Wii Remote log or, in a code build, the Pro Controller translator alone (`0x80002440`–`0x80002470`, 3 reserved slots, and the exit slot stays unused) |
-| `0x80002480`–`0x80002DA0` | With low-memory veneers and no `gameconfig.txt` moving the list: the ordinary Gecko cheat list (`kLowCodeListStart`), kept in MEM1 so `C2`/`C0` assembly codes can branch into it. It has 2,336 bytes with netplay's jumps here, otherwise 2,656 bytes below the pad veneers or 2,912 bytes up to the return stub without them. |
-| `0x80002DA0`–`0x80002EE0` | Controller sync jumps (`kWiinetVeneers`, 20 slots, 320 bytes) when the game clears MEM1's top and can run the netplay code from MEM2's top. Other games have these jumps at the top of the MEM1 arena and the netplay code, with its state, at the bottom of MEM2's. |
+| `0x80002480`–`0x80002D50` | With low-memory veneers and no `gameconfig.txt` moving the list: the ordinary Gecko cheat list (`kLowCodeListStart`), kept in MEM1 so `C2`/`C0` assembly codes can branch into it. It has 2,256 bytes with netplay's jumps here, otherwise 2,656 bytes below the pad veneers or 2,912 bytes up to the return stub without them. |
+| `0x80002D50`–`0x80002EE0` | Controller sync jumps (`kWiinetVeneers`, 25 slots, 400 bytes) when the game clears MEM1's top and can run the netplay code from MEM2's top. Other games have these jumps at the top of the MEM1 arena and the netplay code, with its state, at the bottom of MEM2's. |
 | `0x80002EE0`–`0x80002FE0` | Pad hook veneers (`kPadVeneers`, 16 veneers, 256 bytes) into the pad blob at MEM2's top, right below the return stub |
 | `0x80002FE0`–`0x80003000` | Return to RiftWii's stub for code builds and games that clear MEM1's top (RE4, Ghostbusters, 007 Quantum of Solace). Below the OS globals and past every veneer; an ordinary cheat list ends before it. Other games keep the stub above their MEM1 arena, away from mod loaders' low-memory code |
 | Top of the game's MEM1 arena | Resident runtime code (for Super Smash Bros. Brawl only its jumps into the code, 256 bytes: the code is in MEM2, `game_needs_runtime_code_in_mem2`), then the pad code's jumps into MEM2 (256 bytes, one per hook site; on the MEM1 fallback the pad blob itself: a game that runs no code from MEM2, Twilight Princess, or `debug_off = padmem2`; `include/riftwii/padplace.hpp`), the screenshot blob, the crash blob and the Wii Remote log's blob below it. `tools/check_ingame_mem1.py` caps each blob on its own (each family of pad builds also has a budget its caps stay under), and the heaviest ordinary launch's MEM1 together, at build time: one total counts the pad code's 256 bytes of jumps (its place in MEM2), and a separate Twilight Princess total counts the largest pad blob in MEM1 alongside the other extras. A WiiWare or Virtual Console game has no FST, so its arena runs to `0x81800000`: the blobs are carved from there, never below the end of the loader's heap or of the game's program (`channel_extras_floor`) |
@@ -1196,7 +1207,9 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/saves/<ID>/` | Saves kept on the card |
 | `sd:/riftwii/history.txt` | Recently played |
 | `sd:/riftwii/order.txt` | Home's own order, one game a line as `drive:ID` (`src/data/homeorder.cpp`) |
-| `sd:/riftwii/homelist.txt` | The games Home found the last time it read the drives, one a line (`src/data/homelist.cpp`). Home shows them at once at the next start and replaces each drive's as that drive is read again; rewritten only when the games changed. Safe to delete |
+| `sd:/riftwii/homebrew-order.txt` | The Homebrew view's own order of apps, one app a line as `app:` and its folder, such as `app:sd:/apps/scummvm` (characters other than letters, digits, `-`, `_` and `.` percent-encoded, `src/data/appmeta.cpp`). Used only in Your order, and kept apart so moving an app doesn't move apps in Favorites (`wii/menu/gameextras.cpp`) |
+| `sd:/riftwii/homelist.txt` | Home's whole library as the last look at the drives found it: games, channels, WADs and emulator games, one a line (`src/data/homelist.cpp`). Home shows it at once at the next start and opens games from it, while `wii/menu/homescan.cpp` checks it against the drives behind it, or keeps it until the player looks again with Look for games at start off; rewritten only when something changed. Safe to delete |
+| `sd:/riftwii/homelist-due.txt` | With Look for games at start off: a look the player asked for has not finished, so the next start looks even so. Removed once one has (`wii/menu/homeremember.cpp`) |
 | `sd:/riftwii/imagecache.txt` | The headers of Wii images without an ID in their name and GameCube images, matched by path, size and last-written time (`src/data/imagecache.cpp`). GameCube RVZ files are checked for playability every scan. Plain GameCube images are checked before hiding duplicates, choosing a game or starting it. Only changes to the list cause a write. Safe to delete |
 | `sd:/riftwii/channelchecks.txt` | For each channel on the Wii that GameTDB's title list does not name: whether it stays off Home and why, matched by its title ID and a digest of its TMD (`src/data/channelchecks.cpp`). Look for games again ignores it. Only changes cause a write. Safe to delete |
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |

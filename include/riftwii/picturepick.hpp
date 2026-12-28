@@ -38,7 +38,6 @@ constexpr std::size_t kPicturePageSize = 6;
 
 std::string picture_libretro_url(PictureSource source, const std::string& system,
                                 const std::string& name = "");
-bool picture_candidate_valid(const PictureCandidate& candidate);
 bool picture_add_libretro(std::vector<PictureCandidate>& candidates, PictureSource source,
                           const std::string& system, const std::string& game,
                           const std::vector<std::string>& names);

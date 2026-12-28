@@ -86,22 +86,14 @@ bool ContentPath(const TmdContent& content, char* path, std::size_t room, const 
 
 bool ReadMenuContentFromNand(const TmdContent& content, const MenuContentAllocator& allocate,
                              std::size_t& size, const char* who, std::string& why,
-                             NandPermissionSession* permissions) {
+                             NandPermissionSession& permissions) {
     size = 0;
-    if (!allocate) {
-        why = "the System Menu content allocator is unavailable";
-        return false;
-    }
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         why = "the NAND could not be opened";
         return false;
     }
-    struct NandUse {
-        ~NandUse() { NandClose(); }
-    } nand_use;
-    NandPermissionSession local_permissions(who, false);
-    if (!permissions) permissions = &local_permissions;
-    const bool permissions_open = permissions->Open();
+    const bool permissions_open = permissions.Open();
     char path[64];
     if (!ContentPath(content, path, sizeof path, who, permissions_open, why)) return false;
     NandFile file(path, who, permissions_open);

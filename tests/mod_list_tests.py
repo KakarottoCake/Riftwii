@@ -17,12 +17,11 @@ mod_list = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod_list)
 
 
-def make_zip(names, comment=b""):
+def make_zip(names):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         for name in names:
             z.writestr(name, b"x" * 10)
-        z.comment = comment
     return out.getvalue()
 
 
@@ -86,7 +85,6 @@ class TextTests(unittest.TestCase):
 
     def test_cut_keeps_utf8_whole(self):
         text = mod_list.cut("★" * 40, 20)
-        text.encode("utf-8")  # no broken character
         self.assertLessEqual(len(text.encode()), 20)
 
     def test_game_ids(self):
@@ -142,6 +140,53 @@ class XmlTests(unittest.TestCase):
 
 
 
+class NotNowTests(unittest.TestCase):
+    """What says nothing about the mod itself is never remembered."""
+
+    class Answer(io.BytesIO):
+        def __init__(self, data, length):
+            super().__init__(data)
+            self.headers = {} if length is None else {"Content-Length": str(length)}
+
+    def web(self, data, length):
+        web = mod_list.Web.__new__(mod_list.Web)
+        web.open = lambda url: self.Answer(data, length)
+        return web
+
+    def test_a_download_cut_short_is_told_from_a_whole_one(self):
+        with self.assertRaises(mod_list.NotNow):
+            self.web(b"abc", 5).download("url", 100)
+        self.assertEqual(self.web(b"abcde", 5).download("url", 100), b"abcde")
+        self.assertEqual(self.web(b"abcde", None).download("url", 100), b"abcde")
+        with self.assertRaises(mod_list.Skip):
+            self.web(b"abcde", 5).download("url", 4)
+
+    def builder(self, files, look_inside):
+        builder = mod_list.Builder.__new__(mod_list.Builder)
+        builder.state = {"mods": {}, "files": files}
+        builder.look_inside = look_inside
+        return builder
+
+    def test_not_now_is_tried_again_and_a_skip_is_kept(self):
+        def cut(f):
+            raise mod_list.NotNow("the download stopped after 3 of 5 bytes")
+
+        def bad(f):
+            raise mod_list.Skip("no riivolution/*.xml")
+        builder = self.builder({}, cut)
+        self.assertIn("skip", builder.file_verdict({"_idRow": 7}))
+        self.assertEqual(builder.state["files"], {})
+        builder.look_inside = bad
+        builder.file_verdict({"_idRow": 7})
+        self.assertTrue(mod_list.cached_verdict_ok(builder.state["files"]["7"]))
+
+    def test_doubtful_old_skips_are_looked_at_once_more(self):
+        for reason in ("the download's size is not GameBanana's", "the download's MD5 is not GameBanana's",
+                       "7z could not read the .7z", "no 7z command to read a .rar"):
+            self.assertFalse(mod_list.cached_verdict_ok({"skip": reason}))
+            self.assertTrue(mod_list.cached_verdict_ok({"skip": reason, "v": mod_list.VERDICT_VERSION}))
+
+
 class ReviewLimitTests(unittest.TestCase):
     def test_program_must_fit_the_wii(self):
         self.assertEqual(mod_list.checked_program("a.xml"), "riivolution/a.xml")
@@ -184,10 +229,10 @@ class ExcludeTests(unittest.TestCase):
     def test_ids_and_comments(self):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+            self.addCleanup(os.unlink, f.name)
             f.write("# asked 2026-11-26\n678330\n  12345  # another\nnot-an-id\n\n")
         self.assertEqual(mod_list.read_excluded(f.name), {678330, 12345})
         self.assertEqual(mod_list.read_excluded(None), set())
-        os.unlink(f.name)
 
     def test_bom_and_odd_lines(self):
         import tempfile
@@ -234,6 +279,7 @@ class HostedTests(unittest.TestCase):
 
         def read(items):
             with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+                self.addCleanup(os.unlink, f.name)
                 json.dump(items, f)
             return mod_list.read_hosted(f.name)
 

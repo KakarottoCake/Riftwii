@@ -57,14 +57,9 @@ using CodeModCrashLogs = std::set<std::pair<std::string, std::string>>;
 
 // Lenient: blank lines, comments ('#'), lines that are no answer and a mod
 // named twice (its first answer kept) are skipped. Reading stops at
-// kCodeModsMaxAnswers.
-CodeModAnswers parse_code_mods(const std::string& text);
-// The first kCodeModsMaxBytes of a larger file, cut back to its last whole
-// line; text read whole is kept as it is.
-std::string code_mods_whole_lines(const std::string& head, bool cut);
-// The crash logs' lines of the same text (lenient in the same way; reading
-// stops at kCodeModsMaxCrashLogs).
-CodeModCrashLogs parse_code_mod_crash_logs(const std::string& text);
+// kCodeModsMaxAnswers. When requested, replace the crash log choices from
+// the same file, up to their own limit of kCodeModsMaxCrashLogs.
+CodeModAnswers parse_code_mods(const std::string& text, CodeModCrashLogs* crash_logs = nullptr);
 // The file, with a comment line first: the answers, then the crash logs.
 std::string serialize_code_mods(const CodeModAnswers& answers, const CodeModCrashLogs& crash_logs = {});
 

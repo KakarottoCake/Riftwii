@@ -15,7 +15,6 @@ public:
         SetPosition(x, y);
     }
     void Show(bool active);
-    void SetActive(bool active) { Show(active); }
     void Draw() override;
 
 private:

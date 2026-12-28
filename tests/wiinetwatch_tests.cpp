@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "riftwii/wiinetconfig.hpp"
 #include "rtwnet.h"
@@ -42,15 +43,15 @@ void test_watch_config() {
     assert(config.local_count == 0);
     assert(config.total_players == 0);
     assert(config.local_port == 53802);
-    assert(config.peer_port == 53800);
-    assert(config.peer_ip == ((192u << 24) | (168u << 16) | (1u << 8) | 10u));
+    assert(config.peer_ports[0] == 53800);
+    assert(config.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 10u));
 
     assert(parse("role=watch\nport=53804\npeer=127.0.0.1:53900\nlocal=2\nplayers=4\n"));
     assert(config.role == WNET_ROLE_WATCH);
     assert(config.local_count == 0);
     assert(config.total_players == 0);
     assert(config.local_port == 53804);
-    assert(config.peer_port == 53900);
+    assert(config.peer_ports[0] == 53900);
 
     assert(parse("role host\nlocal 1\nwatcher 192.168.1.50\nwatcher 192.168.1.51\n"));
     assert(config.role == WNET_ROLE_HOST && config.watcher_count == 2);
@@ -73,7 +74,6 @@ void test_watch_config() {
     for (uint32_t s = 0; s < WNET_MAX_SEATS; ++s) {
         assert(!wnet_seat_is_local(&wmap, s));
         assert(wnet_seat_to_phys(&wmap, s) == 0xFFu);
-        assert(!wnet_phys_is_allowed(&wmap, s));
     }
     char note[128];
     wnet_format_seat_note(&wmap, note, sizeof(note));
@@ -287,7 +287,7 @@ void test_watch_loss_resend_and_drop() {
         assert(ws->seats[0].hold == f && ws->seats[1].hold == f * 3u);
     }
 
-    /* Watcher 1 was dropped once its unacked frame fell out of the 64-frame ring. */
+    /* The missing frame has left the ring and the 256-update grace period has expired. */
     assert(w1.dropped == 1u);
     assert(w1.ack_frame == 16u);
     assert(!wnet_watch_should_send(&host, &w1, 110u, 110u * tpf, tpf));
@@ -301,7 +301,6 @@ void test_watcher_allowlist_timeout_and_port_map() {
     constexpr uint32_t kTicksPerSec = 60750000u;
     constexpr uint32_t kLocalIp = (192u << 24) | (168u << 16) | (1u << 8) | 10u;
     constexpr uint32_t kMask = 0xFFFFFF00u;
-    constexpr uint32_t kLanPeer = (192u << 24) | (168u << 16) | (1u << 8) | 20u;
     constexpr uint32_t kLanWatch1 = (192u << 24) | (168u << 16) | (1u << 8) | 30u;
     constexpr uint32_t kLanWatch2 = (192u << 24) | (168u << 16) | (1u << 8) | 31u;
     constexpr uint32_t kStrayIp = (192u << 24) | (168u << 16) | (1u << 8) | 99u;
@@ -344,15 +343,14 @@ void test_watcher_allowlist_timeout_and_port_map() {
     cfg.watcher_ips[1] = kWanIp;
     assert(riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
     cfg.watcher_ips[1] = kLanWatch2;
-    cfg.peer_ip = kWanIp;
+    cfg.peer_ips[0] = kWanIp;
     assert(riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
-    cfg.peer_ip = (127u << 24) | 1u;
+    cfg.peer_ips[0] = (127u << 24) | 1u;
     cfg.watcher_count = 0;
     assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
     cfg.role = WNET_ROLE_GUEST;
-    cfg.peer_ip = kWanIp;
+    cfg.peer_ips[0] = kWanIp;
     assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
-    assert(kLanPeer != 0u);
 }
 
 /* A host alone with a watcher: nothing to wait for, and the watcher sees
@@ -584,7 +582,36 @@ void test_watcher_standing_still_keeps_its_updates() {
     }
 }
 
+bool contains(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+
+// What each console of a room says when one console's launch failed and
+// the others stopped waiting for it: the host counts the guests that never
+// connected, and a guest tells "heard the host" from "never heard it".
+void test_wait_timeout_errors() {
+    const std::string lone = riftwii::wiinet_wait_timeout_error(true, 1, 1, false, 60);
+    assert(contains(lone, "the other console didn't connect within 60 seconds"));
+    assert(contains(lone, "Check its screen."));
+
+    const std::string one_of_two = riftwii::wiinet_wait_timeout_error(true, 2, 1, false, 60);
+    assert(contains(one_of_two, "1 of the other 2 consoles didn't connect within 60 seconds"));
+
+    const std::string none_of_three = riftwii::wiinet_wait_timeout_error(true, 3, 3, false, 60);
+    assert(contains(none_of_three, "none of the other 3 consoles connected within 60 seconds"));
+
+    const std::string heard = riftwii::wiinet_wait_timeout_error(false, 1, 1, true, 60);
+    assert(contains(heard, "the host didn't start the game within 60 seconds"));
+    assert(contains(heard, "another console whose launch failed"));
+
+    const std::string silent = riftwii::wiinet_wait_timeout_error(false, 1, 1, false, 66);
+    assert(contains(silent, "the host never answered within 66 seconds"));
+
+    // Every message names RiftPlay first, as its other launch errors do.
+    for (const std::string* message : {&lone, &one_of_two, &none_of_three, &heard, &silent})
+        assert(message->compare(0, 10, "RiftPlay: ") == 0);
+}
+
 int main() {
+    test_wait_timeout_errors();
     test_watch_config();
     test_watch_packet_codec();
     test_watch_loss_resend_and_drop();

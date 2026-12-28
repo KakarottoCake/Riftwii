@@ -4,6 +4,8 @@
 // bonus disc's menu finds it, and the packed program's FST made to point
 // at the outer disc. The headers and tables here are made up field by
 // field in the format's layout.
+#include "ppctext.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gctgc.hpp"
 
 #include "gc_tgc.h"
@@ -19,17 +21,6 @@ static int g_failures = 0;
 
 namespace {
 
-void put32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
-    b[at] = static_cast<std::uint8_t>(v >> 24);
-    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
-    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
-    b[at + 3] = static_cast<std::uint8_t>(v);
-}
-
-std::uint32_t get32(const std::vector<std::uint8_t>& b, std::size_t at) {
-    return std::uint32_t(b[at]) << 24 | std::uint32_t(b[at + 1]) << 16 | std::uint32_t(b[at + 2]) << 8 | b[at + 3];
-}
-
 // A TGC header with the layout of the ones on Nintendo's bonus discs: a
 // 0x8000-byte header, the packed disc's header area right after it, the
 // FST, the program, then the files, which the FST counts from a virtual
@@ -40,16 +31,16 @@ constexpr std::uint32_t kFileAreaVirtual = 0x0C000000;
 
 std::vector<std::uint8_t> make_header() {
     std::vector<std::uint8_t> h(riftwii::kGcTgcHeaderBytes, 0);
-    put32(h, 0x00, riftwii::kGcTgcMagic);
-    put32(h, 0x08, 0x8000);      // the header's size
-    put32(h, 0x0C, 0x10000);     // the packed disc header area
-    put32(h, 0x10, 0x18000);     // the FST
-    put32(h, 0x14, 0x40);
-    put32(h, 0x18, 0x80);
-    put32(h, 0x1C, 0x20000);     // the program
-    put32(h, 0x20, 0x8000);
-    put32(h, 0x24, kFileAreaReal);
-    put32(h, 0x34, kFileAreaVirtual);
+    riftwii::put_be32(&h[0x00], riftwii::kGcTgcMagic);
+    riftwii::put_be32(&h[0x08], 0x8000);      // the header's size
+    riftwii::put_be32(&h[0x0C], 0x10000);     // the packed disc header area
+    riftwii::put_be32(&h[0x10], 0x18000);     // the FST
+    riftwii::put_be32(&h[0x14], 0x40);
+    riftwii::put_be32(&h[0x18], 0x80);
+    riftwii::put_be32(&h[0x1C], 0x20000);     // the program
+    riftwii::put_be32(&h[0x20], 0x8000);
+    riftwii::put_be32(&h[0x24], kFileAreaReal);
+    riftwii::put_be32(&h[0x34], kFileAreaVirtual);
     return h;
 }
 
@@ -64,13 +55,13 @@ std::vector<std::uint8_t> make_fst(const std::vector<FileSpec>& files) {
     const std::uint32_t count = static_cast<std::uint32_t>(files.size()) + 1;
     std::vector<std::uint8_t> fst(12 * count, 0);
     fst[0] = 1;
-    put32(fst, 8, count);
+    riftwii::put_be32(&fst[8], count);
     std::vector<std::uint8_t> names{0};  // the root's name, empty
     for (std::size_t i = 0; i < files.size(); ++i) {
         const std::size_t at = 12 * (i + 1);
-        put32(fst, at, static_cast<std::uint32_t>(names.size()));  // a file: kind 0, then the name's offset
-        put32(fst, at + 4, files[i].offset);
-        put32(fst, at + 8, files[i].size);
+        riftwii::put_be32(&fst[at], static_cast<std::uint32_t>(names.size()));  // a file: kind 0, then the name's offset
+        riftwii::put_be32(&fst[at + 4], files[i].offset);
+        riftwii::put_be32(&fst[at + 8], files[i].size);
         names.insert(names.end(), files[i].name.begin(), files[i].name.end());
         names.push_back(0);
     }
@@ -94,13 +85,13 @@ void test_parse() {
     EXPECT_EQ(tgc.dol_end(), disc_offset + 0x28000u);
 
     // A largest FST size below its size is taken as its size.
-    put32(h, 0x18, 0);
+    riftwii::put_be32(&h[0x18], 0);
     EXPECT_TRUE(riftwii::parse_gc_tgc(h.data(), h.size(), disc_offset, kTgcBytes, image_bytes, tgc, why));
     EXPECT_EQ(tgc.fst_max, 0x40u);
 
     auto refused = [&](std::size_t field, std::uint32_t value) {
         std::vector<std::uint8_t> bad = make_header();
-        put32(bad, field, value);
+        riftwii::put_be32(&bad[field], value);
         riftwii::GcTgc out;
         out.dol_size = 1234;
         std::string reason;
@@ -129,14 +120,14 @@ void test_parse() {
 
 void test_dol_fits() {
     std::vector<std::uint8_t> dol(0x100, 0);
-    put32(dol, 0x00, 0x100);      // text 0 at 0x100
-    put32(dol, 0x90, 0x1000);     // 0x1000 bytes
-    put32(dol, 0x1C, 0x1100);     // data 0 at 0x1100
-    put32(dol, 0xAC, 0x6F00);     // up to 0x8000
+    riftwii::put_be32(&dol[0x00], 0x100);      // text 0 at 0x100
+    riftwii::put_be32(&dol[0x90], 0x1000);     // 0x1000 bytes
+    riftwii::put_be32(&dol[0x1C], 0x1100);     // data 0 at 0x1100
+    riftwii::put_be32(&dol[0xAC], 0x6F00);     // up to 0x8000
     std::string why;
     EXPECT_TRUE(riftwii::gc_tgc_dol_fits(dol.data(), dol.size(), 0x8000, why));
     EXPECT_TRUE(!riftwii::gc_tgc_dol_fits(dol.data(), dol.size(), 0x7FFF, why));
-    put32(dol, 0x1C, 0xFFFFFF00);  // wrapping round
+    riftwii::put_be32(&dol[0x1C], 0xFFFFFF00);  // wrapping round
     EXPECT_TRUE(!riftwii::gc_tgc_dol_fits(dol.data(), dol.size(), 0x8000, why));
     EXPECT_TRUE(!riftwii::gc_tgc_dol_fits(dol.data(), 0x80, 0x8000, why));
 }
@@ -155,19 +146,19 @@ void test_rebase() {
     // And a directory, whose words are indices and stay.
     std::vector<std::uint8_t> with_dir = fst;
     EXPECT_TRUE(riftwii::gc_tgc_rebase_fst(fst, tgc, why));
-    EXPECT_EQ(get32(fst, 12 + 4), disc_offset + kFileAreaReal);
-    EXPECT_EQ(get32(fst, 12 + 8), 0x1960u);
-    EXPECT_EQ(get32(fst, 24 + 4), disc_offset + kFileAreaReal + 0x2000);
-    EXPECT_EQ(get32(fst, 36 + 4), disc_offset);  // never read: the TGC's start
+    EXPECT_EQ(riftwii::be32(&fst[12 + 4]), disc_offset + kFileAreaReal);
+    EXPECT_EQ(riftwii::be32(&fst[12 + 8]), 0x1960u);
+    EXPECT_EQ(riftwii::be32(&fst[24 + 4]), disc_offset + kFileAreaReal + 0x2000);
+    EXPECT_EQ(riftwii::be32(&fst[36 + 4]), disc_offset);  // never read: the TGC's start
     // The names' table is left as it was.
     EXPECT_EQ(fst.size(), with_dir.size());
     EXPECT_EQ(int(fst[48]), 0);
 
     with_dir[24] = 1;  // entry 2 a directory: parent 0, next 3
-    put32(with_dir, 24 + 4, 0);
-    put32(with_dir, 24 + 8, 3);
+    riftwii::put_be32(&with_dir[24 + 4], 0);
+    riftwii::put_be32(&with_dir[24 + 8], 3);
     EXPECT_TRUE(riftwii::gc_tgc_rebase_fst(with_dir, tgc, why));
-    EXPECT_EQ(get32(with_dir, 24 + 8), 3u);
+    EXPECT_EQ(riftwii::be32(&with_dir[24 + 8]), 3u);
 
     // A file past the TGC's end: refused, the table unchanged.
     std::vector<std::uint8_t> past = make_fst({{"a", kFileAreaVirtual, 0x10},
@@ -188,7 +179,7 @@ void test_rebase() {
     EXPECT_TRUE(!riftwii::gc_tgc_rebase_fst(odd, tgc, why));
     // A count larger than the table, and no table.
     std::vector<std::uint8_t> counted = make_fst({{"e", kFileAreaVirtual, 0x10}});
-    put32(counted, 8, 1000);
+    riftwii::put_be32(&counted[8], 1000);
     EXPECT_TRUE(!riftwii::gc_tgc_rebase_fst(counted, tgc, why));
     std::vector<std::uint8_t> none;
     EXPECT_TRUE(!riftwii::gc_tgc_rebase_fst(none, tgc, why));
@@ -233,7 +224,7 @@ void test_find_files() {
 
     // A name past the table, or not ended inside it: passed over.
     std::vector<std::uint8_t> bad_name = make_fst({{"x.tgc", 0x200000, 0x10}});
-    put32(bad_name, 12, 0x00FFFFFF);
+    riftwii::put_be32(&bad_name[12], 0x00FFFFFF);
     EXPECT_TRUE(riftwii::find_gc_tgc_files(bad_name, 8).empty());
     std::vector<std::uint8_t> unended = make_fst({{"x.tgc", 0x200000, 0x10}});
     unended.pop_back();
@@ -316,17 +307,6 @@ std::uint32_t stw(unsigned rs, unsigned ra, std::int32_t d) {
     return 0x90000000u | rs << 21 | ra << 16 | (static_cast<std::uint32_t>(d) & 0xFFFFu);
 }
 constexpr std::uint32_t kNop = 0x60000000u;
-
-std::vector<std::uint8_t> code_bytes(const std::vector<std::uint32_t>& words) {
-    std::vector<std::uint8_t> out;
-    for (std::uint32_t w : words) {
-        out.push_back(static_cast<std::uint8_t>(w >> 24));
-        out.push_back(static_cast<std::uint8_t>(w >> 16));
-        out.push_back(static_cast<std::uint8_t>(w >> 8));
-        out.push_back(static_cast<std::uint8_t>(w));
-    }
-    return out;
-}
 
 // The end of an argument builder whose list is at 0x8014A424 (the high
 // half 0x8015 with -0x5BDC): the list's address into r4, the last option

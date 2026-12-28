@@ -37,14 +37,13 @@ public:
     bool add(const std::string& name);
     // After the last add(): sorts the names, so has() is a binary search.
     void finish();
-    // Whether the folder has a file of this name (ASCII case ignored).
+    // After finish(): whether the folder has a file of this name (ASCII case ignored).
     bool has(const std::string& name) const;
     std::size_t size() const { return hashes_.size(); }
     void clear();
 
 private:
     std::vector<std::uint64_t> hashes_;
-    bool finished_ = false;
 };
 
 // The hash FolderNames keeps for a name: FNV-1a over its bytes, ASCII

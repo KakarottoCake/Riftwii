@@ -89,7 +89,6 @@ struct HttpReadState {
     bool head = false;            // set by the caller: a HEAD's answer ends with its headers
 };
 bool http_response_complete(const std::vector<std::uint8_t>& raw, HttpReadState& reading);
-bool http_response_complete(const std::vector<std::uint8_t>& raw);
 // Parses a response read to its end (or to the connection's close).
 // `head`: the answer to a HEAD request, whose Content-Length describes a
 // body that is never sent; only its status and headers are read.
@@ -132,6 +131,7 @@ public:
     Result feed(const std::uint8_t* data, std::size_t size, std::size_t& used, Out&& out);
     std::uint64_t body() const { return body_; }
     bool stopped() const { return stopped_; }
+    bool too_large() const { return too_large_; }
 
 private:
     enum class State { Size, Data, DataEnd, Trailer, Done };
@@ -145,6 +145,7 @@ private:
     std::uint64_t body_ = 0;
     std::uint64_t max_body_;
     bool stopped_ = false;
+    bool too_large_ = false;
 };
 
 template <typename Out>
@@ -164,7 +165,10 @@ HttpChunkDecoder::Result HttpChunkDecoder::feed(const std::uint8_t* data, std::s
             if (chunk == 0) {
                 state_ = State::Trailer;
             } else {
-                if (chunk > max_body_ - body_) return Result::Bad;
+                if (chunk > max_body_ - body_) {
+                    too_large_ = true;
+                    return Result::Bad;
+                }
                 left_ = chunk;
                 state_ = State::Data;
             }

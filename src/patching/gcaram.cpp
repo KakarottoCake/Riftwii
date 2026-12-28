@@ -2,44 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcaram.hpp"
 
+#include "codescan.hpp"
+
 namespace riftwii {
 namespace {
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& r : text_)
-            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 constexpr std::uint32_t kBlr = 0x4E800020;
 constexpr std::uint32_t kBleSkipOne = 0x4081000C;  // ble +12: over the second call and its store
-
-// Where a `bl` at `a` goes, 0 if the word is not one.
-std::uint32_t bl_target(std::uint32_t a, std::uint32_t w) {
-    if ((w & 0xFC000003) != 0x48000001) return 0;
-    std::uint32_t offset = w & 0x03FFFFFC;
-    if (offset & 0x02000000) offset |= 0xFC000000;
-    return a + offset;
-}
 
 // ARGetSize: `lwz r3,d(r13)`, `blr`.
 bool is_r13_word_getter(const Words& code, std::uint32_t f) {

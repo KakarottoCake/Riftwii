@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "riftwii/ctgpimage.hpp"
 #include "riftwii/ctgppackages.hpp"
 
 // The channel's "apply settings to the game" step (chan_internal
@@ -20,9 +19,7 @@ namespace riftwii {
 
 // The options the step reads, named as in config.ini where the channel's key
 // table names them (variables at r13 = 0x80c02460 + the offset in the
-// comment). The ones the key table does not name are called opt_XXX; their
-// meaning is not known yet and the defaults are what the channel starts with
-// before anything sets them.
+// comment).
 // One cup layout: `groups` cups of four tracks, the track bytes in order, as
 // the channel's settings table holds them and copies them into the game.
 constexpr std::uint32_t kCtgpLayoutTracks = 216;
@@ -61,9 +58,6 @@ struct CtgpSettings {
     bool no_music = false;                        // ini "no_music"
     std::int32_t font = 0;                        // ini "font", 0..3
     std::int32_t ghost_saving_mode = 0;           // +0x43c, 0..2; copied to 0x816ff514 at launch
-    // not named by the key table
-    std::int32_t opt_754 = 0, opt_494 = 0, opt_760 = 0, opt_7d0 = 0, opt_8bc = 0;
-    bool opt_8b1 = false;
     // The layout cup_course_layout_using picks, read by the launch from the
     // player's install (not from config.ini): layout 0 from the channel
     // program, 1 from alphabeticEN.cup (alphabeticJP.cup when language is 6),
@@ -72,8 +66,6 @@ struct CtgpSettings {
     // what the package files say
     std::uint32_t ctgpr_package_version = 0;   // 0 when the package is missing
     std::uint32_t core_package_version = 0;
-    // 0 NTSC-U (E), 1 NTSC-J (J), 2 PAL (P): the column of the game's hook table
-    std::uint32_t region = 2;
 };
 
 enum class CtgpOpKind { Store, RowStore, RowMove };
@@ -99,8 +91,7 @@ constexpr std::uint32_t kCtgpRowStub1 = 28, kCtgpRowStub2 = 29, kCtgpRowPatchA =
 // The options from config.ini (keys the file lacks keep the struct defaults;
 // `ctgpr` defaults to yes like the channel's). Package versions come from
 // the package list.
-CtgpSettings ctgp_settings_from_ini(const std::string& config_ini, const std::vector<CtgpPackage>& packages,
-                                    CtgpRegion region);
+CtgpSettings ctgp_settings_from_ini(const std::string& config_ini, const std::vector<CtgpPackage>& packages);
 
 // Which of the channel's three layouts the settings pick: 0, 1 or 2 (anything
 // else falls back to 0).

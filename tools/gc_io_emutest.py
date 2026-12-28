@@ -22,6 +22,8 @@ import struct
 import subprocess
 import tempfile
 
+from check_mem1_line import all_symbols, read_elf
+
 from unicorn import Uc, UC_ARCH_PPC, UC_MODE_32, UC_MODE_BIG_ENDIAN
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 from unicorn.ppc_const import UC_PPC_REG_0, UC_PPC_REG_PC, UC_PPC_REG_LR, UC_PPC_REG_CR, UC_PPC_REG_MSR
@@ -95,22 +97,8 @@ def words(data):
 
 
 def symbols(path):
-    data = path.read_bytes()
-    section_offset = struct.unpack_from(">I", data, 32)[0]
-    section_size, section_count = struct.unpack_from(">HH", data, 46)
-    sections = [struct.unpack_from(">10I", data, section_offset + i * section_size)
-                for i in range(section_count)]
-    result = {}
-    for section in sections:
-        if section[1] != 2:
-            continue
-        strings = sections[section[6]]
-        names = data[strings[4]:strings[4] + strings[5]]
-        for offset in range(section[4], section[4] + section[5], section[9]):
-            name, address = struct.unpack_from(">II", data, offset)
-            end = names.find(b"\0", name)
-            result[names[name:end].decode()] = BASE + address
-    return result
+    data, sections = read_elf(path)
+    return {name: BASE + address for address, _, _, name in all_symbols(data, sections)}
 
 
 def far_jump(address):
@@ -265,10 +253,8 @@ class Machine:
         # mftb/mftbu: Unicorn supplies no running time base of its own.
         if instruction & 0xFC1FFFFF in (0x7C0C42E6, 0x7C0D42E6):
             destination = (instruction >> 21) & 31
-            self.set_reg(destination, self.ticks if instruction & 0xFFFF == 0x42E6 else 0)
-            # The TBU form uses SPR 269 instead of 268.
-            if instruction & 0xFC1FFFFF == 0x7C0D42E6:
-                self.set_reg(destination, 0)
+            upper = instruction & 0xFC1FFFFF == 0x7C0D42E6
+            self.set_reg(destination, 0 if upper else self.ticks)
             uc.reg_write(UC_PPC_REG_PC, address + 4)
 
     def finish_ios(self):
@@ -424,9 +410,7 @@ def test_replacement(layout):
     machine.call("gc_on_read", machine.ctx, 0x80040000, 0x10000, 0, CALLBACK)
     # Start the job, then suspend its DMA before replacing the command.
     for _ in range(2):
-        ticks, alarm = heapq.heappop(machine.alarms)
-        machine.ticks = max(machine.ticks, ticks)
-        machine.call("gc_on_alarm", machine.ctx, alarm, 0)
+        machine.alarm()
     machine.call("gc_on_read", machine.ctx, 0x80050000, 512, 4096, CALLBACK)
     machine.drain()
     assert [kind for _, kind in machine.callbacks] == [1]

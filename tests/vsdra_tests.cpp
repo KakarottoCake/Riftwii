@@ -6,6 +6,7 @@
 // write updates what is held. The blob's use of them, against a fake
 // device, is in vsdblob_tests.cpp.
 #include "rtvsdra.h"
+#include "vsdcard.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -15,30 +16,13 @@
 #include <memory>
 #include <vector>
 
-#if defined(_WIN32) || defined(__CYGWIN__)
-#include <windows.h>
-#elif defined(__linux__)
-#include <sys/mman.h>
-#endif
+#include "lowbuffer.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 #define EXPECT_EQ(a, b) do { if ((a) != (b)) { std::cerr << "FAILED: " #a " == " #b " (" << std::hex << (a) << " != " << (b) << std::dec << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 
 namespace {
-
-struct CardDeleter {
-    void operator()(rtvsd_card* card) const { std::free(card); }
-};
-using CardPtr = std::unique_ptr<rtvsd_card, CardDeleter>;
-
-CardPtr make_card(std::uint32_t sectors, std::initializer_list<rtvsd_extent> extents) {
-    const std::size_t bytes = sizeof(rtvsd_card) + rtvsd_extent_bytes(extents.size());
-    rtvsd_card* card = static_cast<rtvsd_card*>(std::calloc(1, bytes));
-    card->sectors = sectors;
-    for (const rtvsd_extent& e : extents) rtvsd_extents(card)[card->extent_count++] = e;
-    return CardPtr(card);
-}
 
 // The buffer sits where the Wii's MEM2 is (main maps it): the holding rule
 // checks its bytes, the write rule writes them.
@@ -239,23 +223,6 @@ void TestDirect() {
     EXPECT_EQ(rtvsd_ra_direct(&ra, card.get(), 0, 0), 0u);
 }
 
-// The buffer is a 32-bit address, as in the game: placed where the Wii's
-// MEM2 is (as vsdblob_tests.cpp does).
-std::uint8_t* FixedBuffer(std::uintptr_t at, std::size_t bytes) {
-#if defined(_WIN32) || defined(__CYGWIN__)
-    return static_cast<std::uint8_t*>(
-        VirtualAlloc(reinterpret_cast<void*>(at), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-#elif defined(__linux__)
-    void* p = mmap(reinterpret_cast<void*>(at), bytes, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    return p == MAP_FAILED || p != reinterpret_cast<void*>(at) ? nullptr : static_cast<std::uint8_t*>(p);
-#else
-    (void)at;
-    (void)bytes;
-    return nullptr;
-#endif
-}
-
 void TestWrites(std::uint8_t* memory) {
     constexpr std::uintptr_t kAt = 0x90000000u;
     rtvsd_ra ra = make_ra(64, 0);
@@ -300,9 +267,8 @@ void TestWrites(std::uint8_t* memory) {
     EXPECT_EQ(memory[16 * 512 + 15 * 512], 1);
     EXPECT_EQ(memory[16 * 512 + 13 * 512], 0x11);
     // And the written sectors still pass their checks: they are served.
-    std::uint32_t from = 0;
-    EXPECT_EQ(holds(ra, 30, 2, &from), 2u);
-    EXPECT_EQ(holds(ra, 32, 2, &from), 2u);
+    EXPECT_EQ(holds(ra, 30, 2), 2u);
+    EXPECT_EQ(holds(ra, 32, 2), 2u);
     EXPECT_EQ(ra.clobbered, 0u);
 }
 

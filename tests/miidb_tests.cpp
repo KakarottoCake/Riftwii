@@ -58,7 +58,6 @@ void test_valid_and_list() {
     put_mii(db, 0, u"Mario", 0x85F24534);
     put_mii(db, 7, u"Pokémon", 0x86110904);
     const auto miis = mii_db_list(db);
-    CHECK(miis.size() == 2);
     CHECK(miis.size() == 2 && miis[0].slot == 0 && miis[0].name == "Mario");
     CHECK(miis.size() == 2 && miis[1].slot == 7 && miis[1].name == "Pok\xC3\xA9mon");
     db[100] ^= 1;  // damaged
@@ -125,7 +124,6 @@ void test_shared_list() {
     std::vector<std::uint8_t> wii = empty_db();
     put_mii(wii, 3, u"Luigi", 0x85F2455C);
     put_mii(wii, 99, u"Toad", 0x85F2EF9A);
-    store_crc(wii);
     const std::vector<std::uint8_t> list = mii_list_pack(wii);
     CHECK(list.size() == 1 + 2 * (1 + kMiiSize) && list[0] == 2 && list[1] == 3);
     std::vector<std::uint8_t> shared;

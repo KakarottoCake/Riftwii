@@ -10,6 +10,11 @@
 #include "riftwii/plugin_api.h"
 #include "riftwii/pluginfile.hpp"
 
+namespace riftwii::wii {
+// A loader can pass an empty path. Only nullptr means it passed none.
+const char* ReadArgv0();
+}  // namespace riftwii::wii
+
 // The plugin loader (docs/PLUGINS.md). A plugin is read from
 // <plugins dir>/<name>.<version>.rwp the first time RiftWii needs it,
 // checked (header before any allocation, then its SHA-256, API version and
@@ -39,6 +44,12 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
 // back to the heap. `why` is for the log ("the menu closed").
 void ShutdownAll(const char* why);
 
+// The same for plugin `name` alone, if it is loaded. While another one is (a
+// RiftPlay launch takes the pad code's plugin beside its own), the arena
+// stays, and with it this one's place: the other may have taken memory past
+// it since.
+void Shutdown(const char* name, const char* why);
+
 // True while plugin `name` is currently loaded in the arena.
 bool Loaded(const char* name);
 
@@ -57,9 +68,9 @@ std::string Directory();
 void RemoveOtherVersions();
 
 // For the crash screen, with no allocation: the address ranges of the
-// loaded plugins and what they registered. Returns how many it wrote.
+// loaded plugins. Returns how many it wrote.
 std::size_t CrashRanges(PluginRange* out, std::size_t max);
-// "selftest 1 at 0x933b0000-0x933b0800 (2610-460-g1a2b3c4d)", one per
+// "gamecube 1 at 0x933b0000-0x933b0800 (2610-460-g1a2b3c4d)", one per
 // loaded plugin, into `out`; "none" when none is loaded. No allocation.
 void CrashSummary(char* out, std::size_t bytes);
 
@@ -68,8 +79,8 @@ void CrashSummary(char* out, std::size_t bytes);
 std::string Summary();
 
 // The test switch (docs/DEVELOPING.md): sd:/riftwii/plugin_test.txt's
-// "load <name>" lines load those plugins at start, log what happened and
-// call their probe. False when there is no test file (nothing happens);
+// "load <name>" lines load those plugins at start and log what happened.
+// False when there is no test file (nothing happens);
 // otherwise `refused` gets the first refusal's sentence for Home's notice,
 // "" when every plugin loaded.
 bool RunTestSwitch(std::string& refused);

@@ -206,9 +206,10 @@ bool recover_card(const std::string& id, bool shared, const std::string& path, s
     return false;
 }
 
-// Test settings in the bba switch file, so two Dolphins on one PC can play
-// each other: Windows lets only one socket have a port, and Dolphin gives
-// every copy the same console ID (so the same adapter address, and each
+// Settings from netplay.txt or the bba test file. The latter lets two
+// Dolphins on one PC play each other: Windows lets only one socket have
+// a port, and Dolphin gives every copy the same console ID (so the same
+// adapter address, and each
 // would drop the other's frames as its own). One per line:
 //   port 53781               listen on this port
 //   peer 127.0.0.1:53780     send every frame there
@@ -309,12 +310,6 @@ void show_seats(unsigned first, unsigned count) {
 // A request names the first missing byte. Send a small burst so a full
 // card doesn't need one round trip per chunk. After loss or reordering
 // the guest retries from the first gap, without buffering later chunks.
-// A real Wii's network stack takes 8-byte addresses (length, family, port,
-// IPv4) and refuses a send labelled with sockaddr_in's 16 bytes (error -22).
-// libogc passes the size given here straight through (only net_bind fixes
-// it), and Dolphin doesn't check, so this only failed on real consoles.
-constexpr socklen_t kIosAddressSize = 8;
-
 uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
     if (!active_launch || !active_packs) return 0;
     const auto& launch = *active_launch;
@@ -760,6 +755,48 @@ void open_gc_port_map(PortMap& mapping, std::uint32_t gateway, std::uint32_t loc
     ProgressNote(message.c_str(), english.c_str());
 }
 
+void set_bba_mac(rwp_gc_launch& request, const uint8_t* override_mac) {
+    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+    u32 device_id = 0;
+    const s32 id_rc = ES_GetDeviceID(&device_id);
+    if (id_rc >= 0) {
+        request.bba_mac[0] = 0x00;
+        request.bba_mac[1] = 0x09;
+        request.bba_mac[2] = 0xBF;
+        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
+        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
+        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
+    } else {
+        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
+        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
+             "read (%d).\n",
+             static_cast<int>(id_rc));
+    }
+    if (override_mac) {
+        std::memcpy(request.bba_mac, override_mac, sizeof(request.bba_mac));
+        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
+             override_mac[0], override_mac[1], override_mac[2], override_mac[3], override_mac[4], override_mac[5]);
+    }
+    request.bba_mac_set = 1;
+}
+
+u32 bba_broadcast_ip(s32 cfg_rc, const in_addr& netmask, u32 host_ip) {
+    u32 broadcast_ip = 0xFFFFFFFFu;
+    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
+        const u32 mask = ntohl(netmask.s_addr);
+        broadcast_ip = (host_ip & mask) | ~mask;
+        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
+             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
+             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
+             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
+             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
+    } else {
+        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
+             static_cast<int>(cfg_rc));
+    }
+    return broadcast_ip;
+}
+
 // Netplay (sd:/riftwii/netplay.txt): brings the Wii's network back up after
 // NetStopForLaunch, opens a nonblocking UDP socket on the file's port and an
 // IOS /dev/net/ip/top handle for the in-game worker, and asks the router to
@@ -780,29 +817,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return session;
     };
 
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
-    if (test_settings.mac_set) {
-        std::memcpy(request.bba_mac, test_settings.mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
-             test_settings.mac[0], test_settings.mac[1], test_settings.mac[2], test_settings.mac[3],
-             test_settings.mac[4], test_settings.mac[5]);
-    }
-    request.bba_mac_set = 1;
+    set_bba_mac(request, test_settings.mac_set ? test_settings.mac : nullptr);
 
     std::string net_error;
     if (!NetStart(net_error, true)) {
@@ -824,19 +839,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return;
     }
 
-    u32 broadcast_ip = 0xFFFFFFFFu;
-    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
-        const u32 mask = ntohl(netmask.s_addr);
-        broadcast_ip = (host_ip & mask) | ~mask;
-        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
-             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
-             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
-    } else {
-        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
-             static_cast<int>(cfg_rc));
-    }
+    bba_broadcast_ip(cfg_rc, netmask, host_ip);
 
     const s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (sock < 0) {
@@ -866,8 +869,6 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
         return;
     }
 
-    // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
-    constexpr u32 kIosNonBlock = 4u;
     const s32 flags = net_fcntl(sock, F_GETFL, 0);
     if (flags < 0 || net_fcntl(sock, F_SETFL, static_cast<u32>(flags) | kIosNonBlock) < 0) {
         logf("GameCube: Broadband Adapter socket could not be made nonblocking; sent frames will be dropped.\n");
@@ -890,8 +891,6 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
     request.bba_socket = sock;
     request.bba_net_fd = net_fd;
     request.bba_ip = host_ip;
-    request.bba_broadcast_ip = broadcast_ip;
-    request.bba_peer_port = 0;
     if (request.netplay_role == GC_NET_HOST && cfg_rc >= 0) {
         for (unsigned index = 0; index < test_settings.links; ++index) {
             const auto remote = test_settings.peers[index].ip;
@@ -900,17 +899,13 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap&
             break;
         }
     }
-    if (test_settings.port != GC_BBA_NET_PORT || test_settings.peer_port != 0) {
-        // Every frame goes to the named peer, which replies from its own port.
-        if (test_settings.peer_port != 0) {
-            request.bba_broadcast_ip = test_settings.peer_ip;
-            request.bba_peer_port = test_settings.peer_port;
-        }
-        logf("GameCube: netplay listens on UDP port %u and sends to %u.%u.x.x:%u.\n",
-             test_settings.port, static_cast<unsigned>((request.bba_broadcast_ip >> 24) & 0xFFu),
-             static_cast<unsigned>((request.bba_broadcast_ip >> 16) & 0xFFu),
-             request.bba_peer_port != 0 ? request.bba_peer_port : static_cast<unsigned>(GC_BBA_NET_PORT));
-    }
+    // Every frame goes to the named peer, which replies from its own port.
+    request.bba_broadcast_ip = test_settings.peer_ip;
+    request.bba_peer_port = test_settings.peer_port;
+    logf("GameCube: netplay listens on UDP port %u and sends to %u.%u.x.x:%u.\n",
+         test_settings.port, static_cast<unsigned>((request.bba_broadcast_ip >> 24) & 0xFFu),
+         static_cast<unsigned>((request.bba_broadcast_ip >> 16) & 0xFFu),
+         request.bba_peer_port);
 }
 
 // Binds `sock` to UDP `port`. A joiner asks for none (0): it gets an
@@ -936,6 +931,19 @@ s32 bind_udp(s32 sock, std::uint32_t& port) {
         }
     }
     return rc;
+}
+
+// A test launch can continue after a setup failure, so close immediately,
+// not just when the launch guard goes out of scope.
+void close_lan_socket(rwp_gc_launch& request, bool& started) {
+    if (request.bba_socket >= 0) {
+        net_close(request.bba_socket);
+        request.bba_socket = -1;
+    }
+    if (started) {
+        NetStop();
+        started = false;
+    }
 }
 
 // When LAN play is selected (or the test switch is set in a test build),
@@ -1014,28 +1022,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         }
     }
 
-    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
-    u32 device_id = 0;
-    const s32 id_rc = ES_GetDeviceID(&device_id);
-    if (id_rc >= 0) {
-        request.bba_mac[0] = 0x00;
-        request.bba_mac[1] = 0x09;
-        request.bba_mac[2] = 0xBF;
-        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
-        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
-        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
-    } else {
-        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
-             "read (%d).\n",
-             static_cast<int>(id_rc));
-    }
-    if (custom_mac) {
-        std::memcpy(request.bba_mac, override_mac, sizeof(request.bba_mac));
-        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
-             override_mac[0], override_mac[1], override_mac[2], override_mac[3], override_mac[4], override_mac[5]);
-    }
-    request.bba_mac_set = 1;
+    set_bba_mac(request, custom_mac ? override_mac : nullptr);
 
     std::string net_error;
     if (!NetStart(net_error, true)) {
@@ -1052,24 +1039,11 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     const u32 host_ip = (cfg_rc >= 0 && local_ip.s_addr != 0) ? ntohl(local_ip.s_addr) : net_gethostip();
     if (host_ip == 0) {
         logf("GameCube: Broadband Adapter could not read this Wii's IP address; sent frames will be dropped.\n");
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("The Wii did not get an IP address. Check your network connection and try again."));
     }
 
-    u32 broadcast_ip = 0xFFFFFFFFu;
-    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
-        const u32 mask = ntohl(netmask.s_addr);
-        broadcast_ip = (host_ip & mask) | ~mask;
-        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
-             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
-             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
-             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
-    } else {
-        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
-             static_cast<int>(cfg_rc));
-    }
+    const u32 broadcast_ip = bba_broadcast_ip(cfg_rc, netmask, host_ip);
 
     if (mode == RWP_GC_LAN_JOIN && !join_target.is_room_code) {
         if (join_target.is_ipv4) {
@@ -1080,8 +1054,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
             if (!ResolveServer(join_target.host, join_target.port, resolved, resolve_error)) {
                 logf("GameCube: LAN play could not find host \"%s\" (%s).\n", join_target.host.c_str(),
                      resolve_error.c_str());
-                NetStop();
-                net_started = false;
+                close_lan_socket(request, net_started);
                 error = tr("Could not find \"{1}\". Check the host address and your internet connection.",
                            {join_target.host});
                 return false;
@@ -1095,10 +1068,11 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (sock < 0) {
         logf("GameCube: Broadband Adapter UDP socket could not be opened (%d); sent frames will be dropped.\n",
              static_cast<int>(sock));
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not open the network connection for LAN play. Try again."));
     }
+
+    request.bba_socket = sock;
 
     // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
     // it is, and IOS's socket options have no broadcast switch, so asking
@@ -1111,23 +1085,17 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (bind_rc < 0) {
         logf("GameCube: Broadband Adapter socket could not bind UDP port %u (%d); sent frames will be dropped.\n",
              static_cast<unsigned>(bind_port), static_cast<int>(bind_rc));
-        net_close(sock);
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not open UDP port {1} for LAN play. Try again.", {std::to_string(bind_port)}));
     }
     // bind_port is now the real, non-zero port: the in-game recovery binds
     // bba_local_port again after a drop, and the host (or a router path
     // opened through the meeting server) knows only this one.
 
-    // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
-    constexpr u32 kIosNonBlock = 4u;
     const s32 flags = net_fcntl(sock, F_GETFL, 0);
     if (flags < 0 || net_fcntl(sock, F_SETFL, static_cast<u32>(flags) | kIosNonBlock) < 0) {
         logf("GameCube: Broadband Adapter socket could not be made nonblocking; sent frames will be dropped.\n");
-        net_close(sock);
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not prepare the network connection for LAN play. Try again."));
     }
 
@@ -1147,9 +1115,7 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         const bool code_ok = meet::parse_room_code(join_target.host, code);
         if (!code_ok) error = tr("Enter a room code or the host's address in LAN play before starting.");
         if (!code_ok || !MeetJoinRoom(sock, code, room, room_host, error)) {
-            net_close(sock);
-            NetStop();
-            net_started = false;
+            close_lan_socket(request, net_started);
             return false;
         }
         request.bba_host_ip = room_host.ip;
@@ -1161,13 +1127,10 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
     if (net_fd < 0) {
         logf("GameCube: IOS network device did not open (%d); sent frames will be dropped.\n",
              static_cast<int>(net_fd));
-        net_close(sock);
-        NetStop();
-        net_started = false;
+        close_lan_socket(request, net_started);
         return fail_net(tr("Could not open the Wii network service for LAN play. Try again."));
     }
 
-    request.bba_socket = sock;
     request.bba_net_fd = net_fd;
     request.bba_ip = host_ip;
     request.bba_broadcast_ip = broadcast_ip;
@@ -1257,8 +1220,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     std::array<std::uint8_t, 12> physical_id{};
     // A card still locked is unlocked on the DSP, which music kept playing
     // for the launch would hold (MenuAudioOffForCard says why).
-    if (image.real_card || image.real_card_b_as_a || image.real_card_b) LaunchMusicEnd("a memory card is opened");
-    if (image.real_card || image.real_card_b_as_a) {
+    const bool physical_slot_a = image.real_card || image.real_card_b_as_a;
+    if (physical_slot_a || image.real_card_b) {
+        LaunchMusicEnd("a memory card is opened");
         // Slot B's card as slot A is read from slot B, and its ID goes to
         // SRAM's slot A, where the game looks.
         const int slot = image.real_card ? 0 : 1;
@@ -1282,27 +1246,17 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         // Pass this physical header's ID, preserving its serial/saves.
         if (slot == 0)
             logf("GameCube: the game will use the real memory card in slot A because the Memory card option (the game's, or Settings' when it is Default) selects it.\n");
-        else
-            logf("GameCube: the game will use the real memory card in slot B as its slot A, and find slot B empty, because the game's Memory card option selects it.\n");
-    } else {
-        // Slot B's real card: the loader only takes over slot A, so the
-        // card reaches the game as it is; SRAM gets its ID, as for slot A.
-        if (image.real_card_b) {
-            GcRealCard physical;
-            std::vector<std::uint8_t> system;
-            GcCardSpace space;
-            if (physical.Open(1) < 0 || physical.ReadSystem(system) < 0 ||
-                !gc_card_space(system, physical.Bytes(), space, error) || !gc_card_flash_id(system, physical_id)) {
-                error = tr("The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.");
-                return false;
-            }
-            if ((system[0x25] != 0) != gc_card_shift_jis(image.id)) {
-                error = tr("This card uses the other text encoding. Japanese and Western cards cannot be mixed.");
-                return false;
-            }
+        else if (image.real_card_b_as_a)
+            logf("GameCube: the game will use the real memory card in slot B as its slot A, and find slot B empty, "
+                 "because the game's Memory card option selects it.\n");
+        else {
+            // The loader only takes over slot A, so slot B reaches the game
+            // as it is; SRAM gets its ID, as for slot A.
             logf("GameCube: the real memory card in slot B is passed through to the game, beside its own card in "
                  "slot A, because the Memory card option (the game's, or Settings' when it is Default) selects it.\n");
         }
+    }
+    if (!physical_slot_a) {
         if (!image.external_card.empty()) {
             logf("GameCube: using the backed-up external memory card %s in place.\n", image.external_card_path.c_str());
         } else if (!guest && !recover_card(image.id, shared, card, error)) return false;
@@ -1442,11 +1396,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     // socket; otherwise the LAN play choice decides.
     request.bba_socket = -1;
     request.bba_net_fd = -1;
-    request.bba_active = 0;
-    request.bba_peer_port = 0;
-    request.bba_mode = RWP_GC_LAN_OFF;
-    request.bba_host_ip = 0;
-    request.bba_local_port = 0;
     bool bba_net_started = false;
     PortMap mapping;
     bool bba_ok = true;
@@ -1465,14 +1414,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
                 IOS_Close(req.bba_net_fd);
                 req.bba_net_fd = -1;
             }
-            if (req.bba_socket >= 0) {
-                net_close(req.bba_socket);
-                req.bba_socket = -1;
-            }
-            if (started) {
-                NetStop();
-                started = false;
-            }
+            close_lan_socket(req, started);
         }
     } bba_net_guard{request, bba_net_started, mapping};
     if (!bba_ok) return false;

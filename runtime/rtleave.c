@@ -51,14 +51,6 @@ int rtleave_save_request(const uint32_t* block, const uint8_t* arg0, const uint8
     return 0;
 }
 
-/* Ticks from a stamp to `now`. Stamps keep their low bit set (so a
- * stamp is never 0, which means none), and a stamp made at an even tick
- * would read one tick ahead: from the same `now` the difference would wrap
- * to a long time ago. Measured with that bit cleared, a stamp never lies
- * ahead of a later `now` (in Dolphin, a reply seen at the tick of the
- * quiet check left Brawl mid-save). */
-static uint32_t rtleave_elapsed(uint32_t now, uint32_t stamp) { return now - (stamp & ~1u); }
-
 void rtleave_note_save(struct rtleave* l, uint32_t now) { l->activity = now | 1u; }
 
 void rtleave_note_pending(struct rtleave* l, uint32_t now, uint32_t block, uint32_t command) {
@@ -85,7 +77,7 @@ int rtleave_pending(struct rtleave* l, uint32_t now, const uint32_t* words) {
     for (i = 0; i < RTLEAVE_PENDING_SLOTS; ++i) {
         const uint32_t entry = l->pending[i];
         if (entry == 0) continue;
-        if (words[i] == (entry & 31u) && rtleave_elapsed(now, l->pending_since[i]) < cap) {
+        if (words[i] == (entry & 31u) && rt_elapsed(now, l->pending_since[i]) < cap) {
             with_ios = 1;
             continue;
         }
@@ -96,7 +88,7 @@ int rtleave_pending(struct rtleave* l, uint32_t now, const uint32_t* words) {
      * system's order), the untracked ones included. */
     if (RTLEAVE_PENDING_BLOCK(l->newest) != 0 && words[RTLEAVE_PENDING_SLOTS] != (l->newest & 31u)) l->newest = 0;
     if (l->overflow != 0) {
-        if (l->newest != 0 && rtleave_elapsed(now, l->overflow) < cap) {
+        if (l->newest != 0 && rt_elapsed(now, l->overflow) < cap) {
             with_ios = 1;
         } else {
             l->overflow = 0;
@@ -119,7 +111,7 @@ int rtleave_due(struct rtleave* l, int held, uint32_t now, int resident_wrote, u
         l->since = now | 1u;
         return 0;
     }
-    if (rtleave_elapsed(now, l->since) < l->hold) return 0;
+    if (rt_elapsed(now, l->since) < l->hold) return 0;
     return rtleave_quiet(l, now, resident_wrote, resident_last_write);
 }
 
@@ -133,7 +125,7 @@ int rtleave_sleep_leaves(uint32_t running, uint32_t main_thread, uint32_t pad_th
     if (running == main_thread) return 1;
     /* A thread that isn't one (no thread at the ask) never matches. */
     if (asked == 0 || pad_thread == 0 || running != pad_thread) return 0;
-    return rtleave_elapsed(now, asked) >= fallback;
+    return rt_elapsed(now, asked) >= fallback;
 }
 
 int rtleave_self_suspend(uint32_t thread, uint32_t running, uint32_t pad_thread) {
@@ -151,7 +143,7 @@ int rtleave_quiet(const struct rtleave* l, uint32_t now, int resident_wrote, uin
         if (l->pending[i] != 0) return 0;
     }
     if (l->overflow != 0) return 0;
-    if (l->activity != 0 && rtleave_elapsed(now, l->activity) < l->quiet) return 0;
+    if (l->activity != 0 && rt_elapsed(now, l->activity) < l->quiet) return 0;
     if (resident_wrote && now - resident_last_write < l->quiet) return 0;
     return 1;
 }

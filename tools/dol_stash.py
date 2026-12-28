@@ -27,6 +27,8 @@ import argparse
 import struct
 import sys
 
+from check_mem1_line import all_symbols, mark, read_elf
+
 HEADER_BYTES = 64
 ENTRY_BYTES = 32
 NAME_BYTES = 24
@@ -51,24 +53,11 @@ def align(value, to):
 
 def elf_symbol(path, name):
     """The value of a symbol in an ELF32 big-endian file, or None."""
-    with open(path, "rb") as f:
-        data = f.read()
-    if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 2:
-        raise ValueError("%s: not a 32-bit big-endian ELF file" % path)
-    shoff, = struct.unpack_from(">I", data, 0x20)
-    shentsize, shnum = struct.unpack_from(">HH", data, 0x2E)
-    sections = [struct.unpack_from(">IIIIIIIIII", data, shoff + i * shentsize) for i in range(shnum)]
-    for sec in sections:
-        if sec[1] != 2:  # SHT_SYMTAB
-            continue
-        str_offset = sections[sec[6]][4]  # sh_link: the string table
-        offset, size, entsize = sec[4], sec[5], sec[9]
-        for i in range(size // entsize):
-            sym_name, value = struct.unpack_from(">II", data, offset + i * entsize)
-            end = data.index(b"\0", str_offset + sym_name)
-            if data[str_offset + sym_name:end].decode("ascii", "replace") == name:
-                return value
-    return None
+    try:
+        data, sections = read_elf(path)
+    except SystemExit as error:
+        raise ValueError(str(error)) from error
+    return mark(all_symbols(data, sections), name)
 
 
 def fnv1a(data):

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "emulatorcovers.hpp"
+#include "emupicture.hpp"
 
 #include <ogc/mutex.h>
 #include <sys/stat.h>
 
 #include <algorithm>
-#include <cstdarg>
+#include "logcapture.hpp"
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include "riftwii/emulatorart.hpp"
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/picturepick.hpp"
 #include "riftwii/pngencode.hpp"
 #include "riftwii/pngdecode.hpp"
 
@@ -174,7 +176,7 @@ void restart() {
     const auto source_start = record.find('\n') + 1;
     const auto source_end = record.find('\n', source_start);
     const std::string identity = record.substr(source_start, source_end - source_start);
-    const std::string expired = emulator_art_miss(EmulatorArtMissSource::SteamGrid, identity,
+    const std::string expired = emulator_art_miss(identity,
                                                   std::time(nullptr) - kEmulatorArtWeek);
     EXPECT(WriteWholeFile(miss_path, expired.data(), expired.size()));
     EXPECT(EmulatorCoverWanted(missing));
@@ -252,6 +254,7 @@ bool ArtFileThere(const std::string& path) {
     return stat(path.c_str(), &info) == 0;
 }
 bool ArtFileStat(const std::string& path, struct stat& info) { return stat(path.c_str(), &info) == 0; }
+bool NetCancelRequested() { return false; }
 CardWriteHold::CardWriteHold() = default;
 CardWriteHold::~CardWriteHold() = default;
 std::uint64_t usb_mount_generation() { return 1; }
@@ -270,14 +273,7 @@ bool DecodePngRgba(const std::vector<std::uint8_t>& png, std::vector<std::uint8_
     return decoded;
 }
 
-void logf(const char* format, ...) {
-    char line[1024];
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(line, sizeof(line), format, args);
-    va_end(args);
-    logs += line;
-}
+DEFINE_TEST_LOGF(logs, 1024)
 
 bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::string& error,
              std::size_t, int, const HttpProgress&, HttpRedirects) {
@@ -317,7 +313,7 @@ bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::strin
             return false;
         }
     }
-    if (url == libretro_cover_url("Example") || url == libretro_title_url("Example")) {
+    if (url == libretro_cover_url("Example") || url == picture_libretro_url(PictureSource::Title, "Example")) {
         const std::string index = "<a href=\"Unrelated.png\">Unrelated</a>";
         body.assign(index.begin(), index.end());
         return true;
@@ -366,6 +362,37 @@ bool HttpSteamGridGet(const std::string& path, const std::string& request_key,
 }
 }  // namespace riftwii::wii
 
+// The picker's save moves the picture before it aside as .bak. Cut off right
+// then, the player's own picture is only there, and must neither count as
+// missing nor be deleted by the next save without a question.
+void cut_off_picture() {
+    const std::string path = "sd:/riftwii/covers/Cut Off.png";
+    const std::string backup = path + ".bak";
+    const std::string hand = "a picture the player made", older = "an older copy";
+    const auto text_of = [](const std::string& file) {
+        std::string text;
+        return ReadTextFile(file, text) ? text : "(none)";
+    };
+    fs::create_directories("sd:/riftwii/covers");
+    EXPECT(OwnPictureState(path) == OwnPicture::Missing);
+    EXPECT(WriteWholeFile(backup, hand.data(), hand.size()));
+    EXPECT(OwnPictureState(path) == OwnPicture::Hand);
+    EXPECT(text_of(path) == hand && !fs::exists(backup));
+
+    // A picture in its place is the one that counts.
+    EXPECT(WriteWholeFile(backup, older.data(), older.size()));
+    EXPECT(OwnPictureState(path) == OwnPicture::Hand);
+    EXPECT(text_of(path) == hand && text_of(backup) == older);
+
+    // The picker's own picture is still known as such after a cut-off save.
+    EXPECT(SavePickedPicture(path, picture));
+    EXPECT(OwnPictureState(path) == OwnPicture::Picker && !fs::exists(backup));
+    fs::rename(path, backup);
+    EXPECT(OwnPictureState(path) == OwnPicture::Picker && !fs::exists(backup));
+    EXPECT(RemovePickedPicture(path));
+    EXPECT(OwnPictureState(path) == OwnPicture::Missing);
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) return 1;
     configure();
@@ -375,6 +402,7 @@ int main(int argc, char** argv) {
     if (std::string(argv[1]) == "prepare") {
         prepare();
         prepare_mirror();
+        cut_off_picture();
     } else if (std::string(argv[1]) == "restart") {
         restart();
         restart_mirror();

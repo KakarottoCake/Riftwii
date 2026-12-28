@@ -113,8 +113,7 @@ refused hand-off shows its reason as a Home notice instead of an update page.
 
 The channel is title `00010001-55465457` (`UFTW`) and runs under IOS 58. A
 vWii shows a title in 4:3 when its ID starts with C, D, E, F, H, J, L, M,
-N, P, Q, R, S, T, W or X (unless Priiloader's pillarboxing hacks are on);
-up to version 5 it was `RFTW`, which the installer removes.
+N, P, Q, R, S, T, W or X (unless Priiloader's pillarboxing hacks are on).
 
 ### A Wii package and a vWii package
 

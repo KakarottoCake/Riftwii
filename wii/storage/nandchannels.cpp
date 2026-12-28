@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include <memory>
 
 #include "boot.hpp"
+#include "i18n.hpp"
 #include "ios_reload.hpp"
 #include "log.hpp"
 #include "movedchannels.hpp"
@@ -26,6 +28,8 @@
 #include "textfile.hpp"
 #include "wadfolder.hpp"
 #include "wadinstall.hpp"
+#include "riftwii/makefolders.hpp"
+#include "riftwii/netsavekeep.hpp"
 #include "riftwii/wadfile.hpp"
 #include "riftwii/channelchecks.hpp"
 #include "riftwii/checkedalloc.hpp"
@@ -77,20 +81,6 @@ struct NandAccess {
     }
 };
 
-bool read_stored_tmd(u64 title, TmdContents& out, std::string& why) {
-    u32 size = 0;
-    if (ES_GetStoredTMDSize(title, &size) < 0 || size < 0x1E4 || size > kMaxTmdBytes) {
-        why = "its TMD could not be read";
-        return false;
-    }
-    AlignedBuffer tmd = aligned(size);
-    if (!tmd || ES_GetStoredTMD(title, reinterpret_cast<signed_blob*>(tmd.get()), size) < 0) {
-        why = "its TMD could not be read";
-        return false;
-    }
-    return parse_tmd_contents(tmd.get(), size, out, why);
-}
-
 // The first bytes of a NAND file, or false when it cannot be opened.
 bool read_head(NandAccess& access, const std::string& path, u32 bytes, std::vector<u8>& out) {
     const s32 fd = access.open(path);
@@ -102,6 +92,13 @@ bool read_head(NandAccess& access, const std::string& path, u32 bytes, std::vect
     ISFS_Close(fd);
     if (got <= 0) return false;
     return try_assign_range(out, buffer.get(), buffer.get() + got);
+}
+
+std::string nand_ticket_path(std::uint64_t title) {
+    char path[48];
+    std::snprintf(path, sizeof path, "/ticket/%08x/%08x.tik", static_cast<unsigned>(title >> 32),
+                  static_cast<unsigned>(title));
+    return path;
 }
 
 // A whole NAND file of at most `max_bytes`, or false with `error`.
@@ -346,18 +343,98 @@ bool program_present(const TmdContents& tmd, const TmdContent* program,
     return false;
 }
 
+// Writes `bytes` to `destination` through a .riftwii-part file, making
+// the folders on the way.
+bool write_emu_file(const std::string& destination, const std::vector<u8>& bytes, std::string& error) {
+    make_folders_for(destination);
+    const std::string part = destination + ".riftwii-part";
+    error = "the SD card could not save " + destination + " (is it full or locked?)";
+    if (!WriteWholeFile(part, bytes.data(), bytes.size())) {
+        std::remove(part.c_str());
+        return false;
+    }
+    // FAT's rename does not replace a file: the old one steps aside first
+    // and comes back if the new one cannot take its name, so a failure
+    // never loses a file that was there (uid.sys above all).
+    const std::string old = destination + ".riftwii-old";
+    if (!recover_emu_file(destination)) {
+        std::remove(part.c_str());
+        return false;
+    }
+    std::remove(old.c_str());  // a leftover beside a whole file
+    const bool had_old = card_file_exists(destination);
+    if (had_old && std::rename(destination.c_str(), old.c_str()) != 0) {
+        std::remove(part.c_str());
+        return false;
+    }
+    if (std::rename(part.c_str(), destination.c_str()) != 0) {
+        if (had_old) std::rename(old.c_str(), destination.c_str());
+        std::remove(part.c_str());
+        return false;
+    }
+    if (had_old) std::remove(old.c_str());
+    error.clear();
+    return true;
+}
+
 }  // namespace
 
-bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games) {
+// A channel Home had already, with the name GameTDB's list gives it now: the
+// list may have been downloaded since. The rest are named by their banners.
+static NandChannel known_channel(const NandChannel& known) {
+    NandChannel channel = known;
+    std::string listed;
+    if (!channel.non_game && channel.kind.kind != ChannelKind::Wfs && channel.kind.kind != ChannelKind::Other &&
+        GameTitleListed(channel.code, listed) && !listed.empty())
+        channel.listed_name = std::move(listed);
+    return channel;
+}
+
+// Whether the Wii still has the channel Home knows: the same maker and
+// banner, and its program there. The contents can go while the title stays
+// (moved to the SD card, or deleted to make room), and a copy in the
+// emulated NAND must be able to take its place then.
+static bool same_wii_channel(NandAccess& access, const NandChannel& known) {
+    TmdContents tmd;
+    std::string why;
+    if (!read_stored_tmd(known.title_id, tmd, why) || channel_game_id(known.code, tmd.maker) != known.game_id)
+        return false;
+    const TmdContent* banner = tmd_content_by_index(tmd, 0);
+    if ((banner ? nand_content_path(known.title_id, banner->id) : std::string()) != known.banner_path) return false;
+    return program_present(tmd, tmd_content_by_index(tmd, tmd.boot_index), [&](const TmdContent& content) {
+        return open_result(access, nand_content_path(known.title_id, content.id)) >= 0;
+    });
+}
+
+// The Wii's own channel as Home has it, so that its banner and an unlisted
+// one's program need not be read again. One whose program was missing, or
+// is on the SD card, is read in full: those files change without the title.
+static const NandChannel* known_wii_channel(const ChannelLook& look, NandAccess& access, std::uint64_t title_id) {
+    if (!look.known) return nullptr;
+    for (const NandChannel& channel : *look.known) {
+        if (channel.title_id != title_id || !channel.emu_nand.empty() || !channel.wad_path.empty()) continue;
+        const bool usable = channel.playable && channel.content_bin.empty();
+        return usable && same_wii_channel(access, channel) ? &channel : nullptr;
+    }
+    return nullptr;
+}
+
+bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games,
+                        const ChannelLook& look) {
     out.clear();
     if (NandOpen() < 0) {
         status = "The Wii's memory could not be read (ISFS).";
         return false;
     }
     u32 count = 0;
-    if (ES_GetNumTitles(&count) < 0 || count == 0 || count > kMaxTitles) {
+    if (ES_GetNumTitles(&count) < 0 || count > kMaxTitles) {
         status = "The Wii did not list its titles.";
         return false;
+    }
+    if (count == 0) {
+        // An emulator's empty memory: read, and nothing in it.
+        status = "The Wii has no titles.";
+        return true;
     }
     AlignedBuffer ids = aligned(count * sizeof(u64));
     if (!ids || ES_GetTitles(reinterpret_cast<u64*>(ids.get()), count) < 0) {
@@ -366,11 +443,11 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     }
     const u64* titles = reinterpret_cast<const u64*>(ids.get());
     NandAccess access;
-    unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0;
+    unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0, kept = 0;
     ChannelChecks checks;
     std::string checks_text;
     bool old_file_left = false;  // judged afresh, but the old file could not be deleted
-    if (g_rejudge_channels.exchange(false)) {
+    if (look.only == 0 && g_rejudge_channels.exchange(false)) {
         // The old decisions go first, so a failed write below does not
         // leave them to be used again.
         struct stat st;
@@ -383,6 +460,19 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     if (!checks_text.empty() && !parse_channel_checks(checks_text, checks.before))
         logf("Wii channels: %s could not be read, so every unlisted channel is judged\n", kChannelChecksPath);
     for (u32 i = 0; i < count; ++i) {
+        if (look.only != 0 && titles[i] != look.only) continue;
+        if (look.stopped()) {
+            status = "The look at the Wii's channels was stopped.";
+            return true;
+        }
+        if (const NandChannel* known = known_wii_channel(look, access, titles[i])) {
+            // What was decided about it stays in the file, as for one read.
+            for (const ChannelCheckEntry& entry : checks.before)
+                if (entry.title_id == titles[i]) (void)try_push_back(checks.now, entry);
+            out.push_back(known_channel(*known));
+            ++kept;
+            continue;
+        }
         NandChannel channel;
         channel.title_id = titles[i];
         channel.kind = classify_channel(channel.title_id);
@@ -485,6 +575,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         if (channel.playable && !channel.content_bin.empty()) ++on_card;
         out.push_back(std::move(channel));
     }
+    if (look.only != 0) return true;
     // Written only when a decision was added, changed or dropped (a list
     // with none left is a file too, "end 0"), so a start with nothing new
     // writes nothing to the card; with no file and nothing to keep, none
@@ -512,6 +603,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
                  "and judges the other unlisted channels again\n",
                  kChannelChecksPath);
     }
+    if (kept != 0) logf("Wii channels: %u of the Wii's own were in Home's list already, so only their programs were looked for\n", kept);
     if (checks.reused != 0)
         logf("Wii channels: %u unlisted channel(s) judged as at the last start (their TMDs are the same), not read "
              "again\n",
@@ -535,22 +627,55 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
 namespace {
 
 struct EmuTotals {
-    unsigned unreadable = 0, unlisted = 0, twice = 0, instead = 0;
+    unsigned unreadable = 0, unlisted = 0, twice = 0, instead = 0, kept = 0;
 };
 
-void scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::vector<NandChannel>& out,
-                         bool include_non_games, EmuTotals& totals) {
+// The title as Home has it, when it lists the copy in this folder. Its
+// folder's name is all that is looked at then: opening the game reads the
+// title itself.
+const NandChannel* known_emu_channel(const ChannelLook& look, const std::string& folder, std::uint64_t title_id) {
+    if (!look.known) return nullptr;
+    for (const NandChannel& channel : *look.known) {
+        if (channel.title_id == title_id && channel.wad_path.empty() && channel.emu_nand == folder)
+            return channel.playable ? &channel : nullptr;
+    }
+    return nullptr;
+}
+
+bool scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::vector<NandChannel>& out,
+                         bool include_non_games, EmuTotals& totals, const ChannelLook& look) {
     char type[9];
     std::snprintf(type, sizeof(type), "%08x", static_cast<unsigned>(upper));
     const std::string titles = folder + "/title/" + type;
+    errno = 0;
     DIR* dir = opendir(titles.c_str());
-    if (dir == nullptr) return;
+    if (dir == nullptr) {
+        if (errno != ENOENT && errno != ENOTDIR) {
+            logf("Wii channels: %s could not be read (error %d)\n", titles.c_str(), errno);
+            look.could_not_read();
+        }
+        return false;
+    }
     while (const dirent* entry = readdir(dir)) {
         const std::string name = entry->d_name;
         if (name.size() != 8 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
+        if (look.stopped()) break;
         NandChannel channel;
         channel.emu_nand = folder;
         channel.title_id = (std::uint64_t(upper) << 32) | std::strtoul(name.c_str(), nullptr, 16);
+        if (look.only != 0 && channel.title_id != look.only) continue;
+        if (const NandChannel* known = known_emu_channel(look, folder, channel.title_id)) {
+            const auto wii_copy = std::find_if(out.begin(), out.end(),
+                                               [&](const NandChannel& c) { return c.title_id == channel.title_id; });
+            if (wii_copy == out.end()) out.push_back(known_channel(*known));
+            else if (wii_copy->playable) ++totals.twice;
+            else {
+                *wii_copy = known_channel(*known);
+                ++totals.instead;
+            }
+            ++totals.kept;
+            continue;
+        }
         if (wad_managed_title(folder, channel.title_id)) continue;
         channel.kind = classify_channel(channel.title_id);
         channel.non_game = channel.kind.kind == ChannelKind::None && include_non_games &&
@@ -629,6 +754,7 @@ void scan_emu_title_type(const std::string& folder, std::uint32_t upper, std::ve
         out.push_back(std::move(channel));
     }
     closedir(dir);
+    return true;
 }
 
 }
@@ -641,18 +767,13 @@ void RejudgeUnlistedChannels() {
 }
 
 bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out, std::string& status,
-                       bool include_non_games) {
+                       bool include_non_games, const ChannelLook& look) {
     EmuTotals totals;
     bool opened = false;
     for (const std::uint32_t upper : kChannelTitleTypes) {
-        char type[9];
-        std::snprintf(type, sizeof(type), "%08x", static_cast<unsigned>(upper));
-        if (DIR* probe = opendir((folder + "/title/" + type).c_str())) {
-            opened = true;
-            closedir(probe);
-        }
-        scan_emu_title_type(folder, upper, out, include_non_games, totals);
+        if (scan_emu_title_type(folder, upper, out, include_non_games, totals, look)) opened = true;
     }
+    if (look.only != 0 || look.stopped()) return opened;
     if (!opened) {
         status = "No channels in " + folder + ".";
         logf("Wii channels: %s\n", status.c_str());
@@ -670,16 +791,53 @@ bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out,
                   " shown from here instead of the Wii's copy, whose game data was removed";
     if (totals.unlisted) status += "; " + std::to_string(totals.unlisted) + " unlisted channel(s) left out";
     if (totals.unreadable) status += "; " + std::to_string(totals.unreadable) + " unreadable title(s) left out";
+    if (totals.kept) status += "; " + std::to_string(totals.kept) + " were in Home's list already and were not read again";
     status += ".";
     logf("Wii channels: %s\n", status.c_str());
     return !out.empty();
 }
 
+bool open_saved_channel(NandChannel& channel, std::string& error) {
+    if (!channel.from_saved_list) return true;
+    const std::string where = !channel.wad_path.empty() ? channel.wad_path
+                            : !channel.emu_nand.empty() ? channel.emu_nand : std::string("the Wii");
+    std::vector<NandChannel> found;
+    std::string status;
+    ChannelLook look;
+    look.only = channel.title_id;
+    if (!channel.wad_path.empty()) {
+        read_wad_channel(channel.wad_path, found);
+    } else if (!channel.emu_nand.empty()) {
+        list_emu_channels(channel.emu_nand, found, status, true, look);
+    } else {
+        list_nand_channels(found, status, true, look);
+    }
+    if (found.empty() || found.front().title_id != channel.title_id) {
+        logf("Wii channels: %s was in the saved list and is not in %s any more, or can't be read\n",
+             channel.code.c_str(), where.c_str());
+        error = is_usb_path(channel.wad_path) && !usb_volume_ready()
+            ? tr("The USB drive isn't connected or can't be read. Check it, then open the game again.")
+            : tr("This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again.");
+        return false;
+    }
+    logf("Wii channels: %s was read from %s, as it was opened from the saved list\n", channel.code.c_str(), where.c_str());
+    // A WAD that is no longer the one listed is read again at the next look.
+    found.front().wad_size = channel.wad_size;
+    found.front().wad_modified = channel.wad_modified;
+    // Where it goes was settled by the look that listed it, or by an
+    // installed copy with its save: the settings are not asked again.
+    if (!channel.wad_path.empty() && !channel.emu_nand_recheck) {
+        found.front().emu_nand = channel.emu_nand;
+        found.front().emu_nand_recheck = false;
+        found.front().emu_nand_installed = channel.emu_nand_installed;
+    }
+    channel = std::move(found.front());
+    return true;
+}
+
 bool emu_channel_program_present(const std::string& folder, std::uint64_t title_id) {
     if (folder.empty()) return false;
-    char relative[80];
-    std::snprintf(relative, sizeof(relative), "/title/%08x/%08x/content/title.tmd",
-                  static_cast<unsigned>(title_id >> 32), static_cast<unsigned>(title_id));
+    const std::string relative = save_title_dir(title_id) + "/content/title.tmd";
     std::vector<std::uint8_t> bytes;
     TmdContents tmd;
     std::string why;
@@ -696,20 +854,17 @@ bool prepare_wad_nand_system(const std::string& folder, std::string& error) {
     // Full emulation redirects system settings too. A newly created NAND
     // needs the console's region, Remote pairings and title owners before
     // the game's SDK asks for them. Existing settings stay as they are.
-    if (folder.compare(0, 4, "sd:/") != 0 || folder.size() <= 4 || folder.find("..") != std::string::npos ||
-        folder.find_first_of("\\", 4) != std::string::npos || folder.find(':', 3) != std::string::npos) {
+    if (!plain_sd_nand_folder(folder)) {
         error = "the emulated NAND is not a plain SD folder";
         return false;
     }
     const char* paths[] = {"/shared2/sys/SYSCONF", "/title/00000001/00000002/data/setting.txt",
                            "/sys/uid.sys", "/sys/cert.sys"};
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         error = "the Wii's system settings could not be read";
         return false;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     NandAccess access;
     for (const char* path : paths) {
         const std::string destination = folder + path;
@@ -722,16 +877,7 @@ bool prepare_wad_nand_system(const std::string& folder, std::string& error) {
         if (card_file_exists(destination)) continue;
         std::vector<u8> bytes;
         if (!read_whole(access, path, 128 * 1024, bytes, error)) return false;
-        for (std::size_t slash = destination.find('/', 4); slash != std::string::npos;
-             slash = destination.find('/', slash + 1)) {
-            mkdir(destination.substr(0, slash).c_str(), 0777);
-        }
-        const std::string part = destination + ".riftwii-part";
-        FILE* file = std::fopen(part.c_str(), "wb");
-        const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-        const bool closed = file && std::fclose(file) == 0;
-        if (!written || !closed || std::rename(part.c_str(), destination.c_str()) != 0) {
-            std::remove(part.c_str());
+        if (!write_emu_file(destination, bytes, error)) {
             error = "the SD card could not save the Wii's system settings (is it full or locked?)";
             return false;
         }
@@ -740,51 +886,6 @@ bool prepare_wad_nand_system(const std::string& folder, std::string& error) {
     mkdir((folder + "/tmp").c_str(), 0777);
     return true;
 }
-
-namespace {
-
-// Writes `bytes` to `destination` through a .riftwii-part file, making
-// the folders on the way (below `folder`).
-bool write_emu_file(const std::string& folder, const std::string& destination, const std::vector<u8>& bytes,
-                    std::string& error) {
-    for (std::size_t slash = destination.find('/', folder.size() + 1); slash != std::string::npos;
-         slash = destination.find('/', slash + 1)) {
-        mkdir(destination.substr(0, slash).c_str(), 0777);
-    }
-    const std::string part = destination + ".riftwii-part";
-    FILE* file = std::fopen(part.c_str(), "wb");
-    const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    const bool closed = file && std::fclose(file) == 0;
-    error = "the SD card could not save " + destination + " (is it full or locked?)";
-    if (!written || !closed) {
-        std::remove(part.c_str());
-        return false;
-    }
-    // FAT's rename does not replace a file: the old one steps aside first
-    // and comes back if the new one cannot take its name, so a failure
-    // never loses a file that was there (uid.sys above all).
-    const std::string old = destination + ".riftwii-old";
-    if (!recover_emu_file(destination)) {
-        std::remove(part.c_str());
-        return false;
-    }
-    std::remove(old.c_str());  // a leftover beside a whole file
-    const bool had_old = card_file_exists(destination);
-    if (had_old && std::rename(destination.c_str(), old.c_str()) != 0) {
-        std::remove(part.c_str());
-        return false;
-    }
-    if (std::rename(part.c_str(), destination.c_str()) != 0) {
-        if (had_old) std::rename(old.c_str(), destination.c_str());
-        std::remove(part.c_str());
-        return false;
-    }
-    if (had_old) std::remove(old.c_str());
-    error.clear();
-    return true;
-}
-
-}  // namespace
 
 namespace {
 
@@ -803,19 +904,15 @@ bool card_file_has_size(const std::string& path, std::uint64_t size) {
 bool copy_nand_title_to_emu(NandAccess& access, const std::string& folder, std::uint64_t title, bool owner,
                             bool shared_allowed, TmdContents& tmd, bool& copied, std::string& error) {
     copied = false;
-    char ticket_path[48];
-    std::snprintf(ticket_path, sizeof ticket_path, "/ticket/%08x/%08x.tik", static_cast<unsigned>(title >> 32),
-                  static_cast<unsigned>(title));
-    char title_path[40];
-    std::snprintf(title_path, sizeof title_path, "/title/%08x/%08x", static_cast<unsigned>(title >> 32),
-                  static_cast<unsigned>(title));
-    const std::string tmd_path = std::string(title_path) + "/content/title.tmd";
+    const std::string ticket_path = nand_ticket_path(title);
+    const std::string title_path = save_title_dir(title);
+    const std::string tmd_path = title_path + "/content/title.tmd";
 
     std::vector<u8> tmd_bytes;
     std::string why;
     if (!read_whole(access, tmd_path, kMaxTmdBytes, tmd_bytes, error)) return false;
     if (!parse_tmd_contents(tmd_bytes.data(), tmd_bytes.size(), tmd, why) || tmd.title_id != title) {
-        error = std::string(title_path) + "'s TMD on the Wii is damaged (" + why + ")";
+        error = title_path + "'s TMD on the Wii is damaged (" + why + ")";
         return false;
     }
 
@@ -871,7 +968,7 @@ bool copy_nand_title_to_emu(NandAccess& access, const std::string& folder, std::
         }
         const SharedContent* on_wii = find_shared_content(wii_map, content.sha1);
         if (on_wii == nullptr) {
-            error = "a shared content of " + std::string(title_path) + " is not in the Wii's content.map";
+            error = "a shared content of " + title_path + " is not in the Wii's content.map";
             return false;
         }
         std::string name;
@@ -941,7 +1038,7 @@ bool copy_nand_title_to_emu(NandAccess& access, const std::string& folder, std::
         }
     }
     if (whole) {
-        if (uid.size() != uid_before && !write_emu_file(folder, uid_path, uid, error)) return false;
+        if (uid.size() != uid_before && !write_emu_file(uid_path, uid, error)) return false;
         return make_data_folder();
     }
 
@@ -952,12 +1049,12 @@ bool copy_nand_title_to_emu(NandAccess& access, const std::string& folder, std::
     const auto read_checked = [&](std::size_t i, std::vector<u8>& bytes) {
         const TmdContent& content = tmd.contents[i];
         if (content.size > kMaxContentBytes) {
-            error = "a content of " + std::string(title_path) + " is larger than RiftWii copies";
+            error = "a content of " + title_path + " is larger than RiftWii copies";
             return false;
         }
         if (!read_whole(access, sources[i], kMaxContentBytes, bytes, error)) return false;
         if (bytes.size() != content.size || sha1(bytes.data(), bytes.size()) != content.sha1) {
-            error = "a content of " + std::string(title_path) + " on the Wii does not match its TMD";
+            error = "a content of " + title_path + " on the Wii does not match its TMD";
             return false;
         }
         return true;
@@ -1003,20 +1100,20 @@ bool copy_nand_title_to_emu(NandAccess& access, const std::string& folder, std::
     // cut short then leaves no title at all (the next launch copies it
     // again), never an old TMD over new contents that looks whole.
     if (card_file_exists(folder + tmd_path) && std::remove((folder + tmd_path).c_str()) != 0) {
-        error = "the SD card could not remove the older copy of " + std::string(title_path);
+        error = "the SD card could not remove the older copy of " + title_path;
         return false;
     }
     for (std::size_t i = 0; i < tmd.contents.size(); ++i) {
         if (keep[i]) continue;
         std::vector<u8> bytes;
         if (!read_checked(i, bytes)) return false;
-        if (!write_emu_file(folder, destinations[i], bytes, error)) return false;
+        if (!write_emu_file(destinations[i], bytes, error)) return false;
     }
-    if (map_changed && !write_emu_file(folder, emu_map_path, encoded_map, error)) return false;
-    if (!write_emu_file(folder, folder + ticket_path, ticket, error)) return false;
-    if (owner && uid.size() != uid_before && !write_emu_file(folder, uid_path, uid, error)) return false;
+    if (map_changed && !write_emu_file(emu_map_path, encoded_map, error)) return false;
+    if (!write_emu_file(folder + ticket_path, ticket, error)) return false;
+    if (owner && uid.size() != uid_before && !write_emu_file(uid_path, uid, error)) return false;
     if (!make_data_folder()) return false;
-    if (!write_emu_file(folder, folder + tmd_path, tmd_bytes, error)) return false;
+    if (!write_emu_file(folder + tmd_path, tmd_bytes, error)) return false;
     copied = true;
     return true;
 }
@@ -1024,8 +1121,7 @@ bool copy_nand_title_to_emu(NandAccess& access, const std::string& folder, std::
 }  // namespace
 
 bool copy_return_channel_to_emu_nand(const std::string& folder, std::uint64_t title, std::string& error) {
-    if (folder.compare(0, 4, "sd:/") != 0 || folder.size() <= 4 || folder.find("..") != std::string::npos ||
-        folder.find_first_of("\\", 4) != std::string::npos || folder.find(':', 3) != std::string::npos) {
+    if (!plain_sd_nand_folder(folder)) {
         error = "the emulated NAND is not a plain SD folder";
         return false;
     }
@@ -1033,13 +1129,11 @@ bool copy_return_channel_to_emu_nand(const std::string& folder, std::uint64_t ti
         error = "only an ordinary channel can be copied";
         return false;
     }
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         error = "the Wii's storage could not be opened";
         return false;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     NandAccess access;
     // RiftWii's channel is a few small contents of its own; a shared one
     // means this is not that channel.
@@ -1078,6 +1172,12 @@ bool copy_return_channel_to_emu_nand(const std::string& folder, std::uint64_t ti
 bool read_nand_channel_banner(const NandChannel& channel, std::vector<std::uint8_t>& out, std::string& error) {
     // A banner with its sound is a few hundred KB; past this it is not one.
     constexpr u32 kMaxBannerBytes = 4u << 20;
+    // A WAD's or a moved game's banner is found through its TMD, which the
+    // saved list doesn't have.
+    if (channel.from_saved_list && (!channel.wad_path.empty() || !channel.content_bin.empty())) {
+        NandChannel opened = channel;
+        return open_saved_channel(opened, error) && read_nand_channel_banner(opened, out, error);
+    }
     if (!channel.wad_path.empty()) {
         const TmdContent* banner = tmd_content_by_index(channel.tmd, 0);
         if (banner && !channel.wad_banner_cache.empty() &&
@@ -1107,30 +1207,7 @@ bool read_nand_channel_banner(const NandChannel& channel, std::vector<std::uint8
                moved.read(banner->id, banner->size, out, error);
     }
     NandAccess access;
-    const s32 fd = access.open(channel.banner_path);
-    if (fd < 0) {
-        error = channel.banner_path + " could not be opened (" + std::to_string(fd) + ")";
-        return false;
-    }
-    static fstats stats ATTRIBUTE_ALIGN(32);
-    const u32 size = ISFS_GetFileStats(fd, &stats) < 0 ? 0 : stats.file_length;
-    if (size == 0 || size > kMaxBannerBytes) {
-        ISFS_Close(fd);
-        error = channel.banner_path + " has no size we can read";
-        return false;
-    }
-    AlignedBuffer buffer = aligned(size);
-    const s32 got = buffer ? ISFS_Read(fd, buffer.get(), size) : -1;
-    ISFS_Close(fd);
-    if (got != static_cast<s32>(size)) {
-        error = channel.banner_path + " read " + std::to_string(got) + " of " + std::to_string(size) + " bytes";
-        return false;
-    }
-    if (!try_assign_range(out, buffer.get(), buffer.get() + size)) {
-        error = "out of memory for " + channel.banner_path;
-        return false;
-    }
-    return true;
+    return read_whole(access, channel.banner_path, kMaxBannerBytes, out, error);
 }
 
 bool read_channel_boot(std::uint64_t title_id, const std::string& emu_nand, ChannelBootFiles& out, std::string& error,
@@ -1144,36 +1221,21 @@ bool read_channel_boot(std::uint64_t title_id, const std::string& emu_nand, Chan
     files.emu_nand = emu_nand;
     const bool emulated = !emu_nand.empty();
     logf("Wii channels: opening the Wii filesystem for the launch.\n");
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         error = "the Wii's memory could not be read";
         return false;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     logf("Wii channels: reading the title metadata for %08x-%08x.\n",
          static_cast<unsigned>(title_id >> 32), static_cast<unsigned>(title_id));
-    char title_dir[64];
-    std::snprintf(title_dir, sizeof title_dir, "/title/%08x/%08x", static_cast<unsigned>(title_id >> 32),
-                  static_cast<unsigned>(title_id & 0xFFFFFFFFu));
+    const std::string title_dir = save_title_dir(title_id);
+    TmdContents contents;
     if (emulated) {
         if (!read_card_file(emu_nand + title_dir + "/content/title.tmd", kMaxTmdBytes, files.tmd, error)) return false;
-    } else {
-        u32 tmd_size = 0;
-        if (ES_GetStoredTMDSize(title_id, &tmd_size) < 0 || tmd_size < 0x1E4 || tmd_size > kMaxTmdBytes) {
-            error = "its TMD could not be read";
-            return false;
-        }
-        logf("Wii channels: reading %u bytes of title metadata through ES.\n", static_cast<unsigned>(tmd_size));
-        AlignedBuffer tmd = aligned(tmd_size);
-        if (!tmd || ES_GetStoredTMD(title_id, reinterpret_cast<signed_blob*>(tmd.get()), tmd_size) < 0) {
-            error = "its TMD could not be read";
-            return false;
-        }
-        files.tmd.assign(tmd.get(), tmd.get() + tmd_size);
+        if (!parse_tmd_contents(files.tmd.data(), files.tmd.size(), contents, error)) return false;
+    } else if (!read_stored_tmd(title_id, contents, error, "its TMD could not be read", &files.tmd)) {
+        return false;
     }
-    TmdContents contents;
-    if (!parse_tmd_contents(files.tmd.data(), files.tmd.size(), contents, error)) return false;
     if (contents.title_id != title_id) {
         error = "the TMD belongs to a different channel";
         return false;
@@ -1334,11 +1396,9 @@ bool read_channel_boot(std::uint64_t title_id, const std::string& emu_nand, Chan
     // a fallback when a copied NAND lacks it or ES refuses it at launch;
     // IOS may still refuse the synthetic ticket too.
     constexpr u32 kMaxTicketBytes = 0x1000;
-    char ticket_path[64];
-    std::snprintf(ticket_path, sizeof(ticket_path), "/ticket/%08x/%08x.tik",
-                  static_cast<unsigned>(title_id >> 32), static_cast<unsigned>(title_id));
+    const std::string ticket_path = nand_ticket_path(title_id);
     std::string ticket_error;
-    logf("Wii channels: reading the installed ticket at %s.\n", ticket_path);
+    logf("Wii channels: reading the installed ticket at %s.\n", ticket_path.c_str());
     const bool ticket_read = emulated
         ? read_card_file(emu_nand + ticket_path, kMaxTicketBytes, files.ticket, ticket_error)
         : read_whole(access, ticket_path, kMaxTicketBytes, files.ticket, ticket_error);
@@ -1417,13 +1477,11 @@ PriiloaderFound PriiloaderInstalled() {
     }
     // The cIOS scan may have released the last filesystem user already.
     // This lookup owns an acquisition even if the channel scan failed.
-    if (NandOpen() < 0) {
+    NandUse nand_use;
+    if (nand_use.opened < 0) {
         logf("Priiloader: not known, the Wii's filesystem could not be opened.\n");
         return found;
     }
-    struct NandUser {
-        ~NandUser() { NandClose(); }
-    } nand_user;
     NandAccess access;
     const s32 fd = access.open(copy);
     if (fd >= 0) {

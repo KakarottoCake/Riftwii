@@ -23,6 +23,7 @@ std::size_t read_size = 1;
 std::vector<std::string> replies;
 std::size_t reply_index = 0;
 void* tls_memory = nullptr;
+bool dns_can_stop = false, tls_can_stop = false;
 std::size_t tls_memory_bytes = 0;
 int failures = 0;
 
@@ -57,6 +58,8 @@ void check_body(const std::string& headers, const std::string& wire_body, const 
 void test_body_limits() {
     for (std::size_t piece : {std::size_t(1), std::size_t(7), std::size_t(4096)}) {
         read_size = piece;
+        // A marker inside the payload is not the end of the response.
+        check_body("Transfer-Encoding: chunked\r\n", "5\r\n0\r\n\r\n\r\n0\r\nX: y\r\n\r\n", "0\r\n\r\n", 5, true);
         check_body("Content-Length: 4\r\n", "test", "test", 4, true);
         check_body("Content-Length: 5\r\n", "tests", "", 4, false);
         check_body("", "test", "test", 4, true);
@@ -75,6 +78,21 @@ void test_body_limits() {
     // Transfer-Encoding determines the body framing when both are present.
     check_body("Transfer-Encoding: chunked\r\nContent-Length: 0\r\n", "4\r\ntest\r\n0\r\n\r\n", "test", 4, true);
     check_body("Transfer-Encoding: chunked\r\nContent-Length: 999\r\n", "4\r\ntest\r\n0\r\n\r\n", "test", 4, true);
+}
+
+void test_broken_chunks() {
+    for (const char* body : {"1\r\naXX0\r\n\r\n", "1\r\na\r\n0\r\n", "0\r\nX: y\r\n"}) {
+        response = std::string("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n") + body;
+        received = 0;
+        read_size = 1;
+        std::uint8_t buffer[256];
+        riftwii::wii::MemoryGet get;
+        get.buffer = buffer;
+        get.capacity = sizeof buffer;
+        std::string error;
+        expect(!riftwii::wii::HttpGetInMemory("http://example.com/file", get, error), "Accepted broken chunks");
+        expect(error == "example.com sent a body that did not arrive whole", "Wrong chunk error");
+    }
 }
 
 void test_release_redirects() {
@@ -111,6 +129,23 @@ void test_release_redirects() {
     download("https://objects.githubusercontent.com/download", HttpRedirects::GitHubRelease, true);
     download("https://release-assets.githubusercontent.com/download", HttpRedirects::SameHost, false);
     download("https://example.com/download", HttpRedirects::GitHubRelease, false);
+
+    // A request that must stop when told says so to both name look-ups: the
+    // server's own, and the certificate date's inside the TLS connection.
+    for (const bool can_stop : {true, false}) {
+        response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npack";
+        read_size = 7;
+        std::vector<std::uint8_t> buffer(1024);
+        MemoryGet get;
+        get.buffer = buffer.data();
+        get.capacity = buffer.size();
+        get.can_stop = can_stop;
+        dns_can_stop = tls_can_stop = !can_stop;
+        std::string error;
+        expect(HttpGetInMemory("https://example.com/list", get, error, 15000, nullptr, HttpRedirects::SameHost),
+               "The stoppable request failed");
+        expect(dns_can_stop == can_stop && tls_can_stop == can_stop, "can_stop did not reach both look-ups");
+    }
     download("http://release-assets.githubusercontent.com/download", HttpRedirects::GitHubRelease, false);
 }
 
@@ -179,7 +214,8 @@ namespace riftwii::wii {
 
 bool NetStart(std::string&, bool) { return true; }
 
-bool ResolveServer(const std::string&, std::uint16_t port, NetServer& server, std::string&, bool) {
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& server, std::string&, bool can_stop, bool) {
+    dns_can_stop = can_stop;
     server.ip = 0x08080808;
     server.port = port;
     return true;
@@ -214,7 +250,10 @@ void TlsStream::use_memory(void* memory, std::size_t bytes) {
 }
 void TlsStream::set_deadline(std::uint64_t) {}
 std::size_t TlsStream::memory_needed() { return 64; }
-bool TlsStream::open(SocketTransport&, const std::string&, std::string&) { return true; }
+bool TlsStream::open(SocketTransport&, const std::string&, std::string&) {
+    tls_can_stop = can_stop_;
+    return true;
+}
 bool TlsStream::timed_out() const { return false; }
 bool TlsStream::send(const void*, std::size_t) { return true; }
 bool TlsStream::receive_some(void* data, std::size_t max, std::size_t& got) {
@@ -229,6 +268,7 @@ int TlsStream::last_error() const { return 0; }
 
 int main() {
     test_body_limits();
+    test_broken_chunks();
     test_release_redirects();
     test_response_storage();
     test_download_to_file();

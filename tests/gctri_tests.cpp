@@ -6,6 +6,7 @@
 // steering wheel's line, the media board's status words, the backup
 // memory and registers; and the finder of the arcade SDK functions
 // (riftwii/gctriforce.hpp) on made-up code laid out as the SDK's.
+#include "ppctext.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -432,13 +433,7 @@ void test_finder() {
     const std::uint32_t execute = di(0x600300AB);
     a.w(0x4E800020);
 
-    std::vector<std::uint8_t> bytes;
-    for (std::uint32_t w : a.words) {
-        bytes.push_back(std::uint8_t(w >> 24));
-        bytes.push_back(std::uint8_t(w >> 16));
-        bytes.push_back(std::uint8_t(w >> 8));
-        bytes.push_back(std::uint8_t(w));
-    }
+    auto bytes = code_bytes(a.words);
     const std::vector<riftwii::CodeRange> text{{a.base, bytes.data(), bytes.size()}};
     const auto found = riftwii::find_gc_triforce_functions(text);
     if (!found.complete()) std::printf("missing: %s\n", found.missing.c_str());
