@@ -188,12 +188,14 @@ struct TuneGone {
 TuneGone find_tune_gone(const std::vector<CodeRange>& text);
 
 // The C++ library's operator new in Wii Party. When memory comes back it goes
-// on to its end; the four words before that end are only for an exception that
-// can't be handled. The changed function goes through them and sets the timer
-// for a board character's next idle move to 0: the word at 876 of an object of
-// 884 bytes, which the character's own start never sets
-// (game_leaves_timer_unset). Answers where the function begins, 0 when it
-// isn't there once. Checked on the US release only.
+// on to its end. The four words before that end are one never reached and
+// three that end the game when a new handler throws anything but
+// std::bad_alloc; running out of memory throws that as before and doesn't
+// come here. The changed function goes through them and sets the timer for a
+// board character's next idle move to 0: the word at 876 of an object of 884
+// bytes, which the character's own start never sets (game_leaves_timer_unset).
+// Answers where the function begins, 0 when it isn't there once. Checked on
+// the US release only.
 constexpr std::uint32_t kNewGoesOnAt = 0x34;            // bne to the end
 constexpr std::uint32_t kNewGoesOnWord = 0x40820044u;   // bne to the four words
 constexpr std::uint32_t kNewSpareAt = 0x78;
