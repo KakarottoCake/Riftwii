@@ -139,29 +139,6 @@ int passive_listener(u16& port) {
     return -1;
 }
 
-// A PORT or EPRT request only supplies the port. Always use the address
-// from accept, even after the command's address has been checked.
-int connect_data(u32 peer, u16 port) {
-    int fd = io->net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (fd < 0) return -1;
-    sockaddr_in address = {};
-    address.sin_len = kIosAddress;
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(peer);
-    const u32 start = now();
-    if (nonblocking(fd)) {
-        while (!io->stopping() && !io->draining() && now() - start < kDataTimeout) {
-            const int result = io->net_connect(fd, reinterpret_cast<sockaddr*>(&address), kIosAddress);
-            if (result == 0 || result == -EISCONN) return fd;
-            if (result != -EINPROGRESS && result != -EALREADY) break;
-            io->usleep(50000);
-        }
-    }
-    close_socket(fd);
-    return -1;
-}
-
 int accept_peer(int server, u32& peer) {
     alignas(32) sockaddr_in address = {};
     socklen_t length = kIosAddress;
@@ -202,7 +179,6 @@ int write_socket(int fd, const void* data, unsigned size, u32 timeout) {
 
 struct Data : FtpStream {
     int fd = -1;
-    Size sent = 0;
     const char* stage = nullptr;
     int error = 0;
     bool finishing = false;
@@ -217,15 +193,6 @@ struct Data : FtpStream {
         return false;
     }
 
-    bool send(const void* data, unsigned size) override {
-        const int result = write_socket(fd, data, size, kDataTimeout);
-        if (result < 0) return failed("send", result);
-        sent += size;
-        return true;
-    }
-
-    // An upload can receive another block while this one is being written.
-    // Leave larger windows and stacks without socket tuning alone.
     void prepare_upload() {
         int size = 0;
         socklen_t length = sizeof(size);
@@ -251,29 +218,30 @@ struct Client {
     bool extended_passive = false;
     bool reserved = false;
     u32 requested_at = 0;
-    unsigned mount = 0;
+    u32 last_connect = 0;
     unsigned requested_mount = 0;
     ftp::Options* settings = nullptr;
     Client* peers = nullptr;
     FtpBuffer* buffer = nullptr;
     Data data;
     FtpFile file;
+    std::unique_ptr<FtpListing> listing;
     ftp::TransferTimer timer;
     u32 started = 0;
     bool holding_usb = false;
 
-    // Only a download whose send stopped partway through a block needs a
-    // private copy. Never allocate a buffer based on a remote file size.
+    // Downloads and listings share the scratch block. Only a partial
+    // send needs a private copy, always bounded by the local block size.
     std::unique_ptr<u8[]> unsent;
     unsigned offset = 0;
     unsigned remaining = 0;
 
-    bool active() const { return file.fd >= 0 || data.finishing; }
+    bool active() const { return file.fd >= 0 || listing || data.finishing; }
 
     bool busy(const ftp::Request& request) const {
         for (unsigned i = 0; i < kSlots; ++i) {
             const auto& other = peers[i];
-            if (other.file.fd < 0) continue;
+            if (other.file.fd < 0 && !other.listing) continue;
             if (request.op == Op::Download && other.pending.op == Op::Download) continue;
             if (io->strcasecmp(request.text.c_str(), other.pending.text.c_str()) == 0) return true;
         }
@@ -281,7 +249,8 @@ struct Client {
     }
 
     bool close_file(bool ok) {
-        const bool complete = file.finish(pending, data, ok);
+        const bool complete = listing ? ok : file.finish(pending, data, ok);
+        listing.reset();
         if (holding_usb) io->release_usb();
         holding_usb = false;
         unsent.reset();
@@ -370,22 +339,13 @@ struct Client {
             return reply("425 Use PASV, EPSV, PORT or EPRT first");
         }
         if (!reply("150 Opening data connection")) return false;
-        if (passive_port) {
-            // FileZilla can have a browser and two transfer connections.
-            // Waiting here would stop all three, even their disconnects.
-            pending = request;
-            requested_mount = mount;
-            requested_at = now();
-            session.data_busy = true;
-            return true;
-        }
-        const int socket = connect_data(peer, active_port);
-        reset_data();
-        if (socket < 0) {
-            activity("No data connection", peer, request.text);
-            return reply("425 No data connection");
-        }
-        return transfer(request, session, use, socket);
+        // Both modes wait in the server loop. The USB hold is reacquired
+        // against this mount when the data connection actually arrives.
+        pending = request;
+        requested_mount = use.generation;
+        requested_at = now();
+        session.data_busy = true;
+        return true;
     }
 
     bool transfer(const ftp::Request& request, ftp::Session& session, UsbUse& use, int socket) {
@@ -393,22 +353,24 @@ struct Client {
         data.fd = socket;
         if (logging()) started = now();
         io->state(FtpState::Transferring, FtpFailure::None);
-        if (request.op != Op::Upload && request.op != Op::Download) {
-            if (!FtpList(*settings, request, data, *buffer)) return result(request, false);
-            pending = request;
-            return finish_send(session);
+        if (request.op == Op::Upload || request.op == Op::Download) {
+            if (busy(request)) {
+                close_socket(data.fd);
+                if (!active_transfers) io->state(FtpState::Listening, FtpFailure::None);
+                activity("File busy", peer, request.text);
+                return reply("450 File in use");
+            }
+            activity(request.op == Op::Upload ? "Uploading" : "Downloading", peer, request.text);
+            if (request.op == Op::Upload) data.prepare_upload();
+            file = FtpFile{};
+            if (!file.begin(*settings, request, data)) return result(request, false);
+        } else {
+            listing.reset(new (std::nothrow_t{}) FtpListing);
+            if (!listing || !listing->begin(*settings, request, data)) {
+                listing.reset();
+                return result(request, false);
+            }
         }
-        // A second client can have selected the same name while this
-        // session waited for PASV. Recheck at the point of opening it.
-        if (busy(request)) {
-            close_socket(data.fd);
-            activity("File busy", peer, request.text);
-            return reply("450 File in use");
-        }
-        activity(request.op == Op::Upload ? "Uploading" : "Downloading", peer, request.text);
-        if (request.op == Op::Upload) data.prepare_upload();
-        file = FtpFile{};
-        if (!file.begin(*settings, request, data)) return result(request, false);
         pending = request;
         session.data_busy = true;
         ++active_transfers;
@@ -431,7 +393,7 @@ struct Client {
             detail += " " + std::string(command);
             if (!data.roots.empty()) detail += data.roots;
             else detail += " [" + std::to_string(data.entries) + "]";
-            detail += " " + std::to_string(data.sent) + " B";
+            detail += " " + std::to_string(data.transferred) + " B";
         }
         // Put the cause before the path so a long filename cannot hide it.
         if (data.stage) detail = std::string("network ") + data.stage + " " + std::to_string(data.error) + " " + detail;
@@ -494,7 +456,9 @@ struct Client {
 
     int download_block() {
         if (!remaining) {
-            const int bytes = file.read(data, *buffer);
+            const int bytes = listing ? listing->read(*settings, pending, data, *buffer) : file.read(data, *buffer);
+            // A batch of hidden names advances the cursor without sending bytes.
+            if (bytes == 0 && listing && !listing->done) return 1;
             if (bytes <= 0) return bytes;
             remaining = static_cast<unsigned>(bytes);
         }
@@ -597,8 +561,7 @@ struct Client {
         if (authenticated && !session.logged_in) reset_data();
         const auto& path = request.text;
         UsbUse use(options, path);
-        mount = use.generation;
-        if (!mount && ftp::on_usb(path)) {
+        if (!use.generation && ftp::on_usb(path)) {
             // A rejected listing or file command must not leave its passive
             // socket waiting for a command that has already arrived.
             reset_data();
@@ -750,6 +713,35 @@ struct Server {
         return true;
     }
 
+    bool service_active(Client& client, ftp::Session& session) {
+        const u32 time = now();
+        if (time - client.requested_at < kDataTimeout) {
+            if (client.connected < 0) {
+                client.connected = io->net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+                if (client.connected >= 0 && !nonblocking(client.connected)) close_socket(client.connected);
+            } else if (time - client.last_connect < kPollIntervalMs) {
+                return true;
+            }
+            if (client.connected >= 0) {
+                // PORT and EPRT supply only a checked port. Always connect
+                // back to the peer of this control socket.
+                sockaddr_in address = {};
+                address.sin_len = kIosAddress;
+                address.sin_family = AF_INET;
+                address.sin_port = htons(client.active_port);
+                address.sin_addr.s_addr = htonl(client.peer);
+                client.last_connect = time;
+                const int rc = io->net_connect(client.connected, reinterpret_cast<sockaddr*>(&address), kIosAddress);
+                if (rc == -EINPROGRESS || rc == -EALREADY) return true;
+                if (rc == 0 || rc == -EISCONN) return begin_transfer(client, session);
+            }
+        }
+        activity("No data connection", client.peer, client.pending.text);
+        session.data_busy = false;
+        client.reset_data();
+        return client.reply("425 No data connection");
+    }
+
     bool service_passive(Client& client, ftp::Session& session) {
         if (client.passive >= 0) accept_data(client);
         // Start recovery at PASV, even when the client cannot yet send
@@ -778,6 +770,10 @@ struct Server {
 
         if (logging() && elapsed >= 2000)
             activity("Delayed data connection accepted", client.peer, std::to_string(elapsed) + " ms");
+        return begin_transfer(client, session);
+    }
+
+    bool begin_transfer(Client& client, ftp::Session& session) {
         int socket = std::exchange(client.connected, -1);
         const auto request = std::move(client.pending);
         // Take the USB hold before dropping the port reservation. Home
@@ -972,8 +968,13 @@ struct Server {
             }
             for (unsigned i = 0; i < kSlots && !io->draining() && !io->stopping(); ++i) {
                 auto& client = clients[i];
-                if (client.control < 0 || !client.passive_port) continue;
-                if (!service_passive(client, sessions[i])) client.disconnect();
+                if (client.control < 0) continue;
+                auto& session = sessions[i];
+                if (client.passive_port) {
+                    if (!service_passive(client, session)) client.disconnect();
+                } else if (client.active_port && session.data_busy) {
+                    if (!service_active(client, session)) client.disconnect();
+                }
             }
             if (defer || io->draining() || io->stopping()) continue;
             bool stalled = false;

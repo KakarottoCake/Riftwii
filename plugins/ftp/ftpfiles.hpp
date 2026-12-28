@@ -5,7 +5,9 @@
 #include "ftpintegrity.hpp"
 #include "riftwii/ftp.hpp"
 
+#include <dirent.h>
 #include <memory>
+#include <vector>
 
 namespace riftwii::wii {
 
@@ -34,7 +36,6 @@ struct FtpStream {
         return false;
     }
 
-    virtual bool send(const void* data, unsigned size) = 0;
     unsigned long long transferred = 0;
 };
 
@@ -77,6 +78,16 @@ bool FtpDirectory(const std::string& path);
 std::string FtpMachineInfo(const std::string& path);
 bool FtpSize(const std::string& path, unsigned long long& size);
 bool FtpModify(const ftp::Request& request);
-bool FtpList(const ftp::Options& options, const ftp::Request& request, FtpStream& stream, FtpBuffer& buffer);
+// Keep a cursor, not a second transfer buffer. ISFS returns a bounded
+// list of names in one call. FAT stays open only until completion or abort.
+struct FtpListing {
+    DIR* directory = nullptr;
+    std::vector<std::string> names;
+    unsigned cursor = 0;
+    bool done = false;
+    bool begin(const ftp::Options& options, const ftp::Request& request, FtpStream& stream);
+    int read(const ftp::Options& options, const ftp::Request& request, FtpStream& stream, FtpBuffer& buffer);
+    ~FtpListing();
+};
 
 }  // namespace riftwii::wii

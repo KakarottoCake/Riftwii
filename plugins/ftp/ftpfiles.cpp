@@ -88,15 +88,8 @@ struct Listing {
     FtpBuffer& buffer;
     unsigned used = 0;
 
-    bool flush() {
-        if (used && !stream.send(buffer, used)) return false;
-        used = 0;
-        return true;
-    }
-
     bool append(const std::string& line) {
-        if (line.size() > sizeof(buffer)) return false;
-        if (line.size() > sizeof(buffer) - used && !flush()) return false;
+        if (line.size() > sizeof(buffer) - used) return false;
         std::memcpy(buffer + used, line.data(), line.size());
         used += line.size();
         ++stream.entries;
@@ -174,50 +167,64 @@ bool recover_folder(const ftp::Options& options, const ftp::Request& request, co
     return ok;
 }
 
-bool listing(const ftp::Options& options, const ftp::Request& request, FtpStream& stream, FtpBuffer& buffer) {
-    Listing list{stream, buffer};
+}  // namespace
+
+FtpListing::~FtpListing() {
+    if (directory) io->closedir(directory);
+}
+
+bool FtpListing::begin(const ftp::Options& options, const ftp::Request& request, FtpStream& stream) {
     if (request.text == "/") {
-        for (const char* name : {"sd", "usb", "nand"}) {
-            if (!entry(options, request, list, name)) return false;
-        }
-        return list.flush();
+        if (options.sd) names.emplace_back("sd");
+        if (options.usb) names.emplace_back("usb");
+        if (options.nand) names.emplace_back("nand");
+        return true;
     }
     Path path(request.text);
     if (path.nand) {
-        std::vector<std::string> names;
         u32 count = 0;
         const auto read = [](void* context, char* list, u32* found) {
             return io->ISFS_ReadDir(static_cast<Path*>(context)->name, list, found);
         };
         const auto allocate = [](std::size_t size) { return io->memalign(32, size); };
-        if (!path.name[0] || list_nand_with(read, &path, allocate, std::free, names, count) != NandList::Ok)
-            return false;
-        for (const auto& name : names) {
-            if (!entry(options, request, list, name)) return false;
-        }
-        return list.flush();
+        return path.name[0] && list_nand_with(read, &path, allocate, std::free, names, count) == NandList::Ok;
     }
-    // Recovery can rename files and remove an empty backup folder.
-    // Anonymous listings must never make any changes to the drive.
     if (options.protect && !recover_folder(options, request, path)) stream.recovery_failed = true;
-    DIR* dir = io->opendir(path.file.c_str());
-    if (!dir) return false;
-    bool ok = true;
-    unsigned count = 0;
-    while (ok) {
-        io->reset_error();
-        const auto* item = io->readdir(dir);
-        if (!item) {
-            ok = io->last_error() == 0;
-            break;
-        }
-        ok = ++count <= 65536 && entry(options, request, list, item->d_name);
-    }
-    io->closedir(dir);
-    return ok && list.flush();
+    directory = io->opendir(path.file.c_str());
+    return directory != nullptr;
 }
 
-}  // namespace
+int FtpListing::read(const ftp::Options& options, const ftp::Request& request, FtpStream& stream,
+                     FtpBuffer& buffer) {
+    Listing list{stream, buffer};
+    const u32 start = io->millis();
+    // One turn must fit in the shared buffer even for 255-byte names
+    // with LIST metadata. Count hidden entries against the time budget too.
+    for (unsigned i = 0; i < 32 && !done; ++i) {
+        if (directory) {
+            io->reset_error();
+            const auto* item = io->readdir(directory);
+            if (!item) {
+                const int error = io->last_error();
+                if (error) {
+                    stream.storage_failure("read directory", error);
+                    return -EIO;
+                }
+                done = true;
+                break;
+            }
+            if (++cursor > 65536 || !entry(options, request, list, item->d_name)) return -EIO;
+        } else {
+            if (cursor == names.size()) {
+                done = true;
+                break;
+            }
+            if (!entry(options, request, list, names[cursor++])) return -EIO;
+        }
+        if (io->millis() - start >= 8) break;
+    }
+    return static_cast<int>(list.used);
+}
 
 void FtpUpload::Release::operator()(FtpUpload* upload) const {
     upload->~FtpUpload();
@@ -473,10 +480,6 @@ bool FtpModify(const ftp::Request& request) {
     if (request.op == Op::RemoveDir && kind == Kind::Folder)
         return path.nand ? io->ISFS_Delete(path.name) >= 0 : io->rmdir(path.file.c_str()) == 0;
     return false;
-}
-
-bool FtpList(const ftp::Options& options, const ftp::Request& request, FtpStream& stream, FtpBuffer& buffer) {
-    return listing(options, request, stream, buffer);
 }
 
 }  // namespace riftwii::wii
