@@ -31,6 +31,8 @@ bool FtpStart(const ftp::Options& options);
 // Stop accepting commands but let an active transfer finish.
 void FtpDrain();
 void FtpStop();
+// Remains true until the last worker socket has closed.
+bool FtpUsesNetwork();
 bool FtpDeferRescan();
 ftp::Refresh FtpRefreshDue();
 

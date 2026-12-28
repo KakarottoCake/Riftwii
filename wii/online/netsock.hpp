@@ -30,6 +30,8 @@ constexpr unsigned kIosAddressSize = 8;
 // seconds; fails when no connection is set up or it cannot be reached.
 // An explicit diagnostic may bypass the automatic-download retry cooldown.
 bool NetStart(std::string& error, bool retry = false);
+// A pack scan is finished, but a local FTP session may still need IOS.
+void NetStopIfIdle();
 void NetStop();
 // A single non-blocking send. The FTP worker shares the existing IOS send lock.
 std::int32_t NetSendOnce(std::int32_t socket, const void* data, std::size_t length);

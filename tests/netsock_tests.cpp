@@ -31,6 +31,7 @@ unsigned launch_log_calls = 0;
 unsigned start_failure_logs = 0;
 unsigned recovery_logs = 0;
 bool cancel_during_init = false;
+bool ftp_running = false;
 lwp_t current_thread = 1;
 void* (*pending_job)(void*) = nullptr;
 // What the last net_sendto sent, and to whom, for the DNS server to answer.
@@ -135,7 +136,9 @@ void test_launch_cleanup() {
         }
         launch_log_calls = 0;
 
+        ftp_running = true;
         NetStopForLaunch();
+        expect(!ftp_running, "Launch left the FTP service running");
         expect(cleanup_calls == (result == 0 ? "handle;service;" : ""),
                "Launch did not close the handle and then clean IOS sockets once");
         expect(launch_log_calls == 1, "Launch did not log that the network was closed");
@@ -258,6 +261,8 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
 }
 
 namespace riftwii::wii {
+bool FtpUsesNetwork() { return ftp_running; }
+void FtpStop() { ftp_running = false; }
 void logf(const char* format, ...) {
     if (std::strcmp(format, "Network: closed before the launch\n") == 0) ++launch_log_calls;
     if (std::strncmp(format, "Network: %s; trying again", 25) == 0) ++start_failure_logs;
@@ -505,6 +510,13 @@ void test_connect_failures() {
     expect(cleanup_calls.empty() && !NetDown(), "A server that is off took the network down");
 
     answering.clear();
+    ftp_running = true;
+    NetStopIfIdle();
+    expect(ftp_running && cleanup_calls.empty(), "Finishing a network pack scan stopped FTP");
+    expect(!ResolveServer("offline.example", 80, found, error), "A quiet resolver returned an address");
+    expect(!transport.connect(server, 1000, error), "An unreachable server connected");
+    expect(ftp_running && cleanup_calls.empty() && !NetDown(), "A failed lookup closed local FTP sockets");
+    ftp_running = false;
     expect(!transport.connect(server, 1000, error), "An unreachable server connected");
     expect(cleanup_calls == "handle;service;", "No answer from anyone did not close IOS's sockets");
     expect(NetFailed() && NetDown(), "No answer from anyone was not taken for a lost connection");

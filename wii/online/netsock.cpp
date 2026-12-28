@@ -20,9 +20,7 @@
 #include <cstring>
 
 #include "log.hpp"
-#ifdef GEKKO
 #include "ftpserver.hpp"
-#endif
 #include "netconfig.hpp"
 #include "riftwii/dnsquery.hpp"
 #include "riftwii/gcrouter.hpp"
@@ -522,11 +520,6 @@ void forget_connection() {
 
 // Closes IOS's socket service (see NetStop).
 void shut_down_stack() {
-#ifdef GEKKO
-    // NetStart also runs inside FTP's own startup job. A failed or
-    // cancelled start still needs its service to report the result.
-    if (LWP_GetSelf() != g_job_thread || FtpSnapshot().state != FtpState::Starting) FtpStop();
-#endif
     close_send_handle();
     net_deinit();
     // libogc closes /dev/net/ip/top separately from the socket service
@@ -550,7 +543,8 @@ void shut_down_stack() {
 // blocked, one packet lost in that look-up must not close a network that
 // works. If it answers now, it is not left out of the next look-ups.
 void check_connection(u64 asked_since) {
-    if (!g_up || !g_public_dns_answered || cancelled()) return;
+    // A silent public resolver says nothing about a local FTP session.
+    if (!g_up || !g_public_dns_answered || cancelled() || FtpUsesNetwork()) return;
     // Any name will do: an answer of any kind shows the link works.
     const auto just_silent = [&](std::size_t i) { return asked_since != 0 && g_public_dns_failed_at[i] >= asked_since; };
     if (just_silent(g_public_dns_last)) {
@@ -701,7 +695,17 @@ std::int32_t NetSendOnce(std::int32_t socket, const void* data, std::size_t leng
     return ios_send_once(socket, data, length);
 }
 
+void NetStopIfIdle() {
+    NetWaitForBackground();
+    if (FtpUsesNetwork()) return;
+    close_send_handle();
+    if (g_needs_cleanup) shut_down_stack();
+}
+
 void NetStop() {
+    // Only a mandatory close (launch, reload or exit) can end FTP.
+    // Background downloads and pack scans share the service with it.
+    FtpStop();
     NetWaitForBackground();
     // A send can open the handle after the service was already stopped
     // (shut_down_stack after a failure): it goes before any IOS reload too.
@@ -802,7 +806,8 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // this look-up did not get to are asked as well. Not under a
     // plugin's room (`keep_network`): it has sockets open, and the home
     // network they use can be up without the internet.
-    const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && g_public_dns_answered && !keep_network;
+    const bool maybe_lost = public_lookup == PublicLookup::NoAnswer && g_public_dns_answered && !keep_network &&
+                            !FtpUsesNetwork();
     // A look-up that can be stopped checks before the router and the
     // typed-in servers get their full waits: its caller waits a few seconds
     // only, and their silence would use them up each time, so a lost

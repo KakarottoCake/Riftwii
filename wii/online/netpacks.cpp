@@ -462,7 +462,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
         packs += stats.checked;
         logf("Network packs: %s: %u pack(s)\n", server.label().c_str(), static_cast<unsigned>(stats.checked));
     }
-    NetStop();
+    NetStopIfIdle();
     if (servers.empty()) return "Network packs: no RiiFS server answered";
     if (reached == 0) return "Network packs: " + last_error;
     return "Network packs: " + std::to_string(packs) + " from " + std::to_string(reached) + " PC(s)";
@@ -663,7 +663,7 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
              server.label().c_str(), stats.checked, stats.copied, megabytes(stats.bytes).c_str(), stats.removed,
              stats.missing);
     }
-    NetStop();
+    NetStopIfIdle();
     if (!remount_card() && ok) {
         error = "cannot mount the SD card again after the RiiFS copy";
         return false;

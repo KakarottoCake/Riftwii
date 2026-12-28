@@ -73,6 +73,19 @@ lwp_t worker = LWP_THREAD_NULL;
 u8* measured_stack = nullptr;
 #endif
 
+// The menu and exit thread can both request a stop. Only one may join
+// the worker and return its memory. A second caller must wait for that
+// join before it can reload IOS. Neither network job takes this guard.
+std::atomic_flag changing = ATOMIC_FLAG_INIT;
+struct ServiceChange {
+    ServiceChange() {
+        while (changing.test_and_set(std::memory_order_acquire)) usleep(1000);
+    }
+    ~ServiceChange() { changing.clear(std::memory_order_release); }
+    ServiceChange(const ServiceChange&) = delete;
+};
+
+std::atomic<bool> uses_network{false};
 std::atomic<bool> stopping{false};
 std::atomic<bool> draining{false};
 std::atomic<bool> usb_mounted{false};
@@ -220,6 +233,43 @@ void start_job() {
     }
 }
 
+void stop_service() {
+    if (!service) {
+        state(FtpState::Off);
+        return;
+    }
+    if (FtpSnapshot().state == FtpState::Starting) {
+        stopping = true;
+        NetCancelBackground();
+        NetWaitForBackground();
+    }
+    stopping = true;
+    if (worker != LWP_THREAD_NULL) {
+        LWP_JoinThread(worker, nullptr);
+        worker = LWP_THREAD_NULL;
+    }
+#ifdef RIFTWII_TEST_BUILD
+    if (measured_stack) {
+        unsigned unused = 0;
+        while (unused < kWorkerStack && measured_stack[unused] == 0xa5) ++unused;
+        logf("FTP used %u of %u worker stack bytes.\n", kWorkerStack - unused, kWorkerStack);
+        std::free(measured_stack);
+        measured_stack = nullptr;
+    }
+#endif
+    uses_network = false;
+    service.reset();
+    plugin::UnloadService("ftp");
+    {
+        const Critical lock;
+        shared.status.address = 0;
+        shared.status.nand = false;
+        shared.refresh.recent_usb = false;
+        shared.status.log_failed = false;
+    }
+    state(FtpState::Off);
+}
+
 }  // namespace
 
 FtpStatus FtpSnapshot() {
@@ -228,8 +278,9 @@ FtpStatus FtpSnapshot() {
 }
 
 bool FtpStart(const ftp::Options& options) {
+    const ServiceChange change;
     if (!options.ready() || !options.warned || NetBackgroundBusy()) return false;
-    FtpStop();
+    stop_service();
     if (!options.sd && !options.usb && !options.nand) {
         state(FtpState::Failed, FtpFailure::Storage);
         return false;
@@ -253,6 +304,7 @@ bool FtpStart(const ftp::Options& options) {
     // plugin folders protected even when there is no custom path.
     if (const char* path = ReadArgv0()) service->app = path;
     service->plugins = plugin::Directory();
+    uses_network = true;
     stopping = false;
     draining = false;
     {
@@ -273,49 +325,28 @@ const std::string& FtpPluginError() { return plugin_error; }
 FtpStatus FtpMenuStatus() {
     // Keep the reason on screen until the next attempt, even once the
     // failed worker and its plugin have been released.
-    const auto status = FtpSnapshot();
-    if (service && status.state == FtpState::Failed && !NetBackgroundBusy()) {
-        FtpStop();
-        state(FtpState::Failed, status.failure);
-        return FtpSnapshot();
+    const auto current = FtpSnapshot();
+    if (current.state == FtpState::Failed && !NetBackgroundBusy()) {
+        const ServiceChange change;
+        const auto status = FtpSnapshot();
+        if (service && status.state == FtpState::Failed && !NetBackgroundBusy()) {
+            stop_service();
+            state(FtpState::Failed, status.failure);
+        }
+        return status;
     }
-    return status;
+    return current;
 }
 
 void FtpDrain() {
     draining = true;
 }
 
+bool FtpUsesNetwork() { return uses_network.load(); }
+
 void FtpStop() {
-    if (FtpSnapshot().state == FtpState::Starting) {
-        stopping = true;
-        NetCancelBackground();
-        NetWaitForBackground();
-    }
-    stopping = true;
-    if (worker != LWP_THREAD_NULL) {
-        LWP_JoinThread(worker, nullptr);
-        worker = LWP_THREAD_NULL;
-    }
-#ifdef RIFTWII_TEST_BUILD
-    if (measured_stack) {
-        unsigned unused = 0;
-        while (unused < kWorkerStack && measured_stack[unused] == 0xa5) ++unused;
-        logf("FTP used %u of %u worker stack bytes.\n", kWorkerStack - unused, kWorkerStack);
-        std::free(measured_stack);
-        measured_stack = nullptr;
-    }
-#endif
-    service.reset();
-    plugin::UnloadService("ftp");
-    {
-        const Critical lock;
-        shared.status.address = 0;
-        shared.status.nand = false;
-        shared.refresh.recent_usb = false;
-        shared.status.log_failed = false;
-    }
-    state(FtpState::Off);
+    const ServiceChange change;
+    stop_service();
 }
 
 bool FtpDeferRescan() {
