@@ -686,9 +686,10 @@ bool arenas_clear(const riftwii::PadSpans& pad, const std::uint32_t (&bounds)[5]
     return riftwii::pad_arenas_clear(pad, bounds[0], bounds[1], bounds[2], bounds[3], bounds[4]);
 }
 
-// The bounds as install_pad_hook will leave them: the IPC buffer's end is
-// lowered there, unless a pack's patch changed it, whose own end then counts.
-bool arenas_clear_once_installed(const PadHook& hook, const riftwii::PadSpans& pad) {
+// The bounds as the game will get them: the IPC buffer's end is lowered at the
+// handover (lower_ipc_buffer_for_pad), unless a pack's patch changed it, whose
+// own end then counts.
+bool arenas_clear_at_handover(const PadHook& hook, const riftwii::PadSpans& pad) {
     std::uint32_t bounds[5];
     read_arena_bounds(bounds);
     if (hook.new_ipc_hi != 0 && bounds[4] == hook.old_ipc_hi) bounds[4] = hook.new_ipc_hi;
@@ -3620,6 +3621,18 @@ bool connect_pad_screenshots(const PadHook& hook, std::uint32_t take_entry) {
     return true;
 }
 
+void lower_ipc_buffer_for_pad(PadHook& hook) {
+    if (!hook.active || hook.new_ipc_hi == 0) return;
+    if (read32(kIpcBufferEndField) == hook.old_ipc_hi) {
+        write32(kIpcBufferEndField, hook.new_ipc_hi);
+        logf("GameCube adapter: the IPC buffer ends at 0x%08x for the game (0x%08x before)\n", hook.new_ipc_hi,
+             hook.old_ipc_hi);
+    } else {
+        // A pack's own end, clear of the code (checked at install): left alone.
+        hook.old_ipc_hi = hook.new_ipc_hi = 0;
+    }
+}
+
 PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
     PadKeep keep;
     if (!hook.active) return keep;
@@ -3766,7 +3779,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         const char* changed = nullptr;
         if (pad_memory_sum(spans, false) != hook.planned_sum)
             changed = "its memory changed after it was placed (a pack's patch?)";
-        else if (!arenas_clear_once_installed(hook, spans))
+        else if (!arenas_clear_at_handover(hook, spans))
             changed = "the game's arena bounds, as the patches left them, give its memory to the game's heap";
         if (changed != nullptr) {
             why = changed;
@@ -4189,20 +4202,6 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         if (&s == &wread_site) wpad_read_in = true;
         if (&s == &format_site) wpad_format_in = true;
         if (&s == &restart_site) restart_branch_to = target;
-    }
-    // Nothing above turned the adapter off, so its code stays at the end of
-    // the IPC buffer: the SDK's heaps stop below it. Only here, so a launch
-    // that fails first, or starts without the adapter, leaves the buffer as
-    // IOS set it (CodeRabbit on #912). A pack's own end, already clear of the
-    // code (checked above), is left alone.
-    if (hook.new_ipc_hi != 0) {
-        if (read32(kIpcBufferEndField) == hook.old_ipc_hi) {
-            write32(kIpcBufferEndField, hook.new_ipc_hi);
-            logf("GameCube adapter: the IPC buffer ends at 0x%08x for the game (0x%08x before)\n", hook.new_ipc_hi,
-                 hook.old_ipc_hi);
-        } else {
-            hook.old_ipc_hi = hook.new_ipc_hi = 0;
-        }
     }
     // Which hooks are no use without which, as decided above, for the
     // clean-up after the codes' run: one a code puts its own hook over takes
