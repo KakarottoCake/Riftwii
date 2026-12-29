@@ -533,6 +533,8 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
                     return moved.has(c.id);
                 });
             } else {
+                // Moved, not deleted: it stays on Home, as the player still has
+                // it. The file may only be damaged, or the console's key missing.
                 logf("Wii channels: %s is on the SD card (%s), but it cannot be read: %s\n", channel.code.c_str(),
                      moved_path.c_str(), moved_why.c_str());
             }
