@@ -63,9 +63,8 @@ IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from th
 
 `iosmemory <ios> piece` puts RiftWii's piece into the copy first. The loaded
 image is still compared with the unchanged copy; only then does the changed
-one is to go in. **No real IOS has got that far yet** (see "What was not tested
-yet"); this is how it is written. After the reload RiftWii opens
-`/dev/riftwii`, a device only the piece has. The command is ok only when the
+one go in. After the reload RiftWii opens `/dev/riftwii`, a device only the
+piece has. The command is ok only when the
 piece answers in time with its fixed number, its version and this start's own
 number, which RiftWii makes up and writes into the piece just before.
 
@@ -80,7 +79,8 @@ of another IOS number. To run a game on a copy, use the game's own IOS number
 first (for example `iosmemory 33` for a disc whose TMD names IOS33), then
 `disc` and `launch`. The launch then finds that IOS already running and keeps
 it. RiftWii's log cannot show that when the game starts: a disc launch closes
-the log right after `Booting RMGP01 with IOS33`. In the real-IOS Dolphin build,
+the log before it looks at the IOS. The screen shows it for a moment
+(`IOS33 already running`). In the real-IOS Dolphin build,
 Dolphin's own log shows it: one `ES launch of IOS33`, not two.
 
 After `iosmemory <ios> piece`, a Wii game's launch from the disc asks the piece
