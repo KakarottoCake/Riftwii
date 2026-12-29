@@ -90,6 +90,9 @@ For things that worked, a short "works" with the game, where it ran from
   ratio 4:3, each with bars at the sides; the same on 16:9, filling the
   screen; the menu fills the screen again after each, and so does the Wii
   Menu. The bars also come with the menu on a cIOS (Settings > Menu IOS).
+  The loading screen after Play already has the game's shape: it fades in
+  from black with the bars and is never squeezed, nor is a question on it
+  (a mod whose files are missing).
   Then Widescreen menu on 4:3 gives the menu itself the bars; a Wii game
   with Aspect ratio 16:9, the Homebrew Channel and the Wii Menu started
   from it don't have them.
