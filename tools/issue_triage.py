@@ -213,8 +213,11 @@ def is_controller_form(body):
 
 
 def is_bug_form(body):
-    """The bug form (.github/ISSUE_TEMPLATE/bug-report.yml) was filled in."""
-    return bool(form_answer(body, "Kind of game") and form_answer(body, "RiftWii version"))
+    """The bug form (.github/ISSUE_TEMPLATE/bug-report.yml) was filled in.
+
+    Its first question tells: one form can be pasted into another's text box,
+    but nothing can stand before the first question."""
+    return body.lstrip().startswith("### What happens\n") and "\n### Kind of game\n" in body
 
 
 def report_request(body):
@@ -252,7 +255,7 @@ def issue_type(title, body):
 def area_labels(title, body):
     labels = []
     if (GAMECUBE.search(title) or GAMECUBE_ID.search(title)
-            or form_answer(body, "Kind of game", last=True).startswith("GameCube")):
+            or (is_bug_form(body) and form_answer(body, "Kind of game", last=True).startswith("GameCube"))):
         labels.append("gamecube")
     if CONTROLLERS.search(title) or is_controller_form(body):
         labels.append("controllers")
