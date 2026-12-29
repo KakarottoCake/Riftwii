@@ -69,6 +69,8 @@ int g_piece_ios = 0;
 // The drive's program is one the piece can put an image in the place of; else why not.
 std::string g_piece_image_problem;
 bool g_piece_has_game = false;
+// Who has the card since RiftWii last let go of it for the piece.
+IosCardTurn g_card_turn;
 
 std::string hex(u32 value) {
     char text[16];
@@ -269,6 +271,7 @@ bool OpenPiece(s32& handle) {
         if (handle != kNoSuchDevice) break;
         usleep(20000);
     }
+    if (handle == kNoSuchDevice) g_card_turn.no_device();
     return true;
 }
 
@@ -282,9 +285,13 @@ bool ClosePiece(s32 handle) {
 bool AskOne(s32 handle, u32 question, void* out, u32 out_bytes, s32& answer, void* in = nullptr, u32 in_bytes = 0,
             int limit_ms = kPieceReplyMs) {
     ExpectPieceReply();
-    return WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(question), in, static_cast<s32>(in_bytes), out,
-                                       static_cast<s32>(out_bytes), OnPieceReply, nullptr),
-                        answer, limit_ms);
+    g_card_turn.asked(question);
+    if (!WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(question), in, static_cast<s32>(in_bytes), out,
+                                     static_cast<s32>(out_bytes), OnPieceReply, nullptr),
+                      answer, limit_ms))
+        return false;
+    g_card_turn.answered(answer);
+    return true;
 }
 
 // Whether the piece answers, and is the one with this start number. After a
@@ -479,6 +486,39 @@ bool LogIosPieceState(const char* when, std::string& error) {
 
 namespace {
 
+// RiftWii off the card, for the piece: the log closed, the card unmounted, the
+// driver stopped, and nothing of RiftWii's starts it again until TakeCard. False,
+// with the reason, when the driver did not stop; the card is mounted then.
+bool LetGoOfCard(std::string& error) {
+    LogClose();
+    fatUnmount("sd:");
+    if (!sd_interface()->shutdown()) {
+        error = "RiftWii's own card driver did not stop";
+        if (fatMountSimple("sd", sd_interface())) LogReopen();
+        return false;
+    }
+    hold_sd_for_ios_piece(true);
+    g_card_turn.begin();
+    return true;
+}
+
+// The card back, once the piece surely does not have it. False, with the reason,
+// otherwise: RiftWii then stays off it until an IOS reload.
+bool TakeCard(std::string& why) {
+    if (!g_card_turn.is_over()) {
+        why = "RiftWii's piece may still have the card, so RiftWii stays off it";
+        return false;
+    }
+    hold_sd_for_ios_piece(false);
+    if (!fatMountSimple("sd", sd_interface())) {
+        why = "the card could not be mounted again";
+        return false;
+    }
+    LogReopen();
+    Say("IOS memory: RiftWii has the card back");
+    return true;
+}
+
 // Sectors of a file to compare, and their sum as RiftWii's own driver read them.
 struct CardPart {
     iosrt_card_range range;
@@ -506,11 +546,9 @@ std::vector<CardPart> PartsOf(const std::vector<Fragment>& fragments) {
 }
 
 // What the piece does with the card while RiftWii has let go of it. False, with
-// the reason, unless every sum came out the same. `card_free`: whether the piece
-// surely does not have the card any more. `room` is lost when an answer may still
-// be written to it.
-bool ComparePartsInPiece(const std::vector<CardPart>& parts, NandBytes& room, bool& card_free, std::string& error) {
-    card_free = true;
+// the reason, unless every sum came out the same. `room` is lost when an answer
+// may still be written to it.
+bool ComparePartsInPiece(const std::vector<CardPart>& parts, NandBytes& room, std::string& error) {
     s32 handle = 0;
     if (!OpenPiece(handle) || handle < 0) {
         error = std::string(ios_piece::kDeviceName) + " could not be opened";
@@ -520,7 +558,6 @@ bool ComparePartsInPiece(const std::vector<CardPart>& parts, NandBytes& room, bo
     u8* const out = room.get() + 32;
     s32 answer = 0;
     const auto ask = [&](u32 question, u32 in_bytes, u32 out_bytes) {
-        card_free = false;
         if (AskOne(handle, question, out_bytes != 0 ? out : nullptr, out_bytes, answer, in_bytes != 0 ? in : nullptr,
                    in_bytes, kCardReplyMs)) {
             return true;
@@ -547,8 +584,7 @@ bool ComparePartsInPiece(const std::vector<CardPart>& parts, NandBytes& room, bo
         if (!same) why = "the piece did not read the same from the card";
     }
     if (!ask(IOSRT_CARD_STOP, 0, 0)) return false;
-    card_free = answer == 0;
-    if (!card_free && why.empty()) why = "the piece could not let go of the card (" + std::to_string(answer) + ")";
+    if (answer != 0 && why.empty()) why = "the piece could not let go of the card (" + std::to_string(answer) + ")";
     if (!ClosePiece(handle) && why.empty()) why = std::string(ios_piece::kDeviceName) + " did not close";
     if (why.empty()) return true;
     error = why;
@@ -591,23 +627,14 @@ bool CompareIosCard(const std::string& path, std::string& error) {
     logf("IOS memory: %s is in %u fragments; comparing %u parts\n", path.c_str(),
          static_cast<unsigned>(file.fragments.size()), static_cast<unsigned>(parts.size()));
     Say("IOS memory: RiftWii lets go of the card for its piece; no log is written until it is back");
-    LogClose();
-    fatUnmount("sd:");
-    libogc_sd_stop();
-    bool card_free = false;
-    const bool same = ComparePartsInPiece(parts, room, card_free, error);
-    if (!card_free) {
-        // Two drivers must not have the card at once.
-        Say("IOS memory: the card stays away, since the piece may still have it: " + error);
+    if (!LetGoOfCard(error)) return false;
+    const bool same = ComparePartsInPiece(parts, room, error);
+    std::string why;
+    if (!TakeCard(why)) {
+        error = why + (same ? std::string() : "; before that, " + error);
+        Say("IOS memory: " + error);
         return false;
     }
-    if (!libogc_sd_start() || !fatMountSimple("sd", sd_interface())) {
-        error = "the card could not be mounted again" + (same ? std::string() : "; before that, " + error);
-        SYS_Report("IOS memory: %s\n", error.c_str());
-        return false;
-    }
-    LogReopen();
-    Say("IOS memory: RiftWii has the card back");
     std::string state_error;
     if (!LogIosPieceState("after the card", state_error)) {
         if (same) error = state_error;
@@ -635,26 +662,14 @@ s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
     return answer;
 }
 
-// The card back from the piece, whatever it had started of it. False, with the
-// reason, when it may still have it: RiftWii then stays off the card.
-bool TakeCard(std::string& why) {
+// The game's image out of the drive's place and the card back from the piece,
+// whatever it had started of it. False, with the reason, as TakeCard.
+bool EndGameInPiece(std::string& why) {
     bool known = false;
-    s32 answer = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
-    if (known && answer == 0) answer = AskAlone(IOSRT_CARD_STOP, nullptr, 0, known);
-    // -6: another IOS runs, and its slot is nobody's.
-    if (!known || (answer != 0 && answer != kNoSuchDevice)) {
-        why = "RiftWii's piece did not give the card back (" + std::to_string(answer) + ")";
-        return false;
-    }
-    g_piece_has_game = false;
-    hold_sd_for_d2x_fat(false);
-    if (!fatMountSimple("sd", sd_interface())) {
-        why = "the card could not be mounted again";
-        return false;
-    }
-    LogReopen();
-    Say("IOS memory: RiftWii has the card back");
-    return true;
+    const s32 cleared = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
+    if (known && cleared == 0) AskAlone(IOSRT_CARD_STOP, nullptr, 0, known);
+    if (g_card_turn.is_over()) g_piece_has_game = false;
+    return TakeCard(why);
 }
 
 }  // namespace
@@ -707,16 +722,7 @@ bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     di::close_partition(ignored);
     Say("IOS memory: RiftWii lets go of the card for good and its piece plays the game from it. The log on the card "
         "ends here; more lines follow only if the launch comes back");
-    LogClose();
-    fatUnmount("sd:");
-    if (!sd_interface()->shutdown()) {
-        error = "RiftWii's own card driver did not stop";
-        if (fatMountSimple("sd", sd_interface())) LogReopen();
-        return false;
-    }
-    // No thread of RiftWii's starts the card from here on. The same hold as for
-    // d2x's own FAT driver, whose rules are these.
-    hold_sd_for_d2x_fat(true);
+    if (!LetGoOfCard(error)) return false;
     bool known = false;
     s32 answer = AskAlone(IOSRT_CARD_START, nullptr, 0, known);
     const char* step = "start the card";
@@ -731,9 +737,7 @@ bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     }
     error = std::string("RiftWii's piece could not ") + step + " (" + std::to_string(answer) + ")";
     std::string why;
-    if (!known) why = "the piece may still have the card, so RiftWii stays off it";
-    else TakeCard(why);
-    if (!why.empty()) error += "; " + why;
+    if (!EndGameInPiece(why)) error += "; " + why;
     SYS_Report("IOS memory: %s\n", error.c_str());
     if (known) LogIosPieceState("after the refusal", ignored);
     return false;
@@ -743,7 +747,7 @@ void EndIosPieceGame() {
     if (!g_piece_has_game) return;
     std::string why;
     LogIosPieceState("at the end of the launch", why);
-    if (!TakeCard(why)) Say("IOS memory: " + why);
+    if (!EndGameInPiece(why)) Say("IOS memory: " + why);
 }
 
 bool CheckIosPiece(std::string& error) {
@@ -934,6 +938,7 @@ bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::st
     g_test_ios_announced = nullptr;
     g_announced_block = nullptr;
     g_piece_waiting = false;  // no request outlives a reload
+    if (!sd_held_by_ios_piece()) g_piece_has_game = false;  // reload_ios ends the hold with the old IOS
     if (reload == ReloadResult::Terminal) {
         // What the stub did is told apart here: called and done, or never
         // called. reload_ios only returns this once MEM2 reads back, and as

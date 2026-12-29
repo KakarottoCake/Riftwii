@@ -63,6 +63,12 @@ const DISC_INTERFACE* sd_interface();
 // old IOS and its module still run).
 void hold_sd_for_d2x_fat(bool held);
 bool sd_held_by_d2x_fat();
+#ifdef RIFTWII_TEST_BUILD
+// The same refusals while RiftWii's own piece in a copy of an IOS has the card
+// (wii/launch/iosmemory.cpp). An IOS reload that took place ends this one too.
+void hold_sd_for_ios_piece(bool held);
+bool sd_held_by_ios_piece();
+#endif
 
 // libogc's own SD driver, for code that starts and stops it itself (around
 // IOS reloads, at RiftWii's start, the menu's card scan): false and

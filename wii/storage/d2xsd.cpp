@@ -39,6 +39,12 @@ bool g_active = false;
 // hold_sd_for_d2x_fat: read by the menu's other threads (covers, screenshots)
 // through sd_interface while the launch thread sets it.
 std::atomic<bool> g_held_by_fat{false};
+#ifdef RIFTWII_TEST_BUILD
+std::atomic<bool> g_held_by_piece{false};
+[[gnu::always_inline]] inline bool held() { return g_held_by_fat || g_held_by_piece; }
+#else
+[[gnu::always_inline]] inline bool held() { return g_held_by_fat; }
+#endif
 // Why the last d2x_sd_open failed, for the launch's error message: libfat
 // mounts through io_startup, which has nowhere to put it.
 std::string g_last_error;
@@ -260,39 +266,43 @@ const std::string& d2x_sd_last_error() { return g_last_error; }
 std::int32_t d2x_sd_fd() { return g_fd; }
 
 bool d2x_sd_read(std::uint32_t sector, std::uint32_t count, void* buffer) {
-    if (g_held_by_fat) return false;
+    if (held()) return false;
     return chunked(kRead, sector, count, static_cast<u8*>(buffer));
 }
 
 bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
-    if (g_held_by_fat) return false;
+    if (held()) return false;
     return chunked(kWrite, sector, count, static_cast<u8*>(const_cast<void*>(buffer)));
 }
 
 void use_d2x_sd(bool on) { g_active = on; }
 bool using_d2x_sd() { return g_active; }
 const DISC_INTERFACE* sd_interface() {
-    if (g_held_by_fat) return &g_refused;
+    if (held()) return &g_refused;
     return g_active ? &Serial<&g_io>::io : &Serial<&__io_wiisd>::io;
 }
 
 void hold_sd_for_d2x_fat(bool held) { g_held_by_fat = held; }
 bool sd_held_by_d2x_fat() { return g_held_by_fat; }
+#ifdef RIFTWII_TEST_BUILD
+void hold_sd_for_ios_piece(bool held) { g_held_by_piece = held; }
+bool sd_held_by_ios_piece() { return g_held_by_piece; }
+#endif
 
 bool libogc_sd_start() {
-    if (g_held_by_fat) return false;
+    if (held()) return false;
     return __io_wiisd.startup() && __io_wiisd.isInserted();
 }
 
 void libogc_sd_stop() {
     // While held, libogc's driver was shut down before d2x's mount and
     // stays down: nothing to stop.
-    if (g_held_by_fat) return;
+    if (held()) return;
     __io_wiisd.shutdown();
 }
 
 bool libogc_sd_inserted() {
-    if (g_held_by_fat) return false;
+    if (held()) return false;
     return __io_wiisd.isInserted();
 }
 

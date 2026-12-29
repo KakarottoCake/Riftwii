@@ -120,6 +120,14 @@ static uint32_t has_device;
 static uint32_t drive_error;
 static uint32_t drive_offset; /* added to every read, in words */
 
+void iosrt_disc_forget(void) {
+    uint32_t *const words = (uint32_t *)&iosrt_state.disc;
+    uint32_t i;
+    for (i = 0; i < sizeof(iosrt_state.disc) / 4; ++i) words[i] = 0;
+    drive_error = NO_ERROR;
+    drive_offset = 0;
+}
+
 static int32_t ask_piece(uint32_t sector, uint32_t count) {
     if (!has_device) {
         device = ios_open(IOSRT_DEVICE, 0);

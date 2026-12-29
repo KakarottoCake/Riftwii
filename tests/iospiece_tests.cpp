@@ -1085,6 +1085,62 @@ void test_disc_list() {
     }
 }
 
+// Who has the card after each way a hand-over can go.
+void test_card_turn() {
+    IosCardTurn turn;
+    EXPECT_TRUE(turn.is_over());
+    // The piece's device does not open: it was never told to take the card.
+    turn.begin();
+    EXPECT_TRUE(turn.is_over());
+    // All goes well, or the piece refuses something in between.
+    for (const std::int32_t set : {0, IOSRT_BAD_REQUEST, IOSRT_CARD_ERROR}) {
+        turn.asked(IOSRT_CARD_START);
+        EXPECT_FALSE(turn.is_over());
+        turn.answered(0);
+        EXPECT_FALSE(turn.is_over());
+        turn.asked(IOSRT_DISC_SET);
+        turn.answered(set);
+        turn.asked(IOSRT_DISC_CLEAR);
+        turn.answered(0);
+        EXPECT_FALSE(turn.is_over());
+        turn.asked(IOSRT_CARD_STOP);
+        EXPECT_FALSE(turn.is_over());
+        turn.answered(0);
+        EXPECT_TRUE(turn.is_over());
+        turn.begin();
+    }
+    // A start that failed may have got as far as the card: a stop settles it.
+    turn.asked(IOSRT_CARD_START);
+    turn.answered(IOSRT_CARD_ERROR);
+    EXPECT_FALSE(turn.is_over());
+    turn.asked(IOSRT_CARD_STOP);
+    turn.answered(0);
+    EXPECT_TRUE(turn.is_over());
+    // A stop that failed: a later one says 0 only because nothing is started.
+    turn.begin();
+    turn.asked(IOSRT_CARD_START);
+    turn.answered(0);
+    turn.asked(IOSRT_CARD_STOP);
+    turn.answered(IOSRT_CARD_ERROR);
+    EXPECT_FALSE(turn.is_over());
+    turn.asked(IOSRT_CARD_STOP);
+    turn.answered(0);
+    EXPECT_FALSE(turn.is_over());
+    turn.no_device();  // another IOS runs
+    EXPECT_TRUE(turn.is_over());
+    // No answer in time, to whatever it was: the piece may still be at it.
+    for (const u32 silent : {IOSRT_CARD_START, IOSRT_DISC_SET, IOSRT_CARD_SUM, IOSRT_ASK_STATE, IOSRT_DISC_CLEAR,
+                             IOSRT_CARD_STOP}) {
+        turn.begin();
+        if (silent != IOSRT_CARD_START) {
+            turn.asked(IOSRT_CARD_START);
+            turn.answered(0);
+        }
+        turn.asked(silent);
+        EXPECT_FALSE(turn.is_over());
+    }
+}
+
 // Lists and requests the loader would never send.
 void test_bad_lists() {
     const Bytes good = disc_list(kMap);
@@ -1227,6 +1283,34 @@ void test_game_errors() {
     early.check_read(0x00400020, 0x20, 0);
 }
 
+// Two images in one start: the second begins as the first did, whatever that left.
+void test_second_image() {
+    Game g;
+    g.start();
+    g.check_read(0x00400020, 0x200, 0);
+    EXPECT_EQ(g.command(0xA8, 4, kDiscSectors * 128, 0x00400000, 4), kDriveError);
+    EXPECT_EQ(g.command(0xA8, 0x40, 0, 0x13700000, 0x40), kDriveError);
+    g.slot.refused_reads = 3;
+    EXPECT_EQ(g.command(0xA8, 0x200, 0, 0x00400000, 0x200), kDriveError);
+    EXPECT_EQ(g.command(0xD9, 0, 0x8000), 0u);
+    EXPECT_EQ(g.command(0xA4), kDriveError);
+    const iosrt_disc_state first = g.state().disc;
+    EXPECT_TRUE(first.reads == 4 && first.refused == 1 && first.bad_places == 1 && first.failed == 1);
+    EXPECT_EQ(g.now(IOSRT_DISC_CLEAR), 0u);
+    EXPECT_EQ(g.state().disc.reads, 4u);  // still there to be looked at
+    EXPECT_EQ(g.now(IOSRT_CARD_STOP), 0u);
+    g.start();
+    const iosrt_disc_state second = g.state().disc;
+    EXPECT_TRUE(second.set == 1 && second.sectors == kDiscSectors && second.pieces == 7);
+    EXPECT_EQ(second.reads + second.read_sectors + second.refused + second.failed + second.bad_places +
+                  second.short_rooms + second.last_at + second.last_bytes + second.last_to, 0u);
+    EXPECT_EQ(second.last_answer, 0);
+    EXPECT_EQ(g.command(0xE0, 0, 0, 0x00700000, 4), 0u);
+    EXPECT_EQ(g.arm.memory[0x00700000], 0u);
+    g.check_read(0x00400020, 0x200, 0);  // without the first one's offset
+    EXPECT_EQ(g.state().disc.reads, 1u);
+}
+
 // The rest of what the drive is asked, with the image and without.
 void test_game_commands() {
     Game g;
@@ -1316,6 +1400,8 @@ int main() {
     test_bad_lists();
     test_game_reads();
     test_game_errors();
+    test_second_image();
+    test_card_turn();
     test_game_commands();
     test_other_files();
     if (g_failures == 0) std::cout << "All iospiece tests passed." << std::endl;

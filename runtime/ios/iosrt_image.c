@@ -41,6 +41,7 @@ int32_t iosrt_image_set(const struct iosrt_disc_list *list, uint32_t bytes) {
     from = (const uint32_t *)(list + 1);
     for (i = 0; i < count * (sizeof(pieces[0]) / 4); ++i) to[i] = from[i];
     if (!is_whole(count, sectors)) return IOSRT_BAD_REQUEST;
+    iosrt_disc_forget();
     iosrt_state.disc.sectors = sectors;
     iosrt_state.disc.pieces = count;
     iosrt_state.disc.set = 1;

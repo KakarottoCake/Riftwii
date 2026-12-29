@@ -58,6 +58,36 @@ constexpr std::uint32_t kVersion = IOSRT_VERSION;
 constexpr std::size_t kDiscListBytes = sizeof(iosrt_disc_list) + IOSRT_DISC_PIECES * sizeof(iosrt_disc_piece);
 }  // namespace ios_piece
 
+// Whether the piece may have the SD card, from what it was asked and answered since
+// RiftWii let go of it. Two drivers must never have the card at once, so anything
+// not surely over counts as the piece's.
+class IosCardTurn {
+public:
+    // RiftWii has just let go of the card, and the piece was not asked yet.
+    void begin() { *this = IosCardTurn(); }
+    // Before each request to the piece, and once its answer is there.
+    void asked(std::uint32_t question) {
+        question_ = question;
+        waiting_ = true;
+        if (question == IOSRT_CARD_START) taken_ = true;
+    }
+    void answered(std::int32_t answer) {
+        waiting_ = false;
+        if (question_ != IOSRT_CARD_STOP) return;
+        // After a stop that failed the next one says 0 without doing anything.
+        if (answer != 0) stop_failed_ = true;
+        if (!stop_failed_) taken_ = false;
+    }
+    // Its device is not there: another IOS runs.
+    void no_device() { *this = IosCardTurn(); }
+    // RiftWii may use the card again.
+    bool is_over() const { return !taken_ && !waiting_; }
+
+private:
+    std::uint32_t question_ = 0;
+    bool waiting_ = false, taken_ = false, stop_failed_ = false;
+};
+
 // A part of the memory the kernel itself sets up, whoever uses it then.
 struct IosMemoryRegion {
     std::uint32_t physical_address = 0;

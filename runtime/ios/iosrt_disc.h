@@ -12,6 +12,10 @@ extern struct iosrt_state iosrt_state;
 /* From the kernel, after each module it has loaded: `header` is that module's. */
 void iosrt_module_loaded(uint32_t header);
 
+/* Nothing counted, no error and no offset left of an earlier image. Only while
+ * none is set. */
+void iosrt_disc_forget(void);
+
 /* In place of the disc drive program's own two routines, on its thread. */
 int32_t iosrt_disc_ioctl(uint32_t *request, int32_t handle);
 int32_t iosrt_disc_command(uint32_t *command, uint32_t *out, uint32_t out_bytes);

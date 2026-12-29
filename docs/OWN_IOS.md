@@ -77,8 +77,8 @@ when the kernel loads it, and compare it with the console's own file. Nothing in
 that program is changed. `iosmemory <ios> piece count` goes one step further: it
 puts two detours in there, which count every request and every drive command and
 pass them on. Both only take an IOS whose disc drive program RiftWii knows
-(IOS56, 57, 58, 61, 70 and 80 of a Wii should have the same one; only IOS58's has
-been looked at), and both fail unless the piece says that exactly this was done.
+(by d2x's table IOS56, 57, 58, 61, 70 and 80 of a Wii have the same one; RiftWii
+has only looked at IOS58's, on one Wii), and both fail unless the piece says that exactly this was done.
 What it saw is logged as `IOS memory: piece after the start: ...`. The command
 `iospiece` logs it again at any later point. A disc launch then keeps that IOS,
 whichever one the game asks for, and sends the counts to the debug port once
@@ -89,8 +89,9 @@ through IOS's own card device, from inside IOS, and compares a sum of them with
 RiftWii's own read of the same sectors. RiftWii unmounts the card and stops its
 driver first, and mounts it again afterwards, so the log has a gap that starts
 with a line saying so; those lines go to the debug port as well. If the piece
-does not say that it let go of the card, RiftWii leaves the card alone from then
-on, and only the screen and the debug port tell why. The piece has no code that
+does not say that it let go of the card, RiftWii leaves the card alone until IOS
+is loaded anew, and only the screen and the debug port tell why. The same goes for a
+game from the card, below. The piece has no code that
 writes to the card.
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the

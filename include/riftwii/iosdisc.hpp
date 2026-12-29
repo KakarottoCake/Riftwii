@@ -25,8 +25,10 @@ namespace riftwii {
 namespace ios_disc {
 // Every IOS's disc program is linked here.
 constexpr std::uint32_t kAddress = 0x20200000;
-// A word that differs between its builds, and what it is in the one that
-// IOS56, 57, 58, 61, 70 and 80 share on a Wii.
+// A word that differs between its builds, and what it is in the one RiftWii
+// knows. Seen in IOS58 of one Wii. By d2x's table that build is also in IOS56, 57,
+// 61, 70 and 80 of a Wii; RiftWii has not looked at those, and checks each
+// before use.
 constexpr std::uint32_t kMarkAt = 0x20200040;
 constexpr std::uint32_t kMark = 0x20207EA8;
 // In that build: what answers an ioctl on /dev/di, and what gives one command to

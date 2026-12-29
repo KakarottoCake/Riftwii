@@ -2609,6 +2609,9 @@ void prepare_restart_request(const BootOptions& options) {
         launch.code_build = launch_is_code_build();
         launch.hooks_allowed = gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks);
         launch.sd_card_free = !sd_held_by_d2x_fat();
+#ifdef RIFTWII_TEST_BUILD
+        if (sd_held_by_ios_piece()) launch.sd_card_free = false;
+#endif
         const char* blocked = nullptr;
         if (!pad_hook_takes_reset(launch, blocked)) {
             if (blocked != nullptr) {
@@ -6403,6 +6406,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     di::close();
     if (effective.preserve_current_ios) {
         g_card_live_for_log = true;
+#ifdef RIFTWII_TEST_BUILD
+        // RiftWii's piece in IOS has the card already, and the log is closed.
+        if (sd_held_by_ios_piece()) g_card_live_for_log = false;
+#endif
     } else {
         LogClose();
         fatUnmount("sd:");
@@ -6416,6 +6423,11 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     } else if (effective.preserve_current_ios && sd_held_by_d2x_fat()) {
         // d2x's NAND emulation still has the card: the launch's session
         // has d2x let go of it first (TakeCardBackFromD2x).
+#ifdef RIFTWII_TEST_BUILD
+    } else if (sd_held_by_ios_piece()) {
+        // The launch's session takes it back (EndIosPieceGame). The line below is
+        // kept until the log is open again.
+#endif
     } else if (effective.preserve_current_ios) {
         // The preserved IOS may own a USB virtual disc. Reacquiring all
         // default devices could interfere with it, so recover only SD/log.

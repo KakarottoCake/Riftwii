@@ -113,6 +113,7 @@ struct iosrt_disc_list {
 };
 struct iosrt_disc_state {
     uint32_t set, sectors, pieces;
+    /* All counted from when the image was set. */
     uint32_t reads, read_sectors; /* what the disc drive's program asked for */
     uint32_t refused;             /* reads outside of the disc: some games do that on purpose */
     uint32_t failed;              /* reads the card did not give */
