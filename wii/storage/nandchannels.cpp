@@ -553,6 +553,16 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
             if (read(channel.banner_path, kBannerHeadBytes, head))
                 parse_banner_names(head.data(), head.size(), channel.names);
         }
+        // Before an unlisted channel is judged: that would leave it out as one
+        // whose program is missing, and opening it from the saved list could
+        // not tell that it was deleted, so its tile would stay.
+        if (channel.deleted) {
+            ++deleted;
+            logf("Wii channels: %s was deleted from the Wii (none of its files are there), so Home leaves it out\n",
+                 channel.code.c_str());
+            out.push_back(std::move(channel));
+            continue;
+        }
         // Contents the Wii Menu moved to the SD card are read from a file
         // there, which can change without the TMD: judged at every start.
         // So is a channel whose program is missing now (its TMD can stay
@@ -560,13 +570,6 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         const bool reuse = channel.playable && channel.content_bin.empty();
         if (not_in_list && leave_out_unlisted(channel, read, "", reuse ? &checks : nullptr)) {
             ++unlisted;
-            continue;
-        }
-        if (channel.deleted) {
-            ++deleted;
-            logf("Wii channels: %s was deleted from the Wii (none of its files are there), so Home leaves it out\n",
-                 channel.code.c_str());
-            out.push_back(std::move(channel));
             continue;
         }
         if (channel.listed_name.empty()) {

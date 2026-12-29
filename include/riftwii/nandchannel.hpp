@@ -146,7 +146,8 @@ std::vector<std::uint16_t> required_content_indexes(const TmdContents& contents)
 // refuses to show gives another error (-102).
 constexpr int kNandFileMissing = -106;
 
-// Whether a channel was deleted: every content of its own is missing.
+// Whether a channel was deleted: it has contents of its own (not shared
+// with other titles), and every one is missing.
 // The Wii Menu's delete takes the contents and leaves the TMD, the ticket
 // and the save, so the Wii still lists the title. `open_content` gives the
 // result of opening a content's file: below zero is an error. Any other
