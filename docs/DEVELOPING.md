@@ -539,6 +539,53 @@ lines name them, the one the GPU stopped in first. Drawing is slower with
 it. Off by default; a GX buffer that filled up is logged either way
 (`Graphics: the menu's drawing ran ahead of the GPU`).
 
+## Issue triage
+
+`.github/workflows/triage.yml` runs `tools/issue_triage.py` on every new
+issue and pull request. It uses plain word rules (no AI, no outside service, no secrets):
+
+For issues:
+
+- **Kind:** `bug`, `enhancement` or `question`, mostly from the title. When
+  the rules aren't sure, the issue gets none and waits for a person. A kind
+  someone already picked stays.
+- **Area:** `gamecube`, `controllers`, `mods`, `netplay`, `wii u`, from the title or the
+  answers in the bug and controller override forms (`.github/ISSUE_TEMPLATE/`).
+- **`needs report`:** a bug without a problem report link, one of RiftWii's log
+  files or a crash record. The workflow also posts one comment that says how to send a report.
+  It doesn't ask maintainers, the controller override form, or reports about
+  how the menu looks. The label comes off when the player
+  comments, whatever they say, or adds the link to the issue.
+
+For pull requests, when their first CI run starts:
+
+- **Kind:** `bug` or `enhancement`, only when the title makes it plain
+  ("no longer freezes", "Add ...").
+- **Area:** the same as for issues, from the title or when at least half of
+  the changed code belongs to it, plus `menu` and `storage` from the code.
+- **`documentation`** or **`tests and tools`:** nothing else changed. A
+  tool that makes something that ships (the packed DOL, the art) doesn't count.
+
+A later push only adds labels while the workflow hasn't added any and nobody
+has taken one off, so a label someone removed doesn't come back. A pull request
+without a CI run (it isn't for main, or it has a merge conflict) gets no labels
+until it has one.
+
+It never closes, assigns or removes anything else. A label the repository
+doesn't have yet is made the first time it is needed. Actions > Issue triage >
+Run workflow labels one older issue or pull request by its number, without a
+comment.
+
+To see what the rules make of an issue (not a pull request), without changing it:
+
+```bash
+gh api repos/KakarottoCake/Riftwii/issues/909 > issue.json
+python3 tools/issue_triage.py --issue-file issue.json
+```
+
+A wrong label is a rule to fix in `tools/issue_triage.py`, with the issue's
+title added to `tests/issue_triage_tests.py`.
+
 ## Releasing
 
 ### The release workflow

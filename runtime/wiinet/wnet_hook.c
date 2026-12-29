@@ -298,10 +298,7 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
         uint32_t val = 0u;
         if (rt_in_ram(addr)) { /* 0 stands for none */
             val = *(const volatile uint32_t*)(uintptr_t)addr;
-            if (c->fault_type == 1u && !st->fault_injected && frame >= c->fault_frame && i == 0u) {
-                val ^= 0x00010001u;
-                st->fault_injected = 1u;
-            }
+            if (frame >= c->fault_frame) val ^= 0x00010001u;
             h = wnet_hash_mix(h, val);
         }
         out->words[i] = val;
@@ -344,9 +341,10 @@ static void wnet_send_player_packet(struct rt_wnet_context* c, struct rt_wnet_st
 
 /* The main thread asleep (OS_THREAD_STATE_WAITING): parked at a fixed point
  * of its own code, a read it waits for, or something that waits for one. */
-static int wnet_main_asleep(const struct rt_wnet_state* st) {
+static int wnet_main_waits(const struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t now, uint32_t quiet) {
     const uint32_t t = st->main_thread;
-    return rt_in_ram(t) && *(const volatile uint16_t*)(uintptr_t)(t + 0x2C8u) == 4u;
+    return t != 0u && *(const volatile uint16_t*)(uintptr_t)(t + 0x2C8u) == 4u &&
+           wnet_sleeps_for_read(c, *(const volatile uint32_t*)(uintptr_t)(t + 0x2DCu), now, quiet, &st->picture_wait);
 }
 
 /* Give one finished read back to the game (interrupts off). */
@@ -1172,7 +1170,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
 }
 
 static __attribute__((noinline)) uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
-    if (c->retrace_count_ptr != 0u && rt_in_ram(c->retrace_count_ptr)) {
+    if (rt_in_ram(c->retrace_count_ptr)) { /* 0 stands for none */
         return *(const volatile uint32_t*)(uintptr_t)c->retrace_count_ptr;
     }
     return 0u;
@@ -1319,7 +1317,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
     }
     {
         const int32_t result = wnet_input_to_kpads(&st->cur_slot.seats[chan], &st->prev_seats[chan], status,
-                                                   c->kpad_status_bytes, count, out_err);
+                                                   c->kpad_status_bytes, count, st->cur_frame, out_err);
         int32_t reading;
         for (reading = 0; st->motion != 0 && reading < result; ++reading) {
             wnet_motion_to_kpad(&wnet_motion_row(&st->sync, st->cur_frame)[chan],
@@ -1614,15 +1612,17 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
  * (a synchronous read, or a loader thread that waits for one), at the same
  * point of its code on every console, and no update comes until the read
  * does: hand everything finished over now. A main thread that is only busy
- * (a level being built) gets its reads at its next gate, unless 2 seconds
+ * (a level being built), or sleeps for the graphics chip or the next picture
+ * (wnet_sleeps_for_read), gets its reads at its next gate, unless 2 seconds
  * pass without one: then it may be polling for the read itself, and a
  * mismatch the checkpoints report beats a game that never goes on. */
 static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     if ((c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->gate_started) return;
-    if (st->in_wnet || st->in_sampler || c->retrace_count_ptr == 0u) return;
+    if ((st->in_wnet | st->in_sampler) != 0u) return;
     {
-        const uint32_t quiet = wnet_read_vi_retrace(c) - st->gate_vi;
-        if (quiet < 4u || (quiet < 120u && !wnet_main_asleep(st))) return;
+        const uint32_t now = wnet_read_vi_retrace(c);
+        const uint32_t quiet = now - st->gate_vi;
+        if (quiet < WNET_QUIET_RETRACES || (quiet < 120u && !wnet_main_waits(c, st, now, quiet))) return;
     }
     wnet_release_di_reads(st, 0xFFFFFFFFu); /* all of them, oldest first */
 }
