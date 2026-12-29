@@ -55,6 +55,9 @@ contains theirs names them in its file header, and
 - **NPLL** by the Wii-Linux contributors (GPL-2.0-or-later) and **saoirse**
   by Palapeli and mkwcat (MIT): how the public `/dev/sha` call makes IOS run
   code at the start of MEM1, read as documentation (no code copied).
+- **d2x cIOS**, **RVLoader**, **saoirse**, **Pro2vWii** and DacoTaco's
+  **StarStruck** (GPL-2.0): how IOS starts its own pieces and how one is
+  added, read as documentation (no code copied; details in NOTICE.md).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
 - **Swiftshine's Kirby's Epic Yarn decompilation**: documentation of the

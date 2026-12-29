@@ -8,9 +8,10 @@ memory, for that one launch. Nothing would be installed or written to the
 Wii's memory.
 
 **This is not in RiftWii yet.** The test build can read the console's own IOS
-files and start an unchanged copy of one installed IOS from memory. No game
-is served from the card or a USB drive by it, and every launch still works as
-before.
+files and start a copy of one installed IOS from memory, unchanged or with one
+small piece of RiftWii's own in it. That piece only answers that it is there.
+No game is served from the card or a USB drive by it, and every launch still
+works as before.
 
 ## What exists
 
@@ -19,9 +20,11 @@ before.
 | `include/riftwii/iosimage.hpp`, `src/patching/iosimage.cpp` | Reads the file an IOS starts from, lists its pieces and recognizes its kernel, the innermost part of IOS |
 | `wii/launch/iosimages.cpp` | Runs that over every installed IOS and logs the result. It also gives the reader to `iosmemory.cpp`. It only reads. |
 | `include/riftwii/iosstart.hpp`, `src/patching/iosstart.cpp` | The MEM2 block and the ARM code that puts a copy of an IOS's boot content in place of the one the Wii loaded: the small stub at the next-IOS call, and the word that changes the running kernel to use it |
-| `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from an unchanged copy in MEM2 |
+| `include/riftwii/iospiece.hpp`, `src/patching/iospiece.cpp` | RiftWii's own piece: its ARM code, putting it into a copy of an IOS, and the checks that its memory is free |
+| `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from a copy in MEM2, and asks the piece whether it is there |
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
 | `tests/iosstart_tests.cpp` | The ARM words run on a small ARM stand-in with a data cache, against a made-up kernel and image |
+| `tests/iospiece_tests.cpp` | The changed image word for word, every refusal, and the piece's ARM words on the same stand-in (`tests/arm926.hpp`) |
 
 ## Using it in the test build
 
@@ -58,6 +61,22 @@ IOS memory: test switch: changed the copy's last word (byte 168916 of 168920)
 IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from the copy, first in the word at byte 168916 of 168920
 ```
 
+`iosmemory <ios> piece` puts RiftWii's piece into the copy first. The loaded
+image is still compared with the unchanged copy; only then does the changed
+one go in. After the reload RiftWii opens `/dev/riftwii`, a device only the
+piece has, and the command is ok only when the piece answers with its fixed
+number, its version and this start's own number, which RiftWii made up and
+wrote into the piece just before:
+
+```
+IOS memory: IOS58 gets RiftWii's piece at 0x13700000 (16 pieces, ... bytes), start number 0x...
+IOS memory: IOS58 copy result: all 168920 bytes the Wii had loaded at 0x10100000 were the same as the copy; they were wiped and the changed image (... bytes) put there
+IOS memory: RiftWii's piece in IOS58 answered 0x52494654, version 1, start number 0x...
+```
+
+`iosmemory <ios> piece mismatch` makes the stub refuse as above. The command
+is then ok only when `/dev/riftwii` can't be opened.
+
 Any other result fails the command, so a script stops there: a game that runs
 on the installed IOS is never taken for one on the copy.
 
@@ -68,6 +87,12 @@ first (for example `iosmemory 33` for a disc whose TMD names IOS33), then
 it. RiftWii's log cannot show that when the game starts: a disc launch closes
 the log right after `Booting RMGP01 with IOS33`. In the real-IOS Dolphin build,
 Dolphin's own log shows it: one `ES launch of IOS33`, not two.
+
+After `iosmemory <ios> piece`, a disc launch asks the piece the same three
+questions again once the game's IOS is chosen, just before it opens the disc.
+Without the right answers the launch stops with `Boot failed:` in the log, so
+a game that starts can only be on the changed copy. The answers are on the
+screen; the real-IOS Dolphin build also writes them to its `ipc.log`.
 
 ## How the way in works
 
@@ -120,6 +145,33 @@ The ARM words are in `src/patching/iosstart.cpp` with their assembly;
 `tests/iosstart_tests.cpp` runs them. They were also assembled with
 devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 
+## How the piece gets in
+
+- An IOS's boot content starts with two lists. The table of pieces says what
+  goes where in memory, and which processes may use it. The notes behind it
+  name the processes the kernel starts itself: number, entry, priority and
+  stack. d2x's, saoirse's and StarStruck's sources and Pro2vWii's all describe
+  the same layout.
+- RiftWii adds one entry to each: 32 bytes for the piece's memory and 40 for
+  its process. Everything behind the lists moves back by 96 bytes and is
+  otherwise the same, word for word. The piece itself goes at the end.
+- The piece is one page of MEM2 at `0x13700000`: its code, its few numbers,
+  its queue and its stack. d2x puts its own modules' memory there on the ten
+  IOS versions it is made from. RiftWii still checks for each IOS: the pieces
+  in its boot content, the modules in all its other files, and the kernel's
+  own list of memory. If anything is there, or closes that part of memory to
+  other processes, or can't be read, the command refuses and says why.
+- It shares process number 4 with the USB driver OH0, as all of d2x's modules
+  do: IOS has only 20 numbers, and several processes can share one.
+- The changed image is bigger than the loaded one. The stub checks its whole
+  length: inside MEM2, below `mem::kMem2Floor` (what a reload overwrites
+  anyway), and clear of the block that holds both images.
+- **Pro2vWii.** Its driver's memory (`0x136C0000` to `0x136D9FFF`, and the page
+  at `0x13A7C000`) stays free. But that driver only accepts an IOS of exactly
+  15 pieces, and the changed copy has 16, so as it is now it would leave a
+  changed copy alone. RiftWii's own check has the same limit: it does not add a
+  piece to an IOS that already has another one's.
+
 ## What was tested
 
 In the Dolphin build that runs the real IOS (29 December 2026), with one
@@ -157,6 +209,9 @@ came through the time where a Wii's MEM2 reads as zeroes.
 
 ## What was not tested yet
 
+- **The piece.** `iosmemory <ios> piece` has only been built and run in the
+  host tests, with made-up images. No real IOS has started from a changed copy
+  yet, in Dolphin or on a Wii.
 - **Playing for longer on a copy on a real Wii.** In the run on
   the copy, nothing past Wii Fit's wrist strap screen was recorded.
 - **How often it works.** Each real run was done once, on one Wii. A mistake
@@ -202,9 +257,9 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Starting a changed copy of the console's own IOS to serve a game from SD
-   or USB. An unchanged copy starts a game in Dolphin and on one original
-   Wii.
+1. Seeing a changed copy of the console's own IOS start and run a game. An
+   unchanged copy does in Dolphin and on one original Wii; the changed one is
+   written but was not run yet.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.

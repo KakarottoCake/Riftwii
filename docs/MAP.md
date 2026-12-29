@@ -219,7 +219,7 @@ The build compiles every folder into one, so no two files share a name.
 | `menuios.cpp` | Which IOS the menu runs under (58 or a d2x cIOS slot) |
 | `ios_reload.cpp` | IOS reloads, and telling Dolphin apart from a Wii |
 | `iosimages.cpp` | Which installed IOS versions RiftWii knows, and the reader for their boot content (`docs/OWN_IOS.md`); test builds only |
-| `iosmemory.cpp` | Starting an unchanged copy of an installed IOS from MEM2 (`docs/OWN_IOS.md`); test builds only |
+| `iosmemory.cpp` | Starting a copy of an installed IOS from MEM2, unchanged or with RiftWii's own piece in it (`docs/OWN_IOS.md`); test builds only |
 | `nandpermissions.cpp` | Opening and closing the running IOS's NAND permission check, with a note saved first so the next start closes a patch an interrupted run left open (`include/riftwii/nandcheck.hpp`, `tests/nandpermissions_tests.cpp`) |
 | `channel.cpp` | Offering and installing the Wii Menu channel |
 | `codebuilds.cpp` | Finding code builds (on the card and inside `sd.raw`) and preparing their codes |
@@ -336,7 +336,8 @@ reader helpers stay beside their source.
 | `mempatch` | Memory patches (plain, search, ocarina) and the regions they may touch |
 | `launch` | `LaunchModel`: the packs and code builds for a game and their choices |
 | `iosimage` | Reading the file an IOS starts from and recognizing its kernel (`docs/OWN_IOS.md`) |
-| `iosstart` | The MEM2 block and ARM stub that put a copy of an IOS's boot content in place of the one the Wii loaded (`docs/OWN_IOS.md`) |
+| `iosstart` | The MEM2 block and ARM stub that put a copy of an IOS's boot content, unchanged or not, in place of the one the Wii loaded (`docs/OWN_IOS.md`) |
+| `iospiece` | Adding RiftWii's own piece to a copy of an IOS, when that is refused, and the piece's ARM code (`docs/OWN_IOS.md`) |
 | `symsearch` | Finding SDK functions (IPC and its submit routine, PAD, the crash handler, OSReturnToMenu) in a game's code |
 | `hook` | Branch encoding and placing the resident runtime |
 | `codehook` | Where the Gecko code handler is called from |
@@ -571,7 +572,9 @@ per-call paths it replaced (`gc_storage_legacy.h`): the same flushes, IPC
 blocks, vectors and replies, including waits that time out.
 `iosstart_tests.cpp` runs the ARM words for starting an IOS from a MEM2 copy
 (`include/riftwii/iosstart.hpp`, `docs/OWN_IOS.md`) on a small ARM stand-in
-with a data cache; `iosimage_tests.cpp` reads made-up IOS boot content.
+with a data cache (`arm926.hpp`); `iospiece_tests.cpp` puts RiftWii's own piece
+into a made-up IOS and runs its ARM words there too; `iosimage_tests.cpp` reads
+made-up IOS boot content.
 
 Three suites compare today's code with a frozen copy of the code it
 replaced, to prove a rewrite behaves the same: `reference/rtfat.c` and
