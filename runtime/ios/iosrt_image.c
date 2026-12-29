@@ -6,6 +6,7 @@
 #include "iosrt_card.h"
 #include "iosrt_disc.h"
 #include "iosrt_ios.h"
+#include "iosrt_shared.h"
 
 static struct iosrt_disc_piece pieces[IOSRT_DISC_PIECES];
 
@@ -50,6 +51,20 @@ int32_t iosrt_image_set(const struct iosrt_disc_list *list, uint32_t bytes) {
 
 int32_t iosrt_image_clear(void) {
     iosrt_state.disc.set = 0;
+    iosrt_shared_allow(0, 0);
+    return 0;
+}
+
+int iosrt_image_is_at(uint32_t sector, uint32_t count) {
+    uint32_t i;
+    for (i = 0; i < iosrt_state.disc.pieces; ++i) {
+        const struct iosrt_disc_piece *const piece = &pieces[i];
+        if (piece->card_sector == IOSRT_DISC_HOLE) continue;
+        /* Neither can wrap: both were checked as sectors a card can have. */
+        if (sector < piece->card_sector ? piece->card_sector - sector < count
+                                        : sector - piece->card_sector < piece->sectors)
+            return 1;
+    }
     return 0;
 }
 

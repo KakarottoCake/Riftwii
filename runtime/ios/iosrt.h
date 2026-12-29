@@ -24,12 +24,12 @@
 #define IOSRT_VERSION 5u
 /* The card for others: the loader, and RiftWii's code beside a game. The name and
  * the requests are d2x's, so what reads the card through d2x can use it as it is.
- * It has no way to write. */
+ * It writes only after IOSRT_WRITES_ALLOW. */
 #define IOSRT_SHARED_CARD "/dev/sdio/sdhc"
 enum {
     IOSRT_SHARED_INIT = 1,
     IOSRT_SHARED_READ = 2, /* in: the sector, how many; out: their room */
-    IOSRT_SHARED_WRITE = 3,
+    IOSRT_SHARED_WRITE = 3, /* in: the sector, how many, what goes there */
     IOSRT_SHARED_INSERTED = 4
 };
 #define IOSRT_SHARED_MOST_SECTORS 0xFFFFu /* in one request */
@@ -41,19 +41,23 @@ enum {
     IOSRT_ASK_VERSION = 2,
     IOSRT_ASK_START_NUMBER = 3,
     IOSRT_ASK_STATE = 4, /* out: struct iosrt_state */
-    /* The SD card, which RiftWii must have let go of. Only ever read. */
+    /* The SD card, which RiftWii must have let go of. */
     IOSRT_CARD_START = 5,
     IOSRT_CARD_SUM = 6, /* in: struct iosrt_card_range; out: struct iosrt_sum */
     IOSRT_CARD_STOP = 7,
     /* From here on the disc drive's program gets its answers from the card. */
     IOSRT_DISC_SET = 8, /* in: struct iosrt_disc_list and its pieces */
     IOSRT_DISC_CLEAR = 9,
-    IOSRT_DISC_READ = 10 /* only for the detours. in: struct iosrt_card_range, of the disc */
+    IOSRT_DISC_READ = 10, /* only for the detours. in: struct iosrt_card_range, of the disc */
+    /* Lets the shared card be written, inside of a range that is never the card's
+     * first sector, and never where the game's image is. Only with an image set,
+     * and until that or the card goes. Nothing but a test command asks for it. */
+    IOSRT_WRITES_ALLOW = 11 /* in: struct iosrt_card_range */
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
 #define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
-#define IOSRT_READ_ONLY (-104)
+#define IOSRT_READ_ONLY (-104) /* no writes, or not there */
 
 #define IOSRT_SECTOR_BYTES 512u
 #define IOSRT_CARD_ROOM_SECTORS 64u
@@ -150,7 +154,8 @@ enum {
     IOSRT_CARD_SELECT,
     IOSRT_CARD_SETTINGS,
     IOSRT_CARD_RANGE, /* not one this card can have: nothing was read */
-    IOSRT_CARD_READ   /* `detail`: the sector */
+    IOSRT_CARD_READ,  /* `detail`: the sector */
+    IOSRT_CARD_WRITE  /* the same */
 };
 struct iosrt_card_state {
     uint32_t started, high_capacity;
@@ -159,6 +164,10 @@ struct iosrt_card_state {
     uint32_t error;
     int32_t answer;
     uint32_t detail;
+    uint32_t write_errors;
+    /* It is not known what a write left on the card. No other is tried then,
+     * until the card is started anew. */
+    uint32_t writes_stopped;
 };
 
 /* What came to the shared card's device, from the program's start on. */
@@ -167,7 +176,11 @@ struct iosrt_shared_state {
     uint32_t reads, sectors;
     uint32_t bad_requests; /* not read: no such request, or a room outside the game's memory */
     uint32_t failed;       /* reads the card did not give */
-    uint32_t writes;       /* all refused */
+    uint32_t writes;       /* refused: not allowed at all, or not there */
+    uint32_t refused_at;   /* the last of those that were not there */
+    uint32_t writable_from, writable_sectors; /* none: no writes */
+    uint32_t written, written_sectors;
+    uint32_t failed_writes;
 };
 
 #define IOSRT_MODULES 16u

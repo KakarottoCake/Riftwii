@@ -67,6 +67,13 @@ static int32_t read_disc(const struct ios_request *request) {
     return iosrt_image_read(range->sector, range->count);
 }
 
+static int32_t allow_writes(const struct ios_request *request) {
+    const struct iosrt_card_range *const range = (const struct iosrt_card_range *)request->of.ioctl.in;
+    if (range == 0 || ((uint32_t)range & 3) != 0 || request->of.ioctl.in_bytes != sizeof(*range))
+        return IOSRT_BAD_REQUEST;
+    return iosrt_shared_allow(range->sector, range->count);
+}
+
 /* What an open is answered with, and each later request then comes with. */
 enum { OWN_HANDLE = 0, SHARED_HANDLE = 1 };
 
@@ -99,6 +106,7 @@ static int32_t answer(const struct ios_request *request) {
         return iosrt_image_set((const struct iosrt_disc_list *)request->of.ioctl.in, request->of.ioctl.in_bytes);
     case IOSRT_DISC_CLEAR: return iosrt_image_clear();
     case IOSRT_DISC_READ: return read_disc(request);
+    case IOSRT_WRITES_ALLOW: return allow_writes(request);
     default: return IOSRT_UNKNOWN_REQUEST;
     }
 }

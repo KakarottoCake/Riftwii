@@ -7,5 +7,7 @@
 
 /* An ioctlv of IOSRT_SHARED_CARD. 0, or an error: one of iosrt.h's. */
 int32_t iosrt_shared_request(const struct ios_request *request);
+/* IOSRT_WRITES_ALLOW, or with no sectors the end of it. */
+int32_t iosrt_shared_allow(uint32_t first, uint32_t count);
 
 #endif

@@ -21,7 +21,7 @@ enum { HOST_CONTROL = 0x28, POWER = 0x29, CLOCK = 0x2C, TIMEOUT = 0x2E, RESET = 
 #define HOST_CONTROL_4_BIT 2u
 /* The card's commands, and how IOS wants each described. */
 enum { GO_IDLE = 0, ALL_SEND_ID = 2, SEND_ADDRESS = 3, SELECT = 7, SEND_VOLTAGE = 8, BLOCK_LENGTH = 0x10,
-       READ_BLOCKS = 0x12, FOR_APP = 0x37, APP_BUS_WIDTH = 6, APP_CONDITIONS = 0x29 };
+       SEND_STATUS = 0x0D, READ_BLOCKS = 0x12, WRITE_BLOCKS = 0x19, FOR_APP = 0x37, APP_BUS_WIDTH = 6, APP_CONDITIONS = 0x29 };
 enum { TYPE_NONE = 0, TYPE_AC = 3 };
 enum { REPLY_NONE = 0, REPLY_R1 = 1, REPLY_R1B = 2, REPLY_R2 = 3, REPLY_R3 = 4, REPLY_ADDRESS = 6, REPLY_VOLTAGE = 7 };
 /* The bits of a reply that mean the command failed. */
@@ -30,6 +30,12 @@ enum { REPLY_NONE = 0, REPLY_R1 = 1, REPLY_R1B = 2, REPLY_R2 = 3, REPLY_R3 = 4, 
 #define VOLTAGE_CHECK 0x1AAu
 #define WAITS 100u
 #define READ_TRIES 3u
+#define WRITE_TRIES 3u
+/* The card's status: what it is doing, and that it can take data. */
+#define STATUS_DOING 0x1E00u
+#define DOING_NOTHING 0x0800u
+#define READY_FOR_DATA 0x100u
+#define WRITE_WAITS 1000u /* of a millisecond and more; a card may take 250 for its flash */
 /* A card without high capacity is told the byte, in 32 bits. */
 #define SMALL_CARD_SECTORS 0x800000u
 
@@ -263,6 +269,7 @@ int32_t iosrt_card_start(void) {
     iosrt_state.card.error = IOSRT_CARD_FINE;
     iosrt_state.card.answer = 0;
     iosrt_state.card.detail = 0;
+    iosrt_state.card.writes_stopped = 0;
     if (start() == 0) {
         iosrt_state.card.started = 1;
         return 0;
@@ -311,4 +318,40 @@ int32_t iosrt_card_read_to(uint32_t sector, uint32_t count, uint32_t *to) {
         failed(IOSRT_CARD_READ, answer, sector);
         if (++tries >= READ_TRIES || !pause(1000)) return IOSRT_CARD_ERROR;
     }
+}
+
+/* Until the card has put a write away. False when it does not say so in time;
+ * `errors` has what it said against the write. */
+static int is_done(uint32_t *errors) {
+    uint32_t tries;
+    *errors = 0;
+    for (tries = 0; tries < WRITE_WAITS; ++tries) {
+        if (send(SEND_STATUS, TYPE_AC, REPLY_R1, address, 0, 0) < 0) return 0;
+        *errors |= reply[0] & R1_ERRORS;
+        if ((reply[0] & (STATUS_DOING | READY_FOR_DATA)) == (DOING_NOTHING | READY_FOR_DATA)) return 1;
+        if (!pause(1000)) return 0;
+    }
+    return 0;
+}
+
+int32_t iosrt_card_write_from(uint32_t sector, uint32_t count, uint32_t *from) {
+    const uint32_t argument = iosrt_state.card.high_capacity ? sector : sector * IOSRT_SECTOR_BYTES;
+    uint32_t tries, errors;
+    if (iosrt_card_check(sector, count) != 0) return IOSRT_CARD_ERROR;
+    if (iosrt_state.card.writes_stopped) return failed(IOSRT_CARD_WRITE, 0, sector);
+    /* Each try is the same data to the same sectors. */
+    for (tries = 0; tries < WRITE_TRIES; ++tries) {
+        int32_t answer;
+        int done;
+        /* What this processor's cache has of it may be older than the memory. */
+        ios_sync_before_read(from, count * IOSRT_SECTOR_BYTES);
+        answer = send_checked(WRITE_BLOCKS, TYPE_AC, REPLY_R1, argument, count, from);
+        done = is_done(&errors);
+        if (answer >= 0 && done && errors == 0) return 0;
+        ++iosrt_state.card.write_errors;
+        failed(IOSRT_CARD_WRITE, answer < 0 ? answer : (int32_t)errors, sector);
+        if (!done) break;
+    }
+    iosrt_state.card.writes_stopped = 1;
+    return IOSRT_CARD_ERROR;
 }

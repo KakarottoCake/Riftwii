@@ -11,6 +11,8 @@
 /* Takes the list, `bytes` long, and checks all of it before it counts. */
 int32_t iosrt_image_set(const struct iosrt_disc_list *list, uint32_t bytes);
 int32_t iosrt_image_clear(void);
+/* Whether any of these sectors of the card is the image's. */
+int iosrt_image_is_at(uint32_t sector, uint32_t count);
 /* Those sectors of the disc into iosrt_card_room. */
 int32_t iosrt_image_read(uint32_t sector, uint32_t count);
 
