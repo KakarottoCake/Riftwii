@@ -39,7 +39,7 @@ int32_t ios_close(int32_t handle);
 int32_t ios_ioctl(int32_t handle, uint32_t command, const void *in, uint32_t in_bytes, void *out, uint32_t out_bytes);
 int32_t ios_ioctlv(int32_t handle, uint32_t command, uint32_t ins, uint32_t outs, struct ios_vector *vectors);
 /* Drops what the data cache has of memory that something else wrote. */
-void ios_sync_before_read(void *from, uint32_t bytes);
+void ios_sync_before_read(const void *from, uint32_t bytes);
 /* Writes what the program put in memory out of its data cache. */
 void ios_sync_after_write(const void *from, uint32_t bytes);
 

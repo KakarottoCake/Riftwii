@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/iosdisc.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "riftwii/byteorder.hpp"
@@ -138,6 +139,20 @@ bool read_ios_disc_module(const std::uint8_t* data, std::size_t size, IosDiscMod
     }
     read_place(data, out.segments, kIoctlAt, out.ioctl);
     read_place(data, out.segments, kCommandAt, out.command);
+    for (const IosSegment& segment : out.segments) {
+        if (segment.type != kIosSegmentLoaded || segment.memory_size == 0) continue;
+        const std::uint32_t end = segment.virtual_address + segment.memory_size;
+        if (out.memory_to == 0 || segment.virtual_address < out.memory_from) out.memory_from = segment.virtual_address;
+        out.memory_to = std::max(out.memory_to, end);
+    }
+    const std::uint8_t* const read_hash = bytes_at(data, out.segments, kReadHashAt, 4);
+    // push {..., lr}
+    if (read_hash == nullptr || (be16(read_hash) & 0xFF00) != 0xB500)
+        out.image_problem = "what reads a disc's hash is not where it should be";
+    else if (kReadControlAt < out.memory_from || kReadControlAt + 2 > out.memory_to)
+        out.image_problem = "its memory ends before what it keeps about the disc";
+    else
+        out.image_problem.clear();
     error.clear();
     return true;
 }

@@ -33,6 +33,10 @@ constexpr std::uint32_t kMark = 0x20207EA8;
 // the drive.
 constexpr std::uint32_t kIoctlAt = 0x20200400;
 constexpr std::uint32_t kCommandAt = 0x20200EF8;
+// What it does once the drive has given a Wii disc's ID: a routine, and two
+// bytes of its memory (dip-plugin/patches.c's readHash and readCtrl).
+constexpr std::uint32_t kReadHashAt = 0x20202944;
+constexpr std::uint32_t kReadControlAt = 0x2022CD60;
 // A way out of such a routine takes the room of its first six instructions
 // (they are Thumb ones, of two bytes). They would run elsewhere instead.
 constexpr std::uint32_t kMovedWords = 3;
@@ -55,6 +59,11 @@ struct IosDiscModule {
     std::uint32_t processes = 0, process = 0, priority = 0, stack_bytes = 0;
     std::vector<IosSegment> segments;
     IosDiscPlace ioctl, command;
+    // Its memory, from the first loaded piece to the end of the last.
+    std::uint32_t memory_from = 0, memory_to = 0;
+    // Why a game's image can't be put in the drive's place, although its
+    // requests can be looked at. Empty when it can.
+    std::string image_problem = "its file was not read";
 };
 
 // Whether a file is a module that puts something where the disc program goes.

@@ -9,6 +9,7 @@
 #include "iosrt.h"
 #include "iosrt_card.h"
 #include "iosrt_disc.h"
+#include "iosrt_image.h"
 #include "iosrt_ios.h"
 
 /* The loader fills this in the file; it is never written here. */
@@ -38,7 +39,7 @@ static int32_t sum_sectors(const struct ios_request *request) {
     uint32_t sector, count, i;
     int32_t result = 0;
     if (range == 0 || ((uint32_t)range & 3) != 0 || request->ioctl.in_bytes != sizeof(*range) ||
-        !has_room(request, sizeof(sum)))
+        !has_room(request, sizeof(sum)) || iosrt_state.disc.set)
         return IOSRT_BAD_REQUEST;
     sector = range->sector;
     count = range->count;
@@ -46,7 +47,7 @@ static int32_t sum_sectors(const struct ios_request *request) {
     result = iosrt_card_check(sector, count);
     while (result == 0 && count != 0) {
         const uint32_t now = count < IOSRT_CARD_ROOM_SECTORS ? count : IOSRT_CARD_ROOM_SECTORS;
-        result = iosrt_card_read(sector, now);
+        result = iosrt_card_read(sector, now, 0);
         if (result != 0) break;
         for (i = 0; i < now * IOSRT_SECTOR_BYTES / 4; ++i) iosrt_sum_word(&sum, iosrt_card_room[i]);
         sector += now;
@@ -56,6 +57,13 @@ static int32_t sum_sectors(const struct ios_request *request) {
     *to = sum;
     ios_sync_after_write(to, sizeof(sum));
     return 0;
+}
+
+static int32_t read_disc(const struct ios_request *request) {
+    const struct iosrt_card_range *const range = (const struct iosrt_card_range *)request->ioctl.in;
+    if (range == 0 || ((uint32_t)range & 3) != 0 || request->ioctl.in_bytes != sizeof(*range))
+        return IOSRT_BAD_REQUEST;
+    return iosrt_image_read(range->sector, range->count);
 }
 
 static int32_t answer(const struct ios_request *request) {
@@ -68,7 +76,11 @@ static int32_t answer(const struct ios_request *request) {
     case IOSRT_ASK_STATE: return copy_state(request);
     case IOSRT_CARD_START: return iosrt_card_start();
     case IOSRT_CARD_SUM: return sum_sectors(request);
-    case IOSRT_CARD_STOP: return iosrt_card_stop();
+    case IOSRT_CARD_STOP: return iosrt_state.disc.set ? IOSRT_BAD_REQUEST : iosrt_card_stop();
+    case IOSRT_DISC_SET:
+        return iosrt_image_set((const struct iosrt_disc_list *)request->ioctl.in, request->ioctl.in_bytes);
+    case IOSRT_DISC_CLEAR: return iosrt_image_clear();
+    case IOSRT_DISC_READ: return read_disc(request);
     default: return IOSRT_UNKNOWN_REQUEST;
     }
 }

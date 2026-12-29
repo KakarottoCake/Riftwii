@@ -17,7 +17,7 @@ int32_t iosrt_card_start(void);
 int32_t iosrt_card_stop(void);
 /* Whether this many sectors from there on can be on the card. */
 int32_t iosrt_card_check(uint32_t sector, uint32_t count);
-/* Into iosrt_card_room, at most IOSRT_CARD_ROOM_SECTORS. */
-int32_t iosrt_card_read(uint32_t sector, uint32_t count);
+/* Into iosrt_card_room, from its sector `room_at` on. */
+int32_t iosrt_card_read(uint32_t sector, uint32_t count, uint32_t room_at);
 
 #endif

@@ -221,6 +221,13 @@ void put_config(std::uint8_t* config, const IosImage& image, const IosPieceOptio
     put_be32(config + offsetof(iosrt_config, put_detours), options.put_detours ? 1 : 0);
     put_be32(config + offsetof(iosrt_config, disc_mark_at), ios_disc::kMarkAt);
     put_be32(config + offsetof(iosrt_config, disc_mark), ios_disc::kMark);
+    // Without these the piece refuses an image.
+    if (options.disc->image_problem.empty()) {
+        put_be32(config + offsetof(iosrt_config, read_hash), ios_disc::kReadHashAt);
+        put_be32(config + offsetof(iosrt_config, read_control), ios_disc::kReadControlAt);
+        put_be32(config + offsetof(iosrt_config, disc_from), options.disc->memory_from);
+        put_be32(config + offsetof(iosrt_config, disc_to), options.disc->memory_to);
+    }
     const IosDiscPlace* const places[IOSRT_PLACES] = {&options.disc->ioctl, &options.disc->command};
     for (std::uint32_t i = 0; i < IOSRT_PLACES; ++i) {
         std::uint8_t* const place = config + offsetof(iosrt_config, places) + i * 16;
@@ -423,6 +430,50 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
         error = "the kernel's word for its module call is not where it was found";
         return false;
     }
+    return true;
+}
+
+bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
+                       std::string& error) {
+    bytes = 0;
+    if (map.size == 0 || map.size > IOSRT_DISC_MOST_SECTORS) {
+        error = "the image is of a disc of " + std::to_string(map.size) + " sectors, which no Wii disc has";
+        return false;
+    }
+    std::uint32_t at = 0, pieces = 0;
+    const auto add = [&](std::uint32_t card_sector, std::uint32_t sectors) {
+        const std::size_t place = sizeof(iosrt_disc_list) + pieces * sizeof(iosrt_disc_piece);
+        if (pieces++ < IOSRT_DISC_PIECES && out != nullptr && place + sizeof(iosrt_disc_piece) <= room) {
+            put_be32(out + place + offsetof(iosrt_disc_piece, at), at);
+            put_be32(out + place + offsetof(iosrt_disc_piece, card_sector), card_sector);
+            put_be32(out + place + offsetof(iosrt_disc_piece, sectors), sectors);
+        }
+        at += sectors;
+    };
+    for (const D2xFragment& entry : map.entries) {
+        if (entry.count == 0 || entry.offset < at || entry.offset >= map.size || entry.count > map.size - entry.offset ||
+            entry.sector > 0xFFFFFFFFu - entry.count) {
+            error = "the image's list of pieces is damaged at sector " + std::to_string(entry.offset);
+            return false;
+        }
+        if (entry.offset > at) add(IOSRT_DISC_HOLE, entry.offset - at);
+        add(entry.sector, entry.count);
+    }
+    if (pieces == 0) {
+        error = "the image has nothing on the card";
+        return false;
+    }
+    if (at < map.size) add(IOSRT_DISC_HOLE, map.size - at);
+    const std::size_t wanted = sizeof(iosrt_disc_list) + std::size_t{pieces} * sizeof(iosrt_disc_piece);
+    if (pieces > IOSRT_DISC_PIECES || out == nullptr || wanted > room) {
+        error = "the image is in too many pieces: " + std::to_string(pieces) + ", at most " +
+                std::to_string(IOSRT_DISC_PIECES) + " fit";
+        return false;
+    }
+    put_be32(out + offsetof(iosrt_disc_list, sectors), map.size);
+    put_be32(out + offsetof(iosrt_disc_list, pieces), pieces);
+    bytes = wanted;
+    error.clear();
     return true;
 }
 

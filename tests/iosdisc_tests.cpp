@@ -25,7 +25,7 @@ namespace {
 
 constexpr u32 kNotesOffset = 0x100;
 constexpr u32 kCodeOffset = 0x200;
-constexpr u32 kCodeBytes = 0x2000;
+constexpr u32 kCodeBytes = 0x3000;
 
 // Two routines that start as made-up ones do: push, then five plain
 // instructions.
@@ -63,6 +63,7 @@ Bytes make_module() {
     put_call(bytes, 0x20200502, ios_disc::kCommandAt);
     put_call(bytes, 0x20201000, ios_disc::kCommandAt);  // backward
     put_code(bytes, 0x20200A00, ios_disc::kCommandAt | 1);
+    put_half(bytes, ios_disc::kReadHashAt, 0xB570);
     return bytes;
 }
 
@@ -92,6 +93,24 @@ void test_known() {
     EXPECT_EQ(module.ioctl.pointers, 0u);
     EXPECT_EQ(module.command.calls, 2u);
     EXPECT_EQ(module.command.pointers, 1u);
+    EXPECT_EQ(module.memory_from, 0x20200000u);
+    EXPECT_EQ(module.memory_to, 0x2022E000u);
+    EXPECT_EQ(module.image_problem, "");
+}
+
+// Its requests can be looked at, but no image can take the disc's place.
+void test_no_image() {
+    Bytes bytes = make_module();
+    put_half(bytes, ios_disc::kReadHashAt, 0xB470);  // a push without the way back
+    IosDiscModule module = read(bytes);
+    EXPECT_EQ(ios_disc_problem(module), "");
+    EXPECT_TRUE(module.image_problem.find("hash") != std::string::npos);
+    bytes = make_module();
+    put_be32(&bytes[0x34 + 2 * 0x20 + 20], ios_disc::kReadControlAt + 1 - 0x20208000);
+    module = read(bytes);
+    EXPECT_EQ(ios_disc_problem(module), "");
+    EXPECT_TRUE(module.image_problem.find("memory ends") != std::string::npos);
+    EXPECT_FALSE(IosDiscModule().image_problem.empty());
 }
 
 void test_refused() {
@@ -168,6 +187,7 @@ void test_other_files() {
 int main() {
     test_known();
     test_refused();
+    test_no_image();
     test_moved_instructions();
     test_other_files();
     if (g_failures == 0) std::cout << "All iosdisc tests passed." << std::endl;

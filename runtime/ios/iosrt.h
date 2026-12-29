@@ -11,14 +11,14 @@
 #include <stdint.h>
 
 #define IOSRT_ADDRESS 0x13700000u
-/* All the memory the program has: code, state, the room for card sectors, and
- * the stack. */
-#define IOSRT_MEMORY_BYTES 0xC000u
+/* All the memory the program has: code, state, the room for card sectors, the
+ * list of a disc's pieces, and the stack. */
+#define IOSRT_MEMORY_BYTES 0x48000u
 #define IOSRT_STACK_BYTES 0x1000u
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 3u
+#define IOSRT_VERSION 4u
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -30,7 +30,11 @@ enum {
     /* The SD card, which RiftWii must have let go of. Only ever read. */
     IOSRT_CARD_START = 5,
     IOSRT_CARD_SUM = 6, /* in: struct iosrt_card_range; out: struct iosrt_sum */
-    IOSRT_CARD_STOP = 7
+    IOSRT_CARD_STOP = 7,
+    /* From here on the disc drive's program gets its answers from the card. */
+    IOSRT_DISC_SET = 8, /* in: struct iosrt_disc_list and its pieces */
+    IOSRT_DISC_CLEAR = 9,
+    IOSRT_DISC_READ = 10 /* only for the detours. in: struct iosrt_card_range, of the disc */
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
@@ -81,6 +85,10 @@ struct iosrt_config {
     /* Thumb code that does what those words did and goes on behind them. The
      * loader makes it from the console's own file. */
     uint32_t onward[IOSRT_PLACES][6];
+    /* What reading a disc's ID leads to in there: a routine, and two bytes that
+     * say whether the disc is a Wii's and whether the routine has run. */
+    uint32_t read_hash, read_control;
+    uint32_t disc_from, disc_to; /* all of its memory */
 };
 
 /* What became of the detours. */
@@ -90,6 +98,28 @@ enum {
     IOSRT_ONLY_LOOKED = 2, /* it is as expected, and was left alone */
     IOSRT_OTHER_BUILD = 3,
     IOSRT_OTHER_WORDS = 4
+};
+
+/* A game's disc: every sector of it in one piece, in order, without gaps. What
+ * the image does not have is a piece with IOSRT_DISC_HOLE, and reads as zeroes. */
+#define IOSRT_DISC_PIECES 20000u
+#define IOSRT_DISC_HOLE 0xFFFFFFFFu
+#define IOSRT_DISC_MOST_SECTORS 0xFDA700u /* a disc of two layers */
+struct iosrt_disc_piece {
+    uint32_t at, card_sector, sectors;
+};
+struct iosrt_disc_list {
+    uint32_t sectors, pieces;
+};
+struct iosrt_disc_state {
+    uint32_t set, sectors, pieces;
+    uint32_t reads, read_sectors; /* what the disc drive's program asked for */
+    uint32_t refused;             /* reads outside of the disc: some games do that on purpose */
+    uint32_t failed;              /* reads the card did not give */
+    uint32_t bad_places;          /* reads to memory no read may go to */
+    uint32_t short_rooms;         /* reads longer than the room they name */
+    uint32_t last_at, last_bytes, last_to;     /* of the last of those four */
+    int32_t last_answer;
 };
 
 /* Where a request about the card failed. */
@@ -126,6 +156,7 @@ struct iosrt_state {
     uint32_t ioctls[256];
     uint32_t commands[256];
     struct iosrt_card_state card;
+    struct iosrt_disc_state disc;
 };
 
 #endif

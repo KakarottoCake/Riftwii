@@ -76,7 +76,8 @@ static int pause(uint32_t microseconds) {
     return received >= 0;
 }
 
-static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32_t argument, uint32_t blocks) {
+static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32_t argument, uint32_t blocks,
+                    uint32_t *to) {
     const uint32_t bytes = blocks * IOSRT_SECTOR_BYTES;
     int32_t answer;
     request.it.command = command;
@@ -86,14 +87,14 @@ static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32
     request.it.blocks = blocks;
     request.it.block_bytes = blocks != 0 ? IOSRT_SECTOR_BYTES : 0;
     /* The program's memory is at the same address for the hardware. */
-    request.it.to = blocks != 0 ? iosrt_card_room : 0;
+    request.it.to = to;
     request.it.uses_dma = blocks != 0;
     request.it.unused = 0;
     reply[0] = reply[1] = reply[2] = reply[3] = 0;
     ios_sync_after_write(&request, sizeof(request));
     ios_sync_after_write(reply, sizeof(reply));
     /* Nothing of the room may be written over what the card puts there. */
-    if (blocks != 0) ios_sync_after_write(iosrt_card_room, bytes);
+    if (blocks != 0) ios_sync_after_write(to, bytes);
     if (blocks != 0 || iosrt_state.card.high_capacity) {
         vectors[0].data = &request.it;
         vectors[0].bytes = sizeof(request.it);
@@ -107,13 +108,14 @@ static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32
         answer = ios_ioctl(handle, SEND_COMMAND, &request.it, sizeof(request.it), reply, 16);
     }
     ios_sync_before_read(reply, sizeof(reply));
-    if (blocks != 0) ios_sync_before_read(iosrt_card_room, bytes);
+    if (blocks != 0) ios_sync_before_read(to, bytes);
     return answer;
 }
 
 /* The same, and what the card itself says of it. */
-static int32_t send_checked(uint32_t command, uint32_t type, uint32_t reply_kind, uint32_t argument, uint32_t blocks) {
-    const int32_t answer = send(command, type, reply_kind, argument, blocks);
+static int32_t send_checked(uint32_t command, uint32_t type, uint32_t reply_kind, uint32_t argument, uint32_t blocks,
+                            uint32_t *to) {
+    const int32_t answer = send(command, type, reply_kind, argument, blocks, to);
     if (answer < 0) return answer;
     if ((reply_kind == REPLY_R1 || reply_kind == REPLY_R1B) && (reply[0] & R1_ERRORS) != 0) return -1;
     if (reply_kind == REPLY_ADDRESS && (reply[0] & ADDRESS_ERRORS) != 0) return -1;
@@ -159,7 +161,7 @@ static int32_t wait_register(uint32_t which, uint32_t bytes, uint32_t mask, uint
 }
 
 static int32_t identify(uint32_t command, uint32_t type, uint32_t reply_kind, uint32_t argument) {
-    const int32_t answer = send_checked(command, type, reply_kind, argument, 0);
+    const int32_t answer = send_checked(command, type, reply_kind, argument, 0, 0);
     return answer < 0 ? failed(IOSRT_CARD_IDENTIFY, answer, command) : 0;
 }
 
@@ -223,11 +225,11 @@ static int32_t start(void) {
     } else {
         iosrt_state.card.high_capacity = (status & STATUS_HIGH_CAPACITY) != 0;
     }
-    answer = send_checked(SELECT, TYPE_AC, REPLY_R1B, address, 0);
+    answer = send_checked(SELECT, TYPE_AC, REPLY_R1B, address, 0, 0);
     if (answer < 0) return failed(IOSRT_CARD_SELECT, answer, 0);
-    answer = send_checked(BLOCK_LENGTH, TYPE_AC, REPLY_R1, IOSRT_SECTOR_BYTES, 0);
-    if (answer >= 0) answer = send_checked(FOR_APP, TYPE_AC, REPLY_R1, address, 0);
-    if (answer >= 0) answer = send_checked(APP_BUS_WIDTH, TYPE_AC, REPLY_R1, 2, 0);
+    answer = send_checked(BLOCK_LENGTH, TYPE_AC, REPLY_R1, IOSRT_SECTOR_BYTES, 0, 0);
+    if (answer >= 0) answer = send_checked(FOR_APP, TYPE_AC, REPLY_R1, address, 0, 0);
+    if (answer >= 0) answer = send_checked(APP_BUS_WIDTH, TYPE_AC, REPLY_R1, 2, 0, 0);
     if (answer >= 0) answer = read_register(HOST_CONTROL, 1);
     if (answer >= 0) answer = write_register(HOST_CONTROL, 1, (word[0] & 0xFF) | HOST_CONTROL_4_BIT);
     if (answer >= 0) {
@@ -254,7 +256,7 @@ int32_t iosrt_card_start(void) {
 int32_t iosrt_card_stop(void) {
     int32_t answer;
     if (!iosrt_state.card.started) return 0;
-    send(SELECT, TYPE_AC, REPLY_R1B, 0, 0); /* none: the card is let go of */
+    send(SELECT, TYPE_AC, REPLY_R1B, 0, 0, 0); /* none: the card is let go of */
     answer = ios_close(handle);
     iosrt_state.card.started = 0;
     return answer < 0 ? failed(IOSRT_CARD_OPEN, answer, 2) : 0;
@@ -268,15 +270,17 @@ int32_t iosrt_card_check(uint32_t sector, uint32_t count) {
     return 0;
 }
 
-int32_t iosrt_card_read(uint32_t sector, uint32_t count) {
+int32_t iosrt_card_read(uint32_t sector, uint32_t count, uint32_t room_at) {
     const uint32_t argument = iosrt_state.card.high_capacity ? sector : sector * IOSRT_SECTOR_BYTES;
     uint32_t tries;
     int32_t answer;
     if (iosrt_card_check(sector, count) != 0) return IOSRT_CARD_ERROR;
-    if (count > IOSRT_CARD_ROOM_SECTORS) return failed(IOSRT_CARD_RANGE, 0, sector);
+    if (room_at >= IOSRT_CARD_ROOM_SECTORS || count > IOSRT_CARD_ROOM_SECTORS - room_at)
+        return failed(IOSRT_CARD_RANGE, 0, sector);
     for (tries = 0;;) {
         ++iosrt_state.card.reads;
-        answer = send_checked(READ_BLOCKS, TYPE_AC, REPLY_R1, argument, count);
+        answer = send_checked(READ_BLOCKS, TYPE_AC, REPLY_R1, argument, count,
+                              iosrt_card_room + room_at * (IOSRT_SECTOR_BYTES / 4));
         if (answer >= 0) {
             iosrt_state.card.sectors += count;
             return 0;

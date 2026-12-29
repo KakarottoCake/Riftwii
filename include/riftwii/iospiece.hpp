@@ -27,6 +27,7 @@
 #include "../../runtime/ios/iosrt.h"
 #include "riftwii/iosdisc.hpp"
 #include "riftwii/iosimage.hpp"
+#include "riftwii/usbgame.hpp"
 
 namespace riftwii {
 
@@ -53,6 +54,8 @@ constexpr std::uint32_t kPriority = 0x48;  // d2x's modules' too
 constexpr char kDeviceName[] = IOSRT_DEVICE;
 constexpr std::uint32_t kMagic = IOSRT_MAGIC;
 constexpr std::uint32_t kVersion = IOSRT_VERSION;
+// The longest list of a game's image it takes.
+constexpr std::size_t kDiscListBytes = sizeof(iosrt_disc_list) + IOSRT_DISC_PIECES * sizeof(iosrt_disc_piece);
 }  // namespace ios_piece
 
 // A part of the memory the kernel itself sets up, whoever uses it then.
@@ -103,5 +106,12 @@ struct IosPieceOptions {
 bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& image,
                    const std::vector<IosSegment>& modules, const IosPieceOptions& options, std::uint8_t* out,
                    std::size_t out_size, std::string& error);
+
+// The list of a game's image for IOSRT_DISC_SET: the one d2x gets, with a piece
+// of zeroes in each of its gaps. `out` has room for `room` bytes, at most
+// ios_piece::kDiscListBytes; `bytes` is what was filled. False, with the reason, for a list
+// that is not in order, does not fit, or is not of one disc.
+bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
+                       std::string& error);
 
 }  // namespace riftwii

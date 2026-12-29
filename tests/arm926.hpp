@@ -57,7 +57,10 @@ public:
             if (at == end) return at;
             if (cpsr & kThumb) thumb(at);
             else arm(at);
-            if (r[15] == at || stopped) return at;
+            if (r[15] == at || stopped) {
+                stopped = false;  // an ios_call may run another program in here
+                return at;
+            }
         }
         failed = true;
         return 0;
@@ -317,8 +320,8 @@ private:
             else if (is_load) r[rd] = value;
             return;
         }
-        if ((op & 0x0FE000F0) == 0x00000090 && ((op >> 20) & 1) == 0) {  // mul
-            r[rn] = r[rm] * r[(op >> 8) & 15];
+        if ((op & 0x0FD000F0) == 0x00000090) {  // mul, mla
+            r[rn] = r[rm] * r[(op >> 8) & 15] + ((op >> 21) & 1 ? r[rd] : 0);
             return;
         }
         if ((op & 0x0C000000) != 0 || ((op & 0x02000090) == 0x00000090)) return fail("unknown instruction", op);
