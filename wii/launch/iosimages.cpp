@@ -56,8 +56,9 @@ bool read_whole_file(const std::string& name, u32 max_bytes, NandBytes& out, u32
 
 }  // namespace
 
-IosFiles::IosFiles(const char* who) : permissions_(who) {
+IosFiles::IosFiles(const char* who) : permissions_(who, false) {
     if (!is_open()) return;
+    permissions_.Open();  // only now: it changes the running IOS
     std::string no_list;
     if (!read_whole_file("/shared1/content.map", kMaxSharedListBytes, shared_, shared_size_, no_list)) {
         shared_.reset();

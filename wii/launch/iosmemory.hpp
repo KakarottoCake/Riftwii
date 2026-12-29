@@ -14,7 +14,9 @@
 namespace riftwii::wii {
 
 // `mismatch_for_test` changes one word of the copy so the stub must refuse it
-// and leave the normal reload in place.
+// and leave the normal reload in place. True only when the copy was put in
+// place, or refused under `mismatch_for_test`; any other answer is an error,
+// though an IOS usually runs then too.
 bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error);
 
 }  // namespace riftwii::wii

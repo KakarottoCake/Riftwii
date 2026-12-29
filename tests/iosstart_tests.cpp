@@ -64,6 +64,12 @@ public:
         return 0;
     }
 
+    // A word the kernel changed that is still only in the data cache.
+    void leave_in_cache(u32 address, u32 value) {
+        load(address);
+        store(address, value);
+    }
+
 private:
     struct Line {
         std::array<u32, 8> words{};
@@ -396,6 +402,20 @@ void test_swap() {
     for (u32 at = ios_start::kChangeWordCode; at < s.block.size(); at += 4) EXPECT_EQ(s.in_block(at), be32(&s.block[at]));
 }
 
+// A kernel that did not write its cache back before the call: memory still has
+// old words of the image, and the right ones are only in the cache.
+void test_swap_after_no_flush() {
+    Setup s;
+    for (u32 at : {0u, 0x24u, kImageBytes - 4}) {
+        s.arm.memory[kLoaded + at] = 0x0BAD0000 + at;
+        s.arm.leave_in_cache(kLoaded + at, image_word(at));
+        EXPECT_EQ(s.arm.memory[kLoaded + at], 0x0BAD0000 + at);
+    }
+    s.start();
+    EXPECT_EQ(s.answer(), number(IosStartAnswer::Swapped));
+    for (u32 at = 0; at < kImageBytes; at += 4) EXPECT_EQ(s.arm.memory[kLoaded + at], image_word(at));
+}
+
 void test_different() {
     for (u32 at : {0u, 0x10u, 0x700u, kImageBytes - 4}) {
         Setup s;
@@ -492,6 +512,7 @@ int main() {
     test_change_word();
     test_change_word_refuses();
     test_swap();
+    test_swap_after_no_flush();
     test_different();
     test_bad_places();
     test_called_off_and_cache_on();

@@ -59,9 +59,11 @@ enum class IosChangeAnswer : std::uint32_t {
     DidNotStick = 4,
 };
 
-// kStartAnswer. Only Swapped means that the copy started; after any other
-// the kernel went on with the IOS the Wii had loaded, untouched. The word
-// moves from Reached to Matched to Swapped as the stub gets further.
+// kStartAnswer. Only Swapped means that the copy was put in place. After
+// NotCalled and 3 to 7 the image the Wii had loaded was not written to.
+// Interrupted and Matched mean the code never finished; after Matched the
+// image may be wiped or half copied. The word moves from Interrupted to
+// Matched to Swapped as the stub gets further.
 enum class IosStartAnswer : std::uint32_t {
     NotCalled = 0,
     Interrupted = 1,  // reached: called, and never finished

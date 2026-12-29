@@ -58,6 +58,9 @@ IOS memory: test switch: changed the copy's last word (byte 168916 of 168920)
 IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from the copy, first at byte 168916 of 168920
 ```
 
+Any other result fails the command, so a script stops there: a game that runs
+on the installed IOS is never taken for one on the copy.
+
 A game's launch reloads into the IOS its TMD names, which would replace a copy
 of another IOS number. To run a game on a copy, use the game's own IOS number
 first (for example `iosmemory 33` for a disc whose TMD names IOS33), then
@@ -93,17 +96,21 @@ Dolphin's own log shows it: one `ES launch of IOS33`, not two.
   every word of the loaded image equals the copy. On a match it wipes the
   loaded image with zeroes, copies the copy in, drains the write buffer and
   invalidates the instruction cache. If anything differs it writes only the
-  reason code and returns, so the installed image starts as usual.
+  reason code and returns, and the installed image starts. Should the MMU or
+  data cache not switch off, it says so and returns too; the kernel then goes
+  on without the job of the routine that was replaced, and whether the IOS
+  still starts is not known.
 - The result words are in the block in RiftWii's MEM2, above
   `mem::kMem2Floor`. `reload_ios` waits for its own MEM2 check words to read
   back after the ~10-30 ms window where MEM2 reads as zeroes, and only then
-  returns; `iosmemory` reads the result through the uncached mirror. The
-  PowerPC's clean cache lines for the block are dropped before the reload,
-  so `reload_ios`'s MEM2 flush cannot write the old block back over the ARM's
-  answer.
+  returns; `iosmemory` reads the result through the uncached mirror. Nothing
+  of the block is left in the PowerPC's cache before the reload, so its flush
+  of MEM2 has nothing to write over the ARM's answer.
 - If hooking or the reload fails and the old IOS keeps running, the block is
   left allocated in MEM2: the idle thread still runs its loop there, and the
-  kernel word is put back when the reload did not start a new IOS.
+  kernel word is put back when the reload did not start a new IOS. If the hook
+  gives no answer within a second, the idle thread may still arrive later, so
+  the landing and the block both stay, with the block called off.
 - It never writes the NAND, and it refuses cleanly if AHBPROT is closed, the
   target or running kernel is unknown, the IOS is not installed, `/dev/sha`
   cannot be opened, the kernel word is not as expected, or MEM2 protection

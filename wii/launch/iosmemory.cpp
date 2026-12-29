@@ -61,8 +61,9 @@ u32 ReadBlockWord(const u8* block, u32 offset) {
 }
 
 // Opens MEM2's protection while it lives and puts the old register value
-// back on every path out. The PPC writes that build and arm the block while
-// it is open; the ARM runs with the MMU off and is not affected by it.
+// back on every path out. The block is RiftWii's own memory, below the part
+// of MEM2 that IOS keeps, so this is a precaution for the first run of ARM
+// code from there: the hook is not known to need it.
 struct Mem2Open {
     u16 saved = 0;
     bool open = false;
@@ -106,6 +107,8 @@ bool LoadImage(IosFiles& files, int ios, const char* what, NandBytes& bytes, u32
 
 // Runs change_word once through the /dev/sha landing, waits for its answer,
 // and puts MEM1's first line back. MEM2's protection must already be open.
+// With no answer in time (`answer` 0) the landing stays: the idle thread may
+// still arrive there, and what was in MEM1 before is not code.
 bool TriggerChangeWord(u8* block, u32 arm_address, u32& answer, std::string& why) {
     static char kShaPath[32] ATTRIBUTE_ALIGN(32) = "/dev/sha";
     const s32 sha = IOS_Open(kShaPath, 0);
@@ -146,13 +149,23 @@ bool TriggerChangeWord(u8* block, u32 arm_address, u32& answer, std::string& why
             usleep(1000);
         }
     }
-    for (u32 i = 0; i < 8; ++i) landing[i] = saved_landing[i];
-    DCFlushRange(reinterpret_cast<void*>(kLandingAddress), 32);
+    if (triggered < 0 || answer != 0) {
+        for (u32 i = 0; i < 8; ++i) landing[i] = saved_landing[i];
+        DCFlushRange(reinterpret_cast<void*>(kLandingAddress), 32);
+    }
     if (triggered < 0) {
         why = "the /dev/sha request failed (" + std::to_string(triggered) + ")";
         return false;
     }
     return true;
+}
+
+// Turns the block's next-IOS code into one that swaps nothing, for a hook that
+// did not go as it should but may still be there or come later. Only the
+// block's first line is written: the ARM's answers are in others.
+void DisarmBlock(u8* block) {
+    put_be32(block + ios_start::kArmed, 0);
+    DCFlushRange(block, 32);
 }
 
 }  // namespace
@@ -260,25 +273,46 @@ bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error) {
     logf("IOS memory: hook on IOS%d: %s\n", running_ios, hook_answer.c_str());
     if (change != static_cast<u32>(IosChangeAnswer::Changed)) {
         // change_word parks the idle thread in the block, whether or not it
-        // changed the kernel word: keep the block while IOS runs.
+        // changed the kernel word: keep the block while IOS runs. Without an
+        // answer it may still get there, so the block stays then too.
+        DisarmBlock(block.get());
         block.release();
-        logf("IOS memory: the block stays in MEM2 because IOS%d's idle thread runs there\n", running_ios);
+        if (change == static_cast<u32>(IosChangeAnswer::None)) {
+            logf("IOS memory: no answer in %d ms. IOS%d's idle thread may still run RiftWii's code later, so that "
+                 "code stays in memory, called off. If the console hangs, hold POWER\n",
+                 kHookWaitMs, running_ios);
+        } else {
+            logf("IOS memory: the block stays in MEM2 because IOS%d's idle thread runs there\n", running_ios);
+        }
         error = "could not hook IOS" + std::to_string(running_ios) + "'s kernel: " + hook_answer;
         return false;
     }
 
-    // Drop the PPC's clean copies of the block. reload_ios flushes all of
-    // MEM2 before the new IOS starts; without this, a clean cached line
-    // could be stored back over the answer the ARM just wrote.
+    // The PPC has not written the block since the flush above. Dropping its
+    // lines makes sure that nothing of it is left in the PPC's cache for
+    // reload_ios's flush of MEM2 to write over the ARM's answers.
     DCInvalidateRange(block.get(), block_bytes);
 
     LogClose();
     fatUnmount("sd:");
     libogc_sd_stop();
     const ReloadResult reload = reload_ios(ios, error, true);
-    if (reload == ReloadResult::Terminal) return false;
+    if (reload == ReloadResult::Terminal) {
+        // The console stops here, and what IOS still does is not known: the
+        // heap must not write into a block the ARM may be running.
+        block.release();
+        return false;
+    }
     const bool card = libogc_sd_start() && fatMountSimple("sd", sd_interface());
     if (card) LogReopen();
+    // Said after a failed reload too: another IOS than the asked one can have
+    // come up through RiftWii's code. Read before the undo below runs any more
+    // of the block.
+    const u32 start = ReadBlockWord(block.get(), ios_start::kStartAnswer);
+    const u32 loaded_at = ReadBlockWord(block.get(), ios_start::kLoadedAt);
+    const u32 different_at = ReadBlockWord(block.get(), ios_start::kDifferentAt);
+    const std::string answer = describe_ios_start(start, loaded_at, different_at, image_bytes);
+    logf("IOS memory: IOS%d copy result: %s\n", ios, answer.c_str());
     if (reload != ReloadResult::Ok) {
         // The reload did not start a new IOS: the old kernel may still run
         // with its next-IOS word pointing at this block. Take the word back
@@ -317,11 +351,15 @@ bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error) {
         return false;
     }
 
-    const u32 start = ReadBlockWord(block.get(), ios_start::kStartAnswer);
-    const u32 loaded_at = ReadBlockWord(block.get(), ios_start::kLoadedAt);
-    const u32 different_at = ReadBlockWord(block.get(), ios_start::kDifferentAt);
-    const std::string answer = describe_ios_start(start, loaded_at, different_at, image_bytes);
-    logf("IOS memory: IOS%d copy result: %s\n", ios, answer.c_str());
+    // An IOS runs either way. Anything but the expected answer fails the
+    // command, so that a script stops here and no game run on the installed
+    // IOS passes for one on the copy.
+    const IosStartAnswer expected = mismatch_for_test ? IosStartAnswer::Different : IosStartAnswer::Swapped;
+    if (start != static_cast<u32>(expected)) {
+        error = "IOS" + std::to_string(ios) + (mismatch_for_test ? " did not refuse the changed copy: "
+                                                                 : " was not started from the copy: ") + answer;
+        return false;
+    }
     if (!card) {
         error = "IOS" + std::to_string(ios) + " started, but the SD card could not be mounted again";
         return false;
