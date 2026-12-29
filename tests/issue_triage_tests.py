@@ -261,10 +261,10 @@ class PullRequestTests(unittest.TestCase):
 
     def test_kind_from_a_plain_title(self):
         self.check("The menu no longer runs out of memory", ["wii/core/memory.cpp"], ["bug"])
-        self.check("Add a NoSSL online server choice", ["wii/online/online.cpp"], ["enhancement"])
-        self.check("Problem reports: three paste sites", ["wii/online/reportsend.cpp"], [])
-        self.check("SMB signing (part 2, fixes #715)", ["src/net/smb.cpp"], [])
-        self.check("Runs end when done, not after a fixed time", ["wii/main.cpp"], [])
+        self.check("Add a NoSSL online server choice", ["wii/online/online.cpp"], ["enhancement", "network"])
+        self.check("Problem reports: three paste sites", ["wii/online/reportsend.cpp"], ["network"])
+        self.check("SMB signing (part 2, fixes #715)", ["src/net/smb.cpp"], ["network"])
+        self.check("Runs end when done, not after a fixed time", ["wii/main.cpp"], ["menu"])
 
     def test_area_from_the_files(self):
         self.check("Billy Hatcher can save", ["src/patching/gcexi.cpp", "tests/gcexi_tests.cpp"], ["gamecube"])
@@ -279,9 +279,31 @@ class PullRequestTests(unittest.TestCase):
         # The adapter's code isn't a GameCube game's.
         self.check("Starts as Home opens", ["wii/controllers/gcadapter.cpp"], ["controllers"])
 
-    def test_a_clean_up_everywhere_has_no_area(self):
-        self.check("Cleanup", ["runtime/gc/gc_rt.h", "wii/menu/a.cpp", "wii/storage/b.cpp", "wii/core/c.cpp",
-                               "src/net/d.cpp"], [])
+    def test_starting_games_network_and_channel(self):
+        # What #929, #816 and #884 changed.
+        self.check("RiftWii can tell which IOS versions it knows",
+                   ["CMakeLists.txt", "docs/OWN_IOS.md", "include/riftwii/iosimage.hpp", "src/patching/iosimage.cpp",
+                    "wii/launch/autorun.cpp", "wii/launch/iosread.cpp", "wii/launch/iosread.hpp"], ["launching"])
+        self.check("A phone's USB tethering", ["runtime/phonenet/phonenet.c", "wii/online/online.cpp"], ["network"])
+        self.check("The installer tries d2x v11 first", ["channel/installer/cios.cpp", "docs/CHANNEL.md"], ["channel"])
+        # A pack's or a room's own files are not counted twice.
+        self.check("A pack's folders", ["src/patching/redirect.cpp"], ["mods"])
+        self.check("The room list", ["src/net/roomlist.cpp"], ["netplay"])
+
+    def test_no_pull_request_stays_without_a_label(self):
+        everywhere = ["runtime/gc/gc_rt.h", "wii/menu/a.cpp", "wii/menu/b.cpp", "wii/storage/b.cpp",
+                      "wii/core/c.cpp", "src/net/d.cpp"]
+        self.check("Cleanup", everywhere, ["menu"])
+        # The title goes first.
+        self.check("WAD files are found in Game folders too", everywhere, ["storage"])
+        self.check("cIOS reminder: check all four slots", everywhere, ["launching"])
+        self.check("Update check at start", everywhere, ["network"])
+        self.check("A folder with files is not deleted", ["runtime/rtfat.c"], ["storage"])
+        self.check("Room in every build", ["tools/size_report.py", "docs/MEMORY.md"], ["tests and tools"])
+        self.check("Build", ["Makefile.wii", "docs/MAP.md"], ["tests and tools"])
+        # Only for want of another one.
+        self.check("Fix a slip", ["wii/core/c.cpp"], ["bug"])
+        self.check("Cleanup", everywhere, [], ["experimental"])
 
     def test_only_documentation_or_tests(self):
         self.check("Words", ["docs/GUIDE.md", "README.md"], ["documentation"])
@@ -291,7 +313,7 @@ class PullRequestTests(unittest.TestCase):
                    [".github/workflows/ci.yml", "AGENTS.md", "CMakeLists.txt", "docs/MAP.md",
                     "tests/ci_jobs_tests.py", "tools/ci_jobs.py"], ["tests and tools"])
         # The translation table is what players read.
-        self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], [])
+        self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], ["menu"])
         self.check("Nothing changed", [], [])
 
     def test_words_that_mean_something_else(self):
@@ -301,7 +323,7 @@ class PullRequestTests(unittest.TestCase):
         self.check("Don't show again for the RVZ note", [], [])
 
     def test_the_version_alone_is_not_a_test(self):
-        self.check("Version", ["CMakeLists.txt"], [])
+        self.check("Version", ["CMakeLists.txt", "wii/core/log.cpp"], ["menu"])
         self.check("A test", ["CMakeLists.txt", "tests/rvz_tests.cpp"], ["tests and tools"])
 
     def test_tools_that_make_what_ships_are_not_test_tools(self):
@@ -317,8 +339,10 @@ class PullRequestTests(unittest.TestCase):
         self.check("Fix the menu", ["wii/menu/a.cpp"], [], ["enhancement", "menu"])
 
     def test_every_area_can_be_created(self):
-        for name in issue_triage.AREA_FILES:
-            self.assertIn(name, issue_triage.LABELS)
+        for areas in (issue_triage.AREA_FILES, issue_triage.WIDE_AREA_FILES,
+                      issue_triage.LAST_RESORT_TITLE, issue_triage.LAST_RESORT_FILES):
+            for name in areas:
+                self.assertIn(name, issue_triage.LABELS)
 
     def run_ci_event(self, numbers=(7,), settled=False, **changes):
         # As GitHub sends it for a fork: no pull request number in it.
