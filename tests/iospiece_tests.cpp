@@ -399,6 +399,7 @@ struct Slot {
     int fails_open = 0;      // this one, counted from 1, and only that
     int tried_opens = 0;
     bool selected = false;
+    u32 shared_to = 0, shared_bytes = 0;
     u32 wii_sector = 0x80000000;  // has the word of a Wii disc's start
 
     static u32 word_on_card(u32 sector, u32 word) { return (sector * 128 + word) * 2654435761u ^ sector; }
@@ -454,9 +455,12 @@ struct Slot {
         case 0x12: {
             ++reads;
             EXPECT_TRUE(selected && arm.memory[at + 20] == 512 && arm.memory[at + 28] == 1);
-            EXPECT_TRUE(arm.memory[at + 24] == data && data_bytes == blocks * 512 && blocks != 0 && blocks <= 64);
-            EXPECT_TRUE((data & 31) == 0 && data >= ios_piece::kAddress + kPieceFileBytes &&
-                        data + data_bytes <= kPieceEnd - IOSRT_STACK_BYTES);
+            EXPECT_TRUE(arm.memory[at + 24] == data && data_bytes == blocks * 512 && blocks != 0);
+            // The piece's own room, or all of the room a request for the shared card names.
+            EXPECT_TRUE((data & 31) == 0);
+            EXPECT_TRUE((data == shared_to && data_bytes == shared_bytes) ||
+                        (blocks <= 64 && data >= ios_piece::kAddress + kPieceFileBytes &&
+                         data + data_bytes <= kPieceEnd - IOSRT_STACK_BYTES));
             if (refused_reads != 0) {
                 --refused_reads;
                 return static_cast<u32>(-5);
@@ -481,7 +485,8 @@ struct Piece {
     bool timer_runs = false;
     std::vector<u32> requests;  // addresses, in order
     std::vector<std::pair<u32, u32>> replies;
-    std::string device;
+    std::string devices;
+    bool no_shared_device = false;
     u32 calls = 0;
     u32 refused_call = 0;  // answered with an error
 
@@ -523,7 +528,7 @@ struct Piece {
     // The disc drive's thread has gone into its own program's routine, and has
     // called IOS from there: it may only ask RiftWii's device, and waits until
     // that process has answered.
-    bool in_disc = false, no_device = false;
+    bool in_disc = false, no_device = false, shared_between = false;
     int device_opens = 0;
     bool disc_call(u32 number) {
         const std::array<u32, 16> before = arm.r;
@@ -544,9 +549,11 @@ struct Piece {
             arm.memory[requests.back() + 20] = before[3];
             in_disc = false;
             run();
-            in_disc = true;
             EXPECT_EQ(replies.size(), requests.size());
             answer = replies.back().second;
+            // Another program's request, before this thread copies what it asked for.
+            if (shared_between) EXPECT_EQ(shared_read(3000, 64, 0x00F00000, 64 * 512), 0u);
+            in_disc = true;
             break;
         case 0x40: arm.write_back(before[0], before[1]); break;
         default: EXPECT_EQ(number, 0u); return false;
@@ -575,8 +582,9 @@ struct Piece {
             arm.r[0] = 9 + queues++;
             return true;
         case 0x1B:
-            device = text_at(r0);
+            devices += text_at(r0) + "\n";
             EXPECT_EQ(r1, 9u);
+            if (no_shared_device && devices != "/dev/riftwii\n") arm.r[0] = static_cast<u32>(-4);
             return true;
         case 0x0E:
             EXPECT_EQ(r2, 0u);
@@ -669,6 +677,34 @@ struct Piece {
         return replies.back().second;
     }
 
+    // A request for the shared card's device, answered: each vector is where, how long.
+    using Vectors = std::vector<std::pair<u32, u32>>;
+    static constexpr u32 kVectorsAt = 0x13580000, kWordsAt = 0x13580040;
+    u32 shared(u32 command, u32 ins, u32 outs, u32 vectors_at, u32 handle = 1, u32 kind = 7) {
+        ask(kind, command, vectors_at);
+        arm.memory[requests.back() + 8] = handle;
+        arm.memory[requests.back() + 16] = ins;
+        arm.memory[requests.back() + 20] = outs;
+        run();
+        EXPECT_FALSE(arm.failed);
+        EXPECT_EQ(replies.size(), requests.size());
+        return replies.back().second;
+    }
+    u32 shared_vectors(const Vectors& vectors, u32 ins = 2, u32 outs = 1, u32 command = IOSRT_SHARED_READ) {
+        for (u32 i = 0; i < vectors.size(); ++i) {
+            arm.memory[kVectorsAt + i * 8] = vectors[i].first;
+            arm.memory[kVectorsAt + i * 8 + 4] = vectors[i].second;
+        }
+        return shared(command, ins, outs, kVectorsAt);
+    }
+    u32 shared_read(u32 sector, u32 count, u32 to, u32 bytes) {
+        arm.memory[kWordsAt] = sector;
+        arm.memory[kWordsAt + 4] = count;
+        slot.shared_to = to;
+        slot.shared_bytes = count * 512;
+        return shared_vectors({{kWordsAt, 4}, {kWordsAt + 4, 4}, {to, bytes}});
+    }
+
     // The disc drive's program in memory, and the kernel's call after loading
     // the module whose header is at `header`.
     void load_disc_program() {
@@ -750,11 +786,11 @@ void test_piece_answers() {
     p.ask(6, IOSRT_ASK_STATE, 0x13600004, sizeof(iosrt_state));
     p.ask(2, 0);  // close
     const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST), bad = static_cast<u32>(IOSRT_BAD_REQUEST);
-    const u32 expected[] = {0,       0x52494654, 4,       kStartNumber, unknown, unknown,
+    const u32 expected[] = {0,       0x52494654, 5,       kStartNumber, unknown, unknown,
                             unknown, unknown,    bad,     bad,          bad,     0};
     p.run();
     EXPECT_FALSE(p.arm.failed);
-    EXPECT_EQ(p.device, "/dev/riftwii");
+    EXPECT_EQ(p.devices, "/dev/riftwii\n/dev/sdio/sdhc\n");
     EXPECT_EQ(p.replies.size(), std::size(expected));
     for (std::size_t i = 0; i < p.replies.size() && i < std::size(expected); ++i) {
         EXPECT_EQ(p.replies[i].first, p.requests[i]);
@@ -764,7 +800,7 @@ void test_piece_answers() {
 
 // A call IOS refuses ends the process instead of keeping the processor busy.
 void test_piece_stops() {
-    const std::pair<u32, u32> cases[] = {{0x0A, 1}, {0x1B, 2}, {0x0E, 3}};
+    const std::pair<u32, u32> cases[] = {{0x0A, 1}, {0x1B, 2}, {0x0E, 4}};
     for (const auto& [call, calls] : cases) {
         Piece p(changed());
         p.refused_call = call;
@@ -1007,6 +1043,138 @@ void test_card_reopen_fails() {
         EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
         EXPECT_EQ(p.slot.closes, 1);
     }
+}
+
+void check_shared(Piece& p, u32 sector, u32 count, u32 to) {
+    const u32 past = to + count * 512;
+    p.arm.memory[past] = 0x600D600D;
+    EXPECT_EQ(p.shared_read(sector, count, to, count * 512), 0u);
+    bool right = true;
+    for (u32 i = 0; i < count * 128; ++i)
+        right = right && p.arm.memory[to + i * 4] == Slot::word_on_card(sector + i / 128, i % 128);
+    EXPECT_TRUE(right);
+    EXPECT_EQ(p.arm.memory[past], 0x600D600Du);
+}
+
+// The card for others, as d2x's clients ask for it.
+void test_shared_card() {
+    Piece p(changed());
+    // The name an open came with decides what its later requests are for.
+    p.arm.memory[0x13400800] = 0x2F646576;  // "/dev/sdio/sdhc"
+    p.arm.memory[0x13400804] = 0x2F736469;
+    p.arm.memory[0x13400808] = 0x6F2F7364;
+    p.arm.memory[0x1340080C] = 0x68630000;
+    p.ask(1, 0x13400800);
+    p.run();
+    EXPECT_EQ(p.replies.back().second, 1u);
+    p.arm.memory[0x13400840] = 0x2F646576;  // "/dev/sdio/sdh": another device
+    p.arm.memory[0x13400844] = 0x2F736469;
+    p.arm.memory[0x13400848] = 0x6F2F7364;
+    p.arm.memory[0x1340084C] = 0x68000000;
+    p.ask(1, 0x13400840);
+    p.run();
+    EXPECT_EQ(p.replies.back().second, 0u);
+
+    // It never starts the card itself.
+    EXPECT_EQ(p.shared(IOSRT_SHARED_INIT, 0, 0, 0), kCardError);
+    EXPECT_EQ(p.shared(IOSRT_SHARED_INSERTED, 0, 0, 0), kCardError);
+    EXPECT_EQ(p.shared_read(5, 1, 0x00700000, 512), kCardError);
+    EXPECT_TRUE(p.slot.opens == 0 && p.slot.reads == 0);
+    EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+    EXPECT_EQ(p.shared(IOSRT_SHARED_INIT, 0, 0, 0), 0u);
+    EXPECT_EQ(p.shared(IOSRT_SHARED_INSERTED, 0, 0, 0), 0u);
+    check_shared(p, 5, 1, 0x00700000);
+    check_shared(p, 1000, 200, 0x10000000);
+    check_shared(p, 0xFFFFFFFF, 1, 0x01800000 - 1024);
+    p.slot.refused_reads = 2;
+    check_shared(p, 77, 3, 0x13617000 - 1536);
+    p.slot.refused_reads = 3;
+    EXPECT_EQ(p.shared_read(77, 3, 0x00700000, 1536), kCardError);
+
+    // A write never reaches the card, and nor does a request for the wrong device.
+    EXPECT_EQ(p.shared_vectors({{Piece::kWordsAt, 4}, {Piece::kWordsAt + 4, 4}, {0x00700000, 512}}, 3, 0,
+                               IOSRT_SHARED_WRITE),
+              static_cast<u32>(IOSRT_READ_ONLY));
+    const int reads = p.slot.reads;
+    const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST);
+    EXPECT_EQ(p.shared(0, 0, 0, 0), unknown);
+    EXPECT_EQ(p.shared(9, 0, 0, 0), unknown);
+    EXPECT_EQ(p.shared(IOSRT_SHARED_READ, 2, 1, Piece::kVectorsAt, 0), unknown);
+    EXPECT_EQ(p.shared(IOSRT_CARD_STOP, 0, 0, 0, 1, 6), unknown);
+    EXPECT_EQ(p.shared(IOSRT_SHARED_READ, 2, 1, Piece::kVectorsAt, 1, 4), unknown);  // IOS's own write
+    EXPECT_EQ(p.slot.reads, reads);
+
+    // A close leaves the card as it is.
+    EXPECT_EQ(p.shared(0, 0, 0, 0, 1, 2), 0u);
+    EXPECT_EQ(p.slot.closes, 0);
+    check_shared(p, 9, 2, 0x00700000);
+
+    const iosrt_state state = p.state();
+    EXPECT_TRUE(state.shared.registered == 1 && state.shared.opens == 1);
+    EXPECT_EQ(state.shared.reads, 7u);
+    EXPECT_EQ(state.shared.sectors, 1u + 200 + 1 + 3 + 2);
+    EXPECT_EQ(state.shared.failed, 2u);
+    EXPECT_EQ(state.shared.writes, 1u);
+    EXPECT_EQ(state.shared.bad_requests, 2u);
+    EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+    EXPECT_EQ(p.shared(IOSRT_SHARED_INSERTED, 0, 0, 0), kCardError);
+}
+
+// Lists and rooms that are not what they must be reach neither the card nor memory.
+void test_shared_card_bad_requests() {
+    Piece p(changed());
+    EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+    const u32 words = Piece::kWordsAt, to = 0x00700000;
+    p.arm.memory[words] = 5;
+    p.arm.memory[words + 4] = 1;
+    p.arm.memory[words + 8] = 0;           // no sectors
+    p.arm.memory[words + 12] = 0x10000;    // one more than there may be
+    p.arm.memory[words + 16] = 0x800000;   // * 512 is 0 again
+    p.arm.memory[words + 20] = 2;
+    const std::pair<u32, u32> sector{words, 4}, count{words + 4, 4}, good{to, 512};
+    EXPECT_EQ(p.shared_vectors({sector, count, good}, 1, 1), kBadRequest);
+    EXPECT_EQ(p.shared_vectors({sector, count, good}, 2, 0), kBadRequest);
+    EXPECT_EQ(p.shared_vectors({sector, count, good}, 3, 1), kBadRequest);
+    const Piece::Vectors bad[] = {
+        {{words, 8}, count, good},
+        {{0, 4}, count, good},
+        {{words + 2, 4}, count, good},
+        {{0x13700000, 4}, count, good},  // the piece's own
+        {{0xFFFFFFFC, 4}, count, good},
+        {sector, {words + 4, 0}, good},
+        {sector, {0x138F0000, 4}, good},
+        {sector, {words + 8, 4}, good},
+        {sector, {words + 12, 4}, {0x10000000, 0x2000000}},
+        {sector, {words + 16, 4}, good},
+        {sector, count, {to, 511}},
+        {sector, {words + 20, 4}, {to, 512}},
+        {sector, count, {0, 512}},
+        {sector, count, {to + 16, 512}},
+        {sector, count, {0x01800000, 512}},
+        {sector, {words + 20, 4}, {0x01800000 - 512, 1024}},
+        {sector, {words + 20, 4}, {0x13618000 - 512, 1024}},
+        {sector, count, {0x13700000, 512}},
+        {sector, count, {0x20200000, 512}},
+        {sector, {words + 20, 4}, {0xFFFFFE00, 1024}},
+    };
+    for (const Piece::Vectors& vectors : bad) EXPECT_EQ(p.shared_vectors(vectors), kBadRequest);
+    for (const u32 at : {0u, Piece::kVectorsAt + 2, 0x13700000u, 0xFFFFFFF0u, 0x13618000u - 16})
+        EXPECT_EQ(p.shared(IOSRT_SHARED_READ, 2, 1, at), kBadRequest);
+    EXPECT_EQ(p.slot.reads, 0);
+    EXPECT_EQ(p.state().shared.bad_requests, 3u + std::size(bad) + 5);
+    // Sectors the card can't have.
+    EXPECT_EQ(p.shared_read(0xFFFFFFFF, 2, to, 1024), kCardError);
+    EXPECT_EQ(p.slot.reads, 0);
+    check_shared(p, 5, 1, to);
+}
+
+// Without the second device the piece still does its other work, and says so.
+void test_no_shared_device() {
+    Piece p(changed());
+    p.no_shared_device = true;
+    EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+    check_sum(p, 5, 1);
+    EXPECT_EQ(p.state().shared.registered, 0u);
 }
 
 // Everything that leaves the disc drive's program word for word as it was.
@@ -1283,6 +1451,7 @@ void test_game_reads() {
         Game g;
         g.slot.high_capacity = high_capacity;
         g.start();
+        g.shared_between = true;
         g.check_read(0x00400000, 32, 0);
         g.check_read(0x00400020, 0x8000, 0);           // over pieces of the card
         g.check_read(0x10000040, 0x18000, 90 * 128);   // more than the room holds, into the first gap
@@ -1473,7 +1642,26 @@ void test_other_files() {
 
 }  // namespace
 
+void test_refused_games() {
+    for (const char* id : {"RFPE01", "RFPP01", "RCDE52", "RCDX52"}) EXPECT_FALSE(ios_piece_game_problem(id).empty());
+    for (const char* id : {"RMGP01", "RFNE01", "RCCE01", "", "RF"}) EXPECT_TRUE(ios_piece_game_problem(id).empty());
+
+    Bytes program(64, 0x2F);
+    EXPECT_FALSE(names_sd_slot(program.data(), program.size()));
+    const std::string name = "/dev/sdio/slot0";
+    for (const std::size_t at : {std::size_t(0), std::size_t(17), program.size() - name.size()}) {
+        Bytes with = program;
+        std::memcpy(with.data() + at, name.data(), name.size());
+        EXPECT_TRUE(names_sd_slot(with.data(), with.size()));
+        with[at + name.size() - 1] = '1';
+        EXPECT_FALSE(names_sd_slot(with.data(), with.size()));
+    }
+    EXPECT_FALSE(names_sd_slot(reinterpret_cast<const std::uint8_t*>(name.data()), name.size() - 1));
+    EXPECT_FALSE(names_sd_slot(nullptr, 0));
+}
+
 int main() {
+    test_refused_games();
     test_changed_image();
     test_refused_images();
     test_room();
@@ -1488,6 +1676,9 @@ int main() {
     test_card_failures();
     test_card_close_fails();
     test_card_reopen_fails();
+    test_shared_card();
+    test_shared_card_bad_requests();
+    test_no_shared_device();
     test_disc_list();
     test_bad_lists();
     test_game_reads();

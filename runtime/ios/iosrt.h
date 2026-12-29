@@ -21,7 +21,18 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 4u
+#define IOSRT_VERSION 5u
+/* The card for others: the loader, and RiftWii's code beside a game. The name and
+ * the requests are d2x's, so what reads the card through d2x can use it as it is.
+ * It has no way to write. */
+#define IOSRT_SHARED_CARD "/dev/sdio/sdhc"
+enum {
+    IOSRT_SHARED_INIT = 1,
+    IOSRT_SHARED_READ = 2, /* in: the sector, how many; out: their room */
+    IOSRT_SHARED_WRITE = 3,
+    IOSRT_SHARED_INSERTED = 4
+};
+#define IOSRT_SHARED_MOST_SECTORS 0xFFFFu /* in one request */
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -42,6 +53,7 @@ enum {
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
 #define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
+#define IOSRT_READ_ONLY (-104)
 
 #define IOSRT_SECTOR_BYTES 512u
 #define IOSRT_CARD_ROOM_SECTORS 64u
@@ -149,6 +161,15 @@ struct iosrt_card_state {
     uint32_t detail;
 };
 
+/* What came to the shared card's device, from the program's start on. */
+struct iosrt_shared_state {
+    uint32_t registered, opens;
+    uint32_t reads, sectors;
+    uint32_t bad_requests; /* not read: no such request, or a room outside the game's memory */
+    uint32_t failed;       /* reads the card did not give */
+    uint32_t writes;       /* all refused */
+};
+
 #define IOSRT_MODULES 16u
 struct iosrt_state {
     /* The kernel's module calls, and those with something else than a module's
@@ -161,6 +182,7 @@ struct iosrt_state {
     uint32_t commands[256];
     struct iosrt_card_state card;
     struct iosrt_disc_state disc;
+    struct iosrt_shared_state shared;
 };
 
 #endif

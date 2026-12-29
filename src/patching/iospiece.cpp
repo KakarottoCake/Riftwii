@@ -477,4 +477,24 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
     return true;
 }
 
+// Three letters stand for every region. The two games are those d2x has a rule for
+// about the IOS they load (es-plugin); there may be more.
+std::string ios_piece_game_problem(const std::string& game_id) {
+    static constexpr struct {
+        const char* id;
+        const char* name;
+    } kLoadAnotherIos[] = {{"RFP", "Wii Fit Plus"}, {"RCD", "Call of Duty 3"}};
+    for (const auto& game : kLoadAnotherIos) {
+        if (game_id.compare(0, 3, game.id) == 0)
+            return std::string(game.name) + " loads another IOS while it runs, which has no piece of RiftWii's";
+    }
+    return "";
+}
+
+bool names_sd_slot(const std::uint8_t* bytes, std::size_t size) {
+    static constexpr char kSlot[] = "/dev/sdio/slot0";
+    constexpr std::size_t kLength = sizeof(kSlot) - 1;
+    return size >= kLength && std::search(bytes, bytes + size, kSlot, kSlot + kLength) != bytes + size;
+}
+
 }  // namespace riftwii

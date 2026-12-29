@@ -135,6 +135,14 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
                    const std::vector<IosSegment>& modules, const IosPieceOptions& options, std::uint8_t* out,
                    std::size_t out_size, std::string& error);
 
+// Why a game can't be played with the piece, or empty: one that is known to load
+// another IOS, which has no piece and so no disc for it.
+std::string ios_piece_game_problem(const std::string& game_id);
+
+// Whether the bytes name the card slot's device, as the SDK's own SD card driver
+// does. Such a game would be a second driver of the card the piece has.
+bool names_sd_slot(const std::uint8_t* bytes, std::size_t size);
+
 // The list of a game's image for IOSRT_DISC_SET: the one d2x gets, with a piece
 // of zeroes in each of its gaps. `out` has room for `room` bytes, at most
 // ios_piece::kDiscListBytes; `bytes` is what was filled. False, with the reason, for a list

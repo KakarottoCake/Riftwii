@@ -106,14 +106,14 @@ static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32
     request.it.argument = argument;
     request.it.blocks = blocks;
     request.it.block_bytes = blocks != 0 ? IOSRT_SECTOR_BYTES : 0;
-    /* The program's memory is at the same address for the hardware. */
+    /* The program's memory and the game's are at the same address for the hardware. */
     request.it.to = to;
     request.it.uses_dma = blocks != 0;
     request.it.unused = 0;
     reply[0] = reply[1] = reply[2] = reply[3] = 0;
     ios_sync_after_write(&request, sizeof(request));
     ios_sync_after_write(reply, sizeof(reply));
-    /* Nothing of the room may be written over what the card puts there. */
+    /* No old line may be written over what the card puts there. */
     if (blocks != 0) ios_sync_after_write(to, bytes);
     if (blocks != 0 || iosrt_state.card.high_capacity) {
         vectors[0].data = &request.it;
@@ -289,16 +289,20 @@ int32_t iosrt_card_check(uint32_t sector, uint32_t count) {
 }
 
 int32_t iosrt_card_read(uint32_t sector, uint32_t count, uint32_t room_at) {
+    if (iosrt_card_check(sector, count) != 0) return IOSRT_CARD_ERROR;
+    if (room_at >= IOSRT_CARD_ROOM_SECTORS || count > IOSRT_CARD_ROOM_SECTORS - room_at)
+        return failed(IOSRT_CARD_RANGE, 0, sector);
+    return iosrt_card_read_to(sector, count, iosrt_card_room + room_at * (IOSRT_SECTOR_BYTES / 4));
+}
+
+int32_t iosrt_card_read_to(uint32_t sector, uint32_t count, uint32_t *to) {
     const uint32_t argument = iosrt_state.card.high_capacity ? sector : sector * IOSRT_SECTOR_BYTES;
     uint32_t tries;
     int32_t answer;
     if (iosrt_card_check(sector, count) != 0) return IOSRT_CARD_ERROR;
-    if (room_at >= IOSRT_CARD_ROOM_SECTORS || count > IOSRT_CARD_ROOM_SECTORS - room_at)
-        return failed(IOSRT_CARD_RANGE, 0, sector);
     for (tries = 0;;) {
         ++iosrt_state.card.reads;
-        answer = send_checked(READ_BLOCKS, TYPE_AC, REPLY_R1, argument, count,
-                              iosrt_card_room + room_at * (IOSRT_SECTOR_BYTES / 4));
+        answer = send_checked(READ_BLOCKS, TYPE_AC, REPLY_R1, argument, count, to);
         if (answer >= 0) {
             iosrt_state.card.sectors += count;
             return 0;
