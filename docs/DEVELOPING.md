@@ -570,9 +570,14 @@ For pull requests, when their first CI run starts:
 - **Kind:** `bug` or `enhancement`, only when the title makes it plain
   ("no longer freezes", "Add ...").
 - **Area:** the same as for issues, from the title or when at least half of
-  the changed code belongs to it, plus `menu` and `storage` from the code.
+  the changed code belongs to it, plus `menu`, `storage`, `channel`,
+  `launching` and `network` from the code. The last two only count files that
+  belong to no other area.
 - **`documentation`** or **`tests and tools`:** nothing else changed. A
   tool that makes something that ships (the packed DOL, the art) doesn't count.
+- **None of these:** the area its title is about, or else the one most of its
+  files belong to. A file no area has (`wii/core/`, for example) counts as
+  `menu`, and a tool that only packs RiftWii as `tests and tools`. That can be a loose fit, but no pull request is left without a label.
 
 A later push only adds labels while the workflow hasn't added any and nobody
 has taken one off, so a label someone removed doesn't come back. A pull request

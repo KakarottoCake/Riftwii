@@ -3333,23 +3333,11 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "RiftPlay: you can shoot in Resort's 3-on-3 basketball"
-msgstr "RiftPlay: dá para arremessar no basquete 3 contra 3"
+msgid "The Rift Store works again"
+msgstr "A Rift Store voltou a funcionar"
 
-msgid "RiftPlay: Mario Super Sluggers stays in step better"
-msgstr "RiftPlay: Mario Super Sluggers sai menos de sincronia"
-
-msgid "RiftPlay: shorter pauses in some games"
-msgstr "RiftPlay: pausas mais curtas em alguns jogos"
-
-msgid "Wii U: 4:3 games are no longer stretched"
-msgstr "Wii U: jogos em 4:3 não ficam mais esticados"
-
-msgid "Super Paper Mario's menus work with other controllers"
-msgstr "Os menus de Super Paper Mario aceitam outros controles"
-
-msgid "HOME on a Classic Controller is no longer missed"
-msgstr "O HOME do Classic Controller não falha mais"
+msgid "The Rift Store has more apps than before"
+msgstr "A Rift Store tem mais aplicativos do que antes"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"

@@ -6596,28 +6596,16 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: you can shoot in Resort's 3-on-3 basketball": ("RiftPlay: ya se puede tirar en el baloncesto 3 contra 3", "RiftPlay: Wii Sports Resortの3on3でシュートできます", "RiftPlay: dá para arremessar no basquete 3 contra 3", "RiftPlay: ora si può tirare nel basket 3 contro 3"),
-    "RiftPlay: Mario Super Sluggers stays in step better": ("RiftPlay: Mario Super Sluggers se desincroniza menos", "RiftPlay: Mario Super Sluggersがずれにくくなりました", "RiftPlay: Mario Super Sluggers sai menos de sincronia", "RiftPlay: Mario Super Sluggers resta meglio in sincronia"),
-    "RiftPlay: shorter pauses in some games": ("RiftPlay: pausas más cortas en algunos juegos", "RiftPlay: 一部のゲームで停止時間が短くなりました", "RiftPlay: pausas mais curtas em alguns jogos", "RiftPlay: pause più brevi in alcuni giochi"),
-    "Wii U: 4:3 games are no longer stretched": ("Wii U: los juegos 4:3 ya no se ven estirados", "Wii U: 4:3のゲームが横に伸びなくなりました", "Wii U: jogos em 4:3 não ficam mais esticados", "Wii U: i giochi in 4:3 non sono più allungati"),
-    "Super Paper Mario's menus work with other controllers": ("Los menús de Super Paper Mario van con otros mandos", "Super Paper Marioのメニューが他のコントローラーで動作", "Os menus de Super Paper Mario aceitam outros controles", "I menu di Super Paper Mario vanno con altri controller"),
-    "HOME on a Classic Controller is no longer missed": ("HOME en el Mando clásico ya no se pierde", "クラシックコントローラのHOMEが確実に反応します", "O HOME do Classic Controller não falha mais", "HOME sul Classic Controller non viene più ignorato"),
+    "The Rift Store works again": ("La Rift Store vuelve a funcionar", "Rift Storeが再び使えるようになりました", "A Rift Store voltou a funcionar", "Il Rift Store funziona di nuovo"),
+    "The Rift Store has more apps than before": ("La Rift Store tiene más aplicaciones que antes", "Rift Storeのアプリが前より増えました", "A Rift Store tem mais aplicativos do que antes", "Il Rift Store ha più app di prima"),
 })
 KO.update({
-    "RiftPlay: you can shoot in Resort's 3-on-3 basketball": "RiftPlay: Wii Sports Resort 3대3 농구에서 슛이 됩니다",
-    "RiftPlay: Mario Super Sluggers stays in step better": "RiftPlay: Mario Super Sluggers가 덜 어긋납니다",
-    "RiftPlay: shorter pauses in some games": "RiftPlay: 일부 게임에서 멈추는 시간이 짧아졌습니다",
-    "Wii U: 4:3 games are no longer stretched": "Wii U: 4:3 게임이 더 이상 늘어나 보이지 않습니다",
-    "Super Paper Mario's menus work with other controllers": "Super Paper Mario 메뉴를 다른 컨트롤러로 조작 가능",
-    "HOME on a Classic Controller is no longer missed": "클래식 컨트롤러의 HOME이 빠짐없이 눌립니다",
+    "The Rift Store works again": "Rift Store를 다시 사용할 수 있습니다",
+    "The Rift Store has more apps than before": "Rift Store의 앱이 전보다 많아졌습니다",
 })
 FR.update({
-    "RiftPlay: you can shoot in Resort's 3-on-3 basketball": "RiftPlay : on peut tirer au basket à 3 contre 3",
-    "RiftPlay: Mario Super Sluggers stays in step better": "RiftPlay : Mario Super Sluggers se désynchronise moins",
-    "RiftPlay: shorter pauses in some games": "RiftPlay : des pauses plus courtes dans certains jeux",
-    "Wii U: 4:3 games are no longer stretched": "Wii U : les jeux 4:3 ne sont plus étirés",
-    "Super Paper Mario's menus work with other controllers": "Les menus de Super Paper Mario marchent avec d'autres manettes",
-    "HOME on a Classic Controller is no longer missed": "HOME sur la manette classique n'est plus ignoré",
+    "The Rift Store works again": "Le Rift Store fonctionne à nouveau",
+    "The Rift Store has more apps than before": "Le Rift Store propose plus d'applications qu'avant",
 })
 
 def escape(s):
@@ -16572,18 +16560,10 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "RiftPlay: you can shoot in Resort's 3-on-3 basketball":
-        "RiftPlay: в баскетболе 3 на 3 теперь можно бросать",
-    "RiftPlay: Mario Super Sluggers stays in step better":
-        "RiftPlay: Mario Super Sluggers реже рассинхронизируется",
-    "RiftPlay: shorter pauses in some games":
-        "RiftPlay: в некоторых играх паузы стали короче",
-    "Wii U: 4:3 games are no longer stretched":
-        "Wii U: игры 4:3 больше не растягиваются",
-    "Super Paper Mario's menus work with other controllers":
-        "Меню Super Paper Mario работают с другими контроллерами",
-    "HOME on a Classic Controller is no longer missed":
-        "HOME на Classic Controller больше не пропускается",
+    "The Rift Store works again":
+        "Rift Store снова работает",
+    "The Rift Store has more apps than before":
+        "В Rift Store больше приложений, чем раньше",
     "Channel background":
         "Фон канала",
     "White":

@@ -140,14 +140,14 @@ void ReleaseStream() {
 }
 }  // namespace
 
-bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
+MusicTry Mp3PlayerStart(const u8* data, long bytes, int volume) {
     Mp3PlayerStop();
-    if (data == nullptr || bytes <= 0) return false;
+    if (data == nullptr || bytes <= 0) return MusicTry::SongFailed;
     if (g_stream == nullptr) {
         g_stream = skin::Mem2Alloc(kStreamBytes * 2, skin::Mem2Part::MenuMusic);
         if (g_stream == nullptr) {
             logf("Menu music: there is no MEM2 for the MP3 audio buffers\n");
-            return false;
+            return MusicTry::SongFailed;
         }
     }
     std::string message;
@@ -156,7 +156,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
         logf("Menu music: MP3 music could not play because the mp3 add-on could not be used (%s)\n",
              message.empty() ? "no reason given" : message.c_str());
         ReleaseStream();
-        return false;
+        return MusicTry::Mp3Unavailable;
     }
     rwp_mp3_request req{};
     req.size = sizeof(req);
@@ -172,7 +172,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
              req.error[0] ? req.error : "no audio frames found");
         CloseDecoder();
         ReleaseStream();
-        return false;
+        return MusicTry::SongFailed;
     }
     // A note from the first block (a format change that early): the thread
     // starts at the song's end and never sees this request, so log it here.
@@ -201,9 +201,9 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
         CloseDecoder();
         logf("Menu music: the MP3 audio thread could not start\n");
         ReleaseStream();
-        return false;
+        return MusicTry::SongFailed;
     }
-    return true;
+    return MusicTry::Playing;
 }
 
 void Mp3PlayerNewSong() { g_noted_song = nullptr; }

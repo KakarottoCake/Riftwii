@@ -36,7 +36,7 @@ import zlib
 
 SCHEMA = 1
 SITE = "https://riftwii.github.io/"
-ICON_BASE = SITE + "apps/icons/"
+ICON_BASE = SITE + "store/icons/"
 CATEGORIES = ["games", "emulators", "media", "internet", "online", "gametools", "loaders", "system",
               "wiimenu", "controllers", "creative", "toys"]
 FORMATS = {"zip", "dol", "7z", "rar", "tar", "tar.bz2", "tar.gz"}

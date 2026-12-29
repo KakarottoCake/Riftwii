@@ -33,41 +33,29 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
-RiftWii {{VERSION}} makes RiftPlay steadier in Wii Sports Resort, Mario Super Sluggers and other games, shows 4:3 games properly on a Wii U, and fixes three things for people who play Wii games with other controllers. RiftWii offers it by itself, or you can get it from Settings > Online > Check for updates.
 
-**Everyone in a RiftPlay room needs this version.** Versions before 2612-1489 also can't host a RiftPlay room from January 6, 2027, so please update before then.
+RiftWii {{VERSION}} brings the Rift Store back. It had been down, and now it's fixed and has more apps than before. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
 
-![What's new in this version]({{SCREENSHOTS}}2612-1647-whats-new.png)
+**Everyone in a RiftPlay room needs this version**, even though RiftPlay itself hasn't changed.
+
+![The Rift Store]({{SCREENSHOTS}}2612-1650-store.png)
 
 ## What changed
 
-### RiftPlay
-- **You can shoot in Wii Sports Resort's 3-on-3 basketball.** Pressing B did nothing before, for any player.
-- **Mario Super Sluggers stays in step better.** Two testers saw a strikeout on one console and a single on the other. A file could reach the game a moment earlier on one console, and now it arrives at the same moment on all of them. This helps every game that loads while you play.
-- **Some games stand still less.** RiftPlay notices sooner that a game has finished its background work. London 2012's opening movie runs at about 23 steps a second instead of 14 in our test.
-- **If Wii Sports, Wii Party or Mario Sports Mix freezes, RiftWii now saves where it stopped**, as it already did for London 2012. This doesn't fix the freezes yet, but your next report can show us where to look.
+- **The Rift Store works again.** It couldn't load its list of apps. You need this update for it: older versions still look for the list in its old place.
+- **There are more apps than before.** The store now has more than 300, with new games, emulators and tools among them.
+- A few of the older apps are no longer listed.
+- **The website's [Apps page](https://riftwii.com/apps.html)** shows the same apps.
 
-### Wii U
-- **4:3 games are no longer stretched across a 16:9 TV.** They're shown in 4:3 with bars at the sides. Virtual Console games and GameCube games do this by themselves. For a Wii game, set Aspect ratio to 4:3 on its page or in Settings.
-- To fill the whole TV as before, pick *Game's own* (or *16:9*) for that game. For a GameCube game with a widescreen mode in its own options, *Game's own* is the one to pick.
-- If Settings > Widescreen menu is on 4:3, RiftWii's menu now has bars too. *Automatic* takes them away.
-- Nothing changes on a Wii, where the TV decides the shape.
-
-### Controllers
-- **Super Paper Mario's menus work with a GameCube, USB or Classic Controller.** The D-pad and stick now move the hand in the file select, the Yes/No boxes and the pause menu.
-- **HOME on a Classic Controller is no longer missed.** With Sideways Wii Remote picked, Super Paper Mario and New Super Mario Bros. Wii missed about half of the presses.
-- **A layout file can shake just one hand.** `shake remote` and `shake nunchuk` are new, so The Legend of Zelda: Twilight Princess can have its spin attack on a button. The guide has an example. Without such a layout nothing changes.
+New apps can come to the store at any time, without a RiftWii update.
 
 ## What to test
 
-1. Wii Sports Resort's 3-on-3 basketball in RiftPlay.
-2. A whole game of Mario Super Sluggers in RiftPlay.
-3. Mario Sports Mix in RiftPlay: are the pauses in Special Shots, How To Play and the credits shorter?
-4. Wii Sports and Wii Party in RiftPlay on a real Wii. **If a game freezes, leave it like that for a full minute**, turn the Wii off, start RiftWii again and send the report it offers. The report from the console that froze matters most.
-5. On a Wii U: a Virtual Console game, a GameCube game and a Wii game with Aspect ratio on 4:3. Do RiftWii's menu, the Wii Menu and the Homebrew Channel fill the TV again afterwards?
-6. Super Paper Mario with a controller other than a Wii Remote.
+1. Open the Rift Store (the bag on Home, or Settings > Online > Rift Store). Does the list load?
+2. Install an app or two and start them.
+3. If an app doesn't install or start, tell us which one.
 
-The RiftPlay changes were tried in emulators, not yet on a real Wii. The 4:3 picture and most of the controller changes were tried on a Wii U. If something doesn't work, send a problem report from every console (Settings > Help > Send a problem report).
+We tried the store in an emulator so far, not yet on a real Wii. If something doesn't work, send a problem report (Settings > Help > Send a problem report).
 
 ## Known issues
 
@@ -85,6 +73,11 @@ The RiftPlay changes were tried in emulators, not yet on a real Wii. The 4:3 pic
 - New Super Mario Bros. Wii went out of step in World 1-4 for one pair of players, and we haven't found out why yet.
 - Mario Party 9 went out of step after 5 to 20 minutes in an older test build. It hasn't since, but no whole board was played again.
 - Super Mario Galaxy 2, Excite Truck, F-Zero GX, Kirby Air Ride, Mario Power Tennis and Super Monkey Ball 2 have trouble or were barely tried.
+
+### Rift Store
+- "Without a Wii Remote" is empty for now. We're adding which controllers each app works with again.
+- Some apps have no icon of their own yet.
+- Some apps come as RAR, 7z or tar files. The store shows them, but you have to unpack them on a computer.
 
 ### Everything else
 - On a Wii U, a RiftPlay guest or watcher keeps their own console's picture shape, even when the host plays in 4:3.
