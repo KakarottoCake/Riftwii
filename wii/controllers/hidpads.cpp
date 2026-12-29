@@ -419,12 +419,10 @@ void HidPadsPreload(bool refresh_devices) {
     }
     if (result >= 0) {
         HidPadsRememberList(list, count, false);
-    } else if (!only_list) {
+    } else {
         // A previous menu list cannot prove a pad is still connected.
         HidPadsRemember(nullptr, 0);
     }
-    // Refused with USB input off: a list already there is the adapter
-    // driver's own, which follows every plug and unplug.
     if (only_list) return;
     // libogc's /dev/usb/ven list, for wired Xbox 360 pads: every device
     // that is not HID, the libogc way (any class but HID).

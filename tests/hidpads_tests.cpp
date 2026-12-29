@@ -301,10 +301,13 @@ int main(int argc, char** argv) {
         listed_count = 2;
         riftwii::wii::HidPadsPreload(true);
         CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
-        // No list from libogc: the adapter driver's own stays.
+        // No list: an earlier one doesn't say what is plugged in now.
+        listed_count = 1;
+        riftwii::wii::HidPadsPreload(true);
+        CHECK(riftwii::wii::HidPadsOnlyControllersListed());
         list_failed = true;
         riftwii::wii::HidPadsPreload(true);
-        CHECK(catalog.known_count == 2);
+        CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
         CHECK(catalog.count == 0 && ven_calls == 0);
         settings.gc_adapter = "off";
     }
