@@ -175,7 +175,8 @@ ifeq ($(TEST),1)
 override WII_DEFINES	+=	-DRIFTWII_TEST_BUILD
 else
 EXCLUDES	+=	wii/launch/autorun.cpp wii/launch/iosimages.cpp wii/launch/iosmemory.cpp \
-				src/patching/iosimage.cpp src/patching/iosstart.cpp src/patching/iospiece.cpp
+				src/patching/iosimage.cpp src/patching/iosstart.cpp src/patching/iospiece.cpp \
+				src/patching/iosdisc.cpp
 endif
 # The recording build: make -f Makefile.wii TEST=1 RECORD=1 (development
 # only, never shipped): the screenshot combo saves the Wii Remotes' recent

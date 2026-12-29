@@ -52,6 +52,35 @@ bool read_whole_file(const std::string& name, u32 max_bytes, NandBytes& out, u32
     return false;
 }
 
+void LogDiscPlace(int ios, const char* what, const IosDiscPlace& place) {
+    logf("IOS memory: IOS%d disc program, %s at 0x%08x: %s (%u calls and %u pointers to it)\n", ios, what,
+         static_cast<unsigned>(place.address), place.problem.empty() ? "is there" : place.problem.c_str(),
+         static_cast<unsigned>(place.calls), static_cast<unsigned>(place.pointers));
+}
+
+// Addresses, sizes and numbers only.
+void LogDiscModule(int ios, const IosDiscModule& disc) {
+    for (std::size_t i = 0; i < disc.segments.size(); ++i) {
+        const IosSegment& segment = disc.segments[i];
+        logf("IOS memory: IOS%d disc program map %u: type %u, virtual 0x%08x, physical 0x%08x, file 0x%08x, "
+             "memory 0x%08x, flags 0x%08x\n",
+             ios, static_cast<unsigned>(i), static_cast<unsigned>(segment.type),
+             static_cast<unsigned>(segment.virtual_address), static_cast<unsigned>(segment.physical_address),
+             static_cast<unsigned>(segment.file_size), static_cast<unsigned>(segment.memory_size),
+             static_cast<unsigned>(segment.flags));
+    }
+    logf("IOS memory: IOS%d disc program: build word 0x%08x, entry 0x%08x, %u process(es), the first number %u, "
+         "priority 0x%x, stack %u bytes\n",
+         ios, static_cast<unsigned>(disc.mark), static_cast<unsigned>(disc.entry),
+         static_cast<unsigned>(disc.processes), static_cast<unsigned>(disc.process),
+         static_cast<unsigned>(disc.priority), static_cast<unsigned>(disc.stack_bytes));
+    LogDiscPlace(ios, "what answers requests", disc.ioctl);
+    LogDiscPlace(ios, "what commands the drive", disc.command);
+    const std::string problem = ios_disc_problem(disc);
+    logf("IOS memory: IOS%d disc program %s%s\n", ios, problem.empty() ? "is one RiftWii knows" : "is left alone: ",
+         problem.c_str());
+}
+
 }  // namespace
 
 IosFiles::IosFiles(const char* who) : permissions_(who, false) {
@@ -112,7 +141,9 @@ bool IosFiles::read_boot_content(int ios, NandBytes& out, u32& size, Sha1Digest&
     return read_content(ios, *boot, "its kernel is not in the Wii's list of shared contents", out, size, why);
 }
 
-bool IosFiles::read_module_segments(int ios, std::vector<IosSegment>& out, std::string& why) const {
+bool IosFiles::read_module_segments(int ios, std::vector<IosSegment>& out, IosDiscModule& disc,
+                                    std::string& why) const {
+    disc = IosDiscModule{};
     TmdContents contents;
     if (!read_contents_list(ios, contents, why)) return false;
     for (const TmdContent& content : contents.contents) {
@@ -134,7 +165,16 @@ bool IosFiles::read_module_segments(int ios, std::vector<IosSegment>& out, std::
             why = name + ": " + why;
             return false;
         }
+        if (!is_ios_disc_module(bytes.get(), size)) continue;
+        if (!read_ios_disc_module(bytes.get(), size, disc, why)) {
+            why = name + ": " + why;
+            return false;
+        }
+        logf("IOS memory: IOS%d %s (%s, %u bytes) is the disc drive's program\n", ios, name.c_str(),
+             short_ios_hash(content.sha1).c_str(), static_cast<unsigned>(size));
+        LogDiscModule(ios, disc);
     }
+    if (disc.segments.empty()) logf("IOS memory: IOS%d has no disc drive program that RiftWii can find\n", ios);
     return true;
 }
 

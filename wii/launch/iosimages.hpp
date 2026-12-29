@@ -11,6 +11,7 @@
 
 #include "nandpermissions.hpp"
 #include "nanduse.hpp"
+#include "riftwii/iosdisc.hpp"
 #include "riftwii/iosimage.hpp"
 #include "riftwii/nandchannel.hpp"
 #include "riftwii/sha1.hpp"
@@ -37,8 +38,10 @@ public:
     // The pieces of all the IOS's other files, the modules it loads once it
     // runs (riftwii/iosimage.hpp). One file is in memory (MEM2) at a time.
     // A file that is not a program is logged and left out. False, with the
-    // reason, when one can't be read.
-    bool read_module_segments(int ios, std::vector<IosSegment>& out, std::string& why) const;
+    // reason, when one can't be read. The one with the disc drive's program is
+    // looked at closer (riftwii/iosdisc.hpp) and logged; `disc` keeps no pieces
+    // when none of the files is.
+    bool read_module_segments(int ios, std::vector<IosSegment>& out, IosDiscModule& disc, std::string& why) const;
 
 private:
     bool read_contents_list(int ios, TmdContents& out, std::string& why) const;

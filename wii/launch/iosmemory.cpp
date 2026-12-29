@@ -351,6 +351,7 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     NandBytes target_bytes(nullptr, &std::free);
     u32 target_size = 0;
     std::vector<IosSegment> modules;  // of the target's other files
+    IosDiscModule disc;
     {
         IosFiles files("IOS memory");
         if (!files.is_open()) {
@@ -369,7 +370,7 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
         }
         if (with_piece) {
             LogImageMap(ios, target);
-            if (!files.read_module_segments(ios, modules, why)) {
+            if (!files.read_module_segments(ios, modules, disc, why)) {
                 error = "target IOS" + std::to_string(ios) + ": " + why;
                 return false;
             }
