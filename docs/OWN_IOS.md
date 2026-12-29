@@ -55,7 +55,7 @@ normal reload go on:
 
 ```
 IOS memory: test switch: changed the copy's last word (byte 168916 of 168920)
-IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from the copy, first at byte 168916 of 168920
+IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from the copy, first in the word at byte 168916 of 168920
 ```
 
 Any other result fails the command, so a script stops there: a game that runs
@@ -133,7 +133,8 @@ original Wii's system files and Super Mario Galaxy (RMGP01) as the disc:
 | `iosmemory 33 mismatch`, `disc`, `launch` | The copy was refused at the changed word (byte 161024), the installed IOS33 started, and the game ran on it |
 
 The three game runs lasted three minutes each and read about the same from the
-disc (1615, 1647 and 1662 drive commands). The host tests run the ARM words on
+disc (1615, 1647 and 1662 drive commands). All four runs were repeated for a
+minute or less on the build with the review's fixes. The host tests run the ARM words on
 their own.
 
 ## What was not tested yet

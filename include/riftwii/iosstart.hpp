@@ -42,7 +42,7 @@ constexpr std::uint32_t kChangeAnswer = 0x40;
 // Written by next_ios.
 constexpr std::uint32_t kStartAnswer = 0x60;
 constexpr std::uint32_t kLoadedAt = 0x64;     // where the Wii had loaded the IOS
-constexpr std::uint32_t kDifferentAt = 0x68;  // the first byte that was not the copy's
+constexpr std::uint32_t kDifferentAt = 0x68;  // where the first word starts that was not the copy's
 // Its own scratch: 0x80 to 0xDF (next_ios saves r4-r11 at 0x80 and its
 // CPSR at 0xB0). Then the code.
 constexpr std::uint32_t kChangeWordCode = 0xE0;

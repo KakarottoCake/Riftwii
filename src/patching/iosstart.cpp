@@ -299,7 +299,7 @@ std::string describe_ios_start(std::uint32_t answer, std::uint32_t loaded_at, st
     case IosStartAnswer::BadAddress: return "the kernel gave no usable place for the IOS (" + hex(loaded_at) + ")";
     case IosStartAnswer::Overlaps: return "the Wii loaded the IOS over the copy (" + hex(loaded_at) + ")";
     case IosStartAnswer::Different:
-        return "what the Wii loaded at " + hex(loaded_at) + " differs from the copy, first at byte " +
+        return "what the Wii loaded at " + hex(loaded_at) + " differs from the copy, first in the word at byte " +
                std::to_string(different_at) + " of " + std::to_string(image_bytes);
     case IosStartAnswer::Matched:
         return "all " + std::to_string(image_bytes) + " bytes the Wii had loaded at " + hex(loaded_at) +

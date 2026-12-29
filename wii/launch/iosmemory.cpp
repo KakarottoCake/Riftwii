@@ -321,12 +321,14 @@ bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error) {
         // kernel of its own, so nothing of ours is in it.
         const bool old_kernel = last_reload_detail().empty() && IOS_GetVersion() == running_ios;
         if (old_kernel) {
-            undo_ios_start_block(block.get());
-            DCFlushRange(block.get(), block_bytes);
             Mem2Open undo_protection;
             u32 undo_answer = 0;
             std::string undo_why;
             bool undone = undo_protection.Open();
+            // Written even when the protection stayed on: it also calls the
+            // block off.
+            undo_ios_start_block(block.get());
+            DCFlushRange(block.get(), block_bytes);
             if (!undone) {
                 undo_why = "MEM2's protection did not turn off";
             } else if (!TriggerChangeWord(block.get(), arm_address, undo_answer, undo_why)) {

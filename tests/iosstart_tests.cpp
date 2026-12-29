@@ -501,7 +501,7 @@ void test_words() {
     EXPECT_EQ(describe_ios_change(1), "done");
     EXPECT_TRUE(describe_ios_change(99).find("0x00000063") != std::string::npos);
     EXPECT_TRUE(describe_ios_start(2, kLoaded, 0, 400).find("400 bytes the Wii had loaded at 0x10100000") != std::string::npos);
-    EXPECT_TRUE(describe_ios_start(7, kLoaded, 12, 400).find("byte 12 of 400") != std::string::npos);
+    EXPECT_TRUE(describe_ios_start(7, kLoaded, 12, 400).find("word at byte 12 of 400") != std::string::npos);
     EXPECT_TRUE(describe_ios_start(8, kLoaded, 0, 400).find("did not finish") != std::string::npos);
     EXPECT_TRUE(describe_ios_start(99, 0, 0, 0).find("0x00000063") != std::string::npos);
 }
