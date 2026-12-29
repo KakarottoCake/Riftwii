@@ -217,7 +217,7 @@ So the stub's cache handling was enough in these runs, and the result words
 came through the time where a Wii's MEM2 reads as zeroes.
 
 With RiftWii's piece in the copy, in the Dolphin build that runs the real IOS
-(29 December 2026, one run of each, Super Mario Galaxy as the disc):
+(29 December 2026, Super Mario Galaxy as the disc):
 
 | Commands | What happened |
 | --- | --- |
@@ -228,7 +228,9 @@ With RiftWii's piece in the copy, in the Dolphin build that runs the real IOS
 | `iosmemory 33 piece mismatch`, `disc`, `launch` | The changed copy was refused, the installed IOS33 started without the piece, and the launch went on |
 
 The three launches lasted a minute each and read about the same from the disc
-(1161, 1157 and 1131 drive commands). The game's screen was not checked.
+(1161, 1157 and 1131 drive commands). The game's screen was not checked. All
+five were repeated on the build with the review's fixes, with the same results
+(1163, 1169 and 1159).
 
 ## What was not tested yet
 
