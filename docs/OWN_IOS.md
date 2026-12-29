@@ -373,7 +373,8 @@ drive commands). The game's screen was not checked.
 With `ioscard`, in the same Dolphin build (29 December 2026, one run): the piece
 and RiftWii read the same from both parts of a file of 197 sectors, 394 sectors in
 8 reads. RiftWii had the card back afterwards, and the disc game opened its
-partition with the detours in.
+partition with the detours in. In a second run the card went to the piece and came
+back three times in one start.
 
 A game from the card, in the same Dolphin build, with no disc in the drive
 (29 December 2026, one run, 110 seconds):
