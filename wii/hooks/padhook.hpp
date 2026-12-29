@@ -7,9 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "riftwii/codeledger.hpp"
 #include "riftwii/classicroute.hpp"
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
+#include "riftwii/hbmsearch.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/padfeatures.hpp"
 #include "riftwii/padlayout.hpp"
@@ -302,6 +303,7 @@ struct PadHook {
     std::uint32_t kpad_unified = 0;       // KPADGetUnifiedWpadStatus (optional: Mario Kart Wii reads a Classic there)
     KpadDpd kpad_dpd;                     // KPAD's camera switch (optional: the Wii Remote + Nunchuk form's pointer shows while it's on)
     std::uint32_t kpad_unified_bytes = 0; // its statuses' size
+    KpadRepeat kpad_repeat;               // KPADSetBtnRepeat (optional: a game without it never has held buttons repeated)
     std::uint32_t kpad_connect = 0;       // the game's connect callbacks in KPAD's block (optional, GoldenEye 007): channel 0's
     std::uint32_t kpad_connect_stride = 0;  // and the block's size per channel
 };

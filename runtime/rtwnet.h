@@ -119,8 +119,12 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
  * was lost and the rest counted a third (a tester's throws came out weak).
  * So a game that asks for more than one reading gets WNET_KPAD_READINGS an
  * update: the newest and, while the Remote or its Nunchuk moves, the ones
- * before it. */
+ * before it. Every third update brings one more, as 200 readings a second at
+ * 60 updates do: Wii Sports Resort's 3-on-3 basketball takes four steps an
+ * update, a reading each, and starts a shot only when the last step had one
+ * with B held. With three every time nobody could shoot. */
 #define WNET_KPAD_READINGS 3u
+#define WNET_KPAD_MOST (WNET_KPAD_READINGS + 1u)
 #define WNET_READING_ACC 6u /* a reading's acceleration: x, y, z of the Remote, then of the Nunchuk */
 #define WNET_KPAD_ASKED 4u /* asked of the library: as many as an update can bring */
 #define WNET_STILL 2       /* in 1/32 g: no reading of the update is further from the newest */
@@ -183,7 +187,7 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414936u
+#define WNET_STATS_MAGIC 0x57414937u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
@@ -257,10 +261,11 @@ struct wnet_stats {
     uint32_t reason_frame; /* the check that differed, for WNET_END_OUT_OF_STEP */
     uint32_t stage;        /* WNET_STAGE_* */
     /* Updates that waited for the game's background threads
-     * (wnet_settle_threads): how many, the time in all, the longest, and the
-     * TV refreshes given up for them. */
+     * (wnet_settle_threads): how many, the time in all (in units of 64 ticks:
+     * 39 minutes passed in one session), the longest, and the TV refreshes
+     * given up for them. */
     uint32_t settled;
-    uint32_t settle_ticks;
+    uint32_t settle_time;
     uint32_t settle_longest;
     uint32_t settle_refreshes;
     uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
@@ -284,6 +289,13 @@ struct wnet_stats {
      * (wnet_open_packet). In an older build's record a long text above can
      * reach in here. */
     uint32_t moves;
+    /* Threads still busy after five seconds, which are no longer waited for:
+     * how often, and where the last one was (its priority, its own place and
+     * its caller's). */
+    uint32_t gave_up;
+    uint32_t gave_up_priority;
+    uint32_t gave_up_pc;
+    uint32_t gave_up_lr;
     struct wnet_history history;
 };
 
@@ -411,11 +423,14 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
  * gave (newest first), into an input wnet_kpad_to_input filled. */
 void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes, int32_t kpad_result,
                              struct wnet_seat_input* out);
-/* Up to WNET_KPAD_READINGS statuses for a game that asked for `count`, the
- * newest first as KPADRead gives them. Each carries the buttons as they
+/* The statuses of update `frame` for a game that asked for up to `count`:
+ * WNET_KPAD_READINGS, in every third update WNET_KPAD_MOST, the newest first
+ * as KPADRead gives them. No more than three are shared, so the fourth has the
+ * motion of the update before; with no such update (a controller that was just
+ * connected or changed) there are three. Each carries the buttons as they
  * changed in this update, as the SDK does it. */
 int32_t wnet_input_to_kpads(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev, uint8_t* statuses,
-                            uint32_t kpad_status_bytes, uint32_t count, int32_t* out_err);
+                            uint32_t kpad_status_bytes, uint32_t count, uint32_t frame, int32_t* out_err);
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
                            uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err);
 

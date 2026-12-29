@@ -3333,17 +3333,23 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "RiftPlay: both hands count in Wii Sports boxing"
-msgstr "RiftPlay: as duas mãos valem no boxe do Wii Sports"
+msgid "RiftPlay: you can shoot in Resort's 3-on-3 basketball"
+msgstr "RiftPlay: dá para arremessar no basquete 3 contra 3"
 
-msgid "RiftPlay: two players can start Wii Sports baseball"
-msgstr "RiftPlay: o beisebol do Wii Sports já começa a dois"
+msgid "RiftPlay: Mario Super Sluggers stays in step better"
+msgstr "RiftPlay: Mario Super Sluggers sai menos de sincronia"
 
-msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
-msgstr "RiftPlay: menos quedas no Wii Party depois de um minijogo"
+msgid "RiftPlay: shorter pauses in some games"
+msgstr "RiftPlay: pausas mais curtas em alguns jogos"
 
-msgid "RiftPlay: a report shows where London 2012 froze"
-msgstr "RiftPlay: um relatório mostra onde Londres 2012 travou"
+msgid "Wii U: 4:3 games are no longer stretched"
+msgstr "Wii U: jogos em 4:3 não ficam mais esticados"
+
+msgid "Super Paper Mario's menus work with other controllers"
+msgstr "Os menus de Super Paper Mario aceitam outros controles"
+
+msgid "HOME on a Classic Controller is no longer missed"
+msgstr "O HOME do Classic Controller não falha mais"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"
@@ -6461,6 +6467,15 @@ msgstr "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início 
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Sua música está na unidade USB, que não é verificada: deixe Configurações > Unidades > Jogos em uma unidade USB em Procurar."
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "Em 4:3, o jogo aparece com barras nas laterais em vez de esticado."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3 tem barras nas laterais. Escolha O do jogo se o jogo tiver um modo widescreen."
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Usa o ajuste de tela do Wii U. Escolha se o jogo tiver um modo widescreen."
 
 msgid "RiftPlay"
 msgstr "RiftPlay"

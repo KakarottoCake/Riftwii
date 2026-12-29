@@ -29,10 +29,13 @@
 #include "di.hpp"
 #include "disclight.hpp"
 #include "gcadapter.hpp"
+#include "keepaccess.h"
+#include "log.hpp"
 #include "memlimits.hpp"
 #include "nandpermissions.hpp"
 #include "menumusic.hpp"
 #include "netsock.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "nanduse.hpp"
 #include "padhook.hpp"
@@ -295,6 +298,14 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // must leave the menu's USB as it was.
     USB_Deinitialize();
 
+    // The hardware access, kept over the reload for the Wii U's picture. The
+    // change this makes to the running IOS is put back here too when that
+    // IOS refuses the reload: a title it starts next is not to have it.
+    const bool picture = TvShapeWantsAccess();
+    keepaccess_change es_change{};
+    const bool es_asked = picture && keep_hardware_access("Wii U picture", &es_change);
+    if (!es_asked) TvShapeSwitchNow();  // the last chance for a game's shape
+
     // Every MEM2 line the data cache holds changed goes to memory first. A
     // changed line the cache writes back on its own inside the window
     // (when the reload's own code, touching MEM1, takes its place) is lost
@@ -308,6 +319,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const u64 flush_started = gettime();
     mem::FlushMem2Cache();
     const int flush_ms = ms_since(flush_started);
+    const u32 running_version = read32(kIosVersionAddress);
     write32(kIosVersionAddress, 0);
     arm_mem2_check();
     const u64 launched = gettime();
@@ -318,7 +330,19 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const u64 returned = gettime();
     const int returned_ms = static_cast<int>(ticks_to_millisecs(returned - launched));
     if (res < 0) {
+        // Refused: the IOS from before runs on, and is asked for by number
+        // (IOS_GetVersion).
+        write32(kIosVersionAddress, running_version);
         restore_priority();
+        if (es_asked) {
+            const bool undone = keepaccess_undo(&es_change) != 0;
+            logf("Wii U picture: the reload was refused; IOS%d's ES %s\n", IOS_GetVersion(),
+                 !undone                ? "could not be put back as it was"
+                 : es_change.count == 0 ? "was changed before it already, and stays so"
+                                        : "is as it was before it");
+            // Then at least a game RiftWii starts itself goes without it.
+            if (!undone) TvShapeAccessKept();
+        }
         error = "ES launch failed: " + std::to_string(res);
         restore_subsystems();
         return ReloadResult::Failed;
@@ -412,7 +436,12 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
                       std::to_string(returned_ms) + " ms; MEM2's cache written back in " + std::to_string(flush_ms) +
                       " ms before it); " + mem2_note + "; " +
                       (ipc_ms >= 0 ? "IPC ready after " + std::to_string(ipc_ms) + " ms"
-                                   : std::string("IPC ack bit not seen in 400 ms, continued as libogc does"));
+                                   : std::string("IPC ack bit not seen in 400 ms, continued as libogc does")) +
+                      (!picture ? ""
+                       : read32(0x0D800064) != 0xFFFFFFFF ? "; hardware access for the Wii U's picture: lost"
+                       : es_asked ? "; hardware access for the Wii U's picture: kept"
+                                  : "; hardware access for the Wii U's picture: kept, though not asked for");
+    if (es_asked) TvShapeAccessKept();
     IRQ_Request(IRQ_PI_ACR, handler, nullptr);
     __UnmaskIrq(IM_PI_ACR);
     __IPC_Reinitialize();
@@ -421,6 +450,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     __IOS_InitializeSubsystems();
     UsbInputIosReloaded();  // whatever IOS came up, the old one's reads are gone
     restore_priority();
+    TvShapeIosReloaded();
     if (now != version) {
         error = "asked for IOS" + std::to_string(version) + " but IOS" + std::to_string(now) + " came up";
         return ReloadResult::Failed;

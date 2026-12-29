@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gamefault.hpp"
+#include "riftwii/symsearch.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/timetext.hpp"
 
@@ -83,6 +84,9 @@ bool describe_game_fault(const std::uint8_t* bytes, std::size_t size, std::strin
         text += "\nGraphics chip: " + hex(own_word(RTFAULT_FREEZE_CHIP)) + "\nGame thread (state, suspended, queue, mutex):";
         for (unsigned i = 0; i < RTFAULT_FREEZE_THREAD_WORDS; ++i) text += " " + hex(own_word(RTFAULT_FREEZE_THREAD + i));
         text += "\n";
+    } else if (exception == RTFAULT_PROGRAM && word(offsetof(rtfault_record, code_count)) == RTFAULT_CODE_WORDS &&
+               word(offsetof(rtfault_record, code) + 4 * 4) == kPanicTrap) {
+        text += "What: a check of the game's own failed and it stopped itself (OSPanic) at " + hex(srr0) + "\n";
     } else {
         text += std::string("What: ") + exception_name(exception) + " (exception " + std::to_string(exception) +
                 ") at " + hex(srr0);

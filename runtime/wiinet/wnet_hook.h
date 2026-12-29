@@ -91,8 +91,8 @@ struct rt_wnet_context {
     uint32_t clock_seed_hi;     /* agreed 64-bit OSGetTime seed high word */
     uint32_t clock_seed_lo;     /* agreed 64-bit OSGetTime seed low word */
     uint32_t rng_addrs[4];      /* optional watched game RNG words for 60-frame checkpoints */
-    uint32_t fault_type;        /* 0 none, 1 RNG bias */
-    uint32_t fault_frame;       /* frame to trigger test fault */
+    uint32_t draw_queue;        /* OSThreadQueue GXDrawDone sleeps on, 0 if unknown */
+    uint32_t fault_frame;       /* a test: the checkpoints are wrong from this frame on, 0xFFFFFFFF never */
     uint32_t complete_net;      /* wnet_complete_net code address */
     uint32_t complete_di;       /* wnet_complete_di code address */
     uint32_t kpad_connect;
@@ -162,6 +162,26 @@ static inline int wnet_long_load(uint32_t* loading, uint32_t reads_out) {
     const int is = count != 0u && (was || count >= WNET_LOAD_STARTS);
     *loading = count | (is ? 0x100u : 0u);
     return is && reads_out != 0u;
+}
+
+/* With no update for `quiet` retraces, four or more: whether the game thread
+ * sleeps until a read comes back. It also sleeps for the graphics chip
+ * (GXDrawDone) and for the next picture (VIWaitForRetrace), at the end of any
+ * long frame. A read that happened to end right then went back to the game,
+ * on the other console only at the agreed update, so a load could end on
+ * different updates (seen in Mario Super Sluggers, at both waits). The
+ * graphics chip never waits for a read. A game may wait for a read by looking
+ * once a picture: that shows once the first such wait seen since the last
+ * update (`picture_wait`) is four retraces ago. It is seen when a read ends
+ * and when the clock is read, as a read that ends in the first four retraces
+ * always had to wait for. */
+#define WNET_QUIET_RETRACES 4u
+static inline int wnet_sleeps_for_read(const struct rt_wnet_context* c, uint32_t queue, uint32_t now, uint32_t quiet,
+                                       uint32_t* picture_wait) {
+    if (queue == c->draw_queue) return 0;
+    if (queue != c->retrace_queue) return 1;
+    if (now - *picture_wait >= quiet) *picture_wait = now; /* that one was before the last update */
+    return now - *picture_wait >= WNET_QUIET_RETRACES;
 }
 
 /* In the retrace interrupt: whether the game has done what it can for now. No
@@ -432,7 +452,7 @@ struct rt_wnet_state {
     struct wnet_ckpt last_local_ckpt;
     uint32_t has_last_local_ckpt;
 
-    uint32_t fault_injected;
+    uint32_t picture_wait; /* wnet_sleeps_for_read */
     uint8_t announced[WNET_MAX_SEATS];
     struct wnet_watch_peer watchers[WNET_MAX_WATCHERS];
     uint32_t watch_last_ack_tb;

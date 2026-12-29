@@ -1,0 +1,25 @@
+name: An idea for RiftWii
+description: Something you would like RiftWii to do, or to do differently
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: One idea at a time, please.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help with?
+      description: What you do now, and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Pictures, or another app that already does it.
+    validations:
+      required: false

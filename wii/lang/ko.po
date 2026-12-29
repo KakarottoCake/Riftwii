@@ -3333,17 +3333,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "RiftPlay: both hands count in Wii Sports boxing"
-msgstr "RiftPlay: Wii Sports 복싱에서 양손을 모두 씁니다"
+msgid "RiftPlay: you can shoot in Resort's 3-on-3 basketball"
+msgstr "RiftPlay: Wii Sports Resort 3대3 농구에서 슛이 됩니다"
 
-msgid "RiftPlay: two players can start Wii Sports baseball"
-msgstr "RiftPlay: Wii Sports 야구를 둘이서 시작할 수 있습니다"
+msgid "RiftPlay: Mario Super Sluggers stays in step better"
+msgstr "RiftPlay: Mario Super Sluggers가 덜 어긋납니다"
 
-msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
-msgstr "RiftPlay: Wii Party 미니게임 뒤에 덜 끊깁니다"
+msgid "RiftPlay: shorter pauses in some games"
+msgstr "RiftPlay: 일부 게임에서 멈추는 시간이 짧아졌습니다"
 
-msgid "RiftPlay: a report shows where London 2012 froze"
-msgstr "RiftPlay: London 2012가 멈춘 곳을 보고서에 남깁니다"
+msgid "Wii U: 4:3 games are no longer stretched"
+msgstr "Wii U: 4:3 게임이 더 이상 늘어나 보이지 않습니다"
+
+msgid "Super Paper Mario's menus work with other controllers"
+msgstr "Super Paper Mario 메뉴를 다른 컨트롤러로 조작 가능"
+
+msgid "HOME on a Classic Controller is no longer missed"
+msgstr "클래식 컨트롤러의 HOME이 빠짐없이 눌립니다"
 
 msgid "Channel background"
 msgstr "채널 배경"
@@ -6461,6 +6467,15 @@ msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "음악이 USB 드라이브에 있지만 USB 드라이브를 찾지 않고 있어요. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하세요."
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 줘요."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요."
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Wii U의 화면 설정을 그대로 써요. 게임에 와이드 화면 모드가 있으면 고르세요."
 
 msgid "RiftPlay"
 msgstr "RiftPlay"

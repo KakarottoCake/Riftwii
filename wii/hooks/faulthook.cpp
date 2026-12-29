@@ -138,6 +138,13 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
     //    Project M's codes read fixed addresses in Brawl's MEM2 heaps.
     // Its branch must reach the blob, so the freeze watch is for MEM1 only.
     out.watches_freezes = watch_freezes && out.function != 0 && placement.mem1_veneer == 0;
+    if (out.watches_freezes) {
+        std::string panic_why;
+        if (find_panic_halt(text, out.panic_halt, panic_why))
+            out.panic_call = *reinterpret_cast<const std::uint32_t*>(out.panic_halt);
+        else
+            logf("Game crashes: a failed check of the game's own is not saved: %s\n", panic_why.c_str());
+    }
     const std::uint32_t blob_bytes = out.watches_freezes ? riftwii_fault_bin_size : h.size;
     out.code_bytes = align_up(blob_bytes);
     out.state_bytes = align_up(sizeof(rt_fault_state));
@@ -212,6 +219,21 @@ bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
     }
     logf("Game crashes: hooked%s%s\n", hook.function ? "; a crash is saved for the next start" : "",
          hook.ioctl ? "; the BCA read is answered as a retail disc's" : "");
+    // The halt after a failed check becomes an exception, which the hook
+    // above saves. The game stops there either way. Left alone when a pack
+    // has changed the call; a cheat that does so later keeps its own word
+    // there (the ledger).
+    if (hook.function != 0 && hook.panic_halt != 0) {
+        const bool unchanged = *reinterpret_cast<const std::uint32_t*>(hook.panic_halt) == hook.panic_call;
+        if (unchanged && ledger.add_hook(CodeOwner::Crashes, hook.panic_halt, hook.panic_call, kPanicTrap) >= 0) {
+            store_words(hook.panic_halt, &kPanicTrap, 1);
+            sync_hook_code(hook.panic_halt & ~31u, 32);
+            logf("Game crashes: a failed check of the game's own is saved too (0x%08x)\n", hook.panic_halt);
+        } else {
+            logf("Game crashes: a failed check of the game's own is not saved: %s\n",
+                 unchanged ? "no room to record the change" : "something else changed the game's halt");
+        }
+    }
     return true;
 }
 
