@@ -44,12 +44,14 @@ LABELS = {
 }
 TYPE_LABELS = ("bug", "enhancement", "question")
 NEEDS_REPORT = "needs report"
+# Who a workflow's token acts as.
+BOT = "github-actions[bot]"
 
 # People with write access write plans and to-do lists here. They get labels,
 # but are never asked for a report.
 MAINTAINER_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
-REPORT_REQUEST = """\
+REPORT_REQUEST_START = """\
 Thanks for reporting this! To find out what went wrong, we need a **problem report** from RiftWii:
 
 1. Make the problem happen again, then go back to RiftWii (turn the Wii off and on if it froze).
@@ -57,14 +59,17 @@ Thanks for reporting this! To find out what went wrong, we need a **problem repo
 3. RiftWii shows a link and a QR code. Post that link here. If sending fails, attach the file `sd:/riftwii/report.txt` from your SD card instead.
 
 Did you lose a save or other files? Then don't make it happen again: skip step 1 and send the report right away.
-
+"""
+# The bug form has asked for these already.
+REPORT_REQUEST_DETAILS = """
 If you can't send one, for example because RiftWii doesn't start, tell us instead:
 
 - the RiftWii version
 - whether you play on a Wii or a Wii U
 - the game, and whether it's on a disc, the SD card or a USB drive
 - any mods you had on
-
+"""
+REPORT_REQUEST_END = """
 *This is an automatic message. If a report doesn't fit your problem, just say so here.*
 """
 
@@ -162,7 +167,7 @@ DOCUMENTATION_FILE = pattern(r"\.md$", r"^docs/", r"^release/")
 TEST_OR_TOOL_FILE = pattern(
     r"^tests/", r"^\.github/(?!workflows/release\.yml$)", r"^\.(gitignore|coderabbit\.yaml)$",
     r"^tools/(dolphin|rvz)/", r"^tools/\w+_(test|emutest|scan|trace|bench|corpus)\.\w+$",
-    r"^tools/(attribution_audit|bannerdump|ci_rules|finderscan|gcnet_peer|ipcscan|issue_triage"
+    r"^tools/(attribution_audit|bannerdump|ci_jobs|ci_rules|finderscan|gcnet_peer|ipcscan|issue_triage"
     r"|menusound_list|menusound_render|programfile|rvzstub|streamsource|wiinet_sim)\.\w+$",
     # The lists the store and the Mods page download, made apart from RiftWii.
     r"^tools/(app_list|mod_list|save_list|test_save_list)\w*\.\w+$",
@@ -185,18 +190,40 @@ HAS_REPORT = pattern(
 )
 
 
-def form_answer(body, question):
-    """What was chosen for one question of an issue form, or an empty text."""
+def form_answer(body, question, last=False):
+    """What was chosen for one question of an issue form, or an empty text.
+
+    A player can paste text that looks like a question into a form's big text
+    box. The controller form has that box at its end, so the first match is the
+    real one; the bug form starts with it, so there the last one is."""
+    answers = []
     for section in ("\n" + body).split("\n### ")[1:]:
         heading, _, answer = section.partition("\n")
         if heading.strip() == question:
-            return answer.strip()
-    return ""
+            answers.append(answer.strip())
+    if not answers:
+        return ""
+    return answers[-1] if last else answers[0]
 
 
 def is_controller_form(body):
     """The "Controller override" form (.github/ISSUE_TEMPLATE) was filled in."""
-    return bool(form_answer(body, "Controllers act as") and form_answer(body, "How it went"))
+    return bool(not is_bug_form(body)
+                and form_answer(body, "Controllers act as") and form_answer(body, "How it went"))
+
+
+def is_bug_form(body):
+    """The bug form (.github/ISSUE_TEMPLATE/bug-report.yml) was filled in.
+
+    Its first question tells: one form can be pasted into another's text box,
+    but nothing can stand before the first question."""
+    return body.lstrip().startswith("### What happens\n") and "\n### Kind of game\n" in body
+
+
+def report_request(body):
+    """The comment that asks for a problem report."""
+    details = "" if is_bug_form(body.replace("\r\n", "\n")) else REPORT_REQUEST_DETAILS
+    return REPORT_REQUEST_START + details + REPORT_REQUEST_END
 
 
 def issue_type(title, body):
@@ -227,7 +254,8 @@ def issue_type(title, body):
 
 def area_labels(title, body):
     labels = []
-    if GAMECUBE.search(title) or GAMECUBE_ID.search(title):
+    if (GAMECUBE.search(title) or GAMECUBE_ID.search(title)
+            or (is_bug_form(body) and form_answer(body, "Kind of game", last=True).startswith("GameCube"))):
         labels.append("gamecube")
     if CONTROLLERS.search(title) or is_controller_form(body):
         labels.append("controllers")
@@ -235,7 +263,7 @@ def area_labels(title, body):
         labels.append("mods")
     if NETPLAY.search(title):
         labels.append("netplay")
-    if WII_U.search(title) or form_answer(body, "Played on").startswith("Wii U"):
+    if WII_U.search(title) or form_answer(body, "Played on", last=is_bug_form(body)).startswith("Wii U"):
         labels.append("wii u")
     return labels
 
@@ -334,6 +362,23 @@ class GitHub:
         # to the runtime "documentation", so only the title counts then.
         return []
 
+    def open_pull_requests(self, owner, branch):
+        """The numbers of the open pull requests from someone's branch."""
+        head = urllib.parse.quote(f"{owner}:{branch}", safe="")
+        return [pull["number"] for pull in self.request("GET", f"/pulls?state=open&per_page=100&head={head}")]
+
+    def labels_were_settled(self, number):
+        """This script labelled it before, or someone took a label off."""
+        for page in range(1, 31):
+            events = self.request("GET", f"/issues/{number}/events?per_page=100&page={page}")
+            for event in events:
+                actor = (event.get("actor") or {}).get("login")
+                if event["event"] == "unlabeled" or (event["event"] == "labeled" and actor == BOT):
+                    return True
+            if len(events) < 100:
+                return False
+        return True  # too long a history to be new
+
     def has_label(self, name):
         try:
             self.request("GET", f"/labels/{urllib.parse.quote(name)}")
@@ -381,8 +426,18 @@ def label_pull_request(number, github):
 
 def handle_event(event_name, event, github):
     """One GitHub event. Returns a line that says what was done."""
-    if event_name == "pull_request_target":
-        return label_pull_request(event["number"], github)
+    if event_name == "workflow_run":
+        # CI started for a pull request. For one from a fork the event doesn't
+        # say which, so it is looked up by its branch. CI also runs for every
+        # push: only the first labels count, so that one a person took off
+        # doesn't come back.
+        run = event["workflow_run"]
+        if run["event"] != "pull_request" or not run.get("head_repository"):
+            return "no pull request"
+        numbers = github.open_pull_requests(run["head_repository"]["owner"]["login"], run["head_branch"])
+        return "\n".join(f"#{number}: labelled before" if github.labels_were_settled(number)
+                         else label_pull_request(number, github)
+                         for number in numbers) or "no open pull request"
 
     issue = event["issue"]
     number = issue["number"]
@@ -390,7 +445,8 @@ def handle_event(event_name, event, github):
     if event_name == "issues" and event["action"] == "opened":
         # The issue as it is now: the player may have added the report, or a
         # maintainer a label, since GitHub sent the event.
-        labels, ask = triage(github.issue(number))
+        current = github.issue(number)
+        labels, ask = triage(current)
         # The labels first, so that an answer to the comment finds "needs
         # report" there to take off. If GitHub fails at either step, the run
         # fails as it stands, and running it again does what is missing: a
@@ -398,7 +454,7 @@ def handle_event(event_name, event, github):
         if labels:
             github.add_labels(number, labels)
         if ask:
-            github.comment(number, REPORT_REQUEST)
+            github.comment(number, report_request(current.get("body") or ""))
         return f"#{number}: added {labels or 'no labels'}" + (", asked for a problem report" if ask else "")
 
     # The player answered, by a comment or by editing the issue. Whatever

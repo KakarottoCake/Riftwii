@@ -119,8 +119,9 @@ void shutdown_pads() {
 // read the Wii Menu's sounds, the cIOS slots or the channels' names (a
 // tester's Wii, 2611-54). Called while the SD card is still mounted, so
 // its line reaches channel.log; the patch stays in place until the reload.
-void keep_access_for_reload(int next_ios) {
-    const int patched = keepaccess_for_next_ios();
+// `change` gets what it changed, to put back if that reload fails.
+void keep_access_for_reload(int next_ios, keepaccess_change& change) {
+    const int patched = keepaccess_for_next_ios(&change);
     if (patched == KEEPACCESS_NO_ACCESS)
         installer::Log("No hardware access to keep; IOS%d is started without it.\n", next_ios);
     else if (patched == KEEPACCESS_PROTECTION_ON)
@@ -136,7 +137,8 @@ void keep_access_for_reload(int next_ios) {
 
 bool reload_cios(int slot, const riftwii::D2xInfo& info) {
     installer::Log("trying IOS%d\n", slot);
-    keep_access_for_reload(slot);
+    keepaccess_change es_change{};
+    keep_access_for_reload(slot, es_change);
     if (info.d2x) std::printf("  trying IOS%d (%s, base %d)\n", slot, riftwii::d2x_name(info).c_str(), info.base);
     else std::printf("  trying IOS%d (not identified)\n", slot);
     VIDEO_WaitVSync();
@@ -149,7 +151,7 @@ bool reload_cios(int slot, const riftwii::D2xInfo& info) {
     // mount start the SD interface under the new IOS.
     mount_sd();
     if (result < 0 || IOS_GetVersion() != slot) {
-        keepaccess_undo();
+        keepaccess_undo(&es_change);
         installer::Log("Reloading IOS%d failed (%d); IOS%d revision %d is running.\n", slot, result,
                        IOS_GetVersion(), IOS_GetRevision());
         std::printf("  Reloading IOS%d failed (%d).\n", slot, result);
@@ -321,7 +323,8 @@ void leave() {
         }
     }
     const bool back = g_ios_state_safe && riftwii_on_card();
-    if (back) keep_access_for_reload(58);
+    keepaccess_change es_change{};
+    if (back) keep_access_for_reload(58, es_change);
     shutdown_pads();
     if (g_sd) {
         fatUnmount("sd:");
@@ -332,7 +335,7 @@ void leave() {
         // IOS 58 first, as the Homebrew Channel starts RiftWii, and only
         // then RiftWii read: a reload overwrites the bottom of MEM2, where
         // it is read to (RiftWii came back with its code damaged).
-        if (IOS_ReloadIOS(58) < 0) keepaccess_undo();
+        if (IOS_ReloadIOS(58) < 0) keepaccess_undo(&es_change);
         if (fatMountSimple("sd", &__io_wiisd)) {
             u32 size = 0;
             u8* dol = dolboot_read(kRiftWii, &size, [](u32 n) -> void* {

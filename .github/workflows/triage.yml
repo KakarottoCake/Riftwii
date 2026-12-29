@@ -9,10 +9,12 @@
 # through GitHub's event file: never put ${{ github.event.issue.title }} or
 # .body into a `run:` line, where a title could run as a command.
 #
-# pull_request_target, because a pull request from a fork gets no token that
-# may add labels otherwise. It runs with that right, so it must never check out
-# or run the pull request's own code: the script comes from main, and it asks
-# GitHub for the names of the changed files.
+# A pull request is labelled when its CI run starts (workflow_run), because one
+# from a fork gets no token that may add labels itself, and GitHub blocks
+# pull_request_target in public repositories by default. This run has that
+# right, so it must never check out or run the pull request's own code, nor use anything its
+# CI run made: the script comes from main, and it asks GitHub for the names of
+# the changed files.
 name: Issue triage
 
 on:
@@ -20,8 +22,10 @@ on:
     types: [opened, edited]
   issue_comment:
     types: [created]
-  pull_request_target:
-    types: [opened]
+  workflow_run:
+    workflows: [CI]
+    # The end of the run too: a newcomer's CI waits for a maintainer first.
+    types: [requested, completed]
   workflow_dispatch:
     inputs:
       issue:
@@ -50,6 +54,7 @@ jobs:
       github.repository == 'KakarottoCake/Riftwii' &&
       !github.event.issue.pull_request &&
       (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.event == 'pull_request' ||
        github.event.action == 'opened' ||
        (contains(github.event.issue.labels.*.name, 'needs report') &&
         github.event.sender.login == github.event.issue.user.login))

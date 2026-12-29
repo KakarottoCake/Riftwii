@@ -13960,6 +13960,38 @@ for _msgid, _vals in _USB_GAMES_ROW.items():
     KO[_msgid] = _vals[4]
     FR[_msgid] = _vals[5]
 
+# The picture's shape on a Wii U (wii/core/tvshape.hpp). Order as above.
+_TV_SHAPE = {
+    "4:3 shows the game with bars at the sides instead of stretched.": (
+        "En 4:3, el juego se ve con barras a los lados en lugar de estirado.",
+        "4:3では、横に伸びず、左右に黒い帯がついて表示されます。",
+        "Em 4:3, o jogo aparece com barras nas laterais em vez de esticado.",
+        "In 4:3 il gioco si vede con bande ai lati invece che allungato.",
+        "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 줘요.",
+        "En 4:3, le jeu s'affiche avec des bandes sur les côtés au lieu d'être étiré.",
+    ),
+    "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.": (
+        "4:3 tiene barras a los lados. Elige El del juego si el juego tiene modo panorámico.",
+        "4:3は左右に黒い帯がつきます。ゲームにワイド画面モードがあるときは「ゲームのまま」を選んでください。",
+        "4:3 tem barras nas laterais. Escolha O do jogo se o jogo tiver um modo widescreen.",
+        "4:3 ha bande ai lati. Scegli Del gioco se il gioco ha una modalità widescreen.",
+        "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요.",
+        "4:3 a des bandes sur les côtés. Choisissez Celui du jeu si le jeu a un mode écran large.",
+    ),
+    "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.": (
+        "Usa el ajuste de pantalla de la Wii U. Elígelo si el juego tiene modo panorámico.",
+        "Wii Uの画面設定をそのまま使います。ゲームにワイド画面モードがあるときに選んでください。",
+        "Usa o ajuste de tela do Wii U. Escolha se o jogo tiver um modo widescreen.",
+        "Usa l'impostazione schermo del Wii U. Sceglilo se il gioco ha una modalità widescreen.",
+        "Wii U의 화면 설정을 그대로 써요. 게임에 와이드 화면 모드가 있으면 고르세요.",
+        "Utilise le réglage d'écran de la Wii U. À choisir si le jeu a un mode écran large.",
+    ),
+}
+for _msgid, _vals in _TV_SHAPE.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
 
 # Netplay rooms.
 T.update({
@@ -18927,6 +18959,14 @@ T['{1} cheats'] = ('{1} trucos', '{1}件のチート', '{1} trapaças', '{1} tru
 MORE["ko"].update({'Search cheats': '치트 검색', '1 cheat': '치트 1개', '{1} cheats': '치트 {1}개'})
 MORE["fr"].update({'Search cheats': 'Chercher un code', '1 cheat': '1 code', '{1} cheats': '{1} codes'})
 MORE["ru"].update({'Search cheats': 'Поиск чит-кодов', '1 cheat': '1 чит-код', '{1} cheats': 'Чит-кодов: {1}'})
+MORE["ru"].update({
+    "4:3 shows the game with bars at the sides instead of stretched.":
+        "В режиме 4:3 игра показана с полосами по бокам, а не растянутой.",
+    "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.":
+        "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим.",
+    "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.":
+        "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
+})
 
 if __name__ == "__main__":
     main()

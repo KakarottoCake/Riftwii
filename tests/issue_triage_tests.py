@@ -43,6 +43,44 @@ _No response_
 """
 
 
+# As GitHub writes the answers to .github/ISSUE_TEMPLATE/bug-report.yml.
+BUG_FORM = """### What happens
+
+The game freezes on the logo.
+
+### Game
+
+Super Mario Sunshine
+
+### Kind of game
+
+GameCube game
+
+### Where the game is
+
+USB drive
+
+### Played on
+
+Wii
+
+### RiftWii version
+
+2612-1570
+
+### Problem report link
+
+_No response_
+
+### Mods and cheats that were on
+
+_No response_
+
+### Controller
+
+_No response_"""
+
+
 def make_issue(title, body="", association="NONE", labels=(), number=7):
     return {
         "number": number,
@@ -133,6 +171,40 @@ class TriageTests(unittest.TestCase):
         self.check(make_issue("Add Russian language to the launcher"), ["enhancement"], False)
         self.check(make_issue("[Question] is there a recommended rvz compression level?"), ["question"], False)
 
+    def test_bug_form(self):
+        # The form itself adds "bug".
+        self.check(make_issue("Sunshine freezes", BUG_FORM, labels=["bug"]), ["gamecube", "needs report"], True)
+        self.check(make_issue("Sunshine freezes", BUG_FORM.replace("_No response_", "https://dpaste.com/2QPUR42TY", 1),
+                              labels=["bug"]), ["gamecube"], False)
+        other = BUG_FORM.replace("GameCube game", "Wii game").replace("Played on\n\nWii", "Played on\n\nWii U (Wii mode)")
+        self.check(make_issue("It freezes", other, labels=["bug"]), ["wii u", "needs report"], True)
+        pasted = ("It froze.\n\n### Kind of game\n\n### Kind of game\n\nGameCube game\n\n### Played on\n\nWii U (Wii mode)\n\n"
+                  "### Controllers act as\n\nClassic Controller\n\n### How it went\n\nWorks")
+        other = BUG_FORM.replace("GameCube game", "Wii game").replace("The game freezes on the logo.", pasted)
+        self.check(make_issue("It freezes", other, labels=["bug"]), ["needs report"], True)
+
+    def test_a_bug_form_pasted_into_the_controller_form(self):
+        body = ("### Game\n\nWii Sports\n\n### RiftWii version\n\n2612-1\n\n"
+                "### Controllers act as\n\nClassic Controller\n\n### Played on\n\nWii U (Wii mode)\n\n"
+                "### How it went\n\nWorks\n\n### What you did and what happened\n\n" + BUG_FORM)
+        self.check(make_issue("Controller override: Wii Sports", body), ["controllers", "wii u"], False)
+
+    def test_the_forms_have_what_the_rules_read(self):
+        folder = ROOT / ".github/ISSUE_TEMPLATE"
+        bug = (folder / "bug-report.yml").read_text(encoding="utf-8")
+        controllers = (folder / "controller-override-game.yml").read_text(encoding="utf-8")
+        for text, words in ((bug, ("label: Kind of game", "- GameCube game", "label: Played on", "- Wii U (Wii mode)",
+                                   "label: RiftWii version", 'labels: ["bug"]')),
+                            (controllers, ("label: Controllers act as", "label: How it went", "- Works", "label: Played on",
+                                           "- Wii U (Wii mode)"))):
+            for line in words:
+                self.assertIn(line + "\n", text)
+        self.assertEqual(re.search(r"(?m)^      label: (.+)$", bug).group(1), "What happens")
+        # GitHub leaves out a label that doesn't exist.
+        for form in folder.glob("*.yml"):
+            for name in re.findall(r'(?m)^labels: \["(.+)"\]$', form.read_text(encoding="utf-8")):
+                self.assertIn(name, issue_triage.TYPE_LABELS)
+
     def test_a_failing_feature_is_a_bug(self):
         self.check(make_issue("Support for GameCube controllers does not work"),
                    ["bug", "controllers", "needs report"], True)
@@ -214,6 +286,10 @@ class PullRequestTests(unittest.TestCase):
     def test_only_documentation_or_tests(self):
         self.check("Words", ["docs/GUIDE.md", "README.md"], ["documentation"])
         self.check("Faster", ["docs/MAP.md", "tests/rvz_tests.cpp", ".github/workflows/ci.yml"], ["tests and tools"])
+        # What #920 changed.
+        self.check("CI skips the Wii build and the C++ tests when nothing they use changed",
+                   [".github/workflows/ci.yml", "AGENTS.md", "CMakeLists.txt", "docs/MAP.md",
+                    "tests/ci_jobs_tests.py", "tools/ci_jobs.py"], ["tests and tools"])
         # The translation table is what players read.
         self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], [])
         self.check("Nothing changed", [], [])
@@ -244,11 +320,64 @@ class PullRequestTests(unittest.TestCase):
         for name in issue_triage.AREA_FILES:
             self.assertIn(name, issue_triage.LABELS)
 
-    def test_opened(self):
-        event = {"action": "opened", "number": 7, "pull_request": {}}
+    def run_ci_event(self, numbers=(7,), settled=False, **changes):
+        # As GitHub sends it for a fork: no pull request number in it.
+        run = {"event": "pull_request", "head_branch": "a-branch", "pull_requests": [],
+               "head_repository": {"owner": {"login": "someone"}}}
         github = FakeGitHub(make_issue("Words"))
-        issue_triage.handle_event("pull_request_target", event, github)
-        self.assertEqual(github.calls, [("add", 7, ["documentation"])])
+        github.open_pull_requests = lambda owner, branch: (
+            list(numbers) if (owner, branch) == ("someone", "a-branch") else [])
+        github.labels_were_settled = lambda number: settled
+        issue_triage.handle_event("workflow_run", {"action": "requested", "workflow_run": {**run, **changes}}, github)
+        return github.calls
+
+    def test_ci_started(self):
+        self.assertEqual(self.run_ci_event(), [("add", 7, ["documentation"])])
+
+    def test_ci_started_for_something_else(self):
+        self.assertEqual(self.run_ci_event(event="push"), [])
+        self.assertEqual(self.run_ci_event(numbers=()), [])
+        self.assertEqual(self.run_ci_event(head_repository=None), [])  # the fork is gone
+
+    def test_a_later_push_brings_no_label_back(self):
+        self.assertEqual(self.run_ci_event(settled=True), [])
+
+    def test_settled_labels(self):
+        def settled(*events):
+            github = issue_triage.GitHub("owner/repository", "token")
+            github.request = lambda method, path: list(events)
+            return github.labels_were_settled(7)
+
+        def event(name, login):
+            return {"event": name, "actor": login and {"login": login}}
+
+        self.assertFalse(settled())
+        self.assertFalse(settled(event("labeled", "maintainer"), event("closed", None)))
+        self.assertTrue(settled(event("labeled", "github-actions[bot]")))
+        self.assertTrue(settled(event("labeled", "maintainer"), event("unlabeled", "maintainer")))
+
+    def test_the_branch_name_stays_one_value(self):
+        github = issue_triage.GitHub("owner/repository", "token")
+        asked = []
+        github.request = lambda method, path: asked.append(path) or [{"number": 7}]
+        self.assertEqual(github.open_pull_requests("someone", "a/b&state=all#c"), [7])
+        self.assertTrue(asked[0].endswith("&head=someone%3Aa%2Fb%26state%3Dall%23c"), asked)
+
+    def test_the_workflow_waits_for_ci_by_its_name(self):
+        folder = ROOT / ".github/workflows"
+        name = re.search(r"(?m)^name: (.+)$", (folder / "ci.yml").read_text(encoding="utf-8")).group(1)
+        triage = (folder / "triage.yml").read_text(encoding="utf-8")
+        self.assertIn(f"workflows: [{name}]", triage)
+        self.assertIn("github.event.workflow_run.event == 'pull_request' ||", triage)
+        # GitHub blocks this one in public repositories by default.
+        self.assertNotRegex(triage, r"(?m)^  pull_request_target:")
+
+    def test_the_workflow_only_takes_code_from_main(self):
+        triage = (ROOT / ".github/workflows/triage.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"(?m)^\s+ref: (.+)$", triage), ["${{ github.event.repository.default_branch }}"])
+        self.assertEqual(triage.count("actions/checkout@"), 1)
+        for theirs in ("head_sha", "head_branch", "head.sha", "head.ref", "head_ref", "download-artifact"):
+            self.assertNotIn(theirs, triage)
 
     def test_every_page_of_files_is_read(self):
         github = issue_triage.GitHub("owner/repository", "token")
@@ -335,8 +464,16 @@ class EventTests(unittest.TestCase):
         event = {"action": "opened", "issue": make_issue("Blue screen", "Secret words")}
         calls = self.run_event("issues", event)
         self.assertEqual(calls, [("add", 7, ["bug", "needs report"]),
-                                 ("comment", 7, issue_triage.REPORT_REQUEST)])
+                                 ("comment", 7, issue_triage.report_request(""))])
         self.assertEqual(self.run_event("issues", {"action": "opened", "issue": make_issue("Hello")}), [])
+
+    def test_the_bug_form_is_not_asked_for_its_answers_again(self):
+        issue = make_issue("Sunshine freezes", BUG_FORM, labels=["bug"])
+        calls = self.run_event("issues", {"action": "opened", "issue": issue})
+        self.assertEqual(calls[0], ("add", 7, ["gamecube", "needs report"]))
+        self.assertIn("Send a problem report", calls[1][2])
+        self.assertNotIn("- the RiftWii version", calls[1][2])
+        self.assertIn("- the RiftWii version", issue_triage.report_request("It froze"))
 
     def test_a_failed_run_is_finished_by_running_it_again(self):
         labelled = make_issue("Blue screen", labels=["bug", "needs report"])
@@ -344,7 +481,7 @@ class EventTests(unittest.TestCase):
         github = FakeGitHub(labelled)
         event = {"action": "opened", "issue": make_issue("Blue screen")}
         issue_triage.handle_event("issues", event, github)
-        self.assertEqual(github.calls, [("comment", 7, issue_triage.REPORT_REQUEST)])
+        self.assertEqual(github.calls, [("comment", 7, issue_triage.report_request(""))])
         # The comment arrived too, only GitHub's answer was lost.
         github = FakeGitHub(dict(labelled, comments=1))
         issue_triage.handle_event("issues", event, github)

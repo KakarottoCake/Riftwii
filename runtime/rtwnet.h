@@ -196,7 +196,7 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414936u
+#define WNET_STATS_MAGIC 0x57414937u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
@@ -270,10 +270,11 @@ struct wnet_stats {
     uint32_t reason_frame; /* the check that differed, for WNET_END_OUT_OF_STEP */
     uint32_t stage;        /* WNET_STAGE_* */
     /* Updates that waited for the game's background threads
-     * (wnet_settle_threads): how many, the time in all, the longest, and the
-     * TV refreshes given up for them. */
+     * (wnet_settle_threads): how many, the time in all (in units of 64 ticks:
+     * 39 minutes passed in one session), the longest, and the TV refreshes
+     * given up for them. */
     uint32_t settled;
-    uint32_t settle_ticks;
+    uint32_t settle_time;
     uint32_t settle_longest;
     uint32_t settle_refreshes;
     uint32_t own_time; /* netplay's own work at the updates, waits left out, in 16ths of a tick */
@@ -297,6 +298,13 @@ struct wnet_stats {
      * (wnet_open_packet). In an older build's record a long text above can
      * reach in here. */
     uint32_t moves;
+    /* Threads still busy after five seconds, which are no longer waited for:
+     * how often, and where the last one was (its priority, its own place and
+     * its caller's). */
+    uint32_t gave_up;
+    uint32_t gave_up_priority;
+    uint32_t gave_up_pc;
+    uint32_t gave_up_lr;
     struct wnet_history history;
 };
 

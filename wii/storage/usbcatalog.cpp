@@ -33,6 +33,7 @@
 #include "boot.hpp"
 #include "di.hpp"
 #include "ios_reload.hpp"
+#include "keepaccess.h"
 #include "log.hpp"
 #include "wfsdrive.hpp"
 #include "mem1tail.h"
@@ -3947,7 +3948,8 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
     // A Homebrew Channel app run in place of the game (CTGP) may ask for
     // hardware access, which an IOS reload ends: the running IOS's ES is
     // told to leave it on for the cIOS.
-    if (block_ios_reload) keep_hardware_access(device_name(game.device));
+    keepaccess_change es_change{};
+    if (block_ios_reload) keep_hardware_access(device_name(game.device), &es_change);
     LaunchMusicPauseForReload("the game's cIOS is loaded next");
     LogClose();
     const std::string released = release_for_reload();
@@ -3955,7 +3957,7 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
     const ReloadResult r=reload_ios(cios_slot,error,true);
     if (r == ReloadResult::Terminal) return false;
     if (r==ReloadResult::NotInstalled || r==ReloadResult::Failed) {
-        undo_keep_hardware_access(device_name(game.device));
+        undo_keep_hardware_access(device_name(game.device), &es_change);
         return post_reload_failure(log_path, error);
     }
     const s32 running = IOS_GetVersion();

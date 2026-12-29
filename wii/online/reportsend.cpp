@@ -746,8 +746,14 @@ void ImportNetplayWaits() {
             if (stats.settled)
                 logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
                      "%u TV refreshes given up, longest %u ms.\n",
-                     static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
+                     static_cast<unsigned>(stats.settled),
+                     static_cast<unsigned>(stats.settle_time * 64ull / 60750u),
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.gave_up)
+                logf("Wii netplay: %u time(s) a thread of the game was still busy after 5 seconds, and the game went on "
+                     "without waiting for it. The last one had priority %u and was at 0x%08x, called from 0x%08x.\n",
+                     static_cast<unsigned>(stats.gave_up), static_cast<unsigned>(stats.gave_up_priority),
+                     static_cast<unsigned>(stats.gave_up_pc), static_cast<unsigned>(stats.gave_up_lr));
             if (stats.extra_reads) {
                 logf("Wii netplay: %u read(s) ended on this console only. The game got each one after 10 seconds and "
                      "went on shared.\n", static_cast<unsigned>(stats.extra_reads));

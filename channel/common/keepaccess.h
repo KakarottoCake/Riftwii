@@ -7,6 +7,8 @@
 // comes back from the installer able to read the NAND.
 #pragma once
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,15 +21,28 @@ enum {
     // > 0: the number of places patched
 };
 
-// Patches the running IOS's ES so the next IOS it starts leaves hardware
-// access on for this program. Call it right before IOS_ReloadIOS.
-int keepaccess_for_next_ios(void);
+// The words of ES one patch changed, as they were before it.
+#define KEEPACCESS_PLACES 4
+struct keepaccess_change {
+    uint32_t at[KEEPACCESS_PLACES], word[KEEPACCESS_PLACES];
+    int count;
+};
 
-// When that reload did not happen and the same IOS goes on running: puts
-// back what keepaccess_for_next_ios changed. A word that no longer reads as
-// it was left (another IOS runs) is not touched. Returns how many were put
-// back; harmless when there is nothing to undo.
-int keepaccess_undo(void);
+// Patches the running IOS's ES so the next IOS it starts leaves hardware
+// access on for this program. Call it right before IOS_ReloadIOS. `change`
+// (or NULL) gets what this call changed, for keepaccess_undo.
+int keepaccess_for_next_ios(struct keepaccess_change* change);
+
+// What keepaccess_undo did.
+enum {
+    KEEPACCESS_NOT_UNDONE = 0,       // it could not, or a word is not as the patch left it
+    KEEPACCESS_NOTHING_TO_UNDO = 1,  // nothing changed, or all as before the patch already
+    KEEPACCESS_UNDONE = 2,           // put back
+};
+
+// Puts `change` back, for a reload the patched IOS refused. A word that is
+// not as the patch left it (another IOS runs) is not touched.
+int keepaccess_undo(const struct keepaccess_change* change);
 
 #ifdef __cplusplus
 }

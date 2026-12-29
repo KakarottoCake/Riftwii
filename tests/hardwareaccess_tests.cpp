@@ -21,6 +21,12 @@ int main() {
         expect(off, false, GameHardwareAccess::AlreadyOff);
         expect(off, true, GameHardwareAccess::AlreadyOff);
     }
+    // Ending it clears the program's bits and leaves IOS's own: never the
+    // whole register, with which a game didn't start on a Wii U.
+    static_assert(hardware_access_ended(0xFFFFFFFF) == 0x7FFFF201);
+    static_assert(hardware_access_ended(0x7FFFF201) == 0x7FFFF201);
+    static_assert(hardware_access_ended(0) == 0);
+    static_assert(game_hardware_access(hardware_access_ended(0xFFFFFFFF), false) == GameHardwareAccess::AlreadyOff);
     if (failures == 0) std::cout << "hardwareaccess: all passed" << std::endl;
     return failures == 0 ? 0 : 1;
 }

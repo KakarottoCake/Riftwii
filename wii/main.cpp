@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "boot.hpp"
+#include "tvshape.hpp"
 #include "startuptrace.hpp"
 #include "nandpermissions.hpp"
 #include "homebrew.hpp"
@@ -151,7 +152,11 @@ void HandToSystem(u64 title) {
     riftwii::wii::SavePlayerOrderAfterShutdown();
     UnmountDrives();
     riftwii::wii::StopDiscLight();
+    riftwii::wii::TvShapeLeave();
     if (WII_Initialize() >= 0) WII_LaunchTitle(title);
+    // It did not start: the Wii Menu gets the console's own shape.
+    riftwii::wii::SetTvShape(riftwii::TvShape::Console);
+    riftwii::wii::TvShapeLeave();
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 }
 
@@ -188,6 +193,10 @@ void StartChannel(u64 title) {
     // This also covers channels handed straight to the system, including
     // WFS titles, which never enter RiftWii's channel loader.
     riftwii::wii::NetStopForLaunch();
+    // A Virtual Console game draws for 4:3 without being told.
+    const bool virtual_console = riftwii::classify_channel(title).kind == riftwii::ChannelKind::VirtualConsole;
+    riftwii::wii::SetTvShapeForWiiGame(
+        !(riftwii::wii::ChannelToStartWfs() || riftwii::wii::ChannelToStartDirect()) || virtual_console);
     riftwii::wii::logf("Wii channels: starting %08x-%08x\n", static_cast<unsigned>(title >> 32),
                        static_cast<unsigned>(title));
     if (riftwii::wii::ChannelToStartWfs()) {
@@ -258,11 +267,16 @@ void StartChannel(u64 title) {
                        "does, without RiftWii's extras (screenshots, the crash recorder, the GameCube adapter, the "
                        "Wii Remote log, cheats, Return to RiftWii)\n",
                        error.c_str());
+    // Nor is it told the Aspect ratio picked for it.
+    riftwii::wii::SetTvShapeForWiiGame(virtual_console);
     HandToSystem(title);
 }
 
 // Anywhere but the loader that started RiftWii, which std::exit returns to.
 void LeaveTo(int where) {
+    // The next program finds the console's own shape, not the menu's.
+    riftwii::wii::SetTvShape(riftwii::TvShape::Console);
+    riftwii::wii::TvShapeLeave();
     if (where == 1) {
         // Started by the Homebrew Channel, std::exit goes back through its
         // stub; the drives finish their writes first all the same.
@@ -533,6 +547,7 @@ bool StartedFromUsb() {
 void OpenSessionLog(bool sd_mounted) {
     if (!sd_mounted) {
         riftwii::wii::EntropyStart();  // the console and the clock, at least
+        riftwii::wii::TvShapeForMenu();
         return;
     }
     riftwii::wii::startup::Mark(riftwii::wii::startup::Step::LogDirectory);
@@ -561,6 +576,7 @@ void OpenSessionLog(bool sd_mounted) {
     // AHBPROT off (the Homebrew Channel, the channel since version 9): what
     // needs the hardware (IOS patches, the GameCube adapter) can work.
     riftwii::wii::logf("Hardware access: %s\n", read32(0x0D800064) == 0xFFFFFFFF ? "yes" : "no (AHBPROT on)");
+    riftwii::wii::TvShapeForMenu();
 #ifndef RIFTWII_TEST_BUILD
     // The test driver is left out of release builds (docs/DEVELOPING.md): a
     // card that still has its script from a test run starts the menu.

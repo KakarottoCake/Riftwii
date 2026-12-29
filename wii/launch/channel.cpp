@@ -22,6 +22,7 @@
 #include "gcadapter.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
+#include "keepaccess.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "disclight.hpp"
@@ -34,6 +35,7 @@
 #include "riftwii/returnstub.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii_stub_bin.h"
+#include "tvshape.hpp"
 #include "usbcatalog.hpp"
 #include "usbinput.hpp"
 
@@ -244,6 +246,8 @@ bool StartChannelInstaller(std::string& error, bool allow_unmarked, bool update)
     const std::string line = update ? riftwii::app_command_line(kInstaller, {"update"}) : std::string();
     if (update) logf("Channel: the installer updates at once (its \"update\" argument).\n");
     NetStopForLaunch();
+    SetTvShape(TvShape::Console);
+    TvShapeLeave();
     LogClose();
     fatUnmount("sd:");
     fatUnmount("usb:");
@@ -452,6 +456,7 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         return false;
     }
     logf("Homebrew app: starting %s (%u bytes)\n", path.c_str(), static_cast<unsigned>(size));
+    SetTvShape(TvShape::Console);  // the app finds the console's own, not the menu's
     NetStopForLaunch();
     // The menu's USB users close first, so their requests don't outlive it
     // (an IOS reload below closes them too; this is for when there's none).
@@ -469,7 +474,8 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         const bool on_usb = riftwii::is_usb_path(path);
         // Hardware access, as the Homebrew Channel leaves it for an app that
         // asks for it (<ahb_access/>), carried over to the new IOS.
-        if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Homebrew app");
+        keepaccess_change es_change{};
+        if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Homebrew app", &es_change);
         release_wii_remotes();  // Bluetooth stops before its IOS goes
         logf("Homebrew app: on a fresh IOS58\n");
         LogClose();
@@ -485,7 +491,8 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         if (reloaded == ReloadResult::Terminal) halt_after_terminal_reload();
         const bool card = libogc_sd_start() && fatMountSimple("sd", sd_interface());
         if (card) LogReopen();
-        if (reloaded == ReloadResult::Failed || reloaded == ReloadResult::NotInstalled) undo_keep_hardware_access("Homebrew app");
+        if (reloaded == ReloadResult::Failed || reloaded == ReloadResult::NotInstalled)
+            undo_keep_hardware_access("Homebrew app", &es_change);
         logf("Homebrew app: IOS%d rev %d now%s\n", IOS_GetVersion(), IOS_GetRevision(),
              reload_error.empty() ? "" : (" (" + reload_error + ")").c_str());
         // The app is read again on the new IOS: on a Wii U the copy read
@@ -512,6 +519,7 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
             return false;
         }
     }
+    TvShapeLeave();
     plant_return_stub(dol, size);
     // An app that loads over RiftWii itself (WiiSX, Wii64) is finished by
     // a small copier in MEM2, as the Homebrew Channel does it.

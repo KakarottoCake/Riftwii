@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // channel/common/keepaccess.c on memory at IOS's addresses: what it changes
 // in the running IOS, and putting it back when the reload didn't happen.
+#include <cstddef>  // NULL, which the Wii's gccore.h brings
+
 #include "../channel/common/keepaccess.c"
 
 #include <cstring>
@@ -46,30 +48,104 @@ int main() {
     const auto same = [&] { return std::memcmp(code, original.data(), original.size()) == 0; };
 
     fresh();
-    CHECK(keepaccess_undo() == 0 && same());
-    CHECK(keepaccess_for_next_ios() == 1 && !same() && protection == 1);
-    CHECK(keepaccess_undo() == 1 && same() && protection == 1);
-    CHECK(keepaccess_undo() == 0 && same());
+    keepaccess_change change{};
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_NOTHING_TO_UNDO && same());
+    CHECK(keepaccess_for_next_ios(&change) == 1 && change.count == 1 && !same() && protection == 1);
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && same() && protection == 1);
+    // Once more: the words are as they were already.
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_NOTHING_TO_UNDO && same() && protection == 1);
 
-    // Asked twice before the reload fails: still the first original.
-    CHECK(keepaccess_for_next_ios() == 1 && keepaccess_for_next_ios() == 1);
-    CHECK(keepaccess_undo() == 1 && same());
-
-    // Another IOS runs by then: its code is not touched.
-    CHECK(keepaccess_for_next_ios() == 1);
+    // A caller that doesn't put it back.
+    CHECK(keepaccess_for_next_ios(nullptr) == 1 && !same());
     fresh();
-    CHECK(keepaccess_undo() == 0 && same());
+
+    // A second caller finds it done and notes nothing, so its undo leaves the
+    // first one's patch; the first one's still has the original.
+    keepaccess_change second{};
+    CHECK(keepaccess_for_next_ios(&change) == 1 && keepaccess_for_next_ios(&second) == 1);
+    CHECK(change.count == 1 && second.count == 0);
+    CHECK(keepaccess_undo(&second) == KEEPACCESS_NOTHING_TO_UNDO && !same());
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && same());
+
+    // Another IOS runs by then, with the same code there: nothing to do.
+    CHECK(keepaccess_for_next_ios(&change) == 1);
+    fresh();
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_NOTHING_TO_UNDO && same());
+
+    // Or with other code: a word that isn't the patched one is its own. Here
+    // nothing like it, every byte changed, the original with one byte changed
+    // but not to 1, all ones (the patched byte too), and the patched word with
+    // one other byte changed.
+    u32* const patched_word = reinterpret_cast<u32*>(code + ((0x102 + 25) & ~3));
+    const u32 original_word = *patched_word;
+    CHECK(keepaccess_for_next_ios(&change) == 1);
+    const u32 patched = *patched_word;
+    CHECK(patched == ((original_word & ~0xFFu) | 0x01u));
+    for (const u32 other : {0x12345678u, patched ^ 0x02020202u, original_word ^ 0x02u, 0x01010101u,
+                            patched ^ 0x02000000u}) {
+        *patched_word = other;
+        CHECK(keepaccess_undo(&change) == KEEPACCESS_NOT_UNDONE && *patched_word == other && protection == 1);
+    }
+    *patched_word = patched;
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && same());
+
+    // Whole words and ranges are compared from here on: which byte of a word
+    // the patch changes in memory depends on the host's byte order.
+    const auto reads = [&](const std::vector<u8>& expected) {
+        return std::memcmp(code, expected.data(), expected.size()) == 0;
+    };
+    const auto put_word = [](std::vector<u8>& in, std::size_t offset, u32 value) {
+        std::memcpy(in.data() + offset, &value, sizeof value);
+    };
+    constexpr std::size_t kFirstWord = (0x102 + 25) & ~3;
+
+    // Two places far apart: both go back, and a word that isn't as it was
+    // left doesn't keep the other from it.
+    constexpr std::size_t kSecondWord = (0x202 + 25) & ~3;
+    std::vector<u8> two_places = original;
+    std::memcpy(two_places.data() + 0x202, rights, sizeof rights);
+    std::vector<u8> two_patched = two_places;
+    put_word(two_patched, kFirstWord, patched);
+    put_word(two_patched, kSecondWord, patched);
+    std::memcpy(code, two_places.data(), two_places.size());
+    CHECK(keepaccess_for_next_ios(&change) == 2 && change.count == 2 && reads(two_patched));
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && reads(two_places));
+    CHECK(keepaccess_for_next_ios(&change) == 2 && reads(two_patched));
+    *patched_word = 0x12345678u;
+    std::vector<u8> first_taken = two_places;
+    put_word(first_taken, kFirstWord, 0x12345678u);
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_NOT_UNDONE && reads(first_taken));
+
+    // More places than a change holds: the rest is left alone.
+    std::vector<u8> many = original;
+    for (int i = 0; i <= KEEPACCESS_PLACES; ++i) std::memcpy(many.data() + 0x102 + i * 0x40, rights, sizeof rights);
+    std::vector<u8> many_patched = many;
+    for (int i = 0; i < KEEPACCESS_PLACES; ++i) put_word(many_patched, kFirstWord + i * 0x40, patched);
+    std::memcpy(code, many.data(), many.size());
+    CHECK(keepaccess_for_next_ios(&change) == KEEPACCESS_PLACES && change.count == KEEPACCESS_PLACES);
+    CHECK(reads(many_patched));
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && reads(many));
+
+    // Two places in one word: undone last one first. ES's code can't have
+    // them so close, so the change is written by hand.
+    fresh();
+    const u32 word_at = static_cast<u32>(reinterpret_cast<std::uintptr_t>(patched_word));
+    change = keepaccess_change{{word_at, word_at}, {0x5A5A5A5Au, 0x5A015A5Au}, 2};
+    *patched_word = 0x5A015A01u;
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && *patched_word == 0x5A5A5A5Au);
 
     // Not reachable: left alone, and undone once it is.
-    CHECK(keepaccess_for_next_ios() == 1);
+    fresh();
+    CHECK(keepaccess_for_next_ios(&change) == 1);
     hardware = false;
-    CHECK(keepaccess_undo() == 0 && !same());
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_NOT_UNDONE && !same());
+    CHECK(keepaccess_for_next_ios(&second) == KEEPACCESS_NO_ACCESS && second.count == 0);
     hardware = true;
     stuck = true;
-    CHECK(keepaccess_undo() == 0 && !same() && protection == 1);
-    CHECK(keepaccess_for_next_ios() == KEEPACCESS_PROTECTION_ON);
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_NOT_UNDONE && !same() && protection == 1);
+    CHECK(keepaccess_for_next_ios(&second) == KEEPACCESS_PROTECTION_ON && second.count == 0);
     stuck = false;
-    CHECK(keepaccess_undo() == 1 && same());
+    CHECK(keepaccess_undo(&change) == KEEPACCESS_UNDONE && same());
     std::cout << failures << " failures\n";
     return failures ? 1 : 0;
 }

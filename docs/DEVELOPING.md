@@ -437,7 +437,9 @@ without folder sync and scores it (PASS or BLACK); `sim_matrix.sh` runs
 every code-build card with the extras on and off. Test builds' keys in
 `test_limits.txt`: `wii_u_card_slots = 1` treats the console as a Wii U
 with no memory card slots, so the slot B codes are switched off in Dolphin
-too; `console_type_as_wii = 1` writes the console type in
+too; `wii_u_picture = 1` treats it as a Wii U where the picture's shape is
+set (`wii/core/tvshape.cpp`), so the writes show in Gecko's or Dolphin's
+boot.log; `console_type_as_wii = 1` writes the console type in
 Dolphin as on a console. Dolphin's IOS leaves MEM2's top where the same
 IOS does on a Wii (0x935e0000 under Brawl's IOS36, 0x933e0000 under
 IOS58), so a game needs no squeeze to have a Wii's memory;
@@ -554,14 +556,14 @@ For issues:
   the rules aren't sure, the issue gets none and waits for a person. A kind
   someone already picked stays.
 - **Area:** `gamecube`, `controllers`, `mods`, `netplay`, `wii u`, from the title or the
-  controller override form's answers.
+  answers in the bug and controller override forms (`.github/ISSUE_TEMPLATE/`).
 - **`needs report`:** a bug without a problem report link, one of RiftWii's log
   files or a crash record. The workflow also posts one comment that says how to send a report.
   It doesn't ask maintainers, the controller override form, or reports about
   how the menu looks. The label comes off when the player
   comments, whatever they say, or adds the link to the issue.
 
-For pull requests, when they are opened:
+For pull requests, when their first CI run starts:
 
 - **Kind:** `bug` or `enhancement`, only when the title makes it plain
   ("no longer freezes", "Add ...").
@@ -569,6 +571,11 @@ For pull requests, when they are opened:
   the changed code belongs to it, plus `menu` and `storage` from the code.
 - **`documentation`** or **`tests and tools`:** nothing else changed. A
   tool that makes something that ships (the packed DOL, the art) doesn't count.
+
+A later push only adds labels while the workflow hasn't added any and nobody
+has taken one off, so a label someone removed doesn't come back. A pull request
+without a CI run (it isn't for main, or it has a merge conflict) gets no labels
+until it has one.
 
 It never closes, assigns or removes anything else. A label the repository
 doesn't have yet is made the first time it is needed. Actions > Issue triage >
