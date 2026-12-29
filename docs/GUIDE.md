@@ -1883,10 +1883,14 @@ that add GameCube controls to NSMBW).
 
 Some games talk to a USB accessory of their own, such as Skylanders: Swap
 Force with its Portal of Power, and only one program can use the Wii's USB
-controllers at a time. RiftWii sees this in the game's program, and with
-**Automatic** it leaves USB to the game: the GameCube adapter and other USB
-controllers don't play in it, and a game started from its disc can find its
-accessory. A GameCube controller in the Wii's own ports still works, with
+controllers at a time. RiftWii sees this in the game's program. If an
+accessory is plugged in when such a game starts, **Automatic** leaves USB to
+the game: the GameCube adapter and other USB controllers don't play in it, and
+a game started from its disc can find its accessory. A USB keyboard, or a
+controller RiftWii doesn't know, counts as an accessory too. If only
+controllers RiftWii knows are plugged in, they play as in any other game, and
+an accessory plugged in later isn't found: plug it in before you start the
+game. A GameCube controller in the Wii's own ports still works, with
 **Controllers act as** too. With **On** the adapter plays, and the game
 doesn't see its accessory.
 

@@ -197,6 +197,9 @@ int main(int argc, char** argv) {
     // This is the launch's USB driver gate. Configs, unrelated devices,
     // and a real adapter alone do not request the driver for mapped pads.
     CHECK(riftwii::wii::HidPadsConnected() == plugged);
+    // The adapter and pads with a mapping are RiftWii's; any other device
+    // could be the game's own accessory, and no device at all says nothing.
+    CHECK(riftwii::wii::HidPadsOnlyControllersListed() == (plugged || std::string(argv[1]) == "adapter"));
     CHECK(riftwii::wii::HidPadsXboxPlugged() == (xbox ? 0x24C6530Au : logitech ? 0x046DC21Du : 0u));
     CHECK(ven_calls == (disabled ? 0u : 1u));
     // A maker's device is asked for its interface once, as the storage
@@ -304,7 +307,26 @@ int main(int argc, char** argv) {
         list_failed = true;
         riftwii::wii::HidPadsPreload(true);
         CHECK(!riftwii::wii::HidPadsConnected());
+        CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
         CHECK(!riftwii::wii::wpad_log_wanted(0, true, why));
+
+        // A Portal of Power beside the adapter and a mapped pad, in any place.
+        {
+            const rthid_layout* mapped = rthid_layout_at(&catalog, 0);
+            const rthid_device portal = {52, 0x14300150u};
+            rthid_device mixed[3] = {{50, 0x057E0337u},
+                                     {51, (static_cast<std::uint32_t>(mapped->vid) << 16) | mapped->pid}, portal};
+            riftwii::wii::HidPadsRemember(mixed, 2);
+            CHECK(riftwii::wii::HidPadsOnlyControllersListed());
+            riftwii::wii::HidPadsRemember(mixed, 3);
+            CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
+            mixed[2] = mixed[0];
+            mixed[0] = portal;
+            riftwii::wii::HidPadsRemember(mixed, 3);
+            CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
+            riftwii::wii::HidPadsRemember(&portal, 1);
+            CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
+        }
 
         // More devices than the game's copy of the list holds: the adapter
         // first, then the mapped pad, then the others while there is room.
@@ -327,6 +349,8 @@ int main(int argc, char** argv) {
             riftwii::wii::HidPadsRemember(many, many_count);
             CHECK(catalog.known_count == RTHID_KNOWN_MAX);
             CHECK(catalog.known[0].id == 399 && catalog.known[1].id == 300);
+            // Full: another device may have been left out.
+            CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
             riftwii::wii::HidPadsRemember(many, 2);
             CHECK(catalog.known_count == 2 && catalog.known[0].id == 300 && catalog.known[1].id == 301);
         }

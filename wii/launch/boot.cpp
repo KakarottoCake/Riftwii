@@ -5949,12 +5949,15 @@ static bool program_opens_usb_hid(const std::vector<std::uint8_t>& pack_dol) {
 }
 
 // Leaves USB to a game that opens /dev/usb/hid itself, when the GameCube
-// adapter setting isn't On. IOS gives that service to one program at a time
-// (57 to 59), or its list of devices only once (older ones), so with the
-// adapter's driver in, the game never sees its accessory; Skylanders: Swap
-// Force says "Portal disconnected". With the setting On the adapter stays:
-// the player chose it. The Wii's own GameCube ports aren't USB and still
-// work. Returns whether the game has USB to itself.
+// adapter setting isn't On and something other than the adapter and
+// RiftWii's own USB controllers is plugged in. With those alone the game has
+// nothing to find, and they play: Monster Hunter Tri opens it only for a USB
+// keyboard. IOS gives that service to one program at a time (57 to 59), or
+// its list of devices only once (older ones), so with the adapter's driver
+// in, the game never sees its accessory; Skylanders: Swap Force says "Portal
+// disconnected". With the setting On the adapter stays: the player chose it.
+// The Wii's own GameCube ports aren't USB and still work. Returns whether the
+// game has USB to itself.
 static bool leave_usb_to_game(const std::vector<std::uint8_t>& pack_dol, bool keeps_ios_for_sd) {
     HidPadsPreload();
     // The program is only read where the answer changes something: with an
@@ -5963,6 +5966,11 @@ static bool leave_usb_to_game(const std::vector<std::uint8_t>& pack_dol, bool ke
     const bool usb_in_use = adapter_may_come || g_extras.gc_adapter == GcAdapterMode::On || HidPadsConnected();
     if (g_extras.gc_adapter == GcAdapterMode::Demo || (!usb_in_use && !keeps_ios_for_sd)) return false;
     if (!program_opens_usb_hid(pack_dol)) return false;
+    if (usb_in_use && HidPadsOnlyControllersListed()) {
+        logf("USB: the game can use USB accessories of its own, but only controllers are plugged in: they stay on. "
+             "Plug an accessory in before the game starts\n");
+        return false;
+    }
     if (g_extras.gc_adapter == GcAdapterMode::On) {
         logf("USB: the game uses USB accessories of its own, which it can't see now: the GameCube adapter setting "
              "is On. Automatic leaves USB to this game\n");

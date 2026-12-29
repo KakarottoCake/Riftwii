@@ -365,6 +365,18 @@ bool HidPadsConnected() {
     return false;
 }
 
+bool HidPadsOnlyControllersListed() {
+    // Full: a device may have been left out of it (KeepKnown).
+    if (g_catalog.known_count >= RTHID_KNOWN_MAX) return false;
+    bool adapter = false;
+    for (unsigned i = 0; i < g_catalog.known_count; ++i) {
+        const std::uint32_t id = g_catalog.known[i].vid_pid;
+        if (id == 0x057E0337u) adapter = true;
+        else if (rthid_find(&g_catalog, id) == nullptr) return false;
+    }
+    return adapter || HidPadsConnected();
+}
+
 void HidPadsCopyCatalog(rthid_catalog& out) {
     out = g_catalog;
     // Every layout was checked as it was packed (StoreMapping), so the games
