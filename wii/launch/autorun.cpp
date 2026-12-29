@@ -24,6 +24,7 @@
 #include "frontend.hpp"
 #include "gameextras.hpp"
 #include "ios_reload.hpp"
+#include "iosimages.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
@@ -285,6 +286,8 @@ void RunAutorun() {
                 // The copy logs the IOS itself when it copies one.
                 if (ok) logf("  the way back is prepared in %s\n", folder.c_str());
             }
+        } else if (cmd == "iosimages") {
+            ok = LogInstalledIosImages(error);
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();

@@ -52,6 +52,8 @@ CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the s
 
 Priiloader by DacoTaco // how to tell it is installed, from its installer, and the layout of its settings and installed-file files, for Start at power-on (read only, no code copied).
 
+Pro2vWii by siahisaforker (GPL-3.0) // which of the Wii U's IOS kernels are known and where they would be changed, for RiftWii without an installed cIOS (used with the developer's OK, no code copied).
+
 wad2bin and Yet Another BlueDump Mod by DarkMatterCore (GPL-3.0) // the layout of the content.bin the Wii Menu writes when it moves a channel to the SD card.
 
 wfslib and wfs-tools by koolkdev (MIT), and Dolphin's IOS59 WFS devices (GPL-2.0-or-later) // the WFS drive format Dragon Quest X installs to, read as documentation.

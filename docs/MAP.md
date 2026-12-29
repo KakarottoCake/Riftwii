@@ -218,6 +218,7 @@ The build compiles every folder into one, so no two files share a name.
 | `progress.cpp` | The launch screen's progress line |
 | `menuios.cpp` | Which IOS the menu runs under (58 or a d2x cIOS slot) |
 | `ios_reload.cpp` | IOS reloads, and telling Dolphin apart from a Wii |
+| `iosimages.cpp` | Which installed IOS versions RiftWii knows (`docs/OWN_IOS.md`); test builds only |
 | `nandpermissions.cpp` | Opening and closing the running IOS's NAND permission check, with a note saved first so the next start closes a patch an interrupted run left open (`include/riftwii/nandcheck.hpp`, `tests/nandpermissions_tests.cpp`) |
 | `channel.cpp` | Offering and installing the Wii Menu channel |
 | `codebuilds.cpp` | Finding code builds (on the card and inside `sd.raw`) and preparing their codes |
@@ -333,6 +334,7 @@ reader helpers stay beside their source.
 | `redirect` | The table of where each replaced file's bytes come from |
 | `mempatch` | Memory patches (plain, search, ocarina) and the regions they may touch |
 | `launch` | `LaunchModel`: the packs and code builds for a game and their choices |
+| `iosimage` | Reading the file an IOS starts from and recognizing its kernel (`docs/OWN_IOS.md`) |
 | `symsearch` | Finding SDK functions (IPC and its submit routine, PAD, the crash handler, OSReturnToMenu) in a game's code |
 | `hook` | Branch encoding and placing the resident runtime |
 | `codehook` | Where the Gecko code handler is called from |

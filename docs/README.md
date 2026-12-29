@@ -25,6 +25,7 @@ The other pages are for people working on it.
 | [RVZ.md](RVZ.md) | Reading Dolphin's RVZ disc images without unpacking them |
 | [CHANNEL.md](CHANNEL.md) | The Wii Menu channel: forwarder, installer and banner |
 | [KOREAN_FONT.md](KOREAN_FONT.md) | The Korean menu font: source, rebuild and checks |
+| [OWN_IOS.md](OWN_IOS.md) | RiftWii without an installed cIOS: what is known so far (not in RiftWii yet) |
 | [HEADLESS.md](HEADLESS.md) | Starting a game through RiftWii from another loader |
 | [MEMORY.md](MEMORY.md) | What takes RiftWii's MEM1, the limits, and the start-up stash that moves the font and translations to MEM2 |
 | [PLUGINS.md](PLUGINS.md) | Plugins: optional code bundled with RiftWii, loaded from the card into MEM2 on first use to relieve MEM1 (stage (a), the loader and a test plugin, built; the rest a design) |
