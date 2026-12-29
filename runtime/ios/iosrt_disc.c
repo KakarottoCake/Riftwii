@@ -140,10 +140,14 @@ static int32_t ask_piece(uint32_t sector, uint32_t count) {
     return ios_ioctl(device, IOSRT_DISC_READ, &wanted, sizeof(wanted), 0, 0);
 }
 
+/* IOS58 gives a game MEM2 up to here, the memory for its requests last (0x135E0000 on).
+ * The kernel's own memory for requests is right behind it. */
+#define IOSRT_GAMES_MEM2_END 0x13600000u
+
 int iosrt_is_games(uint32_t at, uint32_t bytes) {
     const uint32_t end = at + bytes;
     if (end < at) return 0;
-    return end <= 0x01800000u || (at >= 0x10000000u && end <= 0x13618000u); /* IOS's own is behind that */
+    return end <= 0x01800000u || (at >= 0x10000000u && end <= IOSRT_GAMES_MEM2_END);
 }
 
 /* Whether all of it is memory a disc read can be meant for: the game's, or the

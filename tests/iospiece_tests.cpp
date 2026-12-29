@@ -1087,7 +1087,7 @@ void test_shared_card() {
     check_shared(p, 1000, 200, 0x10000000);
     check_shared(p, 0xFFFFFFFF, 1, 0x01800000 - 1024);
     p.slot.refused_reads = 2;
-    check_shared(p, 77, 3, 0x13617000 - 1536);
+    check_shared(p, 77, 3, 0x13600000 - 1536);
     p.slot.refused_reads = 3;
     EXPECT_EQ(p.shared_read(77, 3, 0x00700000, 1536), kCardError);
 
@@ -1152,16 +1152,17 @@ void test_shared_card_bad_requests() {
         {sector, count, {to + 16, 512}},
         {sector, count, {0x01800000, 512}},
         {sector, {words + 20, 4}, {0x01800000 - 512, 1024}},
-        {sector, {words + 20, 4}, {0x13618000 - 512, 1024}},
+        {sector, {words + 20, 4}, {0x13600000 - 512, 1024}},
+        {sector, count, {0x13600000, 512}},
         {sector, count, {0x13700000, 512}},
         {sector, count, {0x20200000, 512}},
         {sector, {words + 20, 4}, {0xFFFFFE00, 1024}},
     };
     for (const Piece::Vectors& vectors : bad) EXPECT_EQ(p.shared_vectors(vectors), kBadRequest);
-    for (const u32 at : {0u, Piece::kVectorsAt + 2, 0x13700000u, 0xFFFFFFF0u, 0x13618000u - 16})
+    for (const u32 at : {0u, Piece::kVectorsAt + 2, 0x13700000u, 0xFFFFFFF0u, 0x13600000u - 16, 0x13600000u})
         EXPECT_EQ(p.shared(IOSRT_SHARED_READ, 2, 1, at), kBadRequest);
     EXPECT_EQ(p.slot.reads, 0);
-    EXPECT_EQ(p.state().shared.bad_requests, 3u + std::size(bad) + 5);
+    EXPECT_EQ(p.state().shared.bad_requests, 3u + std::size(bad) + 6);
     // Sectors the card can't have.
     EXPECT_EQ(p.shared_read(0xFFFFFFFF, 2, to, 1024), kCardError);
     EXPECT_EQ(p.slot.reads, 0);
@@ -1500,14 +1501,14 @@ void test_game_errors() {
     EXPECT_EQ(g.command(0xD9, 0, 0), 0u);
     EXPECT_EQ(g.state().disc.refused, 9u);
     // Not the game's memory, nor the drive program's.
-    for (const u32 out : {0x017FFFE0u, 0x01800000u, 0x0FFFFFE0u, 0x13617FE0u, 0x13700000u, 0x20100000u, 0x2022DFE0u,
-                          0xFFFFFFE0u, 0xFFFF0000u}) {
+    for (const u32 out : {0x017FFFE0u, 0x01800000u, 0x0FFFFFE0u, 0x135FFFE0u, 0x13600000u, 0x13700000u,
+                          0x20100000u, 0x2022DFE0u, 0xFFFFFFE0u, 0xFFFF0000u}) {
         const u32 before = g.arm.memory[out];
         EXPECT_EQ(g.command(0xA8, 0x40, 0, out, 0x40), kDriveError);
         EXPECT_EQ(g.arm.memory[out], before);
     }
     EXPECT_EQ(g.command(0xA8, 0xFFFFFFFF, 0, 0x00400000, 32), kDriveError);  // round the end of all addresses
-    EXPECT_EQ(g.state().disc.bad_places, 10u);
+    EXPECT_EQ(g.state().disc.bad_places, 11u);
     EXPECT_EQ(g.slot.reads, reads);
     // The card fails, for good and then for a while.
     g.slot.refused_reads = 3;
