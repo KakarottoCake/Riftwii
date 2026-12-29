@@ -396,6 +396,8 @@ struct Slot {
     bool never_up = false;
     int opens = 0, closes = 0, reads = 0;
     int refused_closes = 0;  // so many first
+    int fails_open = 0;      // this one, counted from 1, and only that
+    int tried_opens = 0;
     bool selected = false;
     u32 wii_sector = 0x80000000;  // has the word of a Wii disc's start
 
@@ -614,6 +616,11 @@ struct Piece {
         // this one, so asking that would stop both for good.
         case 0x1C:
             EXPECT_EQ(text_at(r0), "/dev/sdio/slot0");
+            if (++slot.tried_opens == slot.fails_open) {
+                arm.r[0] = static_cast<u32>(-6);
+                return true;
+            }
+            EXPECT_EQ(slot.opens, slot.closes);  // never a second one beside it
             ++slot.opens;
             arm.r[0] = 33;
             return true;
@@ -968,6 +975,38 @@ void test_card_close_fails() {
     check_sum(p, 9, 2);
     EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
     EXPECT_EQ(p.slot.opens, p.slot.closes);
+}
+
+// The same rule where the piece brings the card up itself, which opens the slot anew.
+void test_card_reopen_fails() {
+    {
+        Piece p(changed());
+        p.slot.ready = false;
+        p.slot.fails_open = 2;
+        EXPECT_EQ(p.now(IOSRT_CARD_START), kCardError);
+        const iosrt_card_state state = p.state().card;
+        EXPECT_TRUE(state.error == IOSRT_CARD_OPEN && state.answer == -6 && state.detail == 1);
+        EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);  // nothing is open
+        EXPECT_EQ(p.slot.opens, p.slot.closes);
+        EXPECT_EQ(p.state().card.answer, -6);
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        check_sum(p, 9, 2);
+    }
+    // The close before that refused, once and more often.
+    for (const int refused : {1, 2, 3}) {
+        Piece p(changed());
+        p.slot.ready = false;
+        p.slot.refused_closes = refused;
+        EXPECT_EQ(p.now(IOSRT_CARD_START), kCardError);
+        const iosrt_card_state state = p.state().card;
+        EXPECT_TRUE(state.error == IOSRT_CARD_OPEN && state.answer == -4 && state.detail == 2);
+        EXPECT_EQ(p.slot.opens, 1);
+        // The start itself tries a second time to let go.
+        if (refused == 3) EXPECT_EQ(p.now(IOSRT_CARD_STOP), kCardError);
+        EXPECT_EQ(p.slot.closes, refused == 1 ? 1 : 0);
+        EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+        EXPECT_EQ(p.slot.closes, 1);
+    }
 }
 
 // Everything that leaves the disc drive's program word for word as it was.
@@ -1448,6 +1487,7 @@ int main() {
     test_card_ranges();
     test_card_failures();
     test_card_close_fails();
+    test_card_reopen_fails();
     test_disc_list();
     test_bad_lists();
     test_game_reads();

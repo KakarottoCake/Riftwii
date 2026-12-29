@@ -490,8 +490,13 @@ namespace {
 
 // RiftWii off the card, for the piece: the log closed, the card unmounted, the
 // driver stopped, and nothing of RiftWii's starts it again until TakeCard. False,
-// with the reason, when the driver did not stop; the card is mounted then.
+// with the reason, when the driver did not stop; the card is mounted then. Also
+// false while an earlier turn of the piece is not surely over: that stays known.
 bool LetGoOfCard(std::string& error) {
+    if (sd_held_by_ios_piece()) {
+        error = "RiftWii's piece may still have the card from before";
+        return false;
+    }
     LogClose();
     fatUnmount("sd:");
     if (!sd_interface()->shutdown()) {
