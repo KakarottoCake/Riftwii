@@ -76,6 +76,7 @@ bool KeepSum(const std::string& game, const std::string& sum, const std::string&
                 error = "other data than in an earlier test of this game: " + std::string(rest);
             }
         }
+        if (std::ferror(file) != 0 && error.empty()) error = std::string(kSumsPath) + " could not be read to its end";
         std::fclose(file);
     }
     if (!error.empty()) return false;

@@ -73,10 +73,8 @@ public:
     }
     void answered(std::int32_t answer) {
         waiting_ = false;
-        if (question_ != IOSRT_CARD_STOP) return;
-        // After a stop that failed the next one says 0 without doing anything.
-        if (answer != 0) stop_failed_ = true;
-        if (!stop_failed_) taken_ = false;
+        // 0 only once the piece has closed the slot; after a failed try it tries again.
+        if (question_ == IOSRT_CARD_STOP && answer == 0) taken_ = false;
     }
     // Its device is not there: another IOS runs.
     void no_device() { *this = IosCardTurn(); }
@@ -85,7 +83,7 @@ public:
 
 private:
     std::uint32_t question_ = 0;
-    bool waiting_ = false, taken_ = false, stop_failed_ = false;
+    bool waiting_ = false, taken_ = false;
 };
 
 // A part of the memory the kernel itself sets up, whoever uses it then.

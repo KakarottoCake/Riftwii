@@ -395,6 +395,7 @@ struct Slot {
     int polls_left = 2;  // until the card says that it is up
     bool never_up = false;
     int opens = 0, closes = 0, reads = 0;
+    int refused_closes = 0;  // so many first
     bool selected = false;
     u32 wii_sector = 0x80000000;  // has the word of a Wii disc's start
 
@@ -618,6 +619,11 @@ struct Piece {
             return true;
         case 0x1D:
             EXPECT_EQ(r0, 33u);
+            if (slot.refused_closes != 0) {
+                --slot.refused_closes;
+                arm.r[0] = static_cast<u32>(-4);
+                return true;
+            }
             ++slot.closes;
             return true;
         case 0x21:
@@ -934,6 +940,36 @@ void test_card_failures() {
     }
 }
 
+// A slot that does not close is still the piece's: no stop says 0 before it has.
+void test_card_close_fails() {
+    Piece p(changed());
+    EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+    p.slot.refused_closes = 2;
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(p.now(IOSRT_CARD_STOP), kCardError);
+        const iosrt_card_state state = p.state().card;
+        EXPECT_TRUE(state.started == 0 && state.error == IOSRT_CARD_OPEN && state.answer == -4);
+        EXPECT_EQ(p.slot.closes, 0);
+    }
+    EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1), kCardError);  // let go of in between
+    EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+    EXPECT_EQ(p.slot.closes, 1);
+    EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+    EXPECT_EQ(p.slot.closes, 1);
+    // The same after a start that failed: its own reason, and the slot still open.
+    p.slot.card = false;
+    p.slot.refused_closes = 2;
+    EXPECT_EQ(p.now(IOSRT_CARD_START), kCardError);
+    EXPECT_EQ(p.state().card.error, static_cast<u32>(IOSRT_CARD_MISSING));
+    EXPECT_EQ(p.now(IOSRT_CARD_STOP), kCardError);
+    p.slot.card = true;
+    EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);  // closes it first
+    EXPECT_TRUE(p.slot.opens == 3 && p.slot.closes == 2);
+    check_sum(p, 9, 2);
+    EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+    EXPECT_EQ(p.slot.opens, p.slot.closes);
+}
+
 // Everything that leaves the disc drive's program word for word as it was.
 void test_left_alone() {
     const IosDiscModule disc = made_up_disc();
@@ -1067,7 +1103,10 @@ void test_disc_list() {
     refused({100, {{10, 7, 10}, {0, 50, 1}}}, "damaged", out.size());
     refused({100, {{0, 7, 101}}}, "damaged", out.size());
     refused({100, {{100, 7, 1}}}, "damaged", out.size());
-    refused({100, {{0, 0xFFFFFFFE, 2}}}, "damaged", out.size());
+    refused({100, {{0, 0xFFFFFFFE, 3}}}, "damaged", out.size());
+    refused({100, {{0, 0xFFFFFFFF, 1}}}, "damaged", out.size());  // the number that stands for a gap
+    // The last sectors there can be.
+    EXPECT_EQ(get32(disc_list({100, {{0, 0xFFFFFFFE, 2}}}), 12), 0xFFFFFFFEu);
     refused(kMap, "too many pieces: 7", 8 + 6 * 12);
     D2xFragmentList most{IOSRT_DISC_PIECES + 1, {}};
     for (u32 i = 0; i < IOSRT_DISC_PIECES; ++i) most.entries.push_back({i, 10 + i * 2, 1});
@@ -1116,7 +1155,7 @@ void test_card_turn() {
     turn.asked(IOSRT_CARD_STOP);
     turn.answered(0);
     EXPECT_TRUE(turn.is_over());
-    // A stop that failed: a later one says 0 only because nothing is started.
+    // A stop that failed, and the next one.
     turn.begin();
     turn.asked(IOSRT_CARD_START);
     turn.answered(0);
@@ -1125,7 +1164,10 @@ void test_card_turn() {
     EXPECT_FALSE(turn.is_over());
     turn.asked(IOSRT_CARD_STOP);
     turn.answered(0);
-    EXPECT_FALSE(turn.is_over());
+    EXPECT_TRUE(turn.is_over());
+    turn.begin();
+    turn.asked(IOSRT_CARD_START);
+    turn.answered(0);
     turn.no_device();  // another IOS runs
     EXPECT_TRUE(turn.is_over());
     // No answer in time, to whatever it was: the piece may still be at it.
@@ -1270,8 +1312,17 @@ void test_game_errors() {
     g.slot.refused_reads = 2;
     g.check_read(0x00400020, 0x200, 0);
     EXPECT_EQ(last_error(), 0u);
-    EXPECT_EQ(g.command(0xA8, 0x40, 0, 0x00400020, 0x20), 0u);
-    EXPECT_EQ(g.state().disc.short_rooms, 1u);
+    // Longer than the room it names: nothing of it is written.
+    for (const auto& [bytes, room] : {std::pair<u32, u32>{0x40, 0x20}, {0x21, 0x20}, {4, 0}}) {
+        g.arm.memory[0x00400800] = 0x77777777;
+        const int before = g.slot.reads;
+        EXPECT_EQ(g.command(0xA8, bytes, 0, 0x00400800, room), kDriveError);
+        EXPECT_EQ(last_error(), 0x052400u);
+        EXPECT_EQ(g.arm.seen(0x00400800), 0x77777777u);
+        EXPECT_EQ(g.slot.reads, before);
+    }
+    EXPECT_EQ(g.command(0xD0, 1, 0, 0x00400800, 2047), kDriveError);
+    EXPECT_EQ(g.state().disc.short_rooms, 4u);
 
     // The drive's program asks before RiftWii's device is there: an error too.
     Game early;
@@ -1396,6 +1447,7 @@ int main() {
     test_card();
     test_card_ranges();
     test_card_failures();
+    test_card_close_fails();
     test_disc_list();
     test_bad_lists();
     test_game_reads();

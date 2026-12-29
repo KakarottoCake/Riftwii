@@ -109,7 +109,14 @@ void test_no_image() {
     put_be32(&bytes[0x34 + 2 * 0x20 + 20], ios_disc::kReadControlAt + 1 - 0x20208000);
     module = read(bytes);
     EXPECT_EQ(ios_disc_problem(module), "");
-    EXPECT_TRUE(module.image_problem.find("memory ends") != std::string::npos);
+    EXPECT_TRUE(module.image_problem.find("no memory") != std::string::npos);
+    // In a gap: the piece starts behind it, and the program's memory goes on.
+    bytes = make_module();
+    put_be32(&bytes[0x34 + 2 * 0x20 + 8], ios_disc::kReadControlAt + 1);
+    put_be32(&bytes[0x34 + 2 * 0x20 + 12], ios_disc::kReadControlAt + 1);
+    module = read(bytes);
+    EXPECT_TRUE(module.memory_from < ios_disc::kReadControlAt && module.memory_to > ios_disc::kReadControlAt + 2);
+    EXPECT_TRUE(module.image_problem.find("no memory") != std::string::npos);
     EXPECT_FALSE(IosDiscModule().image_problem.empty());
 }
 

@@ -273,8 +273,8 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   from the card, and the disc drive's thread copies it to where the game wants it.
   Reading straight into the game's memory would save that copy. It is left out
   until the two ways can be compared.
-- A read past the disc's end, to memory that is not the game's, or that the card
-  fails is answered with a drive error, at once.
+- A read past the disc's end, to memory that is not the game's, longer than the
+  room it names, or that the card fails is answered with a drive error, at once.
 - The disc drive's thread waits for the piece, and the piece never waits for the
   disc drive: it does not open `/dev/di`. When the piece's device is not there yet,
   the read fails instead of waiting.
@@ -388,6 +388,23 @@ A game from the card, in the same Dolphin build, with no disc in the drive
 The game read about 43.3 MB from the card and 42.4 MB from the disc. The first
 number may still have some of RiftWii's own reads in it.
 
+Two more games there, the same day, did not get to a title screen:
+
+- **New Super Mario Bros. Wii (SMNP01), a WBFS in one piece.** IOS refused to open
+  the game's partition (the drive interface's reply 64, ES result -2011). It did so
+  with the piece, and in the same way for the same file as a disc without the piece,
+  so that copy of the game can't be used for a test. The launch then stopped as it
+  should: the piece let go of the card, RiftWii had it back, and the log has the reason.
+- **Super Mario Galaxy as an ISO, cut at 4 GB.** A FAT32 file can't hold more, and no
+  game at hand is smaller. The partition opened, and then the game showed its disc
+  error. Its last read was for data behind the cut, which the piece refused. So this
+  shows that an ISO's partition opens and that a missing part is refused, and not that
+  a game plays from an ISO.
+
+`readtest` with Super Mario Galaxy, there too (one run): the piece, twice in one
+start, d2x on IOS249, both from the same scattered WBFS, and the disc drive with the
+game's disc read the same data in all of their rounds. The speeds from Dolphin say nothing about a Wii.
+
 ## What was not tested yet
 
 - **The piece in C, and its detours, on a real Wii.** The runs there were of the
@@ -395,7 +412,8 @@ number may still have some of RiftWii's own reads in it.
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
 - **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
   screen.
-- **`readtest`.** Only the choice of what it reads has a host test.
+- **`readtest`'s speeds.** They need a real Wii.
+- **An ISO up to a title screen**, and any second game.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but

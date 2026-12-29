@@ -48,7 +48,8 @@ static uint32_t registers[8] ALONE;
 static struct ios_vector vectors[4] ALONE;
 uint32_t iosrt_card_room[IOSRT_CARD_ROOM_SECTORS * IOSRT_SECTOR_BYTES / 4] ALONE;
 
-static int32_t handle; /* negative after an open that failed */
+static int32_t handle;
+static uint32_t has_handle; /* until a close that IOS says went well */
 static uint32_t address; /* the card's, in the top half */
 static uint32_t timer_room[2];
 static int32_t timer_queue, has_timer_queue;
@@ -205,11 +206,22 @@ static int32_t bring_up(void) {
     return address != 0 ? 0 : failed(IOSRT_CARD_IDENTIFY, 0, SEND_ADDRESS);
 }
 
+static int32_t let_go(void) {
+    int32_t answer;
+    if (!has_handle) return 0;
+    answer = ios_close(handle);
+    if (answer < 0) return failed(IOSRT_CARD_OPEN, answer, 2);
+    has_handle = 0;
+    return 0;
+}
+
 static int32_t start(void) {
     int32_t answer, told;
     uint32_t status;
+    if (let_go() != 0) return IOSRT_CARD_ERROR;
     handle = ios_open("/dev/sdio/slot0", 1);
     if (handle < 0) return failed(IOSRT_CARD_OPEN, handle, 0);
+    has_handle = 1;
     address = 0;
     iosrt_state.card.high_capacity = 0;
     answer = ask_word(RESET_CARD, 0, 0);
@@ -249,17 +261,15 @@ int32_t iosrt_card_start(void) {
         iosrt_state.card.started = 1;
         return 0;
     }
-    if (handle >= 0) ios_close(handle);
+    /* The reason stays the start's. A close that fails is tried again by a stop. */
+    if (has_handle && ios_close(handle) >= 0) has_handle = 0;
     return IOSRT_CARD_ERROR;
 }
 
 int32_t iosrt_card_stop(void) {
-    int32_t answer;
-    if (!iosrt_state.card.started) return 0;
-    send(SELECT, TYPE_AC, REPLY_R1B, 0, 0, 0); /* none: the card is let go of */
-    answer = ios_close(handle);
+    if (iosrt_state.card.started) send(SELECT, TYPE_AC, REPLY_R1B, 0, 0, 0); /* none: the card is let go of */
     iosrt_state.card.started = 0;
-    return answer < 0 ? failed(IOSRT_CARD_OPEN, answer, 2) : 0;
+    return let_go();
 }
 
 int32_t iosrt_card_check(uint32_t sector, uint32_t count) {

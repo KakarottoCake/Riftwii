@@ -91,6 +91,16 @@ void find_references(const std::uint8_t* data, const std::vector<IosSegment>& se
         place.problem = std::to_string(into) + " other places go into the middle of its start";
 }
 
+// Whether one loaded piece has all of it, in the file or only in memory.
+bool has_memory(const std::vector<IosSegment>& segments, std::uint32_t address, std::uint32_t bytes) {
+    for (const IosSegment& segment : segments) {
+        if (segment.type == kIosSegmentLoaded && address >= segment.virtual_address && segment.memory_size >= bytes &&
+            address - segment.virtual_address <= segment.memory_size - bytes)
+            return true;
+    }
+    return false;
+}
+
 void read_place(const std::uint8_t* data, const std::vector<IosSegment>& segments, std::uint32_t address,
                 IosDiscPlace& place) {
     place = IosDiscPlace{};
@@ -149,8 +159,8 @@ bool read_ios_disc_module(const std::uint8_t* data, std::size_t size, IosDiscMod
     // push {..., lr}
     if (read_hash == nullptr || (be16(read_hash) & 0xFF00) != 0xB500)
         out.image_problem = "what reads a disc's hash is not where it should be";
-    else if (kReadControlAt < out.memory_from || kReadControlAt + 2 > out.memory_to)
-        out.image_problem = "its memory ends before what it keeps about the disc";
+    else if (!has_memory(out.segments, kReadControlAt, 2))
+        out.image_problem = "it has no memory where it should keep what it knows of the disc";
     else
         out.image_problem.clear();
     error.clear();

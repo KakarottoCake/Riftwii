@@ -598,6 +598,7 @@ if(BUILD_TESTING)
     add_executable(d2xsd_tests tests/d2xsd_tests.cpp wii/storage/d2xsd.cpp wii/core/mem1tail.c)
     target_include_directories(d2xsd_tests PRIVATE tests/wii_mock wii/storage wii/core runtime)
     target_compile_options(d2xsd_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD)
     add_test(NAME d2xsd COMMAND d2xsd_tests)
     # d2x's NAND emulation from the SD card (#128): the card let go before
     # d2x's FAT module mounts it, against a mocked IOS and libfat.

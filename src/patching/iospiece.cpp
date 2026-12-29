@@ -452,7 +452,7 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
     };
     for (const D2xFragment& entry : map.entries) {
         if (entry.count == 0 || entry.offset < at || entry.offset >= map.size || entry.count > map.size - entry.offset ||
-            entry.sector > 0xFFFFFFFFu - entry.count) {
+            entry.sector == IOSRT_DISC_HOLE || std::uint64_t{entry.sector} + entry.count > 0x100000000ull) {
             error = "the image's list of pieces is damaged at sector " + std::to_string(entry.offset);
             return false;
         }

@@ -58,6 +58,8 @@ constexpr int kPieceWaitMs = 1000;
 constexpr int kPieceReplyMs = 2000;
 // One about the card, which the piece may have to wake or ask three times.
 constexpr int kCardReplyMs = 15000;
+// How often the piece is told to let go of the card, when closing the slot fails.
+constexpr int kStopTries = 2;
 constexpr s32 kNoSuchDevice = -6;
 // How long the disc drive's program may take to be loaded.
 constexpr int kDiscWaitMs = 2000;
@@ -393,7 +395,7 @@ void SayGame(const std::string& start, const iosrt_disc_state& disc) {
         std::to_string(disc.reads) + " reads of " + std::to_string(disc.read_sectors) + " sectors");
     Say(start + "reads outside the disc " + std::to_string(disc.refused) + ", failed " + std::to_string(disc.failed) +
         ", to a forbidden place " + std::to_string(disc.bad_places) + ", longer than their room " +
-        std::to_string(disc.short_rooms) + "; the last of the first three: word " + hex(disc.last_at) + ", " +
+        std::to_string(disc.short_rooms) + "; the last of these four: word " + hex(disc.last_at) + ", " +
         std::to_string(disc.last_bytes) + " bytes to " + hex(disc.last_to) + " (" + std::to_string(disc.last_answer) +
         ")");
 }
@@ -479,7 +481,7 @@ bool LogIosPieceState(const char* when, std::string& error) {
     SayState(when, state);
     if (!g_piece_has_game) return true;
     const iosrt_disc_state& disc = state.disc;
-    if (disc.set && disc.reads != 0 && disc.failed == 0 && disc.bad_places == 0) return true;
+    if (disc.set && disc.reads != 0 && disc.failed == 0 && disc.bad_places == 0 && disc.short_rooms == 0) return true;
     error = "the game's reads were not all answered from the card by RiftWii's piece";
     return false;
 }
@@ -583,7 +585,8 @@ bool ComparePartsInPiece(const std::vector<CardPart>& parts, NandBytes& room, st
             " (" + std::to_string(answer) + "): " + (same ? "the same" : "DIFFERENT"));
         if (!same) why = "the piece did not read the same from the card";
     }
-    if (!ask(IOSRT_CARD_STOP, 0, 0)) return false;
+    for (int tries = 0; tries < kStopTries && (tries == 0 || answer != 0); ++tries)
+        if (!ask(IOSRT_CARD_STOP, 0, 0)) return false;
     if (answer != 0 && why.empty()) why = "the piece could not let go of the card (" + std::to_string(answer) + ")";
     if (!ClosePiece(handle) && why.empty()) why = std::string(ios_piece::kDeviceName) + " did not close";
     if (why.empty()) return true;
@@ -667,7 +670,9 @@ s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
 bool EndGameInPiece(std::string& why) {
     bool known = false;
     const s32 cleared = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
-    if (known && cleared == 0) AskAlone(IOSRT_CARD_STOP, nullptr, 0, known);
+    s32 stopped = cleared;
+    for (int tries = 0; known && cleared == 0 && tries < kStopTries && (tries == 0 || stopped != 0); ++tries)
+        stopped = AskAlone(IOSRT_CARD_STOP, nullptr, 0, known);
     if (g_card_turn.is_over()) g_piece_has_game = false;
     return TakeCard(why);
 }

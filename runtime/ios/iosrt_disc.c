@@ -106,6 +106,7 @@ void iosrt_module_loaded(uint32_t header) {
 #define NO_ERROR 0u
 #define OUT_OF_DISC 0x052100u
 #define WRONG_DISC 0x053100u
+#define BAD_COMMAND 0x052400u
 #define CANT_READ 0x031100u
 /* Where discs of one and of two layers end, in words. */
 #define ONE_LAYER_WORDS 0x46090000u
@@ -190,8 +191,8 @@ static int32_t read_image(uint32_t *out, uint32_t bytes, uint32_t at, uint32_t o
     if (from < at || from >= end || bytes / 4 + (bytes % 4 != 0) > end - from)
         return fail_read(&disc->refused, OUT_OF_DISC, from, bytes, to, 0);
     if (!may_write(to, bytes)) return fail_read(&disc->bad_places, CANT_READ, from, bytes, to, 0);
-    /* d2x does not look at this. Counted, to see whether it can be refused. */
-    if (bytes > out_bytes) ++disc->short_rooms;
+    /* d2x does not look at this. */
+    if (bytes > out_bytes) return fail_read(&disc->short_rooms, BAD_COMMAND, from, bytes, to, 0);
     while (done < bytes) {
         const uint32_t word = from + done / 4;
         const uint32_t skip = word % SECTOR_WORDS * 4;

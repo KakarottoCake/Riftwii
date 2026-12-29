@@ -12,7 +12,10 @@
 
 #define IOSRT_ADDRESS 0x13700000u
 /* All the memory the program has: code, state, the room for card sectors, the
- * list of a disc's pieces, and the stack. */
+ * list of a disc's pieces, and the stack. 288 KB of MEM2, 235 of them for the
+ * longest list d2x takes too. It is where d2x's own modules go, which are not
+ * there on a copy with this program, and games have no use of it: it is IOS's part.
+ * Only test builds put the program anywhere. */
 #define IOSRT_MEMORY_BYTES 0x48000u
 #define IOSRT_STACK_BYTES 0x1000u
 
