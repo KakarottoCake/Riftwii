@@ -95,11 +95,12 @@ game from the card, below. The piece has no code that
 writes to the card.
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
-card, with no cIOS and nothing in the drive. It has to be a whole ISO or WBFS on
-the card. Each of these is refused, with its own reason: a USB drive, a network
-share, an RVZ, a GameCube game, mod packs, saves kept on the card, code mods and
-RiftPlay. A game that loads another IOS itself while it runs is not known before
-the launch, so that one is not refused: it loses the piece at that moment.
+card, with no cIOS and nothing in the drive. It has to be a whole ISO, WBFS or RVZ
+on the card. Each of these is refused, with its own reason: a USB drive, a network
+share, a GameCube game, packs that write or are on USB, saves kept on the card, code
+mods, RiftPlay, the two games known to load another IOS, and a game that uses the card
+slot itself. "How the card is shared" below has the details. Any other game that loads
+another IOS while it runs is not refused: it loses the piece at that moment.
 
 The log on the card ends when the piece takes the card, with a line saying so.
 From there on only the screen and the debug port tell what happens. When the
@@ -279,16 +280,47 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   disc drive: it does not open `/dev/di`. When the piece's device is not there yet,
   the read fails instead of waiting.
 
+What a game's start asks the drive: from IOS30 on, games first read 32 bytes far behind
+the disc's end, and then send command `0xA4` with a 4. Both must fail. After the first
+the error must be `0x052100`. After the second WiiBrew's page on `/dev/di` says that games
+take `0x053100` or `0x052000`, and it says that the command does not work on retail
+drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's drive answers
+`0x052000`. No run here shows which of the two a real drive gives.
+
+## How the card is shared
+
+- IOS's card slot must have one driver. While the piece has the card, RiftWii and the
+  code it puts beside a game ask the piece for sectors, on `/dev/sdio/sdhc`. The name and
+  the requests are d2x's, so both use it as they use d2x's.
+- **It only reads.** There is no request that writes, and RiftWii's own driver says that
+  the card is write-protected, so libfat refuses a write before it keeps a change for later.
+- Each request's list, addresses and lengths are checked. The room must be the game's
+  memory and in whole cache lines, because the card writes straight into it. The piece's
+  own 32 KB room is never used for this: the disc drive's thread may still be copying
+  from it.
+- A mod pack that only reads the card can be used. Refused, with the reason: packs with
+  saves or downloadable content, packs on the USB drive, code mods, saves on the card, and
+  RiftPlay. Riivolution's "file" device is off, as it can write.
+- The game's own Reset restarts it without its packs, because the request for that is
+  a write.
+- **An RVZ:** the disc drive's program gets only the disc's headers, as a list with gaps.
+  The data is read and decoded by RiftWii's code beside the game, as with d2x
+  (`docs/RVZ.md`). Its group table and headers are written to the card before the piece
+  gets it. Afterwards the file must still have the same size and headers.
+
 Known limits:
 
 - **A card that never answers.** The piece waits for IOS's card driver without a time
   limit. If that never answers, the game's read never ends and the game stands
   still. By its source, d2x waits for the same driver in the same way.
 - **A game that loads another IOS while it runs.** The new IOS has no piece in it, so
-  the game loses its disc at that moment. RiftWii has no list of such games and does
-  not refuse them.
+  the game loses its disc at that moment. RiftWii refuses Wii Fit Plus and Call of Duty 3,
+  the two that d2x has a rule for. There may be others.
 - **A game that uses the SD card itself.** Then two drivers would have the card at
-  once. RiftWii does not look for that and does not refuse such a game.
+  once. RiftWii refuses a game whose program, or a pack's memory patch, names the card slot.
+  A part that the game loads later is not seen. Where RiftWii's code is beside the game, such
+  a late open gets "no such device"; a game without packs that is no RVZ does not have
+  that code.
 - **Nothing to see after the start.** A read that fails then shows only as the game's
   own disc error.
 
@@ -421,8 +453,16 @@ the card at all. A WBFS leaves out what a disc does not use, and can be split.
 start, d2x on IOS249, both from the same scattered WBFS, and the disc drive with the
 game's disc read the same data in all of their rounds. The speeds from Dolphin say nothing about a Wii.
 
+The same on the build with the piece's card slot rule fixed (29 December 2026, one run of
+each): `readtest` read the same data twice again. Galaxy from the card got to its title
+screen, and IOS's log has all of its 1296 reads answered as good. New Super Mario Bros. Wii
+as an ISO could not be tried: its data ends at 4467 MB. The fixed path itself was not
+reached, because IOS starts the card there by itself.
+
 ## What was not tested yet
 
+- **The shared card, a pack beside a game, an RVZ and the refused games.** So far these
+  ran in the host tests only, and the parts in the loader only compile.
 - **The piece in C, and its detours, on a real Wii.** The runs there were of the
   first piece, written by hand as ARM words.
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
@@ -478,8 +518,7 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Mod packs and saves on the card the game is played from, and games in other
-   formats.
+1. Packs that write, and saves, on the card the game is played from.
 2. The same for USB drives.
 3. Keeping all that when the game loads its own IOS.
 4. Longer tests on original Wiis, and any on a Wii U.
