@@ -1784,6 +1784,24 @@ void test_game_on_drive() {
     EXPECT_EQ(g.now(IOSRT_CARD_START), 0u);
     for (const u32 neither : {0u, 3u, 0xFFFFFFFFu}) EXPECT_EQ(set_disc(g, disc_list(kMap, neither)), kBadRequest);
     EXPECT_EQ(g.state().disc.set, 0u);
+    // Asleep in the middle of the game, and it says so until it runs again: the same
+    // read waits for it. One that takes too long is an error, and later reads work.
+    Game asleep;
+    asleep.start_on_drive();
+    asleep.check_read(0x00400020, 0x200, 0);
+    std::uint64_t before = asleep.waited_us;
+    asleep.usb.drives[0].sense = 0x020401;  // becoming ready
+    asleep.usb.drives[0].not_ready = 13;  // the read, and then one every half second
+    asleep.check_read(0x00400020, 0x200, 0);
+    EXPECT_TRUE(asleep.waited_us - before >= 5000000 && asleep.waited_us - before <= 7000000);
+    EXPECT_EQ(asleep.state().disc.failed, 0u);
+    EXPECT_EQ(asleep.state().drive.resets, 0u);
+    before = asleep.waited_us;
+    asleep.usb.drives[0].not_ready = 1000;
+    EXPECT_EQ(asleep.command(0xA8, 0x200, 0, 0x00400000, 0x200), kDriveError);
+    EXPECT_TRUE(asleep.waited_us - before <= 11000000);
+    asleep.usb.drives[0].not_ready = 0;
+    asleep.check_read(0x00400020, 0x200, 0);
     // Unplugged: every read is an error.
     Game gone;
     gone.start_on_drive();

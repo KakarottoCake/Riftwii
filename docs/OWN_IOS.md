@@ -305,6 +305,11 @@ Known limits:
 - **A USB request that IOS never answers.** The piece calls it off after its time
   limit. If IOS does not give it back even then, no read is answered any more, empty
   parts of the disc included, because IOS could still write to the room.
+- **A drive that goes to sleep.** Nothing keeps it awake. The next read waits: about ten
+  seconds when the drive says that it is not ready, and about twenty when it just does
+  not answer, with one reset in between. After that the game gets a disc error, and its
+  next read tries anew. A drive that waits for a command to start again stays asleep,
+  because the piece does not send that command.
 - **A game that uses `/dev/usb/ven` itself**, for a microphone or a guitar. Then two
   programs use that device at once. RiftWii does not look for that.
 - **USB controllers and the drive together.** By its source, RiftWii reads the adapter
@@ -449,6 +454,19 @@ between, the piece read the same as RiftWii in all 24 parts of a file in 100 pie
 request failed, ran out of time or needed a reset, and RiftWii had the drive back each
 time. Dolphin counted no write to the drive.
 
+Games from the USB drive there, with no disc in the disc drive (29 December 2026, one run
+of each, 110 seconds, WBFS files scattered on purpose):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece count`, `usb RMGP01`, `launch` | Super Mario Galaxy, in 3343 fragments, reached its title screen: 44660 KiB read from the drive, 43460 KiB from the disc up to the same point of its own run |
+| the same with `usb RMCP01` | Mario Kart Wii, in 2851 fragments, reached its title screen, the intro film and the demo's races: 140852 KiB read |
+| the same with `usb RMGP01`, then `readtest` twice in place of `launch` | The same data in all rounds as through d2x, from the disc and from the card |
+
+All 1537 and 3521 of the games' decrypted reads were answered without an error. When the
+partition was open and after the read tests, the piece had counted no reset and no timeout. Dolphin
+counted no write to the drive and no failed command in any of the three.
+
 `readtest` with Super Mario Galaxy, there too (one run): the piece, twice in one
 start, d2x on IOS249, both from the same scattered WBFS, and the disc drive with the
 game's disc read the same data in all of their rounds. The speeds from Dolphin say nothing about a Wii.
@@ -460,9 +478,9 @@ game's disc read the same data in all of their rounds. The speeds from Dolphin s
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
 - **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
   screen.
-- **The piece's USB reads on a real drive.** `iosusb` ran in Dolphin once, with its
-  made-up drive, which never stalls, is slow or gets unplugged.
-- **A game from a USB drive.** It has run in the host tests only.
+- **The piece's USB reads and a game from a USB drive on a real Wii.** They ran in
+  Dolphin only, with its made-up drive, which never stalls, sleeps, is slow or gets
+  unplugged. A hub, the second port and two drives were not tried either.
 - **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
 - **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.
