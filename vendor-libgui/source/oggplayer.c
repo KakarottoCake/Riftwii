@@ -4,6 +4,7 @@
  
  Proper (standard) vorbis usage by Tantric, 2009
  Threading modifications/corrections by Tantric, 2009
+ The end of a song that plays once (finish_song) by RiftWii contributors, 2026
 
  Redistribution and use in source and binary forms, with or without 
  modification, are permitted provided that the following conditions are met:
@@ -32,6 +33,7 @@
 #include <tremor/ivorbiscodec.h>
 #include <tremor/ivorbisfile.h>
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <unistd.h>
 #include <string.h>
 
@@ -267,6 +269,7 @@ typedef struct
 	short pcmout[2][READ_SAMPLES + MAX_PCMOUT * 2]; /* take 4k out of the data segment, not the stack */
 	int pcmout_pos;
 	int pcm_indx;
+	int last_sent; // samples in the piece last given to the voice
 
 } private_data_ogg;
 
@@ -300,6 +303,7 @@ static void ogg_add_callback(int voice)
 				(void *) private_ogg.pcmout[private_ogg.pcmout_pos],
 				private_ogg.pcm_indx << 1) == 0)
 		{
+			private_ogg.last_sent = private_ogg.pcm_indx;
 			private_ogg.pcmout_pos ^= 1;
 			private_ogg.pcm_indx = 0;
 			private_ogg.flag = 0;
@@ -316,9 +320,64 @@ static void ogg_add_callback(int voice)
 	}
 }
 
+/* How long the wait for the last piece goes on after its own length, in
+ milliseconds. The mixer works in steps of 1024 samples at 48 kHz (21.3 ms):
+ it may start on the piece one step late, and the last step may be under way. */
+#define END_MARGIN_MS 50
+
+/* Fills the rest of the song's last piece with silence. Only full pieces are
+ sent, so a part-filled one (or a whole song shorter than one) would never be
+ heard. */
+static void fill_last_piece(private_data_ogg * priv)
+{
+	if (priv->pcm_indx <= 0 || priv->pcm_indx >= READ_SAMPLES)
+		return;
+
+	memset(&priv->pcmout[priv->pcmout_pos][priv->pcm_indx], 0,
+			(READ_SAMPLES - priv->pcm_indx) * sizeof(short));
+	priv->pcm_indx = READ_SAMPLES;
+}
+
+/* Waits until the last piece has been played, then stops the voice and reports
+ the end of the song. A voice with a callback never stops by itself, and its
+ status does not tell when it has run dry, so the wait goes by the time the
+ piece lasts, as for MP3 songs (wii/menu/mp3plugin.cpp). While paused the song
+ has not ended; the wait then starts again. */
+static void finish_song(private_data_ogg * priv)
+{
+	u64 deadline = 0;
+
+	while (ogg_thread_running)
+	{
+		if ((priv->flag & 128) || ASND_TestVoiceBufferReady(0) != 1)
+		{
+			deadline = 0;
+			usleep(2000);
+			continue;
+		}
+		if (deadline == 0)
+		{
+			u32 samples_per_second = priv->vi->rate * priv->vi->channels;
+			u32 piece_ms = 0;
+
+			if (samples_per_second > 0)
+				piece_ms = (u32) ((u64) priv->last_sent * 1000 / samples_per_second);
+			deadline = gettime() + millisecs_to_ticks(piece_ms + END_MARGIN_MS);
+		}
+		if (gettime() >= deadline)
+		{
+			ASND_StopVoice(0);
+			priv->eof = 1;
+			return;
+		}
+		usleep(2000);
+	}
+}
+
 static void * ogg_player_thread(private_data_ogg * priv)
 {
 	int first_time = 1;
+	int all_decoded = 0; // a song that plays once has been read to its end
 	long ret;
 
 	//init
@@ -330,14 +389,17 @@ static void * ogg_player_thread(private_data_ogg * priv)
 
 	priv[0].pcm_indx = 0;
 	priv[0].pcmout_pos = 0;
+	priv[0].last_sent = 0;
 	priv[0].eof = 0;
 	priv[0].flag = 0;
 	priv[0].current_section = 0;
 
 	ogg_thread_running = 1;
 
-	while (!priv[0].eof && ogg_thread_running)
+	while (ogg_thread_running)
 	{
+		if (first_time)
+			priv[0].flag &= ~64; // resumed before the voice has started: no callback will wake this thread
 		if (priv[0].flag)
 			LWP_ThreadSleep(oggplayer_queue); // wait only when i have samples to send
 
@@ -348,6 +410,12 @@ static void * ogg_player_thread(private_data_ogg * priv)
 			{
 				priv[0].flag |= 64;
 				continue;
+			}
+			if (all_decoded && priv[0].pcm_indx == 0)
+			{
+				// everything has been given to the voice
+				finish_song(priv);
+				break;
 			}
 			if (priv[0].pcm_indx < READ_SAMPLES)
 			{
@@ -370,7 +438,10 @@ static void * ogg_player_thread(private_data_ogg * priv)
 					if (priv[0].mode & 1)
 						ov_time_seek(&priv[0].vf, 0); // repeat
 					else
-						priv[0].eof = 1; // stops
+					{
+						all_decoded = 1; // stops once it has been played
+						fill_last_piece(priv);
+					}
 				}
 				else if (ret < 0)
 				{
@@ -381,7 +452,10 @@ static void * ogg_player_thread(private_data_ogg * priv)
 						if (priv[0].mode & 1)
 							ov_time_seek(&priv[0].vf, 0); // repeat
 						else
-							priv[0].eof = 1; // stops
+						{
+							all_decoded = 1; // stops once it has been played
+							fill_last_piece(priv);
+						}
 					}
 				}
 				else
@@ -406,6 +480,7 @@ static void * ogg_player_thread(private_data_ogg * priv)
 							(void *) priv[0].pcmout[priv[0].pcmout_pos],
 							priv[0].pcm_indx << 1, priv[0].volume,
 							priv[0].volume, ogg_add_callback);
+					priv[0].last_sent = priv[0].pcm_indx;
 					priv[0].pcmout_pos ^= 1;
 					priv[0].pcm_indx = 0;
 					priv[0].flag = 0;
@@ -416,6 +491,7 @@ static void * ogg_player_thread(private_data_ogg * priv)
 							(void *) priv[0].pcmout[priv[0].pcmout_pos],
 							priv[0].pcm_indx << 1, priv[0].volume,
 							priv[0].volume, ogg_add_callback);
+					priv[0].last_sent = priv[0].pcm_indx;
 					priv[0].pcmout_pos ^= 1;
 					priv[0].pcm_indx = 0;
 					priv[0].flag = 0;

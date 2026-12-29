@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "menumusic.hpp"
 
-#include <asndlib.h>
 #include <dirent.h>
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
@@ -73,7 +72,7 @@ bool g_kept_for_launch = false;
 // When the music starts after the Wii Menu's opening sound (gettime ticks;
 // 0: no start waiting). MenuMusicStartAfter sets it, MenuMusicService acts on it.
 u64 g_start_at = 0;
-bool g_mp3_paused = false;
+bool g_mp3_paused = false;  // the menu's music is paused (any format, not only MP3)
 u64 g_song_started = 0;  // when the player was last started, for PlayerEnded
 s32 g_resume_at_ms = -1;  // where the track was when a cIOS reload paused it
 
@@ -273,10 +272,12 @@ bool PlayerStart(s32 at_ms, int initial_volume = kVolume) {
 bool PlayerEnded() {
     // Give a newly started track a moment before checking whether it ended.
     if (ticks_to_millisecs(gettime() - g_song_started) < 1000) return false;
+    // A song that ended just before a banner's sound paused the music: the
+    // next one waits for that sound rather than starting over it.
+    if (g_mp3_paused) return false;
     if (g_format == MusicFormat::Mp3) return !Mp3PlayerIsPlaying();
-    // The Ogg decoder is done at the end of the file; the mixer still has
-    // its last piece to play.
-    return StatusOgg() == OGG_STATUS_EOF && ASND_StatusVoice(0) == SND_UNUSED;
+    // The Ogg player says so once the mixer has played its last piece too.
+    return StatusOgg() == OGG_STATUS_EOF;
 }
 
 void MusicVolume(int volume) {

@@ -582,6 +582,13 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(emulatorcovers_prepare PROPERTIES FIXTURES_SETUP emulatorcovers_card)
     set_tests_properties(emulatorcovers_restart PROPERTIES FIXTURES_REQUIRED emulatorcovers_card)
+    # The Ogg player's thread against a pretend mixer and decoder (#939): a
+    # song's end, pauses near it, and a looping song.
+    add_executable(oggplayer_tests tests/oggplayer_tests.cpp vendor-libgui/source/oggplayer.c)
+    target_include_directories(oggplayer_tests PRIVATE tests/ogg_mock vendor-libgui/source)
+    # The third-party player casts its file callbacks to Tremor's types.
+    target_compile_options(oggplayer_tests PRIVATE -Wall -Wextra -Werror -Wno-cast-function-type)
+    add_test(NAME oggplayer COMMAND oggplayer_tests)
     # The loading/copying light, including timer failures and shutdown.
     add_executable(disclight_tests tests/disclight_tests.cpp wii/core/disclight.cpp)
     target_include_directories(disclight_tests PRIVATE tests/disclight_mock wii/core)
