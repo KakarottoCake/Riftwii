@@ -73,6 +73,19 @@ void* (*g_thread)(void*) = nullptr;
 void* g_thread_argument = nullptr;
 bool g_signalled = false;
 
+// What had been heard when the player first said that the song has ended.
+bool g_end_seen = false;
+std::size_t g_heard_at_end = 0;
+bool g_voice_free_at_end = false;
+
+// The menu may look at any moment, so this looks whenever the clock moves.
+void LookForEnd() {
+    if (g_end_seen || StatusOgg() != OGG_STATUS_EOF) return;
+    g_end_seen = true;
+    g_heard_at_end = g_heard.size();
+    g_voice_free_at_end = ASND_StatusVoice(0) == SND_UNUSED;
+}
+
 void MixerStep() {
     if (g_voice.used && g_voice.queued.count == 0 && g_voice.callback) g_voice.callback(0);
     g_voice.starting = false;
@@ -99,6 +112,7 @@ void MixerStep() {
 }
 
 void Advance(std::uint64_t microseconds) {
+    LookForEnd();
     const std::uint64_t until = g_now + microseconds;
     while (true) {
         std::uint64_t next = g_next_step;
@@ -135,6 +149,9 @@ void NewSong(std::size_t samples, int channels, long rate, std::uint64_t first_s
     g_voice = Voice{};
     g_heard.clear();
     g_last_sound_at = 0;
+    g_end_seen = false;
+    g_heard_at_end = 0;
+    g_voice_free_at_end = false;
     g_read_error = 0;
     g_info.channels = channels;
     g_info.rate = rate;
@@ -152,6 +169,12 @@ void Run(int mode) {
     // What was planned for later still happens, such as the end of a pause
     // that the song must not have ended in.
     while (!g_events.empty()) Advance(1000);
+    LookForEnd();
+    // The end is never reported before the whole song has been heard.
+    if (g_end_seen) {
+        EXPECT_TRUE(g_heard_at_end >= g_song.size());
+        EXPECT_TRUE(g_voice_free_at_end);
+    }
 }
 
 bool HeardWholeSongOnce() {
