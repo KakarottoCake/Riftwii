@@ -91,7 +91,8 @@ For things that worked, a short "works" with the game, where it ran from
   screen; the menu fills the screen again after each, and so does the Wii
   Menu. The bars also come with the menu on a cIOS (Settings > Menu IOS).
   The loading screen after Play keeps the menu's shape: the TV switches as
-  the game starts (earlier only for a GameCube game that needs the USB drive).
+  the game starts (earlier only for a GameCube game that needs the USB drive,
+  or when IOS can't be told to keep the hardware access: the log says so).
   A launch called off at a question (a mod whose files are missing) leaves
   the menu as it was.
   Then Widescreen menu on 4:3 gives the menu itself the bars; a Wii game

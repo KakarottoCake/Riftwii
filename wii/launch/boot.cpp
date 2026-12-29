@@ -6630,8 +6630,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
                 std::string system_error;
                 LaunchMusicEnd("the Wii starts the channel from the copied NAND");
                 StopDiscLight();
-                TvShapeSwitchNow();
-                TvShapePutIosBack();
+                TvShapeLeave();
                 launch_emulated_channel_with_system(files.title_id, system_error);
                 discLight.Restart();  // a returned system launch failed; try the next IOS
                 logf("Wii channels: on IOS%d, %s.\n", IOS_GetVersion(), system_error.c_str());

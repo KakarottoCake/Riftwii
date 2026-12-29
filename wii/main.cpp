@@ -151,12 +151,11 @@ void HandToSystem(u64 title) {
     riftwii::wii::SavePlayerOrderAfterShutdown();
     UnmountDrives();
     riftwii::wii::StopDiscLight();
-    riftwii::wii::TvShapeSwitchNow();
-    riftwii::wii::TvShapePutIosBack();  // RiftWii's own loader may have tried first
+    riftwii::wii::TvShapeLeave();
     if (WII_Initialize() >= 0) WII_LaunchTitle(title);
     // It did not start: the Wii Menu gets the console's own shape.
     riftwii::wii::SetTvShape(riftwii::TvShape::Console);
-    riftwii::wii::TvShapeSwitchNow();
+    riftwii::wii::TvShapeLeave();
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 }
 
@@ -276,7 +275,7 @@ void StartChannel(u64 title) {
 void LeaveTo(int where) {
     // The next program finds the console's own shape, not the menu's.
     riftwii::wii::SetTvShape(riftwii::TvShape::Console);
-    riftwii::wii::TvShapeSwitchNow();
+    riftwii::wii::TvShapeLeave();
     if (where == 1) {
         // Started by the Homebrew Channel, std::exit goes back through its
         // stub; the drives finish their writes first all the same.

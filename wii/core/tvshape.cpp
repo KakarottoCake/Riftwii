@@ -83,9 +83,18 @@ bool SendConsoleSetting() {
     return false;
 }
 
+// What KeepAccessForLaunch changed goes back as it was. False when it can't.
+bool UndoEsChange() {
+    const bool undone = keepaccess_undo(&g_es_change) != 0;
+    g_es_change = keepaccess_change{};
+    return undone;
+}
+
 // Every way out through std::exit (back to the Homebrew Channel, a launch
-// that failed) leaves the console's own shape. No log here: the card is gone.
+// that failed) leaves the console's own shape, and IOS as it was. No log
+// here: the card is gone.
 void RestoreAtExit() {
+    UndoEsChange();
     const s32 aspect = CONF_GetAspectRatio();
     if (g_shape == TvShape::Console || (aspect != CONF_ASPECT_16_9 && aspect != CONF_ASPECT_4_3) ||
         read32(kHardwareAccess) != 0xFFFFFFFF) return;
@@ -193,11 +202,15 @@ void TvShapeIosReloaded() {
 
 void TvShapePutIosBack() {
     if (g_es_change.count == 0) return;
-    const bool undone = keepaccess_undo(&g_es_change) != 0;
-    g_es_change = keepaccess_change{};
+    const bool undone = UndoEsChange();
     // Without its number: the game's own may stand there by now.
     logf("Wii U picture: the running IOS's ES %s\n",
          undone ? "is as it was" : "could not be put back as it was");
+}
+
+void TvShapeLeave() {
+    TvShapeSwitchNow();
+    TvShapePutIosBack();
 }
 
 void TvShapeGameStarts() {

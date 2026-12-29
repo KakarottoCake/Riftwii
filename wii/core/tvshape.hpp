@@ -24,9 +24,16 @@ void TvShapeForMenu();
 // shape, and a launch that fails or is called off has nothing to undo.
 void SetTvShape(TvShape shape);
 
-// Switches the TV to that shape, if it has another: as the game starts
-// (TvShapeGameStarts), before the system starts a title, and in reload_ios
-// before a reload that can't keep the hardware access this needs.
+// The last step before anything but RiftWii runs: another program, a title
+// the system starts, the Wii Menu. The TV gets the shape set above, and IOS is
+// put back as it was. Every such way out calls it. The others: a game RiftWii
+// starts itself (TvShapeGameStarts), std::exit, which does its part on its own,
+// and a restart of RiftWii (TvShapePutIosBack).
+void TvShapeLeave();
+
+// Switches the TV to that shape, if it has another. Only TvShapeLeave and
+// TvShapeGameStarts do it at the right moment; reload_ios does it before a
+// reload that can't keep the hardware access this needs.
 void TvShapeSwitchNow();
 bool TvShapeSwitchWaits();
 
