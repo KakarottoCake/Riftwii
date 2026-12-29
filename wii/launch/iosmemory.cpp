@@ -406,6 +406,14 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     libogc_sd_stop();
     const ReloadResult reload = reload_ios(ios, error, true);
     if (reload == ReloadResult::Terminal) {
+        // What the stub did is told apart here: called and done, or never
+        // called. reload_ios only returns this once MEM2 reads back, and as
+        // it does itself, this goes to the screen alone: nothing asks IOS.
+        std::printf("IOS memory: IOS%d copy result: %s\n", ios,
+                    describe_ios_start(ReadBlockWord(block.get(), ios_start::kStartAnswer),
+                                       ReadBlockWord(block.get(), ios_start::kLoadedAt),
+                                       ReadBlockWord(block.get(), ios_start::kDifferentAt), image_bytes, changed_bytes)
+                        .c_str());
         // The console stops here, and what IOS still does is not known: the
         // heap must not write into a block the ARM may be running.
         block.release();
