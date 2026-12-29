@@ -178,6 +178,10 @@ class TriageTests(unittest.TestCase):
                               labels=["bug"]), ["gamecube"], False)
         other = BUG_FORM.replace("GameCube game", "Wii game").replace("Played on\n\nWii", "Played on\n\nWii U (Wii mode)")
         self.check(make_issue("It freezes", other, labels=["bug"]), ["wii u", "needs report"], True)
+        pasted = ("It froze.\n\n### Kind of game\n\nGameCube game\n\n### Played on\n\nWii U (Wii mode)\n\n"
+                  "### Controllers act as\n\nClassic Controller\n\n### How it went\n\nWorks")
+        other = BUG_FORM.replace("GameCube game", "Wii game").replace("The game freezes on the logo.", pasted)
+        self.check(make_issue("It freezes", other, labels=["bug"]), ["needs report"], True)
 
     def test_the_forms_have_what_the_rules_read(self):
         folder = ROOT / ".github/ISSUE_TEMPLATE"
@@ -185,7 +189,8 @@ class TriageTests(unittest.TestCase):
         controllers = (folder / "controller-override-game.yml").read_text(encoding="utf-8")
         for text, words in ((bug, ("label: Kind of game", "- GameCube game", "label: Played on", "- Wii U (Wii mode)",
                                    "label: RiftWii version", 'labels: ["bug"]')),
-                            (controllers, ("label: Controllers act as", "label: How it went", "- Works", "label: Played on"))):
+                            (controllers, ("label: Controllers act as", "label: How it went", "- Works", "label: Played on",
+                                           "- Wii U (Wii mode)"))):
             for line in words:
                 self.assertIn(line + "\n", text)
         # GitHub leaves out a label that doesn't exist.

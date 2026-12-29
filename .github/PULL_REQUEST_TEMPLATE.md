@@ -3,7 +3,7 @@ Title: what changes for players or for the code, in a full sentence.
 AGENTS.md has the rules for code, and docs/DEVELOPING.md how to build and test. -->
 
 ## Why
-<!-- What went wrong or was missing. "Fixes #123" closes that issue. -->
+<!-- What went wrong or was missing. "Fixes" and an issue's number closes that issue. -->
 
 ## What changed
 <!-- What it means for players. Add screenshots if it changes the menu. -->

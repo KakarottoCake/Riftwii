@@ -190,18 +190,26 @@ HAS_REPORT = pattern(
 )
 
 
-def form_answer(body, question):
-    """What was chosen for one question of an issue form, or an empty text."""
+def form_answer(body, question, last=False):
+    """What was chosen for one question of an issue form, or an empty text.
+
+    A player can paste text that looks like a question into a form's big text
+    box. The controller form has that box at its end, so the first match is the
+    real one; the bug form starts with it, so there the last one is."""
+    answers = []
     for section in ("\n" + body).split("\n### ")[1:]:
         heading, _, answer = section.partition("\n")
         if heading.strip() == question:
-            return answer.strip()
-    return ""
+            answers.append(answer.strip())
+    if not answers:
+        return ""
+    return answers[-1] if last else answers[0]
 
 
 def is_controller_form(body):
     """The "Controller override" form (.github/ISSUE_TEMPLATE) was filled in."""
-    return bool(form_answer(body, "Controllers act as") and form_answer(body, "How it went"))
+    return bool(not is_bug_form(body)
+                and form_answer(body, "Controllers act as") and form_answer(body, "How it went"))
 
 
 def is_bug_form(body):
@@ -244,7 +252,7 @@ def issue_type(title, body):
 def area_labels(title, body):
     labels = []
     if (GAMECUBE.search(title) or GAMECUBE_ID.search(title)
-            or form_answer(body, "Kind of game").startswith("GameCube")):
+            or form_answer(body, "Kind of game", last=True).startswith("GameCube")):
         labels.append("gamecube")
     if CONTROLLERS.search(title) or is_controller_form(body):
         labels.append("controllers")
@@ -252,7 +260,7 @@ def area_labels(title, body):
         labels.append("mods")
     if NETPLAY.search(title):
         labels.append("netplay")
-    if WII_U.search(title) or form_answer(body, "Played on").startswith("Wii U"):
+    if WII_U.search(title) or form_answer(body, "Played on", last=is_bug_form(body)).startswith("Wii U"):
         labels.append("wii u")
     return labels
 

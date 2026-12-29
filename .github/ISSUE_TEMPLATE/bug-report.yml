@@ -32,6 +32,7 @@ body:
         - Wii game
         - GameCube game
         - WiiWare or Virtual Console
+        - Emulator game or homebrew app
         - It isn't about a game
     validations:
       required: true
@@ -71,7 +72,7 @@ body:
     attributes:
       label: Problem report link
       description: |
-        This helps us the most. Go back to RiftWii after the problem (turn the Wii off and on if it froze). If it offers to send a report, choose **Send**. Otherwise go to **Settings > Help > Send a problem report**. Then type the link it shows here. If you can't send one, leave this empty.
+        This helps us the most. Go back to RiftWii after the problem (turn the Wii off and on if it froze). If it offers to send a report, choose **Send**. Otherwise go to **Settings > Help > Send a problem report**. Then type the link it shows here. If sending fails, drag the file `sd:/riftwii/report.txt` from your SD card into the "What happens" box instead. Can't do either? Leave this empty.
       placeholder: "https://dpaste.com/..."
     validations:
       required: false
