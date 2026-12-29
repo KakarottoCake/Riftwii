@@ -24,9 +24,11 @@ constexpr std::uint32_t kNotesHeaderBytes = 0x0C;
 constexpr std::uint32_t kProcessBytes = 0x28;
 constexpr std::uint32_t kNoteProcess = 0x0B, kNoteEntry = 0x09, kNotePriority = 0x7D, kNoteStackBytes = 0x7E,
                         kNoteStackTop = 0x7F;
-// How far everything behind the two lists moves: room for one entry in each,
-// rounded up to a cache line so that every piece keeps its alignment.
-constexpr std::uint32_t kShift = (kEntryBytes + kProcessBytes + 31) & ~31u;
+// How much longer the two lists get: one entry in each.
+constexpr std::uint32_t kGrowth = kEntryBytes + kProcessBytes;
+// How far everything behind them moves in the file: that, rounded up to a cache
+// line so that every piece keeps its alignment.
+constexpr std::uint32_t kShift = (kGrowth + 31) & ~31u;
 
 constexpr std::uint32_t kPage = 0x1000;
 constexpr std::uint32_t kPageTableSpan = 0x100000;
@@ -133,29 +135,28 @@ const std::uint8_t* elf_of(const std::uint8_t* data, const IosImage& image) {
     return data + kImageHeaderBytes + image.loader_size;
 }
 
-// Both lists grow where the kernel looks for them, inside the page IOS already
-// gives them. Says everything that is in the way, with the numbers.
+// The kernel looks for the lists at one address, so they grow where they are.
+// The loaded piece that holds them has far more memory than they fill: once
+// every process is started, the kernel makes its own heap there, over them. So
+// only what the file fills of it grows. Says what is in the way.
 std::string room_problem(const IosImage& image) {
     const IosSegment& loaded = image.segments[2];
-    const std::uint32_t from = loaded.physical_address;
-    const std::uint32_t end = from + loaded.memory_size;
-    std::string why;
-    if ((end - 1) / kPage != (end + kShift - 1) / kPage)
-        why += "; " + std::to_string(kShift) + " bytes more would cross into the page at " +
-               hex((end + kShift - 1) & ~(kPage - 1));
-    for (std::size_t i = 2; i < image.segments.size(); ++i) {
-        const IosSegment& segment = image.segments[i];
-        const std::uint64_t segment_end = std::uint64_t{segment.physical_address} + segment.memory_size;
-        if (segment.type != kIosSegmentLoaded || segment.physical_address >= std::uint64_t{end} + kShift ||
-            segment_end <= end) {
-            continue;
-        }
-        why += "; piece " + std::to_string(i) + " is in the way at " + hex(segment.physical_address) + " (" +
-               hex(segment.memory_size) + " bytes)";
+    const std::uint32_t from = loaded.physical_address + loaded.file_size;
+    if (loaded.memory_size - loaded.file_size < kGrowth) {
+        return "its two lists have no room to grow: at " + hex(loaded.physical_address) + " they fill " +
+               hex(loaded.file_size) + " of " + hex(loaded.memory_size) + " bytes, and " + std::to_string(kGrowth) +
+               " more are needed";
     }
-    if (why.empty()) return "";
-    return "its two lists have no room to grow: they are at " + hex(from) + ", " + hex(loaded.file_size) +
-           " bytes in the file and " + hex(loaded.memory_size) + " in memory, up to " + hex(end) + why;
+    for (std::size_t i = 3; i < image.segments.size(); ++i) {
+        const IosSegment& segment = image.segments[i];
+        if (segment.physical_address < from + kGrowth &&
+            std::uint64_t{segment.physical_address} + segment.memory_size > loaded.physical_address) {
+            return "its two lists have no room to grow: they end at " + hex(from) + ", and piece " +
+                   std::to_string(i) + " is in the way at " + hex(segment.physical_address) + " (" +
+                   hex(segment.memory_size) + " bytes)";
+        }
+    }
+    return "";
 }
 
 // The two lists must be laid out as in every known image: the table right
@@ -180,7 +181,7 @@ std::string lists_problem(const std::uint8_t* elf, const IosImage& image) {
     const std::uint32_t lists_bytes = table_bytes + notes.file_size;
     if (loaded.type != kIosSegmentLoaded || loaded.file_offset != kElfHeaderBytes ||
         loaded.virtual_address != table.virtual_address || loaded.physical_address != table.physical_address ||
-        loaded.file_size < lists_bytes || loaded.memory_size < loaded.file_size) {
+        loaded.file_size != lists_bytes || loaded.memory_size < loaded.file_size) {
         return "its two lists are not loaded as IOS has it";
     }
     const std::uint8_t* const list = elf + notes.file_offset;
@@ -236,6 +237,16 @@ std::string memory_problem(const std::uint8_t* data, const IosImage& image, cons
             return at + "the kernel uses it (" + hex(region.virtual_address) + ", " + hex(region.size) + " bytes)";
         if (region.domain != kSharedDomain && shares_page_table(region.virtual_address, region.size))
             return at + "the kernel closes it to others";
+    }
+    return "";
+}
+
+// The loaded pieces are in the order of the addresses programs see in every
+// known image, and Pro2vWii found that the kernel wants that.
+std::string order_problem(const IosImage& image) {
+    for (std::size_t i = 3; i < image.segments.size(); ++i) {
+        if (image.segments[i].virtual_address <= image.segments[i - 1].virtual_address)
+            return "piece " + std::to_string(i) + " is not in the order of the addresses";
     }
     return "";
 }
@@ -316,7 +327,9 @@ std::string ios_piece_problem(const std::uint8_t* data, std::size_t size, const 
         return "its file has another size than its header says";
     problem = lists_problem(elf_of(data, image), image);
     if (!problem.empty()) return problem;
-    return memory_problem(data, image, modules);
+    problem = memory_problem(data, image, modules);
+    if (!problem.empty()) return problem;
+    return order_problem(image);
 }
 
 std::string ios_piece_memory_problem(const std::uint8_t* data, std::size_t size, const IosImage& image,
@@ -371,8 +384,8 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
     piece.memory_size = kMemoryBytes;  // IOS clears what the file does not fill
     piece.flags = kFlags;
 
-    // The loaded pieces stay in the order of their addresses, as Pro2vWii
-    // found the kernel to want them; the new one goes in between.
+    // Kept in the order of the addresses (order_problem). The lists are at a
+    // higher one, so the piece comes before them, as Pro2vWii's do.
     std::uint32_t place = count;
     while (place > 2 && image.segments[place - 1].virtual_address > kAddress) --place;
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -387,8 +400,7 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
             segment.file_size += kProcessBytes;
             segment.memory_size += kProcessBytes;
         } else if (i == 2) {
-            segment.file_size += kShift;
-            segment.memory_size += kShift;
+            segment.file_size += kGrowth;  // inside the memory it has
         } else if (segment.file_offset >= old_lists_end) {
             segment.file_offset += kShift;
         }
@@ -405,7 +417,7 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
                                      kNotePriority,   kPriority,   kNoteStackBytes, kStackBytes,
                                      kNoteStackTop,   kAddress + kMemoryBytes};
     for (std::size_t i = 0; i < 10; ++i) put_be32(notes + notes_bytes + i * 4, process[i]);
-    // Anything IOS keeps behind the notes in the same loaded piece.
+    // Everything behind the two lists, as it was.
     const std::uint32_t rest_at = image.segments[1].file_offset + notes_bytes;
     std::memcpy(elf + rest_at + kShift, old_elf + rest_at, image.elf_size - rest_at);
 

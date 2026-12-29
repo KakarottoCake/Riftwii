@@ -39,6 +39,9 @@ constexpr u32 kKernelOffset = 0x280;  // in the ELF
 constexpr u32 kKernelBytes = 0x3000;
 constexpr u32 kModulesOffset = kKernelOffset + kKernelBytes;
 constexpr u32 kModuleBytes = 0x40;
+constexpr u32 kKernelPiece = 11;
+constexpr u32 kHeapBytes = 0xC0000;  // the lists' piece in memory
+constexpr u32 kGrowth = 0x48;
 constexpr u32 kElfBytes = kModulesOffset + 11 * kModuleBytes;
 constexpr u32 kRegionsOffset = kKernelOffset + 0x2800;
 constexpr u32 kStartNumber = 0x12345678;
@@ -51,7 +54,14 @@ void put_piece(Bytes& bytes, u32 index, const std::vector<u32>& words) {
     for (u32 i = 0; i < 8; ++i) put32(bytes, kTableAt + index * 0x20 + i * 4, words[i]);
 }
 
-u32 module_address(u32 index) { return 0x13A80000 + (index - 4) * 0x10000; }
+// In the order real images have: MEM2, what programs see elsewhere, the kernel.
+u32 module_address(u32 index) {
+    if (index == 3) return 0x13A80000;
+    return index < kKernelPiece ? 0x20000000 + (index - 4) * 0x10000 : 0xFFFF4000 + (index - 12) * 0x2000;
+}
+u32 module_physical(u32 index) {
+    return index > 3 && index < kKernelPiece ? 0x13A90000 + (index - 4) * 0x10000 : module_address(index);
+}
 
 Bytes make_image() {
     Bytes bytes(kElfAt + kElfBytes);
@@ -68,11 +78,13 @@ Bytes make_image() {
     put_piece(bytes, 0, {6, 0x34, 0x138F0000, 0x138F0000, kPieces * 0x20, kPieces * 0x20, 0x00F00004, 4});
     put_piece(bytes, 1, {4, 0x34 + kPieces * 0x20, 0x138F0000 + kPieces * 0x20, 0x138F0000 + kPieces * 0x20,
                          kNotesBytes, kNotesBytes, 0x00F00004, 4});
-    put_piece(bytes, 2, {1, 0x34, 0x138F0000, 0x138F0000, kListsBytes, kListsBytes, 0x00F00004, 0x1000});
-    put_piece(bytes, 3, {1, kKernelOffset, 0xFFFF0000, 0x0D410000, kKernelBytes, kKernelBytes, 5, 0x8000});
-    for (u32 i = 4; i < kPieces; ++i) {
-        put_piece(bytes, i, {1, kModulesOffset + (i - 4) * kModuleBytes, module_address(i), module_address(i),
+    put_piece(bytes, 2, {1, 0x34, 0x138F0000, 0x138F0000, kListsBytes, kHeapBytes, 0x00F00004, 0x1000});
+    put_piece(bytes, kKernelPiece, {1, kKernelOffset, 0xFFFF0000, 0x0D410000, kKernelBytes, kKernelBytes, 5, 0x8000});
+    for (u32 i = 3, at = kModulesOffset; i < kPieces; ++i) {
+        if (i == kKernelPiece) continue;
+        put_piece(bytes, i, {1, at, module_address(i), module_physical(i),
                              kModuleBytes, 0x2000, i << 20 | 5, 0x8000});
+        at += kModuleBytes;
     }
     const std::vector<u32> notes = {0,    kNotesBytes - 12, 6,
                                     0x0B, 0, 9, 0x20000001, 0x7D, 0x50, 0x7E, 0x4000, 0x7F, 0x20104000,
@@ -165,7 +177,10 @@ void test_changed_image() {
                 std::is_sorted(old_image.segments.begin() + 2, old_image.segments.end(),
                                [](const IosSegment& a, const IosSegment& b) { return a.virtual_address < b.virtual_address; }));
 
-    // The lists' own entries grew, by one entry each.
+    EXPECT_TRUE(std::is_sorted(image.segments.begin() + 2, image.segments.end(),
+                               [](const IosSegment& a, const IosSegment& b) { return a.virtual_address < b.virtual_address; }));
+
+    // The lists' own entries grew, by one entry each, inside the memory they had.
     EXPECT_EQ(image.segments[0].file_size, (kPieces + 1) * 0x20);
     EXPECT_EQ(image.segments[0].memory_size, (kPieces + 1) * 0x20);
     EXPECT_EQ(image.segments[1].file_offset, 0x34 + (kPieces + 1) * 0x20);
@@ -174,8 +189,10 @@ void test_changed_image() {
     EXPECT_EQ(image.segments[1].file_size, kNotesBytes + 0x28);
     EXPECT_EQ(image.segments[1].memory_size, kNotesBytes + 0x28);
     EXPECT_EQ(image.segments[3].file_offset, 0x34u);
-    EXPECT_EQ(image.segments[3].file_size, kListsBytes + kShift);
-    EXPECT_EQ(image.segments[3].memory_size, kListsBytes + kShift);
+    EXPECT_EQ(image.segments[3].file_size, kListsBytes + kGrowth);
+    EXPECT_EQ(image.segments[3].memory_size, kHeapBytes);
+    EXPECT_EQ(image.segments[3].file_offset + image.segments[3].file_size,
+              image.segments[1].file_offset + image.segments[1].file_size);
     EXPECT_EQ(image.segments[3].virtual_address, 0x138F0000u);
 
     // Every other piece: the same entry but for its place in the file, and
@@ -212,22 +229,6 @@ void test_changed_image() {
     EXPECT_FALSE(ios_piece_problem(after.data(), after.size(), image, kModules).empty());
 }
 
-// The piece is put by address, wherever that is in the table.
-void test_place_in_table() {
-    Bytes bytes = make_image();
-    put32(bytes, kTableAt + 2 * 0x20 + 8, 0x138F0000);
-    put_piece(bytes, 3, {1, kModulesOffset, 0x13600000, 0x13600000, kModuleBytes, 0x2000, kShared, 0x1000});
-    put_piece(bytes, 4, {1, kKernelOffset, 0xFFFF0000, 0x0D410000, kKernelBytes, kKernelBytes, 5, 0x8000});
-    std::swap_ranges(bytes.begin() + kTableAt + 3 * 0x20, bytes.begin() + kTableAt + 4 * 0x20,
-                     bytes.begin() + kTableAt + 14 * 0x20);
-    const IosImage image = parsed(bytes);
-    Bytes out(ios_piece_image_bytes(image));
-    std::string error;
-    EXPECT_TRUE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, 1, out.data(), out.size(), error));
-    EXPECT_EQ(parsed(out).segments[15].virtual_address, ios_piece::kAddress);
-    EXPECT_EQ(parsed(out).segments[14].virtual_address, 0x13600000u);
-}
-
 void test_refused_images() {
     EXPECT_EQ(problem(make_image()), "");
     Bytes bytes = make_image();
@@ -250,9 +251,13 @@ void test_refused_images() {
         {kTableAt + 0x40, 0, "not loaded as"},
         {kTableAt + 0x48, 0x138E0000, "not loaded as"},
         {kTableAt + 0x50, kListsBytes - 4, "not loaded as"},
-        {kTableAt + 0x54, 0xFC0, "no room to grow: they are at 0x138f0000, 0x0000023c bytes in the file and "
-                                 "0x00000fc0 in memory, up to 0x138f0fc0; 96 bytes more would cross into the page at 0x138f1000"},
-        {kTableAt + 4 * 0x20 + 12, 0x138F0280, "up to 0x138f023c; piece 4 is in the way at 0x138f0280 (0x00002000 bytes)"},
+        {kTableAt + 0x50, kListsBytes + 4, "not loaded as"},  // something else behind the lists
+        {kTableAt + 0x54, kListsBytes + kGrowth - 4,
+         "no room to grow: at 0x138f0000 they fill 0x0000023c of 0x00000280 bytes, and 72 more are needed"},
+        {kTableAt + 4 * 0x20 + 12, 0x138F0280,
+         "they end at 0x138f023c, and piece 4 is in the way at 0x138f0280 (0x00002000 bytes)"},
+        {kTableAt + 4 * 0x20 + 8, 0x20010000, "piece 5 is not in the order"},
+        {kTableAt + 3 * 0x20 + 8, 0x13600000, "piece 3 is not in the order"},
         {kTableAt + 5 * 0x20, 4, "unknown kind"},
         {kTableAt + 5 * 0x20 + 4, 0x100, "lies in its two lists"},
         {kNotesAt, 4, "unknown start"},
@@ -270,18 +275,16 @@ void test_refused_images() {
     }
 }
 
-// Each thing in the way is named, and only what is.
-void test_room_reasons() {
+// The smallest room, and what is said without judging the lists.
+void test_room() {
     Bytes bytes = make_image();
-    put32(bytes, kTableAt + 4 * 0x20 + 12, 0x138F0280);
-    EXPECT_TRUE(problem(bytes).find("cross") == std::string::npos);
+    put32(bytes, kTableAt + 0x54, kListsBytes + kGrowth);
+    EXPECT_EQ(problem(bytes), "");
     bytes = make_image();
-    put32(bytes, kTableAt + 0x54, 0xFC0);
-    EXPECT_TRUE(problem(bytes).find("in the way") == std::string::npos);
-    put32(bytes, kTableAt + 4 * 0x20 + 12, 0x138F1000);
-    const std::string both = problem(bytes);
-    EXPECT_TRUE(both.find("cross into the page") != std::string::npos);
-    EXPECT_TRUE(both.find("piece 4 is in the way at 0x138f1000") != std::string::npos);
+    put32(bytes, kTableAt + 4 * 0x20 + 12, 0x138F0284);
+    EXPECT_EQ(problem(bytes), "");
+    put32(bytes, kTableAt + 0x54, kListsBytes);
+    EXPECT_FALSE(problem(bytes).empty());
     // The piece's own memory is judged apart from that.
     const IosImage image = parsed(bytes);
     EXPECT_EQ(ios_piece_memory_problem(bytes.data(), bytes.size(), image, kModules), "");
@@ -360,6 +363,7 @@ struct Piece {
             arm.memory[at + i] = i < piece.file_size ? get32(image_bytes, kElfAt + piece.file_offset + i) : 0;
         arm.cpsr = arm926::kUserMode;
         arm.control = 0x1001;  // no data cache: IOS's calls write to memory here
+        arm.calls_allowed = true;
         arm.r[13] = at + ios_piece::kMemoryBytes;
         arm.r[14] = 0xFFFF0100;  // where a process ends
         arm.ios_call = [this, at](u32 number) {
@@ -473,9 +477,8 @@ void test_other_files() {
 
 int main() {
     test_changed_image();
-    test_place_in_table();
     test_refused_images();
-    test_room_reasons();
+    test_room();
     test_refused_memory();
     test_piece_answers();
     test_piece_stops();

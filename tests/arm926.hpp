@@ -42,6 +42,8 @@ public:
     // makes them: gets the number, and the registers through the stand-in.
     // False stops the run there.
     std::function<bool(u32)> ios_call;
+    // Whether bl is known. The next-IOS stub has no stack and must not use it.
+    bool calls_allowed = false;
 
     // Runs until it reaches `end`, or a branch to itself. Where it stopped.
     u32 run(u32 from, u32 end) {
@@ -200,7 +202,10 @@ private:
             return;
         }
         if ((op & 0x0E000000) == 0x0A000000) {
-            if ((op >> 24) & 1) r[14] = at + 4;
+            if ((op >> 24) & 1) {
+                if (!calls_allowed) return fail("a call", op);
+                r[14] = at + 4;
+            }
             u32 distance = op & 0xFFFFFF;
             if (distance & 0x800000) distance |= 0xFF000000;
             r[15] = at + 8 + distance * 4;
