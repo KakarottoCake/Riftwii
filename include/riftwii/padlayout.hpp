@@ -31,7 +31,12 @@
 // right; for the Wii Remote forms the Wii Remote's own a, b, 1, 2, plus,
 // minus, home, up, down, left, right (as the Wii Remote is held upright, so
 // in [sideways] the screen's left is the Wii Remote's up), [nunchuk] also c
-// and z (the Nunchuk's); `shake` (the Wii Remote forms); `none`.
+// and z (the Nunchuk's); `shake` (the Wii Remote forms); `none`. With a
+// Nunchuk, `shake` shakes both hands, `shake remote` the Wii Remote alone
+// and `shake nunchuk` the Nunchuk alone (the hand goes before any options):
+//
+//     x = shake remote              # Twilight Princess: the sword
+//     r = shake nunchuk burst 20    # and the spin attack
 //
 // Sticks: `stick = <job>` (the control stick) and `cstick = <job>`. Each
 // form has two stick jobs, one per stick as built: [classic] left, right;
@@ -102,9 +107,12 @@ constexpr int kGcLayoutVersion = 1;
 // One word per GameCube button, at the button's bit in a PADStatus button
 // word (left 0, right 1, down 2, up 3, z 4, r 5, l 6, a 8, b 9, x 10, y 11,
 // start 12): the Wii buttons it presses (KPAD's Classic Controller bits, or
-// the Wii Remote's and Nunchuk's), with kGcLayoutShake for a shake.
+// the Wii Remote's and Nunchuk's), with kGcLayoutShake for a shake (both
+// hands) or one of its two bits for one hand's.
 constexpr unsigned kGcLayoutButtons = 13;
-constexpr std::uint32_t kGcLayoutShake = 0x80000000u;
+constexpr std::uint32_t kGcLayoutShakeRemote = 0x80000000u;
+constexpr std::uint32_t kGcLayoutShakeNunchuk = 0x40000000u;
+constexpr std::uint32_t kGcLayoutShake = kGcLayoutShakeRemote | kGcLayoutShakeNunchuk;
 // A gesture: its number in GcLayout::gestures plus 1, in these bits
 // (runtime/rtshape.h's RTSHAPE_LAYOUT_GESTURE); 0 for none.
 constexpr std::uint32_t kGcLayoutGestureMask = 0x0F000000u;

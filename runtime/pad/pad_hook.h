@@ -200,7 +200,7 @@ struct rt_pad_context {
     uint32_t pad_read;
     struct rthome home;
     uint32_t home_buffer;      /* the KPAD buffer the stand-in's status went into last, when the game keeps it (0: on a stack) */
-    uint32_t home_fresh;       /* the KPAD read wrote it since the HOME Menu's last probe */
+    uint32_t home_fresh;       /* PAD_HOME_FRESH at a KPAD read that wrote it, one less each HOME Menu frame; 0: the game's reads have stopped */
     uint32_t home_writes;      /* statuses written in this stand-in's time */
     uint32_t home_judged;      /* this stand-in's end has been looked at, or who started it (pad_home_judge) */
     uint32_t last_pad_read;    /* when PADRead last ran (low bit set) */
