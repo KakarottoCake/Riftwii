@@ -32,11 +32,13 @@ constexpr std::uint32_t kCheckAt = 0x0C;     // a second word that must be as kn
 constexpr std::uint32_t kCheckIs = 0x10;
 // Read by next_ios, the code the kernel calls.
 constexpr std::uint32_t kArmed = 0x14;       // 0: turn the MMU off and return, nothing else
-// 0x18 to 0x1F: spare.
+constexpr std::uint32_t kPutBytes = 0x18;    // the image that goes in: the copy
+constexpr std::uint32_t kPutAddress = 0x1C;  // itself, or a changed one behind it
 constexpr std::uint32_t kImageBytes = 0x20;
 constexpr std::uint32_t kCopyAddress = 0x24;
-constexpr std::uint32_t kBlockFrom = 0x28;   // this block and the copy, which
+constexpr std::uint32_t kBlockFrom = 0x28;   // this block with its images, which
 constexpr std::uint32_t kBlockTo = 0x2C;     // the loaded image must not touch
+constexpr std::uint32_t kPutLimit = 0x30;    // nothing is written from here on
 // Written by change_word.
 constexpr std::uint32_t kChangeAnswer = 0x40;
 // Written by next_ios.
@@ -47,7 +49,7 @@ constexpr std::uint32_t kDifferentAt = 0x68;  // where the first word starts tha
 // CPSR at 0xB0). Then the code.
 constexpr std::uint32_t kChangeWordCode = 0xE0;
 constexpr std::uint32_t kNextIosCode = 0x17C;
-constexpr std::uint32_t kCodeEnd = 0x2EC;
+constexpr std::uint32_t kCodeEnd = 0x2F8;
 constexpr std::uint32_t kCopyAt = 0x300;  // the image's copy starts here
 }  // namespace ios_start
 
@@ -84,11 +86,22 @@ std::uint32_t ios_image_bytes(const IosImage& image);
 std::uint32_t ios_start_block_bytes(std::uint32_t image_bytes);
 
 // Fills `block` (ios_start_block_bytes long, at `address` as the ARM sees
-// it) for the running IOS's kernel. The copy itself is the caller's to put
-// at kCopyAt. False, with the reason, when it can't be done safely: the
-// running kernel must be a known one with the words the block checks.
+// it) for the running IOS's kernel, to put the copy in place. The copy itself
+// is the caller's to put at kCopyAt. False, with the reason, when it can't be
+// done safely: the running kernel must be a known one with the words the block
+// checks.
 bool make_ios_start_block(const IosImage& running, std::uint32_t image_bytes, std::uint32_t address,
                           std::uint8_t* block, std::string& error);
+
+// For a block that puts a changed image in place instead of the copy. What the
+// Wii loaded is still compared with the unchanged copy first. The changed image
+// is the caller's to put at ios_changed_image_at; it may be bigger than the
+// copy, and `limit` (as the ARM sees it) ends the memory it may be written to.
+// use_changed_image is for a block that make_ios_start_block filled, before
+// anything runs it, in ios_start_block_bytes(image_bytes, changed_bytes) bytes.
+std::uint32_t ios_changed_image_at(std::uint32_t image_bytes);
+std::uint32_t ios_start_block_bytes(std::uint32_t image_bytes, std::uint32_t changed_bytes);
+bool use_changed_image(std::uint8_t* block, std::uint32_t changed_bytes, std::uint32_t limit, std::string& error);
 
 // Turns a block whose change was made into one that takes it back.
 void undo_ios_start_block(std::uint8_t* block);
@@ -97,9 +110,10 @@ void undo_ios_start_block(std::uint8_t* block);
 // either of the ARM's two instruction sets.
 std::array<std::uint32_t, 8> ios_landing_words(std::uint32_t block_address);
 
-// What an answer means, for the log, as the end of a sentence.
+// What an answer means, for the log, as the end of a sentence. `changed_bytes`
+// is the size of a changed image, 0 when the copy itself goes in.
 std::string describe_ios_change(std::uint32_t answer);
 std::string describe_ios_start(std::uint32_t answer, std::uint32_t loaded_at, std::uint32_t different_at,
-                               std::uint32_t image_bytes);
+                               std::uint32_t image_bytes, std::uint32_t changed_bytes = 0);
 
 }  // namespace riftwii

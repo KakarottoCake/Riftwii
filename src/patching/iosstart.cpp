@@ -101,7 +101,7 @@ constexpr std::uint32_t kCode[] = {
     0xEE110F10,  // 1a0: mrc 15, 0, r0, cr1, cr0, {0}
     0xE3100005,  // 1a4: tst r0, #5
     0x13A00003,  // 1a8: movne r0, #3
-    0x1A000046,  // 1ac: bne 2cc <cache_on>
+    0x1A000049,  // 1ac: bne 2d8 <cache_on>
     // ip (r12) is the block. Save r4-r11 at 0x80, the CPSR at 0xB0, and
     // keep interrupts off while the copy runs (some 10 ms).
     0xE24FCF6E,  // 1b0: sub ip, pc, #440
@@ -118,84 +118,90 @@ constexpr std::uint32_t kCode[] = {
     0xE59C0014,  // 1d8: ldr r0, [ip, #20]
     0xE3500000,  // 1dc: cmp r0, #0
     0x03A09004,  // 1e0: moveq r9, #4
-    0x0A00002C,  // 1e4: beq 29c <finish>
-    // r1 image size, r2 the copy, r3 and r5 the block's ends. The image must
-    // be a whole number of words inside MEM2, clear of the block.
+    0x0A00002F,  // 1e4: beq 2a8 <finish>
+    // r1 image size, r2 the copy, r3 and r5 the block's ends, r4 the size of
+    // what goes in, r10 (sl) the end of the memory it may be written to. It
+    // is never smaller than the image, so its end is the one checked: a
+    // whole number of words inside MEM2, clear of the block.
     0xE28C0020,  // 1e8: add r0, ip, #32
     0xE890002E,  // 1ec: ldm r0, {r1, r2, r3, r5}
-    0xE3A09005,  // 1f0: mov r9, #5
-    0xE3160003,  // 1f4: tst r6, #3
-    0x1A000027,  // 1f8: bne 29c <finish>
-    0xE3560201,  // 1fc: cmp r6, #268435456
-    0x3A000025,  // 200: bcc 29c <finish>
-    0xE3560305,  // 204: cmp r6, #335544320
-    0x2A000023,  // 208: bcs 29c <finish>
-    0xE0867001,  // 20c: add r7, r6, r1
-    0xE3570305,  // 210: cmp r7, #335544320
-    0x8A000020,  // 214: bhi 29c <finish>
-    0xE3A09006,  // 218: mov r9, #6
-    0xE1570003,  // 21c: cmp r7, r3
-    0x9A000001,  // 220: bls 22c <apart>
-    0xE1560005,  // 224: cmp r6, r5
-    0x3A00001B,  // 228: bcc 29c <finish>
+    0xE59C4018,  // 1f0: ldr r4, [ip, #24]
+    0xE59CA030,  // 1f4: ldr sl, [ip, #48]
+    0xE3A09005,  // 1f8: mov r9, #5
+    0xE3160003,  // 1fc: tst r6, #3
+    0x1A000028,  // 200: bne 2a8 <finish>
+    0xE3560201,  // 204: cmp r6, #268435456
+    0x3A000026,  // 208: bcc 2a8 <finish>
+    0xE3560305,  // 20c: cmp r6, #335544320
+    0x2A000024,  // 210: bcs 2a8 <finish>
+    0xE0867004,  // 214: add r7, r6, r4
+    0xE157000A,  // 218: cmp r7, sl
+    0x8A000021,  // 21c: bhi 2a8 <finish>
+    0xE3A09006,  // 220: mov r9, #6
+    0xE1570003,  // 224: cmp r7, r3
+    0x9A000001,  // 228: bls 234 <apart>
+    0xE1560005,  // 22c: cmp r6, r5
+    0x3A00001C,  // 230: bcc 2a8 <finish>
     // apart: every word of the loaded image against the copy. The first that
     // differs ends it with nothing written.
-    0xE3A09007,  // 22c: mov r9, #7
-    0xE3A00000,  // 230: mov r0, #0
-    0xE7968000,  // 234: ldr r8, [r6, r0]
-    0xE792A000,  // 238: ldr sl, [r2, r0]
-    0xE158000A,  // 23c: cmp r8, sl
-    0x1A000014,  // 240: bne 298 <different>
-    0xE2800004,  // 244: add r0, r0, #4
-    0xE1500001,  // 248: cmp r0, r1
-    0x3AFFFFF8,  // 24c: bcc 234 <compare>
-    // Matched. The loaded image is wiped whole before the copy goes in, so
-    // what starts can only have come from the copy. The write buffer is
-    // drained after each loop: the data cache is off.
-    0xE3A09008,  // 250: mov r9, #8
-    0xE58C9060,  // 254: str r9, [ip, #96]
-    0xE3A08000,  // 258: mov r8, #0
-    0xE3A00000,  // 25c: mov r0, #0
-    0xE7868000,  // 260: str r8, [r6, r0]
-    0xE2800004,  // 264: add r0, r0, #4
-    0xE1500001,  // 268: cmp r0, r1
-    0x3AFFFFFB,  // 26c: bcc 260 <wipe>
-    0xEE078F9A,  // 270: mcr 15, 0, r8, cr7, cr10, {4}
-    0xE3A00000,  // 274: mov r0, #0
-    0xE792A000,  // 278: ldr sl, [r2, r0]
-    0xE786A000,  // 27c: str sl, [r6, r0]
-    0xE2800004,  // 280: add r0, r0, #4
-    0xE1500001,  // 284: cmp r0, r1
-    0x3AFFFFFA,  // 288: bcc 278 <copy>
-    0xEE078F9A,  // 28c: mcr 15, 0, r8, cr7, cr10, {4}
-    0xE3A09002,  // 290: mov r9, #2
-    0xEA000000,  // 294: b 29c <finish>
-    0xE58C0068,  // 298: str r0, [ip, #104]
+    0xE3A09007,  // 234: mov r9, #7
+    0xE3A00000,  // 238: mov r0, #0
+    0xE7968000,  // 23c: ldr r8, [r6, r0]
+    0xE792A000,  // 240: ldr sl, [r2, r0]
+    0xE158000A,  // 244: cmp r8, sl
+    0x1A000015,  // 248: bne 2a4 <different>
+    0xE2800004,  // 24c: add r0, r0, #4
+    0xE1500001,  // 250: cmp r0, r1
+    0x3AFFFFF8,  // 254: bcc 23c <compare>
+    // Matched. The loaded image is wiped whole, with the memory after it
+    // that a bigger one takes, before the new one goes in, so what starts
+    // can only have come from the block. The write buffer is drained after
+    // each loop: the data cache is off.
+    0xE3A09008,  // 258: mov r9, #8
+    0xE58C9060,  // 25c: str r9, [ip, #96]
+    0xE3A08000,  // 260: mov r8, #0
+    0xE3A00000,  // 264: mov r0, #0
+    0xE7868000,  // 268: str r8, [r6, r0]
+    0xE2800004,  // 26c: add r0, r0, #4
+    0xE1500004,  // 270: cmp r0, r4
+    0x3AFFFFFB,  // 274: bcc 268 <wipe>
+    0xEE078F9A,  // 278: mcr 15, 0, r8, cr7, cr10, {4}
+    0xE59C201C,  // 27c: ldr r2, [ip, #28]
+    0xE3A00000,  // 280: mov r0, #0
+    0xE792A000,  // 284: ldr sl, [r2, r0]
+    0xE786A000,  // 288: str sl, [r6, r0]
+    0xE2800004,  // 28c: add r0, r0, #4
+    0xE1500004,  // 290: cmp r0, r4
+    0x3AFFFFFA,  // 294: bcc 284 <copy>
+    0xEE078F9A,  // 298: mcr 15, 0, r8, cr7, cr10, {4}
+    0xE3A09002,  // 29c: mov r9, #2
+    0xEA000000,  // 2a0: b 2a8 <finish>
+    0xE58C0068,  // 2a4: str r0, [ip, #104]
     // finish: the answer to memory, the registers back, and on to the IOS.
     // The answer's line is cleaned too in case the cache did not turn off;
     // the instruction cache is emptied so no word of the old image can stay.
-    0xE58C9060,  // 29c: str r9, [ip, #96]
-    0xE28C0060,  // 2a0: add r0, ip, #96
-    0xEE070F3A,  // 2a4: mcr 15, 0, r0, cr7, cr10, {1}
-    0xE3A00000,  // 2a8: mov r0, #0
-    0xEE070F9A,  // 2ac: mcr 15, 0, r0, cr7, cr10, {4}
-    0xE3A00000,  // 2b0: mov r0, #0
-    0xEE070F15,  // 2b4: mcr 15, 0, r0, cr7, cr5, {0}
-    0xE59C10B0,  // 2b8: ldr r1, [ip, #176]
-    0xE28C0080,  // 2bc: add r0, ip, #128
-    0xE8900FF0,  // 2c0: ldm r0, {r4, r5, r6, r7, r8, r9, sl, fp}
-    0xE121F001,  // 2c4: msr CPSR_c, r1
-    0xE12FFF1E,  // 2c8: bx lr
+    0xE58C9060,  // 2a8: str r9, [ip, #96]
+    0xE28C0060,  // 2ac: add r0, ip, #96
+    0xEE070F3A,  // 2b0: mcr 15, 0, r0, cr7, cr10, {1}
+    0xE3A00000,  // 2b4: mov r0, #0
+    0xEE070F9A,  // 2b8: mcr 15, 0, r0, cr7, cr10, {4}
+    0xE3A00000,  // 2bc: mov r0, #0
+    0xEE070F15,  // 2c0: mcr 15, 0, r0, cr7, cr5, {0}
+    0xE59C10B0,  // 2c4: ldr r1, [ip, #176]
+    0xE28C0080,  // 2c8: add r0, ip, #128
+    0xE8900FF0,  // 2cc: ldm r0, {r4, r5, r6, r7, r8, r9, sl, fp}
+    0xE121F001,  // 2d0: msr CPSR_c, r1
+    0xE12FFF1E,  // 2d4: bx lr
     // cache_on: the MMU or data cache would not turn off. Nothing was
     // saved; only the answer is written (and its line cleaned), then back.
-    0xE24FCFB5,  // 2cc: sub ip, pc, #724
-    0xE3A00003,  // 2d0: mov r0, #3
-    0xE58C0060,  // 2d4: str r0, [ip, #96]
-    0xE28C0060,  // 2d8: add r0, ip, #96
-    0xEE070F3A,  // 2dc: mcr 15, 0, r0, cr7, cr10, {1}
-    0xE3A00000,  // 2e0: mov r0, #0
-    0xEE070F9A,  // 2e4: mcr 15, 0, r0, cr7, cr10, {4}
-    0xE12FFF1E,  // 2e8: bx lr
+    0xE24FCE2E,  // 2d8: sub ip, pc, #736
+    0xE3A00003,  // 2dc: mov r0, #3
+    0xE58C0060,  // 2e0: str r0, [ip, #96]
+    0xE28C0060,  // 2e4: add r0, ip, #96
+    0xEE070F3A,  // 2e8: mcr 15, 0, r0, cr7, cr10, {1}
+    0xE3A00000,  // 2ec: mov r0, #0
+    0xEE070F9A,  // 2f0: mcr 15, 0, r0, cr7, cr10, {4}
+    0xE12FFF1E,  // 2f4: bx lr
 };
 static_assert(kChangeWordCode + sizeof(kCode) == kCodeEnd, "the offsets of iosstart.hpp are the code's");
 static_assert(kCodeEnd <= kCopyAt && kCopyAt % 32 == 0, "the copy starts on a cache line of its own");
@@ -242,11 +248,44 @@ bool make_ios_start_block(const IosImage& running, std::uint32_t image_bytes, st
     put_be32(block + kCheckAt, running.module_call_at);
     put_be32(block + kCheckIs, running.module_call);
     put_be32(block + kArmed, 1);
+    put_be32(block + kPutBytes, image_bytes);
+    put_be32(block + kPutAddress, address + kCopyAt);
     put_be32(block + kImageBytes, image_bytes);
     put_be32(block + kCopyAddress, address + kCopyAt);
     put_be32(block + kBlockFrom, address);
     put_be32(block + kBlockTo, address + block_bytes);
+    put_be32(block + kPutLimit, kMem2To);
     for (std::size_t i = 0; i < sizeof(kCode) / 4; ++i) put_be32(block + kChangeWordCode + i * 4, kCode[i]);
+    error.clear();
+    return true;
+}
+
+std::uint32_t ios_changed_image_at(std::uint32_t image_bytes) { return ios_start_block_bytes(image_bytes); }
+
+std::uint32_t ios_start_block_bytes(std::uint32_t image_bytes, std::uint32_t changed_bytes) {
+    return ios_changed_image_at(image_bytes) + ((changed_bytes + 31) & ~31u);
+}
+
+bool use_changed_image(std::uint8_t* block, std::uint32_t changed_bytes, std::uint32_t limit, std::string& error) {
+    const std::uint32_t address = be32(block + kBlockFrom);
+    const std::uint32_t image_bytes = be32(block + kImageBytes);
+    if (changed_bytes % 4 != 0 || changed_bytes < image_bytes || changed_bytes > kMem2To - kMem2From) {
+        error = "the changed image has no usable size (" + std::to_string(changed_bytes) + " bytes)";
+        return false;
+    }
+    const std::uint32_t block_bytes = ios_start_block_bytes(image_bytes, changed_bytes);
+    if (block_bytes > kMem2To - address) {
+        error = "the changed image does not fit in MEM2 behind the copy";
+        return false;
+    }
+    if (limit <= kMem2From || limit > kMem2To || limit % 4 != 0) {
+        error = "the changed image has no usable end of memory (" + hex(limit) + ")";
+        return false;
+    }
+    put_be32(block + kPutBytes, changed_bytes);
+    put_be32(block + kPutAddress, address + ios_changed_image_at(image_bytes));
+    put_be32(block + kPutLimit, limit);
+    put_be32(block + kBlockTo, address + block_bytes);
     error.clear();
     return true;
 }
@@ -287,13 +326,16 @@ std::string describe_ios_change(std::uint32_t answer) {
 }
 
 std::string describe_ios_start(std::uint32_t answer, std::uint32_t loaded_at, std::uint32_t different_at,
-                               std::uint32_t image_bytes) {
+                               std::uint32_t image_bytes, std::uint32_t changed_bytes) {
     switch (static_cast<IosStartAnswer>(answer)) {
     case IosStartAnswer::NotCalled: return "the kernel never called RiftWii's code";
     case IosStartAnswer::Interrupted: return "RiftWii's code was reached and did not finish";
     case IosStartAnswer::Swapped:
         return "all " + std::to_string(image_bytes) + " bytes the Wii had loaded at " + hex(loaded_at) +
-               " were the same as the copy; they were wiped and the copy put there";
+               " were the same as the copy; they were wiped and " +
+               (changed_bytes == 0 ? std::string("the copy")
+                                   : "the changed image (" + std::to_string(changed_bytes) + " bytes)") +
+               " put there";
     case IosStartAnswer::CacheStillOn: return "the MMU or the data cache was still on, so nothing was written safely";
     case IosStartAnswer::NotArmed: return "it was called off";
     case IosStartAnswer::BadAddress: return "the kernel gave no usable place for the IOS (" + hex(loaded_at) + ")";
