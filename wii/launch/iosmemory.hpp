@@ -60,7 +60,9 @@ std::string IosPieceGameProblem(const LaunchSource& source);
 // place from then on. The log on the card ends here: later lines are on screen
 // and on the debug port, and reach the log only when the card comes back. After
 // a refusal RiftWii has the card again, unless the piece may still have it.
-bool StartIosPieceGame(const ImageGame& game, std::string& error);
+// `map` is what the drive's program sees as the disc: the game's own fragments, or an
+// RVZ's headers (prepare_piece_image).
+bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::string& error);
 
 // Whether the piece answers for the disc drive now.
 bool IosPieceHasGame();

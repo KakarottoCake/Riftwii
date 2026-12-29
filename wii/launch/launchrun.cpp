@@ -265,7 +265,10 @@ void ClearIosReloadBlock(std::string& error) {
 
 Session::~Session() {
 #ifdef RIFTWII_TEST_BUILD
-    if (from_ios_piece) EndIosPieceGame();  // first: until then it has the card
+    if (from_ios_piece) {
+        close_piece_image();
+        EndIosPieceGame();  // first: until then it has the card
+    }
 #endif
     release_wiinet_plugin("the Wii netplay launch ended");
     TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
@@ -311,7 +314,12 @@ bool Session::ensure_probe(std::string& error) {
             error = "RiftWii's piece in IOS does not work with RiftPlay yet";
             return false;
         }
-        if (!StartIosPieceGame(source.game, error) || !probe_image(error)) return false;
+        D2xFragmentList rvz_map;
+        if (!prepare_piece_image(source.game, rvz_map, error)) return false;
+        const D2xFragmentList& map = source.game.format == UsbImageFormat::Rvz ? rvz_map : source.game.fragments;
+        if (!StartIosPieceGame(source.game, map, error) || !open_piece_image(source.game, error) ||
+            !probe_image(error))
+            return false;
         probed = true;
         return true;
     }

@@ -3872,6 +3872,58 @@ bool prepare_image_launch(const ImageGame& game, D2xFragmentList& rvz_map, std::
     return prepare_rvz_launch(game, rvz_map, error);
 }
 
+#ifdef RIFTWII_TEST_BUILD
+namespace {
+
+// As rvz_resident_options writes it, but before the game's partition was opened.
+bool write_rvz_group_table(std::string& error) {
+    const RvzRawSource raw(*g_rvz);
+    std::vector<PartitionEntry> partitions;
+    PartitionEntry partition;
+    PartitionHeader header;
+    if (!read_partition_table(raw, partitions, error)) return false;
+    if (!find_game_partition(partitions, partition)) {
+        error = "the disc has no game partition";
+        return false;
+    }
+    if (!read_partition_header(raw, partition.offset, header, error)) return false;
+    const std::size_t index = g_rvz->partition_at(header.data_offset);
+    if (index == SIZE_MAX) {
+        error = "it has no data for the game's partition";
+        return false;
+    }
+    RvzRuntimeTable table;
+    if (!g_rvz->runtime_table(index, table, error)) return false;
+    const std::string id(reinterpret_cast<const char*>(g_rvz->head().disc_header.data()), 6);
+    const std::string path = std::string(kRvzStubDir) + "/" + id + ".groups";
+    if (!write_if_changed(path, table.entries, error)) return false;
+    logf("RVZ: %u groups in %s, written before RiftWii's piece in IOS has the card\n", table.group_count, path.c_str());
+    return true;
+}
+
+}  // namespace
+
+bool prepare_piece_image(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error) {
+    if (!prepare_image_launch(game, rvz_map, error)) return false;
+    if (game.format != UsbImageFormat::Rvz) return true;
+    UsbLocked locked;
+    const bool written = open_game_rvz_reads(game, g_sd_volume.get(), error) && write_rvz_group_table(error);
+    close_rvz_reads();
+    if (!written) error = "RVZ: " + error;
+    return written;
+}
+
+bool open_piece_image(const ImageGame& game, std::string& error) {
+    if (game.format != UsbImageFormat::Rvz) return true;
+    if (!g_sd_volume && !mount_image_volume(&sd_read, g_sd_volume, error)) return false;
+    if (open_game_rvz_reads(game, g_sd_volume.get(), error) && same_file_as_stub(error)) return true;
+    close_rvz_reads();
+    return false;
+}
+
+void close_piece_image() { close_rvz_reads(); }
+#endif
+
 bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,
                          std::size_t& storage_bytes, const char* log_path, std::string& error,
                          bool block_ios_reload) {

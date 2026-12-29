@@ -406,6 +406,17 @@ bool cios_reaches_front_ports(const ImageGame& game, int cios_slot);
 // An RVZ's headers go on the SD card, and `rvz_map` gets the disc map that
 // places them for d2x; other images carry their own map and leave it empty.
 bool prepare_image_launch(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error);
+#ifdef RIFTWII_TEST_BUILD
+// The same for a game that RiftWii's piece in IOS plays from the card (iosmemory.hpp).
+// Nothing can be written there once the piece has it, so this also writes an RVZ's
+// group table, which rvz_resident_options then finds as it wants it.
+bool prepare_piece_image(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error);
+// Once the piece has the card: an RVZ's partitions are read from it from now on. It
+// must still be the file that was prepared. Nothing for another image.
+bool open_piece_image(const ImageGame& game, std::string& error);
+// After a launch that came back, before the card changes hands.
+void close_piece_image();
+#endif
 // The transition after the GUI has stopped. It leaves d2x owning the selected
 // image device and remounts SD, so XML and redirect files remain available.
 // `rvz_map` is prepare_image_launch's. `storage` is caller-owned memory that

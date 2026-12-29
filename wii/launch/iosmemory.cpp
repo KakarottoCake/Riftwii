@@ -681,6 +681,10 @@ namespace {
 
 constexpr int kOnlyIos = 58;
 
+const char* FormatName(UsbImageFormat format) {
+    return format == UsbImageFormat::Iso ? "ISO" : format == UsbImageFormat::Wbfs ? "WBFS" : "RVZ's headers";
+}
+
 // One request, on a handle of its own. `known`: whether the piece surely is done
 // with it; `room` is lost otherwise. -6 when there is no such device.
 s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
@@ -725,16 +729,16 @@ std::string IosPieceGameProblem(const LaunchSource& source) {
     if (game.share) return "RiftWii's piece can't read a network share";
     const std::string refused = ios_piece_game_problem(game.id);
     if (!refused.empty()) return refused;
-    if (game.format == UsbImageFormat::Rvz) return "RiftWii's piece can't read an RVZ: use an ISO or a WBFS";
-    if (game.format != UsbImageFormat::Iso && game.format != UsbImageFormat::Wbfs)
-        return "RiftWii's piece reads an ISO or a WBFS only";
+    if (game.format != UsbImageFormat::Iso && game.format != UsbImageFormat::Wbfs &&
+        game.format != UsbImageFormat::Rvz)
+        return "RiftWii's piece plays an ISO, a WBFS or an RVZ only";
     if (!game.checked) return "the game was not opened before the launch";
     return "";
 }
 
 bool IosPieceHasGame() { return g_piece_has_game; }
 
-bool StartIosPieceGame(const ImageGame& game, std::string& error) {
+bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::string& error) {
     if (!CheckIosPiece(error)) return false;
     // In MEM2 as it goes to IOS, in whole cache lines.
     constexpr u32 kRoom = (ios_piece::kDiscListBytes + 31) & ~31u;
@@ -746,7 +750,7 @@ bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     }
     NandBytes room(static_cast<u8*>(raw), &std::free);
     std::size_t bytes = 0;
-    if (!put_ios_disc_list(game.fragments, room.get(), ios_piece::kDiscListBytes, bytes, error)) return false;
+    if (!put_ios_disc_list(map, room.get(), ios_piece::kDiscListBytes, bytes, error)) return false;
     // The real drive still answers. An error is a fact to log too: the game must
     // not need the drive.
     bool inserted = false;
@@ -754,9 +758,9 @@ bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     if (!di::open(drive) || !di::cover_status(inserted, drive)) drive = "the drive did not say (" + drive + ")";
     else drive = inserted ? "a disc is in the drive" : "the drive is empty";
     Say("IOS memory: before the game: " + drive);
-    Say("IOS memory: " + game.id + " (" + (game.format == UsbImageFormat::Iso ? "ISO" : "WBFS") + ") is in " +
-        std::to_string(game.fragments.entries.size()) + " fragments on the card, " +
-        std::to_string(game.fragments.size) + " sectors in all; the list takes " + std::to_string(bytes) + " bytes");
+    Say("IOS memory: " + game.id + " (" + FormatName(game.format) + ") is in " +
+        std::to_string(map.entries.size()) + " fragments on the card, " +
+        std::to_string(map.size) + " sectors in all; the list takes " + std::to_string(bytes) + " bytes");
     std::string ignored;
     di::close_partition(ignored);
     Say("IOS memory: RiftWii lets go of the card for good and its piece plays the game from it. The log on the card "
