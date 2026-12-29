@@ -686,7 +686,30 @@ void test_required_contents() {
     EXPECT_TRUE(required_content_indexes(TmdContents{}).empty());
 }
 
+// The Wii Menu's delete takes a channel's own contents and leaves its TMD.
+void test_contents_deleted() {
+    TmdContents tmd;
+    tmd.contents = {{0, 0, 0x0001, 0, {}}, {1, 1, 0x0001, 0, {}}, {2, 2, 0x8001, 0, {}}};
+    int results[3] = {-106, -106, 5};
+    const auto open_content = [&](const TmdContent& content) { return results[content.index]; };
+    // The shared content is another title's too: it says nothing.
+    EXPECT_TRUE(channel_contents_deleted(tmd, open_content));
+    // A file the Wii refuses to show is there.
+    results[1] = -102;
+    EXPECT_TRUE(!channel_contents_deleted(tmd, open_content));
+    // Only the banner is left: broken, not deleted.
+    results[0] = 3;
+    results[1] = -106;
+    EXPECT_TRUE(!channel_contents_deleted(tmd, open_content));
+    // Nothing of its own to go by.
+    tmd.contents = {{2, 2, 0x8001, 0, {}}};
+    results[2] = -106;
+    EXPECT_TRUE(!channel_contents_deleted(tmd, open_content));
+    EXPECT_TRUE(!channel_contents_deleted(TmdContents{}, open_content));
+}
+
 int main() {
+    test_contents_deleted();
     test_required_contents();
     test_identify_ticket();
     test_channel_bi2();

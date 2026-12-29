@@ -317,7 +317,8 @@ a template, exactly as RiftWii draws it (in the default look, Midnight's,
 Bookshelf's and Indigo's colours), at the right size. Take only the templates
 you want to change: edit one, keep its size, and save it as PNG in your
 theme's folder. The samples are [themes/Midnight](../themes/Midnight),
-[themes/Bookshelf](../themes/Bookshelf) and [themes/Indigo](../themes/Indigo).
+[themes/Bookshelf](../themes/Bookshelf), [themes/Indigo](../themes/Indigo)
+and [themes/RiftWii](../themes/RiftWii).
 
 ## Make your own
 

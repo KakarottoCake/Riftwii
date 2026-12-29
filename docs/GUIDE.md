@@ -843,7 +843,8 @@ changes at once.
   Leaving Settings, RiftWii offers to restart its menu to show it (once,
   for the theme and the font together). The choice is
   saved as `theme = <folder>` in `sd:/riftwii/settings.txt`
-  (`theme = default` for the default). The zip comes with three:
+  (`theme = default` for the default). The zip comes with four:
+  *RiftWii* (the website's look: blue and violet clouds on a starry sky),
   *Midnight* (dark), *Bookshelf* (a light wooden bookcase: your covers
   stand on its shelves, with paper panels) and *Indigo* (indigo and violet
   glass on a fine dark grid, gold for what is lit). More in
@@ -1104,6 +1105,11 @@ in the Channels view. Those USB Loader GX keeps in an emulated NAND on
 the SD card (its channel folder, `sd:/nands/01` unless you changed it)
 are there too, badged **SD**. **Settings > Home > Games from > Wii channels**
 shows only these.
+
+A channel you delete on the Wii Menu leaves Home too, once RiftWii has
+looked for games, unless the SD card or USB drive has a copy of it. With
+**Look for games at start** off, it goes when you open it or use **Look
+for games again**.
 
 Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
 Home. For a channel GameTDB's title list does not name, RiftWii reads its
@@ -2398,10 +2404,10 @@ choice in Settings; a version that had it set to either still updates to
 the newest release.
 
 An update from inside RiftWii also brings the themes that come with it
-(Bookshelf, Indigo, Midnight) and the channel installer
+(RiftWii, Bookshelf, Indigo, Midnight) and the channel installer
 (`apps/riftwii_channel`) up to date, the first time the new version starts
 online. Themes you made or downloaded and your `music.ogg` are left alone;
-changes you made to Bookshelf, Indigo or Midnight themselves are replaced,
+changes you made to RiftWii, Bookshelf, Indigo or Midnight themselves are replaced,
 so copy such a theme to a folder of its own name first.
 
 When the update is in place, **Restart** starts the new RiftWii at once

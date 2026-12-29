@@ -6617,7 +6617,8 @@ static std::vector<riftwii::wii::NandChannel> g_cardChannels;
 // (list_wad_channels): kept so that a check need not open them again.
 static std::vector<riftwii::wii::NandChannel> g_hiddenChannels, g_cardHiddenChannels;
 // The last look could not read a place that may hold channels or emulator
-// games (DriveScanPart::place_unread), and the running one's SD part.
+// games (DriveScanPart::place_unread), and the running one's SD part. Also
+// set when a deleted channel's tile goes: the list may lack a copy of it.
 static bool g_placeUnread = false, g_cardPlaceUnread = false;
 // A look has ended, and Home has not done yet what follows one (its
 // questions, the covers).
@@ -10869,6 +10870,25 @@ static int MenuSource(FrontendState& state)
 				// The error on a notice of its own; the status line goes back to what it says.
 				toast.Show(shown, true);
 				showStatus();
+				// Deleted since the saved list was written, which opening it has
+				// just found: its tile goes, and with Look for games at start off
+				// the list would show it again at every start.
+				const bool deletedChannel = entry.kind == HomeEntry::Kind::Channel &&
+					entry.index < state.channels.size() && state.channels[entry.index].deleted;
+				if (deletedChannel) {
+					const std::string focused = focusedTile();  // while the tiles still match the list
+					state.channels.erase(state.channels.begin() + static_cast<std::ptrdiff_t>(entry.index));
+					// The emulated NAND or a WAD may have a copy, which only a full
+					// look finds: the next start makes one. (With the look at start
+					// on, every start does.) The list says so itself, as saving it
+					// again this session ends a look that is due; the due note is for
+					// a list that can't be saved yet, with the scan's end not taken.
+					const bool lookOff = riftwii::wii::Settings().start_scan == "off";
+					if (lookOff) g_placeUnread = true;
+					RememberLibrary(state);
+					if (lookOff) riftwii::wii::MarkLookDue();
+					refreshKeepingTile(focused, true);
+				}
 			}
 		}
 		if (menu != MENU_NONE) {
