@@ -245,12 +245,12 @@ bool open_card(Card& card, std::string& error) {
         return false;
     }
 #ifdef RIFTWII_TEST_BUILD
-    if (sd_held_by_ios_piece()) {
+    if (sd_held_by_ios_piece() && !sd_shared_by_ios_piece()) {
         error = "RiftWii's piece in IOS has the SD card, and RiftWii stays off it while it does";
         return false;
     }
 #endif
-    if (using_d2x_sd()) {
+    if (using_d2x_sd()) {  // or RiftWii's piece shares it the same way
         // The game is on this card and d2x drives it: share its device.
         if (!d2x_sd_open(error)) return false;
         card.fd = d2x_sd_fd();

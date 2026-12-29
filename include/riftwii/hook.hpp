@@ -39,7 +39,11 @@ struct ResidentBlob {
     std::uint32_t os_restart_replay_offset = 0;
 };
 static_assert(4 * (4 + 3 * kResidentIpcEntries + 4 + 2) == 208, "resident blob ABI v6 header size");
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+constexpr std::size_t kResidentContextBytes = 1312;  // as below, in the test builds' runtime
+#else
 constexpr std::size_t kResidentContextBytes = 1280;  // the slot for struct rt_context (it may be smaller)
+#endif
 bool parse_resident_blob(const std::uint8_t* bytes, std::size_t length, ResidentBlob& out, std::string& error);
 // The RVZ blob's absolute references (tools/rtreloc.py: 12-byte big-endian
 // records {blob offset, type, target offset}), fixed for the blob copied

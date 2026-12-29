@@ -114,6 +114,11 @@ struct ResidentOptions {
     PayloadPieces pieces;
     std::int32_t sdio_fd = -1;
     bool sdio_sdhc = false;
+#ifdef RIFTWII_TEST_BUILD
+    // The card is another's in IOS: the game's own opens of its slot find no device
+    // (RT_FLAG_NO_SD_SLOT).
+    bool no_sd_slot = false;
+#endif
     bool sdio_d2x = false;  // sdio_fd is d2x's /dev/sdio/sdhc (d2xsd.hpp)
     std::uint16_t sdio_rca = 0;  // slot0's card address: the savegame engine waits out each write with CMD13
     // USB runs (packs on the USB drive) need d2x's /dev/usb2, opened and

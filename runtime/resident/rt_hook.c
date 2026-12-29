@@ -3349,7 +3349,21 @@ int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t reques
     *result = (uint32_t)r;
     return 1;
 }
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+/* "/dev/sdio/slot0", spelled out: the runtime keeps no string literals. */
+static int rt_is_sd_slot(const char* p) {
+    return p != 0 && p[0] == '/' && p[1] == 'd' && p[2] == 'e' && p[3] == 'v' && p[4] == '/' && p[5] == 's' &&
+           p[6] == 'd' && p[7] == 'i' && p[8] == 'o' && p[9] == '/' && p[10] == 's' && p[11] == 'l' && p[12] == 'o' &&
+           p[13] == 't' && p[14] == '0' && p[15] == 0;
+}
+#endif
+
 int rt_on_ipc(struct rt_context* ctx, uint32_t entry_index, uintptr_t* args, uint32_t* result) {
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    if ((ctx->flags & RT_FLAG_NO_SD_SLOT) != 0 &&
+        (entry_index == RT_IPC_ASYNC(1) || entry_index == RT_IPC_SYNC(1)) && rt_is_sd_slot((const char*)args[0]))
+        args[0] = (uintptr_t)ctx->no_device;
+#endif
     if (entry_index == RT_IPC_ASYNC_IOCTL) {
         /* Disc reads and seeks keep their hook; every other async ioctl
          * joins the savegame path. ISFS request numbers never collide

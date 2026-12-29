@@ -68,6 +68,13 @@ bool sd_held_by_d2x_fat();
 // (wii/launch/iosmemory.cpp). An IOS reload that took place ends this one too.
 void hold_sd_for_ios_piece(bool held);
 bool sd_held_by_ios_piece();
+// While that hold is on: the piece answers on /dev/sdio/sdhc as d2x does, but only
+// reads. `sd_interface`, d2x_sd_read and sdio::open_card then use that device;
+// writes are refused here too, and the interface says so, so that libfat keeps no
+// change back for later. The end of the hold ends it. Libfat must not be mounted on
+// the device by then, and d2x_sd_forget comes first.
+void share_sd_with_ios_piece(bool shared);
+bool sd_shared_by_ios_piece();
 #endif
 
 // libogc's own SD driver, for code that starts and stops it itself (around

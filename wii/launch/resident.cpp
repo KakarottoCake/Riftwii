@@ -505,6 +505,12 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     rt_context* ctx = reinterpret_cast<rt_context*>(code_now(place.code_base + blob.context_offset));
     ctx->flags = options.gecko ? RT_FLAG_GECKO : 0;
     if (options.retail_bca) ctx->flags |= RT_FLAG_BCA;
+#ifdef RIFTWII_TEST_BUILD
+    if (options.no_sd_slot) {
+        ctx->flags |= RT_FLAG_NO_SD_SLOT;
+        std::memcpy(ctx->no_device, "/dev/none", 10);
+    }
+#endif
     ctx->gecko_channel = 1;
     ctx->table = payload.empty() ? 0 : payload_address;
     ctx->complete_entry = place.code_base + blob.complete_di_offset;
