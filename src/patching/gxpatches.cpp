@@ -287,14 +287,13 @@ bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
 // when the check wasn't found in another release.
 bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
 
-// Games that stood still for good on a tester's Wii and never on emulated
-// consoles: London 2012 on the ESRB page, Wii Sports and Wii Party in the
-// first second. Mario Sports Mix did in its advanced basketball tutorial; it
-// hasn't been tried on emulated ones. In RiftPlay the crash recorder saves
-// where they stand (fault_hook.h, find_panic_halt). Only for games under
-// investigation: the record is written past the game's own calls to IOS, whose
-// answers in that moment are lost, so a game that only pauses very long would
-// not go on.
+// Games that stood still for good on a tester's Wii. London 2012 (on the ESRB
+// page), Wii Sports and Wii Party (in the first second) never did on emulated
+// consoles; Mario Sports Mix (in its advanced basketball tutorial) hasn't been
+// tried there. In RiftPlay the crash recorder saves where they stand
+// (fault_hook.h, find_panic_halt). Only for games under investigation: the
+// record is written past the game's own calls to IOS, whose answers in that
+// moment are lost, so a game that only pauses very long would not go on.
 bool game_records_freezes(const std::string& id) {
     return id_is(id, "SII") || id_is(id, "RSP") || id_is(id, "SUP") || id_is(id, "RMK");
 }
