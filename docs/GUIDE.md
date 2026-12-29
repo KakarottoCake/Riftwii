@@ -1105,6 +1105,10 @@ the SD card (its channel folder, `sd:/nands/01` unless you changed it)
 are there too, badged **SD**. **Settings > Home > Games from > Wii channels**
 shows only these.
 
+A channel you delete on the Wii Menu leaves Home too, at the next start.
+With **Look for games at start** off, it goes when you open it or use
+**Look for games again**.
+
 Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
 Home. For a channel GameTDB's title list does not name, RiftWii reads its
 program to tell, and keeps the answer in `sd:/riftwii/channelchecks.txt`

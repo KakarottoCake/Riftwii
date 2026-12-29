@@ -257,7 +257,11 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
         return;
     }
     bool stored = true;
-    for (const NandChannel& channel : channels) stored = stored && try_push_back(home.channels, Remembered(channel));
+    for (const NandChannel& channel : channels) {
+        // Not on Home, so the next start must not show it from the list.
+        if (channel.deleted) continue;
+        stored = stored && try_push_back(home.channels, Remembered(channel));
+    }
     for (const NandChannel& channel : hidden_channels) {
         RememberedChannel remembered = Remembered(channel);
         remembered.hidden = true;

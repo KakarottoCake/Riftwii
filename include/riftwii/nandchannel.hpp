@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -140,6 +141,18 @@ bool parse_tmd_contents(const std::uint8_t* tmd, std::size_t size, TmdContents& 
 // without: all but the optional ones (downloadable extras, which may never
 // have been bought). Their indexes, in TMD order.
 std::vector<std::uint16_t> required_content_indexes(const TmdContents& contents);
+
+// What the Wii's file system answers when a file is not there. One it only
+// refuses to show gives another error (-102).
+constexpr int kNandFileMissing = -106;
+
+// Whether a channel was deleted: every content of its own is missing.
+// The Wii Menu's delete takes the contents and leaves the TMD, the ticket
+// and the save, so the Wii still lists the title. `open_content` gives the
+// result of opening a content's file: below zero is an error. Any other
+// error than a missing file, or one content still there, says no.
+bool channel_contents_deleted(const TmdContents& tmd,
+                              const std::function<int(const TmdContent&)>& open_content);
 
 // The six-character ID RiftWii keys a channel by, as a disc game's is its
 // four-letter code and its maker ("WBME01"): favourites, play history,

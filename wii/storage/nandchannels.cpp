@@ -443,7 +443,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     }
     const u64* titles = reinterpret_cast<const u64*>(ids.get());
     NandAccess access;
-    unsigned unreadable = 0, missing = 0, unlisted = 0, on_card = 0, kept = 0;
+    unsigned unreadable = 0, missing = 0, deleted = 0, unlisted = 0, on_card = 0, kept = 0;
     ChannelChecks checks;
     std::string checks_text;
     bool old_file_left = false;  // judged afresh, but the old file could not be deleted
@@ -521,7 +521,12 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
             const std::string moved_path = moved_channel_file(channel.code);
             std::string moved_why;
             if (moved_path.empty()) {
-                // Not moved: its game data was deleted.
+                // Not moved. Dragon Quest X (WFS) is never taken for deleted:
+                // its game may still be on the USB drive.
+                channel.deleted = channel.kind.kind != ChannelKind::Wfs &&
+                                  channel_contents_deleted(channel.tmd, [&](const TmdContent& c) {
+                                      return open_result(access, nand_content_path(channel.title_id, c.id));
+                                  });
             } else if (moved.open(moved_path, channel.title_id, moved_why)) {
                 channel.content_bin = moved_path;
                 channel.playable = program_present(channel.tmd, program, [&](const TmdContent& c) {
@@ -555,6 +560,13 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         const bool reuse = channel.playable && channel.content_bin.empty();
         if (not_in_list && leave_out_unlisted(channel, read, "", reuse ? &checks : nullptr)) {
             ++unlisted;
+            continue;
+        }
+        if (channel.deleted) {
+            ++deleted;
+            logf("Wii channels: %s was deleted from the Wii (none of its files are there), so Home leaves it out\n",
+                 channel.code.c_str());
+            out.push_back(std::move(channel));
             continue;
         }
         if (channel.listed_name.empty()) {
@@ -610,12 +622,13 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
              checks.reused);
     std::sort(out.begin(), out.end(), [](const NandChannel& a, const NandChannel& b) { return a.code < b.code; });
     const std::size_t non_games = static_cast<std::size_t>(std::count_if(
-        out.begin(), out.end(), [](const NandChannel& channel) { return channel.non_game; }));
-    status = std::to_string(out.size() - non_games) +
+        out.begin(), out.end(), [](const NandChannel& channel) { return channel.non_game && !channel.deleted; }));
+    status = std::to_string(out.size() - non_games - deleted) +
              " WiiWare, Virtual Console and other channel game(s) on the Wii";
     if (non_games) status += ", " + std::to_string(non_games) + " non-game channel(s)";
     if (on_card) status += ", " + std::to_string(on_card) + " of them moved to the SD card by the Wii Menu";
     if (missing) status += ", " + std::to_string(missing) + " of them with their game data removed (they cannot start)";
+    if (deleted) status += "; " + std::to_string(deleted) + " deleted channel(s) left out";
     if (unlisted) status += "; " + std::to_string(unlisted) + " unlisted channel(s) left out";
     if (unreadable) status += "; " + std::to_string(unreadable) + " unreadable title(s) left out";
     if (access.refused) status += "; the Wii refused to show their files, so they have no names";
@@ -781,8 +794,10 @@ bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out,
     }
     std::sort(out.begin(), out.end(), [](const NandChannel& a, const NandChannel& b) { return a.code < b.code; });
     const std::size_t non_games = static_cast<std::size_t>(std::count_if(
-        out.begin(), out.end(), [](const NandChannel& channel) { return channel.non_game; }));
-    status = std::to_string(out.size() - non_games) +
+        out.begin(), out.end(), [](const NandChannel& channel) { return channel.non_game && !channel.deleted; }));
+    const std::size_t deleted = static_cast<std::size_t>(
+        std::count_if(out.begin(), out.end(), [](const NandChannel& channel) { return channel.deleted; }));
+    status = std::to_string(out.size() - non_games - deleted) +
              " WiiWare, Virtual Console and other channel game(s) in " + folder;
     if (non_games) status += ", " + std::to_string(non_games) + " non-game channel(s)";
     if (totals.twice) status += "; " + std::to_string(totals.twice) + " the Wii has itself listed once";
