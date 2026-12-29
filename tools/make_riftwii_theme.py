@@ -118,11 +118,13 @@ def sky(clouds, strength, stars):
 
 
 def six_bits(canvas):
-    # Fine noise keeps the dark blends from showing as bands on a TV, and six
-    # bits a colour is what tools/shrink_theme_pictures.py leaves.
-    random = np.random.default_rng(SEED + 1)
-    noisy = canvas + random.uniform(-2.0, 2.0, canvas.shape[:2])[..., None]
-    levels = np.clip(np.round(noisy / 255 * 63), 0, 63).astype(np.uint8)
+    """Six bits a colour, as tools/shrink_theme_pictures.py leaves them.
+
+    No noise is added against colour bands: the clouds' own detail hides them,
+    and noise doubled the files. At 300 KB, background_wide.png no longer fit
+    in the memory RiftWii's theme browser checks a downloaded picture in.
+    """
+    levels = np.clip(np.round(canvas / 255 * 63), 0, 63).astype(np.uint8)
     return Image.fromarray((levels << 2) | (levels >> 4))
 
 
@@ -136,7 +138,7 @@ def save_background(canvas, name):
 def save_blank_cover(canvas):
     """The cover of a game without art: a piece of the sky in a thin frame.
 
-    Rows 0-13 are a plain band, because the shelf stretches columns 3-15 down
+    Rows 0-13 are a plain band with a light line under it, because the shelf stretches columns 3-15 down
     the box's spine and prints the name from row 16. The menu writes the
     game's name and ID in the middle, which stays free of stars.
     """
