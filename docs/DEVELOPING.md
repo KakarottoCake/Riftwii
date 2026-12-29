@@ -557,7 +557,7 @@ For issues:
   how the menu looks. The label comes off when the player
   comments, whatever they say, or adds the link to the issue.
 
-For pull requests, when they are opened:
+For pull requests, when their first CI run starts:
 
 - **Kind:** `bug` or `enhancement`, only when the title makes it plain
   ("no longer freezes", "Add ...").
@@ -565,6 +565,11 @@ For pull requests, when they are opened:
   the changed code belongs to it, plus `menu` and `storage` from the code.
 - **`documentation`** or **`tests and tools`:** nothing else changed. A
   tool that makes something that ships (the packed DOL, the art) doesn't count.
+
+A later push only adds labels while the workflow hasn't added any and nobody
+has taken one off, so a label someone removed doesn't come back. A pull request
+without a CI run (it isn't for main, or it has a merge conflict) gets no labels
+until it has one.
 
 It never closes, assigns or removes anything else. A label the repository
 doesn't have yet is made the first time it is needed. Actions > Issue triage >
