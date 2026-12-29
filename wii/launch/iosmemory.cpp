@@ -328,26 +328,35 @@ const char* DetourText(u32 detour) {
     }
 }
 
-std::string CountsText(const u32* counts) {
+// The debug port cuts a line at 256 characters, so a long list takes several.
+void SayCounts(const std::string& start, const u32* counts) {
+    constexpr int kOnALine = 12;
     std::string text;
+    int here = 0, lines = 0;
     for (u32 i = 0; i < 256; ++i) {
         if (counts[i] == 0) continue;
         char one[24];
         std::snprintf(one, sizeof one, " %02x:%u", static_cast<unsigned>(i), static_cast<unsigned>(counts[i]));
         text += one;
+        if (++here < kOnALine) continue;
+        Say(start + text);
+        text.clear();
+        here = 0;
+        ++lines;
     }
-    return text.empty() ? " none" : text;
+    if (!text.empty() || lines == 0) Say(start + (text.empty() ? " none" : text));
 }
 
 void SayState(const char* when, const iosrt_state& state) {
     const std::string start = std::string("IOS memory: piece ") + when + ": ";
+    Say(start + std::to_string(state.module_calls) + " module calls, " + std::to_string(state.odd_calls) +
+        " without a module's header, the last with " + hex(state.last_header));
     std::string entries;
     for (u32 i = 0; i < state.module_calls && i < IOSRT_MODULES; ++i) entries += " " + hex(state.entries[i]);
-    Say(start + std::to_string(state.module_calls) + " module calls, " + std::to_string(state.odd_calls) +
-        " without a module's header, the last with " + hex(state.last_header) + "; entries" + entries);
+    Say("IOS memory: module entries" + (entries.empty() ? " none" : entries));
     Say(start + DetourText(state.detour) + " (" + std::to_string(state.detour) + ")");
-    Say(start + "requests" + CountsText(state.ioctls));
-    Say(start + "drive commands" + CountsText(state.commands));
+    SayCounts(start + "requests", state.ioctls);
+    SayCounts(start + "drive commands", state.commands);
 }
 
 // The piece's state. With `wait_for_disc`, as it is once the disc drive's
