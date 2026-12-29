@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 4u
+#define IOSRT_VERSION 5u
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -37,11 +37,17 @@ enum {
     /* From here on the disc drive's program gets its answers from the card. */
     IOSRT_DISC_SET = 8, /* in: struct iosrt_disc_list and its pieces */
     IOSRT_DISC_CLEAR = 9,
-    IOSRT_DISC_READ = 10 /* only for the detours. in: struct iosrt_card_range, of the disc */
+    IOSRT_DISC_READ = 10, /* only for the detours. in: struct iosrt_card_range, of the disc */
+    /* A USB drive, which RiftWii must have let go of. Only ever read. */
+    IOSRT_DRIVE_START = 11, /* in: struct iosrt_drive */
+    IOSRT_DRIVE_SUM = 12,   /* as IOSRT_CARD_SUM */
+    IOSRT_DRIVE_STOP = 13
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
 #define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
+
+#define IOSRT_DRIVE_ERROR (-104) /* the same */
 
 #define IOSRT_SECTOR_BYTES 512u
 #define IOSRT_CARD_ROOM_SECTORS 64u
@@ -56,6 +62,14 @@ static inline void iosrt_sum_word(struct iosrt_sum *sum, uint32_t word) {
     sum->words += word;
     sum->order = (sum->order << 1 | sum->order >> 31) ^ sum->words;
 }
+
+/* A USB drive as RiftWii saw it before it let go: only that one is read. */
+struct iosrt_drive {
+    uint32_t vendor_product; /* the vendor in the top half */
+    uint32_t lun;
+    uint32_t last_sector; /* its number, as the drive says it */
+    struct iosrt_sum first_sector;
+};
 
 /* The two places in the disc drive's program that RiftWii looks in on. */
 enum { IOSRT_IOCTL = 0, IOSRT_COMMAND = 1, IOSRT_PLACES = 2 };
@@ -149,6 +163,44 @@ struct iosrt_card_state {
     uint32_t detail;
 };
 
+/* Where a request about the drive failed. */
+enum {
+    IOSRT_DRIVE_FINE = 0,
+    IOSRT_DRIVE_NOT_STARTED,
+    IOSRT_DRIVE_OPEN,
+    IOSRT_DRIVE_VERSION, /* `detail`: what IOS's USB driver says it is */
+    IOSRT_DRIVE_LIST,
+    IOSRT_DRIVE_MISSING,     /* `detail`: how many other devices there are */
+    IOSRT_DRIVE_SEVERAL,     /* more than one is the drive that is wanted */
+    IOSRT_DRIVE_DESCRIPTORS, /* what the device says of itself */
+    IOSRT_DRIVE_NO_STORAGE,  /* a device of that kind, but no drive */
+    IOSRT_DRIVE_NOT_READY,
+    IOSRT_DRIVE_CAPACITY,
+    IOSRT_DRIVE_SECTOR_BYTES, /* `detail`: how many, and not 512 */
+    IOSRT_DRIVE_OTHER,        /* `answer` 1: another size, 2: another first sector */
+    IOSRT_DRIVE_RANGE,        /* not on this drive: nothing was read */
+    IOSRT_DRIVE_READ,         /* `detail`: the sector */
+    IOSRT_DRIVE_CLOSE
+};
+/* Its `answer` is IOS's, or one of these. */
+enum {
+    IOSRT_DRIVE_SHORT = -201,      /* less than was asked for */
+    IOSRT_DRIVE_BAD_ANSWER = -202, /* not what a drive may say then */
+    IOSRT_DRIVE_REFUSED = -203,    /* `sense` has the drive's reason */
+    IOSRT_DRIVE_TIMED_OUT = -211,  /* not in time, and called off */
+    IOSRT_DRIVE_STUCK = -212,      /* it could not even be called off */
+    IOSRT_DRIVE_NO_TIMER = -213
+};
+struct iosrt_drive_state {
+    uint32_t started;
+    uint32_t stuck; /* IOS still owes an answer */
+    uint32_t reads, sectors, read_errors, resets, timeouts;
+    uint32_t sense; /* the last: key, code and its qualifier, a byte each */
+    uint32_t error;
+    int32_t answer;
+    uint32_t detail;
+};
+
 #define IOSRT_MODULES 16u
 struct iosrt_state {
     /* The kernel's module calls, and those with something else than a module's
@@ -161,6 +213,7 @@ struct iosrt_state {
     uint32_t commands[256];
     struct iosrt_card_state card;
     struct iosrt_disc_state disc;
+    struct iosrt_drive_state drive;
 };
 
 #endif

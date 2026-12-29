@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "arm926.hpp"
+#include "fake_usb_drives.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/iosstart.hpp"
 
@@ -475,8 +476,13 @@ struct Slot {
 struct Piece {
     arm926::Arm arm;
     Slot slot{arm};
+    FakeUsb usb{arm};
     int queues = 0, timers = 0;
+    // One at a time. Waiting on a queue without one fails the test: it could be
+    // for good.
     bool timer_runs = false;
+    u32 timer_queue = 0, timer_message = 0, timer_us = 0;
+    std::uint64_t waited_us = 0;
     std::vector<u32> requests;  // addresses, in order
     std::vector<std::pair<u32, u32>> replies;
     std::string device;
@@ -492,6 +498,12 @@ struct Piece {
         // them are, so that no missing step goes unseen.
         for (u32 i = 0; i < piece.memory_size; i += 32) arm.seen(at + i);
         arm.calls_allowed = true;
+        usb.room_from = at + kPieceFileBytes;
+        usb.room_to = kPieceEnd - IOSRT_STACK_BYTES;
+        usb.wrong = [](const std::string& what) {
+            std::cerr << "FAILED: the USB driver got what it must not get: " << what << std::endl;
+            ++g_failures;
+        };
         arm.ios_call = [this](u32 number) { return ios_call(number); };
     }
     // As IOS's scheduler has the process, until it sleeps or ends. A sleeping one
@@ -567,6 +579,15 @@ struct Piece {
             arm.r[0] = static_cast<u32>(-4);
             return true;
         }
+        const bool about_usb = number == 0x23 || number == 0x24 || number == 0x28 || number == 0x29;
+        if (about_usb) {
+            // The answer's queue is one the program has, and not its device's.
+            const std::string name = number == 0x23 ? text_at(r0) : std::string();
+            u32 result = 0;
+            usb.call(number, before, name, result);
+            arm.r[0] = result;
+            return true;
+        }
         switch (number) {
         case 0x0A:
             EXPECT_TRUE(r0 >= ios_piece::kAddress + kPieceFileBytes && r0 + r1 * 4 <= kPieceEnd - IOSRT_STACK_BYTES);
@@ -577,14 +598,26 @@ struct Piece {
             EXPECT_EQ(r1, 9u);
             return true;
         case 0x0E:
-            EXPECT_EQ(r2, 0u);
-            if (r0 == 10) {
-                EXPECT_TRUE(timer_runs);
+            if (r0 != 9) {
+                EXPECT_TRUE(r0 > 9 && r0 < 9 + static_cast<u32>(queues));
+                std::vector<u32>& mail = usb.mail[r0];
+                if (!mail.empty()) {
+                    arm.put(r1, mail.front());
+                    mail.erase(mail.begin());
+                    return true;
+                }
+                if (r2 == 1) {  // not to wait
+                    arm.r[0] = static_cast<u32>(-8);
+                    return true;
+                }
+                EXPECT_TRUE(r2 == 0 && timer_runs && timer_queue == r0);
+                if (!timer_runs) return false;
                 timer_runs = false;
-                arm.put(r1, 1);
+                waited_us += timer_us;
+                arm.put(r1, timer_message);
                 return true;
             }
-            EXPECT_EQ(r0, 9u);
+            EXPECT_EQ(r2, 0u);
             if (replies.size() == requests.size()) {
                 asleep = true;
                 sleeping = before;
@@ -604,12 +637,18 @@ struct Piece {
             arm.drop(r0, r1);
             return true;
         case 0x11:
-            EXPECT_TRUE(r0 != 0 && r1 == 0 && r2 == 10 && r3 == 1 && !timer_runs);
+            EXPECT_TRUE(r0 != 0 && r1 == 0 && r2 > 9 && r2 < 9 + static_cast<u32>(queues) && !timer_runs);
             ++timers;
             timer_runs = true;
+            timer_us = r0;
+            timer_queue = r2;
+            timer_message = r3;
             arm.r[0] = 5;
             return true;
-        case 0x14: EXPECT_EQ(r0, 5u); return true;
+        case 0x14:
+            EXPECT_EQ(r0, 5u);
+            timer_runs = false;
+            return true;
         // Only ever the card's device. The disc drive's program will wait for
         // this one, so asking that would stop both for good.
         case 0x1C:
@@ -743,7 +782,7 @@ void test_piece_answers() {
     p.ask(6, IOSRT_ASK_STATE, 0x13600004, sizeof(iosrt_state));
     p.ask(2, 0);  // close
     const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST), bad = static_cast<u32>(IOSRT_BAD_REQUEST);
-    const u32 expected[] = {0,       0x52494654, 4,       kStartNumber, unknown, unknown,
+    const u32 expected[] = {0,       0x52494654, 5,       kStartNumber, unknown, unknown,
                             unknown, unknown,    bad,     bad,          bad,     0};
     p.run();
     EXPECT_FALSE(p.arm.failed);
@@ -968,6 +1007,383 @@ void test_card_close_fails() {
     check_sum(p, 9, 2);
     EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
     EXPECT_EQ(p.slot.opens, p.slot.closes);
+}
+
+constexpr u32 kUsbError = static_cast<u32>(IOSRT_DRIVE_ERROR);
+
+iosrt_drive as_seen(const FakeDrive& drive) {
+    iosrt_drive out{drive.vendor_product, drive.lun, drive.last_sector, {0, 0}};
+    for (u32 i = 0; i < 128; ++i) iosrt_sum_word(&out.first_sector, drive.word(0, i));
+    return out;
+}
+u32 start_drive(Piece& p, const iosrt_drive& wanted, u32 bytes = sizeof(iosrt_drive)) {
+    constexpr u32 kAt = 0x13490000;
+    const u32 words[] = {wanted.vendor_product, wanted.lun, wanted.last_sector, wanted.first_sector.words,
+                         wanted.first_sector.order};
+    for (u32 i = 0; i < 5; ++i) p.arm.memory[kAt + i * 4] = words[i];
+    p.ask(6, IOSRT_DRIVE_START);
+    p.arm.memory[p.requests.back() + 16] = kAt;
+    p.arm.memory[p.requests.back() + 20] = bytes;
+    p.run();
+    EXPECT_FALSE(p.arm.failed);
+    EXPECT_EQ(p.replies.size(), p.requests.size());
+    return p.replies.back().second;
+}
+u32 start_first(Piece& p) { return start_drive(p, as_seen(p.usb.drives[0])); }
+void check_usb_sum(Piece& p, const FakeDrive& drive, u32 sector, u32 count, int line) {
+    iosrt_sum sum{0, 0};
+    for (u32 i = 0; i < count * 128; ++i) iosrt_sum_word(&sum, drive.word(sector + i / 128, i % 128));
+    const u32 answer = p.now(IOSRT_DRIVE_SUM, sector, count);
+    if (answer != 0 || p.arm.memory[0x13600000] != sum.words || p.arm.memory[0x13600004] != sum.order) {
+        std::cerr << "FAILED: the drive's sectors, asked for at line " << line << std::endl;
+        ++g_failures;
+    }
+}
+#define CHECK_USB(p, sector, count) check_usb_sum(p, p.usb.drives[0], sector, count, __LINE__)
+void expect_drive_error(Piece& p, u32 error, std::int32_t answer, int line) {
+    const iosrt_drive_state state = p.state().drive;
+    if (state.error == error && state.answer == answer) return;
+    std::cerr << "FAILED: at line " << line << " the drive's error is " << state.error << " (" << state.answer << ", "
+              << state.detail << "), not " << error << " (" << answer << ")" << std::endl;
+    ++g_failures;
+}
+#define EXPECT_USB_ERROR(p, error, answer) expect_drive_error(p, error, answer, __LINE__)
+constexpr std::int32_t kUsbStall = static_cast<std::int32_t>(FakeUsb::kStall), kUsbGone = static_cast<std::int32_t>(FakeUsb::kGone);
+
+void test_usb_drive() {
+    for (const bool by_processor : {false, true}) {
+        Piece p(changed());
+        FakeUsb& usb = p.usb;
+        usb.by_processor = by_processor;
+        FakeDrive drive;
+        drive.last_sector = 0xE8E088AF;  // two terabytes, all but a few
+        drive.not_ready = 2;
+        usb.drives = {drive};
+        EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5, 1), kUsbError);
+        EXPECT_USB_ERROR(p, IOSRT_DRIVE_NOT_STARTED, 0);
+        EXPECT_EQ(usb.opens, 0);
+        EXPECT_EQ(start_first(p), 0u);
+        EXPECT_EQ(start_first(p), kBadRequest);  // which drive is not changed under way
+        EXPECT_EQ(usb.resets, 0);
+        CHECK_USB(p, 5, 1);
+        CHECK_USB(p, 0, 64);
+        CHECK_USB(p, 0x12345, 33);
+        CHECK_USB(p, 1000, 200);
+        CHECK_USB(p, drive.last_sector - 64, 65);
+        const int before = usb.sector_reads;
+        for (const auto& [sector, count] : std::vector<std::pair<u32, u32>>{
+                 {5, 0}, {drive.last_sector, 2}, {drive.last_sector + 1, 1}, {0xFFFFFFFF, 1}, {2, 0xFFFFFFFF}})
+            EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, sector, count), kUsbError);
+        EXPECT_EQ(usb.sector_reads, before);
+        EXPECT_USB_ERROR(p, IOSRT_DRIVE_RANGE, 0);
+        const iosrt_drive_state state = p.state().drive;
+        EXPECT_EQ(state.sectors, 1u + 1 + 64 + 33 + 200 + 65);
+        EXPECT_TRUE(state.started == 1 && state.stuck == 0 && state.timeouts == 0 && state.read_errors == 0);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_TRUE(usb.opens == 1 && usb.closes == 1 && !usb.handle_open);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5, 1), kUsbError);
+        EXPECT_EQ(start_first(p), 0u);
+        CHECK_USB(p, 5, 1);
+        // Never anything but reading.
+        for (const auto& [command, times] : usb.commands)
+            EXPECT_TRUE(times != 0 && (command == 0 || command == 3 || command == 0x25 || command == 0x28));
+        // The card still works beside it, in the same room.
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        check_sum(p, 5, 3);
+        CHECK_USB(p, 5, 3);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        check_sum(p, 6, 3);
+        EXPECT_EQ(p.now(IOSRT_ASK_MAGIC), IOSRT_MAGIC);
+    }
+}
+
+// The drive must be the one RiftWii saw, and the only one like it.
+void test_usb_which_drive() {
+    FakeDrive wanted;
+    const auto other = [&](u32 id) {
+        FakeDrive drive = wanted;
+        drive.id = id;
+        return drive;
+    };
+    const auto start = [&](const std::vector<FakeDrive>& drives, u32 error, std::int32_t answer, u32 detail) {
+        Piece p(changed());
+        p.usb.drives = drives;
+        const u32 result = start_drive(p, as_seen(wanted));
+        EXPECT_EQ(result, error == 0 ? 0u : kUsbError);
+        const iosrt_drive_state state = p.state().drive;
+        EXPECT_EQ(state.error, error);
+        EXPECT_EQ(state.answer, answer);
+        EXPECT_EQ(state.detail, detail);
+        EXPECT_EQ(p.usb.handle_open, error == 0);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_EQ(p.usb.opens, p.usb.closes);
+        return p.waited_us;
+    };
+    FakeDrive small = other(0xE7010001);
+    small.last_sector -= 1;
+    FakeDrive changed_one = other(0xE7010001);
+    changed_one.seed = 8;
+    FakeDrive big_sectors = other(0xE7010001);
+    big_sectors.sector_bytes = 4096;
+    FakeDrive no_drive = other(0xE7010001);
+    no_drive.is_storage = false;
+    FakeDrive stranger = other(0xE7010001);
+    stranger.vendor_product ^= 1;
+    FakeDrive empty = other(0xE7010001);
+    empty.not_ready = 99;
+    empty.sense = 0x023A00;
+    start({small}, IOSRT_DRIVE_OTHER, 1, small.last_sector);
+    start({changed_one}, IOSRT_DRIVE_OTHER, 2, as_seen(changed_one).first_sector.words);
+    start({big_sectors}, IOSRT_DRIVE_SECTOR_BYTES, 0, 4096);
+    start({no_drive}, IOSRT_DRIVE_NO_STORAGE, 0, no_drive.id);
+    EXPECT_TRUE(start({stranger}, IOSRT_DRIVE_MISSING, 0, 1) <= 5000000);
+    EXPECT_TRUE(start({}, IOSRT_DRIVE_MISSING, 0, 0) <= 5000000);
+    // A slot for cards with none in it answers at once.
+    EXPECT_TRUE(start({empty}, IOSRT_DRIVE_NOT_READY, IOSRT_DRIVE_REFUSED, 0x023A00) == 0);
+    // Whichever comes first, the right one is taken, and its sectors are read.
+    for (const FakeDrive& wrong : {small, changed_one, big_sectors, no_drive, stranger})
+        for (const bool first : {true, false}) {
+            Piece p(changed());
+            p.usb.drives = first ? std::vector<FakeDrive>{wanted, wrong} : std::vector<FakeDrive>{wrong, wanted};
+            EXPECT_EQ(start_drive(p, as_seen(wanted)), 0u);
+            check_usb_sum(p, wanted, 4000, 70, __LINE__);
+        }
+    // Two that are the same in all of it.
+    start({wanted, other(0xE7010001)}, IOSRT_DRIVE_SEVERAL, 0, 2);
+    // One that can't be looked at might be the same.
+    FakeDrive silent = other(0xE7010001);
+    silent.deaf = true;
+    start({wanted, silent}, IOSRT_DRIVE_DESCRIPTORS, IOSRT_DRIVE_TIMED_OUT, 0x100);
+    empty.sense = 0x023A00;
+    start({wanted, empty}, IOSRT_DRIVE_NOT_READY, IOSRT_DRIVE_REFUSED, 0x023A00);
+
+    // Another logical unit, configuration, alternate setting and endpoints.
+    FakeDrive odd = wanted;
+    odd.lun = 3;
+    odd.configuration = 2;
+    odd.chosen = 1;
+    odd.alternates = 2;
+    odd.storage_alternate = 1;
+    odd.in = 0x8A;
+    odd.out = 0x0B;
+    Piece p(changed());
+    p.usb.drives = {odd};
+    EXPECT_EQ(start_first(p), 0u);
+    CHECK_USB(p, 77, 40);
+
+    // What is no request.
+    EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+    EXPECT_EQ(start_drive(p, as_seen(odd), 16), kBadRequest);
+    iosrt_drive bad = as_seen(odd);
+    bad.lun = 8;
+    EXPECT_EQ(start_drive(p, bad), kBadRequest);
+    bad = as_seen(odd);
+    bad.last_sector = 0;
+    EXPECT_EQ(start_drive(p, bad), kBadRequest);
+    EXPECT_EQ(p.now(IOSRT_DRIVE_START), kBadRequest);
+}
+
+// IOS's side of it: slow to find the drive, of another version, or silent.
+void test_usb_device() {
+    Piece p(changed());
+    FakeUsb& usb = p.usb;
+    usb.drives = {FakeDrive()};
+    usb.empty_lists = 3;
+    EXPECT_EQ(start_first(p), 0u);
+    EXPECT_TRUE(usb.opens == 4 && usb.closes == 3 && usb.shutdowns == 0);
+    EXPECT_EQ(p.waited_us, std::uint64_t{1500000});
+    CHECK_USB(p, 9, 2);
+    // A close that fails is tried again, and no stop says 0 before it went well.
+    usb.refused_closes = 2;
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), kUsbError);
+        EXPECT_USB_ERROR(p, IOSRT_DRIVE_CLOSE, -4);
+    }
+    EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+    usb.version = 0x00040001;
+    EXPECT_EQ(start_first(p), kUsbError);
+    EXPECT_USB_ERROR(p, IOSRT_DRIVE_VERSION, 0);
+    EXPECT_FALSE(usb.handle_open);
+    usb.version = 0x00050001;
+    usb.open_answer = static_cast<u32>(-6);
+    EXPECT_EQ(start_first(p), kUsbError);
+    EXPECT_USB_ERROR(p, IOSRT_DRIVE_OPEN, -6);
+    EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+    // An open that is answered when nobody waits any more: the handle is closed.
+    usb.open_answer = FakeUsb::kHandle;
+    usb.open_is_silent = true;
+    EXPECT_EQ(start_first(p), kUsbError);
+    EXPECT_USB_ERROR(p, IOSRT_DRIVE_OPEN, IOSRT_DRIVE_STUCK);
+    EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), kUsbError);
+    EXPECT_EQ(p.now(IOSRT_CARD_START), kBadRequest);
+    usb.open_is_silent = false;
+    usb.handle_open = true;
+    usb.answer_owed(FakeUsb::kHandle);
+    EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+    EXPECT_FALSE(usb.handle_open);
+    EXPECT_EQ(start_first(p), 0u);
+    CHECK_USB(p, 9, 2);
+    EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+    // A list that never comes: called off with IOS's own request for that.
+    usb.list_is_silent = true;
+    const std::uint64_t before = p.waited_us;
+    EXPECT_EQ(start_first(p), kUsbError);
+    EXPECT_USB_ERROR(p, IOSRT_DRIVE_LIST, IOSRT_DRIVE_TIMED_OUT);
+    EXPECT_EQ(usb.shutdowns, 10);
+    EXPECT_TRUE(p.waited_us - before <= 30000000);
+    EXPECT_FALSE(usb.handle_open);
+    // No timer means no limit, so nothing is asked at all.
+    Piece q(changed());
+    q.usb.drives = {FakeDrive()};
+    q.refused_call = 0x11;
+    EXPECT_EQ(start_first(q), kUsbError);
+    q.refused_call = 0;
+    EXPECT_USB_ERROR(q, IOSRT_DRIVE_OPEN, IOSRT_DRIVE_NO_TIMER);
+    EXPECT_EQ(q.usb.opens, 0);
+    EXPECT_EQ(start_first(q), 0u);
+}
+
+// Each thing that can go wrong, at each of the four transfers of a read of 64
+// sectors: once, which nobody notices, and again and again.
+void test_usb_faults() {
+    const FakeUsb::Fault faults[] = {FakeUsb::Stall, FakeUsb::Short, FakeUsb::Silent, FakeUsb::Tag, FakeUsb::Mark,
+                                     FakeUsb::Residue, FakeUsb::Phase, FakeUsb::Extra};
+    for (const FakeUsb::Fault fault : faults)
+        for (int at = 0; at < 4; ++at)
+            for (const bool again : {false, true}) {
+                const bool of_status = fault == FakeUsb::Tag || fault == FakeUsb::Mark || fault == FakeUsb::Residue ||
+                                       fault == FakeUsb::Phase;
+                if ((of_status && at != 3) || (fault == FakeUsb::Extra && at == 0)) continue;
+                Piece p(changed());
+                FakeUsb& usb = p.usb;
+                usb.drives = {FakeDrive()};
+                EXPECT_EQ(start_first(p), 0u);
+                usb.fault = fault;
+                usb.fault_at = at;
+                const std::uint64_t before = p.waited_us;
+                if (!again) {
+                    CHECK_USB(p, 5000, 64);
+                    EXPECT_EQ(usb.resets, 1);
+                    EXPECT_EQ(p.state().drive.read_errors, 0u);
+                } else {
+                    usb.fault_times = -1;
+                    usb.fault_from = at;
+                    EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5000, 64), kUsbError);
+                    const iosrt_drive_state state = p.state().drive;
+                    EXPECT_EQ(state.error, static_cast<u32>(IOSRT_DRIVE_READ));
+                    EXPECT_EQ(state.detail, 5000u);
+                    EXPECT_EQ(state.answer, fault == FakeUsb::Stall ? kUsbStall
+                                            : fault == FakeUsb::Silent ? static_cast<std::int32_t>(IOSRT_DRIVE_TIMED_OUT)
+                                            : fault == FakeUsb::Short || fault == FakeUsb::Residue
+                                                ? static_cast<std::int32_t>(IOSRT_DRIVE_SHORT)
+                                                : static_cast<std::int32_t>(IOSRT_DRIVE_BAD_ANSWER));
+                    // An error of IOS's is tried three times, and none of that waits.
+                    if (fault == FakeUsb::Stall) EXPECT_TRUE(usb.resets <= 7 && p.waited_us - before <= 1000000);
+                    else EXPECT_EQ(usb.resets, 1);
+                    usb.fault = FakeUsb::None;
+                }
+                EXPECT_TRUE(p.waited_us - before <= 21000000);
+                EXPECT_TRUE(usb.owed.empty());
+                // The next one starts with a reset if it has to, and is right.
+                CHECK_USB(p, 6000, 64);
+                EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+            }
+
+    // The drive says why it did not read: some of that passes.
+    const struct {
+        u32 sense;
+        bool passes;
+    } reasons[] = {{0x062900, true}, {0x020401, true}, {0x0B0000, true}, {0x031100, false}, {0x052100, false}, {0x044400, false}};
+    for (const auto& reason : reasons) {
+        Piece p(changed());
+        p.usb.drives = {FakeDrive()};
+        EXPECT_EQ(start_first(p), 0u);
+        p.usb.fault = FakeUsb::Refuse;
+        p.usb.refuse_sense = reason.sense;
+        if (reason.passes) CHECK_USB(p, 5000, 64);
+        else EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5000, 64), kUsbError);
+        const iosrt_drive_state state = p.state().drive;
+        EXPECT_EQ(state.sense, reason.sense);
+        EXPECT_EQ(state.answer, IOSRT_DRIVE_REFUSED);
+        EXPECT_EQ(p.usb.resets, 0);
+        CHECK_USB(p, 5000, 64);
+    }
+    // One that has to wake up, whichever way it says so.
+    for (const auto refuses : {FakeDrive::Cancelled, FakeDrive::NeedsReset, FakeDrive::Empty}) {
+        Piece p(changed());
+        p.usb.drives = {FakeDrive()};
+        EXPECT_EQ(start_first(p), 0u);
+        p.usb.drives[0].refuses = refuses;
+        p.usb.drives[0].sense = 0x020401;
+        p.usb.drives[0].not_ready = 9;
+        CHECK_USB(p, 5000, 64);
+        EXPECT_EQ(p.usb.resets, refuses == FakeDrive::NeedsReset ? 2 : 0);
+        EXPECT_EQ(p.state().drive.timeouts, 0u);
+        p.usb.drives[0].not_ready = 99;
+        EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5000, 64), kUsbError);
+        EXPECT_TRUE(p.waited_us <= 25000000);
+    }
+}
+
+// Unplugged at any moment: an error soon, no waiting, and the handle can go.
+void test_usb_unplugged() {
+    for (int at = 0; at < 15; ++at) {
+        Piece p(changed());
+        FakeUsb& usb = p.usb;
+        usb.drives = {FakeDrive()};
+        usb.fault = FakeUsb::Unplug;
+        usb.fault_at = at;
+        const bool started = start_first(p) == 0;
+        EXPECT_EQ(started, at >= 8);  // two for TEST UNIT READY, three and three for the others
+        if (started) EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5000, 200), kUsbError);
+        const iosrt_drive_state state = p.state().drive;
+        EXPECT_TRUE(state.answer == kUsbGone && state.stuck == 0);
+        EXPECT_TRUE(p.waited_us <= 200000);
+        for (int i = 0; started && i < 3; ++i) EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 1, 1), kUsbError);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_FALSE(usb.handle_open);
+        // Back again, it is found again.
+        usb.fault = FakeUsb::None;
+        usb.drives[0] = FakeDrive();
+        EXPECT_EQ(start_first(p), 0u);
+        CHECK_USB(p, 3, 3);
+    }
+}
+
+// A request IOS neither answers nor calls off: it may still write to the room, so
+// nothing else does, and nobody is told that the drive is free.
+void test_usb_lost_request() {
+    for (const int at : {0, 1, 3}) {
+        Piece p(changed());
+        FakeUsb& usb = p.usb;
+        usb.drives = {FakeDrive()};
+        EXPECT_EQ(start_first(p), 0u);
+        usb.fault = FakeUsb::Lost;
+        usb.fault_at = at;
+        EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5000, 64), kUsbError);
+        EXPECT_USB_ERROR(p, IOSRT_DRIVE_READ, IOSRT_DRIVE_STUCK);
+        EXPECT_EQ(p.state().drive.stuck, 1u);
+        EXPECT_EQ(usb.owed.size(), std::size_t{1});
+        const int bulks = usb.bulks;
+        for (int i = 0; i < 2; ++i) {
+            EXPECT_EQ(p.now(IOSRT_DRIVE_SUM, 5000, 64), kUsbError);
+            EXPECT_EQ(p.now(IOSRT_CARD_START), kBadRequest);
+            EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), kUsbError);
+            EXPECT_USB_ERROR(p, IOSRT_DRIVE_CLOSE, IOSRT_DRIVE_STUCK);
+            EXPECT_EQ(start_first(p), kUsbError);
+        }
+        EXPECT_TRUE(usb.bulks == bulks && usb.handle_open);
+        // It is answered after all.
+        usb.answer_owed();
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_FALSE(usb.handle_open);
+        usb.fault = FakeUsb::None;
+        usb.drives[0] = FakeDrive();
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        EXPECT_EQ(start_first(p), 0u);
+        CHECK_USB(p, 3, 3);
+    }
 }
 
 // Everything that leaves the disc drive's program word for word as it was.
@@ -1448,6 +1864,12 @@ int main() {
     test_card_ranges();
     test_card_failures();
     test_card_close_fails();
+    test_usb_drive();
+    test_usb_which_drive();
+    test_usb_device();
+    test_usb_faults();
+    test_usb_unplugged();
+    test_usb_lost_request();
     test_disc_list();
     test_bad_lists();
     test_game_reads();
