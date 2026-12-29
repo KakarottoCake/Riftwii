@@ -401,6 +401,23 @@ Two more games there, the same day, did not get to a title screen:
   shows that an ISO's partition opens and that a missing part is refused, and not that
   a game plays from an ISO.
 
+A later set there with the review's fixes in the piece (29 December 2026, one run
+of each):
+
+- **Mario Kart Wii (RMCP01) as a WBFS in shuffled pieces of 1 MB** reached its title
+  screen and the intro film, as the same game from the disc beside it did. It had
+  read 61394 KiB from the card where the disc run had read 47076 KiB by then, because
+  it was further into the film: IOS's log has 58067 KiB asked for in the card's run and
+  52079 KiB in the disc's. Every read of the disc's run is in the card's too, and only
+  one read was made twice, in both. So nothing is read from the card twice.
+- **Mario Kart Wii and Super Mario Galaxy 2 (SB4P01) as ISOs, cut at 4 GB.** Both opened
+  their partition with no failed read, and then asked for data behind the cut
+  (up to 4437.8 MB and 4194.7 MB), so neither got to a title screen.
+
+**The real limit of an ISO:** a file on a FAT32 card ends just below 4 GB, RiftWii has
+no split ISOs and does not read exFAT. So only an ISO whose data ends below 4 GB can be on
+the card at all. A WBFS leaves out what a disc does not use, and can be split.
+
 `readtest` with Super Mario Galaxy, there too (one run): the piece, twice in one
 start, d2x on IOS249, both from the same scattered WBFS, and the disc drive with the
 game's disc read the same data in all of their rounds. The speeds from Dolphin say nothing about a Wii.
@@ -413,7 +430,8 @@ game's disc read the same data in all of their rounds. The speeds from Dolphin s
 - **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
   screen.
 - **`readtest`'s speeds.** They need a real Wii.
-- **An ISO up to a title screen**, and any second game.
+- **An ISO up to a title screen.**
+- **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but

@@ -61,6 +61,25 @@ static int32_t failed(uint32_t error, int32_t ios_answer, uint32_t detail) {
     return IOSRT_CARD_ERROR;
 }
 
+/* The slot's handle is only ever opened and closed by these two. */
+static int32_t let_go(void) {
+    int32_t answer;
+    if (!has_handle) return 0;
+    answer = ios_close(handle);
+    if (answer < 0) return failed(IOSRT_CARD_OPEN, answer, 2);
+    has_handle = 0;
+    return 0;
+}
+
+/* Only with none open. */
+static int32_t open_slot(uint32_t detail) {
+    const int32_t opened = ios_open("/dev/sdio/slot0", 1);
+    if (opened < 0) return failed(IOSRT_CARD_OPEN, opened, detail);
+    handle = opened;
+    has_handle = 1;
+    return 0;
+}
+
 /* False when IOS gives no timer: then no wait may be tried again. */
 static int pause(uint32_t microseconds) {
     uint32_t message;
@@ -175,9 +194,7 @@ static int32_t bring_up(void) {
     };
     uint32_t i;
     int32_t answer;
-    ios_close(handle);
-    handle = ios_open("/dev/sdio/slot0", 1);
-    if (handle < 0) return failed(IOSRT_CARD_OPEN, handle, 1);
+    if (let_go() != 0 || open_slot(1) != 0) return IOSRT_CARD_ERROR;
     address = 0;
     iosrt_state.card.high_capacity = 1; /* until the card says otherwise */
     for (i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
@@ -206,22 +223,10 @@ static int32_t bring_up(void) {
     return address != 0 ? 0 : failed(IOSRT_CARD_IDENTIFY, 0, SEND_ADDRESS);
 }
 
-static int32_t let_go(void) {
-    int32_t answer;
-    if (!has_handle) return 0;
-    answer = ios_close(handle);
-    if (answer < 0) return failed(IOSRT_CARD_OPEN, answer, 2);
-    has_handle = 0;
-    return 0;
-}
-
 static int32_t start(void) {
     int32_t answer, told;
     uint32_t status;
-    if (let_go() != 0) return IOSRT_CARD_ERROR;
-    handle = ios_open("/dev/sdio/slot0", 1);
-    if (handle < 0) return failed(IOSRT_CARD_OPEN, handle, 0);
-    has_handle = 1;
+    if (let_go() != 0 || open_slot(0) != 0) return IOSRT_CARD_ERROR;
     address = 0;
     iosrt_state.card.high_capacity = 0;
     answer = ask_word(RESET_CARD, 0, 0);
@@ -253,6 +258,7 @@ static int32_t start(void) {
 }
 
 int32_t iosrt_card_start(void) {
+    struct iosrt_card_state why;
     if (iosrt_state.card.started) return 0;
     iosrt_state.card.error = IOSRT_CARD_FINE;
     iosrt_state.card.answer = 0;
@@ -262,7 +268,9 @@ int32_t iosrt_card_start(void) {
         return 0;
     }
     /* The reason stays the start's. A close that fails is tried again by a stop. */
-    if (has_handle && ios_close(handle) >= 0) has_handle = 0;
+    why = iosrt_state.card;
+    let_go();
+    iosrt_state.card = why;
     return IOSRT_CARD_ERROR;
 }
 
