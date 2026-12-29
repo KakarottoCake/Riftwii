@@ -133,6 +133,31 @@ const std::uint8_t* elf_of(const std::uint8_t* data, const IosImage& image) {
     return data + kImageHeaderBytes + image.loader_size;
 }
 
+// Both lists grow where the kernel looks for them, inside the page IOS already
+// gives them. Says everything that is in the way, with the numbers.
+std::string room_problem(const IosImage& image) {
+    const IosSegment& loaded = image.segments[2];
+    const std::uint32_t from = loaded.physical_address;
+    const std::uint32_t end = from + loaded.memory_size;
+    std::string why;
+    if ((end - 1) / kPage != (end + kShift - 1) / kPage)
+        why += "; " + std::to_string(kShift) + " bytes more would cross into the page at " +
+               hex((end + kShift - 1) & ~(kPage - 1));
+    for (std::size_t i = 2; i < image.segments.size(); ++i) {
+        const IosSegment& segment = image.segments[i];
+        const std::uint64_t segment_end = std::uint64_t{segment.physical_address} + segment.memory_size;
+        if (segment.type != kIosSegmentLoaded || segment.physical_address >= std::uint64_t{end} + kShift ||
+            segment_end <= end) {
+            continue;
+        }
+        why += "; piece " + std::to_string(i) + " is in the way at " + hex(segment.physical_address) + " (" +
+               hex(segment.memory_size) + " bytes)";
+    }
+    if (why.empty()) return "";
+    return "its two lists have no room to grow: they are at " + hex(from) + ", " + hex(loaded.file_size) +
+           " bytes in the file and " + hex(loaded.memory_size) + " in memory, up to " + hex(end) + why;
+}
+
 // The two lists must be laid out as in every known image: the table right
 // behind the ELF header, the notes right behind the table, and one loaded
 // piece that puts both in memory for the kernel.
@@ -158,11 +183,6 @@ std::string lists_problem(const std::uint8_t* elf, const IosImage& image) {
         loaded.file_size < lists_bytes || loaded.memory_size < loaded.file_size) {
         return "its two lists are not loaded as IOS has it";
     }
-    // Both grow where the kernel looks for them, inside the page IOS already
-    // gives them.
-    const std::uint32_t end = loaded.physical_address + loaded.memory_size;
-    if ((end - 1) / kPage != (end + kShift - 1) / kPage || !ios_memory_is_free(image, end, kShift))
-        return "its two lists have no room to grow";
     const std::uint8_t* const list = elf + notes.file_offset;
     if (be32(list) != 0 || be32(list + 4) != notes.file_size - kNotesHeaderBytes)
         return "its list of processes has an unknown start";
@@ -179,7 +199,7 @@ std::string lists_problem(const std::uint8_t* elf, const IosImage& image) {
         if (segment.file_size != 0 && segment.file_offset < kElfHeaderBytes + loaded.file_size)
             return "piece " + std::to_string(i) + " lies in its two lists";
     }
-    return "";
+    return room_problem(image);
 }
 
 std::string memory_problem(const std::uint8_t* data, const IosImage& image, const std::vector<IosSegment>& modules) {
@@ -297,6 +317,23 @@ std::string ios_piece_problem(const std::uint8_t* data, std::size_t size, const 
     problem = lists_problem(elf_of(data, image), image);
     if (!problem.empty()) return problem;
     return memory_problem(data, image, modules);
+}
+
+std::string ios_piece_memory_problem(const std::uint8_t* data, std::size_t size, const IosImage& image,
+                                     const std::vector<IosSegment>& modules) {
+    const std::string problem = ios_image_problem(image);
+    if (!problem.empty()) return problem;
+    if (data == nullptr || size != kImageHeaderBytes + image.loader_size + image.elf_size)
+        return "its file has another size than its header says";
+    return memory_problem(data, image, modules);
+}
+
+std::uint32_t ios_process_count(const IosImage& image) {
+    for (const IosSegment& segment : image.segments) {
+        if (segment.type == kTypeNotes && segment.file_size >= kNotesHeaderBytes)
+            return (segment.file_size - kNotesHeaderBytes) / kProcessBytes;
+    }
+    return 0;
 }
 
 std::uint32_t ios_piece_image_bytes(const IosImage& image) {

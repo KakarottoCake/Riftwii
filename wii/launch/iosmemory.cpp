@@ -114,6 +114,20 @@ bool LoadImage(IosFiles& files, int ios, const char* what, NandBytes& bytes, u32
     return true;
 }
 
+// Where everything of the target goes, before anything is decided about it:
+// addresses, sizes and flags only.
+void LogImageMap(int ios, const IosImage& image) {
+    logf("IOS memory: IOS%d map: %u entries, %u processes\n", ios, static_cast<unsigned>(image.segments.size()),
+         static_cast<unsigned>(ios_process_count(image)));
+    for (std::size_t i = 0; i < image.segments.size(); ++i) {
+        const IosSegment& segment = image.segments[i];
+        logf("IOS memory: IOS%d map %u: type %u, virtual %s, physical %s, file %s, memory %s, flags %s\n", ios,
+             static_cast<unsigned>(i), static_cast<unsigned>(segment.type), hex(segment.virtual_address).c_str(),
+             hex(segment.physical_address).c_str(), hex(segment.file_size).c_str(), hex(segment.memory_size).c_str(),
+             hex(segment.flags).c_str());
+    }
+}
+
 // Runs change_word once through the /dev/sha landing, waits for its answer,
 // and puts MEM1's first line back. MEM2's protection must already be open.
 // With no answer in time (`answer` 0) the landing stays: the idle thread may
@@ -265,10 +279,13 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
             return false;
         }
         if (with_piece) {
+            LogImageMap(ios, target);
             if (!files.read_module_segments(ios, modules, why)) {
                 error = "target IOS" + std::to_string(ios) + ": " + why;
                 return false;
             }
+            const std::string memory = ios_piece_memory_problem(target_bytes.get(), target_size, target, modules);
+            logf("IOS memory: IOS%d memory for the piece: %s\n", ios, memory.empty() ? "free" : memory.c_str());
             error = ios_piece_problem(target_bytes.get(), target_size, target, modules);
             if (!error.empty()) {
                 error = "IOS" + std::to_string(ios) + " cannot take RiftWii's piece: " + error;

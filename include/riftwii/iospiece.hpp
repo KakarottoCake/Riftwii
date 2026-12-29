@@ -82,6 +82,14 @@ bool ios_kernel_memory(const std::uint8_t* data, const IosImage& image, std::vec
 std::string ios_piece_problem(const std::uint8_t* data, std::size_t size, const IosImage& image,
                               const std::vector<IosSegment>& modules);
 
+// The part of that which is about the piece's memory alone, for the log of an
+// IOS that is refused for something else already.
+std::string ios_piece_memory_problem(const std::uint8_t* data, std::size_t size, const IosImage& image,
+                                     const std::vector<IosSegment>& modules);
+
+// How many processes the image's own list has the kernel start.
+std::uint32_t ios_process_count(const IosImage& image);
+
 // The size of the image with the piece in it.
 std::uint32_t ios_piece_image_bytes(const IosImage& image);
 

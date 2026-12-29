@@ -209,9 +209,11 @@ came through the time where a Wii's MEM2 reads as zeroes.
 
 ## What was not tested yet
 
-- **The piece.** `iosmemory <ios> piece` has only been built and run in the
-  host tests, with made-up images. No real IOS has started from a changed copy
-  yet, in Dolphin or on a Wii.
+- **The piece.** No real IOS has started from a changed copy yet, in Dolphin or
+  on a Wii. In the first runs in the real-IOS Dolphin build (29 December 2026),
+  IOS33 and IOS58 were refused before any reload, because the two lists had no
+  room to grow by RiftWii's rule. The command now logs where the pieces of the
+  IOS go and what is in the way, to find out why.
 - **Playing for longer on a copy on a real Wii.** In the run on
   the copy, nothing past Wii Fit's wrist strap screen was recorded.
 - **How often it works.** Each real run was done once, on one Wii. A mistake
@@ -259,7 +261,7 @@ Other consoles may hold other versions.
 
 1. Seeing a changed copy of the console's own IOS start and run a game. An
    unchanged copy does in Dolphin and on one original Wii; the changed one is
-   written but was not run yet.
+   written, but refused so far.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.

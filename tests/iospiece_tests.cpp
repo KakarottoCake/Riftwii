@@ -250,8 +250,9 @@ void test_refused_images() {
         {kTableAt + 0x40, 0, "not loaded as"},
         {kTableAt + 0x48, 0x138E0000, "not loaded as"},
         {kTableAt + 0x50, kListsBytes - 4, "not loaded as"},
-        {kTableAt + 0x54, 0xFC0, "no room to grow"},
-        {kTableAt + 4 * 0x20 + 12, 0x138F0280, "no room to grow"},
+        {kTableAt + 0x54, 0xFC0, "no room to grow: they are at 0x138f0000, 0x0000023c bytes in the file and "
+                                 "0x00000fc0 in memory, up to 0x138f0fc0; 96 bytes more would cross into the page at 0x138f1000"},
+        {kTableAt + 4 * 0x20 + 12, 0x138F0280, "up to 0x138f023c; piece 4 is in the way at 0x138f0280 (0x00002000 bytes)"},
         {kTableAt + 5 * 0x20, 4, "unknown kind"},
         {kTableAt + 5 * 0x20 + 4, 0x100, "lies in its two lists"},
         {kNotesAt, 4, "unknown start"},
@@ -267,6 +268,29 @@ void test_refused_images() {
             std::cerr << "at 0x" << std::hex << d.at << std::dec << ": " << why << std::endl;
         EXPECT_TRUE(why.find(d.reason) != std::string::npos);
     }
+}
+
+// Each thing in the way is named, and only what is.
+void test_room_reasons() {
+    Bytes bytes = make_image();
+    put32(bytes, kTableAt + 4 * 0x20 + 12, 0x138F0280);
+    EXPECT_TRUE(problem(bytes).find("cross") == std::string::npos);
+    bytes = make_image();
+    put32(bytes, kTableAt + 0x54, 0xFC0);
+    EXPECT_TRUE(problem(bytes).find("in the way") == std::string::npos);
+    put32(bytes, kTableAt + 4 * 0x20 + 12, 0x138F1000);
+    const std::string both = problem(bytes);
+    EXPECT_TRUE(both.find("cross into the page") != std::string::npos);
+    EXPECT_TRUE(both.find("piece 4 is in the way at 0x138f1000") != std::string::npos);
+    // The piece's own memory is judged apart from that.
+    const IosImage image = parsed(bytes);
+    EXPECT_EQ(ios_piece_memory_problem(bytes.data(), bytes.size(), image, kModules), "");
+    EXPECT_FALSE(ios_piece_memory_problem(bytes.data(), bytes.size(), image, {module_at(0x13700000)}).empty());
+    EXPECT_FALSE(ios_piece_memory_problem(bytes.data(), bytes.size() - 4, image, kModules).empty());
+    EXPECT_FALSE(ios_piece_memory_problem(nullptr, 0, image, kModules).empty());
+    EXPECT_EQ(ios_process_count(image), 2u);
+    EXPECT_EQ(ios_process_count(parsed(changed())), 3u);
+    EXPECT_EQ(ios_process_count(IosImage{}), 0u);
 }
 
 void test_refused_memory() {
@@ -451,6 +475,7 @@ int main() {
     test_changed_image();
     test_place_in_table();
     test_refused_images();
+    test_room_reasons();
     test_refused_memory();
     test_piece_answers();
     test_piece_stops();
