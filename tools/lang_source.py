@@ -6596,22 +6596,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: both hands count in Wii Sports boxing": ("RiftPlay: las dos manos cuentan en el boxeo de Wii Sports", "RiftPlay: Wii Sportsのボクシングで両手が使えます", "RiftPlay: as duas mãos valem no boxe do Wii Sports", "RiftPlay: entrambe le mani contano nella boxe di Wii Sports"),
-    "RiftPlay: two players can start Wii Sports baseball": ("RiftPlay: el béisbol de Wii Sports ya empieza entre dos", "RiftPlay: Wii Sportsの野球を2人で始められます", "RiftPlay: o beisebol do Wii Sports já começa a dois", "RiftPlay: in due si può iniziare il baseball di Wii Sports"),
-    "RiftPlay: fewer dropouts in Wii Party after a minigame": ("RiftPlay: menos cortes en Wii Party tras un minijuego", "RiftPlay: Wii Partyのミニゲーム後に切れにくくなりました", "RiftPlay: menos quedas no Wii Party depois de um minijogo", "RiftPlay: meno interruzioni in Wii Party dopo un minigioco"),
-    "RiftPlay: a report shows where London 2012 froze": ("RiftPlay: un informe muestra dónde se paró Londres 2012", "RiftPlay: London 2012が止まった場所をレポートに記録", "RiftPlay: um relatório mostra onde Londres 2012 travou", "RiftPlay: una segnalazione dice dove si ferma Londra 2012"),
+    "RiftPlay: you can shoot in Resort's 3-on-3 basketball": ("RiftPlay: ya se puede tirar en el baloncesto 3 contra 3", "RiftPlay: Wii Sports Resortの3on3でシュートできます", "RiftPlay: dá para arremessar no basquete 3 contra 3", "RiftPlay: ora si può tirare nel basket 3 contro 3"),
+    "RiftPlay: Mario Super Sluggers stays in step better": ("RiftPlay: Mario Super Sluggers se desincroniza menos", "RiftPlay: Mario Super Sluggersがずれにくくなりました", "RiftPlay: Mario Super Sluggers sai menos de sincronia", "RiftPlay: Mario Super Sluggers resta meglio in sincronia"),
+    "RiftPlay: shorter pauses in some games": ("RiftPlay: pausas más cortas en algunos juegos", "RiftPlay: 一部のゲームで停止時間が短くなりました", "RiftPlay: pausas mais curtas em alguns jogos", "RiftPlay: pause più brevi in alcuni giochi"),
+    "Wii U: 4:3 games are no longer stretched": ("Wii U: los juegos 4:3 ya no se ven estirados", "Wii U: 4:3のゲームが横に伸びなくなりました", "Wii U: jogos em 4:3 não ficam mais esticados", "Wii U: i giochi in 4:3 non sono più allungati"),
+    "Super Paper Mario's menus work with other controllers": ("Los menús de Super Paper Mario van con otros mandos", "Super Paper Marioのメニューが他のコントローラーで動作", "Os menus de Super Paper Mario aceitam outros controles", "I menu di Super Paper Mario vanno con altri controller"),
+    "HOME on a Classic Controller is no longer missed": ("HOME en el Mando clásico ya no se pierde", "クラシックコントローラのHOMEが確実に反応します", "O HOME do Classic Controller não falha mais", "HOME sul Classic Controller non viene più ignorato"),
 })
 KO.update({
-    "RiftPlay: both hands count in Wii Sports boxing": "RiftPlay: Wii Sports 복싱에서 양손을 모두 씁니다",
-    "RiftPlay: two players can start Wii Sports baseball": "RiftPlay: Wii Sports 야구를 둘이서 시작할 수 있습니다",
-    "RiftPlay: fewer dropouts in Wii Party after a minigame": "RiftPlay: Wii Party 미니게임 뒤에 덜 끊깁니다",
-    "RiftPlay: a report shows where London 2012 froze": "RiftPlay: London 2012가 멈춘 곳을 보고서에 남깁니다",
+    "RiftPlay: you can shoot in Resort's 3-on-3 basketball": "RiftPlay: Wii Sports Resort 3대3 농구에서 슛이 됩니다",
+    "RiftPlay: Mario Super Sluggers stays in step better": "RiftPlay: Mario Super Sluggers가 덜 어긋납니다",
+    "RiftPlay: shorter pauses in some games": "RiftPlay: 일부 게임에서 멈추는 시간이 짧아졌습니다",
+    "Wii U: 4:3 games are no longer stretched": "Wii U: 4:3 게임이 더 이상 늘어나 보이지 않습니다",
+    "Super Paper Mario's menus work with other controllers": "Super Paper Mario 메뉴를 다른 컨트롤러로 조작 가능",
+    "HOME on a Classic Controller is no longer missed": "클래식 컨트롤러의 HOME이 빠짐없이 눌립니다",
 })
 FR.update({
-    "RiftPlay: both hands count in Wii Sports boxing": "RiftPlay : les deux mains comptent à la boxe de Wii Sports",
-    "RiftPlay: two players can start Wii Sports baseball": "RiftPlay : à deux, le baseball de Wii Sports démarre enfin",
-    "RiftPlay: fewer dropouts in Wii Party after a minigame": "RiftPlay : Wii Party coupe moins après un mini-jeu",
-    "RiftPlay: a report shows where London 2012 froze": "RiftPlay : un rapport montre où Londres 2012 s'est figé",
+    "RiftPlay: you can shoot in Resort's 3-on-3 basketball": "RiftPlay : on peut tirer au basket à 3 contre 3",
+    "RiftPlay: Mario Super Sluggers stays in step better": "RiftPlay : Mario Super Sluggers se désynchronise moins",
+    "RiftPlay: shorter pauses in some games": "RiftPlay : des pauses plus courtes dans certains jeux",
+    "Wii U: 4:3 games are no longer stretched": "Wii U : les jeux 4:3 ne sont plus étirés",
+    "Super Paper Mario's menus work with other controllers": "Les menus de Super Paper Mario marchent avec d'autres manettes",
+    "HOME on a Classic Controller is no longer missed": "HOME sur la manette classique n'est plus ignoré",
 })
 
 def escape(s):
@@ -16566,14 +16572,18 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "RiftPlay: both hands count in Wii Sports boxing":
-        "RiftPlay: в боксе Wii Sports работают обе руки",
-    "RiftPlay: two players can start Wii Sports baseball":
-        "RiftPlay: бейсбол в Wii Sports запускается вдвоём",
-    "RiftPlay: fewer dropouts in Wii Party after a minigame":
-        "RiftPlay: меньше обрывов в Wii Party после мини-игры",
-    "RiftPlay: a report shows where London 2012 froze":
-        "RiftPlay: отчёт покажет, где зависла London 2012",
+    "RiftPlay: you can shoot in Resort's 3-on-3 basketball":
+        "RiftPlay: в баскетболе 3 на 3 теперь можно бросать",
+    "RiftPlay: Mario Super Sluggers stays in step better":
+        "RiftPlay: Mario Super Sluggers реже рассинхронизируется",
+    "RiftPlay: shorter pauses in some games":
+        "RiftPlay: в некоторых играх паузы стали короче",
+    "Wii U: 4:3 games are no longer stretched":
+        "Wii U: игры 4:3 больше не растягиваются",
+    "Super Paper Mario's menus work with other controllers":
+        "Меню Super Paper Mario работают с другими контроллерами",
+    "HOME on a Classic Controller is no longer missed":
+        "HOME на Classic Controller больше не пропускается",
     "Channel background":
         "Фон канала",
     "White":

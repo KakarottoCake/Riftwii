@@ -3333,17 +3333,23 @@ msgstr "Который сделал детали RiftWii и его лиценз�
 msgid "Your SteamGridDB key."
 msgstr "Ключ SteamGridDB."
 
-msgid "RiftPlay: both hands count in Wii Sports boxing"
-msgstr "RiftPlay: в боксе Wii Sports работают обе руки"
+msgid "RiftPlay: you can shoot in Resort's 3-on-3 basketball"
+msgstr "RiftPlay: в баскетболе 3 на 3 теперь можно бросать"
 
-msgid "RiftPlay: two players can start Wii Sports baseball"
-msgstr "RiftPlay: бейсбол в Wii Sports запускается вдвоём"
+msgid "RiftPlay: Mario Super Sluggers stays in step better"
+msgstr "RiftPlay: Mario Super Sluggers реже рассинхронизируется"
 
-msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
-msgstr "RiftPlay: меньше обрывов в Wii Party после мини-игры"
+msgid "RiftPlay: shorter pauses in some games"
+msgstr "RiftPlay: в некоторых играх паузы стали короче"
 
-msgid "RiftPlay: a report shows where London 2012 froze"
-msgstr "RiftPlay: отчёт покажет, где зависла London 2012"
+msgid "Wii U: 4:3 games are no longer stretched"
+msgstr "Wii U: игры 4:3 больше не растягиваются"
+
+msgid "Super Paper Mario's menus work with other controllers"
+msgstr "Меню Super Paper Mario работают с другими контроллерами"
+
+msgid "HOME on a Classic Controller is no longer missed"
+msgstr "HOME на Classic Controller больше не пропускается"
 
 msgid "Channel background"
 msgstr "Фон канала"

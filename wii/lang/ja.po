@@ -3333,17 +3333,23 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "RiftPlay: both hands count in Wii Sports boxing"
-msgstr "RiftPlay: Wii Sportsのボクシングで両手が使えます"
+msgid "RiftPlay: you can shoot in Resort's 3-on-3 basketball"
+msgstr "RiftPlay: Wii Sports Resortの3on3でシュートできます"
 
-msgid "RiftPlay: two players can start Wii Sports baseball"
-msgstr "RiftPlay: Wii Sportsの野球を2人で始められます"
+msgid "RiftPlay: Mario Super Sluggers stays in step better"
+msgstr "RiftPlay: Mario Super Sluggersがずれにくくなりました"
 
-msgid "RiftPlay: fewer dropouts in Wii Party after a minigame"
-msgstr "RiftPlay: Wii Partyのミニゲーム後に切れにくくなりました"
+msgid "RiftPlay: shorter pauses in some games"
+msgstr "RiftPlay: 一部のゲームで停止時間が短くなりました"
 
-msgid "RiftPlay: a report shows where London 2012 froze"
-msgstr "RiftPlay: London 2012が止まった場所をレポートに記録"
+msgid "Wii U: 4:3 games are no longer stretched"
+msgstr "Wii U: 4:3のゲームが横に伸びなくなりました"
+
+msgid "Super Paper Mario's menus work with other controllers"
+msgstr "Super Paper Marioのメニューが他のコントローラーで動作"
+
+msgid "HOME on a Classic Controller is no longer missed"
+msgstr "クラシックコントローラのHOMEが確実に反応します"
 
 msgid "Channel background"
 msgstr "チャンネルの背景"
