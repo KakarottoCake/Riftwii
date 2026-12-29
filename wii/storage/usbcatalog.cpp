@@ -3907,7 +3907,14 @@ bool prepare_piece_image(const ImageGame& game, D2xFragmentList& rvz_map, std::s
     if (!prepare_image_launch(game, rvz_map, error)) return false;
     if (game.format != UsbImageFormat::Rvz) return true;
     UsbLocked locked;
-    const bool written = open_game_rvz_reads(game, g_sd_volume.get(), error) && write_rvz_group_table(error);
+    bool written = open_game_rvz_reads(game, g_sd_volume.get(), error);
+    // The launch would find this only once the piece has the card (install_resident).
+    if (written && g_rvz_volume_file.fragments.size() > RT_RVZ_MAX_EXTENTS) {
+        error = "the file is in " + std::to_string(g_rvz_volume_file.fragments.size()) + " pieces on the card (at most " +
+                std::to_string(RT_RVZ_MAX_EXTENTS) + "); copy it to the card again";
+        written = false;
+    }
+    written = written && write_rvz_group_table(error);
     close_rvz_reads();
     if (!written) error = "RVZ: " + error;
     return written;
