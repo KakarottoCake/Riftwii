@@ -51,7 +51,7 @@ BOT = "github-actions[bot]"
 # but are never asked for a report.
 MAINTAINER_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
-REPORT_REQUEST = """\
+REPORT_REQUEST_START = """\
 Thanks for reporting this! To find out what went wrong, we need a **problem report** from RiftWii:
 
 1. Make the problem happen again, then go back to RiftWii (turn the Wii off and on if it froze).
@@ -59,14 +59,17 @@ Thanks for reporting this! To find out what went wrong, we need a **problem repo
 3. RiftWii shows a link and a QR code. Post that link here. If sending fails, attach the file `sd:/riftwii/report.txt` from your SD card instead.
 
 Did you lose a save or other files? Then don't make it happen again: skip step 1 and send the report right away.
-
+"""
+# The bug form has asked for these already.
+REPORT_REQUEST_DETAILS = """
 If you can't send one, for example because RiftWii doesn't start, tell us instead:
 
 - the RiftWii version
 - whether you play on a Wii or a Wii U
 - the game, and whether it's on a disc, the SD card or a USB drive
 - any mods you had on
-
+"""
+REPORT_REQUEST_END = """
 *This is an automatic message. If a report doesn't fit your problem, just say so here.*
 """
 
@@ -201,6 +204,17 @@ def is_controller_form(body):
     return bool(form_answer(body, "Controllers act as") and form_answer(body, "How it went"))
 
 
+def is_bug_form(body):
+    """The bug form (.github/ISSUE_TEMPLATE/bug-report.yml) was filled in."""
+    return bool(form_answer(body, "Kind of game") and form_answer(body, "RiftWii version"))
+
+
+def report_request(body):
+    """The comment that asks for a problem report."""
+    details = "" if is_bug_form(body.replace("\r\n", "\n")) else REPORT_REQUEST_DETAILS
+    return REPORT_REQUEST_START + details + REPORT_REQUEST_END
+
+
 def issue_type(title, body):
     if is_controller_form(body):
         # "Works" is a result for the games list, not a bug.
@@ -229,7 +243,8 @@ def issue_type(title, body):
 
 def area_labels(title, body):
     labels = []
-    if GAMECUBE.search(title) or GAMECUBE_ID.search(title):
+    if (GAMECUBE.search(title) or GAMECUBE_ID.search(title)
+            or form_answer(body, "Kind of game").startswith("GameCube")):
         labels.append("gamecube")
     if CONTROLLERS.search(title) or is_controller_form(body):
         labels.append("controllers")
@@ -419,7 +434,8 @@ def handle_event(event_name, event, github):
     if event_name == "issues" and event["action"] == "opened":
         # The issue as it is now: the player may have added the report, or a
         # maintainer a label, since GitHub sent the event.
-        labels, ask = triage(github.issue(number))
+        current = github.issue(number)
+        labels, ask = triage(current)
         # The labels first, so that an answer to the comment finds "needs
         # report" there to take off. If GitHub fails at either step, the run
         # fails as it stands, and running it again does what is missing: a
@@ -427,7 +443,7 @@ def handle_event(event_name, event, github):
         if labels:
             github.add_labels(number, labels)
         if ask:
-            github.comment(number, REPORT_REQUEST)
+            github.comment(number, report_request(current.get("body") or ""))
         return f"#{number}: added {labels or 'no labels'}" + (", asked for a problem report" if ask else "")
 
     # The player answered, by a comment or by editing the issue. Whatever
