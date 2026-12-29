@@ -94,6 +94,16 @@ is loaded anew, and only the screen and the debug port tell why. The same goes f
 game from the card, below. The piece has no code that
 writes to the card.
 
+`iosusb <usb: path>` does the same with a file on the USB drive. RiftWii reads
+the sectors, notes which drive it is (vendor, product, logical drive, size and
+its first sector), and shuts libogc's USB driver down. The piece then finds that
+drive through IOS58's own `/dev/usb/ven` and reads the same sectors. It refuses a
+drive that differs in any of these, more than one that fits, and sectors that are
+not 512 bytes. The log stays on the card all the time. Every request of the piece
+has a time limit; after it the request is called off, the drive is reset once, and
+the read fails. While the piece may still have the drive, libogc's USB driver does
+not start, until IOS is loaded anew. The piece has no code that writes to a drive.
+
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
 card, with no cIOS and nothing in the drive. It has to be a whole ISO or WBFS on
 the card. Each of these is refused, with its own reason: a USB drive, a network
@@ -429,6 +439,8 @@ game's disc read the same data in all of their rounds. The speeds from Dolphin s
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
 - **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
   screen.
+- **The piece's USB reads.** They have run in the host tests only, against a
+  made-up USB driver.
 - **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
 - **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.

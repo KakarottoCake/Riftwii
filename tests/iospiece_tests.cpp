@@ -1579,16 +1579,17 @@ void test_disc_list() {
     }
 }
 
-// Who has the card after each way a hand-over can go.
-void test_card_turn() {
-    IosCardTurn turn;
+// Who has the card or the drive after each way a hand-over can go.
+template <class Turn>
+void test_turn(u32 start, u32 stop, std::int32_t failed) {
+    Turn turn;
     EXPECT_TRUE(turn.is_over());
     // The piece's device does not open: it was never told to take the card.
     turn.begin();
     EXPECT_TRUE(turn.is_over());
     // All goes well, or the piece refuses something in between.
-    for (const std::int32_t set : {0, IOSRT_BAD_REQUEST, IOSRT_CARD_ERROR}) {
-        turn.asked(IOSRT_CARD_START);
+    for (const std::int32_t set : {0, IOSRT_BAD_REQUEST, failed}) {
+        turn.asked(start);
         EXPECT_FALSE(turn.is_over());
         turn.answered(0);
         EXPECT_FALSE(turn.is_over());
@@ -1597,45 +1598,56 @@ void test_card_turn() {
         turn.asked(IOSRT_DISC_CLEAR);
         turn.answered(0);
         EXPECT_FALSE(turn.is_over());
-        turn.asked(IOSRT_CARD_STOP);
+        turn.asked(stop);
         EXPECT_FALSE(turn.is_over());
         turn.answered(0);
         EXPECT_TRUE(turn.is_over());
         turn.begin();
     }
     // A start that failed may have got as far as the card: a stop settles it.
-    turn.asked(IOSRT_CARD_START);
-    turn.answered(IOSRT_CARD_ERROR);
+    turn.asked(start);
+    turn.answered(failed);
     EXPECT_FALSE(turn.is_over());
-    turn.asked(IOSRT_CARD_STOP);
+    turn.asked(stop);
     turn.answered(0);
     EXPECT_TRUE(turn.is_over());
     // A stop that failed, and the next one.
     turn.begin();
-    turn.asked(IOSRT_CARD_START);
+    turn.asked(start);
     turn.answered(0);
-    turn.asked(IOSRT_CARD_STOP);
-    turn.answered(IOSRT_CARD_ERROR);
+    turn.asked(stop);
+    turn.answered(failed);
     EXPECT_FALSE(turn.is_over());
-    turn.asked(IOSRT_CARD_STOP);
+    turn.asked(stop);
     turn.answered(0);
     EXPECT_TRUE(turn.is_over());
     turn.begin();
-    turn.asked(IOSRT_CARD_START);
+    turn.asked(start);
     turn.answered(0);
     turn.no_device();  // another IOS runs
     EXPECT_TRUE(turn.is_over());
     // No answer in time, to whatever it was: the piece may still be at it.
-    for (const u32 silent : {IOSRT_CARD_START, IOSRT_DISC_SET, IOSRT_CARD_SUM, IOSRT_ASK_STATE, IOSRT_DISC_CLEAR,
-                             IOSRT_CARD_STOP}) {
+    for (const u32 silent : {start, static_cast<u32>(IOSRT_DISC_SET), static_cast<u32>(IOSRT_ASK_STATE),
+                             static_cast<u32>(IOSRT_DISC_CLEAR), stop}) {
         turn.begin();
-        if (silent != IOSRT_CARD_START) {
-            turn.asked(IOSRT_CARD_START);
+        if (silent != start) {
+            turn.asked(start);
             turn.answered(0);
         }
         turn.asked(silent);
         EXPECT_FALSE(turn.is_over());
     }
+}
+void test_turns() {
+    test_turn<IosCardTurn>(IOSRT_CARD_START, IOSRT_CARD_STOP, IOSRT_CARD_ERROR);
+    test_turn<IosDriveTurn>(IOSRT_DRIVE_START, IOSRT_DRIVE_STOP, IOSRT_DRIVE_ERROR);
+    // Neither ends with the other's stop.
+    IosDriveTurn drive;
+    drive.asked(IOSRT_DRIVE_START);
+    drive.answered(0);
+    drive.asked(IOSRT_CARD_STOP);
+    drive.answered(0);
+    EXPECT_FALSE(drive.is_over());
 }
 
 // Lists and requests the loader would never send.
@@ -1915,7 +1927,7 @@ int main() {
     test_game_reads();
     test_game_errors();
     test_second_image();
-    test_card_turn();
+    test_turns();
     test_game_commands();
     test_other_files();
     if (g_failures == 0) std::cout << "All iospiece tests passed." << std::endl;

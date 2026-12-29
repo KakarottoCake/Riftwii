@@ -90,6 +90,13 @@ public:
     bool exhausted() const { return exhausted_; }
     bool pending() const;
     bool pending(std::int32_t device) const;
+    // Any request of any scan: IOS may still write to its buffer.
+    bool unanswered() const {
+        for (const UsbScanTransfer& slot : slots_) {
+            if (slot.pending()) return true;
+        }
+        return false;
+    }
 
 private:
     std::array<UsbScanTransfer, kSlots> slots_;

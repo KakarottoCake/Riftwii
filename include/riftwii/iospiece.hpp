@@ -58,32 +58,44 @@ constexpr std::uint32_t kVersion = IOSRT_VERSION;
 constexpr std::size_t kDiscListBytes = sizeof(iosrt_disc_list) + IOSRT_DISC_PIECES * sizeof(iosrt_disc_piece);
 }  // namespace ios_piece
 
-// Whether the piece may have the SD card, from what it was asked and answered since
-// RiftWii let go of it. Two drivers must never have the card at once, so anything
-// not surely over counts as the piece's.
-class IosCardTurn {
+// Whether the piece may have a device (`start` and `stop` are the requests for it),
+// from what it was asked and answered since RiftWii let go of it. Two drivers must
+// never have it at once, so anything not surely over counts as the piece's.
+class IosPieceTurn {
 public:
-    // RiftWii has just let go of the card, and the piece was not asked yet.
-    void begin() { *this = IosCardTurn(); }
+    IosPieceTurn(std::uint32_t start, std::uint32_t stop) : start_(start), stop_(stop) {}
+    // RiftWii has just let go of the device, and the piece was not asked yet.
+    void begin() {
+        question_ = 0;
+        waiting_ = taken_ = false;
+    }
     // Before each request to the piece, and once its answer is there.
     void asked(std::uint32_t question) {
         question_ = question;
         waiting_ = true;
-        if (question == IOSRT_CARD_START) taken_ = true;
+        if (question == start_) taken_ = true;
     }
     void answered(std::int32_t answer) {
         waiting_ = false;
-        // 0 only once the piece has closed the slot; after a failed try it tries again.
-        if (question_ == IOSRT_CARD_STOP && answer == 0) taken_ = false;
+        // 0 only once the piece has closed it; after a failed try it tries again.
+        if (question_ == stop_ && answer == 0) taken_ = false;
     }
     // Its device is not there: another IOS runs.
-    void no_device() { *this = IosCardTurn(); }
-    // RiftWii may use the card again.
+    void no_device() { begin(); }
+    // RiftWii may use the device again.
     bool is_over() const { return !taken_ && !waiting_; }
 
 private:
-    std::uint32_t question_ = 0;
+    std::uint32_t start_, stop_, question_ = 0;
     bool waiting_ = false, taken_ = false;
+};
+class IosCardTurn : public IosPieceTurn {
+public:
+    IosCardTurn() : IosPieceTurn(IOSRT_CARD_START, IOSRT_CARD_STOP) {}
+};
+class IosDriveTurn : public IosPieceTurn {
+public:
+    IosDriveTurn() : IosPieceTurn(IOSRT_DRIVE_START, IOSRT_DRIVE_STOP) {}
 };
 
 // A part of the memory the kernel itself sets up, whoever uses it then.

@@ -367,6 +367,14 @@ void RunAutorun() {
             ok = !path.empty();
             if (ok) ok = CompareIosCard(path, error);
             else error = "ioscard needs a file on the card";
+        } else if (cmd == "iosusb") {
+            // `iosusb <usb: path>`: the same with a file on the USB drive.
+            std::string path;
+            words.rest(path);
+            path = trim(path);
+            ok = !path.empty();
+            if (ok) ok = CompareIosUsb(path, error);
+            else error = "iosusb needs a file on the USB drive";
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();

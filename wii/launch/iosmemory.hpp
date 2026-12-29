@@ -52,6 +52,11 @@ bool LogIosPieceState(const char* when, std::string& error);
 // away. Nothing is written to the card but the log.
 bool CompareIosCard(const std::string& path, std::string& error);
 
+// The same with a file on the USB drive (its usb: path). libogc's USB driver is shut
+// down meanwhile, and stays so when the piece may still have the drive. Nothing is
+// written to the drive, and the piece has no way to.
+bool CompareIosUsb(const std::string& path, std::string& error);
+
 // Why that piece can't play this game from the card, or empty. Asked before
 // anything is changed.
 std::string IosPieceGameProblem(const LaunchSource& source);
