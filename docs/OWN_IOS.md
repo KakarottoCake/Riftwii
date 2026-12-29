@@ -216,13 +216,25 @@ discs and no USB drive), on that same build:
 So the stub's cache handling was enough in these runs, and the result words
 came through the time where a Wii's MEM2 reads as zeroes.
 
+With RiftWii's piece in the copy, in the Dolphin build that runs the real IOS
+(29 December 2026, one run of each, Super Mario Galaxy as the disc):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece` | IOS58 started from the changed copy, and the piece answered |
+| `iosmemory 36 piece` | IOS36 started from the changed copy, and the piece answered |
+| `iosmemory 33 piece`, `disc`, `launch` | IOS33 started from the changed copy. The piece answered after the start and again right before the game, and the launch did not load IOS33 again. |
+| `disc`, `launch` | The normal launch, to compare with |
+| `iosmemory 33 piece mismatch`, `disc`, `launch` | The changed copy was refused, the installed IOS33 started without the piece, and the launch went on |
+
+The three launches lasted a minute each and read about the same from the disc
+(1161, 1157 and 1131 drive commands). The game's screen was not checked.
+
 ## What was not tested yet
 
-- **The piece.** No real IOS has started from a changed copy yet, in Dolphin or
-  on a Wii. In the first runs in the real-IOS Dolphin build (29 December 2026),
-  IOS33 and IOS58 were refused before any reload: RiftWii looked for room
-  behind the memory of the two lists, not in it. That is changed since, and the
-  changed copy has not been started.
+- **The piece on a real Wii.** It has only run in Dolphin. The stub's code
+  changed for it too, so the runs on a real Wii above, made with an unchanged
+  copy, do not cover this build.
 - **Playing for longer on a copy on a real Wii.** In the run on
   the copy, nothing past Wii Fit's wrist strap screen was recorded.
 - **How often it works.** Each real run was done once, on one Wii. A mistake
@@ -268,9 +280,8 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Seeing a changed copy of the console's own IOS start and run a game. An
-   unchanged copy does in Dolphin and on one original Wii; the changed one is
-   written, but has not been started.
+1. Starting a changed copy on a real Wii. An unchanged copy starts a game in
+   Dolphin and on one original Wii, a changed one only in Dolphin so far.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.
