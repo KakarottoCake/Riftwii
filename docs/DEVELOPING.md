@@ -571,7 +571,7 @@ For pull requests, when their first CI run starts:
   tool that makes something that ships (the packed DOL, the art) doesn't count.
 - **None of these:** the area its title is about, or else the one most of its
   files belong to. A file no area has (`wii/core/`, for example) counts as
-  `menu`. That can be a loose fit, but no pull request is left without a label.
+  `menu`, and a tool that only packs RiftWii as `tests and tools`. That can be a loose fit, but no pull request is left without a label.
 
 A later push only adds labels while the workflow hasn't added any and nobody
 has taken one off, so a label someone removed doesn't come back. A pull request
