@@ -7,14 +7,11 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <memory>
 
 #include "log.hpp"
-#include "nandpermissions.hpp"
-#include "nanduse.hpp"
+#include "memlimits.hpp"
 #include "riftwii/iosimage.hpp"
 #include "riftwii/nandchannel.hpp"
-#include "riftwii/sysfont.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -28,14 +25,6 @@ constexpr u32 kMaxTmdBytes = 0x10000;
 constexpr u32 kMaxImageBytes = 4u * 1024 * 1024;
 constexpr u32 kMaxSharedListBytes = 256u * 1024;
 constexpr u16 kSharedContent = 0x8000;
-
-using NandBytes = std::unique_ptr<u8, decltype(&std::free)>;
-
-// 32-byte aligned, as the NAND's filesystem and ES ask for. Null when there
-// is no room.
-NandBytes nand_buffer(u32 size) {
-    return NandBytes(static_cast<u8*>(memalign(32, (size + 31) & ~31u)), &std::free);
-}
 
 // A whole file of the Wii's memory. False, with the reason, when it can't be
 // read.
@@ -54,7 +43,9 @@ bool read_whole_file(const std::string& name, u32 max_bytes, NandBytes& out, u32
         why = name + " has no size that RiftWii can read";
         return false;
     }
-    out = nand_buffer(size);
+    // MEM2: a kernel is 170 KB, and MEM1 is what a launch runs out of.
+    std::size_t room = (size + 31) & ~31u;
+    out.reset(static_cast<u8*>(mem::TryMem2Alloc(room)));
     const s32 got = out ? ISFS_Read(file, out.get(), size) : -1;
     ISFS_Close(file);
     if (got == static_cast<s32>(size)) return true;
@@ -63,19 +54,32 @@ bool read_whole_file(const std::string& name, u32 max_bytes, NandBytes& out, u32
     return false;
 }
 
-// The Wii's list of the contents several titles share. An IOS's kernel is
-// usually one of them.
-struct SharedContents {
-    NandBytes bytes{nullptr, &std::free};
-    u32 size = 0;
-};
+}  // namespace
 
-// The content the IOS starts from, and its hash. False, with the reason,
-// when it can't be read.
-bool read_boot_content(int ios, u32 tmd_size, const SharedContents& shared, NandBytes& out, u32& size,
-                       Sha1Digest& sha1, std::string& why) {
+IosFiles::IosFiles(const char* who) : permissions_(who) {
+    if (!is_open()) return;
+    std::string no_list;
+    if (!read_whole_file("/shared1/content.map", kMaxSharedListBytes, shared_, shared_size_, no_list)) {
+        shared_.reset();
+        logf("%s: %s\n", who, no_list.c_str());
+    }
+}
+
+bool IosFiles::installed(int ios) const {
+    u32 tmd_size = 0;
+    return ES_GetStoredTMDSize(kIosTitles | static_cast<u64>(ios), &tmd_size) >= 0 && tmd_size != 0 &&
+           tmd_size <= kMaxTmdBytes;
+}
+
+bool IosFiles::read_boot_content(int ios, NandBytes& out, u32& size, Sha1Digest& sha1, std::string& why) const {
     const u64 title = kIosTitles | static_cast<u64>(ios);
-    NandBytes tmd = nand_buffer(tmd_size);
+    u32 tmd_size = 0;
+    if (!installed(ios) || ES_GetStoredTMDSize(title, &tmd_size) < 0) {
+        why = "it is not installed";
+        return false;
+    }
+    // 32-byte aligned, as ES asks for.
+    NandBytes tmd(static_cast<u8*>(memalign(32, (tmd_size + 31) & ~31u)), &std::free);
     if (!tmd || ES_GetStoredTMD(title, reinterpret_cast<signed_blob*>(tmd.get()), tmd_size) < 0) {
         why = "its list of contents could not be read";
         return false;
@@ -91,7 +95,7 @@ bool read_boot_content(int ios, u32 tmd_size, const SharedContents& shared, Nand
     if ((boot->type & kSharedContent) == 0)
         return read_whole_file(nand_content_path(title, boot->id), kMaxImageBytes, out, size, why);
     const std::string name =
-        shared.bytes ? shared_content_name(shared.bytes.get(), shared.size, boot->sha1.data()) : std::string();
+        shared_ ? shared_content_name(shared_.get(), shared_size_, boot->sha1.data()) : std::string();
     if (name.empty()) {
         why = "its kernel is not in the Wii's list of shared contents";
         return false;
@@ -99,42 +103,29 @@ bool read_boot_content(int ios, u32 tmd_size, const SharedContents& shared, Nand
     return read_whole_file("/shared1/" + name + ".app", kMaxImageBytes, out, size, why);
 }
 
-// Enough of the hash to tell from two logs whether they hold the same kernel.
-std::string short_hash(const Sha1Digest& sha1) {
+std::string short_ios_hash(const Sha1Digest& sha1) {
     char text[9];
     std::snprintf(text, sizeof text, "%02x%02x%02x%02x", sha1[0], sha1[1], sha1[2], sha1[3]);
     return text;
 }
 
-}  // namespace
-
 bool LogInstalledIosImages(std::string& error) {
-    NandUse nand_use;
-    if (nand_use.opened < 0) {
+    const IosFiles files("IOS images");
+    if (!files.is_open()) {
         error = "the Wii's filesystem could not be opened";
         return false;
-    }
-    NandPermissionSession permissions("IOS images");
-    SharedContents shared;
-    std::string no_list;
-    if (!read_whole_file("/shared1/content.map", kMaxSharedListBytes, shared.bytes, shared.size, no_list)) {
-        shared.bytes.reset();
-        logf("IOS images: %s\n", no_list.c_str());
     }
     int installed = 0;
     int known = 0;
     for (int ios = kFirstIos; ios <= kLastIos; ++ios) {
-        u32 tmd_size = 0;
-        if (ES_GetStoredTMDSize(kIosTitles | static_cast<u64>(ios), &tmd_size) < 0 || tmd_size == 0 ||
-            tmd_size > kMaxTmdBytes)
-            continue;
+        if (!files.installed(ios)) continue;
         ++installed;
         NandBytes content(nullptr, &std::free);
         u32 size = 0;
         std::string why;
         IosImage image;
         Sha1Digest sha1{};
-        if (!read_boot_content(ios, tmd_size, shared, content, size, sha1, why) ||
+        if (!files.read_boot_content(ios, content, size, sha1, why) ||
             !parse_ios_image(content.get(), size, image, why)) {
             logf("IOS images: IOS%d is left alone: %s\n", ios, why.c_str());
             continue;
@@ -143,7 +134,7 @@ bool LogInstalledIosImages(std::string& error) {
         if (why.empty()) ++known;
         logf("IOS images: IOS%d %s%s (%s, %s, %u pieces, %u bytes)\n", ios,
              why.empty() ? "is known" : "is left alone: ", why.c_str(), ios_kernel_name(image.kernel),
-             short_hash(sha1).c_str(), static_cast<unsigned>(image.segments.size()), static_cast<unsigned>(size));
+             short_ios_hash(sha1).c_str(), static_cast<unsigned>(image.segments.size()), static_cast<unsigned>(size));
     }
     logf("IOS images: %d of %d installed IOS versions are ones RiftWii knows\n", known, installed);
     return true;

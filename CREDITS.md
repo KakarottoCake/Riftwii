@@ -49,8 +49,12 @@ contains theirs names them in its file header, and
   installer, and the layout of its settings and installed-file files, for
   Start at power-on (read only; no code copied).
 - **Pro2vWii** by siahisaforker: which of the Wii U's IOS kernels are known
-  and where they would be changed, for RiftWii without an installed cIOS
-  (used with the developer's OK; no code copied).
+  and where they would be changed, and the next-IOS call's state and job, for
+  RiftWii without an installed cIOS (used with the developer's OK; no code
+  copied).
+- **NPLL** by the Wii-Linux contributors (GPL-2.0-or-later) and **saoirse**
+  by Palapeli and mkwcat (MIT): how the public `/dev/sha` call makes IOS run
+  code at the start of MEM1, read as documentation (no code copied).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
 - **Swiftshine's Kirby's Epic Yarn decompilation**: documentation of the

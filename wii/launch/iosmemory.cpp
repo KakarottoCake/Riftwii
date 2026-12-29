@@ -1,0 +1,319 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-FileCopyrightText: 2026 siahisaforker (Pro2vWii) <https://github.com/siahisaforker/Pro2vWii>
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "iosmemory.hpp"
+
+#include <fat.h>
+#include <gccore.h>
+#include <ogc/cache.h>
+#include <ogc/ipc.h>
+#include <ogc/machine/processor.h>
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "d2xsd.hpp"
+#include "ios_reload.hpp"
+#include "iosimages.hpp"
+#include "log.hpp"
+#include "memlimits.hpp"
+#include "riftwii/byteorder.hpp"
+#include "riftwii/iosimage.hpp"
+#include "riftwii/iosstart.hpp"
+
+namespace riftwii::wii {
+namespace {
+
+// The memory controller's MEM2 protection, as keepaccess.c and
+// nandpermissions.cpp open and close it.
+constexpr u32 kMemProt = 0x0D8B420A;
+constexpr u32 kAhbProt = 0x0D800064;
+// The ARM's address 0 is the start of MEM1 (the PowerPC's 0x80000000), and
+// the idle thread starts there when the /dev/sha context write zeroes its
+// saved PC. The ARM reads the landing words from this memory.
+constexpr u32 kLandingAddress = 0x80000000;
+// /dev/sha ioctl 0 writes its 7-word SHA context to the output vector
+// without checking the vector's length. Pointed at the idle thread's saved
+// context (base 0xFFFE0000), the last two words are zero: LR and PC. The
+// idle thread then resumes at ARM address 0 in kernel mode. (The spawned
+// SHA state words are not used: the landing sets its own stack, and the
+// idle thread never returns.)
+constexpr u32 kIdleContextWrite = 0xFFFE0028;
+constexpr int kHookWaitMs = 1000;
+
+std::string hex(u32 value) {
+    char text[16];
+    std::snprintf(text, sizeof text, "0x%08x", static_cast<unsigned>(value));
+    return text;
+}
+
+// read32() addresses memory as 0xC0000000 | address: for a cached MEM2
+// pointer (0x9xxxxxxx) that is its uncached mirror (0xDxxxxxxx). The PPC's
+// data cache may still hold the block as it was before the ARM wrote its
+// answers, so every answer is read this way.
+u32 ReadBlockWord(const u8* block, u32 offset) {
+    return read32(reinterpret_cast<u32>(block) + offset);
+}
+
+// Opens MEM2's protection while it lives and puts the old register value
+// back on every path out. The PPC writes that build and arm the block while
+// it is open; the ARM runs with the MMU off and is not affected by it.
+struct Mem2Open {
+    u16 saved = 0;
+    bool open = false;
+
+    bool Open() {
+        saved = read16(kMemProt);
+        write16(kMemProt, 2);
+        for (int tries = 0; tries < 1000; ++tries) {
+            if ((read16(kMemProt) & 1) == 0) {
+                open = true;
+                return true;
+            }
+        }
+        write16(kMemProt, saved);
+        return false;
+    }
+
+    void Restore() {
+        if (!open) return;
+        write16(kMemProt, saved);
+        open = false;
+    }
+
+    ~Mem2Open() { Restore(); }
+};
+
+bool LoadImage(IosFiles& files, int ios, const char* what, NandBytes& bytes, u32& size, IosImage& image,
+               std::string& why) {
+    Sha1Digest sha1{};
+    if (!files.read_boot_content(ios, bytes, size, sha1, why)) {
+        why = std::string(what) + " IOS" + std::to_string(ios) + ": " + why;
+        return false;
+    }
+    std::string parse_error;
+    if (!parse_ios_image(bytes.get(), size, image, parse_error)) {
+        why = std::string(what) + " IOS" + std::to_string(ios) + ": " + parse_error;
+        return false;
+    }
+    return true;
+}
+
+// Runs change_word once through the /dev/sha landing, waits for its answer,
+// and puts MEM1's first line back. MEM2's protection must already be open.
+bool TriggerChangeWord(u8* block, u32 arm_address, u32& answer, std::string& why) {
+    static char kShaPath[32] ATTRIBUTE_ALIGN(32) = "/dev/sha";
+    const s32 sha = IOS_Open(kShaPath, 0);
+    if (sha < 0) {
+        why = "could not open /dev/sha (" + std::to_string(sha) + ")";
+        return false;
+    }
+    // Keep what was at the start of MEM1. The line is written whole (all 8
+    // words) and flushed, so a store into a line the cache has dropped
+    // cannot leave stale bytes. The public /dev/sha exploit uses the same
+    // output vector (vec[2], the unused hash vector) to have libogc flush
+    // the landing before the call and drop the PPC's line after it.
+    volatile u32* const landing = reinterpret_cast<volatile u32*>(kLandingAddress);
+    u32 saved_landing[8] = {};
+    for (u32 i = 0; i < 8; ++i) saved_landing[i] = landing[i];
+    const std::array<u32, 8> words = ios_landing_words(arm_address);
+    for (u32 i = 0; i < words.size(); ++i) landing[i] = words[i];
+    DCFlushRange(reinterpret_cast<void*>(kLandingAddress), 32);
+
+    ioctlv vectors[3] ATTRIBUTE_ALIGN(32) = {};
+    vectors[0].data = nullptr;
+    vectors[0].len = 0;
+    vectors[1].data = reinterpret_cast<void*>(static_cast<std::uintptr_t>(kIdleContextWrite));
+    vectors[1].len = 0;
+    vectors[2].data = reinterpret_cast<void*>(static_cast<std::uintptr_t>(kLandingAddress));
+    vectors[2].len = 32;
+    const s32 triggered = IOS_Ioctlv(sha, 0, 1, 2, vectors);
+    IOS_Close(sha);
+
+    // The idle thread runs the landing only once IOS schedules it, which may
+    // be after the ioctl has returned. Wait for the answer change_word leaves
+    // before putting MEM1's first line back.
+    answer = 0;
+    if (triggered >= 0) {
+        for (int waited = 0; waited < kHookWaitMs; ++waited) {
+            answer = ReadBlockWord(block, ios_start::kChangeAnswer);
+            if (answer != 0) break;
+            usleep(1000);
+        }
+    }
+    for (u32 i = 0; i < 8; ++i) landing[i] = saved_landing[i];
+    DCFlushRange(reinterpret_cast<void*>(kLandingAddress), 32);
+    if (triggered < 0) {
+        why = "the /dev/sha request failed (" + std::to_string(triggered) + ")";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error) {
+    if (ios < 3 || ios > 255) {
+        error = "IOS number " + std::to_string(ios) + " is not 3 to 255";
+        return false;
+    }
+    if (read32(kAhbProt) != 0xFFFFFFFF) {
+        error = "no hardware access (AHBPROT is closed), so IOS's memory cannot be changed";
+        return false;
+    }
+
+    const int running_ios = IOS_GetVersion();
+    IosImage target;
+    IosImage running;
+    NandBytes target_bytes(nullptr, &std::free);
+    u32 target_size = 0;
+    {
+        IosFiles files("IOS memory");
+        if (!files.is_open()) {
+            error = "the Wii's filesystem could not be opened";
+            return false;
+        }
+        std::string why;
+        if (!LoadImage(files, ios, "target", target_bytes, target_size, target, why)) {
+            error = why;
+            return false;
+        }
+        error = ios_image_problem(target);
+        if (!error.empty()) {
+            error = "IOS" + std::to_string(ios) + " cannot be started from memory: " + error;
+            return false;
+        }
+        NandBytes running_bytes(nullptr, &std::free);
+        u32 running_size = 0;
+        if (!LoadImage(files, running_ios, "running", running_bytes, running_size, running, why)) {
+            error = why;
+            return false;
+        }
+        if (running.kernel == IosKernel::Unknown) {
+            error = "the running IOS" + std::to_string(running_ios) + "'s kernel is not one RiftWii knows";
+            return false;
+        }
+    }
+
+    const u32 image_bytes = ios_image_bytes(target);
+    if (image_bytes != target_size) {
+        error = "IOS" + std::to_string(ios) + "'s boot content is " + std::to_string(target_size) +
+                " bytes, but its header, loader and kernel are " + std::to_string(image_bytes);
+        return false;
+    }
+
+    // The block, its copy and the answers are in RiftWii's MEM2 (above
+    // mem::kMem2Floor): an IOS reload only overwrites the low MEM2 below it,
+    // and reload_ios waits out the ~10-30 ms window where MEM2 reads zeroes
+    // before it returns. TryMem2Alloc keeps it out of MEM1 and 32-byte
+    // aligned, as a cache line.
+    const u32 block_bytes = ios_start_block_bytes(image_bytes);
+    std::size_t allocation = block_bytes;
+    void* const raw = mem::TryMem2Alloc(allocation);
+    if (raw == nullptr) {
+        error = "no room in MEM2 for the copy (" + std::to_string(block_bytes) + " bytes)";
+        return false;
+    }
+    NandBytes block(static_cast<u8*>(raw), &std::free);
+    const u32 block_address = reinterpret_cast<u32>(block.get());
+    if ((block_address & 31) != 0 || block_address < 0x90000000 || block_address >= 0x94000000) {
+        error = "the copy's memory is not a 32-byte aligned MEM2 address (" + hex(block_address) + ")";
+        return false;
+    }
+    const u32 arm_address = block_address - 0x80000000u;
+
+    Mem2Open mem2;
+    if (!mem2.Open()) {
+        error = "MEM2's protection did not turn off";
+        return false;
+    }
+
+    if (!make_ios_start_block(running, image_bytes, arm_address, block.get(), error)) return false;
+    std::memcpy(block.get() + ios_start::kCopyAt, target_bytes.get(), image_bytes);
+    target_bytes.reset();
+    if (mismatch_for_test) {
+        u8* const last = block.get() + ios_start::kCopyAt + image_bytes - 4;
+        put_be32(last, be32(last) ^ 1u);
+        logf("IOS memory: test switch: changed the copy's last word (byte %u of %u)\n",
+             static_cast<unsigned>(image_bytes - 4), static_cast<unsigned>(image_bytes));
+    }
+    // The ARM reads the block directly; the PowerPC's dirty lines must reach
+    // memory first. No PowerPC instruction cache is involved (the ARM runs
+    // the code, and its own cache is handled in the stub).
+    DCFlushRange(block.get(), block_bytes);
+
+    u32 change = 0;
+    std::string trigger_error;
+    const bool triggered = TriggerChangeWord(block.get(), arm_address, change, trigger_error);
+    mem2.Restore();
+    if (!triggered) {
+        logf("IOS memory: hook on IOS%d: %s\n", running_ios, trigger_error.c_str());
+        error = "could not hook IOS" + std::to_string(running_ios) + "'s kernel: " + trigger_error;
+        return false;
+    }
+    const std::string hook_answer = describe_ios_change(change);
+    logf("IOS memory: hook on IOS%d: %s\n", running_ios, hook_answer.c_str());
+    if (change != static_cast<u32>(IosChangeAnswer::Changed)) {
+        error = "could not hook IOS" + std::to_string(running_ios) + "'s kernel: " + hook_answer;
+        return false;
+    }
+
+    // Drop the PPC's clean copies of the block. reload_ios flushes all of
+    // MEM2 before the new IOS starts; without this, a clean cached line
+    // could be stored back over the answer the ARM just wrote.
+    DCInvalidateRange(block.get(), block_bytes);
+
+    LogClose();
+    fatUnmount("sd:");
+    libogc_sd_stop();
+    const ReloadResult reload = reload_ios(ios, error, true);
+    if (reload == ReloadResult::Terminal) return false;
+    const bool card = libogc_sd_start() && fatMountSimple("sd", sd_interface());
+    if (card) LogReopen();
+    if (reload != ReloadResult::Ok) {
+        // The reload did not start a new IOS: the old kernel may still run
+        // with its next-IOS word pointing at this block. Take the word back
+        // before the block goes back to the heap. A new IOS that came up
+        // without starting the asked one (g_reload_detail says so) has a
+        // kernel of its own, so nothing of ours is in it.
+        const bool old_kernel = last_reload_detail().empty() && IOS_GetVersion() == running_ios;
+        if (old_kernel) {
+            undo_ios_start_block(block.get());
+            DCFlushRange(block.get(), block_bytes);
+            Mem2Open undo_protection;
+            u32 undo_answer = 0;
+            std::string undo_why;
+            const bool undone = undo_protection.Open() &&
+                                TriggerChangeWord(block.get(), arm_address, undo_answer, undo_why) &&
+                                undo_answer == static_cast<u32>(IosChangeAnswer::Changed);
+            undo_protection.Restore();
+            if (undone) {
+                logf("IOS memory: the hook on IOS%d was taken out again (%s)\n", running_ios,
+                     describe_ios_change(undo_answer).c_str());
+            } else {
+                // Do not hand the kernel's target back to the heap while the
+                // old kernel may still call it.
+                block.release();
+                logf("IOS memory: the hook on IOS%d could not be taken out (%s)\n", running_ios,
+                     undo_why.empty() ? describe_ios_change(undo_answer).c_str() : undo_why.c_str());
+            }
+        }
+        return false;
+    }
+
+    const u32 start = ReadBlockWord(block.get(), ios_start::kStartAnswer);
+    const u32 loaded_at = ReadBlockWord(block.get(), ios_start::kLoadedAt);
+    const u32 different_at = ReadBlockWord(block.get(), ios_start::kDifferentAt);
+    const std::string answer = describe_ios_start(start, loaded_at, different_at, image_bytes);
+    logf("IOS memory: IOS%d copy result: %s\n", ios, answer.c_str());
+    if (!card) {
+        error = "IOS" + std::to_string(ios) + " started, but the SD card could not be mounted again";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace riftwii::wii

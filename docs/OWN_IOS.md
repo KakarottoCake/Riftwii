@@ -7,21 +7,29 @@ that RiftWii uses the console's own IOS instead and adds what it needs in
 memory, for that one launch. Nothing would be installed or written to the
 Wii's memory.
 
-**This is not in RiftWii yet.** What exists is the first step: knowing which
-IOS versions could be used. Every launch still works as before.
+**This is not in RiftWii yet.** The test build can read the console's own IOS
+files and start an unchanged copy of one installed IOS from memory. No game
+is served from the card or a USB drive by it, and every launch still works as
+before.
 
 ## What exists
 
 | Part | What it does |
 | --- | --- |
 | `include/riftwii/iosimage.hpp`, `src/patching/iosimage.cpp` | Reads the file an IOS starts from, lists its pieces and recognizes its kernel, the innermost part of IOS |
-| `wii/launch/iosimages.cpp` | Runs that over every installed IOS and logs the result. It only reads. |
+| `wii/launch/iosimages.cpp` | Runs that over every installed IOS and logs the result. It also gives the reader to `iosmemory.cpp`. It only reads. |
+| `include/riftwii/iosstart.hpp`, `src/patching/iosstart.cpp` | The MEM2 block and the ARM code that puts a copy of an IOS's boot content in place of the one the Wii loaded: the small stub at the next-IOS call, and the word that changes the running kernel to use it |
+| `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from an unchanged copy in MEM2 |
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
+| `tests/iosstart_tests.cpp` | The ARM words run on a small ARM stand-in with a data cache, against a made-up kernel and image |
 
-It is only in the test build: put `iosimages` in `sd:/riftwii/autorun.txt`
-and read `sd:/riftwii/autorun.log`:
+## Using it in the test build
+
+It is only in the test build (`make -f Makefile.wii TEST=1`). Put the commands
+in `sd:/riftwii/autorun.txt` and read `sd:/riftwii/autorun.log`.
 
 ```
+iosimages
 IOS images: IOS58 is known (a Wii's kernel of IOS56 to 80, 2d0239d0, 15 pieces, 168920 bytes)
 IOS images: IOS28 is left alone: it lets games use MEM2 up to 0x937e0000 (...)
 IOS images: 24 of 47 installed IOS versions are ones RiftWii knows
@@ -30,8 +38,86 @@ IOS images: 24 of 47 installed IOS versions are ones RiftWii knows
 The eight letters and digits are the start of the file's SHA-1, so two logs
 show whether two consoles hold the same kernel.
 
-"Known" means that RiftWii knows where that kernel would have to be changed.
-It doesn't mean that changing it was tried.
+`iosmemory <ios>` reads that IOS's boot content, keeps it in MEM2, makes a
+normal forced reload into that IOS number, and puts the copy in place of the
+installed image the Wii loads. It needs the running IOS's kernel to be known
+too (the kernel that has the next-IOS call changed), which may be a different
+IOS from the target. It logs:
+
+```
+IOS memory: hook on IOS58: done
+IOS memory: IOS58 copy result: all 168920 bytes the Wii had loaded at 0x10100000 were the same as the copy; they were wiped and the copy put there
+```
+
+`iosmemory <ios> mismatch` changes one word of the copy, so the loaded image
+does not match it. The stub must leave the installed image alone and let the
+normal reload go on:
+
+```
+IOS memory: test switch: changed the copy's last word (byte 168916 of 168920)
+IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from the copy, first at byte 168916 of 168920
+```
+
+A game's launch reloads into the IOS its TMD names, which would replace a copy
+of another IOS number. To run a game on a copy, use the game's own IOS number
+first (for example `iosmemory 33` for a disc whose TMD names IOS33), then
+`disc` and `launch`. The launch then finds that IOS already running and keeps
+it. The boot log shows `IOS33 already running` rather than loading it again.
+
+## How the way in works
+
+- The running kernel has a word holding the address of the routine it calls
+  just before the next IOS starts; that routine switches address translation
+  and the data cache off. RiftWii reads the running IOS's boot content and
+  looks up this word's address and value for its known kernel.
+- To change that word, RiftWii needs ARM code running with the kernel's
+  rights. The public `/dev/sha` bug (used by Homebrew loaders such as
+  Nintendont's and NPLL's) lets the PowerPC make the top of MEM1 (the ARM's
+  address 0) run: the PowerPC writes a few landing words there, then sends
+  `/dev/sha` ioctl 0 with its context output vector pointing at the idle
+  thread's saved context. Its two zero words clear the idle thread's saved LR
+  and PC, and the idle thread runs the landing at address 0.
+- The landing jumps to the block in MEM2, which checks the running kernel's
+  two known words, changes the next-IOS call word in SRAM to our stub's
+  address with one aligned 32-bit store, and parks the idle thread in a loop
+  with interrupts back on. The block lives above `mem::kMem2Floor`, the part
+  of MEM2 an IOS reload does not overwrite. The landing at the start of MEM1
+  and MEM2's protection register are put back; the idle thread's changed
+  context is in SRAM and lasts only until the reload replaces the IOS.
+- When the reload reaches the next-IOS call, the kernel calls our stub in
+  MEM2. It cleans and invalidates the ARM data cache, switches the MMU and
+  data cache off itself (the job of the routine it replaced), and only then
+  writes anything. It checks that r6 is a word-aligned MEM2 address and that
+  every word of the loaded image equals the copy. On a match it wipes the
+  loaded image with zeroes, copies the copy in, drains the write buffer and
+  invalidates the instruction cache. If anything differs it writes only the
+  reason code and returns, so the installed image starts as usual.
+- The result words are in the block in RiftWii's MEM2, above
+  `mem::kMem2Floor`. `reload_ios` waits for its own MEM2 check words to read
+  back after the ~10-30 ms window where MEM2 reads as zeroes, and only then
+  returns; `iosmemory` reads the result through the uncached mirror. The
+  PowerPC's clean cache lines for the block are dropped before the reload,
+  so `reload_ios`'s MEM2 flush cannot write the old block back over the ARM's
+  answer.
+- It never writes the NAND, and it refuses cleanly if AHBPROT is closed, the
+  target or running kernel is unknown, the IOS is not installed, `/dev/sha`
+  cannot be opened, the kernel word is not as expected, or MEM2 protection
+  does not turn off. A failure may at worst need a power-off.
+
+The ARM words are in `src/patching/iosstart.cpp` with their assembly;
+`tests/iosstart_tests.cpp` runs them. They were also assembled with
+devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
+
+## What was not tested yet
+
+Only the host tests have been run. A Dolphin run script for the real-IOS
+build is prepared separately; it has not been run for this step, and nothing
+here has been run on an original Wii or a Wii U. The Wii's kernel is not
+assumed to pass the loaded image in r6 or to have flushed its caches as the
+Wii U's does: the stub checks r6 and the words, and flushes the ARM data
+cache itself, and falls back to the normal reload when they differ. Whether
+the Wii's next-IOS call word and call site behave the same is still to be
+checked on hardware.
 
 ## What was found
 
@@ -65,13 +151,15 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Starting a changed copy of the console's own IOS. An unchanged copy that
-   starts a game comes first.
+1. Starting a changed copy of the console's own IOS to serve a game from SD
+   or USB. An unchanged copy that starts a game comes first; its command and
+   host tests exist, and the Dolphin run is still to be done.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.
 4. Keeping all that when the game loads its own IOS.
-5. Tests on an original Wii and on a Wii U. Dolphin imitates IOS instead of
-   running it, so it can't test this. Gecko runs the real one.
+5. Tests on an original Wii and on a Wii U. Dolphin's ordinary IOS imitates
+   IOS instead of running it, so it can't test this; the real-IOS Dolphin
+   build and Gecko run the real one.
 
 d2x stays the way games start, also for every IOS that isn't known.
