@@ -289,12 +289,14 @@ bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
 
 // Games that stood still for good on a tester's Wii and never on emulated
 // consoles: London 2012 on the ESRB page, Wii Sports and Wii Party in the
-// first second. In RiftPlay the crash recorder saves where they stand
-// (fault_hook.h, find_panic_halt). Only for games under investigation: the
-// record is written past the game's own calls to IOS, whose answers in that
-// moment are lost, so a game that only pauses very long would not go on.
+// first second. Mario Sports Mix did in its advanced basketball tutorial; it
+// hasn't been tried on emulated ones. In RiftPlay the crash recorder saves
+// where they stand (fault_hook.h, find_panic_halt). Only for games under
+// investigation: the record is written past the game's own calls to IOS, whose
+// answers in that moment are lost, so a game that only pauses very long would
+// not go on.
 bool game_records_freezes(const std::string& id) {
-    return id_is(id, "SII") || id_is(id, "RSP") || id_is(id, "SUP");
+    return id_is(id, "SII") || id_is(id, "RSP") || id_is(id, "SUP") || id_is(id, "RMK");
 }
 
 // Donkey Kong Country Returns reads only the channels with a controller. An
