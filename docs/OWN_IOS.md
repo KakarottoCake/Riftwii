@@ -63,19 +63,14 @@ IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from th
 
 `iosmemory <ios> piece` puts RiftWii's piece into the copy first. The loaded
 image is still compared with the unchanged copy; only then does the changed
-one go in. After the reload RiftWii opens `/dev/riftwii`, a device only the
-piece has, and the command is ok only when the piece answers with its fixed
-number, its version and this start's own number, which RiftWii made up and
-wrote into the piece just before:
+one is to go in. **No real IOS has got that far yet** (see "What was not tested
+yet"); this is how it is written. After the reload RiftWii opens
+`/dev/riftwii`, a device only the piece has. The command is ok only when the
+piece answers in time with its fixed number, its version and this start's own
+number, which RiftWii makes up and writes into the piece just before.
 
-```
-IOS memory: IOS58 gets RiftWii's piece at 0x13700000 (16 pieces, ... bytes), start number 0x...
-IOS memory: IOS58 copy result: all 168920 bytes the Wii had loaded at 0x10100000 were the same as the copy; they were wiped and the changed image (... bytes) put there
-IOS memory: RiftWii's piece in IOS58 answered 0x52494654, version 1, start number 0x...
-```
-
-`iosmemory <ios> piece mismatch` makes the stub refuse as above. The command
-is then ok only when `/dev/riftwii` can't be opened.
+`iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
+command is then ok only when `/dev/riftwii` can't be opened.
 
 Any other result fails the command, so a script stops there: a game that runs
 on the installed IOS is never taken for one on the copy.
@@ -88,11 +83,14 @@ it. RiftWii's log cannot show that when the game starts: a disc launch closes
 the log right after `Booting RMGP01 with IOS33`. In the real-IOS Dolphin build,
 Dolphin's own log shows it: one `ES launch of IOS33`, not two.
 
-After `iosmemory <ios> piece`, a disc launch asks the piece the same three
-questions again once the game's IOS is chosen, just before it opens the disc.
-Without the right answers the launch stops with `Boot failed:` in the log, so
-a game that starts can only be on the changed copy. The answers are on the
-screen; the real-IOS Dolphin build also writes them to its `ipc.log`.
+After `iosmemory <ios> piece`, a Wii game's launch from the disc is written to
+ask the piece the same three questions again once the game's IOS is chosen,
+just before it opens the disc, and to stop with `Boot failed:` in the log
+without the right answers. The other launches don't ask, so autorun refuses
+them then: channels, GameCube games, games on a card or drive, rooms and mod
+packs. The answers go to the screen and to the console's debug port, which
+Dolphin writes to its own log. So does the result of a copy that never starts.
+None of this has run yet.
 
 ## How the way in works
 
@@ -153,13 +151,24 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   stack. d2x's, saoirse's and StarStruck's sources and Pro2vWii's all describe
   the same layout.
 - RiftWii adds one entry to each: 32 bytes for the piece's memory and 40 for
-  its process. Everything behind the lists moves back by 96 bytes and is
-  otherwise the same, word for word. The piece itself goes at the end.
+  its process. In the file, everything behind the lists moves back by 96 bytes
+  and is otherwise the same, word for word. The piece itself goes at the end.
+- In memory the lists stay at `0x138F0000`, where the kernel looks for them,
+  and grow by 72 bytes. IOS58, IOS33 and IOS36 give them far more memory there
+  than they fill. In StarStruck, which rebuilds IOS, that is 768 KB, and the
+  rest is unused until every process is started; then the kernel makes its heap
+  over the lists themselves. Pro2vWii and RVLoader's Hiidra grow them in the
+  same place.
+  RiftWii refuses an IOS that has anything else there.
+- The table is in the order of the addresses, and stays so. The new entry
+  comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
+  own after the lists.
 - The piece is one page of MEM2 at `0x13700000`: its code, its few numbers,
   its queue and its stack. d2x puts its own modules' memory there on the ten
   IOS versions it is made from. RiftWii still checks for each IOS: the pieces
-  in its boot content, the modules in all its other files, and the kernel's
-  own list of memory. If anything is there, or closes that part of memory to
+  in its boot content, the modules among its other files, and the kernel's own
+  list of memory. A file that is not a module can't be checked: its number and
+  size are logged. If anything is there, or closes that part of memory to
   other processes, or can't be read, the command refuses and says why.
 - It shares process number 4 with the USB driver OH0, as all of d2x's modules
   do: IOS has only 20 numbers, and several processes can share one.
@@ -211,9 +220,9 @@ came through the time where a Wii's MEM2 reads as zeroes.
 
 - **The piece.** No real IOS has started from a changed copy yet, in Dolphin or
   on a Wii. In the first runs in the real-IOS Dolphin build (29 December 2026),
-  IOS33 and IOS58 were refused before any reload, because the two lists had no
-  room to grow by RiftWii's rule. The command now logs where the pieces of the
-  IOS go and what is in the way, to find out why.
+  IOS33 and IOS58 were refused before any reload: RiftWii looked for room
+  behind the memory of the two lists, not in it. That is changed since, and the
+  changed copy has not been started.
 - **Playing for longer on a copy on a real Wii.** In the run on
   the copy, nothing past Wii Fit's wrist strap screen was recorded.
 - **How often it works.** Each real run was done once, on one Wii. A mistake
@@ -261,7 +270,7 @@ Other consoles may hold other versions.
 
 1. Seeing a changed copy of the console's own IOS start and run a game. An
    unchanged copy does in Dolphin and on one original Wii; the changed one is
-   written, but refused so far.
+   written, but has not been started.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.
