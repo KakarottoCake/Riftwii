@@ -210,6 +210,10 @@ void release_wii_remotes() {
     for (;;) ++g_terminal_spin;
 }
 
+#ifdef RIFTWII_TEST_BUILD
+void (*g_test_ios_announced)() = nullptr;
+#endif
+
 ReloadResult reload_ios(int version, std::string& error, bool force) {
     // The light goes dark before any reload; while a cIOS runs it stays dark
     // (disclight.cpp), so the cIOS and the DI are set up with no pulse
@@ -442,6 +446,9 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
                        : es_asked ? "; hardware access for the Wii U's picture: kept"
                                   : "; hardware access for the Wii U's picture: kept, though not asked for");
     if (es_asked) TvShapeAccessKept();
+#ifdef RIFTWII_TEST_BUILD
+    if (g_test_ios_announced != nullptr) g_test_ios_announced();
+#endif
     IRQ_Request(IRQ_PI_ACR, handler, nullptr);
     __UnmaskIrq(IM_PI_ACR);
     __IPC_Reinitialize();

@@ -524,7 +524,8 @@ void RunAutorun() {
             const bool pack_given = !mods.mem.empty() || !mods.entries.empty() || !mods.relocations.empty() ||
                                     !mods.memory.empty() || !mods.main_dol.empty() || banner_given ||
                                     !mods.savegame_dir.empty() || !mods.dlc_dir.empty();
-            if (IosPieceStarted() && (source.kind != LaunchSource::Kind::Disc || source.game.gamecube)) {
+            if (IosPieceStarted() &&
+                (source.kind != LaunchSource::Kind::Disc || source.game.gamecube || pack_given)) {
                 ok = false;
                 error = kPieceNotAsked;
             } else if (source.game.share && pack_given) {

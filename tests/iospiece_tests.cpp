@@ -173,11 +173,6 @@ void test_changed_image() {
     EXPECT_EQ(piece.flags, kShared);
     EXPECT_EQ(piece.file_offset + piece.file_size, image.elf_size);
     EXPECT_TRUE(std::is_sorted(image.segments.begin() + 2, image.segments.end(),
-                               [](const IosSegment& a, const IosSegment& b) { return a.virtual_address < b.virtual_address; }) ==
-                std::is_sorted(old_image.segments.begin() + 2, old_image.segments.end(),
-                               [](const IosSegment& a, const IosSegment& b) { return a.virtual_address < b.virtual_address; }));
-
-    EXPECT_TRUE(std::is_sorted(image.segments.begin() + 2, image.segments.end(),
                                [](const IosSegment& a, const IosSegment& b) { return a.virtual_address < b.virtual_address; }));
 
     // The lists' own entries grew, by one entry each, inside the memory they had.

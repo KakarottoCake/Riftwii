@@ -265,7 +265,9 @@ bool ClosePiece(s32 handle) {
     return WaitForPiece(IOS_CloseAsync(handle, OnPieceReply, nullptr), result);
 }
 
-// Whether the piece answers, and is the one with this start number.
+// Whether the piece answers, and is the one with this start number. After a
+// request that got no answer in time the handle stays open until the next
+// reload: the command fails then, and nothing more is asked.
 bool AskPiece(u32 start_number, std::string& error) {
     s32 handle = 0;
     if (!OpenPiece(handle)) {
@@ -307,6 +309,19 @@ bool AskPiece(u32 start_number, std::string& error) {
     return true;
 }
 
+// For SayAnnounced: the block of the start under way.
+const std::uint8_t* g_announced_block = nullptr;
+
+// The new IOS's kernel runs. Should its programs hang now, RiftWii waits for
+// them for ever, so what the stub did is said before that.
+void SayAnnounced() {
+    const u32 start = ReadBlockWord(g_announced_block, ios_start::kStartAnswer);
+    const char* const did = start == static_cast<u32>(IosStartAnswer::Swapped) ? "the copy was put in place"
+                                                                               : "the copy was not put in place";
+    std::printf("IOS memory: the new IOS announced itself; %s (%u)\n", did, static_cast<unsigned>(start));
+    SYS_Report("IOS memory: the new IOS announced itself; %s (%u)\n", did, static_cast<unsigned>(start));
+}
+
 }  // namespace
 
 bool IosPieceStarted() { return g_piece_start_number != 0; }
@@ -315,7 +330,7 @@ bool CheckIosPiece(std::string& error) {
     if (g_piece_start_number == 0) return true;
     std::string why;
     if (AskPiece(g_piece_start_number, why)) return true;
-    error = "the running IOS" + std::to_string(IOS_GetVersion()) + " is not the copy with RiftWii's piece: " + why;
+    error = "the running IOS" + std::to_string(IOS_GetVersion()) + " could not be shown to have RiftWii's piece: " + why;
     SYS_Report("IOS memory: %s\n", error.c_str());
     return false;
 }
@@ -479,7 +494,11 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     fatUnmount("sd:");
     libogc_sd_stop();
     SYS_Report("IOS memory: IOS%d is started now\n", ios);
+    g_announced_block = block.get();
+    g_test_ios_announced = SayAnnounced;
     const ReloadResult reload = reload_ios(ios, error, true);
+    g_test_ios_announced = nullptr;
+    g_announced_block = nullptr;
     g_piece_waiting = false;  // no request outlives a reload
     if (reload == ReloadResult::Terminal) {
         // What the stub did is told apart here: called and done, or never
