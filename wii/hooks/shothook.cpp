@@ -14,6 +14,7 @@
 #include "riftwii/symsearch.hpp"
 #include "shot_hook.h"
 #include "stash.hpp"
+#include "tvshape.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -140,9 +141,10 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     ctx->complete_bt = out.code_base + h.complete_bt;
     ctx->complete_nand = out.code_base + h.complete_nand;
     out.take_entry = out.code_base + h.take;
-    // The console's TV setting, not the game's own choice: a Wii U set to
-    // 16:9 stretches every vWii picture across the screen, a 4:3 game's too.
-    const bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
+    // As the TV shows it, not as the game draws it: a Wii U set to 16:9
+    // stretches a 4:3 game's picture across the screen, unless the launch
+    // set it to 4:3 (tvshape.hpp).
+    const bool wide = TvWillShowWide();
     ctx->flags = wide ? RT_SHOT_FLAG_WIDE : 0u;
     ctx->ticks_per_second = kBusClock / 4u;
     ctx->number = 1;
@@ -150,7 +152,7 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     logf("Screenshots: blob %u bytes at 0x%08x, state %u bytes at 0x%08x; IOS_IoctlvAsync 0x%08x, "
          "PADRead 0x%08x; pictures saved %s%s\n",
          h.size, out.code_base, out.state_bytes, out.state_base,
-         out.ioctlv, out.pad_read, wide ? "at 16:9 (the console is set to 16:9)" : "at 4:3",
+         out.ioctlv, out.pad_read, wide ? "at 16:9, as the TV shows it" : "at 4:3",
          placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
     return true;
 }

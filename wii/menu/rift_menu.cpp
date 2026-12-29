@@ -147,6 +147,7 @@
 #include "gecko.hpp"
 #include "codemodstart.hpp"
 #include "gclaunch.hpp"
+#include "tvshape.hpp"
 #include "gcplugin.hpp"
 #include "gc_crash.h"
 #include "riftwii/gccrash.hpp"
@@ -11672,6 +11673,23 @@ static std::string AspectName(const std::string& v)
 {
 	return v == "4:3" || v == "16:9" ? v : std::string(tr("Game's own"));
 }
+// The Aspect ratio row's line: on a Wii U 4:3 also puts the picture in the
+// middle of the TV (tvshape.hpp).
+static std::string AspectNote()
+{
+	if (riftwii::wii::TvShapeSwitchable())
+		return tr("4:3 shows the game with bars at the sides instead of stretched.");
+	return tr("Choose 4:3 or widescreen for games that can switch.");
+}
+// What a GameCube game's Widescreen comes to when it isn't 16:9: on a Wii U
+// Default shows the game in 4:3 (riftwii::gc_tv_shape).
+static std::string GcNotWideName(const riftwii::GameSettings& game, const std::string& id,
+	const riftwii::GcConsoleSettings& console)
+{
+	if (riftwii::wii::TvShapeSwitchable() && riftwii::gc_tv_shape(game, id, console) == riftwii::TvShape::FourThree)
+		return "4:3";
+	return tr("Game's own");
+}
 static const char* const kGameLanguages[] = {"global", "console", "ja", "en", "de", "fr", "es", "it", "nl", "zh-hans",
 	"zh-hant", "ko"};
 // A GameCube game's picture and language: Settings' and the Wii's own
@@ -11689,6 +11707,16 @@ static std::string GcVolumeName(const std::string& volume)
 	return tr("Off (as made)");
 }
 static const char* const kGcWidescreenChoices[] = {"global", "16:9", "game"};
+// The help line for a GameCube game's Widescreen, as `game` has it set.
+static std::string GcWidescreenHelp(const riftwii::GameSettings& game, const std::string& id)
+{
+	const riftwii::TvShape shape = riftwii::gc_tv_shape(game, id, riftwii::wii::GcConsoleNow());
+	if (!riftwii::wii::TvShapeSwitchable() || shape == riftwii::TvShape::Wide)
+		return tr("Makes the game fill a widescreen TV, but menus and text still stretch.");
+	if (shape == riftwii::TvShape::FourThree)
+		return tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.");
+	return tr("Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.");
+}
 static const char* const kGcLanChoices[] = {"off", "lan", "host", "join"};
 static std::string GcLanName(const std::string& v, const std::string& host = "")
 {
@@ -12055,7 +12083,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		GameValue(game.video_mode, global.video_mode, VideoModeName), game.video_mode != "global"), {W::VideoMode});
 	add(ToggleRow(tr("Region video fix"), game.region_video == "on"), {W::RegionVideo});
 	add(MenuRow(FlowRow::Kind::Option, tr("Aspect ratio"),
-		GameValue(game.aspect, global.aspect, AspectName), game.aspect != "global"), {W::Aspect});
+		GameValue(game.aspect, riftwii::wii::DefaultAspectFor(state), AspectName), game.aspect != "global"), {W::Aspect});
 	add(ToggleRow(tr("Wii Remote rumble"), game.rumble != "off"), {W::Rumble});
 	add(ToggleRow(tr("Wii Remote speaker"), game.speaker != "off"), {W::Speaker});
 	// Channels on a WFS drive go straight to the
@@ -12243,7 +12271,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		widescreen.dim = riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no;
 		widescreen.on = game.gc_widescreen != "global" && !widescreen.dim;
 		const std::string widescreenNow = riftwii::gc_widescreen_on(game, state.game_id, console)
-			? std::string("16:9") : std::string(tr("Game's own"));
+			? std::string("16:9") : GcNotWideName(game, state.game_id, console);
 		if (widescreen.dim) widescreen.value = tr("Not for this game");
 		else if (game.gc_widescreen == "global") widescreen.value = tr("Default ({1})", {widescreenNow});
 		else widescreen.value = widescreenNow;
@@ -14947,7 +14975,7 @@ static void MenuGetSave(FrontendState& state)
 // made here as the launch screen cannot show translations: a header line,
 // a hint saying which button goes where, and the pieces the blob puts the
 // register dump together from at the crash.
-static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
+static void MakeGcCrashCard(const riftwii::wii::ImageGame& game, bool wide)
 {
 	std::string hint;
 	// The ways back say that HOME or A goes back; with none the hint says
@@ -14968,7 +14996,6 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	}
 	// A 16:9 TV stretches the game's picture, so there the glyphs are drawn
 	// 3/4 as wide, as the menu itself is.
-	const bool wide = riftwii::wii::MenuWidescreen();
 	const auto glyphWidth = [wide](int size) { return static_cast<FT_UInt>(wide ? size * 3 / 4 : 0); };
 	const unsigned cardW = GC_CRASH_CARD_W;
 	std::vector<std::uint8_t> card(static_cast<std::size_t>(cardW) * GC_CRASH_CARD_H, 0);
@@ -15208,7 +15235,10 @@ static bool ReadyGcStart(FrontendState& state)
 		}
 	}
 	if (!ShowGcControlsOnce(state)) return false;
-	MakeGcCrashCard(*game);
+	// A Wii U shows it in the game's shape, not the menu's: the TV has switched by then.
+	MakeGcCrashCard(*game, riftwii::wii::TvShapeCanChange()
+		? riftwii::wii::TvShapeIsWide(riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
+		: riftwii::wii::MenuWidescreen());
 	return true;
 }
 
@@ -19052,7 +19082,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				return set;
 			}
 			case W::VideoMode: return fromList(kVideoModes, game.video_mode, global.video_mode, VideoModeName);
-			case W::Aspect: return fromList(kAspects, game.aspect, global.aspect, AspectName);
+			case W::Aspect: return fromList(kAspects, game.aspect, riftwii::wii::DefaultAspectFor(state), AspectName);
 			case W::Language: return fromList(kGameLanguages, game.language, global.game_language, GameLanguageName);
 			case W::Cios: {
 				if (!state.use_channel) return fromList(kCiosChoices, game.cios, global.game_cios, CiosName);
@@ -19083,7 +19113,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			case W::GcWidescreen: {
 				asDefault.gc_widescreen = "global";
 				const std::string now = riftwii::gc_widescreen_on(asDefault, state.game_id, console)
-					? std::string("16:9") : std::string(tr("Game's own"));
+					? std::string("16:9") : GcNotWideName(asDefault, state.game_id, console);
 				// kGcWidescreenChoices' order: global, 16:9, game.
 				labels = {tr("Default ({1})", {now}), "16:9", tr("Game's own")};
 				return game.gc_widescreen == "16:9" ? 1 : game.gc_widescreen == "game" ? 2 : 0;
@@ -19225,7 +19255,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::RegionVideo)
 				say(tr("Try this if an imported US or Japanese game has no picture."));
 			else if (ref.what == RowRef::What::Aspect)
-				say(tr("Choose 4:3 or widescreen for games that can switch."));
+				say(AspectNote());
 			else if (ref.what == RowRef::What::Rumble)
 				say(tr("Turn rumble off for this game only."));
 			else if (ref.what == RowRef::What::Speaker)
@@ -19278,7 +19308,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				 riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no)
 				say(tr("16:9 isn't available for this game yet."));
 			else if (ref.what == RowRef::What::GcWidescreen)
-				say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
+				say(GcWidescreenHelp(state.model.game, state.game_id));
 			else if (ref.what == RowRef::What::GcLan)
 				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
 			else if (ref.what == RowRef::What::GcLanPublic)
@@ -19390,6 +19420,11 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 									UsbClassicOnDefault(state));
 							if (ref.what == RowRef::What::GcLan && i >= 0 && i < kGcLanCount)
 								return GcLanChoiceHelp(kGcLanChoices[i]);
+							if (ref.what == RowRef::What::GcWidescreen && i >= 0 && static_cast<std::size_t>(i) < std::size(kGcWidescreenChoices)) {
+								riftwii::GameSettings asPicked = state.model.game;
+								asPicked.gc_widescreen = kGcWidescreenChoices[i];
+								return GcWidescreenHelp(asPicked, state.game_id);
+							}
 							return about;
 						};
 						RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,
@@ -23722,7 +23757,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kDeflicker: return tr("Softens flicker. Turn it off for a sharper picture.");
 			case kBorders: return tr(kBordersNote);
 			case kVideoMode: return VideoModeNote(settings.video_mode, true);
-			case kAspect: return tr("Choose 4:3 or widescreen for games that can switch.");
+			case kAspect: return AspectNote();
 			case kGameLanguage: return tr("Choose the game's language. Some games won't start in one they don't have.");
 			case kGameCios: return tr("Choose a game cIOS or let RiftWii pick one that works.");
 			case kWiiSaves: return tr(kWiiSavesNote);

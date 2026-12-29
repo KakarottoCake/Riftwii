@@ -6462,6 +6462,15 @@ msgstr "Игра {1} скопирована на {2}. Диск больше не
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Музыка находится на USB. Чтобы включить поиск, выберите «Настройки > Накопители > Игры на USB-накопителе > Искать»."
 
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "В режиме 4:3 игра показана с полосами по бокам, а не растянутой."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим."
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим."
+
 msgid "RiftPlay"
 msgstr "RiftPlay"
 
