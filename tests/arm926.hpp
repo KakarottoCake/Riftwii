@@ -260,6 +260,12 @@ private:
             if ((cpsr & 0x1F) != kUserMode) cpsr = (cpsr & ~0xFFu) | (r[rm] & 0xFF);
             return;
         }
+        if ((op & 0x0FFF0FF0) == 0x016F0F10) {  // clz
+            u32 zeros = 0;
+            while (zeros < 32 && ((r[rm] << zeros) & 0x80000000u) == 0) ++zeros;
+            r[rd] = zeros;
+            return;
+        }
         if ((op & 0x0F000010) == 0x0E000010) return coprocessor(op);
         if ((op & 0xFFFFE01F) == 0xE6000010 && ios_call) {
             stopped = !ios_call((op >> 5) & 0xFF);

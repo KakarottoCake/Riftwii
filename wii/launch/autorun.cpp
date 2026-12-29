@@ -337,6 +337,15 @@ void RunAutorun() {
             ok = IosPieceStarted();
             if (ok) ok = LogIosPieceState("now", error);
             else error = "no copy with RiftWii's piece runs";
+        } else if (cmd == "ioscard") {
+            // `ioscard <path on the card>`: that piece reads the file's sectors
+            // from inside IOS, and they are compared with RiftWii's own reads.
+            std::string path;
+            words.rest(path);
+            path = trim(path);
+            ok = !path.empty();
+            if (ok) ok = CompareIosCard(path, error);
+            else error = "ioscard needs a file on the card";
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();

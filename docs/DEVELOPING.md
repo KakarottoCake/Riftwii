@@ -141,7 +141,7 @@ Two scripts on the card drive a run without hands on a controller:
   installed, into that emulated NAND, as a launch from it does; it fills
   in an existing emulated NAND and does not make a new one),
   `iosimages` (reads every installed IOS and logs which ones RiftWii
-  knows, [OWN_IOS.md](OWN_IOS.md)), `iosmemory <ios> [piece [look|count]] [mismatch]`
+  knows, [OWN_IOS.md](OWN_IOS.md)), `iosmemory <ios> [piece [look|count]] [mismatch]`, `iospiece`, `ioscard <file>`
   (starts a copy of that installed IOS from MEM2 through a hooked next-IOS
   call, unchanged or, with `piece`, with a small piece of RiftWii's own that
   must then answer; `mismatch` changes one word of the copy so the installed

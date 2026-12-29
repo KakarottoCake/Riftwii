@@ -39,6 +39,13 @@ iosrt_module_hook:
 
     ios_call 0x0A, ios_create_queue
     ios_call 0x0E, ios_receive
+    ios_call 0x11, ios_create_timer
+    ios_call 0x14, ios_destroy_timer
     ios_call 0x1B, ios_register_device
+    ios_call 0x1C, ios_open
+    ios_call 0x1D, ios_close
+    ios_call 0x21, ios_ioctl
+    ios_call 0x22, ios_ioctlv
     ios_call 0x2A, ios_reply
+    ios_call 0x3F, ios_sync_before_read
     ios_call 0x40, ios_sync_after_write

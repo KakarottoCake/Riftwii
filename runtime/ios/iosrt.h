@@ -11,13 +11,14 @@
 #include <stdint.h>
 
 #define IOSRT_ADDRESS 0x13700000u
-/* All the memory the program has: code, state and stack. */
-#define IOSRT_MEMORY_BYTES 0x4000u
+/* All the memory the program has: code, state, the room for card sectors, and
+ * the stack. */
+#define IOSRT_MEMORY_BYTES 0xC000u
 #define IOSRT_STACK_BYTES 0x1000u
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 2u
+#define IOSRT_VERSION 3u
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -25,10 +26,29 @@ enum {
     IOSRT_ASK_MAGIC = 1,
     IOSRT_ASK_VERSION = 2,
     IOSRT_ASK_START_NUMBER = 3,
-    IOSRT_ASK_STATE = 4 /* out: struct iosrt_state */
+    IOSRT_ASK_STATE = 4, /* out: struct iosrt_state */
+    /* The SD card, which RiftWii must have let go of. Only ever read. */
+    IOSRT_CARD_START = 5,
+    IOSRT_CARD_SUM = 6, /* in: struct iosrt_card_range; out: struct iosrt_sum */
+    IOSRT_CARD_STOP = 7
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
+#define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
+
+#define IOSRT_SECTOR_BYTES 512u
+#define IOSRT_CARD_ROOM_SECTORS 64u
+struct iosrt_card_range {
+    uint32_t sector, count;
+};
+/* Of the words of those sectors, in order. Both sides make it with this. */
+struct iosrt_sum {
+    uint32_t words, order;
+};
+static inline void iosrt_sum_word(struct iosrt_sum *sum, uint32_t word) {
+    sum->words += word;
+    sum->order = (sum->order << 1 | sum->order >> 31) ^ sum->words;
+}
 
 /* The two places in the disc drive's program that RiftWii looks in on. */
 enum { IOSRT_IOCTL = 0, IOSRT_COMMAND = 1, IOSRT_PLACES = 2 };
@@ -72,6 +92,29 @@ enum {
     IOSRT_OTHER_WORDS = 4
 };
 
+/* Where a request about the card failed. */
+enum {
+    IOSRT_CARD_FINE = 0,
+    IOSRT_CARD_NOT_STARTED,
+    IOSRT_CARD_OPEN,
+    IOSRT_CARD_MISSING,
+    IOSRT_CARD_STATUS,
+    IOSRT_CARD_CONTROLLER, /* the card slot's own registers */
+    IOSRT_CARD_IDENTIFY,   /* `detail`: the command */
+    IOSRT_CARD_SELECT,
+    IOSRT_CARD_SETTINGS,
+    IOSRT_CARD_RANGE, /* not one this card can have: nothing was read */
+    IOSRT_CARD_READ   /* `detail`: the sector */
+};
+struct iosrt_card_state {
+    uint32_t started, high_capacity;
+    uint32_t reads, sectors, read_errors; /* a failed try that a later one made good counts too */
+    /* The last error: one of the numbers above, IOS's answer, and what it was at. */
+    uint32_t error;
+    int32_t answer;
+    uint32_t detail;
+};
+
 #define IOSRT_MODULES 16u
 struct iosrt_state {
     /* The kernel's module calls, and those with something else than a module's
@@ -82,6 +125,7 @@ struct iosrt_state {
     /* How often each request and each drive command went by. */
     uint32_t ioctls[256];
     uint32_t commands[256];
+    struct iosrt_card_state card;
 };
 
 #endif

@@ -42,6 +42,12 @@ bool IosPieceHasDisc();
 // `when` says at which point. Does nothing when no piece was started.
 bool LogIosPieceState(const char* when, std::string& error);
 
+// Has the piece read parts of a file's sectors from the card, and compares them
+// with RiftWii's own reads of the same. RiftWii lets go of the card meanwhile, so
+// `sd:` is mounted anew after it; when the piece may still have the card it stays
+// away. Nothing is written to the card but the log.
+bool CompareIosCard(const std::string& path, std::string& error);
+
 // Asks the piece again, for a launch: false, with the reason, when the last
 // StartIosFromMemory started one and the running IOS does not have it any more.
 // True without asking when none was started.

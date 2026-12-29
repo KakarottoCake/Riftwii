@@ -19,7 +19,7 @@ HEADERS   := $(wildcard $(SRC)/*.h)
 # The Wii's ARM926EJ-S, big-endian. ARM instructions, which the host tests' small
 # ARM (tests/arm926.hpp) runs; what they come back to may be Thumb code. No
 # paths or dates get into the output.
-CFLAGS := -Os -marm -march=armv5te -mtune=arm926ej-s -mbig-endian -mfloat-abi=soft \
+CFLAGS := -Os -marm -march=armv5t -mtune=arm926ej-s -mbig-endian -mfloat-abi=soft \
           -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-jump-tables \
           -fno-common -fno-stack-protector -fno-asynchronous-unwind-tables -fno-exceptions \
           -fno-strict-aliasing -std=c99 -Wall -Wextra -Werror -I$(SRC)

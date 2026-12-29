@@ -2,10 +2,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 
 /* RiftWii's process in IOS: it registers /dev/riftwii and answers what the
- * loader asks of it. It never opens or asks the disc drive's device: that
- * one's program waits for this one, so neither would ever go on. */
+ * loader asks of it. The only device it ever opens is the card's
+ * (iosrt_card.c). It must never open or ask the disc drive's: that one's
+ * program waits for this one, so neither would ever go on. */
 
 #include "iosrt.h"
+#include "iosrt_card.h"
 #include "iosrt_disc.h"
 #include "iosrt_ios.h"
 
@@ -14,13 +16,45 @@ __attribute__((section(".config"))) const volatile struct iosrt_config iosrt_con
 
 static uint32_t queue_room[8];
 
-static int32_t copy_state(void *out, uint32_t out_bytes) {
+/* The caller's memory is only written in whole cache lines of its own. */
+static int has_room(const struct ios_request *request, uint32_t bytes) {
+    return request->ioctl.out != 0 && ((uint32_t)request->ioctl.out & 31) == 0 && request->ioctl.out_bytes >= bytes;
+}
+
+static int32_t copy_state(const struct ios_request *request) {
     const uint32_t *const from = (const uint32_t *)&iosrt_state;
-    uint32_t *const to = out;
+    uint32_t *const to = request->ioctl.out;
     uint32_t i;
-    if (out == 0 || ((uint32_t)out & 31) != 0 || out_bytes < sizeof(iosrt_state)) return IOSRT_BAD_REQUEST;
+    if (!has_room(request, sizeof(iosrt_state))) return IOSRT_BAD_REQUEST;
     for (i = 0; i < sizeof(iosrt_state) / 4; ++i) to[i] = from[i];
-    ios_sync_after_write(out, sizeof(iosrt_state));
+    ios_sync_after_write(to, sizeof(iosrt_state));
+    return 0;
+}
+
+static int32_t sum_sectors(const struct ios_request *request) {
+    const struct iosrt_card_range *const range = (const struct iosrt_card_range *)request->ioctl.in;
+    struct iosrt_sum sum = {0, 0};
+    struct iosrt_sum *const to = request->ioctl.out;
+    uint32_t sector, count, i;
+    int32_t result = 0;
+    if (range == 0 || ((uint32_t)range & 3) != 0 || request->ioctl.in_bytes != sizeof(*range) ||
+        !has_room(request, sizeof(sum)))
+        return IOSRT_BAD_REQUEST;
+    sector = range->sector;
+    count = range->count;
+    /* The whole range, before any of it. */
+    result = iosrt_card_check(sector, count);
+    while (result == 0 && count != 0) {
+        const uint32_t now = count < IOSRT_CARD_ROOM_SECTORS ? count : IOSRT_CARD_ROOM_SECTORS;
+        result = iosrt_card_read(sector, now);
+        if (result != 0) break;
+        for (i = 0; i < now * IOSRT_SECTOR_BYTES / 4; ++i) iosrt_sum_word(&sum, iosrt_card_room[i]);
+        sector += now;
+        count -= now;
+    }
+    if (result != 0) return result;
+    *to = sum;
+    ios_sync_after_write(to, sizeof(sum));
     return 0;
 }
 
@@ -31,7 +65,10 @@ static int32_t answer(const struct ios_request *request) {
     case IOSRT_ASK_MAGIC: return (int32_t)IOSRT_MAGIC;
     case IOSRT_ASK_VERSION: return (int32_t)IOSRT_VERSION;
     case IOSRT_ASK_START_NUMBER: return (int32_t)iosrt_config.start_number;
-    case IOSRT_ASK_STATE: return copy_state(request->ioctl.out, request->ioctl.out_bytes);
+    case IOSRT_ASK_STATE: return copy_state(request);
+    case IOSRT_CARD_START: return iosrt_card_start();
+    case IOSRT_CARD_SUM: return sum_sectors(request);
+    case IOSRT_CARD_STOP: return iosrt_card_stop();
     default: return IOSRT_UNKNOWN_REQUEST;
     }
 }
@@ -39,8 +76,11 @@ static int32_t answer(const struct ios_request *request) {
 /* Returning ends the process: a program that can't work must not keep the
  * processor busy. */
 void iosrt_main(void) {
-    struct ios_request *request = 0;
+    uint32_t message = 0;
     const int32_t queue = ios_create_queue(queue_room, 8);
     if (queue < 0 || ios_register_device(IOSRT_DEVICE, queue) < 0) return;
-    while (ios_receive(queue, &request, 0) >= 0) ios_reply(request, answer(request));
+    while (ios_receive(queue, &message, 0) >= 0) {
+        struct ios_request *const request = (struct ios_request *)message;
+        ios_reply(request, answer(request));
+    }
 }

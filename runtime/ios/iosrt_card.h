@@ -1,0 +1,23 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef IOSRT_CARD_H
+#define IOSRT_CARD_H
+
+#include "iosrt.h"
+
+/* The SD card through IOS's own /dev/sdio/slot0. Only RiftWii's process calls
+ * these: a handle is only good for the process that opened it. There is no way
+ * to write to the card here. Each answers with 0, IOSRT_BAD_REQUEST for a range
+ * no card has, or IOSRT_CARD_ERROR, with iosrt_state.card saying why. */
+
+/* What was read last. */
+extern uint32_t iosrt_card_room[IOSRT_CARD_ROOM_SECTORS * IOSRT_SECTOR_BYTES / 4];
+
+int32_t iosrt_card_start(void);
+int32_t iosrt_card_stop(void);
+/* Whether this many sectors from there on can be on the card. */
+int32_t iosrt_card_check(uint32_t sector, uint32_t count);
+/* Into iosrt_card_room, at most IOSRT_CARD_ROOM_SECTORS. */
+int32_t iosrt_card_read(uint32_t sector, uint32_t count);
+
+#endif

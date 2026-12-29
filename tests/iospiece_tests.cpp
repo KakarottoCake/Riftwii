@@ -379,10 +379,95 @@ IosDiscModule made_up_disc() {
     return disc;
 }
 
+// The card slot's device in IOS, with a card in it. It sees memory as the
+// hardware does, without the ARM's cache, and only knows reading.
+struct Slot {
+    arm926::Arm& arm;
+    bool card = true, ready = true, high_capacity = true;
+    u32 refused_reads = 0;  // so many are answered with an error first
+    u32 fails_command = 0xFFFF;
+    int polls_left = 2;  // until the card says that it is up
+    bool never_up = false;
+    int opens = 0, closes = 0, reads = 0;
+    bool selected = false;
+
+    static u32 word_on_card(u32 sector, u32 word) { return (sector * 128 + word) * 2654435761u ^ sector; }
+    u32 answer(u32 at, std::initializer_list<u32> words) {
+        for (const u32 word : words) {
+            arm.memory[at] = word;
+            at += 4;
+        }
+        return 0;
+    }
+    u32 ioctl(u32 command, u32 in, u32 in_bytes, u32 out, u32 out_bytes) {
+        EXPECT_TRUE(opens == closes + 1);
+        switch (command) {
+        case 1:  // a register: nothing to play
+            EXPECT_TRUE(in_bytes == 24 && out == 0);
+            return 0;
+        case 2:
+            EXPECT_TRUE(in_bytes == 24 && out_bytes == 4);
+            return answer(out, {arm.memory[in] == 0x2C ? 2u : 0u});
+        case 4: return answer(out, {ready ? 0x12340000u : 0u});
+        case 6: EXPECT_EQ(arm.memory[in], 1u); return 0;
+        case 7: return send(in, in_bytes, out, 0, 0);
+        case 0x0B:
+            return answer(out, {(card ? 1u : 0u) | (card && ready ? 0x10000u : 0u) |
+                                (ready && high_capacity ? 0x100000u : 0u)});
+        default: EXPECT_EQ(command, 0u); return static_cast<u32>(-4);
+        }
+    }
+    u32 ioctlv(u32 command, u32 ins, u32 outs, u32 vectors) {
+        EXPECT_TRUE(command == 7 && ins == 2 && outs == 1 && arm.memory[vectors + 20] == 16);
+        return send(arm.memory[vectors], arm.memory[vectors + 4], arm.memory[vectors + 16], arm.memory[vectors + 8],
+                    arm.memory[vectors + 12]);
+    }
+    u32 send(u32 at, u32 bytes, u32 reply, u32 data, u32 data_bytes) {
+        EXPECT_EQ(bytes, 36u);
+        const u32 command = arm.memory[at], argument = arm.memory[at + 12], blocks = arm.memory[at + 16];
+        if (command == fails_command) return static_cast<u32>(-5);
+        switch (command) {
+        case 0:
+        case 0x10:
+        case 0x37:
+        case 6: return answer(reply, {0});
+        case 8: return answer(reply, {0x1AA});
+        case 0x29:
+            return answer(reply, {never_up || polls_left-- > 0 ? 0u
+                                                               : 0x80000000u | (high_capacity ? 0x40000000u : 0u)});
+        case 2: return answer(reply, {1, 2, 3, 4});
+        case 3: return answer(reply, {0x12340500});
+        case 7:
+            EXPECT_TRUE(argument == 0x12340000 || argument == 0);
+            selected = argument != 0;
+            return answer(reply, {0});
+        case 0x12: {
+            ++reads;
+            EXPECT_TRUE(selected && arm.memory[at + 20] == 512 && arm.memory[at + 28] == 1);
+            EXPECT_TRUE(arm.memory[at + 24] == data && data_bytes == blocks * 512 && blocks != 0 && blocks <= 64);
+            EXPECT_TRUE((data & 31) == 0 && data >= ios_piece::kAddress + kPieceFileBytes &&
+                        data + data_bytes <= kPieceEnd - IOSRT_STACK_BYTES);
+            if (refused_reads != 0) {
+                --refused_reads;
+                return static_cast<u32>(-5);
+            }
+            const u32 sector = high_capacity ? argument : argument / 512;
+            for (u32 i = 0; i < blocks * 128; ++i) arm.memory[data + i * 4] = word_on_card(sector + i / 128, i % 128);
+            return answer(reply, {0x900});
+        }
+        // No other command, and above all none that writes.
+        default: EXPECT_EQ(command, 0xFFFFu); return static_cast<u32>(-4);
+        }
+    }
+};
+
 // The piece as the kernel starts it, with IOS's calls played by the test. Both
 // of the ARM's caches are on.
 struct Piece {
     arm926::Arm arm;
+    Slot slot{arm};
+    int queues = 0, timers = 0;
+    bool timer_runs = false;
     std::vector<u32> requests;  // addresses, in order
     std::vector<std::pair<u32, u32>> replies;
     std::string device;
@@ -394,12 +479,23 @@ struct Piece {
         const IosSegment& piece = image.segments[2];
         for (u32 i = 0; i < piece.memory_size; i += 4)
             arm.memory[at + i] = i < piece.file_size ? get32(image_bytes, kElfAt + piece.file_offset + i) : 0;
+        // A line that is in the data cache keeps what is written to it. All of
+        // them are, so that no missing step goes unseen.
+        for (u32 i = 0; i < piece.memory_size; i += 32) arm.seen(at + i);
         arm.calls_allowed = true;
         arm.ios_call = [this](u32 number) { return ios_call(number); };
     }
-    // As IOS's scheduler has the process, until it sleeps or ends.
+    // As IOS's scheduler has the process, until it sleeps or ends. A sleeping one
+    // goes on where it waits for a message.
+    bool asleep = false;
+    std::array<u32, 16> sleeping{};
     u32 run() {
         arm.cpsr = arm926::kUserMode;
+        if (asleep) {
+            asleep = false;
+            arm.r = sleeping;
+            return arm.run(arm.r[15], 0xFFFF0100);
+        }
         arm.r[13] = kPieceEnd;
         arm.r[14] = 0xFFFF0100;  // where a process ends
         return arm.run(ios_piece::kAddress, 0xFFFF0100);
@@ -415,7 +511,8 @@ struct Piece {
     }
     bool ios_call(u32 number) {
         ++calls;
-        const u32 r0 = arm.r[0], r1 = arm.r[1], r2 = arm.r[2];
+        const std::array<u32, 16> before = arm.r;
+        const u32 r0 = arm.r[0], r1 = arm.r[1], r2 = arm.r[2], r3 = arm.r[3];
         // A call may lose these.
         arm.r[1] = arm.r[2] = arm.r[3] = arm.r[12] = 0xDEADBEEF;
         arm.r[0] = 0;
@@ -426,16 +523,27 @@ struct Piece {
         switch (number) {
         case 0x0A:
             EXPECT_TRUE(r0 >= ios_piece::kAddress + kPieceFileBytes && r0 + r1 * 4 <= kPieceEnd - IOSRT_STACK_BYTES);
-            arm.r[0] = 9;
+            arm.r[0] = 9 + queues++;
             return true;
         case 0x1B:
             device = text_at(r0);
             EXPECT_EQ(r1, 9u);
             return true;
         case 0x0E:
-            EXPECT_EQ(r0, 9u);
             EXPECT_EQ(r2, 0u);
-            if (replies.size() == requests.size()) return false;  // it sleeps
+            if (r0 == 10) {
+                EXPECT_TRUE(timer_runs);
+                timer_runs = false;
+                arm.put(r1, 1);
+                return true;
+            }
+            EXPECT_EQ(r0, 9u);
+            if (replies.size() == requests.size()) {
+                asleep = true;
+                sleeping = before;
+                sleeping[15] -= 4;  // the call again
+                return false;
+            }
             arm.put(r1, requests[replies.size()]);
             return true;
         case 0x2A:
@@ -444,8 +552,36 @@ struct Piece {
         case 0x40:
             arm.write_back(r0, r1);
             return true;
-        // Above all, none of the calls that open or ask another device: the disc
-        // drive's program will wait for this one.
+        case 0x3F:
+            EXPECT_TRUE((r0 & 31) == 0 && (r1 & 31) == 0);  // it would drop its neighbours too
+            arm.drop(r0, r1);
+            return true;
+        case 0x11:
+            EXPECT_TRUE(r0 != 0 && r1 == 0 && r2 == 10 && r3 == 1 && !timer_runs);
+            ++timers;
+            timer_runs = true;
+            arm.r[0] = 5;
+            return true;
+        case 0x14: EXPECT_EQ(r0, 5u); return true;
+        // Only ever the card's device. The disc drive's program will wait for
+        // this one, so asking that would stop both for good.
+        case 0x1C:
+            EXPECT_EQ(text_at(r0), "/dev/sdio/slot0");
+            ++slot.opens;
+            arm.r[0] = 33;
+            return true;
+        case 0x1D:
+            EXPECT_EQ(r0, 33u);
+            ++slot.closes;
+            return true;
+        case 0x21:
+            EXPECT_EQ(r0, 33u);
+            arm.r[0] = slot.ioctl(r1, r2, r3, arm.seen(arm.r[13]), arm.seen(arm.r[13] + 4));
+            return true;
+        case 0x22:
+            EXPECT_EQ(r0, 33u);
+            arm.r[0] = slot.ioctlv(r1, r2, r3, arm.seen(arm.r[13]));
+            return true;
         default:
             EXPECT_EQ(number, 0u);
             return false;
@@ -458,6 +594,20 @@ struct Piece {
         arm.memory[at + 24] = out;
         arm.memory[at + 28] = out_bytes;
         requests.push_back(at);
+    }
+
+    // An ioctl, answered. `in` is its two words.
+    u32 now(u32 argument, u32 in0 = 0, u32 in1 = 0, u32 in_bytes = 8, u32 out = 0x13600000, u32 out_bytes = 32) {
+        ask(6, argument, out, out_bytes);
+        const u32 words = 0x13500000 + static_cast<u32>(requests.size()) * 0x40;
+        arm.memory[words] = in0;
+        arm.memory[words + 4] = in1;
+        arm.memory[requests.back() + 16] = words;
+        arm.memory[requests.back() + 20] = in_bytes;
+        run();
+        EXPECT_FALSE(arm.failed);
+        EXPECT_EQ(replies.size(), requests.size());
+        return replies.back().second;
     }
 
     // The disc drive's program in memory, and the kernel's call after loading
@@ -537,7 +687,7 @@ void test_piece_answers() {
     p.ask(6, IOSRT_ASK_STATE, 0x13600004, sizeof(iosrt_state));
     p.ask(2, 0);  // close
     const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST), bad = static_cast<u32>(IOSRT_BAD_REQUEST);
-    const u32 expected[] = {0,       0x52494654, 2,       kStartNumber, unknown, unknown,
+    const u32 expected[] = {0,       0x52494654, 3,       kStartNumber, unknown, unknown,
                             unknown, unknown,    bad,     bad,          bad,     0};
     p.run();
     EXPECT_FALSE(p.arm.failed);
@@ -631,6 +781,109 @@ void test_detours() {
     }
 }
 
+constexpr u32 kCardError = static_cast<u32>(IOSRT_CARD_ERROR), kBadRequest = static_cast<u32>(IOSRT_BAD_REQUEST);
+
+void check_sum(Piece& p, u32 sector, u32 count) {
+    iosrt_sum sum{0, 0};
+    for (u32 i = 0; i < count * 128; ++i) iosrt_sum_word(&sum, Slot::word_on_card(sector + i / 128, i % 128));
+    EXPECT_EQ(p.now(IOSRT_CARD_SUM, sector, count), 0u);
+    EXPECT_EQ(p.arm.memory[0x13600000], sum.words);
+    EXPECT_EQ(p.arm.memory[0x13600004], sum.order);
+}
+
+void test_card() {
+    const struct {
+        bool ready, high_capacity;
+    } cards[] = {{true, true}, {true, false}, {false, true}, {false, false}};
+    for (const auto& card : cards) {
+        Piece p(changed());
+        p.slot.ready = card.ready;
+        p.slot.high_capacity = card.high_capacity;
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        EXPECT_TRUE(p.slot.selected);
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);  // twice is once
+        EXPECT_EQ(p.slot.opens, card.ready ? 1 : 2);
+        EXPECT_EQ(p.timers, card.ready ? 0 : 2);  // while the card came up
+        check_sum(p, 5, 1);
+        check_sum(p, 0, 64);
+        check_sum(p, 1000, 65);
+        check_sum(p, 0x7FFF00, 200);
+        // A read that fails is tried again, three times in all.
+        p.slot.refused_reads = 2;
+        check_sum(p, 77, 3);
+        p.slot.refused_reads = 3;
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 77, 3), kCardError);
+        const iosrt_card_state state = p.state().card;
+        EXPECT_EQ(state.high_capacity, card.high_capacity ? 1u : 0u);
+        EXPECT_EQ(state.error, static_cast<u32>(IOSRT_CARD_READ));
+        EXPECT_EQ(state.answer, -5);
+        EXPECT_EQ(state.detail, 77u);
+        EXPECT_EQ(state.sectors, 1u + 64 + 65 + 200 + 3);
+        EXPECT_EQ(state.read_errors, 5u);
+        EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+        EXPECT_FALSE(p.slot.selected);
+        EXPECT_EQ(p.slot.opens, p.slot.closes);
+        EXPECT_EQ(p.now(IOSRT_CARD_STOP), 0u);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1), kCardError);
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        check_sum(p, 5, 1);
+    }
+}
+
+// What must never reach the card.
+void test_card_ranges() {
+    for (const bool high_capacity : {true, false}) {
+        Piece p(changed());
+        p.slot.high_capacity = high_capacity;
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 0), kCardError);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 0xFFFFFFFF, 2), kCardError);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 2, 0xFFFFFFFF), kCardError);
+        if (!high_capacity) {
+            EXPECT_EQ(p.now(IOSRT_CARD_SUM, 0x7FFFFF, 2), kCardError);
+        }
+        EXPECT_EQ(p.state().card.error, static_cast<u32>(IOSRT_CARD_RANGE));
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1, 4), kBadRequest);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1, 8, 0), kBadRequest);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1, 8, 0x13600010), kBadRequest);
+        EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1, 8, 0x13600000, 4), kBadRequest);
+        EXPECT_EQ(p.slot.reads, 0);
+        check_sum(p, high_capacity ? 0xFFFFFFFF : 0x7FFFFF, 1);
+    }
+}
+
+// A card that is missing or does not answer gives an error, the slot is let go
+// of, and the piece goes on answering.
+void test_card_failures() {
+    const struct {
+        bool card, ready, never_up;
+        u32 fails_command, error;
+    } cases[] = {
+        {false, true, false, 0xFFFF, IOSRT_CARD_MISSING}, {true, false, true, 0xFFFF, IOSRT_CARD_IDENTIFY},
+        {true, false, false, 2, IOSRT_CARD_IDENTIFY},     {true, true, false, 7, IOSRT_CARD_SELECT},
+        {true, true, false, 0x10, IOSRT_CARD_SETTINGS},   {true, true, false, 6, IOSRT_CARD_SETTINGS},
+    };
+    for (const auto& c : cases) {
+        Piece p(changed());
+        p.slot.card = c.card;
+        p.slot.ready = c.ready;
+        p.slot.never_up = c.never_up;
+        p.slot.fails_command = c.fails_command;
+        EXPECT_EQ(p.now(IOSRT_CARD_START), kCardError);
+        const iosrt_card_state state = p.state().card;
+        EXPECT_EQ(state.error, c.error);
+        EXPECT_EQ(state.started, 0u);
+        EXPECT_EQ(p.slot.opens, p.slot.closes);
+        EXPECT_TRUE(p.timers <= 100);
+        EXPECT_EQ(p.now(IOSRT_ASK_MAGIC), IOSRT_MAGIC);
+        // The card is there after all.
+        p.slot.card = p.slot.ready = true;
+        p.slot.fails_command = 0xFFFF;
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        check_sum(p, 9, 2);
+    }
+}
+
 // Everything that leaves the disc drive's program word for word as it was.
 void test_left_alone() {
     const IosDiscModule disc = made_up_disc();
@@ -697,6 +950,9 @@ int main() {
     test_kernel_word();
     test_detours();
     test_left_alone();
+    test_card();
+    test_card_ranges();
+    test_card_failures();
     test_other_files();
     if (g_failures == 0) std::cout << "All iospiece tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;

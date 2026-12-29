@@ -83,6 +83,15 @@ What it saw is logged as `IOS memory: piece after the start: ...`. The command
 whichever one the game asks for, and sends the counts to the debug port once
 more when the game's partition is open.
 
+`ioscard <file on the card>` has the piece read parts of that file's sectors
+through IOS's own card device, from inside IOS, and compares a sum of them with
+RiftWii's own read of the same sectors. RiftWii unmounts the card and stops its
+driver first, and mounts it again afterwards, so the log has a gap that starts
+with a line saying so; those lines go to the debug port as well. If the piece
+does not say that it let go of the card, RiftWii leaves the card alone from then
+on, and only the screen and the debug port tell why. The piece has no code that
+writes to the card.
+
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
 
@@ -180,8 +189,8 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 - The table is in the order of the addresses, and stays so. The new entry
   comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
   own after the lists.
-- The piece is 16 KB of MEM2 at `0x13700000`: its code, its numbers, its queue
-  and its stack. d2x puts its own modules' memory there on the ten
+- The piece is 48 KB of MEM2 at `0x13700000`: its code, its numbers, 32 KB for
+  card sectors, its queues and its stack. d2x puts its own modules' memory there on the ten
   IOS versions it is made from. RiftWii still checks for each IOS: the pieces
   in its boot content, the modules among its other files, and the kernel's own
   list of memory. A file that is not a module can't be checked: its number and
@@ -215,14 +224,14 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   the piece, and the piece's address. The piece counts, runs the instructions
   that were there, and goes on behind them. RiftWii takes those instructions from
   the console's own file at that moment; none are in RiftWii.
-- The disc drive's program does not wait for anything in the piece, and the piece
-  never opens or asks `/dev/di`.
+- The disc drive's program does not wait for anything in the piece. The piece
+  opens one device only, the card's, and never `/dev/di`.
 - For the ARM's caches, each changed word is written out of the data cache, the
   write buffer is drained, and the word's line is dropped from the instruction
   cache.
 
-This has not been run yet, in Dolphin or on a Wii. The host tests run the
-piece's built words against a made-up kernel and a made-up disc drive program.
+The host tests run the piece's built words against a made-up kernel, disc drive
+program and card slot.
 
 ## What was tested
 
@@ -282,11 +291,25 @@ On the same original Wii (29 December 2026, one run of each, no USB drive):
 | `iosmemory 58 piece` | All 168920 bytes matched, IOS58 started from the changed copy, and the piece answered. The Wii Remote's HOME button then worked under it. |
 | `iosmemory 33 piece`, `disc`, `launch` (Wii Fit) | All 161028 bytes matched and IOS33 started from the changed copy. The piece answered after the start and again right before the game, the launch kept that IOS (`IOS33 already running`), and the game played normally past its wrist strap screen. |
 
+With the piece as the program in `runtime/ios/`, in the same Dolphin build and
+with the same disc (29 December 2026, one run of each, 70 seconds):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece look`, `disc`, `launch` | The kernel's call came 17 times, each time with a module's header, and the disc drive program was the known build. The partition opened on IOS58. |
+| `iosmemory 58 piece count`, `disc`, `launch` | The detours went in. With the partition open they had counted 25 requests and 42 drive commands. |
+| `disc`, `launch` | The normal launch, to compare with |
+| `iosmemory 33 piece`, `disc`, `launch` | The piece answered after the start and right before the game |
+| `iosmemory 33 piece count` | Refused: IOS33's disc drive program is another build |
+
+The four launches read about the same from the disc (1159, 1198, 1201 and 1196
+drive commands). The game's screen was not checked.
+
 ## What was not tested yet
 
-- **The piece in C, and its detours.** The runs above are of the first piece,
-  written by hand as ARM words. The one in `runtime/ios/` has only run in the
-  host tests.
+- **The piece in C, and its detours, on a real Wii.** The runs there were of the
+  first piece, written by hand as ARM words.
+- **The piece's card reads.** Only the host tests have run them.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but
