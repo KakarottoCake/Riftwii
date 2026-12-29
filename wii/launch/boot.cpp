@@ -39,6 +39,9 @@
 #include "channelidentity.hpp"
 #include "di.hpp"
 #include "ios_reload.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "iosmemory.hpp"
+#endif
 #include "playerassign.hpp"
 #include "menuios.hpp"
 #include "menumusic.hpp"
@@ -2976,6 +2979,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     case ReloadResult::Terminal:
         return false;
     }
+#ifdef RIFTWII_TEST_BUILD
+    // After `iosmemory <ios> piece`: no game may start on the installed IOS
+    // and pass for one on the changed copy.
+    if (!CheckIosPiece(error)) return false;
+#endif
 
     if (!di::open(error)) return false;
     std::uint8_t disc_id[32];

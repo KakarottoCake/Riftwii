@@ -290,13 +290,18 @@ void RunAutorun() {
         } else if (cmd == "iosimages") {
             ok = LogInstalledIosImages(error);
         } else if (cmd == "iosmemory") {
-            // `iosmemory <ios> [mismatch]`: start an unchanged copy of the
-            // console's own IOS from MEM2 (docs/OWN_IOS.md); the "mismatch"
-            // switch changes one word of the copy so the installed IOS
-            // must start instead.
+            // `iosmemory <ios> [piece] [mismatch]`: start a copy of the
+            // console's own IOS from MEM2 (docs/OWN_IOS.md), unchanged or
+            // with RiftWii's piece in it; the "mismatch" switch changes one
+            // word of the copy so the installed IOS must start instead.
             std::string ios_text, mode, extra;
             words.next(ios_text);
             words.next(mode);
+            const bool piece = mode == "piece";
+            if (piece) {
+                mode.clear();
+                words.next(mode);
+            }
             char* end = nullptr;
             const long ios = std::strtol(ios_text.c_str(), &end, 10);
             if (ios_text.empty() || end == nullptr || *end != '\0' || ios < 3 || ios > 255) {
@@ -304,12 +309,12 @@ void RunAutorun() {
                 error = "iosmemory needs an IOS number (3 to 255)";
             } else if (words.next(extra)) {
                 ok = false;
-                error = "iosmemory takes an IOS number and at most 'mismatch'";
+                error = "iosmemory takes an IOS number and at most 'piece' and 'mismatch'";
             } else if (!mode.empty() && mode != "mismatch") {
                 ok = false;
-                error = "iosmemory's only switch is 'mismatch'";
+                error = "iosmemory's only switches are 'piece' and 'mismatch'";
             } else {
-                ok = StartIosFromMemory(static_cast<int>(ios), mode == "mismatch", error);
+                ok = StartIosFromMemory(static_cast<int>(ios), piece, mode == "mismatch", error);
             }
         } else if (cmd == "netshares") {
             NetWaitForBackground();
