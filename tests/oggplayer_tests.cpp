@@ -149,6 +149,9 @@ void Run(int mode) {
     static char file[] = "OggS";
     EXPECT_TRUE(PlayOgg(file, sizeof file, 0, mode) == 0);
     g_thread(g_thread_argument);
+    // What was planned for later still happens, such as the end of a pause
+    // that the song must not have ended in.
+    while (!g_events.empty()) Advance(1000);
 }
 
 bool HeardWholeSongOnce() {

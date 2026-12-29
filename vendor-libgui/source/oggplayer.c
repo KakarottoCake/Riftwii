@@ -357,7 +357,8 @@ static void finish_song(private_data_ogg * priv)
 		}
 		if (deadline == 0)
 		{
-			u32 samples_per_second = priv->vi->rate * priv->vi->channels;
+			// as the voice was set up: everything but stereo plays as mono
+			u32 samples_per_second = priv->vi->rate * (priv->vi->channels == 2 ? 2 : 1);
 			u32 piece_ms = 0;
 
 			if (samples_per_second > 0)
