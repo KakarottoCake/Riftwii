@@ -44,6 +44,8 @@ LABELS = {
 }
 TYPE_LABELS = ("bug", "enhancement", "question")
 NEEDS_REPORT = "needs report"
+# Who a workflow's token acts as.
+BOT = "github-actions[bot]"
 
 # People with write access write plans and to-do lists here. They get labels,
 # but are never asked for a report.
@@ -334,6 +336,23 @@ class GitHub:
         # to the runtime "documentation", so only the title counts then.
         return []
 
+    def open_pull_requests(self, owner, branch):
+        """The numbers of the open pull requests from someone's branch."""
+        head = urllib.parse.quote(f"{owner}:{branch}", safe="")
+        return [pull["number"] for pull in self.request("GET", f"/pulls?state=open&per_page=100&head={head}")]
+
+    def labels_were_settled(self, number):
+        """This script labelled it before, or someone took a label off."""
+        for page in range(1, 31):
+            events = self.request("GET", f"/issues/{number}/events?per_page=100&page={page}")
+            for event in events:
+                actor = (event.get("actor") or {}).get("login")
+                if event["event"] == "unlabeled" or (event["event"] == "labeled" and actor == BOT):
+                    return True
+            if len(events) < 100:
+                return False
+        return True  # too long a history to be new
+
     def has_label(self, name):
         try:
             self.request("GET", f"/labels/{urllib.parse.quote(name)}")
@@ -381,8 +400,18 @@ def label_pull_request(number, github):
 
 def handle_event(event_name, event, github):
     """One GitHub event. Returns a line that says what was done."""
-    if event_name == "pull_request_target":
-        return label_pull_request(event["number"], github)
+    if event_name == "workflow_run":
+        # CI started for a pull request. For one from a fork the event doesn't
+        # say which, so it is looked up by its branch. CI also runs for every
+        # push: only the first labels count, so that one a person took off
+        # doesn't come back.
+        run = event["workflow_run"]
+        if run["event"] != "pull_request" or not run.get("head_repository"):
+            return "no pull request"
+        numbers = github.open_pull_requests(run["head_repository"]["owner"]["login"], run["head_branch"])
+        return "\n".join(f"#{number}: labelled before" if github.labels_were_settled(number)
+                         else label_pull_request(number, github)
+                         for number in numbers) or "no open pull request"
 
     issue = event["issue"]
     number = issue["number"]

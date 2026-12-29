@@ -248,11 +248,64 @@ class PullRequestTests(unittest.TestCase):
         for name in issue_triage.AREA_FILES:
             self.assertIn(name, issue_triage.LABELS)
 
-    def test_opened(self):
-        event = {"action": "opened", "number": 7, "pull_request": {}}
+    def run_ci_event(self, numbers=(7,), settled=False, **changes):
+        # As GitHub sends it for a fork: no pull request number in it.
+        run = {"event": "pull_request", "head_branch": "a-branch", "pull_requests": [],
+               "head_repository": {"owner": {"login": "someone"}}}
         github = FakeGitHub(make_issue("Words"))
-        issue_triage.handle_event("pull_request_target", event, github)
-        self.assertEqual(github.calls, [("add", 7, ["documentation"])])
+        github.open_pull_requests = lambda owner, branch: (
+            list(numbers) if (owner, branch) == ("someone", "a-branch") else [])
+        github.labels_were_settled = lambda number: settled
+        issue_triage.handle_event("workflow_run", {"action": "requested", "workflow_run": {**run, **changes}}, github)
+        return github.calls
+
+    def test_ci_started(self):
+        self.assertEqual(self.run_ci_event(), [("add", 7, ["documentation"])])
+
+    def test_ci_started_for_something_else(self):
+        self.assertEqual(self.run_ci_event(event="push"), [])
+        self.assertEqual(self.run_ci_event(numbers=()), [])
+        self.assertEqual(self.run_ci_event(head_repository=None), [])  # the fork is gone
+
+    def test_a_later_push_brings_no_label_back(self):
+        self.assertEqual(self.run_ci_event(settled=True), [])
+
+    def test_settled_labels(self):
+        def settled(*events):
+            github = issue_triage.GitHub("owner/repository", "token")
+            github.request = lambda method, path: list(events)
+            return github.labels_were_settled(7)
+
+        def event(name, login):
+            return {"event": name, "actor": login and {"login": login}}
+
+        self.assertFalse(settled())
+        self.assertFalse(settled(event("labeled", "maintainer"), event("closed", None)))
+        self.assertTrue(settled(event("labeled", "github-actions[bot]")))
+        self.assertTrue(settled(event("labeled", "maintainer"), event("unlabeled", "maintainer")))
+
+    def test_the_branch_name_stays_one_value(self):
+        github = issue_triage.GitHub("owner/repository", "token")
+        asked = []
+        github.request = lambda method, path: asked.append(path) or [{"number": 7}]
+        self.assertEqual(github.open_pull_requests("someone", "a/b&state=all#c"), [7])
+        self.assertTrue(asked[0].endswith("&head=someone%3Aa%2Fb%26state%3Dall%23c"), asked)
+
+    def test_the_workflow_waits_for_ci_by_its_name(self):
+        folder = ROOT / ".github/workflows"
+        name = re.search(r"(?m)^name: (.+)$", (folder / "ci.yml").read_text(encoding="utf-8")).group(1)
+        triage = (folder / "triage.yml").read_text(encoding="utf-8")
+        self.assertIn(f"workflows: [{name}]", triage)
+        self.assertIn("github.event.workflow_run.event == 'pull_request' ||", triage)
+        # GitHub blocks this one in public repositories by default.
+        self.assertNotRegex(triage, r"(?m)^  pull_request_target:")
+
+    def test_the_workflow_only_takes_code_from_main(self):
+        triage = (ROOT / ".github/workflows/triage.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"(?m)^\s+ref: (.+)$", triage), ["${{ github.event.repository.default_branch }}"])
+        self.assertEqual(triage.count("actions/checkout@"), 1)
+        for theirs in ("head_sha", "head_branch", "head.sha", "head.ref", "head_ref", "download-artifact"):
+            self.assertNotIn(theirs, triage)
 
     def test_every_page_of_files_is_read(self):
         github = issue_triage.GitHub("owner/repository", "token")
