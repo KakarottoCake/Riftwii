@@ -560,7 +560,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
         // not tell that it was deleted, so its tile would stay.
         if (channel.deleted) {
             ++deleted;
-            logf("Wii channels: %s was deleted from the Wii (none of its files are there), so Home leaves it out\n",
+            logf("Wii channels: %s was deleted from the Wii (none of its files are there), so Home shows it only if there is a copy on a drive\n",
                  channel.code.c_str());
             out.push_back(std::move(channel));
             continue;
@@ -633,7 +633,7 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool
     if (non_games) status += ", " + std::to_string(non_games) + " non-game channel(s)";
     if (on_card) status += ", " + std::to_string(on_card) + " of them moved to the SD card by the Wii Menu";
     if (missing) status += ", " + std::to_string(missing) + " of them with their game data removed (they cannot start)";
-    if (deleted) status += "; " + std::to_string(deleted) + " deleted channel(s) left out";
+    if (deleted) status += "; " + std::to_string(deleted) + " deleted from the Wii";
     if (unlisted) status += "; " + std::to_string(unlisted) + " unlisted channel(s) left out";
     if (unreadable) status += "; " + std::to_string(unreadable) + " unreadable title(s) left out";
     if (access.refused) status += "; the Wii refused to show their files, so they have no names";

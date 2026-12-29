@@ -6644,9 +6644,6 @@ static bool g_askAfterScan = false;
 // while the scan's parts were still out: they are renamed when Home takes
 // them.
 static bool g_renameAfterScan = false;
-// A deleted channel's tile went as the drives' last part came in, too early
-// to save the list: saved with that part.
-static bool g_rememberAfterScan = false;
 
 // Settings > Drives > Look for games at start off: Home shows the saved
 // list's games and the USB drive has not been opened, or could not be when
@@ -7050,10 +7047,9 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		g_placeUnread = g_cardPlaceUnread || part.place_unread;
 		g_wholeLibrary = g_rememberedUsb != riftwii::RememberedUsb::Unread && !g_placeUnread;
 		RememberLibrary(state);
-	} else if (renamed || g_rememberAfterScan) {
+	} else if (renamed) {
 		RememberLibrary(state);
 	}
-	g_rememberAfterScan = false;
 	const bool usb = part.ok;
 	const std::string& error = part.error;
 	// The scan's reads are over: the GameCube adapter may start now, so its
@@ -10881,8 +10877,11 @@ static int MenuSource(FrontendState& state)
 				if (deletedChannel) {
 					const std::string focused = focusedTile();  // while the tiles still match the list
 					state.channels.erase(state.channels.begin() + static_cast<std::ptrdiff_t>(entry.index));
-					if (g_scanning) g_rememberAfterScan = true;
-					else RememberLibrary(state);
+					RememberLibrary(state);
+					// The emulated NAND or a WAD may have a copy, which only a full
+					// look finds: the next start makes one. (With the look at start
+					// on, every start does.)
+					if (riftwii::wii::Settings().start_scan == "off") riftwii::wii::MarkLookDue();
 					refreshKeepingTile(focused, true);
 				}
 			}
