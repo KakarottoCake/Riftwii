@@ -550,7 +550,7 @@ For issues:
   the rules aren't sure, the issue gets none and waits for a person. A kind
   someone already picked stays.
 - **Area:** `gamecube`, `controllers`, `mods`, `netplay`, `wii u`, from the title or the
-  controller override form's answers.
+  answers in the bug and controller override forms (`.github/ISSUE_TEMPLATE/`).
 - **`needs report`:** a bug without a problem report link, one of RiftWii's log
   files or a crash record. The workflow also posts one comment that says how to send a report.
   It doesn't ask maintainers, the controller override form, or reports about

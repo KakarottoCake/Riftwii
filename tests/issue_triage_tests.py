@@ -43,6 +43,44 @@ _No response_
 """
 
 
+# As GitHub writes the answers to .github/ISSUE_TEMPLATE/bug-report.yml.
+BUG_FORM = """### What happens
+
+The game freezes on the logo.
+
+### Game
+
+Super Mario Sunshine
+
+### Kind of game
+
+GameCube game
+
+### Where the game is
+
+USB drive
+
+### Played on
+
+Wii
+
+### RiftWii version
+
+2612-1570
+
+### Problem report link
+
+_No response_
+
+### Mods and cheats that were on
+
+_No response_
+
+### Controller
+
+_No response_"""
+
+
 def make_issue(title, body="", association="NONE", labels=(), number=7):
     return {
         "number": number,
@@ -132,6 +170,40 @@ class TriageTests(unittest.TestCase):
                    ["enhancement", "gamecube"], False)
         self.check(make_issue("Add Russian language to the launcher"), ["enhancement"], False)
         self.check(make_issue("[Question] is there a recommended rvz compression level?"), ["question"], False)
+
+    def test_bug_form(self):
+        # The form itself adds "bug".
+        self.check(make_issue("Sunshine freezes", BUG_FORM, labels=["bug"]), ["gamecube", "needs report"], True)
+        self.check(make_issue("Sunshine freezes", BUG_FORM.replace("_No response_", "https://dpaste.com/2QPUR42TY", 1),
+                              labels=["bug"]), ["gamecube"], False)
+        other = BUG_FORM.replace("GameCube game", "Wii game").replace("Played on\n\nWii", "Played on\n\nWii U (Wii mode)")
+        self.check(make_issue("It freezes", other, labels=["bug"]), ["wii u", "needs report"], True)
+        pasted = ("It froze.\n\n### Kind of game\n\n### Kind of game\n\nGameCube game\n\n### Played on\n\nWii U (Wii mode)\n\n"
+                  "### Controllers act as\n\nClassic Controller\n\n### How it went\n\nWorks")
+        other = BUG_FORM.replace("GameCube game", "Wii game").replace("The game freezes on the logo.", pasted)
+        self.check(make_issue("It freezes", other, labels=["bug"]), ["needs report"], True)
+
+    def test_a_bug_form_pasted_into_the_controller_form(self):
+        body = ("### Game\n\nWii Sports\n\n### RiftWii version\n\n2612-1\n\n"
+                "### Controllers act as\n\nClassic Controller\n\n### Played on\n\nWii U (Wii mode)\n\n"
+                "### How it went\n\nWorks\n\n### What you did and what happened\n\n" + BUG_FORM)
+        self.check(make_issue("Controller override: Wii Sports", body), ["controllers", "wii u"], False)
+
+    def test_the_forms_have_what_the_rules_read(self):
+        folder = ROOT / ".github/ISSUE_TEMPLATE"
+        bug = (folder / "bug-report.yml").read_text(encoding="utf-8")
+        controllers = (folder / "controller-override-game.yml").read_text(encoding="utf-8")
+        for text, words in ((bug, ("label: Kind of game", "- GameCube game", "label: Played on", "- Wii U (Wii mode)",
+                                   "label: RiftWii version", 'labels: ["bug"]')),
+                            (controllers, ("label: Controllers act as", "label: How it went", "- Works", "label: Played on",
+                                           "- Wii U (Wii mode)"))):
+            for line in words:
+                self.assertIn(line + "\n", text)
+        self.assertEqual(re.search(r"(?m)^      label: (.+)$", bug).group(1), "What happens")
+        # GitHub leaves out a label that doesn't exist.
+        for form in folder.glob("*.yml"):
+            for name in re.findall(r'(?m)^labels: \["(.+)"\]$', form.read_text(encoding="utf-8")):
+                self.assertIn(name, issue_triage.TYPE_LABELS)
 
     def test_a_failing_feature_is_a_bug(self):
         self.check(make_issue("Support for GameCube controllers does not work"),
@@ -392,8 +464,16 @@ class EventTests(unittest.TestCase):
         event = {"action": "opened", "issue": make_issue("Blue screen", "Secret words")}
         calls = self.run_event("issues", event)
         self.assertEqual(calls, [("add", 7, ["bug", "needs report"]),
-                                 ("comment", 7, issue_triage.REPORT_REQUEST)])
+                                 ("comment", 7, issue_triage.report_request(""))])
         self.assertEqual(self.run_event("issues", {"action": "opened", "issue": make_issue("Hello")}), [])
+
+    def test_the_bug_form_is_not_asked_for_its_answers_again(self):
+        issue = make_issue("Sunshine freezes", BUG_FORM, labels=["bug"])
+        calls = self.run_event("issues", {"action": "opened", "issue": issue})
+        self.assertEqual(calls[0], ("add", 7, ["gamecube", "needs report"]))
+        self.assertIn("Send a problem report", calls[1][2])
+        self.assertNotIn("- the RiftWii version", calls[1][2])
+        self.assertIn("- the RiftWii version", issue_triage.report_request("It froze"))
 
     def test_a_failed_run_is_finished_by_running_it_again(self):
         labelled = make_issue("Blue screen", labels=["bug", "needs report"])
@@ -401,7 +481,7 @@ class EventTests(unittest.TestCase):
         github = FakeGitHub(labelled)
         event = {"action": "opened", "issue": make_issue("Blue screen")}
         issue_triage.handle_event("issues", event, github)
-        self.assertEqual(github.calls, [("comment", 7, issue_triage.REPORT_REQUEST)])
+        self.assertEqual(github.calls, [("comment", 7, issue_triage.report_request(""))])
         # The comment arrived too, only GitHub's answer was lost.
         github = FakeGitHub(dict(labelled, comments=1))
         issue_triage.handle_event("issues", event, github)
