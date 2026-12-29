@@ -134,20 +134,37 @@ original Wii's system files and Super Mario Galaxy (RMGP01) as the disc:
 
 The three game runs lasted three minutes each and read about the same from the
 disc (1615, 1647 and 1662 drive commands). All four runs were repeated for a
-minute or less on the build with the review's fixes. The host tests run the ARM words on
-their own.
+minute or less on the build with the review's fixes. On that build the same
+three game runs were also done with Mario Kart Wii (RMCP01) and `iosmemory 36`:
+all 161028 bytes matched and IOS36 started from the copy, and a changed copy was
+refused. The launches on the copy, on the installed IOS36 and after the refusal
+read the same from the disc (642, 643 and 642 drive commands). The game's screen
+was not checked in those three. The host tests run the ARM words on their own.
+
+On one original Wii (29 December 2026, one run of each, with the games' own
+discs and no USB drive), on that same build:
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58` | All 168920 bytes matched, and IOS58 started from the copy |
+| `iosmemory 36`, `disc`, `launch` (Mario Kart Wii) | All 161028 bytes matched, IOS36 started from the copy, the launch kept it (`IOS36 already running` on screen) and the game started, then said it could not read the disc. The Disc Channel gives the same error with that disc, so this run does not count for the game. |
+| `iosmemory 36`, `disc`, `launch` (Wii Fit) | IOS36 started from the copy. Wii Fit needs IOS33, so the launch loaded the installed IOS33 over it, and the game started. |
+| `iosmemory 33`, `disc`, `launch` (Wii Fit) | All 161028 bytes matched, IOS33 started from the copy, the launch kept it (`IOS33 already running`), and the game reached its wrist strap screen |
+| `iosmemory 33 mismatch`, `disc`, `launch` (Wii Fit) | The copy was refused at the changed word (byte 161024), the installed IOS33 stayed, and the game went past its wrist strap screen |
+
+So the stub's cache handling was enough in these runs, and the result words
+came through the time where a Wii's MEM2 reads as zeroes.
 
 ## What was not tested yet
 
-Nothing here has been run on an original Wii or a Wii U. Dolphin cannot answer
-these:
-
-- **The ARM's caches.** Dolphin's memory is always up to date for both
-  processors and its ARM cache instructions do nothing, so the runs do not show
-  that the stub's cache handling is right or enough.
-- **The MEM2 window during a reload**, where a Wii reads zeroes for a while:
-  whether the result words come through it.
-- **A Wii U's kernels**, and any system files other than that one Wii's.
+- **Playing for longer on a copy on a real Wii.** In the run on
+  the copy, nothing past Wii Fit's wrist strap screen was recorded.
+- **How often it works.** Each real run was done once, on one Wii. A mistake
+  in the cache handling could show only now and then, and Dolphin cannot show
+  it: its memory is always up to date for both processors and its ARM cache
+  instructions do nothing.
+- **A Wii U**, and any system files other than the ones used in the
+  runs above.
 
 The stub does not assume that the kernel passes the loaded image in r6 or has
 flushed its caches: it checks r6 and every word, flushes the ARM data cache
@@ -186,14 +203,15 @@ Other consoles may hold other versions.
 ## What is missing
 
 1. Starting a changed copy of the console's own IOS to serve a game from SD
-   or USB. An unchanged copy starts a game in Dolphin; the same on a real
-   console is still to be done.
+   or USB. An unchanged copy starts a game in Dolphin and on one original
+   Wii.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.
 4. Keeping all that when the game loads its own IOS.
-5. Tests on an original Wii and on a Wii U. Dolphin's ordinary IOS imitates
-   IOS instead of running it, so it can't test this; the real-IOS Dolphin
-   build and Gecko run the real one.
+5. Longer tests on original Wiis, and any on a Wii U.
+
+Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
+this. The real-IOS Dolphin build and Gecko run the real one.
 
 d2x stays the way games start, also for every IOS that isn't known.
