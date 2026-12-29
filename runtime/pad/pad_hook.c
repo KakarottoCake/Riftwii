@@ -2554,9 +2554,9 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
      * answered a command. Told of the stand-in then, the 2006 KPAD took the
      * Classic Controller for the stand-in's Nunchuk or bare Wii Remote and
      * set up its format and pointer again, commands that kept WPAD busy: on
-     * a console it went back and forth without end, and the Classic
-     * Controller dropped out (Wii Play, Twilight Princess, as the pointer
-     * came on). */
+     * a console it went back and forth, and the Classic Controller dropped
+     * out (Twilight Princess as the pointer came on, and likely Wii Play's
+     * games; KakarottoCake/Riftwii#846). */
     if (!c->home_on) {
         if (chan >= 0 && result != 0 && !told_kpad && pad_owner(c, (uint32_t)chan, 0) == RTSLOT_STANDIN) {
             if (pad_in_ram(type)) *type = PAD_DEV_STANDIN;
