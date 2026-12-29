@@ -2631,6 +2631,13 @@ void prepare_restart_request(const BootOptions& options) {
         logf("Reset: debug_off: the game's own Reset is left to the game\n");
         return;
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (sd_held_by_ios_piece()) {
+        log_reset_lost(loses, "RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
+                              "can't be written. Not tested: the game may not come back, above all from an RVZ");
+        return;
+    }
+#endif
     if (ChannelTitle() == 0 && !restart_test_keep()) {
         log_reset_lost(loses, "the RiftWii channel is not installed, and it is what starts RiftWii again");
         return;
@@ -3639,7 +3646,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
 #ifdef RIFTWII_TEST_BUILD
     if (IosPieceHasGame() && names_sd_slot_anywhere(dol, options.memory_patches)) {
-        error = "the game or its mods drive the SD card themselves, and RiftWii's piece in IOS has it";
+        error = "the game or its mods name the SD card slot (/dev/sdio/slot0), so they may use the card themselves, "
+                "and RiftWii's piece in IOS has it";
         return false;
     }
 #endif
