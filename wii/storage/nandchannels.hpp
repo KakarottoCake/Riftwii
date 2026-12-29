@@ -32,9 +32,9 @@ struct NandChannel {
     // there: a channel whose contents were deleted to make room keeps its
     // TMD, and cannot start.
     bool playable = false;
-    // Deleted on the Wii Menu (channel_contents_deleted): Home and its saved
-    // list leave it out. It stays in the listing, as a copy in the emulated
-    // NAND or a WAD takes its place there.
+    // Deleted on the Wii Menu (channel_contents_deleted). Home's scan drops it
+    // once a copy in the emulated NAND or a WAD could take its place, so on
+    // Home only one just opened from the saved list can be (SelectChannel).
     bool deleted = false;
     // The emulated NAND folder on the SD card it is installed in
     // ("sd:/nands/01"), as USB Loader GX keeps channels; empty for the

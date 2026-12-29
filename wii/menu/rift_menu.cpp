@@ -1524,7 +1524,6 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 		}
 	if (source == "all" || source == "wii")
 		for (std::size_t i = 0; i < state.channels.size(); ++i) {
-			if (state.channels[i].deleted) continue;
 			if (state.channels[i].non_game && !riftwii::wii::Settings().nand_non_games) continue;
 			add(ChannelName(state.channels[i]), HomeEntry::Kind::Channel, i, state.channels[i].game_id, nullptr);
 		}
@@ -6843,7 +6842,6 @@ static std::uint64_t LibraryPrint(const FrontendState& state)
 		add("/");
 	}
 	for (const riftwii::wii::NandChannel& channel : state.channels) {
-		if (channel.deleted) continue;  // it has no tile
 		add(channel.game_id);
 		add(ChannelName(channel));
 		add(channel.wad_path);
@@ -9064,10 +9062,8 @@ static int MenuSource(FrontendState& state)
 		// Also restore the note when Home is rebuilt after leaving Settings.
 		// The first scan has not found its games yet, so it gets no note,
 		// and a view with tiles (the Homebrew view's apps) is never covered.
-		const bool noChannels = std::all_of(state.channels.begin(), state.channels.end(),
-			[](const riftwii::wii::NandChannel& channel) { return channel.deleted; });
 		emptyNote.SetVisible(!recover && g_scanned && !g_scanning && noGames && state.sd_catalog.games.empty() &&
-			state.usb_catalog.games.empty() && noChannels);
+			state.usb_catalog.games.empty() && state.channels.empty());
 	};
 	// Covers still to fetch, one per turn of the loop while the GUI
 	// thread keeps drawing: the page on screen first. The full covers (the
@@ -10879,8 +10875,10 @@ static int MenuSource(FrontendState& state)
 				const bool deletedChannel = entry.kind == HomeEntry::Kind::Channel &&
 					entry.index < state.channels.size() && state.channels[entry.index].deleted;
 				if (deletedChannel) {
+					const std::string focused = focusedTile();  // while the tiles still match the list
+					state.channels.erase(state.channels.begin() + static_cast<std::ptrdiff_t>(entry.index));
 					RememberLibrary(state);
-					refreshKeepingTile(focusedTile(), true);
+					refreshKeepingTile(focused, true);
 				}
 			}
 		}
