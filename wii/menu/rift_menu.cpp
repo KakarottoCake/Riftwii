@@ -15225,7 +15225,7 @@ static bool ReadyGcStart(FrontendState& state)
 		}
 	}
 	if (!ShowGcControlsOnce(state)) return false;
-	// A Wii U shows it in the game's shape, not the menu's (SwitchToLaunchShape).
+	// A Wii U shows it in the game's shape, not the menu's: the TV has switched by then.
 	MakeGcCrashCard(*game, riftwii::wii::TvShapeCanChange()
 		? riftwii::wii::TvShapeIsWide(riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
 		: riftwii::wii::MenuWidescreen());
@@ -25235,35 +25235,6 @@ public:
 	}
 };
 
-// A Wii U shows a 4:3 game with bars at the sides, and only before the
-// launch's first IOS reload can the picture be switched. The launch screen
-// stays up for longer than that, so it is drawn in the game's shape from the
-// start, and the picture switched while the TV is black: switched later, the
-// screen was squeezed. The launch's own steps then find the shape set. Before
-// anything of the launch screen is measured (CacheLaunchPopupText).
-static void SwitchToLaunchShape(const FrontendState& state, int action)
-{
-	using namespace riftwii::wii;
-	if (!TvShapeCanChange()) return;
-	const riftwii::wii::ImageGame* gamecube = nullptr;
-	// The channel installer and homebrew apps find the console's own.
-	riftwii::TvShape shape = riftwii::TvShape::Console;
-	if (action == MENU_PLAY_CHANNEL) shape = TvShapeOfWiiGame(ChannelToStartTakesAspect());
-	else if (action == MENU_LAUNCH || action == MENU_BOOT) {
-		gamecube = SelectedGcGame(state);
-		shape = gamecube ? riftwii::gc_tv_shape(state.model.game, state.game_id, GcConsoleNow())
-			: TvShapeOfLaunch(action == MENU_LAUNCH ? state.model.selections() : std::vector<riftwii::PackageChoices>(),
-				state.game_id);
-	}
-	if (TvShapeIsWide(shape) == TvShowsWide()) return;
-	HaltGui();
-	Menu_BlackScreen();
-	if (gamecube) SetTvShapeForGcGame(shape);
-	else SetTvShape(shape);
-	SetMenuDisplayShape(TvShowsWide());
-	transition::Begin(transition::Kind::FromBlack);
-}
-
 // `logOnly`: the log is what comes next on the card whatever the setting
 // (back from a launch question, wii/main.cpp).
 void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly)
@@ -26335,7 +26306,6 @@ menu_loop:
 		if (resume) HaltGui();
 	}
 	if (currentMenu != MENU_EXIT) {
-		SwitchToLaunchShape(state, currentMenu);
 		if (currentMenu == MENU_LAUNCH) {
 			HaltGui();
 			CacheLaunchPopupText(state);

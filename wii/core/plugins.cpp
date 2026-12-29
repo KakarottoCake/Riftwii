@@ -40,6 +40,7 @@
 #include "sdfile.hpp"
 #include "sdio.hpp"
 #include "textfile.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "zstd.h"
 #include "zstd_errors.h"
@@ -490,6 +491,13 @@ void HostShutDownForGame(uint32_t tv_mode) {
         VIDEO_WaitVSync();
         VIDEO_WaitVSync();
     }
+    if (TvShapeSwitchWaits()) {
+        // The launch screen is still up, and would show for a moment in the
+        // game's shape.
+        VIDEO_ClearFrameBuffer(&TVNtsc480IntDf, VIDEO_GetCurrentFramebuffer(), COLOR_BLACK);
+        VIDEO_WaitVSync();
+    }
+    TvShapeGameStarts();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
 }
 

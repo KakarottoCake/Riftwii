@@ -974,10 +974,6 @@ void GuiBackdrop::DrawBackdrop() {
         if (wide && backgroundChannelsWide.data) pick = &backgroundChannelsWide;
         else if (backgroundChannels.data) pick = &backgroundChannels;
     }
-    // The launch screen of a 4:3 game on a widescreen menu (SwitchToLaunchShape
-    // in rift_menu.cpp): only the wide walls are loaded, and the launch wants
-    // the memory. The middle of one is the 4:3 one's place.
-    if (!wide && !pick->data) pick = backgroundPlainWide.data ? &backgroundPlainWide : &backgroundWide;
     const Tex& picture = *pick;
     if (picture.data) {
         DrawExtended(picture, 320.0f - picture.w / 2.0f, 0, vx, vy, vx + vw, vy + vh, picture.w, picture.h);

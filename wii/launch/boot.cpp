@@ -4612,6 +4612,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // An RVZ on a network share: the loader's reads are done, and the
     // runtime reads over a connection of its own.
     close_share_reads();
+    TvShapeLogNext();
     release_card_and_log();
     // The resident starts with the game; from here it needs the selected
     // raw-card fd for SD-backed reads and savegame writes.
@@ -4640,7 +4641,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
-    TvShapeEndAccess();  // nothing can fail from here on
+    TvShapeGameStarts();  // nothing can fail from here on
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
@@ -6629,6 +6630,8 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
                 std::string system_error;
                 LaunchMusicEnd("the Wii starts the channel from the copied NAND");
                 StopDiscLight();
+                TvShapeSwitchNow();
+                TvShapePutIosBack();
                 launch_emulated_channel_with_system(files.title_id, system_error);
                 discLight.Restart();  // a returned system launch failed; try the next IOS
                 logf("Wii channels: on IOS%d, %s.\n", IOS_GetVersion(), system_error.c_str());
@@ -6930,6 +6933,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
 
     ProgressStage("Starting the game", 100);
     logf("Wii channels: handing over to %s\n", files.game_id.c_str());
+    TvShapeLogNext();
     release_card_and_log();
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
     // The adapter's spans and the ledger of RiftWii's writes into the game,
@@ -6941,7 +6945,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
-    TvShapeEndAccess();  // nothing can fail from here on
+    TvShapeGameStarts();  // nothing can fail from here on
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     // libogc clears this field during shutdown, as in the disc path.

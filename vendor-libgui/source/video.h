@@ -20,7 +20,6 @@ void InitVideo ();
 void StopGX();
 void StopGXKeepPicture();
 void * Menu_CurrentXfb();
-void Menu_BlackScreen();
 int Menu_XfbWidth();
 int Menu_XfbHeight();
 void Menu_SetPictureCopy(bool picture);  // RiftWii: GX_CopyTex without the display filter

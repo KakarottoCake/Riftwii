@@ -144,7 +144,7 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     // As the TV shows it, not as the game draws it: a Wii U set to 16:9
     // stretches a 4:3 game's picture across the screen, unless the launch
     // set it to 4:3 (tvshape.hpp).
-    const bool wide = TvShowsWide();
+    const bool wide = TvWillShowWide();
     ctx->flags = wide ? RT_SHOT_FLAG_WIDE : 0u;
     ctx->ticks_per_second = kBusClock / 4u;
     ctx->number = 1;

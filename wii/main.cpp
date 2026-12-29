@@ -151,10 +151,12 @@ void HandToSystem(u64 title) {
     riftwii::wii::SavePlayerOrderAfterShutdown();
     UnmountDrives();
     riftwii::wii::StopDiscLight();
+    riftwii::wii::TvShapeSwitchNow();
     riftwii::wii::TvShapePutIosBack();  // RiftWii's own loader may have tried first
     if (WII_Initialize() >= 0) WII_LaunchTitle(title);
     // It did not start: the Wii Menu gets the console's own shape.
     riftwii::wii::SetTvShape(riftwii::TvShape::Console);
+    riftwii::wii::TvShapeSwitchNow();
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 }
 
@@ -191,7 +193,10 @@ void StartChannel(u64 title) {
     // This also covers channels handed straight to the system, including
     // WFS titles, which never enter RiftWii's channel loader.
     riftwii::wii::NetStopForLaunch();
-    riftwii::wii::SetTvShapeForWiiGame(riftwii::wii::ChannelToStartTakesAspect());
+    // A Virtual Console game draws for 4:3 without being told.
+    const bool virtual_console = riftwii::classify_channel(title).kind == riftwii::ChannelKind::VirtualConsole;
+    riftwii::wii::SetTvShapeForWiiGame(
+        !(riftwii::wii::ChannelToStartWfs() || riftwii::wii::ChannelToStartDirect()) || virtual_console);
     riftwii::wii::logf("Wii channels: starting %08x-%08x\n", static_cast<unsigned>(title >> 32),
                        static_cast<unsigned>(title));
     if (riftwii::wii::ChannelToStartWfs()) {
@@ -263,7 +268,7 @@ void StartChannel(u64 title) {
                        "Wii Remote log, cheats, Return to RiftWii)\n",
                        error.c_str());
     // Nor is it told the Aspect ratio picked for it.
-    riftwii::wii::SetTvShapeForWiiGame(riftwii::classify_channel(title).kind == riftwii::ChannelKind::VirtualConsole);
+    riftwii::wii::SetTvShapeForWiiGame(virtual_console);
     HandToSystem(title);
 }
 
@@ -271,6 +276,7 @@ void StartChannel(u64 title) {
 void LeaveTo(int where) {
     // The next program finds the console's own shape, not the menu's.
     riftwii::wii::SetTvShape(riftwii::TvShape::Console);
+    riftwii::wii::TvShapeSwitchNow();
     if (where == 1) {
         // Started by the Homebrew Channel, std::exit goes back through its
         // stub; the drives finish their writes first all the same.

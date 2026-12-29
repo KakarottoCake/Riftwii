@@ -304,6 +304,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     const bool picture = TvShapeWantsAccess();
     keepaccess_change es_change{};
     const bool es_asked = picture && keep_hardware_access("Wii U picture", &es_change);
+    if (!es_asked) TvShapeSwitchNow();  // the last chance for a game's shape
 
     // Every MEM2 line the data cache holds changed goes to memory first. A
     // changed line the cache writes back on its own inside the window
@@ -449,11 +450,11 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     __IOS_InitializeSubsystems();
     UsbInputIosReloaded();  // whatever IOS came up, the old one's reads are gone
     restore_priority();
+    TvShapeIosReloaded();
     if (now != version) {
         error = "asked for IOS" + std::to_string(version) + " but IOS" + std::to_string(now) + " came up";
         return ReloadResult::Failed;
     }
-    if (es_asked && read32(0x0D800064) == 0xFFFFFFFF) TvShapeKeepAccessForLaunch();
     error.clear();
     g_reloaded_at = gettime();
     return ReloadResult::Ok;

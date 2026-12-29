@@ -41,9 +41,12 @@ TvShape g_shape = TvShape::Console;
 bool g_gamecube = false;
 // The shape for what starts next has been set: before that, the menu runs.
 bool g_starting = false;
+// That shape, while the TV still has another one (TvShapeSwitchNow).
+bool g_waiting = false;
+TvShape g_next = TvShape::Console;
 // A reload kept the hardware access for the picture (TvShapeAccessKept).
 bool g_kept_access = false;
-// What TvShapeKeepAccessForLaunch changed in the running IOS's ES.
+// What KeepAccessForLaunch changed in the running IOS's ES.
 keepaccess_change g_es_change{};
 
 bool ConsoleWide() { return CONF_GetAspectRatio() == CONF_ASPECT_16_9; }
@@ -97,6 +100,17 @@ void RegisterRestoreAtExit() {
     (void)registered;
 }
 
+// As a Wii game's launch begins, and under each IOS it reloads into: ES would
+// end the hardware access as it identifies the game's disc (RiftWii reads it
+// under the menu's IOS already), too early for the switch. ES is told not to;
+// where it can't be, the switch is made now.
+void KeepAccessForLaunch() {
+    if (!g_waiting && MenuWidescreen() == ConsoleWide()) return;  // nothing to switch, now or later
+    if (g_es_change.count != 0) return;                           // this IOS has it already
+    if (keep_hardware_access("Wii U picture", &g_es_change)) g_kept_access = true;
+    else TvShapeSwitchNow();
+}
+
 }  // namespace
 
 // Not in Dolphin, unless a test asks for it.
@@ -105,7 +119,9 @@ bool TvShapeSwitchable() { return mem::TestWiiUPicture() || (is_wii_u() && !runn
 void TvShapeForMenu() {
     if (!TvShapeSwitchable()) return;
     g_starting = false;
+    g_waiting = false;
     g_gamecube = false;  // a GameCube launch that came back
+    TvShapePutIosBack();
     RegisterRestoreAtExit();
     const bool wide = MenuWidescreen();
     if (g_sent == (wide ? 1 : 0)) return;  // called again for another menu setting
@@ -120,48 +136,54 @@ void SetTvShape(TvShape shape) {
     if (!TvShapeSwitchable()) return;
     g_starting = true;
     RegisterRestoreAtExit();
-    // The menu's launch screen sent it already, or the game's shape is the
-    // menu's: not again, as a later step may have no hardware access.
-    const bool sent = g_sent == (TvShapeIsWide(shape) ? 1 : 0) ||
-                      (shape == TvShape::Console ? SendConsoleSetting() : Send(shape == TvShape::Wide, "for this game"));
-    if (sent) g_shape = shape;
+    g_next = shape;
+    g_waiting = g_sent != (TvShapeIsWide(shape) ? 1 : 0);
+    // Without the menu (docs/HEADLESS.md) what the TV shows isn't known, and
+    // there's no menu picture to keep in shape.
+    if (g_sent < 0) TvShapeSwitchNow();
 }
+
+void TvShapeSwitchNow() {
+    if (!g_waiting) return;
+    g_waiting = false;
+    if (g_next == TvShape::Console ? SendConsoleSetting() : Send(g_next == TvShape::Wide, "for this game"))
+        g_shape = g_next;
+}
+
+bool TvShapeSwitchWaits() { return g_waiting; }
 
 void SetTvShapeForGcGame(TvShape shape) {
     g_gamecube = true;
     SetTvShape(shape);
 }
 
-TvShape TvShapeOfWiiGame(bool told) {
+void SetTvShapeForWiiGame(bool told) {
     const LaunchExtras& extras = CurrentLaunchExtras();
+    g_gamecube = false;
     // A game that won't be told the choice draws for the console's setting,
     // and 4:3 would only squash it: a code build started without RiftWii's
     // extras, or a game that checks its own code (boot.cpp's
     // apply_game_preferences leaves both alone).
     told = told && !(extras.code_build_plain && !extras.code_builds.empty()) &&
            gx_patch_allowed(extras.game_id, GamePatchKind::Aspect);
-    return told ? wii_tv_shape(extras.aspect) : TvShape::Console;
-}
-
-void SetTvShapeForWiiGame(bool told) {
-    g_gamecube = false;
-    SetTvShape(TvShapeOfWiiGame(told));
+    SetTvShape(told ? wii_tv_shape(extras.aspect) : TvShape::Console);
+    if (TvShapeSwitchable()) KeepAccessForLaunch();
 }
 
 bool TvShapeWantsAccess() {
     if (g_gamecube || !TvShapeSwitchable()) return false;
-    // Nothing to put back: the game and the menu both have the console's own.
-    // Until something starts its shape isn't known, and a menu reloading into
-    // a cIOS (menuios.cpp) sends it from there.
-    if (g_starting && TvShowsWide() == ConsoleWide() && MenuWidescreen() == ConsoleWide()) return false;
+    // Nothing to switch, now or back in the menu. Until something starts its
+    // shape isn't known, and a menu reloading into a cIOS (menuios.cpp) sends
+    // it from there. An ES already changed keeps the access either way.
+    if (g_starting && !g_waiting && g_es_change.count == 0 && MenuWidescreen() == ConsoleWide()) return false;
     return read32(kHardwareAccess) == 0xFFFFFFFF;
 }
 
 void TvShapeAccessKept() { g_kept_access = true; }
 
-void TvShapeKeepAccessForLaunch() {
+void TvShapeIosReloaded() {
     g_es_change = keepaccess_change{};  // the last IOS's, gone with it
-    if (g_starting) keep_hardware_access("Wii U picture", &g_es_change);
+    if (g_starting && !g_gamecube && g_kept_access && read32(kHardwareAccess) == 0xFFFFFFFF) KeepAccessForLaunch();
 }
 
 void TvShapePutIosBack() {
@@ -173,8 +195,9 @@ void TvShapePutIosBack() {
          undone ? "is as it was" : "could not be put back as it was");
 }
 
-void TvShapeEndAccess() {
-    if (!g_kept_access) return;
+void TvShapeGameStarts() {
+    TvShapeSwitchNow();
+    if (g_gamecube || !g_kept_access) return;
     g_kept_access = false;
     if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
     TvShapePutIosBack();
@@ -183,9 +206,17 @@ void TvShapeEndAccess() {
          static_cast<unsigned>(read32(kHardwareAccess)));
 }
 
+void TvShapeLogNext() {
+    if (!g_waiting) return;
+    logf("Wii U picture: %s as the game starts%s\n", TvShapeIsWide(g_next) ? "16:9" : "4:3",
+         read32(kHardwareAccess) == 0xFFFFFFFF ? "" : ", but the hardware access is gone: it stays as it is");
+}
+
 bool TvShapeIsWide(TvShape shape) { return shape == TvShape::Console ? ConsoleWide() : shape == TvShape::Wide; }
 
 bool TvShowsWide() { return TvShapeIsWide(g_shape); }
+
+bool TvWillShowWide() { return TvShapeIsWide(g_waiting ? g_next : g_shape); }
 
 bool TvShapeCanChange() { return TvShapeSwitchable() && read32(kHardwareAccess) == 0xFFFFFFFF; }
 

@@ -29,10 +29,6 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
 // for the game): such a launch, the channel's or the native one, goes through
 // RunLaunch, not the packs compiled in the menu.
 bool CtgprPackGoesThroughRunLaunch(const std::vector<PackageChoices>& packages, const std::string& game_id);
-// The shape a Wii U shows this Wii game's launch in, before it runs: what
-// RunBoot, BootCompiled and RunLaunch set (wii/core/tvshape.hpp). For the
-// menu's launch screen; reads the packs only when the answer needs them.
-TvShape TvShapeOfLaunch(const std::vector<PackageChoices>& packages, const std::string& game_id);
 #ifdef RIFTWII_TEST_BUILD
 // Test builds only (autorun's "ctgpnative"; a release build uses a file
 // ctgpnative.txt next to its boot.dol): the CTGP-R pack uses the native

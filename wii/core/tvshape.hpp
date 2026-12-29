@@ -18,10 +18,17 @@ bool TvShapeSwitchable();
 // TV setting (Wii Settings > Screen). It also undoes the last game's shape.
 void TvShapeForMenu();
 
-// For the game started next. Call it before the launch's first IOS reload,
-// which can end the hardware access this needs. TvShape::Console gives the
-// console's own setting.
+// The shape for what starts next; TvShape::Console is the console's own
+// setting. Call it before the launch's first IOS reload. The TV keeps the
+// menu's shape until TvShapeSwitchNow, so the launch screen never changes
+// shape, and a launch that fails or is called off has nothing to undo.
 void SetTvShape(TvShape shape);
+
+// Switches the TV to that shape, if it has another: as the game starts
+// (TvShapeGameStarts), before the system starts a title, and in reload_ios
+// before a reload that can't keep the hardware access this needs.
+void TvShapeSwitchNow();
+bool TvShapeSwitchWaits();
 
 // SetTvShape for a GameCube game (riftwii::gc_tv_shape).
 void SetTvShapeForGcGame(TvShape shape);
@@ -31,37 +38,42 @@ void SetTvShapeForGcGame(TvShape shape);
 // a channel the system starts itself, which never hears of the choice and
 // so keeps the console's own shape.
 void SetTvShapeForWiiGame(bool told = true);
-// The shape it sets.
-TvShape TvShapeOfWiiGame(bool told = true);
 
 // For an IOS reload (reload_ios): whether the next IOS is to keep the
 // hardware access, so that RiftWii can still set the picture under it. Yes
 // for the menu's own reloads (a menu on a cIOS sends the game's shape from
-// there). For a launch's, only with the picture in another shape than the
-// console's, to put it back when the launch is cancelled or fails, and not
-// for a GameCube game.
+// there). For a launch's, only with a shape still to switch to, or a menu in
+// another shape than the console's to come back to, and not for a GameCube
+// game.
 bool TvShapeWantsAccess();
 
-// It was kept only for that: TvShapeEndAccess ends it.
+// It was kept only for that: TvShapeGameStarts ends it.
 void TvShapeAccessKept();
 
-// After a reload that kept it (reload_ios), under the new IOS: during a
-// launch its ES would end the access as it identifies the game's disc, and
-// a game that fails or is called off after that left the menu in the game's
-// shape. ES is told not to, until TvShapePutIosBack: a title it starts next
-// is not to have the access. TvShapeEndAccess does that too.
-void TvShapeKeepAccessForLaunch();
+// After every reload that worked (reload_ios): what a launch changed in the
+// old IOS's ES to keep the access is gone with it, and the new one's is
+// changed the same way. TvShapePutIosBack undoes it: a title that IOS starts
+// next is not to have the access. TvShapeGameStarts does that too.
+void TvShapeIosReloaded();
 void TvShapePutIosBack();
 
-// The game starts now: ends the hardware access kept for the picture, so
-// the game runs without it, as it does otherwise.
-void TvShapeEndAccess();
+// The game starts now, and nothing can fail any more: the TV gets its shape,
+// and the hardware access kept for that ends, so the game runs without it, as
+// it does otherwise.
+void TvShapeGameStarts();
 
-// Whether the TV shows the picture at 16:9: the shape set above, else the
-// console's setting.
+// Writes what TvShapeGameStarts will do to the log, which ends before it.
+void TvShapeLogNext();
+
+// Whether the TV shows the picture at 16:9: the shape it was last given, else
+// the console's setting. TvWillShowWide: once what starts next runs.
 bool TvShowsWide();
-// The same once `shape` is set, and whether it can be set now.
+bool TvWillShowWide();
+
+// Whether `shape` is 16:9 on this console.
 bool TvShapeIsWide(TvShape shape);
+
+// Whether the shape can be changed now.
 bool TvShapeCanChange();
 
 }  // namespace riftwii::wii

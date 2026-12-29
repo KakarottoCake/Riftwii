@@ -454,6 +454,8 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
     }
     logf("Homebrew app: starting %s (%u bytes)\n", path.c_str(), static_cast<unsigned>(size));
     SetTvShape(TvShape::Console);  // the app finds the console's own, not the menu's
+    TvShapeSwitchNow();
+    TvShapePutIosBack();
     NetStopForLaunch();
     // The menu's USB users close first, so their requests don't outlive it
     // (an IOS reload below closes them too; this is for when there's none).

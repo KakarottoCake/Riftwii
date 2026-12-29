@@ -278,8 +278,8 @@ bool Session::ensure_probe(std::string& error) {
     NetplaySaveUse netplay;
     if (!NetplaySaves(netplay, error)) return false;
     // A RiftPlay guest or watcher gets the host's TV shape (boot.cpp's
-    // take_netplay_host_settings), which arrives once the hardware access is
-    // gone: a Wii U keeps its own shape, not this console's choice for the game.
+    // take_netplay_host_settings), which arrives too late for this:
+    // a Wii U keeps its own shape, not this console's choice for the game.
     if (netplay.role >= 2) SetTvShape(TvShape::Console);
     // The pads plugin is read from where RiftWii runs (the USB drive or the
     // SD card, wii/core/plugins.cpp), so it is loaded before anything takes
@@ -741,22 +741,6 @@ bool CtgprPackGoesThroughRunLaunch(const std::vector<PackageChoices>& packages, 
     if (game_id.compare(0, 3, "RMC") == 0 && ctgpr_pack_chosen(packages)) return true;
     std::string app, dropped;
     return homebrew_app_stand_in(packages, game_id, app, dropped) && ctgp_is_native_stand_in(game_id, app);
-}
-
-TvShape TvShapeOfLaunch(const std::vector<PackageChoices>& packages, const std::string& game_id) {
-    const TvShape shape = TvShapeOfWiiGame();
-    if (shape == TvShape::Console) return shape;
-    // A RiftPlay guest or watcher (ensure_probe); a file that can't be read
-    // stops the launch there.
-    NetplaySaveUse netplay;
-    std::string ignored;
-    if (NetplaySaves(netplay, ignored) && netplay.role >= 2) return TvShape::Console;
-    // An app that stands in for the game (RunLaunch).
-    std::string app, dropped;
-    if (!packages.empty() && (CtgprPackGoesThroughRunLaunch(packages, game_id) ||
-                              homebrew_app_stand_in(packages, game_id, app, dropped)))
-        return TvShape::Console;
-    return shape;
 }
 
 #ifdef RIFTWII_TEST_BUILD
