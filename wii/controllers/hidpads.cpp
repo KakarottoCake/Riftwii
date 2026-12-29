@@ -390,31 +390,24 @@ void HidPadsCopyCatalog(rthid_catalog& out) {
 }
 
 void HidPadsPreload(bool refresh_devices) {
-    static usb_device_entry list[RTHID_DEVICE_MAX] __attribute__((aligned(32)));
-    std::uint8_t count = 0;
-    if (Settings().usb_input == "off") {
-        // No mappings and no pads, but the adapter has its own setting, and
-        // a launch goes by what is plugged in now (HidPadsOnlyControllersListed).
-        // Refused: libogc's USB isn't running, and the list kept is the
-        // adapter driver's own, which follows every plug and unplug.
-        if (refresh_devices && Settings().gc_adapter != "off" &&
-            USB_GetDeviceListUnfiltered(list, RTHID_DEVICE_MAX, USB_CLASS_HID, &count) >= 0) {
-            HidPadsRememberList(list, count, false);
-        }
-        return;
-    }
-    if (g_preloaded && !refresh_devices) return;
+    // USB input off: no mappings and no pads, but the adapter has its own
+    // setting, and a launch goes by what is plugged in now
+    // (HidPadsOnlyControllersListed).
+    const bool only_list = Settings().usb_input == "off";
+    if (only_list ? !refresh_devices || Settings().gc_adapter == "off" : g_preloaded && !refresh_devices) return;
     // Take the file buffer now, while the menu starts up with memory to
     // spare, so a controller connected later can't miss its file for want
     // of 8 KiB (the adapter's own scan has no later event to retry on).
     // Its own scope: this early try is optional, so failing it must not
     // count as the running launch's memory error.
-    {
+    if (!only_list) {
         OutOfMemoryScope optional_try;
         TextBuffer();
     }
     // A headless launch may reach here before any menu or adapter scan.
     // Use the unfiltered list so the keyboard/tablet filter cannot hide pads.
+    static usb_device_entry list[RTHID_DEVICE_MAX] __attribute__((aligned(32)));
+    std::uint8_t count = 0;
     std::int32_t result = USB_GetDeviceListUnfiltered(list, RTHID_DEVICE_MAX, USB_CLASS_HID, &count);
     if (result < 0 && USB_Initialize() >= 0) {
         // As in the adapter probe, allow libogc's first device-change reply.
@@ -426,10 +419,13 @@ void HidPadsPreload(bool refresh_devices) {
     }
     if (result >= 0) {
         HidPadsRememberList(list, count, false);
-    } else {
+    } else if (!only_list) {
         // A previous menu list cannot prove a pad is still connected.
         HidPadsRemember(nullptr, 0);
     }
+    // Refused with USB input off: a list already there is the adapter
+    // driver's own, which follows every plug and unplug.
+    if (only_list) return;
     // libogc's /dev/usb/ven list, for wired Xbox 360 pads: every device
     // that is not HID, the libogc way (any class but HID).
     count = 0;

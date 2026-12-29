@@ -291,16 +291,21 @@ int main(int argc, char** argv) {
         riftwii::wii::HidPadsPreload(true);
         CHECK(list_calls == 0);  // the adapter is off too: USB is left alone
         settings.gc_adapter = "auto";
+        // Started without the menu, libogc's USB isn't running yet: its
+        // first list is refused, and it is started.
+        needs_initialize = true;
         riftwii::wii::HidPadsPreload(true);
+        needs_initialize = false;
+        CHECK(initialize_calls == 1);
         CHECK(riftwii::wii::HidPadsOnlyControllersListed());
         listed_count = 2;
         riftwii::wii::HidPadsPreload(true);
         CHECK(!riftwii::wii::HidPadsOnlyControllersListed());
-        // libogc's USB isn't running: the adapter driver's own list stays.
+        // No list from libogc: the adapter driver's own stays.
         list_failed = true;
         riftwii::wii::HidPadsPreload(true);
         CHECK(catalog.known_count == 2);
-        CHECK(catalog.count == 0 && ven_calls == 0 && initialize_calls == 0);
+        CHECK(catalog.count == 0 && ven_calls == 0);
         settings.gc_adapter = "off";
     }
     if (!disabled) {
