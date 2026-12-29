@@ -14965,7 +14965,7 @@ static void MenuGetSave(FrontendState& state)
 // made here as the launch screen cannot show translations: a header line,
 // a hint saying which button goes where, and the pieces the blob puts the
 // register dump together from at the crash.
-static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
+static void MakeGcCrashCard(const riftwii::wii::ImageGame& game, bool wide)
 {
 	std::string hint;
 	// The ways back say that HOME or A goes back; with none the hint says
@@ -14986,7 +14986,6 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	}
 	// A 16:9 TV stretches the game's picture, so there the glyphs are drawn
 	// 3/4 as wide, as the menu itself is.
-	const bool wide = riftwii::wii::MenuWidescreen();
 	const auto glyphWidth = [wide](int size) { return static_cast<FT_UInt>(wide ? size * 3 / 4 : 0); };
 	const unsigned cardW = GC_CRASH_CARD_W;
 	std::vector<std::uint8_t> card(static_cast<std::size_t>(cardW) * GC_CRASH_CARD_H, 0);
@@ -15226,7 +15225,10 @@ static bool ReadyGcStart(FrontendState& state)
 		}
 	}
 	if (!ShowGcControlsOnce(state)) return false;
-	MakeGcCrashCard(*game);
+	// A Wii U shows it in the game's shape, not the menu's (SwitchToLaunchShape).
+	MakeGcCrashCard(*game, riftwii::wii::TvShapeCanChange()
+		? riftwii::wii::TvShapeIsWide(riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
+		: riftwii::wii::MenuWidescreen());
 	return true;
 }
 

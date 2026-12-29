@@ -9,6 +9,7 @@
 
 #include "boot.hpp"
 #include "ios_reload.hpp"
+#include "keepaccess.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
@@ -39,6 +40,8 @@ bool g_gamecube = false;
 bool g_starting = false;
 // A reload kept the hardware access for the picture (TvShapeAccessKept).
 bool g_kept_access = false;
+// What TvShapeKeepAccessForLaunch changed in the running IOS's ES.
+keepaccess_change g_es_change{};
 
 bool ConsoleWide() { return CONF_GetAspectRatio() == CONF_ASPECT_16_9; }
 
@@ -152,12 +155,28 @@ bool TvShapeWantsAccess() {
 
 void TvShapeAccessKept() { g_kept_access = true; }
 
+void TvShapeKeepAccessForLaunch() {
+    g_es_change = keepaccess_change{};  // the last IOS's, gone with it
+    if (g_starting) keep_hardware_access("Wii U picture", &g_es_change);
+}
+
+void TvShapePutIosBack() {
+    if (g_es_change.count == 0) return;
+    const bool undone = keepaccess_undo(&g_es_change) != 0;
+    g_es_change = keepaccess_change{};
+    // Without its number: the game's own may stand there by now.
+    logf("Wii U picture: the running IOS's ES %s\n",
+         undone ? "is as it was" : "could not be put back as it was");
+}
+
 void TvShapeEndAccess() {
     if (!g_kept_access) return;
     g_kept_access = false;
     if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
+    TvShapePutIosBack();
     write32(kHardwareAccess, 0);
-    logf("Wii U picture: hardware access ended for the game (0x%08x)\n", static_cast<unsigned>(read32(kHardwareAccess)));
+    logf("Wii U picture: hardware access ended for the game (0x%08x)\n",
+         static_cast<unsigned>(read32(kHardwareAccess)));
 }
 
 bool TvShapeIsWide(TvShape shape) { return shape == TvShape::Console ? ConsoleWide() : shape == TvShape::Wide; }

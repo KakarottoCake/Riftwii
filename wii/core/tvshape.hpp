@@ -45,6 +45,14 @@ bool TvShapeWantsAccess();
 // It was kept only for that: TvShapeEndAccess ends it.
 void TvShapeAccessKept();
 
+// After a reload that kept it (reload_ios), under the new IOS: during a
+// launch its ES would end the access as it identifies the game's disc, and
+// a game that fails or is called off after that left the menu in the game's
+// shape. ES is told not to, until TvShapePutIosBack: a title it starts next
+// is not to have the access. TvShapeEndAccess does that too.
+void TvShapeKeepAccessForLaunch();
+void TvShapePutIosBack();
+
 // The game starts now: ends the hardware access kept for the picture, so
 // the game runs without it, as it does otherwise.
 void TvShapeEndAccess();

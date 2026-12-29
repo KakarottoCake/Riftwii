@@ -151,6 +151,7 @@ void HandToSystem(u64 title) {
     riftwii::wii::SavePlayerOrderAfterShutdown();
     UnmountDrives();
     riftwii::wii::StopDiscLight();
+    riftwii::wii::TvShapePutIosBack();  // RiftWii's own loader may have tried first
     if (WII_Initialize() >= 0) WII_LaunchTitle(title);
     // It did not start: the Wii Menu gets the console's own shape.
     riftwii::wii::SetTvShape(riftwii::TvShape::Console);

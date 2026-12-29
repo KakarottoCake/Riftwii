@@ -453,6 +453,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
         error = "asked for IOS" + std::to_string(version) + " but IOS" + std::to_string(now) + " came up";
         return ReloadResult::Failed;
     }
+    if (es_asked && read32(0x0D800064) == 0xFFFFFFFF) TvShapeKeepAccessForLaunch();
     error.clear();
     g_reloaded_at = gettime();
     return ReloadResult::Ok;
