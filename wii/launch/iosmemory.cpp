@@ -257,6 +257,10 @@ bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error) {
     const std::string hook_answer = describe_ios_change(change);
     logf("IOS memory: hook on IOS%d: %s\n", running_ios, hook_answer.c_str());
     if (change != static_cast<u32>(IosChangeAnswer::Changed)) {
+        // change_word parks the idle thread in the block, whether or not it
+        // changed the kernel word: keep the block while IOS runs.
+        block.release();
+        logf("IOS memory: the block stays in MEM2 because IOS%d's idle thread runs there\n", running_ios);
         error = "could not hook IOS" + std::to_string(running_ios) + "'s kernel: " + hook_answer;
         return false;
     }
@@ -286,20 +290,27 @@ bool StartIosFromMemory(int ios, bool mismatch_for_test, std::string& error) {
             Mem2Open undo_protection;
             u32 undo_answer = 0;
             std::string undo_why;
-            const bool undone = undo_protection.Open() &&
-                                TriggerChangeWord(block.get(), arm_address, undo_answer, undo_why) &&
-                                undo_answer == static_cast<u32>(IosChangeAnswer::Changed);
+            bool undone = undo_protection.Open();
+            if (!undone) {
+                undo_why = "MEM2's protection did not turn off";
+            } else if (!TriggerChangeWord(block.get(), arm_address, undo_answer, undo_why)) {
+                undone = false;
+            } else if (undo_answer != static_cast<u32>(IosChangeAnswer::Changed)) {
+                undone = false;
+                undo_why = describe_ios_change(undo_answer);
+            }
             undo_protection.Restore();
             if (undone) {
                 logf("IOS memory: the hook on IOS%d was taken out again (%s)\n", running_ios,
                      describe_ios_change(undo_answer).c_str());
             } else {
-                // Do not hand the kernel's target back to the heap while the
-                // old kernel may still call it.
-                block.release();
                 logf("IOS memory: the hook on IOS%d could not be taken out (%s)\n", running_ios,
-                     undo_why.empty() ? describe_ios_change(undo_answer).c_str() : undo_why.c_str());
+                     undo_why.c_str());
             }
+            // Even with the kernel word back, the idle thread runs in the
+            // block's park loop: do not give it back to the heap.
+            block.release();
+            logf("IOS memory: the block stays in MEM2 because IOS%d's idle thread runs there\n", running_ios);
         }
         return false;
     }

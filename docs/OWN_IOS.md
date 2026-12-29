@@ -99,6 +99,9 @@ it. The boot log shows `IOS33 already running` rather than loading it again.
   PowerPC's clean cache lines for the block are dropped before the reload,
   so `reload_ios`'s MEM2 flush cannot write the old block back over the ARM's
   answer.
+- If hooking or the reload fails and the old IOS keeps running, the block is
+  left allocated in MEM2: the idle thread still runs its loop there, and the
+  kernel word is put back when the reload did not start a new IOS.
 - It never writes the NAND, and it refuses cleanly if AHBPROT is closed, the
   target or running kernel is unknown, the IOS is not installed, `/dev/sha`
   cannot be opened, the kernel word is not as expected, or MEM2 protection
