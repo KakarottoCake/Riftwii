@@ -50,6 +50,8 @@ constexpr u32 kIdleContextWrite = 0xFFFE0028;
 constexpr int kHookWaitMs = 1000;
 // How long the new IOS gets to start the piece.
 constexpr int kPieceWaitMs = 1000;
+// And how long one request to it may take.
+constexpr int kPieceReplyMs = 2000;
 constexpr s32 kNoSuchDevice = -6;
 // The number the running copy's piece must answer with, 0 when no copy with a
 // piece was started last.
@@ -59,6 +61,13 @@ std::string hex(u32 value) {
     char text[16];
     std::snprintf(text, sizeof text, "0x%08x", static_cast<unsigned>(value));
     return text;
+}
+
+// Also to the console's debug port, which needs no IOS and no card: Dolphin puts
+// it in its own log, so it is still there when the card's log is closed.
+void Say(const std::string& line) {
+    logf("%s\n", line.c_str());
+    SYS_Report("%s\n", line.c_str());
 }
 
 // read32() addresses memory as 0xC0000000 | address: for a cached MEM2
@@ -198,33 +207,95 @@ u32 NewStartNumber() {
     return number == 0 ? 1 : number;
 }
 
-// Opens the piece's device, waiting for it to appear. IOS's answer: a handle,
-// or a negative number.
-s32 OpenPiece() {
+// The answer of the one request to the piece that is under way, as di.cpp's
+// stop_motor waits for its own. After a timeout g_piece_waiting stays set and
+// nothing more is asked, so a late answer is never taken for another's.
+volatile bool g_piece_done = false;
+volatile s32 g_piece_result = 0;
+bool g_piece_waiting = false;
+
+s32 OnPieceReply(s32 result, void*) {
+    g_piece_result = result;
+    g_piece_done = true;
+    return 0;
+}
+
+void ExpectPieceReply() {
+    g_piece_done = false;
+    g_piece_waiting = true;
+}
+
+// Waits for the request just submitted (`submitted` is what that returned).
+// False when no answer came in time.
+bool WaitForPiece(s32 submitted, s32& result) {
+    if (submitted < 0) {
+        result = submitted;
+        g_piece_waiting = false;
+        return true;
+    }
+    for (int waited = 0; !g_piece_done; ++waited) {
+        if (waited >= kPieceReplyMs) return false;
+        usleep(1000);
+    }
+    result = g_piece_result;
+    g_piece_waiting = false;
+    return true;
+}
+
+// Opens the piece's device, waiting for it to appear. `handle` is IOS's answer:
+// a handle, or a negative number. False when IOS gave none in time.
+bool OpenPiece(s32& handle) {
     static char kPath[32] ATTRIBUTE_ALIGN(32) = {};
+    if (g_piece_waiting) return false;
     std::memcpy(kPath, ios_piece::kDeviceName, sizeof(ios_piece::kDeviceName));
-    s32 handle = kNoSuchDevice;
+    Say("IOS memory: asking IOS" + std::to_string(IOS_GetVersion()) + " for " + ios_piece::kDeviceName);
+    handle = kNoSuchDevice;
     for (int waited = 0; waited < kPieceWaitMs; waited += 20) {
-        handle = IOS_Open(kPath, 0);
+        ExpectPieceReply();
+        if (!WaitForPiece(IOS_OpenAsync(kPath, 0, OnPieceReply, nullptr), handle)) return false;
         if (handle != kNoSuchDevice) break;
         usleep(20000);
     }
-    return handle;
+    return true;
+}
+
+bool ClosePiece(s32 handle) {
+    s32 result = 0;
+    ExpectPieceReply();
+    return WaitForPiece(IOS_CloseAsync(handle, OnPieceReply, nullptr), result);
 }
 
 // Whether the piece answers, and is the one with this start number.
 bool AskPiece(u32 start_number, std::string& error) {
-    const s32 handle = OpenPiece();
+    s32 handle = 0;
+    if (!OpenPiece(handle)) {
+        error = std::string(ios_piece::kDeviceName) + " did not answer the open in time";
+        return false;
+    }
     if (handle < 0) {
         error = std::string(ios_piece::kDeviceName) + " could not be opened (" + std::to_string(handle) + ")";
         return false;
     }
-    const s32 magic = IOS_Ioctl(handle, ios_piece::kAskMagic, nullptr, 0, nullptr, 0);
-    const s32 version = IOS_Ioctl(handle, ios_piece::kAskVersion, nullptr, 0, nullptr, 0);
-    const s32 number = IOS_Ioctl(handle, ios_piece::kAskStartNumber, nullptr, 0, nullptr, 0);
-    IOS_Close(handle);
-    logf("IOS memory: RiftWii's piece in IOS%d answered %s, version %d, start number %s\n", IOS_GetVersion(),
-         hex(static_cast<u32>(magic)).c_str(), static_cast<int>(version), hex(static_cast<u32>(number)).c_str());
+    constexpr u32 kQuestions[3] = {ios_piece::kAskMagic, ios_piece::kAskVersion, ios_piece::kAskStartNumber};
+    s32 answers[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        ExpectPieceReply();
+        if (!WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(kQuestions[i]), nullptr, 0, nullptr, 0,
+                                         OnPieceReply, nullptr),
+                          answers[i])) {
+            error = std::string(ios_piece::kDeviceName) + " opened, but did not answer question " +
+                    std::to_string(kQuestions[i]) + " in time";
+            return false;
+        }
+    }
+    if (!ClosePiece(handle)) {
+        error = std::string(ios_piece::kDeviceName) + " answered, but did not close in time";
+        return false;
+    }
+    const s32 magic = answers[0], version = answers[1], number = answers[2];
+    Say("IOS memory: RiftWii's piece in IOS" + std::to_string(IOS_GetVersion()) + " answered " +
+        hex(static_cast<u32>(magic)) + ", version " + std::to_string(version) + ", start number " +
+        hex(static_cast<u32>(number)));
     if (static_cast<u32>(magic) != ios_piece::kMagic || static_cast<u32>(version) != ios_piece::kVersion) {
         error = "what answered is not RiftWii's piece";
         return false;
@@ -238,11 +309,14 @@ bool AskPiece(u32 start_number, std::string& error) {
 
 }  // namespace
 
+bool IosPieceStarted() { return g_piece_start_number != 0; }
+
 bool CheckIosPiece(std::string& error) {
     if (g_piece_start_number == 0) return true;
     std::string why;
     if (AskPiece(g_piece_start_number, why)) return true;
     error = "the running IOS" + std::to_string(IOS_GetVersion()) + " is not the copy with RiftWii's piece: " + why;
+    SYS_Report("IOS memory: %s\n", error.c_str());
     return false;
 }
 
@@ -404,16 +478,21 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     LogClose();
     fatUnmount("sd:");
     libogc_sd_stop();
+    SYS_Report("IOS memory: IOS%d is started now\n", ios);
     const ReloadResult reload = reload_ios(ios, error, true);
+    g_piece_waiting = false;  // no request outlives a reload
     if (reload == ReloadResult::Terminal) {
         // What the stub did is told apart here: called and done, or never
         // called. reload_ios only returns this once MEM2 reads back, and as
-        // it does itself, this goes to the screen alone: nothing asks IOS.
-        std::printf("IOS memory: IOS%d copy result: %s\n", ios,
-                    describe_ios_start(ReadBlockWord(block.get(), ios_start::kStartAnswer),
-                                       ReadBlockWord(block.get(), ios_start::kLoadedAt),
-                                       ReadBlockWord(block.get(), ios_start::kDifferentAt), image_bytes, changed_bytes)
-                        .c_str());
+        // it does itself, this goes to the screen; the debug port has both.
+        // Nothing here asks IOS.
+        const std::string result =
+            "IOS memory: IOS" + std::to_string(ios) + " copy result: " +
+            describe_ios_start(ReadBlockWord(block.get(), ios_start::kStartAnswer),
+                               ReadBlockWord(block.get(), ios_start::kLoadedAt),
+                               ReadBlockWord(block.get(), ios_start::kDifferentAt), image_bytes, changed_bytes);
+        std::printf("%s\n", result.c_str());
+        SYS_Report("IOS memory: %s\n%s\n", error.c_str(), result.c_str());
         // The console stops here, and what IOS still does is not known: the
         // heap must not write into a block the ARM may be running.
         block.release();
@@ -485,8 +564,12 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     if (!with_piece) return true;
     if (mismatch_for_test) {
         // The installed IOS runs, so nothing may answer.
-        const s32 handle = OpenPiece();
-        if (handle >= 0) IOS_Close(handle);
+        s32 handle = 0;
+        if (!OpenPiece(handle)) {
+            error = "the installed IOS did not answer the open of " + std::string(ios_piece::kDeviceName) + " in time";
+            return false;
+        }
+        if (handle >= 0) ClosePiece(handle);
         logf("IOS memory: %s in the installed IOS%d: %d\n", ios_piece::kDeviceName, ios, static_cast<int>(handle));
         if (handle == kNoSuchDevice) return true;
         error = std::string(ios_piece::kDeviceName) + " is there in the installed IOS (" + std::to_string(handle) + ")";

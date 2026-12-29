@@ -124,8 +124,12 @@ bool IosFiles::read_module_segments(int ios, std::vector<IosSegment>& out, std::
             why = name + ": " + why;
             return false;
         }
-        // The rest are not programs (the first is only a note of the build).
-        if (!is_ios_module(bytes.get(), size)) continue;
+        // What is not a program has no pieces, and can't say where it goes.
+        if (!is_ios_module(bytes.get(), size)) {
+            logf("IOS memory: IOS%d %s (%u bytes) is not a program, so it is not checked\n", ios, name.c_str(),
+                 static_cast<unsigned>(size));
+            continue;
+        }
         if (!parse_ios_module(bytes.get(), size, out, why)) {
             why = name + ": " + why;
             return false;

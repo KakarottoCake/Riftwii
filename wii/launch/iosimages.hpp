@@ -36,7 +36,8 @@ public:
     bool read_boot_content(int ios, NandBytes& out, u32& size, Sha1Digest& sha1, std::string& why) const;
     // The pieces of all the IOS's other files, the modules it loads once it
     // runs (riftwii/iosimage.hpp). One file is in memory (MEM2) at a time.
-    // False, with the reason, when one can't be read.
+    // A file that is not a program is logged and left out. False, with the
+    // reason, when one can't be read.
     bool read_module_segments(int ios, std::vector<IosSegment>& out, std::string& why) const;
 
 private:

@@ -22,6 +22,10 @@ namespace riftwii::wii {
 // answers (or, under `mismatch_for_test`, is not there).
 bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::string& error);
 
+// Whether the last StartIosFromMemory started a copy with the piece. Only a Wii
+// game's launch asks it again, so autorun refuses the others then.
+bool IosPieceStarted();
+
 // Asks the piece again, for a launch: false, with the reason, when the last
 // StartIosFromMemory started one and the running IOS does not have it any more.
 // True without asking when none was started.
