@@ -89,7 +89,59 @@ const KnownKernel* recognize_kernel(const IosImage& image, const std::uint8_t* e
     return nullptr;
 }
 
+// The list of pieces in an ELF. `whose` it is, for the reason it can't be read.
+bool read_segments(const std::uint8_t* elf, std::uint32_t elf_size, const std::string& whose,
+                   std::vector<IosSegment>& out, std::string& error) {
+    if (elf_size < kElfHeaderSize) {
+        error = whose + " is too small";
+        return false;
+    }
+    const std::uint32_t table_at = be32(elf + 28);
+    const std::uint32_t entry_size = be16(elf + 42);
+    const std::uint32_t segment_count = be16(elf + 44);
+    if (be32(elf) != kElfMagic || entry_size != kProgramHeaderSize || segment_count == 0 ||
+        segment_count > kMaxSegments) {
+        error = whose + " is not in a file of the kind IOS uses";
+        return false;
+    }
+    if (table_at > elf_size || elf_size - table_at < segment_count * kProgramHeaderSize) {
+        error = whose + "'s list of pieces does not fit in it";
+        return false;
+    }
+    for (std::uint32_t i = 0; i < segment_count; ++i) {
+        const std::uint8_t* const entry = elf + table_at + i * kProgramHeaderSize;
+        IosSegment segment;
+        segment.type = be32(entry);
+        segment.file_offset = be32(entry + 4);
+        segment.virtual_address = be32(entry + 8);
+        segment.physical_address = be32(entry + 12);
+        segment.file_size = be32(entry + 16);
+        segment.memory_size = be32(entry + 20);
+        segment.flags = be32(entry + 24);
+        if (segment.file_offset > elf_size || segment.file_size > elf_size - segment.file_offset) {
+            error = "piece " + std::to_string(i) + " of " + whose + " lies outside the file";
+            return false;
+        }
+        out.push_back(segment);
+    }
+    return true;
+}
+
 }  // namespace
+
+bool is_ios_module(const std::uint8_t* data, std::size_t size) {
+    return data != nullptr && size >= kElfHeaderSize && be32(data) == kElfMagic;
+}
+
+bool parse_ios_module(const std::uint8_t* data, std::size_t size, std::vector<IosSegment>& out, std::string& error) {
+    if (data == nullptr || size > kMaxElfSize) {
+        error = "the module has no usable size";
+        return false;
+    }
+    if (!read_segments(data, static_cast<std::uint32_t>(size), "the module", out, error)) return false;
+    error.clear();
+    return true;
+}
 
 bool parse_ios_image(const std::uint8_t* data, std::size_t size, IosImage& out, std::string& error) {
     out = IosImage{};
@@ -111,33 +163,7 @@ bool parse_ios_image(const std::uint8_t* data, std::size_t size, IosImage& out, 
         return false;
     }
     const std::uint8_t* const elf = data + elf_at;
-    const std::uint32_t table_at = be32(elf + 28);
-    const std::uint32_t entry_size = be16(elf + 42);
-    const std::uint32_t segment_count = be16(elf + 44);
-    if (be32(elf) != kElfMagic || entry_size != kProgramHeaderSize || segment_count == 0 ||
-        segment_count > kMaxSegments) {
-        error = "the kernel is not in a file of the kind IOS uses";
-        return false;
-    }
-    if (table_at > elf_size || elf_size - table_at < segment_count * kProgramHeaderSize) {
-        error = "the kernel's list of pieces does not fit in it";
-        return false;
-    }
-    for (std::uint32_t i = 0; i < segment_count; ++i) {
-        const std::uint8_t* const entry = elf + table_at + i * kProgramHeaderSize;
-        IosSegment segment;
-        segment.type = be32(entry);
-        segment.file_offset = be32(entry + 4);
-        segment.virtual_address = be32(entry + 8);
-        segment.physical_address = be32(entry + 12);
-        segment.file_size = be32(entry + 16);
-        segment.memory_size = be32(entry + 20);
-        if (segment.file_offset > elf_size || segment.file_size > elf_size - segment.file_offset) {
-            error = "piece " + std::to_string(i) + " of the kernel lies outside the file";
-            return false;
-        }
-        out.segments.push_back(segment);
-    }
+    if (!read_segments(elf, elf_size, "the kernel", out.segments, error)) return false;
     out.loader_size = loader_size;
     out.elf_size = elf_size;
     out.entry = be32(elf + 24);
