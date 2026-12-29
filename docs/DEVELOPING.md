@@ -570,7 +570,8 @@ For pull requests, when their first CI run starts:
 - **`documentation`** or **`tests and tools`:** nothing else changed. A
   tool that makes something that ships (the packed DOL, the art) doesn't count.
 - **None of these:** the area its title is about, or else the one most of its
-  files belong to. That can be a loose fit, but every pull request gets a label.
+  files belong to. A file no area has (`wii/core/`, for example) counts as
+  `menu`. That can be a loose fit, but no pull request is left without a label.
 
 A later push only adds labels while the workflow hasn't added any and nobody
 has taken one off, so a label someone removed doesn't come back. A pull request

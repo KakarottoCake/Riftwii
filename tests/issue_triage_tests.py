@@ -283,9 +283,12 @@ class PullRequestTests(unittest.TestCase):
         # What #929, #816 and #884 changed.
         self.check("RiftWii can tell which IOS versions it knows",
                    ["CMakeLists.txt", "docs/OWN_IOS.md", "include/riftwii/iosimage.hpp", "src/patching/iosimage.cpp",
-                    "wii/launch/autorun.cpp", "wii/launch/iosread.cpp", "wii/launch/iosread.hpp"], ["launching"])
+                    "wii/launch/autorun.cpp", "wii/launch/iosimages.cpp", "wii/launch/iosimages.hpp"], ["launching"])
         self.check("A phone's USB tethering", ["runtime/phonenet/phonenet.c", "wii/online/online.cpp"], ["network"])
         self.check("The installer tries d2x v11 first", ["channel/installer/cios.cpp", "docs/CHANNEL.md"], ["channel"])
+        self.check("The offer to update it", ["wii/launch/channel.cpp"], ["channel"])
+        # RiftWii starts homebrew apps with this one.
+        self.check("WiiSX starts", ["channel/common/dolboot.c"], ["launching"])
         # A pack's or a room's own files are not counted twice.
         self.check("A pack's folders", ["src/patching/redirect.cpp"], ["mods"])
         self.check("The room list", ["src/net/roomlist.cpp"], ["netplay"])
@@ -301,6 +304,15 @@ class PullRequestTests(unittest.TestCase):
         self.check("A folder with files is not deleted", ["runtime/rtfat.c"], ["storage"])
         self.check("Room in every build", ["tools/size_report.py", "docs/MEMORY.md"], ["tests and tools"])
         self.check("Build", ["Makefile.wii", "docs/MAP.md"], ["tests and tools"])
+        self.check("The tile", ["tools/make_channel_art.py"], ["channel"])
+        self.check("Waves", ["tools/make_wave_theme.py"], ["menu"])
+        self.check("The RiftWii channel, once more", everywhere, ["channel"])
+        # Words that look like another area's.
+        self.check("Translation update: French", ["wii/lang/fr.po"], ["menu"])
+        self.check("Update pack: leave out unused files", ["tools/make_update_pack.py"], ["tests and tools"])
+        # GitHub cut the list of files short.
+        self.check("Cleanup", [], ["menu"])
+        self.check("Cleanup of the SD card code", [], ["storage"])
         # Only for want of another one.
         self.check("Fix a slip", ["wii/core/c.cpp"], ["bug"])
         self.check("Cleanup", everywhere, [], ["experimental"])
@@ -314,13 +326,13 @@ class PullRequestTests(unittest.TestCase):
                     "tests/ci_jobs_tests.py", "tools/ci_jobs.py"], ["tests and tools"])
         # The translation table is what players read.
         self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], ["menu"])
-        self.check("Nothing changed", [], [])
+        self.check("Nothing changed", [], ["menu"])
 
     def test_words_that_mean_something_else(self):
-        self.check("A model of the Broadband Adapter", [], [])
+        self.check("A model of the Broadband Adapter", [], ["menu"])
         self.check("Finds HOME, for GameCube and USB controllers", [], ["controllers"])
 
-        self.check("Don't show again for the RVZ note", [], [])
+        self.check("Don't show again for the RVZ note", [], ["storage"])
 
     def test_the_version_alone_is_not_a_test(self):
         self.check("Version", ["CMakeLists.txt", "wii/core/log.cpp"], ["menu"])

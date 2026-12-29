@@ -164,12 +164,12 @@ AREA_FILES = {
                        r"|netmiis|roomlist|roomfetch|portmap)\w*\.\w+$"),
     "menu": pattern(r"^wii/menu/", r"^themes/", r"^src/art/", r"^vendor-libgui/"),
     "storage": pattern(r"^wii/storage/", r"^src/fs/"),
-    "channel": pattern(r"^channel/", r"^tools/make_channel\.py$", r"^(src|include|wii)/(.+/)?channelupdate\.\w+$"),
+    "channel": pattern(r"^channel/(?!common/dol)", r"^tools/make_channel\.py$", r"^wii/launch/channel\.", r"^(src|include|wii)/(.+/)?channelupdate\.\w+$"),
 }
 # These hold files of the areas above too (a controller's patch, a room's
 # connection), so they only get the files no area above has.
 WIDE_AREA_FILES = {
-    "launching": pattern(r"^wii/launch/(?!autorun|headless)", r"^src/patching/", r"^runtime/(resident|stub)/",
+    "launching": pattern(r"^wii/launch/(?!autorun|headless)", r"^channel/common/dol", r"^src/patching/", r"^runtime/(resident|stub)/",
                          r"^runtime/rt(able|deliver|fs|leave|native|restart|slot|src)\."),
     "network": pattern(r"^wii/online/", r"^src/net/", r"^plugins/(appstore|ftp)/", r"^runtime/(rtnet\.|phonenet/)",
                        r"^include/riftwii/(appcatalog|applist|dnsquery|ftp|http|netshare\w*|riitag|savelist|update)\."),
@@ -179,21 +179,24 @@ WIDE_AREA_FILES = {
 # nothing here has is the menu's: that is the program itself.
 LAST_RESORT_TITLE = {
     "network": pattern(r"\bnetwork\b", r"\bdownloads?\b", r"\bhttps?\b", r"\bonline\b", r"\bproblem reports?\b",
-                       r"\bupdate(s|r)?( check|:)", r"\bcheck for updates\b"),
+                       r"^\W*update(s|r)?( check\b|:)", r"\bcheck for updates\b"),
     "channel": pattern(r"\bchannel installer\b", r"\briftwii channel\b"),
     "storage": pattern(r"\bsd (cards?|games?)\b", r"\busb (drives?|games?)\b", r"\bpartitions?\b", r"\bnand\b",
                        r"\b(wbfs|rvz|fat32|ntfs|ciso)\b", r"\bwads?\b"),
-    "launching": pattern(r"\bcheats?\b", r"\bd2x\b", r"\bcios\b", r"\bapploader\b", r"\bpacks?:"),
+    "launching": pattern(r"\bcheats?\b", r"\bd2x\b", r"\bcios\b", r"\bapploader\b", r"^\W*packs?:"),
 }
 LAST_RESORT_FILES = {
-    "tests and tools": pattern(r"^tools/(?!lang_source|make_(bookshelf_theme|input_icons|menu_font|offline_games))",
-                               r"^\.github/", r"^wii/launch/autorun\."),
+    # Building and measuring RiftWii. The other tools make its art and texts.
+    "tests and tools": pattern(r"^tools/(check_|make_(plugin|release_zip|update_pack)|pack_dol|size_report|dol_stash"
+                               r"|release_notes|pad_segments|rtreloc)", r"^\.github/", r"^wii/launch/autorun\."),
+    "channel": pattern(r"^tools/(make_channel_art|preview_channel)\."),
     "storage": pattern(r"^runtime/(rt(fat|vsd|vsdra|rvz|zstd)\.|vsd/)", r"^wii/hooks/vsd",
                        r"^(src|include)/(.+/)?(emunand|sharednand|nand\w+|sd\w+|fat32|ntfs|rvz|usbgame|usbscan|wbfspart"
-                       r"|wfs\w*|vsd\w+|wadfile|dlcfiles)\.\w+$"),
+                       r"|wfs\w*|vsd\w+|wadfile|dlcfiles|cardvolume)\.\w+$"),
     "launching": pattern(r"^runtime/", r"^wii/(launch|hooks)/", r"^src/disc/(disc|dol|fst|wiicrypt)\.",
                          r"^include/riftwii/(launch\w*|gxpatches|patch|hook|codehook|disc|dol|fst|source|overlay|cheats"
-                         r"|returnto|returnstub|videopatch|gameconfig|gamelang|gamefault)\.", r"^src/data/(cheats|gamefault)\."),
+                         r"|returnto|returnstub|videopatch|gameconfig|gamelang|gamefault|d2xversion)\.", r"^src/data/(cheats|gamefault|d2xversion)\.",
+                         r"^wii/core/iosread\."),
 }
 DOCUMENTATION_FILE = pattern(r"\.md$", r"^docs/", r"^release/")
 # Only the tools that test, measure or look. Most others make something that
@@ -343,7 +346,7 @@ def closest_area(title, paths):
         if words.search(title):
             return name
     code = own_code(paths)
-    if not code:
+    if paths and not code:
         # The texts players read, or only how RiftWii is built.
         return "menu" if any(path.startswith(("tools/lang_source", "wii/lang/")) for path in paths) else "tests and tools"
     counts = {}
@@ -351,7 +354,8 @@ def closest_area(title, paths):
         name = next((name for areas in (AREA_FILES, WIDE_AREA_FILES, LAST_RESORT_FILES)
                      for name, files in areas.items() if files.search(path)), "menu")
         counts[name] = counts.get(name, 0) + 1
-    return max(counts, key=counts.get)
+    # No files: GitHub cut a very long list short, or nothing changed.
+    return max(counts, key=counts.get, default="menu")
 
 
 def pull_request_labels(pull_request, paths):
@@ -383,7 +387,7 @@ def pull_request_labels(pull_request, paths):
     elif (any(TEST_OR_TOOL_FILE.search(path) for path in others)
           and all(TEST_OR_TOOL_FILE.search(path) or path == TEST_LIST_FILE for path in others)):
         wanted.append("tests and tools")
-    if not wanted and not present and paths:
+    if not wanted and not present:
         wanted.append(closest_area(title, paths))
     return [name for name in wanted if name not in present]
 
