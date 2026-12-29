@@ -234,13 +234,19 @@ The three launches lasted a minute each and read about the same from the disc
 five were repeated on the build with the review's fixes, with the same results
 (1163, 1169 and 1159).
 
+On the same original Wii (29 December 2026, one run of each, no USB drive):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece` | All 168920 bytes matched, IOS58 started from the changed copy, and the piece answered. The Wii Remote's HOME button then worked under it. |
+| `iosmemory 33 piece`, `disc`, `launch` (Wii Fit) | All 161028 bytes matched and IOS33 started from the changed copy. The piece answered after the start and again right before the game, the launch kept that IOS (`IOS33 already running`), and the game played normally past its wrist strap screen. |
+
 ## What was not tested yet
 
-- **The piece on a real Wii.** It has only run in Dolphin. The stub's code
-  changed for it too, so the runs on a real Wii above, made with an unchanged
-  copy, do not cover this build.
-- **Playing for longer on a copy on a real Wii.** In the run on
-  the copy, nothing past Wii Fit's wrist strap screen was recorded.
+- **A changed copy being refused on a real Wii.** That has run there only
+  without the piece.
+- **A long session on a copy.** Wii Fit was played on the changed copy, but
+  for how long was not recorded.
 - **How often it works.** Each real run was done once, on one Wii. A mistake
   in the cache handling could show only now and then, and Dolphin cannot show
   it: its memory is always up to date for both processors and its ARM cache
@@ -284,13 +290,11 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Starting a changed copy on a real Wii. An unchanged copy starts a game in
-   Dolphin and on one original Wii, a changed one only in Dolphin so far.
-2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
+1. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
-3. The same for USB drives.
-4. Keeping all that when the game loads its own IOS.
-5. Longer tests on original Wiis, and any on a Wii U.
+2. The same for USB drives.
+3. Keeping all that when the game loads its own IOS.
+4. Longer tests on original Wiis, and any on a Wii U.
 
 Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
 this. The real-IOS Dolphin build and Gecko run the real one.
