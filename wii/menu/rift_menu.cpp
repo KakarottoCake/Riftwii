@@ -11707,6 +11707,16 @@ static std::string GcVolumeName(const std::string& volume)
 	return tr("Off (as made)");
 }
 static const char* const kGcWidescreenChoices[] = {"global", "16:9", "game"};
+// The help line for a GameCube game's Widescreen, as `game` has it set.
+static std::string GcWidescreenHelp(const riftwii::GameSettings& game, const std::string& id)
+{
+	const riftwii::TvShape shape = riftwii::gc_tv_shape(game, id, riftwii::wii::GcConsoleNow());
+	if (!riftwii::wii::TvShapeSwitchable() || shape == riftwii::TvShape::Wide)
+		return tr("Makes the game fill a widescreen TV, but menus and text still stretch.");
+	if (shape == riftwii::TvShape::FourThree)
+		return tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.");
+	return tr("Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.");
+}
 static const char* const kGcLanChoices[] = {"off", "lan", "host", "join"};
 static std::string GcLanName(const std::string& v, const std::string& host = "")
 {
@@ -19297,16 +19307,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcWidescreen &&
 				 riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no)
 				say(tr("16:9 isn't available for this game yet."));
-			else if (ref.what == RowRef::What::GcWidescreen) {
-				const riftwii::TvShape shape =
-					riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow());
-				if (!riftwii::wii::TvShapeSwitchable() || shape == riftwii::TvShape::Wide)
-					say(tr("Makes the game fill a widescreen TV, but menus and text still stretch."));
-				else if (shape == riftwii::TvShape::FourThree)
-					say(tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."));
-				else
-					say(tr("Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."));
-			}
+			else if (ref.what == RowRef::What::GcWidescreen)
+				say(GcWidescreenHelp(state.model.game, state.game_id));
 			else if (ref.what == RowRef::What::GcLan)
 				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
 			else if (ref.what == RowRef::What::GcLanPublic)
@@ -19418,6 +19420,11 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 									UsbClassicOnDefault(state));
 							if (ref.what == RowRef::What::GcLan && i >= 0 && i < kGcLanCount)
 								return GcLanChoiceHelp(kGcLanChoices[i]);
+							if (ref.what == RowRef::What::GcWidescreen && i >= 0 && static_cast<std::size_t>(i) < std::size(kGcWidescreenChoices)) {
+								riftwii::GameSettings asPicked = state.model.game;
+								asPicked.gc_widescreen = kGcWidescreenChoices[i];
+								return GcWidescreenHelp(asPicked, state.game_id);
+							}
 							return about;
 						};
 						RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,

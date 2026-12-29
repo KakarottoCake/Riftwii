@@ -83,11 +83,12 @@ bool SendConsoleSetting() {
     return false;
 }
 
-// What KeepAccessForLaunch changed goes back as it was. False when it can't.
+// What KeepAccessForLaunch changed goes back as it was. False when it can't:
+// then it stays noted, so the next way out tries again.
 bool UndoEsChange() {
-    const bool undone = keepaccess_undo(&g_es_change) != 0;
+    if (keepaccess_undo(&g_es_change) == 0) return false;
     g_es_change = keepaccess_change{};
-    return undone;
+    return true;
 }
 
 // Every way out through std::exit (back to the Homebrew Channel, a launch
