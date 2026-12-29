@@ -102,6 +102,7 @@ bool TvShapeSwitchable() { return mem::TestWiiUPicture() || (is_wii_u() && !runn
 void TvShapeForMenu() {
     if (!TvShapeSwitchable()) return;
     g_starting = false;
+    g_gamecube = false;  // a GameCube launch that came back
     RegisterRestoreAtExit();
     const bool wide = MenuWidescreen();
     if (g_sent == (wide ? 1 : 0)) return;  // called again for another menu setting
