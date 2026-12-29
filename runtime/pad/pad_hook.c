@@ -2536,9 +2536,17 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
     }
     /* Where the game's own WPADProbe found a real controller, its answer
      * and type stand, even if a recheck in the read above already saw it go
-     * (CodeRabbit on #609): the stand-in answers from the next probe. */
+     * (CodeRabbit on #609): the stand-in answers from the next probe.
+     * WPAD's answer to the KPAD read's own probe stands whatever it is
+     * (told_kpad), "busy" (-2) too, which WPAD says until the Wii Remote has
+     * answered a command. Told of the stand-in then, the 2006 KPAD took the
+     * Classic Controller for the stand-in's Nunchuk or bare Wii Remote and
+     * set up its format and pointer again, commands that kept WPAD busy: on
+     * a console it went back and forth without end, and the Classic
+     * Controller dropped out (Wii Play, Twilight Princess, as the pointer
+     * came on). */
     if (!c->home_on) {
-        if (chan >= 0 && result != 0 && pad_owner(c, (uint32_t)chan, 0) == RTSLOT_STANDIN) {
+        if (chan >= 0 && result != 0 && !told_kpad && pad_owner(c, (uint32_t)chan, 0) == RTSLOT_STANDIN) {
             if (pad_in_ram(type)) *type = PAD_DEV_STANDIN;
             return 0;
         }
@@ -2554,7 +2562,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
     owner = chan >= 0 ? pad_owner(c, (uint32_t)chan, t) : RTSLOT_NOBODY;
     if (owner != RTSLOT_HOME) {
         if (chan >= 0) rthome_probed(&c->home, (uint32_t)chan, told_kpad ? RTSLOT_WPAD_NO_CONTROLLER : result);
-        if (owner == RTSLOT_STANDIN && result != 0) {
+        if (owner == RTSLOT_STANDIN && result != 0 && !told_kpad) {
             if (pad_in_ram(type)) *type = PAD_DEV_STANDIN;
             rt_interrupts_restore(msr);
             return 0;
@@ -2566,7 +2574,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         rt_interrupts_restore(msr);
         return result;
     }
-    if (result == 0) {
+    if (result == 0 || told_kpad) {
         /* The game's own WPADProbe found a real controller on the HOME
          * Menu's channel (a recheck in the read above saw the slot's last
          * one go): its answer and type stand, and the HOME Menu's stand-in
