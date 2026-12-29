@@ -31,7 +31,10 @@
 #include "riftwii/iosimage.hpp"
 #include "riftwii/iospiece.hpp"
 #include "riftwii/iosstart.hpp"
+#include "boot.hpp"
 #include "gcadapter.hpp"
+#include "hidpads.hpp"
+#include "padhook.hpp"
 #include "sdfile.hpp"
 #include "usbcatalog.hpp"
 #include "usbhold.hpp"
@@ -79,6 +82,7 @@ int g_piece_ios = 0;
 // The drive's program is one the piece can put an image in the place of; else why not.
 std::string g_piece_image_problem;
 bool g_piece_has_game = false;
+bool g_game_on_usb = false;  // where the game the piece has is, or was last
 // Who has the card since RiftWii last let go of it for the piece.
 IosCardTurn g_card_turn;
 IosDriveTurn g_drive_turn;
@@ -526,7 +530,7 @@ bool LogIosPieceState(const char* when, std::string& error) {
     if (!g_piece_has_game) return true;
     const iosrt_disc_state& disc = state.disc;
     if (disc.set && disc.reads != 0 && disc.failed == 0 && disc.bad_places == 0 && disc.short_rooms == 0) return true;
-    error = "the game's reads were not all answered from the card by RiftWii's piece";
+    error = "the game's reads were not all answered by RiftWii's piece";
     return false;
 }
 
@@ -747,7 +751,7 @@ bool LetGoOfDrive(const u8* sector0, u8* work, iosrt_drive& drive, std::string& 
         error = "IOS has not answered all of RiftWii's own USB requests, so the drive stays with RiftWii";
         return false;
     }
-    USB_Deinitialize();
+    release_menu_usb_for_game();  // it also keeps the list of controllers for the launch
     hold_usb_for_ios_piece(true);
     g_drive_turn.begin();
     return true;
@@ -839,12 +843,14 @@ namespace {
 constexpr int kOnlyIos = 58;
 
 // One request, on a handle of its own. `known`: whether the piece surely is done
-// with it; `room` is lost otherwise. -6 when there is no such device.
-s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
+// with it; `room`, whose `bytes` from `from` on go with it, is lost otherwise. -6 when
+// there is no such device.
+s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known, int limit_ms = kCardReplyMs, u32 from = 0) {
     s32 handle = 0, answer = 0;
     known = OpenPiece(handle);
     if (!known || handle < 0) return known ? handle : -1;
-    known = AskOne(handle, question, nullptr, 0, answer, room != nullptr ? room->get() : nullptr, bytes, kCardReplyMs);
+    known = AskOne(handle, question, nullptr, 0, answer, room != nullptr ? room->get() + from : nullptr, bytes,
+                   limit_ms);
     if (!known) {
         if (room != nullptr) room->release();
         return -1;
@@ -853,16 +859,17 @@ s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
     return answer;
 }
 
-// The game's image out of the drive's place and the card back from the piece,
-// whatever it had started of it. False, with the reason, as TakeCard.
+// The game's image out of the disc drive's place and the card or the USB drive back
+// from the piece, whatever it had started of it. False, with the reason, as TakeCard.
 bool EndGameInPiece(std::string& why) {
     bool known = false;
     const s32 cleared = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
     s32 stopped = cleared;
     for (int tries = 0; known && cleared == 0 && tries < kStopTries && (tries == 0 || stopped != 0); ++tries)
-        stopped = AskAlone(IOSRT_CARD_STOP, nullptr, 0, known);
-    if (g_card_turn.is_over()) g_piece_has_game = false;
-    return TakeCard(why);
+        stopped = AskAlone(g_game_on_usb ? IOSRT_DRIVE_STOP : IOSRT_CARD_STOP, nullptr, 0, known,
+                           g_game_on_usb ? kDriveReplyMs : kCardReplyMs);
+    if (g_game_on_usb ? g_drive_turn.is_over() : g_card_turn.is_over()) g_piece_has_game = false;
+    return g_game_on_usb ? TakeDrive(why) : TakeCard(why);
 }
 
 }  // namespace
@@ -872,11 +879,14 @@ std::string IosPieceGameProblem(const LaunchSource& source) {
     if (!IosPieceStarted()) return "no copy with RiftWii's piece runs";
     if (g_piece_kind != IosPiece::Count) return "the piece was started without its detours: use `iosmemory 58 piece count`";
     if (g_piece_ios != kOnlyIos || IOS_GetVersion() != kOnlyIos)
-        return "games play from the card on a copy of IOS58 only, not IOS" + std::to_string(IOS_GetVersion());
+        return "games play through the piece on a copy of IOS58 only, not IOS" + std::to_string(IOS_GetVersion());
     if (!g_piece_image_problem.empty()) return "the disc drive's program can't take an image: " + g_piece_image_problem;
-    if (source.kind == LaunchSource::Kind::Usb || game.device == ImageDevice::Usb || game.wbfs_slot >= 0)
-        return "RiftWii's piece can't read a USB drive yet";
-    if (source.kind != LaunchSource::Kind::Sd) return "this is not a game on the SD card";
+    const bool on_usb = source.kind == LaunchSource::Kind::Usb;
+    if ((!on_usb && source.kind != LaunchSource::Kind::Sd) || on_usb != (game.device == ImageDevice::Usb))
+        return "this is not a game on the SD card or a USB drive";
+    if (on_usb && usb_held_by_ios_piece()) return "RiftWii's piece may still have the USB drive from before";
+    if (on_usb && usb_is_raw_disc())
+        return "RiftWii's piece reads USB drives with 512-byte sectors only, and a USB DVD drive's have 2048";
     if (game.gamecube) return "RiftWii's piece plays no GameCube games";
     if (game.share) return "RiftWii's piece can't read a network share";
     if (game.format == UsbImageFormat::Rvz) return "RiftWii's piece can't read an RVZ: use an ISO or a WBFS";
@@ -887,12 +897,43 @@ std::string IosPieceGameProblem(const LaunchSource& source) {
 }
 
 bool IosPieceHasGame() { return g_piece_has_game; }
+bool IosPieceGameOnUsb() { return g_piece_has_game && g_game_on_usb; }
+
+namespace {
+
+// Why the game can't have the drive because of what else is on USB, or empty. An
+// Xbox 360 pad is read through /dev/usb/ven, as the drive is. Two programs on that
+// at once were never tried.
+std::string UsbPadProblem() {
+    HidPadsPreload(true);
+    if (HidPadsXboxPlugged() != 0)
+        return "an Xbox 360 controller is plugged in, which needs the same part of IOS as the USB drive: unplug it";
+    return "";
+}
+
+// The same for the controllers on /dev/usb/hid, once libogc's USB is shut down: on
+// an IOS whose hid has no version they are read through /dev/usb/ven too.
+std::string UsbHidProblem() {
+    const GcAdapterMode adapter = CurrentLaunchExtras().gc_adapter;
+    if (adapter != GcAdapterMode::Auto && adapter != GcAdapterMode::On && !HidPadsWanted()) return "";
+    if (usb_hid_present()) return "";
+    return "the GameCube adapter and USB controllers can't be read on /dev/usb/hid here, and the USB drive needs the "
+           "other way: turn both off";
+}
+
+}  // namespace
 
 bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     if (!CheckIosPiece(error)) return false;
-    // In MEM2 as it goes to IOS, in whole cache lines.
+    const bool on_usb = game.device == ImageDevice::Usb;
+    if (on_usb) {
+        error = UsbPadProblem();
+        if (!error.empty() || !mount_usb_files(error)) return false;
+    }
+    // In MEM2 as it goes to IOS, in whole cache lines. Behind the list, two sectors
+    // for what names the USB drive.
     constexpr u32 kRoom = (ios_piece::kDiscListBytes + 31) & ~31u;
-    std::size_t allocation = kRoom;
+    std::size_t allocation = kRoom + 2 * IOSRT_SECTOR_BYTES;
     void* const raw = mem::TryMem2Alloc(allocation);
     if (raw == nullptr) {
         error = "no room in MEM2 for the image's list of pieces";
@@ -900,7 +941,14 @@ bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     }
     NandBytes room(static_cast<u8*>(raw), &std::free);
     std::size_t bytes = 0;
-    if (!put_ios_disc_list(game.fragments, room.get(), ios_piece::kDiscListBytes, bytes, error)) return false;
+    if (!put_ios_disc_list(game.fragments, on_usb ? IOSRT_ON_DRIVE : IOSRT_ON_CARD, room.get(),
+                           ios_piece::kDiscListBytes, bytes, error))
+        return false;
+    if (on_usb && !read_usb_sectors(0, 1, room.get() + kRoom)) {
+        room.release();  // a request that was given up may still write to it
+        error = "RiftWii itself could not read the USB drive's sector 0";
+        return false;
+    }
     // The real drive still answers. An error is a fact to log too: the game must
     // not need the drive.
     bool inserted = false;
@@ -909,16 +957,32 @@ bool StartIosPieceGame(const ImageGame& game, std::string& error) {
     else drive = inserted ? "a disc is in the drive" : "the drive is empty";
     Say("IOS memory: before the game: " + drive);
     Say("IOS memory: " + game.id + " (" + (game.format == UsbImageFormat::Iso ? "ISO" : "WBFS") + ") is in " +
-        std::to_string(game.fragments.entries.size()) + " fragments on the card, " +
+        std::to_string(game.fragments.entries.size()) + " fragments on the " + (on_usb ? "USB drive, " : "card, ") +
         std::to_string(game.fragments.size) + " sectors in all; the list takes " + std::to_string(bytes) + " bytes");
     std::string ignored;
     di::close_partition(ignored);
-    Say("IOS memory: RiftWii lets go of the card for good and its piece plays the game from it. The log on the card "
-        "ends here; more lines follow only if the launch comes back");
-    if (!LetGoOfCard(error)) return false;
+    g_game_on_usb = on_usb;
     bool known = false;
-    s32 answer = AskAlone(IOSRT_CARD_START, nullptr, 0, known);
+    s32 answer = 0;
     const char* step = "start the card";
+    if (on_usb) {
+        Say("IOS memory: RiftWii lets go of the USB drive for good and its piece plays the game from it");
+        iosrt_drive drive;
+        std::string why;
+        if (!LetGoOfDrive(room.get() + kRoom, room.get() + kRoom + IOSRT_SECTOR_BYTES, drive, error) ||
+            !(error = UsbHidProblem()).empty()) {
+            if (!TakeDrive(why)) error += "; " + why;
+            return false;
+        }
+        std::memcpy(room.get() + kRoom, &drive, sizeof(drive));
+        answer = AskAlone(IOSRT_DRIVE_START, &room, sizeof(drive), known, kDriveReplyMs, kRoom);
+        step = "start the USB drive";
+    } else {
+        Say("IOS memory: RiftWii lets go of the card for good and its piece plays the game from it. The log on the card "
+            "ends here; more lines follow only if the launch comes back");
+        if (!LetGoOfCard(error)) return false;
+        answer = AskAlone(IOSRT_CARD_START, nullptr, 0, known);
+    }
     if (known && answer == 0) {
         step = "take the image's list";
         answer = AskAlone(IOSRT_DISC_SET, &room, static_cast<u32>(bytes), known);
@@ -1131,7 +1195,8 @@ bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::st
     g_test_ios_announced = nullptr;
     g_announced_block = nullptr;
     g_piece_waiting = false;  // no request outlives a reload
-    if (!sd_held_by_ios_piece()) g_piece_has_game = false;  // reload_ios ends the hold with the old IOS
+    // reload_ios ends the hold with the old IOS
+    if (!sd_held_by_ios_piece() && !usb_held_by_ios_piece()) g_piece_has_game = false;
     if (reload == ReloadResult::Terminal) {
         // What the stub did is told apart here: called and done, or never
         // called. reload_ios only returns this once MEM2 reads back, and as

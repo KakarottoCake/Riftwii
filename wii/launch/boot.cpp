@@ -1658,7 +1658,7 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
 // depends on d2x's own USB asks di::frag_device() (settle_gc_adapter).
 std::uint32_t image_device() {
 #ifdef RIFTWII_TEST_BUILD
-    if (IosPieceHasGame()) return 2;
+    if (IosPieceHasGame()) return IosPieceGameOnUsb() ? 1 : 2;
 #endif
     return di::frag_device();
 }

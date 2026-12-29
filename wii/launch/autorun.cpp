@@ -50,8 +50,8 @@ namespace {
 
 // After `iosmemory <ios> piece`: the game could run on another IOS unseen.
 constexpr char kPieceNotAsked[] =
-    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card, without mod packs can "
-    "start: the other launches do not check for the piece";
+    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card or a USB drive, without "
+    "mod packs can start: the other launches do not check for the piece";
 
 // Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
 std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
@@ -59,6 +59,12 @@ std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs
     if (source.kind != LaunchSource::Kind::Disc) {
         const std::string problem = IosPieceGameProblem(source);
         if (!problem.empty()) return problem;
+        if (source.kind == LaunchSource::Kind::Usb) {
+            if (packs) return "mod packs can't be used yet with a game RiftWii's piece reads from a USB drive";
+            if (!room && needs_launch_pipeline(false, save_mode))
+                return "saves can't be kept on the card or the drive yet with a game RiftWii's piece reads from a USB "
+                       "drive: pick the Wii's own memory";
+        }
         if (packs) return "RiftWii's piece has the card while the game runs, so mod packs on it can't be read";
         if (!room && needs_launch_pipeline(false, save_mode))
             return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
@@ -412,7 +418,7 @@ void RunAutorun() {
                    (cmd == "probe" || cmd == "layout" || cmd == "meta" || cmd == "dump" || cmd == "dol" || cmd == "xml")) {
             // These would start a cIOS for the image, in place of the copy.
             ok = false;
-            error = "after iosmemory's piece a game on the card is only for `launch`";
+            error = "after iosmemory's piece a game on the card or a USB drive is only for `launch` and `readtest`";
         } else if (cmd == "probe") {
             ok = s.ensure_probe(error);
         } else if (cmd == "layout") {

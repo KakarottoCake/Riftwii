@@ -148,10 +148,10 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
                    std::size_t out_size, std::string& error);
 
 // The list of a game's image for IOSRT_DISC_SET: the one d2x gets, with a piece
-// of zeroes in each of its gaps. `out` has room for `room` bytes, at most
+// of zeroes in each of its gaps. `device` is IOSRT_ON_CARD or IOSRT_ON_DRIVE. `out` has room for `room` bytes, at most
 // ios_piece::kDiscListBytes; `bytes` is what was filled. False, with the reason, for a list
 // that is not in order, does not fit, or is not of one disc.
-bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
+bool put_ios_disc_list(const D2xFragmentList& map, std::uint32_t device, std::uint8_t* out, std::size_t room, std::size_t& bytes,
                        std::string& error);
 
 }  // namespace riftwii

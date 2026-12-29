@@ -789,7 +789,7 @@ void test_piece_answers() {
     p.ask(6, IOSRT_ASK_STATE, 0x13600004, sizeof(iosrt_state));
     p.ask(2, 0);  // close
     const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST), bad = static_cast<u32>(IOSRT_BAD_REQUEST);
-    const u32 expected[] = {0,       0x52494654, 5,       kStartNumber, unknown, unknown,
+    const u32 expected[] = {0,       0x52494654, 6,       kStartNumber, unknown, unknown,
                             unknown, unknown,    bad,     bad,          bad,     0};
     p.run();
     EXPECT_FALSE(p.arm.failed);
@@ -1473,11 +1473,11 @@ u32 word_on_disc(u32 word) {
     return 0;
 }
 
-Bytes disc_list(const D2xFragmentList& map) {
+Bytes disc_list(const D2xFragmentList& map, u32 device = IOSRT_ON_CARD) {
     Bytes out(ios_piece::kDiscListBytes);
     std::size_t bytes = 0;
     std::string error;
-    EXPECT_TRUE(put_ios_disc_list(map, out.data(), out.size(), bytes, error));
+    EXPECT_TRUE(put_ios_disc_list(map, device, out.data(), out.size(), bytes, error));
     EXPECT_EQ(error, "");
     out.resize(bytes);
     return out;
@@ -1519,13 +1519,28 @@ struct Game : Piece {
         arm.memory[at + 12] = out;
         return call_routine(ios_disc::kIoctlAt, at, 30, 0);
     }
+    // The game's image on the first USB drive in place of the card.
+    void start_on_drive() {
+        usb.drives = {FakeDrive()};
+        EXPECT_EQ(start_first(*this), 0u);
+        EXPECT_EQ(set_disc(*this, disc_list(kMap, IOSRT_ON_DRIVE)), 0u);
+        on_drive = true;
+    }
+    bool on_drive = false;
+    u32 image_word(u32 word) const {
+        if (!on_drive) return word_on_disc(word);
+        for (const D2xFragment& piece : kPiecesOnCard)
+            if (word / 128 >= piece.offset && word / 128 - piece.offset < piece.count)
+                return usb.drives[0].word(piece.sector + word / 128 - piece.offset, word % 128);
+        return 0;
+    }
     // Both what the program's own cache has and what is in memory.
     void check_read(u32 out, u32 bytes, u32 word) {
         arm.memory[out - 4] = arm.memory[out + bytes] = 0x77777777;
         EXPECT_EQ(command(0xA8, bytes, word, out, bytes), 0u);
         u32 wrong = 0;
         for (u32 i = 0; i < bytes; i += 4)
-            if (arm.memory[out + i] != word_on_disc(word + i / 4) || arm.seen(out + i) != arm.memory[out + i]) ++wrong;
+            if (arm.memory[out + i] != image_word(word + i / 4) || arm.seen(out + i) != arm.memory[out + i]) ++wrong;
         EXPECT_EQ(wrong, 0u);
         EXPECT_TRUE(arm.memory[out - 4] == 0x77777777 && arm.memory[out + bytes] == 0x77777777);
     }
@@ -1534,7 +1549,7 @@ constexpr u32 kDriveError = 0xA000;
 
 void test_disc_list() {
     const Bytes list = disc_list(kMap);
-    const u32 expected[] = {kDiscSectors, 7,
+    const u32 expected[] = {kDiscSectors, 7, IOSRT_ON_CARD,
                             0, 5000, 100, 100, 9000, 3, 103, 7000, 497, 600, 0xFFFFFFFF, 400, 1000, 100000, 8,
                             1008, 0xFFFFFFFF, kDiscSectors - 2 - 1008, kDiscSectors - 2, 60, 2};
     EXPECT_EQ(list.size(), sizeof(expected));
@@ -1546,13 +1561,13 @@ void test_disc_list() {
     std::size_t bytes = 0;
     std::string error;
     const auto refused = [&](const D2xFragmentList& map, const char* reason, std::size_t room) {
-        EXPECT_FALSE(put_ios_disc_list(map, out.data(), room, bytes, error));
+        EXPECT_FALSE(put_ios_disc_list(map, IOSRT_ON_CARD, out.data(), room, bytes, error));
         EXPECT_TRUE(error.find(reason) != std::string::npos);
         EXPECT_EQ(bytes, std::size_t{0});
     };
     refused({0, {{0, 7, 1}}}, "no Wii disc", out.size());
     refused({IOSRT_DISC_MOST_SECTORS + 1, {{0, 7, 1}}}, "no Wii disc", out.size());
-    refused({100, {}}, "nothing on the card", out.size());
+    refused({100, {}}, "nothing in it", out.size());
     refused({100, {{0, 7, 0}}}, "damaged", out.size());
     refused({100, {{0, 7, 10}, {9, 50, 1}}}, "damaged", out.size());
     refused({100, {{10, 7, 10}, {0, 50, 1}}}, "damaged", out.size());
@@ -1561,13 +1576,14 @@ void test_disc_list() {
     refused({100, {{0, 0xFFFFFFFE, 3}}}, "damaged", out.size());
     refused({100, {{0, 0xFFFFFFFF, 1}}}, "damaged", out.size());  // the number that stands for a gap
     // The last sectors there can be.
-    EXPECT_EQ(get32(disc_list({100, {{0, 0xFFFFFFFE, 2}}}), 12), 0xFFFFFFFEu);
-    refused(kMap, "too many pieces: 7", 8 + 6 * 12);
+    EXPECT_EQ(get32(disc_list({100, {{0, 0xFFFFFFFE, 2}}}), 16), 0xFFFFFFFEu);
+    EXPECT_EQ(get32(disc_list(kMap, IOSRT_ON_DRIVE), 8), static_cast<u32>(IOSRT_ON_DRIVE));
+    refused(kMap, "too many pieces: 7", 12 + 6 * 12);
     D2xFragmentList most{IOSRT_DISC_PIECES + 1, {}};
     for (u32 i = 0; i < IOSRT_DISC_PIECES; ++i) most.entries.push_back({i, 10 + i * 2, 1});
     refused(most, "too many pieces: 20001, at most 20000", out.size());
     most.size = IOSRT_DISC_PIECES;
-    EXPECT_TRUE(put_ios_disc_list(most, out.data(), out.size(), bytes, error));
+    EXPECT_TRUE(put_ios_disc_list(most, IOSRT_ON_CARD, out.data(), out.size(), bytes, error));
     EXPECT_EQ(bytes, out.size());
     // The piece takes that one, and finds both ends of it.
     Game g;
@@ -1664,9 +1680,10 @@ void test_bad_lists() {
     const Bytes bad[] = {with(0, 0),          with(0, IOSRT_DISC_MOST_SECTORS + 1), with(0, kDiscSectors - 1),
                          with(0, kDiscSectors + 1), with(1, 0),                     with(1, 6),
                          with(1, 8),          with(1, 0xFFFFFFFF),                  with(1, 0x15555556 + 7),
-                         with(2, 1),          with(4, 0),                           with(4, 99),
-                         with(4, 101),        with(4, 0xFFFFFFFF),                  with(5, 99),
-                         with(6, 0xFFFFFFFE), with(22, 3)};
+                         with(3, 1),          with(5, 0),                           with(5, 99),
+                         with(5, 101),        with(5, 0xFFFFFFFF),                  with(6, 99),
+                         with(7, 0xFFFFFFFE), with(23, 3),
+                         with(2, 0),          with(2, 3),                           with(2, IOSRT_ON_DRIVE)};
     for (const Bytes& list : bad) {
         EXPECT_EQ(set_disc(g, list), kBadRequest);
         EXPECT_EQ(g.state().disc.set, 0u);
@@ -1732,6 +1749,63 @@ void test_game_reads() {
         EXPECT_EQ(g.device_opens, 1);
         EXPECT_EQ(g.slot.opens, 1);
     }
+}
+
+// The same game from a USB drive, with the card left alone.
+void test_game_on_drive() {
+    for (const bool by_processor : {false, true}) {
+        Game g;
+        g.usb.by_processor = by_processor;
+        g.start_on_drive();
+        g.check_read(0x00400000, 32, 0);
+        g.check_read(0x10000040, 0x18000, 90 * 128);
+        g.check_read(0x01000000, 0x2000, 990 * 128 + 127);
+        g.check_read(0x00400020, 0x400, (kDiscSectors - 2) * 128);
+        EXPECT_EQ(g.state().disc.failed, 0u);
+        // The drive is the game's meanwhile, and nobody starts it a second time.
+        EXPECT_EQ(g.now(IOSRT_DRIVE_SUM, 5, 1), kBadRequest);
+        EXPECT_EQ(g.now(IOSRT_DRIVE_STOP), kBadRequest);
+        EXPECT_EQ(start_first(g), kBadRequest);
+        EXPECT_EQ(g.slot.opens, 0);
+        EXPECT_EQ(g.slot.reads, 0);
+        EXPECT_EQ(g.now(IOSRT_DISC_CLEAR), 0u);
+        EXPECT_EQ(g.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_FALSE(g.usb.handle_open);
+    }
+    // A list that goes past the drive's end, and one for the device not started.
+    Game g;
+    g.usb.drives = {FakeDrive()};
+    g.usb.drives[0].last_sector = 100006;  // the piece with the highest sector ends at 100007
+    EXPECT_EQ(start_first(g), 0u);
+    EXPECT_EQ(set_disc(g, disc_list(kMap, IOSRT_ON_DRIVE)), kBadRequest);
+    EXPECT_EQ(set_disc(g, disc_list(kMap, IOSRT_ON_CARD)), kBadRequest);
+    EXPECT_EQ(g.state().disc.set, 0u);
+    // With both started, a device that is neither.
+    EXPECT_EQ(g.now(IOSRT_CARD_START), 0u);
+    for (const u32 neither : {0u, 3u, 0xFFFFFFFFu}) EXPECT_EQ(set_disc(g, disc_list(kMap, neither)), kBadRequest);
+    EXPECT_EQ(g.state().disc.set, 0u);
+    // Unplugged: every read is an error.
+    Game gone;
+    gone.start_on_drive();
+    gone.check_read(0x00400020, 0x200, 0);
+    gone.usb.fault = FakeUsb::Unplug;
+    gone.usb.fault_at = 0;
+    for (int i = 0; i < 3; ++i) EXPECT_EQ(gone.command(0xA8, 0x200, 0, 0x00400000, 0x200), kDriveError);
+    EXPECT_EQ(gone.state().disc.last_answer, IOSRT_DRIVE_ERROR);
+    // IOS keeps a request for good: it may write to the room at any time, so not
+    // even the zeroes of a gap are given any more.
+    Game lost;
+    lost.start_on_drive();
+    lost.usb.fault = FakeUsb::Lost;
+    lost.usb.fault_at = 1;
+    EXPECT_EQ(lost.command(0xA8, 0x200, 0, 0x00400000, 0x200), kDriveError);
+    EXPECT_EQ(lost.state().drive.stuck, 1u);
+    EXPECT_EQ(lost.command(0xA8, 0x200, 700 * 128, 0x00400000, 0x200), kDriveError);
+    EXPECT_EQ(lost.now(IOSRT_DISC_CLEAR), 0u);
+    EXPECT_EQ(set_disc(lost, disc_list(kMap, IOSRT_ON_DRIVE)), kBadRequest);
+    EXPECT_EQ(lost.now(IOSRT_DRIVE_STOP), kUsbError);
+    lost.usb.answer_owed();
+    EXPECT_EQ(lost.now(IOSRT_DRIVE_STOP), 0u);
 }
 
 // A read that can't be answered: an error for the drive's program, at once, and
@@ -1925,6 +1999,7 @@ int main() {
     test_disc_list();
     test_bad_lists();
     test_game_reads();
+    test_game_on_drive();
     test_game_errors();
     test_second_image();
     test_turns();

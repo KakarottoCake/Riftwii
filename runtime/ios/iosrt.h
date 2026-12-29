@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 5u
+#define IOSRT_VERSION 6u
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -34,7 +34,7 @@ enum {
     IOSRT_CARD_START = 5,
     IOSRT_CARD_SUM = 6, /* in: struct iosrt_card_range; out: struct iosrt_sum */
     IOSRT_CARD_STOP = 7,
-    /* From here on the disc drive's program gets its answers from the card. */
+    /* From here on the disc drive's program gets its answers from the card or the drive. */
     IOSRT_DISC_SET = 8, /* in: struct iosrt_disc_list and its pieces */
     IOSRT_DISC_CLEAR = 9,
     IOSRT_DISC_READ = 10, /* only for the detours. in: struct iosrt_card_range, of the disc */
@@ -123,17 +123,18 @@ enum {
 #define IOSRT_DISC_HOLE 0xFFFFFFFFu
 #define IOSRT_DISC_MOST_SECTORS 0xFDA700u /* a disc of two layers */
 struct iosrt_disc_piece {
-    uint32_t at, card_sector, sectors;
+    uint32_t at, card_sector, sectors; /* `card_sector`: of the image's device */
 };
+enum { IOSRT_ON_CARD = 1, IOSRT_ON_DRIVE = 2 };
 struct iosrt_disc_list {
-    uint32_t sectors, pieces;
+    uint32_t sectors, pieces, device;
 };
 struct iosrt_disc_state {
     uint32_t set, sectors, pieces;
     /* All counted from when the image was set. */
     uint32_t reads, read_sectors; /* what the disc drive's program asked for */
     uint32_t refused;             /* reads outside of the disc: some games do that on purpose */
-    uint32_t failed;              /* reads the card did not give */
+    uint32_t failed;              /* reads the card or the drive did not give */
     uint32_t bad_places;          /* reads to memory no read may go to */
     uint32_t short_rooms;         /* reads longer than the room they name */
     uint32_t last_at, last_bytes, last_to;     /* of the last of those four */

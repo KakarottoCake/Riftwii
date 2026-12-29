@@ -11,7 +11,7 @@ Wii's memory.
 files and start a copy of one installed IOS from memory, unchanged or with one
 small piece of RiftWii's own in it. That piece answers that it is there, and
 in IOS58 it can also look in on what goes to the disc drive, changing nothing.
-No game is served from the card or a USB drive by it, and every launch still
+No player's launch uses any of it: every launch without those test commands
 works as before.
 
 ## What exists
@@ -106,7 +106,7 @@ not start, until IOS is loaded anew. The piece has no code that writes to a driv
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
 card, with no cIOS and nothing in the drive. It has to be a whole ISO or WBFS on
-the card. Each of these is refused, with its own reason: a USB drive, a network
+the card. Each of these is refused, with its own reason: a network
 share, an RVZ, a GameCube game, mod packs, saves kept on the card, code mods and
 RiftPlay. A game that loads another IOS itself while it runs is not known before
 the launch, so that one is not refused: it loses the piece at that moment.
@@ -117,7 +117,15 @@ launch stops before the game starts, RiftWii takes the card back, and the lines
 since then are added to the log. Once the game runs, nothing shows the piece's
 counts any more.
 
-`readtest`, after `sd <game>` or `disc`, compares the ways to read a game. It opens
+`usb <game>` in place of `sd <game>` plays it from the USB drive, a WBFS partition
+included. RiftWii hands the drive over as `iosusb` does, and the card and the log stay
+RiftWii's as for a disc. Refused as well: a USB DVD drive, more than one drive that
+fits, a wired Xbox 360 controller that is plugged in while USB controllers are on, and
+the GameCube adapter or USB controllers when they can't be read on `/dev/usb/hid`. The
+last two would need `/dev/usb/ven`, which the drive uses. While the piece has the drive,
+RiftWii's controller code does not open that device at all.
+
+`readtest`, after `sd <game>`, `usb <game>` or `disc`, compares the ways to read a game. It opens
 the game as `launch` would: through d2x, or through the piece after `iosmemory 58
 piece count`. Then it reads up to 32 MB of the game's files in order, 128 KB at a
 time, and up to 512 parts of 32 KB from all over them. It does all that three times,
@@ -263,16 +271,16 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   that were there, and goes on behind them. RiftWii takes those instructions from
   the console's own file at that moment; none are in RiftWii.
 - The disc drive's program does not wait for anything in the piece. The piece
-  opens one device only, the card's, and never `/dev/di`.
+  opens the card's or the USB drive's device only, and never `/dev/di`.
 - For the ARM's caches, each changed word is written out of the data cache, the
   write buffer is drained, and the word's line is dropped from the instruction
   cache.
 
-## How a game is read from the card
+## How a game is read from the card or a USB drive
 
 - RiftWii gives the piece the same list of the image's fragments that d2x gets.
-  In it every sector of the disc is either on the card, at a given place, or
-  empty. The piece takes the list into its own memory first and then checks it:
+  In it every sector of the disc is either on the card or the USB drive, at a given
+  place, or empty. One word says which of the two it is for the whole image. The piece takes the list into its own memory first and then checks it:
   the count, the order, no gaps or overlaps, and that the pieces add up to the
   disc's size. RiftWii has checked the same before.
 - The disc drive's program goes on opening the partition, decrypting and
@@ -280,11 +288,11 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   reads, the disc's ID, the cover, a reset and a few more. What it does not know
   goes to the drive.
 - A read runs through the piece's own room of 32 KB: the piece's process fills it
-  from the card, and the disc drive's thread copies it to where the game wants it.
+  from the card or the drive, and the disc drive's thread copies it to where the game wants it.
   Reading straight into the game's memory would save that copy. It is left out
   until the two ways can be compared.
 - A read past the disc's end, to memory that is not the game's, longer than the
-  room it names, or that the card fails is answered with a drive error, at once.
+  room it names, or that the card or the USB drive fails is answered with a drive error.
 - The disc drive's thread waits for the piece, and the piece never waits for the
   disc drive: it does not open `/dev/di`. When the piece's device is not there yet,
   the read fails instead of waiting.
@@ -294,6 +302,15 @@ Known limits:
 - **A card that never answers.** The piece waits for IOS's card driver without a time
   limit. If that never answers, the game's read never ends and the game stands
   still. By its source, d2x waits for the same driver in the same way.
+- **A USB request that IOS never answers.** The piece calls it off after its time
+  limit. If IOS does not give it back even then, no read is answered any more, empty
+  parts of the disc included, because IOS could still write to the room.
+- **A game that uses `/dev/usb/ven` itself**, for a microphone or a guitar. Then two
+  programs use that device at once. RiftWii does not look for that.
+- **USB controllers and the drive together.** By its source, RiftWii reads the adapter
+  and the controllers on `/dev/usb/hid`, on a handle of its own, and the piece never
+  opens that. Whether both work at once is not known: with d2x, the adapter broke the
+  reads of games on a USB drive for testers.
 - **A game that loads another IOS while it runs.** The new IOS has no piece in it, so
   the game loses its disc at that moment. RiftWii has no list of such games and does
   not refuse them.
@@ -427,6 +444,11 @@ of each):
 no split ISOs and does not read exFAT. So only an ISO whose data ends below 4 GB can be on
 the card at all. A WBFS leaves out what a disc does not use, and can be split.
 
+`iosusb` there (29 December 2026, one run): three times in one start, with `ioscard`
+between, the piece read the same as RiftWii in all 24 parts of a file in 100 pieces. No
+request failed, ran out of time or needed a reset, and RiftWii had the drive back each
+time. Dolphin counted no write to the drive.
+
 `readtest` with Super Mario Galaxy, there too (one run): the piece, twice in one
 start, d2x on IOS249, both from the same scattered WBFS, and the disc drive with the
 game's disc read the same data in all of their rounds. The speeds from Dolphin say nothing about a Wii.
@@ -438,8 +460,9 @@ game's disc read the same data in all of their rounds. The speeds from Dolphin s
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
 - **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
   screen.
-- **The piece's USB reads.** They have run in the host tests only, against a
-  made-up USB driver.
+- **The piece's USB reads on a real drive.** `iosusb` ran in Dolphin once, with its
+  made-up drive, which never stalls, is slow or gets unplugged.
+- **A game from a USB drive.** It has run in the host tests only.
 - **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
 - **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.

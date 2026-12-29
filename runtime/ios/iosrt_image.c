@@ -6,17 +6,20 @@
 #include "iosrt_card.h"
 #include "iosrt_disc.h"
 #include "iosrt_ios.h"
+#include "iosrt_usb.h"
 
 static struct iosrt_disc_piece pieces[IOSRT_DISC_PIECES];
+static uint32_t device; /* of the image, IOSRT_ON_CARD or IOSRT_ON_DRIVE */
 
 /* Each piece starts where the last one ended and the last one ends with the
  * disc, so no sector is without an answer and none has two. */
 static int is_whole(uint32_t count, uint32_t sectors) {
+    int32_t (*const check)(uint32_t, uint32_t) = device == IOSRT_ON_DRIVE ? iosrt_drive_check : iosrt_card_check;
     uint32_t i, at = 0;
     for (i = 0; i < count; ++i) {
         const struct iosrt_disc_piece *const piece = &pieces[i];
         if (piece->at != at || piece->sectors == 0 || piece->sectors > sectors - at) return 0;
-        if (piece->card_sector != IOSRT_DISC_HOLE && iosrt_card_check(piece->card_sector, piece->sectors) != 0) return 0;
+        if (piece->card_sector != IOSRT_DISC_HOLE && check(piece->card_sector, piece->sectors) != 0) return 0;
         at += piece->sectors;
     }
     return at == sectors;
@@ -28,7 +31,7 @@ int32_t iosrt_image_set(const struct iosrt_disc_list *list, uint32_t bytes) {
     uint32_t count, sectors, i;
     /* Whole cache lines of its own, since what the cache has of it is dropped. */
     if (list == 0 || ((uint32_t)list & 31) != 0 || bytes < sizeof(*list) ||
-        bytes > sizeof(*list) + sizeof(pieces) || iosrt_state.disc.set || !iosrt_state.card.started ||
+        bytes > sizeof(*list) + sizeof(pieces) || iosrt_state.disc.set || iosrt_drive_is_busy() ||
         iosrt_state.detour != IOSRT_INSTALLED || iosrt_config.read_hash == 0)
         return IOSRT_BAD_REQUEST;
     ios_sync_before_read(list, (bytes + 31) & ~31u);
@@ -36,6 +39,10 @@ int32_t iosrt_image_set(const struct iosrt_disc_list *list, uint32_t bytes) {
     sectors = list->sectors;
     if (count == 0 || count > IOSRT_DISC_PIECES || bytes != sizeof(*list) + count * sizeof(pieces[0]) ||
         sectors == 0 || sectors > IOSRT_DISC_MOST_SECTORS)
+        return IOSRT_BAD_REQUEST;
+    device = list->device;
+    if (device == IOSRT_ON_CARD ? !iosrt_state.card.started
+                                : device != IOSRT_ON_DRIVE || !iosrt_state.drive.started)
         return IOSRT_BAD_REQUEST;
     /* Taken first and checked after, so nobody can change it in between. */
     from = (const uint32_t *)(list + 1);
@@ -58,6 +65,9 @@ int32_t iosrt_image_read(uint32_t sector, uint32_t count) {
     if (!iosrt_state.disc.set || count == 0 || count > IOSRT_CARD_ROOM_SECTORS ||
         sector >= iosrt_state.disc.sectors || count > iosrt_state.disc.sectors - sector)
         return IOSRT_BAD_REQUEST;
+    /* What IOS still writes to the room must not end up in a read, not even in one
+     * of a gap. */
+    if (iosrt_drive_is_busy()) return IOSRT_DRIVE_ERROR;
     /* The last piece that starts at or before it. */
     high = iosrt_state.disc.pieces;
     while (high - low > 1) {
@@ -73,7 +83,9 @@ int32_t iosrt_image_read(uint32_t sector, uint32_t count) {
             for (i = 0; i < now * (IOSRT_SECTOR_BYTES / 4); ++i)
                 iosrt_card_room[done * (IOSRT_SECTOR_BYTES / 4) + i] = 0;
         } else {
-            const int32_t result = iosrt_card_read(pieces[low].card_sector + inside, now, done);
+            const uint32_t from = pieces[low].card_sector + inside;
+            const int32_t result =
+                device == IOSRT_ON_DRIVE ? iosrt_drive_read(from, now, done) : iosrt_card_read(from, now, done);
             if (result != 0) return result;
         }
         done += now;
