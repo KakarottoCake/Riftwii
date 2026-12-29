@@ -616,7 +616,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |
-| `make_bookshelf_theme.py`, `make_indigo_theme.py` | Generating the built-in themes' artwork |
+| `make_bookshelf_theme.py`, `make_indigo_theme.py`, `make_riftwii_theme.py` | Generating the built-in themes' artwork |
 | `make_dashboard_theme.py`, `make_wave_theme.py`, `make_plaza_theme.py`, `themepaint.py` | Generating the Dashboard, Wave and Plaza community themes (RiftWii/themes) from arithmetic alone: pictures, looping backdrops, sounds and music; `themepaint.py` holds Wave's and Plaza's shared painting and sound helpers |
 | `shrink_theme_pictures.py` | Makes a theme's PNGs smaller with no visible change (6-bit colour; backdrop frames as the menu's RGB565) |
 | `make_case_colours.py`, `make_offline_games.py` | GameTDB-derived case-color and offline-game tables |
