@@ -39,6 +39,7 @@
 #include "netplayarm.hpp"
 #include "netwire.hpp"
 #include "plugins.hpp"
+#include "readtest.hpp"
 #include <unistd.h>
 #include "reportsend.hpp"
 #include "textfile.hpp"
@@ -346,6 +347,12 @@ void RunAutorun() {
             } else {
                 ok = StartIosFromMemory(static_cast<int>(ios), piece, mode == "mismatch", error);
             }
+        } else if (cmd == "readtest") {
+            // Times reads of the picked game's files, through whatever serves it.
+            s = Session(source, kAutorunLogPath);  // a new one opens the game for this
+            ok = mem::GuardLaunchMemory(error, [&] { return RunReadTest(source, error); });
+            if (reload_terminal_failure()) halt_after_terminal_reload();
+            LogOpen(kAutorunLogPath, true);
         } else if (cmd == "iospiece") {
             // What RiftWii's piece in the running IOS has seen up to now.
             ok = IosPieceStarted();

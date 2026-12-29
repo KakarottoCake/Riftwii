@@ -484,6 +484,15 @@ bool Session::ensure_probe(std::string& error) {
     return true;
 }
 
+#ifdef RIFTWII_TEST_BUILD
+bool Session::use_ios_piece(std::string& error) {
+    if (!IosPieceStarted() || source.kind == LaunchSource::Kind::Disc) return true;
+    error = IosPieceGameProblem(source);
+    from_ios_piece = error.empty();
+    return from_ios_piece;
+}
+#endif
+
 bool Session::probe_image(std::string& error) {
     logf("%s: virtual-disc probe\n", source.kind == LaunchSource::Kind::Usb ? "USB" : "SD");
     ProbeOptions virtual_disc;
@@ -546,14 +555,14 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
     SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
 #ifdef RIFTWII_TEST_BUILD
-    if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc) {
-        error = IosPieceGameProblem(source);
-        if (error.empty()) {
-            const std::string user = LaunchCardUser();
-            if (!user.empty()) error = "the card is the game's alone with RiftWii's piece, and this launch has " + user;
+    if (!s.use_ios_piece(error)) return false;
+    if (s.from_ios_piece) {
+        const std::string user = LaunchCardUser();
+        if (!user.empty()) {
+            s.from_ios_piece = false;
+            error = "the card is the game's alone with RiftWii's piece, and this launch has " + user;
+            return false;
         }
-        if (!error.empty()) return false;
-        s.from_ios_piece = true;
     }
 #endif
     if (!s.ensure_probe(error)) return false;

@@ -220,6 +220,7 @@ The build compiles every folder into one, so no two files share a name.
 | `menuios.cpp` | Which IOS the menu runs under (58 or a d2x cIOS slot) |
 | `ios_reload.cpp` | IOS reloads, and telling Dolphin apart from a Wii |
 | `iosimages.cpp` | Which installed IOS versions RiftWii knows, and the reader for their boot content (`docs/OWN_IOS.md`); test builds only |
+| `readtest.cpp` | Timing the same reads of a game through d2x, RiftWii's own piece or the disc (`docs/OWN_IOS.md`); test builds only |
 | `iosmemory.cpp` | Starting a copy of an installed IOS from MEM2, unchanged or with RiftWii's own piece in it (`docs/OWN_IOS.md`); test builds only |
 | `nandpermissions.cpp` | Opening and closing the running IOS's NAND permission check, with a note saved first so the next start closes a patch an interrupted run left open (`include/riftwii/nandcheck.hpp`, `tests/nandpermissions_tests.cpp`) |
 | `channel.cpp` | Offering and installing the Wii Menu channel |
@@ -339,6 +340,7 @@ reader helpers stay beside their source.
 | `iosimage` | Reading the file an IOS starts from and recognizing its kernel (`docs/OWN_IOS.md`) |
 | `iosstart` | The MEM2 block and ARM stub that put a copy of an IOS's boot content, unchanged or not, in place of the one the Wii loaded (`docs/OWN_IOS.md`) |
 | `iospiece` | Adding RiftWii's own piece to a copy of an IOS, when that is refused, and the piece's built ARM words with its detours (`docs/OWN_IOS.md`) |
+| `readplan` | Which parts of a game `readtest` reads (`docs/OWN_IOS.md`) |
 | `iosdisc` | Finding IOS's disc drive program and telling whether it is the known build (`docs/OWN_IOS.md`) |
 | `symsearch` | Finding SDK functions (IPC and its submit routine, PAD, the crash handler, OSReturnToMenu) in a game's code |
 | `hook` | Branch encoding and placing the resident runtime |

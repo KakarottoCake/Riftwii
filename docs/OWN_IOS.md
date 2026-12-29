@@ -24,6 +24,7 @@ works as before.
 | `runtime/ios/`, `Makefile.iosrt` | RiftWii's own piece, the program that runs inside IOS on the ARM. Its built words are kept in `src/patching/iosrt_words.inc`, so only a change to it needs devkitARM; CI builds them again and compares. |
 | `include/riftwii/iospiece.hpp`, `src/patching/iospiece.cpp` | Putting that piece into a copy of an IOS, and the checks that its memory is free |
 | `include/riftwii/iosdisc.hpp`, `src/patching/iosdisc.cpp` | Finds IOS's own disc drive program among its files, and checks that it is the build RiftWii knows |
+| `wii/launch/readtest.cpp`, `src/disc/readplan.cpp` | Test build only: autorun's `readtest` command, which times the same reads of a game through d2x, the piece or the disc |
 | `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from a copy in MEM2, and asks the piece whether it is there |
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
 | `tests/iosstart_tests.cpp` | The ARM words run on a small ARM stand-in with a data cache, against a made-up kernel and image |
@@ -104,6 +105,19 @@ From there on only the screen and the debug port tell what happens. When the
 launch stops before the game starts, RiftWii takes the card back, and the lines
 since then are added to the log. Once the game runs, nothing shows the piece's
 counts any more.
+
+`readtest`, after `sd <game>` or `disc`, compares the ways to read a game. It opens
+the game as `launch` would: through d2x, or through the piece after `iosmemory 58
+piece count`. Then it reads up to 32 MB of the game's files in order, 128 KB at a
+time, and up to 512 parts of 32 KB from all over them. It does all that three times,
+and ends without starting the game. The log has the speed of each round, the slowest
+single read and one SHA-1 of the data. The game's file table alone decides what is
+read, so it is the same for every way. The command fails when a round read other
+data than the first, or when an earlier test of the same game did: the sums are kept in
+`sd:/riftwii/readtest.txt`. To compare two ways, run them one after the other with the
+same card and the same image. The time is that of the reads as RiftWii sees them,
+with IOS's decryption in it. A game reads in its own pattern, so this is not its
+loading time.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
@@ -263,9 +277,19 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 - The disc drive's thread waits for the piece, and the piece never waits for the
   disc drive: it does not open `/dev/di`. When the piece's device is not there yet,
   the read fails instead of waiting.
-- **Known limit:** the piece waits for IOS's card driver without a time limit. If
-  that never answers, the game's read never ends and the game stands still. By its
-  source, d2x waits for the same driver in the same way.
+
+Known limits:
+
+- **A card that never answers.** The piece waits for IOS's card driver without a time
+  limit. If that never answers, the game's read never ends and the game stands
+  still. By its source, d2x waits for the same driver in the same way.
+- **A game that loads another IOS while it runs.** The new IOS has no piece in it, so
+  the game loses its disc at that moment. RiftWii has no list of such games and does
+  not refuse them.
+- **A game that uses the SD card itself.** Then two drivers would have the card at
+  once. RiftWii does not look for that and does not refuse such a game.
+- **Nothing to see after the start.** A read that fails then shows only as the game's
+  own disc error.
 
 For the ARM's caches: the list is dropped from the cache before it is copied; the
 room is written back and dropped around each transfer from the card; and what a
@@ -351,12 +375,25 @@ and RiftWii read the same from both parts of a file of 197 sectors, 394 sectors 
 8 reads. RiftWii had the card back afterwards, and the disc game opened its
 partition with the detours in.
 
+A game from the card, in the same Dolphin build, with no disc in the drive
+(29 December 2026, one run, 110 seconds):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece count`, `sd RMGP01`, `launch` | Super Mario Galaxy as a WBFS in 3343 fragments, scattered on purpose, reached its title screen. The drive got no command, and no read had failed when the partition was open. |
+| `disc`, `launch` | The same game from the disc, to compare with: the same title screen |
+
+The game read about 43.3 MB from the card and 42.4 MB from the disc. The first
+number may still have some of RiftWii's own reads in it.
+
 ## What was not tested yet
 
 - **The piece in C, and its detours, on a real Wii.** The runs there were of the
   first piece, written by hand as ARM words.
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
-- **A game from the card.** Only the host tests have run it.
+- **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
+  screen.
+- **`readtest`.** Only the choice of what it reads has a host test.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but
@@ -409,6 +446,9 @@ Other consoles may hold other versions.
 2. The same for USB drives.
 3. Keeping all that when the game loads its own IOS.
 4. Longer tests on original Wiis, and any on a Wii U.
+5. The piece's counts and its last error after a game has ended. They are in its
+   memory only. RiftWii could look for them at its next start, but whether that
+   memory survives the way back is not known.
 
 Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
 this. The real-IOS Dolphin build and Gecko run the real one.

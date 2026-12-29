@@ -53,6 +53,9 @@ struct Session {
     // The game is played from the card by RiftWii's piece in IOS
     // (iosmemory.hpp), without a cIOS.
     bool from_ios_piece = false;
+    // Sets that for a game on the card once iosmemory's piece runs. False, with the
+    // reason, when that can't play it. Before ensure_probe.
+    bool use_ios_piece(std::string& error);
 #endif
 
     // Set when the session hands a Homebrew Channel app the d2x setup and
