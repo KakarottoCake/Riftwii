@@ -62,7 +62,9 @@ A game's launch reloads into the IOS its TMD names, which would replace a copy
 of another IOS number. To run a game on a copy, use the game's own IOS number
 first (for example `iosmemory 33` for a disc whose TMD names IOS33), then
 `disc` and `launch`. The launch then finds that IOS already running and keeps
-it. The boot log shows `IOS33 already running` rather than loading it again.
+it. RiftWii's log cannot show that when the game starts: a disc launch closes
+the log right after `Booting RMGP01 with IOS33`. In the real-IOS Dolphin build,
+Dolphin's own log shows it: one `ES launch of IOS33`, not two.
 
 ## How the way in works
 
@@ -111,16 +113,37 @@ The ARM words are in `src/patching/iosstart.cpp` with their assembly;
 `tests/iosstart_tests.cpp` runs them. They were also assembled with
 devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 
+## What was tested
+
+In the Dolphin build that runs the real IOS (29 December 2026), with one
+original Wii's system files and Super Mario Galaxy (RMGP01) as the disc:
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58` | IOS58 was hooked, all 168920 bytes matched, and IOS58 started from the copy |
+| `iosmemory 33`, `disc`, `launch` | All 161028 bytes matched, IOS33 started from the copy, and the game reached its title screen on it. The launch did not load IOS33 again. |
+| `disc`, `launch` | The normal launch, to compare with |
+| `iosmemory 33 mismatch`, `disc`, `launch` | The copy was refused at the changed word (byte 161024), the installed IOS33 started, and the game ran on it |
+
+The three game runs lasted three minutes each and read about the same from the
+disc (1615, 1647 and 1662 drive commands). The host tests run the ARM words on
+their own.
+
 ## What was not tested yet
 
-Only the host tests have been run. A Dolphin run script for the real-IOS
-build is prepared separately; it has not been run for this step, and nothing
-here has been run on an original Wii or a Wii U. The Wii's kernel is not
-assumed to pass the loaded image in r6 or to have flushed its caches as the
-Wii U's does: the stub checks r6 and the words, and flushes the ARM data
-cache itself, and falls back to the normal reload when they differ. Whether
-the Wii's next-IOS call word and call site behave the same is still to be
-checked on hardware.
+Nothing here has been run on an original Wii or a Wii U. Dolphin cannot answer
+these:
+
+- **The ARM's caches.** Dolphin's memory is always up to date for both
+  processors and its ARM cache instructions do nothing, so the runs do not show
+  that the stub's cache handling is right or enough.
+- **The MEM2 window during a reload**, where a Wii reads zeroes for a while:
+  whether the result words come through it.
+- **A Wii U's kernels**, and any system files other than that one Wii's.
+
+The stub does not assume that the kernel passes the loaded image in r6 or has
+flushed its caches: it checks r6 and every word, flushes the ARM data cache
+itself, and leaves the installed image alone when something differs.
 
 ## What was found
 
@@ -155,8 +178,8 @@ Other consoles may hold other versions.
 ## What is missing
 
 1. Starting a changed copy of the console's own IOS to serve a game from SD
-   or USB. An unchanged copy that starts a game comes first; its command and
-   host tests exist, and the Dolphin run is still to be done.
+   or USB. An unchanged copy starts a game in Dolphin; the same on a real
+   console is still to be done.
 2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
 3. The same for USB drives.
