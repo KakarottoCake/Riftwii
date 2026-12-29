@@ -298,17 +298,25 @@ void RunAutorun() {
         } else if (cmd == "iosimages") {
             ok = LogInstalledIosImages(error);
         } else if (cmd == "iosmemory") {
-            // `iosmemory <ios> [piece] [mismatch]`: start a copy of the
-            // console's own IOS from MEM2 (docs/OWN_IOS.md), unchanged or
-            // with RiftWii's piece in it; the "mismatch" switch changes one
+            // `iosmemory <ios> [piece [look|count]] [mismatch]`: start a copy
+            // of the console's own IOS from MEM2 (docs/OWN_IOS.md), unchanged or
+            // with RiftWii's piece in it ("look": that also checks the disc
+            // drive's program; "count": it puts its detours in there and counts
+            // what goes by); the "mismatch" switch changes one
             // word of the copy so the installed IOS must start instead.
             std::string ios_text, mode, extra;
             words.next(ios_text);
             words.next(mode);
-            const bool piece = mode == "piece";
-            if (piece) {
+            IosPiece piece = IosPiece::None;
+            if (mode == "piece") {
+                piece = IosPiece::Alone;
                 mode.clear();
                 words.next(mode);
+                if (mode == "look" || mode == "count") {
+                    piece = mode == "look" ? IosPiece::Look : IosPiece::Count;
+                    mode.clear();
+                    words.next(mode);
+                }
             }
             char* end = nullptr;
             const long ios = std::strtol(ios_text.c_str(), &end, 10);
@@ -317,13 +325,18 @@ void RunAutorun() {
                 error = "iosmemory needs an IOS number (3 to 255)";
             } else if (words.next(extra)) {
                 ok = false;
-                error = "iosmemory takes an IOS number and at most 'piece' and 'mismatch'";
+                error = "iosmemory takes an IOS number and at most 'piece', 'look' or 'count', and 'mismatch'";
             } else if (!mode.empty() && mode != "mismatch") {
                 ok = false;
-                error = "iosmemory's only switches are 'piece' and 'mismatch'";
+                error = "iosmemory's only switches are 'piece' (with 'look' or 'count') and 'mismatch'";
             } else {
                 ok = StartIosFromMemory(static_cast<int>(ios), piece, mode == "mismatch", error);
             }
+        } else if (cmd == "iospiece") {
+            // What RiftWii's piece in the running IOS has seen up to now.
+            ok = IosPieceStarted();
+            if (ok) ok = LogIosPieceState("now", error);
+            else error = "no copy with RiftWii's piece runs";
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();

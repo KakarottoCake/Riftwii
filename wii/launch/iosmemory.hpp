@@ -9,22 +9,38 @@
 
 // Starting a copy of an installed IOS from MEM2 (docs/OWN_IOS.md), unchanged or
 // with a small piece of RiftWii's own in it. Test builds only: autorun's
-// `iosmemory <ios> [piece] [mismatch]`. It reads the IOS as ES would load it,
+// `iosmemory <ios> [piece [look|count]] [mismatch]`. It reads the IOS as ES would load it,
 // hooks the running kernel's next-IOS call, reloads the IOS, and logs whether
 // the copy or the installed image started.
 namespace riftwii::wii {
 
+// What of RiftWii's goes into the copy.
+enum class IosPiece {
+    None,
+    Alone,  // the piece answers, and touches nothing of the IOS's own
+    Look,   // it also finds the disc drive's program when the kernel loads it, and checks it
+    Count,  // it also puts its detours in there, which count what goes by and pass it on
+};
+
 // `mismatch_for_test` changes one word of the copy so the stub must refuse it
 // and leave the normal reload in place. True only when the copy was put in
 // place, or refused under `mismatch_for_test`; any other answer is an error,
-// though an IOS usually runs then too. With `with_piece` the copy that goes in
-// has riftwii/iospiece.hpp's piece, and it is true only when that piece then
-// answers (or, under `mismatch_for_test`, is not there).
-bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::string& error);
+// though an IOS usually runs then too. With a `piece` the copy that goes in has
+// riftwii/iospiece.hpp's, and it is true only when that then answers (or, under
+// `mismatch_for_test`, is not there) and says that it did what was asked.
+bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::string& error);
 
 // Whether the last StartIosFromMemory started a copy with the piece. Only a Wii
 // game's launch asks it again, so autorun refuses the others then.
 bool IosPieceStarted();
+
+// Whether that copy's piece knows the disc drive's program. A game's launch keeps
+// the copy running then, whichever IOS the game asks for.
+bool IosPieceHasDisc();
+
+// Logs what that piece has seen up to now, and also sends it to the debug port:
+// `when` says at which point. Does nothing when no piece was started.
+bool LogIosPieceState(const char* when, std::string& error);
 
 // Asks the piece again, for a launch: false, with the reason, when the last
 // StartIosFromMemory started one and the running IOS does not have it any more.

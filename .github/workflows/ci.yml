@@ -385,6 +385,31 @@ jobs:
           python3 tools/split_po.py test
           python3 tools/split_po.py ids wii/lang/*.po > /dev/null
 
+  ios-program:
+    name: IOS program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # devkitPro's own image, pinned as the Wii build's is. This one is of
+    # 10 June 2026. The committed words were built with devkitARM's GCC 16.1.0;
+    # moving the pin may mean building them again.
+    container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      # What runs inside IOS (runtime/ios, docs/OWN_IOS.md) is kept as built
+      # words, so that no other build needs devkitARM. Built again here, it
+      # must come out the same.
+      - name: Its words match its source
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          command -v python3 > /dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
+          "$DEVKITARM/bin/arm-none-eabi-gcc" --version | head -1
+          rm src/patching/iosrt_words.inc
+          make -f Makefile.iosrt
+          git diff --exit-code -- src/patching/iosrt_words.inc || {
+            echo "::error::src/patching/iosrt_words.inc differs from runtime/ios. Run make -f Makefile.iosrt and commit the result."
+            exit 1
+          }
+
   generated-tables:
     name: Generated tables
     runs-on: ubuntu-24.04

@@ -114,6 +114,20 @@ IosSegment module_at(u32 address, u32 size = 0x1000, u32 flags = kShared) {
 }
 const std::vector<IosSegment> kModules = {module_at(0x13B00000)};
 
+// The piece's own words, as the loader has them.
+constexpr u32 kPieceWords[] = {
+#include "../src/patching/iosrt_words.inc"
+};
+constexpr u32 kPieceFileBytes = sizeof(kPieceWords);
+constexpr u32 kModuleHook = kPieceWords[IOSRT_HEADER_AT / 4 + 1];
+constexpr u32 kPieceEnd = ios_piece::kAddress + ios_piece::kMemoryBytes;
+
+IosPieceOptions with_number(u32 start_number) {
+    IosPieceOptions options;
+    options.start_number = start_number;
+    return options;
+}
+
 IosImage parsed(const Bytes& bytes) {
     IosImage image;
     std::string error;
@@ -128,17 +142,17 @@ std::string problem(const Bytes& bytes, const std::vector<IosSegment>& modules =
     // What is refused is never built either.
     Bytes out(ios_piece_image_bytes(image));
     std::string error;
-    EXPECT_EQ(put_ios_piece(bytes.data(), bytes.size(), image, modules, 1, out.data(), out.size(), error), why.empty());
+    EXPECT_EQ(put_ios_piece(bytes.data(), bytes.size(), image, modules, with_number(1), out.data(), out.size(), error), why.empty());
     EXPECT_EQ(error, why);
     return why;
 }
 
-Bytes changed() {
+Bytes changed(const IosPieceOptions& options = with_number(kStartNumber)) {
     const Bytes bytes = make_image();
     const IosImage image = parsed(bytes);
     Bytes out(ios_piece_image_bytes(image), 0xEE);
     std::string error;
-    EXPECT_TRUE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, kStartNumber, out.data(), out.size(), error));
+    EXPECT_TRUE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, options, out.data(), out.size(), error));
     EXPECT_EQ(error, "");
     return out;
 }
@@ -153,14 +167,14 @@ void test_changed_image() {
     const IosImage old_image = parsed(before);
     const IosImage image = parsed(after);
     constexpr u32 kShift = 0x60;
-    EXPECT_EQ(after.size(), before.size() + kShift + ios_piece::kFileBytes);
+    EXPECT_EQ(after.size(), before.size() + kShift + kPieceFileBytes);
     EXPECT_EQ(ios_image_bytes(image), after.size());
     EXPECT_TRUE(image.kernel == old_image.kernel);
     EXPECT_EQ(image.segments.size(), std::size_t{kPieces + 1});
 
     // The header, loader and ELF header: only the size and the count changed.
     Bytes head(before.begin(), before.begin() + kTableAt);
-    put32(head, 8, kElfBytes + kShift + ios_piece::kFileBytes);
+    put32(head, 8, kElfBytes + kShift + kPieceFileBytes);
     put_be16(&head[kElfAt + 44], kPieces + 1);
     EXPECT_TRUE(same(head, 0, after, 0, kTableAt));
 
@@ -168,7 +182,7 @@ void test_changed_image() {
     const IosSegment& piece = image.segments[2];
     EXPECT_EQ(piece.virtual_address, ios_piece::kAddress);
     EXPECT_EQ(piece.physical_address, ios_piece::kAddress);
-    EXPECT_EQ(piece.file_size, ios_piece::kFileBytes);
+    EXPECT_EQ(piece.file_size, kPieceFileBytes);
     EXPECT_EQ(piece.memory_size, ios_piece::kMemoryBytes);
     EXPECT_EQ(piece.flags, kShared);
     EXPECT_EQ(piece.file_offset + piece.file_size, image.elf_size);
@@ -210,15 +224,15 @@ void test_changed_image() {
     EXPECT_EQ(get32(after, notes), 0u);
     EXPECT_EQ(get32(after, notes + 4), kNotesBytes - 12 + 0x28);
     EXPECT_TRUE(same(before, kNotesAt + 8, after, notes + 8, kNotesBytes - 8));
-    const u32 process[] = {0x0B, 4, 9, 0x13700000, 0x7D, 0x48, 0x7E, 0x800, 0x7F, 0x13701000};
+    const u32 process[] = {0x0B, 4, 9, 0x13700000, 0x7D, 0x48, 0x7E, IOSRT_STACK_BYTES, 0x7F, kPieceEnd};
     for (u32 i = 0; i < 10; ++i) EXPECT_EQ(get32(after, notes + kNotesBytes + i * 4), process[i]);
 
     // The room for the image must be exactly right.
     Bytes out(after.size() + 4);
     std::string error;
-    EXPECT_FALSE(put_ios_piece(before.data(), before.size(), old_image, kModules, 1, out.data(), out.size(), error));
-    EXPECT_FALSE(put_ios_piece(before.data(), before.size(), old_image, kModules, 1, out.data(), after.size() - 4, error));
-    EXPECT_FALSE(put_ios_piece(before.data(), before.size(), old_image, kModules, 1, nullptr, after.size(), error));
+    EXPECT_FALSE(put_ios_piece(before.data(), before.size(), old_image, kModules, with_number(1), out.data(), out.size(), error));
+    EXPECT_FALSE(put_ios_piece(before.data(), before.size(), old_image, kModules, with_number(1), out.data(), after.size() - 4, error));
+    EXPECT_FALSE(put_ios_piece(before.data(), before.size(), old_image, kModules, with_number(1), nullptr, after.size(), error));
     EXPECT_FALSE(error.empty());
     // A changed image does not take a second one.
     EXPECT_FALSE(ios_piece_problem(after.data(), after.size(), image, kModules).empty());
@@ -309,14 +323,14 @@ void test_refused_memory() {
     EXPECT_FALSE(problem(make_image(), {}).empty());
     EXPECT_TRUE(problem(make_image(), {module_at(0x13B00000), module_at(0x13700000)}).find("module") != std::string::npos);
     EXPECT_FALSE(problem(make_image(), {module_at(0x136FF000, 0x1001)}).empty());
-    EXPECT_FALSE(problem(make_image(), {module_at(0x13700FFC, 4)}).empty());
+    EXPECT_FALSE(problem(make_image(), {module_at(kPieceEnd - 4, 4)}).empty());
     EXPECT_FALSE(problem(make_image(), {module_at(0x13780000, 0x1000, 0x00300006)}).empty());
     EXPECT_EQ(problem(make_image(), {module_at(0x136FF000)}), "");
     // More in the file than in memory: the larger size counts.
     IosSegment damaged = module_at(0x136FF000);
     damaged.file_size = 0x1100;
     EXPECT_TRUE(problem(make_image(), {damaged}).find("module") != std::string::npos);
-    EXPECT_EQ(problem(make_image(), {module_at(0x13701000)}), "");
+    EXPECT_EQ(problem(make_image(), {module_at(kPieceEnd)}), "");
     IosSegment moved = module_at(0x13700000);
     moved.physical_address = 0x13B00000;
     EXPECT_FALSE(problem(make_image(), {moved}).empty());
@@ -346,7 +360,27 @@ void test_refused_memory() {
     EXPECT_TRUE(problem(bytes).find("closes it to others") != std::string::npos);
 }
 
-// The piece as the kernel starts it, with IOS's calls played by the test.
+// A made-up disc drive's program. Its two routines start as a real one may, and
+// answer with their second argument and 7 or 5 more.
+constexpr u32 kDiscEntry = 0x20200000;
+constexpr u32 kHeader = 0x13900040;  // of the module the kernel has just loaded
+// push {r4-r7, lr}; mov r4, r0; mov r5, r1; mov r6, #1; mov r7, #2; add r6, r4, #1
+constexpr u32 kRoutineStart[3] = {0xB5F01C04, 0x1C0D2601, 0x27021C66};
+constexpr u32 kIoctlRest = 0x1DE8BDF0;    // add r0, r5, #7; pop {r4-r7, pc}
+constexpr u32 kCommandRest = 0x1D68BDF0;  // add r0, r5, #5; the same
+
+IosDiscModule made_up_disc() {
+    IosDiscModule disc;
+    disc.entry = kDiscEntry;
+    disc.mark = ios_disc::kMark;
+    disc.ioctl.address = ios_disc::kIoctlAt;
+    disc.command.address = ios_disc::kCommandAt;
+    for (u32 i = 0; i < 3; ++i) disc.ioctl.words[i] = disc.command.words[i] = kRoutineStart[i];
+    return disc;
+}
+
+// The piece as the kernel starts it, with IOS's calls played by the test. Both
+// of the ARM's caches are on.
 struct Piece {
     arm926::Arm arm;
     std::vector<u32> requests;  // addresses, in order
@@ -360,74 +394,152 @@ struct Piece {
         const IosSegment& piece = image.segments[2];
         for (u32 i = 0; i < piece.memory_size; i += 4)
             arm.memory[at + i] = i < piece.file_size ? get32(image_bytes, kElfAt + piece.file_offset + i) : 0;
-        arm.cpsr = arm926::kUserMode;
-        arm.control = 0x1001;  // no data cache: IOS's calls write to memory here
         arm.calls_allowed = true;
-        arm.r[13] = at + ios_piece::kMemoryBytes;
-        arm.r[14] = 0xFFFF0100;  // where a process ends
-        arm.ios_call = [this, at](u32 number) {
-            ++calls;
-            const u32 r0 = arm.r[0], r1 = arm.r[1];
-            if (number == refused_call) {
-                arm.r[0] = static_cast<u32>(-4);
-                return true;
-            }
-            switch (number) {
-            case 0x0A:
-                EXPECT_EQ(r0, at + ios_piece::kQueueAt);
-                EXPECT_EQ(r1, 4u);
-                arm.r[0] = 9;
-                break;
-            case 0x1B:
-                for (u32 i = r0; i < r0 + 32; ++i) {
-                    const char c = static_cast<char>(arm.memory[i & ~3u] >> (24 - (i & 3) * 8));
-                    if (c == 0) break;
-                    device += c;
-                }
-                EXPECT_EQ(r1, 9u);
-                arm.r[0] = 0;
-                break;
-            case 0x0E:
-                EXPECT_EQ(r0, 9u);
-                EXPECT_EQ(r1, at + ios_piece::kMessageAt);
-                EXPECT_EQ(arm.r[2], 0u);
-                if (replies.size() == requests.size()) return false;  // it sleeps
-                arm.memory[r1] = requests[replies.size()];
-                arm.r[0] = 0;
-                break;
-            case 0x2A:
-                replies.emplace_back(r0, r1);
-                arm.r[0] = 0;
-                break;
-            default: EXPECT_EQ(number, 0u); return false;
-            }
-            // A call may lose these.
-            arm.r[1] = arm.r[2] = arm.r[3] = arm.r[12] = 0xDEADBEEF;
-            return true;
-        };
+        arm.ios_call = [this](u32 number) { return ios_call(number); };
     }
-    void ask(u32 command, u32 argument) {
+    // As IOS's scheduler has the process, until it sleeps or ends.
+    u32 run() {
+        arm.cpsr = arm926::kUserMode;
+        arm.r[13] = kPieceEnd;
+        arm.r[14] = 0xFFFF0100;  // where a process ends
+        return arm.run(ios_piece::kAddress, 0xFFFF0100);
+    }
+    std::string text_at(u32 address) {
+        std::string text;
+        for (u32 i = address; text.size() < 32; ++i) {
+            const char c = static_cast<char>(arm.seen(i & ~3u) >> (24 - (i & 3) * 8));
+            if (c == 0) break;
+            text += c;
+        }
+        return text;
+    }
+    bool ios_call(u32 number) {
+        ++calls;
+        const u32 r0 = arm.r[0], r1 = arm.r[1], r2 = arm.r[2];
+        // A call may lose these.
+        arm.r[1] = arm.r[2] = arm.r[3] = arm.r[12] = 0xDEADBEEF;
+        arm.r[0] = 0;
+        if (number == refused_call) {
+            arm.r[0] = static_cast<u32>(-4);
+            return true;
+        }
+        switch (number) {
+        case 0x0A:
+            EXPECT_TRUE(r0 >= ios_piece::kAddress + kPieceFileBytes && r0 + r1 * 4 <= kPieceEnd - IOSRT_STACK_BYTES);
+            arm.r[0] = 9;
+            return true;
+        case 0x1B:
+            device = text_at(r0);
+            EXPECT_EQ(r1, 9u);
+            return true;
+        case 0x0E:
+            EXPECT_EQ(r0, 9u);
+            EXPECT_EQ(r2, 0u);
+            if (replies.size() == requests.size()) return false;  // it sleeps
+            arm.put(r1, requests[replies.size()]);
+            return true;
+        case 0x2A:
+            replies.emplace_back(r0, r1);
+            return true;
+        case 0x40:
+            arm.write_back(r0, r1);
+            return true;
+        // Above all, none of the calls that open or ask another device: the disc
+        // drive's program will wait for this one.
+        default:
+            EXPECT_EQ(number, 0u);
+            return false;
+        }
+    }
+    void ask(u32 command, u32 argument, u32 out = 0, u32 out_bytes = 0) {
         const u32 at = 0x13400000 + static_cast<u32>(requests.size()) * 0x40;
         arm.memory[at] = command;
         arm.memory[at + 12] = argument;
+        arm.memory[at + 24] = out;
+        arm.memory[at + 28] = out_bytes;
         requests.push_back(at);
+    }
+
+    // The disc drive's program in memory, and the kernel's call after loading
+    // the module whose header is at `header`.
+    void load_disc_program() {
+        for (const u32 at : {ios_disc::kIoctlAt, ios_disc::kCommandAt}) {
+            for (u32 i = 0; i < 3; ++i) arm.memory[at + i * 4] = kRoutineStart[i];
+            arm.memory[at + 12] = at == ios_disc::kIoctlAt ? kIoctlRest : kCommandRest;
+        }
+        arm.memory[ios_disc::kMarkAt] = ios_disc::kMark;
+        arm.memory[kHeader] = 0x7F454C46;
+        arm.memory[kHeader + 24] = kDiscEntry;
+    }
+    void module_loaded(u32 header = kHeader) {
+        arm.protected_word = ios_disc::kIoctlAt;
+        arm.cpsr = arm926::kSupervisorMode;
+        for (u32 i = 0; i < 13; ++i) arm.r[i] = 0xA0000000 + i;
+        arm.r[7] = header;
+        arm.r[13] = 0x138E0000;
+        arm.r[14] = 0xFFFF17A1;  // back into the kernel, Thumb there
+        EXPECT_EQ(arm.run(kModuleHook, 0xFFFF2488), 0xFFFF2488u);
+        EXPECT_FALSE(arm.failed);
+        for (u32 i = 0; i < 12; ++i) EXPECT_EQ(arm.r[i], i == 7 ? header : 0xA0000000 + i);
+        EXPECT_EQ(arm.r[13], 0x138E0000u);
+        EXPECT_EQ(arm.r[14], 0xFFFF17A1u);
+        EXPECT_EQ(arm.domains, arm926::kSomeDomains);
+        EXPECT_EQ(arm.cpsr & 0xFF, arm926::kSupervisorMode);
+    }
+    // The disc drive's program calls one of its routines. The answer.
+    u32 call_routine(u32 address, u32 r0, u32 r1, u32 r2) {
+        arm.cpsr = arm926::kUserMode | arm926::kThumb;
+        for (u32 i = 0; i < 13; ++i) arm.r[i] = 0xB0000000 + i;
+        arm.r[0] = r0;
+        arm.r[1] = r1;
+        arm.r[2] = r2;
+        arm.r[13] = 0x2022E000;
+        arm.r[14] = 0x20200101;
+        EXPECT_EQ(arm.run(address, 0x20200100), 0x20200100u);
+        EXPECT_FALSE(arm.failed);
+        for (u32 i = 4; i < 12; ++i) EXPECT_EQ(arm.r[i], 0xB0000000 + i);
+        EXPECT_EQ(arm.r[13], 0x2022E000u);
+        EXPECT_TRUE((arm.cpsr & arm926::kThumb) != 0);
+        return arm.r[0];
+    }
+    void check_routines() {
+        arm.memory[0x13500000] = 0x79;        // an ioctl's number
+        arm.memory[0x13500040] = 0x70000000;  // a drive command's
+        EXPECT_EQ(call_routine(ios_disc::kIoctlAt, 0x13500000, 30, 0), 37u);
+        EXPECT_EQ(call_routine(ios_disc::kCommandAt, 0x13500040, 60, 32), 65u);
+    }
+    iosrt_state state() {
+        iosrt_state out{};
+        ask(6, IOSRT_ASK_STATE, 0x13600000, sizeof(out));
+        run();
+        EXPECT_FALSE(arm.failed);
+        EXPECT_EQ(replies.back().second, 0u);
+        u32 words[sizeof(out) / 4];
+        for (u32 i = 0; i < std::size(words); ++i) words[i] = arm.memory[0x13600000 + i * 4];
+        std::memcpy(&out, words, sizeof(out));
+        return out;
     }
 };
 
 void test_piece_answers() {
     Piece p(changed());
     p.ask(1, 0x13400800);  // open: the argument is where the name is
-    p.ask(6, ios_piece::kAskMagic);
-    p.ask(6, ios_piece::kAskVersion);
-    p.ask(6, ios_piece::kAskStartNumber);
+    p.ask(6, IOSRT_ASK_MAGIC);
+    p.ask(6, IOSRT_ASK_VERSION);
+    p.ask(6, IOSRT_ASK_START_NUMBER);
     p.ask(6, 0);
-    p.ask(6, 4);
-    p.ask(7, ios_piece::kAskMagic);  // an ioctlv
-    p.ask(3, 1);                     // a read
-    p.ask(2, 0);                     // close
-    const u32 unknown = static_cast<u32>(ios_piece::kUnknownRequest);
-    const u32 expected[] = {0, 0x52494654, 1, kStartNumber, unknown, unknown, unknown, unknown, 0};
-    p.arm.run(ios_piece::kAddress, 0xFFFF0100);
+    p.ask(6, 99);
+    p.ask(7, IOSRT_ASK_MAGIC);  // an ioctlv
+    p.ask(3, 1);                // a read
+    // A state asked for with no, too little or a crooked room.
+    p.ask(6, IOSRT_ASK_STATE, 0, sizeof(iosrt_state));
+    p.ask(6, IOSRT_ASK_STATE, 0x13600000, sizeof(iosrt_state) - 4);
+    p.ask(6, IOSRT_ASK_STATE, 0x13600004, sizeof(iosrt_state));
+    p.ask(2, 0);  // close
+    const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST), bad = static_cast<u32>(IOSRT_BAD_REQUEST);
+    const u32 expected[] = {0,       0x52494654, 2,       kStartNumber, unknown, unknown,
+                            unknown, unknown,    bad,     bad,          bad,     0};
+    p.run();
     EXPECT_FALSE(p.arm.failed);
     EXPECT_EQ(p.device, "/dev/riftwii");
     EXPECT_EQ(p.replies.size(), std::size(expected));
@@ -435,9 +547,6 @@ void test_piece_answers() {
         EXPECT_EQ(p.replies[i].first, p.requests[i]);
         EXPECT_EQ(p.replies[i].second, expected[i]);
     }
-    EXPECT_EQ(p.arm.r[13], ios_piece::kAddress + ios_piece::kMemoryBytes);
-    // Its code never writes memory itself; only IOS's calls did.
-    EXPECT_TRUE(p.arm.written.empty());
 }
 
 // A call IOS refuses ends the process instead of keeping the processor busy.
@@ -446,10 +555,114 @@ void test_piece_stops() {
     for (const auto& [call, calls] : cases) {
         Piece p(changed());
         p.refused_call = call;
-        EXPECT_EQ(p.arm.run(ios_piece::kAddress, 0xFFFF0100), 0xFFFF0100u);
+        EXPECT_EQ(p.run(), 0xFFFF0100u);
         EXPECT_FALSE(p.arm.failed);
+        EXPECT_EQ(p.arm.r[13], kPieceEnd);
         EXPECT_EQ(p.calls, calls);
         EXPECT_TRUE(p.replies.empty());
+    }
+}
+
+IosPieceOptions disc_options(const IosDiscModule& disc, bool put_detours) {
+    IosPieceOptions options = with_number(kStartNumber);
+    options.disc = &disc;
+    options.put_detours = put_detours;
+    return options;
+}
+
+// Where the kernel's word is in the image with the piece.
+u32 module_call_word(const Bytes& bytes) {
+    return get32(bytes, kElfAt + kKernelOffset + 0x60 + 0x17D4);
+}
+
+void test_kernel_word() {
+    const IosDiscModule disc = made_up_disc();
+    EXPECT_EQ(module_call_word(changed()), 0xFFFF2488u);
+    const Bytes plain = changed();
+    const Bytes hooked = changed(disc_options(disc, true));
+    EXPECT_EQ(module_call_word(hooked), kModuleHook);
+    // Nothing else of the IOS differs.
+    Bytes same_word = hooked;
+    put32(same_word, kElfAt + kKernelOffset + 0x60 + 0x17D4, 0xFFFF2488);
+    EXPECT_TRUE(same(plain, 0, same_word, 0, static_cast<u32>(plain.size()) - kPieceFileBytes));
+
+    // A disc program RiftWii does not know is never used.
+    IosDiscModule other = disc;
+    other.mark ^= 4;
+    const Bytes bytes = make_image();
+    const IosImage image = parsed(bytes);
+    Bytes out(ios_piece_image_bytes(image));
+    std::string error;
+    EXPECT_FALSE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, disc_options(other, true), out.data(),
+                               out.size(), error));
+    EXPECT_TRUE(error.find("another build") != std::string::npos);
+}
+
+void test_detours() {
+    const IosDiscModule disc = made_up_disc();
+    Piece p(changed(disc_options(disc, true)));
+    p.load_disc_program();
+    // Another module first; and the routines run as they are, so the ARM's
+    // instruction cache has their old instructions.
+    arm926::Arm& arm = p.arm;
+    arm.memory[kHeader + 24] = 0x20100000;
+    p.module_loaded();
+    arm.drop(kHeader, 32);
+    arm.memory[kHeader + 24] = kDiscEntry;
+    p.check_routines();
+    p.module_loaded();
+    EXPECT_EQ(arm.memory[ios_disc::kIoctlAt], 0x4B004718u);
+    EXPECT_EQ(arm.memory[ios_disc::kIoctlAt + 4], kPieceWords[IOSRT_HEADER_AT / 4 + 2]);
+    EXPECT_EQ(arm.memory[ios_disc::kIoctlAt + 8], kRoutineStart[2]);
+    EXPECT_EQ(arm.memory[ios_disc::kCommandAt + 4], kPieceWords[IOSRT_HEADER_AT / 4 + 3]);
+    p.check_routines();
+    p.check_routines();
+
+    const iosrt_state state = p.state();
+    EXPECT_EQ(state.module_calls, 2u);
+    EXPECT_EQ(state.odd_calls, 0u);
+    EXPECT_EQ(state.last_header, kHeader);
+    EXPECT_EQ(state.entries[0], 0x20100000u);
+    EXPECT_EQ(state.entries[1], kDiscEntry);
+    EXPECT_EQ(state.detour, static_cast<u32>(IOSRT_INSTALLED));
+    for (u32 i = 0; i < 256; ++i) {
+        EXPECT_EQ(state.ioctls[i], i == 0x79 ? 2u : 0u);
+        EXPECT_EQ(state.commands[i], i == 0x70 ? 2u : 0u);
+    }
+}
+
+// Everything that leaves the disc drive's program word for word as it was.
+void test_left_alone() {
+    const IosDiscModule disc = made_up_disc();
+    const struct {
+        bool put_detours;
+        u32 at, value;  // changed in memory first
+        u32 header;
+        u32 detour, odd;
+    } cases[] = {
+        {false, 0x13000000, 0, kHeader, IOSRT_ONLY_LOOKED, 0},
+        {true, ios_disc::kMarkAt, 0x20207DB8, kHeader, IOSRT_OTHER_BUILD, 0},
+        {true, ios_disc::kIoctlAt, 0xB5F01C05, kHeader, IOSRT_OTHER_WORDS, 0},
+        {true, ios_disc::kCommandAt + 8, 0x27021C67, kHeader, IOSRT_OTHER_WORDS, 0},
+        {true, kHeader + 24, 0x20200004, kHeader, IOSRT_NOT_SEEN, 0},
+        {true, kHeader, 0x7F454C47, kHeader, IOSRT_NOT_SEEN, 1},
+        {true, 0x13000000, 0, kHeader + 2, IOSRT_NOT_SEEN, 1},
+        {true, 0x13000000, 0, 0, IOSRT_NOT_SEEN, 1},
+        {true, 0x13000000, 0, 0x12FFFFFC, IOSRT_NOT_SEEN, 1},
+        {true, 0x13000000, 0, 0x14000000, IOSRT_NOT_SEEN, 1},
+    };
+    for (const auto& c : cases) {
+        Piece p(changed(disc_options(disc, c.put_detours)));
+        p.load_disc_program();
+        p.arm.memory[c.at] = c.value;
+        const auto before = p.arm.memory;
+        p.module_loaded(c.header);
+        for (const u32 at : {ios_disc::kIoctlAt, ios_disc::kCommandAt})
+            for (u32 i = 0; i < 16; i += 4) EXPECT_EQ(p.arm.seen(at + i), before.at(at + i));
+        const iosrt_state state = p.state();
+        EXPECT_EQ(state.detour, c.detour);
+        EXPECT_EQ(state.odd_calls, c.odd);
+        EXPECT_EQ(state.last_header, c.header);
     }
 }
 
@@ -481,6 +694,9 @@ int main() {
     test_refused_memory();
     test_piece_answers();
     test_piece_stops();
+    test_kernel_word();
+    test_detours();
+    test_left_alone();
     test_other_files();
     if (g_failures == 0) std::cout << "All iospiece tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;

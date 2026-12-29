@@ -53,9 +53,12 @@ constexpr int kPieceWaitMs = 1000;
 // And how long one request to it may take.
 constexpr int kPieceReplyMs = 2000;
 constexpr s32 kNoSuchDevice = -6;
+// How long the disc drive's program may take to be loaded.
+constexpr int kDiscWaitMs = 2000;
 // The number the running copy's piece must answer with, 0 when no copy with a
 // piece was started last.
 u32 g_piece_start_number = 0;
+IosPiece g_piece_kind = IosPiece::None;
 
 std::string hex(u32 value) {
     char text[16];
@@ -265,6 +268,14 @@ bool ClosePiece(s32 handle) {
     return WaitForPiece(IOS_CloseAsync(handle, OnPieceReply, nullptr), result) && result >= 0;
 }
 
+// One request to the piece. False when no answer came in time.
+bool AskOne(s32 handle, u32 question, void* out, u32 out_bytes, s32& answer) {
+    ExpectPieceReply();
+    return WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(question), nullptr, 0, out,
+                                       static_cast<s32>(out_bytes), OnPieceReply, nullptr),
+                        answer);
+}
+
 // Whether the piece answers, and is the one with this start number. After a
 // request that got no answer in time the handle stays open until the next
 // reload: the command fails then, and nothing more is asked.
@@ -278,13 +289,10 @@ bool AskPiece(u32 start_number, std::string& error) {
         error = std::string(ios_piece::kDeviceName) + " could not be opened (" + std::to_string(handle) + ")";
         return false;
     }
-    constexpr u32 kQuestions[3] = {ios_piece::kAskMagic, ios_piece::kAskVersion, ios_piece::kAskStartNumber};
+    constexpr u32 kQuestions[3] = {IOSRT_ASK_MAGIC, IOSRT_ASK_VERSION, IOSRT_ASK_START_NUMBER};
     s32 answers[3] = {};
     for (int i = 0; i < 3; ++i) {
-        ExpectPieceReply();
-        if (!WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(kQuestions[i]), nullptr, 0, nullptr, 0,
-                                         OnPieceReply, nullptr),
-                          answers[i])) {
+        if (!AskOne(handle, kQuestions[i], nullptr, 0, answers[i])) {
             error = std::string(ios_piece::kDeviceName) + " opened, but did not answer question " +
                     std::to_string(kQuestions[i]) + " in time";
             return false;
@@ -309,6 +317,78 @@ bool AskPiece(u32 start_number, std::string& error) {
     return true;
 }
 
+const char* DetourText(u32 detour) {
+    switch (detour) {
+    case IOSRT_NOT_SEEN: return "the disc drive's program was not seen";
+    case IOSRT_INSTALLED: return "the detours are in the disc drive's program";
+    case IOSRT_ONLY_LOOKED: return "the disc drive's program is as expected and was left alone";
+    case IOSRT_OTHER_BUILD: return "the disc drive's program is another build and was left alone";
+    case IOSRT_OTHER_WORDS: return "the disc drive's program has other code there and was left alone";
+    default: return "an unknown answer";
+    }
+}
+
+std::string CountsText(const u32* counts) {
+    std::string text;
+    for (u32 i = 0; i < 256; ++i) {
+        if (counts[i] == 0) continue;
+        char one[24];
+        std::snprintf(one, sizeof one, " %02x:%u", static_cast<unsigned>(i), static_cast<unsigned>(counts[i]));
+        text += one;
+    }
+    return text.empty() ? " none" : text;
+}
+
+void SayState(const char* when, const iosrt_state& state) {
+    const std::string start = std::string("IOS memory: piece ") + when + ": ";
+    std::string entries;
+    for (u32 i = 0; i < state.module_calls && i < IOSRT_MODULES; ++i) entries += " " + hex(state.entries[i]);
+    Say(start + std::to_string(state.module_calls) + " module calls, " + std::to_string(state.odd_calls) +
+        " without a module's header, the last with " + hex(state.last_header) + "; entries" + entries);
+    Say(start + DetourText(state.detour) + " (" + std::to_string(state.detour) + ")");
+    Say(start + "requests" + CountsText(state.ioctls));
+    Say(start + "drive commands" + CountsText(state.commands));
+}
+
+// The piece's state. With `wait_for_disc`, as it is once the disc drive's
+// program was loaded, or after kDiscWaitMs.
+bool ReadPieceState(bool wait_for_disc, iosrt_state& state, std::string& error) {
+    constexpr u32 kBytes = (sizeof(iosrt_state) + 31) & ~31u;
+    std::size_t allocation = kBytes;
+    void* const raw = mem::TryMem2Alloc(allocation);
+    if (raw == nullptr) {
+        error = "no room in MEM2 for the piece's answer";
+        return false;
+    }
+    NandBytes room(static_cast<u8*>(raw), &std::free);
+    s32 handle = 0;
+    if (!OpenPiece(handle) || handle < 0) {
+        error = std::string(ios_piece::kDeviceName) + " could not be opened";
+        return false;
+    }
+    for (int waited = 0;; waited += 20) {
+        std::memset(room.get(), 0, kBytes);
+        s32 answer = 0;
+        if (!AskOne(handle, IOSRT_ASK_STATE, room.get(), kBytes, answer)) {
+            // It may still write there.
+            room.release();
+            error = "the piece did not tell its state in time";
+            return false;
+        }
+        if (answer != 0) {
+            ClosePiece(handle);
+            error = "the piece did not tell its state (" + std::to_string(answer) + ")";
+            return false;
+        }
+        std::memcpy(&state, room.get(), sizeof(state));
+        if (!wait_for_disc || state.detour != IOSRT_NOT_SEEN || waited >= kDiscWaitMs) break;
+        usleep(20000);
+    }
+    if (ClosePiece(handle)) return true;
+    error = std::string(ios_piece::kDeviceName) + " told its state, but did not close";
+    return false;
+}
+
 // For SayAnnounced: the block of the start under way.
 const std::uint8_t* g_announced_block = nullptr;
 
@@ -326,6 +406,18 @@ void SayAnnounced() {
 
 bool IosPieceStarted() { return g_piece_start_number != 0; }
 
+bool IosPieceHasDisc() {
+    return IosPieceStarted() && (g_piece_kind == IosPiece::Look || g_piece_kind == IosPiece::Count);
+}
+
+bool LogIosPieceState(const char* when, std::string& error) {
+    if (!IosPieceStarted()) return true;
+    iosrt_state state;
+    if (!ReadPieceState(false, state, error)) return false;
+    SayState(when, state);
+    return true;
+}
+
 bool CheckIosPiece(std::string& error) {
     if (g_piece_start_number == 0) return true;
     std::string why;
@@ -335,7 +427,9 @@ bool CheckIosPiece(std::string& error) {
     return false;
 }
 
-bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::string& error) {
+bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::string& error) {
+    const bool with_piece = piece != IosPiece::None;
+    const bool with_disc = piece == IosPiece::Look || piece == IosPiece::Count;
     if (ios < 3 || ios > 255) {
         error = "IOS number " + std::to_string(ios) + " is not 3 to 255";
         return false;
@@ -379,6 +473,11 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
             error = ios_piece_problem(target_bytes.get(), target_size, target, modules);
             if (!error.empty()) {
                 error = "IOS" + std::to_string(ios) + " cannot take RiftWii's piece: " + error;
+                return false;
+            }
+            error = with_disc ? ios_disc_problem(disc) : "";
+            if (!error.empty()) {
+                error = "IOS" + std::to_string(ios) + "'s disc drive program is left alone: " + error;
                 return false;
             }
         }
@@ -435,7 +534,11 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     if (with_piece) {
         // Behind the copy, which stays what the loaded image is compared
         // with. Nothing is written past what a reload overwrites anyway.
-        if (!put_ios_piece(target_bytes.get(), target_size, target, modules, start_number,
+        IosPieceOptions options;
+        options.start_number = start_number;
+        if (with_disc) options.disc = &disc;
+        options.put_detours = piece == IosPiece::Count;
+        if (!put_ios_piece(target_bytes.get(), target_size, target, modules, options,
                            block.get() + ios_changed_image_at(image_bytes), changed_bytes, error) ||
             !use_changed_image(block.get(), changed_bytes, mem::kMem2Floor - 0x80000000u, error)) {
             return false;
@@ -602,7 +705,18 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
         error = "IOS" + std::to_string(ios) + " started from the changed copy, but " + error;
         return false;
     }
+    if (with_disc) {
+        iosrt_state state;
+        if (!ReadPieceState(true, state, error)) return false;
+        SayState("after the start", state);
+        const u32 wanted = piece == IosPiece::Count ? IOSRT_INSTALLED : IOSRT_ONLY_LOOKED;
+        if (state.detour != wanted) {
+            error = "IOS" + std::to_string(ios) + " runs with RiftWii's piece, but " + DetourText(state.detour);
+            return false;
+        }
+    }
     g_piece_start_number = start_number;
+    g_piece_kind = piece;
     return true;
 }
 

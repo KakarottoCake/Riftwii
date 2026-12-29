@@ -9,7 +9,8 @@ Wii's memory.
 
 **This is not in RiftWii yet.** The test build can read the console's own IOS
 files and start a copy of one installed IOS from memory, unchanged or with one
-small piece of RiftWii's own in it. That piece only answers that it is there.
+small piece of RiftWii's own in it. That piece answers that it is there, and
+in IOS58 it can also look in on what goes to the disc drive, changing nothing.
 No game is served from the card or a USB drive by it, and every launch still
 works as before.
 
@@ -20,7 +21,9 @@ works as before.
 | `include/riftwii/iosimage.hpp`, `src/patching/iosimage.cpp` | Reads the file an IOS starts from, lists its pieces and recognizes its kernel, the innermost part of IOS |
 | `wii/launch/iosimages.cpp` | Runs that over every installed IOS and logs the result. It also gives the reader to `iosmemory.cpp`. It only reads. |
 | `include/riftwii/iosstart.hpp`, `src/patching/iosstart.cpp` | The MEM2 block and the ARM code that puts a copy of an IOS's boot content in place of the one the Wii loaded: the small stub at the next-IOS call, and the word that changes the running kernel to use it |
-| `include/riftwii/iospiece.hpp`, `src/patching/iospiece.cpp` | RiftWii's own piece: its ARM code, putting it into a copy of an IOS, and the checks that its memory is free |
+| `runtime/ios/`, `Makefile.iosrt` | RiftWii's own piece, the program that runs inside IOS on the ARM. Its built words are kept in `src/patching/iosrt_words.inc`, so only a change to it needs devkitARM; CI builds them again and compares. |
+| `include/riftwii/iospiece.hpp`, `src/patching/iospiece.cpp` | Putting that piece into a copy of an IOS, and the checks that its memory is free |
+| `include/riftwii/iosdisc.hpp`, `src/patching/iosdisc.cpp` | Finds IOS's own disc drive program among its files, and checks that it is the build RiftWii knows |
 | `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from a copy in MEM2, and asks the piece whether it is there |
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
 | `tests/iosstart_tests.cpp` | The ARM words run on a small ARM stand-in with a data cache, against a made-up kernel and image |
@@ -67,6 +70,18 @@ one go in. After the reload RiftWii opens `/dev/riftwii`, a device only the
 piece has. The command is ok only when the
 piece answers in time with its fixed number, its version and this start's own
 number, which RiftWii makes up and writes into the piece just before.
+
+`iosmemory <ios> piece look` also has the piece find the disc drive's program
+when the kernel loads it, and compare it with the console's own file. Nothing in
+that program is changed. `iosmemory <ios> piece count` goes one step further: it
+puts two detours in there, which count every request and every drive command and
+pass them on. Both only take an IOS whose disc drive program RiftWii knows
+(IOS56, 57, 58, 61, 70 and 80 of a Wii should have the same one; only IOS58's has
+been looked at), and both fail unless the piece says that exactly this was done.
+What it saw is logged as `IOS memory: piece after the start: ...`. The command
+`iospiece` logs it again at any later point. A disc launch then keeps that IOS,
+whichever one the game asks for, and sends the counts to the debug port once
+more when the game's partition is open.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
@@ -165,8 +180,8 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 - The table is in the order of the addresses, and stays so. The new entry
   comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
   own after the lists.
-- The piece is one page of MEM2 at `0x13700000`: its code, its few numbers,
-  its queue and its stack. d2x puts its own modules' memory there on the ten
+- The piece is 16 KB of MEM2 at `0x13700000`: its code, its numbers, its queue
+  and its stack. d2x puts its own modules' memory there on the ten
   IOS versions it is made from. RiftWii still checks for each IOS: the pieces
   in its boot content, the modules among its other files, and the kernel's own
   list of memory. A file that is not a module can't be checked: its number and
@@ -182,6 +197,32 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   15 pieces, and the changed copy has 16, so as it is now it would leave a
   changed copy alone. RiftWii's own check has the same limit: it does not add a
   piece to an IOS that already has another one's.
+
+## How the detours get in
+
+- The kernel has a word with the address of a routine it calls after it has
+  loaded each module, before that module runs. In the changed copy this word
+  names the piece's own routine, which looks at the module and then goes on to
+  the kernel's. Pro2vWii uses the same word on a Wii U, and found the module's
+  header in register r7 there. That this also holds on a Wii is what
+  `piece look` is for: with anything else in r7 the piece counts it and touches
+  nothing.
+- Once the module is IOS's disc drive program, the piece compares a word that
+  differs between its builds, and the start of two routines (the one that
+  answers requests, and the one that gives a command to the drive), with the
+  console's own file. d2x's table says where they are.
+- A detour takes the first 12 bytes of a routine: two instructions that jump to
+  the piece, and the piece's address. The piece counts, runs the instructions
+  that were there, and goes on behind them. RiftWii takes those instructions from
+  the console's own file at that moment; none are in RiftWii.
+- The disc drive's program does not wait for anything in the piece, and the piece
+  never opens or asks `/dev/di`.
+- For the ARM's caches, each changed word is written out of the data cache, the
+  write buffer is drained, and the word's line is dropped from the instruction
+  cache.
+
+This has not been run yet, in Dolphin or on a Wii. The host tests run the
+piece's built words against a made-up kernel and a made-up disc drive program.
 
 ## What was tested
 
@@ -243,6 +284,9 @@ On the same original Wii (29 December 2026, one run of each, no USB drive):
 
 ## What was not tested yet
 
+- **The piece in C, and its detours.** The runs above are of the first piece,
+  written by hand as ARM words. The one in `runtime/ios/` has only run in the
+  host tests.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but

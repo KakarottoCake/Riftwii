@@ -3007,6 +3007,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // it has to be rewritten.
     OpenedPartition layout;
     if (!read_partition_layout(layout, error)) return false;
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceHasDisc() && !LogIosPieceState("with the game's partition open", error)) return false;
+#endif
     const ApploaderHeader& apploader = layout.apploader;
     // A game whose main.dol only starts another executable: that one is
     // loaded over the game after the apploader has run (with main.dol, as
@@ -6100,6 +6103,12 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         logf("Keeping IOS%d for the code build, as its own launcher does; reporting IOS%u to the game\n",
              running_ios, required);
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (!effective.preserve_current_ios && IosPieceHasDisc()) {
+        effective.preserve_current_ios = true;
+        logf("Keeping IOS%d with RiftWii's piece; reporting IOS%u to the game\n", running_ios, required);
+    }
+#endif
     if (gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks) &&
         !effective.preserve_current_ios && running_ios != static_cast<int>(required) && !keyboard_ios &&
         g_extras.gc_adapter != GcAdapterMode::Off && usb_hid_present()) {

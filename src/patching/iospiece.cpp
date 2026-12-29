@@ -4,6 +4,7 @@
 #include "riftwii/iospiece.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -36,79 +37,24 @@ constexpr std::uint32_t kPageTableSpan = 0x100000;
 // it but the one that stands for the PowerPC.
 constexpr std::uint32_t kSharedDomain = 15;
 // Read and write. IOS maps what may run as read-only, and the ARM926 runs
-// anything it can read, so one page can hold the code and its stack.
+// anything it can read, so one piece can hold the code and its stack.
 constexpr std::uint32_t kFlags = kSharedDomain << 20 | 6;
 
 constexpr std::uint32_t kKernelAddress = 0xFFFF0000;
 constexpr std::uint32_t kGameMem2 = 0x10000000;
 
-// The piece, from the start of its page. Words with their assembly beside
-// them, as in iosstart.cpp (GNU as for armv5te gives the same). IOS's own
-// calls are the 0xE60000x0 words: an instruction the ARM does not have, with
-// the call's number in it. It finds everything from where it runs.
-constexpr std::uint32_t kCode[] = {
-    // r7: the page. r4: the queue of what is asked of the piece.
-    0xE1A0800E,  // 000: mov r8, lr
-    0xE24F700C,  // 004: sub r7, pc, #12
-    0xE28700F0,  // 008: add r0, r7, #240
-    0xE3A01004,  // 00c: mov r1, #4
-    0xEB000022,  // 010: bl a0 <create_queue>
-    0xE3100102,  // 014: tst r0, #-2147483648
-    0x1A00001F,  // 018: bne 9c <stop>
-    0xE1A04000,  // 01c: mov r4, r0
-    0xE28700D0,  // 020: add r0, r7, #208
-    0xE1A01004,  // 024: mov r1, r4
-    0xEB00001E,  // 028: bl a8 <register_device>
-    0xE3100102,  // 02c: tst r0, #-2147483648
-    0x1A000019,  // 030: bne 9c <stop>
-    // wait: sleeps until something is asked. r5: the request.
-    0xE1A00004,  // 034: mov r0, r4
-    0xE28710E0,  // 038: add r1, r7, #224
-    0xE3A02000,  // 03c: mov r2, #0
-    0xEB00001A,  // 040: bl b0 <receive>
-    0xE3100102,  // 044: tst r0, #-2147483648
-    0x1A000013,  // 048: bne 9c <stop>
-    0xE59750E0,  // 04c: ldr r5, [r7, #224]
-    0xE5951000,  // 050: ldr r1, [r5]
-    // r6: the answer. Opening (1) and closing (2) always work; of the rest
-    // only the three ioctls (6) are known.
-    0xE3E06064,  // 054: mvn r6, #100
-    0xE3510001,  // 058: cmp r1, #1
-    0x13510002,  // 05c: cmpne r1, #2
-    0x03A06000,  // 060: moveq r6, #0
-    0x0A000008,  // 064: beq 8c <reply>
-    0xE3510006,  // 068: cmp r1, #6
-    0x1A000006,  // 06c: bne 8c <reply>
-    0xE595100C,  // 070: ldr r1, [r5, #12]
-    0xE3510001,  // 074: cmp r1, #1
-    0x059760C0,  // 078: ldreq r6, [r7, #192]
-    0xE3510002,  // 07c: cmp r1, #2
-    0x059760C4,  // 080: ldreq r6, [r7, #196]
-    0xE3510003,  // 084: cmp r1, #3
-    0x059760C8,  // 088: ldreq r6, [r7, #200]
-    // reply:
-    0xE1A00005,  // 08c: mov r0, r5
-    0xE1A01006,  // 090: mov r1, r6
-    0xEB000007,  // 094: bl b8 <send_reply>
-    0xEAFFFFE5,  // 098: b 34 <wait>
-    // stop: IOS refused a call. Back to where IOS ends a process, so that a
-    // piece that can't work does not keep the processor busy.
-    0xE12FFF18,  // 09c: bx r8
-    // create_queue (0x0a), register_device (0x1b), receive (0x0e) and
-    // send_reply (0x2a).
-    0xE6000150,  // 0a0: .word 0xe6000150
-    0xE12FFF1E,  // 0a4: bx lr
-    0xE6000370,  // 0a8: .word 0xe6000370
-    0xE12FFF1E,  // 0ac: bx lr
-    0xE60001D0,  // 0b0: .word 0xe60001d0
-    0xE12FFF1E,  // 0b4: bx lr
-    0xE6000550,  // 0b8: .word 0xe6000550
-    0xE12FFF1E,  // 0bc: bx lr
+constexpr std::uint32_t kWords[] = {
+#include "iosrt_words.inc"
 };
-static_assert(sizeof(kCode) == kMagicAt, "the numbers follow the code");
-static_assert(kDeviceNameAt + sizeof(kDeviceName) <= kFileBytes, "the name fits");
-static_assert(kQueueAt + 4 * 4 <= kMemoryBytes - kStackBytes, "the stack is clear of the queue");
-static_assert(kAddress % kPage == 0 && kMemoryBytes == kPage, "IOS gives memory by the page");
+constexpr std::uint32_t kFileBytes = sizeof(kWords);
+// The numbers of struct iosrt_header, made by the program's link.
+constexpr std::uint32_t kFirstHeaderWord = IOSRT_HEADER_AT / 4;
+constexpr std::uint32_t kModuleHook = kWords[kFirstHeaderWord + 1];
+static_assert(kWords[kFirstHeaderWord] == kFileBytes, "the words are the whole program");
+static_assert(kWords[kFirstHeaderWord + 4] == kAddress + kMemoryBytes, "its stack is at the end of its memory");
+static_assert(kFileBytes < kMemoryBytes - IOSRT_STACK_BYTES, "it fits");
+static_assert(kAddress % kPage == 0 && kMemoryBytes % kPage == 0, "IOS gives memory by the page");
+static_assert(sizeof(iosrt_header) + IOSRT_HEADER_AT <= IOSRT_CONFIG_AT, "the loader's part follows the header");
 
 std::string hex(std::uint32_t value) {
     char text[16];
@@ -116,7 +62,7 @@ std::string hex(std::uint32_t value) {
     return text;
 }
 
-// Whether the page IOS gives something ends up over the piece's own.
+// Whether the pages IOS gives something end up over the piece's own.
 bool touches_piece(std::uint32_t address, std::uint32_t size) {
     if (size == 0) return false;
     const std::uint64_t end = (static_cast<std::uint64_t>(address) + size + kPage - 1) & ~std::uint64_t{kPage - 1};
@@ -254,6 +200,51 @@ std::string order_problem(const IosImage& image) {
     return "";
 }
 
+// Thumb code that does the moved instructions and goes on behind them, without
+// changing a register:
+//     push {r0, r1}; ldr r0, [pc, #4]; str r0, [sp, #4]; pop {r0, pc}
+// and the address, with the bit that says Thumb.
+void put_onward(std::uint8_t* out, const IosDiscPlace& place) {
+    for (std::uint32_t i = 0; i < ios_disc::kMovedWords; ++i) put_be32(out + i * 4, place.words[i]);
+    put_be32(out + 12, 0xB4034801);
+    put_be32(out + 16, 0x9001BD01);
+    put_be32(out + 20, (place.address + ios_disc::kMovedBytes) | 1);
+}
+
+// What the loader fills in of the program: struct iosrt_config.
+void put_config(std::uint8_t* config, const IosImage& image, const IosPieceOptions& options) {
+    static_assert(ios_disc::kMovedWords == IOSRT_MOVED_WORDS, "both agree on what a detour takes");
+    put_be32(config + offsetof(iosrt_config, start_number), options.start_number);
+    if (options.disc == nullptr) return;
+    put_be32(config + offsetof(iosrt_config, module_call), image.module_call);
+    put_be32(config + offsetof(iosrt_config, disc_entry), options.disc->entry);
+    put_be32(config + offsetof(iosrt_config, put_detours), options.put_detours ? 1 : 0);
+    put_be32(config + offsetof(iosrt_config, disc_mark_at), ios_disc::kMarkAt);
+    put_be32(config + offsetof(iosrt_config, disc_mark), ios_disc::kMark);
+    const IosDiscPlace* const places[IOSRT_PLACES] = {&options.disc->ioctl, &options.disc->command};
+    for (std::uint32_t i = 0; i < IOSRT_PLACES; ++i) {
+        std::uint8_t* const place = config + offsetof(iosrt_config, places) + i * 16;
+        put_be32(place, places[i]->address);
+        for (std::uint32_t j = 0; j < IOSRT_MOVED_WORDS; ++j) put_be32(place + 4 + j * 4, places[i]->words[j]);
+        put_onward(config + offsetof(iosrt_config, onward) + i * 24, *places[i]);
+    }
+}
+
+// The kernel's word for what it calls after a module, which recognize_kernel
+// found in the file. False when it is not there.
+bool put_module_hook(std::uint8_t* elf, const IosImage& image, std::uint32_t moved_by) {
+    for (const IosSegment& segment : image.segments) {
+        if (segment.type != kIosSegmentLoaded || image.module_call_at < segment.virtual_address) continue;
+        const std::uint32_t inside = image.module_call_at - segment.virtual_address;
+        if (segment.file_size < 4 || inside > segment.file_size - 4) continue;
+        std::uint8_t* const word = elf + segment.file_offset + moved_by + inside;
+        if (be32(word) != image.module_call) return false;
+        put_be32(word, kModuleHook);
+        return true;
+    }
+    return false;
+}
+
 void put_entry(std::uint8_t* entry, const IosSegment& segment, std::uint32_t alignment) {
     const std::uint32_t words[] = {segment.type,
                                    segment.file_offset,
@@ -357,9 +348,10 @@ std::uint32_t ios_piece_image_bytes(const IosImage& image) {
 }
 
 bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& image,
-                   const std::vector<IosSegment>& modules, std::uint32_t start_number, std::uint8_t* out,
+                   const std::vector<IosSegment>& modules, const IosPieceOptions& options, std::uint8_t* out,
                    std::size_t out_size, std::string& error) {
     error = ios_piece_problem(data, size, image, modules);
+    if (error.empty() && options.disc != nullptr) error = ios_disc_problem(*options.disc);
     if (!error.empty()) return false;
     if (out == nullptr || out_size != ios_piece_image_bytes(image)) {
         error = "the room for the changed image has the wrong size";
@@ -417,7 +409,7 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
     std::memcpy(notes, old_elf + image.segments[1].file_offset, notes_bytes);
     put_be32(notes + 4, notes_bytes - kNotesHeaderBytes + kProcessBytes);
     const std::uint32_t process[] = {kNoteProcess,    kProcess,    kNoteEntry,    kAddress,
-                                     kNotePriority,   kPriority,   kNoteStackBytes, kStackBytes,
+                                     kNotePriority,   kPriority,   kNoteStackBytes, IOSRT_STACK_BYTES,
                                      kNoteStackTop,   kAddress + kMemoryBytes};
     for (std::size_t i = 0; i < 10; ++i) put_be32(notes + notes_bytes + i * 4, process[i]);
     // Everything behind the two lists, as it was.
@@ -425,11 +417,12 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
     std::memcpy(elf + rest_at + kShift, old_elf + rest_at, image.elf_size - rest_at);
 
     std::uint8_t* const code = elf + piece.file_offset;
-    for (std::size_t i = 0; i < sizeof(kCode) / 4; ++i) put_be32(code + i * 4, kCode[i]);
-    put_be32(code + kMagicAt, kMagic);
-    put_be32(code + kVersionAt, kVersion);
-    put_be32(code + kStartNumberAt, start_number);
-    std::memcpy(code + kDeviceNameAt, kDeviceName, sizeof(kDeviceName));
+    for (std::size_t i = 0; i < kFileBytes / 4; ++i) put_be32(code + i * 4, kWords[i]);
+    put_config(code + IOSRT_CONFIG_AT, image, options);
+    if (options.disc != nullptr && !put_module_hook(elf, image, kShift)) {
+        error = "the kernel's word for its module call is not where it was found";
+        return false;
+    }
     return true;
 }
 
