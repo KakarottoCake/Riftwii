@@ -23,6 +23,9 @@ typedef char wnet_rxf_align_check[(offsetof(struct rt_wnet_state, rx_from) % 32u
 #define WNET_IOS_NETWORK_CLEANUP 7u /* /dev/net/kd/request, as libogc's net_wc24cleanup */
 #define WNET_DI_READ_CMD 0x71u
 #define WNET_TICKS_PER_SEC 60750000u
+/* A time limit in half seconds, up to a thousandth of a second longer: with
+ * the lower 16 bits clear, one instruction loads it. */
+#define WNET_HALF_SECONDS(n) (((n) * (WNET_TICKS_PER_SEC / 2u) + 0xFFFFu) & 0xFFFF0000u)
 
 typedef int32_t (*wnet_ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                         uint32_t* vec, uint32_t cb, void* arg);
@@ -116,7 +119,7 @@ static int wnet_wait_done(const struct wnet_request* request) {
     if ((msr & RT_WNET_MSR_EE) == 0u) wnet_irq_restore(RT_WNET_MSR_EE);
     start = rt_ticks();
     while (!request->done) {
-        if ((uint32_t)(rt_ticks() - start) > (WNET_TICKS_PER_SEC / 2u)) break;
+        if ((uint32_t)(rt_ticks() - start) > WNET_HALF_SECONDS(1u)) break;
     }
     wnet_irq_restore(msr);
     return request->done != 0u;
@@ -801,22 +804,28 @@ void wnet_on_leave(struct rt_wnet_context* context) {
  * `give_up`, those are noted as always busy instead. */
 static int wnet_threads_have_work(struct rt_wnet_state* st, int give_up) {
     uint32_t thread = *(const volatile uint32_t*)(uintptr_t)0x800000DCu; /* the SDK's list of threads */
-    uint32_t n, k;
+    uint32_t n;
     for (n = 0u; n < 64u && rt_in_ram(thread); ++n) {
         const volatile uint32_t* const words = (const volatile uint32_t*)(uintptr_t)thread;
-        const uint32_t state = words[0x2C8u / 4u] >> 16;
+        const uint32_t state = *(const volatile uint16_t*)(uintptr_t)(thread + 0x2C8u);
         const int ready = state == 1u && (int32_t)words[0x2CCu / 4u] <= 0; /* waits for the CPU, not suspended */
-        for (k = 0u; k < WNET_BUSY_THREADS && st->busy_threads[k] != thread; ++k) {
+        uint32_t* slot;
+        uint32_t* noted = 0;
+        uint32_t* free_slot = 0;
+        for (slot = st->busy_threads; slot < st->busy_threads + WNET_BUSY_THREADS; ++slot) {
+            if (*slot == thread) noted = slot;
+            if (*slot == 0u) free_slot = slot;
         }
-        if (k < WNET_BUSY_THREADS) {
-            if (!ready) st->busy_threads[k] = 0u;
+        if (noted != 0) {
+            if (!ready) *noted = 0u;
         } else if (ready && thread != st->main_thread) {
             if (!give_up) return 1;
-            for (k = 0u; k < WNET_BUSY_THREADS; ++k) {
-                if (st->busy_threads[k] != 0u) continue;
-                st->busy_threads[k] = thread;
-                break;
-            }
+            if (free_slot != 0) *free_slot = thread;
+            /* For the report: which thread, by its place in the game. */
+            ++st->stats.gave_up;
+            st->stats.gave_up_priority = words[0x2D0u / 4u];
+            st->stats.gave_up_pc = words[0x198u / 4u];
+            st->stats.gave_up_lr = words[0x84u / 4u];
         }
         thread = words[0x2FCu / 4u];
     }
@@ -831,6 +840,21 @@ typedef void (*wnet_sleep_thread_fn)(uint32_t queue);
 static int wnet_read_waits(const struct rt_wnet_state* st) {
     return st->first_waiting != 0u && wnet_reads_out(st->di_slots, ~1u) == 0u &&
            ((uint32_t (*)(void))(uintptr_t)st->first_waiting)() != 0u;
+}
+
+/* In a wait the others go on hearing from this console, once in `frames`
+ * frames: a player's packet with `report`, or a spectator's acknowledgement.
+ * Returns when the last one went. */
+static __attribute__((noinline)) uint32_t wnet_send_in_wait(struct rt_wnet_context* c, struct rt_wnet_state* st,
+                                                            uint32_t now, uint32_t last_tx, uint32_t frames,
+                                                            const struct wnet_ckpt* report) {
+    if ((uint32_t)(now - last_tx) < c->ticks_per_frame * frames) return last_tx;
+    if (c->role == WNET_ROLE_WATCH) {
+        wnet_send_watch_ack(c, st, now);
+    } else {
+        wnet_send_player_packet(c, st, report, 0);
+    }
+    return now;
 }
 
 /* Wait for the requests in one of `states` (a bit each) to end, with bit 0 also
@@ -850,7 +874,7 @@ static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c
         /* A disc that gives trouble. The others have their read by now, so
          * the games are no longer the same: end netplay, as for a console
          * that no longer answers. */
-        if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
+        if ((uint32_t)(now - start) > WNET_HALF_SECONDS(10u)) {
             st->stopped = 1u;
             st->stats.reason = WNET_END_DISC;
             /* A watcher can be short of the agreed count with no read
@@ -863,10 +887,7 @@ static __attribute__((noinline)) void wnet_wait_states(struct rt_wnet_context* c
             break;
         }
         if (!st->in_wnet) continue;
-        if ((uint32_t)(now - last_tx) >= c->ticks_per_frame * 4u && c->role != WNET_ROLE_WATCH) {
-            wnet_send_player_packet(c, st, 0, 0);
-            last_tx = now;
-        }
+        last_tx = wnet_send_in_wait(c, st, now, last_tx, 4u, 0);
         wnet_poll_rx(c, st, 1);
     }
     wnet_irq_restore(msr);
@@ -926,6 +947,7 @@ static void wnet_finish_small_reads(struct rt_wnet_context* c, struct rt_wnet_st
 static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state* st) {
     const uint32_t start = rt_ticks();
     uint32_t last_tx = start;
+    uint32_t woke = start;
     uint32_t took = 0u;
     /* The wait could not let them run. Mario Party 8 reads the controllers,
      * and so updates, in the retrace interrupt: no thread runs until that
@@ -933,26 +955,30 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
     if (st->poll_ioctlv == 0u || wnet_in_interrupt_context()) return;
     while (!st->stopped && wnet_threads_have_work(st, 0)) {
         const uint32_t now = rt_ticks();
-        if ((uint32_t)(now - start) > 5u * WNET_TICKS_PER_SEC) {
+        if ((uint32_t)(now - start) > WNET_HALF_SECONDS(10u)) {
             (void)wnet_threads_have_work(st, 1);
             break;
         }
-        if ((uint32_t)(now - last_tx) >= c->ticks_per_frame * 4u && c->role != WNET_ROLE_WATCH) {
-            wnet_send_player_packet(c, st, 0, 0);
-            last_tx = now;
-        }
+        last_tx = wnet_send_in_wait(c, st, now, last_tx, 4u, 0);
         /* A short job ends within a few polls. For a longer one the poll
-         * itself would take most of the time: sleep to the next retrace. */
-        if ((uint32_t)(now - start) >> 17 != 0u && c->os_sleep_thread != 0u) { /* 2.2 ms */
+         * itself would take most of the time: sleep to the next retrace, and
+         * look for as long again. A thread that asks over and over whether
+         * something is done sleeps for a moment each time; with one look a
+         * retrace it was hardly ever seen asleep (the thread that waits for
+         * files in London 2012's movies: half of all waits there). The looks
+         * take a seventh of a long job's time: Wii Sports Resort's unpacking
+         * at the start went from 1.05 to 1.2 seconds. */
+        if ((uint32_t)(now - woke) >> 17 != 0u && c->os_sleep_thread != 0u) { /* 2.2 ms */
             ((wnet_sleep_thread_fn)(uintptr_t)c->os_sleep_thread)(c->retrace_queue);
             ++st->stats.settle_refreshes;
+            woke = rt_ticks();
         }
         wnet_poll_rx(c, st, 1);
         took = rt_ticks() - start;
     }
     if (took != 0u) {
         ++st->stats.settled;
-        st->stats.settle_ticks += took;
+        st->stats.settle_time += took / 64u;
         if (took > st->stats.settle_longest) st->stats.settle_longest = took;
     }
 }
@@ -1068,19 +1094,12 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             waited = 1;
         }
         now_tb = rt_ticks();
-        if ((uint32_t)(now_tb - last_tx_tb) >= c->ticks_per_frame * RT_WNET_RESEND_FRAMES) {
-            if (is_watch) {
-                wnet_send_watch_ack(c, st, now_tb);
-            } else {
-                wnet_send_player_packet(c, st, report, 0);
-            }
-            last_tx_tb = now_tb;
-        }
+        last_tx_tb = wnet_send_in_wait(c, st, now_tb, last_tx_tb, RT_WNET_RESEND_FRAMES, report);
         wnet_poll_rx(c, st, 1);
 
         /* Every seat and checkpoint gates this frame. Traffic from a live
          * guest must never restart the deadline for a missing one. */
-        if ((uint32_t)(now_tb - wait_start_tb) > (15u * WNET_TICKS_PER_SEC)) {
+        if ((uint32_t)(now_tb - wait_start_tb) > WNET_HALF_SECONDS(30u)) {
             st->stopped = 1u;
             st->stats.reason = WNET_END_NO_ANSWER;
             wnet_note_network(st);
@@ -1136,17 +1155,15 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             if (c->flags & RT_WNET_FLAG_DI_HOLD) {
                 /* The players don't wait for a spectator's disc, nor for its
                  * loader thread, which has to end a load before it counts. */
+                const uint32_t start = rt_ticks();
                 if (is_watch) {
-                    const uint32_t start = rt_ticks();
                     wnet_settle_threads(c, st);
                     wnet_wait_states(c, st, 0u, min_reads);
-                    idle_tb += rt_ticks() - start;
                 }
                 wnet_release_di_reads(st, min_reads);
                 if (st->small_reads) wnet_finish_small_reads(c, st);
-                const uint32_t settled = st->stats.settle_ticks;
                 wnet_settle_threads(c, st);
-                idle_tb += st->stats.settle_ticks - settled;
+                idle_tb += rt_ticks() - start;
                 row->released = st->reads_released;
                 for (i = 0; i < WNET_BUSY_THREADS; ++i) {
                     if (st->busy_threads[i]) ++row->busy;
