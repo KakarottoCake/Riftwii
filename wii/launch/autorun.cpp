@@ -49,8 +49,22 @@ namespace {
 
 // After `iosmemory <ios> piece`: the game could run on another IOS unseen.
 constexpr char kPieceNotAsked[] =
-    "after iosmemory's piece only a Wii game's disc without mod packs can start: the other launches do not check for "
-    "the piece";
+    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card, without mod packs can "
+    "start: the other launches do not check for the piece";
+
+// Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
+std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
+    if (!IosPieceStarted()) return "";
+    if (source.kind != LaunchSource::Kind::Disc) {
+        const std::string problem = IosPieceGameProblem(source);
+        if (!problem.empty()) return problem;
+        if (packs) return "RiftWii's piece has the card while the game runs, so mod packs on it can't be read";
+        if (!room && needs_launch_pipeline(false, save_mode))
+            return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
+                   "own memory";
+    }
+    return room || source.game.gamecube || packs ? kPieceNotAsked : "";
+}
 
 std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
 
@@ -379,6 +393,11 @@ void RunAutorun() {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
             logf("  %s\n", RunUsbCheck(true).c_str());
+        } else if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc &&
+                   (cmd == "probe" || cmd == "layout" || cmd == "meta" || cmd == "dump" || cmd == "dol" || cmd == "xml")) {
+            // These would start a cIOS for the image, in place of the copy.
+            ok = false;
+            error = "after iosmemory's piece a game on the card is only for `launch`";
         } else if (cmd == "probe") {
             ok = s.ensure_probe(error);
         } else if (cmd == "layout") {
@@ -490,11 +509,12 @@ void RunAutorun() {
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
-            } else if (IosPieceStarted() && (cmd == "room" || source.kind != LaunchSource::Kind::Disc ||
-                                             source.game.gamecube || !selections.empty())) {
+            } else if (const std::string problem = PieceLaunchProblem(source, cmd == "room", !selections.empty(),
+                                                                      EffectiveSaveMode(state));
+                       !problem.empty()) {
                 // A pack can start an app in the game's place.
                 ok = false;
-                error = kPieceNotAsked;
+                error = problem;
             } else if (source.game.share && !selections.empty()) {
                 // As the menu, which offers no packs for a network game.
                 ok = false;

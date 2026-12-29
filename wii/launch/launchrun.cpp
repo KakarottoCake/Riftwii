@@ -35,6 +35,9 @@
 #include "gclaunch.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "iosmemory.hpp"
+#endif
 #include "log.hpp"
 #include "plugins.hpp"
 #include "disclight.hpp"
@@ -261,6 +264,9 @@ void ClearIosReloadBlock(std::string& error) {
 }
 
 Session::~Session() {
+#ifdef RIFTWII_TEST_BUILD
+    if (from_ios_piece) EndIosPieceGame();  // first: until then it has the card
+#endif
     release_wiinet_plugin("the Wii netplay launch ended");
     TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
     if (keep_reload_block) return;
@@ -299,6 +305,17 @@ bool Session::ensure_probe(std::string& error) {
         source.kind != LaunchSource::Kind::Disc || (usb_packs && MenuCiosSlot() == 0) || plugins_off_sd;
     if (storage_goes && !pads_plugin && !netplay.any())
         pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
+#ifdef RIFTWII_TEST_BUILD
+    if (from_ios_piece) {
+        if (netplay.any()) {
+            error = "RiftWii's piece in IOS does not work with RiftPlay yet";
+            return false;
+        }
+        if (!StartIosPieceGame(source.game, error) || !probe_image(error)) return false;
+        probed = true;
+        return true;
+    }
+#endif
     if (source.kind != LaunchSource::Kind::Disc) {
         bool active = false;
         // Saves on the SD card kept by d2x (wii/storage/d2xsave.hpp): the
@@ -434,27 +451,7 @@ bool Session::ensure_probe(std::string& error) {
             }
         }
         open_usb_for_packs();
-        logf("%s: virtual-disc probe\n", source.kind == LaunchSource::Kind::Usb ? "USB" : "SD");
-        ProbeOptions virtual_disc;
-        virtual_disc.virtual_source = true;
-        if (!probe_disc(probe, error, virtual_disc)) return false;
-        mem::CheckHeap("after the disc probe");
-        if (probe.header.game_id != source.game.id || probe.header.version != source.game.revision ||
-            probe.header.disc_number != source.game.disc_number) {
-            error="d2x virtual disc identity does not match the selected image";
-            return false;
-        }
-        // Dragon Quest X's disc only installs the game, with IOS59's WFS
-        // drivers, which no cIOS has; from an image it cannot.
-        if (probe.wfs_install_disc) {
-            error = "Dragon Quest X's disc installs the game onto its own USB drive with the Wii's IOS59, which "
-                    "cannot read a disc image";
-            if (const std::uint64_t installed = WfsTitleForDisc(probe.header.game_id))
-                error += "; the installed game (" + wfs_title_text(installed) + ") starts from Wii channels";
-            else
-                error += "; install it from the disc with the Wii Menu, then start it from Wii channels";
-            return false;
-        }
+        if (!probe_image(error)) return false;
     } else {
         // A disc's saves go through RiftWii's own save code, which keeps
         // them on the SD card only (#487).
@@ -484,6 +481,31 @@ bool Session::ensure_probe(std::string& error) {
         mem::CheckHeap("after the disc probe");
     }
     probed = true;
+    return true;
+}
+
+bool Session::probe_image(std::string& error) {
+    logf("%s: virtual-disc probe\n", source.kind == LaunchSource::Kind::Usb ? "USB" : "SD");
+    ProbeOptions virtual_disc;
+    virtual_disc.virtual_source = true;
+    if (!probe_disc(probe, error, virtual_disc)) return false;
+    mem::CheckHeap("after the disc probe");
+    if (probe.header.game_id != source.game.id || probe.header.version != source.game.revision ||
+        probe.header.disc_number != source.game.disc_number) {
+        error="d2x virtual disc identity does not match the selected image";
+        return false;
+    }
+    // Dragon Quest X's disc only installs the game, with IOS59's WFS
+    // drivers, which no cIOS has; from an image it cannot.
+    if (probe.wfs_install_disc) {
+        error = "Dragon Quest X's disc installs the game onto its own USB drive with the Wii's IOS59, which "
+                "cannot read a disc image";
+        if (const std::uint64_t installed = WfsTitleForDisc(probe.header.game_id))
+            error += "; the installed game (" + wfs_title_text(installed) + ") starts from Wii channels";
+        else
+            error += "; install it from the disc with the Wii Menu, then start it from Wii channels";
+        return false;
+    }
     return true;
 }
 
@@ -523,6 +545,17 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), {}, error);
     SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc) {
+        error = IosPieceGameProblem(source);
+        if (error.empty()) {
+            const std::string user = LaunchCardUser();
+            if (!user.empty()) error = "the card is the game's alone with RiftWii's piece, and this launch has " + user;
+        }
+        if (!error.empty()) return false;
+        s.from_ios_piece = true;
+    }
+#endif
     if (!s.ensure_probe(error)) return false;
     BootOptions options;
     options.allow_ios_fallback = allow_ios_fallback;

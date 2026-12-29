@@ -58,7 +58,9 @@ contains theirs names them in its file header, and
 - **d2x cIOS** (GPL-3.0, its files GPL-2.0-or-later), **RVLoader**
   (GPL-3.0), **saoirse** (MIT), **Pro2vWii** (GPL-3.0) and DacoTaco's
   **StarStruck** (GPL-2.0): how IOS starts its own pieces, how one is
-  added, and where IOS's disc drive program is looked in on, read as documentation (no code copied; details in NOTICE.md).
+  added, where IOS's disc drive program is looked in on, and what a drive's
+  commands are answered with for a game image, read as documentation (no
+  code copied; details in NOTICE.md).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
 - **Swiftshine's Kirby's Epic Yarn decompilation**: documentation of the

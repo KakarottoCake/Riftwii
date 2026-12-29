@@ -1654,6 +1654,14 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
     return nullptr;
 }
 
+// Where the game's image is: 0 for a disc, 1 for the USB drive, 2 for the card.
+std::uint32_t image_device() {
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceHasGame()) return 2;
+#endif
+    return di::frag_device();
+}
+
 // A code build's launch: its code list and its codes (Project+ and its kind).
 bool launch_is_code_build() { return g_extras.code_list_start != 0 && !g_extras.cheat_gct.empty(); }
 
@@ -4372,7 +4380,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         GxReport gx;
         const bool own_executable = !options.main_dol.empty();
         unsigned changed = gx_game_patches(probe.header.game_id, dol, loaded_spans, gx, own_executable);
-        if (di::frag_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
+        if (image_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
             changed += gx_sd_card_patches(probe.header.game_id, loaded_spans, gx);
         // Wii netplay routes each player's Wii Remote speaker sound to that
         // player's own remote. When the game's speaker functions were not all
@@ -5327,6 +5335,14 @@ const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 
 void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
 
+#ifdef RIFTWII_TEST_BUILD
+std::string LaunchCardUser() {
+    if (g_extras.code_build_in_image) return "a code mod in a virtual SD card";
+    if (!g_extras.code_builds.empty() || launch_is_code_build()) return "a code mod";
+    return "";
+}
+#endif
+
 void ReloadNetworkPadLayout() {
     const std::string cache = std::string(kNetworkControlsCache) + "/";
     if (!g_extras.gc_standin || g_extras.gc_standin_gamecube ||
@@ -6055,7 +6071,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // (below). Not for CTGP-R: a plugged-in USB pad would switch the adapter
     // back on, keep the IOS for it and leave its handle open in a game that
     // has no pad hook to use it.
-    if (!options.ctgpr) settle_gc_adapter(running_ios, di::frag_device(), "the game", false);
+    if (!options.ctgpr) settle_gc_adapter(running_ios, image_device(), "the game", false);
     // Games on IOS57 start under it even when the runtime needs the card:
     // Just Dance 2014 goes black under IOS58 (on a tester's Wii U, with a
     // save-only pack and with a files-only one) and runs under IOS57, which
@@ -6121,10 +6137,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // has no BCA either, and d2x answers the same way.
     std::uint32_t d2x_mode = 0;
     std::string no_d2x;
-    const bool burned = di::frag_device() == 0 && !di::has_partition_resolver() && MenuCiosSlot() != 0 &&
+    const bool burned = image_device() == 0 && !di::has_partition_resolver() && MenuCiosSlot() != 0 &&
                         di::probe_d2x(d2x_mode, no_d2x) && (d2x_mode & 1u) != 0;
     if (burned) logf("Disc: a burned disc, read through d2x's DVD-ROM mode\n");
-    if (di::frag_device() != 0 || di::has_partition_resolver() || burned) {
+    if (image_device() != 0 || di::has_partition_resolver() || burned) {
         // An image has no drive to answer the BCA read; d2x answers from
         // its bytes 0x100-0x13F, usually zero in images made from a dump.
         // A game that checks it (New Super Mario Bros. Wii) stops minutes

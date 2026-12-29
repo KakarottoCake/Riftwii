@@ -144,7 +144,8 @@ Two scripts on the card drive a run without hands on a controller:
   knows, [OWN_IOS.md](OWN_IOS.md)), `iosmemory <ios> [piece [look|count]] [mismatch]`, `iospiece`, `ioscard <file>`
   (starts a copy of that installed IOS from MEM2 through a hooked next-IOS
   call, unchanged or, with `piece`, with a small piece of RiftWii's own that
-  must then answer; `mismatch` changes one word of the copy so the installed
+  must then answer; after `iosmemory 58 piece count`, `sd <game>` and
+  `launch` play a game from the card without a cIOS; `mismatch` changes one word of the copy so the installed
   IOS must start instead, test builds only, [OWN_IOS.md](OWN_IOS.md)).
   For a two-player test, select the same game on both cards first (`disc`,
   `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
