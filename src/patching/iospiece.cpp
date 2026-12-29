@@ -129,6 +129,9 @@ bool shares_page_table(std::uint32_t address, std::uint32_t size) {
     return size != 0 && address < from + kPageTableSpan && static_cast<std::uint64_t>(address) + size > from;
 }
 
+// What a piece can fill: a damaged one may have more in the file than in memory.
+std::uint32_t size_of(const IosSegment& segment) { return std::max(segment.file_size, segment.memory_size); }
+
 std::uint32_t segment_domain(const IosSegment& segment) { return (segment.flags >> 20) & 0xFF; }
 
 const std::uint8_t* elf_of(const std::uint8_t* data, const IosImage& image) {
@@ -208,24 +211,24 @@ std::string memory_problem(const std::uint8_t* data, const IosImage& image, cons
     if (!ios_memory_is_free(image, kAddress, kMemoryBytes)) return at + "a piece of this IOS is there";
     for (const IosSegment& segment : image.segments) {
         if (segment.type != kIosSegmentLoaded) continue;
-        if (touches_piece(segment.physical_address, segment.memory_size) ||
-            touches_piece(segment.virtual_address, segment.memory_size)) {
+        if (touches_piece(segment.physical_address, size_of(segment)) ||
+            touches_piece(segment.virtual_address, size_of(segment))) {
             return at + "a piece of this IOS is there";
         }
         if (segment_domain(segment) != 0 && segment_domain(segment) != kSharedDomain &&
-            shares_page_table(segment.virtual_address, segment.memory_size)) {
+            shares_page_table(segment.virtual_address, size_of(segment))) {
             return at + "a piece of this IOS closes it to others";
         }
     }
     if (modules.empty()) return "none of its other files were read, so the memory at " + hex(kAddress) + " is not known";
     for (const IosSegment& segment : modules) {
         if (segment.type != kIosSegmentLoaded) continue;
-        if (touches_piece(segment.physical_address, segment.memory_size) ||
-            touches_piece(segment.virtual_address, segment.memory_size)) {
+        if (touches_piece(segment.physical_address, size_of(segment)) ||
+            touches_piece(segment.virtual_address, size_of(segment))) {
             return at + "a module of this IOS is there";
         }
         if (segment_domain(segment) != kSharedDomain &&
-            shares_page_table(segment.virtual_address, segment.memory_size)) {
+            shares_page_table(segment.virtual_address, size_of(segment))) {
             return at + "a module of this IOS closes it to others";
         }
     }

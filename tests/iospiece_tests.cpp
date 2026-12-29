@@ -312,6 +312,10 @@ void test_refused_memory() {
     EXPECT_FALSE(problem(make_image(), {module_at(0x13700FFC, 4)}).empty());
     EXPECT_FALSE(problem(make_image(), {module_at(0x13780000, 0x1000, 0x00300006)}).empty());
     EXPECT_EQ(problem(make_image(), {module_at(0x136FF000)}), "");
+    // More in the file than in memory: the larger size counts.
+    IosSegment damaged = module_at(0x136FF000);
+    damaged.file_size = 0x1100;
+    EXPECT_TRUE(problem(make_image(), {damaged}).find("module") != std::string::npos);
     EXPECT_EQ(problem(make_image(), {module_at(0x13701000)}), "");
     IosSegment moved = module_at(0x13700000);
     moved.physical_address = 0x13B00000;

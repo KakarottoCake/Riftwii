@@ -262,7 +262,7 @@ bool OpenPiece(s32& handle) {
 bool ClosePiece(s32 handle) {
     s32 result = 0;
     ExpectPieceReply();
-    return WaitForPiece(IOS_CloseAsync(handle, OnPieceReply, nullptr), result);
+    return WaitForPiece(IOS_CloseAsync(handle, OnPieceReply, nullptr), result) && result >= 0;
 }
 
 // Whether the piece answers, and is the one with this start number. After a
@@ -291,7 +291,7 @@ bool AskPiece(u32 start_number, std::string& error) {
         }
     }
     if (!ClosePiece(handle)) {
-        error = std::string(ios_piece::kDeviceName) + " answered, but did not close in time";
+        error = std::string(ios_piece::kDeviceName) + " answered, but did not close";
         return false;
     }
     const s32 magic = answers[0], version = answers[1], number = answers[2];
@@ -488,7 +488,9 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     // reload_ios's flush of MEM2 to write over the ARM's answers.
     DCInvalidateRange(block.get(), block_bytes);
 
-    // Whatever comes up now, the last copy's piece is gone.
+    // Whatever comes up now, the last copy's piece is gone. Only a reload that
+    // never happened leaves it running (old_kernel below).
+    const u32 last_start_number = g_piece_start_number;
     g_piece_start_number = 0;
     LogClose();
     fatUnmount("sd:");
@@ -535,6 +537,7 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
         // kernel of its own, so nothing of ours is in it.
         const bool old_kernel = last_reload_detail().empty() && IOS_GetVersion() == running_ios;
         if (old_kernel) {
+            g_piece_start_number = last_start_number;
             Mem2Open undo_protection;
             u32 undo_answer = 0;
             std::string undo_why;
