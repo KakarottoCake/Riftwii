@@ -29,6 +29,9 @@ constexpr u32 kMessageFourThree = 0x30000002;
 
 // All ones while this program may use the console's hardware.
 constexpr u32 kHardwareAccess = 0x0D800064;
+// The bits IOS itself clears to end that access (its system call 0x54).
+// The others stay: with the whole register 0, a game never started on a Wii U.
+constexpr u32 kProgramAccessBits = 0x80000DFE;
 
 // The shape the TV was last given, not one that could not be set; Console
 // until then.
@@ -175,7 +178,7 @@ void TvShapeEndAccess() {
     g_kept_access = false;
     if (read32(kHardwareAccess) != 0xFFFFFFFF) return;
     TvShapePutIosBack();
-    write32(kHardwareAccess, 0);
+    write32(kHardwareAccess, read32(kHardwareAccess) & ~kProgramAccessBits);
     logf("Wii U picture: hardware access ended for the game (0x%08x)\n",
          static_cast<unsigned>(read32(kHardwareAccess)));
 }
