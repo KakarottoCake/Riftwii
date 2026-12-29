@@ -100,13 +100,18 @@ void RegisterRestoreAtExit() {
     (void)registered;
 }
 
+// Whether a launch has a shape to switch to, or RiftWii one to undo after a
+// launch that failed: the menu's, or one set without a menu.
+bool ShapeToSetLater() {
+    return g_waiting || TvShapeIsWide(g_shape) != ConsoleWide() || MenuWidescreen() != ConsoleWide();
+}
+
 // As a Wii game's launch begins, and under each IOS it reloads into: ES would
 // end the hardware access as it identifies the game's disc (RiftWii reads it
 // under the menu's IOS already), too early for the switch. ES is told not to;
 // where it can't be, the switch is made now.
 void KeepAccessForLaunch() {
-    if (!g_waiting && MenuWidescreen() == ConsoleWide()) return;  // nothing to switch, now or later
-    if (g_es_change.count != 0) return;                           // this IOS has it already
+    if (!ShapeToSetLater() || g_es_change.count != 0) return;  // no need, or this IOS has it already
     if (keep_hardware_access("Wii U picture", &g_es_change)) g_kept_access = true;
     else TvShapeSwitchNow();
 }
@@ -172,10 +177,10 @@ void SetTvShapeForWiiGame(bool told) {
 
 bool TvShapeWantsAccess() {
     if (g_gamecube || !TvShapeSwitchable()) return false;
-    // Nothing to switch, now or back in the menu. Until something starts its
-    // shape isn't known, and a menu reloading into a cIOS (menuios.cpp) sends
-    // it from there. An ES already changed keeps the access either way.
-    if (g_starting && !g_waiting && g_es_change.count == 0 && MenuWidescreen() == ConsoleWide()) return false;
+    // Until something starts, its shape isn't known, and a menu reloading into
+    // a cIOS (menuios.cpp) sends it from there. An ES already changed keeps the
+    // access either way.
+    if (g_starting && !ShapeToSetLater() && g_es_change.count == 0) return false;
     return read32(kHardwareAccess) == 0xFFFFFFFF;
 }
 

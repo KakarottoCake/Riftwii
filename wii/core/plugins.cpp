@@ -493,8 +493,9 @@ void HostShutDownForGame(uint32_t tv_mode) {
     }
     if (TvShapeSwitchWaits()) {
         // The launch screen is still up, and would show for a moment in the
-        // game's shape.
-        VIDEO_ClearFrameBuffer(&TVNtsc480IntDf, VIDEO_GetCurrentFramebuffer(), COLOR_BLACK);
+        // game's shape. Its frame was made in the console's own mode, which
+        // can have fewer lines than the game's.
+        VIDEO_ClearFrameBuffer(VIDEO_GetPreferredMode(nullptr), VIDEO_GetCurrentFramebuffer(), COLOR_BLACK);
         VIDEO_WaitVSync();
     }
     TvShapeGameStarts();
