@@ -83,14 +83,16 @@ it. RiftWii's log cannot show that when the game starts: a disc launch closes
 the log right after `Booting RMGP01 with IOS33`. In the real-IOS Dolphin build,
 Dolphin's own log shows it: one `ES launch of IOS33`, not two.
 
-After `iosmemory <ios> piece`, a Wii game's launch from the disc is written to
-ask the piece the same three questions again once the game's IOS is chosen,
-just before it opens the disc, and to stop with `Boot failed:` in the log
-without the right answers. The other launches don't ask, so autorun refuses
+After `iosmemory <ios> piece`, a Wii game's launch from the disc asks the piece
+the same three questions again once the game's IOS is chosen, just before it
+opens the disc, and stops with `Boot failed:` in the log without the right
+answers. The other launches don't ask, so autorun refuses
 them then: channels, GameCube games, games on a card or drive, rooms and mod
 packs. The answers go to the screen and to the console's debug port, which
-Dolphin writes to its own log. So does the result of a copy that never starts.
-None of this has run yet.
+Dolphin writes to its own log. As soon as the new IOS announces itself, both
+also say whether the copy was put in place, in case it hangs after that. The
+refusals of the other launches, a launch that stops for want of an answer, and
+a copy that never starts have not been run.
 
 ## How the way in works
 
