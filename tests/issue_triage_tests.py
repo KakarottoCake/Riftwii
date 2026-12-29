@@ -214,6 +214,10 @@ class PullRequestTests(unittest.TestCase):
     def test_only_documentation_or_tests(self):
         self.check("Words", ["docs/GUIDE.md", "README.md"], ["documentation"])
         self.check("Faster", ["docs/MAP.md", "tests/rvz_tests.cpp", ".github/workflows/ci.yml"], ["tests and tools"])
+        # What #920 changed.
+        self.check("CI skips the Wii build and the C++ tests when nothing they use changed",
+                   [".github/workflows/ci.yml", "AGENTS.md", "CMakeLists.txt", "docs/MAP.md",
+                    "tests/ci_jobs_tests.py", "tools/ci_jobs.py"], ["tests and tools"])
         # The translation table is what players read.
         self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], [])
         self.check("Nothing changed", [], [])

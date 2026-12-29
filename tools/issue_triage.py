@@ -162,7 +162,7 @@ DOCUMENTATION_FILE = pattern(r"\.md$", r"^docs/", r"^release/")
 TEST_OR_TOOL_FILE = pattern(
     r"^tests/", r"^\.github/(?!workflows/release\.yml$)", r"^\.(gitignore|coderabbit\.yaml)$",
     r"^tools/(dolphin|rvz)/", r"^tools/\w+_(test|emutest|scan|trace|bench|corpus)\.\w+$",
-    r"^tools/(attribution_audit|bannerdump|ci_rules|finderscan|gcnet_peer|ipcscan|issue_triage"
+    r"^tools/(attribution_audit|bannerdump|ci_jobs|ci_rules|finderscan|gcnet_peer|ipcscan|issue_triage"
     r"|menusound_list|menusound_render|programfile|rvzstub|streamsource|wiinet_sim)\.\w+$",
     # The lists the store and the Mods page download, made apart from RiftWii.
     r"^tools/(app_list|mod_list|save_list|test_save_list)\w*\.\w+$",
