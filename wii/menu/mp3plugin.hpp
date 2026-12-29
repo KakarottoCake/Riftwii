@@ -4,12 +4,16 @@
 
 #include <gctypes.h>
 
+#include "riftwii/musiclist.hpp"
+
 // DOL-side MP3 playback over the mp3 plugin (plugins/mp3/mp3.c): owns the
 // decoder thread, the double PCM buffers in MEM2 and ASND voice 0, while
 // libmad itself stays out of the DOL in the MEM2 plugin arena.
 namespace riftwii::wii {
 
-bool Mp3PlayerStart(const u8* data, long bytes, int volume);
+// Mp3Unavailable when the mp3 add-on itself can't be used; SongFailed when
+// this song could not be started for any other reason.
+MusicTry Mp3PlayerStart(const u8* data, long bytes, int volume);
 void Mp3PlayerStop();
 bool Mp3PlayerIsPlaying();
 void Mp3PlayerPause(bool pause);
