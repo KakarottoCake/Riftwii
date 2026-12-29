@@ -82,11 +82,15 @@ bool MenuWidescreen() {
     return CONF_GetAspectRatio() == CONF_ASPECT_16_9;
 }
 
-void ApplyMenuDisplay() {
+void SetMenuDisplayShape(bool wide) {
     // 16:9: the 4:3 menu drawn 3/4 as wide, so it keeps its shape; then
     // smaller both ways by the screen size.
     const float size = Settings().screen_size / 100.0f;
-    Menu_SetDisplayScale((MenuWidescreen() ? 0.75f : 1.0f) * size, size);
+    Menu_SetDisplayScale((wide ? 0.75f : 1.0f) * size, size);
+}
+
+void ApplyMenuDisplay() {
+    SetMenuDisplayShape(MenuWidescreen());
     TvShapeForMenu();
 }
 

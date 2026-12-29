@@ -1447,6 +1447,10 @@ int ChannelToStartIos() { return g_channel_ios; }
 void SetChannelToStartDirect(bool direct) { g_channel_direct = direct; }
 bool ChannelToStartDirect() { return g_channel_direct; }
 bool ChannelToStartWfs() { return g_channel_wfs; }
+bool ChannelToStartTakesAspect() {
+    return !(g_channel_wfs || g_channel_direct) ||
+           classify_channel(ChannelToStart()).kind == ChannelKind::VirtualConsole;
+}
 
 std::string nand_channel_name(const NandChannel& channel, int language) {
     // GameTDB's name first, as for disc games: it is in the menu's language.

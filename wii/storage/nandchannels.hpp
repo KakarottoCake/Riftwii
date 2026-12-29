@@ -193,5 +193,9 @@ void SetChannelToStartDirect(bool direct);
 bool ChannelToStartDirect();
 // A WFS title (Dragon Quest X; ChannelKind::Wfs): only the system starts it.
 bool ChannelToStartWfs();
+// Whether it draws in the Aspect ratio picked for it: RiftWii's loader tells
+// it, the system's own start doesn't, and a Virtual Console game draws for
+// 4:3 without being told.
+bool ChannelToStartTakesAspect();
 
 }  // namespace riftwii::wii

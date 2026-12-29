@@ -113,7 +113,10 @@ void SetTvShape(TvShape shape) {
     if (!TvShapeSwitchable()) return;
     g_starting = true;
     RegisterRestoreAtExit();
-    const bool sent = shape == TvShape::Console ? SendConsoleSetting() : Send(shape == TvShape::Wide, "for this game");
+    // The menu's launch screen sent it already, or the game's shape is the
+    // menu's: not again, as a later step may have no hardware access.
+    const bool sent = g_sent == (TvShapeIsWide(shape) ? 1 : 0) ||
+                      (shape == TvShape::Console ? SendConsoleSetting() : Send(shape == TvShape::Wide, "for this game"));
     if (sent) g_shape = shape;
 }
 
@@ -122,16 +125,20 @@ void SetTvShapeForGcGame(TvShape shape) {
     SetTvShape(shape);
 }
 
-void SetTvShapeForWiiGame(bool told) {
+TvShape TvShapeOfWiiGame(bool told) {
     const LaunchExtras& extras = CurrentLaunchExtras();
-    g_gamecube = false;
     // A game that won't be told the choice draws for the console's setting,
     // and 4:3 would only squash it: a code build started without RiftWii's
     // extras, or a game that checks its own code (boot.cpp's
     // apply_game_preferences leaves both alone).
     told = told && !(extras.code_build_plain && !extras.code_builds.empty()) &&
            gx_patch_allowed(extras.game_id, GamePatchKind::Aspect);
-    SetTvShape(told ? wii_tv_shape(extras.aspect) : TvShape::Console);
+    return told ? wii_tv_shape(extras.aspect) : TvShape::Console;
+}
+
+void SetTvShapeForWiiGame(bool told) {
+    g_gamecube = false;
+    SetTvShape(TvShapeOfWiiGame(told));
 }
 
 bool TvShapeWantsAccess() {
@@ -153,6 +160,10 @@ void TvShapeEndAccess() {
     logf("Wii U picture: hardware access ended for the game (0x%08x)\n", static_cast<unsigned>(read32(kHardwareAccess)));
 }
 
-bool TvShowsWide() { return g_shape == TvShape::Console ? ConsoleWide() : g_shape == TvShape::Wide; }
+bool TvShapeIsWide(TvShape shape) { return shape == TvShape::Console ? ConsoleWide() : shape == TvShape::Wide; }
+
+bool TvShowsWide() { return TvShapeIsWide(g_shape); }
+
+bool TvShapeCanChange() { return TvShapeSwitchable() && read32(kHardwareAccess) == 0xFFFFFFFF; }
 
 }  // namespace riftwii::wii

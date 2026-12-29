@@ -27,5 +27,8 @@ bool MenuWidescreen();
 // The menu's display scale from the widescreen and screen size settings
 // (vendor-libgui video.cpp's Menu_SetDisplayScale); again after a change.
 void ApplyMenuDisplay();
+// The menu laid out for a TV showing 16:9 (or 4:3), whatever the setting:
+// the launch screen, which goes with the game's shape on a Wii U.
+void SetMenuDisplayShape(bool wide);
 
 }  // namespace riftwii::wii

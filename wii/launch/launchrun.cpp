@@ -743,6 +743,22 @@ bool CtgprPackGoesThroughRunLaunch(const std::vector<PackageChoices>& packages, 
     return homebrew_app_stand_in(packages, game_id, app, dropped) && ctgp_is_native_stand_in(game_id, app);
 }
 
+TvShape TvShapeOfLaunch(const std::vector<PackageChoices>& packages, const std::string& game_id) {
+    const TvShape shape = TvShapeOfWiiGame();
+    if (shape == TvShape::Console) return shape;
+    // A RiftPlay guest or watcher (ensure_probe); a file that can't be read
+    // stops the launch there.
+    NetplaySaveUse netplay;
+    std::string ignored;
+    if (NetplaySaves(netplay, ignored) && netplay.role >= 2) return TvShape::Console;
+    // An app that stands in for the game (RunLaunch).
+    std::string app, dropped;
+    if (!packages.empty() && (CtgprPackGoesThroughRunLaunch(packages, game_id) ||
+                              homebrew_app_stand_in(packages, game_id, app, dropped)))
+        return TvShape::Console;
+    return shape;
+}
+
 #ifdef RIFTWII_TEST_BUILD
 void ForceCtgprNativeLaunch(bool on) {
     g_force_ctgpr_native = on;

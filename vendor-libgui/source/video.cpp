@@ -197,6 +197,14 @@ void * Menu_CurrentXfb()
 {
 	return xfb[whichfb];
 }
+// Black on the TV now, until the next frame is drawn (RiftWii: the launch
+// screen, whose picture changes shape). With nothing else drawing.
+void Menu_BlackScreen()
+{
+	VIDEO_ClearFrameBuffer(vmode, xfb[0], COLOR_BLACK);
+	VIDEO_ClearFrameBuffer(vmode, xfb[1], COLOR_BLACK);
+	VIDEO_WaitVSync();
+}
 int Menu_XfbWidth()
 {
 	return vmode ? vmode->fbWidth : 640;

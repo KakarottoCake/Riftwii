@@ -190,10 +190,7 @@ void StartChannel(u64 title) {
     // This also covers channels handed straight to the system, including
     // WFS titles, which never enter RiftWii's channel loader.
     riftwii::wii::NetStopForLaunch();
-    // A Virtual Console game draws for 4:3 without being told.
-    const bool virtual_console = riftwii::classify_channel(title).kind == riftwii::ChannelKind::VirtualConsole;
-    riftwii::wii::SetTvShapeForWiiGame(
-        !(riftwii::wii::ChannelToStartWfs() || riftwii::wii::ChannelToStartDirect()) || virtual_console);
+    riftwii::wii::SetTvShapeForWiiGame(riftwii::wii::ChannelToStartTakesAspect());
     riftwii::wii::logf("Wii channels: starting %08x-%08x\n", static_cast<unsigned>(title >> 32),
                        static_cast<unsigned>(title));
     if (riftwii::wii::ChannelToStartWfs()) {
@@ -265,7 +262,7 @@ void StartChannel(u64 title) {
                        "Wii Remote log, cheats, Return to RiftWii)\n",
                        error.c_str());
     // Nor is it told the Aspect ratio picked for it.
-    riftwii::wii::SetTvShapeForWiiGame(virtual_console);
+    riftwii::wii::SetTvShapeForWiiGame(riftwii::classify_channel(title).kind == riftwii::ChannelKind::VirtualConsole);
     HandToSystem(title);
 }
 

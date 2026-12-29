@@ -31,6 +31,8 @@ void SetTvShapeForGcGame(TvShape shape);
 // a channel the system starts itself, which never hears of the choice and
 // so keeps the console's own shape.
 void SetTvShapeForWiiGame(bool told = true);
+// The shape it sets.
+TvShape TvShapeOfWiiGame(bool told = true);
 
 // For an IOS reload (reload_ios): whether the next IOS is to keep the
 // hardware access, so that RiftWii can still set the picture under it. Yes
@@ -50,5 +52,8 @@ void TvShapeEndAccess();
 // Whether the TV shows the picture at 16:9: the shape set above, else the
 // console's setting.
 bool TvShowsWide();
+// The same once `shape` is set, and whether it can be set now.
+bool TvShapeIsWide(TvShape shape);
+bool TvShapeCanChange();
 
 }  // namespace riftwii::wii
