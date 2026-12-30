@@ -46,6 +46,10 @@ bool IosPieceHasDisc();
 // a game, false unless the drive's program has read that and nothing failed.
 bool LogIosPieceState(const char* when, std::string& error);
 
+// A line for the log and the debug port: once the piece has the card, the log can't
+// be written and only the port keeps it.
+void SayWithIosPiece(const std::string& line);
+
 // Has the piece read parts of a file's sectors from the card, and compares them
 // with RiftWii's own reads of the same. RiftWii lets go of the card meanwhile, so
 // `sd:` is mounted anew after it; when the piece may still have the card it stays

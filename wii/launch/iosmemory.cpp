@@ -476,6 +476,8 @@ void SayAnnounced() {
 
 }  // namespace
 
+void SayWithIosPiece(const std::string& line) { Say(line); }
+
 bool IosPieceStarted() { return g_piece_start_number != 0; }
 
 bool IosPieceHasDisc() {

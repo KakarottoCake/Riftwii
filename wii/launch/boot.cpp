@@ -2633,8 +2633,9 @@ void prepare_restart_request(const BootOptions& options) {
     }
 #ifdef RIFTWII_TEST_BUILD
     if (sd_held_by_ios_piece()) {
-        log_reset_lost(loses, "RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
-                              "can't be written. Not tested: the game may not come back, above all from an RVZ");
+        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses +
+                        ": RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
+                        "can't be written. Not tested: the game may not come back, above all from an RVZ");
         return;
     }
 #endif
@@ -6346,7 +6347,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     if (effective.file_device && sd_held_by_ios_piece()) {
         effective.file_device = false;
         file_device_off = FileDeviceOffReason::TestSwitch;
-        logf("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it\n");
+        SayWithIosPiece("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it");
     }
 #endif
     if (effective.install_resident && effective.file_device && !g_extras.code_builds.empty()) {
