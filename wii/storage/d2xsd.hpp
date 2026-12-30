@@ -108,6 +108,9 @@ void fail_next_sd_write();
 // answered; whoever mounts it with sd_interface() again ends that.
 const DISC_INTERFACE* sd_interface_only_read();
 bool sd_kept_unwritten();
+// While on, every driver refuses writes just as after keep_sd_unwritten, but no write failed, so
+// nothing is in doubt: for a card that Home leaves alone, until it is taken out.
+void leave_sd_alone(bool on);
 bool sd_shared_by_ios_piece();
 #endif
 

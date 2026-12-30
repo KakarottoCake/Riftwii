@@ -204,6 +204,9 @@
 #include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
 #include "riftwii/sdhotplug.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "riftwii/zipread.hpp"
+#endif
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/timetext.hpp"
 #include "riftwii/netsavekeep.hpp"
@@ -4043,12 +4046,25 @@ static int PickHomeLayout()
 	return picked;
 }
 
+#ifdef RIFTWII_TEST_BUILD
+// The card in the slot has a request that only RiftWii's next start asks about (pieceagain.hpp).
+static riftwii::SdLeftAlone g_sdLeftAlone;
+// Test builds only, so in English only.
+constexpr const char* kSdLeftAloneText = "This SD card may hold a request from a test. Restart RiftWii to answer it.";
+static std::string PutSdBackText()
+{
+	return g_sdLeftAlone.on() ? std::string(kSdLeftAloneText) : std::string(tr("Put the SD card back in first."));
+}
+#else
+#define PutSdBackText() tr("Put the SD card back in first.")
+#endif
+
 static bool SaveHomeChoice(std::string& setting, const std::string& choice, bool sdGone, Toast& toast,
 	const char* layoutControl = nullptr)
 {
 	if (setting == choice) return false;
 	if (sdGone) {
-		toast.Show(tr("Put the SD card back in first."), true);
+		toast.Show(PutSdBackText(), true);
 		return false;
 	}
 	const std::string before = setting;
@@ -6765,9 +6781,13 @@ static u64 g_sdWatchLast = 0;
 static bool g_sdGone = false;
 static bool g_sdRemovalPending = false;
 #ifdef RIFTWII_TEST_BUILD
-// The card in the slot has a request that only RiftWii's next start asks
-// about (pieceagain.hpp): not tried again until it is taken out.
-static bool g_sdLeftAlone = false;
+static bool SdFirstSectorSum(u32& sum)
+{
+	alignas(32) u8 first[512];
+	if (!riftwii::wii::sd_interface_only_read()->readSectors(0, 1, first)) return false;
+	sum = riftwii::zip_crc32_update(0, first, sizeof(first));
+	return true;
+}
 #endif
 
 static bool SdWatchInsertedNow()
@@ -6776,6 +6796,13 @@ static bool SdWatchInsertedNow()
 	// reads as empty for good: while the card is gone, each poll starts
 	// it again first (startup() returns at once when it is running).
 	if (g_sdGone) __io_wiisd.startup();
+#ifdef RIFTWII_TEST_BUILD
+	if (g_sdLeftAlone.on()) {
+		u32 sum = 0;
+		const bool inserted = __io_wiisd.isInserted(), read = inserted && SdFirstSectorSum(sum);
+		return g_sdLeftAlone.still_in(inserted, read, sum);
+	}
+#endif
 	return __io_wiisd.isInserted();
 }
 
@@ -6796,7 +6823,10 @@ static bool SdWatchRemountForMenu()
 #ifdef RIFTWII_TEST_BUILD
 	const riftwii::PieceLateCard late =
 		riftwii::wii::MountUnlessPieceAsks([](const DISC_INTERFACE* card) { return fatMountSimple("sd", card); });
-	g_sdLeftAlone = late == riftwii::PieceLateCard::LeftAlone;
+	u32 sum = 0;
+	const bool read = late == riftwii::PieceLateCard::LeftAlone && SdFirstSectorSum(sum);
+	g_sdLeftAlone.looked(late == riftwii::PieceLateCard::LeftAlone, read, sum);
+	riftwii::wii::leave_sd_alone(g_sdLeftAlone.on());
 	if (late != riftwii::PieceLateCard::Mounted) return false;
 #else
 	if (!fatMountSimple("sd", riftwii::wii::sd_interface())) return false;
@@ -10170,7 +10200,11 @@ static int MenuSource(FrontendState& state)
 				g_sdWatchLast = nowSd;
 				const riftwii::SdHotplugEvent sdEvent = g_sdWatch.update(SdWatchInsertedNow());
 #ifdef RIFTWII_TEST_BUILD
-				if (sdEvent == riftwii::SdHotplugEvent::Removed) g_sdLeftAlone = false;
+				if (g_sdLeftAlone.update(sdEvent)) {
+					riftwii::wii::leave_sd_alone(false);
+					state.sd_catalog.status = std::string(tr("SD: no card"));
+					showStatus();
+				}
 #endif
 				if (sdEvent == riftwii::SdHotplugEvent::Removed && !g_sdGone && !g_sdRemovalPending) {
 					riftwii::wii::NetCancelBackground();
@@ -10222,7 +10256,7 @@ static int MenuSource(FrontendState& state)
 				// download writes to the card the driver restart pulls away.
 				if (g_sdGone && g_sdWatch.mounted() && riftwii::wii::DriveScanDone() && !g_scanning &&
 #ifdef RIFTWII_TEST_BUILD
-					!g_sdLeftAlone &&
+					g_sdLeftAlone.may_look(g_sdWatch) &&
 #endif
 					!riftwii::wii::NetBackgroundBusy()) {
 					if (SdWatchRemountForMenu()) {
@@ -10284,10 +10318,11 @@ static int MenuSource(FrontendState& state)
 						rebuildingHome = true;
 						menu = MENU_SOURCE;
 #ifdef RIFTWII_TEST_BUILD
-					} else if (g_sdLeftAlone) {
-						riftwii::wii::logf("SD card: back in with a request of a game's Reset, or a restart.txt that can't be read; left alone until it is taken out\n");
-						// Test builds only, so in English only.
-						toast.Show("This SD card may hold a request from a test. Restart RiftWii to answer it.", true);
+					} else if (g_sdLeftAlone.on()) {
+						riftwii::wii::logf("SD card: back in, and it has or may have a request of a game's Reset; left alone until it is taken out\n");
+						state.sd_catalog.status = "SD: left alone, restart RiftWii";
+						showStatus();
+						toast.Show(kSdLeftAloneText, true);
 #endif
 					} else {
 						g_sdWatch = riftwii::SdHotplug(false);
@@ -10486,7 +10521,7 @@ static int MenuSource(FrontendState& state)
 			g_focusRestored = true;
 			if (emptyAction == HomeEmptyState::EveryDrive) {
 				if (g_sdGone) {
-					toast.Show(tr("Put the SD card back in first."), true);
+					toast.Show(PutSdBackText(), true);
 					ResumeGui();
 					continue;
 				}
@@ -10594,7 +10629,7 @@ static int MenuSource(FrontendState& state)
 		// can't start: say so instead of opening it.
 		if (g_sdGone && clicked >= 0) {
 			clicked = -1;
-			toast.Show(tr("Put the SD card back in first."), true);
+			toast.Show(PutSdBackText(), true);
 		}
 		// The library on screen is only being checked: that stops, and the
 		// game opens. Where a drive is still being opened (the start), the
@@ -10935,7 +10970,7 @@ static int MenuSource(FrontendState& state)
 		} else if (settingsBtn.Clicked() && g_sdGone) {
 			// Settings are saved on the card, and read again when it is back.
 			settingsBtn.button.ResetState();
-			toast.Show(tr("Put the SD card back in first."), true);
+			toast.Show(PutSdBackText(), true);
 		} else if (settingsBtn.Clicked()) {
 			// Parental controls can keep Settings closed: the PIN is asked
 			// each time from Home. (The pad's closing puts the button back
@@ -10961,7 +10996,7 @@ static int MenuSource(FrontendState& state)
 			if (grid.Carrying() || grid.CoverZoomed()) {
 				// As the Layout button: not with a tile carried or a cover up close.
 			} else if (cardGone()) {
-				toast.Show(tr("Put the SD card back in first."), true);
+				toast.Show(PutSdBackText(), true);
 			} else if (!riftwii::wii::Settings().online) {
 				toast.Show(tr("Downloads are off. Turn on Settings > Online > Downloads first."), true);
 			} else if (g_scanning && !stopCheck(kOpenWaitMs)) {
@@ -10970,7 +11005,7 @@ static int MenuSource(FrontendState& state)
 				// Wrong PIN or Cancel: AskParentalPin said so.
 			} else if (cardGone()) {
 				// Taken out while the PIN was typed.
-				toast.Show(tr("Put the SD card back in first."), true);
+				toast.Show(PutSdBackText(), true);
 			} else {
 				g_focusRestored = true;
 				bool checkUpdate = false;
@@ -11078,7 +11113,7 @@ static int MenuSource(FrontendState& state)
 		} else if (rescanBtn.GetState() == STATE::CLICKED) {
 			rescanBtn.ResetState();
 			if (g_sdGone) {
-				toast.Show(tr("Put the SD card back in first."), true);
+				toast.Show(PutSdBackText(), true);
 			} else if (g_scanning && !stopCheck(kOpenWaitMs)) {
 				toast.Show(tr("RiftWii is still reading the drives."), false);
 			} else {
