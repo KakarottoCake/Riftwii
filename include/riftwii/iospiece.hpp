@@ -13,7 +13,8 @@
 // stack). A piece needs an entry in both. Nothing else of the image changes,
 // except that what follows the two lists moves back to make room for them, and
 // that the kernel's word for what it calls after loading a module names the
-// piece when it is to look at the disc drive's program.
+// piece when it is to look at the disc drive's program, and two instructions when the
+// copy is to take any signature.
 //
 // The piece runs on the ARM. Its words are in src/patching/iosrt_words.inc,
 // which Makefile.iosrt builds from the source; tests/iospiece_tests.cpp runs
@@ -118,6 +119,12 @@ std::uint32_t ios_process_count(const IosImage& image);
 // The size of the image with the piece in it.
 std::uint32_t ios_piece_image_bytes(const IosImage& image);
 
+// Where the image's code gives the answer "wrong" of a check of a signature: in the
+// file, for each of the two checks. False, with the reason, unless both are surely there.
+constexpr std::size_t kIosSignatureChecks = 2;
+bool find_ios_signature_checks(const std::uint8_t* data, std::size_t size, const IosImage& image,
+                               std::uint32_t (&file_at)[kIosSignatureChecks], std::string& error);
+
 // What the piece is given for one start.
 struct IosPieceOptions {
     // What it answers to IOSRT_ASK_START_NUMBER, so an answer can only come from
@@ -128,6 +135,10 @@ struct IosPieceOptions {
     const IosDiscModule* disc = nullptr;
     // Also put the detours in; otherwise it is only looked at.
     bool put_detours = false;
+    // Have this copy of IOS take any signature, as d2x does, so that a game image
+    // somebody changed can be opened. put_ios_piece fails when
+    // find_ios_signature_checks does.
+    bool take_any_signature = false;
 };
 
 // Writes that image to `out`, which holds `out_size` bytes, exactly

@@ -354,12 +354,53 @@ std::uint32_t ios_piece_image_bytes(const IosImage& image) {
     return kImageHeaderBytes + image.loader_size + image.elf_size + kShift + kFileBytes;
 }
 
+// Where they are in IOS56, 57, 58, 61, 70 and 80 of a Wii and IOS56, 57 and 58 of a
+// Wii U, by d2x's table (source/mload-module/patches.c), and what is there:
+// "movs r0, #7", and 7 stands for a wrong signature.
+constexpr std::uint32_t kSignatureChecks[kIosSignatureChecks] = {0x13A7547A, 0x13A75626};
+constexpr std::uint16_t kAnswerWrong = 0x2007, kAnswerRight = 0x2000;
+
+bool find_ios_signature_checks(const std::uint8_t* data, std::size_t size, const IosImage& image,
+                               std::uint32_t (&file_at)[kIosSignatureChecks], std::string& error) {
+    error = ios_image_problem(image);
+    if (!error.empty()) return false;
+    if (data == nullptr || size != kImageHeaderBytes + image.loader_size + image.elf_size) {
+        error = "its file has another size than its header says";
+        return false;
+    }
+    const std::uint32_t elf_at = kImageHeaderBytes + image.loader_size;
+    for (std::size_t i = 0; i < kIosSignatureChecks; ++i) {
+        const std::uint32_t address = kSignatureChecks[i];
+        const IosSegment* holder = nullptr;
+        // Not the lists, the first three: they do not move with the rest.
+        for (std::size_t j = 3; j < image.segments.size(); ++j) {
+            const IosSegment& segment = image.segments[j];
+            if (segment.type == kIosSegmentLoaded && address >= segment.virtual_address && segment.file_size >= 2 &&
+                address - segment.virtual_address <= segment.file_size - 2)
+                holder = &segment;
+        }
+        if (holder == nullptr) {
+            error = "nothing is loaded at " + hex(address);
+            return false;
+        }
+        file_at[i] = elf_at + holder->file_offset + (address - holder->virtual_address);
+        const std::uint16_t there = be16(data + file_at[i]);
+        if (there != kAnswerWrong) {
+            error = "it has " + hex(there) + " at " + hex(address) + ", not " + hex(kAnswerWrong);
+            return false;
+        }
+    }
+    return true;
+}
+
 bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& image,
                    const std::vector<IosSegment>& modules, const IosPieceOptions& options, std::uint8_t* out,
                    std::size_t out_size, std::string& error) {
     error = ios_piece_problem(data, size, image, modules);
     if (error.empty() && options.disc != nullptr) error = ios_disc_problem(*options.disc);
     if (!error.empty()) return false;
+    std::uint32_t signature_checks[kIosSignatureChecks] = {};
+    if (options.take_any_signature && !find_ios_signature_checks(data, size, image, signature_checks, error)) return false;
     if (out == nullptr || out_size != ios_piece_image_bytes(image)) {
         error = "the room for the changed image has the wrong size";
         return false;
@@ -429,6 +470,9 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
     if (options.disc != nullptr && !put_module_hook(elf, image, kShift)) {
         error = "the kernel's word for its module call is not where it was found";
         return false;
+    }
+    if (options.take_any_signature) {
+        for (const std::uint32_t at : signature_checks) put_be16(out + at + kShift, kAnswerRight);
     }
     return true;
 }
