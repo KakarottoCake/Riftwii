@@ -250,13 +250,15 @@ void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t
  * so its room is over by then. */
 FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c) {
     const volatile uint32_t* watch = (const volatile uint32_t*)(uintptr_t)c->watch;
+    /* Not in the game's own start-up: rt_interrupts_off says why. */
+    if (watch[RT_FAULT_WATCH_UPDATE] == 0u) return;
     /* Off for the look as well: an update let through between the two
      * reads of the time would make the difference wrap. */
     const uint32_t msr = rt_interrupts_off();
     const uint32_t thread = watch[RT_FAULT_WATCH_THREAD];
     /* The game thread's own read: its context is from its last sleep, so
      * another thread's or an interrupt's read is waited for. */
-    if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] && watch[RT_FAULT_WATCH_UPDATE] != 0u &&
+    if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] &&
         rt_ticks() - watch[RT_FAULT_WATCH_RELEASED] >= RT_FAULT_FREEZE_SECONDS * c->ticks_per_second &&
         rtfault_in_ram(thread) && rtfault_in_ram(thread + THREAD_MUTEX * 4u) && current_context() != thread) {
         fault_on_exception(c, RTFAULT_FREEZE, (uint32_t*)(uintptr_t)thread, 0, 0);

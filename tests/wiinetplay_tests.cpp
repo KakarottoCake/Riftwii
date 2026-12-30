@@ -3101,7 +3101,10 @@ void test_interrupt_restore() {
     assert(wnet_with_interrupt_bit(before, 0u) == other_bits);
     assert(wnet_with_interrupt_bit(before, before) == (other_bits | interrupts));
     assert(wnet_with_interrupt_bit(before, before & ~interrupts) == other_bits);
-    assert(wnet_with_interrupt_bit(other_bits | floating_point, interrupts) == (other_bits | interrupts));
+    // With interrupts off nothing can come in between, and OSInit needs the
+    // registers before the SDK can hand them out: they stay as they are.
+    assert(wnet_with_interrupt_bit(other_bits | floating_point, interrupts) == before);
+    assert(wnet_with_interrupt_bit(other_bits | floating_point, 0u) == (other_bits | floating_point));
     // Only the interrupt bit comes from the saved state.
     assert(wnet_with_interrupt_bit(other_bits, floating_point | 0x0100u) == other_bits);
 }
