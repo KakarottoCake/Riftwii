@@ -222,14 +222,20 @@ static void wnet_prepare_receive(const struct rt_wnet_context* c, struct rt_wnet
  * the spare one takes its port, so the others notice nothing. Once only. */
 static __attribute__((noinline)) void wnet_change_socket(struct rt_wnet_context* c, struct rt_wnet_state* st) {
     const wnet_ioctl_fn control = (wnet_ioctl_fn)(uintptr_t)st->ios_ioctl;
+    const uint32_t msr = wnet_msr();
     if (!st->spare_ready || wnet_in_interrupt_context()) return;
     st->spare_ready = 0u;
+    /* IOS's answers come by interrupt. The wait before this let them in too. */
+    wnet_irq_restore(RT_WNET_MSR_EE);
     st->stats.changed_socket = st->cur_frame + 1u;
     control(c->net_fd, WNET_IOS_CLOSE, st->rx_params, 4u, 0, 0u); /* its first word is the socket */
     control(c->net_fd, WNET_IOS_BIND, st->spare_bind, sizeof(st->spare_bind), 0, 0u);
     c->socket = (int32_t)st->spare_bind[0];
+    /* An answer that still came later could end the next receive early, with
+     * the wrong packet at worst: its seal doesn't open (wnet_open_packet). */
     (void)wnet_wait_done(&st->rx);
     st->rx.done = 1u;
+    wnet_irq_restore(msr);
 }
 
 /* Reads the packets that have arrived. An update's own poll (`retry` 0) waits
