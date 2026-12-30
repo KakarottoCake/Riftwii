@@ -519,8 +519,13 @@ struct rt_wnet_state {
     uint32_t stats_open;
     uint32_t stats_write;
     uint32_t stats_close;
-    uint32_t poll_ioctlv;
+    uint32_t poll_ioctlv; /* the game's IOS_Ioctlv; 0: background threads are not waited for (wnet_settle_threads) */
     uint32_t ios_ioctl; /* the game's IOS_Ioctl, 0 when not found */
+    /* A second socket for wnet_change_socket, not bound yet, as IOS's bind
+     * request: the socket, 1 (it has an address), the address in IOS's 8-byte
+     * form (any address, this console's port) and room for a longer one. */
+    uint32_t spare_ready;
+    uint32_t spare_bind[9] __attribute__((aligned(32)));
     char network_path[32];
     struct wnet_motion_state* motion; /* null for a game without Motion Plus */
     uint32_t history_saved;
@@ -619,7 +624,20 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->base_delay = context->delay;
     state->lead = WNET_LEAD_MOST;
     state->lower_after = WNET_LOWER_AFTER;
-    for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) state->sends[slot].request.done = 1u;
+    /* What stays the same in every request to IOS is set once, here, to keep
+     * the code small. No per-call flags (the second word of the parameters,
+     * 0): a real Wii's IOS refuses a send that carries flag 4
+     * (SO_MSG_NONBLOCK, -63 EOPNOTSUPP), though Dolphin accepts it. The
+     * loader already made the sockets non-blocking with fcntl. */
+    for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) {
+        struct wnet_send* const send = &state->sends[slot];
+        send->params[2] = 1u; /* it has an address */
+        send->request.vec[3] = 40u;
+        send->request.done = 1u;
+    }
+    state->rx.vec[1] = 8u;
+    state->rx.vec[3] = sizeof(state->rx_buf);
+    state->rx.vec[5] = 8u;
     state->rx.done = 1u;
     return 1;
 }
@@ -1053,10 +1071,6 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
  * screen. */
 static inline int wnet_interrupt_context(uint32_t running, uint32_t current_context, uint32_t msr) {
     return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
-}
-
-static inline int wnet_poll_can_sleep(uint32_t running, uint32_t current_context, uint32_t msr) {
-    return (msr & RT_WNET_MSR_EE) && !wnet_interrupt_context(running, current_context, msr);
 }
 
 /* Whether a clock read may hand held disc reads back to the game

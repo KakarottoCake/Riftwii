@@ -167,11 +167,20 @@ sample once for a raise, while for a lower they skip one sample, as that update'
 input was already sent. The wait report also says why sharing ended. If a player leaves or stops responding,
 the host sends a stop to the others and play continues locally.
 
-When an update has to wait, the game thread sleeps only until IOS answers
-each repeated nonblocking receive. Lower-priority loading threads can run
-without making input wait for the next TV refresh. Interrupt handlers,
-callers with interrupts off and games without a known synchronous receive
-keep the asynchronous poll. The first poll and sends are unchanged.
+When an update has to wait, each repeated nonblocking receive is followed by
+a question IOS answers at once (the console's address), and the game thread
+sleeps until that answer. Lower-priority loading threads can run without
+making input wait for the next TV refresh. Interrupt handlers, callers with
+interrupts off and games without a known `IOS_Ioctl` wait awake. The receive
+itself is never slept on: that sleep has no time limit.
+
+**A receive IOS never answers.** Four testers' Wii Sports room ended at its
+first updates: the host's receive was still out after 15 seconds, while IOS
+went on answering its sends. Why IOS keeps it is not known. After half a
+second without an answer the console closes that socket and goes on with a
+spare one on the same port (`wnet_change_socket`), so the others notice only
+the pause. The loader opens the spare; it is used once. The report then says
+at which update that was.
 
 The game writes wait counts and how far it got (`WNET_STAGE_*`) to
 `/shared2/riftwii/waits.bin` after sharing stops and at each step of leaving

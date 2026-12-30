@@ -3113,6 +3113,14 @@ void test_probe_before_kpad() {
     context.role = WNET_ROLE_WATCH;
     context.total_players = 3;
     assert(wnet_prepare_state(&context, &state, 60750000u));
+    // The words of a request to IOS that never change are set here, not by the
+    // code in the game: the address of a send, and the sizes on both ways.
+    for (const wnet_send& send : state.sends) {
+        assert(send.params[1] == 0u && send.params[2] == 1u);
+        assert(send.request.vec[3] == 40u && send.request.done == 1u);
+    }
+    assert(state.rx.vec[1] == 8u && state.rx.vec[3] == sizeof(state.rx_buf) && state.rx.vec[5] == 8u);
+    assert(state.spare_ready == 0u);  // until the loader has a second socket
     for (int32_t chan = 0; chan < 3; ++chan) {
         uint32_t type = 99;
         assert(wnet_probe_seat(&state.cur_slot, 3u, chan, &type) == 0);
@@ -3177,6 +3185,38 @@ void test_stop_session() {
     wnet_rx_info received{};
     assert(wnet_decode_packet(&receiver, packet, bytes, &received));
     assert(received.stop_requested);
+}
+
+// Four testers' Wii Sports: one console's disc gave trouble before its first
+// update, and one's receive was never answered. A console that leaves that
+// early has no input of its own yet, and the others must still hear it.
+void test_leaving_before_first_update() {
+    std::unique_ptr<rt_wnet_state> states[4];
+    for (unsigned console = 0; console < 4; ++console) {
+        rt_wnet_context context{};
+        context.role = console == 0 ? WNET_ROLE_HOST : WNET_ROLE_GUEST;
+        context.total_players = 4;
+        context.local_count = 1;
+        context.local_start = console;
+        context.delay = 16;
+        states[console] = std::make_unique<rt_wnet_state>();
+        assert(wnet_prepare_state(&context, states[console].get(), 60750000u));
+    }
+    const uint8_t guests[WNET_MAX_PEERS] = {2u, 4u, 8u};
+    assert(wnet_sync_set_peers(&states[0]->sync, guests, 3));
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info received{};
+    for (unsigned guest = 1; guest < 4; ++guest) {
+        std::size_t bytes = wnet_encode_packet_peer(&states[guest]->sync, 0, packet, sizeof(packet), nullptr, 1);
+        received = {};
+        assert(wnet_decode_packet_peer(&states[0]->sync, guest - 1, packet, bytes, &received));
+        assert(received.stop_requested);
+        // The host leaves in turn, which is how the other guests hear of it.
+        bytes = wnet_encode_packet_peer(&states[0]->sync, guest - 1, packet, sizeof(packet), nullptr, 1);
+        received = {};
+        assert(wnet_decode_packet_peer(&states[guest]->sync, 0, packet, bytes, &received));
+        assert(received.stop_requested);
+    }
 }
 
 void test_clock_start() {
@@ -3499,11 +3539,6 @@ void test_interrupt_context() {
     assert(wnet_interrupt_context(kThread, kThread, 0x1030u));
     // No thread running yet.
     assert(wnet_interrupt_context(0u, 0u, 0xB032u));
-    assert(wnet_poll_can_sleep(kThread, kThread, 0xB032u));
-    assert(!wnet_poll_can_sleep(kThread, kThread, 0x3032u));
-    assert(!wnet_poll_can_sleep(kThread, kHandlerContext, 0xB032u));
-    assert(!wnet_poll_can_sleep(kThread, kThread, 0xB030u));
-    assert(!wnet_poll_can_sleep(0u, 0u, 0xB032u));
 
     // Held disc reads go back from thread code (interrupts on or off) and
     // from an interrupt's callback in its own context, never from the alarm
@@ -3613,6 +3648,7 @@ int main() {
     test_seat_info();
     test_rand_state_seed();
     test_interrupt_restore();
+    test_leaving_before_first_update();
     test_interrupt_context();
     test_peer_endpoints();
     test_speaker_answers();

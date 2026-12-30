@@ -16,9 +16,11 @@ typedef char wnet_request_size_check[sizeof(struct wnet_request) == 32u ? 1 : -1
 typedef char wnet_rxp_align_check[(offsetof(struct rt_wnet_state, rx_params) % 32u) == 0u ? 1 : -1];
 typedef char wnet_rxf_align_check[(offsetof(struct rt_wnet_state, rx_from) % 32u) == 0u ? 1 : -1];
 
+#define WNET_IOS_BIND 2u
 #define WNET_IOS_CLOSE 3u
 #define WNET_IOS_RECVFROM 12u
 #define WNET_IOS_SENDTO 13u
+#define WNET_IOS_GETHOSTID 16u
 #define WNET_IOS_AF_INET 2u
 #define WNET_IOS_NETWORK_CLEANUP 7u /* /dev/net/kd/request, as libogc's net_wc24cleanup */
 #define WNET_DI_READ_CMD 0x71u
@@ -29,8 +31,6 @@ typedef char wnet_rxf_align_check[(offsetof(struct rt_wnet_state, rx_from) % 32u
 
 typedef int32_t (*wnet_ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                         uint32_t* vec, uint32_t cb, void* arg);
-typedef int32_t (*wnet_ioctlv_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
-                                  uint32_t* vec);
 typedef int32_t (*wnet_ioctl_fn)(int32_t fd, uint32_t ioctl, const void* in, uint32_t in_bytes, void* out,
                                  uint32_t out_bytes);
 typedef void (*wnet_di_cb_fn)(int32_t result, uint32_t arg);
@@ -147,18 +147,12 @@ static struct wnet_send* wnet_next_send(struct rt_wnet_state* st) {
 static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st, struct wnet_send* send,
                              size_t len, unsigned link) {
     struct wnet_endpoint* destination = &st->endpoints[link];
-    uint32_t i;
     if (len == 0u || len > WNET_MAX_PACKET_BYTES) return;
     len = net_seal(&destination->link, send->buf, len, sizeof(send->buf));
     if (!len) return;
 
-    for (i = 0u; i < 16u; ++i) send->params[i] = 0u;
+    /* What never changes is there already (wnet_prepare_state). */
     send->params[0] = (uint32_t)c->socket;
-    /* No per-call flag: a real Wii's IOS refuses a send that carries flag 4
-     * (SO_MSG_NONBLOCK, -63 EOPNOTSUPP), though Dolphin accepts it. The
-     * loader already made the socket non-blocking with fcntl. */
-    send->params[1] = 0u;
-    send->params[2] = 1u;
     /* A real Wii's IOS refuses a send whose address says 16 bytes (Dolphin
      * doesn't check): it takes its own 8-byte form, as libogc's bind and
      * connect pass it. With 16, every in-game packet was refused, so two
@@ -170,7 +164,6 @@ static void wnet_udp_send_to(struct rt_wnet_context* c, struct rt_wnet_state* st
     send->request.vec[0] = (uint32_t)(uintptr_t)send->buf;
     send->request.vec[1] = (uint32_t)len;
     send->request.vec[2] = (uint32_t)(uintptr_t)send->params;
-    send->request.vec[3] = 40u;
 
     rt_flush(send->buf, (uint32_t)len);
     rt_flush(send->params, 40u);
@@ -207,17 +200,12 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
 
 static void wnet_prepare_receive(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
     st->rx_params[0] = (uint32_t)c->socket;
-    /* Same as sends: no per-call nonblocking flag, the socket already is. */
-    st->rx_params[1] = 0u;
     /* The sender's address comes back in the same 8-byte form. */
     st->rx_from[0] = (8u << 24) | (WNET_IOS_AF_INET << 16);
     st->rx_from[1] = 0u;
     st->rx.vec[0] = (uint32_t)(uintptr_t)st->rx_params;
-    st->rx.vec[1] = 8u;
     st->rx.vec[2] = (uint32_t)(uintptr_t)st->rx_buf;
-    st->rx.vec[3] = sizeof(st->rx_buf);
     st->rx.vec[4] = (uint32_t)(uintptr_t)st->rx_from;
-    st->rx.vec[5] = 8u;
 
     rt_flush(st->rx_params, 8u);
     rt_invalidate(st->rx_buf, sizeof(st->rx_buf));
@@ -227,13 +215,37 @@ static void wnet_prepare_receive(const struct rt_wnet_context* c, struct rt_wnet
     rt_flush(st->rx_from, 32u);
 }
 
+/* IOS kept the receive for half a second, though it answers one at once,
+ * packet or not. It never does then: four testers' Wii Sports room ended at
+ * its first updates with the host's receive still out after 15 seconds,
+ * while IOS went on sending for it. Closing the socket ends the receive, and
+ * the spare one takes its port, so the others notice nothing. Once only. */
+static __attribute__((noinline)) void wnet_change_socket(struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    const wnet_ioctl_fn control = (wnet_ioctl_fn)(uintptr_t)st->ios_ioctl;
+    const uint32_t msr = wnet_msr();
+    if (!st->spare_ready || wnet_in_interrupt_context()) return;
+    st->spare_ready = 0u;
+    /* IOS's answers come by interrupt. The wait before this let them in too. */
+    wnet_irq_restore(RT_WNET_MSR_EE);
+    st->stats.changed_socket = st->cur_frame + 1u;
+    control(c->net_fd, WNET_IOS_CLOSE, st->rx_params, 4u, 0, 0u); /* its first word is the socket */
+    st->stats.changed_result = control(c->net_fd, WNET_IOS_BIND, st->spare_bind, sizeof(st->spare_bind), 0, 0u);
+    c->socket = (int32_t)st->spare_bind[0];
+    /* An answer that still came later would end the next receive early. That
+     * costs a packet at worst, which is sent again, and one made of two is
+     * refused: its seal doesn't open (wnet_open_packet). Buffers of its own
+     * for the spare would take more code than there is room for. */
+    (void)wnet_wait_done(&st->rx);
+    st->rx.done = 1u;
+    wnet_irq_restore(msr);
+}
+
 /* Reads the packets that have arrived. An update's own poll (`retry` 0) waits
  * for IOS until it has one from every other console. Whether there are more is
  * left for IOS to answer while the game runs, and read at the next poll,
  * before that one asks for itself: a late packet's successor never waits
  * behind it. */
 static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, int retry) {
-    const volatile uint32_t* const os = (const volatile uint32_t*)(uintptr_t)0x80000000u;
     uint32_t n;
     uint32_t fresh = 0u;
     for (n = 0u; n < 8u && !st->stopped; ++n) {
@@ -241,30 +253,32 @@ static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, in
         int32_t res;
         /* A timeout ends our wait, not IOS's ownership of the vectors
          * and buffers. No receiver may reuse them until done. */
-        if (!wnet_wait_done(&st->rx)) return;
+        if (!wnet_wait_done(&st->rx)) {
+            wnet_change_socket(c, st);
+            return;
+        }
         st->rx_waiting = 0u;
         if (left) {
             res = st->rx.result;
         } else {
             wnet_prepare_receive(c, st);
-            /* On retries let lower-priority loaders run until IOS answers this
-             * same nonblocking poll. Waiting for a retrace would cost a frame. */
-            if (retry && st->poll_ioctlv && wnet_poll_can_sleep(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr())) {
-                wnet_ioctlv_fn poll = (wnet_ioctlv_fn)(uintptr_t)st->poll_ioctlv;
-                rt_flush(st->rx.vec, sizeof(st->rx.vec));
-                res = poll(c->net_fd, WNET_IOS_RECVFROM, 1u, 2u, st->rx.vec);
-            } else {
-                wnet_submit(c, &st->rx, WNET_IOS_RECVFROM, 1u, 2u);
-                if (!retry && fresh >= st->sync.peer_count) {
-                    st->rx_waiting = 1u;
-                    return;
-                }
-                if (!wnet_wait_done(&st->rx)) {
-                    st->rx_waiting = 1u;
-                    return;
-                }
-                res = st->rx.result;
+            wnet_submit(c, &st->rx, WNET_IOS_RECVFROM, 1u, 2u);
+            if (!retry && fresh >= st->sync.peer_count) {
+                st->rx_waiting = 1u;
+                return;
             }
+            /* On retries let lower-priority loaders run until IOS answers.
+             * Waiting for a retrace would cost a frame, so the thread sleeps
+             * for the answer to a question asked just after. Not for the
+             * receive itself: that sleep has no time limit, and a receive IOS
+             * keeps (wnet_change_socket) would hang the console for good. */
+            if (retry && st->ios_ioctl && (wnet_msr() & RT_WNET_MSR_EE) && !wnet_in_interrupt_context())
+                ((wnet_ioctl_fn)(uintptr_t)st->ios_ioctl)(c->net_fd, WNET_IOS_GETHOSTID, 0, 0u, 0, 0u);
+            if (!wnet_wait_done(&st->rx)) {
+                st->rx_waiting = 1u;
+                return;
+            }
+            res = st->rx.result;
             ++fresh;
         }
         if (res <= 0) { /* mostly EAGAIN: nothing there */
@@ -756,8 +770,10 @@ static void wnet_stop(struct rt_wnet_context* context, struct rt_wnet_state* sta
     wnet_answer_remotes(state);
 
     /* Never borrow a suspended gate's packet buffers or enable interrupts
-     * inside shutdown. Lost or skipped notices fall back to the timeout. */
-    if (!notify || !(saved & RT_WNET_MSR_EE)) return;
+     * inside shutdown. Lost or skipped notices fall back to the timeout. An
+     * update itself may be asked for with interrupts off, as Wii Sports does:
+     * its console left without a word, and the others waited 15 seconds. */
+    if (!notify || (state->stats.stage == WNET_STAGE_LEAVING && !(saved & RT_WNET_MSR_EE))) return;
     if (wnet_next_send(state) && context->role != WNET_ROLE_WATCH) {
         /* With the checkpoint that differed: the others may still miss it. */
         wnet_send_player_packet(context, state, state->desynced ? &state->last_local_ckpt : 0, 1);

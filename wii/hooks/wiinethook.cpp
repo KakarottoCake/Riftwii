@@ -668,6 +668,18 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         return false;
     }
 
+    // The game changes to this one, on the same port, when IOS stops answering
+    // for the first (wnet_change_socket). Without it the game goes as before.
+    out.spare_socket = wiinet_services->net_socket_fn(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (out.spare_socket >= 0) {
+        const s32 spare_flags = wiinet_services->net_fcntl_fn(out.spare_socket, F_GETFL, 0);
+        if (spare_flags < 0 || wiinet_services->net_fcntl_fn(out.spare_socket, F_SETFL, spare_flags | kIosNonBlock) < 0) {
+            wiinet_services->net_close_fn(out.spare_socket);
+            out.spare_socket = -1;
+        }
+    }
+    if (out.spare_socket < 0) wiinet_services->logf_fn("Wii netplay: no spare connection; IOS gave no second socket.\n");
+
     const s32 net_fd = riftwii::plugin::host().ios_open("/dev/net/ip/top", 0);
     if (net_fd < 0) {
         error = "RiftPlay: /dev/net/ip/top did not open (" + std::to_string(net_fd) + ")";
@@ -2003,6 +2015,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         prepared->stats_write = write;
         prepared->stats_close = close;
         prepared->ios_ioctl = control;
+        if (session.spare_socket >= 0) {
+            prepared->spare_bind[0] = static_cast<std::uint32_t>(session.spare_socket);
+            prepared->spare_bind[1] = 1u;
+            prepared->spare_bind[2] = (8u << 24) | (AF_INET << 16) | session.local_port;
+            prepared->spare_ready = 1u;
+        }
         constexpr char network[] = "/dev/net/kd/request";
         static_assert(sizeof(network) <= sizeof(prepared->network_path));
         std::memcpy(prepared->network_path, network, sizeof(network));
