@@ -207,6 +207,9 @@ public:
     // puts it down and B puts it back. Not on the shelf. The first `fixed`
     // tiles stay where they are (the disc drive's).
     void SetMovable(bool on, int fixed);
+    // True once after B+A on a tile that can't be moved here, for the
+    // notice that says why.
+    bool TakeBlockedMove();
     bool Carrying() const { return carryFrom >= 0; }
     bool CarryingWithPointer() const { return carryFrom >= 0 && carryPointer; }
     // The game put down since the last call moved from `from` to `to`
@@ -301,6 +304,7 @@ private:
     // Moving a game (SetMovable). carryFrom is its index in the list,
     // carryTo the place it would land; the tiles between them shift by one.
     bool movable = false;
+    bool blockedMove = false;
     int fixedFirst = 0;
     int carryFrom = -1, carryTo = -1, carryChan = -1;
     bool carryPointer = false;  // following a pointer (else the D-pad's)

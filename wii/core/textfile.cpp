@@ -163,6 +163,13 @@ FileResult ReplaceFileResult(const std::string& path, const void* data, std::siz
     return Replace(path, data, size, Replacement::Ordinary);
 }
 
+bool InstallPartFile(const std::string& path) {
+    const std::string backup = path + ".bak";
+    if (InstallPart(path, path + ".part", backup, Replacement::Picture) != FileResult::Ok) return false;
+    std::remove(backup.c_str());
+    return true;
+}
+
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size) {
     return ReplaceFileResult(path, data, size) == FileResult::Ok;
 }

@@ -9,10 +9,11 @@ served from.
 Three pieces:
 
 - **Manifests**, one JSON file per app, written by people and reviewed
-  in pull requests (in the Apps repository).
+  in pull requests (in the
+  [RiftWii/store](https://github.com/RiftWii/store) repository).
 - **`tools/app_list.py`**, which pins each manifest to a release, downloads
   every pinned file, checks it, and writes `apps.json` and the icons.
-- **`apps.json`**, published at `https://riftwii.github.io/apps/apps.json`
+- **`apps.json`**, published at `https://riftwii.com/store/apps.json`
   and read by RiftWii (`src/net/applist.cpp`) and, later, by the separate
   downloader. One list, read by both.
 
@@ -26,7 +27,7 @@ Three pieces:
   "name": "Snes9x GX",
   "author": "Tantric",
   "category": "emulators",
-  "description": "Super Nintendo Emulator",
+  "description": "Plays SNES games.",
   "license": "GPL-2.0",
   "page": "https://github.com/dborth/snes9xgx",
   "platforms": ["wii", "vwii", "mini"],
@@ -93,9 +94,9 @@ What `app_list.py build` writes, schema 1:
 ```json
 {"schema": 1, "apps": [
   {"id": "snes9xgx", "name": "Snes9x GX", "author": "Tantric", "version": "5.0.6",
-   "released": "2026-11-18", "category": "emulators", "description": "Super Nintendo Emulator",
+   "released": "2026-11-18", "category": "emulators", "description": "Plays SNES games.",
    "license": "GPL-2.0", "page": "https://github.com/dborth/snes9xgx",
-   "platforms": ["wii", "vwii", "mini"], "icon": "https://riftwii.github.io/apps/icons/snes9xgx.png",
+   "platforms": ["wii", "vwii", "mini"], "icon": "https://riftwii.github.io/store/icons/snes9xgx.png",
    "data_folders": ["snes9xgx"],
    "download": {"url": "https://github.com/dborth/snes9xgx/releases/download/5.0.6/Snes9xGX-5.0.6.zip",
                 "format": "zip", "size": 2523211, "sha256": "…", "files": 41, "unpacked_size": 6012345},
@@ -158,7 +159,7 @@ to, `update` pins the new file, since the old pin would fail every
 download. A problem with one app leaves that app on its pin and the rest
 still move.
 
-The Apps repository's daily job runs `update`, then the same check
+The store repository's daily job runs `update`, then the same check
 `publish` runs. New pins that pass go straight into the store, and one that
 fails is held on its `update/pins` branch for a maintainer, and the app
 gets an issue. A file that changes behind a pin before the next `update`

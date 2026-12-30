@@ -169,8 +169,8 @@ static uint32_t rtshape_table_sticks(const struct rtshape* sh, uint32_t port) {
 }
 
 /* What the game's layout presses on `port` for sample `p`: each held
- * button's Wii buttons (but those in `skip`), with RTSHAPE_LAYOUT_SHAKE
- * where one shakes. */
+ * button's Wii buttons (but those in `skip`), with RTSHAPE_LAYOUT_SHAKE's
+ * bits where one shakes. */
 static uint32_t rtshape_layout_map(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p,
                                    uint32_t skip) {
     const uint32_t* table = rtshape_table(sh, port);
@@ -319,19 +319,20 @@ void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc
 }
 
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-/* Whether sample `p` holds the shake: the game's layout's shake buttons, or
- * the form's built-in one (X with a Nunchuk; R, also from its analog
- * trigger, sideways and pointing). */
+/* The shake sample `p` holds (RTSHAPE_LAYOUT_SHAKE's bits, 0 for none): the
+ * game's layout's shake buttons, or the form's built-in one, which shakes
+ * both hands (X with a Nunchuk; R, also from its analog trigger, sideways
+ * and pointing). */
 static uint32_t rtshape_shaking(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
-    if (sh->layout_on) return (rtshape_layout_map(sh, port, p, 0) & RTSHAPE_LAYOUT_SHAKE) != 0;
+    if (sh->layout_on) return rtshape_layout_map(sh, port, p, 0) & RTSHAPE_LAYOUT_SHAKE;
 #if defined(RT_PAD_FORM_NUNCHUK)
-    return (p->buttons & RTSRC_X) != 0;
+    return (p->buttons & RTSRC_X) ? RTSHAPE_LAYOUT_SHAKE : 0u;
 #else
-    return (p->buttons & RTSRC_R) || p->trigger[1] >= RTSHAPE_TRIGGER_ON;
+    return (p->buttons & RTSRC_R) || p->trigger[1] >= RTSHAPE_TRIGGER_ON ? RTSHAPE_LAYOUT_SHAKE : 0u;
 #endif
 }
 
-/* A burst begins on slot `i` at `now`: from the swing's first count (its
+/* A burst begins on hand `i` at `now`: from the swing's first count (its
  * count restarts even where no sample saw the rest), the
  * other way round from the last. */
 static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
@@ -344,7 +345,7 @@ static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
     sh->shake_from[i] = 0;
 }
 
-/* Whether the shake plays at `now` on slot `i` with its button `held`:
+/* Whether the shake plays at `now` on hand `i` with its button `held`:
  * the held wave as it is, or, with a layout's burst (shake_burst), a burst
  * of that many frames per press that plays out even after a quick tap and,
  * held, comes again after RTSHAPE_BURST_REST_FRAMES frames' rest, each one
@@ -382,7 +383,7 @@ static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uin
     return 1;
 }
 
-/* The shake's count at a sample: by time (every shake_flip ticks a step),
+/* Hand `i`'s shake's count at a sample: by time (every shake_flip ticks a step),
  * else by samples; shake_jump notes a step until a read (rtshape_nunchuk,
  * rtshape_sideways) takes it, so samples between two reads can't lose it. */
 static void rtshape_count_shake(struct rtshape* sh, uint32_t i, uint32_t held, uint32_t now) {
@@ -652,7 +653,11 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
         sh->pointer_moved[i] = 0;
     }
 #ifndef RT_PAD_FORM_SIDEWAYS
-    rtshape_count_shake(sh, i, shaking, now);
+    /* Each hand on its own; a plain shake starts both at this sample, so
+     * they swing together (in bursts, the opposite ways round once one has
+     * played a burst alone). */
+    rtshape_count_shake(sh, i, shaking & RTSHAPE_LAYOUT_SHAKE_REMOTE, now);
+    rtshape_count_shake(sh, RTSHAPE_NUNCHUK_HAND(i), shaking & RTSHAPE_LAYOUT_SHAKE_NUNCHUK, now);
 #endif
 #else
     (void)sh;
@@ -690,17 +695,29 @@ void rtshape_arrived(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* 
 #endif
 }
 
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+/* Hand `i`'s shake forgotten, with its burst and any step not read yet. */
+static void rtshape_reset_shake(struct rtshape* sh, uint32_t i) {
+    const uint32_t bit = 1u << i;
+    sh->shake[i] = 0;
+    sh->shake_from[i] = 0;
+    sh->burst_from[i] = 0;
+    sh->burst_up &= ~bit;
+    sh->burst_again &= ~bit;
+    sh->shake_jump &= ~bit;
+}
+#endif
+
 void rtshape_reset(struct rtshape* sh, uint32_t i) {
     if (i < RTSHAPE_PORTS) sh->active[i] = 0;
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
     if (i >= RTSHAPE_PORTS) return;
     sh->pointer_at[i] = 0;
     sh->pointer_rest[i][0] = sh->pointer_rest[i][1] = 0;
-    sh->shake[i] = 0;
-    sh->shake_from[i] = 0;
-    sh->burst_from[i] = 0;
-    sh->burst_up &= ~(1u << i);
-    sh->burst_again &= ~(1u << i);
+    rtshape_reset_shake(sh, i);
+#ifdef RT_PAD_FORM_NUNCHUK
+    rtshape_reset_shake(sh, RTSHAPE_NUNCHUK_HAND(i));
+#endif
     sh->gesture_play[i] = 0;
     sh->gesture_from[i] = 0;
     sh->gesture_at[i] = 0;
@@ -709,7 +726,6 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->gesture_ended[i] = 0;
     sh->gesture_ended_from[i] = 0;
     sh->gesture_ended_rounds[i] = 0;
-    sh->shake_jump &= ~(1u << i);
     sh->pointer_moved[i] = 0;
     sh->pointer_on &= ~(1u << i);
     sh->pointer_l &= ~(1u << i);
@@ -793,9 +809,9 @@ static int32_t rtshape_shake_speed(const struct rtshape* sh) {
     return sh->shake_peak != 0 ? RTSHAPE_SHAKE_SPEED * (int32_t)sh->shake_peak / RTSHAPE_SHAKE_G : RTSHAPE_SHAKE_SPEED;
 }
 
-/* The shake at count `shake` (1 on: rtshape_count_shake) on slot `port`:
+/* The shake at count `shake` (1 on: rtshape_count_shake) on hand `hand`:
  * the trapezoid (rtshape.h), starting on its negative top, or its positive
- * one where the slot's latest burst starts the other way (shake_sign), at
+ * one where the hand's latest burst starts the other way (shake_sign), at
  * the layout's peak (shake_peak) or RTSHAPE_SHAKE_G; (v, v, -v) held level,
  * turned with the tilt `acc` comes in with: the shortest turn that takes
  * level gravity (-Y) onto the tilt, so tilted, the shake keeps its place
@@ -805,7 +821,7 @@ static int32_t rtshape_shake_speed(const struct rtshape* sh) {
  * console 14 Dec; Dolphin, 15 Dec). Rodrigues' turn of (1, 1, -1) about
  * Y x u, worked out once per form so each build carries only its own: the
  * sideways form tilts about X alone; the Nunchuk form never tilts. */
-static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shake, int32_t acc[3], int32_t* value,
+static void rtshape_shake(const struct rtshape* sh, uint32_t hand, uint32_t shake, int32_t acc[3], int32_t* value,
                           int32_t* speed) {
     const int32_t peak = sh->shake_peak != 0 ? (int32_t)sh->shake_peak : RTSHAPE_SHAKE_G;
     const uint32_t half = RTSHAPE_SHAKE_PERIOD / 2u;
@@ -816,7 +832,7 @@ static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shak
     int32_t level = h < RTSHAPE_SHAKE_TOP ? -RTSHAPE_SHAKE_RAMP : 2 * (int32_t)(h - RTSHAPE_SHAKE_TOP) - (RTSHAPE_SHAKE_RAMP - 1);
     int32_t v;
     if (t >= half) level = -level;
-    if (port < RTSHAPE_PORTS && ((sh->shake_sign >> port) & 1u) && sh->shake_burst != 0) level = -level;
+    if (((sh->shake_sign >> hand) & 1u) && sh->shake_burst != 0) level = -level;
     v = level * peak / RTSHAPE_SHAKE_RAMP;
 #if defined(RT_PAD_FORM_POINTING)
     {
@@ -871,9 +887,16 @@ static void rtshape_vertical(struct rtshape_out* out) {
     out->vertical[1] = -z * RTHOME_AXIS_FULL / len;
 }
 
+/* Hand `hand`'s shake at the latest sample into `acc`, its length and its
+ * speed (left as they are where it doesn't shake); a last step let go before
+ * a read took it still gives its speed. */
+static void rtshape_shake_hand(const struct rtshape* sh, uint32_t hand, int32_t acc[3], int32_t* value, int32_t* speed) {
+    if (sh->shake[hand] != 0) rtshape_shake(sh, hand, sh->shake[hand], acc, value, speed);
+    else if ((sh->shake_jump >> hand) & 1u) *speed = rtshape_shake_speed(sh);
+}
+
 void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now,
                      struct rtshape_out* out) {
-    uint32_t shake;
     rtshape_rest(out);
     if (port >= RTSHAPE_PORTS) return;
     out->stick[0] = p->axes[0];
@@ -882,18 +905,13 @@ void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc
     out->pointer[1] = sh->pointer[port][1];
     out->pointer_shown = ((sh->camera >> port) & 1u) ||
                          (sh->pointer_moved[port] != 0 && rt_elapsed(now, sh->pointer_moved[port]) < sh->pointer_show);
-    shake = sh->shake[port];
-    if (shake != 0) {
-        /* Both hands: Donkey Kong Country Returns' Nunchuk play starts a
-         * level only when the Nunchuk shakes too (Dolphin, a real Wii Remote
-         * and Nunchuk shaken together). */
-        rtshape_shake(sh, port, shake, out->acc, &out->acc_value, &out->acc_speed);
-        rtshape_shake(sh, port, shake, out->fs_acc, &out->fs_acc_value, &out->fs_acc_speed);
-    } else if ((sh->shake_jump >> port) & 1u) {
-        /* The last step, let go before a read took it: both hands' speed. */
-        out->acc_speed = rtshape_shake_speed(sh);
-        out->fs_acc_speed = rtshape_shake_speed(sh);
-    }
+    /* A plain shake moves both hands: Donkey Kong Country Returns' Nunchuk
+     * play starts a level only when the Nunchuk shakes too (Dolphin, a real
+     * Wii Remote and Nunchuk shaken together). A layout can shake one alone:
+     * The Legend of Zelda: Twilight Princess swings the sword with the Wii
+     * Remote and spins with the Nunchuk. */
+    rtshape_shake_hand(sh, port, out->acc, &out->acc_value, &out->acc_speed);
+    rtshape_shake_hand(sh, RTSHAPE_NUNCHUK_HAND(port), out->fs_acc, &out->fs_acc_value, &out->fs_acc_speed);
 }
 
 void rtshape_sideways(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now,
@@ -918,10 +936,7 @@ void rtshape_sideways(const struct rtshape* sh, uint32_t port, const struct rtsr
         out->acc[1] = -rtshape_isqrt(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL - s * s);
         rtshape_vertical(out);
     }
-    if (sh->shake[port] == 0 && ((sh->shake_jump >> port) & 1u)) out->acc_speed = rtshape_shake_speed(sh);
-    if (sh->shake[port] != 0) {
-        rtshape_shake(sh, port, sh->shake[port], out->acc, &out->acc_value, &out->acc_speed);
-    }
+    rtshape_shake_hand(sh, port, out->acc, &out->acc_value, &out->acc_speed);
 }
 
 #ifdef RT_PAD_FORM_POINTING
@@ -958,24 +973,21 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
     r = rtshape_isqrt(x * x + out->acc[1] * out->acc[1]);
     out->horizon[0] = -out->acc[1] * RTHOME_AXIS_FULL / r;
     out->horizon[1] = x * RTHOME_AXIS_FULL / r;
-    if (sh->shake[port] != 0)
-        rtshape_shake(sh, port, sh->shake[port], out->acc, &out->acc_value, &out->acc_speed);
-    else if ((sh->shake_jump >> port) & 1u)
-        out->acc_speed = rtshape_shake_speed(sh);
+    rtshape_shake_hand(sh, port, out->acc, &out->acc_value, &out->acc_speed);
 }
 #endif
 
-int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3]) {
+int rtshape_shake_at(const struct rtshape* sh, uint32_t hand, uint32_t now, uint32_t ago, int32_t acc[3]) {
     uint32_t since, quarter;
     int32_t value, speed;
-    if (port >= RTSHAPE_PORTS || sh->shake[port] == 0 || sh->shake_flip == 0 || sh->shake_from[port] == 0) return 0;
-    since = rt_elapsed(now, sh->shake_from[port]);
+    if (hand >= RTSHAPE_HANDS || sh->shake[hand] == 0 || sh->shake_flip == 0 || sh->shake_from[hand] == 0) return 0;
+    since = rt_elapsed(now, sh->shake_from[hand]);
     /* Before the shake began: the tilt `acc` came in with. */
     if (ago > since) return 1;
     /* The count as rtshape_count_shake keeps it, at that moment. */
     quarter = sh->shake_flip / RTSHAPE_SHAKE_FLIP;
     if (quarter == 0) quarter = 1;
-    rtshape_shake(sh, port, (since - ago) / quarter + 1u, acc, &value, &speed);
+    rtshape_shake(sh, hand, (since - ago) / quarter + 1u, acc, &value, &speed);
     return 2;
 }
 
@@ -1061,5 +1073,5 @@ RTSHAPE_GESTURE_ENTRY uint32_t rtshape_gesture_at(const struct rtshape* sh, uint
 }
 
 void rtshape_take_step(struct rtshape* sh, uint32_t port) {
-    if (port < RTSHAPE_PORTS) sh->shake_jump &= ~(1u << port);
+    if (port < RTSHAPE_PORTS) sh->shake_jump &= ~((1u << port) | (1u << RTSHAPE_NUNCHUK_HAND(port)));
 }

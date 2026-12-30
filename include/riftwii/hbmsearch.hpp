@@ -79,6 +79,23 @@ struct KpadConnect {
 };
 KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t kpad_read);
 
+// KPADSetBtnRepeat(chan, delay, pulse), with which a game asks KPAD to
+// repeat held buttons (Super Paper Mario's menus), and where it keeps them:
+// the delay and the pulse, 16 bits each and in 200ths of a second, in each
+// channel's block. Found as the one leaf that turns two floats into whole
+// numbers and stores them there side by side, or 40000 and 0 for no pulse,
+// then starts the counts for the Wii Remote (just before them) and the
+// Classic Controller (just after) over. The same in every KPAD read, from
+// 2006 to 2010; the 2006 one also keeps a second copy for the Classic
+// Controller, which is always the same. A game without it never has its
+// buttons repeated.
+struct KpadRepeat {
+    std::uint32_t address = 0;  // the function, 0: not exactly one
+    std::uint32_t timing = 0;   // channel 0's delay (its pulse is the next 16 bits)
+    std::uint32_t stride = 0;   // KPAD's block's size per channel
+};
+KpadRepeat find_kpad_set_btn_repeat(const std::vector<CodeRange>& text);
+
 // WPADGetInfoAsync(chan, info, callback), which a 2006 KPAD game (Excite
 // Truck) waits on before it uses a Wii Remote: the one function that
 // indexes the channels as WPADProbe does (`slwi r0,r3,2`), answers busy
@@ -120,6 +137,15 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
 // Remote there it returns "no controller" and the game takes the channel
 // for gone. 0 when not exactly one.
 std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table);
+
+// The 2006 WPAD's WPADGetInfoAsync (find_wpad_get_info) in a game with a
+// newer KPAD, whose age says nothing about WPAD's: the file select of Super
+// Paper Mario's first pressing (Rev 0) asks for the battery (0x802ce4c4) and
+// takes no button until the callback comes; Rev 1 and 2 have a later WPAD.
+// The WPAD is the 2006 one when its connect callbacks are
+// (find_wpad_connect_2006). 0 when it isn't, or when a blocking WPADGetInfo
+// calls it.
+std::uint32_t find_wpad_get_info_2006(const std::vector<CodeRange>& text);
 
 // Where the 2006 WPAD (Excite Truck, Marvel Ultimate Alliance: both its
 // Oct 3 2006 build) keeps each channel's connect callback, which those games
@@ -250,6 +276,16 @@ std::uint32_t find_wpad_is_speaker_enabled(const std::vector<CodeRange>& text, c
 // r13,hi` then `ori` or `addi r13,r13,lo`), within its first 256 words
 // from `entry`; 0 when not found.
 std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry);
+
+// The same for a game that starts in code of its own, far from the SDK's
+// start-up code (Mario & Sonic at the Olympic Winter Games, 0x803d8e7c):
+// what the code in `text` loads into r13 anywhere, right after r2 as the
+// start-up code does (it is the one such place in all 34 game programs
+// looked at); 0 when nothing does or two places disagree. It rests on that
+// shape alone, not on where the game starts, so it is only for reading and
+// comparing (the random numbers), never for a hook that writes (CodeRabbit
+// on #892).
+std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text);
 
 // HBMInit and HBMCalc. Every HOME Menu build since 2007 carries its
 // version banner, "<< RVL_SDK - HBM release build: ... >>", and one data

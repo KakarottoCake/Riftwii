@@ -332,6 +332,18 @@ bool parse_tmd_contents(const std::uint8_t* tmd, std::size_t size, TmdContents& 
     return true;
 }
 
+bool channel_contents_deleted(const TmdContents& tmd,
+                              const std::function<int(const TmdContent&)>& open_content) {
+    bool has_own_content = false;
+    for (const TmdContent& content : tmd.contents) {
+        // Shared contents belong to other titles too, and stay.
+        if ((content.type & 0x8000) != 0) continue;
+        has_own_content = true;
+        if (open_content(content) != kNandFileMissing) return false;
+    }
+    return has_own_content;
+}
+
 std::string channel_game_id(const std::string& code, const std::string& maker) {
     return code + (maker.size() == 2 ? maker : std::string("01"));
 }

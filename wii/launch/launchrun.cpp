@@ -48,6 +48,7 @@
 #include "riftwii/sharednand.hpp"
 #include "sharednandfind.hpp"
 #include "textfile.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "usbprobe.hpp"
 #include "wfsdrive.hpp"
@@ -276,6 +277,10 @@ bool Session::ensure_probe(std::string& error) {
     // so skip pads when netplay is armed.
     NetplaySaveUse netplay;
     if (!NetplaySaves(netplay, error)) return false;
+    // A RiftPlay guest or watcher gets the host's TV shape (boot.cpp's
+    // take_netplay_host_settings), which arrives too late for this:
+    // a Wii U keeps its own shape, not this console's choice for the game.
+    if (netplay.role >= 2) SetTvShape(TvShape::Console);
     // The pads plugin is read from where RiftWii runs (the USB drive or the
     // SD card, wii/core/plugins.cpp), so it is loaded before anything takes
     // that storage away: an image's activation and a disc's cIOS reload for
@@ -516,6 +521,7 @@ static GcImage gc_image_of(const LaunchSource& source) {
 bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& source) {
     DiscLightActivity discLight;
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), {}, error);
+    SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
     if (!s.ensure_probe(error)) return false;
     BootOptions options;
@@ -548,7 +554,8 @@ bool ProbeInserted(std::string& game_id, std::string& title, std::string& error,
 
 // A compile's warnings and notes for the log. A big mod has a note per
 // file and every log line is a card write, so past kMaxNoteLines only the
-// skipped files are listed and the rest counted.
+// skipped files and the names several disc files have are listed, up to that
+// many of each, and the rest counted.
 void LogCompileNotes(const CompiledMod& mod) {
     constexpr std::size_t kMaxNoteLines = 60;
     LogBatch batch;
@@ -566,16 +573,21 @@ void LogCompileNotes(const CompiledMod& mod) {
         for (const std::string& n : mod.notes) logf("  %s\n", n.c_str());
         return;
     }
-    std::size_t shown = 0, hidden = 0;
+    std::size_t skipped = 0, several = 0, hidden = 0;
     for (const std::string& n : mod.notes) {
-        if (shown < kMaxNoteLines && n.find("skipped") != std::string::npos) {
+        bool show = false;
+        if (is_multiple_matches_note(n))
+            show = ++several <= kMaxNoteLines;
+        else if (n.find("skipped") != std::string::npos)
+            show = ++skipped <= kMaxNoteLines;
+        if (show)
             logf("  %s\n", n.c_str());
-            ++shown;
-        } else {
+        else
             ++hidden;
-        }
     }
-    logf("  (%u more note(s): files placed, relocated or created)\n", static_cast<unsigned>(hidden));
+    if (hidden == 0) return;
+    logf("  (%u more note(s): files placed, relocated or created, or past %u of a kind)\n",
+         static_cast<unsigned>(hidden), static_cast<unsigned>(kMaxNoteLines));
 }
 
 bool CompileSelection(const std::vector<PackageChoices>& packages, CompiledMod& out, std::string& error, const LaunchSource& source) {
@@ -677,6 +689,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
                   const std::string& save_mode, const std::string& game_id,
                   const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
+    SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
     std::string shared_nand;
     if (!FindSharedSaves(save_mode, game_id, shared_nand, error)) return false;
@@ -771,6 +784,8 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
             }
         }
         if (stand_in) {
+            // The app or CTGP-R sets its own shape, from the console's.
+            SetTvShape(TvShape::Console);
             logf("Mods: the packs only replace the game's executable with %s, a Homebrew Channel app: started as "
                  "the Homebrew Channel starts it, not loaded as the game%s\n",
                  app.c_str(), dropped.empty() ? "" : ("; " + dropped + " does not apply to it").c_str());
@@ -908,6 +923,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
             return false;
         }
     }
+    SetTvShapeForWiiGame();
     // Keep one session across activation, DI probing, package compilation and
     // boot. In particular, a USB fragment list must survive the cIOS reload.
     Session s(source, "sd:/riftwii/boot.log");

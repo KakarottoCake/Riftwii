@@ -6,7 +6,7 @@
     .section .text.rt_entry, "ax", @progbits
     .globl _rt_blob_start
 _rt_blob_start:
-    .long 0x52574642, 2, _rt_blob_end - _rt_blob_start, fault_context_data - _rt_blob_start
+    .long 0x52574642, 3, _rt_tail_start - _rt_blob_start, fault_context_data - _rt_blob_start
     .long fault_hook - _rt_blob_start, fault_replay - _rt_blob_start, fault_continue - _rt_blob_start
     .long fault_hook_ioctl - _rt_blob_start, fault_replay_ioctl - _rt_blob_start
     .long fault_continue_ioctl - _rt_blob_start, fault_sink - _rt_blob_start
@@ -114,3 +114,26 @@ fault_sink:
 fault_context_data:
     .long 0x52574658
     .fill 31, 4, 0
+
+/* The freeze watch, left out of launches that don't ask for it: its own
+ * header (rt_fault_tail), then the trampoline. OSGetTime() takes nothing,
+ * so only the return address is kept. */
+    .section .rt_tail.entry, "ax", @progbits
+fault_tail:
+    .long fault_hook_clock - fault_tail, fault_clock_context - fault_tail
+    .long fault_replay_clock - fault_tail, fault_continue_clock - fault_tail
+    .globl fault_hook_clock
+fault_hook_clock:
+    stwu 1, -0x10(1)
+    mflr 0
+    stw 0, 0x14(1)
+    .globl fault_clock_context
+fault_clock_context:
+    lis 3, 0
+    ori 3, 3, 0
+    bl fault_on_clock
+    lwz 0, 0x14(1)
+    mtlr 0
+    addi 1, 1, 0x10
+    b fault_replay_clock
+    FAULT_REPLAY _clock

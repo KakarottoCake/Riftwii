@@ -35,9 +35,9 @@ std::string app_json(const std::string& id = "snes9xgx", const std::string& repl
                      const std::string& replace_to = "") {
     std::string text =
         "{\"id\":\"" + id + "\",\"name\":\"Snes9x GX\",\"author\":\"Tantric\",\"version\":\"5.0.6\","
-        "\"released\":\"2026-11-18\",\"category\":\"emulators\",\"description\":\"Super Nintendo Emulator\","
+        "\"released\":\"2026-11-18\",\"category\":\"emulators\",\"description\":\"Plays SNES games.\","
         "\"license\":\"GPL-2.0\",\"page\":\"https://github.com/dborth/snes9xgx\","
-        "\"icon\":\"https://riftwii.github.io/apps/icons/" + id + ".png\",\"platforms\":[\"wii\",\"vwii\"],"
+        "\"icon\":\"https://riftwii.github.io/store/icons/" + id + ".png\",\"platforms\":[\"wii\",\"vwii\"],"
         "\"controllers\":[\"wiimote\",\"classic\",\"gamecube\",\"zapper\"],"
         "\"data_folders\":[\"snes9xgx\"],"
         "\"download\":{\"url\":\"https://github.com/dborth/snes9xgx/releases/download/5.0.6/Snes9xGX-5.0.6.zip\","
@@ -353,7 +353,7 @@ void test_checks_on_their_own() {
     EXPECT_TRUE(!app_download_url_ok("https://static.wiidatabase.de"));
     EXPECT_TRUE(!app_download_url_ok("https://.org/a"));
     EXPECT_TRUE(!app_download_url_ok("https://[::1]/a"));
-    EXPECT_TRUE(app_icon_url_ok("https://riftwii.github.io/apps/icons/a.png"));
+    EXPECT_TRUE(app_icon_url_ok("https://riftwii.github.io/store/icons/a.png"));
     EXPECT_TRUE(!app_icon_url_ok("https://riftwii.github.io.evil.com/a.png"));
 }
 

@@ -48,6 +48,7 @@
 #include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/wbfspart.hpp"
 #include "riftwii/bnr.hpp"
@@ -690,8 +691,12 @@ bool lock_volumes(std::vector<MountedImageVolume>& volumes) {
     return true;
 }
 
+bool (*g_usb_search_stop)() = nullptr;  // SetUsbSearchStop
+bool g_usb_search_stopped = false;
+
 bool ensure_usb(std::string& error) {
     UsbLocked scan_locked;
+    g_usb_search_stopped = false;
     if (g_raw_mounted && (!g_usb_volumes.empty() || g_usb_raw_disc || !g_usb_wbfs.empty())) {
         g_usb_unreadable_devices.clear();
         return true;
@@ -757,6 +762,12 @@ bool ensure_usb(std::string& error) {
             devices[drives++] = devices[i];
         }
         if (drives != 0 || ready_limit->expired()) break;
+        if (g_usb_search_stop && g_usb_search_stop()) {
+            g_usb_search_stopped = true;
+            error = "the search for a USB drive was stopped";
+            logf("USB: the search for a drive was stopped, as something was opened; it is done again later\n");
+            return false;
+        }
         usleep(250000);
     } while (!ready_limit->expired());
     if (drives == 0) {
@@ -1674,6 +1685,14 @@ const char* const kTitleFiles[] = {
     "sd:/config/titles.txt", "sd:/apps/usbloader_gx/titles.txt", "sd:/usb-loader/titles.txt",
 };
 
+std::vector<std::string> TitleListPaths(const std::string& lang) {
+    std::vector<std::string> paths = {TitlesPath(lang)};
+    const std::string english = TitlesPath("en");
+    if (paths.front() != english) paths.push_back(english);
+    for (const char* path : kTitleFiles) paths.push_back(path);
+    return paths;
+}
+
 bool less_folded(const std::string& a, const std::string& b) {
     const std::size_t n = std::min(a.size(), b.size());
     for (std::size_t i = 0; i < n; ++i) {
@@ -1719,9 +1738,7 @@ const TitleTable* titles() {
             logf("Titles: not downloaded now: the network is busy\n");
         }
     }
-    std::vector<std::string> paths = {TitlesPath(lang)};
-    if (lang != "en") paths.push_back(TitlesPath("en"));
-    for (const char* p : kTitleFiles) paths.push_back(p);
+    const auto paths = TitleListPaths(lang);
     for (const std::string& path : paths) {
         std::string text;
         if (!ReadWholeFile(path, text)) continue;
@@ -2619,7 +2636,7 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
     return true;
 }
 
-std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
+std::string rvz_warning(const ImageGame& game) {
     if (game.format != UsbImageFormat::Rvz) return std::string();
     if (gx_protected_game(game.id)) {
         // Serving an RVZ's reads means hooking the game's code, which these
@@ -2635,9 +2652,8 @@ std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
         return "This game overwrites the memory RiftWii needs to play it from an RVZ: it will likely freeze partway. "
                "Use a WBFS or ISO copy.";
     }
-    std::string text = "RVZ is experimental; if it fails, use a WBFS or ISO copy.";
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
-    text += " Play at your own risk:";
+    if (game.rvz_support != RvzSupport::AtOwnRisk) return std::string();
+    std::string text = tr("Play at your own risk:");
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
 }
@@ -2882,9 +2898,7 @@ bool GameTitleListed(const std::string& id, std::string& title) {
 std::string GameTitleOnCard(const std::string& id) {
     if (id.empty()) return std::string();
     const std::string lang = MenuLanguage();
-    std::vector<std::string> paths = {TitlesPath(lang)};
-    if (lang != "en") paths.push_back(TitlesPath("en"));
-    for (const char* p : kTitleFiles) paths.push_back(p);
+    const auto paths = TitleListPaths(lang);
     // Lists may name a game by its first four characters alone (GALE for
     // GALE01), which TitleTable::find falls back to.
     std::set<std::string> wanted = {id};
@@ -3019,6 +3033,66 @@ const D2xInfo* slot_info(int slot) {
     return nullptr;
 }
 
+namespace {
+
+// What the slot holds, for the check of the guide's four slots:
+// slot_infos lists every slot that has a title, read or not.
+D2xSlotStatus slot_status(int slot) {
+    for (const SlotInfo& s : slot_infos())
+        if (s.slot == slot) return d2x_slot_status(slot, true, s.read ? &s.info : nullptr);
+    return d2x_slot_status(slot, false, nullptr);
+}
+
+void set_setup_verdict(const std::vector<D2xSlotStatus>& statuses, CiosCheck& check) {
+    const D2xSetup setup = d2x_setup_verdict(statuses, check.behind);
+    if (setup == D2xSetup::OutOfDate) check.verdict = CiosCheck::Verdict::OutOfDate;
+    else if (setup == D2xSetup::Incomplete) check.verdict = CiosCheck::Verdict::Incomplete;
+}
+
+#ifdef RIFTWII_TEST_BUILD
+// Test builds only (docs/DEVELOPING.md): sd:/riftwii/test_cios.txt stands
+// in for the cIOS slots in the check before a game starts, so its reminder
+// can be seen in Dolphin, which has no cIOS, and in Gecko, whose slots
+// can't be read. One slot a line: "249 current", "251 old d2x v5",
+// "250 notd2x" or "248 empty".
+bool test_cios_check(CiosCheck& check) {
+    std::string text;
+    if (!ReadWholeFile("sd:/riftwii/test_cios.txt", text)) return false;
+    std::vector<D2xSlotStatus> statuses;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        D2xSlotStatus status;
+        char state[16] = "";
+        int name_at = 0;
+        if (std::sscanf(line.c_str(), "%d %15s %n", &status.slot, state, &name_at) < 2) continue;
+        const std::string word = state;
+        if (word == "current") {
+            status.state = D2xSlotState::Current;
+            status.name = kD2xWantedName;
+        } else if (word == "old") {
+            status.state = D2xSlotState::OutOfDate;
+            if (name_at > 0 && static_cast<std::size_t>(name_at) <= line.size()) status.name = line.substr(name_at);
+        } else if (word == "notd2x") {
+            status.state = D2xSlotState::NotD2x;
+        } else if (word == "empty") {
+            status.state = D2xSlotState::Empty;
+        } else {
+            continue;
+        }
+        if (check.slot == 0 && status.state != D2xSlotState::Empty) check.slot = status.slot;
+        statuses.push_back(status);
+    }
+    logf("cIOS: TEST BUILD: %u slots from test_cios.txt stand in for the NAND's\n",
+         static_cast<unsigned>(statuses.size()));
+    set_setup_verdict(statuses, check);
+    return true;
+}
+#endif
+
+}  // namespace
+
 bool d2x_slot_allowed(int slot, std::string& why) {
     const D2xInfo* info = slot_info(slot);
     if (info == nullptr || d2x_allowed(*info)) return true;  // not read: the check cannot tell
@@ -3036,6 +3110,9 @@ bool d2x_slot_allowed(int slot, std::string& why) {
 
 CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
     CiosCheck check;
+#ifdef RIFTWII_TEST_BUILD
+    if (test_cios_check(check)) return check;
+#endif
     if (running_in_dolphin()) return check;
     for (int slot : image_cios_order(game, chosen, uses_sd, riftwii_adapter)) {
         if (!slot_has_ticket(slot)) continue;
@@ -3047,11 +3124,17 @@ CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool
         // The slot the launch will take (activate_image_game's order).
         check.slot = slot;
         check.why.clear();
-        const D2xInfo* info = slot_info(slot);
-        if (info != nullptr && !d2x_current(*info)) {
-            check.verdict = CiosCheck::Verdict::OutOfDate;
-            check.name = d2x_name(*info);
+        // The four slots the guide fills, and the launch's own slot when it
+        // is another one: all on the latest d2x, or a reminder listing the
+        // ones that are not.
+        std::vector<D2xSlotStatus> statuses;
+        bool launch_slot_listed = false;
+        for (const int setup_slot : kD2xSetupSlots) {
+            statuses.push_back(slot_status(setup_slot));
+            if (setup_slot == slot) launch_slot_listed = true;
         }
+        if (!launch_slot_listed) statuses.push_back(slot_status(slot));
+        set_setup_verdict(statuses, check);
         return check;
     }
     // No slot to start on: refused when one was turned down; otherwise
@@ -3240,16 +3323,21 @@ bool mount_usb_files(std::string& error) {
     return ensure_usb(error);
 }
 
-bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)()) {
+void SetUsbSearchStop(bool (*stop)()) { g_usb_search_stop = stop; }
+bool usb_search_stopped() { return g_usb_search_stopped; }
+
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), bool keep_open) {
     out = ImageCatalog{};
     out.device = ImageDevice::Usb;
-    // A rescan must retry partitions that failed earlier, including after
-    // the player repairs the drive on a computer and plugs it back in.
-    unmount_usb_games();
-    // Close the drive picked last time and forget it, so the scan picks
-    // from the drives plugged in now rather than retrying only that one.
-    if (g_picked.open) picked_shutdown();
-    g_picked.known = false;
+    if (!keep_open || Settings().usb_games == "off") {
+        // A rescan must retry partitions that failed earlier, including after
+        // the player repairs the drive on a computer and plugs it back in.
+        unmount_usb_games();
+        // Close the drive picked last time and forget it, so the scan picks
+        // from the drives plugged in now rather than retrying only that one.
+        if (g_picked.open) picked_shutdown();
+        g_picked.known = false;
+    }
     // For setups that keep everything on the SD card: no USB drive is
     // looked for at all. The search waits up to 10 s for a drive to be
     // listed, and the GameCube adapter may start before the scan (StartScan
@@ -3309,6 +3397,13 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
         ScanUsbGcImages(out.games, &out.ciso, defer_listing);
     }
     if (defer_listing && defer_listing()) return true;
+    // Nothing but errors from a drive that was open before: it was unplugged
+    // meanwhile, and what it held is not to be forgotten.
+    if (keep_open && out.games.empty() && !failure.empty()) {
+        begin_image_cache_scan();
+        error = failure;
+        return false;
+    }
     finish_image_cache(ImageDevice::Usb);
     apply_titles(out);
     const std::string empty_drive = g_usb_volumes.empty() ? std::string("No Wii games on the WBFS drive") : std::string("No valid Wii images in wbfs or games on the USB partitions");
@@ -3360,23 +3455,25 @@ bool usb_is_raw_disc() {
     return g_usb_raw_disc;
 }
 
+void place_saved_wbfs_games(ImageCatalog& catalog) {
+    UsbLocked locked;
+    for (ImageGame& game : catalog.games) {
+        if (!game.from_saved_list || game.wbfs_slot < 0) continue;
+        for (const WbfsPartition& partition : g_usb_wbfs) {
+            // The names scan_usb_games gives the partitions.
+            const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
+            const std::string device = legacy ? "usb:" : "usb" + std::to_string(partition.partition) + ":";
+            if (usb_path_device(game.path) == device) game.wbfs_partition_lba = partition.lba;
+        }
+    }
+}
+
 bool open_saved_usb_games(ImageCatalog& catalog, std::string& error) {
     std::vector<ImageGame> games = std::move(catalog.games);
     // Everything a scan does before its first folder, and nothing after.
     const bool ok = scan_usb_games(catalog, error, [] { return true; });
     catalog.games = std::move(games);
-    if (ok) {
-        UsbLocked locked;
-        for (ImageGame& game : catalog.games) {
-            if (!game.from_saved_list || game.wbfs_slot < 0) continue;
-            for (const WbfsPartition& partition : g_usb_wbfs) {
-                // The names scan_usb_games gives the partitions.
-                const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
-                const std::string device = legacy ? "usb:" : "usb" + std::to_string(partition.partition) + ":";
-                if (usb_path_device(game.path) == device) game.wbfs_partition_lba = partition.lba;
-            }
-        }
-    }
+    if (ok) place_saved_wbfs_games(catalog);
     check_saved_usb_cios(catalog);
     logf("USB: %s; its %u game(s) are from the saved list\n", ok ? "the drive is open" : "the drive could not be opened",
          static_cast<unsigned>(catalog.games.size()));
@@ -3426,7 +3523,7 @@ bool open_saved_sd_games(ImageCatalog& catalog, std::string& error) {
     return true;
 }
 
-bool scan_sd_games(ImageCatalog& out, std::string& error) {
+bool scan_sd_games(ImageCatalog& out, std::string& error, bool (*stop)()) {
     out = ImageCatalog{}; out.device = ImageDevice::Sd;
     // For setups that keep every game on a USB drive: the card still serves packs,
     // themes, saves and logs, only the image scan is skipped. No status either, so
@@ -3441,9 +3538,14 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     if (!mount_image_volume(&sd_read, g_sd_volume, error)) { error = "SD has no readable FAT32 or NTFS volume: " + error; return false; }
     begin_image_cache_scan();
     walked_image_volume("sd:/");
-    std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
-    scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
-    ScanGcImages(out.games, &out.ciso, g_sd_volume.get());
+    std::string failure;
+    scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure, stop);
+    scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure, stop);
+    scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure, stop);
+    // Stopped: the images not reached yet are not gone from the cache.
+    if (stop && stop()) return true;
+    ScanGcImages(out.games, &out.ciso, g_sd_volume.get(), stop);
+    if (stop && stop()) return true;
     finish_image_cache(ImageDevice::Sd);
     apply_titles(out);
     out.status = out.games.empty() ? (failure.empty() ? "No valid Wii images under sd:/wbfs or sd:/games" : "No valid SD images: " + failure) : "SD: " + std::to_string(out.games.size()) + " valid game(s)";

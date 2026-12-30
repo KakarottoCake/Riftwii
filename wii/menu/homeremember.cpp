@@ -26,6 +26,22 @@ void EndLookDue() {
     if (PathExists(kLookDuePath)) std::remove(kLookDuePath);
 }
 
+// A name as one line of the list: a game whose name could not be written
+// would leave the list without it, and the drives looked at in full at every
+// start for its sake.
+std::string LineName(const std::string& name, const std::string& otherwise) {
+    std::string line = name;
+    for (char& c : line)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+    if (line.size() > kHomeListMaxName) {
+        std::size_t end = kHomeListMaxName;
+        // Not inside a character: its later bytes are 10xxxxxx.
+        while (end > 0 && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80) --end;
+        line.resize(end);
+    }
+    return line.empty() ? otherwise : line;
+}
+
 // False without the memory for the list: nothing is written then.
 bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vector<RememberedGame>& out) {
     for (const ImageGame& game : catalog.games) {
@@ -35,7 +51,7 @@ bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vec
         remembered.disc_number = game.disc_number;
         remembered.gamecube = game.gamecube;
         remembered.has_mods = packs.has_packs(game.id);
-        remembered.name = ImageGameName(game);
+        remembered.name = LineName(ImageGameName(game), game.id);
         remembered.path = game.path;
         remembered.patch_source = game.gc_patch_source;
         remembered.revision = game.revision;
@@ -45,10 +61,89 @@ bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vec
     return true;
 }
 
+RememberedChannel Remembered(const NandChannel& channel) {
+    RememberedChannel remembered;
+    remembered.title_id = channel.title_id;
+    remembered.game_id = channel.game_id;
+    remembered.playable = channel.playable;
+    remembered.non_game = channel.non_game;
+    remembered.wfs = channel.kind.kind == ChannelKind::Wfs;
+    remembered.name = LineName(nand_channel_name(channel, BannerLanguageIndex()), channel.code);
+    if (!channel.wad_path.empty()) {
+        remembered.place = ChannelPlace::Wad;
+        remembered.path = channel.wad_path;
+        remembered.size = channel.wad_size;
+        remembered.modified = channel.wad_modified;
+        if (channel.emu_nand_installed) remembered.folder = channel.emu_nand;
+        return remembered;
+    }
+    remembered.banner = channel.banner_path;
+    if (!channel.content_bin.empty()) {
+        remembered.place = ChannelPlace::MovedToCard;
+        remembered.path = channel.content_bin;
+    } else if (!channel.emu_nand.empty()) {
+        remembered.place = ChannelPlace::EmuNand;
+        remembered.path = channel.emu_nand;
+    }
+    return remembered;
+}
+
+NandChannel ChannelFrom(RememberedChannel&& remembered) {
+    NandChannel channel;
+    channel.from_saved_list = true;
+    channel.title_id = remembered.title_id;
+    channel.kind = classify_channel(remembered.title_id);
+    if (remembered.wfs) channel.kind.kind = ChannelKind::Wfs;
+    channel.code = channel_code(remembered.title_id);
+    channel.game_id = std::move(remembered.game_id);
+    channel.listed_name = std::move(remembered.name);
+    channel.playable = remembered.playable;
+    channel.non_game = remembered.non_game;
+    channel.banner_path = std::move(remembered.banner);
+    switch (remembered.place) {
+        case ChannelPlace::Wii: break;
+        case ChannelPlace::EmuNand: channel.emu_nand = std::move(remembered.path); break;
+        case ChannelPlace::MovedToCard: channel.content_bin = std::move(remembered.path); break;
+        case ChannelPlace::Wad:
+            channel.wad_path = std::move(remembered.path);
+            channel.wad_size = remembered.size;
+            channel.wad_modified = remembered.modified;
+            // With an installed copy's save, or else where WADs go unless
+            // another loader's settings say otherwise, which are read when
+            // the game is opened.
+            channel.emu_nand_installed = !remembered.folder.empty();
+            channel.emu_nand_recheck = !channel.emu_nand_installed;
+            channel.emu_nand = channel.emu_nand_installed ? std::move(remembered.folder) : std::string("sd:/nands/01");
+            break;
+    }
+    return channel;
+}
+
+// The list's emulators and their games. False when one could not be used:
+// the list is not the whole library then.
+bool RestoreEmulators(const RememberedHome& home, bool usb_listed, EmulatorCatalog& out) {
+    bool whole = true;
+    std::vector<std::size_t> places(home.emulators.size(), SIZE_MAX);
+    for (std::size_t i = 0; i < home.emulators.size(); ++i) {
+        const RememberedEmulator& emulator = home.emulators[i];
+        if (!usb_listed && (is_usb_path(emulator.program) || is_usb_path(emulator.folder))) continue;
+        if (restore_emulator(out, emulator.wiiflow, emulator.description, emulator.folder, emulator.program))
+            places[i] = out.addons.size() - 1;
+        else
+            whole = false;
+    }
+    for (const RememberedRom& rom : home.roms) {
+        if (places[rom.emulator] == SIZE_MAX || (!usb_listed && is_usb_path(rom.path))) continue;
+        if (!add_emulator_game(out, places[rom.emulator], rom.path)) return false;
+    }
+    return whole;
+}
+
 }  // namespace
 
 ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
-                              std::vector<NandChannel>& channels) {
+                              std::vector<NandChannel>& channels, std::vector<NandChannel>& hidden_channels,
+                              EmulatorCatalog& emulators) {
     ShownList shown;
     shown.look_due = PathExists(kLookDuePath);
     std::string text;
@@ -69,19 +164,17 @@ ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& pa
     remembered_usb.device = ImageDevice::Usb;
     PackIndex remembered_packs;
     std::vector<NandChannel> remembered_channels;
-    for (RememberedWad& wad : home.wads) {
-        NandChannel channel;
-        channel.title_id = wad.title_id;
-        channel.kind = classify_channel(wad.title_id);
-        channel.code = channel_code(wad.title_id);
-        channel.game_id = std::move(wad.game_id);
-        channel.listed_name = std::move(wad.name);
-        // No WAD path or launch data until the SD scan replaces this tile.
-        if (!try_push_back(remembered_channels, std::move(channel))) {
-            logf("Home: there is not enough memory to show the SD channels found at the last start.\n");
+    std::vector<NandChannel> remembered_hidden;
+    for (RememberedChannel& channel : home.channels) {
+        if (!usb_listed && is_usb_path(channel.path)) continue;
+        auto& channels_kept = channel.hidden ? remembered_hidden : remembered_channels;
+        if (!try_push_back(channels_kept, ChannelFrom(std::move(channel)))) {
+            logf("Home: there is not enough memory to show the channels found at the last start.\n");
             return shown;
         }
     }
+    EmulatorCatalog remembered_emulators;
+    const bool emulators_whole = RestoreEmulators(home, usb_listed, remembered_emulators);
     for (const RememberedGame& remembered : home.games) {
         if (remembered.usb ? !usb_listed : !sd_listed) continue;
         ImageGame game;
@@ -108,21 +201,27 @@ ShownList ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& pa
             return shown;
         }
     }
-    shown.whole = true;
+    shown.whole = home.complete && emulators_whole;
     shown.usb = usb_listed ? home.usb : RememberedUsb::None;
-    if (remembered_sd.games.empty() && remembered_usb.games.empty() && remembered_channels.empty()) return shown;
-    logf("Home: showing %u SD games, %u USB games and %u SD WAD channels from %s.\n",
+    shown.language = home.language;
+    if (remembered_sd.games.empty() && remembered_usb.games.empty() && remembered_channels.empty() &&
+        remembered_emulators.games.empty())
+        return shown;
+    logf("Home: showing %u SD games, %u USB games, %u channels and %u emulator games from %s.\n",
          static_cast<unsigned>(remembered_sd.games.size()), static_cast<unsigned>(remembered_usb.games.size()),
-         static_cast<unsigned>(remembered_channels.size()), kListPath);
+         static_cast<unsigned>(remembered_channels.size()), static_cast<unsigned>(remembered_emulators.games.size()),
+         kListPath);
     sd = std::move(remembered_sd);
     usb = std::move(remembered_usb);
     packs = std::move(remembered_packs);
     channels = std::move(remembered_channels);
+    hidden_channels = std::move(remembered_hidden);
+    emulators = std::move(remembered_emulators);
     shown.games = true;
     return shown;
 }
 
-RememberedUsb UsbAfterLook(bool read, bool extras) {
+RememberedUsb UsbAfterLook(bool read) {
     const bool off = Settings().usb_games == "off";
     RememberedHome before;
     bool known = false;
@@ -131,7 +230,7 @@ RememberedUsb UsbAfterLook(bool read, bool extras) {
         std::string text;
         known = ReadTextFile(kListPath, text, kHomeListMaxBytes) && parse_home_list(text, before);
     }
-    return remembered_usb_after_look(off, read, read && usb_is_raw_disc(), extras, known ? &before : nullptr);
+    return remembered_usb_after_look(off, read, read && usb_is_raw_disc(), known ? &before : nullptr);
 }
 
 void MarkLookDue() {
@@ -144,8 +243,12 @@ void MarkLookDue() {
 }
 
 void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
-                   const std::vector<NandChannel>& channels, RememberedUsb usb_drive) {
+                   const std::vector<NandChannel>& channels, const std::vector<NandChannel>& hidden_channels,
+                   const EmulatorCatalog& emulators,
+                   const std::string& language, RememberedUsb usb_drive, bool whole) {
     RememberedHome home;
+    home.complete = whole;
+    home.language = language;
     // Not looked for now: the list says nothing of the drive, so it is
     // looked at once games on a USB drive are turned on again.
     home.usb = Settings().usb_games == "off" ? RememberedUsb::Unread : usb_drive;
@@ -153,24 +256,21 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
         logf("Home: there is not enough memory to remember the games for the next start\n");
         return;
     }
-    for (const NandChannel& channel : channels) {
-        if (channel.wad_path.compare(0, 4, "sd:/") != 0) continue;
-        if (home.wads.size() == kHomeListMaxWads) break;
-        RememberedWad wad;
-        wad.title_id = channel.title_id;
-        wad.game_id = channel.game_id;
-        wad.name = nand_channel_name(channel, BannerLanguageIndex());
-        if (!try_push_back(home.wads, std::move(wad))) {
-            logf("Home: there is not enough memory to remember the SD channels for the next start.\n");
-            return;
-        }
+    bool stored = true;
+    for (const NandChannel& channel : channels) stored = stored && try_push_back(home.channels, Remembered(channel));
+    for (const NandChannel& channel : hidden_channels) {
+        RememberedChannel remembered = Remembered(channel);
+        remembered.hidden = true;
+        stored = stored && try_push_back(home.channels, std::move(remembered));
     }
-    if (home.games.empty() && home.wads.empty() && Settings().start_scan != "off") {
-        // No games on either drive (a disc-only setup): no list to keep,
-        // and an old one must not bring games back at the next start. With
-        // the look at the start off, the empty list is what skips it.
-        if (PathExists(kListPath)) std::remove(kListPath);
-        EndLookDue();
+    for (const EmulatorAddon& addon : emulators.addons)
+        stored = stored && try_push_back(home.emulators, RememberedEmulator{!addon.plugin_identity.empty(),
+                                                                            addon.description_folder, addon.file.dol,
+                                                                            addon.description});
+    for (const EmulatorGame& game : emulators.games)
+        stored = stored && try_push_back(home.roms, RememberedRom{game.emulator, game.path});
+    if (!stored) {
+        logf("Home: there is not enough memory to remember the channels and emulator games for the next start.\n");
         return;
     }
     const std::string text = serialize_home_list(home);
@@ -188,7 +288,7 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
         return;
     }
     EndLookDue();
-    logf("Home: saved the game and SD WAD list to %s for the next start.\n", kListPath);
+    logf("Home: saved the library to %s for the next start.\n", kListPath);
 }
 
 }  // namespace riftwii::wii

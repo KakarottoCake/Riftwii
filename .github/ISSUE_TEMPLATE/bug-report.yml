@@ -1,0 +1,93 @@
+name: Something doesn't work
+description: A crash, a freeze, a game that won't start, or anything else that goes wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us! Please give it a title that says what goes wrong and in which game, and report one problem at a time.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happens
+      description: What you did, what you saw, and what you expected instead. Photos or a video help.
+      placeholder: "I start the game from Home. The logo shows, then the picture freezes and the sound stops."
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Its full name and region, or "none" if it isn't about a game.
+      placeholder: "Super Mario Sunshine, European version"
+    validations:
+      required: true
+  # tools/issue_triage.py reads this answer and "Played on" below for the
+  # labels: change them together.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of game
+      options:
+        - Wii game
+        - GameCube game
+        - WiiWare or Virtual Console
+        - Emulator game or homebrew app
+        - It isn't about a game
+    validations:
+      required: true
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Where the game is
+      options:
+        - USB drive
+        - SD card
+        - Disc
+        - Installed on the Wii
+        - Network share
+        - It isn't about a game
+    validations:
+      required: true
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Played on
+      options:
+        - Wii
+        - Wii U (Wii mode)
+        - Dolphin
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: RiftWii version
+      description: At the top of Settings. "I don't know" is fine if RiftWii doesn't start.
+      placeholder: "2612-1570"
+    validations:
+      required: true
+  - type: input
+    id: report
+    attributes:
+      label: Problem report link
+      description: |
+        This helps us the most. Go back to RiftWii after the problem (turn the Wii off and on if it froze). If it offers to send a report, choose **Send**. Otherwise go to **Settings > Help > Send a problem report**. Then type the link it shows here. If sending fails, drag the file `sd:/riftwii/report.txt` from your SD card into the "What happens" box instead. Can't do either? Leave this empty.
+      placeholder: "https://dpaste.com/..."
+    validations:
+      required: false
+  - type: input
+    id: mods
+    attributes:
+      label: Mods and cheats that were on
+      description: Leave this empty if there were none.
+    validations:
+      required: false
+  - type: input
+    id: controller
+    attributes:
+      label: Controller
+      description: What you play with, if it could matter.
+      placeholder: "GameCube controller on a USB adapter"
+    validations:
+      required: false

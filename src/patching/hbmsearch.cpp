@@ -542,6 +542,26 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
     return matches == 1 ? found : 0;
 }
 
+namespace {
+
+// A blocking WPADGetInfo waits on `async` (`bl async; cmpwi r3,-2`): an
+// answer's callback would then have to wake a caller already asleep, and
+// such a game takes busy instead (find_wpad_get_info_later).
+bool has_blocking_caller(const std::vector<CodeRange>& text, std::uint32_t async) {
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t k = 0; k + 1 < words; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            if (!is_call(insn) || be32(r.bytes + 4 * (k + 1)) != kCmpwiR3Busy) continue;
+            if (branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k)) == async) return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
 std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table) {
     constexpr std::size_t kMaxWords = 160;
     if (block_table == 0) return 0;
@@ -574,20 +594,13 @@ std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text,
         if (here != found) ++matches;
         found = here;
     });
-    if (matches != 1) return 0;
-    // No blocking WPADGetInfo waits on it (`bl found; cmpwi r3,-2`): an
-    // answer's callback would then have to wake a caller already asleep,
-    // and such a game takes busy instead (find_wpad_get_info_later).
-    for (const CodeRange& r : text) {
-        if (r.bytes == nullptr) continue;
-        const std::size_t words = r.size / 4;
-        for (std::size_t k = 0; k + 1 < words; ++k) {
-            const std::uint32_t insn = be32(r.bytes + 4 * k);
-            if (!is_call(insn) || be32(r.bytes + 4 * (k + 1)) != kCmpwiR3Busy) continue;
-            if (branch_target(insn, r.address + static_cast<std::uint32_t>(4 * k)) == found) return 0;
-        }
-    }
-    return found;
+    return matches == 1 && !has_blocking_caller(text, found) ? found : 0;
+}
+
+std::uint32_t find_wpad_get_info_2006(const std::vector<CodeRange>& text) {
+    if (find_wpad_connect_2006(text).table == 0) return 0;
+    const std::uint32_t found = find_wpad_get_info(text);
+    return found != 0 && !has_blocking_caller(text, found) ? found : 0;
 }
 
 WpadConnect2006 find_wpad_connect_later(const std::vector<CodeRange>& text) {
@@ -1285,6 +1298,104 @@ KpadUnified find_kpad_unified(const std::vector<CodeRange>& text) {
     return matches == 1 ? found : KpadUnified{};
 }
 
+namespace {
+
+// KPADSetBtnRepeat starting at `start`, or address 0. Read straight through,
+// both of its paths: they store to the same places.
+KpadRepeat btn_repeat_setter(const std::vector<CodeRange>& text, std::uint32_t start) {
+    constexpr unsigned kMaxWords = 64;
+    constexpr std::uint32_t kNoRepeatDelay = 40000;
+    std::uint32_t high[32] = {}, value[32] = {}, step[32] = {}, block[32] = {};
+    std::uint32_t base = 0, stride = 0, delay = 0;
+    std::vector<std::uint32_t> stored;
+    unsigned conversions = 0;
+    bool ended = false, bad = false;
+    each_word(text, start, kMaxWords, [&](std::uint32_t, std::uint32_t w) {
+        const std::uint32_t op = opcode(w), d = reg_d(w), a = reg_a(w), b = (w >> 11) & 31u;
+        std::uint32_t new_high = 0, new_value = 0, new_step = 0, new_block = 0;
+        if (w == kBlr) {
+            ended = true;
+        } else if (is_call(w)) {
+            bad = true;
+        } else if (op == 15 && a == 0) {
+            new_high = (w & 0xFFFFu) << 16;
+        } else if (op == 14 && a != 0 && high[a] != 0) {
+            new_value = high[a] + static_cast<std::uint32_t>(simm(w));
+        } else if (op == 7 && a == 3 && simm(w) > 0) {  // mulli rD,r3,stride
+            new_step = static_cast<std::uint32_t>(simm(w));
+        } else if (op == 21 && d == 3 && (w & 1u) == 0 && b != 0 && ((w >> 6) & 31u) == 0 &&
+                   ((w >> 1) & 31u) == 31u - b) {
+            new_step = 1u << b;  // slwi rA,r3,b
+        } else if (op == 31 && ((w >> 1) & 0x3FFu) == 266u) {  // add rD,rA,rB
+            if (value[a] != 0 && step[b] != 0) {
+                new_block = value[a];
+                new_step = step[b];
+            } else if (value[b] != 0 && step[a] != 0) {
+                new_block = value[b];
+                new_step = step[a];
+            }
+            if (new_block != 0) {
+                bad = bad || (base != 0 && (base != new_block || stride != new_step));
+                base = new_block;
+                stride = new_step;
+                new_step = 0;
+            }
+        } else if (op == 63 && ((w >> 1) & 0x3FFu) == 15u) {  // fctiwz
+            ++conversions;
+        } else if (op == 44) {  // sth rS,d(rA)
+            const std::uint32_t at = w & 0xFFFFu;
+            if (block[a] == 0 || at >= 0x8000u) {
+                bad = true;
+            } else {
+                if (stored.empty()) delay = at;
+                if (value[d] == kNoRepeatDelay) bad = bad || (at != delay && at != delay + 8);
+                if (!try_push_back(stored, at)) bad = true;
+            }
+        }
+        const std::uint32_t written = written_registers(w);
+        for (unsigned r = 0; r < 32; ++r) {
+            if (((written >> r) & 1u) == 0) continue;
+            high[r] = new_high;
+            value[r] = new_value;
+            step[r] = new_step;
+            block[r] = new_block;
+        }
+        return !bad;
+    });
+    if (!ended || bad || conversions != 2 || base == 0 || delay < 4 || delay + 8 > stride) return {};
+    if (((base + delay) & 3u) != 0 || (stride & 3u) != 0) return {};  // the pad code reads both as one word
+    const auto stores = [&](std::uint32_t at) { return std::find(stored.begin(), stored.end(), at) != stored.end(); };
+    // The counts and next repeats around them: the Wii Remote's, the Classic Controller's.
+    for (const int at : {2, -4, -2, 4, 6})
+        if (!stores(delay + at)) return {};
+    return {start, base + delay, stride};
+}
+
+}  // namespace
+
+KpadRepeat find_kpad_set_btn_repeat(const std::vector<CodeRange>& text) {
+    KpadRepeat found;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 0; i < r.size / 4; ++i) {
+            // Its `addi rD,rA,-25536`, the low half of 40000: few functions
+            // have one, so the rest is read only around it.
+            if ((be32(r.bytes + 4 * i) & 0xFC00FFFFu) != 0x38009C40u) continue;
+            // Back to the word after the function before's return (its own
+            // `stwu` isn't its first word), past padding.
+            std::uint32_t start = r.address + static_cast<std::uint32_t>(4 * i), before = 0;
+            for (unsigned back = 0; back < 48 && word_at(text, start - 4, before) && before != kBlr; ++back) start -= 4;
+            if (before != kBlr) continue;
+            while (word_at(text, start, before) && (before == 0 || before == kNop)) start += 4;
+            const KpadRepeat one = btn_repeat_setter(text, start);
+            if (one.address == 0) continue;
+            if (found.address != 0) return {};  // two: not guessed
+            found = one;
+        }
+    }
+    return found;
+}
+
 KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t kpad_read) {
     // The KPAD read's channel stride: its first `mulli rD,r3,K` with K at
     // least 256 (the per-channel block, not a status).
@@ -1322,12 +1433,15 @@ KpadConnect find_kpad_connect(const std::vector<CodeRange>& text, std::uint32_t 
     return matches == 1 && found.address != 0 ? found : KpadConnect{};
 }
 
-std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+// The base set within `words` words from `start` (`lis r13,hi`, then `ori`
+// or `addi r13,r13,lo`), or 0.
+static std::uint32_t small_data_base_set_at(const std::vector<CodeRange>& sections, std::uint32_t start,
+                                            unsigned words) {
     std::uint32_t high = 0;
     bool have_high = false;
-    for (unsigned i = 0; i < 256; ++i) {
+    for (unsigned i = 0; i < words; ++i) {
         std::uint32_t insn = 0;
-        if (!word_at(sections, entry + i * 4, insn)) return 0;
+        if (!word_at(sections, start + i * 4, insn)) return 0;
         if (opcode(insn) == 15 && reg_d(insn) == 13 && reg_a(insn) == 0) {  // lis r13,hi
             high = (insn & 0xFFFFu) << 16;
             have_high = true;
@@ -1335,9 +1449,45 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
             return high | (insn & 0xFFFFu);
         } else if (have_high && opcode(insn) == 14 && reg_d(insn) == 13 && reg_a(insn) == 13) {  // addi r13,r13,lo
             return high + static_cast<std::uint32_t>(simm(insn));
+        } else if (writes_register(insn, 13)) {
+            have_high = false;  // r13 holds something else by now
         }
     }
     return 0;
+}
+
+// Whether the two words before `offset` load r2, the other small-data base
+// (`lis r2,hi`, then `ori` or `addi r2,r2,lo`).
+static bool loads_r2_before(const CodeRange& range, std::size_t offset) {
+    if (offset < 8) return false;
+    const std::uint32_t high = be32(range.bytes + offset - 8) >> 16;
+    const std::uint32_t low = be32(range.bytes + offset - 4) >> 16;
+    return high == 0x3C40u && (low == 0x6042u || low == 0x3842u);
+}
+
+std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::uint32_t entry) {
+    return small_data_base_set_at(sections, entry, 256);
+}
+
+std::uint32_t find_small_data_base_anywhere(const std::vector<CodeRange>& text) {
+    std::uint32_t only = 0;
+    bool start_up_code = false;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t offset = 0; offset + 8 <= r.size; offset += 4) {
+            if ((be32(r.bytes + offset) & 0xFFFF0000u) != 0x3DA00000u) continue;  // lis r13,hi
+            const std::uint32_t base =
+                small_data_base_set_at(text, r.address + static_cast<std::uint32_t>(offset), 2);
+            // Small data is part of the program, in MEM1, up to 32 KiB to
+            // either side of its base (a word at the last offset, 0x7FFF,
+            // ends there too): anything else isn't this code.
+            if (base < 0x80008000u || base > 0x81800000u - 0x7FFFu - 4u) continue;
+            if (only != 0 && only != base) return 0;
+            only = base;
+            start_up_code = start_up_code || loads_r2_before(r, offset);
+        }
+    }
+    return start_up_code ? only : 0;
 }
 
 constexpr std::uint32_t kButtonAt176 = 0x806300B0u;  // lwz r3,176(r3)

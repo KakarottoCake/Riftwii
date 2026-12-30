@@ -1526,7 +1526,7 @@ unsigned patch_dsp_programs(Dol& dol) {
 // the relative branches that leave the copy aimed back where they went;
 // the original's first word becomes a branch to the copy. The blob's
 // guard still puts IOS's writes back, for anything else in the area.
-constexpr std::uint32_t kIosCounter = 0x800031A0;
+constexpr std::uint32_t kIosCounter = GC_COUNTER_LINE;
 constexpr std::uint32_t kMovedBytes = 0x100;
 
 bool move_out_of_ios(Code& code, std::uint32_t moved_addr, std::vector<std::uint32_t>& moved) {
@@ -3153,6 +3153,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 
 
     Code code(dol.text);
+    const std::uint32_t line_end = kIosCounter + 28;
+    const std::uint32_t loaded_counter = code.at(kIosCounter);
+    const std::uint32_t loaded_end = code.at(line_end);
     DvdLow low;
     if (!find_dvd_low(code, low, error)) return false;
 #if GC_TRIFORCE
@@ -4264,6 +4267,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     gc_restart_region restart_table[GC_RESTART_REGIONS] = {};
     std::uint32_t restart_count = 0;
     GcClocks clocks = kWiiClocks;
+    // A bonus disc's menu that uses no memory card itself: the game it starts
+    // comes back through RiftWii and gets the card then. Never set when this
+    // start can bring up a game of its own: a packed one (tgc_offset),
+    // another program of the disc (image.exec) or one of its ELF files.
+    bool menu_without_card = false;
     auto patch_program = [&](Dol& dol, Code& code, const DvdLow& low, bool ogc, std::uint32_t ogc_di_handler,
                              std::uint32_t ogc_create_alarm, const std::vector<std::uint32_t>& di_starts,
                              bool main_program, std::string& error) -> bool {
@@ -4960,6 +4968,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // own EXI half way through a card command. Only an EXIProbeEx the
             // finder says the SDK has none of may stay unhooked.
             const GcExiDecision decision = decide_gc_exi_hooks(found_exi, code.ranges());
+#if GC_PROGRAMS
+            if (main_program && !image.exec && tgc_offset == 0 && ctx->tgc_count != 0 &&
+                gc_exi_cannot_mount_card(found_exi))
+                menu_without_card = find_gc_fst_files_ending(fst, ".elf", 1).empty();
+#endif
             if (decision.verdict == GcExiVerdict::Hook && !test_card_off) {
                 for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
                     if (exi[i] == 0) continue;  // an EXIProbeEx the game's SDK does not have
@@ -5020,6 +5033,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // Without the hooks the game talks to the Wii's own EXI, which has no
             // GameCube card: it reports "no card". The first line says why, so a
             // problem report shows the cause.
+            if (menu_without_card)
+                logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card\n");
             switch (decision.verdict) {
             case GcExiVerdict::Hook:
                 if (test_card_off) {
@@ -5045,9 +5060,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 }
                 break;
             case GcExiVerdict::NoTables:
+                if (menu_without_card) break;
                 logf("GameCube: memory card off: no EXI control-block table with more than 7 users was found\n");
                 break;
             case GcExiVerdict::NotAllFound:
+                if (menu_without_card) break;
                 logf("GameCube: memory card off: the EXI functions were not all found (%u table(s) tried)\n",
                      found_exi.tables_tried);
                 logf("GameCube: memory card: in the table at 0x%08x, the finder could not place these EXI functions: "
@@ -5642,6 +5659,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // A loader can have no card functions of its own (EA's loader, for
     // example). Count an ELF's hooks only if its table made it into the game.
     const bool card_connected = main_card_hooked || (ctx->programs != 0 && card_hooked);
+    // The last line the SD card can take on this: cheats and a pack's memory
+    // patches go in later, and the crash record keeps what they leave.
+    logf("GameCube: text at 0x%08x and 0x%08x (%s, %s) was %08x %08x on load and %08x %08x with RiftWii's own "
+         "changes, before any cheats and pack patches. The IOS guard is %s.\n",
+         kIosCounter, line_end, code.has(kIosCounter) ? "present" : "absent", code.has(line_end) ? "present" : "absent",
+         loaded_counter, loaded_end, code.at(kIosCounter), code.at(line_end), ctx->guard_addr ? "on" : "off");
     // The console's TV format the game reads (0x800000CC): its own region
     // always, even in PAL 60: the VI it sets up for that is the same, and
     // a game told PAL might pick its 576-line modes or refuse to start.
@@ -5669,7 +5692,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                                                          : "NTSC 480i");
     // Last, while the frame on screen is still the launch screen.
     gc_progress("Starting the game", 100);
-    if (uses_sd_card) record_card_connection(gc_card_off_path(image.id), card_connected);
+    // A menu without a card leaves no note: Home would tell the player the
+    // game couldn't save and ask for a problem report. It takes one away, as
+    // older versions left one here. A game whose card failed writes its note
+    // again when the menu starts it, and the player was asked about this one
+    // before the menu began.
+    if (uses_sd_card || menu_without_card)
+        record_card_connection(gc_card_off_path(image.id), card_connected || menu_without_card);
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
     rwp_sd_card card{};
@@ -5840,6 +5869,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         DCFlushRange(card, sizeof(*card));
     }
     DCFlushRange(ctx, sizeof(*ctx));
+    // The SD log is closed. Keep the same uncached view the crash handler
+    // reads, after the section copies, pack writes and last IOS requests.
+    auto* const cold = gc_cold(ctx);
+    for (unsigned i = 0; i < 8; ++i)
+        cold->counter_start[i] = load32((kIosCounter | 0x40000000u) + 4 * i);
+    DCFlushRange(cold->counter_start, sizeof(cold->counter_start));
     reinterpret_cast<void (*)()>(dol.entry)();
     return false;
 }

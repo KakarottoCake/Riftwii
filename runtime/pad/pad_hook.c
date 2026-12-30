@@ -1252,6 +1252,10 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
     }
 }
 
+/* home_fresh after a KPAD read: the HOME Menu's frame that uses it, then
+ * one more without a read, take it to 0. */
+#define PAD_HOME_FRESH 2u
+
 /* The KPAD read: on the stand-in's channel the newest status is the
  * stand-in's, and there is one. */
 #ifndef RT_PAD_STANDIN
@@ -1268,7 +1272,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
     }
     pad_home_status(c, status, t);
     c->home_buffer = pad_on_running_stack(status) ? 0u : (uint32_t)(uintptr_t)status;
-    c->home_fresh = 1;
+    c->home_fresh = PAD_HOME_FRESH;
     if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
     rt_interrupts_restore(msr);
     return 1;
@@ -2316,9 +2320,14 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
     if (owner != RTSLOT_HOME) {
         /* The permanent stand-in's channel, where no real controller is. */
         if (owner == RTSLOT_STANDIN) {
+            /* The button repeat as the game set it in its own KPAD. */
+            struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
+            w->deliver.timing = *(const volatile uint32_t*)(uintptr_t)w->kpad_repeat[chan];
+            w->deliver.now = t;
+            w->deliver.room = (uint32_t)count;
             pad_gcwii_status(c, (uint32_t)chan, status, RTGCWII_TAKE_WORDS | RTGCWII_TAKE_STEP);
 #ifdef RT_PAD_FORM_REMOTE
-            rtslot_heard(&((struct rtgcwii*)(uintptr_t)c->gcwii)->slot, (uint32_t)chan);
+            rtslot_heard(&w->slot, (uint32_t)chan);
 #endif
             if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
             rt_interrupts_restore(msr);
@@ -2335,7 +2344,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
     }
     pad_home_status(c, status, t);
     c->home_buffer = pad_on_running_stack(status) ? 0u : (uint32_t)(uintptr_t)status;
-    c->home_fresh = 1;
+    c->home_fresh = PAD_HOME_FRESH;
     if (c->kpad_takes_error && pad_in_ram(error)) *error = 0;
     rt_interrupts_restore(msr);
     return 1;
@@ -2377,9 +2386,13 @@ static void pad_probe_read(struct rt_pad_context* c, int32_t chan) {
  * Menu probes every channel each of its frames, and some games stop their
  * own KPAD reads (and their PADRead) while it is up (Kamen Rider: Super
  * Climax Heroes): then the pads are read here, and the stand-in's status
- * goes into the buffer the KPAD read last filled. Only when the KPAD read
- * hasn't written it since the last probe: a second write in one frame
- * would take its newly pressed buttons away before the menu saw them.
+ * goes into the buffer the KPAD read last filled. Only once the KPAD reads
+ * have stopped (home_fresh, pad_on_menu): KPAD's read itself probes first,
+ * and a write there took the newly pressed buttons the read was about to
+ * bring. In a game with no PADRead, whose pads the pad code samples itself,
+ * a sample between that probe and the end of the read then left the button
+ * held but never new: Super Paper Mario and New Super Mario Bros. Wii
+ * missed HOME presses (Dolphin, 28 Dec).
  * Other channels' answers say which channels are free. */
 #ifndef RT_PAD_STANDIN
 int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int32_t result) {
@@ -2400,7 +2413,6 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
      * stand-in waits for the game's next KPAD read. */
     if (!c->home_fresh && pad_in_ram((const void*)(uintptr_t)c->home_buffer))
         pad_home_status(c, (uint8_t*)(uintptr_t)c->home_buffer, t);
-    c->home_fresh = 0;
     rt_interrupts_restore(msr);
     return 0;
 }
@@ -2519,16 +2531,21 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
      * stand-in waits for the game's next KPAD read. */
     if (!c->home_fresh && pad_in_ram((const void*)(uintptr_t)c->home_buffer))
         pad_home_status(c, (uint8_t*)(uintptr_t)c->home_buffer, t);
-    c->home_fresh = 0;
     rt_interrupts_restore(msr);
     return 0;
 }
 #endif
 
-/* HBMCalc: the HOME Menu runs this frame. */
+/* HBMCalc: the HOME Menu runs this frame. A whole frame of it with no KPAD
+ * read since the last one, and the game's reads have stopped (home_fresh 0:
+ * pad_on_probe brings the stand-in's status). Told by the menu's frames,
+ * not by time, so a slow frame isn't taken for it. */
 void pad_on_menu(struct rt_pad_context* c) {
     const uint32_t msr = rt_interrupts_off();
-    if (c->home_on) rthome_menu_frame(&c->home, rt_ticks());
+    if (c->home_on) {
+        rthome_menu_frame(&c->home, rt_ticks());
+        if (c->home_fresh) --c->home_fresh;
+    }
     rt_interrupts_restore(msr);
 }
 

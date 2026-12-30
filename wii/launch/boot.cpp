@@ -69,6 +69,7 @@
 #include "wpadhook.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "usbcatalog.hpp"
 #include "wfc.hpp"
@@ -495,6 +496,12 @@ constexpr PokeLimits kPokeLimits{kMem1Start, kLoaderStart - 4, kMem1End - 4};
 // off (install_cheats): on a Wii U, whose vWii has no card slots.
 bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb"); }
 
+// The code list in memory for the game, once install_cheats put it there
+// (none, 0 bytes, when it had no room), with gameconfig.txt's pokes in it.
+// plan_game_extras forgets the one of a launch that failed before.
+const std::uint8_t* g_installed_list = nullptr;
+std::size_t g_installed_list_bytes = 0;
+
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
 // and says why when that cannot be done. With the WiiRD debugger and no
@@ -754,6 +761,8 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         patch_word(p.address, p.value);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
+    g_installed_list = reinterpret_cast<const std::uint8_t*>(list);
+    g_installed_list_bytes = gct.size();
     plan_codes_left_out(list, gct.size());
     return true;
 }
@@ -843,6 +852,7 @@ void run_codes_before_game() {
 void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int language) {
     VideoPatchReport report;
     unsigned language_sites = 0;
+    unsigned tv_format_sites = 0;
     VideoSettings video = g_extras.video;
     if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::VideoModes)) {
         logf("Video: video modes left as the game has them: it checks its own code (MetaFortress)\n");
@@ -859,6 +869,7 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
     for (const MemoryRegion& r : loaded) {
         std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
         patch_video_modes(bytes, r.length, video, report);
+        tv_format_sites += patch_tv_format_answer(bytes, r.length, video.target.answer);
         language_sites += patch_game_language(bytes, r.length, language);
         if (video.any() || language >= 0) DCFlushRange(bytes, r.length);
     }
@@ -867,6 +878,11 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
          to_string(video.mode), to_string(video.width), to_string(video.deflicker),
          !video.remove_borders ? "kept"
          : video.remove_top_bottom ? "all removed (experimental)" : "removed at the sides");
+    if (video.target.answer >= 0) {
+        logf("Video: the game is told its own region's TV format (%d), not the chosen one, in %u place(s)%s\n",
+             video.target.answer, tv_format_sites,
+             tv_format_sites == 0 ? " (it asks some other way: it sees the chosen one)" : "");
+    }
     if (language >= 0) {
         logf("Language: %s, %u place(s) patched%s\n", game_language_name(language), language_sites,
              language_sites == 0 ? " (the game reads it some other way: it keeps the console's)" : "");
@@ -1099,6 +1115,8 @@ VideoTarget resolve_video_target(VideoMode mode, char region, bool progressive_o
         break;
     default: break;
     }
+    const int standard = region_video_standard(region);
+    if (standard >= 0) t.answer = told_tv_format(standard == VI_PAL, t.format);
     return t;
 }
 
@@ -2021,6 +2039,8 @@ bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::st
 // blob goes, and whether it can go in at all. `out.pad` holds what
 // prepare_gc_pads found. Says in boot.log what is off and why.
 void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras& out) {
+    g_installed_list = nullptr;
+    g_installed_list_bytes = 0;
     const std::vector<MemoryPatch> no_patches;
     const std::vector<MemoryPatch>& patches = ctx.memory_patches != nullptr ? *ctx.memory_patches : no_patches;
     const ResidentInstall* resident = ctx.resident;
@@ -2202,9 +2222,12 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     } else {
         std::string why;
         const bool answer_bca = ctx.retail_bca && resident == nullptr && !debug_off("bca");
+        const bool watch_freezes =
+            ctx.wiinet != nullptr && ctx.wiinet->active && game_records_freezes(g_extras.game_id);
         if (ctx.retail_bca && debug_off("bca")) logf("BCA: debug_off: not answered\n");
         if (!plan_fault_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
-                             answer_bca, patches, out.fault, why, !crash_logs_off, hook_placement(0))) {
+                             answer_bca, patches, out.fault, why, !crash_logs_off, hook_placement(0),
+                             watch_freezes)) {
             logf("Game crashes: not recorded%s: %s\n", answer_bca ? " and the BCA read not answered" : "",
                  why.c_str());
         }
@@ -2451,8 +2474,40 @@ void install_game_extras(GameExtras& extras) {
         if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
     }
     if (extras.wiinet.active) {
+        // A cheat's own hook over one of these two would take only that one
+        // out, and a report could then be longer than the format the game was
+        // told it has. The code ledger takes both out for codes that run
+        // before the game, but some only start with it (codes_run_first). A
+        // room's consoles have the same cheats, so they all leave the two out
+        // (CodeRabbit on #893).
+        WiinetHook& wiinet = extras.wiinet;
+        if (wiinet.wpad_read != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.wpad_read) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.wpad_set_format))) {
+            wiinet.wpad_read = wiinet.wpad_set_format = 0;
+            logf("Wii netplay: a cheat changes, or may change, how the game reads its Wii Remotes (WPADRead), so what "
+                 "the game reads that way isn't shared\n");
+        }
+        // One over a single clock read of the wait for the graphics chip would
+        // leave the two on different clocks, and the game would take its chip
+        // for hung: both stay as the game has them then (CodeRabbit on #898).
+        // As above, only a write the list itself shows counts, not one by a
+        // cheat's own instructions. A pack's memory patch over either refuses
+        // the room instead (words_to_replace).
+        if (wiinet.draw_wait != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.draw_wait) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.draw_wait + kDrawWaitSecondRead))) {
+            wiinet.draw_wait_left = true;
+            logf("Wii netplay: a cheat changes, or may change, the game's wait for the graphics chip, so it stays on "
+                 "the shared clock\n");
+        }
         std::string why;
-        if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
+        if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) {
+            logf("Wii netplay: off: %s\n", why.c_str());
+        } else if (extras.fault.watches_freezes &&
+                   !install_freeze_watch(extras.fault, wiinet.os_get_time, wiinet.freeze_watch, extras.ledger, why)) {
+            logf("Game crashes: a freeze in RiftPlay is not recorded: %s\n", why.c_str());
+        }
     }
 }
 
@@ -4566,12 +4621,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // An RVZ on a network share: the loader's reads are done, and the
     // runtime reads over a connection of its own.
     close_share_reads();
+    TvShapeLogNext();
     release_card_and_log();
     // The resident starts with the game; from here it needs the selected
     // raw-card fd for SD-backed reads and savegame writes.
     card_handed_to_runtime = true;
     wiinet.port_map.detach();
     wiinet.socket = -1;
+    wiinet.spare_socket = -1;
     wiinet.net_fd = -1;
     wiinet.active = false;
     // libogc's shutdown clears the BI2 pointer (0x800000F4) with its own
@@ -4594,6 +4651,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
+    TvShapeGameStarts();  // nothing can fail from here on
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     if (extras.wiinet.active && !debug_off("netaudio")) set_sound_rate_for_netplay();
@@ -5429,8 +5487,8 @@ bool debug_off(const char* what) {
 
 // The patch itself is in channel/common/keepaccess.c, shared with the
 // channel installer, which makes the same reloads on its way back here.
-bool keep_hardware_access(const char* who) {
-    const int patched = keepaccess_for_next_ios();
+bool keep_hardware_access(const char* who, keepaccess_change* change) {
+    const int patched = keepaccess_for_next_ios(change);
     if (patched == KEEPACCESS_NO_ACCESS) {
         logf("%s: no AHBPROT access, IOS%d's ES left as it is\n", who, IOS_GetVersion());
         return false;
@@ -6501,6 +6559,8 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
         const bool system_launch = pass == 1;
         if (system_launch) {
             logf("Wii channels: RiftWii's loader did not start the game on any IOS; trying the Wii's own launch under d2x's NAND emulation, without RiftWii's extras.\n");
+            // Nor is it told the Aspect ratio picked for it.
+            SetTvShapeForWiiGame(classify_channel(files.title_id).kind == ChannelKind::VirtualConsole);
         }
         for (int ios : files.ios_order) {
             if (ios >= 0 && ios < 256 && mount_failures.ios[ios]) {
@@ -6580,6 +6640,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
                 std::string system_error;
                 LaunchMusicEnd("the Wii starts the channel from the copied NAND");
                 StopDiscLight();
+                TvShapeLeave();
                 launch_emulated_channel_with_system(files.title_id, system_error);
                 discLight.Restart();  // a returned system launch failed; try the next IOS
                 logf("Wii channels: on IOS%d, %s.\n", IOS_GetVersion(), system_error.c_str());
@@ -6881,6 +6942,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
 
     ProgressStage("Starting the game", 100);
     logf("Wii channels: handing over to %s\n", files.game_id.c_str());
+    TvShapeLogNext();
     release_card_and_log();
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
     // The adapter's spans and the ledger of RiftWii's writes into the game,
@@ -6892,6 +6954,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
     starter_leftovers.game_takes_over();
+    TvShapeGameStarts();  // nothing can fail from here on
     LogCardGone();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     // libogc clears this field during shutdown, as in the disc path.

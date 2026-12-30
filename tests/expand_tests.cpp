@@ -230,6 +230,7 @@ static void test_rooted() {
 
 static void test_by_name() {
     riftwii::Fst fst = Disc();
+    AddEntries(fst, {{"/Stage/sub/X.BIN", 0x7000, 0x40}});
     ListingProvider card = Card();
     riftwii::Plan plan;
     plan.folders.push_back(Folder("", "/mod/loose", true, true));
@@ -238,30 +239,41 @@ static void test_by_name() {
     std::vector<std::string> notes;
     std::string err;
     EXPECT_TRUE(riftwii::expand_plan(plan, fst, card, out, notes, err));
-    // a.arc matches two disc files; other.txt none; recursive, so nested/
-    // is searched too (its x.bin replaces /Boot/x.bin); create does not
-    // apply to a search.
-    EXPECT_EQ(out.size(), std::size_t(4));
-    if (out.size() == 4) {
+    // Stage precedes Boot even when its match is deeper and differs in case.
+    // A search skips other.txt even with create set.
+    EXPECT_EQ(out.size(), std::size_t(3));
+    if (out.size() == 3) {
         EXPECT_EQ(Describe(out[0]), std::string("/Stage/a.arc<-/mod/loose/a.arc"));
-        EXPECT_EQ(Describe(out[1]), std::string("/Boot/a.arc<-/mod/loose/a.arc"));
-        EXPECT_EQ(Describe(out[2]), std::string("/Boot/x.bin<-/mod/loose/nested/x.bin"));
-        EXPECT_EQ(Describe(out[3]), std::string("/sys.bin<-/mod/loose/SYS.BIN"));
+        EXPECT_EQ(Describe(out[1]), std::string("/Stage/sub/X.BIN<-/mod/loose/nested/x.bin"));
+        EXPECT_EQ(Describe(out[2]), std::string("/sys.bin<-/mod/loose/SYS.BIN"));
     }
-    EXPECT_TRUE(!notes.empty());
-    if (!notes.empty()) EXPECT_EQ(notes[0], std::string("<folder /mod/loose -> by name>: 4 replaced, 0 created, 1 skipped"));
+    EXPECT_EQ(notes.size(), std::size_t(3));
+    if (notes.size() == 3) {
+        EXPECT_EQ(notes[0], std::string("<folder /mod/loose -> by name>: 3 replaced, 0 created, 1 skipped"));
+        EXPECT_EQ(notes[1], std::string("several disc files are called 'a.arc', using the first: /Stage/a.arc"));
+        EXPECT_EQ(notes[2], std::string("several disc files are called 'x.bin', using the first: /Stage/sub/X.BIN"));
+        // The boot log keeps these where it leaves out the routine ones.
+        EXPECT_TRUE(!riftwii::is_multiple_matches_note(notes[0]));
+        EXPECT_TRUE(riftwii::is_multiple_matches_note(notes[1]) && riftwii::is_multiple_matches_note(notes[2]));
+        EXPECT_TRUE(!riftwii::is_multiple_matches_note("no disc file is called 'a.arc', skipped"));
+    }
 
     // Not recursive: nested/ is left alone.
     plan.folders[0].recursive = false;
     EXPECT_TRUE(riftwii::expand_plan(plan, fst, card, out, notes, err));
-    EXPECT_EQ(out.size(), std::size_t(3));
+    EXPECT_EQ(out.size(), std::size_t(2));
+    if (out.size() == 2) EXPECT_EQ(out[1].disc, std::string("/sys.bin"));
     plan.folders[0].recursive = true;
 
     // A bare name is a search too.
     plan.folders[0].disc = "loose";
     plan.folders[0].is_name = true;
     EXPECT_TRUE(riftwii::expand_plan(plan, fst, card, out, notes, err));
-    EXPECT_EQ(out.size(), std::size_t(4));
+    EXPECT_EQ(out.size(), std::size_t(3));
+    if (out.size() == 3) {
+        EXPECT_EQ(out[0].disc, std::string("/Stage/a.arc"));
+        EXPECT_EQ(out[1].disc, std::string("/Stage/sub/X.BIN"));
+    }
 
     // main.dol is the executable, not an FST name: it stays a bare-name
     // patch for the compiler (CT-CODE packs ship it in such a folder).
@@ -269,7 +281,7 @@ static void test_by_name() {
     with_dol.add("/mod/loose", "MAIN.DOL", false);
     plan.folders[0] = Folder("", "/mod/loose", true, true);
     EXPECT_TRUE(riftwii::expand_plan(plan, fst, with_dol, out, notes, err));
-    EXPECT_EQ(out.size(), std::size_t(5));  // the four above and main.dol
+    EXPECT_EQ(out.size(), std::size_t(4));  // the three above and main.dol
     bool dol = false;
     for (const riftwii::FilePatch& f : out) {
         if (f.disc == "main.dol") dol = f.is_filename && f.external == "/mod/loose/MAIN.DOL";

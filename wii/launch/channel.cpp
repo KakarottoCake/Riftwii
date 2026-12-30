@@ -34,6 +34,7 @@
 #include "riftwii/returnstub.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii_stub_bin.h"
+#include "tvshape.hpp"
 #include "usbcatalog.hpp"
 #include "usbinput.hpp"
 
@@ -244,6 +245,8 @@ bool StartChannelInstaller(std::string& error, bool allow_unmarked, bool update)
     const std::string line = update ? riftwii::app_command_line(kInstaller, {"update"}) : std::string();
     if (update) logf("Channel: the installer updates at once (its \"update\" argument).\n");
     NetStopForLaunch();
+    SetTvShape(TvShape::Console);
+    TvShapeLeave();
     LogClose();
     fatUnmount("sd:");
     fatUnmount("usb:");
@@ -452,6 +455,7 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         return false;
     }
     logf("Homebrew app: starting %s (%u bytes)\n", path.c_str(), static_cast<unsigned>(size));
+    SetTvShape(TvShape::Console);  // the app finds the console's own, not the menu's
     NetStopForLaunch();
     // The menu's USB users close first, so their requests don't outlive it
     // (an IOS reload below closes them too; this is for when there's none).
@@ -510,6 +514,7 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
             return false;
         }
     }
+    TvShapeLeave();
     plant_return_stub(dol, size);
     // An app that loads over RiftWii itself (WiiSX, Wii64) is finished by
     // a small copier in MEM2, as the Homebrew Channel does it.

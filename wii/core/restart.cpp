@@ -18,6 +18,7 @@
 #include "memlimits.hpp"
 #include "stash.hpp"
 #include "startuptrace.hpp"
+#include "tvshape.hpp"
 
 // crt0's pieces (libogc's linker script and tuxedo/common_crt0.S).
 extern "C" {
@@ -171,6 +172,7 @@ bool WarmRestart(RestartKind kind, const std::string& message, bool unmount) {
         for (int step = 0; step < kJobWaitSteps && NetBackgroundBusy(); ++step) usleep(100000);
         if (NetBackgroundBusy()) logf("Restart: the network's job did not end; restarting anyway\n");
     }
+    TvShapePutIosBack();  // the restarted RiftWii won't know what to undo
     logf("Restarting RiftWii\n");
     LogClose();
     if (unmount) fatUnmount("sd:");
