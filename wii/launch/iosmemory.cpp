@@ -738,7 +738,7 @@ PieceWrites WritesOf(const iosrt_state& state) {
     out.stopped = state.card.writes_stopped != 0;
     out.all_well = out.failed == 0 && !out.stopped && state.shared.bad_requests == g_before_writes.bad_requests &&
                    out.refused == g_before_writes.to_be_refused &&
-                   failed_ios_piece_writes() - g_before_writes.failed_here == g_before_writes.to_be_refused;
+                   failed_ios_piece_writes() == g_before_writes.failed_here;
     return out;
 }
 

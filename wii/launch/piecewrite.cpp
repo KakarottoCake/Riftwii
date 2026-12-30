@@ -134,14 +134,14 @@ bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, const Piec
     }
     ++asked;
     ExpectRefusedPieceWrite();
-    if (d2x_sd_write(static_cast<u32>(first), count, room.data)) {
-        error = std::string("the piece took a write to ") + what;
+    if (!ios_piece_refuses_write(static_cast<u32>(first), count, room.data)) {
+        error = std::string("the piece did not refuse a write to ") + what;
         return false;
     }
     PieceWrites now;
     if (!AskPieceWrites(now, error)) return false;
     if (now.refused != asked || now.done != before.done || !now.all_well) {
-        error = std::string("a write to ") + what + " failed, but the piece did not refuse it";
+        error = std::string("a write to ") + what + " was refused, but the piece did not count it so";
         return false;
     }
     SayWithIosPiece(std::string("Piece write test: ") + what + " (" + std::to_string(count) + " sectors from " +
@@ -258,16 +258,29 @@ void JudgeWrites(u32 asked, std::string& error) {
     else if (error.empty() && now.sectors == 0) error = "the piece counted no writes";
 }
 
+// Dolphin takes a trap that depends on a comparison even when that is false, so this one must
+// not become a part of the `if` that asks for it.
+[[noreturn, gnu::noinline]] void CrashForTest() { __builtin_trap(); }
+
 // What a run in Dolphin can't have by chance, asked for by a file on the test card: that
 // RiftWii runs out of memory, crashes or is refused a write with libfat's changes half written.
 void TroubleForTest() {
     std::string what;
     if (!ReadWholeFile("sd:/riftwii/test/piece_trouble", what)) return;
+    // Changed in libfat's cache and not on the card, as the file is never closed: what
+    // becomes of it shows on the card afterwards.
+    if (FILE* const kept_back = std::fopen("sd:/riftwii/test/kept_back.bin", "r+b")) {
+        alignas(32) u8 changed[1024];
+        std::memset(changed, 0xB6, sizeof(changed));
+        std::setvbuf(kept_back, nullptr, _IONBF, 0);
+        if (std::fwrite(changed, 1, sizeof(changed), kept_back) == sizeof(changed))
+            SayWithIosPiece("Piece saves: the test's file is changed, and nothing has asked for it to be on the card");
+    }
     SayWithIosPiece("Piece saves: trouble on purpose, as the card asks for it: " + what);
     if (what == "memory") {
         if (const std::new_handler out_of_memory = std::get_new_handler()) out_of_memory();
     } else if (what == "crash") {
-        __builtin_trap();
+        CrashForTest();
     } else if (what == "refused") {
         alignas(32) u8 sector[512];
         if (d2x_sd_read(0, 1, sector)) d2x_sd_write(0, 1, sector);  // the same as is there

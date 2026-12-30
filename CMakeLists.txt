@@ -601,6 +601,10 @@ if(BUILD_TESTING)
     target_compile_options(d2xsd_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD)
     add_test(NAME d2xsd COMMAND d2xsd_tests)
+    # What ends all writes to the card for good, each in a run of its own.
+    foreach(last RANGE 24)
+        add_test(NAME d2xsd_last_write_${last} COMMAND d2xsd_tests ${last})
+    endforeach()
     # d2x's NAND emulation from the SD card (#128): the card let go before
     # d2x's FAT module mounts it, against a mocked IOS and libfat.
     add_executable(d2xnandemu_tests tests/d2xnandemu_tests.cpp wii/storage/d2xnandemu.cpp)

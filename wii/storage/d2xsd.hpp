@@ -84,10 +84,16 @@ void stop_ios_piece_writes();
 // (or found that they did not). Only that finding ends it, not an IOS reload.
 bool ios_piece_writes_in_doubt();
 void ios_piece_writes_went_well();
-// Writes that RiftWii asked the piece for and that failed or were refused, since RiftWii's
-// start. libfat drops an error of its last writes as it is unmounted, so they count here.
+// Writes that RiftWii asked the piece for and that failed, were refused or came too late,
+// since RiftWii's start: the first one also is the last one, as it does what keep_sd_unwritten
+// does before anybody hears of it. libfat drops an error of its last writes as it is
+// unmounted, so they count here.
 std::uint32_t failed_ios_piece_writes();
-// They did not all go well, or nobody knows: from here on RiftWii writes nothing at all to
+// The write test's own question, for a write that the piece must refuse: whether it did, with
+// that answer and no other. Then nothing changed and writes go on. Any other answer, "done"
+// above all, ends them as a failed write does. At most 64 sectors.
+bool ios_piece_refuses_write(std::uint32_t sector, std::uint32_t count, const void* buffer);
+// A write failed, or nobody knows: from here on RiftWii writes nothing at all to
 // the card, through any driver, until it is started anew. Reading goes on.
 void keep_sd_unwritten();
 bool sd_kept_unwritten();
