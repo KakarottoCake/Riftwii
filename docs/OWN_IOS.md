@@ -525,16 +525,24 @@ question comes under the fresh IOS58, and the cIOS after it.
 
 A request that names another card or another game than the one it starts, or none (from an older test build), is refused
 with the reason, and nothing is written. So is one whose file on the card can't be read or holds another game
-by now. B and HOME are there then, A is not. **A `restart.txt` that can't be read or understood** may be such a
+by now, or is no Wii disc. B and HOME are there then, A is not. **A `restart.txt` that can't be read or understood** may be such a
 request. The screen says that and no more, and has B and HOME too. An empty one, or none, is no
-request: libfat tells a missing file from one that it could not read (`ENOENT` only for the first). A card without a serial number gets no request, so the game's
+request. **For none, two readers must agree**: libfat, which says `ENOENT` for a missing file and `EIO` for a card
+that can't be read, and then RiftWii's own FAT32 reader. If that finds the file, or can't read the card, the
+question comes. So it does at each start with a card that libfat reads and that one does not, such as a FAT16 one,
+and B can't open the menu there: test builds need a FAT32 card. A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 
 If the write of the request went unanswered and it is *not* on the card, nothing is there to ask about, and the next
 start is an ordinary one that writes its log and settings. A card that is put in while
-RiftWii's menu is open is first looked at in the same way. With a request on it, or a `restart.txt`
-that can't be read, the menu leaves it alone and goes on without a card; the next start asks.
+Home is open is first looked at in the same way. With a request on it, or a `restart.txt`
+that can't be read, Home says so, leaves it alone until it is taken out and goes on without a card; the next
+start asks.
+
+**RiftWii looks in these two places only**: at its start and when Home sees a card come back. When it loads another IOS (the
+menu's or the session's cIOS, the USB check, a launch that failed) it mounts the card that it already had again,
+to write and without a look. A card swapped in that moment is not covered, nor was it safe before.
 
 In Dolphin nobody can answer. There a test card's `sd:/riftwii/test/piece_again` with just `yes`, `menu`
 or `leave` in it, and no line end, does, in test builds only, and the log says so in one line. `fail` is `yes`
