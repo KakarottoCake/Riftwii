@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "rtppc.h"
 #include "rtwnet.h"
 #include "netcrypt.h"
 #include "wnet_layout.h" /* the marks, RT_WNET_VERSION, RT_WNET_CONTEXT_BYTES */
@@ -1055,6 +1056,7 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
 /* The scheduler can change floating-point ownership while IOS runs. Restore
  * only external interrupts, never the old permission to use those registers. */
 #define RT_WNET_MSR_EE 0x8000u
+#define RT_WNET_MSR_FP 0x2000u
 #define RT_WNET_MSR_RI 0x0002u
 
 /* Whether code runs inside an interrupt handler rather than on a thread,
@@ -1086,8 +1088,15 @@ static inline int wnet_interrupt_context(uint32_t running, uint32_t current_cont
 static inline int wnet_clock_may_hand_over(uint32_t msr) {
     return (msr & RT_WNET_MSR_RI) != 0u;
 }
-static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t saved) {
-    return (current & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
+/* `current` with the interrupt bit of `saved`. If `current` was read with
+ * interrupts on, its floating-point registers can be another thread's since
+ * (rt_interrupts_off in rtppc.h): the bit for them goes. With interrupts off
+ * nothing can come between, and it stays: Wii Party reads the clock in
+ * OSInit, before the SDK can hand the registers out. */
+static inline uint32_t wnet_with_interrupt_bit(uint32_t current, uint32_t saved) {
+    /* EE moved to FP's place: without a branch. */
+    const uint32_t stale = (current & RT_WNET_MSR_EE) / (RT_WNET_MSR_EE / RT_WNET_MSR_FP);
+    return (current & ~stale & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
 }
 
 /* Galaxy 2 can start another complete controller sweep before the next

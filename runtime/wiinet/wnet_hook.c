@@ -83,18 +83,16 @@ static __attribute__((noinline)) int wnet_in_interrupt_context(void) {
     return wnet_interrupt_context(os[0xE4u / 4u], os[0xD4u / 4u], wnet_msr());
 }
 
+/* Gives up the floating-point registers with it: rt_interrupts_off (rtppc.h)
+ * says why. */
 static uint32_t wnet_irq_off(void) {
     const uint32_t msr = wnet_msr();
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~RT_WNET_MSR_EE) : "memory");
+    __asm__ volatile("mtmsr %0" : : "r"(wnet_with_interrupt_bit(msr, 0u)) : "memory");
     return msr;
 }
 
 static void wnet_irq_restore(uint32_t saved) {
-    const uint32_t current = wnet_msr();
-    const uint32_t restored = wnet_restore_interrupt_bit(current, saved);
-    if (restored != current) {
-        __asm__ volatile("mtmsr %0" : : "r"(restored) : "memory");
-    }
+    __asm__ volatile("mtmsr %0" : : "r"(wnet_with_interrupt_bit(wnet_msr(), saved)) : "memory");
 }
 
 static struct rt_wnet_state* wnet_st(const struct rt_wnet_context* c) {
