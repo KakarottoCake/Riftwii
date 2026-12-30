@@ -50,6 +50,7 @@ std::atomic<bool> g_piece_writes_over{false};
 std::atomic<bool> g_writes_in_doubt{false};
 std::atomic<bool> g_kept_unwritten{false};
 std::atomic<u32> g_failed_writes{0};
+s32 g_last_answer = 0;  // IOS's own, to the last read or write
 // From the first write that did not surely go well, nobody knows what else the card would
 // make of another one: all writes end there, for every driver and whoever asks.
 bool write_failed() {
@@ -76,8 +77,8 @@ ioctlv g_vec[3] ATTRIBUTE_ALIGN(32);
 auto& g_bounce = riftwii_d2xsd_bounce;
 static_assert(sizeof(g_bounce) == kBounceSectors * kSectorBytes, "mem1tail.h's buffer must hold the bounce");
 
-// IOS's own answer: 0 when all of it was done.
-s32 ask_ios(u32 command, u32 sector, u32 count, void* buffer) {
+bool transfer(u32 command, u32 sector, u32 count, void* buffer) {
+    if (g_fd < 0 || count == 0) return false;
     g_args[0] = sector;
     g_args[1] = count;
     g_vec[0].data = &g_args[0];
@@ -87,10 +88,11 @@ s32 ask_ios(u32 command, u32 sector, u32 count, void* buffer) {
     g_vec[2].data = buffer;
     g_vec[2].len = count * kSectorBytes;
     const bool write = command == kWrite;
-    return IOS_Ioctlv(g_fd, command, write ? 3 : 2, write ? 0 : 1, g_vec);
-}
-bool transfer(u32 command, u32 sector, u32 count, void* buffer) {
-    return g_fd >= 0 && count != 0 && ask_ios(command, sector, count, buffer) == 0;
+    const s32 answer = IOS_Ioctlv(g_fd, command, write ? 3 : 2, write ? 0 : 1, g_vec);
+#ifdef RIFTWII_TEST_BUILD
+    g_last_answer = answer;
+#endif
+    return answer == 0;
 }
 
 // Through the aligned bounce buffer unless the caller's already is.
@@ -377,7 +379,8 @@ bool ios_piece_refuses_write(std::uint32_t sector, std::uint32_t count, const vo
     if (shared() && piece_writes() && !held() && g_fd >= 0 && count != 0 && count <= kBounceSectors) {
         std::memcpy(g_bounce, buffer, count * kSectorBytes);
         DCFlushRange(g_bounce, count * kSectorBytes);
-        if (ask_ios(kWrite, sector, count, g_bounce) == IOSRT_READ_ONLY) return true;
+        g_last_answer = 0;
+        if (!transfer(kWrite, sector, count, g_bounce) && g_last_answer == IOSRT_READ_ONLY) return true;
     }
     return write_failed();
 }
