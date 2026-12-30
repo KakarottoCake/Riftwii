@@ -376,7 +376,8 @@ static int32_t wake_drive(void) {
     return is_silent(answer) ? answer : 0;
 }
 
-static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t room_at) {
+/* `may_wake`: only a drive that is known to be the wanted one is told to start. */
+static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t room_at, uint32_t may_wake) {
     uint32_t tries, why, woken = 0;
     int32_t answer;
     for (tries = 0;;) {
@@ -398,7 +399,7 @@ static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t room_at) {
             if (ask_sense() != 0) return IOSRT_DRIVE_ERROR;
             why = iosrt_state.drive.sense >> 16;
             if (why != NOT_READY && why != NEWS && why != STOPPED) return IOSRT_DRIVE_ERROR;
-            if (iosrt_state.drive.sense == IOSRT_WAITS_TO_START && !woken++ && wake_drive() != 0)
+            if (may_wake && iosrt_state.drive.sense == IOSRT_WAITS_TO_START && !woken++ && wake_drive() != 0)
                 return IOSRT_DRIVE_ERROR;
         }
         /* IOS's own error may hide a drive that had to wake up first. */
@@ -477,7 +478,7 @@ static int32_t is_wanted(const struct iosrt_drive *wanted, uint32_t id, uint32_t
         failed(IOSRT_DRIVE_OTHER, 1, last_sector);
         return 0;
     }
-    if (read_sectors(0, 1, 0) != 0) return IOSRT_DRIVE_ERROR;
+    if (read_sectors(0, 1, 0, 0) != 0) return IOSRT_DRIVE_ERROR;
     for (i = 0; i < IOSRT_SECTOR_BYTES / 4; ++i) iosrt_sum_word(&sum, iosrt_card_room[i]);
     if (sum.words != wanted->first_sector.words || sum.order != wanted->first_sector.order) {
         failed(IOSRT_DRIVE_OTHER, 2, sum.words);
@@ -607,5 +608,5 @@ int32_t iosrt_drive_read(uint32_t sector, uint32_t count, uint32_t room_at) {
     if (iosrt_drive_check(sector, count) != 0) return IOSRT_DRIVE_ERROR;
     if (room_at >= IOSRT_CARD_ROOM_SECTORS || count > IOSRT_CARD_ROOM_SECTORS - room_at)
         return failed(IOSRT_DRIVE_RANGE, 0, sector);
-    return read_sectors(sector, count, room_at);
+    return read_sectors(sector, count, room_at, 1);
 }

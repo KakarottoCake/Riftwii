@@ -1414,6 +1414,11 @@ void test_usb_wakes() {
     EXPECT_EQ(start_first(p), kUsbError);
     EXPECT_USB_ERROR(p, IOSRT_DRIVE_NOT_READY, IOSRT_DRIVE_REFUSED);
     EXPECT_EQ(p.usb.commands[0x1B], 0u);
+    // Nor for the sector that shows which drive it is: it may be another one.
+    p.usb.drives[0].only_reads_wait = true;
+    EXPECT_EQ(start_first(p), kUsbError);
+    EXPECT_USB_ERROR(p, IOSRT_DRIVE_READ, IOSRT_DRIVE_REFUSED);
+    EXPECT_TRUE(p.usb.commands[0x28] != 0 && p.usb.commands[0x1B] == 0 && p.state().drive.wakes == 0);
 }
 
 // A stalled status is cleared and asked for once more, without a reset.

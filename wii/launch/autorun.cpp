@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <optional>
 
 #include "boot.hpp"
 #include "di.hpp"
@@ -215,6 +216,7 @@ void RunAutorun() {
         return true;
     };
     std::string error;
+    std::optional<GcAdapterMode> asked_adapter;  // `gcadapter`
     int line_number = 0;
     for (std::string line : script_lines) {
         ++line_number;
@@ -415,10 +417,12 @@ void RunAutorun() {
             std::string mode;
             words.next(mode);
             ok = mode == "off" || mode == "auto" || mode == "on";
-            if (ok)
-                SetLaunchGcAdapter(mode == "off" ? GcAdapterMode::Off
-                                                 : mode == "on" ? GcAdapterMode::On : GcAdapterMode::Auto);
-            else error = "gcadapter off, auto or on";
+            if (ok) {
+                asked_adapter = mode == "off" ? GcAdapterMode::Off
+                                : mode == "on" ? GcAdapterMode::On
+                                               : GcAdapterMode::Auto;
+                SetLaunchGcAdapter(*asked_adapter);  // `boot` takes what is there
+            } else error = "gcadapter off, auto or on";
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
@@ -536,6 +540,7 @@ void RunAutorun() {
             }
             const std::vector<PackageChoices> selections = state.model.selections();
             PrepareLaunchExtras(state);  // the game's cheats and video settings
+            if (asked_adapter) SetLaunchGcAdapter(*asked_adapter);
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";

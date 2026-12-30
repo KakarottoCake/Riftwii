@@ -309,7 +309,8 @@ void SetLaunchCrashLogs(bool crash_logs);
 #ifdef RIFTWII_TEST_BUILD
 // What the next launch has that reads the SD card while the game runs, or empty.
 std::string LaunchCardUser();
-// Autorun's `gcadapter`: its launches skip the settings, and this leaves USB alone.
+// Autorun's `gcadapter`, for after PrepareLaunchExtras, which puts the setting's value
+// back. It leaves USB alone.
 void SetLaunchGcAdapter(GcAdapterMode mode);
 #endif
 // A network (RiiFS) pack's layout file and its gestures reach the card with

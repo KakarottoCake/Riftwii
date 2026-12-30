@@ -103,7 +103,7 @@ not 512 bytes. The log stays on the card all the time. Every request of the piec
 has a time limit. After it the request is called off, the drive is reset, and it is
 asked once more before the read fails. A drive that says it waits to be started
 (sense 02/04/02) gets one START STOP UNIT in that read, always with the same bytes:
-start, never stop or eject. It then has about 10 seconds to get ready. While the piece
+start, never stop or eject. None is sent before the drive is known to be the right one. It then has about 10 seconds to get ready. While the piece
 may still have the drive, libogc's USB driver does not start until IOS is loaded anew,
 and RiftWii does not restart itself in place: it leaves to the Homebrew Channel. The
 piece has no code that writes to a drive.
@@ -128,10 +128,11 @@ fits, and a wired Xbox 360 controller that is plugged in while USB controllers a
 it would need `/dev/usb/ven`, which the drive uses. While the piece has the drive,
 RiftWii's controller code does not open that device at all.
 
-The GameCube adapter and USB controllers are off in such a game, as in one that d2x
-reads from a USB drive, where they broke the game's reads. The log says so. With the
+The GameCube adapter and USB controllers are off in such a game, because they were never
+tried beside the piece. With d2x they broke the reads of games on a USB drive. The log
+says that they are off. With the
 GameCube adapter setting on On, RiftWii tries them anyway, on `/dev/usb/hid` only, and
-refuses the launch when that does not answer. Nobody has tried them beside the piece yet.
+refuses the launch when that does not answer.
 In an autorun file, `gcadapter off`, `auto` or `on` before `launch` is that setting.
 
 `readtest`, after `sd <game>`, `usb <game>` or `disc`, compares the ways to read a game. It opens
@@ -317,8 +318,9 @@ Known limits:
 - **A drive that goes to sleep.** Nothing keeps it awake. The next read waits: about ten
   seconds when the drive says that it is not ready, and about twenty when it just does
   not answer, with one reset in between. After that the game gets a disc error, and its
-  next read tries anew. A drive that waits for a command to start again stays asleep,
-  because the piece does not send that command.
+  next read tries anew. A drive that says it waits for a command to start (sense
+  02/04/02) gets that command once in the read. If it is still not ready about ten
+  seconds later, the game gets a disc error as well.
 - **A game that uses `/dev/usb/ven` itself**, for a microphone or a guitar. Then two
   programs use that device at once. RiftWii does not look for that.
 - **USB controllers and the drive together.** By its source, RiftWii reads the adapter

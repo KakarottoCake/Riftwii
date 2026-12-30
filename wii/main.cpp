@@ -438,11 +438,11 @@ void OfferRestart(const std::string& error) {
     riftwii::wii::ConsoleRevealDeferred();
     // The failure is the news now: no music under it or the choice below.
     riftwii::wii::LaunchMusicEnd("the launch failed");
+    if (!riftwii::wii::CanRestart()) return;
     // Players asking for help seldom know where the logs are: say it here,
     // where the failure is, in words a first-time user can follow.
     riftwii::wii::logf("\nTo get help, press A: RiftWii offers to send a problem report\n"
                        "(you don't need to take out your SD card).\n");
-    if (!riftwii::wii::CanRestart()) return;
     riftwii::wii::logf("\nA: back to RiftWii   HOME: leave to the Homebrew Channel\n");
     if (riftwii::wii::WaitForChoice(120) != riftwii::wii::ExitChoice::Restart) std::exit(0);
     riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed,
