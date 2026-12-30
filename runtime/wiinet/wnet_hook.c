@@ -229,10 +229,12 @@ static __attribute__((noinline)) void wnet_change_socket(struct rt_wnet_context*
     wnet_irq_restore(RT_WNET_MSR_EE);
     st->stats.changed_socket = st->cur_frame + 1u;
     control(c->net_fd, WNET_IOS_CLOSE, st->rx_params, 4u, 0, 0u); /* its first word is the socket */
-    control(c->net_fd, WNET_IOS_BIND, st->spare_bind, sizeof(st->spare_bind), 0, 0u);
+    st->stats.changed_result = control(c->net_fd, WNET_IOS_BIND, st->spare_bind, sizeof(st->spare_bind), 0, 0u);
     c->socket = (int32_t)st->spare_bind[0];
-    /* An answer that still came later could end the next receive early, with
-     * the wrong packet at worst: its seal doesn't open (wnet_open_packet). */
+    /* An answer that still came later would end the next receive early. That
+     * costs a packet at worst, which is sent again, and one made of two is
+     * refused: its seal doesn't open (wnet_open_packet). Buffers of its own
+     * for the spare would take more code than there is room for. */
     (void)wnet_wait_done(&st->rx);
     st->rx.done = 1u;
     wnet_irq_restore(msr);

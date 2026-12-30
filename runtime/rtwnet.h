@@ -297,8 +297,10 @@ struct wnet_stats {
     uint32_t gave_up_pc;
     uint32_t gave_up_lr;
     /* The update after which the spare socket took over, plus one; 0: never
-     * (wnet_change_socket). */
+     * (wnet_change_socket). Then what IOS answered when it was to take the
+     * port: below 0, it didn't, and the room ends as without it. */
     uint32_t changed_socket;
+    int32_t changed_result;
     struct wnet_history history;
 };
 
