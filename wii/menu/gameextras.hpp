@@ -72,8 +72,10 @@ const PlayHistory& History();
 void RecordPlay(const std::string& game_id, bool gamecube = false);
 // A launch that failed was no play: takes back what this run's RecordPlay
 // counted (the game's count and day as they were before) and saves the
-// history, while the SD card is still mounted. Nothing when no play was
-// counted (Settings > Play history off, or no RecordPlay in this run).
+// history, once the failed launch has the SD card mounted again. For disc, SD
+// and USB games, from the menu or another loader; a channel or a homebrew app
+// that fails to start still counts. Nothing when no play was counted
+// (Settings > Play history off, or no RecordPlay in this run).
 void TakeBackPlay();
 // The tile launched (the game ID, or a profile's key), kept in
 // sd:/riftwii/last_tile.txt even with the history off: a problem report

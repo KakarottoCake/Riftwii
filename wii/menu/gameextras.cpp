@@ -172,13 +172,12 @@ std::string g_counted_game;
 bool g_counted_had_record = false;
 PlayRecord g_counted_before;
 
-void WriteHistory() {
+// False when the card could not be written: not mounted after a failed
+// launch, full or locked.
+bool WriteHistory() {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_history.serialize();
-    if (FILE* f = std::fopen(kHistoryPath, "wb")) {
-        std::fwrite(text.data(), 1, text.size(), f);
-        std::fclose(f);
-    }
+    return WriteWholeFile(kHistoryPath, text.data(), text.size());
 }
 }  // namespace
 
@@ -200,7 +199,12 @@ void RecordPlay(const std::string& game_id, bool gamecube) {
 void TakeBackPlay() {
     if (g_counted_game.empty()) return;
     g_history.restore(g_counted_game, g_counted_had_record ? &g_counted_before : nullptr);
-    WriteHistory();
+    if (!WriteHistory()) {
+        // The count is still on the card, and still ours to take back.
+        logf("Play history: the launch failed, but %s could not be written, so this start of %s may still count as a play\n",
+             kHistoryPath, g_counted_game.c_str());
+        return;
+    }
     logf("Play history: the launch failed, so this start of %s is not counted as a play\n", g_counted_game.c_str());
     g_counted_game.clear();
 }

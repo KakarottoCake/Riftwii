@@ -443,10 +443,6 @@ void WaitForExitOrPowerOff() {
 void OfferRestart(const std::string& error) {
     // The log says what went wrong: on screen now, over the game's box.
     riftwii::wii::ConsoleRevealDeferred();
-    // The game did not start, so this was no play: the count the menu took
-    // when the launch began goes back (Home said "Played once" for a game
-    // that never ran, and once more for every try).
-    riftwii::wii::TakeBackPlay();
     // The failure is the news now: no music under it or the choice below.
     riftwii::wii::LaunchMusicEnd("the launch failed");
     // Players asking for help seldom know where the logs are: say it here,
@@ -479,6 +475,10 @@ void LaunchFailed(const std::string& error) {
     }
     riftwii::wii::LogOpen("sd:/riftwii/boot.log", true);  // boot_game closed it and remounted the card
     riftwii::wii::logf("FAILED: %s\n", error.c_str());
+    // The game did not start, so this was no play: the count the menu took
+    // when the launch began goes back (Home said "Played once" for a game
+    // that never ran, and once more for every try).
+    riftwii::wii::TakeBackPlay();
     OfferRestart(error);
 }
 
@@ -964,6 +964,7 @@ int main() {
         error = "RiftWii's memory was damaged while the menu was open (the details are in session.log); "
                 "start the game again once RiftWii has restarted";
         riftwii::wii::logf("FAILED: %s\n", error.c_str());
+        if (action != MENU_PLAY_CHANNEL) riftwii::wii::TakeBackPlay();  // a channel's start still counts
         OfferRestart(error);
     } else if (action == MENU_LAUNCH) {
         riftwii::wii::LogOpen("sd:/riftwii/boot.log");
