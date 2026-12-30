@@ -40,4 +40,19 @@ void pick_only_image(State& state, const Image& game, bool usb) {
     (usb ? state.usb_index : state.sd_index) = 0;
 }
 
+// All that autorun's `launch` sets for a game that is not on a disc. One on a network share
+// has no path that a request could name.
+template <typename State, typename Image>
+void set_up_image_launch(State& state, const Image& game, bool usb, const std::string& choices_dir) {
+    state.use_usb = usb;
+    state.use_sd = !usb;
+    if (!game.share) pick_only_image(state, game, usb);
+    state.game_id = game.id;
+    state.disc_title = game.title;
+    state.game_revision = game.revision;
+    state.game_disc_number = game.disc_number;
+    state.disc_status = std::string(usb ? "USB: " : "SD: ") + game.id + "  " + game.title;
+    state.choices_path = choices_dir + "/" + game.id + ".txt";
+}
+
 }  // namespace riftwii

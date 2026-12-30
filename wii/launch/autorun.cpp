@@ -500,15 +500,7 @@ void RunAutorun() {
             // saved choices, compile and boot.
             FrontendState state;
             if (source.kind != LaunchSource::Kind::Disc) {
-                state.use_usb = source.kind == LaunchSource::Kind::Usb;
-                state.use_sd = source.kind == LaunchSource::Kind::Sd;
-                if (!source.game.share) pick_only_image(state, source.game, state.use_usb);
-                state.game_id = source.game.id;
-                state.disc_title = source.game.title;
-                state.game_revision = source.game.revision;
-                state.game_disc_number = source.game.disc_number;
-                state.disc_status = std::string(source.kind == LaunchSource::Kind::Usb ? "USB: " : "SD: ") + source.game.id + "  " + source.game.title;
-                state.choices_path = std::string(kChoicesDir) + "/" + source.game.id + ".txt";
+                set_up_image_launch(state, source.game, source.kind == LaunchSource::Kind::Usb, kChoicesDir);
             } else IdentifyDisc(state);
             logf("  %s\n", state.disc_status.c_str());
             // As the headless launch: a scan that ran out of memory keeps only
