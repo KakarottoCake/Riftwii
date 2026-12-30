@@ -26,7 +26,8 @@ There are two vendor changes. The first is in `ntlm.c`: the login carries
 the time from the server's challenge (MsvAvTimestamp) instead of zero,
 because macOS refuses a login whose time is more than two hours off.
 
-The second adds `#ifndef USMB2_SIZE` around its default in `usmb2.h`. RiftWii sets 4096 instead of 512 before including that header:
+The second adds `#ifndef USMB2_SIZE` around its default in `usmb2.h`.
+RiftWii sets 4096 instead of 512 before including that header:
 normal Windows authentication challenges and 255-byte UTF-16 filenames
 can exceed the original buffer. Every other file is unchanged. This is
 recorded in `NOTICE.md`; bounds checks remain on both input and output.
