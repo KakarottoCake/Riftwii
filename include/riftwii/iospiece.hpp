@@ -195,8 +195,12 @@ struct PieceWritePlaces {
     std::uint32_t first = 0, count = 0;
     std::uint32_t behind = 0;  // sectors of the volume behind those
     std::vector<Fragment> keep_out;
-    bool any() const { return !keep_out.empty(); }
+    // The piece may write in this launch. Stays when the list is given back.
+    bool allowed = false;
+    void give_back_list() { std::vector<Fragment>().swap(keep_out); }
 };
+// Why a game's own Reset can't leave its request on the card while the piece has it, or nullptr.
+const char* piece_reset_problem(const PieceWritePlaces& places);
 bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
                         const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error);
 

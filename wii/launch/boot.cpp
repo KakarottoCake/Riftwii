@@ -2633,10 +2633,10 @@ void prepare_restart_request(const BootOptions& options) {
     }
 #ifdef RIFTWII_TEST_BUILD
     const bool piece = sd_held_by_ios_piece();
-    if (piece && !options.piece_writes.any()) {
-        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses +
-                        ": RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
-                        "can't be written. Not tested: the game may not come back, above all from an RVZ");
+    const char* const piece_problem = piece ? piece_reset_problem(options.piece_writes) : nullptr;
+    if (piece_problem != nullptr) {
+        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses + ": " + piece_problem +
+                        ". Not tested: the game may not come back, above all from an RVZ");
         return;
     }
     // The next start has the console's own IOS again, so the request asks for the piece too.
@@ -6360,7 +6360,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
 #ifdef RIFTWII_TEST_BUILD
-    const bool piece_saves = sd_held_by_ios_piece() && effective.piece_writes.any();
+    const bool piece_saves = sd_held_by_ios_piece() && effective.piece_writes.allowed;
     if (sd_held_by_ios_piece() && !piece_saves && !effective.savegame_dir.empty()) {
         error = "RiftWii's piece only reads the card, so saves can't be kept there";
         return false;

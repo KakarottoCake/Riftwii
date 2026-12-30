@@ -301,7 +301,7 @@ bool FindPieceWritePlaces(const ImageGame& game, const std::vector<rt_entry>& en
 bool BeginPieceSaves(PieceWritePlaces& places, std::string& error) {
     NetWaitForBackground();  // nothing else may use the card meanwhile
     const bool ok = LetSdWritesThroughPiece(places.first, places.count, places.keep_out, error);
-    std::vector<Fragment>().swap(places.keep_out);  // the game needs the memory
+    places.give_back_list();  // the game needs the memory
     return ok;
 }
 

@@ -949,7 +949,17 @@ void test_write_places() {
     volume.total_sectors = 2032 + 64000 + 17;
     PieceWritePlaces places;
     const std::vector<Fragment> game = {{20000, 64}, {30000, 640}}, packs = {{50000, 3}};
+    EXPECT_TRUE(!places.allowed && piece_reset_problem(places) != nullptr);
     EXPECT_TRUE(piece_write_places(volume, game, packs, places, error));
+    {
+        // The launch gives the list back before it gets the game's Reset ready.
+        PieceWritePlaces later = places;
+        EXPECT_TRUE(later.allowed && piece_reset_problem(later) == nullptr);
+        later.give_back_list();
+        EXPECT_TRUE(later.keep_out.empty() && later.allowed && piece_reset_problem(later) == nullptr);
+        EXPECT_FALSE(piece_write_places(volume, {}, packs, later, error));
+        EXPECT_TRUE(!later.allowed && piece_reset_problem(later) != nullptr);
+    }
     EXPECT_TRUE(places.first == 8193 && places.count == 2031 + 64000 && places.behind == 17);
     EXPECT_TRUE(same_places(places.keep_out, {{20000, 64}, {30000, 640}, {50000, 3}, {8194, 30}}));
     // The data ends where the volume does: the last cluster is all there, and nothing behind it.
@@ -980,7 +990,7 @@ void test_write_places() {
     const auto refused = [&](const Fat32Geometry& with, const std::vector<Fragment>& its) {
         PieceWritePlaces out;
         std::string why;
-        EXPECT_TRUE(!piece_write_places(with, its, packs, out, why) && !out.any() && out.count == 0 && !why.empty());
+        EXPECT_TRUE(!piece_write_places(with, its, packs, out, why) && !out.allowed && out.count == 0 && !why.empty());
     };
     refused(volume, {});
     refused(volume, {{20000, 0}});

@@ -649,7 +649,13 @@ bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>
     // if the volume says that it is there.
     if (blocks > 1) out.keep_out.push_back({start + 1, blocks - 1});
     out.keep_out.push_back({start + 2 * blocks, (volume.reserved_sectors - 2) * blocks});
+    out.allowed = true;
     return true;
+}
+
+const char* piece_reset_problem(const PieceWritePlaces& places) {
+    return places.allowed ? nullptr : "RiftWii's piece in IOS has the card and only reads it, so the request for the "
+                                      "restart can't be written";
 }
 
 std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map) {
