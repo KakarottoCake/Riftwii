@@ -128,6 +128,9 @@
 #include "wiidrc.h"
 #include "menu.h"
 #include "launchrun.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "pieceagain.hpp"
+#endif
 #include "menumusic.hpp"
 #include "menutheme.hpp"
 #include "themesounds.hpp"
@@ -6785,7 +6788,12 @@ static bool SdWatchRemountForMenu()
 	// (wii/launch/menuios.cpp): some cards answer only after it.
 	__io_wiisd.shutdown();
 	if (!__io_wiisd.startup() || !__io_wiisd.isInserted()) return false;
+#ifdef RIFTWII_TEST_BUILD
+	if (!riftwii::wii::MountUnlessPieceAsks([](const DISC_INTERFACE* card) { return fatMountSimple("sd", card); }))
+		return false;
+#else
 	if (!fatMountSimple("sd", riftwii::wii::sd_interface())) return false;
+#endif
 	mkdir("sd:/riftwii", 0777);
 	riftwii::wii::LogReopen();
 	return true;

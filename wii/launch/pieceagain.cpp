@@ -69,39 +69,71 @@ bool NoDataCache() {
     return none;
 }
 
-// The question's picture, in MEM2: with Menu, RiftWii's menu runs after it, and MEM1 is what
-// that is short of. From the arena's low end, as ReloadCheckInit's block, and it stays.
+// The question's picture, in MEM2, and only as long as the question is there: no part of a
+// launch knows of it, so a pack's memory patch could go into it while the log is still written
+// on it, and the menu would have that much less. From the arena's high end, as the heap grows
+// from the low one.
+u32 g_picture = 0, g_picture_end = 0;
 void TakePictureInMem2() {
-    static bool taken = false;
-    if (taken) return;
-    taken = true;
     VIDEO_Init();
     const u32 bytes = (VIDEO_GetFrameBufferSize(VIDEO_GetPreferredMode(nullptr)) + 31) & ~31u;
-    void* picture = nullptr;
     u32 level;
     _CPU_ISR_Disable(level);
-    const u32 lo = (reinterpret_cast<u32>(SYS_GetArena2Lo()) + 31) & ~31u;
+    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
     const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
-    if (lo <= hi && bytes <= hi - lo) {
-        SYS_SetArena2Lo(reinterpret_cast<void*>(lo + bytes));
-        picture = reinterpret_cast<void*>(lo);
+    if (g_picture == 0 && lo <= hi && bytes + 32 <= hi - lo) {
+        g_picture = (hi - bytes) & ~31u;
+        g_picture_end = hi;
+        SYS_SetArena2Hi(reinterpret_cast<void*>(g_picture));
     }
     _CPU_ISR_Restore(level);
-    if (picture == nullptr) return;  // ConsoleStart takes one in MEM1
-    DCInvalidateRange(picture, bytes);
-    ConsoleUsePicture(picture);
+    if (g_picture == 0) return;  // ConsoleStart takes one in MEM1, which stays
+    DCInvalidateRange(reinterpret_cast<void*>(g_picture), bytes);
+    ConsoleUsePicture(reinterpret_cast<void*>(g_picture));
+}
+// Once nothing shows it or writes to it any more.
+void GivePictureBack() {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    if (g_picture != 0 && reinterpret_cast<u32>(SYS_GetArena2Hi()) == g_picture) {
+        SYS_SetArena2Hi(reinterpret_cast<void*>(g_picture_end));
+        g_picture = 0;
+    }
+    _CPU_ISR_Restore(level);
 }
 
 bool ReadBlocks(std::uint64_t first, std::uint32_t count, std::uint8_t* to) {
     return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, to);
 }
 
-std::uint32_t CardSerial() {
-    Fat32Volume volume;
-    std::string error;
+std::uint32_t CardSerial(const Fat32Volume& volume) {
     alignas(32) u8 first[kFatBlockBytes];
-    if (!Fat32Volume::mount(ReadBlocks, volume, error) || !ReadBlocks(volume.geometry().volume_lba, 1, first)) return 0;
-    return fat32_serial(first);
+    return ReadBlocks(volume.geometry().volume_lba, 1, first) ? fat32_serial(first) : 0;
+}
+
+class CardFile final : public ByteSource {
+public:
+    CardFile(const Fat32Volume& volume, const Fat32File& file) : volume_(volume), file_(file) {}
+    std::uint64_t size() const override { return file_.entry.size; }
+    bool read(std::uint64_t offset, std::uint8_t* out, std::size_t length) const override {
+        return volume_.read(file_, offset, out, length);
+    }
+
+private:
+    const Fat32Volume& volume_;
+    const Fat32File& file_;
+};
+
+// Empty when the file that the request names still is its game.
+std::string ImageProblem(const Fat32Volume& volume, const std::vector<std::string>& args, const std::string& game) {
+    std::string path;
+    for (const std::string& arg : args)
+        if (arg.compare(0, 5, "path=") == 0) path = arg.substr(5);
+    Fat32File file;
+    std::string error;
+    if (path.compare(0, 4, "sd:/") != 0 || !volume.lookup(path.substr(3), file, error) || file.entry.is_directory)
+        return "the game's file " + path + " can't be found or read";
+    return piece_image_problem(CardFile(volume, file), path.substr(path.find_last_of('/') + 1), game);
 }
 
 // One controller. A button that was held before this looked, or that turned a Wii Remote on,
@@ -157,12 +189,20 @@ public:
         bool missing = false;
         if (!ReadStart(kRequestFile, text, missing)) {
             if (missing) return PieceRequestFound::None;
-            why = "restart.txt is on the card but could not be read";
-            return PieceRequestFound::Refused;
+            why = "restart.txt is on the card but can't be read";
+            return PieceRequestFound::Unclear;
         }
         const PieceRequestFound found = find_piece_request(text, args_, why);
         if (found != PieceRequestFound::Whole) return found;
-        return take_piece_request(args_, CardSerial(), request, why) ? PieceRequestFound::Whole : PieceRequestFound::Refused;
+        Fat32Volume volume;
+        std::string error;
+        if (!Fat32Volume::mount(ReadBlocks, volume, error)) {
+            why = "the card's file system can't be read (" + error + ")";
+            return PieceRequestFound::Refused;
+        }
+        if (!take_piece_request(args_, CardSerial(volume), request, why)) return PieceRequestFound::Refused;
+        why = ImageProblem(volume, args_, request.game);
+        return why.empty() ? PieceRequestFound::Whole : PieceRequestFound::Refused;
     }
 
     PieceAnswer ask(PieceRequestFound found, const std::string& why) override {
@@ -171,25 +211,8 @@ public:
         ConsoleStart(false);
         LogEchoToScreen(false);  // only the question is on it
         std::printf("\n");
-        if (may_start) {
-            const std::string title = GameTitleOnCard(request.game);
-            Say("Piece request: ASKING: start " + (title.empty() ? request.game : title + " (" + request.game + ")") +
-                " again, with writes to the SD card allowed?\n\n"
-                "It played through RiftWii's own program in IOS, which may write to this card. This is a test: the "
-                "card may be lost.\n");
-        } else {
-            Say("Piece request: NOT TAKEN: " + why + ". Nothing was written to the card.\n\n"
-                "On this card is a request to start a game again with RiftWii's own program in IOS and writes to the "
-                "card allowed.\n");
-        }
-        Say(std::string("If the game did not reset itself just now (the power went, or it froze), THE CARD MAY BE "
-                        "DAMAGED: press HOME, and check it for errors on a computer first.\n\n") +
-            (may_start ? "A     Start the game again, with writes to the card allowed.\n" : "") +
-            "B     Forget the request and open RiftWii, which writes to the card in its menu as always (settings, "
-            "logs).\n"
-            "HOME  Leave RiftWii. Nothing is written, and the next start asks again.\n\n"
-            "These answer: a Wii Remote, or a GameCube controller in the Wii's own ports (Start is its HOME). No other "
-            "controller does.\n");
+        const std::string title = may_start ? GameTitleOnCard(request.game) : "";
+        Say(piece_question_text(found, title.empty() ? request.game : title + " (" + request.game + ")", why));
         std::string file;
         bool missing = false;
         PieceAnswer answer = PieceAnswer::None;
@@ -219,6 +242,7 @@ public:
     }
 
     bool write_failed() override { return sd_write_failed(); }
+    void first_failure_ends_writes(bool on) override { first_failed_sd_write_ends_all(on); }
     void write_nothing_more() override { keep_sd_unwritten(); }
 
     PieceRequest request;
@@ -243,7 +267,12 @@ PieceAgain MountAndAskPieceAgain(bool (*mount)(const DISC_INTERFACE* card), std:
         Say("Piece request: it is off the card, which was read back");
     if (again == PieceAgain::Start) {
         g_game = card.request.game;
-        LogEchoToScreen(true);  // as after ConsoleStart
+        if (g_picture != 0) ConsoleStart(true);  // the launch's own picture, as at any other start of one
+        else LogEchoToScreen(true);              // the question had that one
+        GivePictureBack();
+    } else if (again == PieceAgain::Menu) {
+        ConsoleLeavePicture();
+        GivePictureBack();
     }
     if (again == PieceAgain::Failed) {
         std::printf("\x1b[2J\x1b[3;0H");
@@ -253,6 +282,12 @@ PieceAgain MountAndAskPieceAgain(bool (*mount)(const DISC_INTERFACE* card), std:
         if (!g_answered_by_test_card) AskPlayer(false);
     }
     return again;
+}
+
+bool MountUnlessPieceAsks(bool (*mount)(const DISC_INTERFACE* card)) {
+    std::vector<std::string> args;
+    Card card(mount, args);
+    return piece_mount_without_asking(card);
 }
 
 void SayPieceQuestionLeaves(const char* where) { Say(std::string("Piece request: leaving RiftWii for ") + where); }

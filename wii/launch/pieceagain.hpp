@@ -24,6 +24,9 @@ namespace riftwii::wii {
 // that interface. `args` is the launch without the piece's line, for Start. After Leave and
 // Failed the caller has to leave RiftWii.
 PieceAgain MountAndAskPieceAgain(bool (*mount)(const DISC_INTERFACE* card), std::vector<std::string>& args);
+// For a card that comes while the menu is open: false, and the card left alone, when it has a
+// request on it or a restart.txt that nobody can read. RiftWii's next start asks.
+bool MountUnlessPieceAsks(bool (*mount)(const DISC_INTERFACE* card));
 // Says so below the question and on the debug port.
 void SayPieceQuestionLeaves(const char* where);
 

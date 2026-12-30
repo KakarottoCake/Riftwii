@@ -195,11 +195,21 @@ bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, Piec
 std::uint32_t fat32_serial(const std::uint8_t* boot_sector);
 
 // The question about such a request at RiftWii's start.
-enum class PieceRequestFound { None, Whole, Refused };
+enum class PieceRequestFound {
+    None,
+    Whole,
+    Refused,  // one that can't be taken up
+    Unclear,  // restart.txt can't be read or understood, so nobody knows
+};
 // Looks for one in the start of restart.txt, and puts the launch's lines in `args`. Whole here
 // only means that take_piece_request can look at it. Most of the time the file holds a
-// request that waits for the game's Reset, which is none.
+// request that waits for the game's Reset, which is none, as is an empty file.
 PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why);
+// Whether the image that a request names, a file `name` on the card (of a split WBFS the first), still
+// is that game, by the disc's own header in it. Empty, or why not.
+std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game);
+// The question, for `game` as the player knows it; `why` for one without Start.
+std::string piece_question_text(PieceRequestFound found, const std::string& game, const std::string& why);
 enum class PieceAnswer {
     None,   // not yet; counts as Leave when nobody is asked any more
     Start,  // the game again, with writes allowed
@@ -219,7 +229,7 @@ public:
     virtual bool mount_to_read() = 0;
     virtual bool mount_to_write() = 0;
     virtual void unmount() = 0;
-    // `why` for Refused.
+    // `why` for Refused and Unclear.
     virtual PieceRequestFound look(std::string& why) = 0;
     virtual PieceAnswer ask(PieceRequestFound found, const std::string& why) = 0;
     // Whether libfat says that the request's file is gone.
@@ -228,6 +238,9 @@ public:
     virtual bool request_is_gone() = 0;
     // Whether any write to the card failed since RiftWii's start, one of an unmount too.
     virtual bool write_failed() = 0;
+    // While on, a write that fails is itself the last one: libfat goes on to its next, and
+    // tries the failed one again, before anybody here hears of it.
+    virtual void first_failure_ends_writes(bool on) = 0;
     // From here on nothing at all is written, not even what libfat still holds.
     virtual void write_nothing_more() = 0;
 };
@@ -241,6 +254,9 @@ enum class PieceAgain {
 };
 // The card is only mounted to write once there is no request or the player has answered.
 PieceAgain piece_again(PieceAgainCard& card, std::string& why);
+// The same for a card that comes while nobody can be asked (RiftWii's menu is open): mounted to
+// write only without a request on it, else left alone. Whether it is mounted.
+bool piece_mount_without_asking(PieceAgainCard& card);
 // A text for the console, which itself breaks lines in the middle of a word: broken at spaces
 // so that no line is longer than `columns`, all with `margin` spaces before them. Behind a key
 // ("A     Start"), which has two spaces or more after it, a line goes on below its text.

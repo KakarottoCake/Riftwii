@@ -774,8 +774,15 @@ int main() {
     if (started_under_game_ios)
         riftwii::wii::logf("Started under IOS%d with no path (CTGP-R's channel button?): reloading the menu's IOS\n",
                            IOS_GetVersion());
+#ifdef RIFTWII_TEST_BUILD
+    // Starting the session's cIOS mounts the card. One that is not mounted yet is asked about
+    // first, below, under a fresh IOS58, and that cIOS comes after it.
+    riftwii::wii::StartMenuIos(sd_mounted, restart.kind != riftwii::wii::RestartKind::None || started_under_game_ios,
+                               sd_mounted ? session_slot : 0, session_why);
+#else
     riftwii::wii::StartMenuIos(sd_mounted, restart.kind != riftwii::wii::RestartKind::None || started_under_game_ios,
                                session_slot, session_why);
+#endif
     // A restart mounts the card before the fresh IOS above, under whatever
     // the last run left (a tester got "RiftWii needs an SD card" right
     // after a game failed to start, with the card in). The fresh IOS has
@@ -795,7 +802,11 @@ int main() {
             if (!restart.message.empty()) riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
             riftwii::wii::logf("SD card: read only after the restart's fresh IOS%d\n", IOS_GetVersion());
             // The menu's saved cIOS (menu_ios.txt) could not be read before.
+#ifdef RIFTWII_TEST_BUILD
+            riftwii::wii::StartMenuIos(true, false, session_slot, session_why);
+#else
             riftwii::wii::StartMenuIos(true);
+#endif
         }
     }
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();

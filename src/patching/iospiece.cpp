@@ -9,7 +9,9 @@
 #include <cstring>
 
 #include "riftwii/byteorder.hpp"
+#include "riftwii/disc.hpp"
 #include "riftwii/launchargs.hpp"
+#include "riftwii/rvz.hpp"
 
 namespace riftwii {
 namespace {
@@ -746,9 +748,70 @@ bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>&
 
 PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why) {
     if (launch_lines_from_text(text, args)) return has_piece_request(args) ? PieceRequestFound::Whole : PieceRequestFound::None;
-    if (text.compare(0, 8, "--idle--") == 0 || text.find("piece=") == std::string::npos) return PieceRequestFound::None;
-    why = "restart.txt is damaged";
-    return PieceRequestFound::Refused;
+    if (text.empty() || text.compare(0, 8, "--idle--") == 0) return PieceRequestFound::None;
+    why = "restart.txt is on the card but can't be understood";
+    return PieceRequestFound::Unclear;
+}
+
+std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game) {
+    std::string why;
+    DiscHeader disc;
+    std::uint8_t bytes[1024] = {};  // a WBFS file's header, and the start of its disc's from 512 on
+    const std::uint8_t* header = bytes;
+    std::size_t need = kDiscHeaderBytes;
+    RvzHead rvz;
+    UsbImageFormat format = UsbImageFormat::Iso;
+    bool good = catalog_image_format(name, UsbImageFormat::Rvz, format);
+    if (!good) {
+        why = "it is no ISO, WBFS or RVZ";
+    } else if (format == UsbImageFormat::Rvz) {
+        good = read_rvz_head(image, rvz, why);
+        header = rvz.disc_header.data();
+        need = rvz.disc_header.size();
+    } else {
+        const bool wbfs = format == UsbImageFormat::Wbfs;
+        if (wbfs) header += kUsbSectorBytes;
+        const std::size_t take = wbfs ? kUsbSectorBytes + need : need;
+        good = image.size() >= take && image.read(0, bytes, take);
+        if (!good) {
+            why = "it can't be read";
+        } else if (wbfs && (std::memcmp(bytes, "WBFS", 4) != 0 || bytes[8] != 9 || bytes[12] == 0)) {
+            good = false;
+            why = "it is no WBFS file with a game";
+        }
+    }
+    good = good && parse_disc_header(header, need, disc, why);
+    if (!good) return "the game's file " + name + " can't be used: " + why;
+    if (disc.game_id == game && disc.wii_magic) return std::string();
+    return "the file " + name + " holds another game now, " + disc.game_id;
+}
+
+std::string piece_question_text(PieceRequestFound found, const std::string& game, const std::string& why) {
+    const bool may_start = found == PieceRequestFound::Whole;
+    const bool unclear = found == PieceRequestFound::Unclear;
+    std::string text;
+    if (may_start) {
+        text = "Piece request: ASKING: start " + game +
+               " again, with writes to the SD card allowed?\n\n"
+               "It played through RiftWii's own program in IOS, which may write to this card. This is a test: the "
+               "card may be lost.\n";
+    } else {
+        text = "Piece request: NOT TAKEN: " + why + ". Nothing was written to the card.\n\n";
+        text += unclear ? "It may be a request to start a game again with RiftWii's own program in IOS and writes to "
+                          "the card allowed.\n"
+                        : "On this card is a request to start a game again with RiftWii's own program in IOS and "
+                          "writes to the card allowed.\n";
+    }
+    text += unclear ? "THE CARD MAY BE DAMAGED: press HOME, and check it for errors on a computer first.\n\n"
+                    : "If the game did not reset itself just now (the power went, or it froze), THE CARD MAY BE "
+                      "DAMAGED: press HOME, and check it for errors on a computer first.\n\n";
+    if (may_start) text += "A     Start the game again, with writes to the card allowed.\n";
+    text += unclear ? "B     Delete restart.txt" : "B     Forget the request";
+    text += " and open RiftWii, which writes to the card in its menu as always (settings, logs).\n"
+            "HOME  Leave RiftWii. Nothing is written, and the next start asks again.\n\n"
+            "These answer: a Wii Remote, or a GameCube controller in the Wii's own ports (Start is its HOME). No other "
+            "controller does.\n";
+    return text;
 }
 
 PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start) {
@@ -777,7 +840,9 @@ PieceAgain piece_again(PieceAgainCard& card, std::string& why) {
         why = reason;
         return PieceAgain::Failed;
     };
+    card.first_failure_ends_writes(true);
     if (!card.mount_to_write()) return failed("the card could not be mounted again");
+    if (card.write_failed()) return failed("a write to the card failed");
     if (!card.remove_request()) return failed("restart.txt could not be deleted from the card");
     if (card.write_failed()) return failed("a write to the card failed");
     card.unmount();
@@ -785,7 +850,16 @@ PieceAgain piece_again(PieceAgainCard& card, std::string& why) {
     if (!card.request_is_gone()) return failed("the card, read back, does not say that restart.txt is gone");
     if (!card.mount_to_write()) return failed("the card could not be mounted again");
     if (card.write_failed()) return failed("a write to the card failed");
+    card.first_failure_ends_writes(false);
     return start ? PieceAgain::Start : PieceAgain::Menu;
+}
+
+bool piece_mount_without_asking(PieceAgainCard& card) {
+    if (!card.mount_to_read()) return false;
+    std::string why;
+    if (card.look(why) == PieceRequestFound::None) return card.mount_to_write();
+    card.unmount();
+    return false;
 }
 
 std::string console_text(const std::string& text, std::size_t columns, std::size_t margin) {

@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #ifdef RIFTWII_TEST_BUILD
+#include <sys/iosupport.h>
 #include <utility>
 #endif
 
@@ -93,11 +94,29 @@ void* g_console_xfb = nullptr;
 int g_console_width = 0, g_console_height = 0;
 #ifdef RIFTWII_TEST_BUILD
 void* g_given_picture = nullptr;
+const devoptab_t* g_out_before = nullptr;
+const devoptab_t* g_err_before = nullptr;
 #endif
 }  // namespace
 
 #ifdef RIFTWII_TEST_BUILD
-void ConsoleUsePicture(void* picture) { g_given_picture = picture; }
+void ConsoleUsePicture(void* picture) {
+    g_given_picture = picture;
+    g_out_before = devoptab_list[STD_OUT];
+    g_err_before = devoptab_list[STD_ERR];
+}
+
+void ConsoleLeavePicture() {
+    LogEchoToScreen(false);
+    std::fflush(stdout);
+    devoptab_list[STD_OUT] = g_out_before;
+    devoptab_list[STD_ERR] = g_err_before;
+    g_console_xfb = nullptr;
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    VIDEO_WaitVSync();  // an interlaced picture's other half
+}
 #endif
 
 bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height) {
