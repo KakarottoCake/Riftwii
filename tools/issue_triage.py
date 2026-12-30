@@ -498,6 +498,13 @@ def label_pull_request(number, github):
     return f"#{number}: added {labels or 'no labels'}"
 
 
+def label_new_pull_request(number, github):
+    """Labels a pull request, unless that was done or undone before."""
+    if github.labels_were_settled(number):
+        return f"#{number}: labelled before"
+    return label_pull_request(number, github)
+
+
 def handle_event(event_name, event, github):
     """One GitHub event. Returns a line that says what was done."""
     if event_name == "workflow_run":
@@ -506,15 +513,16 @@ def handle_event(event_name, event, github):
         # only the first labels count, so that one a person took off doesn't
         # come back.
         run = event["workflow_run"]
-        numbers = []
+        done = []
         if run["event"] == "pull_request" and run.get("head_repository"):
-            numbers = github.open_pull_requests(run["head_repository"]["owner"]["login"], run["head_branch"])
+            done = github.open_pull_requests(run["head_repository"]["owner"]["login"], run["head_branch"])
+        lines = [label_new_pull_request(number, github) for number in done]
         # A pull request into another branch than main, or one with a merge
-        # conflict, gets no CI run of its own. Any CI run picks those up.
-        numbers += [number for number in github.unlabelled_pull_requests() if number not in numbers]
-        return "\n".join(f"#{number}: labelled before" if github.labels_were_settled(number)
-                         else label_pull_request(number, github)
-                         for number in numbers) or "no pull request to label"
+        # conflict, gets no CI run of its own. Any CI run picks those up. The
+        # run's own come first, so that a failure here can't cost them a label.
+        lines += [label_new_pull_request(number, github)
+                  for number in github.unlabelled_pull_requests() if number not in done]
+        return "\n".join(lines) or "no pull request to label"
 
     issue = event["issue"]
     number = issue["number"]

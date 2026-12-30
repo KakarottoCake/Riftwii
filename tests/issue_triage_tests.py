@@ -394,8 +394,11 @@ class PullRequestTests(unittest.TestCase):
         github = issue_triage.GitHub("owner/repository", "token")
         pages = {"1": [{"number": number, "labels": [{"name": "bug"}]} for number in range(100)],
                  "2": [{"number": 100, "labels": []}, {"number": 101, "labels": [{"name": "menu"}]}]}
-        github.request = lambda method, path: pages[path.rsplit("page=", 1)[1]]
+        asked = []
+        github.request = lambda method, path: asked.append(path) or pages[path.rsplit("page=", 1)[1]]
         self.assertEqual(github.unlabelled_pull_requests(), [100])
+        # Closed ones stay as they are.
+        self.assertTrue(all("state=open&" in path for path in asked), asked)
 
     def test_settled_labels(self):
         def settled(*events):
