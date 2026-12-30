@@ -559,19 +559,19 @@ void RunAutorun() {
                 ok = false;
             } else if (!needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))) {
                 logf("  nothing enabled and NAND saves selected: booting as is\n");
-                ok = mem::GuardLaunchMemory(error, [&] { return RunBoot(allow_fallback, error, source); });
+                ok = LaunchWithPieceSaves(saves, error, [&] {
+                    return mem::GuardLaunchMemory(error, [&] { return RunBoot(allow_fallback, error, source); });
+                });
                 if (reload_terminal_failure()) halt_after_terminal_reload();
                 LogOpen(kAutorunLogPath, true);
             } else {
                 logf(selections.empty() ? "  no packages enabled: applying selected Save Mode\n"
                                         : "launch: handing over to the game\n");
-                AllowPieceSaves(saves);
-                ok = mem::GuardLaunchMemory(error, [&] {
-                    return RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id);
+                ok = LaunchWithPieceSaves(saves, error, [&] {
+                    return mem::GuardLaunchMemory(error, [&] {
+                        return RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id);
+                    });
                 });
-                AllowPieceSaves(false);
-                const std::string trouble = PieceSavesTrouble();
-                if (!trouble.empty()) error += (error.empty() ? "" : "; ") + trouble;
                 if (reload_terminal_failure()) halt_after_terminal_reload();
                 LogOpen(kAutorunLogPath, true);
             }

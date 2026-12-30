@@ -2632,12 +2632,15 @@ void prepare_restart_request(const BootOptions& options) {
         return;
     }
 #ifdef RIFTWII_TEST_BUILD
-    if (sd_held_by_ios_piece()) {
+    const bool piece = sd_held_by_ios_piece();
+    if (piece && !options.piece_writes.any()) {
         SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses +
                         ": RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
                         "can't be written. Not tested: the game may not come back, above all from an RVZ");
         return;
     }
+    // The next start has the console's own IOS again, so the request asks for the piece too.
+    if (piece) add_piece_request(g_extras.restart_args);
 #endif
     if (ChannelTitle() == 0 && !restart_test_keep()) {
         log_reset_lost(loses, "the RiftWii channel is not installed, and it is what starts RiftWii again");
@@ -2685,6 +2688,11 @@ void prepare_restart_request(const BootOptions& options) {
     }
     request.lba = static_cast<std::uint32_t>(placed.fragments.front().sector);
     g_restart_request = std::move(request);
+#ifdef RIFTWII_TEST_BUILD
+    if (piece)
+        SayWithIosPiece("Reset: the request is ready in sector " + std::to_string(g_restart_request.lba) +
+                        " of the card; it has RiftWii start its piece in IOS again");
+#endif
     // The rest is decided once the game's code is loaded, which, with an
     // IOS reload, is after this log has ended (the reload takes the card).
     if (!options.preserve_current_ios) {
@@ -5293,6 +5301,9 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             }
             tmds.insert(tmds.end(), tmd.begin() + at, tmd.begin() + at + RTDLC_TMD_CONTENT_BYTES);
             ++served;
+#ifdef RIFTWII_TEST_BUILD
+            dlc.files.push_back(dir + "/" + entry->name);
+#endif
             const std::uint64_t size = be64(tmd.data() + at + RTDLC_TMD_SIZE_IN);
             // The game reads a content to the size its TMD gives, as IOS
             // serves it. A shorter file would end inside those reads, so it
@@ -5368,6 +5379,23 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
          static_cast<unsigned>(out.titles.size()), static_cast<unsigned>(out.tmd_bytes.size()), base.c_str());
     return true;
 }
+
+#ifdef RIFTWII_TEST_BUILD
+// The contents the game reads from the card, for RiftWii's piece in IOS to never write to.
+bool keep_dlc_files(const DlcOptions& dlc, PieceWritePlaces& places, std::string& error) {
+    forget_sd_layout();
+    for (const std::string& path : dlc.files) {
+        Fat32File file;
+        std::string why;
+        if (!resolve_sd_file(path, file, why)) {
+            error = path + " could not be found on the card: " + why;
+            return false;
+        }
+        places.keep_out.insert(places.keep_out.end(), file.fragments.begin(), file.fragments.end());
+    }
+    return true;
+}
+#endif
 void SetLaunchExtras(LaunchExtras extras) {
     // Refresh the menu's list before any launch IOS reload. Asking libogc
     // to start USB again under a storage cIOS can break its disc reads.
@@ -6337,11 +6365,14 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         error = "RiftWii's piece only reads the card, so saves can't be kept there";
         return false;
     }
-    if (piece_saves && !BeginPieceSaves(effective.piece_writes, error)) return false;
+    if (piece_saves && (!keep_dlc_files(dlc, effective.piece_writes, error) ||
+                        !BeginPieceSaves(effective.piece_writes, error)))
+        return false;
 #endif
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
 #ifdef RIFTWII_TEST_BUILD
-    if (piece_saves && !EndPieceSaves(error)) return false;
+    // Before the card is only read again, as the request's file is made now.
+    if (piece_saves) prepare_restart_request(effective);
 #endif
     if (effective.savegame_dir.empty() && effective.install_resident && dlc.enabled) {
         // A pack whose only redirect is its downloadable content has no save
@@ -6353,6 +6384,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
     }
 #ifdef RIFTWII_TEST_BUILD
+    if (piece_saves && !EndPieceSaves(error)) return false;
     struct stat marker;
     if (effective.file_device && g_extras.code_builds.empty() &&
         stat("sd:/riftwii/test/filedevice_off", &marker) == 0 && S_ISREG(marker.st_mode) && marker.st_size == 0) {
@@ -6408,6 +6440,9 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // values (60 fps, widescreen) and have no files on the card, so they
     // never wanted the file device and are not asked (DeepSeek on #668).
 
+#ifdef RIFTWII_TEST_BUILD
+    if (!piece_saves)
+#endif
     prepare_restart_request(effective);
 
     // Code builds inside the virtual SD card (sd.raw): the image served to

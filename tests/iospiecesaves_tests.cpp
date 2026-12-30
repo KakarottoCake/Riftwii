@@ -25,7 +25,12 @@
 #include "fat32_image.hpp"
 #include "high_memory.hpp"
 #include "iospiece_machine.hpp"
+#include "resident/rt_hook.h"
+#include "riftwii/launchargs.hpp"
 #include "rtfs.h"
+
+// As high_runtime_rt_hook.cpp has it.
+int rt_on_ipc(rt_context* context, std::uint32_t entry, HighAddress* arguments, std::uint32_t* result);
 
 bool TakeHighMemory(std::size_t bytes) {
     constexpr std::uint64_t kStep = 0x100000000ull;
@@ -364,6 +369,11 @@ struct Room {
     alignas(32) u8 out[64];
     rtfs_iovec vectors[4];
     rtfs_attr_block attributes;
+    // For the calls that go all the way through runtime/resident/rt_hook.c.
+    rt_context context;
+    alignas(32) rt_fs_state state;
+    alignas(32) rt_restart_block restart;
+    alignas(32) u8 staged[0x400];
 };
 u32 low(const void* p) { return static_cast<u32>(HighAddress(p)); }
 
@@ -401,23 +411,30 @@ struct Playing : Game {
 
     // As rt_hook.c sends it to /dev/sdio/sdhc, and again while it fails.
     int transfer(u32 sector, u32 count, bool write, u32 buffer) {
-        u8* const at = static_cast<u8*>(HighAddress(buffer));
-        EXPECT_TRUE(buffer % 32 == 0);
-        for (u32 tries = 0; tries < kTries; ++tries) {
-            for (u32 i = 0; i < count * 512; i += 32) arm.seen(kFrom + i);  // what was there before
-            u32 answer;
-            if (write) {
-                for (u32 i = 0; i < count * 512; i += 4) arm.memory[kFrom + i] = be32(at + i);
-                answer = shared_write(sector, count, kFrom);
-            } else {
-                answer = shared_read(sector, count, kFrom, count * 512);
-                if (answer == 0)
-                    for (u32 i = 0; i < count * 512; i += 4) put_be32(at + i, arm.memory[kFrom + i]);
-            }
-            arm.written.clear();
-            if (answer == 0) return 0;
-        }
+        for (u32 tries = 0; tries < kTries; ++tries)
+            if ((write ? send(sector, count, buffer) : fetch(sector, count, buffer)) == 0) return 0;
         return -1;
+    }
+    // One request, with the runtime's buffer.
+    std::int32_t send(u32 sector, u32 count, u32 buffer) {
+        const u8* const at = ready(count, buffer);
+        for (u32 i = 0; i < count * 512; i += 4) arm.memory[kFrom + i] = be32(at + i);
+        const u32 answer = shared_write(sector, count, kFrom);
+        arm.written.clear();
+        return static_cast<std::int32_t>(answer);
+    }
+    std::int32_t fetch(u32 sector, u32 count, u32 buffer) {
+        u8* const at = ready(count, buffer);
+        const u32 answer = shared_read(sector, count, kFrom, count * 512);
+        if (answer == 0)
+            for (u32 i = 0; i < count * 512; i += 4) put_be32(at + i, arm.memory[kFrom + i]);
+        arm.written.clear();
+        return static_cast<std::int32_t>(answer);
+    }
+    u8* ready(u32 count, u32 buffer) {
+        EXPECT_TRUE(buffer % 32 == 0);
+        for (u32 i = 0; i < count * 512; i += 32) arm.seen(kFrom + i);  // what was there before
+        return static_cast<u8*>(HighAddress(buffer));
     }
     // One call of the game's, to its end.
     int call(rtfs_ipc ipc) {
@@ -675,6 +692,237 @@ void test_read_only_files() {
     EXPECT_TRUE(card_places({}).empty());
 }
 
+// --- through the runtime's own hooks -------------------------------------------------------
+
+Playing* g_playing = nullptr;
+std::string g_said;  // what IOS was asked, in order
+
+// The game's own Reset (rt_reset_on_os_restart) writes its request with the game's IOS_Ioctlv.
+constexpr u32 kRequestCluster = 640;
+struct ResetTest {
+    Card card;
+    Playing play;
+    std::vector<std::string> args;
+    Bytes armed, idle, before;
+    u32 sector;
+
+    ResetTest() : play(card, card.read_only), sector(static_cast<u32>(card.image.cluster_lba(kRequestCluster))) {
+        HeadlessLaunch launch;
+        launch.game = "SMNP01";
+        launch.path = "sd:/wbfs/a game.rvz";
+        launch.from = "sd";
+        launch.reset = true;
+        args = headless_launch_arguments(launch);
+        add_piece_request(args);
+        add_piece_request(args);  // a second start of the same game asks once as well
+        RestartCios cios;
+        std::string why;
+        EXPECT_TRUE(restart_request_sectors(args, 58, 512, armed, idle, cios, why));
+        EXPECT_TRUE(cios == RestartCios::Unchanged);
+        card.image.write_data({kRequestCluster}, idle);
+        before = card.image.bytes;
+
+        Room& room = play.room;
+        room.context.magic = RT_CONTEXT_MAGIC;
+        room.context.sdio_fd = 5;
+        room.context.sdio_sdhc = RT_SD_D2X;
+        room.context.restart.block = low(&room.restart);
+        room.context.restart.lba = sector;
+        room.context.restart.open_sync = room.context.restart.close_sync = room.context.restart.ioctlv_sync = 1;
+        std::copy(armed.begin(), armed.end(), room.restart.armed);
+        std::copy(idle.begin(), idle.end(), room.restart.idle);
+        rt_host_restart_block = &room.restart;
+        rt_host_fs_open_sync = [](const char*, u32) -> std::int32_t { return g_said += 'O', 9; };
+        rt_host_fs_close_sync = [](std::int32_t) -> std::int32_t { return g_said += 'C', 0; };
+        rt_host_fs_ioctlv_sync = [](std::int32_t fd, u32 request, u32 in, u32 out, rt_ioctlv* vec) -> std::int32_t {
+            if (request != RT_SDHC_WRITE) return g_said += 'L', -1;  // the channel's start: no channel
+            g_said += 'W';
+            EXPECT_TRUE(fd == 5 && in == 3 && out == 0);
+            u32 where, count;
+            std::memcpy(&where, static_cast<const u8*>(HighAddress(vec[0].data)), 4);
+            std::memcpy(&count, static_cast<const u8*>(HighAddress(vec[1].data)), 4);
+            EXPECT_EQ(vec[2].len, count * 512);
+            return g_playing->send(where, count, vec[2].data);
+        };
+        g_playing = &play;
+        g_said.clear();
+    }
+    ~ResetTest() {
+        rt_host_restart_block = nullptr;
+        rt_host_fs_open_sync = nullptr;
+        rt_host_fs_close_sync = nullptr;
+        rt_host_fs_ioctlv_sync = nullptr;
+        g_playing = nullptr;
+    }
+    u32 reset() { return rt_reset_on_os_restart(&play.room.context); }
+    Bytes request() const {
+        const auto at = card.image.bytes.begin() + static_cast<std::ptrdiff_t>(std::size_t{sector} * 512);
+        return Bytes(at, at + 512);
+    }
+};
+
+void test_reset(bool in_cache) {
+    Slot::usual_answers_in_cache = in_cache;
+    {  // Out by the game's own way to the Wii Menu, which RiftWii's channel is in the place of.
+        ResetTest t;
+        t.play.room.context.restart.return_to_menu = 0x80271000;
+        EXPECT_EQ(t.reset(), 0x80271000u);
+        EXPECT_EQ(g_said, "W");
+        EXPECT_TRUE(t.request() == t.armed && t.armed != t.idle);
+        EXPECT_TRUE(only_there(t.before, t.card.image.bytes, {t.sector}));
+        // What the next start finds there: a RiftWii without the piece takes none of it.
+        std::vector<std::string> args;
+        const Bytes text = t.request();
+        EXPECT_TRUE(launch_lines_from_text(std::string(text.begin(), text.end()), args));
+        HeadlessLaunch launch;
+        std::string error;
+        EXPECT_FALSE(parse_headless_launch(args, launch, error));
+        EXPECT_TRUE(take_piece_request(args));
+        EXPECT_FALSE(take_piece_request(args));
+        EXPECT_TRUE(parse_headless_launch(args, launch, error));
+        EXPECT_TRUE(launch.reset && launch.game == "SMNP01" && launch.from == "sd" && launch.path == "sd:/wbfs/a game.rvz");
+        args.clear();
+        EXPECT_FALSE(launch_lines_from_text(std::string(t.idle.begin(), t.idle.end()), args));
+    }
+    {  // The channel does not start: the request is taken back, unless the test switch keeps it.
+        ResetTest t;
+        EXPECT_EQ(t.reset(), 0u);
+        EXPECT_EQ(g_said, "OWLCW");
+        EXPECT_TRUE(t.request() == t.idle);
+    }
+    {
+        ResetTest t;
+        t.play.room.context.restart.keep = 1;
+        EXPECT_EQ(t.reset(), 0u);
+        EXPECT_TRUE(t.request() == t.armed);
+    }
+    // The write goes wrong: the channel is never started, and nothing is written after it.
+    for (const After after : {After::Refused, After::Silent, After::Gone}) {
+        for (const u32 done : {0u, 1u}) {
+            if (after == After::Refused && done != 0) continue;
+            ResetTest t;
+            t.play.room.context.restart.return_to_menu = 0x80271000;
+            t.play.slot.on_write = [&](u32, u32) -> Slot::Outcome { return {done, after}; };
+            EXPECT_EQ(t.reset(), 0u);
+            EXPECT_EQ(g_said, "WW");  // the second one takes it back, which the piece refuses
+            EXPECT_EQ(t.play.slot.writes.size(), after == After::Refused ? 3u : 1u);
+            EXPECT_TRUE(t.request() == (done != 0 ? t.armed : t.idle));
+            EXPECT_TRUE(only_there(t.before, t.card.image.bytes, {t.sector}));
+            t.play.slot.gone = false;
+            EXPECT_EQ(t.play.state().card.writes_stopped, 1u);
+        }
+    }
+}
+
+// A pack's downloadable content: the runtime answers the game's requests to /dev/es from the card.
+void test_dlc(bool in_cache) {
+    Slot::usual_answers_in_cache = in_cache;
+    Card card;
+    const Bytes content = numbered(5 * 1024 + 77, 60);
+    Bytes pack = folder_start(kPack);
+    add(pack, fatimg::short_entry("PRIVATE    ", 0x10, 650, 0));
+    card.image.write_dir({kPack}, pack);
+    const auto folder = [&](u32 self, const char* name, u32 inside) {
+        Bytes out = folder_start(self);
+        add(out, fatimg::short_entry(name, 0x10, inside, 0));
+        card.image.write_dir({self}, out);
+    };
+    folder(650, "WII        ", 651);
+    folder(651, "DATA       ", 652);
+    folder(652, "SZJE       ", 653);
+    Bytes songs = folder_start(653);
+    add(songs, card.file("007     BIN", clusters(660, 6), static_cast<u32>(content.size()), 60));
+    card.image.write_dir({653}, songs);
+    std::vector<Fragment> read_only = card.read_only;
+    read_only.push_back({card.image.cluster_lba(660), 12});
+    const Bytes before = card.image.bytes;
+    Playing p(card, read_only);
+    Room& room = p.room;
+
+    // The title's list of one content, twice, as the loader stages it, and its file's name.
+    Bytes tmd(0x1E4 + 36, 0);
+    put32(tmd, 0, 0x00010001);
+    put32(tmd, 0x18C, 0x00010005);
+    put32(tmd, 0x190, 0x735A4A45);
+    tmd[0x1DF] = 1;
+    put32(tmd, 0x1E4, 0x107);
+    tmd[0x1E9] = 7;
+    put32(tmd, 0x1E4 + 12, static_cast<u32>(content.size()));
+    std::copy(tmd.begin(), tmd.end(), room.staged);
+    std::copy(tmd.begin(), tmd.end(), room.staged + tmd.size());
+    std::memcpy(room.staged + 2 * tmd.size(), "007.bin", 7);
+    rtdlc_title title{};
+    title.title = 0x735A4A45;
+    title.count = 1;
+    title.tmd_size = title.card_size = title.card_offset = static_cast<u32>(tmd.size());
+
+    rt_fs_state& state = room.state;
+    state.fs = room.fs;
+    // On the console the table is in the runtime's block too: any address will do for a pointer.
+    rtdlc_init(&state.dlc, "/pack", &title, 1, room.staged);
+    room.context.magic = RT_CONTEXT_MAGIC;
+    room.context.flags = RT_FLAG_FS;
+    room.context.fs_state = low(&state);
+    room.context.sdio_sdhc = RT_SD_D2X;
+    g_playing = &p;
+    rt_host_fs_transfer = [](u32 sector, u32 count, u32 buffer, u32 write) -> std::int32_t {
+        return write != 0 ? g_playing->send(sector, count, buffer) : g_playing->fetch(sector, count, buffer);
+    };
+    rt_host_fs_open_sync = [](const char*, u32) -> std::int32_t { return 5; };
+    rt_host_fs_close_sync = [](std::int32_t) -> std::int32_t { return 0; };
+
+    HighAddress args[8];
+    u32 result = 0;
+    args[0] = p.path(0, "/dev/es");
+    args[1] = 1u;
+    EXPECT_EQ(rt_on_ipc(&room.context, RT_IPC_SYNC(1), args, &result), 1);
+    EXPECT_EQ(result, 5u);
+    const auto es = [&](u32 request, const std::vector<Bytes>& ins, u32 out_bytes) {
+        u8* at = room.game;
+        u32 count = 0;
+        for (const Bytes& in : ins) {
+            std::copy(in.begin(), in.end(), at);
+            room.vectors[count++] = {low(at), static_cast<u32>(in.size())};
+            at += 0x100;
+        }
+        if (out_bytes != 0) room.vectors[count] = {low(room.game + 0x1000), out_bytes};
+        args[0] = 5u;
+        args[1] = request;
+        args[2] = static_cast<u32>(ins.size());
+        args[3] = out_bytes != 0 ? 1u : 0u;
+        args[4] = low(room.vectors);
+        result = 0xDEAD;
+        EXPECT_EQ(rt_on_ipc(&room.context, RT_IPC_SYNC(7), args, &result), 1);
+        return static_cast<std::int32_t>(result);
+    };
+    const Bytes id = {0, 1, 0, 5, 0x73, 0x5A, 0x4A, 0x45}, handle = {0x50, 0, 0, 0};
+    EXPECT_EQ(es(0x24, {id, Bytes(0xD8, 0), {0, 0, 0, 7}}, 0), 0x50000000);
+    const u32 all = static_cast<u32>(content.size());
+    EXPECT_EQ(es(0x0A, {handle}, 0x3000), static_cast<int>(all));
+    EXPECT_TRUE(std::equal(content.begin(), content.end(), room.game + 0x1000));
+    EXPECT_EQ(es(0x23, {handle, {0, 0, 2, 1}, {0, 0, 0, 0}}, 0), 0x201);
+    EXPECT_EQ(es(0x0A, {handle}, 700), 700);
+    EXPECT_TRUE(std::equal(content.begin() + 0x201, content.begin() + 0x201 + 700, room.game + 0x1000));
+    EXPECT_TRUE(p.slot.writes.empty() && card.image.bytes == before && state.failures == 0);
+
+    // A pack's code can't write into it, and the game's save beside it works.
+    const int fd = p.open_path("file/pack/private/wii/data/szje/007.bin", 3);
+    EXPECT_TRUE(fd >= 0 && p.write(fd, 512, 1) < 0);
+    EXPECT_TRUE(p.slot.writes.empty() && card.image.bytes == before);
+    p.close(fd);
+    EXPECT_EQ(p.create("new.bin"), 0);
+
+    // The card is out: the read fails, and no stale bytes pass for the song.
+    p.slot.gone = true;
+    EXPECT_EQ(es(0x23, {handle, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0), 0);
+    EXPECT_TRUE(es(0x0A, {handle}, 0x1000) < 0);
+    p.slot.gone = false;
+    rt_host_fs_transfer = nullptr;
+    rt_host_fs_open_sync = nullptr;
+    rt_host_fs_close_sync = nullptr;
+    g_playing = nullptr;
+}
+
 // --- one write goes wrong ----------------------------------------------------------------
 
 enum class Way {
@@ -888,6 +1136,10 @@ int main(int argc, char** argv) {
         test_session();
         test_read_only_files();
         test_old_names();
+        for (const bool in_cache : {true, false}) {
+            test_reset(in_cache);
+            test_dlc(in_cache);
+        }
     }
     if (g_failures == 0) std::cout << "All iospiecesaves tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;

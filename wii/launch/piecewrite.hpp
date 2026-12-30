@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,10 +21,13 @@ inline constexpr char kPieceWriteConsent[] = "this card may be lost";
 // for as long as the game runs, which RiftWii can't watch.
 inline constexpr char kPieceSaveConsent[] = "with saves on the card, this card may be lost";
 
-// Set by autorun for one launch, after those words. Everything else leaves it off: the
+// Set for one launch: by autorun after those words, and for the game that such a launch
+// started and that then reset itself. Everything else leaves it off: the
 // piece then only reads the card, and launches with saves on it are refused.
-void AllowPieceSaves(bool allowed);
 bool PieceSavesAllowed();
+// `launch` with that set to `allowed`, which it is not before or after. When it comes back
+// and a write went wrong, `error` says so too.
+bool LaunchWithPieceSaves(bool allowed, std::string& error, const std::function<bool()>& launch);
 
 // Where the piece may write: in the card's volume, without its first and last sector, and
 // not in these files. Only for a card that holds the game itself. No files: nowhere.
@@ -43,9 +47,6 @@ bool FindPieceWritePlaces(const ImageGame& game, const std::vector<rt_entry>& en
 // only the code beside the game writes. The log on the card stays closed.
 bool BeginPieceSaves(const PieceWritePlaces& places, std::string& error);
 bool EndPieceSaves(std::string& error);
-// After a launch that came back, and after its session: empty when no write went wrong,
-// else what to tell the player.
-std::string PieceSavesTrouble();
 
 // Autorun's `piecewritetest` (test builds only, docs/OWN_IOS.md), which has RiftWii's
 // piece in IOS WRITE to the card without starting the game: with the picked game in the piece,

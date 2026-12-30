@@ -551,6 +551,20 @@ std::vector<Fragment> card_places(const std::vector<rt_entry>& entries) {
     return out;
 }
 
+constexpr char kPieceRequest[] = "piece=saves";
+
+void add_piece_request(std::vector<std::string>& args) {
+    take_piece_request(args);
+    args.push_back(kPieceRequest);
+}
+
+bool take_piece_request(std::vector<std::string>& args) {
+    const auto it = std::find(args.begin(), args.end(), kPieceRequest);
+    if (it == args.end()) return false;
+    args.erase(it);
+    return true;
+}
+
 std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
     if (disc_pieces >= IOSRT_DISC_PIECES) return 0;
     return static_cast<std::uint32_t>((IOSRT_DISC_PIECES - disc_pieces) * sizeof(iosrt_disc_piece) /

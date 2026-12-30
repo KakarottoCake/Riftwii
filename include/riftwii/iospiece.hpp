@@ -172,6 +172,14 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
 // the game sees them.
 std::vector<Fragment> card_places(const std::vector<rt_entry>& entries);
 
+// The game's own Reset (riftwii/osrestart.hpp) leads back to a RiftWii on the console's own
+// IOS. One line in its request says that the game played through the piece, with writes to
+// the card allowed, so that the next start does the same. A RiftWii that does not know the
+// line refuses the whole request.
+void add_piece_request(std::vector<std::string>& args);
+// Takes the line out again. False, and nothing changed, when it is not there.
+bool take_piece_request(std::vector<std::string>& args);
+
 // The list for IOSRT_WRITES_ALLOW: `count` sectors of the card from `first` on, without
 // those of `keep_out`, the files that are only read. Sorted, and joined where they touch. Empty, with
 // the reason, when there is nothing to keep out of, a place no card has, or more than fit.

@@ -258,7 +258,6 @@ void JudgeWrites(const PieceWrites& before, u32 asked, std::string& error) {
 
 }  // namespace
 
-void AllowPieceSaves(bool allowed) { g_saves_allowed = allowed; }
 bool PieceSavesAllowed() { return g_saves_allowed; }
 
 bool FindPieceWritePlaces(const ImageGame& game, const std::vector<rt_entry>& entries, PieceWritePlaces& out,
@@ -313,13 +312,22 @@ bool EndPieceSaves(std::string& error) {
     return false;
 }
 
-std::string PieceSavesTrouble() {
+static std::string PieceSavesTrouble() {
     PieceWrites now;
     bool known = false;
     if (!TakeLastPieceWrites(now, known)) return "";
     if (!known) return "nobody knows whether all writes to the card were done" + kCheckCard;
     if (AllWentWell(now)) return "";
     return "not all writes to the card were done" + kCheckCard;
+}
+
+bool LaunchWithPieceSaves(bool allowed, std::string& error, const std::function<bool()>& launch) {
+    g_saves_allowed = allowed;
+    const bool started = launch();
+    g_saves_allowed = false;
+    const std::string trouble = PieceSavesTrouble();
+    if (!trouble.empty()) error += (error.empty() ? "" : "; ") + trouble;
+    return started;
 }
 
 bool RunPieceWriteTest(const LaunchSource& source, std::string& error) {

@@ -627,7 +627,7 @@ if(BUILD_TESTING)
     # the piece's ARM words, whole and with a fault at every write. The faults are spread
     # over several runs.
     add_executable(iospiecesaves_tests tests/iospiecesaves_tests.cpp tests/high_runtime_rtfat.cpp
-        tests/high_runtime_rtfs.cpp)
+        tests/high_runtime_rtfs.cpp tests/high_runtime_rt_hook.cpp)
     target_link_libraries(iospiecesaves_tests PRIVATE riftwii)
     target_compile_options(iospiecesaves_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME iospiecesaves COMMAND iospiecesaves_tests)
