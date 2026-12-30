@@ -52,7 +52,22 @@ struct VideoTarget {
     int format = -1;           // -1: the game's own tables are kept (with line240: their own formats)
     bool progressive = false;  // interlaced tables become 480p ones
     bool line240 = false;      // whole 480-line frames become 240p (double-strike) ones
+    int answer = -1;           // what the game is told its TV format is (told_tv_format); -1: the real one
 };
+
+// What a game sent out in `format` is told when it asks the SDK for the TV
+// format (VIGetTvFormat), or -1 for the truth. Some games take the answer for
+// their region: Wii Party opens /locale/en_US on NTSC and /locale/en_EU on
+// anything else, and its disc has the folders of its own region only. A
+// tester's European copy set to NTSC crashed at the start, and so does a US
+// one set to PAL 60. So a PAL game stays on PAL 60 and an NTSC one on NTSC,
+// which both run at 60 Hz like the signal that goes out. Not for PAL 50: a
+// game that knows it can slow down to 50 Hz needs the truth.
+int told_tv_format(bool pal_game, int format);
+
+// Makes the SDK's VIGetTvFormat in `bytes` (a loaded DOL section) give
+// `answer`; returns how many were changed. -1 changes nothing.
+unsigned patch_tv_format_answer(std::uint8_t* bytes, std::size_t size, int answer);
 
 struct VideoSettings {
     VideoWidth width = VideoWidth::Game;

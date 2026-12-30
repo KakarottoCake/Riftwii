@@ -232,6 +232,50 @@ bool game_keeps_picture_height(const std::string& game_id) {
     return false;
 }
 
+int told_tv_format(bool pal_game, int format) {
+    if (pal_game && format == kViNtsc) return kViEurgb60;
+    if (!pal_game && format == kViEurgb60) return kViNtsc;
+    return -1;
+}
+
+unsigned patch_tv_format_answer(std::uint8_t* bytes, std::size_t size, int answer) {
+    if (answer < 0) return 0;
+    // From the switch over the format in use to the return, the same in all
+    // 13 games looked at (2006 to 2011). Zero marks a word that differs: the
+    // number of formats the SDK knows, addresses and calls.
+    static const std::uint32_t kGetTvFormat[] = {
+        0,           // cmplwi r31, 7 or 8
+        0x41810028,  // bgt to the return: any other format is given as it is
+        0,           // lis r4, the table
+        0x57E0103A,  // slwi r0, r31, 2
+        0,           // addi r4, r4, the table
+        0x7C84002E,  // lwzx r4, r4, r0
+        0x7C8903A6,  // mtctr r4
+        0x4E800420,  // bctr
+        0x3BE00000,  // li r31, 0: NTSC
+        0x48000008,  // b to the return
+        0x3BE00001,  // li r31, 1: PAL
+        0,           // bl OSRestoreInterrupts
+        0x7FE3FB78,  // mr r3, r31
+    };
+    constexpr std::size_t kWords = sizeof(kGetTvFormat) / sizeof(kGetTvFormat[0]);
+    constexpr std::size_t kResultAt = (kWords - 1) * 4;
+    constexpr std::uint32_t kLoadResult = 0x38600000;  // li r3, 0
+    unsigned changed = 0;
+    for (std::size_t at = 0; at + kWords * 4 <= size; at += 4) {
+        const std::uint32_t compare = be32(bytes + at);
+        if (compare != 0x281F0007 && compare != 0x281F0008) continue;
+        bool same = true;
+        for (std::size_t i = 1; i < kWords && same; ++i) {
+            same = kGetTvFormat[i] == 0 || be32(bytes + at + i * 4) == kGetTvFormat[i];
+        }
+        if (!same) continue;
+        put_be32(bytes + at + kResultAt, kLoadResult | static_cast<std::uint32_t>(answer));
+        ++changed;
+    }
+    return changed;
+}
+
 void patch_video_modes(std::uint8_t* bytes, std::size_t size, const VideoSettings& settings, VideoPatchReport& report) {
     for (std::size_t at = 0; at + kModeBytes <= size; at += 4) {
         std::uint8_t* p = bytes + at;
