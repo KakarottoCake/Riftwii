@@ -1005,6 +1005,8 @@ struct AgainCard : PieceAgainCard {
         steps += letter;
         const bool writes = letter == 'w' || letter == 'd' || letter == 'u';
         if (writes && bad_write && !first_ends) ++written_after;
+        // After the answer no step may reach the card to write without the driver's guard.
+        if (writes && steps.find('a') != std::string::npos) EXPECT_TRUE(first_ends);
         if (steps == write_fails_in) bad_write = true;
         return steps != fails;
     }
