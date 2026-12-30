@@ -574,9 +574,10 @@ RVZ) can come back after its own Reset:
    the channel. The console loads its own IOS for that, so **the piece is gone**.
 3. RiftWii starts and finds the request. Its line `piece=saves:` names the game and the card
    (the volume's serial number) and says that the game played through the piece with writes
-   allowed. **RiftWii never goes on by itself then.** The first thing it does with the card is
+   allowed. **RiftWii never goes on by itself then.** The first thing RiftWii's own program does with the card is
    to mount it for reading only and look for such a request; libfat may correct the card's note of
-   free space as it mounts it for writing, so that comes later. The file that the request names must
+   free space as it mounts it for writing, so that comes later. **The installed channel is not that
+   careful**, and after a Reset it is what starts RiftWii: see below. The file that the request names must
    still hold that game, by the disc's header in it. Then RiftWii asks on screen, with the
    game's name. It waits as long as it takes, and nothing is written meanwhile.
 4. The answers:
@@ -595,6 +596,12 @@ would go on with its other writes and try the failed one again.
 
 A Wii Remote answers, or a GameCube controller in the Wii's own ports, where Start is HOME. The
 GameCube adapter and USB controllers don't work there, so on a Wii U only a Wii Remote does.
+
+**The channel writes to the card before the question.** What is installed as the RiftWii channel is a small program of its own
+(`channel/forwarder/main.c`). It mounts the card for writing and adds three lines to `sd:/riftwii/channel.log`, and only then does RiftWii
+start. It doesn't look for a request, so it does that also when one is waiting, and also on a card that may be damaged because the game froze or the power went. "Nothing is
+written" in this section, and "not one byte" in the runs below, are about RiftWii's own program. Dolphin never ran the channel in those runs:
+they started RiftWii directly. The channel is part of the releases and has not been changed for this. It is open whether it should be.
 
 The question comes at the next start **whenever that is**: the request can also be on the card because
 the power went, or because its write got no answer, and RiftWii can't tell those from a Reset. So the
@@ -1179,6 +1186,8 @@ works, and with the card gone the read fails.
   writes that must be refused. The host tests do have the piece's own refusals.
 - **The game's own Reset** from its press to the game again, in one go. Dolphin does not start the
   channel for the game there. The two halves have run one after the other (see above).
+- **The installed channel on a card with a request.** Open: it writes its log to the card before RiftWii can ask
+  (see "The game's own Reset").
 - **A game that uses a pack's downloadable content.** In Dolphin a pack with made-up content
   started, and no game asked for that content.
 - **An ISO up to a title screen.**
