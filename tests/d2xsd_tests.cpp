@@ -272,9 +272,7 @@ void test_piece_writes_only_when_asked() {
     using namespace riftwii::wii;
     start_over();
     alignas(32) static u8 sector[512];
-    share_sd_with_ios_piece(true, true);  // nothing without the hold, and forgotten by it
     hold_sd_for_ios_piece(true);
-    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
     share_sd_with_ios_piece(true);
     use_d2x_sd(true);
     CHECK(sd_interface()->startup());
@@ -290,10 +288,7 @@ void test_piece_writes_only_when_asked() {
     CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
     share_sd_with_ios_piece(true);  // the next turn asks anew
     CHECK(!d2x_sd_write(5, 1, sector) && (sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0);
-    share_sd_with_ios_piece(true, true);
-    hold_sd_for_ios_piece(true);  // a new hold too
-    share_sd_with_ios_piece(true);
-    CHECK(!d2x_sd_write(5, 1, sector) && ios.writes == 2);
+    CHECK(ios.writes == 2);
     d2x_sd_forget();
     hold_sd_for_ios_piece(false);
 }

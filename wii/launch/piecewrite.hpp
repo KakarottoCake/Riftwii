@@ -16,7 +16,8 @@ inline constexpr char kPieceWriteConsent[] = "this card may be lost";
 // asks for writes that must be refused, then makes, changes, renames and deletes files
 // in sd:/riftwii/piecewrite, and reads them back through the piece and again through
 // RiftWii's own driver. It ends without starting the game. False when a write that must
-// be refused was not, or anything came back different.
+// be refused was not, one failed (the card may be damaged then, and `error` says so), or
+// anything came back different.
 bool RunPieceWriteTest(const LaunchSource& source, std::string& error);
 
 }  // namespace riftwii::wii

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "usbcatalog.hpp"
 
@@ -73,9 +74,13 @@ bool IosPieceHasGame();
 
 // For the write test (piecewrite.hpp) alone, with a game in the piece: the card is
 // mounted anew so that writes go through the piece, which takes them inside of these
-// sectors and never where the game is. EndIosPieceGame ends it. After a failure `sd:`
-// may be gone until then.
-bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, std::string& error);
+// sectors and never in one of `keep_out`, all of the game's files. EndIosPieceGame ends
+// it. After a failure `sd:` may be gone until then.
+bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std::vector<Fragment>& keep_out,
+                             std::string& error);
+// The card mounted anew, for reading only: what was written is on it then, and what is
+// read comes from it.
+bool EndSdWritesThroughPiece(std::string& error);
 // What the piece counted: writes it refused, did (and their sectors) and could not do,
 // tries that went wrong, and whether it writes no more after one it isn't sure of.
 struct PieceWrites {
@@ -83,6 +88,10 @@ struct PieceWrites {
     bool stopped = false;
 };
 bool AskPieceWrites(PieceWrites& out, std::string& error);
+// The last word on a turn with writes, after EndIosPieceGame: what the piece counted once
+// libfat had let go of the card, so with all it had kept back. False when no such turn
+// was, or the piece did not say (`known`), so nobody knows.
+bool TakeLastPieceWrites(PieceWrites& out, bool& known);
 
 // Takes the card back after a launch that came back. Nothing when the piece has
 // no game.

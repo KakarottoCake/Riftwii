@@ -9,6 +9,9 @@
 #include "iosrt_shared.h"
 
 static struct iosrt_disc_piece pieces[IOSRT_DISC_PIECES];
+/* The places no write may touch, in what the disc's list left of its room. */
+static struct iosrt_card_range *kept;
+static uint32_t kept_count;
 
 /* Each piece starts where the last one ended and the last one ends with the
  * disc, so no sector is without an answer and none has two. */
@@ -50,20 +53,54 @@ int32_t iosrt_image_set(const struct iosrt_disc_list *list, uint32_t bytes) {
 }
 
 int32_t iosrt_image_clear(void) {
-    iosrt_state.disc.set = 0;
     iosrt_shared_allow(0, 0);
+    kept_count = 0;
+    iosrt_state.disc.set = 0;
     return 0;
+}
+
+int32_t iosrt_image_allow(const struct iosrt_writes *list, uint32_t bytes) {
+    const uint32_t *from;
+    uint32_t *to;
+    uint32_t first, count, places, most, i;
+    iosrt_shared_allow(0, 0);
+    kept_count = 0;
+    if (!iosrt_state.disc.set || list == 0 || ((uint32_t)list & 31) != 0 || bytes < sizeof(*list))
+        return IOSRT_BAD_REQUEST;
+    most = (IOSRT_DISC_PIECES - iosrt_state.disc.pieces) * sizeof(pieces[0]) / sizeof(*kept);
+    if (bytes - sizeof(*list) > most * sizeof(*kept)) return IOSRT_BAD_REQUEST;
+    /* The cache may still have what was there before. */
+    ios_sync_before_read(list, (bytes + 31) & ~31u);
+    first = list->first;
+    count = list->count;
+    places = list->places;
+    /* `places` can't wrap that: it is held against `most` first. */
+    if (places > most || bytes != sizeof(*list) + places * sizeof(*kept)) return IOSRT_BAD_REQUEST;
+    if (count == 0) return 0;
+    if (places == 0) return IOSRT_BAD_REQUEST; /* a game has files */
+    /* Taken first and checked after, as above. */
+    kept = (struct iosrt_card_range *)&pieces[iosrt_state.disc.pieces];
+    from = (const uint32_t *)(list + 1);
+    to = (uint32_t *)kept;
+    for (i = 0; i < places * (sizeof(*kept) / 4); ++i) to[i] = from[i];
+    for (i = 0; i < places; ++i)
+        if (iosrt_card_check(kept[i].sector, kept[i].count) != 0) return IOSRT_BAD_REQUEST;
+    kept_count = places;
+    return iosrt_shared_allow(first, count);
+}
+
+/* Neither can wrap: both were checked as sectors a card can have. */
+static int meet(uint32_t a, uint32_t a_count, uint32_t b, uint32_t b_count) {
+    return a < b ? b - a < a_count : a - b < b_count;
 }
 
 int iosrt_image_is_at(uint32_t sector, uint32_t count) {
     uint32_t i;
+    for (i = 0; i < kept_count; ++i)
+        if (meet(sector, count, kept[i].sector, kept[i].count)) return 1;
     for (i = 0; i < iosrt_state.disc.pieces; ++i) {
         const struct iosrt_disc_piece *const piece = &pieces[i];
-        if (piece->card_sector == IOSRT_DISC_HOLE) continue;
-        /* Neither can wrap: both were checked as sectors a card can have. */
-        if (sector < piece->card_sector ? piece->card_sector - sector < count
-                                        : sector - piece->card_sector < piece->sectors)
-            return 1;
+        if (piece->card_sector != IOSRT_DISC_HOLE && meet(sector, count, piece->card_sector, piece->sectors)) return 1;
     }
     return 0;
 }

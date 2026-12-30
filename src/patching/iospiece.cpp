@@ -477,6 +477,79 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
     return true;
 }
 
+namespace {
+
+// Sorted, and joined where they touch or overlap.
+void put_in_order(std::vector<Fragment>& places) {
+    std::sort(places.begin(), places.end(), [](const Fragment& a, const Fragment& b) { return a.sector < b.sector; });
+    std::size_t kept = 0;
+    for (const Fragment& place : places) {
+        if (place.sector_count == 0) continue;
+        if (kept != 0 && place.sector <= places[kept - 1].sector + places[kept - 1].sector_count) {
+            Fragment& last = places[kept - 1];
+            last.sector_count = std::max(last.sector_count, place.sector + place.sector_count - last.sector);
+        } else {
+            places[kept++] = place;
+        }
+    }
+    places.resize(kept);
+}
+
+}  // namespace
+
+std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment> keep_out,
+                                         std::string& error) {
+    constexpr std::size_t kMost = std::size_t{IOSRT_DISC_PIECES} * sizeof(iosrt_disc_piece) / sizeof(iosrt_card_range);
+    for (const Fragment& place : keep_out) {
+        if (place.sector >= 0x100000000ull || place.sector_count > 0x100000000ull - place.sector) {
+            error = "one of the game's files is where no card has a sector";
+            return {};
+        }
+    }
+    put_in_order(keep_out);
+    if (keep_out.empty() || count == 0) {
+        error = "there is nothing on the card to keep clear of";
+        return {};
+    }
+    if (keep_out.size() > kMost) {
+        error = "the game's files are in too many pieces: " + std::to_string(keep_out.size());
+        return {};
+    }
+    std::vector<std::uint8_t> out(sizeof(iosrt_writes) + keep_out.size() * sizeof(iosrt_card_range));
+    put_be32(out.data() + offsetof(iosrt_writes, first), first);
+    put_be32(out.data() + offsetof(iosrt_writes, count), count);
+    put_be32(out.data() + offsetof(iosrt_writes, places), static_cast<std::uint32_t>(keep_out.size()));
+    std::uint8_t* at = out.data() + sizeof(iosrt_writes);
+    for (const Fragment& place : keep_out) {
+        // One place can't be all 2^32 sectors: the card's first one is never a file's.
+        put_be32(at, static_cast<std::uint32_t>(place.sector));
+        put_be32(at + 4, static_cast<std::uint32_t>(place.sector_count));
+        at += sizeof(iosrt_card_range);
+    }
+    error.clear();
+    return out;
+}
+
+std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map) {
+    std::vector<Fragment> disc;
+    for (const D2xFragment& entry : map.entries) disc.push_back({entry.sector, entry.count});
+    put_in_order(disc);
+    put_in_order(files);
+    std::vector<Fragment> out;
+    std::size_t next = 0;
+    for (const Fragment& file : files) {
+        std::uint64_t at = file.sector;
+        const std::uint64_t end = file.sector + file.sector_count;
+        while (next < disc.size() && disc[next].sector + disc[next].sector_count <= at) ++next;
+        for (std::size_t i = next; i < disc.size() && disc[i].sector < end; ++i) {
+            if (disc[i].sector > at) out.push_back({at, disc[i].sector - at});
+            at = disc[i].sector + disc[i].sector_count;
+        }
+        if (at < end) out.push_back({at, end - at});
+    }
+    return out;
+}
+
 // Three letters stand for every region. The two games are those d2x has a rule for
 // about the IOS they load (es-plugin); there may be more.
 std::string ios_piece_game_problem(const std::string& game_id) {

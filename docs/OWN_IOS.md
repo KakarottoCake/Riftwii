@@ -126,13 +126,20 @@ loading time.
 
 `piecewritetest this card may be lost`, after `iosmemory 58 piece count` and `sd <game>`,
 is the only thing that has the piece **write** to the card, and it never ran on a real one.
-Use a card nobody needs; without those words the command does nothing. It needs an ISO or
-WBFS and no folder `sd:/riftwii/piecewrite` yet. First it asks for writes that must be
-refused: to the volume's first and last sector, and to and across the ends of the game's
-image, each with the data that is there already. Then it writes, changes, renames and
-deletes files in that folder, reads them back through the piece, takes the card back and
-reads them again with RiftWii's own driver. It also reads a part of the game before,
-between and after the writes. It ends without starting the game.
+Use a card nobody needs; without those words the command does nothing. It needs an ISO,
+WBFS (in parts too) or RVZ and no folder `sd:/riftwii/piecewrite` yet. First it asks for
+writes that must be refused, each with the data that is there already: to the volume's
+first and last sector, to and across the ends of the game's files, to the ends of the
+disc, and to the parts of those files that the disc has nothing of (a WBFS file's header,
+its table, its unused blocks). Of those parts it takes the first and last four when there
+are more. Then it writes, changes, renames and deletes files in that folder. It mounts the
+card anew, so that libfat's cache can't answer, reads them back through the piece, takes
+the card back and reads them again with RiftWii's own driver. It also reads a part of the
+game before, between and after the writes. It ends without starting the game. The piece's
+counts are read once more after libfat has let go of the card, as it writes what it kept
+back only then, and also when a step before failed. If a write failed, or the counts can't
+be had, the command fails and says that the card may be damaged and must be checked on a
+computer.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
@@ -311,10 +318,23 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
   write until it was told where they may go.
 - **Only `piecewritetest` tells it that**, and nothing turns it on for a game. The piece then
   takes writes inside the card's volume, never to the card's first sector and never to a
-  sector of the game's image. After each it asks the card whether it is done and whether
-  anything went wrong, and tries up to three times with the same data. When it can't tell
-  what the card did, it writes no more until the card is started anew. The permission ends
-  with the game's image.
+  cluster of the game's files: every part of a WBFS, or an RVZ with its headers and group
+  table. The disc's list alone would not do, as it has neither a WBFS file's header and
+  table nor its unused blocks. RiftWii gives the piece those places with the permission;
+  they go in what the disc's list left of its room, and if they don't fit nothing may be
+  written. The piece drops the list from its cache, copies it once and checks the copy.
+  The permission ends with the game's image.
+- **After each write** the piece asks the card whether it is done and whether anything went
+  wrong, a protected or locked card and a wrong block length too, and tries up to three
+  times with the same data. When it can't tell what the card did, it writes no more until
+  the card is started anew.
+- **A card that still waits for blocks** after a write is told to stop (CMD12): at once when
+  the write failed, otherwise after 20 looks. What is known: RiftWii's code beside a game
+  sends no stop of its own after a write of several sectors, only waits, and
+  d2x's and saoirse's names for a reply's fourth word speak of a stop, so the card slot
+  seems to end a write that went well. What is not: whether it also ends one that failed,
+  and what it then answers. Dolphin's card never waits like that, so only the made-up card
+  of the host tests has shown this step.
 - Each request's list, addresses and lengths are checked. The room must be the game's
   memory (in MEM2 up to `0x13600000`, where IOS58's own begins) and in whole cache
   lines, because the card writes straight into it. The piece's own 32 KB room is never
@@ -352,7 +372,8 @@ Known limits:
 
 For the ARM's caches: the list is dropped from the cache before it is copied; the
 room is written back and dropped around each transfer from the card; and what a
-read puts in the game's memory is written back before the drive's program goes on.
+read puts in the game's memory is written back before the drive's program goes on. What the
+card is to write is written back before the card takes it.
 
 The host tests run the piece's built words against a made-up kernel, disc drive
 program and card slot.
@@ -502,8 +523,11 @@ With the card shared, there too (29 December 2026, one run of each):
 
 ## What was not tested yet
 
-- **Writes through the piece.** The host tests run them against a made-up card. No console,
-  real or emulated, has done one yet.
+- **Writes through the piece on a real card.** The host tests run them against a made-up
+  card, and Dolphin ran them with an earlier version of the piece. Its card never fails.
+- **Parts of the write test that no host test has**: the words it needs, that libfat lets go
+  of the card before the counts are read and the game's image goes, and its asking for
+  writes that must be refused. The host tests do have the piece's own refusals.
 - **The shared card, a pack beside a game and an RVZ on a real Wii.** They ran in Dolphin
   only, once each.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it

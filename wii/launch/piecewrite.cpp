@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 #include "d2xsd.hpp"
 #include "di.hpp"
@@ -19,7 +20,9 @@
 #include "launchsession.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
+#include "netsock.hpp"
 #include "riftwii/fat32.hpp"
+#include "riftwii/iospiece.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -76,9 +79,10 @@ bool PutBytes(Room& room, const std::string& path, const char* mode, u32 seed, u
     return ok;
 }
 
-bool IsAbsent(const char* name) {
+// Only when the card says so: an error is no answer.
+bool IsGone(const std::string& path) {
     struct stat info;
-    return stat(PathOf(name).c_str(), &info) != 0 && errno == ENOENT;
+    return stat(path.c_str(), &info) != 0 && errno == ENOENT;
 }
 
 bool CheckFile(Room& room, const TestFile& wanted, std::string& error) {
@@ -104,7 +108,7 @@ bool CheckFiles(Room& room, const char* through, std::string& error) {
         error += std::string(", through ") + through;
         return false;
     }
-    if (IsAbsent(kFirstName) && IsAbsent(kGone.name)) return true;
+    if (IsGone(PathOf(kFirstName)) && IsGone(PathOf(kGone.name))) return true;
     error = std::string("a renamed or deleted file is still there, through ") + through;
     return false;
 }
@@ -141,8 +145,36 @@ bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, const Piec
     return true;
 }
 
-// Everything while the piece has the card.
-bool WriteBesideGame(Room& room, const ImageGame& game, std::string& error) {
+// The places no write may go to, each asked for once.
+bool AllRefused(Room& room, u64 start, u64 blocks, const std::vector<Fragment>& files, const D2xFragmentList& map,
+                PieceWrites& before, u32& asked, std::string& error) {
+    const auto refused = [&](const char* what, u64 first, u32 count) {
+        return RefusedWrite(room, what, first, count, before, asked, error);
+    };
+    const u64 first = files.front().sector, end = files.back().sector + files.back().sector_count;
+    if (!refused("the volume's first sector", start, 1) || !refused("it and the next one", start, 2) ||
+        !refused("the volume's last sector", start + blocks - 1, 1) ||
+        !refused("the start of the game's files", first, 1) ||
+        !refused("a place that runs into the game's files", first - 1, 2) ||
+        !refused("the end of the game's files", end - 1, 1) ||
+        !refused("a place that runs out of the game's files", end - 1, 2) ||
+        !refused("the start of the disc", map.entries.front().sector, 1) ||
+        !refused("the end of the disc", u64(map.entries.back().sector) + map.entries.back().count - 1, 1))
+        return false;
+    // A WBFS file's header and table, its blocks without data, most of an RVZ.
+    std::vector<Fragment> unused = outside_of_disc(files, map);
+    constexpr std::size_t kMost = 8;
+    if (unused.size() > kMost) unused.erase(unused.begin() + kMost / 2, unused.end() - kMost / 2);
+    for (const Fragment& place : unused) {
+        if (!refused("a part of the game's files that the disc has nothing of", place.sector, 1) ||
+            !refused("the end of that part", place.sector + place.sector_count - 1, 1))
+            return false;
+    }
+    return true;
+}
+
+// Everything while the piece has the card. `asked`: the writes it had to refuse, on top of `before`.
+bool WriteBesideGame(Room& room, const ImageGame& game, PieceWrites& before, u32& asked, std::string& error) {
     Fat32Volume volume;
     const BlockReader reader = [](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
         return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, out);
@@ -151,31 +183,24 @@ bool WriteBesideGame(Room& room, const ImageGame& game, std::string& error) {
     const Fat32Geometry& geometry = volume.geometry();
     const u64 start = geometry.volume_lba;
     const u64 blocks = u64(geometry.total_sectors) * geometry.blocks_per_sector();
-    if (blocks < 3 || start + blocks > 0x100000000ull || game.fragments.entries.empty()) {
+    std::vector<Fragment> files;
+    if (!piece_game_files(game, files, error)) return false;
+    std::sort(files.begin(), files.end(), [](const Fragment& a, const Fragment& b) { return a.sector < b.sector; });
+    D2xFragmentList map = game.fragments;
+    if (game.format == UsbImageFormat::Rvz) map.entries.assign(1, {0, static_cast<u32>(files.front().sector), 1});
+    if (blocks < 3 || start + blocks > 0x100000000ull || files.empty() || map.entries.empty()) {
         error = "the card's volume or the game has no place that could be written or guarded";
         return false;
     }
     if (!di::read(room.game, kGameBytes, 0, error)) return false;
     // Not the volume's first sector, nor its last: files only get there on a full card.
-    if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 2), error)) return false;
-
-    const D2xFragment& first = game.fragments.entries.front();
-    const D2xFragment& last = game.fragments.entries.back();
-    PieceWrites before;  // libfat may have mended its own notes as it was mounted
-    if (!AskPieceWrites(before, error)) return false;
-    const u64 end = u64(last.sector) + last.count;
-    u32 asked = 0;
-    if (!RefusedWrite(room, "the volume's first sector", start, 1, before, asked, error) ||
-        !RefusedWrite(room, "it and the next one", start, 2, before, asked, error) ||
-        !RefusedWrite(room, "the game's first sector", first.sector, 1, before, asked, error) ||
-        !RefusedWrite(room, "the game's last sector", end - 1, 1, before, asked, error) ||
-        !RefusedWrite(room, "a place that runs into the game", u64(first.sector) - 1, 2, before, asked, error) ||
-        !RefusedWrite(room, "a place that runs out of the game", end - 1, 2, before, asked, error) ||
-        !RefusedWrite(room, "the volume's last sector", start + blocks - 1, 1, before, asked, error))
+    if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 2), files, error)) return false;
+    // libfat may have mended its own notes as it was mounted.
+    if (!AskPieceWrites(before, error) || !AllRefused(room, start, blocks, files, map, before, asked, error))
         return false;
 
-    if (mkdir(kFolder, 0777) != 0 && errno != EEXIST) {
-        error = std::string(kFolder) + " could not be made";
+    if (mkdir(kFolder, 0777) != 0) {
+        error = std::string(kFolder) + " could not be made (" + std::to_string(errno) + ")";
         return false;
     }
     if (!PutBytes(room, PathOf(kBig.name), "wb", kBig.seed, 0, kBig.bytes, error) || !GameIsSame(room, error) ||
@@ -189,26 +214,34 @@ bool WriteBesideGame(Room& room, const ImageGame& game, std::string& error) {
         error = "a file could not be renamed or deleted";
         return false;
     }
-    if (!CheckFiles(room, "the piece", error) || !GameIsSame(room, error)) return false;
+    // Mounted anew, or libfat's own cache would answer.
+    return EndSdWritesThroughPiece(error) && CheckFiles(room, "the piece", error) && GameIsSame(room, error);
+}
+
+// What the piece counted at the very end, whatever came of the rest. `error` may have that already.
+void JudgeWrites(const PieceWrites& before, u32 asked, std::string& error) {
     PieceWrites now;
-    if (!AskPieceWrites(now, error)) return false;
-    SayWithIosPiece("Piece write test: " + std::to_string(now.done) + " writes of " + std::to_string(now.sectors) +
-                    " sectors, " + std::to_string(now.refused) + " refused, " + std::to_string(now.failed) +
-                    " failed, " + std::to_string(now.tried_again) + " tries went wrong");
+    bool known = false;
+    if (!TakeLastPieceWrites(now, known)) return;  // it was never told to write
+    if (known)
+        SayWithIosPiece("Piece write test: " + std::to_string(now.done) + " writes of " + std::to_string(now.sectors) +
+                        " sectors, " + std::to_string(now.refused - before.refused) + " of " + std::to_string(asked) +
+                        " refused, " + std::to_string(now.failed) + " failed, " + std::to_string(now.tried_again) +
+                        " tries went wrong");
     constexpr u32 kLeast = (kBig.bytes + kRenamed.bytes + kGone.bytes) / 512;
-    if (now.refused != before.refused + asked || now.failed != 0 || now.stopped || now.sectors < kLeast) {
-        error = "the piece did not count the writes as they were asked for";
-        return false;
-    }
-    return true;
+    const std::string sep = error.empty() ? "" : "; ";
+    if (!known || now.failed != 0 || now.stopped || now.refused != before.refused + asked)
+        error += sep + (known ? "not all of the writes were done" : "nobody knows whether the writes were done") +
+                 ". THE CARD MAY BE DAMAGED: check it for errors on a computer before you use it again";
+    else if (error.empty() && now.sectors < kLeast)
+        error = "the piece counted fewer sectors than were written";
 }
 
 }  // namespace
 
 bool RunPieceWriteTest(const LaunchSource& source, std::string& error) {
-    const ImageGame& game = source.game;
-    if (game.gamecube || (game.format != UsbImageFormat::Iso && game.format != UsbImageFormat::Wbfs)) {
-        error = "piecewritetest needs a Wii game as an ISO or a WBFS";
+    if (source.game.gamecube) {
+        error = "piecewritetest is for Wii games";
         return false;
     }
     std::size_t allocation = (sizeof(Room) + 31) & ~std::size_t(31);
@@ -217,11 +250,14 @@ bool RunPieceWriteTest(const LaunchSource& source, std::string& error) {
         error = "no room in MEM2 for the write test";
         return false;
     }
-    struct stat info;
-    if (stat(kFolder, &info) == 0) {
-        error = std::string(kFolder) + " is there already: delete it first";
+    if (!IsGone(kFolder)) {
+        error = std::string(kFolder) + " is there already, or the card can't be read: delete it first";
         return false;
     }
+    NetWaitForBackground();  // nothing else may use the card meanwhile
+    PieceWrites before;
+    u32 asked = 0;
+    bool ok = false;
     {
         // Its end gives the card back.
         Session session(source, "sd:/riftwii/autorun.log");
@@ -230,12 +266,13 @@ bool RunPieceWriteTest(const LaunchSource& source, std::string& error) {
             error = "piecewritetest needs `iosmemory 58 piece count` and a game on the card before it";
             return false;
         }
-        if (!session.ensure_layout(error) || !WriteBesideGame(*room, session.source.game, error)) return false;
+        ok = session.ensure_layout(error) && WriteBesideGame(*room, session.source.game, before, asked, error);
     }
-    if (sd_held_by_ios_piece()) {
-        error = "the card did not come back from the piece";
-        return false;
-    }
+    if (ok) error.clear();
+    JudgeWrites(before, asked, error);
+    if (sd_held_by_ios_piece())
+        error += std::string(error.empty() ? "" : "; ") + "the card did not come back from the piece";
+    if (!error.empty()) return false;
     if (!CheckFiles(*room, "RiftWii's own driver", error)) return false;
     logf("Piece write test: all files came back right, through the piece and through RiftWii's own driver\n");
     return true;

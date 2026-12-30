@@ -71,6 +71,13 @@ int g_piece_ios = 0;
 // The drive's program is one the piece can put an image in the place of; else why not.
 std::string g_piece_image_problem;
 bool g_piece_has_game = false;
+// The piece may have been told where to write; and the end of the last such turn.
+bool g_piece_may_write = false;
+struct LastWrites {
+    bool was = false, known = false;
+    PieceWrites counts;
+};
+LastWrites g_last_writes;
 // Who has the card since RiftWii last let go of it for the piece.
 IosCardTurn g_card_turn;
 
@@ -707,10 +714,40 @@ s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
     return answer;
 }
 
+PieceWrites WritesOf(const iosrt_state& state) {
+    PieceWrites out;
+    out.refused = state.shared.writes;
+    out.done = state.shared.written;
+    out.sectors = state.shared.written_sectors;
+    out.failed = state.shared.failed_writes;
+    out.tried_again = state.card.write_errors;
+    out.stopped = state.card.writes_stopped != 0;
+    return out;
+}
+
+// After libfat has written what it kept back, which it only does as it is unmounted, and
+// before the piece starts anew with the card: what became of the writes.
+void KeepLastWrites() {
+    if (!g_piece_may_write) return;
+    g_piece_may_write = false;
+    iosrt_state state;
+    std::string why;
+    g_last_writes = {};
+    g_last_writes.was = true;
+    g_last_writes.known = ReadPieceState(false, state, why);
+    if (!g_last_writes.known) {
+        Say("IOS memory: the piece did not say what became of the writes: " + why);
+        return;
+    }
+    g_last_writes.counts = WritesOf(state);
+    SayShared("IOS memory: piece after the last write: ", state.shared);
+}
+
 // The game's image out of the drive's place and the card back from the piece,
 // whatever it had started of it. False, with the reason, as TakeCard.
 bool EndGameInPiece(std::string& why) {
     UnmountSharedCard();
+    KeepLastWrites();
     bool known = false;
     const s32 cleared = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
     s32 stopped = cleared;
@@ -794,39 +831,52 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
     return false;
 }
 
-bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, std::string& error) {
+bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std::vector<Fragment>& keep_out,
+                             std::string& error) {
     if (!g_piece_has_game) {
         error = "RiftWii's piece has no game";
         return false;
     }
-    std::size_t allocation = 32;
+    const std::vector<std::uint8_t> list = ios_write_list(first, count, keep_out, error);
+    if (list.empty()) return false;
+    // In MEM2 as it goes to IOS, in whole cache lines.
+    std::size_t allocation = (list.size() + 31) & ~std::size_t{31};
     void* const raw = mem::TryMem2Alloc(allocation);
     if (raw == nullptr) {
-        error = "no room in MEM2 for a request to the piece";
+        error = "no room in MEM2 for the places the piece must not write to";
         return false;
     }
     NandBytes room(static_cast<u8*>(raw), &std::free);
-    const iosrt_card_range range = {first, count};
-    std::memcpy(room.get(), &range, sizeof(range));
+    std::memcpy(room.get(), list.data(), list.size());
     Say("IOS memory: A TEST: RiftWii WRITES to the card through its piece from here on, in " + std::to_string(count) +
-        " sectors from " + std::to_string(first));
+        " sectors from " + std::to_string(first) + " without the game's files (" +
+        std::to_string((list.size() - sizeof(iosrt_writes)) / sizeof(iosrt_card_range)) + " places)");
     UnmountSharedCard();
     bool known = false;
-    const s32 answer = AskAlone(IOSRT_WRITES_ALLOW, &room, sizeof(range), known);
+    g_piece_may_write = true;  // also when no answer comes
+    const s32 answer = AskAlone(IOSRT_WRITES_ALLOW, &room, static_cast<u32>(list.size()), known);
     if (known && answer == 0) return MountSharedCard(error, true);
     error = "RiftWii's piece did not allow writes (" + std::to_string(answer) + ")";
     return false;
 }
 
+bool EndSdWritesThroughPiece(std::string& error) {
+    UnmountSharedCard();
+    return MountSharedCard(error);
+}
+
 bool AskPieceWrites(PieceWrites& out, std::string& error) {
     iosrt_state state;
     if (!ReadPieceState(false, state, error)) return false;
-    out.refused = state.shared.writes;
-    out.done = state.shared.written;
-    out.sectors = state.shared.written_sectors;
-    out.failed = state.shared.failed_writes;
-    out.tried_again = state.card.write_errors;
-    out.stopped = state.card.writes_stopped != 0;
+    out = WritesOf(state);
+    return true;
+}
+
+bool TakeLastPieceWrites(PieceWrites& out, bool& known) {
+    if (!g_last_writes.was) return false;
+    out = g_last_writes.counts;
+    known = g_last_writes.known;
+    g_last_writes = {};
     return true;
 }
 

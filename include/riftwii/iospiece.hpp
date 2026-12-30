@@ -156,4 +156,14 @@ bool names_sd_slot(const DolHeader& dol, const std::function<const std::uint8_t*
 bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
                        std::string& error);
 
+// The list for IOSRT_WRITES_ALLOW: `count` sectors of the card from `first` on, without
+// those of `keep_out`, the game's files. Sorted, and joined where they touch. Empty, with
+// the reason, when there is nothing to keep out of, a place no card has, or more than fit.
+std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment> keep_out,
+                                         std::string& error);
+
+// What of those files the disc's list doesn't have: a WBFS file's header and table, and
+// its blocks without data. In the order of the card.
+std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map);
+
 }  // namespace riftwii

@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 5u
+#define IOSRT_VERSION 8u
 /* The card for others: the loader, and RiftWii's code beside a game. The name and
  * the requests are d2x's, so what reads the card through d2x can use it as it is.
  * It writes only after IOSRT_WRITES_ALLOW. */
@@ -49,20 +49,29 @@ enum {
     IOSRT_DISC_SET = 8, /* in: struct iosrt_disc_list and its pieces */
     IOSRT_DISC_CLEAR = 9,
     IOSRT_DISC_READ = 10, /* only for the detours. in: struct iosrt_card_range, of the disc */
+    /* 11 to 13 are the USB drive's, on the branch that has it. */
     /* Lets the shared card be written, inside of a range that is never the card's
-     * first sector, and never where the game's image is. Only with an image set,
-     * and until that or the card goes. Nothing but a test command asks for it. */
-    IOSRT_WRITES_ALLOW = 11 /* in: struct iosrt_card_range */
+     * first sector, and never in one of the places given or where the disc's pieces
+     * are. Only with an image set, and until that or the card goes. Nothing but a
+     * test command asks for it. */
+    IOSRT_WRITES_ALLOW = 14 /* in: struct iosrt_writes and its places */
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
 #define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
-#define IOSRT_READ_ONLY (-104) /* no writes, or not there */
+#define IOSRT_READ_ONLY (-105) /* no writes, or not there (-104 is the USB drive's) */
 
 #define IOSRT_SECTOR_BYTES 512u
 #define IOSRT_CARD_ROOM_SECTORS 64u
 struct iosrt_card_range {
     uint32_t sector, count;
+};
+/* Where writes may go: a range of the card, and behind it `places` more ranges, one
+ * after the other, that no write may touch. Those are for all of the game's files, as
+ * the disc's list knows only what the disc has: not a WBFS file's header and table,
+ * nor its blocks without data. No sectors at all: no writes from here on. */
+struct iosrt_writes {
+    uint32_t first, count, places;
 };
 /* Of the words of those sectors, in order. Both sides make it with this. */
 struct iosrt_sum {
