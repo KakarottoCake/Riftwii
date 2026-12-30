@@ -67,6 +67,7 @@ int32_t iosrt_image_allow(const struct iosrt_writes *list, uint32_t bytes) {
     kept_count = 0;
     if (!iosrt_state.disc.set || list == 0 || ((uint32_t)list & 31) != 0 || bytes < sizeof(*list))
         return IOSRT_BAD_REQUEST;
+    /* The likely refusal: a game in very many pieces leaves too little room. */
     most = (IOSRT_DISC_PIECES - iosrt_state.disc.pieces) * sizeof(pieces[0]) / sizeof(*kept);
     if (bytes - sizeof(*list) > most * sizeof(*kept)) return IOSRT_BAD_REQUEST;
     /* The cache may still have what was there before. */

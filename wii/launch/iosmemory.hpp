@@ -82,9 +82,10 @@ bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std
 // read comes from it.
 bool EndSdWritesThroughPiece(std::string& error);
 // What the piece counted: writes it refused, did (and their sectors) and could not do,
-// tries that went wrong, and whether it writes no more after one it isn't sure of.
+// tries that went wrong, good ones the card had to be told were over, and whether it
+// writes no more after one it isn't sure of.
 struct PieceWrites {
-    std::uint32_t refused = 0, done = 0, sectors = 0, failed = 0, tried_again = 0;
+    std::uint32_t refused = 0, done = 0, sectors = 0, failed = 0, tried_again = 0, told_to_stop = 0;
     bool stopped = false;
 };
 bool AskPieceWrites(PieceWrites& out, std::string& error);

@@ -15,6 +15,7 @@
 #include <string>
 
 #include "console.hpp"
+#include "d2xsd.hpp"
 #include "guiscript.hpp"
 #include "log.hpp"
 #include "menu.h"
@@ -194,6 +195,13 @@ u8* g_save_stack = nullptr;
 constexpr unsigned kSaveWaitMs = 3000;
 
 void* SaveReport(void*) {
+#ifdef RIFTWII_TEST_BUILD
+    // The card is with RiftWii's piece in IOS: nothing of a crashed RiftWii may write there.
+    if (sd_held_by_ios_piece()) {
+        g_save_done = true;
+        return nullptr;
+    }
+#endif
     // The open log gets it line by line (logf takes 1 KB at a time).
     const char* line = g_report;
     while (*line != '\0') {
@@ -216,9 +224,11 @@ void* SaveReport(void*) {
     ShowOnScreen();
     const bool loop = CurrentRestartNote().kind == RestartKind::Crashed &&
                       ticks_to_secs(gettime() - g_started) < kCrashLoopSeconds;
-    if (g_phase != CrashPhase::Early) {
-        PrintIndented("\nSaving this to sd:/riftwii/crash.txt...");
-    }
+    bool saves = g_phase != CrashPhase::Early;
+#ifdef RIFTWII_TEST_BUILD
+    saves = saves && !sd_held_by_ios_piece();
+#endif
+    if (saves) PrintIndented("\nSaving this to sd:/riftwii/crash.txt...");
     // The restart note carries the registers too (no card needed): the
     // next start logs them, so a report has them even when saving hung.
     // Its first line is Home's notice.

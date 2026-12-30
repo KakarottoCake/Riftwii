@@ -11,6 +11,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "arm926.hpp"
@@ -412,6 +413,7 @@ struct Slot {
     int waits_for_more = 0;                   // so many writes, answered or not, leave it waiting for blocks
     bool receiving = false;                   // so it takes nothing but a status and a stop
     int stops = 0;
+    u32 stop_answer = 0xC00;                  // to the next stop alone
     u32 write_answer = 0x900;                 // what the next write alone is answered with
     int statuses = 0;
     u32 wii_sector = 0x80000000;  // has the word of a Wii disc's start
@@ -500,7 +502,7 @@ struct Slot {
             EXPECT_TRUE(takes_writes && receiving && blocks == 0);  // an error to a card that does not
             ++stops;
             receiving = false;
-            return answer(reply, {0xC00});
+            return answer(reply, {std::exchange(stop_answer, 0xC00)});
         case 0x19: {
             if (!takes_writes) break;
             const u32 sector = high_capacity ? argument : argument / 512;
@@ -1648,7 +1650,7 @@ void test_stopped_writes() {
         p.slot.refused_writes = p.slot.waits_for_more = 1;
         EXPECT_EQ(p.shared_write(8000, 3, p.kFrom), 0u);
         EXPECT_TRUE(p.slot.stops == 1 && p.slot.writes.size() == 2 && p.is_there(8000, 3));
-        EXPECT_EQ(p.state().card.write_errors, 1u);
+        EXPECT_TRUE(p.state().card.write_errors == 1 && p.state().card.good_stops == 0);
         p.check_read(0x01000000, 64, 0);
     }
     {
@@ -1665,6 +1667,16 @@ void test_stopped_writes() {
         p.slot.waits_for_more = 1;
         EXPECT_EQ(p.shared_write(8000, 3, p.kFrom), 0u);
         EXPECT_TRUE(p.slot.stops == 1 && p.slot.writes.size() == 1 && p.slot.statuses > 20 && p.is_there(8000, 3));
+        EXPECT_TRUE(p.state().card.write_errors == 0 && p.state().card.good_stops == 1);
+    }
+    for (const u32 bit : {26u, 19u}) {
+        WritableGame p;  // the same, and only the answer to the stop says that it did not go well
+        p.fill(3);
+        p.slot.waits_for_more = 1;
+        p.slot.stop_answer = 1u << bit | 0xC00;
+        EXPECT_EQ(p.shared_write(8000, 3, p.kFrom), 0u);
+        EXPECT_TRUE(p.slot.stops == 1 && p.slot.writes.size() == 2 && p.is_there(8000, 3));
+        EXPECT_TRUE(p.state().card.write_errors == 1 && p.state().card.good_stops == 1);
     }
     {
         WritableGame p;  // no stop helps

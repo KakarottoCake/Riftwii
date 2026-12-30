@@ -145,7 +145,8 @@ bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, const Piec
     return true;
 }
 
-// The places no write may go to, each asked for once. `head`: where the game's file starts.
+// The places no write may go to, each asked for once. `head`: where the game's file
+// starts. `map`: where the card has the disc as it is, so nothing for an RVZ.
 bool AllRefused(Room& room, u64 start, u64 blocks, u64 head, const std::vector<Fragment>& files,
                 const D2xFragmentList& map, PieceWrites& before, u32& asked, std::string& error) {
     const auto refused = [&](const char* what, u64 first, u32 count) {
@@ -159,10 +160,14 @@ bool AllRefused(Room& room, u64 start, u64 blocks, u64 head, const std::vector<F
         !refused("the start of the game's files", first, 1) ||
         !refused("a place that runs into the game's files", first - 1, 2) ||
         !refused("the end of the game's files", end - 1, 1) ||
-        !refused("a place that runs out of the game's files", end - 1, 2) ||
-        !refused("the start of the disc", map.entries.front().sector, 1) ||
-        !refused("the end of the disc", u64(map.entries.back().sector) + map.entries.back().count - 1, 1))
+        !refused("a place that runs out of the game's files", end - 1, 2))
         return false;
+    if (!map.entries.empty()) {
+        const D2xFragment& last = map.entries.back();
+        if (!refused("the start of the disc", map.entries.front().sector, 1) ||
+            !refused("the end of the disc", u64(last.sector) + last.count - 1, 1))
+            return false;
+    }
     // A WBFS file's header and table, its blocks without data, most of an RVZ.
     std::vector<Fragment> unused = outside_of_disc(files, map);
     constexpr std::size_t kMost = 8;
@@ -189,9 +194,9 @@ bool WriteBesideGame(Room& room, const ImageGame& game, PieceWrites& before, u32
     if (!piece_game_files(game, files, error)) return false;
     const u64 head = files.empty() ? 0 : files.front().sector;
     std::sort(files.begin(), files.end(), [](const Fragment& a, const Fragment& b) { return a.sector < b.sector; });
-    D2xFragmentList map = game.fragments;
-    if (game.format == UsbImageFormat::Rvz) map.entries.assign(1, {0, static_cast<u32>(files.front().sector), 1});
-    if (blocks < 3 || start + blocks > 0x100000000ull || files.empty() || map.entries.empty()) {
+    const bool rvz = game.format == UsbImageFormat::Rvz;
+    const D2xFragmentList map = rvz ? D2xFragmentList{} : game.fragments;
+    if (blocks < 3 || start + blocks > 0x100000000ull || files.empty() || map.entries.empty() != rvz) {
         error = "the card's volume or the game has no place that could be written or guarded";
         return false;
     }
@@ -226,16 +231,23 @@ void JudgeWrites(const PieceWrites& before, u32 asked, std::string& error) {
     PieceWrites now;
     bool known = false;
     if (!TakeLastPieceWrites(now, known)) return;  // it was never told to write
+    const u32 refused = now.refused - before.refused;
     if (known)
         SayWithIosPiece("Piece write test: " + std::to_string(now.done) + " writes of " + std::to_string(now.sectors) +
-                        " sectors, " + std::to_string(now.refused - before.refused) + " of " + std::to_string(asked) +
+                        " sectors, " + std::to_string(refused) + " of " + std::to_string(asked) +
                         " refused, " + std::to_string(now.failed) + " failed, " + std::to_string(now.tried_again) +
-                        " tries went wrong");
+                        " tries went wrong, " + std::to_string(now.told_to_stop) + " good ones needed a stop");
     constexpr u32 kLeast = (kBig.bytes + kRenamed.bytes + kGone.bytes) / 512;
     const std::string sep = error.empty() ? "" : "; ";
-    if (!known || now.failed != 0 || now.stopped || now.refused != before.refused + asked)
+    const std::string check = ". THE CARD MAY BE DAMAGED: check it for errors on a computer before you use it again";
+    if (!known || now.failed != 0 || now.stopped)
         error += sep + (known ? "not all of the writes were done" : "nobody knows whether the writes were done") +
-                 ". THE CARD MAY BE DAMAGED: check it for errors on a computer before you use it again";
+                 check;
+    else if (refused != asked)
+        // More than asked for: one that libfat needed was among them.
+        error += sep + "the piece refused " + std::to_string(refused) + " writes, but " + std::to_string(asked) +
+                 " were meant to be refused" +
+                 (refused > asked ? ", so some of the files' own are missing" + check : std::string());
     else if (error.empty() && now.sectors < kLeast)
         error = "the piece counted fewer sectors than were written";
 }

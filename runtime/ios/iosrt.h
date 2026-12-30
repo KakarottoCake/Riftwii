@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 8u
+#define IOSRT_VERSION 9u
 /* The card for others: the loader, and RiftWii's code beside a game. The name and
  * the requests are d2x's, so what reads the card through d2x can use it as it is.
  * It writes only after IOSRT_WRITES_ALLOW. */
@@ -177,6 +177,7 @@ struct iosrt_card_state {
     /* It is not known what a write left on the card. No other is tried then,
      * until the card is started anew. */
     uint32_t writes_stopped;
+    uint32_t good_stops; /* writes that went well, but the card had to be told that they were over */
 };
 
 /* What came to the shared card's device, from the program's start on. */

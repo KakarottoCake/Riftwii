@@ -350,8 +350,11 @@ static int is_done(int went_wrong, uint32_t *errors) {
         }
         if (tell && !told) {
             told = 1;
-            /* What became of it the next status says. */
+            if (!went_wrong) ++iosrt_state.card.good_stops;
+            /* Some errors are gone once the card has named them, so the next status may
+             * not have what this answer says. */
             send(STOP, TYPE_AC, REPLY_R1B, 0, 0, 0);
+            *errors |= reply[0] & WRITE_ERRORS;
         }
         if (!pause(1000)) return 0;
     }

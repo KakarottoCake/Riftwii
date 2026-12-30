@@ -130,7 +130,7 @@ Use a card nobody needs; without those words the command does nothing. It needs 
 WBFS (in parts too) or RVZ and no folder `sd:/riftwii/piecewrite` yet. First it asks for
 writes that must be refused, each with the data that is there already: to the volume's
 first and last sector, to and across the ends of the game's files, to the ends of the
-disc, and to the parts of those files that the disc has nothing of (a WBFS file's header,
+disc (not for an RVZ, whose disc is not on the card as it is), and to the parts of those files that the disc has nothing of (a WBFS file's header,
 its table, its unused blocks). Of those parts it takes the first and last four when there
 are more. Then it writes, changes, renames and deletes files in that folder. It mounts the
 card anew, so that libfat's cache can't answer, reads them back through the piece, takes
@@ -139,7 +139,8 @@ game before, between and after the writes. It ends without starting the game. Th
 counts are read once more after libfat has let go of the card, as it writes what it kept
 back only then, and also when a step before failed. If a write failed, or the counts can't
 be had, the command fails and says that the card may be damaged and must be checked on a
-computer.
+computer. If RiftWii itself crashes while the piece has the card, it writes no
+`crash.txt`, says that nothing was saved, and gives the report to the debug port.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
@@ -329,7 +330,8 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
   times with the same data. When it can't tell what the card did, it writes no more until
   the card is started anew.
 - **A card that still waits for blocks** after a write is told to stop (CMD12): at once when
-  the write failed, otherwise after 20 looks. What is known: RiftWii's code beside a game
+  the write failed, otherwise after 20 looks. An error in its answer counts as one of the
+  write's, and the good writes that needed a stop are counted. What is known: RiftWii's code beside a game
   sends no stop of its own after a write of several sectors, only waits, and
   d2x's and saoirse's names for a reply's fourth word speak of a stop, so the card slot
   seems to end a write that went well. What is not: whether it also ends one that failed,
