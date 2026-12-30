@@ -786,8 +786,12 @@ u32 allow(Piece& p, const Bytes& list, u32 at = kWritesAt, u32 bytes = 0) {
 }
 Bytes write_list(u32 first, u32 count, const std::vector<Fragment>& files = kFiles) {
     std::string error;
-    const Bytes out = ios_write_list(first, count, files, error);
+    std::vector<Fragment> places = files;
+    Bytes out(ios_write_list_bytes(files.size()));
+    std::size_t bytes = 0;
+    EXPECT_TRUE(put_ios_write_list(first, count, places, out.data(), out.size(), bytes, error));
     EXPECT_EQ(error, "");
+    out.resize(bytes);
     return out;
 }
 

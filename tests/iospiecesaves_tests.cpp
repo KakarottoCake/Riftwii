@@ -358,24 +358,38 @@ bool only_there(const Bytes& before, const Bytes& after, const std::set<u32>& pl
 
 // What the runtime has of its own, as beside a game.
 struct Room {
-    rtfs_context fs;
-    alignas(32) rtfs_request request;
-    alignas(32) u8 fat_sector[512];
-    alignas(32) u8 sector[512];
-    alignas(32) u8 bounce[4096];
     alignas(32) u8 log[512];
     alignas(32) u8 game[0x10000];
     alignas(32) char paths[256];
     alignas(32) u8 out[64];
     rtfs_iovec vectors[4];
     rtfs_attr_block attributes;
-    // For the calls that go all the way through runtime/resident/rt_hook.c.
     rt_context context;
     alignas(32) rt_fs_state state;
     alignas(32) rt_restart_block restart;
     alignas(32) u8 staged[0x400];
 };
 u32 low(const void* p) { return static_cast<u32>(HighAddress(p)); }
+
+// Where the piece may write on such a card, as the loader works it out.
+PieceWritePlaces write_places(const Card& card, const std::vector<Fragment>& read_only) {
+    Fat32Volume volume;
+    PieceWritePlaces out;
+    std::string error;
+    const BlockReader reader = [&card](std::uint64_t first, u32 count, u8* to) {
+        if ((first + count) * 512 > card.image.bytes.size()) return false;
+        std::copy_n(card.image.bytes.begin() + static_cast<std::ptrdiff_t>(first * 512), count * 512, to);
+        return true;
+    };
+    EXPECT_TRUE(Fat32Volume::mount(reader, volume, error));
+    EXPECT_TRUE(piece_write_places(volume.geometry(), read_only, {}, out, error));
+    EXPECT_EQ(error, "");
+    return out;
+}
+
+struct Playing;
+Playing* g_playing = nullptr;
+std::int32_t transfer_for_hook(u32 sector, u32 count, u32 buffer, u32 write);
 
 struct Playing : Game {
     Card& card;
@@ -389,10 +403,8 @@ struct Playing : Game {
         slot.image = &card.image.bytes;
         EXPECT_EQ(now(IOSRT_CARD_START), 0u);
         EXPECT_EQ(set_disc(*this, disc_list(card.disc)), 0u);
-        std::string error;
-        const Bytes list = ios_write_list(kVolumeAt + 1, card.image.total_sectors - 2, read_only, error);
-        EXPECT_EQ(error, "");
-        EXPECT_EQ(allow(*this, list), 0u);
+        const PieceWritePlaces places = write_places(card, read_only);
+        EXPECT_EQ(allow(*this, write_list(places.first, places.count, places.keep_out)), 0u);
 
         std::memset(static_cast<void*>(&room), 0, sizeof(room));
         rtfat_volume volume{};
@@ -405,11 +417,17 @@ struct Playing : Game {
         volume.dir_cluster = kSaves;
         volume.alloc_hint = 98;  // right before the game's file
         volume.root_cluster = kRoot;
-        EXPECT_EQ(rtfs_init(&room.fs, &volume, kPrefix, 3), RTFAT_OK);
-        EXPECT_EQ(rtfs_enable_file_device(&room.fs), RTFAT_OK);
+        EXPECT_EQ(rtfs_init(&room.state.fs, &volume, kPrefix, 3), RTFAT_OK);
+        EXPECT_EQ(rtfs_enable_file_device(&room.state.fs), RTFAT_OK);
+        room.context.magic = RT_CONTEXT_MAGIC;
+        room.context.flags = RT_FLAG_FS;
+        room.context.fs_state = low(&room.state);
+        room.context.sdio_sdhc = RT_SD_D2X;
+        rt_host_fs_transfer = transfer_for_hook;
+        g_playing = this;
     }
 
-    // As rt_hook.c sends it to /dev/sdio/sdhc, and again while it fails.
+    // As rt_hook.c sends the log's sector, and again while it fails.
     int transfer(u32 sector, u32 count, bool write, u32 buffer) {
         for (u32 tries = 0; tries < kTries; ++tries)
             if ((write ? send(sector, count, buffer) : fetch(sector, count, buffer)) == 0) return 0;
@@ -436,23 +454,30 @@ struct Playing : Game {
         for (u32 i = 0; i < count * 512; i += 32) arm.seen(kFrom + i);  // what was there before
         return static_cast<u8*>(HighAddress(buffer));
     }
-    // One call of the game's, to its end.
-    int call(rtfs_ipc ipc) {
-        rtfs_request& r = room.request;
-        r.fat.bounce = low(room.bounce);
-        r.fat.bounce_bytes = sizeof(room.bounce);
-        r.fat.fast_io = 1;
-        rtfs_begin(&room.fs, &r, &ipc);
-        EXPECT_TRUE(r.classification != RTFS_PASS_THROUGH);
-        r.fat.fat_sector = room.fat_sector;
-        r.fat.sector = room.sector;
-        if (r.classification == RTFS_NEEDS_IO) {
-            for (u32 guard = 0; rtfs_step(&room.fs, &r) == RTFAT_IO; ++guard) {
-                EXPECT_TRUE(guard < 100000);
-                r.fat.io_status = transfer(r.fat.io_lba, r.fat.io_count, r.fat.io_write != 0, r.fat.io_buffer);
-            }
+    // One call of the game's, through the runtime's hook, which waits for its end and sends
+    // again what failed.
+    int call(const rtfs_ipc& ipc) {
+        g_playing = this;
+        HighAddress args[8];
+        for (HighAddress& arg : args) arg = 0u;
+        args[0] = static_cast<u32>(ipc.fd);
+        switch (ipc.command) {
+        case RTFS_CMD_OPEN: args[0] = ipc.args.open.path, args[1] = ipc.args.open.mode; break;
+        case RTFS_CMD_READ:
+        case RTFS_CMD_WRITE: args[1] = ipc.args.readwrite.data, args[2] = ipc.args.readwrite.length; break;
+        case RTFS_CMD_SEEK: args[1] = static_cast<u32>(ipc.args.seek.where), args[2] = ipc.args.seek.whence; break;
+        case RTFS_CMD_IOCTL:
+            args[1] = ipc.args.ioctl.request;
+            args[2] = ipc.args.ioctl.in;
+            args[3] = ipc.args.ioctl.in_len;
+            args[4] = ipc.args.ioctl.out;
+            args[5] = ipc.args.ioctl.out_len;
+            break;
+        default: EXPECT_EQ(ipc.command, static_cast<u32>(RTFS_CMD_CLOSE));
         }
-        return r.result;
+        u32 result = 0xDEAD;
+        EXPECT_EQ(rt_on_ipc(&room.context, RT_IPC_SYNC(ipc.command), args, &result), 1);
+        return static_cast<int>(result);
     }
     static rtfs_ipc ipc(u32 command, int fd = -1) {
         rtfs_ipc out{};
@@ -531,6 +556,10 @@ struct Playing : Game {
         return transfer(card.log_sector, 1, true, low(room.log));
     }
 };
+
+std::int32_t transfer_for_hook(u32 sector, u32 count, u32 buffer, u32 write) {
+    return write != 0 ? g_playing->send(sector, count, buffer) : g_playing->fetch(sector, count, buffer);
+}
 
 // --- a session with saves --------------------------------------------------------------
 
@@ -675,11 +704,14 @@ void test_read_only_files() {
     EXPECT_TRUE(state.shared.writes == 3 * kTries && state.card.writes_stopped == 0);
     // It is no fault of the card's: a save beside it still works.
     EXPECT_EQ(p.create("new.bin"), 0);
-    // The card's first sector, the volume's, and what is behind it.
+    // The card's first sector, the volume's, its reserved ones but FSInfo's, and what is behind it.
     p.arm.memory[Playing::kFrom] = 1;
-    for (const u32 sector : {0u, kVolumeAt - 1, kVolumeAt, kVolumeAt + card.image.total_sectors - 1})
+    for (const u32 sector : {0u, kVolumeAt - 1, kVolumeAt, kVolumeAt + 2, kVolumeAt + card.image.reserved - 1,
+                             kVolumeAt + card.image.total_sectors})
         EXPECT_EQ(p.shared_write(sector, 1, Playing::kFrom), kReadOnly);
     EXPECT_EQ(look_at(card.image.bytes, card.image).wrong, "");
+
+    EXPECT_EQ(p.shared_write(kVolumeAt + 1, 1, Playing::kFrom), 0u);
 
     // What a pack's compiled entries say of the card: its files' sectors, whole ones.
     const std::vector<rt_entry> entries = {{0, 5000, 100, 500, RT_KIND_SD, 0},  {100, 7000, 512, 0, RT_KIND_SD, 0},
@@ -692,9 +724,33 @@ void test_read_only_files() {
     EXPECT_TRUE(card_places({}).empty());
 }
 
+// Only the volume's last cluster is free: a save takes it, to its last sector, and the next has no room.
+void test_full_card() {
+    Card card;
+    const Look before = look_at(card.image.bytes, card.image);
+    for (u32 cluster = 2; cluster < kClusters + 1; ++cluster) {
+        if (before.used.count(cluster) != 0) continue;
+        for (u32 copy = 0; copy < 2; ++copy)
+            for (u32 i = 0; i < 4; ++i)
+                card.image.bytes[(kVolumeAt + card.image.reserved + copy * card.image.fat_sectors) * 512 + cluster * 4 + i] =
+                    i == 3 ? 0x0F : i == 0 ? 0xF7 : 0xFF;  // bad ones, which nobody takes
+    }
+    Playing p(card, card.read_only);
+    const int fd = p.open("banner.bin");
+    EXPECT_EQ(p.seek(fd, 0, 2), 700);
+    EXPECT_EQ(p.write(fd, 1300, 8), 1300);
+    EXPECT_TRUE(p.write(fd, 512, 9) < 0);
+    const iosrt_state state = p.state();
+    EXPECT_TRUE(state.shared.writes == 0 && state.shared.failed_writes == 0);
+    Bytes wanted = numbered(700, 6);
+    for (const u8 byte : numbered(1300, 8)) wanted.push_back(byte);
+    const std::size_t last = card.image.cluster_lba(kClusters + 1) * 512;
+    EXPECT_TRUE(std::equal(wanted.begin() + 1024, wanted.end(), card.image.bytes.begin() + static_cast<std::ptrdiff_t>(last)));
+    EXPECT_EQ((last + 1024) / 512, std::size_t{kVolumeAt} + card.image.total_sectors);
+}
+
 // --- through the runtime's own hooks -------------------------------------------------------
 
-Playing* g_playing = nullptr;
 std::string g_said;  // what IOS was asked, in order
 
 // The game's own Reset (rt_reset_on_os_restart) writes its request with the game's IOS_Ioctlv.
@@ -723,9 +779,7 @@ struct ResetTest {
         before = card.image.bytes;
 
         Room& room = play.room;
-        room.context.magic = RT_CONTEXT_MAGIC;
         room.context.sdio_fd = 5;
-        room.context.sdio_sdhc = RT_SD_D2X;
         room.context.restart.block = low(&room.restart);
         room.context.restart.lba = sector;
         room.context.restart.open_sync = room.context.restart.close_sync = room.context.restart.ioctlv_sync = 1;
@@ -857,17 +911,8 @@ void test_dlc(bool in_cache) {
     title.tmd_size = title.card_size = title.card_offset = static_cast<u32>(tmd.size());
 
     rt_fs_state& state = room.state;
-    state.fs = room.fs;
     // On the console the table is in the runtime's block too: any address will do for a pointer.
     rtdlc_init(&state.dlc, "/pack", &title, 1, room.staged);
-    room.context.magic = RT_CONTEXT_MAGIC;
-    room.context.flags = RT_FLAG_FS;
-    room.context.fs_state = low(&state);
-    room.context.sdio_sdhc = RT_SD_D2X;
-    g_playing = &p;
-    rt_host_fs_transfer = [](u32 sector, u32 count, u32 buffer, u32 write) -> std::int32_t {
-        return write != 0 ? g_playing->send(sector, count, buffer) : g_playing->fetch(sector, count, buffer);
-    };
     rt_host_fs_open_sync = [](const char*, u32) -> std::int32_t { return 5; };
     rt_host_fs_close_sync = [](std::int32_t) -> std::int32_t { return 0; };
 
@@ -917,7 +962,6 @@ void test_dlc(bool in_cache) {
     EXPECT_EQ(es(0x23, {handle, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0), 0);
     EXPECT_TRUE(es(0x0A, {handle}, 0x1000) < 0);
     p.slot.gone = false;
-    rt_host_fs_transfer = nullptr;
     rt_host_fs_open_sync = nullptr;
     rt_host_fs_close_sync = nullptr;
     g_playing = nullptr;
@@ -1135,6 +1179,7 @@ int main(int argc, char** argv) {
     } else {
         test_session();
         test_read_only_files();
+        test_full_card();
         test_old_names();
         for (const bool in_cache : {true, false}) {
             test_reset(in_cache);

@@ -3941,21 +3941,14 @@ bool piece_game_files(const ImageGame& game, std::vector<Fragment>& out, std::st
     }
     std::unique_ptr<ImageVolume> volume;
     if (!mount_image_volume(&sd_read, volume, error)) return false;
+    std::vector<VolumeEntry> entries;
+    std::vector<std::string> siblings, paths;
+    if (!volume->list(game.path.substr(prefix.size() - 1, slash - (prefix.size() - 1)), entries, error)) return false;
+    for (const VolumeEntry& entry : entries) siblings.push_back(entry.name);
+    if (!piece_game_paths(game.path, game.format, game.id, kRvzStubDir, siblings, paths, error)) return false;
     UsbImage image;
-    if (game.format == UsbImageFormat::Rvz) {
-        const std::string beside = std::string(kRvzStubDir) + "/" + game.id;
-        if (!add_piece(*volume, prefix, game.path, image, error) ||
-            !add_piece(*volume, prefix, beside + ".stub", image, error) ||
-            !add_piece(*volume, prefix, beside + ".groups", image, error))
-            return false;
-    } else {
-        std::vector<VolumeEntry> entries;
-        std::vector<std::string> siblings;
-        if (!volume->list(game.path.substr(prefix.size() - 1, slash - (prefix.size() - 1)), entries, error))
-            return false;
-        for (const VolumeEntry& entry : entries) siblings.push_back(entry.name);
-        if (!make_image(*volume, prefix, game.path, siblings, game.format, image, error)) return false;
-    }
+    for (const std::string& path : paths)
+        if (!add_piece(*volume, prefix, path, image, error)) return false;
     for (const UsbImagePiece& piece : image.pieces) {
         const std::vector<Fragment>& places = piece.file.fragments;
         out.insert(out.end(), places.begin(), places.end());

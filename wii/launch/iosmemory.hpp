@@ -74,24 +74,29 @@ bool IosPieceHasGame();
 
 // For piecewrite.hpp alone, with a game in the piece: the card is mounted anew so that
 // writes go through the piece, which takes them inside of these sectors and never in one
-// of `keep_out`, all of the game's files and more. EndIosPieceGame ends it. After a
+// of `keep_out`, all of the game's files and more, which it puts in order. EndIosPieceGame ends it. After a
 // failure `sd:` may be gone until then.
-bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std::vector<Fragment>& keep_out,
+bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, std::vector<Fragment>& keep_out,
                              std::string& error);
 // The card mounted anew, for reading only: what was written is on it then, and what is
 // read comes from it. The piece still takes writes, but none of RiftWii's own.
 bool EndSdWritesThroughPiece(std::string& error);
-// What the piece counted: writes it refused, did (and their sectors) and could not do,
-// tries that went wrong, good ones the card had to be told were over, and whether it
-// writes no more after one it isn't sure of.
+// What the piece counted since writes were let through to it: writes it refused, did (and
+// their sectors) and could not do, tries that went wrong, good ones the card had to be told
+// were over, and whether it writes no more after one it isn't sure of.
 struct PieceWrites {
     std::uint32_t refused = 0, done = 0, sectors = 0, failed = 0, tried_again = 0, told_to_stop = 0;
     bool stopped = false;
+    // None failed or was refused, on RiftWii's side either, but for those that were to be.
+    bool all_well = false;
 };
 bool AskPieceWrites(PieceWrites& out, std::string& error);
+// The next write is one the piece has to refuse.
+void ExpectRefusedPieceWrite();
 // The last word on a turn with writes, after EndIosPieceGame: what the piece counted once
 // libfat had let go of the card, so with all it had kept back. False when no such turn
-// was, or the piece did not say (`known`), so nobody knows.
+// was, or the piece did not say (`known`), so nobody knows. When not all went well,
+// RiftWii has already stopped writing to the card for good (keep_sd_unwritten, d2xsd.hpp).
 bool TakeLastPieceWrites(PieceWrites& out, bool& known);
 
 // Takes the card back after a launch that came back. Nothing when the piece has

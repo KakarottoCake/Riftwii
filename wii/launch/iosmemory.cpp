@@ -78,6 +78,12 @@ struct LastWrites {
     PieceWrites counts;
 };
 LastWrites g_last_writes;
+// As the piece and d2xsd.cpp had counted when writes were let through, as both count on.
+struct {
+    PieceWrites piece;
+    u32 bad_requests = 0, failed_here = 0;
+    u32 to_be_refused = 0;  // since then
+} g_before_writes;
 // Who has the card since RiftWii last let go of it for the piece.
 IosCardTurn g_card_turn;
 
@@ -385,7 +391,9 @@ const char* CardErrorText(u32 error) {
                                       "the card could not be selected",
                                       "the card's settings were refused",
                                       "sectors no such card can have",
-                                      "a read failed"};
+                                      "a read failed",
+                                      "a write failed, or nobody knows what became of it",
+                                      "it was not surely the card from the start any more, so nothing was written"};
     return error < std::size(kTexts) ? kTexts[error] : "an unknown error";
 }
 
@@ -561,6 +569,10 @@ bool TakeCard(std::string& why) {
         why = "the card could not be mounted again";
         return false;
     }
+    if (sd_kept_unwritten()) {
+        Say("IOS memory: RiftWii has the card back, but only reads it: not all writes surely went well");
+        return true;
+    }
     LogReopen();
     Say("IOS memory: RiftWii has the card back");
     return true;
@@ -715,19 +727,35 @@ s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
 }
 
 PieceWrites WritesOf(const iosrt_state& state) {
+    const PieceWrites& before = g_before_writes.piece;
     PieceWrites out;
-    out.refused = state.shared.writes;
-    out.done = state.shared.written;
-    out.sectors = state.shared.written_sectors;
-    out.failed = state.shared.failed_writes;
-    out.tried_again = state.card.write_errors;
-    out.told_to_stop = state.card.good_stops;
+    out.refused = state.shared.writes - before.refused;
+    out.done = state.shared.written - before.done;
+    out.sectors = state.shared.written_sectors - before.sectors;
+    out.failed = state.shared.failed_writes - before.failed;
+    out.tried_again = state.card.write_errors - before.tried_again;
+    out.told_to_stop = state.card.good_stops - before.told_to_stop;
     out.stopped = state.card.writes_stopped != 0;
+    out.all_well = out.failed == 0 && !out.stopped && state.shared.bad_requests == g_before_writes.bad_requests &&
+                   out.refused == g_before_writes.to_be_refused &&
+                   failed_ios_piece_writes() - g_before_writes.failed_here == g_before_writes.to_be_refused;
     return out;
 }
 
+bool CountWritesFromNow(std::string& error) {
+    iosrt_state state;
+    if (!ReadPieceState(false, state, error)) return false;
+    g_before_writes = {};
+    const PieceWrites now = WritesOf(state);
+    g_before_writes.piece = now;
+    g_before_writes.bad_requests = state.shared.bad_requests;
+    g_before_writes.failed_here = failed_ios_piece_writes();
+    return true;
+}
+
 // After libfat has written what it kept back, which it only does as it is unmounted, and
-// before the piece starts anew with the card: what became of the writes.
+// before the piece starts anew with the card: what became of the writes. Unless all is
+// surely well, RiftWii writes nothing more to this card, before it has even mounted it.
 void KeepLastWrites() {
     if (!g_piece_may_write) return;
     g_piece_may_write = false;
@@ -737,10 +765,13 @@ void KeepLastWrites() {
     g_last_writes.was = true;
     g_last_writes.known = ReadPieceState(false, state, why);
     if (!g_last_writes.known) {
+        keep_sd_unwritten();
         Say("IOS memory: the piece did not say what became of the writes: " + why);
         return;
     }
     g_last_writes.counts = WritesOf(state);
+    if (g_last_writes.counts.all_well) ios_piece_writes_went_well();
+    else keep_sd_unwritten();
     SayShared("IOS memory: piece after the last write: ", state.shared);
 }
 
@@ -832,36 +863,41 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
     return false;
 }
 
-bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std::vector<Fragment>& keep_out,
+bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, std::vector<Fragment>& keep_out,
                              std::string& error) {
     if (!g_piece_has_game) {
         error = "RiftWii's piece has no game";
         return false;
     }
-    const std::vector<std::uint8_t> list = ios_write_list(first, count, keep_out, error);
-    if (list.empty()) return false;
+    if (sd_kept_unwritten()) {
+        error = "an earlier write to the card went wrong, so RiftWii writes nothing more to it";
+        return false;
+    }
+    if (!g_piece_may_write && !CountWritesFromNow(error)) return false;
     // In MEM2 as it goes to IOS, in whole cache lines.
-    std::size_t allocation = (list.size() + 31) & ~std::size_t{31};
+    const std::size_t most_bytes = ios_write_list_bytes(keep_out.size());
+    std::size_t allocation = (most_bytes + 31) & ~std::size_t{31};
     void* const raw = mem::TryMem2Alloc(allocation);
     if (raw == nullptr) {
         error = "no room in MEM2 for the places the piece must not write to";
         return false;
     }
     NandBytes room(static_cast<u8*>(raw), &std::free);
-    std::memcpy(room.get(), list.data(), list.size());
+    std::size_t list_bytes = 0;
+    if (!put_ios_write_list(first, count, keep_out, room.get(), most_bytes, list_bytes, error)) return false;
     Say("IOS memory: A TEST: RiftWii WRITES to the card through its piece from here on, in " + std::to_string(count) +
         " sectors from " + std::to_string(first) + " without the files that are only read (" +
-        std::to_string((list.size() - sizeof(iosrt_writes)) / sizeof(iosrt_card_range)) + " places)");
+        std::to_string(keep_out.size()) + " places)");
     UnmountSharedCard();
     bool known = false;
     g_piece_may_write = true;  // also when no answer comes
-    const s32 answer = AskAlone(IOSRT_WRITES_ALLOW, &room, static_cast<u32>(list.size()), known);
+    const s32 answer = AskAlone(IOSRT_WRITES_ALLOW, &room, static_cast<u32>(list_bytes), known);
     if (known && answer == 0) return MountSharedCard(error, true);
     error = "RiftWii's piece did not allow writes (" + std::to_string(answer) + ")";
     iosrt_state state;
     std::string ignored;
     if (known && answer == IOSRT_BAD_REQUEST && ReadPieceState(false, state, ignored) && state.disc.set) {
-        const std::size_t places = (list.size() - sizeof(iosrt_writes)) / sizeof(iosrt_card_range);
+        const std::size_t places = keep_out.size();
         const std::uint32_t most = ios_write_places(state.disc.pieces);
         if (places > most)
             error += ": the files that are only read are in " + std::to_string(places) +
@@ -882,6 +918,8 @@ bool AskPieceWrites(PieceWrites& out, std::string& error) {
     out = WritesOf(state);
     return true;
 }
+
+void ExpectRefusedPieceWrite() { ++g_before_writes.to_be_refused; }
 
 bool TakeLastPieceWrites(PieceWrites& out, bool& known) {
     if (!g_last_writes.was) return false;

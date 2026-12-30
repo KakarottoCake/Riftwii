@@ -80,6 +80,17 @@ void share_sd_with_ios_piece(bool shared, bool writes = false);
 // `writes` says later; the interface libfat has fails them. One already past the check
 // still ends. Takes no lock and waits for nothing.
 void stop_ios_piece_writes();
+// Writes were let through to the piece, and nobody has found yet that all of them went well
+// (or found that they did not). Only that finding ends it, not an IOS reload.
+bool ios_piece_writes_in_doubt();
+void ios_piece_writes_went_well();
+// Writes that RiftWii asked the piece for and that failed or were refused, since RiftWii's
+// start. libfat drops an error of its last writes as it is unmounted, so they count here.
+std::uint32_t failed_ios_piece_writes();
+// They did not all go well, or nobody knows: from here on RiftWii writes nothing at all to
+// the card, through any driver, until it is started anew. Reading goes on.
+void keep_sd_unwritten();
+bool sd_kept_unwritten();
 bool sd_shared_by_ios_piece();
 #endif
 

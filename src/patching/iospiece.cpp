@@ -571,36 +571,85 @@ std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
                                       sizeof(iosrt_card_range));
 }
 
-std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment> keep_out,
-                                         std::string& error) {
+std::size_t ios_write_list_bytes(std::size_t places) {
+    return sizeof(iosrt_writes) + places * sizeof(iosrt_card_range);
+}
+
+bool put_ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment>& keep_out, std::uint8_t* out,
+                        std::size_t room, std::size_t& bytes, std::string& error) {
+    bytes = 0;
     for (const Fragment& place : keep_out) {
         if (place.sector >= 0x100000000ull || place.sector_count > 0x100000000ull - place.sector) {
             error = "one of the files to keep clear of is where no card has a sector";
-            return {};
+            return false;
         }
     }
     put_in_order(keep_out);
     if (keep_out.empty() || count == 0) {
         error = "there is nothing on the card to keep clear of";
-        return {};
+        return false;
     }
-    if (keep_out.size() > ios_write_places(0)) {
+    if (keep_out.size() > ios_write_places(0) || ios_write_list_bytes(keep_out.size()) > room) {
         error = "the files to keep clear of are in too many pieces: " + std::to_string(keep_out.size());
-        return {};
+        return false;
     }
-    std::vector<std::uint8_t> out(sizeof(iosrt_writes) + keep_out.size() * sizeof(iosrt_card_range));
-    put_be32(out.data() + offsetof(iosrt_writes, first), first);
-    put_be32(out.data() + offsetof(iosrt_writes, count), count);
-    put_be32(out.data() + offsetof(iosrt_writes, places), static_cast<std::uint32_t>(keep_out.size()));
-    std::uint8_t* at = out.data() + sizeof(iosrt_writes);
+    put_be32(out + offsetof(iosrt_writes, first), first);
+    put_be32(out + offsetof(iosrt_writes, count), count);
+    put_be32(out + offsetof(iosrt_writes, places), static_cast<std::uint32_t>(keep_out.size()));
+    std::uint8_t* at = out + sizeof(iosrt_writes);
     for (const Fragment& place : keep_out) {
         // One place can't be all 2^32 sectors: the card's first one is never a file's.
         put_be32(at, static_cast<std::uint32_t>(place.sector));
         put_be32(at + 4, static_cast<std::uint32_t>(place.sector_count));
         at += sizeof(iosrt_card_range);
     }
+    bytes = ios_write_list_bytes(keep_out.size());
     error.clear();
-    return out;
+    return true;
+}
+
+bool piece_game_paths(const std::string& path, UsbImageFormat format, const std::string& game_id,
+                      const std::string& made_dir, const std::vector<std::string>& siblings,
+                      std::vector<std::string>& out, std::string& error) {
+    if (format == UsbImageFormat::Rvz) {
+        const std::string made = made_dir + "/" + game_id;
+        out = {path, made + ".stub", made + ".groups"};
+        return true;
+    }
+    const std::size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) {
+        error = "the game is in no folder";
+        return false;
+    }
+    return collect_split_pieces(path.substr(0, slash), path.substr(slash + 1), siblings, format, out, error);
+}
+
+bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
+                        const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error) {
+    out = {};
+    const std::uint64_t start = volume.volume_lba, blocks = volume.blocks_per_sector();
+    // Behind the last cluster there may be sectors of the volume that no file ever has.
+    const std::uint64_t end = volume.cluster_lba(volume.cluster_count + 1) + volume.sectors_per_cluster * blocks;
+    if (blocks == 0 || volume.cluster_count == 0 || end <= start + 1 || end > 0x100000000ull ||
+        end > start + volume.total_sectors * blocks || volume.reserved_sectors < 2) {
+        error = "the card's volume has no place that could be written";
+        return false;
+    }
+    const auto real = [](const Fragment& place) { return place.sector_count != 0; };
+    if (std::none_of(game.begin(), game.end(), real)) {
+        error = "the game has no place on the card that could be guarded";
+        return false;
+    }
+    out.first = static_cast<std::uint32_t>(start + 1);
+    out.count = static_cast<std::uint32_t>(end - out.first);
+    out.behind = static_cast<std::uint32_t>(start + volume.total_sectors * blocks - end);
+    out.keep_out = game;
+    out.keep_out.insert(out.keep_out.end(), packs.begin(), packs.end());
+    // FSInfo is the volume's second sector: libfat writes it there and nowhere else, and only
+    // if the volume says that it is there.
+    if (blocks > 1) out.keep_out.push_back({start + 1, blocks - 1});
+    out.keep_out.push_back({start + 2 * blocks, (volume.reserved_sectors - 2) * blocks});
+    return true;
 }
 
 std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map) {

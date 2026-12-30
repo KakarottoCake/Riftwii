@@ -871,10 +871,18 @@ void test_write_list() {
     const u32 expected[] = {5, 6, 3, 10, 10, 50, 6, 0xFFFFFFFF, 1};
     EXPECT_EQ(list.size(), sizeof(expected));
     for (u32 i = 0; i < std::size(expected) && i * 4 < list.size(); ++i) EXPECT_EQ(get32(list, i * 4), expected[i]);
-    std::string error;
-    EXPECT_TRUE(ios_write_list(5, 6, {}, error).empty() && error.find("nothing") != std::string::npos);
-    EXPECT_TRUE(ios_write_list(5, 0, {{1, 1}}, error).empty());
-    EXPECT_TRUE(ios_write_list(5, 6, {{0xFFFFFFFF, 2}}, error).empty() && error.find("no card") != std::string::npos);
+    Bytes to(ios_write_list_bytes(IOSRT_DISC_PIECES * 3 / 2 + 1));
+    const auto refused = [&to](u32 count, std::vector<Fragment> places, const char* why, std::size_t bytes) {
+        std::string error;
+        std::size_t filled = 1;
+        EXPECT_FALSE(put_ios_write_list(5, count, places, to.data(), bytes, filled, error));
+        EXPECT_TRUE(filled == 0 && error.find(why) != std::string::npos);
+    };
+    refused(6, {}, "nothing", to.size());
+    refused(6, {{7, 0}}, "nothing", to.size());
+    refused(0, {{1, 1}}, "nothing", to.size());
+    refused(6, {{0xFFFFFFFF, 2}}, "no card", to.size());
+    refused(6, {{1, 1}, {3, 1}}, "too many", ios_write_list_bytes(1));
 
     // As many as there is room for beside the disc's list, and one more.
     std::vector<Fragment> many;
@@ -895,7 +903,7 @@ void test_write_list() {
     many.push_back({100, 1});
     EXPECT_EQ(allow(p, write_list(1, 400000, many)), kBadRequest);
     while (many.size() <= IOSRT_DISC_PIECES * 3 / 2) many.push_back({200000 + many.size() * 2, 1});
-    EXPECT_TRUE(ios_write_list(1, 400000, many, error).empty() && error.find("too many") != std::string::npos);
+    refused(400000, many, "too many", to.size());
 
     // What of the files the disc has nothing of.
     const std::vector<Fragment> rest = outside_of_disc(kFiles, kMap);
@@ -904,6 +912,88 @@ void test_write_list() {
     for (std::size_t i = 0; i < rest.size() && i < std::size(wanted); ++i)
         EXPECT_TRUE(rest[i].sector == wanted[i].first && rest[i].sector_count == wanted[i].second);
     EXPECT_TRUE(outside_of_disc({{5000, 100}}, kMap).empty());
+}
+
+bool same_places(const std::vector<Fragment>& a, const std::vector<Fragment>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Fragment& x, const Fragment& y) {
+        return x.sector == y.sector && x.sector_count == y.sector_count;
+    });
+}
+
+// Which files are the game's, and what of the card is left to write to.
+void test_write_places() {
+    std::vector<std::string> paths;
+    std::string error;
+    const std::vector<std::string> folder = {"RMCP01.wbfs", "rmcp01.WBF1", "RMCP01.wbf2", "other.wbf1", "RMCP01.txt"};
+    using Paths = std::vector<std::string>;
+    EXPECT_TRUE(piece_game_paths("sd:/wbfs/RMCP01.wbfs", UsbImageFormat::Wbfs, "RMCP01", "sd:/made", folder, paths, error));
+    EXPECT_TRUE(paths == Paths({"sd:/wbfs/RMCP01.wbfs", "sd:/wbfs/RMCP01.wbf1", "sd:/wbfs/RMCP01.wbf2"}));
+    EXPECT_TRUE(piece_game_paths("sd:/games/a.iso", UsbImageFormat::Iso, "RMCP01", "sd:/made", {"a.iso"}, paths, error));
+    EXPECT_TRUE(paths == Paths({"sd:/games/a.iso"}));
+    EXPECT_TRUE(piece_game_paths("sd:/wbfs/a.rvz", UsbImageFormat::Rvz, "SMNP01", "sd:/made", {"a.rvz"}, paths, error));
+    EXPECT_TRUE(paths == Paths({"sd:/wbfs/a.rvz", "sd:/made/SMNP01.stub", "sd:/made/SMNP01.groups"}));
+    // A part that is missing, or a name alone.
+    EXPECT_FALSE(piece_game_paths("sd:/wbfs/RMCP01.wbfs", UsbImageFormat::Wbfs, "RMCP01", "sd:/made",
+                                  {"RMCP01.wbfs", "RMCP01.wbf2"}, paths, error));
+    EXPECT_FALSE(piece_game_paths("RMCP01.wbfs", UsbImageFormat::Wbfs, "RMCP01", "sd:/made", folder, paths, error));
+
+    Fat32Geometry volume;
+    volume.volume_lba = 8192;
+    volume.bytes_per_sector = 512;
+    volume.sectors_per_cluster = 64;
+    volume.reserved_sectors = 32;
+    volume.fat_count = 2;
+    volume.fat_sectors = 1000;
+    volume.data_start_sector = 2032;
+    volume.cluster_count = 1000;
+    volume.total_sectors = 2032 + 64000 + 17;
+    PieceWritePlaces places;
+    const std::vector<Fragment> game = {{20000, 64}, {30000, 640}}, packs = {{50000, 3}};
+    EXPECT_TRUE(piece_write_places(volume, game, packs, places, error));
+    EXPECT_TRUE(places.first == 8193 && places.count == 2031 + 64000 && places.behind == 17);
+    EXPECT_TRUE(same_places(places.keep_out, {{20000, 64}, {30000, 640}, {50000, 3}, {8194, 30}}));
+    // The data ends where the volume does: the last cluster is all there, and nothing behind it.
+    volume.total_sectors -= 17;
+    EXPECT_TRUE(piece_write_places(volume, game, {}, places, error));
+    EXPECT_TRUE(std::uint64_t{places.first} + places.count == volume.cluster_lba(1001) + 64 && places.behind == 0);
+    {
+        WritableGame p;
+        EXPECT_EQ(allow(p, write_list(places.first, places.count, places.keep_out)), 0u);
+        p.fill(64);
+        const u32 last = static_cast<u32>(volume.cluster_lba(1001));
+        EXPECT_EQ(p.shared_write(last, 64, p.kFrom), 0u);
+        EXPECT_TRUE(p.is_there(last, 64));
+        EXPECT_EQ(p.shared_write(8193, 1, p.kFrom), 0u);
+        for (const auto& [sector, count] : std::vector<std::pair<u32, u32>>{
+                 {last + 63, 2}, {last + 64, 1}, {8192, 1}, {8192, 2}, {8193, 2}, {8194, 1}, {8223, 1}, {8223, 2},
+                 {20000, 1}, {20063, 1}, {30639, 1}, {29999, 2}})
+            EXPECT_EQ(p.shared_write(sector, count, p.kFrom), kReadOnly);
+        for (const u32 sector : {8224u, 19999u, 20064u, 29999u, 30640u})
+            EXPECT_EQ(p.shared_write(sector, 1, p.kFrom), 0u);
+    }
+    // Sectors of 2048 bytes: all of FSInfo's may be written.
+    Fat32Geometry large = volume;
+    large.bytes_per_sector = 2048;
+    EXPECT_TRUE(piece_write_places(large, game, {}, places, error));
+    EXPECT_TRUE(places.first == 8193 && std::uint64_t{places.first} + places.count == large.cluster_lba(1001) + 256);
+    // Nothing to guard, nothing to write to, or numbers that are none.
+    const auto refused = [&](const Fat32Geometry& with, const std::vector<Fragment>& its) {
+        PieceWritePlaces out;
+        std::string why;
+        EXPECT_TRUE(!piece_write_places(with, its, packs, out, why) && !out.any() && out.count == 0 && !why.empty());
+    };
+    refused(volume, {});
+    refused(volume, {{20000, 0}});
+    refused(Fat32Geometry{}, game);
+    Fat32Geometry odd = volume;
+    odd.cluster_count = 1001;
+    refused(odd, game);
+    odd = volume;
+    odd.reserved_sectors = 1;
+    refused(odd, game);
+    odd = volume;
+    odd.volume_lba = 0xFFFFFFF0;
+    refused(odd, game);
 }
 
 // Once it is not sure what a write left on the card, no other is tried. Reads go on.
@@ -1491,6 +1581,7 @@ int main() {
         test_writes();
         test_refused_writes();
         test_quiet_card();
+        test_write_places();
         test_swapped_card();
         test_failed_writes();
         test_stopped_writes();
