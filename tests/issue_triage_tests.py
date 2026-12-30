@@ -356,13 +356,14 @@ class PullRequestTests(unittest.TestCase):
             for name in areas:
                 self.assertIn(name, issue_triage.LABELS)
 
-    def run_ci_event(self, numbers=(7,), settled=False, **changes):
+    def run_ci_event(self, numbers=(7,), settled=False, unlabelled=(), **changes):
         # As GitHub sends it for a fork: no pull request number in it.
         run = {"event": "pull_request", "head_branch": "a-branch", "pull_requests": [],
                "head_repository": {"owner": {"login": "someone"}}}
         github = FakeGitHub(make_issue("Words"))
         github.open_pull_requests = lambda owner, branch: (
             list(numbers) if (owner, branch) == ("someone", "a-branch") else [])
+        github.unlabelled_pull_requests = lambda: list(unlabelled)
         github.labels_were_settled = lambda number: settled
         issue_triage.handle_event("workflow_run", {"action": "requested", "workflow_run": {**run, **changes}}, github)
         return github.calls
@@ -377,6 +378,24 @@ class PullRequestTests(unittest.TestCase):
 
     def test_a_later_push_brings_no_label_back(self):
         self.assertEqual(self.run_ci_event(settled=True), [])
+
+    def test_any_ci_run_labels_what_has_no_label(self):
+        # #942 went into another branch than main: its CI was started by hand.
+        for event in ("workflow_dispatch", "push"):
+            self.assertEqual(self.run_ci_event(event=event, unlabelled=(8, 9)),
+                             [("add", 8, ["documentation"]), ("add", 9, ["documentation"])])
+        # The run's own pull request is not labelled twice.
+        self.assertEqual(self.run_ci_event(unlabelled=(7, 8)),
+                         [("add", 7, ["documentation"]), ("add", 8, ["documentation"])])
+        # Someone took its labels off.
+        self.assertEqual(self.run_ci_event(event="push", settled=True, unlabelled=(8,)), [])
+
+    def test_every_page_of_pull_requests_is_searched(self):
+        github = issue_triage.GitHub("owner/repository", "token")
+        pages = {"1": [{"number": number, "labels": [{"name": "bug"}]} for number in range(100)],
+                 "2": [{"number": 100, "labels": []}, {"number": 101, "labels": [{"name": "menu"}]}]}
+        github.request = lambda method, path: pages[path.rsplit("page=", 1)[1]]
+        self.assertEqual(github.unlabelled_pull_requests(), [100])
 
     def test_settled_labels(self):
         def settled(*events):
@@ -404,7 +423,9 @@ class PullRequestTests(unittest.TestCase):
         name = re.search(r"(?m)^name: (.+)$", (folder / "ci.yml").read_text(encoding="utf-8")).group(1)
         triage = (folder / "triage.yml").read_text(encoding="utf-8")
         self.assertIn(f"workflows: [{name}]", triage)
-        self.assertIn("github.event.workflow_run.event == 'pull_request' ||", triage)
+        self.assertIn("github.event_name == 'workflow_run' ||", triage)
+        # Not only for a pull request's own run: some never get one.
+        self.assertNotIn("github.event.workflow_run.event", triage)
         # GitHub blocks this one in public repositories by default.
         self.assertNotRegex(triage, r"(?m)^  pull_request_target:")
 

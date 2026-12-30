@@ -431,6 +431,16 @@ class GitHub:
         head = urllib.parse.quote(f"{owner}:{branch}", safe="")
         return [pull["number"] for pull in self.request("GET", f"/pulls?state=open&per_page=100&head={head}")]
 
+    def unlabelled_pull_requests(self):
+        """The numbers of all open pull requests without any label."""
+        numbers = []
+        for page in range(1, 31):
+            pulls = self.request("GET", f"/pulls?state=open&per_page=100&page={page}")
+            numbers += [pull["number"] for pull in pulls if not pull["labels"]]
+            if len(pulls) < 100:
+                break
+        return numbers
+
     def labels_were_settled(self, number):
         """This script labelled it before, or someone took a label off."""
         for page in range(1, 31):
@@ -491,17 +501,20 @@ def label_pull_request(number, github):
 def handle_event(event_name, event, github):
     """One GitHub event. Returns a line that says what was done."""
     if event_name == "workflow_run":
-        # CI started for a pull request. For one from a fork the event doesn't
-        # say which, so it is looked up by its branch. CI also runs for every
-        # push: only the first labels count, so that one a person took off
-        # doesn't come back.
+        # CI ran. For a pull request from a fork the event doesn't say which
+        # one, so it is looked up by its branch. CI also runs for every push:
+        # only the first labels count, so that one a person took off doesn't
+        # come back.
         run = event["workflow_run"]
-        if run["event"] != "pull_request" or not run.get("head_repository"):
-            return "no pull request"
-        numbers = github.open_pull_requests(run["head_repository"]["owner"]["login"], run["head_branch"])
+        numbers = []
+        if run["event"] == "pull_request" and run.get("head_repository"):
+            numbers = github.open_pull_requests(run["head_repository"]["owner"]["login"], run["head_branch"])
+        # A pull request into another branch than main, or one with a merge
+        # conflict, gets no CI run of its own. Any CI run picks those up.
+        numbers += [number for number in github.unlabelled_pull_requests() if number not in numbers]
         return "\n".join(f"#{number}: labelled before" if github.labels_were_settled(number)
                          else label_pull_request(number, github)
-                         for number in numbers) or "no open pull request"
+                         for number in numbers) or "no pull request to label"
 
     issue = event["issue"]
     number = issue["number"]

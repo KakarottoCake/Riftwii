@@ -15,6 +15,10 @@
 # right, so it must never check out or run the pull request's own code, nor use anything its
 # CI run made: the script comes from main, and it asks GitHub for the names of
 # the changed files.
+#
+# A pull request into another branch than main, or one with a merge conflict,
+# has no CI run of its own. So every CI run, whatever started it, also labels
+# the open pull requests that have no label yet.
 name: Issue triage
 
 on:
@@ -54,7 +58,7 @@ jobs:
       github.repository == 'KakarottoCake/Riftwii' &&
       !github.event.issue.pull_request &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.workflow_run.event == 'pull_request' ||
+       github.event_name == 'workflow_run' ||
        github.event.action == 'opened' ||
        (contains(github.event.issue.labels.*.name, 'needs report') &&
         github.event.sender.login == github.event.issue.user.login))
