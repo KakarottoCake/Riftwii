@@ -13,7 +13,7 @@ void ConsoleStart(bool video_initialised);
 // The next ConsoleStart draws there and allocates nothing: a framebuffer's size, 32-byte aligned.
 void ConsoleUsePicture(void* picture);
 // Before that memory goes: the screen black, and text written nowhere until a console starts,
-// as before the first one.
+// as before the first one. Does nothing when no picture was given.
 void ConsoleLeavePicture();
 #endif
 // The framebuffer ConsoleStart put on screen and its size; false before

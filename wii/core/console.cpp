@@ -96,6 +96,7 @@ int g_console_width = 0, g_console_height = 0;
 void* g_given_picture = nullptr;
 const devoptab_t* g_out_before = nullptr;
 const devoptab_t* g_err_before = nullptr;
+bool g_on_given_picture = false;
 #endif
 }  // namespace
 
@@ -104,9 +105,12 @@ void ConsoleUsePicture(void* picture) {
     g_given_picture = picture;
     g_out_before = devoptab_list[STD_OUT];
     g_err_before = devoptab_list[STD_ERR];
+    g_on_given_picture = true;
 }
 
 void ConsoleLeavePicture() {
+    if (!g_on_given_picture) return;
+    g_on_given_picture = false;
     LogEchoToScreen(false);
     std::fflush(stdout);
     devoptab_list[STD_OUT] = g_out_before;
