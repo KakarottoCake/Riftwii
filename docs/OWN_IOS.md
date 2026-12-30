@@ -1111,7 +1111,24 @@ card, one of the two in each run. The script passed thirty-two and failed three:
 
 What pressed A is not in the logs. The Mac's mouse fits: Dolphin binds A to its left button by itself, those runs had that binding,
 and the Mac was in use. So that round has not shown that the question waits for an answer. The fourth, the fifth and the sixth
-round of saves have, the sixth with nothing of the Mac bound. The parts together have not run that way yet.
+round of saves have, the sixth with nothing of the Mac bound, and so has the round below.
+
+**The parts together with saves a second time, in Dolphin only** (the same day, version 13 of the piece, commit ad7e883a6, one run of
+each, thirty-nine runs). Nothing of the Mac was bound to an emulated remote or pad, and no report of the remote has a
+button. The script passed thirty-eight and failed one:
+
+- **The three that had failed passed.** Retro Rewind ran with its save on the card, and the log said that the request for its Reset was ready.
+  The question stood without an answer for 47 seconds in one run and for 108 in two more, and not one byte of the card changed. With B as the answer the menu
+  opened and no other file changed than on a start without a request.
+- **The rest passed too:** the other parts as before, and all twenty-six runs of the sixth round of saves. In no run was anything written to the USB drive.
+- **Failed: the game's own Reset during a game on USB**, which was new. It was the script that was wrong. It looked for RiftWii's line in the log that has it only when
+  the piece has the card. It also wanted to see the game come back, and this Dolphin can't show that: the game's own shutdown was there, 64 seconds after the
+  start, and ended with requests to the console's network program, which got an error. Then the game asked for nothing more and the picture stood still. The two runs of a Reset
+  with a game on the card stopped at the same request. Judged again without that demand, the same logs pass: the log said that the Reset is lost, and
+  why, no request was on the card, and nothing was written to the card or the drive. **It does not show that the game comes back.**
+
+RiftWii's code changed in one place since the build of those runs, and that has not run: in the test build the log now names the piece, and not d2x, as
+what has the card when a game without RiftWii's code beside it loses its Reset.
 
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes
@@ -1144,13 +1161,14 @@ works, and with the card gone the read fails.
 ## What was not tested yet
 
 - **Version 13 of the piece, which can do both: read a USB drive and write to the card**, on a real Wii. In
-  Dolphin each run used one half, and three of its runs have to be made again (see above). RiftWii's code that starts the piece, hands the card and the
+  Dolphin each run used one half. RiftWii's code that starts the piece, hands the card and the
   drive over and takes them back (`wii/`) has no host test,
   but for the driver of the shared card (`d2xsd.cpp`), the search for the USB drive before the piece gets it (`usbhold.cpp`, with the
   time limit in `usbscanlimit.cpp`), RiftWii's own reader of the card slot (`sdio.cpp`) and the parts kept apart for the tests (`src/`,
   `include/`).
-- **The game's own Reset during a game on USB.** The log says that it is lost, and why. Whether the game then
-  comes back by itself, without RiftWii's code beside it, has not run.
+- **The return after the game's own Reset during a game on USB.** The log says that the Reset is lost, and why. In Dolphin the
+  game shut itself down and stopped there (see above). On a Wii it may come back without its pack, or the screen
+  may stay black.
 - **Packs beside a USB game and an RVZ on USB, on a real Wii.** Nor how fast they are there through
   the 8 KB room.
 - **The refusal of a launch after the piece did not let go** of the card or the drive.
@@ -1252,7 +1270,7 @@ Other consoles may hold other versions.
 1. Saves and packs that write, on the card the game is played from, without the words that
    allow it. Before that they have to work on real cards.
 2. The same for a game on a USB drive, first with its saves on the card.
-3. Runs of the joined build (see "What was not tested yet").
+3. Runs of the joined build on a real Wii (see "What was not tested yet").
 4. Keeping all that when the game loads its own IOS.
 5. Longer tests on original Wiis, and any on a Wii U.
 6. The piece's counts and its last error after a game has ended. They are in its
