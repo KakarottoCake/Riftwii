@@ -623,6 +623,21 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
+    # Saves on the card through RiftWii's piece in IOS (#718): the runtime's FAT code and
+    # the piece's ARM words, whole and with a fault at every write. The faults are spread
+    # over several runs.
+    add_executable(iospiecesaves_tests tests/iospiecesaves_tests.cpp tests/high_runtime_rtfat.cpp
+        tests/high_runtime_rtfs.cpp)
+    target_link_libraries(iospiecesaves_tests PRIVATE riftwii)
+    target_compile_options(iospiecesaves_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME iospiecesaves COMMAND iospiecesaves_tests)
+    set_tests_properties(iospiecesaves PROPERTIES SKIP_RETURN_CODE 77)
+    foreach(way once refused lost torn pulled pulledtorn)
+        foreach(part 0 1)
+            add_test(NAME iospiecesaves_${way}_${part} COMMAND iospiecesaves_tests cuts ${way} ${part} 2)
+            set_tests_properties(iospiecesaves_${way}_${part} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
+    endforeach()
     foreach(suite iosimage iosstart iospiece iosdisc readplan gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
