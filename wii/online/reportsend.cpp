@@ -737,6 +737,10 @@ void ImportNetplayWaits() {
             if (stats.moves && stats.moves < 0x01000000u)
                 logf("Wii netplay: another console's internet address or port changed %u time(s) during that game, as on "
                      "a phone hotspot. This console followed it there.\n", static_cast<unsigned>(stats.moves));
+            if (stats.changed_socket)
+                logf("Wii netplay: the Wii's system stopped handing over what the other consoles sent, at update %u. "
+                     "RiftPlay closed that connection and went on with its spare one.\n",
+                     static_cast<unsigned>(stats.changed_socket - 1u));
             if (stats.settled)
                 logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
                      "%u TV refreshes given up, longest %u ms.\n",

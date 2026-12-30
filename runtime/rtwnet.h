@@ -187,7 +187,7 @@ struct wnet_seat_map {
 };
 
 #define WNET_STATS_PATH "/shared2/riftwii/waits.bin"
-#define WNET_STATS_MAGIC 0x57414937u
+#define WNET_STATS_MAGIC 0x57414938u
 
 /* Why the shared game ended (wnet_stats.reason). */
 #define WNET_END_LEFT 0u       /* this console went back to the menu */
@@ -296,6 +296,9 @@ struct wnet_stats {
     uint32_t gave_up_priority;
     uint32_t gave_up_pc;
     uint32_t gave_up_lr;
+    /* The update after which the spare socket took over, plus one; 0: never
+     * (wnet_change_socket). */
+    uint32_t changed_socket;
     struct wnet_history history;
 };
 

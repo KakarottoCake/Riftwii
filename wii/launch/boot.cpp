@@ -4619,6 +4619,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     card_handed_to_runtime = true;
     wiinet.port_map.detach();
     wiinet.socket = -1;
+    wiinet.spare_socket = -1;
     wiinet.net_fd = -1;
     wiinet.active = false;
     // libogc's shutdown clears the BI2 pointer (0x800000F4) with its own
