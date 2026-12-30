@@ -807,10 +807,23 @@ runs, all as they should be). They were made before the corrections that are nam
 - After a game had made its save, FSInfo's number was too high by just the clusters of its files: 2, 3 and 93.
   The check of the file system had no other complaint.
 
-Corrected since, with host tests, and not run yet: the first failed write ends all others while the
+**Saves a fifth time, in Dolphin only** (the same day, commit 2dd70b049, one run of each, twenty-three runs, all
+as they should be). They were made after these corrections: the first failed write ends all others while the
 request is taken off; the request's file must still hold the game; what the screen says of a `restart.txt` that
 can't be understood; a card that is only mounted later, or put in at the menu, is looked at before it can be
-written; and the question's picture is given back before the menu or a launch.
+written; and the question's picture is given back before the menu or a launch. The late card has host tests of its
+steps only. New in these runs:
+
+- **A request for another game than its file holds**, and a `restart.txt` of 512 bytes that mean nothing, were
+  refused, each with its own text and without A. Not one byte of the card changed.
+- **A card with no `restart.txt`** but with an answer to a question went to the menu, and nothing was asked.
+- **A made-up failure of the first write** after "yes": RiftWii said that a write failed and that the card may
+  be damaged, asked the card for no write at all, started nothing and left. Not one byte changed. In which
+  step it noticed, the mount or the delete, is not in its words.
+
+Corrected after those runs, with host tests, and not run yet: the second reader that must agree that there is no
+request; a refused card at Home that is left alone until it is taken out, with a notice; the words for a file that
+is no Wii disc and for a serial number that can't be read; and B when the question had no picture in MEM2.
 
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes
@@ -851,7 +864,7 @@ works, and with the card gone the read fails.
   controller, and the ways out of it. The host tests have its steps in their order, with each one failing, and
   which button is which answer.
 - **That a console ignores `piece_again`.** The check for a data cache is unproven: it has not run on one.
-- **A write that fails while the request is taken off.** Only host tests have it.
+- **A write that a card fails while the request is taken off.** Dolphin has run only a made-up failure.
 - **A card that is pulled or swapped**, but on the made-up card.
 - **Parts of the write test that no host test has**: the words it needs, that libfat lets go
   of the card before the counts are read and the game's image goes, and its asking for
