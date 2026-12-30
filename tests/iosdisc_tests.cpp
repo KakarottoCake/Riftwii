@@ -26,6 +26,7 @@ namespace {
 constexpr u32 kNotesOffset = 0x100;
 constexpr u32 kCodeOffset = 0x200;
 constexpr u32 kCodeBytes = 0x3000;
+constexpr u32 kHashCallAt = 0x20201200;
 
 // Two routines that start as made-up ones do: push, then five plain
 // instructions.
@@ -40,7 +41,7 @@ void put_call(Bytes& bytes, u32 from, u32 to) {
     put_half(bytes, from + 2, static_cast<u16>(0xF800 | ((distance >> 1) & 0x7FF)));
 }
 
-Bytes make_module() {
+Bytes make_module(const ios_disc::Build& build = ios_disc::kBuilds[0]) {
     Bytes bytes(kCodeOffset + kCodeBytes);
     put_be32(&bytes[0], 0x7F454C46);
     put_be32(&bytes[24], 0x20200000);
@@ -56,14 +57,15 @@ Bytes make_module() {
         for (u32 j = 0; j < 8; ++j) put_be32(&bytes[0x34 + i * 0x20 + j * 4], pieces[i][j]);
     const u32 notes[] = {0, 0x28, 6, 0x0B, 3, 9, 0x20200000, 0x7D, 0x54, 0x7E, 0x2000, 0x7F, 0x2022E000};
     for (u32 i = 0; i < 13; ++i) put_be32(&bytes[kNotesOffset + i * 4], notes[i]);
-    put_code(bytes, ios_disc::kMarkAt, ios_disc::kMark);
+    put_code(bytes, ios_disc::kMarkAt, build.mark);
     for (const u32 at : {ios_disc::kIoctlAt, ios_disc::kCommandAt})
         for (u32 i = 0; i < 3; ++i) put_code(bytes, at + i * 4, kStart[i]);
     put_call(bytes, 0x20200100, ios_disc::kIoctlAt);
     put_call(bytes, 0x20200502, ios_disc::kCommandAt);
     put_call(bytes, 0x20201000, ios_disc::kCommandAt);  // backward
     put_code(bytes, 0x20200A00, ios_disc::kCommandAt | 1);
-    put_half(bytes, ios_disc::kReadHashAt, 0xB570);
+    put_half(bytes, build.read_hash_at, 0xB570);
+    put_call(bytes, kHashCallAt, build.read_hash_at);
     return bytes;
 }
 
@@ -75,13 +77,17 @@ IosDiscModule read(const Bytes& bytes) {
     return module;
 }
 
-void test_known() {
-    const Bytes bytes = make_module();
+void test_known(const ios_disc::Build& build) {
+    const Bytes bytes = make_module(build);
     EXPECT_TRUE(is_ios_disc_module(bytes.data(), bytes.size()));
     const IosDiscModule module = read(bytes);
     EXPECT_EQ(ios_disc_problem(module), "");
     EXPECT_EQ(module.entry, 0x20200000u);
-    EXPECT_EQ(module.mark, ios_disc::kMark);
+    EXPECT_EQ(module.mark, build.mark);
+    EXPECT_TRUE(module.build == &build);
+    EXPECT_EQ(module.read_hash.address, build.read_hash_at);
+    EXPECT_EQ(module.read_hash.calls, 1u);
+    EXPECT_EQ(module.read_hash.problem, "");
     EXPECT_EQ(module.processes, 1u);
     EXPECT_EQ(module.process, 3u);
     EXPECT_EQ(module.priority, 0x54u);
@@ -98,32 +104,63 @@ void test_known() {
     EXPECT_EQ(module.image_problem, "");
 }
 
-// Its requests can be looked at, but no image can take the disc's place.
-void test_no_image() {
-    Bytes bytes = make_module();
-    put_half(bytes, ios_disc::kReadHashAt, 0xB470);  // a push without the way back
-    IosDiscModule module = read(bytes);
-    EXPECT_EQ(ios_disc_problem(module), "");
-    EXPECT_TRUE(module.image_problem.find("hash") != std::string::npos);
-    bytes = make_module();
-    put_be32(&bytes[0x34 + 2 * 0x20 + 20], ios_disc::kReadControlAt + 1 - 0x20208000);
-    module = read(bytes);
-    EXPECT_EQ(ios_disc_problem(module), "");
-    EXPECT_TRUE(module.image_problem.find("no memory") != std::string::npos);
-    // In a gap: the piece starts behind it, and the program's memory goes on.
-    bytes = make_module();
-    put_be32(&bytes[0x34 + 2 * 0x20 + 8], ios_disc::kReadControlAt + 1);
-    put_be32(&bytes[0x34 + 2 * 0x20 + 12], ios_disc::kReadControlAt + 1);
-    module = read(bytes);
-    EXPECT_TRUE(module.memory_from < ios_disc::kReadControlAt && module.memory_to > ios_disc::kReadControlAt + 2);
-    EXPECT_TRUE(module.image_problem.find("no memory") != std::string::npos);
+// A program with a known build's word, and something else where that build has
+// the two places that differ.
+void test_word_without_its_layout() {
+    for (const ios_disc::Build& build : ios_disc::kBuilds) {
+        Bytes bytes = make_module(build);
+        put_half(bytes, build.read_hash_at, 0xB470);  // a push without the way back
+        IosDiscModule module = read(bytes);
+        EXPECT_TRUE(module.build == &build);
+        EXPECT_EQ(ios_disc_problem(module), std::string("it has the word of ") + build.name +
+                                                ", but what reads a disc's hash is not where it should be");
+        EXPECT_FALSE(module.read_hash.problem.empty());
+        // A routine that starts there, but that nothing uses: not the one meant.
+        bytes = make_module(build);
+        put_code(bytes, kHashCallAt, 0);
+        module = read(bytes);
+        EXPECT_EQ(module.read_hash.calls, 0u);
+        EXPECT_EQ(ios_disc_problem(module), std::string("it has the word of ") + build.name +
+                                                ", but nothing in it uses what should read a disc's hash");
+        EXPECT_FALSE(module.read_hash.problem.empty());
+        // A word with its address is a use too.
+        put_code(bytes, kHashCallAt, build.read_hash_at | 1);
+        module = read(bytes);
+        EXPECT_EQ(module.read_hash.pointers, 1u);
+        EXPECT_EQ(ios_disc_problem(module), "");
+        bytes = make_module(build);
+        put_be32(&bytes[0x34 + 2 * 0x20 + 20], build.read_control_at + 1 - 0x20208000);
+        EXPECT_TRUE(ios_disc_problem(read(bytes)).find("no memory") != std::string::npos);
+        // In a gap: the piece starts behind it, and the program's memory goes on.
+        bytes = make_module(build);
+        put_be32(&bytes[0x34 + 2 * 0x20 + 8], build.read_control_at + 1);
+        put_be32(&bytes[0x34 + 2 * 0x20 + 12], build.read_control_at + 1);
+        module = read(bytes);
+        EXPECT_TRUE(module.memory_from < build.read_control_at && module.memory_to > build.read_control_at + 2);
+        EXPECT_TRUE(ios_disc_problem(module).find("no memory") != std::string::npos);
+    }
+    // One build's word in the other's program, both ways.
+    for (std::size_t i = 0; i < 2; ++i) {
+        const ios_disc::Build& word = ios_disc::kBuilds[i];
+        Bytes bytes = make_module(ios_disc::kBuilds[1 - i]);
+        put_code(bytes, ios_disc::kMarkAt, word.mark);
+        const IosDiscModule module = read(bytes);
+        EXPECT_TRUE(module.build == &word);
+        EXPECT_TRUE(ios_disc_problem(module).find(std::string("the word of ") + word.name) != std::string::npos);
+    }
     EXPECT_FALSE(IosDiscModule().image_problem.empty());
+    EXPECT_EQ(ios_disc_problem(IosDiscModule()), "RiftWii finds no disc drive program among its files");
 }
 
 void test_refused() {
     Bytes bytes = make_module();
     put_code(bytes, ios_disc::kMarkAt, 0x20207DB8);
-    EXPECT_TRUE(ios_disc_problem(read(bytes)).find("another build") != std::string::npos);
+    const IosDiscModule unknown = read(bytes);
+    EXPECT_TRUE(unknown.build == nullptr);
+    EXPECT_FALSE(unknown.image_problem.empty());
+    EXPECT_EQ(ios_disc_problem(unknown),
+              "it is another build than those RiftWii knows (0x20207db8, not 0x20207ea8 of a Wii's build or "
+              "0x20207ec4 of a Wii U's build)");
 
     // Branches and calls into the moved instructions; to the routine's start or
     // right behind them they are fine.
@@ -192,9 +229,14 @@ void test_other_files() {
 }  // namespace
 
 int main() {
-    test_known();
+    // d2x's two builds of IOS58's disc program.
+    static_assert(sizeof ios_disc::kBuilds / sizeof ios_disc::kBuilds[0] == 2, "test_word_without_its_layout");
+    EXPECT_EQ(ios_disc::kBuilds[1].mark, 0x20207EC4u);
+    EXPECT_EQ(ios_disc::kBuilds[1].read_hash_at, 0x20202958u);
+    EXPECT_EQ(ios_disc::kBuilds[1].read_control_at, 0x2022DD60u);
+    for (const ios_disc::Build& build : ios_disc::kBuilds) test_known(build);
     test_refused();
-    test_no_image();
+    test_word_without_its_layout();
     test_moved_instructions();
     test_other_files();
     if (g_failures == 0) std::cout << "All iosdisc tests passed." << std::endl;

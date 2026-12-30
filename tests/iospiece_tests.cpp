@@ -440,13 +440,18 @@ constexpr u32 kCommandRest = 0x1D68BDF0;  // add r0, r5, #5; the same
 constexpr u32 kHashAnswer = 0x5A;
 constexpr u32 kDiscMemoryEnd = 0x2022E000;
 
-IosDiscModule made_up_disc() {
+constexpr const ios_disc::Build& kWiiBuild = ios_disc::kBuilds[0];
+constexpr const ios_disc::Build& kWiiUBuild = ios_disc::kBuilds[1];
+
+IosDiscModule made_up_disc(const ios_disc::Build& build = kWiiBuild) {
     IosDiscModule disc;
+    disc.build = &build;
     disc.entry = kDiscEntry;
-    disc.mark = ios_disc::kMark;
+    disc.mark = build.mark;
     disc.ioctl.address = ios_disc::kIoctlAt;
     disc.command.address = ios_disc::kCommandAt;
     for (u32 i = 0; i < 3; ++i) disc.ioctl.words[i] = disc.command.words[i] = kRoutineStart[i];
+    disc.segments.resize(1);  // only that there are some
     disc.memory_from = kDiscEntry;
     disc.memory_to = kDiscMemoryEnd;
     disc.image_problem.clear();
@@ -817,14 +822,14 @@ struct Piece {
 
     // The disc drive's program in memory, and the kernel's call after loading
     // the module whose header is at `header`.
-    void load_disc_program() {
-        arm.memory[ios_disc::kReadHashAt] = 0xB500205A;  // push {lr}; mov r0, #0x5A
-        arm.memory[ios_disc::kReadHashAt + 4] = 0xBD000000;  // pop {pc}
+    void load_disc_program(const ios_disc::Build& build = kWiiBuild) {
+        arm.memory[build.read_hash_at] = 0xB500205A;  // push {lr}; mov r0, #0x5A
+        arm.memory[build.read_hash_at + 4] = 0xBD000000;  // pop {pc}
         for (const u32 at : {ios_disc::kIoctlAt, ios_disc::kCommandAt}) {
             for (u32 i = 0; i < 3; ++i) arm.memory[at + i * 4] = kRoutineStart[i];
             arm.memory[at + 12] = at == ios_disc::kIoctlAt ? kIoctlRest : kCommandRest;
         }
-        arm.memory[ios_disc::kMarkAt] = ios_disc::kMark;
+        arm.memory[ios_disc::kMarkAt] = build.mark;
         arm.memory[kHeader] = 0x7F454C46;
         arm.memory[kHeader + 24] = kDiscEntry;
     }
@@ -955,6 +960,11 @@ void test_kernel_word() {
     EXPECT_FALSE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, disc_options(other, true), out.data(),
                                out.size(), error));
     EXPECT_TRUE(error.find("another build") != std::string::npos);
+    other = made_up_disc(kWiiUBuild);
+    other.image_problem = "something";
+    EXPECT_FALSE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, disc_options(other, true), out.data(),
+                               out.size(), error));
+    EXPECT_EQ(error, "it has the word of a Wii U's build, but something");
 }
 
 void test_detours() {
@@ -1814,8 +1824,8 @@ void test_no_shared_device() {
 }
 
 // Everything that leaves the disc drive's program word for word as it was.
-void test_left_alone() {
-    const IosDiscModule disc = made_up_disc();
+void test_left_alone(const ios_disc::Build& build, const ios_disc::Build& other) {
+    const IosDiscModule disc = made_up_disc(build);
     const struct {
         bool put_detours;
         u32 at, value;  // changed in memory first
@@ -1824,6 +1834,8 @@ void test_left_alone() {
     } cases[] = {
         {false, 0x13000000, 0, kHeader, IOSRT_ONLY_LOOKED, 0},
         {true, ios_disc::kMarkAt, 0x20207DB8, kHeader, IOSRT_OTHER_BUILD, 0},
+        {true, ios_disc::kMarkAt, other.mark, kHeader, IOSRT_OTHER_BUILD, 0},
+        {false, ios_disc::kMarkAt, other.mark, kHeader, IOSRT_OTHER_BUILD, 0},
         {true, ios_disc::kIoctlAt, 0xB5F01C05, kHeader, IOSRT_OTHER_WORDS, 0},
         {true, ios_disc::kCommandAt + 8, 0x27021C67, kHeader, IOSRT_OTHER_WORDS, 0},
         {true, kHeader + 24, 0x20200004, kHeader, IOSRT_NOT_SEEN, 0},
@@ -1835,7 +1847,7 @@ void test_left_alone() {
     };
     for (const auto& c : cases) {
         Piece p(changed(disc_options(disc, c.put_detours)));
-        p.load_disc_program();
+        p.load_disc_program(build);
         p.arm.memory[c.at] = c.value;
         const auto before = p.arm.memory;
         p.module_loaded(c.header);
@@ -1884,8 +1896,9 @@ u32 set_disc(Piece& p, const Bytes& list, u32 at = kListAt, u32 bytes = 0) {
 }
 
 struct Game : Piece {
-    explicit Game(const IosDiscModule& disc = made_up_disc()) : Piece(changed(disc_options(disc, true))) {
-        load_disc_program();
+    explicit Game(const IosDiscModule& disc = made_up_disc(), const ios_disc::Build& build = kWiiBuild)
+        : Piece(changed(disc_options(disc, true))) {
+        load_disc_program(build);
         module_loaded();
     }
     void start() {
@@ -2097,18 +2110,13 @@ void test_bad_lists() {
     EXPECT_EQ(g.now(IOSRT_CARD_STOP), 0u);
     EXPECT_EQ(g.slot.opens, g.slot.closes);
 
-    // Without its detours, or with a disc program that can't take an image.
+    // Without its detours.
     const IosDiscModule disc = made_up_disc();
     Piece plain(changed(disc_options(disc, false)));
     plain.load_disc_program();
     plain.module_loaded();
     EXPECT_EQ(plain.now(IOSRT_CARD_START), 0u);
     EXPECT_EQ(set_disc(plain, good), kBadRequest);
-    IosDiscModule other = made_up_disc();
-    other.image_problem = "something";
-    Game no_hash(other);
-    EXPECT_EQ(no_hash.now(IOSRT_CARD_START), 0u);
-    EXPECT_EQ(set_disc(no_hash, good), kBadRequest);
 }
 
 void test_game_reads() {
@@ -2327,8 +2335,8 @@ void test_second_image() {
 }
 
 // The rest of what the drive is asked, with the image and without.
-void test_game_commands() {
-    Game g;
+void test_game_commands(const ios_disc::Build& build, const ios_disc::Build& other) {
+    Game g(made_up_disc(build), build);
     g.check_routines();  // no image yet: all goes to the drive's program
     EXPECT_EQ(g.command(0xA8, 32, 0, 0x00400000, 32), 0x00400005u);
     EXPECT_EQ(g.device_opens, 0);
@@ -2363,11 +2371,12 @@ void test_game_commands() {
     // A disc's ID: with the word of a Wii's, its hash is read, once.
     EXPECT_EQ(g.command(0x70, 0, 0, 0x00700000, 32), 0u);
     EXPECT_EQ(g.arm.memory[0x00700000], word_on_disc(0));
-    EXPECT_EQ(g.arm.seen(ios_disc::kReadControlAt & ~3u), 0u);
+    EXPECT_EQ(g.arm.seen(build.read_control_at & ~3u), 0u);
     g.slot.wii_sector = 5000;
     EXPECT_EQ(g.command(0x70, 0, 0, 0x00700000, 32), kHashAnswer);
-    EXPECT_EQ(g.arm.seen(ios_disc::kReadControlAt & ~3u) >> 24, 1u);
-    g.arm.put(ios_disc::kReadControlAt & ~3u, 0x01010000);
+    EXPECT_EQ(g.arm.seen(build.read_control_at & ~3u) >> 24, 1u);
+    EXPECT_EQ(g.arm.seen(other.read_control_at & ~3u), 0u);
+    g.arm.put(build.read_control_at & ~3u, 0x01010000);
     EXPECT_EQ(g.command(0x70, 0, 0, 0x00700000, 32), 0u);
 
     // The image is taken away: the drive's program is asked again.
@@ -2442,7 +2451,8 @@ int main() {
     test_piece_stops();
     test_kernel_word();
     test_detours();
-    test_left_alone();
+    test_left_alone(kWiiBuild, kWiiUBuild);
+    test_left_alone(kWiiUBuild, kWiiBuild);
     test_card();
     test_card_ranges();
     test_card_failures();
@@ -2466,7 +2476,8 @@ int main() {
     test_game_errors();
     test_second_image();
     test_turns();
-    test_game_commands();
+    test_game_commands(kWiiBuild, kWiiUBuild);
+    test_game_commands(kWiiUBuild, kWiiBuild);
     test_other_files();
     if (g_failures == 0) std::cout << "All iospiece tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;
