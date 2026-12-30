@@ -575,11 +575,22 @@ std::string requested_game(const std::vector<std::string>& args) {
     }
     return game;
 }
+
+// A Reset's own request that says where on the card the game is.
+bool for_a_game_on_the_card(const std::vector<std::string>& args) {
+    bool reset = false, card = false, path = false;
+    for (const std::string& arg : args) {
+        reset = reset || arg == "reset=1";
+        card = card || arg == "from=sd";
+        path = path || (arg.compare(0, 9, "path=sd:/") == 0 && arg.size() > 9);
+    }
+    return reset && card && path;
+}
 }  // namespace
 
 bool add_piece_request(std::vector<std::string>& args, std::uint32_t card) {
     const std::string game = requested_game(args);
-    if (game.empty() || card == 0) return false;
+    if (game.empty() || card == 0 || !for_a_game_on_the_card(args)) return false;
     args.erase(std::remove_if(args.begin(), args.end(), is_piece_request), args.end());
     args.push_back(piece_request_line(game, card));
     return true;
@@ -608,8 +619,7 @@ bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, Piec
         error = "the request was made on another SD card";
         return false;
     }
-    const auto has = [&](const char* arg) { return std::find(args.begin(), args.end(), arg) != args.end(); };
-    if (!has("reset=1") || !has("from=sd")) {
+    if (!for_a_game_on_the_card(args)) {
         error = "the request is not of a game on the SD card that reset itself";
         return false;
     }
@@ -730,7 +740,7 @@ bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>&
         return false;
     }
     if (add_piece_request(args, places.card)) return true;
-    why = "the request could not name the game";
+    why = "the request could not name the game and where it is on the card";
     return false;
 }
 

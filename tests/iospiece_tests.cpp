@@ -5,6 +5,7 @@
 // are made up: Nintendo's are not in the repository.
 #include "iospiece_machine.hpp"
 #include "riftwii/launchargs.hpp"
+#include "riftwii/restartlaunch.hpp"
 
 using namespace piece_machine;
 
@@ -964,6 +965,15 @@ void test_piece_request() {
     refused(with(2, "piece=saves:RMCP01:00000718"), 0x718, "one game");
     refused(with(1, "from=usb"), 0x718, "reset itself");
     refused(with(3, "reset=0"), 0x718, "reset itself");
+    refused(with(2, "path="), 0x718, "reset itself");
+    refused(with(2, "path=usb:/wbfs/RMCP01.wbfs"), 0x718, "reset itself");
+    // Nor is such a line ever added.
+    for (const auto& [line, text] : {std::pair<std::size_t, const char*>{1, "from=disc"}, {1, "from=usb"}, {2, "path="}, {3, "reset=0"}}) {
+        Args changed = reset;
+        changed[line] = text;
+        const Args before = changed;
+        EXPECT_TRUE(!add_piece_request(changed, 0x718) && changed == before);
+    }
 
     std::uint8_t sector[512] = {};
     sector[67] = 0x18;
@@ -1083,6 +1093,107 @@ void test_piece_question() {
     EXPECT_TRUE(piece_file_answer("leave", true, true) == Answer::Leave);
     for (const char* const word : {"", "no", "yes\n", "Yes"})
         EXPECT_TRUE(piece_file_answer(word, true, true) == Answer::None);
+}
+
+// Only what the request is made from (wii/menu/frontend.hpp has the real ones).
+struct RequestState {
+    struct Image {
+        int device = 0;
+        std::string path, id, title;
+        UsbImageFormat format = UsbImageFormat::Iso;
+    };
+    struct Catalog {
+        std::vector<Image> games;
+    };
+    std::string game_id, choices_path;
+    LaunchModel model;
+    Catalog usb_catalog, sd_catalog;
+    bool use_usb = false, use_sd = false;
+    std::size_t usb_index = 0, sd_index = 0;
+};
+struct RequestExtras {
+    std::string code_builds;
+    bool code_build_crash_logs = false;
+};
+
+HeadlessLaunch launch_as_written(const RequestState& state, const RequestExtras& extras) {
+    using ImageGame = RequestState::Image;
+    constexpr const char* kChoicesDir = "sd:/riftwii/choices";
+#include "../wii/menu/restartlaunch.inc"
+    return h;
+}
+
+// From what autorun or the menu picked to what RiftWii finds at its next start.
+void test_piece_request_as_written() {
+    struct Case {
+        const char* path;
+        const char* id;
+        UsbImageFormat format;
+    };
+    const std::vector<Case> cases = {
+        {"sd:/wbfs/RMCP01.wbfs", "RMCP01", UsbImageFormat::Wbfs},                              // one or more files
+        {"sd:/wbfs/A Game [SB4P01]/SB4P01.wbfs", "SB4P01", UsbImageFormat::Wbfs},
+        {"sd:/games/A Game.iso", "RMGP01", UsbImageFormat::Iso},
+        {"sd:/games/SMNP01.rvz", "SMNP01", UsbImageFormat::Rvz},
+    };
+    const DiscIdentity* const any_disc = nullptr;
+    for (const Case& c : cases) {
+        for (const bool from_menu : {false, true}) {
+            for (int packs = 0; packs < 3; ++packs) {
+                for (const bool usb : {false, true}) {
+                    RequestState state;
+                    RequestState::Image image;
+                    image.path = usb ? "usb:/" + std::string(c.path + 4) : c.path;
+                    image.id = c.id;
+                    image.format = c.format;
+                    state.game_id = c.id;
+                    state.choices_path = "sd:/riftwii/choices/" + image.id + ".txt";
+                    if (from_menu) {
+                        (usb ? state.usb_catalog : state.sd_catalog).games = {RequestState::Image(), image};
+                        (usb ? state.usb_index : state.sd_index) = 1;
+                        (usb ? state.use_usb : state.use_sd) = true;
+                    } else {
+                        pick_only_image(state, image, usb);
+                    }
+                    for (int i = 0; i < packs; ++i) {
+                        const std::string file = "p" + std::to_string(i) + ".xml";
+                        state.model.add(file, (i == 0 ? "sd:/riivolution/" : "sd:/mods/") + file,
+                                        "<wiidisc version=\"1\"><options/></wiidisc>", any_disc);
+                        state.model.packages.back().enabled = true;
+                    }
+                    std::vector<std::string> args = headless_launch_arguments(launch_as_written(state, RequestExtras()));
+                    const std::vector<std::string> plain = args;
+                    PieceWritePlaces places;
+                    places.allowed = true;
+                    places.card = 0x718;
+                    std::string why;
+                    const bool taken = piece_takes_reset(places, args, why);
+                    EXPECT_EQ(taken, !usb);
+                    if (!taken) {
+                        EXPECT_TRUE(args == plain && !has_piece_request(args) && !why.empty());
+                        continue;
+                    }
+                    std::vector<std::uint8_t> armed, idle;
+                    RestartCios cios = RestartCios::Unchanged;
+                    EXPECT_TRUE(restart_request_sectors(args, 58, 512, armed, idle, cios, why));
+                    std::vector<std::string> found;
+                    EXPECT_TRUE(find_piece_request(std::string(idle.begin(), idle.end()), found, why) == PieceRequestFound::None);
+                    EXPECT_TRUE(find_piece_request(std::string(armed.begin(), armed.end()), found, why) == PieceRequestFound::Whole);
+                    PieceRequest request;
+                    EXPECT_TRUE(take_piece_request(found, 0x718, request, why));
+                    EXPECT_TRUE(found == plain && request.game == image.id);
+                    HeadlessLaunch launch;
+                    EXPECT_TRUE(parse_headless_launch(found, launch, why));
+                    EXPECT_TRUE(launch.reset && launch.from == "sd" && launch.path == c.path && launch.game == image.id);
+                    EXPECT_TRUE(launch.choices == image.id + ".txt" && launch.packs_given);
+                    EXPECT_TRUE(launch.xmls == std::vector<std::string>(
+                        packs == 0 ? std::vector<std::string>()
+                                   : packs == 1 ? std::vector<std::string>{"p0.xml"}
+                                                : std::vector<std::string>{"p0.xml", "sd:/mods/p1.xml"}));
+                }
+            }
+        }
+    }
 }
 
 void test_console_text() {
@@ -1765,6 +1876,7 @@ int main() {
     test_piece_request();
     test_piece_question();
     test_piece_launch();
+    test_piece_request_as_written();
     test_console_text();
     test_refused_games();
     test_changed_image();

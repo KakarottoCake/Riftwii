@@ -183,7 +183,8 @@ struct PieceRequest {
     std::uint32_t card = 0;  // never 0
 };
 // The game is the one that the request's own `game=` names. False, and nothing changed, when
-// that is no whole ID or the card has no serial number.
+// that is no whole ID, the card has no serial number, or the request is not a Reset's of a
+// game on the SD card with its path.
 bool add_piece_request(std::vector<std::string>& args, std::uint32_t card);
 bool has_piece_request(const std::vector<std::string>& args);
 // Takes the line out of a request that was found on the card with that serial number. False,

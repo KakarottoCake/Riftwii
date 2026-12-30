@@ -4,6 +4,7 @@
 #include "launchrun.hpp"
 #include "launchsession.hpp"
 #include "riftwii/meet.hpp"
+#include "riftwii/restartlaunch.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <fat.h>
@@ -501,6 +502,7 @@ void RunAutorun() {
             if (source.kind != LaunchSource::Kind::Disc) {
                 state.use_usb = source.kind == LaunchSource::Kind::Usb;
                 state.use_sd = source.kind == LaunchSource::Kind::Sd;
+                if (!source.game.share) pick_only_image(state, source.game, state.use_usb);
                 state.game_id = source.game.id;
                 state.disc_title = source.game.title;
                 state.game_revision = source.game.revision;
