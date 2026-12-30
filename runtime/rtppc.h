@@ -48,13 +48,28 @@ static inline void rt_invalidate(const void* data, uint32_t length) {
     rt_invalidate_range((uintptr_t)data, length);
 }
 
+/* Interrupts allowed, and the floating-point registers usable. */
+#define RT_MSR_EE 0x8000u
+#define RT_MSR_FP 0x2000u
+
 /* Mask external interrupts (MSR[EE]) as the SDK's OSDisableInterrupts does.
  * Game threads race IPC callbacks for DVD records and PADRead state, and
- * Bluetooth callbacks can log while a game thread is keeping a print. */
+ * Bluetooth callbacks can log while a game thread is keeping a print.
+ *
+ * An interrupt can come between the read and the write. The SDK gives the
+ * floating-point registers to a thread or callback at its first use of them
+ * and takes the permission (MSR[FP]) from the one that had them, so writing
+ * the old MSR back would let this thread go on with the other's numbers. The
+ * SDK starts its own OSDisableInterrupts again when it was interrupted there,
+ * but it doesn't know this copy. So the permission is given up here, for the
+ * restore too: the next use asks the SDK for the registers again, which
+ * returns at once if they are still this thread's. (A tester's Wii Party
+ * stood still after 68 minutes in a loop that its numbers can't keep busy.) */
 static inline uint32_t rt_interrupts_off(void) {
     uint32_t msr;
     __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
+    msr &= ~RT_MSR_FP;
+    __asm__ volatile("mtmsr %0" : : "r"(msr & ~RT_MSR_EE) : "memory");
     return msr;
 }
 static inline void rt_interrupts_restore(uint32_t msr) {

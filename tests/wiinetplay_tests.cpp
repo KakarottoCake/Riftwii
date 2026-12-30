@@ -3094,14 +3094,16 @@ void test_interrupt_restore() {
     constexpr uint32_t interrupts = 0x8000u;
     constexpr uint32_t other_bits = 0x1032u;
 
-    // The game lost its floating-point registers to another thread during the wait.
+    // The registers can have gone to another thread or callback between the
+    // read of the machine state and its write, so the write never claims them:
+    // not when interrupts go off, nor when they come back on.
     const uint32_t before = other_bits | interrupts | floating_point;
-    const uint32_t after = other_bits | interrupts;
-    assert(wnet_restore_interrupt_bit(after, before) == after);
-    assert(wnet_restore_interrupt_bit(after, before & ~interrupts) == other_bits);
-
-    // A callback acquired the registers with interrupts masked. Keep that change too.
-    assert(wnet_restore_interrupt_bit(other_bits | floating_point, interrupts) == before);
+    assert(wnet_with_interrupt_bit(before, 0u) == other_bits);
+    assert(wnet_with_interrupt_bit(before, before) == (other_bits | interrupts));
+    assert(wnet_with_interrupt_bit(before, before & ~interrupts) == other_bits);
+    assert(wnet_with_interrupt_bit(other_bits | floating_point, interrupts) == (other_bits | interrupts));
+    // Only the interrupt bit comes from the saved state.
+    assert(wnet_with_interrupt_bit(other_bits, floating_point | 0x0100u) == other_bits);
 }
 
 void test_probe_before_kpad() {
