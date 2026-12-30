@@ -56,7 +56,7 @@ int ntlm_generate_auth(struct usmb2_context *usmb2,
         uint8_t *buf = usmb2->buf;
         uint8_t *in, *out, *resp, *p, *domain_name, *target_info;
         uint16_t domain_name_len, user_name_len, target_info_len;
-        uint16_t ntlm_response_offset, ntlm_response_len, i;
+        uint16_t ntlm_response_offset, ntlm_response_len, i, av_len;
 
         /* The incoming NTLMSSP blob, CHALLENGE, and the outgoing one, AUTH */
         in = &buf[le16toh(*(uint16_t *)&buf[4]) - 64];
@@ -176,6 +176,18 @@ int ntlm_generate_auth(struct usmb2_context *usmb2,
         *(uint16_t *)&resp[16] = 0x0101;
         /* client challenge QQQQ */
         memset(&resp[32], 1, 8);
+        /* Timestamp: the server's own (AvPair 7, MsvAvTimestamp), as MS-NLMP
+         * 3.1.5.1.2 asks. macOS refuses a login whose time is more than two
+         * hours off, whatever the password. Both are little endian, so the
+         * bytes are copied as they are. A server that sends none gets zero.
+         */
+        p = &resp[16 + 28]; // AvPairs
+        for (i = 0; i < target_info_len; i += 4 + av_len) {
+                av_len = le16toh(*(uint16_t *)&p[i + 2]);
+                if (le16toh(*(uint16_t *)&p[i]) == 7 && av_len == 8) {
+                        memcpy(&resp[24], &p[i + 4], 8);
+                }
+        }
 
         hmac_md5((struct MD5Context *)&buf[0],
                  NULL,
@@ -188,7 +200,7 @@ int ntlm_generate_auth(struct usmb2_context *usmb2,
         memset(&out[8], 0, 12);
         out[8] = 3;
 
-        return p - out;
+        return ntlm_response_offset + ntlm_response_len;
 }
 
 #endif /* USMB2_FEATURE_NTLM */

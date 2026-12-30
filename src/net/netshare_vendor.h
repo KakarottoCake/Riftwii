@@ -7,7 +7,7 @@
 #include "compat/endian.h"
 
 // Windows domain challenges and UTF-16 paths need more than upstream's
-// tiny-machine default. The sole vendor change makes this size configurable.
+// tiny-machine default. A vendor change makes this size configurable.
 #define USMB2_SIZE 4096
 
 #define USMB2_FEATURE_OPENDIR
