@@ -9,10 +9,10 @@ Wii's memory.
 
 **This is not in RiftWii yet.** The test build can read the console's own IOS
 files and start a copy of one installed IOS from memory, unchanged or with one
-small piece of RiftWii's own in it. That piece answers that it is there, and
-in IOS58 it can also look in on what goes to the disc drive, changing nothing.
-No game is served from the card or a USB drive by it, and every launch still
-works as before.
+small piece of RiftWii's own in it. In IOS58 that piece can also serve a Wii game
+from the SD card, with mod packs that only read the card. In the test build it is used
+only after an autorun command asks for it. Release builds have none of this, and every
+other launch works as before.
 
 ## What exists
 
@@ -139,13 +139,13 @@ Dolphin's own log shows it: one `ES launch of IOS33`, not two.
 After `iosmemory <ios> piece`, a Wii game's launch from the disc asks the piece
 the same three questions again once the game's IOS is chosen, just before it
 opens the disc, and stops with `Boot failed:` in the log without the right
-answers. The other launches don't ask, so autorun refuses
-them then: channels, GameCube games, games on a card or drive, rooms and mod
-packs. The answers go to the screen and to the console's debug port, which
-Dolphin writes to its own log. As soon as the new IOS announces itself, both
-also say whether the copy was put in place, in case it hangs after that. The
-refusals of the other launches, a launch that stops for want of an answer, and
-a copy that never starts have not been run.
+answers. With `count` on IOS58, a Wii game on the SD card can be launched too, also with
+mod packs that only read the card (see "How the card is shared"). Autorun refuses the
+other launches then: channels, GameCube games, games on a USB drive and rooms. The
+answers go to the screen and to the console's debug port, which Dolphin writes to its
+own log. As soon as the new IOS announces itself, both also say whether the copy was put
+in place, in case it hangs after that. The refusals of the other launches, a launch that
+stops for want of an answer, and a copy that never starts have not been run.
 
 ## How the way in works
 
@@ -295,14 +295,17 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
 - **It only reads.** There is no request that writes, and RiftWii's own driver says that
   the card is write-protected, so libfat refuses a write before it keeps a change for later.
 - Each request's list, addresses and lengths are checked. The room must be the game's
-  memory and in whole cache lines, because the card writes straight into it. The piece's
-  own 32 KB room is never used for this: the disc drive's thread may still be copying
-  from it.
+  memory (in MEM2 up to `0x13600000`, where IOS58's own begins) and in whole cache
+  lines, because the card writes straight into it. The piece's own 32 KB room is never
+  used for this: the disc drive's thread may still be copying from it.
 - A mod pack that only reads the card can be used. Refused, with the reason: packs with
   saves or downloadable content, packs on the USB drive, code mods, saves on the card, and
   RiftPlay. Riivolution's "file" device is off, as it can write.
-- The game's own Reset restarts it without its packs, because the request for that is
-  a write.
+- **The game's own Reset is not tested** with packs or an RVZ, and the game may not come
+  back from it. With d2x, RiftWii writes a request to the card so that it starts again and
+  brings the game back with its packs. Here the card is only read, so that request
+  can't be written. The console then restarts the game by itself, without RiftWii's code
+  beside it, and an RVZ can't be read without that code. The log says so.
 - **An RVZ:** the disc drive's program gets only the disc's headers, as a list with gaps.
   The data is read and decoded by RiftWii's code beside the game, as with d2x
   (`docs/RVZ.md`). Its group table and headers are written to the card before the piece
@@ -319,8 +322,9 @@ Known limits:
 - **A game that uses the SD card itself.** Then two drivers would have the card at
   once. RiftWii refuses a game whose program, or a pack's memory patch, names the card slot.
   A part that the game loads later is not seen. Where RiftWii's code is beside the game, such
-  a late open gets "no such device"; a game without packs that is no RVZ does not have
-  that code.
+  a late open gets "no such device", and the launch is refused if the game's functions
+  for opening a device could not be hooked for that; a game without packs that is no RVZ
+  does not have that code.
 - **Nothing to see after the start.** A read that fails then shows only as the game's
   own disc error.
 
