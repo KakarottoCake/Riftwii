@@ -10,9 +10,12 @@ Wii's memory.
 **This is not in RiftWii yet.** The test build can read the console's own IOS
 files and start a copy of one installed IOS from memory, unchanged or with one
 small piece of RiftWii's own in it. In IOS58 that piece can also serve a Wii game
-from the SD card or a USB drive, also with mod packs that only read. Not all of the ways
-to combine these have run: "What was not tested yet" names the ones that have not. In the test build it is used only after an autorun command asks for it.
-Release builds have none of this, and every other launch works as before.
+from the SD card or a USB drive, also with mod packs. Saves on the card, for a game that is on
+that card, have worked in Dolphin only, never on a Wii, and only after words that say what is at
+stake. Nothing is ever written to a USB drive. Not all of the ways
+to combine these have run: "What was not tested yet" names the ones that have not. In the test build all this is
+used only after an autorun command asks for it. Release builds have none of this, and every
+other launch works as before.
 
 ## What exists
 
@@ -29,6 +32,7 @@ Release builds have none of this, and every other launch works as before.
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
 | `tests/iosstart_tests.cpp` | The ARM words run on a small ARM stand-in with a data cache, against a made-up kernel and image |
 | `tests/iospiece_tests.cpp` | The changed image word for word, every refusal, and the piece's ARM words on the same stand-in (`tests/arm926.hpp`) |
+| `tests/iospiecesaves_tests.cpp` | A game's saves on a made-up card: RiftWii's own FAT code for beside a game writes them through the piece's ARM words, whole and with a fault at every write |
 
 ## Using it in the test build
 
@@ -101,8 +105,8 @@ is loaded anew, and only the screen and the debug port tell why. The same goes f
 game from the card, below. While the piece has the card, RiftWii does not restart itself
 in place, after a crash, a failed launch or too little memory. It leaves: to the
 Homebrew Channel when that started RiftWii, otherwise to the Wii Menu. Either is expected
-to load its own IOS, but nobody has tried this way out yet. The piece has no code that
-writes to the card.
+to load its own IOS, but nobody has tried this way out yet. The piece writes to the card
+only in `piecewritetest` and in a launch with saves on the card, both below.
 
 `iosusb <usb: path>` does the same with a file on the USB drive. RiftWii reads
 the sectors, notes which drive it is (vendor, product, logical drive, size and
@@ -122,10 +126,23 @@ piece has no code that writes to a drive.
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
 card, with no cIOS and nothing in the drive. It has to be a whole ISO, WBFS or RVZ
 on the card. Each of these is refused, with its own reason: a network share, a GameCube game, packs
-with saves or downloadable content, packs on USB beside a game on the card, saves kept on the card, code
+with a save folder or downloadable content and saves kept on the card (unless the words below allow them,
+for a game on the card), packs on USB beside a game on the card, code
 mods, RiftPlay, the two games known to load another IOS, and a game that uses the card
 slot itself. "How the card and the drive are shared" below has the details. Any other game that loads
 another IOS while it runs is not refused: it loses the piece at that moment.
+
+`launch with saves on the card, this card may be lost` in place of `launch` lets the piece
+**write** to the card for as long as the game runs. Never tried on a real card: use one
+nobody needs, and **never pull the card while a game runs with this**. It must be exactly these words, and only for a game on the SD card. Then
+these work too: the Saves choices that keep a game's save on the card (RiftWii's own folders
+and the shared emulated NAND's folder for that game), a pack's `<savegame>` with its copy
+of the console's save, Riivolution's "file" device for a pack's code, a pack's
+downloadable content (`<dlc>`), and the game's own Reset. Still
+refused: the whole emulated NAND (Settings, NAND keeps: Saves, settings and Miis; it needs d2x's NAND emulation), and saves or
+packs on the USB drive. Without the words everything
+is as before: the card is only read, and such launches stop with the reason. "Saves on the
+card" below has the details.
 
 **Game images without a right signature**, which somebody changed, can be opened too.
 IOS refuses to open the partition of such an image (the drive interface's reply 64, ES
@@ -175,6 +192,25 @@ data than the first, or when an earlier test of the same game did: the sums are 
 same card and the same image. The time is that of the reads as RiftWii sees them,
 with IOS's decryption in it. A game reads in its own pattern, so this is not its
 loading time.
+
+`piecewritetest this card may be lost`, after `iosmemory 58 piece count` and `sd <game>`,
+has the piece **write** to the card without starting the game, and it never ran on a real one.
+Use a card nobody needs; without those words the command does nothing. It needs an ISO,
+WBFS (in parts too) or RVZ and no folder `sd:/riftwii/piecewrite` yet. First it asks for
+writes that must be refused, each with the data that is there already: to the volume's
+first and last sector, to and across the ends of the game's files, to the ends of the
+disc (not for an RVZ, whose disc is not on the card as it is), and to the parts of those files that the disc has nothing of (a WBFS file's header,
+its table, its unused blocks). Of those parts it takes the first and last four when there
+are more. Then it writes, changes, renames and deletes files in that folder. It mounts the
+card anew, so that libfat's cache can't answer, reads them back through the piece, takes
+the card back and reads them again with RiftWii's own driver. It also reads a part of the
+game before, between and after the writes. It ends without starting the game. The piece's
+counts are read once more after libfat has let go of the card, as it writes what it kept
+back only then, and also when a step before failed. If a write failed, or the counts can't
+be had, the command fails and says that the card may be damaged and must be checked on a
+computer. If RiftWii itself crashes while the piece has the card, no write goes to the
+piece from then on, from any thread. RiftWii writes no `crash.txt`, says that nothing was
+saved, gives the report to the debug port, and leaves without closing its open files.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
@@ -356,8 +392,44 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
 - IOS's card slot must have one driver. While the piece has the card, RiftWii and the
   code it puts beside a game ask the piece for sectors, on `/dev/sdio/sdhc`. The name and
   the requests are d2x's, so both use it as they use d2x's.
-- **It only reads.** There is no request that writes, and RiftWii's own driver says that
-  the card is write-protected, so libfat refuses a write before it keeps a change for later.
+- **For games it only reads.** RiftWii's own driver says that the card is write-protected,
+  so libfat refuses a write before it keeps a change for later, and the piece refuses every
+  write until it was told where they may go.
+- **Only the words for it tell the piece that**, in `piecewritetest` and `launch`. The piece then
+  takes writes inside the card's volume up to the end of its last cluster, never to the
+  volume's first sector nor to its other reserved ones but the one that notes the free space
+  (FSInfo), and never to a cluster of the game's files: every part of a WBFS, or an RVZ with its headers and group
+  table. The disc's list alone would not do, as it has neither a WBFS file's header and
+  table nor its unused blocks. RiftWii gives the piece those places with the permission;
+  they go in what the disc's list left of its room, and if they don't fit nothing may be
+  written. The piece drops the list from its cache, copies it once and checks the copy.
+  The permission ends with the game's image. For a launch with saves the places also have
+  the packs' files that the game reads from the card while it runs. A launch whose places
+  don't fit is refused; about 30000 do for a game in one piece. Not in the list: files of a
+  pack that are only read before the game starts, such as its XML file.
+- **After each write** the piece asks the card whether it is done and whether anything went
+  wrong, a protected or locked card and a wrong block length too, and tries up to three
+  times with the same data. Some cards don't answer that question for a while after a bigger
+  write, so it is asked up to 60 times, 5 ms apart. When the piece still can't tell what the
+  card did, it writes no more until the card is started anew. One thing it can miss: an
+  answer that was lost on its way takes the card's note of an error with it.
+- **Before each write** the piece asks the slot whether a card is in and set up as at the
+  start, and the card, by the address it got at the start, whether it is selected and idle.
+  A card that was out has lost both, so another one that was put in is not written, and the
+  piece writes no more from then on. That is by the SD card rules and the host tests. What IOS58's
+  driver does by itself after a swap is not known: neither WiiBrew nor d2x's source, which
+  looks at the card only at its start, says. **What a quick swap can still do:** between
+  that question and the write there is a moment in which nothing is checked. If IOS's driver
+  also set up a new card in the same way, gave it the same address and selected it, the
+  piece would take it for the first one and write to it.
+- **A card that still waits for blocks** after a write is told to stop (CMD12): at once when
+  the write failed, otherwise after 20 looks. An error in its answer counts as one of the
+  write's, and the good writes that needed a stop are counted. What is known: RiftWii's code beside a game
+  sends no stop of its own after a write of several sectors, only waits, and
+  d2x's and saoirse's names for a reply's fourth word speak of a stop, so the card slot
+  seems to end a write that went well. What is not: whether it also ends one that failed,
+  and what it then answers. Dolphin's card never waits like that, so only the made-up card
+  of the host tests has shown this step.
 - Each request's list, addresses and lengths are checked. The room must be the game's
   memory (in MEM2 up to `0x13600000`, where IOS58's own begins) and in whole cache
   lines, because the card writes straight into it. The piece's own 32 KB room is never
@@ -371,13 +443,18 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
   not write into the game later. It costs time: 16 sectors for each command to the drive.
 - One request runs at a time, the game's own or one of the others. A long read of a pack holds the
   game's up, and the other way round.
-- A mod pack that only reads can be used. Refused, with the reason: packs with
-  saves or downloadable content, packs on a USB drive when the game is not on it, code mods, saves on
-  the card or the drive, and RiftPlay.
-- **Nothing of RiftWii's writes to the card while such a game runs**, wherever the game
-  is. Riivolution's "file" device is off, as it can write; the log says so, and a pack that needs it
+- A mod pack that only reads can be used. Refused, with the reason: packs on a USB drive when
+  the game is not on it, code mods, saves on the drive, and RiftPlay; without the words that
+  allow writing also packs with a save folder or downloadable content and saves on the card.
+- **Beside a game on a USB drive nothing is kept on the card.** Saves there, a pack's save folder
+  or downloadable content, and the words that allow writing are each refused with that reason. The
+  piece refuses it by itself too: it takes no request to allow writes while it has a drive or while the
+  game's image is on one, and starts no drive while the card may be written. That is also so for an
+  RVZ on USB, whose headers are on the card.
+- **Without the words nothing of RiftWii's writes to the card while such a game runs**, wherever the game
+  is. Riivolution's "file" device is off then, as it can write; the log says so, and a pack that needs it
   has to do without. That holds for a game on USB too, although the card is still RiftWii's own
-  then. A pack's memory patch that names the card slot is refused.
+  then. A pack's memory patch that names the card slot is refused, with the words too.
 - **A game with its own SD card driver** (Super Smash Bros. Brawl, for one) is another matter,
   because that is the game itself. Whether it reaches the card depends on RiftWii's code beside it:
   - From the card, and as an RVZ on USB too, the piece has the card. The launch is refused when the
@@ -389,19 +466,108 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
 - Up to the game's start RiftWii writes its log and its usual small files to the card, unless the
   piece has it. Screenshots and the crash recorder, where they are on, write to the console's
   own memory, as in every game.
-- **The game's own Reset is not tested** with packs or an RVZ, and the game may not come
-  back from it. With d2x, RiftWii writes a request to the card so that it starts again and
+- **The game's own Reset, without the words that allow writing, is not tested** with packs or an RVZ,
+  and the game may not come back from it. With d2x, RiftWii writes a request to the card so that it starts again and
   brings the game back with its packs. Here the card is only read, so that request
   can't be written. The console then restarts the game by itself, without RiftWii's code
   beside it, and an RVZ can't be read without that code. For a game on USB it is the same,
   because RiftWii would start again without the piece. Where the piece has the card, only the
-  debug port says so, because the log is closed by then.
+  debug port says so, because the log is closed by then. With the words, see
+  "The game's own Reset" below.
 - **When the piece did not let go** of the card or the drive after a launch that failed,
   every further launch of a Wii game is refused until IOS is loaded anew or the console restarts.
 - **An RVZ:** the disc drive's program gets only the disc's headers, as a list with gaps.
   The data is read and decoded by RiftWii's code beside the game, as with d2x
   (`docs/RVZ.md`), from the card or the USB drive. The headers are on the card either way. Its group table and headers are written to the card before the piece
   gets it. Afterwards the file must still have the same size and headers.
+
+### Saves on the card
+
+RiftWii first makes the save folder ready, through libfat and the piece: it makes the
+folder, marks it when the console's save is to be copied, and finishes a copy that an
+earlier launch could not. libfat's cache writes a whole stretch from the first to the last
+sector that changed. RiftWii reads what is on the card first and writes only the sectors
+that are different, so nothing of other files is written again, and nothing that the piece
+would refuse. Then libfat gets the card for reading only, and from
+there on only the code beside the game writes. That is the code that does it with d2x too
+(`runtime/rtfs.c`, `runtime/rtfat.c`), with the same requests: whole sectors, one cluster at
+most at a time. It sends a failed one up to eight times in all.
+
+The copy of the console's save is made by that code, at the game's first call and so while the
+piece has the card. It opens the console's files for reading only. When it is cut short, the
+mark stays, and the next launch finishes the copy or stops.
+
+**If not all of RiftWii's own writes surely went well**, that is, one failed, was refused or
+was a request the piece rejected, or the piece does not say, RiftWii writes nothing more to that card, by any
+driver: no log, no settings, no `crash.txt`, no request for a Reset. It says on screen and on
+the debug port that the card may be damaged and must be checked on a computer, waits 20
+seconds and leaves. It does the same when it runs out of memory while it writes, after
+letting libfat write what it had kept back. When it crashes there, the crash screen says so too
+and nothing is saved. In each case the log on the card says nothing of it.
+A test card can ask for these: `sd:/riftwii/test/piece_trouble` with just `memory`, `crash`
+or `refused` in it, and no line end.
+
+**When a game's write fails for good** (after three tries, or when nobody can tell what the card
+did) the piece takes no more writes until the console restarts. The game gets an error for
+that call and for each later one that needs a write; reading goes on. RiftWii can't show
+anything then. What a game tells its player is up to the game.
+
+**What a power cut or a pulled card can leave.** This list is what the host tests found for
+**the game's writes**, with a made-up card that keeps every sector that is not being
+written. The order of those writes is the same as with d2x, and there is no journal. The list does not
+hold for two things:
+
+- **What RiftWii writes itself before the game starts** (folders, a save that is moved, the
+  mark, the card's log, the Reset's file). That goes through libfat's cache, which does not
+  keep such an order. A cut then can leave more than this damaged.
+- **A real card that loses power in the middle of a write.** It can lose more than the
+  sectors being written, also of other files.
+
+So keep a copy of anything that matters. For the game's writes on the made-up card:
+
+- The volume stays readable. The two copies of the FAT can differ in one sector, and
+  clusters can stay marked as used that no file has; a check on a computer frees them.
+- Files that the game was not writing are as they were, with one exception below.
+- A file that grows has its old length until all of the new data is there.
+- **A file changed in place can be part old and part new.** Neither the old nor the new save
+  is promised then.
+- A file that is emptied and written again is old, gone, empty or partly written.
+- A rename can leave the file under both names. One that takes another file's place deletes
+  that file first, so for a moment only the new file is there, still under its own name.
+- The exception: in a folder with left-over names behind its end, those can show up again
+  when a new name just filled a sector.
+- The free space that the card notes for computers is not kept up. That is no damage;
+  a check on a computer offers to correct it.
+
+**Downloadable content** is only read. RiftWii's code beside the game answers the game's
+requests for it from the card, as with d2x, through the "file" device, and nothing in that
+needs d2x itself. It needs the words because that device can write and because the game's
+card log is written when the game leaves. The content's files are kept clear of all writes, like the game's own.
+A list of too many pieces stops the launch.
+
+### The game's own Reset
+
+With the words, a game that has RiftWii's code beside it (packs, saves on the card, or an
+RVZ) can come back after its own Reset:
+
+1. RiftWii makes `sd:/riftwii/restart.txt`, one sector, before the game starts. It needs the
+   RiftWii channel to be installed, as with d2x.
+2. At the Reset the code beside the game writes that sector through the piece, then starts
+   the channel. The console loads its own IOS for that, so **the piece is gone**.
+3. RiftWii starts, takes the request and deletes it. The line `piece=saves` in it says that
+   the game played through the piece with writes allowed. RiftWii then starts the piece in
+   IOS58 again and launches the game with the same packs, **writes to the card allowed
+   again**: the words given once count for the game that resets itself, too.
+
+If the piece can't be started again (the hardware is locked, or IOS58 is another one), RiftWii
+says why and starts nothing. A RiftWii without the piece, such as every release, does not know
+the line, refuses the request and says so. When the write of the request fails, the channel is
+not started and the game restarts by itself, as without the words. One thing is worse than with
+d2x: when the request reached the card but no answer came, it can't be taken back, since the piece
+then writes nothing more. The next start of RiftWii, whenever that is, takes it for a Reset.
+
+The piece guards sectors, not names. A pack's code can use the "file" device to delete the
+game's own file from the card's folder, as with d2x. The file's data is still never written.
 
 Known limits:
 
@@ -442,8 +608,9 @@ Known limits:
 
 For the ARM's caches: each list or range that RiftWii gives with a request is dropped
 from the cache before it is copied; the room is written back and dropped around each
-transfer from the card; and what a read puts in the game's memory is written back before
-the drive's program goes on.
+transfer from the card; what a read puts in the game's memory is written back before the
+drive's program goes on; and what the card is to write is written back before the card
+takes it.
 
 The host tests run the piece's built words against a made-up kernel, disc drive
 program, card slot and USB drives. Of RiftWii's own half they cover who may have the
@@ -742,8 +909,51 @@ In these and in the two USB cases above Dolphin counted no write to the drive, n
 and no transfer error, and nothing asked `/dev/usb2` to write. In the three new games nothing
 wrote to the card while they ran.
 
+**Saves on the card, in Dolphin only** (30 December 2026, version 10 of the piece, commit
+c19819e86, made-up cards, one run of each). Five runs, all as they should be:
+
+- New Super Mario Bros. Wii as an RVZ, with no save: the game made one by itself ("save data
+  has been created"). A second start of the same card went well too.
+- Mario Kart Wii with a pack that keeps its save on the card and copies the console's: the
+  copy had its 4 files, and the game got to the race it shows by itself.
+- What has to be refused was refused, and without the words nothing was written.
+
+After each run a check of the card's file system found nothing wrong, and the game's file was
+byte for byte the same. Dolphin's card never fails, never stays busy and can't be pulled, so
+this says nothing about faults. What changed since then (the questions before and after a
+write, only what changed being written, the way out when something is in doubt) has run in host
+tests only.
+
+**Saves in the host tests.** There the runtime's own
+FAT code plays a game that makes a save beside the old one and puts it in its place, changes
+it, makes it longer, fills a folder until it grows, renames and deletes, and a pack that makes
+a folder and files with the "file" device. The piece's ARM words do the 282 writes of that to
+a made-up card. The end is right with answers that stay in the ARM's data cache and with
+ones that don't, and a second start reads the save back. Then the same again with one fault
+at each of the 282 writes: the card refuses it once, or for good; it is written, or
+half written, but no answer comes; the card is gone, with nothing or half of it written.
+A single refusal changes nothing. After each of the others no later write
+reached the card, every later call that had to write failed, a strict check of both
+copies of the FAT found nothing beyond the list in "Saves on the card", and no sector
+outside the save, the pack's written files, the FAT and free space had changed. The
+made-up card answers at once, but for tests of their own in which it does not answer up to
+60 times after a write, is pulled or swapped between two writes, or has only its last
+cluster free. The game's calls go through RiftWii's real code beside the game
+(`runtime/resident/rt_hook.c`), its sending again included. Three things in there no test has
+run with the piece: calls that the game does not wait for, the pause between two tries, and
+the PowerPC's own cache, which must be written back before the piece reads from memory.
+
+**The Reset's request and downloadable content have run only in host tests.** RiftWii's code beside
+the game writes the request through the piece's words: the sector is the only one that
+changes, what is in it reads back as the same launch, a RiftWii without the piece refuses it,
+and after a write that failed the channel is not started. The same code opens, reads and
+seeks in a made-up title's content; a write into that content's file is refused, a save beside it
+works, and with the card gone the read fails.
+
 ## What was not tested yet
 
+- **Version 13 of the piece, which can do both: read a USB drive and write to the card.** It and the
+  joined build have run in the host tests only. What ran in Dolphin, as told above, ran with one half each.
 - **Packs beside a USB game and an RVZ on USB, on a real Wii.** Nor how fast they are there through
   the 8 KB room. RiftWii's half (`wii/`) has no host test.
 - **The refusal of a launch after the piece did not let go** of the card or the drive.
@@ -751,7 +961,6 @@ wrote to the card while they ran.
 - **Bigger packs on a real Wii.** The one that ran there swaps one file.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
-- **The game's own Reset** with a pack or an RVZ (see "How the card and the drive are shared").
 - **A game on USB with its own SD card driver**, with or without packs.
 - **The piece's USB reads and a game from a USB drive on a real Wii.** Both halves, the
   piece and RiftWii's hand-over, ran together in Dolphin only, with its made-up drive,
@@ -765,6 +974,20 @@ wrote to the card while they ran.
 - **START STOP UNIT on a real drive.** It ran in the host tests only.
 - **The GameCube adapter or USB controllers beside the piece's USB drive.**
 - **`readtest`'s speeds.** They need a real Wii.
+- **Writes through the piece on a real card.** The host tests run them against a made-up
+  card, and Dolphin ran the write test with an earlier version of the piece. Its card never
+  fails.
+- **A game that saves through the piece on a Wii.** Dolphin has shown only the two games
+  above.
+- **RiftWii's way out when a write is in doubt**, when it runs out of memory or crashes
+  while it writes. Only the driver's part, that nothing is written any more, has host tests.
+- **A card that is pulled or swapped**, but on the made-up card.
+- **Parts of the write test that no host test has**: the words it needs, that libfat lets go
+  of the card before the counts are read and the game's image goes, and its asking for
+  writes that must be refused. The host tests do have the piece's own refusals.
+- **The game's own Reset** with a pack or an RVZ, with or without the words. No test at all
+  has run RiftWii's part of the way back: taking the request and starting the piece again.
+- **A pack with downloadable content**, in Dolphin or on a Wii.
 - **An ISO up to a title screen.**
 - **A fourth game.** Super Mario Galaxy, Mario Kart Wii and New Super Mario Bros. Wii are
   the only three that ran.
@@ -823,8 +1046,10 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Packs that write, and saves, on the card or a USB drive.
-2. Runs of packs and an RVZ on USB (see "What was not tested yet").
+1. Saves and packs that write, on the card the game is played from, without the words that
+   allow it. Before that they have to work on real cards.
+2. The same for a game on a USB drive, first with its saves on the card.
+3. Runs of the joined build (see "What was not tested yet").
 3. Keeping all that when the game loads its own IOS.
 4. Longer tests on original Wiis, and any on a Wii U.
 5. The piece's counts and its last error after a game has ended. They are in its

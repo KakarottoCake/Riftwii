@@ -151,7 +151,8 @@ bool CanRestart() {
     // A restart forgets the hold and mounts the card before any IOS reload, so a second
     // driver could start beside the piece's. RiftWii leaves instead; what starts next is
     // expected to load its own IOS.
-    if (sd_held_by_ios_piece()) return false;
+    // It would also forget that the card may be damaged, and write to it.
+    if (sd_held_by_ios_piece() || ios_piece_writes_in_doubt()) return false;
 #endif
     return snapshot()->magic == kSnapshotMagic && snapshot()->size == data_size();
 }

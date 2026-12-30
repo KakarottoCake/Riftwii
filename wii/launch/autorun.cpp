@@ -39,6 +39,7 @@
 #include "netsock.hpp"
 #include "netplayarm.hpp"
 #include "netwire.hpp"
+#include "piecewrite.hpp"
 #include "plugins.hpp"
 #include "readtest.hpp"
 #include <unistd.h>
@@ -55,15 +56,23 @@ constexpr char kPieceNotAsked[] =
     "start, and mod packs only with a game on one of those two: the other launches do not check for the piece";
 
 // Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
-std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
+std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode,
+                               bool saves) {
     if (!IosPieceStarted()) return "";
     if (source.kind != LaunchSource::Kind::Disc) {
         const std::string problem = IosPieceGameProblem(source);
         if (!problem.empty()) return problem;
-        if (source.kind == LaunchSource::Kind::Usb && !room && needs_launch_pipeline(false, save_mode))
-            return "saves can't be kept on the card or the drive yet with a game RiftWii's piece reads from a USB "
-                   "drive: pick the Wii's own memory";
-        if (!room && needs_launch_pipeline(false, save_mode))
+        const bool folder = !room && needs_launch_pipeline(false, save_mode);
+        PieceSaves asked;
+        asked.allowed = saves;
+        asked.game_on_usb = source.kind == LaunchSource::Kind::Usb;
+        asked.folder = folder;
+        // For a game on the card RunLaunch asks again, with all that it knows by then.
+        if (asked.game_on_usb) {
+            const std::string refused = piece_saves_problem(asked);
+            if (!refused.empty()) return refused;
+        }
+        if (folder && !saves)
             return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
                    "own memory";
         packs = false;  // RunLaunch refuses those that do more than read the card and the drive
@@ -358,6 +367,20 @@ void RunAutorun() {
             ok = mem::GuardLaunchMemory(error, [&] { return RunReadTest(source, error); });
             if (reload_terminal_failure()) halt_after_terminal_reload();
             LogOpen(kAutorunLogPath, true);
+        } else if (cmd == "piecewritetest") {
+            // Writes to the card beside a game. Only a card nobody needs: the line has to say so.
+            std::string words_after;
+            words.rest(words_after);
+            ok = trim(words_after) == kPieceWriteConsent;
+            if (!ok) {
+                error = std::string("piecewritetest writes to the card and needs the words \"") + kPieceWriteConsent +
+                        "\" after it";
+            } else {
+                s = Session(source, kAutorunLogPath);
+                ok = mem::GuardLaunchMemory(error, [&] { return RunPieceWriteTest(source, error); });
+                if (reload_terminal_failure()) halt_after_terminal_reload();
+                LogOpen(kAutorunLogPath, true);
+            }
         } else if (cmd == "iospiece") {
             // What RiftWii's piece in the running IOS has seen up to now.
             ok = IosPieceStarted();
@@ -536,13 +559,22 @@ void RunAutorun() {
                 }
             }
             const std::vector<PackageChoices> selections = state.model.selections();
+            // With RiftWii's piece in IOS: only these words let it write to the card.
+            std::string consent;
+            if (cmd == "launch" && IosPieceStarted()) words.rest(consent);
+            consent = trim(consent);
+            const bool saves = consent == kPieceSaveConsent;  // not enough for a game on USB (PieceLaunchProblem)
             PrepareLaunchExtras(state);  // the game's cheats and video settings
             if (asked_adapter) SetLaunchGcAdapter(*asked_adapter);
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
+            } else if (!consent.empty() && (!saves || source.kind == LaunchSource::Kind::Disc)) {
+                ok = false;
+                error = std::string("after `launch` with RiftWii's piece only the words \"") + kPieceSaveConsent +
+                        "\" can stand, for a game on the SD card";
             } else if (const std::string problem = PieceLaunchProblem(source, cmd == "room", !selections.empty(),
-                                                                      EffectiveSaveMode(state));
+                                                                      EffectiveSaveMode(state), saves);
                        !problem.empty()) {
                 // A pack can start an app in the game's place.
                 ok = false;
@@ -559,14 +591,18 @@ void RunAutorun() {
                 ok = false;
             } else if (!needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))) {
                 logf("  nothing enabled and NAND saves selected: booting as is\n");
-                ok = mem::GuardLaunchMemory(error, [&] { return RunBoot(allow_fallback, error, source); });
+                ok = LaunchWithPieceSaves(saves, error, [&] {
+                    return mem::GuardLaunchMemory(error, [&] { return RunBoot(allow_fallback, error, source); });
+                });
                 if (reload_terminal_failure()) halt_after_terminal_reload();
                 LogOpen(kAutorunLogPath, true);
             } else {
                 logf(selections.empty() ? "  no packages enabled: applying selected Save Mode\n"
                                         : "launch: handing over to the game\n");
-                ok = mem::GuardLaunchMemory(error, [&] {
-                    return RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id);
+                ok = LaunchWithPieceSaves(saves, error, [&] {
+                    return mem::GuardLaunchMemory(error, [&] {
+                        return RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id);
+                    });
                 });
                 if (reload_terminal_failure()) halt_after_terminal_reload();
                 LogOpen(kAutorunLogPath, true);

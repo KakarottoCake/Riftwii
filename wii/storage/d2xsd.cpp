@@ -42,6 +42,12 @@ std::atomic<bool> g_held_by_fat{false};
 #ifdef RIFTWII_TEST_BUILD
 std::atomic<bool> g_held_by_piece{false};
 std::atomic<bool> g_shared_by_piece{false};
+std::atomic<bool> g_piece_writes{false};
+std::atomic<bool> g_piece_writes_over{false};
+std::atomic<bool> g_writes_in_doubt{false};
+std::atomic<bool> g_kept_unwritten{false};
+std::atomic<u32> g_failed_writes{0};
+[[gnu::always_inline]] inline bool piece_writes() { return g_piece_writes && !g_piece_writes_over; }
 [[gnu::always_inline]] inline bool shared() { return g_held_by_piece && g_shared_by_piece; }
 [[gnu::always_inline]] inline bool held() { return g_held_by_fat || (g_held_by_piece && !g_shared_by_piece); }
 // For what drives the slot itself.
@@ -100,6 +106,40 @@ bool chunked(u32 command, u32 sector, u32 count, u8* data) {
     return true;
 }
 
+#ifdef RIFTWII_TEST_BUILD
+// libfat's writes to the piece. Its cache writes a stretch from the first to the last sector
+// that changed, with what lies between as it was read: other files' sectors, or some the
+// piece refuses, which would end a change half way. So only what is different on the card
+// is written.
+bool write_changed(u32 sector, u32 count, const u8* data) {
+    while (count != 0) {
+        const u32 n = std::min(count, kBounceSectors);
+        if (!transfer(kRead, sector, n, g_bounce)) return false;
+        DCInvalidateRange(g_bounce, n * kSectorBytes);
+        bool changed[kBounceSectors];
+        for (u32 i = 0; i < n; ++i)
+            changed[i] = std::memcmp(g_bounce + i * kSectorBytes, data + i * kSectorBytes, kSectorBytes) != 0;
+        for (u32 at = 0; at < n;) {
+            u32 end = at;
+            while (end < n && changed[end]) ++end;
+            if (end == at) {
+                ++at;
+                continue;
+            }
+            const u32 bytes = (end - at) * kSectorBytes;
+            std::memcpy(g_bounce, data + at * kSectorBytes, bytes);
+            DCFlushRange(g_bounce, bytes);
+            if (!transfer(kWrite, sector + at, end - at, g_bounce)) return false;
+            at = end;
+        }
+        sector += n;
+        count -= n;
+        data += n * kSectorBytes;
+    }
+    return true;
+}
+#endif
+
 // libfat's view of the device. shutdown keeps the handle: closing it
 // would shut the card down under d2x (the module's close handler does).
 bool io_startup() {
@@ -113,6 +153,15 @@ bool io_read(sec_t sector, sec_t count, void* buffer) {
     return d2x_sd_read(static_cast<u32>(sector), static_cast<u32>(count), buffer);
 }
 bool io_write(sec_t sector, sec_t count, const void* buffer) {
+#ifdef RIFTWII_TEST_BUILD
+    if (shared()) {
+        if (!piece_writes() || g_kept_unwritten) return false;
+        if (write_changed(static_cast<u32>(sector), static_cast<u32>(count), static_cast<const u8*>(buffer)))
+            return true;
+        ++g_failed_writes;
+        return false;
+    }
+#endif
     return d2x_sd_write(static_cast<u32>(sector), static_cast<u32>(count), buffer);
 }
 bool io_clear() { return true; }
@@ -149,6 +198,9 @@ struct Serial {
     static bool read(sec_t sector, sec_t count, void* buffer) { Locked l; return D->readSectors(sector, count, buffer); }
     static bool write(sec_t sector, sec_t count, const void* buffer) {
         Locked l;
+#ifdef RIFTWII_TEST_BUILD
+        if (g_kept_unwritten) return false;  // also for a card that is mounted already
+#endif
         return D->writeSectors(sector, count, buffer);
     }
     static bool clear() { Locked l; return D->clearStatus(); }
@@ -178,12 +230,19 @@ const DISC_INTERFACE g_refused = {
 };
 
 #ifdef RIFTWII_TEST_BUILD
-// The card as RiftWii's piece in IOS shares it: no writes.
+// The card as RiftWii's piece in IOS shares it: no writes, but for the write test.
 const DISC_INTERFACE g_shared = {
     DEVICE_TYPE_WII_SD,      FEATURE_MEDIUM_CANREAD | FEATURE_WII_SD,
     Serial<&g_io>::startup,  Serial<&g_io>::inserted,
     Serial<&g_io>::read,     refused_write,
     Serial<&g_io>::clear,    Serial<&g_io>::shutdown,
+};
+// The same with libogc's driver, after keep_sd_unwritten.
+const DISC_INTERFACE g_only_read = {
+    DEVICE_TYPE_WII_SD,           FEATURE_MEDIUM_CANREAD | FEATURE_WII_SD,
+    Serial<&__io_wiisd>::startup, Serial<&__io_wiisd>::inserted,
+    Serial<&__io_wiisd>::read,    refused_write,
+    Serial<&__io_wiisd>::clear,   Serial<&__io_wiisd>::shutdown,
 };
 #endif
 
@@ -288,7 +347,12 @@ bool d2x_sd_read(std::uint32_t sector, std::uint32_t count, void* buffer) {
 bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
     if (held()) return false;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared()) return false;
+    if (g_kept_unwritten || (shared() && !piece_writes())) return false;
+    if (shared()) {
+        const bool ok = chunked(kWrite, sector, count, static_cast<u8*>(const_cast<void*>(buffer)));
+        if (!ok) ++g_failed_writes;
+        return ok;
+    }
 #endif
     return chunked(kWrite, sector, count, static_cast<u8*>(const_cast<void*>(buffer)));
 }
@@ -298,7 +362,8 @@ bool using_d2x_sd() { return g_active; }
 const DISC_INTERFACE* sd_interface() {
     if (held()) return &g_refused;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared()) return &g_shared;
+    if (shared()) return piece_writes() && !g_kept_unwritten ? &Serial<&g_io>::io : &g_shared;
+    if (g_kept_unwritten) return g_active ? &g_shared : &g_only_read;
 #endif
     return g_active ? &Serial<&g_io>::io : &Serial<&__io_wiisd>::io;
 }
@@ -308,11 +373,25 @@ bool sd_held_by_d2x_fat() { return g_held_by_fat; }
 #ifdef RIFTWII_TEST_BUILD
 void hold_sd_for_ios_piece(bool held) {
     g_shared_by_piece = false;
+    g_piece_writes = false;
     g_held_by_piece = held;
 }
 bool sd_held_by_ios_piece() { return g_held_by_piece; }
-void share_sd_with_ios_piece(bool shared) { g_shared_by_piece = shared; }
+void share_sd_with_ios_piece(bool shared, bool writes) {
+    if (shared && writes) g_writes_in_doubt = true;
+    g_piece_writes = shared && writes;
+    g_shared_by_piece = shared;
+}
 bool sd_shared_by_ios_piece() { return shared(); }
+void stop_ios_piece_writes() { g_piece_writes_over = true; }
+bool ios_piece_writes_in_doubt() { return g_writes_in_doubt || g_kept_unwritten; }
+void ios_piece_writes_went_well() { g_writes_in_doubt = false; }
+std::uint32_t failed_ios_piece_writes() { return g_failed_writes; }
+void keep_sd_unwritten() {
+    g_piece_writes_over = true;
+    g_kept_unwritten = true;
+}
+bool sd_kept_unwritten() { return g_kept_unwritten; }
 #endif
 
 bool libogc_sd_start() {

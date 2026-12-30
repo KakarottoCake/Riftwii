@@ -27,7 +27,9 @@
 #include <vector>
 
 #include "../../runtime/ios/iosrt.h"
+#include "../../runtime/rtable.h"
 #include "riftwii/dol.hpp"
+#include "riftwii/fat32.hpp"
 #include "riftwii/iosdisc.hpp"
 #include "riftwii/iosimage.hpp"
 #include "riftwii/usbgame.hpp"
@@ -169,6 +171,19 @@ std::string ios_piece_game_problem(const std::string& game_id);
 // for one that reads the device, and two programs could use it at once.
 std::string ios_piece_held_problem(bool card, bool drive);
 
+// What a launch through the piece would keep on the card, and whether the words that let it
+// write there were said (kPieceSaveConsent, wii/launch/piecewrite.hpp).
+struct PieceSaves {
+    bool allowed = false;
+    bool game_on_usb = false;  // an RVZ too, though its headers are on the card
+    bool folder = false;       // the game's saves in a folder instead of the Wii's own memory
+    bool folder_on_usb = false, whole_nand = false;  // that folder is on the drive, is all of a NAND
+    bool savegame = false, dlc = false;              // a pack has <savegame>, <dlc>
+};
+// Why that can't be, or empty. Beside a game on a USB drive nothing is ever written, so the
+// words alone are refused there.
+std::string piece_saves_problem(const PieceSaves& asked);
+
 // Whether the bytes name the card slot's device, as the SDK's own SD card driver
 // does. Such a game would be a second driver of the card the piece has.
 bool names_sd_slot(const std::uint8_t* bytes, std::size_t size);
@@ -183,5 +198,52 @@ bool names_sd_slot(const DolHeader& dol, const std::function<const std::uint8_t*
 // that is not in order, does not fit, or is not of one disc.
 bool put_ios_disc_list(const D2xFragmentList& map, std::uint32_t device, std::uint8_t* out, std::size_t room, std::size_t& bytes,
                        std::string& error);
+
+// Every sector of the card that a pack's compiled entries read from: its files, as far as
+// the game sees them.
+std::vector<Fragment> card_places(const std::vector<rt_entry>& entries);
+
+// The game's own Reset (riftwii/osrestart.hpp) leads back to a RiftWii on the console's own
+// IOS. One line in its request says that the game played through the piece, with writes to
+// the card allowed, so that the next start does the same. A RiftWii that does not know the
+// line refuses the whole request.
+void add_piece_request(std::vector<std::string>& args);
+// Takes the line out again. False, and nothing changed, when it is not there.
+bool take_piece_request(std::vector<std::string>& args);
+
+// The files a game on the card is in: an ISO, a WBFS file with the .wbf1 and so on beside
+// it (`siblings` are the names in its folder), or an RVZ with the headers and the group
+// table that RiftWii made for it in `made_dir`.
+bool piece_game_paths(const std::string& path, UsbImageFormat format, const std::string& game_id,
+                      const std::string& made_dir, const std::vector<std::string>& siblings,
+                      std::vector<std::string>& out, std::string& error);
+
+// Where the piece may write while a game plays: from the sector after the volume's first one
+// to the end of its last cluster, without the game's files, the packs' files that are only
+// read, and the volume's reserved sectors but the one of FSInfo. Nothing without a place of the game's.
+struct PieceWritePlaces {
+    std::uint32_t first = 0, count = 0;
+    std::uint32_t behind = 0;  // sectors of the volume behind those
+    std::vector<Fragment> keep_out;
+    bool any() const { return !keep_out.empty(); }
+};
+bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
+                        const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error);
+
+// The list for IOSRT_WRITES_ALLOW, to `out`, which has room for `room` bytes; `bytes` is what
+// was filled. Puts `keep_out` in order, and joins what touches. False, with the reason, when
+// there is nothing to keep out of, a place no card has, or more than fit.
+bool put_ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment>& keep_out, std::uint8_t* out,
+                        std::size_t room, std::size_t& bytes, std::string& error);
+// Its longest.
+std::size_t ios_write_list_bytes(std::size_t places);
+
+// How many places the piece takes at most beside a disc's list of `disc_pieces`: they
+// share its room.
+std::uint32_t ios_write_places(std::uint32_t disc_pieces);
+
+// What of those files the disc's list doesn't have: a WBFS file's header and table, and
+// its blocks without data. In the order of the card.
+std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map);
 
 }  // namespace riftwii

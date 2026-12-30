@@ -13,8 +13,12 @@
 #include <sdcard/wiisd_io.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -29,6 +33,7 @@ int failures = 0;
 
 constexpr s32 kInit = 0x01;
 constexpr s32 kRead = 0x02;
+constexpr s32 kWrite = 0x03;
 constexpr s32 kIpcNotFound = -6;  // what IOS answers for a descriptor it does not know
 
 // One IOS at a time. A reload kills every descriptor the old one gave out;
@@ -53,7 +58,13 @@ struct MockIos {
     unsigned closes = 0;
     unsigned dead_handle_calls = 0;  // any call on a descriptor of an IOS that is gone
     unsigned reads = 0;
+    unsigned writes = 0;
     unsigned libogc_startups = 0;
+    unsigned libogc_writes = 0;
+    std::vector<u8> card = std::vector<u8>(200 * 512);
+    std::vector<std::pair<u32, u32>> written;  // sector, count
+    u32 refused_sector = 0;                    // a write that has it fails; 0: none
+    bool reads_fail = false;
     int lock_depth = 0;
     int deepest_lock = 0;
 
@@ -70,7 +81,7 @@ bool libogc_startup() {
 }
 bool libogc_none() { return true; }
 bool libogc_read(sec_t, sec_t, void*) { return true; }
-bool libogc_write(sec_t, sec_t, const void*) { return true; }
+bool libogc_write(sec_t, sec_t, const void*) { return ++ios.libogc_writes != 0; }
 
 void start_over() {
     riftwii::wii::d2x_sd_forget();
@@ -265,6 +276,149 @@ void test_piece_shares_the_card() {
     riftwii::wii::hold_sd_for_ios_piece(false);
 }
 
+// Writes through the piece only when asked for, and never longer than that turn.
+void test_piece_writes_only_when_asked() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) static u8 sector[512];
+    hold_sd_for_ios_piece(true);
+    share_sd_with_ios_piece(true);
+    use_d2x_sd(true);
+    CHECK(sd_interface()->startup());
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector) && ios.writes == 0);
+    share_sd_with_ios_piece(true, true);
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) != 0);
+    CHECK(ios_piece_writes_in_doubt());
+    CHECK(d2x_sd_write(5, 1, sector) && ios.writes == 1);
+    sector[0] = 1;
+    CHECK(sd_interface()->writeSectors(5, 1, sector) && ios.writes == 2);
+    CHECK(!libogc_sd_start() && ios.libogc_startups == 0);
+    hold_sd_for_d2x_fat(true);
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    hold_sd_for_d2x_fat(false);
+    share_sd_with_ios_piece(false, true);  // no sharing, no writes
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    share_sd_with_ios_piece(true);  // the next turn asks anew
+    CHECK(!d2x_sd_write(5, 1, sector) && (sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0);
+    CHECK(ios.writes == 2);
+    d2x_sd_forget();
+    hold_sd_for_ios_piece(false);
+}
+
+// libfat's cache writes whole stretches. Only what is different on the card goes to the
+// piece, so nothing of other files, and nothing it would refuse for no reason.
+void test_piece_gets_only_what_changed() {
+    using namespace riftwii::wii;
+    start_over();
+    hold_sd_for_ios_piece(true);
+    share_sd_with_ios_piece(true, true);
+    use_d2x_sd(true);
+    const DISC_INTERFACE* const card = sd_interface();
+    CHECK(card->startup());
+    for (std::size_t i = 0; i < ios.card.size(); ++i) ios.card[i] = static_cast<u8>(i / 512 * 7 + i);
+    const u32 failed = failed_ios_piece_writes();
+    using Written = std::vector<std::pair<u32, u32>>;
+    for (const std::size_t off : {0u, 4u}) {  // through the bounce buffer either way
+        alignas(32) static u8 room[150 * 512 + 32];
+        u8* const data = room + off;
+        std::copy_n(ios.card.begin() + 10 * 512, 150 * 512, data);
+        ios.written.clear();
+        CHECK(card->writeSectors(10, 150, data) && ios.written.empty());
+        // The last byte of one, two next to each other across the bounce buffer's end, and the very last.
+        for (const u32 sector : {1u, 40u, 63u, 64u, 149u}) data[sector * 512 + 511] ^= 0x55;
+        ios.refused_sector = 10 + 20;  // unchanged, so it is not in the way
+        CHECK(card->writeSectors(10, 150, data));
+        CHECK((ios.written == Written{{11, 1}, {50, 1}, {73, 1}, {74, 1}, {159, 1}}));
+        CHECK(std::memcmp(&ios.card[10 * 512], data, 150 * 512) == 0);
+        for (u32 sector = 19; sector < 22; ++sector) data[sector * 512] ^= 0x33;
+        ios.written.clear();
+        CHECK(!card->writeSectors(10, 150, data));  // now it is
+        ios.refused_sector = 0;
+        CHECK(card->writeSectors(10, 150, data) && (ios.written == Written{{29, 3}}));
+    }
+    CHECK(failed_ios_piece_writes() - failed == 2);
+    // What is there can't be read: nothing is written in the dark.
+    alignas(32) u8 one[512] = {1};
+    ios.written.clear();
+    ios.reads_fail = true;
+    CHECK(!card->writeSectors(10, 1, one) && ios.written.empty() && failed_ios_piece_writes() - failed == 3);
+    ios.reads_fail = false;
+    ios.refused_sector = 12;
+    CHECK(!d2x_sd_write(12, 1, one) && failed_ios_piece_writes() - failed == 4);
+    d2x_sd_forget();
+    hold_sd_for_ios_piece(false);
+    std::string error;
+    CHECK(d2x_sd_open(error) && !d2x_sd_write(12, 1, one));  // d2x's own device does not count
+    CHECK(failed_ios_piece_writes() - failed == 4);
+}
+
+// From the first write on until somebody has found that all went well.
+void test_piece_writes_are_in_doubt() {
+    using namespace riftwii::wii;
+    start_over();
+    ios_piece_writes_went_well();
+    hold_sd_for_ios_piece(true);
+    share_sd_with_ios_piece(true);
+    CHECK(!ios_piece_writes_in_doubt());
+    share_sd_with_ios_piece(true, true);
+    CHECK(ios_piece_writes_in_doubt());
+    share_sd_with_ios_piece(true);
+    CHECK(ios_piece_writes_in_doubt());
+    hold_sd_for_ios_piece(false);
+    CHECK(ios_piece_writes_in_doubt() && !sd_kept_unwritten());
+    ios_piece_writes_went_well();
+    CHECK(!ios_piece_writes_in_doubt());
+}
+
+// Not all went well: nothing is written any more, by no driver, mounted before or after.
+void test_card_is_kept_unwritten() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) u8 sector[512] = {1};
+    const DISC_INTERFACE* const own = sd_interface();
+    CHECK(own->writeSectors(5, 1, sector) && ios.libogc_writes == 1);
+    keep_sd_unwritten();
+    ios_piece_writes_went_well();  // too late
+    CHECK(sd_kept_unwritten() && ios_piece_writes_in_doubt());
+    CHECK(!own->writeSectors(5, 1, sector));
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0 && sd_interface()->startup());
+    CHECK(sd_interface()->readSectors(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    use_d2x_sd(true);
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0 && sd_interface()->startup());
+    CHECK(sd_interface()->readSectors(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    CHECK(!d2x_sd_write(5, 1, sector));
+    hold_sd_for_ios_piece(true);
+    share_sd_with_ios_piece(true, true);
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0 && !d2x_sd_write(5, 1, sector));
+    hold_sd_for_ios_piece(false);
+    CHECK(ios.libogc_writes == 1 && ios.writes == 0);
+}
+
+// After a crash the interface libfat already has fails them too. Nothing turns that back,
+// so this and keep_sd_unwritten's are the last tests.
+void test_a_crash_ends_the_piece_writes() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) static u8 sector[512];
+    hold_sd_for_ios_piece(true);
+    share_sd_with_ios_piece(true, true);
+    use_d2x_sd(true);
+    const DISC_INTERFACE* const mounted = sd_interface();
+    sector[0] = 1;  // as the card does not have it
+    CHECK(mounted->startup() && mounted->writeSectors(5, 1, sector) && ios.writes == 1);
+    stop_ios_piece_writes();
+    sector[0] = 2;
+    CHECK(!mounted->writeSectors(5, 1, sector) && !d2x_sd_write(5, 1, sector));
+    CHECK(mounted->readSectors(5, 1, sector));
+    share_sd_with_ios_piece(true, true);  // another thread goes on with the write test
+    CHECK(!d2x_sd_write(5, 1, sector) && (sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0);
+    CHECK(ios.writes == 1);
+    d2x_sd_forget();
+    hold_sd_for_ios_piece(false);
+    std::string error;
+    CHECK(d2x_sd_open(error) && d2x_sd_write(5, 1, sector));  // d2x's own device is another matter
+}
+
 void test_wait_for_the_device_after_reload() {
     start_over();
     riftwii::wii::use_d2x_sd(true);
@@ -428,7 +582,7 @@ s32 IOS_Close(s32 fd) {
     return 0;
 }
 
-s32 IOS_Ioctlv(s32 fd, s32 command, u32, u32, ioctlv*) {
+s32 IOS_Ioctlv(s32 fd, s32 command, u32, u32, ioctlv* vectors) {
     if (!ios.is_live(fd)) {
         ++ios.dead_handle_calls;
         return kIpcNotFound;
@@ -437,10 +591,22 @@ s32 IOS_Ioctlv(s32 fd, s32 command, u32, u32, ioctlv*) {
         ++ios.inits;
         return ios.init_result;
     }
+    if (command != kRead && command != kWrite) return 0;
+    u32 sector, count;
+    std::memcpy(&sector, vectors[0].data, 4);
+    std::memcpy(&count, vectors[1].data, 4);
+    CHECK(vectors[2].len == count * 512 && (sector + count) * std::size_t{512} <= ios.card.size());
+    u8* const at = &ios.card[sector * std::size_t{512}];
     if (command == kRead) {
         ++ios.reads;
+        if (ios.reads_fail) return -5;
+        std::memcpy(vectors[2].data, at, count * 512);
         return 0;
     }
+    ++ios.writes;
+    if (ios.refused_sector != 0 && ios.refused_sector >= sector && ios.refused_sector < sector + count) return -105;
+    ios.written.emplace_back(sector, count);
+    std::memcpy(at, vectors[2].data, count * 512);
     return 0;
 }
 
@@ -475,11 +641,16 @@ int main() {
     test_held_card_refuses_until_the_reload();
     test_piece_hold_is_its_own();
     test_piece_shares_the_card();
+    test_piece_writes_only_when_asked();
+    test_piece_gets_only_what_changed();
+    test_piece_writes_are_in_doubt();
     test_wait_for_the_device_after_reload();
     test_wait_gives_up_at_the_limit();
     test_wait_starts_no_try_after_the_limit();
     test_wait_starts_no_try_after_a_slow_lock();
     test_wait_does_not_retry_other_failures();
+    test_a_crash_ends_the_piece_writes();
+    test_card_is_kept_unwritten();
     if (failures == 0) std::cout << "d2x SD handle is opened and started again after every IOS reload\n";
     return failures == 0 ? 0 : 1;
 }
