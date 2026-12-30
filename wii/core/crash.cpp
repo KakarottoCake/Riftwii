@@ -265,7 +265,7 @@ void* SaveReport(void*) {
                            : "A or RESET: start RiftWii again.\nHOME: leave to the Homebrew Channel.");
     }
 #ifdef RIFTWII_TEST_BUILD
-    ReportToDebugPort();
+    if (!CanRestart()) ReportToDebugPort();
 #endif
     const ExitChoice choice =
         g_phase == CrashPhase::Early ? ExitChoice::Restart : WaitForChoice(kAutoRestartSeconds, false);
