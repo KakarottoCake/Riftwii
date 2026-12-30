@@ -1121,7 +1121,7 @@ void test_piece_question() {
         EXPECT_TRUE(has(text, "\nB  ") && has(text, "\nHOME  ") && has(text, "THE CARD MAY BE DAMAGED"));
     }
     EXPECT_TRUE(has(refused, "On this card is a request") && !has(refused, "It may be"));
-    EXPECT_TRUE(has(unclear, "It may be a request") && !has(unclear, "is a request") && !has(unclear, "the game did"));
+    EXPECT_TRUE(has(unclear, "There may be a request") && !has(unclear, "is a request") && !has(unclear, "the game did"));
 
     EXPECT_TRUE(piece_buttons_answer(true, false, false, true) == Answer::Start);
     EXPECT_TRUE(piece_buttons_answer(true, false, false, false) == Answer::None);
@@ -1257,9 +1257,11 @@ void test_piece_request_unopened() {
         image.write_data({kFile}, Bytes(512, 'x'));
         return image;
     };
-    const auto look = [](bool missing, const BlockReader& reader) {
-        std::string why;
-        const PieceRequestFound found = unopened_piece_request(missing, reader, why);
+    using Seen = PieceFileSeen;
+    std::string why;
+    const auto look = [&why](bool missing, const BlockReader& reader) {
+        why.clear();
+        const PieceRequestFound found = unread_piece_request(missing ? Seen::Absent : Seen::Unknown, reader, why);
         EXPECT_EQ(why.empty(), found == PieceRequestFound::None);
         EXPECT_TRUE(found == PieceRequestFound::None || found == PieceRequestFound::Unclear);
         return found == PieceRequestFound::None;
@@ -1291,6 +1293,20 @@ void test_piece_request_unopened() {
     EXPECT_FALSE(look_past(longer, longer.cluster_lba(7)));
     const BlockReader none = [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; };
     EXPECT_FALSE(look(true, none));
+    // It is only said to be on the card when a reader saw it.
+    const char* const there = "restart.txt is on the card but can't be read";
+    const char* const unknown = "RiftWii can't tell whether there is a restart.txt on the card";
+    const char* const disagree = "RiftWii's two ways to read the card disagree on whether there is a restart.txt";
+    const struct { Seen libfat; const BlockReader card; const char* why; } words[] = {
+        {Seen::Absent, with.reader(), disagree},   {Seen::Absent, none, unknown},
+        {Seen::Present, without.reader(), there},  {Seen::Present, with.reader(), there}, {Seen::Present, none, there},
+        {Seen::Unknown, without.reader(), unknown}, {Seen::Unknown, with.reader(), there}, {Seen::Unknown, none, unknown},
+    };
+    for (const auto& w : words) {
+        why.clear();
+        EXPECT_TRUE(unread_piece_request(w.libfat, w.card, why) == PieceRequestFound::Unclear);
+        EXPECT_EQ(why, std::string(w.why));
+    }
 
     // FAT12 and FAT16, which no request is made on: libfat's word is enough. `at`: behind a partition table.
     const auto small = [](std::uint32_t total, std::uint32_t fat, std::uint32_t at) {

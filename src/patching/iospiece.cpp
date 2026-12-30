@@ -795,21 +795,29 @@ bool is_small_fat_card(const BlockReader& card) {
 }
 
 bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it) {
-    return is_small_fat_card(card) ? libfat_misses_it() : piece_request_missing(card);
+    return is_small_fat_card(card) ? libfat_misses_it() : piece_request_on(card) == PieceFileSeen::Absent;
 }
 
-bool piece_request_missing(const BlockReader& card) {
+PieceFileSeen piece_request_on(const BlockReader& card) {
     Fat32Volume volume;
     Fat32File found;
     std::string error;
     bool missing = false;
-    return Fat32Volume::mount(card, volume, error) && !volume.lookup(kPieceRequestOnCard, found, missing, error) && missing;
+    if (!Fat32Volume::mount(card, volume, error)) return PieceFileSeen::Unknown;
+    if (volume.lookup(kPieceRequestOnCard, found, missing, error)) return PieceFileSeen::Present;
+    return missing ? PieceFileSeen::Absent : PieceFileSeen::Unknown;
 }
 
-PieceRequestFound unopened_piece_request(bool missing, const BlockReader& card, std::string& why) {
-    if (missing && (piece_request_missing(card) || is_small_fat_card(card))) return PieceRequestFound::None;
-    why = missing ? "it is not certain that no restart.txt is on the card, which can't be read well enough"
-                  : "restart.txt is on the card but can't be read";
+PieceRequestFound unread_piece_request(PieceFileSeen libfat, const BlockReader& card, std::string& why) {
+    using Seen = PieceFileSeen;
+    const Seen own = piece_request_on(card);
+    if (libfat == Seen::Absent && (own == Seen::Absent || is_small_fat_card(card))) return PieceRequestFound::None;
+    if (libfat == Seen::Absent && own == Seen::Present)
+        why = "RiftWii's two ways to read the card disagree on whether there is a restart.txt";
+    else if (libfat == Seen::Present || own == Seen::Present)
+        why = "restart.txt is on the card but can't be read";
+    else
+        why = "RiftWii can't tell whether there is a restart.txt on the card";
     return PieceRequestFound::Unclear;
 }
 
@@ -860,7 +868,7 @@ std::string piece_question_text(PieceRequestFound found, const std::string& game
                "card may be lost.\n";
     } else {
         text = "Piece request: NOT TAKEN: " + why + ". Nothing was written to the card.\n\n";
-        text += unclear ? "It may be a request to start a game again with RiftWii's own program in IOS and writes to "
+        text += unclear ? "There may be a request on it to start a game again with RiftWii's own program in IOS and writes to "
                           "the card allowed.\n"
                         : "On this card is a request to start a game again with RiftWii's own program in IOS and "
                           "writes to the card allowed.\n";

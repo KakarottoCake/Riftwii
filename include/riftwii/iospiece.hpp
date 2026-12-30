@@ -212,13 +212,15 @@ constexpr const char* kPieceRequestOnCard = "/riftwii/restart.txt";
 // needs a FAT32 card (FindPieceWritePlaces). False for one with a FAT32 volume on it too, and
 // when a sector that says so can't be read.
 bool is_small_fat_card(const BlockReader& card);
-// Whether the card itself says that there is no such file. False too when it can't be read.
-bool piece_request_missing(const BlockReader& card);
+// Of a file on the card, as one reader has it. Unknown when the card can't be read that far.
+enum class PieceFileSeen { Absent, Present, Unknown };
+// restart.txt, as the card's own folders have it.
+PieceFileSeen piece_request_on(const BlockReader& card);
 // The same after the delete. A FAT12 or FAT16 card has only libfat to ask, mounted afresh.
 bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it);
-// For a restart.txt that could not be opened, `missing` as libfat has it: None only when the card's
-// own folders say so too, or it is a FAT12 or FAT16 one.
-PieceRequestFound unopened_piece_request(bool missing, const BlockReader& card, std::string& why);
+// For a restart.txt that libfat could not read: None only when it is absent to libfat and to the card's
+// own folders too, or the card is a FAT12 or FAT16 one.
+PieceRequestFound unread_piece_request(PieceFileSeen libfat, const BlockReader& card, std::string& why);
 // Whether the image that a request names, a file `name` on the card (of a split WBFS the first), still
 // is that game, by the disc's own header in it. Empty, or why not.
 std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game);

@@ -32,12 +32,13 @@ void Say(const std::string& text) {
     SYS_Report("%s\n", text.c_str());
 }
 
-// The first bytes of a file. False when it can't be read; `missing` when there is none.
-bool ReadStart(const char* path, std::string& text, bool& missing) {
+// The first bytes of a file. False when it can't be read; Present once it could be opened.
+bool ReadStart(const char* path, std::string& text, PieceFileSeen& seen) {
     text.clear();
     errno = 0;
     FILE* const file = std::fopen(path, "rb");
-    missing = file == nullptr && (errno == ENOENT || errno == ENOTDIR);
+    seen = file != nullptr ? PieceFileSeen::Present
+           : errno == ENOENT || errno == ENOTDIR ? PieceFileSeen::Absent : PieceFileSeen::Unknown;
     if (file == nullptr) return false;
     text.resize(kRequestBytes);
     text.resize(std::fread(&text[0], 1, text.size(), file));
@@ -180,8 +181,8 @@ public:
 
     PieceRequestFound look(std::string& why) override {
         std::string text;
-        bool missing = false;
-        if (!ReadStart(kRequestFile, text, missing)) return unopened_piece_request(missing, ReadBlocks, why);
+        PieceFileSeen seen = PieceFileSeen::Unknown;
+        if (!ReadStart(kRequestFile, text, seen)) return unread_piece_request(seen, ReadBlocks, why);
         const PieceRequestFound found = find_piece_request(text, args_, why);
         if (found != PieceRequestFound::Whole) return found;
         Fat32Volume volume;
@@ -210,9 +211,9 @@ public:
         const std::string title = may_start ? GameTitleOnCard(request.game) : "";
         Say(piece_question_text(found, title.empty() ? request.game : title + " (" + request.game + ")", why));
         std::string file;
-        bool missing = false;
+        PieceFileSeen seen = PieceFileSeen::Unknown;
         PieceAnswer answer = PieceAnswer::None;
-        if (ReadStart(RIFTWII_PIECE_AGAIN_FILE, file, missing)) {
+        if (ReadStart(RIFTWII_PIECE_AGAIN_FILE, file, seen)) {
             const bool in_dolphin = running_in_dolphin() || NoDataCache();
             answer = piece_file_answer(file, in_dolphin, may_start);
             if (!in_dolphin) Say("Piece request: " RIFTWII_PIECE_AGAIN_FILE " is ignored: this is not Dolphin");
@@ -233,8 +234,8 @@ public:
     bool request_is_gone() override {
         return libogc_sd_start() && piece_request_gone(ReadBlocks, [this] {
                    std::string text;
-                   bool missing = false;
-                   const bool gone = mount_to_read() && !ReadStart(kRequestFile, text, missing) && missing;
+                   PieceFileSeen seen = PieceFileSeen::Unknown;
+                   const bool gone = mount_to_read() && !ReadStart(kRequestFile, text, seen) && seen == PieceFileSeen::Absent;
                    unmount();
                    return gone;
                });
