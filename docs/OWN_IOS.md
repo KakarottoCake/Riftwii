@@ -534,8 +534,7 @@ there, as a launch with the words is refused without a FAT32 card. A `restart.tx
 libfat, mounted afresh, finds it gone. A card with only a GPT, or with its volume in an extended partition, or with exFAT, is mounted by
 neither of the two: RiftWii runs without a card then, so it asks nothing and writes nothing. That was read from the object code of
 the installed libdvm 2.1.0 and not tried with such a card. The word "exfat" is in that library, but only in the part that
-names a card's file system; the one file system driver in it is for FAT. RiftWii uses that part only where it calls `fatInitDefault`, after a launch
-that failed once it had let go of the card, and it skips extended partitions. A card without a serial number gets no request, so the game's
+names a card's file system, which a test build doesn't use; the one file system driver in it is for FAT. A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 
@@ -543,8 +542,8 @@ If the write of the request went unanswered and it is *not* on the card, nothing
 start is an ordinary one that writes its log and settings. A card that is put in while
 Home is open is first looked at in the same way. With a request on it, or perhaps
 one, Home says so and goes on without a card, and the next start asks. Until that card is taken out it is not looked at again,
-and RiftWii's SD driver refuses every write, also when an IOS reload mounts the card again. `fatInitDefault` (above) is the exception: it mounts
-with libogc's own driver, which refuses nothing. Home starts no game from a tile while a card is left alone, so that should not be reached. While nobody watches
+and RiftWii's SD driver refuses every write, also when an IOS reload mounts the card again. That covers what RiftWii
+itself writes: a game that runs, or d2x's NAND emulation, writes to the card without that driver. Home starts nothing from a tile while a card is left alone. While nobody watches
 the slot, under a window over Home, the card can be swapped. Home notices that afterwards, as the new one can't be read before the driver
 starts anew or has another first sector, and looks at it as at any other. **That is an assumption, not tried on a Wii**: it needs libogc's read to fail on the new card, or the two
 first sectors to differ, and two partitioned cards can have the same one. A normal card is then taken for the one left alone:
