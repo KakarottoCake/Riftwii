@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 11u
+#define IOSRT_VERSION 12u
 /* The card for others: the loader, and RiftWii's code beside a game. The name and
  * the requests are d2x's, so what reads the card through d2x can use it as it is.
  * It has no way to write. */
@@ -33,6 +33,18 @@ enum {
     IOSRT_SHARED_INSERTED = 4
 };
 #define IOSRT_SHARED_MOST_SECTORS 0xFFFFu /* in one request */
+/* The USB drive for others in the same way, while the program has one, so that packs
+ * and an RVZ can be read from it: d2x's name and requests, but one drive only, so no
+ * choosing of a port, and no way to write. */
+#define IOSRT_SHARED_DRIVE "/dev/usb2"
+#define IOSRT_SHARED_DRIVE_REQUEST 0x554D5300u /* "UMS" */
+enum {
+    IOSRT_SHARED_DRIVE_INIT = 1,
+    IOSRT_SHARED_DRIVE_CAPACITY = 2, /* answers with the sectors; out: a sector's bytes */
+    IOSRT_SHARED_DRIVE_READ = 3,     /* in: the sector, how many; out: their room */
+    IOSRT_SHARED_DRIVE_WRITE = 4
+};
+#define IOSRT_SHARED_DRIVE_MOST_SECTORS 64u /* in one request, as with d2x */
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -175,12 +187,12 @@ struct iosrt_card_state {
     uint32_t detail;
 };
 
-/* What came to the shared card's device, from the program's start on. */
+/* What came to the shared card's device or the shared drive's, from the program's start on. */
 struct iosrt_shared_state {
     uint32_t registered, opens;
     uint32_t reads, sectors;
     uint32_t bad_requests; /* not read: no such request, or a room outside the game's memory */
-    uint32_t failed;       /* reads the card did not give */
+    uint32_t failed;       /* reads the card or the drive did not give */
     uint32_t writes;       /* all refused */
 };
 
@@ -237,6 +249,7 @@ struct iosrt_state {
     struct iosrt_disc_state disc;
     struct iosrt_shared_state shared;
     struct iosrt_drive_state drive;
+    struct iosrt_shared_state shared_drive;
 };
 
 #endif

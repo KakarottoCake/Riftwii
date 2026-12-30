@@ -83,6 +83,12 @@ public:
     void drop(u32 address, u32 bytes) {
         for (u32 at = address & ~31u; at < address + bytes; at += 32) cache.erase(at);
     }
+    // From here on without a data cache, as an emulator that has none.
+    void no_data_cache() {
+        for (const auto& [address, line] : cache) clean(address);
+        cache.clear();
+        control &= ~4u;
+    }
 
 private:
     struct Line {

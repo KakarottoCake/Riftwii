@@ -36,6 +36,7 @@
 #include "hidpads.hpp"
 #include "padhook.hpp"
 #include "sdfile.hpp"
+#include "umsdev.hpp"
 #include "usbcatalog.hpp"
 #include "usbhold.hpp"
 #include "usbinput.hpp"
@@ -80,7 +81,7 @@ u32 g_piece_start_number = 0;
 IosPiece g_piece_kind = IosPiece::None;
 int g_piece_ios = 0;
 bool g_piece_has_game = false;
-bool g_game_on_usb = false;  // where the game the piece has is, or was last
+bool g_game_on_usb = false;  // where the game's disc the piece has is, or was last: an RVZ's headers are on the card
 // Who has the card since RiftWii last let go of it for the piece.
 IosCardTurn g_card_turn;
 IosDriveTurn g_drive_turn;
@@ -445,8 +446,8 @@ void SayGame(const std::string& start, const iosrt_disc_state& disc) {
         ")");
 }
 
-void SayShared(const std::string& start, const iosrt_shared_state& shared) {
-    Say(start + "card for others " + (shared.registered ? "offered" : "NOT offered") + ", " +
+void SayShared(const std::string& start, const char* device, const iosrt_shared_state& shared) {
+    Say(start + device + " for others " + (shared.registered ? "offered" : "NOT offered") + ", " +
         std::to_string(shared.opens) + " opens, " + std::to_string(shared.reads) + " reads of " +
         std::to_string(shared.sectors) + " sectors, failed " + std::to_string(shared.failed) + ", bad requests " +
         std::to_string(shared.bad_requests) + ", writes refused " + std::to_string(shared.writes));
@@ -465,7 +466,8 @@ void SayState(const char* when, const iosrt_state& state) {
     SayCard(start, state.card);
     SayDrive(start, state.drive);
     SayGame(start, state.disc);
-    SayShared(start, state.shared);
+    SayShared(start, "card", state.shared);
+    SayShared(start, "USB drive", state.shared_drive);
 }
 
 // The piece's state. With `wait_for_disc`, as it is once the disc drive's
@@ -889,21 +891,36 @@ s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known, int limit_ms
     return answer;
 }
 
-// The game's image out of the disc drive's place and the card or the USB drive back
-// from the piece, whatever it had started of it. False, with the reason, as TakeCard.
+// The game's image out of the disc drive's place and the card and the USB drive back
+// from the piece, whichever RiftWii had let go of and whatever the piece had started of
+// them. False, with the reasons, as TakeCard and TakeDrive.
 bool EndGameInPiece(std::string& why) {
+    const bool drive = usb_held_by_ios_piece(), card = sd_held_by_ios_piece();
     UnmountSharedCard();
+    ums::Forget();  // RiftWii's own way to the drive through the piece
     bool known = false;
     const s32 cleared = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
-    s32 stopped = cleared;
-    for (int tries = 0; known && cleared == 0 && tries < kStopTries && (tries == 0 || stopped != 0); ++tries)
-        stopped = AskAlone(g_game_on_usb ? IOSRT_DRIVE_STOP : IOSRT_CARD_STOP, nullptr, 0, known,
-                           g_game_on_usb ? kDriveReplyMs : kCardReplyMs);
-    if (g_game_on_usb ? g_drive_turn.is_over() : g_card_turn.is_over()) g_piece_has_game = false;
-    return g_game_on_usb ? TakeDrive(why) : TakeCard(why);
+    const auto stop = [&](const PieceDevice& device) {
+        s32 stopped = cleared;
+        for (int tries = 0; known && cleared == 0 && tries < kStopTries && (tries == 0 || stopped != 0); ++tries)
+            stopped = AskAlone(device.stop, nullptr, 0, known, device.limit_ms);
+    };
+    if (drive) stop(kDrive);
+    if (card) stop(kCard);
+    if ((!drive || g_drive_turn.is_over()) && (!card || g_card_turn.is_over())) g_piece_has_game = false;
+    // The card first: the log is on it.
+    const bool card_back = !card || TakeCard(why);
+    std::string drive_why;
+    const bool drive_back = !drive || TakeDrive(drive_why);
+    if (!drive_back) why += (why.empty() ? "" : "; ") + drive_why;
+    return card_back && drive_back;
 }
 
 }  // namespace
+
+std::string IosPieceHeldProblem() {
+    return ios_piece_held_problem(sd_held_by_ios_piece(), usb_held_by_ios_piece());
+}
 
 std::string IosPieceGameProblem(const LaunchSource& source) {
     const ImageGame& game = source.game;
@@ -914,7 +931,8 @@ std::string IosPieceGameProblem(const LaunchSource& source) {
     const bool on_usb = source.kind == LaunchSource::Kind::Usb;
     if ((!on_usb && source.kind != LaunchSource::Kind::Sd) || on_usb != (game.device == ImageDevice::Usb))
         return "this is not a game on the SD card or a USB drive";
-    if (on_usb && usb_held_by_ios_piece()) return "RiftWii's piece may still have the USB drive from before";
+    const std::string held = IosPieceHeldProblem();
+    if (!held.empty()) return held;
     if (on_usb && usb_is_raw_disc())
         return "RiftWii's piece reads USB drives with 512-byte sectors only, and a USB DVD drive's have 2048";
     if (game.gamecube) return "RiftWii's piece plays no GameCube games";
@@ -924,13 +942,13 @@ std::string IosPieceGameProblem(const LaunchSource& source) {
     if (game.format != UsbImageFormat::Iso && game.format != UsbImageFormat::Wbfs &&
         game.format != UsbImageFormat::Rvz)
         return "RiftWii's piece plays an ISO, a WBFS or an RVZ only";
-    if (on_usb && game.format == UsbImageFormat::Rvz) return "RiftWii's piece can't play an RVZ from a USB drive yet";
     if (!game.checked) return "the game was not opened before the launch";
     return "";
 }
 
 bool IosPieceHasGame() { return g_piece_has_game; }
 bool IosPieceGameOnUsb() { return g_piece_has_game && g_game_on_usb; }
+bool IosPieceHasDrive() { return g_piece_has_game && usb_held_by_ios_piece(); }
 
 namespace {
 
@@ -957,8 +975,11 @@ std::string UsbHidProblem() {
 
 bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::string& error) {
     if (!CheckIosPiece(error)) return false;
-    const bool on_usb = game.device == ImageDevice::Usb;
-    if (on_usb) {
+    // An RVZ on a drive: the disc's headers are a file on the card, and RiftWii's code
+    // beside the game reads the rest from the drive, so the piece needs both.
+    const bool needs_drive = game.device == ImageDevice::Usb;
+    const bool needs_card = !needs_drive || game.format == UsbImageFormat::Rvz;
+    if (needs_drive) {
         error = UsbPadProblem();
         if (!error.empty() || !mount_usb_files(error)) return false;
     }
@@ -973,10 +994,10 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
     }
     NandBytes room(static_cast<u8*>(raw), &std::free);
     std::size_t bytes = 0;
-    if (!put_ios_disc_list(map, on_usb ? IOSRT_ON_DRIVE : IOSRT_ON_CARD, room.get(),
+    if (!put_ios_disc_list(map, needs_card ? IOSRT_ON_CARD : IOSRT_ON_DRIVE, room.get(),
                            ios_piece::kDiscListBytes, bytes, error))
         return false;
-    if (on_usb && !read_usb_sectors(0, 1, room.get() + kRoom)) {
+    if (needs_drive && !read_usb_sectors(0, 1, room.get() + kRoom)) {
         room.release();  // a request that was given up may still write to it
         error = "RiftWii itself could not read the USB drive's sector 0";
         return false;
@@ -989,16 +1010,17 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
     else drive = inserted ? "a disc is in the drive" : "the drive is empty";
     Say("IOS memory: before the game: " + drive);
     Say("IOS memory: " + game.id + " (" + FormatName(game.format) + ") is in " +
-        std::to_string(map.entries.size()) + " fragments on the " + (on_usb ? "USB drive, " : "card, ") +
+        std::to_string(map.entries.size()) + " fragments on the " + (needs_card ? "card, " : "USB drive, ") +
         std::to_string(map.size) + " sectors in all; the list takes " + std::to_string(bytes) + " bytes");
     std::string ignored;
     di::close_partition(ignored);
-    g_game_on_usb = on_usb;
-    bool known = false;
+    g_game_on_usb = !needs_card;
+    bool known = true;
     s32 answer = 0;
-    const char* step = "start the card";
-    if (on_usb) {
-        Say("IOS memory: RiftWii lets go of the USB drive for good and its piece plays the game from it");
+    const char* step = "";
+    if (needs_drive) {
+        Say(std::string("IOS memory: RiftWii lets go of the USB drive for good and ") +
+            (needs_card ? "reads the game from it through its piece" : "its piece plays the game from it"));
         iosrt_drive drive;
         std::string why;
         if (!LetGoOfDrive(room.get() + kRoom, room.get() + kRoom + IOSRT_SECTOR_BYTES, drive, error) ||
@@ -1009,17 +1031,24 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
         std::memcpy(room.get() + kRoom, &drive, sizeof(drive));
         answer = AskAlone(IOSRT_DRIVE_START, &room, sizeof(drive), known, kDriveReplyMs, kRoom);
         step = "start the USB drive";
-    } else {
-        Say("IOS memory: RiftWii lets go of the card for good and its piece plays the game from it. The log on the card "
-            "ends here; more lines follow only if the launch comes back. RiftWii only reads the card through it now");
-        if (!LetGoOfCard(error)) return false;
+    }
+    if (needs_card && known && answer == 0) {
+        Say(std::string("IOS memory: RiftWii lets go of the card for good and its piece plays ") +
+            (needs_drive ? "the game's headers" : "the game") + " from it. The log on the card ends here; more lines "
+            "follow only if the launch comes back. RiftWii only reads the card through it now");
+        if (!LetGoOfCard(error)) {
+            std::string why;
+            if (needs_drive && !EndGameInPiece(why)) error += "; " + why;
+            return false;
+        }
+        step = "start the card";
         answer = AskAlone(IOSRT_CARD_START, nullptr, 0, known);
     }
     if (known && answer == 0) {
         step = "take the image's list";
         answer = AskAlone(IOSRT_DISC_SET, &room, static_cast<u32>(bytes), known);
     }
-    if (known && answer == 0 && (on_usb || MountSharedCard(error))) {
+    if (known && answer == 0 && (!needs_card || MountSharedCard(error))) {
         g_piece_has_game = true;
         Say("IOS memory: RiftWii's piece answers for the disc drive now");
         return true;

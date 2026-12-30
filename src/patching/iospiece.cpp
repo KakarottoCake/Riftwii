@@ -535,6 +535,12 @@ std::string ios_piece_game_problem(const std::string& game_id) {
     return "";
 }
 
+std::string ios_piece_held_problem(bool card, bool drive) {
+    if (!card && !drive) return "";
+    return std::string("RiftWii's piece may still have the ") + (card && drive ? "card and the USB drive" : card ? "card" : "USB drive") +
+           " from before: restart the console before starting a game";
+}
+
 bool names_sd_slot(const std::uint8_t* bytes, std::size_t size) {
     static constexpr char kSlot[] = "/dev/sdio/slot0";
     constexpr std::size_t kLength = sizeof(kSlot) - 1;

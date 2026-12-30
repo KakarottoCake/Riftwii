@@ -115,8 +115,8 @@ struct ResidentOptions {
     std::int32_t sdio_fd = -1;
     bool sdio_sdhc = false;
 #ifdef RIFTWII_TEST_BUILD
-    // The card is another's in IOS: the game's own opens of its slot find no device
-    // (RT_FLAG_NO_SD_SLOT).
+    // The card is another's in IOS, or only read beside this game: the game's own opens of
+    // its slot find no device (RT_FLAG_NO_SD_SLOT).
     bool no_sd_slot = false;
 #endif
     bool sdio_d2x = false;  // sdio_fd is d2x's /dev/sdio/sdhc (d2xsd.hpp)

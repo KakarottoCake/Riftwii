@@ -164,6 +164,11 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
 // another IOS, which has no piece and so no disc for it.
 std::string ios_piece_game_problem(const std::string& game_id);
 
+// Why no launch may start while the piece may still have the card or the drive from an
+// earlier one (`card`, `drive`: RiftWii stays off it), or empty. That launch would pass
+// for one that reads the device, and two programs could use it at once.
+std::string ios_piece_held_problem(bool card, bool drive);
+
 // Whether the bytes name the card slot's device, as the SDK's own SD card driver
 // does. Such a game would be a second driver of the card the piece has.
 bool names_sd_slot(const std::uint8_t* bytes, std::size_t size);

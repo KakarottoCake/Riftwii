@@ -1514,7 +1514,7 @@ void settle_gc_adapter(int game_ios, int d2x_device, const char* d2x_reads, bool
             // USB game's reads failed.
             off = std::string(d2x_reads) + " is read from the USB drive, which the adapter breaks";
 #ifdef RIFTWII_TEST_BUILD
-            if (IosPieceGameOnUsb())
+            if (IosPieceHasDrive())
                 off = "RiftWii's piece reads the game from the USB drive, and the adapter was never tried beside that";
 #endif
         } else if (d2x_device != 0 && adapter_base != 0 && adapter_base < 57) {
@@ -2643,6 +2643,12 @@ void prepare_restart_request(const BootOptions& options) {
         return;
     }
 #endif
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceHasGame()) {
+        log_reset_lost(loses, "RiftWii's piece in IOS plays the game, and the restart would start RiftWii without it");
+        return;
+    }
+#endif
     if (ChannelTitle() == 0 && !restart_test_keep()) {
         log_reset_lost(loses, "the RiftWii channel is not installed, and it is what starts RiftWii again");
         return;
@@ -3649,11 +3655,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const auto brings_the_name = [](const MemoryPatch& patch) {
         return names_sd_slot(patch.value.data(), patch.value.size());
     };
-    if (sd_held_by_ios_piece() &&
-        (names_sd_slot(dol, bytes_now) ||
+    if ((sd_held_by_ios_piece() && names_sd_slot(dol, bytes_now)) ||
+        (IosPieceHasGame() &&
          std::any_of(options.memory_patches.begin(), options.memory_patches.end(), brings_the_name))) {
-        error = "the game or its mods name the SD card slot (/dev/sdio/slot0), so they may use the card themselves, "
-                "and RiftWii's piece in IOS has it";
+        error = std::string("the game or its mods name the SD card slot (/dev/sdio/slot0), so they may use the card "
+                            "themselves, and RiftWii's piece in IOS ") +
+                (sd_held_by_ios_piece() ? "has it" : "plays the game, beside which mods only read the card");
         return false;
     }
 #endif
@@ -3946,7 +3953,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         ro.sdio_d2x = card.d2x;
         ro.sdio_rca = card.rca;
 #ifdef RIFTWII_TEST_BUILD
-        ro.no_sd_slot = sd_held_by_ios_piece();
+        ro.no_sd_slot = IosPieceHasGame();
 #endif
         if (ro.pieces.needs_usb()) {
             // Opened when the packs were compiled, under this same IOS.
@@ -4052,6 +4059,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             why = whole_mem1_why;
         } else if (debug_off("sdshare")) {
             why = "debug_off";
+#ifdef RIFTWII_TEST_BUILD
+        } else if (IosPieceHasGame()) {
+            // Its writes would go to the card on the runtime's handle.
+            why = "beside a game that RiftWii's piece in IOS plays, RiftWii only reads the card";
+#endif
         } else if (!has_sd_driver()) {
             why = "the game has no SD card driver";
         } else if (!card_span()) {
@@ -6119,7 +6131,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // that both work together, as for a game of d2x's: Automatic is off, and On tries. The menu's
     // USB was let go of when the piece got the drive (StartIosPieceGame).
 #ifdef RIFTWII_TEST_BUILD
-    const bool piece_reads_usb = IosPieceGameOnUsb();
+    const bool piece_reads_usb = IosPieceHasDrive();
     const GcAdapterMode asked_adapter = g_extras.gc_adapter;
 #else
     constexpr bool piece_reads_usb = false;
@@ -6371,10 +6383,14 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         logf("Riivolution's \"file\" device is off: a test switch\n");
     }
     // It lets a pack's code write to the card, which RiftWii's piece in IOS never does.
-    if (effective.file_device && sd_held_by_ios_piece()) {
+    // Off too when the card is still RiftWii's own (a game on the USB drive).
+    if (effective.file_device && IosPieceHasGame()) {
         effective.file_device = false;
         file_device_off = FileDeviceOffReason::TestSwitch;
-        SayWithIosPiece("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it");
+        SayWithIosPiece(sd_held_by_ios_piece()
+                            ? "Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it"
+                            : "Riivolution's \"file\" device is off: beside a game that RiftWii's piece in IOS plays, "
+                              "packs only read the card");
     }
 #endif
     if (effective.install_resident && effective.file_device && !g_extras.code_builds.empty()) {

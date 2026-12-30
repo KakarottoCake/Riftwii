@@ -382,14 +382,13 @@ static int32_t wake_drive(void) {
 }
 
 /* `may_wake`: only a drive that is known to be the wanted one is told to start. */
-static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t room_at, uint32_t may_wake) {
+static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t *room, uint32_t may_wake) {
     uint32_t tries, why, woken = 0;
     int32_t answer;
     for (tries = 0;;) {
         ++iosrt_state.drive.reads;
         set_command(READ_SECTORS, sector >> 16, sector << 16 | count >> 8, count << 24);
-        answer = run_command(iosrt_card_room + room_at * (IOSRT_SECTOR_BYTES / 4), count * IOSRT_SECTOR_BYTES,
-                             count * IOSRT_SECTOR_BYTES);
+        answer = run_command(room, count * IOSRT_SECTOR_BYTES, count * IOSRT_SECTOR_BYTES);
         if (answer == 0) {
             iosrt_state.drive.sectors += count;
             return 0;
@@ -485,7 +484,7 @@ static int32_t is_wanted(const struct iosrt_drive *wanted, uint32_t id, uint32_t
         failed(IOSRT_DRIVE_OTHER, 1, last_sector);
         return 0;
     }
-    if (read_sectors(0, 1, 0, 0) != 0) return IOSRT_DRIVE_ERROR;
+    if (read_sectors(0, 1, iosrt_card_room, 0) != 0) return IOSRT_DRIVE_ERROR;
     for (i = 0; i < IOSRT_SECTOR_BYTES / 4; ++i) iosrt_sum_word(&sum, iosrt_card_room[i]);
     if (sum.words != wanted->first_sector.words || sum.order != wanted->first_sector.order) {
         failed(IOSRT_DRIVE_OTHER, 2, sum.words);
@@ -615,5 +614,11 @@ int32_t iosrt_drive_read(uint32_t sector, uint32_t count, uint32_t room_at) {
     if (iosrt_drive_check(sector, count) != 0) return IOSRT_DRIVE_ERROR;
     if (room_at >= IOSRT_CARD_ROOM_SECTORS || count > IOSRT_CARD_ROOM_SECTORS - room_at)
         return failed(IOSRT_DRIVE_RANGE, 0, sector);
-    return read_sectors(sector, count, room_at, 1);
+    return read_sectors(sector, count, iosrt_card_room + room_at * (IOSRT_SECTOR_BYTES / 4), 1);
 }
+
+int32_t iosrt_drive_read_own(uint32_t sector, uint32_t count, uint32_t *room) {
+    return iosrt_drive_check(sector, count) != 0 ? IOSRT_DRIVE_ERROR : read_sectors(sector, count, room, 1);
+}
+
+uint32_t iosrt_drive_last_sector(void) { return last_sector; }

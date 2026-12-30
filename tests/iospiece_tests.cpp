@@ -617,6 +617,7 @@ struct Piece {
     // called IOS from there: it may only ask RiftWii's device, and waits until
     // that process has answered.
     bool in_disc = false, no_device = false, shared_between = false;
+    std::function<void()> between;
     int device_opens = 0;
     bool disc_call(u32 number) {
         const std::array<u32, 16> before = arm.r;
@@ -641,6 +642,7 @@ struct Piece {
             answer = replies.back().second;
             // Another program's request, before this thread copies what it asked for.
             if (shared_between) EXPECT_EQ(shared_read(3000, 64, 0x00F00000, 64 * 512), 0u);
+            if (between) between();
             in_disc = true;
             break;
         case 0x40: arm.write_back(before[0], before[1]); break;
@@ -901,11 +903,11 @@ void test_piece_answers() {
     p.ask(6, IOSRT_ASK_STATE, 0x13600004, sizeof(iosrt_state));
     p.ask(2, 0);  // close
     const u32 unknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST), bad = static_cast<u32>(IOSRT_BAD_REQUEST);
-    const u32 expected[] = {0,       0x52494654, 11,      kStartNumber, unknown, unknown,
+    const u32 expected[] = {0,       0x52494654, 12,      kStartNumber, unknown, unknown,
                             unknown, unknown,    bad,     bad,          bad,     0};
     p.run();
     EXPECT_FALSE(p.arm.failed);
-    EXPECT_EQ(p.devices, "/dev/riftwii\n/dev/sdio/sdhc\n");
+    EXPECT_EQ(p.devices, "/dev/riftwii\n/dev/sdio/sdhc\n/dev/usb2\n");
     EXPECT_EQ(p.replies.size(), std::size(expected));
     for (std::size_t i = 0; i < p.replies.size() && i < std::size(expected); ++i) {
         EXPECT_EQ(p.replies[i].first, p.requests[i]);
@@ -915,7 +917,7 @@ void test_piece_answers() {
 
 // A call IOS refuses ends the process instead of keeping the processor busy.
 void test_piece_stops() {
-    const std::pair<u32, u32> cases[] = {{0x0A, 1}, {0x1B, 2}, {0x0E, 4}};
+    const std::pair<u32, u32> cases[] = {{0x0A, 1}, {0x1B, 2}, {0x0E, 5}};
     for (const auto& [call, calls] : cases) {
         Piece p(changed());
         p.refused_call = call;
@@ -1820,7 +1822,7 @@ void test_no_shared_device() {
     p.no_shared_device = true;
     EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
     check_sum(p, 5, 1);
-    EXPECT_EQ(p.state().shared.registered, 0u);
+    EXPECT_TRUE(p.state().shared.registered == 0 && p.state().shared_drive.registered == 0);
 }
 
 // Everything that leaves the disc drive's program word for word as it was.
@@ -1947,6 +1949,263 @@ struct Game : Piece {
     }
 };
 constexpr u32 kDriveError = 0xA000;
+
+// The USB drive for others, as d2x's clients ask for it.
+struct SharedDrive : Game {
+    static constexpr u32 kTo = 0x10400000, kUnknown = static_cast<u32>(IOSRT_UNKNOWN_REQUEST);
+    static constexpr u32 request(u32 number) { return IOSRT_SHARED_DRIVE_REQUEST + number; }
+    u32 open_drive() {
+        arm.memory[0x134F0000] = 0x2F646576;  // "/dev/usb2"
+        arm.memory[0x134F0004] = 0x2F757362;
+        arm.memory[0x134F0008] = 0x32000000;
+        ask(1, 0x134F0000);
+        run();
+        EXPECT_FALSE(arm.failed);
+        return replies.back().second;
+    }
+    u32 drive_vectors(const Vectors& vectors, u32 ins = 2, u32 outs = 1, u32 number = IOSRT_SHARED_DRIVE_READ) {
+        for (u32 i = 0; i < vectors.size(); ++i) {
+            arm.memory[kVectorsAt + i * 8] = vectors[i].first;
+            arm.memory[kVectorsAt + i * 8 + 4] = vectors[i].second;
+        }
+        return shared(request(number), ins, outs, kVectorsAt, 2);
+    }
+    u32 drive_read(u32 sector, u32 count, u32 to = kTo) {
+        arm.memory[kWordsAt] = sector;
+        arm.memory[kWordsAt + 4] = count;
+        return drive_vectors({{kWordsAt, 4}, {kWordsAt + 4, 4}, {to, count * 512}});
+    }
+    // In memory, where the other processor looks, and nothing beside it.
+    void check_drive(u32 sector, u32 count, u32 to, int line) {
+        const u32 past = to + count * 512;
+        arm.memory[to - 4] = arm.memory[past] = 0x600D600D;
+        for (u32 i = 0; i < count * 128; ++i) arm.memory[to + i * 4] = 0xBADBAD00;
+        for (u32 i = 0; i < count * 128; i += 8) arm.seen(to + i * 4);  // the cache may have it from before
+        const u32 answer = drive_read(sector, count, to);
+        bool right = answer == 0 && arm.memory[to - 4] == 0x600D600D && arm.memory[past] == 0x600D600D;
+        for (u32 i = 0; i < count * 128; ++i)
+            right = right && arm.memory[to + i * 4] == usb.drives[0].word(sector + i / 128, i % 128);
+        if (right) return;
+        std::cerr << "FAILED: the shared drive's sectors, asked for at line " << line << std::endl;
+        ++g_failures;
+    }
+    // Not one command that is not for reading, whatever was asked of it.
+    // IOS's answers through the processor's cache or around it, and no data cache at all.
+    enum Way { Around, Through, NoCache };
+    static constexpr Way kWays[] = {Around, Through, NoCache};
+    void set_way(Way way) {
+        usb.by_processor = way == Through;
+        if (way != NoCache) return;
+        arm.no_data_cache();
+        slot.answers_in_cache = false;
+    }
+    void only_read() {
+        for (const auto& [command, times] : usb.commands)
+            EXPECT_TRUE(times != 0 && (command == 0 || command == 3 || command == 0x25 || command == 0x28));
+    }
+};
+#define CHECK_SHARED_DRIVE(p, sector, count, to) (p).check_drive(sector, count, to, __LINE__)
+
+void test_shared_drive() {
+    for (const SharedDrive::Way way : SharedDrive::kWays) {
+        SharedDrive p;
+        p.set_way(way);
+        FakeDrive drive;
+        drive.last_sector = 0xE8E088AF;
+        p.usb.drives = {drive};
+        const u32 to = SharedDrive::kTo;
+        // Not there without a drive, and it never starts one.
+        EXPECT_EQ(p.open_drive(), kUsbError);
+        const auto capacity = [&] {
+            p.arm.seen(Piece::kWordsAt);
+            p.arm.memory[Piece::kWordsAt] = 0;
+            p.arm.memory[Piece::kWordsAt + 4] = 77;  // of the same cache line
+            return p.drive_vectors({{Piece::kWordsAt, 4}}, 0, 1, IOSRT_SHARED_DRIVE_CAPACITY);
+        };
+        EXPECT_EQ(p.shared(p.request(IOSRT_SHARED_DRIVE_INIT), 0, 0, 0, 2), kUsbError);
+        EXPECT_EQ(capacity(), kUsbError);
+        EXPECT_EQ(p.drive_read(5, 1), kUsbError);
+        EXPECT_EQ(p.usb.opens, 0);
+        EXPECT_EQ(start_first(p), 0u);
+        EXPECT_EQ(p.open_drive(), 2u);
+        EXPECT_EQ(p.shared(p.request(IOSRT_SHARED_DRIVE_INIT), 0, 0, 0, 2), 0u);
+        EXPECT_EQ(capacity(), drive.last_sector + 1);
+        EXPECT_EQ(p.arm.memory[Piece::kWordsAt], 512u);
+        EXPECT_EQ(p.arm.memory[Piece::kWordsAt + 4], 77u);
+        CHECK_SHARED_DRIVE(p, 0, 1, to);
+        CHECK_SHARED_DRIVE(p, 5, 64, to);
+        CHECK_SHARED_DRIVE(p, 0x12345, 33, 0x00700000);
+        CHECK_SHARED_DRIVE(p, drive.last_sector - 15, 16, 0x01800000 - 17 * 512);
+        CHECK_SHARED_DRIVE(p, drive.last_sector, 1, 0x13600000 - 1024);
+        CHECK_SHARED_DRIVE(p, 9, 2, to);  // over what was there before
+        // Sectors that it does not have: nothing of them is read.
+        const int before = p.usb.sector_reads;
+        EXPECT_EQ(p.drive_read(drive.last_sector, 2), kUsbError);
+        EXPECT_EQ(p.drive_read(0xFFFFFFFF, 1), kUsbError);
+        EXPECT_EQ(p.drive_read(drive.last_sector - 39, 41), kUsbError);  // most of them it has
+        // A write never gets to the drive, nor does d2x's choosing of a port, or a request
+        // that is another device's.
+        p.arm.memory[Piece::kWordsAt] = 5;
+        p.arm.memory[Piece::kWordsAt + 4] = 1;
+        const Piece::Vectors one = {{Piece::kWordsAt, 4}, {Piece::kWordsAt + 4, 4}, {to, 512}};
+        const int bulks = p.usb.bulks;
+        EXPECT_EQ(p.drive_vectors(one, 3, 0, IOSRT_SHARED_DRIVE_WRITE), static_cast<u32>(IOSRT_READ_ONLY));
+        EXPECT_EQ(p.drive_vectors(one, 2, 1, IOSRT_SHARED_DRIVE_WRITE), static_cast<u32>(IOSRT_READ_ONLY));
+        const u32 unknown = SharedDrive::kUnknown;
+        for (const u32 number : {0u, 5u, 6u, 0x10u, 0x80u, 0x83u}) EXPECT_EQ(p.drive_vectors(one, 1, 0, number), unknown);
+        EXPECT_EQ(p.shared(IOSRT_SHARED_READ, 2, 1, Piece::kVectorsAt, 2), unknown);
+        EXPECT_EQ(p.shared(p.request(IOSRT_SHARED_DRIVE_READ), 2, 1, Piece::kVectorsAt, 1), unknown);
+        EXPECT_EQ(p.shared(p.request(IOSRT_SHARED_DRIVE_READ), 2, 1, Piece::kVectorsAt, 0), unknown);
+        EXPECT_EQ(p.shared(IOSRT_DRIVE_STOP, 0, 0, 0, 2, 6), unknown);
+        EXPECT_EQ(p.shared(p.request(IOSRT_SHARED_DRIVE_READ), 2, 1, Piece::kVectorsAt, 2, 4), unknown);
+        EXPECT_TRUE(p.usb.sector_reads == before && p.usb.bulks == bulks);
+        // A close leaves the drive as it is.
+        EXPECT_EQ(p.shared(0, 0, 0, 0, 2, 2), 0u);
+        EXPECT_TRUE(p.usb.handle_open);
+        CHECK_SHARED_DRIVE(p, 70, 3, to);
+        const iosrt_shared_state state = p.state().shared_drive;
+        EXPECT_TRUE(state.registered == 1 && state.opens == 1);
+        EXPECT_EQ(state.reads, 1u + 7 + 3);
+        EXPECT_EQ(state.sectors, 1u + 64 + 33 + 16 + 1 + 2 + 3);
+        EXPECT_TRUE(state.failed == 4 && state.writes == 2 && state.bad_requests == 7);
+        // The card stays another thing, and neither is in the other's way.
+        EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
+        check_shared(p, 5, 9, 0x00700000);
+        CHECK_SHARED_DRIVE(p, 5, 9, to);
+        check_sum(p, 5, 3);
+        EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_EQ(p.drive_read(5, 1), kUsbError);
+        EXPECT_EQ(p.open_drive(), kUsbError);
+        check_shared(p, 6, 1, 0x00700000);
+        p.only_read();
+    }
+}
+
+void test_shared_drive_bad_requests() {
+    SharedDrive p;
+    p.usb.drives = {FakeDrive()};
+    EXPECT_EQ(start_first(p), 0u);
+    const u32 words = Piece::kWordsAt, to = SharedDrive::kTo;
+    p.arm.memory[words] = 5;
+    p.arm.memory[words + 4] = 1;
+    p.arm.memory[words + 8] = 0;
+    p.arm.memory[words + 12] = 65;        // one more than there may be
+    p.arm.memory[words + 16] = 0x800000;  // * 512 is 0 again
+    p.arm.memory[words + 20] = 2;
+    const std::pair<u32, u32> sector{words, 4}, count{words + 4, 4}, good{to, 512};
+    const int bulks = p.usb.bulks;
+    const Piece::Vectors bad[] = {
+        {{words, 8}, count, good},
+        {{0, 4}, count, good},
+        {{words + 2, 4}, count, good},
+        {{0x13700000, 4}, count, good},
+        {sector, {0x138F0000, 4}, good},
+        {sector, {words + 8, 4}, good},
+        {sector, {words + 12, 4}, {to, 65 * 512}},
+        {sector, {words + 16, 4}, good},
+        {sector, count, {to, 511}},
+        {sector, {words + 20, 4}, {to, 512}},
+        {sector, count, {0, 512}},
+        {sector, count, {to + 16, 512}},
+        {sector, count, {0x01800000, 512}},
+        {sector, {words + 20, 4}, {0x13600000 - 512, 1024}},
+        {sector, count, {0x13700000, 512}},
+        {sector, count, {0x20200000, 512}},
+        {sector, {words + 20, 4}, {0xFFFFFE00, 1024}},
+    };
+    for (const Piece::Vectors& vectors : bad) EXPECT_EQ(p.drive_vectors(vectors), kBadRequest);
+    EXPECT_EQ(p.drive_vectors({sector, count, good}, 1, 1), kBadRequest);
+    EXPECT_EQ(p.drive_vectors({sector, count, good}, 3, 0), kBadRequest);
+    for (const u32 at : {0u, Piece::kVectorsAt + 2, 0x13700000u, 0x13600000u - 16})
+        EXPECT_EQ(p.shared(p.request(IOSRT_SHARED_DRIVE_READ), 2, 1, at, 2), kBadRequest);
+    const Piece::Vectors no_word[] = {{{0, 4}}, {{words, 8}}, {{words + 2, 4}}, {{0x13700000, 4}}, {{0x01800000, 4}}};
+    for (const Piece::Vectors& vectors : no_word)
+        EXPECT_EQ(p.drive_vectors(vectors, 0, 1, IOSRT_SHARED_DRIVE_CAPACITY), kBadRequest);
+    EXPECT_EQ(p.drive_vectors({{words, 4}}, 1, 0, IOSRT_SHARED_DRIVE_CAPACITY), kBadRequest);
+    EXPECT_EQ(p.usb.bulks, bulks);
+    EXPECT_EQ(p.state().shared_drive.bad_requests, std::size(bad) + 2 + 4 + std::size(no_word) + 1);
+    CHECK_SHARED_DRIVE(p, 5, 1, to);
+    p.only_read();
+}
+
+// Packs beside a game on the same drive, and an RVZ on the drive beside its headers on
+// the card.
+void test_shared_drive_beside_game() {
+    for (const SharedDrive::Way way : SharedDrive::kWays) {
+        SharedDrive p;
+        p.set_way(way);
+        p.start_on_drive();
+        for (u32 i = 0; i < 6; ++i) {
+            p.check_read(0x00400000 + i * 0x20000, 0x8000, 90 * 128 + i);
+            CHECK_SHARED_DRIVE(p, 3000 + i * 64, 1 + i * 12, SharedDrive::kTo);
+        }
+        // Between the answer to a read of the game's and the copy its thread makes of it.
+        p.between = [&p] { EXPECT_EQ(p.drive_read(3000, 64, 0x00F00000), 0u); };
+        p.check_read(0x00400000, 0x8000, 90 * 128);
+        p.between = nullptr;
+        EXPECT_EQ(p.state().disc.failed, 0u);
+        p.only_read();
+
+        SharedDrive rvz;
+        rvz.set_way(way);
+        rvz.usb.drives = {FakeDrive()};
+        EXPECT_EQ(start_first(rvz), 0u);
+        rvz.start();
+        for (u32 i = 0; i < 4; ++i) {
+            rvz.check_read(0x00400000 + i * 0x20000, 0x4000, 90 * 128 + i);
+            CHECK_SHARED_DRIVE(rvz, 7000 + i, 64, SharedDrive::kTo);
+            check_shared(rvz, 40 + i, 3, 0x00700000);
+        }
+        rvz.between = [&rvz] { EXPECT_EQ(rvz.drive_read(3000, 64, 0x00F00000), 0u); };
+        rvz.check_read(0x00400000, 0x8000, 90 * 128);
+        rvz.between = nullptr;
+        EXPECT_EQ(rvz.now(IOSRT_DISC_CLEAR), 0u);
+        EXPECT_EQ(rvz.now(IOSRT_DRIVE_STOP), 0u);
+        EXPECT_EQ(rvz.now(IOSRT_CARD_STOP), 0u);
+        EXPECT_TRUE(!rvz.usb.handle_open && rvz.slot.opens == rvz.slot.closes);
+        rvz.only_read();
+    }
+}
+
+// What the drive does wrong is an error for who asked, and never reaches their memory.
+void test_shared_drive_faults() {
+    const u32 to = SharedDrive::kTo;
+    SharedDrive p;
+    p.start_on_drive();
+    // One that a second try makes good.
+    p.usb.fault = FakeUsb::Stall;
+    p.usb.fault_at = 1;
+    CHECK_SHARED_DRIVE(p, 100, 40, to);
+    EXPECT_EQ(p.state().drive.resets, 1u);
+    // Unplugged.
+    p.usb.fault = FakeUsb::Unplug;
+    p.usb.fault_at = 0;
+    p.usb.fault_times = 1;
+    p.arm.memory[to] = 0x11111111;
+    EXPECT_EQ(p.drive_read(100, 1), kUsbError);
+    EXPECT_EQ(p.arm.memory[to], 0x11111111u);
+    EXPECT_EQ(p.command(0xA8, 0x200, 0, 0x00400000, 0x200), kDriveError);
+    EXPECT_EQ(p.state().shared_drive.failed, 1u);
+
+    // IOS keeps a request for good, and answers it with what the drive had long after:
+    // that may only ever land in the piece's own memory (FakeUsb::check_room), and until
+    // then nobody gets anything more from the drive.
+    SharedDrive lost;
+    lost.start_on_drive();
+    lost.usb.fault = FakeUsb::Lost;
+    lost.usb.fault_at = 1;
+    lost.arm.memory[to] = 0x11111111;
+    EXPECT_EQ(lost.drive_read(100, 1), kUsbError);
+    EXPECT_EQ(lost.state().drive.stuck, 1u);
+    EXPECT_TRUE(lost.usb.owed.size() == 1 && lost.usb.owed[0].data >= ios_piece::kAddress + kPieceFileBytes);
+    EXPECT_EQ(lost.drive_read(200, 1), kUsbError);
+    EXPECT_EQ(lost.command(0xA8, 0x200, 0, 0x00400000, 0x200), kDriveError);
+    EXPECT_EQ(lost.arm.memory[to], 0x11111111u);
+    lost.usb.answer_owed();
+    CHECK_SHARED_DRIVE(lost, 200, 20, to);
+    lost.check_read(0x00400000, 0x200, 0);
+    lost.only_read();
+}
 
 void test_disc_list() {
     const Bytes list = disc_list(kMap);
@@ -2411,6 +2670,14 @@ void test_refused_games() {
     for (const char* id : {"RFPE01", "RFPP01", "RCDE52", "RCDX52"}) EXPECT_FALSE(ios_piece_game_problem(id).empty());
     for (const char* id : {"RMGP01", "RFNE01", "RCCE01", "", "RF"}) EXPECT_TRUE(ios_piece_game_problem(id).empty());
 
+    // A hold left over from a stop that failed refuses the next launch, whichever device that needs.
+    EXPECT_TRUE(ios_piece_held_problem(false, false).empty());
+    const std::string card = ios_piece_held_problem(true, false), drive = ios_piece_held_problem(false, true),
+                      both = ios_piece_held_problem(true, true);
+    EXPECT_TRUE(card.find("the card from before") != std::string::npos);
+    EXPECT_TRUE(drive.find("the USB drive from before") != std::string::npos);
+    EXPECT_TRUE(both.find("the card and the USB drive from before") != std::string::npos);
+
     Bytes program(64, 0x2F);
     EXPECT_FALSE(names_sd_slot(program.data(), program.size()));
     const std::string name = "/dev/sdio/slot0";
@@ -2469,6 +2736,10 @@ int main() {
     test_shared_card();
     test_shared_card_bad_requests();
     test_no_shared_device();
+    test_shared_drive();
+    test_shared_drive_bad_requests();
+    test_shared_drive_beside_game();
+    test_shared_drive_faults();
     test_disc_list();
     test_bad_lists();
     test_game_reads();

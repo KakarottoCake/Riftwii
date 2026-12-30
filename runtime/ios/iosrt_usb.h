@@ -25,5 +25,9 @@ int iosrt_drive_is_busy(void);
 /* As iosrt_card_check and iosrt_card_read, and into the same room. */
 int32_t iosrt_drive_check(uint32_t sector, uint32_t count);
 int32_t iosrt_drive_read(uint32_t sector, uint32_t count, uint32_t room_at);
+/* The same into another room, which must be the program's own for good: a request that
+ * IOS never answers may still write there later. In whole cache lines. */
+int32_t iosrt_drive_read_own(uint32_t sector, uint32_t count, uint32_t *room);
+uint32_t iosrt_drive_last_sector(void);
 
 #endif

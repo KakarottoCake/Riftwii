@@ -65,9 +65,14 @@ bool CompareIosUsb(const std::string& path, std::string& error);
 // anything is changed.
 std::string IosPieceGameProblem(const LaunchSource& source);
 
+// Why no launch at all may start now: an earlier one could not get the card or the drive
+// back from the piece. Empty otherwise. Only asked before a launch lets go of them itself.
+std::string IosPieceHeldProblem();
+
 // Gives the piece the card or the USB drive with the game's image, which is in the
-// disc drive's place from then on. With the USB drive, libogc's USB stays off and the
-// card is RiftWii's as for a disc; that is refused, each with its reason, for more than
+// disc drive's place from then on; for an RVZ on a USB drive both. With the USB drive,
+// libogc's USB stays off, the packs on it are read through the piece (ums::Open), and the
+// card is RiftWii's as for a disc, unless the game is an RVZ; that is refused, each with its reason, for more than
 // one drive that fits, and for controllers that would need /dev/usb/ven as the drive
 // does. With the card, the log on it ends here: later lines are on screen
 // and on the debug port, and reach the log only when the card comes back. After
@@ -78,8 +83,11 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
 
 // Whether the piece answers for the disc drive now.
 bool IosPieceHasGame();
-// The same, and the game is on the USB drive.
+// The same, and what it answers with is on the USB drive.
 bool IosPieceGameOnUsb();
+// The same, and it has the USB drive, if only for an RVZ on it: RiftWii's code beside the
+// game reads that one, and the disc's headers are on the card.
+bool IosPieceHasDrive();
 
 // Takes the card or the drive back after a launch that came back. Nothing when the piece has
 // no game.

@@ -3909,14 +3909,18 @@ bool write_rvz_group_table(std::string& error) {
 }  // namespace
 
 bool prepare_piece_image(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error) {
+    const bool usb = game.device == ImageDevice::Usb;
+    if (usb && game.format == UsbImageFormat::Rvz && !mount_usb_files(error)) return false;
     if (!prepare_image_launch(game, rvz_map, error)) return false;
     if (game.format != UsbImageFormat::Rvz) return true;
     UsbLocked locked;
-    bool written = open_game_rvz_reads(game, g_sd_volume.get(), error);
+    bool written = open_game_rvz_reads(
+        game, usb ? find_image_volume(g_usb_volumes, game.path) : g_sd_volume.get(), error);
     // The launch would find this only once the piece has the card (install_resident).
     if (written && g_rvz_volume_file.fragments.size() > RT_RVZ_MAX_EXTENTS) {
-        error = "the file is in " + std::to_string(g_rvz_volume_file.fragments.size()) + " pieces on the card (at most " +
-                std::to_string(RT_RVZ_MAX_EXTENTS) + "); copy it to the card again";
+        const std::string where = usb ? "the drive" : "the card";
+        error = "the file is in " + std::to_string(g_rvz_volume_file.fragments.size()) + " pieces on " + where +
+                " (at most " + std::to_string(RT_RVZ_MAX_EXTENTS) + "); copy it to " + where + " again";
         written = false;
     }
     written = written && write_rvz_group_table(error);
@@ -3927,13 +3931,29 @@ bool prepare_piece_image(const ImageGame& game, D2xFragmentList& rvz_map, std::s
 
 bool open_piece_image(const ImageGame& game, std::string& error) {
     if (game.format != UsbImageFormat::Rvz) return true;
-    if (!g_sd_volume && !mount_image_volume(&sd_read, g_sd_volume, error)) return false;
-    if (open_game_rvz_reads(game, g_sd_volume.get(), error) && same_file_as_stub(error)) return true;
+    const ImageVolume* volume = nullptr;
+    if (game.device == ImageDevice::Usb) {
+        // The drive as the piece shares it, which has the names of d2x's.
+        if (!ums::Open(error) ||
+            !mount_image_volumes(&d2x_usb_block_read, g_rvz_usb_volumes, error, usb_wanted_folders(), nullptr,
+                                 g_usb_preferred_known ? &g_usb_preferred_lba : nullptr)) {
+            error = "the USB drive could not be read through RiftWii's piece: " + error;
+            return false;
+        }
+        volume = find_image_volume(g_rvz_usb_volumes, game.path);
+    } else {
+        if (!g_sd_volume && !mount_image_volume(&sd_read, g_sd_volume, error)) return false;
+        volume = g_sd_volume.get();
+    }
+    if (open_game_rvz_reads(game, volume, error) && same_file_as_stub(error)) return true;
     close_rvz_reads();
     return false;
 }
 
-void close_piece_image() { close_rvz_reads(); }
+void close_piece_image() {
+    close_rvz_reads();
+    g_rvz_usb_volumes.clear();
+}
 #endif
 
 bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,
