@@ -1857,6 +1857,20 @@ void test_game_on_drive() {
         g.check_read(0x01000000, 0x2000, 990 * 128 + 127);
         g.check_read(0x00400020, 0x400, (kDiscSectors - 2) * 128);
         EXPECT_EQ(g.state().disc.failed, 0u);
+        // The game's MEM2 ends where it does for a game on the card, whichever command
+        // reads, and the drive is not asked for what can't go anywhere.
+        g.check_read(0x135FFFC0, 0x40, 0);
+        const int bulks = g.usb.bulks;
+        u32 bad = g.state().disc.bad_places;
+        for (const u32 out : {0x135FFFE0u, 0x13600000u, 0x13617FC0u, 0x13700000u})
+            for (const u32 number : {0xA8u, 0x8Du, 0xD0u, 0xDAu, 0x70u}) {
+                const u32 last = g.arm.memory[0x13600000], there = g.arm.memory[out];
+                const bool by_sector = number == 0xD0;
+                EXPECT_EQ(g.command(number, by_sector ? 1 : 0x40, 0, out, by_sector ? 0x800 : 0x40), kDriveError);
+                EXPECT_TRUE(g.arm.memory[0x13600000] == last && g.arm.memory[out] == there);
+                EXPECT_EQ(g.state().disc.bad_places, ++bad);
+            }
+        EXPECT_EQ(g.usb.bulks, bulks);
         // The drive is the game's meanwhile, and nobody starts it a second time.
         EXPECT_EQ(g.now(IOSRT_DRIVE_SUM, 5, 1), kBadRequest);
         EXPECT_EQ(g.now(IOSRT_DRIVE_STOP), kBadRequest);
