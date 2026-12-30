@@ -10,9 +10,9 @@ namespace riftwii::wii {
 // Says so on screen and on the debug port. Asks for no memory.
 void SayCardInDoubt();
 
-// The way out then: says it, writes what libfat still keeps back if it may (the card is
-// better off with that than without), and leaves RiftWii, which writes nothing to the card
-// after that. Asks for no memory, so it is also for a launch that ran out of it.
+// The way out then: says it, writes what libfat still keeps back only if no write has gone
+// wrong yet (the card is better off with that than without), and leaves RiftWii, which
+// writes nothing to the card after that. Asks for no memory, so it is also for a launch that ran out of it.
 [[noreturn]] void LeaveWithCardInDoubt();
 
 }  // namespace riftwii::wii

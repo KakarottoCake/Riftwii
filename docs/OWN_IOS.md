@@ -415,15 +415,27 @@ The copy of the console's save is made by that code, at the game's first call an
 piece has the card. It opens the console's files for reading only. When it is cut short, the
 mark stays, and the next launch finishes the copy or stops.
 
-**If not all of RiftWii's own writes surely went well**, that is, one failed, was refused or
-was a request the piece rejected, or the piece does not say, RiftWii writes nothing more to that card, by any
-driver: no log, no settings, no `crash.txt`, no request for a Reset. It says on screen and on
-the debug port that the card may be damaged and must be checked on a computer, waits 20
-seconds and leaves. It does the same when it runs out of memory while it writes, after
-letting libfat write what it had kept back. When it crashes there, the crash screen says so too
-and nothing is saved. In each case the log on the card says nothing of it.
-A test card can ask for these: `sd:/riftwii/test/piece_trouble` with just `memory`, `crash`
-or `refused` in it, and no line end.
+**The first of RiftWii's own writes that does not surely go well is its last one.** That is one
+that fails, is refused, comes up short, gets no answer or comes too late. From then on RiftWii
+writes nothing more to that card, by any driver: not the rest of the save folder, no request
+for a Reset, no log, no settings, no `crash.txt`, and not what libfat still keeps back, so a file can
+be left half changed. The piece's own count must agree before the game starts. If it does not, or
+the piece does not say, RiftWii stops writing just the same. The game is not started then.
+RiftWii says on screen and on the debug port that the card may be damaged and must be checked
+on a computer, waits 20 seconds and leaves.
+
+It leaves in the same way when it runs out of memory while it writes. **Only as long as no write
+has gone wrong** it first lets libfat write what that keeps back, as the card is better off with
+it. When RiftWii crashes there, nothing is written any more and the crash screen says that the card
+may be damaged. In each case the log on the card says nothing of it.
+
+`piecewritetest` asks for writes that the piece must refuse. Only that test's own question lets
+such a refusal pass, and only for the piece's exact answer; any other answer ends all writes too.
+
+A test card can ask for these ends: `sd:/riftwii/test/piece_trouble` with just `memory`, `crash`
+or `refused` in it, and no line end. With a file `sd:/riftwii/test/kept_back.bin` of 1 KB or more on the card,
+RiftWii changes its first 1024 bytes to 0xB6 right before that, in libfat's cache only: on the card
+they are changed after `memory`, and not after the other two.
 
 **When a game's write fails for good** (after three tries, or when nobody can tell what the card
 did) the piece takes no more writes until the console restarts. The game gets an error for

@@ -27,9 +27,11 @@ void LeaveWithCardInDoubt() {
     ConsoleRevealForCrash();
     // First: the unmount waits for a thread that is in the middle of a write.
     SayCardInDoubt();
-    // libfat keeps changes back until then. Its own locks are only held around its own work,
-    // which never asks for memory with operator new, so this thread has none of them.
-    fatUnmount("sd:");
+    // libfat keeps changes back until it is unmounted. As long as no write went wrong the card
+    // is better off with them; after one that did, nothing more goes to it. libfat's own
+    // locks are only held around its own work, which never asks for memory with operator new,
+    // so this thread has none of them.
+    if (!sd_kept_unwritten()) fatUnmount("sd:");
     keep_sd_unwritten();
     if (running_in_dolphin()) SYS_ResetSystem(SYS_POWEROFF_STANDBY, 0, 0);
     std::printf("RiftWii writes nothing more to the card, and leaves in 20 seconds.\n");
