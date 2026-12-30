@@ -527,23 +527,27 @@ A request that names another card or another game than the one it starts, or non
 with the reason, and nothing is written. So is one whose file on the card can't be read or holds another game
 by now, or is no Wii disc. B and HOME are there then, A is not. **A `restart.txt` that can't be read or understood** may be such a
 request. The screen says that and no more, and has B and HOME too. An empty one, or none, is no
-request. **For none, two readers must agree**: libfat, which says `ENOENT` for a missing file and `EIO` for a card
-that can't be read, and then RiftWii's own FAT32 reader. If that finds the file, or can't read the card, the
-question comes. On a FAT12 or FAT16 card libfat's word is enough, if the card's first sectors say that it is a whole one of those: no request is ever made
+request. **For none, two readers must agree**: libfat (here devkitPro's libdvm 2.1.0, whose source says `ENOENT` for
+a missing file or folder and `EIO` for a card that can't be read), and then RiftWii's own FAT32 reader. If that finds the
+file, or can't read the card, the question comes, and says that the file is there only if one of the two saw it. On a FAT12 or FAT16 card libfat's word is enough, if the card's first sectors say that it is a whole one of those: no request is ever made
 there, as a launch with the words is refused without a FAT32 card. A `restart.txt` on such a card is still asked about, and B opens the menu once
-libfat, mounted afresh, finds it gone. A card without a serial number gets no request, so the game's
+libfat, mounted afresh, finds it gone. A card with only a GPT, or with its volume in an extended partition, or with exFAT, is mounted by
+neither of the two: RiftWii runs without a card then, so it asks nothing and writes nothing. A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 
 If the write of the request went unanswered and it is *not* on the card, nothing is there to ask about, and the next
 start is an ordinary one that writes its log and settings. A card that is put in while
-Home is open is first looked at in the same way. With a request on it, or a `restart.txt`
-that can't be read, Home says so, leaves it alone until it is taken out and goes on without a card; the next
-start asks.
+Home is open is first looked at in the same way. With a request on it, or perhaps
+one, Home says so and goes on without a card, and the next start asks. Until that card is taken out it is not looked at again,
+and RiftWii's SD driver refuses every write, also when an IOS reload mounts the card again. While nobody watches
+the slot, under a window over Home, the card can be swapped. Home notices that afterwards, as the new one can't be read before the driver
+starts anew or has another first sector, and looks at it as at any other. If the first sector of a card can't be read, Home tries
+it again and again, as any card that it can't mount, and never mounts it to write without a look.
 
 **RiftWii looks in these two places only**: at its start and when Home sees a card come back. When it loads another IOS (the
 menu's or the session's cIOS, the USB check, a launch that failed) it mounts the card that it already had again,
-to write and without a look. A card swapped in that moment is not covered, nor was it safe before.
+to write (but not one that is left alone) and without a look. A card swapped in that moment is not covered, nor was it safe before.
 
 In Dolphin nobody can answer. There a test card's `sd:/riftwii/test/piece_again` with just `yes`, `menu`
 or `leave` in it, and no line end, does, in test builds only, and the log says so in one line. `fail` is `yes`
@@ -822,9 +826,11 @@ steps only. New in these runs:
   be damaged, asked the card for no write at all, started nothing and left. Not one byte changed. In which
   step it noticed, the mount or the delete, is not in its words.
 
-Corrected after those runs, with host tests, and not run yet: the second reader that must agree that there is no
-request; a refused card at Home that is left alone until it is taken out, with a notice; the words for a file that
-is no Wii disc and for a serial number that can't be read; and B when the question had no picture in MEM2.
+Corrected after those runs, and not run yet. With host tests: the second reader that must agree that there is no
+request, and FAT12 and FAT16 cards; the reasons on screen for a `restart.txt` that can't be read, a file that is no Wii disc and a serial number that can't be
+read; when a card at Home starts and stops being left alone, the swap that nobody saw included; and the SD driver's refusal of
+writes meanwhile. Only compiled, with no test at all: Home's use of those two, its notice and its other words for such a
+card, and B when the question had no picture in MEM2.
 
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes
