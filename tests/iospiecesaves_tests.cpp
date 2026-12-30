@@ -1169,7 +1169,7 @@ void test_cuts(Way way, u32 part, u32 parts) {
 
 int main(int argc, char** argv) {
     if (!TakeHighMemory(sizeof(Room) + 0x1000)) {
-        std::cout << "no room for addresses of 32 bits; skipping" << std::endl;
+        std::cout << "no memory for the addresses that stand for those below 4 GiB; skipping" << std::endl;
         return 77;
     }
     if (argc == 5 && std::string(argv[1]) == "cuts") {
