@@ -33,18 +33,29 @@ static int32_t copy_state(const struct ios_request *request) {
     return 0;
 }
 
+/* The range the loader asks for. A whole cache line of its own, since what the cache
+ * has of it is dropped: it can be from another range that was there before. */
+static int take_range(const struct ios_request *request, struct iosrt_card_range *out) {
+    const volatile struct iosrt_card_range *const from = (const volatile struct iosrt_card_range *)request->ioctl.in;
+    if (from == 0 || ((uint32_t)from & 31) != 0 || request->ioctl.in_bytes != sizeof(*out)) return 0;
+    ios_sync_before_read((const void *)from, 32);
+    /* Taken once and checked after, so nobody can change it in between. */
+    out->sector = from->sector;
+    out->count = from->count;
+    return 1;
+}
+
 static int32_t sum_sectors(const struct ios_request *request, int32_t (*check)(uint32_t, uint32_t),
                            int32_t (*read)(uint32_t, uint32_t, uint32_t)) {
-    const struct iosrt_card_range *const range = (const struct iosrt_card_range *)request->ioctl.in;
+    struct iosrt_card_range range;
     struct iosrt_sum sum = {0, 0};
     struct iosrt_sum *const to = request->ioctl.out;
     uint32_t sector, count, i;
     int32_t result = 0;
-    if (range == 0 || ((uint32_t)range & 3) != 0 || request->ioctl.in_bytes != sizeof(*range) ||
-        !has_room(request, sizeof(sum)) || iosrt_state.disc.set)
+    if (iosrt_state.disc.set || !has_room(request, sizeof(sum)) || !take_range(request, &range))
         return IOSRT_BAD_REQUEST;
-    sector = range->sector;
-    count = range->count;
+    sector = range.sector;
+    count = range.count;
     /* The whole range, before any of it. */
     result = check(sector, count);
     while (result == 0 && count != 0) {
@@ -70,6 +81,8 @@ static int32_t start_drive(const struct ios_request *request) {
     return iosrt_drive_start(wanted);
 }
 
+/* Only for the detours (iosrt_disc.c), which run on this processor too. What they ask
+ * for may still be in the cache alone, so here it must not be dropped. */
 static int32_t read_disc(const struct ios_request *request) {
     const struct iosrt_card_range *const range = (const struct iosrt_card_range *)request->ioctl.in;
     if (range == 0 || ((uint32_t)range & 3) != 0 || request->ioctl.in_bytes != sizeof(*range))
