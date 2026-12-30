@@ -33,7 +33,6 @@
 #include "riftwii/loaderfiles.hpp"
 #include "ghfallback.hpp"
 #include "httpmem.hpp"
-#include "memlimits.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ghcheats.hpp"
 #include "riftwii/makefolders.hpp"
@@ -428,7 +427,12 @@ bool HttpPost(const std::string& url, const std::string& content_type, const std
     return true;
 }
 
-std::string TitlesPath(const std::string& lang) { return "sd:/riftwii/titles-" + lang + ".txt"; }
+std::string TitlesPath(const std::string& lang) {
+    // Russian menus request English names. Share that download with the
+    // English menu so switching languages never needs a second copy.
+    if (lang == "ru") return "sd:/riftwii/titles-en.txt";
+    return "sd:/riftwii/titles-" + lang + ".txt";
+}
 
 bool UpdateTitles(const std::string& lang, bool force, std::string& error) {
     const std::string path = TitlesPath(lang);
@@ -586,95 +590,24 @@ StartCheck g_start_check;
 // brings its own): riftwii-update.pack, fetched and written by a job of
 // its own once Home has taken the start's check (RunUpdatePacks), once per
 // version, with the screen drawing on. A game launch stops the download.
-// Owns the response and TLS state together. Unlike a raw arena reservation,
-// this returns memory to the heap even after banners and art have loaded.
-class PackDownload {
-public:
-    ~PackDownload() { Release(); }
-    PackDownload() = default;
-    PackDownload(const PackDownload&) = delete;
-    PackDownload& operator=(const PackDownload&) = delete;
-
-    bool Reserve(const ReleaseAsset& asset, std::string& error) {
-        if (block_ != nullptr) {
-            error = "the update pack already has reserved memory";
-            return false;
-        }
-        if (!riftwii_release_asset_url(asset.url) || asset.sha256.empty()) {
-            error = "the update pack has no release URL or SHA-256 to check";
-            return false;
-        }
-        UpdatePackMemory layout;
-        const std::size_t tls_bytes = TlsStream::memory_needed();
-        if (!update_pack_memory_size(asset.size, tls_bytes, layout)) {
-            error = "the update pack has no known size within the 16 MiB limit";
-            return false;
-        }
-        bytes_ = layout.total_bytes;
-        block_ = static_cast<std::uint8_t*>(mem::TryMem2Alloc(bytes_));
-        if (block_ == nullptr) {
-            error = "not enough memory for riftwii-update.pack (" + std::to_string(asset.size) + " bytes)";
-            return false;
-        }
-        get_.buffer = block_;
-        get_.capacity = layout.response_bytes;
-        get_.max_body = static_cast<std::size_t>(asset.size);
-        get_.tls_block = block_ + layout.tls_offset;
-        get_.tls_bytes = tls_bytes;
-        logf("Packs: reserved %u bytes in MEM2 for %s (%llu body bytes), its HTTP headers and TLS state.\n",
-             static_cast<unsigned>(bytes_), kUpdatePackAsset, asset.size);
-        return true;
-    }
-
-    bool Fetch(const ReleaseAsset& asset, std::string& error, const HttpProgress& progress = nullptr) {
-        if (block_ == nullptr) return false;
-        if (!HttpGetInMemory(asset.url, get_, error, 30000, progress, HttpRedirects::GitHubRelease)) return false;
-        if (get_.body_length != asset.size) {
-            error = "riftwii-update.pack did not arrive whole";
-            return false;
-        }
-        return true;
-    }
-
-    bool Check(const ReleaseAsset& asset, std::string& error) const {
-        if (!DigestMatches(sha256(data(), size()), asset.sha256)) {
-            error = "riftwii-update.pack does not match GitHub's SHA-256";
-            return false;
-        }
-        return true;
-    }
-
-    void Release() {
-        if (block_ == nullptr) return;
-        std::free(block_);
-        block_ = nullptr;
-        get_ = MemoryGet{};
-        logf("Packs: released %u bytes from %s to the menu's heap.\n",
-             static_cast<unsigned>(bytes_), kUpdatePackAsset);
-        bytes_ = 0;
-    }
-
-    bool ready() const { return block_ != nullptr; }
-    const std::uint8_t* data() const { return get_.buffer + get_.body_offset; }
-    std::size_t size() const { return get_.body_length; }
-
-private:
-    std::uint8_t* block_ = nullptr;
-    std::size_t bytes_ = 0;
-    MemoryGet get_;
-};
-
-PackDownload g_update;  // the whole pack, until both parts are written
-ReleaseAsset g_update_asset;  // saved before the start-up check can replace update.txt
+// It goes to the SD card as it comes (kUpdatePackPart), as the in-app
+// update's does. It used to wait in 7 MB of MEM2 held from the start: with
+// the Wii Menu's font and sounds on as well, a tester's menu ran out of
+// memory and restarted at each start for as long as the download failed
+// (#750).
+// The pack to fetch, noted before the start-up check can replace update.txt;
+// without a url there is none. The menu's thread alone uses it: the job gets
+// a copy of its own before it starts.
+ReleaseAsset g_update_asset;
+ReleaseAsset g_job_asset;
 volatile bool g_packs_job = false;   // RunUpdatePacks is running
 struct PackKind {
     const char* header;
     const char* done;  // holds the version the card has
     const char* label;  // for the log
-    std::size_t from = 0, to = 0;  // its part of g_update (empty: nothing to write)
 };
-PackKind g_themes{kThemePackHeader, kThemesDone, "Themes"};
-PackKind g_apps{kAppsPackHeader, kAppsDone, "Apps"};
+const PackKind g_themes{kThemePackHeader, kThemesDone, "Themes"};
+const PackKind g_apps{kAppsPackHeader, kAppsDone, "Apps"};
 
 std::string FirstLine(const char* path) {
     std::string text;
@@ -698,43 +631,9 @@ void GiveUpPacks(const char* why) {
     MarkDone(kAppsDone);
 }
 
-void FetchPacks() {
-    for (PackKind* k : {&g_themes, &g_apps}) {
-        k->from = k->to = 0;
-    }
-    if (!Settings().online || !g_update.ready()) return;
-    const bool themes = FirstLine(kThemesDone) != RIFTWII_VERSION;
-    const bool apps = FirstLine(kAppsDone) != RIFTWII_VERSION;
-    std::string error;
-    // update.txt already names the installed release's asset, size and
-    // digest. Use that snapshot instead of downloading another API answer
-    // and growing two more buffers while the menu is using its memory.
-    if (!g_update.Fetch(g_update_asset, error) || !g_update.Check(g_update_asset, error)) {
-        logf("Packs: %s: %s\n", kUpdatePackAsset, error.c_str());
-        return;
-    }
-    // The themes part ends where the apps part starts.
-    ThemePack first;
-    std::size_t split = 0;
-    if (!parse_theme_pack(g_update.data(), g_update.size(), first, error, kThemePackHeader, &split)) {
-        // Its SHA-256 matched, so the bytes are the release's: a failure here
-        // is most likely memory for the file list. Tried at a later start.
-        logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
-        return;
-    }
-    if (themes) {
-        g_themes.from = 0;
-        g_themes.to = split;
-    }
-    if (apps) {
-        g_apps.from = split;
-        g_apps.to = g_update.size();
-    }
-}
-
-// The in-app update's pack on the card (kUpdatePackPart), read a piece at
-// a time: parse_theme_pack's reader, and its files copied or compared
-// without ever holding one whole (the menu font is MB on its own).
+// The update pack on the card (kUpdatePackPart), read a piece at a time:
+// parse_theme_pack's reader, and its files copied or compared without ever
+// holding one whole (the menu font is MB on its own).
 constexpr const char* kUpdatePackPart = "sd:/riftwii/update-pack.part";
 
 class PackFile {
@@ -801,9 +700,8 @@ public:
             error = "cannot write " + temp + " (card full?)";
             return false;
         }
-        std::remove(path.c_str());
-        if (std::rename(temp.c_str(), path.c_str()) != 0) {
-            error = "cannot rename " + temp;
+        if (!InstallPartFile(path)) {
+            error = "cannot put the new " + path + " in place";
             return false;
         }
         return true;
@@ -813,24 +711,6 @@ private:
     const char* path_;
     FILE* file_ = nullptr;
 };
-
-// Whether `path` holds exactly these bytes.
-bool SameFile(const std::string& path, const std::uint8_t* data, std::size_t size) {
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0 || static_cast<std::size_t>(st.st_size) != size) return false;
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    std::uint8_t chunk[4096];
-    std::size_t at = 0;
-    bool same = true;
-    while (same && at < size) {
-        const std::size_t want = std::min(sizeof(chunk), size - at);
-        same = std::fread(chunk, 1, want, f) == want && std::memcmp(chunk, data + at, want) == 0;
-        at += want;
-    }
-    std::fclose(f);
-    return same;
-}
 
 void MarkDone(const char* path) {
     if (FILE* f = std::fopen(path, "wb")) {
@@ -885,19 +765,32 @@ std::string AppsFileTarget(const std::string& path) {
     return PluginTargetDirectory() + path.substr(sizeof(kPluginsPrefix) - 1);
 }
 
-// Write changed files to sd:/riftwii/themes or sd:/apps on the pack worker.
-void ApplyPack(PackKind& k) {
-    const bool themes = &k == &g_themes;
-    if (k.to <= k.from || k.to > g_update.size()) return;
-    const std::uint8_t* const bytes = g_update.data() + k.from;
-    const std::size_t size = k.to - k.from;
-    k.from = k.to = 0;
-    ThemePack pack;
-    std::string error;
-    if (!parse_theme_pack(bytes, size, pack, error, k.header)) {
-        logf("%s: %s: %s; tried again at a later start\n", k.label, kUpdatePackAsset, error.c_str());
-        return;
+// Whether the download on the card is the whole pack GitHub describes.
+bool PackArrived(const FileDownload& download, const ReleaseAsset& asset, std::string& error) {
+    if (download.length != asset.size) {
+        error = std::string(kUpdatePackAsset) + " did not arrive whole";
+        return false;
     }
+    if (!DigestMatches(download.digest, asset.sha256)) {
+        error = std::string(kUpdatePackAsset) + " does not match GitHub's SHA-256";
+        return false;
+    }
+    return true;
+}
+
+// Removes the pack from the card at the end of its download and use, however
+// that ends: the next try fetches it again.
+struct RemovePack {
+    ~RemovePack() { std::remove(kUpdatePackPart); }
+};
+
+// Write changed files to sd:/riftwii/themes or sd:/apps on the pack worker.
+void ApplyPack(const PackKind& k, PackFile& file, const ThemePack& pack) {
+    // The power button waits for these files, as for the in-app update's.
+    const CardWriteHold hold;
+    if (CardWritesClosed()) return;
+    const bool themes = &k == &g_themes;
+    std::string error;
     const std::string root = themes ? "sd:/riftwii/themes/" : "sd:/apps/";
     mkdir("sd:/riftwii", 0777);
     mkdir(themes ? "sd:/riftwii/themes" : "sd:/apps", 0777);
@@ -912,11 +805,11 @@ void ApplyPack(PackKind& k) {
         }
         const std::string path = themes ? root + f.path : AppsFileTarget(f.path);
         make_folders_for(path);
-        if (SameFile(path, bytes + f.offset, f.size)) {
+        if (file.same_as(path, f.offset, f.size)) {
             ++same;
             continue;
         }
-        if (write_file(path, bytes + f.offset, f.size, error)) {
+        if (file.copy_to(path, f.offset, f.size, error)) {
             ++written;
         } else {
             ++failed;
@@ -936,17 +829,61 @@ void RunStartCheck() {
     c.ok = CheckLatestRelease(false, c.latest, c.newer, c.error);
 }
 
+void FetchAndApplyPacks() {
+    const bool themes_due = FirstLine(kThemesDone) != RIFTWII_VERSION;
+    const bool apps_due = FirstLine(kAppsDone) != RIFTWII_VERSION;
+    // update.txt named the installed release's asset, size and digest at
+    // the start: that snapshot is used instead of asking GitHub again.
+    const ReleaseAsset& asset = g_job_asset;
+    logf("Packs: downloading %s (%llu bytes) to %s\n", kUpdatePackAsset, asset.size, kUpdatePackPart);
+    std::string error;
+    const RemovePack remove_pack;
+    FileDownload download;
+    if (!HttpDownloadToFile(asset.url, kUpdatePackPart, asset.size, download, error, 30000, nullptr,
+                            HttpRedirects::GitHubRelease)) {
+        logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    if (!PackArrived(download, asset, error)) {
+        logf("Packs: %s; it is tried at a later start.\n", error.c_str());
+        return;
+    }
+    PackFile file(kUpdatePackPart);
+    if (!file.open()) {
+        logf("Packs: cannot read back %s; it is tried at a later start.\n", kUpdatePackPart);
+        return;
+    }
+    // The themes part ends where the apps part starts. The SHA-256 matched,
+    // so the bytes are the release's: a failure here is most likely the
+    // card or memory for the file list.
+    const std::size_t size = static_cast<std::size_t>(download.length);
+    std::size_t split = 0;
+    ThemePack themes;
+    if (!parse_theme_pack(file.reader(), size, 0, themes, error, g_themes.header, &split)) {
+        logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    // Before the apps part is read: a fault there doesn't hold the themes back.
+    if (themes_due) ApplyPack(g_themes, file, themes);
+    if (!apps_due) return;
+    ThemePack apps;
+    if (!parse_theme_pack(file.reader(), size, split, apps, error, g_apps.header)) {
+        logf("Packs: %s: %s; its apps part is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    ApplyPack(g_apps, file, apps);
+}
+
 void RunUpdatePacks() {
-    FetchPacks();
-    ApplyPack(g_themes);
-    ApplyPack(g_apps);
-    g_update.Release();
+    FetchAndApplyPacks();
     g_packs_job = false;
 }
 
 }  // namespace
 
-void ReserveUpdatePacks() {
+void NoteUpdatePacks() {
+    // Left by a run that was cut off during the download: nothing reads it again.
+    std::remove(kUpdatePackPart);
     if (!Settings().online) return;
     const UpdateNote note = ReadUpdateNote();
     if (note.installed.empty() || compare_versions(note.installed, RIFTWII_VERSION) != 0 ||
@@ -954,7 +891,8 @@ void ReserveUpdatePacks() {
     // The start-up check will overwrite the latest release's asset. Save
     // only metadata that still belongs to the version installed here.
     if (compare_versions(note.latest, note.installed) != 0) {
-        logf("Packs: the saved download describes another release; %s is tried at a later start.\n", kUpdatePackAsset);
+        logf("Packs: update.txt describes %s now, so this version's %s is not fetched; that release's comes with it.\n",
+             note.latest.c_str(), kUpdatePackAsset);
         return;
     }
     if (note.pack.url.empty()) {
@@ -966,17 +904,16 @@ void ReserveUpdatePacks() {
         GiveUpPacks((std::string("GitHub gives no SHA-256 for ") + kUpdatePackAsset).c_str());
         return;
     }
-    std::string error;
-    if (!g_update.Reserve(note.pack, error)) {
-        logf("Packs: %s on this start; it is tried at a later start.\n", error.c_str());
+    if (!riftwii_release_asset_url(note.pack.url) || note.pack.size == 0 || note.pack.size > kMaxUpdatePackBytes) {
+        logf("Packs: %s has no release URL or no known size within the 16 MiB limit; it is tried at a later start.\n",
+             kUpdatePackAsset);
         return;
     }
     g_update_asset = note.pack;
 }
 
-void ReleaseUpdatePacks() {
+void ForgetUpdatePacks() {
     if (g_packs_job) return;
-    g_update.Release();
     g_update_asset = ReleaseAsset{};
 }
 
@@ -984,20 +921,20 @@ bool CheckForUpdate(bool force, std::string& latest, bool& newer, std::string& e
     // This answer replaces the start's, which is not asked about again.
     NetWaitForBackground();
     g_start_check.taken = true;
-    ReleaseUpdatePacks();
+    ForgetUpdatePacks();
     return CheckLatestRelease(force, latest, newer, error);
 }
 
 void StartUpdateCheck() {
     if (NetBackgroundBusy()) {
-        ReleaseUpdatePacks();
+        ForgetUpdatePacks();
         return;
     }
     g_start_check = StartCheck{};
     g_start_check.taken = false;
     if (!NetRunInBackground(RunStartCheck)) {
         g_start_check.taken = true;
-        ReleaseUpdatePacks();
+        ForgetUpdatePacks();
     }
 }
 
@@ -1010,14 +947,16 @@ bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& er
     newer = g_start_check.newer;
     error = g_start_check.error;
     // Fetch the installed version's themes and apps unless a newer version is ready.
-    if (Settings().online && g_update.ready() && !(ok && newer)) {
+    if (Settings().online && !g_update_asset.url.empty() && !(ok && newer)) {
+        g_job_asset = g_update_asset;
+        g_update_asset = ReleaseAsset{};
         g_packs_job = true;
         if (!NetRunInBackground(RunUpdatePacks, true)) {
             g_packs_job = false;
-            ReleaseUpdatePacks();
+            ForgetUpdatePacks();
         }
     } else {
-        ReleaseUpdatePacks();
+        ForgetUpdatePacks();
     }
     return true;
 }
@@ -1025,7 +964,7 @@ bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& er
 bool UpdatePacksBusy() { return g_packs_job; }
 
 void TakeUpdatePacks() {
-    if (!Settings().online && !g_packs_job) ReleaseUpdatePacks();
+    if (!Settings().online && !g_packs_job) ForgetUpdatePacks();
 }
 
 bool AppsPackPending() {
@@ -1127,26 +1066,16 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
     const HttpProgress got = [&report, total](std::size_t received) {
         report(UpdateStep::DownloadingPlugins, std::min<std::uint64_t>(received, total), total);
     };
+    const RemovePack remove_pack;
     FileDownload download;
     if (!HttpDownloadToFile(note.pack.url, kUpdatePackPart, note.pack.size, download, error, 30000, got,
                             HttpRedirects::GitHubRelease)) {
         error = std::string("the update's ") + kUpdatePackAsset + ": " + error;
         return false;
     }
-    // Gone however this ends: the next update fetches it again.
-    struct RemovePack {
-        ~RemovePack() { std::remove(kUpdatePackPart); }
-    } remove_pack;
     logf("Update: %s downloaded (%u bytes); checking it\n", kUpdatePackAsset, static_cast<unsigned>(download.length));
     report(UpdateStep::CheckingPlugins, download.length, download.length);
-    if (download.length != note.pack.size) {
-        error = std::string(kUpdatePackAsset) + " did not arrive whole";
-        return false;
-    }
-    if (!DigestMatches(download.digest, note.pack.sha256)) {
-        error = std::string(kUpdatePackAsset) + " does not match GitHub's SHA-256";
-        return false;
-    }
+    if (!PackArrived(download, note.pack, error)) return false;
     PackFile pack(kUpdatePackPart);
     if (!pack.open()) {
         error = std::string("cannot read back ") + kUpdatePackPart;
@@ -1195,14 +1124,14 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
 bool InstallUpdate(const std::string& latest, std::string& where, std::string& error,
                    const std::function<void(const UpdateProgress&)>& progress) {
     NetWaitForBackground();
-    ReleaseUpdatePacks();
+    ForgetUpdatePacks();
     UpdateNote note = ReadUpdateNote();
     if (note.latest != latest || note.dol.url.empty()) {
         error = "release " + latest + " has no riftwii.dol attached";
         return false;
     }
     // update.txt is a file on the card: what it names is checked again, as
-    // the update pack's address is (PackDownload::Reserve), so an edited
+    // the update pack's address is (NoteUpdatePacks), so an edited
     // note cannot point the download at another server.
     if (!riftwii_release_asset_url(note.dol.url)) {
         error = "sd:/riftwii/update.txt names a riftwii.dol that is not one of RiftWii's GitHub releases; "

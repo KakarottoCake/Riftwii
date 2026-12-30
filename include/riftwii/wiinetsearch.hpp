@@ -21,6 +21,7 @@ struct WiinetGameSymbols {
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
     std::uint32_t os_sleep_thread = 0;     // set with the two above
+    std::uint32_t draw_queue_addr = 0;     // the thread queue GXDrawDone sleeps on, 0 when not found
     std::uint32_t rng_seed = 0;            // the random numbers the consoles compare, 0: none found
     std::uint32_t rng_other = 0;           // a second one the game has besides, compared too
     std::uint32_t sc_find_byte_array = 0;
@@ -32,6 +33,7 @@ struct WiinetGameSymbols {
 // (os_get_system_time), the return address of the clock read in the IPC
 // library's call log (newer SDKs), VI's sdata retraceCount
 // word with the queue VIWaitForRetrace sleeps on (and OSSleepThread), the
+// queue GXDrawDone sleeps on until the graphics chip has drawn everything, the
 // game RNG seed and the SDK's SCFindByteArrayItem by Revolution SDK
 // instruction structure.
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
@@ -186,6 +188,42 @@ struct TuneGone {
     std::uint32_t words[kWords] = {};
 };
 TuneGone find_tune_gone(const std::vector<CodeRange>& text);
+
+// The C++ library's operator new in Wii Party. When memory comes back it goes
+// on to its end. The four words before that end are one never reached and
+// three that end the game when a new handler throws anything but
+// std::bad_alloc; running out of memory throws that as before and doesn't
+// come here. The changed function goes through them and sets the timer for a
+// board character's next idle move to 0: the word at 876 of an object of 884
+// bytes, which the character's own start never sets (game_leaves_timer_unset).
+// Answers where the function begins, 0 when it isn't there once. Checked on
+// the US release only.
+constexpr std::uint32_t kNewGoesOnAt = 0x34;            // bne to the end
+constexpr std::uint32_t kNewGoesOnWord = 0x40820044u;   // bne to the four words
+constexpr std::uint32_t kNewSpareAt = 0x78;
+constexpr std::uint32_t kNewSpareWords[4] = {
+    0x2C1E0374u,  // cmpwi r30, 884: its size
+    0x4082000Cu,  // bne the end
+    0x38000000u,  // li r0, 0
+    0x9003036Cu,  // stw r0, 876(r3)
+};
+std::uint32_t find_operator_new(const std::vector<CodeRange>& text);
+
+// Mario Strikers Charged's wait for the graphics chip to finish a frame. It
+// asks the clock (os_get_tick) over and over, and after a second takes the
+// chip for hung, throws away what it still has to draw and resets it.
+// Answers the address of the first of its two clock reads (the calls), 0 when
+// the wait isn't there once or reads another clock. The second read is
+// kDrawWaitSecondRead further on. Checked on the US release only.
+constexpr std::uint32_t kDrawWaitSecondRead = 0x14;
+std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t os_get_tick);
+// Mario & Sonic at the London 2012 Olympic Games asks on another thread how
+// long the graphics chip has worked on a frame, and after 0.4 seconds throws
+// the frame away and resets the chip. Answers the address of the branch taken
+// while it isn't that late; kChipNeverHung there takes it always. 0 when the
+// check isn't there once. Checked on the US release only.
+constexpr std::uint32_t kChipNeverHung = 0x4800009Cu;  // b, over the reset
+std::uint32_t find_hung_chip_check(const std::vector<CodeRange>& text);
 std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text);
 
 // The SDK's WPADGetAccGravityUnit(channel, extension, counts[3]): a

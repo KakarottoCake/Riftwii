@@ -1132,6 +1132,49 @@ bool find_unhandled_exception(const std::vector<CodeRange>& text, const std::vec
     return unique_text_user(text, targets, "the \"Unhandled Exception\" string", out, error);
 }
 
+bool find_panic_halt(const std::vector<CodeRange>& text, std::uint32_t& out, std::string& error) {
+    constexpr std::uint32_t kHalt[] = {
+        0x7C0004ACu,  // sync
+        0x60000000u,  // nop
+        0x38600000u,  // li r3, 0
+        0x60000000u,  // nop
+        0x4BFFFFF4u,  // b back to the first nop
+    };
+    constexpr std::size_t kHaltWords = sizeof(kHalt) / sizeof(kHalt[0]);
+    out = 0;
+    std::set<std::uint32_t> halts;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 0; i + kHaltWords <= r.size / 4; ++i) {
+            std::size_t k = 0;
+            while (k < kHaltWords && be32(r.bytes + (i + k) * 4) == kHalt[k]) ++k;
+            if (k == kHaltWords) halts.insert(r.address + static_cast<std::uint32_t>(i * 4));
+        }
+    }
+    unsigned found = 0;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 3; i < r.size / 4; ++i) {
+            const std::uint32_t call = be32(r.bytes + i * 4);
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
+            if (!is_bl(call) || halts.count(bl_target(at, call)) == 0) continue;
+            const bool counts_to_16 = (be32(r.bytes + (i - 3) * 4) & 0xFFE0FFFFu) == 0x28000010u;  // cmplwi rN, 16
+            const bool loops_back = (be32(r.bytes + (i - 1) * 4) & 0xFFFF8003u) == 0x41808000u;    // blt back
+            if (!counts_to_16 || !loops_back) continue;
+            out = at;
+            ++found;
+        }
+    }
+    if (found != 1) {
+        out = 0;
+        error = found == 0 ? "the game's halt after a failed check was not found"
+                           : "more than one place looks like the game's halt after a failed check";
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 bool find_os_return_to_menu(const std::vector<CodeRange>& text, const std::vector<CodeRange>& data,
                             std::uint32_t& out, std::string& error) {
     out = 0;

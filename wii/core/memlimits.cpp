@@ -64,8 +64,8 @@ void Init() {
 
 void* TryMem2Alloc(std::size_t& bytes) {
     if (g_mem1_floor == 0 || bytes == 0 || bytes > kMaxCheckedBytes) return nullptr;
-    // Keep the early update pack on malloc's free list so other heap users
-    // can reuse it even if menu art has since grown above it.
+    // On malloc's free list afterwards, so other heap users can reuse the
+    // block even if menu art has since grown above it.
     const std::size_t mem1_bytes = kMem1Ceiling > g_mem1_floor ? kMem1Ceiling - g_mem1_floor : 0;
     bytes = std::max(bytes, mem1_bytes + 32);
     // malloc/memalign return null when _sbrk_r refuses growth. Only
@@ -86,6 +86,7 @@ unsigned g_game_mem1_kib = 0, g_game_mem2_kib = 0, g_game_mem2_top_kib = 0;
 bool g_wii_mem2_top = false;
 bool g_console_type_as_wii = false;
 bool g_wii_u_card_slots = false;
+bool g_wii_u_picture = false;
 u32 g_jelly_cut_after = 0;
 #ifdef RIFTWII_TEST_LIMITS
 void* g_pieces[64];
@@ -129,6 +130,7 @@ void TestBallast() {
         else if (ReadSetting(line, "wii_mem2_top", v)) g_wii_mem2_top = v != 0;
         else if (ReadSetting(line, "console_type_as_wii", v)) g_console_type_as_wii = v != 0;
         else if (ReadSetting(line, "wii_u_card_slots", v)) g_wii_u_card_slots = v != 0;
+        else if (ReadSetting(line, "wii_u_picture", v)) g_wii_u_picture = v != 0;
         else if (ReadSetting(line, "jelly_cut_after", v)) g_jelly_cut_after = v;
     }
     std::fclose(f);
@@ -163,6 +165,7 @@ void TestGameSqueeze(u32& mem1_kib, u32& mem2_kib, u32& mem2_top_kib) {
 bool TestWiiMem2Top() { return g_wii_mem2_top; }
 bool TestConsoleTypeAsWii() { return g_console_type_as_wii; }
 bool TestWiiUCardSlots() { return g_wii_u_card_slots; }
+bool TestWiiUPicture() { return g_wii_u_picture; }
 u32 TestJellyCutAfter() { return g_jelly_cut_after; }
 
 void DetectDolphin() {

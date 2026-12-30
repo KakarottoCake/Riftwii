@@ -255,6 +255,15 @@ enum gc_trace_word {
     GC_TR_VI_TFBL, /* the top field's frame buffer register (0x1C) as written */
     GC_TR_WORDS
 };
+
+/* A fatal record in the counter's cache line uses three of the video
+ * diagnostic words. The tag distinguishes older records with VI data. */
+#define GC_COUNTER_LINE 0x800031A0u
+#define GC_COUNTER_TAG 0x47434C4Du
+#define GC_TR_COUNTER_TAG GC_TR_PROJECTION_CALLERS
+#define GC_TR_COUNTER_START (GC_TR_COUNTER_TAG + 1)
+#define GC_TR_COUNTER_GUARD (GC_TR_COUNTER_TAG + 2)
+
 typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 /* Pad records with SI diagnostics reuse ten crash-only words. A distinct
  * where value keeps older traces readable without treating crash registers
@@ -857,6 +866,7 @@ struct gc_rt_cold {
      * set can't keep the alarm going. Device 1's next unlock sets the alarm
      * again anyway. */
     uint32_t chan0_sdk_retries;
+    uint32_t counter_start[8]; /* uncached words just before entering the main program */
 };
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
  * lines each: every one starts on a line, and the struct is whole lines, so

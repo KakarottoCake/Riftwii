@@ -670,6 +670,59 @@ void test_rejection_names_what_was_missing() {
     EXPECT_TRUE(std::string(riftwii::gc_exi_function_name(GC_EXI_GET_ID)) == "EXIGetID");
 }
 
+// The Zelda Ocarina of Time / Master Quest disc's menu: a few EXI functions
+// placed, none a card is mounted with. One of those in any table, or a table
+// that resolved, is a program with a card.
+void test_program_that_cannot_mount_a_card() {
+    const auto cannot_mount = [](const riftwii::GcExiFunctions& found) {
+        return riftwii::gc_exi_cannot_mount_card(found);
+    };
+    const auto drop = [](Sdk& sdk, unsigned index) {
+        for (std::uint32_t word = 4; word < 9; ++word) sdk.text.put(sdk.expected[index] + 4 * word, kNop);
+    };
+    Text menu;
+    add_partial_decoy(menu);
+    const auto placed = riftwii::find_gc_exi_functions(menu.ranges());
+    EXPECT_TRUE(placed.partial[GC_EXI_IMM] != 0);
+    EXPECT_TRUE(cannot_mount(placed));
+    EXPECT_TRUE(cannot_mount(riftwii::find_gc_exi_functions({})));  // no table at all
+
+    Sdk complete(modern_shape());
+    EXPECT_TRUE(!cannot_mount(complete.find()));
+    // A game with one of these missed keeps its warning.
+    for (const unsigned index : {GC_EXI_DMA, GC_EXI_SELECT, GC_EXI_DESELECT, GC_EXI_UNLOCK, GC_EXI_PROBE,
+                                 GC_EXI_PROBE_EX, GC_EXI_ATTACH}) {
+        Sdk game(modern_shape());
+        drop(game, index);
+        const auto found = game.find();
+        EXPECT_EQ(found.resolving_tables, 0u);
+        EXPECT_TRUE(!cannot_mount(found));
+    }
+
+    // The known limit: without one of these three the others aren't found
+    // either, so such a game looks like the menu.
+    for (const unsigned index : {GC_EXI_IMM, GC_EXI_LOCK, GC_EXI_GET_ID}) {
+        Sdk game(modern_shape());
+        drop(game, index);
+        EXPECT_TRUE(cannot_mount(game.find()));
+    }
+
+    // The table the log names placed more functions, but none of those; the
+    // other one placed EXIGetID.
+    Sdk fewer(modern_shape());
+    for (const unsigned index : {GC_EXI_DMA, GC_EXI_SELECT, GC_EXI_DESELECT, GC_EXI_UNLOCK}) drop(fewer, index);
+    SdkShape other = modern_shape();
+    other.table = kDecoyBlocks;
+    Sdk more(other, fewer.text);
+    drop(more, GC_EXI_GET_ID);
+    const auto both = fewer.find();
+    EXPECT_EQ(both.resolving_tables, 0u);
+    EXPECT_EQ(both.partial_blocks, kDecoyBlocks);
+    for (const unsigned index : {GC_EXI_PROBE, GC_EXI_PROBE_EX, GC_EXI_ATTACH, GC_EXI_GET_ID})
+        EXPECT_EQ(both.partial[index], 0u);
+    EXPECT_TRUE(!cannot_mount(both));
+}
+
 }  // namespace
 
 int main() {
@@ -692,6 +745,7 @@ int main() {
     test_cross_layout_partial();
     test_hook_decision();
     test_rejection_names_what_was_missing();
+    test_program_that_cannot_mount_a_card();
     if (g_failures != 0) return 1;
     std::cout << "gcexi tests passed" << std::endl;
     return 0;

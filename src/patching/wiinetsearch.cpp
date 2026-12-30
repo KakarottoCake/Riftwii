@@ -258,6 +258,51 @@ std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32
     return 0;
 }
 
+// GXDrawDone tells the graphics chip to report back (register 0x45, value 2)
+// and sleeps until the report's interrupt sets a flag:
+//   again: addi r3, r13, queue
+//          bl OSSleepThread
+//          lbz rA, flag(r13)
+//          cmpwi rA, 0
+//          beq again
+// Some games have it more than once, all with the one queue.
+std::uint32_t find_draw_done_queue(const std::vector<CodeRange>& text, std::uint32_t sleep_thread,
+                                   std::uint32_t r13_base) {
+    constexpr std::size_t kCommandToSleep = 48;  // instructions; 28 to 42 in the 55 programs seen
+    if (sleep_thread == 0 || r13_base == 0) return 0;
+    std::uint32_t queue = 0;
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 4; off + 16 <= r.size; off += 4) {
+            std::uint32_t call = 0, target = 0, queue_load = 0, flag_load = 0, compare = 0, branch = 0;
+            if (!read_u32(r, off, call) || !decode_bl(call, r.address + static_cast<std::uint32_t>(off), target)) continue;
+            if (target != sleep_thread) continue;
+            if (!read_u32(r, off - 4, queue_load) || !read_u32(r, off + 4, flag_load) ||
+                !read_u32(r, off + 8, compare) || !read_u32(r, off + 12, branch)) {
+                continue;
+            }
+            if ((queue_load & 0xFFFF0000u) != 0x386D0000u) continue;                          // addi r3, r13, simm
+            if ((flag_load >> 26) != 34u || ((flag_load >> 16) & 31u) != 13u) continue;       // lbz rA, d(r13)
+            const std::uint32_t flag_register = (flag_load >> 21) & 31u;
+            const std::uint32_t either_compare = compare & ~0x04000000u;                      // cmpwi or cmplwi
+            if (either_compare != (0x28000000u | (flag_register << 16)) || branch != 0x4182FFF0u) continue;
+            bool command_high = false, command_low = false;
+            for (std::size_t back = 2; back <= kCommandToSleep && back * 4 <= off; ++back) {
+                std::uint32_t before = 0;
+                if (!read_u32(r, off - back * 4, before)) break;
+                if ((before & 0xFC1FFFFFu) == 0x3C004500u) command_high = true;               // lis rB, 0x4500
+                const std::uint32_t opcode = before >> 26;
+                if ((opcode == 14u || opcode == 24u) && (before & 0xFFFFu) == 2u) command_low = true;  // addi/ori 2
+            }
+            if (!command_high || !command_low) continue;
+            const std::int16_t offset = static_cast<std::int16_t>(queue_load & 0xFFFFu);
+            const std::uint32_t found = r13_base + static_cast<std::uint32_t>(static_cast<std::int32_t>(offset));
+            if (queue != 0 && queue != found) return 0;  // two of them: which one is not known
+            queue = found;
+        }
+    }
+    return queue;
+}
+
 bool decode_or(std::uint32_t insn, unsigned& dst, unsigned& src) {
     // or rD, rS, rS is the SDK's mr rD, rS.
     if ((insn >> 26) != 31u || ((insn >> 1) & 0x3FFu) != 444u) return false;
@@ -919,11 +964,14 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     out.small_data_base = r13;
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
     if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
-    out.rng_seed = find_lcg_rng_seed(text, all, r13);
-    if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, r13);
-    if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, r13);
-    if (!out.rng_seed) out.rng_seed = find_rand_state_seed(text, r13);
-    if (const std::uint32_t own = find_schrage_rng_seed(text, r13)) {
+    out.draw_queue_addr = find_draw_done_queue(text, sleep_thread, r13);
+    // The random numbers are only read, to compare the consoles.
+    const std::uint32_t seed_base = r13 != 0 ? r13 : find_small_data_base_anywhere(text);
+    out.rng_seed = find_lcg_rng_seed(text, all, seed_base);
+    if (!out.rng_seed) out.rng_seed = find_shift_rng_seed(text, seed_base);
+    if (!out.rng_seed) out.rng_seed = find_msl_rng_seed(text, seed_base);
+    if (!out.rng_seed) out.rng_seed = find_rand_state_seed(text, seed_base);
+    if (const std::uint32_t own = find_schrage_rng_seed(text, seed_base)) {
         out.rng_other = out.rng_seed;
         out.rng_seed = own;
     }
@@ -962,6 +1010,61 @@ std::uint32_t find_controller_start_wait(const std::vector<CodeRange>& text) {
         {0x48000001u, kCallOnly},       // bl VISetPostRetraceCallback
     };
     return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+}
+
+std::uint32_t find_draw_wait(const std::vector<CodeRange>& text, std::uint32_t os_get_tick) {
+    constexpr ShapeWord shape[] = {
+        {0x48000001u, kCallOnly},       // bl the clock
+        {0x7C7D1B78u, kExact},          // mr r29, r3
+        {0x3BC00001u, kExact},          // li r30, 1
+        {0x3FE00000u, kKeepRegisters},  // lis r31, "Hung in WaitDrawDone"
+        {0x48000050u, kExact},          // b is it drawn
+        {0x48000001u, kCallOnly},       // again: bl the clock
+        {0x7C641B78u, kExact},          // mr r4, r3
+        {0x7FA3EB78u, kExact},          // mr r3, r29
+        {0x48000001u, kCallOnly},       // bl milliseconds between the two
+        {0xC00D0000u, kKeepRegisters},  // lfs f0, the limit(r13)
+        {0xFC010040u, kExact},          // fcmpo cr0, f1, f0
+        {0x40810034u, kExact},          // ble is it drawn
+        {0x9BCD0000u, kKeepRegisters},  // stb r30, drawn(r13)
+        {0x387F0000u, kKeepRegisters},  // addi r3, r31, "Hung in WaitDrawDone"
+        {0x4CC63182u, kExact},          // crclr cr1eq
+        {0x48000001u, kCallOnly},       // bl print
+    };
+    if (os_get_tick == 0) return 0;
+    const std::uint32_t found = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    if (found == 0) return 0;
+    // Both reads go to the clock, directly or through a branch to it.
+    for (const std::uint32_t at : {found, found + kDrawWaitSecondRead}) {
+        std::uint32_t insn = 0, clock = 0;
+        if (!codescan::word_at(text, at, insn) || !decode_bl(insn, at, clock)) return 0;
+        if (clock == os_get_tick) continue;
+        if (!codescan::word_at(text, clock, insn) || (insn & 0xFC000003u) != 0x48000000u) return 0;
+        if (!decode_bl(insn | 1u, clock, clock) || clock != os_get_tick) return 0;
+    }
+    return found;
+}
+
+std::uint32_t find_hung_chip_check(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x48000001u, kCallOnly},  // bl microseconds since the frame was handed over
+        {0x3CA00006u, kExact},     // lis r5, 6
+        {0x3BA00000u, kExact},     // li r29, 0
+        {0x38C51A80u, kExact},     // addi r6, r5, 0x1A80: 400,000
+        {0x6C608000u, kExact},     // xoris r0, r3, 0x8000
+        {0x6FA58000u, kExact},     // xoris r5, r29, 0x8000
+        {0x7C662010u, kExact},     // subfc r3, r6, r4
+        {0x7CA50110u, kExact},     // subfe r5, r5, r0
+        {0x7CA00110u, kExact},     // subfe r5, r0, r0
+        {0x7CA500D1u, kExact},     // neg. r5, r5
+        {0x4082009Cu, kExact},     // bne not that late
+        {0x48000001u, kCallOnly},  // bl the frame thrown away
+        {0x48000001u, kCallOnly},  // bl GXAbortFrame
+        {0x48000001u, kCallOnly},  // bl the picture drawn
+    };
+    constexpr std::uint32_t kBranchAt = 10 * 4;
+    const std::uint32_t found = find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
+    return found != 0 ? found + kBranchAt : 0;
 }
 
 TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
@@ -1056,6 +1159,47 @@ TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     };
     std::memcpy(out.words, words, sizeof(words));
     return out;
+}
+
+std::uint32_t find_operator_new(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord shape[] = {
+        {0x9421FFD0u, kExact},          // stwu r1, -48(r1)
+        {0x7C0802A6u, kExact},          // mflr r0
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x90010034u, kExact},          // stw r0, 52(r1)
+        {0x93E1002Cu, kExact},          // stw r31, 44(r1)
+        {0x7C3F0B78u, kExact},          // mr r31, r1
+        {0x93C10028u, kExact},          // stw r30, 40(r1)
+        {0x7C7E1B78u, kExact},          // mr r30, r3: the size
+        {0x40820008u, kExact},          // bne again
+        {0x3BC00004u, kExact},          // li r30, 4
+        {0x7FC3F378u, kExact},          // again: mr r3, r30
+        {0x48000001u, kCallOnly},       // bl allocate
+        {0x2C030000u, kExact},          // cmpwi r3, 0
+        {0x40820054u, kExact},          // bne the end
+        {0x818D0000u, kKeepRegisters},  // lwz r12, the new handler(r13)
+        {0x2C0C0000u, kExact},          // cmpwi r12, 0
+        {0x41820010u, kExact},          // beq none
+        {0x7D8903A6u, kExact},          // mtctr r12
+        {0x4E800421u, kExact},          // bctrl
+        {0x4BFFFFDCu, kExact},          // b again
+        {0x3C800000u, kKeepRegisters},  // none: lis r4, std::bad_alloc
+        {0x3C600000u, kKeepRegisters},  // lis r3, its type
+        {0x38840000u, kKeepRegisters},  // addi r4, r4, std::bad_alloc
+        {0x3CA00000u, kKeepRegisters},  // lis r5, its destructor
+        {0x909F0008u, kExact},          // stw r4, 8(r31)
+        {0x38630000u, kKeepRegisters},  // addi r3, r3, its type
+        {0x389F0008u, kExact},          // addi r4, r31, 8
+        {0x38A50000u, kKeepRegisters},  // addi r5, r5, its destructor
+        {0x48000001u, kCallOnly},       // bl throw, which never comes back
+        {0x4BFFFFB4u, kExact},          // b again
+        {0x48000010u, kExact},          // b the end
+        {0x387F0010u, kExact},          // an exception not allowed here: addi r3, r31, 16
+        {0x48000001u, kCallOnly},       // bl end the program
+        {0x48000000u, kExact},          // b here
+        {0x7FEAFB78u, kExact},          // the end: mr r10, r31
+    };
+    return find_one_shape(text, shape, sizeof(shape) / sizeof(shape[0]));
 }
 
 std::uint32_t find_read_status(const std::vector<CodeRange>& text) {

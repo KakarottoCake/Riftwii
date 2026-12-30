@@ -37,14 +37,35 @@ extern "C" {
 #define RTFAULT_PROGRAM 6u
 #define RTFAULT_FLOATING_POINT 7u
 #define RTFAULT_DECREMENTER 8u
+/* Not the SDK's: the game stood still in RiftPlay (fault_on_clock). The
+ * registers are the game thread's, as it was put to sleep or interrupted. */
+#define RTFAULT_FREEZE 0x100u
+/* Where a freeze's own words are in `reserved`: RiftPlay's state from
+ * rt_wnet_state.gate_started on, the graphics chip's status, and the game
+ * thread's state and attributes, suspend count, queue and mutex it waits on. */
+#define RTFAULT_FREEZE_WATCH 0u
+#define RTFAULT_FREEZE_WATCH_WORDS 35u
+#define RTFAULT_FREEZE_CHIP 35u
+#define RTFAULT_FREEZE_THREAD 36u
+#define RTFAULT_FREEZE_THREAD_WORDS 4u
+
+/* Only freezes use the last ten stack slots for floating-point state.
+ * Older records have no marker. The four doubles start 8-byte aligned. */
+#define RTFAULT_FP_MARK 14u
+#define RTFAULT_FP_MAGIC 0x46505230u /* FPR0, low bit set for live or SDK-saved values */
+#define RTFAULT_FP_VALID 1u
+#define RTFAULT_FP_VALUES 15u
+#define RTFAULT_FP_OWNER 23u
 
 /* OSContext word offsets. */
 #define RTFAULT_CTX_CR 0x20u
 #define RTFAULT_CTX_LR 0x21u
 #define RTFAULT_CTX_CTR 0x22u
 #define RTFAULT_CTX_XER 0x23u
+#define RTFAULT_CTX_FPR 0x24u
 #define RTFAULT_CTX_SRR0 0x66u
 #define RTFAULT_CTX_SRR1 0x67u
+#define RTFAULT_CTX_MODE_STATE 0x68u /* low half is OSContext.state */
 
 /* SRR1's floating-point enabled exception bit (a program exception the
  * game's own FP handler may take). */

@@ -115,6 +115,7 @@ headers, generated data and assets with the code that uses them.
 | `.gitignore` | Files kept out of Git, including build output and local test data |
 | `.coderabbit.yaml` | Automated review settings |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | The build/test jobs and release packaging |
+| `.github/workflows/triage.yml` | Labels new issues and pull requests, and asks for a missing problem report (`tools/issue_triage.py`) |
 | `themes/` | Built-in themes and their artwork, `README.txt`, and the theme kit: `kit/MyTheme/` (starter theme), `kit/templates/` (editable pictures), `kit/sounds/` (sound names), `kit/guide/` (instructions) |
 
 ## `wii/`: the Wii app
@@ -189,8 +190,8 @@ The build compiles every folder into one, so no two files share a name.
 | `screenshot.cpp` | Menu screenshots and importing the games' ones |
 | `covers.cpp` | Cover art: download, cache, textures |
 | `madecover.cpp` | Made-up covers for games without one: the blank cover with the name printed on it |
-| `homescan.cpp` | Home's look for games on a thread of its own: the SD card's games first, then the USB drive's. A start's first look also removes the copies an SD card channel game left on the Wii |
-| `homeremember.cpp` | The games of the last look, read from and written to `sd:/riftwii/homelist.txt`: Home shows them at once at the next start, while the drives are read again |
+| `homescan.cpp` | Home's look for games on a thread of its own: the SD card's games first, then the USB drive's. Once Home has its whole library, the look only checks it: files that did not change stay closed, and it stops when something is opened and goes on later. A start's first look also removes the copies an SD card channel game left on the Wii |
+| `homeremember.cpp` | The library of the last look, read from and written to `sd:/riftwii/homelist.txt`: Home shows it at once at the next start, while the drives are checked behind it |
 | `artfolder.cpp` | "Is this picture stored?" for every game Home lists: each pictures folder listed once (an `ArtFolderLook`) instead of walked once per question |
 | `guiscript.cpp` | Scripted menu input for tests (`sd:/riftwii/guiscript.txt`) |
 | `drawtrace.cpp` | Where the GUI thread is drawing, for a freeze on a console: the GUI watch and the GX trace (`debug_gx`) |
@@ -244,7 +245,7 @@ The build compiles every folder into one, so no two files share a name.
 | `hidsession.cpp` | Owning the adapter's USB HID handle, closing or forgetting it across IOS reloads |
 | `shothook.cpp` | Installing the screenshot blob |
 | `hookmemory.hpp` | Hook alignment, instruction writes, cache flushes, branches and raw patch offsets |
-| `faulthook.cpp` | Installing the crash blob (and its retail BCA answer) |
+| `faulthook.cpp` | Installing the crash blob (and its retail BCA answer, and the watch for a freeze in RiftPlay) |
 | `wpadhook.cpp` | Installing the Wii Remote log blob |
 | `vsdhook.cpp` | Finding `sd.raw` for a launch and installing the virtual SD card blob |
 | `vsdimage.cpp` | `sd.raw` as the menu's read-only `vsd:` drive |
@@ -456,9 +457,9 @@ reader helpers stay beside their source.
 | `playhistory` | `history.txt` |
 | `profiles` | `profiles.txt`: a game's extra Home tiles with their own mods; their names, keys and limits |
 | `namekeys` | The Shift of the keyboard a tile's name is typed on: what each key types with Shift off, on by itself (capitals) or pressed (capitals and symbols), and how Shift follows the name |
-| `homeorder` | `order.txt`: Home's own order (Settings > Home order: Your order) |
+| `homeorder` | `order.txt` and `homebrew-order.txt`: Home's own order and the Homebrew view's (Settings > Home order: Your order) |
 | `miidb` | The Wii's Mii database (`RFL_DB.dat`): its check, its Miis by name and ID, one Mii copied in or taken out (Manage emulated NAND > Miis) |
-| `homelist` | `homelist.txt`: the games Home found the last time it read the drives, shown at the next start until each drive is read again |
+| `homelist` | `homelist.txt`: the games, channels, WADs and emulator games Home found the last time it read the drives, which the next start shows at once |
 | `imagecache` | `imagecache.txt`: what the scan read from game images whose name has no ID and from GameCube images, by path, size and time, so the next start lists them without opening them |
 | `vsdbuildcache` | `vsdbuilds.txt`: the code builds found inside each virtual SD card on the SD card, by the image's files' size and time, so the next start lists them without mounting the image |
 | `foldernames` | A folder's file names kept as hashes, to answer "is this file there?" for many files from one listing |
@@ -525,7 +526,7 @@ shared C parts (`runtime/*.c`) are also built into the host tests.
 | `pad/`, `rtgcad.c`, `rtleave.c`, `rthome.c` | The GameCube adapter blob and its WUP-028 driver (also used by the menu); with the way back, its hooks on the SDK's IPC submit routine and OSSleepThread, and `rtleave.c`'s decisions (host-tested in `tests/padleave_tests.cpp`); with the HOME Menu, its hooks on the KPAD read, WPADProbe and HBMCalc, and `rthome.c`'s decisions (`tests/padhome_tests.cpp`) |
 | `rtrestart.c` | The Reset's request as the pad blob writes it (one sector of the card, a CMD25 or d2x's write), host-tested in `tests/rtrestart_tests.cpp` |
 | `shot/`, `rtshot.c` | The in-game screenshot blob |
-| `fault/`, `rtfault.c` | The crash blob: the crash record to the NAND; also answers the BCA read |
+| `fault/`, `rtfault.c` | The crash blob: the crash record to the NAND; also answers the BCA read, and in RiftPlay can record a game that stands still |
 | `wlog/`, `rtwlog.h` | The Wii Remote log blob: the game's Bluetooth and Wii Remote debug prints and a trace of its Bluetooth traffic, saved to the NAND at HOME > Wii Menu; it runs the Pro Controller translator |
 | `rtpro.c` | The Wii U Pro Controller translator: the Pro presented to the game as a Wii Remote with a Classic Controller (host-tested in `tests/pro_tests.cpp`) |
 | `vsd/`, `rtvsd.c`, `rtvsdra.c` | The virtual SD card blob, the card it answers as and its read-ahead buffer (host-tested in `tests/vsdra_tests.cpp` and `tests/vsdblob_tests.cpp`) |
@@ -576,7 +577,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `issue_triage_tests.py` checks how new issues and pull requests are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
@@ -608,12 +609,14 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `app_list.py`, `app_list_check.cpp` | The app store's list: pins each app's release, checks its download and writes apps.json; reads it back as the Wii does |
 | `mod_list.py` | The Riivolution mods list: finds GameBanana mods that really are Riivolution packs and writes mods.json and their icons (docs/MODS.md) |
 | `rvz/make_test_disc.py` | The RVZ test fixtures |
-| `dolphin/` | Dolphin test harness: `run.sh`, the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
+| `dolphin/` | Dolphin test harness: `run.sh`, `waitfor.py` (waits for a log line, the memory bridge or the end of a run), the USB Gecko log reader, a RiiFS test server, movie and screenshot helpers (see `docs/HARNESS.md`) |
 | `attribution_audit.py`, `ci_rules.py` | Code-attribution comparison and the project rules checked by CI |
+| `ci_jobs.py` | Which of CI's slow jobs a pull request needs, from the files it changes |
+| `issue_triage.py` | The rules that label a new issue or pull request, and the comment that asks for a problem report (`docs/DEVELOPING.md`, Issue triage) |
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |
-| `make_bookshelf_theme.py`, `make_indigo_theme.py` | Generating the built-in themes' artwork |
+| `make_bookshelf_theme.py`, `make_indigo_theme.py`, `make_riftwii_theme.py` | Generating the built-in themes' artwork |
 | `make_dashboard_theme.py`, `make_wave_theme.py`, `make_plaza_theme.py`, `themepaint.py` | Generating the Dashboard, Wave and Plaza community themes (RiftWii/themes) from arithmetic alone: pictures, looping backdrops, sounds and music; `themepaint.py` holds Wave's and Plaza's shared painting and sound helpers |
 | `shrink_theme_pictures.py` | Makes a theme's PNGs smaller with no visible change (6-bit colour; backdrop frames as the menu's RGB565) |
 | `make_case_colours.py`, `make_offline_games.py` | GameTDB-derived case-color and offline-game tables |

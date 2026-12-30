@@ -652,6 +652,11 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
     for (i = 0; i < 5; ++i) w[GC_TR_CRASH_R1 + i] = cold->crash_gpr[i];
     for (i = 0; i < 4; ++i) w[GC_TR_CRASH_CHAIN + i] = cold->crash_chain[i];
     w[GC_TR_CRASH_WORD] = cold->crash_word;
+    if (where == GC_TRACE_FATAL && ctx->beat_pc - GC_COUNTER_LINE < 32u) {
+        w[GC_TR_COUNTER_TAG] = GC_COUNTER_TAG;
+        w[GC_TR_COUNTER_START] = cold->counter_start[(ctx->beat_pc - GC_COUNTER_LINE) / 4u];
+        w[GC_TR_COUNTER_GUARD] = ctx->guard_addr;
+    }
 #if GC_NETPLAY
     if (where == GC_TRACE_BEAT && gc_play(ctx) && gc_play(ctx)->mismatch) {
         w[GC_TR_CRASH_WORD] = gc_play(ctx)->mismatch;
@@ -2843,7 +2848,6 @@ static void gc_netplay_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, 
 /* One waiting datagram, handed to the console it came from. */
 static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
     struct gc_netplay* play = gc_play(ctx);
-    uint32_t port;
     int32_t result;
     if (!bba_net_idle(ctx, net)) return;  /* a timed-out send still owns the request */
     result = bba_receive(ctx, net);
@@ -2856,19 +2860,13 @@ static void gc_netplay_receive(struct gc_rt_context* ctx, struct gc_bbanet_state
         return;
     }
     net->rx_dgrams++;
-    port = net->rx_from[0] & 65535u;
-    if ((uint32_t)result > GC_NET_BYTES + NET_GAME_OVERHEAD) {
-        ++net->rx_refused;
-        return;
-    }
-    for (unsigned index = 0; index < play->links; ++index) {
-        const struct gc_net_link* peer = &play->peers[index];
-        if (net->rx_from[1] != peer->ip || (port && port != peer->port)) continue;
-        uint32_t plain = net_game_open(&play->peers[index].protection, net->rx_buf, (uint32_t)result, GC_NET_MAGIC);
-        if (!plain) continue;
-        if (!gc_net_receive_from(play, index, net->rx_buf, plain)) break;
-        ++net->rx_frames;
-        return;
+    if ((uint32_t)result <= GC_NET_BYTES + NET_GAME_OVERHEAD) {
+        uint32_t size = (uint32_t)result;
+        const unsigned link = gc_net_open(play, net->rx_from[1], net->rx_from[0] & 65535u, net->rx_buf, &size);
+        if (link < play->links && gc_net_receive_from(play, link, net->rx_buf, size)) {
+            ++net->rx_frames;
+            return;
+        }
     }
     ++net->rx_refused;
 }

@@ -33,7 +33,7 @@ GameCube games currently keep their own Bluetooth connection order.
 - [ ] A **computer** to copy files to the SD card.
 - [ ] Your **games**: the disc, or game files (`.wbfs`, `.iso` or `.rvz`).
 - [ ] **Only if you play Wii games from files** (or any game from a USB
-  drive): the **d2x cIOS** v11 (beta3 is best) in slot 249, 250 or 251.
+  drive): the **d2x cIOS** v11 beta3 in slots 248, 249, 250 and 251.
   Follow [wii.hacks.guide/cios](https://wii.hacks.guide/cios) to install
   it. Discs, and GameCube games on the SD card, don't need it.
 
@@ -219,9 +219,13 @@ The rest of this guide explains everything in more detail.
   - `.wbfs` images (split `.wbf1`, `.wbf2`, ... too) or `.iso` images on
     the SD card or a USB drive. Wii images need a **d2x cIOS, v11 or
     newer** ([wii.hacks.guide/cios](https://wii.hacks.guide/cios)),
-    normally installed in slot 249, 250 or 251. Version v11 beta3 or
-    newer is recommended; earlier v11 betas get a reminder to update.
-    Older d2x versions and other cIOS types are refused. A USB drive may be FAT32 or NTFS, or a drive
+    installed in slots 248, 249, 250 and 251 as that guide does. Put
+    v11 beta3 (or newer) in all four. Different games use different
+    slots, so before a game from the SD card or a USB drive RiftWii
+    reminds you once a session when none of the four has it ("Your cIOS
+    is out of date") or only some do ("Your cIOS installation is
+    incomplete"). The game still starts. A game never starts on a slot
+    with a d2x older than v11 or another kind of cIOS. A USB drive may be FAT32 or NTFS, or a drive
     formatted as WBFS by a WBFS manager or USB loader (its games are
     listed straight from the drive). The SD card and the USB drive both
     need 512-byte sectors. A Wii U's own storage drive (formatted by the
@@ -349,9 +353,14 @@ To put games in your own order in a tile view, hold **B** (**L** on a
 GameCube controller) and press **A** on a game. With the pointer, drag it
 and release A to put it down; hold it at a side to turn the page. Without
 the pointer, move it with the D-pad, press A to put it down, or B to cancel.
-**Settings > Home > Home order > Your order** keeps that order. Moving
-games is unavailable on the shelf, carousel and 3D ring, in searches,
-Recently played or Homebrew.
+**Settings > Home > Home order > Your order** keeps that order. Homebrew
+apps move the same way. They keep an order of their own, so moving one
+doesn't move apps in Favorites. Moving a tile while Home is in another
+order switches it to Your order. A game's move starts from the order you
+see. An app's move brings back the order you gave your games and
+Favorites before. Moving is unavailable on the shelf,
+carousel and 3D ring, in searches and in Recently played, and the Disc
+Channel stays first. Pressing B and A there shows a note that says why.
 
 With Screen Burn-In Reduction on in the Wii's own settings, the menu dims
 after five minutes without input, as the Wii Menu does. Any button, or
@@ -573,7 +582,10 @@ USB drive: choose another Saves option on its page.
   first visit downloads the latest cheats from the GeckoCodes archive
   (**Download** gets them again later; cheats you added yourself and
   values you filled in stay). Tick the ones you want; **Use cheats**
-  turns them all on or off. The list is a plain text file,
+  turns them all on or off. To find one in a long list, press the
+  magnifier at the top (or 1, Classic Controller Y, GameCube Y, GamePad
+  X) and type words of its name: only the matching cheats show, and Back
+  brings the whole list back. The list is a plain text file,
   `sd:/riftwii/cheats/<ID>.txt`, in the format other loaders use, so you
   can add your own on a computer. Codes with values to fill in (`XXXX`)
   show **Set values**: A asks for each value on a keypad (0-9, A-F; +
@@ -642,8 +654,15 @@ USB drive: choose another Saves option on its page.
   the game is told the video hardware matches its region.
 - **Aspect ratio** makes the game use *4:3* or widescreen *16:9*
   whatever the Wii's TV setting says (*Game's own* leaves it; *Default*
-  follows Settings > Picture > Aspect ratio). Not every game reads the setting in a
-  way that can be changed.
+  follows Settings > Picture > Aspect ratio, but is *4:3* for a Virtual Console game on
+  a Wii U, whose picture is always a 4:3 one). Not every game reads the setting in a
+  way that can be changed. On a Wii U, *4:3* also shows the picture with bars at the
+  sides instead of stretched across a 16:9 TV, and *16:9* fills the screen, for WiiWare
+  and Virtual Console games too. A WiiWare game started from
+  the Real NAND keeps the Wii U's own shape. RiftWii puts the Wii U's picture back to the
+  Wii Menu's own setting (Wii Settings > Screen) when it starts again. If a game looks squashed
+  in *4:3*, it can't be told to draw for it: leave it on *Game's own*. On a Wii, the TV
+  decides whether a picture is stretched.
 - **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.
 - **Crash logs**: *On* (the default) saves a record when the game crashes,
   for a problem report. Turn it *Off* if the game's own crash screen stops
@@ -812,7 +831,8 @@ changes at once.
 - **Widescreen menu**: on a 16:9 TV the menu is drawn narrower, so covers
   and pictures keep their shape instead of looking stretched. It starts
   at *Automatic*, which follows the Wii's own TV setting (Wii Settings >
-  Screen > Widescreen); *4:3* and *16:9* choose one for good.
+  Screen > Widescreen); *4:3* and *16:9* choose one for good. On a Wii U *4:3* also
+  shows the menu with bars at the sides, not stretched.
 - **Screen size**: 100% down to 80%. If your TV cuts off the edges of the
   menu (overscan, common with HDMI adapters), lower it until the whole menu
   shows. Setting the TV's picture size to "Just scan", "Direct" or "Fit"
@@ -823,7 +843,8 @@ changes at once.
   Leaving Settings, RiftWii offers to restart its menu to show it (once,
   for the theme and the font together). The choice is
   saved as `theme = <folder>` in `sd:/riftwii/settings.txt`
-  (`theme = default` for the default). The zip comes with three:
+  (`theme = default` for the default). The zip comes with four:
+  *RiftWii* (the website's look: blue and violet clouds on a starry sky),
   *Midnight* (dark), *Bookshelf* (a light wooden bookcase: your covers
   stand on its shelves, with paper panels) and *Indigo* (indigo and violet
   glass on a fine dark grid, gold for what is lit). More in
@@ -976,18 +997,23 @@ changes at once.
   sooner too. Nothing on a USB drive is used (games, packs or music) until
   it is set back to *Look for them*.
 - **Look for games at start** (Settings > Drives > Look for games at start,
-  on at first): *Off* skips the search for games each time RiftWii starts.
-  Home shows the games it found last time, and the USB drive isn't used
+  on at first): RiftWii remembers everything it found on your drives. The
+  next time it starts, Home shows it all at once and you can open any game
+  right away. Behind that, it checks the drives for games you added or
+  deleted, opening only the files that changed. The check stops when you
+  open something and goes on when you are back on Home. *Off* skips the
+  check. Home shows what it found last time, and the USB drive isn't used
   until you open a game. That game then opens once the drive is ready, which
   can take a few seconds the first time. USB controllers answer sooner too,
   as they no longer wait for the drives to be read.
   - After you add, move or delete games on a computer, use **Look for games
     again**. A game that has gone from the drive says so when you open it.
-  - Mod packs and channels on the SD card are still read at every start.
-  - RiftWii still opens the USB drive at the start if the drive has WADs or
-    emulator games on it, or the menu's music.
-  - RiftWii still looks once when it has no list yet, or when the USB drive
-    couldn't be read last time.
+  - Mod packs on the SD card are still read at every start.
+  - RiftWii still opens the USB drive at the start if the menu's music is
+    on it.
+  - RiftWii still looks once when it has no list yet (also the first time
+    after an update from an older version), or when the USB drive couldn't
+    be read last time.
 - **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).
@@ -1079,6 +1105,11 @@ in the Channels view. Those USB Loader GX keeps in an emulated NAND on
 the SD card (its channel folder, `sd:/nands/01` unless you changed it)
 are there too, badged **SD**. **Settings > Home > Games from > Wii channels**
 shows only these.
+
+A channel you delete on the Wii Menu leaves Home too, once RiftWii has
+looked for games, unless the SD card or USB drive has a copy of it. With
+**Look for games at start** off, it goes when you open it or use **Look
+for games again**.
 
 Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
 Home. For a channel GameTDB's title list does not name, RiftWii reads its
@@ -1190,7 +1221,9 @@ the game's 3D world wider for a widescreen TV; its menus and text stay
 4:3 and are stretched. Pick it only with the TV set to fill a 16:9
 screen: a TV set to 4:3, zoom or pillarbox shows the picture squashed.
 *Default* keeps the game's own picture unless **Settings > Picture > Aspect ratio**
-is *16:9*. Super Mario Sunshine and its mods don't offer it yet. GameCube games also follow
+is *16:9*. Super Mario Sunshine and its mods don't offer it yet. On a Wii U, *Default*
+shows the game in 4:3 with bars at the sides, and *Game's own* stretches it across a 16:9 TV (with
+the Wii side set to widescreen): pick that when you turn on a widescreen mode in the game's own options. GameCube games also follow
 the Wii's own **Screen Position** (Wii Settings > Screen), as Wii games
 do, when RiftWii finds where the game reads its position (the log says
 so); otherwise the game keeps its own.
@@ -2371,10 +2404,10 @@ choice in Settings; a version that had it set to either still updates to
 the newest release.
 
 An update from inside RiftWii also brings the themes that come with it
-(Bookshelf, Indigo, Midnight) and the channel installer
+(RiftWii, Bookshelf, Indigo, Midnight) and the channel installer
 (`apps/riftwii_channel`) up to date, the first time the new version starts
 online. Themes you made or downloaded and your `music.ogg` are left alone;
-changes you made to Bookshelf, Indigo or Midnight themselves are replaced,
+changes you made to RiftWii, Bookshelf, Indigo or Midnight themselves are replaced,
 so copy such a theme to a folder of its own name first.
 
 When the update is in place, **Restart** starts the new RiftWii at once
@@ -2396,7 +2429,6 @@ them (a note before the launch, or "Experimental" in the Settings note):
   2610-670, and with GameCube RVZ games. Wii RVZ games with the adapter
   still need testing from both SD and USB; use **On** to try a USB RVZ
   where **Automatic** keeps the adapter off.
-- **RVZ games**: if one does not start or play, use a WBFS or ISO copy.
 - **Packs on the USB drive** (`usb:/riivolution`): if the game does not
   start, copy the pack to the SD card.
 
