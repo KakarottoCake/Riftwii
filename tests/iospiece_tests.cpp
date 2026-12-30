@@ -1317,13 +1317,15 @@ void test_piece_image() {
     EXPECT_EQ(problem(wbfs(game), "RMCP01.WBFS"), std::string());
     EXPECT_EQ(problem(rvz(game), "a.rvz"), std::string());
     for (const std::string& why : {problem(other, "a.iso"), problem(wbfs(other), "a.wbfs"), problem(rvz(other), "a.rvz")})
-        EXPECT_TRUE(why.find("holds another game now, SMNP01") != std::string::npos);
+        EXPECT_TRUE(why.find("holds another game now, SMNP01") != std::string::npos && why.find("header") == std::string::npos);
     // One of another kind, cut short, or no disc at all.
     Bytes no_disc = wbfs(game), damaged = rvz(game), gamecube = disc("RMCP01", 0);
     no_disc[12] = 0;
     damaged[0x60] ^= 1;
     put_be32(&gamecube[0x1C], kGameCubeMagic);
-    EXPECT_FALSE(problem(gamecube, "a.iso").empty());
+    for (const std::string& why : {problem(gamecube, "a.iso"), problem(wbfs(gamecube), "a.wbfs"), problem(rvz(gamecube), "a.rvz"),
+                                   problem(disc("SMNP01", 0), "a.iso")})
+        EXPECT_TRUE(why.find("it has no Wii disc's header") != std::string::npos && why.find("another game") == std::string::npos);
     EXPECT_FALSE(problem(no_disc, "a.wbfs").empty());
     EXPECT_FALSE(problem(damaged, "a.rvz").empty());
     EXPECT_FALSE(problem(game, "a.wbfs").empty());

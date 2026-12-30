@@ -796,8 +796,12 @@ std::string piece_image_problem(const ByteSource& image, const std::string& name
         }
     }
     good = good && parse_disc_header(header, need, disc, why);
+    if (good && !disc.wii_magic) {
+        good = false;
+        why = "it has no Wii disc's header";
+    }
     if (!good) return "the game's file " + name + " can't be used: " + why;
-    if (disc.game_id == game && disc.wii_magic) return std::string();
+    if (disc.game_id == game) return std::string();
     return "the file " + name + " holds another game now, " + disc.game_id;
 }
 
