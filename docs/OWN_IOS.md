@@ -505,23 +505,25 @@ an IOS58 v6176. Before the copy took any signature, IOS refused the partition wi
 result -2011. With it, the partition opened with ES result 0, the drive got no command,
 no read had failed by then, and the game ran.
 
+On one real Wii, the same day, all from the SD card with the drive empty:
+
+- **`readtest` with Mario Kart Wii**, a WBFS split into two files: the same data through
+  the piece and through d2x on IOS249. In order it was about 4.4 MB/s through the piece and
+  3.9 MB/s through d2x, from all over the game 2.3 and 2.0 MB/s.
+- **Mario Kart Wii**, alone and with the strap screen pack: a race each time. HOME and Wii
+  Menu led back to RiftWii.
+- **New Super Mario Bros. Wii**, the RVZ with the blank signature: a level was played.
+
 ## What was not tested yet
 
-- **An image without a right signature on a real Wii or a Wii U.** It ran in Dolphin only.
 
-- **The shared card, a pack beside a game and an RVZ on a real Wii.** They ran in Dolphin
-  only, once each.
+- **Bigger packs on a real Wii.** The one that ran there swaps one file.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
 - **The game's own Reset** with a pack or an RVZ (see "How the card is shared").
-- **The piece in C, and its detours, on a real Wii.** The runs there were of the
-  first piece, written by hand as ARM words.
-- **The piece's card reads on a real Wii.** They ran in Dolphin only.
-- **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
-  screen.
-- **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
-- **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.
+- **A fourth game.** Super Mario Galaxy, Mario Kart Wii and New Super Mario Bros. Wii are
+  the only three that ran.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but
