@@ -1559,6 +1559,9 @@ void test_write_list() {
     // As many as there is room for beside the disc's list, and one more.
     std::vector<Fragment> many;
     const u32 room = (IOSRT_DISC_PIECES - 7) * 3 / 2;
+    EXPECT_EQ(ios_write_places(7), room);
+    EXPECT_TRUE(ios_write_places(0) == IOSRT_DISC_PIECES * 3 / 2 && ios_write_places(IOSRT_DISC_PIECES - 1) == 1 &&
+                ios_write_places(IOSRT_DISC_PIECES) == 0 && ios_write_places(0xFFFFFFFF) == 0);
     for (u32 i = 0; i < room; ++i) many.push_back({200000 + i * 2, 1});
     WritableGame p;
     p.fill(1);

@@ -7,6 +7,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/video.h>
 #include <tuxedo/ppc/exception.h>
+#include <unistd.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include "plugins.hpp"
 #include "restart.hpp"
 #include "skin.hpp"
+#include "tvshape.hpp"
 #include "video.h"
 
 namespace riftwii::wii {
@@ -178,6 +180,9 @@ void ShowOnScreen() {
     }
     PrintIndented("RiftWii stopped because of a bug. This report helps fix it:\n\n");
     PrintIndented(g_report);
+#ifdef RIFTWII_TEST_BUILD
+    if (sd_held_by_ios_piece()) return;  // no picture to the card, nor a wait for libfat's lock
+#endif
     if (g_phase == CrashPhase::Menu) GuiScriptCrashShot(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
 }
 
@@ -196,7 +201,8 @@ constexpr unsigned kSaveWaitMs = 3000;
 
 void* SaveReport(void*) {
 #ifdef RIFTWII_TEST_BUILD
-    // The card is with RiftWii's piece in IOS: nothing of a crashed RiftWii may write there.
+    // The card is with RiftWii's piece in IOS: no log line and no crash.txt (CrashContinue
+    // has the piece's writes stopped too).
     if (sd_held_by_ios_piece()) {
         g_save_done = true;
         return nullptr;
@@ -219,6 +225,11 @@ void* SaveReport(void*) {
 }
 
 [[noreturn]] void CrashContinue() {
+#ifdef RIFTWII_TEST_BUILD
+    // First of all: other threads run on while this screen waits, and may have the card
+    // mounted for writes through RiftWii's piece in IOS. They fail from here on.
+    stop_ios_piece_writes();
+#endif
     LogEchoToScreen(false);
     BuildReport();
     ShowOnScreen();
@@ -283,6 +294,14 @@ void* SaveReport(void*) {
     // neither way out returns to it.
     RunLaunchUndo();
     if (!loop && choice == ExitChoice::Restart) WarmRestart(RestartKind::Crashed, summary, false);
+#ifdef RIFTWII_TEST_BUILD
+    // Not std::exit: it writes out and closes every open file, and would wait for good for
+    // libfat's lock if the crash was in the middle of a write.
+    if (sd_held_by_ios_piece()) {
+        TvShapeRestoreForCrash();
+        _exit(0);
+    }
+#endif
     std::exit(0);
 }
 

@@ -76,6 +76,10 @@ bool sd_held_by_ios_piece();
 // With `writes`, writes go to the piece too: only for the write test
 // (wii/launch/piecewrite.cpp), after the piece was told where they may go.
 void share_sd_with_ios_piece(bool shared, bool writes = false);
+// RiftWii crashed: no write goes to the piece from here on, whoever asks and whatever
+// `writes` says later; the interface libfat has fails them. One already past the check
+// still ends. Takes no lock and waits for nothing.
+void stop_ios_piece_writes();
 bool sd_shared_by_ios_piece();
 #endif
 

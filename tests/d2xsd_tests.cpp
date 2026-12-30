@@ -293,6 +293,29 @@ void test_piece_writes_only_when_asked() {
     hold_sd_for_ios_piece(false);
 }
 
+// After a crash the interface libfat already has fails them too. Nothing turns that back,
+// so this is the last test.
+void test_a_crash_ends_the_piece_writes() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) static u8 sector[512];
+    hold_sd_for_ios_piece(true);
+    share_sd_with_ios_piece(true, true);
+    use_d2x_sd(true);
+    const DISC_INTERFACE* const mounted = sd_interface();
+    CHECK(mounted->startup() && mounted->writeSectors(5, 1, sector) && ios.writes == 1);
+    stop_ios_piece_writes();
+    CHECK(!mounted->writeSectors(5, 1, sector) && !d2x_sd_write(5, 1, sector));
+    CHECK(mounted->readSectors(5, 1, sector));
+    share_sd_with_ios_piece(true, true);  // another thread goes on with the write test
+    CHECK(!d2x_sd_write(5, 1, sector) && (sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0);
+    CHECK(ios.writes == 1);
+    d2x_sd_forget();
+    hold_sd_for_ios_piece(false);
+    std::string error;
+    CHECK(d2x_sd_open(error) && d2x_sd_write(5, 1, sector));  // d2x's own device is another matter
+}
+
 void test_wait_for_the_device_after_reload() {
     start_over();
     riftwii::wii::use_d2x_sd(true);
@@ -510,6 +533,7 @@ int main() {
     test_wait_starts_no_try_after_the_limit();
     test_wait_starts_no_try_after_a_slow_lock();
     test_wait_does_not_retry_other_failures();
+    test_a_crash_ends_the_piece_writes();
     if (failures == 0) std::cout << "d2x SD handle is opened and started again after every IOS reload\n";
     return failures == 0 ? 0 : 1;
 }

@@ -139,8 +139,9 @@ game before, between and after the writes. It ends without starting the game. Th
 counts are read once more after libfat has let go of the card, as it writes what it kept
 back only then, and also when a step before failed. If a write failed, or the counts can't
 be had, the command fails and says that the card may be damaged and must be checked on a
-computer. If RiftWii itself crashes while the piece has the card, it writes no
-`crash.txt`, says that nothing was saved, and gives the report to the debug port.
+computer. If RiftWii itself crashes while the piece has the card, no write goes to the
+piece from then on, from any thread. RiftWii writes no `crash.txt`, says that nothing was
+saved, gives the report to the debug port, and leaves without closing its open files.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.

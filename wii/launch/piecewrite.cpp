@@ -168,12 +168,14 @@ bool AllRefused(Room& room, u64 start, u64 blocks, u64 head, const std::vector<F
             !refused("the end of the disc", u64(last.sector) + last.count - 1, 1))
             return false;
     }
-    // A WBFS file's header and table, its blocks without data, most of an RVZ.
+    // A WBFS file's header and table, its blocks without data, all of an RVZ.
     std::vector<Fragment> unused = outside_of_disc(files, map);
     constexpr std::size_t kMost = 8;
     if (unused.size() > kMost) unused.erase(unused.begin() + kMost / 2, unused.end() - kMost / 2);
+    const char* const part = map.entries.empty() ? "a part of the game's files"
+                                                 : "a part of the game's files that the disc has nothing of";
     for (const Fragment& place : unused) {
-        if (!refused("a part of the game's files that the disc has nothing of", place.sector, 1) ||
+        if (!refused(part, place.sector, 1) ||
             !refused("the end of that part", place.sector + place.sector_count - 1, 1))
             return false;
     }

@@ -858,9 +858,16 @@ bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std
     const s32 answer = AskAlone(IOSRT_WRITES_ALLOW, &room, static_cast<u32>(list.size()), known);
     if (known && answer == 0) return MountSharedCard(error, true);
     error = "RiftWii's piece did not allow writes (" + std::to_string(answer) + ")";
-    if (known && answer == IOSRT_BAD_REQUEST)
-        error += ": most likely the list of the game's files is too long, as it only gets the room that the disc's own "
-                 "list left; copy the game to the card again, so that it is in fewer pieces";
+    iosrt_state state;
+    std::string ignored;
+    if (known && answer == IOSRT_BAD_REQUEST && ReadPieceState(false, state, ignored) && state.disc.set) {
+        const std::size_t places = (list.size() - sizeof(iosrt_writes)) / sizeof(iosrt_card_range);
+        const std::uint32_t most = ios_write_places(state.disc.pieces);
+        if (places > most)
+            error += ": the game's files are in " + std::to_string(places) + " places on the card and only " +
+                     std::to_string(most) + " fit beside the disc's list; copy the game to the card again, so that " +
+                     "it is in fewer pieces";
+    }
     return false;
 }
 

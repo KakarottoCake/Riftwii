@@ -497,9 +497,14 @@ void put_in_order(std::vector<Fragment>& places) {
 
 }  // namespace
 
+std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
+    if (disc_pieces >= IOSRT_DISC_PIECES) return 0;
+    return static_cast<std::uint32_t>((IOSRT_DISC_PIECES - disc_pieces) * sizeof(iosrt_disc_piece) /
+                                      sizeof(iosrt_card_range));
+}
+
 std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment> keep_out,
                                          std::string& error) {
-    constexpr std::size_t kMost = std::size_t{IOSRT_DISC_PIECES} * sizeof(iosrt_disc_piece) / sizeof(iosrt_card_range);
     for (const Fragment& place : keep_out) {
         if (place.sector >= 0x100000000ull || place.sector_count > 0x100000000ull - place.sector) {
             error = "one of the game's files is where no card has a sector";
@@ -511,7 +516,7 @@ std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t coun
         error = "there is nothing on the card to keep clear of";
         return {};
     }
-    if (keep_out.size() > kMost) {
+    if (keep_out.size() > ios_write_places(0)) {
         error = "the game's files are in too many pieces: " + std::to_string(keep_out.size());
         return {};
     }

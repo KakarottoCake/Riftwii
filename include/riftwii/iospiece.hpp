@@ -162,6 +162,10 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
 std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment> keep_out,
                                          std::string& error);
 
+// How many places the piece takes at most beside a disc's list of `disc_pieces`: they
+// share its room.
+std::uint32_t ios_write_places(std::uint32_t disc_pieces);
+
 // What of those files the disc's list doesn't have: a WBFS file's header and table, and
 // its blocks without data. In the order of the card.
 std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map);

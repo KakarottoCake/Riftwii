@@ -43,6 +43,8 @@ std::atomic<bool> g_held_by_fat{false};
 std::atomic<bool> g_held_by_piece{false};
 std::atomic<bool> g_shared_by_piece{false};
 std::atomic<bool> g_piece_writes{false};
+std::atomic<bool> g_piece_writes_over{false};
+[[gnu::always_inline]] inline bool piece_writes() { return g_piece_writes && !g_piece_writes_over; }
 [[gnu::always_inline]] inline bool shared() { return g_held_by_piece && g_shared_by_piece; }
 [[gnu::always_inline]] inline bool held() { return g_held_by_fat || (g_held_by_piece && !g_shared_by_piece); }
 // For what drives the slot itself.
@@ -289,7 +291,7 @@ bool d2x_sd_read(std::uint32_t sector, std::uint32_t count, void* buffer) {
 bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
     if (held()) return false;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared() && !g_piece_writes) return false;
+    if (shared() && !piece_writes()) return false;
 #endif
     return chunked(kWrite, sector, count, static_cast<u8*>(const_cast<void*>(buffer)));
 }
@@ -299,7 +301,7 @@ bool using_d2x_sd() { return g_active; }
 const DISC_INTERFACE* sd_interface() {
     if (held()) return &g_refused;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared()) return g_piece_writes ? &Serial<&g_io>::io : &g_shared;
+    if (shared()) return piece_writes() ? &Serial<&g_io>::io : &g_shared;
 #endif
     return g_active ? &Serial<&g_io>::io : &Serial<&__io_wiisd>::io;
 }
@@ -318,6 +320,7 @@ void share_sd_with_ios_piece(bool shared, bool writes) {
     g_shared_by_piece = shared;
 }
 bool sd_shared_by_ios_piece() { return shared(); }
+void stop_ios_piece_writes() { g_piece_writes_over = true; }
 #endif
 
 bool libogc_sd_start() {

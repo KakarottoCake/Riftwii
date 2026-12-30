@@ -63,6 +63,10 @@ void TvShapeAccessKept();
 // next is not to have the access. TvShapeGameStarts does that too.
 void TvShapeIosReloaded();
 void TvShapePutIosBack();
+#ifdef RIFTWII_TEST_BUILD
+// What std::exit does for the shape and the ES, for a way out without it (crash.cpp).
+void TvShapeRestoreForCrash();
+#endif
 
 // The game starts now, and nothing can fail any more: the TV gets its shape,
 // and the hardware access kept for that ends, so the game runs without it, as
