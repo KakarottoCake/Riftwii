@@ -3,6 +3,7 @@
 // RiftWii's own piece in a copy of an IOS (riftwii/iospiece.hpp): the image it
 // is put into, and its ARM words on the stand-in of arm926.hpp. The images here
 // are made up: Nintendo's are not in the repository.
+#include "fat32_image.hpp"
 #include "iospiece_machine.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/launchargs.hpp"
@@ -1237,6 +1238,39 @@ void test_piece_request_as_written() {
     }
 }
 
+// restart.txt could not be opened: only a card that is read and has none is one without.
+void test_piece_request_unopened() {
+    enum { kRoot = 2, kRiftwii = 5, kFile = 6 };
+    const auto card = [](bool folder, bool file) {
+        fatimg::Image image{512, 2, 63};
+        image.write_dir({kRoot}, folder ? fatimg::short_entry("RIFTWII    ", 0x10, kRiftwii, 0) : Bytes());
+        image.write_dir({kRiftwii}, file ? fatimg::short_entry("RESTART TXT", 0x20, kFile, 512) : Bytes());
+        image.write_data({kFile}, Bytes(512, 'x'));
+        return image;
+    };
+    const auto look = [](bool missing, const BlockReader& reader) {
+        std::string why;
+        const PieceRequestFound found = unopened_piece_request(missing, reader, why);
+        EXPECT_EQ(why.empty(), found == PieceRequestFound::None);
+        EXPECT_TRUE(found == PieceRequestFound::None || found == PieceRequestFound::Unclear);
+        return found == PieceRequestFound::None;
+    };
+    const fatimg::Image fresh = card(false, false), without = card(true, false), with = card(true, true);
+    EXPECT_TRUE(look(true, fresh.reader()));  // no riftwii folder yet
+    EXPECT_TRUE(look(true, without.reader()));
+    EXPECT_FALSE(look(true, with.reader()));  // libfat did not see what is there
+    for (const fatimg::Image* const image : {&fresh, &without, &with}) EXPECT_FALSE(look(false, image->reader()));
+    // The same with one part of the card that can't be read.
+    for (const std::uint64_t bad : {std::uint64_t(0), without.volume_lba, without.volume_lba + without.reserved,
+                                    without.cluster_lba(kRoot), without.cluster_lba(kRiftwii)}) {
+        const BlockReader good = without.reader();
+        EXPECT_FALSE(look(true, [&](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+            return (bad < first || bad >= first + count) && good(first, count, out);
+        }));
+    }
+    EXPECT_FALSE(look(true, [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; }));
+}
+
 // The file that the request names, with made-up discs in it.
 void test_piece_image() {
     const auto disc = [](const char* id, u32 magic) {
@@ -1977,6 +2011,7 @@ int main() {
     test_piece_request_as_written();
     test_console_text();
     test_piece_image();
+    test_piece_request_unopened();
     test_refused_games();
     test_changed_image();
     test_any_signature();

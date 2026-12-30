@@ -21,7 +21,6 @@ namespace riftwii::wii {
 namespace {
 
 constexpr const char* kRequestFile = "sd:/riftwii/restart.txt";
-constexpr const char* kRequestOnCard = "/riftwii/restart.txt";
 constexpr std::size_t kRequestBytes = 512;
 
 std::string g_game;
@@ -187,11 +186,7 @@ public:
     PieceRequestFound look(std::string& why) override {
         std::string text;
         bool missing = false;
-        if (!ReadStart(kRequestFile, text, missing)) {
-            if (missing) return PieceRequestFound::None;
-            why = "restart.txt is on the card but can't be read";
-            return PieceRequestFound::Unclear;
-        }
+        if (!ReadStart(kRequestFile, text, missing)) return unopened_piece_request(missing, ReadBlocks, why);
         const PieceRequestFound found = find_piece_request(text, args_, why);
         if (found != PieceRequestFound::Whole) return found;
         Fat32Volume volume;
@@ -234,14 +229,7 @@ public:
     // One that is not there any more is as good.
     bool remove_request() override { return std::remove(kRequestFile) == 0 || errno == ENOENT; }
 
-    bool request_is_gone() override {
-        Fat32Volume volume;
-        Fat32File found;
-        std::string error;
-        bool missing = false;
-        return libogc_sd_start() && Fat32Volume::mount(ReadBlocks, volume, error) &&
-               !volume.lookup(kRequestOnCard, found, missing, error) && missing;
-    }
+    bool request_is_gone() override { return libogc_sd_start() && piece_request_missing(ReadBlocks); }
 
     bool write_failed() override { return sd_write_failed(); }
     void first_failure_ends_writes(bool on) override { first_failed_sd_write_ends_all(on); }

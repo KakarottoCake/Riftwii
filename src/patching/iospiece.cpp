@@ -753,6 +753,21 @@ PieceRequestFound find_piece_request(const std::string& text, std::vector<std::s
     return PieceRequestFound::Unclear;
 }
 
+bool piece_request_missing(const BlockReader& card) {
+    Fat32Volume volume;
+    Fat32File found;
+    std::string error;
+    bool missing = false;
+    return Fat32Volume::mount(card, volume, error) && !volume.lookup(kPieceRequestOnCard, found, missing, error) && missing;
+}
+
+PieceRequestFound unopened_piece_request(bool missing, const BlockReader& card, std::string& why) {
+    if (missing && piece_request_missing(card)) return PieceRequestFound::None;
+    why = missing ? "it is not certain that no restart.txt is on the card, which can't be read well enough"
+                  : "restart.txt is on the card but can't be read";
+    return PieceRequestFound::Unclear;
+}
+
 std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game) {
     std::string why;
     DiscHeader disc;

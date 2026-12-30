@@ -205,6 +205,12 @@ enum class PieceRequestFound {
 // only means that take_piece_request can look at it. Most of the time the file holds a
 // request that waits for the game's Reset, which is none, as is an empty file.
 PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why);
+constexpr const char* kPieceRequestOnCard = "/riftwii/restart.txt";
+// Whether the card itself says that there is no such file. False too when it can't be read.
+bool piece_request_missing(const BlockReader& card);
+// For a restart.txt that could not be opened, `missing` as libfat has it: None only when the card's
+// own folders say so too.
+PieceRequestFound unopened_piece_request(bool missing, const BlockReader& card, std::string& why);
 // Whether the image that a request names, a file `name` on the card (of a split WBFS the first), still
 // is that game, by the disc's own header in it. Empty, or why not.
 std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game);
