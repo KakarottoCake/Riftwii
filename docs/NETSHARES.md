@@ -110,8 +110,9 @@ The settings file is not added to problem reports.
   and non-ASCII credentials are not supported in this pass.
 - **macOS:** turn on SMB in the File Sharing options and tick the account
   under Windows File Sharing there; without the tick a right password is
-  refused too. macOS also refuses a login whose time is more than two hours
-  off, so RiftWii sends back the time the Mac gave (`vendor-usmb2/ntlm.c`).
+  refused too. macOS is stricter about the login message than Samba:
+  `vendor-usmb2/ntlm.c` was changed to send its flags in the right place
+  and the time the Mac gave.
   A refused login's error code from the server is in `session.log`.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and

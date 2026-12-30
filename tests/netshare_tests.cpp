@@ -455,6 +455,7 @@ public:
     // a real one, anything else for one the login has to leave alone.
     unsigned server_time_length = 0;
     bool named_challenge = false;  // The TargetInfo names the server, too.
+    std::uint32_t server_flags = 0;  // The CHALLENGE's NegotiateFlags, when named.
     std::vector<std::uint8_t> auth;  // The AUTHENTICATE message, as sent.
     bool saw_auth = false;
     bool saw_high_offset = false;
@@ -571,6 +572,7 @@ public:
                 }
                 if (named_challenge) {
                     const auto info = body + 8 + 48;
+                    little(reply, body + 8 + 20, server_flags);
                     little(reply, body + 6, 48 + named_info, 2);
                     little(reply, body + 8 + 40, named_info, 2);
                     little(reply, info, 2, 2);  // MsvAvNbDomainName
@@ -771,9 +773,10 @@ void smb_max_read() {
     EXPECT(handle.max_read == 0x10000);
 }
 
-// The login gives back the time the server sent: macOS refuses one that is
-// more than two hours off, whatever the password.
-void login_time() {
+// The login message as macOS needs it: its fields where [MS-NLMP] puts them,
+// and the time the server sent, as one more than two hours off is refused
+// whatever the password.
+void login_message() {
     struct Case {
         unsigned time_length;
         std::array<std::uint8_t, 8> sent_time;
@@ -799,12 +802,19 @@ void login_time() {
         server.challenge = true;
         server.named_challenge = true;
         server.server_time_length = test.time_length;
+        server.server_flags = 0xe28a8235;  // As a server that offers much sends them.
         Client client(server);
         std::string error;
         EXPECT(client.connect(parsed("smb://user:password@host/Games"), error));
         const auto& auth = server.auth;
         EXPECT(auth.size() >= 72);
         if (auth.size() < 72) continue;
+        // [MS-NLMP] 2.2.1.3: no workstation (44) and no session key (52),
+        // the flags both sides know (60) and an empty version (64). macOS
+        // refuses a session key offset outside the message, even for no key.
+        EXPECT(std::all_of(auth.begin() + 44, auth.begin() + 60, [](std::uint8_t byte) { return byte == 0; }));
+        EXPECT(riftwii::le32(auth.data() + 60) == 0x20080225);
+        EXPECT(std::all_of(auth.begin() + 64, auth.begin() + 72, [](std::uint8_t byte) { return byte == 0; }));
         const std::size_t count = riftwii::le16(auth.data() + 20);
         const std::size_t at = riftwii::le32(auth.data() + 24);
         EXPECT(at <= auth.size() && count >= 44 && count <= auth.size() - at);
@@ -977,7 +987,7 @@ void clients() {
         clients[0]->disconnect();
         EXPECT(clients[4]->connect(address, error));
     }
-    login_time();
+    login_message();
     hand_offs();
     smb_max_read();
     Server server;

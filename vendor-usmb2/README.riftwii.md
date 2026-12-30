@@ -22,7 +22,10 @@ and obtains directory pages for a separate bounded UTF-16 decoder.
 calling usmb2's authentication code. `src/net/compat/endian.h`
 provides newlib/Windows byte-order macros.
 
-There are two vendor changes. The first is in `ntlm.c`: the login carries
+There are two vendor changes. The first is in `ntlm.c`, for logins to
+macOS. The negotiate flags go in their own field (offset 60) and hold what
+both sides agreed to; upstream writes fixed flags into the session key's
+offset (56), and macOS then can't read the message. The login also carries
 the time from the server's challenge (MsvAvTimestamp) instead of zero,
 because macOS refuses a login whose time is more than two hours off.
 
