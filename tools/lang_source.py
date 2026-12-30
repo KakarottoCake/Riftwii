@@ -13140,6 +13140,14 @@ T["libogc // USB storage request lifetime and interface reference."] = (
 KO["libogc // USB storage request lifetime and interface reference."] = "libogc // USB 저장 장치 요청 관리와 인터페이스 참고 자료."
 FR["libogc // USB storage request lifetime and interface reference."] = "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
 
+T["FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied."] = (
+    "FatFs de ChaN, tal como está en libfat de devkitPro // cómo se leen los nombres de archivo cortos con letras acentuadas; leído como documentación, sin copiar código.",
+    "FatFs（ChaN、devkitProのlibfatに含まれる版） // アクセント付き文字を含む短いファイル名の読み方。資料として読み、コードはコピーしていません。",
+    "FatFs de ChaN, como está na libfat da devkitPro // como são lidos os nomes de arquivo curtos com letras acentuadas; lido como documentação, sem copiar código.",
+    "FatFs di ChaN, come in libfat di devkitPro // come si leggono i nomi di file corti con lettere accentate; letto come documentazione, senza copiare codice.")
+KO["FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied."] = "FatFs(ChaN 제작, devkitPro의 libfat에 포함된 버전) // 악센트 문자가 있는 짧은 파일 이름을 읽는 방법. 문서로만 참고했으며 코드는 복사하지 않았습니다."
+FR["FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied."] = "FatFs par ChaN, tel qu'inclus dans libfat de devkitPro // comment sont lus les noms de fichiers courts avec des lettres accentuées ; lu comme documentation, aucun code copié."
+
 # The credits page's section headings (wii/menu/credits.txt): the "# " marks a heading.
 netplay_credit = 'netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.'
 T[netplay_credit] = (
@@ -18455,6 +18463,8 @@ MORE["ru"] = {
         "Сканирование USB ждет более ранних запросов. Попробуйте еще раз позже, или перезапустите консоль.",
     "libogc // USB storage request lifetime and interface reference.":
         "libogc // Срок службы USB-запроса и ссылка на интерфейс.",
+    "FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied.":
+        "FatFs от ChaN, как в libfat из devkitPro // как читаются короткие имена файлов с буквами с диакритикой; использовано как документация, код не копировался.",
     "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.":
         "Netslug-wii от MrBean35000vr и Chadderz: сохранение синхронизации игр по сети.",
     "# Code in RiftWii":

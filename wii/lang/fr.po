@@ -6162,6 +6162,9 @@ msgstr "La recherche USB attend les requêtes précédentes. Réessayez plus tar
 msgid "libogc // USB storage request lifetime and interface reference."
 msgstr "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
 
+msgid "FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied."
+msgstr "FatFs par ChaN, tel qu'inclus dans libfat de devkitPro // comment sont lus les noms de fichiers courts avec des lettres accentuées ; lu comme documentation, aucun code copié."
+
 msgid "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network."
 msgstr "netslug-wii de MrBean35000vr et Chadderz : synchroniser les jeux en réseau."
 
