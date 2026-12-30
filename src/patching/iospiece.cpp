@@ -869,12 +869,13 @@ PieceAgain piece_again(PieceAgainCard& card, std::string& why) {
     return start ? PieceAgain::Start : PieceAgain::Menu;
 }
 
-bool piece_mount_without_asking(PieceAgainCard& card) {
-    if (!card.mount_to_read()) return false;
+PieceLateCard piece_mount_without_asking(PieceAgainCard& card) {
+    if (!card.mount_to_read()) return PieceLateCard::NotMounted;
     std::string why;
-    if (card.look(why) == PieceRequestFound::None) return card.mount_to_write();
+    if (card.look(why) == PieceRequestFound::None)
+        return card.mount_to_write() ? PieceLateCard::Mounted : PieceLateCard::NotMounted;
     card.unmount();
-    return false;
+    return PieceLateCard::LeftAlone;
 }
 
 std::string console_text(const std::string& text, std::size_t columns, std::size_t margin) {

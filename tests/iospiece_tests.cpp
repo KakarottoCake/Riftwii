@@ -1078,8 +1078,15 @@ void test_piece_question() {
     for (const Found found : {Found::None, Found::Whole, Found::Refused, Found::Unclear}) {
         AgainCard card;
         card.found = found;
-        EXPECT_EQ(piece_mount_without_asking(card), found == Found::None);
+        EXPECT_TRUE(piece_mount_without_asking(card) == (found == Found::None ? PieceLateCard::Mounted : PieceLateCard::LeftAlone));
         EXPECT_EQ(card.steps, std::string(found == Found::None ? "rlw" : "rlu"));
+    }
+    for (const char* const fails : {"r", "rlw"}) {
+        AgainCard card;
+        card.found = Found::None;
+        card.fails = fails;
+        EXPECT_TRUE(piece_mount_without_asking(card) == PieceLateCard::NotMounted);
+        EXPECT_EQ(card.steps, std::string(fails));
     }
 
     const std::vector<std::string> lines = {"--launch", "game=RMCP01", "from=sd", "reset=1", "piece=saves:RMCP01:00000718"};

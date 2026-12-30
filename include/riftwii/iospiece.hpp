@@ -262,8 +262,13 @@ enum class PieceAgain {
 // The card is only mounted to write once there is no request or the player has answered.
 PieceAgain piece_again(PieceAgainCard& card, std::string& why);
 // The same for a card that comes while nobody can be asked (RiftWii's menu is open): mounted to
-// write only without a request on it, else left alone. Whether it is mounted.
-bool piece_mount_without_asking(PieceAgainCard& card);
+// write only without a request on it, else left alone.
+enum class PieceLateCard {
+    NotMounted,  // it could not be
+    Mounted,
+    LeftAlone,  // the next start asks: no use in trying again
+};
+PieceLateCard piece_mount_without_asking(PieceAgainCard& card);
 // A text for the console, which itself breaks lines in the middle of a word: broken at spaces
 // so that no line is longer than `columns`, all with `margin` spaces before them. Behind a key
 // ("A     Start"), which has two spaces or more after it, a line goes on below its text.

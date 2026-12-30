@@ -6764,6 +6764,11 @@ static riftwii::SdHotplug g_sdWatch(true);
 static u64 g_sdWatchLast = 0;
 static bool g_sdGone = false;
 static bool g_sdRemovalPending = false;
+#ifdef RIFTWII_TEST_BUILD
+// The card in the slot has a request that only RiftWii's next start asks
+// about (pieceagain.hpp): not tried again until it is taken out.
+static bool g_sdLeftAlone = false;
+#endif
 
 static bool SdWatchInsertedNow()
 {
@@ -6789,8 +6794,10 @@ static bool SdWatchRemountForMenu()
 	__io_wiisd.shutdown();
 	if (!__io_wiisd.startup() || !__io_wiisd.isInserted()) return false;
 #ifdef RIFTWII_TEST_BUILD
-	if (!riftwii::wii::MountUnlessPieceAsks([](const DISC_INTERFACE* card) { return fatMountSimple("sd", card); }))
-		return false;
+	const riftwii::PieceLateCard late =
+		riftwii::wii::MountUnlessPieceAsks([](const DISC_INTERFACE* card) { return fatMountSimple("sd", card); });
+	g_sdLeftAlone = late == riftwii::PieceLateCard::LeftAlone;
+	if (late != riftwii::PieceLateCard::Mounted) return false;
 #else
 	if (!fatMountSimple("sd", riftwii::wii::sd_interface())) return false;
 #endif
@@ -10162,6 +10169,9 @@ static int MenuSource(FrontendState& state)
 			if (g_sdWatchLast == 0 || diff_msec(g_sdWatchLast, nowSd) >= 500) {
 				g_sdWatchLast = nowSd;
 				const riftwii::SdHotplugEvent sdEvent = g_sdWatch.update(SdWatchInsertedNow());
+#ifdef RIFTWII_TEST_BUILD
+				if (sdEvent == riftwii::SdHotplugEvent::Removed) g_sdLeftAlone = false;
+#endif
 				if (sdEvent == riftwii::SdHotplugEvent::Removed && !g_sdGone && !g_sdRemovalPending) {
 					riftwii::wii::NetCancelBackground();
 					riftwii::wii::HoldCodeModAnswers(true);
@@ -10211,6 +10221,9 @@ static int MenuSource(FrontendState& state)
 				// scan reads the settings that ReloadSettings replaces, and a
 				// download writes to the card the driver restart pulls away.
 				if (g_sdGone && g_sdWatch.mounted() && riftwii::wii::DriveScanDone() && !g_scanning &&
+#ifdef RIFTWII_TEST_BUILD
+					!g_sdLeftAlone &&
+#endif
 					!riftwii::wii::NetBackgroundBusy()) {
 					if (SdWatchRemountForMenu()) {
 						riftwii::wii::logf("SD card: back in; mounted again and reread\n");
@@ -10270,6 +10283,12 @@ static int MenuSource(FrontendState& state)
 						SetHomeNotice(tr("The SD card is back in. Reading it again."));
 						rebuildingHome = true;
 						menu = MENU_SOURCE;
+#ifdef RIFTWII_TEST_BUILD
+					} else if (g_sdLeftAlone) {
+						riftwii::wii::logf("SD card: back in with a request of a game's Reset, or a restart.txt that can't be read; left alone until it is taken out\n");
+						// Test builds only, so in English only.
+						toast.Show("This SD card may hold a request from a test. Restart RiftWii to answer it.", true);
+#endif
 					} else {
 						g_sdWatch = riftwii::SdHotplug(false);
 						riftwii::wii::logf("SD card: back in but it could not be mounted; waiting for a readable card\n");

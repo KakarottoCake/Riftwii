@@ -274,7 +274,7 @@ PieceAgain MountAndAskPieceAgain(bool (*mount)(const DISC_INTERFACE* card), std:
     return again;
 }
 
-bool MountUnlessPieceAsks(bool (*mount)(const DISC_INTERFACE* card)) {
+PieceLateCard MountUnlessPieceAsks(bool (*mount)(const DISC_INTERFACE* card)) {
     std::vector<std::string> args;
     Card card(mount, args);
     return piece_mount_without_asking(card);
