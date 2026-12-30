@@ -109,7 +109,7 @@ asked once more before the read fails. A drive that says it waits to be started
 start, never stop or eject. It then has about 10 seconds to get ready. None is sent
 before the drive is known to be the right one. While the piece may still have the
 drive, libogc's USB driver does not start until IOS is loaded anew,
-and RiftWii does not restart itself in place: it leaves to the Homebrew Channel. The
+and RiftWii does not restart itself in place: it leaves, as with the card above. The
 piece has no code that writes to a drive.
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
@@ -250,7 +250,7 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
   own after the lists.
 - The piece is 288 KB of MEM2 at `0x13700000`: its code, its numbers, 32 KB for
-  card sectors, 223 KB for a game's list of at most 19000 fragments, its queues and
+  card sectors, 223 KB for a game's list of at most 19000 pieces (gaps included), its queues and
   its stack. d2x puts its own modules' memory there on the ten IOS versions it is made
   from. RiftWii still checks for each IOS: the pieces
   in its boot content, the modules among its other files, and the kernel's own
@@ -567,10 +567,10 @@ Other consoles may hold other versions.
 5. The piece's counts and its last error after a game has ended. They are in its
    memory only. RiftWii could look for them at its next start, but whether that
    memory survives the way back is not known.
-6. Starting the piece from the menu instead of an autorun file. Before that, at least
-   two places must know that the piece has the card: Home's watch for a card that is taken out and put
-   back starts the card driver itself, and the text after a failed launch offers a report by
-   pressing A, which can't come while RiftWii does not restart.
+6. Starting the piece from the menu instead of an autorun file. At least two
+   things are missing for that. Home's watch for a card that is taken out and put back
+   starts the card driver itself, so it must know that the piece has the card. And after a
+   failed launch there is no offer of a problem report, because RiftWii does not restart.
 
 Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
 this. The real-IOS Dolphin build and Gecko run the real one.
