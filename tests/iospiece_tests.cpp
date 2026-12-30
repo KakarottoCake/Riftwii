@@ -1093,6 +1093,12 @@ void test_usb_drive() {
         CHECK_USB(p, 0x12345, 33);
         CHECK_USB(p, 1000, 200);
         CHECK_USB(p, drive.last_sector - 64, 65);
+        // Another range than the one before in the same place, as with the card.
+        const u32 next = 0x13500000 + (static_cast<u32>(p.requests.size()) + 1) * 0x40;
+        p.arm.memory[next] = 9;
+        p.arm.memory[next + 4] = 2;
+        EXPECT_TRUE(p.arm.seen(next) == 9 && p.arm.seen(next + 4) == 2);
+        CHECK_USB(p, 5, 1);
         const int before = usb.sector_reads;
         for (const auto& [sector, count] : std::vector<std::pair<u32, u32>>{
                  {5, 0}, {drive.last_sector, 2}, {drive.last_sector + 1, 1}, {0xFFFFFFFF, 1}, {2, 0xFFFFFFFF}})
@@ -1100,7 +1106,7 @@ void test_usb_drive() {
         EXPECT_EQ(usb.sector_reads, before);
         EXPECT_USB_ERROR(p, IOSRT_DRIVE_RANGE, 0);
         const iosrt_drive_state state = p.state().drive;
-        EXPECT_EQ(state.sectors, 1u + 1 + 64 + 33 + 200 + 65);
+        EXPECT_EQ(state.sectors, 1u + 1 + 64 + 33 + 200 + 65 + 1);
         EXPECT_TRUE(state.started == 1 && state.stuck == 0 && state.timeouts == 0 && state.read_errors == 0);
         EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
         EXPECT_TRUE(usb.opens == 1 && usb.closes == 1 && !usb.handle_open);
