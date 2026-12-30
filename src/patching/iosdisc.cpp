@@ -91,6 +91,13 @@ void find_references(const std::uint8_t* data, const std::vector<IosSegment>& se
         place.problem = std::to_string(into) + " other places go into the middle of its start";
 }
 
+// Every known build's word, for the text about an unknown one.
+std::string known_marks() {
+    std::string out;
+    for (const Build& build : kBuilds) out += (out.empty() ? "" : " or ") + hex(build.mark) + " of " + build.name;
+    return out;
+}
+
 // Whether one loaded piece has all of it, in the file or only in memory.
 bool has_memory(const std::vector<IosSegment>& segments, std::uint32_t address, std::uint32_t bytes) {
     for (const IosSegment& segment : segments) {
@@ -115,7 +122,32 @@ void read_place(const std::uint8_t* data, const std::vector<IosSegment>& segment
     find_references(data, segments, place);
 }
 
+// Whether the two places that differ between the builds can be where the module's
+// own build has them.
+std::string check_build(const std::uint8_t* data, IosDiscModule& module) {
+    if (module.build == nullptr) return "its build is not known";
+    IosDiscPlace& read_hash = module.read_hash;
+    read_hash.address = module.build->read_hash_at;
+    find_references(data, module.segments, read_hash);
+    read_hash.problem.clear();  // nothing of it is moved, so what goes into it is no matter
+    const std::uint8_t* const start = bytes_at(data, module.segments, read_hash.address, 4);
+    // push {..., lr}
+    if (start == nullptr || (be16(start) & 0xFF00) != 0xB500) {
+        read_hash.problem = "no routine starts there";
+        return "what reads a disc's hash is not where it should be";
+    }
+    if (!has_memory(module.segments, module.build->read_control_at, 2))
+        return "it has no memory where it should keep what it knows of the disc";
+    return "";
+}
+
 }  // namespace
+
+const Build* ios_disc::find_build(std::uint32_t mark) {
+    for (const Build& build : kBuilds)
+        if (build.mark == mark) return &build;
+    return nullptr;
+}
 
 std::string moved_thumb_problem(const std::uint32_t (&words)[kMovedWords]) {
     for (std::uint32_t i = 0; i < kMovedWords * 2; ++i) {
@@ -139,6 +171,7 @@ bool read_ios_disc_module(const std::uint8_t* data, std::size_t size, IosDiscMod
     if (!parse_ios_module(data, size, out.segments, error)) return false;
     out.entry = be32(data + 24);
     if (const std::uint8_t* const mark = bytes_at(data, out.segments, kMarkAt, 4)) out.mark = be32(mark);
+    out.build = find_build(out.mark);
     for (const IosSegment& segment : out.segments) {
         if (segment.type != kTypeNotes || segment.file_size < kNotesHeaderBytes + kProcessBytes) continue;
         out.processes = (segment.file_size - kNotesHeaderBytes) / kProcessBytes;
@@ -155,23 +188,18 @@ bool read_ios_disc_module(const std::uint8_t* data, std::size_t size, IosDiscMod
         if (out.memory_to == 0 || segment.virtual_address < out.memory_from) out.memory_from = segment.virtual_address;
         out.memory_to = std::max(out.memory_to, end);
     }
-    const std::uint8_t* const read_hash = bytes_at(data, out.segments, kReadHashAt, 4);
-    // push {..., lr}
-    if (read_hash == nullptr || (be16(read_hash) & 0xFF00) != 0xB500)
-        out.image_problem = "what reads a disc's hash is not where it should be";
-    else if (!has_memory(out.segments, kReadControlAt, 2))
-        out.image_problem = "it has no memory where it should keep what it knows of the disc";
-    else
-        out.image_problem.clear();
+    out.image_problem = check_build(data, out);
     error.clear();
     return true;
 }
 
 std::string ios_disc_problem(const IosDiscModule& module) {
-    if (module.mark != kMark)
-        return "it is another build than the one RiftWii knows (" + hex(module.mark) + ", not " + hex(kMark) + ")";
+    if (module.build == nullptr || module.build->mark != module.mark)
+        return "it is another build than those RiftWii knows (" + hex(module.mark) + ", not " + known_marks() + ")";
     if (!module.ioctl.problem.empty()) return "what answers its requests: " + module.ioctl.problem;
     if (!module.command.problem.empty()) return "what commands the drive: " + module.command.problem;
+    if (!module.image_problem.empty())
+        return std::string("it has the word of ") + module.build->name + ", but " + module.image_problem;
     return "";
 }
 

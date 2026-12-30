@@ -39,8 +39,13 @@ in `sd:/riftwii/autorun.txt` and read `sd:/riftwii/autorun.log`.
 iosimages
 IOS images: IOS58 is known (a Wii's kernel of IOS56 to 80, 2d0239d0, 15 pieces, 168920 bytes)
 IOS images: IOS28 is left alone: it lets games use MEM2 up to 0x937e0000 (...)
+IOS images: IOS58 can take RiftWii's piece
 IOS images: 24 of 47 installed IOS versions are ones RiftWii knows
 ```
+
+For IOS58 it also reads the other files and goes through every check that
+`iosmemory 58 piece count` makes in the files, and logs what it finds in the disc
+drive's program. It starts nothing.
 
 The eight letters and digits are the start of the file's SHA-1, so two logs
 show whether two consoles hold the same kernel.
@@ -76,9 +81,10 @@ number, which RiftWii makes up and writes into the piece just before.
 when the kernel loads it, and compare it with the console's own file. Nothing in
 that program is changed. `iosmemory <ios> piece count` goes one step further: it
 puts two detours in there, which count every request and every drive command and
-pass them on. Both only take an IOS whose disc drive program RiftWii knows
-(by d2x's table IOS56, 57, 58, 61, 70 and 80 of a Wii have the same one; RiftWii
-has only looked at IOS58's, on one Wii), and both fail unless the piece says that exactly this was done.
+pass them on. Both only take an IOS whose disc drive program RiftWii knows, and
+both fail unless the piece says that exactly this was done. Two builds of that program
+are known: a Wii's (by d2x's table in IOS56, 57, 58, 61, 70 and 80; RiftWii has only
+looked at IOS58's, on one Wii) and a Wii U's (below).
 What it saw is logged as `IOS memory: piece after the start: ...`. The command
 `iospiece` logs it again at any later point. A disc launch then keeps that IOS,
 whichever one the game asks for, and sends the counts to the debug port once
@@ -250,7 +256,10 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 - Once the module is IOS's disc drive program, the piece compares a word that
   differs between its builds, and the start of two routines (the one that
   answers requests, and the one that gives a command to the drive), with the
-  console's own file. d2x's table says where they are.
+  console's own file. d2x's table says where they are. The word in the file picks the
+  build, and the piece gets that build's word and addresses. A program with a known
+  word that does not have what the table says at the build's other two places (what
+  reads a disc's hash, and where it keeps what it knows of the disc) is refused.
 - A detour takes the first 12 bytes of a routine: two instructions that jump to
   the piece, and the piece's address. The piece counts, runs the instructions
   that were there, and goes on behind them. RiftWii takes those instructions from
@@ -301,6 +310,46 @@ read puts in the game's memory is written back before the drive's program goes o
 
 The host tests run the piece's built words against a made-up kernel, disc drive
 program and card slot.
+
+## On a Wii U
+
+**None of this has run on a Wii U.** Dolphin has no Wii U's IOS either. What RiftWii
+knows of a Wii U's disc drive program comes from d2x's table (IOS56 v5918, IOS57 v6175
+and IOS58 v6432 of its Wii mode) and from the owner of one Wii U, who gave the same
+word and addresses:
+
+| | A Wii's | A Wii U's |
+| --- | --- | --- |
+| The word at `0x20200040` | `0x20207EA8` | `0x20207EC4` |
+| What answers requests | `0x20200400` | the same |
+| What commands the drive | `0x20200EF8` | the same |
+| What reads a disc's hash | `0x20202944` | `0x20202958` |
+| What it knows of the disc | `0x2022CD60` | `0x2022DD60` |
+
+To test it, one step at a time, each in an autorun file of its own. Go on only when
+the log has the line. Steps 1 to 5 write nothing to the console's storage (NAND): what
+they change is in the running IOS's memory, and gone after POWER. Step 6 plays a game,
+and like any launch of one it writes there: its line in the play log, and what the game
+saves.
+
+| Step | Commands | The line that says it went well |
+| --- | --- | --- |
+| 1 | `iosimages` | `IOS images: IOS58 can take RiftWii's piece` |
+| 2 | `iosmemory 58` | `IOS memory: IOS58 copy result: all ... bytes the Wii had loaded at ... were the same as the copy; they were wiped and the copy put there` |
+| 3 | `iosmemory 58 piece look` | `IOS memory: piece after the start: the disc drive's program is as expected and was left alone (...)` |
+| 4 | `iosmemory 58 piece count`, `iospiece` | `IOS memory: piece after the start: the detours are in the disc drive's program (...)` |
+| 5 | `iosmemory 58 piece count`, `ioscard sd:/apps/riftwii/boot.dol` | `the same` for each part, and `RiftWii has the card back` |
+| 6 | `iosmemory 58 piece count`, `sd <game>`, `launch` | The game's title screen. The log ends with `RiftWii lets go of the card for good`. |
+
+- **Step 1 only reads.** It turns the filesystem's permission check off in the running
+  IOS's memory for that time, as RiftWii does wherever it reads the console's files.
+  Steps 2 to 6 also start a copy of IOS58, and may at worst need POWER.
+- **What the first log must say of the disc drive's program:** `build word 0x20207ec4`,
+  `its word is that of a Wii U's IOS58`, the address of each place with `is there`, and
+  `is one RiftWii knows`. Otherwise `is left alone:` with the reason comes there, and the
+  same reason after `can't take RiftWii's piece:`.
+- **A step that fails** has `FAILED` and the reason in the log. If the console hangs
+  instead, what is on the screen is all there is.
 
 ## What was tested
 
@@ -442,8 +491,9 @@ game's disc read the same data in all of their rounds. The speeds from Dolphin s
   in the cache handling could show only now and then, and Dolphin cannot show
   it: its memory is always up to date for both processors and its ARM cache
   instructions do nothing.
-- **A Wii U**, and any system files other than the ones used in the
-  runs above.
+- **A Wii U.** Its build of the disc drive's program is only known from d2x's table
+  and one owner's report, and nothing here has run on one.
+- **Any system files** other than the ones used in the runs above.
 
 The stub does not assume that the kernel passes the loaded image in r6 or has
 flushed its caches: it checks r6 and every word, flushes the ARM data cache

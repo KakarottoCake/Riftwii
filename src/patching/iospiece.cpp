@@ -220,11 +220,11 @@ void put_config(std::uint8_t* config, const IosImage& image, const IosPieceOptio
     put_be32(config + offsetof(iosrt_config, disc_entry), options.disc->entry);
     put_be32(config + offsetof(iosrt_config, put_detours), options.put_detours ? 1 : 0);
     put_be32(config + offsetof(iosrt_config, disc_mark_at), ios_disc::kMarkAt);
-    put_be32(config + offsetof(iosrt_config, disc_mark), ios_disc::kMark);
+    put_be32(config + offsetof(iosrt_config, disc_mark), options.disc->mark);
     // Without these the piece refuses an image.
-    if (options.disc->image_problem.empty()) {
-        put_be32(config + offsetof(iosrt_config, read_hash), ios_disc::kReadHashAt);
-        put_be32(config + offsetof(iosrt_config, read_control), ios_disc::kReadControlAt);
+    if (options.disc->image_problem.empty() && options.disc->build != nullptr) {
+        put_be32(config + offsetof(iosrt_config, read_hash), options.disc->build->read_hash_at);
+        put_be32(config + offsetof(iosrt_config, read_control), options.disc->build->read_control_at);
         put_be32(config + offsetof(iosrt_config, disc_from), options.disc->memory_from);
         put_be32(config + offsetof(iosrt_config, disc_to), options.disc->memory_to);
     }

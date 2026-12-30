@@ -25,24 +25,35 @@ namespace riftwii {
 namespace ios_disc {
 // Every IOS's disc program is linked here.
 constexpr std::uint32_t kAddress = 0x20200000;
-// A word that differs between its builds, and what it is in the one RiftWii
-// knows. Seen in IOS58 of one Wii. By d2x's table that build is also in IOS56, 57,
-// 61, 70 and 80 of a Wii; RiftWii has not looked at those, and checks each
-// before use.
+// A word that differs between its builds.
 constexpr std::uint32_t kMarkAt = 0x20200040;
-constexpr std::uint32_t kMark = 0x20207EA8;
-// In that build: what answers an ioctl on /dev/di, and what gives one command to
-// the drive.
+// In every build RiftWii knows: what answers an ioctl on /dev/di, and what gives
+// one command to the drive.
 constexpr std::uint32_t kIoctlAt = 0x20200400;
 constexpr std::uint32_t kCommandAt = 0x20200EF8;
-// What it does once the drive has given a Wii disc's ID: a routine, and two
-// bytes of its memory (dip-plugin/patches.c's readHash and readCtrl).
-constexpr std::uint32_t kReadHashAt = 0x20202944;
-constexpr std::uint32_t kReadControlAt = 0x2022CD60;
 // A way out of such a routine takes the room of its first six instructions
 // (they are Thumb ones, of two bytes). They would run elsewhere instead.
 constexpr std::uint32_t kMovedWords = 3;
 constexpr std::uint32_t kMovedBytes = kMovedWords * 4;
+
+struct Build {
+    const char* name;    // whose, for the log
+    std::uint32_t mark;  // the word at kMarkAt
+    // What it does once the drive has given a Wii disc's ID: a routine, and two
+    // bytes of its memory (dip-plugin/patches.c's readHash and readCtrl).
+    std::uint32_t read_hash_at, read_control_at;
+};
+inline constexpr Build kBuilds[] = {
+    // Seen in IOS58 of one Wii. By d2x's table also in IOS56, 57, 61, 70 and 80
+    // of a Wii, which RiftWii has not looked at.
+    {"a Wii's IOS58", 0x20207EA8, 0x20202944, 0x2022CD60},
+    // By d2x's table in IOS56, 57 and 58 of a Wii U's Wii mode, and the owner of
+    // one Wii U gave the same values. Not run on one yet.
+    {"a Wii U's IOS58", 0x20207EC4, 0x20202958, 0x2022DD60},
+};
+
+// The build with that word, or null.
+const Build* find_build(std::uint32_t mark);
 }  // namespace ios_disc
 
 // One of those two places, in one console's file.
@@ -57,14 +68,19 @@ struct IosDiscPlace {
 struct IosDiscModule {
     std::uint32_t entry = 0;
     std::uint32_t mark = 0;
+    // The known build its word names, or null. That the rest fits is for
+    // ios_disc_problem to say.
+    const ios_disc::Build* build = nullptr;
     // The process it runs as, from its notes; `processes` is how many they name.
     std::uint32_t processes = 0, process = 0, priority = 0, stack_bytes = 0;
     std::vector<IosSegment> segments;
     IosDiscPlace ioctl, command;
+    // Where its build has readHash. Its instructions are not kept.
+    IosDiscPlace read_hash;
     // Its memory, from the first loaded piece to the end of the last.
     std::uint32_t memory_from = 0, memory_to = 0;
-    // Why a game's image can't be put in the drive's place, although its
-    // requests can be looked at. Empty when it can.
+    // Why its build's other two places can't be what the table says, so that no
+    // game's image can take the drive's place. Empty when they can.
     std::string image_problem = "its file was not read";
 };
 
