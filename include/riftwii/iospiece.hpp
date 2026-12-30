@@ -175,11 +175,23 @@ std::vector<Fragment> card_places(const std::vector<rt_entry>& entries);
 
 // The game's own Reset (riftwii/osrestart.hpp) leads back to a RiftWii on the console's own
 // IOS. One line in its request says that the game played through the piece, with writes to
-// the card allowed, so that the next start does the same. A RiftWii that does not know the
-// line refuses the whole request.
-void add_piece_request(std::vector<std::string>& args);
-// Takes the line out again. False, and nothing changed, when it is not there.
-bool take_piece_request(std::vector<std::string>& args);
+// the card allowed, and names the game and the card (its volume's serial number), so that the
+// next start can ask whether to do the same. A RiftWii that does not know the line refuses
+// the whole request.
+struct PieceRequest {
+    std::string game;        // six characters
+    std::uint32_t card = 0;  // never 0
+};
+// The game is the one that the request's own `game=` names. False, and nothing changed, when
+// that is no whole ID or the card has no serial number.
+bool add_piece_request(std::vector<std::string>& args, std::uint32_t card);
+bool has_piece_request(const std::vector<std::string>& args);
+// Takes the line out of a request that was found on the card with that serial number. False,
+// with the reason, unless it is whole, alone, and for that card and the game that the request
+// starts from the SD card after its own Reset.
+bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, PieceRequest& out, std::string& error);
+// The serial number in a FAT32 volume's first sector, 0 for none.
+std::uint32_t fat32_serial(const std::uint8_t* boot_sector);
 
 // The files a game on the card is in: an ISO, a WBFS file with the .wbf1 and so on beside
 // it (`siblings` are the names in its folder), or an RVZ with the headers and the group
@@ -197,6 +209,7 @@ struct PieceWritePlaces {
     std::vector<Fragment> keep_out;
     // The piece may write in this launch. Stays when the list is given back.
     bool allowed = false;
+    std::uint32_t card = 0;  // the volume's serial number, 0 for none
     void give_back_list() { std::vector<Fragment>().swap(keep_out); }
 };
 // Why a game's own Reset can't leave its request on the card while the piece has it, or nullptr.

@@ -551,18 +551,78 @@ std::vector<Fragment> card_places(const std::vector<rt_entry>& entries) {
     return out;
 }
 
-constexpr char kPieceRequest[] = "piece=saves";
+namespace {
+constexpr char kPieceRequest[] = "piece=";
 
-void add_piece_request(std::vector<std::string>& args) {
-    take_piece_request(args);
-    args.push_back(kPieceRequest);
+bool is_piece_request(const std::string& arg) { return arg.compare(0, sizeof(kPieceRequest) - 1, kPieceRequest) == 0; }
+
+std::string piece_request_line(const std::string& game, std::uint32_t card) {
+    char serial[9];
+    std::snprintf(serial, sizeof(serial), "%08X", static_cast<unsigned>(card));
+    return std::string(kPieceRequest) + "saves:" + game + ":" + serial;
 }
 
-bool take_piece_request(std::vector<std::string>& args) {
-    const auto it = std::find(args.begin(), args.end(), kPieceRequest);
-    if (it == args.end()) return false;
-    args.erase(it);
+// The game that a request names, or nothing when it names none, two, or not a whole ID.
+std::string requested_game(const std::vector<std::string>& args) {
+    std::string game;
+    for (const std::string& arg : args) {
+        if (arg.compare(0, 5, "game=") != 0) continue;
+        if (!game.empty()) return std::string();
+        game = arg.substr(5);
+        const auto of_an_id = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); };
+        if (game.size() != 6 || !std::all_of(game.begin(), game.end(), of_an_id)) return std::string();
+    }
+    return game;
+}
+}  // namespace
+
+bool add_piece_request(std::vector<std::string>& args, std::uint32_t card) {
+    const std::string game = requested_game(args);
+    if (game.empty() || card == 0) return false;
+    args.erase(std::remove_if(args.begin(), args.end(), is_piece_request), args.end());
+    args.push_back(piece_request_line(game, card));
     return true;
+}
+
+bool has_piece_request(const std::vector<std::string>& args) {
+    return std::any_of(args.begin(), args.end(), is_piece_request);
+}
+
+bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, PieceRequest& out, std::string& error) {
+    out = {};
+    const std::string game = requested_game(args);
+    const auto at = std::find_if(args.begin(), args.end(), is_piece_request);
+    if (at == args.end() || std::count_if(args.begin(), args.end(), is_piece_request) != 1 || game.empty()) {
+        error = "the request does not name one game";
+        return false;
+    }
+    constexpr std::size_t kSerialDigits = 8;
+    const std::string wanted = piece_request_line(game, card);
+    const std::size_t before_serial = wanted.size() - kSerialDigits;
+    if (at->size() != wanted.size() || at->compare(0, before_serial, wanted, 0, before_serial) != 0) {
+        error = "the request is for another game than the one it starts, or from an older RiftWii";
+        return false;
+    }
+    if (card == 0 || *at != wanted) {
+        error = "the request was made on another SD card";
+        return false;
+    }
+    const auto has = [&](const char* arg) { return std::find(args.begin(), args.end(), arg) != args.end(); };
+    if (!has("reset=1") || !has("from=sd")) {
+        error = "the request is not of a game on the SD card that reset itself";
+        return false;
+    }
+    args.erase(at);
+    out.game = game;
+    out.card = card;
+    return true;
+}
+
+std::uint32_t fat32_serial(const std::uint8_t* boot_sector) {
+    // The byte before the number says whether it is there.
+    if (boot_sector[66] != 0x28 && boot_sector[66] != 0x29) return 0;
+    return static_cast<std::uint32_t>(boot_sector[67]) | static_cast<std::uint32_t>(boot_sector[68]) << 8 |
+           static_cast<std::uint32_t>(boot_sector[69]) << 16 | static_cast<std::uint32_t>(boot_sector[70]) << 24;
 }
 
 std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
@@ -654,8 +714,11 @@ bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>
 }
 
 const char* piece_reset_problem(const PieceWritePlaces& places) {
-    return places.allowed ? nullptr : "RiftWii's piece in IOS has the card and only reads it, so the request for the "
-                                      "restart can't be written";
+    if (!places.allowed)
+        return "RiftWii's piece in IOS has the card and only reads it, so the request for the restart can't be written";
+    if (places.card == 0)
+        return "the card has no serial number, so the request for the restart could not say which card it is for";
+    return nullptr;
 }
 
 std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map) {

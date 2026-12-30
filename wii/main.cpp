@@ -70,6 +70,9 @@
 #include "netsock.hpp"
 #include "online.hpp"
 #include "progress.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "pieceagain.hpp"
+#endif
 #include <ogc/wiilaunch.h>
 
 #include "reportsend.hpp"
@@ -629,6 +632,12 @@ int main() {
     // d2x NAND emulation hides it later (channel.cpp, ChannelTitle).
     riftwii::wii::ChannelTitle();
     bool sd_mounted = MountStartupSd();
+#ifdef RIFTWII_TEST_BUILD
+    // Before anything can write to the card.
+    using riftwii::wii::PieceAgain;
+    std::vector<std::string> piece_args;
+    PieceAgain piece_again = sd_mounted ? riftwii::wii::AskPieceAgain(piece_args) : PieceAgain::NoRequest;
+#endif
     AdoptCtgprReturnPath(sd_mounted);
     riftwii::wii::startup::Mark(Step::TestLimits);
     riftwii::wii::mem::TestBallast();  // test builds only
@@ -638,7 +647,16 @@ int main() {
     riftwii::wii::startup::Mark(Step::ArgumentsRead);
     std::vector<std::string> headless_args;
     riftwii::wii::HeadlessSource headless_source = riftwii::wii::HeadlessSource::Request;
+#ifdef RIFTWII_TEST_BUILD
+    if (piece_again == PieceAgain::Start) {
+        headless_args = piece_args;
+        headless_source = riftwii::wii::HeadlessSource::Continuation;
+    }
+    if (piece_again == PieceAgain::Start ||
+        (piece_again == PieceAgain::NoRequest && riftwii::wii::HeadlessArguments(headless_args, headless_source))) {
+#else
     if (riftwii::wii::HeadlessArguments(headless_args, headless_source)) {
+#endif
         // A headless start has no log before its first IOS reload, so it
         // asks here; the menu and autorun ask once their logs are open.
         riftwii::wii::mem::DetectDolphin();
@@ -647,6 +665,9 @@ int main() {
         // the console then leaves the USB Gecko to the log, instead of
         // mirroring every line to it a second time.
         if (sd_mounted && riftwii::wii::Settings().usb_gecko_log == "on") riftwii::wii::GeckoStart();
+#ifdef RIFTWII_TEST_BUILD
+        if (piece_again == PieceAgain::NoRequest)  // the question is on the console already
+#endif
         riftwii::wii::ConsoleStart(false);
         // A game carrying on (a GameCube program switch, a Wii game's own
         // Reset) looks like the launch the player saw start: a launch
@@ -664,7 +685,7 @@ int main() {
 #ifdef RIFTWII_TEST_BUILD
     // The Dolphin harness's test driver (make -f Makefile.wii TEST=1).
     riftwii::wii::startup::Mark(Step::Autorun);
-    if (riftwii::wii::AutorunPresent()) {
+    if (piece_again == PieceAgain::NoRequest && riftwii::wii::AutorunPresent()) {
         // Offline test cards need only autorun.txt. A room launch still requires its settings.
         struct stat settings;
         if (stat("sd:/riftwii/netplay.txt", &settings) == 0) riftwii::wii::ArmNetplay();
@@ -718,6 +739,9 @@ int main() {
     // let go of it, so once more before saying there is no card.
     if (!sd_mounted && restart.kind != riftwii::wii::RestartKind::None) {
         sd_mounted = MountStartupSd();
+#ifdef RIFTWII_TEST_BUILD
+        if (sd_mounted) sd_mounted = riftwii::wii::KeepCardWithPieceRequest();
+#endif
         if (sd_mounted) {
             AdoptCtgprReturnPath(true);
             OpenSessionLog(true);

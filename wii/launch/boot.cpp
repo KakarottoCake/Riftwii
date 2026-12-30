@@ -41,6 +41,7 @@
 #include "ios_reload.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "iosmemory.hpp"
+#include "pieceagain.hpp"
 #include "riftwii/iospiece.hpp"
 #endif
 #include "playerassign.hpp"
@@ -2657,7 +2658,10 @@ void prepare_restart_request(const BootOptions& options) {
         return;
     }
     // The next start has the console's own IOS again, so the request asks for the piece too.
-    if (piece) add_piece_request(g_extras.restart_args);
+    if (piece && !add_piece_request(g_extras.restart_args, options.piece_writes.card)) {
+        log_reset_lost(loses, "the request could not name the game and the card");
+        return;
+    }
 #endif
     if (ChannelTitle() == 0 && !restart_test_keep()) {
         log_reset_lost(loses, "the RiftWii channel is not installed, and it is what starts RiftWii again");
@@ -6566,6 +6570,10 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // failed channel launch, and an early return here (a section in the
     // loader's way) is never the pads plugin's (CodeRabbit on #593).
     pads_plugin_forget_refusal();
+#ifdef RIFTWII_TEST_BUILD
+    // The player was asked and said no, or a write went wrong.
+    if (CardOnlyReadProblem(error)) return false;
+#endif
     g_extras.game_id = files.game_id;
     NetStopForLaunch();
     const DolHeader& dol = files.program.dol;

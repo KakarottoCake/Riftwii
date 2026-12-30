@@ -921,6 +921,60 @@ bool same_places(const std::vector<Fragment>& a, const std::vector<Fragment>& b)
 }
 
 // Which files are the game's, and what of the card is left to write to.
+// A Reset's request counts for the card it was made on and the game it names, and for nothing else.
+void test_piece_request() {
+    using Args = std::vector<std::string>;
+    const Args reset = {"game=RMCP01", "from=sd", "path=sd:/wbfs/RMCP01.wbfs", "reset=1"};
+    std::string error;
+    PieceRequest request;
+    Args args = reset;
+    EXPECT_TRUE(!has_piece_request(args) && !take_piece_request(args, 0x718, request, error) && args == reset);
+    EXPECT_TRUE(!add_piece_request(args, 0) && args == reset);  // a card without a serial number
+    EXPECT_TRUE(add_piece_request(args, 0x718) && has_piece_request(args));
+    EXPECT_EQ(args.back(), std::string("piece=saves:RMCP01:00000718"));
+    const Args good = args;
+    EXPECT_TRUE(take_piece_request(args, 0x718, request, error) && args == reset);
+    EXPECT_TRUE(request.game == "RMCP01" && request.card == 0x718);
+
+    const auto refused = [&](Args changed, std::uint32_t card, const char* why) {
+        const Args before = changed;
+        error.clear();
+        EXPECT_FALSE(take_piece_request(changed, card, request, error));
+        EXPECT_TRUE(changed == before && request.game.empty() && request.card == 0);
+        EXPECT_TRUE(error.find(why) != std::string::npos);
+    };
+    const auto with = [&](std::size_t line, const char* text) {
+        Args changed = good;
+        changed[line] = text;
+        return changed;
+    };
+    refused(good, 0x719, "another SD card");
+    refused(good, 0, "another SD card");
+    refused(with(4, "piece=saves:RMCP01:00000000"), 0, "another SD card");
+    refused(with(0, "game=RMCE01"), 0x718, "another game");
+    refused(with(4, "piece=saves:RMCE01:00000718"), 0x718, "another game");
+    refused(with(4, "piece=saves"), 0x718, "older RiftWii");
+    refused(with(4, "piece=saves:RMCP01:718"), 0x718, "older RiftWii");
+    refused(with(4, "piece=saves:RMCP01:00000718 "), 0x718, "older RiftWii");
+    refused(with(4, "piece="), 0x718, "older RiftWii");
+    refused(with(0, "game=RMC"), 0x718, "one game");
+    refused(with(0, "gamecube"), 0x718, "one game");
+    refused(with(2, "game=RMCP01"), 0x718, "one game");
+    refused(with(2, "piece=saves:RMCP01:00000718"), 0x718, "one game");
+    refused(with(1, "from=usb"), 0x718, "reset itself");
+    refused(with(3, "reset=0"), 0x718, "reset itself");
+
+    std::uint8_t sector[512] = {};
+    sector[67] = 0x18;
+    sector[68] = 0x07;
+    sector[70] = 0xA0;
+    EXPECT_EQ(fat32_serial(sector), 0u);
+    sector[66] = 0x29;
+    EXPECT_EQ(fat32_serial(sector), 0xA0000718u);
+    sector[66] = 0x28;
+    EXPECT_EQ(fat32_serial(sector), 0xA0000718u);
+}
+
 void test_write_places() {
     std::vector<std::string> paths;
     std::string error;
@@ -954,7 +1008,9 @@ void test_write_places() {
     {
         // The launch gives the list back before it gets the game's Reset ready.
         PieceWritePlaces later = places;
-        EXPECT_TRUE(later.allowed && piece_reset_problem(later) == nullptr);
+        EXPECT_TRUE(later.allowed && piece_reset_problem(later) != nullptr);  // which card it is, is not known
+        later.card = 1;
+        EXPECT_TRUE(piece_reset_problem(later) == nullptr);
         later.give_back_list();
         EXPECT_TRUE(later.keep_out.empty() && later.allowed && piece_reset_problem(later) == nullptr);
         EXPECT_FALSE(piece_write_places(volume, {}, packs, later, error));
@@ -1567,6 +1623,7 @@ void test_refused_games() {
 }
 
 int main() {
+    test_piece_request();
     test_refused_games();
     test_changed_image();
     test_any_signature();

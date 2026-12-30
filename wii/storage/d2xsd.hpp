@@ -96,6 +96,9 @@ bool ios_piece_refuses_write(std::uint32_t sector, std::uint32_t count, const vo
 // A write failed, or nobody knows: from here on RiftWii writes nothing at all to
 // the card, through any driver, until it is started anew. Reading goes on.
 void keep_sd_unwritten();
+// libogc's driver without its write, for a card that must stay as it is until the player has
+// answered; whoever mounts it with sd_interface() again ends that.
+const DISC_INTERFACE* sd_interface_only_read();
 bool sd_kept_unwritten();
 bool sd_shared_by_ios_piece();
 #endif

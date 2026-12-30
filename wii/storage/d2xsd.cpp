@@ -249,7 +249,7 @@ const DISC_INTERFACE g_shared = {
     Serial<&g_io>::read,     refused_write,
     Serial<&g_io>::clear,    Serial<&g_io>::shutdown,
 };
-// The same with libogc's driver, after keep_sd_unwritten.
+// The same with libogc's driver, after keep_sd_unwritten and for sd_interface_only_read.
 const DISC_INTERFACE g_only_read = {
     DEVICE_TYPE_WII_SD,           FEATURE_MEDIUM_CANREAD | FEATURE_WII_SD,
     Serial<&__io_wiisd>::startup, Serial<&__io_wiisd>::inserted,
@@ -418,6 +418,7 @@ void keep_sd_unwritten() {
     g_kept_unwritten = true;
 }
 bool sd_kept_unwritten() { return g_kept_unwritten; }
+const DISC_INTERFACE* sd_interface_only_read() { return &g_only_read; }
 #endif
 
 bool libogc_sd_start() {

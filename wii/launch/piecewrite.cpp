@@ -308,7 +308,14 @@ bool FindPieceWritePlaces(const ImageGame& game, const std::vector<rt_entry>& en
         SayWithIosPiece("Piece saves: the packs' files that the game reads are " + std::to_string(sectors) +
                         " sectors in " + std::to_string(packs.size()) + " places, and are only read");
     }
-    return piece_write_places(volume.geometry(), files, packs, out, error);
+    if (!piece_write_places(volume.geometry(), files, packs, out, error)) return false;
+    alignas(32) u8 first[512];
+    if (!reader(volume.geometry().volume_lba, 1, first)) {
+        error = "the card's first sector could not be read";
+        return false;
+    }
+    out.card = fat32_serial(first);
+    return true;
 }
 
 bool BeginPieceSaves(PieceWritePlaces& places, std::string& error) {

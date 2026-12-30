@@ -484,17 +484,41 @@ RVZ) can come back after its own Reset:
    RiftWii channel to be installed, as with d2x.
 2. At the Reset the code beside the game writes that sector through the piece, then starts
    the channel. The console loads its own IOS for that, so **the piece is gone**.
-3. RiftWii starts, takes the request and deletes it. The line `piece=saves` in it says that
-   the game played through the piece with writes allowed. RiftWii then starts the piece in
-   IOS58 again and launches the game with the same packs, **writes to the card allowed
-   again**: the words given once count for the game that resets itself, too.
+3. RiftWii starts and finds the request. Its line `piece=saves:` names the game and the card
+   (the volume's serial number) and says that the game played through the piece with writes
+   allowed. **RiftWii never goes on by itself then.** Before anything else it mounts the card for
+   reading only and asks on screen, with the game's name, whether to start it again with writes to the
+   card allowed. It waits as long as it takes, and nothing is written meanwhile.
+4. **A** deletes the request and reads the card back, without libfat's cache, to see that it is gone.
+   Only then does RiftWii start the piece in IOS58 and launch the game with the same packs. If the
+   request can't be deleted, RiftWii says so, writes nothing more and starts nothing.
+   **B or HOME** (or Start) opens the menu with the card only read: no settings or log are
+   saved and no game starts until RiftWii is started again.
+
+The question comes at the next start **whenever that is**: the request can also be on the card because
+the power went, or because its write got no answer, and RiftWii can't tell those from a Reset. So the
+question also says that the card may be damaged and should be checked on a computer first, unless the
+game reset itself just now. After "no" the request is still there and the next start asks again;
+deleting `riftwii/restart.txt` on a computer ends that. It is only taken from that file, not from
+another loader's arguments, `launch.txt` or `gc/exec.txt`, where the line is refused. It is looked for
+before those and before `autorun.txt`.
+
+A request that names another card or another game than the one it starts, or none (from an older test build), is refused
+with the reason, and nothing is written. A card without a serial number gets no request, so the game's
+Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
+serial number** and can't be told from it.
+
+If the write of the request went unanswered and it is *not* on the card, nothing is there to ask about, and the next
+start is an ordinary one that writes its log and settings. A card with a request that is put in while
+RiftWii's menu is open is not asked about until the next start either.
+
+In Dolphin nobody can answer. There a test card's `sd:/riftwii/test/piece_again` with just `yes` or `no`
+in it, and no line end, does, in test builds only, and the log says so in one line. **No other card may have that file.**
 
 If the piece can't be started again (the hardware is locked, or IOS58 is another one), RiftWii
-says why and starts nothing. A RiftWii without the piece, such as every release, does not know
-the line, refuses the request and says so. When the write of the request fails, the channel is
-not started and the game restarts by itself, as without the words. One thing is worse than with
-d2x: when the request reached the card but no answer came, it can't be taken back, since the piece
-then writes nothing more. The next start of RiftWii, whenever that is, takes it for a Reset.
+says why and starts nothing; the request is gone by then. A RiftWii without the piece, such as every
+release, does not know the line. It deletes the request, refuses it and says so. When the write of the request fails, the channel is
+not started and the game restarts by itself, as without the words.
 
 The piece guards sectors, not names. A pack's code can use the "file" device to delete the
 game's own file from the card's folder, as with d2x. The file's data is still never written.

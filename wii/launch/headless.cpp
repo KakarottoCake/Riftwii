@@ -30,8 +30,8 @@
 #include "riftwii/imagevolume.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "iosmemory.hpp"
+#include "pieceagain.hpp"
 #include "piecewrite.hpp"
-#include "riftwii/iospiece.hpp"
 #endif
 
 namespace riftwii::wii {
@@ -238,15 +238,14 @@ bool parental_allows(const std::string& game_id, std::string& error) {
     return false;
 }
 
-bool launch(const std::vector<std::string>& given, HeadlessSource request_source, std::string& error) {
+bool launch(const std::vector<std::string>& args, HeadlessSource request_source, std::string& error) {
     HeadlessLaunch h;
 #ifdef RIFTWII_TEST_BUILD
-    std::vector<std::string> args = given;
-    // Only a game that played through RiftWii's piece in IOS leaves such a request. The
-    // console's own IOS runs again now, so the piece is started anew, or nothing is.
-    const bool piece = request_source == HeadlessSource::Continuation && take_piece_request(args);
-#else
-    const std::vector<std::string>& args = given;
+    // Only a game that played through RiftWii's piece in IOS leaves a request that is asked
+    // about. The console's own IOS runs again now, so the piece is started anew, or nothing
+    // is. A line for the piece from anywhere else is still in `args`, which refuses it.
+    std::string piece_game;
+    const bool piece = TakePieceAgain(piece_game) && request_source == HeadlessSource::Continuation;
 #endif
     if (!parse_headless_launch(args, h, error)) return false;
     const bool continuation = request_source == HeadlessSource::Continuation;
@@ -256,8 +255,9 @@ bool launch(const std::vector<std::string>& given, HeadlessSource request_source
             error = "a request for RiftWii's piece that is not of a game on the SD card that reset itself";
             return false;
         }
-        logf("The game played through RiftWii's piece in IOS, with writes to the card allowed: the piece is started "
-             "again first\n");
+        logf("The game played through RiftWii's piece in IOS, with writes to the card allowed, and the question whether "
+             "to do that again was answered with yes%s: the piece is started again first\n",
+             PieceAgainAnsweredByTestCard() ? " (by the test card's file " RIFTWII_PIECE_AGAIN_FILE ", not by a player)" : "");
         if (!StartIosFromMemory(58, IosPiece::Count, false, error)) {
             if (reload_terminal_failure()) halt_after_terminal_reload();
             return false;
@@ -450,6 +450,10 @@ bool launch(const std::vector<std::string>& given, HeadlessSource request_source
         });
     };
 #ifdef RIFTWII_TEST_BUILD
+    if (piece && (state.game_id != piece_game || source.game.id != piece_game)) {
+        error = "the request is for " + piece_game + ", and the game on the card is another one";
+        return false;
+    }
     if (piece && !(error = IosPieceGameProblem(source)).empty()) return false;
     const bool booted = LaunchWithPieceSaves(piece, error, start);
 #else
