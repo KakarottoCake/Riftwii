@@ -411,6 +411,11 @@ there on only the code beside the game writes. That is the code that does it wit
 (`runtime/rtfs.c`, `runtime/rtfat.c`), with the same requests: whole sectors, one cluster at
 most at a time. It sends a failed one up to eight times in all.
 
+That code does not keep up the card's note of how much is free (FSInfo), as with d2x. After a game made
+its save, the note still has libfat's number from before the game, too high by the clusters of
+the save's files. A computer's check of the card names that and offers to correct it. It is no damage: the
+note is a hint, and what is free is read from the FAT itself.
+
 The copy of the console's save is made by that code, at the game's first call and so while the
 piece has the card. It opens the console's files for reading only. When it is cut short, the
 mark stays, and the next launch finishes the copy or stops.
@@ -489,7 +494,8 @@ RVZ) can come back after its own Reset:
    (the volume's serial number) and says that the game played through the piece with writes
    allowed. **RiftWii never goes on by itself then.** The first thing it does with the card is
    to mount it for reading only and look for such a request; libfat may correct the card's note of
-   free space as it mounts it for writing, so that comes later. Then it asks on screen, with the
+   free space as it mounts it for writing, so that comes later. The file that the request names must
+   still hold that game, by the disc's header in it. Then RiftWii asks on screen, with the
    game's name. It waits as long as it takes, and nothing is written meanwhile.
 4. The answers:
    - **A** starts the game again, with writes to the card allowed.
@@ -501,7 +507,9 @@ RVZ) can come back after its own Reset:
 A and B first delete the request and read the card back, without libfat's cache, to see that it is
 gone. Only then does RiftWii start its piece in IOS58 and the game with the same packs, or open its
 menu. If the delete, any other write to the card or the reading back fails, RiftWii says so, writes
-nothing more (not what libfat still holds either) and leaves. There is no menu then.
+nothing more (not what libfat still holds either) and leaves. There is no menu then. **The first write
+that fails in these steps is the last one the card gets**: the card's driver itself stops there, as libfat
+would go on with its other writes and try the failed one again.
 
 A Wii Remote answers, or a GameCube controller in the Wii's own ports, where Start is HOME. The
 GameCube adapter and USB controllers don't work there, so on a Wii U only a Wii Remote does.
@@ -512,23 +520,29 @@ question also says that the card may be damaged and should be checked on a compu
 game reset itself just now. The request is only taken from that file, not from
 another loader's arguments, `launch.txt` or `gc/exec.txt`, where the line is refused. It is looked for
 before those and before `autorun.txt`, also when the card can only be mounted after RiftWii's
-restart has loaded a fresh IOS.
+restart has loaded a fresh IOS. That restart may be on its way to a cIOS, to read or copy a disc. Then the
+question comes under the fresh IOS58, and the cIOS after it.
 
 A request that names another card or another game than the one it starts, or none (from an older test build), is refused
-with the reason, and nothing is written. A card without a serial number gets no request, so the game's
+with the reason, and nothing is written. So is one whose file on the card can't be read or holds another game
+by now. B and HOME are there then, A is not. **A `restart.txt` that can't be read or understood** may be such a
+request. The screen says that and no more, and has B and HOME too. An empty one, or none, is no
+request: libfat tells a missing file from one that it could not read (`ENOENT` only for the first). A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 
 If the write of the request went unanswered and it is *not* on the card, nothing is there to ask about, and the next
-start is an ordinary one that writes its log and settings. A card with a request that is put in while
-RiftWii's menu is open is not asked about until the next start either.
+start is an ordinary one that writes its log and settings. A card that is put in while
+RiftWii's menu is open is first looked at in the same way. With a request on it, or a `restart.txt`
+that can't be read, the menu leaves it alone and goes on without a card; the next start asks.
 
 In Dolphin nobody can answer. There a test card's `sd:/riftwii/test/piece_again` with just `yes`, `menu`
 or `leave` in it, and no line end, does, in test builds only, and the log says so in one line. **On a console
 the file is ignored**, with a line on screen. Dolphin with the console's real IOS does not have the device by
 which RiftWii knows it otherwise, so RiftWii also looks whether the processor's data cache is missing: a
 change that is thrown out of the cache is lost on a console, but not in Dolphin (unless its cache
-emulation is on, and then the file is ignored too).
+emulation is on, and then the file is ignored too). **That a console passes for one is not proven until it
+has run there.**
 
 If the piece can't be started again (the hardware is locked, or IOS58 is another one), RiftWii
 says why and starts nothing; the request is gone by then. A RiftWii without the piece, such as every
@@ -770,8 +784,24 @@ runs, fourteen of them as they should be):
 - The pack with made-up downloadable content started. The script counted one title where RiftWii's log says
   two, and RiftWii is right: it serves a title's folder named in capitals under both spellings.
 
-The question was changed after those runs: its answers, its text, its place in MEM2 and that the card is
-only read before it. Its steps have host tests, and the screen itself has not run since.
+**Saves a fourth time, in Dolphin only** (the same day, commit aa515d87b, one run of each, nineteen
+runs, all as they should be). They were made before the corrections that are named below.
+
+- What went well the third time did so again.
+- **At the game's own Reset** both games wrote a request with where they are on the card. The next start asked,
+  was answered with yes, deleted the request, read the card back, started the piece again and then the game
+  with its save. The test started RiftWii then, not the channel.
+- **The question** was on screen, from a picture in MEM2, with no answer for as long as the run took. Not
+  one byte of the card changed, nor with a request made on another card.
+- **B** took the request off and opened RiftWii's menu. No other file changed than on a start without a request.
+- **HOME** changed not one byte, and RiftWii went to leave. Dolphin has nothing there to leave for.
+- After a game had made its save, FSInfo's number was too high by just the clusters of its files: 2, 3 and 93.
+  The check of the file system had no other complaint.
+
+Corrected since, with host tests, and not run yet: the first failed write ends all others while the
+request is taken off; the request's file must still hold the game; what the screen says of a `restart.txt` that
+can't be understood; a card that is only mounted later, or put in at the menu, is looked at before it can be
+written; and the question's picture is given back before the menu or a launch.
 
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes
@@ -808,10 +838,11 @@ works, and with the card gone the read fails.
   fails.
 - **A game that saves through the piece on a Wii.** Dolphin has shown only the two games
   above.
-- **The question about a Reset's request** as it is now: on screen, in MEM2, with its buttons on a real
+- **The question about a Reset's request** on a real Wii: its picture in MEM2, its buttons on a real
   controller, and the ways out of it. The host tests have its steps in their order, with each one failing, and
   which button is which answer.
-- **That a console ignores `piece_again`.** The check for a data cache has not run on one.
+- **That a console ignores `piece_again`.** The check for a data cache is unproven: it has not run on one.
+- **A write that fails while the request is taken off.** Only host tests have it.
 - **A card that is pulled or swapped**, but on the made-up card.
 - **Parts of the write test that no host test has**: the words it needs, that libfat lets go
   of the card before the counts are read and the game's image goes, and its asking for
@@ -820,7 +851,7 @@ works, and with the card gone the read fails.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
 - **The game's own Reset** from its press to the game again, in one go. Dolphin does not start the
-  channel for the game there, and taking up a request that a game itself has left has not worked yet (see above).
+  channel for the game there. The two halves have run one after the other (see above).
 - **A game that uses a pack's downloadable content.** In Dolphin a pack with made-up content
   started, and no game asked for that content.
 - **An ISO up to a title screen.**
