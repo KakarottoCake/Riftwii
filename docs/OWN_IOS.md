@@ -721,9 +721,24 @@ c19819e86, made-up cards, one run of each). Five runs, all as they should be:
 
 After each run a check of the card's file system found nothing wrong, and the game's file was
 byte for byte the same. Dolphin's card never fails, never stays busy and can't be pulled, so
-this says nothing about faults. What changed since then (the questions before and after a
-write, only what changed being written, the way out when something is in doubt) has run in host
-tests only.
+this says nothing about faults.
+
+**Saves again, in Dolphin only** (the same day, commit d31ceda06, one run of each, thirteen runs).
+The script's verdict was "fail" for ten of them, mostly because no game's Reset was made ready: a
+mistake of RiftWii's, corrected since. What those runs do show:
+
+- New Super Mario Bros. Wii made its save on the card and read it back in a second start, and
+  got a copy of the console's save; Mario Kart Wii with the pack got a copy of the console's
+  four files. No write was refused or failed, none went to a file that is only read, the console's own
+  saves were not written, and the cards were in order afterwards. The pack with
+  made-up downloadable content started, and its files were counted as only read.
+- When RiftWii ran out of memory or crashed while it wrote, it said that the card may be
+  damaged, wrote nothing after that and started no game. No write had been refused there.
+- The run with a refused write shows nothing: the test build crashed before that write, by a
+  trap that Dolphin takes and a Wii would not.
+
+RiftWii changed after those runs: a failed write now ends all writes at once, the flush on the way out, the Reset's
+request and the question about it. That has run in host tests only, and the question in none.
 
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes
@@ -758,8 +773,11 @@ works, and with the card gone the read fails.
   fails.
 - **A game that saves through the piece on a Wii.** Dolphin has shown only the two games
   above.
-- **RiftWii's way out when a write is in doubt**, when it runs out of memory or crashes
-  while it writes. Only the driver's part, that nothing is written any more, has host tests.
+- **RiftWii's way out after a write that was refused or failed.** Only the driver's part, that
+  nothing is written any more, has host tests. The ways out of memory and after a crash ran in Dolphin
+  before they were changed.
+- **The question about a Reset's request**, on screen, with its buttons, and the menu with a card that is
+  only read. The host tests only have the request's line and which card and game it is taken for.
 - **A card that is pulled or swapped**, but on the made-up card.
 - **Parts of the write test that no host test has**: the words it needs, that libfat lets go
   of the card before the counts are read and the game's image goes, and its asking for
@@ -769,7 +787,8 @@ works, and with the card gone the read fails.
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
 - **The game's own Reset** with a pack or an RVZ, with or without the words. No test at all
   has run RiftWii's part of the way back: taking the request and starting the piece again.
-- **A pack with downloadable content**, in Dolphin or on a Wii.
+- **A game that uses a pack's downloadable content.** In Dolphin a pack with made-up content
+  started, and no game asked for that content.
 - **An ISO up to a title screen.**
 - **A fourth game.** Super Mario Galaxy, Mario Kart Wii and New Super Mario Bros. Wii are
   the only three that ran.
