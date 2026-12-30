@@ -402,9 +402,13 @@ struct Slot {
     u32 wii_sector = 0x80000000;  // has the word of a Wii disc's start
 
     static u32 word_on_card(u32 sector, u32 word) { return (sector * 128 + word) * 2654435761u ^ sector; }
+    // IOS's driver runs on the same ARM, so its answer can be in the data cache alone,
+    // and is lost when that is dropped. False: written to memory behind the cache.
+    bool answers_in_cache = true;
     u32 answer(u32 at, std::initializer_list<u32> words) {
         for (const u32 word : words) {
-            arm.memory[at] = word;
+            if (answers_in_cache) arm.leave_in_cache(at, word);
+            else arm.memory[at] = word;
             at += 4;
         }
         return 0;
@@ -856,10 +860,12 @@ void check_sum(Piece& p, u32 sector, u32 count) {
 
 void test_card() {
     const struct {
-        bool ready, high_capacity;
-    } cards[] = {{true, true}, {true, false}, {false, true}, {false, false}};
+        bool ready, high_capacity, answers_in_cache;
+    } cards[] = {{true, true, true},  {true, false, true},  {false, true, true},  {false, false, true},
+                 {true, true, false}, {true, false, false}, {false, true, false}, {false, false, false}};
     for (const auto& card : cards) {
         Piece p(changed());
+        p.slot.answers_in_cache = card.answers_in_cache;
         p.slot.ready = card.ready;
         p.slot.high_capacity = card.high_capacity;
         EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
