@@ -760,6 +760,44 @@ PieceRequestFound find_piece_request(const std::string& text, std::vector<std::s
     return PieceRequestFound::Unclear;
 }
 
+namespace {
+bool is_small_fat_boot_sector(const std::uint8_t* b) {
+    const std::uint32_t sector = le16(b + 0x0B), cluster = b[0x0D], reserved = le16(b + 0x0E), fats = b[0x10];
+    const std::uint32_t root_entries = le16(b + 0x11), fat = le16(b + 0x16);
+    const std::uint32_t total = le16(b + 0x13) != 0 ? le16(b + 0x13) : le32(b + 0x20);
+    if ((b[0] != 0xEB && b[0] != 0xE9 && b[0] != 0xE8) || b[0x1FE] != 0x55 || b[0x1FF] != 0xAA) return false;
+    if (sector != 512 && sector != 1024 && sector != 2048 && sector != 4096) return false;
+    if (cluster == 0 || (cluster & (cluster - 1)) != 0 || reserved == 0 || fats < 1 || fats > 2) return false;
+    if (root_entries == 0 || fat == 0) return false;  // FAT32 has neither
+    const std::uint32_t data = reserved + fats * fat + (root_entries * 32 + sector - 1) / sector;
+    if (total <= data) return false;
+    const std::uint32_t clusters = (total - data) / cluster;
+    if (clusters == 0 || clusters > 65524) return false;
+    return std::uint64_t(fat) * sector * 8 >= std::uint64_t(clusters + 2) * (clusters < 4085 ? 12 : 16);
+}
+}  // namespace
+
+bool is_small_fat_card(const BlockReader& card) {
+    Fat32Volume volume;
+    std::string error;
+    std::uint8_t first[kFatBlockBytes], boot[kFatBlockBytes];
+    if (Fat32Volume::mount(card, volume, error) || !card(0, 1, first)) return false;
+    if (is_small_fat_boot_sector(first)) return true;
+    if (first[0x1FE] != 0x55 || first[0x1FF] != 0xAA) return false;
+    bool found = false;
+    for (const std::uint8_t* part = first + 0x1BE; part != first + 0x1FE; part += 16) {
+        const std::uint32_t at = le32(part + 8);
+        if (part[4] == 0 || at == 0) continue;
+        if (!card(at, 1, boot)) return false;  // it could be FAT32
+        found = found || is_small_fat_boot_sector(boot);
+    }
+    return found;
+}
+
+bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it) {
+    return is_small_fat_card(card) ? libfat_misses_it() : piece_request_missing(card);
+}
+
 bool piece_request_missing(const BlockReader& card) {
     Fat32Volume volume;
     Fat32File found;
@@ -769,7 +807,7 @@ bool piece_request_missing(const BlockReader& card) {
 }
 
 PieceRequestFound unopened_piece_request(bool missing, const BlockReader& card, std::string& why) {
-    if (missing && piece_request_missing(card)) return PieceRequestFound::None;
+    if (missing && (piece_request_missing(card) || is_small_fat_card(card))) return PieceRequestFound::None;
     why = missing ? "it is not certain that no restart.txt is on the card, which can't be read well enough"
                   : "restart.txt is on the card but can't be read";
     return PieceRequestFound::Unclear;

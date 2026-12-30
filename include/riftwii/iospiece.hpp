@@ -208,10 +208,16 @@ enum class PieceRequestFound {
 // request that waits for the game's Reset, which is none, as is an empty file.
 PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why);
 constexpr const char* kPieceRequestOnCard = "/riftwii/restart.txt";
+// Whether the card is surely FAT12 or FAT16. No request is ever made on one: a launch that may write
+// needs a FAT32 card (FindPieceWritePlaces). False for one with a FAT32 volume on it too, and
+// when a sector that says so can't be read.
+bool is_small_fat_card(const BlockReader& card);
 // Whether the card itself says that there is no such file. False too when it can't be read.
 bool piece_request_missing(const BlockReader& card);
+// The same after the delete. A FAT12 or FAT16 card has only libfat to ask, mounted afresh.
+bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it);
 // For a restart.txt that could not be opened, `missing` as libfat has it: None only when the card's
-// own folders say so too.
+// own folders say so too, or it is a FAT12 or FAT16 one.
 PieceRequestFound unopened_piece_request(bool missing, const BlockReader& card, std::string& why);
 // Whether the image that a request names, a file `name` on the card (of a split WBFS the first), still
 // is that game, by the disc's own header in it. Empty, or why not.

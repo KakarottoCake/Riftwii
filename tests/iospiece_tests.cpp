@@ -1292,6 +1292,78 @@ void test_piece_request_unopened() {
     const BlockReader none = [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; };
     EXPECT_FALSE(look(true, none));
 
+    // FAT12 and FAT16, which no request is made on: libfat's word is enough. `at`: behind a partition table.
+    const auto small = [](std::uint32_t total, std::uint32_t fat, std::uint32_t at) {
+        Bytes image((at + 1) * 512);
+        std::uint8_t* const b = &image[at * 512];
+        b[0] = 0xEB;
+        fatimg::put16(b + 0x0B, 512);
+        b[0x0D] = 4;
+        fatimg::put16(b + 0x0E, 1);
+        b[0x10] = 2;
+        fatimg::put16(b + 0x11, 512);
+        if (total < 0x10000) fatimg::put16(b + 0x13, total);
+        else fatimg::put32(b + 0x20, total);
+        fatimg::put16(b + 0x16, fat);
+        if (at != 0) {
+            image[0x1BE + 4] = 6;
+            fatimg::put32(&image[0x1BE + 8], at);
+            fatimg::put32(&image[0x1BE + 12], total);
+        }
+        for (const std::size_t end : {std::size_t(0), std::size_t(at) * 512}) {
+            image[end + 0x1FE] = 0x55;
+            image[end + 0x1FF] = 0xAA;
+        }
+        return image;
+    };
+    const auto reader_of = [](const Bytes& image) -> BlockReader {
+        return [&image](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+            if ((first + count) * 512 > image.size()) return false;
+            std::memcpy(out, &image[first * 512], count * 512);
+            return true;
+        };
+    };
+    for (const std::uint32_t at : {0u, 63u}) {
+        for (const Bytes& image : {small(80000, 80, at), small(8000, 6, at)}) {
+            EXPECT_TRUE(is_small_fat_card(reader_of(image)));
+            EXPECT_TRUE(look(true, reader_of(image)));
+            EXPECT_FALSE(look(false, reader_of(image)));
+            for (const bool gone : {true, false}) EXPECT_EQ(piece_request_gone(reader_of(image), [&] { return gone; }), gone);
+            // Nothing that is not whole counts: its first sector, or the partition's, is junk or can't be read.
+            for (const std::size_t part : {std::size_t(0x0B), std::size_t(0x0D), std::size_t(0x0E), std::size_t(0x10), std::size_t(0x11),
+                                           std::size_t(0x16), std::size_t(0x1FE)}) {
+                Bytes junk = image;
+                junk[at * 512 + part] = 0;
+                if (part == 0x0B || part == 0x11) junk[at * 512 + part + 1] = 0;  // 512 has its bits there
+                EXPECT_FALSE(look(true, reader_of(junk)));
+            }
+            const BlockReader good = reader_of(image);
+            for (const std::uint64_t bad : {std::uint64_t(0), std::uint64_t(at)})
+                EXPECT_FALSE(look(true, [&](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+                    return first != bad && good(first, count, out);
+                }));
+        }
+    }
+    EXPECT_FALSE(look(true, reader_of(small(80000, 70, 0))));   // a FAT too small for its clusters
+    EXPECT_FALSE(look(true, reader_of(small(400000, 400, 0))));  // more clusters than FAT16 has
+    EXPECT_FALSE(look(true, reader_of(Bytes(512, 0xB6))));
+    Bytes exfat = small(80000, 80, 0);
+    std::memcpy(&exfat[3], "EXFAT   ", 8);
+    std::fill(exfat.begin() + 11, exfat.begin() + 64, 0);
+    EXPECT_FALSE(look(true, reader_of(exfat)));
+    // FAT32 has our own reader's word, whatever libfat says.
+    for (const bool says : {true, false}) {
+        EXPECT_TRUE(piece_request_gone(without.reader(), [&] { return says; }));
+        EXPECT_FALSE(piece_request_gone(with.reader(), [&] { return says; }));
+        EXPECT_FALSE(piece_request_gone(none, [&] { return says; }));
+    }
+    for (const fatimg::Image* const image : {&fresh, &without, &with}) EXPECT_FALSE(is_small_fat_card(image->reader()));
+    // A second partition that can't be read could be FAT32.
+    Bytes two = small(80000, 80, 63);
+    two[0x1CE + 4] = 0x0C;
+    fatimg::put32(&two[0x1CE + 8], 90000);
+    EXPECT_FALSE(look(true, reader_of(two)));
+
     // The number of the card that the request is for: one that can't be read is not another one.
     fatimg::Image numbered = card(true, true);
     numbered.boot()[66] = 0x29;

@@ -529,8 +529,9 @@ by now, or is no Wii disc. B and HOME are there then, A is not. **A `restart.txt
 request. The screen says that and no more, and has B and HOME too. An empty one, or none, is no
 request. **For none, two readers must agree**: libfat, which says `ENOENT` for a missing file and `EIO` for a card
 that can't be read, and then RiftWii's own FAT32 reader. If that finds the file, or can't read the card, the
-question comes. So it does at each start with a card that libfat reads and that one does not, such as a FAT16 one,
-and B can't open the menu there: test builds need a FAT32 card. A card without a serial number gets no request, so the game's
+question comes. On a FAT12 or FAT16 card libfat's word is enough, if the card's first sectors say that it is a whole one of those: no request is ever made
+there, as a launch with the words is refused without a FAT32 card. A `restart.txt` on such a card is still asked about, and B opens the menu once
+libfat, mounted afresh, finds it gone. A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 

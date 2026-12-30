@@ -187,7 +187,8 @@ public:
         Fat32Volume volume;
         std::string error;
         if (!Fat32Volume::mount(ReadBlocks, volume, error)) {
-            why = "the card's file system can't be read (" + error + ")";
+            why = is_small_fat_card(ReadBlocks) ? "the card is FAT12 or FAT16, and a request is only ever made on a FAT32 one"
+                                                : "the card's file system can't be read (" + error + ")";
             return PieceRequestFound::Refused;
         }
         std::uint32_t serial = 0;
@@ -229,7 +230,15 @@ public:
     // One that is not there any more is as good.
     bool remove_request() override { return std::remove(kRequestFile) == 0 || errno == ENOENT; }
 
-    bool request_is_gone() override { return libogc_sd_start() && piece_request_missing(ReadBlocks); }
+    bool request_is_gone() override {
+        return libogc_sd_start() && piece_request_gone(ReadBlocks, [this] {
+                   std::string text;
+                   bool missing = false;
+                   const bool gone = mount_to_read() && !ReadStart(kRequestFile, text, missing) && missing;
+                   unmount();
+                   return gone;
+               });
+    }
 
     bool write_failed() override { return sd_write_failed(); }
     void first_failure_ends_writes(bool on) override { first_failed_sd_write_ends_all(on); }
