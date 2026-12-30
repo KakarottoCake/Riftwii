@@ -1010,6 +1010,21 @@ void test_card_ranges() {
         EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1, 8, 0x13600010), kBadRequest);
         EXPECT_EQ(p.now(IOSRT_CARD_SUM, 5, 1, 8, 0x13600000, 4), kBadRequest);
         EXPECT_EQ(p.slot.reads, 0);
+        // Another range than the one before in the same place: not that one, from the
+        // ARM's cache. The old one has a length that would keep the piece busy.
+        const u32 next = 0x13500000 + (static_cast<u32>(p.requests.size()) + 1) * 0x40;
+        p.arm.memory[next] = 9;
+        p.arm.memory[next + 4] = 0x00400000;
+        EXPECT_TRUE(p.arm.seen(next) == 9 && p.arm.seen(next + 4) == 0x00400000);
+        check_sum(p, 77, 3);
+        p.ask(6, IOSRT_CARD_SUM, 0x13600000, 32);  // not in a line of its own
+        p.arm.memory[p.requests.back() + 16] = next + 16;
+        p.arm.memory[p.requests.back() + 20] = 8;
+        p.arm.memory[next + 16] = 5;
+        p.arm.memory[next + 20] = 1;
+        p.run();
+        EXPECT_FALSE(p.arm.failed);
+        EXPECT_EQ(p.replies.back().second, kBadRequest);
         check_sum(p, high_capacity ? 0xFFFFFFFF : 0x7FFFFF, 1);
     }
 }
