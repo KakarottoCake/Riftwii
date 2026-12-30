@@ -422,6 +422,8 @@ the debug port that the card may be damaged and must be checked on a computer, w
 seconds and leaves. It does the same when it runs out of memory while it writes, after
 letting libfat write what it had kept back. When it crashes there, the crash screen says so too
 and nothing is saved. In each case the log on the card says nothing of it.
+A test card can ask for these: `sd:/riftwii/test/piece_trouble` with just `memory`, `crash`
+or `refused` in it, and no line end.
 
 **When a game's write fails for good** (after three tries, or when nobody can tell what the card
 did) the piece takes no more writes until the console restarts. The game gets an error for
