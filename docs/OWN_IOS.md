@@ -616,8 +616,7 @@ there, as a launch with the words is refused without a FAT32 card. A `restart.tx
 libfat, mounted afresh, finds it gone. A card with only a GPT, or with its volume in an extended partition, or with exFAT, is mounted by
 neither of the two: RiftWii runs without a card then, so it asks nothing and writes nothing. That was read from the object code of
 the installed libdvm 2.1.0 and not tried with such a card. The word "exfat" is in that library, but only in the part that
-names a card's file system; the one file system driver in it is for FAT. RiftWii uses that part only where it calls `fatInitDefault`, after a launch
-that failed once it had let go of the card, and it skips extended partitions. A card without a serial number gets no request, so the game's
+names a card's file system, which a test build doesn't use; the one file system driver in it is for FAT. A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 
@@ -625,8 +624,8 @@ If the write of the request went unanswered and it is *not* on the card, nothing
 start is an ordinary one that writes its log and settings. A card that is put in while
 Home is open is first looked at in the same way. With a request on it, or perhaps
 one, Home says so and goes on without a card, and the next start asks. Until that card is taken out it is not looked at again,
-and RiftWii's SD driver refuses every write, also when an IOS reload mounts the card again. `fatInitDefault` (above) is the exception: it mounts
-with libogc's own driver, which refuses nothing. Home starts no game from a tile while a card is left alone, so that should not be reached. While nobody watches
+and RiftWii's SD driver refuses every write, also when an IOS reload mounts the card again. That covers what RiftWii
+itself writes: a game that runs, or d2x's NAND emulation, writes to the card without that driver. Home starts nothing from a tile while a card is left alone. While nobody watches
 the slot, under a window over Home, the card can be swapped. Home notices that afterwards, as the new one can't be read before the driver
 starts anew or has another first sector, and looks at it as at any other. **That is an assumption, not tried on a Wii**: it needs libogc's read to fail on the new card, or the two
 first sectors to differ, and two partitioned cards can have the same one. A normal card is then taken for the one left alone:
@@ -1067,11 +1066,22 @@ steps only. New in these runs:
   be damaged, asked the card for no write at all, started nothing and left. Not one byte changed. In which
   step it noticed, the mount or the delete, is not in its words.
 
-Corrected after those runs, and not run yet. With host tests: the second reader that must agree that there is no
-request, and FAT12 and FAT16 cards; the reasons on screen for a `restart.txt` that can't be read, a file that is no Wii disc and a serial number that can't be
+Corrected after those runs, and what of it had not run in the sixth round below either. With host tests: the reasons on screen for a `restart.txt` that can't be read, a file that is no Wii disc and a serial number that can't be
 read; when a card at Home starts and stops being left alone, the swap that nobody saw included; and the SD driver's refusal of
 writes meanwhile. Only compiled, with no test at all: Home's use of those two, its notice and its other words for such a
 card, and B when the question had no picture in MEM2.
+
+**Saves a sixth time, in Dolphin only** (the same day, commit 10259352c, one run of each, twenty-six runs, all
+as they should be). It is the build with the saves alone (version 10 of the piece), not the one with the parts together. Nothing of
+the Mac was bound to an emulated remote or pad, and the remote's reports have no button in any run. The twenty-three of the fifth round went as they had. New:
+
+- **The question stood without an answer** in two more runs, for 109 seconds each. Not one byte of the card changed.
+- **A FAT16 card** without a request: nothing was asked, and RiftWii's menu opened.
+- A second reader must now agree that there is no request. It did in every run that starts without one on a FAT32 card.
+
+After those runs only this was changed in RiftWii: a launch that failed after RiftWii had let go of the card, to load the game's own IOS,
+got it back with `fatInitDefault`, and now gets it through RiftWii's SD driver as everywhere else. That has not run. No
+launch with the piece gets there, as it keeps the IOS that is running.
 
 **The parts together with saves, in Dolphin only** (the same day, version 13 of the piece, commit 0edc3d025, one run of
 each, thirty-five runs). It was the first run of a piece that can both read a USB drive and write to the
@@ -1093,8 +1103,8 @@ card, one of the two in each run. The script passed thirty-two and failed three:
   compared with had left open, so `whatsnew_seen.txt` differed. Here too the remote's reports have A down once, from 16.81 to 16.88 seconds.
 
 What pressed A is not in the logs. The Mac's mouse fits: Dolphin binds A to its left button by itself, those runs had that binding,
-and the Mac was in use. Until the last two have run again with nothing of the Mac bound, that round has not shown that the
-question waits for an answer. The fourth and the fifth round of saves had.
+and the Mac was in use. So that round has not shown that the question waits for an answer. The fourth, the fifth and the sixth
+round of saves have, the sixth with nothing of the Mac bound. The parts together have not run that way yet.
 
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes

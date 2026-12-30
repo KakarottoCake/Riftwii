@@ -6593,7 +6593,13 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             error += "; additionally could not remount SD after USB boot failure";
         }
     } else {
+#ifdef RIFTWII_TEST_BUILD
+        // Not fatInitDefault: it mounts with libogc's own driver, which knows nothing
+        // of a card that RiftWii must not write to (keep_sd_unwritten, leave_sd_alone).
+        fatMountSimple("sd", sd_interface());
+#else
         fatInitDefault();  // give the caller its card back so it can log this
+#endif
     }
     if (!error.empty()) logf("Boot failed: %s\n", error.c_str());
     return false;
