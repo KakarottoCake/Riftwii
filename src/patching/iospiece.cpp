@@ -11,6 +11,7 @@
 #include "riftwii/byteorder.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/launchargs.hpp"
+#include "riftwii/osrestart.hpp"
 #include "riftwii/rvz.hpp"
 
 namespace riftwii {
@@ -751,6 +752,15 @@ bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>&
     if (add_piece_request(args, places.card)) return true;
     why = "the request could not name the game and where it is on the card";
     return false;
+}
+
+const char* piece_pad_reset_blocked(const PadResetLaunch& launch, const char* why) {
+    PadResetLaunch free = launch;
+    free.sd_card_free = true;
+    const char* other = nullptr;
+    return why != nullptr && pad_hook_takes_reset(free, other)
+               ? "RiftWii's piece in IOS has the SD card the request is written to"
+               : why;
 }
 
 PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why) {

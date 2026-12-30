@@ -2637,6 +2637,9 @@ void prepare_restart_request(const BootOptions& options) {
 #endif
         const char* blocked = nullptr;
         if (!pad_hook_takes_reset(launch, blocked)) {
+#ifdef RIFTWII_TEST_BUILD
+            if (sd_held_by_ios_piece()) blocked = piece_pad_reset_blocked(launch, blocked);
+#endif
             if (blocked != nullptr) {
                 launch_logf("Reset: the game's own Reset restarts it as it always does, without the GameCube adapter or USB "
                      "controllers: %s\n", blocked);

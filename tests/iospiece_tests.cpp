@@ -7,6 +7,7 @@
 #include "iospiece_machine.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/launchargs.hpp"
+#include "riftwii/osrestart.hpp"
 #include "riftwii/restartlaunch.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/source.hpp"
@@ -1953,6 +1954,29 @@ void test_console_text() {
     EXPECT_EQ(console_text("", 7, 2), std::string("\n"));
 }
 
+// Without RiftWii's runtime: the piece has the card, not d2x, but the other reasons stay.
+void test_pad_reset_blocked() {
+    const auto reason = [](const PadResetLaunch& launch) {
+        const char* why = nullptr;
+        EXPECT_FALSE(pad_hook_takes_reset(launch, why));
+        why = piece_pad_reset_blocked(launch, why);
+        return std::string(why != nullptr ? why : "");
+    };
+    PadResetLaunch launch;
+    launch.reset_wanted = launch.pads_on = true;
+    launch.sd_card_free = false;
+    EXPECT_EQ(reason(launch), std::string("RiftWii's piece in IOS has the SD card the request is written to"));
+    PadResetLaunch code = launch;
+    code.code_build = true;
+    EXPECT_TRUE(reason(code).find("code build") != std::string::npos);
+    PadResetLaunch checked = launch;
+    checked.hooks_allowed = false;
+    EXPECT_TRUE(reason(checked).find("checks its own code") != std::string::npos);
+    PadResetLaunch none = launch;
+    none.pads_on = false;
+    EXPECT_EQ(reason(none), std::string());
+}
+
 // What the launch asks for its saves and its Reset, in its order.
 void test_piece_launch() {
     PieceWritePlaces places;
@@ -3123,6 +3147,7 @@ void test_refused_games() {
 int main() {
     test_piece_request();
     test_piece_question();
+    test_pad_reset_blocked();
     test_piece_launch();
     test_piece_request_as_written();
     test_console_text();

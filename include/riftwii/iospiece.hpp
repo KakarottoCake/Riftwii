@@ -35,6 +35,7 @@
 #include "riftwii/usbgame.hpp"
 
 namespace riftwii {
+struct PadResetLaunch;  // osrestart.hpp
 
 namespace ios_piece {
 // A part of IOS's MEM2, at the same address for the ARM's programs and the
@@ -339,6 +340,9 @@ const char* piece_reset_problem(const PieceWritePlaces& places);
 bool piece_keeps_saves(bool piece_has_card, const PieceWritePlaces& places);
 // Gets the Reset's request ready for the piece, or says why that can't be, with `args` as they were.
 bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>& args, std::string& why);
+// Why the pad hook doesn't take the Reset (pad_hook_takes_reset's `why`) in a launch whose card the
+// piece has: where the card is the reason, it names the piece and not d2x.
+const char* piece_pad_reset_blocked(const PadResetLaunch& launch, const char* why);
 bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
                         const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error);
 
