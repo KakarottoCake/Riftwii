@@ -128,11 +128,11 @@ loading time.
 is the only thing that has the piece **write** to the card, and it never ran on a real one.
 Use a card nobody needs; without those words the command does nothing. It needs an ISO or
 WBFS and no folder `sd:/riftwii/piecewrite` yet. First it asks for writes that must be
-refused: to the volume's first sector, and to and across the ends of the game's image, each
-with the data that is there already. Then it writes, changes, renames and deletes files in
-that folder, reads them back through the piece, takes the card back and reads them again
-with RiftWii's own driver. It also reads a part of the game before, between and after the
-writes. It ends without starting the game.
+refused: to the volume's first and last sector, and to and across the ends of the game's
+image, each with the data that is there already. Then it writes, changes, renames and
+deletes files in that folder, reads them back through the piece, takes the card back and
+reads them again with RiftWii's own driver. It also reads a part of the game before,
+between and after the writes. It ends without starting the game.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.

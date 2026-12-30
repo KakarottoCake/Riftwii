@@ -91,7 +91,8 @@ bool CheckFile(Room& room, const TestFile& wanted, std::string& error) {
     u32 at = 0;
     bool same = true;
     for (std::size_t got; same && (got = std::fread(room.data, 1, kPart, file)) != 0;)
-        for (std::size_t i = 0; same && i < got; ++i, ++at) same = at < wanted.bytes && room.data[i] == ByteOf(wanted, at);
+        for (std::size_t i = 0; same && i < got; ++i, ++at)
+            same = at < wanted.bytes && room.data[i] == ByteOf(wanted, at);
     same = same && at == wanted.bytes && std::ferror(file) == 0;
     std::fclose(file);
     if (!same) error = path + " came back different at byte " + std::to_string(at);
@@ -118,10 +119,11 @@ bool GameIsSame(Room& room, std::string& error) {
 
 // Asks for a write the piece must refuse, always with what is there already, so that
 // one it does carry out changes nothing. `asked` counts those it had to refuse.
-bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, u32& asked, std::string& error) {
+bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, const PieceWrites& before, u32& asked,
+                  std::string& error) {
     if (first + count > 0x100000000ull || !d2x_sd_read(static_cast<u32>(first), count, room.data)) {
-        SayWithIosPiece(std::string("Piece write test: ") + what + ": can't be read, so not tried");
-        return true;
+        error = what + std::string(" could not be read");
+        return false;
     }
     ++asked;
     if (d2x_sd_write(static_cast<u32>(first), count, room.data)) {
@@ -130,7 +132,7 @@ bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, u32& asked
     }
     PieceWrites now;
     if (!AskPieceWrites(now, error)) return false;
-    if (now.refused != asked || now.done != 0 || now.failed != 0 || now.stopped) {
+    if (now.refused != before.refused + asked || now.done != before.done || now.failed != 0 || now.stopped) {
         error = std::string("a write to ") + what + " failed, but the piece did not refuse it";
         return false;
     }
@@ -149,28 +151,28 @@ bool WriteBesideGame(Room& room, const ImageGame& game, std::string& error) {
     const Fat32Geometry& geometry = volume.geometry();
     const u64 start = geometry.volume_lba;
     const u64 blocks = u64(geometry.total_sectors) * geometry.blocks_per_sector();
-    if (blocks < 2 || start + blocks > 0x100000000ull || game.fragments.entries.empty()) {
+    if (blocks < 3 || start + blocks > 0x100000000ull || game.fragments.entries.empty()) {
         error = "the card's volume or the game has no place that could be written or guarded";
         return false;
     }
     if (!di::read(room.game, kGameBytes, 0, error)) return false;
-    if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 1), error)) return false;
+    // Not the volume's first sector, nor its last: files only get there on a full card.
+    if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 2), error)) return false;
 
     const D2xFragment& first = game.fragments.entries.front();
     const D2xFragment& last = game.fragments.entries.back();
+    PieceWrites before;  // libfat may have mended its own notes as it was mounted
+    if (!AskPieceWrites(before, error)) return false;
+    const u64 end = u64(last.sector) + last.count;
     u32 asked = 0;
-    if (!RefusedWrite(room, "the volume's first sector", start, 1, asked, error) ||
-        !RefusedWrite(room, "it and the next one", start, 2, asked, error) ||
-        !RefusedWrite(room, "the game's first sector", first.sector, 1, asked, error) ||
-        !RefusedWrite(room, "the game's last sector", u64(last.sector) + last.count - 1, 1, asked, error) ||
-        !RefusedWrite(room, "a place that runs into the game", u64(first.sector) - 1, 2, asked, error) ||
-        !RefusedWrite(room, "a place that runs out of the game", u64(last.sector) + last.count - 1, 2, asked, error) ||
-        !RefusedWrite(room, "the sector behind the volume", start + blocks, 1, asked, error))
+    if (!RefusedWrite(room, "the volume's first sector", start, 1, before, asked, error) ||
+        !RefusedWrite(room, "it and the next one", start, 2, before, asked, error) ||
+        !RefusedWrite(room, "the game's first sector", first.sector, 1, before, asked, error) ||
+        !RefusedWrite(room, "the game's last sector", end - 1, 1, before, asked, error) ||
+        !RefusedWrite(room, "a place that runs into the game", u64(first.sector) - 1, 2, before, asked, error) ||
+        !RefusedWrite(room, "a place that runs out of the game", end - 1, 2, before, asked, error) ||
+        !RefusedWrite(room, "the volume's last sector", start + blocks - 1, 1, before, asked, error))
         return false;
-    if (asked < 6) {
-        error = "too few of the writes to be refused could be tried";
-        return false;
-    }
 
     if (mkdir(kFolder, 0777) != 0 && errno != EEXIST) {
         error = std::string(kFolder) + " could not be made";
@@ -194,7 +196,7 @@ bool WriteBesideGame(Room& room, const ImageGame& game, std::string& error) {
                     " sectors, " + std::to_string(now.refused) + " refused, " + std::to_string(now.failed) +
                     " failed, " + std::to_string(now.tried_again) + " tries went wrong");
     constexpr u32 kLeast = (kBig.bytes + kRenamed.bytes + kGone.bytes) / 512;
-    if (now.refused != asked || now.failed != 0 || now.stopped || now.sectors < kLeast) {
+    if (now.refused != before.refused + asked || now.failed != 0 || now.stopped || now.sectors < kLeast) {
         error = "the piece did not count the writes as they were asked for";
         return false;
     }
