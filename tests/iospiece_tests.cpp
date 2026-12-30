@@ -3,6 +3,7 @@
 // RiftWii's own piece in a copy of an IOS (riftwii/iospiece.hpp): the image it
 // is put into, and its ARM words on the stand-in of arm926.hpp. The images here
 // are made up: Nintendo's are not in the repository.
+#include "fat32_image.hpp"
 #include "iospiece_machine.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/launchargs.hpp"
@@ -1498,6 +1499,8 @@ struct AgainCard : PieceAgainCard {
         steps += letter;
         const bool writes = letter == 'w' || letter == 'd' || letter == 'u';
         if (writes && bad_write && !first_ends) ++written_after;
+        // After the answer no step may reach the card to write without the driver's guard.
+        if (writes && steps.find('a') != std::string::npos) EXPECT_TRUE(first_ends);
         if (steps == write_fails_in) bad_write = true;
         return steps != fails;
     }
@@ -1571,8 +1574,15 @@ void test_piece_question() {
     for (const Found found : {Found::None, Found::Whole, Found::Refused, Found::Unclear}) {
         AgainCard card;
         card.found = found;
-        EXPECT_EQ(piece_mount_without_asking(card), found == Found::None);
+        EXPECT_TRUE(piece_mount_without_asking(card) == (found == Found::None ? PieceLateCard::Mounted : PieceLateCard::LeftAlone));
         EXPECT_EQ(card.steps, std::string(found == Found::None ? "rlw" : "rlu"));
+    }
+    for (const char* const fails : {"r", "rlw"}) {
+        AgainCard card;
+        card.found = Found::None;
+        card.fails = fails;
+        EXPECT_TRUE(piece_mount_without_asking(card) == PieceLateCard::NotMounted);
+        EXPECT_EQ(card.steps, std::string(fails));
     }
 
     const std::vector<std::string> lines = {"--launch", "game=RMCP01", "from=sd", "reset=1", "piece=saves:RMCP01:00000718"};
@@ -1605,7 +1615,7 @@ void test_piece_question() {
         EXPECT_TRUE(has(text, "\nB  ") && has(text, "\nHOME  ") && has(text, "THE CARD MAY BE DAMAGED"));
     }
     EXPECT_TRUE(has(refused, "On this card is a request") && !has(refused, "It may be"));
-    EXPECT_TRUE(has(unclear, "It may be a request") && !has(unclear, "is a request") && !has(unclear, "the game did"));
+    EXPECT_TRUE(has(unclear, "There may be a request") && !has(unclear, "is a request") && !has(unclear, "the game did"));
 
     EXPECT_TRUE(piece_buttons_answer(true, false, false, true) == Answer::Start);
     EXPECT_TRUE(piece_buttons_answer(true, false, false, false) == Answer::None);
@@ -1731,6 +1741,151 @@ void test_piece_request_as_written() {
     }
 }
 
+// restart.txt could not be opened: only a card that is read and has none is one without.
+void test_piece_request_unopened() {
+    enum { kRoot = 2, kRiftwii = 5, kFile = 6 };
+    const auto card = [](bool folder, bool file) {
+        fatimg::Image image{512, 2, 63};
+        image.write_dir({kRoot}, folder ? fatimg::short_entry("RIFTWII    ", 0x10, kRiftwii, 0) : Bytes());
+        image.write_dir({kRiftwii}, file ? fatimg::short_entry("RESTART TXT", 0x20, kFile, 512) : Bytes());
+        image.write_data({kFile}, Bytes(512, 'x'));
+        return image;
+    };
+    using Seen = PieceFileSeen;
+    std::string why;
+    const auto look = [&why](bool missing, const BlockReader& reader) {
+        why.clear();
+        const PieceRequestFound found = unread_piece_request(missing ? Seen::Absent : Seen::Unknown, reader, why);
+        EXPECT_EQ(why.empty(), found == PieceRequestFound::None);
+        EXPECT_TRUE(found == PieceRequestFound::None || found == PieceRequestFound::Unclear);
+        return found == PieceRequestFound::None;
+    };
+    const fatimg::Image fresh = card(false, false), without = card(true, false), with = card(true, true);
+    EXPECT_TRUE(look(true, fresh.reader()));  // no riftwii folder yet
+    EXPECT_TRUE(look(true, without.reader()));
+    EXPECT_FALSE(look(true, with.reader()));  // libfat did not see what is there
+    for (const fatimg::Image* const image : {&fresh, &without, &with}) EXPECT_FALSE(look(false, image->reader()));
+    // The same with one part of the card that can't be read.
+    const auto look_past = [&](const fatimg::Image& image, std::uint64_t bad) {
+        const BlockReader good = image.reader();
+        return look(true, [&](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+            return (bad < first || bad >= first + count) && good(first, count, out);
+        });
+    };
+    for (const std::uint64_t bad : {std::uint64_t(0), without.volume_lba, without.cluster_lba(kRoot), without.cluster_lba(kRiftwii)})
+        EXPECT_FALSE(look_past(without, bad));
+    // Where a folder goes on is in the FAT, which a folder that ends in its first cluster does not need.
+    fatimg::Image longer = card(false, false);
+    Bytes entries;
+    for (int i = 0; i < 40; ++i) {
+        const Bytes entry = fatimg::short_entry(("FILE" + std::to_string(10 + i) + "     ").c_str(), 0x20, 0, 0);
+        entries.insert(entries.end(), entry.begin(), entry.end());
+    }
+    EXPECT_TRUE(longer.write_dir({kRoot, 7}, entries));
+    EXPECT_TRUE(look(true, longer.reader()));
+    EXPECT_FALSE(look_past(longer, longer.volume_lba + longer.reserved));
+    EXPECT_FALSE(look_past(longer, longer.cluster_lba(7)));
+    const BlockReader none = [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; };
+    EXPECT_FALSE(look(true, none));
+    // It is only said to be on the card when a reader saw it.
+    const char* const there = "restart.txt is on the card but can't be read";
+    const char* const unknown = "RiftWii can't tell whether there is a restart.txt on the card";
+    const char* const disagree = "RiftWii's two ways to read the card disagree on whether there is a restart.txt";
+    const struct { Seen libfat; const BlockReader card; const char* why; } words[] = {
+        {Seen::Absent, with.reader(), disagree},   {Seen::Absent, none, unknown},
+        {Seen::Present, without.reader(), there},  {Seen::Present, with.reader(), there}, {Seen::Present, none, there},
+        {Seen::Unknown, without.reader(), unknown}, {Seen::Unknown, with.reader(), there}, {Seen::Unknown, none, unknown},
+    };
+    for (const auto& w : words) {
+        why.clear();
+        EXPECT_TRUE(unread_piece_request(w.libfat, w.card, why) == PieceRequestFound::Unclear);
+        EXPECT_EQ(why, std::string(w.why));
+    }
+
+    // FAT12 and FAT16, which no request is made on: libfat's word is enough. `at`: behind a partition table.
+    const auto small = [](std::uint32_t total, std::uint32_t fat, std::uint32_t at) {
+        Bytes image((at + 1) * 512);
+        std::uint8_t* const b = &image[at * 512];
+        b[0] = 0xEB;
+        fatimg::put16(b + 0x0B, 512);
+        b[0x0D] = 4;
+        fatimg::put16(b + 0x0E, 1);
+        b[0x10] = 2;
+        fatimg::put16(b + 0x11, 512);
+        if (total < 0x10000) fatimg::put16(b + 0x13, total);
+        else fatimg::put32(b + 0x20, total);
+        fatimg::put16(b + 0x16, fat);
+        if (at != 0) {
+            image[0x1BE + 4] = 6;
+            fatimg::put32(&image[0x1BE + 8], at);
+            fatimg::put32(&image[0x1BE + 12], total);
+        }
+        for (const std::size_t end : {std::size_t(0), std::size_t(at) * 512}) {
+            image[end + 0x1FE] = 0x55;
+            image[end + 0x1FF] = 0xAA;
+        }
+        return image;
+    };
+    const auto reader_of = [](const Bytes& image) -> BlockReader {
+        return [&image](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+            if ((first + count) * 512 > image.size()) return false;
+            std::memcpy(out, &image[first * 512], count * 512);
+            return true;
+        };
+    };
+    for (const std::uint32_t at : {0u, 63u}) {
+        for (const Bytes& image : {small(80000, 80, at), small(8000, 6, at)}) {
+            EXPECT_TRUE(is_small_fat_card(reader_of(image)));
+            EXPECT_TRUE(look(true, reader_of(image)));
+            EXPECT_FALSE(look(false, reader_of(image)));
+            for (const bool gone : {true, false}) EXPECT_EQ(piece_request_gone(reader_of(image), [&] { return gone; }), gone);
+            // Nothing that is not whole counts: its first sector, or the partition's, is junk or can't be read.
+            for (const std::size_t part : {std::size_t(0x0B), std::size_t(0x0D), std::size_t(0x0E), std::size_t(0x10), std::size_t(0x11),
+                                           std::size_t(0x16), std::size_t(0x1FE)}) {
+                Bytes junk = image;
+                junk[at * 512 + part] = 0;
+                if (part == 0x0B || part == 0x11) junk[at * 512 + part + 1] = 0;  // 512 has its bits there
+                EXPECT_FALSE(look(true, reader_of(junk)));
+            }
+            const BlockReader good = reader_of(image);
+            for (const std::uint64_t bad : {std::uint64_t(0), std::uint64_t(at)})
+                EXPECT_FALSE(look(true, [&](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+                    return first != bad && good(first, count, out);
+                }));
+        }
+    }
+    EXPECT_FALSE(look(true, reader_of(small(80000, 70, 0))));   // a FAT too small for its clusters
+    EXPECT_FALSE(look(true, reader_of(small(400000, 400, 0))));  // more clusters than FAT16 has
+    EXPECT_FALSE(look(true, reader_of(Bytes(512, 0xB6))));
+    Bytes exfat = small(80000, 80, 0);
+    std::memcpy(&exfat[3], "EXFAT   ", 8);
+    std::fill(exfat.begin() + 11, exfat.begin() + 64, 0);
+    EXPECT_FALSE(look(true, reader_of(exfat)));
+    // FAT32 has our own reader's word, whatever libfat says.
+    for (const bool says : {true, false}) {
+        EXPECT_TRUE(piece_request_gone(without.reader(), [&] { return says; }));
+        EXPECT_FALSE(piece_request_gone(with.reader(), [&] { return says; }));
+        EXPECT_FALSE(piece_request_gone(none, [&] { return says; }));
+    }
+    for (const fatimg::Image* const image : {&fresh, &without, &with}) EXPECT_FALSE(is_small_fat_card(image->reader()));
+    // A second partition that can't be read could be FAT32.
+    Bytes two = small(80000, 80, 63);
+    two[0x1CE + 4] = 0x0C;
+    fatimg::put32(&two[0x1CE + 8], 90000);
+    EXPECT_FALSE(look(true, reader_of(two)));
+
+    // The number of the card that the request is for: one that can't be read is not another one.
+    fatimg::Image numbered = card(true, true);
+    numbered.boot()[66] = 0x29;
+    fatimg::put32(numbered.boot() + 67, 0x718);
+    Fat32Volume volume;
+    std::string error;
+    std::uint32_t serial = 1;
+    EXPECT_TRUE(Fat32Volume::mount(numbered.reader(), volume, error));
+    EXPECT_FALSE(read_fat32_serial(none, volume, serial));
+    EXPECT_TRUE(read_fat32_serial(numbered.reader(), volume, serial) && serial == 0x718);
+}
+
 // The file that the request names, with made-up discs in it.
 void test_piece_image() {
     const auto disc = [](const char* id, u32 magic) {
@@ -1770,13 +1925,15 @@ void test_piece_image() {
     EXPECT_EQ(problem(wbfs(game), "RMCP01.WBFS"), std::string());
     EXPECT_EQ(problem(rvz(game), "a.rvz"), std::string());
     for (const std::string& why : {problem(other, "a.iso"), problem(wbfs(other), "a.wbfs"), problem(rvz(other), "a.rvz")})
-        EXPECT_TRUE(why.find("holds another game now, SMNP01") != std::string::npos);
+        EXPECT_TRUE(why.find("holds another game now, SMNP01") != std::string::npos && why.find("header") == std::string::npos);
     // One of another kind, cut short, or no disc at all.
     Bytes no_disc = wbfs(game), damaged = rvz(game), gamecube = disc("RMCP01", 0);
     no_disc[12] = 0;
     damaged[0x60] ^= 1;
     put_be32(&gamecube[0x1C], kGameCubeMagic);
-    EXPECT_FALSE(problem(gamecube, "a.iso").empty());
+    for (const std::string& why : {problem(gamecube, "a.iso"), problem(wbfs(gamecube), "a.wbfs"), problem(rvz(gamecube), "a.rvz"),
+                                   problem(disc("SMNP01", 0), "a.iso")})
+        EXPECT_TRUE(why.find("it has no Wii disc's header") != std::string::npos && why.find("another game") == std::string::npos);
     EXPECT_FALSE(problem(no_disc, "a.wbfs").empty());
     EXPECT_FALSE(problem(damaged, "a.rvz").empty());
     EXPECT_FALSE(problem(game, "a.wbfs").empty());
@@ -2970,6 +3127,7 @@ int main() {
     test_piece_request_as_written();
     test_console_text();
     test_piece_image();
+    test_piece_request_unopened();
     test_refused_games();
     test_changed_image();
     test_any_signature();

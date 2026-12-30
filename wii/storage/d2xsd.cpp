@@ -49,6 +49,8 @@ std::atomic<bool> g_piece_writes{false};
 std::atomic<bool> g_piece_writes_over{false};
 std::atomic<bool> g_writes_in_doubt{false};
 std::atomic<bool> g_kept_unwritten{false};
+std::atomic<bool> g_left_alone{false};
+[[gnu::always_inline]] inline bool unwritten() { return g_kept_unwritten || g_left_alone; }
 std::atomic<u32> g_failed_writes{0};
 std::atomic<bool> g_failed_card_writes{false};
 std::atomic<bool> g_first_failure_ends_writes{false};
@@ -173,7 +175,7 @@ bool io_read(sec_t sector, sec_t count, void* buffer) {
 bool io_write(sec_t sector, sec_t count, const void* buffer) {
 #ifdef RIFTWII_TEST_BUILD
     if (shared()) {
-        if (g_kept_unwritten || !g_writes_in_doubt) return false;
+        if (unwritten() || !g_writes_in_doubt) return false;
         return (piece_writes() && !held() &&
                 write_changed(static_cast<u32>(sector), static_cast<u32>(count), static_cast<const u8*>(buffer))) ||
                write_failed();
@@ -216,7 +218,7 @@ struct Serial {
     static bool write(sec_t sector, sec_t count, const void* buffer) {
         Locked l;
 #ifdef RIFTWII_TEST_BUILD
-        if (g_kept_unwritten) return false;  // also for a card that is mounted already
+        if (unwritten()) return false;  // also for a card that is mounted already
         if (!g_fail_next_write.exchange(false) && D->writeSectors(sector, count, buffer)) return true;
         if (g_first_failure_ends_writes) keep_sd_unwritten();  // still under the lock
         g_failed_card_writes = true;
@@ -368,7 +370,7 @@ bool d2x_sd_read(std::uint32_t sector, std::uint32_t count, void* buffer) {
 
 bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
 #ifdef RIFTWII_TEST_BUILD
-    if (g_kept_unwritten) return false;
+    if (unwritten()) return false;
     // Since the piece was told to take writes. One that comes too late, or after its device is
     // gone, is lost as well.
     if (g_writes_in_doubt)
@@ -383,7 +385,7 @@ bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer)
 
 #ifdef RIFTWII_TEST_BUILD
 bool ios_piece_refuses_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
-    if (g_kept_unwritten) return false;
+    if (unwritten()) return false;
     if (shared() && piece_writes() && !held() && g_fd >= 0 && count != 0 && count <= kBounceSectors) {
         std::memcpy(g_bounce, buffer, count * kSectorBytes);
         DCFlushRange(g_bounce, count * kSectorBytes);
@@ -399,8 +401,8 @@ bool using_d2x_sd() { return g_active; }
 const DISC_INTERFACE* sd_interface() {
     if (held()) return &g_refused;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared()) return piece_writes() && !g_kept_unwritten ? &Serial<&g_io>::io : &g_shared;
-    if (g_kept_unwritten) return g_active ? &g_shared : &g_only_read;
+    if (shared()) return piece_writes() && !unwritten() ? &Serial<&g_io>::io : &g_shared;
+    if (unwritten()) return g_active ? &g_shared : &g_only_read;
 #endif
     return g_active ? &Serial<&g_io>::io : &Serial<&__io_wiisd>::io;
 }
@@ -429,6 +431,7 @@ void keep_sd_unwritten() {
     g_kept_unwritten = true;
 }
 bool sd_kept_unwritten() { return g_kept_unwritten; }
+void leave_sd_alone(bool on) { g_left_alone = on; }
 bool sd_write_failed() { return g_failed_card_writes; }
 void first_failed_sd_write_ends_all(bool on) { g_first_failure_ends_writes = on; }
 void fail_next_sd_write() { g_fail_next_write = true; }

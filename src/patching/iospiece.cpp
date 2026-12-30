@@ -638,6 +638,13 @@ std::uint32_t fat32_serial(const std::uint8_t* boot_sector) {
            static_cast<std::uint32_t>(boot_sector[69]) << 16 | static_cast<std::uint32_t>(boot_sector[70]) << 24;
 }
 
+bool read_fat32_serial(const BlockReader& card, const Fat32Volume& volume, std::uint32_t& serial) {
+    alignas(32) std::uint8_t first[kFatBlockBytes];
+    if (!card(volume.geometry().volume_lba, 1, first)) return false;
+    serial = fat32_serial(first);
+    return true;
+}
+
 std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
     if (disc_pieces >= IOSRT_DISC_PIECES) return 0;
     return static_cast<std::uint32_t>((IOSRT_DISC_PIECES - disc_pieces) * sizeof(iosrt_disc_piece) /
@@ -753,6 +760,67 @@ PieceRequestFound find_piece_request(const std::string& text, std::vector<std::s
     return PieceRequestFound::Unclear;
 }
 
+namespace {
+bool is_small_fat_boot_sector(const std::uint8_t* b) {
+    const std::uint32_t sector = le16(b + 0x0B), cluster = b[0x0D], reserved = le16(b + 0x0E), fats = b[0x10];
+    const std::uint32_t root_entries = le16(b + 0x11), fat = le16(b + 0x16);
+    const std::uint32_t total = le16(b + 0x13) != 0 ? le16(b + 0x13) : le32(b + 0x20);
+    if ((b[0] != 0xEB && b[0] != 0xE9 && b[0] != 0xE8) || b[0x1FE] != 0x55 || b[0x1FF] != 0xAA) return false;
+    if (sector != 512 && sector != 1024 && sector != 2048 && sector != 4096) return false;
+    if (cluster == 0 || (cluster & (cluster - 1)) != 0 || reserved == 0 || fats < 1 || fats > 2) return false;
+    if (root_entries == 0 || fat == 0) return false;  // FAT32 has neither
+    const std::uint32_t data = reserved + fats * fat + (root_entries * 32 + sector - 1) / sector;
+    if (total <= data) return false;
+    const std::uint32_t clusters = (total - data) / cluster;
+    if (clusters == 0 || clusters > 65524) return false;
+    return std::uint64_t(fat) * sector * 8 >= std::uint64_t(clusters + 2) * (clusters < 4085 ? 12 : 16);
+}
+}  // namespace
+
+bool is_small_fat_card(const BlockReader& card) {
+    Fat32Volume volume;
+    std::string error;
+    std::uint8_t first[kFatBlockBytes], boot[kFatBlockBytes];
+    if (Fat32Volume::mount(card, volume, error) || !card(0, 1, first)) return false;
+    if (is_small_fat_boot_sector(first)) return true;
+    if (first[0x1FE] != 0x55 || first[0x1FF] != 0xAA) return false;
+    bool found = false;
+    for (const std::uint8_t* part = first + 0x1BE; part != first + 0x1FE; part += 16) {
+        const std::uint32_t at = le32(part + 8);
+        if (part[4] == 0 || at == 0) continue;
+        if (!card(at, 1, boot)) return false;  // it could be FAT32
+        found = found || is_small_fat_boot_sector(boot);
+    }
+    return found;
+}
+
+bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it) {
+    return is_small_fat_card(card) ? libfat_misses_it() : piece_request_on(card) == PieceFileSeen::Absent;
+}
+
+PieceFileSeen piece_request_on(const BlockReader& card) {
+    Fat32Volume volume;
+    Fat32File found;
+    std::string error;
+    bool missing = false;
+    if (!Fat32Volume::mount(card, volume, error)) return PieceFileSeen::Unknown;
+    if (volume.lookup(kPieceRequestOnCard, found, missing, error)) return PieceFileSeen::Present;
+    return missing ? PieceFileSeen::Absent : PieceFileSeen::Unknown;
+}
+
+PieceRequestFound unread_piece_request(PieceFileSeen libfat, const BlockReader& card, std::string& why) {
+    using Seen = PieceFileSeen;
+    const Seen own = piece_request_on(card);
+    if (libfat == Seen::Absent && (own == Seen::Absent || is_small_fat_card(card))) return PieceRequestFound::None;
+    if (libfat == Seen::Absent && own == Seen::Present)
+        why = "RiftWii's two ways to read the card disagree on whether there is a restart.txt";
+    else if (libfat == Seen::Present || own == Seen::Present)
+        why = "restart.txt is on the card but can't be read";
+    else
+        why = "RiftWii can't tell whether there is a restart.txt on the card";
+    return PieceRequestFound::Unclear;
+}
+
 std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game) {
     std::string why;
     DiscHeader disc;
@@ -780,9 +848,12 @@ std::string piece_image_problem(const ByteSource& image, const std::string& name
             why = "it is no WBFS file with a game";
         }
     }
-    good = good && parse_disc_header(header, need, disc, why);
+    if (good && !(parse_disc_header(header, need, disc, why) && disc.wii_magic)) {
+        good = false;
+        why = "it has no Wii disc's header";
+    }
     if (!good) return "the game's file " + name + " can't be used: " + why;
-    if (disc.game_id == game && disc.wii_magic) return std::string();
+    if (disc.game_id == game) return std::string();
     return "the file " + name + " holds another game now, " + disc.game_id;
 }
 
@@ -797,7 +868,7 @@ std::string piece_question_text(PieceRequestFound found, const std::string& game
                "card may be lost.\n";
     } else {
         text = "Piece request: NOT TAKEN: " + why + ". Nothing was written to the card.\n\n";
-        text += unclear ? "It may be a request to start a game again with RiftWii's own program in IOS and writes to "
+        text += unclear ? "There may be a request on it to start a game again with RiftWii's own program in IOS and writes to "
                           "the card allowed.\n"
                         : "On this card is a request to start a game again with RiftWii's own program in IOS and "
                           "writes to the card allowed.\n";
@@ -854,12 +925,13 @@ PieceAgain piece_again(PieceAgainCard& card, std::string& why) {
     return start ? PieceAgain::Start : PieceAgain::Menu;
 }
 
-bool piece_mount_without_asking(PieceAgainCard& card) {
-    if (!card.mount_to_read()) return false;
+PieceLateCard piece_mount_without_asking(PieceAgainCard& card) {
+    if (!card.mount_to_read()) return PieceLateCard::NotMounted;
     std::string why;
-    if (card.look(why) == PieceRequestFound::None) return card.mount_to_write();
+    if (card.look(why) == PieceRequestFound::None)
+        return card.mount_to_write() ? PieceLateCard::Mounted : PieceLateCard::NotMounted;
     card.unmount();
-    return false;
+    return PieceLateCard::LeftAlone;
 }
 
 std::string console_text(const std::string& text, std::size_t columns, std::size_t margin) {

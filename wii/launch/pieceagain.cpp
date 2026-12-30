@@ -21,7 +21,6 @@ namespace riftwii::wii {
 namespace {
 
 constexpr const char* kRequestFile = "sd:/riftwii/restart.txt";
-constexpr const char* kRequestOnCard = "/riftwii/restart.txt";
 constexpr std::size_t kRequestBytes = 512;
 
 std::string g_game;
@@ -33,12 +32,13 @@ void Say(const std::string& text) {
     SYS_Report("%s\n", text.c_str());
 }
 
-// The first bytes of a file. False when it can't be read; `missing` when there is none.
-bool ReadStart(const char* path, std::string& text, bool& missing) {
+// The first bytes of a file. False when it can't be read; Present once it could be opened.
+bool ReadStart(const char* path, std::string& text, PieceFileSeen& seen) {
     text.clear();
     errno = 0;
     FILE* const file = std::fopen(path, "rb");
-    missing = file == nullptr && (errno == ENOENT || errno == ENOTDIR);
+    seen = file != nullptr ? PieceFileSeen::Present
+           : errno == ENOENT || errno == ENOTDIR ? PieceFileSeen::Absent : PieceFileSeen::Unknown;
     if (file == nullptr) return false;
     text.resize(kRequestBytes);
     text.resize(std::fread(&text[0], 1, text.size(), file));
@@ -104,11 +104,6 @@ void GivePictureBack() {
 
 bool ReadBlocks(std::uint64_t first, std::uint32_t count, std::uint8_t* to) {
     return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, to);
-}
-
-std::uint32_t CardSerial(const Fat32Volume& volume) {
-    alignas(32) u8 first[kFatBlockBytes];
-    return ReadBlocks(volume.geometry().volume_lba, 1, first) ? fat32_serial(first) : 0;
 }
 
 class CardFile final : public ByteSource {
@@ -186,21 +181,23 @@ public:
 
     PieceRequestFound look(std::string& why) override {
         std::string text;
-        bool missing = false;
-        if (!ReadStart(kRequestFile, text, missing)) {
-            if (missing) return PieceRequestFound::None;
-            why = "restart.txt is on the card but can't be read";
-            return PieceRequestFound::Unclear;
-        }
+        PieceFileSeen seen = PieceFileSeen::Unknown;
+        if (!ReadStart(kRequestFile, text, seen)) return unread_piece_request(seen, ReadBlocks, why);
         const PieceRequestFound found = find_piece_request(text, args_, why);
         if (found != PieceRequestFound::Whole) return found;
         Fat32Volume volume;
         std::string error;
         if (!Fat32Volume::mount(ReadBlocks, volume, error)) {
-            why = "the card's file system can't be read (" + error + ")";
+            why = is_small_fat_card(ReadBlocks) ? "the card is FAT12 or FAT16, and a request is only ever made on a FAT32 one"
+                                                : "the card's file system can't be read (" + error + ")";
             return PieceRequestFound::Refused;
         }
-        if (!take_piece_request(args_, CardSerial(volume), request, why)) return PieceRequestFound::Refused;
+        std::uint32_t serial = 0;
+        if (!read_fat32_serial(ReadBlocks, volume, serial)) {
+            why = "the card's serial number can't be read";
+            return PieceRequestFound::Refused;
+        }
+        if (!take_piece_request(args_, serial, request, why)) return PieceRequestFound::Refused;
         why = ImageProblem(volume, args_, request.game);
         return why.empty() ? PieceRequestFound::Whole : PieceRequestFound::Refused;
     }
@@ -214,9 +211,9 @@ public:
         const std::string title = may_start ? GameTitleOnCard(request.game) : "";
         Say(piece_question_text(found, title.empty() ? request.game : title + " (" + request.game + ")", why));
         std::string file;
-        bool missing = false;
+        PieceFileSeen seen = PieceFileSeen::Unknown;
         PieceAnswer answer = PieceAnswer::None;
-        if (ReadStart(RIFTWII_PIECE_AGAIN_FILE, file, missing)) {
+        if (ReadStart(RIFTWII_PIECE_AGAIN_FILE, file, seen)) {
             const bool in_dolphin = running_in_dolphin() || NoDataCache();
             answer = piece_file_answer(file, in_dolphin, may_start);
             if (!in_dolphin) Say("Piece request: " RIFTWII_PIECE_AGAIN_FILE " is ignored: this is not Dolphin");
@@ -235,12 +232,13 @@ public:
     bool remove_request() override { return std::remove(kRequestFile) == 0 || errno == ENOENT; }
 
     bool request_is_gone() override {
-        Fat32Volume volume;
-        Fat32File found;
-        std::string error;
-        bool missing = false;
-        return libogc_sd_start() && Fat32Volume::mount(ReadBlocks, volume, error) &&
-               !volume.lookup(kRequestOnCard, found, missing, error) && missing;
+        return libogc_sd_start() && piece_request_gone(ReadBlocks, [this] {
+                   std::string text;
+                   PieceFileSeen seen = PieceFileSeen::Unknown;
+                   const bool gone = mount_to_read() && !ReadStart(kRequestFile, text, seen) && seen == PieceFileSeen::Absent;
+                   unmount();
+                   return gone;
+               });
     }
 
     bool write_failed() override { return sd_write_failed(); }
@@ -286,7 +284,7 @@ PieceAgain MountAndAskPieceAgain(bool (*mount)(const DISC_INTERFACE* card), std:
     return again;
 }
 
-bool MountUnlessPieceAsks(bool (*mount)(const DISC_INTERFACE* card)) {
+PieceLateCard MountUnlessPieceAsks(bool (*mount)(const DISC_INTERFACE* card)) {
     std::vector<std::string> args;
     Card card(mount, args);
     return piece_mount_without_asking(card);

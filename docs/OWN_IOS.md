@@ -607,16 +607,29 @@ question comes under the fresh IOS58, and the cIOS after it.
 
 A request that names another card or another game than the one it starts, or none (from an older test build), is refused
 with the reason, and nothing is written. So is one whose file on the card can't be read or holds another game
-by now. B and HOME are there then, A is not. **A `restart.txt` that can't be read or understood** may be such a
+by now, or is no Wii disc. B and HOME are there then, A is not. **A `restart.txt` that can't be read or understood** may be such a
 request. The screen says that and no more, and has B and HOME too. An empty one, or none, is no
-request: libfat tells a missing file from one that it could not read (`ENOENT` only for the first). A card without a serial number gets no request, so the game's
+request. **For none, two readers must agree**: libfat (here devkitPro's libdvm 2.1.0, whose source says `ENOENT` for
+a missing file or folder and `EIO` for a card that can't be read), and then RiftWii's own FAT32 reader. If that finds the
+file, or can't read the card, the question comes, and says that the file is there only if one of the two saw it. On a FAT12 or FAT16 card libfat's word is enough, if the card's first sectors say that it is a whole one of those: no request is ever made
+there, as a launch with the words is refused without a FAT32 card. A `restart.txt` on such a card is still asked about, and B opens the menu once
+libfat, mounted afresh, finds it gone. A card with only a GPT, or with its volume in an extended partition, or with exFAT, is mounted by
+neither of the two: RiftWii runs without a card then, so it asks nothing and writes nothing. A card without a serial number gets no request, so the game's
 Reset then restarts it as without the words. **A copy of a card, made sector by sector, has the same
 serial number** and can't be told from it.
 
 If the write of the request went unanswered and it is *not* on the card, nothing is there to ask about, and the next
 start is an ordinary one that writes its log and settings. A card that is put in while
-RiftWii's menu is open is first looked at in the same way. With a request on it, or a `restart.txt`
-that can't be read, the menu leaves it alone and goes on without a card; the next start asks.
+Home is open is first looked at in the same way. With a request on it, or perhaps
+one, Home says so and goes on without a card, and the next start asks. Until that card is taken out it is not looked at again,
+and RiftWii's SD driver refuses every write, also when an IOS reload mounts the card again. While nobody watches
+the slot, under a window over Home, the card can be swapped. Home notices that afterwards, as the new one can't be read before the driver
+starts anew or has another first sector, and looks at it as at any other. If the first sector of a card can't be read, Home tries
+it again and again, as any card that it can't mount, and never mounts it to write without a look.
+
+**RiftWii looks in these two places only**: at its start and when Home sees a card come back. When it loads another IOS (the
+menu's or the session's cIOS, the USB check, a launch that failed) it mounts the card that it already had again,
+to write (but not one that is left alone) and without a look. A card swapped in that moment is not covered, nor was it safe before.
 
 In Dolphin nobody can answer. There a test card's `sd:/riftwii/test/piece_again` with just `yes`, `menu`
 or `leave` in it, and no line end, does, in test builds only, and the log says so in one line. `fail` is `yes`
@@ -1034,10 +1047,25 @@ runs, all as they should be). They were made before the corrections that are nam
 - After a game had made its save, FSInfo's number was too high by just the clusters of its files: 2, 3 and 93.
   The check of the file system had no other complaint.
 
-Corrected since, with host tests, and not run yet: the first failed write ends all others while the
+**Saves a fifth time, in Dolphin only** (the same day, commit 2dd70b049, one run of each, twenty-three runs, all
+as they should be). They were made after these corrections: the first failed write ends all others while the
 request is taken off; the request's file must still hold the game; what the screen says of a `restart.txt` that
 can't be understood; a card that is only mounted later, or put in at the menu, is looked at before it can be
-written; and the question's picture is given back before the menu or a launch.
+written; and the question's picture is given back before the menu or a launch. The late card has host tests of its
+steps only. New in these runs:
+
+- **A request for another game than its file holds**, and a `restart.txt` of 512 bytes that mean nothing, were
+  refused, each with its own text and without A. Not one byte of the card changed.
+- **A card with no `restart.txt`** but with an answer to a question went to the menu, and nothing was asked.
+- **A made-up failure of the first write** after "yes": RiftWii said that a write failed and that the card may
+  be damaged, asked the card for no write at all, started nothing and left. Not one byte changed. In which
+  step it noticed, the mount or the delete, is not in its words.
+
+Corrected after those runs, and not run yet. With host tests: the second reader that must agree that there is no
+request, and FAT12 and FAT16 cards; the reasons on screen for a `restart.txt` that can't be read, a file that is no Wii disc and a serial number that can't be
+read; when a card at Home starts and stops being left alone, the swap that nobody saw included; and the SD driver's refusal of
+writes meanwhile. Only compiled, with no test at all: Home's use of those two, its notice and its other words for such a
+card, and B when the question had no picture in MEM2.
 
 **The parts together with saves, in Dolphin only** (the same day, version 13 of the piece, commit 0edc3d025, one run of
 each, thirty-five runs). It was the first run of a piece that can both read a USB drive and write to the
@@ -1051,14 +1079,15 @@ card, one of the two in each run. The script passed thirty-two and failed three:
   screen, with 11 writes done and none refused. The script was wrong: it still wanted the log to say that the game's own
   Reset is lost, as on a card that is only read. With the words the Reset is kept, and the log said that its
   request was ready.
-- **Failed: the question that nobody answers.** 27 seconds after it came, something answered yes, and the game
-  started and wrote to the card, as it should after a yes. The run's Wii Remote had
-  Dolphin's own bindings, where A is the Mac's left mouse button, and the Mac was in use. A click is the likely
-  reason, but it is not proven.
+- **Failed: the question that nobody answers.** 27 seconds after it came, the answer was yes, and the game
+  started and wrote to the card, as it should after a yes. **The press came from the run's emulated Wii Remote**, not
+  from RiftWii: in Dolphin's own record of what IOS and RiftWii said to each other, the remote's reports have A down from 28.3 to 33.4
+  seconds after the start, once in the whole run.
 - **Failed: B at the question.** RiftWii's menu opened as it should. Then its "What's new" window was closed, which the run it is
-  compared with had left open, so `whatsnew_seen.txt` differed. The likely reason is the same.
+  compared with had left open, so `whatsnew_seen.txt` differed. Here too the remote's reports have A down once, from 16.81 to 16.88 seconds.
 
-Until the last two have run again with nothing of the Mac bound, that round has not shown that the
+What pressed A is not in the logs. The Mac's mouse fits: Dolphin binds A to its left button by itself, those runs had that binding,
+and the Mac was in use. Until the last two have run again with nothing of the Mac bound, that round has not shown that the
 question waits for an answer. The fourth and the fifth round of saves had.
 
 **Saves in the host tests.** There the runtime's own
@@ -1127,7 +1156,7 @@ works, and with the card gone the read fails.
   controller, and the ways out of it. The host tests have its steps in their order, with each one failing, and
   which button is which answer.
 - **That a console ignores `piece_again`.** The check for a data cache is unproven: it has not run on one.
-- **A write that fails while the request is taken off.** Only host tests have it.
+- **A write that a card fails while the request is taken off.** Dolphin has run only a made-up failure.
 - **A card that is pulled or swapped**, but on the made-up card.
 - **Parts of the write test that no host test has**: the words it needs, that libfat lets go
   of the card before the counts are read and the game's image goes, and its asking for

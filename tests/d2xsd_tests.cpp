@@ -527,6 +527,8 @@ void test_card_is_kept_unwritten() {
     keep_sd_unwritten();
     ios_piece_writes_went_well();  // too late
     CHECK(sd_kept_unwritten() && ios_piece_writes_in_doubt());
+    leave_sd_alone(true);
+    leave_sd_alone(false);  // that lifts only its own
     CHECK(!own->writeSectors(5, 1, sector));
     CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0 && sd_interface()->startup());
     CHECK(sd_interface()->readSectors(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
@@ -539,6 +541,22 @@ void test_card_is_kept_unwritten() {
     CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0 && !d2x_sd_write(5, 1, sector));
     hold_sd_for_ios_piece(false);
     CHECK(ios.libogc_writes == 1 && ios.writes == 0);
+}
+
+// A card that Home leaves alone gets no write either, but only as long as that lasts.
+void test_left_alone_ends() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) u8 sector[512] = {1};
+    const DISC_INTERFACE* const own = sd_interface();
+    const unsigned before = ios.libogc_writes;
+    leave_sd_alone(true);
+    CHECK(!own->writeSectors(5, 1, sector) && sd_interface()->readSectors(5, 1, sector));
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0 && !sd_interface()->writeSectors(5, 1, sector));
+    CHECK(!d2x_sd_write(5, 1, sector) && ios.libogc_writes == before && ios.writes == 0);
+    CHECK(!sd_kept_unwritten() && !ios_piece_writes_in_doubt());
+    leave_sd_alone(false);
+    CHECK(sd_interface() == own && own->writeSectors(5, 1, sector) && ios.libogc_writes == before + 1);
 }
 
 // After a crash the interface libfat already has fails them too.
@@ -810,6 +828,7 @@ int main(int argc, char** argv) {
     test_wait_starts_no_try_after_a_slow_lock();
     test_wait_does_not_retry_other_failures();
     test_reading_only_ends_nothing();
+    test_left_alone_ends();
     CHECK(!riftwii::wii::sd_kept_unwritten());
     if (failures == 0) std::cout << "d2x SD handle is opened and started again after every IOS reload\n";
     return failures == 0 ? 0 : 1;

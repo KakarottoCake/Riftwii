@@ -223,6 +223,8 @@ bool has_piece_request(const std::vector<std::string>& args);
 bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, PieceRequest& out, std::string& error);
 // The serial number in a FAT32 volume's first sector, 0 for none.
 std::uint32_t fat32_serial(const std::uint8_t* boot_sector);
+// The same from the card. False when that sector can't be read, which says nothing of the number.
+bool read_fat32_serial(const BlockReader& card, const Fat32Volume& volume, std::uint32_t& serial);
 
 // The question about such a request at RiftWii's start.
 enum class PieceRequestFound {
@@ -235,6 +237,20 @@ enum class PieceRequestFound {
 // only means that take_piece_request can look at it. Most of the time the file holds a
 // request that waits for the game's Reset, which is none, as is an empty file.
 PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why);
+constexpr const char* kPieceRequestOnCard = "/riftwii/restart.txt";
+// Whether the card is surely FAT12 or FAT16. No request is ever made on one: a launch that may write
+// needs a FAT32 card (FindPieceWritePlaces). False for one with a FAT32 volume on it too, and
+// when a sector that says so can't be read.
+bool is_small_fat_card(const BlockReader& card);
+// Of a file on the card, as one reader has it. Unknown when the card can't be read that far.
+enum class PieceFileSeen { Absent, Present, Unknown };
+// restart.txt, as the card's own folders have it.
+PieceFileSeen piece_request_on(const BlockReader& card);
+// The same after the delete. A FAT12 or FAT16 card has only libfat to ask, mounted afresh.
+bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it);
+// For a restart.txt that libfat could not read: None only when it is absent to libfat and to the card's
+// own folders too, or the card is a FAT12 or FAT16 one.
+PieceRequestFound unread_piece_request(PieceFileSeen libfat, const BlockReader& card, std::string& why);
 // Whether the image that a request names, a file `name` on the card (of a split WBFS the first), still
 // is that game, by the disc's own header in it. Empty, or why not.
 std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game);
@@ -286,8 +302,13 @@ enum class PieceAgain {
 // The card is only mounted to write once there is no request or the player has answered.
 PieceAgain piece_again(PieceAgainCard& card, std::string& why);
 // The same for a card that comes while nobody can be asked (RiftWii's menu is open): mounted to
-// write only without a request on it, else left alone. Whether it is mounted.
-bool piece_mount_without_asking(PieceAgainCard& card);
+// write only without a request on it, else left alone.
+enum class PieceLateCard {
+    NotMounted,  // it could not be
+    Mounted,
+    LeftAlone,  // the next start asks: no use in trying again
+};
+PieceLateCard piece_mount_without_asking(PieceAgainCard& card);
 // A text for the console, which itself breaks lines in the middle of a word: broken at spaces
 // so that no line is longer than `columns`, all with `margin` spaces before them. Behind a key
 // ("A     Start"), which has two spaces or more after it, a line goes on below its text.
