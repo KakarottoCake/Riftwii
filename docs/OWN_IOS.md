@@ -150,7 +150,7 @@ included. RiftWii hands the drive over as `iosusb` does, and with an ISO or a WB
 RiftWii's as for a disc. Mod packs can be on the card, on the same drive, or on both.
 An RVZ on the drive can be played too; then the piece also gets the card, because the disc's headers
 are a file there, and the log ends as with a game on the card. **Packs beside a USB game and
-an RVZ on USB have run in the host tests only**, and there only the piece's half of them.
+an RVZ on USB have run in Dolphin only**, once each, never on a real console.
 Refused as well: a USB DVD drive, more than one drive that
 fits, and a wired Xbox 360 controller that is plugged in while USB controllers are on:
 it would need `/dev/usb/ven`, which the drive uses. While the piece has the drive,
@@ -728,14 +728,25 @@ build only, one run of each:
 | Super Mario Galaxy, the same WBFS on USB | Title screen, 1460 decrypted reads, none failed; no write to the drive |
 
 Since version 12 the piece also gives the USB drive to others, for packs beside a USB game and
-an RVZ on USB. That version has run in the host tests only.
+an RVZ on USB. Commit `0d8d54e07` ran the same day in the same Dolphin build. The six cases above
+passed again, and these ran for the first time, one run of each:
+
+| What | What happened |
+| --- | --- |
+| Mario Kart Wii, a WBFS on USB, with the strap screen pack on the card | The French strap screen, then the title and the demo's races |
+| The same with the pack on the same drive | The same; 29 reads through `/dev/usb2`, 20 of them from the pack's file, none failed |
+| New Super Mario Bros. Wii, the RVZ with a blank signature, on USB | Its intro; 1006 reads through `/dev/usb2`, none failed |
+| Mario Kart Wii on the card with the pack on a USB drive | Refused with the reason, and RiftWii had the drive back |
+
+In these and in the two USB cases above Dolphin counted no write to the drive, no failed command
+and no transfer error, and nothing asked `/dev/usb2` to write. In the three new games nothing
+wrote to the card while they ran.
 
 ## What was not tested yet
 
-- **Version 12 of the piece, outside the host tests.** With it: a game on USB with a pack on
-  the card, a game and its pack on the same drive, an RVZ on USB, how fast a pack or an RVZ is through
-  the 8 KB room, and the refusal of a launch after the piece did not let go. The host tests cover
-  the piece's answers on `/dev/usb2`. RiftWii's half (`wii/`) has no host test.
+- **Packs beside a USB game and an RVZ on USB, on a real Wii.** Nor how fast they are there through
+  the 8 KB room. RiftWii's half (`wii/`) has no host test.
+- **The refusal of a launch after the piece did not let go** of the card or the drive.
 - **The joined build on a real Wii.** The runs there had some of the parts each.
 - **Bigger packs on a real Wii.** The one that ran there swaps one file.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
