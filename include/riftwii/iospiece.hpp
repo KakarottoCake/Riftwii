@@ -205,11 +205,93 @@ std::vector<Fragment> card_places(const std::vector<rt_entry>& entries);
 
 // The game's own Reset (riftwii/osrestart.hpp) leads back to a RiftWii on the console's own
 // IOS. One line in its request says that the game played through the piece, with writes to
-// the card allowed, so that the next start does the same. A RiftWii that does not know the
-// line refuses the whole request.
-void add_piece_request(std::vector<std::string>& args);
-// Takes the line out again. False, and nothing changed, when it is not there.
-bool take_piece_request(std::vector<std::string>& args);
+// the card allowed, and names the game and the card (its volume's serial number), so that the
+// next start can ask whether to do the same. A RiftWii that does not know the line refuses
+// the whole request.
+struct PieceRequest {
+    std::string game;        // six characters
+    std::uint32_t card = 0;  // never 0
+};
+// The game is the one that the request's own `game=` names. False, and nothing changed, when
+// that is no whole ID, the card has no serial number, or the request is not a Reset's of a
+// game on the SD card with its path.
+bool add_piece_request(std::vector<std::string>& args, std::uint32_t card);
+bool has_piece_request(const std::vector<std::string>& args);
+// Takes the line out of a request that was found on the card with that serial number. False,
+// with the reason, unless it is whole, alone, and for that card and the game that the request
+// starts from the SD card after its own Reset.
+bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, PieceRequest& out, std::string& error);
+// The serial number in a FAT32 volume's first sector, 0 for none.
+std::uint32_t fat32_serial(const std::uint8_t* boot_sector);
+
+// The question about such a request at RiftWii's start.
+enum class PieceRequestFound {
+    None,
+    Whole,
+    Refused,  // one that can't be taken up
+    Unclear,  // restart.txt can't be read or understood, so nobody knows
+};
+// Looks for one in the start of restart.txt, and puts the launch's lines in `args`. Whole here
+// only means that take_piece_request can look at it. Most of the time the file holds a
+// request that waits for the game's Reset, which is none, as is an empty file.
+PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why);
+// Whether the image that a request names, a file `name` on the card (of a split WBFS the first), still
+// is that game, by the disc's own header in it. Empty, or why not.
+std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game);
+// The question, for `game` as the player knows it; `why` for one without Start.
+std::string piece_question_text(PieceRequestFound found, const std::string& game, const std::string& why);
+enum class PieceAnswer {
+    None,   // not yet; counts as Leave when nobody is asked any more
+    Start,  // the game again, with writes allowed
+    Menu,   // the request goes, and RiftWii starts as ever
+    Leave,  // nothing is written, and the next start asks again
+};
+// One controller's buttons. Two answers at once are none. A refused request has no Start.
+PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start);
+// A test card's file: just `yes`, `menu` or `leave`, or `fail` (yes, with a made-up failure after it).
+// Only in Dolphin.
+PieceAnswer piece_file_answer(const std::string& text, bool in_dolphin, bool may_start);
+
+// What piece_again needs of the card and the player.
+class PieceAgainCard {
+public:
+    virtual ~PieceAgainCard() = default;
+    // Each lets go of a mount from before first.
+    virtual bool mount_to_read() = 0;
+    virtual bool mount_to_write() = 0;
+    virtual void unmount() = 0;
+    // `why` for Refused and Unclear.
+    virtual PieceRequestFound look(std::string& why) = 0;
+    virtual PieceAnswer ask(PieceRequestFound found, const std::string& why) = 0;
+    // Whether libfat says that the request's file is gone.
+    virtual bool remove_request() = 0;
+    // Whether the card itself says so, without libfat.
+    virtual bool request_is_gone() = 0;
+    // Whether any write to the card failed since RiftWii's start, one of an unmount too.
+    virtual bool write_failed() = 0;
+    // While on, a write that fails is itself the last one: libfat goes on to its next, and
+    // tries the failed one again, before anybody here hears of it.
+    virtual void first_failure_ends_writes(bool on) = 0;
+    // From here on nothing at all is written, not even what libfat still holds.
+    virtual void write_nothing_more() = 0;
+};
+enum class PieceAgain {
+    NoCard,
+    NoRequest,  // the card is mounted to write, and RiftWii starts as ever
+    Start,      // the same, and the request is off the card, which was read back
+    Menu,       // the same
+    Leave,      // nothing was written, and the card is only mounted to read
+    Failed,     // the request could not be taken off, for the reason in `why`: RiftWii must leave
+};
+// The card is only mounted to write once there is no request or the player has answered.
+PieceAgain piece_again(PieceAgainCard& card, std::string& why);
+// The same for a card that comes while nobody can be asked (RiftWii's menu is open): mounted to
+// write only without a request on it, else left alone. Whether it is mounted.
+bool piece_mount_without_asking(PieceAgainCard& card);
+// A text for the console, which itself breaks lines in the middle of a word: broken at spaces
+// so that no line is longer than `columns`, all with `margin` spaces before them. Behind a key
+// ("A     Start"), which has two spaces or more after it, a line goes on below its text.
+std::string console_text(const std::string& text, std::size_t columns, std::size_t margin);
 
 // The files a game on the card is in: an ISO, a WBFS file with the .wbf1 and so on beside
 // it (`siblings` are the names in its folder), or an RVZ with the headers and the group
@@ -225,8 +307,17 @@ struct PieceWritePlaces {
     std::uint32_t first = 0, count = 0;
     std::uint32_t behind = 0;  // sectors of the volume behind those
     std::vector<Fragment> keep_out;
-    bool any() const { return !keep_out.empty(); }
+    // The piece may write in this launch. Stays when the list is given back.
+    bool allowed = false;
+    std::uint32_t card = 0;  // the volume's serial number, 0 for none
+    void give_back_list() { std::vector<Fragment>().swap(keep_out); }
 };
+// Why a game's own Reset can't leave its request on the card while the piece has it, or nullptr.
+const char* piece_reset_problem(const PieceWritePlaces& places);
+// For a launch: whether its saves go to the card through the piece.
+bool piece_keeps_saves(bool piece_has_card, const PieceWritePlaces& places);
+// Gets the Reset's request ready for the piece, or says why that can't be, with `args` as they were.
+bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>& args, std::string& why);
 bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
                         const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error);
 

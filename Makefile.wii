@@ -180,7 +180,7 @@ else
 EXCLUDES	+=	wii/storage/usbhold.cpp wii/launch/autorun.cpp wii/launch/iosimages.cpp wii/launch/iosmemory.cpp \
 				src/patching/iosimage.cpp src/patching/iosstart.cpp src/patching/iospiece.cpp \
 				src/patching/iosdisc.cpp wii/launch/readtest.cpp wii/launch/piecewrite.cpp \
-				wii/launch/cardindoubt.cpp src/disc/readplan.cpp
+				wii/launch/cardindoubt.cpp wii/launch/pieceagain.cpp src/disc/readplan.cpp
 endif
 # The recording build: make -f Makefile.wii TEST=1 RECORD=1 (development
 # only, never shipped): the screenshot combo saves the Wii Remotes' recent

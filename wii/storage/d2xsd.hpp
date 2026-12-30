@@ -84,12 +84,29 @@ void stop_ios_piece_writes();
 // (or found that they did not). Only that finding ends it, not an IOS reload.
 bool ios_piece_writes_in_doubt();
 void ios_piece_writes_went_well();
-// Writes that RiftWii asked the piece for and that failed or were refused, since RiftWii's
-// start. libfat drops an error of its last writes as it is unmounted, so they count here.
+// Writes that RiftWii asked the piece for and that failed, were refused or came too late,
+// since RiftWii's start: the first one also is the last one, as it does what keep_sd_unwritten
+// does before anybody hears of it. libfat drops an error of its last writes as it is
+// unmounted, so they count here.
 std::uint32_t failed_ios_piece_writes();
-// They did not all go well, or nobody knows: from here on RiftWii writes nothing at all to
+// The write test's own question, for a write that the piece must refuse: whether it did, with
+// that answer and no other. Then nothing changed and writes go on. Any other answer, "done"
+// above all, ends them as a failed write does. At most 64 sectors.
+bool ios_piece_refuses_write(std::uint32_t sector, std::uint32_t count, const void* buffer);
+// A write failed, or nobody knows: from here on RiftWii writes nothing at all to
 // the card, through any driver, until it is started anew. Reading goes on.
 void keep_sd_unwritten();
+// Whether any write that libfat asked for has failed since RiftWii's start, through any driver:
+// libfat drops the error of one that an unmount makes.
+bool sd_write_failed();
+// While on, the first of those also does what keep_sd_unwritten does, before the next write,
+// from whatever thread, gets to the card.
+void first_failed_sd_write_ends_all(bool on);
+// For a test in Dolphin, whose card never fails: the next write fails, and never gets to the card.
+void fail_next_sd_write();
+// libogc's driver without its write, for a card that must stay as it is until the player has
+// answered; whoever mounts it with sd_interface() again ends that.
+const DISC_INTERFACE* sd_interface_only_read();
 bool sd_kept_unwritten();
 bool sd_shared_by_ios_piece();
 #endif

@@ -4,6 +4,11 @@
 // is put into, and its ARM words on the stand-in of arm926.hpp. The images here
 // are made up: Nintendo's are not in the repository.
 #include "iospiece_machine.hpp"
+#include "riftwii/disc.hpp"
+#include "riftwii/launchargs.hpp"
+#include "riftwii/restartlaunch.hpp"
+#include "riftwii/sha1.hpp"
+#include "riftwii/source.hpp"
 
 using namespace piece_machine;
 
@@ -1415,6 +1420,403 @@ bool same_places(const std::vector<Fragment>& a, const std::vector<Fragment>& b)
 }
 
 // Which files are the game's, and what of the card is left to write to.
+// A Reset's request counts for the card it was made on and the game it names, and for nothing else.
+void test_piece_request() {
+    using Args = std::vector<std::string>;
+    const Args reset = {"game=RMCP01", "from=sd", "path=sd:/wbfs/RMCP01.wbfs", "reset=1"};
+    std::string error;
+    PieceRequest request;
+    Args args = reset;
+    EXPECT_TRUE(!has_piece_request(args) && !take_piece_request(args, 0x718, request, error) && args == reset);
+    EXPECT_TRUE(!add_piece_request(args, 0) && args == reset);  // a card without a serial number
+    EXPECT_TRUE(add_piece_request(args, 0x718) && has_piece_request(args));
+    EXPECT_EQ(args.back(), std::string("piece=saves:RMCP01:00000718"));
+    const Args good = args;
+    EXPECT_TRUE(take_piece_request(args, 0x718, request, error) && args == reset);
+    EXPECT_TRUE(request.game == "RMCP01" && request.card == 0x718);
+
+    const auto refused = [&](Args changed, std::uint32_t card, const char* why) {
+        const Args before = changed;
+        error.clear();
+        EXPECT_FALSE(take_piece_request(changed, card, request, error));
+        EXPECT_TRUE(changed == before && request.game.empty() && request.card == 0);
+        EXPECT_TRUE(error.find(why) != std::string::npos);
+    };
+    const auto with = [&](std::size_t line, const char* text) {
+        Args changed = good;
+        changed[line] = text;
+        return changed;
+    };
+    refused(good, 0x719, "another SD card");
+    refused(good, 0, "another SD card");
+    refused(with(4, "piece=saves:RMCP01:00000000"), 0, "another SD card");
+    refused(with(0, "game=RMCE01"), 0x718, "another game");
+    refused(with(4, "piece=saves:RMCE01:00000718"), 0x718, "another game");
+    refused(with(4, "piece=saves"), 0x718, "older RiftWii");
+    refused(with(4, "piece=saves:RMCP01:718"), 0x718, "older RiftWii");
+    refused(with(4, "piece=saves:RMCP01:00000718 "), 0x718, "older RiftWii");
+    refused(with(4, "piece="), 0x718, "older RiftWii");
+    refused(with(0, "game=RMC"), 0x718, "one game");
+    refused(with(0, "gamecube"), 0x718, "one game");
+    refused(with(2, "game=RMCP01"), 0x718, "one game");
+    refused(with(2, "piece=saves:RMCP01:00000718"), 0x718, "one game");
+    refused(with(1, "from=usb"), 0x718, "reset itself");
+    refused(with(3, "reset=0"), 0x718, "reset itself");
+    refused(with(2, "path="), 0x718, "reset itself");
+    refused(with(2, "path=usb:/wbfs/RMCP01.wbfs"), 0x718, "reset itself");
+    // Nor is such a line ever added.
+    for (const auto& [line, text] : {std::pair<std::size_t, const char*>{1, "from=disc"}, {1, "from=usb"}, {2, "path="}, {3, "reset=0"}}) {
+        Args changed = reset;
+        changed[line] = text;
+        const Args before = changed;
+        EXPECT_TRUE(!add_piece_request(changed, 0x718) && changed == before);
+    }
+
+    std::uint8_t sector[512] = {};
+    sector[67] = 0x18;
+    sector[68] = 0x07;
+    sector[70] = 0xA0;
+    EXPECT_EQ(fat32_serial(sector), 0u);
+    sector[66] = 0x29;
+    EXPECT_EQ(fat32_serial(sector), 0xA0000718u);
+    sector[66] = 0x28;
+    EXPECT_EQ(fat32_serial(sector), 0xA0000718u);
+}
+
+// Each step is a letter: r and w mount to read and to write, u unmounts, l looks, a asks,
+// d deletes, g reads the card back, x ends all writes.
+struct AgainCard : PieceAgainCard {
+    PieceRequestFound found = PieceRequestFound::Whole;
+    PieceAnswer answer = PieceAnswer::Start;
+    std::string steps;
+    std::string fails;           // the step, by all letters up to and with it, that does not work
+    std::string write_fails_in;  // the same, for a write that goes wrong in that step
+    bool bad_write = false;
+    bool first_ends = false;     // the driver's part, tests/d2xsd_tests.cpp
+    int written_after = 0;       // steps that got a write to the card after the one that failed
+    bool step(char letter) {
+        steps += letter;
+        const bool writes = letter == 'w' || letter == 'd' || letter == 'u';
+        if (writes && bad_write && !first_ends) ++written_after;
+        if (steps == write_fails_in) bad_write = true;
+        return steps != fails;
+    }
+    bool mount_to_read() override { return step('r'); }
+    bool mount_to_write() override { return step('w'); }
+    void unmount() override { step('u'); }
+    PieceRequestFound look(std::string& why) override {
+        step('l');
+        if (found == PieceRequestFound::Refused || found == PieceRequestFound::Unclear) why = "refused";
+        return found;
+    }
+    PieceAnswer ask(PieceRequestFound asked, const std::string& why) override {
+        step('a');
+        EXPECT_TRUE(asked == found && why == (found == PieceRequestFound::Whole ? "" : "refused"));
+        EXPECT_FALSE(first_ends);
+        return answer;
+    }
+    bool remove_request() override { return step('d'); }
+    bool request_is_gone() override { return step('g'); }
+    bool write_failed() override { return bad_write; }
+    void first_failure_ends_writes(bool on) override { first_ends = on; }
+    void write_nothing_more() override { step('x'); }
+};
+
+void test_piece_question() {
+    using Found = PieceRequestFound;
+    using Answer = PieceAnswer;
+    using Again = PieceAgain;
+    const auto run = [](Found found, Answer answer, const char* fails, const char* write_fails, const char* steps) {
+        AgainCard card;
+        card.found = found;
+        card.answer = answer;
+        card.fails = fails;
+        card.write_fails_in = write_fails;
+        std::string why;
+        const Again again = piece_again(card, why);
+        EXPECT_EQ(card.steps, std::string(steps));
+        const bool refused = found == Found::Refused || found == Found::Unclear;
+        EXPECT_EQ(why.empty(), again != Again::Failed && !(refused && card.steps != "r"));
+        // Only while the request is taken off: a failure in RiftWii's own writes later is as ever.
+        EXPECT_EQ(card.first_ends, again == Again::Failed);
+        EXPECT_EQ(card.written_after, 0);
+        return again;
+    };
+    EXPECT_TRUE(run(Found::Whole, Answer::Start, "r", "", "r") == Again::NoCard);
+    EXPECT_TRUE(run(Found::None, Answer::Start, "", "", "rlw") == Again::NoRequest);
+    EXPECT_TRUE(run(Found::None, Answer::Start, "rlw", "", "rlw") == Again::NoCard);
+    EXPECT_TRUE(run(Found::Whole, Answer::Start, "", "", "rlawdugw") == Again::Start);
+    EXPECT_TRUE(run(Found::Whole, Answer::Menu, "", "", "rlawdugw") == Again::Menu);
+    EXPECT_TRUE(run(Found::Refused, Answer::Menu, "", "", "rlawdugw") == Again::Menu);
+    EXPECT_TRUE(run(Found::Unclear, Answer::Menu, "", "", "rlawdugw") == Again::Menu);
+    // Nothing is mounted to write, let alone written.
+    EXPECT_TRUE(run(Found::Unclear, Answer::Leave, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Unclear, Answer::Start, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Whole, Answer::Leave, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Whole, Answer::None, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Refused, Answer::Leave, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Refused, Answer::Start, "", "", "rla") == Again::Leave);
+    for (const Answer answer : {Answer::Start, Answer::Menu}) {
+        // No unmount after a failed delete: it would write what libfat holds.
+        EXPECT_TRUE(run(Found::Whole, answer, "rlaw", "", "rlawx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "rlawd", "", "rlawdx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "rlawdug", "", "rlawdugx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "rlawdugw", "", "rlawdugwx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlaw", "rlawx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlawd", "rlawdx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlawdu", "rlawdux") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlawdugw", "rlawdugwx") == Again::Failed);
+    }
+
+    for (const Found found : {Found::None, Found::Whole, Found::Refused, Found::Unclear}) {
+        AgainCard card;
+        card.found = found;
+        EXPECT_EQ(piece_mount_without_asking(card), found == Found::None);
+        EXPECT_EQ(card.steps, std::string(found == Found::None ? "rlw" : "rlu"));
+    }
+
+    const std::vector<std::string> lines = {"--launch", "game=RMCP01", "from=sd", "reset=1", "piece=saves:RMCP01:00000718"};
+    const auto find = [&](const std::string& text) {
+        std::vector<std::string> args;
+        std::string why;
+        const Found found = find_piece_request(text, args, why);
+        EXPECT_EQ(why.empty(), found != Found::Unclear);
+        EXPECT_TRUE(found != Found::Whole || args == lines);
+        return found;
+    };
+    for (const bool armed : {true, false}) {
+        std::vector<std::uint8_t> sector;
+        std::string why;
+        EXPECT_TRUE(launch_request_sector(lines, armed, 512, sector, why));
+        EXPECT_TRUE(find(std::string(sector.begin(), sector.end())) == (armed ? Found::Whole : Found::None));
+    }
+    EXPECT_TRUE(find("") == Found::None && find("--launch\ngame=RMCP01\nreset=1\n") == Found::None);
+    for (const std::string& damaged : {std::string(512, '\xB6'), std::string(512, '\0'), std::string("game=RMCP01\nreset=1\n"),
+                                       std::string("gXme=RMCP01\npiece=saves:RMCP01:00000718\n")})
+        EXPECT_TRUE(find(damaged) == Found::Unclear);
+
+    const std::string ask = piece_question_text(Found::Whole, "A Game (RMCP01)", "");
+    const std::string refused = piece_question_text(Found::Refused, "", "the reason");
+    const std::string unclear = piece_question_text(Found::Unclear, "", "the reason");
+    const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+    EXPECT_TRUE(has(ask, "ASKING: start A Game (RMCP01) again") && has(ask, "\nA  ") && has(ask, "\nB  ") && has(ask, "\nHOME  "));
+    for (const std::string& text : {refused, unclear}) {
+        EXPECT_TRUE(has(text, "NOT TAKEN: the reason. Nothing was written") && !has(text, "\nA  "));
+        EXPECT_TRUE(has(text, "\nB  ") && has(text, "\nHOME  ") && has(text, "THE CARD MAY BE DAMAGED"));
+    }
+    EXPECT_TRUE(has(refused, "On this card is a request") && !has(refused, "It may be"));
+    EXPECT_TRUE(has(unclear, "It may be a request") && !has(unclear, "is a request") && !has(unclear, "the game did"));
+
+    EXPECT_TRUE(piece_buttons_answer(true, false, false, true) == Answer::Start);
+    EXPECT_TRUE(piece_buttons_answer(true, false, false, false) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(false, true, false, true) == Answer::Menu);
+    EXPECT_TRUE(piece_buttons_answer(false, false, true, false) == Answer::Leave);
+    EXPECT_TRUE(piece_buttons_answer(false, false, false, true) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(true, true, false, true) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(false, true, true, true) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(true, true, true, true) == Answer::None);
+    for (const char* const word : {"yes", "menu", "leave", "fail"})
+        EXPECT_TRUE(piece_file_answer(word, false, true) == Answer::None);
+    EXPECT_TRUE(piece_file_answer("yes", true, true) == Answer::Start);
+    EXPECT_TRUE(piece_file_answer("yes", true, false) == Answer::None);
+    EXPECT_TRUE(piece_file_answer("fail", true, true) == Answer::Start);
+    EXPECT_TRUE(piece_file_answer("fail", true, false) == Answer::None);
+    EXPECT_TRUE(piece_file_answer("menu", true, false) == Answer::Menu);
+    EXPECT_TRUE(piece_file_answer("leave", true, true) == Answer::Leave);
+    for (const char* const word : {"", "no", "yes\n", "Yes"})
+        EXPECT_TRUE(piece_file_answer(word, true, true) == Answer::None);
+}
+
+// Only what the request is made from (wii/menu/frontend.hpp has the real ones).
+struct RequestState {
+    struct Image {
+        int device = 0;
+        std::string path, id, title;
+        UsbImageFormat format = UsbImageFormat::Iso;
+        int revision = 0, disc_number = 0;
+        bool share = false;
+    };
+    struct Catalog {
+        std::vector<Image> games;
+    };
+    std::string game_id, choices_path, disc_title, disc_status;
+    int game_revision = 0, game_disc_number = 0;
+    LaunchModel model;
+    Catalog usb_catalog, sd_catalog;
+    bool use_usb = false, use_sd = false;
+    std::size_t usb_index = 0, sd_index = 0;
+};
+struct RequestExtras {
+    std::string code_builds;
+    bool code_build_crash_logs = false;
+};
+
+HeadlessLaunch launch_as_written(const RequestState& state, const RequestExtras& extras) {
+    using ImageGame = RequestState::Image;
+    constexpr const char* kChoicesDir = "sd:/riftwii/choices";
+#include "../wii/menu/restartlaunch.inc"
+    return h;
+}
+
+// From what autorun or the menu picked to what RiftWii finds at its next start.
+void test_piece_request_as_written() {
+    struct Case {
+        const char* path;
+        const char* id;
+        UsbImageFormat format;
+    };
+    const std::vector<Case> cases = {
+        {"sd:/wbfs/RMCP01.wbfs", "RMCP01", UsbImageFormat::Wbfs},                              // one or more files
+        {"sd:/wbfs/A Game [SB4P01]/SB4P01.wbfs", "SB4P01", UsbImageFormat::Wbfs},
+        {"sd:/games/A Game.iso", "RMGP01", UsbImageFormat::Iso},
+        {"sd:/games/SMNP01.rvz", "SMNP01", UsbImageFormat::Rvz},
+    };
+    const DiscIdentity* const any_disc = nullptr;
+    for (const Case& c : cases) {
+        for (const bool from_menu : {false, true}) {
+            for (int packs = 0; packs < 3; ++packs) {
+                for (const bool usb : {false, true}) {
+                    RequestState state;
+                    RequestState::Image image;
+                    image.path = usb ? "usb:/" + std::string(c.path + 4) : c.path;
+                    image.id = c.id;
+                    image.format = c.format;
+                    if (from_menu) {
+                        state.game_id = c.id;
+                        state.choices_path = "sd:/riftwii/choices/" + image.id + ".txt";
+                        (usb ? state.usb_catalog : state.sd_catalog).games = {RequestState::Image(), image};
+                        (usb ? state.usb_index : state.sd_index) = 1;
+                        (usb ? state.use_usb : state.use_sd) = true;
+                    } else {
+                        set_up_image_launch(state, image, usb, "sd:/riftwii/choices");
+                    }
+                    for (int i = 0; i < packs; ++i) {
+                        const std::string file = "p" + std::to_string(i) + ".xml";
+                        state.model.add(file, (i == 0 ? "sd:/riivolution/" : "sd:/mods/") + file,
+                                        "<wiidisc version=\"1\"><options/></wiidisc>", any_disc);
+                        state.model.packages.back().enabled = true;
+                    }
+                    std::vector<std::string> args = headless_launch_arguments(launch_as_written(state, RequestExtras()));
+                    const std::vector<std::string> plain = args;
+                    PieceWritePlaces places;
+                    places.allowed = true;
+                    places.card = 0x718;
+                    std::string why;
+                    const bool taken = piece_takes_reset(places, args, why);
+                    EXPECT_EQ(taken, !usb);
+                    if (!taken) {
+                        EXPECT_TRUE(args == plain && !has_piece_request(args) && !why.empty());
+                        continue;
+                    }
+                    std::vector<std::uint8_t> armed, idle;
+                    RestartCios cios = RestartCios::Unchanged;
+                    EXPECT_TRUE(restart_request_sectors(args, 58, 512, armed, idle, cios, why));
+                    std::vector<std::string> found;
+                    EXPECT_TRUE(find_piece_request(std::string(idle.begin(), idle.end()), found, why) == PieceRequestFound::None);
+                    EXPECT_TRUE(find_piece_request(std::string(armed.begin(), armed.end()), found, why) == PieceRequestFound::Whole);
+                    PieceRequest request;
+                    EXPECT_TRUE(take_piece_request(found, 0x718, request, why));
+                    EXPECT_TRUE(found == plain && request.game == image.id);
+                    HeadlessLaunch launch;
+                    EXPECT_TRUE(parse_headless_launch(found, launch, why));
+                    EXPECT_TRUE(launch.reset && launch.from == "sd" && launch.path == c.path && launch.game == image.id);
+                    EXPECT_TRUE(launch.choices == image.id + ".txt" && launch.packs_given);
+                    EXPECT_TRUE(launch.xmls == std::vector<std::string>(
+                        packs == 0 ? std::vector<std::string>()
+                                   : packs == 1 ? std::vector<std::string>{"p0.xml"}
+                                                : std::vector<std::string>{"p0.xml", "sd:/mods/p1.xml"}));
+                }
+            }
+        }
+    }
+}
+
+// The file that the request names, with made-up discs in it.
+void test_piece_image() {
+    const auto disc = [](const char* id, u32 magic) {
+        Bytes out(0x100);
+        std::memcpy(out.data(), id, 6);
+        put_be32(&out[0x18], magic);
+        return out;
+    };
+    const Bytes game = disc("RMCP01", kWiiMagic);
+    const auto problem = [](const Bytes& file, const char* name) {
+        return piece_image_problem(MemorySource(file), name, "RMCP01");
+    };
+    const auto wbfs = [](const Bytes& inside) {
+        Bytes out(512);
+        std::memcpy(out.data(), "WBFS", 4);
+        out[8] = 9;
+        out[9] = 21;
+        out[12] = 1;
+        out.insert(out.end(), inside.begin(), inside.end());
+        return out;
+    };
+    const auto rvz = [](const Bytes& inside) {
+        Bytes out(0x48 + 0xDC);
+        std::memcpy(out.data(), "RVZ\x01", 4);
+        put_be32(&out[0x0C], 0xDC);
+        put_be32(&out[0x48], 2);
+        put_be32(&out[0x48 + 0x0C], 0x20000);
+        std::copy(inside.begin(), inside.begin() + 0x80, out.begin() + 0x48 + 0x10);
+        const auto inner = sha1(&out[0x48], 0xDC);
+        std::copy(inner.begin(), inner.end(), out.begin() + 0x10);
+        const auto outer = sha1(out.data(), 0x34);
+        std::copy(outer.begin(), outer.end(), out.begin() + 0x34);
+        return out;
+    };
+    const Bytes other = disc("SMNP01", kWiiMagic);
+    EXPECT_EQ(problem(game, "a.iso"), std::string());
+    EXPECT_EQ(problem(wbfs(game), "RMCP01.WBFS"), std::string());
+    EXPECT_EQ(problem(rvz(game), "a.rvz"), std::string());
+    for (const std::string& why : {problem(other, "a.iso"), problem(wbfs(other), "a.wbfs"), problem(rvz(other), "a.rvz")})
+        EXPECT_TRUE(why.find("holds another game now, SMNP01") != std::string::npos);
+    // One of another kind, cut short, or no disc at all.
+    Bytes no_disc = wbfs(game), damaged = rvz(game), gamecube = disc("RMCP01", 0);
+    no_disc[12] = 0;
+    damaged[0x60] ^= 1;
+    put_be32(&gamecube[0x1C], kGameCubeMagic);
+    EXPECT_FALSE(problem(gamecube, "a.iso").empty());
+    EXPECT_FALSE(problem(no_disc, "a.wbfs").empty());
+    EXPECT_FALSE(problem(damaged, "a.rvz").empty());
+    EXPECT_FALSE(problem(game, "a.wbfs").empty());
+    EXPECT_FALSE(problem(game, "a.rvz").empty());
+    EXPECT_FALSE(problem(wbfs(game), "a.iso").empty());
+    EXPECT_FALSE(problem(game, "a.ciso").empty());
+    EXPECT_FALSE(problem(Bytes(0x7F, 0), "a.iso").empty());
+    EXPECT_FALSE(problem(Bytes(), "a.iso").empty() || problem(Bytes(), "a.wbfs").empty() || problem(Bytes(), "a.rvz").empty());
+    EXPECT_FALSE(problem(Bytes(0x200), "a.iso").empty());
+}
+
+void test_console_text() {
+    EXPECT_EQ(console_text("one two three", 7, 2), std::string("  one two\n  three\n"));
+    EXPECT_EQ(console_text("A   one two three", 11, 1), std::string(" A   one two\n     three\n"));
+    EXPECT_EQ(console_text("a\n\nb", 7, 2), std::string("  a\n\n  b\n"));
+    EXPECT_EQ(console_text("abcdefghij", 4, 0), std::string("abcd\nefgh\nij\n"));
+    EXPECT_EQ(console_text("", 7, 2), std::string("\n"));
+}
+
+// What the launch asks for its saves and its Reset, in its order.
+void test_piece_launch() {
+    PieceWritePlaces places;
+    const std::vector<std::string> reset = {"game=RMCP01", "from=sd", "path=sd:/wbfs/RMCP01.wbfs", "reset=1"};
+    std::vector<std::string> args = reset;
+    std::string why;
+    places.card = 0x718;
+    places.keep_out = {{1, 2}};
+    EXPECT_FALSE(piece_keeps_saves(true, places));
+    EXPECT_TRUE(!piece_takes_reset(places, args, why) && args == reset && !why.empty());
+    places.allowed = true;
+    EXPECT_FALSE(piece_keeps_saves(false, places));
+    EXPECT_TRUE(piece_keeps_saves(true, places));
+    places.give_back_list();  // BeginPieceSaves
+    EXPECT_TRUE(piece_keeps_saves(true, places) && piece_takes_reset(places, args, why));
+    EXPECT_EQ(args.back(), std::string("piece=saves:RMCP01:00000718"));
+    args = {"from=sd", "reset=1", "path=sd:/a.iso"};
+    why.clear();
+    EXPECT_TRUE(!piece_takes_reset(places, args, why) && args.size() == 3 && !why.empty());
+}
+
 void test_write_places() {
     std::vector<std::string> paths;
     std::string error;
@@ -1443,7 +1845,19 @@ void test_write_places() {
     volume.total_sectors = 2032 + 64000 + 17;
     PieceWritePlaces places;
     const std::vector<Fragment> game = {{20000, 64}, {30000, 640}}, packs = {{50000, 3}};
+    EXPECT_TRUE(!places.allowed && piece_reset_problem(places) != nullptr);
     EXPECT_TRUE(piece_write_places(volume, game, packs, places, error));
+    {
+        // The launch gives the list back before it gets the game's Reset ready.
+        PieceWritePlaces later = places;
+        EXPECT_TRUE(later.allowed && piece_reset_problem(later) != nullptr);  // which card it is, is not known
+        later.card = 1;
+        EXPECT_TRUE(piece_reset_problem(later) == nullptr);
+        later.give_back_list();
+        EXPECT_TRUE(later.keep_out.empty() && later.allowed && piece_reset_problem(later) == nullptr);
+        EXPECT_FALSE(piece_write_places(volume, {}, packs, later, error));
+        EXPECT_TRUE(!later.allowed && piece_reset_problem(later) != nullptr);
+    }
     EXPECT_TRUE(places.first == 8193 && places.count == 2031 + 64000 && places.behind == 17);
     EXPECT_TRUE(same_places(places.keep_out, {{20000, 64}, {30000, 640}, {50000, 3}, {8194, 30}}));
     // The data ends where the volume does: the last cluster is all there, and nothing behind it.
@@ -1474,7 +1888,7 @@ void test_write_places() {
     const auto refused = [&](const Fat32Geometry& with, const std::vector<Fragment>& its) {
         PieceWritePlaces out;
         std::string why;
-        EXPECT_TRUE(!piece_write_places(with, its, packs, out, why) && !out.any() && out.count == 0 && !why.empty());
+        EXPECT_TRUE(!piece_write_places(with, its, packs, out, why) && !out.allowed && out.count == 0 && !why.empty());
     };
     refused(volume, {});
     refused(volume, {{20000, 0}});
@@ -2144,8 +2558,9 @@ void test_turn(u32 start, u32 stop, std::int32_t failed) {
     turn.no_device();  // another IOS runs
     EXPECT_TRUE(turn.is_over());
     // No answer in time, to whatever it was: the piece may still be at it.
-    for (const u32 silent : {start, static_cast<u32>(IOSRT_DISC_SET), static_cast<u32>(IOSRT_ASK_STATE),
-                             static_cast<u32>(IOSRT_DISC_CLEAR), stop}) {
+    for (const u32 silent :
+         {start, static_cast<u32>(IOSRT_DISC_SET), static_cast<u32>(IOSRT_CARD_SUM), static_cast<u32>(IOSRT_DRIVE_SUM),
+          static_cast<u32>(IOSRT_ASK_STATE), static_cast<u32>(IOSRT_DISC_CLEAR), stop}) {
         turn.begin();
         if (silent != start) {
             turn.asked(start);
@@ -2549,6 +2964,12 @@ void test_refused_games() {
 }
 
 int main() {
+    test_piece_request();
+    test_piece_question();
+    test_piece_launch();
+    test_piece_request_as_written();
+    test_console_text();
+    test_piece_image();
     test_refused_games();
     test_changed_image();
     test_any_signature();

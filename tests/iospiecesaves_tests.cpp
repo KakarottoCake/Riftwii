@@ -755,6 +755,7 @@ std::string g_said;  // what IOS was asked, in order
 
 // The game's own Reset (rt_reset_on_os_restart) writes its request with the game's IOS_Ioctlv.
 constexpr u32 kRequestCluster = 640;
+constexpr u32 kCardSerial = 0x0718ABCD;
 struct ResetTest {
     Card card;
     Playing play;
@@ -769,8 +770,8 @@ struct ResetTest {
         launch.from = "sd";
         launch.reset = true;
         args = headless_launch_arguments(launch);
-        add_piece_request(args);
-        add_piece_request(args);  // a second start of the same game asks once as well
+        EXPECT_TRUE(add_piece_request(args, kCardSerial));
+        EXPECT_TRUE(add_piece_request(args, kCardSerial));  // a second start of the same game asks once as well
         RestartCios cios;
         std::string why;
         EXPECT_TRUE(restart_request_sectors(args, 58, 512, armed, idle, cios, why));
@@ -831,8 +832,11 @@ void test_reset(bool in_cache) {
         HeadlessLaunch launch;
         std::string error;
         EXPECT_FALSE(parse_headless_launch(args, launch, error));
-        EXPECT_TRUE(take_piece_request(args));
-        EXPECT_FALSE(take_piece_request(args));
+        PieceRequest request;
+        EXPECT_FALSE(take_piece_request(args, kCardSerial + 1, request, error) || request.card != 0);
+        EXPECT_TRUE(has_piece_request(args) && take_piece_request(args, kCardSerial, request, error));
+        EXPECT_TRUE(request.game == "SMNP01" && request.card == kCardSerial);
+        EXPECT_FALSE(has_piece_request(args) || take_piece_request(args, kCardSerial, request, error));
         EXPECT_TRUE(parse_headless_launch(args, launch, error));
         EXPECT_TRUE(launch.reset && launch.game == "SMNP01" && launch.from == "sd" && launch.path == "sd:/wbfs/a game.rvz");
         args.clear();

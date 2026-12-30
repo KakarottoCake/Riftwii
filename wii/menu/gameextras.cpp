@@ -28,6 +28,7 @@
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/playtime.hpp"
 #include "riftwii/profiles.hpp"
+#include "riftwii/restartlaunch.hpp"
 #include "riftwii/textlines.hpp"
 
 namespace riftwii::wii {
@@ -514,20 +515,6 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
     return gct;
 }
 
-// A pack by the name a launch file gives it: the file's name when it is in
-// sd:/riivolution (shorter, and the launch has to fit in one sector), else
-// its whole path. A bare name always means sd:/riivolution, as it did
-// before a pack folder could be chosen (headless.cpp looks there first), so
-// a pack of the same name in the chosen folder is named by its path.
-std::string pack_name_for_request(const std::string& path) {
-    constexpr const char* kFolder = "sd:/riivolution/";
-    const std::size_t folder = std::char_traits<char>::length(kFolder);
-    if (path.compare(0, folder, kFolder) == 0 && path.find('/', folder) == std::string::npos) {
-        return path.substr(folder);
-    }
-    return path;
-}
-
 // The launch that starts the game again after its own Reset: what the
 // menu (or the loader that started RiftWii) launched it with, written as
 // the headless launch that makes the same choices. Empty, with the reason
@@ -552,44 +539,7 @@ std::vector<std::string> RestartArguments(const FrontendState& state, const Laun
              "extras\n");
         return {};
     }
-    HeadlessLaunch h;
-    h.game = state.game_id;
-    h.reset = true;
-    // Code builds started with RiftWii's extras (the menu's answer, #386)
-    // come back with them, whatever settings.txt says.
-    h.code_build_extras = !extras.code_builds.empty();
-    h.code_build_crash_logs = !extras.code_builds.empty() && extras.code_build_crash_logs;
-    const ImageGame* image = nullptr;
-    if (state.use_usb && state.usb_index < state.usb_catalog.games.size()) {
-        h.from = "usb";
-        image = &state.usb_catalog.games[state.usb_index];
-    } else if (state.use_sd && state.sd_index < state.sd_catalog.games.size()) {
-        h.from = "sd";
-        image = &state.sd_catalog.games[state.sd_index];
-    } else {
-        h.from = "disc";
-    }
-    if (image != nullptr && (image->path.compare(0, 4, "sd:/") == 0 || riftwii::is_usb_path(image->path))) {
-        h.path = image->path;
-    }
-    const std::string folder = std::string(kChoicesDir) + "/";
-    if (state.choices_path.compare(0, folder.size(), folder) == 0) h.choices = state.choices_path.substr(folder.size());
-    h.packs_given = true;
-    for (const LaunchPackage& p : state.model.packages) {
-        if (!p.enabled) continue;
-        if (p.code_build()) h.code_builds.push_back(p.path);
-        else h.xmls.push_back(pack_name_for_request(p.path));
-    }
-    // Only the settings a launch file has keys for; the rest come back from
-    // the choices file (the model restores the game's own settings from it).
-    const GameSettings& game = state.model.game;
-    h.settings.video_mode = game.video_mode;
-    h.settings.video_width = game.video_width;
-    h.settings.deflicker = game.deflicker;
-    h.settings.borders = game.borders;
-    h.settings.language = game.language;
-    h.settings.cios = game.cios;
-    h.settings.server = game.server;
+#include "restartlaunch.inc"
     if (extras.server == WfcServer::Custom) h.wfc_domain = extras.wfc_domain;
     if (headless != nullptr) {
         h.gct = headless->gct;
