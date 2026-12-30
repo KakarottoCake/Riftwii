@@ -145,15 +145,17 @@ bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, const Piec
     return true;
 }
 
-// The places no write may go to, each asked for once.
-bool AllRefused(Room& room, u64 start, u64 blocks, const std::vector<Fragment>& files, const D2xFragmentList& map,
-                PieceWrites& before, u32& asked, std::string& error) {
+// The places no write may go to, each asked for once. `head`: where the game's file starts.
+bool AllRefused(Room& room, u64 start, u64 blocks, u64 head, const std::vector<Fragment>& files,
+                const D2xFragmentList& map, PieceWrites& before, u32& asked, std::string& error) {
     const auto refused = [&](const char* what, u64 first, u32 count) {
         return RefusedWrite(room, what, first, count, before, asked, error);
     };
     const u64 first = files.front().sector, end = files.back().sector + files.back().sector_count;
     if (!refused("the volume's first sector", start, 1) || !refused("it and the next one", start, 2) ||
         !refused("the volume's last sector", start + blocks - 1, 1) ||
+        !refused("the first sector of the game's file, a WBFS file's header", head, 1) ||
+        !refused("the second sector of the game's file, a WBFS file's table", head + 1, 1) ||
         !refused("the start of the game's files", first, 1) ||
         !refused("a place that runs into the game's files", first - 1, 2) ||
         !refused("the end of the game's files", end - 1, 1) ||
@@ -185,6 +187,7 @@ bool WriteBesideGame(Room& room, const ImageGame& game, PieceWrites& before, u32
     const u64 blocks = u64(geometry.total_sectors) * geometry.blocks_per_sector();
     std::vector<Fragment> files;
     if (!piece_game_files(game, files, error)) return false;
+    const u64 head = files.empty() ? 0 : files.front().sector;
     std::sort(files.begin(), files.end(), [](const Fragment& a, const Fragment& b) { return a.sector < b.sector; });
     D2xFragmentList map = game.fragments;
     if (game.format == UsbImageFormat::Rvz) map.entries.assign(1, {0, static_cast<u32>(files.front().sector), 1});
@@ -196,7 +199,7 @@ bool WriteBesideGame(Room& room, const ImageGame& game, PieceWrites& before, u32
     // Not the volume's first sector, nor its last: files only get there on a full card.
     if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 2), files, error)) return false;
     // libfat may have mended its own notes as it was mounted.
-    if (!AskPieceWrites(before, error) || !AllRefused(room, start, blocks, files, map, before, asked, error))
+    if (!AskPieceWrites(before, error) || !AllRefused(room, start, blocks, head, files, map, before, asked, error))
         return false;
 
     if (mkdir(kFolder, 0777) != 0) {
