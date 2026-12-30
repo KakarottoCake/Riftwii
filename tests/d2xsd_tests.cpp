@@ -62,6 +62,7 @@ struct MockIos {
     unsigned writes = 0;
     unsigned libogc_startups = 0;
     unsigned libogc_writes = 0;
+    bool libogc_write_fails = false;
     std::vector<u8> card = std::vector<u8>(200 * 512);
     std::vector<std::pair<u32, u32>> written;  // sector, count
     u32 refused_sector = 0;                    // a write that has it fails; 0: none
@@ -84,7 +85,7 @@ bool libogc_startup() {
 }
 bool libogc_none() { return true; }
 bool libogc_read(sec_t, sec_t, void*) { return true; }
-bool libogc_write(sec_t, sec_t, const void*) { return ++ios.libogc_writes != 0; }
+bool libogc_write(sec_t, sec_t, const void*) { return ++ios.libogc_writes != 0 && !ios.libogc_write_fails; }
 
 void start_over() {
     riftwii::wii::d2x_sd_forget();
@@ -477,6 +478,20 @@ void test_piece_writes_are_in_doubt() {
     CHECK(!ios_piece_writes_in_doubt());
 }
 
+// One of libogc's driver that fails is remembered, but ends nothing by itself.
+void test_failed_writes_are_remembered() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) u8 sector[512] = {1};
+    const DISC_INTERFACE* const own = sd_interface();
+    CHECK(own->writeSectors(5, 1, sector) && !sd_interface_only_read()->writeSectors(5, 1, sector));
+    CHECK(!sd_write_failed() && ios.libogc_writes == 1);
+    ios.libogc_write_fails = true;
+    CHECK(!own->writeSectors(5, 1, sector) && sd_write_failed());
+    ios.libogc_write_fails = false;
+    CHECK(own->writeSectors(5, 1, sector) && sd_write_failed() && !sd_kept_unwritten());
+}
+
 // Not all went well: nothing is written any more, by no driver, mounted before or after.
 void test_card_is_kept_unwritten() {
     using namespace riftwii::wii;
@@ -739,6 +754,8 @@ s32 LWP_MutexUnlock(mutex_t) {
 int main(int argc, char** argv) {
     // With a number: one of those that end all writes for good.
     constexpr int kLast = sizeof(kLastWrites) / sizeof(kLastWrites[0]);
+    // CMakeLists.txt runs each number up to that one: a new entry needs a new number there.
+    static_assert(kLast + 1 == RIFTWII_D2XSD_LAST_WRITE, "CMakeLists.txt: d2xsd_last_write");
     if (argc == 2) {
         const int which = std::atoi(argv[1]);
         if (which < 0 || which > kLast + 1) return 2;
@@ -760,6 +777,7 @@ int main(int argc, char** argv) {
     test_piece_writes_only_when_asked();
     test_piece_gets_only_what_changed();
     test_piece_writes_are_in_doubt();
+    test_failed_writes_are_remembered();
     test_wait_for_the_device_after_reload();
     test_wait_gives_up_at_the_limit();
     test_wait_starts_no_try_after_the_limit();

@@ -50,6 +50,7 @@ std::atomic<bool> g_piece_writes_over{false};
 std::atomic<bool> g_writes_in_doubt{false};
 std::atomic<bool> g_kept_unwritten{false};
 std::atomic<u32> g_failed_writes{0};
+std::atomic<bool> g_failed_card_writes{false};
 s32 g_last_answer = 0;  // IOS's own, to the last read or write
 // From the first write that did not surely go well, nobody knows what else the card would
 // make of another one: all writes end there, for every driver and whoever asks.
@@ -214,8 +215,12 @@ struct Serial {
         Locked l;
 #ifdef RIFTWII_TEST_BUILD
         if (g_kept_unwritten) return false;  // also for a card that is mounted already
-#endif
+        if (D->writeSectors(sector, count, buffer)) return true;
+        g_failed_card_writes = true;
+        return false;
+#else
         return D->writeSectors(sector, count, buffer);
+#endif
     }
     static bool clear() { Locked l; return D->clearStatus(); }
     static bool shutdown() { Locked l; return D->shutdown(); }
@@ -421,6 +426,7 @@ void keep_sd_unwritten() {
     g_kept_unwritten = true;
 }
 bool sd_kept_unwritten() { return g_kept_unwritten; }
+bool sd_write_failed() { return g_failed_card_writes; }
 const DISC_INTERFACE* sd_interface_only_read() { return &g_only_read; }
 #endif
 

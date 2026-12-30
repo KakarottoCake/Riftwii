@@ -599,10 +599,12 @@ if(BUILD_TESTING)
     add_executable(d2xsd_tests tests/d2xsd_tests.cpp wii/storage/d2xsd.cpp wii/core/mem1tail.c)
     target_include_directories(d2xsd_tests PRIVATE tests/wii_mock wii/storage wii/core runtime)
     target_compile_options(d2xsd_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD)
+    # What ends all writes to the card for good, each in a run of its own: 0 up to the last number,
+    # which the test's own table must match to compile.
+    set(d2xsd_last_write 24)
+    target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD RIFTWII_D2XSD_LAST_WRITE=${d2xsd_last_write})
     add_test(NAME d2xsd COMMAND d2xsd_tests)
-    # What ends all writes to the card for good, each in a run of its own.
-    foreach(last RANGE 24)
+    foreach(last RANGE ${d2xsd_last_write})
         add_test(NAME d2xsd_last_write_${last} COMMAND d2xsd_tests ${last})
     endforeach()
     # d2x's NAND emulation from the SD card (#128): the card let go before
