@@ -184,27 +184,20 @@ bool AllRefused(Room& room, u64 start, u64 blocks, u64 head, const std::vector<F
 
 // Everything while the piece has the card. `asked`: the writes it had to refuse, on top of `before`.
 bool WriteBesideGame(Room& room, const ImageGame& game, PieceWrites& before, u32& asked, std::string& error) {
-    Fat32Volume volume;
-    const BlockReader reader = [](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
-        return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, out);
-    };
-    if (!Fat32Volume::mount(reader, volume, error)) return false;
-    const Fat32Geometry& geometry = volume.geometry();
-    const u64 start = geometry.volume_lba;
-    const u64 blocks = u64(geometry.total_sectors) * geometry.blocks_per_sector();
-    std::vector<Fragment> files;
-    if (!piece_game_files(game, files, error)) return false;
-    const u64 head = files.empty() ? 0 : files.front().sector;
+    PieceWritePlaces places;
+    if (!FindPieceWritePlaces(game, {}, places, error)) return false;
+    const u64 start = u64(places.first) - 1, blocks = u64(places.count) + 2;
+    std::vector<Fragment> files = places.keep_out;
+    const u64 head = files.front().sector;
     std::sort(files.begin(), files.end(), [](const Fragment& a, const Fragment& b) { return a.sector < b.sector; });
     const bool rvz = game.format == UsbImageFormat::Rvz;
     const D2xFragmentList map = rvz ? D2xFragmentList{} : game.fragments;
-    if (blocks < 3 || start + blocks > 0x100000000ull || files.empty() || map.entries.empty() != rvz) {
-        error = "the card's volume or the game has no place that could be written or guarded";
+    if (map.entries.empty() != rvz) {
+        error = "the game has no place that could be guarded";
         return false;
     }
     if (!di::read(room.game, kGameBytes, 0, error)) return false;
-    // Not the volume's first sector, nor its last: files only get there on a full card.
-    if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 2), files, error)) return false;
+    if (!LetSdWritesThroughPiece(places.first, places.count, files, error)) return false;
     // libfat may have mended its own notes as it was mounted.
     if (!AskPieceWrites(before, error) || !AllRefused(room, start, blocks, head, files, map, before, asked, error))
         return false;
@@ -228,6 +221,16 @@ bool WriteBesideGame(Room& room, const ImageGame& game, PieceWrites& before, u32
     return EndSdWritesThroughPiece(error) && CheckFiles(room, "the piece", error) && GameIsSame(room, error);
 }
 
+const std::string kCheckCard =
+    ". THE CARD MAY BE DAMAGED: check it for errors on a computer before you use it again";
+
+bool g_saves_allowed = false;
+PieceWrites g_before_saves;  // the piece counts from its own start on
+
+bool AllWentWell(const PieceWrites& now) {
+    return now.refused == g_before_saves.refused && now.failed == g_before_saves.failed && !now.stopped;
+}
+
 // What the piece counted at the very end, whatever came of the rest. `error` may have that already.
 void JudgeWrites(const PieceWrites& before, u32 asked, std::string& error) {
     PieceWrites now;
@@ -241,20 +244,83 @@ void JudgeWrites(const PieceWrites& before, u32 asked, std::string& error) {
                         " tries went wrong, " + std::to_string(now.told_to_stop) + " good ones needed a stop");
     constexpr u32 kLeast = (kBig.bytes + kRenamed.bytes + kGone.bytes) / 512;
     const std::string sep = error.empty() ? "" : "; ";
-    const std::string check = ". THE CARD MAY BE DAMAGED: check it for errors on a computer before you use it again";
     if (!known || now.failed != 0 || now.stopped)
         error += sep + (known ? "not all of the writes were done" : "nobody knows whether the writes were done") +
-                 check;
+                 kCheckCard;
     else if (refused != asked)
         // More than asked for: one that libfat needed was among them.
         error += sep + "the piece refused " + std::to_string(refused) + " writes, but " + std::to_string(asked) +
                  " were meant to be refused" +
-                 (refused > asked ? ", so some of the files' own are missing" + check : std::string());
+                 (refused > asked ? ", so some of the files' own are missing" + kCheckCard : std::string());
     else if (error.empty() && now.sectors < kLeast)
         error = "the piece counted fewer sectors than were written";
 }
 
 }  // namespace
+
+void AllowPieceSaves(bool allowed) { g_saves_allowed = allowed; }
+bool PieceSavesAllowed() { return g_saves_allowed; }
+
+bool FindPieceWritePlaces(const ImageGame& game, const std::vector<rt_entry>& entries, PieceWritePlaces& out,
+                          std::string& error) {
+    out = {};
+    Fat32Volume volume;
+    const BlockReader reader = [](std::uint64_t first, std::uint32_t count, std::uint8_t* to) {
+        return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, to);
+    };
+    if (!Fat32Volume::mount(reader, volume, error)) return false;
+    const Fat32Geometry& geometry = volume.geometry();
+    const u64 start = geometry.volume_lba;
+    const u64 blocks = u64(geometry.total_sectors) * geometry.blocks_per_sector();
+    std::vector<Fragment> files;
+    if (!piece_game_files(game, files, error)) return false;
+    if (blocks < 3 || start + blocks > 0x100000000ull || files.empty()) {
+        error = "the card's volume or the game has no place that could be written or guarded";
+        return false;
+    }
+    const std::vector<Fragment> packs = card_places(entries);
+    files.insert(files.end(), packs.begin(), packs.end());
+    if (!packs.empty()) {
+        u64 sectors = 0;
+        for (const Fragment& place : packs) sectors += place.sector_count;
+        SayWithIosPiece("Piece saves: the packs' files that the game reads are " + std::to_string(sectors) +
+                        " sectors in " + std::to_string(packs.size()) + " places, and are only read");
+    }
+    // Not the volume's first sector, nor its last: files only get there on a full card.
+    out.first = static_cast<u32>(start + 1);
+    out.count = static_cast<u32>(blocks - 2);
+    out.keep_out = std::move(files);
+    return true;
+}
+
+bool BeginPieceSaves(const PieceWritePlaces& places, std::string& error) {
+    NetWaitForBackground();  // nothing else may use the card meanwhile
+    return AskPieceWrites(g_before_saves, error) &&
+           LetSdWritesThroughPiece(places.first, places.count, places.keep_out, error);
+}
+
+bool EndPieceSaves(std::string& error) {
+    if (!EndSdWritesThroughPiece(error)) return false;
+    PieceWrites now;
+    if (!AskPieceWrites(now, error)) return false;
+    SayWithIosPiece("Piece saves: before the game " + std::to_string(now.done - g_before_saves.done) + " writes of " +
+                    std::to_string(now.sectors - g_before_saves.sectors) + " sectors went well, " +
+                    std::to_string(now.refused - g_before_saves.refused) + " were refused and " +
+                    std::to_string(now.failed - g_before_saves.failed) +
+                    " failed. From here on the game's saves and the packs' own files are written");
+    if (AllWentWell(now)) return true;
+    error = "not all of what the save needs could be written to the card";
+    return false;
+}
+
+std::string PieceSavesTrouble() {
+    PieceWrites now;
+    bool known = false;
+    if (!TakeLastPieceWrites(now, known)) return "";
+    if (!known) return "nobody knows whether all writes to the card were done" + kCheckCard;
+    if (AllWentWell(now)) return "";
+    return "not all writes to the card were done" + kCheckCard;
+}
 
 bool RunPieceWriteTest(const LaunchSource& source, std::string& error) {
     if (source.game.gamecube) {

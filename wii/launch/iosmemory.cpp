@@ -850,7 +850,7 @@ bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std
     NandBytes room(static_cast<u8*>(raw), &std::free);
     std::memcpy(room.get(), list.data(), list.size());
     Say("IOS memory: A TEST: RiftWii WRITES to the card through its piece from here on, in " + std::to_string(count) +
-        " sectors from " + std::to_string(first) + " without the game's files (" +
+        " sectors from " + std::to_string(first) + " without the files that are only read (" +
         std::to_string((list.size() - sizeof(iosrt_writes)) / sizeof(iosrt_card_range)) + " places)");
     UnmountSharedCard();
     bool known = false;
@@ -864,9 +864,9 @@ bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std
         const std::size_t places = (list.size() - sizeof(iosrt_writes)) / sizeof(iosrt_card_range);
         const std::uint32_t most = ios_write_places(state.disc.pieces);
         if (places > most)
-            error += ": the game's files are in " + std::to_string(places) + " places on the card and only " +
-                     std::to_string(most) + " fit beside the disc's list; copy the game to the card again, so that " +
-                     "it is in fewer pieces";
+            error += ": the files that are only read are in " + std::to_string(places) +
+                     " places on the card and only " + std::to_string(most) + " fit beside the disc's list; copy the " +
+                     "game and the packs to the card again, so that they are in fewer pieces";
     }
     return false;
 }

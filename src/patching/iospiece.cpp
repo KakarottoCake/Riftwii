@@ -541,6 +541,16 @@ void put_in_order(std::vector<Fragment>& places) {
 
 }  // namespace
 
+std::vector<Fragment> card_places(const std::vector<rt_entry>& entries) {
+    std::vector<Fragment> out;
+    for (const rt_entry& entry : entries) {
+        if (entry.kind != RT_KIND_SD || entry.length == 0) continue;
+        out.push_back({entry.source, (std::uint64_t{entry.skip} + entry.length + RT_SECTOR_BYTES - 1) / RT_SECTOR_BYTES});
+    }
+    put_in_order(out);
+    return out;
+}
+
 std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
     if (disc_pieces >= IOSRT_DISC_PIECES) return 0;
     return static_cast<std::uint32_t>((IOSRT_DISC_PIECES - disc_pieces) * sizeof(iosrt_disc_piece) /
@@ -551,7 +561,7 @@ std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t coun
                                          std::string& error) {
     for (const Fragment& place : keep_out) {
         if (place.sector >= 0x100000000ull || place.sector_count > 0x100000000ull - place.sector) {
-            error = "one of the game's files is where no card has a sector";
+            error = "one of the files to keep clear of is where no card has a sector";
             return {};
         }
     }
@@ -561,7 +571,7 @@ std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t coun
         return {};
     }
     if (keep_out.size() > ios_write_places(0)) {
-        error = "the game's files are in too many pieces: " + std::to_string(keep_out.size());
+        error = "the files to keep clear of are in too many pieces: " + std::to_string(keep_out.size());
         return {};
     }
     std::vector<std::uint8_t> out(sizeof(iosrt_writes) + keep_out.size() * sizeof(iosrt_card_range));

@@ -72,14 +72,14 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
 // Whether the piece answers for the disc drive now.
 bool IosPieceHasGame();
 
-// For the write test (piecewrite.hpp) alone, with a game in the piece: the card is
-// mounted anew so that writes go through the piece, which takes them inside of these
-// sectors and never in one of `keep_out`, all of the game's files. EndIosPieceGame ends
-// it. After a failure `sd:` may be gone until then.
+// For piecewrite.hpp alone, with a game in the piece: the card is mounted anew so that
+// writes go through the piece, which takes them inside of these sectors and never in one
+// of `keep_out`, all of the game's files and more. EndIosPieceGame ends it. After a
+// failure `sd:` may be gone until then.
 bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, const std::vector<Fragment>& keep_out,
                              std::string& error);
 // The card mounted anew, for reading only: what was written is on it then, and what is
-// read comes from it.
+// read comes from it. The piece still takes writes, but none of RiftWii's own.
 bool EndSdWritesThroughPiece(std::string& error);
 // What the piece counted: writes it refused, did (and their sectors) and could not do,
 // tries that went wrong, good ones the card had to be told were over, and whether it

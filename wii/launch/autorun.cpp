@@ -55,12 +55,13 @@ constexpr char kPieceNotAsked[] =
     "start, and mod packs only with the latter: the other launches do not check for the piece";
 
 // Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
-std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
+std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode,
+                               bool saves) {
     if (!IosPieceStarted()) return "";
     if (source.kind != LaunchSource::Kind::Disc) {
         const std::string problem = IosPieceGameProblem(source);
         if (!problem.empty()) return problem;
-        if (!room && needs_launch_pipeline(false, save_mode))
+        if (!room && !saves && needs_launch_pipeline(false, save_mode))
             return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
                    "own memory";
         packs = false;  // RunLaunch refuses those that do more than read the card
@@ -527,12 +528,21 @@ void RunAutorun() {
                 }
             }
             const std::vector<PackageChoices> selections = state.model.selections();
+            // With RiftWii's piece in IOS: only these words let it write to the card.
+            std::string consent;
+            if (cmd == "launch" && IosPieceStarted()) words.rest(consent);
+            consent = trim(consent);
+            const bool saves = consent == kPieceSaveConsent;
             PrepareLaunchExtras(state);  // the game's cheats and video settings
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
+            } else if (!consent.empty() && (!saves || source.kind == LaunchSource::Kind::Disc)) {
+                ok = false;
+                error = std::string("after `launch` with RiftWii's piece only the words \"") + kPieceSaveConsent +
+                        "\" can stand, for a game on the SD card";
             } else if (const std::string problem = PieceLaunchProblem(source, cmd == "room", !selections.empty(),
-                                                                      EffectiveSaveMode(state));
+                                                                      EffectiveSaveMode(state), saves);
                        !problem.empty()) {
                 // A pack can start an app in the game's place.
                 ok = false;
@@ -555,9 +565,13 @@ void RunAutorun() {
             } else {
                 logf(selections.empty() ? "  no packages enabled: applying selected Save Mode\n"
                                         : "launch: handing over to the game\n");
+                AllowPieceSaves(saves);
                 ok = mem::GuardLaunchMemory(error, [&] {
                     return RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id);
                 });
+                AllowPieceSaves(false);
+                const std::string trouble = PieceSavesTrouble();
+                if (!trouble.empty()) error += (error.empty() ? "" : "; ") + trouble;
                 if (reload_terminal_failure()) halt_after_terminal_reload();
                 LogOpen(kAutorunLogPath, true);
             }

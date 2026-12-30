@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "../../runtime/ios/iosrt.h"
+#include "../../runtime/rtable.h"
 #include "riftwii/dol.hpp"
 #include "riftwii/iosdisc.hpp"
 #include "riftwii/iosimage.hpp"
@@ -167,8 +168,12 @@ bool names_sd_slot(const DolHeader& dol, const std::function<const std::uint8_t*
 bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
                        std::string& error);
 
+// Every sector of the card that a pack's compiled entries read from: its files, as far as
+// the game sees them.
+std::vector<Fragment> card_places(const std::vector<rt_entry>& entries);
+
 // The list for IOSRT_WRITES_ALLOW: `count` sectors of the card from `first` on, without
-// those of `keep_out`, the game's files. Sorted, and joined where they touch. Empty, with
+// those of `keep_out`, the files that are only read. Sorted, and joined where they touch. Empty, with
 // the reason, when there is nothing to keep out of, a place no card has, or more than fit.
 std::vector<std::uint8_t> ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment> keep_out,
                                          std::string& error);

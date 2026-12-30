@@ -4872,7 +4872,12 @@ static bool remount_sd(const char* after, std::string& error) {
     LogClose();
     fatUnmount("sd:");
     const bool mounted = fatMountSimple("sd", sd_interface());
+#ifdef RIFTWII_TEST_BUILD
+    // With RiftWii's piece the log on the card has ended, or it would be written beside the game.
+    if (!sd_held_by_ios_piece()) LogReopen();
+#else
     LogReopen();
+#endif
     if (!mounted) error = std::string("cannot mount the SD card again after ") + after;
     return mounted;
 }
@@ -6326,7 +6331,18 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     }
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
+#ifdef RIFTWII_TEST_BUILD
+    const bool piece_saves = sd_held_by_ios_piece() && effective.piece_writes.any();
+    if (sd_held_by_ios_piece() && !piece_saves && !effective.savegame_dir.empty()) {
+        error = "RiftWii's piece only reads the card, so saves can't be kept there";
+        return false;
+    }
+    if (piece_saves && !BeginPieceSaves(effective.piece_writes, error)) return false;
+#endif
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
+#ifdef RIFTWII_TEST_BUILD
+    if (piece_saves && !EndPieceSaves(error)) return false;
+#endif
     if (effective.savegame_dir.empty() && effective.install_resident && dlc.enabled) {
         // A pack whose only redirect is its downloadable content has no save
         // folder, but the card log is still made: a tester's problem report
@@ -6344,8 +6360,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         file_device_off = FileDeviceOffReason::TestSwitch;
         logf("Riivolution's \"file\" device is off: a test switch\n");
     }
-    // It lets a pack's code write to the card, which RiftWii's piece in IOS never does.
-    if (effective.file_device && sd_held_by_ios_piece()) {
+    // It lets a pack's code write to the card, which RiftWii's piece in IOS only takes when asked to.
+    if (effective.file_device && sd_held_by_ios_piece() && !piece_saves) {
         effective.file_device = false;
         file_device_off = FileDeviceOffReason::TestSwitch;
         SayWithIosPiece("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it");

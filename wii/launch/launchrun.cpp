@@ -37,6 +37,7 @@
 #include "ios_reload.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "iosmemory.hpp"
+#include "piecewrite.hpp"
 #endif
 #include "log.hpp"
 #include "plugins.hpp"
@@ -994,7 +995,12 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
         // What is known before anything is changed; the rest once the packs are compiled.
         const std::string user = LaunchCardUser();
         if (s.usb_packs) error = "RiftWii's piece can't read packs on the USB drive";
-        else if (!s.own_saves_dir.empty()) error = "RiftWii's piece only reads the card, so saves can't be kept there";
+        else if (!s.own_saves_dir.empty() && !PieceSavesAllowed())
+            error = "RiftWii's piece only reads the card, so saves can't be kept there";
+        else if (s.own_saves_on_usb) error = "RiftWii's piece can't keep saves on the USB drive";
+        else if (s.own_saves_whole)
+            error = "the whole emulated NAND needs d2x's NAND emulation: with RiftWii's piece only the game's saves "
+                    "can be kept there";
         else if (!user.empty()) error = "the card is taken by RiftWii's piece, and this launch has " + user;
         else s.use_ios_piece(error);
         if (!s.from_ios_piece) return false;
@@ -1008,12 +1014,13 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (s.from_ios_piece) {
         const bool usb = std::any_of(mod.entries.begin(), mod.entries.end(),
                                      [](const rt_entry& entry) { return entry.kind == RT_KIND_USB; });
-        if (!mod.savegame_dir.empty()) error = "a pack keeps the game's save on the card";
+        if (!mod.savegame_dir.empty() && !PieceSavesAllowed()) error = "a pack keeps the game's save on the card";
         else if (!mod.dlc_dir.empty()) error = "a pack has downloadable content on the card";
         else if (usb) error = "a pack has files on the USB drive";
         else error.clear();
         if (!error.empty()) {
-            error += ", which RiftWii's piece can't do yet: it only reads the card";
+            error += PieceSavesAllowed() ? ", which RiftWii's piece can't do yet"
+                                         : ", which RiftWii's piece can't do yet: it only reads the card";
             return false;
         }
     }
@@ -1057,8 +1064,17 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     const std::string dir = xml_saves ? mod.savegame_dir : saves.dir;
     BootOptions options; options.allow_ios_fallback=true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0 || s.on_cios;
+#ifdef RIFTWII_TEST_BUILD
+    const bool code = PacksCarryCode(mod);
+#endif
     set_mod_options(options, mod, saves, dir, xml_saves, confirm_file_device);
     KeepOwnSaves(s, xml_saves, options);
+#ifdef RIFTWII_TEST_BUILD
+    // The "file" device writes where a pack's code tells it to.
+    if (s.from_ios_piece && PieceSavesAllowed() && (!dir.empty() || code) &&
+        !FindPieceWritePlaces(s.source.game, options.table_entries, options.piece_writes, error))
+        return false;
+#endif
     return boot_game(s.probe, std::move(options), error);
 }
 
