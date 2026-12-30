@@ -121,7 +121,7 @@ struct Image {
         std::size_t pos = 0;
         for (std::uint32_t c : cs) {
             const std::size_t n = std::min<std::size_t>(cluster_bytes(), data.size() - pos);
-            std::memcpy(cluster(c), data.data() + pos, n);
+            if (n != 0) std::memcpy(cluster(c), data.data() + pos, n);
             pos += n;
             if (pos >= data.size()) break;
         }
@@ -132,7 +132,7 @@ struct Image {
         for (std::uint32_t c : cs) {
             std::memset(cluster(c), 0, cluster_bytes());
             const std::size_t n = std::min<std::size_t>(cluster_bytes(), entries.size() - pos);
-            std::memcpy(cluster(c), entries.data() + pos, n);
+            if (n != 0) std::memcpy(cluster(c), entries.data() + pos, n);
             pos += n;
         }
         return pos >= entries.size();  // false: the directory does not fit its clusters
