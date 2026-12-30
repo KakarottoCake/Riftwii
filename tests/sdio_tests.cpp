@@ -36,6 +36,7 @@ struct Scenario {
     bool reopen_fails = false;
     bool d2x = false;
     bool held_by_d2x_fat = false;
+    bool held_by_piece = false, shared_by_piece = false;
     unsigned opens = 0;
     unsigned closes = 0;
     unsigned waits = 0;
@@ -253,6 +254,24 @@ void test_refused_while_d2x_fat_holds_the_card() {
     }
 }
 
+// RiftWii's piece in IOS has the card: its own device or nothing, never the slot, also
+// when only one of the two switches for sharing is on.
+void test_never_the_slot_while_the_piece_has_the_card() {
+    for (bool shared : {false, true}) {
+        for (bool d2x : {false, true}) {
+            scenario = Scenario{};
+            scenario.held_by_piece = true;
+            scenario.shared_by_piece = shared;
+            scenario.d2x = d2x;
+            riftwii::wii::sdio::Card card;
+            std::string error;
+            CHECK(riftwii::wii::sdio::open_card(card, error) == (shared && d2x));
+            CHECK(error.empty() == (shared && d2x) && card.d2x == (shared && d2x));
+            CHECK(scenario.opens == 0 && scenario.commands.empty());
+        }
+    }
+}
+
 }  // namespace
 
 s32 IOS_Open(const char* path, u32 mode) {
@@ -309,6 +328,8 @@ extern "C" void udelay(int) {
 namespace riftwii::wii {
 bool using_d2x_sd() { return scenario.d2x; }
 bool sd_held_by_d2x_fat() { return scenario.held_by_d2x_fat; }
+bool sd_held_by_ios_piece() { return scenario.held_by_piece; }
+bool sd_shared_by_ios_piece() { return scenario.held_by_piece && scenario.shared_by_piece; }
 bool d2x_sd_open(std::string&) { return true; }
 std::int32_t d2x_sd_fd() { return 88; }
 bool d2x_sd_read(std::uint32_t, std::uint32_t, void*) {
@@ -324,6 +345,7 @@ int main() {
     test_failures_are_bounded_and_closed();
     test_d2x_sharing();
     test_refused_while_d2x_fat_holds_the_card();
+    test_never_the_slot_while_the_piece_has_the_card();
     if (failures == 0) std::cout << "Raw SD handoff and bounded manual initialization passed\n";
     return failures == 0 ? 0 : 1;
 }
