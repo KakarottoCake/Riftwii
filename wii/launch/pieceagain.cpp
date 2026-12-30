@@ -105,11 +105,6 @@ bool ReadBlocks(std::uint64_t first, std::uint32_t count, std::uint8_t* to) {
     return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, to);
 }
 
-std::uint32_t CardSerial(const Fat32Volume& volume) {
-    alignas(32) u8 first[kFatBlockBytes];
-    return ReadBlocks(volume.geometry().volume_lba, 1, first) ? fat32_serial(first) : 0;
-}
-
 class CardFile final : public ByteSource {
 public:
     CardFile(const Fat32Volume& volume, const Fat32File& file) : volume_(volume), file_(file) {}
@@ -195,7 +190,12 @@ public:
             why = "the card's file system can't be read (" + error + ")";
             return PieceRequestFound::Refused;
         }
-        if (!take_piece_request(args_, CardSerial(volume), request, why)) return PieceRequestFound::Refused;
+        std::uint32_t serial = 0;
+        if (!read_fat32_serial(ReadBlocks, volume, serial)) {
+            why = "the card's serial number can't be read";
+            return PieceRequestFound::Refused;
+        }
+        if (!take_piece_request(args_, serial, request, why)) return PieceRequestFound::Refused;
         why = ImageProblem(volume, args_, request.game);
         return why.empty() ? PieceRequestFound::Whole : PieceRequestFound::Refused;
     }

@@ -638,6 +638,13 @@ std::uint32_t fat32_serial(const std::uint8_t* boot_sector) {
            static_cast<std::uint32_t>(boot_sector[69]) << 16 | static_cast<std::uint32_t>(boot_sector[70]) << 24;
 }
 
+bool read_fat32_serial(const BlockReader& card, const Fat32Volume& volume, std::uint32_t& serial) {
+    alignas(32) std::uint8_t first[kFatBlockBytes];
+    if (!card(volume.geometry().volume_lba, 1, first)) return false;
+    serial = fat32_serial(first);
+    return true;
+}
+
 std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
     if (disc_pieces >= IOSRT_DISC_PIECES) return 0;
     return static_cast<std::uint32_t>((IOSRT_DISC_PIECES - disc_pieces) * sizeof(iosrt_disc_piece) /

@@ -193,6 +193,8 @@ bool has_piece_request(const std::vector<std::string>& args);
 bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, PieceRequest& out, std::string& error);
 // The serial number in a FAT32 volume's first sector, 0 for none.
 std::uint32_t fat32_serial(const std::uint8_t* boot_sector);
+// The same from the card. False when that sector can't be read, which says nothing of the number.
+bool read_fat32_serial(const BlockReader& card, const Fat32Volume& volume, std::uint32_t& serial);
 
 // The question about such a request at RiftWii's start.
 enum class PieceRequestFound {

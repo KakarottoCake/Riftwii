@@ -1275,7 +1275,19 @@ void test_piece_request_unopened() {
             return (bad < first || bad >= first + count) && good(first, count, out);
         }));
     }
-    EXPECT_FALSE(look(true, [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; }));
+    const BlockReader none = [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; };
+    EXPECT_FALSE(look(true, none));
+
+    // The number of the card that the request is for: one that can't be read is not another one.
+    fatimg::Image numbered = card(true, true);
+    numbered.boot()[66] = 0x29;
+    fatimg::put32(numbered.boot() + 67, 0x718);
+    Fat32Volume volume;
+    std::string error;
+    std::uint32_t serial = 1;
+    EXPECT_TRUE(Fat32Volume::mount(numbered.reader(), volume, error));
+    EXPECT_FALSE(read_fat32_serial(none, volume, serial));
+    EXPECT_TRUE(read_fat32_serial(numbered.reader(), volume, serial) && serial == 0x718);
 }
 
 // The file that the request names, with made-up discs in it.
