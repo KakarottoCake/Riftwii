@@ -739,7 +739,7 @@ void ImportNetplayWaits() {
                      "a phone hotspot. This console followed it there.\n", static_cast<unsigned>(stats.moves));
             if (stats.changed_socket)
                 logf("Wii netplay: the Wii's system stopped handing over what the other consoles sent, at update %u. "
-                     "RiftPlay closed that connection %s (%d).\n",
+                     "RiftPlay gave up that connection %s (%d).\n",
                      static_cast<unsigned>(stats.changed_socket - 1u),
                      stats.changed_result < 0 ? "but could not open its spare one" : "and went on with its spare one",
                      static_cast<int>(stats.changed_result));
