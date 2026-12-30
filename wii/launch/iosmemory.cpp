@@ -1018,6 +1018,18 @@ bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::st
         options.start_number = start_number;
         if (with_disc) options.disc = &disc;
         options.put_detours = piece == IosPiece::Count;
+        // Only with the detours, which are what a game is played with. Without it
+        // everything but a changed game image still works.
+        if (options.put_detours) {
+            u32 checks[kIosSignatureChecks];
+            std::string why;
+            options.take_any_signature = find_ios_signature_checks(target_bytes.get(), target_size, target, checks, why);
+            if (options.take_any_signature)
+                logf("IOS memory: the copy for IOS%d is made to take any signature, for game images somebody changed\n", ios);
+            else
+                logf("IOS memory: the copy for IOS%d will still check signatures, so it won't open a game image somebody "
+                     "changed: %s\n", ios, why.c_str());
+        }
         if (!put_ios_piece(target_bytes.get(), target_size, target, modules, options,
                            block.get() + ios_changed_image_at(image_bytes), changed_bytes, error) ||
             !use_changed_image(block.get(), changed_bytes, mem::kMem2Floor - 0x80000000u, error)) {

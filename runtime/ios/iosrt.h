@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 9u
+#define IOSRT_VERSION 10u
 /* The card for others: the loader, and RiftWii's code beside a game. The name and
  * the requests are d2x's, so what reads the card through d2x can use it as it is.
  * It writes only after IOSRT_WRITES_ALLOW. */

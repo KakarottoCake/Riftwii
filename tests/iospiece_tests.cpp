@@ -240,6 +240,72 @@ void test_changed_image() {
     EXPECT_FALSE(ios_piece_problem(after.data(), after.size(), image, kModules).empty());
 }
 
+// Two instructions change for it and nothing else, or the image is not built.
+void test_any_signature() {
+    constexpr u32 kMoved = 0x60;  // what the two longer lists take, in whole cache lines
+    // Two modules at the parts of IOS58's that hold the checks.
+    const auto image_with = [](u32 first, u32 second) {
+        Bytes bytes = make_image();
+        const u32 address[] = {first & ~0x1Fu, second & ~0x1Fu};
+        for (u32 i = 0; i < 2; ++i) {
+            const u32 entry = kTableAt + (3 + i) * 0x20;
+            put32(bytes, entry + 8, address[i]);
+            put32(bytes, entry + 12, address[i]);
+            put32(bytes, entry + 20, kModuleBytes);
+        }
+        put_be16(&bytes[kElfAt + kModulesOffset + (first & 0x1F)], 0x2007);
+        put_be16(&bytes[kElfAt + kModulesOffset + kModuleBytes + (second & 0x1F)], 0x2007);
+        return bytes;
+    };
+    const auto put = [](const Bytes& bytes, bool any, std::string& error) {
+        const IosImage image = parsed(bytes);
+        IosPieceOptions options = with_number(kStartNumber);
+        options.take_any_signature = any;
+        Bytes out(ios_piece_image_bytes(image));
+        const bool done = put_ios_piece(bytes.data(), bytes.size(), image, kModules, options, out.data(), out.size(), error);
+        EXPECT_EQ(done, error.empty());
+        u32 at[kIosSignatureChecks];
+        std::string why;
+        const bool found = find_ios_signature_checks(bytes.data(), bytes.size(), image, at, why);
+        if (any) EXPECT_EQ(found, done);
+        if (any) EXPECT_EQ(why, error);
+        return out;
+    };
+    constexpr u32 kFirst = 0x13A7547A, kSecond = 0x13A75626;
+    const u32 file_at[] = {kElfAt + kModulesOffset + (kFirst & 0x1F),
+                           kElfAt + kModulesOffset + kModuleBytes + (kSecond & 0x1F)};
+    std::string error;
+    const Bytes good = image_with(kFirst, kSecond);
+    const Bytes checked = put(good, false, error);
+    Bytes any = put(good, true, error);
+    EXPECT_EQ(error, "");
+    for (const u32 at : file_at) {
+        EXPECT_EQ(be16(&checked[at + kMoved]), 0x2007);
+        EXPECT_EQ(be16(&any[at + kMoved]), 0x2000);
+        put_be16(&any[at + kMoved], 0x2007);
+    }
+    EXPECT_TRUE(any == checked);
+
+    // Another instruction at either place, or nothing at all there.
+    for (const u32 at : file_at) {
+        Bytes other = good;
+        other[at + 1] = 0x06;
+        put(other, true, error);
+        EXPECT_TRUE(error.find("0x00002006") != std::string::npos);
+    }
+    put(make_image(), true, error);
+    EXPECT_TRUE(error.find("nothing is loaded at 0x13a7547a") != std::string::npos);
+    // A module that ends in the middle of the second one.
+    Bytes shorter = good;
+    put32(shorter, kTableAt + 4 * 0x20 + 16, (kSecond & 0x1F) + 1);
+    put(shorter, true, error);
+    EXPECT_TRUE(error.find("nothing is loaded at 0x13a75626") != std::string::npos);
+    // A file of another size is not looked at.
+    u32 at[kIosSignatureChecks];
+    EXPECT_FALSE(find_ios_signature_checks(good.data(), good.size() - 4, parsed(good), at, error));
+    EXPECT_FALSE(find_ios_signature_checks(nullptr, good.size(), parsed(good), at, error));
+}
+
 void test_refused_images() {
     EXPECT_EQ(problem(make_image()), "");
     Bytes bytes = make_image();
@@ -419,9 +485,14 @@ struct Slot {
     u32 wii_sector = 0x80000000;  // has the word of a Wii disc's start
 
     static u32 word_on_card(u32 sector, u32 word) { return (sector * 128 + word) * 2654435761u ^ sector; }
+    // IOS's driver runs on the same ARM, so its answer can be in the data cache alone,
+    // and is lost when that is dropped. False: written to memory behind the cache.
+    static inline bool usual_answers_in_cache = true;
+    bool answers_in_cache = usual_answers_in_cache;
     u32 answer(u32 at, std::initializer_list<u32> words) {
         for (const u32 word : words) {
-            arm.memory[at] = word;
+            if (answers_in_cache) arm.leave_in_cache(at, word);
+            else arm.memory[at] = word;
             at += 4;
         }
         return 0;
@@ -957,10 +1028,12 @@ void check_sum(Piece& p, u32 sector, u32 count) {
 
 void test_card() {
     const struct {
-        bool ready, high_capacity;
-    } cards[] = {{true, true}, {true, false}, {false, true}, {false, false}};
+        bool ready, high_capacity, answers_in_cache;
+    } cards[] = {{true, true, true},  {true, false, true},  {false, true, true},  {false, false, true},
+                 {true, true, false}, {true, false, false}, {false, true, false}, {false, false, false}};
     for (const auto& card : cards) {
         Piece p(changed());
+        p.slot.answers_in_cache = card.answers_in_cache;
         p.slot.ready = card.ready;
         p.slot.high_capacity = card.high_capacity;
         EXPECT_EQ(p.now(IOSRT_CARD_START), 0u);
@@ -2087,6 +2160,7 @@ void test_refused_games() {
 int main() {
     test_refused_games();
     test_changed_image();
+    test_any_signature();
     test_refused_images();
     test_room();
     test_refused_memory();
@@ -2103,11 +2177,15 @@ int main() {
     test_shared_card();
     test_shared_card_bad_requests();
     test_no_shared_device();
-    test_writes();
-    test_refused_writes();
-    test_failed_writes();
-    test_stopped_writes();
-    test_write_list();
+    for (const bool in_cache : {true, false}) {
+        Slot::usual_answers_in_cache = in_cache;
+        test_writes();
+        test_refused_writes();
+        test_failed_writes();
+        test_stopped_writes();
+        test_write_list();
+    }
+    Slot::usual_answers_in_cache = true;
     test_disc_list();
     test_bad_lists();
     test_game_reads();

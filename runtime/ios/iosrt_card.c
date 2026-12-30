@@ -106,6 +106,14 @@ static int pause(uint32_t microseconds) {
     return received >= 0;
 }
 
+/* The driver's answer goes to whole cache lines of its own, which are written out and
+ * dropped before the request, so nothing old is seen after it. Not after the request:
+ * the driver runs on this processor, and its answer may be in this same cache alone. */
+static void hand_over(const void *answer, uint32_t bytes) {
+    ios_sync_after_write(answer, bytes);
+    ios_sync_before_read(answer, bytes);
+}
+
 static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32_t argument, uint32_t blocks,
                     uint32_t *to) {
     const uint32_t bytes = blocks * IOSRT_SECTOR_BYTES;
@@ -122,7 +130,7 @@ static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32
     request.it.unused = 0;
     reply[0] = reply[1] = reply[2] = reply[3] = 0;
     ios_sync_after_write(&request, sizeof(request));
-    ios_sync_after_write(reply, sizeof(reply));
+    hand_over(reply, sizeof(reply));
     /* No old line may be written over what the card puts there. */
     if (blocks != 0) ios_sync_after_write(to, bytes);
     if (blocks != 0 || iosrt_state.card.high_capacity) {
@@ -137,8 +145,8 @@ static int32_t send(uint32_t command, uint32_t type, uint32_t reply_kind, uint32
     } else {
         answer = ios_ioctl(handle, SEND_COMMAND, &request.it, sizeof(request.it), reply, 16);
     }
-    ios_sync_before_read(reply, sizeof(reply));
-    if (blocks != 0) ios_sync_before_read(to, bytes);
+    /* The card's sectors come from the slot itself, behind the cache. */
+    if (blocks != 0 && command == READ_BLOCKS) ios_sync_before_read(to, bytes);
     return answer;
 }
 
@@ -155,12 +163,9 @@ static int32_t send_checked(uint32_t command, uint32_t type, uint32_t reply_kind
 }
 
 static int32_t ask_word(uint32_t command, const void *in, uint32_t in_bytes) {
-    int32_t answer;
     word[0] = 0;
-    ios_sync_after_write(word, sizeof(word));
-    answer = ios_ioctl(handle, command, in, in_bytes, word, 4);
-    ios_sync_before_read(word, sizeof(word));
-    return answer;
+    hand_over(word, sizeof(word));
+    return ios_ioctl(handle, command, in, in_bytes, word, 4);
 }
 
 static void set_register(uint32_t which, uint32_t bytes, uint32_t value) {
