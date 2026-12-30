@@ -25,7 +25,7 @@ struct Unit {
     char start = 'A';  // what fills its sector 0
     u32 last_sector = 999;
     u32 sector_bytes = 512;
-    bool mounts = true, reads = true;
+    bool mounts = true, reads = true, says_size = true;
 };
 struct Drive {
     u16 vid = 0x1234, pid = 0x5678;
@@ -102,6 +102,27 @@ void test_which_drive() {
             drives = {silent, Drive{}};
             EXPECT(find().ok == (!same_kind || answer == USBSTORAGE_ENOINTERFACE));
         }
+    // As little if it opens and then can't be read, first or last in the list, on any
+    // of its logical drives.
+    for (const bool same_kind : {true, false})
+        for (const bool first : {true, false})
+            for (int what = 0; what < 5; ++what) {
+                Drive like;
+                if (!same_kind) like.vid = 1;
+                Unit unit{'B'};
+                if (what == 0) unit.mounts = false;
+                if (what == 1) unit.says_size = false;
+                if (what == 2) unit.reads = false;
+                if (what == 3) unit.sector_bytes = 4096;  // known not to be it
+                like.units = {Unit{'B'}, unit};
+                drives = first ? std::vector<Drive>{like, Drive{}} : std::vector<Drive>{Drive{}, like};
+                EXPECT(find().ok == (!same_kind || what >= 3));
+            }
+    // An empty slot beside the wanted one, in the same reader.
+    drives = {Drive{}};
+    drives[0].units.insert(drives[0].units.begin(), Unit{});
+    drives[0].units[0].mounts = false;
+    EXPECT(find().ok && find().seen.lun == 1);
     drives = {Drive{}};
     in_time = false;
     EXPECT(!find().ok);
@@ -154,7 +175,7 @@ s32 USBStorage_ReadCapacity(usbstorage_handle* handle, u8 lun, u32* bytes, u32* 
     const Unit& unit = drives[static_cast<std::size_t>(handle->device)].units.at(lun);
     *bytes = unit.sector_bytes;
     *last_sector = unit.last_sector;
-    return 0;
+    return unit.says_size ? 0 : -1;
 }
 s32 USBStorage_Read(usbstorage_handle* handle, u8 lun, u32 sector, u16 count, u8* out) {
     const Unit& unit = drives[static_cast<std::size_t>(handle->device)].units.at(lun);

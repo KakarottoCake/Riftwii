@@ -103,7 +103,7 @@ its first sector), and shuts libogc's USB driver down. The piece then finds that
 drive through IOS58's own `/dev/usb/ven` and reads the same sectors. It refuses a
 drive that differs in any of these, more than one that fits, and sectors that are
 not 512 bytes. The log stays on the card all the time. Every request of the piece
-has a time limit. After it the request is called off, the drive is reset, and it is
+but the open of `/dev/usb/ven` has a time limit (see Known limits). After it the request is called off, the drive is reset, and it is
 asked once more before the read fails. A drive that says it waits to be started
 (sense 02/04/02) gets one START STOP UNIT in that read, always with the same bytes:
 start, never stop or eject. It then has about 10 seconds to get ready. None is sent
@@ -320,6 +320,11 @@ Known limits:
 - **A USB request that IOS never answers.** The piece calls it off after its time
   limit. If IOS does not give it back even then, no read is answered any more, empty
   parts of the disc included, because IOS could still write to the room.
+- **An open of `/dev/usb/ven` that IOS never answers.** The piece has no limit for it:
+  by WiiBrew, and in StarStruck's rewrite of the kernel, even the asynchronous open waits
+  for the device. It is only opened before the game starts. RiftWii itself then gives up
+  after 60 seconds: the launch or `iosusb` fails with a message, and RiftWii stays off the
+  drive until IOS is loaded anew, as above. Nobody has seen this happen.
 - **A drive that goes to sleep.** Nothing keeps it awake. The next read waits: about ten
   seconds when the drive says that it is not ready, and about twenty when it just does
   not answer, with one reset in between. After that the game gets a disc error, and its

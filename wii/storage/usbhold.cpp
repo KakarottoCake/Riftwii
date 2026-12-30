@@ -39,13 +39,14 @@ bool find_usb_drive(const std::uint8_t* sector0, std::uint8_t* work, UsbDriveSee
         return false;
     }
     int found = 0;
-    bool unopened[kMostDevices] = {};
+    u8 which = 0;
+    bool unknown[kMostDevices] = {};  // something of it could not be looked at
     for (u8 i = 0; i < listed && i < kMostDevices; ++i) {
         const usb_device_entry& device = devices[i];
         usbstorage_handle handle{};
         const s32 opened = USBStorage_Open(&handle, device.device_id, device.vid, device.pid);
         if (opened < 0) {
-            unopened[i] = opened != USBSTORAGE_ENOINTERFACE;
+            unknown[i] = opened != USBSTORAGE_ENOINTERFACE;
             continue;
         }
         const s32 luns = std::max<s32>(1, USBStorage_GetMaxLUN(&handle));
@@ -53,10 +54,14 @@ bool find_usb_drive(const std::uint8_t* sector0, std::uint8_t* work, UsbDriveSee
             u32 bytes = 0, last_sector = 0;
             const u8 unit = static_cast<u8>(lun);
             if (USBStorage_MountLUN(&handle, unit) < 0 ||
-                USBStorage_ReadCapacity(&handle, unit, &bytes, &last_sector) < 0 || bytes != 512 ||
-                USBStorage_Read(&handle, unit, 0, 1, work) < 0 || std::memcmp(sector0, work, 512) != 0)
+                USBStorage_ReadCapacity(&handle, unit, &bytes, &last_sector) < 0 ||
+                (bytes == 512 && USBStorage_Read(&handle, unit, 0, 1, work) < 0)) {
+                unknown[i] = true;
                 continue;
+            }
+            if (bytes != 512 || std::memcmp(sector0, work, 512) != 0) continue;
             ++found;
+            which = i;
             out = {device.vid, device.pid, unit, last_sector};
             logf("USB: the drive with the file is %04x:%04x, logical drive %u, last sector %u\n", device.vid, device.pid,
                  static_cast<unsigned>(unit), static_cast<unsigned>(last_sector));
@@ -71,9 +76,10 @@ bool find_usb_drive(const std::uint8_t* sector0, std::uint8_t* work, UsbDriveSee
         error = found == 0 ? "the USB drive was not found again" : "more than one USB drive has the same start";
         return false;
     }
+    // An empty slot of the drive itself is no other drive: the piece goes by its number.
     for (u8 i = 0; i < listed && i < kMostDevices; ++i) {
-        if (!unopened[i] || devices[i].vid != out.vid || devices[i].pid != out.pid) continue;
-        error = "another USB drive of the same kind did not answer";
+        if (i == which || !unknown[i] || devices[i].vid != out.vid || devices[i].pid != out.pid) continue;
+        error = "another USB drive of the same kind could not be read";
         return false;
     }
     return true;

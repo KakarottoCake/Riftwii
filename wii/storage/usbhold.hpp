@@ -25,7 +25,8 @@ struct UsbDriveSeen {
 // Finds the drive whose sector 0 is `sector0` (512 bytes): libogc does not say
 // which one its storage driver took. For after release_usb_driver, with libogc's
 // USB still started. False, with the reason, when it is not exactly one, or when
-// another of the same kind could not be looked at. `work` is 512 bytes, 32-byte
+// another of the same kind could not be looked at: not opened, or a logical drive of
+// it not mounted or read. `work` is 512 bytes, 32-byte
 // aligned.
 bool find_usb_drive(const std::uint8_t* sector0, std::uint8_t* work, UsbDriveSeen& out, std::string& error);
 

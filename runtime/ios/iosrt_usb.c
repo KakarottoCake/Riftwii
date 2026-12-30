@@ -8,8 +8,8 @@
  * saoirse showed how IOS wants those; where they differ, what libogc does counts, since
  * RiftWii's menu reads the same drive that way.
  *
- * Every request is asynchronous with a timer beside it. One that is not answered
- * in time is cancelled. If even that does not bring its answer, IOS may still
+ * Every request but the open is asynchronous with a timer beside it. One that is not
+ * answered in time is cancelled. If even that does not bring its answer, IOS may still
  * write to its memory: from then on nothing here is used again, and a stop does
  * not say that the drive was let go of, until the answer has come after all. */
 
@@ -72,6 +72,7 @@ static int32_t handle;
 static uint32_t has_handle; /* until a close that IOS says went well */
 static struct { uint32_t id, interface, in, out; } device; /* id 0: none */
 static uint32_t lun, last_sector, tag, needs_reset;
+static uint32_t moved; /* bytes of data in the last command */
 
 static int32_t failed(uint32_t error, int32_t answer, uint32_t detail) {
     iosrt_state.drive.error = error;
@@ -249,8 +250,9 @@ static int32_t bulk(uint32_t endpoint, void *data, uint32_t bytes) {
 static int32_t transport(uint32_t *to, uint32_t bytes, uint32_t least) {
     uint8_t *const out = (uint8_t *)wrapper;
     const uint8_t *const from = (const uint8_t *)command;
-    uint32_t i, moved = 0;
+    uint32_t i;
     int32_t answer, stalled = 0;
+    moved = 0;
     for (i = 0; i < 8; ++i) wrapper[i] = 0;
     if (++tag == 0) ++tag;
     wrapper[0] = COMMAND_MARK;
@@ -340,7 +342,10 @@ static int32_t ask_sense(void) {
     if (answer != 0) return answer;
     iosrt_state.drive.sense = (from[0] & 0x7E) == 0x72
                                   ? (uint32_t)(from[1] & 15) << 16 | (uint32_t)from[2] << 8 | from[3]
-                                  : (uint32_t)(from[2] & 15) << 16 | (uint32_t)from[12] << 8 | from[13];
+                                  : (uint32_t)(from[2] & 15) << 16;
+    /* What a short answer leaves out is not in there: it would be an older one's. */
+    if ((from[0] & 0x7E) != 0x72 && moved >= 14)
+        iosrt_state.drive.sense |= (uint32_t)from[12] << 8 | from[13];
     return 0;
 }
 
@@ -431,7 +436,7 @@ static int find_endpoints(uint32_t *configuration) {
  * both of the last two cases with the reason. */
 static int32_t is_wanted(const struct iosrt_drive *wanted, uint32_t id, uint32_t alternates) {
     struct iosrt_sum sum = {0, 0};
-    uint32_t alternate, configuration = 0, i, tries;
+    uint32_t alternate, setting, configuration = 0, i, tries;
     int32_t answer;
     device.id = id;
     device.in = device.out = 0;
@@ -448,6 +453,8 @@ static int32_t is_wanted(const struct iosrt_drive *wanted, uint32_t id, uint32_t
         if (answer < 0) return failed(IOSRT_DRIVE_DESCRIPTORS, answer, alternate);
         if (find_endpoints(&configuration)) break;
     }
+    /* Whether IOS counts them or goes by their numbers: this is the one it gave. */
+    setting = ((const uint8_t *)answers)[55];
     /* Both have been set by whoever had the drive before. */
     answer = control(0x80, 8, 0, 0, 1);
     if (is_silent(answer)) return failed(IOSRT_DRIVE_DESCRIPTORS, answer, 0x100);
@@ -455,8 +462,8 @@ static int32_t is_wanted(const struct iosrt_drive *wanted, uint32_t id, uint32_t
         answer = control(0, 9, configuration, 0, 0);
         if (answer < 0) return failed(IOSRT_DRIVE_DESCRIPTORS, answer, 0x101);
     }
-    if (alternate != 0) {
-        answer = control(1, 11, alternate, device.interface, 0);
+    if (setting != 0) {
+        answer = control(1, 11, setting, device.interface, 0);
         if (answer < 0) return failed(IOSRT_DRIVE_DESCRIPTORS, answer, 0x102);
     }
     for (tries = 0;;) {

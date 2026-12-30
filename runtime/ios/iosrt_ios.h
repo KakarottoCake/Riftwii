@@ -40,7 +40,9 @@ int32_t ios_close(int32_t handle);
 int32_t ios_ioctl(int32_t handle, uint32_t command, const void *in, uint32_t in_bytes, void *out, uint32_t out_bytes);
 int32_t ios_ioctlv(int32_t handle, uint32_t command, uint32_t ins, uint32_t outs, struct ios_vector *vectors);
 /* The same, but they come back at once. The answer is `result` of the request
- * whose address is sent to the queue when it is there; none if this is negative. */
+ * whose address is sent to the queue when it is there; none if this is negative.
+ * Not so the open: by all that is known, its call waits for the device like
+ * ios_open, and only gives the answer in this way. No timer can end that. */
 int32_t ios_open_async(const char *name, uint32_t mode, int32_t queue, struct ios_request *answer);
 int32_t ios_close_async(int32_t handle, int32_t queue, struct ios_request *answer);
 int32_t ios_ioctl_async(int32_t handle, uint32_t command, const void *in, uint32_t in_bytes, void *out,

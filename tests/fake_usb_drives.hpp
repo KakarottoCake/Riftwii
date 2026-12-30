@@ -23,12 +23,13 @@ struct FakeDrive {
     std::uint32_t seed = 7;  // what is on it
     bool is_storage = true, plugged = true;
     std::uint32_t storage_alternate = 0, alternates = 1;
+    std::uint32_t first_alternate = 0;  // the first one's number
     std::uint32_t in = 0x81, out = 0x02, configuration = 1, chosen = 1;
     int not_ready = 0;     // so many commands but REQUEST SENSE are refused first
     // How it refuses one that has data: with an error that a cancel ends, one
     // that only a reset ends, or with no bytes.
     enum { Cancelled, NeedsReset, Empty } refuses = Cancelled;
-    std::uint32_t sense = 0x062900;
+    std::uint32_t sense = 0x062900, sense_bytes = 18;
     bool stopped = false;  // refuses with 02/04/02 until it is told to start, and
     int turns_after = 0;   // is not ready for so many commands then
     bool rejects_start = false, start_is_silent = false;
@@ -234,7 +235,7 @@ struct FakeUsb {
             put32(back, 0x09020020);
             put32(back, 0x01000080 | drive->configuration << 16);
             put32(back, 0x32000000);
-            put32(back, 0x09040300 | kind);  // interface 3
+            put32(back, 0x09040300 | (kind + drive->first_alternate));  // interface 3
             put32(back, 0x03080600 | (storage ? 0x50 : 0x62));
             put32(back, 0);
             // An interrupt endpoint, and something of the vendor's in between.
@@ -316,7 +317,7 @@ struct FakeUsb {
         expect(raw(in + 8) == data && raw(in + 12) == bytes << 16 && bytes <= 0x4000, "a bulk message");
         expect(endpoint & 0x80 ? ins == 1 && outs == 1 : ins == 2 && outs == 0, "its vectors");
         expect(endpoint == drive->in || endpoint == drive->out, "its endpoint");
-        expect(drive->alternate == drive->storage_alternate && drive->chosen == drive->configuration, "the drive's setting");
+        expect(drive->alternate == drive->first_alternate + drive->storage_alternate && drive->chosen == drive->configuration, "the drive's setting");
         ++bulks;
         Fault now = None;
         if (fault != None && fault_at-- <= 0 && fault_times != 0) {
@@ -424,6 +425,7 @@ struct FakeUsb {
                 back[2] = static_cast<std::uint8_t>(drive.sense >> 16);
                 back[12] = static_cast<std::uint8_t>(drive.sense >> 8);
                 back[13] = static_cast<std::uint8_t>(drive.sense);
+                back.resize(drive.sense_bytes);
             } else {
                 for (u32 i = 0; i < drive.bytes; i += 4) put32(back, drive.word(drive.sector + i / 512, i / 4 % 128));
             }
@@ -432,7 +434,7 @@ struct FakeUsb {
             if (now == Short) back.resize(back.size() / 2 & ~3u);
             write(data, back);
             drive.sent += static_cast<u32>(back.size());
-            if (now == Short || drive.sent == drive.bytes) drive.step = FakeDrive::Status;
+            if (now == Short || drive.sent == drive.bytes || drive.command == 0x03) drive.step = FakeDrive::Status;
             if (now == Extra) return bytes + 1;
             return static_cast<u32>(back.size());
         }

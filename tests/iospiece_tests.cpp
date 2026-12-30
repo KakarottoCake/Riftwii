@@ -1179,6 +1179,17 @@ void test_usb_which_drive() {
     p.usb.drives = {odd};
     EXPECT_EQ(start_first(p), 0u);
     CHECK_USB(p, 77, 40);
+    // Its alternate settings are not numbered from 0: the one that is set is the one
+    // whose endpoints are used.
+    for (u32 storage = 0; storage < 2; ++storage) {
+        FakeDrive renumbered = odd;
+        renumbered.first_alternate = 1;
+        renumbered.storage_alternate = storage;
+        Piece q(changed());
+        q.usb.drives = {renumbered};
+        EXPECT_EQ(start_first(q), 0u);
+        CHECK_USB(q, 77, 40);
+    }
 
     // What is no request.
     EXPECT_EQ(p.now(IOSRT_DRIVE_STOP), 0u);
@@ -1406,6 +1417,21 @@ void test_usb_wakes() {
         p.now(IOSRT_DRIVE_SUM, 5000, 64);
         EXPECT_EQ(p.usb.commands[0x1B], 0u);
         EXPECT_EQ(p.state().drive.wakes, 0u);
+    }
+    // Nor for a short answer, whose missing end is still that of an older one.
+    for (const u32 bytes : {8u, 12u, 13u}) {
+        Piece p(changed());
+        p.usb.drives = {FakeDrive()};
+        FakeDrive& drive = p.usb.drives[0];
+        drive.sense = IOSRT_WAITS_TO_START;
+        drive.not_ready = 2;
+        EXPECT_EQ(start_first(p), 0u);
+        drive.sense = 0x020401;
+        drive.sense_bytes = bytes;
+        drive.not_ready = 2;
+        CHECK_USB(p, 5000, 64);
+        EXPECT_EQ(p.usb.commands[0x1B], 0u);
+        EXPECT_EQ(p.state().drive.sense, 0x020000u);
     }
     // Nor at the start, when RiftWii has only just read the drive.
     Piece p(changed());
