@@ -304,9 +304,10 @@ Known limits:
 - **Nothing to see after the start.** A read that fails then shows only as the game's
   own disc error.
 
-For the ARM's caches: the list is dropped from the cache before it is copied; the
-room is written back and dropped around each transfer from the card; and what a
-read puts in the game's memory is written back before the drive's program goes on.
+For the ARM's caches: each list or range that RiftWii gives with a request is dropped
+from the cache before it is copied; the room is written back and dropped around each
+transfer from the card; and what a read puts in the game's memory is written back before
+the drive's program goes on.
 
 The host tests run the piece's built words against a made-up kernel, disc drive
 program and card slot.
