@@ -99,6 +99,9 @@ void keep_sd_unwritten();
 // Whether any write that libfat asked for has failed since RiftWii's start, through any driver:
 // libfat drops the error of one that an unmount makes.
 bool sd_write_failed();
+// While on, the first of those also does what keep_sd_unwritten does, before the next write,
+// from whatever thread, gets to the card.
+void first_failed_sd_write_ends_all(bool on);
 // libogc's driver without its write, for a card that must stay as it is until the player has
 // answered; whoever mounts it with sd_interface() again ends that.
 const DISC_INTERFACE* sd_interface_only_read();

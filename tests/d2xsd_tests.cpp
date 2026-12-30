@@ -486,10 +486,32 @@ void test_failed_writes_are_remembered() {
     const DISC_INTERFACE* const own = sd_interface();
     CHECK(own->writeSectors(5, 1, sector) && !sd_interface_only_read()->writeSectors(5, 1, sector));
     CHECK(!sd_write_failed() && ios.libogc_writes == 1);
+    first_failed_sd_write_ends_all(true);
+    first_failed_sd_write_ends_all(false);
     ios.libogc_write_fails = true;
     CHECK(!own->writeSectors(5, 1, sector) && sd_write_failed());
     ios.libogc_write_fails = false;
     CHECK(own->writeSectors(5, 1, sector) && sd_write_failed() && !sd_kept_unwritten());
+}
+
+// The question at RiftWii's start (pieceagain.cpp): the failed write is the last one that the
+// card gets; libfat would try it again when it unmounts.
+void test_first_failure_ends_writes() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) u8 sector[512] = {1};
+    const DISC_INTERFACE* const own = sd_interface();
+    first_failed_sd_write_ends_all(true);
+    CHECK(own->writeSectors(5, 1, sector) && !sd_kept_unwritten() && ios.libogc_writes == 1);
+    ios.libogc_write_fails = true;
+    CHECK(!own->writeSectors(5, 1, sector) && ios.libogc_writes == 2);
+    CHECK(sd_write_failed() && sd_kept_unwritten());
+    ios.libogc_write_fails = false;
+    CHECK(!own->writeSectors(5, 1, sector) && !own->writeSectors(6, 1, sector));
+    first_failed_sd_write_ends_all(false);
+    CHECK(!own->writeSectors(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0);
+    CHECK(own->readSectors(5, 1, sector) && ios.libogc_writes == 2);
 }
 
 // Not all went well: nothing is written any more, by no driver, mounted before or after.
@@ -755,15 +777,16 @@ int main(int argc, char** argv) {
     // With a number: one of those that end all writes for good.
     constexpr int kLast = sizeof(kLastWrites) / sizeof(kLastWrites[0]);
     // CMakeLists.txt runs each number up to that one: a new entry needs a new number there.
-    static_assert(kLast + 1 == RIFTWII_D2XSD_LAST_WRITE, "CMakeLists.txt: d2xsd_last_write");
+    static_assert(kLast + 2 == RIFTWII_D2XSD_LAST_WRITE, "CMakeLists.txt: d2xsd_last_write");
     if (argc == 2) {
         const int which = std::atoi(argv[1]);
-        if (which < 0 || which > kLast + 1) return 2;
+        if (which < 0 || which > kLast + 2) return 2;
         start_over();
         if (which == kLast) test_a_crash_ends_the_piece_writes();
         else if (which == kLast + 1) test_card_is_kept_unwritten();
+        else if (which == kLast + 2) test_first_failure_ends_writes();
         else test_last_write(kLastWrites[which]);
-        std::cout << (which < kLast ? kLastWrites[which].what : "crash or kept") << (failures == 0 ? ": ok\n" : ": FAILED\n");
+        std::cout << (which < kLast ? kLastWrites[which].what : "crash, kept or first failure") << (failures == 0 ? ": ok\n" : ": FAILED\n");
         return failures == 0 ? 0 : 1;
     }
     test_reload_between_opens_opens_again();
