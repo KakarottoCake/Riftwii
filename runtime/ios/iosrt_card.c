@@ -16,6 +16,7 @@ enum { WRITE_REGISTER = 1, READ_REGISTER = 2, RESET_CARD = 4, SET_CLOCK = 6, SEN
 #define STATUS_INSERTED 0x1u
 #define STATUS_READY 0x10000u
 #define STATUS_HIGH_CAPACITY 0x100000u
+#define SLOT_BITS (STATUS_INSERTED | STATUS_READY | STATUS_HIGH_CAPACITY)
 /* The slot's registers. */
 enum { HOST_CONTROL = 0x28, POWER = 0x29, CLOCK = 0x2C, TIMEOUT = 0x2E, RESET = 0x2F, EVENTS = 0x34, SIGNALS = 0x38 };
 #define HOST_CONTROL_4_BIT 2u
@@ -38,6 +39,10 @@ enum { REPLY_NONE = 0, REPLY_R1 = 1, REPLY_R1B = 2, REPLY_R2 = 3, REPLY_R3 = 4, 
 #define DOING_NOTHING 0x0800u
 #define RECEIVING 0x0C00u
 #define READY_FOR_DATA 0x100u
+/* Some cards do not answer for a while after a bigger write. To ask changes nothing, so
+ * they are asked again: for more than the 250 ms a card may take for its flash. */
+#define QUIET_TRIES 60u
+#define QUIET_PAUSE 5000u
 #define RECEIVE_WAITS 20u /* after a write that went well: the slot's own stop may be on its way */
 #define WRITE_WAITS 1000u /* of a millisecond and more; a card may take 250 for its flash */
 /* A card without high capacity is told the byte, in 32 bits. */
@@ -271,7 +276,9 @@ static int32_t start(void) {
         ios_sync_after_write(word, sizeof(word));
         answer = ios_ioctl(handle, SET_CLOCK, word, 4, 0, 0);
     }
-    return answer < 0 ? failed(IOSRT_CARD_SETTINGS, answer, 0) : 0;
+    if (answer < 0) return failed(IOSRT_CARD_SETTINGS, answer, 0);
+    iosrt_state.card.slot = ask_word(GET_STATUS, 0, 0) >= 0 ? word[0] & SLOT_BITS : 0;
+    return 0;
 }
 
 int32_t iosrt_card_start(void) {
@@ -338,20 +345,22 @@ int32_t iosrt_card_read_to(uint32_t sector, uint32_t count, uint32_t *to) {
  * so it is only told when it goes on waiting; after one that `went_wrong` at once. That
  * command is not one for a card that is busy or done, which would call it an error. */
 static int is_done(int went_wrong, uint32_t *errors) {
-    uint32_t tries;
+    uint32_t tries, quiet = 0;
     int told = 0;
     *errors = 0;
     for (tries = 0; tries < WRITE_WAITS; ++tries) {
-        int tell;
+        int tell, answers = 1;
         if (send(SEND_STATUS, TYPE_AC, REPLY_R1, address, 0, 0) >= 0) {
             const uint32_t doing = reply[0] & STATUS_DOING;
             *errors |= reply[0] & WRITE_ERRORS;
             if (doing == DOING_NOTHING && (reply[0] & READY_FOR_DATA) != 0) return 1;
             tell = doing == RECEIVING && (went_wrong || tries >= RECEIVE_WAITS);
         } else {
-            /* It can't even be asked, which such a card may do too. */
-            if (told || !went_wrong) return 0;
-            tell = 1;
+            /* After a write that went wrong it may be one that waits for more. */
+            tell = went_wrong;
+            answers = 0;
+            ++iosrt_state.card.quiet;
+            if (++quiet >= QUIET_TRIES) return 0;
         }
         if (tell && !told) {
             told = 1;
@@ -361,7 +370,24 @@ static int is_done(int went_wrong, uint32_t *errors) {
             send(STOP, TYPE_AC, REPLY_R1B, 0, 0, 0);
             *errors |= reply[0] & WRITE_ERRORS;
         }
-        if (!pause(1000)) return 0;
+        if (!pause(answers ? 1000 : QUIET_PAUSE)) return 0;
+    }
+    return 0;
+}
+
+/* Whether the slot still has the card that was started, as it was then. One that was out,
+ * if only for a moment, is not selected any more and has lost its address, so it does not
+ * answer to that; and a card that nobody selected takes no write at all. */
+static int is_same_card(void) {
+    uint32_t tries;
+    if (iosrt_state.card.slot == 0 || ask_word(GET_STATUS, 0, 0) < 0 ||
+        (word[0] & SLOT_BITS) != iosrt_state.card.slot)
+        return 0;
+    for (tries = 0; tries < QUIET_TRIES; ++tries) {
+        if (send(SEND_STATUS, TYPE_AC, REPLY_R1, address, 0, 0) >= 0)
+            return (reply[0] & STATUS_DOING) == DOING_NOTHING;
+        ++iosrt_state.card.quiet;
+        if (!pause(QUIET_PAUSE)) break;
     }
     return 0;
 }
@@ -370,7 +396,12 @@ int32_t iosrt_card_write_from(uint32_t sector, uint32_t count, uint32_t *from) {
     const uint32_t argument = iosrt_state.card.high_capacity ? sector : sector * IOSRT_SECTOR_BYTES;
     uint32_t tries, errors;
     if (iosrt_card_check(sector, count) != 0) return IOSRT_CARD_ERROR;
-    if (iosrt_state.card.writes_stopped) return failed(IOSRT_CARD_WRITE, 0, sector);
+    /* What is known of the write that stopped them stays. */
+    if (iosrt_state.card.writes_stopped) return IOSRT_CARD_ERROR;
+    if (!is_same_card()) {
+        iosrt_state.card.writes_stopped = 1;
+        return failed(IOSRT_CARD_CHANGED, 0, word[0]);
+    }
     /* Each try is the same data to the same sectors. */
     for (tries = 0; tries < WRITE_TRIES; ++tries) {
         int32_t answer;

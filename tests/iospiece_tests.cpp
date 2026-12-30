@@ -740,7 +740,7 @@ void test_writes() {
     p.fill(1);
     EXPECT_EQ(p.shared_write(1, 1, p.kFrom), 0u);
     EXPECT_TRUE(p.is_there(1, 1));
-    EXPECT_EQ(p.slot.statuses, 6);
+    EXPECT_EQ(p.slot.statuses, 7);  // one before it
     p.fill(300);
     EXPECT_EQ(p.shared_write(8000, 300, p.kFrom), 0u);
     EXPECT_TRUE(p.is_there(8000, 300));
@@ -915,15 +915,16 @@ void test_failed_writes() {
         switch (way) {
         case 0: p.slot.refused_writes = 3; break;
         case 1: p.slot.stays_busy = 5000; tries = 1; break;            // it never says that it is done
-        case 2: p.slot.fails_command = 0x0D; tries = 1; break;         // it does not say anything
+        case 2: p.slot.quiet_after_write = 5000; tries = 1; break;     // it does not say anything
         case 3: p.refused_call = 0x11; p.slot.stays_busy = 1; tries = 1; break;  // IOS gives no timer
         default: p.slot.fails_command = 0x19; tries = 0; break;
         }
         EXPECT_EQ(p.shared_write(8000, 2, p.kFrom), kCardError);
         EXPECT_EQ(p.slot.writes.size(), tries);
         const int statuses = p.slot.statuses;
-        EXPECT_TRUE(statuses <= 1000);
+        EXPECT_TRUE(statuses <= 1001);
         p.slot.refused_writes = p.slot.stays_busy = p.slot.busy = 0;
+        p.slot.quiet_after_write = p.slot.quiet = 0;
         p.slot.fails_command = 0xFFFF;
         p.refused_call = 0;
         EXPECT_EQ(p.shared_write(8010, 1, p.kFrom), kCardError);
@@ -932,7 +933,8 @@ void test_failed_writes() {
         EXPECT_TRUE(p.slot.writes.size() == tries && p.slot.statuses == statuses);
         const iosrt_state state = p.state();
         EXPECT_TRUE(state.card.writes_stopped == 1 && state.shared.failed_writes == 3 && state.shared.written == 0);
-        EXPECT_EQ(state.card.error, static_cast<u32>(IOSRT_CARD_WRITE));
+        // The first one's reason stays.
+        EXPECT_TRUE(state.card.error == IOSRT_CARD_WRITE && state.card.detail == 8000);
         p.check_read(0x01000000, 64, 0);
         check_shared(p, 300, 3, 0x00900000);
         // A card that is started anew may be written again, once that is allowed.
@@ -961,6 +963,66 @@ void test_failed_writes() {
             EXPECT_TRUE(one.slot.writes.size() == 2 && one.is_there(8000, 2));
             EXPECT_EQ(one.state().card.write_errors, 1u);
         }
+    }
+}
+
+// A card that does not answer for a while after a write is asked again, and only a bound ends that.
+void test_quiet_card() {
+    for (const bool good : {true, false}) {
+        for (const u32 quiet : {1u, 7u, 59u, 60u}) {
+            WritableGame p;
+            p.fill(9);
+            p.slot.quiet_after_write = quiet;
+            p.slot.refused_writes = good ? 0 : 1;
+            p.slot.waits_for_more = good ? 0 : 1;
+            const bool fine = quiet < 60;
+            EXPECT_EQ(p.shared_write(8000, 9, p.kFrom), fine ? 0u : kCardError);
+            EXPECT_EQ(p.slot.writes.size(), good || !fine ? 1u : 2u);
+            EXPECT_EQ(p.slot.stops, good ? 0 : 1);
+            if (fine) EXPECT_TRUE(p.is_there(8000, 9));
+            const iosrt_state state = p.state();
+            EXPECT_EQ(state.card.writes_stopped, fine ? 0u : 1u);
+            EXPECT_EQ(state.card.quiet, good || !fine ? quiet : 2 * quiet);
+            p.slot.quiet_after_write = p.slot.quiet = 0;
+            EXPECT_EQ(p.shared_write(8010, 1, p.kFrom), fine ? 0u : kCardError);
+        }
+    }
+    WritableGame before;  // the same before a write
+    before.fill(1);
+    before.slot.quiet = 59;
+    EXPECT_EQ(before.shared_write(8000, 1, before.kFrom), 0u);
+    before.slot.quiet = 60;
+    EXPECT_EQ(before.shared_write(8000, 1, before.kFrom), kCardError);
+    EXPECT_TRUE(before.slot.writes.size() == 1 && before.state().card.error == IOSRT_CARD_CHANGED);
+}
+
+// Another card, or none, between two writes: not a byte goes to it, now or later.
+void test_swapped_card() {
+    for (int way = 0; way < 6; ++way) {
+        WritableGame p;
+        p.fill(2);
+        EXPECT_EQ(p.shared_write(8000, 2, p.kFrom), 0u);
+        const Bytes theirs(512 * 9000, 0x3C);
+        Bytes other = theirs;
+        switch (way) {
+        case 0: p.slot.card = false; p.slot.swap(&other, false, 0); break;   // out
+        case 1: p.slot.swap(&other, false, 0); break;                        // in, and nobody has set it up
+        case 2: p.slot.swap(&other, true, 0x56780000); break;                // IOS's driver did, by itself
+        case 3: p.slot.swap(&other, true, 0x12340000); break;                // with the same address by chance
+        case 4: p.slot.swap(&other, true, 0x56780000); p.slot.high_capacity = false; break;
+        default: p.slot.gone = true; break;                                  // nothing answers
+        }
+        for (int again = 0; again < 3; ++again) EXPECT_EQ(p.shared_write(8000, 2, p.kFrom), kCardError);
+        // The first one back again in time changes nothing.
+        p.slot.card = p.slot.ready = p.slot.high_capacity = true;
+        p.slot.gone = false;
+        p.slot.address = 0x12340000;
+        p.slot.selected = true;
+        EXPECT_EQ(p.shared_write(8000, 2, p.kFrom), kCardError);
+        EXPECT_TRUE(p.slot.writes.size() == 1 && other == theirs);
+        const iosrt_state state = p.state();
+        EXPECT_TRUE(state.card.writes_stopped == 1 && state.card.error == IOSRT_CARD_CHANGED);
+        EXPECT_TRUE(state.shared.failed_writes == 4 && state.shared.written == 1);
     }
 }
 
@@ -1428,6 +1490,8 @@ int main() {
         Slot::usual_answers_in_cache = in_cache;
         test_writes();
         test_refused_writes();
+        test_quiet_card();
+        test_swapped_card();
         test_failed_writes();
         test_stopped_writes();
         test_write_list();

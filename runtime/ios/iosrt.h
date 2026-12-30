@@ -52,8 +52,10 @@ enum {
     /* 11 to 13 are the USB drive's, on the branch that has it. */
     /* Lets the shared card be written, inside of a range that is never the card's
      * first sector, and never in one of the places given or where the disc's pieces
-     * are. Only with an image set, and until that or the card goes. Nothing but a
-     * test command asks for it. */
+     * are. Only with an image set, and until that is cleared or RiftWii has the card
+     * stopped. A card that somebody pulls out ends no more than what iosrt_card.c finds
+     * out: before each write it asks whether this is still the card it started. Nothing
+     * but a test command asks for writes. */
     IOSRT_WRITES_ALLOW = 14 /* in: struct iosrt_writes and its places */
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
@@ -164,7 +166,8 @@ enum {
     IOSRT_CARD_SETTINGS,
     IOSRT_CARD_RANGE, /* not one this card can have: nothing was read */
     IOSRT_CARD_READ,  /* `detail`: the sector */
-    IOSRT_CARD_WRITE  /* the same */
+    IOSRT_CARD_WRITE, /* the same */
+    IOSRT_CARD_CHANGED /* not seen to be the card that was started; `detail`: what the slot says of it */
 };
 struct iosrt_card_state {
     uint32_t started, high_capacity;
@@ -178,6 +181,8 @@ struct iosrt_card_state {
      * until the card is started anew. */
     uint32_t writes_stopped;
     uint32_t good_stops; /* writes that went well, but the card had to be told that they were over */
+    uint32_t quiet;      /* questions around a write that the card did not answer */
+    uint32_t slot;       /* what the slot said of the card at its start; 0: nothing, so no writes */
 };
 
 /* What came to the shared card's device, from the program's start on. */

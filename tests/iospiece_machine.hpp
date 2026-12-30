@@ -215,7 +215,11 @@ struct Slot {
     std::map<u32, u32> written{};  // (sector * 128 + word) of a card's first 16 GB -> what is there now
     std::vector<std::pair<u32, u32>> writes{};  // all that came: the first sector, how many
     int refused_writes = 0;                   // so many are answered with an error first
-    u32 status_errors = 0;                    // in the next status only, as a card forgets them once told
+    u32 status_errors = 0;                    // in the next status after a write only, as a card forgets them once told
+    u32 quiet_after_write = 0;                // so many statuses after a write are not answered
+    u32 quiet = 0;                            // and so many from now on
+    bool has_errors = false;
+    u32 address = 0x12340000;                 // the card's, which another one has not
     int busy = 0;                             // so many times it is still at the last write
     int stays_busy = 0;                       // after each write
     int waits_for_more = 0;                   // so many writes, answered or not, leave it waiting for blocks
@@ -248,6 +252,15 @@ struct Slot {
             at += 4;
         }
         return 0;
+    }
+    // The card goes out and this one, or it again, comes in: nobody has selected it. `up`:
+    // IOS's driver has brought it up by itself.
+    void swap(Bytes* other, bool up, u32 its_address) {
+        image = other;
+        ready = up;
+        address = its_address;
+        selected = receiving = gone = silent = false;
+        busy = 0;
     }
     u32 ioctl(u32 command, u32 in, u32 in_bytes, u32 out, u32 out_bytes) {
         EXPECT_TRUE(opens == closes + 1);
@@ -322,9 +335,14 @@ struct Slot {
         }
         case 0x0D: {
             ++statuses;
-            EXPECT_TRUE(takes_writes && selected && argument == 0x12340000 && blocks == 0);
-            const u32 errors = status_errors;
-            status_errors = 0;
+            EXPECT_TRUE(takes_writes && argument == 0x12340000 && blocks == 0);
+            if (quiet != 0) {
+                --quiet;
+                return static_cast<u32>(-5);
+            }
+            if (argument != address || !ready) return static_cast<u32>(-5);
+            if (!selected) return answer(reply, {0x700});
+            const u32 errors = std::exchange(has_errors, false) ? std::exchange(status_errors, 0) : 0;
             if (receiving) return answer(reply, {errors | 0xD00u});
             return answer(reply, {errors | (busy > 0 ? (--busy, 0xE00u) : 0x900u)});  // programming, or done
         }
@@ -341,6 +359,8 @@ struct Slot {
             EXPECT_TRUE(arm.memory[at + 24] == data && data_bytes == blocks * 512 && blocks != 0);
             EXPECT_TRUE(data == shared_to && data_bytes == shared_bytes);
             writes.emplace_back(sector, blocks);
+            has_errors = true;
+            quiet = quiet_after_write;
             busy = stays_busy;
             if (waits_for_more != 0) {
                 --waits_for_more;
