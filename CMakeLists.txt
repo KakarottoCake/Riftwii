@@ -589,6 +589,14 @@ if(BUILD_TESTING)
     # The third-party player casts its file callbacks to Tremor's types.
     target_compile_options(oggplayer_tests PRIVATE -Wall -Wextra -Werror -Wno-cast-function-type)
     add_test(NAME oggplayer COMMAND oggplayer_tests)
+    # The menu's video code after a launch reset the graphics chip (#951).
+    # libwiigui's input.h and gui.h are left out by their own include guards.
+    add_executable(menuvideo_tests tests/menuvideo_tests.cpp vendor-libgui/source/video.cpp)
+    target_include_directories(menuvideo_tests PRIVATE tests/menuvideo_mock vendor-libgui/source wii/core)
+    target_compile_definitions(menuvideo_tests PRIVATE _INPUT_H_ LIBWIIGUI_H)
+    # libwiigui's own code has a variable it never uses.
+    target_compile_options(menuvideo_tests PRIVATE -Wall -Wextra -Werror -Wno-unused-variable)
+    add_test(NAME menuvideo COMMAND menuvideo_tests)
     # The loading/copying light, including timer failures and shutdown.
     add_executable(disclight_tests tests/disclight_tests.cpp wii/core/disclight.cpp)
     target_include_directories(disclight_tests PRIVATE tests/disclight_mock wii/core)
