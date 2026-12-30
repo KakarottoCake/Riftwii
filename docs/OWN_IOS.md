@@ -795,7 +795,7 @@ runs, all as they should be). They were made before the corrections that are nam
 - **The question** was on screen, from a picture in MEM2, with no answer for as long as the run took. Not
   one byte of the card changed, nor with a request made on another card.
 - **B** took the request off and opened RiftWii's menu. No other file changed than on a start without a request.
-- **HOME** changed not one byte, and RiftWii went to leave. Dolphin has nothing there to leave for.
+- **HOME** changed not one byte, and RiftWii left. Dolphin ended with that, so where it leads was not seen.
 - After a game had made its save, FSInfo's number was too high by just the clusters of its files: 2, 3 and 93.
   The check of the file system had no other complaint.
 
