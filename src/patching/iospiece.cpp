@@ -802,8 +802,7 @@ std::string piece_image_problem(const ByteSource& image, const std::string& name
             why = "it is no WBFS file with a game";
         }
     }
-    good = good && parse_disc_header(header, need, disc, why);
-    if (good && !disc.wii_magic) {
+    if (good && !(parse_disc_header(header, need, disc, why) && disc.wii_magic)) {
         good = false;
         why = "it has no Wii disc's header";
     }

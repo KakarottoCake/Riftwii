@@ -1270,13 +1270,25 @@ void test_piece_request_unopened() {
     EXPECT_FALSE(look(true, with.reader()));  // libfat did not see what is there
     for (const fatimg::Image* const image : {&fresh, &without, &with}) EXPECT_FALSE(look(false, image->reader()));
     // The same with one part of the card that can't be read.
-    for (const std::uint64_t bad : {std::uint64_t(0), without.volume_lba, without.volume_lba + without.reserved,
-                                    without.cluster_lba(kRoot), without.cluster_lba(kRiftwii)}) {
-        const BlockReader good = without.reader();
-        EXPECT_FALSE(look(true, [&](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+    const auto look_past = [&](const fatimg::Image& image, std::uint64_t bad) {
+        const BlockReader good = image.reader();
+        return look(true, [&](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
             return (bad < first || bad >= first + count) && good(first, count, out);
-        }));
+        });
+    };
+    for (const std::uint64_t bad : {std::uint64_t(0), without.volume_lba, without.cluster_lba(kRoot), without.cluster_lba(kRiftwii)})
+        EXPECT_FALSE(look_past(without, bad));
+    // Where a folder goes on is in the FAT, which a folder that ends in its first cluster does not need.
+    fatimg::Image longer = card(false, false);
+    Bytes entries;
+    for (int i = 0; i < 40; ++i) {
+        const Bytes entry = fatimg::short_entry(("FILE" + std::to_string(10 + i) + "     ").c_str(), 0x20, 0, 0);
+        entries.insert(entries.end(), entry.begin(), entry.end());
     }
+    EXPECT_TRUE(longer.write_dir({kRoot, 7}, entries));
+    EXPECT_TRUE(look(true, longer.reader()));
+    EXPECT_FALSE(look_past(longer, longer.volume_lba + longer.reserved));
+    EXPECT_FALSE(look_past(longer, longer.cluster_lba(7)));
     const BlockReader none = [](std::uint64_t, std::uint32_t, std::uint8_t*) { return false; };
     EXPECT_FALSE(look(true, none));
 
