@@ -90,10 +90,11 @@ RiftWii's own read of the same sectors. RiftWii unmounts the card and stops its
 driver first, and mounts it again afterwards, so the log has a gap that starts
 with a line saying so; those lines go to the debug port as well. If the piece
 does not say that it let go of the card, RiftWii leaves the card alone until IOS
-is loaded anew, and only the screen and the debug port tell why. It does not restart
-itself in place then either, after a crash, a failed launch or too little memory: it
-leaves to the Homebrew Channel, whose own start brings up another IOS. The same goes for a
-game from the card, below. The piece has no code that
+is loaded anew, and only the screen and the debug port tell why. The same goes for a
+game from the card, below. While the piece has the card, RiftWii does not restart itself
+in place, after a crash, a failed launch or too little memory. It leaves: to the
+Homebrew Channel when that started RiftWii, otherwise to the Wii Menu. Either is expected
+to load its own IOS, but nobody has tried this way out yet. The piece has no code that
 writes to the card.
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
@@ -488,6 +489,10 @@ Other consoles may hold other versions.
 5. The piece's counts and its last error after a game has ended. They are in its
    memory only. RiftWii could look for them at its next start, but whether that
    memory survives the way back is not known.
+6. Starting the piece from the menu instead of an autorun file. Before that, two places
+   must know that the piece has the card: Home's watch for a card that is taken out and put
+   back starts the card driver itself, and the text after a failed launch offers a report by
+   pressing A, which can't come while RiftWii does not restart.
 
 Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
 this. The real-IOS Dolphin build and Gecko run the real one.

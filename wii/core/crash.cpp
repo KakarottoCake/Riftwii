@@ -142,6 +142,19 @@ void PrintIndented(const char* text) {
     }
 }
 
+#ifdef RIFTWII_TEST_BUILD
+// The report to the console's debug port, a line at a time: with the card held and no
+// restart to carry it, the screen is the only other place it goes.
+void ReportToDebugPort() {
+    const char* text = g_report;
+    while (*text != '\0') {
+        const int n = static_cast<int>(std::strcspn(text, "\n"));
+        SYS_Report("%.*s\n", n, text);
+        text += n + (text[n] == '\n' ? 1 : 0);
+    }
+}
+#endif
+
 // Text straight onto the picture on screen, with no allocation (the
 // crash may have happened inside malloc).
 void ShowOnScreen() {
@@ -244,9 +257,16 @@ void* SaveReport(void*) {
             PrintIndented("Not saved: no SD card could be written. To get help, send a\n"
                           "photo of this screen.\n");
         }
+#ifdef RIFTWII_TEST_BUILD
+        if (!loop && !CanRestart()) PrintIndented("RiftWii can't start again from here: press A to leave.");
+        else
+#endif
         PrintIndented(loop ? "It crashed again right after restarting: press A to leave."
                            : "A or RESET: start RiftWii again.\nHOME: leave to the Homebrew Channel.");
     }
+#ifdef RIFTWII_TEST_BUILD
+    ReportToDebugPort();
+#endif
     const ExitChoice choice =
         g_phase == CrashPhase::Early ? ExitChoice::Restart : WaitForChoice(kAutoRestartSeconds, false);
     // A crash during a launch: put back what the launch changed first, as

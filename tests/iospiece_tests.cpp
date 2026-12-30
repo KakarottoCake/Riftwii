@@ -1298,8 +1298,10 @@ void test_game_reads() {
         EXPECT_EQ(g.arm.memory[0x00600020 + 2044], word_on_disc(25 * 512 + 511));
         EXPECT_EQ(g.command(0x8D, 64, 77, 0x00601000, 64), 0u);
         EXPECT_EQ(g.arm.memory[0x00601000], word_on_disc(77));
+        EXPECT_EQ(g.command(0xA8, 0x40, 0, 0x135FFFC0, 0x40), 0u);  // up to the end of the game's memory
+        EXPECT_EQ(g.arm.memory[0x135FFFFC], word_on_disc(15));
         const iosrt_disc_state disc = g.state().disc;
-        EXPECT_EQ(disc.reads, 10u);
+        EXPECT_EQ(disc.reads, 11u);
         EXPECT_EQ(disc.refused + disc.failed + disc.bad_places + disc.short_rooms, 0u);
         EXPECT_EQ(g.device_opens, 1);
         EXPECT_EQ(g.slot.opens, 1);
