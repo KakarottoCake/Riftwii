@@ -2507,9 +2507,9 @@ void TestNetworkPart(const NetworkPart& network) {
     }
 }
 
-// Runs `test` with SMB signing (#715): every READ signed, every reply
-// checked, through the same deadlines, interim replies, split receives and
-// read-ahead streams; and a tampered or unsigned reply breaks it.
+// Runs `test` again with SMB signing (#715): every READ signed and every
+// reply checked. TestRuntimeNetwork also sends tampered and unsigned
+// replies, which must break the connection.
 template <typename Test>
 void WithSigning(const Test& test) {
     g_signing.on = true;
