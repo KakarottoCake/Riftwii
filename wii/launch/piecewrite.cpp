@@ -1,0 +1,242 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "piecewrite.hpp"
+
+#include <gccore.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+#include "d2xsd.hpp"
+#include "di.hpp"
+#include "iosmemory.hpp"
+#include "launchsession.hpp"
+#include "log.hpp"
+#include "memlimits.hpp"
+#include "riftwii/fat32.hpp"
+
+namespace riftwii::wii {
+namespace {
+
+constexpr char kFolder[] = "sd:/riftwii/piecewrite";
+constexpr u32 kPart = 0x8000;
+constexpr u32 kGameBytes = 0x8000;
+
+struct Room {
+    u8 data[2 * kPart];  // not always used from its start: libfat then goes the other way
+    u8 game[kGameBytes];
+    u8 again[kGameBytes];
+};
+using RoomPointer = std::unique_ptr<Room, decltype(&std::free)>;
+
+// The files' bytes. The script that looks at the card afterwards makes the same.
+u8 ByteOf(u32 seed, u32 at) { return static_cast<u8>(((at + seed) * 2654435761u) >> 24); }
+
+struct Patch {
+    u32 at, bytes, seed;  // none: 0 bytes
+};
+struct TestFile {
+    const char* name;
+    u32 bytes, seed;
+    Patch patch;
+};
+constexpr TestFile kBig = {"big.bin", 3 * 1024 * 1024 + 123, 1, {1024 * 1024 + 7, 70001, 2}};
+constexpr TestFile kRenamed = {"second name.bin", 40008, 3, {0, 0, 0}};
+constexpr u32 kAppended = 5;  // of those, in a second go
+constexpr char kFirstName[] = "first name.bin";
+constexpr TestFile kGone = {"gone.bin", 100000, 4, {0, 0, 0}};
+
+u8 ByteOf(const TestFile& file, u32 at) {
+    const bool patched = at >= file.patch.at && at - file.patch.at < file.patch.bytes;
+    return ByteOf(patched ? file.patch.seed : file.seed, at);
+}
+
+std::string PathOf(const char* name) { return std::string(kFolder) + "/" + name; }
+
+// Bytes [from, from + bytes) of a file, all from one seed.
+bool PutBytes(Room& room, const std::string& path, const char* mode, u32 seed, u32 from, u32 bytes,
+              std::string& error) {
+    FILE* const file = std::fopen(path.c_str(), mode);
+    bool ok = file != nullptr && std::fseek(file, static_cast<long>(from), SEEK_SET) == 0;
+    u8* const data = room.data + (from % 32);
+    for (u32 done = 0; ok && done < bytes;) {
+        const u32 now = std::min(bytes - done, kPart);
+        for (u32 i = 0; i < now; ++i) data[i] = ByteOf(seed, from + done + i);
+        ok = std::fwrite(data, 1, now, file) == now;
+        done += now;
+    }
+    if (file != nullptr && std::fclose(file) != 0) ok = false;
+    if (!ok) error = path + " could not be written";
+    return ok;
+}
+
+bool IsAbsent(const char* name) {
+    struct stat info;
+    return stat(PathOf(name).c_str(), &info) != 0 && errno == ENOENT;
+}
+
+bool CheckFile(Room& room, const TestFile& wanted, std::string& error) {
+    const std::string path = PathOf(wanted.name);
+    FILE* const file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) {
+        error = path + " could not be opened";
+        return false;
+    }
+    u32 at = 0;
+    bool same = true;
+    for (std::size_t got; same && (got = std::fread(room.data, 1, kPart, file)) != 0;)
+        for (std::size_t i = 0; same && i < got; ++i, ++at) same = at < wanted.bytes && room.data[i] == ByteOf(wanted, at);
+    same = same && at == wanted.bytes && std::ferror(file) == 0;
+    std::fclose(file);
+    if (!same) error = path + " came back different at byte " + std::to_string(at);
+    return same;
+}
+
+bool CheckFiles(Room& room, const char* through, std::string& error) {
+    if (!CheckFile(room, kBig, error) || !CheckFile(room, kRenamed, error)) {
+        error += std::string(", through ") + through;
+        return false;
+    }
+    if (IsAbsent(kFirstName) && IsAbsent(kGone.name)) return true;
+    error = std::string("a renamed or deleted file is still there, through ") + through;
+    return false;
+}
+
+// The start of the game's partition is still what it was before the writes.
+bool GameIsSame(Room& room, std::string& error) {
+    if (!di::read(room.again, kGameBytes, 0, error)) return false;
+    if (std::memcmp(room.game, room.again, kGameBytes) == 0) return true;
+    error = "the game's data changed while the card was written";
+    return false;
+}
+
+// Asks for a write the piece must refuse, always with what is there already, so that
+// one it does carry out changes nothing. `asked` counts those it had to refuse.
+bool RefusedWrite(Room& room, const char* what, u64 first, u32 count, u32& asked, std::string& error) {
+    if (first + count > 0x100000000ull || !d2x_sd_read(static_cast<u32>(first), count, room.data)) {
+        SayWithIosPiece(std::string("Piece write test: ") + what + ": can't be read, so not tried");
+        return true;
+    }
+    ++asked;
+    if (d2x_sd_write(static_cast<u32>(first), count, room.data)) {
+        error = std::string("the piece took a write to ") + what;
+        return false;
+    }
+    PieceWrites now;
+    if (!AskPieceWrites(now, error)) return false;
+    if (now.refused != asked || now.done != 0 || now.failed != 0 || now.stopped) {
+        error = std::string("a write to ") + what + " failed, but the piece did not refuse it";
+        return false;
+    }
+    SayWithIosPiece(std::string("Piece write test: ") + what + " (" + std::to_string(count) + " sectors from " +
+                    std::to_string(first) + "): refused");
+    return true;
+}
+
+// Everything while the piece has the card.
+bool WriteBesideGame(Room& room, const ImageGame& game, std::string& error) {
+    Fat32Volume volume;
+    const BlockReader reader = [](std::uint64_t first, std::uint32_t count, std::uint8_t* out) {
+        return first <= 0xFFFFFFFFull && sd_interface()->readSectors(static_cast<sec_t>(first), count, out);
+    };
+    if (!Fat32Volume::mount(reader, volume, error)) return false;
+    const Fat32Geometry& geometry = volume.geometry();
+    const u64 start = geometry.volume_lba;
+    const u64 blocks = u64(geometry.total_sectors) * geometry.blocks_per_sector();
+    if (blocks < 2 || start + blocks > 0x100000000ull || game.fragments.entries.empty()) {
+        error = "the card's volume or the game has no place that could be written or guarded";
+        return false;
+    }
+    if (!di::read(room.game, kGameBytes, 0, error)) return false;
+    if (!LetSdWritesThroughPiece(static_cast<u32>(start + 1), static_cast<u32>(blocks - 1), error)) return false;
+
+    const D2xFragment& first = game.fragments.entries.front();
+    const D2xFragment& last = game.fragments.entries.back();
+    u32 asked = 0;
+    if (!RefusedWrite(room, "the volume's first sector", start, 1, asked, error) ||
+        !RefusedWrite(room, "it and the next one", start, 2, asked, error) ||
+        !RefusedWrite(room, "the game's first sector", first.sector, 1, asked, error) ||
+        !RefusedWrite(room, "the game's last sector", u64(last.sector) + last.count - 1, 1, asked, error) ||
+        !RefusedWrite(room, "a place that runs into the game", u64(first.sector) - 1, 2, asked, error) ||
+        !RefusedWrite(room, "a place that runs out of the game", u64(last.sector) + last.count - 1, 2, asked, error) ||
+        !RefusedWrite(room, "the sector behind the volume", start + blocks, 1, asked, error))
+        return false;
+    if (asked < 6) {
+        error = "too few of the writes to be refused could be tried";
+        return false;
+    }
+
+    if (mkdir(kFolder, 0777) != 0 && errno != EEXIST) {
+        error = std::string(kFolder) + " could not be made";
+        return false;
+    }
+    if (!PutBytes(room, PathOf(kBig.name), "wb", kBig.seed, 0, kBig.bytes, error) || !GameIsSame(room, error) ||
+        !PutBytes(room, PathOf(kBig.name), "r+b", kBig.patch.seed, kBig.patch.at, kBig.patch.bytes, error) ||
+        !PutBytes(room, PathOf(kFirstName), "wb", kRenamed.seed, 0, kRenamed.bytes - kAppended, error) ||
+        !PutBytes(room, PathOf(kFirstName), "r+b", kRenamed.seed, kRenamed.bytes - kAppended, kAppended, error) ||
+        !PutBytes(room, PathOf(kGone.name), "wb", kGone.seed, 0, kGone.bytes, error))
+        return false;
+    if (std::rename(PathOf(kFirstName).c_str(), PathOf(kRenamed.name).c_str()) != 0 ||
+        unlink(PathOf(kGone.name).c_str()) != 0) {
+        error = "a file could not be renamed or deleted";
+        return false;
+    }
+    if (!CheckFiles(room, "the piece", error) || !GameIsSame(room, error)) return false;
+    PieceWrites now;
+    if (!AskPieceWrites(now, error)) return false;
+    SayWithIosPiece("Piece write test: " + std::to_string(now.done) + " writes of " + std::to_string(now.sectors) +
+                    " sectors, " + std::to_string(now.refused) + " refused, " + std::to_string(now.failed) +
+                    " failed, " + std::to_string(now.tried_again) + " tries went wrong");
+    constexpr u32 kLeast = (kBig.bytes + kRenamed.bytes + kGone.bytes) / 512;
+    if (now.refused != asked || now.failed != 0 || now.stopped || now.sectors < kLeast) {
+        error = "the piece did not count the writes as they were asked for";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool RunPieceWriteTest(const LaunchSource& source, std::string& error) {
+    const ImageGame& game = source.game;
+    if (game.gamecube || (game.format != UsbImageFormat::Iso && game.format != UsbImageFormat::Wbfs)) {
+        error = "piecewritetest needs a Wii game as an ISO or a WBFS";
+        return false;
+    }
+    std::size_t allocation = (sizeof(Room) + 31) & ~std::size_t(31);
+    RoomPointer room(static_cast<Room*>(mem::TryMem2Alloc(allocation)), &std::free);
+    if (room == nullptr) {
+        error = "no room in MEM2 for the write test";
+        return false;
+    }
+    struct stat info;
+    if (stat(kFolder, &info) == 0) {
+        error = std::string(kFolder) + " is there already: delete it first";
+        return false;
+    }
+    {
+        // Its end gives the card back.
+        Session session(source, "sd:/riftwii/autorun.log");
+        if (!session.use_ios_piece(error)) return false;
+        if (!session.from_ios_piece) {
+            error = "piecewritetest needs `iosmemory 58 piece count` and a game on the card before it";
+            return false;
+        }
+        if (!session.ensure_layout(error) || !WriteBesideGame(*room, session.source.game, error)) return false;
+    }
+    if (sd_held_by_ios_piece()) {
+        error = "the card did not come back from the piece";
+        return false;
+    }
+    if (!CheckFiles(*room, "RiftWii's own driver", error)) return false;
+    logf("Piece write test: all files came back right, through the piece and through RiftWii's own driver\n");
+    return true;
+}
+
+}  // namespace riftwii::wii

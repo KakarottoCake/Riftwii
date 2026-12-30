@@ -38,6 +38,7 @@
 #include "netsock.hpp"
 #include "netplayarm.hpp"
 #include "netwire.hpp"
+#include "piecewrite.hpp"
 #include "plugins.hpp"
 #include "readtest.hpp"
 #include <unistd.h>
@@ -353,6 +354,20 @@ void RunAutorun() {
             ok = mem::GuardLaunchMemory(error, [&] { return RunReadTest(source, error); });
             if (reload_terminal_failure()) halt_after_terminal_reload();
             LogOpen(kAutorunLogPath, true);
+        } else if (cmd == "piecewritetest") {
+            // Writes to the card beside a game. Only a card nobody needs: the line has to say so.
+            std::string words_after;
+            words.rest(words_after);
+            ok = trim(words_after) == kPieceWriteConsent;
+            if (!ok) {
+                error = std::string("piecewritetest writes to the card and needs the words \"") + kPieceWriteConsent +
+                        "\" after it";
+            } else {
+                s = Session(source, kAutorunLogPath);
+                ok = mem::GuardLaunchMemory(error, [&] { return RunPieceWriteTest(source, error); });
+                if (reload_terminal_failure()) halt_after_terminal_reload();
+                LogOpen(kAutorunLogPath, true);
+            }
         } else if (cmd == "iospiece") {
             // What RiftWii's piece in the running IOS has seen up to now.
             ok = IosPieceStarted();

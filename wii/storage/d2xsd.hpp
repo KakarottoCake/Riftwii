@@ -73,7 +73,9 @@ bool sd_held_by_ios_piece();
 // writes are refused here too, and the interface says so, so that libfat keeps no
 // change back for later. The end of the hold ends it. Libfat must not be mounted on
 // the device by then, and d2x_sd_forget comes first.
-void share_sd_with_ios_piece(bool shared);
+// With `writes`, writes go to the piece too: only for the write test
+// (wii/launch/piecewrite.cpp), after the piece was told where they may go.
+void share_sd_with_ios_piece(bool shared, bool writes = false);
 bool sd_shared_by_ios_piece();
 #endif
 

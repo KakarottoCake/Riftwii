@@ -405,6 +405,11 @@ void SayShared(const std::string& start, const iosrt_shared_state& shared) {
         std::to_string(shared.opens) + " opens, " + std::to_string(shared.reads) + " reads of " +
         std::to_string(shared.sectors) + " sectors, failed " + std::to_string(shared.failed) + ", bad requests " +
         std::to_string(shared.bad_requests) + ", writes refused " + std::to_string(shared.writes));
+    if (shared.writable_sectors == 0 && shared.written == 0 && shared.failed_writes == 0) return;
+    Say(start + "card's writes: allowed in " + std::to_string(shared.writable_sectors) + " sectors from " +
+        std::to_string(shared.writable_from) + ", done " + std::to_string(shared.written) + " of " +
+        std::to_string(shared.written_sectors) + " sectors, failed " + std::to_string(shared.failed_writes) +
+        ", the last refused at " + std::to_string(shared.refused_at));
 }
 
 void SayState(const char* when, const iosrt_state& state) {
@@ -519,10 +524,10 @@ bool LetGoOfCard(std::string& error) {
     return true;
 }
 
-// The card mounted again while the piece has it, through the piece and without
-// writes. The log stays closed: LogReopen would only fail.
-bool MountSharedCard(std::string& error) {
-    share_sd_with_ios_piece(true);
+// The card mounted again while the piece has it, through the piece, and without
+// writes but for the write test. The log stays closed: LogReopen would only fail.
+bool MountSharedCard(std::string& error, bool writes = false) {
+    share_sd_with_ios_piece(true, writes);
     use_d2x_sd(true);
     if (d2x_sd_open(error) && fatMountSimple("sd", sd_interface())) return true;
     error = "the card could not be read through the piece" + (error.empty() ? "" : " (" + error + ")");
@@ -787,6 +792,42 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
     SYS_Report("IOS memory: %s\n", error.c_str());
     if (known) LogIosPieceState("after the refusal", ignored);
     return false;
+}
+
+bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, std::string& error) {
+    if (!g_piece_has_game) {
+        error = "RiftWii's piece has no game";
+        return false;
+    }
+    std::size_t allocation = 32;
+    void* const raw = mem::TryMem2Alloc(allocation);
+    if (raw == nullptr) {
+        error = "no room in MEM2 for a request to the piece";
+        return false;
+    }
+    NandBytes room(static_cast<u8*>(raw), &std::free);
+    const iosrt_card_range range = {first, count};
+    std::memcpy(room.get(), &range, sizeof(range));
+    Say("IOS memory: A TEST: RiftWii WRITES to the card through its piece from here on, in " + std::to_string(count) +
+        " sectors from " + std::to_string(first));
+    UnmountSharedCard();
+    bool known = false;
+    const s32 answer = AskAlone(IOSRT_WRITES_ALLOW, &room, sizeof(range), known);
+    if (known && answer == 0) return MountSharedCard(error, true);
+    error = "RiftWii's piece did not allow writes (" + std::to_string(answer) + ")";
+    return false;
+}
+
+bool AskPieceWrites(PieceWrites& out, std::string& error) {
+    iosrt_state state;
+    if (!ReadPieceState(false, state, error)) return false;
+    out.refused = state.shared.writes;
+    out.done = state.shared.written;
+    out.sectors = state.shared.written_sectors;
+    out.failed = state.shared.failed_writes;
+    out.tried_again = state.card.write_errors;
+    out.stopped = state.card.writes_stopped != 0;
+    return true;
 }
 
 void EndIosPieceGame() {

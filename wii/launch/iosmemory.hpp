@@ -71,6 +71,19 @@ bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::s
 // Whether the piece answers for the disc drive now.
 bool IosPieceHasGame();
 
+// For the write test (piecewrite.hpp) alone, with a game in the piece: the card is
+// mounted anew so that writes go through the piece, which takes them inside of these
+// sectors and never where the game is. EndIosPieceGame ends it. After a failure `sd:`
+// may be gone until then.
+bool LetSdWritesThroughPiece(std::uint32_t first, std::uint32_t count, std::string& error);
+// What the piece counted: writes it refused, did (and their sectors) and could not do,
+// tries that went wrong, and whether it writes no more after one it isn't sure of.
+struct PieceWrites {
+    std::uint32_t refused = 0, done = 0, sectors = 0, failed = 0, tried_again = 0;
+    bool stopped = false;
+};
+bool AskPieceWrites(PieceWrites& out, std::string& error);
+
 // Takes the card back after a launch that came back. Nothing when the piece has
 // no game.
 void EndIosPieceGame();

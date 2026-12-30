@@ -29,6 +29,7 @@ int failures = 0;
 
 constexpr s32 kInit = 0x01;
 constexpr s32 kRead = 0x02;
+constexpr s32 kWrite = 0x03;
 constexpr s32 kIpcNotFound = -6;  // what IOS answers for a descriptor it does not know
 
 // One IOS at a time. A reload kills every descriptor the old one gave out;
@@ -53,6 +54,7 @@ struct MockIos {
     unsigned closes = 0;
     unsigned dead_handle_calls = 0;  // any call on a descriptor of an IOS that is gone
     unsigned reads = 0;
+    unsigned writes = 0;
     unsigned libogc_startups = 0;
     int lock_depth = 0;
     int deepest_lock = 0;
@@ -265,6 +267,37 @@ void test_piece_shares_the_card() {
     riftwii::wii::hold_sd_for_ios_piece(false);
 }
 
+// Writes through the piece only when asked for, and never longer than that turn.
+void test_piece_writes_only_when_asked() {
+    using namespace riftwii::wii;
+    start_over();
+    alignas(32) static u8 sector[512];
+    share_sd_with_ios_piece(true, true);  // nothing without the hold, and forgotten by it
+    hold_sd_for_ios_piece(true);
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    share_sd_with_ios_piece(true);
+    use_d2x_sd(true);
+    CHECK(sd_interface()->startup());
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector) && ios.writes == 0);
+    share_sd_with_ios_piece(true, true);
+    CHECK((sd_interface()->features & FEATURE_MEDIUM_CANWRITE) != 0);
+    CHECK(d2x_sd_write(5, 1, sector) && sd_interface()->writeSectors(5, 1, sector) && ios.writes == 2);
+    CHECK(!libogc_sd_start() && ios.libogc_startups == 0);
+    hold_sd_for_d2x_fat(true);
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    hold_sd_for_d2x_fat(false);
+    share_sd_with_ios_piece(false, true);  // no sharing, no writes
+    CHECK(!d2x_sd_write(5, 1, sector) && !sd_interface()->writeSectors(5, 1, sector));
+    share_sd_with_ios_piece(true);  // the next turn asks anew
+    CHECK(!d2x_sd_write(5, 1, sector) && (sd_interface()->features & FEATURE_MEDIUM_CANWRITE) == 0);
+    share_sd_with_ios_piece(true, true);
+    hold_sd_for_ios_piece(true);  // a new hold too
+    share_sd_with_ios_piece(true);
+    CHECK(!d2x_sd_write(5, 1, sector) && ios.writes == 2);
+    d2x_sd_forget();
+    hold_sd_for_ios_piece(false);
+}
+
 void test_wait_for_the_device_after_reload() {
     start_over();
     riftwii::wii::use_d2x_sd(true);
@@ -441,6 +474,7 @@ s32 IOS_Ioctlv(s32 fd, s32 command, u32, u32, ioctlv*) {
         ++ios.reads;
         return 0;
     }
+    if (command == kWrite) ++ios.writes;
     return 0;
 }
 
@@ -475,6 +509,7 @@ int main() {
     test_held_card_refuses_until_the_reload();
     test_piece_hold_is_its_own();
     test_piece_shares_the_card();
+    test_piece_writes_only_when_asked();
     test_wait_for_the_device_after_reload();
     test_wait_gives_up_at_the_limit();
     test_wait_starts_no_try_after_the_limit();

@@ -42,6 +42,7 @@ std::atomic<bool> g_held_by_fat{false};
 #ifdef RIFTWII_TEST_BUILD
 std::atomic<bool> g_held_by_piece{false};
 std::atomic<bool> g_shared_by_piece{false};
+std::atomic<bool> g_piece_writes{false};
 [[gnu::always_inline]] inline bool shared() { return g_held_by_piece && g_shared_by_piece; }
 [[gnu::always_inline]] inline bool held() { return g_held_by_fat || (g_held_by_piece && !g_shared_by_piece); }
 // For what drives the slot itself.
@@ -178,7 +179,7 @@ const DISC_INTERFACE g_refused = {
 };
 
 #ifdef RIFTWII_TEST_BUILD
-// The card as RiftWii's piece in IOS shares it: no writes.
+// The card as RiftWii's piece in IOS shares it: no writes, but for the write test.
 const DISC_INTERFACE g_shared = {
     DEVICE_TYPE_WII_SD,      FEATURE_MEDIUM_CANREAD | FEATURE_WII_SD,
     Serial<&g_io>::startup,  Serial<&g_io>::inserted,
@@ -288,7 +289,7 @@ bool d2x_sd_read(std::uint32_t sector, std::uint32_t count, void* buffer) {
 bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
     if (held()) return false;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared()) return false;
+    if (shared() && !g_piece_writes) return false;
 #endif
     return chunked(kWrite, sector, count, static_cast<u8*>(const_cast<void*>(buffer)));
 }
@@ -298,7 +299,7 @@ bool using_d2x_sd() { return g_active; }
 const DISC_INTERFACE* sd_interface() {
     if (held()) return &g_refused;
 #ifdef RIFTWII_TEST_BUILD
-    if (shared()) return &g_shared;
+    if (shared()) return g_piece_writes ? &Serial<&g_io>::io : &g_shared;
 #endif
     return g_active ? &Serial<&g_io>::io : &Serial<&__io_wiisd>::io;
 }
@@ -308,10 +309,14 @@ bool sd_held_by_d2x_fat() { return g_held_by_fat; }
 #ifdef RIFTWII_TEST_BUILD
 void hold_sd_for_ios_piece(bool held) {
     g_shared_by_piece = false;
+    g_piece_writes = false;
     g_held_by_piece = held;
 }
 bool sd_held_by_ios_piece() { return g_held_by_piece; }
-void share_sd_with_ios_piece(bool shared) { g_shared_by_piece = shared; }
+void share_sd_with_ios_piece(bool shared, bool writes) {
+    g_piece_writes = shared && writes;
+    g_shared_by_piece = shared;
+}
 bool sd_shared_by_ios_piece() { return shared(); }
 #endif
 

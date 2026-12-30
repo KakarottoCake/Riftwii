@@ -176,7 +176,8 @@ override WII_DEFINES	+=	-DRIFTWII_TEST_BUILD
 else
 EXCLUDES	+=	wii/launch/autorun.cpp wii/launch/iosimages.cpp wii/launch/iosmemory.cpp \
 				src/patching/iosimage.cpp src/patching/iosstart.cpp src/patching/iospiece.cpp \
-				src/patching/iosdisc.cpp wii/launch/readtest.cpp src/disc/readplan.cpp
+				src/patching/iosdisc.cpp wii/launch/readtest.cpp wii/launch/piecewrite.cpp \
+				src/disc/readplan.cpp
 endif
 # The recording build: make -f Makefile.wii TEST=1 RECORD=1 (development
 # only, never shipped): the screenshot combo saves the Wii Remotes' recent

@@ -94,8 +94,8 @@ is loaded anew, and only the screen and the debug port tell why. The same goes f
 game from the card, below. While the piece has the card, RiftWii does not restart itself
 in place, after a crash, a failed launch or too little memory. It leaves: to the
 Homebrew Channel when that started RiftWii, otherwise to the Wii Menu. Either is expected
-to load its own IOS, but nobody has tried this way out yet. The piece has no code that
-writes to the card.
+to load its own IOS, but nobody has tried this way out yet. The piece writes to the card
+only in `piecewritetest`, below.
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
 card, with no cIOS and nothing in the drive. It has to be a whole ISO, WBFS or RVZ
@@ -123,6 +123,16 @@ data than the first, or when an earlier test of the same game did: the sums are 
 same card and the same image. The time is that of the reads as RiftWii sees them,
 with IOS's decryption in it. A game reads in its own pattern, so this is not its
 loading time.
+
+`piecewritetest this card may be lost`, after `iosmemory 58 piece count` and `sd <game>`,
+is the only thing that has the piece **write** to the card, and it never ran on a real one.
+Use a card nobody needs; without those words the command does nothing. It needs an ISO or
+WBFS and no folder `sd:/riftwii/piecewrite` yet. First it asks for writes that must be
+refused: to the volume's first sector, and to and across the ends of the game's image, each
+with the data that is there already. Then it writes, changes, renames and deletes files in
+that folder, reads them back through the piece, takes the card back and reads them again
+with RiftWii's own driver. It also reads a part of the game before, between and after the
+writes. It ends without starting the game.
 
 `iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
 command is then ok only when `/dev/riftwii` can't be opened.
@@ -296,8 +306,15 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
 - IOS's card slot must have one driver. While the piece has the card, RiftWii and the
   code it puts beside a game ask the piece for sectors, on `/dev/sdio/sdhc`. The name and
   the requests are d2x's, so both use it as they use d2x's.
-- **It only reads.** There is no request that writes, and RiftWii's own driver says that
-  the card is write-protected, so libfat refuses a write before it keeps a change for later.
+- **For games it only reads.** RiftWii's own driver says that the card is write-protected,
+  so libfat refuses a write before it keeps a change for later, and the piece refuses every
+  write until it was told where they may go.
+- **Only `piecewritetest` tells it that**, and nothing turns it on for a game. The piece then
+  takes writes inside the card's volume, never to the card's first sector and never to a
+  sector of the game's image. After each it asks the card whether it is done and whether
+  anything went wrong, and tries up to three times with the same data. When it can't tell
+  what the card did, it writes no more until the card is started anew. The permission ends
+  with the game's image.
 - Each request's list, addresses and lengths are checked. The room must be the game's
   memory (in MEM2 up to `0x13600000`, where IOS58's own begins) and in whole cache
   lines, because the card writes straight into it. The piece's own 32 KB room is never
@@ -485,6 +502,8 @@ With the card shared, there too (29 December 2026, one run of each):
 
 ## What was not tested yet
 
+- **Writes through the piece.** The host tests run them against a made-up card. No console,
+  real or emulated, has done one yet.
 - **The shared card, a pack beside a game and an RVZ on a real Wii.** They ran in Dolphin
   only, once each.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
@@ -545,7 +564,8 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Packs that write, and saves, on the card the game is played from.
+1. Packs that write, and saves, on the card the game is played from. The piece can write,
+   but nothing beside a game uses that.
 2. The same for USB drives.
 3. Keeping all that when the game loads its own IOS.
 4. Longer tests on original Wiis, and any on a Wii U.
