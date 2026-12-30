@@ -1039,6 +1039,28 @@ request is taken off; the request's file must still hold the game; what the scre
 can't be understood; a card that is only mounted later, or put in at the menu, is looked at before it can be
 written; and the question's picture is given back before the menu or a launch.
 
+**The parts together with saves, in Dolphin only** (the same day, version 13 of the piece, commit 0edc3d025, one run of
+each, thirty-five runs). It was the first run of a piece that can both read a USB drive and write to the
+card, one of the two in each run. The script passed thirty-two and failed three:
+
+- **Passed:** the ten cases of "The parts together" and twenty-one of the twenty-three of the fifth round of saves went as they had with
+  one half each. Dolphin counted no write to the drive in any run with a USB drive, no failed command and no transfer error.
+- **New, and passed:** a game on USB, launched with the words that allow writing to the card, was refused with the reason. The
+  piece's card was never opened, and nothing asked to write to it.
+- **Failed: Mario Kart Wii with the real Retro Rewind and its save on the card.** It got to Retro Rewind's title
+  screen, with 11 writes done and none refused. The script was wrong: it still wanted the log to say that the game's own
+  Reset is lost, as on a card that is only read. With the words the Reset is kept, and the log said that its
+  request was ready.
+- **Failed: the question that nobody answers.** 27 seconds after it came, something answered yes, and the game
+  started and wrote to the card, as it should after a yes. The run's Wii Remote had
+  Dolphin's own bindings, where A is the Mac's left mouse button, and the Mac was in use. A click is the likely
+  reason, but it is not proven.
+- **Failed: B at the question.** RiftWii's menu opened as it should. Then its "What's new" window was closed, which the run it is
+  compared with had left open, so `whatsnew_seen.txt` differed. The likely reason is the same.
+
+Until the last two have run again with nothing of the Mac bound, that round has not shown that the
+question waits for an answer. The fourth and the fifth round of saves had.
+
 **Saves in the host tests.** There the runtime's own
 FAT code plays a game that makes a save beside the old one and puts it in its place, changes
 it, makes it longer, fills a folder until it grows, renames and deletes, and a pack that makes
@@ -1069,11 +1091,13 @@ works, and with the card gone the read fails.
 
 ## What was not tested yet
 
-- **Version 13 of the piece, which can do both: read a USB drive and write to the card.** The
-  piece itself has run in the host tests only. RiftWii's code that starts it, hands the card and the
-  drive over and takes them back (`wii/`) has only been compiled in the joined build: no host test runs
-  it, but for the driver of the shared card (`d2xsd.cpp`) and the parts kept apart for the tests (`src/`,
-  `include/`). What ran in Dolphin, as told above, ran with one half each.
+- **Version 13 of the piece, which can do both: read a USB drive and write to the card**, on a real Wii. In
+  Dolphin each run used one half, and three of its runs have to be made again (see above). RiftWii's code that starts the piece, hands the card and the
+  drive over and takes them back (`wii/`) has no host test,
+  but for the driver of the shared card (`d2xsd.cpp`) and the parts kept apart for the tests (`src/`,
+  `include/`).
+- **The game's own Reset during a game on USB.** The log says that it is lost, and why. Whether the game then
+  comes back by itself, without RiftWii's code beside it, has not run.
 - **Packs beside a USB game and an RVZ on USB, on a real Wii.** Nor how fast they are there through
   the 8 KB room.
 - **The refusal of a launch after the piece did not let go** of the card or the drive.
