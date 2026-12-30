@@ -463,10 +463,28 @@ screen, and IOS's log has all of its 1296 reads answered as good. New Super Mari
 as an ISO could not be tried: its data ends at 4467 MB. The fixed path itself was not
 reached, because IOS starts the card there by itself.
 
+With the card shared, there too (29 December 2026, one run of each):
+
+- **Mario Kart Wii with a mod pack on the same card.** The pack puts the French wrist
+  strap screen in the place of the other PAL languages'. The game showed it in French, then
+  the title and the intro film. RiftWii's code beside the game read the card 14 times
+  through the piece, 6 of them from the pack's file, and all 1362 of the game's own reads
+  were answered as good.
+- **Super Mario Galaxy as an RVZ in 198 pieces** reached its title screen. 654 reads of
+  70329 sectors came through the shared device and none failed.
+- Nothing asked to write to the card in either run.
+- Refused with the reason, before the game started: a pack whose memory patch names the card
+  slot, a pack that keeps saves on the card, one with downloadable content, an RVZ in more
+  than 1024 pieces, and a file with Wii Fit Plus's ID. RiftWii had the card back after
+  each one that had handed it over.
+
 ## What was not tested yet
 
-- **The shared card, a pack beside a game, an RVZ and the refused games.** So far these
-  ran in the host tests only, and the parts in the loader only compile.
+- **The shared card, a pack beside a game and an RVZ on a real Wii.** They ran in Dolphin
+  only, once each.
+- **A game that opens the card slot itself, late.** Only the host tests have shown that it
+  gets "no such device". Nor has a launch been refused because an open could not be hooked.
+- **The game's own Reset** with a pack or an RVZ (see "How the card is shared").
 - **The piece in C, and its detours, on a real Wii.** The runs there were of the
   first piece, written by hand as ARM words.
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
