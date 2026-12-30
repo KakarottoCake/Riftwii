@@ -144,7 +144,8 @@ the same three questions again once the game's IOS is chosen, just before it
 opens the disc, and stops with `Boot failed:` in the log without the right
 answers. With `count` on IOS58, a Wii game on the SD card can be launched too, also with
 mod packs that only read the card (see "How the card is shared"). Autorun refuses the
-other launches then: channels, GameCube games, games on a USB drive and rooms. The
+other launches then: channels, GameCube games, games on a USB drive
+or a network share, and rooms. The
 answers go to the screen and to the console's debug port, which Dolphin writes to its
 own log. As soon as the new IOS announces itself, both also say whether the copy was put
 in place, in case it hangs after that. The refusals of the other launches, a launch that
@@ -308,7 +309,8 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
   back from it. With d2x, RiftWii writes a request to the card so that it starts again and
   brings the game back with its packs. Here the card is only read, so that request
   can't be written. The console then restarts the game by itself, without RiftWii's code
-  beside it, and an RVZ can't be read without that code. The log says so.
+  beside it, and an RVZ can't be read without that code. Only the
+  debug port says so, because the log on the card is closed by then.
 - **An RVZ:** the disc drive's program gets only the disc's headers, as a list with gaps.
   The data is read and decoded by RiftWii's code beside the game, as with d2x
   (`docs/RVZ.md`). Its group table and headers are written to the card before the piece
@@ -550,8 +552,8 @@ Other consoles may hold other versions.
 5. The piece's counts and its last error after a game has ended. They are in its
    memory only. RiftWii could look for them at its next start, but whether that
    memory survives the way back is not known.
-6. Starting the piece from the menu instead of an autorun file. Before that, two places
-   must know that the piece has the card: Home's watch for a card that is taken out and put
+6. Starting the piece from the menu instead of an autorun file. Before that, at least
+   two places must know that the piece has the card: Home's watch for a card that is taken out and put
    back starts the card driver itself, and the text after a failed launch offers a report by
    pressing A, which can't come while RiftWii does not restart.
 
