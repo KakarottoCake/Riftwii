@@ -95,8 +95,8 @@ ResetVideo_Menu()
 	GX_SetNumChans(1);
 	// RiftWii: a shape's colour is the one given with its corners. GX_Init
 	// sets this too, but StopGXKeepPicture resets the chip, and a Wii seems
-	// to lose it there: a question asked during a launch had white text on
-	// white (#951). Dolphin keeps it.
+	// to lose it there. That is probably why a question asked during a
+	// launch had white text on white on a player's Wii (#951).
 	GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
 	GX_SetNumTexGens(1);
 	GX_SetTevOp (GX_TEVSTAGE0, GX_PASSCLR);
