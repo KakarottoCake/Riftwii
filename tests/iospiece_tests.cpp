@@ -1331,14 +1331,14 @@ void test_game_errors() {
     EXPECT_EQ(g.command(0xD9, 0, 0), 0u);
     EXPECT_EQ(g.state().disc.refused, 9u);
     // Not the game's memory, nor the drive program's.
-    for (const u32 out : {0x017FFFE0u, 0x01800000u, 0x0FFFFFE0u, 0x13617FE0u, 0x13700000u, 0x20100000u, 0x2022DFE0u,
-                          0xFFFFFFE0u, 0xFFFF0000u}) {
+    for (const u32 out : {0x017FFFE0u, 0x01800000u, 0x0FFFFFE0u, 0x135FFFE0u, 0x13600000u, 0x13700000u,
+                          0x20100000u, 0x2022DFE0u, 0xFFFFFFE0u, 0xFFFF0000u}) {
         const u32 before = g.arm.memory[out];
         EXPECT_EQ(g.command(0xA8, 0x40, 0, out, 0x40), kDriveError);
         EXPECT_EQ(g.arm.memory[out], before);
     }
     EXPECT_EQ(g.command(0xA8, 0xFFFFFFFF, 0, 0x00400000, 32), kDriveError);  // round the end of all addresses
-    EXPECT_EQ(g.state().disc.bad_places, 10u);
+    EXPECT_EQ(g.state().disc.bad_places, 11u);
     EXPECT_EQ(g.slot.reads, reads);
     // The card fails, for good and then for a while.
     g.slot.refused_reads = 3;
