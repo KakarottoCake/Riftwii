@@ -497,4 +497,10 @@ bool names_sd_slot(const std::uint8_t* bytes, std::size_t size) {
     return size >= kLength && std::search(bytes, bytes + size, kSlot, kSlot + kLength) != bytes + size;
 }
 
+bool names_sd_slot(const DolHeader& dol, const std::function<const std::uint8_t*(const DolSection&)>& bytes_of) {
+    return std::any_of(std::begin(dol.sections), std::end(dol.sections), [&](const DolSection& section) {
+        return section.used() && names_sd_slot(bytes_of(section), section.size);
+    });
+}
+
 }  // namespace riftwii

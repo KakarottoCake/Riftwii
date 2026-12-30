@@ -1659,6 +1659,21 @@ void test_refused_games() {
     }
     EXPECT_FALSE(names_sd_slot(reinterpret_cast<const std::uint8_t*>(name.data()), name.size() - 1));
     EXPECT_FALSE(names_sd_slot(nullptr, 0));
+
+    // A program whose second part waits elsewhere, because this loader is in its place.
+    Bytes waiting(64, 0x22);
+    DolHeader dol;
+    dol.sections[0] = {0x100, 0x80004000, 64, true};
+    dol.sections[9] = {0x140, 0x81000000, 64, false};
+    const auto find = [&] {
+        return names_sd_slot(dol, [&](const DolSection& section) {
+            EXPECT_TRUE(section.used());
+            return section.address == 0x81000000 ? waiting.data() : program.data();
+        });
+    };
+    EXPECT_FALSE(find());
+    std::memcpy(waiting.data() + 8, name.data(), name.size());
+    EXPECT_TRUE(find());
 }
 
 int main() {

@@ -21,10 +21,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "../../runtime/ios/iosrt.h"
+#include "riftwii/dol.hpp"
 #include "riftwii/iosdisc.hpp"
 #include "riftwii/iosimage.hpp"
 #include "riftwii/usbgame.hpp"
@@ -142,6 +144,10 @@ std::string ios_piece_game_problem(const std::string& game_id);
 // Whether the bytes name the card slot's device, as the SDK's own SD card driver
 // does. Such a game would be a second driver of the card the piece has.
 bool names_sd_slot(const std::uint8_t* bytes, std::size_t size);
+
+// Whether any part of the game's program does. `bytes_of` says where a section's bytes
+// are now, which is not always its own address.
+bool names_sd_slot(const DolHeader& dol, const std::function<const std::uint8_t*(const DolSection&)>& bytes_of);
 
 // The list of a game's image for IOSRT_DISC_SET: the one d2x gets, with a piece
 // of zeroes in each of its gaps. `out` has room for `room` bytes, at most
