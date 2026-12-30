@@ -221,6 +221,23 @@ NetGameSettings g_netplay_settings;
 // The game reads the host's Miis (use_shared_miis), not this console's.
 bool g_netplay_miis = false;
 
+#ifdef RIFTWII_TEST_BUILD
+// As logf, and on the debug port too while RiftWii's piece in IOS has the card: the log on the
+// card has ended then.
+void launch_logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
+void launch_logf(const char* format, ...) {
+    char line[640];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    logf("%s", line);
+    if (sd_held_by_ios_piece()) SYS_Report("%s", line);
+}
+#else
+#define launch_logf logf
+#endif
+
 bool allow_game_patch(GamePatchKind kind, const char* setting) {
     if (gx_patch_allowed(g_extras.game_id, kind)) return true;
     logf("%s: not applied: it checks its own code (MetaFortress)\n", setting);
@@ -2580,7 +2597,7 @@ constexpr const char* kResetLosesPacks = "its packs";
 constexpr const char* kResetLosesPads = "the GameCube adapter and USB controllers";
 
 void log_reset_lost(const char* loses, const std::string& why) {
-    logf("Reset: the game's own Reset restarts it without %s: %s\n", loses, why.c_str());
+    launch_logf("Reset: the game's own Reset restarts it without %s: %s\n", loses, why.c_str());
 }
 
 struct RestartRequest {
@@ -2617,10 +2634,10 @@ void prepare_restart_request(const BootOptions& options) {
         const char* blocked = nullptr;
         if (!pad_hook_takes_reset(launch, blocked)) {
             if (blocked != nullptr) {
-                logf("Reset: the game's own Reset restarts it as it always does, without the GameCube adapter or USB "
+                launch_logf("Reset: the game's own Reset restarts it as it always does, without the GameCube adapter or USB "
                      "controllers: %s\n", blocked);
             } else {
-                logf("Reset: the game's own Reset restarts it as it always does: no RiftWii runtime goes into this "
+                launch_logf("Reset: the game's own Reset restarts it as it always does: no RiftWii runtime goes into this "
                      "game, and the runtime is what takes the Reset\n");
             }
             return;
@@ -2628,7 +2645,7 @@ void prepare_restart_request(const BootOptions& options) {
         loses = kResetLosesPads;
     }
     if (debug_off("reset")) {
-        logf("Reset: debug_off: the game's own Reset is left to the game\n");
+        launch_logf("Reset: debug_off: the game's own Reset is left to the game\n");
         return;
     }
 #ifdef RIFTWII_TEST_BUILD
@@ -2663,10 +2680,10 @@ void prepare_restart_request(const BootOptions& options) {
         return;
     }
     if (cios == RestartCios::Pinned) {
-        logf("Reset: the request names IOS%d, the cIOS this launch runs on, so the restart (which has no menu) "
+        launch_logf("Reset: the request names IOS%d, the cIOS this launch runs on, so the restart (which has no menu) "
              "chooses the same\n", running_ios);
     } else if (cios == RestartCios::DidNotFit) {
-        logf("Reset: the request leaves the cIOS to the restart: naming IOS%d would not fit its sector, so the "
+        launch_logf("Reset: the request leaves the cIOS to the restart: naming IOS%d would not fit its sector, so the "
              "restart (which has no menu) may choose another\n", running_ios);
     }
     std::FILE* file = std::fopen(kRestartFile, "wb");
@@ -2696,7 +2713,7 @@ void prepare_restart_request(const BootOptions& options) {
     // The rest is decided once the game's code is loaded, which, with an
     // IOS reload, is after this log has ended (the reload takes the card).
     if (!options.preserve_current_ios) {
-        logf("Reset: the request is ready in sector %u of the card (%s); whether the game's own Reset can take it "
+        launch_logf("Reset: the request is ready in sector %u of the card (%s); whether the game's own Reset can take it "
              "is decided after the IOS reload, on screen only\n", g_restart_request.lba, kRestartFile);
     }
 }
@@ -2744,7 +2761,7 @@ void plan_restart(const DolHeader& dol, bool game_checks_its_code, bool runtime_
     if (title == 0 && restart_test_keep()) {
         title = kRestartTestTitle;  // a title nothing has: IOS refuses the launch, the request stays
         std::memset(&view, 0, sizeof(view));
-        logf("Reset: debug_reset_keep: the launch goes to %08x-%08x, which IOS refuses, and the request stays armed\n",
+        launch_logf("Reset: debug_reset_keep: the launch goes to %08x-%08x, which IOS refuses, and the request stays armed\n",
              static_cast<u32>(title >> 32), static_cast<u32>(title));
         out.keep = true;
     } else if (ES_GetNumTicketViews(title, &views) < 0 || views == 0 || ES_GetTicketViews(title, &view, 1) < 0) {
@@ -2758,7 +2775,7 @@ void plan_restart(const DolHeader& dol, bool game_checks_its_code, bool runtime_
     out.title = title;
     out.view.assign(reinterpret_cast<const std::uint8_t*>(&view),
                     reinterpret_cast<const std::uint8_t*>(&view) + sizeof(view));
-    logf("Reset: the game's own Reset (OSRestart 0x%08x) starts it again through the RiftWii channel, with its "
+    launch_logf("Reset: the game's own Reset (OSRestart 0x%08x) starts it again through the RiftWii channel, with its "
          "packs and choices: the request is in sector %u of the card (%s)\n", os_restart, out.request_lba,
          kRestartFile);
     // The way to the channel: the game's own OSReturnToMenu when Return to
@@ -2767,11 +2784,11 @@ void plan_restart(const DolHeader& dol, bool game_checks_its_code, bool runtime_
     const auto all = loaded_ranges(dol, DolRanges::All);
     std::string menu_error;
     if (find_os_return_to_menu(text, all, out.return_to_menu, menu_error)) {
-        logf("Reset: it leaves through the game's OSReturnToMenu (0x%08x) when Return to RiftWii is patched in\n",
+        launch_logf("Reset: it leaves through the game's OSReturnToMenu (0x%08x) when Return to RiftWii is patched in\n",
              out.return_to_menu);
     } else {
         out.return_to_menu = 0;
-        logf("Reset: the channel is launched directly: %s\n", menu_error.c_str());
+        launch_logf("Reset: the channel is launched directly: %s\n", menu_error.c_str());
     }
 }
 
@@ -2829,7 +2846,7 @@ bool plan_pad_restart(const DolHeader& dol, bool game_checks_its_code, bool retu
     out.os_restart = os_restart;
     out.return_to_menu = return_to_menu;
     out.ioctlv = api.sync[kIpcIoctlvCmd];
-    logf("Reset: the adapter's hook takes the game's own Reset (OSRestart 0x%08x): the request is in sector %u of "
+    launch_logf("Reset: the adapter's hook takes the game's own Reset (OSRestart 0x%08x): the request is in sector %u of "
          "the card (%s), and it leaves through OSReturnToMenu (0x%08x), which Return to RiftWii points at the "
          "channel; the SD card is held open for it\n", os_restart, g_restart_request.lba, kRestartFile,
          return_to_menu);
@@ -2950,7 +2967,7 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
     const std::uint32_t os_restart = known_os_restart != 0 ? known_os_restart : find_os_restart(text);
     // The stub compares 32-bit time base values, which wrap after 70 s.
     if (seconds == 0 || seconds > 60 || sleep_thread == 0 || os_restart == 0) {
-        logf("debug_reset: not set up (%u s, OSSleepThread 0x%08x, OSRestart 0x%08x)\n", seconds, sleep_thread,
+        launch_logf("debug_reset: not set up (%u s, OSSleepThread 0x%08x, OSRestart 0x%08x)\n", seconds, sleep_thread,
              os_restart);
         return;
     }
@@ -2958,7 +2975,7 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
     const std::vector<std::uint32_t> stub = restart_trigger_stub(
         kRestartTriggerStub, sleep_thread, displaced, seconds * kTimeBaseTicksPerSecond, os_restart);
     if (stub.empty()) {
-        logf("debug_reset: OSSleepThread's first instruction 0x%08x cannot be moved\n", displaced);
+        launch_logf("debug_reset: OSSleepThread's first instruction 0x%08x cannot be moved\n", displaced);
         return;
     }
     std::memcpy(reinterpret_cast<void*>(kRestartTriggerStub), stub.data(), stub.size() * 4);
@@ -2966,7 +2983,7 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
     ICInvalidateRange(reinterpret_cast<void*>(kRestartTriggerStub), kRestartTriggerBytes);
     const std::uint32_t branch = encode_b(sleep_thread, kRestartTriggerStub);
     patch_word(sleep_thread, branch);
-    logf("debug_reset: the game restarts itself (OSRestart 0x%08x) %u s after its main thread first sleeps "
+    launch_logf("debug_reset: the game restarts itself (OSRestart 0x%08x) %u s after its main thread first sleeps "
          "(OSSleepThread 0x%08x); the stub's words are at 0x%08x\n",
          os_restart, seconds, sleep_thread, kRestartTriggerStub + kRestartTriggerDataOffset);
 }
@@ -4013,7 +4030,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         if (!resident.restart_hooked && restart_plan.os_restart != 0) {
             // Past the end of boot.log: only on screen (and the Gecko).
-            logf("Reset: not hooked after all: the game's own Reset restarts it without its packs\n");
+            launch_logf("Reset: not hooked after all: the game's own Reset restarts it without its packs\n");
         }
     } else if (!confirm_file_device(FileDeviceOffReason::None)) {
         return false;
@@ -4646,23 +4663,23 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         const std::uint32_t line =
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&runtime->restart.return_to_menu)) & ~31u;
         DCFlushRange(reinterpret_cast<void*>(line), 64);
-        logf("Reset: leaves through OSReturnToMenu (0x%08x), which now starts the RiftWii channel\n",
+        launch_logf("Reset: leaves through OSReturnToMenu (0x%08x), which now starts the RiftWii channel\n",
              restart_plan.return_to_menu);
     } else if (resident.restart_hooked) {
-        logf("Reset: the RiftWii channel is launched directly (Return to RiftWii is not patched in for it)\n");
+        launch_logf("Reset: the RiftWii channel is launched directly (Return to RiftWii is not patched in for it)\n");
     }
     if (pad_reset) {
         // Past the end of boot.log: on screen only.
         const bool reset_enabled = returns_to_channel && return_to == ChannelTitle() &&
                                    enable_pad_reset(extras.pad, pad_restart.return_to_menu);
         if (reset_enabled) {
-            logf("Reset: on: the game's own Reset leaves through OSReturnToMenu (0x%08x), which now starts the "
+            launch_logf("Reset: on: the game's own Reset leaves through OSReturnToMenu (0x%08x), which now starts the "
                  "RiftWii channel\n", pad_restart.return_to_menu);
         } else if (!extras.pad.restart_hooked) {
-            logf("Reset: not hooked after all: the game's own Reset restarts it without the GameCube adapter or USB "
+            launch_logf("Reset: not hooked after all: the game's own Reset restarts it without the GameCube adapter or USB "
                  "controllers\n");
         } else {
-            logf("Reset: not on: the game's own Reset restarts it without the GameCube adapter or USB controllers: "
+            launch_logf("Reset: not on: the game's own Reset restarts it without the GameCube adapter or USB controllers: "
                  "Return to RiftWii is not patched in for the channel\n");
         }
         // A Reset that stays off has no use for the card held for its request; a game with a pass-through
@@ -5375,7 +5392,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     dlc.tmd_bytes = std::move(tmds);
     dlc.enabled = true;
     out = std::move(dlc);
-    logf("DLC: %u title(s) and %u bytes of title metadata and filenames staged from %s\n",
+    launch_logf("DLC: %u title(s) and %u bytes of title metadata and filenames staged from %s\n",
          static_cast<unsigned>(out.titles.size()), static_cast<unsigned>(out.tmd_bytes.size()), base.c_str());
     return true;
 }
@@ -5384,6 +5401,8 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
 // The contents the game reads from the card, for RiftWii's piece in IOS to never write to.
 bool keep_dlc_files(const DlcOptions& dlc, PieceWritePlaces& places, std::string& error) {
     forget_sd_layout();
+    const std::size_t before = places.keep_out.size();
+    std::uint64_t sectors = 0;
     for (const std::string& path : dlc.files) {
         Fat32File file;
         std::string why;
@@ -5392,7 +5411,12 @@ bool keep_dlc_files(const DlcOptions& dlc, PieceWritePlaces& places, std::string
             return false;
         }
         places.keep_out.insert(places.keep_out.end(), file.fragments.begin(), file.fragments.end());
+        for (const Fragment& place : file.fragments) sectors += place.sector_count;
     }
+    if (!dlc.files.empty())
+        SayWithIosPiece("Piece saves: the packs' downloadable content is " + std::to_string(dlc.files.size()) +
+                        " files, " + std::to_string(sectors) + " sectors in " +
+                        std::to_string(places.keep_out.size() - before) + " places, and is only read");
     return true;
 }
 #endif
