@@ -60,7 +60,8 @@ struct VideoTarget {
 // their region: Wii Party opens /locale/en_US on NTSC and /locale/en_EU on
 // anything else, and its disc has the folders of its own region only. A
 // tester's European copy set to NTSC crashed at the start, and so does a US
-// one set to PAL 60. So a PAL game stays on PAL 60 and an NTSC one on NTSC,
+// one set to PAL 60 (or The console's on a Brazilian Wii, whose format is MPAL).
+// So a PAL game stays on PAL 60 and an NTSC one on NTSC,
 // which both run at 60 Hz like the signal that goes out. Not for PAL 50: a
 // game that knows it can slow down to 50 Hz needs the truth.
 int told_tv_format(bool pal_game, int format);

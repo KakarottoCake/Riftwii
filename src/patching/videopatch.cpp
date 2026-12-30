@@ -233,8 +233,8 @@ bool game_keeps_picture_height(const std::string& game_id) {
 }
 
 int told_tv_format(bool pal_game, int format) {
-    if (pal_game && format == kViNtsc) return kViEurgb60;
-    if (!pal_game && format == kViEurgb60) return kViNtsc;
+    if (pal_game && (format == kViNtsc || format == kViMpal)) return kViEurgb60;
+    if (!pal_game && (format == kViEurgb60 || format == kViMpal)) return kViNtsc;
     return -1;
 }
 

@@ -1162,6 +1162,8 @@ std::vector<std::uint8_t> to_bytes(const std::vector<std::uint32_t>& words) {
 void TestTvFormatAnswer() {
     EXPECT_EQ(told_tv_format(true, kViNtsc), kViEurgb60);
     EXPECT_EQ(told_tv_format(false, kViEurgb60), kViNtsc);
+    EXPECT_EQ(told_tv_format(true, kViMpal), kViEurgb60);  // a Brazilian Wii's own setting
+    EXPECT_EQ(told_tv_format(false, kViMpal), kViNtsc);
     // The game's own standard, its own settings, and PAL 50 (its speed).
     EXPECT_EQ(told_tv_format(true, kViEurgb60), -1);
     EXPECT_EQ(told_tv_format(true, kViPal), -1);
