@@ -432,8 +432,8 @@ void SayDrive(const std::string& start, const iosrt_drive_state& drive) {
         (drive.stuck ? ", WITH A REQUEST IOS NEVER ANSWERED" : "") + ", " + std::to_string(drive.reads) + " reads, " +
         std::to_string(drive.sectors) + " sectors, " + std::to_string(drive.read_errors) + " failed");
     Say(start + "USB drive: " + std::to_string(drive.resets) + " resets, " + std::to_string(drive.timeouts) +
-        " timeouts, sense " + hex(drive.sense) + "; " + DriveErrorText(drive.error) + " (" +
-        std::to_string(drive.error) + ", " + std::to_string(drive.answer) + ", " + std::to_string(drive.detail) + ")");
+        " timeouts, told to start " + std::to_string(drive.wakes) + " times, sense " + hex(drive.sense) +
+        "; " + DriveErrorText(drive.error) + " (" + std::to_string(drive.error) + ", " + std::to_string(drive.answer) + ", " + std::to_string(drive.detail) + ")");
 }
 
 void SayGame(const std::string& start, const iosrt_disc_state& disc) {
@@ -914,9 +914,8 @@ std::string UsbPadProblem() {
 // The same for the controllers on /dev/usb/hid, once libogc's USB is shut down: on
 // an IOS whose hid has no version they are read through /dev/usb/ven too.
 std::string UsbHidProblem() {
-    const GcAdapterMode adapter = CurrentLaunchExtras().gc_adapter;
-    if (adapter != GcAdapterMode::Auto && adapter != GcAdapterMode::On && !HidPadsWanted()) return "";
-    if (usb_hid_present()) return "";
+    // Automatic never reads them beside the drive (boot.cpp, settle_gc_adapter).
+    if (CurrentLaunchExtras().gc_adapter != GcAdapterMode::On || usb_hid_present()) return "";
     return "the GameCube adapter and USB controllers can't be read on /dev/usb/hid here, and the USB drive needs the "
            "other way: turn both off";
 }

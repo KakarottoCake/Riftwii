@@ -100,9 +100,13 @@ its first sector), and shuts libogc's USB driver down. The piece then finds that
 drive through IOS58's own `/dev/usb/ven` and reads the same sectors. It refuses a
 drive that differs in any of these, more than one that fits, and sectors that are
 not 512 bytes. The log stays on the card all the time. Every request of the piece
-has a time limit; after it the request is called off, the drive is reset once, and
-the read fails. While the piece may still have the drive, libogc's USB driver does
-not start, until IOS is loaded anew. The piece has no code that writes to a drive.
+has a time limit. After it the request is called off, the drive is reset, and it is
+asked once more before the read fails. A drive that says it waits to be started
+(sense 02/04/02) gets one START STOP UNIT in that read, always with the same bytes:
+start, never stop or eject. It then has about 10 seconds to get ready. While the piece
+may still have the drive, libogc's USB driver does not start until IOS is loaded anew,
+and RiftWii does not restart itself in place: it leaves to the Homebrew Channel. The
+piece has no code that writes to a drive.
 
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
 card, with no cIOS and nothing in the drive. It has to be a whole ISO or WBFS on
@@ -120,10 +124,15 @@ counts any more.
 `usb <game>` in place of `sd <game>` plays it from the USB drive, a WBFS partition
 included. RiftWii hands the drive over as `iosusb` does, and the card and the log stay
 RiftWii's as for a disc. Refused as well: a USB DVD drive, more than one drive that
-fits, a wired Xbox 360 controller that is plugged in while USB controllers are on, and
-the GameCube adapter or USB controllers when they can't be read on `/dev/usb/hid`. The
-last two would need `/dev/usb/ven`, which the drive uses. While the piece has the drive,
+fits, and a wired Xbox 360 controller that is plugged in while USB controllers are on:
+it would need `/dev/usb/ven`, which the drive uses. While the piece has the drive,
 RiftWii's controller code does not open that device at all.
+
+The GameCube adapter and USB controllers are off in such a game, as in one that d2x
+reads from a USB drive, where they broke the game's reads. The log says so. With the
+GameCube adapter setting on On, RiftWii tries them anyway, on `/dev/usb/hid` only, and
+refuses the launch when that does not answer. Nobody has tried them beside the piece yet.
+In an autorun file, `gcadapter off`, `auto` or `on` before `launch` is that setting.
 
 `readtest`, after `sd <game>`, `usb <game>` or `disc`, compares the ways to read a game. It opens
 the game as `launch` would: through d2x, or through the piece after `iosmemory 58
@@ -329,7 +338,11 @@ room is written back and dropped around each transfer from the card; and what a
 read puts in the game's memory is written back before the drive's program goes on.
 
 The host tests run the piece's built words against a made-up kernel, disc drive
-program and card slot.
+program, card slot and USB drives. Of RiftWii's own half they cover who may have the
+card or the drive, libogc's drivers staying off meanwhile, and how the drive is told
+apart from others. The order of the hand-over itself (`LetGoOfDrive`,
+`StartIosPieceGame` and `EndGameInPiece` in `wii/launch/iosmemory.cpp`), the adapter's
+choice in `boot.cpp` and the refused restart have no host test.
 
 ## What was tested
 
@@ -478,9 +491,17 @@ game's disc read the same data in all of their rounds. The speeds from Dolphin s
 - **The piece's card reads on a real Wii.** They ran in Dolphin only.
 - **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
   screen.
-- **The piece's USB reads and a game from a USB drive on a real Wii.** They ran in
-  Dolphin only, with its made-up drive, which never stalls, sleeps, is slow or gets
-  unplugged. A hub, the second port and two drives were not tried either.
+- **The piece's USB reads and a game from a USB drive on a real Wii.** Both halves, the
+  piece and RiftWii's hand-over, ran together in Dolphin only, with its made-up drive,
+  which never stalls, sleeps, is slow or gets unplugged. The piece's answers to all of
+  those, and to two drives, ran in the host tests only. RiftWii's side of such a
+  failure, a launch that stops with the drive in the piece's hands, ran nowhere. Nor
+  did a hub or the second port.
+- **Whether IOS's own request 17 (cancel) clears a stalled endpoint of a real drive.**
+  The piece uses it after a stall, as libogc's `USB_ClearHalt` does on this device. If
+  it does not, the drive is reset instead.
+- **START STOP UNIT on a real drive.** It ran in the host tests only.
+- **The GameCube adapter or USB controllers beside the piece's USB drive.**
 - **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
 - **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.

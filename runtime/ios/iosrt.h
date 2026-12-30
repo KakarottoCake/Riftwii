@@ -21,7 +21,7 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 6u
+#define IOSRT_VERSION 7u
 
 /* The ioctls. The first three answer with a number, the others with 0 or an
  * error. */
@@ -197,6 +197,7 @@ struct iosrt_drive_state {
     uint32_t stuck; /* IOS still owes an answer */
     uint32_t reads, sectors, read_errors, resets, timeouts;
     uint32_t sense; /* the last: key, code and its qualifier, a byte each */
+    uint32_t wakes; /* how often it was told to start turning */
     uint32_t error;
     int32_t answer;
     uint32_t detail;

@@ -9,6 +9,12 @@
  * these. There is no way to write to a drive here. Each answers with 0,
  * IOSRT_BAD_REQUEST, or IOSRT_DRIVE_ERROR, with iosrt_state.drive saying why. */
 
+/* START STOP UNIT, for a drive that says it waits for that: answer at once, start,
+ * and never the bit for loading or ejecting. Without the start bit it would stop the
+ * drive, so these bytes are only ever sent as they are. */
+#define IOSRT_WAKE_DRIVE {0x1B010000u, 0x01000000u, 0}
+#define IOSRT_WAITS_TO_START 0x020402u /* that sense */
+
 /* Only the drive RiftWii describes, and only when there is one of it. */
 int32_t iosrt_drive_start(const struct iosrt_drive *wanted);
 /* 0 only once nothing of IOS's can still write to the program's memory and its

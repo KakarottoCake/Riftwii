@@ -410,6 +410,15 @@ void RunAutorun() {
             // checks each site, so one that fails fails it.
             ok = TestPasteSites();
             if (!ok) error = "a paste site did not take the test text";
+        } else if (cmd == "gcadapter") {
+            // Settings > GameCube adapter for the launches after it.
+            std::string mode;
+            words.next(mode);
+            ok = mode == "off" || mode == "auto" || mode == "on";
+            if (ok)
+                SetLaunchGcAdapter(mode == "off" ? GcAdapterMode::Off
+                                                 : mode == "on" ? GcAdapterMode::On : GcAdapterMode::Auto);
+            else error = "gcadapter off, auto or on";
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).

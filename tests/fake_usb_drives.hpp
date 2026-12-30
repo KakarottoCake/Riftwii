@@ -29,11 +29,16 @@ struct FakeDrive {
     // that only a reset ends, or with no bytes.
     enum { Cancelled, NeedsReset, Empty } refuses = Cancelled;
     std::uint32_t sense = 0x062900;
+    bool stopped = false;  // refuses with 02/04/02 until it is told to start, and
+    int turns_after = 0;   // is not ready for so many commands then
+    bool rejects_start = false, start_is_silent = false;
+    bool says_all_sent = false;  // whatever it sent
+    bool only_reads_wait = false;  // it says ready all the same, and a start changes nothing
     bool deaf = false;     // never answers a transfer, until it is cancelled
 
     // Where it is in a command.
     enum { Idle, Data, Halted, Status, Broken } step = Idle;
-    bool was_reset = false;
+    bool was_reset = false, status_waits = false;
     std::uint32_t command = 0, sector = 0, bytes = 0, sent = 0, tag = 0, status = 0;
     std::uint32_t alternate = 0;
 
@@ -59,7 +64,7 @@ struct FakeUsb {
     u32 version = 0x00050001, open_answer = kHandle;
     int refused_closes = 0;
     // One thing that goes wrong: at that bulk transfer, counted from now on.
-    enum Fault { None, Stall, Short, Tag, Mark, Residue, Phase, Silent, Lost, Unplug, Refuse, Extra };
+    enum Fault { None, StatusOnce, Stall, Short, Tag, Mark, Residue, Phase, Silent, Lost, Unplug, Refuse, Extra };
     Fault fault = None;
     int fault_at = 0, fault_times = 1, fault_from = 0;  // the next one after so many more
     u32 refuse_sense = 0;
@@ -264,6 +269,7 @@ struct FakeUsb {
             if (drive->step == FakeDrive::Halted && (kind == 1 || kind == drive->in) &&
                 drive->refuses == FakeDrive::Cancelled)
                 drive->step = FakeDrive::Status;
+            if (kind == 1 || kind == drive->in) drive->status_waits = false;
             if (drive->was_reset && kind != 0) {
                 drive->step = FakeDrive::Idle;
                 drive->was_reset = false;
@@ -327,6 +333,12 @@ struct FakeUsb {
             drive->step = FakeDrive::Broken;
             return owed.push_back(silent);
         }
+        // Its status is stalled, and still there once that is cleared.
+        if (now == StatusOnce && drive->step == FakeDrive::Status) {
+            drive->status_waits = true;
+            return answer(queue, message, kStall);
+        }
+        if (drive->status_waits) return answer(queue, message, kStall);
         if (now == Stall) drive->step = FakeDrive::Broken;
         if (drive->step == FakeDrive::Broken) return answer(queue, message, kStall);
         answer(queue, message, endpoint & 0x80 ? give(*drive, data, bytes, now) : take(*drive, data, bytes, now));
@@ -349,7 +361,11 @@ struct FakeUsb {
         drive.sent = drive.status = 0;
         bool refused = now == Refuse;
         if (refused) drive.sense = refuse_sense;
-        if (drive.not_ready != 0 && drive.command != 0x03) {
+        if (drive.stopped && drive.command != 0x03 && drive.command != 0x1B &&
+            !(drive.only_reads_wait && drive.command != 0x28)) {
+            drive.sense = 0x020402;
+            refused = true;
+        } else if (drive.not_ready != 0 && drive.command != 0x03) {
             --drive.not_ready;
             refused = true;
         }
@@ -358,6 +374,26 @@ struct FakeUsb {
             expect(raw_byte(data + 14) == 6 && drive.bytes == 0, "TEST UNIT READY");
             break;
         case 0x03: expect(raw_byte(data + 14) == 6 && drive.bytes == 18 && cdb(4) == 18, "REQUEST SENSE"); break;
+        case 0x1B: {
+            // Start, and nothing else: no other byte of this may ever change.
+            const u32 wake[16] = {0x1B, 1, 0, 0, 1, 0};
+            for (u32 i = 0; i < 16; ++i) expect(cdb(i) == wake[i], "START STOP UNIT's bytes");
+            expect(raw_byte(data + 14) == 6 && drive.bytes == 0, "START STOP UNIT");
+            expect(drive.stopped, "a start that the drive did not ask for");
+            if (drive.start_is_silent) {
+                drive.deaf = true;
+                return 31;
+            }
+            if (drive.rejects_start) {
+                drive.sense = 0x052000;
+                refused = true;
+            } else {
+                drive.stopped = drive.only_reads_wait;
+                drive.sense = 0x020401;
+                drive.not_ready = drive.turns_after;
+            }
+            break;
+        }
         case 0x25: expect(raw_byte(data + 14) == 10 && drive.bytes == 8, "READ CAPACITY"); break;
         case 0x28: {
             ++sector_reads;
@@ -407,7 +443,7 @@ struct FakeUsb {
         if (drive.step != FakeDrive::Status) return kStall;
         put32(back, now == Mark ? 0x55534243 : 0x55534253);
         put32(back, now == Tag ? drive.tag ^ 0x01000000 : drive.tag);
-        put32(back, swapped(drive.bytes - drive.sent + (now == Residue ? 512 : 0)));
+        put32(back, swapped(drive.says_all_sent ? 0 : drive.bytes - drive.sent + (now == Residue ? 512 : 0)));
         back.push_back(static_cast<std::uint8_t>(now == Phase ? 2 : drive.status));
         if (now == Short) back.resize(12);
         if (back.size() > bytes) back.resize(bytes);

@@ -560,7 +560,9 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
         const std::string user = LaunchCardUser();
         if (!user.empty()) {
             s.from_ios_piece = false;
-            error = "a game through RiftWii's piece can't have more read from the card yet, and this launch has " + user;
+            error = source.kind == LaunchSource::Kind::Usb
+                        ? "a game RiftWii's piece reads from the USB drive can't have this yet: " + user
+                        : "the card is the game's alone with RiftWii's piece, and this launch has " + user;
             return false;
         }
     }

@@ -278,6 +278,11 @@ static int32_t transport(uint32_t *to, uint32_t bytes, uint32_t least) {
     }
     for (i = 0; i < 8; ++i) wrapper[i] = 0;
     answer = bulk(device.in, wrapper, STATUS_BYTES);
+    if (answer < 0 && !is_silent(answer) && answer != IOSRT_DRIVE_BAD_ANSWER) {
+        /* The class wants a stalled status asked for once more, before any reset. */
+        cancel_transfers();
+        answer = bulk(device.in, wrapper, STATUS_BYTES);
+    }
     if (answer < 0) return answer;
     if (answer != (int32_t)STATUS_BYTES) return IOSRT_DRIVE_SHORT;
     if (wrapper[0] != STATUS_MARK || wrapper[1] != swapped(tag)) return IOSRT_DRIVE_BAD_ANSWER;
@@ -356,8 +361,23 @@ static int32_t wait_ready(void) {
     return IOSRT_DRIVE_REFUSED;
 }
 
+/* Once, whatever comes of it: that shows when the drive is asked if it is ready.
+ * Below 0 only when it did not answer at all. */
+static int32_t wake_drive(void) {
+    static const uint32_t wake[3] = IOSRT_WAKE_DRIVE;
+    int32_t answer;
+    if (needs_reset && (answer = reset_drive()) < 0) return answer;
+    command[0] = wake[0];
+    command[1] = wake[1];
+    command[2] = wake[2];
+    ++iosrt_state.drive.wakes;
+    answer = transport(0, 0, 0);
+    if (answer != 0 && answer != IOSRT_DRIVE_REFUSED) needs_reset = 1;
+    return is_silent(answer) ? answer : 0;
+}
+
 static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t room_at) {
-    uint32_t tries, why;
+    uint32_t tries, why, woken = 0;
     int32_t answer;
     for (tries = 0;;) {
         ++iosrt_state.drive.reads;
@@ -378,6 +398,8 @@ static int32_t read_sectors(uint32_t sector, uint32_t count, uint32_t room_at) {
             if (ask_sense() != 0) return IOSRT_DRIVE_ERROR;
             why = iosrt_state.drive.sense >> 16;
             if (why != NOT_READY && why != NEWS && why != STOPPED) return IOSRT_DRIVE_ERROR;
+            if (iosrt_state.drive.sense == IOSRT_WAITS_TO_START && !woken++ && wake_drive() != 0)
+                return IOSRT_DRIVE_ERROR;
         }
         /* IOS's own error may hide a drive that had to wake up first. */
         if (wait_ready() != 0) return IOSRT_DRIVE_ERROR;
