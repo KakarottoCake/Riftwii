@@ -552,8 +552,8 @@ Other consoles may hold other versions.
 5. The piece's counts and its last error after a game has ended. They are in its
    memory only. RiftWii could look for them at its next start, but whether that
    memory survives the way back is not known.
-6. Starting the piece from the menu instead of an autorun file. Before that, two places
-   must know that the piece has the card: Home's watch for a card that is taken out and put
+6. Starting the piece from the menu instead of an autorun file. Before that, at least
+   two places must know that the piece has the card: Home's watch for a card that is taken out and put
    back starts the card driver itself, and the text after a failed launch offers a report by
    pressing A, which can't come while RiftWii does not restart.
 
