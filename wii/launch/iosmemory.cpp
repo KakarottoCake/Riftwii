@@ -68,8 +68,6 @@ constexpr int kDiscWaitMs = 2000;
 u32 g_piece_start_number = 0;
 IosPiece g_piece_kind = IosPiece::None;
 int g_piece_ios = 0;
-// The drive's program is one the piece can put an image in the place of; else why not.
-std::string g_piece_image_problem;
 bool g_piece_has_game = false;
 // Who has the card since RiftWii last let go of it for the piece.
 IosCardTurn g_card_turn;
@@ -690,7 +688,6 @@ std::string IosPieceGameProblem(const LaunchSource& source) {
     if (g_piece_kind != IosPiece::Count) return "the piece was started without its detours: use `iosmemory 58 piece count`";
     if (g_piece_ios != kOnlyIos || IOS_GetVersion() != kOnlyIos)
         return "games play from the card on a copy of IOS58 only, not IOS" + std::to_string(IOS_GetVersion());
-    if (!g_piece_image_problem.empty()) return "the disc drive's program can't take an image: " + g_piece_image_problem;
     if (source.kind == LaunchSource::Kind::Usb || game.device == ImageDevice::Usb || game.wbfs_slot >= 0)
         return "RiftWii's piece can't read a USB drive yet";
     if (source.kind != LaunchSource::Kind::Sd) return "this is not a game on the SD card";
@@ -920,7 +917,7 @@ bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::st
         block.release();
         if (change == static_cast<u32>(IosChangeAnswer::None)) {
             logf("IOS memory: no answer in %d ms. IOS%d's idle thread may still run RiftWii's code later, so that "
-                 "code stays in memory, called off. If the console hangs, hold POWER\n",
+                 "code stays in memory, called off. If the console hangs, hold POWER, or unplug a Wii U\n",
                  kHookWaitMs, running_ios);
         } else {
             logf("IOS memory: the block stays in MEM2 because IOS%d's idle thread runs there\n", running_ios);
@@ -1061,7 +1058,6 @@ bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::st
     g_piece_start_number = start_number;
     g_piece_kind = piece;
     g_piece_ios = ios;
-    g_piece_image_problem = with_disc ? disc.image_problem : "";
     return true;
 }
 

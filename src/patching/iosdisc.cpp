@@ -136,6 +136,11 @@ std::string check_build(const std::uint8_t* data, IosDiscModule& module) {
         read_hash.problem = "no routine starts there";
         return "what reads a disc's hash is not where it should be";
     }
+    // Another routine than the one meant can start there too, but the program uses this one.
+    if (read_hash.calls == 0 && read_hash.pointers == 0) {
+        read_hash.problem = "nothing in the program goes there";
+        return "nothing in it uses what should read a disc's hash";
+    }
     if (!has_memory(module.segments, module.build->read_control_at, 2))
         return "it has no memory where it should keep what it knows of the disc";
     return "";
@@ -194,6 +199,7 @@ bool read_ios_disc_module(const std::uint8_t* data, std::size_t size, IosDiscMod
 }
 
 std::string ios_disc_problem(const IosDiscModule& module) {
+    if (module.segments.empty()) return "RiftWii finds no disc drive program among its files";
     if (module.build == nullptr || module.build->mark != module.mark)
         return "it is another build than those RiftWii knows (" + hex(module.mark) + ", not " + known_marks() + ")";
     if (!module.ioctl.problem.empty()) return "what answers its requests: " + module.ioctl.problem;

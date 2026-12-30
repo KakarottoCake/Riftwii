@@ -26,6 +26,7 @@ namespace {
 constexpr u32 kNotesOffset = 0x100;
 constexpr u32 kCodeOffset = 0x200;
 constexpr u32 kCodeBytes = 0x3000;
+constexpr u32 kHashCallAt = 0x20201200;
 
 // Two routines that start as made-up ones do: push, then five plain
 // instructions.
@@ -64,7 +65,7 @@ Bytes make_module(const ios_disc::Build& build = ios_disc::kBuilds[0]) {
     put_call(bytes, 0x20201000, ios_disc::kCommandAt);  // backward
     put_code(bytes, 0x20200A00, ios_disc::kCommandAt | 1);
     put_half(bytes, build.read_hash_at, 0xB570);
-    put_call(bytes, 0x20201200, build.read_hash_at);
+    put_call(bytes, kHashCallAt, build.read_hash_at);
     return bytes;
 }
 
@@ -114,6 +115,19 @@ void test_word_without_its_layout() {
         EXPECT_EQ(ios_disc_problem(module), std::string("it has the word of ") + build.name +
                                                 ", but what reads a disc's hash is not where it should be");
         EXPECT_FALSE(module.read_hash.problem.empty());
+        // A routine that starts there, but that nothing uses: not the one meant.
+        bytes = make_module(build);
+        put_code(bytes, kHashCallAt, 0);
+        module = read(bytes);
+        EXPECT_EQ(module.read_hash.calls, 0u);
+        EXPECT_EQ(ios_disc_problem(module), std::string("it has the word of ") + build.name +
+                                                ", but nothing in it uses what should read a disc's hash");
+        EXPECT_FALSE(module.read_hash.problem.empty());
+        // A word with its address is a use too.
+        put_code(bytes, kHashCallAt, build.read_hash_at | 1);
+        module = read(bytes);
+        EXPECT_EQ(module.read_hash.pointers, 1u);
+        EXPECT_EQ(ios_disc_problem(module), "");
         bytes = make_module(build);
         put_be32(&bytes[0x34 + 2 * 0x20 + 20], build.read_control_at + 1 - 0x20208000);
         EXPECT_TRUE(ios_disc_problem(read(bytes)).find("no memory") != std::string::npos);
@@ -135,7 +149,7 @@ void test_word_without_its_layout() {
         EXPECT_TRUE(ios_disc_problem(module).find(std::string("the word of ") + word.name) != std::string::npos);
     }
     EXPECT_FALSE(IosDiscModule().image_problem.empty());
-    EXPECT_FALSE(ios_disc_problem(IosDiscModule()).empty());
+    EXPECT_EQ(ios_disc_problem(IosDiscModule()), "RiftWii finds no disc drive program among its files");
 }
 
 void test_refused() {
@@ -145,8 +159,8 @@ void test_refused() {
     EXPECT_TRUE(unknown.build == nullptr);
     EXPECT_FALSE(unknown.image_problem.empty());
     EXPECT_EQ(ios_disc_problem(unknown),
-              "it is another build than those RiftWii knows (0x20207db8, not 0x20207ea8 of a Wii's IOS58 or "
-              "0x20207ec4 of a Wii U's IOS58)");
+              "it is another build than those RiftWii knows (0x20207db8, not 0x20207ea8 of a Wii's build or "
+              "0x20207ec4 of a Wii U's build)");
 
     // Branches and calls into the moved instructions; to the routine's start or
     // right behind them they are fine.

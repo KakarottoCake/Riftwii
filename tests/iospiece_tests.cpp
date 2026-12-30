@@ -383,6 +383,7 @@ IosDiscModule made_up_disc(const ios_disc::Build& build = kWiiBuild) {
     disc.ioctl.address = ios_disc::kIoctlAt;
     disc.command.address = ios_disc::kCommandAt;
     for (u32 i = 0; i < 3; ++i) disc.ioctl.words[i] = disc.command.words[i] = kRoutineStart[i];
+    disc.segments.resize(1);  // only that there are some
     disc.memory_from = kDiscEntry;
     disc.memory_to = kDiscMemoryEnd;
     disc.image_problem.clear();
@@ -817,7 +818,7 @@ void test_kernel_word() {
     other.image_problem = "something";
     EXPECT_FALSE(put_ios_piece(bytes.data(), bytes.size(), image, kModules, disc_options(other, true), out.data(),
                                out.size(), error));
-    EXPECT_EQ(error, "it has the word of a Wii U's IOS58, but something");
+    EXPECT_EQ(error, "it has the word of a Wii U's build, but something");
 }
 
 void test_detours() {

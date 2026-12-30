@@ -46,10 +46,10 @@ struct Build {
 inline constexpr Build kBuilds[] = {
     // Seen in IOS58 of one Wii. By d2x's table also in IOS56, 57, 61, 70 and 80
     // of a Wii, which RiftWii has not looked at.
-    {"a Wii's IOS58", 0x20207EA8, 0x20202944, 0x2022CD60},
+    {"a Wii's build", 0x20207EA8, 0x20202944, 0x2022CD60},
     // By d2x's table in IOS56, 57 and 58 of a Wii U's Wii mode, and the owner of
     // one Wii U gave the same values. Not run on one yet.
-    {"a Wii U's IOS58", 0x20207EC4, 0x20202958, 0x2022DD60},
+    {"a Wii U's build", 0x20207EC4, 0x20202958, 0x2022DD60},
 };
 
 // The build with that word, or null.
