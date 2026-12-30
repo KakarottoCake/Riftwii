@@ -9,6 +9,10 @@ namespace riftwii::wii {
 // Settings > USB Gecko log on, the log's own copy of stdout stays).
 // Safe to call after the libwiigui renderer has been stopped.
 void ConsoleStart(bool video_initialised);
+#ifdef RIFTWII_TEST_BUILD
+// The next ConsoleStart draws there and allocates nothing: a framebuffer's size, 32-byte aligned.
+void ConsoleUsePicture(void* picture);
+#endif
 // The framebuffer ConsoleStart put on screen and its size; false before
 // it ran.
 bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height);

@@ -41,7 +41,6 @@
 #include "ios_reload.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "iosmemory.hpp"
-#include "pieceagain.hpp"
 #include "riftwii/iospiece.hpp"
 #endif
 #include "playerassign.hpp"
@@ -2651,15 +2650,10 @@ void prepare_restart_request(const BootOptions& options) {
     }
 #ifdef RIFTWII_TEST_BUILD
     const bool piece = sd_held_by_ios_piece();
-    const char* const piece_problem = piece ? piece_reset_problem(options.piece_writes) : nullptr;
-    if (piece_problem != nullptr) {
-        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses + ": " + piece_problem +
-                        ". Not tested: the game may not come back, above all from an RVZ");
-        return;
-    }
     // The next start has the console's own IOS again, so the request asks for the piece too.
-    if (piece && !add_piece_request(g_extras.restart_args, options.piece_writes.card)) {
-        log_reset_lost(loses, "the request could not name the game and the card");
+    if (std::string problem; piece && !piece_takes_reset(options.piece_writes, g_extras.restart_args, problem)) {
+        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses + ": " + problem +
+                        ". Not tested: the game may not come back, above all from an RVZ");
         return;
     }
 #endif
@@ -6388,7 +6382,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
 #ifdef RIFTWII_TEST_BUILD
-    const bool piece_saves = sd_held_by_ios_piece() && effective.piece_writes.allowed;
+    const bool piece_saves = piece_keeps_saves(sd_held_by_ios_piece(), effective.piece_writes);
     if (sd_held_by_ios_piece() && !piece_saves && !effective.savegame_dir.empty()) {
         error = "RiftWii's piece only reads the card, so saves can't be kept there";
         return false;
@@ -6570,10 +6564,6 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // failed channel launch, and an early return here (a section in the
     // loader's way) is never the pads plugin's (CodeRabbit on #593).
     pads_plugin_forget_refusal();
-#ifdef RIFTWII_TEST_BUILD
-    // The player was asked and said no, or a write went wrong.
-    if (CardOnlyReadProblem(error)) return false;
-#endif
     g_extras.game_id = files.game_id;
     NetStopForLaunch();
     const DolHeader& dol = files.program.dol;

@@ -4,6 +4,7 @@
 // is put into, and its ARM words on the stand-in of arm926.hpp. The images here
 // are made up: Nintendo's are not in the repository.
 #include "iospiece_machine.hpp"
+#include "riftwii/launchargs.hpp"
 
 using namespace piece_machine;
 
@@ -975,6 +976,144 @@ void test_piece_request() {
     EXPECT_EQ(fat32_serial(sector), 0xA0000718u);
 }
 
+// Each step is a letter: r and w mount to read and to write, u unmounts, l looks, a asks,
+// d deletes, g reads the card back, x ends all writes.
+struct AgainCard : PieceAgainCard {
+    PieceRequestFound found = PieceRequestFound::Whole;
+    PieceAnswer answer = PieceAnswer::Start;
+    std::string steps;
+    std::string fails;           // the step, by all letters up to and with it, that does not work
+    std::string write_fails_in;  // the same, for a write that goes wrong in that step
+    bool bad_write = false;
+    bool step(char letter) {
+        steps += letter;
+        if (steps == write_fails_in) bad_write = true;
+        return steps != fails;
+    }
+    bool mount_to_read() override { return step('r'); }
+    bool mount_to_write() override { return step('w'); }
+    void unmount() override { step('u'); }
+    PieceRequestFound look(std::string& why) override {
+        step('l');
+        if (found == PieceRequestFound::Refused) why = "refused";
+        return found;
+    }
+    PieceAnswer ask(PieceRequestFound asked, const std::string& why) override {
+        step('a');
+        EXPECT_TRUE(asked == found && why == (found == PieceRequestFound::Refused ? "refused" : ""));
+        return answer;
+    }
+    bool remove_request() override { return step('d'); }
+    bool request_is_gone() override { return step('g'); }
+    bool write_failed() override { return bad_write; }
+    void write_nothing_more() override { step('x'); }
+};
+
+void test_piece_question() {
+    using Found = PieceRequestFound;
+    using Answer = PieceAnswer;
+    using Again = PieceAgain;
+    const auto run = [](Found found, Answer answer, const char* fails, const char* write_fails, const char* steps) {
+        AgainCard card;
+        card.found = found;
+        card.answer = answer;
+        card.fails = fails;
+        card.write_fails_in = write_fails;
+        std::string why;
+        const Again again = piece_again(card, why);
+        EXPECT_EQ(card.steps, std::string(steps));
+        EXPECT_EQ(why.empty(), again != Again::Failed && !(found == Found::Refused && card.steps != "r"));
+        return again;
+    };
+    EXPECT_TRUE(run(Found::Whole, Answer::Start, "r", "", "r") == Again::NoCard);
+    EXPECT_TRUE(run(Found::None, Answer::Start, "", "", "rlw") == Again::NoRequest);
+    EXPECT_TRUE(run(Found::None, Answer::Start, "rlw", "", "rlw") == Again::NoCard);
+    EXPECT_TRUE(run(Found::Whole, Answer::Start, "", "", "rlawdugw") == Again::Start);
+    EXPECT_TRUE(run(Found::Whole, Answer::Menu, "", "", "rlawdugw") == Again::Menu);
+    EXPECT_TRUE(run(Found::Refused, Answer::Menu, "", "", "rlawdugw") == Again::Menu);
+    // Nothing is mounted to write, let alone written.
+    EXPECT_TRUE(run(Found::Whole, Answer::Leave, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Whole, Answer::None, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Refused, Answer::Leave, "", "", "rla") == Again::Leave);
+    EXPECT_TRUE(run(Found::Refused, Answer::Start, "", "", "rla") == Again::Leave);
+    for (const Answer answer : {Answer::Start, Answer::Menu}) {
+        // No unmount after a failed delete: it would write what libfat holds.
+        EXPECT_TRUE(run(Found::Whole, answer, "rlaw", "", "rlawx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "rlawd", "", "rlawdx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "rlawdug", "", "rlawdugx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "rlawdugw", "", "rlawdugwx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlaw", "rlawdx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlawd", "rlawdx") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlawdu", "rlawdux") == Again::Failed);
+        EXPECT_TRUE(run(Found::Whole, answer, "", "rlawdugw", "rlawdugwx") == Again::Failed);
+    }
+
+    const std::vector<std::string> lines = {"--launch", "game=RMCP01", "from=sd", "reset=1", "piece=saves:RMCP01:00000718"};
+    const auto find = [&](const std::string& text) {
+        std::vector<std::string> args;
+        std::string why;
+        const Found found = find_piece_request(text, args, why);
+        EXPECT_EQ(why.empty(), found != Found::Refused);
+        EXPECT_TRUE(found != Found::Whole || args == lines);
+        return found;
+    };
+    for (const bool armed : {true, false}) {
+        std::vector<std::uint8_t> sector;
+        std::string why;
+        EXPECT_TRUE(launch_request_sector(lines, armed, 512, sector, why));
+        EXPECT_TRUE(find(std::string(sector.begin(), sector.end())) == (armed ? Found::Whole : Found::None));
+    }
+    EXPECT_TRUE(find("") == Found::None && find("game=RMCP01\nreset=1\n") == Found::None);
+    EXPECT_TRUE(find(std::string(512, '\xB6')) == Found::None);
+    EXPECT_TRUE(find("gXme=RMCP01\npiece=saves:RMCP01:00000718\n") == Found::Refused);
+
+    EXPECT_TRUE(piece_buttons_answer(true, false, false, true) == Answer::Start);
+    EXPECT_TRUE(piece_buttons_answer(true, false, false, false) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(false, true, false, true) == Answer::Menu);
+    EXPECT_TRUE(piece_buttons_answer(false, false, true, false) == Answer::Leave);
+    EXPECT_TRUE(piece_buttons_answer(false, false, false, true) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(true, true, false, true) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(false, true, true, true) == Answer::None);
+    EXPECT_TRUE(piece_buttons_answer(true, true, true, true) == Answer::None);
+    for (const char* const word : {"yes", "menu", "leave"})
+        EXPECT_TRUE(piece_file_answer(word, false, true) == Answer::None);
+    EXPECT_TRUE(piece_file_answer("yes", true, true) == Answer::Start);
+    EXPECT_TRUE(piece_file_answer("yes", true, false) == Answer::None);
+    EXPECT_TRUE(piece_file_answer("menu", true, false) == Answer::Menu);
+    EXPECT_TRUE(piece_file_answer("leave", true, true) == Answer::Leave);
+    for (const char* const word : {"", "no", "yes\n", "Yes"})
+        EXPECT_TRUE(piece_file_answer(word, true, true) == Answer::None);
+}
+
+void test_console_text() {
+    EXPECT_EQ(console_text("one two three", 7, 2), std::string("  one two\n  three\n"));
+    EXPECT_EQ(console_text("A   one two three", 11, 1), std::string(" A   one two\n     three\n"));
+    EXPECT_EQ(console_text("a\n\nb", 7, 2), std::string("  a\n\n  b\n"));
+    EXPECT_EQ(console_text("abcdefghij", 4, 0), std::string("abcd\nefgh\nij\n"));
+    EXPECT_EQ(console_text("", 7, 2), std::string("\n"));
+}
+
+// What the launch asks for its saves and its Reset, in its order.
+void test_piece_launch() {
+    PieceWritePlaces places;
+    const std::vector<std::string> reset = {"game=RMCP01", "from=sd", "path=sd:/wbfs/RMCP01.wbfs", "reset=1"};
+    std::vector<std::string> args = reset;
+    std::string why;
+    places.card = 0x718;
+    places.keep_out = {{1, 2}};
+    EXPECT_FALSE(piece_keeps_saves(true, places));
+    EXPECT_TRUE(!piece_takes_reset(places, args, why) && args == reset && !why.empty());
+    places.allowed = true;
+    EXPECT_FALSE(piece_keeps_saves(false, places));
+    EXPECT_TRUE(piece_keeps_saves(true, places));
+    places.give_back_list();  // BeginPieceSaves
+    EXPECT_TRUE(piece_keeps_saves(true, places) && piece_takes_reset(places, args, why));
+    EXPECT_EQ(args.back(), std::string("piece=saves:RMCP01:00000718"));
+    args = {"from=sd", "reset=1", "path=sd:/a.iso"};
+    why.clear();
+    EXPECT_TRUE(!piece_takes_reset(places, args, why) && args.size() == 3 && !why.empty());
+}
+
 void test_write_places() {
     std::vector<std::string> paths;
     std::string error;
@@ -1624,6 +1763,9 @@ void test_refused_games() {
 
 int main() {
     test_piece_request();
+    test_piece_question();
+    test_piece_launch();
+    test_console_text();
     test_refused_games();
     test_changed_image();
     test_any_signature();

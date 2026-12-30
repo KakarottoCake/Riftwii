@@ -47,9 +47,6 @@
 #include "menumusic.hpp"
 #include "modplan.hpp"
 #include "netpacks.hpp"
-#ifdef RIFTWII_TEST_BUILD
-#include "pieceagain.hpp"
-#endif
 #include "sdfile.hpp"
 #include "loadersettings.hpp"
 #include "riftwii/sharednand.hpp"
@@ -563,10 +560,6 @@ static GcImage gc_image_of(const LaunchSource& source) {
 
 bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& source) {
     DiscLightActivity discLight;
-#ifdef RIFTWII_TEST_BUILD
-    // The player was asked and said no, or a write went wrong.
-    if (CardOnlyReadProblem(error)) return false;
-#endif
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), {}, error);
     SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
@@ -753,10 +746,6 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
                   const std::string& save_mode, const std::string& game_id,
                   const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
-#ifdef RIFTWII_TEST_BUILD
-    // The player was asked and said no, or a write went wrong.
-    if (CardOnlyReadProblem(error)) return false;
-#endif
     SetTvShapeForWiiGame();
     Session s(source, "sd:/riftwii/boot.log");
     std::string shared_nand;
@@ -821,10 +810,6 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                const std::string& save_mode, const std::string& game_id,
                const MissingModConfirmation& confirm_missing, const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
-#ifdef RIFTWII_TEST_BUILD
-    // The player was asked and said no, or a write went wrong.
-    if (CardOnlyReadProblem(error)) return false;
-#endif
     // A GameCube game: RiftWii's own loader, its packs served past the image.
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), packages, error);
     {

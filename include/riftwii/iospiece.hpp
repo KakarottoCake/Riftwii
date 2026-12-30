@@ -193,6 +193,58 @@ bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, Piec
 // The serial number in a FAT32 volume's first sector, 0 for none.
 std::uint32_t fat32_serial(const std::uint8_t* boot_sector);
 
+// The question about such a request at RiftWii's start.
+enum class PieceRequestFound { None, Whole, Refused };
+// Looks for one in the start of restart.txt, and puts the launch's lines in `args`. Whole here
+// only means that take_piece_request can look at it. Most of the time the file holds a
+// request that waits for the game's Reset, which is none.
+PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why);
+enum class PieceAnswer {
+    None,   // not yet; counts as Leave when nobody is asked any more
+    Start,  // the game again, with writes allowed
+    Menu,   // the request goes, and RiftWii starts as ever
+    Leave,  // nothing is written, and the next start asks again
+};
+// One controller's buttons. Two answers at once are none. A refused request has no Start.
+PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start);
+// A test card's file: just `yes`, `menu` or `leave`, and only in Dolphin.
+PieceAnswer piece_file_answer(const std::string& text, bool in_dolphin, bool may_start);
+
+// What piece_again needs of the card and the player.
+class PieceAgainCard {
+public:
+    virtual ~PieceAgainCard() = default;
+    // Each lets go of a mount from before first.
+    virtual bool mount_to_read() = 0;
+    virtual bool mount_to_write() = 0;
+    virtual void unmount() = 0;
+    // `why` for Refused.
+    virtual PieceRequestFound look(std::string& why) = 0;
+    virtual PieceAnswer ask(PieceRequestFound found, const std::string& why) = 0;
+    // Whether libfat says that the request's file is gone.
+    virtual bool remove_request() = 0;
+    // Whether the card itself says so, without libfat.
+    virtual bool request_is_gone() = 0;
+    // Whether any write to the card failed since RiftWii's start, one of an unmount too.
+    virtual bool write_failed() = 0;
+    // From here on nothing at all is written, not even what libfat still holds.
+    virtual void write_nothing_more() = 0;
+};
+enum class PieceAgain {
+    NoCard,
+    NoRequest,  // the card is mounted to write, and RiftWii starts as ever
+    Start,      // the same, and the request is off the card, which was read back
+    Menu,       // the same
+    Leave,      // nothing was written, and the card is only mounted to read
+    Failed,     // the request could not be taken off, for the reason in `why`: RiftWii must leave
+};
+// The card is only mounted to write once there is no request or the player has answered.
+PieceAgain piece_again(PieceAgainCard& card, std::string& why);
+// A text for the console, which itself breaks lines in the middle of a word: broken at spaces
+// so that no line is longer than `columns`, all with `margin` spaces before them. Behind a key
+// ("A     Start"), which has two spaces or more after it, a line goes on below its text.
+std::string console_text(const std::string& text, std::size_t columns, std::size_t margin);
+
 // The files a game on the card is in: an ISO, a WBFS file with the .wbf1 and so on beside
 // it (`siblings` are the names in its folder), or an RVZ with the headers and the group
 // table that RiftWii made for it in `made_dir`.
@@ -214,6 +266,10 @@ struct PieceWritePlaces {
 };
 // Why a game's own Reset can't leave its request on the card while the piece has it, or nullptr.
 const char* piece_reset_problem(const PieceWritePlaces& places);
+// For a launch: whether its saves go to the card through the piece.
+bool piece_keeps_saves(bool piece_has_card, const PieceWritePlaces& places);
+// Gets the Reset's request ready for the piece, or says why that can't be, with `args` as they were.
+bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>& args, std::string& why);
 bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
                         const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error);
 

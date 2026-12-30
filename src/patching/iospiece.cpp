@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "riftwii/byteorder.hpp"
+#include "riftwii/launchargs.hpp"
 
 namespace riftwii {
 namespace {
@@ -719,6 +720,84 @@ const char* piece_reset_problem(const PieceWritePlaces& places) {
     if (places.card == 0)
         return "the card has no serial number, so the request for the restart could not say which card it is for";
     return nullptr;
+}
+
+bool piece_keeps_saves(bool piece_has_card, const PieceWritePlaces& places) { return piece_has_card && places.allowed; }
+
+bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>& args, std::string& why) {
+    if (const char* const problem = piece_reset_problem(places)) {
+        why = problem;
+        return false;
+    }
+    if (add_piece_request(args, places.card)) return true;
+    why = "the request could not name the game";
+    return false;
+}
+
+PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why) {
+    if (launch_lines_from_text(text, args)) return has_piece_request(args) ? PieceRequestFound::Whole : PieceRequestFound::None;
+    if (text.compare(0, 8, "--idle--") == 0 || text.find("piece=") == std::string::npos) return PieceRequestFound::None;
+    why = "restart.txt is damaged";
+    return PieceRequestFound::Refused;
+}
+
+PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start) {
+    if (a + b + home != 1) return PieceAnswer::None;
+    if (a) return may_start ? PieceAnswer::Start : PieceAnswer::None;
+    return b ? PieceAnswer::Menu : PieceAnswer::Leave;
+}
+
+PieceAnswer piece_file_answer(const std::string& text, bool in_dolphin, bool may_start) {
+    if (!in_dolphin) return PieceAnswer::None;
+    if (text == "yes") return may_start ? PieceAnswer::Start : PieceAnswer::None;
+    if (text == "menu") return PieceAnswer::Menu;
+    return text == "leave" ? PieceAnswer::Leave : PieceAnswer::None;
+}
+
+PieceAgain piece_again(PieceAgainCard& card, std::string& why) {
+    if (!card.mount_to_read()) return PieceAgain::NoCard;
+    const PieceRequestFound found = card.look(why);
+    if (found == PieceRequestFound::None) return card.mount_to_write() ? PieceAgain::NoRequest : PieceAgain::NoCard;
+    const PieceAnswer answer = card.ask(found, why);
+    const bool start = answer == PieceAnswer::Start && found == PieceRequestFound::Whole;
+    if (!start && answer != PieceAnswer::Menu) return PieceAgain::Leave;
+
+    const auto failed = [&](const char* reason) {
+        card.write_nothing_more();
+        why = reason;
+        return PieceAgain::Failed;
+    };
+    if (!card.mount_to_write()) return failed("the card could not be mounted again");
+    if (!card.remove_request()) return failed("restart.txt could not be deleted from the card");
+    if (card.write_failed()) return failed("a write to the card failed");
+    card.unmount();
+    if (card.write_failed()) return failed("a write to the card failed");
+    if (!card.request_is_gone()) return failed("the card, read back, does not say that restart.txt is gone");
+    if (!card.mount_to_write()) return failed("the card could not be mounted again");
+    if (card.write_failed()) return failed("a write to the card failed");
+    return start ? PieceAgain::Start : PieceAgain::Menu;
+}
+
+std::string console_text(const std::string& text, std::size_t columns, std::size_t margin) {
+    std::string out;
+    for (std::size_t start = 0; start <= text.size();) {
+        const std::size_t end = std::min(text.find('\n', start), text.size());
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        std::size_t hanging = line.find("  ");
+        hanging = hanging == std::string::npos ? 0 : line.find_first_not_of(' ', hanging);
+        if (hanging == std::string::npos || hanging >= columns / 2) hanging = 0;
+        while (line.size() > columns) {
+            std::size_t cut = line.rfind(' ', columns);
+            const bool at_space = cut != std::string::npos && cut > hanging;
+            if (!at_space) cut = columns;
+            out += std::string(margin, ' ') + line.substr(0, cut) + "\n";
+            line = std::string(hanging, ' ') + line.substr(at_space ? cut + 1 : cut);
+        }
+        if (!line.empty()) out += std::string(margin, ' ') + line;
+        out += "\n";
+    }
+    return out;
 }
 
 std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map) {

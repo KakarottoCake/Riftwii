@@ -4,17 +4,17 @@
 
 #include <fat.h>
 #include <gccore.h>
+#include <ogc/machine/processor.h>
 #include <wiiuse/wpad.h>
 
+#include <cerrno>
 #include <cstdio>
-#include <strings.h>
 
 #include "console.hpp"
 #include "d2xsd.hpp"
+#include "ios_reload.hpp"
 #include "log.hpp"
 #include "riftwii/fat32.hpp"
-#include "riftwii/iospiece.hpp"
-#include "riftwii/launchargs.hpp"
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {
@@ -27,34 +27,69 @@ constexpr std::size_t kRequestBytes = 512;
 std::string g_game;
 bool g_answered_by_test_card = false;
 
-void Say(const std::string& line) {
-    std::printf("%s\n", line.c_str());
-    SYS_Report("%s\n", line.c_str());
+// Within what a 4:3 TV shows of the picture's 640 points, of which a letter takes 8: from 60 to 572.
+void Say(const std::string& text) {
+    std::printf("%s", console_text(text, 64, 5).c_str());
+    SYS_Report("%s\n", text.c_str());
 }
 
-std::string ReadStart(const char* path) {
-    std::string text(kRequestBytes, '\0');
+// The first bytes of a file. False when it can't be read; `missing` when there is none.
+bool ReadStart(const char* path, std::string& text, bool& missing) {
+    text.clear();
+    errno = 0;
     FILE* const file = std::fopen(path, "rb");
-    if (file == nullptr) return std::string();
+    missing = file == nullptr && (errno == ENOENT || errno == ENOTDIR);
+    if (file == nullptr) return false;
+    text.resize(kRequestBytes);
     text.resize(std::fread(&text[0], 1, text.size(), file));
+    const bool good = std::ferror(file) == 0;
     std::fclose(file);
-    return text;
+    return good;
 }
 
-bool ReadRequest(std::vector<std::string>& args) {
-    return launch_lines_from_text(ReadStart(kRequestFile), args) && has_piece_request(args);
+// Dolphin running the console's real IOS has no /dev/dolphin, which running_in_dolphin asks
+// for. What gives it away there is that it has no data cache: a line that was changed and then
+// invalidated keeps the change, and memory has it at once. A processor with a cache drops the
+// change every time but one in which the line happened to be written out just then.
+bool NoDataCache() {
+    alignas(32) volatile u32 line[8] = {};
+    volatile u32* const memory = static_cast<volatile u32*>(MEM_K0_TO_K1(const_cast<u32*>(line)));
+    bool none = true;
+    for (u32 i = 1; i <= 64; ++i) {
+        u32 level;
+        _CPU_ISR_Disable(level);
+        line[0] = ~i;
+        DCFlushRange(const_cast<u32*>(line), sizeof(line));
+        line[0] = i;
+        none = memory[0] == i && none;
+        DCInvalidateRange(const_cast<u32*>(line), sizeof(line));
+        none = line[0] == i && none;
+        _CPU_ISR_Restore(level);
+    }
+    return none;
 }
 
-bool MountAgain(const DISC_INTERFACE* card) {
-    fatUnmount("sd:");
-    return libogc_sd_start() && fatMountSimple("sd", card);
-}
-
-PieceAgain OnlyMenu() {
-    keep_sd_unwritten();
-    if (!MountAgain(sd_interface())) Say("The card could not be mounted again.");
-    LogEchoToScreen(false);
-    return PieceAgain::MenuOnly;
+// The question's picture, in MEM2: with Menu, RiftWii's menu runs after it, and MEM1 is what
+// that is short of. From the arena's low end, as ReloadCheckInit's block, and it stays.
+void TakePictureInMem2() {
+    static bool taken = false;
+    if (taken) return;
+    taken = true;
+    VIDEO_Init();
+    const u32 bytes = (VIDEO_GetFrameBufferSize(VIDEO_GetPreferredMode(nullptr)) + 31) & ~31u;
+    void* picture = nullptr;
+    u32 level;
+    _CPU_ISR_Disable(level);
+    const u32 lo = (reinterpret_cast<u32>(SYS_GetArena2Lo()) + 31) & ~31u;
+    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
+    if (lo <= hi && bytes <= hi - lo) {
+        SYS_SetArena2Lo(reinterpret_cast<void*>(lo + bytes));
+        picture = reinterpret_cast<void*>(lo);
+    }
+    _CPU_ISR_Restore(level);
+    if (picture == nullptr) return;  // ConsoleStart takes one in MEM1
+    DCInvalidateRange(picture, bytes);
+    ConsoleUsePicture(picture);
 }
 
 bool ReadBlocks(std::uint64_t first, std::uint32_t count, std::uint8_t* to) {
@@ -67,31 +102,6 @@ std::uint32_t CardSerial() {
     alignas(32) u8 first[kFatBlockBytes];
     if (!Fat32Volume::mount(ReadBlocks, volume, error) || !ReadBlocks(volume.geometry().volume_lba, 1, first)) return 0;
     return fat32_serial(first);
-}
-
-// Off the card, so that no later start finds it, and looked up without libfat, whose cache
-// would answer.
-bool TakeRequestOff(std::string& error) {
-    if (!MountAgain(sd_interface())) {
-        error = "the card could not be mounted again";
-        return false;
-    }
-    const bool removed = std::remove(kRequestFile) == 0;
-    fatUnmount("sd:");
-    Fat32Volume volume;
-    Fat32File found;
-    bool missing = false;
-    if (!libogc_sd_start() || !Fat32Volume::mount(ReadBlocks, volume, error)) {
-        error = "the card could not be read back";
-        return false;
-    }
-    if (volume.lookup(kRequestOnCard, found, missing, error) || !missing || !removed) {
-        error = "restart.txt could not be deleted from the card";
-        return false;
-    }
-    if (fatMountSimple("sd", sd_interface())) return true;
-    error = "the card could not be mounted again";
-    return false;
 }
 
 // One controller. A button that was held before this looked, or that turned a Wii Remote on,
@@ -109,84 +119,143 @@ struct Pressed {
     }
 };
 
-// Without a time limit. `may_start`: whether A is an answer.
-bool PlayerSaysYes(bool may_start) {
+// Without a time limit.
+PieceAnswer AskPlayer(bool may_start) {
     PAD_Init();
     WPAD_Init();
     Pressed pads[4], remotes[4];
-    bool yes = false, no = false;
-    while (!yes && !no) {
+    PieceAnswer answer = PieceAnswer::None;
+    while (answer == PieceAnswer::None) {
         VIDEO_WaitVSync();
         const u32 connected = PAD_ScanPads();
         WPAD_ScanPads();
+        u32 pad = 0, remote = 0;
         for (int i = 0; i < 4; ++i) {
             u32 type = 0;
-            const u32 pad = pads[i]((connected & (1u << i)) != 0, PAD_ButtonsHeld(i));
-            const u32 remote = remotes[i](WPAD_Probe(i, &type) == WPAD_ERR_NONE, WPAD_ButtonsHeld(i));
-            if ((pad & (PAD_BUTTON_B | PAD_BUTTON_START)) != 0 ||
-                (remote & (WPAD_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_B | WPAD_CLASSIC_BUTTON_HOME)) != 0)
-                no = true;
-            if (may_start && ((pad & PAD_BUTTON_A) != 0 || (remote & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A)) != 0))
-                yes = true;
+            pad |= pads[i]((connected & (1u << i)) != 0, PAD_ButtonsHeld(i));
+            remote |= remotes[i](WPAD_Probe(i, &type) == WPAD_ERR_NONE, WPAD_ButtonsHeld(i));
         }
+        answer = piece_buttons_answer(
+            (pad & PAD_BUTTON_A) != 0 || (remote & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A)) != 0,
+            (pad & PAD_BUTTON_B) != 0 || (remote & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B)) != 0,
+            (pad & PAD_BUTTON_START) != 0 || (remote & (WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)) != 0, may_start);
     }
     WPAD_Shutdown();
-    return yes && !no;
+    return answer;
 }
+
+class Card : public PieceAgainCard {
+public:
+    Card(bool (*mount)(const DISC_INTERFACE*), std::vector<std::string>& args) : mount_(mount), args_(args) {}
+
+    bool mount_to_read() override { return Mount(sd_interface_only_read()); }
+    bool mount_to_write() override { return Mount(sd_interface()); }
+    void unmount() override { fatUnmount("sd:"); }
+
+    PieceRequestFound look(std::string& why) override {
+        std::string text;
+        bool missing = false;
+        if (!ReadStart(kRequestFile, text, missing)) {
+            if (missing) return PieceRequestFound::None;
+            why = "restart.txt is on the card but could not be read";
+            return PieceRequestFound::Refused;
+        }
+        const PieceRequestFound found = find_piece_request(text, args_, why);
+        if (found != PieceRequestFound::Whole) return found;
+        return take_piece_request(args_, CardSerial(), request, why) ? PieceRequestFound::Whole : PieceRequestFound::Refused;
+    }
+
+    PieceAnswer ask(PieceRequestFound found, const std::string& why) override {
+        const bool may_start = found == PieceRequestFound::Whole;
+        TakePictureInMem2();
+        ConsoleStart(false);
+        LogEchoToScreen(false);  // only the question is on it
+        std::printf("\n");
+        if (may_start) {
+            const std::string title = GameTitleOnCard(request.game);
+            Say("Piece request: ASKING: start " + (title.empty() ? request.game : title + " (" + request.game + ")") +
+                " again, with writes to the SD card allowed?\n\n"
+                "It played through RiftWii's own program in IOS, which may write to this card. This is a test: the "
+                "card may be lost.\n");
+        } else {
+            Say("Piece request: NOT TAKEN: " + why + ". Nothing was written to the card.\n\n"
+                "On this card is a request to start a game again with RiftWii's own program in IOS and writes to the "
+                "card allowed.\n");
+        }
+        Say(std::string("If the game did not reset itself just now (the power went, or it froze), THE CARD MAY BE "
+                        "DAMAGED: press HOME, and check it for errors on a computer first.\n\n") +
+            (may_start ? "A     Start the game again, with writes to the card allowed.\n" : "") +
+            "B     Forget the request and open RiftWii, which writes to the card in its menu as always (settings, "
+            "logs).\n"
+            "HOME  Leave RiftWii. Nothing is written, and the next start asks again.\n\n"
+            "These answer: a Wii Remote, or a GameCube controller in the Wii's own ports (Start is its HOME). No other "
+            "controller does.\n");
+        std::string file;
+        bool missing = false;
+        PieceAnswer answer = PieceAnswer::None;
+        if (ReadStart(RIFTWII_PIECE_AGAIN_FILE, file, missing)) {
+            const bool in_dolphin = running_in_dolphin() || NoDataCache();
+            answer = piece_file_answer(file, in_dolphin, may_start);
+            if (!in_dolphin) Say("Piece request: " RIFTWII_PIECE_AGAIN_FILE " is ignored: this is not Dolphin");
+        }
+        g_answered_by_test_card = answer != PieceAnswer::None;
+        if (!g_answered_by_test_card) answer = AskPlayer(may_start);
+        Say(std::string("Piece request: the answer is ") +
+            (answer == PieceAnswer::Start ? "yes" : answer == PieceAnswer::Menu ? "menu" : "leave") +
+            (g_answered_by_test_card ? ", from the test card's file" : ""));
+        return answer;
+    }
+
+    // One that is not there any more is as good.
+    bool remove_request() override { return std::remove(kRequestFile) == 0 || errno == ENOENT; }
+
+    bool request_is_gone() override {
+        Fat32Volume volume;
+        Fat32File found;
+        std::string error;
+        bool missing = false;
+        return libogc_sd_start() && Fat32Volume::mount(ReadBlocks, volume, error) &&
+               !volume.lookup(kRequestOnCard, found, missing, error) && missing;
+    }
+
+    bool write_failed() override { return sd_write_failed(); }
+    void write_nothing_more() override { keep_sd_unwritten(); }
+
+    PieceRequest request;
+
+private:
+    bool Mount(const DISC_INTERFACE* card) {
+        fatUnmount("sd:");
+        return mount_(card);
+    }
+
+    bool (*mount_)(const DISC_INTERFACE*);
+    std::vector<std::string>& args_;
+};
 
 }  // namespace
 
-PieceAgain AskPieceAgain(std::vector<std::string>& args) {
-    if (!ReadRequest(args)) return PieceAgain::NoRequest;
-    ConsoleStart(false);
-    PieceRequest request;
-    std::string error;
-    const bool only_read = MountAgain(sd_interface_only_read());
-    if (!only_read) error = "the card could not be mounted for reading only";
-    const bool good = only_read && take_piece_request(args, CardSerial(), request, error);
-    if (!good) {
-        Say("Piece request: NOT TAKEN: " + error + ". Nothing was written to the card.\n\n"
-            "On this card is a request to start a game again with RiftWii's own program in IOS and writes to the card "
-            "allowed.\nDelete riftwii/restart.txt on a computer to be rid of it. If you do not know where it comes from, "
-            "check the card for errors there too.\n\n"
-            "B or HOME: RiftWii's menu. The card is only read then, and no game starts.");
-        PlayerSaysYes(false);
-        return OnlyMenu();
+PieceAgain MountAndAskPieceAgain(bool (*mount)(const DISC_INTERFACE* card), std::vector<std::string>& args) {
+    Card card(mount, args);
+    std::string why;
+    const PieceAgain again = piece_again(card, why);
+    if (again == PieceAgain::Start || again == PieceAgain::Menu)
+        Say("Piece request: it is off the card, which was read back");
+    if (again == PieceAgain::Start) {
+        g_game = card.request.game;
+        LogEchoToScreen(true);  // as after ConsoleStart
     }
-    const std::string title = GameTitleOnCard(request.game);
-    Say("Piece request: ASKING: start " + (title.empty() ? request.game : title + " (" + request.game + ")") +
-        " again, with writes to the SD card allowed?\n\n"
-        "It played through RiftWii's own program in IOS, which may write to this card. This is a test: the card may be "
-        "lost.\n\n"
-        "If the game did not reset itself just now (the power went, or it froze), THE CARD MAY BE DAMAGED: "
-        "check it for errors on a computer first.\n\n"
-        "A: start it again, with writes to the card allowed.\n"
-        "B or HOME: RiftWii's menu. The card is only read then, no game starts, and the next start asks again. "
-        "Delete riftwii/restart.txt on a computer to be rid of the question.");
-    const std::string answer = ReadStart(RIFTWII_PIECE_AGAIN_FILE);
-    g_answered_by_test_card = answer == "yes" || answer == "no";
-    const bool yes = g_answered_by_test_card ? answer == "yes" : PlayerSaysYes(true);
-    Say(std::string("Piece request: the answer is ") + (yes ? "yes" : "no") +
-        (g_answered_by_test_card ? ", from the test card's file" : ""));
-    if (!yes) return OnlyMenu();
-    if (!TakeRequestOff(error)) {
-        Say("Piece request: NOT TAKEN: " + error + ". THE CARD MAY BE DAMAGED: check it on a computer.\n\n"
-            "B or HOME: RiftWii's menu. The card is only read then, and no game starts.");
-        keep_sd_unwritten();
-        PlayerSaysYes(false);
-        return OnlyMenu();
+    if (again == PieceAgain::Failed) {
+        std::printf("\x1b[2J\x1b[3;0H");
+        Say("Piece request: NOT TAKEN: " + why +
+            ". THE CARD MAY BE DAMAGED: check it for errors on a computer.\n\n"
+            "B or HOME: leave RiftWii. It writes nothing more to the card.");
+        if (!g_answered_by_test_card) AskPlayer(false);
     }
-    Say("Piece request: it is off the card, which was read back");
-    g_game = request.game;
-    return PieceAgain::Start;
+    return again;
 }
 
-bool KeepCardWithPieceRequest() {
-    std::vector<std::string> args;
-    if (!ReadRequest(args)) return true;
-    keep_sd_unwritten();
-    return MountAgain(sd_interface());
-}
+void SayPieceQuestionLeaves(const char* where) { Say(std::string("Piece request: leaving RiftWii for ") + where); }
 
 bool TakePieceAgain(std::string& game) {
     game.swap(g_game);
@@ -195,11 +264,5 @@ bool TakePieceAgain(std::string& game) {
 }
 
 bool PieceAgainAnsweredByTestCard() { return g_answered_by_test_card; }
-
-bool CardOnlyReadProblem(std::string& error) {
-    if (!sd_kept_unwritten()) return false;
-    error = "RiftWii only reads the SD card until it is started again, so no game starts";
-    return true;
-}
 
 }  // namespace riftwii::wii

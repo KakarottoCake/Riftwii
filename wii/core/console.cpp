@@ -13,6 +13,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#ifdef RIFTWII_TEST_BUILD
+#include <utility>
+#endif
 
 #include "gcadapter.hpp"
 #include "gecko.hpp"
@@ -88,7 +91,14 @@ private:
 namespace {
 void* g_console_xfb = nullptr;
 int g_console_width = 0, g_console_height = 0;
+#ifdef RIFTWII_TEST_BUILD
+void* g_given_picture = nullptr;
+#endif
 }  // namespace
+
+#ifdef RIFTWII_TEST_BUILD
+void ConsoleUsePicture(void* picture) { g_given_picture = picture; }
+#endif
 
 bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height) {
     xfb = g_console_xfb;
@@ -100,7 +110,12 @@ bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height) {
 void ConsoleStart(bool video_initialised) {
     if (!video_initialised) VIDEO_Init();
     GXRModeObj* rmode = VIDEO_GetPreferredMode(nullptr);
+#ifdef RIFTWII_TEST_BUILD
+    void* const given = std::exchange(g_given_picture, nullptr);
+    void* xfb = MEM_K0_TO_K1(given ? given : SYS_AllocateFramebuffer(rmode));
+#else
     void* xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
+#endif
     g_console_xfb = xfb;
     g_console_width = rmode->fbWidth;
     g_console_height = rmode->xfbHeight;
