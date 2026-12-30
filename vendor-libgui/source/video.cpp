@@ -5,10 +5,11 @@
  * video.cpp
  * Video routines
  ***************************************************************************/
-/* Changed for RiftWii (September and October 2026), under
+/* Changed for RiftWii (September to December 2026), under
  * GPL-3.0-or-later: no text console on the menu's frame buffer, StopGXKeepPicture, the frame buffer accessors the launch screen and screenshots use, the display scale (widescreen and screen size) and the menu font's pixels under it, and a camera
  * that moves and scales everything drawn (the menu's transitions), the GX
- * trace's texture hook and Menu_Render's step (settings.txt debug_gx).
+ * trace's texture hook and Menu_Render's step (settings.txt debug_gx),
+ * and the colour source set again with the rest of the video state.
  * Every change is in RiftWii's git history; NOTICE.md lists the origin. */
 
 #include <gccore.h>
@@ -92,6 +93,11 @@ ResetVideo_Menu()
 	GX_SetZMode (GX_FALSE, GX_LEQUAL, GX_TRUE);
 
 	GX_SetNumChans(1);
+	// RiftWii: a shape's colour is the one given with its corners. GX_Init
+	// sets this too, but StopGXKeepPicture resets the chip, and a Wii seems
+	// to lose it there: a question asked during a launch had white text on
+	// white (#951). Dolphin keeps it.
+	GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
 	GX_SetNumTexGens(1);
 	GX_SetTevOp (GX_TEVSTAGE0, GX_PASSCLR);
 	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
