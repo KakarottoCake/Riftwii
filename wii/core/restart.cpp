@@ -13,6 +13,9 @@
 #include <cstring>
 
 #include "covers.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "d2xsd.hpp"
+#endif
 #include "log.hpp"
 #include "netsock.hpp"
 #include "memlimits.hpp"
@@ -137,7 +140,14 @@ void RunLaunchUndo() {
     if (undo != nullptr) undo();
 }
 
-bool CanRestart() { return snapshot()->magic == kSnapshotMagic && snapshot()->size == data_size(); }
+bool CanRestart() {
+#ifdef RIFTWII_TEST_BUILD
+    // A restart forgets the hold and mounts the card before any IOS reload, so a second
+    // driver could start beside the piece's. Leaving RiftWii brings up another IOS instead.
+    if (sd_held_by_ios_piece()) return false;
+#endif
+    return snapshot()->magic == kSnapshotMagic && snapshot()->size == data_size();
+}
 
 bool WarmRestart(RestartKind kind, const std::string& message, bool unmount) {
     if (!CanRestart()) return false;

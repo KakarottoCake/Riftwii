@@ -90,7 +90,9 @@ RiftWii's own read of the same sectors. RiftWii unmounts the card and stops its
 driver first, and mounts it again afterwards, so the log has a gap that starts
 with a line saying so; those lines go to the debug port as well. If the piece
 does not say that it let go of the card, RiftWii leaves the card alone until IOS
-is loaded anew, and only the screen and the debug port tell why. The same goes for a
+is loaded anew, and only the screen and the debug port tell why. It does not restart
+itself in place then either, after a crash, a failed launch or too little memory: it
+leaves to the Homebrew Channel, whose own start brings up another IOS. The same goes for a
 game from the card, below. The piece has no code that
 writes to the card.
 
