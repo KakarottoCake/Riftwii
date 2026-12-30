@@ -1681,8 +1681,10 @@ void test_game_reads() {
         EXPECT_EQ(g.arm.memory[0x00600020 + 2044], word_on_disc(25 * 512 + 511));
         EXPECT_EQ(g.command(0x8D, 64, 77, 0x00601000, 64), 0u);
         EXPECT_EQ(g.arm.memory[0x00601000], word_on_disc(77));
+        EXPECT_EQ(g.command(0xA8, 0x40, 0, 0x135FFFC0, 0x40), 0u);  // up to the end of the game's memory
+        EXPECT_EQ(g.arm.memory[0x135FFFFC], word_on_disc(15));
         const iosrt_disc_state disc = g.state().disc;
-        EXPECT_EQ(disc.reads, 10u);
+        EXPECT_EQ(disc.reads, 11u);
         EXPECT_EQ(disc.refused + disc.failed + disc.bad_places + disc.short_rooms, 0u);
         EXPECT_EQ(g.device_opens, 1);
         EXPECT_EQ(g.slot.opens, 1);
@@ -1872,6 +1874,21 @@ void test_refused_games() {
     }
     EXPECT_FALSE(names_sd_slot(reinterpret_cast<const std::uint8_t*>(name.data()), name.size() - 1));
     EXPECT_FALSE(names_sd_slot(nullptr, 0));
+
+    // A program whose second part waits elsewhere, because this loader is in its place.
+    Bytes waiting(64, 0x22);
+    DolHeader dol;
+    dol.sections[0] = {0x100, 0x80004000, 64, true};
+    dol.sections[9] = {0x140, 0x81000000, 64, false};
+    const auto find = [&] {
+        return names_sd_slot(dol, [&](const DolSection& section) {
+            EXPECT_TRUE(section.used());
+            return section.address == 0x81000000 ? waiting.data() : program.data();
+        });
+    };
+    EXPECT_FALSE(find());
+    std::memcpy(waiting.data() + 8, name.data(), name.size());
+    EXPECT_TRUE(find());
 }
 
 int main() {

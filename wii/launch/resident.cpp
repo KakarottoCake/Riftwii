@@ -21,6 +21,9 @@
 #include "rt_hook.h"
 #include "rtfs.h"
 #include "stash.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "iosmemory.hpp"
+#endif
 
 namespace riftwii::wii {
 namespace {
@@ -517,8 +520,8 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     if (options.no_sd_slot) {
         ctx->flags |= RT_FLAG_NO_SD_SLOT;
         std::memcpy(ctx->no_device, "/dev/none", 10);
-        logf("Resident: a late open of the SD card slot by the game goes to %s, a device that no IOS has\n",
-             ctx->no_device);
+        SayWithIosPiece(std::string("Resident: a late open of the SD card slot by the game goes to ") + ctx->no_device +
+                        ", a device that no IOS has");
     }
 #endif
     ctx->gecko_channel = 1;

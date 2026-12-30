@@ -2633,8 +2633,9 @@ void prepare_restart_request(const BootOptions& options) {
     }
 #ifdef RIFTWII_TEST_BUILD
     if (sd_held_by_ios_piece()) {
-        log_reset_lost(loses, "RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
-                              "can't be written. Not tested: the game may not come back, above all from an RVZ");
+        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses +
+                        ": RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
+                        "can't be written. Not tested: the game may not come back, above all from an RVZ");
         return;
     }
 #endif
@@ -2984,17 +2985,6 @@ bool dol_names_sd_slot(const DolHeader& dol) {
     }
     return false;
 }
-
-#ifdef RIFTWII_TEST_BUILD
-// That, or a memory patch of the mods that brings the name. A module the game loads
-// later is not seen; the runtime refuses its open where one is in the game.
-bool names_sd_slot_anywhere(const DolHeader& dol, const std::vector<MemoryPatch>& patches) {
-    if (dol_names_sd_slot(dol)) return true;
-    return std::any_of(patches.begin(), patches.end(), [](const MemoryPatch& patch) {
-        return names_sd_slot(patch.value.data(), patch.value.size());
-    });
-}
-#endif
 
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
@@ -3645,7 +3635,19 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         if (!parse_dol_header(dol_bytes, sizeof(dol_bytes), dol, error)) return false;
     }
 #ifdef RIFTWII_TEST_BUILD
-    if (IosPieceHasGame() && names_sd_slot_anywhere(dol, options.memory_patches)) {
+    // A section over this loader is not in its place yet: its bytes wait in `late`. A module
+    // the game loads later is not seen; the runtime refuses its open where one is in the game.
+    const auto bytes_now = [&](const DolSection& section) -> const std::uint8_t* {
+        for (const LatePiece& piece : late)
+            if (piece.address == section.address && piece.bytes.size() == section.size) return piece.bytes.data();
+        return reinterpret_cast<const std::uint8_t*>(section.address);
+    };
+    const auto brings_the_name = [](const MemoryPatch& patch) {
+        return names_sd_slot(patch.value.data(), patch.value.size());
+    };
+    if (IosPieceHasGame() &&
+        (names_sd_slot(dol, bytes_now) ||
+         std::any_of(options.memory_patches.begin(), options.memory_patches.end(), brings_the_name))) {
         error = "the game or its mods name the SD card slot (/dev/sdio/slot0), so they may use the card themselves, "
                 "and RiftWii's piece in IOS has it";
         return false;
@@ -6346,7 +6348,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     if (effective.file_device && sd_held_by_ios_piece()) {
         effective.file_device = false;
         file_device_off = FileDeviceOffReason::TestSwitch;
-        logf("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it\n");
+        SayWithIosPiece("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it");
     }
 #endif
     if (effective.install_resident && effective.file_device && !g_extras.code_builds.empty()) {
