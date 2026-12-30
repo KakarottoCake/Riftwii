@@ -113,7 +113,7 @@ nobody needs. It must be exactly these words, and only for a game on the SD card
 these work too: the Saves choices that keep a game's save on the card (RiftWii's own folders
 and the shared emulated NAND's folder for that game), a pack's `<savegame>` with its copy
 of the console's save, and Riivolution's "file" device for a pack's code. Still
-refused: the whole emulated NAND ("everything", which needs d2x's NAND emulation), saves or
+refused: the whole emulated NAND (Settings, NAND keeps: Saves, settings and Miis; it needs d2x's NAND emulation), saves or
 packs on the USB drive, and packs with downloadable content. Without the words everything
 is as before: the card is only read, and such launches stop with the reason. "Saves on the
 card" below has the details.
