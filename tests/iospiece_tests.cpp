@@ -1681,7 +1681,7 @@ void test_disc_list() {
     refused(kMap, "too many pieces: 7", 12 + 6 * 12);
     D2xFragmentList most{IOSRT_DISC_PIECES + 1, {}};
     for (u32 i = 0; i < IOSRT_DISC_PIECES; ++i) most.entries.push_back({i, 10 + i * 2, 1});
-    refused(most, "too many pieces: 20001, at most 20000", out.size());
+    refused(most, "too many pieces: 19001, at most 19000", out.size());
     most.size = IOSRT_DISC_PIECES;
     EXPECT_TRUE(put_ios_disc_list(most, IOSRT_ON_CARD, out.data(), out.size(), bytes, error));
     EXPECT_EQ(bytes, out.size());

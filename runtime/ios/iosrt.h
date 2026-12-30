@@ -119,7 +119,7 @@ enum {
 
 /* A game's disc: every sector of it in one piece, in order, without gaps. What
  * the image does not have is a piece with IOSRT_DISC_HOLE, and reads as zeroes. */
-#define IOSRT_DISC_PIECES 20000u
+#define IOSRT_DISC_PIECES 19000u
 #define IOSRT_DISC_HOLE 0xFFFFFFFFu
 #define IOSRT_DISC_MOST_SECTORS 0xFDA700u /* a disc of two layers */
 struct iosrt_disc_piece {

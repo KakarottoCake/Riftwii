@@ -105,8 +105,9 @@ not 512 bytes. The log stays on the card all the time. Every request of the piec
 has a time limit. After it the request is called off, the drive is reset, and it is
 asked once more before the read fails. A drive that says it waits to be started
 (sense 02/04/02) gets one START STOP UNIT in that read, always with the same bytes:
-start, never stop or eject. None is sent before the drive is known to be the right one. It then has about 10 seconds to get ready. While the piece
-may still have the drive, libogc's USB driver does not start until IOS is loaded anew,
+start, never stop or eject. It then has about 10 seconds to get ready. None is sent
+before the drive is known to be the right one. While the piece may still have the
+drive, libogc's USB driver does not start until IOS is loaded anew,
 and RiftWii does not restart itself in place: it leaves to the Homebrew Channel. The
 piece has no code that writes to a drive.
 
@@ -248,8 +249,9 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
   own after the lists.
 - The piece is 288 KB of MEM2 at `0x13700000`: its code, its numbers, 32 KB for
-  card sectors, 235 KB for a game's list of fragments, its queues and its stack. d2x puts its own modules' memory there on the ten
-  IOS versions it is made from. RiftWii still checks for each IOS: the pieces
+  card sectors, 223 KB for a game's list of at most 19000 fragments, its queues and
+  its stack. d2x puts its own modules' memory there on the ten IOS versions it is made
+  from. RiftWii still checks for each IOS: the pieces
   in its boot content, the modules among its other files, and the kernel's own
   list of memory. A file that is not a module can't be checked: its number and
   size are logged. If anything is there, or closes that part of memory to
