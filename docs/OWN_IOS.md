@@ -1146,7 +1146,8 @@ works, and with the card gone the read fails.
 - **Version 13 of the piece, which can do both: read a USB drive and write to the card**, on a real Wii. In
   Dolphin each run used one half, and three of its runs have to be made again (see above). RiftWii's code that starts the piece, hands the card and the
   drive over and takes them back (`wii/`) has no host test,
-  but for the driver of the shared card (`d2xsd.cpp`) and the parts kept apart for the tests (`src/`,
+  but for the driver of the shared card (`d2xsd.cpp`), the search for the USB drive before the piece gets it (`usbhold.cpp`, with the
+  time limit in `usbscanlimit.cpp`), RiftWii's own reader of the card slot (`sdio.cpp`) and the parts kept apart for the tests (`src/`,
   `include/`).
 - **The game's own Reset during a game on USB.** The log says that it is lost, and why. Whether the game then
   comes back by itself, without RiftWii's code beside it, has not run.
