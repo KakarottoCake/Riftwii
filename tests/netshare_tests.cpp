@@ -971,6 +971,16 @@ void clients() {
         Client client(large);
         std::string error;
         EXPECT(client.connect(parsed("smb://user:password@host/Game%25Share"), error));
+        // This challenge reaches past the login's header, so what the login
+        // leaves unset would show. It agrees to no flags: UNICODE is still
+        // sent, because the names always are UTF-16.
+        EXPECT(large.auth.size() >= 72);
+        if (large.auth.size() >= 72) {
+            const auto header = large.auth.begin();
+            EXPECT(std::all_of(header + 44, header + 60, [](std::uint8_t byte) { return byte == 0; }));
+            EXPECT(riftwii::le32(large.auth.data() + 60) == 1);
+            EXPECT(std::all_of(header + 64, header + 72, [](std::uint8_t byte) { return byte == 0; }));
+        }
         Entry entry;
         EXPECT(client.stat(std::string(255, 'a') + ".iso", entry, error) == false);
         EXPECT(client.stat(std::string(251, 'a') + ".iso", entry, error));
