@@ -6596,16 +6596,25 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "The Rift Store works again": ("La Rift Store vuelve a funcionar", "Rift Storeが再び使えるようになりました", "A Rift Store voltou a funcionar", "Il Rift Store funziona di nuovo"),
-    "The Rift Store has more apps than before": ("La Rift Store tiene más aplicaciones que antes", "Rift Storeのアプリが前より増えました", "A Rift Store tem mais aplicativos do que antes", "Il Rift Store ha più app di prima"),
+    "RiftPlay rooms no longer end when a Wii loses an answer": ("Las salas de RiftPlay ya no se cierran si una Wii pierde una respuesta", "Wiiが応答を失ってもRiftPlayの部屋が終わらなくなりました", "As salas do RiftPlay não terminam mais quando um Wii perde uma resposta", "Le stanze RiftPlay non finiscono più se una Wii perde una risposta"),
+    "Some European games no longer crash on NTSC": ("Algunos juegos europeos ya no fallan en NTSC", "一部のヨーロッパ版ゲームがNTSCで止まらなくなりました", "Alguns jogos europeus não travam mais em NTSC", "Alcuni giochi europei non si bloccano più in NTSC"),
+    "RiftWii has a theme of its own": ("RiftWii tiene su propio tema", "RiftWii専用のテーマができました", "O RiftWii tem seu próprio tema", "RiftWii ha un tema tutto suo"),
+    "Deleted channels no longer stay on Home": ("Los canales borrados ya no se quedan en Inicio", "削除したチャンネルがホームに残らなくなりました", "Canais apagados não ficam mais no Início", "I canali eliminati non restano più nella Home"),
+    "Menu music goes on after an Ogg song": ("La música del menú sigue tras una canción Ogg", "Oggの曲のあともメニューの音楽が続きます", "A música do menu continua após uma música Ogg", "La musica del menu continua dopo un brano Ogg"),
 })
 KO.update({
-    "The Rift Store works again": "Rift Store를 다시 사용할 수 있습니다",
-    "The Rift Store has more apps than before": "Rift Store의 앱이 전보다 많아졌습니다",
+    "RiftPlay rooms no longer end when a Wii loses an answer": "Wii가 응답을 놓쳐도 RiftPlay 방이 끝나지 않습니다",
+    "Some European games no longer crash on NTSC": "일부 유럽판 게임이 NTSC에서 더 이상 멈추지 않습니다",
+    "RiftWii has a theme of its own": "RiftWii 전용 테마가 생겼습니다",
+    "Deleted channels no longer stay on Home": "삭제한 채널이 홈에 남지 않습니다",
+    "Menu music goes on after an Ogg song": "Ogg 곡이 끝나도 메뉴 음악이 이어집니다",
 })
 FR.update({
-    "The Rift Store works again": "Le Rift Store fonctionne à nouveau",
-    "The Rift Store has more apps than before": "Le Rift Store propose plus d'applications qu'avant",
+    "RiftPlay rooms no longer end when a Wii loses an answer": "Les salons RiftPlay ne s'arrêtent plus si une Wii perd une réponse",
+    "Some European games no longer crash on NTSC": "Certains jeux européens ne plantent plus en NTSC",
+    "RiftWii has a theme of its own": "RiftWii a son propre thème",
+    "Deleted channels no longer stay on Home": "Les chaînes supprimées ne restent plus sur l'accueil",
+    "Menu music goes on after an Ogg song": "La musique du menu continue après un morceau Ogg",
 })
 
 def escape(s):
@@ -16560,10 +16569,16 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "The Rift Store works again":
-        "Rift Store снова работает",
-    "The Rift Store has more apps than before":
-        "В Rift Store больше приложений, чем раньше",
+    "RiftPlay rooms no longer end when a Wii loses an answer":
+        "Комнаты RiftPlay не закрываются, если Wii теряет ответ",
+    "Some European games no longer crash on NTSC":
+        "Некоторые европейские игры не вылетают в NTSC",
+    "RiftWii has a theme of its own":
+        "У RiftWii появилась своя тема",
+    "Deleted channels no longer stay on Home":
+        "Удалённые каналы не остаются на главном экране",
+    "Menu music goes on after an Ogg song":
+        "Музыка меню продолжается после песни Ogg",
     "Channel background":
         "Фон канала",
     "White":

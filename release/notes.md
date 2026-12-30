@@ -34,28 +34,36 @@ have it, or that haven't changed since the last release's tag.
 
 -->
 
-RiftWii {{VERSION}} brings the Rift Store back. It had been down, and now it's fixed and has more apps than before. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
+RiftWii {{VERSION}} fixes RiftPlay rooms that ended while a game was starting, and some European games that crashed when you set them to NTSC. RiftWii also has a theme of its own now. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
 
-**Everyone in a RiftPlay room needs this version**, even though RiftPlay itself hasn't changed.
+**Everyone in a RiftPlay room needs this version.**
 
-![The Rift Store]({{SCREENSHOTS}}2612-1650-store.png)
+![The new RiftWii theme on Home]({{SCREENSHOTS}}2612-1673-riftwii-theme.png)
 
 ## What changed
 
-- **The Rift Store works again.** It couldn't load its list of apps. You need this update for it: older versions still look for the list in its old place.
-- **There are more apps than before.** The store now has more than 300, with new games, emulators and tools among them.
-- A few of the older apps are no longer listed.
-- **The website's [Apps page](https://riftwii.com/apps.html)** shows the same apps.
+### RiftPlay
+- **A room no longer ends because the Wii loses one network answer.** Some Wii Sports rooms stood still for 15 seconds as the game started, and then everyone was dropped. RiftPlay now switches to a spare connection after about a second, and the game goes on.
+- **If someone drops out while the game is starting, the others are told right away.** Before, they waited 15 seconds.
 
-New apps can come to the store at any time, without a RiftWii update.
+### Games
+- **Some European games no longer crash when you set them to NTSC.** The same goes for American and Japanese games set to PAL 60. We found it in Wii Party, which looked for its language files in the wrong place. We only have the American version, so we tested that one on PAL 60.
+- **A mistake that could mix up a game's numbers is fixed.** RiftWii's own code could, very rarely, leave a game calculating with the wrong numbers. We found it while looking into a Wii Party game that froze after more than an hour. We can't say for sure that it was the cause.
+
+### Menu
+- **RiftWii has a theme of its own**, with the starry sky from our website. Pick it in Settings > Menu > Theme.
+- **Channels you deleted on the Wii Menu no longer stay on Home.** They're gone at the next start.
+- **Menu music goes on after an Ogg song.** In a folder or a playlist, the music stopped after the first one.
+- The menu starts faster when the music folder is full of MP3 songs and RiftWii's MP3 add-on is missing.
 
 ## What to test
 
-1. Open the Rift Store (the bag on Home, or Settings > Online > Rift Store). Does the list load?
-2. Install an app or two and start them.
-3. If an app doesn't install or start, tell us which one.
+1. Start a Wii Sports or Wii Party room in RiftPlay. Does everyone get into the game?
+2. If you can, play Wii Party for more than an hour. If it freezes or drops you, send a report from every console.
+3. Do you have a European game that crashed on NTSC? Try it again and tell us which one it is.
+4. Try the new theme. Is everything easy to read?
 
-We tried the store in an emulator so far, not yet on a real Wii. If something doesn't work, send a problem report (Settings > Help > Send a problem report).
+We tried all of this in an emulator so far, not yet on a real Wii. If something doesn't work, send a problem report (Settings > Help > Send a problem report).
 
 ## Known issues
 
@@ -63,7 +71,8 @@ We tried the store in an emulator so far, not yet on a real Wii. If something do
 - Every console needs this version. Older ones are turned away when they join.
 - A connection that changes before the game has started still ends the start.
 - In Mario Strikers Charged, a Classic Controller hasn't been tried, and with a cheat that changes how the game reads its controllers, each console only sees its own buttons.
-- London 2012 freezes on the ESRB page at the start on some real Wiis, and Wii Sports and Wii Party can stay on a black screen as they start. We haven't found out why yet. RiftWii saves what we need to know. Its opening movie also runs slightly apart on the consoles.
+- Wii Sports and Wii Party can stay on a black screen as they start. We fixed one cause in this version, but there may be another one. RiftWii saves what we need to know.
+- London 2012 freezes on the ESRB page at the start on some real Wiis. We haven't found out why yet, and RiftWii saves what we need to know. Its opening movie also runs slightly apart on the consoles.
 - Mario Sports Mix can stay on a black screen in the "Advanced How to Play Basketball" tutorial. We don't have the game, so your reports are all we have.
 - Wii Sports Resort can show each console a different match (other teammates and another crowd) without RiftPlay noticing.
 - Mario & Sonic at the Olympic Winter Games loads very slowly and goes out of step during a race.

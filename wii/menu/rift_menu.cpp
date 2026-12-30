@@ -5919,8 +5919,11 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"The Rift Store works again",
-	"The Rift Store has more apps than before",
+	"RiftPlay rooms no longer end when a Wii loses an answer",
+	"Some European games no longer crash on NTSC",
+	"RiftWii has a theme of its own",
+	"Deleted channels no longer stay on Home",
+	"Menu music goes on after an Ogg song",
 };
 
 static std::string WhatsNewText()

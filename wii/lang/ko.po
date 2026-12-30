@@ -3333,11 +3333,20 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "The Rift Store works again"
-msgstr "Rift Store를 다시 사용할 수 있습니다"
+msgid "RiftPlay rooms no longer end when a Wii loses an answer"
+msgstr "Wii가 응답을 놓쳐도 RiftPlay 방이 끝나지 않습니다"
 
-msgid "The Rift Store has more apps than before"
-msgstr "Rift Store의 앱이 전보다 많아졌습니다"
+msgid "Some European games no longer crash on NTSC"
+msgstr "일부 유럽판 게임이 NTSC에서 더 이상 멈추지 않습니다"
+
+msgid "RiftWii has a theme of its own"
+msgstr "RiftWii 전용 테마가 생겼습니다"
+
+msgid "Deleted channels no longer stay on Home"
+msgstr "삭제한 채널이 홈에 남지 않습니다"
+
+msgid "Menu music goes on after an Ogg song"
+msgstr "Ogg 곡이 끝나도 메뉴 음악이 이어집니다"
 
 msgid "Channel background"
 msgstr "채널 배경"

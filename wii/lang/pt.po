@@ -3333,11 +3333,20 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "The Rift Store works again"
-msgstr "A Rift Store voltou a funcionar"
+msgid "RiftPlay rooms no longer end when a Wii loses an answer"
+msgstr "As salas do RiftPlay não terminam mais quando um Wii perde uma resposta"
 
-msgid "The Rift Store has more apps than before"
-msgstr "A Rift Store tem mais aplicativos do que antes"
+msgid "Some European games no longer crash on NTSC"
+msgstr "Alguns jogos europeus não travam mais em NTSC"
+
+msgid "RiftWii has a theme of its own"
+msgstr "O RiftWii tem seu próprio tema"
+
+msgid "Deleted channels no longer stay on Home"
+msgstr "Canais apagados não ficam mais no Início"
+
+msgid "Menu music goes on after an Ogg song"
+msgstr "A música do menu continua após uma música Ogg"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"
