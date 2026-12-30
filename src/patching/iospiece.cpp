@@ -477,7 +477,7 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
     return true;
 }
 
-bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
+bool put_ios_disc_list(const D2xFragmentList& map, std::uint32_t device, std::uint8_t* out, std::size_t room, std::size_t& bytes,
                        std::string& error) {
     bytes = 0;
     if (map.size == 0 || map.size > IOSRT_DISC_MOST_SECTORS) {
@@ -504,7 +504,7 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
         add(entry.sector, entry.count);
     }
     if (pieces == 0) {
-        error = "the image has nothing on the card";
+        error = "the image has nothing in it";
         return false;
     }
     if (at < map.size) add(IOSRT_DISC_HOLE, map.size - at);
@@ -516,6 +516,7 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
     }
     put_be32(out + offsetof(iosrt_disc_list, sectors), map.size);
     put_be32(out + offsetof(iosrt_disc_list, pieces), pieces);
+    put_be32(out + offsetof(iosrt_disc_list, device), device);
     bytes = wanted;
     error.clear();
     return true;

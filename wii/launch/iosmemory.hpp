@@ -22,7 +22,7 @@ enum class IosPiece {
     Alone,  // the piece answers, and touches nothing of the IOS's own
     Look,   // it also finds the disc drive's program when the kernel loads it, and checks it
     Count,  // it also puts its detours in there, which count what goes by and pass it on,
-            // or answer it from a game's image on the card (StartIosPieceGame)
+            // or answer it from a game's image on the card or the USB drive (StartIosPieceGame)
 };
 
 // `mismatch_for_test` changes one word of the copy so the stub must refuse it
@@ -56,22 +56,32 @@ void SayWithIosPiece(const std::string& line);
 // away. Nothing is written to the card but the log.
 bool CompareIosCard(const std::string& path, std::string& error);
 
-// Why that piece can't play this game from the card, or empty. Asked before
+// The same with a file on the USB drive (its usb: path). libogc's USB driver is shut
+// down meanwhile, and stays so when the piece may still have the drive. Nothing is
+// written to the drive, and the piece has no way to.
+bool CompareIosUsb(const std::string& path, std::string& error);
+
+// Why that piece can't play this game from the card or the USB drive, or empty. Asked before
 // anything is changed.
 std::string IosPieceGameProblem(const LaunchSource& source);
 
-// Gives the piece the card and the game's image, which is in the disc drive's
-// place from then on. The log on the card ends here: later lines are on screen
+// Gives the piece the card or the USB drive with the game's image, which is in the
+// disc drive's place from then on. With the USB drive, libogc's USB stays off and the
+// card is RiftWii's as for a disc; that is refused, each with its reason, for more than
+// one drive that fits, and for controllers that would need /dev/usb/ven as the drive
+// does. With the card, the log on it ends here: later lines are on screen
 // and on the debug port, and reach the log only when the card comes back. After
-// a refusal RiftWii has the card again, unless the piece may still have it.
+// a refusal RiftWii has the device again, unless the piece may still have it.
 // `map` is what the drive's program sees as the disc: the game's own fragments, or an
 // RVZ's headers (prepare_piece_image).
 bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::string& error);
 
 // Whether the piece answers for the disc drive now.
 bool IosPieceHasGame();
+// The same, and the game is on the USB drive.
+bool IosPieceGameOnUsb();
 
-// Takes the card back after a launch that came back. Nothing when the piece has
+// Takes the card or the drive back after a launch that came back. Nothing when the piece has
 // no game.
 void EndIosPieceGame();
 

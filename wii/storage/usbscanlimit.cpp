@@ -172,6 +172,9 @@ bool UsbScanPending() {
 bool UsbScanPending(std::int32_t device) {
     return limited() && g_pool && g_pool->pending(device);
 }
+#ifdef RIFTWII_TEST_BUILD
+bool UsbRequestsUnanswered() { return g_pool && g_pool->unanswered(); }
+#endif
 }  // namespace riftwii::wii
 
 // libogc's storage calls use asynchronous USB requests followed by their own

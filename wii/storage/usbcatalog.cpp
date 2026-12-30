@@ -3505,6 +3505,11 @@ void release_usb_driver() {
     else if (g_usb_started) __io_usbstorage.shutdown();
     g_usb_started = false;
 }
+#ifdef RIFTWII_TEST_BUILD
+bool read_usb_sectors(std::uint32_t sector, std::uint32_t count, std::uint8_t* out) {
+    return g_raw_mounted && !g_usb_raw_disc && __io_usbstorage_sector_size == 512 && usb_read(sector, count, out);
+}
+#endif
 
 namespace {
 // Everything the menu has open in IOS, let go of for a reload into a cIOS

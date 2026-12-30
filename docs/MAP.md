@@ -279,6 +279,7 @@ The build compiles every folder into one, so no two files share a name.
 | --- | --- |
 | `homebrew.cpp`, `homebrew.hpp` | SD Homebrew app discovery, metadata and launch selection |
 | `usbcatalog.cpp` | Game images on the SD card and USB drives, the USB drive's volume, RVZ serving, the menu's file reads there |
+| `usbhold.cpp` | Keeping libogc's USB driver off while RiftWii's piece in IOS reads the USB drive, and naming that drive (`docs/OWN_IOS.md`); test builds only |
 | `umsdev.cpp` | d2x's USB device (`/dev/usb2`), read by the launch and handed to the runtime |
 | `sdio.cpp` | Raw SD card access (`/dev/sdio/slot0`) after libogc's driver is gone |
 | `d2xsd.cpp` | d2x's SD device (`/dev/sdio/sdhc`), when the game itself is on the card |
@@ -577,7 +578,8 @@ blocks, vectors and replies, including waits that time out.
 `iosstart_tests.cpp` runs the ARM words for starting an IOS from a MEM2 copy
 (`include/riftwii/iosstart.hpp`, `docs/OWN_IOS.md`) on a small ARM stand-in
 with both caches (`arm926.hpp`); `iospiece_tests.cpp` puts RiftWii's own piece
-into a made-up IOS and runs its ARM words there too; `iosimage_tests.cpp` reads
+into a made-up IOS and runs its ARM words there too, with made-up USB drives
+(`fake_usb_drives.hpp`); `iosimage_tests.cpp` reads
 made-up IOS boot content.
 
 Three suites compare today's code with a frozen copy of the code it
@@ -630,7 +632,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `streamsource.hpp` | Reads a disc image from a file for the three host tools |
 | `bannerdump.cpp` | Inspecting banner layouts, animation and textures |
 | `menusound_render.cpp` | Rendering a named Wii sound/sequence for inspection |
-| `make_bookshelf_theme.py`, `make_indigo_theme.py` | Generating the built-in themes' artwork |
+| `make_bookshelf_theme.py`, `make_indigo_theme.py`, `make_riftwii_theme.py` | Generating the built-in themes' artwork |
 | `make_dashboard_theme.py`, `make_wave_theme.py`, `make_plaza_theme.py`, `themepaint.py` | Generating the Dashboard, Wave and Plaza community themes (RiftWii/themes) from arithmetic alone: pictures, looping backdrops, sounds and music; `themepaint.py` holds Wave's and Plaza's shared painting and sound helpers |
 | `shrink_theme_pictures.py` | Makes a theme's PNGs smaller with no visible change (6-bit colour; backdrop frames as the menu's RGB565) |
 | `make_case_colours.py`, `make_offline_games.py` | GameTDB-derived case-color and offline-game tables |

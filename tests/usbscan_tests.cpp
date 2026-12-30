@@ -186,6 +186,10 @@ void test_stuck_slots_and_recovery() {
         const std::uint64_t deadline = io.now + 10000000;
         EXPECT(pool.run(io, request, caller.data(), deadline) == UsbScanTransfer::kTimeout);
         EXPECT(pool.pending());
+        // A new scan starts without them, but IOS still has their buffers.
+        pool.begin_scan();
+        EXPECT(!pool.pending());
+        EXPECT(pool.unanswered());
         EXPECT(io.submitted == 1);
         EXPECT(io.abandoned_count == (i == 0 ? 0 : 1));
         if (i != 0) {

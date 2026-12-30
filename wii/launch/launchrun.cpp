@@ -267,7 +267,7 @@ Session::~Session() {
 #ifdef RIFTWII_TEST_BUILD
     if (from_ios_piece) {
         close_piece_image();
-        EndIosPieceGame();  // first: until then it has the card
+        EndIosPieceGame();  // first: until then it has the card or the drive
     }
 #endif
     release_wiinet_plugin("the Wii netplay launch ended");
@@ -568,7 +568,9 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
         const std::string user = LaunchCardUser();
         if (!user.empty()) {
             s.from_ios_piece = false;
-            error = "the card is the game's alone with RiftWii's piece, and this launch has " + user;
+            error = source.kind == LaunchSource::Kind::Usb
+                        ? "a game RiftWii's piece reads from the USB drive can't have this yet: " + user
+                        : "the card is the game's alone with RiftWii's piece, and this launch has " + user;
             return false;
         }
     }
