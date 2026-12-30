@@ -13,6 +13,9 @@
 #include <cstring>
 
 #include "covers.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "d2xsd.hpp"
+#endif
 #include "log.hpp"
 #include "netsock.hpp"
 #include "memlimits.hpp"
@@ -145,6 +148,9 @@ bool CanRestart() {
     // A restart forgets the hold and need not load IOS anew (autorun), so libogc's USB
     // could start beside the piece. Leaving RiftWii brings up another IOS instead.
     if (usb_held_by_ios_piece()) return false;
+    // A restart forgets the hold and mounts the card before any IOS reload, so a second
+    // driver could start beside the piece's. Leaving RiftWii brings up another IOS instead.
+    if (sd_held_by_ios_piece()) return false;
 #endif
     return snapshot()->magic == kSnapshotMagic && snapshot()->size == data_size();
 }
