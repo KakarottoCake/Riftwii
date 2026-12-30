@@ -1121,10 +1121,12 @@ void test_piece_question() {
     EXPECT_TRUE(piece_buttons_answer(true, true, false, true) == Answer::None);
     EXPECT_TRUE(piece_buttons_answer(false, true, true, true) == Answer::None);
     EXPECT_TRUE(piece_buttons_answer(true, true, true, true) == Answer::None);
-    for (const char* const word : {"yes", "menu", "leave"})
+    for (const char* const word : {"yes", "menu", "leave", "fail"})
         EXPECT_TRUE(piece_file_answer(word, false, true) == Answer::None);
     EXPECT_TRUE(piece_file_answer("yes", true, true) == Answer::Start);
     EXPECT_TRUE(piece_file_answer("yes", true, false) == Answer::None);
+    EXPECT_TRUE(piece_file_answer("fail", true, true) == Answer::Start);
+    EXPECT_TRUE(piece_file_answer("fail", true, false) == Answer::None);
     EXPECT_TRUE(piece_file_answer("menu", true, false) == Answer::Menu);
     EXPECT_TRUE(piece_file_answer("leave", true, true) == Answer::Leave);
     for (const char* const word : {"", "no", "yes\n", "Yes"})

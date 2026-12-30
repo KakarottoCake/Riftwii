@@ -222,10 +222,12 @@ public:
             if (!in_dolphin) Say("Piece request: " RIFTWII_PIECE_AGAIN_FILE " is ignored: this is not Dolphin");
         }
         g_answered_by_test_card = answer != PieceAnswer::None;
+        const bool fail = answer == PieceAnswer::Start && file == "fail";
+        if (fail) fail_next_sd_write();
         if (!g_answered_by_test_card) answer = AskPlayer(may_start);
         Say(std::string("Piece request: the answer is ") +
             (answer == PieceAnswer::Start ? "yes" : answer == PieceAnswer::Menu ? "menu" : "leave") +
-            (g_answered_by_test_card ? ", from the test card's file" : ""));
+            (g_answered_by_test_card ? ", from the test card's file" : "") + (fail ? ", and the next write fails on purpose" : ""));
         return answer;
     }
 

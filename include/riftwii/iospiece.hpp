@@ -218,7 +218,8 @@ enum class PieceAnswer {
 };
 // One controller's buttons. Two answers at once are none. A refused request has no Start.
 PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start);
-// A test card's file: just `yes`, `menu` or `leave`, and only in Dolphin.
+// A test card's file: just `yes`, `menu` or `leave`, or `fail` (yes, with a made-up failure after it).
+// Only in Dolphin.
 PieceAnswer piece_file_answer(const std::string& text, bool in_dolphin, bool may_start);
 
 // What piece_again needs of the card and the player.

@@ -822,7 +822,7 @@ PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start) {
 
 PieceAnswer piece_file_answer(const std::string& text, bool in_dolphin, bool may_start) {
     if (!in_dolphin) return PieceAnswer::None;
-    if (text == "yes") return may_start ? PieceAnswer::Start : PieceAnswer::None;
+    if (text == "yes" || text == "fail") return may_start ? PieceAnswer::Start : PieceAnswer::None;
     if (text == "menu") return PieceAnswer::Menu;
     return text == "leave" ? PieceAnswer::Leave : PieceAnswer::None;
 }

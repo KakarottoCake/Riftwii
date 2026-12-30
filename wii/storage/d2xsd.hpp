@@ -102,6 +102,8 @@ bool sd_write_failed();
 // While on, the first of those also does what keep_sd_unwritten does, before the next write,
 // from whatever thread, gets to the card.
 void first_failed_sd_write_ends_all(bool on);
+// For a test in Dolphin, whose card never fails: the next write fails, and never gets to the card.
+void fail_next_sd_write();
 // libogc's driver without its write, for a card that must stay as it is until the player has
 // answered; whoever mounts it with sd_interface() again ends that.
 const DISC_INTERFACE* sd_interface_only_read();

@@ -601,7 +601,7 @@ if(BUILD_TESTING)
     target_compile_options(d2xsd_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     # What ends all writes to the card for good, each in a run of its own: 0 up to the last number,
     # which the test's own table must match to compile.
-    set(d2xsd_last_write 25)
+    set(d2xsd_last_write 26)
     target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD RIFTWII_D2XSD_LAST_WRITE=${d2xsd_last_write})
     add_test(NAME d2xsd COMMAND d2xsd_tests)
     foreach(last RANGE ${d2xsd_last_write})

@@ -537,7 +537,8 @@ RiftWii's menu is open is first looked at in the same way. With a request on it,
 that can't be read, the menu leaves it alone and goes on without a card; the next start asks.
 
 In Dolphin nobody can answer. There a test card's `sd:/riftwii/test/piece_again` with just `yes`, `menu`
-or `leave` in it, and no line end, does, in test builds only, and the log says so in one line. **On a console
+or `leave` in it, and no line end, does, in test builds only, and the log says so in one line. `fail` is `yes`
+with a failure made up: RiftWii's driver says that the next write failed, and never sends it. **On a console
 the file is ignored**, with a line on screen. Dolphin with the console's real IOS does not have the device by
 which RiftWii knows it otherwise, so RiftWii also looks whether the processor's data cache is missing: a
 change that is thrown out of the cache is lost on a console, but not in Dolphin (unless its cache
