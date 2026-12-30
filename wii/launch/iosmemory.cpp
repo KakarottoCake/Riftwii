@@ -905,10 +905,12 @@ bool EndGameInPiece(std::string& why) {
         for (int tries = 0; known && cleared == 0 && tries < kStopTries && (tries == 0 || stopped != 0); ++tries)
             stopped = AskAlone(device.stop, nullptr, 0, known, device.limit_ms);
     };
-    if (drive) stop(kDrive);
+    // The card first, as the log is on it: after a request without an answer nothing
+    // more is asked, and a drive can leave one unanswered more easily than the card.
     if (card) stop(kCard);
+    if (drive) stop(kDrive);
     if ((!drive || g_drive_turn.is_over()) && (!card || g_card_turn.is_over())) g_piece_has_game = false;
-    // The card first: the log is on it.
+    // Taken back in the same order.
     const bool card_back = !card || TakeCard(why);
     std::string drive_why;
     const bool drive_back = !drive || TakeDrive(drive_why);

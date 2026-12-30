@@ -377,9 +377,15 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
 - **Nothing of RiftWii's writes to the card while such a game runs**, wherever the game
   is. Riivolution's "file" device is off, as it can write; the log says so, and a pack that needs it
   has to do without. That holds for a game on USB too, although the card is still RiftWii's own
-  then. With packs, that game's own way to the SD card is closed as well: it finds no card. A
-  pack's memory patch that names the card slot is refused. A USB game *without* packs can
-  still use the card itself, with its own driver, as it does from a disc, and write to it.
+  then. A pack's memory patch that names the card slot is refused.
+- **A game with its own SD card driver** (Super Smash Bros. Brawl, for one) is another matter,
+  because that is the game itself. Whether it reaches the card depends on RiftWii's code beside it:
+  - From the card, and as an RVZ on USB too, the piece has the card. The launch is refused when the
+    game's program names the card slot. A part that the game loads later is not seen (below).
+  - An ISO or a WBFS on USB with packs that replace files has RiftWii's code beside it. The game
+    finds no card.
+  - An ISO or a WBFS on USB without packs, or with packs of nothing but memory patches, has no such code.
+    The game can use the card as it does from a disc, and write to it.
 - Up to the game's start RiftWii writes its log and its usual small files to the card, unless the
   piece has it. Screenshots and the crash recorder, where they are on, write to the console's
   own memory, as in every game.
@@ -425,12 +431,12 @@ Known limits:
 - **A game that loads another IOS while it runs.** The new IOS has no piece in it, so
   the game loses its disc at that moment. RiftWii refuses Wii Fit Plus and Call of Duty 3,
   the two that d2x has a rule for. There may be others.
-- **A game that uses the SD card itself.** Then two drivers would have the card at
-  once. RiftWii refuses a game whose program, or a pack's memory patch, names the card slot.
+- **A game that uses the SD card itself while the piece has the card.** Then two drivers would
+  have it at once. RiftWii refuses a game whose program, or a pack's memory patch, names the card slot.
   A part that the game loads later is not seen. Where RiftWii's code is beside the game, such
   a late open gets "no such device", and the launch is refused if the game's functions
-  for opening a device could not be hooked for that; a game without packs that is no RVZ
-  does not have that code.
+  for opening a device could not be hooked for that. A WBFS or an ISO without packs, or with packs of nothing
+  but memory patches, does not have that code.
 - **Nothing to see after the start.** A read that fails then shows only as the game's
   own disc error.
 
@@ -735,7 +741,7 @@ an RVZ on USB. That version has run in the host tests only.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
 - **The game's own Reset** with a pack or an RVZ (see "How the card and the drive are shared").
-- **A game that finds no card** because packs are beside it on USB.
+- **A game on USB with its own SD card driver**, with or without packs.
 - **The piece's USB reads and a game from a USB drive on a real Wii.** Both halves, the
   piece and RiftWii's hand-over, ran together in Dolphin only, with its made-up drive,
   which never stalls, sleeps, is slow or gets unplugged. The piece's answers to all of

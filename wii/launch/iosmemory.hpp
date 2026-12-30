@@ -70,13 +70,14 @@ std::string IosPieceGameProblem(const LaunchSource& source);
 std::string IosPieceHeldProblem();
 
 // Gives the piece the card or the USB drive with the game's image, which is in the
-// disc drive's place from then on; for an RVZ on a USB drive both. With the USB drive,
-// libogc's USB stays off, the packs on it are read through the piece (ums::Open), and the
-// card is RiftWii's as for a disc, unless the game is an RVZ; that is refused, each with its reason, for more than
-// one drive that fits, and for controllers that would need /dev/usb/ven as the drive
-// does. With the card, the log on it ends here: later lines are on screen
-// and on the debug port, and reach the log only when the card comes back. After
-// a refusal RiftWii has the device again, unless the piece may still have it.
+// disc drive's place from then on. With an ISO or a WBFS on a USB drive the piece gets the
+// drive, and the card stays RiftWii's as for a disc. With an RVZ there it gets both.
+// While it has the drive, libogc's USB stays off, and packs on the drive or the RVZ are
+// read through the piece (ums::Open). Refused, each with its reason: more than one drive
+// that fits, and controllers that would need /dev/usb/ven as the drive does.
+// While it has the card, the log on it has ended: later lines are on screen and on the
+// debug port, and reach the log only when the card comes back. After a refusal RiftWii
+// has the devices again, unless the piece may still have them.
 // `map` is what the drive's program sees as the disc: the game's own fragments, or an
 // RVZ's headers (prepare_piece_image).
 bool StartIosPieceGame(const ImageGame& game, const D2xFragmentList& map, std::string& error);
