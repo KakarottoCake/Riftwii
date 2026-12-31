@@ -47,14 +47,16 @@ uses it. Some games show their "no memory card" message once.
 ## How it works
 
 `runtime/gc/gc_state.h` (format, buttons, checks), `gc_state_game.h` (inside the
-game), `gc_pack.h` (packing), `gc_state_switch` in `gc_entry.S` (the
+game), `gc_pack.h` (packing), `gc_list.h` (where the
+graphics chip stands in its command list), `gc_state_switch` in `gc_entry.S` (the
 processor), and `prepare_gc_state_file` in `plugins/gamecube/gcnative.cpp` (the
 file). `tests/gcstate_tests.cpp` covers what does not need a game.
 
 1. **The moment.** The combo is looked for in the PADRead hook, so the thread
    that reads the pads is the one running and every other thread's registers
    are in memory. The state waits until no disc, SD or memory card work is
-   under way, the graphics chip has finished what it was given, and the DSP has
+   under way, the graphics chip has finished what it was given (or stands where
+   the game told it to stop), and the DSP has
    finished the current sound buffer (`gc_state_unready`). A state taken in the
    middle would leave the game waiting for an answer that came long ago. After
    1.5 seconds without a perfect moment a good one will do, after 3 a passable
@@ -72,7 +74,13 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
    sent after it to a buffer of RiftWii's, and the last one to arrive tells
    (`gc_state_take_pipe`). WPAR's "not empty" bit is no help: games wait for it
    to clear with bytes left in there (Mario Party 4 at its start). After a load
-   the chip's texture cache is emptied from a command list of RiftWii's own.
+   a command list of RiftWii's own empties the chip's texture cache and sets the
+   last mark it came past (GXReadDrawSync): Star Fox Adventures waits for the
+   next one and would stand still for ever. The chip takes the list 32 bytes at
+   a time, so it may have the first part of a command only (Custom Robo and
+   Super Mario Strikers read their controllers while they draw). `gc_list.h`
+   finds how much, reading the list from the last end of a picture on (when that
+   does not tell, there is no save), and a load ends its own list with that part.
 5. **RiftWii's own part.** Its alarms are links in the game's alarm queue, so
    they travel with it (`gc_state_own_piece`: a new alarm belongs there).
    What belongs to the console now stays: the controllers, the open SD card and
@@ -90,6 +98,9 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
   after a save or a load: the hardware cannot be told to go on in its middle.
 - A state brings back what the game asked of the Wii Remotes' motors, but the
   adapter's controllers are not stopped for the pause.
+- The state's file is made before the loader knows everything about the game.
+  When it then has to turn save states off (no memory card functions found, no
+  memory left), the file stays on the SD card, unused.
 - A read error halfway through a load leaves no game to go back to: RiftWii
   returns to its menu. The game's memory card saves are written before a load
   starts.

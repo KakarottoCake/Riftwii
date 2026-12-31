@@ -3,8 +3,10 @@
 // GameCube save states (runtime/gc/gc_state.h, gc_pack.h): the packing, the
 // buttons, the file's pieces and what a state is checked for. What runs in
 // a game (gc_state_game.h) is tested in an emulator.
+#include "gc_list.h"
 #include "gc_state.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -70,10 +72,11 @@ void test_pack_shapes() {
             while (in.size() < words) {
                 const std::uint32_t run = 1u + random() % (random() % 3 == 0 ? 1400u : 12u);
                 const std::uint32_t kind = random() % 3;
-                const std::uint32_t from = in.empty() ? 0 : random() % in.size();
+                const bool nothing_to_copy = in.empty();
+                const std::uint32_t from = nothing_to_copy ? 0 : random() % in.size();
                 const std::uint32_t value = random() % values;
                 for (std::uint32_t i = 0; i < run && in.size() < words; ++i)
-                    in.push_back(kind == 0 ? random() : kind == 1 || in.empty() ? value : in[from + i]);
+                    in.push_back(kind == 0 ? random() : kind == 1 || nothing_to_copy ? value : in[from + i]);
             }
             there_and_back(in);
             // A room too small is noticed, whatever its size.
@@ -282,6 +285,240 @@ void test_file_room() {
     EXPECT_TRUE(sizeof(gc_state_header) <= GC_STATE_SECTOR && sizeof(gc_state_report) <= GC_STATE_SECTOR);
 }
 
+// ---- The graphics chip's list -----------------------------------------
+
+using Bytes = std::vector<std::uint8_t>;
+
+void put_number(Bytes& out, std::uint32_t value, int bytes) {
+    while (bytes-- != 0) out.push_back(static_cast<std::uint8_t>(value >> (8 * bytes)));
+}
+
+void put_cp(Bytes& out, std::uint32_t reg, std::uint32_t word) {
+    out.push_back(GC_LIST_CP);
+    put_number(out, reg, 1);
+    put_number(out, word, 4);
+}
+
+void put_finish(Bytes& out) {
+    out.push_back(GC_LIST_BP);
+    put_number(out, 0x45000002u, 4);
+}
+
+// Format 1: a position of three floats and a colour of four bytes in the
+// list, a normal by a number of two bytes, and one texture place of two
+// half-words. 12 + 4 + 2 + 4 bytes.
+constexpr std::uint32_t kVertexBytes = 22;
+constexpr std::uint32_t kParts = 1u << 9 | 3u << 11 | 1u << 13;
+constexpr std::uint32_t kTextures = 1u;
+constexpr std::uint32_t kSizes = 1u | 4u << 1 | 5u << 14 | 1u << 21 | 3u << 22;
+
+void put_shape(Bytes& out) {
+    put_cp(out, 0x50, kParts);
+    put_cp(out, 0x60, kTextures);
+    put_cp(out, 0x71, kSizes);
+}
+
+// A command that draws, sets something or does nothing.
+void put_command(Bytes& out, std::mt19937& random) {
+    const auto bytes = [&](std::uint32_t count) {
+        for (std::uint32_t i = 0; i < count; ++i) out.push_back(static_cast<std::uint8_t>(random() % 0x60u));
+    };
+    switch (random() % 7) {
+        case 0: out.push_back(GC_LIST_NOTHING); break;
+        case 1: out.push_back(GC_LIST_VERTEX_CACHE); break;
+        case 2: out.push_back(GC_LIST_BP); bytes(4); out[out.size() - 4] = 0x28; break;
+        case 3: put_cp(out, 0x30, random()); break;
+        case 4: {
+            const std::uint32_t words = 1u + random() % 16u;
+            out.push_back(GC_LIST_XF);
+            put_number(out, words - 1u, 2);
+            put_number(out, random() & 0xFFFFu, 2);
+            bytes(4 * words);
+            break;
+        }
+        case 5: out.push_back(static_cast<std::uint8_t>(0x20u + 8u * (random() % 4u))); bytes(4); break;
+        default: {
+            const std::uint32_t vertices = random() % 40u;
+            out.push_back(static_cast<std::uint8_t>(0x91u + 8u * (random() % 4u)));
+            put_number(out, vertices, 2);
+            bytes(vertices * kVertexBytes);
+        }
+    }
+}
+
+// `list` as the newest part of a ring, the chip `behind` bytes behind the
+// CPU; what is told about the chip's place.
+bool place_in_ring(const Bytes& list, std::uint32_t behind, std::uint32_t write, const Bytes& memory,
+                   gc_list_place& place) {
+    constexpr std::uint32_t kRing = 0x20000;
+    Bytes ring(kRing, 0xFF);  // no command, and no mark
+    for (std::size_t i = 0; i < list.size(); ++i) ring[(write + kRing - list.size() + i) % kRing] = list[i];
+    std::memset(&place, 0xEE, sizeof(place));
+    return gc_list_find_place(ring.data(), kRing, (write + kRing - behind) % kRing, write, memory.data(),
+                              static_cast<std::uint32_t>(memory.size()), &place) != 0;
+}
+
+void test_list_places() {
+    std::mt19937 random(7);
+    const Bytes no_memory;
+    gc_list_place place;
+    for (int round = 0; round < 400; ++round) {
+        Bytes list;
+        put_finish(list);
+        put_shape(list);
+        std::vector<std::size_t> starts;
+        for (int i = 0; i < 60; ++i) {
+            starts.push_back(list.size());
+            put_command(list, random);
+        }
+        const std::size_t end = list.size();
+        const std::uint32_t write = random() % 0x20000u;  // often across the ring's end
+        // The chip anywhere in the commands: what it took of the last one.
+        const std::size_t cut = starts[0] + random() % (end - starts[0] + 1);
+        std::size_t start = 0;
+        for (std::size_t at : starts)
+            if (at <= cut) start = at;
+        if (cut == end) start = end;
+        EXPECT_TRUE(place_in_ring(list, static_cast<std::uint32_t>(end - cut), write, no_memory, place));
+        EXPECT_EQ(place.taken, cut - start);
+        if (place.taken != 0) {
+            EXPECT_EQ(place.drawing, list[start] >= GC_LIST_DRAW ? 1u : 0u);
+            if (place.drawing) {
+                EXPECT_EQ(place.shape[0], kParts);
+                EXPECT_EQ(place.shape[1], kTextures);
+                EXPECT_EQ(place.shape[2], kSizes);
+            }
+        }
+    }
+}
+
+void test_list_marks() {
+    const Bytes no_memory;
+    gc_list_place place;
+    // No mark at all: nothing to go by.
+    Bytes list;
+    put_shape(list);
+    EXPECT_TRUE(!place_in_ring(list, 0, 500, no_memory, place));
+    EXPECT_TRUE(!gc_list_find_place(list.data(), 0, 0, 0, nullptr, 0, &place));
+    // How vertices look, told a picture before the last mark.
+    put_finish(list);
+    put_shape(list);
+    put_finish(list);
+    list.push_back(0x99);
+    put_number(list, 3, 2);
+    for (int i = 0; i < 40; ++i) list.push_back(1);
+    EXPECT_TRUE(place_in_ring(list, 0, 30, no_memory, place));
+    EXPECT_EQ(place.taken, 43u);
+    EXPECT_EQ(place.drawing, 1u);
+    // ... and never told.
+    list.clear();
+    put_finish(list);
+    list.push_back(0x99);
+    put_number(list, 3, 2);
+    EXPECT_TRUE(!place_in_ring(list, 0, 30, no_memory, place));
+    // A counted place is a mark, two different numbers are not.
+    for (const bool same : {true, false}) {
+        list.clear();
+        list.push_back(GC_LIST_BP);
+        put_number(list, 0x48001234u, 4);
+        list.push_back(GC_LIST_BP);
+        put_number(list, same ? 0x47001234u : 0x47001235u, 4);
+        list.push_back(GC_LIST_BP);
+        list.push_back(0x20);
+        EXPECT_EQ(place_in_ring(list, 0, 9000, no_memory, place), same);
+        if (same) EXPECT_EQ(place.taken, 2u);
+    }
+    // So is a picture's copy to the screen, but not one to a texture.
+    for (const bool to_screen : {true, false}) {
+        list.clear();
+        list.push_back(GC_LIST_BP);
+        put_number(list, 0x4B03260Bu, 4);
+        list.push_back(GC_LIST_BP);
+        put_number(list, to_screen ? 0x52004803u : 0x52000803u, 4);
+        list.push_back(GC_LIST_XF);
+        EXPECT_EQ(place_in_ring(list, 0, 77, no_memory, place), to_screen);
+        if (to_screen) EXPECT_EQ(place.taken, 1u);
+    }
+    // A called list tells how vertices look; one outside memory does not.
+    Bytes memory(64, 0);
+    Bytes called;
+    put_shape(called);
+    std::copy(called.begin(), called.end(), memory.begin() + 32);
+    for (const std::uint32_t address : {0x80000020u, 0x00000020u, 0x00000040u, 0x0000002Fu}) {
+        list.clear();
+        put_finish(list);
+        list.push_back(GC_LIST_CALL);
+        put_number(list, address, 4);
+        put_number(list, 18, 4);
+        list.push_back(0x99);
+        put_number(list, 1, 2);
+        list.push_back(7);
+        const bool told = (address & 0xFFu) == 0x20u;
+        EXPECT_EQ(place_in_ring(list, 0, 100, memory, place), told);
+        if (told) EXPECT_EQ(place.taken, 4u);
+    }
+}
+
+// A long list called again and again is given up in time, a short one not.
+void test_list_effort() {
+    gc_list_place place;
+    const Bytes memory(0x10000, GC_LIST_NOTHING);
+    for (const std::uint32_t calls : {3u, 5u}) {
+        Bytes list;
+        put_finish(list);
+        for (std::uint32_t i = 0; i < calls; ++i) {
+            list.push_back(GC_LIST_CALL);
+            put_number(list, 0x80000000u, 4);
+            put_number(list, 0x10000u, 4);
+        }
+        EXPECT_EQ(place_in_ring(list, 0, 100, memory, place), calls * 0x10000u < GC_LIST_COMMANDS_MAX);
+    }
+}
+
+// The sizes of a vertex's parts, each against the SDK's description.
+void test_vertex_sizes() {
+    gc_list_shape shape{};
+    shape.known = 0xFFFFFFFFu;
+    const auto bytes = [&](std::uint32_t parts, std::uint32_t textures, std::uint32_t a, std::uint32_t b = 0,
+                           std::uint32_t c = 0) {
+        shape.word[0] = parts;
+        shape.word[1] = textures;
+        shape.word[2 + 5] = a;
+        shape.word[10 + 5] = b;
+        shape.word[18 + 5] = c;
+        return gc_list_vertex(&shape, 5);
+    };
+    EXPECT_EQ(bytes(0x1FF, 0, 0), 9u);                             // nine numbers of matrices
+    EXPECT_EQ(bytes(1u << 9, 0, 0), 2u);                           // two bytes
+    EXPECT_EQ(bytes(1u << 9, 0, 1u | 3u << 1), 6u);                // three half-words
+    EXPECT_EQ(bytes(2u << 9, 0, 1u | 4u << 1), 1u);                // by a number of a byte
+    EXPECT_EQ(bytes(3u << 9, 0, 1u | 4u << 1), 2u);                // ... of two
+    EXPECT_EQ(bytes(1u << 11, 0, 4u << 10), 12u);                  // a normal in floats
+    EXPECT_EQ(bytes(1u << 11, 0, 1u << 9 | 1u << 10), 9u);         // with its two tangents, in bytes
+    EXPECT_EQ(bytes(3u << 11, 0, 1u << 9), 2u);                    // by one number for all three
+    EXPECT_EQ(bytes(3u << 11, 0, 1u << 9 | 1u << 31), 6u);         // by three
+    const std::uint32_t colors[] = {2, 3, 4, 2, 3, 4};
+    for (std::uint32_t format = 0; format < 6; ++format) {
+        EXPECT_EQ(bytes(1u << 13, 0, format << 14), colors[format]);
+        EXPECT_EQ(bytes(1u << 15, 0, format << 18), colors[format]);
+    }
+    // Each texture place alone: one byte, then two floats.
+    const struct { int word; int shift; } places[] = {{0, 21}, {1, 0}, {1, 9}, {1, 18}, {1, 27}, {2, 5}, {2, 14}, {2, 23}};
+    for (int i = 0; i < 8; ++i) {
+        const std::uint32_t two_floats = (1u | 4u << 1) << places[i].shift;
+        EXPECT_EQ(bytes(0, 1u << (2 * i), 0), 1u);
+        EXPECT_EQ(bytes(0, 1u << (2 * i), places[i].word == 0 ? two_floats : 0, places[i].word == 1 ? two_floats : 0,
+                        places[i].word == 2 ? two_floats : 0), 8u);
+        EXPECT_EQ(bytes(0, 3u << (2 * i), 0), 2u);
+        // Only what a vertex depends on has to be told.
+        shape.known = 3u | 1u << (2 + 8 * places[i].word + 5);
+        EXPECT_EQ(bytes(0, 1u << (2 * i), 0), 1u);
+        shape.known = ~(1u << (2 + 8 * places[i].word + 5));
+        EXPECT_EQ(bytes(0, 1u << (2 * i), 0), 0u);
+        shape.known = 0xFFFFFFFFu;
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -295,6 +532,10 @@ int main() {
     test_check();
     test_card();
     test_file_room();
+    test_vertex_sizes();
+    test_list_places();
+    test_list_marks();
+    test_list_effort();
     if (g_failures == 0) std::cout << "All GameCube save state tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

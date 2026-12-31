@@ -5847,8 +5847,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // The game as it starts, with every change made to it, RiftWii's
         // code in it, and where RiftWii's parts are.
         GcStateStart start;
-        for (const Section& s : dol.text) start.add(s.data(), s.size());
-        for (const Section& s : dol.data) start.add(s.data(), s.size());
+        for (const auto* sections : {&dol.text, &dol.data}) {
+            for (const Section& s : *sections) {
+                start.add(s.address);
+                start.add(s.data(), s.size());
+            }
+        }
+        start.add(dol.bss);
+        start.add(dol.bss_size);
         start.add(mem2_stage.data(), h.size);
         start.add(fst.data(), fst.size());  // the disc's files, and the mods'
         if (second.on) start.add(second.boot.data(), second.boot.size());

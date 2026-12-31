@@ -133,6 +133,7 @@ struct gc_state_hardware {
     uint16_t cp_control;
     uint16_t pe[5];            /* 0xCC001000 to 0x08: how the CPU's own pixels are drawn */
     uint32_t pe_signals;       /* which of the chip's two signals interrupt the game */
+    uint32_t pe_token;         /* the last mark in the list the chip came past (GXReadDrawSync) */
     uint32_t pi_fifo[3];       /* the CPU's end of the list */
     uint32_t pi_mask;
     uint32_t dsp_masks;
@@ -151,6 +152,12 @@ struct gc_state_hardware {
      * wait for 32 to be together. */
     uint32_t pipe_bytes;
     uint8_t pipe[GC_STATE_PIPE_BYTES];
+    /* What the chip had taken of a command whose rest was still to come
+     * (struct gc_list_place): the bytes are in the list, which is a part of
+     * the game's memory. */
+    uint32_t list_taken;
+    uint32_t list_drawing;
+    uint32_t list_shape[5];
 };
 
 /* RiftWii's own fields that belong to the game: see gc_state_game.h's

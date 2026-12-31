@@ -1148,10 +1148,13 @@ void gc_di_finish(struct gc_rt_context* ctx, uint32_t cb, int with_imm, uint32_t
 }
 
 /* A frame buffer register's address: bits 0-23, shifted by 5 when bit 28
- * (the page offset) is set, as the SDK writes it. */
+ * (the page offset) of the top field's register is set, as the SDK does for a
+ * picture above 16 MB (Super Mario Strikers). That bit counts for both fields:
+ * without it the bottom field's address points into the game's code. */
+#define GC_VI_FB_SHIFTED 0x10000000u
 static uint32_t gc_vi_fb(uint32_t reg) {
-    const uint32_t v = gc_read32(reg);
-    return (v & 0x10000000u) ? (v & 0x00FFFFFFu) << 5 : (v & 0x00FFFFFFu);
+    const uint32_t address = gc_read32(reg) & 0x00FFFFFFu;
+    return (gc_read32(GC_VI_TFBL) & GC_VI_FB_SHIFTED) != 0 ? address << 5 : address;
 }
 /* Whether the VI shows a picture now: on, with active lines and a frame
  * buffer in MEM1. The SDK blanks the screen by setting no active lines
@@ -4797,7 +4800,6 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
     if (status != 0)
         ctx->pad_idle = gc_ports_idle_update((const uint8_t*)(uintptr_t)status, native, ctx->pad_transfer_reads);
     gc_guard(ctx);  /* once a frame: IOS rewrites its counter there all the time */
-    gc_stream_fetch(ctx);  /* the music ring's top-up, once a frame */
     /* The adapter's controllers first: they take their ports before the
      * Wii Remotes fill what is left (gc_gcad.h). */
     if (ctx->gcad && status != 0) {
@@ -4891,6 +4893,9 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
      * as the one that saved the state. */
     gc_state_check_pads(ctx, (uint8_t*)(uintptr_t)status, n);
 #endif
+    /* The music ring's top-up, once a frame. After the save states' look:
+     * they wait for the SD card, and it keeps the card busy for a while. */
+    gc_stream_fetch(ctx);
     /* The test of a disc change, with no game that asks for one: the
      * motor stopped as DVDLowStopMotor would stop it, disc 2 going in two
      * seconds later and disc 1 again after the second stop. */

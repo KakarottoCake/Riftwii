@@ -6,6 +6,8 @@
 #ifndef RIFTWII_GC_STATE_GAME_H
 #define RIFTWII_GC_STATE_GAME_H
 
+#include "gc_list.h"
+
 #define GC_STATE_HOLD_TICKS 24300000u      /* 0.4 s: the combo held this long */
 /* How long an action looks for the best moment, then for a good one, then
  * for a passable one, before it is given up. */
@@ -26,10 +28,19 @@
 
 #define GC_STATE_CP_FIFO 0xCC000020u       /* 16 half-words: base, end, marks, distance, write, read, breakpoint */
 #define GC_STATE_CP_FIFO_COUNT 16u
+/* The 32-bit addresses in there, each two of them. */
+#define GC_STATE_LIST_BASE 0u
+#define GC_STATE_LIST_END 1u               /* its last 32 bytes */
+#define GC_STATE_LIST_WAITING 4u           /* bytes, not an address */
+#define GC_STATE_LIST_WRITE 5u
+#define GC_STATE_LIST_READ 6u
+#define GC_STATE_LIST_TAKEN_MAX 0x10000u   /* what fits struct gc_state_work's stream, with the commands before it */
+#define GC_STATE_LIST_TICKS 607500u        /* 10 ms */
 #define GC_STATE_CP_DISTANCE 0xCC000030u   /* two half-words: bytes waiting in the list */
 #define GC_STATE_PE 0xCC001000u
 #define GC_STATE_PE_COUNT 5u
 #define GC_STATE_PE_SIGNALS 0xCC00100Au    /* bits 0, 1: token and finish raise an interrupt; 2, 3: they wait to */
+#define GC_STATE_PE_TOKEN 0xCC00100Eu
 #define GC_STATE_PI_MASK 0xCC003004u
 #define GC_STATE_PI_FIFO 0xCC00300Cu       /* three words: base, end, write */
 #define GC_STATE_PI_FIFO_WRAP 0x20000000u  /* read back with the write place, not part of it */
@@ -51,7 +62,10 @@
 #define GC_STATE_HID2_LCE 0x10000000u      /* half the data cache is locked, as memory at 0xE0000000 */
 #define GC_STATE_OS_CONTEXT 0x800000D4u    /* the SDK's current OSContext */
 #define GC_STATE_CP_READ 0x0001u           /* in GC_CP_CR: the chip reads its list */
+#define GC_STATE_CP_STOPS 0x0002u          /* ... up to the place the game set (GXEnableBreakPt) */
 #define GC_STATE_CP_LINK 0x0010u           /* ... and the gather pipe adds to it */
+#define GC_STATE_SR_COMMANDS_DONE 0x0008u  /* in GC_CP_SR: nothing taken from the list is left to do */
+#define GC_STATE_SR_STOPPED 0x0010u        /* ... and the chip stands at that place */
 #define GC_STATE_PHYSICAL 0x1FFFFFFFu
 
 /* The bar's colours, two pixels a word (YUYV). */
@@ -92,8 +106,14 @@ static uint32_t gc_state_pipe_sends(void) {
     return value & 1u;
 }
 
+/* At the end of its list, or at the place in it where the game has the chip
+ * stop, with the next picture already behind it (Star Fox Adventures: never
+ * at the end). It goes on from there with the kept registers. */
 static int gc_state_graphics_idle(void) {
-    return (gc_read16(GC_CP_SR) & GC_CP_SR_IDLE) == GC_CP_SR_IDLE;
+    const uint32_t status = gc_read16(GC_CP_SR);
+    const uint32_t stopped = GC_STATE_SR_COMMANDS_DONE | GC_STATE_SR_STOPPED;
+    if ((status & GC_CP_SR_IDLE) == GC_CP_SR_IDLE) return 1;
+    return (status & stopped) == stopped && (gc_read16(GC_CP_CR) & GC_STATE_CP_STOPS) != 0;
 }
 
 /* The graphics chip has finished what was sent to it. What waits in the
@@ -104,6 +124,8 @@ static int gc_state_graphics_done(uint32_t moment) {
     uint32_t signals;
     if ((gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return 1;  /* no graphics yet */
     __asm__ volatile("sync" : : : "memory");
+    while (gc_state_pipe_sends())
+        if (gc_timebase() - started >= GC_STATE_GP_TICKS) return 0;
     while (!gc_state_graphics_idle())
         if (gc_timebase() - started >= GC_STATE_GP_TICKS) return 0;
     /* A signal of a finished picture on its way to the game would not be
@@ -194,6 +216,7 @@ static void gc_state_keep_hardware(struct gc_state_hardware* hw) {
     hw->cp_control = (uint16_t)gc_read16(GC_CP_CR);
     for (i = 0; i < GC_STATE_PE_COUNT; ++i) hw->pe[i] = (uint16_t)gc_read16(GC_STATE_PE + 2u * i);
     hw->pe_signals = gc_read16(GC_STATE_PE_SIGNALS) & 3u;
+    hw->pe_token = gc_read16(GC_STATE_PE_TOKEN);
     for (i = 0; i < 3u; ++i) hw->pi_fifo[i] = gc_read32(GC_STATE_PI_FIFO + 4u * i);
     hw->pi_mask = gc_read32(GC_STATE_PI_MASK);
     hw->dsp_masks = gc_read16(GC_DSP_CSR) & GC_STATE_DSP_MASKS;
@@ -288,29 +311,102 @@ static uint32_t gc_state_take_pipe(struct gc_state_work* work, const struct gc_s
     return count;
 }
 
-/* The chip still holds textures of the game before the load: both halves of
- * its texture cache are emptied (BP register 0x66, as the SDK's
- * GXInvalidateTexAll). From a list of RiftWii's own, as the game's may stand
- * in the middle of a command. The chip has just been reset. */
-static void gc_state_forget_textures(struct gc_state_work* work) {
-    const uint32_t list = (uint32_t)(uintptr_t)work->sector;
-    uint32_t* const words = (uint32_t*)(void*)work->sector;
-    /* Base, end, high and low mark, waiting, write, read, breakpoint. */
-    uint32_t setup[8];
-    const uint32_t started = gc_timebase();
+/* A 32-bit address of the chip's list, in two half-words, the low one first. */
+static uint32_t gc_state_list_address(const struct gc_state_hardware* hw, uint32_t place) {
+    return hw->cp[2u * place] | (uint32_t)hw->cp[2u * place + 1u] << 16;
+}
+
+/* What the chip has taken of a command that is not all there yet, noted in
+ * `hw` (gc_list.h). 0: it cannot be told now. */
+static int gc_state_note_list(struct gc_state_hardware* hw) {
+    const uint32_t memory_bytes = GC_STATE_MEM1_BYTES;
+    uint32_t base;
+    uint32_t bytes;
+    uint32_t read;
+    uint32_t write;
+    struct gc_list_place place;
     uint32_t i;
-    for (i = 0; i < GC_STATE_SECTOR / 4u; ++i) words[i] = 0;
-    /* 61 66001000, 61 66001100, then empty commands. */
-    words[0] = 0x61660010u;
-    words[1] = 0x00616600u;
-    words[2] = 0x11000000u;
-    gc_flush(list, GC_STATE_SECTOR);
+    hw->list_taken = 0;
+    hw->list_drawing = 0;
+    if ((gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return 1;  /* no graphics yet */
+    for (i = 0; i < GC_STATE_CP_FIFO_COUNT; ++i) hw->cp[i] = (uint16_t)gc_read16(GC_STATE_CP_FIFO + 2u * i);
+    base = gc_state_list_address(hw, GC_STATE_LIST_BASE);
+    bytes = gc_state_list_address(hw, GC_STATE_LIST_END) + 32u - base;
+    if (base >= memory_bytes || bytes > memory_bytes - base) return 0;
+    read = gc_state_list_address(hw, GC_STATE_LIST_READ) - base;
+    write = gc_state_list_address(hw, GC_STATE_LIST_WRITE) - base;
+    /* A game has the chip stop between two commands, not in one. */
+    if ((gc_read16(GC_CP_CR) & GC_STATE_CP_STOPS) != 0 && (gc_read16(GC_CP_SR) & GC_STATE_SR_STOPPED) != 0) return 1;
+    /* A list that is full to the last byte looks like one that is empty. */
+    if (read == write && gc_state_list_address(hw, GC_STATE_LIST_WAITING) != 0) return 0;
+    /* The gather pipe writes past the data cache, which may still have what
+     * the last look read. */
+    gc_flush(GC_STATE_MEM1 + base, bytes);
+    if (!gc_list_find_place((const uint8_t*)(uintptr_t)(GC_STATE_MEM1 + base), bytes,
+                            read, write, (const uint8_t*)(uintptr_t)GC_STATE_MEM1, memory_bytes, &place))
+        return 0;
+    if (place.taken > GC_STATE_LIST_TAKEN_MAX) return 0;
+    hw->list_taken = place.taken;
+    hw->list_drawing = place.drawing;
+    for (i = 0; i < 5u; ++i) hw->list_shape[i] = place.shape[i];
+    return 1;
+}
+
+static uint8_t* gc_state_put_register(uint8_t* at, uint32_t command, uint32_t reg, uint32_t word) {
+    uint32_t i;
+    *at++ = (uint8_t)command;
+    if (command == GC_LIST_CP) *at++ = (uint8_t)reg;
+    for (i = 0; i < 4u; ++i) *at++ = (uint8_t)(word >> (24u - 8u * i));
+    return at;
+}
+
+/* The chip has just been reset, and the state's list may go on in the middle
+ * of a command. A list of RiftWii's own comes before it:
+ * - both halves of the texture cache are emptied (BP register 0x66, as the
+ *   SDK's GXInvalidateTexAll): they hold textures of the game before the load;
+ * - the state's mark is the last one again (BP register 0x48): a game may wait
+ *   for the next one;
+ * - what the chip had taken of the command goes to it once more, at the very
+ *   end. A drawing's vertices are given as zeros, as the arrays they may be
+ *   looked up in are still those of the game before: at worst that drawing
+ *   has a wrong corner, in this one picture. */
+static void gc_state_prepare_graphics(struct gc_state_work* work, const struct gc_state_hardware* hw) {
+    uint8_t* const area = work->stream;  /* the load is through with it */
+    const uint32_t list = (uint32_t)(uintptr_t)area;
+    const uint32_t commands = 3u * 5u + (hw->list_drawing ? 5u * 6u : 0u);
+    const uint32_t bytes = (commands + hw->list_taken + 31u) & ~31u;
+    const uint32_t ring = gc_state_list_address(hw, GC_STATE_LIST_BASE);
+    const uint32_t ring_bytes = gc_state_list_address(hw, GC_STATE_LIST_END) + 32u - ring;
+    const uint8_t* const commands_from = (const uint8_t*)(uintptr_t)(GC_STATE_MEM1 + ring);
+    uint32_t from = gc_state_list_address(hw, GC_STATE_LIST_READ) - ring;
+    /* Base, end, high and low mark, waiting, write, read, stop. */
+    uint32_t setup[8];
+    uint8_t* at = area;
+    uint32_t started;
+    uint32_t i;
+    for (i = 0; i < bytes - commands - hw->list_taken; ++i) *at++ = GC_LIST_NOTHING;
+    at = gc_state_put_register(at, GC_LIST_BP, 0, 0x66001000u);
+    at = gc_state_put_register(at, GC_LIST_BP, 0, 0x66001100u);
+    at = gc_state_put_register(at, GC_LIST_BP, 0, 0x48000000u | (hw->pe_token & 0xFFFFu));
+    from += from < hw->list_taken ? ring_bytes - hw->list_taken : 0u - hw->list_taken;
+    if (hw->list_drawing) {
+        const uint32_t format = commands_from[from] & 7u;
+        at = gc_state_put_register(at, GC_LIST_CP, 0x50u, hw->list_shape[0]);
+        at = gc_state_put_register(at, GC_LIST_CP, 0x60u, hw->list_shape[1]);
+        for (i = 0; i < 3u; ++i)
+            at = gc_state_put_register(at, GC_LIST_CP, 0x70u + 0x10u * i + format, hw->list_shape[2u + i]);
+    }
+    for (i = 0; i < hw->list_taken; ++i) {
+        *at++ = hw->list_drawing && i >= GC_LIST_DRAW_HEADER ? 0 : commands_from[from];
+        if (++from == ring_bytes) from = 0;
+    }
+    gc_flush(list, bytes);
     setup[0] = list & GC_STATE_PHYSICAL;
-    setup[1] = setup[0] + GC_STATE_SECTOR - 32u;
-    setup[2] = GC_STATE_SECTOR;
+    setup[1] = setup[0] + bytes;
+    setup[2] = bytes + 32u;
     setup[3] = 0;
-    setup[4] = 32;
-    setup[5] = setup[0] + 32u;
+    setup[4] = bytes;
+    setup[5] = setup[0] + bytes;
     setup[6] = setup[0];
     setup[7] = 0;
     for (i = 0; i < 8u; ++i) {
@@ -318,9 +414,11 @@ static void gc_state_forget_textures(struct gc_state_work* work) {
         gc_write16(GC_STATE_CP_FIFO + 4u * i + 2u, setup[i] >> 16);
     }
     __asm__ volatile("sync" : : : "memory");
+    started = gc_timebase();
     gc_write16(GC_CP_CR, GC_STATE_CP_READ);
-    while ((gc_read16(GC_STATE_CP_DISTANCE) != 0 || !gc_state_graphics_idle()) &&
-           gc_timebase() - started < GC_STATE_GP_TICKS) {
+    while ((gc_read16(GC_STATE_CP_DISTANCE) != 0 || gc_read16(GC_STATE_CP_DISTANCE + 2u) != 0 ||
+            !gc_state_graphics_idle()) &&
+           gc_timebase() - started < GC_STATE_LIST_TICKS) {
     }
     gc_write16(GC_CP_CR, 0);
 }
@@ -331,7 +429,7 @@ static void gc_state_put_graphics(struct gc_state_work* work, const struct gc_st
     const int graphics_on = (gc_state_hid2() & GC_STATE_HID2_WPE) != 0;
     uint32_t i;
     gc_gp_abort();
-    if (graphics_on) gc_state_forget_textures(work);
+    if (graphics_on) gc_state_prepare_graphics(work, hw);
     for (i = 0; i < GC_STATE_CP_FIFO_COUNT; ++i) gc_write16(GC_STATE_CP_FIFO + 2u * i, hw->cp[i]);
     for (i = 0; i < 3u; ++i) gc_write32(GC_STATE_PI_FIFO + 4u * i, hw->pi_fifo[i] & ~GC_STATE_PI_FIFO_WRAP);
     for (i = 0; i < GC_STATE_PE_COUNT; ++i) gc_write16(GC_STATE_PE + 2u * i, hw->pe[i]);
@@ -892,7 +990,8 @@ void gc_state_run(struct gc_rt_context* ctx) {
     st->broken = 0;
     st->data_bytes = 0;
     gc_state_keep_hardware(&st->kept.hardware);
-    st->pipe_bytes = gc_state_take_pipe(gc_state_work(st), &st->kept.hardware, pipe);
+    /* An action given up leaves the graphics chip alone: it may be busy. */
+    st->pipe_bytes = ready ? gc_state_take_pipe(gc_state_work(st), &st->kept.hardware, pipe) : 0;
     st->kept.hardware.pipe_bytes = st->pipe_bytes;
     for (i = 0; i < GC_STATE_PIPE_BYTES; ++i) st->kept.hardware.pipe[i] = i < st->pipe_bytes ? pipe[i] : 0;
     gc_state_copy_words((uint32_t)(uintptr_t)&st->kept.cpu, (uint32_t)(uintptr_t)&st->now, sizeof(st->now));
@@ -962,6 +1061,7 @@ static uint32_t gc_state_wait_for_moment(const struct gc_rt_context* ctx, uint32
  * `n` is the read's number, for the test. */
 static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint32_t n) {
     struct gc_state* const st = gc_state_of(ctx);
+    const struct gc_state* done;
     const uint32_t now = gc_timebase();
     uint32_t action;
     uint32_t msr;
@@ -986,6 +1086,9 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     busy = gc_state_wait_for_moment(ctx, waited < GC_STATE_BEST_TICKS   ? GC_STATE_BEST
                                          : waited < GC_STATE_GOOD_TICKS ? GC_STATE_GOOD
                                                                         : GC_STATE_PASSABLE);
+    /* A state needs to tell what the chip has taken; a later picture may. */
+    if (busy == GC_STATE_IDLE && st->asked == GC_STATE_SAVE && !gc_state_note_list(&st->kept.hardware))
+        busy = GC_STATE_BUSY_GRAPHICS;
     if (busy != GC_STATE_IDLE) st->unready = busy;
     if (busy != GC_STATE_IDLE && waited < GC_STATE_GIVE_UP_TICKS) {
         gc_irq_restore(msr);
@@ -997,8 +1100,11 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     st->result = busy != GC_STATE_IDLE ? GC_STATE_NOT_READY : GC_STATE_OK;
     gc_state_switch(&st->now, (uint32_t)(uintptr_t)gc_state_work(st)->stack + GC_STATE_STACK_BYTES, ctx);
     /* After a load this is the call that saved the state, with everything
-     * the compiler kept for it: only MEM2 knows what happened since. */
-    if (st->running == GC_STATE_LOAD && st->result == GC_STATE_OK && st->card_removed && ctx->card != 0) {
+     * the compiler kept for it: only MEM2 knows what happened since. That
+     * goes for `st` too: it lies behind parts that differ from one start to
+     * the next (a controller adapter plugged in, the game's file moved). */
+    done = gc_state_of(ctx);
+    if (done->running == GC_STATE_LOAD && done->result == GC_STATE_OK && done->card_removed && ctx->card != 0) {
         const struct gc_card* const card = (const struct gc_card*)(uintptr_t)ctx->card;
         const uint32_t os_context = gc_read32(GC_STATE_OS_CONTEXT);
         if (card->ext_callback != 0) ((gc_state_removed_fn)(uintptr_t)card->ext_callback)(0, os_context);

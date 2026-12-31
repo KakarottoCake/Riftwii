@@ -592,7 +592,7 @@ non-NTSC paths and other game regions keep their own behavior.
   only channel 0 device 0 is answered by the card image.
 - `gc_rvz.c` (the RVZ build, `riftwii_gc_rvz.bin`): the disc read from an
   RVZ, a group at a time ([RVZ.md](RVZ.md#gamecube-games)).
-- `gc_state_game.h` (with `gc_state.h` and `gc_pack.h`): save states, off by
+- `gc_state_game.h` (with `gc_state.h`, `gc_pack.h` and `gc_list.h`): save states, off by
   default ([SAVESTATES.md](SAVESTATES.md)).
 - `gc_entry.S`: the hooks' entry points.
 
