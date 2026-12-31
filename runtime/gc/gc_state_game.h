@@ -74,6 +74,7 @@
 #define GC_STATE_BAR_FULL 0xEB80EB80u
 #define GC_STATE_BAR_DONE 0x903A9036u
 #define GC_STATE_BAR_REFUSED 0x515A51F0u
+#define GC_STATE_BAR_BLOCKS 16u            /* checked between two looks of the bar */
 #define GC_STATE_BAR_LINES 5u              /* of each field */
 #define GC_STATE_BAR_BOTTOM 24u            /* lines of each field under it: inside a TV's margin */
 
@@ -836,40 +837,76 @@ static uint32_t gc_state_read_ahead(struct gc_rt_context* ctx, struct gc_state* 
     return file->used >= bytes ? GC_STATE_OK : GC_STATE_DAMAGED;
 }
 
-static uint32_t gc_state_read_block(struct gc_rt_context* ctx, struct gc_state* st, struct gc_state_file* file,
-                                    uint32_t to, uint32_t bytes) {
+/* The next block, read and checked, in the stream. */
+static uint32_t gc_state_next_block(struct gc_rt_context* ctx, struct gc_state* st, struct gc_state_file* file,
+                                    const struct gc_state_block** found) {
     struct gc_state_work* const work = gc_state_work(st);
     const struct gc_state_block* block;
-    const uint32_t* data;
     uint32_t stored;
     uint32_t result = gc_state_read_ahead(ctx, st, file, sizeof(*block));
     if (result != GC_STATE_OK) return result;
     block = (const struct gc_state_block*)(const void*)(work->stream + file->taken);
     stored = block->stored;
-    if (block->number != file->block || block->bytes != bytes || stored == 0 || stored > bytes || (stored & 3u) != 0)
+    if (block->number != file->block || block->bytes > GC_STATE_BLOCK_BYTES || stored == 0 || stored > block->bytes ||
+        (stored & 3u) != 0)
         return GC_STATE_DAMAGED;
     result = gc_state_read_ahead(ctx, st, file, (uint32_t)sizeof(*block) + stored);
     if (result != GC_STATE_OK) return result;
     block = (const struct gc_state_block*)(const void*)(work->stream + file->taken);  /* it may have moved */
-    data = (const uint32_t*)(const void*)(block + 1);
-    if (gc_pack_sum(GC_PACK_SUM_START, data, stored / 4u) != block->sum) return GC_STATE_DAMAGED;
+    if (gc_pack_sum(GC_PACK_SUM_START, (const uint32_t*)(const void*)(block + 1), stored / 4u) != block->sum)
+        return GC_STATE_DAMAGED;
+    *found = block;
+    return GC_STATE_OK;
+}
+
+static void gc_state_block_taken(struct gc_state_file* file, uint32_t stored) {
+    file->taken += ((uint32_t)sizeof(struct gc_state_block) + stored + 31u) & ~31u;
+    file->block++;
+}
+
+/* The next block, unpacked to where it belongs. */
+static uint32_t gc_state_read_block(struct gc_rt_context* ctx, struct gc_state* st, struct gc_state_file* file,
+                                    uint32_t to, uint32_t bytes) {
+    const struct gc_state_block* block = 0;
+    const uint32_t result = gc_state_next_block(ctx, st, file, &block);
+    if (result != GC_STATE_OK) return result;
+    if (block->bytes != bytes) return GC_STATE_DAMAGED;
     /* From the first block of the game's memory on there is no way back:
      * this stays set for whatever fails after it, until the next action. */
     if (file->block != 0) st->broken = 1;
-    if (!gc_state_unpack(data, stored, (uint32_t*)(uintptr_t)to, bytes)) return GC_STATE_DAMAGED;
-    file->taken += ((uint32_t)sizeof(*block) + stored + 31u) & ~31u;
-    file->block++;
+    if (!gc_state_unpack((const uint32_t*)(const void*)(block + 1), block->stored, (uint32_t*)(uintptr_t)to, bytes))
+        return GC_STATE_DAMAGED;
+    gc_state_block_taken(file, block->stored);
     return GC_STATE_OK;
 }
 
 /* Every part of the state, a block at a time, in the given direction. */
-static uint32_t gc_state_parts(struct gc_rt_context* ctx, struct gc_state* st, struct gc_state_file* file, int write) {
-    uint32_t part;
+static void gc_state_file_start(struct gc_state_file* file) {
     file->at = GC_STATE_DATA_SECTOR;
     file->used = 0;
     file->taken = 0;
     file->block = 0;
     file->done = 0;
+}
+
+/* Every block of the file, before a load replaces the first byte of the
+ * game: a damaged state is refused, and the game goes on. */
+static uint32_t gc_state_check_blocks(struct gc_rt_context* ctx, struct gc_state* st, uint32_t blocks) {
+    struct gc_state_file file;
+    gc_state_file_start(&file);
+    while (file.block < blocks) {
+        const struct gc_state_block* block = 0;
+        const uint32_t result = gc_state_next_block(ctx, st, &file, &block);
+        if (result != GC_STATE_OK) return result;
+        gc_state_block_taken(&file, block->stored);
+        if (file.block % GC_STATE_BAR_BLOCKS == 0) gc_state_bar(ctx, file.block * 256u / blocks, GC_STATE_BAR_FULL);
+    }
+    return GC_STATE_OK;
+}
+
+static uint32_t gc_state_parts(struct gc_rt_context* ctx, struct gc_state* st, struct gc_state_file* file, int write) {
+    uint32_t part;
+    gc_state_file_start(file);
     for (part = 0; part < GC_STATE_PARTS; ++part) {
         uint32_t bytes;
         uint32_t address = gc_state_part(ctx, st, part, &bytes);
@@ -1028,6 +1065,11 @@ static uint32_t gc_state_load(struct gc_rt_context* ctx, struct gc_state* st) {
     if (result != GC_STATE_OK) return result;
     result = gc_state_check(&header, st, ctx->program_current);
     if (result != GC_STATE_OK) return result;
+    result = gc_state_check_blocks(ctx, st, header.blocks);
+    if (result != GC_STATE_OK) return result;
+    /* Full from here on: the load replaces the memory the picture is in,
+     * where a bar drawn later could hit the state's data. */
+    gc_state_bar(ctx, 256u, GC_STATE_BAR_FULL);
     gc_state_card_now(ctx, card_sums, &card_bytes);
     st->card_removed = gc_state_card_changed(&header, card_sums, card_bytes) != 0;
     st->data_bytes = header.data_bytes;
@@ -1176,13 +1218,19 @@ static void gc_state_beat(struct gc_rt_context* ctx, uint32_t os_context) {
         gc_state_note_still(ctx, st, gc_state_log_last(&st->log), os_context);
 }
 
+/* A load resets the graphics chip when it stands inside a command, and for
+ * a state from before the game set it up, which needs a fresh one. */
+static int gc_state_resets_chip(const struct gc_state* st) {
+    return !st->chip_between || (st->now.hid2 & GC_STATE_HID2_WPE) == 0;
+}
+
 /* An action's end, in its entry. */
 static void gc_state_log_end(struct gc_rt_context* ctx, struct gc_state* st, uint32_t action) {
     struct gc_state_log_entry* const entry = gc_state_log_last(&st->log);
     entry->what = gc_state_log_what(action, st->result, st->unready,
                                     (st->card_removed ? GC_STATE_NOTE_CARD_REMOVED : 0u) |
                                         (st->mid_picture ? GC_STATE_NOTE_MID_PICTURE : 0u) |
-                                        (action == GC_STATE_LOAD && !st->chip_between ? GC_STATE_NOTE_CHIP_RESET : 0u));
+                                        (action == GC_STATE_LOAD && gc_state_resets_chip(st) ? GC_STATE_NOTE_CHIP_RESET : 0u));
     entry->data_bytes = st->data_bytes;
     entry->ticks = st->ticks;
     entry->waited = st->waited;
@@ -1224,9 +1272,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
     if (ai_control & GC_AI_PSTAT) gc_write32(GC_AI_CR, ai_control & ~GC_AI_PSTAT);
     if (ctx->bt && !(ctx->flags & GC_FLAG_FAKE_REMOTE)) gc_bt_stop_rumble(ctx, (struct gc_bt*)(uintptr_t)ctx->bt);
     if (ready) {
-        /* A load's bar is full from the start: it replaces the memory the
-         * picture is in, where a bar drawn later could hit the state's data. */
-        gc_state_bar(ctx, action == GC_STATE_LOAD ? 256u : 0u, GC_STATE_BAR_FULL);
+        gc_state_bar(ctx, 0u, GC_STATE_BAR_FULL);
         (void)gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log);
         if (gc_state_real_card(ctx)) st->result = GC_STATE_REAL_CARD;
         else if (!gc_state_card_written(ctx)) st->result = GC_STATE_NO_CARD_ACCESS;
@@ -1254,9 +1300,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
          * empty: setting its address (WPAR) drops what it holds. */
         __asm__ volatile("mtspr 920,%0\n\tisync\n\tmtspr 921,%1\n\tisync"
                          : : "r"(st->now.hid2), "r"(GC_STATE_GATHER_PIPE & 0x0FFFFFFFu));
-        /* A state from before the game set the chip up needs a fresh one. */
-        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware,
-                              !st->chip_between || (st->now.hid2 & GC_STATE_HID2_WPE) == 0);
+        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware, gc_state_resets_chip(st));
     } else {
         gc_state_write_pipe(pipe, st->pipe_bytes);
         if (rumble != 0) *rumble = rumble_wanted;

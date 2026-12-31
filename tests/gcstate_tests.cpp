@@ -200,6 +200,10 @@ void test_hidden_until_let_go() {
     EXPECT_EQ(seen(0x0040), 0x0040u);  // L
     EXPECT_EQ(seen(0x0060), 0x0060u);  // and R: a game's own business
     EXPECT_EQ(seen(0x0070), 0u);       // and Z, before any direction
+    pads.press(0, 0x0070);
+    pads.at(0)[5] = 20;  // the C-stick a little off its middle: no camera nudge
+    gc_state_hide_buttons(pads.status, hidden);
+    EXPECT_EQ(static_cast<int>(pads.at(0)[5]), 0);
     EXPECT_EQ(seen(0x0074), 0u);
     EXPECT_EQ(seen(0x0014), 0u);       // L and R let go first: Z is no new press
     EXPECT_EQ(seen(0x0010), 0u);

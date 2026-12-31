@@ -15,8 +15,9 @@ The C-stick down or up counts as well. That is what the +Control Pad of a Wii
 Remote with a Nunchuk is, whose C, Z and - buttons are L, R and Z.
 
 The game stands still for a few seconds with a bar near the bottom of the
-screen. White is work under way (a save fills the bar; a load shows it full
-until the saved picture takes its place) and green a finished save. Red means
+screen. White is work under way (a save fills the bar; a load fills it while it
+checks the file, and shows it full until the saved picture takes its place) and
+green a finished save. Red means
 it did not work: the game goes on as it was, and the next start of the game
 writes the reason to the log (see "What the log tells").
 
@@ -39,7 +40,9 @@ From then on the extra memory is a part of the state.
   a mod file replaced by another of the same size.
 - **A finished file.** The file's header is cleared before a save and written
   last. If the console is switched off meanwhile, there is no state, rather
-  than half of one. Every block has a checksum.
+  than half of one. Every block has a checksum, and a load checks them all
+  before it touches the game: a damaged state is refused with the red bar, and
+  the game goes on.
 
 It is always off in RiftPlay, whatever the option says: loading a state would
 take one console back and leave the others where they are. Wii games have no
@@ -135,8 +138,8 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
 - The state's file is made before the loader knows everything about the game.
   When it then has to turn save states off (no memory card functions found, no
   memory left), the file stays on the SD card, unused.
-- A read error halfway through a load leaves no game to go back to: RiftWii
-  returns to its menu. The game's memory card saves are written before a load
+- A read error in the second half of a load, after the file was checked, leaves
+  no game to go back to: RiftWii returns to its menu. The game's memory card saves are written before a load
   starts.
 
 ## Testing

@@ -335,7 +335,7 @@ static inline void gc_state_hide_buttons(uint8_t* status, uint32_t* hidden) {
             hidden[port] |= GC_STATE_BUTTONS_HELD | directions;
         hidden[port] &= held;
         pad[1] &= (uint8_t)~hidden[port];
-        if (hidden[port] & directions) {
+        if (hidden[port] != 0) {
             pad[4] = 0;
             pad[5] = 0;
         }
