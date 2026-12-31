@@ -34,6 +34,7 @@
 #define GC_STATE_LIST_WAITING 4u           /* bytes, not an address */
 #define GC_STATE_LIST_WRITE 5u
 #define GC_STATE_LIST_READ 6u
+#define GC_STATE_LIST_BREAK 7u
 #define GC_STATE_LIST_TAKEN_MAX 0x10000u   /* what fits struct gc_state_work's stream, with the commands before it */
 #define GC_STATE_LIST_TICKS 607500u        /* 10 ms */
 #define GC_STATE_CP_DISTANCE 0xCC000030u   /* two half-words: bytes waiting in the list */
@@ -349,6 +350,7 @@ static int gc_state_note_list(struct gc_state_hardware* hw) {
     hw->list_taken = place.taken;
     hw->list_drawing = place.drawing;
     for (i = 0; i < 5u; ++i) hw->list_shape[i] = place.shape[i];
+    hw->list_known = place.known;
     return 1;
 }
 
@@ -393,8 +395,16 @@ static void gc_state_prepare_graphics(struct gc_state_work* work, const struct g
         const uint32_t format = commands_from[from] & 7u;
         at = gc_state_put_register(at, GC_LIST_CP, 0x50u, hw->list_shape[0]);
         at = gc_state_put_register(at, GC_LIST_CP, 0x60u, hw->list_shape[1]);
-        for (i = 0; i < 3u; ++i)
-            at = gc_state_put_register(at, GC_LIST_CP, 0x70u + 0x10u * i + format, hw->list_shape[2u + i]);
+        /* One the drawing did without may not have been told since the mark:
+         * the chip keeps its own, or later drawings would come out wrong. */
+        for (i = 0; i < 3u; ++i) {
+            if (hw->list_known >> (2u + i) & 1u) {
+                at = gc_state_put_register(at, GC_LIST_CP, 0x70u + 0x10u * i + format, hw->list_shape[2u + i]);
+            } else {
+                uint32_t skipped;
+                for (skipped = 0; skipped < 6u; ++skipped) *at++ = GC_LIST_NOTHING;
+            }
+        }
     }
     for (i = 0; i < hw->list_taken; ++i) {
         *at++ = hw->list_drawing && i >= GC_LIST_DRAW_HEADER ? 0 : commands_from[from];
@@ -959,18 +969,139 @@ static uint32_t gc_state_load(struct gc_rt_context* ctx, struct gc_state* st) {
     return GC_STATE_OK;
 }
 
-static void gc_state_write_report(struct gc_rt_context* ctx, struct gc_state* st, uint32_t action) {
-    struct gc_state_report report;
-    report.magic = GC_STATE_MAGIC;
-    report.action = action;
-    report.result = st->result;
-    report.unready = st->unready;
-    report.card_removed = st->card_removed;
-    report.data_bytes = st->data_bytes;
-    report.ticks = st->ticks;
-    report.error = ctx->last_error;
-    report.waited = st->waited;
-    (void)gc_state_sector_words(ctx, st, 1, GC_STATE_REPORT_SECTOR, &report.magic, sizeof(report) / 4u);
+/* ---- The log -------------------------------------------------------- */
+
+/* One of the log's sectors, straight from where it lies. Negative: not
+ * written now (the card is in use, or failed it). */
+static int32_t gc_state_write_note(struct gc_rt_context* ctx, struct gc_state* st, uint32_t at, uint32_t buffer) {
+    uint32_t count = 1;
+    const uint32_t sector =
+        gc_state_sector((const struct gc_state_piece*)(uintptr_t)st->pieces, st->piece_count, at, &count);
+    return count == 0 ? 0 : gc_sd_write(ctx, sector, 1, buffer);
+}
+
+/* From the worker, which may wait for the card while the game runs. What a
+ * heartbeat changes meanwhile comes with the next note. */
+static void gc_state_write_log(struct gc_rt_context* ctx) {
+    struct gc_state* const st = gc_state_of(ctx);
+    if (st == 0 || st->watch.due == 0) return;
+    if (st->watch.due & GC_STATE_DUE_STILL) {
+        if (gc_state_write_note(ctx, st, GC_STATE_STILL_SECTOR, (uint32_t)(uintptr_t)&st->still) < 0) return;
+        st->watch.due &= ~GC_STATE_DUE_STILL;
+    }
+    if (st->watch.due & GC_STATE_DUE_LOG) {
+        if (gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0) return;
+        st->watch.due &= ~GC_STATE_DUE_LOG;
+    }
+}
+
+/* The game is being left: without this, the log could not tell that from a
+ * console switched off because it froze. */
+static void gc_state_log_leave(struct gc_rt_context* ctx) {
+    struct gc_state* const st = gc_state_of(ctx);
+    if (st == 0 || st->log.actions == 0) return;
+    st->log.left = 1;
+    (void)gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log);
+}
+
+/* The OS's threads: where its list starts, the running one, and what an
+ * OSThread holds behind its registers. */
+#define GC_STATE_OS_THREADS 0x800000DCu
+#define GC_STATE_OS_THREAD 0x800000E4u
+#define GC_STATE_CONTEXT_STACK 0x04u
+#define GC_STATE_THREAD_STATE 0x2C8u
+#define GC_STATE_THREAD_SUSPENDED 0x2CCu
+#define GC_STATE_THREAD_QUEUE 0x2DCu
+#define GC_STATE_THREAD_NEXT 0x2FCu
+#define GC_STATE_THREAD_BYTES 0x310u
+
+/* `bytes` at `address` lie in the game's memory: a frozen game's pointers
+ * may be anything. */
+static int gc_state_in_mem1(uint32_t address, uint32_t bytes) {
+    return (address & 3u) == 0 && address >= GC_STATE_MEM1 && address - GC_STATE_MEM1 <= GC_STATE_MEM1_BYTES - bytes;
+}
+
+/* Who called whom, from a stack pointer: each frame starts with the
+ * caller's frame, which holds the return address in its second word. */
+static void gc_state_callers(uint32_t stack, uint32_t* calls) {
+    uint32_t i;
+    for (i = 0; i < GC_STATE_CALLS; ++i) calls[i] = 0;
+    for (i = 0; i < GC_STATE_CALLS && gc_state_in_mem1(stack, 8); ++i) {
+        const uint32_t caller = gc_read32(stack);
+        if (caller <= stack || !gc_state_in_mem1(caller, 8)) return;
+        calls[i] = gc_read32(caller + 4u);
+        stack = caller;
+    }
+}
+
+/* One of the graphics chip's list registers as it is now (GC_STATE_LIST_*),
+ * the low half-word first. */
+static uint32_t gc_state_list_register(uint32_t place) {
+    const uint32_t at = GC_STATE_CP_FIFO + 4u * place;
+    return (uint32_t)gc_read16(at + 2u) << 16 | gc_read16(at);
+}
+
+/* Where a game stands that no longer goes on. */
+static void gc_state_note_still(const struct gc_rt_context* ctx, struct gc_state* st,
+                                const struct gc_state_log_entry* entry, uint32_t os_context) {
+    struct gc_state_still* const still = &st->still;
+    uint32_t thread = gc_read32(GC_STATE_OS_THREADS);
+    uint32_t i;
+    still->magic = GC_STATE_STILL_MAGIC;
+    still->action = st->log.actions;
+    still->beats = st->log.beats;
+    still->pads_still = entry->pads_still;
+    still->drawing_still = entry->drawing_still;
+    still->pc = ctx->beat_pc;
+    still->lr = ctx->beat_lr;
+    still->msr = ctx->beat_msr;
+    still->thread = gc_read32(GC_STATE_OS_THREAD);
+    gc_state_callers(gc_state_in_mem1(os_context, GC_STATE_CONTEXT_STACK + 4u)
+                         ? gc_read32(os_context + GC_STATE_CONTEXT_STACK)
+                         : 0,
+                     still->calls);
+    still->chip = (uint32_t)gc_read16(GC_CP_SR) << 16 | gc_read16(GC_CP_CR);
+    still->chip_list[0] = gc_state_list_register(GC_STATE_LIST_READ);
+    still->chip_list[1] = gc_state_list_register(GC_STATE_LIST_WRITE);
+    still->chip_list[2] = gc_state_list_register(GC_STATE_LIST_WAITING);
+    still->chip_list[3] = gc_state_list_register(GC_STATE_LIST_BREAK);
+    still->interrupts[0] = gc_read32(GC_PI_INTSR);
+    still->interrupts[1] = gc_read32(GC_STATE_PI_MASK);
+    still->sound = (uint32_t)gc_read16(GC_DSP_CSR) << 16 | gc_read16(GC_AI_DMA_CONTROL);
+    still->disc = ctx->io_job << 16 | ctx->read_state;
+    still->error = (uint32_t)ctx->last_error;
+    for (i = 0; i < GC_STATE_THREADS; ++i) {
+        struct gc_state_thread* const to = &still->threads[i];
+        const int there = gc_state_in_mem1(thread, GC_STATE_THREAD_BYTES);
+        to->address = there ? thread : 0;
+        to->state = there ? (uint32_t)gc_read16(thread + GC_STATE_THREAD_STATE) << 16 |
+                                (gc_read32(thread + GC_STATE_THREAD_SUSPENDED) & 0xFFFFu)
+                          : 0;
+        to->queue = there ? gc_read32(thread + GC_STATE_THREAD_QUEUE) : 0;
+        to->pc = there ? gc_read32(thread + GC_OSCONTEXT_SRR0) : 0;
+        gc_state_callers(there ? gc_read32(thread + GC_STATE_CONTEXT_STACK) : 0, to->calls);
+        thread = there ? gc_read32(thread + GC_STATE_THREAD_NEXT) : 0;
+    }
+}
+
+/* Every half a second, from the heartbeat's interrupt. */
+static void gc_state_beat(struct gc_rt_context* ctx, uint32_t os_context) {
+    struct gc_state* const st = gc_state_of(ctx);
+    if (st == 0) return;
+    gc_state_log_beat(&st->log, &st->watch, ctx->pad_reads, gc_state_list_register(GC_STATE_LIST_READ));
+    if (st->watch.due & GC_STATE_DUE_STILL) gc_state_note_still(ctx, st, gc_state_log_last(&st->log), os_context);
+}
+
+/* An action's end, in its entry. */
+static void gc_state_log_end(struct gc_rt_context* ctx, struct gc_state* st, uint32_t action) {
+    struct gc_state_log_entry* const entry = gc_state_log_last(&st->log);
+    entry->what = gc_state_log_what(action, st->result, st->unready, st->card_removed);
+    entry->data_bytes = st->data_bytes;
+    entry->ticks = st->ticks;
+    entry->waited = st->waited;
+    entry->error = ctx->last_error;
+    if (gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0)
+        st->watch.due |= GC_STATE_DUE_LOG;
 }
 
 /* The action, on the save states' own stack in MEM2 (gc_entry.S's
@@ -989,6 +1120,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
     st->card_removed = 0;
     st->broken = 0;
     st->data_bytes = 0;
+    (void)gc_state_log_add(&st->log, action, GC_STATE_UNDER_WAY);
     gc_state_keep_hardware(&st->kept.hardware);
     /* An action given up leaves the graphics chip alone: it may be busy. */
     st->pipe_bytes = ready ? gc_state_take_pipe(gc_state_work(st), &st->kept.hardware, pipe) : 0;
@@ -1006,6 +1138,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
         /* A load's bar is full from the start: it replaces the memory the
          * picture is in, where a bar drawn later could hit the state's data. */
         gc_state_bar(ctx, action == GC_STATE_LOAD ? 256u : 0u, GC_STATE_BAR_FULL);
+        (void)gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log);
         if (gc_state_real_card(ctx)) st->result = GC_STATE_REAL_CARD;
         else if (!gc_state_card_written(ctx)) st->result = GC_STATE_NO_CARD_ACCESS;
         else st->result = action == GC_STATE_SAVE ? gc_state_save(ctx, st) : gc_state_load(ctx, st);
@@ -1014,7 +1147,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
     if (st->result != GC_STATE_OK) st->failures++;
     else if (action == GC_STATE_SAVE) st->saves++;
     else st->loads++;
-    gc_state_write_report(ctx, st, action);
+    gc_state_log_end(ctx, st, action);
     if (st->broken) {
         /* Half of the game's memory is another moment's: it cannot go on.
          * Its saves are on the card already; back to RiftWii. */

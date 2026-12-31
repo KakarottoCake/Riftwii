@@ -31,6 +31,9 @@ static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
 #include "gc_disc.h"
 #if GC_SAVE_STATES
 #include "gc_state.h"
+static void gc_state_beat(struct gc_rt_context* ctx, uint32_t os_context);
+static void gc_state_write_log(struct gc_rt_context* ctx);
+static void gc_state_log_leave(struct gc_rt_context* ctx);
 #endif
 #if GC_PROGRAMS
 #include "gc_programs.h"
@@ -1499,6 +1502,9 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         }
         gc_guard(ctx);
         gc_vi_note(ctx);
+#if GC_SAVE_STATES
+        gc_state_beat(ctx, os_context);
+#endif
         /* Games may stop reading pads while loading or while waiting for
          * a port to appear. Keep USB discovery and its trace moving then. */
         if (ctx->gcad) gc_gcad_poll(ctx, (struct gc_gcad*)(uintptr_t)ctx->gcad);
@@ -3064,6 +3070,9 @@ void gc_io_worker(struct gc_rt_context* ctx) {
             gc_bba_trace_beat(ctx);
 #endif
             gc_trace(ctx, GC_TRACE_BEAT);
+#if GC_SAVE_STATES
+            gc_state_write_log(ctx);
+#endif
         } else if (ctx->io_job == GC_IO_TRACE) {
             const uint32_t where = ctx->io_trace_where;
             ctx->io_trace_where = 0;
@@ -3404,6 +3413,9 @@ static void gc_leave_finish(struct gc_rt_context* ctx, int storage_ready) {
     /* A Wii Remote's motor would otherwise run on until its link drops. */
     if (ctx->bt) gc_bt_stop_rumble(ctx, (struct gc_bt*)(uintptr_t)ctx->bt);
     msr = gc_irq_off();  /* the game stops here: IOS takes the console over */
+#if GC_SAVE_STATES
+    if (storage_ready) gc_state_log_leave(ctx);
+#endif
     gc_crash_frame(ctx, 0, 1);
     gc_vi_hand_over(ctx, game_vi);
     result = gc_leave_launch(ctx);

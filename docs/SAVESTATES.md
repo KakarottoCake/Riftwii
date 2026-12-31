@@ -18,7 +18,7 @@ The game stands still for a few seconds with a bar near the bottom of the
 screen. White is work under way (a save fills the bar; a load shows it full
 until the saved picture takes its place) and green a finished save. Red means
 it did not work: the game goes on as it was, and the next start of the game
-writes the reason to the log ("the last save state action in this game").
+writes the reason to the log (see "What the log tells").
 
 There is one state per game, `sd:/riftwii/gc/states/<game ID>.state`. The file
 is 41 MB from the start, made the first time the game starts with the option
@@ -47,11 +47,32 @@ are not the ones the state knew, RiftWii tells the game that the card was
 pulled out, as the console does. The game then reads the card again before it
 uses it. Some games show their "no memory card" message once.
 
+## What the log tells
+
+A game cannot write to RiftWii's log, so it leaves notes in two sectors of its
+state's file (`gc_statelog.h`). The next start of the same game writes them to
+`sd:/riftwii/boot.log`, where they start with "the last time this game ran with
+save states":
+
+- The last eight saves and loads: when, how each ended and why, how long it
+  took, and what it waited for. One that never came to an end is named too.
+- How the game went on after each: for how long it was seen, and how long it
+  read no controller or drew nothing. The notes are written half a second, 1,
+  2, 5, 10 and 30 seconds after an action, then once a minute, and when the
+  game is left through RiftWii. If the last note is not the leaving one, the
+  console froze, was switched off or was reset.
+- Where the game stood, once it had read no controller or drawn nothing for
+  5 seconds, and again at 30: what it ran, its threads and who called them,
+  and the graphics chip. A long loading screen gets there too.
+
+The notes come from RiftWii's heartbeat, an alarm twice a second. A game that
+hangs with its interrupts off stops that as well: then the notes just end.
+
 ## How it works
 
 `runtime/gc/gc_state.h` (format, buttons, checks), `gc_state_game.h` (inside the
 game), `gc_pack.h` (packing), `gc_list.h` (where the
-graphics chip stands in its command list), `gc_state_switch` in `gc_entry.S` (the
+graphics chip stands in its command list), `gc_statelog.h` (the log), `gc_state_switch` in `gc_entry.S` (the
 processor), and `prepare_gc_state_file` in `plugins/gamecube/gcnative.cpp` (the
 file). `tests/gcstate_tests.cpp` covers what does not need a game.
 

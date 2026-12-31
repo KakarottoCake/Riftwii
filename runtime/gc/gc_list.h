@@ -55,6 +55,7 @@ struct gc_list_place {
     uint32_t taken;     /* bytes of an unfinished command, 0 between two */
     uint32_t drawing;   /* 1: it is a drawing of vertices that look like: */
     uint32_t shape[5];  /* the CP registers 0x50, 0x60, and 0x70, 0x80, 0x90 of its format */
+    uint32_t known;     /* a bit for each of the five that the list has told */
 };
 
 static uint8_t gc_list_byte(const struct gc_list_piece* piece, uint32_t at) {
@@ -177,8 +178,12 @@ static int gc_list_walk(const struct gc_list_piece* piece, struct gc_list_shape*
         if (bytes > left || (command >= GC_LIST_DRAW && left < GC_LIST_DRAW_HEADER)) {
             place->taken = left;
             place->drawing = command >= GC_LIST_DRAW;
-            for (i = 0; i < 5u; ++i)
-                place->shape[i] = shape->word[i < 2u ? i : 2u + (i - 2u) * 8u + (command & 7u)];
+            place->known = 0;
+            for (i = 0; i < 5u; ++i) {
+                const uint32_t word = i < 2u ? i : 2u + (i - 2u) * 8u + (command & 7u);
+                place->shape[i] = shape->word[word];
+                place->known |= (shape->known >> word & 1u) << i;
+            }
             return 1;
         }
         if (command == GC_LIST_CP) {

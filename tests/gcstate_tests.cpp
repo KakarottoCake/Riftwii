@@ -297,7 +297,88 @@ void test_file_room() {
     const std::uint64_t data = blocks * ((GC_STATE_STORED_MAX + 31u) & ~31u) + others;
     EXPECT_TRUE(GC_STATE_DATA_SECTOR * GC_STATE_SECTOR + data + GC_STATE_CHUNK_BYTES <= GC_STATE_FILE_BYTES);
     EXPECT_EQ(GC_STATE_FILE_BYTES % GC_STATE_SECTOR, 0u);
-    EXPECT_TRUE(sizeof(gc_state_header) <= GC_STATE_SECTOR && sizeof(gc_state_report) <= GC_STATE_SECTOR);
+    EXPECT_TRUE(sizeof(gc_state_header) <= GC_STATE_SECTOR && GC_STATE_STILL_SECTOR < GC_STATE_DATA_SECTOR);
+}
+
+// ---- The log ----------------------------------------------------------
+
+void test_log_entries() {
+    gc_state_log log{};
+    EXPECT_TRUE(gc_state_log_last(&log) == nullptr);
+    log.beats = 7;
+    log.left = 1;
+    for (std::uint32_t number = 1; number <= GC_STATE_LOG_ENTRIES + 2; ++number) {
+        gc_state_log_entry* const entry = gc_state_log_add(&log, GC_STATE_LOAD, GC_STATE_UNDER_WAY);
+        EXPECT_TRUE(entry == gc_state_log_last(&log));
+        EXPECT_TRUE(entry == &log.entries[(number - 1) % GC_STATE_LOG_ENTRIES]);
+        EXPECT_EQ(entry->went_on, 0u);  // an older entry's place starts over
+        entry->went_on = number;
+    }
+    EXPECT_EQ(log.magic, GC_STATE_LOG_MAGIC);
+    EXPECT_EQ(log.left, 0u);
+    EXPECT_EQ(log.entries[2].went_on, 3u);
+    EXPECT_EQ(log.entries[1].what >> 24, static_cast<std::uint32_t>(GC_STATE_LOAD));
+    EXPECT_EQ(log.entries[1].what >> 16 & 0xFF, static_cast<std::uint32_t>(GC_STATE_UNDER_WAY));
+    EXPECT_EQ(log.entries[1].at, 7u);
+    EXPECT_EQ(gc_state_log_what(1, 2, 3, 1), 0x01020301u);
+}
+
+void test_log_beats() {
+    gc_state_log log{};
+    gc_state_watch watch{};
+    std::uint32_t reads = 1000;
+    std::uint32_t drawing = 5;
+    const auto beat = [&] {
+        watch.due = 0;
+        gc_state_log_beat(&log, &watch, reads, drawing);
+        return watch.due;
+    };
+    // Without a save or load nothing is written, however long.
+    for (int i = 0; i < 300; ++i) EXPECT_EQ(beat(), 0u);
+    EXPECT_EQ(log.beats, 300u);
+    gc_state_log_entry* const entry = gc_state_log_add(&log, GC_STATE_LOAD, GC_STATE_OK);
+    EXPECT_EQ(entry->at, 300u);
+    std::vector<std::uint32_t> written;
+    for (std::uint32_t i = 1; i <= 250; ++i) {
+        reads += 30;
+        drawing += 32;
+        if (beat() != 0) written.push_back(i);
+        EXPECT_EQ(watch.due & GC_STATE_DUE_STILL, 0u);
+    }
+    EXPECT_TRUE((written == std::vector<std::uint32_t>{1, 2, 4, 10, 20, 60, 120, 240}));
+    EXPECT_EQ(entry->went_on, 250u);
+    EXPECT_EQ(entry->pad_reads, 250u * 30);
+    EXPECT_EQ(entry->pads_still_most, 0u);
+    // A load sets the count of reads back: the game reads all the same.
+    reads = 10;
+    drawing += 32;
+    beat();
+    EXPECT_EQ(entry->pads_still, 0u);
+    EXPECT_EQ(entry->pad_reads, 250u * 30);
+    // The game hangs while the chip draws on, then goes on.
+    for (std::uint32_t i = 1; i <= 70; ++i) {
+        drawing += 32;
+        const std::uint32_t due = beat();
+        EXPECT_EQ((due & GC_STATE_DUE_STILL) != 0, i == GC_STATE_STILL_FIRST || i == GC_STATE_STILL_AGAIN);
+    }
+    EXPECT_EQ(entry->pads_still, 70u);
+    EXPECT_EQ(entry->drawing_still_most, 0u);
+    reads++;
+    beat();
+    EXPECT_EQ(entry->pads_still, 0u);
+    EXPECT_EQ(entry->pads_still_most, 70u);
+    EXPECT_EQ(entry->drawing_still, 1u);
+    // The chip alone.
+    for (std::uint32_t i = 2; i <= GC_STATE_STILL_FIRST; ++i) {
+        reads++;
+        EXPECT_EQ((beat() & GC_STATE_DUE_STILL) != 0, i == GC_STATE_STILL_FIRST);
+    }
+    // Left, and IOS said no.
+    log.left = 1;
+    reads++;
+    drawing++;
+    EXPECT_EQ(beat() & GC_STATE_DUE_LOG, GC_STATE_DUE_LOG);
+    EXPECT_EQ(log.left, 0u);
 }
 
 // ---- The graphics chip's list -----------------------------------------
@@ -402,6 +483,7 @@ void test_list_places() {
                 EXPECT_EQ(place.shape[0], kParts);
                 EXPECT_EQ(place.shape[1], kTextures);
                 EXPECT_EQ(place.shape[2], kSizes);
+                EXPECT_EQ(place.known & 7u, 7u);
             }
         }
     }
@@ -425,6 +507,22 @@ void test_list_marks() {
     EXPECT_TRUE(place_in_ring(list, 0, 30, no_memory, place));
     EXPECT_EQ(place.taken, 43u);
     EXPECT_EQ(place.drawing, 1u);
+    // Corners told by number alone need no sizes: what the list did not
+    // tell of them is not known, rather than 0.
+    list.clear();
+    put_finish(list);
+    for (const std::uint32_t reg : {0x50u, 0x60u, 0x81u}) {
+        list.push_back(GC_LIST_CP);
+        list.push_back(static_cast<std::uint8_t>(reg));
+        put_number(list, reg == 0x50u ? 2u << 9 : reg == 0x60u ? 0u : 0x1234u, 4);
+    }
+    list.push_back(0x99);
+    put_number(list, 3, 2);
+    list.push_back(1);
+    EXPECT_TRUE(place_in_ring(list, 0, 30, no_memory, place));
+    EXPECT_EQ(place.taken, 4u);
+    EXPECT_EQ(place.known, 0b01011u);
+    EXPECT_EQ(place.shape[3], 0x1234u);
     // ... and never told.
     list.clear();
     put_finish(list);
@@ -551,6 +649,8 @@ int main() {
     test_list_places();
     test_list_marks();
     test_list_effort();
+    test_log_entries();
+    test_log_beats();
     if (g_failures == 0) std::cout << "All GameCube save state tests passed." << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

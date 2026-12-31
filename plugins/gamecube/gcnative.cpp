@@ -2383,23 +2383,99 @@ const char* gc_state_busy_name(std::uint32_t busy) {
     }
 }
 
-// What the game's last save or load came to, which only the state's file
-// can tell (gc_state_report). Logged once.
-void log_gc_state_report(std::FILE* file) {
-    alignas(32) std::uint8_t sector[GC_STATE_SECTOR];
-    gc_state_report report{};
-    const long at = GC_STATE_REPORT_SECTOR * GC_STATE_SECTOR;
-    if (std::fseek(file, at, SEEK_SET) != 0 || std::fread(sector, 1, sizeof(sector), file) != sizeof(sector)) return;
-    std::memcpy(&report, sector, sizeof(report));
-    if (report.magic != GC_STATE_MAGIC || report.action == GC_STATE_NOTHING) return;
-    logf("GameCube: the last save state action in this game, a %s, %s (%u KB in %u ms, after waiting %u ms for %s, the "
-         "card's last error %d%s)\n",
-         report.action == GC_STATE_SAVE ? "save" : "load", gc_state_result_name(report.result),
-         static_cast<unsigned>(report.data_bytes / 1024), static_cast<unsigned>(report.ticks / 60750),
-         static_cast<unsigned>(report.waited / 60750), gc_state_busy_name(report.unready), static_cast<int>(report.error),
-         report.card_removed ? "; the memory card had changed, so the game was told it was pulled out" : "");
-    std::memset(sector, 0, sizeof(sector));
-    if (std::fseek(file, at, SEEK_SET) == 0) (void)std::fwrite(sector, 1, sizeof(sector), file);
+// Heartbeats as seconds, the way the log's sentences give them.
+std::string gc_state_seconds(std::uint32_t beats) {
+    char text[24];
+    std::snprintf(text, sizeof(text), "%u.%u s", static_cast<unsigned>(beats / GC_STATE_BEATS_A_SECOND),
+                  static_cast<unsigned>(beats % GC_STATE_BEATS_A_SECOND * 5));
+    return text;
+}
+
+std::string gc_state_callers_text(const std::uint32_t (&calls)[GC_STATE_CALLS]) {
+    std::string text;
+    for (const std::uint32_t call : calls) {
+        if (call == 0) break;
+        char one[16];
+        std::snprintf(one, sizeof(one), " %08x", static_cast<unsigned>(call));
+        text += one;
+    }
+    return text.empty() ? " none" : text;
+}
+
+// One save or load, and how the game went on after it.
+void log_gc_state_entry(std::uint32_t number, const gc_state_log_entry& entry, bool last, bool left) {
+    const char* const action = entry.what >> 24 == GC_STATE_SAVE ? "save" : "load";
+    const std::uint32_t result = entry.what >> 16 & 0xFF;
+    const std::string at = gc_state_seconds(entry.at);
+    if (result == GC_STATE_UNDER_WAY) {
+        logf("GameCube: save state action %u, a %s %s after the start, never came to an end: the console froze or was "
+             "switched off during it\n", static_cast<unsigned>(number), action, at.c_str());
+        return;
+    }
+    logf("GameCube: save state action %u, a %s %s after the start, %s (%u KB in %u ms, after waiting %u ms for %s, the "
+         "card's last error %d%s)\n", static_cast<unsigned>(number), action, at.c_str(), gc_state_result_name(result),
+         static_cast<unsigned>(entry.data_bytes / 1024), static_cast<unsigned>(entry.ticks / 60750),
+         static_cast<unsigned>(entry.waited / 60750), gc_state_busy_name(entry.what >> 8 & 0xFF),
+         static_cast<int>(entry.error),
+         (entry.what & 0xFF) != 0 ? "; the memory card had changed, so the game was told it was pulled out" : "");
+    const char* end = "; then came the next action";
+    if (last && left) end = "; then the game was left through RiftWii";
+    else if (last) end = "; that is the last note, so the console froze for good, was switched off or was reset after it";
+    if (entry.went_on == 0) {
+        logf("GameCube:   the game was not seen going on after it%s\n", end);
+        return;
+    }
+    logf("GameCube:   seen for %s after it, with %u controller reads (none for the last %s, at most %s in a row); the "
+         "graphics chip stood still for the last %s, at most %s in a row%s\n",
+         gc_state_seconds(entry.went_on).c_str(), static_cast<unsigned>(entry.pad_reads),
+         gc_state_seconds(entry.pads_still).c_str(), gc_state_seconds(entry.pads_still_most).c_str(),
+         gc_state_seconds(entry.drawing_still).c_str(), gc_state_seconds(entry.drawing_still_most).c_str(), end);
+}
+
+// Where the game stood when it had read no controller, or drawn nothing,
+// for a while. A loading screen does that too: the entry tells.
+void log_gc_state_still(const gc_state_still& still) {
+    logf("GameCube: the game stood still %s after the start, after save state action %u: no controller read for %s, the "
+         "graphics chip still for %s\n", gc_state_seconds(still.beats).c_str(), static_cast<unsigned>(still.action),
+         gc_state_seconds(still.pads_still).c_str(), gc_state_seconds(still.drawing_still).c_str());
+    logf("GameCube:   at %08x, lr %08x, msr %08x, thread %08x, called from%s\n", static_cast<unsigned>(still.pc),
+         static_cast<unsigned>(still.lr), static_cast<unsigned>(still.msr), static_cast<unsigned>(still.thread),
+         gc_state_callers_text(still.calls).c_str());
+    logf("GameCube:   graphics chip %08x, its list read at %08x, written at %08x, %u bytes between, breakpoint %08x; "
+         "interrupts %08x of %08x; sound %08x; disc %08x, error %d\n", static_cast<unsigned>(still.chip),
+         static_cast<unsigned>(still.chip_list[0]), static_cast<unsigned>(still.chip_list[1]),
+         static_cast<unsigned>(still.chip_list[2]), static_cast<unsigned>(still.chip_list[3]),
+         static_cast<unsigned>(still.interrupts[0]), static_cast<unsigned>(still.interrupts[1]),
+         static_cast<unsigned>(still.sound), static_cast<unsigned>(still.disc), static_cast<int>(still.error));
+    for (const gc_state_thread& thread : still.threads) {
+        if (thread.address == 0) break;
+        logf("GameCube:   thread %08x: state %u, suspended %u, waits in %08x, at %08x, called from%s\n",
+             static_cast<unsigned>(thread.address), static_cast<unsigned>(thread.state >> 16),
+             static_cast<unsigned>(thread.state & 0xFFFF), static_cast<unsigned>(thread.queue),
+             static_cast<unsigned>(thread.pc), gc_state_callers_text(thread.calls).c_str());
+    }
+}
+
+// What the game's saves and loads came to the last time it ran, which only
+// the state's file can tell (gc_statelog.h). Logged once.
+void log_gc_state_file(std::FILE* file) {
+    gc_state_log log{};
+    gc_state_still still{};
+    const long at = GC_STATE_LOG_SECTOR * GC_STATE_SECTOR;
+    static_assert(GC_STATE_STILL_SECTOR == GC_STATE_LOG_SECTOR + 1, "read one after the other");
+    if (std::fseek(file, at, SEEK_SET) != 0 || std::fread(&log, 1, sizeof(log), file) != sizeof(log) ||
+        std::fread(&still, 1, sizeof(still), file) != sizeof(still))
+        return;
+    if (log.magic != GC_STATE_LOG_MAGIC || log.actions == 0) return;
+    const std::uint32_t kept = std::min<std::uint32_t>(log.actions, GC_STATE_LOG_ENTRIES);
+    logf("GameCube: the last time this game ran with save states, %u save(s) and load(s) were asked for; here are the "
+         "last %u\n", static_cast<unsigned>(log.actions), static_cast<unsigned>(kept));
+    for (std::uint32_t number = log.actions - kept + 1; number != log.actions + 1; ++number)
+        log_gc_state_entry(number, log.entries[(number - 1) % GC_STATE_LOG_ENTRIES], number == log.actions,
+                           log.left != 0);
+    if (still.magic == GC_STATE_STILL_MAGIC) log_gc_state_still(still);
+    const std::uint8_t cleared[2 * GC_STATE_SECTOR] = {};
+    if (std::fseek(file, at, SEEK_SET) == 0) (void)std::fwrite(cleared, 1, sizeof(cleared), file);
 }
 
 // The state's file, made the first time at the size that holds any state:
@@ -2442,7 +2518,7 @@ bool prepare_gc_state_file(const std::string& game_id, GcStateFile& out, std::st
         logf("GameCube: made %s (%u MB) for this game's save state\n", path.c_str(),
              static_cast<unsigned>(GC_STATE_FILE_BYTES >> 20));
     } else if (std::FILE* file = std::fopen(path.c_str(), "r+b")) {
-        log_gc_state_report(file);
+        log_gc_state_file(file);
         std::fclose(file);
         forget_sd_layout();
     }

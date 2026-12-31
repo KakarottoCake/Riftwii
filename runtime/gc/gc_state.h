@@ -36,6 +36,7 @@
 
 #include "gc_layout.h"
 #include "gc_pack.h"
+#include "gc_statelog.h"
 
 #define GC_STATE_MAGIC 0x52575354u    /* "RWST" */
 #define GC_STATE_VERSION 1u           /* the file's layout: raise it with any change below */
@@ -73,7 +74,8 @@ enum gc_state_result {
     GC_STATE_TOO_BIG,         /* packed, it is larger than the file */
     GC_STATE_DAMAGED,         /* a block is not what was written */
     GC_STATE_NOT_READY,       /* the game never stood still long enough */
-    GC_STATE_REAL_CARD        /* the game uses a real memory card: nothing can tell whether it changed */
+    GC_STATE_REAL_CARD,       /* the game uses a real memory card: nothing can tell whether it changed */
+    GC_STATE_UNDER_WAY        /* in the log only: it never came to an end */
 };
 
 /* gc_state.unready: what was still going on. */
@@ -161,6 +163,7 @@ struct gc_state_hardware {
     uint32_t list_taken;
     uint32_t list_drawing;
     uint32_t list_shape[5];
+    uint32_t list_known;       /* a bit for each of them that the list has told */
 };
 
 /* RiftWii's own fields that belong to the game: see gc_state_game.h's
@@ -191,21 +194,7 @@ struct gc_state_header {
 };
 #define GC_STATE_DATA_SECTOR 8u
 
-/* The file's second sector: what the last action came to. The game cannot
- * write to RiftWii's log, so the next start of a game reads it here and
- * logs it. */
-struct gc_state_report {
-    uint32_t magic;
-    uint32_t action;           /* enum gc_state_action, 0: none yet */
-    uint32_t result;           /* enum gc_state_result */
-    uint32_t unready;          /* enum gc_state_busy */
-    uint32_t card_removed;     /* a load told the game its memory card was pulled out */
-    uint32_t data_bytes;
-    uint32_t ticks;            /* of the timebase, 60.75 million a second */
-    int32_t error;             /* IOS's last error */
-    uint32_t waited;           /* ticks from the buttons to the start */
-};
-#define GC_STATE_REPORT_SECTOR 1u
+/* The sectors between are the log's (gc_statelog.h). */
 
 /* In front of each block. */
 struct gc_state_block {
@@ -275,6 +264,10 @@ struct gc_state {
     uint32_t waited;           /* and how long it waited for its moment */
     struct gc_state_cpu now __attribute__((aligned(32)));  /* where gc_state_switch goes on */
     struct gc_state_kept kept;
+    /* Not a part of a state: a load leaves them alone. */
+    struct gc_state_watch watch;
+    struct gc_state_log log __attribute__((aligned(32)));
+    struct gc_state_still still __attribute__((aligned(32)));
 };
 
 /* The action one port's PADStatus asks for. */
