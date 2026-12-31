@@ -364,10 +364,12 @@ unsigned SorterEndChain(const br_x509_class** ctx) {
     }
     if (c.count == 0) return BR_ERR_X509_EMPTY_CHAIN;
     const unsigned verdict = CheckChain(c);
-    if (verdict != BR_ERR_X509_EXPIRED) return verdict;
-    // BearSSL gives this error for a certificate that has ended and for one
-    // that hasn't begun. A later time can only help the second kind, so
-    // whatever passes now begins within kClockLeeway.
+    // BearSSL gives BR_ERR_X509_EXPIRED for a certificate that has ended and
+    // for one that hasn't begun. In a chain sent out of order, either is
+    // hidden behind the name mismatch of the order sent. A later time can
+    // only help a certificate that hasn't begun, so whatever passes now
+    // begins within kClockLeeway.
+    if (verdict != BR_ERR_X509_EXPIRED && verdict != BR_ERR_X509_DN_MISMATCH) return verdict;
     SetCheckedTime(*c.inner, c.checked_at + kClockLeeway);
     const unsigned verdict_ahead = CheckChain(c);
     SetCheckedTime(*c.inner, c.checked_at);
