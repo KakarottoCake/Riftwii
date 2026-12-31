@@ -51,12 +51,20 @@ FWWRAP   := $(foreach f,IOS_Close SYS_PreMain __IOS_LoadStartupIOS,-Wl,--wrap=$(
 FWLD     := $(MACHDEP) -Wl,-Map,$(OUT)/forwarder.map -Wl,--section-start,.init=0x80100000 $(FWWRAP)
 FWWIILD  := $(MACHDEP) -Wl,-Map,$(OUT)/forwarder_wii.map $(FWWRAP)
 INSTLD   := $(MACHDEP) -Wl,-Map,$(OUT)/installer.map
+# libogc's SD driver with its start-up buffer aligned (Makefile.sdbuffer),
+# and the programs that link it: each is checked before it becomes a DOL.
+# The loader has no SD driver.
+SDDRIVER := $(OBJDIR)/aligned-wiisd.o
+SDDOLS   := $(FWDOL) $(FWWIIDOL) $(INSTDOL)
 
 .PHONY: all clean bearssl FORCE check-dolfar dolfar-fixture
 all: $(INSTDOL)
 
 $(OBJDIR):
 	@mkdir -p $(OBJDIR)
+
+include Makefile.sdbuffer
+$(SDDRIVER): | $(OBJDIR)
 
 # ---- the forwarder
 # The start screen's pictures are committed (channel/forwarder/data, from
@@ -118,15 +126,20 @@ $(OBJDIR)/fw_startup.o: channel/forwarder/startup.c | $(OBJDIR)
 	@echo $(notdir $<)
 	@$(CC) $(CFLAGS) -c $< -o $@
 
-$(FWELF): $(OBJDIR)/fw_main.o $(OBJDIR)/fw_startup.o $(OBJDIR)/dolboot.o $(OBJDIR)/dolfar.o $(SPLASHO)
+$(FWELF): $(OBJDIR)/fw_main.o $(OBJDIR)/fw_startup.o $(OBJDIR)/dolboot.o $(OBJDIR)/dolfar.o $(SPLASHO) $(SDDRIVER)
 	@echo linking ... $(notdir $@)
 	@$(CC) $(FWLD) $^ -L$(LIBOGC_LIB) -lfat -logc -lm -o $@
+
+$(SDDOLS): $(OUT)/%.dol: $(OUT)/%.elf tools/check_sd_buffer.py tools/check_mem1_line.py
+	@$(PYTHON) tools/check_sd_buffer.py $<
+	@echo output ... $(notdir $@)
+	@elf2dol $< $@
 
 $(OUT)/%.dol: $(OUT)/%.elf
 	@echo output ... $(notdir $@)
 	@elf2dol $< $@
 
-$(FWWIIELF): $(OBJDIR)/fw_main.o $(OBJDIR)/fw_startup.o $(OBJDIR)/dolboot.o $(OBJDIR)/dolfar.o $(SPLASHO)
+$(FWWIIELF): $(OBJDIR)/fw_main.o $(OBJDIR)/fw_startup.o $(OBJDIR)/dolboot.o $(OBJDIR)/dolfar.o $(SPLASHO) $(SDDRIVER)
 	@echo linking ... $(notdir $@)
 	@$(CC) $(FWWIILD) $^ -L$(LIBOGC_LIB) -lfat -logc -lm -o $@
 
@@ -189,7 +202,7 @@ $(OBJDIR)/install.o: channel/installer/install.cpp channel/installer/install.hpp
 	@echo $(notdir $<)
 	@$(CXX) $(CXXFLAGS) -I$(OUT) -c $< -o $@
 
-$(INSTELF): $(OBJDIR)/inst_main.o $(OBJDIR)/inst_cios.o $(OBJDIR)/inst_d2xversion.o $(OBJDIR)/inst_nandcheck.o $(OBJDIR)/install.o $(OBJDIR)/dolboot.o $(OBJDIR)/keepaccess.o $(OBJDIR)/dolfar.o $(OBJDIR)/riftwii_channel_vwii_bin.o $(OBJDIR)/riftwii_channel_wii_bin.o bearssl
+$(INSTELF): $(OBJDIR)/inst_main.o $(OBJDIR)/inst_cios.o $(OBJDIR)/inst_d2xversion.o $(OBJDIR)/inst_nandcheck.o $(OBJDIR)/install.o $(OBJDIR)/dolboot.o $(OBJDIR)/keepaccess.o $(OBJDIR)/dolfar.o $(OBJDIR)/riftwii_channel_vwii_bin.o $(OBJDIR)/riftwii_channel_wii_bin.o $(SDDRIVER) bearssl
 	@echo linking ... $(notdir $@)
 	@$(CXX) $(INSTLD) $(filter %.o,$^) -L$(LIBOGC_LIB) -Lbuild-bearssl -lbearssl -lwiiuse -lbte -lfat -logc -lm -o $@
 
