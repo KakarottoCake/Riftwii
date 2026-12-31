@@ -1019,8 +1019,12 @@ static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const st
     uint32_t device;
     wnet_raw_sample(status, bytes, seat);
     device = status[40]; /* as the sample has it now: shorter code than from the seat */
+    /* 6 and 7. The devices after them never have the Motion Plus format, so
+     * no game looks at their state; leaving them out does not fit. */
+    if (device > 5u) status[WNET_RAW_MOTION_STATE] = WNET_RAW_MOTION_PLUGGED_IN;
+    /* Last: a 56-byte report, from before the Motion Plus, has its format
+     * where the longer ones have that state. */
     status[bytes - 2] = wnet_data_format_for(device, 0);
-    if (device == 6u || device == 7u) status[WNET_RAW_MOTION_STATE] = WNET_RAW_MOTION_PLUGGED_IN;
 }
 
 /* The SDK fills in as many samples as the game asks for, up to the 16 it

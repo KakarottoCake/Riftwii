@@ -1677,6 +1677,12 @@ void test_unified_samples() {
     wnet_unified_sample(motion, sizeof(motion), &seat);
     assert(motion[40] == 7 && motion[62] == WNET_FORMAT_MOTION && wnet_be16(motion + 42) == 0x4321);
     assert((motion[54] & 0x41) == 0x41);
+    // The older, 56-byte report has its format where the mark would go.
+    for (uint8_t device : {uint8_t{6}, uint8_t{7}}) {
+        seat.dev_type = device;
+        wnet_unified_sample(motion, 56, &seat);
+        assert(motion[40] == device && motion[54] == WNET_FORMAT_MOTION && motion[55] == 0);
+    }
     seat.dev_type = 5;  // nothing behind it
     wnet_unified_sample(motion, sizeof(motion), &seat);
     assert(motion[40] == 5 && motion[62] == WNET_FORMAT_MOTION && wnet_be16(motion + 42) == 0 && motion[54] == 0);
