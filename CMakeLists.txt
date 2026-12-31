@@ -636,7 +636,7 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
-    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
+    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout gcbt)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")
@@ -664,13 +664,19 @@ if(BUILD_TESTING)
             target_link_libraries(${suite}_tests PRIVATE ZLIB::ZLIB)
         endif()
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage")
+        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage" OR suite STREQUAL "gcbt")
             target_include_directories(${suite}_tests PRIVATE runtime/gc)
         endif()
         # The adapter's ports in a GameCube game: its port-filling half
         # (the rest talks to IOS and is built for the Wii only).
         if(suite STREQUAL "gcgcad")
             target_sources(${suite}_tests PRIVATE runtime/gc/gc_gcad.c)
+        endif()
+        # The Wii Remotes' Bluetooth driver against a made-up controller.
+        # RT_TARGET_PPC declares its entry points; no PowerPC code is run.
+        if(suite STREQUAL "gcbt")
+            target_sources(${suite}_tests PRIVATE runtime/gc/gc_bt.c)
+            target_compile_definitions(${suite}_tests PRIVATE RT_TARGET_PPC)
         endif()
         if(suite STREQUAL "hidimport")
             # Exercise the Wii file reader with a mock USB volume as well.

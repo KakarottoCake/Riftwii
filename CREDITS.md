@@ -34,6 +34,9 @@ contains theirs names them in its file header, and
 - **Brainslug** by Alex Chadwick and Florian Bach (MIT): the boot
   sequence. **wup-028-bslug** by Alex Chadwick (MIT): the GameCube
   controller adapter.
+- **ProMote** by yossariano, from **fakemote** by xerpi (GPL-2.0): how a
+  controller that stands in for a Wii Remote connects in GameCube games
+  (read as documentation, nothing copied).
 - **Nintendont** by FIX94 and contributors: the USB controller layouts
   RiftWii carries and the GameCube sound program patches, used with its
   developers' permission. Its USB HID driver and controller.ini format
