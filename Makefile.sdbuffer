@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 # libogc with its SD card driver's 64-byte buffer on a 64-byte boundary.
-# Included by every makefile that links the driver: Makefile.wii and
+# Included by the makefiles of every shipped program with the driver: Makefile.wii and
 # Makefile.channel (the forwarders and the installer), which link
 # -logc-sdaligned instead of -logc.
 #
@@ -16,6 +16,8 @@
 # The installed libogc isn't touched: this is a copy with the one object
 # (wiisd.o) changed, in its old place, so the programs are laid out as they
 # were but for the padding before the buffer.
+# Run make clean after installing another libogc: its files can be dated
+# earlier than this copy, and make would then keep the old one.
 # tools/check_sd_buffer.py checks each finished program. A libogc that has
 # the fix (after 3.1.0) no longer has __sd0_functions: the check then fails,
 # and this file, its uses and the check can go.
