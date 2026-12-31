@@ -4311,8 +4311,20 @@ msgstr "Se está instalando otra app. Inténtalo de nuevo cuando termine."
 msgid "Get more mods..."
 msgstr "Obtener más mods..."
 
-msgid "Riivolution mods for this game from GameBanana: pick one and it is put on the SD card."
-msgstr "Mods de Riivolution para este juego desde GameBanana: elige uno y se copia en la tarjeta SD."
+msgid "Could not check free space."
+msgstr "No se pudo comprobar el espacio libre."
+
+msgid "Connect a FAT32 USB drive and rescan in Home."
+msgstr "Conecta una unidad USB FAT32 y vuelve a buscar en Inicio."
+
+msgid "Download mods for this game from GameBanana to SD or USB."
+msgstr "Descarga mods de GameBanana en la SD o en USB."
+
+msgid "Make {1} of room on this drive and try again."
+msgstr "Libera {1} en esta unidad y vuelve a intentarlo."
+
+msgid "Could not write to this drive."
+msgstr "No se pudo escribir en esta unidad."
 
 msgid "Mods for {1}"
 msgstr "Mods para {1}"
@@ -4326,8 +4338,8 @@ msgstr "No se pudo obtener la lista de mods: {1}"
 msgid "GameBanana has no Riivolution mods for this game yet."
 msgstr "GameBanana aún no tiene mods de Riivolution para este juego."
 
-msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
-msgstr "Este mod ya está en la tarjeta SD, no se puso desde aquí. La versión {1} sustituye su XML y los archivos de sus carpetas."
+msgid "Version {1} replaces this mod's XML and the files in its folders."
+msgstr "La versión {1} sustituirá el XML y los archivos de las carpetas de este mod."
 
 msgid "Installed. It is on this game's Mods page."
 msgstr "Instalado. Está en la página Mods de este juego."

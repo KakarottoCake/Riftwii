@@ -107,6 +107,7 @@
 #include "riftwii/update.hpp"
 #include "gui_gamegrid.hpp"
 #include "gui_searchkeys.hpp"
+#include "pluginhost.hpp"
 #include "pluginscreen.hpp"
 #include "plugins.hpp"
 #include "riftwii/plugin_appstore.h"
@@ -15475,6 +15476,10 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		head.kind = p.valid ? FlowRow::Kind::Toggle : FlowRow::Kind::Header;
 		head.heading = true;
 		head.label = PackLabel(p);
+		// Keep the drive visible even when a long title is cut short.
+		if (riftwii::is_usb_path(p.path)) head.label = "[USB] " + head.label;
+		else if (p.path.compare(0, 4, "sd:/") == 0 && p.path.compare(0, 18, "sd:/riftwii/riifs/") != 0)
+			head.label = "[SD] " + head.label;
 		// A pack made for "Controllers act as" (#658 step 5: it asks for a
 		// form or brings a layout) carries a GameCube controller's picture.
 		if (p.valid && (!p.package.gc_controllers.empty() || p.package.names_gc_layout())) head.badge = "gamecube";
@@ -18317,7 +18322,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				say(tr("Off: no crash report. On: saves a crash report to the SD card if {1} crashes, using about 4 KB of the game's memory (some mods freeze with it on).",
 				       {PackName(state.model.packages[ref.pkg].file)}));
 			} else if (ref.what == RowRef::What::GetMods) {
-				say(tr("Riivolution mods for this game from GameBanana: pick one and it is put on the SD card."));
+				say(tr("Download mods for this game from GameBanana to SD or USB."));
 			} else if (ref.what == RowRef::What::AddCodes) {
 				say("For mods made of Gecko codes, like Project+ builds: pick the build's code file on the SD card.");
 			} else if (ref.what == RowRef::What::ForgetCodes) {
@@ -18470,8 +18475,8 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				if (!riftwii::wii::Settings().online) {
 					say(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
 				} else {
-					// The drive scan has the network the store uses.
-					WaitForDriveScan(noteTxt);
+					// Finish the scan before handing the drive to the store.
+					WaitForUsbDrive(state, noteTxt);
 					std::vector<std::string> before;
 					for (const riftwii::LaunchPackage& p : state.model.packages) before.push_back(p.file);
 					bool checkUpdate = false;
@@ -22429,10 +22434,19 @@ static bool MenuAppStore(bool& checkUpdate, const std::string& gameId, const std
 	request.console = riftwii::wii::is_wii_u() ? RWP_CONSOLE_VWII : RWP_CONSOLE_WII;
 	std::snprintf(request.game_id, sizeof(request.game_id), "%s", gameId.c_str());
 	std::snprintf(request.game_name, sizeof(request.game_name), "%s", gameName.c_str());
+	riftwii::wii::ModDrive drive;
+	if (!gameId.empty() && drive.Open()) request.usb_free_kib = riftwii::wii::pluginhost::ModFreeKib;
 	std::string message;
 	const int32_t result = riftwii::wii::plugin::Launch("appstore", &request, sizeof(request), message);
 	// Its code and memory go back as soon as it is closed.
 	riftwii::wii::plugin::ShutdownAll("the app store closed");
+	std::string error;
+	if (!drive.Close(request.usb_touched != 0, error)) {
+		logf("Mods: could not refresh the USB drive. %s\n", error.c_str());
+		HaltGui();
+		ShowPopup(tr("USB drive"), tr("Connect a FAT32 USB drive and rescan in Home."), tr("OK"));
+		ResumeGui();
+	}
 	if (result == RWP_LAUNCH_DONE) {
 		checkUpdate = request.check_update != 0;
 		return request.changed != 0;

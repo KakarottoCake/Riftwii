@@ -958,7 +958,81 @@ static void expect(bool ok, const char* what) {
     }
 }
 
-// Options with the same id and section in two packs are one option.
+// The same mod on both drives must have one active copy and one set of choices.
+static void test_mod_drive_copies() {
+    const char* xml = R"(<wiidisc version="1"><options><section name="Screen">
+        <option name="Picture" id="view"><choice name="A"><patch id="x"/></choice>
+        <choice name="B"><patch id="x"/></choice><choice name="C"><patch id="x"/></choice></option>
+        </section></options><patch id="x"/></wiidisc>)";
+    riftwii::LaunchModel copies;
+    copies.add("screen.xml", "sd:/riivolution/screen.xml", xml, nullptr);
+    copies.add("screen.xml @ USB", "usb:/Riivolution/Screen.XML", xml, nullptr);
+    EXPECT_EQ(copies.packages.size(), 2u);
+    for (std::size_t drive : {0u, 1u}) {
+        auto model = copies;
+        EXPECT_TRUE(model.set_enabled(drive, true));
+        EXPECT_EQ(model.merge_group(drive, 0).size(), 1u);
+        for (int direction : {1, -1}) {
+            for (int step = 0; step < 4; ++step) {
+                EXPECT_TRUE(model.cycle(drive, 0, direction));
+                EXPECT_TRUE(model.option_shown(drive, 0));
+                EXPECT_FALSE(model.packages[1 - drive].enabled);
+                EXPECT_EQ(model.selections().size(), 1u);
+            }
+            EXPECT_EQ(model.choice_name(drive, 0), "Off");
+        }
+        EXPECT_TRUE(model.cycle(drive, 0, 1));
+        EXPECT_TRUE(model.set_enabled(1 - drive, true));
+        EXPECT_FALSE(model.packages[drive].enabled);
+        EXPECT_TRUE(model.cycle(1 - drive, 0, -1));
+        auto reopened = copies;
+        reopened.restore(model.save());
+        EXPECT_FALSE(reopened.packages[drive].enabled);
+        EXPECT_TRUE(reopened.packages[1 - drive].enabled);
+        EXPECT_EQ(reopened.choice_name(1 - drive, 0), "C");
+        EXPECT_TRUE(reopened.set_enabled(drive, true));
+        EXPECT_FALSE(reopened.packages[1 - drive].enabled);
+        EXPECT_EQ(reopened.choice_name(drive, 0), "A");
+    }
+
+    // The old merged list left both switches on, but only USB held a choice.
+    auto restored = copies;
+    restored.restore("screen.xml\ton\nscreen.xml\tScreen/Picture\t\n"
+                     "screen.xml @ USB\ton\nscreen.xml @ USB\tScreen/Picture\tB\n");
+    EXPECT_FALSE(restored.packages[0].enabled);
+    EXPECT_TRUE(restored.packages[1].enabled && restored.option_shown(1, 0));
+    EXPECT_EQ(restored.choice_name(1, 0), "B");
+    restored.restore("screen.xml @ USB\ton\nscreen.xml @ USB\tScreen/Picture\tA\n"
+                     "screen.xml\ton\nscreen.xml\tScreen/Picture\tC\n");
+    EXPECT_FALSE(restored.packages[0].enabled);
+    EXPECT_TRUE(restored.packages[1].enabled);
+
+    // A different pack can deliberately extend the same option. It should
+    // offer its choices once, with the selected drive still in control.
+    auto shared = copies;
+    shared.add("extra.xml", "sd:/riivolution/extra.xml", xml, nullptr);
+    EXPECT_TRUE(shared.set_enabled(1, true));
+    EXPECT_EQ(shared.merge_group(2, 0).size(), 2u);
+    EXPECT_TRUE(shared.cycle(1, 0, -1));
+    EXPECT_TRUE(shared.packages[1].enabled && shared.packages[2].enabled);
+    EXPECT_FALSE(shared.packages[0].enabled);
+    EXPECT_TRUE(shared.cycle(1, 0, 1));
+    EXPECT_TRUE(shared.cycle(1, 0, 1));
+    EXPECT_EQ(shared.packages[1].package.options[0].selected, 1u);
+    EXPECT_EQ(shared.selections().size(), 2u);
+
+    riftwii::LaunchModel paths;
+    paths.add("alt @ USB", "usb:/apps/riivolution/screen.xml", xml, nullptr);
+    paths.add("different", "sd:/riivolution/screen.xml", xml, nullptr);
+    paths.add("remote", "sd:/riftwii/riifs/server/riivolution/screen.xml", xml, nullptr);
+    paths.add("alt", "sd:/apps/riivolution/screen.xml", xml, nullptr);
+    EXPECT_TRUE(paths.packages[2].local_mod_path() == nullptr);
+    for (std::size_t i = 0; i < paths.packages.size(); ++i) EXPECT_TRUE(paths.set_enabled(i, true));
+    EXPECT_FALSE(paths.packages[0].enabled);
+    EXPECT_TRUE(paths.packages[1].enabled && paths.packages[2].enabled && paths.packages[3].enabled);
+}
+
+// Options with the same id and section in two different packs are one option.
 static void test_merged_options() {
     const char* a = R"(<wiidisc version="1"><id game="RMC"/><options>
         <section name="Tracks"><option id="cup" name="Cup"><choice name="Mushroom"><patch id="m"/></choice></option>
@@ -1103,6 +1177,16 @@ static void test_riivolution_config() {
     merged = riftwii::merge_riivolution_config(two, riftwii::RiivolutionConfig{});
     EXPECT_EQ(merged.options.size(), 2u);
     if (!merged.options.empty()) EXPECT_EQ(merged.options[0].second, 3u);
+
+    // Older imports can point two options at opposite copies. Preserve
+    // the file's numbering without launching the same mod twice.
+    riftwii::LaunchModel duplicates;
+    duplicates.add("a.xml", "sd:/riivolution/a.xml", kModA, &disc);
+    duplicates.add("a.xml @ USB", "usb:/riivolution/a.xml", kModA, &disc);
+    third.options = {{"TracksPack", 3}, {"TracksMusic", 1}};
+    EXPECT_EQ(riftwii::apply_riivolution_config(duplicates, third), 2u);
+    EXPECT_EQ(duplicates.selections().size(), 1u);
+    EXPECT_TRUE(duplicates.packages[1].enabled);
 }
 
 static void test_save_keeps_unavailable_packs() {
@@ -1316,6 +1400,7 @@ int main() {
     test_persistence();
     test_pack_index();
     test_merged_options();
+    test_mod_drive_copies();
     test_saves();
     test_pack_title();
     test_pack_saves();

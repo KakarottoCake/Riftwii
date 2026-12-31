@@ -24,6 +24,10 @@ typedef struct rwp_appstore_request {
      * game_name is the game's name for the page's title. */
     char game_id[8];
     char game_name[64];
+    /* Non-null only for a game's mods, while the menu has the same FAT32
+     * partition as the pack scanner mounted for writing as rwmods:/. */
+    int32_t (*usb_free_kib)(uint32_t* kib);
+    uint32_t usb_touched; /* out: refresh USB file views even after a failed write */
 } rwp_appstore_request;
 
 #endif

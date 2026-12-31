@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <strings.h>
 
 namespace riftwii {
 namespace {
@@ -264,6 +266,20 @@ bool PackIndex::has_packs(const std::string& game_id) const {
     return false;
 }
 
+const char* LaunchPackage::local_mod_path() const {
+    if (!valid || code_build()) return nullptr;
+    const bool usb = path.compare(0, 5, "usb:/") == 0;
+    if (!usb && path.compare(0, 4, "sd:/") != 0) return nullptr;
+    const char* local = path.c_str() + (usb ? 4 : 3);
+    const char* name = std::strrchr(local, '/') + 1;
+    const auto prefix = name - local;
+    for (const char* folder : {"/riivolution/", "/apps/riivolution/"}) {
+        if (*name && std::strlen(folder) == static_cast<std::size_t>(prefix) &&
+            strncasecmp(local, folder, prefix) == 0) return local;
+    }
+    return nullptr;
+}
+
 void LaunchModel::add(const std::string& file, const std::string& path, const std::string& xml,
                       const DiscIdentity* disc) {
     if (is_foreign_xml(xml)) return;  // not a pack: listed nowhere
@@ -287,6 +303,23 @@ void LaunchModel::add(const std::string& file, const std::string& path, const st
         if (!p.for_disc) p.detail += "; for " + (p.package.filter.game.empty() ? std::string("another disc") : p.package.filter.game);
         if (!p.package.warnings.empty()) {
             p.detail += "; " + std::to_string(p.package.warnings.size()) + " ignored: " + p.package.warnings.front();
+        }
+    }
+    // Match once at scan time. The display name, option IDs and section
+    // names can all be shared by distinct mods. Copies keep the XML path.
+    const char* local = p.for_disc ? p.local_mod_path() : nullptr;
+    if (local && packages.size() < UINT16_MAX) {
+        const char* device = path.compare(0, 3, "sd:") == 0 ? "usb:" : "sd:";
+        const auto offset = std::strlen(device);
+        const auto length = offset + std::strlen(local);
+        for (std::size_t i = 0; i < packages.size(); ++i) {
+            LaunchPackage& other = packages[i];
+            if (other.path.size() != length || other.path.compare(0, offset, device) != 0 ||
+                !other.valid || !other.for_disc || other.code_build() || other.other_copy != UINT16_MAX ||
+                strcasecmp(local, other.path.c_str() + offset) != 0) continue;
+            p.other_copy = static_cast<std::uint16_t>(i);
+            other.other_copy = static_cast<std::uint16_t>(packages.size());
+            break;
         }
     }
     packages.push_back(std::move(p));
@@ -321,7 +354,10 @@ bool LaunchModel::set_enabled(std::size_t package, bool enabled) {
     // that one choice here removes an otherwise surprising second step in
     // the UI.  Leave richer packages alone: their choices can be mutually
     // exclusive or independently meaningful and must stay explicit.
-    if (enabled) select_simple_choice_on_enable(p);
+    if (enabled) {
+        if (p.other_copy != UINT16_MAX) packages[p.other_copy].enabled = false;
+        select_simple_choice_on_enable(p);
+    }
     return true;
 }
 
@@ -346,10 +382,16 @@ std::vector<LaunchModel::OptionRef> LaunchModel::merge_group(std::size_t package
     if (package >= packages.size() || option >= packages[package].package.options.size()) return group;
     const Option& self = packages[package].package.options[option];
     const LaunchPackage& owner = packages[package];
-    if (self.id.empty() || !owner.valid || !owner.for_disc) return {{package, option}};
+    // A shared option can still span different packs. Use the enabled
+    // copy of each, or the first in scan order when both are off.
+    const auto inactive_copy = [&](std::size_t i) {
+        const auto other = packages[i].other_copy;
+        return other != UINT16_MAX && !packages[i].enabled && (packages[other].enabled || other < i);
+    };
+    if (self.id.empty() || !owner.valid || !owner.for_disc || inactive_copy(package)) return {{package, option}};
     for (std::size_t i = 0; i < packages.size(); ++i) {
         const LaunchPackage& p = packages[i];
-        if (!p.valid || !p.for_disc) continue;
+        if (!p.valid || !p.for_disc || inactive_copy(i)) continue;
         for (std::size_t k = 0; k < p.package.options.size(); ++k) {
             const Option& o = p.package.options[k];
             if (i == package && k == option) {
@@ -393,7 +435,7 @@ bool LaunchModel::cycle(std::size_t package, std::size_t option, int direction) 
         if (at != 0) {
             const OptionRef r = states[at].first;
             packages[r.package].package.options[r.option].selected = states[at].second;
-            packages[r.package].enabled = true;
+            set_enabled(r.package, true);
         }
         return true;
     }
@@ -826,6 +868,19 @@ void LaunchModel::restore(const std::string& text) {
             // was, including the one choice of a simple package.
             packages[i].enabled = false;
         }
+    }
+    // Older menus could save both switches on after cycling into the
+    // second copy. Prefer the one with a real pick, then the newer record.
+    for (std::size_t i = 0; i < packages.size(); ++i) {
+        LaunchPackage& p = packages[i];
+        if (!p.enabled || p.other_copy == UINT16_MAX || p.other_copy >= i) continue;
+        LaunchPackage& other = packages[p.other_copy];
+        if (!other.enabled) continue;
+        const bool picked = pack_applies(p);
+        const bool other_picked = pack_applies(other);
+        const bool keep = picked != other_picked ? picked : first_line[i] < first_line[p.other_copy];
+        if (keep) other.enabled = false;
+        else p.enabled = false;
     }
     keep_one_pick_per_shared_option(first_line);
 }

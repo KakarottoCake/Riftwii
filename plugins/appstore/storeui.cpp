@@ -176,20 +176,22 @@ constexpr int kHitPrevious = 1002;
 constexpr int kHitNext = 1003;
 constexpr int kHitAction = 1004;
 constexpr int kHitNewer = 1005;
+constexpr int kHitDrive = 1006;
 constexpr int kHitRetry = 1007;
 constexpr int kHitFilter = 1008;
 
 class StoreScreen {
 public:
-    StoreScreen(const rwp_screen_info& info, std::uint32_t console, const char* game_id, const char* game_name)
-        : info_(info), console_(console) {
+    StoreScreen(const rwp_screen_info& info, const rwp_appstore_request& request)
+        : info_(info), console_(request.console) {
         left_ = info.safe_x + 8;
         right_ = info.safe_x + info.safe_w - 8;
         middle_ = info.left + info.width / 2;
         // Opened from a game's Mods page: that game's Riivolution mods.
-        if (game_id != nullptr && game_id[0] != '\0') {
-            game_id_ = game_id;
-            game_name_ = game_name != nullptr && game_name[0] != '\0' ? game_name : game_id;
+        if (request.game_id[0]) {
+            game_id_ = request.game_id;
+            game_name_ = request.game_name[0] ? request.game_name : request.game_id;
+            store_.usb_free_kib = request.usb_free_kib;
             store_.SetListUrl(kModListUrl);
         }
     }
@@ -232,6 +234,7 @@ public:
     }
 
     bool Changed() const { return store_.changed; }
+    bool UsbTouched() const { return store_.usb_touched; }
     // RiftWii's own page asked for its update check.
     bool CheckUpdate() const { return check_update_; }
 
@@ -542,6 +545,12 @@ private:
     }
 
     std::string StateNote(const App& app, std::uint32_t& colour) const {
+        if (app.on_sd || app.on_usb) {
+            const bool update = app.state == AppState::Update;
+            colour = update ? kWarn : RWP_COLOR_ACCENT;
+            const char* where = app.UsbOnly() ? "USB" : app.on_usb ? "SD + USB" : "SD";
+            return update ? tr("Update") + "  " + where : where;
+        }
         switch (app.state) {
             case AppState::Installed:
                 colour = RWP_COLOR_ACCENT;
@@ -618,10 +627,23 @@ private:
 
         // The icon, and the one big action beside it.
         const int row = kAppBand + 18;
-        frame_.Card(left_, row, 196, 92, false);
-        Icon(app, left_ + 34, row + 22);
-        const int ax = left_ + 196 + 18, aw = right_ - ax;
         const bool running = store_.InstallRunning(app_index_);
+        const bool choose = !running && listing.mod && app.state == AppState::Get;
+        frame_.Card(left_, row, 196, 92, choose && focus_ == kHitDrive);
+        if (listing.mod) {
+            // Reuse the icon card so even on 4:3 the description still fits.
+            Icon(app, left_ + 34, row + 6);
+            if (choose) {
+                frame_.Button(left_ + 10, row + 59, 22, RWP_KEY_MINUS);
+                hits_.push_back({left_, row, 196, 92, kHitDrive});
+            }
+            const bool usb = app.state == AppState::Get ? to_usb_ : app.UsbOnly();
+            frame_.Text(left_ + (choose ? 110 : 98), row + 60, kSmallSize, RWP_COLOR_INK,
+                        usb ? tr("USB drive") : tr("SD card"), RWP_ALIGN_CENTER, choose ? 144 : 180);
+        } else {
+            Icon(app, left_ + 34, row + 22);
+        }
+        const int ax = left_ + 196 + 18, aw = right_ - ax;
         frame_.Card(ax, row, aw, 92, focus_ == kHitAction, app.state != AppState::PcOnly);
         hits_.push_back({ax, row, aw, 92, kHitAction});
         if (running) {
@@ -679,7 +701,8 @@ private:
             return;
         }
         Prompt(RWP_KEY_B, tr("Back"));
-        if (app.state != AppState::PcOnly) Prompt(RWP_KEY_A, ActionLabel(app));
+        if (choose && focus_ == kHitDrive) Prompt(RWP_KEY_A, to_usb_ ? tr("SD card") : tr("USB drive"));
+        else if (app.state != AppState::PcOnly) Prompt(RWP_KEY_A, ActionLabel(app));
         if (newer < store_.apps.size()) Prompt(RWP_KEY_PLUS, tr("Newer app"));
     }
 
@@ -773,13 +796,16 @@ private:
                 // The install question says the rest.
                 if (OtherConsole(*app.listing)) return tr("Version {1}, for the Wii only", app.listing->version);
                 return tr("Version {1}, {2}", app.listing->version, size);
-            case AppState::OnCard: return tr("It is on the SD card already. Put version {1} in its place.", app.listing->version);
+            case AppState::OnCard:
+                if (app.listing->mod) return tr("Version {1}, {2}", app.listing->version, size);
+                return tr("It is on the SD card already. Put version {1} in its place.", app.listing->version);
             case AppState::PcOnly: return tr("The Wii can't unpack it: scan the code.");
             case AppState::ThisRiftWii: return tr("You have RiftWii {1}.", Host().version());
             case AppState::Get: break;
         }
         // Short, as the card has one line; the warning is asked before installing.
         if (OtherConsole(*app.listing)) return tr("Listed for the Wii only, {1}", size);
+        if (app.listing->mod) return tr("Version {1}, {2}", app.listing->version, size);
         return tr("To the SD card, {1}", size);
     }
 
@@ -982,7 +1008,21 @@ private:
         if (running) return;
         const std::size_t newer = app.listing->newer[0] ? store_.Find(app.listing->newer) : store_.apps.size();
         const bool has_newer = newer < store_.apps.size();
-        if (focus_ != kHitAction && focus_ != kHitNewer) Focus(kHitAction);
+        const bool choose = app.listing->mod && app.state == AppState::Get;
+        if (choose && ((pressed & RWP_KEY_MINUS) || ((pressed & RWP_KEY_A) && focus_ == kHitDrive))) {
+            Host().sound(RWP_SOUND_CLICK);
+            if (store_.usb_free_kib) {
+                to_usb_ = !to_usb_;
+                status_.clear();
+            } else {
+                status_ = tr("Connect a FAT32 USB drive and rescan in Home.");
+            }
+            return;
+        }
+        const bool drive_focus = choose && focus_ == kHitDrive;
+        if ((choose && (pressed & RWP_KEY_RIGHT)) || (!drive_focus && focus_ != kHitAction && focus_ != kHitNewer))
+            Focus(kHitAction);
+        if (choose && (pressed & RWP_KEY_LEFT)) Focus(kHitDrive);
         if ((pressed & RWP_KEY_DOWN) && has_newer) Focus(kHitNewer);
         if (pressed & RWP_KEY_UP) Focus(kHitAction);
         if ((pressed & RWP_KEY_PLUS) && has_newer) return ShowNewer(newer);
@@ -995,13 +1035,15 @@ private:
     void ShowNewer(std::size_t newer) {
         Host().sound(RWP_SOUND_CLICK);
         // Back from the newer app's page comes here again.
+        to_usb_ = false;
         app_index_ = newer;
         focus_ = kHitAction;
         status_.clear();
     }
 
     void Act(const App& app) {
-        const std::string name = app.listing->name;
+        std::string name = app.listing->name;
+        if (app.on_sd || app.on_usb) name = (app.UsbOnly() ? "[USB] " : "[SD] ") + name;
         status_.clear();
         switch (app.state) {
             case AppState::PcOnly:
@@ -1023,7 +1065,7 @@ private:
                 // are replaced whole; an app keeps its own settings.
                 const std::string body =
                     app.listing->mod
-                        ? tr("This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.",
+                        ? tr("Version {1} replaces this mod's XML and the files in its folders.",
                              app.listing->version)
                         : tr("This app is in sd:/apps already, not put there from here. Version {1} replaces its files; its own settings stay.",
                              app.listing->version);
@@ -1042,7 +1084,7 @@ private:
                               tr("It is listed for the Wii only and may not work on a Wii U.").c_str(),
                               tr("Install anyway").c_str(), tr("Cancel").c_str()) != 1)
             return;
-        if (!store_.StartInstall(app_index_)) status_ = tr("Another app is being installed. Try again when it is done.");
+        if (!store_.StartInstall(app_index_, to_usb_)) status_ = tr("Another app is being installed. Try again when it is done.");
     }
 
     void TakeFinishedInstall() {
@@ -1205,6 +1247,7 @@ private:
     void OpenApp(std::size_t index) {
         back_page_ = page_;
         back_focus_ = focus_;
+        to_usb_ = false;
         app_index_ = index;
         page_ = Page::App;
         focus_ = kHitAction;
@@ -1240,6 +1283,7 @@ private:
     std::string search_;
 
     std::size_t app_index_ = 0;
+    bool to_usb_ = false;
     Page back_page_ = Page::Grid;
     int back_focus_ = 0;
     std::string status_;
@@ -1263,9 +1307,10 @@ std::int32_t RunStore(rwp_appstore_request& request) {
     {
         request.game_id[sizeof(request.game_id) - 1] = '\0';
         request.game_name[sizeof(request.game_name) - 1] = '\0';
-        StoreScreen screen(info, request.console, request.game_id, request.game_name);
+        StoreScreen screen(info, request);
         result = screen.Run();
         request.changed = screen.Changed() ? 1 : 0;
+        request.usb_touched = screen.UsbTouched() ? 1 : 0;
         request.check_update = screen.CheckUpdate() ? 1 : 0;
     }
     Host().screen_close();

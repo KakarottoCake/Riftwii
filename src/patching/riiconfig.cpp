@@ -106,7 +106,9 @@ unsigned apply_riivolution_config(LaunchModel& model, const RiivolutionConfig& c
         if (!touched[p]) continue;
         bool any = false;
         for (const Option& o : model.packages[p].package.options) any = any || o.selected != 0;
-        model.packages[p].enabled = any;
+        // Keep the file's original choice numbers, but apply the same
+        // one-drive-per-mod rule as a switch on the Mods page.
+        model.set_enabled(p, any);
     }
     return applied;
 }

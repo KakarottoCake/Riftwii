@@ -31,6 +31,9 @@ struct App {
     const AppListing* listing = nullptr;
     AppState state = AppState::Get;
     std::uint32_t texture = 0;     // the icon, once fetched
+    bool on_sd = false;   // A mod's XML can already be on either drive, or both.
+    bool on_usb = false;
+    bool UsbOnly() const { return on_usb && !on_sd; }
     bool icon_failed = false;      // not fetched again this visit
     std::uint32_t icon_used = 0;   // the frame it was last drawn, for dropping old icons
 };
@@ -114,10 +117,14 @@ public:
     // The icons of these apps are wanted now (the page shows them).
     void WantIcons(const std::vector<std::size_t>& shown, std::uint32_t frame);
 
+    // Present only for the mod catalog while the USB volume is mounted.
+    std::int32_t (*usb_free_kib)(std::uint32_t*) = nullptr;
+    bool usb_touched = false;
+
     // An install (or update) of apps[index]: false when another install or
     // a removal is running. One of the three waits for an icon's or the
     // list's download to end first.
-    bool StartInstall(std::size_t index);
+    bool StartInstall(std::size_t index, bool to_usb = false);
     // Removes the files the store put there and nobody changed; the app's
     // saves and settings stay (finished_leftovers says where).
     bool StartRemove(std::size_t index);
@@ -169,7 +176,8 @@ private:
     void Start(Job job, std::size_t index);
     // Starts an install or a removal, or lets it wait for the download that
     // runs now. False when another one runs or waits already.
-    bool StartOrQueue(Job job, std::size_t index);
+    bool StartOrQueue(Job job, std::size_t index, bool to_usb = false);
+    bool install_usb_ = false;
     void Finish();
 
     Job job_ = Job::None;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
@@ -37,12 +38,17 @@ struct LaunchPackage {
     std::string detail;    // the parse error, or a summary
     bool for_disc = true;  // its filter matches the disc (true when no disc is known)
     bool enabled = false;  // chosen for launch
+    // Index in the scan, which only appends packs. Fits between the flags
+    // and Package on the Wii. Never persisted across scans.
+    std::uint16_t other_copy = UINT16_MAX;
     Package package;       // its options carry the current choices
     // A code build instead of an XML pack: a mod made of Gecko codes that
     // load its files while the game runs (a Project+ build, for one). Its
     // code file; `path` is its folder. No options, never compiled.
     std::string gct_path;
     bool code_build() const { return !gct_path.empty(); }
+    // The path after the device name, or null outside the two local XML folders.
+    const char* local_mod_path() const;
 };
 
 // Visibility on the mods screen: only packs made for the selected game.
@@ -361,6 +367,7 @@ public:
     // Enabling a package that is invalid or for another disc is refused.  A
     // package with exactly one off option and one choice selects that choice
     // on enable; packages with more choices or options remain explicit.
+    // Turning on one copy turns off its counterpart on the other drive.
     bool set_enabled(std::size_t package, bool enabled);
     // An exclusive pack becoming active takes precedence over other packs
     // and cheats. Called after both pack switches and option changes.
@@ -378,6 +385,7 @@ public:
     std::string choice_name(std::size_t package, std::size_t option) const;
     // Every pack's copy of a merged option, in pack order (just this one
     // when it is not merged). Only valid packs for this disc take part.
+    // Two drives holding the same XML contribute one set of choices.
     struct OptionRef {
         std::size_t package;
         std::size_t option;

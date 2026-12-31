@@ -8514,9 +8514,21 @@ MORE["fr"]['Another app is being installed. Try again when it is done.'] = "Une 
 T['Get more mods...'] = ('Obtener más mods...', 'MODをさらに入手...', 'Obter mais mods...', 'Scarica altre mod...')
 MORE["ko"]['Get more mods...'] = '모드 더 받기...'
 MORE["fr"]['Get more mods...'] = 'Obtenir d\'autres mods...'
-T['Riivolution mods for this game from GameBanana: pick one and it is put on the SD card.'] = ('Mods de Riivolution para este juego desde GameBanana: elige uno y se copia en la tarjeta SD.', 'GameBananaにあるこのゲームのRiivolution MOD。選ぶとSDカードに入ります。', 'Mods de Riivolution para este jogo do GameBanana: escolha um e ele vai para o cartão SD.', 'Mod Riivolution per questo gioco da GameBanana: scegline una e viene copiata sulla scheda SD.')
-MORE["ko"]['Riivolution mods for this game from GameBanana: pick one and it is put on the SD card.'] = 'GameBanana의 이 게임용 Riivolution 모드입니다. 고르면 SD 카드에 들어갑니다.'
-MORE["fr"]['Riivolution mods for this game from GameBanana: pick one and it is put on the SD card.'] = 'Des mods Riivolution pour ce jeu depuis GameBanana : choisissez-en un et il est mis sur la carte SD.'
+T['Could not check free space.'] = ('No se pudo comprobar el espacio libre.', '空き容量を確認できません。', 'Não foi possível verificar o espaço livre.', 'Impossibile verificare lo spazio libero.')
+T['Connect a FAT32 USB drive and rescan in Home.'] = ('Conecta una unidad USB FAT32 y vuelve a buscar en Inicio.', 'FAT32のUSBを接続してホームで再検索してください。', 'Conecte uma unidade USB FAT32 e faça uma nova busca na tela inicial.', 'Collega un disco USB FAT32 e ripeti la ricerca in Home.')
+T['Download mods for this game from GameBanana to SD or USB.'] = ('Descarga mods de GameBanana en la SD o en USB.', 'このゲームのMODをGameBananaからSDかUSBにダウンロードします。', 'Baixe mods do GameBanana para o cartão SD ou USB.', 'Scarica le mod da GameBanana su SD o USB.')
+T['Make {1} of room on this drive and try again.'] = ('Libera {1} en esta unidad y vuelve a intentarlo.', 'このドライブに{1}の空きを作って再試行してください。', 'Libere {1} nesta unidade e tente de novo.', 'Libera {1} su questa unità e riprova.')
+T['Could not write to this drive.'] = ('No se pudo escribir en esta unidad.', 'このドライブに書き込めません。', 'Não foi possível gravar nesta unidade.', 'Impossibile scrivere sull’unità.')
+MORE["ko"]['Could not check free space.'] = '여유 공간을 확인할 수 없습니다.'
+MORE["ko"]['Connect a FAT32 USB drive and rescan in Home.'] = 'FAT32 USB를 연결하고 홈에서 다시 검색하세요.'
+MORE["ko"]['Download mods for this game from GameBanana to SD or USB.'] = 'GameBanana에서 SD나 USB로 모드를 다운로드합니다.'
+MORE["ko"]['Make {1} of room on this drive and try again.'] = '이 드라이브에서 {1}의 공간을 확보하고 다시 시도하세요.'
+MORE["ko"]['Could not write to this drive.'] = '이 드라이브에 쓸 수 없습니다.'
+MORE["fr"]['Could not check free space.'] = 'Impossible de vérifier l’espace libre.'
+MORE["fr"]['Connect a FAT32 USB drive and rescan in Home.'] = 'Branchez un disque USB FAT32 et relancez la recherche depuis l’accueil.'
+MORE["fr"]['Download mods for this game from GameBanana to SD or USB.'] = 'Téléchargez des mods de GameBanana sur SD ou USB.'
+MORE["fr"]['Make {1} of room on this drive and try again.'] = 'Libérez {1} sur ce lecteur et réessayez.'
+MORE["fr"]['Could not write to this drive.'] = 'Écriture impossible sur ce lecteur.'
 T['Mods for {1}'] = ('Mods para {1}', '{1}のMOD', 'Mods para {1}', 'Mod per {1}')
 MORE["ko"]['Mods for {1}'] = '{1} 모드'
 MORE["fr"]['Mods for {1}'] = 'Mods pour {1}'
@@ -8529,9 +8541,9 @@ MORE["fr"]['Could not get the list of mods: {1}'] = 'Impossible de récupérer l
 T['GameBanana has no Riivolution mods for this game yet.'] = ('GameBanana aún no tiene mods de Riivolution para este juego.', 'GameBananaにはこのゲームのRiivolution MODがまだありません。', 'O GameBanana ainda não tem mods de Riivolution para este jogo.', 'GameBanana non ha ancora mod Riivolution per questo gioco.')
 MORE["ko"]['GameBanana has no Riivolution mods for this game yet.'] = 'GameBanana에 아직 이 게임의 Riivolution 모드가 없습니다.'
 MORE["fr"]['GameBanana has no Riivolution mods for this game yet.'] = 'GameBanana n\'a pas encore de mod Riivolution pour ce jeu.'
-T['This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.'] = ('Este mod ya está en la tarjeta SD, no se puso desde aquí. La versión {1} sustituye su XML y los archivos de sus carpetas.', 'このMODはここから入れたものではなく、すでにSDカードにあります。バージョン{1}がXMLとフォルダ内のファイルを置き換えます。', 'Este mod já está no cartão SD, não foi colocado daqui. A versão {1} substitui o XML e os arquivos das pastas dele.', 'Questa mod è già sulla scheda SD, non messa da qui. La versione {1} sostituisce il suo XML e i file nelle sue cartelle.')
-MORE["ko"]['This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.'] = '이 모드는 여기서 넣은 것이 아니라 이미 SD 카드에 있습니다. 버전 {1}이(가) XML과 폴더의 파일을 바꿉니다.'
-MORE["fr"]['This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.'] = "Ce mod est déjà sur la carte SD, sans être venu d'ici. La version {1} remplace son XML et les fichiers de ses dossiers."
+T["Version {1} replaces this mod's XML and the files in its folders."] = ('La versión {1} sustituirá el XML y los archivos de las carpetas de este mod.', 'バージョン{1}がこのMODのXMLとフォルダ内のファイルを置き換えます。', 'A versão {1} substituirá o XML e os arquivos nas pastas deste mod.', 'La versione {1} sostituisce il file XML e i file nelle cartelle di questa mod.')
+MORE["ko"]["Version {1} replaces this mod's XML and the files in its folders."] = '버전 {1}이 이 모드의 XML과 폴더 안의 파일을 교체합니다.'
+MORE["fr"]["Version {1} replaces this mod's XML and the files in its folders."] = 'La version {1} remplacera le XML de ce mod et les fichiers de ses dossiers.'
 T['Installed. It is on this game\'s Mods page.'] = ('Instalado. Está en la página Mods de este juego.', '入りました。このゲームのMODページにあります。', 'Instalado. Está na página Mods deste jogo.', 'Installata. È nella pagina Mod di questo gioco.')
 MORE["ko"]['Installed. It is on this game\'s Mods page.'] = '설치했습니다. 이 게임의 모드 페이지에 있습니다.'
 MORE["fr"]['Installed. It is on this game\'s Mods page.'] = 'Installé. Il est dans la page Mods de ce jeu.'
@@ -17215,8 +17227,16 @@ MORE["ru"] = {
         "Устанавливается еще одно приложение. Попробуйте еще раз, когда это будет сделано.",
     "Get more mods...":
         "Другие моды...",
-    "Riivolution mods for this game from GameBanana: pick one and it is put on the SD card.":
-        "Моды Riivolution для этой игры от GameBanana: выберите один, и он будет помещен на SD-карту.",
+    "Could not check free space.":
+        'Не удалось проверить свободное место.',
+    "Connect a FAT32 USB drive and rescan in Home.":
+        'Подключите USB-диск FAT32 и повторите поиск на главном экране.',
+    "Download mods for this game from GameBanana to SD or USB.":
+        'Загрузите моды с GameBanana на SD или USB.',
+    "Make {1} of room on this drive and try again.":
+        'Освободите {1} на этом диске и повторите попытку.',
+    "Could not write to this drive.":
+        'Не удалось записать на этот диск.',
     "Mods for {1}":
         "Моды для {1}",
     "Getting the list of mods...":
@@ -17225,8 +17245,8 @@ MORE["ru"] = {
         "Не удалось получить список модов: {1}",
     "GameBanana has no Riivolution mods for this game yet.":
         "В GameBanana пока нет модов Riivolution для этой игры.",
-    "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.":
-        "Этот мод уже есть на SD-карте. Его установили другим способом. Версия {1} заменит XML и файлы в папках мода.",
+    "Version {1} replaces this mod's XML and the files in its folders.":
+        'Версия {1} заменит XML и файлы в папках этого мода.',
     "Installed. It is on this game's Mods page.":
         "Установлено. Это на странице модов этой игры.",
     "Game":
