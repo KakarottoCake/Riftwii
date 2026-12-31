@@ -2329,7 +2329,12 @@ bool ModDrive::Close(bool touched, std::string& error) {
     g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
     // Browsing and SD installs leave the raw USB views current. Even
     // a failed USB install can change directory entries during rollback.
-    return !touched || refresh_usb_file_views(error);
+    if (touched && !refresh_usb_file_views(error)) return false;
+    if (!g_libfat_mounted) {
+        error = "RiftWii could not reopen the USB drive after closing the mod store.";
+        return false;
+    }
+    return true;
 }
 
 bool delete_usb_image_files(const std::vector<std::string>& paths, const std::string& empty_folder,

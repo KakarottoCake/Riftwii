@@ -204,6 +204,10 @@ const rwp_host& host() { return ::host; }
 }  // namespace riftwii::plugin
 
 int main() {
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    // Native Windows reserves colons. MSYS2 and Linux can model both mounts.
+    return 77;
+#endif
     SetUpHost();
     const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path root = fs::temp_directory_path() / ("riftwii-moddrive-" + std::to_string(unique));
@@ -212,12 +216,7 @@ int main() {
     // workspace. Never resolve a Wii path from the developer's checkout.
     const auto previous = fs::current_path();
     fs::current_path(root);
-#if !defined(_WIN32) || defined(__CYGWIN__)
     CheckStore();
-#else
-    // Native Windows reserves colons. MSYS2 and Linux can model both mounts.
-    (void)CheckStore;
-#endif
     fs::current_path(previous);
     fs::remove_all(root);
     return failures ? 1 : 0;
