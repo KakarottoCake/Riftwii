@@ -372,15 +372,17 @@ For this one, build with both switches,
 from `autorun.txt`, which the limits-only build ignores.
 `mem2_arena_left_kib = N` leaves the loader's MEM2 arena as a large
 library's menu does (covers and the Wii Menu's sounds), N KiB left, at
-autorun's `fillarena` or `launch`, whichever comes first; `heap_grow_kib = H`
+autorun's `fillarena` or `launch`, whichever comes first (not `room`); `heap_grow_kib = H`
 grows the heap by H KiB first and frees it after, so the heap has room as on
 the tester's Wii (pass more than MEM1's heap, e.g. 12288, to grow it into
 MEM2; the line says if it landed in MEM1). The log says "MEM2 arena filled"
 with what was left, or "the MEM2 arena limit was NOT applied" with why, and
 then the test is void. Values over 65536 (all of MEM2) are refused and the
-arena is left alone. The USB drive's memory is taken at start-up (main.cpp,
-ReserveUsbBuffers), so the knob shows that a full arena still works; the
-"USB buffers" line shows it. To try a drive plugged in late, on a Wii:
+arena is left alone. A refused or unapplied limit stops the script, and so
+does a `fillarena` with nothing to do (no setting, or a build without test
+limits). The USB drive's memory is taken at start-up (main.cpp,
+ReserveUsbBuffers; docs/MEMORY.md), so the knob shows that a full arena still
+works; the "USB buffers" line shows it. To try a drive plugged in late, on a Wii:
 
 ```
 fillarena

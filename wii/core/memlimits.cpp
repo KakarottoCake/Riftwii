@@ -103,6 +103,9 @@ static_assert(!ArenaTestValueAllowed(0xFFFFFFFFu), "strtoul's overflow value is 
 unsigned g_arena_left_kib = ~0u, g_heap_grow_kib = 0;
 // A refused value, for LogLimits (no log is open when the file is read); 0: none.
 unsigned g_refused_arena_left_kib = 0, g_refused_heap_grow_kib = 0;
+// The arena is filled once a run; how that went.
+enum class ArenaFill { NotTried, Applied, NotApplied };
+ArenaFill g_arena_fill = ArenaFill::NotTried;
 void* g_pieces[64];
 
 const char* SkipSpaces(const char* text) {
@@ -179,9 +182,31 @@ void TestBallast() {
 #endif
 }
 
-void TestFillArena() {
+bool TestFillArena(bool required) {
 #ifdef RIFTWII_TEST_LIMITS
-    if (g_arena_left_kib == ~0u) return;
+    if (g_arena_fill == ArenaFill::Applied) {
+        if (required) logf("Memory: TEST BUILD: the MEM2 arena was already filled earlier in this run.\n");
+        return true;
+    }
+    if (g_arena_fill == ArenaFill::NotApplied) {
+        logf("Memory: TEST BUILD: the MEM2 arena limit was not applied earlier in this run, so it is not tried again.\n");
+        return false;
+    }
+    if (g_refused_arena_left_kib || g_refused_heap_grow_kib) {
+        logf("Memory: TEST BUILD: the MEM2 arena was not filled, because test_limits.txt asks for more than MEM2 "
+             "holds (%s = %u).\n",
+             g_refused_arena_left_kib ? "mem2_arena_left_kib" : "heap_grow_kib",
+             g_refused_arena_left_kib ? g_refused_arena_left_kib : g_refused_heap_grow_kib);
+        return false;
+    }
+    if (g_arena_left_kib == ~0u) {
+        // Most scripts don't use the setting: only "fillarena" asks for it.
+        if (required) {
+            logf("Memory: TEST BUILD: the MEM2 arena was not filled, because sd:/riftwii/test_limits.txt has no "
+                 "\"mem2_arena_left_kib = <number>\" line (missing, misspelt or not a number).\n");
+        }
+        return !required;
+    }
     // "mem2_arena_left_kib = N" (with "heap_grow_kib = H"): the MEM2 arena
     // as a large library's menu leaves it (a tester's: 7 KiB left, the
     // heap 10 MiB free). The heap grows by H KiB first, the arena is then
@@ -189,7 +214,6 @@ void TestFillArena() {
     // heap keeps it: its top no longer meets the arena's start, so malloc
     // cannot give it back; the log line says if the arena moved anyway).
     const unsigned asked_kib = g_arena_left_kib;
-    g_arena_left_kib = ~0u;  // once
     void* grown = nullptr;
     if (g_heap_grow_kib) grown = std::malloc(std::size_t(g_heap_grow_kib) << 10);
     const bool grow_failed = g_heap_grow_kib != 0 && grown == nullptr;
@@ -216,11 +240,22 @@ void TestFillArena() {
         logf("Memory: TEST BUILD: the MEM2 arena limit was NOT applied: %u KiB left was asked for and %u KiB is left, "
              "because %s. This test is void.\n",
              asked_kib, static_cast<unsigned>(left_bytes >> 10), why);
-        return;
+        g_arena_fill = ArenaFill::NotApplied;
+        return false;
     }
+    g_arena_fill = ArenaFill::Applied;
     logf("Memory: TEST BUILD: MEM2 arena filled, %u KiB left (test_limits.txt); heap grown %u KiB at 0x%08x%s\n",
          static_cast<unsigned>(left_bytes >> 10), g_heap_grow_kib, static_cast<unsigned>(grown_at),
          grown_at != 0 && grown_at < kMem2Floor ? " (in MEM1: raise heap_grow_kib past MEM1's heap)" : "");
+    return true;
+#else
+#ifdef RIFTWII_TEST_BUILD
+    if (required) {
+        logf("Memory: TEST BUILD: the MEM2 arena was not filled, because this build has no test limits (build with "
+             "WII_DEFINES=-DRIFTWII_TEST_LIMITS).\n");
+    }
+#endif
+    return !required;
 #endif
 }
 

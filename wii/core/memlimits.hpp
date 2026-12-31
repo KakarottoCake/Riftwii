@@ -67,8 +67,10 @@ void TestBallast();
 // Test builds only: test_limits.txt's "mem2_arena_left_kib = N" (with
 // "heap_grow_kib = H") takes the MEM2 arena down to N KiB, as a large
 // library's menu leaves it, at autorun's "fillarena" or "launch", whichever
-// comes first. A no-op in other builds and without the setting.
-void TestFillArena();
+// comes first. False when the script step must fail: the setting was refused
+// or could not be applied, or `required` ("fillarena") and there is nothing
+// to apply (no setting, or a build without test limits). The log says why.
+bool TestFillArena(bool required);
 
 // Test builds only: test_limits.txt's "game_mem1_kib = N",
 // "game_mem2_kib = M" and "game_mem2_top_kib = T": N KiB taken off the top

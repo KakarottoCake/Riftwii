@@ -391,7 +391,8 @@ void RunAutorun() {
         } else if (cmd == "fillarena") {
             // Now, so a drive plugged in afterwards is scanned on a full
             // MEM2 arena; "launch" then leaves the arena as it is.
-            mem::TestFillArena();
+            ok = mem::TestFillArena(true);
+            if (!ok) error = "the MEM2 arena was not filled (see the line above)";
         } else if (cmd == "wait") {
             // Time to do something by hand, such as plugging in a drive.
             int seconds = 0;
@@ -410,7 +411,9 @@ void RunAutorun() {
             AUDIO_SetDSPSampleRate(AI_SAMPLERATE_48KHZ);
             // The GUI's path without the GUI: identify, scan, restore the
             // saved choices, compile and boot.
-            mem::TestFillArena();  // test_limits.txt: the arena as a big library's menu leaves it
+            // test_limits.txt: the arena as a big library's menu leaves it. Not
+            // for "room", which loads its plugin from the arena's top.
+            const bool arena_ready = cmd != "launch" || mem::TestFillArena(false);
             FrontendState state;
             if (source.kind != LaunchSource::Kind::Disc) {
                 state.use_usb = source.kind == LaunchSource::Kind::Usb;
@@ -443,7 +446,10 @@ void RunAutorun() {
             }
             const std::vector<PackageChoices> selections = state.model.selections();
             PrepareLaunchExtras(state);  // the game's cheats and video settings
-            if (state.game_id.empty()) {
+            if (!arena_ready) {
+                ok = false;
+                error = "the MEM2 arena test could not be set up (see the Memory line above)";
+            } else if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
             } else if (source.game.share && !selections.empty()) {
