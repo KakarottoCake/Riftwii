@@ -1287,7 +1287,11 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
              (game.video_mode == "global" ? console.video_mode : game.video_mode).c_str(), console.wii_video.c_str());
         image.vi_width = gc_vi_width(gc_picture_width(game, console));
         image.volume_boost_db = gc_volume_boost_db(game);
-        image.save_states = game.gc_save_states == "on";
+        // Never in RiftPlay: a state takes one console back and leaves the
+        // others where they are. Its add-on has no code for them either.
+        image.save_states = game.gc_save_states == "on" && !NetplayArmed();
+        if (game.gc_save_states == "on" && !image.save_states)
+            logf("GameCube: Save states are off for this start: this is a RiftPlay game\n");
         // The page's choice when it sent one (a profile's), else the game's.
         const bool lanFromPage = extras.game_id == image.id && !extras.gc_lan.empty();
         image.lan_mode = lanFromPage ? extras.gc_lan : game.gc_lan;

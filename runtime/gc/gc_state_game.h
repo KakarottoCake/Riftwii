@@ -132,11 +132,15 @@ static int gc_state_between_pictures(void) {
     uint32_t back;
     if ((gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return 1;  /* no graphics yet */
     if (base >= GC_STATE_MEM1_BYTES || bytes > GC_STATE_MEM1_BYTES - base || read >= bytes) return 0;
-    /* The gather pipe writes past the data cache. */
+    /* The gather pipe writes past the data cache. The piece looked at may
+     * go across the list's end, and a small list is looked at whole. */
     back = read < GC_LIST_BETWEEN_MAX ? read : GC_LIST_BETWEEN_MAX;
-    gc_flush(GC_STATE_MEM1 + base + read - back, back);
-    if (back < GC_LIST_BETWEEN_MAX && bytes >= GC_LIST_BETWEEN_MAX)
+    if (bytes <= GC_LIST_BETWEEN_MAX) {
+        gc_flush(GC_STATE_MEM1 + base, bytes);
+    } else {
+        gc_flush(GC_STATE_MEM1 + base + read - back, back);
         gc_flush(GC_STATE_MEM1 + base + bytes - (GC_LIST_BETWEEN_MAX - back), GC_LIST_BETWEEN_MAX - back);
+    }
     return gc_list_between_pictures((const uint8_t*)(uintptr_t)(GC_STATE_MEM1 + base), bytes, read);
 }
 
@@ -950,6 +954,13 @@ static int gc_state_extra_used(const struct gc_state* st) {
     return 0;
 }
 
+static void gc_state_empty_extra(const struct gc_state* st) {
+    uint32_t* at = (uint32_t*)(uintptr_t)st->extra;
+    uint32_t* const end = at + st->extra_bytes / 4u;
+    while (at != end) *at++ = 0;
+    gc_flush(st->extra, st->extra_bytes);
+}
+
 static uint32_t gc_state_save(struct gc_rt_context* ctx, struct gc_state* st) {
     const struct gc_disc_change* const dc = (const struct gc_disc_change*)(uintptr_t)ctx->disc_change;
     struct gc_state_header header;
@@ -1024,6 +1035,8 @@ static uint32_t gc_state_load(struct gc_rt_context* ctx, struct gc_state* st) {
     result = gc_state_parts(ctx, st, &file, 0);
     gc_state_keep_records(ctx, gc_state_work(st), 1);
     if (result != GC_STATE_OK) return result;
+    /* The state is from before the game used the extra memory. */
+    if (st->kept.hardware.extra_bytes == 0 && gc_state_extra_used(st)) gc_state_empty_extra(st);
     gc_guard(ctx);
     gc_state_lock_cache(st->kept.hardware.locked_cache != 0);
     /* No memory has a copy of it: it was a part of the state. */
@@ -1241,7 +1254,9 @@ void gc_state_run(struct gc_rt_context* ctx) {
          * empty: setting its address (WPAR) drops what it holds. */
         __asm__ volatile("mtspr 920,%0\n\tisync\n\tmtspr 921,%1\n\tisync"
                          : : "r"(st->now.hid2), "r"(GC_STATE_GATHER_PIPE & 0x0FFFFFFFu));
-        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware, !st->chip_between);
+        /* A state from before the game set the chip up needs a fresh one. */
+        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware,
+                              !st->chip_between || (st->now.hid2 & GC_STATE_HID2_WPE) == 0);
     } else {
         gc_state_write_pipe(pipe, st->pipe_bytes);
         if (rumble != 0) *rumble = rumble_wanted;
@@ -1299,8 +1314,10 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
      * For a load it is better to find the chip between two commands. */
     if (busy == GC_STATE_IDLE) {
         const int told = gc_state_note_list(&st->kept.hardware);
-        st->chip_between = told && st->kept.hardware.list_taken == 0;
-        if (st->asked == GC_STATE_SAVE ? !told : !st->chip_between && waited < GC_STATE_BEST_TICKS)
+        const int between = told && st->kept.hardware.list_taken == 0;
+        /* Before the game has set the chip up it has no settings to keep. */
+        st->chip_between = between && (gc_state_hid2() & GC_STATE_HID2_WPE) != 0;
+        if (st->asked == GC_STATE_SAVE ? !told : !between && waited < GC_STATE_BEST_TICKS)
             busy = GC_STATE_BUSY_GRAPHICS;
     }
     if (busy != GC_STATE_IDLE) st->unready = busy;

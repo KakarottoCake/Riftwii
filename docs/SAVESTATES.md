@@ -41,7 +41,11 @@ From then on the extra memory is a part of the state.
   last. If the console is switched off meanwhile, there is no state, rather
   than half of one. Every block has a checksum.
 
-It is off for LAN play, RiftPlay, Triforce games, games built on libogc, and
+It is always off in RiftPlay, whatever the option says: loading a state would
+take one console back and leave the others where they are. Wii games have no
+save states at all, so Mario Kart Wii and its online play never do.
+
+It is also off for LAN play, Triforce games, games built on libogc, and
 real memory cards.
 
 ## Memory card saves are safe
