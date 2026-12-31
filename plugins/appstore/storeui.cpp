@@ -634,12 +634,12 @@ private:
             // Reuse the icon card so even on 4:3 the description still fits.
             Icon(app, left_ + 34, row + 6);
             if (choose) {
-                frame_.Button(left_ + 10, row + 59, 22, RWP_KEY_MINUS);
+                Prompt(RWP_KEY_MINUS, to_usb_ ? tr("SD card") : tr("USB drive"));
                 hits_.push_back({left_, row, 196, 92, kHitDrive});
             }
             const bool usb = app.state == AppState::Get ? to_usb_ : app.UsbOnly();
-            frame_.Text(left_ + (choose ? 110 : 98), row + 60, kSmallSize, RWP_COLOR_INK,
-                        usb ? tr("USB drive") : tr("SD card"), RWP_ALIGN_CENTER, choose ? 144 : 180);
+            frame_.Text(left_ + 98, row + 60, kSmallSize, RWP_COLOR_INK,
+                        usb ? tr("USB drive") : tr("SD card"), RWP_ALIGN_CENTER, 180);
         } else {
             Icon(app, left_ + 34, row + 22);
         }
