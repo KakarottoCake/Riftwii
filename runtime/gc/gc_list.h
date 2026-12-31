@@ -261,4 +261,43 @@ static int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, uint32_t
     return 0;
 }
 
+/* 1: since the last picture went to the screen, and the chip's own memory
+ * was emptied with it, the chip has drawn nothing. Then nothing of the game
+ * is only in there: Super Mario Sunshine paints its goop there, a part at a
+ * time, and copies it back, all within a picture. */
+#define GC_LIST_TO_SCREEN 0x4000u  /* of BP register 0x52, a copy: not into a texture */
+#define GC_LIST_AND_EMPTY 0x0800u
+#define GC_LIST_BETWEEN_MAX 0x2000u  /* how far back that copy may be */
+static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, uint32_t read) {
+    struct gc_list_piece piece;
+    struct gc_list_shape shape;
+    uint32_t at;
+    uint32_t i;
+    if (ring_bytes == 0 || read >= ring_bytes) return 0;
+    piece.base = ring;
+    piece.bytes = ring_bytes;
+    piece.count = ring_bytes < GC_LIST_BETWEEN_MAX ? ring_bytes : GC_LIST_BETWEEN_MAX;
+    piece.start = read >= piece.count ? read - piece.count : read + ring_bytes - piece.count;
+    shape.known = 0;
+    for (i = 0; i < GC_LIST_SHAPE_WORDS; ++i) shape.word[i] = 0;
+    for (at = piece.count; at-- != 0;) {
+        const uint32_t left = piece.count - at;
+        uint32_t copy;
+        if (left < GC_LIST_MARK_BYTES || !gc_list_is_mark(&piece, at, left)) continue;
+        copy = gc_list_number(&piece, at + 6u, 4);
+        if ((copy >> 24) != 0x52u || gc_list_byte(&piece, at + 5u) != GC_LIST_BP) continue;
+        if ((copy & GC_LIST_TO_SCREEN) == 0 || (copy & GC_LIST_AND_EMPTY) == 0) return 0;
+        at += GC_LIST_MARK_BYTES;
+        while (at < piece.count) {
+            const uint32_t command = gc_list_byte(&piece, at);
+            const uint32_t bytes = gc_list_command(&piece, at, piece.count - at, &shape);
+            if (bytes == 0 || command == GC_LIST_CALL || command >= GC_LIST_DRAW) return 0;
+            if (command == GC_LIST_BP && gc_list_byte(&piece, at + 1u) == 0x52u) return 0;
+            at += bytes;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 #endif

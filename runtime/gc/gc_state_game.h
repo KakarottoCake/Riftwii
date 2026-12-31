@@ -107,6 +107,13 @@ static uint32_t gc_state_pipe_sends(void) {
     return value & 1u;
 }
 
+/* One of the graphics chip's list registers as it is now (GC_STATE_LIST_*),
+ * the low half-word first. */
+static uint32_t gc_state_list_register(uint32_t place) {
+    const uint32_t at = GC_STATE_CP_FIFO + 4u * place;
+    return (uint32_t)gc_read16(at + 2u) << 16 | gc_read16(at);
+}
+
 /* At the end of its list, or at the place in it where the game has the chip
  * stop, with the next picture already behind it (Star Fox Adventures: never
  * at the end). It goes on from there with the kept registers. */
@@ -115,6 +122,22 @@ static int gc_state_graphics_idle(void) {
     const uint32_t stopped = GC_STATE_SR_COMMANDS_DONE | GC_STATE_SR_STOPPED;
     if ((status & GC_CP_SR_IDLE) == GC_CP_SR_IDLE) return 1;
     return (status & stopped) == stopped && (gc_read16(GC_CP_CR) & GC_STATE_CP_STOPS) != 0;
+}
+
+/* gc_list_between_pictures for the list as it is now. */
+static int gc_state_between_pictures(void) {
+    const uint32_t base = gc_state_list_register(GC_STATE_LIST_BASE);
+    const uint32_t bytes = gc_state_list_register(GC_STATE_LIST_END) + 32u - base;
+    const uint32_t read = gc_state_list_register(GC_STATE_LIST_READ) - base;
+    uint32_t back;
+    if ((gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return 1;  /* no graphics yet */
+    if (base >= GC_STATE_MEM1_BYTES || bytes > GC_STATE_MEM1_BYTES - base || read >= bytes) return 0;
+    /* The gather pipe writes past the data cache. */
+    back = read < GC_LIST_BETWEEN_MAX ? read : GC_LIST_BETWEEN_MAX;
+    gc_flush(GC_STATE_MEM1 + base + read - back, back);
+    if (back < GC_LIST_BETWEEN_MAX && bytes >= GC_LIST_BETWEEN_MAX)
+        gc_flush(GC_STATE_MEM1 + base + bytes - (GC_LIST_BETWEEN_MAX - back), GC_LIST_BETWEEN_MAX - back);
+    return gc_list_between_pictures((const uint8_t*)(uintptr_t)(GC_STATE_MEM1 + base), bytes, read);
 }
 
 /* The graphics chip has finished what was sent to it. What waits in the
@@ -134,10 +157,9 @@ static int gc_state_graphics_done(uint32_t moment) {
      * game takes it as soon as interrupts are back on. */
     signals = gc_read16(GC_STATE_PE_SIGNALS);
     if (((signals >> 2) & signals & 3u) != 0) return 0;
-    /* The best moment has nothing left in the list. A game that stops the
-     * chip in the middle of it (Super Smash Bros. Melee always does) goes
-     * on from the kept registers. */
-    return moment < GC_STATE_BEST || (gc_read16(GC_STATE_CP_DISTANCE) == 0 && gc_read16(GC_STATE_CP_DISTANCE + 2u) == 0);
+    /* The best moment is between two pictures: the chip's own memory is not
+     * in the state. */
+    return moment < GC_STATE_BEST || gc_state_between_pictures();
 }
 
 /* The DSP mixes the next sound buffer as soon as the one before starts to
@@ -354,16 +376,24 @@ static int gc_state_note_list(struct gc_state_hardware* hw) {
     return 1;
 }
 
-static uint8_t* gc_state_put_register(uint8_t* at, uint32_t command, uint32_t reg, uint32_t word) {
+static uint8_t* gc_state_put_word(uint8_t* at, uint32_t word) {
     uint32_t i;
-    *at++ = (uint8_t)command;
-    if (command == GC_LIST_CP) *at++ = (uint8_t)reg;
     for (i = 0; i < 4u; ++i) *at++ = (uint8_t)(word >> (24u - 8u * i));
     return at;
 }
 
-/* The chip has just been reset, and the state's list may go on in the middle
- * of a command. A list of RiftWii's own comes before it:
+static uint8_t* gc_state_put_register(uint8_t* at, uint32_t command, uint32_t reg, uint32_t word) {
+    *at++ = (uint8_t)command;
+    if (command == GC_LIST_CP) *at++ = (uint8_t)reg;
+    return gc_state_put_word(at, word);
+}
+
+/* The state's list may go on in the middle of a command. A list of RiftWii's
+ * own comes before it:
+ * - after a reset, what the chip forgets by it and the SDK puts back after
+ *   its own (GXAbortFrame): XF registers 0x1000 and 0x1012, BP 0x58. Without
+ *   the second, matrices for textures are left out, and what a game projects
+ *   lies wrong (Super Mario Sunshine's goop and shadows, on a Wii only);
  * - both halves of the texture cache are emptied (BP register 0x66, as the
  *   SDK's GXInvalidateTexAll): they hold textures of the game before the load;
  * - the state's mark is the last one again (BP register 0x48): a game may wait
@@ -372,10 +402,26 @@ static uint8_t* gc_state_put_register(uint8_t* at, uint32_t command, uint32_t re
  *   end. A drawing's vertices are given as zeros, as the arrays they may be
  *   looked up in are still those of the game before: at worst that drawing
  *   has a wrong corner, in this one picture. */
-static void gc_state_prepare_graphics(struct gc_state_work* work, const struct gc_state_hardware* hw) {
+static uint8_t* gc_state_put_xf(uint8_t* at, uint32_t reg, uint32_t word) {
+    at[0] = GC_LIST_XF;
+    at[1] = 0;  /* one word */
+    at[2] = 0;
+    at[3] = (uint8_t)(reg >> 8);
+    at[4] = (uint8_t)reg;
+    return gc_state_put_word(at + 5, word);
+}
+#define GC_STATE_AFTER_RESET_BYTES 23u
+static uint8_t* gc_state_put_after_reset(uint8_t* at) {
+    at = gc_state_put_xf(at, 0x1000u, 0x3Fu);
+    at = gc_state_put_xf(at, 0x1012u, 1u);
+    return gc_state_put_register(at, GC_LIST_BP, 0, 0x5800000Fu);
+}
+
+static void gc_state_prepare_graphics(struct gc_state_work* work, const struct gc_state_hardware* hw, int was_reset) {
     uint8_t* const area = work->stream;  /* the load is through with it */
     const uint32_t list = (uint32_t)(uintptr_t)area;
-    const uint32_t commands = 3u * 5u + (hw->list_drawing ? 5u * 6u : 0u);
+    const uint32_t commands =
+        3u * 5u + (hw->list_drawing ? 5u * 6u : 0u) + (was_reset ? GC_STATE_AFTER_RESET_BYTES : 0u);
     const uint32_t bytes = (commands + hw->list_taken + 31u) & ~31u;
     const uint32_t ring = gc_state_list_address(hw, GC_STATE_LIST_BASE);
     const uint32_t ring_bytes = gc_state_list_address(hw, GC_STATE_LIST_END) + 32u - ring;
@@ -387,6 +433,7 @@ static void gc_state_prepare_graphics(struct gc_state_work* work, const struct g
     uint32_t started;
     uint32_t i;
     for (i = 0; i < bytes - commands - hw->list_taken; ++i) *at++ = GC_LIST_NOTHING;
+    if (was_reset) at = gc_state_put_after_reset(at);
     at = gc_state_put_register(at, GC_LIST_BP, 0, 0x66001000u);
     at = gc_state_put_register(at, GC_LIST_BP, 0, 0x66001100u);
     at = gc_state_put_register(at, GC_LIST_BP, 0, 0x48000000u | (hw->pe_token & 0xFFFFu));
@@ -435,11 +482,15 @@ static void gc_state_prepare_graphics(struct gc_state_work* work, const struct g
 
 /* The graphics chip stopped, given the state's list at its place in it,
  * and started again as the game had it. */
-static void gc_state_put_graphics(struct gc_state_work* work, const struct gc_state_hardware* hw) {
+static void gc_state_put_graphics(struct gc_state_work* work, const struct gc_state_hardware* hw, int reset) {
     const int graphics_on = (gc_state_hid2() & GC_STATE_HID2_WPE) != 0;
     uint32_t i;
-    gc_gp_abort();
-    if (graphics_on) gc_state_prepare_graphics(work, hw);
+    /* A chip that stands between two commands is idle and takes another
+     * list as it is, with all its settings. */
+    if (reset) gc_gp_abort();
+    gc_write16(GC_CP_CR, 0);
+    gc_write16(GC_CP_CLEAR, 3);
+    if (graphics_on) gc_state_prepare_graphics(work, hw, reset);
     for (i = 0; i < GC_STATE_CP_FIFO_COUNT; ++i) gc_write16(GC_STATE_CP_FIFO + 2u * i, hw->cp[i]);
     for (i = 0; i < 3u; ++i) gc_write32(GC_STATE_PI_FIFO + 4u * i, hw->pi_fifo[i] & ~GC_STATE_PI_FIFO_WRAP);
     for (i = 0; i < GC_STATE_PE_COUNT; ++i) gc_write16(GC_STATE_PE + 2u * i, hw->pe[i]);
@@ -464,9 +515,9 @@ static void gc_state_put_sound(const struct gc_state_hardware* hw) {
     gc_write16(GC_AI_DMA_CONTROL, hw->audio_control);
 }
 
-static void gc_state_put_hardware(struct gc_state_work* work, const struct gc_state_hardware* hw) {
+static void gc_state_put_hardware(struct gc_state_work* work, const struct gc_state_hardware* hw, int reset_chip) {
     uint32_t i;
-    gc_state_put_graphics(work, hw);
+    gc_state_put_graphics(work, hw, reset_chip);
     gc_state_put_video(hw->vi);
     gc_state_put_sound(hw);
     for (i = 0; i < 4u; ++i) gc_write32(GC_STATE_SI_OUT + 12u * i, hw->si_out[i]);
@@ -1060,12 +1111,6 @@ static void gc_state_callers(uint32_t stack, uint32_t* calls) {
     }
 }
 
-/* One of the graphics chip's list registers as it is now (GC_STATE_LIST_*),
- * the low half-word first. */
-static uint32_t gc_state_list_register(uint32_t place) {
-    const uint32_t at = GC_STATE_CP_FIFO + 4u * place;
-    return (uint32_t)gc_read16(at + 2u) << 16 | gc_read16(at);
-}
 
 /* Where a game stands that no longer goes on. */
 static void gc_state_note_still(const struct gc_rt_context* ctx, struct gc_state* st,
@@ -1121,7 +1166,10 @@ static void gc_state_beat(struct gc_rt_context* ctx, uint32_t os_context) {
 /* An action's end, in its entry. */
 static void gc_state_log_end(struct gc_rt_context* ctx, struct gc_state* st, uint32_t action) {
     struct gc_state_log_entry* const entry = gc_state_log_last(&st->log);
-    entry->what = gc_state_log_what(action, st->result, st->unready, st->card_removed);
+    entry->what = gc_state_log_what(action, st->result, st->unready,
+                                    (st->card_removed ? GC_STATE_NOTE_CARD_REMOVED : 0u) |
+                                        (st->mid_picture ? GC_STATE_NOTE_MID_PICTURE : 0u) |
+                                        (action == GC_STATE_LOAD && !st->chip_between ? GC_STATE_NOTE_CHIP_RESET : 0u));
     entry->data_bytes = st->data_bytes;
     entry->ticks = st->ticks;
     entry->waited = st->waited;
@@ -1193,7 +1241,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
          * empty: setting its address (WPAR) drops what it holds. */
         __asm__ volatile("mtspr 920,%0\n\tisync\n\tmtspr 921,%1\n\tisync"
                          : : "r"(st->now.hid2), "r"(GC_STATE_GATHER_PIPE & 0x0FFFFFFFu));
-        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware);
+        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware, !st->chip_between);
     } else {
         gc_state_write_pipe(pipe, st->pipe_bytes);
         if (rumble != 0) *rumble = rumble_wanted;
@@ -1231,7 +1279,7 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     if (st == 0 || status == 0) return;
     gc_card_note(ctx, now);  /* since when the memory card has been left alone */
     action = gc_state_look(st, gc_state_buttons(status), now, GC_STATE_HOLD_TICKS);
-    gc_state_hide_buttons(status);
+    gc_state_hide_buttons(status, st->hidden);
     if (GC_TEST_FLAG(ctx, GC_FLAG_STATE_TEST)) {
         if (n == GC_STATE_TEST_SAVE) action = GC_STATE_SAVE;
         if (n >= GC_STATE_TEST_LOAD && (n - GC_STATE_TEST_LOAD) % GC_STATE_TEST_EVERY == 0) action = GC_STATE_LOAD;
@@ -1247,9 +1295,14 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     busy = gc_state_wait_for_moment(ctx, waited < GC_STATE_BEST_TICKS   ? GC_STATE_BEST
                                          : waited < GC_STATE_GOOD_TICKS ? GC_STATE_GOOD
                                                                         : GC_STATE_PASSABLE);
-    /* A state needs to tell what the chip has taken; a later picture may. */
-    if (busy == GC_STATE_IDLE && st->asked == GC_STATE_SAVE && !gc_state_note_list(&st->kept.hardware))
-        busy = GC_STATE_BUSY_GRAPHICS;
+    /* A state needs to tell what the chip has taken; a later picture may.
+     * For a load it is better to find the chip between two commands. */
+    if (busy == GC_STATE_IDLE) {
+        const int told = gc_state_note_list(&st->kept.hardware);
+        st->chip_between = told && st->kept.hardware.list_taken == 0;
+        if (st->asked == GC_STATE_SAVE ? !told : !st->chip_between && waited < GC_STATE_BEST_TICKS)
+            busy = GC_STATE_BUSY_GRAPHICS;
+    }
     if (busy != GC_STATE_IDLE) st->unready = busy;
     if (busy != GC_STATE_IDLE && waited < GC_STATE_GIVE_UP_TICKS) {
         gc_irq_restore(msr);
@@ -1259,6 +1312,7 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     st->running = st->asked;
     st->asked = GC_STATE_NOTHING;
     st->result = busy != GC_STATE_IDLE ? GC_STATE_NOT_READY : GC_STATE_OK;
+    st->mid_picture = !gc_state_between_pictures();
     gc_state_switch(&st->now, (uint32_t)(uintptr_t)gc_state_work(st)->stack + GC_STATE_STACK_BYTES, ctx);
     /* After a load this is the call that saved the state, with everything
      * the compiler kept for it: only MEM2 knows what happened since. That
@@ -1271,7 +1325,7 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
         if (card->ext_callback != 0) ((gc_state_removed_fn)(uintptr_t)card->ext_callback)(0, os_context);
     }
     gc_irq_restore(msr);
-    gc_state_hide_buttons(status);
+    gc_state_hide_buttons(status, gc_state_of(ctx)->hidden);
 }
 
 #endif

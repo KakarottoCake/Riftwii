@@ -29,7 +29,7 @@
 
 /* One save or load. The times after it are counted in heartbeats. */
 struct gc_state_log_entry {
-    uint32_t what;             /* action << 24 | result << 16 | unready << 8 | card_removed */
+    uint32_t what;             /* action << 24 | result << 16 | unready << 8 | GC_STATE_NOTE_* */
     uint32_t at;               /* heartbeats from the game's start to it */
     uint32_t data_bytes;
     uint32_t ticks;            /* how long it took, of the timebase */
@@ -102,8 +102,11 @@ static inline struct gc_state_log_entry* gc_state_log_last(struct gc_state_log* 
     return log->actions == 0 ? 0 : &log->entries[(log->actions - 1u) % GC_STATE_LOG_ENTRIES];
 }
 
-static inline uint32_t gc_state_log_what(uint32_t action, uint32_t result, uint32_t unready, uint32_t card_removed) {
-    return action << 24 | (result & 0xFFu) << 16 | (unready & 0xFFu) << 8 | (card_removed & 0xFFu);
+#define GC_STATE_NOTE_CARD_REMOVED 1u
+#define GC_STATE_NOTE_MID_PICTURE 2u
+#define GC_STATE_NOTE_CHIP_RESET 4u  /* a load had to reset the graphics chip */
+static inline uint32_t gc_state_log_what(uint32_t action, uint32_t result, uint32_t unready, uint32_t notes) {
+    return action << 24 | (result & 0xFFu) << 16 | (unready & 0xFFu) << 8 | (notes & 0xFFu);
 }
 
 /* A new entry: `result` stands until gc_state_run knows better, should the

@@ -177,7 +177,8 @@ void test_hidden_buttons() {
     pads.at(0)[5] = 0x90;  // the C-stick down
     pads.at(1)[10] = 0;
     pads.press(1, 0x0024);  // not the combo: another player's R and Down
-    gc_state_hide_buttons(pads.status);
+    std::uint32_t hidden[GC_STATE_PORTS] = {};
+    gc_state_hide_buttons(pads.status, hidden);
     EXPECT_EQ(static_cast<int>(pads.at(0)[0]), 1);  // A stays
     EXPECT_EQ(static_cast<int>(pads.at(0)[1]), 0);
     EXPECT_EQ(static_cast<int>(pads.at(0)[5]), 0);
@@ -185,6 +186,34 @@ void test_hidden_buttons() {
     EXPECT_EQ(static_cast<int>(pads.at(0)[7]), 0);
     EXPECT_EQ(static_cast<int>(pads.at(1)[1]), 0x24);
     EXPECT_EQ(static_cast<int>(pads.at(1)[6]), 200);
+}
+
+// What the game sees of a combo pressed and let go one button at a time.
+void test_hidden_until_let_go() {
+    Pads pads;
+    std::uint32_t hidden[GC_STATE_PORTS] = {};
+    const auto seen = [&](std::uint32_t buttons) {
+        pads.press(0, buttons);
+        gc_state_hide_buttons(pads.status, hidden);
+        return static_cast<std::uint32_t>(pads.at(0)[0]) << 8 | pads.at(0)[1];
+    };
+    EXPECT_EQ(seen(0x0040), 0x0040u);  // L
+    EXPECT_EQ(seen(0x0060), 0x0060u);  // and R: a game's own business
+    EXPECT_EQ(seen(0x0070), 0u);       // and Z, before any direction
+    EXPECT_EQ(seen(0x0074), 0u);
+    EXPECT_EQ(seen(0x0014), 0u);       // L and R let go first: Z is no new press
+    EXPECT_EQ(seen(0x0010), 0u);
+    EXPECT_EQ(seen(0x0000), 0u);
+    EXPECT_EQ(seen(0x0010), 0x0010u);  // now it is
+    EXPECT_EQ(seen(0x1070), 0x1070u);  // with Start: the way out of the game
+    EXPECT_EQ(seen(0x0000), 0u);
+    // A port that has no controller for a moment does not forget.
+    EXPECT_EQ(seen(0x0070), 0u);
+    pads.press(0, 0);
+    pads.at(0)[10] = 0xFF;
+    gc_state_hide_buttons(pads.status, hidden);
+    pads.at(0)[10] = 0;
+    EXPECT_EQ(seen(0x0010), 0u);
 }
 
 void test_look() {
@@ -640,12 +669,60 @@ void test_vertex_sizes() {
 
 }  // namespace
 
+void put_copy(Bytes& out, std::uint32_t copy) {
+    out.push_back(GC_LIST_BP);
+    put_number(out, 0x4B00B7A0u, 4);
+    out.push_back(GC_LIST_BP);
+    put_number(out, 0x52000000u | copy, 4);
+}
+
+void test_between_pictures() {
+    constexpr std::uint32_t kRing = 0x20000;
+    const auto between = [&](const Bytes& list, std::uint32_t read) {
+        Bytes ring(kRing, 0xFF);
+        for (std::size_t i = 0; i < list.size(); ++i) ring[(read + kRing - list.size() + i) % kRing] = list[i];
+        return gc_list_between_pictures(ring.data(), kRing, read) != 0;
+    };
+    for (const std::uint32_t read : {0x10000u, 40u, 0u}) {  // across the ring's end too
+        Bytes list;
+        put_shape(list);
+        EXPECT_TRUE(!between(list, read));  // no picture yet
+        put_copy(list, 0x4800);             // to the screen, and emptied
+        EXPECT_TRUE(between(list, read));
+        put_finish(list);
+        put_shape(list);
+        list.insert(list.end(), 40, 0);
+        EXPECT_TRUE(between(list, read));  // settings draw nothing
+        Bytes drawn = list;
+        drawn.push_back(0x99);
+        put_number(drawn, 3, 2);
+        drawn.insert(drawn.end(), 40, 1);
+        EXPECT_TRUE(!between(drawn, read));
+        Bytes called = list;
+        called.push_back(GC_LIST_CALL);
+        put_number(called, 0x100, 4);
+        put_number(called, 0x20, 4);
+        EXPECT_TRUE(!between(called, read));
+        Bytes copied = list;
+        put_copy(copied, 0x0800);  // into a texture
+        EXPECT_TRUE(!between(copied, read));
+        Bytes kept = list;
+        put_copy(kept, 0x4000);  // to the screen, but not emptied
+        EXPECT_TRUE(!between(kept, read));
+        Bytes far = list;
+        far.insert(far.end(), GC_LIST_BETWEEN_MAX, 0);
+        EXPECT_TRUE(!between(far, read));
+    }
+    EXPECT_TRUE(!gc_list_between_pictures(nullptr, 0, 0));
+}
+
 int main() {
     test_pack_sizes();
     test_pack_shapes();
     test_unpack_damaged();
     test_buttons();
     test_hidden_buttons();
+    test_hidden_until_let_go();
     test_look();
     test_pieces();
     test_check();
@@ -655,6 +732,7 @@ int main() {
     test_list_places();
     test_list_marks();
     test_list_effort();
+    test_between_pictures();
     test_log_entries();
     test_log_beats();
     if (g_failures == 0) std::cout << "All GameCube save state tests passed." << std::endl;

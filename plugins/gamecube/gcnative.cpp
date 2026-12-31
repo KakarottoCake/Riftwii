@@ -2415,11 +2415,15 @@ void log_gc_state_entry(std::uint32_t number, const gc_state_log_entry& entry, b
         return;
     }
     logf("GameCube: save state action %u, a %s %s after the start, %s (%u KB in %u ms, after waiting %u ms for %s, the "
-         "card's last error %d%s)\n", static_cast<unsigned>(number), action, at.c_str(), gc_state_result_name(result),
+         "card's last error %d%s%s%s)\n", static_cast<unsigned>(number), action, at.c_str(), gc_state_result_name(result),
          static_cast<unsigned>(entry.data_bytes / 1024), static_cast<unsigned>(entry.ticks / 60750),
          static_cast<unsigned>(entry.waited / 60750), gc_state_busy_name(entry.what >> 8 & 0xFF),
          static_cast<int>(entry.error),
-         (entry.what & 0xFF) != 0 ? "; the memory card had changed, so the game was told it was pulled out" : "");
+         (entry.what & GC_STATE_NOTE_CARD_REMOVED) != 0
+             ? "; the memory card had changed, so the game was told it was pulled out"
+             : "",
+         (entry.what & GC_STATE_NOTE_MID_PICTURE) != 0 ? "; in the middle of a picture" : "",
+         (entry.what & GC_STATE_NOTE_CHIP_RESET) != 0 ? "; the graphics chip had to be reset" : "");
     const char* end = "; then came the next action";
     if (last && left) end = "; then the game was left through RiftWii";
     else if (last) end = "; that is the last note, so the console froze for good, was switched off or was reset after it";
