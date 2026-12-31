@@ -11,6 +11,9 @@ In the game, with any controller that gives it L, R and Z:
 | L, R, Z and Down on the +Control Pad | saves the state |
 | L, R, Z and Up on the +Control Pad | goes back to it |
 
+The C-stick down or up counts as well. That is what the +Control Pad of a Wii
+Remote with a Nunchuk is, whose C, Z and - buttons are L, R and Z.
+
 The game stands still for a few seconds with a bar near the bottom of the
 screen. White is work under way (a save fills the bar; a load shows it full
 until the saved picture takes its place) and green a finished save. Red means

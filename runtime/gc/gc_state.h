@@ -54,6 +54,9 @@
 /* What must read exactly as asked: those, both directions, and Start,
  * whose combo with the three goes back to RiftWii (gc_ports.h). */
 #define GC_STATE_BUTTONS_LOOKED_AT 0x107Cu
+/* The C-stick at least this far up or down is Up or Down as well: a Wii
+ * Remote with a Nunchuk has the C-stick on its +Control Pad. */
+#define GC_STATE_CSTICK_FAR 48
 #define GC_STATE_PORTS 4u
 #define GC_STATE_PAD_BYTES 12u
 
@@ -276,8 +279,11 @@ struct gc_state {
 
 /* The action one port's PADStatus asks for. */
 static inline uint32_t gc_state_port_buttons(const uint8_t* pad) {
-    const uint32_t buttons = ((uint32_t)pad[0] << 8 | pad[1]) & GC_STATE_BUTTONS_LOOKED_AT;
+    const int cstick_y = pad[5] < 128u ? (int)pad[5] : (int)pad[5] - 256;
+    uint32_t buttons = ((uint32_t)pad[0] << 8 | pad[1]) & GC_STATE_BUTTONS_LOOKED_AT;
     if (pad[10] != 0) return GC_STATE_NOTHING;  /* no controller */
+    if (cstick_y <= -GC_STATE_CSTICK_FAR) buttons |= GC_STATE_BUTTON_DOWN;
+    if (cstick_y >= GC_STATE_CSTICK_FAR) buttons |= GC_STATE_BUTTON_UP;
     if (buttons == (GC_STATE_BUTTONS_HELD | GC_STATE_BUTTON_DOWN)) return GC_STATE_SAVE;
     if (buttons == (GC_STATE_BUTTONS_HELD | GC_STATE_BUTTON_UP)) return GC_STATE_LOAD;
     return GC_STATE_NOTHING;
@@ -294,13 +300,16 @@ static inline uint32_t gc_state_buttons(const uint8_t* status) {
 }
 
 /* The combo taken out of what the game gets, so that a state does not go
- * on with the buttons that made it. The triggers' analog values go too. */
+ * on with the buttons that made it. The C-stick and the triggers' analog
+ * values go too. */
 static inline void gc_state_hide_buttons(uint8_t* status) {
     uint32_t port;
     for (port = 0; port < GC_STATE_PORTS; ++port) {
         uint8_t* pad = status + GC_STATE_PAD_BYTES * port;
         if (gc_state_port_buttons(pad) == GC_STATE_NOTHING) continue;
         pad[1] &= (uint8_t)~(GC_STATE_BUTTONS_HELD | GC_STATE_BUTTON_DOWN | GC_STATE_BUTTON_UP);
+        pad[4] = 0;
+        pad[5] = 0;
         pad[6] = 0;
         pad[7] = 0;
     }

@@ -150,6 +150,19 @@ void test_buttons() {
         pads.press(0, buttons);
         EXPECT_EQ(gc_state_buttons(pads.status), GC_STATE_NOTHING);
     }
+    // The C-stick, as a Wii Remote with a Nunchuk gives it: far enough, and
+    // not against the +Control Pad.
+    const struct { int cstick; std::uint32_t buttons; std::uint32_t action; } sticks[] = {
+        {-128, 0x0070, GC_STATE_SAVE},   {-48, 0x0070, GC_STATE_SAVE},   {-47, 0x0070, GC_STATE_NOTHING},
+        {127, 0x0070, GC_STATE_LOAD},    {48, 0x0070, GC_STATE_LOAD},    {47, 0x0070, GC_STATE_NOTHING},
+        {-100, 0x0074, GC_STATE_SAVE},   {-100, 0x0078, GC_STATE_NOTHING}, {-100, 0x0060, GC_STATE_NOTHING},
+        {100, 0x1070, GC_STATE_NOTHING}};
+    for (const auto& stick : sticks) {
+        pads.press(0, stick.buttons);
+        pads.at(0)[5] = static_cast<std::uint8_t>(stick.cstick);
+        EXPECT_EQ(gc_state_buttons(pads.status), stick.action);
+    }
+    pads.at(0)[5] = 0;
     // Any port with a controller, and none without.
     pads.press(0, 0);
     pads.press(2, 0x0074);
@@ -160,12 +173,14 @@ void test_buttons() {
 
 void test_hidden_buttons() {
     Pads pads;
-    pads.press(0, 0x0174);
+    pads.press(0, 0x0170);
+    pads.at(0)[5] = 0x90;  // the C-stick down
     pads.at(1)[10] = 0;
     pads.press(1, 0x0024);  // not the combo: another player's R and Down
     gc_state_hide_buttons(pads.status);
     EXPECT_EQ(static_cast<int>(pads.at(0)[0]), 1);  // A stays
     EXPECT_EQ(static_cast<int>(pads.at(0)[1]), 0);
+    EXPECT_EQ(static_cast<int>(pads.at(0)[5]), 0);
     EXPECT_EQ(static_cast<int>(pads.at(0)[6]), 0);
     EXPECT_EQ(static_cast<int>(pads.at(0)[7]), 0);
     EXPECT_EQ(static_cast<int>(pads.at(1)[1]), 0x24);
