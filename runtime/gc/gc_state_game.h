@@ -699,6 +699,8 @@ static uint32_t gc_state_transfer(struct gc_rt_context* ctx, const struct gc_sta
         int ok = 0;
         if (count == 0) return GC_STATE_TOO_BIG;
         for (tries = 0; tries < GC_STATE_TRIES && !ok; ++tries) {
+            /* A request that timed out may still be IOS's, with its buffer. */
+            if (tries != 0 && !gc_io_drain(ctx, 1)) return GC_STATE_NO_CARD_ACCESS;
             if (write) {
                 const int32_t answer = gc_sd_write(ctx, sector, count, buffer);
                 ok = answer >= 0;
@@ -1286,7 +1288,7 @@ void gc_state_run(struct gc_rt_context* ctx) {
     if (st->broken) {
         /* Half of the game's memory is another moment's: it cannot go on.
          * Its saves are on the card already; back to RiftWii. */
-        gc_hot_reset_leave(ctx, 1);
+        gc_hot_reset_leave(ctx, gc_io_drain(ctx, 1));
     }
     if (st->result != GC_STATE_OK) {
         gc_state_bar(ctx, 256, GC_STATE_BAR_REFUSED);
