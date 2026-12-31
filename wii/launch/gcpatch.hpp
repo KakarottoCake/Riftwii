@@ -21,7 +21,7 @@ constexpr const char* kGcPatchDir = "sd:/riftwii/patches";
 
 // Adds an entry (gc_patch_source set) for each patch whose original is
 // among `games` and whose result is not.
-void ScanGcPatches(std::vector<ImageGame>& games);
+void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)() = nullptr);
 
 // Room the SD card needs to prepare `image` (patch in path, original in
 // patch_source): the original's size and some to spare. False when the

@@ -28,6 +28,7 @@ struct GameControl {
 
 struct GameInfo {
     std::string id;
+    std::string title;
     std::string developer;
     std::string publisher;
     std::vector<std::string> genres;   // GameTDB's English words ("racing", "kart racing")
@@ -43,6 +44,10 @@ struct GameInfo {
     // (Newer Super Mario Bros. Wii, a Mario Kart Wii track pack). Home's
     // Mods view shows it, and the banner server is asked for its own banner.
     bool custom = false;
+    // <case color="rrggbb">: the colour of the game's keep case (New Super
+    // Mario Bros. Wii's red), six lower-case hex digits; empty when GameTDB
+    // gives none, which means the console's usual case.
+    std::string case_colour;
 };
 
 // Feeds wiitdb.xml's text in pieces of any size; keeps the games in
@@ -53,6 +58,9 @@ class WiitdbScanner {
 public:
     static constexpr std::size_t kMaxBlock = 64u << 10;  // a <game> block; longer ones are skipped
     WiitdbScanner(std::set<std::string> wanted, std::string lang);
+    // `mod_games` picks whose mods customs() keeps, when that is not
+    // `wanted` (a lookup of one typed ID keeps none: an empty set).
+    WiitdbScanner(std::set<std::string> wanted, std::string lang, const std::set<std::string>& mod_games);
     void feed(const char* data, std::size_t size);
     // Only a closing </datafile> between game blocks completes the scan.
     bool complete() const { return complete_; }
@@ -67,7 +75,7 @@ public:
 private:
     void take_block(const std::string& block);
     std::set<std::string> wanted_;
-    std::set<std::string> prefixes_;  // custom_prefixes(wanted_)
+    std::set<std::string> prefixes_;  // custom_prefixes of the mod games
     std::string lang_;
     std::string buffer_;
     bool in_game_ = false;
@@ -87,9 +95,9 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
 // key=value lines. Reading it back is as careful as reading the network's.
 std::string serialize_game_infos(const std::map<std::string, GameInfo>& games);
 bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& out);
-// Whether the cache was made by a RiftWii that keeps each game's <type>:
-// an older one's says no game is custom, so the database is read again.
-bool game_infos_have_types(const std::string& text);
+// Whether the cache was made by a RiftWii that keeps each game's case
+// colour: an older one's has none, so the database is read again once.
+bool game_infos_have_case_colours(const std::string& text);
 
 // Home's genres, stepped through with B and Up or Down: every genre the
 // listed games have (`game_genres`, one list a game), the most common
@@ -110,11 +118,5 @@ std::string gametdb_locale(const std::string& menu_language);
 // bullets, the ellipsis, no-break spaces) as the plain characters every
 // menu font has.
 std::string plain_punctuation(const std::string& text);
-
-// `text` as lines of at most `columns`, a CJK or Hangul character counting
-// as two: broken at spaces where there are any, else between characters
-// (never inside one). A line break in the text starts a new line, and a
-// run of blank lines is kept as one.
-std::vector<std::string> wrap_columns(const std::string& text, std::size_t columns);
 
 }  // namespace riftwii

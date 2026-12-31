@@ -48,6 +48,10 @@ void UsbInputIosReloaded();
 // buttons, which it would otherwise hide.
 void UsbInputBeforePointers();
 void UsbInputAfterPointers();
+// The Wii Remote buttons (WPAD_* bits) a USB mouse or pen added to
+// `chan`'s presses this frame, so a screen that must know which Remote
+// was pressed can leave them out.
+u32 UsbInputAddedPresses(int chan);
 
 // Pages to turn on Home (Page Up and Page Down, the mouse wheel), taken
 // once: negative is back. Only player 1's controls.

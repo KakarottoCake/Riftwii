@@ -14,8 +14,8 @@
 // - the console's own ID, which never goes over the network;
 // - the time base at events with real jitter: every frame's Wii Remote
 //   data (sensor noise, IR, the moment it came), and each seeding.
-// A fresh install's very first start has only the clock, the console ID
-// and what the Remotes said before its first connection.
+// The first start has no seed file. It mixes the clock, console ID,
+// available console settings and Remote input before the first connection.
 namespace riftwii::wii {
 
 // At start, once the card is mounted: the seed file and the console's ID.

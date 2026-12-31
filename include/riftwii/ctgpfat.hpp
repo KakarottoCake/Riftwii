@@ -7,8 +7,6 @@
 #include <string>
 #include <vector>
 
-#include "riftwii/fat32.hpp"
-
 // The FAT partition objects CTGP-R's code in the game expects the loader to
 // have mounted already (docs/CTGPR.md): three libfat-style PARTITION
 // structures of 0x18260 bytes, for "sda:" (the SD card), "efa:" (the
@@ -53,14 +51,6 @@ struct CtgpPartitionPlacement {
 // open files.
 bool ctgp_build_partition(const CtgpFatVolume& volume, const CtgpPartitionPlacement& placement,
                           std::vector<std::uint8_t>& out, std::string& error);
-
-// The "sda:" object for the SD card: reads the boot sector of the volume at
-// `volume_lba` (Fat32Volume::geometry().volume_lba) through `reader` and
-// builds the partition from it. The sector numbers stay absolute on the card.
-// 512-byte sectors only, which is all libfat's SD driver speaks.
-bool ctgp_build_sda_partition(const BlockReader& reader, std::uint64_t volume_lba,
-                              const CtgpPartitionPlacement& placement,
-                              std::vector<std::uint8_t>& out, std::string& error);
 
 // Byte offsets inside the object (for the tests and for whoever reads a
 // dump of the game's memory).

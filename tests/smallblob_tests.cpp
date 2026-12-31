@@ -3,6 +3,7 @@
 // Frozen pre-rewrite code is the oracle for reports, files and IOS jobs.
 #include "rtshot.h"
 #include "rtfault.h"
+#include "fault/fault_hook.h"
 #include "fixtures/small-blobs/legacy_rtshot.h"
 #include "fixtures/small-blobs/legacy_rtfault.h"
 #include "smallblob_model.h"
@@ -175,6 +176,50 @@ void test_crash_save(void* memory) {
         }
     }
 }
+// The freeze watch: a record once RiftPlay let no update through for 30
+// seconds, and nothing before, without sharing or by the game thread itself.
+void test_freeze_watch(void* memory) {
+    constexpr std::uint32_t kSecond = 60750000u;
+    freeze_model_trace trace{};
+    const auto recorded = [&](const freeze_model_script& script) {
+        std::memset(&trace, 0, sizeof(trace));
+        freeze_model_run(memory, &script, &trace);
+        check(trace.interrupts == 1, "The watch leaves interrupts as they were");
+        check(trace.requests == 0 || trace.requests == 7, "A freeze is written once, or not at all");
+        return trace.requests != 0;
+    };
+    const std::uint32_t late = 0xF0000000u;  // the time base wraps on the way
+    check(!recorded({0, 0, 1503, late, late + 30u * kSecond - 1u, 0, 0}), "Not yet 30 seconds");
+    check(!recorded({1, 0, 1503, late, late + 31u * kSecond, 0, 0}), "Something was recorded before");
+    check(!recorded({0, 1, 1503, late, late + 31u * kSecond, 0, 0}), "Sharing has ended");
+    check(!recorded({0, 0, 0, late, late + 31u * kSecond, 0, 0}), "No update yet");
+    check(!recorded({0, 0, 1503, late, late + 31u * kSecond, 1, 0}), "The game thread's own read");
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 0}), "30 seconds without an update");
+    check(trace.step == 6, "The record reached the NAND");
+    rtfault_record record;
+    std::memcpy(&record, trace.record, sizeof(record));
+    check(record.exception == RTFAULT_FREEZE && record.srr0 == static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(memory)) + 0x15000u && record.game[0] == 'S' &&
+              record.game[7] == 1, "The game thread's place and the game");
+    check(record.frame_count == 1 && record.frames[0] == 0x80123456u, "The game thread's calls");
+    check(record.reserved[RTFAULT_FREEZE_WATCH] == 0x100u && record.reserved[RTFAULT_FREEZE_WATCH + 3] == 1503u &&
+              record.reserved[RTFAULT_FREEZE_WATCH + RTFAULT_FREEZE_WATCH_WORDS - 1] == 0x122u, "RiftPlay's state");
+    check(record.reserved[RTFAULT_FREEZE_CHIP] == 0x1Eu && record.reserved[RTFAULT_FREEZE_THREAD] == 0x10B2u &&
+              record.reserved[RTFAULT_FREEZE_THREAD + 2] == 0x10B7u &&
+              record.reserved[RTFAULT_FREEZE_THREAD + 3] == 0x10BCu, "The chip and what the thread waits on");
+    check(record.frames[RTFAULT_FP_MARK] == (RTFAULT_FP_MAGIC | RTFAULT_FP_VALID) &&
+              record.frames[RTFAULT_FP_OWNER] != record.reserved[RT_FAULT_WATCH_THREAD], "Another context owns FP");
+    for (unsigned i = 0; i < 4; ++i) {
+        check(record.frames[RTFAULT_FP_VALUES + i] == 0x1024u + i, "Saved f0 and f1");
+        check(record.frames[RTFAULT_FP_VALUES + 4 + i] == 0x105Eu + i, "Saved f29 and f30");
+    }
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 1}), "Freeze with live registers");
+    std::memcpy(&record, trace.record, sizeof(record));
+    check(record.frames[RTFAULT_FP_OWNER] == record.reserved[RT_FAULT_WATCH_THREAD], "Game owns FP");
+    check(record.frame_count == RTFAULT_FP_MARK && record.frames[RTFAULT_FP_MARK - 1] == 0x80010034u &&
+              record.frames[RTFAULT_FP_MARK] == (RTFAULT_FP_MAGIC | RTFAULT_FP_VALID), "Only the stack tail is reused");
+    for (unsigned i = 0; i < 8; ++i)
+        check(record.frames[RTFAULT_FP_VALUES + i] == 0x2000u + i, "Live FP values");
+}
 void test_stub() {
     stub_model_trace current{}, old{};
     auto compare = [&](const stub_model_script& script) {
@@ -196,10 +241,11 @@ void test_stub() {
     compare({0, 0, 0, 64, {7, 8, 0, 0, 0}});
 }
 void* map_memory() {
-    void* address = reinterpret_cast<void*>(std::uintptr_t{0x91000000u});
 #if defined(_WIN32) || defined(__CYGWIN__)
+    void* address = reinterpret_cast<void*>(std::uintptr_t{0x91000000u});
     return VirtualAlloc(address, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 #elif defined(__linux__)
+    void* address = reinterpret_cast<void*>(std::uintptr_t{0x91000000u});
     void* region = mmap(address, 0x20000, PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (region == MAP_FAILED) return nullptr;
@@ -221,6 +267,7 @@ int main() {
     if (!memory) return failures ? 1 : 77;
     test_crash_bytes(memory);
     test_crash_save(memory);
+    test_freeze_watch(memory);
     test_jobs(memory);
 #if defined(_WIN32) || defined(__CYGWIN__)
     VirtualFree(memory, 0, MEM_RELEASE);

@@ -16,7 +16,6 @@ static int g_failures = 0;
 using namespace riftwii;
 using ziptest::make_zip;
 using ziptest::stored_block_inflate;
-using ziptest::TestFile;
 
 namespace {
 
@@ -34,9 +33,6 @@ std::string cheat_text(const std::string& id, const std::string& title, int chea
     for (int i = 0; i < cheats; ++i) text += "Cheat " + std::to_string(i) + " [Someone]\n04000000 00000001\n\n";
     return text;
 }
-
-// A zip whose entries are stored or "deflated" as the test's inflater reads.
-std::vector<std::uint8_t> zip_of(const std::vector<TestFile>& files) { return make_zip(files); }
 
 bool build(const std::vector<std::uint8_t>& zip, GameHackingIndex& index, std::string& error,
            GameHackingLimits limits = GameHackingLimits()) {
@@ -101,7 +97,6 @@ int main() {
         EXPECT_TRUE(parse_http_url("https://gamehacking.org/text/", url, error));
         const std::string request = http_get_request(url, "RiftWii/2610-639");
         EXPECT_TRUE(request.find("GET /text/ HTTP/1.1\r\nHost: gamehacking.org\r\nUser-Agent: RiftWii/2610-639\r\n") == 0);
-        EXPECT_TRUE(http_get_request(url).find("User-Agent: RiftWii\r\n") != std::string::npos);
     }
 
     // ---- The note kept beside a cheat file that came from GameHacking.org.
@@ -161,7 +156,7 @@ int main() {
     {
         const std::string mk_small = cheat_text("RMCE01", "Mario Kart Wii (USA) v1.0", 1);
         const std::string mk_big = cheat_text("RMCE01", "Mario Kart Wii (USA) v1.1", 4);
-        const std::vector<std::uint8_t> zip = zip_of({
+        const std::vector<std::uint8_t> zip = make_zip({
             {"Mario Kart Wii (USA) [AAAAAAAA].txt", mk_small, 0},
             {"Mario Kart Wii (USA) (v1.01) [BBBBBBBB].txt", mk_big, 8},
             {"Brawl (USA) [CCCCCCCC].txt", cheat_text("RSBE01", "Brawl"), 8},
@@ -233,7 +228,7 @@ int main() {
     {
         GameHackingIndex index;
         std::string error;
-        const std::vector<std::uint8_t> small = zip_of({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0}});
+        const std::vector<std::uint8_t> small = make_zip({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0}});
 
         // The download over the zip bound.
         GameHackingLimits limits;
@@ -244,7 +239,7 @@ int main() {
         EXPECT_TRUE(build(small, index, error, limits));
 
         // Too many entries.
-        const std::vector<std::uint8_t> two = zip_of({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0},
+        const std::vector<std::uint8_t> two = make_zip({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0},
                                                       {"B (USA) [22222222].txt", cheat_text("RBBE01", "B"), 0}});
         limits = GameHackingLimits();
         limits.entries = 1;
@@ -264,7 +259,7 @@ int main() {
         // One entry over its bound is left out, not fatal; the rest is kept.
         limits = GameHackingLimits();
         limits.entry_unpacked = static_cast<std::uint32_t>(cheat_text("RAAE01", "A").size());
-        const std::vector<std::uint8_t> mixed = zip_of({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0},
+        const std::vector<std::uint8_t> mixed = make_zip({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0},
                                                         {"Big (USA) [33333333].txt", cheat_text("RBBE01", "Big", 40), 0}});
         EXPECT_TRUE(build(mixed, index, error, limits));
         EXPECT_EQ(index.entry.size(), 1u);
@@ -278,7 +273,7 @@ int main() {
         std::string error;
         const char* const bad[] = {"../evil.txt", "a/b.txt", "/abs.txt", "a\\b.txt", "x..y.txt", ".hidden.txt"};
         for (const char* name : bad) {
-            const auto zip = zip_of({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0}, {name, cheat_text("RBBE01", "B"), 0}});
+            const auto zip = make_zip({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0}, {name, cheat_text("RBBE01", "B"), 0}});
             EXPECT_TRUE(!build(zip, index, error));
             EXPECT_TRUE(error.find("plain file name") != std::string::npos);
         }
@@ -288,14 +283,14 @@ int main() {
     {
         GameHackingIndex index;
         std::string error;
-        auto zip = zip_of({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0, true}});
+        auto zip = make_zip({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 0, true}});
         EXPECT_TRUE(!build(zip, index, error));
         EXPECT_TRUE(error.find("damaged") != std::string::npos);
         const std::vector<std::uint8_t> junk(500, 0x41);
         EXPECT_TRUE(!build(junk, index, error));
         EXPECT_TRUE(!build(std::vector<std::uint8_t>(), index, error));
         // A deflated entry with no inflater to read it.
-        zip = zip_of({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 8}});
+        zip = make_zip({{"A (USA) [11111111].txt", cheat_text("RAAE01", "A"), 8}});
         EXPECT_TRUE(!gamehacking_build_index(zip.data(), zip.size(), GameHackingLimits(), nullptr, index, error));
     }
 

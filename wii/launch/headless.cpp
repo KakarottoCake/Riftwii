@@ -5,22 +5,29 @@
 
 #include <gccore.h>
 
-#include <cctype>
 #include <cstdio>
+#include <strings.h>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcexecpacks.hpp"
+#include "riftwii/parental.hpp"
+#include "riftwii/settingsfile.hpp"
 #include "textfile.hpp"
 
 #include "launchrun.hpp"
 #include "frontend.hpp"
 #include "gameextras.hpp"
+#include "gameinfo.hpp"
 #include "gclaunch.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
+#include "playtimemark.hpp"
+#include "riftwii/playtime.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
 #include "menuios.hpp"
+#include "netpacks.hpp"
+#include "riftwii/imagevolume.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -39,19 +46,13 @@ constexpr const char* kGcExecFile = "sd:/riftwii/gc/exec.txt";
 // runs, and leaves for the RiftWii channel. Read like the GameCube's.
 constexpr const char* kRestartFile = "sd:/riftwii/restart.txt";
 
-bool same_path(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-
-// The image path= names, else one whose ID is game= (all six characters,
-// or the first four).
-bool wanted(const HeadlessLaunch& h, const ImageGame& g) {
-    if (!h.path.empty() && !same_path(g.path, h.path)) return false;
-    return h.game.empty() || g.id.compare(0, h.game.size(), h.game) == 0;
+HeadlessImageMatch wanted(const HeadlessLaunch& request, ImageGame& game, std::string& error) {
+    std::string why;
+    const auto match = headless_image_match(request, game.path, game.id, game.cached_gamecube, [&] {
+        return check_image_game(game, why);
+    });
+    if (match == HeadlessImageMatch::Unreadable) error = why;
+    return match;
 }
 
 // Waits for the USB drive and mounts it, listing its games in `catalog`.
@@ -76,15 +77,23 @@ bool ready_usb_drive(ImageCatalog& catalog, std::string& error) {
 bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& error) {
     const std::string what = h.path.empty() ? h.game : h.path;
     std::string usb_error;
-    if (h.from.empty() || h.from == "usb") {
-        std::string& scan_error = usb_error;
-        if (ready_usb_drive(state.usb_catalog, scan_error)) {
+    // Settings > Drives > Games on a USB drive set to Don't look: no wait of
+    // up to 14 s (and an IOS reload) for a drive that isn't meant to be there.
+    const bool usb_looked = Settings().usb_games != "off";
+    if (!usb_looked && h.from == "usb") {
+        error = what + " is on the USB drive, and Settings > Drives > Games on a USB drive is set to Don't look";
+        return false;
+    }
+    if (usb_looked && (h.from.empty() || h.from == "usb")) {
+        if (ready_usb_drive(state.usb_catalog, usb_error)) {
             for (std::size_t i = 0; i < state.usb_catalog.games.size(); ++i) {
-                if (wanted(h, state.usb_catalog.games[i])) return SelectUsbGame(state, i, error);
+                const auto match = wanted(h, state.usb_catalog.games[i], error);
+                if (match == HeadlessImageMatch::Unreadable) return false;
+                if (match == HeadlessImageMatch::Match) return SelectUsbGame(state, i, error);
             }
         }
         if (h.from == "usb") {
-            error = what + " is not on the USB drive" + (scan_error.empty() ? "" : " (" + scan_error + ")");
+            error = what + " is not on the USB drive" + (usb_error.empty() ? "" : " (" + usb_error + ")");
             return false;
         }
     }
@@ -92,7 +101,9 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
         std::string scan_error;
         if (scan_sd_games(state.sd_catalog, scan_error)) {
             for (std::size_t i = 0; i < state.sd_catalog.games.size(); ++i) {
-                if (wanted(h, state.sd_catalog.games[i])) return SelectSdGame(state, i, error);
+                const auto match = wanted(h, state.sd_catalog.games[i], error);
+                if (match == HeadlessImageMatch::Unreadable) return false;
+                if (match == HeadlessImageMatch::Match) return SelectSdGame(state, i, error);
             }
         }
         if (h.from == "sd") {
@@ -114,9 +125,9 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
 // A pack named by its file name alone (sd:/riivolution/ctgp.xml for
 // "ctgp.xml"), in any folder the packs were found in.
 bool same_pack(const std::string& path, const std::string& xml) {
-    if (xml.find_first_of(":/") != std::string::npos) return same_path(path, xml);
+    if (xml.find_first_of(":/") != std::string::npos) return same_launch_path(path, xml);
     const std::size_t slash = path.find_last_of('/');
-    return same_path(slash == std::string::npos ? path : path.substr(slash + 1), xml);
+    return same_launch_path(slash == std::string::npos ? path : path.substr(slash + 1), xml);
 }
 
 // The other loader's picks over RiftWii's saved ones: the packs it named
@@ -138,7 +149,7 @@ bool apply_choices(const HeadlessLaunch& h, FrontendState& state, std::string& e
                 }
             }
             if (!found) {
-                error = xml + " was not found (packs go in sd:/riivolution)";
+                error = xml + " was not found in the pack folders; choose a folder in Settings > Drives";
                 return false;
             }
         }
@@ -152,8 +163,8 @@ bool apply_choices(const HeadlessLaunch& h, FrontendState& state, std::string& e
                 if (!p.code_build()) continue;
                 const std::size_t slash = p.path.find_last_of('/');
                 const std::string name = slash == std::string::npos ? p.path : p.path.substr(slash + 1);
-                if (!same_path(p.path, build) && !same_path(p.gct_path, build) && !same_path(name, build) &&
-                    !same_path(p.file, build))
+                if (!same_launch_path(p.path, build) && !same_launch_path(p.gct_path, build) &&
+                    !same_launch_path(name, build) && !same_launch_path(p.file, build))
                     continue;
                 found = true;
                 if (!model.set_enabled(i, true)) {
@@ -195,16 +206,55 @@ bool read_launch_lines(const std::string& path, std::vector<std::string>& args) 
     return launch_lines_from_text(text, args);
 }
 
-bool launch(const std::vector<std::string>& args, std::string& error) {
+// Parental controls (riftwii/parental.hpp) for a start the menu never saw:
+// another loader's, or sd:/riftwii/launch.txt, which a pack's zip could
+// carry. Nobody is at the menu to type the PIN, so a game they restrict is
+// refused, and so is one whose rating cannot be read, as Start does. A
+// game's own Reset and a GameCube program switch carry on a game that
+// already started, so they are not asked again, but only when they come
+// from the files the runtime writes for them (HeadlessSource::Continuation):
+// reset=1 or gc_dol= in a request is asked like any other start. (Whoever
+// can edit the card can still delete the PIN's line in settings.txt, which
+// is how a parent who forgot it gets back in.)
+bool parental_allows(const std::string& game_id, std::string& error) {
+    const ParentalRules rules = parental_rules(Settings());
+    if (!rules.active) return true;
+    GameInfo info;
+    std::string read_error;
+    const GameInfoResult read = FindGameInfo(game_id, {}, info, read_error);
+    if (read != GameInfoResult::Found && read != GameInfoResult::NotListed) {
+        error = "parental controls are on, and the age rating of " + game_id + " could not be read (" + read_error +
+                "); start it from RiftWii's menu with the PIN";
+        return false;
+    }
+    const int minimum_age = read == GameInfoResult::Found ? rating_minimum_age(info.rating_system, info.rating) : -1;
+    if (parental_verdict(rules, minimum_age) == ParentalVerdict::Allowed) return true;
+    error = "parental controls restrict " + game_id + "; start it from RiftWii's menu with the PIN";
+    return false;
+}
+
+bool launch(const std::vector<std::string>& args, HeadlessSource request_source, std::string& error) {
     HeadlessLaunch h;
     if (!parse_headless_launch(args, h, error)) return false;
+    const bool continuation = request_source == HeadlessSource::Continuation;
+    // Settings > Drives > Games on a USB drive set to Don't look: nothing on
+    // a USB drive is used, so no wait for one (select_game says so for a
+    // game asked for on USB).
+    const bool usb_looked = Settings().usb_games != "off";
+    bool needs_usb_packs = is_usb_path(Settings().pack_folder);
+    for (const std::string& xml : h.xmls) needs_usb_packs = needs_usb_packs || is_usb_path(xml);
+    if (usb_looked && needs_usb_packs && !usb_volume_ready()) {
+        ImageCatalog catalog;
+        std::string why;
+        if (!ready_usb_drive(catalog, why)) logf("The USB pack folder could not be read: %s\n", why.c_str());
+    }
     // A GameCube game on the SD card goes to RiftWii's own loader. So does
     // one on the USB drive switching to another program on its disc
     // (exec.txt, which names the image's usb: path): the drive is mounted
     // first so the image can be read.
     const bool gc_switch = h.gc_exec || h.gc_tgc != 0;
     bool gc_on_usb = false;
-    if (gc_switch && h.from == "usb") {
+    if (usb_looked && gc_switch && h.from == "usb") {
         ImageCatalog usb_catalog;
         std::string usb_error;
         gc_on_usb = ready_usb_drive(usb_catalog, usb_error);
@@ -213,6 +263,7 @@ bool launch(const std::vector<std::string>& args, std::string& error) {
     GcImage gc;
     if ((h.from.empty() || h.from == "sd" || gc_on_usb) && (!h.game.empty() || !h.path.empty()) &&
         FindGcImage(h.game, h.path, gc)) {
+        if (!(continuation && gc_switch) && !parental_allows(gc.id, error)) return false;
         if (h.all_packs || !h.code_builds.empty()) {
             error = "xml=all and code builds are not supported for GameCube games yet";
             return false;
@@ -229,14 +280,46 @@ bool launch(const std::vector<std::string>& args, std::string& error) {
         }
         if (h.gc_tgc != 0) {
             gc.tgc_offset = h.gc_tgc;
+            gc.exec_args = h.gc_args;  // the menu's arguments for that game
+            if (h.gc_tgc_args_dropped)
+                logf("GameCube: the menu's arguments for that game were left out (longer than RiftWii carries, or not "
+                     "all in the game's memory): it starts with its own defaults\n");
             logf("GameCube: exec.txt names the game packed in a TGC image at disc offset 0x%08x (the disc's menu "
                  "started it): the image starts again with that game once the disc shows a TGC there\n",
                  static_cast<unsigned>(h.gc_tgc));
         }
         std::vector<PackageChoices> packs;
+        bool limited = false;
+        const auto available = h.xmls.empty() ? std::vector<PackFile>() : ListPackFiles(256, limited);
         for (const std::string& x : h.xmls) {
             PackageChoices p;
-            p.xml_sd_path = x.find_first_of(":/") == std::string::npos ? "sd:/riivolution/" + x : x;
+            p.xml_sd_path = x;
+            if (x.find_first_of(":/") == std::string::npos) {
+                p.xml_sd_path.clear();
+                // A bare name meant sd:/riivolution before a pack folder
+                // could be chosen, and still does: a launch file saved then
+                // (or a Reset of a pack from there) keeps its pack, even if
+                // the chosen folder has one of the same name. Elsewhere only
+                // when sd:/riivolution has none.
+                const std::string usual = std::string(kPackageDir) + "/" + x;
+                for (const PackFile& pack : available) {
+                    if (strcasecmp(pack.path.c_str(), usual.c_str()) == 0) {
+                        p.xml_sd_path = pack.path;
+                        break;
+                    }
+                }
+                for (const PackFile& pack : available) {
+                    if (!p.xml_sd_path.empty()) break;
+                    if (same_pack(pack.path, x)) {
+                        p.xml_sd_path = pack.path;
+                        break;
+                    }
+                }
+                if (p.xml_sd_path.empty()) {
+                    error = x + " was not found in the pack folders";
+                    return false;
+                }
+            }
             packs.push_back(p);
         }
         // A switch to another program keeps the packs the game started
@@ -257,6 +340,10 @@ bool launch(const std::vector<std::string>& args, std::string& error) {
                 }
             }
         }
+        // The menu hands these over before every launch. Here nothing did,
+        // so a game that switches to another program on its disc, or one
+        // another loader starts, lost the controllers on the adapter.
+        PrepareGcPadSettings();
         return LaunchGcGame(gc, packs, error);
     }
     if (h.gc_exec || h.gc_tgc != 0) {
@@ -266,6 +353,7 @@ bool launch(const std::vector<std::string>& args, std::string& error) {
     FrontendState state;
     InitializeFrontend(state);
     if (!select_game(h, state, error)) return false;
+    if (!(continuation && h.reset) && !parental_allows(state.game_id, error)) return false;
     if (h.reset) {
         logf("The game's own Reset: %s starts again, with the packs and choices it had\n", state.game_id.c_str());
     }
@@ -293,8 +381,31 @@ bool launch(const std::vector<std::string>& args, std::string& error) {
     }
     if (!CheckCodeBuilds(state, error)) return false;
     PrepareLaunchExtras(state, &h);
-    // Not for the same play started again by its own Reset.
-    if (!h.reset) {
+    // The previous launch's play time first: RecordPlay replaces its note, so a
+    // run of headless launches would otherwise never collect the sessions between (#642).
+    // A Reset continuation collects too, and before boot_game replaces play_rec.dat with a
+    // record stamped at this launch; it re-arms the note without RecordPlay (no new play).
+    // The re-armed note keeps the original note's key (a mod tile's key, not
+    // only the game's ID) and its emulated NAND, but only for a Reset
+    // continuation of that same game: an outside request naming another game
+    // with reset=1 gets its own key, or its session would be judged another
+    // game's and lost. With the Message Board off nothing rewrites
+    // play_rec.dat, so nothing is counted, as at any launch.
+    std::string reset_key = state.game_id, reset_nand;
+    if (h.reset && continuation) {
+        std::string note_text;
+        PlayMarker note;
+        if (ReadTextFile(kPlayMarkerPath, note_text, 512) && parse_play_marker(note_text, note) &&
+            !note.key.empty() && tile_game_id(note.key) == state.game_id) {
+            reset_key = note.key;
+            reset_nand = note.emu_nand;
+        }
+    }
+    CollectPlayTime();
+    if (h.reset) {
+        PlayTimeLaunch(reset_key);
+        if (!reset_nand.empty()) PlayTimeLaunchNand(reset_nand);  // the original launch's emulated NAND
+    } else {
         RecordPlay(state.game_id);
         TagGame(state.game_id, false);  // before the cIOS reload takes the network
     }
@@ -312,8 +423,9 @@ bool launch(const std::vector<std::string>& args, std::string& error) {
 
 }  // namespace
 
-bool HeadlessArguments(std::vector<std::string>& args) {
+bool HeadlessArguments(std::vector<std::string>& args, HeadlessSource& source) {
     args.clear();
+    source = HeadlessSource::Request;
     if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argv != nullptr) {
         // Started the way a loader starts Friivolution: argv[1] is its
         // binary FRIIV_CFG (NUL bytes and all), read from the argument
@@ -339,38 +451,36 @@ bool HeadlessArguments(std::vector<std::string>& args) {
     if (args.size() == 1 && args[0].compare(0, 4, "sd:/") == 0) {
         const std::string path = args[0];
         if (read_launch_lines(path, args)) return true;
-        args.clear();
     }
     // A loader that cannot pass arguments (and Dolphin, which starts a DOL
     // without any) writes them to a file instead, one per line. It is
     // read once: deleted before the launch, so a failed one never repeats.
-    args.clear();
     if (read_launch_lines(kLaunchFile, args)) {
         std::remove(kLaunchFile);
         return true;
     }
     // A GameCube game's switch to another program, taken up once: the file
     // goes, and the loader makes it again for the next game.
-    args.clear();
     if (read_launch_lines(kGcExecFile, args)) {
         std::remove(kGcExecFile);
+        source = HeadlessSource::Continuation;
         return true;
     }
     // A Wii game's own Reset, taken up once the same way.
-    args.clear();
     if (!read_launch_lines(kRestartFile, args)) return false;
     std::remove(kRestartFile);
+    source = HeadlessSource::Continuation;
     return true;
 }
 
-void RunHeadless(const std::vector<std::string>& args) {
+void RunHeadless(const std::vector<std::string>& args, HeadlessSource source) {
     LogOpen(kLogPath);
     std::string line;
     for (const std::string& a : args) line += " " + a;
     logf("RiftWii %s: headless launch:%s\n", RIFTWII_VERSION, line.c_str());
     logf("Running IOS%d rev %d\n", IOS_GetVersion(), IOS_GetRevision());
     std::string error;
-    if (!launch(args, error)) logf("FAILED: %s\n", error.c_str());
+    if (!launch(args, source, error)) logf("FAILED: %s\n", error.c_str());
     LogClose();
 }
 

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "riftwii/textlines.hpp"
+
 #include "rtgcad.h"
 
 namespace riftwii {
@@ -23,10 +25,7 @@ bool number(std::string_view text, unsigned base, std::uint32_t limit, std::uint
     if (text.empty()) return false;
     value = 0;
     for (const char c : text) {
-        unsigned digit = 16;
-        if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
-        if (c >= 'a' && c <= 'f') digit = static_cast<unsigned>(c - 'a' + 10);
-        if (c >= 'A' && c <= 'F') digit = static_cast<unsigned>(c - 'A' + 10);
+        const unsigned digit = static_cast<unsigned>(hex_digit(c));
         if (digit >= base || digit > limit || value > (limit - digit) / base) return false;
         value = value * base + digit;
     }
@@ -40,7 +39,9 @@ struct Field {
 
 constexpr std::array<std::string_view, RTHID_BUTTONS> kButtons = {
     "A", "B", "X", "Y", "Z", "L", "R", "S", "Power", "ZL", "Left", "Down",
-    "Right", "Up", "RightUp", "DownRight", "DownLeft", "UpLeft"
+    "Right", "Up", "RightUp", "DownRight", "DownLeft", "UpLeft",
+    // RiftWii's own (rthid_button): the buttons beyond a GameCube controller's.
+    "ClassicL", "ClassicR", "ClassicZL", "ClassicZR", "Minus", "Home"
 };
 constexpr std::array<std::string_view, 4> kAxes = {"StickX", "StickY", "CStickX", "CStickY"};
 constexpr std::array<std::string_view, 16> kOther = {
@@ -144,8 +145,6 @@ bool parse_hid_config(std::string_view text, rthid_mapping& mapping, std::string
     };
 
     rthid_mapping result{};
-    result.version = RTHID_VERSION;
-    result.bytes = sizeof(result);
     result.report_bytes = 1;
     result.analog_l = result.analog_r = RTHID_ABSENT;
     for (auto& button : result.buttons) button.offset = RTHID_ABSENT;

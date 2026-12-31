@@ -89,7 +89,7 @@ bool ConsoleWadTitleKey(WadKeySource source, const std::vector<std::uint8_t>& ti
         std::memcpy(encrypted, ticket.data() + 0x1BF, 16);
         const s32 result = ES_Decrypt(4, iv, encrypted, 16, decrypted);
         if (result >= 0) std::memcpy(out, decrypted, 16);
-        else logf("WADs: IOS could not decrypt the ticket's title key (error %d); trying sd:/keys.bin.\n", result);
+        else logf("Keys: IOS could not decrypt a ticket's title key (error %d); trying the next way.\n", result);
         clear_wad_key(decrypted, sizeof decrypted);
         clear_wad_key(encrypted, sizeof encrypted);
         clear_wad_key(reinterpret_cast<std::uint8_t*>(iv), sizeof iv);

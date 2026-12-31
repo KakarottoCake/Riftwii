@@ -176,7 +176,6 @@ struct gc_bt {
     uint8_t rumble_want[4];
     uint32_t motor_calls;     /* PADControlMotor calls seen */
     uint32_t rumble_changes;  /* times a remote's motor was switched on or off */
-    uint32_t rumble_held;     /* polls a rumble change waited (GC_BT_ACL_WINDOW, GC_BT_RUMBLE_GAP) */
     /* Packets sent to the remotes that the controller has not yet said it
      * sent on (each remote's acl_pending, added up: the controller's buffer
      * is shared), and the polls that count has sat at GC_BT_ACL_WINDOW. */

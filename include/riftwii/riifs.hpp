@@ -28,9 +28,7 @@ public:
 };
 
 struct Stat {
-    std::uint64_t identifier = 0;
     std::uint64_t size = 0;
-    std::uint32_t device = 0;
     std::uint32_t mode = 0;
     bool is_directory() const { return (mode & 0x4000u) != 0; }
 };
@@ -51,12 +49,11 @@ public:
     bool stat(const std::string& path, Stat& out, bool& missing, std::string& error);
     // The entries of a directory, without "." and "..".
     bool list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error);
-    // Reads a whole file into `sink`, in pieces of at most `chunk` bytes.
+    // Reads a whole file into `sink`, in pieces of at most 64 KiB.
     // The server's size is `expected` (from stat); a shorter or longer file
     // fails the call.
     bool fetch(const std::string& path, std::uint64_t expected,
-               const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error,
-               std::size_t chunk = 0x10000);
+               const std::function<bool(const std::uint8_t*, std::size_t)>& sink, std::string& error);
     // Tells the server the session is over. Best effort.
     void goodbye();
 

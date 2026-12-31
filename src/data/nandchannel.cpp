@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "riftwii/bnr.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
@@ -25,14 +26,7 @@ constexpr std::size_t kTmdBootIndexOffset = 0x1E0;
 constexpr std::size_t kTmdContentsOffset = 0x1E4;
 constexpr std::size_t kTmdContentBytes = 36;
 
-std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p[0] << 8) | p[1]); }
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-std::uint64_t be64(const std::uint8_t* p) { return (std::uint64_t(be32(p)) << 32) | be32(p + 4); }
-
-// Channels whose code starts with a Virtual Console letter but that are
-// homebrew: they have their own place to start from, and are not games.
+// Homebrew channels have their own place to start from, outside the games list.
 constexpr const char* kHomebrewCodes[] = {
     "LULZ",  // the Homebrew Channel
     "JODI",  // the Homebrew Channel, older
@@ -82,76 +76,7 @@ bool lz77_nand(const std::uint8_t* data, std::size_t size, std::vector<std::uint
     std::size_t at = 0, want = 0;
     if (!nand_lz_header(data, size, max_out, at, want, error)) return false;
     if (prefix_bytes != 0) want = std::min(want, prefix_bytes);
-    const std::uint8_t type = data[0];
-    std::vector<std::uint8_t> unpacked;
-    while (unpacked.size() < want) {
-        if (at >= size) {
-            error = "the compressed data ends early";
-            return false;
-        }
-        const std::uint8_t flags = data[at++];
-        for (int bit = 7; bit >= 0 && unpacked.size() < want; --bit) {
-            if ((flags & (1u << bit)) == 0) {
-                if (at >= size) {
-                    error = "the compressed data ends early";
-                    return false;
-                }
-                unpacked.push_back(data[at++]);
-                continue;
-            }
-            std::size_t length = 0, distance = 0;
-            if (type == 0x10) {
-                if (at + 1 >= size) {
-                    error = "the compressed data ends early";
-                    return false;
-                }
-                length = 3 + (data[at] >> 4);
-                distance = (((static_cast<std::size_t>(data[at]) & 0x0F) << 8) | data[at + 1]) + 1;
-                at += 2;
-            } else {
-                if (at + 1 >= size) {
-                    error = "the compressed data ends early";
-                    return false;
-                }
-                const std::uint8_t first = data[at];
-                const std::uint8_t second = data[at + 1];
-                if (first < 0x20) {
-                    if (at + 2 >= size) {
-                        error = "the compressed data ends early";
-                        return false;
-                    }
-                    const std::uint8_t third = data[at + 2];
-                    if (first >= 0x10) {
-                        if (at + 3 >= size) {
-                            error = "the compressed data ends early";
-                            return false;
-                        }
-                        distance = (((static_cast<std::size_t>(third) & 0x0F) << 8) | data[at + 3]) + 1;
-                        length = ((static_cast<std::size_t>(second) << 4) |
-                                  ((static_cast<std::size_t>(first) & 0x0F) << 12) |
-                                  (static_cast<std::size_t>(third) >> 4)) + 273;
-                        at += 4;
-                    } else {
-                        distance = (((static_cast<std::size_t>(second) & 0x0F) << 8) | third) + 1;
-                        length = (((static_cast<std::size_t>(first) & 0x0F) << 4) | (second >> 4)) + 17;
-                        at += 3;
-                    }
-                } else {
-                    distance = (((static_cast<std::size_t>(first) & 0x0F) << 8) | second) + 1;
-                    length = (first >> 4) + 1;
-                    at += 2;
-                }
-            }
-            if (distance > unpacked.size()) {
-                error = "a back-reference points before its start";
-                return false;
-            }
-            for (std::size_t i = 0; i < length && unpacked.size() < want; ++i)
-                unpacked.push_back(unpacked[unpacked.size() - distance]);
-        }
-    }
-    out.swap(unpacked);
-    return true;
+    return unpack_nand_lz77(data, size, at, data[0], want, out, error);
 }
 
 }  // namespace
@@ -295,9 +220,7 @@ std::vector<std::uint8_t> make_fake_ticket() {
     constexpr std::size_t kContentIndexMask = 0x222;
     constexpr std::size_t kMaskBytes = 0x40;
     std::vector<std::uint8_t> ticket(0x2A4, 0);
-    ticket[0] = 0x00;
     ticket[1] = 0x01;
-    ticket[2] = 0x00;
     ticket[3] = 0x01;
     const char* const issuer = "Root-CA00000001-XS00000003";
     std::memcpy(ticket.data() + kIssuer, issuer, std::strlen(issuer));
@@ -407,6 +330,18 @@ bool parse_tmd_contents(const std::uint8_t* tmd, std::size_t size, TmdContents& 
     out = std::move(result);
     error.clear();
     return true;
+}
+
+bool channel_contents_deleted(const TmdContents& tmd,
+                              const std::function<int(const TmdContent&)>& open_content) {
+    bool has_own_content = false;
+    for (const TmdContent& content : tmd.contents) {
+        // Shared contents belong to other titles too, and stay.
+        if ((content.type & 0x8000) != 0) continue;
+        has_own_content = true;
+        if (open_content(content) != kNandFileMissing) return false;
+    }
+    return has_own_content;
 }
 
 std::string channel_game_id(const std::string& code, const std::string& maker) {

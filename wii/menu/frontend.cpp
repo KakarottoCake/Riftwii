@@ -50,12 +50,46 @@ bool ensure_directory(const char* path, std::string& error) {
     return false;
 }
 
-bool ReadRiivolutionConfig(const std::string& game_id, RiivolutionConfig& out) {
-    const std::string path = std::string(kPackageDir) + "/config/" + riivolution_config_name(game_id) + ".xml";
-    std::string text;
-    if (!ReadTextFile(path, text)) return false;
-    if (parse_riivolution_config(text, out)) return true;
-    logf("Riivolution config %s: not a version 2 config, ignored\n", path.c_str());
+bool FileMayExist(const std::string& path) {
+    struct stat info {};
+    return stat(path.c_str(), &info) == 0 || errno != ENOENT;
+}
+
+// `from_backup` says the text came from `path.bak`, so the save keeps that
+// copy until its own file is in place (ReplaceKeepingReadableBackup).
+bool ReadChoicesForSave(const std::string& path, std::string& existing, bool& from_backup) {
+    // Failed to read is not the same as an absent file: do not discard
+    // choices when a card error or the read limit hid the old copy.
+    from_backup = false;
+    const bool mainThere = FileMayExist(path);
+    if (mainThere && ReadTextFile(path, existing)) return true;
+    // The copy kept by the last replace (ReplaceWholeFile) still holds the
+    // choices when the main file can't be read.
+    const std::string backup = path + ".bak";
+    if (FileMayExist(backup)) {
+        // An empty .bak says nothing, so it doesn't justify replacing a main
+        // file that may only have failed to read this once.
+        if (ReadTextFile(backup, existing) && !(mainThere && existing.empty())) {
+            from_backup = true;
+            return true;
+        }
+    } else if (!mainThere) {
+        return true;  // the first save: nothing to keep
+    }
+    // A file over the read limit can never be read, so refusing would block
+    // saving this game's choices for good; anything else may be a passing
+    // card error, so the old copy is left alone.
+    struct stat info {};
+    if (stat(path.c_str(), &info) == 0 && static_cast<unsigned long long>(info.st_size) > kTextFileCap) {
+        // Kept aside, not overwritten, so whatever it holds isn't lost.
+        const std::string rejected = path + ".rejected";
+        std::remove(rejected.c_str());
+        if (std::rename(path.c_str(), rejected.c_str()) != 0) return false;
+        logf("%s is too large to read, so it was kept as %s and the choices made now are saved.\n", path.c_str(),
+             rejected.c_str());
+        existing.clear();
+        return true;
+    }
     return false;
 }
 
@@ -65,9 +99,6 @@ void WriteRiivolutionConfig(const FrontendState& state) {
     bool any = false;
     for (const LaunchPackage& p : state.model.packages) any = any || (p.valid && p.for_disc && !p.package.options.empty());
     if (!any || state.game_id.size() < 4) return;
-    RiivolutionConfig existing;
-    ReadRiivolutionConfig(state.game_id, existing);
-    const std::string text = write_riivolution_config(merge_riivolution_config(state.model, existing));
     std::string error;
     const std::string dir = std::string(kPackageDir) + "/config";
     if (!ensure_directory(kPackageDir, error) || !ensure_directory(dir.c_str(), error)) {
@@ -75,7 +106,50 @@ void WriteRiivolutionConfig(const FrontendState& state) {
         return;
     }
     const std::string path = dir + "/" + riivolution_config_name(state.game_id) + ".xml";
-    if (!WriteWholeFile(path, text.data(), text.size())) logf("Riivolution config: cannot write %s\n", path.c_str());
+    std::string previous;
+    RiivolutionConfig existing;
+    bool from_backup = false;
+    if (!ReadChoicesForSave(path, previous, from_backup)) {
+        logf("Riivolution config: kept %s unchanged because RiftWii could not read its choices.\n", path.c_str());
+        return;
+    }
+    if (!previous.empty() && !parse_riivolution_config(previous, existing)) {
+        // An old version 1 file or a damaged one, kept aside as .rejected so
+        // its choices aren't lost; then the last save's copy if it is good,
+        // else this game's choices alone, rather than never writing again.
+        const std::string backup = path + ".bak";
+        const std::string rejected = path + ".rejected";
+        // A stat that fails for any reason but "not there" counts as there.
+        if (from_backup && FileMayExist(path)) {
+            // The main file could not be read at all (perhaps a passing card
+            // error) and its .bak is no config either: leave both alone.
+            logf("Riivolution config: kept %s unchanged because neither it nor its .bak could be used.\n", path.c_str());
+            return;
+        }
+        const std::string source = from_backup ? backup : path;
+        std::remove(rejected.c_str());
+        if (std::rename(source.c_str(), rejected.c_str()) != 0) {
+            logf("Riivolution config: kept %s unchanged because it could not be moved aside.\n", path.c_str());
+            return;
+        }
+        existing = RiivolutionConfig{};
+        std::string backup_text;
+        const bool backup_good =
+            !from_backup && ReadTextFile(backup, backup_text) && parse_riivolution_config(backup_text, existing);
+        if (!backup_good) existing = RiivolutionConfig{};
+        // The main file is now gone; a good .bak stays until the new file is in.
+        from_backup = backup_good;
+        logf("Riivolution config: %s was not a config RiftWii can read, so it was kept as %s and %s.\n", path.c_str(),
+             rejected.c_str(), backup_good ? "the choices in its .bak were used" : "the current choices were written");
+    }
+    const std::string text = write_riivolution_config(merge_riivolution_config(state.model, existing));
+    if (text.size() > kTextFileCap) {
+        logf("Riivolution config: kept %s unchanged because the new choices would make it too large.\n", path.c_str());
+        return;
+    }
+    // Riivolution reads this file too, so it is replaced whole, never left
+    // cut short (ReplaceWholeFile).
+    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size(), from_backup)) logf("Riivolution config: cannot write %s\n", path.c_str());
 }
 }
 
@@ -106,16 +180,28 @@ void IdentifyDisc(FrontendState& state, void (*progress)(const char*)) {
     SelectDisc(state, error, progress);
 }
 
-bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*)) {
+// Even an unsuccessful pick drops the last tile's choices and compiled mod.
+void ResetPickedGame(FrontendState& state) {
+    state.cheat_warning_accepted.clear();
+    state.cheat_warning_asked = false;
     state.profile_key.clear();
     state.profile_name.clear();
-    state.launch_warning.clear();
-    state.warning_shown = false;
     state.has_compiled = false;
     state.compiled = CompiledMod{};
+}
+
+void ResetGameWarning(FrontendState& state) {
+    state.launch_warning.clear();
+    state.warning_shown = false;
+}
+
+bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*)) {
+    ResetPickedGame(state);
+    ResetGameWarning(state);
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = false;
+    state.use_share = false;
     state.usb_index = 0;
     state.sd_index = 0;
 
@@ -169,12 +255,8 @@ bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const
 
 // The USB game the games screen hands over: index into the catalog.
 bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) {
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.launch_warning.clear();
-    state.warning_shown = false;
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
+    ResetGameWarning(state);
     if (index >= state.usb_catalog.games.size()) {
         error = "no such USB game";
         return false;
@@ -184,9 +266,10 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     state.use_usb = true;
     state.use_sd = false;
     state.use_channel = false;
+    state.use_share = false;
     state.usb_index = index;
     state.sd_index = 0;
-    const UsbGame& g = state.usb_catalog.games[index];
+    const ImageGame& g = state.usb_catalog.games[index];
     state.game_id = g.id;
     state.disc_title = g.title;
     state.game_revision = g.revision;
@@ -201,26 +284,21 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     return true;
 }
 
-// The note at Start for a GameCube game from an RVZ (wii/launch/gclaunch.hpp),
-// as rvz_warning gives a Wii game's: experimental, and at the player's own
-// risk when check_rvz says so, with its reasons.
+// The warning at Start for a GameCube game from an RVZ (wii/launch/gclaunch.hpp),
+// as rvz_warning gives a Wii game's: only when check_rvz says it plays at the
+// player's own risk, with its reasons.
 static std::string GcRvzWarning(const ImageGame& game) {
-    if (game.format != UsbImageFormat::Rvz) return std::string();
-    std::string text = tr("RVZ is experimental for GameCube games; if it fails, use an ISO copy.");
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return text;
-    text += " ";
-    text += tr("Play at your own risk:");
+    if (game.format != UsbImageFormat::Rvz || game.rvz_support != RvzSupport::AtOwnRisk) return std::string();
+    std::string text = tr("Play at your own risk:");
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
 }
 
 bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
-    state.profile_key.clear();
-    state.profile_name.clear();
-    state.has_compiled = false; state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     if (index >= state.sd_catalog.games.size()) { error = "no such SD game"; return false; }
     if (!check_image_game(state.sd_catalog.games[index], error)) return false;
-    state.use_usb = false; state.use_sd = true; state.use_channel = false; state.usb_index = 0; state.sd_index = index;
+    state.use_usb = false; state.use_sd = true; state.use_channel = false; state.use_share = false; state.usb_index = 0; state.sd_index = index;
     const ImageGame& g = state.sd_catalog.games[index];
     state.launch_warning = g.gamecube ? GcRvzWarning(g) : rvz_warning(g);
     state.warning_shown = false;
@@ -238,12 +316,12 @@ bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
 }
 
 bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) {
-    state.has_compiled = false;
-    state.compiled = CompiledMod{};
+    ResetPickedGame(state);
     if (index >= state.channels.size()) {
         error = "no such channel";
         return false;
     }
+    if (!open_saved_channel(state.channels[index], error)) return false;
     const NandChannel& channel = state.channels[index];
     if (!channel.playable) {
         error = tr("This game's data was removed from the Wii, so it can't start.");
@@ -252,9 +330,9 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = true;
+    state.use_share = false;
     state.channel_index = index;
-    state.launch_warning.clear();
-    state.warning_shown = false;
+    ResetGameWarning(state);
     state.game_id = channel.game_id;
     state.disc_title = nand_channel_name(channel, BannerLanguageIndex());
     state.disc_status = "Wii: " + state.disc_title + "  (" + channel.game_id + ")";
@@ -289,42 +367,47 @@ LaunchSource SelectedSource(const FrontendState& state) {
     LaunchSource source;
     if (state.use_usb && state.usb_index < state.usb_catalog.games.size()) { source.kind=LaunchSource::Kind::Usb; source.game=state.usb_catalog.games[state.usb_index]; }
     if (state.use_sd && state.sd_index < state.sd_catalog.games.size()) { source.kind=LaunchSource::Kind::Sd; source.game=state.sd_catalog.games[state.sd_index]; }
+    // Its stub and group table go on the card, as for an RVZ there.
+    if (state.use_share && state.share_game.share) { source.kind=LaunchSource::Kind::Sd; source.game=state.share_game; }
     // The game's cIOS when one is picked, else the one the menu runs
     // under, so its modules (fakemote) stay with the game.
     const int picked = effective_game_cios(state.model.game, Settings());
     source.cios_slot = picked != 0 ? picked : MenuCiosSlot();
+    source.cios_note = cios_choice_note(source.game.id, state.model.game, Settings(), MenuCiosSlot());
     return source;
 }
 
-void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key,
-                        void (*step)(const char*)) {
+void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key) {
     PreparedGameChoices choices;
     const std::string game_path = std::string(kChoicesDir) + "/" + game_id + ".txt";
     choices.path = profile_key.empty() ? game_path : std::string(kChoicesDir) + "/" + profile_key + ".txt";
-    if (!ReadTextFile(choices.path, choices.text)) {
+    if (!ReadReplacedFile(choices.path, choices.text)) {
         if (!profile_key.empty()) {
-            ReadTextFile(game_path, choices.text);
+            ReadReplacedFile(game_path, choices.text);
         } else if (!game_id.empty()) {
             const std::string config_path = std::string(kPackageDir) + "/config/" +
                                             riivolution_config_name(game_id) + ".xml";
-            choices.riivolution = ReadTextFile(config_path, choices.text);
+            choices.riivolution = ReadReplacedFile(config_path, choices.text);
         }
     }
-    if (step) step("reading saved choices");
     choices.usb_mods = usb_mod_folders(game_id);
-    if (step) step("checking USB mod folders");
     state.prepared_choices = std::move(choices);
 }
 
-std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(const char*)) {
+std::string ScanPackages(FrontendState& state, bool reuse_catalog) {
     // The card may have changed since the last scan (CTGP-R installed or
     // updated): the menu's notes ask the card again, once.
-    ctgpr_native_status_forget();
+    riftwii::wii::CtgprNativeForget();
     state.ctgpr_cache.valid = false;
     state.model.packages.clear();
     state.model.forget_game_choices();
-    if (!reuse_catalog || !state.package_catalog.ready) state.package_catalog = ReadPackageCatalog();
-    if (step) step("reading the pack snapshot");
+    if (!reuse_catalog || !state.package_catalog.ready) {
+        state.package_catalog = ReadPackageCatalog();
+        // Its copy of the code builds as found is only for a drive scan's
+        // USB part; the menu keeps this catalog until the next scan.
+        std::vector<CodeBuildFile>().swap(state.package_catalog.found_code_builds);
+        state.package_catalog.builds_reusable = false;
+    }
     const PackageCatalog& catalog = state.package_catalog;
     const bool limited = catalog.limited || catalog.files.size() > kMaxGamePackages;
     DiscIdentity identity;
@@ -336,17 +419,15 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         disc = &identity;
     }
     AddCatalogPackages(catalog, state.model, disc);
-    if (step) step("building the pack model");
     // Consume only the exact tile the banner prepared. A direct page, an
     // explicit rescan or a different profile reads its choices afresh.
     if (state.choices_path.empty()) {
         state.prepared_choices = PreparedGameChoices{};
         state.prepared_choices.usb_mods = usb_mod_folders(state.game_id);
     } else if (!reuse_catalog || state.prepared_choices.path != state.choices_path) {
-        PrepareGameChoices(state, state.game_id, state.profile_key, step);
+        PrepareGameChoices(state, state.game_id, state.profile_key);
     }
     state.usb_mods = std::move(state.prepared_choices.usb_mods);
-    if (step) step("checking USB mod folders");
     if (!state.choices_path.empty()) {
         const PreparedGameChoices& choices = state.prepared_choices;
         if (choices.riivolution) {
@@ -362,7 +443,6 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         }
     }
     state.prepared_choices = PreparedGameChoices{};
-    if (step) step("applying saved choices");
     std::size_t shown = 0;
     for (const LaunchPackage& p : state.model.packages) {
         if (!p.valid) logf("Package %s invalid: %s\n", p.file.c_str(), p.detail.c_str());
@@ -372,7 +452,7 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
          static_cast<unsigned>(shown), state.game_id.empty() ? "no game" : state.game_id.c_str());
     ApplyCtgprPrecedence(state);
     if (limited) return "First 150 packages shown; directory limit reached";
-    if (state.model.packages.empty()) return "No XML packages in sd:/riivolution";
+    if (state.model.packages.empty()) return tr("No mod packs found. Choose a pack folder in Settings > Drives.");
     return kScanReady;
 }
 
@@ -424,11 +504,12 @@ const CtgprPackCache& CtgprPackAnswers(const FrontendState& state) {
     if (cache.valid && cache.key == key) return cache;
     cache.key = key;
     cache.pack_on = SIZE_MAX;
-    cache.app_stand_in = false;
+    cache.native_stand_in = false;
     if (!state.game_id.empty()) {
         cache.pack_on = FindCtgprPackOn(state, selections);
         std::string app, dropped;
-        cache.app_stand_in = homebrew_app_stand_in(selections, state.game_id, app, dropped);
+        cache.native_stand_in = homebrew_app_stand_in(selections, state.game_id, app, dropped) &&
+                                ctgp_is_native_stand_in(state.game_id, app);
     }
     cache.valid = true;
     return cache;
@@ -438,7 +519,7 @@ const CtgprPackCache& CtgprPackAnswers(const FrontendState& state) {
 
 std::size_t CtgprPackOn(const FrontendState& state) { return CtgprPackAnswers(state).pack_on; }
 
-bool HomebrewAppPackOn(const FrontendState& state) { return CtgprPackAnswers(state).app_stand_in; }
+bool CtgprNativeStandIn(const FrontendState& state) { return CtgprPackAnswers(state).native_stand_in; }
 
 bool ApplyCtgprPrecedence(FrontendState& state) {
     const std::size_t ctgp = CtgprPackOn(state);
@@ -492,26 +573,21 @@ std::string ModPlaceProblem(const FrontendState& state, bool brief) {
 bool SaveChoicesTo(const LaunchModel& model, const std::string& path, std::string& error) {
     if (!ensure_directory("sd:/riftwii", error) || !ensure_directory(kChoicesDir, error)) return false;
     // Written whole beside it, then put in its place (as settings.txt): a
-    // power cut or a full card no longer leaves the game's choices empty.
-    const std::string temp = path + ".part";
-    {
-        FILE* out = std::fopen(temp.c_str(), "wb");
-        if (!out) {
-            error = "cannot open " + temp + " for writing";
-            return false;
-        }
-        const std::string text = model.save();
-        const bool written = std::fwrite(text.data(), 1, text.size(), out) == text.size();
-        const bool closed = std::fclose(out) == 0;
-        if (!written || !closed) {
-            std::remove(temp.c_str());
-            error = "cannot write " + path;
-            return false;
-        }
+    // power cut, a full card or a failed rename keeps the old choices
+    // readable (ReadReplacedFile). This used to remove the old file before
+    // the rename, so a failed rename lost both copies.
+    std::string existing;
+    bool from_backup = false;
+    if (!ReadChoicesForSave(path, existing, from_backup)) {
+        error = "cannot read the previous choices in " + path;
+        return false;
     }
-    std::remove(path.c_str());
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        std::remove(temp.c_str());
+    const std::string text = model.save(existing);
+    if (text.size() > kTextFileCap) {
+        error = "cannot save choices: the new file would be too large";
+        return false;
+    }
+    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size(), from_backup)) {
         error = "cannot write " + path;
         return false;
     }

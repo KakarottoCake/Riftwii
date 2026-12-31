@@ -10,6 +10,8 @@
 
 #include <stdint.h>
 
+#include "rtppc.h"
+
 #define RTLEAVE_BUTTONS 0x1070u  /* Start, L, R, Z (PADStatus button bits) */
 #define RTLEAVE_PADS 4u
 #define RTLEAVE_STATUS_BYTES 12u /* PADStatus: buttons, sticks, triggers, analog A/B, err, pad */
@@ -133,5 +135,39 @@ int rtleave_sleep_leaves(uint32_t running, uint32_t main_thread, uint32_t pad_th
  * never leaves: a thread suspending another is busy, and a third thread's
  * own wait is not where the way back was asked for. */
 int rtleave_self_suspend(uint32_t thread, uint32_t running, uint32_t pad_thread);
+
+/* Whether a KPAD read made with interrupts off is still the running
+ * thread's own code (`running`, 0x800000E4), in a critical section of its
+ * (Donkey Kong Country Returns reads its Wii Remotes between
+ * OSDisableInterrupts and OSRestoreInterrupts, console 28 Nov), and not an
+ * interrupt's callback: the SDK's interrupt handlers make a context of
+ * their own current (OSSetCurrentContext) before they call a game's
+ * callback, so the current context (`current_context`, 0x800000D4) is then
+ * not the running thread's, which its OSThread starts with. */
+static inline int rtleave_own_context(uint32_t running, uint32_t current_context) {
+    return running != 0 && current_context == running;
+}
+
+/* Whether the latest sample (`last_read`, low bit set; 0: none yet) is at
+ * most `max_age` ticks old: a KPAD read made with interrupts off can't take
+ * a fresh one first, so it leaves only on a recent one, whose check would
+ * have taken the ask back had the combo been let go. */
+static inline int rtleave_sample_fresh(uint32_t now, uint32_t last_read, uint32_t max_age) {
+    return last_read != 0 && rt_elapsed(now, last_read) <= max_age;
+}
+
+/* Whether the way back, asked for at `asked` (low bit set) by a read on
+ * `pad_thread`, leaves from the game's next KPAD read on `running`: a game
+ * whose main thread never sleeps (Excite Truck waits for each frame in a
+ * loop, so no sleep ever leaves) leaves from the thread that read the pads
+ * once `fallback` ticks have passed, as a sleep there would; only from a
+ * call from the thread's own code (`from_thread`: interrupts on, or off in
+ * its own context, rtleave_own_context), never from an interrupt handler's.
+ * The leave turns interrupts on itself (pad_entry.S), as a sleep's does. */
+static inline int rtleave_read_leaves(uint32_t running, uint32_t pad_thread, uint32_t asked, uint32_t now,
+                                      uint32_t fallback, int from_thread) {
+    if (!from_thread || asked == 0 || pad_thread == 0 || running != pad_thread) return 0;
+    return rt_elapsed(now, asked) >= fallback;
+}
 
 #endif

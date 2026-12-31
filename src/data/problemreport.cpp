@@ -2,16 +2,92 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/problemreport.hpp"
 
+#include "riftwii/byteorder.hpp"
 #include "riftwii/cheats.hpp"
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
 
 namespace riftwii {
 namespace {
 
 // Room for a part's header line and the note where its middle was cut.
 constexpr std::size_t kPartOverhead = 160;
+
+// A remote server's words for the screen: printable ASCII only.
+std::string printable(std::string text) {
+    text.erase(std::remove_if(text.begin(), text.end(), [](char c) { return c < 0x20 || c > 0x7E; }), text.end());
+    return text;
+}
+
+bool json_space(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+// Where the value of `name` (written with its quotes, "id" or 'error')
+// starts: after the name, any spaces, the colon and any spaces. npos when
+// the name isn't there or no colon follows it.
+std::size_t json_value_at(const std::string& text, const std::string& name) {
+    std::size_t at = text.find(name);
+    if (at == std::string::npos) return at;
+    at += name.size();
+    while (at < text.size() && json_space(text[at])) ++at;
+    if (at >= text.size() || text[at] != ':') return std::string::npos;
+    ++at;
+    while (at < text.size() && json_space(text[at])) ++at;
+    return at;
+}
+
+// The quoted value of `name` in a server's answer, quoted with " or ' and
+// perhaps escaped once (\"), at most 80 characters, printable ASCII only;
+// empty when there is none. `escaped` says whether the value held an
+// escape or a character that isn't printable ASCII (dropped from what is
+// returned), so the value isn't exactly what the server wrote. Not a JSON parser: it only has to find a reason to show or a
+// paste's id, and never reads past the answer.
+std::string json_string_after(const std::string& text, const std::string& name, bool* escaped = nullptr) {
+    if (escaped) *escaped = false;
+    std::size_t at = json_value_at(text, name);
+    if (at == std::string::npos) return std::string();
+    // A value inside a string that was itself quoted opens with \" (dpaste.com's
+    // 413: "{'request': ..., 'error': \"Can't post ...\"}"); only then does \"
+    // close it.
+    const bool opened_escaped = at + 1 < text.size() && text[at] == '\\';
+    if (opened_escaped) ++at;
+    if (at >= text.size() || (text[at] != '"' && text[at] != '\'')) return std::string();
+    const char quote = text[at++];
+    std::string value;
+    while (at < text.size() && value.size() < 80) {
+        const char c = text[at];
+        if (c == quote && !opened_escaped) break;
+        // An escape keeps the character after it, unless it is the escaped
+        // quote that closes an escaped value.
+        if (c == '\\' && at + 1 < text.size()) {
+            if (opened_escaped && text[at + 1] == quote) break;
+            if (escaped) *escaped = true;
+            value += text[at + 1];
+            at += 2;
+            continue;
+        }
+        value += c;
+        ++at;
+    }
+    std::string shown = printable(value);
+    if (escaped && shown.size() != value.size()) *escaped = true;
+    return shown;
+}
+
+// Why a server refused, from a JSON answer: its "error" or "message" text.
+std::string json_reason(const std::string& text) {
+    for (const char* key : {"'error'", "\"error\"", "\"message\""}) {
+        const std::string reason = json_string_after(text, key);
+        if (!reason.empty()) return reason;
+    }
+    return std::string();
+}
 
 std::string header(const ReportPart& part, std::size_t cut) {
     std::string line = "\n===== " + part.name;
@@ -36,14 +112,28 @@ std::string shorten(const std::string& text, std::size_t keep, std::size_t& cut)
     return text.substr(0, head) + "\n[... " + std::to_string(cut) + " bytes cut ...]\n" + text.substr(tail);
 }
 
-std::string trim(const std::string& s) {
-    std::size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
-    return s.substr(a, b - a);
-}
+std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
 
 }  // namespace
+
+std::string ctgp_update_header_report(const std::uint8_t* data, std::size_t size,
+                                      std::uint64_t file_size) {
+    std::string out = "File size: " + std::to_string(file_size) + " bytes\n";
+    if (data == nullptr || size < 32) return out + "Update header: fewer than 32 bytes could be read\n";
+    if (std::memcmp(data, "DIA0", 4) != 0) return out + "Update header: not DIA0\n";
+    const std::uint32_t declared_size = be32(data + 4);
+    out += "Declared size: " + std::to_string(declared_size) + " bytes";
+    out += declared_size == file_size ? " (matches file)\n" : " (DOES NOT match file)\n";
+    // Hex keeps arbitrary on-card identifiers out of the report's text and
+    // distinguishes the full eight-byte package ID, including region suffixes.
+    char identity[96];
+    std::snprintf(identity, sizeof(identity), "Package ID: %08lx%08lx; version: %08lx\n",
+                  static_cast<unsigned long>(be32(data + 16)), static_cast<unsigned long>(be32(data + 20)),
+                  static_cast<unsigned long>(be32(data + 24)));
+    out += identity;
+    out += "Header metadata only; payload and signature were not checked.\n";
+    return out;
+}
 
 std::string printable_utf8(const std::string& text) {
     std::string out = text;
@@ -103,13 +193,39 @@ std::string hide_url_keys(const std::string& text) {
     return out;
 }
 
+std::string hide_wii_address(const std::string& text) {
+    static const std::string kLead = "Network: up, this Wii is ";
+    const auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+    std::string out;
+    std::size_t at = 0;
+    for (std::size_t found = text.find(kLead); found != std::string::npos; found = text.find(kLead, found + 1)) {
+        // Past the first two numbers and their dots: what follows is the
+        // part that names this Wii on its network.
+        std::size_t cut = found + kLead.size();
+        for (unsigned dots = 0; dots < 2 && cut < text.size(); ++cut) {
+            if (text[cut] == '.') ++dots;
+            else if (!is_digit(text[cut])) break;
+        }
+        // Only a whole "a.b." followed by a digit (an address logged in
+        // full, before RiftWii logged only "a.b.x.x").
+        if (cut >= text.size() || !is_digit(text[cut]) || text[cut - 1] != '.') continue;
+        std::size_t end = cut;
+        while (end < text.size() && (is_digit(text[end]) || text[end] == '.')) ++end;
+        out.append(text, at, cut - at);
+        out += "x.x";
+        at = end;
+    }
+    out.append(text, at, std::string::npos);
+    return out;
+}
+
 std::string assemble_report(const std::string& raw_summary, const std::vector<ReportPart>& raw_parts,
                             std::size_t limit) {
     const std::string summary = hide_url_keys(printable_utf8(raw_summary));
     std::vector<ReportPart> parts = raw_parts;
     for (ReportPart& p : parts) {
         p.name = printable_utf8(p.name);
-        p.text = hide_url_keys(printable_utf8(p.text));
+        p.text = hide_wii_address(hide_url_keys(printable_utf8(p.text)));
     }
     std::size_t fixed = summary.size() + 64;
     std::size_t largest = 0;
@@ -157,11 +273,7 @@ namespace {
 // The game ID that starts `text` (up to the next space), or "".
 std::string game_id_at(const std::string& text) {
     const std::string id = text.substr(0, text.find(' '));
-    if (id.size() != 4 && id.size() != 6) return "";
-    for (char c : id) {
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return "";
-    }
-    return id;
+    return loader_file_id(id) ? id : "";
 }
 
 // Whether `line` sets `name` (its key starting at `at`): the name whole,
@@ -183,7 +295,8 @@ std::string hide_settings_secrets(const std::string& settings) {
         if (end == std::string::npos) end = settings.size();
         std::string line = settings.substr(at, end - at);
         std::size_t key = line.find_first_not_of(" \t");
-        if (key != std::string::npos && (secret_key(line, key, "riitag_key") || secret_key(line, key, "riitag_id"))) {
+        if (key != std::string::npos && (secret_key(line, key, "riitag_key") || secret_key(line, key, "riitag_id") ||
+                                         secret_key(line, key, "parental_pin"))) {
             const std::size_t eq = line.find('=', key);
             if (eq != std::string::npos) {
                 const bool cr = !line.empty() && line.back() == '\r';
@@ -288,12 +401,21 @@ std::string picked_cheats_report(const std::string& choices, const std::string& 
     return out;
 }
 
-bool paste_link(int status, const std::string& answer, std::string& link, bool& partial, std::string& error,
+bool paste_link(int status, const std::string& answer, std::string& link, std::string& error,
                 const std::string& site) {
-    partial = status == 206;
     const std::string text = trim(answer);
-    if ((status == 201 || status == 206) && text.compare(0, 8, "https://") == 0 &&
-        text.find_first_of(" \t\r\n") == std::string::npos) {
+    // dpaste.com answers 201, paste.c-net.org 200; both with the link alone.
+    // The link must be a page on the site that was sent the report
+    // (https://<site>/<name>, the name letters, digits, - or _): the answer
+    // goes on screen and into the QR code a phone opens, and a TLS
+    // connection only proves who answered, not where its link leads.
+    const bool stored = status == 200 || status == 201;
+    const std::string origin = "https://" + site + "/";
+    if (stored && text.size() > origin.size() && text.size() <= origin.size() + 64 &&
+        text.compare(0, origin.size(), origin) == 0 &&
+        std::all_of(text.begin() + static_cast<std::ptrdiff_t>(origin.size()), text.end(), [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_';
+        })) {
         link = text;
         return true;
     }
@@ -301,8 +423,67 @@ bool paste_link(int status, const std::string& answer, std::string& link, bool& 
         error = site + " is busy (too many uploads); try again in a few minutes";
     } else {
         error = site + " answered " + std::to_string(status);
-        if (!text.empty()) error += ": " + text.substr(0, 120);
+        if (text.empty()) return false;
+        // An HTML error page: only its title (paste.rs's 400 page, #677),
+        // never the markup itself, even after a byte order mark.
+        std::size_t first = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+        while (first < text.size() && std::isspace(static_cast<unsigned char>(text[first]))) ++first;
+        if (text.size() > first && text[first] == '<') {
+            std::string lower = text.substr(0, 4096);
+            for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const std::size_t open = lower.find("<title>");
+            const std::size_t close = open == std::string::npos ? open : lower.find("</title>", open);
+            if (close != std::string::npos) {
+                std::string title = trim(text.substr(open + 7, close - open - 7));
+                // A title of the status alone ("400 Bad Request") adds only its words.
+                const std::string code = std::to_string(status);
+                if (title.compare(0, code.size(), code) == 0) title = trim(title.substr(code.size()));
+                title = printable(title);
+                if (!title.empty() && title.size() <= 80) error += " (" + title + ")";
+            }
+            return false;
+        }
+        // A JSON answer gives only its reason, never the whole object: dpaste.com
+        // refused a tester's report with a 413 whose body was a Python dump of
+        // its request ({"errors": "{'request': <WSGIRequest ...>, 'error': ...}"}).
+        if (text.size() > first && text[first] == '{') {
+            const std::string reason = json_reason(text);
+            if (!reason.empty()) error += ": " + reason;
+            return false;
+        }
+        error += ": " + printable(text.substr(0, 120));
     }
+    return false;
+}
+
+bool mclogs_link(int status, const std::string& answer, std::string& link, std::string& error) {
+    const std::string text = trim(answer);
+    // {"success":true,"id":"Bg55HEY",...,"url":"https://mclo.gs/Bg55HEY",...}.
+    // The link is built from the id, checked to be letters and digits, rather
+    // than taken from the answer, so nothing else can end up on screen or in
+    // the QR code.
+    const std::size_t success = json_value_at(text, "\"success\"");
+    const bool succeeded = success != std::string::npos && text.compare(success, 4, "true") == 0 &&
+                           (success + 4 == text.size() || std::isalnum(static_cast<unsigned char>(text[success + 4])) == 0);
+    if (status == 200 && succeeded) {
+        bool escaped = false;
+        const std::string id = json_string_after(text, "\"id\"", &escaped);
+        // An id written with escapes (\u0048) or holding a character that
+        // isn't plain ASCII is refused rather than turned into another
+        // paste's link.
+        const bool plain = !escaped && !id.empty() && id.size() <= 32 &&
+                           std::all_of(id.begin(), id.end(), [](char c) {
+                               return std::isalnum(static_cast<unsigned char>(c)) != 0;
+                           });
+        if (plain) {
+            link = "https://mclo.gs/" + id;
+            return true;
+        }
+    }
+    error = status == 429 ? "mclo.gs is busy (too many uploads); try again in a few minutes"
+                          : "mclo.gs answered " + std::to_string(status);
+    const std::string reason = json_reason(text);
+    if (status != 429 && !reason.empty()) error += ": " + reason;
     return false;
 }
 

@@ -345,7 +345,6 @@ void test_block_zero_size_and_drive_end() {
     Drive tiny(1, kKey);
     EXPECT_FALSE(v.open(tiny.reader(), 0, 4, kKey, error));
     // A root area of 4 KiB blocks: block 0 is one physical block.
-    const Contents c;
     Drive d(64, kKey);
     const Area root{0, 0x55, 12};
     d.put_header(root, 3);

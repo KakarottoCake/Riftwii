@@ -4,6 +4,7 @@
 #include "riftwii/emulatorart.hpp"
 
 #include <network.h>
+#include <dirent.h>
 #include <ogc/machine/processor.h>
 #include <poll.h>
 #include <sys/stat.h>
@@ -21,7 +22,6 @@
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 
-#include "bearssl.h"
 #include "loadersettings.hpp"
 #include "fullfont.hpp"
 #include "log.hpp"
@@ -33,22 +33,25 @@
 #include "riftwii/loaderfiles.hpp"
 #include "ghfallback.hpp"
 #include "httpmem.hpp"
-#include "memlimits.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/ghcheats.hpp"
+#include "riftwii/makefolders.hpp"
 #include "riftwii/nandchannel.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/gcbanner.hpp"
 #include "riftwii/http.hpp"
 #include "riftwii/pluginfile.hpp"
+#include "riftwii/sha256.hpp"
 #include "riftwii/themepack.hpp"
 #include "riftwii/update.hpp"
 
 namespace riftwii::wii {
 namespace {
 
-constexpr const char* kTitlesUrl = "http://www.gametdb.com/wiitdb.txt?LANG=";
+// Over https, as the game details (wiitdb.zip) are: the names are shown and
+// kept on the card, so nobody on the network may swap them.
+constexpr const char* kTitlesUrl = "https://www.gametdb.com/wiitdb.txt?LANG=";
 // Over https: a cheat's code runs inside the game, so nobody on the way
 // may change it (SEC-02; rc24's chain is in tlsroots.c).
 constexpr const char* kCheatsUrl = "https://codes.rc24.xyz/txt.php?txt=";
@@ -84,13 +87,22 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
     // By address: GameTDB's names and covers come from one server under
     // two names.
     const std::string where = server.label();
+    // A network that came back may reach them now: the Wi-Fi may have been
+    // what failed.
+    static unsigned recoveries_seen = 0;
+    if (NetRecoveries() != recoveries_seen) {
+        recoveries_seen = NetRecoveries();
+        g_unreachable.clear();
+    }
     if (std::find(g_unreachable.begin(), g_unreachable.end(), where) != g_unreachable.end()) {
-        error = url.host + " (" + where + ") could not be reached earlier; not tried again until RiftWii starts again";
+        error = url.host + " (" + where + ") could not be reached earlier; not tried again until the network reconnects";
         return false;
     }
     SocketTransport socket;
     if (!socket.connect(server, timeout_ms, error)) {
-        g_unreachable.push_back(where);
+        // Not the server's fault when the connection itself was just found
+        // lost (NetFailed during the pause before reconnecting).
+        if (!NetFailed()) g_unreachable.push_back(where);
         return false;
     }
     // Each read waits at most the socket's timeout; the whole answer gets
@@ -141,36 +153,125 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
     return parse_http_response(raw, response, error, head);
 }
 
+// Through a file of its own, closed without an error (the last bytes are
+// often only written then), and with the old file kept until the new one has
+// its name: a full card never leaves a cut file, or none.
 bool write_file(const std::string& path, const std::uint8_t* bytes, std::size_t size, std::string& error) {
-    const std::string temp = path + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) {
-        error = "cannot write " + temp;
-        return false;
-    }
-    const bool ok = std::fwrite(bytes, 1, size, f) == size;
-    std::fclose(f);
-    if (!ok) {
-        std::remove(temp.c_str());
-        error = "cannot write " + temp + " (card full?)";
-        return false;
-    }
-    std::remove(path.c_str());
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        error = "cannot rename " + temp;
-        return false;
-    }
-    return true;
+    if (ReplaceWholeFile(path, bytes, size)) return true;
+    error = "cannot write " + path + " (card full?)";
+    return false;
 }
 
 bool write_file(const std::string& path, const std::vector<std::uint8_t>& bytes, std::string& error) {
     return write_file(path, bytes.data(), bytes.size(), error);
 }
 
+#ifdef RIFTWII_TEST_BUILD
+// Test build only: sd:/riftwii/test_slow_net.txt makes HttpGet as slow as a
+// real Wii's Wi-Fi can be, which Dolphin (on the PC's network) never is.
+// One "name value" per line:
+//   rate_kbps 32       each answer takes its size at this many KiB a second
+//   latency_ms 1500    and this long on top, for the round trips
+//   stall_every 5      every 5th download gets no answer: it times out
+//   outage_after 8     after the 8th download, the next ...
+//   outage_count 4     ... 4 get no answer (the Wi-Fi drops for a while)
+// Applied after the real download, on the network's own thread, so the menu
+// keeps drawing as it does while a real slow download runs.
+struct SlowNet {
+    bool on = false;
+    unsigned rate_kbps = 0;
+    unsigned latency_ms = 0;
+    unsigned stall_every = 0;
+    unsigned outage_after = 0;
+    unsigned outage_count = 0;
+    unsigned downloads = 0;
+};
+
+SlowNet& TestSlowNet() {
+    static SlowNet slow;
+    static bool read = false;
+    if (read) return slow;
+    read = true;
+    FILE* f = std::fopen("sd:/riftwii/test_slow_net.txt", "r");
+    if (!f) return slow;
+    // fgets and strtoul rather than fscanf: the scan engine and the locale
+    // tables it brings take about 25 KiB of MEM1, which the release build
+    // doesn't have either (wii/core/notimezone.c).
+    char line[128];
+    while (std::fgets(line, sizeof line, f) != nullptr) {
+        const std::string text = line;
+        const std::size_t blank = text.find_first_of(" \t");
+        if (blank == std::string::npos) continue;
+        const std::string key = text.substr(0, blank);
+        const unsigned value = static_cast<unsigned>(std::strtoul(line + blank, nullptr, 10));
+        if (key == "rate_kbps") slow.rate_kbps = value;
+        else if (key == "latency_ms") slow.latency_ms = value;
+        else if (key == "stall_every") slow.stall_every = value;
+        else if (key == "outage_after") slow.outage_after = value;
+        else if (key == "outage_count") slow.outage_count = value;
+    }
+    std::fclose(f);
+    slow.on = true;
+    logf("Test: slow network: %u KiB/s, %u ms a download, every %u%s download gets no answer, %u get none after the %u%s\n",
+         slow.rate_kbps, slow.latency_ms, slow.stall_every, slow.stall_every ? "th" : " (never)", slow.outage_count,
+         slow.outage_after, slow.outage_after ? "th" : " (never)");
+    return slow;
+}
+
+// False (with the error a real timeout gives) when this download is one
+// that gets no answer, or when the whole of it takes longer than exchange()
+// allows a whole answer (the timeout is for each read, not the download);
+// otherwise waits as long as the slow network would.
+bool TestSlowDownload(bool got, const std::string& host, std::size_t bytes, std::size_t max_bytes, int timeout_ms,
+                      std::string& error) {
+    SlowNet& slow = TestSlowNet();
+    if (!slow.on) return got;
+    // Every download counts, one that really failed too, as the file says.
+    const unsigned number = ++slow.downloads;
+    if (!got) return false;
+    const bool stalled = slow.stall_every != 0 && number % slow.stall_every == 0;
+    const bool outage = slow.outage_after != 0 && number > slow.outage_after &&
+                        number <= slow.outage_after + slow.outage_count;
+    std::uint64_t wait_ms = slow.latency_ms;
+    if (slow.rate_kbps != 0) wait_ms += static_cast<std::uint64_t>(bytes) * 1000u / (slow.rate_kbps * 1024u);
+    if (stalled || outage) {
+        usleep(static_cast<useconds_t>(std::max(timeout_ms, 0)) * 1000u);
+        error = host + " timed out (test: slow network, download " + std::to_string(number) + ")";
+        return false;
+    }
+    // exchange()'s budget for a whole answer, worded as its own error.
+    const std::uint64_t budget_ms =
+        std::max<std::uint64_t>(4ull * static_cast<std::uint64_t>(std::max(timeout_ms, 0)), max_bytes / 16u);
+    if (wait_ms > budget_ms) {
+        usleep(static_cast<useconds_t>(budget_ms) * 1000u);
+        error = host + " is answering too slowly; given up after " + std::to_string(budget_ms / 1000) +
+                " s (test: slow network, download " + std::to_string(number) + ")";
+        return false;
+    }
+    usleep(static_cast<useconds_t>(wait_ms) * 1000u);
+    return true;
+}
+#endif
+
 }  // namespace
+
+#ifdef RIFTWII_TEST_BUILD
+bool HttpGetUnshaped(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
+                     int timeout_ms, const HttpProgress& progress, HttpRedirects redirects);
+#endif
 
 bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
              int timeout_ms, const HttpProgress& progress, HttpRedirects redirects) {
+#ifdef RIFTWII_TEST_BUILD
+    const bool got = HttpGetUnshaped(url, body, error, max_bytes, timeout_ms, progress, redirects);
+    if (TestSlowDownload(got, url.substr(0, url.find('/', 8)), body.size(), max_bytes, timeout_ms, error)) return true;
+    body.clear();
+    return false;
+}
+
+bool HttpGetUnshaped(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
+                     int timeout_ms, const HttpProgress& progress, HttpRedirects redirects) {
+#endif
     if (!NetStart(error)) return false;
     HttpUrl parsed;
     if (!parse_http_url(url, parsed, error)) return false;
@@ -291,6 +392,9 @@ void RunNetworkTest() {
 }  // namespace
 
 bool StartNetworkTest() {
+    // The player asked: the menu's own retry gives way; other downloads
+    // still make the test wait.
+    NetStopMenuRetry();
     if (NetBackgroundBusy()) return false;
     g_network_test_pending = true;
     // A test that never started has no result to hand out later.
@@ -323,7 +427,12 @@ bool HttpPost(const std::string& url, const std::string& content_type, const std
     return true;
 }
 
-std::string TitlesPath(const std::string& lang) { return "sd:/riftwii/titles-" + lang + ".txt"; }
+std::string TitlesPath(const std::string& lang) {
+    // Russian menus request English names. Share that download with the
+    // English menu so switching languages never needs a second copy.
+    if (lang == "ru") return "sd:/riftwii/titles-en.txt";
+    return "sd:/riftwii/titles-" + lang + ".txt";
+}
 
 bool UpdateTitles(const std::string& lang, bool force, std::string& error) {
     const std::string path = TitlesPath(lang);
@@ -350,7 +459,6 @@ namespace {
 // sd:/riftwii/update.txt: what the last check found, and what was
 // installed since.
 struct UpdateNote {
-    std::time_t checked = 0;
     std::string latest;
     ReleaseAsset dol;
     // The release's riftwii-update.pack: the in-app update writes its
@@ -366,7 +474,6 @@ UpdateNote ReadUpdateNote() {
         while (std::fgets(line, sizeof(line), f)) {
             std::string text(line);
             while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-            if (text.rfind("checked ", 0) == 0) note.checked = static_cast<std::time_t>(std::strtoll(text.c_str() + 8, nullptr, 10));
             if (text.rfind("latest ", 0) == 0) note.latest = text.substr(7);
             if (text.rfind("dol ", 0) == 0) note.dol.url = text.substr(4);
             if (text.rfind("sha256 ", 0) == 0) note.dol.sha256 = text.substr(7);
@@ -383,7 +490,7 @@ UpdateNote ReadUpdateNote() {
 
 void WriteUpdateNote(const UpdateNote& note) {
     if (FILE* f = std::fopen(kUpdateNote, "wb")) {
-        std::fprintf(f, "checked %lld\nlatest %s\n", static_cast<long long>(note.checked), note.latest.c_str());
+        std::fprintf(f, "latest %s\n", note.latest.c_str());
         if (!note.dol.url.empty()) {
             std::fprintf(f, "dol %s\nsha256 %s\nsize %llu\n", note.dol.url.c_str(), note.dol.sha256.c_str(),
                          note.dol.size);
@@ -395,34 +502,6 @@ void WriteUpdateNote(const UpdateNote& note) {
         if (!note.installed.empty()) std::fprintf(f, "installed %s\n", note.installed.c_str());
         std::fclose(f);
     }
-}
-
-// The boot.dol this run came from (running_dol_path, src/net/update.cpp): the
-// Homebrew Channel passes its path as argv[0]. Empty when it is not a file on
-// the SD card, including a start from the USB drive.
-std::string RunningDolPath() {
-    const char* launch_path = nullptr;
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr)
-        launch_path = __system_argv->argv[0];
-    return running_dol_path(launch_path, [](const std::string& path) {
-        struct stat st;
-        return stat(path.c_str(), &st) == 0;
-    });
-}
-
-bool Sha256Matches(const std::uint8_t* bytes, std::size_t size, const std::string& expected) {
-    if (expected.size() != 64) return false;
-    br_sha256_context ctx;
-    br_sha256_init(&ctx);
-    br_sha256_update(&ctx, bytes, size);
-    unsigned char digest[32];
-    br_sha256_out(&ctx, digest);
-    static const char hex[] = "0123456789abcdef";
-    for (std::size_t i = 0; i < sizeof(digest); ++i) {
-        if (expected[2 * i] != hex[digest[i] >> 4] || expected[2 * i + 1] != hex[digest[i] & 15]) return false;
-    }
-    return true;
 }
 
 // <ahb_access/> before </app> when meta.xml lacks it: the Homebrew
@@ -438,28 +517,23 @@ bool AddAhbAccess(std::string& text) {
     return true;
 }
 
-// meta.xml's <version> next to the DOL, so the Homebrew Channel shows the
-// new one. Best effort: the DOL is what counts.
-void UpdateMetaVersion(const std::string& dol_path, const std::string& latest) {
+// The meta.xml beside `dol_path`: the Homebrew Channel shows its <version>
+// and gives RiftWii the hardware access it asks for from the next start.
+void UpdateMeta(const std::string& dol_path, const std::string& version) {
     const std::string meta = dol_path.substr(0, dol_path.rfind('/') + 1) + "meta.xml";
     std::string text;
     if (!ReadTextFile(meta, text, 64u << 10)) return;
-    const std::size_t open = text.find("<version>");
-    const std::size_t close = text.find("</version>");
-    if (open == std::string::npos || close == std::string::npos || close < open) return;
-    // The releases' own spelling: "v2610-123" becomes "2610-123" (and an
-    // older "v2.0.3-beta", "2.0.3 Beta").
-    std::string version = !latest.empty() && (latest[0] == 'v' || latest[0] == 'V') ? latest.substr(1) : latest;
-    const std::size_t dash = version.find('-');
-    if (dash != std::string::npos && dash + 1 < version.size() &&
-        !std::isdigit(static_cast<unsigned char>(version[dash + 1]))) {
-        version[dash] = ' ';
-        version[dash + 1] = static_cast<char>(std::toupper(static_cast<unsigned char>(version[dash + 1])));
+    bool changed = AddAhbAccess(text);
+    if (changed) logf("meta.xml: hardware access asked of the Homebrew Channel from the next start (%s)\n", meta.c_str());
+    const std::size_t open = text.find("<version>"), close = text.find("</version>");
+    if (open != std::string::npos && close != std::string::npos && close > open &&
+        text.compare(open + 9, close - open - 9, version) != 0) {
+        text.replace(open + 9, close - open - 9, version);
+        changed = true;
     }
-    text.replace(open + 9, close - open - 9, version);
-    AddAhbAccess(text);
+    if (!changed) return;
     std::string error;
-    if (!write_file(meta, std::vector<std::uint8_t>(text.begin(), text.end()), error)) logf("Update: meta.xml: %s\n", error.c_str());
+    if (!write_file(meta, std::vector<std::uint8_t>(text.begin(), text.end()), error)) logf("meta.xml: %s\n", error.c_str());
 }
 
 // Every RiftWii follows GitHub's latest release. There used to be a
@@ -490,7 +564,6 @@ bool CheckLatestRelease(bool force, std::string& latest, bool& newer, std::strin
     } else {
         const std::string json(body.begin(), body.end());
         latest = tag;
-        note.checked = std::time(nullptr);
         note.latest = tag;
         note.dol = ReleaseAsset{};
         release_asset_from_json(json, "riftwii.dol", note.dol);
@@ -517,100 +590,24 @@ StartCheck g_start_check;
 // brings its own): riftwii-update.pack, fetched and written by a job of
 // its own once Home has taken the start's check (RunUpdatePacks), once per
 // version, with the screen drawing on. A game launch stops the download.
-// Owns the response and TLS state together. Unlike a raw arena reservation,
-// this returns memory to the heap even after banners and art have loaded.
-class PackDownload {
-public:
-    ~PackDownload() { Release(); }
-    PackDownload() = default;
-    PackDownload(const PackDownload&) = delete;
-    PackDownload& operator=(const PackDownload&) = delete;
-
-    bool Reserve(const ReleaseAsset& asset, std::string& error) {
-        if (block_ != nullptr) {
-            error = "the update pack already has reserved memory";
-            return false;
-        }
-        if (!riftwii_release_asset_url(asset.url) || asset.sha256.empty()) {
-            error = "the update pack has no release URL or SHA-256 to check";
-            return false;
-        }
-        UpdatePackMemory layout;
-        const std::size_t tls_bytes = TlsStream::memory_needed();
-        if (!update_pack_memory_size(asset.size, tls_bytes, layout)) {
-            error = "the update pack has no known size within the 16 MiB limit";
-            return false;
-        }
-        bytes_ = layout.total_bytes;
-        block_ = static_cast<std::uint8_t*>(mem::TryMem2Alloc(bytes_));
-        if (block_ == nullptr) {
-            error = "not enough memory for riftwii-update.pack (" + std::to_string(asset.size) + " bytes)";
-            return false;
-        }
-        get_.buffer = block_;
-        get_.capacity = layout.response_bytes;
-        get_.max_body = static_cast<std::size_t>(asset.size);
-        get_.tls_block = block_ + layout.tls_offset;
-        get_.tls_bytes = tls_bytes;
-        logf("Packs: reserved %u bytes in MEM2 for %s (%llu body bytes), its HTTP headers and TLS state.\n",
-             static_cast<unsigned>(bytes_), kUpdatePackAsset, asset.size);
-        return true;
-    }
-
-    bool Fetch(const ReleaseAsset& asset, std::string& error, const HttpProgress& progress = nullptr) {
-        if (block_ == nullptr) return false;
-        if (!HttpGetInMemory(asset.url, get_, error, 30000, progress, HttpRedirects::GitHubRelease)) return false;
-        if (get_.body_length != asset.size) {
-            error = "riftwii-update.pack did not arrive whole";
-            return false;
-        }
-        return true;
-    }
-
-    bool Check(const ReleaseAsset& asset, std::string& error) const {
-        if (!Sha256Matches(data(), size(), asset.sha256)) {
-            error = "riftwii-update.pack does not match GitHub's SHA-256";
-            return false;
-        }
-        return true;
-    }
-
-    void Release() {
-        if (block_ == nullptr) return;
-        std::free(block_);
-        block_ = nullptr;
-        get_ = MemoryGet{};
-        logf("Packs: released %u bytes from %s to the menu's heap.\n",
-             static_cast<unsigned>(bytes_), kUpdatePackAsset);
-        bytes_ = 0;
-    }
-
-    bool ready() const { return block_ != nullptr; }
-    const std::uint8_t* data() const { return get_.buffer + get_.body_offset; }
-    std::size_t size() const { return get_.body_length; }
-
-private:
-    std::uint8_t* block_ = nullptr;
-    std::size_t bytes_ = 0;
-    MemoryGet get_;
-};
-
-PackDownload g_update;  // the whole pack, until both parts are written
-ReleaseAsset g_update_asset;  // saved before the start-up check can replace update.txt
+// It goes to the SD card as it comes (kUpdatePackPart), as the in-app
+// update's does. It used to wait in 7 MB of MEM2 held from the start: with
+// the Wii Menu's font and sounds on as well, a tester's menu ran out of
+// memory and restarted at each start for as long as the download failed
+// (#750).
+// The pack to fetch, noted before the start-up check can replace update.txt;
+// without a url there is none. The menu's thread alone uses it: the job gets
+// a copy of its own before it starts.
+ReleaseAsset g_update_asset;
+ReleaseAsset g_job_asset;
 volatile bool g_packs_job = false;   // RunUpdatePacks is running
-// Themes the pack retired, with what replaces each: the player's choice is
-// moved off them on Home's thread (TakeUpdatePacks), which owns the
-// settings.
-std::vector<std::pair<std::string, std::string>> g_retired_themes;
-volatile bool g_retired_ready = false;
 struct PackKind {
     const char* header;
     const char* done;  // holds the version the card has
     const char* label;  // for the log
-    std::size_t from = 0, to = 0;  // its part of g_update (empty: nothing to write)
 };
-PackKind g_themes{kThemePackHeader, kThemesDone, "Themes"};
-PackKind g_apps{kAppsPackHeader, kAppsDone, "Apps"};
+const PackKind g_themes{kThemePackHeader, kThemesDone, "Themes"};
+const PackKind g_apps{kAppsPackHeader, kAppsDone, "Apps"};
 
 std::string FirstLine(const char* path) {
     std::string text;
@@ -634,60 +631,86 @@ void GiveUpPacks(const char* why) {
     MarkDone(kAppsDone);
 }
 
-void FetchPacks() {
-    for (PackKind* k : {&g_themes, &g_apps}) {
-        k->from = k->to = 0;
-    }
-    const UpdateNote note = ReadUpdateNote();
-    if (!Settings().online || !g_update.ready() || note.installed.empty() ||
-        compare_versions(note.installed, RIFTWII_VERSION) != 0) return;
-    const bool themes = FirstLine(kThemesDone) != RIFTWII_VERSION;
-    const bool apps = FirstLine(kAppsDone) != RIFTWII_VERSION;
-    if (!themes && !apps) return;
-    std::string error;
-    // update.txt already names the installed release's asset, size and
-    // digest. Use that snapshot instead of downloading another API answer
-    // and growing two more buffers while the menu is using its memory.
-    if (!g_update.Fetch(g_update_asset, error) || !g_update.Check(g_update_asset, error)) {
-        logf("Packs: %s: %s\n", kUpdatePackAsset, error.c_str());
-        return;
-    }
-    // The themes part ends where the apps part starts.
-    ThemePack first;
-    std::size_t split = 0;
-    if (!parse_theme_pack(g_update.data(), g_update.size(), first, error, kThemePackHeader, &split)) {
-        // Its SHA-256 matched, so the bytes are the release's: a failure here
-        // is most likely memory for the file list. Tried at a later start.
-        logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
-        return;
-    }
-    if (themes) {
-        g_themes.from = 0;
-        g_themes.to = split;
-    }
-    if (apps) {
-        g_apps.from = split;
-        g_apps.to = g_update.size();
-    }
-}
+// The update pack on the card (kUpdatePackPart), read a piece at a time:
+// parse_theme_pack's reader, and its files copied or compared without ever
+// holding one whole (the menu font is MB on its own).
+constexpr const char* kUpdatePackPart = "sd:/riftwii/update-pack.part";
 
-// Whether `path` holds exactly these bytes.
-bool SameFile(const std::string& path, const std::uint8_t* data, std::size_t size) {
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0 || static_cast<std::size_t>(st.st_size) != size) return false;
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    std::uint8_t chunk[4096];
-    std::size_t at = 0;
-    bool same = true;
-    while (same && at < size) {
-        const std::size_t want = std::min(sizeof(chunk), size - at);
-        same = std::fread(chunk, 1, want, f) == want && std::memcmp(chunk, data + at, want) == 0;
-        at += want;
+class PackFile {
+public:
+    explicit PackFile(const char* path) : path_(path) {}
+    ~PackFile() {
+        if (file_) std::fclose(file_);
     }
-    std::fclose(f);
-    return same;
-}
+    PackFile(const PackFile&) = delete;
+    PackFile& operator=(const PackFile&) = delete;
+
+    bool open() {
+        file_ = std::fopen(path_, "rb");
+        return file_ != nullptr;
+    }
+
+    bool read(std::size_t at, std::uint8_t* out, std::size_t count) {
+        if (!file_ || std::fseek(file_, static_cast<long>(at), SEEK_SET) != 0) return false;
+        return std::fread(out, 1, count, file_) == count;
+    }
+
+    ThemePackReader reader() {
+        return [this](std::size_t at, std::uint8_t* out, std::size_t count) { return read(at, out, count); };
+    }
+
+    // Whether `path` holds exactly the pack's bytes [offset, offset + size).
+    bool same_as(const std::string& path, std::size_t offset, std::size_t size) {
+        struct stat st;
+        if (stat(path.c_str(), &st) != 0 || static_cast<std::size_t>(st.st_size) != size) return false;
+        FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return false;
+        std::uint8_t theirs[4096];
+        std::uint8_t ours[4096];
+        bool same = true;
+        for (std::size_t at = 0; same && at < size;) {
+            const std::size_t want = std::min(sizeof(theirs), size - at);
+            same = std::fread(theirs, 1, want, f) == want && read(offset + at, ours, want) &&
+                   std::memcmp(theirs, ours, want) == 0;
+            at += want;
+        }
+        std::fclose(f);
+        return same;
+    }
+
+    // The pack's bytes [offset, offset + size) written to `path`, through a
+    // ".part" file as write_file does, so a cut leaves the old file.
+    bool copy_to(const std::string& path, std::size_t offset, std::size_t size, std::string& error) {
+        const std::string temp = path + ".part";
+        FILE* f = std::fopen(temp.c_str(), "wb");
+        if (!f) {
+            error = "cannot write " + temp;
+            return false;
+        }
+        std::uint8_t chunk[4096];
+        bool ok = true;
+        for (std::size_t at = 0; ok && at < size;) {
+            const std::size_t want = std::min(sizeof(chunk), size - at);
+            ok = read(offset + at, chunk, want) && std::fwrite(chunk, 1, want, f) == want;
+            at += want;
+        }
+        if (std::fclose(f) != 0) ok = false;
+        if (!ok) {
+            std::remove(temp.c_str());
+            error = "cannot write " + temp + " (card full?)";
+            return false;
+        }
+        if (!InstallPartFile(path)) {
+            error = "cannot put the new " + path + " in place";
+            return false;
+        }
+        return true;
+    }
+
+private:
+    const char* path_;
+    FILE* file_ = nullptr;
+};
 
 void MarkDone(const char* path) {
     if (FILE* f = std::fopen(path, "wb")) {
@@ -742,29 +765,32 @@ std::string AppsFileTarget(const std::string& path) {
     return PluginTargetDirectory() + path.substr(sizeof(kPluginsPrefix) - 1);
 }
 
-// Each folder on the way to `path` ("sd:/apps/riftwii/plugins/x.rwp" is
-// three deep below the card's root).
-void MakeFoldersFor(const std::string& path) {
-    for (std::size_t slash = path.find('/', 4); slash != std::string::npos; slash = path.find('/', slash + 1)) {
-        mkdir(path.substr(0, slash).c_str(), 0777);
+// Whether the download on the card is the whole pack GitHub describes.
+bool PackArrived(const FileDownload& download, const ReleaseAsset& asset, std::string& error) {
+    if (download.length != asset.size) {
+        error = std::string(kUpdatePackAsset) + " did not arrive whole";
+        return false;
     }
+    if (!DigestMatches(download.digest, asset.sha256)) {
+        error = std::string(kUpdatePackAsset) + " does not match GitHub's SHA-256";
+        return false;
+    }
+    return true;
 }
 
-// The card brought up to a pack: sd:/riftwii/themes (its themes' files
-// written where they differ, a player's own themes are not touched,
-// retired themes' files removed) or sd:/apps. On the packs job's thread.
-void ApplyPack(PackKind& k) {
+// Removes the pack from the card at the end of its download and use, however
+// that ends: the next try fetches it again.
+struct RemovePack {
+    ~RemovePack() { std::remove(kUpdatePackPart); }
+};
+
+// Write changed files to sd:/riftwii/themes or sd:/apps on the pack worker.
+void ApplyPack(const PackKind& k, PackFile& file, const ThemePack& pack) {
+    // The power button waits for these files, as for the in-app update's.
+    const CardWriteHold hold;
+    if (CardWritesClosed()) return;
     const bool themes = &k == &g_themes;
-    if (k.to <= k.from || k.to > g_update.size()) return;
-    const std::uint8_t* const bytes = g_update.data() + k.from;
-    const std::size_t size = k.to - k.from;
-    k.from = k.to = 0;
-    ThemePack pack;
     std::string error;
-    if (!parse_theme_pack(bytes, size, pack, error, k.header)) {
-        logf("%s: %s: %s; tried again at a later start\n", k.label, kUpdatePackAsset, error.c_str());
-        return;
-    }
     const std::string root = themes ? "sd:/riftwii/themes/" : "sd:/apps/";
     mkdir("sd:/riftwii", 0777);
     mkdir(themes ? "sd:/riftwii/themes" : "sd:/apps", 0777);
@@ -778,34 +804,16 @@ void ApplyPack(PackKind& k) {
             continue;
         }
         const std::string path = themes ? root + f.path : AppsFileTarget(f.path);
-        MakeFoldersFor(path);
-        if (SameFile(path, bytes + f.offset, f.size)) {
+        make_folders_for(path);
+        if (file.same_as(path, f.offset, f.size)) {
             ++same;
             continue;
         }
-        if (write_file(path, bytes + f.offset, f.size, error)) {
+        if (file.copy_to(path, f.offset, f.size, error)) {
             ++written;
         } else {
             ++failed;
             logf("%s: %s\n", k.label, error.c_str());
-        }
-    }
-    if (themes) {
-        for (const RetiredTheme& r : pack.retired) {
-            // What replaces it is remembered first: once its files are gone,
-            // a player's setting naming it must still be moved off it.
-            struct stat st;
-            const bool there = !r.replacement.empty() && stat((root + r.replacement).c_str(), &st) == 0;
-            if (!try_push_back(g_retired_themes, std::make_pair(r.name, there ? r.replacement : std::string("default")))) {
-                ++failed;
-                logf("Themes: not enough memory to remember a retired theme; it is tried at a later start.\n");
-                break;
-            }
-            const std::string dir = root + r.name;
-            unsigned removed = 0;
-            for (const std::string& name : r.files) removed += std::remove((dir + "/" + name).c_str()) == 0;
-            rmdir(dir.c_str());  // only when nothing of the player's is left in it
-            if (removed) logf("Themes: %s retired (%u file(s) removed)\n", r.name.c_str(), removed);
         }
     }
     logf("%s: %u file(s) brought up to %s's, %u already were%s\n", k.label, written, RIFTWII_VERSION, same,
@@ -821,19 +829,61 @@ void RunStartCheck() {
     c.ok = CheckLatestRelease(false, c.latest, c.newer, c.error);
 }
 
+void FetchAndApplyPacks() {
+    const bool themes_due = FirstLine(kThemesDone) != RIFTWII_VERSION;
+    const bool apps_due = FirstLine(kAppsDone) != RIFTWII_VERSION;
+    // update.txt named the installed release's asset, size and digest at
+    // the start: that snapshot is used instead of asking GitHub again.
+    const ReleaseAsset& asset = g_job_asset;
+    logf("Packs: downloading %s (%llu bytes) to %s\n", kUpdatePackAsset, asset.size, kUpdatePackPart);
+    std::string error;
+    const RemovePack remove_pack;
+    FileDownload download;
+    if (!HttpDownloadToFile(asset.url, kUpdatePackPart, asset.size, download, error, 30000, nullptr,
+                            HttpRedirects::GitHubRelease)) {
+        logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    if (!PackArrived(download, asset, error)) {
+        logf("Packs: %s; it is tried at a later start.\n", error.c_str());
+        return;
+    }
+    PackFile file(kUpdatePackPart);
+    if (!file.open()) {
+        logf("Packs: cannot read back %s; it is tried at a later start.\n", kUpdatePackPart);
+        return;
+    }
+    // The themes part ends where the apps part starts. The SHA-256 matched,
+    // so the bytes are the release's: a failure here is most likely the
+    // card or memory for the file list.
+    const std::size_t size = static_cast<std::size_t>(download.length);
+    std::size_t split = 0;
+    ThemePack themes;
+    if (!parse_theme_pack(file.reader(), size, 0, themes, error, g_themes.header, &split)) {
+        logf("Packs: %s: %s; it is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    // Before the apps part is read: a fault there doesn't hold the themes back.
+    if (themes_due) ApplyPack(g_themes, file, themes);
+    if (!apps_due) return;
+    ThemePack apps;
+    if (!parse_theme_pack(file.reader(), size, split, apps, error, g_apps.header)) {
+        logf("Packs: %s: %s; its apps part is tried at a later start.\n", kUpdatePackAsset, error.c_str());
+        return;
+    }
+    ApplyPack(g_apps, file, apps);
+}
+
 void RunUpdatePacks() {
-    g_retired_themes.clear();
-    FetchPacks();
-    ApplyPack(g_themes);
-    ApplyPack(g_apps);
-    g_update.Release();
-    g_retired_ready = true;
+    FetchAndApplyPacks();
     g_packs_job = false;
 }
 
 }  // namespace
 
-void ReserveUpdatePacks() {
+void NoteUpdatePacks() {
+    // Left by a run that was cut off during the download: nothing reads it again.
+    std::remove(kUpdatePackPart);
     if (!Settings().online) return;
     const UpdateNote note = ReadUpdateNote();
     if (note.installed.empty() || compare_versions(note.installed, RIFTWII_VERSION) != 0 ||
@@ -841,16 +891,12 @@ void ReserveUpdatePacks() {
     // The start-up check will overwrite the latest release's asset. Save
     // only metadata that still belongs to the version installed here.
     if (compare_versions(note.latest, note.installed) != 0) {
-        logf("Packs: the saved download describes another release; %s is tried at a later start.\n", kUpdatePackAsset);
+        logf("Packs: update.txt describes %s now, so this version's %s is not fetched; that release's comes with it.\n",
+             note.latest.c_str(), kUpdatePackAsset);
         return;
     }
     if (note.pack.url.empty()) {
         GiveUpPacks((note.installed + " has no " + kUpdatePackAsset).c_str());
-        return;
-    }
-    if (note.pack.size == 0) {
-        // Noted by a RiftWii older than 2026-10-18: the block can't be sized.
-        GiveUpPacks((std::string("update.txt gives no size for ") + kUpdatePackAsset).c_str());
         return;
     }
     if (note.pack.sha256.empty()) {
@@ -858,17 +904,16 @@ void ReserveUpdatePacks() {
         GiveUpPacks((std::string("GitHub gives no SHA-256 for ") + kUpdatePackAsset).c_str());
         return;
     }
-    std::string error;
-    if (!g_update.Reserve(note.pack, error)) {
-        logf("Packs: %s on this start; it is tried at a later start.\n", error.c_str());
+    if (!riftwii_release_asset_url(note.pack.url) || note.pack.size == 0 || note.pack.size > kMaxUpdatePackBytes) {
+        logf("Packs: %s has no release URL or no known size within the 16 MiB limit; it is tried at a later start.\n",
+             kUpdatePackAsset);
         return;
     }
     g_update_asset = note.pack;
 }
 
-void ReleaseUpdatePacks() {
+void ForgetUpdatePacks() {
     if (g_packs_job) return;
-    g_update.Release();
     g_update_asset = ReleaseAsset{};
 }
 
@@ -876,20 +921,20 @@ bool CheckForUpdate(bool force, std::string& latest, bool& newer, std::string& e
     // This answer replaces the start's, which is not asked about again.
     NetWaitForBackground();
     g_start_check.taken = true;
-    ReleaseUpdatePacks();
+    ForgetUpdatePacks();
     return CheckLatestRelease(force, latest, newer, error);
 }
 
 void StartUpdateCheck() {
     if (NetBackgroundBusy()) {
-        ReleaseUpdatePacks();
+        ForgetUpdatePacks();
         return;
     }
     g_start_check = StartCheck{};
     g_start_check.taken = false;
     if (!NetRunInBackground(RunStartCheck)) {
         g_start_check.taken = true;
-        ReleaseUpdatePacks();
+        ForgetUpdatePacks();
     }
 }
 
@@ -901,19 +946,17 @@ bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& er
     latest = g_start_check.latest;
     newer = g_start_check.newer;
     error = g_start_check.error;
-    // The themes and apps of the version just installed, unless a newer one
-    // is offered now (its own update brings them).
-    const UpdateNote note = ReadUpdateNote();
-    if (Settings().online && g_update.ready() && !(ok && newer) && !note.installed.empty() &&
-        compare_versions(note.installed, RIFTWII_VERSION) == 0 &&
-        (FirstLine(kThemesDone) != RIFTWII_VERSION || FirstLine(kAppsDone) != RIFTWII_VERSION)) {
+    // Fetch the installed version's themes and apps unless a newer version is ready.
+    if (Settings().online && !g_update_asset.url.empty() && !(ok && newer)) {
+        g_job_asset = g_update_asset;
+        g_update_asset = ReleaseAsset{};
         g_packs_job = true;
         if (!NetRunInBackground(RunUpdatePacks, true)) {
             g_packs_job = false;
-            ReleaseUpdatePacks();
+            ForgetUpdatePacks();
         }
     } else {
-        ReleaseUpdatePacks();
+        ForgetUpdatePacks();
     }
     return true;
 }
@@ -921,16 +964,7 @@ bool TakeUpdateCheck(bool& ok, std::string& latest, bool& newer, std::string& er
 bool UpdatePacksBusy() { return g_packs_job; }
 
 void TakeUpdatePacks() {
-    if (!Settings().online && !g_packs_job) ReleaseUpdatePacks();
-    if (!g_retired_ready || g_packs_job) return;
-    g_retired_ready = false;
-    for (const auto& r : g_retired_themes) {
-        if (Settings().theme != r.first) continue;
-        Settings().theme = r.second;
-        SaveSettings();
-        logf("Themes: the theme in use is now %s\n", Settings().theme.c_str());
-    }
-    g_retired_themes.clear();
+    if (!Settings().online && !g_packs_job) ForgetUpdatePacks();
 }
 
 bool AppsPackPending() {
@@ -962,6 +996,7 @@ bool UpdateInstalled(const std::string& latest) {
 
 namespace {
 volatile int g_card_writes = 0;
+volatile bool g_card_writes_closed = false;
 }  // namespace
 
 // Holds are taken on the menu thread and the download threads: the count
@@ -980,6 +1015,17 @@ CardWriteHold::~CardWriteHold() {
     _CPU_ISR_Restore(level);
 }
 bool CardWritesBusy() { return g_card_writes > 0; }
+
+// The count and the flag in one step, as above: no hold comes in between.
+bool CloseCardWrites() {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    const bool idle = g_card_writes == 0;
+    if (idle) g_card_writes_closed = true;
+    _CPU_ISR_Restore(level);
+    return idle;
+}
+bool CardWritesClosed() { return g_card_writes_closed; }
 
 namespace {
 
@@ -1005,30 +1051,43 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
                 ", so its plugins cannot be checked. Download it from " + kReleasesPage + " instead";
         return false;
     }
-    PackDownload pack;
-    if (!pack.Reserve(note.pack, error)) return false;
+    if (!riftwii_release_asset_url(note.pack.url) || note.pack.size == 0 || note.pack.size > kMaxUpdatePackBytes) {
+        error = std::string("the update pack has no release URL or no known size within the 16 MiB limit");
+        return false;
+    }
     // The pack is several MB, as long a download as the DOL: a tester's
-    // Wii spent about six minutes here with the bar standing still.
-    logf("Update: downloading %s (%u bytes) for the plugins\n", kUpdatePackAsset,
-         static_cast<unsigned>(note.pack.size));
+    // Wii spent about six minutes here with the bar standing still. It goes
+    // to the card as it comes, not into memory: a menu showing hundreds of
+    // games' covers had no block of its size left (2611-198, 351 games).
+    logf("Update: downloading %s (%u bytes) for the plugins, to %s\n", kUpdatePackAsset,
+         static_cast<unsigned>(note.pack.size), kUpdatePackPart);
     report(UpdateStep::DownloadingPlugins, 0, note.pack.size);
     const std::uint64_t total = note.pack.size;
     const HttpProgress got = [&report, total](std::size_t received) {
         report(UpdateStep::DownloadingPlugins, std::min<std::uint64_t>(received, total), total);
     };
-    if (!pack.Fetch(note.pack, error, got)) {
+    const RemovePack remove_pack;
+    FileDownload download;
+    if (!HttpDownloadToFile(note.pack.url, kUpdatePackPart, note.pack.size, download, error, 30000, got,
+                            HttpRedirects::GitHubRelease)) {
         error = std::string("the update's ") + kUpdatePackAsset + ": " + error;
         return false;
     }
-    logf("Update: %s downloaded (%u bytes); checking it\n", kUpdatePackAsset, static_cast<unsigned>(pack.size()));
-    report(UpdateStep::CheckingPlugins, pack.size(), pack.size());
-    if (!pack.Check(note.pack, error)) return false;
+    logf("Update: %s downloaded (%u bytes); checking it\n", kUpdatePackAsset, static_cast<unsigned>(download.length));
+    report(UpdateStep::CheckingPlugins, download.length, download.length);
+    if (!PackArrived(download, note.pack, error)) return false;
+    PackFile pack(kUpdatePackPart);
+    if (!pack.open()) {
+        error = std::string("cannot read back ") + kUpdatePackPart;
+        return false;
+    }
+    const std::size_t size = static_cast<std::size_t>(download.length);
     // The themes part ends where the apps part, with the plugins, starts.
     ThemePack themes;
     std::size_t split = 0;
     ThemePack apps;
-    if (!parse_theme_pack(pack.data(), pack.size(), themes, error, kThemePackHeader, &split) ||
-        !parse_theme_pack(pack.data() + split, pack.size() - split, apps, error, kAppsPackHeader)) {
+    if (!parse_theme_pack(pack.reader(), size, 0, themes, error, kThemePackHeader, &split) ||
+        !parse_theme_pack(pack.reader(), size, split, apps, error, kAppsPackHeader)) {
         error = std::string("the update's ") + kUpdatePackAsset + ": " + error;
         return false;
     }
@@ -1038,19 +1097,18 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
     report(UpdateStep::WritingPlugins, 0, 0);
     // Loaded faces stay in MEM2; prevent first-time Korean reads during writes.
     const fullfont::ClosedHold font_hold("an update rewrites it");
-    const std::uint8_t* const bytes = pack.data() + split;
     unsigned written = 0;
     unsigned same = 0;
     // A file half written is worse than none: the power button waits.
     const CardWriteHold hold;
     for (const UpdateWrite& w : writes) {
         if (w.dol) break;  // the caller's, last
-        MakeFoldersFor(w.path);
-        if (SameFile(w.path, bytes + w.offset, w.size)) {
+        make_folders_for(w.path);
+        if (pack.same_as(w.path, w.offset, w.size)) {
             ++same;
             continue;
         }
-        if (!write_file(w.path, bytes + w.offset, w.size, error)) {
+        if (!pack.copy_to(w.path, w.offset, w.size, error)) {
             error = "the update's file " + w.path + " could not be written (" + error + "); RiftWii was not changed";
             return false;
         }
@@ -1066,13 +1124,21 @@ bool WriteUpdatePlugins(const UpdateNote& note, const std::string& latest, const
 bool InstallUpdate(const std::string& latest, std::string& where, std::string& error,
                    const std::function<void(const UpdateProgress&)>& progress) {
     NetWaitForBackground();
-    ReleaseUpdatePacks();
+    ForgetUpdatePacks();
     UpdateNote note = ReadUpdateNote();
     if (note.latest != latest || note.dol.url.empty()) {
         error = "release " + latest + " has no riftwii.dol attached";
         return false;
     }
-    where = RunningDolPath();
+    // update.txt is a file on the card: what it names is checked again, as
+    // the update pack's address is (NoteUpdatePacks), so an edited
+    // note cannot point the download at another server.
+    if (!riftwii_release_asset_url(note.dol.url)) {
+        error = "sd:/riftwii/update.txt names a riftwii.dol that is not one of RiftWii's GitHub releases; "
+                "check for updates again";
+        return false;
+    }
+    where = SelfDolPath();
     if (where.empty()) {
         error = "RiftWii was not started from a boot.dol on the SD card, so there is nothing to replace";
         return false;
@@ -1099,29 +1165,6 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
         if (step == UpdateStep::WritingDol) p.share = 0.96;
         progress(p);
     };
-    logf("Update: downloading %s for %s (riftwii.dol, %u bytes)\n", latest.c_str(), where.c_str(),
-         static_cast<unsigned>(note.dol.size));
-    report(UpdateStep::DownloadingDol, 0, dol_total);
-    std::vector<std::uint8_t> body;
-    // GitHub's redirect answers are small; the DOL is the bulk (headers
-    // make the count a hair early, so it is capped at the size).
-    // Keep reporting bytes even when GitHub gave no DOL size (total 0).
-    const HttpProgress got = [&report, dol_total](std::size_t received) {
-        report(UpdateStep::DownloadingDol, dol_total != 0 ? std::min<std::uint64_t>(received, dol_total) : received,
-               dol_total);
-    };
-    if (!HttpGet(note.dol.url, body, error, 16u << 20, 30000, got, HttpRedirects::GitHubRelease)) return false;
-    // A tester's Wii crashed half a minute into an update with nothing
-    // after the line above: this one tells the DOL's download from the
-    // update pack's and the writes that follow it.
-    logf("Update: riftwii.dol downloaded (%u bytes); checking it and fetching the update pack next\n",
-         static_cast<unsigned>(body.size()));
-    report(UpdateStep::CheckingDol, body.size(), body.size());
-    if (note.dol.size != 0 && body.size() != note.dol.size) {
-        error = "the download has " + std::to_string(body.size()) + " bytes, GitHub says " +
-                std::to_string(note.dol.size);
-        return false;
-    }
     // GitHub gives every asset a SHA-256; without one the download cannot
     // be told from a damaged or swapped one, so it is not installed.
     if (note.dol.sha256.empty()) {
@@ -1129,33 +1172,72 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
                 std::string(kReleasesPage) + " instead";
         return false;
     }
-    if (!Sha256Matches(body.data(), body.size(), note.dol.sha256)) {
+    // Straight to the card beside the running DOL as it arrives, never
+    // whole in memory: a menu with hundreds of games' covers had no room
+    // for it and the copies a growing buffer makes (2611-198, 351 games,
+    // out of memory at this download). It only replaces boot.dol once it
+    // and the plugins are checked and written.
+    const std::string fresh = where + ".new";
+    const std::string old = where + ".old";
+    logf("Update: downloading %s for %s (riftwii.dol, %u bytes) to %s\n", latest.c_str(), where.c_str(),
+         static_cast<unsigned>(note.dol.size), fresh.c_str());
+    report(UpdateStep::DownloadingDol, 0, dol_total);
+    // Keep reporting bytes even when GitHub gave no DOL size (total 0).
+    const HttpProgress got = [&report, dol_total](std::size_t received) {
+        report(UpdateStep::DownloadingDol, dol_total != 0 ? std::min<std::uint64_t>(received, dol_total) : received,
+               dol_total);
+    };
+    FileDownload dol;
+    if (!HttpDownloadToFile(note.dol.url, fresh, 16u << 20, dol, error, 30000, got, HttpRedirects::GitHubRelease))
+        return false;
+    // Until the swap, a failure leaves no new DOL behind.
+    struct RemoveUnlessKept {
+        const std::string& path;
+        bool keep = false;
+        ~RemoveUnlessKept() {
+            if (!keep) std::remove(path.c_str());
+        }
+    } remove_fresh{fresh};
+    // A tester's Wii crashed half a minute into an update with nothing
+    // after the line above: this one tells the DOL's download from the
+    // update pack's and the writes that follow it.
+    logf("Update: riftwii.dol downloaded (%u bytes); checking it and fetching the update pack next\n",
+         static_cast<unsigned>(dol.length));
+    report(UpdateStep::CheckingDol, dol.length, dol.length);
+    if (note.dol.size != 0 && dol.length != note.dol.size) {
+        error = "the download has " + std::to_string(dol.length) + " bytes, GitHub says " +
+                std::to_string(note.dol.size);
+        return false;
+    }
+    if (!DigestMatches(dol.digest, note.dol.sha256)) {
         error = "the download does not match GitHub's SHA-256";
         return false;
     }
+    // The header is all parse_dol_header reads; the image's size is then
+    // checked against the whole file's.
+    std::uint8_t head[kDolHeaderBytes];
+    FILE* dol_file = std::fopen(fresh.c_str(), "rb");
+    const bool head_read = dol_file && std::fread(head, 1, sizeof(head), dol_file) == sizeof(head);
+    if (dol_file) std::fclose(dol_file);
     DolHeader header;
-    if (!parse_dol_header(body.data(), body.size(), header, error)) {
-        error = "the download is not a DOL: " + error;
+    if (!head_read || !parse_dol_header(head, sizeof(head), header, error)) {
+        error = "the download is not a DOL: " + (head_read ? error : std::string("it is too short"));
         return false;
     }
-    if (header.image_size() > body.size()) {
+    if (header.image_size() > dol.length) {
         error = "the download is shorter than its DOL header says";
         return false;
     }
     // The plugins before anything of the DOL: a cut after them leaves the
     // old DOL, which still has its own plugins.
     if (!WriteUpdatePlugins(note, latest, where, error, report)) return false;
-    logf("Update: writing riftwii.dol (%u bytes) to the SD card\n", static_cast<unsigned>(body.size()));
-    report(UpdateStep::WritingDol, 0, body.size());
-    // New file first, then the swap; the old one stays as boot.dol.old.
+    logf("Update: putting riftwii.dol (%u bytes) in place on the SD card\n", static_cast<unsigned>(dol.length));
+    report(UpdateStep::WritingDol, 0, dol.length);
+    // The new file is there; then the swap, the old one kept as boot.dol.old.
     // Nothing may stop it half way (the power button waits for it).
     const CardWriteHold hold;
-    const std::string fresh = where + ".new";
-    const std::string old = where + ".old";
-    if (!write_file(fresh, body, error)) return false;
     struct stat st;
-    if (stat(fresh.c_str(), &st) != 0 || static_cast<std::size_t>(st.st_size) != body.size()) {
-        std::remove(fresh.c_str());
+    if (stat(fresh.c_str(), &st) != 0 || static_cast<std::uint64_t>(st.st_size) != dol.length) {
         error = "the new DOL did not land whole on the card";
         return false;
     }
@@ -1170,11 +1252,13 @@ bool InstallUpdate(const std::string& latest, std::string& where, std::string& e
         error = "cannot put the new DOL in place";
         return false;
     }
-    UpdateMetaVersion(where, latest);
+    remove_fresh.keep = true;
+    // The release "v2610-123" is version 2610-123.
+    UpdateMeta(where, latest[0] == 'v' || latest[0] == 'V' ? latest.substr(1) : latest);
     note.installed = latest;
     WriteUpdateNote(note);
     logf("Update: %s installed in %s (%u bytes, SHA-256 checked)\n", latest.c_str(), where.c_str(),
-         static_cast<unsigned>(body.size()));
+         static_cast<unsigned>(dol.length));
     return true;
 }
 
@@ -1182,119 +1266,126 @@ std::string CheatPath(const std::string& game_id) { return std::string(kCheatDir
 
 std::vector<std::string> GameCheatSources(const std::string& game_id) {
     std::vector<std::string> sources;
-    struct stat info {};
-    const std::string own = CheatPath(game_id);
-    if (stat(own.c_str(), &info) == 0) sources.push_back(own);
+    if (!loader_file_id(game_id)) return sources;
     std::vector<std::string> roots{"sd:/"};
     const auto usb = usb_volume_roots();
     roots.insert(roots.end(), usb.begin(), usb.end());
-    for (const std::string& relative : loader_cheat_paths(game_id)) {
-        for (const std::string& root : roots) {
-            const std::string path = root + relative.substr(1);
-            std::uint64_t bytes = 0;
-            const bool exists = is_usb_path(path)
-                ? read_usb_range(path, 0, nullptr, 0, bytes)
-                : stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) &&
-                  (bytes = static_cast<std::uint64_t>(info.st_size)) != 0;
-            if (exists && bytes > 0 && bytes <= (1u << 20)) sources.push_back(path);
+    const auto add = [&](const std::string& path) {
+        if (!try_reserve(sources, sources.size() + 1) || !can_allocate(path.size() + 1)) return;
+        sources.push_back(path);
+        sources = sort_cheat_sources(game_id, sources);
+    };
+    for (const std::string& root : roots) {
+        for (const char* folder : {"riftwii/cheats/", "txtcodes/", "codes/"}) {
+            const std::string directory = root + folder;
+            constexpr std::size_t kMaxEntries = 4096;
+            const std::string main = directory + game_id + ".txt";
+            if (is_usb_path(directory)) {
+                // Use the volume view: libfat's usb:/ alias may refer to
+                // another partition, and numbered partitions have no alias.
+                std::uint64_t bytes = 0;
+                const bool have_main = read_usb_range(main, 0, nullptr, 0, bytes) ||
+                    read_usb_range(main + ".bak", 0, nullptr, 0, bytes);
+                if (have_main && bytes <= kMaxCheatText) add(main);
+                std::vector<VolumeEntry> entries;
+                if (list_usb_folder(directory, entries)) {
+                    const std::size_t limit = std::min(entries.size(), kMaxEntries);
+                    for (std::size_t i = 0; i < limit; ++i) {
+                        const VolumeEntry& entry = entries[i];
+                        if (entry.is_directory || entry.size > kMaxCheatText ||
+                            entry.name.size() > kMaxCheatFileName + 4) continue;
+                        std::string name = entry.name;
+                        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bak") == 0)
+                            name.resize(name.size() - 4);
+                        if (cheat_file_name(game_id, name)) add(directory + name);
+                    }
+                }
+                continue;
+            }
+            // Probe the main name separately: a busy folder's entry limit
+            // must never hide the file that unattended launches use.
+            struct stat info {};
+            if ((stat(main.c_str(), &info) == 0 || stat((main + ".bak").c_str(), &info) == 0) &&
+                S_ISREG(info.st_mode) && info.st_size <= static_cast<off_t>(kMaxCheatText)) add(main);
+            DIR* dir = opendir(directory.c_str());
+            if (!dir) continue;
+            for (std::size_t seen = 0; seen < kMaxEntries; ++seen) {
+                const dirent* entry = readdir(dir);
+                if (!entry) break;
+                const std::size_t length = strnlen(entry->d_name, kMaxCheatFileName + 5);
+                if (length > kMaxCheatFileName + 4) continue;
+                std::string name(entry->d_name, length);
+                // Recover a save interrupted between its two renames.
+                if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bak") == 0)
+                    name.resize(name.size() - 4);
+                if (!cheat_file_name(game_id, name)) continue;
+                const std::string path = directory + name;
+                if ((stat(path.c_str(), &info) == 0 || stat((path + ".bak").c_str(), &info) == 0) &&
+                    S_ISREG(info.st_mode) && info.st_size <= static_cast<off_t>(kMaxCheatText)) add(path);
+            }
+            closedir(dir);
         }
     }
     return sources;
 }
 
-std::string GameCheatPath(const std::string& game_id) {
-    const auto sources = GameCheatSources(game_id);
-    const auto wanted = Settings().other.find("cheat_source_" + game_id);
-    if (wanted != Settings().other.end() && std::find(sources.begin(), sources.end(), wanted->second) != sources.end())
-        return wanted->second;
-    // A saved source that is gone falls back to one that is there. The
-    // launch still checks the picked cheats' source, so no cheat picked
-    // in the missing file is applied from another one.
-    return sources.empty() ? CheatPath(game_id) : sources.front();
+std::string GameCheatPath(const std::string& game_id, const std::string& saved, bool log) {
+    bool missing = false;
+    const std::string path = resolve_cheat_source(game_id, saved, GameCheatSources(game_id), missing);
+    // RiftWii's own file before its first download is "missing" too, and
+    // is still the file used: nothing to say then.
+    if (log && missing && path != saved)
+        logf("Cheats: the chosen file %s is gone; using %s instead.\n", saved.c_str(), path.c_str());
+    return path;
 }
 
-bool SelectGameCheatSource(const std::string& game_id, const std::string& path) {
-    const std::string key = "cheat_source_" + game_id;
-    const auto previous = Settings().other.find(key);
-    const bool existed = previous != Settings().other.end();
-    const std::string old = existed ? previous->second : std::string();
-    Settings().other[key] = path;
-    if (SaveSettings()) return true;
-    if (existed) Settings().other[key] = old;
-    else Settings().other.erase(key);
-    return false;
+bool ReadGameCheatText(const std::string& path, std::string& text) {
+    if (!valid_cheat_source(path)) return false;
+    if (is_usb_path(path)) return read_usb_text(path, text) || read_usb_text(path + ".bak", text);
+    return ReadReplacedFile(path, text, kMaxCheatText);
 }
 
-bool ReadGameCheatText(const std::string& game_id, std::string& text) {
-    const std::string path = GameCheatPath(game_id);
-    return is_usb_path(path) ? read_usb_text(path, text) : ReadTextFile(path, text, 1u << 20);
+bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error,
+                       bool* written) {
+    if (written) *written = false;
+    if (!valid_cheat_source(path) || text.size() > kMaxCheatText ||
+        (is_usb_path(path) && !usb_file_writable(path))) {
+        error = "the cheat file cannot be written on this drive";
+        return false;
+    }
+    const CardWriteHold hold;
+    if (is_usb_path(path)) return replace_usb_file(path, text.data(), text.size(), error, written);
+    if (!ReplaceWholeFile(path, text.data(), text.size())) {
+        error = "cannot save " + path + "; check that the drive has room and can be written";
+        return false;
+    }
+    error.clear();
+    return true;
 }
 
 std::string CheatSourcePath(const std::string& game_id) { return std::string(kCheatDir) + "/" + game_id + ".source"; }
 
-bool CheatsFromGameHacking(const std::string& game_id) {
+bool CheatsFromGameHacking(const std::string& game_id, const std::string& path) {
     std::string text, zip;
-    return GameCheatPath(game_id) == CheatPath(game_id) &&
+    return path == CheatPath(game_id) &&
            ReadTextFile(CheatSourcePath(game_id), text, 1024) && gamehacking_source_parse(text, zip);
 }
 
-namespace {
-
-// Capped as downloads are (DownloadCheats takes at most 1 MB).
-std::string read_cheat_file(const std::string& game_id) {
+std::vector<CheatField> CheatFields(const std::string& path, const std::string& name, int revision) {
     std::string text;
-    ReadGameCheatText(game_id, text);
-    return text;
+    if (!ReadGameCheatText(path, text)) return {};
+    return cheat_fields(text, name, revision);
 }
 
-}  // namespace
-
-std::vector<CheatField> CheatFields(const std::string& game_id, const std::string& name, int revision) {
-    return cheat_fields(read_cheat_file(game_id), name, revision);
-}
-
-bool FillCheatValues(const std::string& game_id, const std::string& name, const std::vector<CheatField>& fields,
+bool FillCheatValues(const std::string& path, const std::string& name, const std::vector<CheatField>& fields,
                      int revision, std::string& error) {
-    std::string text = read_cheat_file(game_id);
-    if (text.empty()) {
-        error = "cannot read " + CheatPath(game_id);
+    std::string text;
+    if (!ReadGameCheatText(path, text)) {
+        error = "cannot read " + path;
         return false;
     }
-    if (!fill_cheat_values(text, name, fields, error, revision)) return false;
-    if (GameCheatPath(game_id) != CheatPath(game_id)) {
-        std::string own;
-        struct stat info {};
-        if (stat(CheatPath(game_id).c_str(), &info) == 0 && !ReadTextFile(CheatPath(game_id), own, 1u << 20)) {
-            error = "cannot read " + CheatPath(game_id);
-            return false;
-        }
-        CheatFile existing;
-        std::string why;
-        parse_cheat_text(own, existing, why, revision);
-        // Hold every existing code, except the one the player just filled.
-        std::set<std::string> preserve;
-        for (const Cheat& cheat : existing.cheats) {
-            if (cheat.name != name) preserve.insert(cheat.name);
-        }
-        std::size_t kept = 0;
-        bool conflict = false;
-        text = merge_cheat_text(text, own, kept, preserve, nullptr, &conflict);
-        if (conflict) {
-            error = "the cheat names would change; choose the RiftWii file first";
-            return false;
-        }
-    }
-    mkdir("sd:/riftwii", 0777);
-    mkdir(kCheatDir, 0777);
-    const std::vector<std::uint8_t> bytes(text.begin(), text.end());
-    if (!write_file(CheatPath(game_id), bytes, error)) return false;
-    if (!SelectGameCheatSource(game_id, CheatPath(game_id))) {
-        error = "cannot save the selected cheat file";
-        return false;
-    }
-    std::string values;
-    for (const CheatField& f : fields) values += std::string(values.empty() ? "" : ", ") + f.letter + "=" + f.value;
-    logf("Cheats: values for \"%s\" (%s): %s\n", name.c_str(), game_id.c_str(), values.c_str());
+    if (!fill_cheat_values(text, name, fields, error, revision) || !SaveGameCheatText(path, text, error)) return false;
+    logf("Cheats: saved the values of \"%s\" in %s.\n", name.c_str(), path.c_str());
     return true;
 }
 
@@ -1365,24 +1456,12 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     mkdir(kCheatDir, 0777);
     // Cheats added by hand and values filled in survive the download (a
     // tester lost theirs to one).
-    std::string old = read_cheat_file(game_id);
-    if (GameCheatPath(game_id) != CheatPath(game_id)) {
-        std::string own;
+    std::string old;
+    if (!ReadGameCheatText(CheatPath(game_id), old)) {
         struct stat info {};
-        if (stat(CheatPath(game_id).c_str(), &info) == 0 && !ReadTextFile(CheatPath(game_id), own, 1u << 20)) {
+        if (stat(CheatPath(game_id).c_str(), &info) == 0 ||
+            stat((CheatPath(game_id) + ".bak").c_str(), &info) == 0) {
             error = "cannot read " + CheatPath(game_id);
-            return false;
-        }
-        CheatFile own_file;
-        std::string why;
-        parse_cheat_text(own, own_file, why);
-        std::set<std::string> preserve;
-        for (const Cheat& cheat : own_file.cheats) preserve.insert(cheat.name);
-        std::size_t kept_own = 0;
-        bool conflict = false;
-        old = merge_cheat_text(old, own, kept_own, preserve, nullptr, &conflict);
-        if (conflict) {
-            error = "the cheat names would change; choose the RiftWii file first";
             return false;
         }
     }
@@ -1403,9 +1482,9 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     if (held != 0)
         logf("Cheats: %u turned-on cheat(s) of %s kept their own code; the archive has a different one now\n",
              static_cast<unsigned>(held), game_id.c_str());
-    if (!write_file(CheatPath(game_id), body, error)) return false;
-    if (!SelectGameCheatSource(game_id, CheatPath(game_id))) {
-        error = "cannot save the selected cheat file";
+    const CardWriteHold hold;
+    if (!ReplaceWholeFile(CheatPath(game_id), body.data(), body.size())) {
+        error = "cannot save " + CheatPath(game_id);
         return false;
     }
     logf("Cheats: %u for %s from %s, %u of the player's own kept\n", static_cast<unsigned>(file.cheats.size()),
@@ -1471,27 +1550,16 @@ BannerDownload DownloadGameCubeBanner(const std::string& game_id, bool regional_
     return BannerDownload::None;
 }
 
-std::string SelfDolPath() { return RunningDolPath(); }
+// The boot.dol this run came from (running_dol_path, src/net/update.cpp): the
+// Homebrew Channel passes its path as argv[0]. Empty when it is not a file on
+// the SD card, including a start from the USB drive.
+std::string SelfDolPath() {
+    return running_dol_path(ReadArgv0(), [](const std::string& path) { return PathExists(path); });
+}
 
 void EnsureMetaAhbAccess() {
-    const std::string dol = RunningDolPath();
-    if (dol.empty()) return;
-    const std::string meta = dol.substr(0, dol.rfind('/') + 1) + "meta.xml";
-    std::string text;
-    if (!ReadTextFile(meta, text, 64u << 10)) return;
-    bool changed = AddAhbAccess(text);
-    if (changed) logf("meta.xml: hardware access asked of the Homebrew Channel from the next start (%s)\n", meta.c_str());
-    // The Homebrew Channel shows <version>: this build's (an older RiftWii's
-    // update wrote "2610 123" for 2610-123).
-    const std::size_t open = text.find("<version>"), close = text.find("</version>");
-    if (open != std::string::npos && close != std::string::npos && close > open &&
-        text.compare(open + 9, close - open - 9, RIFTWII_VERSION) != 0) {
-        text.replace(open + 9, close - open - 9, RIFTWII_VERSION);
-        changed = true;
-    }
-    if (!changed) return;
-    std::string error;
-    if (!write_file(meta, std::vector<std::uint8_t>(text.begin(), text.end()), error)) logf("meta.xml: %s\n", error.c_str());
+    const std::string dol = SelfDolPath();
+    if (!dol.empty()) UpdateMeta(dol, RIFTWII_VERSION);
 }
 
 }  // namespace riftwii::wii

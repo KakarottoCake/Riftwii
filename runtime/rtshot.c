@@ -3,6 +3,8 @@
 /* In-game screenshots: combo, picture and file (rtshot.h). */
 #include "rtshot.h"
 
+#include "rtbytes.h"
+
 static struct rtshot_remote* rtshot_remote_for(struct rtshot_input* in, uint16_t handle) {
     const uint16_t connection = handle + 1u;
     uint32_t i;
@@ -56,30 +58,7 @@ int rtshot_acl(struct rtshot_input* in, uint8_t* acl, uint32_t size) {
 }
 
 int rtshot_pads(struct rtshot_input* in, uint8_t* status) {
-    uint32_t i;
-    int fired = 0;
-    for (i = 0; i < RTSHOT_PADS; ++i) {
-        uint8_t* s = status + i * 12u;
-        uint32_t buttons, down, l, r;
-        if (s[10] != 0) {  /* err: no pad there, or no new data */
-            if ((int8_t)s[10] == -1) in->pad_down[i] = in->pad_masking[i] = 0;  /* unplugged */
-            continue;
-        }
-        buttons = ((uint32_t)s[0] << 8) | s[1];
-        down = buttons & RTSHOT_PAD_DOWN;
-        l = (buttons & RTSHOT_PAD_L) || s[6] >= RTSHOT_PAD_TRIGGER;
-        r = (buttons & RTSHOT_PAD_R) || s[7] >= RTSHOT_PAD_TRIGGER;
-        if (in->pad_masking[i]) {
-            if (down) s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
-            else in->pad_masking[i] = 0;
-        } else if (down && !in->pad_down[i] && l && r) {
-            in->pad_masking[i] = 1;
-            s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
-            fired = 1;
-        }
-        in->pad_down[i] = down ? 1u : 0u;
-    }
-    return fired;
+    return rtshot_pad_combo(in->pad_down, in->pad_masking, status, (1u << RTSHOT_PADS) - 1u);
 }
 
 int rtshot_frame(uint16_t vtr, uint16_t picture, uint32_t top_base, struct rtshot_frame* out) {
@@ -108,25 +87,106 @@ int rtshot_frame(uint16_t vtr, uint16_t picture, uint32_t top_base, struct rtsho
     return 1;
 }
 
-static void put32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
+void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, const uint8_t* acl, uint32_t size,
+                       uint32_t time) {
+    uint32_t l2cap_len, id, i, remote = RTSHOT_REMOTES;
+    uint16_t connection;
+    const uint8_t* hid;
+    /* The same headers rtshot_acl checks. */
+    if (size < 12u) return;
+    l2cap_len = (uint32_t)acl[4] | ((uint32_t)acl[5] << 8);
+    if (((uint32_t)acl[2] | ((uint32_t)acl[3] << 8)) != l2cap_len + 4u || l2cap_len + 8u > size || l2cap_len < 4u)
+        return;
+    if (((uint32_t)acl[6] | ((uint32_t)acl[7] << 8)) < 0x40u) return;
+    hid = acl + 8;
+    if (hid[0] != 0xA1u) return;
+    id = hid[1];
+    connection = (uint16_t)((((uint32_t)acl[0] | ((uint32_t)acl[1] << 8)) & 0x0FFFu) + 1u);
+    for (i = 0; i < RTSHOT_REMOTES; ++i)
+        if (in->remotes[i].connection == connection) remote = i;
+    if (remote == RTSHOT_REMOTES) return;  /* rtshot_acl hasn't seen it */
+    if (m->connection[remote] != connection) {
+        /* The slot went to another connection: the calibration read before
+         * was the last Wii Remote's, and so were its
+         * samples, which the new one's calibration would scale wrongly: the
+         * window starts again (a recording is one Wii Remote's swing). */
+        if (m->connection[remote] != 0) {
+            m->next = 0;
+            m->count = 0;
+        }
+        m->connection[remote] = connection;
+        m->calibrated &= ~(1u << remote);
+    }
+    if (id == 0x31u || id == 0x33u || id == 0x35u || id == 0x37u) {
+        struct rtshot_motion_sample* s;
+        if (l2cap_len < 7u) return;
+        s = &m->samples[m->next];
+        s->time = time;
+        s->axes[0] = (uint16_t)(((uint32_t)hid[4] << 2) | (((uint32_t)hid[2] >> 5) & 3u));
+        s->axes[1] = (uint16_t)(((uint32_t)hid[5] << 2) | (((uint32_t)hid[3] >> 4) & 2u));
+        s->axes[2] = (uint16_t)(((uint32_t)hid[6] << 2) | (((uint32_t)hid[3] >> 5) & 2u));
+        s->remote = (uint8_t)remote;
+        s->report = (uint8_t)id;
+        m->next = (m->next + 1u) % RTSHOT_MOTION_SAMPLES;
+        if (m->count < RTSHOT_MOTION_SAMPLES) ++m->count;
+    } else if (id == 0x21u && l2cap_len >= 7u + RTSHOT_CALIBRATION_BYTES) {
+        /* A memory read's answer: size - 1 and the error in one byte, the
+         * address's low 16 bits, then the data. */
+        const uint32_t bytes = ((uint32_t)hid[4] >> 4) + 1u;
+        const uint32_t error = (uint32_t)hid[4] & 0x0Fu;
+        const uint32_t address = ((uint32_t)hid[5] << 8) | hid[6];
+        /* Any answer that holds all ten bytes from 0x0016: a game may read
+         * the memory from 0x0000 in 16-byte answers rather than from 0x0016. */
+        if (error == 0 && address <= 0x0016u && address + bytes >= 0x0016u + RTSHOT_CALIBRATION_BYTES &&
+            l2cap_len >= 7u + (0x0016u - address) + RTSHOT_CALIBRATION_BYTES) {
+            const uint8_t* data = hid + 7 + (0x0016u - address);
+            for (i = 0; i < RTSHOT_CALIBRATION_BYTES; ++i) m->calibration[remote][i] = data[i];
+            m->calibrated |= 1u << remote;
+        }
+    }
+}
+
+uint32_t rtshot_motion_file(const struct rtshot_motion* m, uint8_t* out, const uint8_t* game_id,
+                            uint32_t ticks_per_second) {
+    uint32_t i, k, at;
+    const uint32_t count = m->count < RTSHOT_MOTION_SAMPLES ? m->count : RTSHOT_MOTION_SAMPLES;
+    const uint32_t first = (m->next + RTSHOT_MOTION_SAMPLES - count) % RTSHOT_MOTION_SAMPLES;
+    for (i = 0; i < RTSHOT_MOTION_HEADER_BYTES; ++i) out[i] = 0;
+    rt_put_be32(out, RTSHOT_MOTION_MAGIC);
+    rt_put_be32(out + 4, RTSHOT_MOTION_VERSION);
+    rt_put_be32(out + 8, count);
+    rt_put_be32(out + 12, ticks_per_second);
+    for (i = 0; i < 6u; ++i) out[16 + i] = game_id[i];
+    rt_put_be32(out + 24, m->calibrated);
+    for (i = 0; i < RTSHOT_REMOTES; ++i)
+        for (k = 0; k < RTSHOT_CALIBRATION_BYTES; ++k) out[28 + i * RTSHOT_CALIBRATION_BYTES + k] = m->calibration[i][k];
+    at = RTSHOT_MOTION_HEADER_BYTES;
+    for (i = 0; i < count; ++i) {
+        const struct rtshot_motion_sample* s = &m->samples[(first + i) % RTSHOT_MOTION_SAMPLES];
+        rt_put_be32(out + at, s->time);
+        for (k = 0; k < 3u; ++k) {
+            out[at + 4 + k * 2] = (uint8_t)(s->axes[k] >> 8);
+            out[at + 5 + k * 2] = (uint8_t)s->axes[k];
+        }
+        out[at + 10] = s->remote;
+        out[at + 11] = s->report;
+        at += RTSHOT_MOTION_SAMPLE_BYTES;
+    }
+    return at;
 }
 
 void rtshot_header(uint8_t* out, const struct rtshot_frame* f, const uint8_t* game_id, uint32_t index,
                    uint32_t time) {
     uint32_t i;
     for (i = 0; i < RTSHOT_HEADER_BYTES; ++i) out[i] = 0;
-    put32(out, RTSHOT_MAGIC);
-    put32(out + 4, RTSHOT_VERSION);
-    put32(out + 8, f->width);
-    put32(out + 12, f->lines);
-    put32(out + 16, f->flags);
+    rt_put_be32(out, RTSHOT_MAGIC);
+    rt_put_be32(out + 4, RTSHOT_VERSION);
+    rt_put_be32(out + 8, f->width);
+    rt_put_be32(out + 12, f->lines);
+    rt_put_be32(out + 16, f->flags);
     for (i = 0; i < 6u; ++i) out[20 + i] = game_id[i];
-    put32(out + 28, index);
-    put32(out + 32, time);
+    rt_put_be32(out + 28, index);
+    rt_put_be32(out + 32, time);
 }
 
 /* Character by character: the blob has no constant data. */

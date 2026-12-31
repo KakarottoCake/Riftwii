@@ -16,9 +16,12 @@
 // allocated block at 8, then one word per block from block 5 on: 0 for a
 // free block, 0xFFFF for a save's last, else the save's next block.
 #include "riftwii/gccard.hpp"
+#include "riftwii/byteorder.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <sys/stat.h>
 
 namespace riftwii {
 
@@ -33,8 +36,6 @@ constexpr std::uint32_t kBatFree = 0x6;
 constexpr std::uint32_t kBatLast = 0x8;
 constexpr std::uint32_t kBatMap = 0xA;
 constexpr std::uint16_t kChainEnd = 0xFFFF;
-// The BAT block holds this many block words, which caps the card's size.
-constexpr std::uint32_t kBatMapWords = (kGcCardBlockBytes - kBatMap) / 2;
 
 // Directory entry fields.
 constexpr std::uint32_t kEntryGame = 0x00;
@@ -45,9 +46,6 @@ constexpr std::uint32_t kEntryNameBytes = 32;
 constexpr std::uint32_t kEntryModified = 0x28;
 constexpr std::uint32_t kEntryImage = 0x2C;
 constexpr std::uint32_t kEntryIconFormat = 0x30;
-constexpr std::uint32_t kEntryIconSpeed = 0x32;
-constexpr std::uint32_t kEntryPermissions = 0x34;
-constexpr std::uint32_t kEntryCopies = 0x35;
 constexpr std::uint32_t kEntryFirstBlock = 0x36;
 constexpr std::uint32_t kEntryBlockCount = 0x38;
 constexpr std::uint32_t kEntryComment = 0x3C;
@@ -75,22 +73,6 @@ constexpr std::uint32_t kPaletteBytes = 256 * 2;
 constexpr std::uint32_t kBannerPixels = 96 * 32;
 constexpr std::uint32_t kIconPixels = kGcIconSide * kGcIconSide;
 constexpr unsigned kIconFrames = 8;
-
-std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] << 8 | p[1]); }
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-void put_be16(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 8);
-    p[1] = static_cast<std::uint8_t>(v);
-}
-
-void put_be32(std::uint8_t* p, std::uint32_t v) {
-    put_be16(p, v >> 16);
-    put_be16(p + 2, v);
-}
 
 bool checksum_holds(const std::uint8_t* data, std::uint32_t bytes, const std::uint8_t* stored) {
     std::uint8_t computed[4];
@@ -184,10 +166,6 @@ bool open_system(const std::uint8_t* data, std::size_t have, std::uint64_t card_
         return false;
     }
     layout.blocks = static_cast<std::uint32_t>(card_size / kGcCardBlockBytes);
-    if (layout.blocks - kGcCardSystemBlocks > kBatMapWords) {
-        error = "The memory card is larger than its block table can describe.";
-        return false;
-    }
     layout.shift_jis = be16(header + 0x24) == 1;
 
     const std::uint8_t* dir0 = data + 1 * kGcCardBlockBytes;
@@ -291,9 +269,6 @@ GcSave save_from_entry(const std::uint8_t* entry, unsigned slot) {
     save.modified = be32(entry + kEntryModified);
     save.image_offset = be32(entry + kEntryImage);
     save.icon_format = be16(entry + kEntryIconFormat);
-    save.icon_speed = be16(entry + kEntryIconSpeed);
-    save.permissions = entry[kEntryPermissions];
-    save.copy_count = entry[kEntryCopies];
     save.first_block = be16(entry + kEntryFirstBlock);
     save.block_count = be16(entry + kEntryBlockCount);
     save.comment_offset = be32(entry + kEntryComment);
@@ -426,8 +401,6 @@ void gc_card_format(std::vector<std::uint8_t>& card, const GcCardFormat& format)
     card.assign(card_bytes(mbits), 0xFF);
     const std::uint32_t blocks = card_bytes(mbits) / kGcCardBlockBytes;
 
-    // The serial: the flash ID, each byte offset by the next step of a
-    // linear congruential sequence seeded with the format time.
     std::uint8_t* header = card.data();
     card_serial(format.flash_id, format.format_time, header);
     put_be32(header + 12, static_cast<std::uint32_t>(format.format_time >> 32));
@@ -562,7 +535,8 @@ bool gc_card_export(const std::uint8_t* card_bytes, std::size_t card_size, unsig
 }
 
 bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint8_t>& gci, std::string& error,
-                    unsigned* slot_out) {
+                    unsigned* slot_out, GcImportFailure* failure) {
+    if (failure) *failure = GcImportFailure::Unusable;
     Scan scan;
     if (!scan_card(card, scan, error)) return false;
     const Layout& layout = scan.layout;
@@ -584,6 +558,7 @@ bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint
     for (const GcSave& save : scan.info.saves) {
         if (save.game_code == incoming.game_code && save.maker == incoming.maker &&
             save.file_name == incoming.file_name) {
+            if (failure) *failure = GcImportFailure::Duplicate;
             error = "The memory card already has this save; delete the one on the card first.";
             return false;
         }
@@ -597,10 +572,12 @@ bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint
         }
     }
     if (slot == kGcCardMaxEntries) {
+        if (failure) *failure = GcImportFailure::Full;
         error = "The memory card has no room left in its directory for another save.";
         return false;
     }
     if (count > scan.info.free_blocks) {
+        if (failure) *failure = GcImportFailure::Full;
         error = "The memory card does not have enough free blocks for this save.";
         return false;
     }
@@ -615,10 +592,6 @@ bool gc_card_import(std::vector<std::uint8_t>& card, const std::vector<std::uint
         ++cursor;
         if (cursor >= layout.blocks) cursor = kGcCardSystemBlocks;
         if (next_block(bat.data(), cursor) == 0) taken.push_back(static_cast<std::uint16_t>(cursor));
-    }
-    if (taken.size() < count) {  // the count above held, so this would be a bug
-        error = "The memory card does not have enough free blocks for this save.";
-        return false;
     }
     for (std::size_t i = 0; i < taken.size(); ++i) {
         const bool last = i + 1 == taken.size();
@@ -742,31 +715,96 @@ bool gc_card_shift_jis(const std::string& game_id) {
     return game_id.size() > 3 && game_id[3] == 'J';
 }
 
+static constexpr std::string_view kGcCardIdHex = "0123456789abcdef";
+static constexpr std::string_view kGcCardOffSuffix = ".card-off";
+
+static std::string gc_card_id_stem(const std::string& game_id) {
+    // Keep standard disc IDs readable, and encode every byte in other IDs
+    // so homebrew or damaged headers cannot name a path or share a card.
+    const bool plain = game_id.size() == 6 && std::all_of(game_id.begin(), game_id.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    });
+    if (plain) return game_id;
+
+    std::string file = "x";
+    for (unsigned char byte : game_id) {
+        file += kGcCardIdHex[byte >> 4];
+        file += kGcCardIdHex[byte & 15];
+    }
+    return file;
+}
+
 std::string gc_card_path(const std::string& game_id, bool shared) {
-    std::string file;
-    if (shared) {
-        file = gc_card_shift_jis(game_id) ? "shared-jp" : "shared";
-    } else {
-        // A disc's ID as it is, six capitals and digits; anything else (a
-        // homebrew disc, a damaged header) by its bytes in hex: keeping
-        // only the letters made "...." an empty name, ".raw", and IDs that
-        // differed elsewhere one shared card (MIN-04).
-        bool plain = game_id.size() == 6;
-        for (char c : game_id)
-            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) plain = false;
-        if (plain) {
-            file = game_id;
-        } else {
-            static const char kHex[] = "0123456789abcdef";
-            file = "x";
-            for (char c : game_id) {
-                const unsigned char u = static_cast<unsigned char>(c);
-                file += kHex[u >> 4];
-                file += kHex[u & 15];
-            }
+    const std::string file = shared ? (gc_card_shift_jis(game_id) ? "shared-jp" : "shared") : gc_card_id_stem(game_id);
+    return "sd:/riftwii/gc/cards/" + file + ".raw";
+}
+
+GcSessionCard gc_session_card(const std::string& game_id, const std::string& selected, bool guest) {
+    if (guest) return {"sd:/riftwii/gc/test/guest.tmp", true, false};
+    const auto own = gc_card_path(game_id, false);
+    return {own, false, selected != own};
+}
+
+bool gc_session_card_fits(std::uint32_t advertised, std::uint32_t capacity) {
+    constexpr std::uint32_t bytes_per_mbit = 0x20000;
+    return advertised == capacity && advertised % bytes_per_mbit == 0 && known_size(advertised / bytes_per_mbit);
+}
+
+std::string gc_card_off_path(const std::string& game_id) {
+    if (game_id.size() != 6) return {};
+    std::string path = kGcCardOffDirectory + gc_card_id_stem(game_id);
+    path += kGcCardOffSuffix;
+    return path;
+}
+
+std::string gc_card_off_id(std::string_view filename) {
+    if (filename.size() < kGcCardOffSuffix.size()) return {};
+    const std::size_t stem_size = filename.size() - kGcCardOffSuffix.size();
+    if (filename.substr(stem_size) != kGcCardOffSuffix) return {};
+    const std::string_view stem = filename.substr(0, stem_size);
+
+    std::string id;
+    if (stem.size() == 6) {
+        id = stem;
+    } else if (stem.size() == 13 && stem.front() == 'x') {
+        for (std::size_t i = 1; i < stem.size(); i += 2) {
+            const std::size_t high = kGcCardIdHex.find(stem[i]);
+            const std::size_t low = kGcCardIdHex.find(stem[i + 1]);
+            if (high == std::string_view::npos || low == std::string_view::npos) return {};
+            id += static_cast<char>((high << 4) | low);
         }
     }
-    return "sd:/riftwii/gc/cards/" + file + ".raw";
+    // Accept only the filenames the writer uses, including for odd disc IDs.
+    return !id.empty() && gc_card_id_stem(id) == stem ? id : std::string();
+}
+
+GcCardOffRecord gc_card_off_read(const std::string& path) {
+    struct stat info;
+    if (path.empty() || stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+        return GcCardOffRecord::Missing;
+
+    constexpr char kNew[] = "new";
+    if (info.st_size != sizeof(kNew) - 1) return GcCardOffRecord::Seen;
+
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) return GcCardOffRecord::Seen;
+    // Leave room to detect a trailing byte if the file grew since stat.
+    char bytes[sizeof(kNew)];
+    const std::size_t read = std::fread(bytes, 1, sizeof(bytes), file);
+    const bool closed = std::fclose(file) == 0;
+    if (closed && read == sizeof(kNew) - 1 && std::memcmp(bytes, kNew, read) == 0)
+        return GcCardOffRecord::New;
+    return GcCardOffRecord::Seen;
+}
+
+bool gc_card_off_write(const std::string& path, GcCardOffRecord record) {
+    if (path.empty() || record == GcCardOffRecord::Missing) return false;
+    const std::string_view bytes = record == GcCardOffRecord::New ? "new" : "seen";
+    std::FILE* file = std::fopen(path.c_str(), "wb");
+    if (file == nullptr) return false;
+    const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    const bool closed = std::fclose(file) == 0;
+    return written && closed;
 }
 
 std::string gc_card_name_clean(const std::string& typed) {

@@ -4,10 +4,98 @@ RiftWii has two ways to start CTGP-R 1.03's pack:
 
 * **The native launch, offline only** (below, "The native launch"):
   RiftWii loads Mario Kart Wii and places CTGP-R's code in it itself,
-  with no channel app. Used when its files are set up on the card.
+  with no channel app. Used only with `ctgpnative.txt` next to `boot.dol`
+  and its files set up on the card (autorun test builds: `ctgpnative`).
 * **The CTGP-R Channel as a Homebrew Channel app** (the rest of this
-  page): experimental, and it stops before CTGP's menus on testers'
-  consoles. Used when the native launch's files are not on the card.
+  page): the default, from a real disc and from a USB image through
+  d2x's virtual disc. An SD image is refused (below). The native launch is used instead only when a file
+  `ctgpnative.txt` sits next to RiftWii's `boot.dol` and its files are on
+  the card.
+
+## Installing updates from a scrubbed game image (2026-11-12)
+
+The reported failure is a brief **"Install Error! Please try again."**,
+followed by another installation attempt at 0%, with one update remaining.
+The console report ends at the handoff to CTGP-R: RiftWii does not keep
+running inside the channel and cannot log the installer's return value.
+
+Two isolated tests used the player's CTGP-R v1.03.1190 All Inclusive pack,
+the PAL Mario Kart Wii WBFS as Dolphin's inserted disc, and the
+[`es-identify-1` release of RiftWii's Felk fork](https://github.com/RiftWii/dolphin-felk-riftwii/releases/tag/es-identify-1):
+
+- CTGP-R's original `apps/ctgpr/boot.dol` booted directly.
+- The same app started through RiftWii's CTGP-R XML on upstream commit
+  `2d54654b42ae65f3e73bb8c0427921c78058fca0`.
+
+Each had its own 2 GiB FAT32 image and Dolphin user directory. Both used
+`disable_ios_exploit = yes`, `disable_patches = yes`, and
+`compatible_mode = yes`. Cached Interpreter, MMU and accurate CPU cache
+were enabled. The RiftWii run used the unpacked test DOL: the packed DOL
+did not reach its framebuffer in this emulator configuration. Folder sync
+was off during installation so writes stayed in each raw image.
+
+Earlier updates installed, but the last pending update retried at 0%.
+Frame capture of the direct boot also caught the same brief install-error
+message. Its remaining `ctgpr/update.dif` was 12,731,484 bytes, with DIA0
+package ID `4354475052000000` (CTGPR) and version `01031193` in its header.
+The saved image had 1,119,748,096 free bytes, and `blob.bin` had grown from
+999,030,784 to 1,001,062,400 bytes. This rules out an entirely unwritable
+or full card in that control; it does not authenticate the pending update.
+
+The failing operation was opening an original game file for the delta
+patch: `yaz0:dvd:/data_1/files/Race/Course/old_mario_gc.szs`. The installer
+reported status 4 after a source-open result of -9; its file error was
+ENOENT (2). The disc filesystem had mounted **data_0**, not data_1. The
+supplied WBFS's partition table listed the game first and the channel
+installer second: the removed update partition had changed the game's
+index. Earlier updates did not need that original disc file.
+
+Putting the game back in partition slot 1, with the same offsets and
+contents, let the previously stuck 1.03.1193 update finish. The original
+channel then installed the later updates and reached "The main
+installation has completed!" The separate RiftWii run reached the same
+completion message after installing all offered updates. No channel code, signature check,
+update payload or original game file was changed.
+
+For the CTGP-R channel's image launch, RiftWii now supplies a separate
+512-byte partition-table sector through d2x's fragment list. A game
+already in slot 1 needs no change. Otherwise its entry exchanges places
+with slot 1; a game-only table gets a second entry naming the same game
+partition. The rest of the disc's mappings, and the original image, stay
+unchanged. The helper is generic; only the CTGP-R channel launch requests
+this layout.
+
+The replacement is `riftwii/channel-partition.bin` on the **same device**
+as the image, because a d2x fragment list selects one device. For USB,
+RiftWii uses a FAT32 partition of that USB drive, with an exclusive
+temporary mount; the image itself may be on another partition. For SD it
+uses the SD card. The file is closed and found again through a fresh raw
+FAT view, and its sector is read back before it is mapped. If a USB drive
+needs this correction but has no FAT32 partition for the header (an
+NTFS-only drive, say), the launch stops and the screen tells the player
+to add a small FAT32 partition to that drive; boot.log has the detail.
+An already correct table needs
+no writable cache partition. USB DVD drives with 2048-byte sectors are
+rejected before any header read: this overlay requires 512-byte sectors.
+Layout preparation must succeed before CTGP-R's settings are written.
+
+Host tests check table bounds, unchanged bytes, the game-only alias,
+idempotence, fragment splitting, holes, coalescing and physical overflow.
+Dolphin's CTGP test uses the equivalent sector materialized in a private WBFS copy:
+Dolphin exposes the WBFS as an inserted disc and cannot run d2x's USB/SD
+fragment backend. The Wii-specific cIOS path still needs a hardware run;
+the console report used IOS248, base IOS38. Keep that limitation separate
+from the reproduced missing-path failure and successful corrected-image
+installation.
+
+After a CTGP-R channel launch, problem reports now include the free SD
+space, sizes of the channel, blob, journal and pending update, and only
+the pending update's fixed 32-byte header metadata. They flag a declared
+size that differs from the file size. The field positions were checked
+against the local update's bytes; no CTGP-R updater implementation is
+included. Payloads, signatures, encrypted journal contents and pack assets
+are not uploaded. Keep private test cards, console reports and captures
+outside the repository.
 
 ## The native launch (offline only)
 
@@ -94,6 +182,14 @@ RiftWii instead, and CTGP has its own crash handler). *Not confirmed:* that the
 channel and Rankings buttons return to RiftWii; on a real Wii the channel
 button is a known black-screen bug, so leave CTGP with the power button or
 Reset.
+
+The GameCube adapter setting doesn't choose the cIOS for a native launch
+either. Elsewhere on a Wii U, an adapter in use puts a d2x on base 58 first
+so RiftWii's adapter code reaches every USB port; a tester's CTGP-R 1.03
+from USB froze on its splash screen on that cIOS, adapter plugged in or not
+(#716). The native launch takes the game's usual cIOS choice instead.
+*Not confirmed:* whether CTGP-R's own adapter support can work under
+RiftWii at all; on the base-56 choice it didn't for that tester.
 
 ### Files the native launch needs
 
@@ -191,10 +287,13 @@ The block is released when the plan is destroyed or the launch fails; a buffer
 that finds no room in it uses the heap. `boot.log` says how much of the block
 was used at the most.
 
-The code itself is not in MEM1 either: the `ctgpr` plugin (about 150 KB of
+The code itself is not in MEM1 either: the `ctgpr` plugin (about 156 KiB of
 the 384 KiB plugin arena) is read from the card into MEM2 when CTGP-R starts
-and given back before the game loads. The DOL keeps about 7 KB for CTGP-R
-(the lockout, the placement and the launch's frame).
+and given back before the game loads. The native launch never loads the
+`pads` plugin (CTGP-R takes none of RiftWii's in-game extras,
+`LaunchMayTakePadCode`), and `prepare_ctgpr_launch` shuts down anything
+still loaded before it starts `ctgpr`. The DOL keeps
+about 7 KB for CTGP-R (the lockout, the placement and the launch's frame).
 
 ### Checks
 
@@ -224,15 +323,58 @@ CTGP-R 1.03's Riivolution XML replaces `main.dol` with the CTGP-R Channel
 recognises a choice that only does that, and `RunLaunch` (`wii/launch/launchrun.cpp`)
 starts the app the way the Homebrew Channel does (`StartHomebrewApp`), not
 through the apploader. The save redirect in CTGP's XML cannot apply and is
-dropped.
+dropped (the pack's `<savegame external clone>` is not run).
+
+## CTGP-R's save on the SD card (native launch)
+
+This section is about the native launch only (`ctgpnative.txt`). By default
+CTGP-R's own channel starts, and it looks after the save itself (its "Copy MKW
+save to SD card?" option); RiftWii copies nothing then.
+
+CTGP-R's own code in the game sends every access to Mario Kart Wii's NAND data
+(`/title/00010004/524d43xx/data/`) to `sd:/riivolution/save/RMC<R>/` on the
+card (R is the game ID's fourth character: E, J, K or P), whatever its
+config.ini's `save_to_sd` says. With no such folder the game cannot open its
+save and shows "Continue without saving / Return to the Wii Menu".
+
+Before a native launch (`SeedCtgprSdSave`, `wii/storage/d2xsave.cpp`; the names
+and the choice of files are `include/riftwii/ctgprsave.hpp`), under the menu's
+IOS and before the probe can reload it, RiftWii does what Riivolution's
+`clone="true"` does for the pack's XML, which the native launch does not run:
+
+* A folder that already holds `rksys.dat` is left exactly as it is.
+* Otherwise the folder is made and the files of the NAND data folder
+  (rksys.dat, banner.bin, wc24dl.vff, wc24scr.vff, whatever is there) are
+  copied in through one MEM2 block (freed straight after; 256 KiB of it is used), each under a temporary name
+  (`<name>.rwtmp`) that is then renamed, rksys.dat last. Nothing on the card is
+  overwritten or deleted. If a copy fails, only what that run made is removed
+  (a folder it made goes too) and the launch goes on: boot.log says why, and
+  the game may start without saving. A failed copy is never turned into an
+  empty folder, because a new save made there would shadow the one on the Wii.
+* The Wii's save folder is listed strictly: only ISFS "not found" (-106) means
+  no save. Any other answer (a permission refusal, an ISFS error) fails the
+  seed with the code in boot.log and leaves the card untouched, so no empty
+  folder can hide a real save. A folder inside the data folder is skipped
+  (logged), and a leftover `*.rwtmp` of an earlier stopped copy is removed
+  before a file of that name is written. /dev/fs is closed on every way out.
+* A Wii with no save for the game (a new player) gets the empty folder, as
+  Riivolution makes it, and the game starts its own save in it. This follows
+  Riivolution's clone and RiftWii's runtime clone, where a missing NAND folder
+  is an empty save; it has not been run in Dolphin with CTGP-R.
+
+The game page's Saves row says "SD card" and its note names the folder for a pack
+that starts CTGP-R natively.
 
 * **Disc:** the app starts under the menu's IOS with hardware access, before
   any probe or IOS reload.
-* **ISO/WBFS on USB or SD:** d2x is set up to serve the image as the disc,
+* **ISO/WBFS on USB:** d2x is set up to serve the image as the disc,
   then the app runs under the cIOS. CTGP reloads IOS itself (its channel asks
   for IOS37), which on its own would drop d2x and the virtual disc. Since RC2
   the activation arms d2x's IOS reload block first (below), so those reloads
   land in the same cIOS.
+* **ISO/WBFS on SD:** refused, for the channel and the native launch alike,
+  before anything is set up (`ctgp_sd_image_blocked`). The player is told to
+  put the game on a USB drive or use the disc. See "Why not an SD image".
 * **RVZ:** refused. RiftWii's PPC resident code reads an RVZ; d2x only holds
   its stub, and nothing of RiftWii survives into CTGP's later stages.
 
@@ -252,45 +394,43 @@ hardware access, as USB Loader GX and WiiFlow do with libruntimeiospatch's
 for CTGP's own reloads. Only the Homebrew Channel app path does this, not
 ordinary game launches. `boot.log` shows `IOS<n>'s ES keeps hardware
 access on for the next IOS` for each, and `Homebrew app: IOS<n>, hardware
-access on` when it worked. Untested on a Wii.
+access on` when it worked.
 
-## Status after 2.7.0 RC9.2 (console test, USB image)
+## Starting the channel from a USB image
 
-On a Wii (USA, d2x in 249, game on a USB drive) RC9.2 stopped right after
-`IOS58's ES keeps hardware access on for the next IOS`: the reload into
-the cIOS never finished. `keep_hardware_access` wrote its byte through
-MEM2's uncached mirror; since 4b26958 it changes the byte inside its
-aligned 32-bit word. With that build the whole RiftWii side worked
-(d2x serves the image, hardware access on through both reloads, the app
-starts) and the CTGP channel opened, after a green, black, green start,
-but asked for the Mario Kart Wii disc. So CTGP's channel does not see
-d2x's virtual disc. Which of its disc steps fails (its own IOS reload,
-the drive's cover status, a drive reset) is not known yet; the console
-gives no log past the handover. Starting CTGP from the Homebrew Channel
-stays the supported way.
+For an image, d2x serves it as the disc, then the channel app runs under
+the cIOS. Three things make that work:
 
-## Why CTGP asks for the disc (diagnostic, 2026-10-02)
+* **No argument block.** CTGP-R 1.03's channel hashes its first stub segment
+  at 0x80004000 in its start-up memory check, and that segment holds the
+  libogc `_arg` block at 0x80004008. RiftWii's loader used to fill that
+  block (the channel's own path, `dolboot_run_line`), so the check failed,
+  the channel restarted itself, and the restart's IOS reload used up d2x's
+  one disc carry ("insert the disc"). RiftWii now starts CTGP-R's channel app
+  without writing the block (`dolboot_run_no_args` in
+  `channel/common/dolboot.c`, the `write_args` flag of `StartHomebrewApp` in
+  `wii/launch/channel.cpp`), as the Homebrew Channel and the apploader leave
+  a program. Other apps still get their arguments.
+* **MEM2 protection start.** The channel turns MEM2 protection on and then
+  clears MEM2 below its start, which IOS leaves at 0x13620000; d2x's plugins
+  live in 0x13400000 to 0x1361ffff. Before it starts the app, RiftWii moves
+  the protection start to 0x13400000 (register 0xCD8B420C, only with
+  hardware access) so the channel's clear leaves them. The next IOS reload
+  puts the start back.
+* **config.ini keys** (`SetCtgpDefaults`): on a virtual disc RiftWii sets
+  `[sd] compatible_mode`, `[exploit] disable_patches` and
+  `[exploit] disable_ios_exploit` to `yes` in `sd:/ctgpr/config.ini`, so the
+  channel reloads into the cIOS it started on (not the game's IOS) and does
+  not rewrite ES patterns in the IOS area of MEM2, where d2x's own modules
+  live. The channel writes `no` for these itself, so the value is set, not
+  only added (`riftwii/ctgpconfig.hpp`, `tests/ctgpconfig_tests.cpp`).
 
-A stand-in app started in CTGP's place (same launch, USB image, d2x 249)
-logged the state at each step:
+`boot.log` names each step: the channel launch chosen, the d2x virtual disc
+set up, the protection move, and the app start.
 
-- At the handover everything is right: IOS249, hardware access on, ES's
-  running title is the game (00010004-RMCE, a disc game), the drive says a
-  disc is in and reads `RMCE01`.
-- A first IOS reload is redirected by d2x into IOS249 and keeps the game,
-  even across a drive reset. After it ES has no running title (-1017).
-- A second IOS reload (IOS37) is not redirected: d2x only redirects a
-  reload while ES names a disc game as running, and that comes back only
-  once the program opens the disc's partition. The real IOS37 then reads
-  the real drive (another disc gave CTGP's "this isn't Mario Kart Wii").
-
-A game opens its partition between reloads; CTGP's loader chain reloads
-IOS more than once before its disc check, so the game is gone by then.
-`channel_installation_ios = 249` in CTGP's config.ini did not change it.
-The reloads are in CTGP's encrypted stages (its loader and the channel in
-blob.bin, which CTGP updates itself), so RiftWii does not patch them.
-CTGP from a USB/SD image stays experimental; start it from the
-Homebrew Channel instead.
+Checked on a Wii with a USB image: the channel opens without restarts, finds
+d2x's virtual disc, and an offline CTGP-R race runs. Dolphin cannot test
+this: its HLE IOS has no d2x.
 
 ## CTGP's own IOS exploit
 
@@ -305,10 +445,14 @@ The channel skips the exploit when `sd:/ctgpr/config.ini` says so in its
 and CTGP only writes keys that differ from the default). Since 2.7.0 RC9,
 RiftWii adds that line before it starts `sd:/apps/ctgpr/boot.dol`
 (`SetCtgpDefaults`, `wii/launch/launchrun.cpp`; the INI merge is
-`riftwii/ctgpconfig.hpp`, tested in `tests/ctgpconfig_tests.cpp`). A value
-the player set is left alone. The key does not affect networking: online
-play comes from CTGP's patches to the game's code. `boot.log` shows
-`CTGP: config.ini set to skip CTGP's own IOS exploit`. Untested on a Wii.
+`riftwii/ctgpconfig.hpp`, tested in `tests/ctgpconfig_tests.cpp`; section
+and key names match whatever their case). From a real disc a value the
+player set is left alone. From a USB image that key and the two others
+above (`[sd] compatible_mode`, `[exploit] disable_patches`) are set to `yes`
+whatever the player had; `boot.log` gives each old value. The keys do not
+affect networking: online play comes from CTGP's patches to the game's code.
+`boot.log` shows e.g. `CTGP: config.ini [exploit] disable_ios_exploit = yes
+(was not set)`.
 
 ## d2x IOS reload block
 
@@ -332,25 +476,26 @@ unknown. When it refuses, the error tells the player to restart the console.
 when armed and `IOS reload block cleared` / `could not be cleared` after a
 failure.
 
-## On hold (2026-10-04)
+## Why not an SD image
 
-The fix has to come from CTGP's side: its channel reloads IOS twice and d2x
-fakes only the first (above), and the reloads live in CTGP's encrypted,
-anti-cheat-protected code, which RiftWii must not change. Questions for the
-developer when this resumes:
-
-1. What the second reload (into IOS37) is for, and whether CTGP could
-   stay on a d2x cIOS that already emulates Mario Kart Wii's disc.
-2. A supported "started by a loader" mode (a `config.ini` key, or a value
-   RiftWii leaves in memory) that keeps the running cIOS and the disc, with
-   every anti-cheat check kept.
-3. What the anti-cheat needs from the environment (IOS, untouched ES, no
-   hooks in the game) so RiftWii can guarantee it.
-4. Whether the disc check needs anything d2x's emulation lacks.
+d2x reads an image on the SD card through its own SD device,
+`/dev/sdio/sdhc`, which sets the card up once and then only selects it
+around each read. CTGP-R reads its own files from the same card through
+`/dev/sdio/slot0` and sets the card up itself first (libogc's start-up resets
+the card and the host controller). After another driver resets the card,
+d2x reads the wrong sectors: RiftWii hit this itself on hardware, which is
+why its own loader uses only d2x's device during an SD launch
+(`wii/storage/d2xsd.hpp`). d2x keeps a game off the card only while its NAND
+emulation is on SD. The results on real Wiis fit: the channel said the disc
+"isn't Mario Kart Wii", and the native launch stayed on a black screen, while
+the same images worked from USB. The mechanism is the most likely cause, not
+yet confirmed with a USB copy of the failing SD image. RiftWii can't share
+the card between the two without changing CTGP-R or d2x, so it refuses the
+launch. A player with only an SD card needs the disc.
 
 ## What a console test must show
 
-1. A USB or SD ISO/WBFS of Mario Kart Wii with CTGP's pack enabled reaches
+1. A USB ISO/WBFS of Mario Kart Wii with CTGP's pack enabled reaches
    the CTGP channel, then an offline race.
 2. Save and load work, and relaunching works.
 3. A failed start (rename `/apps/ctgpr/boot.dol`) logs the clear, and the

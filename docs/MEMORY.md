@@ -8,7 +8,14 @@ start:
 
 ```
 Memory (start): MEM1 <taken> KiB taken, <free> KiB free; MEM2 ...
+Memory (start): MEM2 by part: heap <KiB>, covers <KiB>, ..., not named <KiB>
 ```
+
+The second line says who holds MEM2, biggest first: the heap's share, each
+part of the menu that took blocks with `skin::Mem2Alloc` (the part is its
+second argument, `riftwii/mem2ledger.hpp` lists them), and as "not named"
+the rest (IOS's and libogc's own memory, a block taken without a part). A
+problem report from a menu that ran out names who was holding the memory.
 
 Upstream build 2610-454 ended at `0x811cc000` and had 4 KiB of MEM1 left at
 start (208 KiB of room, 204 of them used before the menu). Stage (b) of
@@ -18,9 +25,18 @@ went from `0x810F40A0` to `0x810C2FC0`, 196 KiB more heap at every start
 measures where the 8 MiB went and records what the start-up stash moved
 out of it.
 
-The numbers below are from upstream `main` at `5e9f5dd6` (the build before
-the stash), with `powerpc-eabi-readelf -S`, `powerpc-eabi-nm --size-sort -S`
-and the linker map (`build_wii/riftwii.elf.map`).
+**The three tables below are history, not today's DOL.** They are from
+upstream `main` at `5e9f5dd6` (the build before the stash), with
+`powerpc-eabi-readelf -S`, `powerpc-eabi-nm --size-sort -S` and the linker
+map (`build_wii/riftwii.elf.map`). Since then the menu font left the DOL
+(an external `font.ttf`, 750 KiB), most of the unwinding and exception
+tables went (`-fno-exceptions`, "Linked out" below), and the GameCube loader moved into its
+plugin. For today's numbers, read the "Size report" step of CI's Wii build
+(`tools/size_report.py`) or run the same commands on a fresh build. Of the
+items still in MEM1, the largest that could move are the menu sounds (226
+KiB, below). The controller button pictures (`src/art/inputicons_data.cpp`)
+were 56 KiB of alpha masks; they are stored as runs of equal bytes now,
+about 8 KiB, and unpacked only while a picture is drawn.
 
 ## The sections
 
@@ -89,7 +105,7 @@ The linker map's input sections, added up per source folder or library
 | `boot_after_unmount` | code | 30.2 |
 | `ko_po_zst`, `ja_po_zst`, `fr_po_zst`, `es_po_zst`, `it_po_zst`, `pt_po_zst` | data | 165.4 |
 | `riftwii_gc_bin` (GameCube runtime) | data | 25.6 |
-| `riftwii_rt_zst` (resident runtime) | data | 21.7 |
+| `riftwii_rt_zst` (resident runtime, in the start-up stash since the netplay work) | data | 21.7 |
 | `LaunchGcNative`, `RunAutorun`, `MenuSource`, `MenuHome`, `MenuSettingsSection` | code | 88.3 |
 | `g_line` (20.0), `g_tmd` (18.5), `g_stack` and `g_fallback_stack` (16 each), `g_pool` (15.6) | BSS | 86.1 |
 | `vwin8192` (Tremor), `s_excptStack`, `audio_buf`, `__conf_buffer`, `ReadPadPairings::conf` | data/BSS | 80.0 |
@@ -117,10 +133,15 @@ Japanese with RiftWii's font.
 | Item | KiB in MEM1 | Used | Choice | MEM1 saved |
 | --- | ---: | --- | --- | ---: |
 | Menu font (`wii/font/menu.ttf`) | 0 | Read from `apps/riftwii/font.ttf` once at start | **External file**, copied completely into MEM2, no font bytes in the DOL or stash. Replaces the former 310,920-byte core plus 384 KiB stream pool; see `wii/menu/fullfont.hpp`. | 750 |
-| Six translations (`wii/lang/*.po`, zstd) | 166 | At start and when the language changes, one catalog | **Start-up stash** (built) | 165 |
+| Six translations (`wii/lang/*.po`, zstd: the English lines once, then each language's translations alone, `tools/split_po.py`; with the GPL the stash is 216 KiB, where whole files took 357) | 166 | At start and when the language changes, one catalog | **Start-up stash** (built) | 165 |
 | The GPL (`LICENSE`, zstd) | 11 | On the credits page | **Start-up stash** (built) | 11 |
+| The credits (`wii/menu/credits.txt`, zstd) | 9 | On the credits page | **Start-up stash** (built) | 9 |
+| The built-in USB controller layouts (`builtinpads.zst`, the same text as `src/data/builtinpads_text.cpp`) | 16 | When a USB controller without a file on the card is plugged in | **Start-up stash** (built); the table of names and offsets stays in the DOL | 16 |
+| Disc drive boxes | 77 | The flat cover at menu start and the 3D one when shown, unless the theme supplies them | **Start-up stash**: `tools/make_disc_case.py --rgba` expands the host painter's checked-in colours and corners before compression; the 3D PNG is stored unchanged | 77 |
+| newlib's time zone parser (`TZ`, with the scanf engine and locale tables it pulls in) | 29 | Never: nothing on a Wii sets `TZ` | **Left out**: `wii/core/notimezone.c` stands in for it, with the same result | 29 |
+| newlib's `strftime` (with the `snprintf` engine only it used) | 19 | Dates in file names, logs and the game details | **Replaced** by `format_time` (`src/data/timetext.cpp`, six fields) | 19 |
 | Menu sounds (`button_click`, `button_over`, `home_open`, `home_close`, raw PCM) | 226 | Played from memory by the DSP whenever the menu makes a sound | Stash next (played straight from the MEM2 copy, as theme sounds already are), not built: `vendor-libgui` names the sounds as linked arrays | 217 (all but the 8 KiB hover tick, which could stay) |
-| Runtime blobs (`riftwii_rt`, `_rvz`, `_gc`, `_gc_rvz`, pad, shot, fault, wlog, vsd, code handler) | 173 | Copied into the game at a launch | The GameCube ones (`riftwii_gc.bin`, `riftwii_gc_rvz.zst` and `.rel`, 73 KiB) are the `gamecube` plugin's since stage (b) ([PLUGINS.md](PLUGINS.md)); the rest stay: their MEM2 copy would have to survive everything a launch does in MEM2 | 73 (with the GameCube loader's code: 196 KiB in all) |
+| Runtime blobs (`riftwii_rt`, `_rvz`, `_gc`, `_gc_rvz`, pad, shot, fault, wlog, vsd, code handler) | 173 | Copied into the game at a launch | The GameCube ones (`riftwii_gc.bin`, `riftwii_gc_rvz.zst` and `.rel`, 73 KiB) are the `gamecube` plugin's since stage (b) ([PLUGINS.md](PLUGINS.md)), and the six pad builds the `pads` plugin's (the DOL copies the one a game takes at the launch, [PLUGINS.md](PLUGINS.md#the-pads-plugin)); the rest stay: their MEM2 copy would have to survive everything a launch does in MEM2 | 73 (with the GameCube loader's code: 196 KiB in all) |
 
 The main font is copied into MEM2 in full before the GUI starts. Korean is
 supplied separately by `apps/riftwii/korean.ttf` (457 KiB, Noto Sans KR
@@ -130,7 +151,8 @@ pool; allocations that do not fit still use the heap. There are no open
 font files to close on unmount or while an update replaces them. Historical
 size tables above describe the older builds named in their headings.
 
-The **start-up stash** keeps translations and the GPL in `boot.dol`,
+The **start-up stash** keeps translations, the GPL, the credits and the
+built-in USB controller layouts in `boot.dol`,
 outside RiftWii's resident image. Menu fonts are now external. `tools/dol_stash.py` adds
 them after the link as one more DOL data section placed right above `.bss`,
 which is where libogc starts the heap. crt0 copies the section to MEM2
@@ -143,9 +165,41 @@ The menu font is now external. `font.ttf` is already installed by older
 in-app updaters before the new DOL. A missing file uses the Wii Menu's NAND
 font, and libogc's built-in console can explain recovery when NAND is also
 unavailable. This removes the earlier reason to embed the font.
-Translations and the GPL remain in the stash; they cost no MEM1 after start.
+Translations, the GPL, the credits and the controller layouts remain in
+the stash; they cost no MEM1 after start.
 
 ## The limits
+
+### Sharing MEM2 in the menu
+
+`skin::Mem2Alloc` and malloc's `_sbrk_r` both grow from the low end of
+arena 2, above the restart area and stash. There is no fixed menu pool:
+unused space stays available to malloc, and the cover budget still uses
+the gap between the arena ends for its 12 MiB allowance. Plugins lower the
+high end as before. Menu allocations check that end every time they grow.
+The menu, GUI and cover threads update the free list and arena ends with
+interrupts off, just as heap growth does. No menu reservation carries over
+to the game's arena at handover.
+
+Each menu block has a 32-byte header followed by 32-byte-aligned data.
+`Mem2Release` joins touching free blocks in address order. If the result
+reaches the low end of the arena, it moves that end back so either user
+can take the space. Otherwise the menu reuses the smallest gap that fits
+before growing again. Equal-sized slots fit exactly; larger gaps split
+when enough remains for another block. This keeps large stretches together
+for temporary buffers such as the theme browser. Live buffers and malloc
+segments cannot move, so several gaps may still not fit one large request.
+Short-lived buffers (a NAND save's copy, CTGP-R's program) use
+`TryMem2Alloc` and `free` instead: their space goes back to malloc, not the
+menu list. The update pack is never held whole: it goes to the SD card as it
+downloads.
+
+In `Memory (label)` the MEM2 free count includes both the shared gap and
+released menu spans (including their headers). A separate line reports the
+menu-only part when present. Space already claimed by malloc still counts
+as taken, even if malloc can reuse it. In test builds `ballast_kib` still
+holds malloc blocks and `heap_pieces` still interleaves small live menu
+blocks with heap growth.
 
 ### `kMem1Ceiling` (`0x81200000`)
 
@@ -158,6 +212,81 @@ not chosen by RiftWii, so **moving it is not safe**: a heap block above it
 would be overwritten in the middle of every disc launch. The other side of
 RiftWii's 8 MiB, its link address `0x80A00000`, is where game DOLs stop
 (ARCHITECTURE.md, "The loader's size and the game's room").
+
+### The 16 MiB line (`0x81000000`)
+
+libogc's `SYS_Init`, which crt0 runs before `main`, boots the DSP by
+copying 128 bytes of DSP code to `0x81000000` (where the DSP starts
+from) and copies the old bytes back afterwards. On a real Wii the code
+was still there when libogc next used that memory; Dolphin never shows
+it. 2611-239 died on every console: about 3 KiB of new code moved
+libogc's list of reset handlers (`sys_reset_func_queue`) from just under
+the line to `0x81000014`, and `SYS_RegisterResetFunc` then followed
+`0x029F0037`, the DSP code's sixth word, as a pointer (a DSI before the
+session log opened). The same code linked 3 KiB lower started normally
+on a tester's Wii.
+
+So the line must never be left to chance. `wii/core/mem1tail.ld` puts the
+buffers of `wii/core/mem1tail.o` in a section of their own right after
+`.bss`, but never higher than `0x80FFF000` nor lower than `0x81001000`
+less their size (the linker works it out from the section's size).
+The section starts with the blank buffers, the ones that need no
+starting contents (about 420 KiB, between `__riftwii_blank_start` and
+`__riftwii_blank_end`), and `tools/check_mem1_line.py` fails the build
+unless the line is at least 4 KiB inside them: between those two limits
+they always span it with that margin. They are thread stacks (including
+Home's 64 KiB scan stack), the 128 KiB graphics queue, the bounces
+reads go through, the shelf's backdrop pictures and a launch's copy of
+low memory: each is written before it is read, long after `SYS_Init`, so
+the DSP code copied over one of them is overwritten by its own use.
+
+After the blank buffers come the ones that must start zeroed: the
+launch's two USB controller snapshots. With the smaller scan stack and
+graphics queue, the Bluetooth packet pools (`libbte`, about 290 KiB) fit
+back in ordinary `.bss` and fill what would otherwise be a gap. If room
+runs short, `Makefile.wii` can still link a copy of a library with its
+`.bss` sections renamed `.latebss` (`LATE_BSS_LIBS`). `mem1tail.ld` puts
+those sections after the snapshots. crt0 clears everything from `.sbss`
+to `__bss_end` before `SYS_Init`, including these sections. Small data
+(`.sbss`) stays where it was, since the code reaches it through a register.
+
+Moving more of a library's buffers past the line isn't always better.
+Below the section's floor (`0x81001000` less the blank buffers' size) the
+section can't start, so when the program ends lower than that, the bytes
+between them are lost to everyone; the build says how many. libmad's
+120 KiB (libogc's MP3 player) moved too at first, and the release build
+then ended 41 KiB below the floor, so libmad stays in `.bss`: the room to
+grow is smaller, and the heap 41 KiB bigger. A library joins
+`LATE_BSS_LIBS` only when the room runs short again.
+
+The line's safety no longer depends on the DOL's size: a `.bss` that
+grows past `0x80FFF000` fails the link with an overlap there instead of
+moving the stack up. Every Wii build prints how much room is still left
+before that (and CI's size report shows it), with a note under 4 KiB,
+and fails under 2 KiB with a message that names `mem1tail`. When `.bss`
+ends below the section's floor, the build says how many bytes between
+them nothing uses. The section's end
+is where `tools/dol_stash.py` puts the start-up stash and where the heap
+starts (libogc's `__Arena1Lo`, and the `__bss_end` that
+`wii/core/stash.cpp` reads): the tool reaches the DOL's BSS that far, so
+every loader clears it, and crt0 copies the stash to MEM2 before anything
+else runs, after which its bytes are heap. The heap runs from there to
+`0x81200000`, the arena's top (the `arena1` line at the start of
+`boot.log`).
+
+From 5 to 8 Dec 2026 the section was pinned at `0x80FFC000`. That kept
+the line `0x4000` bytes into the scan stack in every build, but the room
+between the end of `.bss` and `0x80FFC000` sat unused (53 KiB in the
+release build), and the test build, about 51 KiB bigger, was down to
+1.9 KiB of it on a local build. Following `.bss` gives that room back to
+the heap in the release build and moves the test build's limit 12 KiB
+higher. The test build still gets there first.
+
+Before the pin every byte added before the stack moved it up. By
+November 2611 the line was only `0x6C0` bytes into the scan stack, and
+moving the Wii Menu music thread's stack into the file gave back about
+30 KiB; at 2611-387 the test build had `0x6360` bytes of room left, which
+is why the launch's and the d2x SD reads' bounce buffers moved there.
 
 ### Where the stash may load
 

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "riftwii/homeorder.hpp"
+#include "riftwii/textlines.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -40,6 +41,9 @@ static void TestProfileKeys() {
 }
 
 static void TestKeys() {
+    const Keys apps{"app:sd:/apps/scummvm", "app:sd:/apps/My%2CApp", "usb:RMCE01"};
+    EXPECT_EQ(riftwii::parse_home_order(riftwii::serialize_home_order(apps)), apps);
+    EXPECT_TRUE(riftwii::parse_home_order("app:sd:/apps/../other\napp:sd:/apps/%00\n").empty());
     const Keys partitions{"usb:RMCE01", "usb2:RMCE01", "usb1:RMCE01@mods/2"};
     EXPECT_EQ(riftwii::parse_home_order(riftwii::serialize_home_order(partitions)), partitions);
     EXPECT_TRUE(riftwii::parse_home_order("usb02:RMCE01\nusb129:RMCE01\n").empty());
@@ -138,7 +142,7 @@ static void TestOversize() {
     const std::size_t lineStart = big.rfind("\nusb:", riftwii::kHomeOrderMaxBytes - 9) + 1;
     const std::string head = big.substr(0, lineStart + 8);
     EXPECT_TRUE(head.size() <= riftwii::kHomeOrderMaxBytes);
-    const std::string whole = riftwii::home_order_whole_lines(head, true);
+    const std::string whole = riftwii::whole_lines(head, true);
     EXPECT_EQ(whole, head.substr(0, lineStart));
     const Keys order = riftwii::parse_home_order(whole);
     // Every game read is one the file named whole, in its order.
@@ -149,9 +153,9 @@ static void TestOversize() {
     // Read without the cut, the half name would have been taken for a game.
     EXPECT_EQ(riftwii::parse_home_order(head).size(), named + 1);
     // A file read whole is kept whole, its last line without a newline too.
-    EXPECT_EQ(riftwii::home_order_whole_lines("usb:RMCE01\nsd:SMNE01", false), "usb:RMCE01\nsd:SMNE01");
+    EXPECT_EQ(riftwii::whole_lines("usb:RMCE01\nsd:SMNE01", false), "usb:RMCE01\nsd:SMNE01");
     // A cut with no whole line before it reads nothing.
-    EXPECT_EQ(riftwii::home_order_whole_lines("usb:RMC", true), "");
+    EXPECT_EQ(riftwii::whole_lines("usb:RMC", true), "");
 }
 
 static void TestMergeRefillEdges() {
@@ -174,6 +178,10 @@ static void TestMergeRefillEdges() {
 }
 
 int main() {
+    const std::string network_key = "net-" + std::string(64, 'a');
+    EXPECT_EQ(riftwii::parse_home_order(riftwii::serialize_home_order({network_key})), Keys{network_key});
+    EXPECT_TRUE(riftwii::parse_home_order("net-" + std::string(63, 'a')).empty());
+    EXPECT_TRUE(riftwii::parse_home_order("net-" + std::string(64, 'z')).empty());
     TestKeys();
     TestProfileKeys();
     TestOversize();

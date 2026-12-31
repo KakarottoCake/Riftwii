@@ -32,8 +32,9 @@ CC      := $(PREFIX)gcc
 CXX     := $(PREFIX)g++
 PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
+LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := selftest gamecube ctgpr
+PLUGINS := gamecube gcnet ctgpr ctgpupd pads appstore netplay wiinet mp3
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins
@@ -44,12 +45,30 @@ RUNTIME_OUT := build-runtime
 # The GameCube loader (docs/PLUGINS.md, "Stage (b)"): its own copies of the
 # platform-free code it calls. --gc-sections keeps only what it reaches, so
 # a file of which it uses one function brings that function.
-gamecube_SRC := src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcreset.cpp src/patching/gcprograms.cpp src/disc/gctgc.cpp src/disc/gcdiscs.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcload.cpp src/patching/gcaram.cpp \
-                src/patching/gcvideo.cpp src/patching/gcfont.cpp src/patching/gcdsp.cpp src/data/gccontrols.cpp src/patching/gcoverlay.cpp \
-                src/patching/gcrequest.cpp src/patching/gcmempatch.cpp src/patching/mempatch.cpp src/fs/gccard.cpp src/fs/rvz.cpp src/data/sha1.cpp \
-                src/patching/symsearch.cpp src/patching/codehook.cpp src/patching/hook.cpp \
-                src/fs/fragments.cpp src/patching/gxpatches.cpp src/patching/launch.cpp src/patching/videopatch.cpp runtime/rtrvz.c
+# Plain launches use gamecube (GC_NETPLAY=0); netplay launches use gcnet
+# (GC_NETPLAY=1, built from the same plugins/gamecube/ sources without the
+# features netplay cannot use: BBA LAN, Triforce, real slot-B card bridging,
+# TGC and program switching).
+# Keep each plugin's object order while sharing the common sources.
+GC_START := src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcreset.cpp
+GC_LOAD := src/patching/gcload.cpp src/patching/gcaram.cpp src/patching/gcvideo.cpp src/patching/gcfont.cpp \
+           src/patching/gcdsp.cpp src/data/gccontrols.cpp src/patching/gcoverlay.cpp src/patching/gcrequest.cpp \
+           src/patching/gcmempatch.cpp
+GC_PATCH := src/patching/mempatch.cpp src/fs/gccard.cpp src/fs/rvz.cpp src/data/sha1.cpp src/patching/symsearch.cpp \
+            src/patching/codescan.cpp src/patching/codehook.cpp src/patching/hook.cpp src/fs/fragments.cpp \
+            src/patching/gxpatches.cpp src/patching/launch.cpp src/patching/videopatch.cpp
+gamecube_SRC := $(GC_START) src/patching/gcprograms.cpp src/disc/gctgc.cpp src/disc/gcdiscs.cpp src/patching/gcexi.cpp \
+                src/patching/gctriforce.cpp $(GC_LOAD) $(GC_PATCH) src/net/gclan.cpp src/net/meet.cpp runtime/rtrvz.c
 gamecube_CXX := yes
+gamecube_CXXFLAGS := -DGC_NETPLAY=0
+gamecube_ASFLAGS := -DGC_NETPLAY=0
+
+gcnet_DIR := plugins/gamecube
+gcnet_SRC := $(GC_START) src/disc/gcdiscs.cpp src/patching/gcexi.cpp $(GC_LOAD) src/patching/gcnetsearch.cpp \
+             $(GC_PATCH) runtime/rtrvz.c
+gcnet_CXX := yes
+gcnet_CXXFLAGS := -DGC_NETPLAY=1
+gcnet_ASFLAGS := -DGC_NETPLAY=1
 
 # The native CTGP-R launch's planning (docs/PLUGINS.md, "The ctgpr plugin"):
 # everything of src/ctgpr but what the DOL keeps to place the plan
@@ -59,12 +78,61 @@ gamecube_CXX := yes
 ctgpr_SRC := src/ctgpr/ctgpapply.cpp src/ctgpr/ctgpdsa.cpp src/ctgpr/ctgpefa.cpp src/ctgpr/ctgpfat.cpp src/ctgpr/ctgpfields.cpp src/ctgpr/ctgpfiles.cpp \
              src/ctgpr/ctgphash.cpp src/ctgpr/ctgpimage.cpp src/ctgpr/ctgplaunch.cpp src/ctgpr/ctgpmmu.cpp src/ctgpr/ctgppackages.cpp src/ctgpr/ctgprowdata.cpp \
              src/ctgpr/ctgpsign.cpp src/ctgpr/ctgpstage2.cpp src/ctgpr/ctgptables.cpp \
-             src/fs/fat32.cpp src/fs/fragments.cpp src/disc/fst.cpp src/data/sha1.cpp
+             src/fs/fat32.cpp src/fs/fragments.cpp src/disc/fst.cpp src/disc/wiicrypt.cpp src/data/sha1.cpp
 ctgpr_CXX := yes
 ctgpr_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 # std::unordered_map's out-of-line parts (the package lists' record table and
 # the hash lists): the string hash and the bucket-count policy.
 ctgpr_LIBSTDCXX := hash_bytes.o hashtable_c++0x.o
+
+# RiftWii's own CTGP-R update check, download and install (docs/PLUGINS.md,
+# "The ctgpupd plugin"): loaded only when an update waits or a check runs.
+# The DOL keeps ctgpjournal.cpp too, for the start-up replay of an install
+# that was cut off.
+ctgpupd_SRC := src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgphashupdate.cpp src/ctgpr/ctgphash.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppackwrite.cpp src/ctgpr/ctgpyaz0.cpp \
+               src/ctgpr/ctgpjournal.cpp src/ctgpr/ctgpcheck.cpp src/ctgpr/ctgphashlookup.cpp src/ctgpr/ctgppackages.cpp \
+               src/ctgpr/ctgptables.cpp src/ctgpr/ctgpefa.cpp src/ctgpr/ctgpdsa.cpp src/disc/wiicrypt.cpp src/disc/fst.cpp \
+               src/data/sha1.cpp
+ctgpupd_CXX := yes
+
+# The in-game pad code's seventeen builds (docs/PLUGINS.md, "The pads plugin":
+# six plain ones, ten with the Wii controller stand-ins and the lean code build):
+# plain C and the builds by .incbin (plugins/pads/padsblobs.S), from
+# Makefile.runtime's folder like the gamecube plugin's blobs.
+
+# The app store (docs/APPSTORE.md): its pages and downloads, the list's
+# reader and the store's rules, the zip and PNG readers and SHA-256. zlib's
+# header for the inflater, which is the loader's (rwp_host's zlib_*).
+appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/fs/zipread.cpp src/fs/saveinflate.cpp \
+                src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp \
+                src/data/sha256.cpp src/data/textlines.cpp
+appstore_CXX := yes
+
+netplay_SRC := src/net/netlobby.cpp src/net/netplayconfig.cpp src/net/meet.cpp
+netplay_CXX := yes
+
+wiinet_SRC := wii/hooks/wiinethook.cpp wii/storage/netsavepack.cpp wii/storage/netmiis.cpp \
+              src/patching/wiinetsearch.cpp src/patching/motionplus.cpp \
+              src/net/wiinetconfig.cpp runtime/rtwnet.c src/net/netplaysave.cpp src/net/netplaypacks.cpp \
+              src/patching/hook.cpp src/patching/codeledger.cpp src/patching/hbmsearch.cpp \
+              src/patching/codescan.cpp src/patching/osrestart.cpp \
+              src/patching/symsearch.cpp src/patching/gxpatches.cpp src/patching/padplace.cpp \
+              src/patching/mempatch.cpp src/data/miidb.cpp
+wiinet_CXX := yes
+wiinet_CXXFLAGS := -D__wii__ -Iwii/core -Iwii/hooks -Iwii/launch -Iwii/online -Iwii/storage -Iruntime/wiinet
+appstore_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
+
+# The MP3 decoder (docs/PLUGINS.md): libmad's decoder objects extracted from
+# libogc's libmad.a without mp3player.o (threads and ASND stay in the DOL).
+mp3_CFLAGS := -DGEKKO -DHW_RVL -I$(LIBOGC_INC)
+mp3_LIBMAD := bit.o fixed.o frame.o huffman.o layer12.o layer3.o stream.o synth.o timer.o
+
+LIBMAD := $(LIBOGC_LIB)/libmad.a
+$(OUT)/libmad/%.o: $(LIBMAD) tools/patch_mad_sda.py
+	@mkdir -p $(dir $@)
+	@cd $(dir $@) && $(PREFIX)ar x $(LIBMAD) $(notdir $@)
+	@$(PREFIX)objcopy --remove-section=.eh_frame $@
+	@if [ "$(notdir $@)" = "layer3.o" ]; then $(PYTHON) tools/patch_mad_sda.py $@; fi
 
 # What libstdc++'s headers leave out of line for std::map and no plugin
 # source defines: the red-black tree's balancing, libstdc++'s tree.o, taken
@@ -74,12 +142,6 @@ ctgpr_LIBSTDCXX := hash_bytes.o hashtable_c++0x.o
 # and a plugin has no unwinder to read it (plugins/plugin.ld refuses one).
 LIBSTDCXX := $(shell $(CXX) -mcpu=750 -meabi -mhard-float -print-file-name=libstdc++.a)
 TREE_OBJ := $(OUT)/libstdcxx/tree.o
-$(TREE_OBJ): $(LIBSTDCXX)
-	@mkdir -p $(dir $@)
-	@cd $(dir $@) && $(PREFIX)ar x $(LIBSTDCXX) tree.o
-	@$(PREFIX)objcopy --remove-section=.eh_frame $@
-# A plugin's <name>_LIBSTDCXX: more of the library's objects taken the same
-# way, for a plugin whose headers leave those out of line (none throws).
 $(OUT)/libstdcxx/%.o: $(LIBSTDCXX)
 	@mkdir -p $(dir $@)
 	@cd $(dir $@) && $(PREFIX)ar x $(LIBSTDCXX) $(notdir $@)
@@ -119,7 +181,19 @@ LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections
            -Wl,--undefined=rwp_init -Wl,--undefined=rwp_exports -T plugins/plugin.ld
 
 .PHONY: all clean
-all: $(foreach p,$(PLUGINS),$(SDDIR)/$(p).$(RIFTWII_VERSION).rwp)
+all: $(foreach p,$(PLUGINS),$(SDDIR)/$(p).$(RIFTWII_VERSION).rwp) $(OUT)/pads-arena.ok
+	@# A plugin RiftWii no longer has, left by an older build, would fail the DOL's version check.
+	@rm -f $(filter-out $(foreach p,$(PLUGINS),$(SDDIR)/$(p).%),$(wildcard $(SDDIR)/*.rwp))
+
+# The pads plugin and the dictionary its launch unpacks, together, against
+# their budget in the plugin arena (tools/check_pads_arena.py). It reads
+# the card's copy, the target `all` already asks for: asking for
+# $(OUT)/pads.rwp too could start the plugin's rule a second time in a
+# parallel build, writing the file while this reads it.
+$(OUT)/pads-arena.ok: $(SDDIR)/pads.$(RIFTWII_VERSION).rwp $(RUNTIME_OUT)/riftwii_pads.dict tools/check_pads_arena.py \
+		tools/make_plugin.py include/riftwii/plugin_api.h
+	@$(PYTHON) tools/check_pads_arena.py $(SDDIR)/pads.$(RIFTWII_VERSION).rwp $(RUNTIME_OUT)/riftwii_pads.dict
+	@touch $@
 
 # The stamp the plugins are sealed with; rewritten only when it changes,
 # so a new commit re-seals them without compiling them again.
@@ -127,17 +201,19 @@ STAMP_FILE := $(OUT)/build-stamp.txt
 $(shell mkdir -p $(OUT) && [ "$$(cat $(STAMP_FILE) 2>/dev/null)" = "$(RIFTWII_BUILD_STAMP)" ] || echo "$(RIFTWII_BUILD_STAMP)" > $(STAMP_FILE))
 
 define plugin_rules
-$(OUT)/$(1)/%.o: plugins/$(1)/%.c include/riftwii/plugin_api.h
-	@mkdir -p $$(dir $$@)
-	$$(CC) $$(CFLAGS) -c -o $$@ $$<
+$(1)_SRCDIR := $$(or $$($(1)_DIR),plugins/$(1))
 
-$(OUT)/$(1)/%.o: plugins/$(1)/%.cpp include/riftwii/plugin_api.h
+$(OUT)/$(1)/%.o: $$($(1)_SRCDIR)/%.c include/riftwii/plugin_api.h Makefile.plugin
+	@mkdir -p $$(dir $$@)
+	$$(CC) $$(CFLAGS) $$($(1)_CFLAGS) -MMD -MP -c -o $$@ $$<
+
+$(OUT)/$(1)/%.o: $$($(1)_SRCDIR)/%.cpp include/riftwii/plugin_api.h
 	@mkdir -p $$(dir $$@)
 	$$(CXX) $$(CXXFLAGS) $$($(1)_CXXFLAGS) -MMD -MP -c -o $$@ $$<
 
-$(OUT)/$(1)/%.o: plugins/$(1)/%.S $(wildcard $(RUNTIME_OUT)/*)
+$(OUT)/$(1)/%.o: $$($(1)_SRCDIR)/%.S $(wildcard $(RUNTIME_OUT)/*) Makefile.plugin
 	@mkdir -p $$(dir $$@)
-	$$(CC) $$(ASFLAGS) -x assembler-with-cpp -c -o $$@ $$<
+	$$(CC) $$(ASFLAGS) $$($(1)_ASFLAGS) -x assembler-with-cpp -MMD -MP -c -o $$@ $$<
 
 # The C++ runtime and the src/ copies, under the plugin's own folder.
 $(OUT)/$(1)/common/%.o: plugins/common/%.cpp include/riftwii/plugin_api.h
@@ -152,14 +228,15 @@ $(OUT)/$(1)/ext/%.o: %.c
 	@mkdir -p $$(dir $$@)
 	$$(CC) $$(CFLAGS) -Iruntime -MMD -MP -c -o $$@ $$<
 
-$(1)_OBJS := $$(patsubst plugins/$(1)/%.c,$(OUT)/$(1)/%.o,$$(wildcard plugins/$(1)/*.c)) \
-             $$(patsubst plugins/$(1)/%.cpp,$(OUT)/$(1)/%.o,$$(wildcard plugins/$(1)/*.cpp)) \
-             $$(patsubst plugins/$(1)/%.S,$(OUT)/$(1)/%.o,$$(wildcard plugins/$(1)/*.S)) \
+$(1)_OBJS := $$(patsubst $$($(1)_SRCDIR)/%.c,$(OUT)/$(1)/%.o,$$(wildcard $$($(1)_SRCDIR)/*.c)) \
+             $$(patsubst $$($(1)_SRCDIR)/%.cpp,$(OUT)/$(1)/%.o,$$(wildcard $$($(1)_SRCDIR)/*.cpp)) \
+             $$(patsubst $$($(1)_SRCDIR)/%.S,$(OUT)/$(1)/%.o,$$(wildcard $$($(1)_SRCDIR)/*.S)) \
              $$(if $$($(1)_CXX),$$(patsubst plugins/common/%.cpp,$(OUT)/$(1)/common/%.o,$$(wildcard plugins/common/*.cpp))) \
              $$(patsubst %.cpp,$(OUT)/$(1)/ext/%.o,$$(filter %.cpp,$$($(1)_SRC))) \
              $$(patsubst %.c,$(OUT)/$(1)/ext/%.o,$$(filter %.c,$$($(1)_SRC))) \
              $$(if $$($(1)_CXX),$(TREE_OBJ)) \
-             $$(addprefix $(OUT)/libstdcxx/,$$($(1)_LIBSTDCXX))
+             $$(addprefix $(OUT)/libstdcxx/,$$($(1)_LIBSTDCXX)) \
+             $$(addprefix $(OUT)/libmad/,$$($(1)_LIBMAD))
 -include $$($(1)_OBJS:.o=.d)
 $$($(1)_OBJS): $(PLUGIN_TEST_STAMP)
 

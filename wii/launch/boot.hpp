@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "filedevice.hpp"
 #include "nandchannels.hpp"
 #include "riftwii/ctgplaunch.hpp"
 #include "riftwii/disc.hpp"
@@ -15,9 +16,12 @@
 #include "riftwii/fst.hpp"
 #include "riftwii/gameconfig.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/netplaypacks.hpp"
+#include "riftwii/padlayout.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
+#include "riftwii/wiinetsearch.hpp"
 #include "rtpadcal.h"
 
 // E1: boot an unmodified disc the way the System Menu would, from a
@@ -27,6 +31,8 @@
 // the public description of the Wii boot process and Brainslug's MIT
 // loader (see NOTICE.md); every disc structure is parsed by the
 // host-tested code in riftwii/disc.hpp and riftwii/fst.hpp.
+struct keepaccess_change;  // channel/common/keepaccess.h
+
 namespace riftwii::wii {
 
 struct DiscProbe {
@@ -48,10 +54,12 @@ struct DiscProbe {
 // The card log (riftwii/cardlog.hpp): created blank before a game with
 // the savegame redirect, filled by the resident runtime during it.
 inline constexpr const char* kCardLogPath = "sd:/riftwii/cardlog.bin";
-// The last game's card log as text lines, empty when it noted nothing (or
-// there is none); a log with events is blanked once read, so each is
-// reported once. Needs the card mounted.
-std::vector<std::string> TakeCardLog();
+// The last game's card log as text lines (a summary, then one line per
+// kept event), empty when it noted nothing (or there is none): trouble
+// with the card, or a pack's DLC the card answered. `trouble` says which
+// the summary names, and the menu warns the player then. The log is
+// blanked once read, so each is reported once. Needs the card mounted.
+std::vector<std::string> TakeCardLog(bool& trouble);
 
 struct ProbeOptions {
     // d2x FRAG mode exposes a virtual disc and must not receive the normal
@@ -124,18 +132,6 @@ struct BootOptions {
     // install_resident). Built by the caller from the FST while the SD card
     // is still mounted.
     std::vector<MemReplacement> replacements;
-    // E5: files the game sees with new content of any size. Their FST
-    // entries are moved into the virtual window (riftwii/hook.hpp) in the
-    // FST the apploader loads, and the runtime serves them from memory or
-    // from SD sectors (requires install_resident).
-    std::vector<VirtualFile> virtual_files;
-    // E4: same-size replacements served from SD sectors (requires
-    // install_resident). Resolved by the caller with wii/storage/sdfile.hpp while
-    // the card is mounted; the loader brings the card up again after the
-    // IOS reload and hands the runtime the fd. With `verify_sd` the loader
-    // first reads every SD run itself and logs a checksum of the bytes.
-    std::vector<SdReplacement> sd_replacements;
-    bool verify_sd = false;
     // Compiled packages (wii/launch/modplan.hpp): ready-made table entries and
     // the FST relocations they need (requires install_resident).
     std::vector<rt_entry> table_entries;
@@ -166,16 +162,31 @@ struct BootOptions {
     // <savegame>): an emulated NAND (wii/storage/d2xsave.hpp) whose
     // title/<type>/<id>/data is served; flat files from before move in.
     bool savegame_own = false;
+    // <dlc>: the sd:/ folder the game's downloadable content comes from (the
+    // folder holding its private/wii/data/<code>), served by the runtime
+    // from the card (requires install_resident and Riivolution's "file"
+    // device). Empty: the game keeps its own. A folder that cannot be read
+    // or holds no content stops the launch with a reason.
+    std::string dlc_dir;
     // Riivolution's "file" device for the game (Pulsar's settings and
     // ghosts on the card): served by the resident runtime from the card's
     // root whenever the runtime is installed and the card is up after the
     // IOS reload; otherwise left off with a log line.
     bool file_device = true;
+    // Set by the game page when it launches selected Riivolution packs.
+    FileDeviceConfirmation confirm_file_device;
     // The native CTGP-R launch (wii/launch/ctgpr.hpp): the plan the loader
     // places right before the jump. Set, the launch carries nothing else of
     // RiftWii's into the game (no runtime, packs, codes, online server,
     // in-game extras or Return to RiftWii): CTGP-R hooks the same places.
     std::shared_ptr<const CtgpLaunchPlan> ctgpr;
+    // For netplay's pack check (riftwii/netplaypacks.hpp): the packs and
+    // choices compiled (net_pack_add) and the patched files' fingerprint
+    // (CompiledMod::files_print). boot_game adds the codes and the memory
+    // patches.
+    NetPackList netplay_packs;
+    std::uint32_t netplay_files = 2166136261u;
+    std::vector<WiinetPackFile> netplay_media;
 };
 
 // The GameCube controller adapter for Wii U. Auto: on when one is plugged
@@ -191,12 +202,24 @@ enum class GcAdapterMode { Off, On, Auto, Demo };
 struct LaunchExtras {
     std::string game_id;
     bool gc_card_fallback = false;  // this launch uses the game's SD card instead of the missing real card
+    // The memory card the game's page settled on ("own", "shared", "named",
+    // "real", ...; gc_card_effective) and a named card's name. A Home tile
+    // keeps its choices in a file of its own, which the launch does not
+    // read, so the page's card comes this way; empty: the launch reads the
+    // game's choices file as before.
+    std::string gc_card;
+    std::string gc_card_name;
+    // The page's LAN play choice and host, for the same reason as the card:
+    // a profile keeps its own, and the launch would read the game's file
+    // (CodeRabbit on #797). Empty: the launch reads the game's file.
+    std::string gc_lan;
+    std::string gc_lan_host;
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode
     int language = -1;    // riftwii/gamelang.hpp code; -1: the console's
     WfcServer server = WfcServer::Off;  // online play (wii/launch/wfc.hpp)
-    std::string wfc_domain;             // the server's domain; empty for WiiLink
+    std::string wfc_domain;             // the server's domain; empty for WiiLink and NoSSL
     std::vector<std::uint8_t> cheat_gct;  // empty: no codes (a code build's, then the cheats)
     std::size_t cheat_count = 0;
     // Code builds (wii/launch/codebuilds.hpp), from their gameconfig.txt: where the
@@ -226,19 +249,46 @@ struct LaunchExtras {
     // leaves it to the Wii Menu button setting.
     std::uint64_t return_to = 0;
     bool return_to_menu = false;
-    // In-game screenshots (wii/hooks/shothook.hpp); demo also shoots by itself.
     bool gc_rumble_off = false;  // Settings > GameCube rumble Off: PADControlMotor does nothing
     // Settings > Controllers > Calibrate a GameCube controller: the
     // stretch for each calibrated controller, for the pad hooks (a Wii
     // game's with USB controllers on, a GameCube game's always).
     bool pad_calibrated = false;
     rtpadcal_table pad_calibration{};
-    bool screenshots = false;
-    bool screenshots_demo = false;
+    bool screenshots = false;  // In-game screenshots (wii/hooks/shothook.hpp).
     bool region_video = false;  // the Region video fix (riftwii/gxpatches.hpp)
     int aspect = -1;              // -1 the game's own, 0 4:3, 1 16:9 (gx_force_aspect)
     bool rumble_off = false;      // gx_rumble_off
     bool speaker_off = false;     // gx_speaker_off
+    bool crash_logs = true;       // the game page's switch, also for channels
+    bool gc_standin = false;   // GameCube controllers as Wii controllers (#587, runtime/rtgcwii.h)
+    bool gc_standin_nunchuk = false;  // ...as a Wii Remote + Nunchuk, else as Classic Controllers
+    bool gc_standin_sideways = false;  // ...as a sideways Wii Remote
+    bool gc_standin_pointing = false;  // ...as a pointing Wii Remote
+    bool gc_standin_gamecube = false;  // ...the other way round: Classic Controllers as GameCube controllers (#658)
+    // "Controllers act as" on Default with a USB pad seen in the menu: USB
+    // pads as Classic Controllers (gc_standin with the Classic Controller
+    // form), the adapter's and the Wii's own GameCube controllers as they are.
+    bool gc_usb_classic = false;
+    // The game's own layout for the stand-in's form (#658 step 5: a stand-in
+    // pack's layout file, the player's sd:/riftwii/layouts/<game ID>.txt over
+    // it; riftwii/padlayout.hpp), read while the card is RiftWii's; present
+    // false: the form's built-in layout. gc_layout_swap: its sticks trade jobs.
+    GcLayout gc_layout;
+    bool gc_layout_swap = false;
+    std::vector<GcLaunchContext> gc_layout_contexts;  // its contexts for the form (layouts by situation, chords)
+    std::vector<GcGesture> gc_layout_gestures;        // its gestures, by number - 1 (part 4)
+    // The pack's layout file those came from ("" for none), so a network
+    // pack's can be read again once the launch has copied it down
+    // (ReloadNetworkPadLayout).
+    std::string gc_layout_pack;
+    // The stand-in's form, from the flags above.
+    GcShape gc_standin_shape() const {
+        return gc_standin_nunchuk    ? GcShape::Nunchuk
+               : gc_standin_sideways ? GcShape::Sideways
+               : gc_standin_pointing ? GcShape::Pointing
+                                     : GcShape::Classic;
+    }
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME
@@ -252,6 +302,15 @@ void SetLaunchExtras(LaunchExtras extras);
 // boot_game (a GameCube game's: wii/launch/gcplugin.cpp hands its cheats to
 // the gamecube plugin).
 const LaunchExtras& CurrentLaunchExtras();
+// Only the game's crash-log switch, for the test build's raw boot commands:
+// unlike SetLaunchExtras it leaves USB alone, since those commands may
+// already run under the image's cIOS.
+void SetLaunchCrashLogs(bool crash_logs);
+// A network (RiiFS) pack's layout file and its gestures reach the card with
+// the launch's network copy (SyncNetworkPackages), after PrepareLaunchExtras
+// first looked for them: read them again from the copy, before the game's
+// extras are planned. Nothing for any other pack's layout.
+void ReloadNetworkPadLayout();
 // The GameCube adapter for a GameCube game (runtime/gc/gc_gcad.h), by
 // Settings > GameCube adapter and the rules Wii games follow on the IOS
 // the game keeps (`game_on_usb`: d2x reads the USB drive for it): true
@@ -283,8 +342,9 @@ void close_nand_permissions(const char* who);
 // cIOS reloads), so a Homebrew Channel app that asks for it still has it
 // under the cIOS. Until the running IOS's next reload. `who` names the
 // caller in the log. False without AHBPROT access or when ES's check was
-// not found.
-bool keep_hardware_access(const char* who);
+// not found. `change` gets what it changed (keepaccess.h), for a caller that
+// puts it back when the reload is refused.
+bool keep_hardware_access(const char* who, keepaccess_change* change = nullptr);
 // Test switches from settings.txt (debug_off = a, b, ...; docs/DEVELOPING.md).
 bool debug_off(const char* what);
 
@@ -294,6 +354,20 @@ bool debug_off(const char* what);
 // `options` by value: callers move theirs in (a pack's main.dol and
 // replacements can be megabytes, and the launch needs them only once).
 bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error);
+
+// Whether a launch may put the pad code in (Settings > GameCube adapter not
+// Off, or USB pads configured or plugged in), so the pads plugin is loaded
+// while the SD card is still RiftWii's (PadsPluginForLaunch). Never for
+// CTGP-R started natively (`ctgpr_native`): CTGP-R
+// takes none of RiftWii's in-game extras, and its own plugin needs the arena.
+// The two plugins do not fit together on a Wii.
+bool LaunchMayTakePadCode(bool ctgpr_native);
+
+// A new launch: the next LaunchMayTakePadCode looks at the Wii's own
+// GameCube ports again. Within one launch the first look's answer stands,
+// so a controller plugged in midway can't ask for the pads plugin after
+// the storage it is on has gone.
+void ForgetGcPortCheck();
 
 // Starts a WiiWare or Virtual Console game installed on the Wii with
 // RiftWii's own loader, so the game gets Back to RiftWii: reloads the IOS

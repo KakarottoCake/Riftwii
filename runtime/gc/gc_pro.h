@@ -85,4 +85,7 @@ static inline void gc_pro_decode(const uint8_t* pro, struct gc_pro_input* out) {
 /* 1 while the Pro's HOME is held (its ninth byte's 0x08, active low). */
 static inline int gc_pro_home_held(const uint8_t* pro) { return (pro[8] & 0x08u) == 0; }
 
+/* 1 while the Pro's A is held (its tenth byte's 0x10, active low). */
+static inline int gc_pro_a_held(const uint8_t* pro) { return (pro[9] & 0x10u) == 0; }
+
 #endif

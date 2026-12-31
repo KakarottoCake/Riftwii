@@ -11,6 +11,7 @@
 #include "boot.hpp"
 #include "riftwii/bnr.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/expand.hpp"
 #include "riftwii/patch.hpp"
 #include "rtable.h"
@@ -31,6 +32,12 @@ struct CompiledMod {
     DiscIdentity source_identity;
     bool has_source_identity = false;
     std::vector<std::string> xml_paths;
+    // For netplay's pack check (riftwii/netplaypacks.hpp): each pack with
+    // its XML's fingerprint and choices, and a fingerprint of the patched
+    // files' paths and sizes.
+    NetPackList netplay_packs;
+    std::uint32_t files_print = 2166136261u;
+    std::vector<WiinetPackFile> netplay_media;
     std::vector<rt_entry> entries;
     // Bytes the table serves from memory: small files on an NTFS USB drive,
     // which have no sectors of their own.
@@ -39,7 +46,11 @@ struct CompiledMod {
     std::vector<MemoryPatch> memory;  // values read (valuefile resolved), in package and document order
     std::string savegame_dir;         // sd:/ folder of the one <savegame external> selected, empty = none
     bool savegame_clone = false;      // the <savegame> used (the last picked) asks for clone (the default)
-    std::vector<std::string> notes;  // one line per folder, patched file and memory patch, for the log
+    // sd:/ folder of the one <dlc external> selected (the folder holding the
+    // game's private/wii/data/<code>), empty = none: the runtime serves the
+    // game's downloadable content from it.
+    std::string dlc_dir;
+    std::vector<std::string> notes;  // for the log: per folder, patched file, memory patch and ambiguous name
     std::vector<std::string> warnings;  // from the package parser
     std::vector<MissingModInput> missing_inputs;
     // The game's executable, when a patch names the bare file "main.dol"

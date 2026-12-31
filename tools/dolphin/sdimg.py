@@ -216,25 +216,7 @@ def write_file_data(fs, data):
     return clusters[0]
 
 
-def put(fs, local, path):
-    data = open(local, "rb").read()
-    folder, entry = fs.find(path)
-    name = path.rstrip("/").split("/")[-1]
-    if entry is not None:
-        raw = bytearray(entry[3])
-        if raw[11] & 0x10:
-            raise SystemExit(path + " is a folder")
-        old = first_cluster(raw)
-        if old:
-            fs.free(old)
-        start = write_file_data(fs, data)
-        struct.pack_into("<H", raw, 20, start >> 16)
-        struct.pack_into("<H", raw, 26, start & 0xFFFF)
-        struct.pack_into("<I", raw, 28, len(data))
-        fs.write(entry[1], bytes(raw))
-        return
-    taken = {e[3][0:11] for e in fs.dir_entries(folder)}
-    short = short_name_for(name, taken)
+def write_long_name(fs, folder, name, short):
     units = name.encode("utf-16-le")
     pieces = [units[i:i + 26] for i in range(0, len(units), 26)]
     if len(pieces[-1]) < 26:
@@ -254,6 +236,29 @@ def put(fs, local, path):
         slot[28:32] = piece[22:26]
         # The last piece of the name comes first in the folder.
         fs.write(slots[len(pieces) - 1 - index], bytes(slot))
+    return slots[-1]
+
+
+def put(fs, local, path):
+    data = open(local, "rb").read()
+    folder, entry = fs.find(path)
+    name = path.rstrip("/").split("/")[-1]
+    if entry is not None:
+        raw = bytearray(entry[3])
+        if raw[11] & 0x10:
+            raise SystemExit(path + " is a folder")
+        old = first_cluster(raw)
+        if old:
+            fs.free(old)
+        start = write_file_data(fs, data)
+        struct.pack_into("<H", raw, 20, start >> 16)
+        struct.pack_into("<H", raw, 26, start & 0xFFFF)
+        struct.pack_into("<I", raw, 28, len(data))
+        fs.write(entry[1], bytes(raw))
+        return
+    taken = {e[3][0:11] for e in fs.dir_entries(folder)}
+    short = short_name_for(name, taken)
+    entry_offset = write_long_name(fs, folder, name, short)
     start = write_file_data(fs, data)
     raw = bytearray(32)
     raw[0:11] = short
@@ -261,7 +266,7 @@ def put(fs, local, path):
     struct.pack_into("<H", raw, 20, start >> 16)
     struct.pack_into("<H", raw, 26, start & 0xFFFF)
     struct.pack_into("<I", raw, 28, len(data))
-    fs.write(slots[-1], bytes(raw))
+    fs.write(entry_offset, bytes(raw))
 
 
 def remove(fs, path):
@@ -297,31 +302,13 @@ def make_dir(fs, path):
     struct.pack_into("<H", dotdot, 20, folder >> 16)
     struct.pack_into("<H", dotdot, 26, folder & 0xFFFF)
     fs.write(fs.cluster_offset(start), bytes(dot) + bytes(dotdot) + bytes(fs.cluster_bytes - 64))
-    units = name.encode("utf-16-le")
-    pieces = [units[i:i + 26] for i in range(0, len(units), 26)]
-    if len(pieces[-1]) < 26:
-        pieces[-1] = (pieces[-1] + b"\x00\x00").ljust(26, b"\xff")
-    slots = fs.free_slots(folder, len(pieces) + 1)
-    checksum = lfn_checksum(short)
-    for index, piece in enumerate(pieces):
-        order = index + 1
-        if order == len(pieces):
-            order |= 0x40
-        slot = bytearray(32)
-        slot[0] = order
-        slot[1:11] = piece[0:10]
-        slot[11] = 0x0F
-        slot[13] = checksum
-        slot[14:26] = piece[10:22]
-        slot[28:32] = piece[22:26]
-        # The last piece of the name comes first in the folder.
-        fs.write(slots[len(pieces) - 1 - index], bytes(slot))
+    entry_offset = write_long_name(fs, folder, name, short)
     raw = bytearray(32)
     raw[0:11] = short
     raw[11] = 0x10
     struct.pack_into("<H", raw, 20, start >> 16)
     struct.pack_into("<H", raw, 26, start & 0xFFFF)
-    fs.write(slots[-1], bytes(raw))
+    fs.write(entry_offset, bytes(raw))
 
 
 def main():

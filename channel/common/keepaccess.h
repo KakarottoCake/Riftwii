@@ -7,6 +7,8 @@
 // comes back from the installer able to read the NAND.
 #pragma once
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,9 +21,21 @@ enum {
     // > 0: the number of places patched
 };
 
+// The words of ES one patch changed, as they were before it.
+#define KEEPACCESS_PLACES 4
+struct keepaccess_change {
+    uint32_t at[KEEPACCESS_PLACES], word[KEEPACCESS_PLACES];
+    int count;
+};
+
 // Patches the running IOS's ES so the next IOS it starts leaves hardware
-// access on for this program. Call it right before IOS_ReloadIOS.
-int keepaccess_for_next_ios(void);
+// access on for this program. Call it right before IOS_ReloadIOS. `change`
+// (or NULL) gets what this call changed, for keepaccess_undo.
+int keepaccess_for_next_ios(struct keepaccess_change* change);
+
+// Puts `change` back, for a reload the patched IOS refused: only while that
+// IOS still runs. 0 when it could not, and the patch stays.
+int keepaccess_undo(const struct keepaccess_change* change);
 
 #ifdef __cplusplus
 }

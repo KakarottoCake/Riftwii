@@ -12,13 +12,11 @@
 #include <ctime>
 #include <vector>
 
-#include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
-#include "netsock.hpp"
-#include "online.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/coverart.hpp"
+#include "riftwii/loaderfiles.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -33,84 +31,15 @@ std::string MissPath(const std::string& id) { return std::string(kDir) + "/" + i
 
 // A game's six characters, or a channel's four.
 bool ValidId(const std::string& id) {
-    if (id.size() != 6 && id.size() != 4) return false;
-    for (char c : id)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return loader_file_id(id);
 }
 
-bool WriteAll(const std::string& path, const std::vector<std::uint8_t>& bytes) {
-    const std::string temp = path + ".part";
-    FILE* f = std::fopen(temp.c_str(), "wb");
-    if (!f) return false;
-    bool ok = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
-    ok = std::fclose(f) == 0 && ok;
-    // The old file goes only once the new one is whole (FAT's rename does
-    // not replace a file).
-    if (!ok) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    std::remove(path.c_str());
-    if (std::rename(temp.c_str(), path.c_str()) != 0) {
-        std::remove(temp.c_str());
-        return false;
-    }
-    return true;
-}
-
-CoverFetch FetchNow(const std::string& game_id, std::string& error) {
-    if (!ValidId(game_id)) return CoverFetch::NotFound;
-    mkdir("sd:/riftwii", 0777);
-    mkdir(kDir, 0777);
-    for (const std::string& art_id : gametdb_art_ids(game_id)) {
-        for (const std::string& region : cover_regions(game_id, MenuLanguage())) {
-            std::vector<std::uint8_t> png;
-            std::string why;
-            if (!HttpGet(disc_art_url(region, art_id), png, why, kMaxPng, 15000)) {
-                // A refusal means none in this region (the covers' rule,
-                // riftwii/coverart.hpp); anything else is no answer at all.
-                if (cover_answer_means_missing(http_answered_status(why))) continue;
-                error = why;
-                return CoverFetch::NoAnswer;
-            }
-            // Kept as GameTDB sent it, once it is known to be a picture the
-            // page can show.
-            std::vector<std::uint8_t> rgba;
-            int w = 0, h = 0;
-            if (!DecodePngRgba(png, rgba, w, h, why)) {
-                if (took_out_of_memory()) return CoverFetch::NotFound;
-                logf("Disc art: GameTDB's %s disc of %s: %s\n", region.c_str(), game_id.c_str(), why.c_str());
-                continue;
-            }
-            if (w < 8 || h < 8 || w > kDiscArtMaxSide || h > kDiscArtMaxSide) {
-                logf("Disc art: GameTDB's %s disc of %s is an unusable %dx%d\n", region.c_str(), game_id.c_str(), w, h);
-                continue;
-            }
-            if (!WriteAll(StorePath(game_id), png)) {
-                error = "cannot write " + StorePath(game_id) + " (card full?)";
-                return CoverFetch::Failed;
-            }
-            std::remove(MissPath(game_id).c_str());
-            logf("Disc art: %s stored (%s, %dx%d)\n", game_id.c_str(), region.c_str(), w, h);
-            return CoverFetch::Stored;
-        }
-    }
-    WriteAll(MissPath(game_id), {});
-    logf("Disc art: GameTDB has no disc picture of %s\n", game_id.c_str());
-    return CoverFetch::NotFound;
-}
-
-struct Background {
-    std::string id;
-    CoverFetch got = CoverFetch::Failed;
-    std::string error;
-};
-Background g_background;
+constexpr ArtDownload kDownload{ArtKind::Disc, kDir, "disc", kMaxPng, StorePath, MissPath, nullptr};
+ArtJob g_background;
 
 void RunBackgroundFetch() {
     OutOfMemoryScope out_of_memory;
-    g_background.got = FetchNow(g_background.id, g_background.error);
+    g_background.got = kDownload.Fetch(g_background.id, {}, g_background.error);
     if (g_background.got != CoverFetch::Stored && out_of_memory.failed()) {
         g_background.got = CoverFetch::NotFound;
         g_background.error = "out of memory";
@@ -140,24 +69,13 @@ bool DiscArtWanted(const std::string& game_id) {
 }
 
 bool StartDiscArtFetch(const std::string& game_id) {
-    if (!g_background.id.empty() || NetBackgroundBusy()) return false;
-    g_background = Background{};
-    g_background.id = game_id;
-    if (NetRunInBackground(RunBackgroundFetch)) return true;
-    g_background.id.clear();
-    return false;
+    return g_background.Prepare(game_id) && g_background.Launch(RunBackgroundFetch);
 }
 
 const std::string& DiscArtFetchGame() { return g_background.id; }
 
 bool TakeDiscArtFetch(std::string& game_id, CoverFetch& got, std::string& error) {
-    if (g_background.id.empty() || NetBackgroundBusy()) return false;
-    NetWaitForBackground();
-    game_id = g_background.id;
-    got = g_background.got;
-    error = g_background.error;
-    g_background.id.clear();
-    return true;
+    return g_background.Take(game_id, got, error);
 }
 
 bool LoadDiscArt(const std::string& game_id, DiscArt& out) {

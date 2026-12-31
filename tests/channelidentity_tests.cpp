@@ -6,7 +6,6 @@
 #include <gccore.h>
 #include <ogc/es.h>
 
-#include <cstdarg>
 #include <cstring>
 #include <iostream>
 #include <limits>

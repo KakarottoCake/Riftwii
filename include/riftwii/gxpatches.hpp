@@ -77,13 +77,38 @@ bool gx_kirby_game(const std::string& game_id);
 // set: Resident Evil 4 Wii Edition does at its title screen. Whatever a
 // loader puts below the FST is wiped, so RiftWii's blobs stay out.
 bool game_clears_mem1_top(const std::string& game_id);
-// Of those, the ones whose SDK maps no MEM2 for instructions: the runtime
+// Games that use the bottom of MEM2 themselves, whatever the MEM2 arena's
+// start says (Twilight Princess). Their code can stay in MEM1; all state
+// and buffers in MEM2 must instead be reserved from its top.
+bool game_keeps_mem2_bottom(const std::string& game_id);
+// The end of that private memory, excluded from every top reservation.
+constexpr std::uint32_t kGameMem2BottomEnd = 0x91100000;
+// Of the games that clear MEM1's top, the ones whose SDK maps no MEM2 for instructions: the runtime
 // (an RVZ's reads, a pack's files) cannot move its code to the top of MEM2
 // for them, and stays below the FST, where the game overwrites it.
 bool game_runs_no_mem2_code(const std::string& game_id);
+// Games whose own heaps leave too little of MEM1 for the runtime's code
+// (a pack's files, saves on the card, an RVZ): it goes to MEM2 with its
+// data, and only the small jumps into it stay at the MEM1 arena's top. The
+// adapter, screenshots and crash recorder stay where they are. Never a game
+// of game_runs_no_mem2_code.
+bool game_needs_runtime_code_in_mem2(const std::string& game_id);
 // Games that need nearly all of MEM2, so the few hundred KB an RVZ's reader
 // takes in game can be too much (the menu says so before an RVZ launch).
 bool game_needs_most_of_mem2(const std::string& game_id);
+bool game_shares_music_beat(const std::string& game_id);
+bool game_polls_one_remote(const std::string& game_id);
+bool game_times_its_draw_wait(const std::string& game_id);
+bool game_leaves_timer_unset(const std::string& game_id);
+bool game_resets_a_hung_chip(const std::string& game_id);
+bool game_records_freezes(const std::string& game_id);
+bool game_polls_connected_remotes(const std::string& game_id);
+bool game_loads_until_remote_connects(const std::string& game_id);
+bool game_loads_in_small_reads(const std::string& game_id);
+
+// GameCube games that write past ArenaHi into MEM1's top. The loader
+// raises ArenaLo and keeps its runtime below the game's arena instead.
+bool gc_game_clears_mem1_top(const std::string& game_id);
 
 // GameCube games (the native loader, gcnative.cpp) whose ARAM addresses
 // must stay as the SDK gives them: raising them to 0x10004000, for the
@@ -112,6 +137,16 @@ bool gc_keeps_aram_addresses(const std::string& game_id);
 // scene heap destroyed the global archive during scene cleanup after
 // the progressive prompt.
 bool gc_loads_use_queued_heap(const std::string& game_id);
+
+// Why a GameCube game's 16:9 stays off whatever is picked
+// (gc_widescreen_on): widening its 3D camera (GXSetProjection's
+// perspective projections, gcnative.cpp) was seen to go wrong in it, or
+// in a game made from it. The game page dims the row and says so.
+enum class GcWidescreenOff {
+    no,             // 16:9 as picked
+    screen_copies,  // seen wrong on a Wii (a doubled picture, smears): Sunshine and its mods
+};
+GcWidescreenOff gc_widescreen_off(const std::string& game_id);
 
 // GameCube games whose restart (Reset, riftwii/gcreset.hpp) is known to
 // work: MEM1 put back as it was at the jump and the game started at its

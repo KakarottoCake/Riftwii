@@ -5,7 +5,8 @@
 namespace riftwii::wii {
 
 // Scoped loading/copying activity. Nested callers share one pulse, and the
-// last return (success, cancellation or failure) leaves the light off.
+// last return (success, cancellation or failure) leaves the light off. No
+// pulse (and no GPIO write) while a cIOS is running or the setting is off.
 class DiscLightActivity {
 public:
     DiscLightActivity();

@@ -1,49 +1,42 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/titles.hpp"
+#include "riftwii/loaderfiles.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 namespace {
 
 constexpr std::size_t kMaxTitle = 200;
 
-std::string trim(const std::string& s) {
-    std::size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
-    return s.substr(a, b - a);
+std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
+
+std::string image_folder(const std::string& path) {
+    const std::size_t slash = path.rfind('/');
+    if (slash == std::string::npos || slash == 0) return {};
+    const std::size_t parent = path.rfind('/', slash - 1);
+    const std::size_t start = parent == std::string::npos ? 0 : parent + 1;
+    return path.substr(start, slash - start);
 }
 
-// A cut at `limit` bytes moved back to the start of a UTF-8 character,
-// so a long name never ends inside one (as riftwii/profiles.hpp does).
-std::size_t utf8_cut(const std::string& text, std::size_t limit) {
-    if (text.size() <= limit) return text.size();
-    std::size_t at = limit;
-    while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;
-    return at;
-}
-bool plausible_id(const std::string& id) {
-    if (id.size() != 4 && id.size() != 6) return false;
-    for (char c : id) {
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    }
-    return true;
+std::string bracketed_id(const std::string& name) {
+    const std::string trimmed = trim(name);
+    if (trimmed.size() < 8 || trimmed.back() != ']' || trimmed[trimmed.size() - 8] != '[') return {};
+    const std::string id = trimmed.substr(trimmed.size() - 7, 6);
+    return game_id_characters(id) ? id : "";
 }
 
 }  // namespace
 
 void TitleTable::add_text(const std::string& text, const std::set<std::string>* wanted) {
-    std::size_t at = 0;
-    while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
-        if (end == std::string::npos) end = text.size();
-        const std::string line = text.substr(at, end - at);
-        at = end + 1;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
         const std::size_t eq = line.find(" = ");
         if (eq == std::string::npos) continue;
         const std::string id = trim(line.substr(0, eq));
         std::string title = trim(line.substr(eq + 3));
-        if (!plausible_id(id) || id == "TITLES" || title.empty()) continue;  // "TITLES = <source>" header
+        if (!loader_file_id(id) || id == "TITLES" || title.empty()) continue;  // "TITLES = <source>" header
         if (wanted && wanted->count(id) == 0) continue;
         if (title.size() > kMaxTitle) title.resize(utf8_cut(title, kMaxTitle));
         titles_[id] = title;
@@ -61,25 +54,23 @@ const std::string* TitleTable::find_exact(const std::string& id) const {
     return it == titles_.end() ? nullptr : &it->second;
 }
 
+const std::string* TitleTable::find_code(const std::string& code) const {
+    if (code.size() != 4) return nullptr;
+    // The map is sorted: the code's own line, if any, comes first, then
+    // the IDs that start with it.
+    const auto it = titles_.lower_bound(code);
+    if (it == titles_.end() || it->first.compare(0, 4, code) != 0) return nullptr;
+    return &it->second;
+}
+
 std::string id_from_image_path(const std::string& path) {
     const std::size_t file_slash = path.find_last_of('/');
     const std::string file = file_slash == std::string::npos ? path : path.substr(file_slash + 1);
     const std::size_t dot = file.find_last_of('.');
     const std::string stem = dot == std::string::npos ? file : file.substr(0, dot);
-    if (stem.size() == 6 && plausible_id(stem)) return stem;
-    const auto bracketed = [](const std::string& name) -> std::string {
-        const std::string t = trim(name);
-        if (t.size() < 8 || t.back() != ']' || t[t.size() - 8] != '[') return "";
-        const std::string id = t.substr(t.size() - 7, 6);
-        return plausible_id(id) ? id : "";
-    };
-    if (file_slash != std::string::npos && file_slash > 0) {
-        const std::size_t dir_slash = path.find_last_of('/', file_slash - 1);
-        const std::size_t from = dir_slash == std::string::npos ? 0 : dir_slash + 1;
-        const std::string id = bracketed(path.substr(from, file_slash - from));
-        if (!id.empty()) return id;
-    }
-    return bracketed(stem);
+    if (stem.size() == 6 && loader_file_id(stem)) return stem;
+    const std::string id = bracketed_id(image_folder(path));
+    return id.empty() ? bracketed_id(stem) : id;
 }
 
 std::size_t sort_name_start(const std::string& title) {
@@ -91,12 +82,84 @@ std::size_t sort_name_start(const std::string& title) {
     return at < title.size() ? at : 0;
 }
 
+namespace {
+
+// The plain letters of U+00C0 to U+00FF, one per code point. '*' keeps the
+// character as it is (the multiplication and division signs); the others
+// that stand for more than one letter: '1' "ae", '2' "th", '3' "ss".
+constexpr char kLatin1Letters[] =
+    "aaaaaa1ceeeeiiiidnooooo*ouuuuy23"
+    "aaaaaa1ceeeeiiiidnooooo*ouuuuy2y";
+// The same for U+0100 to U+017F (Latin Extended-A): '4' "ij", '5' "oe".
+constexpr char kLatinExtendedLetters[] =
+    "aaaaaacccccccc" "dddd" "eeeeeeeeee" "gggggggg" "hhhh" "iiiiiiiiii" "44" "jj" "kkk" "llllllllll"
+    "nnnnnnnnn" "oooooo" "55" "rrrrrr" "ssssssss" "tttttt" "uuuuuuuuuuuu" "ww" "yyy" "zzzzzz" "s";
+static_assert(sizeof kLatin1Letters == 65, "one letter for each of U+00C0 to U+00FF");
+static_assert(sizeof kLatinExtendedLetters == 129, "one letter for each of U+0100 to U+017F");
+
+// What one table letter stands for.
+const char* plain_letters(char letter) {
+    switch (letter) {
+    case '1': return "ae";
+    case '2': return "th";
+    case '3': return "ss";
+    case '4': return "ij";
+    case '5': return "oe";
+    default: return nullptr;
+    }
+}
+
+}  // namespace
+
+std::string sort_key(const std::string& name) {
+    std::string key;
+    key.reserve(name.size());
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        if (c < 0x80) {
+            key += static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+            continue;
+        }
+        // A two-byte UTF-8 character from U+00C0 to U+017F: lead byte C3,
+        // C4 or C5 and a continuation byte.
+        const bool two_bytes = (c == 0xC3 || c == 0xC4 || c == 0xC5) && i + 1 < name.size() &&
+                               (static_cast<unsigned char>(name[i + 1]) & 0xC0) == 0x80;
+        const unsigned code_point =
+            two_bytes ? ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(name[i + 1]) & 0x3Fu) : 0;
+        char letter = '*';
+        if (code_point >= 0xC0 && code_point <= 0xFF) letter = kLatin1Letters[code_point - 0xC0];
+        else if (code_point >= 0x100 && code_point <= 0x17F) letter = kLatinExtendedLetters[code_point - 0x100];
+        if (letter == '*') {
+            key += static_cast<char>(c);
+            continue;
+        }
+        if (const char* letters = plain_letters(letter)) key += letters;
+        else key += letter;
+        ++i;  // the continuation byte
+    }
+    return key;
+}
+
+bool sort_name_less(const std::string& a, const std::string& b) {
+    const std::string key_a = sort_key(a);
+    const std::string key_b = sort_key(b);
+    if (key_a != key_b) return key_a < key_b;
+    return a < b;
+}
+
+char sort_letter(const std::string& title) {
+    const std::string key = sort_key(title.substr(sort_name_start(title)));
+    const char first = key.empty() ? 0 : key[0];
+    if (first >= 'a' && first <= 'z') return static_cast<char>(first - 'a' + 'A');
+    // Bytes from 0x80 sort after every ASCII letter: another script.
+    if (static_cast<unsigned char>(first) >= 0x80) return kOtherScriptLetter;
+    return '#';
+}
+
 std::string folder_title(const std::string& path, const std::string& id) {
-    const std::size_t file_slash = path.find_last_of('/');
-    if (file_slash == std::string::npos || file_slash == 0) return "";
-    const std::size_t dir_slash = path.find_last_of('/', file_slash - 1);
-    if (dir_slash == std::string::npos) return "";
-    const std::string folder = path.substr(dir_slash + 1, file_slash - dir_slash - 1);
+    // A relative folder alone can identify the disc but not supply its title.
+    if (path.find('/') == path.rfind('/')) return {};
+    const std::string folder = image_folder(path);
     const std::string suffix = "[" + id + "]";
     if (folder.size() <= suffix.size() || folder.compare(folder.size() - suffix.size(), suffix.size(), suffix) != 0) {
         return "";
@@ -113,14 +176,8 @@ namespace {
 // [GM4E05]" holding a GM4E01 disc), whose name the database's entry for
 // the original would hide. Empty otherwise.
 std::string renamed_folder_title(const std::string& path, const std::string& id) {
-    const std::size_t file_slash = path.find_last_of('/');
-    if (file_slash == std::string::npos || file_slash == 0) return "";
-    const std::size_t dir_slash = path.find_last_of('/', file_slash - 1);
-    if (dir_slash == std::string::npos) return "";
-    const std::string folder = trim(path.substr(dir_slash + 1, file_slash - dir_slash - 1));
-    if (folder.size() < 8 || folder.back() != ']' || folder[folder.size() - 8] != '[') return "";
-    const std::string folder_id = folder.substr(folder.size() - 7, 6);
-    if (!plausible_id(folder_id) || folder_id == id) return "";
+    const std::string folder_id = bracketed_id(image_folder(path));
+    if (folder_id.empty() || folder_id == id) return "";
     return folder_title(path, folder_id);
 }
 

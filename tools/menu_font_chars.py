@@ -111,9 +111,8 @@ def japanese_missing_characters(font_path=FULL_FONT, repo=REPO):
     return sorted(ord(c) for c in shown if ord(c) not in font and c not in " \t")
 
 
-def korean_missing_characters(repo=REPO):
-    """Printable ko.po characters, all 2,350 common syllables and Jamo."""
-    font = read_cmap(os.path.join(repo, "wii", "font", "korean.ttf"))
+def korean_required_characters(repo=REPO):
+    """Printable ko.po characters, KS X 1001 syllables, Jamo and the saved title list."""
     with open(os.path.join(repo, "wii", "lang", "ko.po"), encoding="utf-8") as source:
         wanted = {ord(char) for char in source.read() if char.isprintable()}
     for lead in range(0xB0, 0xC9):
@@ -126,7 +125,12 @@ def korean_missing_characters(repo=REPO):
         for line in source:
             if line.strip() and not line.startswith("#"):
                 wanted.update(int(point, 16) for point in line.split())
-    return sorted(wanted - font)
+    return wanted
+
+
+def korean_missing_characters(repo=REPO):
+    font = read_cmap(os.path.join(repo, "wii", "font", "korean.ttf"))
+    return sorted(korean_required_characters(repo) - font)
 
 
 def main():

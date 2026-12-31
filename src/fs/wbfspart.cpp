@@ -9,6 +9,7 @@
 #include "riftwii/disc.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
@@ -16,10 +17,6 @@ namespace {
 constexpr std::uint32_t kHeaderBytes = 12;          // magic, sector count, two shifts, version, padding
 constexpr std::uint64_t kWiiDiscSectors = 143432ull * 2;  // 32 KiB sectors of a dual-layer disc
 constexpr std::uint32_t kDiscHeaderCopy = 0x100;
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 // Bytes of a run of device blocks, read a block at a time where a read is
 // not block aligned.
@@ -124,26 +121,6 @@ bool parse_wbfs_header(const std::uint8_t* block, WbfsLayout& out, std::string& 
     return true;
 }
 
-bool find_wbfs_partition(const BlockReader& reader, WbfsPartition& out, std::string& error) {
-    if (!reader) {
-        error = "no block reader";
-        return false;
-    }
-    std::uint8_t mbr[512];
-    if (!reader(0, 1, mbr)) {
-        error = "cannot read block 0";
-        return false;
-    }
-    if (try_partition(reader, 0, 0, out, error)) return true;
-    if (!error.empty()) return false;
-    for (const DrivePartition& p : drive_partitions(reader, mbr)) {
-        if (try_partition(reader, p.lba, p.blocks, out, error)) return true;
-        if (!error.empty()) return false;
-    }
-    error = "no WBFS partition found";
-    return false;
-}
-
 bool find_wbfs_partitions(const BlockReader& reader, std::vector<WbfsPartition>& out, std::string& error) {
     out.clear();
     std::uint8_t block0[512];
@@ -189,12 +166,18 @@ bool find_wbfs_partitions(const BlockReader& reader, std::vector<WbfsPartition>&
 }
 
 bool list_wbfs_discs(const BlockReader& reader, const WbfsPartition& partition, std::vector<WbfsDisc>& out,
-                     std::vector<std::string>& skipped, std::string& error) {
+                     std::vector<std::string>& skipped, std::string& error, bool (*stop)()) {
     out.clear();
     skipped.clear();
     const WbfsLayout& l = partition.layout;
     bool any_read = false;
     for (std::uint32_t slot : l.used) {
+        if (stop && stop()) {
+            out.clear();
+            skipped.clear();
+            error = "WBFS listing deferred";
+            return false;
+        }
         const std::uint64_t lba = partition.lba + 1 + std::uint64_t(slot) * l.disc_info_sectors;
         std::uint8_t block[512];
         if (!reader(lba, 1, block)) {

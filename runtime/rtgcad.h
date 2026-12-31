@@ -79,6 +79,26 @@ extern "C" {
 #define GCAD_SWITCH_ANSWER_MS 1000u /* a Switch Pro start-up message's answer is waited for this long */
 #define GCAD_SETTLE_MS 500u       /* v5: a newly listed adapter is set up this long after the change */
 
+static inline int8_t gcad_relative(uint8_t raw, uint8_t origin) {
+    const int32_t v = (int32_t)raw - (int32_t)origin;
+    return (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v);
+}
+
+/* Whether one of a report's six analog bytes (stick x, y, substick x, y,
+ * L, R) reads as a pad at rest: a stick near the middle, a trigger let
+ * go. */
+static inline int gcad_axis_at_rest(uint32_t axis, uint8_t value) {
+    if (axis >= 4) return value <= GCAD_ORIGIN_TRIGGER_MAX;
+    return value >= 128 - GCAD_ORIGIN_SPREAD && value <= 128 + GCAD_ORIGIN_SPREAD;
+}
+
+static inline uint8_t gcad_steady_reads(uint32_t axis, uint8_t value, uint8_t previous, uint8_t reads) {
+    const int change = (int)value - (int)previous;
+    if (!gcad_axis_at_rest(axis, value)) return 0;
+    if (change < -GCAD_ORIGIN_STEADY_STEP || change > GCAD_ORIGIN_STEADY_STEP) return 1;
+    return reads < GCAD_ORIGIN_STEADY_READS ? (uint8_t)(reads + 1) : reads;
+}
+
 /* /dev/usb/hid ioctls. */
 #define GCAD_V4_GET_DEVICE_CHANGE 0u
 #define GCAD_V4_CONTROL 2u
@@ -103,7 +123,7 @@ extern "C" {
 
 /* Request slots: each has at most one request in flight. */
 #define GCAD_TAG_CHANGE 1u   /* device list, then (v5) AttachFinish */
-#define GCAD_TAG_SETUP 2u    /* v5: Attach, SuspendResume, GetDeviceInfo */
+#define GCAD_TAG_SETUP 2u    /* v5: SuspendResume, GetDeviceInfo */
 #define GCAD_TAG_IN 3u       /* the report poll */
 #define GCAD_TAG_OUT 4u      /* init, then rumble */
 #define GCAD_TAG_STOP 5u     /* gcad_stop's cancels, and a Switch Pro's stuck start-up */
@@ -137,7 +157,6 @@ extern "C" {
 #define GCAD_EV_FIRST_REPORT 9u /* a = device id, b = the four ports' status bytes, port 1 highest */
 #define GCAD_EV_ORIGIN 10u   /* a = port | how << 8 | L << 16 | R << 24, b = stick x, y, substick x, y (x highest) */
 
-/* How a port's origin was taken (GCAD_EV_ORIGIN). */
 #define GCAD_EV_HID_FOUND 11u /* a = VID/PID, b = device id */
 #define GCAD_EV_HID_MISSING 12u /* a = VID/PID: no mapping, never claimed */
 #define GCAD_EV_HID_LOST 13u /* a = VID/PID */
@@ -170,6 +189,7 @@ extern "C" {
 #define GCAD_HID_SWITCH_READ 17u
 #define GCAD_HID_DIAGS 18u
 
+/* How a port's origin was taken (GCAD_EV_ORIGIN). */
 #define GCAD_ORIGIN_RESTING 0u /* from a reading of the pad at rest */
 #define GCAD_ORIGIN_MIDDLE 1u  /* nothing steady at rest for GCAD_ORIGIN_WAIT_MS: the axes not settled took the middle */
 #define GCAD_ORIGIN_RECAL 2u   /* X+Y+Start held */
@@ -193,7 +213,57 @@ typedef struct gcad_pad {
     int8_t stick_x, stick_y, substick_x, substick_y;
     uint8_t trigger_l, trigger_r;
     uint8_t wireless;          /* a WaveBird receiver: no rumble */
+    uint8_t extra;             /* GCAD_EXTRA_*: what a GameCube controller has no button for (USB pads) */
 } gcad_pad;
+
+/* gcad_pad.extra: the buttons a USB pad has beyond a GameCube controller's,
+ * by name and position, as a Wii U Pro Controller's are (the top shoulders
+ * L and R, the lower ones ZL and ZR, Select/Share/Create/Back as -, the
+ * home or logo button HOME). Its `buttons` stay as before: GameCube games
+ * and the GameCube controller shapes never read these. In the spare byte
+ * gcad_pad had (sizeof 10 either way). */
+#define GCAD_EXTRA_L 0x01u
+#define GCAD_EXTRA_R 0x02u
+#define GCAD_EXTRA_ZL 0x04u
+#define GCAD_EXTRA_ZR 0x08u
+#define GCAD_EXTRA_MINUS 0x10u
+#define GCAD_EXTRA_HOME 0x20u
+/* The decoder knows the pad's four shoulder buttons: the Classic
+ * Controller's L, R, ZL and ZR come from the bits above, not from the
+ * GameCube L, R and Z (a pad without it keeps the GameCube shape). */
+#define GCAD_EXTRA_SHOULDERS 0x40u
+/* The pad has a HOME button of its own (a layout's Home key, an Xbox 360
+ * pad's Guide, a Switch Pro's HOME), held or not. Played by a Wii
+ * controller stand-in, that HOME opens the game's HOME Menu, so the combo
+ * on its port doesn't (pad_home_check). */
+#define GCAD_EXTRA_HAS_HOME 0x80u
+/* Only a Wii controller stand-in reads them (RT_PAD_STANDIN: those pad
+ * builds, whose driver is built with it and the form too, and the host
+ * tests), and not the one the other way round (RT_PAD_FORM_GAMECUBE,
+ * Classic Controllers as GameCube controllers): every other build leaves
+ * `extra` unwritten and unread, its code as before. */
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_FORM_GAMECUBE)
+#define GCAD_EXTRAS 1
+#else
+#define GCAD_EXTRAS 0
+#endif
+
+/* One port's reading, origin and rumble. The adapter has four; a pad link
+ * plays one controller and holds only the first (gcad.port is last in a
+ * link's part, GCAD_LINK_BYTES), so every loop over the ports stops at
+ * gcad.port_count. */
+typedef struct gcad_port_state {
+    uint8_t raw[9];            /* the latest report */
+    uint8_t origin[6];         /* stick x, y, substick x, y, L, R */
+    uint8_t origin_valid;
+    uint8_t recal_active;
+    uint8_t steady[6];         /* the last reading at rest, while the origin waits */
+    uint8_t steady_reads[6];   /* per axis: readings at rest in a row, each close to the one before */
+    /* Rumble: what the game wants and what the adapter last took. */
+    uint8_t rumble_want, rumble_sent, rumble_flight;
+    uint32_t origin_since;     /* when the wait for a reading at rest began */
+    uint32_t recal_since;
+} gcad_port_state;
 
 typedef struct gcad_descriptor {
     uint16_t packet_bytes;
@@ -212,7 +282,8 @@ typedef struct gcad_descriptor {
 /* An adapter port's status byte: the gray plug is in (rumble power). */
 #define GCAD_STATUS_RUMBLE_POWER 0x04u
 /* The driver's own layout for a wired Xbox 360 pad (no config file),
- * with room for its rumble messages: 96 bytes, 396 before #506. */
+ * with room for its rumble messages: 108 bytes (96 before the extra
+ * buttons, 396 before #506). */
 typedef struct gcad_xbox_layout {
     rthid_layout layout;
     uint8_t rumble[2 * GCAD_XBOX_RUMBLE_BYTES];
@@ -266,21 +337,6 @@ typedef struct gcad {
     int32_t dev_id;            /* -1: none */
     uint32_t change_time, link_time, data_time;
 
-    /* The latest report, per port. */
-    uint8_t raw[GCAD_PORTS][9];
-    uint8_t origin[GCAD_PORTS][6]; /* stick x, y, substick x, y, L, R */
-    uint8_t origin_valid[GCAD_PORTS];
-    uint8_t recal_active[GCAD_PORTS];
-    uint32_t origin_since[GCAD_PORTS];  /* when the wait for a reading at rest began */
-    uint8_t steady[GCAD_PORTS][6];      /* the last reading at rest, while the origin waits */
-    uint8_t steady_reads[GCAD_PORTS][6]; /* per axis: readings at rest in a row, each close to the one before */
-    uint32_t recal_since[GCAD_PORTS];
-
-    /* Rumble: what the game wants and what the adapter last took. */
-    uint8_t rumble_want[GCAD_PORTS];
-    uint8_t rumble_sent[GCAD_PORTS];
-    uint8_t rumble_flight[GCAD_PORTS];
-
     /* Counters for the logs. */
     uint32_t reports, bad_reports, errors, changes, links;
     int32_t last_error;
@@ -315,8 +371,6 @@ typedef struct gcad {
      * plugged in. */
     uint8_t switch_step, switch_reads, switch_answers, switch_retried, switch_logs;
     uint32_t diagnostic_seen;
-    uint32_t diagnostic_detail[GCAD_HID_DIAGS];
-    int32_t diagnostic_result[GCAD_HID_DIAGS];
     gcad_pad hid_pad;
     /* The device list's discovery records, asked (0) and answered (1):
      * one per new result, so retries every GCAD_RESCAN_MS cannot fill a
@@ -332,6 +386,9 @@ typedef struct gcad {
     gcad_xbox_layout* xbox;
     uint8_t ven;
     uint8_t led_port;          /* Xbox 360: the port its ring shows, 255: none yet */
+    uint8_t port_count;        /* entries of `port` this state holds: 1 in a pad link, else GCAD_PORTS */
+    /* Last of a pad link's part: a link holds port[0] only (GCAD_LINK_BYTES). */
+    gcad_port_state port[GCAD_PORTS];
     /* Only a list owner's (the adapter's, the ven list's) from here on:
      * a pad link is GCAD_LINK_BYTES long and never reaches them; an
      * owner stops after its version's list (GCAD_OWNER_BYTES). */
@@ -341,8 +398,11 @@ typedef struct gcad {
     int32_t excluded[RTHID_DEVICE_MAX]; /* non-HID interfaces, until unplugged */
     uint32_t device_count;
     rthid_device devices[RTHID_DEVICE_MAX];
-    gcad_descriptor descriptors[RTHID_DEVICE_MAX]; /* v4 list snapshot */
-    uint8_t change[0x600] __attribute__((aligned(32))); /* device list: v4 fills 0x600, v5 0x180; last */
+    /* The device list IOS writes: v4 fills 0x600, v5 0x180. A v5 owner
+     * stops after its 0x180 (GCAD_OWNER_BYTES), so what only v4 reads
+     * comes after the whole buffer. */
+    uint8_t change[0x600] __attribute__((aligned(32)));
+    gcad_descriptor descriptors[RTHID_DEVICE_MAX]; /* v4 list snapshot; last */
 } __attribute__((aligned(32))) gcad;
 
 /* Loader-filled catalog survives initialization; everything else is
@@ -355,11 +415,16 @@ typedef struct gcad_hub {
     gcad_xbox_layout xbox[GCAD_HID_PADS];
 } gcad_hub;
 
-/* A pad link's bytes: the part before the list owner's fields. */
-#define GCAD_LINK_BYTES ((uint32_t)((offsetof(gcad, ignored_count) + 31u) & ~31u))
-/* A list owner's bytes: up to the end of its version's device list. */
+/* A pad link's bytes: the part before the list owner's fields, with one
+ * port of the four. */
+#define GCAD_LINK_BYTES ((uint32_t)((offsetof(gcad, port) + sizeof(gcad_port_state) + 31u) & ~31u))
+/* A dormant list owner's bytes (gcad_links_init_ex): no list of its own,
+ * but all four ports, which the game's port calls still reach. */
+#define GCAD_DORMANT_BYTES ((uint32_t)((offsetof(gcad, ignored_count) + 31u) & ~31u))
+/* A list owner's bytes: up to the end of its version's device list (v4's
+ * descriptor snapshot after it). */
 #define GCAD_OWNER_BYTES(version) \
-    ((uint32_t)((offsetof(gcad, change) + ((version) == 4 ? 0x600u : 0x180u) + 31u) & ~31u))
+    ((uint32_t)((version) == 4 ? (sizeof(gcad) + 31u) & ~31u : (offsetof(gcad, change) + 0x180u + 31u) & ~31u))
 
 /* A Wii game's state, sized to what was plugged in at the launch: the
  * adapter (the /dev/usb/hid list owner), the ven list and an Xbox 360
@@ -371,8 +436,18 @@ typedef struct gcad_layout {
 
 static inline uint32_t gcad_align32(uint32_t n) { return (n + 31u) & ~31u; }
 
+/* Pad links for a launch that isn't a code build: one per USB pad plugged
+ * in (`plugged`), one per model the menu loaded a mapping for that isn't
+ * plugged in now (`models_away`: it can be plugged in mid-game; a game
+ * serves only models the menu saw), and one spare, for a second pad of a
+ * model in play. At most GCAD_HID_PADS; four used to be reserved always. */
+static inline uint32_t gcad_links_for_launch(uint32_t plugged, uint32_t models_away) {
+    const uint32_t links = plugged + models_away + 1u;
+    return links < GCAD_HID_PADS ? links : GCAD_HID_PADS;
+}
+
 /* `owner`: the /dev/usb/hid owner's bytes (GCAD_OWNER_BYTES, or
- * GCAD_LINK_BYTES when it lies dormant: no adapter or HID pad plugged in). */
+ * GCAD_DORMANT_BYTES when it lies dormant: no adapter or HID pad plugged in). */
 static inline void gcad_layout_for(gcad_layout* l, uint32_t owner, uint32_t links, int ven, uint32_t layout_bytes) {
     uint32_t at = gcad_align32(owner);
     l->ven = ven ? at : 0;
@@ -404,8 +479,8 @@ void gcad_env_invalidate(gcad* g, void* p, uint32_t len);
 void gcad_env_event(gcad* g, uint32_t code, uint32_t a, int32_t b);
 
 /* Zeroes the state. `version` is what GetVersion answered (4 or 5). */
-void gcad_init(gcad* g, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
-/* The same for a state `bytes` long (GCAD_OWNER_BYTES or GCAD_LINK_BYTES). */
+/* The state is `bytes` long (GCAD_OWNER_BYTES, GCAD_DORMANT_BYTES or
+ * GCAD_LINK_BYTES: a state shorter than GCAD_DORMANT_BYTES holds one port). */
 void gcad_init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
 void gcad_hub_init(gcad_hub* hub, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
 /* `count` pad links, `stride` bytes apart: sizeof(gcad) in a gcad_hub,
@@ -413,7 +488,7 @@ void gcad_hub_init(gcad_hub* hub, void* env_ctx, int32_t fd, uint32_t version, u
 void gcad_links_init(gcad* adapter, gcad* pads, uint32_t count, uint32_t stride, rthid_catalog* catalog,
                      void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms);
 /* gcad_links_init for an owner `owner_bytes` long (GCAD_OWNER_BYTES, or
- * GCAD_LINK_BYTES when `dormant`: it asks for no list of its own, as a
+ * GCAD_DORMANT_BYTES when `dormant`: it asks for no list of its own, as a
  * code build started with no adapter and no HID pad, #496). */
 void gcad_links_init_ex(gcad* adapter, uint32_t owner_bytes, int dormant, gcad* pads, uint32_t count,
                         uint32_t stride, rthid_catalog* catalog, void* env_ctx, int32_t fd, uint32_t version,
@@ -452,7 +527,7 @@ void gcad_refresh_hid(gcad* adapter, uint32_t now);
 /* The adapter's device id when the loader already knows it: v5 hands
  * its device list out once per change, to whoever asks first, and the
  * menu's USB had it; the list request still goes out, for later changes.
- * Call it right after gcad_init. */
+ * Call it right after gcad_init_bytes. */
 void gcad_expect(gcad* g, int32_t dev_id);
 /* Starts the first device list, retries what failed, notices silence.
  * Call it often (every PADRead). `now` is a free-running tick count. */
@@ -470,19 +545,13 @@ uint32_t gcad_read_ports(gcad* g, uint32_t taken, gcad_pad out[GCAD_PORTS], uint
 void gcad_rumble(gcad* g, uint32_t port, uint32_t command);
 /* Stops for good: cancels what is in flight (Shutdown for the device
  * list, the endpoints' transfers) and sends nothing more. Done when
- * gcad_idle is 1; then v5 releases the device and the handle may close. */
+ * gcad_idle is 1; the caller can then close the handle. */
 void gcad_stop(gcad* g, uint32_t now);
 int gcad_idle(const gcad* g);
-/* v5: gives the device back (after gcad_stop is idle). */
-void gcad_release(gcad* g);
 
 /* Pure helpers (the host tests use them too). */
 uint32_t gcad_get32(const uint8_t* p);
 void gcad_put32(uint8_t* p, uint32_t v);
-/* The adapter in a v4 list: its device id, or -1. */
-int32_t gcad_find_v4(const uint8_t* list, uint32_t list_bytes);
-/* The adapter in a v5 list of `count` entries: its device id, or -1. */
-int32_t gcad_find_v5(const uint8_t* list, uint32_t count);
 /* A report's port: 1 and `out` when a controller is plugged in. */
 int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out);
 /* 1 when `now` differs from `before` the way the SDK's PADRead counts a

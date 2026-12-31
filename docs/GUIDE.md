@@ -8,6 +8,22 @@ you want to know more.
 
 For third-party emulators, see [Emulators](#emulators) below.
 
+### Choose controller numbers
+
+Press HOME in RiftWii and select the P1–P4 battery button, **Player
+numbers**. Choose **Assign** under a player, release the opening button,
+then press a button on that player's Wii Remote or Wii U Pro Controller.
+A controller moved from another player leaves that player empty. Assign
+the displaced controller too if you want to keep using it; otherwise it
+disconnects when you close the screen. Waiting ends after 15 seconds if
+no button is pressed. Closing without changes keeps everything as it was.
+
+The chosen numbers take effect when a Wii game starts; RiftWii's menu
+keeps its current controller numbers. Controllers must already be paired
+with the console using SYNC. GameCube ports, USB controllers and the Wii U
+GamePad keep their existing behavior. Dolphin does not save this order.
+GameCube games currently keep their own Bluetooth connection order.
+
 ### Step 1: Check you have these
 
 - [ ] A **Wii**, or a **Wii U**, with the **Homebrew Channel** on it.
@@ -17,7 +33,7 @@ For third-party emulators, see [Emulators](#emulators) below.
 - [ ] A **computer** to copy files to the SD card.
 - [ ] Your **games**: the disc, or game files (`.wbfs`, `.iso` or `.rvz`).
 - [ ] **Only if you play Wii games from files** (or any game from a USB
-  drive): the **d2x cIOS** v11 (beta3 is best) in slot 249, 250 or 251.
+  drive): the **d2x cIOS** v11 beta3 in slots 248, 249, 250 and 251.
   Follow [wii.hacks.guide/cios](https://wii.hacks.guide/cios) to install
   it. Discs, and GameCube games on the SD card, don't need it.
 
@@ -86,6 +102,22 @@ XML file decides where its folders must be. That's the same layout
 Riivolution uses, so packs you already have work as they are. (A USB
 drive works too: `usb:/riivolution`.)
 
+To keep the XML files elsewhere, open **Settings > Drives > Pack folder**,
+choose **Choose a folder**, open the folder on SD or USB, and press **Use
+this folder**. For example, `usb:/mods/riivolution`. RiftWii reads it after
+the usual `sd:/riivolution` and `sd:/apps/riivolution` folders and the USB
+drive's usual folders, so those keep working as before. **Use default
+folders** clears the extra folder.
+Packs are read again when you leave Settings.
+
+The XML still decides where the pack's files live: a relative `root` starts
+beside the XML, and an absolute `root` starts at the top of the same drive.
+Moving only the XML does not move those files. Saved choices stay in
+`sd:/riftwii/choices`, shared Riivolution settings in `sd:/riivolution/config`,
+and pack saves stay on SD. Choosing a pack folder does not move existing
+files or saves. USB packs need d2x and a FAT32 or NTFS drive with 512-byte
+sectors; RiftWii stops before launch if it cannot read the drive's files.
+
 ### Step 5: Start RiftWii
 
 1. Put the SD card (and the USB drive, if you use one) in the Wii.
@@ -123,6 +155,10 @@ a game that has none and choose **Play**.
 If you're not sure, pick **SD, from Wii save**: your mod gets its own
 save, and your real Wii save stays safe.
 
+**RiftPlay** (netplay) uses the host's save for everyone. The host plays on the game's save on the SD card: the folder its **Saves** choice uses, or the *SD, from Wii save* folder when Saves keep it on the Wii. When there's no SD save yet, RiftWii copies the Wii's save there first, except when the game's Saves is *SD, fresh start*: then the host starts with no save (the launch stops and says how much room it needs if the card is too full). The launch screen says which it did. The other consoles play on a copy of it, and their own saves aren't touched. After the game, the first Home screen asks the guest once whether to **Keep** that save as the game's SD save (the *SD, from Wii save* folder, which a host plays on when Saves is *On the Wii* or *SD, from Wii save*) or **Delete** it. If the game already has an SD save, RiftWii asks before replacing it and keeps the old one as a backup, and the game's **Saves** page then has **Restore an older save** to bring it back. In the room, the host can pick **Saves: Fresh** so everyone starts a new save instead, the host's own saves untouched. A host whose save is on a USB drive picks another Saves choice for RiftPlay, or **Saves: Fresh** in the room. A pack that keeps its own saves is the exception: each console plays on, and writes to, its own save for it. The game also uses the host's language and TV shape on every console, so a guest whose TV is set the other way sees a stretched or squeezed picture (the setup screen says so).
+
+To play with friends online, see [RiftPlay](RIFTPLAY.md).
+
 ### Step 7: Put RiftWii on the Wii Menu (optional, but recommended)
 
 This needs the d2x cIOS from Step 1.
@@ -139,6 +175,16 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
 
 - **Wii game:** press **HOME**, choose **Wii Menu**, then **Yes**. With
   the RiftWii channel installed (Step 7), you land back in RiftWii.
+  Playing with a GameCube controller, in the adapter or in the Wii's
+  own GameCube ports? Hold **L, R, Z and Start** for two seconds to open
+  the game's HOME Menu; **Start** is its HOME button there. In the
+  Wii's own ports, plug the controller in before you start the game.
+  A USB controller with a HOME button of its own (an Xbox 360 pad's
+  Guide, a Switch Pro Controller's HOME, or a PlayStation pad's PS button
+  where its layout has a Home key, as RiftWii's own layouts do) playing
+  as a Classic Controller or a Wii Remote opens it with that button, in
+  every game, but the combo doesn't on it.
+  **Settings > Games > Leaving a game > HOME only** turns the combo off.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
 - **GameCube game:** **hold** for two seconds:
@@ -173,9 +219,13 @@ The rest of this guide explains everything in more detail.
   - `.wbfs` images (split `.wbf1`, `.wbf2`, ... too) or `.iso` images on
     the SD card or a USB drive. Wii images need a **d2x cIOS, v11 or
     newer** ([wii.hacks.guide/cios](https://wii.hacks.guide/cios)),
-    normally installed in slot 249, 250 or 251. Version v11 beta3 or
-    newer is recommended; earlier v11 betas get a reminder to update.
-    Older d2x versions and other cIOS types are refused. A USB drive may be FAT32 or NTFS, or a drive
+    installed in slots 248, 249, 250 and 251 as that guide does. Put
+    v11 beta3 (or newer) in all four. Different games use different
+    slots, so before a game from the SD card or a USB drive RiftWii
+    reminds you once a session when none of the four has it ("Your cIOS
+    is out of date") or only some do ("Your cIOS installation is
+    incomplete"). The game still starts. A game never starts on a slot
+    with a d2x older than v11 or another kind of cIOS. A USB drive may be FAT32 or NTFS, or a drive
     formatted as WBFS by a WBFS manager or USB loader (its games are
     listed straight from the drive). The SD card and the USB drive both
     need 512-byte sectors. A Wii U's own storage drive (formatted by the
@@ -220,12 +270,19 @@ for their folders and controllers.
 ### Home
 
 RiftWii reads the SD card and the USB drive and shows your games as
-tiles, with the disc drive first. At first it shows only games that
+tiles, with the disc drive first. The games it found the last time show
+at once while it reads the drives again; one you pick meanwhile opens
+as soon as they are read. At first it shows only games that
 have mod packs (they carry a **MODS** tag). The round button at the
-bottom left (or **1**) switches between games with mods, all games, **Homebrew** and,
+bottom left (or **1**) switches between **Mods** (the games with mods),
+**All games**, **Homebrew** and,
 once you have played something, **Recently played**, then
 **Favourites** once you mark a game as one (the star on its banner, or
-**Favourite** on its page). **Minus** and
+**Favourite** on its page). Homebrew apps can join Favourites too: open
+an app and press the star on its Start question (**1** on a Wii Remote,
+**Y** on a Classic or GameCube controller, **X** on the Wii U GamePad).
+Press it again to remove the app; a filled star means it is a favorite.
+**Minus** and
 **Plus** turn to the previous and next page of games (the arrows at the
 sides and the D-pad at a page's edge do too). **L/R** also turn pages on
 a Classic Controller or GameCube controller. On GameCube, pull all the
@@ -277,13 +334,33 @@ Pick one and confirm **Start**. The question says where the
 app will return when it exits. Use **Look for games again** after adding
 an app.
 
+For homebrew covers, put `<name>.png` in `sd:/riftwii/covers`, using the
+`<name>` from the app's `meta.xml`: for example, `ScummVM.png`. Its own
+3D case picture goes in `sd:/riftwii/covers3d/ScummVM.png`, and its full
+box scan in `sd:/riftwii/boxes/ScummVM.png`, in the same formats as games
+below. RiftWii removes `/ \ : * ? " < > |` and control characters from
+the name, and trims spaces and dots at its ends. Each folder also accepts
+the app's folder name (for `sd:/apps/scummvm`, use `scummvm.png`) as a
+fallback. Your pictures work offline and come before downloaded pictures;
+the metadata name wins over the folder name in each picture folder.
+Use **Look for games again** after adding or changing pictures. Channels
+continues to use the app's `icon.png`.
+
+Favorites follow the app's folder, so changing its metadata name keeps
+its star. Moving or renaming the folder makes it a different app.
+
 To put games in your own order in a tile view, hold **B** (**L** on a
 GameCube controller) and press **A** on a game. With the pointer, drag it
 and release A to put it down; hold it at a side to turn the page. Without
 the pointer, move it with the D-pad, press A to put it down, or B to cancel.
-**Settings > Home > Home order > Your order** keeps that order. Moving
-games is unavailable on the shelf, carousel and 3D ring, in searches,
-Recently played or Homebrew.
+**Settings > Home > Home order > Your order** keeps that order. Homebrew
+apps move the same way. They keep an order of their own, so moving one
+doesn't move apps in Favorites. Moving a tile while Home is in another
+order switches it to Your order. A game's move starts from the order you
+see. An app's move brings back the order you gave your games and
+Favorites before. Moving is unavailable on the shelf,
+carousel and 3D ring, in searches and in Recently played, and the Disc
+Channel stays first. Pressing B and A there shows a note that says why.
 
 With Screen Burn-In Reduction on in the Wii's own settings, the menu dims
 after five minutes without input, as the Wii Menu does. Any button, or
@@ -296,9 +373,10 @@ a game GameTDB has no cover for shows its name. To use your own cover,
 put a PNG named after the game's ID in `riftwii/covers` on the SD card
 or the USB drive: `sd:/riftwii/covers/RMCE01.png`. For a mod's own Home
 tile, add its tile key: `sd:/riftwii/covers/RMCE01@retro-rewind.png`
-(a tile without one shows the game's cover). Some mods are on GameTDB
-as games of their own (Retro Rewind, Project+): a mod's tile named
-like one, and like no other, gets that cover, kept under the tile key.
+(a tile without cover art of its own shows the game's cover). Some mods are
+on GameTDB as games of their own (Retro Rewind, Project+). Pick a
+**GameTDB entry** for the tile, or let RiftWii find one clear match by name.
+That cover is kept under the tile key.
 Your own cover comes
 before GameTDB's, works offline and is never written over. Some games
 have a second cover on GameTDB: switch to it with **GameTDB cover** in
@@ -308,9 +386,11 @@ the one you pick as your own; **Back to automatic** there removes it.
 **Home tiles** in
 Settings switches to 3D covers, the carousel, the shelf, channels or
 name tiles. The small **Layout** button at Home's top left shows the
-current layout. Press it to open six cards, then point at one or move
-left and right and press **A** to choose; **B** closes without changing
-anything. The current layout is marked when the picker opens. Classic
+current layout. Press it to open the six layouts and, on a second row,
+Home's four orders (*A to Z*, *Last played*, *Most played*, *Your
+order*, the same as Settings > Home > Home order). Point at one or move
+with the D-pad and press **A** to choose; **B** closes without changing
+anything. The current layout and order are marked when the picker opens. Classic
 Controller **ZR**, Wii U GamePad **R**, and a USB keyboard's **F2** open
 it too. GameCube L/R keep their page and letter controls; use the control-stick
 pointer to press Layout. In Channels, Layout and Search sit on the bottom
@@ -340,6 +420,19 @@ cover scan, fetched after the covers while Home is open and kept in
 with its name and its cover on the front. A mod's tile that gets its own
 cover from GameTDB (above) gets that mod's box too, when GameTDB has one,
 kept under the tile key; your own cover for the tile still comes first.
+
+To use your own box, put a whole case's scan (back, spine and front, as
+GameTDB's full covers are, for example 1024 x 680) in `riftwii/boxes` on
+the SD card, named as a cover is: `sd:/riftwii/boxes/RSBE01.png`, or a
+mod tile's key, `sd:/riftwii/boxes/RSBE01@project-v3-2-1.png`. Your own
+3D cover goes in `riftwii/covers3d` the same way, as a picture of the
+case like GameTDB's 3D covers: `sd:/riftwii/covers3d/RSBE01@project-v3-2-1.png`.
+They come before every other box or 3D cover of that tile or game, your
+own flat cover included, and a mod tile's need no GameTDB entry, so the
+tile can be called anything. RiftWii cuts each one the first time it is
+shown and keeps the cut copy beside it (`.own.rw2`, `.own.rw3`); replace
+the PNG and it is cut again. `riftwii/session.log` says when a picture
+can't be used and why.
 
 The **carousel** uses the same boxes, fanned out on an arc with every
 front showing: the one you're on stands forward in the middle, and the
@@ -389,7 +482,7 @@ only turns the automatic pictures on or off, not the picker. See
 
 Home already opens on the last game you played, unless **Home starts on**
 is set to **First page**. In **Settings > Home**, turn on
-**Start the last game right away** to start it after a five-second
+**Auto-start last game** to start it after a five-second
 countdown when RiftWii opens. It is off by default. Press any button to
 cancel, or hold B while RiftWii starts to skip it. If the game is gone,
 Home opens as usual. The disc drive is never started this way. The usual
@@ -413,10 +506,23 @@ pressed too.
   mods are on.
 
 - **The box** can be lit too (Left from Play, Up from Favourite, or
-  point at it). A shows it up close, as large as the screen takes; Down
-  turns it over to its back and Up to its front again, and B puts it
-  back. The back comes with the full cover the Home shelf downloads;
-  with only the small cover, there is a front alone.
+  point at it). A shows it up close as a real case, as large as the
+  screen takes, and you can look at it from any side:
+  - **A** turns it over to its back, or to its front again.
+  - **Left** and **Right**, held, spin it round. Tilting the Wii Remote to
+    one side while you point at the screen spins it that way too.
+  - **Up** and **Down**, held, tip its top towards you or away.
+  - With the pointer, hold **A** on it and drag: it turns and tips with
+    the pointer, and keeps turning a little when you let go.
+  - **2** (**Z** on a GameCube controller) slides the disc out of the
+    case's open side and back in, when **Disc art** is on and the game has
+    a disc picture. From the back you see the disc's silver underside.
+  - **B** puts the disc away, turns the box to its front and puts it back
+    on the page.
+
+  The back and spine come with the full cover the Home shelf downloads.
+  With only the small cover, the back is made up from the front, as on
+  the shelf.
 
 - **Mods** opens the packs made for this game. Each pack has an On/Off
   switch; once it is on, its settings show under it, with arrows on
@@ -428,8 +534,8 @@ pressed too.
   online, with the server it would use), the controllers it needs and
   those it also takes, each marked *Connected* or *Not connected* when
   the Wii can tell, and its story. The details come from GameTDB's
-  database of every Wii game, `sd:/riftwii/wiitdb-<language>.zip` (about
-  2 MB, in the menu's language with English where there is no
+  database of every Wii game, `sd:/riftwii/wiitdb-all-<language>.zip` (about
+  3 MB, with WiiWare, GameCube and homebrew apps; in the menu's language with English where there is no
   translation): the first visit offers to download it, and a `wiitdb.xml`
   another loader left on the card is used when it is there. The first page opened reads
   it for all your games at once (a few seconds); after that they open at
@@ -476,19 +582,39 @@ USB drive: choose another Saves option on its page.
   first visit downloads the latest cheats from the GeckoCodes archive
   (**Download** gets them again later; cheats you added yourself and
   values you filled in stay). Tick the ones you want; **Use cheats**
-  turns them all on or off. The list is a plain text file,
+  turns them all on or off. To find one in a long list, press the
+  magnifier at the top (or 1, Classic Controller Y, GameCube Y, GamePad
+  X) and type words of its name: only the matching cheats show, and Back
+  brings the whole list back. The list is a plain text file,
   `sd:/riftwii/cheats/<ID>.txt`, in the format other loaders use, so you
   can add your own on a computer. Codes with values to fill in (`XXXX`)
   show **Set values**: A asks for each value on a keypad (0-9, A-F; +
   is OK), with the cheat's notes above it, and turns the cheat on.
   **Its values** under it changes them later.
+  Put extra lists beside the main file with names such as
+  `RMCE01 online.txt` or `RMCE01-mod.txt`. RiftWii also finds text files
+  in `sd:/txtcodes/` and `sd:/codes/`, and on mounted USB drives. When
+  there is more than one, **Cheat file: ...** opens a list to choose from.
+  Each game and named Home tile remembers its file, and each file keeps
+  its own ticked cheats. If the chosen file is gone, the main file is
+  used with its own ticks. **Download** only updates the main file.
+  **Edit code** under any cheat lists its code lines. Pick a line to
+  change its digits on the same keypad, then choose **Save** to write
+  the changes to that file. **Cancel** or B leaves it untouched. Notes,
+  other cheats and line endings stay as they were. A temporary file and
+  backup protect the original during saving. USB files can be edited on
+  writable FAT32 drives; NTFS files can only be read.
   If the RiiConnect24 archive has no cheats or cannot be reached,
   RiftWii tries GameHacking.org instead and names it on the page. Its
   downloaded archive stays in `sd:/riftwii/cheats/gamehacking/` for later
   visits.
 - **Favourite** (under the box) puts the game in Home's Favourites view.
 - **Options** opens the game's own settings, a list of rows; the tile
-  says how many differ from Settings:
+  says how many differ from Settings. The rows look and work as on
+  Settings' pages: a short line under each, *Next game* on the ones read
+  when the game starts, A on a choice for its list of values, and
+  **Show advanced settings** at the end for the cIOS, the region fixes
+  and the loading speed (one you changed is shown either way):
 - **Picture width**, **Deflicker** and **Black borders** change how the
   game draws its picture, like USB Loader GX's video settings:
   - *Picture width*: 720 fills the TV from side to side; many games
@@ -513,21 +639,45 @@ USB drive: choose another Saves option on its page.
   with no interlace flicker and the flicker filter off (European Wii games switch to 60 Hz for it). Games that draw fewer lines keep their own
   picture. In Settings it also applies to GameCube games whose Picture
   lines are on *Default*. Some TVs and capture devices don't take
-  240p.
+  240p. Settings' choice also sets the colour signal of GameCube games:
+  a US or Japanese game goes out as *PAL 60 Hz* when you pick PAL 60 or
+  PAL 50 (a 60 Hz game can't run at 50), or *The console's* on a European
+  Wii, for a TV that shows no colour or the wrong colours with NTSC; 480p
+  stays NTSC. 240p keeps PAL 60's colours on a console set to PAL, for
+  Wii and GameCube games alike (a GameCube game's own Picture lines 240p
+  too), and for a GameCube game also when you pick PAL 60 or PAL 50
+  instead: an RGB SCART cable shows an NTSC picture red or without
+  colour. A European GameCube game at 60 Hz (its Game speed)
+  goes out as PAL 60, or NTSC if you pick NTSC; at 50 Hz it stays PAL.
 - **Region video fix** (off unless you turn it on) is for a US or
   Japanese game that shows no picture on a console from another region:
   the game is told the video hardware matches its region.
 - **Aspect ratio** makes the game use *4:3* or widescreen *16:9*
   whatever the Wii's TV setting says (*Game's own* leaves it; *Default*
-  follows Settings > Picture > Aspect ratio). Not every game reads the setting in a
-  way that can be changed.
-- **Rumble** and **Wii Remote speaker**: turn either off for this game.
+  follows Settings > Picture > Aspect ratio, but is *4:3* for a Virtual Console game on
+  a Wii U, whose picture is always a 4:3 one). Not every game reads the setting in a
+  way that can be changed. On a Wii U, *4:3* also shows the picture with bars at the
+  sides instead of stretched across a 16:9 TV, and *16:9* fills the screen, for WiiWare
+  and Virtual Console games too. A WiiWare game started from
+  the Real NAND keeps the Wii U's own shape. RiftWii puts the Wii U's picture back to the
+  Wii Menu's own setting (Wii Settings > Screen) when it starts again. If a game looks squashed
+  in *4:3*, it can't be told to draw for it: leave it on *Game's own*. On a Wii, the TV
+  decides whether a picture is stretched.
+- **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.
+- **Crash logs**: *On* (the default) saves a record when the game crashes,
+  for a problem report. Turn it *Off* if the game's own crash screen stops
+  working: for example, a Super Mario Galaxy 2 pack's crash screen that no
+  longer scrolls with the Wii Remote. This also applies to Wii channels
+  started by RiftWii's loader.
+  A code build's **Crash logs** switch on its Mods page must also be *On*
+  to record crashes; either switch being *Off* stops recording.
 - **Region strings fix** (off unless you turn it on) is for a game from
   another region: where the game looks up the console's country names, it
   finds its own region's.
-- **Game language** tells the game the console is set to another
-  language. Pick one the game has: a game missing it may stop (Super
-  Mario Galaxy 2 from the US has no German, and freezes).
+- **Game language** normally uses the Wii's language. If the disc's region
+  doesn't use that language, RiftWii tries the region's default (for example,
+  English for a US disc on a Japanese Wii). You can still choose a language
+  yourself. Pick one the game has: a game missing it may stop.
 - **cIOS** (SD and USB games) picks the d2x slot the game runs under,
   248 to 252. *Automatic* uses the Menu IOS slot if that is a d2x cIOS.
   Otherwise it first tries the d2x cIOS whose base is the IOS the game asks
@@ -535,6 +685,8 @@ USB drive: choose another Saves option on its page.
   on the SD card gets a base from 56 to 60), then 249, 250 and 251,
   then other installed d2x slots. With no slot fixed, a Wii U with the
   GameCube adapter tries a d2x based on IOS 58 first so every USB port can work.
+  A game's own *Automatic* also wins over the slot in Settings > **Game cIOS**;
+  choose *Default* to follow Settings. `boot.log` says where the choice came from.
 - **Online server** lets the game play online again (below).
 
   *Default* follows Settings, where the same rows apply to every game.
@@ -553,6 +705,21 @@ these mods...** adds a named tile with its own mods, cheats, saves and
 options. You can keep several setups for the same game. Open that tile's
 Mods page to **Rename this tile...** or **Remove this tile from Home**.
 Removing it keeps the game and the mod files.
+
+When making the tile, choose a **GameTDB entry** to give it that entry's
+cover, box, 3D cover and **About** details. Press OK to keep GameTDB's name
+for it, or edit the name to use your own. On an existing tile, open
+**Options > GameTDB entry** to change the choice; the list starts on the
+one saved. A name you typed or set with **Rename this tile...** always
+wins. A tile that kept GameTDB's name takes the new entry's name when you
+pick another entry. **Automatic** matches covers by the tile's name, as
+before, shows the base game's details, and says which entry the name
+matches now. Going back to it gives a tile that had GameTDB's name the name
+it had before (or the mod's name). **Type an ID** looks up a six-character
+code in the GameTDB data already on the SD card, even if the entry isn't
+in the list for this game; an ID GameTDB doesn't have changes nothing.
+RiftWii saves the choice with the tile in `sd:/riftwii/profiles.txt`.
+It changes what the tile shows, not the game or mods it starts.
 
 In every list, hold A and move the Wii Remote to drag it (a quick flick
 keeps it going); the D-pad works too. A longer list has up and down
@@ -587,13 +754,44 @@ USB deletion needs FAT32; NTFS drives remain read-only.
 ### Settings
 
 The gear at the bottom right (or **2**, **Z** on a GameCube controller
-on Home) opens Settings: nine tiles, each
-showing what it is set to now. *Picture* and *Games* are the defaults for
-every game; then *Controllers*, *Home*, *Menu* (language, theme, font,
-sounds, music), *Online*, *Drives* (finding games), *Help* (reports,
-tutorial, the channel, reset, credits) and *Exit*. Each opens a short
-list; the note under it explains the row you are on, and B goes back to
-the tiles.
+on Home) opens Settings: the sections in a list on the left and the
+lit section's options on the right. *Picture* and *Games* are the defaults
+for every game; then *Controllers*, *Home*, *Menu* (language, theme, font,
+sounds, music), *Online*, *Drives* (finding games) and *Help* (reports,
+tutorial, the channel, reset, credits); **Exit RiftWii** is a button of its
+own under them. The options follow the lit section before you press
+anything. Left and Right go between the list and the options, Up and Down
+move within one, A opens the lit section or changes the lit option, and B
+goes from the options back to the list and from the list out to Home. With
+the pointer, pointing at a section shows it and A on it moves into its
+options.
+
+**Settings > Drives > Network shares** lets you add, edit, remove and test
+SMB or NFS shares. Enter the server and share/folder there; SMB also has
+user name and masked password fields (leave both empty for guest access).
+Test connection checks the folder without saving. Save and Remove refresh
+the network games when you return to Home. See [Network shares](NETSHARES.md)
+for server setup, limits and the alternative `shares.txt` file.
+
+Each row shows what it is set to now, with a line under it that says
+what it does in plain words; the note under the list explains the row you
+are on in more detail. A small tag at the end of that line says when a
+change shows: *Next game*, or *After a restart* of RiftWii; without one it
+changes at once.
+
+- **Switches** turn something on or off.
+- **Choices** step through their values with their small arrows (or **-**,
+  **L** on a GameCube controller, to go back); **A opens a list** of every
+  value, the one in use marked, with a note on each.
+- **Buttons** (*Test*, *Rescan*, *Import*, *Send*) do something at once.
+- **Show advanced settings**, at the end of a page, shows the settings
+  most players never need: system software (cIOS), the emulated NAND's
+  folder and contents, debugging and network packs. It is remembered.
+- **Search**: the magnifier at the top right (or **1**, **Y**
+  on a Classic or GameCube controller) searches every setting by name,
+  what it does and words like *memory card* or *video*. The results are
+  the rows themselves, each with its section, and change as they do on
+  their page; advanced settings are found too.
 
 - **Language**: English, Español, 日本語, Português, Italiano, Français,
   한국어 (Korean) or *Wii* to follow the console. Korean needs **Menu font** set
@@ -629,11 +827,12 @@ the tiles.
   last game's page. After a button or the stick, your game stays selected
   (more games can still come in around it and change its page).
 - **Disc Channel**: the Disc drive's tile on Home, for playing from a
-  disc. A new SD card asks whether you want it after the tour.
+  disc. It shows in the Mods, All games, Wii and GameCube views. A new SD card asks whether you want it after the tour.
 - **Widescreen menu**: on a 16:9 TV the menu is drawn narrower, so covers
   and pictures keep their shape instead of looking stretched. It starts
-  at *4:3*; *16:9* turns it on, and *Automatic* follows the Wii's own TV
-  setting (Wii Settings > Screen > Widescreen).
+  at *Automatic*, which follows the Wii's own TV setting (Wii Settings >
+  Screen > Widescreen); *4:3* and *16:9* choose one for good. On a Wii U *4:3* also
+  shows the menu with bars at the sides, not stretched.
 - **Screen size**: 100% down to 80%. If your TV cuts off the edges of the
   menu (overscan, common with HDMI adapters), lower it until the whole menu
   shows. Setting the TV's picture size to "Just scan", "Direct" or "Fit"
@@ -644,7 +843,8 @@ the tiles.
   Leaving Settings, RiftWii offers to restart its menu to show it (once,
   for the theme and the font together). The choice is
   saved as `theme = <folder>` in `sd:/riftwii/settings.txt`
-  (`theme = default` for the default). The zip comes with three:
+  (`theme = default` for the default). The zip comes with four:
+  *RiftWii* (the website's look: blue and violet clouds on a starry sky),
   *Midnight* (dark), *Bookshelf* (a light wooden bookcase: your covers
   stand on its shelves, with paper panels) and *Indigo* (indigo and violet
   glass on a fine dark grid, gold for what is lit). More in
@@ -709,8 +909,11 @@ the tiles.
   menu session, and keeps it in memory. Nothing is downloaded or saved to
   the card, and no Nintendo audio comes with RiftWii. A theme's sounds and
   music take priority; missing or unsupported sounds use RiftWii's own
-  instead, with the reason in `session.log`. **Menu sounds** still sets the
-  volume and **Menu music** still switches music off. Saved as
+  instead, with the reason in `session.log`. Turned on when a large library's
+  covers have already filled the menu's memory, they wait for the next start
+  (the setting's note says so) rather than leave the menu short of memory.
+  **Menu sounds** still sets the volume and **Menu music** still switches
+  music off. Saved as
   `wii_menu_sounds = on|off` and `wii_menu_music = on|off`.
   The music uses the console's sequence and instrument samples; RiftWii's
   renderer approximates envelopes and does not reproduce Nintendo's
@@ -718,11 +921,22 @@ the tiles.
   need checking on those consoles.
 - **Launch music** (Keep playing, Fade out; right after Menu
   music): *Keep playing* lets the menu's music play on under the launch
-  screen's blue bar and log and fade out before the game takes over (it
-  pauses while the game's IOS is loaded, and comes back after). *Fade out*
-  fades it out when you start a game and keeps it off for the whole launch.
-  `launch_music = on|off` in `settings.txt`.
-- **Banner music on game pages** (off at first): opening a game's page
+  screen's themed progress bar and log and fade out before the game takes
+  over (it pauses while the game's IOS is loaded, and comes back after). *Fade out*
+  is the default: it fades the music out as the launch screen appears and
+  keeps it off for the whole launch. `launch_music_keep = on|off` in
+  `settings.txt` (the older `launch_music` key, which every settings file
+  had written in it, is ignored).
+- **Launch screen** (Game's box, Log; right after Launch music): while a
+  game starts, *Game's box* shows its box on the launch screen's card, as
+  on its page, with the progress bar under it. Press any button to see
+  the log instead: a GameCube pad's in the Wii's own ports at any time
+  (not one on a USB adapter), a Wii Remote's until the launch hands the
+  Wii Remotes over (before a cIOS is loaded). A
+  launch that fails always shows the log, and `boot.log` on the SD card
+  has it either way. *Log* prints every step on the card, as before.
+  `launch_log = off|on` in `settings.txt`.
+- **Game page music** (off at first): opening a game's page
   from Home's covers, shelf, carousel, 3D covers or names plays the game's
   banner music, as the Channels view's banner screen does, with the menu's
   music paused until you leave the page (a looping one keeps looping on
@@ -748,15 +962,21 @@ the tiles.
   names, covers, cheats, game details, themes and updates. Files already
   on the card still work when it is off. **Settings > Online > Get the
   latest game names** downloads the names again.
+- **RiftPlay rooms** without a room code, or where a friend couldn't
+  connect with it, show **Set up internet play** when the router won't
+  open the port by itself, with the port to forward. After **I've
+  forwarded it**, a room whose router didn't give its internet address
+  asks api4.ipify.org (or ipv4.icanhazip.com) for it, once. Those sites
+  only see the address the question comes from.
 - **Download missing covers** (Settings > Online > Download missing
   covers): retries the covers, boxes
   and 3D covers Home is missing when you return to Home, with downloads on.
   Games GameTDB has no picture for stay without one.
-- **GameCube adapter** (experimental), and **Check USB controllers** (below).
+- **GameCube adapter** (experimental), and **Test USB controllers** (below).
 - **GameCube rumble**: *Off* stops GameCube controllers rumbling in games,
   in the adapter and in the Wii's own ports.
 - **Wii Remote rumble**: *Off* stops the Wii Remotes rumbling in every game
-  (a game's own page has **Rumble** for that game alone). In a GameCube
+  (a game's own page has **Wii Remote rumble** for that game alone). In a GameCube
   game a Wii Remote rumbles when the game rumbles the port it plays on, and
   stops when the game stops it, leaves or crashes.
 - **USB keyboard, mouse and tablet** (on at first): a USB keyboard, a USB
@@ -769,12 +989,37 @@ the tiles.
 - **Games on the SD card** (Settings > Drives > Games on the SD card):
   *Don't look* skips the
   card's Wii and GameCube images. Packs, themes and saves still work.
-- **Network Test** (Settings > Online > Network Test) checks the network
+- **Games on a USB drive** (Settings > Drives > Games on a USB drive):
+  *Don't look* doesn't look for a USB drive at all, for a Wii that keeps
+  everything on the SD card. RiftWii starts sooner: it no longer waits up
+  to 10 seconds for a drive that isn't there, the GameCube adapter answers
+  as Home opens, not once the games are read, and USB controllers answer
+  sooner too. Nothing on a USB drive is used (games, packs or music) until
+  it is set back to *Look for them*.
+- **Look for games at start** (Settings > Drives > Look for games at start,
+  on at first): RiftWii remembers everything it found on your drives. The
+  next time it starts, Home shows it all at once and you can open any game
+  right away. Behind that, it checks the drives for games you added or
+  deleted, opening only the files that changed. The check stops when you
+  open something and goes on when you are back on Home. *Off* skips the
+  check. Home shows what it found last time, and the USB drive isn't used
+  until you open a game. That game then opens once the drive is ready, which
+  can take a few seconds the first time. USB controllers answer sooner too,
+  as they no longer wait for the drives to be read.
+  - After you add, move or delete games on a computer, use **Look for games
+    again**. A game that has gone from the drive says so when you open it.
+  - Mod packs on the SD card are still read at every start.
+  - RiftWii still opens the USB drive at the start if the menu's music is
+    on it.
+  - RiftWii still looks once when it has no list yet (also the first time
+    after an update from an older version), or when the USB drive couldn't
+    be read last time.
+- **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).
 - **Settings > Drives > Look for games again**, **Settings > Online >
-  Check for a new version** (on GitHub; with downloads on, RiftWii also
-  looks at every start and asks before it updates), and **Leave RiftWii**,
+  Check for updates** (on GitHub; with downloads on, RiftWii also
+  looks at every start and asks before it updates), and **Exit RiftWii**,
   which opens the HOME Menu (below).
 - **Settings > Help > Send a problem report**: see Reporting a problem below.
 - **Settings > Help > What's new** shows this version's main changes
@@ -786,6 +1031,20 @@ the tiles.
 - **Settings > Help > Tutorial** shows the short tour of the basics
   again: a new SD card
   starts with it, once.
+- **Settings > Help > Start at power-on** (only on a Wii with Priiloader)
+  starts RiftWii by itself when the Wii is turned on. RiftWii gives
+  Priiloader a small program, the same one the RiftWii channel runs, and
+  sets Priiloader to start it. That program only loads
+  `apps/riftwii/boot.dol` from the SD card (or the USB drive), so it never
+  gets out of date: every RiftWii update is started as it is, with nothing
+  to set up again. It needs the RiftWii Channel Installer on the card
+  (`sd:/apps/riftwii_channel/boot.dol`, in RiftWii's zip). If Priiloader
+  already started another program, RiftWii keeps a copy of it and of
+  Priiloader's choice in `sd:/riftwii/priiloader/`, and turning the setting
+  off puts both back. Hold **RESET** while the Wii turns on to open
+  Priiloader's own menu, as before. Going to the Wii Menu from RiftWii
+  still goes to the Wii Menu: Priiloader starts RiftWii only when the Wii
+  is turned on.
 - **Test switches are on** shows up only when `sd:/riftwii/settings.txt`
   has a `debug_off =` line, which turns parts of RiftWii off for
   testing. Clear it unless the RiftWii developers asked you to keep it.
@@ -821,13 +1080,15 @@ the tiles.
 
 The Wii's blue disc slot light blinks slowly while RiftWii loads or patches a
 game, or copies a disc. It turns off when the work ends, including a cancelled
-copy or a failed launch, and before the game starts. **Settings > Games > Disc
-slot light** turns it off; it is on by default. This uses the Wii's own light,
-so Dolphin does not show it.
+copy or a failed launch, and before the game starts. It is off by default
+(on some Wiis it disturbed USB and SD-image launches); **Settings > Games >
+Disc slot light** turns it on. It never blinks while a cIOS (such as d2x) is
+the running IOS, so a USB launch that reloads into one stays dark. This uses the Wii's own light, so Dolphin does not show
+it.
 
 ### HOME Menu
 
-HOME on Home (or **Leave RiftWii** in Settings) opens the HOME Menu, as
+HOME on Home (or **Exit RiftWii** in Settings) opens the HOME Menu, as
 on the Wii: **Homebrew Channel**, **Wii Menu**, **Priiloader** (its menu)
 or **Power off**. Where Priiloader is not installed, the third button is
 **Restart**: it restarts the console, which on a Wii U leaves the Wii side
@@ -844,6 +1105,18 @@ in the Channels view. Those USB Loader GX keeps in an emulated NAND on
 the SD card (its channel folder, `sd:/nands/01` unless you changed it)
 are there too, badged **SD**. **Settings > Home > Games from > Wii channels**
 shows only these.
+
+A channel you delete on the Wii Menu leaves Home too, once RiftWii has
+looked for games, unless the SD card or USB drive has a copy of it. With
+**Look for games at start** off, it goes when you open it or use **Look
+for games again**.
+
+Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
+Home. For a channel GameTDB's title list does not name, RiftWii reads its
+program to tell, and keeps the answer in `sd:/riftwii/channelchecks.txt`
+so the next start does not read it again while the channel is the same.
+**Settings > Drives > Look for games again** checks every unlisted
+channel afresh.
 
 A channel game has a page like any game: **Play**, **Cheats**,
 **Options** (the picture, language and the other game settings),
@@ -864,7 +1137,9 @@ in an emulated NAND keeps its saves in that folder.
 To play your own backed-up `.wad` files, put them in **`sd:/wiiware/`**
 or **`usb:/wiiware/`**. RiftWii also reads numbered USB partitions
 (`usb1:/wiiware/`, `usb2:/wiiware/`, and so on), on FAT32 or NTFS, and one
-level of subfolders. The games appear on Home with their own names,
+level of subfolders. WADs in your **Game folders** (Settings > Drives) are
+found too, so they can sit beside your other games (`sd:/roms/wiiware`).
+The games appear on Home with their own names,
 banners and icons. An SD card is needed even when the WAD is on USB.
 
 Press **Play**. The first start shows **Getting <game> ready, first time
@@ -887,7 +1162,7 @@ source worked. Korean-key and vWii-key WADs are not supported by this key reader
 The regular d2x channel-launch requirements still apply.
 
 The old way also works: put `.wad` files in `sd:/wad/` (or `sd:/wads/`)
-and pick **Settings > Drives > Install WAD files**. These copies stay on
+and pick **Settings > Games > Manage emulated NAND > Install WAD files**. These copies stay on
 Home independently of the WAD. This installs into the same emulated NAND.
 
 For a game the Wii Menu moved to the SD card, RiftWii looks in
@@ -930,7 +1205,7 @@ back into an ISO or an RVZ with Dolphin's **Convert File...** first.
 
 GameCube games are on Home with your other games, badged **GC**.
 **Settings > Home > Games from > GameCube** shows only these; the other
-choices, and Home's Show button (all games, games with mods, Recently
+choices, and Home's Show button (All games, Mods, Recently
 played, Favourites), can hide them as they hide any game.
 
 A GameCube game's page has its own options in place of a Wii game's
@@ -939,27 +1214,47 @@ memory card**, *This game's own*, *Shared*, *A named card* or, on an original Wi
 card in slot A*, *Real card in slot B* or *Real card in slot B, as slot A*), **Picture lines** (*On (480p)*, *240p* for a CRT TV, as
 Settings > Picture > Video mode describes, or *Off*; European GameCube games never get 480p or
 240p), **Sharper
-picture**, **Picture width**, **Volume boost** (all of a quiet game's sound
+picture**, **Widescreen**, **Picture width**, **Volume boost** (all of a quiet game's sound
 +3 or +6 dB louder), **Game language** and, for European
-games, **Game speed** (60 Hz instead of 50). GameCube games also follow
+games, **Game speed** (60 Hz instead of 50). **Widescreen** *16:9* draws
+the game's 3D world wider for a widescreen TV; its menus and text stay
+4:3 and are stretched. Pick it only with the TV set to fill a 16:9
+screen: a TV set to 4:3, zoom or pillarbox shows the picture squashed.
+*Default* keeps the game's own picture unless **Settings > Picture > Aspect ratio**
+is *16:9*. Super Mario Sunshine and its mods don't offer it yet. On a Wii U, *Default*
+shows the game in 4:3 with bars at the sides, and *Game's own* stretches it across a 16:9 TV (with
+the Wii side set to widescreen): pick that when you turn on a widescreen mode in the game's own options. GameCube games also follow
 the Wii's own **Screen Position** (Wii Settings > Screen), as Wii games
 do, when RiftWii finds where the game reads its position (the log says
 so); otherwise the game keeps its own.
 
-With **Picture lines** on *On (480p)*, games start in 480p without asking "Turn on
-progressive scan?". Games from 2001 such as Luigi's Mansion would ask
-every time, so RiftWii tells them the console's 480p setting is off and
-switches their picture to 480p itself.
+With **Picture lines** on *On (480p)*, games start in 480p without asking
+"Display in progressive scan mode?". Many games, Paper Mario: The
+Thousand-Year Door and Luigi's Mansion among them, would ask at every
+start, so RiftWii tells them no component cable is plugged in and
+switches their picture to 480p itself. With 480p off, games don't ask
+either, even on a component cable.
 
 **Memory cards** are files on the SD card, in `sd:/riftwii/gc/cards/`:
 one for each game (`GMSE01.raw`), or with **Memory card** set to
 *Shared* one for every game that shares it (`shared.raw`, and
-`shared-jp.raw` for Japanese games). Switching copies no saves: move
+`shared-jp.raw` for Japanese games). These files can be scattered across the
+SD card and still work. Switching copies no saves: move
 them on the game's **Saves** page. With **Settings > Games > Back up
 GameCube saves** on (it is at first), the card is copied to
 `sd:/riftwii/gc/backups/` before the game starts, when it has changed;
 the newest five copies are kept, and **Restore an older save** on the
 Saves page puts one back.
+
+If RiftWii can't connect an SD memory card, the game starts and can't
+load or save on that card. Your existing saves stay safe. When you return
+to Home, RiftWii names the game and asks you to send a problem report from
+**Settings > Help** (one game per start: if several games had this
+happen, the others are named at later starts). The next time that game
+starts with an SD card in slot A (its own, shared or named card, **Real
+card in slot B**, or the SD card offered when a real card can't be read),
+you can choose **Play anyway** or **Cancel**. The warning and the note on the game's **Saves** and
+**Memory Card** pages clear once RiftWii connects the SD card again.
 
 **Named cards** are extra cards with names you choose, for more than one
 card per game (a card for each player, a card for trading) or one card
@@ -995,6 +1290,10 @@ card, a real card in slot B to trade items or keep other saves). RiftWii
 only ever takes over slot A, so slot B is the real hardware; before the
 game starts RiftWii reads that card's ID into the console's settings, as
 it does for slot A, so a card formatted on another console is accepted.
+If slot B has no readable card, the card is damaged, its text encoding
+differs from the game's, or the console is a Wii U, RiftWii offers **Use
+this game's SD card** or **Cancel**, as for slot A; the game then starts
+with only its own card in slot A.
 
 **Settings > Games > GameCube memory card** sets the card for every
 GameCube game whose own **Memory card** is *Default*: *This game's own*
@@ -1080,7 +1379,7 @@ RiftWii waits for a save in progress before it goes back to the menu.
 If a game's own button combos (or a pad held in a bag) keep leaving it
 by accident, set **Settings > Games > Leaving a game** to *HOME only*:
 L, R, Z and Start then leave nothing, in GameCube games and in Wii
-games played with the adapter, and HOME (HOME and − on a Wii Remote
+games played with a GameCube controller, and HOME (HOME and − on a Wii Remote
 alone, HOME on a Classic Controller or a Wii U Pro Controller) still
 leaves. A USB pad's Guide button presses L, R, Z and Start, so it
 leaves nothing either. Without a Wii Remote or a Wii U Pro Controller,
@@ -1123,7 +1422,40 @@ their files after it, below that limit. A mod shipped as a patch (`.xdelta` or `
 `sd:/riftwii/patches/`: it is listed as the game it makes when its
 original is in `sd:/games` or `usb:/games`, and the first start makes that game as
 `sd:/games/<its ID>/game.iso` (the card needs room for it), an ordinary
-game from then on.
+game from then on. RiftWii cannot read a patch whose contents are
+compressed, which is how xdelta3 makes them unless it is told not to: such
+a patch is not listed, and `sd:/riftwii/session.log` says why. A patch made
+with `xdelta3 -S none -e -s original.iso modded.iso mod.xdelta` works.
+
+**LAN play (Broadband Adapter):** Games that support the GameCube
+Broadband Adapter LAN mode (such as *Mario Kart: Double Dash!!*, *Kirby
+Air Ride*, and *1080° Avalanche*) can play together over Wi-Fi or a USB
+Ethernet adapter. Open the game's **Options** page and set **LAN play**:
+
+- **This network:** Finds and plays with other Wiis on the same home
+  network (no router setup needed).
+- **Host over the internet:** Lets this Wii act as the host so friends
+  outside your home can connect. Before playing, open your router's
+  settings and forward **UDP port 53780** to the Wii IP address shown
+  before the game starts, then give friends your public IP address (look
+  it up by searching "what is my IP" on a phone or computer). Up to 7
+  friends can join. **Room** under it is Unlisted (only friends with the
+  room code) or Public: a public room is listed for everyone, and whoever
+  joins can see your internet address.
+- **Join over the internet:** Pick **Type a code or address** and enter
+  the host's room code, or their public IP address or host name (with an
+  optional `:port` if different from `53780`). Or pick one of the public
+  rooms listed under it, each with its players, for example 2 of 4; only
+  rooms for your game and disc revision with a free place are shown.
+  **Refresh** asks for the list again. The two consoles connect directly,
+  so joining a public room also lets its host, who may be a stranger, see
+  your internet address. The list needs **Settings > Online >
+  Downloads** turned on; typing a code works without it. RiftWii remembers
+  the last code or address per game.
+
+RiftWii gives each Wii its own local LAN address automatically so
+connecting finishes in a couple of seconds, and reconnects in the
+background if Wi-Fi drops briefly during a race.
 
 ### RVZ games
 
@@ -1177,7 +1509,7 @@ pieces (`.wbfs`, `.wbf1`, ...), as FAT32 needs; keep them together.
 When the copy is done it is on Home, unless something there leaves it
 out; the message at the end then says which, and what to change:
 
-- Home's **Show** is on Games with mods (where Home starts), and the game
+- Home's **Show** is on **Mods** (where Home starts), and the game
   has none: choose **Show > All games**.
 - **Settings > Home > Games from** names another place (the other
   drive, Wii channels or GameCube): set it to All games.
@@ -1251,9 +1583,25 @@ game at a replacement:
 - *Custom*: the server in `wfc_domain = <domain>` in
   `sd:/riftwii/settings.txt` (4 to 16 characters, as it replaces
   "nintendowifi.net").
+- *RiftWii*: RiftWii's own server (wfc.riftwii.com). Mario Kart Wii
+  keeps its secure connection and trusts RiftWii's certificate instead
+  of Nintendo's (if that can't be set up for a copy of the game, it
+  connects without encryption instead, as other games do, and
+  `boot.log` says why); other games are pointed at it as for a custom
+  server. A Mario Kart Wii license that has been online on another
+  server (Wiimmfi, Nintendo's) would stop with error 60000 here; when
+  RiftWii can find the game's code for it, the license signs up again
+  the first time it goes online on RiftWii's server instead, and gets a
+  new friend code on this server, which friends have to add. If an old
+  license still gets error 60000, `boot.log` says why that fix could
+  not go in for this copy of the game.
+- *NoSSL*: only makes the game's https addresses plain http and leaves
+  its server names alone, as USB Loader GX's NoSSL does: for a game
+  already patched for a server, or a network that redirects
+  nintendowifi.net itself (DNS).
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
-their own online setup. On AltWFC or a custom server, Mario Kart Wii
+their own online setup. On AltWFC, NoSSL, a custom server or RiftWii, Mario Kart Wii
 also gets the fix for its remote code execution hole (Wiimmfi's and
 WiiLink's patches fix it themselves).
 
@@ -1293,6 +1641,10 @@ Pulsar packs (Retro Rewind and others) save their settings, ghosts and
 leaderboards to the SD card, as they do under Riivolution. CT-CODE
 packs that replace the game's `main.dol` (CTGP Revolution 1.02) work
 too.
+
+If a pack can't use its files on the SD card, RiftWii says why before
+starting the game. You can cancel or play anyway, and the files already
+on the card stay safe.
 
 CTGP Revolution 1.03 can start from RiftWii **offline only**: online
 play, LAN play and ghost uploads are off, and nothing in RiftWii turns
@@ -1449,6 +1801,14 @@ with big clusters), or when you'd rather keep the build on the USB drive.
    Start. The game gets one SD card, so turning on a build in one image
    turns off the builds in the others (and the ones on the SD card).
 
+RiftWii remembers which builds are in each image on the SD card
+(`riftwii/vsdbuilds.txt`), so it only opens an image again at start-up
+once the image's file has changed: its size or the time it was last
+written. Copying a new image over the old one counts as a change unless
+the copy keeps both the same. If you change what's inside an image some
+other way and a build doesn't show up, use **Settings > Drives > Look
+for games again**, which opens every image.
+
 RiftWii can make the image for you, from a build already on the SD card,
 with no PC: on the game's **Mods** page, pick **Make an SD image...**
 under the build. It copies the build's folder, the other folders its
@@ -1502,7 +1862,7 @@ games that support the GameCube controller (Mario Kart Wii, Super Smash
 Bros. Brawl and others), its controllers fill the ports that have no
 controller plugged in, rumble included. Its controllers work the RiftWii
 menu too, like a GameCube controller in the Wii's own ports.
-**Check USB controllers** shows what each port reports before you
+**Test USB controllers** shows what each port reports before you
 start a game.
 
 **Check each cIOS** on that page restarts RiftWii and asks IOS 58 and
@@ -1558,7 +1918,7 @@ also reaches the adapter's controllers.
 
 Turn on **Settings > Controllers > USB input devices** (on by default).
 A USB pad can control the menu, GameCube games, and Wii games that support
-GameCube controllers. Open **Settings > Controllers > Check USB controllers**
+GameCube controllers. Open **Settings > Controllers > Test USB controllers**
 to see its buttons and sticks. The separate GameCube
 adapter setting still controls the WUP-028 adapter.
 
@@ -1575,6 +1935,42 @@ and product IDs, for example `1234_5678`:
 2. `sd:/controllers/VID_PID.ini`
 3. `sd:/controller.ini`, when its VID and PID match the pad.
 4. RiftWii's own layout for the pad, if it has one.
+
+Where **Controllers act as** has a USB pad play as a Classic Controller
+(on Default too, where it reads "Default (USB: Classic)"; see
+[CONTROLLER_OVERRIDE.md](CONTROLLER_OVERRIDE.md)), its buttons go by name and place, as on a Wii U Pro Controller: the top
+shoulder buttons are L and R, the lower ones ZL and ZR, Select, Share,
+Create or Back is −, and the home or PS button is HOME (as a Wii Remote,
+a pad's − and HOME are the Wii Remote's). RiftWii's own layouts for the
+DualShock 3, both DualShock 4 models, the DualSense and DualSense Edge
+know these buttons, as do the Xbox 360 and Switch Pro Controllers below.
+In a `controller.ini` of your own, add RiftWii's keys for them, each a
+byte and a mask like the other buttons: `ClassicL`, `ClassicR`,
+`ClassicZL`, `ClassicZR`, `Minus` and `Home`. Without all four shoulder
+keys the pad keeps its GameCube L, R and Z as a Classic Controller (Z is
+ZR). Without `Minus`, its `Power` button is − when that is one button; a
+`Power` of several buttons together gives no −.
+
+To bring an existing file over, open **Settings > Controllers > Check USB
+controllers > Import from Nintendont**. Choose a file from the list and
+press A. RiftWii checks `controller.ini` in the root and `nintendont` folder
+on both SD and USB, plus `controllers/VID_PID.ini` on both drives. USB files
+can be on FAT32 or NTFS. The original files stay where they are.
+
+Each selected file is checked before being copied to
+`sd:/riftwii/controllers/VID_PID.ini`, using the device IDs inside it.
+A per-device filename must match those IDs. Existing RiftWii files ask
+**Yes/No** before being replaced; **No** keeps them. Unreadable, oversized
+or unsupported files are skipped with a reason (the session log has parser
+details). Restart RiftWii after importing, and leave **USB input devices**
+on to use the pad. Importing does not change the live controller layout.
+
+The import list holds at most 64 files and checks at most 512 entries in
+each controller folder. If it reports that limit, put the layouts you want
+in a smaller folder and open the import page again. An interrupted save
+may leave a `.import-new` or `.import-old` file beside the layout; RiftWii
+keeps these copies rather than overwriting them. Use a computer to keep or
+restore the old layout and remove those extra files before trying again.
 
 The session log names the file or built-in layout used, the device, its
 assigned port and an unplug. With no usable layout it names the IDs and the
@@ -1595,6 +1991,14 @@ do not install the USB controller driver or turn on its diagnostic log.
 A pad plugged in after the game starts works only if the shared driver
 was already installed for a real GameCube adapter or another connected
 mapped pad. Otherwise, leave the game, plug in the pad, and start it again.
+A game keeps room for the USB pads plugged in when it starts, one more for
+each model the menu saw that is unplugged now, and one spare. That room is
+shared: any model the game has a layout for fits while room and a free
+GameCube port are left, so with one pad plugged in at the start, one more
+pad of that model fits, and a pad past the room does nothing until the
+next start. (A code mod keeps room only for the pads plugged in when it
+starts.) The log's "room for N other USB pad(s)" line says how many. Plug
+every pad in before starting for a game with more players.
 
 The usual button masks, bit or hat D-pads, stick deadzones and radius,
 digital or analog triggers, `Polltype=0/1`, `MultiIn=0/1`, and explicit
@@ -1622,9 +2026,15 @@ plays on, and the game's rumble reaches both motors.
 | D-pad, Start | D-pad, Start |
 | Guide, or Back with Start | L+R+Z+Start, which held goes back to RiftWii where the way back is on |
 
+As a Classic Controller (**Controllers act as**), LB and RB are L and R,
+LT and RT are ZL and ZR, Back is − and Guide is HOME.
+
 As with the other USB pads, plug the controller in before starting a
 game. The session log names it ("an Xbox 360 maker's device, tried as a
-wired Xbox 360 pad") and its port. Wireless Xbox 360 controllers (through
+wired Xbox 360 pad") and its port. A maker's device that is not a pad
+(Logitech's USB microphone for Rock Band 3, 046d:0a03) is left to the
+game: only a device with the pad's own interface counts. Wireless Xbox
+360 controllers (through
 the Wireless Gaming Receiver) and Xbox One or Series controllers are not
 supported. These pads have been tested in Dolphin, but not yet on a real
 Wii.
@@ -1645,7 +2055,10 @@ gamepads above and shares their four slots and ports.
 | Left stick, right stick | Control stick, C-stick |
 | D-pad, + | D-pad, Start |
 
-L, −, HOME and Capture do nothing yet. The sticks' resting point is taken
+As a GameCube controller, L, −, HOME and Capture do nothing. As a
+Classic Controller (**Controllers act as**), every button is the one of
+its name (L, R, ZL, ZR, −, + and HOME), and Capture still does nothing.
+The sticks' resting point is taken
 in the first moments after the controller is read, as for controllers in
 the GameCube adapter, so leave the sticks alone while it starts; holding
 X, Y and + for three seconds takes it again. There is no rumble, and the
@@ -1772,7 +2185,7 @@ RiftWii reads the whole documented Riivolution patch format
 (<https://riivolution.github.io/wiki/Patch_Format/>): `<file>` (with
 `offset`, `fileoffset`, `length`, `resize` and `create`), `<folder>`,
 `<memory>` (plain, `search` and `ocarina`, `value` or `valuefile`),
-`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, `shiftfiles`, and the
+`<savegame>`, `<shift>`, `<network>`, `<macro>` and `<param>`, and the
 `{$__gameid}`, `{$__region}`, `{$__maker}`, `{$__ngid}` and param
 placeholders. Unknown attributes and elements are tolerated and noted in
 the log. Packs match a game by its `<id>` (game ID, revision and disc
@@ -1798,7 +2211,8 @@ works here:
 - A `{$name}` no param sets becomes empty. An option's params win over
   its choice's, and over a macro's; params inside a choice's
   `<patch id>` win over all of them, for that patch only.
-- A memory patch with both `value` and `valuefile` uses the file. A
+- A memory patch with both `value` and `valuefile` uses the file, which
+  may be up to 4 MiB. A
   `search` may write more or fewer bytes than its `original`. An
   uncached address (`0xC…`, `0xD…`) patches the same RAM as its `0x8…`,
   `0x9…` twin; an offset above 32 bits is dropped with a warning.
@@ -1816,7 +2230,65 @@ works here:
   files; otherwise the shift is skipped with a note.
 
 The log notes each yes/no value, hex value and cut-off text read this way.
-`<dlc>` (Rock Band downloadable content) is not supported.
+`<dlc external="...">` is the game's downloadable content: Rock Band
+packs use it to make the game read its `00010005` title from that
+folder's `private/wii/data/<code>` folder (`sZJE` is Rock Band 3's, and
+`/` is the card's root) instead of from the console's NAND, where that
+copy lives at `title/00010005/<code>/content`. The path is read like
+every other external one and is required: an element without it stops
+the pack from loading, so a game never starts without the content its
+pack asked for. The title and the folder are the game's own.
+Riivolution's patch-format wiki does not document the element, so
+RiftWii's behaviour comes from testing. RiftWii reads the folder's
+`private/wii/data/<code>` itself and answers the game from there while
+it runs. Each `<NNN>.bin` file is the content the game opens by that
+three-digit decimal index. A decrypted file named with its eight-digit
+hexadecimal content ID, such as `000000e8.app`, works too, with any mix
+of upper- and lowercase letters. These are the names used by WAD
+unpackers; RiftWii does not read a WAD or decrypt its contents here.
+If both names refer to the same content, the `.bin` wins and `boot.log`
+says which file was chosen.
+The folder must also hold the title's own `title.tmd`. If that name is
+absent, exactly one other file ending in `.tmd` is accepted, ignoring
+case. Several other `.tmd` files stop the launch: the error names them
+and asks for the one to use to be named `title.tmd`.
+The TMD's content records say each content's ID, type and size, which
+are not made up from the numbers (Rock Band 3's content 223 has the ID
+0xE8, and its first content's type is 0x0001). Only the records with a
+matching `.bin` or `.app` file are served, so a pack can ship a title's whole TMD and just the
+songs it adds: a full Rock Band 3 title lists 501 contents, and the
+count the game reads is the number of contents the folder holds (every
+listed content there, index 0 included, which is not a song). The game
+also reads the title's own TMD whole: the chosen `.tmd` file is served
+with its signature and all its records, as a console serves the title it
+has installed, while the songs the game lists and plays are the ones on
+the card. Missing contents are counted in `boot.log`, and each `.bin`
+or `.app` the TMD does not list is named there. A file shorter than its
+TMD size stops the launch; extra bytes, such as decryption padding, are
+logged and are not served. The folder must be on the SD card: a folder that is missing,
+holds no plain content, has no usable `.tmd` or lies too far into the card
+for the game's paths stops the launch with the reason. A pack on a USB
+drive finds its folder on that drive, so its launch stops too, saying
+RiftWii reads DLC from the SD card only: put such a pack on the SD card.
+A pack from a network server can't carry DLC yet; its sync says `<dlc>`
+is not supported. A content file that can't be read, or is shorter than
+its `title.tmd` record, also stops the launch; a longer one is served up
+to the record's size. RiftWii also makes
+the card log for a pack whose only redirect is its DLC, without a save
+folder, so the menu's problem report says whether the card answered the
+game's content requests. A folder named in capitals (`SZJE` for Rock
+Band 3's `sZJE`) is served under both spellings. The folder must hold
+the files as the pack ships them, unencrypted. The game keeps its own
+copy of these songs in this same folder on the card when the player
+answers Yes to its SD card question, in the Wii Menu's standard backup:
+a 0x70-byte header whose `Bk` magic gives it away, then the TMD and the
+content encrypted for the console. RiftWii refuses one of those by name
+rather than serving a song that cannot play, and serves a file that is
+not a U8 archive with a note in `boot.log`, except content 0, which
+is a short text file in a correct pack. A `<dlc>` outside a
+`<patch>` is refused the
+same way,
+since nothing could carry it.
 
 ### Controls
 
@@ -1825,6 +2297,12 @@ controller, with the same button names on all of them. The GameCube
 control stick and the Classic Controller's left stick move a pointer
 like a Wii Remote's; the D-pad moves the highlight. With no pointer on
 screen, only the highlighted tile or row answers to A.
+
+In a question box, **+** (**Start** on a GameCube controller) presses
+the first button, as A does: Start on a homebrew app's question starts
+it. A question whose second button can't be undone (a delete) keeps A
+and B on the safe first button, and + presses the second one (as does
+A with the pointer on it).
 
 The power button, on the Wii or on a Wii Remote, turns the Wii off from
 the menu: the screen fades out, then the Wii goes to standby or fully
@@ -1846,7 +2324,14 @@ a GameCube controller and press **Down**.
   the game, so its HOME Menu does not open. A game keeps at most 32
   pictures per session. The Wii Remote combo works with the Wii Remote
   alone, not with buttons on a Classic Controller. The GameCube combo
-  works in games that support the GameCube controller.
+  works in games that support the GameCube controller, and in any game on
+  a controller that *Controllers act as* turns into a Wii controller: a
+  GameCube controller, a USB controller (its L and R, or ZL and ZR, and
+  Down) or a Classic Controller (L, R and Down). The Down that finishes it
+  never reaches the game.
+- With the Wii set to 16:9 (Wii Settings > Screen > Widescreen), the
+  pictures are saved 854 pixels wide rather than 640, as the TV shows
+  them; at 4:3 they stay 640.
 
 ## Fixes for particular games
 
@@ -1861,15 +2346,38 @@ launch:
   them alone: no in-game screenshots, GameCube adapter or crash recording,
   and the video width, deflicker and borders stay as the game has them.
 - **Resident Evil 4** clears the top of the Wii's main memory at its
-  title screen, where RiftWii keeps the code for in-game screenshots,
-  the GameCube adapter and crash recording. It gets none of them, and
-  *Return to RiftWii* goes to the Wii Menu instead. Its ordinary cheats
-  stay off too, and so do those of The Complete Saga, Indiana Jones 1
-  and 2, Batman, Ghostbusters: The Video Game and 007 Quantum of Solace,
-  which RiftWii starts the same way: its hooks then use the memory the
-  cheat list would go in, and the game starts without cheats (boot.log:
-  "Codes are off"). A code build whose gameconfig.txt moves the list
-  elsewhere can still run codes.
+  title screen, where RiftWii ordinarily keeps its in-game code, and **007
+  Quantum of Solace** needs all of main memory. RiftWii moves all of its
+  in-game features (screenshots, crash recording, the GameCube adapter and
+  *Controllers act as*, the Wii Remote log, and the mod/RVZ runtime) to
+  the top of the Wii's second memory instead, reached through small jump
+  stubs in low memory, and places the *Return to RiftWii* stub and any
+  ordinary cheat list in low memory beside them. These extras are enabled
+  only when the game's memory setup is known to allow their code there;
+  otherwise `boot.log` says why they are off. A cheat list that is too long
+  for the remaining room is switched off in full. The Wii Remote log's
+  exit hook stays off in this placement, so it cannot save a report.
+  Resident Evil 4's placement has been tried in Dolphin; 007 has not been
+  run with RiftWii code in this memory. Crash recording and the Wii Remote
+  log have not been tested in either game.
+  **Ghostbusters: The Video Game** also clears the top of main
+  memory, and its memory setup keeps the second memory for data only:
+  RiftWii changes that setup to allow code there too, then places its
+  features the same way. Where the setup is not the one RiftWii knows
+  (a pack's patch on it, for example), the runtime stays in main memory
+  below the game's file table, and `boot.log` says which features are
+  off.
+- **The Legend of Zelda: Twilight Princess** uses the bottom of the Wii's
+  second memory for itself, where RiftWii keeps its working data. RiftWii
+  puts its working data at the top of that memory and keeps its code in
+  the first memory. In-game screenshots, crash recording, Wii Remote logs,
+  *Controllers act as*, ordinary cheats and *Return to RiftWii* remain
+  available, including from an RVZ, a network share or with a mod pack.
+  A code build (a mod pack that brings its own code) is the exception, as
+  in every game: it needs all of the game's memory, so it runs without
+  screenshots or the Wii Remote log.
+  These are the planned placements; crash recording and the Wii Remote
+  log have not yet been tested in this game.
 - **New Super Mario Bros. Wii** (its disc check), **Resident Evil 4**
   (GameCube controllers), **Excite Truck** and Kirby from the SD card.
 - Every game: the older error #002 check, and the wrong 480p setting some
@@ -1896,10 +2404,10 @@ choice in Settings; a version that had it set to either still updates to
 the newest release.
 
 An update from inside RiftWii also brings the themes that come with it
-(Bookshelf, Indigo, Midnight) and the channel installer
+(RiftWii, Bookshelf, Indigo, Midnight) and the channel installer
 (`apps/riftwii_channel`) up to date, the first time the new version starts
 online. Themes you made or downloaded and your `music.ogg` are left alone;
-changes you made to Bookshelf, Indigo or Midnight themselves are replaced,
+changes you made to RiftWii, Bookshelf, Indigo or Midnight themselves are replaced,
 so copy such a theme to a folder of its own name first.
 
 When the update is in place, **Restart** starts the new RiftWii at once
@@ -1921,7 +2429,6 @@ them (a note before the launch, or "Experimental" in the Settings note):
   2610-670, and with GameCube RVZ games. Wii RVZ games with the adapter
   still need testing from both SD and USB; use **On** to try a USB RVZ
   where **Automatic** keeps the adapter off.
-- **RVZ games**: if one does not start or play, use a WBFS or ISO copy.
 - **Packs on the USB drive** (`usb:/riivolution`): if the game does not
   start, copy the pack to the SD card.
 
@@ -1990,11 +2497,20 @@ launch's `boot.log`, `crash.txt` and `gamecrash.txt`, `settings.txt`, the last g
 choices and the XMLs of the packs it had on, the list of files in
 `sd:/riivolution` and `sd:/riftwii`, and which console, System Menu,
 IOS and cIOS slots, and controllers this is. It is sent to
-[paste.rs](https://paste.rs), or to [dpaste.com](https://dpaste.com)
-when paste.rs can't be reached, and RiftWii shows its link and a QR code
+[dpaste.com](https://dpaste.com), or to [mclo.gs](https://mclo.gs) or
+[paste.c-net.org](https://paste.c-net.org) when that fails, and RiftWii
+shows its link and a QR code
 of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
+
+The last launch's card log also counts the game's requests for a pack's
+DLC that RiftWii answered (counts, not a list of songs). Those include
+the title's details, which RiftWii answers from memory without opening a
+file, so the count is not the number of songs read. A card error during
+play writes the counts as they were at that moment; only the game's own
+Reset or **Return to RiftWii** writes the final ones, so leave the game
+that way before sending a report.
 
 The report is also saved as `sd:/riftwii/report.txt`. If it could not be
 sent (no internet, or neither site answered), send that file instead.
@@ -2031,11 +2547,22 @@ network requests while keeping downloaded covers available.
 **SteamGridDB covers** is an optional fallback and starts off. To use it,
 sign in at [SteamGridDB](https://www.steamgriddb.com/), open
 [Preferences > API](https://www.steamgriddb.com/profile/preferences/api),
-and put your own key alone on one line in `sd:/riftwii/steamgriddb.txt`.
-The setting shows whether a key was found. Enable it to look there only
-after the other sources have no cover. Your key is never put in logs.
-Missing covers are tried again after a week, or when you use
-**Settings > Online > Download missing covers**.
+and choose **Settings > Online > SteamGridDB key** to type your key.
+The on-screen keyboard hides what you type; **Shift** switches between
+lowercase and uppercase letters. A USB keyboard also works. Choose **OK**
+to save, or **Cancel** to keep your previous key. The settings show only
+the saved key's last four characters. **Clear SteamGridDB key** removes it.
+You can still put the key alone on one line in `sd:/riftwii/steamgriddb.txt`;
+menu entry saves to that same file. Your key is never put in logs.
+
+Enable **SteamGridDB covers** to look there only after the other sources
+have no cover. Downloaded pictures stay in `sd:/riftwii/covers/` and
+`sd:/riftwii/banners/`; restarting RiftWii reuses them without a download.
+Each source's "not found" answer is saved beside the picture's cache for a
+week. Missing pictures are tried again after that, or when you use
+**Settings > Online > Download missing covers**. That action keeps pictures
+already saved. A full, locked or unreadable SD card prevents new pictures
+and missing-picture records from being saved; RiftWii reports the failure.
 
 After adding files, use
 **Settings > Drives > Look for games again**. If an emulator or
@@ -2084,7 +2611,8 @@ still be brought in with **Bring your Dolphin saves**.
 Choosing either card lets the game write to that existing file in place.
 RiftWii checks the card and keeps a backup under
 `sd:/riftwii/gc/backups/<game>/external` before starting; if it cannot make
-the backup, it does not start the game. USB cards need FAT32. The separate
+the backup, it does not start the game. USB cards need FAT32. These files
+can be scattered across the SD card or USB drive. The separate
 **Bring your Nintendont saves** tool still only reads Nintendont's cards.
 Larger cards leave less memory for Reset's restart copy; when it cannot
 fit, Reset returns to RiftWii.
@@ -2105,3 +2633,97 @@ available.
 Cheat files keep their own picked cheats when you change the Cheat file row.
 If a picked file is removed, its cheats do not come from a different file.
 Downloads and filled values keep cheats already saved in RiftWii's own file.
+
+## Managing an emulated NAND
+
+Open **Settings > Games > Manage emulated NAND**, then choose the folder.
+The page offers the configured save and channel folders, per-game folders
+from USB Loader GX's settings, and folders found under `sd:/nands` and
+`usb:/nands`. USB changes need a FAT32 partition. A folder that is missing
+cannot be opened.
+
+The list groups disc game saves, channels, system channels, hidden titles
+and other titles under separate headings. Each row shows whether it is in
+the emulated NAND, the Wii's memory or both. Names come from the game-name
+list or the channel's banner; otherwise the four-character code is shown.
+A busy window stays visible while the titles and their names are read.
+
+Each title opens its save tools. Titles on the Wii are also listed so their
+saves can be copied into the emulated NAND. The Wii Menu and IOS stay hidden.
+System channels, hidden titles and console tools such as the Wii Shop and
+Wii U transfer tools have no delete actions, with a reason on their page.
+**Delete emulated title** removes that title's program, save
+and ticket from the chosen folder. It keeps shared program files used by
+other titles. **Delete emulated save** removes only its save. Both ask first
+and cannot be undone. A WAD still in the `wad` folder remains available on
+Home and may install its title again when played.
+
+**Copy save from Wii** and **Copy save to Wii** replace the destination's
+whole save folder, including removing old files absent from the source.
+The destination is backed up first under
+`<NAND folder>/riftwii-backups/<title ID>/emulated-save.bak0` or
+`wii-save.bak0`. Later backups use the next free number. Copying to the Wii
+requires the title to be installed there and asks twice. Only that title's
+save folder is written; its program, ticket and system files are kept.
+These tools copy saves, so the source stays in place.
+
+**Miis** shows the Wii's Miis on the left and the emulated NAND's on the
+right, each A to Z by name. Left and Right on the D-pad go to the other
+side. Press A on a Mii to copy it to the other side: it takes a free place
+there, or replaces its own older copy (the same Mii ID), and the other
+Miis stay. A Mii in the emulated NAND can also be removed from it. Miis
+can't be removed from the Wii here, because game saves on the Wii find
+their Miis by ID. **Copy all**, at the top of each side, replaces every
+Mii on the other side, as the old Miis from Wii and Miis to Wii did.
+
+Before a change, the database being changed is backed up next to the
+emulated copy as `shared2/menu/FaceLib/RFL_DB.dat.bak0`, or
+`RFL_DB.dat.wii.bak0` for the Wii's. Later backups use the next free
+number. Every change asks first. Copy all to the Wii asks twice; a single
+Mii copied to the Wii asks once, with Cancel lit. A damaged database (its check
+does not match) is not changed. An emulated NAND with no Miis yet gets a
+database made from the Wii's, with its Miis taken out.
+
+**Copy to <folder>** copies the whole title to another emulated NAND:
+its program, save and ticket, the shared contents it uses and its entry in
+the NAND's ownership list (`sys/uid.sys`). The original stays where it
+was. RiftWii plays WiiWare and Virtual Console games only from the channel
+folder on the SD card (USB Loader GX's, when that is on the SD card, else
+`sd:/nands/01`), so a title in an emulated NAND on the USB drive, or in
+another folder on the card such as WiiFlow's `nands/default`, is copied
+there; a title already in the channel folder is copied to `usb:/nands/01`
+(FAT32). An emulated NAND at the very root of a drive (ModMii's SNEEK
+builds) is not listed. A title already in the destination is refused:
+delete it there first to copy it again. A copy cut short is removed from
+the destination again as far as possible; if the drive was taken out
+during the copy, part of the title can stay there. Put the drive back,
+open the destination folder in this manager and delete the title before
+copying it again. Home shows the copy after the drives are read again.
+A system channel, hidden title or console tool (those without delete
+actions) can't be removed here: on a PC, delete its folder
+`<destination>/title/<type>/<ID>` and its ticket
+`<destination>/ticket/<type>/<ID>.tik` (the 8-digit halves of its title
+ID, as the title's page shows it), then copy it again.
+
+**Remove Wii settings** shows whether the emulated folder contains
+`shared2/sys/SYSCONF` and `title/00000001/00000002/data/setting.txt`.
+After confirmation, both are backed up beside the originals with `.bak0`
+(or the next free number), then removed. There is no tool to copy settings
+into the Wii. A game needing a whole emulated NAND may need these files
+again; preparing a WAD for play can copy missing settings from the Wii.
+
+Keep the Wii turned on until an action finishes. Each replaced file is
+written under a temporary name and renamed into place, but a whole save
+has several files: an interrupted or failed copy can leave only part of
+the new save installed. The backup stays in the emulated NAND folder, and
+`sd:/riftwii/session.log` records completed actions, backup locations and
+failures. To recover, on a computer, keep the backup folder, empty the
+title's emulated `data` folder and copy the backup's contents into it,
+so no file from the cut-short copy stays behind; the manager can then
+copy that save to the Wii again. Saves are limited to 4096 files and folders, eight folder
+levels, 64 MiB per file and 512 MiB in total. Unsafe names and paths that
+the Wii cannot store are refused before copying.
+
+The manager's file operations and refusal cases have host tests. Its menu,
+USB mounting, real-console save permissions and d2x behavior still need
+testing on a Wii; Dolphin cannot exercise d2x's storage path.

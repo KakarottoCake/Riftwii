@@ -7,6 +7,9 @@
 #include <cstdlib>
 #include <vector>
 
+#include "riftwii/loaderfiles.hpp"
+#include "riftwii/textlines.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -47,27 +50,10 @@ unsigned long zip_name_date(const std::string& name) {
     return date;
 }
 
-bool has_suffix_nocase(const std::string& text, const char* suffix) {
-    const std::size_t n = std::char_traits<char>::length(suffix);
-    if (text.size() < n) return false;
-    for (std::size_t i = 0; i < n; ++i) {
-        const char c = text[text.size() - n + i];
-        if (std::tolower(static_cast<unsigned char>(c)) != suffix[i]) return false;
-    }
-    return true;
-}
-
-bool id_char_ok(char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
-
-bool id_ok(const std::string& id) {
-    if (id.size() != 4 && id.size() != 6) return false;
-    return std::all_of(id.begin(), id.end(), id_char_ok);
-}
-
 // The entries that are cheat files worth reading: not folders, a name
 // ending in .txt, and not over the size bound.
 bool wanted(const ZipEntry& entry, const GameHackingLimits& limits) {
-    return !entry.directory && has_suffix_nocase(entry.name, ".txt") && entry.unpacked_size <= limits.entry_unpacked;
+    return !entry.directory && ends_with_no_case(entry.name, ".txt") && entry.unpacked_size <= limits.entry_unpacked;
 }
 
 // Whether the name at `at` sits inside the value of a tag's href attribute:
@@ -157,7 +143,7 @@ bool gamehacking_text_id(const char* text, std::size_t size, std::string& id) {
     std::string line;
     while (at < size && text[at] != '\n' && text[at] != '\r') line.push_back(text[at++]);
     while (!line.empty() && line.back() == ' ') line.pop_back();
-    if (!id_ok(line)) return false;
+    if (!loader_file_id(line)) return false;
     id = line;
     return true;
 }
@@ -252,7 +238,7 @@ bool gamehacking_parse_index(const std::string& text, GameHackingIndex& index, s
         if (space == std::string::npos) return Fail(error, "the GameHacking.org index is damaged");
         const std::string id = line.substr(0, space);
         const std::size_t digits = line.size() - space - 1;
-        if (!id_ok(id) || digits == 0 || digits > 9 || !all_digits(line, space + 1, digits))
+        if (!loader_file_id(id) || digits == 0 || digits > 9 || !all_digits(line, space + 1, digits))
             return Fail(error, "the GameHacking.org index is damaged");
         index.entry[id] = std::strtoul(line.c_str() + space + 1, nullptr, 10);
     }

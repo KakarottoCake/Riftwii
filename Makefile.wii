@@ -1,10 +1,7 @@
 # SPDX-FileCopyrightText: 2026 RiftWii contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-#---------------------------------------------------------------------------------
 # Clear the implicit built in rules
-#---------------------------------------------------------------------------------
 .SUFFIXES:
-#---------------------------------------------------------------------------------
 ifeq ($(strip $(DEVKITPPC)),)
 $(error "Please set DEVKITPPC in your environment. export DEVKITPPC=<path to>devkitPPC")
 endif
@@ -19,14 +16,11 @@ define bin2o
         @rm -f -- "$(_tmpasm)"
 endef
 export	FREETYPE_CFLAGS	:=	-I$(DEVKITPRO)/portlibs/ppc/include/freetype2
-export	FREETYPE_LIBS	:=	-lfreetype
 
-#---------------------------------------------------------------------------------
 # TARGET is the name of the output
 # BUILD is the directory where object files & intermediate files will be placed
 # SOURCES is a list of directories containing source code
 # INCLUDES is a list of directories containing extra header files
-#---------------------------------------------------------------------------------
 TARGET		:=	riftwii
 BUILD		:=	build_wii
 # wii/ and src/ are sorted into subfolders by area (docs/MAP.md); the build
@@ -35,7 +29,7 @@ WII_DIRS	:=	wii wii/core wii/menu wii/launch wii/hooks wii/controllers wii/stora
 SRC_DIRS	:=	src/fs src/disc src/patching src/net src/art src/data src/ctgpr
 SOURCES		:=	$(WII_DIRS) $(SRC_DIRS) runtime vendor-pugixml/src vendor-zstd \
 				vendor-libgui/source/libwiigui \
-				vendor-libgui/source vendor-wwfc channel/common
+				vendor-libgui/source vendor-wwfc channel/common vendor-usmb2
 # wiidrc.c (FIX94's Wii U GamePad driver) is compiled in: the menus read
 # the GamePad through it, guarded so plain Wii and Dolphin are unaffected.
 EXCLUDES	:=	vendor-libgui/source/demo.cpp vendor-libgui/source/menu.cpp vendor-libgui/source/filebrowser.cpp \
@@ -45,11 +39,9 @@ EXCLUDES	:=	vendor-libgui/source/demo.cpp vendor-libgui/source/menu.cpp vendor-l
 # DOL; the host tests still build these (CMakeLists.txt).
 EXCLUDES	+=	src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcreset.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcload.cpp src/patching/gcaram.cpp \
 				src/patching/gcfont.cpp src/data/gccontrols.cpp src/disc/gctgc.cpp src/disc/gcdiscs.cpp \
-				src/patching/gcprograms.cpp src/patching/gcmempatch.cpp
-# read_package's stream overload is for the host tests; with it, or with
-# pugixml's own stream functions (PUGIXML_NO_STL below), libstdc++'s locale
-# and iostream code (over 500 KiB) would be linked into the DOL.
-EXCLUDES	+=	src/patching/patchstream.cpp
+				src/patching/gcprograms.cpp src/patching/gcmempatch.cpp src/patching/gcnetsearch.cpp
+# These whole files are included by bounded RiftWii transport/auth wrappers.
+EXCLUDES	+=	vendor-usmb2/usmb2.c vendor-usmb2/ntlm.c
 # The native CTGP-R launch's planning lives in the ctgpr plugin
 # (Makefile.plugin's ctgpr_SRC, docs/PLUGINS.md "The ctgpr plugin"), loaded
 # only when CTGP-R starts; the DOL keeps ctgpplace.cpp, which places the
@@ -57,14 +49,34 @@ EXCLUDES	+=	src/patching/patchstream.cpp
 EXCLUDES	+=	src/ctgpr/ctgpapply.cpp src/ctgpr/ctgpdsa.cpp src/ctgpr/ctgpefa.cpp src/ctgpr/ctgpfat.cpp src/ctgpr/ctgpfields.cpp src/ctgpr/ctgpfiles.cpp \
 				src/ctgpr/ctgphash.cpp src/ctgpr/ctgpimage.cpp src/ctgpr/ctgplaunch.cpp src/ctgpr/ctgpmmu.cpp src/ctgpr/ctgppackages.cpp src/ctgpr/ctgprowdata.cpp \
 				src/ctgpr/ctgpsign.cpp src/ctgpr/ctgpstage2.cpp src/ctgpr/ctgptables.cpp
-INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
-				channel/common
+# RiftWii's own CTGP-R update check, download and install live in the
+# ctgpupd plugin (Makefile.plugin's ctgpupd_SRC, docs/PLUGINS.md "The ctgpupd
+# plugin"), loaded only when an update waits or a check runs. The DOL keeps
+# ctgpjournal.cpp, which undoes an install that was cut off at the next start.
+EXCLUDES	+=	src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppackwrite.cpp src/ctgpr/ctgpyaz0.cpp \
+				src/ctgpr/ctgpcheck.cpp src/ctgpr/ctgphashlookup.cpp src/ctgpr/ctgphashupdate.cpp
+
+# The app store's list and rules live in the appstore plugin
+# (Makefile.plugin's appstore_SRC, docs/APPSTORE.md), loaded only while the
+# store is open. The host tests still build them (CMakeLists.txt).
+EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp src/net/netlobby.cpp src/net/netplayconfig.cpp
+# Only the Wii netplay launch needs these. Host tests still compile them directly.
+EXCLUDES	+=	wii/hooks/wiinethook.cpp wii/storage/netsavepack.cpp wii/storage/netmiis.cpp \
+				src/patching/wiinetsearch.cpp src/patching/motionplus.cpp \
+				src/net/wiinetconfig.cpp src/net/netplaysave.cpp runtime/rtwnet.c
+# The USB controller layouts' text is the host build's only: the Wii keeps
+# it in the start-up stash (builtinpads.zst below,
+# wii/controllers/builtinpadstash.cpp).
+EXCLUDES	+=	src/data/builtinpads_text.cpp
+# The host and theme kit paint the flat box from these arrays. The Wii
+# gets the same pixels from the start-up stash, like the 3D box below.
+EXCLUDES	+=	src/art/disccase_data.cpp
+INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/wiinet runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
+				channel/common build-runtime vendor-usmb2 vendor-unfs4
 DATA		:=	wii/assets wii/lang vendor-gecko vendor-libgui/source/images vendor-libgui/source/fonts vendor-libgui/source/sounds vendor-libgui/source/lang \
 				build-runtime
 
-#---------------------------------------------------------------------------------
 # options for code generation
-#---------------------------------------------------------------------------------
 CFLAGS		=	-g -Os -Wall -Wextra $(MACHDEP) $(INCLUDE) $(FREETYPE_CFLAGS)
 # No C++ exceptions and no unwind tables (issue #242): their .eh_frame,
 # .eh_frame_hdr and .gcc_except_table took over 500 KiB of the loaded
@@ -93,35 +105,46 @@ LDFLAGS		+=	-Wl,--no-eh-frame-hdr
 # Keep libgcc's own unwind initialization records, but no exception tables
 # for the libraries: this program catches nothing (docs/MEMORY.md).
 # The driver sees -T and skips its implicit rvl.ld; name it here after
-# our discard rules so the rest of libogc's layout stays the default.
-LDFLAGS		+=	-T $(PROJECT_ROOT)/wii/core/noexcept.ld -T $(DEVKITPPC)/powerpc-eabi/lib/rvl.ld
+# our discard rules so the rest of libogc's layout stays the default. The
+# last script pins the buffers that need nothing before main, and with
+# them the 16 MiB line (wii/core/mem1tail.ld); it has to come after
+# rvl.ld, which starts the layout at 0x00003400 and 0x80003F00.
+LDFLAGS		+=	-T $(PROJECT_ROOT)/wii/core/noexcept.ld -T $(DEVKITPPC)/powerpc-eabi/lib/rvl.ld \
+				-T $(PROJECT_ROOT)/wii/core/mem1tail.ld
 # FILE and console output share snprintf's formatter. Keep stdio's writes
 # and buffering, without a second 15 KiB engine (wii/core/streamprint.cpp).
 LDFLAGS		+=	-Wl,--wrap=printf,--wrap=fprintf,--wrap=vprintf,--wrap=vfprintf
+# NAND file reads that end partway through a cache line read that piece
+# through a line of their own (wii/core/iosread.cpp).
+LDFLAGS		+=	-Wl,--wrap=IOS_Read
+# Bound storage requests during a USB scan without changing libogc. The
+# adapter keeps late IOS answers away from the storage driver's freed handles.
+LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
+				-Wl,--wrap=USB_ClearHalt,--wrap=USB_GetConfiguration,--wrap=USB_SetConfiguration \
+				-Wl,--wrap=USB_SetAlternativeInterface,--wrap=SYS_SetAlarm,--wrap=usleep
 
-#---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
-#---------------------------------------------------------------------------------
 # libbearssl.a comes from Makefile.bearssl (the TLS client, wii/online/tls.cpp).
-# libogc's own libmad.a, by its path: it carries libogc's MP3 player (the
-# menu's .mp3 music, wii/menu/menumusic.cpp), which the portlibs' libmad,
-# found first through -L, does not.
+# MP3 decoding (libmad) lives in the mp3 plugin (Makefile.plugin), not in the
+# DOL, so its code and fixed buffers stay out of MEM1.
 # libwiikeyboard: the menu's USB keyboard (wii/controllers/usbkeyboard.cpp).
 # The pen tablet driver (wii/controllers/pentablet.c, udraw.c) wraps three of
 # libogc's functions above: two keep wiiuse from taking a uDraw for a Classic
 # Controller, one hides tablets and the GameCube adapter from libogc's own
 # USB mouse and keyboard scans.
-LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte $(LIBOGC_LIB)/libmad.a -lasnd -logc -lvorbisidec -logg -lfreetype -lbz2
-#---------------------------------------------------------------------------------
+# With the smaller scan stack and FIFO, moving libbte's pools past the
+# line would leave a gap below the blank buffers. If room runs short,
+# list libbte-late.a here and replace -lbte with it in LIBS as well.
+LATE_BSS_LIBS :=
+LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte -lasnd -logc \
+		-lvorbisidec -logg -lfreetype -lbz2
+# The blank buffers together span 0x81000000 (wii/core/mem1tail.h).
+MEM1_TAIL :=	mem1tail.o
+LIBS +=	$(MEM1_TAIL)
 # list of directories containing libraries, this must be the top level containing
 # include and lib
-#---------------------------------------------------------------------------------
 LIBDIRS	:= $(PORTLIBS)
 
-#---------------------------------------------------------------------------------
-# no real need to edit anything past this point unless you need to add additional
-# rules for different file extensions
-#---------------------------------------------------------------------------------
 PROJECT_ROOT ?= ..
 
 # The version, so logs and bug reports can name the build: the release's
@@ -153,19 +176,27 @@ override WII_DEFINES	+=	-DRIFTWII_TEST_BUILD
 else
 EXCLUDES	+=	wii/launch/autorun.cpp
 endif
+# The recording build: make -f Makefile.wii TEST=1 RECORD=1 (development
+# only, never shipped): the screenshot combo saves the Wii Remotes' recent
+# motion instead of a picture, for recording gestures (runtime/rtshot.h,
+# tools/gesture_trim.py). The menu sizes the blob's state, so it sees the
+# switch too; Makefile.runtime gets it from the command line.
+RECORD		?=	0
+ifeq ($(RECORD),1)
+ifneq ($(TEST),1)
+$(error RECORD=1 is a test build: add TEST=1)
+endif
+override WII_DEFINES	+=	-DRTSHOT_RECORD
+endif
 CFLAGS		+=	$(WII_DEFINES)
 
 ifneq ($(IN_BUILD),1)
-#---------------------------------------------------------------------------------
 
-export OUTPUT	:=	$(PROJECT_ROOT)/$(TARGETDIR)/$(TARGET)
 export VPATH	:=	$(foreach dir,$(SOURCES),$(PROJECT_ROOT)/$(dir)) \
 					$(foreach dir,$(DATA),$(PROJECT_ROOT)/$(dir))
 export DEPSDIR	:=	$(PROJECT_ROOT)/$(BUILD)
 
-#---------------------------------------------------------------------------------
 # automatically build a list of object files for our project
-#---------------------------------------------------------------------------------
 # $(call files_in,<dirs>,<pattern>): the matching file names in all of
 # <dirs>, sorted together.
 files_in	=	$(sort $(foreach dir,$(1),$(notdir $(wildcard $(dir)/$(2)))))
@@ -174,8 +205,6 @@ CFILES		:=	$(call files_in,$(WII_DIRS),*.c) $(call files_in,$(SRC_DIRS),*.c) \
 				$(foreach dir,$(OTHER_DIRS),$(notdir $(wildcard $(dir)/*.c)))
 CPPFILES	:=	$(call files_in,$(WII_DIRS),*.cpp) $(call files_in,$(SRC_DIRS),*.cpp) \
 				$(foreach dir,$(OTHER_DIRS),$(notdir $(wildcard $(dir)/*.cpp)))
-sFILES		:=	$(call files_in,$(WII_DIRS),*.s) $(call files_in,$(SRC_DIRS),*.s) \
-				$(foreach dir,$(OTHER_DIRS),$(notdir $(wildcard $(dir)/*.s)))
 SFILES		:=	$(call files_in,$(WII_DIRS),*.S) $(call files_in,$(SRC_DIRS),*.S) \
 				$(foreach dir,$(OTHER_DIRS),$(notdir $(wildcard $(dir)/*.S)))
 CFILES		:=	$(filter-out $(notdir $(EXCLUDES)),$(CFILES))
@@ -183,52 +212,50 @@ CPPFILES	:=	$(filter-out $(notdir $(EXCLUDES)),$(CPPFILES))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.ttf) \
 					$(wildcard $(dir)/*.lang) $(wildcard $(dir)/*.png) \
 					$(wildcard $(dir)/*.ogg) $(wildcard $(dir)/*.pcm)))
+BINFILES	:=	$(filter-out disc_case3d.png,$(BINFILES))
 # Do not discover this through wildcard: the outer build evaluates BINFILES
 # before runtime-blob creates build-runtime/riftwii_rt.bin. VPATH resolves it
 # for the recursive build after runtime-blob has completed. licence.zst
 # is made in the build (below) from LICENSE. The GameCube runtime blobs
 # (riftwii_gc*) are the gamecube plugin's (plugins/gamecube/gcblobs.S),
-# not the DOL's.
-BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_pad.bin riftwii_pada.bin riftwii_padp.bin riftwii_padn.bin riftwii_padan.bin riftwii_padpn.bin riftwii_shot.bin riftwii_fault.bin riftwii_wlog.bin riftwii_wlog_trace.bin riftwii_wlog_translate.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
+# and the pad builds (riftwii_pad*) the pads plugin's (plugins/pads), not
+# the DOL's; the DOL keeps the pad builds' sizes (riftwii_pad_sizes.h).
+BINFILES	+=	riftwii_rt_rvz.rel riftwii_fault.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
 # The start-up stash (wii/core/stash.hpp): not linked, but added to the
 # DOL as a section above .bss that crt0 copies to MEM2, so its MEM1 is
-# the heap's after the start. The GPL's text (credits) and translations
-# (wii/lang/*.po), zstd-compressed. All menu fonts are external files.
-export STASHFILES	:=	licence.zst \
-					$(foreach dir,$(DATA),$(addsuffix .zst,$(notdir $(wildcard $(dir)/*.po))))
+# the heap's after the start. The GPL's text and the credits (credits.cpp),
+# the built-in USB controller layouts (builtinpads.zst) and translations
+# (wii/lang/*.po), zstd-compressed: the English lines once (msgids.zst),
+# then each language's translated lines alone (<lang>.str.zst), as
+# tools/split_po.py splits them. All menu fonts are external files.
+# Then code only a launch reads (stash::GetLaunchBlob), under its file's name
+# without "riftwii_": the mods' runtime, Wii netplay, the Wii Remote logs and
+# the screenshots.
+export LAUNCHBLOBS	:=	$(foreach f,rt.zst rt_rvz.zst wnet.bin wlog.bin wlog_trace.bin wlog_translate.bin shot.bin,$(PROJECT_ROOT)/build-runtime/riftwii_$(f))
+export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
+					disc_case.zst $(PROJECT_ROOT)/wii/assets/disc_case3d.png \
+					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
 
-#---------------------------------------------------------------------------------
-# use CXX for linking C++ projects, CC for standard C
-#---------------------------------------------------------------------------------
-ifeq ($(strip $(CPPFILES)),)
-	export LD	:=	$(CC)
-else
-	export LD	:=	$(CXX)
-endif
+export LD	:=	$(CXX)
 
 export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
-export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
+export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(filter-out $(MEM1_TAIL),$(CFILES:.c=.o)) $(SFILES:.S=.o)
 export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
 
 export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
 
-#---------------------------------------------------------------------------------
 # build a list of include paths
-#---------------------------------------------------------------------------------
 export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(PROJECT_ROOT)/$(dir)) \
 				$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
 				-I$(PROJECT_ROOT)/$(BUILD) -I$(LIBOGC_INC)
 
-#---------------------------------------------------------------------------------
 # build a list of library paths
-#---------------------------------------------------------------------------------
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib) \
 					-L$(LIBOGC_LIB) -L$(PROJECT_ROOT)/build-bearssl
 
 export OUTPUT	:=	$(PROJECT_ROOT)/$(TARGET)
 .PHONY: $(BUILD) clean runtime-blob bearssl-lib plugins version print-version
 
-#---------------------------------------------------------------------------------
 # The plugins first (Makefile.plugin), from inside the build so they get
 # the same version and build stamp as the DOL; the DOL's rule then checks
 # that they match.
@@ -237,26 +264,27 @@ $(BUILD): runtime-blob bearssl-lib
 	@IN_BUILD=1 PROJECT_ROOT="$(PROJECT_ROOT)" $(MAKE) --no-print-directory -C "$(BUILD)" -f ../Makefile.wii plugins
 	@IN_BUILD=1 PROJECT_ROOT="$(PROJECT_ROOT)" $(MAKE) --no-print-directory -C "$(BUILD)" -f ../Makefile.wii
 
-plugins:
+# Run on its own (make -f Makefile.wii plugins), the runtime's blobs come
+# first: the gamecube and pads plugins take them by .incbin from
+# build-runtime, empty on a clean checkout. (Here, at the project's root,
+# not in the build's recursive plugins below, which has no Makefile.runtime.)
+plugins: runtime-blob
 	@[ -d $(BUILD) ] || mkdir -p $(BUILD)
 	@IN_BUILD=1 PROJECT_ROOT="$(PROJECT_ROOT)" $(MAKE) --no-print-directory -C "$(BUILD)" -f ../Makefile.wii plugins
 
-#---------------------------------------------------------------------------------
 # The resident runtime (runtime/resident) is a separate freestanding build
 # whose blobs are embedded in the loader as riftwii_rt_bin and, for RVZ
 # games, riftwii_rt_rvz_bin with its relocations riftwii_rt_rvz_rel.
-runtime-blob:
+runtime-blob: runtime/rtbytes.h runtime/rtppc.h
 	@$(MAKE) --no-print-directory -f Makefile.runtime
 
 bearssl-lib:
 	@$(MAKE) --no-print-directory -f Makefile.bearssl
 
-#---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
 	@rm -fr "$(BUILD)" "$(TARGET).elf" "$(TARGET).dol" build-runtime build-bearssl build-plugins
 
-#---------------------------------------------------------------------------------
 # The version this checkout builds as (2610-123), without building: the
 # release workflow names the tag and the zip by it. PROJECT_ROOT is the
 # build folder's ".." up here, so the version is read in a make that is
@@ -267,24 +295,20 @@ version:
 print-version:
 	@echo $(RIFTWII_VERSION)
 
-#---------------------------------------------------------------------------------
 run:
 	wiiload "$(TARGET).dol"
 
-#---------------------------------------------------------------------------------
 reload:
 	wiiload -r "$(TARGET).dol"
 
-#---------------------------------------------------------------------------------
 else
 
-DEPENDS	:=	$(OFILES:.o=.d)
+DEPENDS	:=	$(OFILES:.o=.d) $(MEM1_TAIL:.o=.d)
 
-#---------------------------------------------------------------------------------
 # main targets
-#---------------------------------------------------------------------------------
 # The DOL is elf2dol's, plus the start-up stash as one more data section
-# right above .bss (tools/dol_stash.py). The build fails if the stash
+# at the heap's start, past the buffers wii/core/mem1tail.ld pins above
+# .bss (tools/dol_stash.py). The build fails if the stash
 # would end past STASH_LIMIT: the game's apploader at 0x81200000, which is
 # also where RiftWii's heap stops, and well below 0x81300000, where the
 # Homebrew Channel refused a DOL section on a real Wii. riftwii.elf has
@@ -305,12 +329,14 @@ PLUGIN_FILES = $(wildcard $(PROJECT_ROOT)/build-plugins/plugins/*.rwp)
 PACK		?=	1
 UNPACKED	:=	$(CURDIR)/riftwii-unpacked.dol
 DOLPACK_STUB	:=	$(PROJECT_ROOT)/build-runtime/dolpack.bin
-$(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(PROJECT_ROOT)/tools/dol_stash.py $(PROJECT_ROOT)/tools/make_plugin.py \
+$(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(LAUNCHBLOBS) $(PROJECT_ROOT)/tools/dol_stash.py $(PROJECT_ROOT)/tools/make_plugin.py \
+		$(PROJECT_ROOT)/tools/check_mem1_line.py \
 		$(PROJECT_ROOT)/tools/pack_dol.py $(DOLPACK_STUB)
 	@echo output ... $(notdir $@)
+	@$(PYTHON) $(PROJECT_ROOT)/tools/check_mem1_line.py $<
 	@elf2dol $< "$(UNPACKED)"
 	@$(PYTHON) $(PROJECT_ROOT)/tools/dol_stash.py "$(UNPACKED)" --version "$(RIFTWII_VERSION)" --limit $(STASH_LIMIT) \
-		$(foreach f,$(STASHFILES),$(f)=$(f))
+		--elf "$<" $(foreach f,$(STASHFILES),$(notdir $(f))=$(f)) $(foreach f,$(LAUNCHBLOBS),$(patsubst riftwii_%,%,$(notdir $(f)))=$(f))
 	@$(PYTHON) $(PROJECT_ROOT)/tools/make_plugin.py check --dol "$(UNPACKED)" --stamp "$(RIFTWII_BUILD_STAMP)" \
 		--version "$(RIFTWII_VERSION)" $(PLUGIN_FILES)
 ifeq ($(PACK),0)
@@ -319,7 +345,22 @@ else
 	@$(PYTHON) $(PROJECT_ROOT)/tools/pack_dol.py "$(UNPACKED)" "$(DOLPACK_STUB)" "$@" --zstd $(ZSTD)
 endif
 # The TLS library too, so new BearSSL flags (Makefile.bearssl) relink the DOL.
-$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a
+# devkitPro's link rule, except that mem1tail.o, a prerequisite so a
+# change to it relinks, is left out of $^: it is linked from LIBS, after
+# every library.
+# A copy of a libogc library with every .bss* section renamed .latebss*
+# (.bss.ram_block becomes .latebss.ram_block), which rvl.ld's .bss rule
+# does not match, so wii/core/mem1tail.ld can place them. Small data
+# (.sbss) stays where it is: the code reaches it through r13.
+lib%-late.a: $(LIBOGC_LIB)/lib%.a $(PROJECT_ROOT)/Makefile.wii
+	@echo late bss ... $(notdir $@)
+	@renames=$$($(PREFIX)objdump -h $< | awk '$$2 ~ /^\.bss/ { print "--rename-section " $$2 "=.latebss" substr($$2, 5) }' | sort -u); \
+		$(OBJCOPY) $$renames $< $@
+
+$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL) $(LATE_BSS_LIBS)
+	$(SILENTMSG) linking ... $(notdir $@)
+	$(ADD_COMPILE_COMMAND) end
+	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL) $(LATE_BSS_LIBS),$^) $(LDFLAGS) $(LIBPATHS) $(LIBS) -o $@
 
 # The plugins, built with this build's version and stamp (Makefile.plugin).
 .PHONY: plugins
@@ -335,67 +376,67 @@ $(OFILES_SOURCES): $(HFILES)
 # they depend on a stamp rewritten when the version differs.
 # Every object also depends on this Makefile, so a changed -O or other
 # flag (the per-file -O2 list below) rebuilds the objects it applies to.
-$(OFILES_SOURCES): $(PROJECT_ROOT)/CMakeLists.txt $(PROJECT_ROOT)/Makefile.wii $(PROJECT_ROOT)/wii/core/noexcept.ld
+$(OFILES_SOURCES): $(PROJECT_ROOT)/CMakeLists.txt $(PROJECT_ROOT)/Makefile.wii $(PROJECT_ROOT)/wii/core/noexcept.ld \
+		$(PROJECT_ROOT)/wii/core/mem1tail.ld
 VERSION_STAMP := riftwii_version.stamp
 VERSION_USERS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(shell grep -l -e RIFTWII_VERSION -e RIFTWII_BUILD_STAMP $(foreach dir,$(WII_DIRS) $(SRC_DIRS) runtime,$(PROJECT_ROOT)/$(dir)/*.c $(PROJECT_ROOT)/$(dir)/*.cpp) 2>/dev/null))))
 $(shell [ "$$(cat $(VERSION_STAMP) 2>/dev/null)" = "$(RIFTWII_BUILD_STAMP)" ] || echo "$(RIFTWII_BUILD_STAMP)" > $(VERSION_STAMP))
 $(VERSION_USERS): $(VERSION_STAMP)
-# The same for the test switches (TEST=1, WII_DEFINES): make does not see a
-# changed -D either, and an object built with the test driver must never be
-# linked into a release DOL. The sources that read a RIFTWII_TEST_ macro
-# depend on a stamp rewritten when the switches differ; autorun.o itself is
-# only in the object list of a TEST=1 build.
+# The same for the test switches (TEST=1, RECORD=1, WII_DEFINES): make does
+# not see a changed -D either, and an object built with the test driver must
+# never be linked into a release DOL. The sources that read a RIFTWII_TEST_
+# macro, or size the screenshot blob's state (rt_shot_state, bigger in a
+# RECORD=1 build), depend on a stamp rewritten when the switches differ;
+# autorun.o itself is only in the object list of a TEST=1 build.
 TEST_STAMP := riftwii_test.stamp
-TEST_USERS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(shell grep -l -e RIFTWII_TEST_ $(foreach dir,$(WII_DIRS) $(SRC_DIRS) runtime,$(PROJECT_ROOT)/$(dir)/*.c $(PROJECT_ROOT)/$(dir)/*.cpp) 2>/dev/null))))
+TEST_USERS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(shell grep -l -e RIFTWII_TEST_ -e rt_shot_state $(foreach dir,$(WII_DIRS) $(SRC_DIRS) runtime,$(PROJECT_ROOT)/$(dir)/*.c $(PROJECT_ROOT)/$(dir)/*.cpp) 2>/dev/null))))
+# The resident state has test-only network counters in its shared header.
+TEST_USERS += resident.o
 $(shell [ "$$(cat $(TEST_STAMP) 2>/dev/null)" = "TEST=$(TEST) $(WII_DEFINES)" ] || echo "TEST=$(TEST) $(WII_DEFINES)" > $(TEST_STAMP))
 $(TEST_USERS): $(TEST_STAMP)
-#---------------------------------------------------------------------------------
-# This rule links in binary data with .ttf, .png, .ogg and .pcm extensions
-#---------------------------------------------------------------------------------
-%.ttf.o %_ttf.h : %.ttf
-	@echo $(notdir $<)
-	$(bin2o)
-
-%.lang.o %_lang.h : %.lang
-	@echo $(notdir $<)
-	$(bin2o)
+# Expand the recipe only when make knows the input file. The .rel files
+# hold the RVZ runtime blob's relocations (tools/rtreloc.py).
+define embed_rule
+%.$(1).o %_$(1).h : %.$(1)
+	@echo $$(notdir $$<)
+	$$(bin2o)
+endef
+$(foreach ext,ttf lang png ogg pcm bin rel,$(eval $(call embed_rule,$(ext))))
 
 # The menu's translations (wii/core/i18n.cpp) and the GPL
 # (credits.cpp) are zstd-compressed into the start-up stash (above) and
 # unpacked when needed: none of them takes MEM1 after the start.
-%.po.zst : %.po
+LANG_PO_FILES := $(foreach dir,$(DATA),$(wildcard $(PROJECT_ROOT)/$(dir)/*.po))
+msgids.zst : $(LANG_PO_FILES) $(PROJECT_ROOT)/tools/split_po.py
 	@echo $(notdir $@)
-	@zstd -q -19 -f -o $@ $<
+	@$(PYTHON) $(PROJECT_ROOT)/tools/split_po.py ids $(LANG_PO_FILES) > msgids.txt
+	@zstd -q -19 -f -o $@ msgids.txt
+
+%.str.zst : %.po $(PROJECT_ROOT)/tools/split_po.py
+	@echo $(notdir $@)
+	@$(PYTHON) $(PROJECT_ROOT)/tools/split_po.py strings $< > $*.str
+	@zstd -q -19 -f -o $@ $*.str
 
 licence.zst : $(PROJECT_ROOT)/LICENSE
 	@echo $(notdir $@)
 	@zstd -q -19 -f -o $@ $<
 
-%.png.o %_png.h : %.png
-	@echo $(notdir $<)
-	$(bin2o)
+credits.zst : $(PROJECT_ROOT)/wii/menu/credits.txt
+	@echo $(notdir $@)
+	@zstd -q -19 -f -o $@ $<
 
-%.ogg.o %_ogg.h : %.ogg
-	@echo $(notdir $<)
-	$(bin2o)
+disc_case.zst: $(PROJECT_ROOT)/tools/make_disc_case.py $(PROJECT_ROOT)/src/art/disccase_data.cpp
+	@$(PYTHON) $< --rgba disc_case.rgba
+	@zstd -q -19 -f -o $@ disc_case.rgba
 
-%.pcm.o %_pcm.h : %.pcm
-	@echo $(notdir $<)
-	$(bin2o)
-
-%.bin.o %_bin.h : %.bin
-	@echo $(notdir $<)
-	$(bin2o)
-
-# The RVZ runtime blob's relocations (tools/rtreloc.py).
-%.rel.o %_rel.h : %.rel
-	@echo $(notdir $<)
-	$(bin2o)
-
-# The runtime blobs, zstd-compressed by Makefile.runtime.
-%.zst.o %_zst.h : %.zst
-	@echo $(notdir $<)
-	$(bin2o)
+# The same text as src/data/builtinpads_text.cpp, from the same script and
+# inputs, so the table's offsets (builtinpads_data.cpp) point into it. It
+# depends on that committed copy rather than on the .ini files, some of
+# whose names have spaces make can't take; CI checks the copy matches them.
+builtinpads.zst : $(PROJECT_ROOT)/tools/make_builtin_pads.py $(PROJECT_ROOT)/src/data/builtinpads_text.cpp
+	@echo $(notdir $@)
+	@$(PYTHON) $(PROJECT_ROOT)/tools/make_builtin_pads.py --text builtinpads.txt
+	@zstd -q -19 -f -o $@ builtinpads.txt
 
 # Everything is built for size (CFLAGS above): the DOL, its start-up stash
 # and its heap must all fit below the apploader at 0x81200000, and -O2 for
@@ -421,8 +462,10 @@ rtrvz.o: CFLAGS += -O2
 FIRST_PARTY_OBJS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(foreach dir,$(WII_DIRS) $(SRC_DIRS) runtime channel/common,$(wildcard $(PROJECT_ROOT)/$(dir)/*.c $(PROJECT_ROOT)/$(dir)/*.cpp)))))
 $(FIRST_PARTY_OBJS): CFLAGS += -Werror
 
+# These objects compile upstream code, with read-only features and an endian
+# header for newlib. The configurable SMB buffer is recorded in NOTICE.md.
+netshare_smb.o netshare_nfs.o netshare_ntlm.o unicode.o hmac-md5.o md5.o md4c.o: CFLAGS += -w -fno-strict-aliasing -I$(PROJECT_ROOT)/src/net/compat -include $(PROJECT_ROOT)/src/net/netshare_vendor.h -include $(PROJECT_ROOT)/src/net/compat/endian.h
+
 -include $(DEPENDS)
 
-#---------------------------------------------------------------------------------
 endif
-#---------------------------------------------------------------------------------

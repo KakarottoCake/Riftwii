@@ -11,14 +11,15 @@
 #include "nandchannels.hpp"
 #include "packcatalog.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/profiles.hpp"
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {
 
-// Riivolution reads pack XMLs from both folders, on every drive it mounts.
+// The SD defaults; pack_folders(Settings(), usb_volume_roots()) supplies the
+// complete search order. Riivolution's shared config stays in kPackageDir.
 constexpr const char* kPackageDir = "sd:/riivolution";
-constexpr const char* kPackageDir2 = "sd:/apps/riivolution";
 constexpr const char* kChoicesDir = "sd:/riftwii/choices";
 // ScanPackages says this when the card scanned cleanly; the mods screen
 // shows its hotkey line instead (it says the same, and more).
@@ -34,14 +35,14 @@ struct PreparedGameChoices {
     std::vector<std::string> usb_mods;
 };
 
-// What CtgprPackOn and HomebrewAppPackOn found, kept for as long as the packs
+// What CtgprPackOn and CtgprNativeStandIn found, kept as long as the packs
 // and their choices stay as they were: working it out reads every switched-on
 // pack's XML from the card, and the menu asks on every redraw.
 struct CtgprPackCache {
     bool valid = false;
     std::string key;                   // the game, the packs and their choices it was worked out for
     std::size_t pack_on = SIZE_MAX;    // CtgprPackOn's answer
-    bool app_stand_in = false;         // HomebrewAppPackOn's answer
+    bool native_stand_in = false;      // CtgprNativeStandIn's answer
 };
 
 struct FrontendState {
@@ -66,7 +67,7 @@ struct FrontendState {
     std::string profile_name;
     CompiledMod compiled;
     bool has_compiled = false;
-    UsbCatalog usb_catalog;
+    ImageCatalog usb_catalog;
     ImageCatalog sd_catalog;
     EmulatorCatalog emulators;
     // The WiiWare and Virtual Console games installed on the Wii
@@ -78,14 +79,28 @@ struct FrontendState {
     // its page offers cheats and the game's settings, and Play leaves
     // RiftWii for the channel loader (boot.hpp's boot_channel).
     bool use_channel = false;
+    // A Wii RVZ on a network share (wii/launch/netlaunch.hpp), opened when
+    // its Play was pressed: launched as an RVZ on the SD card, read over
+    // the network.
+    bool use_share = false;
+    ImageGame share_game;
     std::size_t usb_index = 0;
     std::size_t sd_index = 0;
     std::size_t channel_index = 0;
-    // Shown on the first press of Start for a game that plays at the
-    // player's own risk (an RVZ outside what was tested); the second press
-    // starts it.
+    // Shown on the first press of Start: a burned disc's warning, or an RVZ's
+    // when it may not play (with its reasons); the second press starts it.
     std::string launch_warning;
     bool warning_shown = false;
+    // The incomplete-cheat warning the player chose to go on with, after the
+    // cheat file it was about: when another note asks for Start again, this
+    // one isn't asked twice. Cleared when a game is picked and when its
+    // Cheats page was open.
+    std::string cheat_warning_accepted;
+    // A start from the menu asked about cut-short cheats: the launch then
+    // leaves out one the player wasn't asked about (their cheat file gone
+    // since, and the game's other one used). Not set by a launch nobody can
+    // answer for (autorun, another loader).
+    bool cheat_warning_asked = false;
     // Picked at Start for a code mod: without RiftWii's extras (as the
     // mod's own loader would start it).
     bool code_build_plain = false;
@@ -103,12 +118,37 @@ struct FrontendState {
     mutable CtgprPackCache ctgpr_cache;
 };
 
+// The save and GameCube pages prefer SD; banner and space checks prefer USB.
+inline const ImageGame* SelectedImage(const FrontendState& state, ImageDevice first = ImageDevice::Usb) {
+    const auto& sd = state.sd_catalog.games;
+    const auto& usb = state.usb_catalog.games;
+    const bool sdSelected = state.use_sd && state.sd_index < sd.size();
+    if (sdSelected && first == ImageDevice::Sd) return &sd[state.sd_index];
+    if (state.use_usb && state.usb_index < usb.size()) return &usb[state.usb_index];
+    return sdSelected ? &sd[state.sd_index] : nullptr;
+}
+
 // Initializes source labels only. It performs no storage enumeration or DI I/O
 // so the source screen appears before a slow/broken device is touched.
 void InitializeFrontend(FrontendState& state);
 // Physical-disc selection for the menu and headless autorun; reuses its identity
 // until removal or DI invalidation. Launches still perform their own fresh probe.
 void IdentifyDisc(FrontendState& state, void (*progress)(const char*) = nullptr);
+// A channel the system's own loader starts, with none of RiftWii's pad
+// code or cheats (main.cpp's StartChannel): one on the Wii's own NAND (Boot from:
+// Real NAND), or one on a WFS drive.
+inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
+    if (!state.use_channel) return false;
+    if (state.model.game.nand_source == "real") return true;
+    return state.channel_index < state.channels.size() &&
+           state.channels[state.channel_index].kind.kind == ChannelKind::Wfs;
+}
+
+// What Default of the game's Aspect ratio comes to (riftwii::default_aspect).
+std::string DefaultAspectFor(const FrontendState& state);
+
+void ResetPickedGame(FrontendState& state);
+void ResetGameWarning(FrontendState& state);
 bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*) = nullptr);
 // A cover check only, called on the menu thread while Home or a page is idle.
 void PollDiscCover();
@@ -126,10 +166,8 @@ LaunchSource SelectedSource(const FrontendState& state);
 std::string EffectiveSaveMode(const FrontendState& state);
 // Explicit rescans read a new catalog; opening a page reuses Home's snapshot.
 // A banner prepares its tile's choices afresh before Settings can be pressed.
-void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key,
-                        void (*step)(const char*) = nullptr);
-std::string ScanPackages(FrontendState& state, bool reuse_catalog = false,
-                         void (*step)(const char*) = nullptr);
+void PrepareGameChoices(FrontendState& state, const std::string& game_id, const std::string& profile_key);
+std::string ScanPackages(FrontendState& state, bool reuse_catalog = false);
 // Why the game cannot start with its mods where they are, or "": a code
 // build on the USB drive, or one turned on with the game on the SD card. `brief` is
 // the short form for the game page.
@@ -142,10 +180,9 @@ std::string ModPlaceProblem(const FrontendState& state, bool brief = false);
 // switches the others and the cheats off and says whether it changed
 // anything (ScanPackages does it for choices saved before the rule).
 std::size_t CtgprPackOn(const FrontendState& state);
-// Whether the switched-on packs only swap the game's executable for a
-// Homebrew Channel app (CTGP Revolution 1.03's channel): the launch is then
-// the app's, or CTGP-R's native one. Kept like CtgprPackOn's answer.
-bool HomebrewAppPackOn(const FrontendState& state);
+// Whether the selected packs replace the game with the CTGP-R channel app, the one the
+// native CTGP-R launch takes the place of (ctgp_is_native_stand_in, as RunLaunch checks it).
+bool CtgprNativeStandIn(const FrontendState& state);
 bool ApplyCtgprPrecedence(FrontendState& state);
 bool SaveChoices(FrontendState& state, std::string& error);
 // `model`'s choices written to `path` (a profile's new file), safely as SaveChoices.
@@ -157,5 +194,10 @@ void SelectProfile(FrontendState& state, const riftwii::Profile& profile);
 // What Home keys the open tile on (play history, favourites): the
 // profile's key, or the game ID.
 std::string TileKey(const FrontendState& state);
+// The packs, code builds and cheats a netplay room compares (its mod
+// fingerprint is net_pack_list_print of this list), as the Netplay page and
+// the test build's `room` command both send it. False, with the XML's path
+// in `unreadable`, when a chosen pack's XML can't be read.
+bool NetplayPackList(const FrontendState& state, NetPackList& packs, std::string& unreadable);
 
 }  // namespace riftwii::wii

@@ -33,7 +33,7 @@ https from riftwii.github.io only, and are treated as untrusted: the list
 is cut at 256 KB and 500 themes, a download must be exactly the size the
 list says and match its SHA-256, a zip holds one folder of plain file names
 (no paths that climb out, no more files or bytes than the list says, at
-most 64 files and 24 MB), and the unpacked theme is checked with RiftWii's own
+most 192 files and 24 MB), and the unpacked theme is checked with RiftWii's own
 theme loader in `sd:/riftwii/themes/.<name>.tmp` before it replaces the old
 copy. A failed download leaves nothing behind.
 
@@ -69,10 +69,10 @@ Controls the painted parts' shape:
   shaded body, a soft white gloss and a fine inner edge, including tiles,
   prompts, list cards, option arrows, switches and keyboard keys. The gloss
   is quieter on dark colours. Picture frames stay flat unless this is `yes`.
-- `bar`: `dip` or `bump`. Home's bottom bar sinks in the middle with the
-  clock in the dip and the date under it, as the Wii Menu's (`dip`, the
-  default), or rises there with the clock above it (`bump`). A theme's own
-  `bar.png` should have the same shape.
+- `bar`: no longer used. Home's bottom bar always sinks in the middle with
+  the clock in the dip and the date under it, as the Wii Menu's, and a
+  theme's own `bar.png` should have that shape. Older themes that still say
+  `bar = dip` or `bar = bump` load as before; the line is ignored.
 - `home_menu`: `wii` or `ios6`. The HOME Menu as the Wii's own (`wii`, the
   default: black bars, round pale buttons) or as iOS 6 drew things
   (`ios6`: glossy bars in the `bar` colour, dark linen between them,
@@ -80,6 +80,10 @@ Controls the painted parts' shape:
 - `shelf_grain`: `yes` or `no`. Wood grain along Home's shelf (`yes`, as
   Bookshelf and Midnight), or a smooth shelf with a thin `accent` line along
   its front edge (`no`, the default). A theme's own `shelf.png` wins.
+- `cover_frames`: `yes` or `no`. Draws `cover_tile.png` round every cover
+  in Home's covers view (`yes`), for a theme whose covers sit in frames, or
+  only round the lit one (`no`, the default). The cover covers the
+  picture's middle 80x112, so the frame is the 8 pixels round it.
 
 ### [backdrop]
 
@@ -209,18 +213,26 @@ Pictures ending in `_over` are the highlighted versions. Transparency
 | `tile9`, `tile9_over`, `tile9_primary`, `tile9_primary_over` | 64x64 | Glossy buttons for the game page, Settings, list cards, Show chooser and prompt pills, stretched with 24-pixel corners kept: plain, lit, accent-tinted primary (Play), primary lit. Separate from the flat artwork frames. |
 | `prompt_button` | 24x24 | The round badge under a button's name in the prompts along the bottom of a screen, for a button without a picture of its own (A, B, +, -, 1, 2, HOME, C and Z have Kenney's, drawn in `glyph`) |
 | `icon_play`, `icon_mods`, `icon_cheats`, `icon_saves`, `icon_info`, `icon_help` | 28x28 | The game page's tiles: Play, Mods, Cheats, Saves, About; Help in Settings |
-| `icon_picture`, `icon_controllers`, `icon_online`, `icon_home`, `icon_sound`, `icon_power` | 28x28 | Settings' tiles: Picture, Controllers, Online, Home screen, Look and sound, Leave RiftWii |
+| `icon_picture`, `icon_controllers`, `icon_online`, `icon_home`, `icon_sound`, `icon_power` | 28x28 | Settings' tiles: Picture, Controllers, Online, Home screen, Look and sound (`icon_power` now only stands in for `icon_exit` in a theme that has no exit sign) |
+| `icon_exit` | 28x28 | Settings' Exit RiftWii button: a door with an arrow going out. A theme without one shows its `icon_power` there. |
 | `icon_wii`, `icon_gamecube` | 28x28 | Home's Show choices: Wii games, GameCube games |
-| `icon_disc` | 40x40 | Disc icon (name and channel tiles) |
+| `icon_disc` | 40x40 | Disc icon (name tiles) |
+| `icon_store` | 28x28 | The Rift Store's button on Home's bar, beside Search (drawn at half size, like Search and Layout) |
+| `disc_channel` | 64x64 | The Disc Channel's face in the Channels view when no disc is in: stretched over the whole tile, its corners cut to the tile's |
+| `disc_channel_disc` | 64x76 | The disc on that face: the disc in rows 0-63, its reflection in rows 66-75. The menu spins it now and then about its upright middle line, so keep it centred |
 | `disc_case` | 128x176 | The Disc drive's box: its cover tile, and its front and back on the shelf |
-| `blank_cover` | 160x224 | A game's cover when there is no art for it: the menu prints the game's name and ID in its middle, in dark ink on a light picture and light ink on a dark one. Keep the middle plain; the covers view puts its badges along the bottom 30 pixels |
+| `disc_case3d` | 176x248 | The Disc drive's case in the 3D covers view (optional), drawn like a GameTDB 3D cover: the case seen a little from the left, its spine down the left edge, on a transparent background. Without it the menu uses its own |
+| `blank_cover` | 160x224 | A game's cover when there is no art for it: the menu prints the game's name and ID in its middle, in dark ink on a light picture and light ink on a dark one. Keep the middle plain; the covers view puts its badges along the bottom 30 pixels. Its columns 3-15 are stretched down the box's spine on the shelf, with the name from row 16 to 190: keep a band across the top inside the first 14 rows there |
+| `blank_back` | 160x224 | The back of that game's box on the shelf and the carousel (optional): the menu sets crops of the cover on it, a big one at x 13-147, y 31-105 and, from real box art, two small ones at y 114-148, x 13-77 and 83-147 (for a made-up cover only the big one, with the name, so draw something in the small places); draw the rest (a band, lines of text, a barcode). Without it the menu lays out a back of its own in the game's colour |
 | `pointer1` to `pointer4` | 96x96 | Each player's pointer; the fingertip must be at the centre (48, 48) |
 | `shelf` | 256x64 | Home's shelf: rows 0-47 are its top (the far edge first), rows 48-63 its front edge. It repeats along the shelf, so make the left and right edges meet |
 | `background_wide` | 856x480 | `background` for a widescreen menu (optional) |
-| `bar_wide` | 856x124 | `bar` for a widescreen menu, its dip (or bump) in the middle (optional) |
+| `bar_wide` | 856x124 | `bar` for a widescreen menu, its dip in the middle (optional) |
 | `background_shelf` / `background_shelf_wide` | 640x480 / 856x480 | `background` / `background_wide` while Home shows the shelf, the carousel or 3D covers (Settings > Home tiles), for a background drawn to go with Home's rows of covers (optional) |
 | `background_plain` / `background_plain_wide` | 640x480 / 856x480 | `background` / `background_wide` on every screen but Home, for a background drawn around Home (Bookshelf: its wall without the shelves) (optional) |
 | `background_channels` / `background_channels_wide` | 640x480 / 856x480 | `background` / `background_wide` while Home shows Channels, for a background drawn to go with its three rows (Bookshelf: a shelf under each) (optional) |
+| `store_games`, `store_emulators`, `store_system`, `store_gametools`, `store_wiimenu`, `store_controllers`, `store_creative`, `store_toys`, `store_media`, `store_internet`, `store_online`, `store_loaders`, `store_more`, `store_logo` | 40x40 | The Rift Store's bag beside its name (`store_logo`) and its categories: their tiles on its front (drawn at 28x28 when the tiles are short), the band of a category's page, and an app's icon until its own is in. RiftWii's own are painted by the store's plugin in `glyph`, so they cost the menu nothing; a theme's PNG is read only when the store opens |
+| `store_size`, `store_date`, `store_console`, `store_license` | 28x28 | The facts along the bottom of an app's page in the store, drawn at 24x24: its download's size, its date, the consoles it works on, its license |
 
 ### Widescreen and screen size
 
@@ -236,10 +248,10 @@ it:
   the whole background, the bar's first and last 176 columns at its
   sides and its lowest 40 rows below it. Keep those parts plain (no
   words or shapes) so the mirror images look like more of the same.
-- Home's covers are larger on 16:9. At normal spacing their two rows end
-  at y 134 and 248 on 4:3, and y 164 and 308 on 16:9. A background with
-  shelves under those covers needs both sizes, as Bookshelf provides.
-  Leave the area below the last shelf light enough for the game's name.
+- Home's covers are larger on 16:9. Their two rows end at y 152 and 272 on
+  4:3, and y 154 and 286 on 16:9. A background with shelves under those covers
+  needs both sizes, as Bookshelf provides. Leave the area below the last shelf
+  light enough for the focused game's card.
 - A view's own background takes precedence over the general background.
   If its `_wide` picture is absent, its 640-pixel picture is mirrored at
   the sides, even when the theme supplies a general `background_wide`.
@@ -301,11 +313,12 @@ The kit is the [themes/kit](../themes/kit) folder: its
 [README](../themes/kit/README.txt) walks through a theme step by step, and it
 holds a starter `MyTheme/theme.ini` with every setting at its default, guide
 pictures that name every colour and picture on screen, and every picture as
-a template, exactly as RiftWii draws it (in the default look, Midnight's and
-Bookshelf's colours), at the right size. Take only the templates you want to
-change: edit one, keep its size, and save it as PNG in your theme's folder.
-The samples are [themes/Midnight](../themes/Midnight) and
-[themes/Bookshelf](../themes/Bookshelf).
+a template, exactly as RiftWii draws it (in the default look, Midnight's,
+Bookshelf's and Indigo's colours), at the right size. Take only the templates
+you want to change: edit one, keep its size, and save it as PNG in your
+theme's folder. The samples are [themes/Midnight](../themes/Midnight),
+[themes/Bookshelf](../themes/Bookshelf), [themes/Indigo](../themes/Indigo)
+and [themes/RiftWii](../themes/RiftWii).
 
 ## Make your own
 

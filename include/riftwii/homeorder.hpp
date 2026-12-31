@@ -8,10 +8,14 @@
 
 // Home's own order (Settings > Home order: Your order), which the player
 // sets by moving the tiles: sd:/riftwii/order.txt, one game a line, the
-// first tile first. A game is named by where it is and its ID ("usb:RMCE01",
+// first tile first. Network copies use netshare::game_key's "net-<hash>"
+// so neither private settings nor conflicting copies enter this file.
+// A local game is named by where it is and its ID ("usb:RMCE01",
 // "sd:SMNE01", a WiiWare or Virtual Console channel "wii:WBME01"; a second
 // disc "usb:R8PE01/2"), so the same game on the SD card and on a USB drive
 // has a place of its own, as it has a tile of its own. Games the file does not list come after the listed ones, A to Z.
+// Homebrew favorites use app_tile_key() (riftwii/appmeta.hpp), so moving
+// their tiles in Favorites keeps their places across restarts too.
 // The names of games that are gone stay in the file, so a drive taken out
 // for a while does not lose its games' places.
 namespace riftwii {
@@ -32,10 +36,6 @@ std::string home_order_key(const std::string& place, const std::string& game_id,
 // ('#'), lines that are no game's name and a game named twice (its first
 // place kept) are skipped, and reading stops at kHomeOrderMaxGames.
 std::vector<std::string> parse_home_order(const std::string& text);
-// The first kHomeOrderMaxBytes of a larger file, as read: cut back to its
-// last whole line, so a name cut in two ("usb:RMCE0") is not read as
-// another game. Text that was read whole is kept as it is.
-std::string home_order_whole_lines(const std::string& head, bool cut);
 // The file, with a comment line first; at most kHomeOrderMaxGames games.
 std::string serialize_home_order(const std::vector<std::string>& order);
 

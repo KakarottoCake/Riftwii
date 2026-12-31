@@ -254,7 +254,6 @@ static void test_package_and_merge() {
     EXPECT_TRUE(!ctgp_add_package(table3, files, resolver, &partial, none, error));
     EXPECT_TRUE(error.find("/Scene/a.szs") != std::string::npos);
     EXPECT_TRUE(none.empty());
-    EXPECT_TRUE(none.empty());
 
     // the game's table: /Scene/a.szs exists (a disc extent), /Scene/new/x.szs and /c.bin do not
     std::vector<E> game = {{true, "", 0, 4}, {true, "Scene", 0, 4}, {false, "a.szs", 0x1000, 77}, {false, "z.szs", 0x2000, 88}};

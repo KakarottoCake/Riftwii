@@ -13,6 +13,14 @@
 // does the rest, runtime/gc/gc_video.h).
 namespace riftwii {
 
+struct GcFifoFix {
+    std::uint32_t address;
+    std::uint32_t word;
+};
+
+// PI write-pointer reads identified by the SDK's FIFO save sequence.
+std::vector<GcFifoFix> find_gc_fifo_fixes(const std::vector<CodeRange>& text);
+
 // Sharper picture. A GameCube game blends neighbouring lines when it
 // copies its picture to the frame buffer, to hide an interlaced TV's
 // flicker: GXSetCopyFilter(aa, sample_pattern, vf, vfilter) takes the
@@ -130,12 +138,5 @@ GcTlutSites find_gc_tlut_sites(const std::vector<CodeRange>& text);
 // `li rA,0` (`addi rA,0,0`) for the register the stale word keeps: what
 // the loader writes over each stale address.
 std::uint32_t gc_tlut_li_for(std::uint32_t stale_word);
-
-// Patches the stale sites in place (`text` points at writable code, as
-// the loader's sections are) by writing each `li`, and returns the
-// addresses changed. Host tests use this; the loader itself finds the
-// sites and writes through its own Code so the change is flushed with
-// the rest.
-std::vector<std::uint32_t> patch_gc_tlut(const std::vector<CodeRange>& text);
 
 }  // namespace riftwii

@@ -453,6 +453,94 @@ static void test_directory_cache() {
     EXPECT_TRUE(missing);
 }
 
+// A game's folder holds a file or two: only the head of its cluster is
+// read (64 blocks a game, on a card with 32 KiB clusters, made a scan of a
+// few hundred games read tens of MiB of empty directory blocks). A folder
+// whose entries go on past the head is still read whole, in order.
+static void test_small_folders_read_only_their_head() {
+    Image img(512, 64, 0);
+    const std::uint32_t kGames = 3;
+    Bytes root;
+    cat(root, short_entry("WBFS       ", 0x10, 3, 0));
+    cat(root, short_entry("BIG        ", 0x10, 20, 0));
+    EXPECT_TRUE(img.write_dir({2}, root));
+    Bytes wbfs;
+    cat(wbfs, short_entry(".          ", 0x10, 3, 0));
+    cat(wbfs, short_entry("..         ", 0x10, 0, 0));
+    for (std::uint32_t g = 0; g < kGames; ++g) {
+        char short11[12];
+        std::snprintf(short11, sizeof short11, "GAME%u~1    ", g);
+        const std::u16string name = u"Game " + std::u16string(1, static_cast<char16_t>(u'0' + g)) + u" [AAAA0" +
+                                    std::u16string(1, static_cast<char16_t>(u'0' + g)) + u"]";
+        cat(wbfs, lfn_entries(ucs(name), short11, 0x10, 10 + g, 0));
+        Bytes folder;
+        cat(folder, short_entry(".          ", 0x10, 10 + g, 0));
+        cat(folder, short_entry("..         ", 0x10, 3, 0));
+        const std::u16string image = u"AAAA0" + std::u16string(1, static_cast<char16_t>(u'0' + g)) + u".wbfs";
+        cat(folder, lfn_entries(ucs(image), "AAAA0~1 WBF", 0x20, 100 + g, 4096));
+        EXPECT_TRUE(img.write_dir({10 + g}, folder));
+    }
+    EXPECT_TRUE(img.write_dir({3}, wbfs));
+    // 1100 files: past the head of the first cluster, and into a second.
+    const std::uint32_t kBigFiles = 1100;
+    Bytes big;
+    for (std::uint32_t i = 0; i < kBigFiles; ++i) {
+        char short11[12];
+        std::snprintf(short11, sizeof short11, "F%07uBIN", i);
+        cat(big, short_entry(short11, 0x20, 0, 0));
+    }
+    EXPECT_TRUE(img.write_dir({20, 21}, big));
+
+    int reads = 0;
+    std::uint64_t blocks = 0;
+    const std::uint64_t data_lba = img.cluster_lba(2);
+    const riftwii::BlockReader base = img.reader();
+    auto counted = [&](std::uint64_t lba, std::uint32_t count, std::uint8_t* out) {
+        if (lba >= data_lba) {  // the folders' own blocks, not the boot block or the FAT
+            ++reads;
+            blocks += count;
+        }
+        return base(lba, count, out);
+    };
+    riftwii::Fat32Volume v;
+    std::string err;
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(counted, v, err));
+    std::vector<riftwii::Fat32Entry> entries;
+    reads = 0;
+    blocks = 0;
+    // The root, wbfs and the game's folder: 4 KiB of each.
+    EXPECT_TRUE(v.list("/wbfs/Game 0 [AAAA00]", entries, err));
+    EXPECT_EQ(entries.size(), std::size_t(1));
+    EXPECT_EQ(entries.empty() ? std::string() : entries[0].name, std::string("AAAA00.wbfs"));
+    EXPECT_EQ(reads, 3);
+    EXPECT_EQ(blocks, std::uint64_t(24));
+    // Each further game: its own folder's head, and nothing else.
+    for (std::uint32_t g = 1; g < kGames; ++g) {
+        const std::string digit(1, static_cast<char>('0' + g));
+        EXPECT_TRUE(v.list("/wbfs/Game " + digit + " [AAAA0" + digit + "]", entries, err));
+        EXPECT_EQ(entries.size(), std::size_t(1));
+        EXPECT_EQ(entries.empty() ? std::string() : entries[0].name, "AAAA0" + digit + ".wbfs");
+    }
+    EXPECT_EQ(reads, 3 + static_cast<int>(kGames - 1));
+    EXPECT_EQ(blocks, std::uint64_t(24 + 8 * (kGames - 1)));
+
+    // The big folder: its first cluster in two reads, its second in one,
+    // every file listed once and in the folder's order.
+    reads = 0;
+    blocks = 0;
+    EXPECT_TRUE(v.list("/big", entries, err));
+    EXPECT_EQ(entries.size(), std::size_t(kBigFiles));
+    bool in_order = entries.size() == kBigFiles;
+    for (std::uint32_t i = 0; in_order && i < kBigFiles; ++i) {
+        char name[16];
+        std::snprintf(name, sizeof name, "F%07u.BIN", i);
+        in_order = entries[i].name == name;
+    }
+    EXPECT_TRUE(in_order);
+    EXPECT_EQ(reads, 3);
+    EXPECT_EQ(blocks, std::uint64_t(128));
+}
+
 static void test_mount_failures() {
     std::string err;
     riftwii::Fat32Volume v;
@@ -485,12 +573,6 @@ static void test_mount_failures() {
         put16(fx.img.boot() + 0x28, 0x0085);  // active FAT 5 of 2
         EXPECT_FALSE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
         EXPECT_CONTAINS(err, "active FAT");
-        put16(fx.img.boot() + 0x28, 0x0081);  // active FAT 1: still readable (mirrored copy)
-        EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
-        EXPECT_EQ(v.geometry().active_fat, std::uint32_t(1));
-        riftwii::Fat32File f;
-        EXPECT_TRUE(v.lookup("/short.txt", f, err));
-        EXPECT_EQ(f.fragments.size(), std::size_t(1));
     }
     {
         // MBR whose partition does not hold a FAT32 volume.
@@ -724,8 +806,64 @@ static void test_active_fat_when_not_mirrored() {
     EXPECT_FALSE(v.lookup("/two.bin", f, err));  // mirrored: FAT 0 is read, and it is short
     put16(fx.img.boot() + 0x28, 0x81);           // not mirrored, FAT 1 active
     EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
+        EXPECT_EQ(v.geometry().active_fat, std::uint32_t(1));
     EXPECT_TRUE(v.lookup("/two.bin", f, err));
+        EXPECT_EQ(f.fragments.size(), std::size_t(1));
     EXPECT_EQ(f.fragments[0].sector_count, 2 * fx.bpc());
+}
+
+// The first free cluster, with a FAT of more than one 64 KiB read.
+static void test_first_free_cluster() {
+    constexpr std::uint32_t kClusters = 40000;  // 313 blocks of FAT
+    fatimg::Image img(512, 1, 0, kClusters);
+    for (std::uint32_t c = 3; c < kClusters + 2; ++c) img.set_fat(c, 0x0FFFFFFF);
+    img.set_fat(35001, 0);
+    img.set_fat(35002, 0);
+    riftwii::Fat32Volume v;
+    std::string err;
+    std::uint32_t blocks = 0;
+    const riftwii::BlockReader plain = img.reader();
+    bool refuse = false;
+    const riftwii::BlockReader counted = [&](std::uint64_t lba, std::uint32_t count, std::uint8_t* out) {
+        blocks += count;
+        return !refuse && plain(lba, count, out);
+    };
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(counted, v, err));
+    std::uint32_t found = 0;
+    blocks = 0;
+    EXPECT_TRUE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+    EXPECT_TRUE(blocks <= 313 + 1);
+    // From a good hint only what is there is read; a hint past the last free
+    // cluster goes round once; one outside the card counts as the start.
+    EXPECT_TRUE(v.first_free_cluster(35002, found));
+    EXPECT_EQ(found, std::uint32_t(35002));
+    EXPECT_TRUE(v.first_free_cluster(35003, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+    EXPECT_TRUE(v.first_free_cluster(0xFFFFFFFFu, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
+    // The card's last cluster counts, and the FAT's spare entries past it don't.
+    img.set_fat(35001, 0x0FFFFFFF);
+    img.set_fat(35002, 0xF0000000);  // the top 4 bits aren't part of the entry
+    img.set_fat(kClusters + 1, 0);
+    EXPECT_TRUE(v.first_free_cluster(35003, found));
+    EXPECT_EQ(found, std::uint32_t(kClusters + 1));
+    EXPECT_TRUE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(35002));
+    img.set_fat(35002, 0x0FFFFFFF);
+    img.set_fat(kClusters + 1, 0x0FFFFFFF);
+    found = 7;
+    EXPECT_FALSE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(7));
+    img.set_fat(35001, 0);
+    refuse = true;
+    EXPECT_FALSE(v.first_free_cluster(2, found));
+    refuse = false;
+    // Mirroring off: only the FAT in use says what is free.
+    put16(img.boot() + 0x28, 0x81);
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(img.reader(), v, err));
+    EXPECT_TRUE(v.first_free_cluster(2, found));
+    EXPECT_EQ(found, std::uint32_t(35001));
 }
 
 // Free space as pieces of a new file: every third cluster used, so the
@@ -809,14 +947,53 @@ static void test_cycles_at_file_size_cap() {
     }
 }
 
+// A file something else appends to (the CTGP-R undo journal, written by
+// libfat): forget_folder_of drops its folder's listing and the FAT window,
+// so the next lookup sees the new size and the longer chain.
+static void test_forget_folder_of() {
+    Fixture fx(512, 1, 0);
+    riftwii::Fat32Volume v;
+    std::string err;
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
+    riftwii::Fat32File f;
+    const std::string path = "/riivolution/nested dir/deep.bin";
+    EXPECT_TRUE(v.lookup(path, f, err));
+    EXPECT_EQ(f.entry.size, std::uint32_t(3));
+    // "libfat" grows the file into a second cluster.
+    const std::uint32_t cb = fx.img.cluster_bytes();
+    fx.img.chain({61, 63});
+    Bytes nested;
+    cat(nested, short_entry(".          ", 0x10, 60, 0));
+    cat(nested, short_entry("..         ", 0x10, 3, 0));
+    cat(nested, lfn_entries(ucs(u"deep.bin"), "DEEP    BIN", 0x20, 61, cb + 3));
+    EXPECT_TRUE(fx.img.write_dir({60}, nested));
+    EXPECT_TRUE(v.lookup(path, f, err));
+    EXPECT_EQ(f.entry.size, std::uint32_t(3));  // still the cached listing
+    v.forget_folder_of(path);
+    EXPECT_TRUE(v.lookup(path, f, err));
+    EXPECT_EQ(f.entry.size, cb + 3);
+    EXPECT_EQ(f.fragments.size(), std::size_t(2));
+    // A backslash, which lookup() takes too, finds the same folder.
+    cat(nested, short_entry("MORE    BIN", 0x20, 0, 0));
+    EXPECT_TRUE(fx.img.write_dir({60}, nested));
+    EXPECT_TRUE(!v.lookup("/riivolution/nested dir/more.bin", f, err));  // cached listing
+    v.forget_folder_of("/riivolution/nested dir\\deep.bin");  // a mixed path: its folder, not riivolution
+    EXPECT_TRUE(v.lookup("/riivolution/nested dir/more.bin", f, err));
+    // A path whose folder isn't there drops everything, and lookups still work.
+    v.forget_folder_of("/no such folder/x.bin");
+    EXPECT_TRUE(v.lookup("/short.txt", f, err));
+}
+
 int main() {
     test_cycles_at_file_size_cap();
+    test_first_free_cluster();
     test_free_pieces();
     test_chain_capped_by_size();
     test_file_of_four_gib();
     test_reserved_bits_and_end_marks();
     test_active_fat_when_not_mirrored();
     test_geometry_and_lookup(512, 1, 0);
+    test_forget_folder_of();
     test_geometry_and_lookup(512, 8, 0);
     test_geometry_and_lookup(1024, 4, 2048);
     test_geometry_and_lookup(4096, 1, 63);
@@ -824,6 +1001,7 @@ int main() {
     test_fast_cycle_detection_and_fat_cache();
     test_fat_windows();
     test_directory_cache();
+    test_small_folders_read_only_their_head();
     test_mount_failures();
     test_big_reads_are_chunked();
     if (g_failures == 0) {

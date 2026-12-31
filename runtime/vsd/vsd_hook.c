@@ -3,6 +3,8 @@
 /* The virtual SD card blob (vsd_hook.h). */
 #include "vsd_hook.h"
 
+#include "../rtppc.h"
+
 /* The SD slot's card commands the blob sends itself (wiibrew, libogc
  * wiisd.c: the command types and response kinds). */
 #define SD_CMD_READ_MULTIPLE 18u
@@ -25,7 +27,6 @@
 #define IOS_EINVAL (-4)
 #define IOS_EBUSY (-8)
 
-typedef int32_t (*open_fn)(uint32_t path, uint32_t mode);
 typedef int32_t (*ioctl_fn)(int32_t fd, uint32_t ioctl, uint32_t in, uint32_t in_len, uint32_t out, uint32_t out_len);
 typedef int32_t (*ioctlv_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count, uint32_t vec);
 typedef int32_t (*ioctl_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in, uint32_t in_len, uint32_t out,
@@ -35,28 +36,13 @@ typedef int32_t (*ioctlv_async_fn)(int32_t fd, uint32_t ioctl, uint32_t in_count
 
 /* ---- Memory ------------------------------------------------------------- */
 
-#ifdef RT_TARGET_PPC
-static void flush_range(uint32_t address, uint32_t length) {
-    uint32_t line = address & ~31u;
-    const uint32_t end = address + length;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-
-/* Drops the CPU's lines over a buffer IOS has just written. */
-static void invalidate_range(uint32_t address, uint32_t length) {
-    uint32_t line = address & ~31u;
-    const uint32_t end = address + length;
-    for (; line < end; line += 32u) __asm__ volatile("dcbi 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-#else
+#ifndef RT_TARGET_PPC
 /* The host has no cache to keep: the tests' fake IOS reads and writes the same memory. */
-static void flush_range(uint32_t address, uint32_t length) {
+static void rt_flush_range(uint32_t address, uint32_t length) {
     (void)address;
     (void)length;
 }
-static void invalidate_range(uint32_t address, uint32_t length) {
+static void rt_invalidate_range(uint32_t address, uint32_t length) {
     (void)address;
     (void)length;
 }
@@ -66,20 +52,9 @@ static void copy(uint8_t* dst, const uint8_t* src, uint32_t n) {
     while (n--) *dst++ = *src++;
 }
 
-#ifdef RT_TARGET_PPC
-static uint32_t interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-
-static void interrupts_restore(uint32_t msr) {
-    __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory");
-}
-#else
-static uint32_t interrupts_off(void) { return 0; }
-static void interrupts_restore(uint32_t msr) { (void)msr; }
+#ifndef RT_TARGET_PPC
+static uint32_t rt_interrupts_off(void) { return 0; }
+static void rt_interrupts_restore(uint32_t msr) { (void)msr; }
 #endif
 
 /* The game's IOS functions (their replay slots, vsd_state.original), or the
@@ -164,12 +139,12 @@ static int direct_ok(const struct vsd_state* st, uint32_t buffer) {
     return 1;
 }
 
-/* Builds the request for the transfer's next piece in the state's blocks
- * and returns the ioctl, with the vector counts. */
-static uint32_t build_piece(struct vsd_state* st, uint32_t device_sector, uint32_t sectors, uint32_t data,
-                            uint32_t* in_count, uint32_t* out_count) {
+/* Builds the request for a read or write on the device (the transfer's
+ * next piece, or a page of the piece list) in the state's blocks and
+ * returns the ioctl, with the vector counts. */
+static uint32_t build_piece(struct vsd_state* st, uint32_t write, uint32_t device_sector, uint32_t sectors,
+                            uint32_t data, uint32_t* in_count, uint32_t* out_count) {
     const uint32_t bytes = sectors * RTVSD_SECTOR_BYTES;
-    const uint32_t write = st->transfer.write;
     if (st->backend == VSD_BACKEND_SLOT0) {
         struct rtvsd_request* rq = &st->request;
         rq->cmd = write ? SD_CMD_WRITE_MULTIPLE : SD_CMD_READ_MULTIPLE;
@@ -187,10 +162,10 @@ static uint32_t build_piece(struct vsd_state* st, uint32_t device_sector, uint32
         st->vec[1].len = bytes;
         st->vec[2].data = (uint32_t)(uintptr_t)st->response;
         st->vec[2].len = 16;
-        flush_range((uint32_t)(uintptr_t)rq, sizeof(*rq));
-        flush_range((uint32_t)(uintptr_t)st->vec, sizeof(st->vec));
-        flush_range((uint32_t)(uintptr_t)st->response, sizeof(st->response));
-        flush_range(data, bytes);
+        rt_flush_range((uint32_t)(uintptr_t)rq, sizeof(*rq));
+        rt_flush_range((uint32_t)(uintptr_t)st->vec, sizeof(st->vec));
+        rt_flush_range((uint32_t)(uintptr_t)st->response, sizeof(st->response));
+        rt_flush_range(data, bytes);
         *in_count = 2;
         *out_count = 1;
         return RTVSD_IOCTL_SENDCMD;
@@ -203,9 +178,9 @@ static uint32_t build_piece(struct vsd_state* st, uint32_t device_sector, uint32
     st->vec[1].len = 4;
     st->vec[2].data = data;
     st->vec[2].len = bytes;
-    flush_range((uint32_t)(uintptr_t)st->words, sizeof(st->words));
-    flush_range((uint32_t)(uintptr_t)st->vec, sizeof(st->vec));
-    flush_range(data, bytes);
+    rt_flush_range((uint32_t)(uintptr_t)st->words, sizeof(st->words));
+    rt_flush_range((uint32_t)(uintptr_t)st->vec, sizeof(st->vec));
+    rt_flush_range(data, bytes);
     if (st->backend == VSD_BACKEND_D2X_SD) {
         *in_count = write ? 3u : 2u;
         *out_count = write ? 0u : 1u;
@@ -226,8 +201,8 @@ static void build_status(struct vsd_state* st) {
     rq->arg = st->rca << 16;
     rq->blk_cnt = rq->blk_size = rq->dma_addr = rq->isdma = rq->pad0 = 0;
     for (i = 0; i < 8u; ++i) st->response[i] = 0;
-    flush_range((uint32_t)(uintptr_t)rq, sizeof(*rq));
-    flush_range((uint32_t)(uintptr_t)st->response, sizeof(st->response));
+    rt_flush_range((uint32_t)(uintptr_t)rq, sizeof(*rq));
+    rt_flush_range((uint32_t)(uintptr_t)st->response, sizeof(st->response));
 }
 
 /* After a write to the SD slot: whether the card's status can be asked
@@ -245,7 +220,7 @@ static int peer_busy(const struct vsd_state* st) {
 
 static int still_busy(struct vsd_state* st) {
     uint32_t state;
-    invalidate_range((uint32_t)(uintptr_t)st->response, sizeof(st->response));
+    rt_invalidate_range((uint32_t)(uintptr_t)st->response, sizeof(st->response));
     state = (st->response[0] >> 9) & 15u;
     return state == SD_STATE_RCV || state == SD_STATE_PRG;
 }
@@ -262,7 +237,7 @@ static void serve_held(struct vsd_state* st) {
         const uint32_t buffer = t->buffer + t->done * RTVSD_SECTOR_BYTES;
         if (held == 0) break;
         copy((uint8_t*)(uintptr_t)buffer, (const uint8_t*)(uintptr_t)from, bytes);
-        flush_range(buffer, bytes);
+        rt_flush_range(buffer, bytes);
         t->done += held;
     }
 }
@@ -303,10 +278,7 @@ static uint32_t next_piece(struct vsd_state* st, uint32_t* device_sector, uint32
          * using it for this piece forgets the window. */
         if (st->ra.buffer == st->bounce) rtvsd_ra_drop(&st->ra);
         ++st->bounced;
-        if (buffer & 31u) ++st->bounced_unaligned;
-        if (sectors > st->bounced_most) st->bounced_most = sectors;
         if (sectors > st->bounce_sectors) sectors = st->bounce_sectors;
-        st->bounced_sectors += sectors;
         if (t->write) copy((uint8_t*)(uintptr_t)st->bounce, (const uint8_t*)(uintptr_t)buffer, sectors * RTVSD_SECTOR_BYTES);
         *data = st->bounce;
     } else {
@@ -325,7 +297,7 @@ static void piece_done(struct vsd_state* st) {
     const uint32_t bytes = t->chunk * RTVSD_SECTOR_BYTES;
     const uint32_t buffer = t->buffer + t->done * RTVSD_SECTOR_BYTES;
     if (t->filling) {
-        invalidate_range(t->fill_data, bytes);
+        rt_invalidate_range(t->fill_data, bytes);
         rtvsd_ra_filled(&st->ra, t->fill_first, t->chunk);
         st->sectors_read += t->chunk;
         t->filling = 0;
@@ -334,9 +306,9 @@ static void piece_done(struct vsd_state* st) {
     }
     if (!t->write) {
         if (t->bounced) {
-            invalidate_range(st->bounce, bytes);
+            rt_invalidate_range(st->bounce, bytes);
             copy((uint8_t*)(uintptr_t)buffer, (const uint8_t*)(uintptr_t)st->bounce, bytes);
-            flush_range(buffer, bytes);
+            rt_flush_range(buffer, bytes);
         }
         st->sectors_read += t->chunk;
     } else {
@@ -353,7 +325,7 @@ static void write_reply(uint32_t out, const uint32_t reply[4]) {
     uint32_t i;
     if (out == 0) return;
     for (i = 0; i < 4u; ++i) p[i] = reply[i];
-    flush_range(out, 16);
+    rt_flush_range(out, 16);
 }
 
 /* ---- Answers that need no transfer ---------------------------------------- */
@@ -364,7 +336,7 @@ static int32_t deliver(struct vsd_state* st, uint32_t callback, uint32_t user_da
     const int ioctl_async = st->original[VSD_IOCTL_ASYNC] != 0;
     const int ioctlv_async = st->original[VSD_IOCTLV_ASYNC] != 0;
     struct vsd_deliver* slot = 0;
-    uint32_t i, msr = interrupts_off();
+    uint32_t i, msr = rt_interrupts_off();
     int32_t r;
     for (i = 0; i < VSD_DELIVERS; ++i) {
         if (!st->deliver[i].in_use) {
@@ -373,14 +345,14 @@ static int32_t deliver(struct vsd_state* st, uint32_t callback, uint32_t user_da
             break;
         }
     }
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     if (slot == 0) return IOS_EBUSY;
     slot->kind = VSD_TAG_DELIVER;
     slot->callback = callback;
     slot->user_data = user_data;
     slot->result = result;
-    flush_range((uint32_t)(uintptr_t)slot->status, sizeof(slot->status));
-    if (st->backend == VSD_BACKEND_SLOT0 && ioctl_async) {
+    rt_flush_range((uint32_t)(uintptr_t)slot->status, sizeof(slot->status));
+    if (ioctl_async && (st->backend == VSD_BACKEND_SLOT0 || !ioctlv_async)) {
         r = os_ioctl_async(st, st->fd, RTVSD_IOCTL_GETSTATUS, 0, 0, (uint32_t)(uintptr_t)slot->status, 4,
                            st->complete, (uint32_t)(uintptr_t)slot);
     } else if (ioctlv_async) {
@@ -389,12 +361,9 @@ static int32_t deliver(struct vsd_state* st, uint32_t callback, uint32_t user_da
         const uint32_t out_count = st->backend == VSD_BACKEND_USB ? 1u : 0u;
         v->data = (uint32_t)(uintptr_t)&slot->status[0];
         v->len = 4;
-        flush_range((uint32_t)(uintptr_t)slot->status, sizeof(slot->status));
+        rt_flush_range((uint32_t)(uintptr_t)slot->status, sizeof(slot->status));
         r = os_ioctlv_async(st, st->fd, st->backend == VSD_BACKEND_USB ? UMS_GET_CAPACITY : D2X_SD_ISINSERTED, 0,
                             out_count, (uint32_t)(uintptr_t)v, st->complete, (uint32_t)(uintptr_t)slot);
-    } else if (ioctl_async) {
-        r = os_ioctl_async(st, st->fd, RTVSD_IOCTL_GETSTATUS, 0, 0, (uint32_t)(uintptr_t)slot->status, 4,
-                           st->complete, (uint32_t)(uintptr_t)slot);
     } else {
         r = IOS_EINVAL;
     }
@@ -402,7 +371,6 @@ static int32_t deliver(struct vsd_state* st, uint32_t callback, uint32_t user_da
         slot->in_use = 0;
         return r;
     }
-    ++st->delivers;
     return RTVSD_OK;
 }
 
@@ -431,8 +399,27 @@ static int32_t issue(struct vsd_state* st, int async, int vector, uint32_t ioctl
     return 0;
 }
 
-/* Sends the transfer's next request (a piece, or a CMD13 while the card
- * settles). Returns what issue says; negative when nothing went out. */
+/* A paged card: whether the next piece's lookups need a page of the piece
+ * list no slot holds, with where it is and the slot it goes to. Every
+ * lookup next_piece makes is asked here first: the piece's own sector, and
+ * for a read the read-ahead may take, the transfer's last sector
+ * (rtvsd_ra_direct). rtvsd_page_wanted never gives the second the first's
+ * slot, so both pages are held when next_piece runs. */
+static int page_missing(struct vsd_state* st, uint32_t* device_sector, uint32_t* slot) {
+    struct vsd_transfer* t = &st->transfer;
+    uint8_t* address = 0;
+    if (rtvsd_page_wanted(&st->card, t->sector + t->done, device_sector, &address) ||
+        (!t->write && !t->plain && rtvsd_ra_on(&st->ra) &&
+         rtvsd_page_wanted(&st->card, t->sector + t->count - 1u, device_sector, &address))) {
+        *slot = (uint32_t)(uintptr_t)address;
+        return 1;
+    }
+    return 0;
+}
+
+/* Sends the transfer's next request (a piece, a page of the piece list it
+ * needs first, or a CMD13 while the card settles). Returns what issue
+ * says; negative when nothing went out. */
 static int32_t transfer_send(struct vsd_state* st, int async) {
     struct vsd_transfer* t = &st->transfer;
     if (t->phase == VSD_PHASE_DATA && t->tries == 0 && !t->waited && needs_settle(st, async) && peer_busy(st)) {
@@ -445,9 +432,19 @@ static int32_t transfer_send(struct vsd_state* st, int async) {
         return issue(st, async, 0, RTVSD_IOCTL_SENDCMD, (uint32_t)(uintptr_t)&st->request, sizeof(st->request),
                      (uint32_t)(uintptr_t)st->response, 16);
     }
+    if (st->original[async ? VSD_IOCTLV_ASYNC : VSD_IOCTLV] == 0) return IOS_EINVAL;
+    if (t->phase == VSD_PHASE_DATA && t->tries == 0 && page_missing(st, &t->page_device, &t->page_slot)) {
+        t->phase = VSD_PHASE_PAGE;
+        t->page_tries = 0;
+    }
+    if (t->phase == VSD_PHASE_PAGE) {
+        uint32_t in_count, out_count;
+        const uint32_t number = build_piece(st, 0, t->page_device, 1, t->page_slot, &in_count, &out_count);
+        ++st->page_reads;
+        return issue(st, async, 1, number, in_count, out_count, (uint32_t)(uintptr_t)st->vec, 0);
+    }
     {
         uint32_t device_sector = 0, data = 0, in_count, out_count, number;
-        if (st->original[async ? VSD_IOCTLV_ASYNC : VSD_IOCTLV] == 0) return IOS_EINVAL;
         if (t->tries == 0) {
             t->chunk = next_piece(st, &device_sector, &data);
             if (t->chunk == 0) return IOS_EINVAL;
@@ -457,7 +454,7 @@ static int32_t transfer_send(struct vsd_state* st, int async) {
             device_sector = t->piece_device;
             data = t->piece_data;
         }
-        number = build_piece(st, device_sector, t->chunk, data, &in_count, &out_count);
+        number = build_piece(st, t->write, device_sector, t->chunk, data, &in_count, &out_count);
         if (t->write && needs_settle(st, async)) st->writing = 1;
         ++st->requests;
         return issue(st, async, 1, number, in_count, out_count, (uint32_t)(uintptr_t)st->vec, 0);
@@ -469,9 +466,6 @@ static int32_t transfer_send(struct vsd_state* st, int async) {
 static int transfer_end(struct vsd_state* st, int32_t result, int32_t* out_result, uint32_t* callback,
                         uint32_t* user_data) {
     struct vsd_transfer* t = &st->transfer;
-    uint32_t reply[4];
-    reply[0] = t->reply[0];
-    reply[1] = reply[2] = reply[3] = 0;
     if (result < 0) {
         ++st->gave_up;
         st->last_error = (uint32_t)result;
@@ -479,7 +473,7 @@ static int transfer_end(struct vsd_state* st, int32_t result, int32_t* out_resul
         if (t->write) rtvsd_ra_drop(&st->ra);
     }
     t->filling = 0;
-    write_reply(t->reply_out, reply);
+    write_reply(t->reply_out, t->reply);
     st->writing = 0;
     *out_result = result < 0 ? result : RTVSD_OK;
     *callback = t->callback;
@@ -498,6 +492,26 @@ static int transfer_step(struct vsd_state* st, int async, int32_t r, int32_t* ou
     struct vsd_transfer* t = &st->transfer;
     int32_t sent;
     for (;;) {
+        if (t->phase == VSD_PHASE_PAGE) {
+            /* The piece list's page: in its slot, then the piece that
+             * needed it goes (transfer_send asks again, and may want the
+             * request's other page first). */
+            if (r < 0) {
+                ++st->failures;
+                st->last_error = (uint32_t)r;
+                if (++t->page_tries < VSD_TRIES && transfer_send(st, async) >= 0) goto in_flight;
+                return transfer_end(st, r, out_result, callback, user_data);
+            }
+            rt_invalidate_range(t->page_slot, RTVSD_SECTOR_BYTES);
+            rtvsd_page_arrived(&st->card);
+            t->phase = VSD_PHASE_DATA;
+            /* A write of the runtime's may have started during the page
+             * read: wait for it again before the piece (BUG-05). */
+            t->waited = 0;
+            sent = transfer_send(st, async);
+            if (sent >= 0) goto in_flight;
+            return transfer_end(st, sent, out_result, callback, user_data);
+        }
         if (t->phase == VSD_PHASE_WAIT) {
             /* The runtime's write: the card seen idle (or long enough
              * waited), the piece itself goes. */
@@ -588,7 +602,6 @@ static int32_t send_command(struct vsd_state* st, const struct rtvsd_request* re
         st->event_held = 1;
         st->event_callback = callback;
         st->event_user_data = user_data;
-        ++st->events;
         return RTVSD_OK;
     }
     if (a.kind == RTVSD_EVENT_RELEASE) {
@@ -600,7 +613,7 @@ static int32_t send_command(struct vsd_state* st, const struct rtvsd_request* re
     }
     if (a.kind == RTVSD_DATA) {
         copy((uint8_t*)(uintptr_t)data, a.data, a.data_bytes);
-        flush_range(data, a.data_bytes);
+        rt_flush_range(data, a.data_bytes);
         a.kind = RTVSD_DONE;
     }
     if (a.kind == RTVSD_DONE) {
@@ -608,14 +621,14 @@ static int32_t send_command(struct vsd_state* st, const struct rtvsd_request* re
         return async ? deliver(st, callback, user_data, a.result) : a.result;
     }
     /* A read or a write of the image. */
-    msr = interrupts_off();
+    msr = rt_interrupts_off();
     if (st->transfer.in_use) {
-        interrupts_restore(msr);
+        rt_interrupts_restore(msr);
         ++st->busy;
         return IOS_EBUSY;
     }
     st->transfer.in_use = 1;
-    interrupts_restore(msr);
+    rt_interrupts_restore(msr);
     {
         struct vsd_transfer* t = &st->transfer;
         t->kind = VSD_TAG_TRANSFER;
@@ -687,7 +700,7 @@ static int32_t on_ioctl(struct vsd_state* st, const uint32_t* a, int async) {
     {
         int32_t r = rtvsd_ioctl(&st->card, number, (const uint32_t*)(uintptr_t)in, in_len, (uint32_t*)(uintptr_t)out,
                                 out_len);
-        if (out != 0 && out_len != 0) flush_range(out, out_len < 32u ? out_len : 32u);
+        if (out != 0 && out_len != 0) rt_flush_range(out, out_len < 32u ? out_len : 32u);
         return async ? deliver(st, callback, user_data, r) : r;
     }
 }

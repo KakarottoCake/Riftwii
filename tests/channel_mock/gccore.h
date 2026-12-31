@@ -26,8 +26,5 @@ static inline void ICInvalidateRange(void* data, u32 size) { (void)data; (void)s
 static inline void SYS_ResetSystem(int reset, int a, int b) { (void)reset; (void)a; (void)b; }
 static inline void IRQ_Disable(void) {}
 
-// MEM2's free part as libogc's arena 2 reports it; a test may move it.
-static u32 mock_arena2_lo = 0x90800000u;
-static u32 mock_arena2_hi = 0x933e0000u;
-static inline void* SYS_GetArena2Lo(void) { return (void*)(uintptr_t)mock_arena2_lo; }
-static inline void* SYS_GetArena2Hi(void) { return (void*)(uintptr_t)mock_arena2_hi; }
+static inline void* SYS_GetArena2Lo(void) { return (void*)(uintptr_t)0x90800000u; }
+static inline void* SYS_GetArena2Hi(void) { return (void*)(uintptr_t)0x933e0000u; }

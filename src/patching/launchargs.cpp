@@ -2,27 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/launchargs.hpp"
 
+#include <cctype>
 #include <cstddef>
 #include <cstdlib>
 #include <utility>
 
 #include "riftwii/gamelang.hpp"
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/settingsfile.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
-
-// Six characters, or the first four (a loader that knows only those).
-bool game_id_ok(const std::string& id) {
-    if (id.size() != 6 && id.size() != 4) return false;
-    for (char c : id) {
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    }
-    return true;
-}
 
 // A 64-bit title ID as 16 hex digits, with or without a dash in the middle.
 bool parse_title(std::string s, std::uint64_t& out) {
@@ -127,15 +122,7 @@ bool pin_launch_cios(std::vector<std::string>& args, int running_ios) {
         arg = pinned;
         return true;
     }
-    // After the settings, where headless_launch_arguments puts them: before
-    // the keys that follow (wfc_domain, gct, return_to, extras, reset).
-    std::size_t at = args.size();
-    while (at > 1 && (args[at - 1].compare(0, 11, "wfc_domain=") == 0 || args[at - 1].compare(0, 4, "gct=") == 0 ||
-                      args[at - 1].compare(0, 10, "return_to=") == 0 || args[at - 1].compare(0, 7, "extras=") == 0 ||
-                      args[at - 1].compare(0, 6, "reset=") == 0)) {
-        --at;
-    }
-    args.insert(args.begin() + static_cast<std::ptrdiff_t>(at), pinned);
+    args.push_back(pinned);
     return true;
 }
 
@@ -191,7 +178,7 @@ bool parse_headless_launch(const std::vector<std::string>& args, HeadlessLaunch&
         int number = 0;
         bool ok = true;
         if (key == "game") {
-            ok = game_id_ok(value);
+            ok = loader_file_id(value);  // Some loaders know only the first four characters.
             out.game = value;
         } else if (key == "from") {
             ok = value == "usb" || value == "sd" || value == "disc";
@@ -259,10 +246,16 @@ bool parse_headless_launch(const std::vector<std::string>& args, HeadlessLaunch&
             ok = parse_decimal32(value, out.gc_restart);
         } else if (key == "gc_arg") {
             // As many as the SDK's argument block holds (8 KB, half of it
-            // the list): a game's own are a handful of short words.
-            out.gc_exec = true;
+            // the list): a game's own are a handful of short words. With
+            // gc_tgc= they are the arguments a bonus disc's menu gave the
+            // game it started (checked below), else a program switch's.
             ok = out.gc_args.size() < 32 && value.size() < 256;
             out.gc_args.push_back(value);
+        } else if (key == "gc_tgc_args") {
+            // The menu's argument list was there but not carried (too
+            // long, or not all in memory): the log says so.
+            ok = value == "dropped";
+            out.gc_tgc_args_dropped = ok;
         } else if (key == "gc_tgc") {
             // Offset 0 is the disc's own header, never a TGC.
             ok = parse_decimal32(value, out.gc_tgc) && out.gc_tgc != 0;
@@ -296,10 +289,26 @@ bool parse_headless_launch(const std::vector<std::string>& args, HeadlessLaunch&
         return false;
     }
     // A TGC's program is started as the menu starts it, not through
-    // OSExec: the two ways are not mixed.
+    // OSExec: the two ways are not mixed. Its arguments (gc_arg=) are the
+    // menu's; without gc_tgc= they are a program switch's.
     if (out.gc_tgc != 0 && out.gc_exec) {
-        error = "gc_tgc= cannot be given with gc_dol=, gc_restart= or gc_arg=";
+        error = "gc_tgc= cannot be given with gc_dol= or gc_restart=";
         return false;
+    }
+    if (out.gc_tgc == 0 && !out.gc_args.empty()) out.gc_exec = true;
+    if (out.gc_tgc_args_dropped && out.gc_tgc == 0) {
+        error = "gc_tgc_args= is only for gc_tgc=";
+        return false;
+    }
+    return true;
+}
+
+bool same_launch_path(const std::string& left, const std::string& right) {
+    if (left.size() != right.size()) return false;
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        const int first = std::tolower(static_cast<unsigned char>(left[index]));
+        const int second = std::tolower(static_cast<unsigned char>(right[index]));
+        if (first != second) return false;
     }
     return true;
 }
@@ -332,10 +341,9 @@ std::vector<std::string> headless_launch_arguments(const HeadlessLaunch& h) {
     if (h.return_to_menu) {
         args.push_back("return_to=menu");
     } else if (h.return_to != 0) {
-        static const char kDigits[] = "0123456789abcdef";
-        std::string title;
-        for (int shift = 60; shift >= 0; shift -= 4) title += kDigits[(h.return_to >> shift) & 15];
-        args.push_back("return_to=" + title);
+        std::string title = "return_to=";
+        append_hex(title, h.return_to, 16);
+        args.push_back(title);
     }
     if (h.code_build_extras) args.push_back("extras=with");
     if (h.code_build_crash_logs) args.push_back("crashlogs=on");
@@ -344,10 +352,6 @@ std::vector<std::string> headless_launch_arguments(const HeadlessLaunch& h) {
 }
 
 namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 // A NUL-terminated field of at most `max` bytes (unterminated: all of it).
 std::string field(const std::uint8_t* p, std::size_t max) {

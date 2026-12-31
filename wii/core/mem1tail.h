@@ -1,0 +1,91 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The buffers that need nothing before main: Home's drive scan stack
+ * (wii/menu/homescan.cpp), the Wii Menu music thread's stack, the cover
+ * loader's and the box-art reader's stacks (wii/menu/covers.cpp,
+ * wii/menu/boxart.cpp), and the bounces the USB drive check, the USB DVD
+ * drive reads, the launch's disc reads and the d2x SD reads use.
+ * wii/core/mem1tail.ld puts them in a section of their own right after
+ * .bss, never higher than 0x80FFF000 nor lower than 0x81001000 less
+ * their size, so together they always span the 16 MiB line, and tells the heap to start
+ * after them. Past them come buffers that do need to start zeroed: the
+ * launch's controller snapshots and the zero-filled buffers of the
+ * libraries Makefile.wii links from renamed copies (LATE_BSS_LIBS).
+ *
+ * The line itself: libogc's SYS_Init, which crt0 runs before main, boots
+ * the DSP by copying 128 bytes of DSP code to 0x81000000 (the address the
+ * DSP starts from), and copies the old bytes back afterwards. On a real
+ * Wii that code was still there when libogc next used the memory (Dolphin
+ * never shows it). 2611-239 died on every console: about 3 KiB of new
+ * code moved libogc's list of reset handlers (sys_reset_func_queue) from
+ * just under the line to 0x81000014, and SYS_RegisterResetFunc then
+ * followed 0x029F0037, the DSP code's sixth word, as a pointer (a DSI).
+ * In 236 the unused end of libogc's IPC heaps happened to be there.
+ *
+ * So the line must stay inside buffers nobody needs the contents of. A
+ * thread stack needs no starting contents, and a read's bounce, the
+ * backdrop pictures and the launch's low-memory copy are written before
+ * they are read, all long after SYS_Init, so whatever the DSP code left
+ * there is overwritten by their own use. The section's limits keep the
+ * line at least 4 KiB inside them, however big the DOL gets: a .bss or a
+ * library that grows past 0x80FFF000 fails the link with an overlap
+ * instead of moving them up. tools/check_mem1_line.py checks the section
+ * it is given, and fails the build first when under 2 KiB of that room
+ * is left. A buffer that must start zeroed goes after
+ * __riftwii_blank_end in mem1tail.ld, never among them.
+ */
+#ifndef RIFTWII_WII_MEM1TAIL_H
+#define RIFTWII_WII_MEM1TAIL_H
+
+/* Home used 8 KiB in Gecko. Allow 32 KiB for deeper filesystem and
+ * pack reads on a Wii, then double it. The blank buffers span the line
+ * together; this stack no longer has to do it alone. */
+#define RIFTWII_HOME_SCAN_STACK_BYTES (64 * 1024)
+#define RIFTWII_MUSIC_STACK_BYTES (32 * 1024)
+/* The cover loader's and the box-art reader's threads (wii/menu/covers.cpp,
+ * wii/menu/boxart.cpp): also never used before main, so they too come after
+ * the scan stack (main's #561). */
+#define RIFTWII_COVERS_STACK_BYTES (16 * 1024)
+#define RIFTWII_BOXART_STACK_BYTES (16 * 1024)
+/* The start-up input thread's (wii/controllers/startupinput.cpp), which
+ * looks for B while RiftWii starts: a thread made in main, so its stack
+ * needs nothing before main either. */
+#define RIFTWII_STARTUP_INPUT_STACK_BYTES (8 * 1024)
+/* Written only once the menu runs: the shelf view's two backdrop pictures
+ * (wii/menu/gui_shelf.cpp, riftwii::kBackdropBytes each, 32 x 44 RGB5A3),
+ * and a launch's copy of the low memory a loader left at 0x80001800 to
+ * 0x80003000 (wii/launch/boot.cpp, StarterLeftovers). */
+#define RIFTWII_SHELF_BACKDROP_BYTES (2 * 32 * 44 * 2)
+#define RIFTWII_STARTER_ROOM_BYTES (0x80003000 - 0x80001800)
+/* The menu's GX command FIFO (vendor-libgui/source/video.cpp,
+ * InitVideo): cleared and handed to GX_Init in main, so it needs nothing
+ * before main either. Keep twice GX's 64 KiB minimum. */
+#define RIFTWII_GX_FIFO_BYTES (128 * 1024)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
+extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
+extern unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
+extern unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
+extern unsigned char riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
+extern unsigned char riftwii_shelf_backdrop[RIFTWII_SHELF_BACKDROP_BYTES];
+extern unsigned char riftwii_starter_room[RIFTWII_STARTER_ROOM_BYTES];
+extern unsigned char riftwii_gx_fifo[RIFTWII_GX_FIFO_BYTES];
+extern unsigned char riftwii_usb_check_bounce[32 * 1024];
+extern unsigned char riftwii_usb_disc_bounce[32 * 1024];
+extern unsigned char riftwii_di_bounce[32 * 1024];
+extern unsigned char riftwii_d2xsd_bounce[64 * 512];
+/* Launch snapshots, filled from the menu's controller catalog before use.
+ * Keeping them in .bss exceeds the test DOL's fixed ceiling by 4,000 bytes,
+ * even with the USB listing deadlines removed (docs/USB_SCAN.md). */
+extern struct rthid_catalog riftwii_pad_catalog;
+extern struct rthid_catalog riftwii_pad_kept;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

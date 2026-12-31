@@ -6,15 +6,20 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 
 #include "i18n.hpp"
 #include "log.hpp"
+#include "textfile.hpp"
 #include "vsdimage.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/codehook.hpp"
 #include "riftwii/textlines.hpp"
+#include "riftwii/vsdbuildcache.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -22,45 +27,43 @@ namespace {
 constexpr std::size_t kMaxGctBytes = 1024 * 1024;   // far more than any build's code list has room for
 constexpr std::size_t kMaxBuilds = 32;
 constexpr const char* kPicksPath = "sd:/riftwii/codebuilds.txt";
-
-bool read_file(const std::string& path, std::size_t limit, std::vector<std::uint8_t>& out) {
-    out.clear();
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    std::uint8_t buf[4096];
-    bool ok = true;
-    for (;;) {
-        const std::size_t n = std::fread(buf, 1, sizeof(buf), f);
-        if (n == 0) break;
-        if (out.size() + n > limit) {
-            ok = false;
-            break;
-        }
-        out.insert(out.end(), buf, buf + n);
-    }
-    std::fclose(f);
-    return ok;
-}
+// The code builds found in each virtual SD card on the SD card, for the
+// next start (riftwii/vsdbuildcache.hpp).
+constexpr const char* kImageBuildsPath = "sd:/riftwii/vsdbuilds.txt";
+// Settings > Drives > Look for games again: the next list looks in every
+// virtual SD card, whatever the file says (set on the menu's thread, read
+// on the scan's).
+std::atomic<bool> g_relist_images{false};
 
 std::string read_text(const std::string& path, std::size_t limit) {
     std::vector<std::uint8_t> bytes;
-    if (!read_file(path, limit, bytes)) return "";
+    if (!ReadBoundedFile(path, limit, bytes)) return "";
     return std::string(bytes.begin(), bytes.end());
+}
+
+// Folder opens, listings and file checks that failed for a reason other
+// than the thing not being there (errno other than ENOENT or ENOTDIR): a
+// look inside an image with one is not remembered, as one with a failed
+// read is not.
+std::atomic<unsigned> g_look_failures{0};
+
+void note_look_failure() {
+    if (errno != 0 && errno != ENOENT && errno != ENOTDIR) ++g_look_failures;
 }
 
 bool is_dir(const std::string& path) {
     struct stat st;
-    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
+    errno = 0;
+    if (stat(path.c_str(), &st) != 0) {
+        note_look_failure();
+        return false;
+    }
+    return S_ISDIR(st.st_mode);
 }
 
 // "RSBE01.GCT" (any case): the game ID, upper case; empty for other names.
 std::string gct_game(const std::string& name) {
-    if (name.size() != 10 || lower(name.substr(6)) != ".gct") return "";
+    if (name.size() != 10 || path_fold_case(name.substr(6)) != ".gct") return "";
     std::string id = name.substr(0, 6);
     for (char& c : id) {
         if (!std::isalnum(static_cast<unsigned char>(c))) return "";
@@ -71,13 +74,24 @@ std::string gct_game(const std::string& name) {
 
 std::vector<std::string> entries(const std::string& dir) {
     std::vector<std::string> out;
+    errno = 0;
     DIR* d = opendir(dir.c_str());
-    if (!d) return out;
-    while (dirent* e = readdir(d)) {
+    if (!d) {
+        note_look_failure();
+        return out;
+    }
+    // readdir returns null at the end and on a read error alike; only errno
+    // tells them apart. Cleared before each call, so a value left by an
+    // earlier one counts for nothing.
+    for (;;) {
+        errno = 0;
+        const dirent* e = readdir(d);
+        if (!e) break;
         const std::string name = e->d_name;
         if (name.empty() || name[0] == '.') continue;  // also macOS's "._" copies
         out.push_back(name);
     }
+    note_look_failure();
     closedir(d);
     std::sort(out.begin(), out.end());
     return out;
@@ -108,7 +122,7 @@ std::string drive_of(const std::string& path) { return path.substr(0, path.find(
 
 bool listed(const std::vector<CodeBuildFile>& out, const std::string& gct) {
     for (const CodeBuildFile& b : out)
-        if (lower(b.gct) == lower(gct)) return true;
+        if (path_fold_case(b.gct) == path_fold_case(gct)) return true;
     return false;
 }
 
@@ -141,15 +155,9 @@ std::vector<std::pair<std::string, std::string>> read_picks() {
 
 bool write_picks(const std::vector<std::pair<std::string, std::string>>& picks, std::string& error) {
     mkdir("sd:/riftwii", 0777);
-    FILE* f = std::fopen(kPicksPath, "wb");
-    if (!f) {
-        error = std::string("Cannot write ") + kPicksPath + ".";
-        return false;
-    }
     std::string text;
     for (const auto& p : picks) text += p.first + "\t" + p.second + "\n";
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) != 0 || !ok) {
+    if (!WriteWholeFile(kPicksPath, text.data(), text.size())) {
         error = std::string("Cannot write ") + kPicksPath + ".";
         return false;
     }
@@ -165,7 +173,7 @@ void find_configs(const std::string& dir, int depth, std::vector<std::string>& o
         const std::string path = dir + "/" + name;
         if (is_dir(path)) {
             if (depth > 0) find_configs(path, depth - 1, out);
-        } else if (lower(name) == "gameconfig.txt" || lower(name) == "gc.txt") {
+        } else if (path_fold_case(name) == "gameconfig.txt" || path_fold_case(name) == "gc.txt") {
             out.push_back(path);
         }
     }
@@ -192,11 +200,13 @@ GameConfig load_config(const std::string& folder, const std::string& game_id, st
     std::vector<std::string> paths;
     const std::string drive = drive_of(folder);
     std::string top;  // the mod's folder at the top of the card
-    for (std::string dir = folder; dir.size() > drive.size() && dir.compare(0, drive.size(), drive) == 0;
-         dir = dir_of(dir)) {
+    for (std::string dir = folder; dir.size() > drive.size() && dir.compare(0, drive.size(), drive) == 0;) {
         paths.push_back(dir + "/gameconfig.txt");
         paths.push_back(dir + "/gc.txt");
         top = dir;
+        const std::string up = dir_of(dir);
+        if (up == dir) break;  // no folder above it ("vsd:" for a file at the top of the card)
+        dir = up;
     }
     GameConfig c;
     if (first_found(paths, c)) return c;
@@ -222,22 +232,92 @@ std::string kb(std::size_t bytes) {
 
 }  // namespace
 
-std::vector<CodeBuildFile> ListCodeBuilds() {
+std::vector<CodeBuildFile> ListCodeBuilds(bool* complete) {
     std::vector<CodeBuildFile> out;
-    const auto scan = [&](const std::string& drive, const std::string& image) {
+    if (complete) *complete = true;
+    const auto scan = [&](const std::string& drive, const std::string& image, std::vector<CodeBuildFile>& found) {
         for (const std::string& name : entries(drive)) {
             const std::string folder = drive + name;
-            if (lower(name) == "riftwii" || !is_dir(folder)) continue;
-            add_codes(folder, out, image);
-            if (lower(name) != "codes") add_codes(folder + "/codes", out, image);
+            if (path_fold_case(name) == "riftwii" || !is_dir(folder)) continue;
+            add_codes(folder, found, image);
+            if (path_fold_case(name) != "codes") add_codes(folder + "/codes", found, image);
         }
     };
-    scan("sd:/", "");
-    // Every virtual SD card, one mounted at a time.
+    scan("sd:/", "", out);
+    // Every virtual SD card, one mounted at a time, unless the list found
+    // in it at an earlier start still holds (riftwii/vsdbuildcache.hpp).
+    std::vector<VsdBuildCacheEntry> remembered;
+    std::string remembered_text;
+    // Look for games again: the old list goes first, so neither a failed look
+    // below nor a failed write leaves it to be used again.
+    if (g_relist_images.exchange(false)) std::remove(kImageBuildsPath);
+    else ReadTextFile(kImageBuildsPath, remembered_text, kVsdBuildCacheMaxBytes);
+    if (!remembered_text.empty() && !parse_vsd_build_cache(remembered_text, remembered))
+        logf("Code builds: %s could not be read, so every virtual SD card is looked in\n", kImageBuildsPath);
+    std::vector<VsdBuildCacheEntry> now;
+    unsigned mounted = 0;
+    unsigned reused = 0;
     for (const VsdImageFile& f : ListVsdImages()) {
-        if (out.size() >= kMaxBuilds) break;
-        VsdMount image(f.name);
-        if (image.ok()) scan(kVsdDrive, f.name);
+        std::string stamp;
+        std::vector<std::string> stamped;  // the files the stamp is of
+        bool on_card = VsdImageStamp(f, stamp, &stamped);
+        const VsdBuildCacheEntry* before = on_card ? find_vsd_build_cache(remembered, f.location, stamp) : nullptr;
+        VsdBuildCacheEntry entry{f.location, stamp, {}};
+        if (before) {
+            entry.gcts = before->gcts;
+            ++reused;
+        } else if (out.size() < kMaxBuilds) {
+            VsdMount image(f.name);
+            if (!image.ok()) {
+                if (complete) *complete = false;
+                continue;
+            }
+            ++mounted;
+            const unsigned failed_before = VsdFailedReads();
+            const unsigned look_failures_before = g_look_failures;
+            std::vector<CodeBuildFile> found;
+            scan(kVsdDrive, f.name, found);
+            for (const CodeBuildFile& build : found) entry.gcts.push_back(build.gct.substr(std::strlen(kVsdDrive)));
+            if (on_card && image.files() != stamped) {
+                // The name led to other files than the ones stamped (the USB
+                // drive's image of that name, or the image whole where its
+                // parts were stamped): their builds are shown, but not
+                // remembered under that stamp.
+                logf("Code builds: the files looked in for %s were not the ones checked, so its list is not kept "
+                     "for the next start\n",
+                     f.location.c_str());
+                on_card = false;
+            }
+            // A folder that could not be read lists as empty: what was found
+            // is shown, but not remembered, and the next look tries again.
+            if (VsdFailedReads() != failed_before || g_look_failures != look_failures_before) {
+                logf("Code builds: some of %s could not be read, so its list is not kept for the next start\n",
+                     f.location.c_str());
+                if (complete) *complete = false;
+                on_card = false;
+            }
+        } else {
+            continue;  // no room for its builds: neither looked in nor remembered
+        }
+        for (const std::string& gct : entry.gcts) {
+            if (out.size() >= kMaxBuilds) break;
+            const std::string path = kVsdDrive + gct;
+            const std::string key = key_of(path, f.name);
+            out.push_back({key, top_of(key), dir_of(path), path, gct_game(path.substr(path.rfind('/') + 1))});
+        }
+        if (on_card) now.push_back(std::move(entry));
+    }
+    // Written only when an image was added, changed or removed, so a start
+    // with nothing new writes nothing to the card.
+    const std::string now_text = serialize_vsd_build_cache(now);
+    if (!now_text.empty() && now_text != remembered_text && (!now.empty() || !remembered_text.empty())) {
+        mkdir("sd:/riftwii", 0777);
+        if (WriteWholeFile(kImageBuildsPath, now_text.data(), now_text.size()))
+            logf("Code builds: looked in %u virtual SD card(s), %u unchanged since the last look\n", mounted, reused);
+        else
+            logf("Code builds: %s could not be written, so the next start may use an older list\n", kImageBuildsPath);
+    } else if (reused != 0) {
+        logf("Code builds: %u virtual SD card(s) unchanged since the last look, not looked in again\n", reused);
     }
     for (const auto& pick : read_picks()) {
         if (out.size() >= kMaxBuilds || listed(out, pick.second) || !exists(pick.second)) continue;
@@ -249,19 +329,21 @@ std::vector<CodeBuildFile> ListCodeBuilds() {
     return out;
 }
 
+void RelistVsdCodeBuilds() { g_relist_images = true; }
+
 bool PickCodeBuild(const std::string& game_id, const std::string& gct, std::string& key, std::string& error) {
     key = key_of(gct);
     std::vector<std::uint8_t> bytes;
-    if (!read_file(gct, kMaxGctBytes, bytes) || !valid_gct(bytes)) {
+    if (!ReadBoundedFile(gct, kMaxGctBytes, bytes) || !valid_gct(bytes)) {
         error = gct + " is not a Gecko code file (GCT).";
         return false;
     }
     for (const auto& pick : read_picks())
-        if (pick.first == game_id && lower(pick.second) == lower(gct)) return true;
+        if (pick.first == game_id && path_fold_case(pick.second) == path_fold_case(gct)) return true;
     // Only the scan decides what is listed by its name already: a <game ID>.gct
     // deeper than it looks still has to be picked.
     for (const CodeBuildFile& b : ListCodeBuilds())
-        if (lower(b.gct) == lower(gct) && b.game_id == game_id) return true;
+        if (path_fold_case(b.gct) == path_fold_case(gct) && b.game_id == game_id) return true;
     std::vector<std::pair<std::string, std::string>> picks = read_picks();
     picks.emplace_back(game_id, gct);
     return write_picks(picks, error);
@@ -270,7 +352,9 @@ bool PickCodeBuild(const std::string& game_id, const std::string& gct, std::stri
 bool ForgetCodeBuild(const std::string& key, std::string& error) {
     std::vector<std::pair<std::string, std::string>> picks = read_picks();
     const auto gone = std::remove_if(picks.begin(), picks.end(),
-                                     [&](const auto& p) { return lower(key_of(p.second)) == lower(key); });
+                                     [&](const auto& p) {
+                                         return path_fold_case(key_of(p.second)) == path_fold_case(key);
+                                     });
     if (gone == picks.end()) return true;
     picks.erase(gone, picks.end());
     return write_picks(picks, error);
@@ -278,7 +362,7 @@ bool ForgetCodeBuild(const std::string& key, std::string& error) {
 
 bool IsPickedCodeBuild(const std::string& key) {
     for (const auto& pick : read_picks())
-        if (lower(key_of(pick.second)) == lower(key)) return true;
+        if (path_fold_case(key_of(pick.second)) == path_fold_case(key)) return true;
     return false;
 }
 
@@ -286,10 +370,10 @@ std::vector<CodeBrowseEntry> BrowseForCodes(const std::string& folder) {
     std::vector<CodeBrowseEntry> folders, files;
     const std::string base = folder.back() == '/' ? folder : folder + "/";
     for (const std::string& name : entries(folder)) {
-        if (base == "sd:/" && lower(name) == "riftwii") continue;  // RiftWii's own
+        if (base == "sd:/" && path_fold_case(name) == "riftwii") continue;  // RiftWii's own
         if (is_dir(base + name)) {
             if (folders.size() < 200) folders.push_back({name, true});
-        } else if (name.size() > 4 && lower(name.substr(name.size() - 4)) == ".gct" && files.size() < 200) {
+        } else if (name.size() > 4 && path_fold_case(name.substr(name.size() - 4)) == ".gct" && files.size() < 200) {
             files.push_back({name, false});
         }
     }
@@ -316,7 +400,7 @@ bool PrepareCodeBuilds(const LaunchModel& model, const std::string& game_id, con
         ++from_image;
         const std::string image = VsdImageOfKey(b->file);
         if (out.image.empty()) out.image = image;
-        if (lower(image) != lower(out.image)) {
+        if (path_fold_case(image) != path_fold_case(out.image)) {
             error = "Code builds from two virtual SD cards (" + out.image + " and " + image +
                     ") can't be on together. Turn one of them off.";
             return false;
@@ -335,7 +419,7 @@ bool PrepareCodeBuilds(const LaunchModel& model, const std::string& game_id, con
     for (const LaunchPackage* b : builds) {
         const std::string name = top_of(b->file);
         std::vector<std::uint8_t> bytes;
-        if (!read_file(b->gct_path, kMaxGctBytes, bytes)) {
+        if (!ReadBoundedFile(b->gct_path, kMaxGctBytes, bytes)) {
             error = "Cannot read " + b->gct_path + ".";
             return false;
         }

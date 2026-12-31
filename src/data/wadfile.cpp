@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
@@ -17,10 +18,6 @@ constexpr std::uint64_t kWadAlign = 0x40;
 // contents are at most a few hundred MB.
 constexpr std::uint64_t kMaxPartBytes = 0x10000;
 constexpr std::size_t kContentMapEntryBytes = 0x1C;
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 std::uint64_t aligned(std::uint64_t value) { return (value + kWadAlign - 1) & ~(kWadAlign - 1); }
 
@@ -149,15 +146,6 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
     return true;
 }
 
-bool read_wad_banner(const ByteSource& source, const WadMetadata& metadata,
-                     const std::uint8_t common_key[16], std::vector<std::uint8_t>& out, std::string& error) {
-    std::uint8_t title_key[16] = {};
-    const bool decrypted = decrypt_title_key(metadata.ticket.data(), metadata.ticket.size(), common_key, title_key, error);
-    const bool read = decrypted && read_wad_banner_with_title_key(source, metadata, title_key, out, error);
-    clear_wad_key(title_key, sizeof title_key);
-    return read;
-}
-
 void clear_wad_key(std::uint8_t* bytes, std::size_t size) {
     volatile std::uint8_t* destination = bytes;
     for (std::size_t i = 0; i < size; ++i) destination[i] = 0;
@@ -284,10 +272,8 @@ bool encode_wad_cache(const WadCacheRecord& record, std::vector<std::uint8_t>& o
         bytes[28 + i] = static_cast<std::uint8_t>(record.modified >> (56 - i * 8));
         bytes[36 + i] = static_cast<std::uint8_t>(record.title_id >> (56 - i * 8));
     }
-    for (unsigned i = 0; i < 4; ++i) {
-        bytes[44 + i] = static_cast<std::uint8_t>(record.banner_size >> (24 - i * 8));
-        bytes[48 + i] = static_cast<std::uint8_t>(record.banner_head.size() >> (24 - i * 8));
-    }
+    put_be32(bytes.data() + 44, record.banner_size);
+    put_be32(bytes.data() + 48, static_cast<std::uint32_t>(record.banner_head.size()));
     std::copy(record.banner_head.begin(), record.banner_head.end(), bytes.begin() + 52);
     const Sha1Digest hash = sha1(bytes.data(), bytes.size() - 20);
     std::copy(hash.begin(), hash.end(), bytes.end() - 20);
@@ -418,13 +404,18 @@ const SharedContent* find_shared_content(const std::vector<SharedContent>& entri
 }
 
 std::string next_shared_name(const std::vector<SharedContent>& entries) {
-    unsigned long next = 0;
+    // In 64 bits: on the Wii an unsigned long is 32, and one past ffffffff
+    // came back round to 00000000 (or to a name already in the list),
+    // which would overwrite another title's shared content.
+    std::uint64_t next = 0;
     for (const SharedContent& entry : entries) {
-        const unsigned long n = std::strtoul(entry.name.c_str(), nullptr, 16);
+        const std::uint64_t n = std::strtoull(entry.name.c_str(), nullptr, 16);
         if (n + 1 > next) next = n + 1;
     }
+    // Past the last eight-digit name: none left (the callers refuse it).
+    if (next > 0xFFFFFFFFull) return std::string();
     char name[16];
-    std::snprintf(name, sizeof name, "%08lx", next);
+    std::snprintf(name, sizeof name, "%08lx", static_cast<unsigned long>(next));
     return name;
 }
 

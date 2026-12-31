@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/wfstitle.hpp"
+#include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -13,10 +15,6 @@ constexpr std::size_t kTmdFixed = 0x1E4;
 constexpr std::uint32_t kMaxTmdBytes = 0x1E4 + 512 * 36;  // 512 contents at most
 constexpr std::size_t kMaxTitles = 64;
 
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
 bool printable(const std::string& s) {
     for (char c : s) {
         if (c < 0x21 || c > 0x7E) return false;
@@ -26,14 +24,10 @@ bool printable(const std::string& s) {
 
 // A meta file's title ID: 16 hex digits, then ".tmd".
 bool tmd_name(const std::string& name, std::uint64_t& title_id) {
-    if (name.size() != 20 || wfs_lower(name.substr(16)) != ".tmd") return false;
+    if (name.size() != 20 || path_fold_case(name.substr(16)) != ".tmd") return false;
     title_id = 0;
     for (std::size_t i = 0; i < 16; ++i) {
-        const char c = name[i];
-        int digit = -1;
-        if (c >= '0' && c <= '9') digit = c - '0';
-        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
-        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        const int digit = hex_digit(name[i]);
         if (digit < 0) return false;
         title_id = (title_id << 4) | static_cast<std::uint64_t>(digit);
     }
@@ -127,11 +121,8 @@ bool parse_wfs_key(const std::uint8_t* data, std::size_t size, std::uint8_t out[
         std::size_t digits = 0;
         for (std::size_t i = 0; i < size; ++i) {
             const std::uint8_t c = data[i];
-            int value = -1;
-            if (c >= '0' && c <= '9') value = c - '0';
-            else if (c >= 'a' && c <= 'f') value = c - 'a' + 10;
-            else if (c >= 'A' && c <= 'F') value = c - 'A' + 10;
-            else if (c == ' ' || c == ':' || c == '\t' || c == '\r' || c == '\n') continue;
+            const int value = hex_digit(c);
+            if (c == ' ' || c == ':' || c == '\t' || c == '\r' || c == '\n') continue;
             if (value < 0 || digits == 2 * sizeof key) return false;
             key[digits / 2] = static_cast<std::uint8_t>(key[digits / 2] << 4 | value);
             ++digits;

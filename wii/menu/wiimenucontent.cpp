@@ -18,10 +18,6 @@ constexpr u64 kSystemMenu = 0x0000000100000002ull;
 
 MenuContentBuffer AllocateMenuContentBuffer(std::size_t size, std::string& why) {
     MenuContentBuffer buffer(nullptr, &std::free);
-    if (size == 0 || size > kMaxMenuContentSize) {
-        why = "the System Menu content is empty or exceeds the memory budget";
-        return buffer;
-    }
     const std::size_t aligned_size = (size + 31) & ~std::size_t(31);
     if (can_allocate(aligned_size)) buffer.reset(static_cast<u8*>(memalign(32, aligned_size)));
     if (!buffer) why = "no room for " + std::to_string(size) + " bytes";
@@ -126,7 +122,7 @@ bool WiiMenuContentReader::Read(const TmdContent& content, const MenuContentAllo
     if (fd < 0) {
         // `why` keeps ES's refusal when the NAND fails too.
         std::string nand_why;
-        if (ReadMenuContentFromNand(content, allocate, size, log_name_, nand_why, &permissions_)) {
+        if (ReadMenuContentFromNand(content, allocate, size, log_name_, nand_why, permissions_)) {
             LogContentSize(content, size);
             logf("%s: read from the NAND, as ES refused it\n", log_name_);
             return true;

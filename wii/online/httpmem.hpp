@@ -4,9 +4,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "online.hpp"
+#include "riftwii/sha256.hpp"
 
 // One https GET read straight into a buffer the caller owns, for the theme
 // browser (wii/menu/themestore.hpp): online.hpp's HttpGet builds its answer
@@ -29,6 +31,9 @@ struct MemoryGet {
     // The User-Agent to send (riftwii/http.hpp's http_get_request); "RiftWii"
     // when empty.
     const char* user_agent = nullptr;
+    // Looks the name up only in ways NetCancelBackground can stop
+    // (netsock.hpp's ResolveServer), for a job the menu waits out.
+    bool can_stop = false;
     // What was received: the body is buffer[body_offset, body_offset + body_length).
     std::size_t body_offset = 0;
     std::size_t body_length = 0;
@@ -41,5 +46,47 @@ struct MemoryGet {
 // second of NetCancelBackground when the job is cancellable.
 bool HttpGetInMemory(const std::string& url, MemoryGet& get, std::string& error, int timeout_ms = 15000,
                      const HttpProgress& progress = nullptr, HttpRedirects redirects = HttpRedirects::SameHost);
+
+// A GET whose body is handed on as it arrives instead of kept: a download
+// bigger than memory (an app store app, up to 128 MB) goes to the SD card
+// piece by piece. Only a window of `capacity` bytes is held (the headers
+// must fit it: at least 64 KiB plus a receive's 4 KiB). A chunked body is
+// decoded on the way, so `sink` sees the body's own bytes only.
+struct StreamGet {
+    std::uint8_t* buffer = nullptr;
+    std::size_t capacity = 0;
+    // The longest body taken; a longer one fails as soon as it shows.
+    std::uint64_t max_body = 0;
+    void* tls_block = nullptr;
+    std::size_t tls_bytes = 0;
+    const char* user_agent = nullptr;
+    // Each piece of the body, in order. Returning false stops the
+    // download (a write failed); `error` then says so.
+    std::function<bool(const std::uint8_t* data, std::size_t size)> sink;
+    // What was received in all.
+    std::uint64_t body_length = 0;
+};
+bool HttpGetStream(const std::string& url, StreamGet& get, std::string& error, int timeout_ms = 15000,
+                   const HttpProgress& progress = nullptr, HttpRedirects redirects = HttpRedirects::Follow);
+
+// A download written straight to `path` as it arrives, with its SHA-256
+// worked out on the way: only a small window and the TLS state are held,
+// so a file of several MB (an update's DOL and pack, GameTDB's database)
+// needs no block of its size, which a menu with hundreds of games' covers
+// may not have (a tester's Wii ran out of memory in the update). At most
+// `max_bytes`; `length` and `digest` are what came. On failure `error`
+// says why in a plain sentence, and nothing of this download is left at
+// `path` (a stale file there is left when the download can't start: no
+// memory, or `path` can't be opened; the next one overwrites it).
+struct FileDownload {
+    std::uint64_t length = 0;
+    Sha256Digest digest{};
+};
+bool HttpDownloadToFile(const std::string& url, const std::string& path, std::uint64_t max_bytes, FileDownload& got,
+                        std::string& error, int timeout_ms = 15000, const HttpProgress& progress = nullptr,
+                        HttpRedirects redirects = HttpRedirects::Follow);
+// Whether `digest` is the SHA-256 written as `expected` (64 lowercase hex
+// digits, as GitHub gives it).
+bool DigestMatches(const Sha256Digest& digest, const std::string& expected);
 
 }  // namespace riftwii::wii

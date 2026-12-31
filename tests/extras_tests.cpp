@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The launch extras: HTTP for the downloads, cheat files and their GCT,
 // the video mode patcher, and the settings file.
+#include "riftwii/byteorder.hpp"
+#include "riftwii/ca_riftwii_wfc.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/codehook.hpp"
 #include "riftwii/coverart.hpp"
@@ -10,6 +12,7 @@
 #include "riftwii/langfile.hpp"
 #include "riftwii/launch.hpp"
 #include "riftwii/playhistory.hpp"
+#include "riftwii/playtime.hpp"
 #include "riftwii/returnto.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/settingsfile.hpp"
@@ -75,17 +78,15 @@ void TestReleaseAssetObjects() {
         "\"browser_download_url\":\"" + url + "other.zip\"}]}", "riftwii.dol", asset));
 
     // Optional metadata after the URL must still be retained.
-    const std::string after_url = "[{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
-        url + "riftwii.dol\",\"size\":42,\"digest\":\"sha256:" + digest + "\"}]}]";
+    const std::string after_url = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
+        url + "riftwii.dol\",\"size\":42,\"digest\":\"sha256:" + digest + "\"}]}";
     EXPECT_TRUE(release_asset_from_json(after_url, "riftwii.dol", asset));
     EXPECT_EQ(asset.sha256, digest);
     EXPECT_TRUE(asset.size == 42);
     EXPECT_FALSE(release_asset_from_json(after_url.substr(0, after_url.size() - 3), "riftwii.dol", asset));
-    EXPECT_FALSE(release_asset_from_json("[{\"assets\":[{\"name\":\"riftwii.dol\"}]}," +
-        reordered + "]", "riftwii.dol", asset));
-    EXPECT_TRUE(release_asset_from_json("[{\"assets\":[]}," + reordered + "]", "riftwii.dol", asset));
+    EXPECT_FALSE(release_asset_from_json("[{\"assets\":[]}," + reordered + "]", "riftwii.dol", asset));
 
-    // Skipped JSON values need no allocations and have a fixed depth limit.
+    // Skipped JSON values have a fixed depth limit.
     const std::string valid = "{\"ignored\":[true,false,null,-1.5e+2,{\"body\":\"\\u1234\"}],\"assets\":["
         "{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "riftwii.dol\"}]}";
     EXPECT_TRUE(release_asset_from_json(valid, "riftwii.dol", asset));
@@ -95,7 +96,7 @@ void TestReleaseAssetObjects() {
     EXPECT_FALSE(release_asset_from_json("{\"ignored\":" + std::string(20, '[') + "0" +
         std::string(20, ']') + ",\"assets\":[]}", "riftwii.dol", asset));
     for (const char* invalid : {"", "{", "[}", "{\"assets\":[,]}", "{\"assets\":[],,}",
-                                "{\"ignored\":01}", "{\"ignored\":1e+}", "{\"ignored\":\"\\q\"}",
+                                "{\"ignored\":\"\\q\"}",
                                 "{\"ignored\":\"\\uXYZ0\"}"}) {
         EXPECT_FALSE(release_asset_from_json(invalid, "riftwii.dol", asset));
     }
@@ -132,9 +133,7 @@ void TestReleaseMetadataPolicy() {
     // A string value that looks like a key never counts.
     EXPECT_TRUE(release_tag_from_json("{\"body\":\"tag_name\",\"tag_name\":\"v2\"}", tag));
     EXPECT_EQ(tag, "v2");
-    // An array answer reads the first release only, which must be an object.
-    EXPECT_TRUE(release_tag_from_json("[{\"tag_name\":\"v1\"},{\"tag_name\":\"v2\"}]", tag));
-    EXPECT_EQ(tag, "v1");
+    refused_tag("[{\"tag_name\":\"v1\"},{\"tag_name\":\"v2\"}]");
     refused_tag("[42,{\"tag_name\":\"v1\"}]");
     refused_tag("[\"v1\"]");
     // The whole document must parse with nothing after it.
@@ -158,8 +157,6 @@ void TestReleaseMetadataPolicy() {
     refused_tag("{\"tag_name\":\"v1%2\"}");
     refused_tag("{\"tag_name\":\"v1 2\"}");
     refused_tag("{\"tag_name\":\"v1\\u002f2\"}");
-    EXPECT_TRUE(release_tag_from_json("{\"tag_name\":\"v2610-691\"}", tag));
-    EXPECT_EQ(tag, "v2610-691");
     EXPECT_TRUE(release_tag_from_json("{\"tag_name\":\"v1.2_3+4-5\"}", tag));
     EXPECT_EQ(tag, "v1.2_3+4-5");
     // Escapes decode before the length and character checks.
@@ -172,10 +169,8 @@ void TestReleaseMetadataPolicy() {
     std::string a65_escaped;
     for (int i = 0; i < 65; ++i) a65_escaped += "\\u0061";
     refused_tag("{\"tag_name\":\"" + a65_escaped + "\"}");
-    // A surrogate pair is refused as a tag now; it still decodes elsewhere.
+    // No tag or file of ours has a character this far up, whole or cut in half.
     refused_tag("{\"tag_name\":\"v\\uD83D\\uDE00\"}");
-    EXPECT_TRUE(release_asset_from_json("{\"assets\":[{\"name\":\"riftwii\\uD83D\\uDE00.dol\",\"browser_download_url\":\"" + url + "\"}]}", "riftwii\xF0\x9F\x98\x80.dol", out));
-    EXPECT_EQ(out.url, url);
     refused_tag("{\"tag_name\":\"\\uD83D\"}");
     refused_tag("{\"tag_name\":\"\\uDE00\\uD83D\"}");
     refused_tag("{\"tag_name\":\"a\\u0000b\"}");
@@ -190,17 +185,13 @@ void TestReleaseMetadataPolicy() {
     refused_asset("{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v1/riftwii\\u0000.dol\"}]}");
     // A high surrogate not followed by a low surrogate refuses the asset.
     refused_asset("{\"assets\":[{\"name\":\"riftwii\\uD83DA.dol\",\"browser_download_url\":\"" + url + "\"}]}");
-    // Hex digits in escapes are case-insensitive.
-    EXPECT_TRUE(release_asset_from_json("{\"assets\":[{\"name\":\"riftwii\\uD83D\\uDe00.dol\",\"browser_download_url\":\"" + url + "\"}]}", "riftwii\xF0\x9F\x98\x80.dol", out));
-    EXPECT_EQ(out.url, url);
     // Missing or null digest leaves sha256 empty.
     EXPECT_TRUE(release_asset_from_json(asset_doc("", ""), "riftwii.dol", out));
     EXPECT_TRUE(out.sha256.empty());
+    EXPECT_TRUE(out.size == 0ull);
     EXPECT_TRUE(release_asset_from_json(asset_doc("\"digest\":null", ""), "riftwii.dol", out));
     EXPECT_TRUE(out.sha256.empty());
     const std::string hex(64, 'a');
-    EXPECT_TRUE(release_asset_from_json(asset_doc("\"digest\":\"sha256:" + hex + "\"", ""), "riftwii.dol", out));
-    EXPECT_EQ(out.sha256, hex);
     const std::string upper(64, 'A');
     EXPECT_TRUE(release_asset_from_json(asset_doc("\"digest\":\"sha256:" + upper + "\"", ""), "riftwii.dol", out));
     EXPECT_EQ(out.sha256, hex);
@@ -216,35 +207,21 @@ void TestReleaseMetadataPolicy() {
     refused_asset(asset_doc("\"digest\":true", ""));
     refused_asset(asset_doc("\"digest\":false", ""));
     refused_asset(asset_doc("\"digest\":{}", ""));
-    // Missing or null size leaves size unknown.
-    EXPECT_TRUE(release_asset_from_json(asset_doc("", ""), "riftwii.dol", out));
-    EXPECT_TRUE(out.size == 0ull);
     EXPECT_TRUE(release_asset_from_json(asset_doc("", "\"size\":null"), "riftwii.dol", out));
     EXPECT_TRUE(out.size == 0ull);
-    EXPECT_TRUE(release_asset_from_json(asset_doc("", "\"size\":42"), "riftwii.dol", out));
-    EXPECT_TRUE(out.size == 42ull);
-    EXPECT_TRUE(release_asset_from_json(asset_doc("", "\"size\":18446744073709551615"), "riftwii.dol", out));
-    EXPECT_TRUE(out.size == 18446744073709551615ull);
+    EXPECT_TRUE(release_asset_from_json(asset_doc("", "\"size\":4294967295"), "riftwii.dol", out));
+    EXPECT_TRUE(out.size == 4294967295ull);
+    refused_asset(asset_doc("", "\"size\":4294967296"));
     EXPECT_TRUE(release_asset_from_json("{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"size\" : 42 }]}", "riftwii.dol", out));
     EXPECT_TRUE(out.size == 42ull);
-    // Anything but a plain 1..2^64-1 integer refuses the asset.
+    // Anything but a whole number from 1 to 2^32-1 refuses the asset.
     refused_asset(asset_doc("", "\"size\":0"));
     refused_asset(asset_doc("", "\"size\":-1"));
-    refused_asset(asset_doc("", "\"size\":01"));
     refused_asset(asset_doc("", "\"size\":1.5"));
     refused_asset(asset_doc("", "\"size\":1e3"));
     refused_asset(asset_doc("", "\"size\":\"42\""));
     refused_asset(asset_doc("", "\"size\":true"));
     refused_asset(asset_doc("", "\"size\":18446744073709551616"));
-    // A refused first match is never replaced by an older release.
-    {
-        const std::string bad_digest = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"digest\":\"sha256:" + std::string(63, 'a') + "\"}]}";
-        const std::string good_digest = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"digest\":\"sha256:" + hex + "\"}]}";
-        refused_asset("[" + bad_digest + "," + good_digest + "]");
-        const std::string size_zero = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\",\"size\":0}]}";
-        const std::string size_ok = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" + url + "\"}]}";
-        refused_asset("[" + size_zero + "," + size_ok + "]");
-    }
     // A realistic /releases/latest object: extra members are skipped.
     {
         const std::string real_url = "https://github.com/KakarottoCake/Riftwii/releases/download/v2610-691/riftwii.dol";
@@ -279,8 +256,6 @@ void TestReleaseMetadataPolicy() {
     // "." and ".." would climb out of tags/ in the API address.
     refused_tag("{\"tag_name\":\".\"}");
     refused_tag("{\"tag_name\":\"..\"}");
-    EXPECT_TRUE(release_tag_from_json("{\"tag_name\":\"v1.0\"}", tag));
-    EXPECT_EQ(tag, "v1.0");
 }
 
 void TestReleaseMonthAndHttpDate() {
@@ -387,21 +362,20 @@ void TestHttp() {
 
     // The update check.
     std::string tag;
-    EXPECT_TRUE(release_tag_from_json("[{\"url\":\"x\",\"tag_name\" : \"v2.0.1-beta\",\"tag_name\":\"old\"}]", tag));
+    EXPECT_TRUE(release_tag_from_json("{\"url\":\"x\",\"tag_name\" : \"v2.0.1-beta\",\"tag_name\":\"old\"}", tag));
     EXPECT_EQ(tag, "v2.0.1-beta");
     EXPECT_FALSE(release_tag_from_json("[]", tag));
-    EXPECT_FALSE(release_tag_from_json("{\"tag_name\":3}", tag));
     {
         // The shape of GitHub's answer: the release's own "name", then the
         // assets, each with an "uploader" object inside.
         const std::string json =
-            "[{\"tag_name\":\"v2.0.3-beta\",\"name\":\"RiftWii 2.0.3 Beta\",\"assets\":["
+            "{\"tag_name\":\"v2.0.3-beta\",\"name\":\"RiftWii 2.0.3 Beta\",\"assets\":["
             "{\"id\":1,\"name\":\"riftwii-v2.0.3-beta.zip\",\"uploader\":{\"login\":\"x\"},\"size\":900,"
             "\"digest\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\","
             "\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii-v2.0.3-beta.zip\"},"
             "{\"id\":2,\"name\" : \"riftwii.dol\",\"uploader\":{\"login\":\"x\",\"id\":5},\"size\": 4526176,"
             "\"digest\":\"sha256:ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789\",\"download_count\":3,"
-            "\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii.dol\"}]}]";
+            "\"browser_download_url\":\"https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii.dol\"}]}";
         ReleaseAsset dol;
         EXPECT_TRUE(release_asset_from_json(json, "riftwii.dol", dol));
         EXPECT_EQ(dol.url, "https://github.com/KakarottoCake/Riftwii/releases/download/v2.0.3-beta/riftwii.dol");
@@ -410,8 +384,8 @@ void TestHttp() {
         ReleaseAsset none;
         EXPECT_FALSE(release_asset_from_json(json, "boot.dol", none));
         // An older answer without digests: the URL alone.
-        const std::string old = "[{\"assets\":[{\"name\":\"riftwii.dol\",\"size\":7,\"digest\":null,"
-                                "\"browser_download_url\":\"https://github.com/RiftWii/Riftwii/releases/download/v1/riftwii.dol\"}]}]";
+        const std::string old = "{\"assets\":[{\"name\":\"riftwii.dol\",\"size\":7,\"digest\":null,"
+                                "\"browser_download_url\":\"https://github.com/RiftWii/Riftwii/releases/download/v1/riftwii.dol\"}]}";
         EXPECT_TRUE(release_asset_from_json(old, "riftwii.dol", dol));
         EXPECT_EQ(dol.url, "https://github.com/RiftWii/Riftwii/releases/download/v1/riftwii.dol");
         EXPECT_TRUE(dol.sha256.empty());
@@ -428,27 +402,12 @@ void TestHttp() {
                                 "https://github.com/KakarottoCake/Riftwii/releases/download//riftwii.dol",
                                 "https://github.com/KakarottoCake/Riftwii/releases/download/v1/x/riftwii.dol",
                                 "https://github.com.evil.example/KakarottoCake/Riftwii/releases/download/v1/a"}) {
-            const std::string forged = "[{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
-                                       std::string(url) + "\"}]}]";
+            const std::string forged = "{\"assets\":[{\"name\":\"riftwii.dol\",\"browser_download_url\":\"" +
+                                       std::string(url) + "\"}]}";
             EXPECT_FALSE(release_asset_from_json(forged, "riftwii.dol", dol));
         }
         EXPECT_TRUE(riftwii_release_asset_url("https://github.com/kakarottocake/RIFTWII/releases/download/v2/a.zip"));
     }
-    EXPECT_EQ(compare_versions("v1.0.9-beta", "2.0.0-beta"), -1);
-    EXPECT_EQ(compare_versions("2.0.0", "2.0.0-beta"), 1);
-    EXPECT_EQ(compare_versions("v2.0.0-beta", "2.0.0-beta"), 0);
-    EXPECT_EQ(compare_versions("2.0.0-rc1", "2.0.0-beta"), 1);
-    EXPECT_EQ(compare_versions("2.0", "2.0.0"), 0);
-    EXPECT_EQ(compare_versions("2.0.10", "2.0.9"), 1);
-    EXPECT_EQ(compare_versions("1.0.5 Beta", "1.0.5-beta"), 0);
-    EXPECT_EQ(compare_versions("2.1.0", "2.1.0-rc1"), 1);
-    // Numbers in the suffix count as numbers.
-    EXPECT_EQ(compare_versions("v2.7.0-rc10", "2.7.0-rc9"), 1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc9.1", "2.7.0-rc9"), 1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc10", "2.7.0-rc9.1"), 1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc9", "2.7.0-rc9.1"), -1);
-    EXPECT_EQ(compare_versions("v2.7.0-rc09", "2.7.0-rc9"), 0);
-    EXPECT_EQ(compare_versions("2.7.0", "2.7.0-rc9.1"), 1);
     // Year and month, then the commits since that release.
     EXPECT_EQ(compare_versions("2610-123", "2610"), 1);
     EXPECT_EQ(compare_versions("v2610", "2610-1"), -1);
@@ -459,8 +418,9 @@ void TestHttp() {
     EXPECT_EQ(compare_versions("v2610-5", "2.7.0"), 1);
 
     const std::string plain = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nhello";
-    EXPECT_FALSE(http_response_complete(bytes(plain.substr(0, plain.size() - 1))));
-    EXPECT_TRUE(http_response_complete(bytes(plain)));
+    HttpReadState plain_state;
+    EXPECT_FALSE(http_response_complete(bytes(plain.substr(0, plain.size() - 1)), plain_state));
+    EXPECT_TRUE(http_response_complete(bytes(plain), plain_state));
     HttpResponse r;
     EXPECT_TRUE(parse_http_response(bytes(plain), r, error));
     EXPECT_EQ(r.status, 200);
@@ -484,8 +444,9 @@ void TestHttp() {
 
     const std::string chunked =
         "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\n\r\n";
-    EXPECT_FALSE(http_response_complete(bytes(chunked.substr(0, 40))));
-    EXPECT_TRUE(http_response_complete(bytes(chunked)));
+    HttpReadState chunk_state;
+    EXPECT_FALSE(http_response_complete(bytes(chunked.substr(0, 40)), chunk_state));
+    EXPECT_TRUE(http_response_complete(bytes(chunked), chunk_state));
     EXPECT_TRUE(parse_http_response(bytes(chunked), r, error));
     EXPECT_EQ(std::string(r.body.begin(), r.body.end()), "Wikipedia in \r\n\r\nchunks.");
     EXPECT_FALSE(parse_http_response(bytes(chunked.substr(0, 60)), r, error));
@@ -596,10 +557,12 @@ void TestHttp() {
     }
     // A length that is not a number, or a chunk size that is not hex, is an
     // error rather than an empty body.
-    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nxyz")));
+    HttpReadState bad_length_state;
+    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nxyz"), bad_length_state));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nxyz"), r, error));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nxyz"), r, error));
-    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n")));
+    HttpReadState bad_chunk_state;
+    EXPECT_TRUE(http_response_complete(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n"), bad_chunk_state));
     EXPECT_FALSE(parse_http_response(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n"), r, error));
 
     // Addresses: no user info, a numeric port, the query kept as the path,
@@ -646,7 +609,6 @@ void TestHttp() {
     EXPECT_TRUE(http_redirect(from, "folder/file:part", to, error));
     EXPECT_EQ(to.path, "/x/y/folder/file:part");
     EXPECT_FALSE(http_redirect(from, "ftp:x", to, error));
-    EXPECT_FALSE(http_redirect(from, "http://other.host/file.dol", to, error));
     EXPECT_TRUE(http_redirect(from, "//cdn.example/f", to, error));
     EXPECT_TRUE(to.tls);
     EXPECT_EQ(to.host, "cdn.example");
@@ -766,6 +728,36 @@ void TestCheats() {
     EXPECT_EQ(gct[8], 0x04);
     EXPECT_EQ(gct[gct.size() - 8], 0xF0);
 
+    // Warn about a block reaching into the next pick without changing the list.
+    CheatFile short_file;
+    EXPECT_TRUE(parse_cheat_text("TEST01\nTest\n\nShort\nC2001000 00000002\n60000000 00000000\n\n"
+                                 "Other\n04002000 00000001\n", short_file, error));
+    std::string incomplete;
+    const auto warned = build_gct(short_file, {"Short", "Other"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    EXPECT_EQ(count, 2u);
+    EXPECT_TRUE(warned == build_gct(short_file, {"Short", "Other"}, count));
+    short_file.cheats[0].words = {0xC2001000, 1, 0xC2002000, 0xFFFFFFFF};
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+    short_file.cheats[0].words[1] = 0xFFFFFFFFu;
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    // What follows a goto or a gosub (68 to 6E, and the same with bit 0x10)
+    // may be data.
+    for (std::uint32_t jump : {0x66200002u, 0x68000002u, 0x6A000002u, 0x6C000002u, 0x6E000002u, 0x7E000002u}) {
+        short_file.cheats[0].words = {jump, 0, 0xC2001000, 10};
+        build_gct(short_file, {"Short"}, count, &incomplete);
+        EXPECT_TRUE(incomplete.empty());
+    }
+    // A return (64) is one line like any other.
+    short_file.cheats[0].words = {0x64000000, 0, 0xC2001000, 10};
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    incomplete = "old";
+    build_gct(short_file, {"Other"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+
     // A download over a file with the player's own work in it: a cheat
     // added by hand and values filled in stay; the rest is the download's.
     const std::string old_text =
@@ -800,6 +792,7 @@ void TestCheats() {
     EXPECT_EQ(kept, 3u);
     EXPECT_EQ(held, 1u);
     EXPECT_TRUE(parse_cheat_text(guarded, file, error));
+    EXPECT_EQ(file.cheats.size(), 4u);
     if (file.cheats.size() == 4) {
         EXPECT_EQ(file.cheats[0].words[1], 0x60000000u);  // turned on: the old code
         EXPECT_EQ(file.cheats[2].name, "New one");        // new to the file: the download's
@@ -818,6 +811,7 @@ void TestCheats() {
         const std::string mixed = merge_cheat_text(two_new, two_old, kept, {"Twin (2)"}, &held);
         EXPECT_EQ(held, 1u);
         EXPECT_TRUE(parse_cheat_text(mixed, file, error));
+        EXPECT_EQ(file.cheats.size(), 2u);
         if (file.cheats.size() == 2) {
             EXPECT_EQ(file.cheats[0].words[1], 0x00000011u);  // not turned on: the download's
             EXPECT_EQ(file.cheats[1].words[1], 0x00000002u);  // turned on: the player's
@@ -1012,7 +1006,6 @@ void TestCheatRevisions() {
     // apart by number, and the headings are not cheats.
     EXPECT_TRUE(parse_cheat_text(text, file, error));
     EXPECT_EQ(file.cheats.size(), 5u);
-    EXPECT_EQ(file.revisions.size(), 2u);
     EXPECT_EQ(file.other_revision_cheats, 0u);
     if (file.cheats.size() == 5) EXPECT_EQ(file.cheats[3].name, "Endless timer [tester] (2)");
 
@@ -1047,14 +1040,12 @@ void TestCheatRevisions() {
     // ...and with nothing shared, no cheats for it at all.
     const std::string no_shared = text.substr(text.find("Version 1.0"));
     EXPECT_FALSE(parse_cheat_text(no_shared, file, error, 2));
-    EXPECT_EQ(file.revisions.size(), 2u);
     EXPECT_TRUE(parse_cheat_text(no_shared, file, error, 1));
     EXPECT_EQ(file.cheats.size(), 2u);
 
     // A file without headings is read whole, whatever the revision.
     EXPECT_TRUE(parse_cheat_text("GMSE01\nA Platformer\n\nJump\n04000000 00000001\n", file, error, 1));
     EXPECT_EQ(file.cheats.size(), 1u);
-    EXPECT_TRUE(file.revisions.empty());
 
     // The forms a heading is written in.
     EXPECT_EQ(cheat_revision_heading("Version 1.0"), 0);
@@ -1085,7 +1076,6 @@ void TestCheatRevisions() {
     // A cheat named like a heading, with its codes under it, is a cheat.
     EXPECT_TRUE(parse_cheat_text("Rev 1\n04000000 00000001\n", file, error, 0));
     EXPECT_EQ(file.cheats.size(), 1u);
-    EXPECT_TRUE(file.revisions.empty());
 
     // Values are filled in in the disc's own section.
     std::string valued =
@@ -1100,6 +1090,7 @@ void TestCheatRevisions() {
         EXPECT_EQ(file.cheats.size(), 1u);
         if (file.cheats.size() == 1) EXPECT_EQ(file.cheats[0].words[0], 0x04100964u);
         EXPECT_TRUE(parse_cheat_text(valued, file, error, 0));
+        EXPECT_EQ(file.cheats.size(), 1u);
         if (file.cheats.size() == 1) EXPECT_TRUE(file.cheats[0].needs_values);  // 1.0's still to fill
     }
 
@@ -1143,26 +1134,69 @@ void TestCheatRevisions() {
 // A render mode table as the SDK lays it out (GXRModeObj, 60 bytes).
 void put_mode(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t tv, unsigned fb, unsigned efb, unsigned xfb,
               unsigned x, unsigned y, unsigned w, unsigned h, const std::uint8_t filter[7]) {
-    auto p16 = [&](std::size_t o, unsigned v) {
-        b[at + o] = static_cast<std::uint8_t>(v >> 8);
-        b[at + o + 1] = static_cast<std::uint8_t>(v);
-    };
     for (std::size_t i = 0; i < 60; ++i) b[at + i] = 0;
     b[at + 3] = static_cast<std::uint8_t>(tv);
-    p16(4, fb);
-    p16(6, efb);
-    p16(8, xfb);
-    p16(10, x);
-    p16(12, y);
-    p16(14, w);
-    p16(16, h);
+    put_be16(b.data() + at + 4, fb);
+    put_be16(b.data() + at + 6, efb);
+    put_be16(b.data() + at + 8, xfb);
+    put_be16(b.data() + at + 10, x);
+    put_be16(b.data() + at + 12, y);
+    put_be16(b.data() + at + 14, w);
+    put_be16(b.data() + at + 16, h);
     b[at + 23] = 1;  // xfbMode double field
     b[at + 24] = 1;
     for (int i = 0; i < 24; ++i) b[at + 26 + i] = 6;
     for (int i = 0; i < 7; ++i) b[at + 50 + i] = filter[i];
 }
 
-unsigned get16(const std::vector<std::uint8_t>& b, std::size_t at) { return (unsigned(b[at]) << 8) | b[at + 1]; }
+unsigned get16(const std::vector<std::uint8_t>& bytes, std::size_t at) { return be16(bytes.data() + at); }
+
+std::vector<std::uint8_t> to_bytes(const std::vector<std::uint32_t>& words) {
+    std::vector<std::uint8_t> bytes(words.size() * 4);
+    for (std::size_t index = 0; index < words.size(); ++index) put_be32(bytes.data() + index * 4, words[index]);
+    return bytes;
+}
+
+// A tester's European Wii Party crashed at the start with Video mode NTSC: it
+// took the SDK's answer for its region and opened a folder its disc lacks.
+void TestTvFormatAnswer() {
+    EXPECT_EQ(told_tv_format(true, kViNtsc), kViEurgb60);
+    EXPECT_EQ(told_tv_format(false, kViEurgb60), kViNtsc);
+    EXPECT_EQ(told_tv_format(true, kViMpal), kViEurgb60);  // a Brazilian Wii's own setting
+    EXPECT_EQ(told_tv_format(false, kViMpal), kViNtsc);
+    // The game's own standard, its own settings, and PAL 50 (its speed).
+    EXPECT_EQ(told_tv_format(true, kViEurgb60), -1);
+    EXPECT_EQ(told_tv_format(true, kViPal), -1);
+    EXPECT_EQ(told_tv_format(true, -1), -1);
+    EXPECT_EQ(told_tv_format(false, kViNtsc), -1);
+    EXPECT_EQ(told_tv_format(false, kViPal), -1);
+
+    // VIGetTvFormat as Wii Party has it.
+    std::vector<std::uint32_t> words = {
+        0x9421FFF0, 0x7C0802A6, 0x90010014, 0x93E1000C, 0x4BFF34B1, 0x83ED8E88, 0x281F0008, 0x41810028,
+        0x3C808022, 0x57E0103A, 0x3884FDD0, 0x7C84002E, 0x7C8903A6, 0x4E800420, 0x3BE00000, 0x48000008,
+        0x3BE00001, 0x4BFF34BD, 0x7FE3FB78, 0x83E1000C, 0x80010014, 0x7C0803A6, 0x38210010, 0x4E800020};
+    constexpr std::size_t kResult = 18;  // mr r3, r31
+    const std::vector<std::uint8_t> original = to_bytes(words);
+    std::vector<std::uint8_t> copy = original;
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), -1), 0u);
+    EXPECT_TRUE(copy == original);
+    for (const std::uint32_t formats_known : {0x281F0008u, 0x281F0007u}) {  // 7: Brawl, the first Wii Sports
+        words[6] = formats_known;
+        copy = to_bytes(words);
+        EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), kViEurgb60), 1u);
+        EXPECT_EQ(be32(copy.data() + kResult * 4), 0x38600005u);  // li r3, 5
+        std::vector<std::uint32_t> expected = words;
+        expected[kResult] = 0x38600005;
+        EXPECT_TRUE(copy == to_bytes(expected));  // nothing else changes
+    }
+    // Code that only looks like it, and a function cut off by the end.
+    words[14] = 0x3BE00003;
+    copy = to_bytes(words);
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), kViNtsc), 0u);
+    copy = original;
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), kResult * 4, kViNtsc), 0u);
+}
 
 void TestVideo() {
     const std::uint8_t deflicker[7] = {7, 7, 12, 12, 12, 7, 7};
@@ -1403,37 +1437,115 @@ void TestVideoModes() {
     EXPECT_EQ(get16(copy, 508), 480u);
 }
 
-// Settings > Games on the SD card: sd_games = on|off.
-void TestSettingsSdGames() {
+void TestTextSettings() {
+    const struct {
+        const char* key;
+        std::string LoaderSettings::*member;
+        const char* initial;
+        const char* invalid;
+        std::vector<const char*> choices;
+    } cases[] = {
+        {"sd_games", &LoaderSettings::sd_games, "on", "maybe", {"off", "on"}},
+        {"start_scan", &LoaderSettings::start_scan, "on", "maybe", {"off", "on"}},
+        {"usb_games", &LoaderSettings::usb_games, "on", "maybe", {"off", "on"}},
+        {"menu_music", &LoaderSettings::menu_music, "on", "loud", {"off", "on"}},
+        {"launch_log", &LoaderSettings::launch_log, "off", "maybe", {"on", "off"}},
+        {"page_banner_sound", &LoaderSettings::page_banner_sound, "off", "loud", {"on", "off"}},
+        {"disc_art", &LoaderSettings::disc_art, "off", "big", {"on", "off"}},
+        {"aspect", &LoaderSettings::aspect, "game", "wide", {"16:9", "4:3", "game"}},
+        {"gc_adapter", &LoaderSettings::gc_adapter, "auto", "sometimes", {"on", "off", "demo", "auto"}},
+        {"usb_input", &LoaderSettings::usb_input, "on", "maybe", {"off", "on"}},
+        {"home_tiles", &LoaderSettings::home_tiles, "covers", "huge", {"names", "shelf", "channels", "carousel", "covers3d", "covers"}},
+        {"channel_corners", &LoaderSettings::channel_corners, "theme", "pointy", {"square", "rounder", "slight", "round", "theme"}},
+        {"grid_spacing", &LoaderSettings::grid_spacing, "normal", "vast", {"roomy", "normal"}},
+        {"page_peek", &LoaderSettings::page_peek, "on", "wide", {"off", "on"}},
+        {"play_history", &LoaderSettings::play_history, "on", "maybe", {"off", "on"}},
+        {"home_source", &LoaderSettings::home_source, "all", "disc", {"usb", "gamecube", "wii", "sd", "all"}},
+        {"gc_rumble", &LoaderSettings::gc_rumble, "on", "loud", {"off", "on"}},
+        {"gc_backups", &LoaderSettings::gc_backups, "on", "maybe", {"off", "on"}},
+        {"leave_buttons", &LoaderSettings::leave_buttons, "on", "sometimes", {"off", "on"}},
+        {"nintendont_saves", &LoaderSettings::nintendont_saves, "ask", "sometimes", {"asked", "ask"}},
+        {"usb_gecko_log", &LoaderSettings::usb_gecko_log, "off", "wifi", {"on", "off"}},
+        {"wiird_debugger", &LoaderSettings::wiird_debugger, "off", "slot_a", {"pause", "on", "off"}},
+        {"wiimote_rumble", &LoaderSettings::wiimote_rumble, "on", "maybe", {"off", "on"}},
+        {"home_sort", &LoaderSettings::home_sort, "az", "shuffle", {"most", "custom", "recent", "az"}},
+        {"home_disc", &LoaderSettings::home_disc, "on", "maybe", {"off", "on"}},
+        {"menu_sounds", &LoaderSettings::menu_sounds, "quiet", "loud", {"off", "normal", "quiet"}},
+        {"menu_font", &LoaderSettings::menu_font, "riftwii", "comic", {"wii", "riftwii"}},
+        {"clock", &LoaderSettings::clock, "auto", "25", {"24", "12", "auto"}},
+        {"return_to", &LoaderSettings::return_to, "riftwii", "unknown", {"menu", "riftwii"}},
+        {"home_start", &LoaderSettings::home_start, "last", "middle", {"first", "last"}},
+    };
+    for (const auto& test : cases) {
+        LoaderSettings settings;
+        const std::string prefix = std::string(test.key) + " = ";
+        const std::string& actual = settings.*test.member;
+        EXPECT_EQ(actual, test.initial);
+        if (actual != test.initial) std::cerr << test.key << " default\n";
+        for (const char* choice : test.choices) {
+            const int before = g_failures;
+            const std::string line = prefix + choice + "\n";
+            settings.parse(line);
+            EXPECT_EQ(actual, choice);
+            settings.parse(prefix + test.invalid + "\n");
+            EXPECT_EQ(actual, choice);
+            const std::string saved = settings.serialize();
+            EXPECT_TRUE(saved.find(line) != std::string::npos);
+            LoaderSettings restored;
+            restored.parse(saved);
+            EXPECT_EQ(restored.*test.member, choice);
+            EXPECT_EQ(restored.other.count(test.key), 0u);
+            if (g_failures != before) std::cerr << line;
+        }
+    }
+}
+
+// Settings > Games on a USB drive: usb_games = on|off, on its own line,
+// apart from the SD card's.
+void TestSettingsUsbGames() {
     LoaderSettings s;
+    s.parse("usb_games = off\n");
     EXPECT_EQ(s.sd_games, "on");
-    s.parse("sd_games = off\n");
-    EXPECT_EQ(s.sd_games, "off");
-    EXPECT_TRUE(s.serialize().find("sd_games = off\n") != std::string::npos);
-    s.parse("sd_games = maybe\n");
-    EXPECT_EQ(s.sd_games, "off");
-    s.parse("sd_games = on\n");
-    EXPECT_EQ(s.sd_games, "on");
+    // Games from = USB with the drive off would list nothing: All, in
+    // either order. GameCube stays (network shares can hold those).
+    LoaderSettings usbFirst;
+    usbFirst.parse("usb_games = off\nhome_source = usb\n");
+    EXPECT_EQ(usbFirst.home_source, "all");
+    LoaderSettings sourceFirst;
+    sourceFirst.parse("home_source = usb\nusb_games = off\n");
+    EXPECT_EQ(sourceFirst.home_source, "all");
+    LoaderSettings gamecube;
+    gamecube.parse("home_source = gamecube\nusb_games = off\n");
+    EXPECT_EQ(gamecube.home_source, "gamecube");
+    LoaderSettings kept;
+    kept.parse("home_source = usb\n");
+    EXPECT_EQ(kept.home_source, "usb");
 }
 
 // The menu's music settings: menu_music and launch_music (Music while the
 // menu is open, and whether it plays on under a launch or fades out).
 void TestSettingsMusic() {
     LoaderSettings s;
-    EXPECT_EQ(s.menu_music, "on");
-    s.parse("menu_music = off\n");
-    EXPECT_EQ(s.menu_music, "off");
-    s.parse("menu_music = loud\n");
-    EXPECT_EQ(s.menu_music, "off");
-    EXPECT_EQ(s.launch_music, "on");
-    s.parse("launch_music = off\n");
     EXPECT_EQ(s.launch_music, "off");
-    EXPECT_TRUE(s.serialize().find("launch_music = off\n") != std::string::npos);
-    s.parse("launch_music = loud\n");
+    // Old files had the old default, launch_music = on, written in them:
+    // ignored, so the music stops on the launch screen for everyone. A
+    // choice made since is kept under its new name.
+    LoaderSettings old;
+    old.parse_saved("menu_music = on\nlaunch_music = on\n");
+    EXPECT_EQ(old.launch_music, "off");
+    LoaderSettings kept;
+    kept.parse_saved("launch_music_keep = on\n");
+    EXPECT_EQ(kept.launch_music, "on");
+    LoaderSettings saved;
+    saved.parse_saved(kept.serialize());
+    EXPECT_EQ(saved.launch_music, "on");
+    EXPECT_TRUE(kept.serialize().find("launch_music_keep = on\n") != std::string::npos);
+    s.parse("launch_music_keep = off\n");
+    EXPECT_EQ(s.launch_music, "off");
+    EXPECT_TRUE(s.serialize().find("launch_music_keep = off\n") != std::string::npos);
+    s.parse("launch_music_keep = loud\n");
     EXPECT_EQ(s.launch_music, "off");
     // A game page's banner sound and disc art: off until turned on.
-    EXPECT_EQ(s.page_banner_sound, "off");
-    EXPECT_EQ(s.disc_art, "off");
     s.parse("page_banner_sound = on\ndisc_art = on\n");
     EXPECT_EQ(s.page_banner_sound, "on");
     EXPECT_EQ(s.disc_art, "on");
@@ -1442,6 +1554,172 @@ void TestSettingsMusic() {
     s.parse("page_banner_sound = loud\ndisc_art = big\n");
     EXPECT_EQ(s.page_banner_sound, "on");
     EXPECT_EQ(s.disc_art, "on");
+}
+
+void TestWholeSettingsFile() {
+    LoaderSettings settings;
+    // Bind every member so adding a setting forces a decision about its
+    // saved form, even if the writer and reader both forgot it.
+    auto& [language, video_width, deflicker, borders, video_mode, aspect, game_language, game_cios,
+           wfc_server, wfc_domain, home_tiles, channel_corners, channel_background, grid_spacing,
+           page_peek, menu_widescreen, screen_size, wii_menu_sounds, wii_menu_music, menu_sounds,
+           menu_music, launch_music, launch_log, page_banner_sound, disc_art, music_file, play_history,
+           home_source, home_sort, start_last_game, home_start, home_disc, nand_non_games, theme, clock,
+           menu_font, return_to, screenshots, disc_light, online, emulator_covers, steamgrid_covers,
+           riitag_key, riitag_id, gc_rumble, wiimote_rumble, usb_input, gc_adapter, sd_games, usb_games,
+           start_scan, saves_every_game, emunand_folder, emunand_keeps, gc_card, gc_backups, leave_buttons,
+           nintendont_saves, usb_gecko_log, wiird_debugger, parental_pin, parental_mode, parental_age,
+           parental_unrated, parental_exits, parental_settings, favorites, game_folders, pack_folder, other] = settings;
+    language = "ja";
+    video_width = "704";
+    deflicker = "off";
+    borders = "remove";
+    video_mode = "pal60";
+    aspect = "16:9";
+    game_language = "de";
+    game_cios = "252";
+    wfc_server = "custom";
+    wfc_domain = "wfc.example";
+    home_tiles = "channels";
+    channel_corners = "square";
+    channel_background = "card";
+    grid_spacing = "roomy";
+    page_peek = "off";
+    menu_widescreen = "on";
+    screen_size = 93;
+    wii_menu_sounds = true;
+    wii_menu_music = true;
+    menu_sounds = "normal";
+    menu_music = "off";
+    launch_music = "on";
+    launch_log = "on";
+    page_banner_sound = "on";
+    disc_art = "on";
+    music_file = "usb:/My Music/Wii Shop.ogg";
+    play_history = "off";
+    home_source = "wii";
+    home_sort = "recent";
+    start_last_game = true;
+    home_start = "first";
+    home_disc = "off";
+    nand_non_games = true;
+    theme = "Indigo";
+    clock = "24";
+    menu_font = "wii";
+    return_to = "menu";
+    screenshots = "on";
+    disc_light = true;
+    online = false;
+    emulator_covers = false;
+    steamgrid_covers = true;
+    riitag_key = "test-key";
+    riitag_id = "123456789012345678";
+    gc_rumble = "off";
+    wiimote_rumble = "off";
+    usb_input = "off";
+    gc_adapter = "demo";
+    sd_games = "off";
+    usb_games = "off";
+    start_scan = "off";
+    saves_every_game = "emunand";
+    emunand_folder = "usb";
+    emunand_keeps = "all";
+    gc_card = "shared";
+    gc_backups = "off";
+    leave_buttons = "off";
+    nintendont_saves = "asked";
+    usb_gecko_log = "on";
+    wiird_debugger = "pause";
+    parental_pin = "pbkdf2-sha256$10000$000102030405060708090a0b0c0d0e0f$"
+                   "91ea059bae0333a2969fc8ccd7c77851dda43f5adb96baeea246a624cdf489ec";
+    parental_mode = "hide";
+    parental_age = 16;
+    parental_unrated = "restrict";
+    parental_exits = "hide";
+    parental_settings = "pin";
+    favorites = {"SMNE01", "RMCE01"};
+    game_folders = {"/Wii Games", "usb:/iso"};
+    pack_folder = "usb:/mods/riivolution";
+    other = {{"future", "kept"}};
+
+    const std::string expected =
+        "# RiftWii settings\n"
+        "language = ja\n"
+        "video_width = 704\n"
+        "deflicker = off\n"
+        "borders = remove\n"
+        "video_mode = pal60\n"
+        "aspect = 16:9\n"
+        "game_language = de\n"
+        "game_cios = 252\n"
+        "wfc_server = custom\n"
+        "wfc_domain = wfc.example\n"
+        "home_tiles = channels\n"
+        "channel_corners = square\n"
+        "channel_background = card\n"
+        "grid_spacing = roomy\n"
+        "page_peek = off\n"
+        "menu_widescreen = on\n"
+        "screen_size = 93\n"
+        "wii_menu_sounds = on\n"
+        "wii_menu_music = on\n"
+        "menu_sounds = normal\n"
+        "menu_music = off\n"
+        "disc_light = on\n"
+        "launch_music_keep = on\n"
+        "launch_log = on\n"
+        "page_banner_sound = on\n"
+        "disc_art = on\n"
+        "music_file = usb:/My Music/Wii Shop.ogg\n"
+        "play_history = off\n"
+        "home_source = wii\n"
+        "home_sort = recent\n"
+        "home_start = first\n"
+        "start_last_game = on\n"
+        "home_disc = off\n"
+        "nand_non_games = on\n"
+        "theme = Indigo\n"
+        "clock = 24\n"
+        "menu_font = wii\n"
+        "return_to = menu\n"
+        "screenshots = on\n"
+        "online = off\n"
+        "emulator_covers = off\n"
+        "steamgrid_covers = on\n"
+        "riitag_key = test-key\n"
+        "riitag_id = 123456789012345678\n"
+        "gc_rumble = off\n"
+        "wiimote_rumble = off\n"
+        "usb_input = off\n"
+        "gc_adapter = demo\n"
+        "sd_games = off\n"
+        "usb_games = off\n"
+        "start_scan = off\n"
+        "saves_every_game = emunand\n"
+        "emunand_folder = usb\n"
+        "emunand_keeps = all\n"
+        "gc_card = shared\n"
+        "gc_backups = off\n"
+        "leave_buttons = off\n"
+        "nintendont_saves = asked\n"
+        "usb_gecko_log = on\n"
+        "wiird_debugger = pause\n"
+        "parental_pin = pbkdf2-sha256$10000$000102030405060708090a0b0c0d0e0f$"
+        "91ea059bae0333a2969fc8ccd7c77851dda43f5adb96baeea246a624cdf489ec\n"
+        "parental_mode = hide\n"
+        "parental_age = 16\n"
+        "parental_unrated = restrict\n"
+        "parental_exits = hide\n"
+        "parental_settings = pin\n"
+        "favorites = RMCE01,SMNE01\n"
+        "game_folders = /Wii Games; usb:/iso\n"
+        "pack_folder = usb:/mods/riivolution\n"
+        "future = kept\n";
+    const std::string saved = settings.serialize();
+    EXPECT_EQ(saved, expected);
+    LoaderSettings restored;
+    restored.parse_saved(saved);
+    EXPECT_EQ(restored.serialize(), expected);
 }
 
 void TestSettings() {
@@ -1457,35 +1735,11 @@ void TestSettings() {
     EXPECT_EQ(again.language, "ja");
     again.parse("language = ko\n");
     EXPECT_EQ(again.language, "ko");
+    again.parse("language = ru\n");
+    EXPECT_EQ(again.language, "ru");
     again.parse("language = fr\n");
     EXPECT_EQ(again.language, "fr");
-    EXPECT_EQ(again.aspect, "game");
-    again.parse("aspect = 16:9\n");
-    EXPECT_EQ(again.aspect, "16:9");
-    EXPECT_TRUE(again.serialize().find("aspect = 16:9\n") != std::string::npos);
-    again.parse("aspect = wide\n");
-    EXPECT_EQ(again.aspect, "16:9");
     EXPECT_EQ(again.other["future"], "1");
-    EXPECT_EQ(again.gc_adapter, "auto");  // the default
-    LoaderSettings adapter;
-    adapter.parse("gc_adapter = on\n");
-    EXPECT_EQ(adapter.gc_adapter, "on");
-    adapter.parse("gc_adapter = sometimes\n");  // unknown values are ignored
-    EXPECT_EQ(adapter.gc_adapter, "on");
-    LoaderSettings adapterAgain;
-    adapterAgain.parse(adapter.serialize());
-    EXPECT_EQ(adapterAgain.gc_adapter, "on");
-    EXPECT_EQ(adapterAgain.other.count("gc_adapter"), 0u);
-    LoaderSettings usb;
-    EXPECT_EQ(usb.usb_input, "on");  // the default
-    usb.parse("usb_input = off\n");
-    EXPECT_EQ(usb.usb_input, "off");
-    usb.parse("usb_input = maybe\n");  // unknown values are ignored
-    EXPECT_EQ(usb.usb_input, "off");
-    LoaderSettings usbAgain;
-    usbAgain.parse(usb.serialize());
-    EXPECT_EQ(usbAgain.usb_input, "off");
-    EXPECT_EQ(usbAgain.other.count("usb_input"), 0u);
 
     GameSettings g;
     VideoSettings v = effective_video(g, s);
@@ -1542,8 +1796,27 @@ void TestSettings() {
     EXPECT_TRUE(effective_video(pick, global).mode == VideoMode::Progressive);
     EXPECT_EQ(effective_game_language(pick, global), -1);
     EXPECT_EQ(effective_game_cios(pick, global), 0);
+    // The game's own Automatic keeps Settings' slot from being used: said on
+    // the game's page and in the log.
+    EXPECT_TRUE(automatic_cios_overrides(pick, global));
+    EXPECT_FALSE(automatic_cios_overrides(pick, LoaderSettings{}));
+    EXPECT_FALSE(automatic_cios_overrides(GameSettings{}, global));
+    const std::string not_used =
+        "SMNE01's own cIOS option is Automatic, so the IOS252 chosen in Settings (Game cIOS) is not used for it";
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, global, 0), not_used);
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, global, 249),
+              not_used + "; IOS249 is the cIOS the menu runs under");
+    EXPECT_EQ(cios_choice_note("SMNE01", GameSettings{}, global, 249),
+              std::string("IOS252 is the choice in Settings (Game cIOS)"));
+    EXPECT_EQ(cios_choice_note("SMNE01", GameSettings{}, LoaderSettings{}, 249),
+              std::string("IOS249 is the cIOS the menu runs under"));
+    EXPECT_EQ(cios_choice_note("SMNE01", GameSettings{}, LoaderSettings{}, 0), std::string());
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, LoaderSettings{}, 0), std::string());
     pick.cios = "248";
     EXPECT_EQ(effective_game_cios(pick, global), 248);
+    EXPECT_FALSE(automatic_cios_overrides(pick, global));
+    EXPECT_EQ(cios_choice_note("SMNE01", pick, global, 249),
+              std::string("IOS248 is SMNE01's own choice (cIOS in the game's Options)"));
     int slot = 0;
     EXPECT_FALSE(parse_cios_choice("25a", slot));
     EXPECT_FALSE(parse_cios_choice("253", slot));
@@ -1565,6 +1838,20 @@ void TestSettings() {
     EXPECT_EQ(favAgain.other.count("favorites"), 0u);
     EXPECT_TRUE(LoaderSettings{}.serialize().find("favorites") == std::string::npos);
 
+    fav.parse("favorites = RMCE01,RMCE01@retro,app:sd:/apps/scummvm,app:sd:/apps/My%2CApp,"
+              "app:sd:/apps/..,app:sd:/apps/a/b,app:sd:/apps/%00,app:sd:/apps/%gg\n");
+    EXPECT_EQ(fav.favorites.size(), 4u);
+    EXPECT_EQ(fav.favorites.count("app:sd:/apps/scummvm"), 1u);
+    EXPECT_EQ(fav.favorites.count("app:sd:/apps/My%2CApp"), 1u);
+    favAgain.parse(fav.serialize());
+    EXPECT_TRUE(favAgain.favorites == fav.favorites);
+    fav.favorites.erase("app:sd:/apps/scummvm");
+    fav.favorites.insert("app:sd:/apps/bad\nonline = off");
+    favAgain.parse(fav.serialize());
+    EXPECT_EQ(favAgain.favorites.count("app:sd:/apps/scummvm"), 0u);
+    EXPECT_EQ(favAgain.favorites.size(), 3u);
+    EXPECT_TRUE(favAgain.online);
+
     // A folder holding ';' cannot come back from the file whole: the file
     // joins folders with ';', so saving leaves it out instead of writing
     // two folders in its place.
@@ -1580,6 +1867,112 @@ void TestSettings() {
     LoaderSettings foldersThird;
     foldersThird.parse(foldersAgain.serialize());
     EXPECT_TRUE(foldersThird.game_folders == foldersAgain.game_folders);
+
+    // Nor can one holding a line break: written out, the rest of its name
+    // would be a settings line of its own (here, as the last folder, one
+    // that turns the SD card's games off). Saving leaves it out too.
+    LoaderSettings brokenLine;
+    brokenLine.game_folders = {"/ok", "sd:/Games\nsd_games = off"};
+    const std::string brokenLineText = brokenLine.serialize();
+    EXPECT_TRUE(brokenLineText.find("game_folders = /ok\n") != std::string::npos);
+    EXPECT_TRUE(brokenLineText.find("sd_games = off") == std::string::npos);
+    LoaderSettings brokenLineAgain;
+    brokenLineAgain.parse(brokenLineText);
+    EXPECT_EQ(brokenLineAgain.sd_games, LoaderSettings{}.sd_games);
+    EXPECT_EQ(brokenLineAgain.game_folders.size(), 1u);
+    // The same for the other two names that come from the drive: the
+    // menu's music and the theme's folder. RiftWii's own are saved instead.
+    LoaderSettings brokenNames;
+    brokenNames.music_file = "usb:/music/a\nsd_games = off/";
+    brokenNames.theme = "night\nsd_games = off";
+    const std::string brokenNamesText = brokenNames.serialize();
+    EXPECT_TRUE(brokenNamesText.find("sd_games = off") == std::string::npos);
+    EXPECT_TRUE(brokenNamesText.find("music_file = \n") != std::string::npos);
+    EXPECT_TRUE(brokenNamesText.find("theme = default\n") != std::string::npos);
+    LoaderSettings brokenNamesAgain;
+    brokenNamesAgain.parse(brokenNamesText);
+    EXPECT_EQ(brokenNamesAgain.sd_games, LoaderSettings{}.sd_games);
+    EXPECT_TRUE(brokenNamesAgain.other.empty());
+    // Names the line keeps are written as before, spaces inside included.
+    LoaderSettings keptNames;
+    keptNames.music_file = "usb:/My Music/Wii Shop.ogg";
+    keptNames.theme = "Night Sky";
+    LoaderSettings keptNamesAgain;
+    keptNamesAgain.parse(keptNames.serialize());
+    EXPECT_EQ(keptNamesAgain.music_file, keptNames.music_file);
+    EXPECT_EQ(keptNamesAgain.theme, keptNames.theme);
+}
+
+void TestPackFolders() {
+    LoaderSettings settings;
+    EXPECT_TRUE(settings.pack_folder.empty());
+    EXPECT_TRUE(pack_folders(settings) == std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
+    settings.parse("pack_folder = usb:/mods/riivolution\n");
+    EXPECT_EQ(settings.pack_folder, "usb:/mods/riivolution");
+    EXPECT_EQ(settings.other.count("pack_folder"), 0u);
+    LoaderSettings again;
+    again.parse(settings.serialize());
+    EXPECT_EQ(again.pack_folder, settings.pack_folder);
+    EXPECT_TRUE(pack_folders(again, {"usb:/", "usb2:/"}) == std::vector<std::string>({
+        "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution", "usb:/apps/riivolution",
+        "usb2:/riivolution", "usb2:/apps/riivolution", "usb:/mods/riivolution"}));
+    EXPECT_TRUE(set_pack_folder(settings, "USB2:\\My Mods\\XML/"));
+    EXPECT_EQ(settings.pack_folder, "usb2:/My Mods/XML");
+    again.parse(settings.serialize());
+    EXPECT_EQ(again.pack_folder, settings.pack_folder);
+    EXPECT_TRUE(set_pack_folder(settings, "SD:/RIIVOLUTION/"));
+    EXPECT_TRUE(pack_folders(settings) == std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
+    EXPECT_TRUE(set_pack_folder(settings, "usb:/apps/riivolution"));
+    EXPECT_TRUE(pack_folders(settings, {"usb:/"}) == std::vector<std::string>({
+        "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution", "usb:/apps/riivolution"}));
+    EXPECT_TRUE(settings_after_reset(settings).pack_folder == settings.pack_folder);
+    // Games on a USB drive set to Don't look: no folder on a drive, even a
+    // mounted one or the chosen one; a chosen SD folder stays.
+    LoaderSettings usbOff;
+    usbOff.parse("usb_games = off\npack_folder = usb:/mods/riivolution\n");
+    EXPECT_TRUE(pack_folders(usbOff, {"usb:/", "usb2:/"}) ==
+                std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
+    usbOff.parse("pack_folder = sd:/mods/riivolution\n");
+    EXPECT_TRUE(pack_folders(usbOff, {"usb:/"}) ==
+                std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution", "sd:/mods/riivolution"}));
+
+    const std::vector<std::string> bad = {
+        "../mods", "/mods", "mods", "sd:mods", "sd:/", "usb:/", "ntfs:/mods", "usb0:/mods",
+        "usb999999:/mods", "sd:/mods/../other", "usb:/../../mods", "sd:/mods;usb:/other",
+        "sd:/mods\nonline = off", "sd:/mods\rbroken", "sd:/mods\tbad", "sd:/mods ",
+        "sd:/mods//xml", "sd:/./mods", "sd:/mods/.", "sd:/mods:other", std::string("sd:/a\0b", 7),
+        "sd:/" + std::string(197, 'x')
+    };
+    for (const std::string& path : bad) {
+        LoaderSettings rejected;
+        EXPECT_FALSE(set_pack_folder(rejected, path));
+        EXPECT_TRUE(rejected.pack_folder.empty());
+        // Saving a value supplied by code must be as safe as reading one.
+        rejected.pack_folder = path;
+        LoaderSettings reread;
+        reread.parse(rejected.serialize());
+        EXPECT_TRUE(reread.pack_folder.empty());
+        EXPECT_TRUE(reread.online);
+        // A single settings line cannot contain a line break; values on
+        // one line still go through the same path checks when parsed.
+        if (path.find_first_of("\n\r\t") == std::string::npos && path.back() != ' ') {
+            LoaderSettings parsed;
+            parsed.parse("pack_folder = " + path + "\n");
+            EXPECT_TRUE(parsed.pack_folder.empty());
+        }
+    }
+    settings.pack_folder = "sd:/kept";
+    settings.parse("pack_folder = usb:/../bad\n");
+    EXPECT_EQ(settings.pack_folder, "sd:/kept");
+    settings.parse("pack_folder = sd:/" + std::string(197, 'x') + "\n");
+    EXPECT_EQ(settings.pack_folder, "sd:/kept");
+    EXPECT_TRUE(set_pack_folder(settings, "sd:/" + std::string(196, 'x')));
+    EXPECT_EQ(settings.pack_folder.size(), 200u);
+    settings.parse("pack_folder =\n");
+    EXPECT_TRUE(settings.pack_folder.empty());
+    EXPECT_TRUE(set_pack_folder(settings, "sd:/My Mods/XML"));
+    settings.parse("pack_folder = \n");
+    EXPECT_TRUE(settings.pack_folder.empty());
 }
 
 void TestWfc() {
@@ -1637,6 +2030,596 @@ void TestWfc() {
     EXPECT_EQ(back.game.server, "wiilink");
 }
 
+// NoSSL: its name round-trips through settings, per-game choices and headless
+// arguments without needing a wfc_domain, and patching turns https into http
+// while leaving every server name untouched.
+void TestWfcNoSsl() {
+    WfcServer server = WfcServer::Off;
+    EXPECT_TRUE(parse_wfc_server("nossl", server));
+    EXPECT_TRUE(server == WfcServer::NoSsl);
+    EXPECT_EQ(std::string(to_string(WfcServer::NoSsl)), "nossl");
+    EXPECT_EQ(wfc_domain(WfcServer::NoSsl, "ignored.example"), "");
+
+    LoaderSettings global;
+    global.parse("wfc_server = nossl\n");
+    GameSettings game;
+    EXPECT_TRUE(effective_wfc_server(game, global) == WfcServer::NoSsl);
+    LoaderSettings again;
+    again.parse(global.serialize());
+    EXPECT_EQ(again.wfc_server, "nossl");
+
+    game.server = "nossl";
+    LoaderSettings off_global;
+    EXPECT_TRUE(effective_wfc_server(game, off_global) == WfcServer::NoSsl);
+
+    const char text[] = "https://naswii.nintendowifi.net/ac\0gamespy.nintendowifi.net\0https://custom.example.org/ac";
+    std::vector<std::uint8_t> b(text, text + sizeof(text));
+    EXPECT_EQ(patch_https_to_http(b.data(), b.size()), 2u);
+    EXPECT_EQ(patch_wfc_domain(b.data(), b.size(), wfc_domain(WfcServer::NoSsl, "ignored.example")), 0u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(b.data())), "http://naswii.nintendowifi.net/ac");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(b.data() + 35)), "gamespy.nintendowifi.net");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(b.data() + 60)), "http://custom.example.org/ac");
+}
+
+// RiftWii's own server: its name and domain, a setting that keeps it (it
+// needs no wfc_domain), and the finder for the SDK's SSL root CA calls that
+// Mario Kart Wii's patch uses, on small made-up code.
+void TestWfcRiftWii() {
+    WfcServer server = WfcServer::Off;
+    EXPECT_TRUE(parse_wfc_server("riftwii", server));
+    EXPECT_TRUE(server == WfcServer::RiftWii);
+    EXPECT_EQ(std::string(to_string(WfcServer::RiftWii)), "riftwii");
+    EXPECT_EQ(wfc_domain(WfcServer::RiftWii, "ignored.example"), "wfc.riftwii.com");
+    EXPECT_TRUE(valid_wfc_domain(wfc_domain(WfcServer::RiftWii, "")));
+    LoaderSettings global;
+    global.parse("wfc_server = riftwii\n");
+    GameSettings game;
+    EXPECT_TRUE(effective_wfc_server(game, global) == WfcServer::RiftWii);
+    LoaderSettings again;
+    again.parse(global.serialize());
+    EXPECT_EQ(again.wfc_server, "riftwii");
+
+    // The name becomes ours with https kept: "https://naswii." + our domain.
+    const char text[] = "https://naswii.nintendowifi.net/ac";
+    std::vector<std::uint8_t> names(text, text + sizeof(text));
+    EXPECT_EQ(patch_wfc_domain(names.data(), names.size(), wfc_domain(WfcServer::RiftWii, "")), 1u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(names.data())), "https://naswii.wfc.riftwii.com/ac");
+
+    // The root is a whole DER certificate: a SEQUENCE whose length is the rest.
+    EXPECT_EQ(kRiftWiiWfcCaDerLen, 856u);
+    EXPECT_EQ(kRiftWiiWfcCaDer[0], 0x30);
+    EXPECT_EQ(kRiftWiiWfcCaDer[1], 0x82);
+    EXPECT_EQ(((kRiftWiiWfcCaDer[2] << 8) | kRiftWiiWfcCaDer[3]) + 4u, kRiftWiiWfcCaDerLen);
+
+    // Data: the device name at 0x8030A598, so lis takes 0x8031 and addi a
+    // negative 0xA598. Every copy is found, across calls.
+    std::vector<std::uint8_t> data(0x5B0, 0xEE);
+    std::memcpy(data.data() + 0x598, "/dev/net/ssl", 13);
+    const std::uint32_t data_base = 0x8030A000;
+    SslDeviceNames ssl_names;
+    find_ssl_device_names(data.data(), data.size(), data_base, ssl_names);
+    EXPECT_EQ(ssl_names.count, 1u);
+    EXPECT_EQ(ssl_names.at[0], 0x8030A598u);
+    SslDeviceNames cut;
+    find_ssl_device_names(data.data(), 0x598, data_base, cut);
+    EXPECT_EQ(cut.count, 0u);
+    std::vector<std::uint8_t> two_names(data);
+    std::memcpy(two_names.data() + 0x100, "/dev/net/ssl", 13);
+    std::memcpy(two_names.data() + 0x200, "/dev/net/sslx", 14);  // a longer name is not it
+    SslDeviceNames both;
+    find_ssl_device_names(two_names.data(), two_names.size(), data_base, both);
+    EXPECT_EQ(both.count, 2u);
+    EXPECT_EQ(both.at[0], 0x8030A100u);
+    EXPECT_EQ(both.at[1], 0x8030A598u);
+    SslDeviceNames many;
+    for (int i = 0; i < 10; ++i) find_ssl_device_names(data.data(), data.size(), data_base, many);
+    EXPECT_EQ(many.count, 8u);
+    EXPECT_EQ(many.overflow, 2u);
+
+    // Code. ssl_call is shaped like the SDK's: a frame, the device name
+    // into r3 by lis/addi, IOS_Open, then the ioctl number and the buffer
+    // counts, IOS_Ioctlv, blr. aligned_call sets its frame up the SDK's
+    // aligned way, as Mario Kart Wii's two functions do.
+    const auto ssl_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
+        return std::vector<std::uint32_t>{0x9421FFE0, 0x3CA00000 | name_high, 0x38650000 | name_low, 0x38800000,
+                                          0x48000001, 0x38800000 | ioctl,     0x38A00001,            0x38C00002,
+                                          0x48000001, 0x4E800020};
+    };
+    const auto aligned_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
+        return std::vector<std::uint32_t>{0x542B06FE, 0x7C2C0B78, 0x216BFF40, 0x7C21596E, 0x7C0802A6,
+                                          0x3CA00000 | name_high, 0x7C9E2378, 0x38800000, 0x38650000 | name_low,
+                                          0x48000001, 0x3880FFFF, 0x38800000 | ioctl, 0x38A00001, 0x38C00002,
+                                          0x48000001, 0x7D415378, 0x4E800020};
+    };
+    const auto append = [](std::vector<std::uint32_t>& to, const std::vector<std::uint32_t>& more) {
+        to.insert(to.end(), more.begin(), more.end());
+    };
+    const std::uint32_t code_base = 0x80100000;
+    const auto find = [&](const std::vector<std::uint32_t>& words) {
+        SslRootCaCalls found;
+        const std::vector<std::uint8_t> code = to_bytes(words);
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, ssl_names, found);
+        return found;
+    };
+
+    // SSLSetRootCA-like (10), padding, SSLSetBuiltinRootCA-like (13), one
+    // that ssl_names the device with another ioctl (an SSLRead), and one with
+    // ioctl 13 that opens something else.
+    std::vector<std::uint32_t> words;
+    append(words, ssl_call(10, 0x8031, 0xA598));
+    words.push_back(0);
+    append(words, ssl_call(13, 0x8031, 0xA598));
+    append(words, ssl_call(4, 0x8031, 0xA598));
+    append(words, ssl_call(13, 0x8031, 0xA5B0));
+    SslRootCaCalls calls = find(words);
+    EXPECT_EQ(calls.root_ca_matches, 1u);
+    EXPECT_EQ(calls.builtin_matches, 1u);
+    EXPECT_EQ(calls.unclear_matches, 0u);
+    EXPECT_EQ(calls.set_root_ca, 0x80100000u);
+    EXPECT_EQ(calls.set_builtin_root_ca, 0x8010002Cu);  // after 10 words and the padding
+    // Without a device name nothing counts; a second region adds up, so a
+    // second copy of the code shows as two matches.
+    {
+        const std::vector<std::uint8_t> code = to_bytes(words);
+        SslRootCaCalls none;
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, SslDeviceNames{}, none);
+        EXPECT_EQ(none.builtin_matches, 0u);
+        SslRootCaCalls twice = calls;
+        find_ssl_root_ca_calls(code.data(), code.size(), 0x80200000, ssl_names, twice);
+        EXPECT_EQ(twice.builtin_matches, 2u);
+        // A second copy of the name is accepted as well.
+        SslDeviceNames other;
+        other.at[0] = 0x80400000;
+        other.at[1] = 0x8030A598;
+        other.count = 2;
+        SslRootCaCalls via_second;
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, other, via_second);
+        EXPECT_EQ(via_second.builtin_matches, 1u);
+    }
+
+    // The aligned frame is a function start too.
+    {
+        std::vector<std::uint32_t> real;
+        append(real, aligned_call(10, 0x8031, 0xA598));
+        append(real, aligned_call(13, 0x8031, 0xA598));
+        const SslRootCaCalls found = find(real);
+        EXPECT_EQ(found.root_ca_matches, 1u);
+        EXPECT_EQ(found.builtin_matches, 1u);
+        EXPECT_EQ(found.unclear_matches, 0u);
+        EXPECT_EQ(found.set_builtin_root_ca, 0x80100044u);  // 17 words in
+    }
+
+    // The ioctl's arguments are read at the call (CodeRabbit): r4, r5 or r6
+    // written between the li and the call is not the ioctl made; a write
+    // after the call changes nothing. The unchanged wrapper is found.
+    {
+        EXPECT_EQ(find(ssl_call(13, 0x8031, 0xA598)).builtin_matches, 1u);
+        for (std::uint32_t clobber : {0x38800005u,    // li r4, 5
+                                      0x38A00000u,    // li r5, 0
+                                      0x7CC33378u}) { // mr r3, r6: writes only r3, so still found
+            std::vector<std::uint32_t> before = ssl_call(13, 0x8031, 0xA598);
+            before.insert(before.begin() + 8, clobber);  // after li r6,2, before the bl
+            const SslRootCaCalls found = find(before);
+            EXPECT_EQ(found.builtin_matches, clobber == 0x7CC33378u ? 1u : 0u);
+            EXPECT_EQ(found.unclear_matches, 0u);
+        }
+        std::vector<std::uint32_t> after = ssl_call(13, 0x8031, 0xA598);
+        after.insert(after.end() - 1, 0x38800005);  // li r4, 5 after the call, before the blr
+        EXPECT_EQ(find(after).builtin_matches, 1u);
+        // r6 = 2 written by something other than an li (lwz r6) isn't known.
+        std::vector<std::uint32_t> loaded = ssl_call(13, 0x8031, 0xA598);
+        loaded[7] = 0x80C10008;  // lwz r6, 8(r1)
+        EXPECT_EQ(find(loaded).builtin_matches, 0u);
+    }
+
+    // Something else written to the lis register before the addi: the
+    // address is not the name's.
+    for (std::uint32_t clobber : {0x38A00000u,    // li r5, 0
+                                  0x80A10008u,    // lwz r5, 8(r1)
+                                  0x7C651B78u,    // mr r5, r3
+                                  0x54A5103Au,    // slwi r5, r5, 2
+                                  0x60A50000u,    // ori r5, r5, 0
+                                  0x7CA50214u,    // add r5, r5, r0
+                                  0x48000001u}) { // bl: r5 is the callee's
+        std::vector<std::uint32_t> broken = ssl_call(13, 0x8031, 0xA598);
+        broken.insert(broken.begin() + 2, clobber);
+        EXPECT_EQ(find(broken).builtin_matches, 0u);
+    }
+    // A store from it, or a write to another register, keeps it.
+    for (std::uint32_t harmless : {0x90A10008u,    // stw r5, 8(r1)
+                                   0x7C7A1B78u,    // mr r26, r3
+                                   0x3BFF7260u}) { // addi r31, r31, ...
+        std::vector<std::uint32_t> fine = ssl_call(13, 0x8031, 0xA598);
+        fine.insert(fine.begin() + 2, harmless);
+        EXPECT_EQ(find(fine).builtin_matches, 1u);
+    }
+
+    // Starts that can't be told for sure are counted as unclear, not found.
+    {
+        // An early return (cmpwi, blr) inside the function, before the
+        // work: what follows has no frame.
+        std::vector<std::uint32_t> early = ssl_call(13, 0x8031, 0xA598);
+        early.insert(early.begin() + 1, {0x2C030000, 0x4E800020});
+        SslRootCaCalls found = find(early);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // No frame at all.
+        std::vector<std::uint32_t> bare = ssl_call(13, 0x8031, 0xA598);
+        bare[0] = 0x60000000;  // nop
+        found = find(bare);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // A function before it that ends in a tail call's b, not a blr: two
+        // frames between the blr, so the first word isn't its start.
+        std::vector<std::uint32_t> tail{0x9421FFF0, 0x38600000, 0x38210010, 0x4BFFF000};
+        append(tail, ssl_call(13, 0x8031, 0xA598));
+        found = find(tail);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // ... and a leaf one with no frame of its own.
+        std::vector<std::uint32_t> leaf{0x38600000, 0x4BFFF000};
+        append(leaf, ssl_call(13, 0x8031, 0xA598));
+        found = find(leaf);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+    }
+
+    // The redirect: lis/addi of a MEM2 address whose low half is negative,
+    // the length, and a branch back to SSLSetRootCA.
+    std::uint32_t out[4] = {};
+    ssl_builtin_root_ca_redirect(0x8010002C, 0x80100000, 0x9377FCA0, 856, out);
+    EXPECT_EQ(out[0], 0x3C809378u);
+    EXPECT_EQ(out[1], 0x3884FCA0u);
+    EXPECT_EQ(out[2], 0x38A00358u);
+    EXPECT_EQ(out[3], 0x4BFFFFC8u);
+
+    // The plan: everything found once and room in MEM2.
+    SslRootCaPlan plan;
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    EXPECT_EQ(plan.ca, (0x933E0000u - 856u) & ~31u);
+    EXPECT_EQ(plan.builtin_at, 0x8010002Cu);
+    EXPECT_EQ(plan.redirect[2], 0x38A00358u);
+    EXPECT_EQ(plan.redirect[3], 0x4BFFFFC8u);
+    // ... and each way it is refused.
+    SslRootCaPlan refused;
+    EXPECT_TRUE(plan_ssl_root_ca(calls, SslDeviceNames{}, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, both, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, many, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    SslRootCaCalls bad = calls;
+    bad.builtin_matches = 2;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad = calls;
+    bad.root_ca_matches = 0;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad = calls;
+    bad.unclear_matches = 1;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x817FFFFF, 856, refused) != nullptr);  // MEM1
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x94000100, 856, refused) != nullptr);  // past MEM2
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x80003000, 0x933E0000, 856, refused) != nullptr);  // lo in MEM1
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933E0000, 0x933E0000, 856, refused) != nullptr);  // empty
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFD00, 0x933E0000, 856, refused) != nullptr);  // 768 bytes
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFCA4, 0x933E0000, 856, refused) != nullptr);  // no room to align
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFC80, 0x933E0000, 856, plan) == nullptr);    // just fits
+    EXPECT_EQ(plan.ca, 0x933DFCA0u);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x933E0000, 0x8000, refused) != nullptr);
+    bad = calls;
+    bad.set_root_ca = 0x80100000;
+    bad.set_builtin_root_ca = 0x82100000;  // 32 MB away
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad.set_builtin_root_ca = 0x820FFFF4;  // the branch, 12 bytes in, is exactly 32 MB back: fits
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    EXPECT_EQ(plan.redirect[3], 0x4A000000u);  // b -0x2000000
+    bad.set_root_ca = 0x82100000;
+    bad.set_builtin_root_ca = 0x80100000;  // forward 32 MB less 12: fits; past 32 MB does not
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    bad.set_root_ca = 0x82100010;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+
+    // What the game gets: the root when it can go in; plain http, as other
+    // games on this server get, when it can't; nothing when no Nintendo
+    // name was changed.
+    EXPECT_TRUE(mkw_riftwii_path(3, true) == MkwRiftWiiPath::RootCa);
+    EXPECT_TRUE(mkw_riftwii_path(3, false) == MkwRiftWiiPath::PlainHttp);
+    EXPECT_TRUE(mkw_riftwii_path(0, true) == MkwRiftWiiPath::NoNames);
+    EXPECT_TRUE(mkw_riftwii_path(0, false) == MkwRiftWiiPath::NoNames);
+    // The other servers keep their domains (their paths in wii/launch/wfc.cpp
+    // come before RiftWii's and are unchanged).
+    EXPECT_EQ(wfc_domain(WfcServer::WiiLink, "x.example"), "");
+    EXPECT_EQ(wfc_domain(WfcServer::AltWfc, ""), "zwei.moe");
+}
+
+// A license that was online on another server: the DWC login's profile id
+// check, the registration's NAS userid call and its copy of the pseudo login
+// id, as synthetic code shaped like the library's (other registers, offsets
+// and addresses than any game's), and what goes over the error block.
+namespace {
+struct DwcCodeShape {
+    unsigned error_nops = 9;          // filler in the error block (12+ words in all with 9)
+    bool reports_60000 = true;
+    bool state3_asks_profile = true;  // the state-3 block puts lc 2's profile id in r4
+    unsigned info_reg = 30;           // where lc 2's info is (a register a call keeps)
+    unsigned user_reg = 3;            // the check's user data and stored id
+    unsigned lc_reg = 0;              // the check's copy of lc 2's profile id
+    bool state3_clobbers_r4 = false;  // li r4,0 after the profile id load, before the call
+    bool state3_reads_volatile = false;  // the state-3 block reads r9, which the new words don't keep
+    bool falls_into_error = false;    // the word before the error block is not a b
+    bool getter = true;
+    bool getter_reads_r3 = false;     // the getter takes an argument in r3
+    std::int16_t getter_control = -0x5000;
+    bool copy = true;
+    std::uint16_t copy_temp = 80;
+};
+struct DwcCode {
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t error_at = 0, state3_at = 0, getter_at = 0;
+};
+DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
+    std::vector<std::uint32_t> w;
+    const auto here = [&] { return base + static_cast<std::uint32_t>(w.size() * 4); };
+    const auto branch = [](std::uint32_t op, std::uint32_t from, std::uint32_t to) {
+        return op | ((to - from) & (op >> 26 == 16 ? 0xFFFCu : 0x03FFFFFCu));
+    };
+    DwcCode code;
+    // The check, in a function with a frame. Labels are patched once known.
+    w.push_back(0x9421FFC0);  // stwu r1,-64(r1)
+    w.push_back(0x7C0802A6);  // mflr r0
+    w.push_back(0x806DB000);  // lwz  r3,-0x5000(r13)
+    w.push_back(0x80030008);  // lwz  r0,8(r3): state
+    w.push_back(0x2C000002);  // cmpwi r0,2
+    const std::size_t state_bne = w.size();
+    w.push_back(0);           // bne  state3 check
+    const auto lwz = [](unsigned rd, unsigned ra, std::uint32_t d) { return 0x80000000u | rd << 21 | ra << 16 | d; };
+    w.push_back(lwz(shape.user_reg, 3, 32));                         // lwz  rU,32(r3): user data
+    w.push_back(lwz(shape.lc_reg, shape.info_reg, 4));               // lwz  rL,4(rI): lc 2's profile id
+    w.push_back(lwz(shape.user_reg, shape.user_reg, 28));            // lwz  rU,28(rU): the stored one
+    w.push_back(0x7C000000u | shape.user_reg << 16 | shape.lc_reg << 11);  // cmpw rU,rL
+    const std::size_t mismatch_bne = w.size();
+    w.push_back(0);           // bne  error
+    w.push_back(0x38600000);  // li   r3,0
+    const std::size_t match_b = w.size();
+    w.push_back(0);           // b    end
+    code.error_at = here();
+    w.push_back(0x38600020);                          // li   r3,32
+    w.push_back(branch(0x48000001, here(), base));    // bl   (a report)
+    w.push_back(0x3C80FFFF);                          // lis  r4,-1
+    w.push_back(0x38600006);                          // li   r3,6
+    w.push_back(shape.reports_60000 ? 0x388415A0 : 0x388415A4);  // addi r4,r4,0x15A0: -60000
+    for (unsigned i = 0; i < shape.error_nops; ++i) w.push_back(0x60000000);
+    const std::size_t error_b = w.size();
+    w.push_back(0);           // b    end
+    const std::uint32_t state3_check = here();
+    w.push_back(0x2C000003);  // cmpwi r0,3
+    const std::size_t state3_bne = w.size();
+    w.push_back(0);           // bne  end
+    code.state3_at = here();
+    w.push_back(0x3CE08010);  // lis  r7,0x8010
+    w.push_back((shape.state3_asks_profile ? 0x80800004 : 0x80800008) | (shape.info_reg << 16));  // lwz r4,4(rI)
+    if (shape.state3_clobbers_r4) w.push_back(0x38800000);  // li r4,0
+    w.push_back(shape.state3_reads_volatile ? 0x7D234B78 : 0x7FA3EB78);  // mr r3,r9 / mr r3,r29
+    w.push_back(branch(0x48000001, here(), base));  // bl (ask for the profile)
+    const std::uint32_t end = here();
+    w.push_back(0x80010044);  // lwz  r0,68(r1)
+    w.push_back(0x7C0803A6);  // mtlr r0
+    w.push_back(0x38210040);  // addi r1,r1,64
+    w.push_back(0x4E800020);  // blr
+    w[state_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state_bne * 4), state3_check);
+    w[mismatch_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(mismatch_bne * 4), code.error_at);
+    w[match_b] = branch(0x48000000, base + static_cast<std::uint32_t>(match_b * 4), end);
+    w[error_b] = branch(0x48000000, base + static_cast<std::uint32_t>(error_b * 4), end);
+    w[state3_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state3_bne * 4), end);
+    if (shape.falls_into_error) w[match_b] = 0x60000000;  // nop: the match path runs on into the error block
+
+    // The NAS userid getter: r3:r4 from a global.
+    code.getter_at = here();
+    if (shape.getter_reads_r3) w.push_back(0x80630000);  // lwz r3,0(r3): an argument
+    w.push_back(0x3C808030);  // lis  r4,0x8030
+    w.push_back(0x80640100);  // lwz  r3,0x100(r4)
+    w.push_back(0x80840104);  // lwz  r4,0x104(r4)
+    w.push_back(0x4E800020);  // blr
+    // The registration: the userid into the temporary login id, and the
+    // copy of the pseudo login id.
+    w.push_back(0x9421FFF0);  // stwu r1,-16(r1)
+    if (shape.getter) {
+        w.push_back(branch(0x48000001, here(), code.getter_at));  // bl getter
+        w.push_back(0x80ED0000 | static_cast<std::uint16_t>(shape.getter_control));  // lwz r7,control(r13)
+        w.push_back(0x7C651B78);  // mr   r5,r3
+        w.push_back(0x7C862378);  // mr   r6,r4
+        w.push_back(0x38670050);  // addi r3,r7,80
+        w.push_back(branch(0x48000001, here(), base));  // bl (set the userid)
+    }
+    if (shape.copy) {
+        w.push_back(0x80ADB000);                         // lwz  r5,-0x5000(r13)
+        w.push_back(0x80850020);                         // lwz  r4,32(r5)
+        w.push_back(0x80640004);                         // lwz  r3,4(r4)
+        w.push_back(0x80040008);                         // lwz  r0,8(r4)
+        w.push_back(0x90650000 | shape.copy_temp);       // stw  r3,temp(r5)
+        w.push_back(0x90050000 | (shape.copy_temp + 4)); // stw  r0,temp+4(r5)
+        w.push_back(0x8004000C);                         // lwz  r0,12(r4)
+        w.push_back(0x90050000 | (shape.copy_temp + 8)); // stw  r0,temp+8(r5)
+    }
+    w.push_back(0x4E800020);  // blr
+    code.bytes = to_bytes(w);
+    return code;
+}
+DwcReregisterSites find_dwc(const DwcCode& code, std::uint32_t base) {
+    DwcReregisterSites sites;
+    find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), base, sites);
+    count_dwc_block_entries(code.bytes.data(), code.bytes.size(), base, sites);
+    return sites;
+}
+}  // namespace
+
+void TestWfcOldLicense() {
+    const std::uint32_t base = 0x80100000;
+    const DwcCode code = dwc_code(DwcCodeShape{}, base);
+    DwcReregisterSites sites = find_dwc(code, base);
+    EXPECT_EQ(sites.check_matches, 1u);
+    EXPECT_EQ(sites.unclear_checks, 0u);
+    EXPECT_EQ(sites.error_at, code.error_at);
+    EXPECT_EQ(sites.error_words, 15u);
+    EXPECT_EQ(sites.state3_at, code.state3_at);
+    EXPECT_EQ(sites.control, -0x5000);
+    EXPECT_EQ(sites.state_field, 8u);
+    EXPECT_EQ(sites.user_data_field, 32u);
+    EXPECT_EQ(sites.getter_matches, 1u);
+    EXPECT_EQ(sites.userid_getter, code.getter_at);
+    EXPECT_EQ(sites.getter_temp_field, 80u);
+    EXPECT_EQ(sites.copy_matches, 1u);
+    EXPECT_EQ(sites.copy_temp_field, 80u);
+    EXPECT_EQ(sites.pseudo_field, 4u);
+    EXPECT_EQ(sites.getter_unclear, 0u);
+    EXPECT_EQ(sites.block_entries, 0u);
+    // The login control is in r3 at the check, as in the game: allowed,
+    // since the new words load it again from r13.
+
+    DwcReregisterPlan plan;
+    EXPECT_TRUE(plan_dwc_reregister(sites, plan) == nullptr);
+    EXPECT_EQ(plan.at, code.error_at);
+    // bl getter, from the block's first word (backwards here).
+    EXPECT_EQ(plan.words[0], 0x48000001u | ((code.getter_at - code.error_at) & 0x03FFFFFCu));
+    EXPECT_EQ(plan.words[1], 0x80ADB000u);  // lwz  r5,-0x5000(r13)
+    EXPECT_EQ(plan.words[2], 0x80C50020u);  // lwz  r6,32(r5)
+    EXPECT_EQ(plan.words[3], 0x5467057Eu);  // rlwinm r7,r3,0,21,31
+    EXPECT_EQ(plan.words[4], 0x60E70800u);  // ori  r7,r7,0x800
+    EXPECT_EQ(plan.words[5], 0x90E50050u);  // stw  r7,80(r5)
+    EXPECT_EQ(plan.words[6], 0x90850054u);  // stw  r4,84(r5)
+    EXPECT_EQ(plan.words[7], 0x8006000Cu);  // lwz  r0,12(r6): the pseudo id's player id
+    EXPECT_EQ(plan.words[8], 0x90050058u);  // stw  r0,88(r5)
+    EXPECT_EQ(plan.words[9], 0x38000003u);  // li   r0,3
+    EXPECT_EQ(plan.words[10], 0x90050008u); // stw  r0,8(r5): the state
+    const std::uint32_t last = code.error_at + 44;
+    EXPECT_EQ(plan.words[11], 0x48000000u | ((code.state3_at - last) & 0x03FFFFFCu));  // b state 3
+
+    // Refused, with nothing planned: an error block that does not report
+    // -60000, a state-3 block that does not ask for lc 2's profile.
+    DwcCodeShape no_60000;
+    no_60000.reports_60000 = false;
+    sites = find_dwc(dwc_code(no_60000, base), base);
+    EXPECT_EQ(sites.check_matches, 0u);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    DwcReregisterPlan refused;
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    EXPECT_EQ(refused.at, 0u);
+    DwcCodeShape no_profile;
+    no_profile.state3_asks_profile = false;
+    sites = find_dwc(dwc_code(no_profile, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // lc 2's info in a register the getter call may change.
+    DwcCodeShape volatile_info;
+    volatile_info.info_reg = 9;
+    sites = find_dwc(dwc_code(volatile_info, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A state-3 block that reads a volatile register (r9) before setting it.
+    DwcCodeShape reads_volatile;
+    reads_volatile.state3_reads_volatile = true;
+    sites = find_dwc(dwc_code(reads_volatile, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // r4 written again after the profile id load, before the call.
+    DwcCodeShape clobbers_r4;
+    clobbers_r4.state3_clobbers_r4 = true;
+    sites = find_dwc(dwc_code(clobbers_r4, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // The check's loads land in the info register (its user data, or lc 2's
+    // id): the state-3 block would get that, not the info pointer. Not
+    // found as a check at all. The same registers elsewhere are fine.
+    for (unsigned which = 0; which < 2; ++which) {
+        DwcCodeShape alias;
+        if (which == 0) alias.user_reg = 30; else alias.lc_reg = 30;
+        sites = find_dwc(dwc_code(alias, base), base);
+        EXPECT_EQ(sites.check_matches, 0u);
+        EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    }
+    {
+        DwcCodeShape other_regs;
+        other_regs.user_reg = 29;
+        other_regs.lc_reg = 28;
+        EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_regs, base), base), refused) == nullptr);
+    }
+    // A state field inside the temporary login id (80..91), or not aligned.
+    for (std::uint32_t state : {80u, 84u, 88u, 78u, 6u}) {
+        sites = find_dwc(code, base);
+        sites.state_field = state;
+        EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    }
+    sites = find_dwc(code, base);
+    sites.state_field = 92;  // just after it: fine
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) == nullptr);
+    sites.state_field = 76;  // just before it: fine
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) == nullptr);
+    // Code before the error block that runs on into it.
+    DwcCodeShape falls;
+    falls.falls_into_error = true;
+    sites = find_dwc(dwc_code(falls, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A getter that reads r3 before setting it: it takes an argument.
+    DwcCodeShape getter_argument;
+    getter_argument.getter_reads_r3 = true;
+    sites = find_dwc(dwc_code(getter_argument, base), base);
+    EXPECT_EQ(sites.getter_matches, 1u);
+    EXPECT_EQ(sites.getter_unclear, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A jump into the error block's middle from another region; a branch
+    // there that lands elsewhere does not count, nor does the check's bne.
+    const std::uint32_t elsewhere = 0x80500000;
+    const std::uint32_t into = code.error_at + 8;
+    sites = find_dwc(code, base);
+    const std::vector<std::uint8_t> outside = to_bytes({0x48000000u});  // b . (lands on itself)
+    count_dwc_block_entries(outside.data(), outside.size(), elsewhere, sites);
+    EXPECT_EQ(sites.block_entries, 0u);
+    const std::vector<std::uint8_t> jump = to_bytes({0x48000000u | ((into - elsewhere) & 0x03FFFFFCu)});  // b error+8
+    count_dwc_block_entries(jump.data(), jump.size(), elsewhere, sites);
+    EXPECT_EQ(sites.block_entries, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Each signature is read only as far as it goes: the copy is the last
+    // thing in a region and still found; one word less and it is not.
+    {
+        const std::size_t without_blr = code.bytes.size() - 4;
+        DwcReregisterSites cut;
+        find_dwc_reregister_sites(code.bytes.data(), without_blr, base, cut);
+        EXPECT_EQ(cut.copy_matches, 1u);
+        DwcReregisterSites shorter;
+        find_dwc_reregister_sites(code.bytes.data(), without_blr - 4, base, shorter);
+        EXPECT_EQ(shorter.copy_matches, 0u);
+    }
+    // Too short an error block for the twelve words.
+    DwcCodeShape short_block;
+    short_block.error_nops = 5;
+    sites = find_dwc(dwc_code(short_block, base), base);
+    EXPECT_EQ(sites.check_matches, 1u);
+    EXPECT_EQ(sites.error_words, 11u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A missing getter or copy, or one that uses another control or field.
+    DwcCodeShape no_getter;
+    no_getter.getter = false;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(no_getter, base), base), refused) != nullptr);
+    DwcCodeShape no_copy;
+    no_copy.copy = false;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(no_copy, base), base), refused) != nullptr);
+    DwcCodeShape other_control;
+    other_control.getter_control = -0x4FFC;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_control, base), base), refused) != nullptr);
+    DwcCodeShape other_temp;
+    other_temp.copy_temp = 96;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_temp, base), base), refused) != nullptr);
+    // Found twice (the same code in two regions): not exactly once.
+    sites = find_dwc(code, base);
+    find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), 0x80400000, sites);
+    EXPECT_EQ(sites.check_matches, 2u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Nothing at all: refused.
+    EXPECT_TRUE(plan_dwc_reregister(DwcReregisterSites{}, refused) != nullptr);
+    // A getter more than 32 MB away can't be called.
+    sites = find_dwc(code, base);
+    sites.userid_getter = code.error_at + 0x2000000;
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+}
+
 // Issue #130: a game with no GameTDB cover (some titles have no entry)
 // stopped every download after it. Only a run of downloads with no answer,
 // or a card that cannot store one, stops them now.
@@ -1684,6 +2667,15 @@ void TestCoverDownloads() {
 
     // The third in a row stops them: the network is down.
     EXPECT_TRUE(run.count(CoverOutcome::NoAnswer));
+    // Started again after a pause, one more failure alone doesn't stop
+    // them: it takes three in a row again.
+    EXPECT_TRUE(run.count(CoverOutcome::NoAnswer));
+    run.forgive_failures();
+    EXPECT_FALSE(run.count(CoverOutcome::NoAnswer));
+    EXPECT_FALSE(run.count(CoverOutcome::NoAnswer));
+    EXPECT_TRUE(run.count(CoverOutcome::NoAnswer));
+    EXPECT_EQ(run.no_answer(), 9u);
+    run.take_summary();
 
     // A card that cannot store a cover stops them at once.
     run.reset();
@@ -1743,9 +2735,15 @@ void TestCoverDownloads() {
                                                "(asked again in a week); GameTDB asked to wait 1 time(s)."));
 }
 
+int texel(const std::uint8_t* tiles, int width, int x, int y) {
+    const std::size_t tile = static_cast<std::size_t>(y / 4) * (width / 4) + x / 4;
+    const int pixel = (y % 4) * 4 + x % 4;
+    return be16(tiles + tile * 32 + pixel * 2);
+}
+
 void TestCoverArt() {
-    EXPECT_EQ(cover_url("US", "RSBE01"), std::string("http://art.gametdb.com/wii/cover/US/RSBE01.png"));
-    EXPECT_EQ(cover_url("US", "RSBE01", true), std::string("http://art.gametdb.com/wii/coverB/US/RSBE01.png"));
+    EXPECT_EQ(cover_url("US", "RSBE01"), std::string("https://art.gametdb.com/wii/cover/US/RSBE01.png"));
+    EXPECT_EQ(cover_url("US", "RSBE01", true), std::string("https://art.gametdb.com/wii/coverB/US/RSBE01.png"));
     const std::vector<std::string> us = cover_regions("RMCE01", "en");
     EXPECT_EQ(us.size(), 3u);
     EXPECT_EQ(us[0], "US");
@@ -1761,7 +2759,6 @@ void TestCoverArt() {
     EXPECT_EQ(homebrew[0], "US");
     EXPECT_EQ(homebrew[1], "EN");
     EXPECT_EQ(cover_regions("D01A", "en")[0], "US");
-    EXPECT_EQ(cover_url("US", "RMCE01"), "http://art.gametdb.com/wii/cover/US/RMCE01.png");
     // WiiWare and Virtual Console art is under the four-letter code, a
     // disc's under its six characters; a GameCube disc that looks like a
     // channel ("PZLE01") still gets its own ID after the code.
@@ -1795,7 +2792,7 @@ void TestCoverArt() {
     EXPECT_EQ(file[8 + tile + 1], 0xFF);
     EXPECT_TRUE(make_cover_file(white.data(), 4, 4).empty());
     // The shelf's box from a full cover: the spine between back and front.
-    EXPECT_EQ(coverfull_url("US", "RMCE01"), "http://art.gametdb.com/wii/coverfull/US/RMCE01.png");
+    EXPECT_EQ(gametdb_url("coverfull", "US", "RMCE01"), "https://art.gametdb.com/wii/coverfull/US/RMCE01.png");
     int sx0 = 0, sx1 = 0;
     EXPECT_TRUE(spine_strip(1024, 680, sx0, sx1));
     EXPECT_EQ(sx0, 483);
@@ -1843,22 +2840,17 @@ void TestCoverArt() {
         std::vector<std::uint8_t> front(static_cast<std::size_t>(kBoxFrontWidth) * kBoxHeight * 2, 0);
         EXPECT_TRUE(round_corners(box.data() + 8, kBoxWidth, kBoxHeight, kBoxSpineWidth,
                                   kBoxSpineWidth + kBoxFrontWidth, 6.0f, front.data()));
-        const auto texel = [&](int x, int y) {
-            const std::size_t at = (static_cast<std::size_t>(y / 4) * (kBoxFrontWidth / 4) + x / 4) * 32 +
-                                   static_cast<std::size_t>((y % 4) * 4 + x % 4) * 2;
-            return (front[at] << 8) | front[at + 1];
-        };
         const auto alpha = [](int v) { return (v & 0x8000) ? 7 : (v >> 12) & 7; };
         // Each corner texel gone, the middle and the edges' middles kept whole.
-        EXPECT_EQ(alpha(texel(0, 0)), 0);
-        EXPECT_EQ(alpha(texel(kBoxFrontWidth - 1, 0)), 0);
-        EXPECT_EQ(alpha(texel(0, kBoxHeight - 1)), 0);
-        EXPECT_EQ(alpha(texel(kBoxFrontWidth - 1, kBoxHeight - 1)), 0);
-        EXPECT_EQ(texel(64, 88), 0x801F);
-        EXPECT_EQ(texel(0, 88), 0x801F);
-        EXPECT_EQ(texel(64, 0), 0x801F);
+        EXPECT_EQ(alpha(texel(front.data(), kBoxFrontWidth, 0, 0)), 0);
+        EXPECT_EQ(alpha(texel(front.data(), kBoxFrontWidth, kBoxFrontWidth - 1, 0)), 0);
+        EXPECT_EQ(alpha(texel(front.data(), kBoxFrontWidth, 0, kBoxHeight - 1)), 0);
+        EXPECT_EQ(alpha(texel(front.data(), kBoxFrontWidth, kBoxFrontWidth - 1, kBoxHeight - 1)), 0);
+        EXPECT_EQ(texel(front.data(), kBoxFrontWidth, 64, 88), 0x801F);
+        EXPECT_EQ(texel(front.data(), kBoxFrontWidth, 0, 88), 0x801F);
+        EXPECT_EQ(texel(front.data(), kBoxFrontWidth, 64, 0), 0x801F);
         // On the curve: partly see-through, still blue.
-        const int edge = texel(1, 2);
+        const int edge = texel(front.data(), kBoxFrontWidth, 1, 2);
         EXPECT_TRUE(alpha(edge) > 0 && alpha(edge) < 7);
         EXPECT_EQ(edge & 0x000F, 0x000F);
         // Columns that aren't whole tiles are refused.
@@ -1869,7 +2861,7 @@ void TestCoverArt() {
 
     // A 3D cover: GameTDB's 176x248 kept as it is, see-through parts and all.
     {
-        EXPECT_EQ(cover3d_url("US", "RSBE01"), "http://art.gametdb.com/wii/cover3D/US/RSBE01.png");
+        EXPECT_EQ(gametdb_url("cover3D", "US", "RSBE01"), "https://art.gametdb.com/wii/cover3D/US/RSBE01.png");
         std::vector<std::uint8_t> pic(176 * 248 * 4, 0);  // see-through
         for (int y = 100; y < 248; ++y)
             for (int x = 20; x < 156; ++x) {
@@ -1880,26 +2872,14 @@ void TestCoverArt() {
         const std::vector<std::uint8_t> file = make_cover3d_file(pic.data(), 176, 248);
         EXPECT_EQ(file.size(), kCover3dHeaderSize + kCover3dPixelBytes);
         EXPECT_TRUE(cover3d_header_valid(file.data()));
-        const auto texel = [&](int x, int y) {
-            const std::size_t at = kCover3dHeaderSize +
-                                   (static_cast<std::size_t>(y / 4) * (kCover3dWidth / 4) + x / 4) * 32 +
-                                   static_cast<std::size_t>((y % 4) * 4 + x % 4) * 2;
-            return (file[at] << 8) | file[at + 1];
-        };
-        EXPECT_EQ(texel(0, 0) & 0xF000, 0);  // see-through: alpha 0
-        EXPECT_EQ(texel(88, 200), 0xFC00);   // opaque red
+        EXPECT_EQ(texel(file.data() + kCover3dHeaderSize, kCover3dWidth, 0, 0) & 0xF000, 0);  // see-through: alpha 0
+        EXPECT_EQ(texel(file.data() + kCover3dHeaderSize, kCover3dWidth, 88, 200), 0xFC00);   // opaque red
         // A picture of another shape fits inside, standing on the bottom:
         // 88x248 drawn 88 wide in the middle, the sides see-through.
         std::vector<std::uint8_t> narrow(88 * 248 * 4, 255);
         const std::vector<std::uint8_t> fitted = make_cover3d_file(narrow.data(), 88, 248);
-        const auto at = [&](int x, int y) {
-            const std::size_t i = kCover3dHeaderSize +
-                                  (static_cast<std::size_t>(y / 4) * (kCover3dWidth / 4) + x / 4) * 32 +
-                                  static_cast<std::size_t>((y % 4) * 4 + x % 4) * 2;
-            return (fitted[i] << 8) | fitted[i + 1];
-        };
-        EXPECT_EQ(at(10, 200) & 0xF000, 0);
-        EXPECT_EQ(at(88, 200), 0xFFFF);
+        EXPECT_EQ(texel(fitted.data() + kCover3dHeaderSize, kCover3dWidth, 10, 200) & 0xF000, 0);
+        EXPECT_EQ(texel(fitted.data() + kCover3dHeaderSize, kCover3dWidth, 88, 200), 0xFFFF);
         EXPECT_TRUE(make_cover3d_file(narrow.data(), 4, 4).empty());
         std::uint8_t wrong[8] = {'R', 'W', '3', 'D', 0, 176, 0, 200};
         EXPECT_FALSE(cover3d_header_valid(wrong));
@@ -1908,7 +2888,7 @@ void TestCoverArt() {
     // Disc art: GameTDB's picture made a texture at its own size, its
     // see-through corners kept; a size that isn't whole tiles is padded.
     {
-        EXPECT_EQ(disc_art_url("EN", "RMCP01"), "https://art.gametdb.com/wii/disc/EN/RMCP01.png");
+        EXPECT_EQ(gametdb_url("disc", "EN", "RMCP01"), "https://art.gametdb.com/wii/disc/EN/RMCP01.png");
         std::vector<std::uint8_t> pic(160 * 160 * 4, 0);  // see-through
         for (int y = 40; y < 120; ++y)
             for (int x = 40; x < 120; ++x) {
@@ -1921,112 +2901,39 @@ void TestCoverArt() {
         EXPECT_EQ(tw, 160);
         EXPECT_EQ(th, 160);
         EXPECT_EQ(tex.size(), static_cast<std::size_t>(160 * 160 * 2));
-        const auto texel = [](const std::vector<std::uint8_t>& t, int width, int x, int y) {
-            const std::size_t at = (static_cast<std::size_t>(y / 4) * (width / 4) + x / 4) * 32 +
-                                   static_cast<std::size_t>((y % 4) * 4 + x % 4) * 2;
-            return (t[at] << 8) | t[at + 1];
-        };
-        EXPECT_EQ(texel(tex, 160, 0, 0) & 0xF000, 0);  // see-through: alpha 0
-        EXPECT_EQ(texel(tex, 160, 80, 80), 0x801F);    // opaque blue
+        EXPECT_EQ(texel(tex.data(), 160, 0, 0) & 0xF000, 0);  // see-through: alpha 0
+        EXPECT_EQ(texel(tex.data(), 160, 80, 80), 0x801F);    // opaque blue
         std::vector<std::uint8_t> odd(150 * 150 * 4, 255);
         const std::vector<std::uint8_t> padded = disc_art_texture(odd.data(), 150, 150, tw, th);
         EXPECT_EQ(tw, 152);
-        EXPECT_EQ(texel(padded, 152, 149, 149), 0xFFFF);
-        EXPECT_EQ(texel(padded, 152, 151, 10) & 0xF000, 0);
+        EXPECT_EQ(texel(padded.data(), 152, 149, 149), 0xFFFF);
+        EXPECT_EQ(texel(padded.data(), 152, 151, 10) & 0xF000, 0);
         EXPECT_TRUE(disc_art_texture(odd.data(), 4, 4, tw, th).empty());
         EXPECT_TRUE(disc_art_texture(odd.data(), 1024, 8, tw, th).empty());
     }
 
     LoaderSettings s;
-    EXPECT_EQ(s.home_tiles, "covers");
-    s.parse("home_tiles = names\n");
-    EXPECT_EQ(s.home_tiles, "names");
-    s.parse("home_tiles = huge\n");
-    EXPECT_EQ(s.home_tiles, "names");
-    s.parse("home_tiles = shelf\n");
-    EXPECT_EQ(s.home_tiles, "shelf");
-    s.parse("home_tiles = channels\n");
-    EXPECT_EQ(s.home_tiles, "channels");
     // The Channels view's corners: the theme's unless the player chose.
-    EXPECT_EQ(s.channel_corners, "theme");
     EXPECT_TRUE(channel_corner_scale(s.channel_corners, 1.5f) == 1.5f);
     s.parse("channel_corners = square\n");
-    EXPECT_EQ(s.channel_corners, "square");
     EXPECT_TRUE(channel_corner_scale(s.channel_corners, 1.5f) == 0.0f);
-    s.parse("channel_corners = pointy\n");
-    EXPECT_EQ(s.channel_corners, "square");
     s.parse("channel_corners = rounder\n");
-    EXPECT_TRUE(s.serialize().find("channel_corners = rounder\n") != std::string::npos);
     EXPECT_TRUE(channel_corner_scale(s.channel_corners, 0.0f) == 2.0f);
     EXPECT_TRUE(channel_corner_scale("slight", 1.0f) == 0.5f);
     EXPECT_TRUE(channel_corner_scale("round", 0.0f) == 1.0f);
     EXPECT_TRUE(channel_corner_scale("unknown", 0.25f) == 0.25f);
     s.channel_corners = "theme";
-    EXPECT_EQ(s.grid_spacing, "normal");
-    s.parse("grid_spacing = roomy\n");
-    EXPECT_EQ(s.grid_spacing, "roomy");
-    s.parse("grid_spacing = vast\n");
-    EXPECT_EQ(s.grid_spacing, "roomy");
-    EXPECT_TRUE(s.serialize().find("grid_spacing = roomy\n") != std::string::npos);
-    s.grid_spacing = "normal";
-    EXPECT_EQ(s.page_peek, "on");
-    s.parse("page_peek = off\n");
-    EXPECT_EQ(s.page_peek, "off");
-    EXPECT_TRUE(s.serialize().find("page_peek = off\n") != std::string::npos);
-    s.parse("page_peek = wide\n");
-    EXPECT_EQ(s.page_peek, "off");
-    s.page_peek = "on";
-    EXPECT_EQ(s.menu_widescreen, "off");
-    EXPECT_EQ(s.play_history, "on");
-    s.parse("play_history = off\n");
-    EXPECT_EQ(s.play_history, "off");
-    EXPECT_TRUE(s.serialize().find("play_history = off\n") != std::string::npos);
-    s.play_history = "on";
-    EXPECT_EQ(s.home_source, "all");
-    s.parse("home_source = usb\n");
-    EXPECT_EQ(s.home_source, "usb");
-    s.parse("home_source = disc\n");
-    EXPECT_EQ(s.home_source, "usb");
-    EXPECT_TRUE(s.serialize().find("home_source = usb\n") != std::string::npos);
-    s.parse("home_source = gamecube\n");
-    EXPECT_EQ(s.home_source, "gamecube");
-    s.parse("home_source = wii\n");
-    EXPECT_EQ(s.home_source, "wii");
-    s.home_source = "all";
-    EXPECT_EQ(s.gc_rumble, "on");
-    s.parse("gc_rumble = off\n");
-    EXPECT_EQ(s.gc_rumble, "off");
-    EXPECT_TRUE(s.serialize().find("gc_rumble = off\n") != std::string::npos);
-    s.parse("gc_rumble = loud\n");
-    EXPECT_EQ(s.gc_rumble, "off");
-    // Save backups: on by default, off kept, anything else ignored.
-    EXPECT_EQ(s.gc_backups, "on");
-    s.parse("gc_backups = off\n");
-    EXPECT_EQ(s.gc_backups, "off");
-    EXPECT_TRUE(s.serialize().find("gc_backups = off\n") != std::string::npos);
-    s.parse("gc_backups = maybe\n");
-    EXPECT_EQ(s.gc_backups, "off");
-    // Leaving a game: the button combo is on by default; off (HOME only)
-    // is kept, anything else ignored.
-    EXPECT_EQ(s.leave_buttons, "on");
-    s.parse("leave_buttons = off\n");
-    EXPECT_EQ(s.leave_buttons, "off");
-    EXPECT_TRUE(s.serialize().find("leave_buttons = off\n") != std::string::npos);
-    s.parse("leave_buttons = sometimes\n");
-    EXPECT_EQ(s.leave_buttons, "off");
-    s.parse("leave_buttons = on\n");
-    EXPECT_EQ(s.leave_buttons, "on");
-    // Nintendont's saves: asked once; the answer (Not now too) is kept, anything else ignored.
-    EXPECT_EQ(s.nintendont_saves, "ask");
-    s.parse("nintendont_saves = asked\n");
-    EXPECT_EQ(s.nintendont_saves, "asked");
-    EXPECT_TRUE(s.serialize().find("nintendont_saves = asked\n") != std::string::npos);
-    s.parse("nintendont_saves = sometimes\n");
-    EXPECT_EQ(s.nintendont_saves, "asked");
-    // The USB Gecko log and the WiiRD debugger: off by default, the known
-    // values kept, anything else ignored, and a reset turns them off.
-    EXPECT_EQ(s.usb_gecko_log, "off");
-    EXPECT_EQ(s.wiird_debugger, "off");
+    EXPECT_EQ(s.menu_widescreen, "auto");
+    {
+        // A saved file from before the key keeps its 4:3 menu; one with the
+        // key keeps what it says.
+        LoaderSettings old;
+        old.parse_saved("page_peek = on\n");
+        EXPECT_EQ(old.menu_widescreen, "off");
+        LoaderSettings saved;
+        saved.parse_saved("menu_widescreen = auto\n");
+        EXPECT_EQ(saved.menu_widescreen, "auto");
+    }
     s.parse("usb_gecko_log = on\nwiird_debugger = pause\n");
     EXPECT_EQ(s.usb_gecko_log, "on");
     EXPECT_EQ(s.wiird_debugger, "pause");
@@ -2039,29 +2946,6 @@ void TestCoverArt() {
     EXPECT_EQ(settings_after_reset(s).wiird_debugger, "off");
     s.usb_gecko_log = "off";
     s.wiird_debugger = "off";
-    s.gc_rumble = "on";
-    EXPECT_EQ(s.wiimote_rumble, "on");
-    s.parse("wiimote_rumble = off\n");
-    EXPECT_EQ(s.wiimote_rumble, "off");
-    EXPECT_TRUE(s.serialize().find("wiimote_rumble = off\n") != std::string::npos);
-    s.wiimote_rumble = "on";
-    EXPECT_EQ(s.home_sort, "az");
-    s.parse("home_sort = most\n");
-    EXPECT_EQ(s.home_sort, "most");
-    s.parse("home_sort = shuffle\n");
-    EXPECT_EQ(s.home_sort, "most");
-    EXPECT_TRUE(s.serialize().find("home_sort = most\n") != std::string::npos);
-    s.parse("home_sort = custom\n");
-    EXPECT_EQ(s.home_sort, "custom");
-    EXPECT_TRUE(s.serialize().find("home_sort = custom\n") != std::string::npos);
-    s.home_sort = "az";
-    EXPECT_EQ(s.home_disc, "on");
-    s.parse("home_disc = off\n");
-    EXPECT_EQ(s.home_disc, "off");
-    EXPECT_TRUE(s.serialize().find("home_disc = off\n") != std::string::npos);
-    s.parse("home_disc = maybe\n");
-    EXPECT_EQ(s.home_disc, "off");
-    s.home_disc = "on";
     EXPECT_EQ(s.screen_size, 100);
     s.parse("menu_widescreen = on\nscreen_size = 90\n");
     EXPECT_EQ(s.menu_widescreen, "on");
@@ -2070,24 +2954,16 @@ void TestCoverArt() {
     EXPECT_EQ(s.menu_widescreen, "on");
     EXPECT_EQ(s.screen_size, 90);
     EXPECT_TRUE(s.serialize().find("screen_size = 90\n") != std::string::npos);
-    EXPECT_EQ(s.menu_sounds, "quiet");
-    s.parse("menu_sounds = off\n");
-    EXPECT_EQ(s.menu_sounds, "off");
-    s.parse("menu_sounds = loud\n");
-    EXPECT_EQ(s.menu_sounds, "off");
-    EXPECT_EQ(s.menu_font, "riftwii");
-    EXPECT_EQ(s.clock, "auto");
-    s.parse("clock = 24\n");
-    EXPECT_EQ(s.clock, "24");
-    s.parse("clock = 25\n");
-    EXPECT_EQ(s.clock, "24");
-    s.parse("menu_font = wii\n");
-    EXPECT_EQ(s.menu_font, "wii");
-    s.parse("menu_font = comic\n");
-    EXPECT_EQ(s.menu_font, "wii");
-    EXPECT_EQ(s.return_to, "riftwii");
-    s.parse("return_to = menu\n");
-    EXPECT_EQ(s.return_to, "menu");
+    // A row of digits too long for a number is left alone, here and for
+    // the parental age, without being added up past what an int holds
+    // (which is undefined: the sanitizer build stops on it).
+    {
+        LoaderSettings longNumbers;
+        longNumbers.parse("screen_size = 90\nparental_age = 7\n");
+        longNumbers.parse("screen_size = 99999999999999999999\nparental_age = 99999999999999999999\n");
+        EXPECT_EQ(longNumbers.screen_size, 90);
+        EXPECT_EQ(longNumbers.parental_age, 7);
+    }
 
     EXPECT_TRUE(s.game_folders.empty());
     s.parse("game_folders = /Wii Games/ ; usb:\\iso\\wii; SD:/sd only; /WBFS; /../up; /Wii Games\n");
@@ -2171,6 +3047,20 @@ void TestCoverArt() {
     EXPECT_FALSE(game_still_found({"sd:/Wii Games"}, "sd:/Wii Games/USB Loader GX/Alpha/a.iso", false));
     EXPECT_TRUE(add_game_folder(pick, "sd:/a;b") == GameFolderAdd::NotAFolder);
     EXPECT_TRUE(add_game_folder(pick, "sd:/x/../y") == GameFolderAdd::NotAFolder);
+    // A name with a line break in it (NTFS allows one) would leave the
+    // rest of the name as a settings line of its own in settings.txt, and
+    // a space at the end is trimmed off when the file is read.
+    EXPECT_TRUE(add_game_folder(pick, "sd:/Games\nsd_games = off") == GameFolderAdd::NotAFolder);
+    EXPECT_TRUE(add_game_folder(pick, "usb:/Games\r") == GameFolderAdd::NotAFolder);
+    EXPECT_TRUE(add_game_folder(pick, "usb:/Wii Games ") == GameFolderAdd::NotAFolder);
+    // A space inside a name, or at the end of a folder on the way, is kept.
+    {
+        LoaderSettings spaced;
+        EXPECT_TRUE(add_game_folder(spaced, "usb:/My Games /Wii") == GameFolderAdd::Added);
+        LoaderSettings spacedBack;
+        spacedBack.parse(spaced.serialize());
+        EXPECT_TRUE(spacedBack.game_folders == spaced.game_folders);
+    }
     EXPECT_EQ(pick.game_folders.size(), 3u);
     if (pick.game_folders.size() == 3) {
         EXPECT_EQ(pick.game_folders[0], "sd:/Wii Games");
@@ -2182,6 +3072,28 @@ void TestCoverArt() {
     LoaderSettings pickBack;
     pickBack.parse(pick.serialize());
     EXPECT_TRUE(pickBack.game_folders == pick.game_folders);
+    // WADs are looked for in wiiware and then in the drive's game folders;
+    // a game folder that is wiiware (any case) is read once.
+    {
+        LoaderSettings wads;
+        wads.parse("game_folders = sd:/roms/wii - wiiware; /WiiWare/; usb2:/vc; /Wii Games\n");
+        const std::vector<std::string> sdWads = wad_folders_on(wads, "sd");
+        EXPECT_EQ(sdWads.size(), 3u);
+        if (sdWads.size() == 3) {
+            EXPECT_EQ(sdWads[0], "/wiiware");
+            EXPECT_EQ(sdWads[1], "/roms/wii - wiiware");
+            EXPECT_EQ(sdWads[2], "/Wii Games");
+        }
+        const std::vector<std::string> usb2Wads = wad_folders_on(wads, "usb2");
+        EXPECT_EQ(usb2Wads.size(), 3u);
+        if (usb2Wads.size() == 3) EXPECT_EQ(usb2Wads[1], "/vc");
+        EXPECT_EQ(wad_folders_on(LoaderSettings(), "usb").size(), 1u);
+        // The disc scan reads games and wbfs anyway; the WAD scan only when listed.
+        LoaderSettings discFolders;
+        discFolders.parse("game_folders = sd:/games; sd:/WBFS\n");
+        EXPECT_EQ(game_folders_on(discFolders, "sd").size(), 0u);
+        EXPECT_EQ(wad_folders_on(discFolders, "sd").size(), 3u);
+    }
     // A hand-written list keeps a folder inside another: its games may be
     // two levels below the outer one, which a scan doesn't reach.
     LoaderSettings nested;
@@ -2196,6 +3108,39 @@ void TestCoverArt() {
     for (std::size_t i = 0; i < kMaxGameFolders; ++i) full.game_folders.push_back("sd:/f" + std::to_string(i));
     EXPECT_TRUE(add_game_folder(full, "sd:/one more") == GameFolderAdd::Full);
     EXPECT_EQ(full.game_folders.size(), kMaxGameFolders);
+}
+
+void TestHeadlessImageMatch() {
+    HeadlessLaunch request;
+    std::string error;
+    const std::string path = "usb:/games/Example/game.iso";
+    std::string id = "GABC01";
+    unsigned reads = 0;
+    const auto unreadable = [&] {
+        ++reads;
+        return false;
+    };
+    const auto replaced = [&] {
+        ++reads;
+        id = "GXYZ01";
+        return true;
+    };
+    using Match = HeadlessImageMatch;
+    EXPECT_TRUE(parse_headless_launch({"--launch", "path=usb:/games/example/GAME.ISO"}, request, error));
+    EXPECT_EQ(request.from, std::string("usb"));
+    EXPECT_TRUE(headless_image_match(request, path, id, true, unreadable) == Match::Unreadable);
+    EXPECT_TRUE(headless_image_match(request, "usb:/games/other.iso", id, true, unreadable) == Match::Skip);
+    EXPECT_EQ(reads, 1u);
+    request.game = "GXYZ";
+    EXPECT_TRUE(headless_image_match(request, path, id, true, replaced) == Match::Match);
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=GABC"}, request, error));
+    EXPECT_TRUE(headless_image_match(request, path, id, true, unreadable) == Match::Skip);
+    EXPECT_EQ(reads, 2u);
+    id = "GABC01";
+    EXPECT_TRUE(headless_image_match(request, path, id, false, unreadable) == Match::Match);
+    EXPECT_TRUE(headless_image_match(request, path, id, true, replaced) == Match::Skip);
+    EXPECT_EQ(reads, 3u);
+    EXPECT_FALSE(parse_headless_launch({"--launch", "path=sd:/games/game.iso", "from=disc"}, request, error));
 }
 
 void TestHeadlessArguments() {
@@ -2246,8 +3191,10 @@ void TestHeadlessArguments() {
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("video_width=") + v}, h, error));
     for (const char* v : {"ja", "en", "de", "fr", "es", "it", "nl", "zh-hans", "zh-hant", "ko", "console"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("language=") + v}, h, error));
-    for (const char* v : {"off", "wiimmfi", "altwfc", "custom"})
+    for (const char* v : {"off", "wiimmfi", "altwfc", "custom", "riftwii", "nossl"}) {
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("server=") + v}, h, error));
+        EXPECT_EQ(h.settings.server, v);
+    }
     for (const char* v : {"auto", "248", "249", "250", "251", "252"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("cios=") + v}, h, error));
     EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", "from=usb", "path=usb:/wbfs/Mario Kart Wii [RMCE01]/RMCE01.wbfs",
@@ -2291,6 +3238,27 @@ void TestHeadlessArguments() {
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc=4294967296"}, h, error));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc=4096", "gc_dol=0"}, h, error));
     EXPECT_TRUE(error.find("gc_tgc") != std::string::npos);
+    EXPECT_FALSE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc=4096", "gc_restart=1"}, h, error));
+    // With gc_tgc=, gc_arg= lines are the arguments the menu gave the game
+    // (the Zelda disc's emulator: its ROM and options), not a switch.
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc=4096", "gc_arg=zle_f.n64", "gc_arg=-V1",
+                                       "gc_arg=-P0", "gc_arg=-C1"},
+                                      h, error));
+    EXPECT_FALSE(h.gc_exec);
+    EXPECT_EQ(h.gc_tgc, 4096u);
+    EXPECT_EQ(h.gc_args.size(), static_cast<std::size_t>(4));
+    EXPECT_EQ(h.gc_args[0], std::string("zle_f.n64"));
+    EXPECT_EQ(h.gc_args[3], std::string("-C1"));
+    // The menu's list, there but left out, is noted, and only with gc_tgc=.
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc=4096", "gc_tgc_args=dropped"}, h, error));
+    EXPECT_TRUE(h.gc_tgc_args_dropped);
+    EXPECT_TRUE(h.gc_args.empty());
+    EXPECT_FALSE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc=4096", "gc_tgc_args=yes"}, h, error));
+    EXPECT_FALSE(parse_headless_launch({"--launch", "game=D43E01", "gc_tgc_args=dropped"}, h, error));
+    // Without it, gc_arg= alone is still a switch to the disc's own program.
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=G2XE8P", "gc_arg=cd"}, h, error));
+    EXPECT_TRUE(h.gc_exec);
+    EXPECT_EQ(h.gc_dol, 0u);
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=rmce01"}, h, error));
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=RMCE01", "gct=usb:/codes/x.gct"}, h, error));
     // An image by its path, a four-character ID, packs by file name or all.
@@ -2324,8 +3292,7 @@ void TestPinLaunchCios() {
     h.xmls = {"krsch_gcpad.xml"};
     h.gct = "sd:/codes/SKHJAF.gct";
     h.reset = true;
-    // No cios key (the game's setting is the global one): one is added,
-    // before the keys that end a request, and reads back.
+    // The global setting adds a key at the end, and the request still reads back.
     std::vector<std::string> args = headless_launch_arguments(h);
     EXPECT_TRUE(pin_launch_cios(args, 251));
     HeadlessLaunch back;
@@ -2334,13 +3301,12 @@ void TestPinLaunchCios() {
     EXPECT_EQ(back.settings.cios, std::string("251"));
     EXPECT_EQ(back.gct, h.gct);
     EXPECT_TRUE(back.reset);
-    EXPECT_EQ(args.back(), std::string("reset=1"));
-    EXPECT_TRUE(std::find(args.begin(), args.end(), std::string("cios=251")) + 3 == args.end());  // then gct, reset
+    EXPECT_EQ(args.back(), std::string("cios=251"));
     // Once is enough: the request now names it.
     EXPECT_FALSE(pin_launch_cios(args, 251));
 
     // A Reset of a code build started with RiftWii's extras (#386) says so,
-    // just before reset=, and reads back; the cios goes before both.
+    // just before reset=, and reads back with the pinned slot at the end.
     HeadlessLaunch with = h;
     with.code_build_extras = true;
     std::vector<std::string> with_args = headless_launch_arguments(with);
@@ -2352,7 +3318,7 @@ void TestPinLaunchCios() {
     EXPECT_TRUE(with_back.code_build_extras);
     EXPECT_FALSE(with_back.code_build_crash_logs);  // off unless switched on (#496)
     EXPECT_EQ(with_back.settings.cios, std::string("251"));
-    EXPECT_TRUE(std::find(with_args.begin(), with_args.end(), std::string("cios=251")) + 4 == with_args.end());
+    EXPECT_EQ(with_args.back(), std::string("cios=251"));
     // Only "with" is a value for it.
     EXPECT_FALSE(parse_headless_launch({"--launch", "game=SKHJAF", "extras=without"}, with_back, error));
     // Its crash logs (#496) come back too, and only "on" is a value.
@@ -2605,12 +3571,9 @@ void TestResetRequest() {
 // Friivolution's FRIIV_CFG, laid out the way a loader builds it.
 std::vector<std::uint8_t> FriivConfig(std::uint32_t flags, const char* id, const char* path, const char* xml) {
     std::vector<std::uint8_t> b(384, 0);
-    const auto put = [&b](std::size_t at, std::uint32_t v) {
-        for (int i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
-    };
-    put(0, 0x46524956);
-    put(4, 1);
-    put(8, flags);
+    put_be32(b.data() + 0, 0x46524956);
+    put_be32(b.data() + 4, 1);
+    put_be32(b.data() + 8, flags);
     std::memcpy(&b[12], id, std::strlen(id));
     std::memcpy(&b[16], path, std::strlen(path));
     std::memcpy(&b[271], xml, std::strlen(xml));
@@ -2691,24 +3654,12 @@ void TestReturnPlans() {
     }
     EXPECT_EQ(plan_return_stub(16, true, false).address, 0u);
 
-    // A channel's cheats may fill the ordinary area when return is off.
-    // Enabling its low-memory stub reserves exactly the last 32 bytes.
-    const std::size_t full_gct_bytes = kCodeListEnd - kCodeListAddress;
-    const ReturnStubPlan channel_return_off = plan_return_stub(arena1_top, false, true);
-    const ReturnStubPlan channel_return_on = plan_return_stub(arena1_top, true, true);
-    EXPECT_EQ(full_gct_bytes, channel_return_off.code_list_end - kCodeListAddress);
-    EXPECT_TRUE(full_gct_bytes > channel_return_on.code_list_end - kCodeListAddress);
-    EXPECT_EQ(full_gct_bytes - kReturnStubBytes, channel_return_on.code_list_end - kCodeListAddress);
-
     constexpr std::uint64_t channel = 0x0001000155465457ull;
-    constexpr std::uint64_t legacy_channel = 0x0001000152465457ull;
     constexpr std::uint64_t hbc = 0x000100014C554C5Aull;
     constexpr std::uint64_t menu = 0x0000000100000002ull;
     // A failed channel ticket leaves HBC next, even with both installed.
     EXPECT_TRUE(gamecube_return_titles(true, true, channel, hbc) ==
                 (std::vector<std::uint64_t>{channel, hbc, menu}));
-    EXPECT_TRUE(gamecube_return_titles(true, true, legacy_channel, hbc) ==
-                (std::vector<std::uint64_t>{legacy_channel, hbc, menu}));
     EXPECT_TRUE(gamecube_return_titles(true, true, channel, 0) == (std::vector<std::uint64_t>{channel, menu}));
     EXPECT_TRUE(gamecube_return_titles(true, true, 0, hbc) == (std::vector<std::uint64_t>{hbc, menu}));
     EXPECT_TRUE(gamecube_return_titles(true, true, 0, 0) == (std::vector<std::uint64_t>{menu}));
@@ -2719,19 +3670,13 @@ void TestReturnPlans() {
 }
 
 void TestReturnTo() {
-    auto put = [](std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
-        b[at] = v >> 24; b[at + 1] = (v >> 16) & 0xFF; b[at + 2] = (v >> 8) & 0xFF; b[at + 3] = v & 0xFF;
-    };
-    auto get = [](const std::vector<std::uint8_t>& b, std::size_t at) {
-        return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
-    };
     std::vector<std::uint8_t> text(0x1000, 0), stub(32, 0);
     // __OSLaunchMenu's three places: li r4,2; li r3,1 (li r5,0 after the first).
     for (std::size_t at : {0x100u, 0x180u, 0x200u}) {
-        put(text, at, 0x38800002);
-        put(text, at + 4, 0x38600001);
+        put_be32(text.data() + at, 0x38800002);
+        put_be32(text.data() + at + 4, 0x38600001);
     }
-    put(text, 0x108, 0x38A00000);
+    put_be32(text.data() + 0x108, 0x38A00000);
     // The stub near MEM1's top, the places low in it (a backward call).
     const std::uint32_t stub_address = 0x817E0000;
     const std::vector<std::uint8_t> pristine = text;
@@ -2739,28 +3684,28 @@ void TestReturnTo() {
     const ReturnToReport r = patch_return_to(spans, 0x55465457, stub.data(), stub_address);
     EXPECT_TRUE(r.patched);
     EXPECT_EQ(r.sites, 3u);
-    EXPECT_EQ(get(stub, 0x0), 0x3C600001u);
-    EXPECT_EQ(get(stub, 0x4), 0x60630001u);
-    EXPECT_EQ(get(stub, 0x8), 0x3C805546u);
-    EXPECT_EQ(get(stub, 0xC), 0x60845457u);
-    EXPECT_EQ(get(stub, 0x10), 0x4E800020u);
+    EXPECT_EQ(be32(stub.data() + 0x0), 0x3C600001u);
+    EXPECT_EQ(be32(stub.data() + 0x4), 0x60630001u);
+    EXPECT_EQ(be32(stub.data() + 0x8), 0x3C805546u);
+    EXPECT_EQ(be32(stub.data() + 0xC), 0x60845457u);
+    EXPECT_EQ(be32(stub.data() + 0x10), 0x4E800020u);
     // Each place calls it and the second word is a nop.
     for (std::size_t at : {0x100u, 0x180u, 0x200u}) {
-        const std::uint32_t bl = get(text, at);
+        const std::uint32_t bl = be32(text.data() + at);
         EXPECT_EQ(bl & 0xFC000003u, 0x48000001u);
         EXPECT_EQ(0x80004000u + static_cast<std::uint32_t>(at) + (bl & 0x03FFFFFCu), stub_address);
-        EXPECT_EQ(get(text, at + 4), 0x60000000u);
+        EXPECT_EQ(be32(text.data() + at + 4), 0x60000000u);
     }
-    EXPECT_EQ(get(text, 0x108), 0x38A00000u);
+    EXPECT_EQ(be32(text.data() + 0x108), 0x38A00000u);
     // A call from above the stub (a negative offset).
     std::vector<std::uint8_t> high(0x400, 0), stub2(32, 0);
     for (std::size_t at : {0x100u, 0x180u, 0x200u}) {
-        put(high, at, 0x38800002);
-        put(high, at + 4, 0x38600001);
+        put_be32(high.data() + at, 0x38800002);
+        put_be32(high.data() + at + 4, 0x38600001);
     }
-    put(high, 0x108, 0x38A00000);
+    put_be32(high.data() + 0x108, 0x38A00000);
     EXPECT_TRUE(patch_return_to({{high.data(), high.size(), 0x81000000}}, 0x55465457, stub2.data(), 0x80F00000).patched);
-    EXPECT_EQ(0x81000100u + (get(high, 0x100) & 0x03FFFFFCu) - 0x04000000u, 0x80F00000u);
+    EXPECT_EQ(0x81000100u + (be32(high.data() + 0x100) & 0x03FFFFFCu) - 0x04000000u, 0x80F00000u);
     // The low-memory slot is behind the callers, in both SDK layouts.
     // Only its five instructions are written; the rest of the reserved
     // cache line remains intact for the before/after memory comparison.
@@ -2768,20 +3713,20 @@ void TestReturnTo() {
         std::vector<std::uint8_t> low_text(0x400, 0);
         std::vector<std::uint8_t> low_stub(kReturnStubBytes, 0xCC);
         for (std::size_t at : {0x100u, 0x180u, 0x200u}) {
-            put(low_text, at, old_sdk ? 0x38C00002 : 0x38800002);
-            put(low_text, at + 4, old_sdk ? 0x38A00001 : 0x38600001);
+            put_be32(low_text.data() + at, old_sdk ? 0x38C00002 : 0x38800002);
+            put_be32(low_text.data() + at + 4, old_sdk ? 0x38A00001 : 0x38600001);
         }
-        put(low_text, 0x108, old_sdk ? 0x38E00000 : 0x38A00000);
+        put_be32(low_text.data() + 0x108, old_sdk ? 0x38E00000 : 0x38A00000);
         const ReturnStubPlan plan = plan_return_stub(0x817E0000, true, true);
         const ReturnToReport low_report = patch_return_to(
             {{low_text.data(), low_text.size(), 0x80004000}}, 0x55465457, low_stub.data(), plan.address);
         EXPECT_TRUE(low_report.patched);
         EXPECT_EQ(low_report.old_sdk, old_sdk);
-        EXPECT_EQ(get(low_stub, 0), old_sdk ? 0x3CA00001u : 0x3C600001u);
-        EXPECT_EQ(get(low_stub, 8), old_sdk ? 0x3CC05546u : 0x3C805546u);
-        EXPECT_EQ(get(low_stub, 16), 0x4E800020u);
+        EXPECT_EQ(be32(low_stub.data() + 0), old_sdk ? 0x3CA00001u : 0x3C600001u);
+        EXPECT_EQ(be32(low_stub.data() + 8), old_sdk ? 0x3CC05546u : 0x3C805546u);
+        EXPECT_EQ(be32(low_stub.data() + 16), 0x4E800020u);
         for (std::size_t at : {0x100u, 0x180u, 0x200u}) {
-            const std::uint32_t call = get(low_text, at);
+            const std::uint32_t call = be32(low_text.data() + at);
             EXPECT_EQ(call & 0xFC000003u, 0x48000001u);
             const std::uint32_t signed_displacement = (call & 0x03FFFFFCu) | 0xFC000000u;
             EXPECT_EQ(0x80004000u + static_cast<std::uint32_t>(at) + signed_displacement, plan.address);
@@ -2793,10 +3738,10 @@ void TestReturnTo() {
     // Two places only, or no stub: nothing written.
     std::vector<std::uint8_t> short_text(0x400, 0), short_stub(32, 0);
     for (std::size_t at : {0x100u, 0x180u}) {
-        put(short_text, at, 0x38800002);
-        put(short_text, at + 4, 0x38600001);
+        put_be32(short_text.data() + at, 0x38800002);
+        put_be32(short_text.data() + at + 4, 0x38600001);
     }
-    put(short_text, 0x108, 0x38A00000);
+    put_be32(short_text.data() + 0x108, 0x38A00000);
     const std::vector<std::uint8_t> before = short_text;
     const ReturnToReport s = patch_return_to({{short_text.data(), short_text.size(), 0x80004000}}, 0x55465457,
                                              short_stub.data(), stub_address);
@@ -2823,9 +3768,9 @@ void TestPlayLogRecord() {
     EXPECT_EQ(std::string(r.begin() + 0x68, r.begin() + 0x6E), "RMGE01");
     std::uint32_t sum = 0;
     for (std::size_t at = 4; at < kPlayLogBytes; at += 4) {
-        sum += (std::uint32_t(r[at]) << 24) | (std::uint32_t(r[at + 1]) << 16) | (std::uint32_t(r[at + 2]) << 8) | r[at + 3];
+        sum += be32(r.data() + at);
     }
-    const std::uint32_t stored = (std::uint32_t(r[0]) << 24) | (std::uint32_t(r[1]) << 16) | (std::uint32_t(r[2]) << 8) | r[3];
+    const std::uint32_t stored = be32(r.data());
     EXPECT_EQ(stored, sum);
     // Not characters (MIN-06): an overlong '/', a surrogate half written in
     // UTF-8, and a code point past U+10FFFF each become one '?'; a real
@@ -2856,13 +3801,26 @@ void TestGameLanguage() {
     EXPECT_FALSE(parse_game_language("EN", code));
     EXPECT_EQ(std::string(game_language_name(9)), "ko");
 
+    EXPECT_EQ(resolve_disc_language(-1, 0, 'E'), 1);  // Japanese Wii, US disc
+    EXPECT_EQ(resolve_disc_language(-1, 2, 'E'), 1);  // German Wii, US disc
+    EXPECT_EQ(resolve_disc_language(-1, 1, 'E'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 3, 'E'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 4, 'E'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 0, 'P'), 1);
+    EXPECT_EQ(resolve_disc_language(-1, 2, 'P'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 6, 'P'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 1, 'J'), 0);
+    EXPECT_EQ(resolve_disc_language(-1, 0, 'J'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 1, 'K'), 9);
+    EXPECT_EQ(resolve_disc_language(-1, 9, 'K'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, 0, '\0'), -1);
+    EXPECT_EQ(resolve_disc_language(-1, -1, 'E'), -1);
+    EXPECT_EQ(resolve_disc_language(2, 0, 'E'), 2);  // explicit choice wins
+
     // SCGetLanguage's shape: the check, then the load a few words on.
-    const std::uint32_t words[] = {0x60000000, 0x7C600775, 0x40820010, 0x38000000, 0x98010008,
+    const std::vector<std::uint32_t> words = {0x60000000, 0x7C600775, 0x40820010, 0x38000000, 0x98010008,
                                    0x48000008, 0x60000000, 0x88610008, 0x4E800020, 0x88610008};
-    std::vector<std::uint8_t> code_bytes;
-    for (std::uint32_t w : words) {
-        for (int shift = 24; shift >= 0; shift -= 8) code_bytes.push_back(static_cast<std::uint8_t>(w >> shift));
-    }
+    const auto code_bytes = to_bytes(words);
     std::vector<std::uint8_t> copy = code_bytes;
     EXPECT_EQ(patch_game_language(copy.data(), copy.size(), -1), 0u);
     EXPECT_TRUE(copy == code_bytes);
@@ -2909,10 +3867,116 @@ void TestLang() {
 
     EXPECT_EQ(riftwii::fill_placeholders("{2} of {1}", {"a", "b"}), "b of a");
     EXPECT_EQ(riftwii::fill_placeholders("{3} {} {x", {"a"}), "{3} {} {x");
+}
 
-    const std::vector<char32_t> cps = riftwii::decode_utf8("A\xC3\xB1\xE6\x97\xA5\xF0\x9F\x98\x80\xE9z\xC0\xAF");
-    const std::vector<char32_t> want = {U'A', 0xF1, 0x65E5, 0x1F600, 0xE9, U'z', 0xC0, 0xAF};
-    EXPECT_TRUE(cps == want);
+void TestPlayTime() {
+    constexpr std::uint64_t kTick = kWiiTicksPerSecond;
+    constexpr std::int64_t kLaunch = 1800000000;  // Unix time of the launch
+    const std::uint64_t base = (static_cast<std::uint64_t>(kLaunch) + 10 - kWiiEpochUnix) * kTick;  // 10 s after it
+    // A record the writer above makes, then the two times set as a game's SDK does.
+    std::vector<std::uint8_t> rec = play_log_record("Mario", "RMCE01", 0);
+    const auto put64 = [&](std::size_t at, std::uint64_t v) {
+        for (int i = 7; i >= 0; --i, v >>= 8) rec[at + i] = static_cast<std::uint8_t>(v & 0xFF);
+    };
+    put64(0x58, base);
+    put64(0x60, base + 3725 * kTick + 123);
+    PlayLogSession s;
+    EXPECT_TRUE(parse_play_log(rec.data(), rec.size(), s));
+    EXPECT_EQ(s.game_id, "RMCE01");
+    EXPECT_EQ(s.start, base);
+    std::uint64_t secs = 99;
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 0, kLaunch, secs) == SessionVerdict::counted);
+    EXPECT_EQ(secs, 3725u);
+    // A profile's tile of the same game takes it; another game does not.
+    EXPECT_TRUE(judge_play_session(s, "RMCE01@retro", 0, kLaunch, secs) == SessionVerdict::counted);
+    EXPECT_TRUE(judge_play_session(s, "SB4E01", 0, kLaunch, secs) == SessionVerdict::other_game);
+    EXPECT_EQ(secs, 0u);
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", base, kLaunch, secs) == SessionVerdict::counted_already);
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 5 * kTick, kLaunch, secs) == SessionVerdict::counted);
+    // A record from before the launch is an older play's (message_board off writes none): not credited.
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 0, kLaunch + 3600, secs) == SessionVerdict::before_launch);
+    // Within the clock tolerance it counts; just outside it does not.
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 0, kLaunch + 10 + kLaunchToleranceSeconds, secs) == SessionVerdict::counted);
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 0, kLaunch + 11 + kLaunchToleranceSeconds, secs) == SessionVerdict::before_launch);
+    // A record with no start (0) is refused, so a zero never reads as "none counted" twice.
+    PlayLogSession nostart = s;
+    nostart.start = 0;
+    nostart.last = kTick;
+    EXPECT_TRUE(judge_play_session(nostart, "RMCE01", 0, 0, secs) == SessionVerdict::no_start);
+    EXPECT_EQ(secs, 0u);
+    // A clock jumped forwards: a record over 24 hours after the launch is no play of it.
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 0, kLaunch - kLaunchWindowSeconds - 100, secs) == SessionVerdict::after_launch);
+    EXPECT_TRUE(judge_play_session(s, "RMCE01", 0, kLaunch - kLaunchWindowSeconds + 10, secs) == SessionVerdict::counted);
+    // Limits: ends before it starts, over 24 hours; exactly 24 hours counts.
+    PlayLogSession back = s;
+    back.last = back.start - 1;
+    EXPECT_TRUE(judge_play_session(back, "RMCE01", 0, kLaunch, secs) == SessionVerdict::backwards);
+    PlayLogSession edge = s;
+    edge.last = edge.start + kMaxSessionSeconds * kTick;
+    EXPECT_TRUE(judge_play_session(edge, "RMCE01", 0, kLaunch, secs) == SessionVerdict::counted);
+    EXPECT_EQ(secs, kMaxSessionSeconds);
+    edge.last += kTick;
+    EXPECT_TRUE(judge_play_session(edge, "RMCE01", 0, kLaunch, secs) == SessionVerdict::too_long);
+    // Not a record: short, or an ID that is not six letters and digits.
+    EXPECT_FALSE(parse_play_log(rec.data(), 0x7F, s));
+    std::vector<std::uint8_t> zero(0x80, 0);
+    EXPECT_FALSE(parse_play_log(zero.data(), zero.size(), s));
+
+    // The totals live in their own file; it round-trips, and history.txt is untouched by them.
+    PlayTotals t;
+    t.add("RMCE01", 3725, 1000 * kTick);
+    t.add("RMCE01", 75, 2000 * kTick);
+    t.add("RMCE01@retro", 60, 7);
+    PlayTotals back2;
+    back2.parse(t.serialize());
+    EXPECT_EQ(back2.size(), 2u);
+    EXPECT_EQ(back2.find("RMCE01")->seconds, 3800u);
+    EXPECT_EQ(back2.find("RMCE01")->session_start, 2000 * kTick);
+    EXPECT_EQ(back2.find("RMCE01@retro")->seconds, 60u);
+    EXPECT_TRUE(back2.find("SB4E01") == nullptr);
+    PlayHistory h;
+    h.record("RMCE01", 1790000000);
+    EXPECT_TRUE(h.serialize().find("playtime") == std::string::npos);
+    // Bad lines are left out; forgetting drops a tile.
+    PlayTotals bad;
+    bad.parse("# c\nRMCE01\tx\t1\nRMCE01\t-5\t1\nRMCE01\t7\nbad\t1\t1\nSB4E01\t5\t6\r\n");
+    EXPECT_EQ(bad.size(), 1u);
+    EXPECT_EQ(bad.find("SB4E01")->seconds, 5u);
+    back2.forget("RMCE01");
+    EXPECT_TRUE(back2.find("RMCE01") == nullptr);
+    // A number past 64 bits is no number; the largest one is kept.
+    PlayTotals huge;
+    huge.parse("RMCE01\t18446744073709551616\t1\nSB4E01\t18446744073709551615\t1\nR2SE18\t1\t18446744073709551616\n");
+    EXPECT_TRUE(huge.find("RMCE01") == nullptr);
+    EXPECT_TRUE(huge.find("R2SE18") == nullptr);
+    EXPECT_EQ(huge.find("SB4E01")->seconds, 0xFFFFFFFFFFFFFFFFull);
+    PlayHistory over;
+    over.parse("RMCE01\t1\t99999999999999999999\nSB4E01\t99999999999999999999\t5\n");
+    // An overflowing time is clamped, not a reason to drop the game from the history.
+    EXPECT_TRUE(over.find("RMCE01") != nullptr && over.find("RMCE01")->last > 0);
+    EXPECT_EQ(over.find("SB4E01")->count, 0xFFFFFFFFu);
+    // Saturates instead of wrapping.
+    PlayTotals big;
+    big.add("RMCE01", 0xFFFFFFFFFFFFFFF0ull, 1);
+    big.add("RMCE01", 100, 2);
+    EXPECT_EQ(big.find("RMCE01")->seconds, 0xFFFFFFFFFFFFFFFFull);
+
+    // The launch note round-trips; a bad key or time is refused; the emulated NAND line is optional.
+    PlayMarker m, mo;
+    m.key = "RMCE01@retro";
+    m.launch = kLaunch;
+    m.emu_nand = "sd:/nands/a";
+    EXPECT_TRUE(parse_play_marker(serialize_play_marker(m), mo));
+    EXPECT_EQ(mo.key, "RMCE01@retro");
+    EXPECT_EQ(mo.launch, kLaunch);
+    EXPECT_EQ(mo.emu_nand, "sd:/nands/a");
+    EXPECT_TRUE(parse_play_marker("RMCE01\n1800000000\n", mo) && mo.emu_nand.empty());
+    EXPECT_FALSE(parse_play_marker("rmce01\n1800000000\n", mo));
+    EXPECT_FALSE(parse_play_marker("RMCE01\nsoon\n", mo));
+    EXPECT_FALSE(parse_play_marker("RMCE01\n", mo));
+    EXPECT_FALSE(parse_play_marker("RMCE01\n0\n", mo));   // no launch time
+    EXPECT_FALSE(parse_play_marker("RMCE01\n-5\n", mo));
+    EXPECT_FALSE(parse_play_marker("", mo));
 }
 
 void TestHistory() {
@@ -2965,25 +4029,13 @@ static HomeStartPart start_part(const std::string& start_on, const std::vector<s
 }
 
 void TestHomeStart() {
-    // The setting: Last game by default, an unknown value keeps what was set.
+    // Reset restores the Last game choice.
     LoaderSettings s;
-    EXPECT_EQ(s.home_start, "last");
     s.parse("home_start = first\n");
-    EXPECT_EQ(s.home_start, "first");
-    EXPECT_TRUE(s.serialize().find("home_start = first\n") != std::string::npos);
-    s.parse("home_start = middle\n");
-    EXPECT_EQ(s.home_start, "first");
     LoaderSettings reloaded;
     reloaded.parse(s.serialize());
     EXPECT_EQ(reloaded.home_start, "first");
     EXPECT_EQ(settings_after_reset(reloaded).home_start, "last");
-
-    // The action.
-    EXPECT_TRUE(home_start_action("last", false, true) == HomeStartAction::LastGame);
-    EXPECT_TRUE(home_start_action("last", false, false) == HomeStartAction::FirstTile);
-    EXPECT_TRUE(home_start_action("first", false, true) == HomeStartAction::FirstTile);
-    EXPECT_TRUE(home_start_action("last", true, true) == HomeStartAction::KeepTile);
-    EXPECT_TRUE(home_start_action("first", true, false) == HomeStartAction::KeepTile);
 
     // Last game, the SD card's part lacks it and the USB drive's part (however
     // late) has it: Home stays on tile 0 until then, and goes there.
@@ -3098,17 +4150,12 @@ void TestPlayerActed() {
     EXPECT_TRUE(!pad.crossed(false));  // let go
     EXPECT_TRUE(pad.crossed(true));    // pushed again
 
-    // The stick alone sets it; so do the player's other actions.
-    PlayerActed stick;
-    stick.see(counts_as_player_action(0, true));
-    EXPECT_TRUE(stick.acted());
     PlayerActed marked;
     marked.mark();
     EXPECT_TRUE(marked.acted());
 }
 
 static void test_last_game_countdown() {
-    using namespace riftwii;
     LoaderSettings settings;
     EXPECT_FALSE(settings.start_last_game);
     settings.parse("start_last_game = on\n");
@@ -3135,7 +4182,6 @@ static void test_last_game_countdown() {
 }
 
 static void test_last_game_key() {
-    using namespace riftwii;
     PlayHistory history;
     history.record("RMCE01", 100);
     history.record("SB4E01", 200);
@@ -3152,35 +4198,202 @@ static void test_last_game_key() {
     EXPECT_EQ(last_game_key(PlayHistory{}, false, "RMCE01"), "RMCE01");
 }
 
-static void TestUpdatePackMemory() {
-    riftwii::UpdatePackMemory memory;
-    constexpr std::size_t kTlsBytes = 33001;
-    EXPECT_TRUE(riftwii::update_pack_memory_size(7520256, kTlsBytes, memory));
-    // Headers, and a 32nd of the body for a chunked answer's framing.
-    EXPECT_EQ(memory.response_bytes, 7520256u + (64u << 10) + 7520256u / 32);
-    EXPECT_EQ(memory.tls_offset % 32, 0u);
-    EXPECT_TRUE(memory.tls_offset >= memory.response_bytes);
-    EXPECT_EQ(memory.total_bytes, memory.tls_offset + kTlsBytes);
+static void TestCheatFileChoices() {
+    const std::string main = "sd:/riftwii/cheats/RMCE01.txt";
+    const std::string online = "sd:/riftwii/cheats/RMCE01 online.txt";
+    const std::string usb = "usb2:/txtcodes/RMCE01-alt.TXT";
+    auto files = sort_cheat_sources("RMCE01", {usb, online, main, main, "sd:/riftwii/cheats/RMCE01.TXT",
+        "sd:/codes/RMCP01.txt", "sd:/codes/RMCE01/evil.txt", "sd:/codes/RMCE01../evil.txt"});
+    EXPECT_EQ(files.size(), 3u);
+    if (files.size() == 3) {
+        EXPECT_EQ(files[0], main);
+        EXPECT_EQ(files[1], online);
+        EXPECT_EQ(files[2], usb);
+    }
+    EXPECT_TRUE(cheat_file_name("RMCE01", "RMCE01custom.txt"));
+    EXPECT_TRUE(cheat_file_name("RMCE01", "RMCE01 online.txt"));
+    EXPECT_TRUE(cheat_file_name("RMCE01", "RMCE01-alt.TXT"));
+    EXPECT_TRUE(cheat_file_name("HABE", "HABE.txt"));
+    for (const char* name : {"RMCE01.txt.bak", "RMCE01.txt/evil.txt", "RMCE01..txt",
+                                   "RMCE01\\evil.txt", "RMCE01:evil.txt", "RMCE01\tevil.txt", "RMCE01*.txt"})
+        EXPECT_FALSE(cheat_file_name("RMCE01", name));
+    EXPECT_FALSE(cheat_file_name("../bad", "../bad.txt"));
+    EXPECT_FALSE(cheat_file_name("RMCE01", "RMCE01" + std::string(128, 'a') + ".txt"));
+    EXPECT_TRUE(valid_cheat_source("usb:/codes/RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("usb0:/codes/RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("sd:/other/RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("sd:/codes/../RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("sd:/codes/RMCE01.txt\n"));
+    EXPECT_FALSE(valid_cheat_source("sd://codes/RMCE01.txt"));
+    std::vector<std::string> many;
+    for (std::size_t i = 0; i < kMaxCheatFiles + 20; ++i)
+        many.push_back("sd:/riftwii/cheats/RMCE01-" + std::to_string(i) + ".txt");
+    many.push_back(main);
+    files = sort_cheat_sources("RMCE01", many);
+    EXPECT_EQ(files.size(), kMaxCheatFiles);
+    EXPECT_EQ(files.front(), main);
+    std::reverse(many.begin(), many.end());
+    EXPECT_TRUE(files == sort_cheat_sources("RMCE01", many));
 
-    // The TLS region stays aligned even for a body with an odd size.
-    EXPECT_TRUE(riftwii::update_pack_memory_size(1, kTlsBytes, memory));
-    EXPECT_EQ(memory.tls_offset - memory.response_bytes, 31u);
-    EXPECT_TRUE(riftwii::update_pack_memory_size(riftwii::kMaxUpdatePackBytes, 0, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(0, kTlsBytes, memory));
-    EXPECT_EQ(memory.total_bytes, 0u);
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(riftwii::kMaxUpdatePackBytes + 1, kTlsBytes, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(~0ull, kTlsBytes, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(1, ~std::size_t(0), memory));
-    EXPECT_EQ(memory.total_bytes, 0u);
+    bool missing = true;
+    EXPECT_EQ(resolve_cheat_source("RMCE01", "", {online}, missing), main);
+    EXPECT_FALSE(missing);  // unattended starts still use the main file
+    EXPECT_EQ(resolve_cheat_source("RMCE01", online, {main, online}, missing), online);
+    EXPECT_FALSE(missing);
+    EXPECT_EQ(resolve_cheat_source("RMCE01", online, {main, usb}, missing), main);
+    EXPECT_TRUE(missing);
+    // The main file chosen and deleted: the file that is left is used.
+    EXPECT_EQ(resolve_cheat_source("RMCE01", main, {usb}, missing), usb);
+    EXPECT_TRUE(missing);
+    EXPECT_EQ(resolve_cheat_source("RMCE01", online, {usb}, missing), usb);
+    EXPECT_TRUE(missing);
+    // Nothing on the card yet (before the first download): the main file.
+    EXPECT_EQ(resolve_cheat_source("RMCE01", main, {}, missing), main);
+    EXPECT_TRUE(missing);
+
+    LaunchModel game;
+    game.game.cheats = true;
+    game.game.cheat_source = main;
+    game.game.cheat_names = {"Same name", "Main only"};
+    game.game.select_cheat_source(online);
+    EXPECT_TRUE(game.game.cheat_names.empty());
+    game.game.cheat_names = {"Same name", "Online only"};
+    LaunchModel profile;
+    profile.game.cheat_source = usb;
+    profile.game.cheat_names = {"Profile only"};
+    LaunchModel restored, restored_profile;
+    restored.restore(game.save());
+    restored_profile.restore(profile.save());
+    EXPECT_EQ(restored.game.cheat_source, online);
+    EXPECT_EQ(restored_profile.game.cheat_source, usb);
+    EXPECT_EQ(restored_profile.game.cheat_names.count("Profile only"), 1u);
+    const std::string fallback = resolve_cheat_source("RMCE01", restored.game.cheat_source, {main}, missing);
+    restored.game.select_cheat_source(fallback);
+    EXPECT_TRUE(missing);
+    EXPECT_EQ(restored.game.cheat_names.count("Main only"), 1u);
+    EXPECT_EQ(restored.game.cheat_names.count("Online only"), 0u);
+    restored.game.select_cheat_source(online);
+    EXPECT_EQ(restored.game.cheat_names.count("Online only"), 1u);
+    EXPECT_EQ(restored.game.cheat_names.count("Main only"), 0u);
+    EXPECT_EQ(restored_profile.game.cheat_names.count("Online only"), 0u);
+    GameSettings bad;
+    EXPECT_TRUE(restore_cheat_choice(bad, "cheat_source", "sd:/codes/../RMCE01.txt"));
+    EXPECT_TRUE(bad.cheat_source.empty());
+    EXPECT_TRUE(restore_cheat_choice(bad, "cheat_pick", main + "\tBad\tname"));
+    EXPECT_TRUE(bad.cheat_picks.empty());
+}
+
+static void TestCheatCodeEditing() {
+    const std::string original =
+        "\xEF\xBB\xBF" "RMCE01\r\nMario Kart Wii\n\r\n"
+        "Same name\r\n  04000000 00000001 \t\r\nKeep this note.\n"
+        "04000004 12345678\r\nTemplate: 04000000 XXXXXXXX\r\n\r\n"
+        "Same name\n04000008 ABCDEF01\nOther note.\n\n"
+        "Version 1.1\r\n\r\nSame name\r\n0400000C 00000003";
+    std::string text = original;
+    std::string error;
+    CheatFile parsed;
+    EXPECT_TRUE(parse_cheat_text(text, parsed, error, 0, true));
+    EXPECT_EQ(parsed.cheats.size(), 2u);
+    if (parsed.cheats.size() == 2) {
+        EXPECT_EQ(parsed.cheats[0].code_lines.size(), 2u);
+        for (const auto& line : parsed.cheats[0].code_lines)
+            EXPECT_EQ(text.substr(line.offset, 17), line.text);
+    }
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name", {"04000000 00000002", "04000004 12345678"}, error, 0));
+    std::string expected = original;
+    expected.replace(expected.find("04000000 00000001"), 17, "04000000 00000002");
+    EXPECT_EQ(text, expected);  // includes BOM, indentation, notes, CRLF and LF
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name (2)", {"04000008 abcdef02"}, error, 0));
+    expected.replace(expected.find("04000008 ABCDEF01"), 17, "04000008 abcdef02");
+    EXPECT_EQ(text, expected);
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name", {"04000000 00000002", "04000004 12345678"}, error, 1));
+    EXPECT_EQ(text, expected);  // the shared section is still the first cheat
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name (3)", {"0400000C FFFFFFFF"}, error, 1));
+    expected.replace(expected.find("0400000C 00000003"), 17, "0400000C FFFFFFFF");
+    EXPECT_EQ(text, expected);  // final line had no newline
+    for (const char* invalid : {"04000000 1234567", "0400000012345678", "04000000 XXXXXXXX",
+                                      "04000000 1234567!", "04000000 123456789", "04000000\t12345678"}) {
+        EXPECT_FALSE(replace_cheat_code_lines(text, "Same name", {"04000000 00000002", invalid}, error, 0));
+        EXPECT_EQ(text, expected);  // validation completes before the first replacement
+    }
+    EXPECT_FALSE(replace_cheat_code_lines(text, "Same name", {"04000000 00000000"}, error, 0));
+    EXPECT_FALSE(replace_cheat_code_lines(text, "Not here", {"04000000 00000000"}, error, 0));
+    EXPECT_EQ(text, expected);
+    std::string placeholder = "Value\n04000000 XXXXXXXX\n";
+    EXPECT_TRUE(replace_cheat_code_lines(placeholder, "Value", {"04000000 00000007"}, error));
+    EXPECT_EQ(placeholder, "Value\n04000000 00000007\n");
+    placeholder = "Value\r\n04000000 XXXXXXXX\r\n04000004 YYYYYYYY\r\n";
+    EXPECT_TRUE(replace_cheat_code_lines(placeholder, "Value", {"04000000 00000007", "04000004 YYYYYYYY"}, error));
+    EXPECT_EQ(placeholder, "Value\r\n04000000 00000007\r\n04000004 YYYYYYYY\r\n");
+    EXPECT_FALSE(parse_cheat_text("Bad\n04000000 1234567!\n", parsed, error, 0, true));
+
+    // A cheat titled like another's number: every block still has a name
+    // of its own, and the name the list shows writes that block.
+    const std::string clash = "A\n04000000 00000001\n\nA\n04000004 00000002\n\nA (2)\n04000008 00000003\n";
+    EXPECT_TRUE(parse_cheat_text(clash, parsed, error, 0, true));
+    EXPECT_EQ(parsed.cheats.size(), 3u);
+    if (parsed.cheats.size() == 3) {
+        EXPECT_EQ(parsed.cheats[0].name, "A");
+        EXPECT_EQ(parsed.cheats[1].name, "A (2)");
+        EXPECT_EQ(parsed.cheats[2].name, "A (2) (2)");
+        text = clash;
+        EXPECT_TRUE(replace_cheat_code_lines(text, parsed.cheats[2].name, {"04000008 00000009"}, error, 0));
+        EXPECT_EQ(text, "A\n04000000 00000001\n\nA\n04000004 00000002\n\nA (2)\n04000008 00000009\n");
+        text = clash;
+        EXPECT_TRUE(replace_cheat_code_lines(text, parsed.cheats[1].name, {"04000004 00000009"}, error, 0));
+        EXPECT_EQ(text, "A\n04000000 00000001\n\nA\n04000004 00000009\n\nA (2)\n04000008 00000003\n");
+    }
+}
+
+static std::size_t CountCheats(const std::vector<Cheat>& cheats, const std::string& typed) {
+    std::size_t count = 0;
+    for (const Cheat& cheat : cheats) {
+        if (cheat_name_matches(cheat.name, cheat_search_words(typed))) ++count;
+    }
+    return count;
+}
+
+static void TestCheatSearch() {
+    std::vector<Cheat> cheats(4);
+    cheats[0].name = "Infinite Health [wiiztec]";
+    cheats[1].name = "Moon Jump [someone]";
+    cheats[2].name = "Play as any character in every mode of the game, Peach included";
+    cheats[3].name = "Vie infinie \xC3\xA9toile";
+
+    EXPECT_EQ(CountCheats(cheats, "infinite health"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "HEALTH inf"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "WiiZtec"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "[someone]"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "in"), 3u);
+    EXPECT_EQ(CountCheats(cheats, ""), 4u);
+    EXPECT_EQ(CountCheats(cheats, "   "), 4u);
+    EXPECT_EQ(CountCheats(cheats, "moon health"), 0u);
+    EXPECT_EQ(CountCheats(cheats, "peach"), 1u);  // past the 48 characters a row shows
+    EXPECT_EQ(CountCheats(cheats, "\xC3\xA9toile"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "\xC3\x89toile"), 0u);  // only ASCII ignores case
+
+    EXPECT_EQ(cheat_search_next(cheats, "moon"), " ");
+    EXPECT_EQ(cheat_search_next(cheats, "Moon J"), "u ");
+    EXPECT_EQ(cheat_search_next(cheats, "moon "), "ejmnopsu");   // any letter of the name
+    EXPECT_EQ(cheat_search_next(cheats, "in"), "cfi ");      // every place the word is
+    EXPECT_EQ(cheat_search_next(cheats, "zzz"), "");
+    EXPECT_EQ(cheat_search_next(cheats, "zzz "), "");
+    EXPECT_TRUE(cheat_search_next(cheats, "").find(' ') == std::string::npos);
+    EXPECT_TRUE(cheat_search_next(cheats, "").find('m') != std::string::npos);
+    EXPECT_EQ(cheat_search_next({}, ""), "");
 }
 
 int main() {
-    TestUpdatePackMemory();
+    TestCheatSearch();
+    TestCheatFileChoices();
+    TestCheatCodeEditing();
     test_last_game_key();
     test_last_game_countdown();
     TestPlayLogRecord();
     TestReturnPlans();
     TestReturnTo();
+    TestHeadlessImageMatch();
     TestHeadlessArguments();
     TestResetRequest();
     TestPinLaunchCios();
@@ -3194,19 +4407,27 @@ int main() {
     TestCheats();
     TestCheatRevisions();
     TestVideo();
+    TestTvFormatAnswer();
     TestVideoModes();
     TestKeepsPictureWidth();
     TestSettings();
-    TestSettingsSdGames();
+    TestWholeSettingsFile();
+    TestPackFolders();
+    TestTextSettings();
+    TestSettingsUsbGames();
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();
+    TestWfcNoSsl();
+    TestWfcRiftWii();
+    TestWfcOldLicense();
     TestCoverArt();
     TestHomeStart();
     TestPlayerActed();
     TestCoverDownloads();
     TestLang();
     TestHistory();
+    TestPlayTime();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

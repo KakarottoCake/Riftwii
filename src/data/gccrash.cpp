@@ -34,6 +34,43 @@ bool describe_gc_usb_pads(const std::vector<std::uint8_t>& trace, std::string& t
     return !text.empty();
 }
 
+bool describe_gc_lan(const std::vector<std::uint8_t>& trace, std::string& text) {
+    text.clear();
+    struct LanRecord {
+        std::uint32_t seq, beats, tx, tx_dropped, rx, rx_refused, state, down_drops;
+        std::int32_t last_error;
+    };
+    // Trace sectors are untrusted: bound the scan and the record count.
+    std::vector<LanRecord> records;
+    for (std::size_t at = 0; at + 512 <= trace.size() && at < (2u << 20) && records.size() < 64; at += 512) {
+        const auto read = [&](unsigned index) {
+            const auto* p = trace.data() + at + index * 4;
+            return std::uint32_t(p[0]) << 24 | std::uint32_t(p[1]) << 16 | std::uint32_t(p[2]) << 8 | p[3];
+        };
+        if (read(GC_TR_MAGIC) != GC_TRACE_MAGIC || read(GC_TR_WHERE) != GC_TRACE_BBA) continue;
+        records.push_back({read(GC_TR_SEQ), read(GC_TR_BEATS), read(GC_TR_BBA_TX), read(GC_TR_BBA_TX_DROPPED),
+                           read(GC_TR_BBA_RX), read(GC_TR_BBA_RX_REFUSED), read(GC_TR_BBA_STATE),
+                           read(GC_TR_BBA_DOWN_DROPS), static_cast<std::int32_t>(read(GC_TR_BBA_LAST_ERROR))});
+    }
+    // The trace's last part goes round, so sector order isn't time order.
+    std::sort(records.begin(), records.end(),
+              [](const LanRecord& a, const LanRecord& b) { return a.seq < b.seq; });
+    for (const LanRecord& r : records) {
+        char line[256];
+        // A heartbeat is half a second.
+        std::snprintf(line, sizeof(line),
+                      "%u s: sent %u, transmit drops %u, dropped while it was down %u; "
+                      "received %u, turned away %u; last network error %d; adapter %s, socket %s\n",
+                      static_cast<unsigned>(r.beats / 2), static_cast<unsigned>(r.tx),
+                      static_cast<unsigned>(r.tx_dropped), static_cast<unsigned>(r.down_drops),
+                      static_cast<unsigned>(r.rx), static_cast<unsigned>(r.rx_refused),
+                      static_cast<int>(r.last_error), (r.state & 1u) ? "ready" : "not ready",
+                      (r.state & 2u) ? "open" : "closed");
+        text += line;
+    }
+    return !text.empty();
+}
+
 namespace {
 
 constexpr std::size_t kRecordBytes = 512;
@@ -125,21 +162,23 @@ std::string bt_stage_name(std::uint32_t stage) {
     }
 }
 
-}  // namespace
-
-bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& text) {
+const std::uint8_t* newest_record(const std::vector<std::uint8_t>& trace, bool fatal_only) {
     const std::uint8_t* newest = nullptr;
-    std::uint32_t newest_seq = 0;
     for (std::size_t at = 0; at + kRecordBytes <= trace.size(); at += kRecordBytes) {
         const std::uint8_t* record = trace.data() + at;
         if (word(record, GC_TR_MAGIC) != GC_TRACE_MAGIC) continue;
-        const std::uint32_t seq = word(record, GC_TR_SEQ);
-        if (newest == nullptr || seq > newest_seq) {
-            newest = record;
-            newest_seq = seq;
-        }
+        if (fatal_only && word(record, GC_TR_WHERE) != GC_TRACE_FATAL) continue;
+        if (!newest || word(record, GC_TR_SEQ) > word(newest, GC_TR_SEQ)) newest = record;
     }
+    return newest;
+}
+
+}  // namespace
+
+bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& text) {
+    const std::uint8_t* newest = newest_record(trace, false);
     if (newest == nullptr) return false;
+    const std::uint32_t newest_seq = word(newest, GC_TR_SEQ);
     const std::uint32_t progress = word(newest, GC_TR_BT_PROGRESS);
     const std::uint32_t keys = word(newest, GC_TR_BT_KEYS);
     const std::uint32_t link = word(newest, GC_TR_BT_LINK);
@@ -166,10 +205,9 @@ bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& te
         problems += problem.name;
     }
     if (!problems.empty()) text += "On the way: " + problems + ".\n";
-    if (progress & GC_BT_SEEN_PRO)
+    if (progress & GC_BT_SEEN_PRO) {
         text += "A Wii U Pro Controller connected (extension ID 01 20) and played with the Classic Controller's "
                 "controls.\n";
-    if (progress & GC_BT_SEEN_PRO) {
         // The raw 12-bit range each stick axis reached, to size GC_PRO_STICK_REACH.
         static const char* const kAxes[4] = {"left X", "right X", "left Y", "right Y"};
         text += "Pro Controller stick range (raw, lowest-highest):";
@@ -197,17 +235,7 @@ bool describe_gc_remotes(const std::vector<std::uint8_t>& trace, std::string& te
 }
 
 bool describe_gc_crash(const std::vector<std::uint8_t>& trace, const std::string& game_id, std::string& text) {
-    const std::uint8_t* crash = nullptr;
-    std::uint32_t newest = 0;
-    for (std::size_t at = 0; at + kRecordBytes <= trace.size(); at += kRecordBytes) {
-        const std::uint8_t* record = trace.data() + at;
-        if (word(record, GC_TR_MAGIC) != GC_TRACE_MAGIC || word(record, GC_TR_WHERE) != GC_TRACE_FATAL) continue;
-        const std::uint32_t seq = word(record, GC_TR_SEQ);
-        if (crash == nullptr || seq > newest) {
-            crash = record;
-            newest = seq;
-        }
-    }
+    const std::uint8_t* crash = newest_record(trace, true);
     if (crash == nullptr) return false;
     text = "GameCube game " + (game_id.empty() ? std::string("(unknown)") : game_id) + " crashed: " +
            exception_name(word(crash, GC_TR_EXCEPTION)) + "\n";
@@ -217,7 +245,23 @@ bool describe_gc_crash(const std::vector<std::uint8_t>& trace, const std::string
     text += "r1 " + hex(word(crash, GC_TR_CRASH_R1)) + "  r3 " + hex(word(crash, GC_TR_CRASH_R3)) + "  r4 " +
             hex(word(crash, GC_TR_CRASH_R4)) + "  r5 " + hex(word(crash, GC_TR_CRASH_R5)) + "  r31 " +
             hex(word(crash, GC_TR_CRASH_R31)) + "\n";
-    text += "instruction at SRR0 " + hex(word(crash, GC_TR_CRASH_WORD)) + "\ncalled from";
+    text += "instruction at SRR0 " + hex(word(crash, GC_TR_CRASH_WORD)) + "\n";
+    const auto pc = word(crash, GC_TR_BEAT_PC);
+    if (pc - GC_COUNTER_LINE < 32u && word(crash, GC_TR_COUNTER_TAG) == GC_COUNTER_TAG) {
+        text += "Before the game started, " + hex(pc) + " held " + hex(word(crash, GC_TR_COUNTER_START)) + ". ";
+        const auto guard = word(crash, GC_TR_COUNTER_GUARD);
+        const auto hits = word(crash, GC_TR_GUARD_HITS);
+        if (guard == 0) {
+            text += "The IOS guard was off.\n";
+        } else {
+            text += "The IOS guard restored " + std::to_string(hits) + " word(s).";
+            if (hits != 0)
+                text += " The first change was " + hex(word(crash, GC_TR_GUARD_FIRST_VALUE)) + " at " +
+                        hex(guard + word(crash, GC_TR_GUARD_FIRST_OFFSET)) + ".";
+            text += "\n";
+        }
+    }
+    text += "called from";
     for (unsigned i = 0; i < 4; ++i) {
         const std::uint32_t lr = word(crash, GC_TR_CRASH_CHAIN + i);
         if (lr == 0) break;

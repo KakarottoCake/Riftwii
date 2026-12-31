@@ -1,9 +1,18 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/launch.hpp"
+#include "riftwii/cheats.hpp"
+#include "riftwii/gclan.hpp"
+#include "riftwii/gxpatches.hpp"
+
+#include "riftwii/checkedalloc.hpp"
 
 #include "riftwii/gccard.hpp"
+#include "riftwii/riifs_sync.hpp"
 #include "riftwii/textlines.hpp"
+
+#include <algorithm>
+#include <cstdint>
 
 namespace riftwii {
 namespace {
@@ -94,13 +103,28 @@ bool gc_pal_game(const std::string& id) {
     return pal_regions.find(id[3]) != std::string::npos;
 }
 
-bool gc_widescreen_on(const GameSettings& game, const GcConsoleSettings& console) {
-    // Only when picked for the game. Widening the 3D is experimental: on
-    // a Wii Super Mario Eclipse's colours came out inverted and its picture
-    // doubled with it, so Default keeps the game's own picture whatever
-    // Settings and the Wii's TV say.
-    (void)console;
-    return game.gc_widescreen == "16:9";
+bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
+    if (gc_widescreen_off(id) != GcWidescreenOff::no) return false;
+    if (game.gc_widescreen == "16:9") return true;
+    if (game.gc_widescreen == "game") return false;
+    return console.aspect == "16:9";
+}
+
+TvShape gc_tv_shape(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
+    if (gc_widescreen_on(game, id, console)) return TvShape::Wide;
+    // A choice saved for a game on the off list counts for nothing, as in
+    // gc_widescreen_on: Settings' aspect is what is left for it.
+    const bool own_choice = gc_widescreen_off(id) == GcWidescreenOff::no;
+    if (own_choice && game.gc_widescreen == "game") return TvShape::Console;
+    return console.aspect == "16:9" ? TvShape::Wide : TvShape::FourThree;
+}
+
+TvShape wii_tv_shape(int aspect) {
+    return aspect == 0 ? TvShape::FourThree : aspect == 1 ? TvShape::Wide : TvShape::Console;
+}
+
+std::string default_aspect(const std::string& settings_aspect, bool virtual_console, bool wii_u) {
+    return virtual_console && wii_u ? "4:3" : settings_aspect;
 }
 
 bool gc_progressive_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
@@ -130,6 +154,35 @@ bool gc_line240_on(const GameSettings& game, const std::string& id, const GcCons
 bool gc_sixty_hz_on(const GameSettings& game, const std::string& id) {
     // US and Japanese games are 60 Hz already.
     return gc_pal_game(id) && game.gc_speed == "60";
+}
+
+GcTvSignal gc_tv_signal(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
+    std::string chosen = game.video_mode == "global" ? console.video_mode : game.video_mode;
+    if (chosen == "system") chosen = console.wii_video;
+    if (gc_pal_game(id)) {
+        if (!gc_sixty_hz_on(game, id)) return GcTvSignal::Pal50;
+        return chosen == "ntsc" ? GcTvSignal::Ntsc : GcTvSignal::Pal60;
+    }
+    // 480p is NTSC's own picture.
+    if (gc_progressive_on(game, id, console)) return GcTvSignal::Ntsc;
+    // 240p is 60 Hz like 480i, so it can keep PAL 60's colours (an RGB SCART
+    // cable shows NTSC red or without colour). Unless a signal is picked
+    // (NTSC, PAL 60, PAL 50), it follows the Wii's own TV setting, as a Wii
+    // game's 240p does (boot.cpp): a tester's PAL 60 Wii got NTSC from a US
+    // game in 240p.
+    const bool signal_picked = chosen == "ntsc" || chosen == "pal60" || chosen == "pal50";
+    if (gc_line240_on(game, id, console) && !signal_picked) chosen = console.wii_video;
+    const bool wants_pal = chosen == "pal60" || chosen == "pal50";
+    return wants_pal ? GcTvSignal::Pal60 : GcTvSignal::Ntsc;
+}
+
+const char* gc_tv_signal_name(GcTvSignal signal) {
+    switch (signal) {
+        case GcTvSignal::Pal50: return "PAL 50 Hz";
+        case GcTvSignal::Pal60: return "PAL 60 Hz";
+        case GcTvSignal::Ntsc: break;
+    }
+    return "NTSC";
 }
 
 unsigned gc_volume_boost_db(const GameSettings& game) {
@@ -196,10 +249,10 @@ void PackIndex::add_filter(const DiscFilter& filter) {
     filters_.push_back(std::move(badge_filter));
 }
 
-void PackIndex::add_game(const std::string& game_id) {
+bool PackIndex::add_game(const std::string& game_id) {
     DiscFilter filter;
     filter.game = game_id;
-    filters_.push_back(filter);
+    return try_push_back(filters_, std::move(filter));
 }
 
 bool PackIndex::has_packs(const std::string& game_id) const {
@@ -368,13 +421,110 @@ std::string LaunchModel::pack_save_owner() const {
     return "";
 }
 
-bool LaunchModel::packs_patch_game() const {
-    for (const LaunchPackage& p : packages) {
-        if (!p.enabled || !p.valid || !p.for_disc || p.code_build()) continue;
-        if (p.package.options.empty()) return true;
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) return true;
+namespace {
+bool enabled_for_disc(const LaunchPackage& pack) {
+    return pack.valid && pack.for_disc && pack.enabled && !pack.code_build();
+}
+
+// An enabled pack for this disc that applies: something of it chosen, or
+// no options at all (it applies as a whole). Code builds don't count.
+bool pack_applies(const LaunchPackage& p) {
+    if (!enabled_for_disc(p)) return false;
+    for (const Option& option : p.package.options)
+        if (option.selected != 0 && option.selected <= option.choices.size()) return true;
+    return p.package.options.empty();
+}
+}  // namespace
+
+std::string LaunchModel::pack_gc_controllers() const {
+    for (const LaunchPackage& p : packages)
+        if (!p.package.gc_controllers.empty() && pack_applies(p)) return p.package.gc_controllers;
+    return "";
+}
+
+std::string gc_layout_file(const std::string& pack_path, const std::string& named, std::vector<std::string>* skipped) {
+    // From the folder the pack's XML was read from, on its device
+    // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck). A
+    // network pack's device is its server's folder in the controls
+    // cache, where its copy puts the layout and its gestures, laid out as
+    // on the PC (wii/online/netpacks.cpp).
+    const std::size_t colon = pack_path.find(':');
+    const std::size_t slash = pack_path.find('/');
+    const bool has_device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
+    std::string device = has_device ? pack_path.substr(0, colon + 1) : std::string();
+    std::string rest = has_device ? pack_path.substr(colon + 1) : pack_path;
+    const std::string cache = std::string(kNetworkPackCache) + "/";
+    bool network = false;
+    if (pack_path.compare(0, cache.size(), cache) == 0) {
+        const std::size_t server_end = pack_path.find('/', cache.size());
+        if (server_end != std::string::npos && server_end > cache.size()) {
+            device = std::string(kNetworkControlsCache) + pack_path.substr(cache.size() - 1, server_end - cache.size() + 1);
+            network = true;
+            rest = pack_path.substr(server_end);
+        }
     }
+    const std::size_t last = rest.rfind('/');
+    const std::string folder = last == std::string::npos || last == 0 ? "/" : rest.substr(0, last);
+    std::string resolved;
+    // One that climbs above the card's root from its folder, or is too
+    // long a path once joined to it, is no file (the launch gives the next pack
+    // that names a layout its turn).
+    if (!resolve_path(folder, named, resolved)) {
+        if (skipped != nullptr)
+            skipped->push_back(pack_path + ": its riftwii-layout \"" + named +
+                               "\" isn't a path on the card (it climbs above the card's root, or a network pack's server "
+                               "folder, or is too long)");
+        return "";
+    }
+    // One that comes to the card's root itself names a folder, not a
+    // file (CodeRabbit CLI).
+    if (resolved == "/" || resolved.empty()) {
+        if (skipped != nullptr)
+            skipped->push_back(pack_path + ": its riftwii-layout \"" + named +
+                               "\" names the card's root, not a file");
+        return "";
+    }
+    // A network layout's set has a folder of its own (riifs::copy_controls).
+    if (!network) return device + resolved;
+    std::string set_folder;
+    // One the copy can't keep (a name the card can't take, or too long a
+    // path) is skipped like any other, so it can't hide a later pack's
+    // (CodeRabbit on GitHub, 17 Dec).
+    if (!riifs::controls_set_folder(resolved, set_folder)) {
+        if (skipped != nullptr)
+            skipped->push_back(pack_path + ": its riftwii-layout \"" + named +
+                               "\" can't be copied from the PC (a name the card can't take, or too long a path)");
+        return "";
+    }
+    return device + set_folder + "/" + riifs::kControlsLayoutName;
+}
+
+std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const {
+    for (const LaunchPackage& p : packages) {
+        if (!pack_applies(p)) continue;
+        const std::string named = chosen_gc_layout(p.package);
+        if (named.empty()) continue;
+        const std::string file = gc_layout_file(p.path, named, skipped);
+        if (!file.empty()) return file;
+    }
+    return "";
+}
+
+bool is_controller_form(const std::string& choice) {
+    return choice == "classic" || choice == "nunchuk" || choice == "sideways" ||
+           choice == "pointing" || choice == "gamecube";
+}
+
+std::string LaunchModel::effective_gc_controllers() const {
+    if (is_controller_form(game.gc_controllers))
+        return game.gc_controllers;
+    const std::string from_pack = pack_gc_controllers();
+    return from_pack.empty() ? "off" : from_pack;
+}
+
+bool LaunchModel::packs_patch_game() const {
+    for (const LaunchPackage& p : packages)
+        if (pack_applies(p)) return true;
     return false;
 }
 
@@ -415,12 +565,7 @@ std::vector<std::size_t> LaunchModel::packs_with_nothing_picked() const {
     std::vector<std::size_t> out;
     for (std::size_t i = 0; i < packages.size(); ++i) {
         const LaunchPackage& p = packages[i];
-        // A pack with no options applies as a whole: nothing to pick.
-        if (!p.enabled || !p.valid || !p.for_disc || p.code_build() || p.package.options.empty()) continue;
-        bool picked = false;
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) picked = true;
-        if (!picked) out.push_back(i);
+        if (enabled_for_disc(p) && !pack_applies(p)) out.push_back(i);
     }
     return out;
 }
@@ -460,19 +605,14 @@ SaveOverride resolve_save_override(const std::string& save_mode, const std::stri
     return none;
 }
 
-std::string LaunchModel::save() const {
+std::string LaunchModel::save(const std::string& existing) const {
     // "nand" in a file means "global" (see save_mode), so a picked "On the
     // Wii" has a name of its own. An older RiftWii reads either as "nand".
     const std::string saves = save_mode == "nand" ? "wii" : save_mode;
     std::string text = "*riftwii*\tsaves\t" + saves + "\n";
     // Loader settings only where they differ from the defaults.
     if (game.cheats) text += "*riftwii*\tcheats\ton\n";
-    if (!game.cheat_source.empty()) text += "*riftwii*\tcheat_source\t" + clean(game.cheat_source) + "\n";
-    for (const auto& source : game.cheat_picks) {
-        if (source.first == game.cheat_source) continue;
-        for (const std::string& name : source.second)
-            text += "*riftwii*\tcheat_pick\t" + clean(source.first) + "\t" + clean(name) + "\n";
-    }
+    text += serialize_cheat_choices(game);
     for (const std::string& name : game.cheat_names) text += "*riftwii*\tcheat\t" + clean(name) + "\n";
     if (game.video_width != "global") text += "*riftwii*\tvideo\t" + clean(game.video_width) + "\n";
     if (game.deflicker != "global") text += "*riftwii*\tdeflicker\t" + clean(game.deflicker) + "\n";
@@ -485,6 +625,9 @@ std::string LaunchModel::save() const {
     if (game.aspect != "global") text += "*riftwii*\taspect\t" + clean(game.aspect) + "\n";
     if (game.rumble == "off") text += "*riftwii*\trumble\toff\n";
     if (game.speaker == "off") text += "*riftwii*\tspeaker\toff\n";
+    if (game.crash_logs == "off") text += "*riftwii*\tcrash_logs\toff\n";
+    if (is_controller_form(game.gc_controllers))
+        text += "*riftwii*\tgccontrollers\t" + game.gc_controllers + "\n";
     if (game.region_strings == "on") text += "*riftwii*\tregionstrings\ton\n";
     if (game.nand_source == "real" || game.nand_source == "emu")
         text += "*riftwii*\tnandsource\t" + game.nand_source + "\n";
@@ -505,15 +648,39 @@ std::string LaunchModel::save() const {
     if (game.gc_width != "global") text += "*riftwii*\tgcwidth\t" + clean(game.gc_width) + "\n";
     if (game.gc_speed == "60") text += "*riftwii*\tgcspeed\t60\n";
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
+    if (game.gc_lan == "lan" || game.gc_lan == "host" || game.gc_lan == "join")
+        text += "*riftwii*\tgclan\t" + game.gc_lan + "\n";
+    if (game.gc_lan == "host" && game.gc_lan_public == "on") text += "*riftwii*\tgclanpublic\ton\n";
+    if (!game.gc_lan_host.empty()) {
+        GcLanTarget target;
+        std::string ignored;
+        if (parse_gc_lan_host(game.gc_lan_host, target, ignored))
+            text += "*riftwii*\tgclanhost\t" + format_gc_lan_host(target) + "\n";
+    }
+    std::set<std::string> saved_packs;
     for (const LaunchPackage& p : packages) {
         // Only this game's packs: the file is per game ID, and another
         // game's pack could not be turned on here anyway.
         if (!p.valid || !p.for_disc) continue;
-        text += clean(p.file) + "\t" + (p.enabled ? "on" : "off") + "\n";
+        const std::string file = clean(p.file);
+        if (!existing.empty()) saved_packs.insert(file);
+        text += file + "\t" + (p.enabled ? "on" : "off") + "\n";
         for (const Option& o : p.package.options) {
             const std::string choice = (o.selected == 0 || o.selected > o.choices.size()) ? "" : o.choices[o.selected - 1].name;
-            text += clean(p.file) + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
+            text += file + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
         }
+    }
+    // A drive may be unplugged or a pack may have been left out of the
+    // scan. Keep its choices without activating it on this launch.
+    LineReader lines(existing);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0) continue;
+        const std::string file = line.substr(0, tab);
+        if (file == "*riftwii*" || saved_packs.count(file) != 0) continue;
+        text += line + '\n';
     }
     return text;
 }
@@ -523,24 +690,21 @@ void LaunchModel::forget_game_choices() {
     game = GameSettings{};
 }
 
-void GameSettings::select_cheat_source(const std::string& path) {
-    if (cheat_source == path) return;
-    // Old choices belonged to RiftWii's file; callers migrate its empty key.
-    cheat_picks[cheat_source] = cheat_names;
-    const auto saved = cheat_picks.find(path);
-    cheat_names = saved == cheat_picks.end() ? std::set<std::string>{} : saved->second;
-    cheat_source = path;
-}
-
 void LaunchModel::restore(const std::string& text) {
     // Apply choices before package on/off state.  A legacy enabled simple
     // package may have an explicitly saved empty choice from before the
     // one-choice convenience existed; normalize that exact shape after all
     // records are known, regardless of their line ordering.
     std::vector<int> restored_enabled(packages.size(), -1);
+    // The line each pack's record starts on: save() writes the packs the
+    // last scan found before the kept lines of absent ones, so an earlier
+    // record holds the newer pick of an option two packs share.
+    std::vector<std::size_t> first_line(packages.size(), SIZE_MAX);
+    std::size_t line_number = 0;
     LineReader lines(text);
     std::string line;
     while (lines.next(line)) {
+        ++line_number;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
         const std::size_t t1 = line.find('\t');
@@ -560,12 +724,8 @@ void LaunchModel::restore(const std::string& text) {
                 else if (value == "separate" || value == "fresh" || value == "emunand") save_mode = value;
             } else if (key == "cheats") {
                 game.cheats = value == "on";
-            } else if (key == "cheat_source") {
-                game.cheat_source = value;
-            } else if (key == "cheat_pick") {
-                const std::size_t tab = value.find('\t');
-                if (tab != std::string::npos && tab + 1 < value.size())
-                    game.cheat_picks[value.substr(0, tab)].insert(value.substr(tab + 1));
+            } else if (restore_cheat_choice(game, key, value)) {
+                // Cheat files and their picks share the bounded data parser.
             } else if (key == "cheat") {
                 if (!value.empty()) game.cheat_names.insert(value);
             } else if (key == "video" && !value.empty()) {
@@ -590,6 +750,10 @@ void LaunchModel::restore(const std::string& text) {
                 game.rumble = value == "off" ? "off" : "on";
             } else if (key == "speaker") {
                 game.speaker = value == "off" ? "off" : "on";
+            } else if (key == "crash_logs") {
+                game.crash_logs = value == "off" ? "off" : "on";
+            } else if (key == "gccontrollers") {
+                game.gc_controllers = is_controller_form(value) ? value : "off";
             } else if (key == "regionstrings") {
                 game.region_strings = value == "on" ? "on" : "off";
             } else if (key == "nandsource") {
@@ -620,6 +784,14 @@ void LaunchModel::restore(const std::string& text) {
                 game.gc_speed = value == "60" ? "60" : "50";
             } else if (key == "gcvolume") {
                 game.gc_volume = value == "3" || value == "6" ? value : "off";
+            } else if (key == "gclan") {
+                game.gc_lan = (value == "lan" || value == "host" || value == "join") ? value : "off";
+            } else if (key == "gclanpublic") {
+                game.gc_lan_public = value == "on" ? "on" : "off";
+            } else if (key == "gclanhost") {
+                GcLanTarget target;
+                std::string ignored;
+                game.gc_lan_host = parse_gc_lan_host(value, target, ignored) ? format_gc_lan_host(target) : std::string();
             }
             continue;
         }
@@ -631,6 +803,7 @@ void LaunchModel::restore(const std::string& text) {
             }
         }
         if (index == packages.size() || !packages[index].valid) continue;
+        first_line[index] = std::min(first_line[index], line_number);
         const std::size_t t2 = line.find('\t', t1 + 1);
         if (t2 == std::string::npos) {
             const std::string state = line.substr(t1 + 1);
@@ -652,6 +825,37 @@ void LaunchModel::restore(const std::string& text) {
             // Package Off is non-destructive: leave every saved choice as it
             // was, including the one choice of a simple package.
             packages[i].enabled = false;
+        }
+    }
+    keep_one_pick_per_shared_option(first_line);
+}
+
+void LaunchModel::keep_one_pick_per_shared_option(const std::vector<std::size_t>& first_line) {
+    // Picking a shared option clears the other packs' copies (cycle), but a
+    // pack missing from a scan kept its old pick in the file. Restoring both
+    // would play two choices of one option. A pick in a pack that is on
+    // wins over one in a pack that is off (which plays nothing); between
+    // equals, the earlier, newer record.
+    const auto better = [&](const OptionRef& a, const OptionRef& b) {
+        const bool a_on = packages[a.package].enabled;
+        const bool b_on = packages[b.package].enabled;
+        if (a_on != b_on) return a_on;
+        return first_line[a.package] < first_line[b.package];
+    };
+    for (std::size_t i = 0; i < packages.size(); ++i) {
+        for (std::size_t k = 0; k < packages[i].package.options.size(); ++k) {
+            if (packages[i].package.options[k].selected == 0) continue;
+            const std::vector<OptionRef> group = merge_group(i, k);
+            if (group.size() < 2) continue;
+            std::size_t keep = group.size();
+            for (std::size_t g = 0; g < group.size(); ++g) {
+                const OptionRef& r = group[g];
+                if (packages[r.package].package.options[r.option].selected == 0) continue;
+                if (keep == group.size() || better(r, group[keep])) keep = g;
+            }
+            for (std::size_t g = 0; g < group.size(); ++g) {
+                if (g != keep) packages[group[g].package].package.options[group[g].option].selected = 0;
+            }
         }
     }
 }

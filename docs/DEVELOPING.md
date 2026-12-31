@@ -1,7 +1,7 @@
 # Developing RiftWii
 
-Start with `ARCHITECTURE.md` for the map of the code. This page covers
-building, testing and releasing.
+Start with `MAP.md` for where the code is and `ARCHITECTURE.md` for how it
+works together. This page covers building, testing and releasing.
 
 ## Building
 
@@ -21,25 +21,33 @@ make -f Makefile.wii
 
 The host build needs zlib's headers and library (`zlib1g-dev` on Debian/Ubuntu,
 `zlib-devel` in devkitPro's MSYS2), for the streaming ZIP reader and its tests.
+With Python 3 installed, `ctest` also runs the offline tool tests and three
+GameCube loader checks. The theme picture test needs Pillow. Install it with
+`python3 -m pip install Pillow` or `py -3 -m pip install Pillow` on Windows. `vsd_entries`
+shows as skipped until the Wii build makes `build-runtime/riftwii_vsd.bin`.
+The Wii CI job requires that file and checks its entry points.
 
 The Wii build needs devkitPPC, libogc, libfat and the portlibs `Makefile.wii`
 lists (FreeType, zlib, libogg/tremor), and the `zstd` command-line
-tool (devkitPro's MSYS2 has it), which packs the runtime blobs, the menu
-font, the translations and the GPL text. Python 3 then adds the font,
-the translations and the GPL to `riftwii.dol` as the start-up stash
-(`tools/dol_stash.py`, [MEMORY.md](MEMORY.md)); `riftwii.elf` has no
-stash and stops at the menu font if started directly. Last, the DOL is
+tool (devkitPro's MSYS2 has it), which packs the runtime blobs, the
+translations and the GPL text. Python 3 then adds the translations and the
+GPL to `riftwii.dol` as the start-up stash (`tools/dol_stash.py`,
+[MEMORY.md](MEMORY.md)); `riftwii.elf` has no stash. The menu font is not
+in the DOL at all: it ships as `apps/riftwii/font.ttf` next to it. Last, the DOL is
 packed (`tools/pack_dol.py`): its sections Zstandard-compressed behind a
 small stub (`runtime/dolpack/`) that unpacks them when it starts, about
 half the file the in-app update downloads and the Homebrew Channel reads.
 The unpacked DOL stays as `build_wii/riftwii-unpacked.dol`, which the
 plugin check and `tools/size_report.py` read. `make -f Makefile.wii
 PACK=0` leaves `riftwii.dol` unpacked (for bisecting a start-up problem).
-A packed DOL that does not unpack whole turns the screen red and stops. It first builds the
-two in-game blobs with `Makefile.runtime` (`build-runtime/riftwii_rt.bin`,
-the resident runtime, and `riftwii_pad.bin`, the pad hook), checking that
-each is position-independent, then embeds them with the font, the
-translations and the Gecko code handler.
+A packed DOL that does not unpack whole turns the screen red and stops.
+Before the DOL, `Makefile.runtime` builds the in-game blobs into
+`build-runtime/` (the resident runtime and its RVZ build, the pad hooks,
+screenshots, the crash recorder, the Wii Remote log, the virtual SD card,
+the GameCube blob, the return stub and the DOL's unpacker; MAP.md's
+`runtime/` table lists them), linking each at two addresses to check it is
+position-independent. The DOL embeds them with the Gecko code handler; the
+GameCube ones go into the `gamecube` plugin instead.
 
 The plugins ([PLUGINS.md](PLUGINS.md)) are built in the same `make`,
 before the DOL, by `Makefile.plugin` (`make -f Makefile.wii plugins`
@@ -70,13 +78,21 @@ Things that bite:
 
 ## Tests
 
-`ctest` runs over 100 suites, one per area (`tests/<area>_tests.cpp`): the XML
+`ctest` runs nearly 300 suites, mostly one per area (`tests/<area>_tests.cpp`): the XML
 parser and planner, the patch engine, FST and disc parsing, FAT32 and
 NTFS walkers, the WBFS mapper and WBFS drives, the resident runtime's C code (compiled
 for the host with fake IOS calls), the FAT32 and NTFS engines, the
 GameCube adapter driver and the PAD search, the titles, cheats and
 settings files. The in-game code is built for both the host (tests) and
 the Wii from the same sources.
+
+CI runs the suites twice on Linux: as built above, with no build type, and
+again with `-O2` (`-DCMAKE_C_FLAGS=-O2 -DCMAKE_CXX_FLAGS=-O2`), because the
+Wii build is optimised and some bugs only show once the compiler optimises.
+A few suites only run on x86-64 Linux: the low-memory ones (`rtfs`, `rtfat`,
+`hook`, `rvz` and their differentials) need memory below 4 GiB, and some
+others need the linker's `--wrap` (Linux and MSYS2 only). Elsewhere they are
+skipped or not built, which is expected.
 
 Translations: `python tools/lang_source.py` checks that every table entry
 is still in the menu's sources and writes `wii/lang/*.po`. New Japanese
@@ -114,11 +130,41 @@ Two scripts on the card drive a run without hands on a controller:
   line, logging to `sd:/riftwii/autorun.log`: `disc`, `sd <path-or-id>
   [cios]`, `usb <path-or-id> [cios]`, `probe`, `layout`, `meta [dir]`,
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
-  `set <option>=<choice>`, `replace`/`grow`/`sdreplace`/`sdgrow <disc
-  path> <sd path>`, `keep <disc path>`, `hook`, `nofallback`, `boot`,
-  `launch`, `channelread <16-digit-title>` (reads a channel's program,
+  `set <option>=<choice>`, `hook`, `nofallback`, `boot`,
+  `launch`, `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
+  (a room code in place of the address joins through the meeting server),
+  `channelread <16-digit-title>` (reads a channel's program,
   ticket and certificates as a launch does, without starting it) and
-  `channelboot <16-digit-title>` (reads them and starts the channel). The driver is in the test build only:
+  `channelboot <16-digit-title>` (reads them and starts the channel),
+  `returncopy <sd:/folder> <16-digit-title>` (copies the return channel
+  and the IOS it starts on from the Wii's own NAND, where both must be
+  installed, into that emulated NAND, as a launch from it does; it fills
+  in an existing emulated NAND and does not make a new one).
+  For a two-player test, select the same game on both cards first (`disc`,
+  `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
+  on one and `room join <host-ip>:53801 53802` on the other. Start the
+  host first. The default local ports are 53790 and 53791. Use matching
+  test plugins. The room saves `netplay.txt`, passes keys in memory and
+  launches automatically, also with `online = off` on the card. `room host code` also asks the live meeting
+  server for a room code and, in a test build only, writes it to `autorun.log`
+  (`Test build only, room code: ...`) for the other side's `room join
+  <code>`. The test room skips router setup, but the game
+  launch still uses the normal network settings. For three or four Wiis,
+  start the extra guests with the same host address and a different local
+  port each. The Wii test host waits six seconds after the last room size
+  change and needs a reply from each guest before starting.
+  `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`
+  on the network worker and logs every game's safe share label, relative
+  path, size, format, ID6 and title. It waits for the scan before the next
+  command; passwords and bad configuration lines are never logged.
+  `netshare <address> <path> [cios]` picks an RVZ on a share as the game
+  (then `launch`), and the line is logged without its address. See
+  [NETSHARES.md](NETSHARES.md) for server setup and limits.
+  `pastetest` sends one line of made-up text to each problem-report paste
+  site (dpaste.com, mclo.gs, paste.c-net.org) through the Wii's own TLS and
+  HTTP code and logs each site's answer, so a site that changed or stopped
+  taking uploads shows up without sending anyone's report.
+  The driver is in the test build only:
   `make -f Makefile.wii TEST=1` (the DOL is `riftwii.dol` again, so keep a
   copy of the release one). A release build leaves `wii/launch/autorun.cpp`
   out, and with an `autorun.txt` on the card it starts the menu and logs one
@@ -128,26 +174,51 @@ Two scripts on the card drive a run without hands on a controller:
   build must act like the release one, so a test that needs the release
   build's room must not pass on the test build's extra: use the artificial
   limits below (`test_limits.txt`) to hold the memory back. CI builds both.
-- `sd:/riftwii/guiscript.txt` plays input into the menu and saves
-  screenshots (`wait`, `point`, `nopoint`, `press`, `hold`, `release`,
-  `glide`, `shot`, `finalshot`, `slowmo <factor>` to stretch every
-  transition for frame-by-frame screenshots, and `failnext` and `crash`
-  to test the way back from a failed launch and the crash screen; see
+- `sd:/riftwii/guiscript.txt` (test builds only, like `autorun.txt`: a
+  release build logs that it ignored the file) plays input into the menu and saves
+  screenshots (`wait`, `point`, `nopoint`, `press`, `gcpress` for a GameCube
+  controller's A or B on port 1, `hold`, `release`,
+  `glide`, `shot`, `slowmo <factor>` to stretch every
+  transition for frame-by-frame screenshots, `failnext` and `crash`
+  to test the way back from a failed launch and the crash screen, and
+  `poweroff` as the last line to end the Dolphin run; see
   `wii/menu/guiscript.hpp`). After a restart the menu reads
   `guiscript-restart.txt` instead. Pull the screenshots (and
   `crashscreen.bmp`) out of the SD image afterwards.
+- `sd:/riftwii/test_netplay_menu` (an empty file, test builds only) lets
+  such a script open the netplay pages with `online = off` on the card. The
+  room then asks the live meeting server for a code, and does not ask the
+  router to open its port.
 
 - GameCube games have test switches too: empty files in
   `sd:/riftwii/gc/test/`, read only from there so a stray file among a
   player's cards, saves and controls cannot set one. `trace` enables repeated
   SD trace writes for diagnostics; normally only a crash writes a record,
   preserving its problem report without periodic writes during play. Full
-  tracing can itself cause stutter. PAD diagnostics are coalesced until the
+  tracing can itself cause stutter. After a disc music request, heartbeats
+  appear as `where=stream` in `py -3.13 tools/gc_trace.py trace.bin --all`.
+  Compare `stream_fetched` and `stream_consumed` (bytes read and decoded
+  for this playback), `ai_vr` (stream volume, one byte per channel) and
+  `ai_cr` (bit 0 enables playback). `ai_sc` is the hardware sample counter;
+  RiftWii's software mixer does not need it to advance. The last track
+  stays visible after cancellation; check `stream_playing` too.
+  PAD diagnostics are coalesced until the
   next heartbeat, so their timestamp and live SI registers describe that
   later sample rather than the triggering PADRead. Without `trace`, a hang
   has no saved heartbeat history, and a normal exit has no saved Bluetooth
-  history; runtime counters remain in RAM. `press` (presses on
-  port 1), `leave` (holds the way back), `crash` and `crashblack` (a
+  history; runtime counters remain in RAM. The switches that act for the
+  player work only in the test build (`make -f Makefile.wii TEST=1`, which
+  builds the plugins with `RT_TEST_BUILD`); a release build names them in
+  `boot.log` and ignores them, so a file left from a test run or dropped by a
+  pack's zip cannot press buttons, crash or restart a game. These are
+  `press`, `leave`, `crash`, `crashblack`, `streamonly`, `rumbletest`,
+  `reset`, `exec` and `discchange`, beside `fakeremote` and `fakepro`.
+  The release blob leaves their code out too, so every GameCube game keeps
+  those bytes of MEM1 (`GC_TEST_ONLY_FLAGS`, `runtime/gc/gc_rt.h`).
+  The rest (`trace`, `sd_slow`, `nowiden`, `keeparam`, `novihook`,
+  `nomotor`, `nosisample`, `handover480p`, `handover480i`, `avekeep`,
+  `nodsppatch`, `noarhold`, `nobt`) work in both builds, for testers'
+  runs on a Wii. `press` (presses on port 1), `leave` (holds the way back), `crash` and `crashblack` (a
   crash on purpose, also on a blanked screen), `streamonly` (disc music
   alone), `nowiden` (16:9's hook without the widening), `keeparam` (ARAM
   addresses as the SDK gives them), `fakeremote` (a made-up Wii Remote
@@ -159,14 +230,25 @@ Two scripts on the card drive a run without hands on a controller:
   480p only through the game's own mode), `nomotor` (PADControlMotor not
   hooked), `nosisample` (the SI's polling interrupt kept off, as on a Wii
   with no GameCube controller plugged in, so the PAD sampling stand-in
-  runs), `handover480i` (an NTSC game given 480p handed over in 480i, as earlier
+  runs), `nodsppatch` (the game's sound program left unpatched on a Wii),
+  `noarhold` (ARAM DMA interrupts fire at once, without RiftWii's hold-back
+  alarm), `nobt` (no Wii Remotes during the game: their Bluetooth is left
+  alone), `handover480i` (an NTSC game given 480p handed over in 480i, as earlier
   builds did), `handover480p` (an NTSC game handed over with the VI and the
   Wii's video encoder already in NTSC 480p instead of 480i), `avekeep`
   (the encoder left as the menu's own mode set it, not set to the game's
   region; both for red and blue swapped in 480p) `exec` (a switch to another program at the 1500th pad read, to the
   disc's own with the argument `rwtest`: `sd:/riftwii/gc/exec.txt` is
-  written, the game leaves, and RiftWii's next start launches it again)
-  and `reset` (the blob presses Reset twice, the
+  written, the game leaves, and RiftWii's next start launches it again),
+  `discchange` (with a disc 2 beside the game: the blob stops the motor
+  itself at the 1500th and 2200th pad reads, so a two-disc game's change
+  can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
+  GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
+  Broadband Adapter so a game sees one, and bridges Ethernet frames over
+  UDP port 53780 when Wi-Fi is up, falling back to stage 2 drop-only mode
+  if network setup fails. Use `tools/gcnet_peer.py` on a PC on the same LAN,
+  optionally with `--echo-arp`, to inspect frames and test ARP replies) and
+  `reset` (the blob presses Reset twice, the
   restart, `GC_FLAG_RESET_TEST`). The first GameCube
   line of `sd:/riftwii/boot.log` lists the ones that are on. The test
   remote's results take the `projection_callers` words of the trace
@@ -183,26 +265,34 @@ Two scripts on the card drive a run without hands on a controller:
   runs the EXI hook trampolines and the DVDLow and load hook trampolines
   of `runtime/gc/gc_entry.S` and of its old copy in
   `tests/fixtures/gc-legacy/` with the same game registers (Unicorn); the
-  reset and exception (fatal) hooks are not covered. Both copies must
+  reset and exception (fatal) hooks are not covered. The current blob is
+  entered as a game enters it: its front set up as the loader does, at
+  MEM1's top, and its body run from a copy in MEM2. Both copies must
   make the same calls with the same arguments and
   leave the same stack and the same registers, except the scratch
-  registers the new trampolines use: r12 for the EXI hooks, r11, r12 and
-  CTR for the DVDLow and load hooks (all volatile in the PowerPC EABI, so
-  no caller relies on them). It is a manual check: it needs devkitPPC and
+  registers the new trampolines use: r12 and CTR for the EXI hooks (the
+  far jumps'), r11, r12 and CTR for the DVDLow and load hooks (all
+  volatile in the PowerPC EABI, and each hook is entered at a function's
+  first word, so no caller relies on them). It is a manual check: it needs devkitPPC and
   `pip install unicorn`, and neither ctest nor CI runs it.
 
   `py -3.13 tools/gc_io_emutest.py --devkitppc C:/devkitPro/devkitPPC`
   checks the built PowerPC worker with Unicorn (`pip install unicorn`)
   and devkitPro's zstd executable. It exercises slow IOS completions,
   preserved registers/stack, SD/USB bytes, replacement commands, stream
-  cancellation, save changes during writes, and a compressed RVZ group.
+  cancellation, refills without controller polls, ring wrap across USB
+  fragments, save changes during writes, and a compressed RVZ group.
   Its simulated instruction clock is a deadline test, not a hardware
   performance measurement, and it does not replace game tests in Dolphin.
   `--keep-going` runs every test after a failure and lists the failures.
-  Some tests are out of date with the blob (they call `gc_bt_poll` and
-  `gc_card_flush`, which LTO now splits, treat the card's dirty map as
-  inline bytes, and look for zstd under msys2), so those fail until they
-  are brought up to date.
+  It calls blob functions by their symbol in the ELF, so each must keep its
+  symbol through LTO. The ones LTO was seen to inline or split
+  (`gc_bt_poll`, `gc_card_flush`) are marked `GC_EMUTEST_ENTRY`
+  (`runtime/gc/gc_rt.h`), which keeps them whole; the rest keep theirs today.
+  A call to one that has lost its symbol stops with a message naming it:
+  mark that one too. Marking costs the game a little speed, so only the
+  functions that need it are marked. It finds zstd on `PATH` first, then
+  under devkitPro's MSYS2.
 
 Dolphin cannot run a d2x cIOS, so SD and USB image boot can only be
 checked on a Wii (`docs/USB_HARDWARE_TEST.md`). What Dolphin does check
@@ -216,16 +306,10 @@ Gecko lines and Dolphin's DI and SD logs), savegames, and heap placement
 nothing else does, and logs every step to `session.log`:
 
 ```
-load selftest
+load gamecube
 ```
 
-`selftest` (`plugins/selftest/`) logs its version, the address its code
-runs from, a value computed through relocated function pointers (it must
-come out `0x8af4bb0e`), a block from the plugin arena, and a read of the
-test file through the host table; then its probe and, when the menu
-closes, its shutdown. A line `crash` in the same file makes it crash on
-purpose after that, to check that the crash screen and `crash.txt` name
-`plugin selftest +0x...`. The plugins are read from the running DOL's
+The plugins are read from the running DOL's
 folder (`argv[0]`, else `sd:/apps/riftwii/plugins/`; Dolphin passes no
 path), or from `plugins = <folder>` in `settings.txt`.
 
@@ -257,8 +341,22 @@ never written out and Bluetooth addresses keep only their last byte.
 It is on when the menu saw a Wii U Pro Controller: a pairing alone is not
 enough, because the log takes 43 KB of the game's MEM2 and the blob 10 KB of
 MEM1 (Newer Super Mario Bros. Wii from an RVZ ran out of MEM2 with them).
-`wpad_log = on` in `settings.txt` keeps it for every launch (Dolphin tests),
-`wpad_log = off` never. Not in code builds or games that clear MEM1's top.
+`wpad_log = on` in `settings.txt` keeps it for every launch but code builds
+(Dolphin tests, while a code build needs `pro_controller = every`, below),
+`wpad_log = off` never. Not in games that clear MEM1's top. A code build
+(Super Smash Bros. REX, Project+, the Project M mods) has no room for the
+log: it gets the Pro Controller translator alone (`riftwii_wlog_translate`,
+about 9 KB), at the top of the game's MEM2 below the adapter's code and the
+crash recorder, through jumps in low memory, when the menu saw a Pro
+(`pro_controller = every` in Dolphin). It stays out where it doesn't fit,
+where a code in the list writes into its memory, or where the game's MEM2
+set-up isn't one RiftWii knows how to run code from. boot.log says which,
+except where the log ends before the plan (a virtual SD card on the SD card,
+or the game-time runtime reading the SD card): it then says only that the
+translator was wanted, and the rest is on screen. A code in the run before
+the game that changes its memory, or moves the MEM2 arena's end over it,
+takes its hook back out (as the adapter's check does for its own code).
+Codes that change it later, while the game runs, aren't seen.
 
 Test builds (`make -f Makefile.wii WII_DEFINES=-DRIFTWII_TEST_LIMITS`) can
 also run a game short of memory, to find out whether a crash is one:
@@ -321,7 +419,14 @@ fades out before the reload either way). `identify` lets a
 WiiWare or Virtual Console game start with RiftWii's loader even when ES
 won't run it as its own title (only for testing in Dolphin, whose ES
 refuses that to anything but the Wii Menu; the game's saves may not open).
-`reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
+`padmem2` puts the in-game pad code (the GameCube adapter and the
+stand-in) back below the MEM1 arena's top, where it was before it moved to
+MEM2, for a game that turns out not to run code from MEM2 (it then belongs
+in `game_runs_no_mem2_code`). It leaves a code build and a game that clears
+MEM1's top alone: they keep the pad code at MEM2's top, and one of those
+games that runs no code from MEM2 gets none either way. `netmem2` does the
+same for netplay's code and the resident runtime's in a netplay game. `netaudio` leaves the sound chip
+at the menu's 48 kHz for a netplay game (docs/WIINETPLAY.md). `reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
 start the game again through the RiftWii channel
 ([HEADLESS.md](HEADLESS.md)). `slotb` keeps the codes that write to memory
 card slot B on a Wii U (a USB Gecko log; RiftWii switches them off there,
@@ -343,12 +448,28 @@ without folder sync and scores it (PASS or BLACK); `sim_matrix.sh` runs
 every code-build card with the extras on and off. Test builds' keys in
 `test_limits.txt`: `wii_u_card_slots = 1` treats the console as a Wii U
 with no memory card slots, so the slot B codes are switched off in Dolphin
-too; `console_type_as_wii = 1` writes the console type in
+too; `wii_u_picture = 1` treats it as a Wii U where the picture's shape is
+set (`wii/core/tvshape.cpp`), so the writes show in Gecko's or Dolphin's
+boot.log; `console_type_as_wii = 1` writes the console type in
 Dolphin as on a console. Dolphin's IOS leaves MEM2's top where the same
 IOS does on a Wii (0x935e0000 under Brawl's IOS36, 0x933e0000 under
 IOS58), so a game needs no squeeze to have a Wii's memory;
 `wii_mem2_top = 1` forces IOS58's layout, and `game_mem2_top_kib`
 alone builds a layout no Wii has (Project+ goes black in it).
+
+Dolphin has no cIOS and Gecko can't read its slots, so neither shows the
+cIOS reminder before an SD or USB game ("Your cIOS is out of date", "Your
+cIOS installation is incomplete"). In a test build,
+`sd:/riftwii/test_cios.txt` stands in for the slots, one a line:
+`249 current`, `251 old d2x v5`, `250 notd2x` or `248 empty`.
+
+A slow network, as a real Wii's Wi-Fi often is (Dolphin uses the PC's):
+in a test build, `sd:/riftwii/test_slow_net.txt` makes every download
+through `HttpGet` (covers, 3D covers, boxes) slower, one `name value` a
+line: `rate_kbps 32` (KiB a second), `latency_ms 1500` (added to each),
+`stall_every 5` (every 5th times out), `outage_after 2` with
+`outage_count 4` (downloads 3 to 6 time out, a dropped connection). The
+log's first download names the settings. The release build leaves it out.
 
 `debug_crash` in `settings.txt` (with `debug_off`, not in `test_limits.txt`)
 breaks the game on purpose, to try the crash recorder: `debug_crash = pad` puts a read from address 0x28 at the
@@ -362,7 +483,10 @@ the menu writes `sd:/riftwii/gamecrash.txt` (an autorun start skips it). Never l
 (1 to 60) after its main thread first sleeps, through its own
 OSRestart(0) as the HOME Menu's Reset does, so the Reset can be tried in
 Dolphin without driving a controller (a stub at 0x80001200 on the game's
-OSSleepThread; `apply_debug_reset` in `wii/launch/boot.cpp`). `debug_gecko = on` has the
+OSSleepThread; `apply_debug_reset` in `wii/launch/boot.cpp`). It needs
+OSSleepThread's first word free, so it is not set up when the adapter's hook
+has the way back on (both take that word): drive the HOME Menu with a
+Wii Remote then (Felk's `set_wiimote_buttons`). `debug_gecko = on` has the
 runtime report every disc read it sees over the USB Gecko in slot B
 (Dolphin's: `SlotB = 7`, TCP port 55020, or the next ports up to 55023
 when the first is still taken, `tools/dolphin/gecko_log.py`):
@@ -432,6 +556,59 @@ lines name them, the one the GPU stopped in first. Drawing is slower with
 it. Off by default; a GX buffer that filled up is logged either way
 (`Graphics: the menu's drawing ran ahead of the GPU`).
 
+## Issue triage
+
+`.github/workflows/triage.yml` runs `tools/issue_triage.py` on every new
+issue and pull request. It uses plain word rules (no AI, no outside service, no secrets):
+
+For issues:
+
+- **Kind:** `bug`, `enhancement` or `question`, mostly from the title. When
+  the rules aren't sure, the issue gets none and waits for a person. A kind
+  someone already picked stays.
+- **Area:** `gamecube`, `controllers`, `mods`, `netplay`, `wii u`, from the title or the
+  answers in the bug and controller override forms (`.github/ISSUE_TEMPLATE/`).
+- **`needs report`:** a bug without a problem report link, one of RiftWii's log
+  files or a crash record. The workflow also posts one comment that says how to send a report.
+  It doesn't ask maintainers, the controller override form, or reports about
+  how the menu looks. The label comes off when the player
+  comments, whatever they say, or adds the link to the issue.
+
+For pull requests, when their first CI run starts, or else at the next CI run of anything:
+
+- **Kind:** `bug` or `enhancement`, only when the title makes it plain
+  ("no longer freezes", "Add ...").
+- **Area:** the same as for issues, from the title or when at least half of
+  the changed code belongs to it, plus `menu`, `storage`, `channel`,
+  `launching` and `network` from the code. The last two only count files that
+  belong to no other area.
+- **`documentation`** or **`tests and tools`:** nothing else changed. A
+  tool that makes something that ships (the packed DOL, the art) doesn't count.
+- **None of these:** the area its title is about, or else the one most of its
+  files belong to. A file no area has (`wii/core/`, for example) counts as
+  `menu`, and a tool that only packs RiftWii as `tests and tools`. That can be a loose fit, but no pull request is left without a label.
+
+A later push only adds labels while the workflow hasn't added any and nobody
+has taken one off, so a label someone removed doesn't come back. A pull request
+without a CI run of its own (it isn't for main, or it has a merge conflict) gets
+its labels at the next CI run of any other pull request, of main or by hand:
+each one also looks for open pull requests that have no label yet.
+
+It never closes, assigns or removes anything else. A label the repository
+doesn't have yet is made the first time it is needed. Actions > Issue triage >
+Run workflow labels one older issue or pull request by its number, without a
+comment.
+
+To see what the rules make of an issue (not a pull request), without changing it:
+
+```bash
+gh api repos/KakarottoCake/Riftwii/issues/909 > issue.json
+python3 tools/issue_triage.py --issue-file issue.json
+```
+
+A wrong label is a rule to fix in `tools/issue_triage.py`, with the issue's
+title added to `tests/issue_triage_tests.py`.
+
 ## Releasing
 
 ### The release workflow
@@ -456,6 +633,11 @@ has every step, check and error in full). Before running it:
    the run's summary shows the filled-in notes and Discord message, and
    its artifact holds the zip, `riftwii.dol`, `riftwii-update.pack` and
    both texts, for a last look (and a run in Dolphin) before they go out.
+   Then have a tester start that artifact's `riftwii.dol` on a real Wii,
+   from the Homebrew Channel and from the RiftWii channel, and publish
+   only once it reaches the menu. Dolphin does not model everything a
+   console does at start-up: 2611-239 ran in Dolphin and failed on every
+   Wii (`docs/MEMORY.md`, "The 16 MiB line").
 4. Run it again with **publish**. It makes the release `vYYMM-N`, titled
    "RiftWii YYMM-N", as the latest release, with the three files; then,
    unless the Discord box is unticked, it posts the message and its
@@ -562,8 +744,8 @@ py -3.13 tools/release_notes.py render --version YYMM-N --dol riftwii.dol --out 
 6. When a third-party piece is added: a row in `NOTICE.md` (what, where
    from with the commit, license), `SPDX-FileCopyrightText` lines (one per
    holder, above the license line) in each file that follows it, and a
-   line in the README's Credits and in
-   `wii/menu/credits.cpp`. Binaries built from someone else's source ship
+   line in `CREDITS.md` and in
+   `wii/menu/credits.txt`. Binaries built from someone else's source ship
    with that source, as `vendor-gecko/` does.
 
 ### How an update is trusted

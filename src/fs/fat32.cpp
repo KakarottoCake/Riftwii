@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/fat32.hpp"
+#include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagevolume.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -24,42 +29,6 @@ constexpr std::uint8_t kAttrReadOnly = 0x01, kAttrHidden = 0x02, kAttrSystem = 0
                        kAttrDirectory = 0x10;
 constexpr std::uint8_t kAttrLfn = kAttrReadOnly | kAttrHidden | kAttrSystem | kAttrLabel;
 constexpr std::uint8_t kAttrMask = 0x3F;
-
-std::uint16_t le16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] | (p[1] << 8)); }
-std::uint32_t le32(const std::uint8_t* p) {
-    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
-           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-}
-
-bool ascii_ieq(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        unsigned char x = static_cast<unsigned char>(a[i]);
-        unsigned char y = static_cast<unsigned char>(b[i]);
-        if (x >= 'A' && x <= 'Z') x = static_cast<unsigned char>(x + 32);
-        if (y >= 'A' && y <= 'Z') y = static_cast<unsigned char>(y + 32);
-        if (x != y) return false;
-    }
-    return true;
-}
-
-void append_utf8(std::string& out, std::uint32_t cp) {
-    if (cp < 0x80) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
-}
 
 // UCS-2 (UTF-16 in practice) units up to the first NUL, as UTF-8.
 std::string ucs2_to_utf8(const std::vector<std::uint16_t>& units) {
@@ -402,9 +371,14 @@ bool Fat32Volume::chain(std::uint32_t first_cluster, std::vector<Fragment>& out,
 }
 
 bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
-                                 const std::function<bool(const Fat32Entry&, bool& stop)>& visit,
+                                 const std::function<void(const Fat32Entry&)>& visit,
                                  std::string& error) const {
-    // One read per cluster rather than per sector.
+    // One read per cluster rather than per sector, but the first cluster's
+    // head on its own (kDirHeadBlocks): a game's folder holds a file or two,
+    // which end in the cluster's first block, and a scan that read the whole
+    // cluster for each of them (32 or 64 KiB on a big card or drive) read
+    // mostly empty blocks, once per game. The rest of the cluster is read
+    // only when the entries go on past the head.
     std::vector<std::uint8_t> block(static_cast<std::size_t>(geo_.cluster_bytes()));
     std::vector<std::uint16_t> lfn;
     std::uint32_t lfn_expected = 0;  // next sequence number expected, 0 = none pending
@@ -419,20 +393,28 @@ bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
     std::uint32_t tortoise = directory_cluster;
     std::uint64_t power = 1, steps_since_reset = 0;
     std::uint32_t entries_seen = 0;
+    bool first_cluster = true;
     for (;;) {
         if (cluster < 2 || cluster > geo_.cluster_count + 1) {
             error = "directory chain leaves the volume at cluster " + std::to_string(cluster);
             return false;
         }
-        {
-            const std::uint64_t lba = geo_.cluster_lba(cluster);
-            const std::uint32_t blocks = geo_.sectors_per_cluster * geo_.blocks_per_sector();
-            if (!reader_(lba, blocks, block.data())) {
+        const std::uint64_t cluster_lba = geo_.cluster_lba(cluster);
+        const std::uint32_t cluster_blocks = geo_.sectors_per_cluster * geo_.blocks_per_sector();
+        const std::uint32_t head_blocks = first_cluster ? std::min(kDirHeadBlocks, cluster_blocks) : cluster_blocks;
+        first_cluster = false;
+        for (std::uint32_t blocks_done = 0; blocks_done < cluster_blocks;) {
+            const std::uint32_t blocks = blocks_done == 0 ? head_blocks : cluster_blocks - blocks_done;
+            const std::uint64_t lba = cluster_lba + blocks_done;
+            std::uint8_t* piece = block.data() + static_cast<std::size_t>(blocks_done) * kFatBlockBytes;
+            if (!reader_(lba, blocks, piece)) {
                 error = "cannot read directory blocks " + std::to_string(lba) + "+" + std::to_string(blocks);
                 return false;
             }
-            for (std::size_t off = 0; off + kEntryBytes <= block.size(); off += kEntryBytes) {
-                const std::uint8_t* e = block.data() + off;
+            blocks_done += blocks;
+            const std::size_t piece_bytes = static_cast<std::size_t>(blocks) * kFatBlockBytes;
+            for (std::size_t off = 0; off + kEntryBytes <= piece_bytes; off += kEntryBytes) {
+                const std::uint8_t* e = piece + off;
                 if (e[0] == 0x00) {
                     error.clear();
                     return true;  // end of directory
@@ -490,12 +472,7 @@ bool Fat32Volume::walk_directory(std::uint32_t directory_cluster,
                 entry.write_date = le16(e + 0x18);
                 entry.size = entry.is_directory ? 0 : le32(e + 0x1C);
                 if (entry.short_name == "." || entry.short_name == "..") continue;
-                bool stop = false;
-                if (!visit(entry, stop)) return false;
-                if (stop) {
-                    error.clear();
-                    return true;
-                }
+                visit(entry);
             }
         }
         std::uint32_t next = 0;
@@ -527,7 +504,7 @@ bool Fat32Volume::find_in_directory(std::uint32_t directory_cluster, const std::
     const std::vector<Fat32Entry>* entries = nullptr;
     if (!directory_entries(directory_cluster, entries, error)) return false;
     for (const Fat32Entry& e : *entries) {
-        if (ascii_ieq(e.name, name) || ascii_ieq(e.short_name, name)) {
+        if (same_no_case(e.name, name) || same_no_case(e.short_name, name)) {
             out = e;
             found = true;
             break;
@@ -547,10 +524,7 @@ bool Fat32Volume::directory_entries(std::uint32_t directory_cluster, const std::
     std::vector<Fat32Entry> entries;
     if (!walk_directory(
             directory_cluster,
-            [&](const Fat32Entry& e, bool&) {
-                entries.push_back(e);
-                return true;
-            },
+            [&](const Fat32Entry& entry) { entries.push_back(entry); },
             error)) {
         return false;
     }
@@ -653,10 +627,56 @@ bool Fat32Volume::free_pieces(std::uint64_t file_bytes, std::uint64_t max_pieces
     return true;
 }
 
+bool Fat32Volume::first_free_cluster(std::uint32_t from, std::uint32_t& out) const {
+    constexpr std::uint32_t kEntriesPerBlock = kFatBlockBytes / 4;
+    constexpr std::uint32_t kChunkBlocks = 128;  // 64 KiB a read
+    const std::uint32_t end = geo_.cluster_count + 2;  // one past the last cluster
+    if (!reader_) return false;
+    if (from < 2 || from >= end) from = 2;
+    const std::uint64_t fat_start_sector =
+        std::uint64_t(geo_.reserved_sectors) + std::uint64_t(geo_.active_fat) * geo_.fat_sectors;
+    const std::uint64_t fat_lba = geo_.volume_lba + fat_start_sector * geo_.blocks_per_sector();
+    std::vector<std::uint8_t> buffer;
+    if (!try_resize(buffer, std::size_t(kChunkBlocks) * kFatBlockBytes)) return false;
+    const auto search = [&](std::uint32_t first, std::uint32_t last_end) {
+        const std::uint32_t blocks_end = (last_end + kEntriesPerBlock - 1) / kEntriesPerBlock;
+        for (std::uint32_t block = first / kEntriesPerBlock; block < blocks_end; block += kChunkBlocks) {
+            const std::uint32_t count = std::min(kChunkBlocks, blocks_end - block);
+            if (!reader_(fat_lba + block, count, buffer.data())) return false;
+            for (std::uint32_t i = 0; i < count * kEntriesPerBlock; ++i) {
+                const std::uint32_t cluster = block * kEntriesPerBlock + i;
+                if (cluster < first || cluster >= last_end) continue;
+                if ((le32(buffer.data() + std::size_t(i) * 4) & kFatMask) != 0) continue;
+                out = cluster;
+                return true;
+            }
+        }
+        return false;
+    };
+    return search(from, end) || (from > 2 && search(2, from));
+}
+
 void Fat32Volume::forget_cached() const {
     fat_cache_.clear();
     dir_cache_.clear();
     dir_cache_entries_ = 0;
+}
+
+void Fat32Volume::forget_folder_of(const std::string& path) const {
+    fat_cache_.clear();
+    // Either separator, as lookup() takes both: "/ctgpr\\journal.bin" is in
+    // ctgpr, not in the root.
+    const std::size_t slash = path.find_last_of("/\\");
+    std::uint32_t folder = 0;
+    std::string error;
+    if (slash == std::string::npos || !resolve_directory(path.substr(0, slash), folder, error)) {
+        forget_cached();
+        return;
+    }
+    const auto cached = dir_cache_.find(folder);
+    if (cached == dir_cache_.end()) return;
+    dir_cache_entries_ -= std::min(dir_cache_entries_, cached->second.size());
+    dir_cache_.erase(cached);
 }
 
 bool Fat32Volume::resolve_directory(const std::string& path, std::uint32_t& cluster, std::string& error,
@@ -804,6 +824,46 @@ bool Fat32Volume::read(const Fat32File& file, std::uint64_t offset, std::uint8_t
             left -= take;
             block += blocks;
             skip = 0;
+        }
+    }
+    return true;
+}
+
+bool fat32_write_in_place(const Fat32File& file, const BlockWriter& write, std::uint64_t offset,
+                          const std::uint8_t* data, std::size_t length, std::string& error) {
+    if (!write) {
+        error = "no block writer";
+        return false;
+    }
+    if (offset % kFatBlockBytes != 0 || length % kFatBlockBytes != 0) {
+        error = "an in-place write must cover whole 512-byte blocks";
+        return false;
+    }
+    const std::uint64_t whole = file.entry.size - file.entry.size % kFatBlockBytes;
+    if (offset > whole || length > whole - offset) {
+        error = "an in-place write must end within the file";
+        return false;
+    }
+    if (length == 0) return true;
+    std::vector<PlacedRun> runs;
+    if (!place_on_fragments(file.fragments, offset, length, runs, error)) return false;
+    const std::uint8_t* src = data;
+    for (const PlacedRun& r : runs) {
+        if (r.skip % kFatBlockBytes != 0 || r.length % kFatBlockBytes != 0) {
+            error = "an in-place write landed off a block boundary";
+            return false;
+        }
+        std::uint64_t block = r.source + r.skip / kFatBlockBytes;
+        std::uint64_t left = r.length / kFatBlockBytes;
+        while (left > 0) {
+            const std::uint32_t blocks = static_cast<std::uint32_t>(std::min<std::uint64_t>(left, 64));
+            if (!write(block, blocks, src)) {
+                error = "the card refused a write";
+                return false;
+            }
+            src += static_cast<std::size_t>(blocks) * kFatBlockBytes;
+            block += blocks;
+            left -= blocks;
         }
     }
     return true;

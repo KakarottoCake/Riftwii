@@ -10,6 +10,7 @@ namespace riftwii::wii {
 bool FindEmulatorPictures(const std::string& system, const std::string& game, bool steamgrid,
                           std::vector<PictureCandidate>& candidates, std::string& error);
 enum class OwnPicture { Missing, Picker, Hand };
+// Also puts back a picture that a cut-off save left only as .bak.
 OwnPicture OwnPictureState(const std::string& path);
 // The picker has already decoded and checked this original PNG.
 bool SavePickedPicture(const std::string& path, const std::vector<std::uint8_t>& png);

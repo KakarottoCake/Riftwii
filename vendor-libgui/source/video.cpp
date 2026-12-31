@@ -5,10 +5,11 @@
  * video.cpp
  * Video routines
  ***************************************************************************/
-/* Changed for RiftWii (September and October 2026), under
+/* Changed for RiftWii (September to December 2026), under
  * GPL-3.0-or-later: no text console on the menu's frame buffer, StopGXKeepPicture, the frame buffer accessors the launch screen and screenshots use, the display scale (widescreen and screen size) and the menu font's pixels under it, and a camera
  * that moves and scales everything drawn (the menu's transitions), the GX
- * trace's texture hook and Menu_Render's step (settings.txt debug_gx).
+ * trace's texture hook and Menu_Render's step (settings.txt debug_gx),
+ * and the colour source set again with the rest of the video state.
  * Every change is in RiftWii's git history; NOTICE.md lists the origin. */
 
 #include <gccore.h>
@@ -22,12 +23,15 @@
 
 #include "input.h"
 #include "libwiigui/gui.h"
+#include "mem1tail.h"
 
-#define DEFAULT_FIFO_SIZE 256 * 1024
+// RiftWii: use the aligned 128 KiB FIFO past .bss. Keep GX_Init and the
+// clear tied to the size of the same buffer (wii/core/mem1tail.h).
+#define DEFAULT_FIFO_SIZE RIFTWII_GX_FIFO_BYTES
 static u32 *xfb[2] = { nullptr, nullptr }; // Double buffered
 static int whichfb = 0; // Switch
 static GXRModeObj *vmode; // Menu video mode
-static unsigned char gp_fifo[DEFAULT_FIFO_SIZE] ATTRIBUTE_ALIGN (32);
+static unsigned char* const gp_fifo = riftwii_gx_fifo;
 static Mtx GXmodelView2D;
 int screenheight;
 int screenwidth;
@@ -89,6 +93,11 @@ ResetVideo_Menu()
 	GX_SetZMode (GX_FALSE, GX_LEQUAL, GX_TRUE);
 
 	GX_SetNumChans(1);
+	// RiftWii: a shape's colour is the one given with its corners. GX_Init
+	// sets this too, but StopGXKeepPicture resets the chip, and a Wii seems
+	// to lose it there. That is probably why a question asked during a
+	// launch had white text on white on a player's Wii (#951).
+	GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
 	GX_SetNumTexGens(1);
 	GX_SetTevOp (GX_TEVSTAGE0, GX_PASSCLR);
 	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
@@ -152,8 +161,8 @@ InitVideo ()
 
 	// Initialize GX
 	GXColor background = { 0, 0, 0, 0xff };
-	memset (&gp_fifo, 0, DEFAULT_FIFO_SIZE);
-	GX_Init (&gp_fifo, DEFAULT_FIFO_SIZE);
+	memset (gp_fifo, 0, DEFAULT_FIFO_SIZE);
+	GX_Init (gp_fifo, DEFAULT_FIFO_SIZE);
 	GX_SetCopyClear (background, 0x00ffffff);
 	GX_SetDispCopyGamma (GX_GM_1_0);
 	GX_SetCullMode (GX_CULL_NONE);

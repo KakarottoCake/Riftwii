@@ -8,9 +8,8 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 
-#include <cctype>
+#include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <new>
 
@@ -19,6 +18,7 @@
 #include "progress.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/vcdiff.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -52,9 +52,17 @@ struct File {
             return;
         }
         f = std::fopen(path.c_str(), mode);
-        if (f && mode[0] == 'r' && fseeko(f, 0, SEEK_END) == 0) {
-            size = static_cast<std::uint64_t>(ftello(f));
-            fseeko(f, 0, SEEK_SET);
+        // The size from the directory entry, not a seek to the end, which in
+        // libfat follows the file's whole cluster chain: the list's patch
+        // check opens every GameCube original at every start.
+        struct stat st;
+        if (f && mode[0] == 'r') {
+            if (fstat(fileno(f), &st) != 0 || st.st_size <= 0) {
+                std::fclose(f);
+                f = nullptr;
+                return;
+            }
+            size = static_cast<std::uint64_t>(st.st_size);
         }
     }
     bool ok() const { return f != nullptr || !usb_path.empty(); }
@@ -74,14 +82,6 @@ struct File {
     }
 };
 
-bool ends_with(const std::string& s, const char* tail) {
-    const std::size_t n = std::strlen(tail);
-    if (s.size() < n) return false;
-    for (std::size_t i = 0; i < n; ++i)
-        if (std::tolower(static_cast<unsigned char>(s[s.size() - n + i])) != tail[i]) return false;
-    return true;
-}
-
 std::vector<std::string> list_patches() {
     std::vector<std::string> out;
     DIR* d = opendir(kGcPatchDir);
@@ -89,7 +89,8 @@ std::vector<std::string> list_patches() {
     while (dirent* e = readdir(d)) {
         const std::string name = e->d_name;
         if (name[0] == '.') continue;
-        if (ends_with(name, ".xdelta") || ends_with(name, ".vcdiff")) out.push_back(std::string(kGcPatchDir) + "/" + name);
+        if (ends_with_no_case(name, ".xdelta") || ends_with_no_case(name, ".vcdiff"))
+            out.push_back(std::string(kGcPatchDir) + "/" + name);
     }
     closedir(d);
     return out;
@@ -121,18 +122,21 @@ void show_progress(const std::string& id, std::uint64_t done, std::uint64_t tota
 
 }  // namespace
 
-void ScanGcPatches(std::vector<ImageGame>& games) {
+void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
     const std::vector<std::string> patches = list_patches();
     if (patches.empty()) return;
     std::vector<ImageGame> found;
     for (const std::string& path : patches) {
+        if (stop && stop()) return;
         File patch(path);
         if (!patch.ok()) continue;
         bool listed = false;
+        bool dropped = false;
         // Why each GameCube game was not its original, for the log: a
         // tester's patch matched none and the log could not say why.
         std::string why;
         for (const ImageGame& g : games) {
+            if (stop && stop()) return;
             // The original on the card or the USB drive (the list scanned:
             // ScanGcImages' or ScanUsbGcImages'); the game is made on the card.
             if (!g.gamecube || !g.gc_patch_source.empty()) continue;
@@ -164,29 +168,43 @@ void ScanGcPatches(std::vector<ImageGame>& games) {
             x.device = ImageDevice::Sd;
             x.path = path;
             x.format = UsbImageFormat::Iso;
-            x.id.assign(reinterpret_cast<const char*>(head.data()), 6);
             // Patch output is untrusted too: this ID names the generated
             // image and its choices file when the player launches it.
-            if (x.id.find_first_of("/\\") != std::string::npos) {
-                logf("GameCube patch %s: its game ID holds a slash, so it is not listed\n", path.c_str());
+            if (!DecodeGcImageHeader(head.data(), x)) {
+                logf("GameCube patch %s: its game ID cannot safely name a folder, so it is not listed.\n", path.c_str());
                 listed = true;
                 break;
             }
-            x.disc_number = head[6];
-            x.revision = head[7];
-            x.title.assign(reinterpret_cast<const char*>(head.data() + 0x20),
-                           strnlen(reinterpret_cast<const char*>(head.data() + 0x20), 0x40));
             x.checked = true;
             x.gamecube = true;
             x.gc_patch_source = g.path;
             bool have = false;
-            for (const ImageGame& other : games)
-                if (other.gamecube && other.id == x.id && other.gc_patch_source.empty()) have = true;
+            for (ImageGame& other : games) {
+                if (!other.gamecube || other.id != x.id || !other.gc_patch_source.empty()) continue;
+                // A replaced output must not make the patch disappear.
+                if (other.cached_gamecube && !refresh_cached_gamecube(other)) {
+                    other.cached_gamecube = false;
+                    other.path.clear();
+                    dropped = true;
+                    continue;
+                }
+                if (other.id == x.id) {
+                    have = true;
+                    break;
+                }
+            }
             logf("GameCube patch %s: makes %s \"%s\" from %s%s\n", path.c_str(), x.id.c_str(), x.title.c_str(),
-                 g.path.c_str(), have ? " (already there: not listed)" : "");
+                 x.gc_patch_source.c_str(), have ? " (already there: not listed)" : "");
             if (!have) found.push_back(std::move(x));
             listed = true;
             break;
+        }
+        // Both loops hold references into games. Remove failed copies only
+        // after leaving them, before another patch can use a stale ID.
+        if (dropped) {
+            games.erase(std::remove_if(games.begin(), games.end(), [](const ImageGame& game) {
+                return game.path.empty();
+            }), games.end());
         }
         if (!listed)
             logf("GameCube patch %s: none of the GameCube games is its original (%s)\n", path.c_str(),
@@ -195,13 +213,20 @@ void ScanGcPatches(std::vector<ImageGame>& games) {
     for (ImageGame& x : found) games.push_back(std::move(x));
 }
 
+// A card that cannot report free space is different from a full one.
+static bool patch_space(std::uint64_t size, std::uint64_t& need, std::uint64_t& have) {
+    need = size + (64u << 20);
+    have = 0;
+    struct statvfs vfs;
+    if (statvfs("sd:/", &vfs) != 0) return false;
+    have = std::uint64_t(vfs.f_bavail) * vfs.f_frsize;
+    return true;
+}
+
 bool GcPatchSpace(const GcImage& image, std::uint64_t& need, std::uint64_t& have) {
     File original(image.patch_source);
     if (!original.ok()) return false;
-    need = original.size + (64u << 20);
-    have = 0;
-    struct statvfs vfs;
-    if (statvfs("sd:/", &vfs) == 0) have = std::uint64_t(vfs.f_bavail) * vfs.f_frsize;
+    patch_space(original.size, need, have);
     return true;
 }
 
@@ -218,18 +243,14 @@ bool PrepareGcPatch(GcImage& image, std::string& error, const GcPrepareProgress&
     // memory restarts RiftWii from inside the patch) would count against
     // the free space this one needs.
     std::remove(part.c_str());
-    struct statvfs vfs;
-    if (statvfs("sd:/", &vfs) == 0) {
-        const std::uint64_t free_bytes = std::uint64_t(vfs.f_bavail) * vfs.f_frsize;
-        if (free_bytes < original.size + (64u << 20)) {
-            error = "the SD card needs " + std::to_string((original.size >> 20) + 64) + " MB free to prepare this game (" +
-                    std::to_string(free_bytes >> 20) + " MB free)";
-            return false;
-        }
+    std::uint64_t need, free_bytes;
+    if (patch_space(original.size, need, free_bytes) && free_bytes < need) {
+        error = "the SD card needs " + std::to_string((original.size >> 20) + 64) + " MB free to prepare this game (" +
+                std::to_string(free_bytes >> 20) + " MB free)";
+        return false;
     }
     mkdir("sd:/games", 0777);
     mkdir(dir.c_str(), 0777);
-    std::remove(part.c_str());
     logf("GameCube: preparing %s from %s and %s, once; it is kept as %s\n", image.id.c_str(), image.patch_source.c_str(),
          image.path.c_str(), final_path.c_str());
     bool ok;

@@ -4,6 +4,11 @@
 
 #include <dirent.h>
 #include <fat.h>
+#include <fcntl.h>
+#include <network.h>
+#include "netsock.hpp"
+#include "portmap.hpp"
+#include "riftwii/gcrouter.hpp"
 #include <gccore.h>
 #include <malloc.h>
 #include <ogc/lwp_watchdog.h>
@@ -25,12 +30,20 @@
 #include "d2xsd.hpp"
 #include "i18n.hpp"
 #include "loadersettings.hpp"
+#include "pluginhost.hpp"
+#include "pluginscreen.hpp"
 #include "log.hpp"
+#include "menumusic.hpp"
+#include "progress.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha256.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
+#include "textfile.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 #include "zstd.h"
+#include "zstd_errors.h"
 
 // libogc's SRAM copies (libogc/system.c), not in its headers.
 extern "C" {
@@ -40,6 +53,16 @@ syssramex* __SYS_LockSramEx(void);
 u32 __SYS_UnlockSramEx(u32 write);
 u32 __SYS_SyncSram(void);
 }
+
+namespace riftwii::wii {
+const char* ReadArgv0() {
+    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
+        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
+        return __system_argv->argv[0];
+    }
+    return nullptr;
+}
+}  // namespace riftwii::wii
 
 namespace riftwii::wii::plugin {
 namespace {
@@ -58,15 +81,6 @@ static_assert(sizeof(rwp_plugin) == kPluginTableBytes, "pluginfile.hpp's table s
 constexpr const char* kTestFile = "sd:/riftwii/plugin_test.txt";
 constexpr const char* kDefaultDirectory = "sd:/apps/riftwii/plugins/";
 constexpr std::size_t kMaxPlugins = 8;
-constexpr std::size_t kMaxExtraRanges = 4;
-constexpr std::size_t kRangeNameBytes = 24;
-
-struct ExtraRange {
-    char name[kRangeNameBytes];
-    u32 start;
-    u32 bytes;
-};
-
 // One plugin RiftWii was asked for this run: loaded, or refused (and not
 // asked for again, except a missing one, which the update may still bring).
 struct Slot {
@@ -81,8 +95,6 @@ struct Slot {
     u32 shutdown;      // address, 0 for none
     const rwp_plugin* table;
     PluginRefusal refusal;
-    ExtraRange extra[kMaxExtraRanges];
-    std::size_t extra_count;
     // A refusal's two sides (versions or stamps), for its message again.
     std::string theirs;
     std::string ours;
@@ -95,8 +107,7 @@ Slot g_slots[kMaxPlugins];
 u32 g_arena_lo = 0;
 u32 g_arena_hi = 0;
 u32 g_arena_next = 0;
-// The plugin whose code is running (init, probe, shutdown): its log lines
-// and crash ranges are its own.
+// Tag log lines with the plugin whose code is running.
 Slot* g_current = nullptr;
 
 u32 Align32(u32 value) { return (value + 31u) & ~31u; }
@@ -202,8 +213,6 @@ void HostMem1Free(void* block) { std::free(block); }
 
 void HostFlushRange(void* start, uint32_t bytes) { DCFlushRange(start, bytes); }
 
-void HostInvalidateRange(void* start, uint32_t bytes) { DCInvalidateRange(start, bytes); }
-
 void HostSyncCode(void* start, uint32_t bytes) {
     DCFlushRange(start, bytes);
     ICInvalidateRange(start, bytes);
@@ -219,24 +228,9 @@ int32_t HostFileRead(const char* path, uint32_t offset, void* buffer, uint32_t b
     return failed ? -1 : static_cast<int32_t>(got);
 }
 
-int32_t HostFileSize(const char* path) {
-    struct stat info;
-    if (stat(path, &info) != 0 || info.st_size > 0x7FFFFFFF) return -1;
-    return static_cast<int32_t>(info.st_size);
-}
-
 const char* HostVersion() { return RIFTWII_VERSION; }
 
 const char* HostBuildStamp() { return BuildStamp(); }
-
-int32_t HostCrashRegister(const char* what, uint32_t start, uint32_t bytes) {
-    if (g_current == nullptr || g_current->extra_count >= kMaxExtraRanges || bytes == 0) return 0;
-    ExtraRange& range = g_current->extra[g_current->extra_count++];
-    std::snprintf(range.name, sizeof(range.name), "%s", what ? what : g_current->name);
-    range.start = start;
-    range.bytes = bytes;
-    return 1;
-}
 
 // ---- API 2: what a launcher needs (docs/PLUGINS.md, "Stage (b)") ----
 
@@ -334,6 +328,100 @@ int32_t HostSdHandOver(rwp_sd_card* out, char* error, uint32_t error_bytes) {
 }
 
 int32_t HostIosOpen(const char* path, uint32_t mode) { return IOS_Open(path, mode); }
+static PluginPortClaims port_claims;
+// The home network's broadcast address, looked up at a room's first
+// announcement and forgotten when a socket opens: the next room may be on
+// another network after a reconnect.
+static uint32_t subnet_broadcast = 0;
+
+static int32_t UdpOpen(uint16_t port) {
+    const int socket = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (socket < 0) return -1;
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_len = kIosAddressSize;
+    local.sin_port = htons(port);
+    const int flags = net_fcntl(socket, F_GETFL, 0);
+    if (flags < 0 || net_fcntl(socket, F_SETFL, flags | 4) < 0 ||
+        net_bind(socket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) < 0) {
+        net_close(socket);
+        return -1;
+    }
+    if (!port_claims.socket_opened(socket, port)) {
+        net_close(socket);
+        return -1;
+    }
+    subnet_broadcast = 0;
+    // No SO_BROADCAST: a Wii UDP socket may send to a broadcast address as
+    // it is, and IOS has no such option (asking fails on a real Wii).
+    return socket;
+}
+
+static void UdpClose(int32_t socket) {
+    port_claims.socket_closed(socket);
+    net_close(socket);
+}
+
+// The home network's broadcast address (10.0.0.255 for 10.0.0.x with a
+// 255.255.255.0 mask). A real Wii doesn't pass 255.255.255.255 on to the
+// network the way Dolphin does, so rooms announced there were never seen.
+static uint32_t SubnetBroadcast() {
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !local.s_addr) return 0xffffffffu;
+    const uint32_t netmask = ntohl(mask.s_addr);
+    if (netmask == 0 || netmask == 0xffffffffu) return 0xffffffffu;
+    return (ntohl(local.s_addr) & netmask) | ~netmask;
+}
+
+static int32_t UdpSend(int32_t socket, uint32_t ip, uint16_t port, const void* data, uint32_t bytes) {
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_len = kIosAddressSize;
+    target.sin_port = htons(port);
+    target.sin_addr.s_addr = htonl(ip);
+    return net_sendto(socket, data, bytes, 0, reinterpret_cast<sockaddr*>(&target), kIosAddressSize);
+}
+
+static int32_t UdpReceive(int32_t socket, uint32_t* ip, uint16_t* port, void* data, uint32_t capacity) {
+    sockaddr_in from{};
+    socklen_t length = kIosAddressSize;
+    const int received = net_recvfrom(socket, data, capacity, 0, reinterpret_cast<sockaddr*>(&from), &length);
+    *ip = ntohl(from.sin_addr.s_addr);
+    *port = ntohs(from.sin_port);
+    return received;
+}
+
+static PortMap lobby_mapping;
+
+static uint32_t OpenMapping(uint16_t port, char* external, uint32_t capacity) {
+    if (pluginhost::TestNetplayMenu()) return 0;
+    const uint32_t ticket = port_claims.mapping_opened(port);
+    if (ticket == 0) return 0;
+    in_addr local{}, mask{}, gateway{};
+    if (if_configex(&local, &mask, &gateway, true, 1) < 0 || !gateway.s_addr) {
+        (void)port_claims.mapping_closed(ticket);
+        return 0;
+    }
+    const auto result = lobby_mapping.open(ntohl(gateway.s_addr), ntohl(local.s_addr), port);
+    // Said in the log as the launch says it: a room that shows "Home network
+    // only" otherwise leaves no trace of why the router didn't open the port.
+    log_port_map("Netplay room", result, port);
+    if (!result.mapped) {
+        (void)port_claims.mapping_closed(ticket);
+        return 0;
+    }
+    if (result.address_class == gcrouter::AddressClass::Public)
+        std::snprintf(external, capacity, "%s", result.external_ip.c_str());
+    return ticket;
+}
+
+static void CloseMapping(uint32_t ticket, uint32_t handoff) {
+    if (!port_claims.mapping_closed(ticket)) return;
+    if (handoff) lobby_mapping.detach();
+    else lobby_mapping.close();
+}
+
+int32_t HostIosClose(int32_t fd) { return IOS_Close(fd); }
 
 void HostReadSram(rwp_sram* out) {
     syssram* sram = __SYS_LockSram();
@@ -394,6 +482,7 @@ void HostShutDownForGame(uint32_t tv_mode) {
     if (tv_mode != RWP_TV_KEEP) {
         GXRModeObj* mode = &TVNtsc480IntDf;
         if (tv_mode == RWP_TV_PAL) mode = &TVPal528IntDf;
+        else if (tv_mode == RWP_TV_EURGB60) mode = &TVEurgb60Hz480IntDf;
         else if (tv_mode == RWP_TV_NTSC_480P) mode = &TVNtsc480Prog;
         void* const frame = VIDEO_GetCurrentFramebuffer();
         VIDEO_Configure(mode);
@@ -402,6 +491,14 @@ void HostShutDownForGame(uint32_t tv_mode) {
         VIDEO_WaitVSync();
         VIDEO_WaitVSync();
     }
+    if (TvShapeSwitchWaits()) {
+        // The launch screen is still up, and would show for a moment in the
+        // game's shape. Its frame was made in the console's own mode, which
+        // can have fewer lines than the game's.
+        VIDEO_ClearFrameBuffer(VIDEO_GetPreferredMode(nullptr), VIDEO_GetCurrentFramebuffer(), COLOR_BLACK);
+        VIDEO_WaitVSync();
+    }
+    TvShapeGameStarts();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
 }
 
@@ -416,6 +513,15 @@ unsigned long long HostZstdFrameSize(const void* from, size_t from_bytes) {
 uint32_t HostZstdIsError(size_t code) { return ZSTD_isError(code) ? 1 : 0; }
 
 const char* HostZstdErrorName(size_t code) { return ZSTD_getErrorName(code); }
+
+size_t HostZstdDecompressDict(void* to, size_t to_bytes, const void* from, size_t from_bytes, const void* dict,
+                              size_t dict_bytes) {
+    ZSTD_DCtx* const dctx = ZSTD_createDCtx();
+    if (dctx == nullptr) return static_cast<size_t>(-static_cast<std::ptrdiff_t>(ZSTD_error_memory_allocation));
+    const size_t got = ZSTD_decompress_usingDict(dctx, to, to_bytes, from, from_bytes, dict, dict_bytes);
+    ZSTD_freeDCtx(dctx);
+    return got;
+}
 
 int32_t HostUsbRead(uint64_t sector, uint32_t count, void* out) {
     return ums::Fd() >= 0 && ums::Read(sector, count, static_cast<std::uint8_t*>(out)) ? 1 : 0;
@@ -442,6 +548,10 @@ int32_t HostZlibInflate(void* stream, int32_t flush) { return inflate(static_cas
 
 int32_t HostZlibInflateEnd(void* stream) { return inflateEnd(static_cast<z_streamp>(stream)); }
 
+void HostProgress(const char* stage, int32_t percent) {
+    if (stage != nullptr) ProgressStage(stage, static_cast<int>(percent));
+}
+
 // Every entry in plugin_api.h's order, which a plugin was built against;
 // tests/plugin_tests.cpp checks that order and that none is skipped.
 const rwp_host kHost = {
@@ -452,13 +562,10 @@ const rwp_host kHost = {
     HostMem1Alloc,
     HostMem1Free,
     HostFlushRange,
-    HostInvalidateRange,
     HostSyncCode,
     HostFileRead,
-    HostFileSize,
     HostVersion,
     HostBuildStamp,
-    HostCrashRegister,
     // API 2
     HostFormat,
     HostMoveBytes,
@@ -492,10 +599,52 @@ const rwp_host kHost = {
     HostZlibInflateInit2,
     HostZlibInflate,
     HostZlibInflateEnd,
+    HostProgress,
+    // The screen, network and files (the app store)
+    pluginscreen::Open,
+    pluginscreen::Frame,
+    pluginscreen::Close,
+    pluginscreen::TextureCreate,
+    pluginscreen::TextureFree,
+    pluginscreen::TextWidth,
+    pluginscreen::Translate,
+    pluginscreen::Sound,
+    pluginscreen::AskSearch,
+    pluginscreen::AskChoice,
+    pluginhost::NetReady,
+    pluginhost::HttpGet,
+    pluginhost::HttpDownload,
+    pluginhost::BackgroundStart,
+    pluginhost::BackgroundRunning,
+    pluginhost::BackgroundCancel,
+    pluginhost::RemovePath,
+    pluginhost::RenamePath,
+    pluginhost::ListDirectory,
+    pluginhost::SdFreeKib,
+    pluginscreen::AskRisky,
+    HostZstdDecompressDict,
+    HostIosClose,
+    UdpOpen,
+    UdpClose,
+    UdpSend,
+    UdpReceive,
+    [](int32_t socket, uint16_t port, const void* data, uint32_t bytes) {
+        // Asked once a room opens: if_configex is an IOS call, and the
+        // host announces its room every few hundred milliseconds. A failed
+        // lookup keeps 255.255.255.255 until the next room, so 0 alone
+        // means not asked yet (no broadcast address is 0).
+        if (subnet_broadcast == 0) subnet_broadcast = SubnetBroadcast();
+        return UdpSend(socket, subnet_broadcast, port, data, bytes);
+    },
+    NetLocalIp,
+    OpenMapping,
+    CloseMapping,
+    []() { return static_cast<uint32_t>(ticks_to_millisecs(gettime())); },
+    pluginhost::NetResolve,
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 43 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 74 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 
@@ -539,19 +688,6 @@ void Say(std::string& why, const char* format, ...) {
     std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
     why = text;
-}
-
-std::string ReadArgv0() {
-    if (__system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-        __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr) {
-        return __system_argv->argv[0];
-    }
-    return "";
-}
-
-bool FileExists(const std::string& path) {
-    struct stat info;
-    return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
 }
 
 // Another version's file of `name` in `directory` ("" when none): an
@@ -631,7 +767,13 @@ bool LoadInto(Slot& slot, const std::string& path, Refused& refused) {
         return false;
     }
     const auto give_back = [&] { g_arena_next = arena_mark; };
-    std::vector<std::uint8_t> relocs(std::size_t(header.reloc_count) * kPluginRelocBytes);
+    std::vector<std::uint8_t> relocs;
+    if (!try_resize(relocs, std::size_t(header.reloc_count) * kPluginRelocBytes)) {
+        give_back();
+        refused.refusal = PluginRefusal::NoMemory;
+        refused.why = "there is no room for the plugin relocation table";
+        return false;
+    }
     if (!ReadExactly(file, image, header.image_bytes) ||
         (!relocs.empty() && !ReadExactly(file, relocs.data(), relocs.size()))) {
         give_back();
@@ -725,7 +867,8 @@ std::string Directory() {
         if (directory.back() != '/') directory += '/';
         return directory;
     }
-    return plugin_directory_for(ReadArgv0());
+    const char* path = ReadArgv0();
+    return plugin_directory_for(path ? path : "");
 }
 
 const rwp_plugin* Use(const char* name, std::string* message) {
@@ -773,8 +916,7 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
         message = Message(PluginRefusal::InitFailed, name, "", "");
         return -1;
     }
-    // Its code runs as the plugin's: a crash report names it, and what it
-    // registers for the crash screen is its own.
+    // Tag launch messages with the plugin's name.
     Slot* const before = g_current;
     g_current = Find(name);
     const int32_t result = table->launch(request, request_bytes);
@@ -782,25 +924,64 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
     return result;
 }
 
+// One slot's shutdown, then its name off the list; its place in the arena is
+// the caller's to give back.
+static void ShutDownSlot(Slot& slot, const char* why) {
+    if (slot.shutdown != 0) {
+        Slot* const before = g_current;
+        g_current = &slot;
+        reinterpret_cast<void (*)()>(slot.shutdown)();
+        g_current = before;
+    }
+    slot.loaded = false;
+    slot.used = false;
+    logf("Plugins: %s shut down (%s)\n", slot.name, why);
+}
+
+void Shutdown(const char* name, const char* why) {
+    if (!Loaded(name)) return;
+    Slot* const slot = Find(name);
+    for (const Slot& other : g_slots) {
+        if (&other == slot || !other.loaded) continue;
+        ShutDownSlot(*slot, why);
+        return;  // the arena stays for `other`
+    }
+    ShutdownAll(why);
+}
+
 void ShutdownAll(const char* why) {
+    // If MP3 menu music is playing when another plugin finishes (e.g. Rift
+    // Store or CTGP-R updater), stop its thread before unloading the arena
+    // and restart it once the arena has been given back. Before a launch or
+    // exit, MenuMusicStop/MenuMusicFadeOut has already stopped it.
+    const bool resume_mp3 = MenuMusicPauseForPluginShutdown();
     bool any = false;
     for (Slot& slot : g_slots) {
         if (!slot.loaded) continue;
         any = true;
-        if (slot.shutdown != 0) {
-            Slot* const before = g_current;
-            g_current = &slot;
-            reinterpret_cast<void (*)()>(slot.shutdown)();
-            g_current = before;
-        }
-        slot.loaded = false;
-        slot.used = false;
-        logf("Plugins: %s shut down (%s)\n", slot.name, why);
+        ShutDownSlot(slot, why);
     }
     if (any) {
         g_arena_next = g_arena_lo;
         ReleaseArena();
     }
+    if (resume_mp3) MenuMusicResumeAfterPluginShutdown();
+}
+
+bool Loaded(const char* name) {
+    if (name == nullptr) return false;
+    const Slot* slot = Find(name);
+    return slot != nullptr && slot->loaded;
+}
+
+bool ArenaRange(u32& lo, u32& hi) {
+    if (g_arena_hi == 0 || !ArenaInUse()) {
+        lo = hi = 0;
+        return false;
+    }
+    lo = g_arena_lo;
+    hi = g_arena_hi;
+    return true;
 }
 
 void RemoveOtherVersions() {
@@ -830,9 +1011,6 @@ std::size_t CrashRanges(PluginRange* out, std::size_t max) {
     for (const Slot& slot : g_slots) {
         if (!slot.loaded) continue;
         if (count < max) out[count++] = PluginRange{slot.name, slot.base, slot.memory_bytes};
-        for (std::size_t i = 0; i < slot.extra_count && count < max; ++i) {
-            out[count++] = PluginRange{slot.extra[i].name, slot.extra[i].start, slot.extra[i].bytes};
-        }
     }
     return count;
 }
@@ -898,16 +1076,7 @@ bool RunTestSwitch(std::string& refused) {
             if (refused.empty()) refused = message;
             continue;
         }
-        if (table->probe != nullptr) {
-            Slot* slot = Find(name.c_str());
-            Slot* const before = g_current;
-            g_current = slot;
-            const int32_t found = table->probe("sd:/");
-            g_current = before;
-            logf("Plugin test: %s loaded; its probe of sd:/ answered %d\n", name.c_str(), static_cast<int>(found));
-        } else {
-            logf("Plugin test: %s loaded\n", name.c_str());
-        }
+        logf("Plugin test: %s loaded\n", name.c_str());
     }
     return true;
 }

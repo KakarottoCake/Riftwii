@@ -6,6 +6,7 @@
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -30,10 +31,12 @@ bool g_pointing = false;
 float g_x = 0, g_y = 0;
 u32 g_press = 0;
 int g_press_frames = 0;
+// gcpress: a GameCube controller's button on port 1, for one frame.
+u16 g_pad_press = 0;
+int g_pad_press_frames = 0;
 u32 g_held = 0, g_held_new = 0;
 float g_from_x = 0, g_from_y = 0, g_to_x = 0, g_to_y = 0;
 int g_glide = 0, g_glide_frames = 0;
-std::string g_final_shot;
 
 u32 ButtonNamed(const std::string& name) {
     if (name == "A") return WPAD_BUTTON_A;
@@ -98,6 +101,7 @@ void Shot(const std::string& path, const void* xfb, int width, int height) {
 
 bool g_fail_launch = false;
 bool g_launch_shots = false;
+bool g_power_off = false;
 
 // Runs commands until one needs frames to pass.
 void Advance(const void* xfb, int width, int height) {
@@ -126,6 +130,12 @@ void Advance(const void* xfb, int width, int height) {
             g_press = ButtonNamed(name);
             g_press_frames = g_press ? 1 : 0;
             g_wait = 2;
+        } else if (cmd == "gcpress") {
+            std::string name;
+            words.next(name);
+            g_pad_press = name == "A" ? PAD_BUTTON_A : name == "B" ? PAD_BUTTON_B : 0;
+            g_pad_press_frames = g_pad_press ? 1 : 0;
+            g_wait = 2;
         } else if (cmd == "hold") {
             std::string name;
             words.next(name);
@@ -153,11 +163,12 @@ void Advance(const void* xfb, int width, int height) {
             g_launch_shots = true;
         } else if (cmd == "failnext") {
             g_fail_launch = true;
+        } else if (cmd == "poweroff") {
+            logf("guiscript: pressing the power button\n");
+            g_power_off = true;
         } else if (cmd == "crash") {
             logf("guiscript: crashing on purpose\n");
             asm volatile("trap");  // a program exception, in Dolphin too
-        } else if (cmd == "finalshot") {
-            words.next(g_final_shot);
         } else if (cmd == "mem") {
             std::string label;
             words.next(label);
@@ -176,6 +187,8 @@ void Advance(const void* xfb, int width, int height) {
 
 bool GuiScriptFailLaunch() { return g_fail_launch; }
 
+bool GuiScriptPowerOff() { return g_power_off; }
+
 void GuiScriptLaunchShot(int percent, const void* xfb, int width, int height) {
     if (g_launch_shots) Shot("sd:/riftwii/launch_" + std::to_string(percent) + ".bmp", xfb, width, height);
 }
@@ -185,6 +198,17 @@ void GuiScriptCrashShot(const void* xfb, int width, int height) {
 }
 
 bool GuiScriptLoad(const char* path) {
+#ifndef RIFTWII_TEST_BUILD
+    // Scripted input belongs to the Dolphin harness, in test builds only
+    // (make -f Makefile.wii TEST=1), as autorun does. In a release build a
+    // script left from a test run, or one a pack's zip put on the card,
+    // would press the player's buttons and write screenshots over any file
+    // it names, saves included; it is named in the log and left alone.
+    struct stat script_stat;
+    if (stat(path, &script_stat) == 0 && S_ISREG(script_stat.st_mode))
+        logf("%s ignored: scripted menu input is only in test builds (make -f Makefile.wii TEST=1)\n", path);
+    return false;
+#else
     std::string text;
     if (!ReadWholeFile(path, text)) return false;
     LineReader in(text);
@@ -196,6 +220,7 @@ bool GuiScriptLoad(const char* path) {
     g_active = !g_lines.empty();
     logf("guiscript: %u line(s) from %s\n", static_cast<unsigned>(g_lines.size()), path);
     return g_active;
+#endif
 }
 
 
@@ -226,12 +251,11 @@ void GuiScriptApply() {
         w->btns_h |= g_press;
         --g_press_frames;
     }
-}
-
-void GuiScriptFinalShot(const void* xfb, int width, int height) {
-    if (g_final_shot.empty() || !xfb) return;
-    Shot(g_final_shot, xfb, width, height);
-    g_final_shot.clear();
+    if (g_pad_press_frames > 0) {
+        userInput[0].pad.btns_d |= g_pad_press;
+        userInput[0].pad.btns_h |= g_pad_press;
+        --g_pad_press_frames;
+    }
 }
 
 void GuiScriptAfterFrame(const void* xfb, int width, int height) {

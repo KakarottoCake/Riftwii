@@ -6,26 +6,20 @@
 #include <cstring>
 
 #include "riftwii/bnr.hpp"
+#include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
 
 namespace riftwii {
 namespace {
 
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p[0] << 8) | p[1]); }
-std::uint32_t le32(const std::uint8_t* p) {
-    return (std::uint32_t(p[3]) << 24) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[1]) << 8) | p[0];
-}
-std::uint16_t le16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p[1] << 8) | p[0]); }
-
-// Mono becomes both sides; more than two channels keep the first two.
-void interleave(const std::vector<std::vector<std::int16_t>>& ch, std::size_t frames, BannerSound& out) {
-    out.pcm.assign(frames * 2, 0);
-    for (std::size_t i = 0; i < frames; ++i) {
-        out.pcm[2 * i] = ch[0][i];
-        out.pcm[2 * i + 1] = ch.size() > 1 ? ch[1][i] : ch[0][i];
-    }
+// Room for `frames` stereo samples, all silent. The file's own numbers size
+// it, so a sound too big for the memory left is an error, not the end of
+// RiftWii (checkedalloc.hpp).
+bool make_room(std::size_t frames, BannerSound& out, std::string& error) {
+    out.pcm.clear();
+    if (try_assign(out.pcm, frames * 2, std::int16_t{0})) return true;
+    error = "there is not enough memory for this sound";
+    return false;
 }
 
 // BNS: a header ('BNS ', 0xFEFF0100, size, header size, chunk count, then
@@ -93,9 +87,12 @@ bool decode_bns(const std::uint8_t* d, std::size_t size, BannerSound& out, std::
         }
         frames = std::min(frames, (data_size - at[c]) / 8 * 14);
     }
-    // Decoded straight into the stereo buffer: no copy per channel.
-    out.pcm.assign(frames * 2, 0);
-    for (unsigned c = 0; c < channels; ++c) {
+    // Decoded straight into the stereo buffer: no copy per channel. A
+    // sound with no frames has no buffer to point into (the second
+    // channel's place would be one past a null pointer), and nothing to
+    // decode: decode_banner_sound refuses it as empty.
+    if (!make_room(frames, out, error)) return false;
+    for (unsigned c = 0; c < channels && frames != 0; ++c) {
         // The DSP's ADPCM info: 16 coefficients, the gain, the first
         // frame's header, then the two samples before it.
         std::int16_t coef[16];
@@ -147,10 +144,12 @@ bool decode_wav(const std::uint8_t* d, std::size_t size, BannerSound& out, std::
         return false;
     }
     const std::size_t frames = std::min(sample_bytes / (2 * channels), max_frames);
-    std::vector<std::vector<std::int16_t>> ch(channels, std::vector<std::int16_t>(frames));
-    for (std::size_t i = 0; i < frames; ++i)
-        for (unsigned c = 0; c < channels; ++c) ch[c][i] = static_cast<std::int16_t>(le16(samples + 2 * (i * channels + c)));
-    interleave(ch, frames, out);
+    if (!make_room(frames, out, error)) return false;
+    // Mono becomes both sides.
+    for (std::size_t i = 0; i < frames; ++i) {
+        for (unsigned side = 0; side < 2; ++side)
+            out.pcm[2 * i + side] = static_cast<std::int16_t>(le16(samples + 2 * (i * channels + side % channels)));
+    }
     out.loop = has_loop && loop_start < frames;
     out.loop_start = out.loop ? loop_start : 0;
     return true;
@@ -191,10 +190,12 @@ bool decode_aiff(const std::uint8_t* d, std::size_t size, BannerSound& out, std:
         return false;
     }
     const std::size_t frames = std::min({count, sample_bytes / (2 * channels), max_frames});
-    std::vector<std::vector<std::int16_t>> ch(channels, std::vector<std::int16_t>(frames));
-    for (std::size_t i = 0; i < frames; ++i)
-        for (unsigned c = 0; c < channels; ++c) ch[c][i] = static_cast<std::int16_t>(be16(samples + 2 * (i * channels + c)));
-    interleave(ch, frames, out);
+    if (!make_room(frames, out, error)) return false;
+    // Mono becomes both sides.
+    for (std::size_t i = 0; i < frames; ++i) {
+        for (unsigned side = 0; side < 2; ++side)
+            out.pcm[2 * i + side] = static_cast<std::int16_t>(be16(samples + 2 * (i * channels + side % channels)));
+    }
     out.loop = false;
     out.loop_start = 0;
     return true;

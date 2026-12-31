@@ -18,6 +18,7 @@
 #include "memlimits.hpp"
 #include "stash.hpp"
 #include "startuptrace.hpp"
+#include "tvshape.hpp"
 
 // crt0's pieces (libogc's linker script and tuxedo/common_crt0.S).
 extern "C" {
@@ -89,7 +90,7 @@ extern "C" void __wrap___CheckARGV() {
     // A freshly loaded DOL must use its new loader's arguments, never a
     // handoff left by a different run with the same writable-data size.
     // A warm restart has no fresh stash and owns the bounded inline copy.
-    if (stash::FreshStart() || h->kind == 0 || h->kind > static_cast<u32>(RestartKind::OutOfMemory) ||
+    if (stash::FreshStart() || h->kind == 0 || h->kind > static_cast<u32>(RestartKind::SettingsChanged) ||
         h->argv_length > kArgvMax ||
         (h->argv_length != 0 && h->argv[h->argv_length - 1] != '\0')) {
         h->magic = 0;
@@ -171,6 +172,7 @@ bool WarmRestart(RestartKind kind, const std::string& message, bool unmount) {
         for (int step = 0; step < kJobWaitSteps && NetBackgroundBusy(); ++step) usleep(100000);
         if (NetBackgroundBusy()) logf("Restart: the network's job did not end; restarting anyway\n");
     }
+    TvShapePutIosBack();  // the restarted RiftWii won't know what to undo
     logf("Restarting RiftWii\n");
     LogClose();
     if (unmount) fatUnmount("sd:");

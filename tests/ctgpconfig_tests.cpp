@@ -58,7 +58,51 @@ static void test_crlf() {
     EXPECT_EQ(t, std::string("[exploit]\r\ndisable_patches = no\r\ndisable_ios_exploit = yes\r\n[music]\r\nvolume = 3\r\n"));
 }
 
+static void test_ini_set() {
+    // The channel's own default is replaced, nothing else changes.
+    std::string t = "# Auto generated config for ctgp-r channel\r\n\r\n[sd]\r\ncompatible_mode = no\r\n\r\n[video]\r\n"
+                    "video_mode = -1\r\n";
+    std::string old = "x";
+    EXPECT_TRUE(ini_set(t, "sd", "compatible_mode", "yes", &old));
+    EXPECT_EQ(old, std::string("no"));
+    EXPECT_EQ(t, std::string("# Auto generated config for ctgp-r channel\r\n\r\n[sd]\r\ncompatible_mode = yes\r\n\r\n"
+                             "[video]\r\nvideo_mode = -1\r\n"));
+    // Already yes: unchanged.
+    EXPECT_FALSE(ini_set(t, "sd", "compatible_mode", "yes", &old));
+    EXPECT_EQ(old, std::string("yes"));
+    // Indented, no spaces, no final line break.
+    std::string u = "[sd]\n  compatible_mode=no";
+    EXPECT_TRUE(ini_set(u, "sd", "compatible_mode", "yes"));
+    EXPECT_EQ(u, std::string("[sd]\n  compatible_mode = yes"));
+    // The same key in another section does not count; a missing one is added.
+    std::string v = "[video]\ncompatible_mode = no\n";
+    EXPECT_TRUE(ini_set(v, "sd", "compatible_mode", "yes", &old));
+    EXPECT_EQ(old, std::string(""));
+    EXPECT_EQ(v, std::string("[video]\ncompatible_mode = no\n\n[sd]\ncompatible_mode = yes\n"));
+    std::string w;
+    EXPECT_TRUE(ini_set(w, "sd", "compatible_mode", "yes"));
+    EXPECT_EQ(w, std::string("[sd]\ncompatible_mode = yes\n"));
+    // A commented-out line is not the key.
+    std::string x = "[sd]\n# compatible_mode = no\n";
+    EXPECT_TRUE(ini_set(x, "sd", "compatible_mode", "yes"));
+    EXPECT_EQ(x, std::string("[sd]\n# compatible_mode = no\ncompatible_mode = yes\n"));
+}
+
+static void test_ini_set_case() {
+    // Section and key names match whatever their case; the file's own
+    // spelling of them stays.
+    std::string t = "[SD]\nCompatible_Mode = no\n";
+    std::string old;
+    EXPECT_TRUE(ini_set(t, "sd", "compatible_mode", "yes", &old));
+    EXPECT_EQ(old, std::string("no"));
+    EXPECT_EQ(t, std::string("[SD]\nCompatible_Mode = yes\n"));
+    std::string u = "[EXPLOIT]\nDisable_IOS_Exploit = no\n";
+    EXPECT_FALSE(ctgp_config_defaults(u));
+}
+
 int main() {
+    test_ini_set();
+    test_ini_set_case();
     test_empty_file();
     test_no_section();
     test_section_present();

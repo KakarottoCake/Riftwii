@@ -61,6 +61,24 @@ struct Fat32File {
     std::vector<Fragment> fragments;  // absolute device blocks, coalesced, whole clusters
 };
 
+// Writes `count` consecutive 512-byte blocks starting at `lba` from `data`.
+using BlockWriter = std::function<bool(std::uint64_t lba, std::uint32_t count, const std::uint8_t* data)>;
+
+// Overwrites whole 512-byte blocks of a file where they already lie on the
+// device, through `file`'s fragments and nothing else: the FAT, FSInfo and
+// every directory sector (the file's own entry, with its times and size)
+// are left exactly as they are. `offset` and `length` must be multiples of
+// 512 and the range must end within the file's size, so nothing past its
+// last whole block is ever written and the file can never grow. CTGP-R's
+// jelly.bin needs this: its key is made from its entry's times.
+// The fragments are used as given, never looked up again: the caller passes
+// a map from a fresh lookup and keeps the file's layout unchanged until its
+// last write. A false return can follow blocks already written (the device
+// refused a later one); a caller that needs all or nothing arranges its own
+// undo (the CTGP-R updater's journal, riftwii/ctgpjournal.hpp).
+bool fat32_write_in_place(const Fat32File& file, const BlockWriter& write, std::uint64_t offset,
+                          const std::uint8_t* data, std::size_t length, std::string& error);
+
 // What reading the free space of a volume says about writing a file of a
 // given size into it (Fat32Volume::free_pieces).
 enum class FreeSpaceVerdict {
@@ -127,16 +145,27 @@ public:
     // hundreds of GB has a FAT of tens of MB.
     bool free_pieces(std::uint64_t file_bytes, std::uint64_t max_pieces, std::uint64_t max_fat_blocks,
                      const std::vector<Fragment>& also_free, FreeSpaceReport& out, std::string& error) const;
+    // The first free cluster at `from` or after it, wrapping round to the
+    // start of the card once. False when there is none, when the FAT can't be
+    // read or when there is no memory for reading it. The FAT is read 64 KiB
+    // at a time and no further than the answer.
+    bool first_free_cluster(std::uint32_t from, std::uint32_t& out) const;
     // Drops the FAT window and the directory listings kept from earlier
     // lookups; needed once something else (libfat) has written the volume.
     void forget_cached() const;
+    // Less than that, for a file something else keeps writing (an undo
+    // journal libfat appends to): drops the FAT window and the listing of
+    // the folder holding `path`, and keeps the listings above it, whose
+    // entries such a write does not change. Everything goes when the folder
+    // can't be found from what is cached.
+    void forget_folder_of(const std::string& path) const;
 
 private:
     bool next_cluster(std::uint32_t cluster, std::uint32_t& next, std::string& error) const;
     bool find_in_directory(std::uint32_t directory_cluster, const std::string& name,
                            Fat32Entry& out, bool& found, std::string& error) const;
     bool walk_directory(std::uint32_t directory_cluster,
-                        const std::function<bool(const Fat32Entry&, bool& stop)>& visit,
+                        const std::function<void(const Fat32Entry&)>& visit,
                         std::string& error) const;
     bool resolve_directory(const std::string& path, std::uint32_t& cluster, std::string& error,
                            bool* missing = nullptr) const;
@@ -162,6 +191,10 @@ private:
     static constexpr std::uint32_t kFatCacheBlocks = 64;
     static constexpr std::size_t kFatCacheWindows = 32;
     mutable std::map<std::uint64_t, std::vector<std::uint8_t>> fat_cache_;
+    // How much of a folder's first cluster is read before the rest of it:
+    // 4 KiB, 128 entries, which is all of a game's folder and one read on
+    // the Wii's SD card (walk_directory).
+    static constexpr std::uint32_t kDirHeadBlocks = 8;
     // Listings by first cluster, dropped whole past kDirCacheEntries.
     static constexpr std::size_t kDirCacheEntries = 32768;
     mutable std::map<std::uint32_t, std::vector<Fat32Entry>> dir_cache_;

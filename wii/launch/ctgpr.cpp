@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ctgpr.hpp"
 
-#include <sys/stat.h>
+#include "ctgpupdatenet.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -20,17 +20,13 @@
 #include "riftwii/pluginfile.hpp"
 #include "riftwii/update.hpp"
 #include "sdfile.hpp"
+#include "textfile.hpp"
 
 namespace riftwii::wii {
 namespace {
 
 // The plugin that builds the plan (docs/PLUGINS.md, "The ctgpr plugin").
 constexpr const char* kPluginName = "ctgpr";
-
-bool exists(const char* path) {
-    struct stat st;
-    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
-}
 
 // The launch's big buffers (BOOT.BIN and BOAT.BIN as read and as linked, the
 // page table, the package and hash lists) live in one MEM2 block, so they do
@@ -64,25 +60,19 @@ void reserve_launch_arena() {
 // block goes back whole.
 void release_launch_arena(bool stopped = false) {
     if (g_launch_arena_block == nullptr) return;
+    if (!stopped && g_launch_arena.live_blocks() != 0) return;
+    const std::size_t peak = g_launch_arena.peak();
     if (stopped) {
         // The plugin left through its escape and gave back every heap block
         // it held, the arena's bookkeeping nodes among them: the arena is
         // started afresh in place (not cleared, which would free those nodes
         // again), and the block goes back whole.
         logf("CTGP-R: the stopped plan's MEM2 buffers go back whole\n");
-        const std::size_t peak = g_launch_arena.peak();
         new (&g_launch_arena) CtgpArena();
-        logf("CTGP-R: launch buffers: most in use at once %u KiB of MEM2\n", static_cast<unsigned>(peak / 1024));
-        g_ctgp_arena = nullptr;
-        std::free(g_launch_arena_block);
-        g_launch_arena_block = nullptr;
-        return;
     }
-    if (g_launch_arena.live_blocks() != 0) return;
-    logf("CTGP-R: launch buffers: most in use at once %u KiB of MEM2\n",
-         static_cast<unsigned>(g_launch_arena.peak() / 1024));
+    logf("CTGP-R: launch buffers: most in use at once %u KiB of MEM2\n", static_cast<unsigned>(peak / 1024));
     g_ctgp_arena = nullptr;
-    g_launch_arena.detach();
+    if (!stopped) g_launch_arena.detach();
     std::free(g_launch_arena_block);
     g_launch_arena_block = nullptr;
 }
@@ -103,35 +93,13 @@ std::string failure_text(CtgprFailure why) {
     return tr("CTGP-R could not be started. Its files on the SD card may be damaged or incomplete: install CTGP-R again. The reason is in sd:/riftwii/boot.log.");
 }
 
-// The DOL's raw SD reads, as the plugin takes them (CtgprSdAccess).
-bool resolve_for_plugin(const std::string& sd_path, Fat32File& out, std::string& error) {
-    return resolve_sd_file(sd_path, out, error);
-}
-
 }  // namespace
-
-namespace {
-
-bool g_status_known = false;
-CtgprNativeStatus g_status = CtgprNativeStatus::NotInstalled;
-
-}  // namespace
-
-CtgprNativeStatus ctgpr_native_status() {
-    if (!g_status_known) {
-        g_status = ctgpr_native_wanted() ? CtgprNativeStatus::Installed : CtgprNativeStatus::NotInstalled;
-        g_status_known = true;
-    }
-    return g_status;
-}
-
-void ctgpr_native_status_forget() { g_status_known = false; }
 
 bool ctgpr_native_wanted() {
     // CTGP-R's own files are on the card: its installer put them there. The
     // launch needs nothing of its own, so their presence is what turns the
     // native launch on.
-    return exists(kCtgprBlobPath) && exists(kCtgprJellyPath);
+    return FileExists(kCtgprBlobPath) && FileExists(kCtgprJellyPath);
 }
 
 namespace {
@@ -140,11 +108,6 @@ constexpr const char* kReturnNotePath = "sd:/riftwii/ctgpr-return.txt";
 constexpr const char* kReturnNoteTemp = "sd:/riftwii/ctgpr-return.tmp";
 // The path this launch wrote into CTGP-R, for the note at the handover.
 std::string g_return_path;
-
-bool card_file(const std::string& path) {
-    struct stat st;
-    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-}
 
 }  // namespace
 
@@ -171,7 +134,7 @@ std::string take_ctgpr_return_note() {
     const std::size_t got = std::fread(text, 1, sizeof(text) - 1, f);
     std::fclose(f);
     std::remove(kReturnNotePath);
-    return ctgpr_return_note_path(std::string(text, got), RIFTWII_VERSION, card_file);
+    return ctgpr_return_note_path(std::string(text, got), RIFTWII_VERSION, FileExists);
 }
 
 bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const CtgpLaunchPlan>& out,
@@ -194,6 +157,12 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
         return stop(CtgprFailure::NotInstalled,
                     "CTGP-R is not installed on the SD card (sd:/ctgpr/blob.bin and jelly.bin are missing): install "
                     "it with its own installer first");
+    // An update RiftWii was installing was cut off and could not be undone:
+    // CTGP-R must not start on a half-written blob.bin.
+    if (!CtgpPackReady(error)) {
+        logf("CTGP-R: the native launch stops: an interrupted update could not be undone\n");
+        return false;
+    }
 
     CtgprLaunchRequest request;
     request.layout = ctgpr_request_layout();
@@ -212,7 +181,7 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
             logf("CTGP-R: leaving for the CTGP-R Channel will not come back to RiftWii (its path '%s' does not fit)\n",
                  self.c_str());
     }
-    request.sd.resolve = resolve_for_plugin;
+    request.sd.resolve = resolve_sd_file;
     request.sd.read = read_sd_file;
     request.sd.boot_sector = read_sd_boot_sector;
 
@@ -225,6 +194,12 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
     request.plan = built;
 
     std::string message;
+    // The ctgpr plugin needs a large part of the plugin arena. Nothing else should
+    // be in it (the native launch never loads the pads plugin, Session's
+    // ctgpr_native), but anything that is goes now: CTGP-R takes none of
+    // RiftWii's in-game extras, so no other plugin is needed past here, and
+    // a launch must not stop only because two plugins did not fit together.
+    plugin::ShutdownAll("the ctgpr plugin needs the arena, and CTGP-R takes none of RiftWii's in-game extras");
     const std::int32_t result = plugin::Launch(kPluginName, &request, sizeof(request), message);
     // The plan needs none of the plugin's code (its containers are the DOL's
     // own types on the DOL's heap and MEM2 block): the plugin's arena goes
@@ -256,7 +231,6 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
     }
     request.plan = nullptr;
     plan.reset();  // its deleter gives the MEM2 block back once nothing is in it
-    release_launch_arena();
     if (result == RWP_LAUNCH_NO_MEMORY) {
         // Out of memory before the plan started (no room to track its heap
         // blocks): nothing was taken.

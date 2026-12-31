@@ -141,7 +141,6 @@ struct rtfs_file {
     uint32_t generation;
     uint32_t mode;
     uint32_t append;            /* file device: every write goes to the end */
-    char name[RTFAT_NAME_MAX + 1];
     struct rtfat_file fat;
 };
 
@@ -160,7 +159,6 @@ struct rtfs_context {
 
 /* Internal request actions are intentionally visible for host diagnostics;
  * callers only need classification, result, callback, user_data, and fat. */
-#define RTFS_ACTION_NONE 0u
 #define RTFS_ACTION_OPEN 1u
 #define RTFS_ACTION_READ 2u
 #define RTFS_ACTION_WRITE 3u
@@ -226,6 +224,11 @@ struct rtfs_request {
  * prefix serves no save directory (the file device alone).  `fs_fd` is
  * the game's /dev/fs fd when known, else negative (rtfs_learn_fs_fd). */
 int rtfs_init(struct rtfs_context* ctx, const struct rtfat_volume* volume, const char* data_prefix, int32_t fs_fd);
+
+/* The loader checks this before placing the runtime in game memory. */
+static inline int rtfs_valid_file_device_root(const struct rtfat_volume* volume) {
+    return volume->root_cluster >= 2u && volume->root_cluster < volume->cluster_count + 2u;
+}
 
 /* Serves the "file" device from the volume's root_cluster. RTFAT_EINVAL
  * when the root is not a valid cluster. */

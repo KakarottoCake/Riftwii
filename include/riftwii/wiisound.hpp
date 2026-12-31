@@ -58,8 +58,6 @@ private:
 // Offsets stay relative to the bounded metadata/audio views.
 bool decode_menu_wave(SoundBytes metadata, SoundBytes audio, BannerSound& out,
                       std::string& error, std::size_t max_frames = 48000 * 5);
-bool decode_menu_rwav(SoundBytes file, BannerSound& out, std::string& error,
-                      std::size_t max_frames = 48000 * 5);
 bool menu_wave_at(SoundBytes file, SoundBytes audio, std::uint32_t index,
                   SoundBytes& metadata, SoundBytes& samples, std::string& error);
 

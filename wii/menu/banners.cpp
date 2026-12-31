@@ -16,6 +16,7 @@
 #include "memlimits.hpp"
 #include "netsock.hpp"
 #include "online.hpp"
+#include "textfile.hpp"
 #include "riftwii/bnr.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcbanner.hpp"
@@ -39,11 +40,6 @@ std::string PathOf(const std::string& id) { return std::string(kDir) + "/" + id 
 std::string MissPath(const std::string& id) { return std::string(kDir) + "/" + id + ".none"; }
 // A custom game's banner came from the banner server, not its disc.
 std::string WebPath(const std::string& id) { return std::string(kDir) + "/" + id + ".web"; }
-
-bool Exists(const std::string& path) {
-    struct stat st;
-    return stat(path.c_str(), &st) == 0;
-}
 
 bool MissedLately(const std::string& id) {
     struct stat st;
@@ -183,7 +179,7 @@ bool GameCubeBannerWanted(const std::string& game_id) {
 bool CustomBannerWanted(const std::string& game_id) {
     if (!ValidId(game_id) || g_downloadMissed.count(game_id)) return false;
     // The stamp alone is not enough: a banner deleted by hand is asked for again.
-    const bool downloaded = Exists(PathOf(game_id)) && Exists(WebPath(game_id));
+    const bool downloaded = PathExists(PathOf(game_id)) && PathExists(WebPath(game_id));
     return !downloaded && !MissedLately(game_id);
 }
 
@@ -197,6 +193,7 @@ struct Background {
     bool custom = false;  // a custom Wii game's (StartCustomBannerFetch)
     BannerFetch got = BannerFetch::Failed;
     std::string error;
+    unsigned recoveries = 0;  // NetRecoveries() when it started
 };
 Background g_background;
 
@@ -237,28 +234,30 @@ void RunBackgroundFetch() {
 
 }  // namespace
 
-bool StartGameCubeBannerFetch(const std::string& game_id, bool regional_fallback) {
+static bool StartFetch(const std::string& game_id, bool regional_fallback, bool custom) {
     if (!ValidId(game_id) || !g_background.id.empty() || NetBackgroundBusy()) return false;
     g_background = Background{};
     g_background.id = game_id;
+    g_background.recoveries = NetRecoveries();
     g_background.regional_fallback = regional_fallback;
+    g_background.custom = custom;
     if (NetRunInBackground(RunBackgroundFetch)) return true;
     g_background.id.clear();
     return false;
 }
 
-bool StartCustomBannerFetch(const std::string& game_id) {
-    if (!ValidId(game_id) || !g_background.id.empty() || NetBackgroundBusy()) return false;
-    g_background = Background{};
-    g_background.id = game_id;
-    // Its own ID only: the three-letter banner is the game it was made from.
-    g_background.custom = true;
-    if (NetRunInBackground(RunBackgroundFetch)) return true;
-    g_background.id.clear();
-    return false;
+bool StartGameCubeBannerFetch(const std::string& game_id, bool regional_fallback) {
+    return StartFetch(game_id, regional_fallback, false);
 }
+
+// Its own ID only: the three-letter banner is the game it was made from.
+bool StartCustomBannerFetch(const std::string& game_id) { return StartFetch(game_id, false, true); }
 
 const std::string& GameCubeBannerFetchGame() { return g_background.id; }
+
+// A game the server has no banner for stays left out by MissedLately (a
+// week, on the card); the ones here may only have lacked a network.
+void ForgetBannerDownloadMisses() { g_downloadMissed.clear(); }
 
 bool TakeGameCubeBannerFetch(std::string& game_id, BannerFetch& got, std::string& error) {
     // Another job may hold the network's thread once this one has ended.
@@ -267,6 +266,15 @@ bool TakeGameCubeBannerFetch(std::string& game_id, BannerFetch& got, std::string
     game_id = g_background.id;
     got = g_background.got;
     error = g_background.error;
+    // A failure from before the network came back is the old network's:
+    // the game is asked for again, and banner downloads do not stop.
+    if (got == BannerFetch::Failed && g_background.recoveries != NetRecoveries()) {
+        logf("Banners: %s failed before the network came back (%s); asked for again\n", game_id.c_str(),
+             error.c_str());
+        got = BannerFetch::NotFound;
+        g_background.id.clear();
+        return true;
+    }
     if (got != BannerFetch::Stored) g_downloadMissed.insert(game_id);
     g_background.id.clear();
     return true;

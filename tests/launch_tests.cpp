@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/riifs_sync.hpp"
 #include "riftwii/launch.hpp"
 #include "riftwii/riiconfig.hpp"
 
@@ -50,6 +51,16 @@ static const char* kModMultiOption =
     "<choice name=\"One\"><patch id=\"a\"/></choice></option><option name=\"Second\" default=\"0\">"
     "<choice name=\"Two\"><patch id=\"b\"/></choice></option></section></options>"
     "<patch id=\"a\"/><patch id=\"b\"/></wiidisc>";
+
+static const char* kModAsksNunchuk =
+    "<wiidisc version=\"1\" riftwii-controllers=\"nunchuk\"><id game=\"RMCE\"/>"
+    "<options><section name=\"Solo\"><option name=\"Enable\" default=\"0\">"
+    "<choice name=\"Apply\"><patch id=\"p\"/></choice></option></section></options>"
+    "<patch id=\"p\"><file disc=\"/a.bin\" external=\"a.bin\"/></patch>"
+    "</wiidisc>";
+
+static const char* kModAsksSideways =
+    "<wiidisc version=\"1\" riftwii-controllers=\"sideways\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>";
 
 static void test_simple_package_activation() {
     riftwii::DiscIdentity disc{"RMCE01", 0, 0};
@@ -386,6 +397,12 @@ static void test_saves() {
     model.game.aspect = "16:9";
     model.game.rumble = "off";
     model.game.speaker = "off";
+    EXPECT_EQ(model.game.crash_logs, std::string("on"));
+    EXPECT_TRUE(model.save().find("crash_logs") == std::string::npos);
+    model.game.crash_logs = "off";
+    EXPECT_TRUE(model.save().find("*riftwii*\tcrash_logs\toff\n") != std::string::npos);
+    EXPECT_TRUE(model.save().find("gccontrollers") == std::string::npos);  // off, the default, isn't written
+    model.game.gc_controllers = "classic";
     model.game.region_strings = "on";
     EXPECT_TRUE(model.save().find("gcdiscreads") == std::string::npos);
     model.game.gc_disc_reads = "drive";
@@ -397,9 +414,48 @@ static void test_saves() {
     EXPECT_EQ(prefs.game.aspect, std::string("16:9"));
     EXPECT_EQ(prefs.game.rumble, std::string("off"));
     EXPECT_EQ(prefs.game.speaker, std::string("off"));
+    EXPECT_EQ(prefs.game.crash_logs, std::string("off"));
+    // Old files keep recording; only an explicit off disables it.
+    riftwii::LaunchModel old_prefs;
+    old_prefs.restore("*riftwii*\trumble\toff\n*riftwii*\tspeaker\toff\n");
+    EXPECT_EQ(old_prefs.game.crash_logs, std::string("on"));
+    prefs.restore("*riftwii*\tcrash_logs\ton\n");
+    EXPECT_EQ(prefs.game.crash_logs, std::string("on"));
+    prefs.restore("*riftwii*\tcrash_logs\toff\n");
+    prefs.restore("*riftwii*\tcrash_logs\tbogus\n");
+    EXPECT_EQ(prefs.game.crash_logs, std::string("on"));
+    model.game.crash_logs = "on";
+    EXPECT_TRUE(model.save().find("crash_logs") == std::string::npos);
+    old_prefs.game.crash_logs = "off";
+    old_prefs.forget_game_choices();
+    EXPECT_EQ(old_prefs.game.crash_logs, std::string("on"));
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("classic"));
     EXPECT_EQ(prefs.game.region_strings, std::string("on"));
     EXPECT_EQ(prefs.game.gc_disc_reads, std::string("drive"));
     EXPECT_EQ(prefs.game.gc_card, std::string("shared"));
+    // The Wii Remote + Nunchuk form saves and comes back the same; an
+    // unknown form reads as off.
+    model.game.gc_controllers = "nunchuk";
+    prefs.restore(model.save());
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("nunchuk"));
+    model.game.gc_controllers = "sideways";
+    prefs.restore(model.save());
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("sideways"));
+    model.game.gc_controllers = "pointing";
+    prefs.restore(model.save());
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("pointing"));
+    // The player's own pointing choice is the one the launch takes.
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("pointing"));
+    // Classic Controllers as GameCube controllers (#658): saved under its
+    // own word, and the launch takes it.
+    model.game.gc_controllers = "gamecube";
+    const std::string saved_gamecube = model.save();
+    EXPECT_TRUE(saved_gamecube.find("*riftwii*\tgccontrollers\tgamecube\n") != std::string::npos);
+    prefs.restore(saved_gamecube);
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("gamecube"));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("gamecube"));
+    prefs.restore("*riftwii*\tgccontrollers\tbogus\n");
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("off"));
     prefs.restore("*riftwii*\tgccard\tbogus\n");
     EXPECT_EQ(prefs.game.gc_card, std::string("global"));
     // The real card in slot B, and an explicit "own", survive a save;
@@ -549,6 +605,49 @@ static void test_saves() {
         EXPECT_EQ(back.game.gc_volume, std::string("off"));
         EXPECT_EQ(riftwii::gc_volume_boost_db(back.game), 0u);
         gc.game.gc_volume = "off";
+
+        // GameCube LAN play mode and host address: off writes nothing,
+        // modes and validated host address round-trip, invalid values fall back.
+        EXPECT_EQ(gc.game.gc_lan, std::string("off"));
+        EXPECT_TRUE(gc.game.gc_lan_host.empty());
+        EXPECT_TRUE(gc.save().find("\tgclan\t") == std::string::npos);
+        for (const char* mode : {"lan", "host", "join"}) {
+            gc.game.gc_lan = mode;
+            back.restore(gc.save());
+            EXPECT_EQ(back.game.gc_lan, std::string(mode));
+        }
+        gc.game.gc_lan_host = "play.example.net:53781";
+        back.restore(gc.save());
+        EXPECT_EQ(back.game.gc_lan, std::string("join"));
+        EXPECT_EQ(back.game.gc_lan_host, std::string("play.example.net:53781"));
+        gc.game.gc_lan = "off";
+        riftwii::LaunchModel off_lan;
+        off_lan.restore(gc.save());
+        EXPECT_EQ(off_lan.game.gc_lan, std::string("off"));
+        EXPECT_EQ(off_lan.game.gc_lan_host, std::string("play.example.net:53781"));
+        riftwii::LaunchModel bad_lan;
+        bad_lan.game.gc_lan = "host";
+        bad_lan.game.gc_lan_host = "old.example.net";
+        bad_lan.restore("*riftwii*\tgclan\tbadmode\n*riftwii*\tgclanhost\thttp://bad/host\n");
+        EXPECT_EQ(bad_lan.game.gc_lan, std::string("off"));
+        EXPECT_TRUE(bad_lan.game.gc_lan_host.empty());
+        gc.game.gc_lan_host.clear();
+        // A host's room is unlisted unless asked: nothing is written for
+        // that, "on" round-trips, and anything else reads as unlisted.
+        EXPECT_EQ(gc.game.gc_lan_public, std::string("off"));
+        EXPECT_TRUE(gc.save().find("gclanpublic") == std::string::npos);
+        gc.game.gc_lan_public = "on";
+        gc.game.gc_lan = "host";
+        back.game.gc_lan_public = "off";
+        back.restore(gc.save());
+        EXPECT_EQ(back.game.gc_lan_public, std::string("on"));
+        back.restore("*riftwii*\tgclanpublic\tmaybe\n");
+        EXPECT_EQ(back.game.gc_lan_public, std::string("off"));
+        // Public is saved only while hosting: another LAN mode keeps nothing.
+        gc.game.gc_lan = "join";
+        EXPECT_TRUE(gc.save().find("gclanpublic") == std::string::npos);
+        gc.game.gc_lan = "off";
+        gc.game.gc_lan_public = "off";
         {
             riftwii::GameSettings w;
             riftwii::GcConsoleSettings settings;
@@ -564,22 +663,63 @@ static void test_saves() {
             EXPECT_EQ(riftwii::gc_picture_width(w, settings), std::string("game"));
         }
 
-        // Global resolved: 16:9 never (experimental, only when picked);
-        // the Wii's 480p setting, never for a PAL game; Settings'
-        // language, its "console" the Wii's (CONF_LANG_GERMAN is 2).
+        // Global follows Settings' aspect, not the Wii's TV;
+        // never for a game on the gc_widescreen_off list (Sunshine); the
+        // Wii's 480p setting, never for a PAL game; Settings' language,
+        // its "console" the Wii's (CONF_LANG_GERMAN is 2).
         riftwii::GameSettings g;
         riftwii::GcConsoleSettings console;
-        EXPECT_FALSE(riftwii::gc_widescreen_on(g, console));
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GLMP01", console));
         console.wii_widescreen = true;
-        EXPECT_FALSE(riftwii::gc_widescreen_on(g, console));
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GLMP01", console));
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GMSE01", console));
         console.aspect = "16:9";
-        EXPECT_FALSE(riftwii::gc_widescreen_on(g, console));
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GMSE01", console));
+        console.aspect = "4:3";
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GLMP01", console));
+        console.aspect = "16:9";
         console.wii_widescreen = false;
+        EXPECT_TRUE(riftwii::gc_widescreen_on(g, "GLMP01", console));
         g.gc_widescreen = "game";
-        EXPECT_FALSE(riftwii::gc_widescreen_on(g, console));
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GLMP01", console));
         g.gc_widescreen = "16:9";
         console.aspect = "4:3";
-        EXPECT_TRUE(riftwii::gc_widescreen_on(g, console));
+        EXPECT_TRUE(riftwii::gc_widescreen_on(g, "GLMP01", console));
+        EXPECT_FALSE(riftwii::gc_widescreen_on(g, "GMSE04", console));
+
+        // The shape on a Wii U: 4:3 on Default, the whole screen for a
+        // widened game or Settings' 16:9, the console's own setting for
+        // "game". A game on the off list goes by Settings alone.
+        {
+            using riftwii::TvShape;
+            riftwii::GameSettings t;
+            riftwii::GcConsoleSettings c;
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::FourThree);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::FourThree);
+            c.aspect = "4:3";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::FourThree);
+            c.aspect = "16:9";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::Wide);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::Wide);
+            t.gc_widescreen = "game";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::Console);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::Wide);
+            c.aspect = "game";
+            t.gc_widescreen = "16:9";
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GLMP01", c) == TvShape::Wide);
+            EXPECT_TRUE(riftwii::gc_tv_shape(t, "GMSE01", c) == TvShape::FourThree);
+            // A Wii game: its Aspect ratio, and with none, nothing changes.
+            EXPECT_TRUE(riftwii::wii_tv_shape(-1) == TvShape::Console);
+            EXPECT_TRUE(riftwii::wii_tv_shape(0) == TvShape::FourThree);
+            EXPECT_TRUE(riftwii::wii_tv_shape(1) == TvShape::Wide);
+            // Default: a Virtual Console game on a Wii U is 4:3 whatever
+            // Settings says; on a Wii, and for any other game, Settings'.
+            EXPECT_TRUE(riftwii::default_aspect("game", true, true) == "4:3");
+            EXPECT_TRUE(riftwii::default_aspect("16:9", true, true) == "4:3");
+            EXPECT_TRUE(riftwii::default_aspect("game", true, false) == "game");
+            EXPECT_TRUE(riftwii::default_aspect("game", false, true) == "game");
+            EXPECT_TRUE(riftwii::default_aspect("16:9", false, true) == "16:9");
+        }
 
         // Default: the Wii's 480p setting and a component cable seen, both;
         // never a PAL game, never "game".
@@ -624,6 +764,78 @@ static void test_saves() {
             EXPECT_TRUE(riftwii::gc_line240_on(line, "GMSE01", crt));
             EXPECT_FALSE(riftwii::gc_progressive_on(line, "GMSE01", crt));
             EXPECT_FALSE(riftwii::gc_line240_on(line, "GLMP01", crt));
+        }
+        {
+            // The colour signal: a US game goes out in PAL 60 when Video
+            // mode asks for PAL (a tester's PAL TV turned it red as NTSC).
+            using riftwii::GcTvSignal;
+            riftwii::GameSettings tv;
+            riftwii::GcConsoleSettings set;
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            set.video_mode = "pal60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.video_mode = "pal50";  // a 60 Hz game can't go to 50 Hz: PAL 60, the nearest
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.video_mode = "system";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            set.wii_video = "pal60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.wii_video = "mpal";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            // The game's own choice wins over Settings'.
+            set.video_mode = "pal60";
+            tv.video_mode = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            tv.video_mode = "global";
+            // 480p is an NTSC picture; 240p keeps PAL 60's colours (an RGB
+            // SCART cable shows NTSC red), and stays NTSC when nothing
+            // asks for PAL.
+            tv.gc_progressive = "480p";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            tv.gc_progressive = "240p";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.video_mode = "system";
+            set.wii_video = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            // Settings' Video mode 240p follows the Wii's TV setting, as a
+            // Wii game's does: PAL 60 on a Wii set to PAL (60 or 50 Hz),
+            // NTSC on one set to NTSC.
+            tv.gc_progressive = "global";
+            set.video_mode = "240p";
+            set.wii_video = "pal60";
+            EXPECT_TRUE(riftwii::gc_line240_on(tv, "GMSE01", set));
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.wii_video = "pal50";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.wii_video = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            // The game's own Picture lines 240p, Video mode left to the
+            // game: the Wii's TV setting too.
+            tv.gc_progressive = "240p";
+            set.video_mode = "game";
+            set.wii_video = "pal60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            // A picked signal still wins over it.
+            tv.video_mode = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            tv.video_mode = "global";
+            tv.gc_progressive = "global";
+            // A European game never gets 240p, so its signal doesn't
+            // follow it: at 60 Hz it stays PAL 60 on a Wii set to NTSC.
+            set.video_mode = "240p";
+            set.wii_video = "ntsc";
+            tv.gc_speed = "60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal60);
+            tv.gc_speed = "50";
+            // A European game: PAL 50 at 50 Hz whatever is asked; at 60 Hz,
+            // PAL 60, or NTSC when asked.
+            set.video_mode = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal50);
+            tv.gc_speed = "60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Ntsc);
+            set.video_mode = "game";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal60);
+            EXPECT_EQ(std::string(riftwii::gc_tv_signal_name(GcTvSignal::Pal60)), std::string("PAL 60 Hz"));
         }
         // A European game at Smoother (60 Hz) takes EURGB60 interlaced, which
         // gc_video_pick never makes progressive, so 480p is never asked of it.
@@ -694,10 +906,7 @@ static void test_saves() {
     // A plain boot still needs the resident path whenever the per-game save
     // mode supplies a directory; the Wii menu routes this case through
     // preflight/RunLaunch rather than the no-op plain-boot path.
-    riftwii::LaunchModel plain;
-    EXPECT_TRUE(plain.selections().empty());
-    EXPECT_FALSE(riftwii::resolve_save_override("separate", "", "RMCE01").dir.empty());
-    EXPECT_FALSE(riftwii::resolve_save_override("fresh", "", "RMCE01").dir.empty());
+    EXPECT_TRUE(riftwii::LaunchModel{}.selections().empty());
     EXPECT_FALSE(riftwii::needs_launch_pipeline(false, "nand"));
     EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "separate"));
     EXPECT_TRUE(riftwii::needs_launch_pipeline(false, "fresh"));
@@ -794,6 +1003,34 @@ static void test_merged_options() {
             if (s.xml_sd_path == "sd:/riivolution/a.xml" && kv.first == "Tracks/Cup" && kv.second.empty()) a_cup_off = true;
         }
     expect(b_star && a_cup_off, "the choice compiles in its own pack; the other copy is off");
+
+    // Pack b leaves the scan holding the shared pick; pack a's is picked
+    // instead. When b comes back, only the newer pick (a's) is kept.
+    const std::string with_b = model.save();
+    riftwii::LaunchModel a_only;
+    a_only.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    a_only.restore(with_b);
+    a_only.set_enabled(0, true);
+    expect(a_only.cycle(0, 0, +1) && a_only.choice_name(0, 0) == "Mushroom", "pack a's own pick while b is gone");
+    const std::string without_b = a_only.save(with_b);
+    riftwii::LaunchModel back;
+    back.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    back.add("b.xml", "sd:/riivolution/b.xml", b, &disc);
+    back.restore(without_b);
+    expect(back.packages[0].package.options[0].selected == 1 && back.packages[1].package.options[0].selected == 0,
+           "a returning pack's old pick of a shared option is dropped for the newer one");
+
+    // The same, but pack a is then turned off: b's pick, in a pack that is
+    // on, is kept rather than leaving the option off.
+    a_only.set_enabled(0, false);
+    const std::string a_off = a_only.save(with_b);
+    riftwii::LaunchModel back_on;
+    back_on.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    back_on.add("b.xml", "sd:/riivolution/b.xml", b, &disc);
+    back_on.restore(a_off);
+    expect(!back_on.packages[0].enabled && back_on.packages[1].enabled, "pack a off, pack b on after the return");
+    expect(back_on.packages[0].package.options[0].selected == 0 && back_on.choice_name(1, 0) == "Star",
+           "a shared pick in a pack that is on wins over one in a pack that is off");
 }
 
 static void test_riivolution_config() {
@@ -868,6 +1105,35 @@ static void test_riivolution_config() {
     if (!merged.options.empty()) EXPECT_EQ(merged.options[0].second, 3u);
 }
 
+static void test_save_keeps_unavailable_packs() {
+    const riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel before;
+    before.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    before.add("drive.xml @ USB", "usb:/riivolution/drive.xml", kModSimple, &disc);
+    EXPECT_TRUE(before.set_enabled(0, true));
+    EXPECT_TRUE(before.set_enabled(1, true));
+    before.game.cheats = true;
+    const std::string both = before.save();
+
+    riftwii::LaunchModel card_only;
+    card_only.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    card_only.restore(both);
+    EXPECT_TRUE(card_only.set_enabled(0, false));
+    card_only.game.cheats = false;
+    const std::string saved = card_only.save(both);
+    EXPECT_EQ(card_only.save(saved), saved);
+    EXPECT_TRUE(card_only.selections().empty());
+
+    riftwii::LaunchModel reconnected;
+    reconnected.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    reconnected.add("drive.xml @ USB", "usb:/riivolution/drive.xml", kModSimple, &disc);
+    reconnected.restore(saved);
+    EXPECT_FALSE(reconnected.packages[0].enabled);
+    EXPECT_TRUE(reconnected.packages[1].enabled);
+    EXPECT_EQ(reconnected.packages[1].package.options[0].selected, before.packages[1].package.options[0].selected);
+    EXPECT_FALSE(reconnected.game.cheats);
+}
+
 static void test_cheat_sources() {
     riftwii::LaunchModel model;
     model.game.cheat_source = "sd:/codes/GMSE01.txt";
@@ -907,8 +1173,142 @@ static void test_exclusive_pack_reenabled() {
     EXPECT_TRUE(model.packages[1].enabled);
 }
 
+// The form packs ask for (riftwii-controllers) against the game's own
+// setting: the setting wins when it's on; with it Off, the first enabled
+// pack that asks, with something of it chosen (CodeRabbit, fork #25).
+static void test_pack_gc_controllers() {
+    riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("n.xml", "sd:/riivolution/n.xml", kModAsksNunchuk, &disc);
+    model.add("s.xml", "sd:/riivolution/s.xml", kModAsksSideways, &disc);
+    EXPECT_EQ(model.pack_gc_controllers(), std::string(""));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("off"));
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("sideways"));
+    EXPECT_TRUE(model.set_enabled(0, true));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("nunchuk"));  // the first that asks
+    model.packages[0].package.options[0].selected = 0;  // all its options Off: it asks nothing
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("sideways"));
+    model.game.gc_controllers = "classic";
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("classic"));  // the game's setting wins
+    model.game.gc_controllers = "off";
+    EXPECT_TRUE(model.set_enabled(1, false));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("off"));
+}
+
+// The layout file an enabled pack names (riftwii-layout, #658 step 5),
+// on the device its XML came from; with or without a form of its own.
+static void test_pack_gc_layout() {
+    riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("s.xml", "sd:/riivolution/s.xml", kModAsksSideways, &disc);
+    model.add("l.xml", "usb:/riivolution/l.xml",
+              "<wiidisc version=\"1\" riftwii-layout=\"mk/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    EXPECT_TRUE(model.set_enabled(0, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // a form, no layout
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("usb:/riivolution/mk/layout.txt"));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("sideways"));  // the other pack's form
+    EXPECT_TRUE(model.set_enabled(1, false));
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    // An XML in a folder of its own: its layout is found beside it (CodeRabbit CLI).
+    model.add("t.xml", "sd:/riivolution/truck/t.xml",
+              "<wiidisc version=\"1\" riftwii-layout=\"layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(2, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/truck/layout.txt"));
+    model.packages[2].package.gc_layout = "/packs/t/layout.txt";  // from the card's root
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
+    // A network pack's root is its server's folder in the controls cache,
+    // where its copy puts the layout (CodeRabbit on GitHub, 16-17 Dec): from
+    // the root, beside the XML, and never climbing out of that folder.
+    const auto controls_set = [](const std::string& layout) {
+        std::string folder;
+        riftwii::riifs::controls_set_folder(layout, folder);
+        return "sd:/riftwii/riifs-controls/pc_1137" + folder + "/layout.txt";
+    };
+    model.packages[2].path = "sd:/riftwii/riifs/pc_1137/riivolution/t.xml";
+    EXPECT_EQ(model.pack_gc_layout(), controls_set("/packs/t/layout.txt"));
+    model.packages[2].package.gc_layout = "pad/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), controls_set("/riivolution/pad/layout.txt"));
+    model.packages[2].package.gc_layout = "../../other_1137/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    // One the network copy can't keep (a name the card can't take) is
+    // skipped, not returned (CodeRabbit on GitHub, 17 Dec).
+    model.packages[2].package.gc_layout = "pad/lay:out.txt";
+    std::vector<std::string> skipped_net;
+    EXPECT_EQ(model.pack_gc_layout(&skipped_net), std::string(""));
+    EXPECT_EQ(skipped_net.size(), 1u);
+    model.packages[2].path = "sd:/riivolution/truck/t.xml";
+    // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
+    model.packages[2].package.gc_layout = "../../shared/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));
+    // The same check on its own, as the mod plan's controls-only exception
+    // asks it: a pack naming the card's root has no usable layout (GitHub
+    // CodeRabbit on #837).
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "/"), std::string(""));
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "../../.."), std::string(""));
+    EXPECT_EQ(riftwii::gc_layout_file("sd:/riivolution/truck/t.xml", "pad.txt"),
+              std::string("sd:/riivolution/truck/pad.txt"));
+    // One that climbs above the root is no file, and the next pack's layout is used.
+    model.add("u.xml", "sd:/riivolution/u.xml",
+              "<wiidisc version=\"1\" riftwii-layout=\"u/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(3, true));
+    model.packages[2].package.gc_layout = "../../../../x.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
+    // Nor is one that comes to the card's root itself (CodeRabbit CLI).
+    model.packages[2].package.gc_layout = "../..";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
+}
+
+// A layout per choice: a chosen patch's own riftwii-layout is used over
+// the pack's, the first such patch, options in order; a choice whose patches
+// name none falls back to the pack's.
+static void test_choice_gc_layout() {
+    riftwii::DiscIdentity disc{"SMNE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("n.xml", "sd:/riivolution/n.xml",
+              "<wiidisc version=\"1\" riftwii-controllers=\"sideways\" riftwii-layout=\"n/a-jumps.txt\">"
+              "<id game=\"SMN\"/><options><section name=\"GameCube controls\">"
+              "<option name=\"Play on\">"
+              "<choice name=\"GameCube\"><patch id=\"gc\"/></choice>"
+              "<choice name=\"DualSense\"><patch id=\"pics\"/><patch id=\"ds\"/></choice>"
+              "</option>"
+              "<option name=\"Extra\"><choice name=\"On\"><patch id=\"extra\"/></choice></option>"
+              "</section></options>"
+              "<patch id=\"gc\"/><patch id=\"pics\"/><patch id=\"ds\" riftwii-layout=\"n/b-jumps.txt\"/>"
+              "<patch id=\"extra\" riftwii-layout=\"n/extra.txt\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(0, true));
+    std::vector<riftwii::Option>& options = model.packages[0].package.options;
+    options[0].selected = 1;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/a-jumps.txt"));  // the pack's
+    options[0].selected = 2;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/b-jumps.txt"));  // its second patch's
+    options[1].selected = 1;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/b-jumps.txt"));  // the first option's wins
+    options[0].selected = 0;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/extra.txt"));
+    options[1].selected = 0;
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // nothing chosen: the pack doesn't apply
+    // A patch id defined twice is both definitions: the second's layout counts.
+    model.add("d.xml", "sd:/riivolution/d.xml",
+              "<wiidisc version=\"1\"><id game=\"SMN\"/><options><section name=\"S\">"
+              "<option name=\"O\"><choice name=\"On\"><patch id=\"p\"/></choice></option></section></options>"
+              "<patch id=\"p\"/><patch id=\"p\" riftwii-layout=\"d/layout.txt\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/d/layout.txt"));
+}
+
 int main() {
+    test_save_keeps_unavailable_packs();
     test_cheat_sources();
+    test_pack_gc_layout();
+    test_choice_gc_layout();
     test_exclusive_pack_reenabled();
     test_riivolution_config();
     test_model();
@@ -920,6 +1320,7 @@ int main() {
     test_pack_title();
     test_pack_saves();
     test_packs_patch_game();
+    test_pack_gc_controllers();
     if (g_failures == 0) {
         std::cout << "ALL LAUNCH TESTS PASSED" << std::endl;
         return 0;

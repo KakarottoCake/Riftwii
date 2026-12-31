@@ -1,0 +1,178 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/netplayconfig.hpp"
+#include "riftwii/wiinetconfig.hpp"
+#include "rtwnet.h"
+
+#include <iostream>
+#include <string>
+
+using namespace riftwii;
+
+namespace {
+
+int failures = 0;
+#define EXPECT(condition) do { if (!(condition)) { std::cerr << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
+
+void format_roles() {
+    NetplayConfig host;
+    host.role = NetplayConfig::Role::Host;
+    host.port = 53791;
+    host.peers = {"192.168.1.21:53790", "192.168.1.22:53800"};
+    host.seats = 2;
+    host.slack = 6;
+    host.other_lines = {"# test notes", "loss 2", "delay 10"};
+    const std::string text = FormatNetplayConfig(host);
+    EXPECT(text == "role host\nport 53791\npeer 192.168.1.21:53790\n"
+                   "peer 192.168.1.22:53800\nseats 2\nslack 6\n"
+                   "# test notes\nloss 2\ndelay 10\n");
+
+    NetplayConfig guest;
+    guest.role = NetplayConfig::Role::Guest;
+    guest.port = 53792;
+    guest.peers = {"192.168.1.20:53791"};
+    guest.seats = 0;
+    guest.slack = 7;
+    const std::string guest_text = FormatNetplayConfig(guest);
+    EXPECT(guest_text == "role guest\nrole watch\nport 53792\npeer 192.168.1.20:53791\nseats 0\n");
+
+    NetplayConfig off;
+    EXPECT(FormatNetplayConfig(off).empty());
+}
+
+void format_limits() {
+    NetplayConfig too_many;
+    too_many.role = NetplayConfig::Role::Host;
+    too_many.peers = {"a:1", "b:2", "c:3", "d:4"};
+    const std::string limited = FormatNetplayConfig(too_many);
+    EXPECT(limited.find("peer a:1") != std::string::npos);
+    EXPECT(limited.find("peer c:3") != std::string::npos);
+    EXPECT(limited.find("peer d:4") == std::string::npos);
+
+    NetplayConfig clamped;
+    clamped.role = NetplayConfig::Role::Host;
+    clamped.seats = 12;
+    clamped.slack = 0;
+    EXPECT(FormatNetplayConfig(clamped).find("seats 4\nslack 0\n") != std::string::npos);
+}
+
+void peers() {
+    std::string out;
+    std::string error;
+    EXPECT(NormalizePeer("192.168.1.21", 53790, out, error));
+    EXPECT(out == "192.168.1.21:53790");
+    EXPECT(NormalizePeer("  192.168.1.21:53800  ", 53790, out, error));
+    EXPECT(out == "192.168.1.21:53800");
+    EXPECT(NormalizePeer("255.255.255.255:65535", 53790, out, error));
+    EXPECT(out == "255.255.255.255:65535");
+    EXPECT(NormalizePeer("10.0.0.1", 53801, out, error));
+    EXPECT(out == "10.0.0.1:53801");
+
+    for (const char* bad : {"", "   ", "192.168.1.21:0", "192.168.1.21:65536",
+             "192.168.1.21:12a", "192.168.1.21:", ":53790", "192.168.1.21:1:2",
+             "192.168.1.21 :53790", "192.168.1..21", ".192.168.1.21", "192.168.1.21.",
+             "192.168.1", "192.168.1.256", "1.2.3.4.5", "999.1.1.1",
+             "wii-bedroom.local", "wii-bedroom.local:53790", "Wii2:65535",
+             "bad host", "host name:53790", "-bad", "bad-", "a..b", "a.-b", "a-.b",
+             "host/name", "host:53790x", "host:-1"}) {
+        out = "unchanged";
+        error.clear();
+        EXPECT(!NormalizePeer(bad, 53790, out, error));
+        EXPECT(out.empty());
+        EXPECT(!error.empty());
+    }
+}
+
+void shared_file_readers() {
+    WiinetConfig wii;
+    std::string error;
+
+    NetplayConfig host_one;
+    host_one.role = NetplayConfig::Role::Host;
+    host_one.peers = {"192.168.1.21:53790"};
+    host_one.seats = 1;
+    std::string text = FormatNetplayConfig(host_one);
+    EXPECT(parse_wiinet_config(text, wii, error));
+    EXPECT(wii.enabled && wii.role == WNET_ROLE_HOST);
+    EXPECT(wii.local_port == 53790);
+    EXPECT(wii.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 21u));
+    EXPECT(wii.peer_ports[0] == 53790);
+    EXPECT(wii.local_count == 1);
+
+    NetplayConfig host_three;
+    host_three.role = NetplayConfig::Role::Host;
+    host_three.port = 53800;
+    host_three.peers = {"192.168.1.21:53801", "192.168.1.22:53801", "192.168.1.23:53801"};
+    host_three.seats = 2;
+    host_three.slack = 6;
+    text = FormatNetplayConfig(host_three);
+    EXPECT(text.find("peer 192.168.1.21:53801\n") != std::string::npos);
+    EXPECT(text.find("peer 192.168.1.22:53801\n") != std::string::npos);
+    EXPECT(text.find("peer 192.168.1.23:53801\n") != std::string::npos);
+    EXPECT(parse_wiinet_config(text, wii, error));
+    EXPECT(wii.enabled && wii.role == WNET_ROLE_HOST);
+    EXPECT(wii.local_port == 53800);
+    EXPECT(wii.peer_ips[2] == ((192u << 24) | (168u << 16) | (1u << 8) | 23u));
+    EXPECT(wii.peer_ports[2] == 53801);
+    EXPECT(wii.local_count == 2);
+
+    NetplayConfig guest;
+    guest.role = NetplayConfig::Role::Guest;
+    guest.peers = {"192.168.1.20:53790"};
+    guest.seats = 1;
+    text = FormatNetplayConfig(guest);
+    EXPECT(parse_wiinet_config(text, wii, error));
+    EXPECT(wii.enabled && wii.role == WNET_ROLE_GUEST);
+    EXPECT(wii.local_port == 53790);
+    EXPECT(wii.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 20u));
+    EXPECT(wii.peer_ports[0] == 53790);
+    EXPECT(wii.local_count == 1);
+
+    NetplayConfig guest_two;
+    guest_two.role = NetplayConfig::Role::Guest;
+    guest_two.port = 53791;
+    guest_two.peers = {"192.168.1.20:53790"};
+    guest_two.seats = 2;
+    text = FormatNetplayConfig(guest_two);
+    EXPECT(parse_wiinet_config(text, wii, error));
+    EXPECT(wii.enabled && wii.role == WNET_ROLE_GUEST);
+    EXPECT(wii.local_port == 53791);
+    EXPECT(wii.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 20u));
+    EXPECT(wii.peer_ports[0] == 53790);
+    EXPECT(wii.local_count == 2);
+
+    // GameCube netplay wants role guest/host with seats 0; Wii netplay
+    // only accepts seats 0 as role watch. The writer gives both.
+    NetplayConfig watch;
+    watch.role = NetplayConfig::Role::Guest;
+    watch.peers = {"192.168.1.20:53790"};
+    watch.seats = 0;
+    text = FormatNetplayConfig(watch);
+    EXPECT(text == "role guest\nrole watch\nport 53790\npeer 192.168.1.20:53790\nseats 0\n");
+    EXPECT(parse_wiinet_config(text, wii, error));
+    EXPECT(wii.enabled && wii.role == WNET_ROLE_WATCH);
+    EXPECT(wii.local_port == 53790);
+    EXPECT(wii.peer_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 20u));
+    EXPECT(wii.peer_ports[0] == 53790);
+    EXPECT(wii.local_count == 0);
+    EXPECT(wii.total_players == 0);
+
+    NetplayConfig host_watch = watch;
+    host_watch.role = NetplayConfig::Role::Host;
+    host_watch.peers = {"192.168.1.21:53790"};
+    text = FormatNetplayConfig(host_watch);
+    EXPECT(text == "role host\nrole watch\nport 53790\npeer 192.168.1.21:53790\nseats 0\nslack 4\n");
+    EXPECT(parse_wiinet_config(text, wii, error));
+    EXPECT(wii.enabled && wii.role == WNET_ROLE_WATCH && wii.local_count == 0);
+}
+
+}  // namespace
+
+int main() {
+    format_roles();
+    format_limits();
+    peers();
+    shared_file_readers();
+    if (failures) std::cerr << failures << " netplayconfig checks failed\n";
+    return failures ? 1 : 0;
+}

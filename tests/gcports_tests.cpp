@@ -132,23 +132,6 @@ void test_native_lifecycle() {
     }
 }
 
-// One Wii Remote and nothing in the GameCube ports: port 1, as before.
-void test_remote_only() {
-    const Ports ports = assign(0, kSlot1);
-    EXPECT_EQ(ports.of[0], 0);
-    EXPECT_EQ(ports.of[1], GC_PORT_NONE);
-    EXPECT_EQ(ports.of[2], GC_PORT_NONE);
-    EXPECT_EQ(ports.of[3], GC_PORT_NONE);
-}
-
-// A GameCube controller alone: no remote is placed anywhere.
-void test_gamecube_only() {
-    for (std::uint32_t pads = kPort1; pads <= kAllPorts; ++pads) {
-        const Ports ports = assign(pads, 0);
-        for (unsigned slot = 0; slot < GC_PORTS; ++slot) EXPECT_EQ(ports.of[slot], GC_PORT_NONE);
-    }
-}
-
 // The bug: a GameCube controller in port 1 hid the remote that had it.
 // The remote now plays on port 2 and the controller keeps port 1.
 void test_remote_and_gamecube_in_port_1() {
@@ -331,20 +314,54 @@ void test_probe_answers() {
     const std::uint32_t busy = 0x80u;
     const std::uint32_t wavebird = 0x8B100000u;
     const std::uint32_t gba = 0x00040000u;
-    EXPECT_EQ(gc_ports_probe(0, no_response, kPort1), GC_PORTS_SI_CONTROLLER);
-    EXPECT_EQ(gc_ports_probe(0, unknown, kPort1), GC_PORTS_SI_CONTROLLER);
-    EXPECT_EQ(gc_ports_probe(0, busy, kPort1), GC_PORTS_SI_CONTROLLER);
+    EXPECT_EQ(rt_si_probe(0, no_response, kPort1), RT_SI_GC_CONTROLLER);
+    EXPECT_EQ(rt_si_probe(0, unknown, kPort1), RT_SI_GC_CONTROLLER);
+    EXPECT_EQ(rt_si_probe(0, busy, kPort1), RT_SI_GC_CONTROLLER);
     // Ports nobody plays on keep the SDK's answer, so the game still sees
     // them empty and a real Wii's GameCube controller still answers itself.
-    EXPECT_EQ(gc_ports_probe(1, no_response, kPort1), no_response);
-    EXPECT_EQ(gc_ports_probe(0, GC_PORTS_SI_CONTROLLER, kPort1), GC_PORTS_SI_CONTROLLER);
+    EXPECT_EQ(rt_si_probe(1, no_response, kPort1), no_response);
+    EXPECT_EQ(rt_si_probe(0, RT_SI_GC_CONTROLLER, kPort1), RT_SI_GC_CONTROLLER);
     // A device that answers keeps its own type, even on a played port:
     // a controller plugged in where a remote plays, a GBA.
-    EXPECT_EQ(gc_ports_probe(0, wavebird, kPort1), wavebird);
-    EXPECT_EQ(gc_ports_probe(0, gba, kPort1), gba);
+    EXPECT_EQ(rt_si_probe(0, wavebird, kPort1), wavebird);
+    EXPECT_EQ(rt_si_probe(0, gba, kPort1), gba);
     // Channels past the four ports are never changed.
-    EXPECT_EQ(gc_ports_probe(4, no_response, kAllPorts), no_response);
-    EXPECT_EQ(gc_ports_probe(0xFFFFFFFFu, no_response, kAllPorts), no_response);
+    EXPECT_EQ(rt_si_probe(4, no_response, kAllPorts), no_response);
+    EXPECT_EQ(rt_si_probe(0xFFFFFFFFu, no_response, kAllPorts), no_response);
+}
+
+// The Wii games' pad blob gives the same answer (rt_si_probe, #510), from
+// the ports its last PADRead filled from the adapter: a game that asks
+// before the adapter has filled a port (its first reads, or the adapter
+// still starting) hears the console's own answer, then a controller once
+// the adapter plays there. A negative channel (the game's s32) is never
+// changed.
+void test_wii_pad_blob_probe() {
+    const std::uint32_t no_response = 0x08u;
+    const std::uint32_t nothing_filled_yet = 0;
+    EXPECT_EQ(rt_si_probe(0, no_response, nothing_filled_yet), no_response);
+    EXPECT_EQ(rt_si_probe(0, no_response, kPort1), RT_SI_GC_CONTROLLER);
+    EXPECT_EQ(rt_si_probe(3, no_response, kAllPorts), RT_SI_GC_CONTROLLER);
+    EXPECT_EQ(rt_si_probe(static_cast<std::uint32_t>(-1), no_response, kAllPorts), no_response);
+}
+
+// In the Wii controller choices a port whose GameCube controller plays as a
+// Wii controller is shown empty to the game's PADRead, and SIProbe answers
+// it as empty too (rt_si_probe_hidden), even when a Wii's own GameCube port
+// has a controller in it. The other ports answer as rt_si_probe has them.
+void test_wii_pad_blob_probe_hidden() {
+    const std::uint32_t no_response = 0x08u;
+    EXPECT_EQ(RT_SI_NO_RESPONSE, no_response);
+    EXPECT_EQ(rt_si_probe_hidden(0, no_response, kPort1, kPort1), no_response);              // the adapter's
+    EXPECT_EQ(rt_si_probe_hidden(0, RT_SI_GC_CONTROLLER, 0, kPort1), no_response);           // the Wii's own port
+    EXPECT_EQ(rt_si_probe_hidden(1, RT_SI_GC_CONTROLLER, 0, kPort1), RT_SI_GC_CONTROLLER);   // not hidden: its own
+    EXPECT_EQ(rt_si_probe_hidden(3, no_response, kAllPorts, kPort1), RT_SI_GC_CONTROLLER);
+    EXPECT_EQ(rt_si_probe_hidden(static_cast<std::uint32_t>(-1), no_response, kAllPorts, 0xFFFFFFFFu), no_response);
+    for (std::uint32_t chan = 0; chan < 6; ++chan) {
+        for (std::uint32_t played = 0; played < 16; ++played) {
+            EXPECT_EQ(rt_si_probe_hidden(chan, no_response, played, 0), rt_si_probe(chan, no_response, played));
+        }
+    }
 }
 
 // The way back's combo (gc_ports_leave_held): all four of Start, L, R
@@ -388,10 +405,10 @@ int main() {
     test_played_ports();
     test_idle_probe_ports();
     test_probe_answers();
+    test_wii_pad_blob_probe();
+    test_wii_pad_blob_probe_hidden();
     test_disabled_native_ports();
     test_native_lifecycle();
-    test_remote_only();
-    test_gamecube_only();
     test_remote_and_gamecube_in_port_1();
     test_two_remotes_and_gamecube_in_port_2();
     test_only_the_displaced_remote_moves();

@@ -72,17 +72,9 @@ std::vector<std::uint8_t> emulator_banner_from_cover(const std::uint8_t* cover, 
         for (int x = 0; x < kCoverWidth; ++x) {
             const std::size_t tile = static_cast<std::size_t>(y / 4) * (kCoverWidth / 4) + x / 4;
             const std::size_t offset = tile * 32 + ((y % 4) * 4 + x % 4) * 2;
-            const unsigned value = (cover[offset] << 8) | cover[offset + 1];
+            const std::uint16_t value = static_cast<std::uint16_t>((cover[offset] << 8) | cover[offset + 1]);
             auto* pixel = rgba.data() + (static_cast<std::size_t>(y) * kCoverWidth + x) * 4;
-            if (value & 0x8000) {
-                pixel[0] = ((value >> 10) & 31) * 255 / 31;
-                pixel[1] = ((value >> 5) & 31) * 255 / 31;
-                pixel[2] = (value & 31) * 255 / 31;
-            } else {
-                pixel[0] = ((value >> 8) & 15) * 17;
-                pixel[1] = ((value >> 4) & 15) * 17;
-                pixel[2] = (value & 15) * 17;
-            }
+            from_rgb5a3(value, pixel);
             pixel[3] = 255;
         }
     }
@@ -115,13 +107,6 @@ bool emulator_banner_id(const std::string& key) {
 
 bool emulator_banner_wide(const std::string& key) {
     return key.rfind("channel-wide-", 0) == 0 && emulator_banner_id(key);
-}
-
-std::string libretro_title_url(const std::string& system, const std::string& name) {
-    std::string url = libretro_cover_url(system, name);
-    const auto folder = url.find("/Named_Boxarts/");
-    if (folder != std::string::npos) url.replace(folder, 15, "/Named_Titles/");
-    return url;
 }
 
 std::string steamgrid_banner_path(std::uint32_t game) {

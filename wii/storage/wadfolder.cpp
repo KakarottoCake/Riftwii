@@ -7,14 +7,24 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <set>
 
+#include "loadersettings.hpp"
 #include "log.hpp"
+#include "sdfile.hpp"
 #include "sharednandfind.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 #include "wadinstall.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/netsavekeep.hpp"
+#include "riftwii/settingsfile.hpp"
+#include "riftwii/sha256.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/usbgame.hpp"
 #include "riftwii/wadfile.hpp"
 
 namespace riftwii::wii {
@@ -25,10 +35,7 @@ constexpr std::size_t kMaxWads = 1024;
 constexpr std::size_t kMaxEntries = 8192;
 
 std::string title_folder(const std::string& nand, std::uint64_t title) {
-    char relative[48];
-    std::snprintf(relative, sizeof relative, "/title/%08x/%08x", static_cast<unsigned>(title >> 32),
-                  static_cast<unsigned>(title));
-    return nand + relative;
+    return nand + save_title_dir(title);
 }
 
 bool file_size_is(const std::string& path, std::uint64_t size) {
@@ -49,30 +56,8 @@ bool read_file(const std::string& path, std::size_t most, std::vector<std::uint8
     return read;
 }
 
-bool write_file(const std::string& path, const std::uint8_t* bytes, std::size_t size) {
-    const std::string part = path + ".part";
-    FILE* file = std::fopen(part.c_str(), "wb");
-    const bool written = file && std::fwrite(bytes, 1, size, file) == size;
-    const bool closed = file && std::fclose(file) == 0;
-    if (!written || !closed || std::rename(part.c_str(), path.c_str()) != 0) {
-        std::remove(part.c_str());
-        return false;
-    }
-    return true;
-}
-
-std::string digest_name(const Sha1Digest& digest) {
-    std::string name;
-    for (std::uint8_t byte : digest) {
-        char hex[3];
-        std::snprintf(hex, sizeof hex, "%02x", byte);
-        name += hex;
-    }
-    return name;
-}
-
 std::uint64_t modified_time(const std::string& path) {
-    if (is_usb_path(path)) return 0;  // the raw USB view exposes size, not timestamps
+    if (is_usb_path(path)) return 0;
     struct stat info;
     return stat(path.c_str(), &info) == 0 ? static_cast<std::uint64_t>(info.st_mtime) : 0;
 }
@@ -91,14 +76,48 @@ bool safe_entry(const std::string& name) {
            name.find_first_of("/\\:") == std::string::npos;
 }
 
-void scan_folder(const std::string& folder, bool nested, std::vector<std::string>& files, std::size_t& visited) {
-    if (files.size() >= kMaxWads || visited >= kMaxEntries) return;
+struct WadFile {
+    std::string path;
+    std::uint64_t size = 0;
+    std::uint64_t modified = 0;  // zero when the folder's reader has none
+};
+
+// The SD card's folder read once, sizes and dates with it. A stat for each
+// name, as below, walks the whole folder again every time: with hundreds of
+// WADs in it that alone took seconds. False for a card RiftWii's own reader
+// doesn't know (FAT16), which libfat then lists.
+bool list_card_folder(const std::string& folder, std::vector<VolumeEntry>& entries, bool& missing) {
+    std::vector<Fat32Entry> found;
+    std::string error;
+    if (!list_sd_directory(folder, found, missing, error)) return false;
+    for (const Fat32Entry& entry : found)
+        if (!try_push_back(entries, volume_entry_from_fat(entry))) break;
+    return true;
+}
+
+// `listed` holds the paths found so far (path_fold_case): a WAD two of a
+// drive's folders reach is added once, before it counts toward kMaxWads.
+void scan_folder(const std::string& folder, bool nested, std::vector<WadFile>& files, std::size_t& visited,
+                 std::set<std::string>& listed, const ChannelLook& look) {
+    if (look.stopped() || files.size() >= kMaxWads || visited >= kMaxEntries) return;
     std::vector<VolumeEntry> entries;
+    bool missing = false;
+    bool counted = false;  // `visited` has these entries already
     if (is_usb_path(folder)) {
-        if (!list_usb_folder(folder, entries)) return;
-    } else {
+        std::string error;
+        if (!list_usb_folder(folder, entries, &error)) {
+            if (!volume_folder_missing(error)) look.could_not_read();
+            return;
+        }
+    } else if (!list_card_folder(folder, entries, missing)) {
+        if (missing) return;
+        counted = true;
+        errno = 0;
         DIR* directory = opendir(folder.c_str());
-        if (!directory) return;
+        if (!directory) {
+            if (errno != ENOENT && errno != ENOTDIR) look.could_not_read();
+            return;
+        }
         while (const dirent* entry = readdir(directory)) {
             if (++visited > kMaxEntries) break;
             const std::string name = entry->d_name;
@@ -114,14 +133,16 @@ void scan_folder(const std::string& folder, bool nested, std::vector<std::string
         closedir(directory);
     }
     for (const VolumeEntry& entry : entries) {
+        if (look.stopped()) return;
         if (files.size() >= kMaxWads) break;
-        if (is_usb_path(folder) && ++visited > kMaxEntries) break;
+        if (!counted && ++visited > kMaxEntries) break;
         if (!safe_entry(entry.name)) continue;
         const std::string path = folder + "/" + entry.name;
         if (entry.is_directory) {
-            if (!nested) scan_folder(path, true, files, visited);
+            if (!nested) scan_folder(path, true, files, visited, listed, look);
         } else if (entry.name.size() > 4 && strcasecmp(entry.name.c_str() + entry.name.size() - 4, ".wad") == 0) {
-            if (!try_push_back(files, path)) break;
+            if (!listed.insert(path_fold_case(path)).second) continue;
+            if (!try_push_back(files, WadFile{path, entry.size, entry.modified})) break;
         }
     }
 }
@@ -152,11 +173,11 @@ bool installed_contents(const NandChannel& channel, const WadMetadata& metadata)
 }  // namespace
 
 bool wad_managed_title(const std::string& folder, std::uint64_t title_id) {
-    struct stat info;
-    return stat((title_folder(folder, title_id) + "/content/.riftwii-wad").c_str(), &info) == 0;
+    return PathExists(title_folder(folder, title_id) + "/content/.riftwii-wad");
 }
 
-void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>& found) {
+void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>& found,
+                        std::vector<NandChannel>* hidden) {
     for (NandChannel& channel : found) {
         auto existing = std::find_if(out.begin(), out.end(), [&](const NandChannel& other) {
             return other.title_id == channel.title_id;
@@ -166,30 +187,72 @@ void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>&
         } else if (!existing->wad_path.empty() || (existing->emu_nand.empty() && existing->playable)) {
             // An SD WAD wins over a USB duplicate. An installed real-NAND
             // copy retains its established launch/save location.
+            // Without the memory to keep it, it is only opened again.
+            if (hidden) (void)try_push_back(*hidden, std::move(channel));
             continue;
         } else {
-            if (!existing->emu_nand.empty()) channel.emu_nand = existing->emu_nand;
+            // The installed copy's folder, when the WAD could be prepared
+            // there: only an emulated NAND on the SD card can be. Its save is
+            // there, so the launch's second settings lookup leaves it alone.
+            if (existing->emu_nand.compare(0, 4, "sd:/") == 0) {
+                channel.emu_nand = existing->emu_nand;
+                channel.emu_nand_recheck = false;
+                channel.emu_nand_installed = true;
+            }
             *existing = std::move(channel);
         }
     }
 }
 
-unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
-    unsigned unreadable = 0;
-    std::vector<std::string> files;
-    std::size_t visited = 0;
-    if (usb) {
-        for (const std::string& root : usb_volume_roots()) scan_folder(root + "wiiware", false, files, visited);
-    } else {
-        scan_folder("sd:/wiiware", false, files, visited);
+std::string wad_nand_folder(const SharedNandLookup& nand) {
+    if (nand.unread) return std::string();
+    const bool on_sd = nand.usable && nand.folder.compare(0, 4, "sd:/") == 0;
+    return on_sd ? nand.folder : std::string("sd:/nands/01");
+}
+
+namespace {
+
+// Every WAD folder of one drive ("sd", "usb", "usb2"): wiiware and the
+// player's game folders (wad_folders_on). A WAD two folders reach, such as
+// a game folder inside wiiware, is listed once.
+void scan_drive_folders(const std::string& device, std::vector<WadFile>& files, std::size_t& visited,
+                        const ChannelLook& look) {
+    std::set<std::string> listed;
+    for (const std::string& folder : wad_folders_on(Settings(), device)) {
+        if (look.stopped()) return;
+        scan_folder(device + ":" + folder, false, files, visited, listed, look);
     }
-    if (!usb) std::sort(files.begin(), files.end());
-    const SharedNandLookup nand = look_up_channel_nand();
-    const std::string folder = nand.usable ? nand.folder : "sd:/nands/01";
+}
+
+// The WAD as Home has it, when its size and date are the same: both come
+// from the folder, so the file itself is not opened.
+const NandChannel* known_wad(const ChannelLook& look, const WadFile& file) {
+    if (!look.known || file.modified == 0) return nullptr;
+    for (const NandChannel& channel : *look.known) {
+        if (channel.wad_path == file.path)
+            return channel.wad_size == file.size && channel.wad_modified == file.modified ? &channel : nullptr;
+    }
+    return nullptr;
+}
+
+// The WADs `files` names, read into `found`. Returns how many could not be.
+unsigned read_wads(const std::vector<WadFile>& files, const SharedNandLookup& nand, const std::string& folder,
+                   std::vector<NandChannel>& found, unsigned& kept, const ChannelLook& look) {
+    unsigned unreadable = 0;
     mkdir("sd:/riftwii", 0777);
     mkdir(kCache, 0777);
-    std::vector<NandChannel> found;
-    for (const std::string& path : files) {
+    for (const WadFile& file : files) {
+        if (look.stopped()) return unreadable;
+        if (const NandChannel* known = known_wad(look, file)) {
+            NandChannel channel = *known;
+            channel.emu_nand = folder;
+            channel.emu_nand_recheck = nand.drive_unchecked;
+            channel.emu_nand_installed = false;  // the merge says so again
+            if (!try_push_back(found, std::move(channel))) break;
+            ++kept;
+            continue;
+        }
+        const std::string& path = file.path;
         std::string error;
         const auto source = open_wad_source(path, error);
         WadMetadata metadata;
@@ -201,8 +264,8 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
         const ChannelClass kind = classify_channel(metadata.tmd.title_id);
         if (kind.kind == ChannelKind::None) continue;
         const std::uint64_t modified = modified_time(path);
-        const std::string cache = std::string(kCache) + "/" +
-            digest_name(sha1(reinterpret_cast<const std::uint8_t*>(path.data()), path.size()));
+        const auto digest = sha1(reinterpret_cast<const std::uint8_t*>(path.data()), path.size());
+        const std::string cache = std::string(kCache) + "/" + hex_bytes(digest.data(), digest.size());
         std::vector<std::uint8_t> bytes;
         WadCacheRecord record;
         bool cached = read_file(cache + ".meta", 0x800, bytes) && decode_wad_cache(bytes.data(), bytes.size(), record) &&
@@ -223,8 +286,10 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
             record.title_id = metadata.tmd.title_id;
             record.banner_size = static_cast<std::uint32_t>(bytes.size());
             if (!try_assign_range(record.banner_head, bytes.begin(), bytes.begin() + std::min<std::size_t>(bytes.size(), 0x700))) continue;
-            cached = write_file(cache + ".bnr", bytes.data(), bytes.size()) && encode_wad_cache(record, bytes) &&
-                     write_file(cache + ".meta", bytes.data(), bytes.size());
+            // libfat cannot rename over a stale banner. Replace it so a changed WAD
+            // or cache format doesn't cost seconds of rereading on every start.
+            cached = ReplaceWholeFile(cache + ".bnr", bytes.data(), bytes.size()) && encode_wad_cache(record, bytes) &&
+                     ReplaceWholeFile(cache + ".meta", bytes.data(), bytes.size());
             logf("WiiWare folder: %s had its banner read; the SD cache %s.\n", path.c_str(), cached ? "was saved" : "could not be saved");
         }
         NandChannel channel;
@@ -239,19 +304,95 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
         }
         parse_banner_names(record.banner_head.data(), record.banner_head.size(), channel.names);
         channel.wad_path = path;
+        channel.wad_size = file.size;
+        channel.wad_modified = file.modified;
         channel.wad_stamp = source_stamp(metadata, modified);
         if (cached) channel.wad_banner_cache = cache + ".bnr";
         channel.emu_nand = folder;
+        channel.emu_nand_recheck = nand.drive_unchecked;
         channel.playable = true;  // its program is in the validated WAD
         if (!try_push_back(found, std::move(channel))) break;
     }
-    logf("WiiWare folder: %u WAD games found on %s.\n", static_cast<unsigned>(found.size()), usb ? "the USB partitions" : "the SD card");
-    merge_wad_channels(out, found);
     return unreadable;
+}
+
+}  // namespace
+
+unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, const ChannelLook& look,
+                           std::vector<NandChannel>* hidden) {
+    std::vector<WadFile> files;
+    std::size_t visited = 0;
+    if (usb) {
+        for (std::string root : usb_volume_roots()) {
+            // "usb2:/" is the drive "usb2", as game_folders names it.
+            const std::size_t colon = root.find(':');
+            if (colon != std::string::npos) root.erase(colon);
+            if (look.stopped()) return 0;
+            scan_drive_folders(root, files, visited, look);
+        }
+    } else {
+        // A folder listing kept from before may lack what libfat wrote since.
+        forget_sd_layout();
+        scan_drive_folders("sd", files, visited, look);
+    }
+    if (look.stopped()) return 0;
+    // No WADs: the emulated NAND they would go into is not looked up (its
+    // settings file is read from the card), and nothing is merged.
+    if (files.empty()) return 0;
+    if (!usb)
+        std::sort(files.begin(), files.end(), [](const WadFile& a, const WadFile& b) { return a.path < b.path; });
+    const SharedNandLookup nand = look_up_channel_nand();
+    const std::string folder = wad_nand_folder(nand);
+    if (folder.empty()) {
+        // Left out rather than listed for a folder the settings may not name.
+        logf("WiiWare folder: %u WADs were left out because %s couldn't be read (%s).\n",
+             static_cast<unsigned>(files.size()), nand.from.c_str(), nand.error.c_str());
+        look.could_not_read();
+        return static_cast<unsigned>(files.size());
+    }
+    if (nand.usable && folder != nand.folder)
+        logf("WiiWare folder: the emulated NAND for channels is %s, not on the SD card, so WADs are prepared in %s.\n",
+             nand.folder.c_str(), folder.c_str());
+    std::vector<NandChannel> found;
+    unsigned kept = 0;
+    const unsigned unreadable = read_wads(files, nand, folder, found, kept, look);
+    if (look.stopped()) return unreadable;
+    logf("WiiWare folder: %u WAD games found on %s; %u of them had not changed and were not opened.\n",
+         static_cast<unsigned>(found.size()), usb ? "the USB partitions" : "the SD card", kept);
+    merge_wad_channels(out, found, hidden);
+    return unreadable;
+}
+
+void read_wad_channel(const std::string& path, std::vector<NandChannel>& out) {
+    const SharedNandLookup nand = look_up_channel_nand();
+    const std::string folder = wad_nand_folder(nand);
+    if (folder.empty()) {
+        logf("WiiWare folder: %s can't be opened because %s couldn't be read (%s).\n", path.c_str(), nand.from.c_str(),
+             nand.error.c_str());
+        return;
+    }
+    // Its size and date stay unknown here: the next look reads it once more.
+    unsigned kept = 0;
+    read_wads({WadFile{path}}, nand, folder, out, kept, ChannelLook{});
 }
 
 bool prepare_wad_channel(NandChannel& channel, const std::function<void(double)>& progress, std::string& error) {
     if (channel.wad_path.empty()) return true;
+    if (channel.emu_nand_recheck) {
+        // The scan chose the folder before the USB drive was read. Home has
+        // read it since, so its settings, if any, now count.
+        const SharedNandLookup nand = look_up_channel_nand();
+        const std::string folder = wad_nand_folder(nand);
+        if (folder.empty()) {
+            error = nand.from + " couldn't be read (" + nand.error + ")";
+            return false;
+        }
+        if (folder != channel.emu_nand)
+            logf("WiiWare folder: %s goes into %s, as %s says (read after the USB drive).\n",
+                 channel.wad_path.c_str(), folder.c_str(), nand.from.c_str());
+        channel.emu_nand = folder;
+        channel.emu_nand_recheck = false;
+    }
     const auto source = open_wad_source(channel.wad_path, error);
     WadMetadata metadata;
     if (!source || !read_wad_metadata(*source, metadata, error)) return false;
@@ -278,7 +419,7 @@ bool prepare_wad_channel(NandChannel& channel, const std::function<void(double)>
     std::string code;
     if (progress) progress(0);
     logf("WiiWare folder: getting %s ready from %s in %s.\n", channel.game_id.c_str(), channel.wad_path.c_str(), channel.emu_nand.c_str());
-    const bool installed = install_wad(channel.wad_path, channel.emu_nand, nullptr, progress, code, error,
+    const bool installed = install_wad(channel.wad_path, channel.emu_nand, progress, code, error,
                                        channel.title_id, managed || new_title ? &stamp : nullptr);
     if (!installed) return false;
     channel.wad_stamp = stamp;

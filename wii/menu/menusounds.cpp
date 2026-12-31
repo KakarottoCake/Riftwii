@@ -83,7 +83,7 @@ const u8* Decode(const char* name, const u8* ogg, std::size_t ogg_size, s32& out
     }
     const std::size_t pcm_bytes = static_cast<std::size_t>(frames) * 4;
     const std::size_t block_bytes = (pcm_bytes + 31) & ~std::size_t(31);
-    u8* pcm = skin::Mem2Alloc(block_bytes);
+    u8* pcm = skin::Mem2Alloc(block_bytes, skin::Mem2Part::MenuSounds);
     if (!pcm) {
         logf("Menu sounds: no MEM2 for %s (%u bytes); it will be silent\n", name,
              static_cast<unsigned>(block_bytes));

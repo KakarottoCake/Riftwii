@@ -9,7 +9,6 @@
 #include <ogc/usbgecko.h>
 #include <sys/iosupport.h>
 
-#include <cstdarg>
 #include <cstdio>
 
 namespace riftwii::wii {
@@ -110,20 +109,6 @@ void GeckoRetakeStdout() {
 
 void GeckoLeaveOutStdout(bool leave_out) {
     g_leave_out_stdout = leave_out;
-}
-
-void GeckoPrintf(const char* format, ...) {
-    if (!g_active) return;
-    char text[1024];
-    va_list args;
-    va_start(args, format);
-    const int written = std::vsnprintf(text, sizeof(text), format, args);
-    va_end(args);
-    if (written <= 0) return;
-    // vsnprintf counts what it would have written; a long line is cut.
-    const std::size_t wanted = static_cast<std::size_t>(written);
-    const std::size_t length = wanted < sizeof(text) ? wanted : sizeof(text) - 1;
-    send(text, length);
 }
 
 }  // namespace riftwii::wii

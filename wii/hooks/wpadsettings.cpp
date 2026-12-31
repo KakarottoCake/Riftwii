@@ -24,6 +24,30 @@ bool pro_translator_every_link() {
     return it != Settings().other.end() && it->second == "every";
 }
 
+bool pro_translator_alone_wanted(std::size_t pro_pairings, std::string& why) {
+    const auto log = Settings().other.find("wpad_log");
+    if (log != Settings().other.end() && log->second == "off") {
+        why = "wpad_log = off";
+        return false;
+    }
+    if (!pro_translator_wanted()) {
+        why = "pro_controller = off";
+        return false;
+    }
+    if (g_wiiu_pro_seen) {
+        why = "a Wii U Pro Controller was connected in the menu";
+        return true;
+    }
+    if (pro_translator_every_link()) {
+        why = "pro_controller = every";
+        return true;
+    }
+    why = pro_pairings > 0 ? std::to_string(pro_pairings) +
+                                 " Wii U Pro Controller pairing(s), but none was connected in the menu"
+                           : "no Wii U Pro Controller connected in the menu";
+    return false;
+}
+
 bool wpad_log_wanted(std::size_t pro_pairings, bool pad_hook_active, std::string& why) {
     const auto it = Settings().other.find("wpad_log");
     const std::string mode = it == Settings().other.end() ? "auto" : it->second;

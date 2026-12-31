@@ -26,6 +26,61 @@ void ForgetCoverMiss(const std::string& game_id);
 bool CoverStored(const std::string& game_id);
 
 enum class CoverFetch { Stored, NotFound, NoAnswer, Failed };
+
+bool ReadPicture(const std::string& path, long limit, std::vector<std::uint8_t>& out);
+bool WriteArtFile(const std::string& path, const std::vector<std::uint8_t>& bytes);
+bool InflateCoverPng(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t out_size);
+
+// The worker owns the answer from launch until Take joins it. Each picture
+// kind keeps its own pending answer, even though they share one thread.
+struct ArtJob {
+    std::string id;
+    CoverFetch got = CoverFetch::Failed;
+    std::string error;
+
+    bool Prepare(const std::string& game_id);
+    bool Launch(void (*worker)(), bool run_here = true);
+    bool Take(std::string& game_id, CoverFetch& result, std::string& why);
+};
+
+using ArtPath = std::string (*)(const std::string&);
+enum class ArtKind { Box, Cover3d, Disc };
+struct ArtDownload {
+    ArtKind kind;
+    const char* folder;
+    const char* category;
+    std::size_t limit;
+    ArtPath picture;
+    ArtPath miss;
+    ArtPath from;  // null for discs, which never have mod tiles
+
+    CoverFetch Fetch(const std::string& game_id, const std::string& tile_match, std::string& error) const;
+    CoverFetch NoteTileMiss(const std::string& key, const std::string& art_of, bool missed, std::string& error) const;
+};
+
+// What a try at the player's own picture came to. Retry: a failure that
+// may pass (no memory, the card full or refusing a read or write): tried
+// again some seconds later, a few times, rather than given up on until
+// RiftWii starts again.
+enum class OwnCut { Ready, None, Retry };
+constexpr u32 kOwnRetryFrames = 600;  // about ten seconds
+constexpr int kOwnTries = 3;
+struct OwnRetry {
+    u32 after = 0;
+    int tries = 0;
+};
+
+struct OwnArt {
+    ArtKind kind;
+    std::size_t limit;
+    std::size_t file_size;
+    ArtPath png;
+    ArtPath cut;
+    ArtPath source;
+
+    OwnCut Cut(const std::string& id) const;
+};
+
 // Downloads, shrinks and stores the game's cover. NotFound: GameTDB has
 // none (remembered for a week); NoAnswer: no answer about it (no network,
 // TLS, a timeout, GameTDB in trouble, no memory to prepare it; `error`),
@@ -81,12 +136,14 @@ const u8* EmulatorBannerTexture(const std::string& game_id);
 // Asks for a cover to be read ahead (a page next to the one shown), and
 // keeps it in memory while asked for every frame.
 void CoverPrefetch(const std::string& game_id, int rank);
-// Room in MEM2 for this many covers (the games in the grid and the game
-// page), taken once in one piece; never less. GUI thread, before the
-// first CoverTexture.
+// Room in MEM2 for up to this many covers (the games in the grid and the
+// game page), taken once in one piece. Fewer when MEM2 is short (a big
+// library): then the slots take turns, the longest not drawn read again
+// first, but never fewer than the pages around the one shown need. GUI
+// thread, before the first CoverTexture.
 void CoverReserve(int covers);
 // Covers for the loader to read when nothing is asked for, in this order,
-// while there is room: then no page has to wait for its covers.
+// while there is room: a library that fits never waits for its covers.
 void CoverReadAll(const std::vector<std::string>& game_ids);
 // Which of GameTDB's cover sets the game shows (#384): the first, or the
 // second (coverB) that some games have. Kept per game beside its cover

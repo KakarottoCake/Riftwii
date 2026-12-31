@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <set>
 #include <string>
@@ -11,6 +12,7 @@
 #include "riftwii/fat32.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii/overlay.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
@@ -28,14 +30,21 @@ struct D2xFragment {
 
 struct D2xFragmentList {
     std::uint32_t size = 0;       // logical disc sectors, including holes
-    std::uint32_t num = 0;
-    std::uint32_t maxnum = kD2xFragmentLimit;
     std::vector<D2xFragment> entries;
 
     // Native-endian bytes suitable for the cIOS F9 command. The caller
     // supplies 32-byte alignment before passing this to IOS.
     bool encode(std::vector<std::uint8_t>& out, std::string& error) const;
 };
+
+// Homebrew that names dvd:/data_1 needs a game entry in partition slot 1.
+// Only the standard table sector is changed; partition contents stay intact.
+bool second_game_partition(std::array<std::uint8_t, 512>& sector, std::uint64_t disc_bytes,
+                           bool& changed, std::string& error);
+// Replace one logical sector with a file sector on the SAME physical device.
+// The original image and every other logical sector keep their mappings.
+bool replace_d2x_sector(D2xFragmentList& list, std::uint32_t logical, std::uint32_t physical,
+                        std::string& error);
 
 // A file piece contributes consecutive container bytes.  A split .wbfs is
 // represented by its .wbfs then .wbf1, .wbf2 ... pieces.  The source is used
@@ -49,6 +58,9 @@ struct UsbImagePiece {
 
 // Rvz: Dolphin's compressed format (riftwii/rvz.hpp).
 enum class UsbImageFormat { Iso, Wbfs, Rvz };
+
+// A nonempty stem followed by the extension (lower case, with its dot), in any case.
+bool has_extension(const std::string& name, const char* extension);
 
 // The Wii scan's folder rules: games (Iso) takes ISO and RVZ; wbfs
 // (Wbfs) and custom folders (Rvz) also take WBFS. Case does not matter.
@@ -140,12 +152,17 @@ bool collect_split_pieces(const std::string& dir, const std::string& primary_lea
                           std::vector<std::string>& out_paths, std::string& error);
 
 // Presents the unencrypted Wii disc bytes through the same WBFS mapping used
-// for fragments. Sparse WBFS blocks fail reads rather than becoming zeroes.
+// for fragments. Sparse WBFS blocks read as zeros.
 class UsbDiscSource final : public ByteSource {
 public:
     static bool open(const UsbImage& image, std::unique_ptr<UsbDiscSource>& out, std::string& error);
     std::uint64_t size() const override;
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override;
+    // Where `length` bytes of the disc from `disc_offset` (512-byte
+    // aligned) lie in the image's files taken back to back: false for a
+    // hole (a WBFS block the image never stored) or bytes that do not lie
+    // back to back there.
+    bool file_offset(std::uint64_t disc_offset, std::uint64_t length, std::uint64_t& out) const;
 
 private:
     UsbDiscSource(UsbContainerSource container, std::vector<D2xFragment> map, std::uint64_t bytes)
@@ -180,8 +197,6 @@ CiosReadiness cios_readiness(const CiosSlotState* slots, std::size_t count);
 // from a Mac) are not images.
 bool is_ciso_image_name(const std::string& name);
 
-// A path as FAT and NTFS compare names: ASCII letters in lower case.
-std::string path_fold_case(const std::string& path);
 // True when a scan of `folder` reaches the file at `path`, case ignored:
 // a file in the folder, or with `nested` one in a folder directly inside
 // it ("sd:/Wii Games" reaches "sd:/wii games/x/a.iso", not ".../x/y/a.iso"),
@@ -236,17 +251,9 @@ struct GcCatalogImage {
 std::vector<int> gc_catalog_hidden_by(const std::vector<GcCatalogImage>& images,
                                       const std::vector<std::string>& folder_roots = {});
 
-// Which images of one game folder are a two-disc game's second disc kept
-// with its first: for each image, the index of the first disc (same ID,
-// disc number 0) it belongs to, or -1 when it is listed as a game itself.
-// A second disc alone is listed, as USB Loader GX does: some games start
-// from either disc. Nintendont looks for disc2.iso beside game.iso the same
-// way when the game asks for the other disc.
-std::vector<int> gc_second_disc_of(const std::vector<GcFolderImage>& images);
-
 // The disc a two-disc game started from images[started] changes to
 // (runtime/gc/gc_disc.h): the first image of the folder with the same
-// game ID and disc number 1, by the same rule as gc_second_disc_of; -1
+// game ID and disc number 1; -1
 // when there is none, or when the game was started from a disc other than
 // its first. A second disc of another game ID is never changed to: its
 // index goes into `other_id` (when given) for the log.
@@ -284,8 +291,17 @@ std::string d2x_sector_size_problem(std::uint32_t sector_bytes, const char* need
 // d2x returns the unsigned sector count as a signed IOS result. Small
 // negative values are errors, except -1 with 512- or 2048-byte sectors: a drive
 // too large for its 32-bit count. The caller must also check init and read
-// sector zero before accepting that unknown capacity.
+// sector zero before accepting that unknown capacity. A sector size of 0 is
+// no capacity either: d2x on bases 57 to 59 starts the drive in the
+// background, and until it is ready its request fails with 1, which reads as
+// one sector.
 bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes);
+
+// Why initialization or the capacity check failed, before checking sector size.
+// other_port_starting: another port answered without a size, which says more
+// than this one if it is empty, but not more than its failed request.
+std::string d2x_usb_start_problem(std::int32_t init, std::int32_t sectors, std::uint32_t sector_bytes,
+                                  bool other_port_starting = false);
 
 // Whether the first sector d2x read for a Wii game is the game the menu
 // listed: a disc starts with its six-character game ID. True when it

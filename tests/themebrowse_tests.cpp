@@ -45,7 +45,7 @@ struct Parsed {
 Parsed parse(const std::string& text, std::size_t max = 500) {
     Parsed p;
     p.themes.resize(max);
-    p.ok = parse_theme_list(text, p.themes.data(), max, p.count, p.skipped, p.error);
+    p.ok = parse_theme_list(text.data(), text.size(), p.themes.data(), max, p.count, p.skipped, p.error);
     return p;
 }
 
@@ -90,6 +90,22 @@ int main() {
         EXPECT_TRUE(q.ok);
         EXPECT_EQ(std::string(q.themes[0].name), "Indigo !");
     }
+    // A theme with a looping backdrop has more than 64 files (Plaza: 88);
+    // past kThemeMaxFiles a theme is left out of the list.
+    {
+        std::string many = theme_json("Plaza");
+        many.replace(many.find("\"files\":27"), 10, "\"files\":88");
+        const Parsed p = parse(list_json(many));
+        EXPECT_TRUE(p.ok);
+        EXPECT_EQ(p.count, 1u);
+        EXPECT_EQ(p.themes[0].files, 88u);
+        std::string too_many = theme_json("Plaza");
+        too_many.replace(too_many.find("\"files\":27"), 10, "\"files\":" + std::to_string(kThemeMaxFiles + 1));
+        const Parsed q = parse(list_json(too_many));
+        EXPECT_TRUE(q.ok);
+        EXPECT_EQ(q.count, 0u);
+        EXPECT_EQ(q.skipped, 1u);
+    }
     EXPECT_TRUE(parse(list_json("")).ok);
     EXPECT_EQ(parse(list_json("")).count, 0u);
     // Not a list, wrong schema, no schema, broken text.
@@ -119,6 +135,17 @@ int main() {
     EXPECT_TRUE(theme_folder_ok(std::string(47, 'a')));
     // Addresses stay on riftwii.github.io.
     EXPECT_TRUE(theme_url_ok("https://riftwii.github.io/themes/themes/Indigo.zip"));
+    EXPECT_TRUE(theme_url_ok("https://riftwii.com/themes/themes/Indigo.zip"));
+    EXPECT_TRUE(!theme_url_ok("https://riftwii.com.evil.example/a.zip"));
+    EXPECT_TRUE(!theme_url_ok("https://riftwii.com@evil.example/a.zip"));
+    EXPECT_TRUE(!theme_url_ok("https://riftwii.com/../a.zip"));
+    EXPECT_TRUE(!theme_url_ok("https://riftwii.com/"));
+    // The old site only redirects now, so its addresses are fetched from the new one.
+    EXPECT_EQ(theme_fetch_url("https://riftwii.github.io/themes/themes/Indigo.zip"),
+              std::string("https://riftwii.com/themes/themes/Indigo.zip"));
+    EXPECT_EQ(theme_fetch_url("https://riftwii.com/themes/previews/Cyan.png"),
+              std::string("https://riftwii.com/themes/previews/Cyan.png"));
+    EXPECT_TRUE(theme_url_ok(kThemeListUrl));
     EXPECT_TRUE(!theme_url_ok("http://riftwii.github.io/themes/a.zip"));
     EXPECT_TRUE(!theme_url_ok("https://riftwii.github.io.evil.example/a.zip"));
     EXPECT_TRUE(!theme_url_ok("https://evil.example/riftwii.github.io/a.zip"));
@@ -144,7 +171,6 @@ int main() {
         json.replace(json.find(kSha), 64, std::string(64, 'G'));
         EXPECT_EQ(parse(list_json(json)).count, 0u);
         std::string upper = theme_json("Indigo");
-        upper.replace(upper.find(kSha), 1, "8", 1);
         upper[upper.find("8cf9")] = 'C';
         EXPECT_EQ(parse(list_json(upper)).count, 0u);  // upper case is not what the list says
         std::string longname = theme_json("Indigo");
@@ -152,7 +178,11 @@ int main() {
         EXPECT_EQ(parse(list_json(longname)).count, 0u);
         std::string huge = theme_json("Indigo");
         huge.replace(huge.find("\"Indigo\",\"author\""), 8, "\"" + std::string(5000, 'n') + "\"");
-        EXPECT_TRUE(!parse(list_json(huge)).ok);
+        // Too long to keep: that theme is left out, the list is still read.
+        const auto huge_parsed = parse(list_json(huge + "," + theme_json("Plain")));
+        EXPECT_TRUE(huge_parsed.ok);
+        EXPECT_EQ(huge_parsed.count, 1u);
+        EXPECT_EQ(huge_parsed.skipped, 1u);
         std::string empty = theme_json("Indigo");
         empty.replace(empty.find("\"Indigo\",\"author\""), 8, "\"  \"");
         EXPECT_EQ(parse(list_json(empty)).count, 0u);
@@ -213,6 +243,17 @@ int main() {
         EXPECT_TRUE(!theme_record_find(records, "Indigo", sha));
         EXPECT_TRUE(theme_record_find(records, "Other", sha));
         EXPECT_TRUE(!theme_record_find("../x " + std::string(64, 'a') + "\nbad line\n", "../x", sha));
+        // A folder's name may hold spaces: found again, replaced, removed.
+        records = theme_record_text(records, "Super Mario Night", kSha);
+        EXPECT_TRUE(theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_EQ(sha, std::string(kSha));
+        EXPECT_TRUE(!theme_record_find(records, "Super", sha));
+        records = theme_record_text(records, "Super Mario Night", std::string(64, 'c'));
+        EXPECT_TRUE(theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_EQ(sha, std::string(64, 'c'));
+        records = theme_record_without(records, "Super Mario Night");
+        EXPECT_TRUE(!theme_record_find(records, "Super Mario Night", sha));
+        EXPECT_TRUE(theme_record_find(records, "Other", sha));
     }
 
     // ---- what the card has of a listed theme
@@ -275,6 +316,29 @@ int main() {
         hard = limits(10, 1000);
         hard.max_file_size = 8;
         EXPECT_TRUE(!zip_plan_theme(entries, "Indigo", hard, plan, error));
+    }
+    // The default cap: a theme with a looping backdrop (Plaza: 88 files)
+    // unpacks; 192 files do, 193 do not.
+    {
+        const auto plan_files = [](std::size_t count, std::size_t listed, std::vector<ZipThemeFile>& plan,
+                                   std::string& error) {
+            std::vector<TestFile> files;
+            // A theme.ini (every theme has one) and pictures up to `count` files.
+            files.push_back({"Plaza/theme.ini", "[theme]\nname=P\n", 0});
+            for (std::size_t i = 1; i < count; ++i) files.push_back({"Plaza/f" + std::to_string(i) + ".png", "P", 0});
+            const auto zip = make_zip(files);
+            std::vector<ZipEntry> entries;
+            if (!read(zip, entries, error)) return false;
+            return zip_plan_theme(entries, "Plaza", limits(listed, 1000), plan, error);
+        };
+        std::vector<ZipThemeFile> plan;
+        std::string error;
+        EXPECT_TRUE(plan_files(88, 88, plan, error));
+        EXPECT_EQ(plan.size(), 88u);
+        EXPECT_TRUE(plan_files(192, 192, plan, error));
+        EXPECT_EQ(plan.size(), 192u);
+        EXPECT_TRUE(!plan_files(193, 193, plan, error));
+        EXPECT_TRUE(error.find("more files than the theme list says") != std::string::npos);
     }
     // Bad entries.
     {

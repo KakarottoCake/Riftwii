@@ -7,11 +7,18 @@
 
 namespace riftwii::wii {
 
+bool ReadSteamGridKey(std::string& key);
+bool SteamGridJson(const std::string& path, const std::string& key, std::string& json, std::string& error);
+std::string SteamGridSearchTitle(const std::string& title);
 // Publishes a bounded copy for the cover loader and download threads.
 void ConfigureEmulatorCovers(const EmulatorCatalog& catalog);
 bool EmulatorCoverWanted(const std::string& id);
 void ForgetEmulatorCoverMiss(const std::string& id);
 bool SteamGridKeyFound();
+// Only the last four characters leave the key reader for display.
+std::string SteamGridKeySuffix();
+bool SaveSteamGridKey(const std::string& key);
+bool ClearSteamGridKey();
 bool EmulatorDownloadedCoversAllowed();
 
 // Local PNGs are checked on the loader thread before the downloaded cache,

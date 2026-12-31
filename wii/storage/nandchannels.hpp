@@ -32,6 +32,10 @@ struct NandChannel {
     // there: a channel whose contents were deleted to make room keeps its
     // TMD, and cannot start.
     bool playable = false;
+    // Deleted on the Wii Menu (channel_contents_deleted). Home's scan drops it
+    // once a copy in the emulated NAND or a WAD could take its place, so on
+    // Home only one just opened from the saved list can be (SelectChannel).
+    bool deleted = false;
     // The emulated NAND folder on the SD card it is installed in
     // ("sd:/nands/01"), as USB Loader GX keeps channels; empty for the
     // Wii's own. Its files are read from the card, and it runs under d2x's
@@ -42,9 +46,45 @@ struct NandChannel {
     // read from there, and the Wii only keeps its TMD, ticket and save.
     std::string content_bin;
     std::string wad_path;          // drop-and-play source, empty for an installed channel
+    // emu_nand was chosen before the USB drive was read, which may hold the
+    // other loader's settings naming another folder: prepare_wad_channel
+    // looks it up again first.
+    bool emu_nand_recheck = false;
+    // A WAD whose emu_nand is an installed copy's folder, with its save
+    // (merge_wad_channels): no settings change where it goes.
+    bool emu_nand_installed = false;
     std::string wad_banner_cache;  // its decrypted banner on SD, never a key
     Sha1Digest wad_stamp{};
+    // The WAD's size and date as its folder lists them (VolumeEntry), to
+    // tell at the next look whether it changed. Zero when not known.
+    std::uint64_t wad_size = 0;
+    std::uint64_t wad_modified = 0;
     bool non_game = false;
+    // Listed from sd:/riftwii/homelist.txt without its files being read:
+    // `tmd` and `names` are empty (listed_name has the name), and it may be
+    // gone since. open_saved_channel reads it before anything uses them.
+    bool from_saved_list = false;
+};
+
+// How a listing below treats the channels Home has already.
+struct ChannelLook {
+    // The library as Home shows it: a channel found where this has it, with
+    // nothing to say it changed, is taken from here unread. Null: every one
+    // is read.
+    const std::vector<NandChannel>* known = nullptr;
+    // Asked between two channels; true ends the listing, whose result is
+    // then not the whole one.
+    bool (*stop)() = nullptr;
+    // Only this title (0: all), for open_saved_channel.
+    std::uint64_t only = 0;
+    // Set when a place that may hold channels could not be read, as opposed
+    // to not being there: the listing may lack some then.
+    bool* unread = nullptr;
+
+    bool stopped() const { return stop && stop(); }
+    void could_not_read() const {
+        if (unread) *unread = true;
+    }
 };
 
 // The WiiWare and Virtual Console games installed on this Wii, sorted by
@@ -52,14 +92,30 @@ struct NandChannel {
 // were left out. Reads through ES and ISFS, opening the IOS's NAND
 // permission check (boot.hpp) when the running IOS refuses the files, and
 // closing it again before returning.
-bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false);
+//
+// What was decided for each channel GameTDB's list does not name is kept
+// in sd:/riftwii/channelchecks.txt and used again while its TMD is the same
+// (riftwii/channelchecks.hpp).
+// False when the Wii's titles could not be read.
+bool list_nand_channels(std::vector<NandChannel>& out, std::string& status, bool include_non_games = false,
+                        const ChannelLook& look = ChannelLook{});
+
+// Look for games again: deletes sd:/riftwii/channelchecks.txt, and the
+// next list_nand_channels judges every unlisted channel afresh even if
+// the file could not be deleted.
+void RejudgeUnlistedChannels();
 
 // The WiiWare and Virtual Console games installed in the emulated NAND
 // `folder` (sd:/...), added to `out`; a title the Wii itself has (already
 // in `out`) is not listed twice. `status` says how many, in a plain
 // sentence. False when the folder holds no channels.
 bool list_emu_channels(const std::string& folder, std::vector<NandChannel>& out, std::string& status,
-                       bool include_non_games = false);
+                       bool include_non_games = false, const ChannelLook& look = ChannelLook{});
+
+// Reads a channel of the saved list (NandChannel::from_saved_list) from
+// where it is, in its place. False when it is gone or can't be read, with
+// `error` in a sentence for the player. Any other channel is left as it is.
+bool open_saved_channel(NandChannel& channel, std::string& error);
 
 // Uses the listing's TMD and program-content check; a leftover TMD alone is not playable.
 bool emu_channel_program_present(const std::string& folder, std::uint64_t title_id);
@@ -67,6 +123,17 @@ bool emu_channel_program_present(const std::string& folder, std::uint64_t title_
 // Seed only missing system settings/certificates/ownership from this Wii
 // before a WAD starts from a previously empty full emulated NAND.
 bool prepare_wad_nand_system(const std::string& folder, std::string& error);
+
+// Copies the channel `title` (RiftWii's own, the return title) from this
+// Wii into the emulated NAND `folder` (sd:/...) unless it is there
+// already: its TMD, ticket and own contents, and its entry in the
+// ownership list, then the IOS its TMD names (with its shared contents).
+// Under d2x's emulation of the whole NAND, "Wii Menu" from a game starts
+// the return title from that folder, and the IOS from there too; without
+// the channel a vWii fell back to the Wii U's menu, without the IOS it
+// stopped on a black screen. False with `error` in a sentence; nothing
+// half-written is left as a whole title (each TMD goes last).
+bool copy_return_channel_to_emu_nand(const std::string& folder, std::uint64_t title, std::string& error);
 
 // The whole banner file (content index 0), for the Channels view's banner
 // store (wii/menu/banners.hpp). False with `error` saying why.
@@ -104,7 +171,8 @@ struct ChannelBootFiles {
 // Reads them for `title_id`, under the running IOS (opening its NAND
 // permission check as the listing does). False with `error` saying why:
 // the system then starts the title as the Wii Menu does.
-// `emu_nand`: the emulated NAND folder the channel is in, empty for the
+// `emu_nand` is the channel's folder, empty for the Wii's own NAND.
+// A nonzero `ios_choice` puts the player's chosen IOS first in the launch order.
 bool read_channel_boot(std::uint64_t title_id, const std::string& emu_nand, ChannelBootFiles& out,
                        std::string& error, int ios_choice = 0);
 

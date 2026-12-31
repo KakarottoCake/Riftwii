@@ -10,7 +10,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <malloc.h>
 #include <ctime>
 
 #include "bearssl.h"
@@ -94,23 +96,29 @@ void WriteSeedFile(unsigned char next[kPoolBytes]) {
     std::memset(next, 0, kPoolBytes);
 }
 
+// The buffer the console's settings are read into, borrowed from the heap
+// for the start's one read rather than kept in .bss, where its 8 KiB held
+// the test build past the pinned buffers at 0x80FFC000 (#709). Big enough
+// for the network connections (0x1B5C) and any SYSCONF value read here.
+constexpr u32 kSettingsBufferBytes = 0x2000;
+
 // The Wii's network connections as the Wii Menu saved them (three
 // profiles: SSIDs, keys, addresses), the NAND's own file, not SYSCONF.
 // Whether it was read.
-bool StirNetworkConfig() {
+bool StirNetworkConfig(unsigned char* buffer) {
     constexpr u32 kConfigBytes = 0x1B5C;
+    static_assert(kConfigBytes <= kSettingsBufferBytes, "the network connections fit the settings buffer");
     if (NandOpen() < 0) return false;
     bool read = false;
     const s32 fd = ISFS_Open("/shared2/sys/net/02/config.dat", ISFS_OPEN_READ);
     if (fd >= 0) {
-        static unsigned char config[kConfigBytes] ATTRIBUTE_ALIGN(32);
-        const s32 got = ISFS_Read(fd, config, kConfigBytes);
+        const s32 got = ISFS_Read(fd, buffer, kConfigBytes);
         ISFS_Close(fd);
         if (got > 0) {
-            Stir("network config", config, static_cast<std::size_t>(got));
+            Stir("network config", buffer, static_cast<std::size_t>(got));
             read = true;
         }
-        std::memset(config, 0, sizeof(config));
+        std::memset(buffer, 0, kConfigBytes);
     }
     NandClose();
     return read;
@@ -123,18 +131,26 @@ bool StirNetworkConfig() {
 // the console's 32-bit ID was all the start had besides the time (CAV-03).
 // Under the lock; returns how many were found.
 unsigned StirConsoleSettings() {
-    unsigned found = StirNetworkConfig() ? 1 : 0;
-    if (CONF_Init() < 0) return found;
-    static const char* const kNames[] = {"BT.DINF", "IPL.NIK"};
-    for (const char* name : kNames) {
-        const s32 length = CONF_GetLength(name);
-        if (length <= 0 || length > 0x2000) continue;
-        static unsigned char value[0x2000] ATTRIBUTE_ALIGN(32);
-        if (CONF_Get(name, value, static_cast<u32>(length)) < 0) continue;
-        Stir(name, value, static_cast<std::size_t>(length));
-        std::memset(value, 0, sizeof(value));
-        ++found;
+    // ISFS reads need a 32-byte aligned buffer. With no memory for it the
+    // start goes on with the clock, the console's ID and the seed file.
+    unsigned char* buffer = static_cast<unsigned char*>(memalign(32, kSettingsBufferBytes));
+    if (!buffer) {
+        logf("Random numbers: no memory to read the console's settings; the start uses the clock, the console's ID and the seed file\n");
+        return 0;
     }
+    unsigned found = StirNetworkConfig(buffer) ? 1 : 0;
+    if (CONF_Init() >= 0) {
+        static const char* const kNames[] = {"BT.DINF", "IPL.NIK"};
+        for (const char* name : kNames) {
+            const s32 length = CONF_GetLength(name);
+            if (length <= 0 || static_cast<u32>(length) > kSettingsBufferBytes) continue;
+            if (CONF_Get(name, buffer, static_cast<u32>(length)) < 0) continue;
+            Stir(name, buffer, static_cast<std::size_t>(length));
+            std::memset(buffer, 0, kSettingsBufferBytes);
+            ++found;
+        }
+    }
+    std::free(buffer);
     return found;
 }
 

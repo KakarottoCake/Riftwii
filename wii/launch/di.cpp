@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "di.hpp"
 #include "log.hpp"
+#include "mem1tail.h"
 
 #include <gccore.h>
 #include <ogc/cache.h>
@@ -37,7 +38,9 @@ std::uint32_t g_stop_in[8] ATTRIBUTE_ALIGN(32);
 std::uint32_t g_stop_out[8] ATTRIBUTE_ALIGN(32);
 std::uint8_t g_bca[64] ATTRIBUTE_ALIGN(32);
 ioctlv g_vectors[5] ATTRIBUTE_ALIGN(32);
-std::uint8_t g_bounce[32 * 1024] ATTRIBUTE_ALIGN(32);
+// After the libraries, so that the scan stack gets the room mem1tail.h
+// describes; nothing is read into it before main.
+auto& g_bounce = riftwii_di_bounce;
 s32 g_fd = -1;
 int g_last_reply = 0;
 std::uint32_t g_frag_device = 0;
@@ -440,7 +443,7 @@ bool RawDiscSource::read(std::uint64_t offset, std::uint8_t* destination, std::s
 }
 
 bool PartitionSource::read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const {
-    if (offset > bytes_ || length > bytes_ - offset) return false;
+    if (offset > size() || length > size() - offset) return false;
     std::string error;
     return bounced_read(true, offset, destination, length, error);
 }

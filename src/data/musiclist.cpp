@@ -13,12 +13,6 @@ namespace riftwii {
 
 namespace {
 
-std::string lower(std::string text) {
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return text;
-}
-
 bool ends_with(const std::string& text, const char* tail) {
     const std::string end(tail);
     return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
@@ -42,14 +36,6 @@ bool climbs(const std::string& path) {
         at = end + 1;
     }
     return false;
-}
-
-std::string trim(const std::string& text) {
-    std::size_t start = 0;
-    std::size_t end = text.size();
-    while (start < end && is_stream_space(text[start])) ++start;
-    while (end > start && is_stream_space(text[end - 1])) --end;
-    return text.substr(start, end - start);
 }
 
 // A small generator of its own, so a seed shuffles the same way on the
@@ -107,27 +93,49 @@ bool music_read_playlist(std::FILE* file, std::string& text) {
     return true;
 }
 
-bool music_try_song_batch(std::size_t& remaining, const std::function<bool()>& play_next) {
+void music_begin_scan(MusicScan& scan, std::size_t song_count) {
+    scan = MusicScan{};
+    scan.remaining = song_count;
+}
+
+bool music_try_song_batch(MusicScan& scan, const std::vector<std::string>& songs, std::size_t& song_at,
+                          const MusicPlayer& play) {
     constexpr std::size_t kMaxSongTries = 8;
-    for (std::size_t tries = 0; tries < kMaxSongTries && remaining > 0; ++tries) {
-        --remaining;
-        if (play_next()) {
-            remaining = 0;
+    if (songs.empty()) scan.remaining = 0;
+    std::size_t tries = 0;
+    while (scan.remaining > 0) {
+        if (song_at >= songs.size()) song_at = 0;
+        const std::string& song = songs[song_at];
+        if (scan.mp3_unavailable && music_format(song) == MusicFormat::Mp3) {
+            --scan.remaining;
+            ++song_at;
+            continue;
+        }
+        // Checked after the skipping, so a list with only skipped songs left
+        // ends here rather than in one more call.
+        if (tries == kMaxSongTries) return false;
+        --scan.remaining;
+        ++tries;
+        const MusicTry result = play(song);
+        if (result == MusicTry::Playing) {
+            scan.remaining = 0;
             return true;
         }
+        if (result == MusicTry::Mp3Unavailable) scan.mp3_unavailable = true;
+        ++song_at;
     }
     return false;
 }
 
 MusicFormat music_format(const std::string& name) {
-    const std::string low = lower(name);
+    const std::string low = path_fold_case(name);
     if (ends_with(low, ".ogg")) return MusicFormat::Ogg;
     if (ends_with(low, ".mp3")) return MusicFormat::Mp3;
     return MusicFormat::None;
 }
 
 bool music_is_playlist(const std::string& name) {
-    const std::string low = lower(name);
+    const std::string low = path_fold_case(name);
     return ends_with(low, ".m3u") || ends_with(low, ".m3u8");
 }
 
@@ -160,7 +168,7 @@ std::vector<std::string> music_playlist_songs(const std::string& text, const std
     LineReader lines(unified);
     std::string line;
     while (songs.size() < max_songs && lines.next(line)) {
-        line = trim(line);
+        line = trim_text(line);
         // A UTF-8 .m3u8 may start with a byte order mark.
         if (line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         if (line.empty() || line[0] == '#') continue;

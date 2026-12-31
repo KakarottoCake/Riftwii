@@ -12,8 +12,8 @@
 namespace riftwii::wii {
 
 // Starts a GameCube game in Wii mode with RiftWii's own code: the game is
-// loaded from its image on the SD card, its DVDLow* functions are replaced
-// by runtime/gc (served from the card's sectors), and RiftWii jumps to it.
+// loaded from SD or USB. The runtime in runtime/gc replaces its DVDLow*
+// functions to read the image, then RiftWii jumps to the game.
 // No disc drive. `pack`, when given, is the packs' plan: their files are
 // served from its window past the image's end (riftwii/gcoverlay.hpp).
 // The loader itself is the gamecube plugin (plugins/gamecube/,

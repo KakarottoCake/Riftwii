@@ -131,10 +131,13 @@ void test_bns() {
     EXPECT_TRUE(decode_banner_sound(bns.data(), bns.size(), s, error, 5));
     EXPECT_EQ(s.frames(), 5u);
     EXPECT_TRUE(!s.loop);
-    // Broken: refused, never read past the end.
-    for (std::size_t cut = 0; cut < bns.size(); cut += 7) {
+    // DATA ends at EOF with no padding. Even one missing byte leaves
+    // the right channel without its only complete eight-byte frame.
+    for (std::size_t cut = 0; cut < bns.size(); ++cut) {
+        const Bytes truncated(bns.begin(), bns.begin() + cut);
         BannerSound t;
-        decode_banner_sound(bns.data(), cut, t, error);
+        EXPECT_TRUE(!decode_banner_sound(truncated.data(), truncated.size(), t, error));
+        EXPECT_TRUE(t.pcm.empty());
     }
     Bytes bad = bns;
     bad[0x20 + 8 + 2] = 5;  // five channels
@@ -169,6 +172,23 @@ Bytes make_wav(bool loop) {
     le32(b, static_cast<std::uint32_t>(body.size()));
     b.insert(b.end(), body.begin(), body.end());
     return b;
+}
+
+// A sound there is no memory for is an error, not the end of RiftWii. The
+// samples become twice as many bytes in stereo: past what checkedalloc.hpp
+// lets one request ask for.
+void test_no_memory() {
+    Bytes wav = make_wav(false);
+    const std::size_t sample_bytes = (std::size_t(128) << 20) + 4;
+    const std::size_t header_bytes = wav.size() - 8;
+    wav.resize(header_bytes + sample_bytes, 0);
+    for (int byte = 0; byte < 4; ++byte)
+        wav[header_bytes - 4 + byte] = static_cast<std::uint8_t>(sample_bytes >> (8 * byte));
+    BannerSound s;
+    std::string error;
+    EXPECT_TRUE(!decode_banner_sound(wav.data(), wav.size(), s, error, static_cast<std::size_t>(-1)));
+    EXPECT_TRUE(error.find("not enough memory") != std::string::npos);
+    EXPECT_TRUE(s.pcm.empty());
 }
 
 void test_wav() {
@@ -251,6 +271,15 @@ void test_hostile() {
         EXPECT_EQ(s.frames(), 14u);
     }
     {
+        // No frames at all, in stereo: an empty sound, refused, with no
+        // place worked out in a buffer that is not there (the sanitizer
+        // build stopped on the second channel's).
+        Bytes bns = make_bns();
+        set32(bns, info + 12, 0);
+        EXPECT_TRUE(!decode_banner_sound(bns.data(), bns.size(), s, error));
+        EXPECT_EQ(error, "an empty sound");
+    }
+    {
         // Offsets near 4 GB, which wrapped round on 32 bits.
         for (std::size_t field : {std::size_t(16), std::size_t(0x18), std::size_t(0x20), std::size_t(0x24)}) {
             Bytes bns = make_bns();
@@ -285,6 +314,7 @@ int main() {
     test_adpcm();
     test_bns();
     test_wav();
+    test_no_memory();
     test_aiff();
     test_hostile();
     if (g_failures) {

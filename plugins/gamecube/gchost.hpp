@@ -42,12 +42,11 @@ struct GcImage {
     bool real_card_b_as_a = false;  // slot B's physical card as the game's slot A (gc_card.h's real_slot_b)
     std::array<std::uint8_t, 12> real_card_flash_id{};
     bool card_on_usb = false;
-    std::string external_card_path;
     const std::uint8_t* external_card = nullptr;
     std::uint32_t external_card_bytes = 0;
-    std::vector<Fragment> card_fragments;
-    bool shared_card = false;
-    std::string card_path{};  // the emulated card's file (own, shared or named; the request's card_path), "" by the ID
+    const rwp_fragment* card_fragments = nullptr;  // borrowed from the launch request
+    std::uint32_t card_fragment_count = 0;
+    std::string card_path{};  // the emulated card's file (own, shared or named; the request's card_path)
     bool drive_timing = true;
     bool progressive = false;
     bool line240 = false;  // 240p (rwp_gc_launch's line240)
@@ -55,6 +54,7 @@ struct GcImage {
     int language = -1;
     bool sharp = false;
     bool sixty_hz = false;
+    std::uint32_t tv_signal = 0;  // RWP_TV_NTSC, RWP_TV_PAL or RWP_TV_EURGB60 (rwp_gc_launch's tv_signal)
     std::uint32_t vi_width = 0;
     bool screen_offset_set = false;  // the game is told screen_offset as the console's screen position
     int screen_offset = 0;
@@ -102,6 +102,19 @@ struct GcLaunchExtras {
     u64 way_back_title = 0;  // 0: none
     const void* way_back_view = nullptr;
     std::size_t way_back_view_bytes = 0;
+    // Broadband Adapter LAN transport (runtime/gc/gc_bbanet.h).
+    std::int32_t bba_socket = -1;
+    std::int32_t bba_net_fd = -1;
+    std::uint32_t bba_ip = 0;
+    std::uint32_t bba_broadcast_ip = 0;
+    std::array<std::uint8_t, 6> bba_mac{0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+    bool bba_active = false;
+    std::uint32_t bba_peer_port = 0;  // 0: RiftWii's LAN port
+    std::uint32_t netplay_role = 0, netplay_delay = 0, netplay_jitter = 0;
+    std::uint32_t (*sync_card)(std::uint8_t*, std::uint32_t, const std::uint8_t*, std::uint32_t*) = nullptr;
+    std::uint32_t bba_mode = 0;       // RWP_GC_LAN_*
+    std::uint32_t bba_host_ip = 0;
+    std::uint32_t bba_local_port = 0;
 };
 
 // Starts the game (gcnative.cpp). Returns only on failure.
@@ -117,7 +130,8 @@ void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Ends the log file (before the SD card is handed over).
 void LogClose();
 // An SD file's sectors (wii/storage/sdfile.hpp).
-bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error);
+bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error,
+                     std::uint32_t max_pieces = UINT32_MAX);
 // After a file was written through the mount (sdfile.hpp).
 void forget_sd_layout();
 // The SD card let go by the file system and opened for the game.

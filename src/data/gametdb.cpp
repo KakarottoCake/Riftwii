@@ -9,6 +9,7 @@
 #include <cstring>
 #include <strings.h>
 
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/textlines.hpp"
 
 #include "pugixml.hpp"
@@ -21,16 +22,20 @@ constexpr std::size_t kMaxText = 200;       // a name, a genre, a rating
 constexpr std::size_t kMaxSynopsis = 3000;  // bytes of UTF-8
 constexpr std::size_t kMaxListItems = 24;   // genres, controls, features
 constexpr int kMaxPlayers = 99;
-// The cache's second line once it keeps the games' <type>.
-constexpr const char* kTypesLine = "# with each game's type\n";
+// And its third once it keeps the games' <case color>.
+constexpr const char* kCaseColoursLine = "# with each game's case color\n";
 
-bool is_game_id(const std::string& id) {
-    if (id.size() != 4 && id.size() != 6) return false;
-    for (char c : id) {
-        const bool ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-        if (!ok) return false;
+// GameTDB's case colour as six lower-case hex digits; empty for anything
+// else (no colour, or a value that is not one).
+std::string clean_case_colour(const std::string& in) {
+    std::string colour = in;
+    if (colour.size() == 8 && colour[0] == '0' && (colour[1] == 'x' || colour[1] == 'X')) colour.erase(0, 2);
+    if (colour.size() != 6) return "";
+    for (char& c : colour) {
+        if (!std::isxdigit(static_cast<unsigned char>(c))) return "";
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    return true;
+    return colour;
 }
 
 // Text as data: control characters dropped (a newline kept where
@@ -50,11 +55,7 @@ std::string clean(const std::string& in, std::size_t limit, bool newlines = fals
     const std::size_t first = out.find_first_not_of(" \n");
     if (first == std::string::npos) return "";
     out = out.substr(first, out.find_last_not_of(" \n") - first + 1);
-    if (out.size() > limit) {
-        std::size_t cut = limit;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
-        out.resize(cut);
-    }
+    out.resize(utf8_cut(out, limit));
     return out;
 }
 
@@ -118,6 +119,9 @@ std::string raw_id(const std::string& block) {
 
 WiitdbScanner::WiitdbScanner(std::set<std::string> wanted, std::string lang)
     : wanted_(std::move(wanted)), prefixes_(custom_prefixes(wanted_)), lang_(std::move(lang)) {}
+
+WiitdbScanner::WiitdbScanner(std::set<std::string> wanted, std::string lang, const std::set<std::string>& mod_games)
+    : wanted_(std::move(wanted)), prefixes_(custom_prefixes(mod_games)), lang_(std::move(lang)) {}
 
 void WiitdbScanner::feed(const char* data, std::size_t size) {
     if (complete_) return;
@@ -210,12 +214,13 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
     if (!game) return false;
     GameInfo info;
     info.id = clean(game.child_value("id"), 8);
-    if (!is_game_id(info.id)) return false;
+    if (!loader_file_id(info.id)) return false;
     std::string type = clean(game.child_value("type"), 16);
     for (char& c : type) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     info.custom = type == "CUSTOM";
     info.developer = clean(game.child_value("developer"), kMaxText);
     info.publisher = clean(game.child_value("publisher"), kMaxText);
+    info.case_colour = clean_case_colour(game.child("case").attribute("color").as_string());
     info.genres = split_list(game.child_value("genre"));
     const pugi::xml_node date = game.child("date");
     info.year = bounded(date.attribute("year").as_int(), 0, 2100);
@@ -247,9 +252,13 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
         const std::string code = locale.attribute("lang").as_string();
         const std::string text = clean(locale.child_value("synopsis"), kMaxSynopsis, true);
         if (code == lang && !text.empty()) info.synopsis = text;
-        if (code == "EN") english = text;
+        if (code == "EN") {
+            english = text;
+            info.title = clean(locale.child_value("title"), kMaxCustomTitleBytes);
+        }
         if (first.empty()) first = text;
     }
+    if (info.title.empty()) info.title = clean(game.attribute("name").as_string(), kMaxCustomTitleBytes);
     if (info.synopsis.empty()) info.synopsis = english.empty() ? first : english;
     out = std::move(info);
     return true;
@@ -257,10 +266,11 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
 
 std::string serialize_game_infos(const std::map<std::string, GameInfo>& games) {
     std::string out = "# GameTDB game details, made by RiftWii from wiitdb.zip\n";
-    out += kTypesLine;
+    out += kCaseColoursLine;
     for (const auto& [id, g] : games) {
         out += "[" + id + "]\n";
         if (g.custom) out += "type=custom\n";
+        if (!g.title.empty()) out += "title=" + escape(g.title) + "\n";
         if (!g.developer.empty()) out += "developer=" + escape(g.developer) + "\n";
         if (!g.publisher.empty()) out += "publisher=" + escape(g.publisher) + "\n";
         if (!g.genres.empty()) out += "genres=" + escape(join(g.genres)) + "\n";
@@ -274,6 +284,7 @@ std::string serialize_game_infos(const std::map<std::string, GameInfo>& games) {
         }
         if (g.online_players) out += "online=" + std::to_string(g.online_players) + "\n";
         if (!g.online_features.empty()) out += "features=" + escape(join(g.online_features)) + "\n";
+        if (!g.case_colour.empty()) out += "case=" + g.case_colour + "\n";
         if (!g.synopsis.empty()) out += "synopsis=" + escape(g.synopsis) + "\n";
     }
     return out;
@@ -289,7 +300,7 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
         if (line.empty() || line[0] == '#') continue;
         if (line[0] == '[') {
             const std::string id = line.size() > 2 && line.back() == ']' ? line.substr(1, line.size() - 2) : "";
-            current = is_game_id(id) ? &out[id] : nullptr;
+            current = loader_file_id(id) ? &out[id] : nullptr;
             if (current) current->id = id;
             continue;
         }
@@ -298,6 +309,7 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
         const std::string key = line.substr(0, eq);
         const std::string value = unescape(line.substr(eq + 1));
         if (key == "type") current->custom = value == "custom";
+        else if (key == "title") current->title = clean(value, kMaxCustomTitleBytes);
         else if (key == "developer") current->developer = clean(value, kMaxText);
         else if (key == "publisher") current->publisher = clean(value, kMaxText);
         else if (key == "genres") current->genres = split_list(value);
@@ -313,6 +325,7 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
         } else if (key == "players") current->players = bounded(std::strtol(value.c_str(), nullptr, 10), 0, kMaxPlayers);
         else if (key == "online") current->online_players = bounded(std::strtol(value.c_str(), nullptr, 10), 0, kMaxPlayers);
         else if (key == "features") current->online_features = split_list(value);
+        else if (key == "case") current->case_colour = clean_case_colour(value);
         else if (key == "synopsis") current->synopsis = clean(value, kMaxSynopsis, true);
         else if (key == "controls") {
             current->controls.clear();
@@ -328,7 +341,9 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
     return true;
 }
 
-bool game_infos_have_types(const std::string& text) { return text.find(kTypesLine) != std::string::npos; }
+bool game_infos_have_case_colours(const std::string& text) {
+    return text.find(kCaseColoursLine) != std::string::npos;
+}
 
 static bool same_genre(const std::string& a, const std::string& b) {
     return a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;
@@ -410,103 +425,6 @@ std::string plain_punctuation(const std::string& text) {
         }
         if (!swapped) out += text[i++];
     }
-    return out;
-}
-
-namespace {
-
-// The code point of the UTF-8 character at `at` and its length in bytes; a
-// stray byte is taken as one character of its own.
-std::uint32_t next_char(const std::string& s, std::size_t at, std::size_t& length) {
-    const unsigned char lead = static_cast<unsigned char>(s[at]);
-    length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3 : (lead >> 3) == 0x1E ? 4 : 1;
-    if (at + length > s.size()) length = 1;
-    if (length == 1) return lead;
-    std::uint32_t code = lead & (0x7F >> length);
-    for (std::size_t k = 1; k < length; ++k) {
-        const unsigned char follow = static_cast<unsigned char>(s[at + k]);
-        if ((follow & 0xC0) != 0x80) {
-            length = 1;
-            return lead;
-        }
-        code = (code << 6) | (follow & 0x3F);
-    }
-    return code;
-}
-
-// Characters drawn about twice as wide as a Latin letter.
-bool is_wide(std::uint32_t code) {
-    return (code >= 0x1100 && code <= 0x115F) || (code >= 0x2E80 && code <= 0xA4CF) ||
-           (code >= 0xAC00 && code <= 0xD7A3) || (code >= 0xF900 && code <= 0xFAFF) ||
-           (code >= 0xFF00 && code <= 0xFF60) || (code >= 0xFFE0 && code <= 0xFFE6);
-}
-
-void wrap_paragraph(const std::string& text, std::size_t columns, std::vector<std::string>& out) {
-    std::string line;
-    std::size_t used = 0;
-    std::size_t last_space = std::string::npos;  // in `line`
-    std::size_t used_at_space = 0;
-    for (std::size_t at = 0; at < text.size();) {
-        std::size_t length = 1;
-        const std::uint32_t code = next_char(text, at, length);
-        const std::size_t width = is_wide(code) ? 2 : 1;
-        if (code == ' ' && line.empty()) {  // no line starts with a space
-            at += length;
-            continue;
-        }
-        if (used + width > columns && !line.empty()) {
-            if (code != ' ' && last_space != std::string::npos) {
-                // The word so far moves down with this character.
-                std::string rest = line.substr(last_space + 1);
-                line.resize(last_space);
-                out.push_back(line);
-                line = rest;
-                used -= used_at_space + 1;
-            } else {
-                while (!line.empty() && line.back() == ' ') line.pop_back();
-                out.push_back(line);
-                line.clear();
-                used = 0;
-            }
-            last_space = std::string::npos;
-            if (code == ' ') {
-                at += length;
-                continue;
-            }
-        }
-        if (code == ' ') {
-            last_space = line.size();
-            used_at_space = used;
-        }
-        line.append(text, at, length);
-        used += width;
-        at += length;
-    }
-    while (!line.empty() && line.back() == ' ') line.pop_back();
-    if (!line.empty()) out.push_back(line);
-}
-
-}  // namespace
-
-std::vector<std::string> wrap_columns(const std::string& text, std::size_t columns) {
-    std::vector<std::string> out;
-    if (columns == 0) return out;
-    std::size_t start = 0;
-    bool blank_kept = true;  // none before the first line
-    while (start <= text.size()) {
-        std::size_t end = text.find('\n', start);
-        if (end == std::string::npos) end = text.size();
-        const std::string paragraph = text.substr(start, end - start);
-        if (paragraph.find_first_not_of(' ') == std::string::npos) {
-            if (!blank_kept) out.emplace_back();
-            blank_kept = true;
-        } else {
-            wrap_paragraph(paragraph, columns, out);
-            blank_kept = false;
-        }
-        start = end + 1;
-    }
-    while (!out.empty() && out.back().empty()) out.pop_back();
     return out;
 }
 

@@ -9,6 +9,7 @@
 
 #include "riftwii/fat32.hpp"
 #include "riftwii/overlay.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
@@ -21,7 +22,15 @@ struct VolumeEntry {
     std::string name;  // UTF-8
     bool is_directory = false;
     std::uint64_t size = 0;  // zero for directories
+    // When the file was last written, as the volume keeps it (FAT: date << 16 | time;
+    // NTFS: the 64-bit stamp in the directory index). Only compared with itself.
+    std::uint64_t modified = 0;
 };
+
+// A FAT32 directory entry as a volume lists it, with the same `modified`:
+// the SD card's own walker (wii/storage/sdfile.hpp) and the FAT32 volume give
+// one file the same stamp, so the image cache matches it from either.
+VolumeEntry volume_entry_from_fat(const Fat32Entry& e);
 
 struct VolumeFile {
     VolumeEntry entry;
@@ -41,6 +50,12 @@ public:
     virtual bool list(const std::string& path, std::vector<VolumeEntry>& out, std::string& error) const = 0;
     // File bytes through the fragment list; fails past the end of the file.
     virtual bool read(const VolumeFile& file, std::uint64_t offset, std::uint8_t* out, std::size_t length) const = 0;
+    // A FAT32 volume's first device block (its boot sector's); false for
+    // any other file system.
+    virtual bool fat32_start(std::uint64_t& lba) const {
+        (void)lba;
+        return false;
+    }
 };
 
 // A partition the drive's MBR (or the GPT behind a protective MBR) lists:
@@ -99,6 +114,9 @@ std::string usb_volume_prefix(const MountedImageVolume& volume);  // includes :/
 bool usb_path_partition(const std::string& path, unsigned& partition);
 bool is_usb_path(const std::string& path);
 std::string usb_path_device(const std::string& path);  // usb: or usb2:, empty if invalid
+// Whether `error`, from ImageVolume::list, says that there is no such folder
+// (or a file has its name), as opposed to one that can't be read.
+bool volume_folder_missing(const std::string& error);
 std::string image_volume_path(const std::string& path);  // /games/... without the device
 const ImageVolume* find_image_volume(const std::vector<MountedImageVolume>& volumes, const std::string& path);
 

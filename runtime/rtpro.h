@@ -44,7 +44,9 @@
  *    extension's calibration and its answers come back as the Wii
  *    Remote's would (the accelerometer calibration ours, the rest erased,
  *    error 8 past the end of its memory, as a Wii Remote answers the
- *    probe). Any other report goes out as a status request when the game
+ *    probe; error 7, no device, for the Wii Motion Plus's registers at
+ *    0xA6xxxx, as a Wii Remote without one answers a newer game that
+ *    looks for one). Any other report goes out as a status request when the game
  *    waits for its acknowledgement (the status answer comes back as that
  *    acknowledgement), as the LEDs again when it does not.
  *
@@ -79,7 +81,6 @@ extern "C" {
 #define RTPRO_MODE_LOG 8u     /* the game's first reporting mode requests kept */
 
 /* rtpro_link.pro */
-#define RTPRO_NOT_PRO 0u
 #define RTPRO_BY_ADDRESS 1u   /* its address is a Pro Controller pairing */
 #define RTPRO_BY_ID 2u        /* its extension ID read back as the Pro's */
 
@@ -120,7 +121,6 @@ struct rtpro_link {
     uint8_t cipher;           /* RTPRO_PLAIN.. */
     uint8_t pro_encrypts;     /* RTPRO_UNKNOWN.. */
     struct rtpro_read reads[RTPRO_READS];
-    uint32_t translated;      /* reports rebuilt */
     uint16_t key_parts;       /* which of the key's 16 bytes the game wrote */
     uint8_t pad2[2];
     uint8_t key[16];          /* as written, 0xA40040 on */

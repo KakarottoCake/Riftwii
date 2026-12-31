@@ -8,7 +8,9 @@
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/disc.hpp"
+#include "riftwii/wiicrypt.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/byteorder.hpp"
 #include "rvz_error.hpp"
 #include "zstd.h"
 
@@ -35,12 +37,6 @@ constexpr std::uint32_t kMaxExceptions = 52 * 64;
 constexpr std::uint64_t kMaxIsoSize = std::uint64_t(1) << 34;
 constexpr std::uint32_t kMaxOpenChunk = 32u << 20;
 constexpr std::uint32_t kZstdSlack = 4096;
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-
-std::uint64_t be64(const std::uint8_t* p) { return (std::uint64_t(be32(p)) << 32) | be32(p + 4); }
 
 bool digest_is(const std::uint8_t* data, std::size_t length, const std::uint8_t* expected) {
     const Sha1Digest d = sha1(data, length);
@@ -425,9 +421,8 @@ bool RvzImage::load_group(std::uint32_t index, std::uint32_t payload, std::uint6
     }
     const bool compressed = (g.size & 0x80000000u) != 0 && static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     const std::uint32_t body = g.packed != 0 ? g.packed : payload;
-    const std::uint64_t expected64 = std::uint64_t(body) + std::uint64_t(lists) * (2 + 22 * kMaxExceptions);
-    if (expected64 > 0xFFFFFFFFu) return fail("group " + std::to_string(index) + " claims an impossible size");
-    const auto expected = static_cast<std::uint32_t>(expected64);
+    // open() caps both the packed body and the chunk that determines the list count.
+    const std::uint32_t expected = body + lists * (2 + 22 * kMaxExceptions);
     if (!decode(std::uint64_t(g.offset4) * 4, stored, compressed, expected, unpacked_)) {
         return fail("group " + std::to_string(index) + ": " + error_);
     }
@@ -456,10 +451,254 @@ void RvzImage::remember(std::uint32_t index, std::uint32_t payload, std::uint64_
     cached_lists_ = lists;
 }
 
+bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map, const TitleKeyReader& title_key,
+                         bool holes, std::unique_ptr<RvzImage>& out, std::string& error,
+                         DiscKeyFailure* failure) {
+    // Anything that returns false below is Other unless it says otherwise.
+    DiscKeyFailure unused = DiscKeyFailure::None;
+    DiscKeyFailure& kind = failure ? *failure : unused;
+    kind = DiscKeyFailure::Other;
+    constexpr std::uint32_t kWiiMagic = 0x5D1C9EA3;
+    constexpr std::uint32_t kGameCubeMagic = 0xC2339F3D;
+    constexpr std::uint64_t kSingleLayerBytes = 143432ull * kSector;  // as d2x sizes a disc
+    std::unique_ptr<RvzImage> image(new RvzImage());
+    RvzHead& head = image->head_;
+    if (!disc || !map || !title_key) {
+        error = "no disc to read";
+        return false;
+    }
+    if (!disc->read(0, head.disc_header.data(), head.disc_header.size())) {
+        error = "cannot read the disc header";
+        return false;
+    }
+    if (be32(head.disc_header.data() + 0x1C) == kGameCubeMagic) {
+        error = "it is a GameCube disc";
+        return false;
+    }
+    if (be32(head.disc_header.data() + 0x18) != kWiiMagic) {
+        error = "it is not a Wii disc";
+        return false;
+    }
+    std::vector<PartitionEntry> table;
+    if (!read_partition_table(*disc, table, error)) return false;
+    PartitionEntry game;
+    if (!find_game_partition(table, game)) {
+        error = "the disc has no game partition";
+        return false;
+    }
+    std::size_t game_index = SIZE_MAX;
+    std::uint64_t data_end = 0;
+    for (const PartitionEntry& entry : table) {
+        PartitionHeader header;
+        if (!read_partition_header(*disc, entry.offset, header, error)) return false;
+        if (header.data_offset % kSector != 0 || header.data_size % kSector != 0 || header.data_size == 0 ||
+            header.data_offset / kSector + header.data_size / kSector > UINT32_MAX) {
+            error = "the partition at disc offset " + std::to_string(entry.offset) + " is not in whole clusters";
+            return false;
+        }
+        RvzPartition part;
+        std::vector<std::uint8_t> ticket(kTicketBytes);
+        if (!disc->read(entry.offset, ticket.data(), ticket.size())) {
+            error = "cannot read the ticket of the partition at disc offset " + std::to_string(entry.offset);
+            return false;
+        }
+        const bool keyed = title_key(ticket, part.title_key.data());
+        if (!keyed) {
+            // An update partition whose key cannot be unwrapped is listed
+            // for the stub; reading it fails (read_disc_partition) rather
+            // than giving noise.
+            if (entry.offset == game.offset) {
+                error = "the game partition's title key could not be unwrapped";
+                kind = DiscKeyFailure::NoKey;
+                return false;
+            }
+            part.title_key.fill(0);
+        }
+        image->disc_keyed_.push_back(keyed);
+        part.data[0].first_sector = static_cast<std::uint32_t>(header.data_offset / kSector);
+        part.data[0].sector_count = static_cast<std::uint32_t>(header.data_size / kSector);
+        if (entry.offset == game.offset) game_index = head.partitions.size();
+        head.partitions.push_back(part);
+        data_end = std::max(data_end, header.data_offset + header.data_size);
+    }
+    head.disc_type = 2;
+    head.method = static_cast<std::uint32_t>(RvzMethod::None);
+    head.chunk_size = kSector;
+    // A disc whose data passes the first layer's end is dual-layer: the
+    // size d2x is told, and games check reads just past a layer's end.
+    head.iso_size = data_end > kSingleLayerBytes ? 2 * kSingleLayerBytes : kSingleLayerBytes;
+    head.file_size = disc->size();
+    image->disc_ = std::move(disc);
+    image->disc_map_ = std::move(map);
+    if (!holes) {
+        // An ISO holds every cluster of every partition: one past the
+        // file's end is an incomplete copy, which would otherwise play (or
+        // install an update) with zeros where its data should be.
+        for (const RvzPartition& part : head.partitions) {
+            for (std::uint32_t c = 0; c < part.data[0].sector_count; ++c) {
+                std::uint64_t file_offset = 0;
+                const std::uint64_t at = (std::uint64_t(part.data[0].first_sector) + c) * kSector;
+                if (!image->disc_map_(at, kSector, file_offset)) {
+                    error = "the file ends before the disc's data does (the copy is not complete)";
+                    return false;
+                }
+            }
+        }
+    }
+    // A wrong common key (an emulator without the console's keys) decrypts
+    // to noise: the game partition starts with its own copy of the disc
+    // header, whose game ID must match.
+    std::uint8_t id[6] = {};
+    if (!image->read_partition(game_index, 0, id, sizeof(id))) {
+        error = "cannot read the game partition: " + image->last_error();
+        return false;
+    }
+    if (std::memcmp(id, head.disc_header.data(), sizeof(id)) != 0) {
+        error = "the title key does not decrypt this game (its game ID does not match)";
+        kind = DiscKeyFailure::WrongKey;
+        return false;
+    }
+    out = std::move(image);
+    error.clear();
+    kind = DiscKeyFailure::None;
+    return true;
+}
+
+bool RvzImage::read_disc_partition(std::size_t index, std::uint64_t offset, std::uint8_t* destination,
+                                   std::size_t length) const {
+    const RvzPartition& part = head_.partitions[index];
+    const std::uint64_t data_start = std::uint64_t(part.data[0].first_sector) * kSector;
+    if (index >= disc_keyed_.size() || !disc_keyed_[index]) {
+        return fail("partition " + std::to_string(index) + "'s title key could not be unwrapped");
+    }
+    if (disc_cluster_.size() != kSector && !try_resize(disc_cluster_, kSector)) {
+        return fail("not enough memory for a cluster");
+    }
+    while (length > 0) {
+        const std::uint64_t cluster = offset / kSectorData;
+        if (disc_cached_partition_ != index || disc_cached_cluster_ != cluster) {
+            std::vector<std::uint8_t>& raw = disc_cluster_;
+            disc_cached_partition_ = SIZE_MAX;
+            std::uint64_t file_offset = 0;
+            if (!disc_map_(data_start + cluster * kSector, kSector, file_offset)) {
+                // A WBFS's dropped block: zeros, as the runtime serves it
+                // (a zero table entry), not zeros decrypted into noise.
+                std::fill(raw.begin(), raw.end(), std::uint8_t(0));
+            } else if (!disc_->read(data_start + cluster * kSector, raw.data(), kSector)) {
+                return fail("cannot read cluster " + std::to_string(cluster) + " of partition " + std::to_string(index));
+            } else {
+                // The data's IV is in the hash block, which is decrypted
+                // after it: copied out first, as the data overwrites its place.
+                std::uint8_t iv[16];
+                std::memcpy(iv, raw.data() + 0x3D0, sizeof(iv));
+                const Aes128 aes(part.title_key.data());
+                aes.cbc_decrypt(iv, raw.data() + 0x400, raw.data(), kSectorData);
+            }
+            disc_cached_partition_ = index;
+            disc_cached_cluster_ = cluster;
+        }
+        const auto within = static_cast<std::size_t>(offset - cluster * kSectorData);
+        const std::size_t take = std::min<std::size_t>(length, kSectorData - within);
+        std::memcpy(destination, disc_cluster_.data() + within, take);
+        destination += take;
+        offset += take;
+        length -= take;
+    }
+    return true;
+}
+
+static bool append_entry(RvzRuntimeTable& out, std::uint32_t offset4, std::uint32_t flags, std::string& error) {
+    std::uint8_t entry[8];
+    put_be32(entry, offset4);
+    put_be32(entry + 4, flags);
+    if (!try_append(out.entries, entry, entry + sizeof entry)) {
+        error = "not enough memory for the game's cluster table";
+        return false;
+    }
+    ++out.group_count;
+    return true;
+}
+
+bool RvzImage::append_runtime_group(const Group& group, std::uint32_t payload, RvzRuntimeTable& out,
+                                    std::string& error) const {
+    const std::uint32_t stored = group.size & 0x7FFFFFFFu;
+    const bool zstd = static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
+    std::uint32_t flags = stored;
+    if (stored != 0 && zstd && (group.size & 0x80000000u) != 0) flags |= 0x80000000u;
+    if (stored != 0 && group.packed != 0) flags |= 0x40000000u;
+    if (!append_entry(out, group.offset4, flags, error)) return false;
+    out.max_stored = std::max(out.max_stored, stored);
+    if (flags & 0x80000000u) {
+        out.max_compressed = std::max(out.max_compressed, stored);
+    } else {
+        out.max_raw = std::max(out.max_raw, stored);
+    }
+    if (stored != 0) out.max_body = std::max(out.max_body, group.packed != 0 ? group.packed : payload);
+    return true;
+}
+
+bool RvzImage::disc_runtime_table_for(std::size_t index, RvzRuntimeTable& out, std::string& error) const {
+    const RvzPartition& part = head_.partitions[index];
+    const std::uint32_t clusters = part.data[0].sector_count;
+    // An update partition whose key could not be unwrapped stays in the
+    // stub, but a table for it would have the runtime decrypt with zeros.
+    if (index >= disc_keyed_.size() || !disc_keyed_[index]) {
+        error = "partition " + std::to_string(index) + "'s title key could not be unwrapped";
+        return false;
+    }
+    out.encrypted = true;
+    out.title_key = part.title_key;
+    out.group_kib = kSectorData / 1024;
+    out.data_kib = clusters * (kSectorData / 1024);
+    out.split_kib = out.data_kib;
+    out.lists = 0;
+    if (!try_reserve(out.entries, std::size_t(clusters) * 8)) {
+        error = "not enough memory for the game's cluster table";
+        return false;
+    }
+    for (std::uint32_t j = 0; j < clusters; ++j) {
+        const std::uint64_t disc_offset = (std::uint64_t(part.data[0].first_sector) + j) * kSector;
+        std::uint64_t file_offset = 0;
+        std::uint32_t words[2] = {0, 0};
+        // A cluster the file does not hold (a WBFS's dropped block) reads
+        // as zeros, as the stored size 0 says.
+        if (disc_map_(disc_offset, kSector, file_offset)) {
+            if (file_offset % 512 != 0 || file_offset / 4 > UINT32_MAX) {
+                error = "cluster " + std::to_string(j) + " lies where the runtime cannot read it";
+                return false;
+            }
+            words[0] = static_cast<std::uint32_t>(file_offset / 4);
+            words[1] = kSector | 0x20000000u;
+            out.max_stored = kSector;
+            out.max_encrypted = kSector;
+            out.max_body = kSectorData;
+        }
+        if (!append_entry(out, words[0], words[1], error)) return false;
+    }
+    out.first_groups = out.group_count;
+    error.clear();
+    return true;
+}
+
 bool RvzImage::read_raw(std::uint64_t disc_offset, std::uint8_t* destination, std::size_t length) const {
     // last_error() is about the latest read only: a failure a caller got
     // past must not explain a later, unrelated one.
     error_.clear();
+    if (disc_) {
+        // The file holds partition data encrypted: a raw read must stay
+        // out of it, as an RVZ's must (a read ending where it starts is fine).
+        for (const RvzPartition& part : head_.partitions) {
+            const std::uint64_t start = std::uint64_t(part.data[0].first_sector) * kSector;
+            const std::uint64_t end = start + std::uint64_t(part.data[0].sector_count) * kSector;
+            if (disc_offset < end && disc_offset + length > start) {
+                return fail("disc offset " + std::to_string(disc_offset) + " reaches into a partition's encrypted data");
+            }
+        }
+        if (!disc_->read(disc_offset, destination, length)) {
+            return fail("cannot read the disc at " + std::to_string(disc_offset));
+        }
+        return true;
+    }
     while (length > 0) {
         const Raw* raw = nullptr;
         for (const Raw& r : raw_) {
@@ -503,9 +742,9 @@ bool RvzImage::runtime_table(std::size_t index, RvzRuntimeTable& out, std::strin
         error = "no partition " + std::to_string(index);
         return false;
     }
+    if (disc_) return disc_runtime_table_for(index, out, error);
     const RvzPartition& part = head_.partitions[index];
     const std::uint32_t per_group = head_.chunk_size / kSector;
-    const bool zstd = static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     if (per_group == 0 || part.data[0].sector_count == 0) {
         error = "partition " + std::to_string(index) + " holds no data";
         return false;
@@ -529,29 +768,8 @@ bool RvzImage::runtime_table(std::size_t index, RvzRuntimeTable& out, std::strin
         }
         if (s == 0) out.first_groups = needed;
         for (std::uint32_t j = 0; j < needed; ++j) {
-            const Group& g = groups_[pd.group_index + j];
-            const std::uint32_t stored = g.size & 0x7FFFFFFFu;
             const std::uint32_t sectors = std::min<std::uint32_t>(per_group, pd.sector_count - j * per_group);
-            const std::uint32_t body = g.packed != 0 ? g.packed : sectors * kSectorData;
-            if (stored > 0x3FFFFFFFu || g.packed > 0x3FFFFFFFu) {
-                error = "group " + std::to_string(pd.group_index + j) + " is too large";
-                return false;
-            }
-            std::uint32_t word1 = stored;
-            if (stored != 0 && zstd && (g.size & 0x80000000u) != 0) word1 |= 0x80000000u;
-            if (stored != 0 && g.packed != 0) word1 |= 0x40000000u;
-            const std::uint32_t words[2] = {g.offset4, word1};
-            for (std::uint32_t w : words) {
-                for (int shift = 24; shift >= 0; shift -= 8) out.entries.push_back(static_cast<std::uint8_t>(w >> shift));
-            }
-            out.max_stored = std::max(out.max_stored, stored);
-            if (word1 & 0x80000000u) {
-                out.max_compressed = std::max(out.max_compressed, stored);
-            } else {
-                out.max_raw = std::max(out.max_raw, stored);
-            }
-            if (stored != 0) out.max_body = std::max(out.max_body, body);
-            ++out.group_count;
+            if (!append_runtime_group(groups_[pd.group_index + j], sectors * kSectorData, out, error)) return false;
         }
     }
     error.clear();
@@ -564,7 +782,6 @@ bool RvzImage::disc_runtime_table(RvzRuntimeTable& out, std::string& error) cons
         error = "the image has partitions: its disc is not read as raw data";
         return false;
     }
-    const bool zstd = static_cast<RvzMethod>(head_.method) == RvzMethod::Zstd;
     const std::uint64_t chunk = head_.chunk_size;
     const std::uint64_t chunks = (head_.iso_size + chunk - 1) / chunk;
     if (chunks > 0xFFFFFu) {
@@ -593,27 +810,7 @@ bool RvzImage::disc_runtime_table(RvzRuntimeTable& out, std::string& error) cons
             error = "disc offset " + std::to_string(start) + " is not stored as a whole group";
             return false;
         }
-        const Group& g = groups_[group];
-        const std::uint32_t stored = g.size & 0x7FFFFFFFu;
-        if (stored > 0x3FFFFFFFu || g.packed > 0x3FFFFFFFu) {
-            error = "group " + std::to_string(group) + " is too large";
-            return false;
-        }
-        std::uint32_t word1 = stored;
-        if (stored != 0 && zstd && (g.size & 0x80000000u) != 0) word1 |= 0x80000000u;
-        if (stored != 0 && g.packed != 0) word1 |= 0x40000000u;
-        const std::uint32_t words[2] = {g.offset4, word1};
-        for (std::uint32_t w : words) {
-            for (int shift = 24; shift >= 0; shift -= 8) out.entries.push_back(static_cast<std::uint8_t>(w >> shift));
-        }
-        out.max_stored = std::max(out.max_stored, stored);
-        if (word1 & 0x80000000u) {
-            out.max_compressed = std::max(out.max_compressed, stored);
-        } else {
-            out.max_raw = std::max(out.max_raw, stored);
-        }
-        if (stored != 0) out.max_body = std::max(out.max_body, g.packed != 0 ? g.packed : payload);
-        ++out.group_count;
+        if (!append_runtime_group(groups_[group], payload, out, error)) return false;
     }
     out.first_groups = out.group_count;
     error.clear();
@@ -632,7 +829,7 @@ bool RvzDiscSource::open(std::shared_ptr<const ByteSource> file, std::unique_ptr
     return true;
 }
 
-RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table) {
+RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table, bool on_net) {
     const auto align = [](std::uint32_t n) { return (n + 31u) & ~31u; };
     constexpr std::uint32_t kRounding = 2 * 512;  // a fetch starts mid-sector and ends on a whole one
     RvzBufferSizes out;
@@ -643,6 +840,29 @@ RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table) {
         const std::uint32_t decoded = std::max(table.max_body, table.group_kib * 1024u) +
                                       table.lists * (2 + 22 * kRvzExceptionAllowance) + 64;
         group = std::max(group, decoded);
+    }
+    if (table.max_encrypted != 0) {
+        // Whole clusters at sector-aligned offsets: no rounding.
+        out.stored = std::max(out.stored, align(table.max_encrypted));
+        // Two adjacent ISO/WBFS clusters share one network READ. Keep the
+        // second encrypted cluster here until the game needs it, without
+        // growing the decoded buffer or fetching unrequested clusters.
+        if (on_net) out.stored = std::max(out.stored, std::uint32_t(0x10000));
+        out.aes = true;
+        group = std::max(group, table.max_body);
+    }
+    if (on_net && table.max_raw != 0) {
+        // Speculation must preserve the decoded group if the connection
+        // fails or the game seeks back. Raw RVZ groups need a separate
+        // landing area too; keep it within one network READ.
+        const std::uint32_t ahead = std::min(align(table.max_raw + kRounding), std::uint32_t(0x10000));
+        out.stored = std::max(out.stored, ahead);
+    }
+    if (on_net && out.stored != 0) {
+        out.stored_slot = out.stored;
+        // Six independently replaceable ranges retain interleaved streams.
+        // Large RVZ groups keep one slot rather than multiplying MiB buffers.
+        if (out.stored_slot <= 0x10000u) out.stored *= 6u;
     }
     out.group = align(group);
     return out;
@@ -739,6 +959,7 @@ bool RvzImage::read_partition(std::size_t index, std::uint64_t offset, std::uint
     if (offset > size || length > size - offset) {
         return fail("partition read at " + std::to_string(offset) + " runs past its end");
     }
+    if (disc_) return read_disc_partition(index, offset, destination, length);
     const RvzPartition& part = head_.partitions[index];
     const std::uint32_t per_group = head_.chunk_size / kSector;
     const std::uint32_t lists = head_.chunk_size >= kTwoMiB ? head_.chunk_size / kTwoMiB : 1;

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -42,7 +43,7 @@ enum class ChannelKind {
 
 // The first letter of Nintendo's own channels' codes (HAA Photo, HAB Shop,
 // HAC Mii, HAD Forecast, HAE, HAF, HAG, HCF, HAY, HCC...). None is a game, so
-// the whole letter stays out; this is the one place that says so.
+// leave out every code starting with this letter.
 constexpr char kNintendoChannelLetter = 'H';
 
 struct ChannelClass {
@@ -70,8 +71,7 @@ ChannelClass classify_channel(std::uint64_t title_id);
 // never scanned).
 std::string channel_left_out_reason(std::uint64_t title_id);
 
-// Whether `code` is one of the known homebrew channels' (the Homebrew
-// Channel's LULZ and JODI, RiftWii's UFTW).
+// Whether `code` belongs to a known homebrew channel.
 bool is_homebrew_code(const std::string& code);
 
 bool is_nintendo_channel(std::uint64_t title_id);
@@ -141,6 +141,19 @@ bool parse_tmd_contents(const std::uint8_t* tmd, std::size_t size, TmdContents& 
 // without: all but the optional ones (downloadable extras, which may never
 // have been bought). Their indexes, in TMD order.
 std::vector<std::uint16_t> required_content_indexes(const TmdContents& contents);
+
+// What the Wii's file system answers when a file is not there. One it only
+// refuses to show gives another error (-102).
+constexpr int kNandFileMissing = -106;
+
+// Whether a channel was deleted: it has contents of its own (not shared
+// with other titles), and every one is missing.
+// The Wii Menu's delete takes the contents and leaves the TMD, the ticket
+// and the save, so the Wii still lists the title. `open_content` gives the
+// result of opening a content's file: below zero is an error. Any other
+// error than a missing file, or one content still there, says no.
+bool channel_contents_deleted(const TmdContents& tmd,
+                              const std::function<int(const TmdContent&)>& open_content);
 
 // The six-character ID RiftWii keys a channel by, as a disc game's is its
 // four-letter code and its maker ("WBME01"): favourites, play history,

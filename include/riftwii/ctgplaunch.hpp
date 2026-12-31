@@ -13,7 +13,6 @@
 #include "riftwii/ctgpimage.hpp"
 #include "riftwii/ctgpmmu.hpp"
 #include "riftwii/ctgppackages.hpp"
-#include "riftwii/ctgptables.hpp"
 #include "riftwii/mempatch.hpp"
 
 // The native CTGP-R launch (docs/CTGPR.md): everything
@@ -51,7 +50,6 @@ struct CtgpInputs {
     std::string config_ini;                                  // sd:/ctgpr/config.ini, may be empty
     CtgpBytes track_hashes;                                                   // efa:/packages/ctgpr/deyazhashes.hsh, may be empty
     bool my_stuff_common = false;  // sd:/ctgpr/My Stuff holds a Common*.szs (kCtgpMyStuffCommons)
-    CtgpTables tables;                       // the package-disk keys and IV (ctgptables.hpp)
     // The cup layout config.ini's cup_course_layout_using picks, read from the
     // player's install (CtgpSettings::layout); empty (no cups) when not read.
     CtgpLayout cup_layout;
@@ -72,7 +70,6 @@ struct CtgpGameOp {
     // What the operation is (the start-up stub finds the first hook by it).
     enum Group { LowMemory, Settings, Hook, Environment, Startup, Mmu } group = LowMemory;
     int hook_index = -1;              // Hook: 0..36, the channel's order
-    int env_index = -1;               // Environment: 0 blr, 1 zero 808, 2 zero 1376, 3 and 4 nops
 };
 
 struct CtgpLaunchPlan {
@@ -87,7 +84,6 @@ struct CtgpLaunchPlan {
     std::vector<std::string> notes;
     // The channel's memory map: the page table is a game operation (group
     // Mmu); the launcher loads these registers right before the jump.
-    bool mmu = false;
     CtgpMmu mmu_regs;  // htab left empty here
 };
 
@@ -116,12 +112,39 @@ bool ctgp_check_versions(const std::vector<CtgpPackage>& packages, std::string& 
 // only then: the game is Mario Kart Wii (its ID starts "RMC") and the pack's
 // only change is to start CTGP-R's channel app at exactly
 // "sd:/apps/ctgpr/boot.dol" (the path homebrew_app_stand_in returns; matched
-// without regard to letter case, as the card's file system is). This narrows
+// without regard to letter case, as the card's file system is, and in the
+// form ctgp_canonical_app_path gives). This narrows
 // the native CTGP-R launch, and the cheat/other-pack lockout that goes with it,
 // to that one case: a pack that swaps main.dol for some other /apps/*/*.dol,
 // even on an RMC-id disc, is an ordinary pack and must not get CTGP-R's Mario
 // Kart Wii hooks written into it.
+// The path given as the card resolves it, case kept: "." parts and doubled
+// slashes go and ".." takes the part before it, so "sd:/apps/ctgpr/./boot.dol"
+// and "sd://apps/ctgpr/boot.dol" both read "sd:/apps/ctgpr/boot.dol". A path
+// not on "sd:", or one that climbs above the root, comes back as it was. Both
+// checks of the channel's path (the one above and the launch's interrupted-
+// update check) compare this form, so no spelling slips past one of them.
+std::string ctgp_canonical_app_path(const std::string& app);
+
+// Whether `app` is CTGP-R's channel app, "sd:/apps/ctgpr/boot.dol" in any
+// letter case and in the form above: every way it is started (a pack's
+// stand-in, its Homebrew tile) goes through the interrupted-update check.
+bool ctgp_is_channel_app(const std::string& app);
+
 bool ctgp_is_native_stand_in(const std::string& game_id, const std::string& app);
+
+// Whether a CTGP-R launch (its channel app or the native one) has to stop
+// because Mario Kart Wii's image is on the SD card. d2x reads such an image
+// through its own SD driver (/dev/sdio/sdhc), which sets the card up once.
+// CTGP-R reads its own files from the same card through /dev/sdio/slot0 and
+// resets the card first (libogc's start-up, in the channel's IOS calls on a
+// real Wii). After such a reset d2x reads the wrong sectors (d2xsd.hpp), the
+// most likely reason the channel then says the disc "isn't Mario Kart Wii"
+// and the native launch stays on a black screen (seen on real Wiis; the
+// same images work from USB). RiftWii
+// cannot share the card between the two without changing CTGP-R or d2x, so
+// the launch stops before anything is set up. A disc or a USB image is fine.
+bool ctgp_sd_image_blocked(const std::string& game_id, const std::string& app, bool image_on_sd);
 
 // Builds the plan. Refuses an untested CTGP-R core (ctgp_check_versions).
 // Online play stays off whatever config.ini says: the network calls are

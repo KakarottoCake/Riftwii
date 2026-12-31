@@ -12,6 +12,7 @@
 #include <ogc/usb.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -63,22 +64,23 @@ bool g_ogc = false;
 // stops: left open, libogc's handle kept the adapter, and a disc game
 // (the menu's IOS kept, nothing reloaded) could not take it.
 s32 g_ogc_dev_fd[GCAD_INSTANCES] = {-1, -1, -1, -1, -1, -1};
-volatile bool g_list_wanted = false;   // the driver's device list waits
-volatile bool g_ogc_changed = false;   // libogc has a list not yet given
-bool g_notify_armed = false;
-std::uint32_t g_list_tag = 0;
-void* g_list_out = nullptr;
+struct DeviceList {
+    usb_device_entry entries[RTHID_DEVICE_MAX] ATTRIBUTE_ALIGN(32);
+    volatile bool wanted = false;   // the driver's device list waits
+    volatile bool changed = false;  // libogc has a list not yet given
+    bool armed = false;
+    std::uint32_t tag = 0;
+    void* out = nullptr;
+    u8 count = 0;
+};
+static_assert(sizeof(DeviceList::entries) == 0x180, "32 v5 device entries of 12 bytes each");
+DeviceList g_hid_list, g_ven_list;
 int g_refused = 0;                     // what the refused request answered, logged once
 struct Reply {
     std::uint32_t tag;
     std::int32_t result;
 };
-// The same for libogc's /dev/usb/ven list (wired Xbox 360 pads): its
-// device-change notices answer the ven list's waiting request.
 constexpr u8 kVenClass = 0xFF;  // libogc: any class but HID is the ven list
-volatile bool g_ven_wanted = false;
-volatile bool g_ven_changed = false;
-bool g_ven_armed = false;
 // Each ven device's interface number, from the last ven list: a v5 entry
 // has it in byte 10. hid's device ids carry it in their top byte, ven's
 // do not (0xE7 there, in Dolphin as on IOS by its hardware tests).
@@ -96,8 +98,6 @@ unsigned InterfaceOf(const gcad* driver) {
     }
     return 256;  // matches no interface
 }
-std::uint32_t g_ven_tag = 0;
-void* g_ven_out = nullptr;
 Reply g_replies[GCAD_REQUESTS];
 unsigned g_reply_count = 0;
 struct Op {
@@ -112,6 +112,7 @@ unsigned g_op_count = 0;
 bool g_menu_started = false;   // the menu started the driver (not the test page)
 bool g_menu_ended = false;
 bool g_menu_allowed = false;  // GcAdapterMenuAllowStart
+std::atomic<bool> g_menu_looked{false};  // GcAdapterMenuLooked
 bool g_menu_failed = false;    // it would not start: not tried again
 bool g_menu_said_off = false;
 GcAdapterView g_menu_view;
@@ -132,28 +133,53 @@ s32 OnReply(s32 result, void* tag) {
     if (result < 0 && !g_shared && g_state->version == 5 && !g_state->stopping && ListStep(t)) {
         g_shared = true;
         g_refused = result;
-        g_list_wanted = true;
-        g_ogc_changed = true;  // libogc's current list answers it
+        g_hid_list.wanted = true;
+        g_hid_list.changed = true;  // libogc's current list answers it
         return 0;
     }
     gcad_on_reply(g_state, t, result, Now());
     return 0;
 }
 
-s32 OnOgcChange(s32 result, void* data) {
-    (void)result;
-    (void)data;
-    g_notify_armed = false;
-    g_ogc_changed = true;
+s32 OnListChange(s32, void* data) {
+    DeviceList& list = *static_cast<DeviceList*>(data);
+    list.armed = false;
+    list.changed = true;
     return 0;
 }
 
-s32 OnVenChange(s32 result, void* data) {
-    (void)result;
-    (void)data;
-    g_ven_armed = false;
-    g_ven_changed = true;
-    return 0;
+bool FetchList(DeviceList& list, u8 device_class) {
+    if (!list.wanted) return false;
+    if (!list.changed) {
+        if (!list.armed) {
+            list.armed = true;  // left set when refused: libogc has no list to follow
+            USB_DeviceChangeNotifyAsync(device_class, OnListChange, &list);
+        }
+        return false;
+    }
+    list.changed = false;
+    list.count = 0;
+    if (USB_GetDeviceListUnfiltered(list.entries, RTHID_DEVICE_MAX, device_class, &list.count) < 0) list.count = 0;
+    if (list.count > RTHID_DEVICE_MAX) list.count = RTHID_DEVICE_MAX;
+    if (device_class == kVenClass) {
+        for (unsigned i = 0; i < list.count; ++i) {
+            const usb_device_entry& entry = list.entries[i];
+            g_ven_interfaces[i] = {entry.device_id, reinterpret_cast<const std::uint8_t*>(&entry)[10]};
+        }
+        g_ven_interface_count = list.count;
+    }
+    HidPadsRememberList(list.entries, list.count, device_class == kVenClass);
+    return true;
+}
+
+// With interrupts off, after queued replies: one of them may have cancelled the request.
+void DeliverList(DeviceList& list, std::uint32_t now) {
+    if (!list.wanted) return;
+    list.wanted = false;
+    std::memset(list.out, 0, sizeof(list.entries));
+    std::memcpy(list.out, list.entries, list.count * sizeof(usb_device_entry));
+    DCFlushRange(list.out, sizeof(list.entries));  // the driver invalidates it before reading
+    gcad_on_reply(g_state, list.tag, list.count, now);
 }
 
 // A /dev/usb/ven device's reply as IOS gives it (rtgcad.c read_ven_info):
@@ -271,41 +297,8 @@ void ServeShared() {
         Answer(ops[i].tag, result);
         _CPU_ISR_Restore(level);
     }
-    static usb_device_entry list[32] ATTRIBUTE_ALIGN(32);
-    static_assert(sizeof(usb_device_entry) == 12, "v5 device entries are 12 bytes");
-    u8 count = 0;
-    bool have_list = false;
-    if (g_list_wanted && g_ogc_changed) {
-        g_ogc_changed = false;
-        have_list = true;
-        if (USB_GetDeviceListUnfiltered(list, 32, USB_CLASS_HID, &count) < 0) count = 0;
-        rthid_device devices[RTHID_DEVICE_MAX];
-        for (unsigned i = 0; i < count; ++i) {
-            devices[i] = {list[i].device_id, (static_cast<std::uint32_t>(list[i].vid) << 16) | list[i].pid};
-        }
-        HidPadsRemember(devices, count);
-    } else if (g_list_wanted && !g_notify_armed) {
-        g_notify_armed = true;  // left set when refused: libogc has no HID list to follow
-        USB_DeviceChangeNotifyAsync(USB_CLASS_HID, OnOgcChange, nullptr);
-    }
-    static usb_device_entry ven_list[32] ATTRIBUTE_ALIGN(32);
-    u8 ven_count = 0;
-    bool have_ven_list = false;
-    if (g_ven_wanted && g_ven_changed) {
-        g_ven_changed = false;
-        have_ven_list = true;
-        if (USB_GetDeviceListUnfiltered(ven_list, 32, kVenClass, &ven_count) < 0) ven_count = 0;
-        rthid_device devices[RTHID_DEVICE_MAX];
-        for (unsigned i = 0; i < ven_count; ++i) {
-            devices[i] = {ven_list[i].device_id, (static_cast<std::uint32_t>(ven_list[i].vid) << 16) | ven_list[i].pid};
-            g_ven_interfaces[i] = {ven_list[i].device_id, reinterpret_cast<const std::uint8_t*>(&ven_list[i])[10]};
-        }
-        g_ven_interface_count = ven_count;
-        HidPadsRememberVen(devices, ven_count);
-    } else if (g_ven_wanted && !g_ven_armed) {
-        g_ven_armed = true;
-        USB_DeviceChangeNotifyAsync(kVenClass, OnVenChange, nullptr);
-    }
+    const bool have_list = FetchList(g_hid_list, USB_CLASS_HID);
+    const bool have_ven_list = FetchList(g_ven_list, kVenClass);
     _CPU_ISR_Disable(level);
     HidPadsCopyCatalog(reinterpret_cast<gcad_hub*>(g_state)->catalog);
     const std::uint32_t now = Now();
@@ -314,20 +307,8 @@ void ServeShared() {
     std::memcpy(replies, g_replies, sizeof(replies));
     g_reply_count = 0;
     for (unsigned i = 0; i < n; ++i) gcad_on_reply(g_state, replies[i].tag, replies[i].result, now);
-    if (have_list && g_list_wanted) {
-        g_list_wanted = false;
-        std::memset(g_list_out, 0, 0x180);
-        std::memcpy(g_list_out, list, count * sizeof(usb_device_entry));
-        DCFlushRange(g_list_out, 0x180);  // the driver invalidates it before reading
-        gcad_on_reply(g_state, g_list_tag, count, now);
-    }
-    if (have_ven_list && g_ven_wanted) {
-        g_ven_wanted = false;
-        std::memset(g_ven_out, 0, 0x180);
-        std::memcpy(g_ven_out, ven_list, ven_count * sizeof(usb_device_entry));
-        DCFlushRange(g_ven_out, 0x180);
-        gcad_on_reply(g_state, g_ven_tag, ven_count, now);
-    }
+    if (have_list) DeliverList(g_hid_list, now);
+    if (have_ven_list) DeliverList(g_ven_list, now);
     _CPU_ISR_Restore(level);
 }
 
@@ -440,17 +421,42 @@ void Drain() {
 void ResetShared() {
     g_shared = false;
     g_ogc = false;
-    g_list_wanted = false;
-    g_ogc_changed = false;
-    g_notify_armed = false;
-    g_ven_wanted = false;
-    g_ven_changed = false;
-    g_ven_armed = false;
+    g_hid_list.wanted = false;
+    g_hid_list.changed = false;
+    g_hid_list.armed = false;
+    g_ven_list.wanted = false;
+    g_ven_list.changed = false;
+    g_ven_list.armed = false;
     g_refused = 0;
     g_reply_count = 0;
     g_op_count = 0;
     g_error_lines = 0;
     g_config_changes = 0;
+}
+
+// The start's USB work is over: a device list has come back (and
+// /dev/usb/ven's too, when wired Xbox 360 pads are looked for), and the
+// adapter and each mapped USB pad, Xbox ones included, have their reports
+// flowing, or have given up for now. Until then the driver is still
+// opening devices (v5 settles a newly listed adapter first,
+// GCAD_SETTLE_MS), and the menu's first drive scan waits
+// (GcAdapterMenuLooked). A list that never comes back leaves it to the
+// menu's time limit.
+bool StartSettled() {
+    if (g_state == nullptr) return true;
+    const auto done = [](const gcad& g) {
+        return g.link == GCAD_LINK_POLL || g.link == GCAD_LINK_FAILED || g.link == GCAD_LINK_BUSY;
+    };
+    u32 level;
+    _CPU_ISR_Disable(level);
+    bool settled = g_state->changes != 0 && (g_state->ven_list == nullptr || g_state->ven_list->changes != 0) &&
+                   (g_state->dev_id == GCAD_NO_DEVICE ? g_state->link == GCAD_LINK_NONE : done(*g_state));
+    for (unsigned i = 0; settled && g_state->peers != nullptr && i < GCAD_HID_PADS; ++i) {
+        const gcad& pad = g_state->peers[i];
+        if (pad.mapping && pad.dev_id != GCAD_NO_DEVICE && !done(pad)) settled = false;
+    }
+    _CPU_ISR_Restore(level);
+    return settled;
 }
 
 // Why the menu leaves the adapter alone, or nullptr.
@@ -469,7 +475,7 @@ const char* MenuOff() {
 bool GcAdapterStart(std::string& why, bool own_handle) {
     if (g_running) return true;
     if (g_state == nullptr) {
-        g_state = reinterpret_cast<gcad*>(skin::Mem2Alloc(sizeof(gcad_hub)));
+        g_state = reinterpret_cast<gcad*>(skin::Mem2Alloc(sizeof(gcad_hub), skin::Mem2Part::Controllers));
         if (g_state == nullptr) {
             why = "no memory for the adapter's buffers";
             return false;
@@ -487,8 +493,8 @@ bool GcAdapterStart(std::string& why, bool own_handle) {
         // list and its transfers stand in for ours.
         g_fd = -1;
         g_shared = g_ogc = true;
-        g_ogc_changed = true;  // libogc's current list answers the first request
-        g_notify_armed = USB_DeviceChangeNotifyAsync(USB_CLASS_HID, OnOgcChange, nullptr) >= 0;
+        g_hid_list.changed = true;  // libogc's current list answers the first request
+        g_hid_list.armed = USB_DeviceChangeNotifyAsync(USB_CLASS_HID, OnListChange, &g_hid_list) >= 0;
         logf("USB controllers: through libogc's USB (/dev/usb/hid v5 on IOS%d), adapter device %08x\n", IOS_GetVersion(),
              static_cast<unsigned>(dev));
     } else {
@@ -513,7 +519,7 @@ bool GcAdapterStart(std::string& why, bool own_handle) {
     // libogc's handles: RiftWii's own handle is for a menu without them.
     if (g_ogc && Settings().usb_input == "on") {
         gcad_ven_init(g_state, &hub->ven, hub->xbox, nullptr, -1, TB_TIMER_CLOCK);
-        g_ven_changed = true;  // libogc's current list answers the first request
+        g_ven_list.changed = true;  // libogc's current list answers the first request
     }
     gcad_tick(g_state, Now());
     _CPU_ISR_Restore(level);
@@ -541,7 +547,7 @@ std::string GcAdapterDiag() {
                   static_cast<unsigned>(g.reports), static_cast<unsigned>(g.bad_reports),
                   static_cast<unsigned>(g.errors), static_cast<int>(g.last_error), StepName(g.last_error_step),
                   static_cast<int>(g.ctrl_result), static_cast<int>(g.resume_result), static_cast<int>(g.info_result),
-                  static_cast<int>(g.init_result), g.raw[0][0], g.raw[1][0], g.raw[2][0], g.raw[3][0]);
+                  static_cast<int>(g.init_result), g.port[0].raw[0], g.port[1].raw[0], g.port[2].raw[0], g.port[3].raw[0]);
     return buf;
 }
 
@@ -581,7 +587,7 @@ void GcAdapterPoll(GcAdapterView& out) {
     if (out.adapter_present && g_state->reports != 0) {
         out.adapter_reporting = true;
         for (unsigned p = 0; p < GCAD_PORTS; ++p) {
-            if (g_state->raw[p][0] & GCAD_STATUS_RUMBLE_POWER) out.rumble_power = true;
+            if (g_state->port[p].raw[0] & GCAD_STATUS_RUMBLE_POWER) out.rumble_power = true;
         }
     }
     for (unsigned i = 0; i < GCAD_HID_PADS; ++i) {
@@ -616,7 +622,6 @@ void GcAdapterStop() {
     }
     ServeShared();
     const bool idle = gcad_idle(g_state);
-    gcad_release(g_state);
     for (auto& fd : g_ogc_dev_fd) {
         if (fd >= 0) USB_CloseDevice(&fd);
         fd = -1;
@@ -639,16 +644,21 @@ void GcAdapterMenuPads(GcAdapterView& out) {
         g_menu_checked = 0;
         g_menu_failed = false;
     }
-    if (g_running && g_menu_started && Settings().gc_adapter == "off" && Settings().usb_input != "on") {
-        GcAdapterStop();
-        return;
-    }
     if (!g_running) {
         if (!g_menu_allowed) return;
         // Looked for every 2 s, so it can be plugged in with the menu up.
         const u64 now = gettime();
         if (g_menu_failed || (g_menu_checked != 0 && diff_msec(g_menu_checked, now) < 2000)) return;
         g_menu_checked = now;
+        // Set on every way out of this look but a start, whose USB work goes
+        // on over the next frames (StartSettled, below): the drive scan
+        // waiting for the look then starts after all of it.
+        struct LookOver {
+            bool started = false;
+            ~LookOver() {
+                if (!started) g_menu_looked = true;
+            }
+        } look_over;
         if (const char* off = MenuOff()) {
             if (!g_menu_said_off) logf("GameCube adapter: not used in the menu: %s\n", off);
             g_menu_said_off = true;
@@ -673,10 +683,12 @@ void GcAdapterMenuPads(GcAdapterView& out) {
             return;
         }
         g_menu_started = true;
+        look_over.started = true;
     }
     GcAdapterPoll(out);
     g_menu_view = out;
     g_menu_view_set = true;
+    if (g_menu_started && !g_menu_looked && StartSettled()) g_menu_looked = true;
 }
 
 bool GcAdapterMenuLastView(GcAdapterView& out) {
@@ -686,6 +698,10 @@ bool GcAdapterMenuLastView(GcAdapterView& out) {
 
 void GcAdapterMenuAllowStart() {
     g_menu_allowed = true;
+}
+
+bool GcAdapterMenuLooked() {
+    return g_menu_looked || g_menu_ended;
 }
 
 bool GcAdapterMenuSawNone() {
@@ -736,25 +752,21 @@ extern "C" {
 
 int32_t gcad_env_ioctl(gcad* g, uint32_t tag, uint32_t cmd, void* in, uint32_t in_len, void* out, uint32_t out_len) {
     using namespace riftwii::wii;
+    DeviceList& list = g->ven ? g_ven_list : g_hid_list;
     if (g->version == 5 && cmd == GCAD_V5_GET_DEVICE_CHANGE) {
-        (g->ven ? g_ven_tag : g_list_tag) = tag;
-        (g->ven ? g_ven_out : g_list_out) = out;
+        list.tag = tag;
+        list.out = out;
     }
     if (g_shared) {
         switch (cmd) {
             case GCAD_V5_GET_DEVICE_CHANGE:
-                (g->ven ? g_ven_wanted : g_list_wanted) = true;
+                list.wanted = true;
                 return 0;
             case GCAD_V5_ATTACH_FINISH: Answer(tag, 0); return 0;  // libogc sends its own
             case GCAD_V5_SHUTDOWN:  // it would cancel libogc's
-                if (g->ven) {
-                    if (g_ven_wanted) {
-                        g_ven_wanted = false;
-                        Answer(g_ven_tag, 0);
-                    }
-                } else if (g_list_wanted) {
-                    g_list_wanted = false;
-                    Answer(g_list_tag, 0);
+                if (list.wanted) {
+                    list.wanted = false;
+                    Answer(list.tag, 0);
                 }
                 Answer(tag, 0);
                 return 0;
@@ -763,11 +775,7 @@ int32_t gcad_env_ioctl(gcad* g, uint32_t tag, uint32_t cmd, void* in, uint32_t i
     }
     if (g_ogc) {
         switch (cmd) {
-            // libogc attached it (its AttachFinish) and releases nothing.
-            case GCAD_V5_ATTACH:
-            case GCAD_V5_RELEASE:
             // USB_OpenDevice read the descriptors with the resume.
-                Answer(tag, 0); return 0;
             case GCAD_V5_GET_DEVICE_INFO:
                 if (!g->mapping) { Answer(tag, 0); return 0; }
                 return Defer(tag, cmd, g->dev_id, g) ? 0 : -22;

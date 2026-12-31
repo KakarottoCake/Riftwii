@@ -44,11 +44,6 @@ struct WbfsPartition {
     unsigned partition = 0;  // 1-based drive table order, 0 without a table
 };
 
-// Finds a WBFS partition by its content, never by the partition type (WBFS
-// tools leave FAT16's and others): at block 0 of a drive with no partition
-// table, or at the start of a partition the MBR or GPT lists. A WBFS that
-// is damaged or larger than its partition is refused with the reason.
-bool find_wbfs_partition(const BlockReader& reader, WbfsPartition& out, std::string& error);
 // All readable WBFS partitions, in the same bounded table order as
 // mount_image_volumes. A damaged one does not hide later readable ones.
 bool find_wbfs_partitions(const BlockReader& reader, std::vector<WbfsPartition>& out, std::string& error);
@@ -61,9 +56,9 @@ struct WbfsDisc {
 
 // The discs in the used slots, in slot order. A slot whose disc info is
 // unreadable or not a Wii disc's is left out and named in `skipped`, so one
-// damaged slot does not hide the rest; false only when nothing can be read.
+// damaged slot does not hide the rest. A stop request discards the partial list.
 bool list_wbfs_discs(const BlockReader& reader, const WbfsPartition& partition, std::vector<WbfsDisc>& out,
-                     std::vector<std::string>& skipped, std::string& error);
+                     std::vector<std::string>& skipped, std::string& error, bool (*stop)() = nullptr);
 
 // A slot's disc for build_usb_fragments and UsbDiscSource, as a .wbfs file
 // is: one piece, the whole partition, so each WBFS block maps to device

@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/symsearch.hpp"
+#include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
+#include "codescan.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <numeric>
 #include <set>
 
 namespace riftwii {
@@ -20,11 +24,6 @@ constexpr std::uint32_t kIpcIoctlv = 7;
 constexpr std::uint32_t kDiCommands[] = {0x71, 0x70, 0x8A, 0x8D, 0x12, 0xE3, 0xE4, 0x79, 0x88, 0xD9, 0xA8, 0xE0};
 constexpr std::uint32_t kOpenPartition = 0x8B;
 
-std::uint32_t be32(const std::uint8_t* p) {
-    return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
-           (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
-}
-
 std::uint32_t li(unsigned reg, std::uint32_t value) { return 0x38000000u | (reg << 21) | (value & 0xFFFF); }
 
 bool is_bl(std::uint32_t insn) { return (insn & 0xFC000003u) == 0x48000001u; }
@@ -35,16 +34,19 @@ std::uint32_t bl_target(std::uint32_t address, std::uint32_t insn) {
     return address + static_cast<std::uint32_t>(displacement);
 }
 
+// An entry of the view with no bytes behind it holds no code to read:
+// neither helper looks into one (CodeRabbit CLI, fork #23).
 bool inside(const std::vector<CodeRange>& text, std::uint32_t address) {
     for (const CodeRange& r : text) {
-        if (address >= r.address && address < r.address + r.size) return true;
+        if (r.bytes != nullptr && address >= r.address && address < r.address + r.size) return true;
     }
     return false;
 }
 
 std::uint32_t word_at(const std::vector<CodeRange>& text, std::uint32_t address) {
     for (const CodeRange& r : text) {
-        if (address >= r.address && address + 4 <= r.address + r.size) return be32(r.bytes + (address - r.address));
+        if (r.bytes != nullptr && address >= r.address && address + 4 <= r.address + r.size)
+            return be32(r.bytes + (address - r.address));
     }
     return 0;
 }
@@ -181,7 +183,10 @@ std::set<std::uint32_t> stored_immediates(const std::vector<CodeRange>& text, st
         if (!is_li(w)) continue;
         for (std::size_t k = 1; k <= kStoreWindow && a + k * 4 < end; ++k) {
             const std::uint32_t s = word_at(text, a + static_cast<std::uint32_t>(k * 4));
-            if ((s & 0xFC000000u) == 0x90000000u && rd_of(s) == rd_of(w) && (s & 0xFFFFu) == offset) {
+            // A store off r1 is to the function's own stack, never the
+            // request block (an unoptimized function keeps its locals there).
+            const unsigned base = (s >> 16) & 31u;
+            if ((s & 0xFC000000u) == 0x90000000u && rd_of(s) == rd_of(w) && base != 1 && (s & 0xFFFFu) == offset) {
                 found.insert(w & 0xFFFFu);
                 break;
             }
@@ -199,6 +204,78 @@ std::set<std::uint32_t> call_targets(const std::vector<CodeRange>& text, std::ui
         if (is_bl(w)) targets.insert(bl_target(a, w));
     }
     return targets;
+}
+
+// Any branch: b, bc, bclr and bcctr, linked or not. A call (bl, bctrl,
+// blrl) may change r4, and code reached from a branch may come with
+// another r4, so the scan for r4's value stops at one.
+bool is_any_branch(std::uint32_t p) {
+    const std::uint32_t op = p >> 26;
+    if (op == 16 || op == 18) return true;
+    const std::uint32_t xo = (p >> 1) & 0x3FFu;
+    return op == 19 && (xo == 16 || xo == 528);
+}
+
+// Whether a direct branch (b or bc, linked or not) in [start, end) lands
+// after `after` and at or before `upto`: code reached that way skips what
+// comes before its landing.
+bool branch_lands_between(const std::vector<CodeRange>& text, std::uint32_t start, std::uint32_t end,
+                          std::uint32_t after, std::uint32_t upto) {
+    for (std::uint32_t a = start; a + 4 <= end; a += 4) {
+        const std::uint32_t w = word_at(text, a);
+        const std::uint32_t op = w >> 26;
+        if (op != 16 && op != 18) continue;
+        const bool absolute = (w & 2u) != 0;
+        std::int32_t displacement = 0;
+        if (op == 18) {
+            displacement = static_cast<std::int32_t>(w & 0x03FFFFFCu);
+            if (displacement & 0x02000000) displacement -= 0x04000000;
+        } else {
+            displacement = static_cast<std::int16_t>(w & 0xFFFCu);
+        }
+        const std::uint32_t target = absolute ? static_cast<std::uint32_t>(displacement)
+                                              : a + static_cast<std::uint32_t>(displacement);
+        if (target > after && target <= upto) return true;
+    }
+    return false;
+}
+
+// The value `li r4, N` gives r4 for the call at `call` (looking back a few
+// instructions, not past `start`); -1 when r4 is set some other way there,
+// changed after the `li`, a branch comes between them or lands between
+// them from elsewhere in [start, end) (another path, maybe another r4), or
+// r4 is not set at all.
+std::int64_t r4_immediate_before(const std::vector<CodeRange>& text, std::uint32_t start, std::uint32_t end,
+                                 std::uint32_t call) {
+    for (std::uint32_t back = 4; back <= kArgumentLookback * 4 && call >= start + back; back += 4) {
+        const std::uint32_t at = call - back;
+        const std::uint32_t p = word_at(text, at);
+        if (is_li(p) && rd_of(p) == 4) {
+            if (branch_lands_between(text, start, end, at, call)) return -1;
+            return static_cast<std::int16_t>(p & 0xFFFFu);
+        }
+        if (is_any_branch(p) || codescan::writes_register(p, 4)) return -1;
+    }
+    return -1;
+}
+
+// The IPC command (1 to 7) a function hands to `setup` as `li r4, N`, or
+// 0 when it doesn't call it that way. Every call to `setup` in the
+// function must hand it the same command, as the allocator path asks one
+// stored command of a function.
+std::uint32_t setup_command(const std::vector<CodeRange>& text, std::uint32_t start, std::uint32_t end,
+                            std::uint32_t setup) {
+    std::uint32_t command = 0;
+    for (std::uint32_t a = start + 8; a + 4 <= end; a += 4) {
+        const std::uint32_t w = word_at(text, a);
+        if (!is_bl(w) || bl_target(a, w) != setup) continue;
+        const std::int64_t cmd = r4_immediate_before(text, start, end, a);
+        if (cmd < 1 || cmd > 7) return 0;
+        const std::uint32_t this_command = static_cast<std::uint32_t>(cmd);
+        if (command != 0 && command != this_command) return 0;
+        command = this_command;
+    }
+    return command;
 }
 
 // How the function hands its block to `submit`: 1 when r4 (the callback)
@@ -262,22 +339,68 @@ bool find_ipc_api(const std::vector<CodeRange>& text, const IpcSymbols& known, I
             submit = bl_target(a, w);  // mr r4, rX (or rX, rX, rX) before the call
         }
     }
-    if (alloc == 0 || submit == 0) {
+    // An SDK built without optimization (LEGO Star Wars: The Complete
+    // Saga, grantendo/wiiu#61) doesn't allocate the block in the API
+    // function: each one hands its command to a setup helper, `li r4, N`
+    // then `bl setup`, and the helper allocates the block (taking no size)
+    // and stores the command. The submit call is the same. That helper
+    // is a call IOS_IoctlAsync makes with `li r4, 6`, and it counts only
+    // when it starts with a stack frame and another API function in the
+    // stretch (one that also calls submit, as below) calls it with another
+    // command. Another call made with 6 that isn't the helper is passed
+    // over; when two different functions both pass, which one is the
+    // helper is unclear and the search gives up.
+    const auto is_setup_helper = [&](std::uint32_t candidate) {
+        if (!is_stwu_r1(word_at(text, candidate))) return false;
+        std::set<std::uint32_t> commands;
+        for (std::size_t i = 0; i < starts.size(); ++i) {
+            const std::uint32_t next = i + 1 < starts.size() ? starts[i + 1] : hi;
+            if (next - starts[i] > kApiMaxFunctionBytes) continue;
+            if (!call_targets(text, starts[i], next).count(submit)) continue;
+            const std::uint32_t cmd = setup_command(text, starts[i], next, candidate);
+            if (cmd != 0) commands.insert(cmd);
+        }
+        return commands.size() >= 2;
+    };
+    std::uint32_t setup = 0;
+    bool two_helpers = false;
+    if (alloc == 0 && submit != 0) {
+        for (std::uint32_t a = known.ioctl_async + 8; a + 4 <= known_end; a += 4) {
+            const std::uint32_t w = word_at(text, a);
+            if (!is_bl(w) || r4_immediate_before(text, known.ioctl_async, known_end, a) != kIpcIoctlCmd) continue;
+            const std::uint32_t candidate = bl_target(a, w);
+            if (candidate == setup || !inside(text, candidate) || !is_setup_helper(candidate)) continue;
+            if (setup != 0) two_helpers = true;
+            setup = candidate;
+        }
+    }
+    if (two_helpers) {
+        error = "IOS_IoctlAsync hands command 6 to two functions that both look like the setup helper";
+        return false;
+    }
+    if ((alloc == 0 && setup == 0) || submit == 0) {
         error = "IOS_IoctlAsync does not call a block allocator (64, 32) and a submit routine the expected way";
         return false;
     }
     // Every function in the stretch that uses both helpers and stores
-    // one IPC command is an API function; the reboot forms of ioctlv
-    // (relaunch set in the block) are left alone.
+    // one IPC command (or hands it to the setup helper) is an API
+    // function; the reboot forms of ioctlv (relaunch set in the block) are
+    // left alone.
     for (std::size_t i = 0; i < starts.size(); ++i) {
         const std::uint32_t start = starts[i];
         const std::uint32_t next = i + 1 < starts.size() ? starts[i + 1] : hi;
         if (next - start > kApiMaxFunctionBytes) continue;
         const std::set<std::uint32_t> calls = call_targets(text, start, next);
-        if (!calls.count(alloc) || !calls.count(submit)) continue;
-        const std::set<std::uint32_t> commands = stored_immediates(text, start, next, 0);
-        if (commands.size() != 1) continue;
-        const std::uint32_t cmd = *commands.begin();
+        if (!calls.count(submit)) continue;
+        std::uint32_t cmd = 0;
+        if (alloc != 0) {
+            if (!calls.count(alloc)) continue;
+            const std::set<std::uint32_t> commands = stored_immediates(text, start, next, 0);
+            if (commands.size() != 1) continue;
+            cmd = *commands.begin();
+        } else {
+            cmd = setup_command(text, start, next, setup);
+        }
         if (cmd < 1 || cmd > 7) continue;
         const std::set<std::uint32_t> relaunch = stored_immediates(text, start, next, kBlockRelaunch);
         bool reboots = false;
@@ -332,18 +455,19 @@ bool is_stw_r0_sda(std::uint32_t w) { return (w & 0xFFFF0000u) == 0x900D0000u; }
 // (offsets fit 16 bits).
 constexpr std::int32_t kNoIdleReset = 0x10000;
 std::int32_t idle_reset_flag(const std::vector<CodeRange>& text, std::uint32_t address) {
-    for (const CodeRange& r : text) {
-        if (address < r.address || address - r.address + 16 > r.size) continue;
-        const std::uint8_t* words = r.bytes + (address - r.address);
-        const std::uint32_t second = be32(words + 4);
-        const std::uint32_t third = be32(words + 8);
-        const bool store_then_return = is_stw_r0_sda(second) && third == kLiR3One;
-        const bool return_then_store = second == kLiR3One && is_stw_r0_sda(third);
-        if (be32(words) != kLiR0Zero || !(store_then_return || return_then_store) || be32(words + 12) != kBlr)
-            return kNoIdleReset;
-        return static_cast<std::int16_t>((store_then_return ? second : third) & 0xFFFFu);
+    // Word by word, so the four may come from neighbouring ranges (a
+    // patch over part of the game's code, code_with_patches).
+    for (std::uint32_t k = 0; k < 4; ++k) {
+        if (!inside(text, address + 4 * k)) return kNoIdleReset;
     }
-    return kNoIdleReset;
+    const std::uint32_t second = word_at(text, address + 4);
+    const std::uint32_t third = word_at(text, address + 8);
+    const bool store_then_return = is_stw_r0_sda(second) && third == kLiR3One;
+    const bool return_then_store = second == kLiR3One && is_stw_r0_sda(third);
+    if (word_at(text, address) != kLiR0Zero || !(store_then_return || return_then_store) ||
+        word_at(text, address + 12) != kBlr)
+        return kNoIdleReset;
+    return static_cast<std::int16_t>((store_then_return ? second : third) & 0xFFFFu);
 }
 
 // The idle reset PADRead (or the status helper after it) calls; 0 when no
@@ -382,7 +506,382 @@ std::uint32_t function_start(const std::vector<CodeRange>& text, std::uint32_t a
     return 0;
 }
 
+// At word `i` of `r` (with four words after it), one of PADRead's "no
+// controller in this port" paths: `stb rE,10(rS); mr r3,rS; li r4,0;
+// li r5,10; bl memset`. True with the memset it calls.
+bool pad_error_path(const CodeRange& r, std::size_t i, std::uint32_t& memset_target) {
+    const std::uint32_t w = be32(r.bytes + i * 4);
+    if ((w & 0xFC00FFFFu) != 0x9800000Au) return false;  // stb rE, 10(rS)
+    const std::uint32_t s = (w >> 16) & 31u;
+    const std::uint32_t mr = 0x7C000378u | (s << 21) | (3u << 16) | (s << 11);
+    const std::uint32_t call = be32(r.bytes + (i + 4) * 4);
+    if (be32(r.bytes + (i + 1) * 4) != mr || be32(r.bytes + (i + 2) * 4) != li(4, 0) ||
+        be32(r.bytes + (i + 3) * 4) != li(5, 10) || !is_bl(call)) {
+        return false;
+    }
+    memset_target = bl_target(r.address + static_cast<std::uint32_t>(i * 4) + 16, call);
+    return true;
+}
+
 }  // namespace
+
+bool is_pad_read(const std::vector<CodeRange>& text, std::uint32_t address) {
+    unsigned sites = 0;
+    std::uint32_t memset_target = 0;
+    bool one_memset = true;
+    for (const CodeRange& r : text) {
+        const std::size_t words = r.size / 4;
+        for (std::size_t i = 0; i + 4 < words; ++i) {
+            std::uint32_t target = 0;
+            if (!pad_error_path(r, i, target)) continue;
+            if (function_start(text, r.address + static_cast<std::uint32_t>(i * 4)) != address) continue;
+            if (sites != 0 && target != memset_target) one_memset = false;
+            memset_target = target;
+            ++sites;
+        }
+    }
+    return sites >= kMinReadSites && one_memset;
+}
+
+namespace {
+
+// One of the video library's screen-dimming resets at word `i` of `r`: a
+// flag cleared by one store, and 1 returned. `li r0,0; stw r0,d(r13);
+// li r3,1; blr` (the middle two either way round), or with the flag's address made by `lis rX` before or
+// after the `li r0,0` (LEGO Star Wars III's other reset), `li r3,1` before
+// or after its store.
+// Read by address: the words may cross from one range into the next
+// touching one (a patch over part of it with the same bytes splits it in
+// code_with_patches' view; CodeRabbit on #610); a gap ends it.
+bool one_store_reset(const std::vector<CodeRange>& text, std::uint32_t at) {
+    std::uint32_t words_here[5] = {};
+    std::size_t words = 0;
+    for (; words < 5; ++words) {
+        const std::uint32_t a = at + static_cast<std::uint32_t>(words * 4);
+        bool found = false;
+        for (const CodeRange& t : text) {
+            if (t.bytes != nullptr && a >= t.address && a - t.address + 4 <= t.size && ((a - t.address) & 3u) == 0) {
+                words_here[words] = be32(t.bytes + (a - t.address));
+                found = true;
+                break;
+            }
+        }
+        if (!found) break;
+    }
+    const auto w = [&](std::size_t k) { return words_here[k]; };
+    if (words < 4) return false;
+    // The store and the return value in either order, as idle_reset_flag takes them.
+    if (w(0) == kLiR0Zero && w(3) == kBlr &&
+        ((is_stw_r0_sda(w(1)) && w(2) == kLiR3One) || (w(1) == kLiR3One && is_stw_r0_sda(w(2)))))
+        return true;
+    if (words < 5) return false;
+    const auto lis_then_store = [&](std::uint32_t lis, std::uint32_t store) {
+        const std::uint32_t rx = (lis >> 21) & 31u;
+        return (lis & 0xFC1F0000u) == 0x3C000000u && (store >> 26) == 36u && ((store >> 21) & 31u) == 0u &&
+               ((store >> 16) & 31u) == rx && rx != 0u;
+    };
+    if (w(0) == kLiR0Zero && lis_then_store(w(1), w(2)) && w(3) == kLiR3One && w(4) == kBlr) return true;
+    if (lis_then_store(w(0), w(2)) && w(1) == kLiR0Zero && w(3) == kLiR3One && w(4) == kBlr) return true;
+    // `li r3,1` before the store (CodeRabbit on #609), when the flag's
+    // address isn't in r3 (the return value would overwrite it): `li r0,0`
+    // and `lis rX` in either order, then `li r3,1`, the store and the return.
+    const bool not_r3 = ((w(0) >> 21) & 31u) != 3u && ((w(1) >> 21) & 31u) != 3u;
+    return w(2) == kLiR3One && w(4) == kBlr && not_r3 &&
+           ((w(0) == kLiR0Zero && lis_then_store(w(1), w(3))) || (w(1) == kLiR0Zero && lis_then_store(w(0), w(3))));
+}
+
+}  // namespace
+
+std::uint32_t find_wii_remote_idle_reset(const std::vector<CodeRange>& text, std::uint32_t wpad_probe) {
+    if (wpad_probe == 0) return 0;
+    // Every bl within kWpadReach of WPADProbe (the Wii Remote library's own
+    // code) whose target is a one-store reset: the library calls the Wii
+    // Remotes' one on each report (LEGO Star Wars III: 0x8080B700 from
+    // 0x807C1578 and 0x807C35F8, WPADProbe at 0x807C3A10; Kamen Rider:
+    // Dragon Knight: 0x8026C520 from 0x8026F988 and 0x80271864, WPADProbe
+    // at 0x80271CB0).
+    constexpr std::uint32_t kWpadReach = 0x10000;
+    const auto within_reach = [&](std::uint32_t at) {
+        return at + kWpadReach >= wpad_probe && at <= wpad_probe + kWpadReach;
+    };
+    std::vector<std::uint32_t> candidates;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;  // a range with no bytes behind it (CodeRabbit on #616)
+        const std::size_t words = r.size / 4;
+        for (std::size_t i = 0; i < words; ++i) {
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
+            if (!within_reach(at)) continue;
+            const std::uint32_t w = be32(r.bytes + i * 4);
+            if (!is_bl(w)) continue;
+            const std::uint32_t target = bl_target(at, w);
+            if (!one_store_reset(text, target)) continue;
+            // Their number comes from the game's code: the checked push
+            // (AGENTS.md); with no room, none is guessed (CodeRabbit on #651).
+            if (std::find(candidates.begin(), candidates.end(), target) == candidates.end() &&
+                !try_push_back(candidates, target))
+                return 0;
+        }
+    }
+    // The one that is the Wii Remote library's own: called from inside it
+    // (near WPADProbe) at least twice, and from nowhere else, as in every
+    // one of 32 dumped games that have it (two calls each, both there). A
+    // game helper of the same shape that the window happens to reach is
+    // called from the game's own code too (CodeRabbit on #609). The window
+    // often reaches a second reset that is called once: the console's own
+    // Reset button's (lis form; Metroid: Other M, Punch-Out!!) or the 2006
+    // KPAD's for a moved pointer (WarioWare: Smooth Moves, Rayman Raving
+    // Rabbids). Either clears a flag the same dimming check reads, but it
+    // isn't the library's, so it's left out rather than ending the search.
+    // One such reset, or none (two: not guessed).
+    std::uint32_t found = 0;
+    for (const std::uint32_t candidate : candidates) {
+        unsigned near = 0;
+        bool called_from_outside = false;
+        for (const CodeRange& r : text) {
+            if (r.bytes == nullptr) continue;
+            const std::size_t words = r.size / 4;
+            for (std::size_t i = 0; i < words && !called_from_outside; ++i) {
+                const std::uint32_t w = be32(r.bytes + i * 4);
+                if (!is_bl(w)) continue;
+                const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
+                if (bl_target(at, w) != candidate) continue;
+                if (within_reach(at))
+                    ++near;
+                else
+                    called_from_outside = true;
+            }
+        }
+        if (called_from_outside || near < 2) continue;
+        if (found != 0) return 0;
+        found = candidate;
+    }
+    return found;
+}
+
+bool is_idle_reset(const std::vector<CodeRange>& text, std::uint32_t address, bool ports) {
+    if (!ports) return one_store_reset(text, address);
+    const std::int32_t flag = idle_reset_flag(text, address);
+    return flag != kNoIdleReset && address >= 16 && idle_reset_flag(text, address - 16) == flag + 4;
+}
+
+namespace {
+
+// KPAD's camera setter at `address` (riftwii/symsearch.hpp), storing
+// `value`: its block's base, stride and the switch's offset, or false. Its
+// words are read by address, so a setter the packs' patches split across
+// touching entries of the code's view is still read whole; a word in no
+// entry is no setter (CodeRabbit, fork #23).
+bool kpad_dpd_setter(const std::vector<CodeRange>& text, std::uint32_t address, std::uint32_t value, KpadDpd& out) {
+    for (std::uint32_t k = 0; k < 7; ++k)
+        if (!inside(text, address + 4 * k)) return false;
+    const auto w = [&](std::uint32_t k) { return word_at(text, address + 4 * k); };
+    if ((w(0) & 0xFFFF0000u) != 0x1C030000u || (w(1) & 0xFFFF0000u) != 0x3C600000u || w(2) != (0x38800000u | value) ||
+        (w(3) & 0xFFFF0000u) != 0x38630000u || w(4) != 0x7C630214u || (w(5) & 0xFFFF0000u) != 0x98830000u ||
+        w(6) != kBlr)
+        return false;
+    const std::int32_t stride = static_cast<std::int16_t>(w(0) & 0xFFFFu);
+    if (stride <= 0) return false;
+    out.enable = address;
+    out.base = ((w(1) & 0xFFFFu) << 16) + static_cast<std::uint32_t>(static_cast<std::int16_t>(w(3) & 0xFFFFu));
+    out.stride = static_cast<std::uint32_t>(stride);
+    // Signed, as stb takes it (every KPAD dumped has it positive).
+    out.offset = static_cast<std::uint32_t>(static_cast<std::int16_t>(w(5) & 0xFFFFu));
+    return true;
+}
+
+}  // namespace
+
+KpadDpd find_kpad_enable_dpd(const std::vector<CodeRange>& text) {
+    KpadDpd found;
+    for (const CodeRange& r : text) {
+        const std::size_t words = r.size / 4;
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 0; i < words; ++i) {
+            // Its first word, `mulli r0,r3,stride`, from this entry: only
+            // such a word is read across the view (a game's code and its
+            // packs' patches can be thousands of entries; CodeRabbit).
+            if ((be32(r.bytes + i * 4) & 0xFFFF0000u) != 0x1C030000u) continue;
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
+            KpadDpd on;
+            if (!kpad_dpd_setter(text, at, 1u, on)) continue;
+            // KPADDisableDPD just before it, on the same switch (padding
+            // between them allowed: seven to nine words back).
+            bool twin = false;
+            for (std::uint32_t back = 7; back <= 9 && !twin; ++back) {
+                KpadDpd off;
+                twin = at >= 4 * back && kpad_dpd_setter(text, at - 4 * back, 0u, off) && off.base == on.base &&
+                       off.stride == on.stride && off.offset == on.offset;
+            }
+            if (!twin) continue;
+            if (found.enable != 0) return KpadDpd{};  // two: not guessed
+            found = on;
+        }
+    }
+    return found;
+}
+
+namespace {
+
+// WPADIsDpdEnabled: a framed function of at most 24 words that indexes a
+// table by the channel (`slwi rX,r3,2`, `lwzx rB,rT,rX` with rT from
+// `lis`/`addi`) and returns the block's word at +2104 (+1912 in late 2006):
+// loaded into r3, or into a register then copied to r3. 0 unless exactly one.
+std::uint32_t find_wpad_is_dpd_enabled(const std::vector<CodeRange>& text) {
+    constexpr std::size_t kMaxWords = 24;
+    std::uint32_t found = 0;
+    unsigned matches = 0;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t start = 0; start < words; ++start) {
+            if ((be32(r.bytes + 4 * start) & 0xFFFF0000u) != 0x94210000u) continue;  // stwu r1
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(4 * start);
+            std::uint32_t high[32] = {}, address[32] = {};
+            bool indexed[32] = {};
+            int block = -1, camera = -1;
+            bool returns = false;
+            bool r3_camera = false;  // r3 holds the camera word now
+            // Its words by address, so one a pack's patch splits across
+            // touching entries of the view is read whole; a gap ends it
+            // (CodeRabbit, fork #23).
+            for (std::uint32_t k = 1; k <= kMaxWords; ++k) {
+                if (!inside(text, at + 4 * k)) break;
+                const std::uint32_t insn = word_at(text, at + 4 * k);
+                const std::uint32_t op = insn >> 26, d = (insn >> 21) & 31u, a = (insn >> 16) & 31u;
+                if (insn == 0x4E800020u) {  // blr: it returns the camera word only if r3 still holds it
+                    returns = r3_camera;
+                    break;
+                }
+                if ((insn & 0xFFFF0000u) == 0x94210000u) break;  // the next function
+                if (op == 15 && a == 0) high[d] = (insn & 0xFFFFu) << 16;
+                if (op == 14 && a != 0 && high[a] != 0) address[d] = high[a] + static_cast<std::uint32_t>(static_cast<std::int16_t>(insn & 0xFFFFu));
+                if ((insn & 0xFC00FFFFu) == 0x5400103Au && ((insn >> 21) & 31u) == 3) indexed[a] = true;  // slwi rA,r3,2
+                const bool lwzx = op == 31 && ((insn >> 1) & 0x3FFu) == 23;
+                if (lwzx && address[a] != 0 && indexed[(insn >> 11) & 31u]) block = static_cast<int>(d);
+                const std::uint32_t disp = insn & 0xFFFFu;
+                const bool camera_load =
+                    op == 32 && block >= 0 && static_cast<int>(a) == block && (disp == 2104 || disp == 1912);
+                if (camera_load) camera = static_cast<int>(d);
+                const bool mr = op == 31 && ((insn >> 1) & 0x3FFu) == 444 && d == ((insn >> 11) & 31u);
+                // r3 as the return value: the camera word loaded into it or
+                // copied into it; any other write to r3 replaces it.
+                const bool to_r3 = (camera_load && d == 3) || (mr && a == 3 && camera >= 0 && static_cast<int>(d) == camera);
+                const bool d_form_r3 = (op == 7 || op == 12 || op == 13 || op == 14 || op == 15 || (op >= 32 && op <= 35) ||
+                                        (op >= 40 && op <= 43)) && d == 3;
+                const bool a_form_r3 = ((op >= 20 && op <= 29 && op != 22) || op == 31) && a == 3;
+                if (to_r3) {
+                    r3_camera = true;
+                } else if (d_form_r3 || a_form_r3 || (op == 31 && d == 3 && !mr)) {
+                    r3_camera = false;
+                }
+            }
+            if (!returns) continue;
+            found = at;
+            ++matches;
+        }
+    }
+    return matches == 1 ? found : 0;
+}
+
+}  // namespace
+
+KpadDpd find_kpad_dpd_switch(const std::vector<CodeRange>& text) {
+    constexpr unsigned kReadWithin = 8;  // words from the switch's read to the call
+    constexpr std::uint32_t kMinOffset = 0x400, kMaxOffset = 0x1000, kMaxStride = 0x4000;
+    const std::uint32_t is_dpd = find_wpad_is_dpd_enabled(text);
+    KpadDpd found;
+    if (is_dpd == 0) return found;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t call = 0; call < words; ++call) {
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(4 * call);
+            const std::uint32_t insn = be32(r.bytes + 4 * call);
+            if (!is_bl(insn) || bl_target(at, insn) != is_dpd) continue;
+            // The calling function: back to its `stwu r1` (function_start:
+            // a bounded look back, no `blr` between, every word in the
+            // view); a call found outside a framed function isn't the read.
+            // Its words are read by address, so a function a pack's patch
+            // splits across touching entries of the view is read whole
+            // (CodeRabbit, fork #23).
+            const std::uint32_t function = function_start(text, at);
+            if (function == 0 || function >= at) continue;
+            const std::size_t before_call = (at - function) / 4;
+            // Its channel blocks: base (lis/addi, or a copy by `addi rD,rA,0`) plus a `mulli` of the channel.
+            std::uint32_t high[32] = {}, address[32] = {}, stride_of[32] = {};
+            std::uint32_t block_base[32] = {}, block_stride[32] = {};
+            KpadDpd here;
+            bool two_reads = false;
+            for (std::size_t k = 0; k < before_call; ++k) {
+                const std::uint32_t w = word_at(text, function + static_cast<std::uint32_t>(4 * k));
+                const std::uint32_t op = w >> 26, d = (w >> 21) & 31u, a = (w >> 16) & 31u, b = (w >> 11) & 31u;
+                const std::int32_t imm = static_cast<std::int16_t>(w & 0xFFFFu);
+                // A register written here no longer holds a channel block,
+                // unless the cases below say it does: an `addi rD,rA,0` copy
+                // or an `mr` keeps it, any other change (`addi rD,rA,4`, a
+                // load into it) loses it.
+                // The block a load reads through, as it was before this word.
+                const std::uint32_t read_base = block_base[a], read_stride = block_stride[a];
+                const bool mr = op == 31 && ((w >> 1) & 0x3FFu) == 444 && d == b;  // or rA,rS,rS
+                const bool writes_d = op == 7 || op == 12 || op == 13 || op == 14 || op == 15 || (op >= 32 && op <= 35) ||
+                                      op == 40 || op == 41 || op == 42 || op == 43 || (op == 31 && !mr);
+                const std::uint32_t copied = block_base[op == 14 && imm == 0 ? a : 0];
+                const std::uint32_t copied_stride = block_stride[op == 14 && imm == 0 ? a : 0];
+                // What the sources held, before this word's destination
+                // loses what it held (a source may be the destination).
+                const std::uint32_t high_a = high[a], address_a = address[a], address_b = address[b];
+                const std::uint32_t stride_a = stride_of[a], stride_b = stride_of[b];
+                if (mr) {
+                    block_base[a] = block_base[d];
+                    block_stride[a] = block_stride[d];
+                    high[a] = high[d];
+                    address[a] = address[d];
+                    stride_of[a] = stride_of[d];
+                } else if (writes_d) {
+                    block_base[d] = block_stride[d] = 0;
+                    high[d] = address[d] = stride_of[d] = 0;  // `li r6,0` after a `mulli r6`: no stride any more
+                    if (op == 14 && imm == 0 && copied != 0) {
+                        block_base[d] = copied;
+                        block_stride[d] = copied_stride;
+                    }
+                }
+                if (op == 15 && a == 0) {
+                    high[d] = (w & 0xFFFFu) << 16;
+                } else if (op == 14 && a != 0 && (high_a != 0 || address_a != 0)) {
+                    address[d] = (address_a != 0 ? address_a : high_a) + static_cast<std::uint32_t>(imm);
+                } else if (op == 7 && imm > 0 && static_cast<std::uint32_t>(imm) <= kMaxStride) {
+                    stride_of[d] = static_cast<std::uint32_t>(imm);  // mulli rD,rA,stride
+                } else if (op == 31 && ((w >> 1) & 0x1FFu) == 266) {  // add rD,rA,rB
+                    const std::uint32_t base = address_a != 0 ? address_a : address_b;
+                    const std::uint32_t stride = stride_a != 0 ? stride_a : stride_b;
+                    if (base != 0 && stride != 0) {
+                        block_base[d] = base;
+                        block_stride[d] = stride;
+                    }
+                }
+                // The switch, read from the block within the last words before the call.
+                if (op == 34 && before_call - k <= kReadWithin && read_base != 0 && static_cast<std::uint32_t>(imm) >= kMinOffset &&
+                    static_cast<std::uint32_t>(imm) < kMaxOffset) {
+                    // Two different bytes read before the one call: which is
+                    // the switch can't be told.
+                    if (here.enable != 0 && (here.base != read_base || here.stride != read_stride ||
+                                             here.offset != static_cast<std::uint32_t>(imm)))
+                        two_reads = true;
+                    here.enable = function;
+                    here.base = read_base;
+                    here.stride = read_stride;
+                    here.offset = static_cast<std::uint32_t>(imm);
+                }
+            }
+            if (two_reads) return KpadDpd{};
+            if (here.enable == 0) continue;
+            if (found.enable != 0 && (found.base != here.base || found.stride != here.stride || found.offset != here.offset))
+                return KpadDpd{};  // two different switches: not guessed
+            if (found.enable == 0) found = here;
+        }
+    }
+    return found;
+}
 
 bool find_pad_symbols(const std::vector<CodeRange>& text, PadSymbols& out, std::string& error) {
     out = PadSymbols{};
@@ -394,17 +893,12 @@ bool find_pad_symbols(const std::vector<CodeRange>& text, PadSymbols& out, std::
         for (std::size_t i = 0; i + 4 < words; ++i) {
             const std::uint32_t w = be32(r.bytes + i * 4);
             const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
-            if ((w & 0xFC00FFFFu) == 0x9800000Au) {  // stb rE, 10(rS)
-                const std::uint32_t s = (w >> 16) & 31u;
-                const std::uint32_t mr = 0x7C000378u | (s << 21) | (3u << 16) | (s << 11);
-                const std::uint32_t call = be32(r.bytes + (i + 4) * 4);
-                if (be32(r.bytes + (i + 1) * 4) == mr && be32(r.bytes + (i + 2) * 4) == li(4, 0) &&
-                    be32(r.bytes + (i + 3) * 4) == li(5, 10) && is_bl(call)) {
-                    const std::uint32_t f = function_start(text, at);
-                    if (f != 0) {
-                        read_memsets[f].insert(bl_target(at + 16, call));
-                        ++read_sites[f];
-                    }
+            std::uint32_t memset_target = 0;
+            if (pad_error_path(r, i, memset_target)) {
+                const std::uint32_t f = function_start(text, at);
+                if (f != 0) {
+                    read_memsets[f].insert(memset_target);
+                    ++read_sites[f];
                 }
             }
             if ((w & 0xFC1FFFFFu) == 0x3C008000u) {  // lis rX, 0x8000
@@ -442,6 +936,88 @@ bool find_pad_symbols(const std::vector<CodeRange>& text, PadSymbols& out, std::
         return false;
     }
     if (!motors.empty()) out.control_motor = *motors.begin();
+    error.clear();
+    return true;
+}
+
+bool code_with_patches(const std::vector<CodeRange>& text, const std::vector<CodeRange>& patched,
+                       std::vector<CodeRange>& out) {
+    out.clear();
+    // The game's ranges in address order (a DOL has a few text sections).
+    std::vector<std::size_t> order;
+    if (!try_resize(order, text.size())) return false;
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right) {
+        if (text[left].address == text[right].address) return left < right;
+        return text[left].address < text[right].address;
+    });
+    // Each patch splits at most one game range in two, so the pieces and
+    // then the whole view fit in these (their sizes come from a pack).
+    std::vector<CodeRange> pieces;
+    if (!try_reserve(pieces, text.size() + patched.size()) || !try_reserve(out, text.size() + 2 * patched.size()))
+        return false;
+    for (const std::size_t k : order) {
+        const CodeRange& r = text[k];
+        // The parts of `r` between the patches that land on it.
+        std::uint64_t cursor = r.address;
+        const std::uint64_t end = std::uint64_t{r.address} + r.size;
+        for (const CodeRange& p : patched) {
+            const std::uint64_t p_end = std::uint64_t{p.address} + p.size;
+            if (p_end <= cursor || p.address >= end) continue;
+            if (p.address > cursor) {
+                pieces.push_back(CodeRange{static_cast<std::uint32_t>(cursor), r.bytes + (cursor - r.address),
+                                           static_cast<std::size_t>(p.address - cursor)});
+            }
+            cursor = std::max(cursor, p_end);
+        }
+        if (cursor < end) {
+            pieces.push_back(CodeRange{static_cast<std::uint32_t>(cursor), r.bytes + (cursor - r.address),
+                                       static_cast<std::size_t>(end - cursor)});
+        }
+    }
+    // Both lists are in address order: merged in one pass.
+    std::size_t a = 0, b = 0;
+    while (a < pieces.size() || b < patched.size()) {
+        const bool take_piece = b == patched.size() || (a < pieces.size() && pieces[a].address < patched[b].address);
+        out.push_back(take_piece ? pieces[a++] : patched[b++]);
+    }
+    return true;
+}
+
+bool find_pad_symbols_with_patches(const std::vector<CodeRange>& text, const std::vector<CodeRange>& patched,
+                                   PadSymbols& out, bool& from_patch, std::string& error) {
+    from_patch = false;
+    PadSymbols pack;
+    if (!patched.empty()) {
+        std::string pack_error;
+        // Only an unsure PADRead in the patches is an error: their
+        // PADControlMotor isn't used (below), so two of those there don't
+        // keep the game's own PADRead from being searched.
+        if (!find_pad_symbols(patched, pack, pack_error) && pack_error.find("PADRead") != std::string::npos) {
+            out = PadSymbols{};
+            error = "in a pack's memory patches: " + pack_error;
+            return false;
+        }
+    }
+    if (pack.read == 0) return find_pad_symbols(text, out, error);
+    PadSymbols game;
+    std::string game_error;
+    const bool game_sure = find_pad_symbols(text, game, game_error);
+    out = PadSymbols{};
+    out.read = pack.read;
+    out.read_sites = pack.read_sites;
+    std::vector<CodeRange> view;
+    if (!code_with_patches(text, patched, view)) {
+        out = PadSymbols{};
+        error = "no memory to read the game's code with a pack's memory patches";
+        return false;
+    }
+    out.idle_reset = find_idle_reset(view, pack.read);
+    // The game's own PADControlMotor, as before packs could bring PADRead
+    // this way: Settings > GameCube rumble Off writes to it before the
+    // patches go in, which would land on bytes a patch hasn't written yet.
+    out.control_motor = game_sure ? game.control_motor : 0;
+    from_patch = true;
     error.clear();
     return true;
 }
@@ -527,6 +1103,20 @@ std::set<std::uint32_t> functions_using(const std::vector<CodeRange>& text, cons
     return functions;
 }
 
+bool unique_text_user(const std::vector<CodeRange>& text, const std::vector<std::uint32_t>& targets,
+                      const char* description, std::uint32_t& out, std::string& error) {
+    const std::set<std::uint32_t> functions = functions_using(text, targets);
+    if (functions.size() != 1) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%u functions use %s", static_cast<unsigned>(functions.size()), description);
+        error = buf;
+        return false;
+    }
+    out = *functions.begin();
+    error.clear();
+    return true;
+}
+
 }  // namespace
 
 bool find_unhandled_exception(const std::vector<CodeRange>& text, const std::vector<CodeRange>& data,
@@ -539,15 +1129,48 @@ bool find_unhandled_exception(const std::vector<CodeRange>& text, const std::vec
         error = "the game has no \"Unhandled Exception\" string";
         return false;
     }
-    const std::set<std::uint32_t> functions = functions_using(text, targets);
-    if (functions.size() != 1) {
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "%u functions use the \"Unhandled Exception\" string",
-                      static_cast<unsigned>(functions.size()));
-        error = buf;
+    return unique_text_user(text, targets, "the \"Unhandled Exception\" string", out, error);
+}
+
+bool find_panic_halt(const std::vector<CodeRange>& text, std::uint32_t& out, std::string& error) {
+    constexpr std::uint32_t kHalt[] = {
+        0x7C0004ACu,  // sync
+        0x60000000u,  // nop
+        0x38600000u,  // li r3, 0
+        0x60000000u,  // nop
+        0x4BFFFFF4u,  // b back to the first nop
+    };
+    constexpr std::size_t kHaltWords = sizeof(kHalt) / sizeof(kHalt[0]);
+    out = 0;
+    std::set<std::uint32_t> halts;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 0; i + kHaltWords <= r.size / 4; ++i) {
+            std::size_t k = 0;
+            while (k < kHaltWords && be32(r.bytes + (i + k) * 4) == kHalt[k]) ++k;
+            if (k == kHaltWords) halts.insert(r.address + static_cast<std::uint32_t>(i * 4));
+        }
+    }
+    unsigned found = 0;
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        for (std::size_t i = 3; i < r.size / 4; ++i) {
+            const std::uint32_t call = be32(r.bytes + i * 4);
+            const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
+            if (!is_bl(call) || halts.count(bl_target(at, call)) == 0) continue;
+            const bool counts_to_16 = (be32(r.bytes + (i - 3) * 4) & 0xFFE0FFFFu) == 0x28000010u;  // cmplwi rN, 16
+            const bool loops_back = (be32(r.bytes + (i - 1) * 4) & 0xFFFF8003u) == 0x41808000u;    // blt back
+            if (!counts_to_16 || !loops_back) continue;
+            out = at;
+            ++found;
+        }
+    }
+    if (found != 1) {
+        out = 0;
+        error = found == 0 ? "the game's halt after a failed check was not found"
+                           : "more than one place looks like the game's halt after a failed check";
         return false;
     }
-    out = *functions.begin();
     error.clear();
     return true;
 }
@@ -565,16 +1188,7 @@ bool find_os_return_to_menu(const std::vector<CodeRange>& text, const std::vecto
         error = "the game has no OSReturnToMenu text";
         return false;
     }
-    const std::set<std::uint32_t> functions = functions_using(text, targets);
-    if (functions.size() != 1) {
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "%u functions use OSReturnToMenu's text", static_cast<unsigned>(functions.size()));
-        error = buf;
-        return false;
-    }
-    out = *functions.begin();
-    error.clear();
-    return true;
+    return unique_text_user(text, targets, "OSReturnToMenu's text", out, error);
 }
 
 }  // namespace riftwii
@@ -590,10 +1204,6 @@ constexpr std::uint32_t kOrisMotorMask = 0xFC00FFFFu;     // oris rA, rS, 0x40, 
 constexpr std::uint32_t kOrisMotor = 0x64000040u;
 constexpr std::uint32_t kMotorFunctionBytes = 0x100;      // the function is about 0x80 bytes long
 
-// Whether `start` begins as a function does, `mflr r0` or `stwu r1,-N(r1)`
-// within its first three words: the word after a `blr` can also be the
-// rest of a function with an early return, where a hook would land in the
-// middle.
 bool looks_like_function_start(const std::vector<CodeRange>& text, std::uint32_t start) {
     // PADControlMotor calls two functions, so it sets up a frame: a stwu
     // r1,-N(r1) among its first three words (after mflr r0 and its stw in
@@ -748,6 +1358,19 @@ std::uint32_t si_status_type_cache(const std::vector<CodeRange>& text, std::uint
     return cache;
 }
 
+// The functions PADRead calls directly, up to its blr.
+std::set<std::uint32_t> pad_read_callees(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
+    std::set<std::uint32_t> callees;
+    for (std::uint32_t offset = 0; offset < 0x600; offset += 4) {
+        const std::uint32_t call = pad_read + offset;
+        if (!inside(text, call)) return {};
+        const std::uint32_t word = word_at(text, call);
+        if (word == kBlr) return callees;
+        if (is_bl(word)) callees.insert(bl_target(call, word));
+    }
+    return {};
+}
+
 }  // namespace
 
 std::uint32_t find_gc_si_type_cache(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
@@ -755,20 +1378,14 @@ std::uint32_t find_gc_si_type_cache(const std::vector<CodeRange>& text, std::uin
     std::set<std::uint32_t> caches;
     // Only PADRead's direct callees qualify. Stop at the function's end;
     // an unrelated SDK copy elsewhere must not select a different table.
-    for (std::uint32_t offset = 0; offset < 0x600; offset += 4) {
-        const std::uint32_t call = pad_read + offset;
-        if (!inside(text, call)) return 0;
-        const std::uint32_t word = word_at(text, call);
-        if (word == 0x4E800020u) return caches.size() == 1 ? *caches.begin() : 0;
-        if (!is_bl(word)) continue;
-        const std::uint32_t target = bl_target(call, word);
+    for (const std::uint32_t target : pad_read_callees(text, pad_read)) {
         for (std::uint32_t step = 0; step < 0x40; step += 4) {
             if (!inside(text, target + step) || word_at(text, target + step) == 0x4E800020u) break;
             const std::uint32_t cache = si_status_type_cache(text, target + step);
             if (cache != 0) caches.insert(cache);
         }
     }
-    return 0;
+    return caches.size() == 1 ? *caches.begin() : 0;
 }
 
 namespace {
@@ -803,31 +1420,24 @@ bool loads_wavebird_type(const std::vector<CodeRange>& text, std::uint32_t fn) {
     return false;
 }
 
-// The functions PADRead calls directly, up to its blr.
-std::set<std::uint32_t> pad_read_callees(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
-    std::set<std::uint32_t> callees;
-    for (std::uint32_t offset = 0; offset < 0x600; offset += 4) {
-        const std::uint32_t call = pad_read + offset;
-        if (!inside(text, call)) return {};
-        const std::uint32_t word = word_at(text, call);
-        if (word == kBlr) return callees;
-        if (is_bl(word)) callees.insert(bl_target(call, word));
-    }
-    return {};
-}
-
 }  // namespace
 
-std::uint32_t find_gc_si_probe(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
+namespace {
+
+// SIProbe's shape at each word of `scan`'s ranges, its nine words read by
+// `words_at(range, i, w)`; `view` is the code its calls are followed in.
+template <typename WordsAt>
+std::uint32_t si_probe_scan(const std::vector<CodeRange>& scan, const std::vector<CodeRange>& view,
+                            std::uint32_t pad_read, WordsAt words_at) {
     if (pad_read == 0 || (pad_read & 3u) != 0) return 0;
-    const std::set<std::uint32_t> callees = pad_read_callees(text, pad_read);
+    const std::set<std::uint32_t> callees = pad_read_callees(view, pad_read);
     if (callees.empty()) return 0;
     std::set<std::uint32_t> found;
-    for (const CodeRange& range : text) {
+    for (const CodeRange& range : scan) {
         const std::size_t words = range.size / 4;
         for (std::size_t i = 0; i + 9 <= words; ++i) {
             std::uint32_t w[9];
-            for (unsigned k = 0; k < 9; ++k) w[k] = be32(range.bytes + (i + k) * 4);
+            if (!words_at(range, i, w)) continue;
             if (!small_prologue(w) || !is_bl(w[3]) || !is_bl(w[4]) || !small_epilogue(w + 5)) continue;
             const std::uint32_t at = range.address + static_cast<std::uint32_t>(i * 4);
             const std::uint32_t get_type = bl_target(at + 12, w[3]);
@@ -835,11 +1445,50 @@ std::uint32_t find_gc_si_probe(const std::vector<CodeRange>& text, std::uint32_t
             // SIGetType is one of PADRead's own calls (its rumble check);
             // SIDecodeType is told apart by the WaveBird's type.
             if (get_type == decode || callees.count(get_type) == 0) continue;
-            if (!loads_wavebird_type(text, decode)) continue;
+            if (!loads_wavebird_type(view, decode)) continue;
             found.insert(at);
         }
     }
     return found.size() == 1 ? *found.begin() : 0;
+}
+
+}  // namespace
+
+std::uint32_t find_gc_si_probe(const std::vector<CodeRange>& text, std::uint32_t pad_read) {
+    return si_probe_scan(text, text, pad_read, [](const CodeRange& range, std::size_t i, std::uint32_t* w) {
+        for (unsigned k = 0; k < 9; ++k) w[k] = be32(range.bytes + (i + k) * 4);
+        return true;
+    });
+}
+
+std::uint32_t find_gc_si_probe_with_patches(const std::vector<CodeRange>& text, const std::vector<CodeRange>& patched,
+                                            std::uint32_t pad_read) {
+    // The game's code scanned whole, each word read as the patches leave
+    // it, so a patch inside SIProbe (even one writing the same bytes) can't
+    // split it out of sight; a patch that changes it is seen.
+    std::vector<CodeRange> view;
+    if (!code_with_patches(text, patched, view)) return 0;
+    // The scan moves forward a word at a time, so the view's range is kept
+    // and stepped, not looked for again at each word (thousands of patch
+    // pieces over megabytes of code).
+    std::size_t at_range = 0;
+    const auto word_in_view = [&view, &at_range](std::uint32_t at, std::uint32_t& w) {
+        while (at_range > 0 && at < view[at_range].address) --at_range;
+        while (at_range < view.size() && std::uint64_t{at} + 4 > std::uint64_t{view[at_range].address} + view[at_range].size)
+            ++at_range;
+        if (at_range == view.size() || at < view[at_range].address) {
+            if (at_range == view.size() && at_range > 0) --at_range;
+            return false;
+        }
+        w = be32(view[at_range].bytes + (at - view[at_range].address));
+        return true;
+    };
+    return si_probe_scan(text, view, pad_read, [&word_in_view](const CodeRange& range, std::size_t i, std::uint32_t* w) {
+        for (unsigned k = 0; k < 9; ++k) {
+            if (!word_in_view(range.address + static_cast<std::uint32_t>((i + k) * 4), w[k])) return false;
+        }
+        return true;
+    });
 }
 
 namespace {
@@ -1015,5 +1664,100 @@ std::int32_t find_gc_pad_enabled_offset(const std::vector<CodeRange>& text, std:
     return 0;
 }
 
+namespace {
+
+// Whether `insn` is an update form whose base is `reg` and that leaves it
+// the address it used (the base plus an offset, as an add does), with no
+// load into it: lwzu..sthu, lfsu..stfdu and their indexed forms.
+bool base_update(std::uint32_t insn, std::uint32_t reg) {
+    const std::uint32_t op = insn >> 26, rd = (insn >> 21) & 31u, ra = (insn >> 16) & 31u;
+    if (ra != reg) return false;
+    if (op == 33 || op == 35 || op == 41 || op == 43) return rd != reg;  // lwzu, lbzu, lhzu, lhau
+    if (op == 37 || op == 39 || op == 45 || op == 49 || op == 51 || op == 53 || op == 55) return true;
+    if (op != 31) return false;
+    switch ((insn >> 1) & 0x3FFu) {
+        case 55: case 119: case 311: case 375:  // lwzux, lbzux, lhzux, lhaux
+            return rd != reg;
+        case 183: case 247: case 439: case 567: case 631: case 695: case 759:  // stwux..sthux, lfsux..stfdux
+            return true;
+        default:
+            return false;
+    }
+}
+
+}  // namespace
+
+bool reads_gc_ports(const std::uint8_t* bytes, std::size_t size) {
+    constexpr unsigned kWithin = 8;  // words from the `lis` to its use
+    constexpr std::uint32_t kSiFirst = 0x6400, kSiEnd = 0x6500;
+    const std::size_t words = size / 4;
+    for (std::size_t i = 0; i < words; ++i) {
+        const std::uint32_t lis = be32(bytes + i * 4);
+        const std::uint32_t high = lis & 0xFFFFu;
+        if ((lis >> 26) != 15 || ((lis >> 16) & 31u) != 0 || (high != 0xCD00u && high != 0xCC00u)) continue;
+        const std::uint32_t reg = (lis >> 21) & 31u;
+        // What constant `addi rX,rX,n` and the update forms have added to
+        // the base since the `lis` (`addi r6,r6,-0x6400` then `0x6404(r6)`
+        // reaches 0xCD000004, not the serial interface).
+        std::int32_t added = 0;
+        for (std::size_t k = i + 1; k < words && k <= i + kWithin; ++k) {
+            const std::uint32_t insn = be32(bytes + k * 4);
+            const std::uint32_t op = insn >> 26;
+            // A return (`blr`, `bctr`) ends the `lis`'s function: the next
+            // one's `lwz r8,0x6404(r6)` is its own (its callers may pass any
+            // address in r6). A plain `b` forward within the window is
+            // followed (`b +8` over a word still reaches a use with r6 kept:
+            // CodeRabbit CLI, fork #16); any other `b` leaves the function.
+            if (insn == 0x4E800020u || insn == 0x4E800420u) break;
+            if (op == 18 && (insn & 3u) == 0) {
+                std::int32_t offset = static_cast<std::int32_t>(insn & 0x03FFFFFCu);
+                if (offset & 0x02000000) offset -= 0x04000000;
+                const std::size_t ahead = offset > 0 ? static_cast<std::size_t>(offset / 4) : 0;
+                if (ahead == 0 || k + ahead >= words || k + ahead > i + kWithin) break;
+                k += ahead - 1;  // the loop's ++k lands on the target
+                continue;
+            }
+            // Any other branch ends the run: an absolute `ba`, and a call
+            // (`bl`, `bla`, `bcl`, `blrl`, `bctrl`), whose function may set
+            // rX to anything before a use after it (CodeRabbit, fork #25); a
+            // fresh `lis` after the call is still looked at on its own.
+            // (Not `bcl 20,31,$+4`, which only takes the address of the
+            // next word into the link register, position-independent code's
+            // way: CodeRabbit CLI, fork #25.)
+            if (insn == 0x429F0005u) continue;
+            if (op == 18) break;
+            if ((op == 16 || op == 19) && (insn & 1u) != 0) break;
+            const std::uint32_t low = insn & 0xFFFFu;
+            const std::uint32_t rd = (insn >> 21) & 31u, ra = (insn >> 16) & 31u, rb = (insn >> 11) & 31u;
+            // ori rA,rS,low takes rX as its source (rS); addi and the loads
+            // and stores (update forms too) as their base (rA), where a base
+            // of r0 is the number 0, not r0 (`li r3,0x6430`).
+            const std::uint32_t source = op == 24 ? rd : ra;
+            const bool uses = op == 14 || op == 24 || (op >= 32 && op <= 45);  // addi, ori, lwz..sthu
+            if (uses && source == reg && (op == 24 || source != 0)) {
+                const std::int32_t at = op == 24 ? static_cast<std::int32_t>(low) | added
+                                                 : static_cast<std::int16_t>(low) + added;
+                if (at >= static_cast<std::int32_t>(kSiFirst) && at < static_cast<std::int32_t>(kSiEnd)) return true;
+            }
+            const bool update_d = op == 33 || op == 35 || op == 37 || op == 39 || op == 41 || op == 43 || op == 45 ||
+                                  op == 49 || op == 51 || op == 53 || op == 55;  // lwzu..sthu, lfsu..stfdu
+            if (update_d && base_update(insn, reg)) added += static_cast<std::int16_t>(low);
+            if (op == 14 && rd == reg && ra == reg && reg != 0) added += static_cast<std::int16_t>(low);
+            // rX written by anything else (`lis r6,0x8000`, `mr r6,r3`,
+            // `li r6,0`, a load into it): no longer the hardware's base, so a
+            // use after it reads plain memory. Adding to it keeps it a base
+            // (`add r6,r6,r5`, `addi r6,r6,12`: a port's offset), and so
+            // does `ori rX,rX,0` (`nop` is `ori r0,r0,0`).
+            const std::uint32_t xo = (insn >> 1) & 0x3FFu;
+            // So does an update form's base (`lbzu r8,0(r6)`, `lfsu f0,4(r6)`:
+            // the base plus an offset). `addi r0,0,n` is `li r0,n`.
+            const bool keeps = (op == 31 && xo == 266 && rd == reg && (ra == reg || rb == reg)) ||
+                               (op == 14 && rd == reg && ra == reg && reg != 0) ||
+                               (op == 24 && rd == reg && ra == reg && low == 0) || base_update(insn, reg);
+            if (codescan::writes_register(insn, reg) && !keeps) break;
+        }
+    }
+    return false;
+}
 
 }  // namespace riftwii

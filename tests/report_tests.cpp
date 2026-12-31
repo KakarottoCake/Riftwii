@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Problem reports: the bundle, its size cap, and what is read from the
-// boot log, the choices file and paste.rs's answer.
+// boot log, the choices file and the upload service's reply.
 #include "riftwii/problemreport.hpp"
 
 #include <iostream>
@@ -23,6 +23,32 @@ static std::string numbered_lines(int count, const char* tag) {
 }
 
 int main() {
+    // A failed updater leaves update.dif on the card. Describe just its
+    // header: a truncated download must not look like a verified update.
+    {
+        std::uint8_t update[32] = {
+            'D', 'I', 'A', '0', 0, 0, 1, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            'C', 'T', 'G', 'P', 'R', 0, 0, 0,
+            1, 3, 0x11, 0x93, 0, 0, 0, 0
+        };
+        const std::string described = ctgp_update_header_report(update, sizeof(update), 256);
+        EXPECT_TRUE(has(described, "Declared size: 256 bytes (matches file)"));
+        EXPECT_TRUE(has(described, "Package ID: 4354475052000000; version: 01031193"));
+        EXPECT_TRUE(has(described, "payload and signature were not checked"));
+        EXPECT_TRUE(has(ctgp_update_header_report(update, sizeof(update), 255), "DOES NOT match file"));
+        EXPECT_TRUE(has(ctgp_update_header_report(update, sizeof(update), 0x100000100ull), "DOES NOT match file"));
+        for (std::size_t size = 0; size < sizeof(update); ++size)
+            EXPECT_TRUE(has(ctgp_update_header_report(update, size, 256), "fewer than 32 bytes"));
+        EXPECT_TRUE(has(ctgp_update_header_report(nullptr, 32, 256), "fewer than 32 bytes"));
+        update[0] = 0;
+        EXPECT_TRUE(has(ctgp_update_header_report(update, sizeof(update), 256), "not DIA0"));
+        update[0] = 'D';
+        update[16] = '\n';
+        update[17] = 0xff;
+        EXPECT_TRUE(has(ctgp_update_header_report(update, sizeof(update), 256), "Package ID: 0aff4750"));
+    }
+
     // A RiiTag key is hidden; every other line stays as it was.
     EXPECT_EQ(hide_settings_secrets("language = auto\nriitag_key = abc123\r\nonline = on\n"),
               std::string("language = auto\nriitag_key = (hidden)\r\nonline = on\n"));
@@ -31,12 +57,30 @@ int main() {
     // Only the key itself: a longer name that starts the same is not a secret.
     EXPECT_EQ(hide_settings_secrets("riitag_keys = on"), std::string("riitag_keys = on"));
     EXPECT_EQ(hide_settings_secrets("theme = default"), std::string("theme = default"));
+    // The parental PIN's hash: four digits are quick to try against it.
+    EXPECT_EQ(hide_settings_secrets("parental_pin = pbkdf2-sha256$10000$00ff$abcd\nparental_mode = lock\n"),
+              std::string("parental_pin = (hidden)\nparental_mode = lock\n"));
     // A key in a logged address is hidden too, wherever it appears.
     EXPECT_EQ(hide_url_keys("RiiTag: https://riitag.example/wii?game=RMCP01&key=abc123 failed"),
               std::string("RiiTag: https://riitag.example/wii?game=RMCP01&key=(hidden) failed"));
     EXPECT_EQ(hide_url_keys("x?KEY=a&b=c"), std::string("x?KEY=(hidden)&b=c"));
     EXPECT_EQ(hide_url_keys("monkey=1 &keys=2 key=3"), std::string("monkey=1 &keys=2 key=3"));
     EXPECT_EQ(hide_url_keys("end?key="), std::string("end?key=(hidden)"));
+    // The Wii's network address, as an older version logged it in full.
+    EXPECT_EQ(hide_wii_address("a\nNetwork: up, this Wii is 192.168.1.20\nb"),
+              std::string("a\nNetwork: up, this Wii is 192.168.x.x\nb"));
+    EXPECT_EQ(hide_wii_address("Network: up, this Wii is 10.0.0.5"), std::string("Network: up, this Wii is 10.0.x.x"));
+    // As this version logs it, or anything that is not an address: unchanged.
+    EXPECT_EQ(hide_wii_address("Network: up, this Wii is 192.168.x.x\n"),
+              std::string("Network: up, this Wii is 192.168.x.x\n"));
+    EXPECT_EQ(hide_wii_address("Network: up, this Wii is unknown"), std::string("Network: up, this Wii is unknown"));
+    EXPECT_EQ(hide_wii_address("Network: up, this Wii is 1.2."), std::string("Network: up, this Wii is 1.2."));
+    {
+        const std::vector<ReportPart> parts = {{"session-previous.log", "Network: up, this Wii is 192.168.1.20\n"}};
+        const std::string r = assemble_report("summary", parts, 10000);
+        EXPECT_FALSE(has(r, "192.168.1.20"));
+        EXPECT_TRUE(has(r, "192.168.x.x"));
+    }
     {
         const std::vector<ReportPart> parts = {{"session.log", "GET /wii?game=X&key=topsecret\n"}};
         const std::string r = assemble_report("summary ?key=alsosecret", parts, 10000);
@@ -90,12 +134,11 @@ int main() {
         EXPECT_TRUE(has(r, "a line 0\n"));
         EXPECT_TRUE(has(r, "b line 0\n"));
     }
-    // The real limit holds with room to spare for paste.rs.
+    // The real limit holds.
     {
         const std::vector<ReportPart> parts = {{"session.log", std::string(900000, 'x')},
                                                {"boot.log", numbered_lines(30000, "boot")}};
         EXPECT_TRUE(assemble_report("s", parts, kReportLimit).size() <= kReportLimit);
-        EXPECT_TRUE(kReportLimit < 384u * 1024u);
     }
 
     // The launched game.
@@ -152,25 +195,107 @@ int main() {
         EXPECT_TRUE(has(picked_cheats_report("*riftwii*\tcheat\tGone\n", ""), "the cheat file has no cheat"));
     }
 
-    // paste.rs's answers.
+    // Plain-text replies from current and older upload services.
     {
         std::string link, error;
-        bool partial = true;
-        EXPECT_TRUE(paste_link(201, "https://paste.rs/AbCd\n", link, partial, error));
+        EXPECT_TRUE(paste_link(201, "https://paste.rs/AbCd\n", link, error, "paste.rs"));
         EXPECT_EQ(link, "https://paste.rs/AbCd");
-        EXPECT_FALSE(partial);
-        EXPECT_TRUE(paste_link(206, "https://paste.rs/Xy", link, partial, error));
-        EXPECT_TRUE(partial);
-        EXPECT_FALSE(paste_link(429, "", link, partial, error));
+        EXPECT_FALSE(paste_link(429, "", link, error));
         EXPECT_TRUE(has(error, "busy"));
-        EXPECT_FALSE(paste_link(500, "oops", link, partial, error));
-        EXPECT_EQ(error, "paste.rs answered 500: oops");
-        EXPECT_FALSE(paste_link(201, "<html>x y</html>", link, partial, error));
+        EXPECT_FALSE(paste_link(500, "oops", link, error));
+        EXPECT_EQ(error, "paste.c-net.org answered 500: oops");
+        EXPECT_FALSE(paste_link(201, "<html>x y</html>", link, error));
         // dpaste.com, the fallback: the same shape of answer.
-        EXPECT_TRUE(paste_link(201, "https://dpaste.com/CSX5L2N8W\n", link, partial, error, "dpaste.com"));
+        EXPECT_TRUE(paste_link(201, "https://dpaste.com/CSX5L2N8W\n", link, error, "dpaste.com"));
         EXPECT_EQ(link, "https://dpaste.com/CSX5L2N8W");
-        EXPECT_FALSE(paste_link(503, "down", link, partial, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(503, "down", link, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 503: down");
+        // An HTML error page gives only its title, never its markup (#677).
+        EXPECT_FALSE(paste_link(400, "<!DOCTYPE html>\n<html><head><title>400 Bad Request</title></head><body>x</body></html>",
+                                link, error));
+        EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
+        EXPECT_FALSE(paste_link(503, "<html><head><title>Down for maintenance</title></head></html>", link, error,
+                                "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 503 (Down for maintenance)");
+        EXPECT_FALSE(paste_link(502, "<html><body>no title</body></html>", link, error));
+        EXPECT_EQ(error, "paste.c-net.org answered 502");
+        // After a byte order mark, and with a control character in the title.
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, error));
+        EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF\n  <html><title>400 Bad Request</title></html>", link, error));
+        EXPECT_EQ(error, "paste.c-net.org answered 400 (Bad Request)");
+        // paste.c-net.org answers 200 with the link alone.
+        EXPECT_TRUE(paste_link(200, "https://paste.c-net.org/BucksTogether\n", link, error, "paste.c-net.org"));
+        EXPECT_EQ(link, "https://paste.c-net.org/BucksTogether");
+        EXPECT_FALSE(paste_link(200, "<html>Welcome</html>", link, error, "paste.c-net.org"));
+        // dpaste.com's refusal of a tester's report (2026-12-18): only its reason.
+        EXPECT_FALSE(paste_link(413,
+                                "{\"errors\": \"{'request': <WSGIRequest: POST '/api/v2/'>, 'error': \\\"Can't post "
+                                "this content.\\\"}\"}",
+                                link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 413: Can't post this content.");
+        EXPECT_FALSE(paste_link(400, "{\"message\": \"too big\"}", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 400: too big");
+        // JSON without a reason, an unterminated value, or a control character.
+        EXPECT_FALSE(paste_link(500, "{\"state\": \"error\"}", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500");
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"cut", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: cut");
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"a\x07" "b\"}", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: ab");
+        // An escaped quote inside a plainly quoted reason stays in it.
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"say \\\"hi\\\" now\"}", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: say \"hi\" now");
+        EXPECT_FALSE(paste_link(500, "{\"message\" :  \"spaced\"}", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: spaced");
+        // The link must be a page on the site that took the report.
+        link.clear();
+        EXPECT_FALSE(paste_link(200, "https://elsewhere.example/x", link, error, "paste.c-net.org"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com.evil.example/x", link, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/", link, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/a/../b", link, error, "dpaste.com"));
+        EXPECT_FALSE(paste_link(201, "https://dpaste.com/" + std::string(65, 'a'), link, error, "dpaste.com"));
+        EXPECT_TRUE(link.empty());
+        // A long reason is cut to 80 characters.
+        EXPECT_FALSE(paste_link(500, "{\"error\": \"" + std::string(200, 'x') + "\"}", link, error, "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 500: " + std::string(80, 'x'));
+    }
+
+    // mclo.gs's answers: the link is made from a plain id.
+    {
+        std::string link, error;
+        EXPECT_TRUE(mclogs_link(200,
+                                "{\"success\":true,\"id\":\"Bg55HEY\",\"source\":null,\"size\":59999,"
+                                "\"url\":\"https://mclo.gs/Bg55HEY\",\"raw\":\"https://api.mclo.gs/1/raw/Bg55HEY\"}",
+                                link, error));
+        EXPECT_EQ(link, "https://mclo.gs/Bg55HEY");
+        // The same answer with spaces around the colons.
+        link.clear();
+        EXPECT_TRUE(mclogs_link(200, "{ \"success\" : true, \"id\" : \"Bg55HEY\" }", link, error));
+        EXPECT_EQ(link, "https://mclo.gs/Bg55HEY");
+        // An id with an escape is refused, not half decoded.
+        link.clear();
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"Bg55\\u0048EY\"}", link, error));
+        // Nor is one holding a byte that isn't plain ASCII (an é), which
+        // would otherwise be dropped and leave another paste's id.
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"Bg55H\xc3\xa9" "EY\"}", link, error));
+        EXPECT_TRUE(link.empty());
+        // "success" must be true itself, not a word starting with it.
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":trueish,\"id\":\"Bg55HEY\"}", link, error));
+        EXPECT_TRUE(link.empty());
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":false,\"id\":\"Bg55HEY\"}", link, error));
+        EXPECT_TRUE(link.empty());
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"../evil\"}", link, error));
+        EXPECT_TRUE(link.empty());
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"\"}", link, error));
+        EXPECT_FALSE(mclogs_link(200, "{\"success\":true,\"id\":\"" + std::string(33, 'a') + "\"}", link, error));
+        EXPECT_FALSE(mclogs_link(400, "{\"success\":false,\"error\":\"Required POST argument 'content' is empty.\"}",
+                                 link, error));
+        EXPECT_EQ(error, "mclo.gs answered 400: Required POST argument 'content' is empty.");
+        EXPECT_FALSE(mclogs_link(429, "", link, error));
+        EXPECT_TRUE(has(error, "busy"));
+        EXPECT_FALSE(mclogs_link(502, "<html><title>Bad gateway</title></html>", link, error));
+        EXPECT_EQ(error, "mclo.gs answered 502");
     }
 
     // The text as valid UTF-8: good sequences kept, anything else '?', one
@@ -187,8 +312,7 @@ int main() {
         EXPECT_EQ(printable_utf8("\xF4\x90\x80\x80"), "????");            // past U+10FFFF
         EXPECT_EQ(printable_utf8("cut \xE3\x83"), "cut ??");               // cut short
         EXPECT_EQ(printable_utf8(std::string("nul\0bell\x07" "del\x7F", 13)), "nul?bell?del?");
-        const std::string raw = std::string("x\xFF\xFEy", 4);
-        EXPECT_EQ(printable_utf8(raw).size(), raw.size());
+        EXPECT_EQ(printable_utf8("x\xFF\xFEy"), "x??y");
         const std::vector<ReportPart> parts = {{"boot.log", std::string("Disc: \x83\x7D title\n")}};
         const std::string r = assemble_report("s", parts, 10000);
         EXPECT_TRUE(has(r, "Disc: ?} title"));

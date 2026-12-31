@@ -28,6 +28,23 @@ the SD card: `argv[1]` is the file's path (`sd:/...`), and the file holds the
 same lines, `--launch` first. RiftWii only reads it, so the file starts the
 same game every time. This is how a WiiFlow plugin starts RiftWii (below).
 
+With parental controls on (Settings > Games > Parental controls), a start
+from another loader or from `launch.txt` is refused for a game they restrict,
+or whose age rating can't be read, as nobody is at the menu to type the PIN:
+`boot.log` says so, and the game can be started from RiftWii's menu with the
+PIN. A game's own Reset and a GameCube program switch carry on a game that
+already started and are not asked again, but only when they come from the
+files RiftWii's runtime writes for them (`restart.txt`, `gc/exec.txt`); a
+`reset=1` or `gc_dol=` in another loader's arguments or `launch.txt` is
+asked like any other start.
+
+Those two (a game's own Reset, a GameCube program switch) also look like
+the launch the player saw start from the menu: a launch screen in the
+theme's colours with the game's name and a progress bar, the log held
+behind it until a button or a failure shows it (Settings > Launch screen
+showing the log shows it from the start). A loader's start keeps the
+console screen.
+
 A loader that mounted the USB drive itself must let go of it before it
 starts RiftWii (unmount it and shut its driver down, as it does the SD
 card). If RiftWii lists no drive after 4 seconds, it reloads the IOS, which
@@ -54,13 +71,13 @@ from its own menu (the game's saved choices, then RiftWii's Settings).
 | `borders` | `keep`, `remove`, `remove_all` | `remove`: the side bars; `remove_all` also the top and bottom (experimental). |
 | `language` | `console`, `ja`, `en`, `de`, `fr`, `es`, `it`, `nl`, `zh-hans`, `zh-hant`, `ko` | The language the game is told the console uses. |
 | `cios` | `auto`, `248` … `252` | The d2x cIOS for a USB or SD game. |
-| `server` | `off`, `wiimmfi`, `wiilink`, `altwfc`, `custom` | The online server; `custom` uses `wfc_domain`. |
+| `server` | `off`, `wiimmfi`, `wiilink`, `altwfc`, `custom`, `riftwii`, `nossl` | The online server; `custom` uses `wfc_domain`, `riftwii` is RiftWii's own server (wfc.riftwii.com), `nossl` only makes https http and changes no server name. |
 | `wfc_domain` | `example.net` | The custom server's domain (4 to 16 characters). |
 | `code_build` | `sd:/projectplus`, `projectplus` or `sd:/projectplus/codes/RSBE01.gct` | A code build to turn on (Project+, REX and the like), by its folder on the SD card, the folder's name, or its code file; repeat it for several. As with `xml`, every pack not named is off, and the two can be given together. A build inside an SD image is named the way RiftWii keeps it: `pplus.raw/Project+/RSBE01.gct`. Code builds are read from the SD card only. |
 | `gct` | `sd:/codes/RMCE01.gct`, or `none` | Gecko codes to run. `none`: no codes. Code builds (Project+) keep their own. Wii games only: a GameCube game started this way, a bonus disc's TGC game through `gc_tgc` among them, runs without cheats (its cheats are picked on its game page). |
 | `return_to` | `0001000147584c44` (or `00010001-47584c44`), or `menu` | The channel a game's HOME Menu "Wii Menu" button starts, such as the loader's own forwarder; `menu` leaves the Wii Menu. Without it RiftWii's own setting is used (the RiftWii channel, when installed). |
 | `gc_dol`, `gc_restart`, `gc_arg` | `123456768`, `3221225472`, `cd` | RiftWii's own, not for loaders: a GameCube game on the SD card or the USB drive switching to another program on its disc (the SDK's OSExec; Sonic Gems Collection starts its games this way). RiftWii can't patch that program from inside the game, so the game goes back to RiftWii, and RiftWii starts the image again with it. Its blob writes these into `sd:/riftwii/gc/exec.txt`, which the GameCube loader makes at every launch (first line `--idle--` until the switch). RiftWii's next start reads that file once, as it does `launch.txt`, and deletes it. The packs and choices the game started with come back from `sd:/riftwii/gc/exec-packs.txt`, which the launch writes (removed for a launch without packs) and which is only used for the same game and image. `gc_dol`: the program's offset on the disc, in decimal (0: the disc's own). `gc_restart`: the restart code the game passed. `gc_arg`: each argument, in order. |
-| `gc_tgc` | `9280` | RiftWii's own, not for loaders, written into the same `sd:/riftwii/gc/exec.txt`: a GameCube bonus disc's menu (the Zelda Ocarina of Time / Master Quest disc, the Wind Waker demo disc) starting a game packed in a TGC image on its disc. The value is the TGC file's offset on the disc, in decimal; it must be where a file of the disc's own FST starts, and the TGC's header must lie inside that file, or the disc starts as itself (its menu), with the reason in the log. RiftWii starts the image again with the TGC's game: its own boot.bin, BI2, program and FST, the FST's files moved to where they are on the disc. Not together with `gc_dol`, `gc_restart` or `gc_arg`. |
+| `gc_tgc` | `9280` | RiftWii's own, not for loaders, written into the same `sd:/riftwii/gc/exec.txt`: a GameCube bonus disc's menu (the Zelda Ocarina of Time / Master Quest disc, the Wind Waker demo disc) starting a game packed in a TGC image on its disc. The value is the TGC file's offset on the disc, in decimal; it must be where a file of the disc's own FST starts, and the TGC's header must lie inside that file, or the disc starts as itself (its menu), with the reason in the log. RiftWii starts the image again with the TGC's game: its own boot.bin, BI2, program and FST, the FST's files moved to where they are on the disc. With it, `gc_arg` lines are the arguments the menu gave that game (the Zelda disc's emulator takes its ROM and options from them), put in the TGC's BI2; `gc_tgc_args=dropped` instead says the menu had a list that RiftWii left out (longer than it carries), which the log notes. Not together with `gc_dol` or `gc_restart`. |
 
 | `choices`, `reset`, `extras`, `crashlogs` | `SMNP03.txt`, `1`, `with`, `on` | RiftWii's own, not for loaders: a Wii game's own Reset (below). `choices`: the pack choices file to read, a file name in `sd:/riftwii/choices` (the game's own, or a profile's), where the pack's options and the game's settings were saved. `reset=1`: this launch is the same play started again, so it is not counted in the play history and not sent to RiTag. `extras=with`: the game's code builds started with RiftWii's extras (the menu's answer), so they start with them again, whatever `code_build_extras` in `settings.txt` says. `crashlogs=on`: their crash logs were on (the Mods page), so the crash recorder goes in again. |
 
@@ -119,8 +136,15 @@ settings, not at its menu:
    so nothing starts later: the card refused the write, IOS refused the
    channel's launch.
 
+With no runtime in the launch, the GameCube adapter's hook takes the Reset
+instead where the adapter or USB controllers are in use: it writes the same
+sector through the SD card the loader leaves open for it and leaves through
+OSReturnToMenu, which needs Return to RiftWii pointed at the channel
+(`plan_pad_restart` in `wii/launch/boot.cpp`; its `Reset:` lines say so).
+Without those pads the Reset restarts the game as it always did.
+
 Without the RiftWii channel installed (or without a ticket for it), with a
-game that checks its own code, with no runtime in the launch, with a launch
+game that checks its own code, with no runtime and no adapter hook in the launch, with a launch
 that does not fit one sector (511 bytes) or one RiftWii would refuse, the
 `OSRestart` hook is not installed, `boot.log` says why in a `Reset:` line,
 and the Reset restarts the game without its packs, as before. When the

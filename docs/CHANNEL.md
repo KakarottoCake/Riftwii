@@ -19,7 +19,7 @@ on a package it uses once.
 - **From RiftWii:** once, on the first start where the channel could be
   installed and is not, RiftWii offers to open the installer. The answer is
   remembered in `sd:/riftwii/channel_offered.txt`. Settings has
-  **RiftWii channel on the Wii Menu**, which opens the installer at any time.
+  **RiftWii channel**, which opens the installer at any time.
   RiftWii starts it directly (`channel/common/dolboot.c`), and the installer
   starts RiftWii again when it closes. From the prompt that asks to update an
   older channel, **Update now** passes the installer the argument `update`:
@@ -40,6 +40,13 @@ on a package it uses once.
   can't, it says so as above). **Update
   now** is also not offered when every slot with a ticket reads as a cIOS
   that is not d2x, the only kind the installer tries.
+
+  Only a channel too old to work as it should has to be updated before
+  RiftWii goes on: below 11 on a Wii, below 14 on a Wii U. For any other one
+  older than this release's, a start offers the update with **Not now**, which
+  `sd:/riftwii/channel_update_declined.txt` remembers until the next version.
+  Settings' **RiftWii channel** row says **Update available** and updates it
+  the same way, with no button to press in the installer.
 - **From the Homebrew Channel:** it is listed as RiftWii Channel Installer.
 
 The installer adds, updates or removes the channel. It needs a d2x cIOS in slot
@@ -106,8 +113,7 @@ refused hand-off shows its reason as a Home notice instead of an update page.
 
 The channel is title `00010001-55465457` (`UFTW`) and runs under IOS 58. A
 vWii shows a title in 4:3 when its ID starts with C, D, E, F, H, J, L, M,
-N, P, Q, R, S, T, W or X (unless Priiloader's pillarboxing hacks are on);
-up to version 5 it was `RFTW`, which the installer removes.
+N, P, Q, R, S, T, W or X (unless Priiloader's pillarboxing hacks are on).
 
 ### A Wii package and a vWii package
 
@@ -146,17 +152,37 @@ line, how long the card took to start and to mount), and
 `build-channel/forwarder.dol` still runs from the Homebrew Channel or
 Dolphin by itself.
 
-After the intro, the forwarder reads the SD card and the USB drive on a
-thread of its own and shows each step under the logo: starting the SD
-card, mounting it, reading `boot.dol`, trying the USB drive, starting
-RiftWii. A step that takes too long (10 seconds to start or mount the SD
+The same forwarder is what Settings > Help > Start at power-on gives
+Priiloader as its installed file (`wii/storage/poweronboot.cpp`): RiftWii
+takes it out of the installer's vWii package (part 4,
+`find_channel_forwarder` in `src/data/priiloaderboot.cpp`), which runs on
+a Wii too, and recognises it by its error line about `apps/riftwii/boot.dol`.
+Change that line in `channel/forwarder/main.c` and RiftWii no longer
+recognises an older forwarder that Priiloader holds (turning the setting
+off would leave it there).
+
+The forwarder reads the SD card and the USB drive on a thread of its own.
+Since version 16 that thread starts before the intro, so the card is read
+while it plays: the intro takes about a second, and a card that starts,
+mounts and reads `boot.dol` in less, all together, lets RiftWii start as
+soon as the intro ends (on a vWii, about 0.9 s sooner than reading after
+the intro).
+`sd:/riftwii/channel.log` says how long the read took and how long after
+the start it was done. A step still running when the intro ends is shown
+under the logo: starting the SD card, mounting it, reading `boot.dol`,
+trying the USB drive, starting RiftWii. A step's time limit counts from
+when it began, intro included. A step that takes too long (10 seconds to start or mount the SD
 card, 20 for the USB drive, 60 to read `boot.dol`) ends on an error screen
 that names it, then back to the Wii Menu: on some vWii consoles the
 channel stopped for good after the intro with nothing on screen (issue
 #228). A call stuck in IOS cannot be cancelled, so that screen touches
-neither the card nor the drive. During the steps and on that screen, POWER
+neither the card nor the drive. During the intro, the steps and on that screen, POWER
 turns the Wii off and RESET goes back to the Wii Menu (before, libogc's
-default ignored a short POWER press). `make -f Makefile.channel
+default ignored a short POWER press). Not covered: a step that loops on
+the CPU without waiting (a damaged FAT whose cluster chain links back on
+itself) keeps the time limit and those checks from running, since the
+loader runs above them, but holding POWER still turns the Wii off.
+`make -f Makefile.channel
 CHANNEL_TEST_HANG=<step>` builds a forwarder that stops at that step
 (`StepId` in `main.c`; 1 is mounting the SD card), to see that screen in
 Dolphin; never for a release. The forwarder is rebuilt whenever the flag
@@ -254,6 +280,26 @@ The forwarder's start animation is drawn by the CPU, which takes longer than
 one screen refresh. Since version 15 it draws each frame into a second,
 hidden framebuffer and shows it at the next retrace, so the TV never shows a
 frame half drawn (before, the flash could cover only the top of the screen).
+
+Since version 18 it first puts a Wii U's picture back to the console's own
+shape, so the animation has no bars at the sides after a game in 4:3
+(`wii/core/tvshape.cpp` sets the shape for games).
+
+## Raising the version
+
+Every change to the channel raises `TITLE_VERSION` in `tools/make_channel.py`. The pull request then says who gets asked about it:
+
+1. **Is it offered?** Normally yes: set `kChannelVersion` in `wii/launch/channel.hpp` to the same number. Everyone with an older channel then gets the pop-up once, on a Wii and on a Wii U, with **Not now**. If it isn't worth asking anyone, leave `kChannelVersion` as it is: the installer still puts the new version on, but it adds no new pop-up (a player who hasn't answered the last one still gets that). Never set it higher than `TITLE_VERSION`: the offer would come back after every update.
+2. **Is it required, and on which console?** Normally on neither. Raise the Wii's or the Wii U's number in `channel_version_needed` (`include/riftwii/channelupdate.hpp`) only when older channels fail on that console: they don't start, freeze or leave a black screen. RiftWii then can't be used there until the channel is updated. Say in the comment what fails, and update the cases in `tests/channelupdate_tests.cpp`.
+
+| Version | What changed | Offered | Required |
+| --- | --- | --- | --- |
+| 18 | On a Wii U, no bars beside the start animation after a game in 4:3 | No | No |
+| 17 | The line under the banner's logo | Wii and Wii U | No |
+| 16 | Reads RiftWii during the start animation: about 0.9 s sooner on a vWii | With 17 | No |
+| 15 | The banner and icon keep their shape on 16:9 | With 17 | No |
+| 14 | Shows each start step, and an error instead of a freeze | With 17 on a Wii | Wii U |
+| 11 | Empties the L2 cache: no more black screens | | Wii |
 
 ## Building
 

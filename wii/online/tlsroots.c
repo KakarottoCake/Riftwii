@@ -1,20 +1,20 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The roots wii/online/tls.cpp trusts, for github.com and api.github.com (Sectigo,
-// cross-signed by USERTrust), from the Mozilla CA list as Git for Windows
-// ships it; generated with BearSSL's "brssl ta". Replace them if GitHub
-// changes its certificate authority. ISRG Root X1 (fifth) covers the
-// release downloads, which redirect to release-assets.githubusercontent.com.
+// Trust roots for HTTPS downloads. The GitHub roots (Sectigo, cross-signed
+// by USERTrust) come from the Mozilla CA list shipped by Git for Windows,
+// converted with BearSSL's "brssl ta". ISRG Root X1 covers release downloads
+// redirected to release-assets.githubusercontent.com.
 //
 // ISRG Root YR (RSA 4096) and ISRG Root YE (ECDSA P-384) are Let's Encrypt's
 // 2025 roots, taken from https://letsencrypt.org/certificates/ (valid to
-// 2045). Since 2026-10 the problem-report hosts paste.rs and dpaste.com serve
-// leaf -> "Let's Encrypt YR1/YR2" -> Root YR and send no cross-signed root,
-// so without these two the handshake fails. Root YE is here so ECDSA-issued
-// Let's Encrypt chains (the "YE" intermediates) keep working too.
+// 2045). Since 2026-10 the problem-report host dpaste.com serves leaf ->
+// "Let's Encrypt YR1/YR2" -> Root YR and sends no cross-signed root, so
+// without these two the handshake fails. Root YE is here so ECDSA-issued
+// Let's Encrypt chains (the "YE" intermediates) keep working too:
+// paste.c-net.org, the last report fallback, sends leaf -> YE2 -> Root YE.
 // GTS Root R4 (Google Trust Services, ECDSA P-384, valid to 2036), from the
 // same Mozilla list: rc24's servers (codes.rc24.xyz, the cheats, and
-// banner.rc24.xyz) send leaf -> "WE1" -> GTS Root R4 cross-signed by
+// banner.rc24.xyz) and mclo.gs, a report fallback, send leaf -> "WE1" -> GTS Root R4 cross-signed by
 // GlobalSign Root CA; the chain is taken at WE1, whose issuer it is, so
 // it holds whether the cross-signed copy comes along or not (SEC-02).
 //

@@ -224,19 +224,9 @@ bool ctgp_parse_package_fst(const std::uint8_t* data, std::size_t size, std::vec
 bool ctgp_add_package(CtgpRecordTable& table, const std::vector<CtgpPackageFile>& files,
                       const CtgpSourceResolver& resolver, const CtgpHashList* hashes,
                       std::vector<CtgpMergedFile>& out, std::string& error, bool allow_unsigned) {
-    if (files.size() > kCtgpPackageMaxFiles) {
-        error = "the package list exceeds its file limit";
-        return false;
-    }
     std::size_t copied = 0;
     for (const CtgpPackageFile& f : files) {
-        const std::size_t bytes = f.game_path.size() + f.source.size() + 2;
-        if (f.game_path.size() > kCtgpPackageMaxPath || f.source.size() > kCtgpPackageMaxPath ||
-            bytes > kCtgpPackageMaxCopiedBytes - copied) {
-            error = "the package list exceeds its copied-path limit";
-            return false;
-        }
-        copied += bytes;
+        copied += f.game_path.size() + f.source.size() + 2;
     }
     std::vector<CtgpMergedFile> merged;
     // Copies into the name set, record map and merged paths are bounded too.

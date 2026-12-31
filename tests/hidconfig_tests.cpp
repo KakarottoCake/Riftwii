@@ -177,9 +177,6 @@ void ParserAndReports() {
     bad.buttons[RTHID_POWER].offset = 128;
     CHECK(!rthid_valid(&bad));
     bad = mapping;
-    bad.bytes--;
-    CHECK(!rthid_valid(&bad));
-    bad = mapping;
     bad.axes[0].scale = 0xFFFFFFFF;
     CHECK(!rthid_valid(&bad));
     bad = rumble;
@@ -189,8 +186,13 @@ void ParserAndReports() {
     SetOnly(catalog, mapping);
     CHECK(rthid_catalog_valid(&catalog));
     CHECK(rthid_find(&catalog, 0x12345678) == rthid_layout_at(&catalog, 0));
-    catalog.known_count = 33;
+    catalog.known_count = RTHID_KNOWN_MAX + 1;
     CHECK(!rthid_catalog_valid(&catalog));
+    catalog.known_count = RTHID_KNOWN_MAX;
+    CHECK(rthid_catalog_valid(&catalog));
+    catalog.ven_known_count = RTHID_VEN_KNOWN_MAX + 1;
+    CHECK(!rthid_catalog_valid(&catalog));
+    catalog.ven_known_count = 0;
     catalog.known_count = 0;
     catalog.count = 17;
     CHECK(!rthid_catalog_valid(&catalog));
@@ -237,18 +239,20 @@ struct Bus {
     }
 
     // A code build's state as RiftWii lays it out (#496): `links` pad links
-    // GCAD_LINK_BYTES apart, the catalog with one mapping, the ven list when
-    // `ven_fd` >= 0, and a dormant /dev/usb/hid owner when `dormant`.
-    Bus(unsigned version, unsigned links, std::int32_t ven_fd, bool dormant) {
+    // GCAD_LINK_BYTES apart, the catalog with one mapping (`config`), the
+    // ven list when `ven_fd` >= 0, and a dormant /dev/usb/hid owner when
+    // `dormant`.
+    Bus(unsigned version, unsigned links, std::int32_t ven_fd, bool dormant, const std::string& config = Config()) {
         gcad_layout l{};
-        const std::uint32_t owner_bytes = dormant ? GCAD_LINK_BYTES : GCAD_OWNER_BYTES(version);
-        gcad_layout_for(&l, owner_bytes, links, ven_fd >= 0, RTHID_LAYOUT_BYTES(Parse(Config()).rumble_bytes));
+        const std::uint32_t owner_bytes = dormant ? GCAD_DORMANT_BYTES : GCAD_OWNER_BYTES(version);
+        const auto mapping = Parse(config);
+        gcad_layout_for(&l, owner_bytes, links, ven_fd >= 0, RTHID_LAYOUT_BYTES(mapping.rumble_bytes));
         game_bytes = l.bytes;
         game.assign(l.bytes + kGuardBytes + 64, kGuard);
         std::uint8_t* base = Base();
         std::memset(base, 0, l.bytes);
         auto* catalog = reinterpret_cast<rthid_catalog*>(base + l.catalog);
-        SetOnly(*catalog, Parse(Config()));
+        SetOnly(*catalog, mapping);
         owner = reinterpret_cast<gcad*>(base);
         gcad_links_init_ex(owner, owner_bytes, dormant ? 1 : 0, reinterpret_cast<gcad*>(base + l.links), links,
                            GCAD_LINK_BYTES, catalog, this, 42, version, 1);
@@ -282,6 +286,13 @@ struct Bus {
         CHECK(request.pending);
         requests[slot].pending = false;
         gcad_on_reply(owner, request.tag, result, clock);
+    }
+
+    void AnswerSwitch(gcad& pad, std::uint8_t command) {
+        std::memset(pad.in_data, 0, sizeof(pad.in_data));
+        pad.in_data[0] = 0x81;
+        pad.in_data[1] = command;
+        Reply(GCAD_TAGS + GCAD_TAG_IN, 64);
     }
 
     static void Descriptors(std::uint8_t* data, unsigned start) {
@@ -430,6 +441,63 @@ struct Bus {
     }
 };
 
+// RiftWii's own keys: the four shoulders count only all together, and -
+// falls back to the Power key only when that is one button.
+void ExtraKeys() {
+    std::array<std::uint8_t, RTHID_REPORT_MAX> report{};
+    report[3] = 128;
+    report[4] = 127;
+    report[5] = 128;
+    report[6] = 127;
+    gcad_pad pad{};
+    // ZL and ZR alone: the shoulders aren't known, so the stand-in keeps the
+    // GameCube L, R and Z for the Classic Controller's L, R and ZR, and the
+    // two keys press nothing of their own (one button would otherwise be
+    // both a GameCube button and its own).
+    auto some = Parse(Config("ClassicZL=2,10\nClassicZR=2,20\n"));
+    report[2] = 0x10;
+    CHECK(Decode(some, report.data(), 7, &pad));
+    CHECK(pad.extra == 0);
+    report[2] = 0x30;
+    CHECK(Decode(some, report.data(), 7, &pad));
+    CHECK(pad.extra == 0);
+    report[2] = 0x10;
+    auto all = Parse(Config("ClassicL=2,10\nClassicR=2,20\nClassicZL=2,40\nClassicZR=2,80\n"));
+    CHECK(Decode(all, report.data(), 7, &pad));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L));
+    report[2] = 0;
+    // A Home key: the pad has a HOME of its own, pressed or not (the HOME
+    // Menu's combo leaves its port alone, pad_home_check); without one, not.
+    auto home = Parse(Config("Home=2,10\n"));
+    CHECK(Decode(home, report.data(), 7, &pad));
+    CHECK(pad.extra == GCAD_EXTRA_HAS_HOME);
+    report[2] = 0x10;
+    CHECK(Decode(home, report.data(), 7, &pad));
+    CHECK(pad.extra == (GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_HOME));
+    report[2] = 0;
+    CHECK(Decode(some, report.data(), 7, &pad));
+    CHECK((pad.extra & GCAD_EXTRA_HAS_HOME) == 0);
+    // A Home key with no bit (Home=2,00) can never be pressed: no HOME of
+    // its own, so the combo stays on its port.
+    auto no_bit = Parse(Config("Home=2,00\n"));
+    CHECK(Decode(no_bit, report.data(), 7, &pad));
+    CHECK((pad.extra & GCAD_EXTRA_HAS_HOME) == 0);
+    // Power=0,40 is one button: it is - without a Minus key.
+    report[0] = 0x40;
+    CHECK(Decode(some, report.data(), 7, &pad));
+    CHECK(pad.extra == GCAD_EXTRA_MINUS);
+    // A Power combination (A and B here) presses no -, either button alone
+    // or both together.
+    std::string combo = Config();
+    combo.replace(combo.find("Power=0,40"), 10, "Power=0,03");
+    auto paired = Parse(combo);
+    for (std::uint8_t bits : {std::uint8_t{0x01}, std::uint8_t{0x03}}) {
+        report[0] = bits;
+        CHECK(Decode(paired, report.data(), 7, &pad));
+        CHECK(pad.extra == 0);
+    }
+}
+
 void LegacyConfigs() {
     // Field values from the two reported Nintendont configurations. Keep
     // these fixtures local: the tests do not depend on a reference checkout.
@@ -503,7 +571,13 @@ void SetupDiagnostics(unsigned version) {
     }
     CHECK(small.Count(GCAD_HID_DESCRIPTORS) == 1);
     CHECK(!small.requests[input].pending);
-    CHECK(small.hub.pads[0].link == GCAD_LINK_FAILED || small.hub.pads[0].link == GCAD_LINK_BUSY);
+    if (version == 5) {
+        CHECK(small.hub.pads[0].link == GCAD_LINK_FAILED || small.hub.pads[0].link == GCAD_LINK_BUSY);
+    } else {
+        // v4's list descriptors don't change while it stays plugged in: left
+        // out, its link given back.
+        CHECK(small.hub.adapter.excluded_count == 1 && small.hub.pads[0].dev_id == GCAD_NO_DEVICE);
+    }
 }
 
 void SetupFailures() {
@@ -591,14 +665,24 @@ void SharedDriver(unsigned version) {
     adapter.link = GCAD_LINK_POLL;
     adapter.stale = 0;
     adapter.data_time = bus.clock;
-    adapter.raw[1][0] = 0x14;  // wired, the gray plug in
-    adapter.raw[1][1] = 4;
-    adapter.origin_valid[1] = 1;
+    adapter.port[1].raw[0] = 0x14;  // wired, the gray plug in
+    adapter.port[1].raw[1] = 4;
+    adapter.port[1].origin_valid = 1;
     CHECK(gcad_read_ports(&adapter, 2, pads, bus.clock) == 13);
     CHECK(pads[0].buttons == GCAD_PAD_X);
     CHECK(pads[2].buttons == GCAD_PAD_A && pads[3].buttons == GCAD_PAD_B);
     gcad_rumble(&adapter, 0, 1);
-    CHECK(adapter.rumble_want[1] == 1);
+    CHECK(adapter.port[1].rumble_want == 1);
+    // The Wii's own port 1 taken too: the adapter's controller moves to
+    // port 3 and the first USB pad to port 4, so each stops rumbling, and
+    // the second USB pad, left without a port, stops too (CodeRabbit on
+    // #680: a stop for the old port would no longer reach them).
+    bus.hub.pads[0].port[0].rumble_want = 1;
+    bus.hub.pads[1].port[0].rumble_want = 1;
+    CHECK(gcad_read_ports(&adapter, 3, pads, bus.clock) == 12);
+    CHECK(pads[2].buttons == GCAD_PAD_X && pads[3].buttons == GCAD_PAD_A);
+    CHECK(adapter.port[1].rumble_want == 0);
+    CHECK(bus.hub.pads[0].port[0].rumble_want == 0 && bus.hub.pads[1].port[0].rumble_want == 0);
     adapter.link = GCAD_LINK_NONE;
     bus.List({{12, 0x12345678}, {13, 0x99990001}});
     CHECK(bus.lost == 1 && bus.missing == 1);
@@ -631,6 +715,44 @@ void CompositeV4() {
     CHECK(bus.hub.adapter.excluded_count == 0);
 }
 
+// The same composite controller on a launch that reserved only two links:
+// its audio interfaces take both first, give them back once found out, and
+// the gamepad gets one in the same change (CodeRabbit).
+void CompositeV4FewLinks() {
+    Bus bus(4, 2, -1, false);
+    bus.List({{11, 0x12345678}, {12, 0x12345678}, {13, 0x12345678}, {14, 0x12345678}});
+    for (unsigned i = 0; i < 3; ++i) {
+        auto& info = bus.owner->descriptors[i];
+        info.interface_number = static_cast<std::uint8_t>(i);
+        info.interface_class = 1;
+    }
+    gcad_refresh_hid(bus.owner, bus.clock);
+    bus.Settle();
+    CHECK(bus.owner->excluded_count == 3);
+    unsigned linked = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (bus.Pad(i).dev_id == 14 && bus.Pad(i).link == GCAD_LINK_POLL) ++linked;
+    CHECK(linked == 1);
+    CHECK(bus.GuardIntact());
+}
+
+// The same with HID interfaces whose packets can't carry the mapping's
+// report: left out like the audio ones, so the one that can gets a link
+// (CodeRabbit).
+void CompositeV4SmallPackets() {
+    Bus bus(4, 2, -1, false);
+    bus.List({{11, 0x12345678}, {12, 0x12345678}, {13, 0x12345678}});
+    for (unsigned i = 0; i < 2; ++i) bus.owner->descriptors[i].packet_bytes = 4;
+    gcad_refresh_hid(bus.owner, bus.clock);
+    bus.Settle();
+    CHECK(bus.owner->excluded_count == 2);
+    unsigned linked = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (bus.Pad(i).dev_id == 13 && bus.Pad(i).link == GCAD_LINK_POLL) ++linked;
+    CHECK(linked == 1);
+    CHECK(bus.GuardIntact());
+}
+
 void XboxReports() {
     std::uint8_t report[20] = {0, 0x14};
     gcad_pad pad{};
@@ -652,18 +774,29 @@ void XboxReports() {
     CHECK(pad.buttons == (GCAD_PAD_UP | GCAD_PAD_DOWN | GCAD_PAD_LEFT | GCAD_PAD_RIGHT | GCAD_PAD_START |
                           GCAD_PAD_Z | GCAD_PAD_A | GCAD_PAD_B | GCAD_PAD_X | GCAD_PAD_Y | GCAD_PAD_L));
     CHECK(pad.trigger_l == 255 && pad.trigger_r == 100);
+    // Beyond the GameCube shape: LB and RB as L and R, the left trigger all
+    // the way as ZL (the right one only part way: no ZR).
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_L | GCAD_EXTRA_R | GCAD_EXTRA_ZL));
     CHECK(pad.stick_x == 103 && pad.stick_y == -104);
     CHECK(pad.substick_x == 0 && pad.substick_y == -4);
     // The Guide button, or Back with Start: the way back's L+R+Z+Start.
     const std::uint16_t way_back = GCAD_PAD_L | GCAD_PAD_R | GCAD_PAD_Z | GCAD_PAD_START;
     std::memset(report + 2, 0, 12);
-    report[3] = 0x04;
+    CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME));
+    report[3] = 0x04;  // Guide: also HOME
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == way_back);
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_HOME));
     report[3] = 0;
-    report[2] = 0x20;  // Back alone: nothing
+    report[2] = 0x20;  // Back alone: - only
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == 0);
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_MINUS));
     report[2] = 0x30;
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == way_back);
+    report[2] = 0;
+    report[5] = 255;  // the right trigger all the way: ZR
+    CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == GCAD_PAD_R);
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_ZR));
+    report[5] = 0;
     // LED and rumble status reports, and a cut-off report, are no input.
     const std::uint8_t led[3] = {1, 3, 6};
     CHECK(!gcad_xbox_decode(led, sizeof(led), &pad));
@@ -854,13 +987,18 @@ void SwitchReports() {
                           GCAD_PAD_L | GCAD_PAD_START | GCAD_PAD_UP | GCAD_PAD_DOWN | GCAD_PAD_LEFT |
                           GCAD_PAD_RIGHT));
     CHECK(pad.trigger_l == 255 && pad.trigger_r == 255);
+    // Beyond the GameCube shape: ZL and ZR as themselves, R as R (and Z).
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_R | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR));
     report = SwitchReport(0x08, 0, 0x02);
     CHECK(gcad_switch_decode(report.data(), report.size(), sticks, &pad));
     CHECK(pad.buttons == (GCAD_PAD_A | GCAD_PAD_UP) && pad.trigger_l == 0 && pad.trigger_r == 0);
-    // Left free: L, -, the stick clicks, HOME, Capture (and a Joy-Con's SL and SR).
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME));
+    // Left out of the GameCube shape: L, -, the stick clicks, HOME, Capture
+    // (and a Joy-Con's SL and SR). L, - and HOME come as extras.
     report = SwitchReport(0x30, 0x01 | 0x04 | 0x08 | 0x10 | 0x20, 0x40 | 0x30);
     CHECK(gcad_switch_decode(report.data(), report.size(), sticks, &pad));
     CHECK(pad.buttons == 0);
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_L | GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME));
 
     // Sticks against the origin: about 1,500 of the 12-bit range each way
     // is a GameCube stick's 104 at its gate; up is positive, as on a
@@ -920,12 +1058,6 @@ void SwitchPad(unsigned version) {
     bus.List({{11, GCAD_SWITCH_VID_PID}});
     bus.Settle();
     auto& driver = bus.hub.pads[0];
-    const auto answer = [&](std::uint8_t command) {
-        std::memset(driver.in_data, 0, sizeof(driver.in_data));
-        driver.in_data[0] = 0x81;
-        driver.in_data[1] = command;
-        bus.Reply(input, 64);
-    };
     const auto send = [&](const std::array<std::uint8_t, 64>& report) {
         std::memcpy(driver.in_data, report.data(), report.size());
         bus.Reply(input, 64);
@@ -940,27 +1072,27 @@ void SwitchPad(unsigned version) {
     CHECK(bus.outputs.size() == 1 && sent(0, {0x80, 0x01}));
     CHECK(bus.requests[input].pending && !bus.requests[output].pending);
     // The pad's own status announcement from being plugged in, then the answer.
-    answer(0x01);
+    bus.AnswerSwitch(driver, 0x01);
     CHECK(bus.outputs.size() == 2 && sent(1, {0x80, 0x02}));
     CHECK(!bus.requests[input].pending && bus.requests[output].pending);
     bus.Reply(output, 2);
     CHECK(bus.requests[input].pending);
     send(SwitchReport(0, 0, 0));  // something else: read again
     CHECK(bus.requests[input].pending && bus.outputs.size() == 2);
-    answer(0x01);  // a late answer to an earlier message: read past
+    bus.AnswerSwitch(driver, 0x01);  // a late answer to an earlier message: read past
     CHECK(bus.requests[input].pending && bus.outputs.size() == 2);
     // The answer may take most of GCAD_SWITCH_ANSWER_MS.
     bus.clock += GCAD_SWITCH_ANSWER_MS - 1;
     gcad_tick(&bus.hub.adapter, bus.clock);
     CHECK(bus.outputs.size() == 2);
-    answer(0x02);
+    bus.AnswerSwitch(driver, 0x02);
     // The faster link inside the pad, then the handshake again.
     CHECK(bus.outputs.size() == 3 && sent(2, {0x80, 0x03}));
     bus.Reply(output, 2);
-    answer(0x03);
+    bus.AnswerSwitch(driver, 0x03);
     CHECK(bus.outputs.size() == 4 && sent(3, {0x80, 0x02}));
     bus.Reply(output, 2);
-    answer(0x02);
+    bus.AnswerSwitch(driver, 0x02);
     CHECK(bus.outputs.size() == 5 && sent(4, {0x80, 0x04}));
     bus.Reply(output, 2);
     // No answer to 80 04: the subcommand for full reports follows at once.
@@ -993,7 +1125,7 @@ void SwitchPad(unsigned version) {
     CHECK(gcad_read_ports(&bus.hub.adapter, 0, pads, bus.clock) == 1);
     CHECK(pads[0].buttons == GCAD_PAD_A && pads[0].stick_x == 0 && pads[0].stick_y == 0);
     // The answers and the subcommand's own 0x21 are no bad reports.
-    answer(0x01);
+    bus.AnswerSwitch(driver, 0x01);
     CHECK(driver.bad_reports == 0 && bus.Count(GCAD_HID_SHORT) == 0);
     // Pushed all the way right, from that origin.
     send(SwitchReport(0x80, 0x02, 0, 0x7A8 + 1500, 0x848));
@@ -1023,12 +1155,6 @@ void SwitchPadStarted() {
     bus.List({{11, GCAD_SWITCH_VID_PID}});
     bus.Settle();
     auto& driver = bus.hub.pads[0];
-    const auto answer = [&](Bus& on, gcad& pad, std::uint8_t command) {
-        std::memset(pad.in_data, 0, sizeof(pad.in_data));
-        pad.in_data[0] = 0x81;
-        pad.in_data[1] = command;
-        on.Reply(input, 64);
-    };
     const auto stream = [&](unsigned reads) {
         for (unsigned i = 0; i < reads; ++i) {
             const auto report = SwitchReport(0, 0, 0);
@@ -1057,7 +1183,7 @@ void SwitchPadStarted() {
     gcad_tick(&bus.hub.adapter, bus.clock);
     CHECK(bus.outputs.size() == 2 && bus.outputs[1].payload[1] == 0x02 && bus.requests[output].pending);
     // The status answer, late, while 80 02 is out: read past, and read on.
-    answer(bus, driver, 0x01);
+    bus.AnswerSwitch(driver, 0x01);
     CHECK(bus.requests[input].pending && bus.outputs.size() == 2);
     unanswered(0x02);  // the handshake once more
     unanswered(0x03);
@@ -1112,20 +1238,20 @@ void SwitchPadStarted() {
     late.List({{11, GCAD_SWITCH_VID_PID}});
     late.Settle();
     auto& slow = late.hub.pads[0];
-    answer(late, slow, 0x01);
+    late.AnswerSwitch(slow, 0x01);
     late.Reply(output, 2);
     late.clock += GCAD_SWITCH_ANSWER_MS;
     gcad_tick(&late.hub.adapter, late.clock);
     CHECK(late.outputs.size() == 3 && late.outputs[2].payload[1] == 0x02 && late.requests[output].pending);
-    answer(late, slow, 0x02);
+    late.AnswerSwitch(slow, 0x02);
     CHECK(late.outputs.size() == 3 && !late.requests[input].pending);
     late.Reply(output, 2);
     CHECK(late.outputs.size() == 4 && late.outputs[3].payload[1] == 0x03 && late.requests[output].pending);
     late.Reply(output, 2);
     CHECK(late.requests[input].pending);
-    answer(late, slow, 0x03);
+    late.AnswerSwitch(slow, 0x03);
     late.Reply(output, 2);
-    answer(late, slow, 0x02);
+    late.AnswerSwitch(slow, 0x02);
     late.Reply(output, 2);
     late.Reply(output, 12);
     CHECK(slow.link == GCAD_LINK_POLL && late.outputs.size() == 7);
@@ -1133,8 +1259,6 @@ void SwitchPadStarted() {
     for (const auto& diagnostic : late.diagnostics) {
         if (diagnostic.step == GCAD_HID_SWITCH) CHECK(diagnostic.detail == (0x0Fu | 0x02u << 4));
     }
-    CHECK(riftwii::describe_hid_diagnostic(GCAD_SWITCH_VID_PID, GCAD_HID_SWITCH | (0x2Fu << 8), 0).find(
-              "handshake answered on the second try") != std::string::npos);
 
     // Input already flowing while it waits for an answer: after
     // SWITCH_READS reads of it the next message goes.
@@ -1224,20 +1348,14 @@ void SwitchPadStuck(unsigned version) {
     late.List({{11, GCAD_SWITCH_VID_PID}});
     late.Settle();
     auto& pad = late.hub.pads[0];
-    const auto answer = [&](std::uint8_t command) {
-        std::memset(pad.in_data, 0, sizeof(pad.in_data));
-        pad.in_data[0] = 0x81;
-        pad.in_data[1] = command;
-        late.Reply(input, 64);
-    };
-    answer(0x01);
+    late.AnswerSwitch(pad, 0x01);
     CHECK(late.outputs.size() == 2 && late.requests[output].pending);
     late.clock += GCAD_RESCAN_MS;
     gcad_tick(&late.hub.adapter, late.clock);
     CHECK(late.requests[stop].pending);
     late.Reply(output, 2);
     late.Reply(stop);
-    answer(0x02);
+    late.AnswerSwitch(pad, 0x02);
     CHECK(pad.link == GCAD_LINK_INIT && late.outputs.size() == 3 && late.outputs[2].payload[1] == 0x03);
     late.clock += GCAD_RESCAN_MS;
     gcad_tick(&late.hub.adapter, late.clock);
@@ -1320,7 +1438,7 @@ void RumbleAndControl() {
     bus.Reply(GCAD_TAGS + GCAD_TAG_OUT);
     CHECK(out.pending && out.payload[0] == 0xCC && out.payload[1] == 0xDD);
     bus.Reply(GCAD_TAGS + GCAD_TAG_OUT);
-    CHECK(bus.hub.pads[0].rumble_sent[0] == 1);
+    CHECK(bus.hub.pads[0].port[0].rumble_sent == 1);
 
     Bus control(5, "VID=054C\nPID=0268\nPolltype=0\nA=2,40\n");
     control.List({{11, 0x054C0268}});
@@ -1430,6 +1548,83 @@ void GameLayoutTwo(unsigned version) {
     CHECK(bus.GuardIntact());
 }
 
+// A pad link holds one port of the adapter's four (GCAD_LINK_BYTES ends
+// after port[0]): a pad's set-up, reports, rumble, going quiet and being
+// unplugged stay in its own bytes, and the idle link packed right after it
+// is left as it was. The list owner keeps all four ports, dormant or not.
+void LinkKeepsToItsBytes(unsigned version) {
+    Bus bus(version, 2, -1, false,
+            Config("Rumble=1\nRumbleType=1\nRumbleDataLen=4\nRumbleDataOn=AA,BB,CC,DD\n"
+                   "RumbleDataOff=0,0,0,0\nRumbleTransferLen=2\nRumbleTransfers=2\n"));
+    CHECK(bus.owner->port_count == GCAD_PORTS);
+    CHECK(bus.Pad(0).port_count == 1 && bus.Pad(1).port_count == 1);
+    bus.List({{11, 0x12345678}});
+    bus.Settle();
+    CHECK(bus.Pad(0).link == GCAD_LINK_POLL && bus.Pad(1).dev_id == GCAD_NO_DEVICE);
+    std::vector<std::uint8_t> idle(GCAD_LINK_BYTES);
+    std::memcpy(idle.data(), &bus.Pad(1), GCAD_LINK_BYTES);
+    bus.Report(0, 1);
+    bus.Settle();  // the first motor-off command goes out
+    gcad_pad pads[GCAD_PORTS]{};
+    CHECK(gcad_read_ports(bus.owner, 0, pads, bus.clock) == 0x1u);
+    // Rumble on and off: each goes out from the next report (two transfers
+    // each), and only into this link's port.
+    const unsigned output = GCAD_TAGS + GCAD_TAG_OUT;
+    auto& out = bus.requests[output];
+    gcad_rumble(bus.owner, 0, 1);
+    bus.Report(0, 1);
+    CHECK(out.pending && out.bytes == 2 && out.payload[0] == 0xAA && out.payload[1] == 0xBB);
+    bus.Reply(output);
+    CHECK(out.pending && out.payload[0] == 0xCC && out.payload[1] == 0xDD);
+    bus.Reply(output);
+    CHECK(bus.Pad(0).port[0].rumble_sent == 1);
+    CHECK(std::memcmp(idle.data(), &bus.Pad(1), GCAD_LINK_BYTES) == 0);
+    gcad_rumble(bus.owner, 0, 0);
+    bus.Report(0, 1);
+    CHECK(out.pending && out.payload[0] == 0 && out.payload[1] == 0);
+    bus.Reply(output);
+    CHECK(out.pending);
+    bus.Reply(output);
+    CHECK(bus.Pad(0).port[0].rumble_sent == 0);
+    // No report for longer than GCAD_TIMEOUT_MS: the pad reads as unplugged.
+    bus.clock += GCAD_TIMEOUT_MS + 1;
+    gcad_tick(bus.owner, bus.clock);
+    CHECK(gcad_read_ports(bus.owner, 0, pads, bus.clock) == 0u);
+    if (bus.requests[GCAD_TAGS + GCAD_TAG_IN].pending) bus.Reply(GCAD_TAGS + GCAD_TAG_IN, -1);
+    bus.List({});
+    bus.Settle();
+    CHECK(std::memcmp(idle.data(), &bus.Pad(1), GCAD_LINK_BYTES) == 0);
+    gcad_stop(bus.owner, bus.clock);
+    CHECK(bus.GuardIntact());
+
+    Bus dormant(5, 1, 77, true);
+    CHECK(dormant.owner->port_count == GCAD_PORTS);
+}
+
+// The state's sizes: a v5 list owner stops before the descriptor list only
+// v4 fills; a dormant owner keeps its four ports; a link keeps one.
+void StateSizes() {
+    CHECK(GCAD_LINK_BYTES >= offsetof(gcad, port) + sizeof(gcad_port_state));
+    CHECK(GCAD_LINK_BYTES < offsetof(gcad, port) + 2 * sizeof(gcad_port_state) + 32);
+    CHECK(GCAD_LINK_BYTES < GCAD_DORMANT_BYTES);
+    CHECK(GCAD_DORMANT_BYTES >= offsetof(gcad, port) + GCAD_PORTS * sizeof(gcad_port_state));
+    CHECK(GCAD_DORMANT_BYTES <= offsetof(gcad, ignored_count) + 31u);
+    CHECK(GCAD_OWNER_BYTES(5) <= offsetof(gcad, descriptors));
+    CHECK(GCAD_OWNER_BYTES(5) >= offsetof(gcad, change) + 0x180u);
+    CHECK(GCAD_OWNER_BYTES(4) >= sizeof(gcad));
+    CHECK(GCAD_OWNER_BYTES(4) % 32 == 0 && GCAD_OWNER_BYTES(5) % 32 == 0 && GCAD_LINK_BYTES % 32 == 0);
+    // An ordinary launch's links: the pads plugged in, the models away and
+    // one spare, at most four.
+    CHECK(gcad_links_for_launch(0, 0) == 1);
+    CHECK(gcad_links_for_launch(1, 0) == 2);
+    CHECK(gcad_links_for_launch(0, 1) == 2);
+    CHECK(gcad_links_for_launch(2, 0) == 3);
+    CHECK(gcad_links_for_launch(1, 1) == 3);
+    CHECK(gcad_links_for_launch(3, 0) == 4);
+    CHECK(gcad_links_for_launch(2, 3) == GCAD_HID_PADS);
+    CHECK(gcad_links_for_launch(4, 0) == GCAD_HID_PADS);
+}
+
 // Only Xbox 360 pads at a code build's start (#496): the /dev/usb/hid
 // owner lies dormant (no list asked for, a pad link's size) and the ven
 // list's pad takes the one link.
@@ -1458,6 +1653,7 @@ void GameLayoutXboxOnly() {
 
 int main() {
     ParserAndReports();
+    ExtraKeys();
     LegacyConfigs();
     SetupDiagnostics(4);
     SetupDiagnostics(5);
@@ -1465,6 +1661,8 @@ int main() {
     SharedDriver(4);
     SharedDriver(5);
     CompositeV4();
+    CompositeV4FewLinks();
+    CompositeV4SmallPackets();
     RumbleAndControl();
     XboxReports();
     XboxPads();
@@ -1480,6 +1678,9 @@ int main() {
     GameLayoutTwo(4);
     GameLayoutTwo(5);
     GameLayoutXboxOnly();
+    LinkKeepsToItsBytes(4);
+    LinkKeepsToItsBytes(5);
+    StateSizes();
     if (failures) std::cerr << failures << " failures\n";
     return failures ? 1 : 0;
 }

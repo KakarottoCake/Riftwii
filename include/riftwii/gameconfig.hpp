@@ -46,4 +46,27 @@ struct GameConfig {
 // prefix): their lines add up in file order, later values winning.
 GameConfig parse_gameconfig(const std::string& text, const std::string& game_id);
 
+// Where install_cheats lets a poke write, and where a pokeifequal may look:
+// whole words, from `lowest` to `highest` (a word's first byte) and
+// `check_highest`.
+struct PokeLimits {
+    std::uint32_t lowest = 0;
+    std::uint32_t highest = 0;
+    std::uint32_t check_highest = 0;
+};
+// Whether install_cheats writes `p` at all (its address in the limits), and
+// whether a pokeifequal's check address is one it reads (else it is skipped).
+bool poke_target_ok(const GamePoke& p, const PokeLimits& limits);
+bool poke_check_ok(const GamePoke& p, const PokeLimits& limits);
+
+// Applies to a code list (`bytes` long, as written at `list_start`) the
+// pokes that land in it, in place, as install_cheats leaves it before the
+// codes' first run (the pokes it skips, skipped). A pokeifequal into the
+// list can't be judged before then (what it checks is only there at
+// install): false, with the list left as it was. With `list` null nothing
+// is written, and `lands` only tells whether a poke would change it, so the
+// caller copies the list only when one does.
+bool poke_code_list(std::uint8_t* list, std::size_t bytes, std::uint32_t list_start,
+                    const std::vector<GamePoke>& pokes, const PokeLimits& limits, bool* lands = nullptr);
+
 }  // namespace riftwii

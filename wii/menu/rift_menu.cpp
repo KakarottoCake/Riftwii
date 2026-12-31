@@ -5,18 +5,10 @@
  * RiftWii
  *
  * rift_menu.cpp
- * The frontend, in a light Wii-Menu-like look (skin.hpp):
- *   Home      the games on the SD card and the USB drive as a page of
- *             tiles (plus the disc drive), a filter (games with mods, the
- *             default, or all games), the clock, and Settings.
- *   Game      the picked game's page: Mods (its own page, where A turns a
- *             pack on or off and steps its options), Saves, Cheats and
- *             the picture settings; Start leaves for the boot.
- *   Settings  the menu IOS, rescan and exit.
- * On Start the last frame stays on screen and the boot log prints into
- * its white card (see main.cpp). The launch state itself
- * (riftwii/launch.hpp) is host-tested; this file only draws and reads the
- * pads. Built on the vendored libwiigui template.
+ * The Wii menu, built on the vendored libwiigui template. Home shows
+ * the selected view as tiles or a shelf. A game's page manages its
+ * packs, saves, cheats and settings. Start hands the selection to the
+ * launcher and leaves the launch screen up while the game loads.
  ***************************************************************************/
 
 #include <malloc.h>
@@ -30,6 +22,7 @@
 #include <strings.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -45,13 +38,22 @@
 #include <wiiuse/wpad.h>
 #include <ogc/lwp_watchdog.h>
 
+#include "gui_motion.hpp"
 #include "libwiigui/gui.h"
 #include "transition.hpp"
+#include "riftwii/makefolders.hpp"
+#include "riftwii/menumotion.hpp"
+#include "netplayarm.hpp"
+#include "netwire.hpp"
+#include "textfile.hpp"
 #include "drawtrace.hpp"
 #include "gui_flowlist.hpp"
 #include "gui_prompts.hpp"
 #include "gui_tiles.hpp"
+#include "textmarquee.hpp"
 #include "gui_busy.hpp"
+#include "artfolder.hpp"
+#include "homeremember.hpp"
 #include "memlimits.hpp"
 #include "ctgpr.hpp"
 #include "d2xsd.hpp"
@@ -60,12 +62,22 @@
 #include "vsdimage.hpp"
 #include "wfsdrive.hpp"
 #include "appicon.hpp"
+#include "meetsession.hpp"
+#include "roomfetch.hpp"
+#include "riftwii/ctgpchain.hpp"
+#include "riftwii/ctgppending.hpp"
+#include "riftwii/playtime.hpp"
+#include "riftwii/timeleft.hpp"
+#include "riftwii/ctgprsave.hpp"
+#include "riftwii/ctgpupdate.hpp"
+#include "ctgpupdatenet.hpp"
 #include "riftwii/modart.hpp"
 #include "bannerplay.hpp"
 #include "banners.hpp"
 #include "bannersound.hpp"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/offlinegames.hpp"
+#include "riftwii/miidb.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/homeorder.hpp"
 #include "riftwii/bnr.hpp"
@@ -86,6 +98,7 @@
 #include "riftwii/gcimport.hpp"
 #include "riftwii/gcreal.hpp"
 #include "gcrealcard.hpp"
+#include "gcrealcheck.hpp"
 #include "sdfile.hpp"
 #include <ogc/card.h>
 #include "riftwii/gccard.hpp"
@@ -94,12 +107,19 @@
 #include "riftwii/update.hpp"
 #include "gui_gamegrid.hpp"
 #include "gui_searchkeys.hpp"
+#include "pluginscreen.hpp"
+#include "plugins.hpp"
+#include "riftwii/plugin_appstore.h"
 #include "guiscript.hpp"
 #include "credits.hpp"
 #include "gcadapter.hpp"
+#include "nintendontimport.hpp"
+#include "riftwii/hidimport.hpp"
 #include "padcalstore.hpp"
 #include "usbinput.hpp"
 #include "startupinput.hpp"
+#include "playerassign.hpp"
+#include "wpadqueue.hpp"
 #include "ratingbadge.hpp"
 #include "skin.hpp"
 #include "ciso_face_png.h"
@@ -113,10 +133,12 @@
 #include "themesounds.hpp"
 #include "wiimenusounds.hpp"
 #include "themestore.hpp"
+#include "savedownload.hpp"
 #include "screenshot.hpp"
 #include "boot.hpp"
 #include "di.hpp"
 #include "nandchannels.hpp"
+#include "poweronboot.hpp"
 #include "demo.h"
 #include "input.h"
 #include "riftwii/apply.hpp"
@@ -125,6 +147,7 @@
 #include "gecko.hpp"
 #include "codemodstart.hpp"
 #include "gclaunch.hpp"
+#include "tvshape.hpp"
 #include "gcplugin.hpp"
 #include "gc_crash.h"
 #include "riftwii/gccrash.hpp"
@@ -138,6 +161,7 @@
 #include "loadersettings.hpp"
 #include "memorybudget.hpp"
 #include "log.hpp"
+#include "sdwritecheck.hpp"
 #include "ios_reload.hpp"
 #include "menuios.hpp"
 #include "usbprobe.hpp"
@@ -150,29 +174,47 @@
 #include "riitagview.hpp"
 #include "channel.hpp"
 #include "riftwii/settingsfile.hpp"
+#include "riftwii/sharednand.hpp"
 #include "riftwii/gamepage.hpp"
+#include "riftwii/plugin_netplay.h"
+#include "riftwii/netplaypacks.hpp"
+#include "umsdev.hpp"
 #include "gamefiles.hpp"
 #include "riftwii/textlines.hpp"
+#include <network.h>
 #include "netpacks.hpp"
 #include "netsock.hpp"
+#include "riftwii/gclan.hpp"
+#include "netshares.hpp"
+#include "netlaunch.hpp"
 #include "sharednandfind.hpp"
+#include "emunandmanage.hpp"
+#include "riftwii/emunand.hpp"
 #include "otpkey.hpp"
 #include "wadinstall.hpp"
 #include "disccopy.hpp"
 #include "wadfolder.hpp"
 #include "homebrew.hpp"
+#include "riftwii/appmeta.hpp"
 #include "video.h"
 #include <fat.h>
 #include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
 #include "riftwii/sdhotplug.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/timetext.hpp"
+#include "riftwii/netsavekeep.hpp"
+#include "riftwii/saveinstall.hpp"
+#include "boundeddir.hpp"
+#include "d2xsave.hpp"
+#include "netsavepack.hpp"
 
 namespace transition = riftwii::wii::transition;
 
 #define THREAD_SLEEP 100
 
 using riftwii::wii::logf;
+using riftwii::wii::OrderList;
 using riftwii::wii::ScanPackages;
 using riftwii::wii::SaveChoices;
 using riftwii::wii::CompileSelection;
@@ -190,7 +232,6 @@ static std::atomic<unsigned> g_busyWaits{0};
 // even while a transition keeps the windows from receiving their updates.
 static bool g_countdownInputActive = false;
 static bool g_countdownCancelled = false;
-static bool MenuButtonHeld();
 class BusyScope {
 public:
 	BusyScope() { g_busyWaits.fetch_add(1, std::memory_order_relaxed); }
@@ -216,7 +257,6 @@ static const char* ScreenName(int menu)
 		case MENU_OPTIONS: return "settings";
 		case MENU_LAUNCH: return "launch";
 		case MENU_BOOT: return "boot unmodified";
-		case MENU_DUMP: return "dump";
 		case MENU_SOURCE: return "home";
 		case MENU_CHANNEL: return "channel";
 		case MENU_NEEDS_SD: return "needs an SD card";
@@ -245,9 +285,7 @@ static bool launchPopup = false;
 // The Wii's screen burn-in reduction (Wii Settings): while it is on, the
 // menu dims after five idle minutes, as the Wii Menu does. A button, a
 // stick or a moved pointer brings it back; that press does nothing else.
-#ifndef RIFTWII_DIM_SECONDS
-#define RIFTWII_DIM_SECONDS 300
-#endif
+static constexpr unsigned kDimSeconds = 300;
 static bool dimAllowed = false;
 static u64 lastActive = 0;
 // An update is running (RunUpdate): its card writes can last longer than the
@@ -340,11 +378,14 @@ static void LogWoke(unsigned used)
 	logf("Screen woke: %s; %s\n", by.c_str(), AdapterState().c_str());
 }
 
-static bool AnyHeld()
+// Waking the screen waits only for held buttons to clear. A countdown
+// also counts the first frame of a new press.
+static bool MenuButtonHeld(bool includePresses = true)
 {
-	for (int i = 0; i < 4; ++i) {
-		const GuiTrigger& t = userInput[i];
-		if (t.pad.btns_h || t.wiidrcdata.btns_h || (t.wpad && t.wpad->btns_h)) return true;
+	for (const GuiTrigger& input : userInput) {
+		if (input.pad.btns_h || input.wiidrcdata.btns_h || (input.wpad && input.wpad->btns_h)) return true;
+		if (includePresses && (input.pad.btns_d || input.wiidrcdata.btns_d || (input.wpad && input.wpad->btns_d)))
+			return true;
 	}
 	return false;
 }
@@ -429,6 +470,7 @@ static const s32 kPowerFromNobody = -1;
 static const s32 kPowerFromConsole = 100;
 static volatile s32 g_powerSource = kPowerFromNobody;
 static void LogPowerOffSource();
+static void PowerPressed();
 
 static void *
 UpdateGUI(void *arg)
@@ -488,7 +530,7 @@ UpdateGUI(void *arg)
 				dimLogged = false;
 				lastActive = now;
 			}
-			const bool idle = dimAllowed && !updateRunning && diff_sec(lastActive, now) >= RIFTWII_DIM_SECONDS;
+			const bool idle = dimAllowed && !updateRunning && diff_sec(lastActive, now) >= kDimSeconds;
 			if (idle && !dimLogged) {
 				LogDimmed(now);
 				dimLogged = true;
@@ -502,7 +544,7 @@ UpdateGUI(void *arg)
 				(void)riftwii::wii::TakeSearchHold();
 				riftwii::wii::SpendHeldPresses();
 			}
-			if (swallowInput && !AnyHeld()) swallowInput = false;
+			if (swallowInput && !MenuButtonHeld(false)) swallowInput = false;
 			riftwii::wii::GuiPhase("transition start");
 			riftwii::wii::transition::FrameStart();
 			// Before anything is drawn: they use the frame buffer's corner.
@@ -540,6 +582,7 @@ UpdateGUI(void *arg)
 			Menu_Render();
 			riftwii::wii::GuiPhase("after the frame");
 			riftwii::wii::GuiScriptAfterFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
+			if (riftwii::wii::GuiScriptPowerOff()) PowerPressed();
 			if (!launchPopup)
 				riftwii::wii::ScreenshotAfterFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
 
@@ -556,7 +599,7 @@ UpdateGUI(void *arg)
 				logf("Exit: waiting for the card writes to finish\n");
 				toldWaiting = true;
 			}
-			if(ExitRequested && !riftwii::wii::CardWritesBusy())
+			if(ExitRequested && riftwii::wii::CloseCardWrites())
 			{
 				// The power button fades out more slowly, as the Wii Menu does.
 				const int step = ExitRequested == kExitPowerButton ? 6 : 15;
@@ -736,6 +779,8 @@ static void* MenuWatchdog(void*)
 				       (userInput[c].pad.btns_h & PAD_BUTTON_START);
 			home = home || (userInput[0].wiidrcdata.btns_h & WIIDRC_BUTTON_HOME);
 		}
+		if (ExitRequested != kExitPowerButton && !home && !g_resetPressed) continue;
+		if (!riftwii::wii::CloseCardWrites()) continue;  // one began since the check above
 		// No log line here: the menu is stuck, usually on the SD card, and a
 		// write to the log could wait on that card and keep the Wii on.
 		if (ExitRequested == kExitPowerButton) {
@@ -748,7 +793,7 @@ static void* MenuWatchdog(void*)
 			riftwii::di::stop_motor(riftwii::di::kStopMotorTimeoutMs, ignored);
 			SYS_ResetSystem(SYS_POWEROFF, 0, 0);
 		}
-		if (home || g_resetPressed) SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+		SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 	}
 	return nullptr;
 }
@@ -758,8 +803,11 @@ void MenuWatchdogStop()
 	g_watchdogOn = false;
 }
 
+static void LendPluginScreenHelpers();
+
 void InitGUIThreads()
 {
+	LendPluginScreenHelpers();
 	dimAllowed = CONF_Init() >= 0 && CONF_GetScreenSaverMode() == 1;
 	SYS_SetPowerCallback(PowerPressed);
 	SYS_SetResetCallback(ResetPressed);
@@ -778,6 +826,38 @@ static void Place(GuiText& t, int x, int y, bool centre = false)
 {
 	t.SetAlignment(centre ? ALIGN_H::CENTRE : ALIGN_H::LEFT, ALIGN_V::TOP);
 	t.SetPosition(x, y);
+}
+
+// A text that rolls up when it is longer than its lines (SCROLL::VERTICAL).
+// GuiText::SetText starts the roll over from the top, and pages set their
+// help note on every pass of their loop: given the text it already shows,
+// this one keeps its place, so a long note gets past its first lines. It
+// compares with the text it really holds, so a change made through a
+// GuiText& (WaitForDriveScan) counts too.
+struct RollingText : GuiText {
+	using GuiText::GuiText;
+	bool Shows(const char* t) const { return t && origText && std::strcmp(t, origText) == 0; }
+	void SetText(const char* t)
+	{
+		if (Shows(t)) return;
+		GuiText::SetText(t);
+	}
+};
+
+// Keep the familiar 40-pixel inset at 4:3. Wider pages retain the TV's
+// five-percent margin plus eight pixels for the cards' soft shadows.
+struct PageBounds {
+	int left = 40, right = 600;
+	int Width() const { return right - left; }
+};
+
+static PageBounds WidePageBounds()
+{
+	f32 safeX, safeW;
+	Menu_SafeArea(&safeX, &safeW);
+	const int inset = static_cast<int>(std::ceil(safeW * 0.05f)) + 8;
+	return {static_cast<int>(std::ceil(safeX)) + inset,
+		static_cast<int>(std::floor(safeX + safeW)) - inset};
 }
 
 // The `n`th lowest set bit of `mask`, or 0.
@@ -891,6 +971,35 @@ static void ClearStaleButtons(std::initializer_list<GuiButton*> buttons) {
 		if (b->GetState() == STATE::SELECTED) b->ResetState();
 }
 
+// Triggers `target` on an A press after `window`'s children have updated, so
+// pointing at another button (the star, arrows, Settings or Cancel) never
+// sets `target` to STATE::CLICKED or plays its press dip.
+// A Wii Remote with a live pointer presses `target` only through its own
+// SIMPLE trigger, so A on an empty spot does nothing; without a pointer, or on Classic, GameCube or GamePad A, it presses
+// `target` unless another child already took the press or holds focus.
+static void TriggerDefaultButtonA(GuiWindow& window, GuiButton& target, GuiTrigger* t)
+{
+	if (!t || !target.IsClickable()) return;
+	const u32 wii = t->wpad ? t->wpad->btns_d : 0;
+	const bool pointerValid = t->wpad && t->wpad->ir.valid;
+	const bool remoteA = !pointerValid && (wii & 0xFFFFu) == WPAD_BUTTON_A;
+	const bool classicA = t->wpad && t->wpad->exp.type == EXP_CLASSIC &&
+		(wii >> 16) == (WPAD_CLASSIC_BUTTON_A >> 16);
+	const bool padA = t->pad.btns_d == PAD_BUTTON_A;
+	const bool drcA = t->wiidrcdata.btns_d == WIIDRC_BUTTON_A;
+	if (!remoteA && !classicA && !padA && !drcA) return;
+	const u32 count = window.GetSize();
+	for (u32 i = 0; i < count; ++i) {
+		GuiElement* element = window.GetGuiElementAt(i);
+		if (!element || element == &target) continue;
+		if (element->GetState() == STATE::CLICKED) return;
+		if (element->GetState() == STATE::SELECTED &&
+			(element->GetStateChan() == t->chan || element->GetStateChan() == -1))
+			return;
+	}
+	target.SetState(STATE::CLICKED, t->chan);
+}
+
 // Flattened to one capped row: raw driver errors are sentences.
 static std::string FlatCapped(const std::string& text, std::size_t max)
 {
@@ -906,6 +1015,19 @@ static std::string FlatCapped(const std::string& text, std::size_t max)
 		std::size_t cut = max;  // not inside a UTF-8 character
 		while (cut > 0 && (static_cast<unsigned char>(flat[cut]) & 0xC0) == 0x80) --cut;
 		flat = flat.substr(0, cut) + "...";
+	}
+	return flat;
+}
+
+// FlatCapped, but `max` counts characters, not bytes: a note in Russian or
+// Japanese gets as many letters as one in English (2 or 3 bytes each in UTF-8).
+static std::string FlatCappedChars(const std::string& text, std::size_t max)
+{
+	std::string flat = FlatCapped(text, std::string::npos);
+	std::size_t chars = 0;
+	for (std::size_t i = 0; i < flat.size(); ++i) {
+		if ((static_cast<unsigned char>(flat[i]) & 0xC0) == 0x80) continue;  // inside a character
+		if (chars++ == max) return flat.substr(0, i) + "...";
 	}
 	return flat;
 }
@@ -1004,22 +1126,21 @@ static std::string MusicFileNote(const std::string& choice)
 {
 	const std::string problem = riftwii::wii::MenuMusicPickProblem();
 	if (problem == "waiting")
-		return tr("Your music is on the USB drive. It starts once RiftWii has read the drive.");
+		return tr("Your music starts when the USB drive is ready.");
+	if (problem == "usb_off")
+		return tr("Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them.");
 	if (problem == "failed")
-		return tr("Nothing in {1} could be played, so RiftWii's own music plays. Press A to pick something else.",
+		return tr("Nothing in {1} played. Press A to pick other music.",
 			{FlatCapped(choice, 60)});
-	return tr("Your own menu music: a song, a playlist or a whole folder shuffled, from the SD card or the USB drive. Press A to pick it.");
+	return tr("Choose a song, playlist or folder for the menu.");
 }
 
 static std::string ReturnToNote()
 {
-	// A test switch in settings.txt turns it off whatever this says.
-	if (riftwii::wii::debug_off("returnto"))
-		return tr("Off for testing: settings.txt has \"debug_off = returnto\", so games go back to the Wii Menu. Press A here to take that switch out.");
 	if (riftwii::wii::Settings().return_to == "menu")
-		return tr("Quitting a game with the HOME Menu's Wii Menu button goes to the Wii Menu.");
+		return tr("Quit from the HOME Menu to return to the Wii Menu.");
 	unsigned version = 0;
-	return riftwii::wii::ChannelInstalled(version) ? tr("Quitting a game with the HOME Menu's Wii Menu button brings you back to RiftWii. It needs the RiftWii channel installed.") : tr("Quitting a game with the HOME Menu's Wii Menu button can bring you back to RiftWii once the RiftWii channel is installed (Settings).");
+	return riftwii::wii::ChannelInstalled(version) ? tr("Quit from the HOME Menu to return to RiftWii.") : tr("Install the RiftWii channel to return here when you quit a game.");
 }
 static const char* HomeSourceName(const std::string& v)
 {
@@ -1031,11 +1152,17 @@ static std::string HomeSourceNote(const std::string& v)
 {
 	if (v == "gamecube") {
 		// With the SD scan off, only the USB drive's games/ folder is read.
+		// Both off: only GameCube games on network shares are left.
+		if (riftwii::wii::Settings().sd_games == "off" && riftwii::wii::Settings().usb_games == "off")
+			return tr("Show only GameCube games on network shares because SD and USB game search are off.");
 		if (riftwii::wii::Settings().sd_games == "off")
-			return tr("Home lists the GameCube games only, from usb:/games (the SD card is not searched).");
-		return tr("Home lists the GameCube games only, from sd:/games and usb:/games.");
+			return tr("Show only GameCube games from USB because SD game search is off.");
+		// With the USB drive off, only the SD card's games/ folder is read.
+		if (riftwii::wii::Settings().usb_games == "off")
+			return tr("Show only GameCube games from the SD card and network shares because USB game search is off.");
+		return tr("Show only GameCube games from SD and USB.");
 	}
-	return tr("Which games Home lists: every drive's and the Wii's own, or one place's only. With a game on both drives, one copy is enough.");
+	return tr("Show all your games, or only the ones on one drive or on the Wii itself.");
 }
 
 static const char* HomeSortName(const std::string& v)
@@ -1128,9 +1255,23 @@ static std::string PackSummary(const riftwii::LaunchPackage& p)
 // The Home views, stepped with 1; the one last used is remembered in
 // settings.txt ("view").
 enum class Filter { Mods, All, Wii, GameCube, Homebrew, Emulators, Recent, Favorites };
-static constexpr Filter kHomeFilters[] = {
-	Filter::Mods, Filter::All, Filter::Wii, Filter::GameCube, Filter::Homebrew, Filter::Emulators, Filter::Recent,
-	Filter::Favorites
+struct HomeFilter {
+	Filter filter;
+	const char* key;
+	const char* label;
+	const char* shortLabel;  // The Wii Menu bar has room for just one line.
+	const skin::Tex* icon;
+};
+
+static const HomeFilter kHomeFilters[] = {
+	{Filter::Mods, "mods", "Mods", "Mods", &skin::iconMods},
+	{Filter::All, "all", "All games", "All games", &skin::iconDrives},
+	{Filter::Wii, "wii", "Wii games", "Wii", &skin::iconWii},
+	{Filter::GameCube, "gamecube", "GameCube games", "GameCube", &skin::iconGameCube},
+	{Filter::Homebrew, "homebrew", "Homebrew", "Homebrew", &skin::iconHome},
+	{Filter::Emulators, "emulators", "Emulators", "Emulators", &skin::iconControllers},
+	{Filter::Recent, "recent", "Recently played", "Recent", &skin::iconPlay},
+	{Filter::Favorites, "favorites", "Favourites", "Favourites", &skin::iconStarOn},
 };
 static constexpr int kHomeFilterCount = sizeof(kHomeFilters) / sizeof(kHomeFilters[0]);
 static Filter g_filter = Filter::Mods;
@@ -1143,47 +1284,13 @@ static bool g_focusRestored = false;  // opened on the last game played
 // homescan.hpp).
 static riftwii::PackIndex g_packs;
 
-static const char* FilterLabel(Filter f)
+static const HomeFilter& FilterInfo(Filter filter)
 {
-	switch (f) {
-		case Filter::Mods: return "Games with mods";
-		case Filter::Wii: return "Wii games";
-		case Filter::GameCube: return "GameCube games";
-		case Filter::Homebrew: return "Homebrew";
-		case Filter::Emulators: return "Emulators";
-		case Filter::Recent: return "Recently played";
-		case Filter::Favorites: return "Favourites";
-		default: return "All games";
-	}
+	for (const auto& view : kHomeFilters)
+		if (view.filter == filter) return view;
+	return kHomeFilters[1];  // All games
 }
-// For the Wii Menu's bar, whose corner left of the dip holds one short
-// line ("Recently played" wrapped onto the round button below).
-static const char* FilterShortLabel(Filter f)
-{
-	switch (f) {
-		case Filter::Mods: return "Mods";
-		case Filter::Wii: return "Wii";
-		case Filter::GameCube: return "GameCube";
-		case Filter::Homebrew: return "Homebrew";
-		case Filter::Emulators: return "Emulators";
-		case Filter::Recent: return "Recent";
-		case Filter::Favorites: return "Favourites";
-		default: return "All games";
-	}
-}
-static const char* FilterKey(Filter f)
-{
-	switch (f) {
-		case Filter::Mods: return "mods";
-		case Filter::Wii: return "wii";
-		case Filter::GameCube: return "gamecube";
-		case Filter::Homebrew: return "homebrew";
-		case Filter::Emulators: return "emulators";
-		case Filter::Recent: return "recent";
-		case Filter::Favorites: return "favorites";
-		default: return "all";
-	}
-}
+
 static void LoadFilter()
 {
 	if (g_filterLoaded) return;
@@ -1191,13 +1298,9 @@ static void LoadFilter()
 	const auto& other = riftwii::wii::Settings().other;
 	const auto it = other.find("view");
 	if (it == other.end()) return;
-	if (it->second == "all") g_filter = Filter::All;
-	else if (it->second == "wii") g_filter = Filter::Wii;
-	else if (it->second == "gamecube") g_filter = Filter::GameCube;
-	else if (it->second == "homebrew") g_filter = Filter::Homebrew;
-	else if (it->second == "emulators") g_filter = Filter::Emulators;
-	else if (it->second == "recent") g_filter = Filter::Recent;
-	else if (it->second == "favorites") g_filter = Filter::Favorites;
+	for (const auto& view : kHomeFilters) {
+		if (view.filter != Filter::Mods && it->second == view.key) g_filter = view.filter;
+	}
 }
 
 // The GameTDB genre Home shows (B with Down or Up), as GameTDB spells it;
@@ -1216,7 +1319,6 @@ static std::string TrimSearch(const std::string& typed)
 	return from == std::string::npos ? "" : typed.substr(from, typed.find_last_not_of(' ') - from + 1);
 }
 
-// Every word of `typed` is in the name or the game ID, in any order.
 // A searched word that names the GameCube: "gc", or "gamecube" or the
 // start of it ("game" alone is too common: it is in many names).
 static bool NamesGameCube(const std::string& word)
@@ -1245,7 +1347,7 @@ static bool MatchesSearch(const std::string& name, const std::string& id, bool g
 
 struct HomeEntry {
 	// Channel: a WiiWare or Virtual Console game installed on the Wii
-	enum class Kind { Disc, Usb, Sd, Channel, App, Emulator } kind;
+	enum class Kind { Disc, Usb, Sd, Network, Channel, App, Emulator } kind;
 	std::size_t index;
 	// One of the game's profiles (riftwii/profiles.hpp): its key. Empty for
 	// the game's own tile.
@@ -1253,6 +1355,16 @@ struct HomeEntry {
 	// What the search reads: the tile's name (and a profile's game's name).
 	std::string searchName;
 };
+
+// Network games live only in memory. The remembered Home list contains
+// drive paths, never a share's private connection settings. ImageGame is
+// used only for the common tile metadata, never for local image reads.
+static std::vector<riftwii::netshare::Game> g_networkGames;
+static std::vector<riftwii::wii::ImageGame> g_networkTiles;
+static bool g_networkScanDue = false;
+static bool g_networkScanStarted = false;
+static bool g_networkScanAbsent = false;
+static bool g_networkScanDiscard = false;
 
 // B held on the search button: a game at random from the ones Home shows.
 // Not the disc drive's tile or a homebrew app, and not a profile's tile
@@ -1283,7 +1395,7 @@ static std::string ChannelName(const riftwii::wii::NandChannel& c)
 // its disc, a channel's from the Wii's memory.
 static bool StoreEntryBanner(const FrontendState& state, const HomeEntry& e, std::string& why)
 {
-	if (e.kind == HomeEntry::Kind::App || e.kind == HomeEntry::Kind::Emulator) return false;
+	if (e.kind == HomeEntry::Kind::App || e.kind == HomeEntry::Kind::Emulator || e.kind == HomeEntry::Kind::Network) return false;
 	if (e.kind == HomeEntry::Kind::Channel) return riftwii::wii::StoreChannelBanner(state.channels[e.index], why);
 	const riftwii::wii::ImageGame& game = e.kind == HomeEntry::Kind::Usb ? state.usb_catalog.games[e.index]
 		: state.sd_catalog.games[e.index];
@@ -1300,10 +1412,12 @@ static std::string GameName(const riftwii::wii::ImageGame& g)
 // (a drive, or the Wii's own channels) and its ID.
 static std::string HomeKey(const FrontendState& state, const HomeEntry& entry)
 {
+	if (entry.kind == HomeEntry::Kind::Network)
+		return riftwii::netshare::game_key(g_networkGames[entry.index]);
 	if (entry.kind == HomeEntry::Kind::Emulator) return state.emulators.games[entry.index].key;
 	if (entry.kind == HomeEntry::Kind::App) {
 		const auto& apps = riftwii::wii::HomebrewApps();
-		return entry.index < apps.size() ? "app:" + apps[entry.index].folder : std::string();
+		return entry.index < apps.size() ? riftwii::app_tile_key(apps[entry.index].folder) : std::string();
 	}
 	if (entry.kind == HomeEntry::Kind::Channel)
 		return riftwii::home_order_key("wii", state.channels[entry.index].game_id, 0);
@@ -1338,20 +1452,29 @@ static std::string GameInfoKey(const std::string& id, bool channel)
 	return channel && id.size() >= 4 ? id.substr(0, 4) : id;
 }
 
-// What parental controls (riftwii/parental.hpp) do with the game `id`
-// (`channel`: a Wii channel's): its age from GameTDB's rating, as the
-// About page's cache has it. A game the cache does not know yet counts as
-// unrated here; Start reads the database for it first (parentalAllows).
+// The chosen entry describes the tile, not the game used for launch checks.
+static std::string TileDetailsId(const FrontendState& state)
+{
+	if (!state.profile_key.empty()) {
+		const riftwii::Profile* profile = riftwii::wii::Profiles().find(state.profile_key);
+		if (profile && !profile->gametdb_id.empty()) return profile->gametdb_id;
+	}
+	return GameInfoKey(state.game_id, state.use_channel);
+}
+
 // The youngest age the game `id`'s rating is for, -1 when it has none the
 // cache knows (riftwii/parental.hpp).
 static int RatedAgeFor(const std::string& id, bool channel)
 {
-	std::string system, rating;
 	const std::string key = GameInfoKey(id, channel);
-	if (key.empty() || !riftwii::wii::PeekGameRating(key, system, rating)) return -1;
-	return riftwii::rating_minimum_age(system, rating);
+	const auto* info = key.empty() ? nullptr : riftwii::wii::PeekGameInfo(key);
+	return info ? riftwii::rating_minimum_age(info->rating_system, info->rating) : -1;
 }
 
+// What parental controls (riftwii/parental.hpp) do with the game `id`
+// (`channel`: a Wii channel's): its age from GameTDB's rating, as the
+// About page's cache has it. A game the cache does not know yet counts as
+// unrated here; Start reads the database for it first (parentalAllows).
 static riftwii::ParentalVerdict ParentalVerdictFor(const std::string& id, bool channel)
 {
 	const riftwii::ParentalRules rules = riftwii::parental_rules(riftwii::wii::Settings());
@@ -1361,10 +1484,10 @@ static riftwii::ParentalVerdict ParentalVerdictFor(const std::string& id, bool c
 
 // The games in Settings > Home > Home order (`ordered`; else A to Z), before a
 // view or a search picks from them.
-static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, bool everySource = false)
+static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, bool everySource = false,
+	const std::vector<std::string>* appOrder = nullptr)
 {
-	using Row = HomeRow;
-	std::vector<Row> rows;
+	std::vector<HomeRow> rows;
 	// Only hiding drops rows: locking leaves them all, so no rating is looked up.
 	const riftwii::ParentalRules parentalRules = riftwii::parental_rules(riftwii::wii::Settings());
 	const bool parentalHide = parentalRules.active && parentalRules.hide;
@@ -1385,7 +1508,8 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 	// drive, the Wii's own WiiWare and Virtual Console games, or the
 	// GameCube games, on the SD card and the USB drive).
 	const std::string source = everySource ? "all" : riftwii::wii::Settings().home_source;
-	if (source == "all" || source == "usb" || source == "gamecube")
+	// Not while the USB drive is off, for the same reason as the SD card's below.
+	if ((source == "all" || source == "usb" || source == "gamecube") && riftwii::wii::Settings().usb_games != "off")
 		for (std::size_t i = 0; i < state.usb_catalog.games.size(); ++i) {
 			if (source == "gamecube" && !state.usb_catalog.games[i].gamecube) continue;
 			add(GameName(state.usb_catalog.games[i]), HomeEntry::Kind::Usb, i, state.usb_catalog.games[i].id,
@@ -1403,10 +1527,18 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 			if (state.channels[i].non_game && !riftwii::wii::Settings().nand_non_games) continue;
 			add(ChannelName(state.channels[i]), HomeEntry::Kind::Channel, i, state.channels[i].game_id, nullptr);
 		}
+	if (source == "all" || source == "gamecube")
+		for (std::size_t i = 0; i < g_networkTiles.size(); ++i) {
+			const auto& game = g_networkTiles[i];
+			if (source == "gamecube" && !game.gamecube) continue;
+			add(GameName(game), HomeEntry::Kind::Network, i, game.id, &game);
+		}
 	for (std::size_t i = 0; i < state.emulators.games.size(); ++i) {
 		const auto& game = state.emulators.games[i];
 		const bool onUsb = riftwii::is_usb_path(game.path);
 		if (source != "all" && source != (onUsb ? "usb" : "sd")) continue;
+		// Found before the USB drive was turned off: gone with it, before the rescan.
+		if (onUsb && riftwii::wii::Settings().usb_games == "off") continue;
 		add(game.name, HomeEntry::Kind::Emulator, i, game.key, nullptr);
 		rows.back().key = game.key;
 		rows.back().entry.searchName += " " + state.emulators.addons[game.emulator].file.system;
@@ -1423,8 +1555,8 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 			const HomeEntry::Kind kind = rows[r].entry.kind;
 			const bool onDrive = kind == HomeEntry::Kind::Usb || kind == HomeEntry::Kind::Sd;
 			if (!onDrive || !withProfiles.insert(rows[r].id).second) continue;
-			for (const riftwii::Profile* p : riftwii::wii::Profiles().tiles_for(rows[r].id, onDrive)) {
-				Row row = rows[r];
+			for (const riftwii::Profile* p : riftwii::wii::Profiles().for_game(rows[r].id)) {
+				HomeRow row = rows[r];
 				row.name = p->name;
 				row.key = p->key();
 				row.entry.profile = row.key;
@@ -1433,34 +1565,44 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 			}
 		}
 	}
-	std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-		// A leading "The" is not sorted on (The Legend of Zelda under L).
-		const int by = strcasecmp(a.gameName.c_str() + riftwii::sort_name_start(a.gameName),
-			b.gameName.c_str() + riftwii::sort_name_start(b.gameName));
-		if (by != 0) return by < 0;
-		const int whole = strcasecmp(a.gameName.c_str(), b.gameName.c_str());
-		if (whole != 0) return whole < 0;
+	const auto& apps = riftwii::wii::HomebrewApps();
+	for (std::size_t i = 0; i < apps.size(); ++i) {
+		const std::string key = riftwii::app_tile_key(apps[i].folder);
+		if (key.empty()) continue;
+		const std::string id = apps[i].gametdb_id.empty() ? key : apps[i].gametdb_id;
+		rows.push_back({apps[i].name, apps[i].name,
+			{HomeEntry::Kind::App, i, "", apps[i].name + " " + apps[i].coder}, id, key, nullptr});
+	}
+	std::stable_sort(rows.begin(), rows.end(), [](const HomeRow& a, const HomeRow& b) {
+		// A leading "The" is not sorted on (The Legend of Zelda under L),
+		// nor case or accents (Ōkami among the O's).
+		const std::string nameA = a.gameName.substr(riftwii::sort_name_start(a.gameName));
+		const std::string nameB = b.gameName.substr(riftwii::sort_name_start(b.gameName));
+		const std::string keyA = riftwii::sort_key(nameA), keyB = riftwii::sort_key(nameB);
+		if (keyA != keyB) return keyA < keyB;
+		if (a.gameName != b.gameName) return riftwii::sort_name_less(a.gameName, b.gameName);
 		// The game's own tile first, then its profiles by name.
 		if (a.entry.profile.empty() != b.entry.profile.empty()) return a.entry.profile.empty();
 		return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
 	});
 	const std::string& order = riftwii::wii::Settings().home_sort;
-	if (ordered && order == "custom") {
-		// Your order: the games sd:/riftwii/order.txt lists first, as it
-		// lists them, the rest after them A to Z.
+	if (ordered && (appOrder || order == "custom")) {
+		// Only BuildHome's app view uses the separate order. Other callers
+		// still need Home's full order, including app tiles in Favorites.
+		const auto& saved = appOrder ? *appOrder : riftwii::wii::HomeOrder();
 		std::vector<std::string> keys;
 		keys.reserve(rows.size());
-		for (const Row& r : rows) keys.push_back(HomeKey(state, r.entry));
-		std::vector<Row> arranged;
+		for (const HomeRow& r : rows) keys.push_back(HomeKey(state, r.entry));
+		std::vector<HomeRow> arranged;
 		arranged.reserve(rows.size());
-		for (const std::size_t i : riftwii::arrange_home_order(riftwii::wii::HomeOrder(), keys)) arranged.push_back(rows[i]);
+		for (const std::size_t index : riftwii::arrange_home_order(saved, keys)) arranged.push_back(rows[index]);
 		rows.swap(arranged);
 	} else if (ordered && order != "az") {
 		// Settings > Home > Home order: the played games first (latest or most
 		// played), the rest after them A to Z.
 		const riftwii::PlayHistory& history = riftwii::wii::History();
 		const bool most = order == "most";
-		std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
+		std::stable_sort(rows.begin(), rows.end(), [&](const HomeRow& a, const HomeRow& b) {
 			const auto* pa = history.find(a.key);
 			const auto* pb = history.find(b.key);
 			if (!pa || !pb) return pa && !pb;
@@ -1473,7 +1615,11 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 
 static bool HomeRowHasMods(const HomeRow& row)
 {
-	return !row.entry.profile.empty() || g_packs.has_packs(row.id) || riftwii::wii::IsCustomGame(row.id);
+	if (row.entry.kind == HomeEntry::Kind::App) return false;
+	// A network game starts without packs (SelectNetShareGame), so a pack
+	// for its ID doesn't make its tile a modded one; a custom image still is.
+	const bool packs = row.entry.kind != HomeEntry::Kind::Network && g_packs.has_packs(row.id);
+	return !row.entry.profile.empty() || packs || riftwii::wii::IsCustomGame(row.id);
 }
 
 // A Wii game on a drive or one installed on the Wii (WiiWare, Virtual
@@ -1485,12 +1631,17 @@ static bool HomeRowIsGameCube(const HomeRow& row)
 static bool HomeRowIsWii(const HomeRow& row)
 {
 	if (row.entry.kind == HomeEntry::Kind::Channel) return true;
-	const bool onDrive = row.entry.kind == HomeEntry::Kind::Usb || row.entry.kind == HomeEntry::Kind::Sd;
+	const bool onDrive = row.entry.kind == HomeEntry::Kind::Usb || row.entry.kind == HomeEntry::Kind::Sd ||
+		row.entry.kind == HomeEntry::Kind::Network;
 	return onDrive && !HomeRowIsGameCube(row);
 }
 
 static bool HomeRowMatchesFilter(const HomeRow& row, Filter filter)
 {
+	if (row.entry.kind == HomeEntry::Kind::App) {
+		return filter == Filter::Homebrew || (filter == Filter::Favorites &&
+			riftwii::wii::Settings().favorites.count(row.key) != 0);
+	}
 	switch (filter) {
 		case Filter::Mods: return HomeRowHasMods(row);
 		case Filter::Wii: return HomeRowIsWii(row);
@@ -1510,13 +1661,13 @@ static std::vector<std::size_t> HomeFilterCounts(const FrontendState& state)
 	std::vector<std::set<std::string>> games(kHomeFilterCount);
 	for (const HomeRow& row : HomeRows(state, false)) {
 		for (int index = 0; index < kHomeFilterCount; ++index) {
-			if (HomeRowMatchesFilter(row, kHomeFilters[index]))
-				games[index].insert(row.id.empty() ? row.key : row.id);
+			if (HomeRowMatchesFilter(row, kHomeFilters[index].filter))
+				games[index].insert(row.entry.kind == HomeEntry::Kind::App || row.id.empty() ? row.key : row.id);
 		}
 	}
 	std::vector<std::size_t> counts;
 	for (int index = 0; index < kHomeFilterCount; ++index) {
-		counts.push_back(kHomeFilters[index] == Filter::Homebrew
+		counts.push_back(kHomeFilters[index].filter == Filter::Homebrew
 			? riftwii::wii::HomebrewApps().size() : games[index].size());
 	}
 	return counts;
@@ -1526,13 +1677,12 @@ static std::vector<std::size_t> HomeFilterCounts(const FrontendState& state)
 // none for an emulator's game, or before GameTDB's database was read.
 static std::vector<std::string> HomeRowGenres(const HomeRow& row)
 {
-	std::vector<std::string> genres;
-	if (row.entry.kind == HomeEntry::Kind::Channel && row.id.size() >= 4)
-		// GameTDB lists channels under their four letters ("WBME"), not the six of the game ID.
-		riftwii::wii::PeekGameGenres(row.id.substr(0, 4), genres);
-	else if (row.entry.kind != HomeEntry::Kind::Emulator && !row.id.empty())
-		riftwii::wii::PeekGameGenres(row.id, genres);
-	return genres;
+	if (row.entry.kind == HomeEntry::Kind::Emulator || row.entry.kind == HomeEntry::Kind::App || row.id.empty())
+		return {};
+	// GameTDB lists channels under their four letters ("WBME"), not the six of the game ID.
+	const bool channel = row.entry.kind == HomeEntry::Kind::Channel;
+	const auto* info = riftwii::wii::PeekGameInfo(GameInfoKey(row.id, channel));
+	return info ? info->genres : std::vector<std::string>();
 }
 
 // The genres of the games the view shows, the most common first: what B
@@ -1557,61 +1707,73 @@ static std::string GenreName(const std::string& genre)
 	return name;
 }
 
+// Homebrew's own list (sd:/riftwii/homebrew-order.txt), apart from Home's so
+// moving an app can't rearrange Favorites. It is part of Your order: another
+// Home order shows the apps in that order, and A to Z puts them back. Until an
+// app is moved, the apps keep Home's order.
+static const std::vector<std::string>* HomebrewOrder()
+{
+	if (g_filter != Filter::Homebrew || !g_search.empty()) return nullptr;
+	if (riftwii::wii::Settings().home_sort != "custom") return nullptr;
+	const auto& saved = riftwii::wii::HomeOrder(OrderList::Homebrew);
+	return saved.empty() ? nullptr : &saved;
+}
+
 static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, std::vector<HomeEntry>& entries,
 	bool searchOpen = false)
 {
 	items.clear();
 	entries.clear();
-	if (g_filter == Filter::Homebrew) {
-		const std::vector<riftwii::wii::HomebrewApp>& apps = riftwii::wii::HomebrewApps();
-		const bool searching = !g_search.empty();
-		for (std::size_t i = 0; i < apps.size(); ++i) {
-			const std::string searchName = apps[i].name + " " + apps[i].coder;
-			if (searching && !MatchesSearch(searchName, apps[i].name, false)) continue;
-			GridItem item;
-			item.title = apps[i].name;
-			// GameTDB's ID when the app is in its list: the tile gets its cover.
-			item.id = apps[i].gametdb_id;
-			item.badge = apps[i].path.empty() ? "ELF" : "APP";
-			item.key = "app:" + apps[i].folder;
-			item.hue = skin::HueFor(apps[i].name);
-			items.push_back(std::move(item));
-			entries.push_back({HomeEntry::Kind::App, i, "", searchName});
-		}
-		return;
-	}
-	// The Disc drive tile belongs to Home's own views (Mods and All games),
-	// as the disc channel does on the Wii Menu. A search, Recently played
-	// and Favorites list particular games, so a tile that is none of them
-	// was only noise there.
+	// The Disc drive tile belongs to Home's own views (Mods, All games, and
+	// the Wii and GameCube views, since the drive plays both), as the disc
+	// channel does on the Wii Menu. A search, Recently played and Favorites
+	// list particular games, so a tile that is none of them was only noise
+	// there; Homebrew and Emulators have nothing the drive can start.
 	const bool searching = searchOpen || !g_search.empty();
 	// A genre lists particular games too: the disc drive has none.
 	const bool genreChosen = !searching && !g_genre.empty();
-	const bool discViews = !searching && !genreChosen && (g_filter == Filter::Mods || g_filter == Filter::All);
+	const bool discViews = !searching && !genreChosen && (g_filter == Filter::Mods || g_filter == Filter::All ||
+		g_filter == Filter::Wii || g_filter == Filter::GameCube);
 	if (discViews) {
 		GridItem disc;
-		disc.title = tr("Disc drive");  // translated whole: the tile splits it into lines
+		// Named as the Wii Menu names it, and as Settings > Home calls it.
+		disc.title = tr("Disc Channel");  // translated whole: the tile splits it into lines
 		disc.badge = "DISC";
 		disc.hue = {88, 92, 104, 255};
 		items.push_back(disc);
 		entries.push_back({HomeEntry::Kind::Disc, 0, "", ""});
 	}
-	using Row = HomeRow;
-	std::vector<Row> rows = HomeRows(state, !searching && g_filter != Filter::Recent, searching);
+	const auto* appOrder = searching ? nullptr : HomebrewOrder();
+	std::vector<HomeRow> rows = HomeRows(state, !searching && g_filter != Filter::Recent, searching, appOrder);
 	if (!searching && g_filter == Filter::Recent) {
 		// The games played from RiftWii, the latest first.
 		const riftwii::PlayHistory& history = riftwii::wii::History();
 		rows.erase(std::remove_if(rows.begin(), rows.end(),
-			[&](const Row& r) { return history.find(r.key) == nullptr; }), rows.end());
-		std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
+			[&](const HomeRow& r) { return history.find(r.key) == nullptr; }), rows.end());
+		std::stable_sort(rows.begin(), rows.end(), [&](const HomeRow& a, const HomeRow& b) {
 			return history.find(a.key)->last > history.find(b.key)->last;
 		});
 	}
-	for (const Row& r : rows) {
+	for (const HomeRow& r : rows) {
+		const bool app = r.entry.kind == HomeEntry::Kind::App;
+		if (g_filter == Filter::Homebrew && !app) continue;
 		const bool emulator = r.entry.kind == HomeEntry::Kind::Emulator;
 		// Search includes every scanned source, whatever Home's category.
 		if (!searching && !HomeRowMatchesFilter(r, g_filter)) continue;
 		if (genreChosen && !riftwii::has_genre(HomeRowGenres(r), g_genre)) continue;
+		if (app) {
+			const auto& homebrew = riftwii::wii::HomebrewApps()[r.entry.index];
+			if (searching && !MatchesSearch(r.entry.searchName, homebrew.name, false)) continue;
+			GridItem item;
+			item.title = homebrew.name;
+			item.id = r.id;
+			item.key = r.key;
+			item.badge = homebrew.path.empty() ? "ELF" : "APP";
+			item.hue = skin::HueFor(homebrew.name);
+			items.push_back(std::move(item));
+			entries.push_back(r.entry);
+			continue;
+		}
 		const bool profile = !r.entry.profile.empty();
 		// A game GameTDB lists as custom (a hack or mod distribution with an
 		// ID of its own: Newer Super Mario Bros. Wii, a Mario Kart Wii track
@@ -1627,7 +1789,8 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		// A channel of an emulated NAND is on the SD card.
 		const bool wiiChannel = r.entry.kind == HomeEntry::Kind::Channel && state.channels[r.entry.index].emu_nand.empty();
 		const bool gamecube = r.game && r.game->gamecube;
-		item.badge = r.entry.kind == HomeEntry::Kind::Usb ? "USB" : wiiChannel ? "WII" : gamecube ? "GC" : "SD";
+		item.badge = r.entry.kind == HomeEntry::Kind::Network ? tr("NET") :
+			r.entry.kind == HomeEntry::Kind::Usb ? "USB" : wiiChannel ? "WII" : gamecube ? "GC" : "SD";
 		if (emulator) {
 			const auto& game = state.emulators.games[r.entry.index];
 			item.badge = state.emulators.addons[game.emulator].file.system;
@@ -1636,7 +1799,12 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		item.to_build = r.game && !r.game->gc_patch_source.empty();
 		item.hue = skin::HueFor(r.id);
 		std::uint8_t caseRgb[3];
-		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), caseRgb);
+		// GameTDB lists a channel under its four-letter key ("WBME"), and
+		// the game details keep it there; the player's file still goes by
+		// the whole ID.
+		const auto* details = riftwii::wii::PeekGameInfo(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel));
+		const std::string databaseCase = details ? details->case_colour : "";
+		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), databaseCase, caseRgb);
 		item.caseColour = {caseRgb[0], caseRgb[1], caseRgb[2], 255};
 		items.push_back(std::move(item));
 		entries.push_back(r.entry);
@@ -1665,49 +1833,76 @@ static void MoveInList(std::vector<T>& list, int from, int to)
 	else std::rotate(list.begin() + to, list.begin() + from, list.begin() + from + 1);
 }
 
-// The player moved a game on Home (GuiGameGrid::TakeMove): the list
-// follows, and sd:/riftwii/order.txt takes the new order. In another
-// Home order, the order shown becomes the player's own, moved, so nothing
-// jumps; true then, for the notice that says so.
-static bool MoveHomeGame(const FrontendState& state, std::vector<GridItem>& items, std::vector<HomeEntry>& entries,
-	int from, int to)
+// What a move on Home did, for the notices: Home went from another order to
+// the player's own, and whether the order reached the SD card.
+struct HomeMoveResult {
+	bool switched = false;
+	bool saved = true;
+};
+
+// The player moved a tile on Home (GuiGameGrid::TakeMove): the list follows,
+// and the order is saved, an app's in Homebrew's own list. A game moved in
+// another Home order makes the order shown the player's own, moved, so
+// nothing jumps. An app moved there leaves the games' saved order alone.
+static HomeMoveResult MoveHomeGame(const FrontendState& state, std::vector<GridItem>& items,
+	std::vector<HomeEntry>& entries, int from, int to)
 {
+	HomeMoveResult result;
 	const int count = static_cast<int>(items.size());
-	if (from < 0 || to < 0 || from >= count || to >= count || from == to) return false;
+	if (from < 0 || to < 0 || from >= count || to >= count || from == to) return result;
 	const std::string title = items[static_cast<std::size_t>(from)].title;
 	MoveInList(items, from, to);
 	MoveInList(entries, from, to);
-	// Every game on the drives in the order Home had, the ones this view
-	// leaves out too.
-	std::vector<std::string> before;
-	for (const HomeRow& r : HomeRows(state, true)) before.push_back(HomeKey(state, r.entry));
+	std::vector<std::string> shown;
+	for (const HomeEntry& entry : entries)
+		if (entry.kind != HomeEntry::Kind::Disc) shown.push_back(HomeKey(state, entry));
 	riftwii::LoaderSettings& settings = riftwii::wii::Settings();
 	const bool switched = settings.home_sort != "custom";
-	const std::vector<std::string> order = switched ? riftwii::merge_home_order(before, riftwii::wii::HomeOrder())
-		: riftwii::merge_home_order(riftwii::wii::HomeOrder(), before);
-	std::vector<std::string> shown;
-	for (const HomeEntry& e : entries)
-		if (e.kind != HomeEntry::Kind::Disc) shown.push_back(HomeKey(state, e));
-	riftwii::wii::SaveHomeOrder(riftwii::refill_home_order(order, shown));
-	logf("Home order: %s moved from place %d to place %d\n", title.c_str(), from + 1, to + 1);
-	if (switched) {
-		logf("Home order: was %s, now the player's own, starting from the order shown\n", settings.home_sort.c_str());
-		settings.home_sort = "custom";
-		riftwii::wii::SaveSettings();
+	const bool app = g_filter == Filter::Homebrew;
+	if (app) {
+		// Apps not on the card now keep their places in the list.
+		const auto& saved = riftwii::wii::HomeOrder(OrderList::Homebrew);
+		const auto complete = riftwii::merge_home_order(saved, shown);
+		if (!riftwii::wii::SaveHomeOrder(riftwii::refill_home_order(complete, shown), OrderList::Homebrew))
+			result.saved = false;
+		logf("Home order: %s moved from place %d to place %d in Homebrew\n", title.c_str(), from + 1, to + 1);
 	}
-	return switched;
+	if (!app || switched) {
+		// Every game on the drives in the order Home had, the ones this view
+		// leaves out too.
+		std::vector<std::string> before;
+		for (const HomeRow& r : HomeRows(state, true)) before.push_back(HomeKey(state, r.entry));
+		// A game moved in another order: the order shown comes first. An
+		// app's move keeps the games' saved order, which may be one the player
+		// made before picking A to Z; only the games it lacks follow the order
+		// shown (all of them when there was none, so then nothing jumps).
+		const bool fromShown = switched && !app;
+		const std::vector<std::string> order = fromShown
+			? riftwii::merge_home_order(before, riftwii::wii::HomeOrder())
+			: riftwii::merge_home_order(riftwii::wii::HomeOrder(), before);
+		if (!riftwii::wii::SaveHomeOrder(app ? order : riftwii::refill_home_order(order, shown))) result.saved = false;
+		if (!app) logf("Home order: %s moved from place %d to place %d\n", title.c_str(), from + 1, to + 1);
+	}
+	if (switched) {
+		logf("Home order: was %s, now the player's own, %s\n", settings.home_sort.c_str(),
+			app ? "with the games in their saved order" : "starting from the order shown");
+		settings.home_sort = "custom";
+		// Without it the next start is back in the old order.
+		if (!riftwii::wii::SaveSettings()) result.saved = false;
+	}
+	result.switched = switched;
+	return result;
 }
 
 // Home's views in the order Settings > Home tiles and 1 and 2 together
 // on Home step through them.
+static const char* const kHomeLayouts[] = {"covers", "covers3d", "carousel", "shelf", "channels", "names"};
+
 static std::string NextHomeTiles(const std::string& tiles)
 {
-	if (tiles == "covers") return "covers3d";
-	if (tiles == "covers3d") return "carousel";
-	if (tiles == "carousel") return "shelf";
-	if (tiles == "shelf") return "channels";
-	if (tiles == "channels") return "names";
-	return "covers";
+	for (std::size_t index = 1; index < std::size(kHomeLayouts); ++index)
+		if (tiles == kHomeLayouts[index - 1]) return kHomeLayouts[index];
+	return kHomeLayouts[0];
 }
 
 static std::string HomeTilesName(const std::string& tiles)
@@ -1724,15 +1919,13 @@ static std::string HomeTilesName(const std::string& tiles)
 // six sentences together ran past the help's four lines).
 static std::string HomeTilesNote(const std::string& tiles)
 {
-	if (tiles == "covers") return tr("Covers: each game's box art from GameTDB (fetched when downloads are on).");
-	if (tiles == "covers3d") return tr("3D covers: GameTDB's pictures of the cases, round a ring with no end.");
-	if (tiles == "carousel") return tr("Carousel: the boxes fanned out on an arc.");
-	if (tiles == "shelf") return tr("Shelf: the boxes on a shelf.");
-	if (tiles == "channels") return tr("Channels: each game's animated icon and banner, as on the Wii Menu.");
-	return tr("Names: the names only.");
+	if (tiles == "covers") return tr("Show the front cover of each game.");
+	if (tiles == "covers3d") return tr("Show 3D game boxes on a turning wheel.");
+	if (tiles == "carousel") return tr("Fan out the game boxes.");
+	if (tiles == "shelf") return tr("Line up the game boxes on a shelf.");
+	if (tiles == "channels") return tr("Show moving game icons like the Wii Menu.");
+	return tr("List games by name without pictures.");
 }
-
-static const char* const kHomeLayouts[] = {"covers", "covers3d", "carousel", "shelf", "channels", "names"};
 
 static int HomeLayoutIndex(const std::string& tiles)
 {
@@ -1742,30 +1935,33 @@ static int HomeLayoutIndex(const std::string& tiles)
 	return 0;
 }
 
-// Games can be moved where the tiles are the drives' in Home's order:
-// not in a search, nor in Recently played (always latest first), nor on
-// the shelf views, which have no grid to move them in.
-static bool HomeCanMove()
+// Why B+A can't move a tile here, for the notice; null where it can. A
+// search and Recently played (always latest first) aren't Home's order,
+// and the shelf views have no grid to move them in.
+static const char* HomeMoveBlock()
 {
+	if (!g_search.empty()) return tr("Clear the search to move tiles.");
+	if (g_filter == Filter::Recent) return tr("Recently played shows the latest first. Switch views to move tiles.");
 	const std::string& tiles = riftwii::wii::Settings().home_tiles;
-	const bool shelf = tiles == "shelf" || tiles == "carousel" || tiles == "covers3d";
-	return g_search.empty() && g_filter != Filter::Recent && g_filter != Filter::Homebrew && !shelf;
+	if (tiles == "shelf" || tiles == "carousel" || tiles == "covers3d")
+		return tr("This layout has no grid. Switch to Covers, Channels or Names to move tiles.");
+	return nullptr;
 }
 
 static void SetHomeMovable(GuiGameGrid& grid, const std::vector<HomeEntry>& entries)
 {
 	const bool discFirst = !entries.empty() && entries[0].kind == HomeEntry::Kind::Disc;
-	grid.SetMovable(HomeCanMove(), discFirst ? 1 : 0);
+	grid.SetMovable(!HomeMoveBlock(), discFirst ? 1 : 0);
 }
 
-// The bottom bar with the clock's bump.
 // A flat band in the bar's colours from `top` down to the screen's
 // bottom: a shadow over what is above it, the accent's line with a lit
 // edge under it, faint lines across the body, a little darker lower down
 // (the Wii Menu's bottom panels).
+static constexpr int kBandShadowHeight = 5;
 static void DrawBand(int top)
 {
-	Menu_FillScreen(top - 5, 5, (GXColor){0, 0, 0, 14});
+	Menu_FillScreen(top - kBandShadowHeight, kBandShadowHeight, (GXColor){0, 0, 0, 14});
 	Menu_FillScreen(top - 2, 2, (GXColor){0, 0, 0, 18});
 	Menu_FillScreen(top, 1000, skin::kBar);
 	const auto darker = [](GXColor c, float k) {
@@ -1785,17 +1981,34 @@ static constexpr int kTitleBand = 70;
 static constexpr int kControlsBand = 410;
 static GXColor ScaledColor(GXColor c, float k);
 
+void skin::DrawControlsBand(int alpha)
+{
+	Menu_FillScreen(kControlsBand, 1000, WithAlpha(kBar, alpha));
+	for (int at = kControlsBand; at < 480; at += 8)
+		Menu_FillScreen(at, 8,
+			WithAlpha(ScaledColor(kBar, 1.0f - 0.05f * (at - kControlsBand) / 70.0f), alpha));
+	Menu_FillScreen(kControlsBand - 3, 3, WithAlpha(kDivider, 45 * alpha / 255));
+	Menu_FillScreen(kControlsBand, 2, WithAlpha(kAccent, alpha));
+	Menu_FillScreen(kControlsBand + 2, 1, WithAlpha(kCard, 180 * alpha / 255));
+}
+
+void skin::DrawTitleBand(int band, int alpha)
+{
+	Menu_FillScreen(-1000, 1000 + band, WithAlpha(kBar, alpha));
+	for (int at = 0; at < band - 4; at += 6)
+		Menu_FillScreen(at, 6, WithAlpha(ScaledColor(kBar, 1.0f - 0.05f * at / band), alpha));
+	Menu_FillScreen(band - 5, 2, WithAlpha(kCard, 180 * alpha / 255));
+	Menu_FillScreen(band - 3, 3, WithAlpha(kAccent, alpha));
+	Menu_FillScreen(band, 2, GXColor{0, 0, 0, static_cast<u8>(26 * alpha / 255)});
+	Menu_FillScreen(band + 2, 3, GXColor{0, 0, 0, static_cast<u8>(12 * alpha / 255)});
+}
+
 // Behind the prompts and any short status at the foot, with no change to
 // their safe positions. Home keeps its own clock and round-button bar.
 class PageControlsBand : public GuiElement {
 public:
 	void Draw() override {
-		Menu_FillScreen(kControlsBand, 1000, skin::kBar);
-		for (int y = kControlsBand; y < 480; y += 8)
-			Menu_FillScreen(y, 8, ScaledColor(skin::kBar, 1.0f - 0.05f * (y - kControlsBand) / 70.0f));
-		Menu_FillScreen(kControlsBand - 3, 3, skin::WithAlpha(skin::kDivider, 45));
-		Menu_FillScreen(kControlsBand, 2, skin::kAccent);
-		Menu_FillScreen(kControlsBand + 2, 1, skin::WithAlpha(skin::kCard, 180));
+		skin::DrawControlsBand();
 	}
 };
 
@@ -1803,13 +2016,7 @@ class TitleBand : public GuiElement {
 public:
 	void Draw() override {
 		controls.Draw();
-		Menu_FillScreen(-1000, 1000 + kTitleBand, skin::kBar);
-		for (int y = 0; y < kTitleBand - 4; y += 6)
-			Menu_FillScreen(y, 6, ScaledColor(skin::kBar, 1.0f - 0.05f * y / kTitleBand));
-		Menu_FillScreen(kTitleBand - 5, 2, skin::WithAlpha(skin::kCard, 180));
-		Menu_FillScreen(kTitleBand - 3, 3, skin::kAccent);
-		Menu_FillScreen(kTitleBand, 2, (GXColor){0, 0, 0, 26});
-		Menu_FillScreen(kTitleBand + 2, 3, (GXColor){0, 0, 0, 12});
+		skin::DrawTitleBand(kTitleBand);
 	}
 private:
 	PageControlsBand controls;
@@ -1817,22 +2024,20 @@ private:
 
 class HomeBar : public GuiElement {
 public:
-	// Lifted by kLift so the round buttons (y 386) sit wholly inside the
-	// bar, under its line, instead of poking out over it.
-	static constexpr int kLift = 18;
+	// Lifted so the round buttons (y 386) sit wholly inside the bar.
+	static constexpr int kTop = 338;
 	void Draw() override {
 		f32 vx, vy, vw, vh;
 		Menu_VisibleArea(&vx, &vy, &vw, &vh);
 		// A widescreen menu takes the theme's wide bar when it has one. Past
 		// the picture's sides, its flat ends (kFlat columns, clear of the
-		// bump) are mirrored out to the screen's; below it, down to the
+		// dip) are mirrored out to the screen's; below it, down to the
 		// screen's bottom, its lowest kBody rows.
 		const skin::Tex& picture = skin::WideMenu() && skin::barWide.data ? skin::barWide : skin::bar;
-		const f32 top = 356 - kLift;
-		skin::DrawExtended(picture, 320.0f - picture.w / 2.0f, top, vx, top, vx + vw, vy + vh, kFlat, kBody);
+		skin::DrawExtended(picture, 320.0f - picture.w / 2.0f, kTop, vx, kTop, vx + vw, vy + vh, kFlat, kBody);
 	}
 private:
-	static constexpr int kFlat = 140;  // clear of the dip (53% of 640) and of a bump (288)
+	static constexpr int kFlat = 140;  // clear of the dip (53% of 640)
 	static constexpr int kBody = 40;
 };
 
@@ -1865,7 +2070,7 @@ public:
 		const float ms = ticks_to_microsecs(gettime() - start) / 1000.0f / transition::SlowMotion();
 		const float stay = isError ? 9000.0f : 6000.0f;
 		float k = 1;
-		if (ms < 360) k = transition::EaseBack(ms / 360);
+		if (ms < 360) k = riftwii::menumotion::ease_back(ms / 360);
 		else if (ms > stay + 300) {
 			on = false;
 			return;
@@ -1882,7 +2087,7 @@ public:
 		text.Draw();
 	}
 private:
-	static constexpr int kMaxText = 400;  // the box ends by x 555, clear of the search button (x 568)
+	static constexpr int kMaxText = 400;  // the box ends by x 555
 	GuiText text;
 	int lines = 1, textW = 0;
 	bool isError = false, on = false;
@@ -1986,32 +2191,58 @@ static riftwii::CoverDownloads g_boxRun("Shelf", "full cover");
 static std::set<std::string> g_covers3dChecked;
 static bool g_covers3dOff = false;
 static riftwii::CoverDownloads g_cover3dRun("3D covers", "3D cover");
+// The 3D covers are tried again after a pause instead of given up on for the
+// session: the downloads stopped after a few that got no answer (a slow
+// network, as the Wii's own Wi-Fi often is, or GameTDB not answering), and
+// the games passed over once. They waited for RiftWii to start again, and
+// the 3D covers view showed flat covers until then. Not after the card
+// refused to store one: the next would fail the same way.
+static u64 g_covers3dRetryAt = 0;  // gettime ticks; 0: nothing waits
+static unsigned g_covers3dRetrySeconds = 60;
+static std::vector<std::string> g_covers3dPassedOver;
+static bool g_covers3dCardFailed = false;
 // Settings leaves the retry for Home, where the picture queues are built.
 static bool g_retryMissingCovers = false;
+// Settings > Online > Download all 3D covers (#660): Home then fetches the
+// 3D cover of every game, one at a time, whatever the view, instead of
+// only those near the focus in the 3D covers view. The games are listed
+// once, from the whole library rather than Home's current view, by the
+// names their pictures are kept under, so changing the view or moving a
+// game during the pass skips nothing.
+static bool g_all3dCovers = false;
+static bool g_all3dListed = false;
+static std::vector<std::string> g_all3dQueue;
+static std::size_t g_all3dTotal = 0;
+static u64 g_all3dDoneUntil = 0;  // gettime ticks: the finish note stays up until then
+static std::string g_all3dDoneNote;
+// What the pass's downloads came to, for its finish note.
+static unsigned g_all3dStored = 0, g_all3dNoAnswer = 0;
 
 // The mod tiles GameTDB lists as games of their own (#385), matched again
 // when the tiles or GameTDB's list of mods change: their own covers.
-// How many times a mod tile's GameTDB match changed through a rename on
-// its Mods page this session (back to an earlier match too): the game page
-// gives the tile's box a fresh try only after one, not after a rename that
-// keeps the match.
+// A changed GameTDB match gives the game page's box a fresh try, even if
+// several changes in a subpage bring it back to an earlier match.
 static unsigned g_tileMatchChanges = 0;
 
 static void UpdateModCoverIds()
 {
 	static unsigned seenWritten = ~0u, seenCleared = ~0u;
+	static bool hadList = false;
 	static std::string seenTiles;
 	std::string tiles;
-	for (const riftwii::Profile& p : riftwii::wii::Profiles().all()) tiles += p.key() + "\t" + p.name + "\n";
+	for (const riftwii::Profile& p : riftwii::wii::Profiles().all())
+		tiles += p.key() + "\t" + p.name + "\t" + p.gametdb_id + "\n";
 	const unsigned written = riftwii::wii::ModTitlesWritten();
 	const unsigned cleared = riftwii::wii::ModCoverIdsCleared();
-	if (written == seenWritten && cleared == seenCleared && tiles == seenTiles) return;
+	const bool unchanged = written == seenWritten && cleared == seenCleared && tiles == seenTiles;
+	if (unchanged && hadList) return;
 	std::vector<riftwii::CustomGame> customs;
 	std::map<std::string, std::string> ids;
-	// No list to read (none yet, or a card error): tried again next time.
-	if (!riftwii::wii::LoadModTitles(customs)) return;
+	// Explicit choices work even before the index for automatic matches exists.
+	hadList = riftwii::wii::LoadModTitles(customs);
+	if (unchanged && !hadList) return;
 	for (const riftwii::Profile& p : riftwii::wii::Profiles().all()) {
-		const std::string id = riftwii::mod_cover_id(customs, p.game_id, p.name);
+		const std::string id = riftwii::profile_cover_id(customs, p);
 		if (!id.empty()) ids[p.key()] = id;
 	}
 	const unsigned matched = static_cast<unsigned>(ids.size());
@@ -2055,6 +2286,39 @@ static void ResetCoverDownloads()
 	g_covers3dOff = false;
 	g_covers3dChecked.clear();
 	g_cover3dRun.reset();
+	g_covers3dRetryAt = 0;
+	g_covers3dRetrySeconds = 60;
+	g_covers3dPassedOver.clear();
+	g_covers3dCardFailed = false;
+}
+
+// Plans the next try at the 3D covers that got no answer: a minute after
+// the first, twice as long after each one more, at most five minutes.
+static void PlanCovers3dRetry()
+{
+	if (g_covers3dRetryAt != 0) return;
+	g_covers3dRetryAt = gettime() + secs_to_ticks(g_covers3dRetrySeconds);
+	g_covers3dRetrySeconds = std::min(g_covers3dRetrySeconds * 2, 300u);
+}
+
+// The pause over: the passed-over games are asked for again and stopped
+// downloads start again.
+static void RetryCovers3dWhenDue()
+{
+	if (g_covers3dRetryAt == 0 || gettime() < g_covers3dRetryAt) return;
+	g_covers3dRetryAt = 0;
+	for (const std::string& id : g_covers3dPassedOver) g_covers3dChecked.erase(id);
+	const std::size_t games = g_covers3dPassedOver.size();
+	g_covers3dPassedOver.clear();
+	if (g_covers3dCardFailed) return;  // stopped for the session: the card can't store them
+	if (g_covers3dOff) {
+		g_covers3dOff = false;
+		g_cover3dRun.forgive_failures();
+		logf("3D covers: downloads start again after a pause; %u game(s) that got no answer are asked for again\n",
+			static_cast<unsigned>(games));
+	} else if (games > 0) {
+		logf("3D covers: %u game(s) that got no answer are asked for again\n", static_cast<unsigned>(games));
+	}
 }
 
 // The menu ran out of memory: restarted at a screen's next turn (below).
@@ -2126,6 +2390,8 @@ static std::set<std::string> g_bannerAbsent;   // not on the card when last look
 // The drives' games are all in: GameTDB's database is read for them in the
 // background (wii/online/gameinfo.hpp), for the custom games it lists.
 static bool g_gameInfoReadDue = false;
+// NetRecoveries() when Home last asked again for what failed to download.
+static unsigned g_netRecoveriesSeen = 0;
 // GameCube and custom Wii games whose banner was asked for this session;
 // none asked after a download failed for want of a network.
 static std::set<std::string> g_gcBannersAsked;
@@ -2204,10 +2470,6 @@ static constexpr int kChannelBarTop = 354;
 class ChannelView : public GuiElement {
 public:
 	riftwii::wii::BannerPlayer player;
-	// How long the banner took on this console, for the log when it closes:
-	// a banner that flashes on a Wii plays smoothly in Dolphin.
-	u64 lastDraw = 0, drawTotalUs = 0, drawMaxUs = 0;
-	unsigned frames = 0, late = 0;
 	// Left playing after Start (g_lingerBanner): its sound is kept going
 	// here, with no channel screen looping any more.
 	bool tendSound = false;
@@ -2219,10 +2481,7 @@ public:
 		caption.SetWrap(true, 540);
 	}
 	void Draw() override {
-		const u64 start = gettime();
 		if (tendSound) riftwii::wii::BannerSoundUpdate();
-		if (lastDraw != 0 && ticks_to_microsecs(start - lastDraw) > 20000) ++late;  // a frame missed
-		lastDraw = start;
 		// Black over Home, and its depth too: whatever Home's icons left
 		// in the depth buffer cannot hide any of the banner.
 		GX_SetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
@@ -2243,10 +2502,6 @@ public:
 			caption.SetPosition(static_cast<int>(vx + vw / 2), static_cast<int>(nameTop));
 			caption.Draw();
 		}
-		const u64 took = ticks_to_microsecs(gettime() - start);
-		drawTotalUs += took;
-		drawMaxUs = std::max(drawMaxUs, took);
-		++frames;
 		// The bar the buttons sit on, over the banner's bottom edge: the
 		// part the Wii Menu covers too, where banners leave their seams.
 		DrawBand(kChannelBarTop);
@@ -2290,48 +2545,57 @@ enum class ChannelChoice { Back, Start, Page };
 // as it opens (its checks and warnings, then the launch).
 static bool g_startOnOpen = false;
 static bool g_lastGameStartPending = false;
+// The last game wasn't on the drives and the share scan was still to come:
+// its start waits for the scan, then looks once more.
+static bool g_lastGameWaitsForShares = false;
 
-static bool MenuButtonHeld()
-{
-	for (int channel = 0; channel < 4; ++channel) {
-		const GuiTrigger& input = userInput[channel];
-		if (input.pad.btns_d || input.pad.btns_h || input.wiidrcdata.btns_d || input.wiidrcdata.btns_h ||
-			(input.wpad && (input.wpad->btns_d || input.wpad->btns_h))) return true;
-	}
-	return false;
-}
-// From the banner's Settings press through the first presented game page.
-// Keep one line in problem reports, including waits before MenuHome starts.
-struct GamePageTiming {
-	u64 started = 0;
-	u64 previous = 0;
-	u64 longest = 0;
-	const char* biggest = "opening the page";
-
-	void Start() {
-		started = previous = gettime();
-		longest = 0;
-		biggest = "opening the page";
-	}
-	void Step(const char* name) {
-		if (started == 0) return;
-		const u64 now = gettime();
-		const u64 elapsed = now - previous;
-		if (elapsed > longest) {
-			longest = elapsed;
-			biggest = name;
+// A window that comes in from a little smaller (or from above or below)
+// the first time it is drawn: a popup pops, the HOME Menu's bands slide
+// in. What it holds keeps its own places; only the camera moves.
+class ShiftWindow : public GuiWindow {
+public:
+	ShiftWindow(float fromScale, float fromY, bool overshoot, float ms = 260)
+		: GuiWindow(screenwidth, screenheight), fromScale(fromScale), fromY(fromY), overshoot(overshoot), ms(ms) {}
+	void Draw() override
+	{
+		if (ms == 0) {
+			GuiWindow::Draw();
+			return;
 		}
-		previous = now;
+		if (start == 0) start = gettime();
+		const float t = ticks_to_microsecs(gettime() - start) / 1000.0f / (ms * transition::SlowMotion());
+		if (t >= 1) {
+			GuiWindow::Draw();
+			return;
+		}
+		const float e = overshoot ? riftwii::menumotion::ease_back(t) : riftwii::menumotion::ease_out(t);
+		Menu_PushCamera(fromScale + (1 - fromScale) * e, 320, 240, 0, fromY * (1 - e));
+		GuiWindow::Draw();
+		Menu_PopCamera();
 	}
-	void Shown() {
-		if (started == 0) return;
-		Step("waiting for the first frame");
-		logf("Game settings opened in %u ms after the press; the longest step was %s (%u ms).\n",
-			diff_msec(started, previous), biggest, static_cast<unsigned>(ticks_to_millisecs(longest)));
-		started = 0;
-	}
+private:
+	float fromScale, fromY;
+	bool overshoot;
+	float ms;
+	u64 start = 0;
 };
-static GamePageTiming g_gamePageTiming;
+
+class PopupWindow : public ShiftWindow {
+public:
+	explicit PopupWindow(GuiButton& startButton)
+		: ShiftWindow(1, 0, false, 0), defaultButton_(&startButton) {}
+	PopupWindow(float fromScale, float fromY, bool overshoot, GuiButton* defaultButton)
+		: ShiftWindow(fromScale, fromY, overshoot), defaultButton_(defaultButton) {}
+	void Update(GuiTrigger* t) override
+	{
+		if (GetSize() == 0 || (GetState() == STATE::DISABLED && GetParent())) return;
+		ShiftWindow::Update(t);
+		if (defaultButton_) TriggerDefaultButtonA(*this, *defaultButton_, t);
+	}
+private:
+	GuiButton* defaultButton_;
+};
+
 // The game whose page the banner screen's Settings opened: back from the
 // page, Home opens its banner again (as the Wii Menu's channel screen).
 static std::string g_reopenBanner;
@@ -2355,7 +2619,42 @@ static void DropLingerBanner()
 	g_lingerBanner.reset();
 }
 
-static ChannelChoice ShowChannel(int& index, int count, const std::string& firstId, const BannerLoader& load,
+static bool ToggleFavorite(const std::string& key)
+{
+	auto& favorites = riftwii::wii::Settings().favorites;
+	if (favorites.erase(key)) return false;
+	favorites.insert(key);
+	return true;
+}
+
+struct FavoriteButton : SkinButton {
+	GuiImage lit{skin::iconStarOn.data, skin::iconStarOn.w, skin::iconStarOn.h};
+
+	FavoriteButton(int x, int y, const std::string& key)
+		: SkinButton(skin::roundBtn, skin::roundBtnOver, 2, x, y, nullptr,
+			WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconStar, 0.6f)
+	{
+		lit.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::MIDDLE);
+		lit.SetScale(0.8f);
+		Show(key);
+	}
+
+	void Show(const std::string& key)
+	{
+		button.SetIcon(riftwii::wii::Settings().favorites.count(key) ? &lit : &icon);
+	}
+
+	bool Toggle(const std::string& key)
+	{
+		const bool on = ToggleFavorite(key);
+		riftwii::wii::SaveSettings();
+		g_favoritesChanged = true;
+		Show(key);
+		return on;
+	}
+};
+
+static ChannelChoice ShowChannel(int& index, int count, const BannerLoader& load,
 	const std::function<std::string(int)>& idOf)
 {
 	std::unique_ptr<ChannelView> owned(new ChannelView());
@@ -2369,14 +2668,6 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 	// After + or -, once the slide is over; a banner just opened starts
 	// its sound at once, as on the Wii Menu (a tester heard it late).
 	int soundDelay = 0;
-	const auto logShown = [&] {
-		if (view.frames == 0) return;
-		logf("Banner of %s: %u frames; the CPU drew each in %.1f ms on average, %.1f ms at most; %u frame(s) late "
-		     "(more than 20 ms after the one before)\n",
-		     shownId.c_str(), view.frames, view.drawTotalUs / 1000.0 / view.frames, view.drawMaxUs / 1000.0, view.late);
-		view.frames = view.late = 0;
-		view.drawTotalUs = view.drawMaxUs = view.lastDraw = 0;
-	};
 	// Puts game `i`'s banner, read into `bytes` (from t0 to t1), up (and
 	// its sound on), with the GUI halted. False when it is broken.
 	const auto show = [&](int i, std::vector<std::uint8_t>& bytes, u64 t0, u64 t1) {
@@ -2403,7 +2694,6 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		}
 		view.caption.SetText(view.player.Picture() ? view.player.Name().c_str() : "");
 		const u64 t3 = gettime();
-		logShown();
 		shownId = idOf(i);
 		index = i;
 		std::vector<std::uint8_t>().swap(bytes);
@@ -2422,7 +2712,6 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		return show(i, bytes, t0, gettime());
 	};
 	if (!open(index)) return ChannelChoice::Page;
-	(void)firstId;
 	view.player.SetWidescreen(riftwii::wii::MenuWidescreen());
 	// As the Wii Menu's channel screen: Start plays the game. Settings,
 	// where the Wii Menu has its own button, opens the game's page (mods,
@@ -2434,11 +2723,22 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 	backBtn.button.SetVisible(false);
 	// + and - go to the next and previous game, as on the Wii Menu's
 	// channel screen (a tester's muscle memory); Start is A on it.
-	SkinButton goBtn(skin::pillPrimary, skin::pillPrimaryOver, 4, kPairRightX, 384, tr("Start"),
-		WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A | PAD_BUTTON_START, WIIDRC_BUTTON_A);
+	// Settings and Start a little further apart than the usual pair, so
+	// Favourite fits between them: on the bar rather than in a corner of
+	// the banner, where it covered the banner's own art and text.
+	// The star in the middle of the gap between the two buttons, measured on
+	// a screenshot (at 293 it sat 4 pixels left of it).
+	constexpr int kBannerLeftX = 38, kBannerRightX = 358, kBannerStarX = 297;
+	// A on Start itself uses SkinButton's SIMPLE trigger. Keeping A off
+	// BUTTON_ONLY prevents A on the star, arrows, Settings or empty space
+	// from entering STATE::CLICKED and playing Start's press dip; PopupWindow
+	// handles A without a live pointer and Classic/GameCube/GamePad A after
+	// every button has updated.
+	SkinButton goBtn(skin::pillPrimary, skin::pillPrimaryOver, 4, kBannerRightX, 384, tr("Start"),
+		0, PAD_BUTTON_START, 0);
 	goBtn.text.SetColor(skin::kAccentInk);
 	// A pill like Start's, where the Wii Menu has its "Wii Menu" one.
-	SkinButton pageBtn(skin::pill, skin::pillOver, 4, kPairLeftX, 384, tr("Settings"),
+	SkinButton pageBtn(skin::pill, skin::pillOver, 4, kBannerLeftX, 384, tr("Settings"),
 		WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_R, WIIDRC_BUTTON_Y);
 	// The arrows at the screen's sides, level with the banner's middle.
 	f32 safeX, safeW;
@@ -2450,19 +2750,10 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 	SkinButton nextBtn(skin::arrowRight, skin::arrowRightOver, 2, 570 + wide, 155, nullptr,
 		WPAD_BUTTON_RIGHT | WPAD_CLASSIC_BUTTON_RIGHT | WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS, PAD_BUTTON_RIGHT,
 		WIIDRC_BUTTON_RIGHT | WIIDRC_BUTTON_PLUS);
-	// Favourite: a small round button in the top right corner (or 1), its
-	// star filled while the game shown is one.
-	SkinButton starBtn(skin::roundBtn, skin::roundBtnOver, 2, 560 + wide, 24, nullptr,
-		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconStar, 0.6f);
-	GuiImage starOn(skin::iconStarOn.data, skin::iconStarOn.w, skin::iconStarOn.h);
-	starOn.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::MIDDLE);
-	starOn.SetScale(0.8f);
-	const auto showStar = [&] {
-		const bool on = riftwii::wii::Settings().favorites.count(shownId) != 0;
-		starBtn.button.SetIcon(on ? &starOn : &starBtn.icon);
-	};
-	showStar();
-	GuiWindow w(screenwidth, screenheight);
+	// Favourite: a small round button between Settings and Start (or 1),
+	// level with their middle, its star filled while the game shown is one.
+	FavoriteButton starBtn(kBannerStarX, 387, shownId);
+	PopupWindow w(goBtn.button);
 	w.Append(&view);
 	if (count > 1) {
 		w.Append(&prevBtn.button);
@@ -2488,8 +2779,6 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 		riftwii::wii::BannerSoundUpdate();
 		HaltGui();
 		ClearStaleButtons({&backBtn.button, &goBtn.button, &pageBtn.button, &prevBtn.button, &nextBtn.button, &starBtn.button});
-		// The arrows first: A pointed at one also fires Start (its
-		// trigger is A anywhere), which must not open the game then.
 		if (prevBtn.Clicked() || nextBtn.Clicked()) {
 			const int dir = nextBtn.Clicked() ? 1 : -1;
 			prevBtn.button.ResetState();
@@ -2503,7 +2792,7 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 			f32 vx, vy, vw, vh;
 			Menu_VisibleArea(&vx, &vy, &vw, &vh);
 			const transition::Kind turn = dir > 0 ? transition::Kind::PageForward : transition::Kind::PageBack;
-			const transition::Rect area{vx, vy, vw, kChannelBarTop - vy};
+			const transition::Rect area{vx, vy, vw, kChannelBarTop - kBandShadowHeight - vy};
 			// A banner not on the card yet is read from the game's image,
 			// seconds on USB or RVZ: the GUI keeps running meanwhile (the
 			// pointer moving, this banner held), and the page turns once
@@ -2519,54 +2808,24 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 				soundDelay = 12;
 				if (read && show(i, bytes, t0, gettime())) break;
 			}
+			// Pressed while the next one was read: for the game the player
+			// was leaving, whether or not another came up.
+			for (SkinButton* pressed : {&goBtn, &pageBtn})
+				if (pressed->Clicked()) pressed->button.ResetState();
+			if (starBtn.Clicked()) starBtn.button.ResetState();
 			transition::Begin(turn, area);
-			showStar();
+			starBtn.Show(shownId);
 		} else if (starBtn.Clicked()) {
 			starBtn.button.ResetState();
-			goBtn.button.ResetState();  // A on the star fires Start too
-			std::set<std::string>& favorites = riftwii::wii::Settings().favorites;
-			const bool on = favorites.count(shownId) == 0;
-			if (on) favorites.insert(shownId);
-			else favorites.erase(shownId);
-			riftwii::wii::SaveSettings();
-			g_favoritesChanged = true;
+			goBtn.button.ResetState();
+			const bool on = starBtn.Toggle(shownId);
 			logf("Favourite %s: %s\n", shownId.c_str(), on ? "on" : "off");
-			showStar();
 		} else if (backBtn.Clicked()) choice = 1;
 		else if (pageBtn.Clicked()) {
-			g_gamePageTiming.Start();
-			goBtn.button.ResetState();  // A on Settings fires Start too
+			goBtn.button.ResetState();
 			choice = 2;
 		} else if (goBtn.Clicked()) {
-			// While pointing, a Remote's A starts the game only on Start
-			// itself, as on the Wii Menu: A that misses an arrow does
-			// nothing. A (or Start) on a Classic Controller, a GameCube
-			// controller or the GamePad points at nothing, so it always does.
-			bool on = false, known = false;
-			for (int i = 0; i < 4; ++i) {
-				const WPADData* p = userInput[i].wpad;
-				const u32 wii = p ? (p->btns_d | p->btns_h) : 0;
-				const bool otherA = (wii & WPAD_CLASSIC_BUTTON_A) ||
-					((userInput[i].pad.btns_d | userInput[i].pad.btns_h) & (PAD_BUTTON_A | PAD_BUTTON_START)) ||
-					((userInput[i].wiidrcdata.btns_d | userInput[i].wiidrcdata.btns_h) & WIIDRC_BUTTON_A);
-				if (otherA) {
-					known = on = true;
-				} else if (wii & WPAD_BUTTON_A) {
-					known = true;
-					on = on || !p->ir.valid ||
-						goBtn.button.IsInside(static_cast<int>(p->ir.x), static_cast<int>(p->ir.y));
-				}
-			}
-			// The press already let go: as before, any pointer on Start.
-			if (!known) {
-				on = !AnyPointerLive();
-				for (int i = 0; i < 4 && !on; ++i) {
-					const WPADData* p = userInput[i].wpad;
-					on = p && p->ir.valid && goBtn.button.IsInside(static_cast<int>(p->ir.x), static_cast<int>(p->ir.y));
-				}
-			}
-			if (on) choice = 0;
-			else goBtn.button.ResetState();
+			choice = 0;
 		}
 		if (choice < 0) ResumeGui();
 	}
@@ -2574,7 +2833,6 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 	if (choice != 0) riftwii::wii::BannerSoundStop();
 	mainWindow->Remove(&w);
 	mainWindow->SetState(STATE::DEFAULT);
-	logShown();
 	if (choice == 0) {
 		// Start: the banner plays on by itself, its buttons gone.
 		w.Remove(&view);
@@ -2600,32 +2858,15 @@ static bool PacksOnUsb(const FrontendState& state)
 	return false;
 }
 
-// Shown once before a launch that uses what is still experimental: an
-// RVZ game (the catalog's note), packs on the USB drive. What cannot work
-// at all is refused instead (ModPlaceProblem).
 // A pack that swaps the game's executable for a Homebrew Channel app
-// (CTGP Revolution 1.03's CTGP-R Channel). With the native launch's files on
-// the card (wii/launch/ctgpr.hpp), RiftWii starts CTGP-R itself, offline
-// only. Without them the app is started as the Homebrew Channel starts it
-// (wii/launch/modplan.hpp), which does not work from RiftWii yet (a black
-// screen from a disc, a green one from USB, on testers' consoles).
-static const char* const kHomebrewAppWarning =
-	"CTGP Revolution (a pack that starts a Homebrew Channel app) does not work from RiftWii yet: it stops on a black or green screen. Start CTGP from the Homebrew Channel instead.";
+// (CTGP Revolution 1.03's CTGP-R Channel). RiftWii starts that channel app
+// itself (wii/launch/launchrun.cpp), from a disc or from a USB or SD image
+// through d2x, with no note before it: CTGP-R runs as its own channel does.
+// Only with ctgpnative.txt next to boot.dol and the native launch's files on
+// the card (wii/launch/ctgpr.hpp) does it start CTGP-R itself, offline only,
+// and the note before the launch says so.
 static const char* const kCtgpNativeNote =
 	"CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.";
-
-// What the launch will do with the pack, as the Start note says it. With
-// CTGP-R's files on the card it starts natively, offline only; a version the
-// launch cannot start is named when it is started (wii/launch/ctgpr.hpp: the
-// version is in the package disk only the ctgpr plugin reads).
-static const char* HomebrewAppNote()
-{
-	switch (riftwii::wii::ctgpr_native_status()) {
-	case riftwii::wii::CtgprNativeStatus::Installed: return kCtgpNativeNote;
-	case riftwii::wii::CtgprNativeStatus::NotInstalled: break;
-	}
-	return kHomebrewAppWarning;
-}
 
 static bool FrontPortsReached(const FrontendState& state)
 {
@@ -2633,12 +2874,15 @@ static bool FrontPortsReached(const FrontendState& state)
 	return riftwii::wii::cios_reaches_front_ports(source.game, source.cios_slot);
 }
 
+// Shown once before a launch that may not work as it should: a burned disc
+// or an RVZ played at the player's risk (launch_warning), packs on the USB
+// drive. What cannot work at all is refused instead (ModPlaceProblem).
 static std::string LaunchNote(const FrontendState& state)
 {
 	std::string note = state.launch_warning;
-	if (riftwii::wii::HomebrewAppPackOn(state)) {
+	if (riftwii::wii::CtgprNativeStandIn(state) && riftwii::wii::CtgprNativeOptedIn()) {
 		if (!note.empty()) note += " ";
-		note += tr(HomebrewAppNote());
+		note += tr(kCtgpNativeNote);
 	}
 	// An RVZ's reader keeps a block as stored and as decoded, and the
 	// decoder's 48 KB, in the game's MEM2: about 300 KB with Dolphin's
@@ -2704,7 +2948,6 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 static std::string HomeStatus(const FrontendState& state, const std::vector<GridItem>& items)
 {
 	std::string text = HomeStatusLines(state, items);
-	if (skin::BarBump()) return text;
 	const std::size_t newline = text.find('\n');
 	if (newline == std::string::npos) return text;
 	const std::string first = text.substr(0, newline), second = text.substr(newline + 1);
@@ -2742,7 +2985,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 	const std::string source = g_search.empty() ? riftwii::wii::Settings().home_source : "all";
 	// With Settings > Drives > Games on the SD card off, its folders are not searched, so none is named.
 	const bool sdListed = (source == "all" || source == "sd" || source == "gamecube") && riftwii::wii::Settings().sd_games != "off";
-	const bool usbListed = source == "all" || source == "usb" || source == "gamecube";
+	const bool usbListed = (source == "all" || source == "usb" || source == "gamecube") && riftwii::wii::Settings().usb_games != "off";
 	const std::string sdProblem = sdListed ? ShortSourceProblem("SD", state.sd_catalog) : "";
 	const std::string usbProblem = usbListed ? ShortSourceProblem("USB", state.usb_catalog) : "";
 	for (const std::string& p : {sdProblem, usbProblem}) {
@@ -2762,7 +3005,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 		const char* searchKeys = g_filter == Filter::Homebrew ? tr("1: all apps") : tr("1: all games");
 		return tr("Search \"{1}\"", {g_search}) + ": " + ShownCount(g_filter, games) + "\n" + searchKeys;
 	}
-	if (g_filter == Filter::Mods && games == 0) return tr("No game here has packs in sd:/riivolution yet. Press 1 for all games.");
+	if (g_filter == Filter::Mods && games == 0) return tr("No game here has mod packs yet. Press 1 for all games.");
 	if (g_filter == Filter::Homebrew && games == 0)
 		return riftwii::wii::HomebrewFoldersRead()
 			? tr("No homebrew yet: each app is a folder in sd:/apps with its boot.dol and meta.xml. Press 1 to change the view.")
@@ -2782,7 +3025,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 	// What B does here: letters in A to Z order (GuiGameGrid::LetterKeys),
 	// and with A it picks a game up where games can be moved.
 	const bool letters = riftwii::wii::Settings().home_sort == "az";
-	const bool moving = HomeCanMove();
+	const bool moving = !HomeMoveBlock();
 	const char* keys = letters && moving ? tr("1: view  2: settings  B: A-Z  B+A: move")
 		: letters ? tr("1: view   2: settings   -/+: pages   B: A to Z")
 		: moving ? tr("1: view   2: settings   -/+: pages   B+A: move")
@@ -2796,6 +3039,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 	return count + genre + "\n" + keys;
 }
 
+// A white card at (x, y) drawn from a panel texture.
 class Panel : public GuiElement {
 public:
 	// `extra` widens it that much on each side: its ends drawn as they
@@ -2841,20 +3085,29 @@ class NoteCard : public GuiElement {
 public:
 	static constexpr int kX = 40, kY = 316, kW = 560, kH = 86;  // four lines end by y 410, above the prompts (y 418)
 	static constexpr int kTextX = kX + 36, kTextY = kY + 10, kTextW = kW - 40, kLines = 4;
+	// Where its sign sits: the page's left edge (wider pages at 16:9) and
+	// its top (a page with more rows starts it lower). Both are named so a
+	// call can't mean one for the other.
+	explicit NoteCard(int x = kX, int top = kY) : x(x), top(top) {}
 	void Draw() override {
-		skin::Draw(skin::iconInfo, kX + 2, kY + 7, GetAlpha() / 2);
+		// At full strength: at half, a composite cable left it at 1.4:1.
+		skin::Draw(skin::iconInfo, x + 2, top + 7, GetAlpha());
 	}
+private:
+	int x;
+	int top;
 };
 
 // The icon left of a page's title: the one on the tile that opened it.
 class PageIcon : public GuiElement {
 public:
-	explicit PageIcon(const skin::Tex* icon) : icon(icon) {}
+	explicit PageIcon(const skin::Tex* icon, int x = 40) : icon(icon), x(x) {}
 	void Draw() override {
-		if (icon && icon->data) skin::Draw(*icon, 40, 32, GetAlpha());
+		if (icon && icon->data) skin::Draw(*icon, x, 32, GetAlpha());
 	}
 private:
 	const skin::Tex* icon;
+	int x;
 };
 
 // How much wider a popup (and the launch screen's card) is on each side:
@@ -2876,76 +3129,13 @@ public:
 	void Draw() override { Menu_FillWholeScreen((GXColor){0, 0, 0, 185}); }
 };
 
-// A window that comes in from a little smaller (or from above or below)
-// the first time it is drawn: a popup pops, the HOME Menu's bands slide
-// in. What it holds keeps its own places; only the camera moves.
-class ShiftWindow : public GuiWindow {
-public:
-	ShiftWindow(float fromScale, float fromY, bool overshoot, float ms = 260)
-		: GuiWindow(screenwidth, screenheight), fromScale(fromScale), fromY(fromY), overshoot(overshoot), ms(ms) {}
-	void Draw() override
-	{
-		if (start == 0) start = gettime();
-		const float t = ticks_to_microsecs(gettime() - start) / 1000.0f / (ms * transition::SlowMotion());
-		if (t >= 1) {
-			GuiWindow::Draw();
-			return;
-		}
-		const float e = overshoot ? transition::EaseBack(t) : transition::EaseOut(t);
-		Menu_PushCamera(fromScale + (1 - fromScale) * e, 320, 240, 0, fromY * (1 - e));
-		GuiWindow::Draw();
-		Menu_PopCamera();
-	}
-private:
-	float fromScale, fromY;
-	bool overshoot;
-	float ms;
-	u64 start = 0;
-};
-
-// The box behind a hover name, so it reads over covers: a rounded card
-// with a soft shadow in the theme's colours (skin::HintBox), sized to the
-// text and fading with it. `anchorX` is the text's centre (centred) or
-// its right end, `top` the text's top, both on screen.
-class HintChip : public GuiElement {
-public:
-	HintChip(GuiText& text, int anchorX, int top, bool centred)
-		: text_(text), anchorX_(anchorX), top_(top), centred_(centred) {}
-	void Draw() override {
-		if (!text_.IsVisible() || text_.GetAlpha() <= 0) return;
-		const int w = (text_.GetTextWidth() + 24 + 3) & ~3, h = 28;
-		const skin::Tex box = skin::HintBox(w, h);
-		if (box.data == nullptr) return;
-		int x = centred_ ? anchorX_ - w / 2 : anchorX_ - w + 12;
-		if (centred_) {
-			// A long name by a corner button stays on the screen (8 in from
-			// its edges, a widescreen menu's too), and its text with it.
-			f32 safeX, safeW;
-			Menu_SafeArea(&safeX, &safeW);
-			const int left = static_cast<int>(safeX) + 8, right = static_cast<int>(safeX + safeW) - 8;
-			x = std::max(left, std::min(x, right - w));
-			text_.SetPosition(x + w / 2 - 320, top_);
-		}
-		Menu_DrawImg(x - riftwii::kHintBoxMargin, top_ - 5 - riftwii::kHintBoxMargin, box.w, box.h, box.data, 0, 1, 1,
-			static_cast<u8>(text_.GetAlpha()));
-	}
-
-private:
-	GuiText& text_;
-	int anchorX_, top_;
-	bool centred_;
-};
-
 // Home with no games on either drive: where to put them, on a card over
 // the empty tiles of the second row.
 class EmptyHomeNote : public GuiElement {
 public:
 	static constexpr int kW = 520, kH = 184, kTop = 112;
 	EmptyHomeNote()
-		: words(riftwii::wii::Settings().sd_games == "off"
-			? std::string(tr("No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.")
-			: std::string(tr("No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.")) +
-				" " + tr("A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.")),
+		: words(Words()),
 		  text(words.c_str(), 16, skin::kInk) {
 		// Without a parent, x is where the centre goes on the screen.
 		text.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
@@ -2963,6 +3153,20 @@ public:
 	}
 
 private:
+	// Where to put games, naming only the drives Settings > Drives looks on.
+	static std::string Words() {
+		const bool sdOff = riftwii::wii::Settings().sd_games == "off";
+		const bool usbOff = riftwii::wii::Settings().usb_games == "off";
+		if (sdOff && usbOff)
+			return tr("No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.");
+		if (sdOff)
+			return std::string(tr("No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.");
+		if (usbOff)
+			return std::string(tr("No games found yet. No USB drive is looked for (Settings > Drives > Games on a USB drive). Put your games (WBFS, ISO or RVZ) in wbfs or games on the SD card, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso.");
+		return std::string(tr("No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.")) +
+			" " + tr("A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.");
+	}
+
 	std::string words;  // first: the text is made from it
 	GuiText text;
 };
@@ -3041,6 +3245,8 @@ private:
 
 class HomeGameGrid : public GuiGameGrid {
 public:
+	HomeGameGrid() : GuiGameGrid(HomeBar::kTop) {}
+
 	void Update(GuiTrigger* input) override
 	{
 		// The empty state replaces the grid, including its disc tile.
@@ -3193,25 +3399,34 @@ private:
 
 // A QR code on screen: a white quiet zone of two modules, then the dark
 // modules, a run of them on a row as one rectangle.
+void skin::DrawQr(const QrCode& code, float left, float top, int module, int alpha)
+{
+	if (code.size == 0) return;
+	const int side = (code.size + 4) * module;
+	Menu_DrawRectangle(left, top, side, side, WithAlpha(kWhite, alpha), 1);
+	const GXColor dark{0, 0, 0, static_cast<u8>(alpha)};
+	for (int r = 0; r < code.size; ++r) {
+		for (int col = 0; col < code.size;) {
+			if (!code.at(col, r)) {
+				++col;
+				continue;
+			}
+			int end = col;
+			while (end < code.size && code.at(end, r)) ++end;
+			Menu_DrawRectangle(left + 2 * module + col * module, top + 2 * module + r * module,
+				(end - col) * module, module, dark, 1);
+			col = end;
+		}
+	}
+}
+
 class QrImage : public GuiElement {
 public:
 	QrImage(const riftwii::QrCode& code, int x, int y, int module) : code(code), x(x), y(y), module(module) {}
 	static int Side(const riftwii::QrCode& code, int module) { return (code.size + 4) * module; }
 	void Draw() override
 	{
-		if (code.size == 0) return;
-		const int quiet = 2 * module;
-		Menu_DrawRectangle(x, y, Side(code, module), Side(code, module), skin::kWhite, 1);
-		for (int r = 0; r < code.size; ++r) {
-			for (int c = 0; c < code.size;) {
-				if (!code.at(c, r)) { ++c; continue; }
-				int end = c;
-				while (end < code.size && code.at(end, r)) ++end;
-				Menu_DrawRectangle(x + quiet + c * module, y + quiet + r * module, (end - c) * module, module,
-					(GXColor){0, 0, 0, 255}, 1);
-				c = end;
-			}
-		}
+		skin::DrawQr(code, x, y, module);
 	}
 private:
 	riftwii::QrCode code;
@@ -3239,6 +3454,12 @@ public:
 		unknown = false;
 	}
 	void SetUnknown() { unknown = true; }
+	// Empty again, for the next stage of a job (Set only moves forward).
+	void Restart()
+	{
+		fraction = 0;
+		shown = 0;
+	}
 	void Draw() override
 	{
 		if (!IsVisible()) return;
@@ -3246,8 +3467,12 @@ public:
 		riftwii::wii::DrawPill(x, y, width, 14, skin::WithAlpha(skin::kScrollTrack, alpha));
 		shown = transition::Follow(shown, fraction, 90.0f, 0.0005f);
 		const float filled = shown * width;
+		// A fill shorter than the track's rounded end is the track's own end
+		// cut at the fill (a pill that narrow is a tall sliver standing out
+		// past the track's curve); its leading end then rounds in gradually,
+		// so it never jumps back where a rounded end would start.
 		if (!unknown)
-			riftwii::wii::DrawPill(x, y, filled, 14, skin::WithAlpha(skin::kAccent, alpha));
+			riftwii::wii::DrawPillFill(x, y, width, filled, 14, skin::WithAlpha(skin::kAccent, alpha));
 		if (!unknown && fraction >= 1.0f) return;
 		shine += transition::FrameMilliseconds();
 		if (shine >= 1400.0f) shine -= 1400.0f;
@@ -3303,16 +3528,22 @@ public:
 	// as hotkeys, so a press that is not aimed at the second button never
 	// answers it; the second is pressed only by pointing at it and
 	// pressing A, or by + (START on a GameCube controller).
+	// Any other box: + (START) presses the first button, as A does, so the
+	// Start a player reaches for to start a game also answers "Start this
+	// app?" and the like on whatever controller is in hand (the game
+	// banner's Start already takes a GameCube controller's START).
+	// A is handled by PopupWindow after every child button updates, so
+	// pointing at Cancel, the homebrew star or card arrows never sets okBtn
+	// to STATE::CLICKED or plays its press dip.
 	PopupBox(const std::string& title, const std::string& body, const std::string& ok = "",
 		 const std::string& cancel = "", bool safeFirst = false)
 		: extra(PopupExtra()), panel(skin::popup, 34, 102, extra), titleTxt(title.c_str(), 24, skin::kInk),
 		  bodyTxt(body.c_str(), 16, skin::kInkSoft),
 		  okBtn(skin::pill, skin::pillOver, 4, cancel.empty() ? 198 : kPairLeftX, kButtonY, ok.c_str(),
-			safeFirst ? (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A | WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B |
-				     WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)
-				  : (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A),
-			safeFirst ? (PAD_BUTTON_A | PAD_BUTTON_B) : PAD_BUTTON_A,
-			safeFirst ? (WIIDRC_BUTTON_A | WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME) : WIIDRC_BUTTON_A),
+			safeFirst ? (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)
+				  : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS),
+			safeFirst ? PAD_BUTTON_B : PAD_BUTTON_START,
+			safeFirst ? (WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME) : WIIDRC_BUTTON_PLUS),
 		  cancelBtn(skin::pill, skin::pillOver, 4, kPairRightX, kButtonY, cancel.c_str(),
 			safeFirst ? (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS)
 				  : (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME),
@@ -3321,7 +3552,7 @@ public:
 		  defaultHighlight(okBtn.button, cancelBtn.button, !ok.empty(), !cancel.empty()),
 		  busy(cancel.empty() ? 320 : 100, 330, ok.empty() && cancel.empty()),
 		  hasOk(!ok.empty()), hasCancel(!cancel.empty()), chained(PopupJustClosed()),
-		  w(chained ? 1.0f : 0.86f, 0, !chained)
+		  w(chained ? 1.0f : 0.86f, 0, !chained, hasOk ? &okBtn.button : nullptr)
 	{
 		if (safeFirst) okBtn.backAction = false;
 		okBtn.button.SetGlint(true);
@@ -3333,6 +3564,10 @@ public:
 		// A list (lines of its own) reads better from the left.
 		PlaceBody(body.find('\n') == std::string::npos);
 		bodyTxt.SetWrap(true, 528 + 2 * extra, kBodyLines);
+		// A message longer than its lines rolls up rather than being cut
+		// (USB drive help beside its QR code lost its last two lines);
+		// one that fits stays still.
+		bodyTxt.SetScroll(SCROLL::VERTICAL);
 		w.Append(&dim);
 		w.Append(&panel);
 		w.Append(&titleTxt);
@@ -3411,6 +3646,15 @@ public:
 		panel.SetFace(top, faceHeight);
 		Place(titleTxt, 0, kTitleY - kTop + top, true);
 	}
+	// Larger letters for the body, in the main ink rather than the soft
+	// one, in at most `lines` lines (the room between the title band and
+	// the buttons holds fewer of them).
+	void BodySize(int size, int lines)
+	{
+		bodyTxt.SetFontSize(size);
+		bodyTxt.SetColor(skin::kInk);
+		bodyTxt.SetWrap(true, 528 + 2 * extra, lines);
+	}
 	// The text wrapped across the box in at most `lines` lines: how many it
 	// takes (a box spaces its parts for them).
 	int WrapBody(int lines)
@@ -3457,10 +3701,8 @@ public:
 		BodyAtTop(kBodyLines - 1);
 		SetBusy();
 	}
-	// Until a button is pressed: 0 the first, 1 the second. A is the first
-	// button's hotkey, so A with the pointer on the second clicks both in
-	// one frame: the second is asked first, as only a deliberate press
-	// (the pointer, B or HOME) clicks it.
+	// Until a button is pressed: 0 the first, 1 the second. The second is
+	// checked first in case two controllers press both in one frame.
 	int Wait()
 	{
 		ResumeGui();
@@ -3483,7 +3725,11 @@ public:
 		if (hasOk && okBtn.Clicked()) return 0;
 		return -1;
 	}
-	void SetTitle(const std::string& title) { titleTxt.SetText(title.c_str()); }
+	void ResetButtons()
+	{
+		okBtn.button.ResetState();
+		cancelBtn.button.ResetState();
+	}
 	// A title too long for the band at 24 points (a controller's name on
 	// the GameCube controls) is drawn smaller, down to 18, rather than
 	// cut short.
@@ -3516,7 +3762,7 @@ private:
 	Dim dim;
 	Panel panel;
 	GuiText titleTxt;
-	GuiText bodyTxt;
+	RollingText bodyTxt;
 	SkinButton okBtn;
 	SkinButton cancelBtn;
 	PopupDefaultHighlight defaultHighlight;
@@ -3526,7 +3772,7 @@ private:
 	bool hasOk, hasCancel;
 	bool chained;  // before w, which it sets up
 	bool closed = false;
-	ShiftWindow w;
+	PopupWindow w;
 };
 
 // GuiTiles owns the familiar pointer and pad focus; these hidden tiles
@@ -3534,13 +3780,45 @@ private:
 // Short cards (two rows of them, kChoiceShortCard) put the count in the
 // top right corner, to leave room under the picture for two lines of name.
 static constexpr int kChoiceShortCard = 96;
+// The largest size from `points` down to `smallest` at which every name
+// in `tiles` fits its card (tile.w - 12): no piece the wrapping can't
+// break inside (a word, or a Japanese run between good breaks) is wider.
+// One size for the whole chooser keeps a row of names even.
+static int ChoiceNameSize(const std::vector<TileSpec>& tiles, int points, int smallest)
+{
+	int size = points;
+	for (const TileSpec& tile : tiles) {
+		GuiText probe(tile.label.c_str(), size, skin::kInk);
+		while (size > smallest && probe.GetLongestPieceWidth() > tile.w - 12) {
+			--size;
+			probe.SetFontSize(size);
+		}
+	}
+	return size;
+}
+
 class HomeChoiceCards : public GuiElement {
 public:
-	HomeChoiceCards(const std::vector<TileSpec>& tiles, GuiTiles& choices, int current)
-		: tiles_(tiles), choices_(choices), current_(current)
+	// `current` and `alsoCurrent` (-1 for none) are drawn as the ones in use:
+	// the Layout chooser has a layout and an order.
+	// `glyphs`, when given, has a short text for a card to show in its
+	// picture's place (the A to Z order, whose lines picture was the Names
+	// layout's too, on the same chooser).
+	HomeChoiceCards(const std::vector<TileSpec>& tiles, GuiTiles& choices, int current, int alsoCurrent = -1,
+		const std::vector<std::string>& glyphs = {})
+		: tiles_(tiles), choices_(choices), current_(current), alsoCurrent_(alsoCurrent)
 	{
 		width = screenwidth;
 		height = screenheight;
+		const int nameSize = ChoiceNameSize(tiles_, 15, 12);
+		for (std::size_t index = 0; index < tiles_.size(); ++index) {
+			const std::string text = index < glyphs.size() ? glyphs[index] : std::string();
+			std::unique_ptr<GuiText> glyph(new GuiText(text.empty() ? nullptr : text.c_str(), 22, skin::kInk));
+			glyph->SetParent(this);
+			glyph->SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
+			glyphs_.push_back(std::move(glyph));
+			hasGlyph_.push_back(!text.empty());
+		}
 		for (const TileSpec& tile : tiles_) {
 			const bool shortCard = tile.h <= kChoiceShortCard;
 			std::unique_ptr<GuiText> label(new GuiText(tile.label.c_str(), 15, skin::kInk));
@@ -3550,6 +3828,10 @@ public:
 			// (4:3 wraps "Recently played" and most translations); a tall card
 			// with a count wraps at three.
 			label->SetWrap(true, tile.w - 12, shortCard || tile.value.empty() ? 2 : 3);
+			// A word wider than the card has no place to wrap and ran edge to
+			// edge ("Jaquettes" at 4:3): every name gets the size at which the
+			// widest one fits, down to 12 points.
+			label->SetFontSize(nameSize);
 			// A short card and a card with no count have the picture and the
 			// name centred in the card as one block, worked out below (a short
 			// card's count sits in its top-right corner, clear of both). A tall
@@ -3595,11 +3877,12 @@ public:
 			const TileSpec& tile = tiles_[index];
 			Menu_PushCamera(choices_.PressedScale(index), tile.x + tile.w / 2.0f, tile.y + tile.h / 2.0f);
 			const float lift = choices_.Lift(index);
-			const float grow = choices_.SwellScale(index);
-			const float w = tile.w * grow, h = tile.h * grow;
-			const float x = tile.x - (w - tile.w) / 2, y = tile.y - (h - tile.h) / 2;
-			const skin::Tex& base = index == current_ ? skin::tile9Primary : skin::tile9;
-			const skin::Tex& over = index == current_ ? skin::tile9PrimaryOver : skin::tile9Over;
+			// Lit, a tile keeps its size (as GuiTiles' do): its ring shows it.
+			const float w = tile.w, h = tile.h;
+			const float x = tile.x, y = tile.y;
+			const bool inUse = index == current_ || index == alsoCurrent_;
+			const skin::Tex& base = inUse ? skin::tile9Primary : skin::tile9;
+			const skin::Tex& over = inUse ? skin::tile9PrimaryOver : skin::tile9Over;
 			skin::DrawNine(base, x - 8, y - 8, w + 16, h + 16, skin::kTileCorner);
 			if (lift > 0) {
 				skin::DrawNine(over, x - 8, y - 8, w + 16, h + 16, skin::kTileCorner,
@@ -3609,7 +3892,14 @@ public:
 			// name fit below it; its place comes from the constructor.
 			const bool shortCard = tile.h <= kChoiceShortCard;
 			const float iconY = static_cast<float>(iconTops_[index]), iconScale = shortCard ? 1.25f : 1.5f;
-			if (tile.icon) skin::Draw(*tile.icon, tile.x + (tile.w - 28) / 2.0f, tile.y + iconY, 255, iconScale);
+			if (tile.icon) {
+				skin::Draw(*tile.icon, tile.x + (tile.w - 28) / 2.0f, tile.y + iconY, 255, iconScale);
+			} else if (index < static_cast<int>(hasGlyph_.size()) && hasGlyph_[index]) {
+				// In the picture's place, as tall as it (the font sits low in its line).
+				glyphs_[index]->SetPosition(static_cast<int>(tile.x + tile.w / 2) - screenwidth / 2,
+					static_cast<int>(tile.y + iconY) + 4);
+				glyphs_[index]->Draw();
+			}
 			labels_[index]->Draw();
 			if (!tile.value.empty()) counts_[index]->Draw();
 			Menu_PopCamera();
@@ -3619,19 +3909,26 @@ private:
 	const std::vector<TileSpec>& tiles_;
 	GuiTiles& choices_;
 	int current_;
+	int alsoCurrent_;
 	std::vector<std::unique_ptr<GuiText>> labels_;
+	std::vector<std::unique_ptr<GuiText>> glyphs_;  // a card's text in its picture's place, else none
+	std::vector<bool> hasGlyph_;
 	std::vector<std::unique_ptr<GuiText>> counts_;
 	std::vector<int> iconTops_;  // each card's picture, from the card's top
 };
 
-static int PickHomeChoice(const char* name, std::vector<TileSpec>& tiles, int current)
+// `firstRow` > 0 ends the first row after that many cards, the rest
+// centred on a second row (the Layout chooser's layouts, then its orders).
+static int PickHomeChoice(const char* name, std::vector<TileSpec>& tiles, int current, int firstRow = 0,
+	int alsoCurrent = -1, const std::vector<std::string>& glyphs = {})
 {
 	const int extra = PopupExtra();
 	const bool hasCounts = !tiles[0].value.empty();
 	// Up to six cards fit one row; more go in two rows of short cards.
 	const int count = static_cast<int>(tiles.size());
-	const bool twoRows = count > 6;
-	const int columns = twoRows ? (count + 1) / 2 : count;
+	const bool split = firstRow > 0 && firstRow < count;
+	const bool twoRows = split || count > 6;
+	const int columns = split ? std::max(firstRow, count - firstRow) : twoRows ? (count + 1) / 2 : count;
 	Dim dim;
 	// One row sits between the title band (ending at 146) and the bottom
 	// band (starting at 328), with equal room for its raised shadows. Two
@@ -3646,10 +3943,13 @@ static int PickHomeChoice(const char* name, std::vector<TileSpec>& tiles, int cu
 	// of 130), leaving the shadows and their slight lift inside x 32..608
 	// on a 4:3 TV.
 	const int cardWidth = (544 + 2 * extra - (columns - 1) * 8) / columns;
-	const int rowWidth = columns * cardWidth + (columns - 1) * 8;
 	for (int index = 0; index < count; ++index) {
 		TileSpec& tile = tiles[index];
-		const int column = index % columns, row = index / columns;
+		const int row = split ? (index < firstRow ? 0 : 1) : index / columns;
+		const int column = split ? (row == 0 ? index : index - firstRow) : index % columns;
+		// Each row centred on its own: a shorter second row sits in the middle.
+		const int inRow = split ? (row == 0 ? firstRow : count - firstRow) : std::min(columns, count - row * columns);
+		const int rowWidth = inRow * cardWidth + (inRow - 1) * 8;
 		tile.x = 320 - rowWidth / 2 + column * (cardWidth + 8);
 		tile.y = twoRows ? 160 + row * (kChoiceShortCard + 16) : 164;
 		tile.w = cardWidth;
@@ -3659,14 +3959,15 @@ static int PickHomeChoice(const char* name, std::vector<TileSpec>& tiles, int cu
 	GuiTiles choices;
 	choices.SetTiles(&tiles);
 	choices.Select(current);
-	HomeChoiceCards cards(tiles, choices, current);
+	HomeChoiceCards cards(tiles, choices, current, alsoCurrent, glyphs);
 	SkinButton back(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME,
 		PAD_BUTTON_B | PAD_BUTTON_START, WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME);
 	HideButton(back);
 	GuiPrompts prompts;
-	const int choosePrompt = prompts.Add("A", tr("Choose"));
-	const int backPrompt = prompts.Add("B", tr("Back"));
+	// B first: Back at the right end, as on every other page.
+	prompts.Add("B", tr("Back"));
+	prompts.Add("A", tr("Choose"));
 	ShiftWindow window(0.86f, 0, true);
 	window.Append(&dim);
 	window.Append(&panel);
@@ -3687,10 +3988,8 @@ static int PickHomeChoice(const char* name, std::vector<TileSpec>& tiles, int cu
 		usleep(20000);
 		RestartIfOutOfMemory();
 		HaltGui();
-		const int prompt = prompts.GetClicked();
-		if (back.Clicked() || prompt == backPrompt) break;
+		if (back.Clicked()) break;
 		picked = choices.GetClicked();
-		if (prompt == choosePrompt) picked = choices.Selected();
 		if (picked >= 0) break;
 		ResumeGui();
 	}
@@ -3701,38 +4000,93 @@ static int PickHomeChoice(const char* name, std::vector<TileSpec>& tiles, int cu
 	return picked;
 }
 
+// Home's orders, as Settings > Home > Home order steps through them.
+static const char* const kHomeSorts[] = {"az", "recent", "most", "custom"};
+constexpr int kHomeSortCount = 4;
+
+// The Layout button's chooser: the six layouts on the first row and, as
+// uFlow's library sorts from its own screen, Home's four orders on the
+// second (they were only in Settings > Home). 0 to 5 a layout, 6 to 9 an
+// order, -1 none.
 static int PickHomeLayout()
 {
-	const int current = HomeLayoutIndex(riftwii::wii::Settings().home_tiles);
-	std::vector<TileSpec> tiles(6);
+	const riftwii::LoaderSettings& settings = riftwii::wii::Settings();
+	const int current = HomeLayoutIndex(settings.home_tiles);
+	// An order it doesn't know (a hand-edited settings.txt) lights none.
+	int currentSort = -1;
+	for (int index = 0; index < kHomeSortCount; ++index)
+		if (settings.home_sort == kHomeSorts[index]) currentSort = index;
+	std::vector<TileSpec> tiles(6 + kHomeSortCount);
 	for (int index = 0; index < 6; ++index) {
 		tiles[index].label = HomeTilesName(kHomeLayouts[index]);
 		tiles[index].icon = &skin::layoutIcons[index];
 	}
-	logf("Home: Layout picker opened at %s\n", kHomeLayouts[current]);
-	const int picked = PickHomeChoice(tr("Layout"), tiles, current);
-	logf("Home: Layout picker closed, %s\n", picked < 0 ? "no change" : kHomeLayouts[picked]);
+	// The theme's own pictures for them: Play for the last played, the
+	// star for the most played, and Home for the order the player set by
+	// moving games on it. A to Z shows "A-Z" instead: the lines picture
+	// is the Names layout's, on the row above (a tester could tap one for
+	// the other).
+	const skin::Tex* sortIcons[kHomeSortCount] = {nullptr, &skin::iconPlay, &skin::iconStarOn, &skin::iconHome};
+	for (int index = 0; index < kHomeSortCount; ++index) {
+		tiles[6 + index].label = HomeSortName(kHomeSorts[index]);
+		tiles[6 + index].icon = sortIcons[index];
+	}
+	std::vector<std::string> glyphs(tiles.size());
+	glyphs[6] = "A-Z";
+	logf("Home: Layout picker opened at %s, ordered %s\n", kHomeLayouts[current], settings.home_sort.c_str());
+	const int picked = PickHomeChoice(tr("Layout and order"), tiles, current, 6,
+		currentSort < 0 ? -1 : 6 + currentSort, glyphs);
+	logf("Home: Layout picker closed, %s\n", picked < 0 ? "no change" : picked < 6 ? kHomeLayouts[picked] : kHomeSorts[picked - 6]);
 	return picked;
+}
+
+static bool SaveHomeChoice(std::string& setting, const std::string& choice, bool sdGone, Toast& toast,
+	const char* layoutControl = nullptr)
+{
+	if (setting == choice) return false;
+	if (sdGone) {
+		toast.Show(tr("Put the SD card back in first."), true);
+		return false;
+	}
+	const std::string before = setting;
+	setting = choice;
+	if (riftwii::wii::SaveSettings()) return true;
+	if (layoutControl)
+		logf("Home: tiles not changed to %s (%s), the settings could not be saved\n", choice.c_str(), layoutControl);
+	else
+		logf("Home: order not changed to %s, the settings could not be saved\n", choice.c_str());
+	setting = before;
+	toast.Show(tr("Could not save the settings to the SD card."), true);
+	return false;
+}
+
+// Home's order picked on Home: saved as Settings > Home > Home order would.
+// Home then sorts its tiles again in place, keeping the same game focused
+// (by what it is, not where it was: the new order moves it).
+static bool ChangeHomeSort(const std::string& sort, bool sdGone, Toast& toast)
+{
+	if (!SaveHomeChoice(riftwii::wii::Settings().home_sort, sort, sdGone, toast)) return false;
+	logf("Home: order %s (Layout button)\n", sort.c_str());
+	g_focusRestored = true;
+	SetHomeNotice(tr("Home order: {1}", {HomeSortName(sort)}));
+	g_homeNoticeShown = true;
+	return true;
 }
 
 static int PickHomeFilter(const FrontendState& state)
 {
 	const auto counts = HomeFilterCounts(state);
-	const skin::Tex* icons[kHomeFilterCount] = {
-		&skin::iconMods, &skin::iconDrives, &skin::iconWii, &skin::iconGameCube, &skin::iconHome,
-		&skin::iconControllers, &skin::iconPlay, &skin::iconStarOn
-	};
 	std::vector<TileSpec> tiles(kHomeFilterCount);
 	int current = 0;
 	for (int index = 0; index < kHomeFilterCount; ++index) {
-		tiles[index].label = tr(FilterLabel(kHomeFilters[index]));
+		tiles[index].label = tr(kHomeFilters[index].label);
 		tiles[index].value = std::to_string(counts[index]);
-		tiles[index].icon = icons[index];
-		if (kHomeFilters[index] == g_filter) current = index;
+		tiles[index].icon = kHomeFilters[index].icon;
+		if (kHomeFilters[index].filter == g_filter) current = index;
 	}
-	logf("Home: Show chooser opened at %s\n", FilterLabel(g_filter));
+	logf("Home: Show chooser opened at %s\n", FilterInfo(g_filter).label);
 	const int picked = PickHomeChoice(tr("Show"), tiles, current);
-	logf("Home: Show chooser closed, %s\n", picked < 0 ? "no change" : FilterLabel(kHomeFilters[picked]));
+	logf("Home: Show chooser closed, %s\n", picked < 0 ? "no change" : kHomeFilters[picked].label);
 	return picked;
 }
 
@@ -3755,20 +4109,7 @@ private:
 // restores the old layout, so reinserting the card cannot undo a change.
 static bool ChangeHomeLayout(const std::string& layout, const char* control, int focus, bool sdGone, Toast& toast)
 {
-	riftwii::LoaderSettings& settings = riftwii::wii::Settings();
-	const std::string before = settings.home_tiles;
-	if (layout == before) return false;
-	if (sdGone) {
-		toast.Show(tr("Put the SD card back in first."), true);
-		return false;
-	}
-	settings.home_tiles = layout;
-	if (!riftwii::wii::SaveSettings()) {
-		logf("Home: tiles not changed to %s (%s), the settings could not be saved\n", layout.c_str(), control);
-		settings.home_tiles = before;
-		toast.Show(tr("Could not save the settings to the SD card."), true);
-		return false;
-	}
+	if (!SaveHomeChoice(riftwii::wii::Settings().home_tiles, layout, sdGone, toast, control)) return false;
 	logf("Home: tiles %s (%s)\n", layout.c_str(), control);
 	g_focusRestored = true;
 	g_homeFocus = focus;
@@ -3780,11 +4121,49 @@ static bool ChangeHomeLayout(const std::string& layout, const char* control, int
 	return true;
 }
 
+// Called and returned halted. Only the waiting box needs to draw during work.
+static void RunBehindBox(const std::string& title, const std::string& text, const std::function<void()>& work)
+{
+	PopupBox box(title, text);
+	ResumeGui();
+	work();
+	HaltGui();
+}
+
 static int ShowPopup(const std::string& title, const std::string& body, const std::string& ok,
 	const std::string& cancel = "")
 {
 	PopupBox box(title, body, ok, cancel);
 	return box.Wait();
+}
+
+// The same star and controller buttons as a game's banner, available on
+// the app's Start question even when its program cannot be started.
+static int ShowHomebrewPopup(const riftwii::wii::HomebrewApp& app, const std::string& title,
+	const std::string& body, const std::string& ok, const std::string& cancel = "")
+{
+	const std::string key = riftwii::app_tile_key(app.folder);
+	FavoriteButton starBtn(560, 24, key);
+	PopupBox box(title, body, ok, cancel);
+	box.Append(&starBtn.button);
+	ResumeGui();
+	int choice = -1;
+	while (choice < 0) {
+		usleep(20000);
+		RestartIfOutOfMemory();
+		HaltGui();
+		ClearStaleButtons({&starBtn.button});
+		if (starBtn.Clicked()) {
+			starBtn.button.ResetState();
+			box.ResetButtons();
+			const bool on = starBtn.Toggle(key);
+			logf("Homebrew: %s was %s favorites.\n", app.name.c_str(), on ? "added to" : "removed from");
+		} else {
+			choice = box.Poll();
+		}
+		if (choice < 0) ResumeGui();
+	}
+	return choice;
 }
 
 // Keep every line of a long error, including paths without spaces. Pages
@@ -3849,19 +4228,44 @@ static int ShowPopupSafeFirst(const std::string& title, const std::string& body,
 	return box.Wait();
 }
 
+// One turn of a loop that waits for the player with the GUI running, 20 ms.
+// The tick says the menu still answers: without it MenuWatchdog takes a wait
+// of over 4 seconds for a frozen menu, and RESET or HOME for the way out of
+// it, to the Wii Menu. Only a new frame counts: with the GUI thread stuck, no
+// button reaches what is waited for, and the watchdog is the only way out.
+static void WaitForPlayer()
+{
+	static u32 frameSeen = 0;
+	usleep(20000);
+	if (FrameTimer != frameSeen) {
+		frameSeen = FrameTimer;
+		g_menuTick = gettime();
+	}
+	RestartIfOutOfMemory();
+}
+
+// Shows an on-screen keyboard until it is closed: more than 0 when the
+// player finished with its OK key, less for Cancel. Called and returns with
+// the GUI halted.
+static int AskKeys(GuiSearchKeys& keys)
+{
+	mainWindow->SetState(STATE::DISABLED);
+	mainWindow->Append(&keys);
+	keys.SetState(STATE::DEFAULT);
+	ResumeGui();
+	while (keys.Result() == 0) WaitForPlayer();
+	HaltGui();
+	mainWindow->Remove(&keys);
+	mainWindow->SetState(STATE::DEFAULT);
+	return keys.Result();
+}
+
 // The PIN pad (GuiSearchKeys' PIN mode) until it is closed: the four
 // digits typed, or "" for Cancel or B. Called and returns with the GUI halted.
 static std::string TypePin(const std::string& title, const std::string& note)
 {
 	GuiSearchKeys keys(GuiSearchKeys::Pin{}, title, note);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	return keys.Result() > 0 ? keys.Text() : std::string();
 }
 
@@ -3956,12 +4360,55 @@ static std::vector<std::string> CodeModsOn(const FrontendState& state)
 
 // Keep each selected pack visible, even when another pack has many missing
 // files. The full paths are in the log; the popup shows a few useful ones.
+// A tester found the boxes' usual 16-point soft grey hard to read on a TV
+// for a question that stops the launch: these use 18 points in the main
+// ink, five lines between the title band and the buttons.
+constexpr int kMissingModTextSize = 18;
+constexpr std::size_t kMissingModLines = 5;
+
 static const char* MissingModExplanation()
 {
 	return tr("Some mod files are missing. Their file or memory changes will be left out. Copy the files and try again, or review the list to play anyway.");
 }
 
-static void CacheMissingModPopupText(const FrontendState& state)
+static const char* FileDeviceTitle()
+{
+	return tr("This pack can't save to the SD card");
+}
+
+static const char* FileDeviceExplanation()
+{
+	return tr("Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.");
+}
+
+using riftwii::wii::FileDeviceOffReason;
+
+static const char* FileDeviceReason(FileDeviceOffReason reason)
+{
+	switch (reason) {
+	case FileDeviceOffReason::PackExecutable:
+		return tr("RiftWii couldn't connect the pack's program to the SD card.");
+	case FileDeviceOffReason::CodeBuild:
+		return tr("The selected code mod uses the SD card directly.");
+	case FileDeviceOffReason::CardOpen:
+		return tr("RiftWii couldn't open the SD card for the game.");
+	case FileDeviceOffReason::CardRoot:
+		return tr("RiftWii couldn't find the SD card's main folder.");
+	case FileDeviceOffReason::GameIpc:
+		return tr("RiftWii couldn't find how this game opens files.");
+	case FileDeviceOffReason::GameIpcFunctions:
+		return tr("The game is missing some functions needed for SD card access.");
+	case FileDeviceOffReason::GameHook:
+		return tr("RiftWii couldn't connect one of the game's file functions to the SD card.");
+	case FileDeviceOffReason::TestSwitch:
+		return tr("A test switch turned off SD card access for packs.");
+	case FileDeviceOffReason::None:
+		return "";
+	}
+	return "";
+}
+
+static void CacheLaunchPopupText(const FrontendState& state)
 {
 	// Image launches ask after a reload, when external fonts must stay closed.
 	// Measuring loads the translated glyphs into the font cache beforehand.
@@ -3970,16 +4417,26 @@ static void CacheMissingModPopupText(const FrontendState& state)
 		probe.GetTextWidth();
 	};
 	cache(tr("Mod files are missing"), 24);
-	cache(MissingModExplanation(), 16);
-	cache(tr("and {1} more", {"0123456789"}).c_str(), 16);
+	cache(MissingModExplanation(), kMissingModTextSize);
+	cache(tr("and {1} more", {"0123456789"}).c_str(), kMissingModTextSize);
 	for (const char* label : {tr("Back"), tr("Review files"), tr("Play anyway"), tr("Next")})
 		cache(label, 22);
-	for (const auto& pack : state.model.selections()) cache(pack.xml_sd_path.c_str(), 16);
+	for (const auto& pack : state.model.selections())
+		cache(tr("Missing for {1}:", {pack.xml_sd_path}).c_str(), kMissingModTextSize);
+	cache(FileDeviceTitle(), 24);
+	cache(FileDeviceExplanation(), 16);
+	cache(tr("Cancel"), 22);
+	for (FileDeviceOffReason reason : {FileDeviceOffReason::PackExecutable,
+		FileDeviceOffReason::CodeBuild, FileDeviceOffReason::CardOpen, FileDeviceOffReason::CardRoot,
+		FileDeviceOffReason::GameIpc, FileDeviceOffReason::GameIpcFunctions, FileDeviceOffReason::GameHook,
+		FileDeviceOffReason::TestSwitch})
+		cache(FileDeviceReason(reason), 16);
 }
 
 static int MissingModQuestion(const std::string& title, const std::string& body, const char* proceed)
 {
 	PopupBox box(title, body, tr("Back"), proceed, true);
+	box.BodySize(kMissingModTextSize, kMissingModLines);
 	return box.Wait();
 }
 
@@ -3988,7 +4445,7 @@ static std::string MissingModPath(std::string path, int width)
 	if (!path.empty() && path.front() == '/') path = "sd:" + path;
 	// Preserve the filename and device/root when a deep path would fill
 	// the popup by itself. Never abbreviate the log's copy.
-	GuiText probe(path.c_str(), 16, skin::kInk);
+	GuiText probe(path.c_str(), kMissingModTextSize, skin::kInk);
 	const std::size_t lastSlash = path.find_last_of('/');
 	const std::size_t rootSlash = path.find('/');
 	const std::size_t firstSlash = rootSlash == std::string::npos
@@ -4009,18 +4466,21 @@ bool ConfirmMissingModInputs(const std::vector<riftwii::MissingModInput>& missin
 	}
 	const int width = 528 + 2 * PopupExtra();
 	for (std::size_t packIndex = 0; packIndex < packs.size(); ++packIndex) {
-		std::vector<std::string> rows = ChunksFitting(MissingModPath(packs[packIndex], width), width, 16, 2);
+		// The pack heads its list as a sentence: its path alone read as one
+		// more missing file (a tester took Deluxe.xml itself for missing).
+		const std::string heading = tr("Missing for {1}:", {MissingModPath(packs[packIndex], width)});
+		std::vector<std::string> rows = ChunksFitting(heading, width, kMissingModTextSize, 2);
 		std::size_t count = 0;
 		std::size_t shown = 0;
 		for (const riftwii::MissingModInput& input : missing) {
 			if (input.pack != packs[packIndex]) continue;
 			++count;
-			if (rows.size() >= PopupBox::kBodyLines - 1) continue;
+			if (rows.size() >= kMissingModLines - 1) continue;
 			// A whole folder ends in "/", so it reads as a folder.
 			const bool folder = input.kind == riftwii::MissingModInputKind::Folder;
 			const std::string path = MissingModPath(input.external + (folder ? "/" : ""), width);
-			const std::size_t room = PopupBox::kBodyLines - rows.size() - 1;
-			const auto pathRows = ChunksFitting(path, width, 16, std::min<std::size_t>(2, room));
+			const std::size_t room = kMissingModLines - rows.size() - 1;
+			const auto pathRows = ChunksFitting(path, width, kMissingModTextSize, std::min<std::size_t>(2, room));
 			rows.insert(rows.end(), pathRows.begin(), pathRows.end());
 			++shown;
 		}
@@ -4067,13 +4527,6 @@ static void ShowUsbPartitionFailures(const riftwii::wii::ImageCatalog& catalog)
 }
 
 // A code mod is switched on for the next start.
-static bool CodeModOn(const FrontendState& state)
-{
-	for (const riftwii::LaunchPackage& p : state.model.packages)
-		if (p.enabled && p.code_build()) return true;
-	return false;
-}
-
 // Start with a code mod on: with RiftWii's extras or without them, as the
 // mod's own loader starts it. Mods differ: Project+ runs with the extras,
 // REX went to a black screen on a tester's Wii U (2610-412) and starts
@@ -4085,9 +4538,9 @@ static bool PickCodeModStart(FrontendState& state)
 	state.code_build_plain = false;
 	state.code_build_crash_logs = false;
 	state.code_build_asked = false;
-	if (!CodeModOn(state)) return true;
-	state.code_build_asked = true;
 	const std::vector<std::string> keys = CodeModsOn(state);
+	if (keys.empty()) return true;
+	state.code_build_asked = true;
 	std::string names;
 	for (const std::string& key : keys) names += (names.empty() ? "" : ", ") + PackName(key);
 	// Crash logs: the Mods page's switch, off unless switched on (#496).
@@ -4378,9 +4831,14 @@ public:
 // The Wii Remotes' batteries, as the Wii's own HOME Menu shows them: P1
 // to P4 in a capsule across the bottom band's edge, each with a battery
 // that fills in four bars (empty and dim for a Remote not connected).
-class HomeBatteries : public GuiElement {
+class HomeBatteries : public GuiButton {
 public:
-	HomeBatteries() {
+	HomeBatteries() : GuiButton(528, 44) {
+		SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+		SetPosition(56, kHomeBandBottom - 22);
+		trigger.SetSimpleTrigger(-1, WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A, WIIDRC_BUTTON_A);
+		SetTrigger(&trigger);
+		if (soundOver) SetSoundOver(soundOver);
 		for (int i = 0; i < 4; ++i) {
 			const std::string name = "P" + std::to_string(i + 1);
 			label[i] = new GuiText(name.c_str(), 22, skin::kWhite);
@@ -4392,15 +4850,17 @@ public:
 		for (GuiText* l : label) delete l;
 	}
 	void Draw() override {
-		const int segW = 130, h = 36, left = 320 - 2 * segW, top = kHomeBandBottom - h / 2;
+		const int segW = 130, h = 36, left = GetLeft() + 4, top = GetTop() + 4;
 		skin::DrawNine(skin::capsule9, left - 4, top - 4, 4 * segW + 8, h + 8, riftwii::kCapsuleCorner);
+		if (GetState() == STATE::SELECTED)
+			Menu_DrawRectangle(left - 2, top - 2, 4 * segW + 4, h + 4, skin::kAccent, 0);
 		for (int i = 0; i < 4; ++i) {
 			u32 type = 0;
 			const bool on = WPAD_Probe(i, &type) == WPAD_ERR_NONE;
 			const int x = left + i * segW;
 			if (i > 0) Menu_DrawRectangle(x, top + 2, 2, h - 4, (GXColor){200, 200, 200, 255}, 1);
 			label[i]->SetColor(on ? skin::kWhite : (GXColor){120, 120, 120, 255});
-			label[i]->SetPosition(x + 22, top + 5);
+			label[i]->SetPosition(4 + i * segW + 22, 9);
 			label[i]->Draw();
 			// The battery: an outline and its nub, filled bar by bar. The
 			// status report's level follows the batteries' voltage: the
@@ -4431,57 +4891,13 @@ public:
 		}
 	}
 private:
+	GuiTrigger trigger;
 	GuiText* label[4];
 };
 
-// The D-pad moves between the HOME Menu's buttons (two columns, Close
-// above them in the top band). A presses the one lit. Pad focus lasts
-// until the pointer moves again.
-class HomeFocus : public GuiElement {
+class PointerMotion {
 public:
-	// `twoOnly`: buttons 0 and 1 are not on the screen (parental controls
-	// left the Homebrew Channel and Priiloader out); 2 and 3 are the one row.
-	HomeFocus(GuiButton* const (&b)[5], bool twoOnly = false) : twoOnly(twoOnly) {
-		for (int i = 0; i < 5; ++i) buttons[i] = b[i];
-	}
-	void Draw() override {}
-	void Update(GuiTrigger* t) override {
-		if (!t) return;
-		const bool pointerMoved = PointerMoved(t);
-		int dx = 0, dy = 0;
-		if (t->Up()) dy = -1;
-		else if (t->Down()) dy = 1;
-		else if (t->Left()) dx = -1;
-		else if (t->Right()) dx = 1;
-		if (!padFocus)
-			for (int i = 0; i < 5; ++i)
-				if (buttons[i]->GetState() == STATE::SELECTED) focus = i;
-		// A resting Remote can still report a pointer while its D-pad is
-		// used. Directions take focus; moving the pointer takes it back.
-		if (dx || dy) padFocus = true;
-		else if (pointerMoved) padFocus = false;
-		else if (!AnyPointerLive()) padFocus = true;
-		for (GuiButton* button : buttons) button->SetPointerEnabled(!padFocus);
-		if (!padFocus) return;
-		int to = focus;
-		if (dy < 0) to = focus == 4 ? 4 : focus >= 2 ? focus - 2 : 4;
-		else if (dy > 0) to = focus == 4 ? 1 : focus < 2 ? focus + 2 : focus;
-		// Close spans both columns: either horizontal direction enters
-		// the matching column instead of leaving the small Close pill lit.
-		else if (dx < 0) to = focus == 4 ? 0 : focus & ~1;
-		else if (dx > 0) to = focus == 4 ? 1 : focus | 1;
-		// With one row, up from it is Close and anything else lands on it.
-		if (twoOnly && to < 2) to = dy < 0 ? 4 : to + 2;
-		if (to != focus && soundOver) soundOver->Play();
-		focus = to;
-		// Restore pad focus after a pointer leaves, without losing a press
-		// already delivered by another controller in this frame.
-		for (int i = 0; i < 5; ++i)
-			if (buttons[i]->GetState() != STATE::CLICKED)
-				buttons[i]->SetState(i == focus ? STATE::SELECTED : STATE::DEFAULT);
-	}
-private:
-	bool PointerMoved(GuiTrigger* t) {
+	bool Moved(GuiTrigger* t) {
 		if (t->chan < 0 || t->chan >= 4 || !t->wpad) return false;
 		const int channel = t->chan;
 		if (!t->wpad->ir.valid) {
@@ -4498,12 +4914,63 @@ private:
 		}
 		return moved;
 	}
-	GuiButton* buttons[5];
+private:
+	bool pointerKnown[4] = {};
+	float pointerX[4] = {}, pointerY[4] = {};
+};
+
+// The D-pad moves between the HOME Menu's buttons (two columns, Close
+// above them in the top band). A presses the one lit. Pad focus lasts
+// until the pointer moves again.
+class HomeFocus : public GuiElement {
+public:
+	// `twoOnly`: buttons 0 and 1 are not on the screen (parental controls
+	// left the Homebrew Channel and Priiloader out); 2 and 3 are the one row.
+	HomeFocus(GuiButton* const (&b)[6], bool twoOnly = false) : twoOnly(twoOnly) {
+		for (int i = 0; i < 6; ++i) buttons[i] = b[i];
+	}
+	void Draw() override {}
+	void Update(GuiTrigger* t) override {
+		if (!t) return;
+		const bool pointerMoved = pointer.Moved(t);
+		int dx = 0, dy = 0;
+		if (t->Up()) dy = -1;
+		else if (t->Down()) dy = 1;
+		else if (t->Left()) dx = -1;
+		else if (t->Right()) dx = 1;
+		if (!padFocus)
+			for (int i = 0; i < 6; ++i)
+				if (buttons[i]->GetState() == STATE::SELECTED) focus = i;
+		// A resting Remote can still report a pointer while its D-pad is
+		// used. Directions take focus; moving the pointer takes it back.
+		if (dx || dy) padFocus = true;
+		else if (pointerMoved) padFocus = false;
+		else if (!AnyPointerLive()) padFocus = true;
+		for (GuiButton* button : buttons) button->SetPointerEnabled(!padFocus);
+		if (!padFocus) return;
+		int to = focus;
+		if (dy < 0) to = focus == 5 ? 2 : focus == 4 ? 4 : focus >= 2 ? focus - 2 : 4;
+		else if (dy > 0) to = focus == 5 ? 5 : focus == 4 ? 1 : focus < 2 ? focus + 2 : 5;
+		// Close spans both columns: either horizontal direction enters
+		// the matching column instead of leaving the small Close pill lit.
+		else if (dx < 0 && focus != 5) to = focus == 4 ? 0 : focus & ~1;
+		else if (dx > 0 && focus != 5) to = focus == 4 ? 1 : focus | 1;
+		// With one row, up from it is Close and anything else lands on it.
+		if (twoOnly && to < 2) to = dy < 0 ? 4 : to + 2;
+		if (to != focus && soundOver) soundOver->Play();
+		focus = to;
+		// Restore pad focus after a pointer leaves, without losing a press
+		// already delivered by another controller in this frame.
+		for (int i = 0; i < 6; ++i)
+			if (buttons[i]->GetState() != STATE::CLICKED)
+				buttons[i]->SetState(i == focus ? STATE::SELECTED : STATE::DEFAULT);
+	}
+private:
+	PointerMotion pointer;
+	GuiButton* buttons[6];
 	bool twoOnly = false;
 	int focus = 4;  // Close first: a HOME pressed by mistake costs nothing
 	bool padFocus = true;
-	bool pointerKnown[4] = {};
-	float pointerX[4] = {}, pointerY[4] = {};
 };
 
 // The parental controls' PIN asked over the HOME Menu (`window`), which is
@@ -4515,6 +4982,223 @@ static bool AskPinOverHomeMenu(GuiWindow& window, const std::string& why)
 	mainWindow->SetState(STATE::DISABLED);
 	window.SetState(STATE::DEFAULT);
 	return right;
+}
+
+// The Player numbers screen's four cards, inside the safe area.
+static const int kPlayerCardLeft = 33, kPlayerCardWidth = 136, kPlayerCardPitch = 146;
+
+// Input capture lives on the GUI thread so a short button press cannot
+// disappear between the screen's 20 ms updates. Assignment waits for the
+// opening press to be released, including presses on other controllers.
+class PlayerCards : public GuiElement {
+public:
+	PlayerCards(GuiButton* const (&controls)[5]) {
+		for (int i = 0; i < 5; ++i) buttons[i] = controls[i];
+		for (int player = 0; player < 4; ++player) {
+			const std::string name = tr("Player {1}", {std::to_string(player + 1)});
+			titles[player].reset(new GuiText(name.c_str(), 22, skin::kInk));
+			names[player].reset(new GuiText("", 19, skin::kInk));
+			for (GuiText* text : {titles[player].get(), names[player].get()}) {
+				text->SetParent(this);
+				text->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+			}
+			titles[player]->SetPosition(kPlayerCardLeft + kPlayerCardPitch * player + 12, 124);
+			titles[player]->SetMaxWidth(kPlayerCardWidth - 22);
+			names[player]->SetPosition(kPlayerCardLeft + kPlayerCardPitch * player + 12, 179);
+			names[player]->SetWrap(true, kPlayerCardWidth - 22, 5);
+		}
+	}
+	void Refresh(const riftwii::PlayerOrder& order) {
+		for (unsigned player = 0; player < order.size(); ++player) {
+			std::string name = tr("None");
+			for (int channel = 0; channel < 4; ++channel) {
+				riftwii::PlayerAddress address{};
+				if (!riftwii::wii::WpadReadAddress(channel, address) || address != order[player]) continue;
+				const WPADData* data = WPAD_Data(channel);
+				if (!data) continue;
+				if (data->exp.type == WPAD_EXP_CLASSIC) {
+					name = data->exp.classic.type == CLASSIC_TYPE_WIIU ? tr("Wii U Pro Controller")
+						: tr("Wii Remote + Classic Controller");
+				} else {
+					name = data->exp.type == WPAD_EXP_NUNCHUK ? tr("Wii Remote + Nunchuk") : tr("Wii Remote");
+				}
+				break;
+			}
+			if (shown[player] != name) {
+				shown[player] = name;
+				names[player]->SetText(name.c_str());
+			}
+		}
+	}
+	void Draw() override {
+		static const GXColor colors[4] = {{74, 150, 230, 255}, {224, 91, 91, 255},
+			{86, 177, 113, 255}, {218, 176, 68, 255}};
+		for (int player = 0; player < 4; ++player) {
+			const int x = kPlayerCardLeft + kPlayerCardPitch * player;
+			skin::DrawNine(skin::card9, x, 110, kPlayerCardWidth, 218, riftwii::kCardCorner);
+			Menu_DrawRectangle(x + 14, 157, kPlayerCardWidth - 28, 4, colors[player], 1);
+			titles[player]->Draw();
+			names[player]->Draw();
+		}
+	}
+	void Update(GuiTrigger* input) override {
+		if (!input) return;
+		if (waiting >= 0) {
+			if (!armed) {
+				bool held = false;
+				for (int channel = 0; channel < 4; ++channel)
+					if (userInput[channel].wpad && userInput[channel].wpad->btns_h) held = true;
+				armed = !held;
+				return;
+			}
+			// Only a button on the controller itself names it: a USB mouse
+			// or pen click is added to player 1's presses and would pick
+			// whichever Wii Remote holds that number.
+			if (riftwii::player_address_empty(captured) && input->wpad) {
+				const u32 own = input->wpad->btns_d & ~riftwii::wii::UsbInputAddedPresses(input->chan);
+				if (own) riftwii::wii::WpadReadAddress(input->chan, captured);
+			}
+			return;
+		}
+		// A pointer selects directly; the pad moves across the four Assign
+		// buttons, with Down to Close and Up back to the last player.
+		const bool left = input->Left();
+		const bool right = input->Right();
+		const bool up = input->Up();
+		const bool down = input->Down();
+		const bool direction = left || right || up || down;
+		if (direction) padFocus = true;
+		else if (pointer.Moved(input)) padFocus = false;
+		else if (!AnyPointerLive()) padFocus = true;
+		for (GuiButton* button : buttons) button->SetPointerEnabled(!padFocus);
+		if (!padFocus) return;
+		if (down) focus = 4;
+		else if (up && focus == 4) focus = lastPlayer;
+		else if (left) focus = focus == 4 ? 0 : (focus + 3) % 4;
+		else if (right) focus = focus == 4 ? 0 : (focus + 1) % 4;
+		if (focus < 4) lastPlayer = focus;
+		for (int i = 0; i < 5; ++i)
+			if (buttons[i]->GetState() != STATE::CLICKED)
+				buttons[i]->SetState(i == focus ? STATE::SELECTED : STATE::DEFAULT);
+	}
+	void WaitForPlayer(int player) {
+		waiting = player;
+		armed = false;
+		captured = {};
+		for (GuiButton* button : buttons) button->SetState(STATE::DISABLED);
+	}
+	void StopWaiting() {
+		waiting = -1;
+		// ResetState leaves a disabled button disabled, and with the
+		// pointer in use Update never restores them, so enable them here.
+		for (GuiButton* button : buttons) button->SetState(STATE::DEFAULT);
+	}
+	int waiting = -1;
+	riftwii::PlayerAddress captured{};
+private:
+	PointerMotion pointer;
+	GuiButton* buttons[5];
+	std::unique_ptr<GuiText> titles[4], names[4];
+	std::string shown[4];
+	int focus = 4, lastPlayer = 0;
+	bool armed = false, padFocus = true;
+};
+
+static void ShowPlayerAssignment()
+{
+	using namespace riftwii;
+	const PlayerOrder initial = wii::CurrentPlayerOrder();
+	PlayerOrder order = initial;
+	PlayerDevices devices{}, checked{};
+	const bool listRead = wii::ReadPlayerDevices(devices);
+	if (!listRead || reorder_players(devices, order, checked) == PlayerOrderResult::Invalid) {
+		// Which one: a problem report then says whether the console's list
+		// couldn't be read or what it held was refused.
+		if (!listRead) logf("Player numbers: the console's controller list (BT.DINF) could not be read.\n");
+		else logf("Player numbers: the console's controller list was refused: %u paired, a duplicate or empty entry, or the order names an unpaired controller.\n", devices.registered_count);
+		ShowPopup(tr("Player numbers"), tr("Player numbers need registered controllers. Pair them with SYNC first."), tr("Close"));
+		return;
+	}
+	HomeDim dim;
+	GuiText title(tr("Player numbers"), 30, skin::kWhite);
+	Place(title, 0, 36, true);
+	GuiText help(tr("Choose Assign, then press a controller button."), 20, skin::kWhite);
+	Place(help, 0, 77, true);
+	help.SetMaxWidth(560);
+	GuiText note(tr("Wii games use these numbers. The menu keeps its current numbers."), 18, skin::kWhite);
+	Place(note, 0, 346, true);
+	note.SetWrap(true, 550, 2);
+	SkinButton close(skin::pill, skin::pillOver, 4, 198, 404, tr("Close"),
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME,
+		PAD_BUTTON_B | PAD_BUTTON_START, WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME);
+	std::unique_ptr<SkinButton> assign[4];
+	GuiButton* buttons[5] = {nullptr, nullptr, nullptr, nullptr, &close.button};
+	for (int player = 0; player < 4; ++player) {
+		assign[player].reset(new SkinButton(skin::pill, skin::pillOver, 4,
+			kPlayerCardLeft + kPlayerCardPitch * player + 14, 285, tr("Assign"), 0, 0, 0, nullptr, 0.42f));
+		assign[player]->text.SetFontSize(16);
+		assign[player]->text.SetMaxWidth(96);
+		buttons[player] = &assign[player]->button;
+	}
+	PlayerCards cards(buttons);
+	cards.Refresh(order);
+	GuiWindow window(screenwidth, screenheight);
+	window.Append(&dim);
+	window.Append(&title);
+	window.Append(&help);
+	window.Append(&note);
+	window.Append(&cards);
+	for (GuiButton* button : buttons) window.Append(button);
+	mainWindow->Append(&window);
+	window.SetState(STATE::DEFAULT);
+	u64 waitingSince = 0;
+	ResumeGui();
+	for (;;) {
+		usleep(20000);
+		RestartIfOutOfMemory();
+		HaltGui();
+		cards.Refresh(order);
+		if (cards.waiting >= 0) {
+			if (!player_address_empty(cards.captured)) {
+				PlayerOrder proposed = order;
+				assign_player(proposed, cards.waiting, cards.captured);
+				// Re-read: a controller may have been paired while this screen
+				// was open. Guests never become permanent through assignment.
+				if (wii::ReadPlayerDevices(devices) && reorder_players(devices, proposed, checked) != PlayerOrderResult::Invalid) {
+					order = proposed;
+					help.SetText(tr("Choose Assign, then press a controller button."));
+				} else {
+					help.SetText(tr("Pair this controller with SYNC first."));
+				}
+				cards.StopWaiting();
+			} else if (ticks_to_secs(gettime() - waitingSince) >= 15) {
+				cards.StopWaiting();
+				help.SetText(tr("Choose Assign, then press a controller button."));
+			}
+		} else if (close.Clicked()) {
+			break;
+		} else {
+			for (int player = 0; player < 4; ++player) {
+				if (!assign[player]->Clicked()) continue;
+				cards.WaitForPlayer(player);
+				waitingSince = gettime();
+				help.SetText(tr("Press any button on the controller for Player {1}.", {std::to_string(player + 1)}).c_str());
+				break;
+			}
+		}
+		ResumeGui();
+	}
+	if (order != initial) {
+		wii::ChoosePlayerOrder(order);
+		for (int channel = 0; channel < 4; ++channel) {
+			PlayerAddress address{};
+			if (wii::WpadReadAddress(channel, address) && !player_order_contains(order, address)) {
+				WPAD_Disconnect(channel);
+				logf("The controller on menu player %d was disconnected because it was left without a game player number.\n", channel + 1);
+			}
+		}
+	}
+	mainWindow->Remove(&window);
 }
 
 // The HOME Menu, like the Wii's own: leave to the Homebrew Channel, the
@@ -4546,6 +5230,8 @@ static int ShowHomeMenu()
 		Place(titleTxt, 34 - wide, 18);
 	}
 	HomeBatteries batteries;
+	GuiText playersHint(tr("Player numbers"), 18, skin::kWhite);
+	Place(playersHint, 0, 424, true);
 	// The four in the middle, between the bands.
 	const int row1 = (kHomeBandTop + kHomeBandBottom) / 2 - 85, row2 = row1 + 98;
 	// The one row, halfway between the two.
@@ -4561,16 +5247,20 @@ static int ShowHomeMenu()
 	// iOS 6: Power off is the red one, as an action sheet's destructive button.
 	SkinButton offBtn(ios ? skin::homeBtnDanger : skin::homeBtn, ios ? skin::homeBtnDangerOver : skin::homeBtnOver, 8, 332,
 		twoOnly ? rowMiddle : row2, tr("Power off"), 0, 0, 0);
+	// Leave 24 pixels at either end, including in translations. A long
+	// name (Homebrew Channel) makes all four smaller alike: one button in
+	// smaller letters than the others looked out of place.
+	constexpr int room = 248 - 48;
+	int homeTextSize = 24;
 	for (SkinButton* b : {&hbcBtn, &menuBtn, &priiBtn, &offBtn}) {
 		b->text.SetColor(ios ? skin::kInk : ScaledColor(skin::kAccent, 0.42f));  // dark on the pale buttons, any theme
-		// Leave 24 pixels at either end, including in translations.
-		constexpr int room = 248 - 48;
-		for (int size = 24; size >= 18; --size) {
-			b->text.SetFontSize(size);
+		for (; homeTextSize > 18; --homeTextSize) {
+			b->text.SetFontSize(homeTextSize);
 			if (b->text.GetTextWidth() <= room) break;
 		}
 		b->text.SetMaxWidth(room);
 	}
+	for (SkinButton* b : {&hbcBtn, &menuBtn, &priiBtn, &offBtn}) b->text.SetFontSize(homeTextSize);
 	if (ios) offBtn.text.SetColor(skin::kWhite);
 	// The Wii's: a small pill; iOS 6's: a bar button.
 	const float closeScale = ios ? 1.0f : 0.62f;
@@ -4583,9 +5273,9 @@ static int ShowHomeMenu()
 	closeBtn.text.SetColor(ios ? skin::kWhite : skin::kInkSoft);
 	// HomeFocus's order: the top row, the bottom row, Close. With one row,
 	// Wii Menu and Power off are the bottom row and the top one isn't shown.
-	GuiButton* const allFour[5] = {&hbcBtn.button, &menuBtn.button, &priiBtn.button, &offBtn.button, &closeBtn.button};
-	GuiButton* const oneRow[5] = {&hbcBtn.button, &priiBtn.button, &menuBtn.button, &offBtn.button, &closeBtn.button};
-	GuiButton* const (&buttons)[5] = twoOnly ? oneRow : allFour;
+	GuiButton* const allFour[6] = {&hbcBtn.button, &menuBtn.button, &priiBtn.button, &offBtn.button, &closeBtn.button, &batteries};
+	GuiButton* const oneRow[6] = {&hbcBtn.button, &priiBtn.button, &menuBtn.button, &offBtn.button, &closeBtn.button, &batteries};
+	GuiButton* const (&buttons)[6] = twoOnly ? oneRow : allFour;
 	HomeFocus focus(buttons, twoOnly);
 
 	GuiWindow w(screenwidth, screenheight);
@@ -4597,6 +5287,7 @@ static int ShowHomeMenu()
 	top.Append(&closeBtn.button);
 	bottom.Append(&lowBand);
 	bottom.Append(&batteries);
+	bottom.Append(&playersHint);
 	w.Append(&focus);
 	for (int i = twoOnly ? 2 : 0; i < 4; ++i) middle.Append(buttons[i]);
 	w.Append(&top);
@@ -4624,7 +5315,13 @@ static int ShowHomeMenu()
 			restart = HomeRestartsConsole();
 			if (restart) priiBtn.text.SetText(tr("Restart"));
 		}
-		if (hbcBtn.Clicked() && !twoOnly) choice = 1;
+		if (batteries.GetState() == STATE::CLICKED) {
+			batteries.ResetState();
+			w.SetState(STATE::DISABLED);
+			ShowPlayerAssignment();
+			mainWindow->SetState(STATE::DISABLED);
+			w.SetState(STATE::DEFAULT);
+		} else if (hbcBtn.Clicked() && !twoOnly) choice = 1;
 		else if (menuBtn.Clicked()) choice = 2;
 		else if (priiBtn.Clicked() && !twoOnly) choice = restart ? 6 : 3;
 		else if (offBtn.Clicked()) choice = 4;
@@ -4829,7 +5526,7 @@ static void RunUpdate(const std::string& latest)
 	SetHomeNotice(tr("RiftWii {1} is installed. Start RiftWii again to use it.", {latest}));
 }
 
-// Settings > Install WAD files: every .wad in sd:/wad into the emulated NAND
+// Settings > Games > Manage emulated NAND > Install WAD files: every .wad in sd:/wad into the emulated NAND
 // the channels are listed from (wii/storage/wadinstall.hpp), asked first,
 // with a progress bar. True when any was installed (Home reads them again).
 static bool InstallWads()
@@ -4844,7 +5541,13 @@ static bool InstallWads()
 		ShowPopup(tr("Install WAD files"), tr("The emulated NAND folder can't be used: {1}", {FlatCapped(nand.error, 120)}), tr("OK"));
 		return false;
 	}
-	if (ShowPopup(tr("Install WAD files"), tr("Install {1} WAD file(s) into {2}? The Wii itself is not changed.", {std::to_string(files.size()), nand.folder}),
+	// The SD card's emulated NAND, as for the wiiware folders: a channel
+	// folder on the USB drive can't take them (install_wad refuses it).
+	const std::string folder = riftwii::wii::wad_nand_folder(nand);
+	if (folder != nand.folder)
+		logf("Install WAD files: the emulated NAND for channels is %s, not on the SD card, so the WADs go to %s.\n",
+			nand.folder.c_str(), folder.c_str());
+	if (ShowPopup(tr("Install WAD files"), tr("Install {1} WAD file(s) into {2}? The Wii itself is not changed.", {std::to_string(files.size()), folder}),
 		    tr("Install"), tr("Cancel")) != 0) {
 		return false;
 	}
@@ -4867,7 +5570,7 @@ static bool InstallWads()
 			const riftwii::wii::CardWriteHold hold;
 			ResumeGui();
 			int shown = -1;
-			ok = riftwii::wii::install_wad(path, nand.folder, nullptr, [&](double done) {
+			ok = riftwii::wii::install_wad(path, folder, [&](double done) {
 				const int percent = static_cast<int>(done * 100);
 				if (percent == shown) return;
 				shown = percent;
@@ -4895,18 +5598,24 @@ static bool InstallWads()
 	return installed != 0;
 }
 
+static int ShowQrPopup(const riftwii::QrCode& code, int module, const std::string& title,
+	const std::string& body, const std::string& cancel = {})
+{
+	const int left = 588 - 16 - QrImage::Side(code, module);
+	QrImage qr(code, left, 150, module);
+	PopupBox box(title, body, tr("OK"), cancel);
+	if (code.size != 0) box.Add(&qr, left - 56 - 16);
+	return box.Wait();
+}
+
 // Sends a problem report (wii/online/reportsend.hpp) and shows its link, with a
 // QR code of it for a phone.
 static void SendReport(const std::string& reason)
 {
 	riftwii::wii::ReportOutcome r;
-	{
-		PopupBox box(tr("Sending a report"),
-			tr("Gathering the logs and sending them. This can take half a minute..."));
-		ResumeGui();
+	RunBehindBox(tr("Sending a report"), tr("Gathering the logs and sending them. This can take half a minute..."), [&] {
 		r = riftwii::wii::SendProblemReport(reason);
-		HaltGui();
-	}
+	});
 	if (!r.sent) {
 		ShowPopup(tr("Report not sent"),
 			r.saved ? tr("It could not be sent: {1}. It is saved on the SD card as sd:/riftwii/report.txt: send that file instead.",
@@ -4917,24 +5626,19 @@ static void SendReport(const std::string& reason)
 	}
 	riftwii::QrCode code;
 	riftwii::make_qr(r.link, code);
-	constexpr int kModule = 4;
-	const int side = QrImage::Side(code, kModule);
-	QrImage qr(code, 588 - 16 - side, 150, kModule);
 	std::string body = std::string(tr("Send this link to whoever is helping you, or scan the code with a phone:")) +
 		"\n\n" + r.link;
-	if (r.partial) body += std::string("\n\n") + tr("The report was too big, so only its start was kept.");
-	PopupBox box(tr("Report sent"), body, tr("OK"));
-	if (code.size != 0) box.Add(&qr, 588 - 16 - side - 56 - 16);
-	box.Wait();
+	if (r.partial) body += std::string("\n\n") + tr("The report was too big, so parts of it were left out.");
+	ShowQrPopup(code, 4, tr("Report sent"), body);
 	// Home's status line said what went wrong; now it says it was sent.
 	SetHomeNotice(tr("Report sent: {1}", {r.link}));
 }
 
-static bool g_oldCiosReminded = false;  // ShowOldCiosReminder, once a session
+static bool g_oldCiosReminded = false;  // ShowCiosReminder, once a session
 
 // What a report holds and where it goes, said before anything is sent.
 static const char* const kReportWhat =
-	"It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.";
+	"It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.";
 
 // The menu ran out of memory (wii/core/memlimits.hpp, GuardMenuMemory):
 // RiftWii restarts at the next turn of a screen's loop. The drive scan is
@@ -4983,40 +5687,61 @@ static void OfferReport()
 static bool AgreeToUpdate(const std::string& latest)
 {
 	if (ShowPopup(tr("Update available"),
-		    tr("RiftWii {1} is out (this is {2}). Update now? It takes a minute.", {latest, RIFTWII_VERSION}),
+		    tr("RiftWii {1} is out (you have {2}). Update now?", {latest, RIFTWII_VERSION}),
 		    tr("Update"), tr("Not now")) == 0)
 		return true;
 	if (ShowPopup(tr("Are you sure?"),
-		    tr("Are you sure you don't want to update? If you had an issue, it could have been fixed in the latest update!"),
+		    tr("Skip this update?"),
 		    tr("Update"), tr("Not now")) == 0)
 		return true;
 	riftwii::wii::NoteUpdateDeclined(latest);
-	SetHomeNotice(tr("RiftWii {1} is out. Settings > Online > Check for a new version installs it.", {latest}));
+	SetHomeNotice(tr("RiftWii {1} is out. Go to Settings > Online > Check for updates.", {latest}));
 	return false;
 }
 
-// d2x v11 before beta3, once a session before a game from the SD card or a
-// USB drive: the game still starts. Reports from out-of-date cIOSes are
-// harder to tell apart, so it asks for the latest, the guide as a code.
-static void ShowOldCiosReminder(int slot, const std::string& name)
+// The slots a cIOS reminder lists: "249 (d2x v6), 248 (empty)",
+// in the player's language or, for the log, in English.
+static std::string CiosSlotList(const std::vector<riftwii::D2xSlotStatus>& slots, bool translated)
+{
+	std::string list;
+	for (const riftwii::D2xSlotStatus& slot : slots) {
+		std::string what = slot.name;
+		if (slot.state == riftwii::D2xSlotState::Empty)
+			what = translated ? tr("empty") : "empty";
+		else if (slot.state == riftwii::D2xSlotState::NotD2x)
+			what = translated ? tr("not d2x") : "not d2x";
+		if (!list.empty()) list += ", ";
+		list += std::to_string(slot.slot) + " (" + what + ")";
+	}
+	return list;
+}
+
+// Once a session before a game from the SD card or a USB drive, when the
+// guide's four cIOS slots (and the one the launch takes) are not all on
+// d2x v11 beta3: the game still starts. Out of date when none is on it,
+// incomplete when only some are. Reports from out-of-date or mixed cIOSes
+// are harder to tell apart, so it asks for the latest in all four, the
+// guide as a code.
+static void ShowCiosReminder(const riftwii::wii::CiosCheck& cios)
 {
 	static const char* const kGuide = "https://wii.hacks.guide/cios";
 	riftwii::QrCode code;
 	riftwii::make_qr(kGuide, code);
-	constexpr int kModule = 4;
-	const int side = QrImage::Side(code, kModule);
-	QrImage qr(code, 588 - 16 - side, 150, kModule);
-	logf("cIOS: IOS%d is %s, out of date; reminded to update\n", slot, name.c_str());
-	PopupBox box(tr("Your cIOS is out of date"),
-		tr("IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}",
-			{std::to_string(slot), name, kGuide}),
-		tr("OK"));
-	if (code.size != 0) box.Add(&qr, 588 - 16 - side - 56 - 16);
-	box.Wait();
+	const bool incomplete = cios.verdict == riftwii::wii::CiosCheck::Verdict::Incomplete;
+	logf("cIOS: %s, these slots are not on d2x v11 beta3: %s; reminded to update\n",
+		incomplete ? "the set is incomplete" : "out of date", CiosSlotList(cios.behind, false).c_str());
+	const std::string list = CiosSlotList(cios.behind, true);
+	if (incomplete) {
+		ShowQrPopup(code, 4, tr("Your cIOS installation is incomplete"),
+			tr("Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}",
+				{list, kGuide}));
+	} else {
+		ShowQrPopup(code, 4, tr("Your cIOS is out of date"),
+			tr("These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}",
+				{list, kGuide}));
+	}
 }
 
-// A drive that is there but cannot be read gets a box; one that is simply
-// not inserted does not. Each problem is shown once until it changes.
 // What makes a USB drive work, as a checklist with the guide's link as a
 // code for a phone. From a drive problem it can also be turned off.
 // Returns true when the player chose Don't show again.
@@ -5027,29 +5752,49 @@ static bool ShowUsbHelp(bool offerOff)
 	static const char* const kGuide = "https://github.com/KakarottoCake/Riftwii/blob/main/docs/GUIDE.md";
 	riftwii::QrCode code;
 	riftwii::make_qr(kGuide, code);
-	constexpr int kModule = 3;
-	const int side = QrImage::Side(code, kModule);
-	QrImage qr(code, 588 - 16 - side, 150, kModule);
-	PopupBox box(tr("Getting a USB drive working"),
+	return ShowQrPopup(code, 3, tr("Getting a USB drive working"),
 		std::string(tr("1. Use the USB port nearest to the edge.")) + "\n" +
 			tr("2. For big drives: a Y-cable or their own power.") + "\n" +
 			tr("3. FAT32 recommended; NTFS and WBFS work too.") + "\n" +
 			tr("4. Games in the /wbfs or /games folder.") + "\n" +
 			tr("5. A d2x cIOS in slot 249/250/251.") + "\n" +
 			tr("Scan the code for the guide."),
-		tr("OK"), offerOff ? std::string(tr("Don't show again")) : std::string());
-	if (code.size != 0) box.Add(&qr, 588 - 16 - side - 56 - 16);
-	return box.Wait() == 1;
+		offerOff ? std::string(tr("Don't show again")) : std::string()) == 1;
 }
 
+static std::string UsbReadProblem(const std::string& error)
+{
+	const std::string& ids = riftwii::wii::usb_unreadable_devices();
+	const auto failure = riftwii::usb_read_problem(riftwii::wii::usb_read_failure(),
+		!ids.empty(), riftwii::wii::usb_only_wiiu_drive());
+	if (failure == riftwii::wii::UsbReadFailure::RequestSlots)
+		return tr("USB scanning is waiting for earlier requests. Try again later, or restart the console.");
+	if (failure == riftwii::wii::UsbReadFailure::Memory)
+		return tr("RiftWii ran out of memory. Restart RiftWii, then try again.");
+	if (failure == riftwii::wii::UsbReadFailure::Interface)
+		return tr("USB {1} has no storage connection supported by this Wii. Try another USB enclosure.", {ids});
+	if (failure == riftwii::wii::UsbReadFailure::SectorSize)
+		return tr("USB {1} uses unsupported sector sizes. Game files need 512-byte sectors.", {ids});
+	if (failure == riftwii::wii::UsbReadFailure::NotReady)
+		return tr("USB {1} is listed but cannot be read. See session.log; try another USB enclosure.", {ids});
+	return error;
+}
+
+// The last drive problem said, so a rescan doesn't repeat it. Forgotten when
+// Games on a USB drive is turned off, so the same drive's problem is said
+// again once it's turned back on.
+static std::string g_driveProblemShown;
+
+// A drive that is there but cannot be read gets a box; one that is simply
+// not inserted does not. Each problem is shown once until it changes.
 static void WarnAboutDrives(const std::string& sdError, const std::string& usbError)
 {
-	static std::string shown;
+	std::string& shown = g_driveProblemShown;
 	std::string text;
 	const auto missing = [](const std::string& e) { return e.find("is inserted") != std::string::npos; };
 	const bool usbProblem = !usbError.empty() && !missing(usbError);
 	if (!sdError.empty() && !missing(sdError)) text += tr("SD card: {1}", {FlatCapped(sdError, 260)}) + "\n";
-	if (usbProblem) text += tr("USB drive: {1}", {FlatCapped(usbError, 260)}) + "\n";
+	if (usbProblem) text += tr("USB drive: {1}", {FlatCapped(UsbReadProblem(usbError), 260)}) + "\n";
 	if (text.empty() || text == shown) return;
 	shown = text;
 	// A USB problem offers the checklist, unless it was turned off.
@@ -5069,10 +5814,6 @@ static void WarnAboutDrives(const std::string& sdError, const std::string& usbEr
 // A Wii U's own storage drive (encrypted; usb_only_wiiu_drive): players on a
 // Wii U often leave it plugged in. Said once, the first time it is seen,
 // then only Home's status line names it.
-static std::string WiiUDriveStatus()
-{
-	return tr("USB: a Wii U drive (RiftWii leaves it alone)");
-}
 static void NoteWiiUDrive()
 {
 	auto& other = riftwii::wii::Settings().other;
@@ -5107,15 +5848,27 @@ static void NoteEncryptedDrive()
 }
 
 // What the last game's card log noted (wii/launch/boot.hpp TakeCardLog): into
-// the session log and sd:/riftwii/cardlog.txt, with a popup. Once per run.
+// the session log and sd:/riftwii/cardlog.txt, with a popup when the card had
+// trouble (a pack's DLC it answered alone is listed without one). Once per run.
 static void ReportCardLog()
 {
 	static bool done = false;
 	if (done) return;
 	done = true;
-	const std::vector<std::string> lines = riftwii::wii::TakeCardLog();
+	bool trouble = false;
+	const std::vector<std::string> lines = riftwii::wii::TakeCardLog(trouble);
 	if (lines.empty()) return;
-	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", "a");
+	// The text starts again above a cap, so it stays a file a player can
+	// send after years of DLC launches. session.log keeps this session's
+	// lines; the one before is kept as session-previous.log.
+	constexpr long kCardLogTextMaxBytes = 64 * 1024;
+	long size = 0;
+	if (FILE* old = std::fopen("sd:/riftwii/cardlog.txt", "rb")) {
+		std::fseek(old, 0, SEEK_END);
+		size = std::ftell(old);
+		std::fclose(old);
+	}
+	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", size >= kCardLogTextMaxBytes ? "w" : "a");
 	for (const std::string& line : lines) {
 		logf("%s\n", line.c_str());
 		if (f) std::fprintf(f, "%s\n", line.c_str());
@@ -5124,6 +5877,7 @@ static void ReportCardLog()
 		std::fprintf(f, "\n");
 		std::fclose(f);
 	}
+	if (!trouble) return;
 	ShowPopup(tr("SD card problems"),
 		tr("The SD card had trouble while the last game was saving. The details are in sd:/riftwii/cardlog.txt; please send that file to the RiftWii developers."),
 		tr("OK"));
@@ -5157,28 +5911,17 @@ static void ShowTutorial()
 	logf("Tutorial: %s\n", page >= kCount ? "finished" : "skipped");
 }
 
-static std::string DiscTileNote()
-{
-	return tr("The Disc drive's tile on Home, for playing from a disc. A disc still plays from it when it is off: switch it back on here.");
-}
-
 // Bring your Nintendont saves (below, with the GameCube memory card pages):
 // asked once, after Home has looked at the drives.
 static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown);
 
-// The tour, once per SD card (sd:/riftwii/tutorial_done.txt remembers).
-// A card that has been used before (settings, play history, covers, the
-// channel offer answered) counts as seen: an update does not show it.
 // What's new: this release's main changes, one short line each (the box
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"A GameCube controller opens the HOME Menu",
-	"CTGP Revolution with no disc (offline)",
-	"GameCube mod packs with code patches",
-	"Calibrate a GameCube controller",
-	"240p output for CRT TVs",
-	"GameCube: slot B card, Volume boost",
+	"The Rift Store is back, with a new list of apps",
+	"Fewer downloads fail because of the Wii's clock",
+	"Questions while a game starts can be read again",
 };
 
 static std::string WhatsNewText()
@@ -5192,6 +5935,12 @@ static std::string WhatsNewText()
 static void ShowWhatsNew()
 {
 	ShowPopup(tr("What's new in RiftWii {1}", {RIFTWII_VERSION}), WhatsNewText(), tr("OK"));
+}
+
+static void WriteMarker(const char* path, const std::string& value)
+{
+	const std::string line = value + "\n";
+	riftwii::wii::WriteWholeFile(path, line.data(), line.size());
 }
 
 // Once per list (sd:/riftwii/whatsnew_seen.txt keeps a number made from
@@ -5219,12 +5968,12 @@ static void ShowWhatsNewOnce(bool newCard)
 		ShowWhatsNew();
 	}
 	mkdir("sd:/riftwii", 0777);
-	if (FILE* f = std::fopen(kMarker, "w")) {
-		std::fprintf(f, "%u\n", key);
-		std::fclose(f);
-	}
+	WriteMarker(kMarker, std::to_string(key));
 }
 
+// The tour, once per SD card (sd:/riftwii/tutorial_done.txt remembers).
+// A card that has been used before (settings, play history, covers, the
+// channel offer answered) counts as seen: an update does not show it.
 // True when the tour was shown now (a new card).
 static bool ShowTutorialOnce()
 {
@@ -5246,11 +5995,279 @@ static bool ShowTutorialOnce()
 			ShowPopup(tr("Disc Channel"), tr("You can bring it back any time in Settings > Home > Disc Channel."), tr("OK"));
 	}
 	mkdir("sd:/riftwii", 0777);
-	if (FILE* f = std::fopen(kMarker, "w")) {
-		std::fprintf(f, "%s\n", used ? "used before" : "shown");
-		std::fclose(f);
-	}
+	WriteMarker(kMarker, used ? "used before" : "shown");
 	return !used;
+}
+
+static std::string SettingsWriteFailureText()
+{
+	std::string path = tr("Cannot write sd:/riftwii/settings.txt");
+	switch (riftwii::wii::SdWriteKindGet()) {
+	case riftwii::SdWriteKind::Full:
+		return std::string(tr("The SD card is full")) + ". " + path;
+	case riftwii::SdWriteKind::Locked:
+	case riftwii::SdWriteKind::Other:
+		return std::string(tr("The SD card can't be written")) + ". " + path;
+	case riftwii::SdWriteKind::Fine:
+	default:
+		break;
+	}
+	return path;
+}
+
+static void ShowSdWriteNoticeOnce()
+{
+	if (riftwii::wii::SdWriteNoticeShown())
+		return;
+	const riftwii::SdWriteKind notice_kind = riftwii::wii::SdWriteKindGet();
+	if (notice_kind == riftwii::SdWriteKind::Fine)
+		return;
+	switch (notice_kind) {
+	case riftwii::SdWriteKind::Full:
+		ShowPopup(tr("The SD card is full"), tr("RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. Put the card in a computer, then move files to the computer or delete files you do not need to make room."), tr("OK"));
+		break;
+	case riftwii::SdWriteKind::Locked:
+		ShowPopup(tr("The SD card can't be written"), tr("RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. The card may be locked or read-only. Put the card in a computer and check its lock switch."), tr("OK"));
+		break;
+	default:
+		ShowPopup(tr("The SD card can't be written"), tr("RiftWii can't save new files, so settings, game choices, covers and logs may not be saved. Put the card in a computer and check it for errors."), tr("OK"));
+		break;
+	}
+	riftwii::wii::SdWriteNoticeMarkShown();
+}
+
+static std::string SaveGameName(const FrontendState& state, const std::string& id, bool gamecube)
+{
+	for (const auto* catalog : {&state.sd_catalog, &state.usb_catalog}) {
+		for (const auto& game : catalog->games) {
+			if (game.gamecube == gamecube && game.id == id) return GameName(game);
+		}
+	}
+	return riftwii::game_page_name(riftwii::wii::Settings(), id, riftwii::wii::GameDisplayName(id, id));
+}
+
+static void ShowGcCardOffOnce(const FrontendState& state)
+{
+	static bool checked = false;
+	if (checked) return;
+	checked = true;
+	DIR* dir = opendir(riftwii::kGcCardOffDirectory);
+	if (!dir) return;
+
+	std::string id;
+	std::string path;
+	// Home shows one warning per startup. Cap the scan in case the SD
+	// card's directory chain is damaged.
+	unsigned entries = 0;
+	while (dirent* entry = readdir(dir)) {
+		if (++entries > 4096) break;
+		id = riftwii::gc_card_off_id(entry->d_name);
+		if (id.empty()) continue;
+		const std::string candidate = riftwii::gc_card_off_path(id);
+		if (riftwii::gc_card_off_read(candidate) != riftwii::GcCardOffRecord::New) continue;
+		path = candidate;
+		break;
+	}
+	closedir(dir);
+	if (path.empty()) return;
+
+	const std::string game = FlatCappedChars(SaveGameName(state, id, true), 60);
+	const std::string title = tr("A game couldn't use its memory card");
+	const std::string body = tr("Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.", {game});
+	{
+		PopupBox box(title, body, tr("OK"));
+		box.SetTitleFitted(title);
+		box.Wait();
+	}
+	if (!riftwii::gc_card_off_write(path, riftwii::GcCardOffRecord::Seen))
+		logf("GameCube: the memory card warning at %s could not be marked as seen.\n", path.c_str());
+}
+
+// After a Wii netplay game played on a copy of the host's save (a guest,
+// or anyone in a Fresh room), asked once on the first Home screen: keep
+// that save as the game's SD save, or delete it (riftwii/netsavekeep.hpp).
+// Keep puts it in the game's "SD, from Wii save" folder, the save a netplay
+// host plays on; a save already there is kept beside it as a backup, after
+// asking, and the game's Saves page can bring it back.
+// Whether a save folder holds anything (hidden files too: a clone marker
+// means a copy that was cut short, which is still the player's).
+// `unread`, when given: the folder may be there but could not be read, so
+// "no entries" is not known.
+static bool FolderHasEntries(const std::string& dir, bool* unread = nullptr)
+{
+	errno = 0;
+	DIR* d = opendir(dir.c_str());
+	if (!d) {
+		if (unread) *unread = errno != ENOENT && errno != ENOTDIR;
+		return false;
+	}
+	bool any = false;
+	unsigned seen = 0;
+	errno = 0;
+	while (dirent* e = riftwii::wii::next_save_entry(d, seen)) {
+		const std::string name = e->d_name;
+		if (name != "." && name != "..") {
+			any = true;
+			break;
+		}
+		errno = 0;
+	}
+	if (unread) *unread = !any && errno != 0;
+	closedir(d);
+	return any;
+}
+
+static std::string SaveBackupStamp()
+{
+	const time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	char stamp[32];
+	riftwii::format_time(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", local);
+	return stamp;
+}
+
+static riftwii::SavePublishOps SdSaveMoves()
+{
+	riftwii::SavePublishOps ops;
+	ops.exists = [](const std::string& p) { return riftwii::wii::PathExists(p); };
+	ops.move = [](const std::string& from, const std::string& to) { return std::rename(from.c_str(), to.c_str()) == 0; };
+	return ops;
+}
+
+// One game's question. True once it's settled, so its note can go: a Wii
+// switched off while it's on screen, or a Keep that fails, asks again at the
+// next start, before the next netplay game replaces the copy.
+static bool AskAboutNetplaySave(const FrontendState& state, const std::string& id, const std::string& askPath)
+{
+	std::string text;
+	bool read = false;
+	if (FILE* f = std::fopen(askPath.c_str(), "rb")) {
+		char buf[64];
+		const std::size_t got = std::fread(buf, 1, sizeof(buf) - 1, f);
+		read = !std::ferror(f);
+		std::fclose(f);
+		text.assign(buf, got);
+	}
+	if (!read) {
+		logf("Netplay save: the note %s couldn't be read, so its question comes again\n", askPath.c_str());
+		return false;
+	}
+	std::uint64_t titleId = 0;
+	const std::string folder = riftwii::wii::NetplaySaveFolder(id);
+	const bool noted = riftwii::netplay_ask_read(text, titleId);
+	const std::string data = folder + riftwii::save_title_dir(titleId) + "/data";
+	if (!noted || folder.empty()) {
+		logf("Netplay save: the note %s says nothing RiftWii knows\n", askPath.c_str());
+		return true;
+	}
+	// Power lost while a newer copy was being swapped in leaves this one
+	// beside its place (UnpackNetSave).
+	const std::string old = folder + ".old";
+	if (!riftwii::wii::PathExists(folder) && riftwii::wii::PathExists(old) && std::rename(old.c_str(), folder.c_str()) != 0) {
+		logf("Netplay save: %s could not be moved back to %s\n", old.c_str(), folder.c_str());
+		return false;
+	}
+	bool unread = false;
+	if (!FolderHasEntries(data, &unread)) {
+		if (unread) {
+			logf("Netplay save: the netplay copy for %s could not be read, so its question comes again\n", id.c_str());
+			return false;
+		}
+		logf("Netplay save: the netplay copy for %s holds no save, so nothing to keep\n", id.c_str());
+		return true;
+	}
+	const std::string game = FlatCappedChars(SaveGameName(state, id, false), 60);
+	const std::string title = tr("Keep your RiftPlay save?");
+	const int keepOrDelete = ShowPopupSafeFirst(title,
+		tr("You played {1} in a RiftPlay game, on a copy of the host's save. Keep that save on the SD card as this game's save, or delete it?", {game}),
+		tr("Keep"), tr("Delete"));
+	if (keepOrDelete == 1) {
+		// The note first: a delete cut short must not offer to keep what's left.
+		if (unlink(askPath.c_str()) != 0 && errno != ENOENT) {
+			logf("Netplay save: the note %s could not be removed, so nothing was deleted and the question comes again\n",
+				askPath.c_str());
+			return false;
+		}
+		if (riftwii::wii::DeleteNetplaySave(folder))
+			logf("Netplay save: the copy for %s was deleted\n", id.c_str());
+		else
+			logf("Netplay save: the copy for %s could not be deleted (%s)\n", id.c_str(), folder.c_str());
+		return true;
+	}
+	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
+	const std::string titleDir = sd.dir + riftwii::save_title_dir(titleId);
+	const std::string target = titleDir + "/data";
+	const riftwii::SavePublishOps ops = SdSaveMoves();
+	std::string moveError;
+	// A save from before 2610-190 lies in the folder above: into its place
+	// first, so it is asked about and backed up like any other.
+	if (!riftwii::wii::move_flat_saves(sd.dir, target, moveError)) {
+		logf("Netplay save: %s\n", moveError.c_str());
+		ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
+		return false;
+	}
+	if (riftwii::wii::PathExists(target) && !FolderHasEntries(target)) {
+		// An empty folder is no save: nothing to keep as a backup.
+		rmdir(target.c_str());
+	}
+	// Only a player who said so: a save the card didn't show just now isn't
+	// replaced without the question (save_publish looks again).
+	bool replace = false;
+	if (riftwii::wii::PathExists(target)) {
+		if (ShowPopupSafeFirst(tr("Replace this game's SD save?"),
+			tr("{1} already has a save on the SD card. Replace it with your RiftPlay save? Your old save is kept as a backup, and the game's Saves page can bring it back.", {game}),
+			tr("Don't replace"), tr("Replace")) != 1) {
+			logf("Netplay save: %s keeps its SD save; the netplay copy stays in %s until the next netplay game\n",
+				id.c_str(), folder.c_str());
+			ShowPopup(title, tr("Your SD save for {1} stays as it is. The RiftPlay save stays on the SD card until your next RiftPlay game.", {game}), tr("OK"));
+			return true;
+		}
+		replace = true;
+	}
+	// save_publish wants a free backup name even when there is nothing to keep.
+	const std::string backup = riftwii::save_backup_path(titleDir, SaveBackupStamp(), ops.exists);
+	std::string error;
+	if (backup.empty() || !riftwii::make_folders(titleDir)) {
+		logf("Netplay save: the save folder %s could not be made\n", titleDir.c_str());
+		ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
+		return false;
+	}
+	if (riftwii::save_publish(data, target, backup, replace, ops, error)) {
+		if (riftwii::wii::PathExists(backup))
+			logf("Netplay save: kept as %s's SD save in %s; the save it replaced is %s\n", id.c_str(), target.c_str(), backup.c_str());
+		else
+			logf("Netplay save: kept as %s's SD save in %s\n", id.c_str(), target.c_str());
+		riftwii::wii::DeleteNetplaySave(folder);
+		ShowPopup(title, tr("Kept as {1}'s save on the SD card. RiftWii plays on it when the game's Saves is 'SD, from Wii save', and when you host this game in RiftPlay with Saves 'On the Wii'. A room with Saves: Fresh doesn't use it.", {game}), tr("OK"));
+		return true;
+	}
+	logf("Netplay save: keeping %s's save failed: %s\n", id.c_str(), error.c_str());
+	ShowPopup(title, tr("The save could not be kept. The RiftPlay save stays on the SD card until your next RiftPlay game. See session.log for details."), tr("OK"));
+	return false;
+}
+
+static void AskAboutNetplaySavesOnce(const FrontendState& state)
+{
+	static bool checked = false;
+	if (checked) return;
+	checked = true;
+	DIR* dir = opendir("sd:/riftwii/netplay/save");
+	if (!dir) return;
+	std::vector<std::string> ids;
+	// Capped in case the SD card's directory chain is damaged.
+	unsigned entries = 0;
+	while (dirent* entry = readdir(dir)) {
+		if (++entries > 4096 || ids.size() >= 16) break;
+		const std::string id = riftwii::netplay_ask_game(entry->d_name);
+		if (!id.empty()) ids.push_back(id);
+	}
+	closedir(dir);
+	for (const std::string& id : ids) {
+		const std::string note = riftwii::netplay_ask_path(id);
+		if (AskAboutNetplaySave(state, id, note) && riftwii::wii::PathExists(note) && unlink(note.c_str()) != 0)
+			logf("Netplay save: the note %s could not be removed, so its question may come back\n", note.c_str());
+	}
 }
 
 // Hidden files macOS writes on a FAT card ("._name" beside every copied
@@ -5283,10 +6300,7 @@ static void SuggestDotClean()
 		tr("This SD card has hidden files that macOS makes when it copies (names that start with \"._\"). RiftWii skips them, but they fill the card and can confuse other homebrew. To remove them, put the card in your Mac, open Terminal and type: dot_clean -m /Volumes/ followed by the card's name. On Windows, delete the files whose names start with \"._\"."),
 		tr("OK"), tr("Don't show again")) == 0) return;
 	mkdir("sd:/riftwii", 0777);
-	if (FILE* f = std::fopen(kMarker, "w")) {
-		std::fprintf(f, "%u\n", found);
-		std::fclose(f);
-	}
+	WriteMarker(kMarker, std::to_string(found));
 }
 
 // The picture of the CISO popup (drawn by KakarottoCake, embedded from
@@ -5365,11 +6379,7 @@ static bool OfferChannelOnce()
 	const bool add = ShowPopup(tr("Add RiftWii to the Wii Menu?"),
 		tr("RiftWii can have a channel on the Wii Menu, so it starts without the Homebrew Channel. The channel only starts RiftWii from your SD card: RiftWii's updates keep working and the channel never needs reinstalling. The channel installer opens, then brings you back here. Settings can open it again later."),
 		tr("Open installer"), tr("No thanks")) == 0;
-	FILE* f = std::fopen(kMarker, "w");
-	if (f) {
-		std::fprintf(f, "%s\n", add ? "added" : "declined");
-		std::fclose(f);
-	}
+	WriteMarker(kMarker, add ? "added" : "declined");
 	logf("Channel: offered, %s\n", add ? "accepted" : "declined");
 	return add;
 }
@@ -5423,6 +6433,10 @@ static int PickInterruptedChannelUpdate(const std::string& body, const std::stri
 			break;
 		}
 		if (exit.Clicked()) break;
+		// The tiles now ignore an A for a tile the player hasn't seen lit,
+		// so an Exit left selected by a pointer that dropped out must not
+		// take that A instead and close RiftWii.
+		ClearStaleButtons({&exit.button});
 		ResumeGui();
 	}
 	mainWindow->Remove(&window);
@@ -5430,7 +6444,50 @@ static int PickInterruptedChannelUpdate(const std::string& body, const std::stri
 	return result;
 }
 
-// An older channel than this release's installer puts on: every start
+static std::string ChannelUpdateText(unsigned version)
+{
+	return tr("Version {1} of the RiftWii channel on the Wii Menu is ready (you have {2}).",
+		{std::to_string(riftwii::wii::kChannelVersion), std::to_string(version)})
+		+ std::string("\n") + tr("The installer opens, then brings you back here.");
+}
+
+// The new channel can be put on from here: the installer can work, and an
+// in-app update isn't still bringing it (the card has the old one until then).
+static bool ChannelUpdateReady(std::string& why)
+{
+	if (riftwii::wii::AppsPackPending()) {
+		why = "the in-app update brings its installer first";
+		return false;
+	}
+	return riftwii::wii::ChannelCanUpdateHere(why);
+}
+
+// The installed channel works and this release has a newer one: offered until
+// the player says Not now (Settings > RiftWii channel updates it later), so an
+// update that failed is offered again. True to open the installer.
+static bool OfferChannelUpdate(FrontendState& state)
+{
+	if (riftwii::wii::CurrentRestartNote().kind == riftwii::wii::RestartKind::ChannelDone) return false;
+	unsigned version = 0;
+	const bool available = riftwii::wii::ChannelUpdateAvailable(version);
+	if (!riftwii::channel_update_asks(available, riftwii::wii::kChannelVersion, riftwii::wii::ChannelUpdateDeclined()))
+		return false;
+	std::string why;
+	if (!ChannelUpdateReady(why)) {
+		logf("Channel: version %u installed, %u is ready; not asked at this start: %s\n", version,
+			riftwii::wii::kChannelVersion, why.c_str());
+		return false;
+	}
+	const bool update = ShowPopup(tr("Update the RiftWii channel"), ChannelUpdateText(version),
+		tr("Update now"), tr("Not now")) == 0;
+	if (!update) riftwii::wii::NoteChannelUpdateDeclined();
+	logf("Channel: version %u installed, %u offered, %s\n", version, riftwii::wii::kChannelVersion,
+		update ? "accepted" : "declined");
+	state.channel_update_now = update;
+	return update;
+}
+
+// A channel too old to work as it should (ChannelVersionNeeded): every start
 // asks for an update (old ones went black on return from a game, #62).
 // An installer whose marker remains adds Not now for this start. Not in
 // Dolphin (the channel cannot be installed there), and not while an in-app
@@ -5462,12 +6519,12 @@ static int RequireChannelUpdate(FrontendState& state)
 		return MENU_NONE;
 	}
 	if (riftwii::wii::running_in_dolphin()) {
-		logf("Channel: version %u installed, %u needed; not asked in Dolphin\n", version, riftwii::wii::kChannelVersion);
+		logf("Channel: version %u installed, %u needed; not asked in Dolphin\n", version, riftwii::wii::ChannelVersionNeeded());
 		return MENU_NONE;
 	}
 	if (riftwii::wii::AppsPackPending()) {
 		logf("Channel: version %u installed, %u needed; the in-app update brings the installer first\n", version,
-			riftwii::wii::kChannelVersion);
+			riftwii::wii::ChannelVersionNeeded());
 		SetHomeNotice(tr("The RiftWii channel needs updating. Its new installer is still downloading; RiftWii asks you to install it at the next start."));
 		return MENU_NONE;
 	}
@@ -5482,9 +6539,8 @@ static int RequireChannelUpdate(FrontendState& state)
 		std::string why;
 		const bool can = riftwii::wii::ChannelCanUpdateHere(why);
 		std::string body;
-		if (required)
-			body = tr("Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.",
-				{have, need});
+		body = tr("Your RiftWii channel on the Wii Menu is version {1}, and this RiftWii needs version {2}: it shows each step while it starts, and an error instead of freezing. RiftWii can't be used until the channel is updated.",
+			{have, need});
 		if (installerRefused)
 			body += std::string("\n") + tr("The channel installer could not be opened: {1}.", {tr(note.message.c_str())});
 		else if (interrupted)
@@ -5496,14 +6552,15 @@ static int RequireChannelUpdate(FrontendState& state)
 		if (!can) body += std::string("\n") + tr("RiftWii can't update it from here: {1}.", {tr(why.c_str())});
 		else if (!recovery) body += std::string("\n\n") + tr("The installer opens, then brings you back here.");
 		logf("Channel: version %u installed, %u needed; RiftWii waits for the update%s%s\n", version,
-			riftwii::wii::kChannelVersion, can ? "" : ": ", can ? "" : why.c_str());
+			riftwii::wii::ChannelVersionNeeded(), can ? "" : ": ", can ? "" : why.c_str());
 		std::string action = tr("Check again");
 		if (can) action = markerRefused ? tr("Open anyway") : tr("Update now");
 		const int choice = recovery ? PickInterruptedChannelUpdate(body, action)
 			: ShowPopup(tr("Update the RiftWii channel"), body, can ? tr("Update now") : tr("Check again"), tr("Exit RiftWii"));
 		if (choice == 2) {
 			postponed = true;
-			riftwii::wii::ChannelUpdateNotNow();
+			// Keep the failed update marker so the next start can offer Not now again.
+			logf("Channel: the update was postponed for this start; Home opens and the next start asks again.\n");
 			return MENU_NONE;
 		}
 		if (choice != 0) {
@@ -5527,17 +6584,55 @@ static int RequireChannelUpdate(FrontendState& state)
 }
 
 // Home's look for games runs on a thread of its own (homescan.hpp), so the
-// menu answers while a big USB drive is read: the SD card's games show as
-// soon as the card is read, the drive's after it. Until both are in, Home
-// reads no game image and starts no download, and a game picked meanwhile
-// opens once they are (g_openWhenScanned).
+// menu answers while a big USB drive is read. Until it ends, Home reads no
+// game image and starts no download.
+//
+// Once Home has the whole library (g_wholeLibrary: from the list on the card,
+// riftwii/homelist.hpp, or an earlier look), the look only checks it, and
+// nothing on screen says so (g_quietScan). Picking something stops it at the
+// next file (stopCheck), and it goes on from there once Home has been quiet
+// for a moment (g_checkLeft).
+//
+// Without it (the first start, or Look for games again) the SD card's games
+// show as soon as the card is read, the drive's after it. A picked SD game
+// can show its page while USB is read, and Play can defer the rest of the
+// library listing. USB games and discs then wait for both parts.
 static bool g_scanning = false;
+static bool g_wholeLibrary = false;
+static bool g_quietScan = false;
+// A check was stopped before its end, and what it had: the USB drive open.
+static bool g_checkLeft = false;
+static bool g_checkUsbOpen = false;
+static u64 g_checkLeftAt = 0;
+constexpr unsigned kCheckGoesOnMs = 1500;
+// The next look reads every file again: it was asked for (Look for games
+// again, a card put back, another game folder).
+static bool g_freshLook = false;
+// The language the channels' names are in, and the running look's: names in
+// another one are read again.
+static std::string g_channelNamesIn, g_lookLanguage;
+// The SD part's channels, for the USB part to add the drive's WADs to: until
+// then Home keeps the WADs of the drive it had.
+static std::vector<riftwii::wii::NandChannel> g_cardChannels;
+// WADs that are not on Home because another copy of the game is
+// (list_wad_channels): kept so that a check need not open them again.
+static std::vector<riftwii::wii::NandChannel> g_hiddenChannels, g_cardHiddenChannels;
+// The last look could not read a place that may hold channels or emulator
+// games (DriveScanPart::place_unread), and the running one's SD part. Also
+// set when a deleted channel's tile goes: the list may lack a copy of it.
+static bool g_placeUnread = false, g_cardPlaceUnread = false;
+// A look has ended, and Home has not done yet what follows one (its
+// questions, the covers).
+static bool g_lookEnded = false;
 static bool g_sdScanOk = false;
 static std::string g_sdScanError;      // for WarnAboutDrives, once the USB drive is read too
 static std::string g_openWhenScanned;  // the tile picked during the scan, by its key
 // That tile was a game at random (B held on the search button): it starts
 // once the drives are read, as it would have straight away.
 static bool g_startWhenScanned = false;
+// The scan's SD part is in (Home took it). The worker can still use the
+// card for caches, so an early SD game page only uses the tile's metadata.
+static bool g_sdPartTaken = false;
 // Home's rescan: the profiles' pictures are looked for again once it is
 // done. Not before, as the tiles show the pictures read so far while the
 // drives are read (ProfilePictureIfRead).
@@ -5552,17 +6647,110 @@ static bool g_askAfterScan = false;
 // them.
 static bool g_renameAfterScan = false;
 
-static void StartScan()
+// Settings > Drives > Look for games at start off: Home shows the saved
+// list's games and the USB drive has not been opened, or could not be when
+// something needed it (g_usbFailed). Its games are listed all the same.
+static bool g_usbHeld = false;
+static bool g_usbFailed = false;
+// What the saved list says of the USB drive (riftwii/homelist.hpp), kept
+// for when the list is written again without a look.
+static riftwii::RememberedUsb g_rememberedUsb = riftwii::RememberedUsb::Unread;
+
+// With that setting off, a full look that is due is noted on the card until
+// it ends (homeremember.hpp): the next start looks if this one never does.
+static void NoteLookDue()
 {
-	g_sdScanOk = false;
-	g_sdScanError.clear();
+	if (riftwii::wii::Settings().start_scan == "off") riftwii::wii::MarkLookDue();
+}
+
+// Home reads the drives again once Settings is left.
+static void LookAgainOnHome()
+{
+	g_scanned = false;
+	g_freshLook = true;
+	NoteLookDue();
+}
+
+static u64 g_adapterAllowedAt = 0;
+// The scan's wait (SetDriveScanWait) when the GameCube adapter is allowed
+// before it: the adapter's first look is over, or a second has gone by
+// (the GUI thread held, say), after which the scan starts anyway; a card
+// read that fails as it starts is tried again (sd_read).
+static bool AdapterLooked()
+{
+	return riftwii::wii::GcAdapterMenuLooked() || diff_msec(g_adapterAllowedAt, gettime()) >= 1000;
+}
+
+static void StartScan(const FrontendState& state, riftwii::wii::DriveLook look = riftwii::wii::DriveLook::Everything)
+{
+	using riftwii::wii::DriveLook;
+	riftwii::wii::DriveScanRequest request;
+	request.look = look;
+	// A check still running is waited for below: not to its end.
+	if (g_scanning && g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay();
+	g_quietScan = look == DriveLook::Everything && g_wholeLibrary && !g_freshLook;
+	if (look == DriveLook::Everything) {
+		g_lookLanguage = riftwii::wii::MenuLanguage();
+		request.stoppable = g_quietScan;
+		request.resume = g_quietScan && g_checkLeft;
+		request.usb_open = g_checkUsbOpen;
+		request.no_usb_expected = g_quietScan && g_rememberedUsb == riftwii::RememberedUsb::None;
+		request.channels_known = g_quietScan && g_channelNamesIn == g_lookLanguage;
+		if (request.channels_known) {
+			request.channels = state.channels;
+			request.channels.insert(request.channels.end(), g_hiddenChannels.begin(), g_hiddenChannels.end());
+		}
+		g_freshLook = false;
+		g_checkLeft = false;
+	}
+	// What a look that goes on has found of the SD card still stands, and so
+	// does the start's when only the USB drive is opened.
+	if (look != DriveLook::OpenUsb && !request.resume) {
+		g_networkScanDue = true;
+		g_sdScanOk = false;
+		g_sdScanError.clear();
+		g_sdPartTaken = false;
+	}
+	// `look` SavedList: the caller has said whether a drive waits.
+	request.usb_waits = look == DriveLook::SavedList && g_usbHeld;
+	if (look != DriveLook::SavedList) {
+		g_usbHeld = false;
+		g_usbFailed = false;
+	}
+	if (look != DriveLook::Everything) {
+		if (look != DriveLook::OpenUsb) request.saved_sd = state.sd_catalog;
+		request.saved_usb = state.usb_catalog;
+	}
 	g_openWhenScanned.clear();
 	g_startWhenScanned = false;
 	g_scanning = true;
 	g_scanned = true;
 	// Mark the scan pending now, so old results and drive reads stay out.
 	// Home starts its worker once any background download has finished.
-	riftwii::wii::RequestDriveScan();
+	riftwii::wii::RequestDriveScan(std::move(request));
+	if (look == DriveLook::Everything) NoteLookDue();
+	// With Games on a USB drive set to Don't look, the scan never uses
+	// libogc's USB: the GameCube adapter may start as Home opens, not after
+	// the scan (on a vWii with only the SD card, about 4 s sooner; 16 Dec
+	// 2026). The scan waits for its first look, so its start still meets
+	// none of the scan's reads. Otherwise it waits for the scan
+	// (TakeUsbScanPart), whose USB drive reads it would meet. The USB
+	// keyboard, mouse and pen tablet wait for the scan either way: their
+	// own threads go on opening devices after they start, so no first look
+	// says they are done.
+	// The same when the saved list is kept and the drive waits: no USB
+	// drive is read then either, and a player with only a USB controller
+	// can use the menu at once (#862).
+	if (riftwii::wii::Settings().usb_games == "off" || look == DriveLook::SavedList) {
+		static bool said = false;
+		riftwii::wii::GcAdapterMenuAllowStart();
+		g_adapterAllowedAt = gettime();
+		riftwii::wii::SetDriveScanWait(AdapterLooked);
+		if (!said) logf("Home: the GameCube adapter may start now (no USB drive to read); the scan starts after its first look\n");
+		said = true;
+	} else {
+		riftwii::wii::SetDriveScanWait(nullptr);
+	}
 }
 
 // The SD card taken out and put back while Home runs (issue: the menu kept
@@ -5605,16 +6793,145 @@ static bool SdWatchRemountForMenu()
 	return true;
 }
 
+// Whether opening this tile needs the USB drive that a start with the saved
+// list left alone. Any game's page does, not only a USB game's: packs, saves
+// and code builds for it may be on the drive. Once the drive could not be
+// opened, only what is on it asks for it again, so a game on the SD card
+// doesn't wait for a missing drive each time.
+static bool NeedsHeldUsb(const FrontendState& state, const HomeEntry& entry)
+{
+	if (!g_usbHeld) return false;
+	bool onUsb = entry.kind == HomeEntry::Kind::Usb;
+	if (entry.kind == HomeEntry::Kind::App || entry.kind == HomeEntry::Kind::Network) return false;
+	if (entry.kind == HomeEntry::Kind::Emulator)
+		return entry.index < state.emulators.games.size() && riftwii::is_usb_path(state.emulators.games[entry.index].path);
+	if (entry.kind == HomeEntry::Kind::Channel && entry.index < state.channels.size()) {
+		const riftwii::wii::NandChannel& channel = state.channels[entry.index];
+		onUsb = riftwii::is_usb_path(channel.emu_nand + "/") || riftwii::is_usb_path(channel.wad_path);
+	}
+	return onUsb || !g_usbFailed;
+}
+
+// The games Home lists now, for the next start: after a look, and after a
+// game was deleted, built or renamed without one. Not while a look is due
+// or running: it writes the list itself.
+static void RememberLibrary(const FrontendState& state)
+{
+	if (!g_scanned || g_scanning) return;
+	// A check left before its end changes nothing here: Home still lists what
+	// it did, and the check goes on from it.
+	riftwii::wii::RememberGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels, g_hiddenChannels,
+		state.emulators, g_channelNamesIn, g_rememberedUsb, !g_placeUnread);
+}
+
+// What Home's tiles are made of, as one number: a check that found nothing
+// new must not draw them again.
+static std::uint64_t LibraryPrint(const FrontendState& state)
+{
+	std::uint64_t print = 1469598103934665603ull;  // FNV-1a
+	const auto add = [&](const std::string& text) {
+		for (const char c : text) print = (print ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+		print = (print ^ 0x100) * 1099511628211ull;  // the end of a text
+	};
+	for (const riftwii::wii::ImageCatalog* catalog : {&state.sd_catalog, &state.usb_catalog}) {
+		for (const riftwii::wii::ImageGame& game : catalog->games) {
+			add(game.path);
+			add(game.id);
+			add(riftwii::wii::ImageGameName(game));
+			add(game.gamecube ? "g" : "");
+			add(g_packs.has_packs(game.id) ? "m" : "");
+		}
+		add("/");
+	}
+	for (const riftwii::wii::NandChannel& channel : state.channels) {
+		add(channel.game_id);
+		add(ChannelName(channel));
+		add(channel.wad_path);
+		add(channel.emu_nand.empty() ? "wii" : channel.playable ? "sd" : "");
+	}
+	for (const riftwii::wii::EmulatorGame& game : state.emulators.games) {
+		add(game.key);
+		add(state.emulators.addons[game.emulator].file.system);  // its badge, and a word a search finds
+	}
+	return print;
+}
+
+// The games that had mods keep that in `packs` while the USB drive, which
+// may hold them, has not been read. Out of memory: they show without mods.
+static void KeepModMarks(const riftwii::wii::ImageCatalog& catalog, riftwii::PackIndex& packs)
+{
+	for (const riftwii::wii::ImageGame& game : catalog.games) {
+		if (g_packs.has_packs(game.id) && !packs.has_packs(game.id) && !packs.add_game(game.id)) break;
+	}
+}
+
+// Only tiles that can show something without probing a drive get here
+// early. SD images show their page before checking the image. The disc
+// needs a DI probe, so it still waits, including on setups with USB DVD.
+static bool OpensDuringScan(const FrontendState& state, const HomeEntry& entry)
+{
+	if (!g_sdPartTaken) return false;
+	// This look leaves the USB drive alone (SavedList) and the game needs
+	// it: the drive is opened after the look, and the game then.
+	if (NeedsHeldUsb(state, entry)) return false;
+	switch (entry.kind) {
+	case HomeEntry::Kind::Sd:
+		return entry.index < state.sd_catalog.games.size();
+	case HomeEntry::Kind::App:
+		return true;
+	case HomeEntry::Kind::Channel: {
+		if (entry.index >= state.channels.size()) return false;
+		const riftwii::wii::NandChannel& channel = state.channels[entry.index];
+		// One from the saved list is read from the card as it opens, with
+		// the reader the scan uses: it waits for the scan to let go.
+		if (channel.from_saved_list && !riftwii::wii::DriveScanDone()) return false;
+		return !riftwii::is_usb_path(channel.emu_nand + "/") && !riftwii::is_usb_path(channel.wad_path);
+	}
+	case HomeEntry::Kind::Emulator:
+		return entry.index < state.emulators.games.size() &&
+		       state.emulators.games[entry.index].path.compare(0, 3, "sd:") == 0;
+	default:
+		return false;
+	}
+}
+
 // The SD card's part of the scan, with the GUI halted.
 static void TakeSdScanPart(FrontendState& state, riftwii::wii::DriveScanPart& part)
 {
+	if (part.packs_read) {
+		state.package_catalog = std::move(part.package_catalog);
+		state.prepared_choices = riftwii::wii::PreparedGameChoices{};
+		// The SD part's index has the card's and the network's packs only: the
+		// USB drive is read (and mounted) by the USB part. The USB games Home
+		// shows until then (remembered from the last start, or the last scan)
+		// keep the mods they had, or they would drop out of the Mods view for
+		// as long as a big drive takes to read. The USB part's full index
+		// replaces this one. With the saved list kept or checked, the SD
+		// card's games do too: the list can't say which drive a game's mods
+		// are on.
+		KeepModMarks(state.usb_catalog, part.packs);
+		if (part.look != riftwii::wii::DriveLook::Everything || g_quietScan) KeepModMarks(state.sd_catalog, part.packs);
+		g_packs = std::move(part.packs);
+	}
+	if (part.library_deferred) {
+		// Left before its end: Home keeps what it lists. An SD card that
+		// can't be read is said by the look that goes on.
+		g_sdScanOk = part.ok;
+		return;
+	}
 	state.sd_catalog = std::move(part.catalog);
-	state.channels = std::move(part.channels);
+	if (part.extras_listed) {
+		std::vector<riftwii::wii::NandChannel> driveWads;
+		for (riftwii::wii::NandChannel& channel : state.channels)
+			if (riftwii::is_usb_path(channel.wad_path)) driveWads.push_back(std::move(channel));
+		g_cardChannels = part.channels;
+		g_cardHiddenChannels = std::move(part.hidden_channels);
+		g_cardPlaceUnread = part.place_unread;
+		state.channels = std::move(part.channels);
+		riftwii::wii::merge_wad_channels(state.channels, driveWads);
+	}
 	if (part.unreadable_wads)
 		SetHomeNotice(tr("Some WAD files could not be read. Check sd:/riftwii/session.log for the file names and reasons."));
-	state.package_catalog = std::move(part.package_catalog);
-	state.prepared_choices = riftwii::wii::PreparedGameChoices{};
-	g_packs = std::move(part.packs);
 	g_sdScanOk = part.ok;
 	if (g_renameAfterScan) riftwii::wii::RenameGames(state.sd_catalog);
 	if (!part.ok) {
@@ -5634,10 +6951,60 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	// before anything else (a launch) takes the drives.
 	riftwii::wii::WaitDriveScan();
 	g_scanning = false;
+	using riftwii::wii::DriveLook;
+	if (part.look == DriveLook::SavedListAndUsb || part.look == DriveLook::OpenUsb) {
+		// Still to be opened, when it could not be: a USB game picked
+		// tries again.
+		g_usbHeld = g_usbFailed = !part.ok;
+	}
+	const auto takePacks = [&] {
+		if (!part.packs_read) return;
+		state.package_catalog = std::move(part.package_catalog);
+		state.prepared_choices = riftwii::wii::PreparedGameChoices{};
+		// A drive that isn't open may hold the mods of any game.
+		if (g_usbHeld || (part.library_deferred && !part.ok)) {
+			KeepModMarks(state.usb_catalog, part.packs);
+			KeepModMarks(state.sd_catalog, part.packs);
+		}
+		g_packs = std::move(part.packs);
+	};
+	if (part.library_deferred && g_quietScan) {
+		// Something was opened, or Settings needs the drives. Home keeps the
+		// library it shows, and the check goes on from here later.
+		takePacks();
+		riftwii::wii::place_saved_wbfs_games(state.usb_catalog);
+		g_checkLeft = true;
+		g_checkUsbOpen = part.ok && riftwii::wii::usb_volume_ready();
+		g_checkLeftAt = gettime();
+		riftwii::wii::GcAdapterMenuAllowStart();
+		riftwii::wii::UsbInputMenuAllowStart();
+		return;
+	}
+	if (part.library_deferred) {
+		// Play needs the full pack snapshot but not a partial game list.
+		// Home starts a fresh look when it next takes over the drives.
+		state.package_catalog = std::move(part.package_catalog);
+		state.prepared_choices = riftwii::wii::PreparedGameChoices{};
+		state.usb_catalog = riftwii::wii::ImageCatalog{};
+		state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
+		auto& emulatorGames = state.emulators.games;
+		emulatorGames.erase(std::remove_if(emulatorGames.begin(), emulatorGames.end(),
+			[](const riftwii::wii::EmulatorGame& game) { return riftwii::is_usb_path(game.path); }),
+			emulatorGames.end());
+		riftwii::wii::ConfigureEmulatorCovers(state.emulators);
+		g_packs = std::move(part.packs);
+		g_wholeLibrary = false;
+		g_scanned = false;
+		riftwii::wii::GcAdapterMenuAllowStart();
+		riftwii::wii::UsbInputMenuAllowStart();
+		if (prompts && !part.ok && !riftwii::wii::usb_only_wiiu_drive())
+			WarnAboutDrives(g_sdScanError, part.error);
+		return;
+	}
 	// Both scan consumers come here, after the drive is safe to read. A
 	// pick that had failed (a song on a USB drive not plugged in, say) is
 	// tried again; music that plays is left alone.
-	if (part.ok && riftwii::wii::MenuMusicRetryFailedPick()) {
+	if (part.ok && !g_usbHeld && riftwii::wii::MenuMusicRetryFailedPick()) {
 		riftwii::wii::MenuMusicStop();
 		riftwii::wii::MenuMusicStart();
 	}
@@ -5646,10 +7013,17 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		g_forgetPicturesAfterScan = false;
 	}
 	state.usb_catalog = std::move(part.catalog);
-	riftwii::wii::merge_wad_channels(state.channels, part.channels);
+	if (part.extras_listed) {
+		state.channels = std::move(g_cardChannels);
+		g_cardChannels = {};
+		g_hiddenChannels = std::move(g_cardHiddenChannels);
+		g_cardHiddenChannels = {};
+		g_hiddenChannels.insert(g_hiddenChannels.end(), part.hidden_channels.begin(), part.hidden_channels.end());
+		riftwii::wii::merge_wad_channels(state.channels, part.channels, &g_hiddenChannels);
+	}
 	if (part.unreadable_wads && prompts)
 		SetHomeNotice(tr("Some WAD files could not be read. Check sd:/riftwii/session.log for the file names and reasons."));
-	state.emulators = std::move(part.emulators);
+	if (part.extras_listed) state.emulators = std::move(part.emulators);
 	// Local covers asked for during the scan could only report a miss.
 	// Publish the new catalog before allowing those covers to be read again,
 	// including when downloads are off or Home closes before taking this part.
@@ -5659,12 +7033,24 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	}
 	// A game's own PNG on the USB drive could not be read before now either.
 	riftwii::wii::ForgetGameCoversBeforeUsb();
-	state.package_catalog = std::move(part.package_catalog);
-	state.prepared_choices = riftwii::wii::PreparedGameChoices{};
-	g_packs = std::move(part.packs);
+	takePacks();
+	const bool renamed = g_renameAfterScan;
 	if (g_renameAfterScan) {
 		riftwii::wii::RenameGames(state.usb_catalog);
 		g_renameAfterScan = false;
+	}
+	// Both drives are in: the library is kept for the next start, which
+	// shows it and checks it behind that, or until the player looks
+	// again (Look for games at start off). A look that kept the saved list
+	// found no games to write.
+	if (part.look == DriveLook::Everything) {
+		g_rememberedUsb = riftwii::wii::UsbAfterLook(part.ok);
+		g_channelNamesIn = g_lookLanguage;
+		g_placeUnread = g_cardPlaceUnread || part.place_unread;
+		g_wholeLibrary = g_rememberedUsb != riftwii::RememberedUsb::Unread && !g_placeUnread;
+		RememberLibrary(state);
+	} else if (renamed) {
+		RememberLibrary(state);
 	}
 	const bool usb = part.ok;
 	const std::string& error = part.error;
@@ -5695,10 +7081,10 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		state.usb_catalog.status = tr("USB: an encrypted drive, maybe Dragon Quest X's (left alone)");
 	} else if (wiiuDrive) {
 		logf("USB: only a Wii U's own drive is plugged in; left alone\n");
-		state.usb_catalog.status = WiiUDriveStatus();
+		state.usb_catalog.status = tr("USB: a Wii U drive (RiftWii leaves it alone)");
 	} else if (!usb) {
 		logf("USB scan failed: %s\n", error.c_str());
-		state.usb_catalog.status = "USB: " + (error.empty() ? std::string(tr("scan failed")) : error);
+		state.usb_catalog.status = "USB: " + (error.empty() ? std::string(tr("scan failed")) : UsbReadProblem(error));
 		if (riftwii::wii::MenuCiosSlot() != 0 && error.find("more than one") == std::string::npos) {
 			state.usb_catalog.status += " " + tr("(the menu runs under IOS {1}; USB drives need a base-58 cIOS for that, or set the menu IOS back to 58)",
 				{std::to_string(riftwii::wii::MenuCiosSlot())});
@@ -5723,9 +7109,12 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 // network, or restarts RiftWii, waits for the scan first. With the GUI
 // halted; `line` says why meanwhile. Home takes the scan's parts when it
 // is back.
-static void WaitForDriveScan(GuiText& line)
+// A check of a library Home has already is left where it is, not waited for;
+// `usbPage` still lets it find the USB drive.
+static void WaitForDriveScan(GuiText& line, bool usbPage = false)
 {
 	if (!g_scanning || riftwii::wii::DriveScanDone()) return;
+	if (g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay(usbPage);
 	BusyScope busy;
 	logf("Settings: waiting for the scan to finish reading the drives\n");
 	line.SetText(tr("Waiting for RiftWii to finish reading the drives..."));
@@ -5736,6 +7125,19 @@ static void WaitForDriveScan(GuiText& line)
 		HaltGui();
 	}
 	riftwii::wii::WaitDriveScan();
+}
+
+// The same for a page that shows what is on the USB drive: opened first
+// when the start left it alone (Look for games at start off).
+static void WaitForUsbDrive(const FrontendState& state, GuiText& line)
+{
+	if (g_usbHeld) {
+		logf("Settings: opening the USB drive, which this page uses\n");
+		// Asked for before Home took the start's own look, that look is
+		// done again with the drive, or its packs and channels were lost.
+		StartScan(state, g_scanning ? riftwii::wii::DriveLook::SavedListAndUsb : riftwii::wii::DriveLook::OpenUsb);
+	}
+	WaitForDriveScan(line, true);
 }
 
 // The start's update check once it has finished: the player is asked
@@ -5813,29 +7215,34 @@ private:
 	GuiText rest;
 };
 
-static void ClockText(std::string& clock, std::string& date)
+static std::string TimeText(int hour, int minute)
 {
 	const std::string& mode = riftwii::wii::Settings().clock;
-	const time_t now = time(nullptr);
-	struct tm local;
-	localtime_r(&now, &local);
-	static const char* const days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-	const int h = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
+	const int h = hour % 12 == 0 ? 12 : hour % 12;
 	char buf[32];
 	// {1} the 12-hour hour, {2} the minutes, {3} the 24-hour hour.
-	snprintf(buf, sizeof(buf), "%02d", local.tm_min);
-	const char* const ampm = local.tm_hour < 12 ? "{1}:{2} AM" : "{1}:{2} PM";
+	snprintf(buf, sizeof(buf), "%02d", minute);
+	const char* const ampm = hour < 12 ? "{1}:{2} AM" : "{1}:{2} PM";
 	if (mode == "24") {
-		clock = std::to_string(local.tm_hour) + ":" + buf;
+		return std::to_string(hour) + ":" + buf;
 	} else if (mode == "12") {
 		// The language's own 12-hour way, unless it writes the 24-hour hour
 		// ({3}): then the English one, which has AM and PM.
 		const std::string own = tr(ampm);
-		clock = own.find("{1}") != std::string::npos ? tr(ampm, {std::to_string(h), buf, std::to_string(h)})
-			: std::to_string(h) + ":" + buf + (local.tm_hour < 12 ? " AM" : " PM");
+		return own.find("{1}") != std::string::npos ? tr(ampm, {std::to_string(h), buf, std::to_string(h)})
+			: std::to_string(h) + ":" + buf + (hour < 12 ? " AM" : " PM");
 	} else {
-		clock = tr(ampm, {std::to_string(h), buf, std::to_string(local.tm_hour)});
+		return tr(ampm, {std::to_string(h), buf, std::to_string(hour)});
 	}
+}
+
+static void ClockText(std::string& clock, std::string& date)
+{
+	const time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	static const char* const days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+	clock = TimeText(local.tm_hour, local.tm_min);
 	date = tr("{1} {2}/{3}", {tr(days[local.tm_wday % 7]), std::to_string(local.tm_mon + 1), std::to_string(local.tm_mday)});
 }
 
@@ -5846,13 +7253,11 @@ static void ClockText(std::string& clock, std::string& date)
 // runs, with the GUI halted, each time the entry changes (Home filters
 // its games as the player types, a tester's wish) and returns the line
 // shown beside the title, `matches` the games named above the card.
-// `typed` gets what is typed so far and fills in the matches' names and the
-// characters that still lead to a game when typed next (see
-// GuiSearchKeys::SetAvailable); it returns the count line.
 static bool AskSearch(std::string& text,
-	const std::function<std::string(const std::string&, std::string& matches, std::string& next)>& typed)
+	const std::function<std::string(const std::string&, std::string& matches, std::string& next)>& typed,
+	const std::string& title = "")
 {
-	GuiSearchKeys keys(text);
+	GuiSearchKeys keys(text, title);
 	std::string matches, next;
 	keys.SetCount(typed(text, matches, next));
 	keys.SetMatches(matches);
@@ -5863,8 +7268,7 @@ static bool AskSearch(std::string& text,
 	ResumeGui();
 	std::string last = text;
 	while (keys.Result() == 0) {
-		usleep(20000);
-		RestartIfOutOfMemory();
+		WaitForPlayer();
 		if (keys.Text() == last) continue;
 		HaltGui();
 		last = keys.Text();
@@ -5878,6 +7282,26 @@ static bool AskSearch(std::string& text,
 	mainWindow->SetState(STATE::DEFAULT);
 	if (keys.Result() > 0) text = keys.Text();
 	return keys.Result() > 0;
+}
+
+// A plugin's screen (wii/menu/pluginscreen.hpp, the app store) uses the
+// menu's own popup and search keyboard, and halts the GUI as the pages do.
+static void LendPluginScreenHelpers()
+{
+	riftwii::wii::pluginscreen::Hooks hooks;
+	hooks.halt = HaltGui;
+	hooks.resume = ResumeGui;
+	hooks.window = [] { return mainWindow; };
+	hooks.popup = [](const std::string& title, const std::string& body, const std::string& yes,
+		const std::string& no) { return ShowPopup(title, body, yes, no); };
+	hooks.popup_safe_first = [](const std::string& title, const std::string& body, const std::string& safe,
+		const std::string& risky) { return ShowPopupSafeFirst(title, body, safe, risky); };
+	hooks.search = [](std::string& text,
+		const std::function<std::string(const std::string&, std::string&, std::string&)>& typed,
+		const std::string& title) {
+		return AskSearch(text, typed, title);
+	};
+	riftwii::wii::pluginscreen::SetHooks(hooks);
 }
 
 // Keep DI on this thread: the GUI and drive-scan threads must not share its
@@ -5922,73 +7346,915 @@ static bool ReadHomebrewTitlesNow()
 	return read;
 }
 
+static FlowRow MenuRow(FlowRow::Kind kind, std::string label, std::string value = {}, bool on = false)
+{
+	FlowRow row;
+	row.kind = kind;
+	row.label = std::move(label);
+	row.value = std::move(value);
+	row.on = on;
+	return row;
+}
+
+static FlowRow ActionRow(std::string label, std::string value = {}, bool on = false)
+{
+	return MenuRow(FlowRow::Kind::Action, std::move(label), std::move(value), on);
+}
+
+static FlowRow ToggleRow(std::string label, bool on)
+{
+	return MenuRow(FlowRow::Kind::Toggle, std::move(label), on ? tr("On") : tr("Off"), on);
+}
+
+// The window borrows its children. Detach it while halted before any
+// child or the caller's rows and optional labels go out of scope.
+struct RowPage {
+	GuiText titleTxt;
+	TitleBand titleBand;
+	PageIcon pageIcon;
+	NoteCard noteCard;
+	GuiFlowList list;
+	RollingText noteTxt;
+	SkinButton backBtn;
+	GuiPrompts prompts;
+	GuiWindow window;
+	const std::vector<FlowRow>& rows;
+
+	RowPage(const char* title, const skin::Tex* icon, const std::vector<FlowRow>& items, int first,
+		PageBounds page = {}, int rowHeight = 0)
+		: titleTxt(title, 30, skin::kInk), pageIcon(icon, page.left), noteCard(page.left),
+		  list(page.left, 84, page.Width(), rowHeight > 0 ? 4 : 5), noteTxt("", 15, skin::kInkSoft),
+		  backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
+			WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B),
+		  window(screenwidth, screenheight), rows(items)
+	{
+		Place(titleTxt, page.left + 38, 28);
+		if (rowHeight > 0) list.SetRowHeight(rowHeight);
+		list.SetRows(&rows);
+		list.Select(first);
+		Place(noteTxt, page.left + 36, NoteCard::kTextY);
+		noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+		noteTxt.SetScroll(SCROLL::VERTICAL);  // Long translations roll up instead of being cut (#651).
+		HideButton(backBtn);
+		prompts.Add("B", tr("Back"));
+	}
+
+	void Open(GuiText* subtitle = nullptr, GuiText* status = nullptr)
+	{
+		window.Append(&titleBand);
+		window.Append(&pageIcon);
+		window.Append(&titleTxt);
+		if (subtitle) window.Append(subtitle);
+		if (status) window.Append(status);
+		window.Append(&noteCard);
+		window.Append(&list);
+		window.Append(&noteTxt);
+		window.Append(&backBtn.button);
+		window.Append(&prompts);
+		mainWindow->Append(&window);
+		ResumeGui();
+	}
+
+	void Wait()
+	{
+		usleep(10000);
+		HaltGui();
+		ClearStaleButtons({&backBtn.button});
+	}
+
+	bool RunPicker(GuiText* subtitle, const std::function<bool(int)>& choose)
+	{
+		prompts.Add("A", tr("Select"));
+		HaltGui();
+		Open(subtitle);
+		bool picked = false;
+		bool back = false;
+		while (!picked && !back) {
+			Wait();
+			const int acted = list.GetClicked();
+			if (acted >= 0 && static_cast<std::size_t>(acted) < rows.size()) picked = choose(acted);
+			back = backBtn.Clicked();
+			ResumeGui();
+		}
+		HaltGui();
+		mainWindow->Remove(&window);
+		return picked;
+	}
+};
+
 // These small pages use the same row controls as game settings. Add-on
 // labels are translated when the player's catalog knows them; otherwise
 // the author's text is shown as written.
 static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& rows,
-	const std::vector<std::string>& help, const std::function<bool(int, int)>& act)
+	const std::vector<std::string>& help, const std::function<bool(int, int)>& act, bool wide = false, int first = 0)
 {
-	GuiText titleTxt(title.c_str(), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
-	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconGear);
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
-	list.SetRows(&rows);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int back = prompts.Add("B", tr("Back"));
-	const int choose = prompts.Add("A", tr("Open"));
-	GuiWindow window(screenwidth, screenheight);
-	window.Append(&titleBand);
-	window.Append(&pageIcon);
-	window.Append(&titleTxt);
-	window.Append(&noteCard);
-	window.Append(&list);
-	window.Append(&noteTxt);
-	window.Append(&backBtn.button);
-	window.Append(&prompts);
-	mainWindow->Append(&window);
-	ResumeGui();
+	const PageBounds page = wide ? WidePageBounds() : PageBounds{};
+	RowPage frame(title.c_str(), &skin::iconGear, rows, first, page);
+	frame.titleTxt.SetMaxWidth(page.Width() - 38);
+	const int choose = frame.prompts.Add("A", tr("Open"));
+	frame.prompts.SetRightEdge(page.right);
+	frame.Open();
 	bool started = false;
 	while (!started) {
-		usleep(10000);
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int focused = list.Selected();
+		frame.Wait();
+		const int focused = frame.list.Selected();
 		if (focused >= 0 && static_cast<std::size_t>(focused) < help.size())
-			noteTxt.SetText(help[static_cast<std::size_t>(focused)].c_str());
+			frame.noteTxt.SetText(help[static_cast<std::size_t>(focused)].c_str());
 		if (focused >= 0 && static_cast<std::size_t>(focused) < rows.size()) {
 			const auto kind = rows[static_cast<std::size_t>(focused)].kind;
-			prompts.SetAction(choose, kind == FlowRow::Kind::Option || kind == FlowRow::Kind::Toggle ? tr("Change") : tr("Open"));
+			frame.prompts.SetShown(choose, kind != FlowRow::Kind::Info);
+			const bool changes = kind == FlowRow::Kind::Option || kind == FlowRow::Kind::Toggle;
+			frame.prompts.SetAction(choose, changes ? tr("Change") : tr("Open"));
+		} else {
+			frame.prompts.SetShown(choose, false);
 		}
-		if (prompts.GetClicked() == back) backBtn.PressSilently();
-		if (backBtn.Clicked() || ExitRequested) break;
-		int clicked = list.GetClicked();
+		if (frame.backBtn.Clicked() || ExitRequested) break;
+		int clicked = frame.list.GetClicked();
 		int direction = 1;
 		if (clicked < 0) {
-			clicked = list.GetClickedBack();
+			clicked = frame.list.GetClickedBack();
 			direction = -1;
 		}
 		if (clicked >= 0 && static_cast<std::size_t>(clicked) < rows.size()) {
 			// Nested pages replace this one while they are open.
-			mainWindow->Remove(&window);
+			mainWindow->Remove(&frame.window);
 			started = act(clicked, direction);
 			if (started) break;
-			mainWindow->Append(&window);
-			list.Refresh();
-			list.Select(clicked);
+			mainWindow->Append(&frame.window);
+			frame.list.Refresh();
+			frame.list.Select(clicked);
 		}
 		ResumeGui();
 	}
-	mainWindow->Remove(&window);
+	mainWindow->Remove(&frame.window);
 	return started;  // the caller, like this page's actions, has the GUI halted
+}
+
+// Settings > Drives > Network shares. Source line numbers keep duplicate
+// addresses distinct and let edits leave every unrelated byte alone.
+static void ShareSettingsError(const std::string& error)
+{
+	// The parser and writer return fixed explanations, never input text.
+	const std::string message = error.find("not enough memory") != std::string::npos
+		? tr("There is not enough free memory.") : tr(error.c_str());
+	ShowPopup(tr("Network shares"), message, tr("OK"));
+}
+
+static bool AskShareField(std::string& text, const std::string& title, std::size_t limit, bool masked = false)
+{
+	GuiSearchKeys keys(GuiSearchKeys::Network{masked}, text, title, limit);
+	AskKeys(keys);
+	if (keys.Result() < 0) return false;
+	text = keys.Text();
+	return true;
+}
+
+static bool SaveShareChange(const std::string& original, std::size_t line,
+	const riftwii::netshare::Address* address)
+{
+	std::string current, changed, error;
+	if (!riftwii::wii::LoadNetShareSettings(current, error)) {
+		ShareSettingsError(tr("Could not read shares.txt. Check the SD card and the 64 KiB file limit."));
+		return false;
+	}
+	if (current != original) {
+		ShareSettingsError(tr("The share changed. Open Network shares again."));
+		return false;
+	}
+	if (!riftwii::netshare::change_config(current, line, address, changed, error) ||
+		!riftwii::wii::SaveNetShareSettings(changed, error)) {
+		ShareSettingsError(error);
+		return false;
+	}
+	// Old tiles contain the old credentials. Remove them now, and discard
+	// any scan already running before letting a fresh scan repopulate Home.
+	g_networkGames.clear();
+	g_networkTiles.clear();
+	g_networkScanDiscard = g_networkScanStarted;
+	g_networkScanAbsent = false;
+	g_networkScanDue = true;
+	return true;
+}
+
+static void TestShareConnection(const riftwii::netshare::Address& address)
+{
+	using namespace riftwii::wii;
+	NetStopMenuRetry();
+	if (!StartNetShareTest(address)) {
+		ShareSettingsError(tr("The network is busy. Try Test connection again in a moment."));
+		return;
+	}
+	bool stopped = false;
+	{
+		BusyScope busy;
+		PopupBox box(tr("Test connection"), tr("Checking the share and looking for games..."), "", tr("Stop"));
+		while (NetBackgroundBusy()) {
+			ResumeGui();
+			usleep(20000);
+			HaltGui();
+			if (box.Pressed() && !stopped) {
+				stopped = true;
+				NetCancelBackground();
+			}
+		}
+	}
+	const ShareTestResult result = NetShareTestResult();
+	std::string message;
+	if (stopped) {
+		message = tr("The connection test was stopped.");
+	} else {
+		switch (result.failure) {
+			case ShareTestFailure::None:
+				message = result.games == 1 ? tr("Connected. Found 1 game.")
+					: tr("Connected. Found {1} games.", {std::to_string(result.games)});
+				break;
+			case ShareTestFailure::Login:
+				message = tr("The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server.");
+				break;
+			case ShareTestFailure::Share:
+				message = tr("The share name was not found. Check Share and folder on the server.");
+				break;
+			case ShareTestFailure::AccessDenied:
+				message = tr("The server accepted the login, but this user may not read the share. Check the share's permissions.");
+				break;
+			case ShareTestFailure::Other:
+				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.");
+				break;
+			case ShareTestFailure::Folder:
+				message = tr("The folder could not be read. Check its path and read access. See session.log for details.");
+				break;
+			case ShareTestFailure::Protocol:
+				message = tr("The connection could not be set up. See session.log for details.");
+				break;
+			default:
+				message = tr("Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.");
+				break;
+		}
+	}
+	ShowPopup(tr("Test connection"), message, tr("OK"));
+}
+
+static bool EditNetworkShare(const std::string& original, std::size_t line, riftwii::netshare::Address address)
+{
+	using namespace riftwii::netshare;
+	std::string path = address.protocol == Protocol::Smb2
+		? address.share + (address.folder.empty() ? "" : "/" + address.folder) : address.folder;
+	const char* const labels[] = {"Kind", "Server", "Share and folder", "User name", "Password", "Test connection", "Save"};
+	const char* const notes[] = {
+		"SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export.",
+		"Enter an IP address or server name, without a protocol, port or folder.",
+		"For example, Games/wbfs. NFS uses the path from the server's NFSv4 root.",
+		"SMB only. Leave empty for guest access. At most 31 ASCII characters.",
+		"SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card.",
+		"Check these details without saving. The menu keeps responding while the share is checked.",
+		"Save to shares.txt and look for games again on Home. B goes back without saving.",
+	};
+	std::vector<FlowRow> rows(7);
+	std::vector<std::string> help;
+	for (int index = 0; index < 7; ++index) {
+		rows[index].label = tr(labels[index]);
+		rows[index].opens = true;
+		help.push_back(tr(notes[index]));
+	}
+	const auto build = [&] {
+		for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
+		rows[0].value = address.protocol == Protocol::Smb2 ? "SMB" : "NFS";
+		rows[1].value = FlatCapped(address.host, 28);
+		rows[2].value = FlatCapped(path, 28);
+		rows[3].value = address.user.empty() ? tr("Guest") : FlatCapped(address.user, 28);
+		// Always eight stars: the row must not tell an onlooker the length.
+		rows[4].value = address.password.empty() ? tr("None") : std::string(8, '*');
+		rows[5].value = tr("Open");
+		if (address.protocol == Protocol::Nfs4) {
+			// NFS sends no login: the rows stay, dimmed and empty, so the
+			// rows below keep their places.
+			rows[3].kind = FlowRow::Kind::Info;
+			rows[4].kind = FlowRow::Kind::Info;
+			rows[3].value.clear();
+			rows[4].value.clear();
+		}
+	};
+	bool saved = false;
+	build();
+	EmulatorRowsPage(line == 0 ? tr("Add share") : tr("Edit share"), rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			address.protocol = address.protocol == Protocol::Smb2 ? Protocol::Nfs4 : Protocol::Smb2;
+		} else if (clicked == 1) {
+			AskShareField(address.host, tr("Server"), 253);
+		} else if (clicked == 2) {
+			AskShareField(path, tr("Share and folder"), kMaxPath);
+		} else if (clicked == 3 && address.protocol == Protocol::Smb2) {
+			AskShareField(address.user, tr("User name"), 31);
+		} else if (clicked == 4 && address.protocol == Protocol::Smb2) {
+			AskShareField(address.password, tr("Password"), 31, true);
+		} else if (clicked >= 5) {
+			// Keep the SMB login in the draft when trying NFS. Only the
+			// address used for validation, testing and saving omits it.
+			Address connection = address;
+			connection.share.clear();
+			connection.folder = path;
+			if (connection.protocol == Protocol::Smb2) {
+				const auto slash = path.find('/');
+				connection.share = path.substr(0, slash);
+				connection.folder = slash == std::string::npos ? "" : path.substr(slash + 1);
+			} else {
+				connection.user.clear();
+				connection.password.clear();
+			}
+			std::string encoded, error;
+			if (!encode_address(connection, encoded, error)) {
+				ShareSettingsError(error);
+			} else if (clicked == 5) {
+				TestShareConnection(connection);
+			} else {
+				saved = SaveShareChange(original, line, &connection);
+				if (saved) return true;
+			}
+		}
+		build();
+		return false;
+	});
+	return saved;
+}
+
+static void MenuNetworkShares()
+{
+	using namespace riftwii::netshare;
+	std::string original, error;
+	std::vector<Address> addresses;
+	std::vector<ConfigError> errors;
+	std::vector<std::size_t> lines;
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	const auto build = [&] {
+		if (!riftwii::wii::LoadNetShareSettings(original, error) ||
+			!parse_config(original, addresses, errors, error, &lines)) {
+			ShareSettingsError(tr("Could not read shares.txt. Check the SD card and the 64 KiB file limit."));
+			return false;
+		}
+		if (!riftwii::try_reserve(rows, addresses.size() + 2) ||
+			!riftwii::try_reserve(help, addresses.size() + 2)) {
+			ShareSettingsError(tr("There is not enough free memory."));
+			return false;
+		}
+		rows.clear();
+		help.clear();
+		rows.push_back(ActionRow(tr("Add share")));
+		rows.back().opens = true;
+		help.push_back(tr("Add an SMB or NFS share. You can keep up to 32 shares."));
+		for (const Address& address : addresses) {
+			rows.push_back(ActionRow(FlatCapped(address.menu_label(), 46)));
+			rows.back().opens = true;
+			help.push_back(address.menu_label());
+		}
+		if (!errors.empty()) {
+			rows.push_back(MenuRow(FlowRow::Kind::Info, tr("Some lines in shares.txt could not be used.")));
+			help.push_back(tr("Those lines are kept unchanged. See session.log for details."));
+		}
+		return true;
+	};
+	if (!build()) return;
+	EmulatorRowsPage(tr("Network shares"), rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			if (addresses.size() == kMaxShares) {
+				ShareSettingsError(tr("At most 32 shares may be configured. Remove a share first."));
+			} else {
+				EditNetworkShare(original, 0, Address{});
+			}
+		} else if (static_cast<std::size_t>(clicked) <= addresses.size()) {
+			const std::size_t index = static_cast<std::size_t>(clicked - 1);
+			const Address address = addresses[index];
+			std::vector<FlowRow> actions(2);
+			actions[0].kind = actions[1].kind = FlowRow::Kind::Action;
+			actions[0].label = tr("Edit");
+			actions[1].label = tr("Remove");
+			std::vector<std::string> notes(2, address.menu_label());
+			EmulatorRowsPage(tr("Network share"), actions, notes, [&](int action, int) {
+				if (action == 0) return EditNetworkShare(original, lines[index], address);
+				if (ShowPopup(tr("Remove share?"), address.menu_label(), tr("Remove"), tr("Cancel")) != 0) return false;
+				return SaveShareChange(original, lines[index], nullptr);
+			});
+		}
+		return !build();
+	});
+}
+
+static const char* const kNetplayPath = "sd:/riftwii/netplay.txt";
+
+static bool RemoveNetplayFiles()
+{
+	riftwii::wii::DisarmNetplay();
+	for (const char* suffix : {"", ".bak", ".part", ".bad"}) {
+		const std::string path = std::string(kNetplayPath) + suffix;
+		if (std::remove(path.c_str()) != 0 && errno != ENOENT) {
+			logf("Netplay: could not remove %s.\n", path.c_str());
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
+	std::uint64_t title, const std::string& label)
+{
+	using namespace riftwii::wii;
+	const bool intoWii = action == EmuNandAction::SaveToWii || action == EmuNandAction::MiisToWii;
+	const bool deleting = action == EmuNandAction::DeleteTitle || action == EmuNandAction::DeleteSave;
+	const std::string note = action == EmuNandAction::RemoveSettings
+		? tr("The emulated Wii settings will be backed up and removed. The Wii's own settings stay as they are.")
+		: deleting
+		? tr("The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone.")
+		: tr("The destination will be replaced. A backup is kept in the emulated NAND folder first. Keep the Wii turned on until copying finishes.");
+	std::string detail = folder;
+	if (title) detail += "\n" + riftwii::emunand_title_text(title);
+	detail += "\n" + note;
+	if (ShowPopupSafeFirst(label, detail, tr("Cancel"), tr("Continue")) != 1) return false;
+	if (intoWii && ShowPopupSafeFirst(label,
+		tr("This replaces data in the Wii's own memory. Your current save or Miis will change. Are you sure you want to write to the Wii?"),
+		tr("Cancel"), tr("Write to Wii")) != 1) return false;
+	bool ok = false;
+	std::string error;
+	{
+		const CardWriteHold hold;
+		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
+		ResumeGui();
+		ok = emunand_manager_action(folder, action, title, error);
+		HaltGui();
+		forget_sd_layout();
+	}
+	ShowPopup(label, ok ? tr("Done.") : tr("The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."), tr("OK"));
+	return ok;
+}
+
+static std::string EmulatedNandTitleLabel(const riftwii::wii::EmuNandTitle& title);
+
+// Copies a title to another emulated NAND (riftwii::wii's
+// emunand_manager_copy_title): RiftWii plays channels only from the channel
+// folder on the SD card, so a player whose emulated NAND is on the USB
+// drive, or in WiiFlow's folder, moves them.
+static bool RunEmulatedNandCopy(const std::string& folder, const std::string& destination, std::uint64_t title,
+	const std::string& label)
+{
+	using namespace riftwii::wii;
+	const std::string detail = tr("{1}\nfrom {2}\nto {3}\nThe game, its save and its ticket are copied; the original stays. Keep the Wii turned on until copying finishes.",
+		{riftwii::emunand_title_text(title), folder, destination});
+	if (ShowPopupSafeFirst(label, detail, tr("Cancel"), tr("Continue")) != 1) return false;
+	bool ok = false;
+	bool alreadyThere = false;
+	std::string error;  // English, for session.log
+	{
+		const CardWriteHold hold;
+		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
+		ResumeGui();
+		ok = emunand_manager_copy_title(folder, destination, title, alreadyThere, error);
+		HaltGui();
+		forget_sd_layout();
+	}
+	// Home lists channels from one emulated NAND on the SD card, the one
+	// WADs go into (wad_nand_folder): a copy anywhere else (the USB drive,
+	// another folder on the card) is not promised there.
+	const riftwii::wii::SharedNandLookup channels = riftwii::wii::look_up_channel_nand();
+	// Not while the USB drive is unread: its settings may name another folder.
+	const bool forHome = !channels.drive_unchecked && destination == riftwii::wii::wad_nand_folder(channels);
+	const std::string result = ok
+		? (forHome ? tr("Copied to {1}. Home shows it after the drives are read again.", {destination})
+		           : tr("Copied to {1}.", {destination}))
+		: alreadyThere ? tr("This title is already in {1}. Delete it there first to copy it again.", {destination})
+		: tr("The title could not be copied. See session.log for details.");
+	ShowPopup(label, result, tr("OK"));
+	return ok;
+}
+
+static void MenuEmulatedNandTitle(const std::string& folder, const riftwii::wii::EmuNandTitle& title)
+{
+	using namespace riftwii::wii;
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	std::vector<EmuNandAction> actions;
+	// Each asks before it acts: a ">" says so (FlowRow::opens).
+	const auto add = [&](const char* label, EmuNandAction action) {
+		rows.push_back(ActionRow(label));
+		rows.back().opens = true;
+		help.push_back(folder + "\n" + riftwii::emunand_title_text(title.id));
+		actions.push_back(action);
+	};
+	const bool protectedTitle = riftwii::emunand_delete_protected(title.id);
+	// The copy to the other drive, last: not one of emunand_manager_action's.
+	const std::string copyTo = title.emulated ? emunand_copy_destination(folder) : std::string();
+	if (title.real) add(tr("Copy save from Wii"), EmuNandAction::SaveToEmulated);
+	if (title.real && title.emulated) add(tr("Copy save to Wii"), EmuNandAction::SaveToWii);
+	if (title.emulated && !protectedTitle) {
+		add(tr("Delete emulated save"), EmuNandAction::DeleteSave);
+		add(tr("Delete emulated title"), EmuNandAction::DeleteTitle);
+	} else if (title.ticket_only && !protectedTitle) {
+		// Only its ticket is left: deleting the title removes that.
+		add(tr("Delete emulated title"), EmuNandAction::DeleteTitle);
+	}
+	const std::size_t copyRow = rows.size();
+	if (!copyTo.empty()) {
+		// The folder by name: two on the same card would read alike.
+		rows.push_back(ActionRow(tr("Copy to {1}", {copyTo})));
+		rows.back().opens = true;
+		help.push_back(tr("Copies this game, its save and its ticket to {1}. RiftWii plays WiiWare and Virtual Console games from an emulated NAND on the SD card.", {copyTo}));
+	}
+	if (protectedTitle) {
+		rows.push_back(MenuRow(FlowRow::Kind::Info, tr("System titles cannot be deleted.")));
+		help.push_back(folder);
+	}
+	EmulatorRowsPage(FlatCapped(EmulatedNandTitleLabel(title), 32), rows, help, [&](int clicked, int) {
+		if (!copyTo.empty() && static_cast<std::size_t>(clicked) == copyRow) {
+			RunEmulatedNandCopy(folder, copyTo, title.id, rows[copyRow].label);
+			return false;
+		}
+		const auto action = actions[static_cast<std::size_t>(clicked)];
+		const bool changed = RunEmulatedNandAction(folder, action, title.id, rows[static_cast<std::size_t>(clicked)].label);
+		// A deleted title, or a save copied in (the title now has more to
+		// offer): back to the folder page, which lists it afresh.
+		return changed && (action == EmuNandAction::DeleteTitle || action == EmuNandAction::SaveToEmulated);
+	});
+}
+
+// Names are resolved during the busy window, including the title list's
+// first read. Building the rows must not leave the screen blank again.
+static std::string EmulatedNandTitleLabel(const riftwii::wii::EmuNandTitle& title)
+{
+	return title.name.empty() ? riftwii::emunand_title_code(title.id) : title.name;
+}
+
+// What can be done with one Mii of the Miis page: copied to the other
+// side, or (from the emulated NAND only) taken out. True when it changed.
+static bool MenuOneMii(const std::string& folder, const std::string& name, std::size_t slot, bool onWii)
+{
+	using namespace riftwii::wii;
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	std::vector<MiiChange> changes;
+	const auto add = [&](const std::string& label, const std::string& note, MiiChange change) {
+		// each asks first
+		rows.push_back(ActionRow(label));
+		rows.back().opens = true;
+		help.push_back(note);
+		changes.push_back(change);
+	};
+	if (onWii) {
+		add(tr("Copy to the emulated NAND"), tr("Puts this Mii in the emulated NAND, or updates its copy there. The Wii's own Miis are not changed."),
+			MiiChange::CopyToEmulated);
+	} else {
+		add(tr("Copy to the Wii"), tr("Puts this Mii in the Wii's own memory, or updates its copy there. Your other Miis stay."),
+			MiiChange::CopyToWii);
+		add(tr("Remove from the emulated NAND"), tr("Takes this Mii out of the emulated NAND. The Wii's own Miis are not changed."),
+			MiiChange::RemoveFromEmulated);
+	}
+	bool changed = false;
+	EmulatorRowsPage(FlatCapped(name, 32), rows, help, [&](int clicked, int) {
+		const MiiChange change = changes[static_cast<std::size_t>(clicked)];
+		const std::string& label = rows[static_cast<std::size_t>(clicked)].label;
+		// Every change asks first (a copy may replace an older one). Into the
+		// Wii's own memory, or out of the emulated NAND: the safe answer is
+		// the lit one, as for the other changes to a NAND.
+		if (change == MiiChange::CopyToEmulated) {
+			if (ShowPopup(label, tr("{1} is copied into the emulated NAND, where it replaces its own older copy if there is one. A backup of the emulated NAND's Miis is kept first.", {name}), tr("Copy"), tr("Cancel")) != 0) return false;
+		} else if (change == MiiChange::CopyToWii) {
+			if (ShowPopupSafeFirst(label, tr("This writes {1} into the Wii's own memory. A backup of the Wii's Miis is kept in the emulated NAND folder first. Keep the Wii turned on until it finishes.", {name}),
+				tr("Cancel"), tr("Write to Wii")) != 1) return false;
+		} else if (change == MiiChange::RemoveFromEmulated) {
+			if (ShowPopupSafeFirst(label, tr("{1} is taken out of the emulated NAND. A backup of its Miis is kept first.", {name}),
+				tr("Cancel"), tr("Remove")) != 1) return false;
+		}
+		bool ok = false;
+		std::string error;
+		{
+			const CardWriteHold hold;
+			RunBehindBox(tr("Miis"), tr("Working..."), [&] {
+				ok = emunand_manager_change_mii(folder, change, slot, error);
+			});
+		}
+		if (!ok) {
+			ShowPopup(label, tr("The Mii could not be changed. See session.log for the reason."), tr("OK"));
+			return false;
+		}
+		changed = true;
+		return true;  // back to the Miis page, which reads both sides again
+	});
+	return changed;
+}
+
+// Manage emulated NAND > a folder > Miis: the Wii's Miis on the left and
+// the emulated NAND's on the right, as a two-pane file manager shows two
+// folders (a tester's idea), each A to Z. A on a Mii opens what can be done
+// with it; the first row of each side copies all of them, as Miis from Wii
+// and Miis to Wii did. Left and Right go to the other side.
+static void MenuEmulatedNandMiis(const std::string& folder)
+{
+	using namespace riftwii::wii;
+	std::vector<std::uint8_t> wiiDb, emulatedDb;
+	std::vector<riftwii::MiiEntry> miis[2];
+	std::vector<FlowRow> rows[2];
+	std::vector<std::string> help[2];
+	const auto read = [&] {
+		std::string error;
+		bool ok = false;
+		RunBehindBox(tr("Miis"), tr("Reading Miis..."), [&] {
+			ok = emunand_manager_read_miis(folder, wiiDb, emulatedDb, error);
+		});
+		if (!ok) {
+			logf("Emulated NAND: the Miis for %s could not be read because %s.\n", folder.c_str(), error.c_str());
+			ShowPopup(tr("Miis"), tr("The Miis could not be read. See session.log for the reason."), tr("OK"));
+			return false;
+		}
+		miis[0] = riftwii::mii_db_list(wiiDb);
+		miis[1] = riftwii::mii_db_list(emulatedDb);
+		for (int side = 0; side < 2; ++side) {
+			std::stable_sort(miis[side].begin(), miis[side].end(), [](const riftwii::MiiEntry& a, const riftwii::MiiEntry& b) {
+				return riftwii::sort_name_less(a.name, b.name);
+			});
+			rows[side].clear();
+			help[side].clear();
+			// Short: half a page wide. The help line says which way it goes.
+			rows[side].push_back(ActionRow(tr("Copy all")));
+			rows[side].back().opens = true;
+			rows[side].back().dim = miis[side].empty();
+			help[side].push_back(side == 0 ? tr("Replaces all the emulated NAND's Miis with the Wii's. A backup is kept first.")
+			                               : tr("Replaces all the Wii's Miis with the emulated NAND's. A backup is kept first."));
+			for (const riftwii::MiiEntry& mii : miis[side]) {
+				rows[side].push_back(ActionRow(mii.name.empty() ? tr("(no name)") : mii.name));
+				rows[side].back().opens = true;
+				help[side].push_back(side == 0 ? tr("A Mii on the Wii. Press A to copy it to the emulated NAND.")
+				                               : tr("A Mii in the emulated NAND. Press A to copy it to the Wii or remove it."));
+			}
+			if (miis[side].empty()) {
+				rows[side].push_back(MenuRow(FlowRow::Kind::Info, tr("No Miis")));
+				help[side].push_back(side == 0 ? tr("The Wii has no Miis.") : tr("The emulated NAND has no Miis yet."));
+			}
+		}
+		return true;
+	};
+	if (!read()) return;
+
+	const PageBounds page{};
+	constexpr int kColumnGap = 16;
+	const int half = (page.Width() - kColumnGap) / 2;
+	const int columnX[2] = {page.left, page.left + half + kColumnGap};
+	GuiText titleTxt(tr("Miis"), 30, skin::kInk);
+	Place(titleTxt, page.left + 38, 28);
+	TitleBand titleBand;
+	PageIcon pageIcon(&skin::iconGear, page.left);
+	GuiText wiiHead(tr("On the Wii"), 16, skin::kInkSoft);
+	GuiText emulatedHead(tr("In the emulated NAND"), 16, skin::kInkSoft);
+	GuiText* heads[2] = {&wiiHead, &emulatedHead};
+	GuiFlowList wiiList(columnX[0], 108, half, 4);
+	GuiFlowList emulatedList(columnX[1], 108, half, 4);
+	GuiFlowList* lists[2] = {&wiiList, &emulatedList};
+	for (int side = 0; side < 2; ++side) {
+		Place(*heads[side], columnX[side] + 4, 84);
+		heads[side]->SetMaxWidth(half - 8);
+		lists[side]->SetRows(&rows[side]);
+		lists[side]->Select(0);
+	}
+	int active = 0;
+	emulatedList.SetKeysActive(false);
+	NoteCard noteCard(page.left);
+	RollingText noteTxt("", 15, skin::kInkSoft);
+	Place(noteTxt, page.left + 36, NoteCard::kTextY);
+	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
+	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
+	SkinButton leftBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
+		WPAD_BUTTON_LEFT | WPAD_CLASSIC_BUTTON_LEFT, PAD_BUTTON_LEFT, WIIDRC_BUTTON_LEFT);
+	SkinButton rightBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
+		WPAD_BUTTON_RIGHT | WPAD_CLASSIC_BUTTON_RIGHT, PAD_BUTTON_RIGHT, WIIDRC_BUTTON_RIGHT);
+	HideButton(backBtn);
+	HideButton(leftBtn);
+	HideButton(rightBtn);
+	GuiPrompts prompts;
+	prompts.Add("B", tr("Back"));
+	const int choose = prompts.Add("A", tr("Open"));
+	prompts.Add("D-pad", tr("Other side"));
+	prompts.SetRightEdge(page.right);
+	GuiWindow window(screenwidth, screenheight);
+	window.Append(&titleBand);
+	window.Append(&pageIcon);
+	window.Append(&titleTxt);
+	for (int side = 0; side < 2; ++side) {
+		window.Append(heads[side]);
+		window.Append(lists[side]);
+	}
+	window.Append(&noteCard);
+	window.Append(&noteTxt);
+	window.Append(&backBtn.button);
+	window.Append(&leftBtn.button);
+	window.Append(&rightBtn.button);
+	window.Append(&prompts);
+	mainWindow->Append(&window);
+	ResumeGui();
+	const auto activate = [&](int side) {
+		active = side;
+		lists[0]->SetKeysActive(side == 0);
+		lists[1]->SetKeysActive(side == 1);
+	};
+	while (true) {
+		usleep(10000);
+		HaltGui();
+		ClearStaleButtons({&backBtn.button, &leftBtn.button, &rightBtn.button});
+		if (backBtn.Clicked() || ExitRequested) break;
+		if (leftBtn.Clicked()) activate(0);
+		if (rightBtn.Clicked()) activate(1);
+		leftBtn.button.ResetState();
+		rightBtn.button.ResetState();
+		int clicked = -1;
+		for (int side = 0; side < 2; ++side) {
+			lists[side]->GetClickedBack();
+			const int row = lists[side]->GetClicked();
+			if (row >= 0) {
+				activate(side);  // the pointer chose this side
+				clicked = row;
+			}
+		}
+		const int focused = lists[active]->Selected();
+		const auto& shownRows = rows[active];
+		if (focused >= 0 && static_cast<std::size_t>(focused) < help[active].size())
+			noteTxt.SetText(help[active][static_cast<std::size_t>(focused)].c_str());
+		prompts.SetShown(choose, focused >= 0 && static_cast<std::size_t>(focused) < shownRows.size() &&
+			shownRows[static_cast<std::size_t>(focused)].kind == FlowRow::Kind::Action && !shownRows[static_cast<std::size_t>(focused)].dim);
+		if (clicked < 0 || static_cast<std::size_t>(clicked) >= shownRows.size() ||
+			shownRows[static_cast<std::size_t>(clicked)].dim || shownRows[static_cast<std::size_t>(clicked)].kind != FlowRow::Kind::Action) {
+			ResumeGui();
+			continue;
+		}
+		mainWindow->Remove(&window);
+		bool changed = false;
+		if (clicked == 0) {
+			// The whole list, as before: the emulated NAND manager's own action.
+			changed = RunEmulatedNandAction(folder, active == 0 ? EmuNandAction::MiisToEmulated : EmuNandAction::MiisToWii, 0,
+				shownRows[0].label);
+		} else {
+			const riftwii::MiiEntry& mii = miis[active][static_cast<std::size_t>(clicked - 1)];
+			changed = MenuOneMii(folder, shownRows[static_cast<std::size_t>(clicked)].label, mii.slot, active == 0);
+		}
+		if (changed && !read()) break;
+		mainWindow->Append(&window);
+		for (int side = 0; side < 2; ++side) lists[side]->Refresh();
+		ResumeGui();
+	}
+	mainWindow->Remove(&window);
+}
+
+static void MenuEmulatedNandFolder(const std::string& folder)
+{
+	using namespace riftwii::wii;
+	std::vector<EmuNandTitle> titles;
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	// Header rows have no title. Keep clicks tied to the title index even
+	// when a group is empty or a refresh adds/removes its heading.
+	std::vector<int> rowTitles;
+	bool sysconf = false;
+	bool settings = false;
+	std::string error;
+	const auto build = [&] {
+		rows.clear();
+		help.clear();
+		rowTitles.clear();
+		bool ok = false;
+		RunBehindBox(tr("Emulated NAND"), tr("Reading titles..."), [&] {
+			ok = emunand_manager_list(folder, titles, sysconf, settings, error);
+		});
+		if (!ok) {
+			logf("Emulated NAND: could not list %s because %s.\n", folder.c_str(), error.c_str());
+			ShowPopup(tr("Emulated NAND"), tr("The emulated NAND folder could not be read. See session.log for details."), tr("OK"));
+			return false;
+		}
+		// The bounded title list determines the space needed for rows,
+		// their help and the mapping past the two tools and five headers.
+		const std::size_t rowCount = titles.size() + 7;
+		if (!riftwii::try_reserve(rows, rowCount) || !riftwii::try_reserve(help, rowCount) ||
+			!riftwii::try_reserve(rowTitles, rowCount)) {
+			ShowPopup(tr("Emulated NAND"), tr("There is not enough free memory."), tr("OK"));
+			return false;
+		}
+		const auto add = [&](const std::string& label, const std::string& note) {
+			// a tool asks first; a title opens its page
+			rows.push_back(ActionRow(label));
+			rows.back().opens = true;
+			help.push_back(note);
+			rowTitles.push_back(-1);
+		};
+		add(tr("Miis"), tr("The Wii's Miis and this emulated NAND's side by side: copy one or all of them either way."));
+		add(tr("Remove Wii settings"), tr("SYSCONF: {1}; setting.txt: {2}",
+			{sysconf ? tr("Present") : tr("Missing"), settings ? tr("Present") : tr("Missing")}));
+		struct Group {
+			std::uint32_t type;
+			const char* label;
+		};
+		const Group groups[] = {
+			{0x00010000, tr("Disc game saves")},
+			{0x00010001, tr("Channels")},
+			{0x00010002, tr("System channels")},
+			{0x00010008, tr("Hidden titles")},
+			{0, tr("Other titles")},
+		};
+		// Each group A to Z by the name its row shows, as Home sorts games:
+		// a leading "The", case and accents aside. A title with no name is
+		// filed by its code (RXYZ among the R's).
+		std::vector<std::size_t> order;
+		if (!riftwii::try_reserve(order, titles.size())) {
+			ShowPopup(tr("Emulated NAND"), tr("There is not enough free memory."), tr("OK"));
+			return false;
+		}
+		for (std::size_t index = 0; index < titles.size(); ++index) order.push_back(index);
+		std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+			const std::string nameA = EmulatedNandTitleLabel(titles[a]);
+			const std::string nameB = EmulatedNandTitleLabel(titles[b]);
+			const std::string keyA = riftwii::sort_key(nameA.substr(riftwii::sort_name_start(nameA)));
+			const std::string keyB = riftwii::sort_key(nameB.substr(riftwii::sort_name_start(nameB)));
+			if (keyA != keyB) return keyA < keyB;
+			if (nameA != nameB) return riftwii::sort_name_less(nameA, nameB);
+			return titles[a].id < titles[b].id;
+		});
+		for (const Group& group : groups) {
+			bool headingShown = false;
+			for (const std::size_t index : order) {
+				const EmuNandTitle& title = titles[index];
+				const std::uint32_t type = title.id >> 32;
+				const bool other = type != 0x00010000 && type != 0x00010001 &&
+					type != 0x00010002 && type != 0x00010008;
+				if (group.type == 0 ? !other : type != group.type) continue;
+				if (!headingShown) {
+					rows.push_back(MenuRow(FlowRow::Kind::Info, group.label));
+					rows.back().heading = true;
+					help.push_back(folder);
+					rowTitles.push_back(-1);
+					headingShown = true;
+				}
+				const bool emulated = title.emulated || title.ticket_only;
+				std::string location = emulated ? folder : std::string();
+				if (title.real) {
+					if (!location.empty()) location += "\n";
+					location += tr("Wii memory");
+				}
+				add(FlatCapped(EmulatedNandTitleLabel(title), 42), riftwii::emunand_title_text(title.id) + "\n" + location);
+				rows.back().value = emulated && title.real ? tr("Emulated + Wii")
+					: emulated ? tr("Emulated NAND") : tr("Wii memory");
+				rowTitles.back() = static_cast<int>(index);
+			}
+		}
+		return true;
+	};
+	if (!build()) return;
+	EmulatorRowsPage(tr("Emulated NAND"), rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			MenuEmulatedNandMiis(folder);
+		} else if (clicked == 1) {
+			RunEmulatedNandAction(folder, EmuNandAction::RemoveSettings, 0, rows[1].label);
+		} else {
+			// Copy the entry: refreshing this page invalidates the listing.
+			const int titleIndex = rowTitles[static_cast<std::size_t>(clicked)];
+			const EmuNandTitle title = titles[static_cast<std::size_t>(titleIndex)];
+			MenuEmulatedNandTitle(folder, title);
+		}
+		return !build();
+	});
+}
+
+static void MenuEmulatedNand()
+{
+	std::vector<std::string> folders;
+	std::vector<FlowRow> rows;
+	// Each row says what opening it does (the help line repeated the
+	// folder's name, which the row already shows).
+	std::vector<std::string> help;
+	// WiiWare and Virtual Console games from .wad files go into an emulated
+	// NAND, so installing them is here with the rest (it was in Settings >
+	// Games; a tester asked for it here), first, the folders after it. Read
+	// again after an install: the count changes, and the first install
+	// makes the folder it went into.
+	const auto build = [&] {
+		RunBehindBox(tr("Emulated NAND"), tr("Reading folders..."), [&] {
+			folders = riftwii::wii::emunand_manager_folders();
+		});
+		rows.clear();
+		help.clear();
+		const std::size_t wadCount = riftwii::wii::list_wad_files().size();
+		rows.push_back(ActionRow(tr("Install WAD files"),
+			wadCount == 0 ? tr("None") : tr("{1} found", {std::to_string(wadCount)})));
+		rows.back().dim = wadCount == 0;
+		help.push_back(tr("Installs the .wad files in the wad folder of the SD card into the emulated NAND where USB Loader GX keeps its channels, and lists them on Home. The Wii itself is not changed."));
+		for (const std::string& folder : folders) {
+			rows.push_back(ActionRow(folder));
+			rows.back().opens = true;
+			help.push_back(tr("See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings."));
+		}
+	};
+	build();
+	EmulatorRowsPage(tr("Emulated NAND"), rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			if (InstallWads()) build();
+			return false;
+		}
+		MenuEmulatedNandFolder(folders[static_cast<std::size_t>(clicked - 1)]);
+		return false;
+	});
 }
 
 static bool StartEmulator(const riftwii::wii::EmulatorAddon& addon, const riftwii::wii::EmulatorGame& game,
@@ -6030,8 +8296,8 @@ static int PickOwnPicture(const char* title, const std::string& path, riftwii::w
 		GuiText heading(title, 30, skin::kInk);
 		Place(heading, 78, 28);
 		GuiPrompts prompts;
-		const int back = prompts.Add("B", tr("Back"));
-		const int choose = prompts.Add("A", tr("Choose"));
+		prompts.Add("B", tr("Back"));
+		prompts.Add("A", tr("Choose"));
 		GuiWindow window(screenwidth, screenheight);
 		window.Append(&band);
 		window.Append(&heading);
@@ -6042,9 +8308,7 @@ static int PickOwnPicture(const char* title, const std::string& path, riftwii::w
 		while (true) {
 			usleep(10000);
 			HaltGui();
-			const int prompt = prompts.GetClicked();
-			if (prompt == back || ExitRequested) picker.Back();
-			else if (prompt == choose) picker.Accept();
+			if (ExitRequested) picker.Back();
 			picker.Pump();
 			if (picker.Choice() != GuiPicturePicker::Result::Waiting) break;
 			ResumeGui();
@@ -6053,30 +8317,20 @@ static int PickOwnPicture(const char* title, const std::string& path, riftwii::w
 		if (choice == GuiPicturePicker::Result::Picked) png = picker.TakePicture();
 		mainWindow->Remove(&window);
 	}
-	bool changed = false;
-	if (choice == GuiPicturePicker::Result::Automatic) {
-		ResumeGui();
-		const OwnPicture own = OwnPictureState(path);
-		HaltGui();
-		if (own == OwnPicture::Hand && ShowPopupSafeFirst(title,
-			tr("This picture was added or changed by hand. Delete it and use automatic pictures?"),
-			tr("Back"), tr("Delete")) != 1) return -1;
-		ResumeGui();
-		changed = RemovePickedPicture(path, own == OwnPicture::Hand);
-		HaltGui();
-	} else if (choice == GuiPicturePicker::Result::Picked) {
-		ResumeGui();
-		const OwnPicture own = OwnPictureState(path);
-		HaltGui();
-		if (own == OwnPicture::Hand && ShowPopupSafeFirst(title,
-			tr("This picture was added or changed by hand. Replace it with the one you picked?"),
-			tr("Back"), tr("Replace")) != 1) return -1;
-		ResumeGui();
-		changed = SavePickedPicture(path, png);
-		HaltGui();
-	} else {
-		return -1;
+	const bool remove = choice == GuiPicturePicker::Result::Automatic;
+	if (!remove && choice != GuiPicturePicker::Result::Picked) return -1;
+	ResumeGui();
+	const OwnPicture own = OwnPictureState(path);
+	HaltGui();
+	if (own == OwnPicture::Hand) {
+		const char* question = remove
+			? tr("This picture was added or changed by hand. Delete it and use automatic pictures?")
+			: tr("This picture was added or changed by hand. Replace it with the one you picked?");
+		if (ShowPopupSafeFirst(title, question, tr("Back"), remove ? tr("Delete") : tr("Replace")) != 1) return -1;
 	}
+	ResumeGui();
+	const bool changed = remove ? RemovePickedPicture(path, own == OwnPicture::Hand) : SavePickedPicture(path, png);
+	HaltGui();
 	if (!changed) ShowPopup(title, tr("Could not save the picture."), tr("OK"));
 	return changed ? 1 : 0;
 }
@@ -6215,16 +8469,12 @@ static bool EditEmulator(const riftwii::wii::EmulatorAddon& addon, const riftwii
 	std::vector<std::string> help;
 	std::size_t pictureAt = static_cast<std::size_t>(-1);
 	if (game) {
-		FlowRow play;
-		play.kind = FlowRow::Kind::Action;
-		play.label = tr("Play");
-		rows.push_back(play);
-		help.push_back(about);
-		FlowRow picture;
-		picture.kind = FlowRow::Kind::Action;
-		picture.label = tr("Picture");
+		rows.push_back(ActionRow(tr("Play")));
+		// An emulator game has no Wii play log: the same status the game page's facts give (#642).
+		const std::string playTime = riftwii::wii::PlayTimeNote(game->key, true);
+		help.push_back(playTime.empty() ? about : about + " " + playTime);
 		pictureAt = rows.size();
-		rows.push_back(picture);
+		rows.push_back(ActionRow(tr("Picture")));
 		help.push_back(tr("Choose the picture shown in Channels."));
 	}
 	const std::size_t firstSetting = rows.size();
@@ -6235,17 +8485,11 @@ static bool EditEmulator(const riftwii::wii::EmulatorAddon& addon, const riftwii
 		rows.push_back(std::move(row));
 		help.push_back(setting.help.empty() ? about : std::string(tr(setting.help.c_str())));
 	}
-	FlowRow reset;
-	reset.kind = FlowRow::Kind::Action;
-	reset.label = tr("Reset");
 	const std::size_t resetAt = rows.size();
-	rows.push_back(reset);
+	rows.push_back(ActionRow(tr("Reset")));
 	help.push_back(tr("Emulator defaults"));
-	FlowRow info;
-	info.kind = FlowRow::Kind::Action;
-	info.label = tr("About");
 	const std::size_t aboutAt = rows.size();
-	rows.push_back(info);
+	rows.push_back(ActionRow(tr("About")));
 	help.push_back(about);
 	const auto refresh = [&]() {
 		if (game) rows[pictureAt].value = EmulatorPictureOnline() ? tr("Open") : tr("Needs the internet");
@@ -6301,11 +8545,7 @@ static void EmulatorDefaultsPage(const riftwii::wii::EmulatorCatalog& catalog)
 	std::vector<FlowRow> rows;
 	std::vector<std::string> help;
 	for (const auto& addon : catalog.addons) {
-		FlowRow row;
-		row.kind = FlowRow::Kind::Action;
-		row.label = addon.file.name;
-		row.value = tr("Open");
-		rows.push_back(std::move(row));
+		rows.push_back(ActionRow(addon.file.name, tr("Open")));
 		help.push_back(addon.file.system + " · " + addon.folder);
 	}
 	EmulatorRowsPage(tr("Emulator defaults"), rows, help, [&](int clicked, int) {
@@ -6413,6 +8653,52 @@ static bool CountDownLastGame(const std::string& title)
 			box.SetBody(body(seconds));
 		}
 	}
+}
+
+// The Rift Store (Home's bar, Settings > Online), or with a game ID the
+// Riivolution mods for that game (its Mods page).
+static bool MenuAppStore(bool& checkUpdate, const std::string& gameId = "", const std::string& gameName = "");
+static void CheckForUpdateFromStore();
+
+static bool ShowSdGameWhileScanning(const GridItem& item, bool& play);
+static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game& game, const GridItem& item, bool play);
+
+// Called and returned with drawing halted. The caller clears any presses
+// the nested page must not pass on to its own buttons.
+template <typename Page>
+static void OpenPage(GuiWindow& parent, const Page& page)
+{
+	transition::Hold(transition::Kind::SlideForward);
+	mainWindow->Remove(&parent);
+	page();
+	transition::Hold(transition::Kind::SlideBack);
+	mainWindow->Append(&parent);
+}
+
+template <typename Page>
+static void OpenRunningPage(GuiWindow& parent, const Page& page)
+{
+	OpenPage(parent, [&] {
+		ResumeGui();
+		page();
+		HaltGui();
+	});
+}
+
+static bool OpenStore(GuiWindow& parent, bool& checkUpdate)
+{
+	bool changed;
+	OpenPage(parent, [&] {
+		ResumeGui();
+		changed = MenuAppStore(checkUpdate);
+		HaltGui();
+		if (changed) {
+			// Home's Homebrew view reads sd:/apps again.
+			riftwii::wii::ForgetAppIcons();
+			riftwii::wii::RescanHomebrewApps();
+		}
+	});
+	return changed;
 }
 
 static int MenuSource(FrontendState& state)
@@ -6525,108 +8811,114 @@ static int MenuSource(FrontendState& state)
 	Menu_SafeArea(&safeX, &safeW);
 	const int wide = safeX < 0 ? static_cast<int>(-safeX) : 0;
 	// The Wii Menu's bar (it dips under the clock): the view and the page
-	// on its high sides, under its line; a bar that bumps: above it.
-	const bool dip = !skin::BarBump();
-	GuiText pageTxt("", dip ? 14 : 15, skin::kInkDim);
-	GuiText viewTxt("", dip ? 14 : 16, skin::kAccent);
-	// The room each label has beside the dip; 0 on a bar that bumps, where
-	// the view's own cut-off below applies and the page has no limit.
-	int sideW = 0;
-	if (dip) {
-		// Clear of the dip (58% of the bar, which is 856 wide on a widescreen menu).
-		const int dipLeft = 320 - static_cast<int>(0.29f * (wide > 0 ? 856 : 640));
-		// From the overscan's edges inwards (x 36 and 604, 4 inside the safe
-		// area), over the round buttons under them; one line, clear of the dip.
-		// That leaves 320 - 185 - 10 - 36 = 89 px on a 4:3 menu (about 134 on
-		// a widescreen one). "Page 1 of 28" at 14 px is wider than that, so
-		// the old cut ended it in "...".
-		sideW = dipLeft - 10 - (36 - wide);  // a widescreen menu's start further out, at its own edge
-		viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-		viewTxt.SetPosition(36 - wide, 354);
-		viewTxt.SetMaxWidth(sideW);
-		pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-		pageTxt.SetPosition(-36 + wide, 354);
-	} else {
-		Place(pageTxt, 40 - wide, 300);
-		// The view in use, always on screen (the status line below gives way to notices).
-		Place(viewTxt, 40 - wide, 324);
-		viewTxt.SetMaxWidth(190 + wide);  // ends by x 230, clear of the clock; a longer one ends in "..."
-	}
-	// A name while the pointer rests on a round button. Layout and Search
-	// share the bar's status area so neither name covers a game's tile.
-	GuiText settingsHint(tr("Settings"), 17, skin::kInk),
-		actionHint("", 17, skin::kInk);
-	std::string filterLabel;
+	// on its high sides, under its line.
+	// The page's ink and the accent's ink for text, a point larger, not the
+	// dim ink and the bright accent: those came to under 2:1 through a
+	// composite cable on the bar's grey.
+	GuiText pageTxt("", 15, skin::kInk);
+	GuiText viewTxt("", 15, skin::kAccentInk);
+	// Clear of the dip (58% of the bar, which is 856 wide on a widescreen menu).
+	const int dipLeft = 320 - static_cast<int>(0.29f * (wide > 0 ? 856 : 640));
+	// The room each label has beside the dip: from the overscan's edges
+	// inwards (x 36 and 604, 4 inside the safe area), over the round buttons
+	// under them; one line, clear of the dip. That leaves 320 - 185 - 10 - 36
+	// = 89 px on a 4:3 menu (about 134 on a widescreen one). "Page 1 of 28"
+	// at 14 px is wider than that, so the old cut ended it in "...".
+	const int sideW = dipLeft - 2 - (36 - wide);  // a widescreen menu's start further out, at its own edge
+	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+	// About 10 px clear of the bar's line above (y 350) and of the round
+	// buttons' rims below (y 382).
+	viewTxt.SetPosition(36 - wide, 355);
+	viewTxt.SetMaxWidth(sideW);
+	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
+	pageTxt.SetPosition(-36 + wide, 355);
+	// A name while the pointer rests on a round button. Every one of them
+	// (Show, Layout, Search and the gear) shares the bar's status line, so
+	// no name covers a game's tile and none pops up anywhere else.
+	GuiText actionHint("", 17, skin::kInk);
 	std::string searchLabel;
+	std::string settingsLabel;
 	std::string shownActionLabel;
 	const auto setButtonHints = [&] {
-		const std::string settingsLabel = (g_homePadHints ? "Z: " : "") + std::string(tr("Settings"));
+		settingsLabel = (g_homePadHints ? "Z: " : "") + std::string(tr("Settings"));
 		searchLabel = (g_homePadHints ? "B: " : "") + std::string(tr("Search"));
-		settingsHint.SetText(settingsLabel.c_str());
 	};
 	setButtonHints();
-	// The gear's name stays above its button, centred on it.
-	settingsHint.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
-	settingsHint.SetPosition(568 - 320 + wide, 344);
-	// The search button: in the top right corner, above the page arrow; in
-	// Channels, whose four icons at their own size reach the corner, on the
-	// bar left of the gear.
-	const bool channelsView = riftwii::wii::Settings().home_tiles == "channels";
-	const int searchX = channelsView ? 484 + wide : 568 + wide, searchY = channelsView ? 396 : 24;
-	const int layoutX = channelsView ? 120 - wide : 36 - wide;
+	// Search and Layout: small, on the bar beside the gear and Show, in
+	// every layout. Channels' icons reach the top corners, and buttons
+	// that moved there when the layout changed felt like a jump.
+	const int searchX = 484 + wide, searchY = 394;  // level with the date, clear of the line under them
+	const int layoutX = 120 - wide;
 	const int layoutY = searchY;
-	const int statusY = dip ? 434 : 392;
+	// The Rift Store: one more small button, left of Search (36 wide and 8
+	// apart, as Search and the gear are). Clear of the date in the dip; the
+	// status line runs under it.
+	const int storeX = searchX - 44;
+	const int statusY = 430;
 	actionHint.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	actionHint.SetPosition(0, statusY);
-	actionHint.SetMaxWidth((channelsView ? 312 : 400) + 2 * wide);
+	actionHint.SetMaxWidth(404 + 2 * wide);
 	// The shared hint stays clear of All games, the clock and the date,
-	// and of the hand at either button, even in Channels.
-	HintChip settingsChip(settingsHint, 568 + wide, 344, true);
-	int settingsHintAlpha = 0, actionHintAlpha = 0;
-	for (GuiText* hint : {&settingsHint, &actionHint}) {
-		hint->SetAlpha(0);
-		hint->SetVisible(false);
-	}
+	// and of the hand at either button.
+	int actionHintAlpha = 0;
+	actionHint.SetAlpha(0);
+	actionHint.SetVisible(false);
 	std::string clock, date;
 	ClockText(clock, date);
-	// The Wii Menu's way (a bar that dips): the clock in the dip, the date
-	// under it on the bar, notices under that. A bar that bumps: the clock
-	// above the bump, the date in it.
-	GuiText clockTxt(clock.c_str(), 34, skin::kClock);
-	Place(clockTxt, 0, 296, true);
+	// The Wii Menu's way: the clock in the dip, the date under it on the
+	// bar, notices under that, each with room around it.
 	LcdClock lcd(320, 351, 40);
 	lcd.SetClock(clock);
-	if (dip) clockTxt.SetVisible(false);
-	else lcd.SetVisible(false);
-	GuiText dateTxt(date.c_str(), dip ? 22 : 18, skin::kInkSoft);
-	Place(dateTxt, 0, dip ? 407 : 359, true);
-	// Ending by y 456, inside a TV's overscan: one line under the date on a
-	// bar that dips, three above the bottom on one that bumps.
-	GuiText statusTxt("", dip ? 15 : 17, skin::kInkSoft);
+	GuiText dateTxt(date.c_str(), 20, skin::kInkSoft);
+	// About 9 px under the bottom of the bar's dip (y 401).
+	Place(dateTxt, 0, 406, true);
+	// Ending by y 450, inside a TV's overscan (y 456): one line under the
+	// date, with room between them.
+	// The page's ink: the softer one came to 2:1 on composite.
+	// A long note (the USB drive's, a search that found nothing) steps down
+	// to 13 points; one longer still (a translation of "No games found
+	// (usb:/wbfs, ...)") shows its lines in turn, as a page's long help
+	// does, rather than ending in "...".
+	struct StatusLine : RollingText {
+		using RollingText::RollingText;
+		void SetText(const char* text)
+		{
+			if (Shows(text)) return;  // a note set again keeps its size and its place in the roll
+			GuiText::SetText(text);
+			for (int size = 15; size >= 13; --size) {
+				SetFontSize(size);
+				if (GetTextWidth() <= maxWidth) break;
+			}
+			SetScroll(GetTextWidth() > maxWidth ? SCROLL::VERTICAL : SCROLL::NONE);
+		}
+	};
+	StatusLine statusTxt("", 15, skin::kInk);
 	Place(statusTxt, 0, statusY, true);
-	// Channels' small buttons end at x 156 and start at x 484. Keep
-	// the centred text inside x 164..476, with 8px of breathing room.
-	statusTxt.SetWrap(true, (channelsView ? 312 : 400) + 2 * wide, dip ? 1 : 3);
+	// Under the small buttons, between the round ones (x 110 and 530) with
+	// 8 px to spare on each side.
+	statusTxt.SetWrap(true, 404 + 2 * wide, 1);
 	EmptyHomeNote emptyNote;
 	emptyNote.SetVisible(false);
 	HomeEmptyState emptyState;
 
 	// Inside a TV's overscan: 5% in from the sides and the bottom.
-	SkinButton filterBtn(skin::roundBtn, skin::roundBtnOver, 2, 34 - wide, 376, nullptr,
+	SkinButton filterBtn(skin::roundBtn, skin::roundBtnOver, 2, 34 - wide, 378, nullptr,
 		0, 0, 0, &skin::iconDrives);
 	// Keep the familiar one-press cycle separate from pointing at Show.
 	SkinButton nextFilterBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
 	HideButton(nextFilterBtn);
-	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 376, nullptr,
+	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 378, nullptr,
 		WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_Z, WIIDRC_BUTTON_Y, &skin::iconGear);
 	// Search: B on a GameCube controller, ZL on a Classic Controller (a
-	// Wii Remote has no button left; point and press A). Small, in the top
-	// right corner above the page arrow, inside the overscan (ends at x 606,
-	// starts at y 24), so the gear's name has room; in Channels on the bar.
+	// Wii Remote has no button left; point and press A). Small, on the bar
+	// left of the gear.
 	SkinButton searchBtn(skin::roundBtn, skin::roundBtnOver, 2, searchX, searchY, nullptr,
 		WPAD_CLASSIC_BUTTON_ZL, PAD_BUTTON_B, 0, &skin::iconSearch, 0.5f);
 	searchBtn.backAction = false;
+	// The Rift Store: pointed at (or a controller's stick pointer) and A.
+	SkinButton storeBtn(skin::roundBtn, skin::roundBtnOver, 2, storeX, searchY, nullptr,
+		0, 0, 0, &skin::iconStore, 0.5f);
 	// GameCube L/R already turn pages and L modifies letter jumps. Keep
 	// them; its control-stick pointer can reach this button. ZR and GamePad R
 	// are free on Home, and F2 is the keyboard's shortcut.
@@ -6663,10 +8955,7 @@ static int MenuSource(FrontendState& state)
 	w.Append(&bar);
 	w.Append(&pageTxt);
 	w.Append(&viewTxt);
-	w.Append(&settingsChip);
-	w.Append(&settingsHint);
 	w.Append(&actionHint);
-	w.Append(&clockTxt);
 	w.Append(&lcd);
 	w.Append(&dateTxt);
 	w.Append(&statusTxt);
@@ -6674,6 +8963,7 @@ static int MenuSource(FrontendState& state)
 	w.Append(&nextFilterBtn.button);
 	w.Append(&settingsBtn.button);
 	w.Append(&searchBtn.button);
+	w.Append(&storeBtn.button);
 	w.Append(&layoutBtn.button);
 	w.Append(&layoutKey);
 	w.Append(&rescanBtn);
@@ -6701,7 +8991,7 @@ static int MenuSource(FrontendState& state)
 	const auto setPageText = [&](int page, int pages) {
 		const std::string full = tr("Page {1} of {2}", {std::to_string(page), std::to_string(pages)});
 		pageTxt.SetText(full.c_str());
-		if (sideW > 0 && pageTxt.GetTextWidth() > sideW) {
+		if (pageTxt.GetTextWidth() > sideW) {
 			const std::string compact = std::to_string(page) + " / " + std::to_string(pages);
 			pageTxt.SetText(compact.c_str());
 		}
@@ -6711,44 +9001,34 @@ static int MenuSource(FrontendState& state)
 	// 4:3 menu at 14 px, and a name reads better small than ended in "...".
 	const auto setViewText = [&](const std::string& text) {
 		viewTxt.SetText(text.c_str());
-		if (sideW <= 0) return;
-		for (int size = 14; size >= 12; --size) {
+		for (int size = 15; size >= 12; --size) {
 			viewTxt.SetFontSize(size);
 			if (viewTxt.GetTextWidth() <= sideW) break;
 		}
 	};
 	const auto showView = [&] {
 		// A search lists every game whatever the filter, so it is the view.
-		// Over the view's own round button on a bar that dips: its name is enough.
-		std::string name = g_search.empty() ? std::string(tr(dip ? FilterShortLabel(g_filter) : FilterLabel(g_filter)))
+		// Over the view's own round button: its name is enough.
+		std::string name = g_search.empty() ? std::string(tr(FilterInfo(g_filter).shortLabel))
 			: tr("Search \"{1}\"", {g_search});
 		const bool sourceLimited = g_search.empty() && g_filter != Filter::Homebrew &&
 			riftwii::wii::Settings().home_source != "all";
 		if (sourceLimited) name += std::string(" · ") + HomeSourceName(riftwii::wii::Settings().home_source);
-		if (dip && sourceLimited) {
+		if (sourceLimited && wide == 0 && !grid.Channels() && !grid.Covers()) {
 			// The corner beside the clock is only 89px in 4:3. A scoped
 			// category gets the full line above the bar, below the tiles.
+			// Covers has its focused game card there, and Channels' taller
+			// grid needs that line too, so both keep the name in the corner.
 			Place(viewTxt, 0, 316, true);
 			viewTxt.SetFontSize(14);
 			viewTxt.SetMaxWidth(544 + 2 * wide);
 			viewTxt.SetText(name.c_str());
 		} else {
-			if (dip) {
-				viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-				viewTxt.SetPosition(36 - wide, 354);
-				viewTxt.SetMaxWidth(sideW);
-			} else {
-				// Two short lines keep both the category and the source
-				// readable beside the clock in themes with a raised bar.
-				if (sourceLimited) {
-					name = std::string(tr(FilterShortLabel(g_filter))) + "\n" +
-						HomeSourceName(riftwii::wii::Settings().home_source);
-				}
-				viewTxt.SetWrap(true, 190 + wide, sourceLimited ? 2 : 1);
-			}
+			viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+			viewTxt.SetPosition(36 - wide, 355);
+			viewTxt.SetMaxWidth(sideW);
 			setViewText(name);
 		}
-		filterLabel = tr("Show");
 	};
 	showView();
 	// Channels: the page whose banners were all looked at, by its first
@@ -6760,12 +9040,12 @@ static int MenuSource(FrontendState& state)
 	// Home's line: while the drives are read, what the scan is reading.
 	std::string shownScanStatus;
 	const auto homeStatusText = [&]() -> std::string {
-		if (!g_scanning) return HomeStatus(state, items);
+		if (!g_scanning || g_quietScan) return HomeStatus(state, items);
 		shownScanStatus = riftwii::wii::DriveScanStatus();
 		return shownScanStatus;
 	};
 	const auto showStatus = [&]() {
-		homeBusy.Show(g_scanning);
+		homeBusy.Show(g_scanning && !g_quietScan);
 		statusTxt.SetText(homeStatusText().c_str());
 		const bool noGames = std::none_of(entries.begin(), entries.end(), [](const HomeEntry& entry) {
 			return entry.kind != HomeEntry::Kind::Disc;
@@ -6813,6 +9093,10 @@ static int MenuSource(FrontendState& state)
 		UpdateModCoverIds();
 		if (riftwii::wii::Settings().home_tiles == "names") return;
 		if (!riftwii::wii::Settings().online) return;
+		// Every game listed is asked about at once (a few hundred under All
+		// games): the pictures' folders are listed once for them all, rather
+		// than walked for each (wii/menu/artfolder.hpp).
+		riftwii::wii::ArtFolderLook look;
 		for (const GridItem& item : items) {
 			// A mod's tile asks for the game's cover, which it shows without
 			// one of its own, and for its own (#385), when GameTDB has one.
@@ -6842,10 +9126,6 @@ static int MenuSource(FrontendState& state)
 			}
 		}
 	};
-	// The tiles shown now that were not looked at yet join the queue (a
-	// view with other tiles, the Homebrew view's apps): queueCovers already
-	// adds only those.
-	const auto addCovers = [&]() { queueCovers(); };
 	const auto refresh = [&](bool keepFocus, bool crossfade = true) {
 		// Another view, search or order: crossfaded (unless the screen is
 		// already changing some other way).
@@ -6977,9 +9257,8 @@ static int MenuSource(FrontendState& state)
 	// What Home asks after a look at the drives it opened with (the start,
 	// or Settings > Look for games again), once both drives are in. With
 	// the GUI halted; false when Home has to close at once.
-	const auto askAfterLook = [&]() -> bool {
-		if (!g_askAfterScan) return true;
-		g_askAfterScan = false;
+	const auto askAfterLook = [&](bool libraryDeferred) -> bool {
+		if (!g_askAfterScan && !libraryDeferred) return true;
 		// An old channel: nothing of Home until it is updated (the popup
 		// returns with the GUI halted, as this function's end has it).
 		// After the scan, so an adapter's pads can answer it too. Home is
@@ -6993,6 +9272,10 @@ static int MenuSource(FrontendState& state)
 			return false;
 		}
 		mainWindow->Append(&w);
+		// Play can skip the rest of the listing, but not a required update.
+		// Leave the other questions for the next full scan.
+		if (libraryDeferred) return true;
+		g_askAfterScan = false;
 		ShowWhatsNewOnce(ShowTutorialOnce());
 		SuggestDotClean();
 		TeaseCisoOnce(state.sd_catalog, state.usb_catalog);
@@ -7000,7 +9283,7 @@ static int MenuSource(FrontendState& state)
 			if (show) mainWindow->Append(&w);
 			else mainWindow->Remove(&w);
 		});
-		if (OfferChannelOnce()) menu = MENU_CHANNEL;
+		if (OfferChannelUpdate(state) || OfferChannelOnce()) menu = MENU_CHANNEL;
 		// Channel recovery can leave a notice after Home's initial toast
 		// and status were drawn. Show it once the start's popups are done.
 		if (!g_homeNotice.empty() && !g_homeNoticeShown) {
@@ -7013,10 +9296,54 @@ static int MenuSource(FrontendState& state)
 	if (!g_scanned) {
 		// The drives are read while Home runs: their games show as each
 		// drive is done (the GameCube adapter may start once both are).
-		StartScan();
+		// At the first look of a run, the library found at the last start
+		// shows at once (wii/menu/homeremember.hpp), and the look only
+		// checks it: anything on it opens straight away. A list that is not
+		// the whole library shows too, but its games open once the drives
+		// are read, and each drive's part replaces them.
+		// With Look for games at start off, there is no check, and the USB
+		// drive waits until something needs it: unless the list may lack its
+		// games (RememberedUsb::Unread), or the menu's music is on it.
+		static bool rememberedTried = false;
+		bool remembered = false;
+		riftwii::wii::DriveLook look = riftwii::wii::DriveLook::Everything;
+		if (!rememberedTried) {
+			rememberedTried = true;
+			const bool nothingRead = state.sd_catalog.games.empty() && state.usb_catalog.games.empty() &&
+				state.channels.empty() && !riftwii::wii::DriveScanFinished();
+			riftwii::wii::ShownList shown;
+			if (nothingRead)
+				shown = riftwii::wii::ShowRememberedGames(state.sd_catalog, state.usb_catalog, g_packs, state.channels,
+					g_hiddenChannels, state.emulators);
+			remembered = shown.games;
+			g_wholeLibrary = shown.whole && !shown.look_due && shown.usb != riftwii::RememberedUsb::Unread;
+			g_rememberedUsb = shown.usb;
+			g_placeUnread = !shown.whole;
+			g_channelNamesIn = shown.language;
+			const riftwii::LoaderSettings& settings = riftwii::wii::Settings();
+			if (settings.start_scan == "off" && g_wholeLibrary) {
+				const bool drive = shown.usb != riftwii::RememberedUsb::None;
+				const bool music = settings.menu_music == "on" && riftwii::is_usb_path(settings.music_file);
+				const bool usbNow = drive && music;
+				look = usbNow ? riftwii::wii::DriveLook::SavedListAndUsb : riftwii::wii::DriveLook::SavedList;
+				g_usbHeld = drive && !usbNow;
+			} else if (settings.start_scan == "off") {
+				logf("Home: looking for games this once, though Look for games at start is off: %s\n",
+					!shown.whole ? "there is no list of the whole library yet"
+						: shown.look_due ? "the last look that was asked for did not finish"
+						: "the saved list may lack the USB drive's games");
+			}
+		}
+		StartScan(state, look);
 		g_askAfterScan = true;
-		refresh(true);
+		// With remembered games, the start's focus (the last game played,
+		// or the first tile) is set now, as when a part of the scan joins. A
+		// whole library is what the last part would bring.
+		if (remembered) refreshKeepingTile(std::string(), g_wholeLibrary);
+		else refresh(true);
 	} else {
+		// A check that was left waits until Home has been back for a moment.
+		if (g_checkLeft) g_checkLeftAt = gettime();
 		showStatus();
 	}
 	ResumeGui();
@@ -7029,7 +9356,8 @@ static int MenuSource(FrontendState& state)
 	// reads the drives (the SD card among them): its end asks again. GUI
 	// halted.
 	const auto matchHomebrewCovers = [&]() {
-		if (g_scanning || g_filter != Filter::Homebrew || riftwii::wii::Settings().home_tiles == "names") return;
+		if (g_scanning || (g_filter != Filter::Homebrew && g_filter != Filter::Favorites) ||
+			riftwii::wii::Settings().home_tiles == "names") return;
 		if (riftwii::wii::HomebrewApps().empty()) return;
 		if (riftwii::wii::HomebrewTitlesNeedReading()) {
 			if (!ReadHomebrewTitlesNow()) return;
@@ -7038,7 +9366,13 @@ static int MenuSource(FrontendState& state)
 		}
 		riftwii::wii::MatchHomebrewApps();
 		refresh(true, false);
-		addCovers();
+	};
+	const auto refreshView = [&] {
+		refresh(false);
+		const bool hasApps = std::any_of(entries.begin(), entries.end(),
+			[](const HomeEntry& e) { return e.kind == HomeEntry::Kind::App; });
+		if (!hasApps) riftwii::wii::ForgetAppIcons();
+		matchHomebrewCovers();
 	};
 	if (g_retryMissingCovers) {
 		// Asked for by name, so even the games GameTDB had no picture for
@@ -7065,6 +9399,42 @@ static int MenuSource(FrontendState& state)
 	HaltGui();
 	matchHomebrewCovers();
 
+	// Stops the check of the library on screen, for something that needs the
+	// drives now: at most `most_ms`, with the GUI running meanwhile. True once
+	// the drives are the menu's. Otherwise the check still ends as soon as it
+	// can, and Home takes what it has then. With the GUI halted.
+	constexpr unsigned kOpenWaitMs = 700;
+	const auto stopCheck = [&](unsigned most_ms) -> bool {
+		if (!g_scanning) return true;
+		if (!g_quietScan) return false;
+		riftwii::wii::PrioritizeDriveScanForPlay();
+		const u64 asked = gettime();
+		while (!riftwii::wii::DriveScanDone()) {
+			if (diff_msec(asked, gettime()) >= most_ms) return false;
+			riftwii::wii::StartDriveScan();
+			ResumeGui();
+			usleep(5000);
+			HaltGui();
+		}
+		logf("Home: the check of the library was stopped after %u ms, as something was opened\n",
+			static_cast<unsigned>(diff_msec(asked, gettime())));
+		const std::string focused = focusedTile();
+		const std::uint64_t before = LibraryPrint(state);
+		riftwii::wii::DriveScanPart part;
+		if (riftwii::wii::TakeSdScan(part)) TakeSdScanPart(state, part);
+		if (riftwii::wii::TakeUsbScan(part)) TakeUsbScanPart(state, part, false);
+		if (!g_checkLeft) g_lookEnded = true;  // it had just ended by itself
+		if (LibraryPrint(state) != before) refreshKeepingTile(focused, false);
+		// What a start must ask before any game opens.
+		static bool channelAsked = false;
+		if (g_askAfterScan && !channelAsked) {
+			channelAsked = true;
+			// Home closes for the channel's update: nothing else opens.
+			if (!askAfterLook(true)) return false;
+		}
+		return true;
+	};
+
 	SetHomeMovable(grid, entries);
 	int shownPage = -1, shownPages = -1;
 	// While a game is being moved, the status line says how to put it down.
@@ -7072,6 +9442,40 @@ static int MenuSource(FrontendState& state)
 	// The status line says covers are coming while they are, and why they
 	// stopped when a download failed.
 	bool coverNoteShown = false;
+	// The view chosen is remembered for the next start, in settings.txt.
+	// Writing that file takes the card a moment (a new file, two renames
+	// and a delete), and it used to be written before the new view was
+	// shown, at every press of 1. The view shows first now; the file is
+	// written once the player has stayed on a view for a moment (so 1
+	// pressed several times writes it once), before a tile opens, or as
+	// Home closes.
+	struct ViewSave {
+		bool due = false;
+		bool tellFailure = false;  // the press that asked says so when the card refuses
+		bool failed = false;       // for Home to say, with the GUI halted
+		u64 asked = 0;
+		void ask(bool tell)
+		{
+			// One write for several presses: it tells when any of them would have.
+			tellFailure = tell || (due && tellFailure);
+			due = true;
+			asked = gettime();
+		}
+		void write()
+		{
+			const bool tell = tellFailure;
+			due = false;
+			tellFailure = false;
+			if (riftwii::wii::SaveSettings()) return;
+			logf("Home: the view could not be saved to settings.txt, so the next start opens on the view saved before\n");
+			failed = tell;
+		}
+		~ViewSave()
+		{
+			if (due) write();
+		}
+	} viewSave;
+	constexpr unsigned kViewSaveDelayMs = 1000;
 	// Home's pairs (1 and 2 together change the view) and its search hold
 	// are watched while Home owns the controllers, decided by the GUI thread
 	// each frame (HomeOwnsControllers), whichever screen, box, carry or
@@ -7101,6 +9505,34 @@ static int MenuSource(FrontendState& state)
 		RestartIfOutOfMemory();
 		riftwii::wii::StartDriveScan();
 		PollMenuDiscCover();
+		// Drive discovery owns the card and network first. Start before the
+		// optional art downloads so those cannot keep the share scan waiting.
+		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
+		    !g_networkScanStarted && !riftwii::wii::NetBackgroundBusy()) {
+			// Once per scan: the step after the update check, where a
+			// tester's menu froze with nothing more in the log (2612-629).
+			logf("Home: looking for sd:/riftwii/shares.txt before the network share scan.\n");
+			FILE* shares = fopen("sd:/riftwii/shares.txt", "rb");
+			if (!shares) shares = fopen("sd:/riftwii/shares.txt.bak", "rb");
+			if (shares) {
+				fclose(shares);
+				g_networkScanStarted = riftwii::wii::StartNetShareScan();
+				// With the network's worker free (checked above), a refusal
+				// means its job could not start (no memory for it): trying
+				// every frame would keep a network last game waiting for ever.
+				if (!g_networkScanStarted)
+					logf("Home: the network share scan could not start; network games are not looked for until the next scan.\n");
+				g_networkScanDue = false;
+			} else {
+				// So a card with no list doesn't end its log on the lookup,
+				// which would read like a freeze there.
+				logf("Home: no sd:/riftwii/shares.txt, so there is no network share scan.\n");
+				g_networkScanDue = false;
+				g_networkScanAbsent = !g_networkGames.empty();
+			}
+		}
+		// While the GUI draws: Home stays live as the card writes the file.
+		if (viewSave.due && !g_sdGone && diff_msec(viewSave.asked, gettime()) >= kViewSaveDelayMs) viewSave.write();
 		std::string coverNote;
 		// The covers download on the network's own thread, one at a time:
 		// done on the menu's, each held every press for seconds.
@@ -7167,8 +9599,24 @@ static int MenuSource(FrontendState& state)
 		riftwii::wii::CoverFetch cover3dGot = riftwii::wii::CoverFetch::NotFound;
 		if (riftwii::wii::TakeCover3dFetch(cover3dArrived, cover3dGot, cover3dError)) {
 			bool cover3dBusy = false;
-			if (CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy))
+			const bool cover3dStopped = CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy);
+			if (cover3dStopped) {
 				g_covers3dOff = true;
+				if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dCardFailed = true;
+			}
+			// Any answer (a picture, or none for this game) shows the network works.
+			if (cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound)
+				g_covers3dRetrySeconds = 60;
+			// No answer: asked for again after the pause, not only after a restart.
+			if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer && !cover3dBusy) {
+				// Once each, so the retry's log counts games, not failures.
+				if (std::find(g_covers3dPassedOver.begin(), g_covers3dPassedOver.end(), cover3dArrived) ==
+				    g_covers3dPassedOver.end())
+					g_covers3dPassedOver.push_back(cover3dArrived);
+				PlanCovers3dRetry();
+			} else if (cover3dStopped && !g_covers3dCardFailed) {
+				PlanCovers3dRetry();
+			}
 			// Not looked at yet again: picked once it is near the focus.
 			if (cover3dBusy) g_covers3dChecked.erase(cover3dArrived);
 			// A mod tile matched again while its 3D cover downloaded: looked
@@ -7176,6 +9624,12 @@ static int MenuSource(FrontendState& state)
 			if ((cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound) &&
 			    riftwii::tile_game_id(cover3dArrived) != cover3dArrived && riftwii::wii::Cover3dWanted(cover3dArrived))
 				g_covers3dChecked.erase(cover3dArrived);
+			if (g_all3dCovers && g_all3dListed) {
+				if (cover3dGot == riftwii::wii::CoverFetch::Stored) ++g_all3dStored;
+				if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer) ++g_all3dNoAnswer;
+			}
+			// The card refused it: asked for again by the next pass, not taken as done.
+			if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dChecked.erase(cover3dArrived);
 			if (cover3dGot != riftwii::wii::CoverFetch::Stored) cover3dArrived.clear();
 		}
 		// Channels: a GameCube game's animated banner, or a custom Wii game's
@@ -7197,17 +9651,52 @@ static int MenuSource(FrontendState& state)
 				}
 			}
 		}
+		// The network came back after failing to start or losing its Wi-Fi
+		// (wii/online/netsock.cpp): the covers, boxes and 3D covers that got
+		// no answer meanwhile, and GameTDB's database, are asked for again.
+		if (riftwii::wii::NetRecoveries() != g_netRecoveriesSeen) {
+			g_netRecoveriesSeen = riftwii::wii::NetRecoveries();
+			// The card being full is not the network's doing: the 3D covers
+			// stay stopped for it.
+			const bool cardFailed = g_covers3dCardFailed;
+			ResetCoverDownloads();
+			g_covers3dCardFailed = cardFailed;
+			g_covers3dOff = cardFailed;
+			coverQueue.clear();
+			queueCovers();
+			g_gcBannersAsked.clear();
+			g_gcBannersOff = false;
+			riftwii::wii::ForgetBannerDownloadMisses();
+			g_gameInfoReadDue = true;
+			logf("Covers: the network is back; the pictures that could not be downloaded are asked for again\n");
+		}
+		// The network's worker is free for Home's own downloads below only
+		// once the share scan's games are in: the scan's results are taken
+		// further down this turn, and a download started before that would
+		// keep them (and a network last game's start) waiting through the
+		// whole cover queue (CodeRabbit on #700).
+		// Asked again at each start, as a job started above takes the worker.
+		const auto networkTaken = [&]() {
+			return riftwii::wii::NetBackgroundBusy() || g_networkScanStarted || g_networkScanAbsent;
+		};
+		// While the network is down, nothing on Home may still ask for it
+		// (the covers stop after three failures in a row), so Home tries it
+		// again itself after each pause; its coming back is what starts the
+		// downloads again (above).
+		if (riftwii::wii::Settings().online && riftwii::wii::NetRetryDue() && !networkTaken())
+			riftwii::wii::NetRetryInBackground();
 		// GameTDB's database read for the drives' games, on the network's
 		// thread (taken further down once it ends): the games it lists as custom join the Mods
 		// view, and their banners are asked for below. Before the banners
 		// and covers, which wait for the thread meanwhile.
 		// A rescan's request waits for an earlier read's answer to be taken
 		// (it may not cover the rescan's games), and for a free thread.
-		if (!g_sdGone && !g_sdRemovalPending && g_gameInfoReadDue && !g_scanning && !riftwii::wii::GameInfoReadPending() && !riftwii::wii::NetBackgroundBusy() &&
+		if (!g_sdGone && !g_sdRemovalPending && g_gameInfoReadDue && !g_scanning && !riftwii::wii::GameInfoReadPending() && !networkTaken() &&
 		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::GameCubeBannerFetchGame().empty()) {
 			std::set<std::string> wanted;
 			for (const riftwii::wii::ImageGame& g : state.usb_catalog.games) wanted.insert(g.id);
 			for (const riftwii::wii::ImageGame& g : state.sd_catalog.games) wanted.insert(g.id);
+			for (const auto& game : g_networkGames) wanted.insert(game.id);
 			// Channels sit in the genre choices too.
 			for (const riftwii::wii::NandChannel& c : state.channels) if (!c.code.empty()) wanted.insert(c.code);
 			// No database on the card: downloaded first, as the game names are.
@@ -7215,7 +9704,7 @@ static int MenuSource(FrontendState& state)
 			if (riftwii::wii::StartGameInfoRead(wanted, download) != riftwii::wii::GameInfoReadStart::Busy)
 				g_gameInfoReadDue = false;
 		}
-		if (!g_scanning && grid.Channels() && !g_gcBannersOff && riftwii::wii::Settings().online && !riftwii::wii::NetBackgroundBusy() &&
+		if (!g_scanning && grid.Channels() && !g_gcBannersOff && riftwii::wii::Settings().online && !networkTaken() &&
 		    !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
 		    riftwii::wii::GameCubeBannerFetchGame().empty()) {
 			// The page shown, and the next page's column peeking in.
@@ -7245,8 +9734,117 @@ static int MenuSource(FrontendState& state)
 				break;
 			}
 		}
+		// The 3D covers view's pictures, the ones near the focus first (a game
+		// without one shows its flat cover meanwhile). Ahead of the flat covers'
+		// queue, not after it: in this view a 3D cover is what the ring shows,
+		// and with a large library on a slow network the flat covers of games
+		// far away kept the ones on screen flat for minutes. Their own count
+		// stops and restarts them, not the flat covers'.
+		RetryCovers3dWhenDue();
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && grid.Ring() && !g_covers3dOff && riftwii::wii::Settings().online &&
+		    !networkTaken() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
+		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			// The games not looked at yet are asked about in one go.
+			riftwii::wii::ArtFolderLook look;
+			for (const int i : grid.ShelfWanted()) {
+				const GridItem& item = items[static_cast<std::size_t>(i)];
+				// A mod tile's own (#385), when GameTDB lists the mod, then
+				// the game's, which it shows without one.
+				for (const std::string& id : {CoverName(item), item.id}) {
+					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
+					// Not started (the network taken meanwhile): looked at again next time.
+					if (!riftwii::wii::StartCover3dFetch(id)) g_covers3dChecked.erase(id);
+					started = true;
+					break;
+				}
+				if (started) break;
+			}
+		}
+		// Download all 3D covers: every game of the library, one at a time,
+		// after the ones the 3D covers view wants first (above). Waits while
+		// the downloads are paused after failures; the pause's retry starts
+		// them. Ends if the card refused a picture: its own note says so.
+		if (g_all3dCovers && g_covers3dCardFailed) {
+			g_all3dCovers = false;
+			g_all3dQueue.clear();
+			logf("3D covers: Download all 3D covers stopped: the SD card did not take a picture\n");
+			g_all3dDoneNote = tr("3D covers stopped: the SD card could not save one. Check that it has free space.");
+			g_all3dDoneUntil = gettime() + secs_to_ticks(8);
+		}
+		// The list is made once, so it waits for the share scan's games too:
+		// listed before they are taken, they would never be looked at
+		// (CodeRabbit on #700).
+		const bool sharesStillToCome = g_networkScanDue || g_networkScanStarted || g_networkScanAbsent;
+		if (g_all3dCovers && !g_all3dListed && !g_scanning && !sharesStillToCome) {
+			// Every game of every drive and share, whatever view, search or genre Home shows,
+			// by the names their tiles ask for pictures by (CoverName).
+			std::set<std::string> listed;
+			for (const HomeRow& row : HomeRows(state, false, true)) {
+				const bool namedByKey = !row.entry.profile.empty() || row.key.compare(0, 4, "app:") == 0;
+				// A mod tile's own (#385), when GameTDB lists the mod, then its game's.
+				for (const std::string& id : {namedByKey ? row.key : row.id, row.id}) {
+					if (!id.empty() && listed.insert(id).second) g_all3dQueue.push_back(id);
+				}
+			}
+			// Asked for again even if looked at this session: a game that got no
+			// answer (waiting for the pause's retry) is not done. One that has
+			// its picture is skipped by Cover3dWanted; one downloading now is
+			// looked at again once it is in, as the pass waits for it.
+			for (const std::string& id : g_all3dQueue) g_covers3dChecked.erase(id);
+			g_all3dStored = 0;
+			g_all3dNoAnswer = 0;
+			g_all3dTotal = g_all3dQueue.size();
+			g_all3dListed = true;
+			logf("3D covers: Download all 3D covers looks at %u picture name(s) of the whole library\n",
+			     static_cast<unsigned>(g_all3dTotal));
+		}
+		if (g_all3dCovers && g_all3dListed && !g_sdGone && !g_sdRemovalPending && !g_scanning && !g_covers3dOff &&
+		    riftwii::wii::Settings().online && !networkTaken() && !riftwii::wii::NetFailed() &&
+		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			riftwii::wii::ArtFolderLook look;
+			while (!started && !g_all3dQueue.empty()) {
+				const std::string id = g_all3dQueue.front();
+				// Already asked for this session, or stored: nothing to do.
+				if (!g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) {
+					g_all3dQueue.erase(g_all3dQueue.begin());
+					continue;
+				}
+				// Not started (the network taken meanwhile): this one again next time.
+				if (!riftwii::wii::StartCover3dFetch(id)) {
+					g_covers3dChecked.erase(id);
+					break;
+				}
+				g_all3dQueue.erase(g_all3dQueue.begin());
+				started = true;
+			}
+			if (g_all3dQueue.empty() && !started) {
+				g_all3dCovers = false;
+				g_all3dDoneUntil = gettime() + secs_to_ticks(6);
+				g_all3dDoneNote = g_all3dNoAnswer == 0
+					? tr("3D covers are downloaded for every game GameTDB has one for.")
+					: tr("{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.",
+						{std::to_string(g_all3dStored), std::to_string(g_all3dNoAnswer)});
+				logf("3D covers: all %u picture name(s) of the library have been looked at (Settings > Online > "
+				     "Download all 3D covers): %u stored, %u got no answer; a game GameTDB had no 3D cover for stays "
+				     "without one\n",
+				     static_cast<unsigned>(g_all3dTotal), g_all3dStored, g_all3dNoAnswer);
+			}
+		}
+		// Its progress, kept up while it runs, then its finish for a few seconds.
+		if (g_all3dCovers && g_all3dListed && !g_covers3dOff) {
+			const std::size_t done = g_all3dTotal - g_all3dQueue.size();
+			coverNote = tr("Getting 3D covers: {1} of {2}", {std::to_string(done), std::to_string(g_all3dTotal)});
+		} else if (g_all3dDoneUntil != 0) {
+			if (gettime() < g_all3dDoneUntil) {
+				coverNote = g_all3dDoneNote;
+			} else {
+				g_all3dDoneUntil = 0;
+			}
+		}
 		// Not while the update check (or the scan) has the network.
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !networkTaken() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
 			const std::size_t pick = NearestQueuedCover(coverQueue, items, grid);
 			if (pick < coverQueue.size() && !riftwii::wii::CoverWanted(coverQueue[pick])) {
@@ -7256,16 +9854,14 @@ static int MenuSource(FrontendState& state)
 				coverNote = tr("Getting covers: {1} left", {std::to_string(coverQueue.size() + 1)});
 			}
 		}
-		homeBusy.Show(g_scanning || !riftwii::wii::CoverFetchGame().empty() ||
+		homeBusy.Show((g_scanning && !g_quietScan) || !riftwii::wii::CoverFetchGame().empty() ||
 			!riftwii::wii::BoxFetchGame().empty() || !riftwii::wii::Cover3dFetchGame().empty());
 		// The queue done (or stopped): what came of it, once.
 		if (coverQueue.empty() && riftwii::wii::CoverFetchGame().empty()) {
-			const std::string summary = g_coverRun.take_summary();
-			if (!summary.empty()) logf("%s\n", summary.c_str());
-			const std::string emulatorSummary = g_emulatorCoverRun.take_summary();
-			if (!emulatorSummary.empty()) logf("%s\n", emulatorSummary.c_str());
-			const std::string bannerSummary = g_emulatorBannerRun.take_summary();
-			if (!bannerSummary.empty()) logf("%s\n", bannerSummary.c_str());
+			for (riftwii::CoverDownloads* run : {&g_coverRun, &g_emulatorCoverRun, &g_emulatorBannerRun}) {
+				const std::string summary = run->take_summary();
+				if (!summary.empty()) logf("%s\n", summary.c_str());
+			}
 		}
 		// Channels: the banners of the page shown, read from the games' images
 		// (a moment each, once: they are kept on the card).
@@ -7276,8 +9872,10 @@ static int MenuSource(FrontendState& state)
 			bool read = false;
 			for (std::size_t k = first; k < first + GuiGameGrid::kPerPage && k < items.size(); ++k) {
 				const HomeEntry& e = entries[k];
-				if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App ||
-				    !g_bannersTried.insert(items[k].id).second) continue;
+				if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App) continue;
+				// Looked at once the USB drive is opened, not given up on.
+				if (e.kind == HomeEntry::Kind::Usb && g_usbHeld) continue;
+				if (!g_bannersTried.insert(items[k].id).second) continue;
 				if (!riftwii::wii::BannerWanted(items[k].id)) continue;
 				std::string why;
 				if (StoreEntryBanner(state, e, why)) g_bannerAbsent.erase(items[k].id);
@@ -7312,25 +9910,6 @@ static int MenuSource(FrontendState& state)
 				if (!iconLoaded) g_bannerAbsent.insert(iconId);
 			}
 		}
-		// The 3D covers view's pictures once the covers are in (a game
-		// without one shows its cover meanwhile): the ones near the focus first.
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && grid.Ring() && !g_covers3dOff && !g_coversOff && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
-		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
-			bool started = false;
-			for (const int i : grid.ShelfWanted()) {
-				const GridItem& item = items[static_cast<std::size_t>(i)];
-				// A mod tile's own (#385), when GameTDB lists the mod, then
-				// the game's, which it shows without one.
-				for (const std::string& id : {CoverName(item), item.id}) {
-					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
-					riftwii::wii::StartCover3dFetch(id);
-					started = true;
-					break;
-				}
-				if (started) break;
-			}
-		}
 		// The full covers once the covers are in, in every view with
 		// pictures (not Names: a queue kept from another view waits), only
 		// near what is on screen: on the shelf the boxes near the focus,
@@ -7341,7 +9920,7 @@ static int MenuSource(FrontendState& state)
 		// for the whole session (a tester's menu ran out of memory, 2610-810).
 		bool boxesNearbyWaiting = false;
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && !g_boxQueue.empty() && !g_boxesOff && !g_coversOff && riftwii::wii::Settings().home_tiles != "names" && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed()) {
+		    !networkTaken() && !riftwii::wii::NetFailed()) {
 			std::vector<std::size_t> nearFirst;
 			if (grid.Shelf() && !grid.Ring()) {
 				for (const int i : grid.ShelfWanted()) nearFirst.push_back(static_cast<std::size_t>(i));
@@ -7383,6 +9962,20 @@ static int MenuSource(FrontendState& state)
 			}
 		}
 		HaltGui();
+		if (viewSave.failed) {
+			viewSave.failed = false;
+			toast.Show(tr("Could not save the settings to the SD card."), true);
+		}
+		// B+A on a tile that can't be moved here, taken before a scan part
+		// joins below: the new list clears it, and the notice would be lost.
+		// The reason is copied, because an SD card put back later in this
+		// turn reloads the translations that tr() points into.
+		const bool moveBlocked = grid.TakeBlockedMove();
+		std::string moveBlockedReason;
+		if (moveBlocked) {
+			const char* const reason = HomeMoveBlock();
+			if (reason) moveBlockedReason = reason;
+		}
 		// The scan's parts as they come in: the SD card's games, then the
 		// USB drive's. Not while a game is carried: its grid stays as it is.
 		std::string openNow;
@@ -7420,42 +10013,109 @@ static int MenuSource(FrontendState& state)
 			if (heldClick < 0)
 				logf("Home: a press on %s was dropped as games joined: the tile could not be found again\n", pressedTile.c_str());
 		};
+		if (!g_scanning && (g_networkScanStarted || g_networkScanAbsent) && !riftwii::wii::NetSharesBusy() &&
+		    !riftwii::wii::NetBackgroundBusy() && !grid.Carrying()) {
+			const std::string focused = focusedTile();
+			takePress();
+			std::string error;
+			if (g_networkScanAbsent) g_networkGames.clear();
+			else riftwii::wii::TakeNetShareGames(g_networkGames, error);
+			if (g_networkScanDiscard) {
+				g_networkGames.clear();
+				error.clear();
+				g_networkScanDiscard = false;
+			}
+			g_networkScanStarted = false;
+			g_networkScanAbsent = false;
+			g_networkTiles.clear();
+			if (riftwii::try_reserve(g_networkTiles, g_networkGames.size())) {
+				for (const auto& game : g_networkGames) {
+					riftwii::wii::ImageGame tile;
+					tile.id = game.id;
+					tile.title = game.title;
+					tile.display = riftwii::wii::GameDisplayName(game.id, game.title);
+					tile.gamecube = game.gamecube;
+					g_networkTiles.push_back(std::move(tile));
+				}
+			}
+			refreshKeepingTile(focused, false);
+			putPressBack();
+			g_gameInfoReadDue = true;
+			if (!error.empty()) toast.Show(tr("Some network shares could not be read. See session.log for details."), true);
+		}
 		if (g_scanning && !grid.Carrying()) {
 			riftwii::wii::DriveScanPart part;
+			// The tiles are made again only when the part changed what they
+			// show, or when they still await the start's focus.
+			const auto showPart = [&](std::uint64_t before, const std::string& focused, bool lastPart) {
+				if (LibraryPrint(state) == before && (g_focusRestored || !lastPart)) showStatus();
+				else refreshKeepingTile(focused, lastPart);
+			};
 			if (riftwii::wii::TakeSdScan(part)) {
 				const std::string focused = focusedTile();
+				const std::uint64_t before = LibraryPrint(state);
 				takePress();
 				TakeSdScanPart(state, part);
-				refreshKeepingTile(focused, false);
+				g_sdPartTaken = true;
+				showPart(before, focused, false);
 				putPressBack();
+				// A game picked while the card was read opens now, if it
+				// doesn't need the USB drive.
+				if (!g_openWhenScanned.empty()) {
+					const int waiting = findTile(g_openWhenScanned);
+					if (waiting >= 0 && static_cast<std::size_t>(waiting) < entries.size() &&
+					    OpensDuringScan(state, entries[static_cast<std::size_t>(waiting)])) {
+						openNow = g_openWhenScanned;
+						startOpenNow = g_startWhenScanned;
+						g_openWhenScanned.clear();
+						g_startWhenScanned = false;
+					}
+				}
 			}
 			if (riftwii::wii::TakeUsbScan(part)) {
 				const std::string focused = focusedTile();
+				const std::uint64_t before = LibraryPrint(state);
 				takePress();
 				TakeUsbScanPart(state, part);
-				refreshKeepingTile(focused, true);
+				if (part.library_deferred && !g_checkLeft) StartScan(state);
+				showPart(before, focused, !part.library_deferred);
 				putPressBack();
-				g_gameInfoReadDue = true;
-				if (!askAfterLook()) return menu;
-				openNow = g_openWhenScanned;
-				startOpenNow = g_startWhenScanned;
-				g_openWhenScanned.clear();
-				g_startWhenScanned = false;
-				// Covers, boxes and 3D covers that failed (or were never
-				// tried) are asked for again, for every game now listed.
-				ResetCoverDownloads();
-				coverQueue.clear();
-				queueCovers();
-				// The scan is done with the SD card: the Homebrew view's
-				// covers may read the game database now.
-				matchHomebrewCovers();
+				if (!part.library_deferred) g_lookEnded = true;
+				if (!g_scanning && !g_openWhenScanned.empty()) {
+					// A game the SD card's part let open this same turn stays
+					// chosen: only a choice still waiting replaces it.
+					openNow = g_openWhenScanned;
+					startOpenNow = g_startWhenScanned;
+					g_openWhenScanned.clear();
+					g_startWhenScanned = false;
+				}
 			}
 		}
+		if (g_lookEnded && !g_scanning && !grid.Carrying()) {
+			g_lookEnded = false;
+			g_gameInfoReadDue = true;
+			if (!askAfterLook(false)) return menu;
+			// Covers, boxes and 3D covers that failed (or were never
+			// tried) are asked for again, for every game now listed.
+			ResetCoverDownloads();
+			coverQueue.clear();
+			queueCovers();
+			// The scan is done with the SD card: the Homebrew view's
+			// covers may read the game database now.
+			matchHomebrewCovers();
+		}
+		// A check that was left goes on once Home has been quiet for a moment.
+		if (g_checkLeft && !g_scanning && !g_sdGone && !g_sdRemovalPending && !grid.Carrying() && openNow.empty() &&
+		    diff_msec(g_checkLeftAt, gettime()) >= kCheckGoesOnMs) {
+			StartScan(state);
+			g_sdPartTaken = true;  // the card's packs were read before it was left
+		}
 		// GameTDB's database read in the background (started below): the
-		// games it lists as custom join the Mods view, and with a genre
-		// chosen, the games it gave that genre join Home's tiles.
+		// games it lists as custom join the Mods view, the boxes take the
+		// case colours it gives, and with a genre chosen, the games it gave
+		// that genre join Home's tiles.
 		{
-			bool customChanged = false;
+			bool customChanged = false;  // or a case colour
 			// Not while a tile is carried: the refresh would drop it.
 			// The read brings ratings too: with parental controls hiding
 			// games, the ones it rated may come or go.
@@ -7484,7 +10144,7 @@ static int MenuSource(FrontendState& state)
 				}
 			}
 		}
-		if (g_scanning && !coverNoteShown && !grid.Carrying() && riftwii::wii::DriveScanStatus() != shownScanStatus)
+		if (g_scanning && !g_quietScan && !coverNoteShown && !grid.Carrying() && riftwii::wii::DriveScanStatus() != shownScanStatus)
 			showStatus();
 		// The SD card taken out and put back while Home runs: polled here,
 		// on the menu's thread while the GUI is halted, every 500 ms. Not
@@ -7523,7 +10183,10 @@ static int MenuSource(FrontendState& state)
 					// the channels in its emulated NANDs, the packs index (USB's
 					// come back with the rescan at reinsertion) and its apps.
 					state.sd_catalog.games.clear();
-					riftwii::wii::ForgetSdEmulators(state.emulators);
+					g_wholeLibrary = false;
+					g_checkLeft = false;
+					// App indexes belong to this scan. Rebuild the whole list at the next one.
+					state.emulators = {};
 					state.package_catalog = riftwii::wii::PackageCatalog{};
 					state.prepared_choices = riftwii::wii::PreparedGameChoices{};
 					state.sd_catalog.status = std::string(tr("SD: no card"));
@@ -7535,7 +10198,6 @@ static int MenuSource(FrontendState& state)
 					riftwii::wii::RescanHomebrewApps();
 					// No scan part is coming: this refresh is the last word.
 					refreshKeepingTile(focused, true);
-					showStatus();
 				}
 				// Mounted afresh when the watch has seen it back in, whether
 				// that was announced now or while the unmount still waited.
@@ -7573,15 +10235,25 @@ static int MenuSource(FrontendState& state)
 						riftwii::wii::ApplyMenuDisplay();
 						riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
 						riftwii::wii::LoadMenuTheme();
+						if (riftwii::wii::Settings().menu_sounds == "off") riftwii::wii::ReleaseThemeSounds();
+						else riftwii::wii::LoadThemeSounds();
 						// The new card's sound choices, as Settings applies them:
 						// the Wii Menu's effects loaded if now on, and the music
 						// started again from the new theme and settings.
-						riftwii::wii::LoadWiiMenuSounds();
+						if (riftwii::wii::Settings().wii_menu_sounds) riftwii::wii::LoadWiiMenuSounds();
+						else riftwii::wii::ReleaseWiiMenuSounds();
 						riftwii::wii::MenuMusicForgetPick();
-						riftwii::wii::MenuMusicStop();
-						riftwii::wii::MenuMusicStart();
+						if (riftwii::wii::Settings().menu_music == "off") {
+							riftwii::wii::MenuMusicRelease();
+						} else {
+							riftwii::wii::MenuMusicStop();
+							if (!riftwii::wii::Settings().wii_menu_music) riftwii::wii::ReleaseWiiMenuMusic();
+							riftwii::wii::MenuMusicStart();
+						}
 						g_forgetPicturesAfterScan = true;
-						StartScan();
+						riftwii::wii::SdWriteReset();
+						g_freshLook = true;
+						StartScan(state);
 						riftwii::wii::ForgetAppIcons();
 						riftwii::wii::RescanHomebrewApps();
 						g_sdGone = false;
@@ -7611,6 +10283,11 @@ static int MenuSource(FrontendState& state)
 			g_homeNoticeShown = true;
 			toast.Show(fontNote, true);
 			showStatus();
+		}
+		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending) {
+			ShowSdWriteNoticeOnce();
+			ShowGcCardOffOnce(state);
+			AskAboutNetplaySavesOnce(state);
 		}
 		if (!g_scanning && grid.Channels()) {
 			const auto& apps = riftwii::wii::HomebrewApps();
@@ -7644,6 +10321,8 @@ static int MenuSource(FrontendState& state)
 		if (!arrived.empty()) grid.CoverArrived(arrived);
 		if (!boxArrived.empty()) grid.BoxArrived(boxArrived);
 		if (!cover3dArrived.empty()) grid.Cover3dArrived(cover3dArrived);
+		// Found by the ring's drawing, on the GUI thread: read while it is halted.
+		for (std::string damaged; riftwii::wii::TakeDamagedCover3d(damaged);) g_covers3dChecked.erase(damaged);
 		if (!coverNote.empty()) {
 			statusTxt.SetText(coverNote.c_str());
 			coverNoteShown = !g_coversOff && !g_emulatorCoversOff && !g_emulatorBannersOff;  // a failure stays up
@@ -7665,26 +10344,27 @@ static int MenuSource(FrontendState& state)
 			setButtonHints();
 			showStatus();
 		}
-		ClearStaleButtons({&filterBtn.button, &settingsBtn.button, &searchBtn.button, &layoutBtn.button});
+		ClearStaleButtons({&filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button});
 		// A hover name fades in while the pointer rests on its button, and out after.
-		const auto fade = [](GuiText& hint, int& a, bool on) {
-			a = std::max(0, std::min(255, a + (on ? 40 : -40)));
-			hint.SetAlpha(a);
-			hint.SetVisible(a > 0);
-		};
-		fade(settingsHint, settingsHintAlpha, settingsBtn.button.GetState() == STATE::SELECTED);
+		const bool settingsHovered = settingsBtn.button.GetState() == STATE::SELECTED;
 		const bool filterHovered = filterBtn.button.GetState() == STATE::SELECTED;
 		const bool layoutHovered = layoutBtn.button.GetState() == STATE::SELECTED;
 		const bool searchHovered = searchBtn.button.GetState() == STATE::SELECTED;
+		const bool storeHovered = storeBtn.button.GetState() == STATE::SELECTED;
 		const char* nextActionLabel = nullptr;
 		if (layoutHovered) nextActionLabel = tr("Layout");
 		else if (searchHovered) nextActionLabel = searchLabel.c_str();
-		else if (filterHovered) nextActionLabel = filterLabel.c_str();
+		else if (storeHovered) nextActionLabel = tr("Rift Store");
+		else if (filterHovered) nextActionLabel = tr("Show");
+		else if (settingsHovered) nextActionLabel = settingsLabel.c_str();
 		if (nextActionLabel && shownActionLabel != nextActionLabel) {
 			shownActionLabel = nextActionLabel;
 			actionHint.SetText(nextActionLabel);
 		}
-		fade(actionHint, actionHintAlpha, layoutHovered || searchHovered || filterHovered);
+		const bool actionHovered = layoutHovered || searchHovered || storeHovered || filterHovered || settingsHovered;
+		actionHintAlpha = std::clamp(actionHintAlpha + (actionHovered ? 40 : -40), 0, 255);
+		actionHint.SetAlpha(actionHintAlpha);
+		actionHint.SetVisible(actionHintAlpha > 0);
 		statusTxt.SetVisible(actionHintAlpha == 0);
 		// Not while the scan has the drives and the network: an update
 		// writes to the card and downloads.
@@ -7711,14 +10391,22 @@ static int MenuSource(FrontendState& state)
 		if (nowClock != clock) {
 			clock = nowClock;
 			date = nowDate;
-			clockTxt.SetText(clock.c_str());
 			lcd.SetClock(clock);
 			dateTxt.SetText(date.c_str());
 		}
 
 		int movedFrom = -1, movedTo = -1;
+		if (moveBlocked) {
+			if (moveBlockedReason.empty())
+				toast.Show(tr("The Disc Channel stays first. Move another tile instead."), false);
+			else
+				toast.Show(moveBlockedReason, false);
+		}
 		if (grid.TakeMove(movedFrom, movedTo)) {
-			if (MoveHomeGame(state, items, entries, movedFrom, movedTo))
+			const HomeMoveResult moved = MoveHomeGame(state, items, entries, movedFrom, movedTo);
+			if (!moved.saved)
+				toast.Show(tr("Could not save Home's order to the SD card. It lasts until RiftWii closes."), true);
+			else if (moved.switched)
 				toast.Show(tr("Home is in your own order now. Settings > Home > Home order puts it back A to Z."), false);
 		}
 		if (grid.Carrying() != carryNoteShown) {
@@ -7744,6 +10432,15 @@ static int MenuSource(FrontendState& state)
 			if (searchBtn.button.IsInside(pointerX, pointerY)) bOnSearch = true;
 		}
 		int randomPick = -1;
+		const auto pickRandom = [&](const char* how) {
+			randomPick = RandomHomeGame(entries);
+			if (randomPick >= 0) {
+				logf("Home: %s, %s picked at random\n", how, items[static_cast<std::size_t>(randomPick)].title.c_str());
+				grid.Focus(randomPick, false);  // Home comes back to it
+			} else {
+				logf("Home: %s, but no game is shown to pick from\n", how);
+			}
+		};
 		if (!bOnSearch) {
 			randomHolding = false;
 			randomHoldUsed = false;
@@ -7755,26 +10452,10 @@ static int MenuSource(FrontendState& state)
 				randomHoldFrom = FrameTimer;
 			} else if (!randomHoldUsed && FrameTimer - randomHoldFrom >= kRandomHoldFrames) {
 				randomHoldUsed = true;
-				randomPick = RandomHomeGame(entries);
-				if (randomPick >= 0) {
-					logf("Home: B held on the search button, %s picked at random\n",
-						items[static_cast<std::size_t>(randomPick)].title.c_str());
-					grid.Focus(randomPick, false);  // Home comes back to it
-				} else {
-					logf("Home: B held on the search button, but no game is shown to pick from\n");
-				}
+				pickRandom("B held on the search button");
 			}
 		}
-		if (padHold && randomPick < 0) {
-			randomPick = RandomHomeGame(entries);
-			if (randomPick >= 0) {
-				logf("Home: the search button's button held on a pad, %s picked at random\n",
-					items[static_cast<std::size_t>(randomPick)].title.c_str());
-				grid.Focus(randomPick, false);  // Home comes back to it
-			} else {
-				logf("Home: the search button's button held on a pad, but no game is shown to pick from\n");
-			}
-		}
+		if (padHold && randomPick < 0) pickRandom("the search button's button held on a pad");
 		const int emptyAction = emptyState.GetClicked();
 		if (emptyAction == HomeEmptyState::AllGames || emptyAction == HomeEmptyState::EveryDrive) {
 			g_focusRestored = true;
@@ -7798,16 +10479,14 @@ static int MenuSource(FrontendState& state)
 				g_search.clear();
 				g_genre.clear();
 				g_filter = Filter::All;
-				riftwii::wii::Settings().other["view"] = FilterKey(g_filter);
-				// The games are shown either way; only remembering the view
-				// for the next start depends on the card.
-				if (!riftwii::wii::SaveSettings())
-					toast.Show(tr("Could not save the settings to the SD card."), true);
+				riftwii::wii::Settings().other["view"] = FilterInfo(g_filter).key;
+				// The games are shown either way, and at once; only
+				// remembering the view for the next start depends on the
+				// card, which is written a moment later (viewSave).
+				viewSave.ask(true);
 				logf("Home: all games are now shown\n");
 			}
-			refresh(false);
-			matchHomebrewCovers();
-			addCovers();
+			refreshView();
 			ResumeGui();
 			continue;
 		}
@@ -7824,7 +10503,14 @@ static int MenuSource(FrontendState& state)
 			g_lastGameStartPending = false;
 			logf("Home: start-up input skipped starting the last game.\n");
 		}
-		if (g_lastGameStartPending && !g_scanning && !g_sdGone && menu == MENU_NONE) {
+		// A network game is remembered by its disc ID, as any other: when the
+		// last game isn't among the drives' games while the share scan is
+		// still to come, it may be on a share, so the start waits for the
+		// scan (it starts after the drives' and its games join afterwards)
+		// and looks once more. A game the drives have starts at once.
+		const bool shareScanPending = g_networkScanDue || g_networkScanStarted || g_networkScanAbsent;
+		if (g_lastGameStartPending && (!g_scanning || g_quietScan) && !g_sdGone && menu == MENU_NONE &&
+			!(g_lastGameWaitsForShares && shareScanPending)) {
 			g_lastGameStartPending = false;  // once per start, including missing games
 			const std::string lastGame = riftwii::wii::LastGameKey();
 			std::vector<GridItem> candidates;
@@ -7835,9 +10521,11 @@ static int MenuSource(FrontendState& state)
 			g_filter = Filter::All;
 			BuildHome(state, candidates, candidateEntries, true);
 			g_filter = previousFilter;
+			bool lastGameListed = false;
 			for (std::size_t i = 0; !lastGame.empty() && i < candidates.size(); ++i) {
 				if (candidates[i].key != lastGame || candidateEntries[i].kind == HomeEntry::Kind::Disc ||
 					candidateEntries[i].kind == HomeEntry::Kind::App) continue;
+				lastGameListed = true;
 				if (CountDownLastGame(candidates[i].title)) {
 					// Reuse the normal start path, including its checks and warnings.
 					g_filter = Filter::All;
@@ -7851,6 +10539,13 @@ static int MenuSource(FrontendState& state)
 				}
 				break;
 			}
+			// Not on the drives with the share scan still to come: once more
+			// when it's done (only once: then a missing game stays missing).
+			if (!lastGameListed && !lastGame.empty() && shareScanPending && !g_lastGameWaitsForShares) {
+				g_lastGameWaitsForShares = true;
+				g_lastGameStartPending = true;
+				logf("Home: the last game isn't on the drives; waiting for the network shares before starting it.\n");
+			}
 		}
 		bool reopening = false;
 		if (!g_reopenBanner.empty()) {
@@ -7863,9 +10558,11 @@ static int MenuSource(FrontendState& state)
 			g_reopenBanner.clear();
 		}
 		// A game picked while the drives were read opens now that they are.
+		bool drivesTried = false;
 		if (clicked < 0 && !openNow.empty()) {
 			clicked = findTile(openNow);
 			randomStart = clicked >= 0 && startOpenNow;
+			drivesTried = clicked >= 0;
 		}
 		if (menu != MENU_NONE) clicked = -1;
 		// Without the SD card a game's page can't save its choices, so it
@@ -7874,19 +10571,63 @@ static int MenuSource(FrontendState& state)
 			clicked = -1;
 			toast.Show(tr("Put the SD card back in first."), true);
 		}
-		// Opening a game reads its image, which the scan may be mounting:
-		// it waits for the scan, and Home answers meanwhile.
-		if (g_scanning && clicked >= 0 && static_cast<std::size_t>(clicked) < items.size()) {
+		// The library on screen is only being checked: that stops, and the
+		// game opens. Where a drive is still being opened (the start), the
+		// game shows or waits as below.
+		if (g_scanning && g_quietScan && clicked >= 0 && static_cast<std::size_t>(clicked) < entries.size() &&
+		    entries[static_cast<std::size_t>(clicked)].kind != HomeEntry::Kind::App) {
+			const std::string picked = tileIdentity(clicked);
+			if (stopCheck(kOpenWaitMs)) clicked = findTile(picked);
+			if (menu != MENU_NONE) clicked = -1;
+		}
+		// The start left the USB drive alone, and this game needs it: it is
+		// opened now, and the game waits for it below, as for any look. Not
+		// again for a game that has just waited for it: the drive could not
+		// be opened, and opening the game says so.
+		if (!g_scanning && !(drivesTried && g_usbFailed) && clicked >= 0 && static_cast<std::size_t>(clicked) < entries.size() &&
+		    NeedsHeldUsb(state, entries[static_cast<std::size_t>(clicked)])) {
+			logf("Home: %s was picked, so the USB drive is opened now\n", tileIdentity(clicked).c_str());
+			StartScan(state, riftwii::wii::DriveLook::OpenUsb);
+			riftwii::wii::StartDriveScan();
+			showStatus();
+		}
+		// Opening a USB or disc game reads its image, which the scan may be
+		// mounting: it waits for the scan, and Home answers meanwhile.
+		// Games on the card or the Wii open once the card's part is in.
+		if (g_scanning && clicked >= 0 && static_cast<std::size_t>(clicked) < items.size() &&
+		    !(static_cast<std::size_t>(clicked) < entries.size() && OpensDuringScan(state, entries[static_cast<std::size_t>(clicked)]))) {
 			const GridItem& picked = items[static_cast<std::size_t>(clicked)];
 			g_openWhenScanned = tileIdentity(clicked);
 			g_startWhenScanned = randomStart;
 			logf("Home: %s picked while the drives are read; it opens once they are\n", g_openWhenScanned.c_str());
-			toast.Show(tr("{1} opens once RiftWii has finished reading the drives.", {picked.title}), false);
+			const bool waitsForCard = static_cast<std::size_t>(clicked) < entries.size() &&
+				entries[static_cast<std::size_t>(clicked)].kind == HomeEntry::Kind::Sd;
+			toast.Show(waitsForCard ? tr("{1} opens once RiftWii has finished reading the SD card.", {picked.title}) :
+				tr("{1} opens once RiftWii has finished reading the drives.", {picked.title}), false);
 			clicked = -1;
 		}
 		if (clicked >= 0 && static_cast<std::size_t>(clicked) < entries.size()) {
+			// A game may start from here and never come back to Home: the
+			// view chosen just before is saved first.
+			if (viewSave.due) viewSave.write();
 			g_homeFocus = clicked;
 			HomeEntry entry = entries[static_cast<std::size_t>(clicked)];
+			if (entry.kind == HomeEntry::Kind::Network) {
+				mainWindow->Remove(&w);
+				// With parental controls on, Play may read the game details
+				// there and then, for every listed game, which brings their
+				// case colours and which of them are custom: Home is drawn
+				// again when any changed, as after a background read.
+				const std::map<std::string, std::string> detailsBefore = riftwii::wii::CachedHomeDetails();
+				// Play selected it: wii/main.cpp starts it once the menu has closed.
+				if (ShowNetShareGame(state, g_networkGames[entry.index], items[static_cast<std::size_t>(clicked)], randomStart))
+					menu = MENU_LAUNCH;
+				if (menu != MENU_LAUNCH && riftwii::wii::CachedHomeDetails() != detailsBefore)
+					refreshKeepingTile(focusedTile(), false);
+				mainWindow->Append(&w);
+				ResumeGui();
+				continue;
+			}
 			transition::Rect tile;
 			if (!grid.TileRect(clicked, tile.x, tile.y, tile.w, tile.h)) tile = transition::Rect{};
 			g_openRect = tile;
@@ -7897,6 +10638,14 @@ static int MenuSource(FrontendState& state)
 			if (entry.kind == HomeEntry::Kind::Emulator) {
 				const auto& game = state.emulators.games[entry.index];
 				const auto& addon = state.emulators.addons[game.emulator];
+				if (!riftwii::wii::emulator_game_present(game)) {
+					logf("Home: %s is not there any more, or can't be read\n", game.path.c_str());
+					toast.Show(riftwii::is_usb_path(game.path) && !riftwii::wii::usb_volume_ready()
+						? tr("The USB drive isn't connected or can't be read. Check it, then open the game again.")
+						: tr("This game was moved or deleted, or can't be read. Use Settings > Drives > Look for games again."), true);
+					ResumeGui();
+					continue;
+				}
 				mainWindow->Remove(&w);
 				bool play = false;
 				if (randomStart) {
@@ -7910,14 +10659,13 @@ static int MenuSource(FrontendState& state)
 				// The page's picker may have forgotten this game's Channels
 				// picture (Back to automatic): queue it again now.
 				else {
-					addCovers();
+					queueCovers();
 					showStatus();
 				}
 				ResumeGui();
 				continue;
 			}
 			if (grid.Channels() && !randomStart && entry.kind != HomeEntry::Kind::Disc && entry.kind != HomeEntry::Kind::App &&
-				entry.kind != HomeEntry::Kind::Emulator &&
 				!g_bannerAbsent.count(items[static_cast<std::size_t>(clicked)].id)) {
 				transition::Begin(reopening ? transition::Kind::Fade : transition::Kind::ZoomIn, tile);
 				// Another game's banner, from the arrows: read from its image
@@ -7925,15 +10673,23 @@ static int MenuSource(FrontendState& state)
 				const BannerLoader loadBanner = [&](int i, std::vector<std::uint8_t>& bytes) {
 					if (i < 0 || static_cast<std::size_t>(i) >= entries.size()) return false;
 					const HomeEntry& e = entries[static_cast<std::size_t>(i)];
-					if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App) return false;
+					if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App ||
+					    e.kind == HomeEntry::Kind::Network) return false;
 					const std::string& id = items[static_cast<std::size_t>(i)].id;
 					// The banner already reads the card. Prepare this tile's
-					// choices and cached facts here so Settings uses memory.
-					riftwii::wii::PrepareGameChoices(state, id, e.profile);
+					// choices and cached facts here so Settings uses memory;
+					// not while the drives are read: the choices look in the
+					// USB drive's mod folders, behind the scan's lock (the
+					// page, which waits for the scan, prepares them then).
+					if (!g_scanning) riftwii::wii::PrepareGameChoices(state, id, e.profile);
 					riftwii::GameInfo info;
 					riftwii::wii::PeekGameInfo(id, info);
 					if (riftwii::wii::LoadBanner(id, bytes)) return true;
 					if (!riftwii::wii::BannerWanted(id)) return false;
+					// No game image is read while the drives are: reading one
+					// takes the USB drive's lock even for a game on the card.
+					// Without a banner an SD game can still show its early page.
+					if (g_scanning || (e.kind == HomeEntry::Kind::Usb && g_usbHeld)) return false;
 					std::string why;
 					g_bannersTried.insert(id);
 					if (!StoreEntryBanner(state, e, why)) return false;
@@ -7942,7 +10698,7 @@ static int MenuSource(FrontendState& state)
 				};
 				int shown = clicked;
 				const ChannelChoice choice = ShowChannel(shown, static_cast<int>(entries.size()),
-					items[static_cast<std::size_t>(clicked)].id, loadBanner,
+					loadBanner,
 					[&](int i) { return items[static_cast<std::size_t>(i)].key; });
 				const bool go = choice != ChannelChoice::Back;
 				if (!go) state.prepared_choices = riftwii::wii::PreparedGameChoices{};
@@ -7956,6 +10712,26 @@ static int MenuSource(FrontendState& state)
 					grid.Focus(clicked);
 					if (!grid.TileRect(clicked, tile.x, tile.y, tile.w, tile.h)) tile = transition::Rect{};
 					g_openRect = tile;
+				}
+				// The arrows may have reached a USB game. Look it up again
+				// when the drives are read, as the library may have changed.
+				if (go && g_scanning && !OpensDuringScan(state, entries[static_cast<std::size_t>(clicked)])) {
+					g_openWhenScanned = tileIdentity(clicked);
+					g_startWhenScanned = choice == ChannelChoice::Start;
+					logf("Home: %s picked on its banner while the drives are read; it opens once they are\n",
+						g_openWhenScanned.c_str());
+					toast.Show(tr("{1} opens once RiftWii has finished reading the drives.",
+						{items[static_cast<std::size_t>(clicked)].title}), false);
+					state.prepared_choices = riftwii::wii::PreparedGameChoices{};
+					g_startOnOpen = false;
+					g_reopenBanner.clear();
+					transition::Begin(transition::Kind::ZoomOut, tile);
+					// Start left the banner up and playing (g_lingerBanner):
+					// Home comes back from under it; the game still starts
+					// once the drives are read (g_startWhenScanned).
+					DropLingerBanner();
+					ResumeGui();
+					continue;
 				}
 				if (!go) {
 					if (g_favoritesChanged && g_filter == Filter::Favorites) refresh(true);
@@ -7975,7 +10751,9 @@ static int MenuSource(FrontendState& state)
 				const riftwii::wii::HomebrewApp app = apps[entry.index];
 				if (!app.problem.empty()) {
 					const std::string reason = FlatCapped(tr(app.problem.c_str()), 150);
-					ShowPopup(app.name, tr("It cannot start: {1}.", {reason}), tr("OK"));
+					ShowHomebrewPopup(app, app.name, tr("It cannot start: {1}.", {reason}), tr("OK"));
+					if (g_favoritesChanged) refresh(true);
+					g_favoritesChanged = false;
 					statusTxt.SetText(HomeStatus(state, items).c_str());
 					ResumeGui();
 					continue;
@@ -8003,7 +10781,10 @@ static int MenuSource(FrontendState& state)
 				case riftwii::wii::HomebrewExit::NotSaid:
 					break;
 				}
-				const int choice = ShowPopup(tr("Start {1}?", {FlatCapped(app.name, 40)}), about, tr("Start"), tr("Cancel"));
+				const int choice = ShowHomebrewPopup(app, tr("Start {1}?", {FlatCapped(app.name, 40)}), about,
+					tr("Start"), tr("Cancel"));
+				if (g_favoritesChanged) refresh(true);
+				g_favoritesChanged = false;
 				if (choice != 0) {
 					statusTxt.SetText(HomeStatus(state, items).c_str());
 					ResumeGui();
@@ -8014,8 +10795,22 @@ static int MenuSource(FrontendState& state)
 				menu = MENU_HOMEBREW;
 				continue;
 			}
+			if (entry.kind == HomeEntry::Kind::Sd && g_scanning && !riftwii::wii::DriveScanDone()) {
+				bool play = g_startOnOpen || randomStart;
+				DropLingerBanner();
+				mainWindow->Remove(&w);
+				const bool ready = ShowSdGameWhileScanning(items[static_cast<std::size_t>(clicked)], play);
+				mainWindow->Append(&w);
+				g_startOnOpen = ready && play;
+				if (!ready) {
+					g_reopenBanner.clear();
+					transition::Begin(transition::Kind::ZoomOut, tile);
+					ResumeGui();
+					continue;
+				}
+				fromChannel = true;  // the early page already animated in
+			}
 			std::string error;
-			g_gamePageTiming.Step("leaving the banner");
 			statusTxt.SetText(entry.kind == HomeEntry::Kind::Disc ? tr("Reading the disc...") : tr("Opening the game..."));
 			// Home lets go of the controllers while the game opens: a pair or
 			// a hold begun on Home doesn't finish there and act on Home if it
@@ -8048,7 +10843,6 @@ static int MenuSource(FrontendState& state)
 				const riftwii::Profile* profile = riftwii::wii::Profiles().find(entry.profile);
 				if (profile) riftwii::wii::SelectProfile(state, *profile);
 			}
-			g_gamePageTiming.Step("selecting the game");
 			HaltGui();
 			g_homeOpeningGame = false;
 			if (ok) {
@@ -8068,16 +10862,34 @@ static int MenuSource(FrontendState& state)
 				}
 			} else {
 				if (fromChannel) transition::Begin(transition::Kind::Fade);
-				g_gamePageTiming.started = 0;
 				DropLingerBanner();  // Start on a banner: Home comes back from under it
 				g_startOnOpen = false;
 				g_reopenBanner.clear();
 				logf("Home: %s\n", error.c_str());
-				std::string shown = FlatCapped(error, 150);
+				std::string shown = FlatCappedChars(error, 150);
 				if (!shown.empty() && shown[0] >= 'a' && shown[0] <= 'z') shown[0] = static_cast<char>(shown[0] - 'a' + 'A');
 				// The error on a notice of its own; the status line goes back to what it says.
 				toast.Show(shown, true);
 				showStatus();
+				// Deleted since the saved list was written, which opening it has
+				// just found: its tile goes, and with Look for games at start off
+				// the list would show it again at every start.
+				const bool deletedChannel = entry.kind == HomeEntry::Kind::Channel &&
+					entry.index < state.channels.size() && state.channels[entry.index].deleted;
+				if (deletedChannel) {
+					const std::string focused = focusedTile();  // while the tiles still match the list
+					state.channels.erase(state.channels.begin() + static_cast<std::ptrdiff_t>(entry.index));
+					// The emulated NAND or a WAD may have a copy, which only a full
+					// look finds: the next start makes one. (With the look at start
+					// on, every start does.) The list says so itself, as saving it
+					// again this session ends a look that is due; the due note is for
+					// a list that can't be saved yet, with the scan's end not taken.
+					const bool lookOff = riftwii::wii::Settings().start_scan == "off";
+					if (lookOff) g_placeUnread = true;
+					RememberLibrary(state);
+					if (lookOff) riftwii::wii::MarkLookDue();
+					refreshKeepingTile(focused, true);
+				}
 			}
 		}
 		if (menu != MENU_NONE) {
@@ -8102,8 +10914,15 @@ static int MenuSource(FrontendState& state)
 				continue;
 			}
 			const int picked = PickHomeLayout();
-			if (picked >= 0 && ChangeHomeLayout(kHomeLayouts[picked], "Layout button",
-				grid.FocusedIndex(), g_sdGone, toast)) {
+			if (picked >= 6) {
+				const std::string focused = focusedTile();
+				if (ChangeHomeSort(kHomeSorts[picked - 6], g_sdGone, toast)) {
+					refresh(true);
+					const int at = findTile(focused);
+					if (at >= 0) grid.Focus(at);
+				}
+			} else if (picked >= 0 && ChangeHomeLayout(kHomeLayouts[picked], "Layout button", grid.FocusedIndex(),
+				g_sdGone, toast)) {
 				rebuildingHome = true;
 				menu = MENU_SOURCE;
 			}
@@ -8123,6 +10942,38 @@ static int MenuSource(FrontendState& state)
 				g_homeFocus = grid.FocusedIndex();
 				LearnHomeHints();
 				menu = MENU_OPTIONS;
+			}
+		} else if (storeBtn.Clicked()) {
+			storeBtn.button.ResetState();
+			// As Settings > Online > Rift Store opens it, with the same
+			// conditions: the card, downloads on, the drives read, and the
+			// PIN when parental controls keep Settings closed.
+			const bool locked = riftwii::parental_rules(riftwii::wii::Settings()).lock_settings;
+			// A card taken out during a download is only marked as going
+			// (g_sdRemovalPending) until the download stops: gone already.
+			const auto cardGone = [] { return g_sdGone || g_sdRemovalPending; };
+			if (grid.Carrying() || grid.CoverZoomed()) {
+				// As the Layout button: not with a tile carried or a cover up close.
+			} else if (cardGone()) {
+				toast.Show(tr("Put the SD card back in first."), true);
+			} else if (!riftwii::wii::Settings().online) {
+				toast.Show(tr("Downloads are off. Turn on Settings > Online > Downloads first."), true);
+			} else if (g_scanning && !stopCheck(kOpenWaitMs)) {
+				toast.Show(tr("RiftWii is still reading the drives. Open the Rift Store again in a moment."), false);
+			} else if (locked && !AskParentalPin(tr("Type the PIN to open the Rift Store."))) {
+				// Wrong PIN or Cancel: AskParentalPin said so.
+			} else if (cardGone()) {
+				// Taken out while the PIN was typed.
+				toast.Show(tr("Put the SD card back in first."), true);
+			} else {
+				g_focusRestored = true;
+				bool checkUpdate = false;
+				const bool changed = OpenStore(w, checkUpdate);
+				if (changed) refresh(true, false);
+				// Home's loop starts the new version if the player chose to
+				// (g_startUpdate).
+				if (checkUpdate) CheckForUpdateFromStore();
+				showStatus();
 			}
 		} else if (searchBtn.Clicked()) {
 			searchBtn.button.ResetState();
@@ -8147,9 +10998,13 @@ static int MenuSource(FrontendState& state)
 					for (std::size_t k = 0; k < entries.size(); ++k) {
 						const HomeEntry& e = entries[k];
 						if (e.searchName.empty()) continue;  // the disc drive's tile
+						// A network GameCube game's badge is NET, not GC.
+						const bool gamecube = items[k].badge == "GC" ||
+							(e.kind == HomeEntry::Kind::Network && e.index < g_networkTiles.size() &&
+							 g_networkTiles[e.index].gamecube);
 						if (WordsMatch(trial, e.searchName,
 							e.kind == HomeEntry::Kind::Emulator ? std::string() : items[k].id,
-							items[k].badge == "GC")) {
+							gamecube)) {
 							next += *c;
 							break;
 						}
@@ -8196,7 +11051,7 @@ static int MenuSource(FrontendState& state)
 			int picked = -1;
 			if (cycle) {
 				for (int index = 0; index < kHomeFilterCount; ++index) {
-					if (kHomeFilters[index] == g_filter) picked = (index + 1) % kHomeFilterCount;
+					if (kHomeFilters[index].filter == g_filter) picked = (index + 1) % kHomeFilterCount;
 				}
 			} else {
 				picked = PickHomeFilter(state);
@@ -8207,30 +11062,31 @@ static int MenuSource(FrontendState& state)
 				continue;
 			}
 			g_search.clear();
-			g_filter = kHomeFilters[picked];
-			logf("Home: filter %s\n", FilterLabel(g_filter));
-			riftwii::wii::Settings().other["view"] = FilterKey(g_filter);
+			g_filter = kHomeFilters[picked].filter;
+			logf("Home: filter %s\n", FilterInfo(g_filter).label);
+			riftwii::wii::Settings().other["view"] = FilterInfo(g_filter).key;
 			riftwii::wii::Settings().other["home_hints"] = "learned";
-			riftwii::wii::SaveSettings();
-			refresh(false);
-			matchHomebrewCovers();
-			addCovers();
+			// Shown at once; settings.txt follows a moment later (viewSave).
+			viewSave.ask(false);
+			refreshView();
 		} else if (rescanBtn.GetState() == STATE::CLICKED) {
 			rescanBtn.ResetState();
 			if (g_sdGone) {
 				toast.Show(tr("Put the SD card back in first."), true);
-			} else if (g_scanning) {
+			} else if (g_scanning && !stopCheck(kOpenWaitMs)) {
 				toast.Show(tr("RiftWii is still reading the drives."), false);
 			} else {
 				// The games stay on Home until the scan's parts replace them;
 				// covers and the profiles' pictures are looked for again once
 				// both are in.
 				g_forgetPicturesAfterScan = true;
-				StartScan();
+				riftwii::wii::RelistVsdCodeBuilds();
+				riftwii::wii::RejudgeUnlistedChannels();
+				g_freshLook = true;
+				StartScan(state);
 				riftwii::wii::ForgetAppIcons();
 				riftwii::wii::RescanHomebrewApps();
 				refresh(true);
-				showStatus();
 			}
 		}
 		ResumeGui();
@@ -8247,9 +11103,15 @@ static int MenuSource(FrontendState& state)
 	if (menu == MENU_OPTIONS) {
 		g_openWhenScanned.clear();
 		g_startWhenScanned = false;
+		// A check of the library is left for later, but not its search for a
+		// USB drive: a page in Settings may be about one.
+		if (g_scanning && g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay(true);
 	}
+	// The full game page needs the pack snapshot, and a launch needs the
+	// worker joined. An early SD page gets here only after those reads end.
 	if (g_scanning && menu != MENU_OPTIONS && !rebuildingHome) {
-		logf("Home: closed while the drives are read; waiting for the scan\n");
+		if (g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay();
+		if (!riftwii::wii::DriveScanDone()) logf("Home: closed while the drives are read; waiting for the scan\n");
 		while (!riftwii::wii::DriveScanDone()) {
 			riftwii::wii::StartDriveScan();
 			usleep(50000);
@@ -8266,7 +11128,8 @@ static int MenuSource(FrontendState& state)
 		g_startWhenScanned = false;
 		g_focusRestored = true;
 		// Not when leaving RiftWii: the popups would only hold it up.
-		if (menu != MENU_EXIT && !askAfterLook()) return menu;
+		if (!part.library_deferred) g_lookEnded = false;
+		if (menu != MENU_EXIT && !askAfterLook(part.library_deferred && !g_checkLeft)) return menu;
 		ResumeGui();
 	}
 
@@ -8316,6 +11179,11 @@ public:
 			GX_SetScissor(0, 0, Menu_XfbWidth(), Menu_EfbHeight());
 		}
 		if (artShown > 0.0f) DrawArt();
+		// A shade over the hue, stripes and art, under the white text: on a
+		// composite cable a bright band (a green one most) left the name at
+		// about 2:1 and its outline blurred away; 40% darker, the name reads
+		// at 4:1 or more and the small lines above and under it at 2.5:1.
+		Menu_FillScreen(-1000, 1000 + kHeight - 4, (GXColor){0, 0, 0, 104});
 		for (int i = 0; i < 4; ++i) Menu_FillScreen(kHeight - 19 + 4 * i, 4, (GXColor){0, 0, 0, static_cast<u8>(10 + 10 * i)});
 		// Keep the game's art, with the same themed edge as the controls band.
 		Menu_FillScreen(kHeight - 3, 3, skin::kAccent);
@@ -8395,7 +11263,7 @@ private:
 	bool disc;
 	std::string coverName;  // CoverName of the page's tile
 	alignas(32) u8 art[riftwii::kBackdropBytes];
-	int artRank = 0;  // 0 none yet, 1 the disc drive's box, 2 the cover, 3 the box's front, 4 the player's own cover
+	int artRank = 0;  // 1 disc case, 2 cover, 3 box, 4 preferred cover, 5 tile box, 6 tile's own cover
 	unsigned artFill = 0;  // CoverFill of the cover it was made from
 	float artShown = 0.0f;
 };
@@ -8415,34 +11283,66 @@ public:
 		y = newY;
 		Place(text, x, y);
 	}
+	void SetMarquee(int width) {
+		marqueeWidth = width;
+		text.SetWrap(false);
+		text.SetMaxWidth(0);
+		text.SetScroll(SCROLL::NONE);
+		marquee.Reset();
+	}
+	void ResetMarquee() { marquee.Reset(); }
 	void Draw() override {
 		riftwii::wii::DrawTrace trace("the page's text");
+		if (marqueeWidth > 0) {
+			marquee.Draw(text, x, y, marqueeWidth, 24, [&](int drawX, int drawY, int alpha) {
+				DrawText(drawX, drawY, alpha);
+			});
+		} else {
+			DrawText(x, y, 255);
+		}
+	}
+private:
+	void DrawText(int drawX, int drawY, int alpha) {
 		text.SetColor((GXColor){0, 0, 0, 255});
 		// The shadow, softer and lower; then the outline: every offset
 		// within its radius (8 at 1, 20 at 2).
-		text.SetAlpha(110);
-		text.SetPosition(x + 1, y + outline + drop);
+		text.SetAlpha(110 * alpha / 255);
+		text.SetPosition(drawX + 1, drawY + outline + drop);
 		text.Draw();
-		text.SetAlpha(225);
+		// The outline is many copies laid over each other, so a faded one
+		// (a marquee's edge) gets each copy so faint that together they
+		// come to the fade: at the plain per-copy alpha they summed to
+		// nearly solid, and the edge read as a hard cut.
+		int layers = 0;
+		for (int dy = -outline; dy <= outline; ++dy)
+			for (int dx = -outline; dx <= outline; ++dx)
+				if (!(dx == 0 && dy == 0) && dx * dx + dy * dy <= outline * outline + 1) ++layers;
+		int layerAlpha = 225 * alpha / 255;
+		if (alpha < 255 && layers > 1) {
+			const float together = 225.0f / 255.0f * static_cast<float>(alpha) / 255.0f;
+			const float each = 1.0f - std::pow(1.0f - together, 1.0f / static_cast<float>(layers));
+			layerAlpha = static_cast<int>(each * 255.0f + 0.5f);
+		}
+		text.SetAlpha(layerAlpha);
 		for (int dy = -outline; dy <= outline; ++dy)
 			for (int dx = -outline; dx <= outline; ++dx) {
 				if ((dx == 0 && dy == 0) || dx * dx + dy * dy > outline * outline + 1) continue;
-				text.SetPosition(x + dx, y + dy);
+				text.SetPosition(drawX + dx, drawY + dy);
 				text.Draw();
 			}
 		text.SetColor(color);
-		text.SetAlpha(255);
-		text.SetPosition(x, y);
+		text.SetAlpha(alpha);
+		text.SetPosition(drawX, drawY);
 		text.Draw();
 	}
-private:
 	GuiText& text;
 	int x, y;
 	GXColor color;
 	int outline, drop;
+	int marqueeWidth = 0;
+	riftwii::wii::TextMarquee marquee;
 };
 
-// A white card at (x, y) drawn from a panel texture.
 static std::string SaveLabel(const std::string& mode)
 {
 	if (mode == "separate") return "SD, from Wii save";
@@ -8473,6 +11373,20 @@ static const riftwii::wii::SharedNandLookup& SharedNandFor(const std::string& ga
 	}
 	return found;
 }
+// CTGP-R started natively keeps Mario Kart Wii's save on the SD card, in
+// sd:/riivolution/save/RMC?/ (docs/CTGPR.md), not on the Wii.
+static std::string CtgprSaveFolder(const FrontendState& state)
+{
+	// The same test as the launch (ctgpr_native_chosen): the pack's app must be
+	// CTGP-R's own channel app, and the native launch opted into
+	// (ctgpnative.txt) with its files on the card. CTGP-R's own channel, the
+	// default, keeps its save as the channel does, and the setting applies.
+	if (!riftwii::wii::CtgprNativeStandIn(state) || !riftwii::wii::CtgprNativeOptedIn())
+		return std::string();
+	const std::string label = riftwii::ctgpr_save_folder_label(state.game_id);
+	return label.empty() ? std::string() : "sd:/riivolution/save/" + label + "/";
+}
+
 // The Saves tile's note. "SD, emulated NAND" names the folder, since
 // which one (the game's own, the global one or the default) decides which
 // save the game finds; a folder the launch would refuse shows here first.
@@ -8512,6 +11426,12 @@ static ChannelCopies CopiesOf(const FrontendState& state) {
 	if (!channel.wad_path.empty()) {
 		copies.emu = true;
 		copies.folder = channel.emu_nand;
+		// Chosen before the USB drive was read: show the folder preparing
+		// the WAD will pick (prepare_wad_channel looks the settings up again).
+		if (channel.emu_nand_recheck) {
+			const std::string now = riftwii::wii::wad_nand_folder(riftwii::wii::look_up_channel_nand());
+			if (!now.empty()) copies.folder = now;
+		}
 		return copies;
 	}
 	for (const riftwii::wii::NandChannel& other : state.channels) {
@@ -8552,9 +11472,10 @@ static void CycleChannelNand(FrontendState& state) {
 }
 
 static std::string ChannelBootNote(const FrontendState& state) {
-	if (state.channel_index < state.channels.size() && !state.channels[state.channel_index].wad_path.empty())
-		return tr("The WAD is prepared on first play. Saves stay in {1} on the SD card.", {state.channels[state.channel_index].emu_nand});
+	// CopiesOf gives a WAD's folder as preparing it will pick it.
 	const ChannelCopies copies = CopiesOf(state);
+	if (state.channel_index < state.channels.size() && !state.channels[state.channel_index].wad_path.empty())
+		return tr("The WAD is prepared on first play. Saves stay in {1} on the SD card.", {copies.folder});
 	if (!copies.wii && !copies.emu)
 		return tr("No copy of this channel has its program data. Install it on the Wii or in the emulated NAND.");
 	const std::string& source = state.model.game.nand_source;
@@ -8615,10 +11536,11 @@ static bool PrepareWadInMenu(riftwii::wii::NandChannel& channel)
 }
 
 struct RowRef {
-	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker,
+	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
-		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen,
-		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs, CoverSet, CoverPick } what = What::Note;
+		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan, GcLanPublic,
+		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
+		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
 };
 
@@ -8659,6 +11581,11 @@ static bool GameRowNotApplied(const std::string& gameId, RowRef::What what)
 	case RowRef::What::Server:
 		kind = K::Wfc;
 		break;
+	case RowRef::What::GcControllers:
+		// The adapter's hook, which this setting needs: a game that checks
+		// its own code keeps it off (the launch's own guard).
+		kind = K::RuntimeHooks;
+		break;
 	default: return false;
 	}
 	return !riftwii::gx_patch_allowed(gameId, kind);
@@ -8693,9 +11620,94 @@ static const char* const kDeflickers[] = {"global", "game", "off", "low", "mediu
 static const char* const kBorderModes[] = {"global", "keep", "remove", "remove_all"};
 static const char* const kVideoModes[] = {"global", "game", "system", "ntsc", "pal60", "pal50", "480p", "240p"};
 static const char* const kAspects[] = {"global", "game", "4:3", "16:9"};
+// GameCube controllers in a Wii game (GameSettings::gc_controllers, #587),
+// "Controllers act as": Default ("off": as they are, or the form an enabled
+// pack asks for), as Classic Controllers, as Wii Remotes with a Nunchuk, as
+// Wii Remotes held sideways, or as Wii Remotes pointed at the screen; or the
+// other way round, Classic Controllers as GameCube controllers (#658).
+static const char* const kGcControllers[] = {"off", "classic", "nunchuk", "sideways", "pointing", "gamecube"};
+// A stand-in form's name on the row and in its help.
+static std::string GcFormName(const std::string& form)
+{
+	return form == "nunchuk"    ? tr("Wii Remote + Nunchuk")
+	       : form == "sideways" ? tr("Sideways Wii Remote")
+	       : form == "pointing" ? tr("Pointing Wii Remote")
+	       : form == "gamecube" ? tr("GameCube controller")
+	                            : tr("Classic Controller");
+}
+// Its short name, for Default's value on the row ("Default (Nunchuk)"):
+// the full one was cut off beside the arrows (Dolphin, 26 Nov).
+static std::string GcFormShortName(const std::string& form)
+{
+	return form == "nunchuk"    ? tr("Nunchuk")
+	       : form == "sideways" ? tr("Sideways")
+	       : form == "pointing" ? tr("Pointing")
+	       : form == "gamecube" ? tr("GameCube")
+	                            : tr("Classic");
+}
+// Default's name on the row and in its list: the form an enabled pack asks
+// for (`fromPack`), else USB controllers as Classic Controllers where that
+// applies (`usbClassic`: UsbClassicOnDefault), else Off.
+static std::string GcDefaultName(const std::string& fromPack, bool usbClassic)
+{
+	return tr("Default ({1})", {!fromPack.empty() ? GcFormShortName(fromPack) : usbClassic ? std::string(tr("USB: Classic")) : std::string(tr("Off"))});
+}
+// A "Controllers act as" choice's help (`choice`: one of kGcControllers),
+// on the row for the one in use and in its list for the one the pointer is
+// on (Grant, console 28 Nov). Default names the form an enabled pack asks
+// for (`fromPack`, empty: none). A code build never takes the stand-in (it
+// needs every byte): said with every form (CodeRabbit on #609). Nor does a
+// game that clears MEM1's top and can't run code from MEM2 (`clearsMem1Top`:
+// riftwii::game_clears_mem1_top and game_runs_no_mem2_code; no game now,
+// as Resident Evil 4, 007 Quantum of Solace and Ghostbusters get it at
+// MEM2's top): said for that game wherever a form would be used (Classic
+// Controllers as GameCube controllers too), as boot.log says it at launch.
+static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top, bool usbClassic)
+{
+	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
+	if (choice == "gamecube")
+		// The other way round (#658): its own help, as it is about Classic
+		// Controllers.
+		return std::string(tr("Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.")) + " " + tr("In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.") + " " + tr("A code build doesn't use it.") + notHere;
+	if (choice == "nunchuk" || choice == "sideways" || choice == "pointing" || choice == "classic") {
+		const std::string form = choice == "nunchuk"
+			? tr("Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.")
+			: choice == "pointing"
+			? tr("Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.")
+			: choice == "sideways"
+			? tr("Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.")
+			: tr("Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.");
+		// Classic Controllers play the Wii Remote choices too (#658).
+		const std::string classic = choice == "classic" ? std::string() : " " + std::string(tr("In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is."));
+		return form + classic + " " + tr("A code build doesn't use it.") + notHere;
+	}
+	if (!fromPack.empty())
+		// Default, with a pack that asks for a form (riftwii-controllers).
+		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
+		          {GcFormName(fromPack)}) + notHere;
+	const std::string usb = usbClassic ? " " + std::string(tr("USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers.")) : std::string();
+	return tr("Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.") + usb;
+}
 static std::string AspectName(const std::string& v)
 {
 	return v == "4:3" || v == "16:9" ? v : std::string(tr("Game's own"));
+}
+// The Aspect ratio row's line: on a Wii U 4:3 also puts the picture in the
+// middle of the TV (tvshape.hpp).
+static std::string AspectNote()
+{
+	if (riftwii::wii::TvShapeSwitchable())
+		return tr("4:3 shows the game with bars at the sides instead of stretched.");
+	return tr("Choose 4:3 or widescreen for games that can switch.");
+}
+// What a GameCube game's Widescreen comes to when it isn't 16:9: on a Wii U
+// Default shows the game in 4:3 (riftwii::gc_tv_shape).
+static std::string GcNotWideName(const riftwii::GameSettings& game, const std::string& id,
+	const riftwii::GcConsoleSettings& console)
+{
+	if (riftwii::wii::TvShapeSwitchable() && riftwii::gc_tv_shape(game, id, console) == riftwii::TvShape::FourThree)
+		return "4:3";
+	return tr("Game's own");
 }
 static const char* const kGameLanguages[] = {"global", "console", "ja", "en", "de", "fr", "es", "it", "nl", "zh-hans",
 	"zh-hant", "ko"};
@@ -8714,6 +11726,48 @@ static std::string GcVolumeName(const std::string& volume)
 	return tr("Off (as made)");
 }
 static const char* const kGcWidescreenChoices[] = {"global", "16:9", "game"};
+// The help line for a GameCube game's Widescreen, as `game` has it set.
+static std::string GcWidescreenHelp(const riftwii::GameSettings& game, const std::string& id)
+{
+	const riftwii::TvShape shape = riftwii::gc_tv_shape(game, id, riftwii::wii::GcConsoleNow());
+	if (!riftwii::wii::TvShapeSwitchable() || shape == riftwii::TvShape::Wide)
+		return tr("Makes the game fill a widescreen TV, but menus and text still stretch.");
+	if (shape == riftwii::TvShape::FourThree)
+		return tr("4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.");
+	return tr("Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.");
+}
+static const char* const kGcLanChoices[] = {"off", "lan", "host", "join"};
+static std::string GcLanName(const std::string& v, const std::string& host = "")
+{
+	if (v == "lan") return tr("This network");
+	if (v == "host") return tr("Host over the internet");
+	if (v == "join") {
+		if (!host.empty()) return tr("Join: {1}", {FlatCapped(host, 24)});
+		return tr("Join over the internet");
+	}
+	return tr("Off");
+}
+static bool EditGcLanHost(std::string& host)
+{
+	std::string draft = host;
+	for (;;) {
+		if (!AskShareField(draft, tr("Room code or host address"), riftwii::kGcLanMaxAddress)) return false;
+		riftwii::GcLanTarget parsed;
+		std::string error;
+		if (riftwii::parse_gc_lan_host(draft, parsed, error)) {
+			host = riftwii::format_gc_lan_host(parsed);
+			return true;
+		}
+		ShowPopup(tr("LAN play"), tr(error.c_str()), tr("OK"));
+	}
+}
+static std::string GcLanChoiceHelp(const char* choice)
+{
+	if (std::strcmp(choice, "lan") == 0) return tr("Find and play with other Wiis on the same home network.");
+	if (std::strcmp(choice, "host") == 0) return tr("Wait for friends over the internet. RiftWii gets a room code for them when it can.");
+	if (std::strcmp(choice, "join") == 0) return tr("Pick a public room, or type a friend's code, IP address or host name.");
+	return tr("Play by yourself or split-screen without the Broadband Adapter.");
+}
 static const char* const kGcLanguageChoices[] = {"global", "game", "english", "german", "french", "spanish", "italian",
 	"dutch"};
 static std::string GcLanguageName(const std::string& v)
@@ -8757,7 +11811,7 @@ static std::string StepList(const std::vector<std::string>& values, const std::s
 	const int at = static_cast<int>(found - values.begin());
 	return values[static_cast<std::size_t>(((at + direction) % n + n) % n)];
 }
-static const char* const kServers[] = {"global", "off", "wiimmfi", "wiilink", "altwfc", "custom"};
+static const char* const kServers[] = {"global", "off", "nossl", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii"};
 
 template <std::size_t N>
 static std::string StepValue(const char* const (&list)[N], const std::string& value, int direction, bool withGlobal = true)
@@ -8870,9 +11924,10 @@ static std::string EmuNandKeepsName(const std::string& v)
 	if (v == "all") return tr("Saves, settings and Miis");
 	return tr("Saves");
 }
-static const char* const kWiiSavesNote = "Where every game saves unless its own page picks another place. Emulated NAND shares saves with USB Loader GX.";
-static const char* const kEmuNandFolderNote = "The emulated NAND's folder: the one USB Loader GX's settings name, or nands/01 on the SD card or the USB drive.";
-static const char* const kEmuNandKeepsNote = "With settings and Miis, games also use the emulated NAND's Wii settings and Miis. The folder needs a whole NAND for that.";
+static const char* const kWiiSavesNote = "Choose where Wii games save unless a game uses its own setting.";
+static const char* const kStartScanNote = "Off: show last time's games and open the USB drive only when needed. To find new games, use Look for games again.";
+static const char* const kEmuNandFolderNote = "Choose which drive holds the Wii copy, or use USB Loader GX's copy.";
+static const char* const kEmuNandKeepsNote = "Keep just saves, or use Wii settings and Miis too if you have a full copy.";
 static std::string ChannelIosName(const std::string& v)
 {
 	if (v == "auto" || v == "global") return tr("Automatic");
@@ -8889,6 +11944,8 @@ static std::string ServerName(const std::string& v)
 	if (v == "wiimmfi") return "Wiimmfi";
 	if (v == "wiilink") return "WiiLink WFC";
 	if (v == "altwfc") return "AltWFC";
+	if (v == "riftwii") return "RiftWFC";
+	if (v == "nossl") return "NoSSL";
 	if (v == "custom") {
 		const std::string& domain = riftwii::wii::Settings().wfc_domain;
 		if (!riftwii::valid_wfc_domain(domain)) return tr("Custom (no wfc_domain set)");
@@ -8904,16 +11961,50 @@ static std::string GameValue(const std::string& v, const std::string& global, st
 	if (v == "global") return tr("Default ({1})", {name(global)});
 	return name(v);
 }
-static std::string CheatsValue(const riftwii::GameSettings& g)
+// The cheats a launch applies: the picks of the file it uses. While the
+// chosen file is missing another stands in, and its own picks count, as
+// CheatGct applies them (picks never pass between files).
+static const std::set<std::string>& AppliedCheatNames(const FrontendState& state)
+{
+	static const std::set<std::string> none;
+	const riftwii::GameSettings& g = state.model.game;
+	if (!g.cheats || g.cheat_source.empty()) return g.cheat_names;
+	const std::string used = riftwii::wii::GameCheatPath(state.game_id, g.cheat_source, false);
+	if (used == g.cheat_source) return g.cheat_names;
+	const auto saved = g.cheat_picks.find(used);
+	return saved == g.cheat_picks.end() ? none : saved->second;
+}
+
+// File layout and the assembled code bytes are only known after the launch
+// planner runs, so the room compares XMLs, code builds and cheat names; the
+// planner's full pack check still runs before play.
+bool riftwii::wii::NetplayPackList(const FrontendState& state, NetPackList& packs, std::string& unreadable)
+{
+	packs = NetPackList{};
+	for (const auto& selection : state.model.selections()) {
+		std::string xml;
+		const auto& path = selection.xml_sd_path;
+		const bool read = is_usb_path(path) ? wii::read_usb_text(path, xml) : wii::ReadWholeFile(path, xml);
+		if (!read) {
+			unreadable = path;
+			return false;
+		}
+		net_pack_add(packs, selection, net_pack_hash(xml));
+	}
+	for (const auto& pack : state.model.packages) {
+		if (pack.enabled && pack.code_build()) net_pack_add(packs, NetPackKind::CodeBuild, pack.file, 0);
+	}
+	if (state.model.game.cheats) {
+		for (const auto& cheat : AppliedCheatNames(state)) net_pack_add(packs, NetPackKind::Codes, cheat, 0);
+	}
+	return true;
+}
+
+static std::string CheatsValue(const riftwii::GameSettings& g, const std::set<std::string>& picked)
 {
 	if (!g.cheats) return tr("Off");
-	if (g.cheat_names.empty()) return tr("On, none picked");
-	return tr("On, {1} picked", {std::to_string(g.cheat_names.size())});
-}
-static std::string CheatFileShown(const std::string& id)
-{
-	// Named as the player sees the card on a PC.
-	return riftwii::wii::GameCheatPath(id);
+	if (picked.empty()) return tr("On, none picked");
+	return tr("On, {1} picked", {std::to_string(picked.size())});
 }
 
 // The packs made for the game, as the Mods row counts them.
@@ -8931,6 +12022,15 @@ static std::size_t ShownPacks(const FrontendState& state, std::size_t* enabled =
 
 static const riftwii::wii::ImageGame* SelectedGcGame(const FrontendState& state);
 
+// The memory row's value: about how many KB RiftWii's extras take this time
+// (riftwii::wii::EstimateExtras), and whether that's a lot.
+static void SetMemoryRowValue(FlowRow& memory, const riftwii::ExtrasBudget& budget)
+{
+	memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
+	if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
+	memory.on = budget.heavy();
+}
+
 // `settingsOnly`: the Game settings page's rows (the picture, the language
 // and the rest), without the ones the game page has as tiles. File details
 // are left blank and dimmed until the page has drawn: a slow card must
@@ -8938,13 +12038,14 @@ static const riftwii::wii::ImageGame* SelectedGcGame(const FrontendState& state)
 static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows, std::vector<RowRef>& refs,
 	bool settingsOnly = false, bool readFiles = true)
 {
+	using W = RowRef::What;
 	rows.clear();
 	refs.clear();
 	// Made in any order, shown in groups (below).
 	std::vector<std::pair<FlowRow, RowRef>> made;
 	const bool ctgprOn = CtgprLocksOthers(state);
 	const auto add = [&](FlowRow row, RowRef ref) {
-		if (ctgprOn && ref.what == RowRef::What::Cheats) {
+		if (ctgprOn && ref.what == W::Cheats) {
 			row.dim = true;
 			row.on = false;
 			row.kind = FlowRow::Kind::Option;
@@ -8960,17 +12061,11 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	// Mods first: the reason most games are opened here.
 	std::size_t enabled = 0;
 	const std::size_t shown = ShownPacks(state, &enabled);
-	FlowRow mods;
-	mods.kind = FlowRow::Kind::Action;
-	mods.label = tr("Mods");
-	mods.value = shown == 0 ? tr("None") : enabled == 0 ? tr("Off") : tr("{1} switched on", {std::to_string(enabled)});
-	mods.on = enabled != 0;
-	add(mods, {RowRef::What::Mods});
+	const std::string modCount = shown == 0 ? tr("None") : enabled == 0 ? tr("Off")
+		: tr("{1} switched on", {std::to_string(enabled)});
+	add(ActionRow(tr("Mods"), modCount, enabled != 0), {W::Mods});
 	if (!state.game_id.empty()) {
-		FlowRow about;
-		about.kind = FlowRow::Kind::Action;
-		about.label = tr("About this game");
-		add(about, {RowRef::What::About});
+		add(ActionRow(tr("About this game")), {W::About});
 	}
 
 	// A pack with its own <savegame> decides where the saves go; the
@@ -8978,92 +12073,66 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	FlowRow saves;
 	saves.kind = FlowRow::Kind::Option;
 	saves.label = tr("Saves");
-	if (!state.model.pack_save_owner().empty()) {
+	if (!CtgprSaveFolder(state).empty()) {
+		saves.value = tr("SD card");
+		saves.dim = true;
+	} else if (!state.model.pack_save_owner().empty()) {
 		saves.value = tr("Kept by the pack");
 		saves.dim = true;
 	} else {
 		saves.value = SaveValue(state.model.save_mode);
 		saves.on = riftwii::wii::EffectiveSaveMode(state) != "nand";
 	}
-	add(saves, {RowRef::What::Saves});
+	add(saves, {W::Saves});
 
 	// Cheats and the picture: the same for every game, whatever its packs.
 	const riftwii::GameSettings& game = state.model.game;
 	const riftwii::LoaderSettings& global = riftwii::wii::Settings();
-	FlowRow cheats;
-	cheats.kind = FlowRow::Kind::Action;
-	cheats.label = tr("Cheats");
-	cheats.value = CheatsValue(game);
-	cheats.on = game.cheats && !game.cheat_names.empty();
-	add(cheats, {RowRef::What::Cheats});
-	FlowRow width;
-	width.kind = FlowRow::Kind::Option;
-	width.label = tr("Picture width");
-	width.value = GameValue(game.video_width, global.video_width, WidthName);
-	width.on = game.video_width != "global";
-	add(width, {RowRef::What::Width});
-	FlowRow deflicker;
-	deflicker.kind = FlowRow::Kind::Option;
-	deflicker.label = tr("Deflicker");
-	deflicker.value = GameValue(game.deflicker, global.deflicker, DeflickerName);
-	deflicker.on = game.deflicker != "global";
-	add(deflicker, {RowRef::What::Deflicker});
-	FlowRow borders;
-	borders.kind = FlowRow::Kind::Option;
-	borders.label = tr("Black borders");
-	borders.value = game.borders == "global" ? tr("Default ({1})", {BordersShortName(global.borders)})
-	                                         : BordersName(game.borders);
-	borders.on = game.borders != "global";
-	add(borders, {RowRef::What::Borders});
-	FlowRow videoMode;
-	videoMode.kind = FlowRow::Kind::Option;
-	videoMode.label = tr("Video mode");
-	videoMode.value = GameValue(game.video_mode, global.video_mode, VideoModeName);
-	videoMode.on = game.video_mode != "global";
-	add(videoMode, {RowRef::What::VideoMode});
-	FlowRow regionVideo;
-	regionVideo.kind = FlowRow::Kind::Toggle;
-	regionVideo.label = tr("Region video fix");
-	regionVideo.on = game.region_video == "on";
-	regionVideo.value = regionVideo.on ? tr("On") : tr("Off");
-	add(regionVideo, {RowRef::What::RegionVideo});
-	FlowRow aspect;
-	aspect.kind = FlowRow::Kind::Option;
-	aspect.label = tr("Aspect ratio");
-	aspect.value = GameValue(game.aspect, global.aspect, AspectName);
-	aspect.on = game.aspect != "global";
-	add(aspect, {RowRef::What::Aspect});
-	FlowRow rumble;
-	rumble.kind = FlowRow::Kind::Toggle;
-	rumble.label = tr("Rumble");
-	rumble.on = game.rumble != "off";
-	rumble.value = rumble.on ? tr("On") : tr("Off");
-	add(rumble, {RowRef::What::Rumble});
-	FlowRow speaker;
-	speaker.kind = FlowRow::Kind::Toggle;
-	speaker.label = tr("Wii Remote speaker");
-	speaker.on = game.speaker != "off";
-	speaker.value = speaker.on ? tr("On") : tr("Off");
-	add(speaker, {RowRef::What::Speaker});
-	FlowRow regionStrings;
-	regionStrings.kind = FlowRow::Kind::Toggle;
-	regionStrings.label = tr("Region strings fix");
-	regionStrings.on = game.region_strings == "on";
-	regionStrings.value = regionStrings.on ? tr("On") : tr("Off");
-	add(regionStrings, {RowRef::What::RegionStrings});
-	FlowRow language;
-	language.kind = FlowRow::Kind::Option;
-	language.label = tr("Game language");
-	language.value = GameValue(game.language, global.game_language, GameLanguageName);
-	language.on = game.language != "global";
-	add(language, {RowRef::What::Language});
+	const std::set<std::string>& cheatsPicked = AppliedCheatNames(state);
+	add(ActionRow(tr("Cheats"), CheatsValue(game, cheatsPicked), game.cheats && !cheatsPicked.empty()),
+		{W::Cheats});
+	add(MenuRow(FlowRow::Kind::Option, tr("Picture width"),
+		GameValue(game.video_width, global.video_width, WidthName), game.video_width != "global"), {W::Width});
+	add(MenuRow(FlowRow::Kind::Option, tr("Deflicker"),
+		GameValue(game.deflicker, global.deflicker, DeflickerName), game.deflicker != "global"), {W::Deflicker});
+	const std::string borderName = game.borders == "global"
+		? tr("Default ({1})", {BordersShortName(global.borders)}) : BordersName(game.borders);
+	add(MenuRow(FlowRow::Kind::Option, tr("Black borders"), borderName, game.borders != "global"), {W::Borders});
+	add(MenuRow(FlowRow::Kind::Option, tr("Video mode"),
+		GameValue(game.video_mode, global.video_mode, VideoModeName), game.video_mode != "global"), {W::VideoMode});
+	add(ToggleRow(tr("Region video fix"), game.region_video == "on"), {W::RegionVideo});
+	add(MenuRow(FlowRow::Kind::Option, tr("Aspect ratio"),
+		GameValue(game.aspect, riftwii::wii::DefaultAspectFor(state), AspectName), game.aspect != "global"), {W::Aspect});
+	add(ToggleRow(tr("Wii Remote rumble"), game.rumble != "off"), {W::Rumble});
+	add(ToggleRow(tr("Wii Remote speaker"), game.speaker != "off"), {W::Speaker});
+	// Channels on a WFS drive go straight to the
+	// system's loader, which never installs RiftWii's crash recorder.
+	const bool wfsChannel = state.use_channel && state.channel_index < state.channels.size() &&
+	                        state.channels[state.channel_index].kind.kind == riftwii::ChannelKind::Wfs;
+	if (!wfsChannel) {
+		add(ToggleRow(tr("Crash logs"), game.crash_logs != "off"), {W::GameCrashLogs});
+	}
+	// Default shows the form an enabled pack asks for, so the row says
+	// what the launch will do (state.model.effective_gc_controllers), as
+	// the other rows' "Default (...)" say what they follow.
+	const bool gcForm = riftwii::is_controller_form(game.gc_controllers);
+	const std::string gcFromPack = gcForm ? std::string() : state.model.pack_gc_controllers();
+	// The row's label says what the choice is for: the choice alone (a long
+	// "As ..." was cut off beside the arrows).
+	add(MenuRow(FlowRow::Kind::Option, tr("Controllers act as"),
+		gcForm ? GcFormName(game.gc_controllers) : GcDefaultName(gcFromPack, UsbClassicOnDefault(state)),
+		gcForm || !gcFromPack.empty()), {W::GcControllers});
+	add(ToggleRow(tr("Region strings fix"), game.region_strings == "on"), {W::RegionStrings});
+	add(MenuRow(FlowRow::Kind::Option, tr("Game language"),
+		GameValue(game.language, global.game_language, GameLanguageName), game.language != "global"), {W::Language});
 	if (state.use_usb || state.use_sd || state.use_channel) {
 		FlowRow cios;
 		cios.kind = FlowRow::Kind::Option;
 		cios.label = state.use_channel ? tr("Game IOS") : "cIOS";
 		cios.value = state.use_channel ? ChannelIosName(game.cios) : GameValue(game.cios, global.game_cios, CiosName);
-		cios.on = state.use_channel ? ChannelIosChoice(game.cios) != 0 : (game.cios != "global" && game.cios != "auto");
-		add(cios, {RowRef::What::Cios});
+		cios.on = state.use_channel ? ChannelIosChoice(game.cios) != 0
+			: (game.cios != "global" && (game.cios != "auto" || riftwii::automatic_cios_overrides(game, global)));
+		add(cios, {W::Cios});
 		if (state.use_channel) {
 			FlowRow nand;
 			nand.kind = FlowRow::Kind::Option;
@@ -9080,7 +12149,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 				nand.dim = true;
 			}
 			nand.on = game.nand_source != "auto";
-			add(nand, {RowRef::What::NandSource});
+			add(nand, {W::NandSource});
 		}
 	}
 	FlowRow server;
@@ -9100,13 +12169,9 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		server.value = GameValue(game.server, global.wfc_server, ServerName);
 		server.on = game.server != "global";
 	}
-	add(server, {RowRef::What::Server});
-	FlowRow favorite;
-	favorite.kind = FlowRow::Kind::Toggle;
-	favorite.label = tr("Favourite");
-	favorite.on = global.favorites.count(riftwii::wii::TileKey(state)) != 0;
-	favorite.value = favorite.on ? tr("On") : tr("Off");
-	add(favorite, {RowRef::What::Favorite});
+	add(server, {W::Server});
+	add(ToggleRow(tr("Favourite"), global.favorites.count(riftwii::wii::TileKey(state)) != 0),
+		{W::Favorite});
 	if (global.online && !state.game_id.empty()) {
 		FlowRow cover;
 		cover.kind = FlowRow::Kind::Action;
@@ -9118,7 +12183,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 			cover.kind = FlowRow::Kind::Info;
 			cover.dim = true;
 		}
-		add(cover, {RowRef::What::Cover});
+		add(cover, {W::Cover});
 		// Which of GameTDB's covers: some games have a second set (#384).
 		FlowRow set;
 		set.kind = FlowRow::Kind::Option;
@@ -9131,7 +12196,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 			set.kind = FlowRow::Kind::Info;
 			set.dim = true;
 		}
-		add(set, {RowRef::What::CoverSet});
+		add(set, {W::CoverSet});
 	}
 	if (!state.game_id.empty()) {
 		// Any of GameTDB's covers, kept as the player's own (wiiu#6). Also
@@ -9143,12 +12208,19 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 			pick.kind = FlowRow::Kind::Info;
 			pick.dim = true;
 		}
-		add(pick, {RowRef::What::CoverPick});
+		add(pick, {W::CoverPick});
+	}
+	if (const riftwii::Profile* profile = riftwii::wii::Profiles().find(state.profile_key)) {
+		FlowRow entry;
+		entry.kind = readFiles ? FlowRow::Kind::Action : FlowRow::Kind::Info;
+		entry.dim = !readFiles;
+		entry.label = tr("GameTDB entry");
+		entry.value = profile->gametdb_id.empty() ? tr("Automatic") : profile->gametdb_id;
+		add(entry, {W::GameTdbEntry});
 	}
 
 	// The game's own rows first, then the picture's and the rest under
 	// their names (rows the focus passes over).
-	using W = RowRef::What;
 	const auto show = [&](std::initializer_list<W> whats) {
 		for (W what : whats)
 			for (const auto& m : made)
@@ -9156,6 +12228,11 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 					rows.push_back(m.first);
 					refs.push_back(m.second);
 				}
+	};
+	// GameCube rows go straight to the list, without Wii-only restrictions.
+	const auto append = [&](W what, FlowRow row) {
+		rows.push_back(std::move(row));
+		refs.push_back({what});
 	};
 	const auto heading = [&](const char* name) {
 		FlowRow row;
@@ -9167,17 +12244,13 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	};
 	if (!settingsOnly && state.use_channel) show({W::About, W::Cheats, W::Favorite, W::Cover});
 	else if (!settingsOnly) show({W::Mods, W::About, W::Saves, W::Cheats, W::Favorite, W::Cover});
-	if (SelectedGcGame(state)) {
+	const bool gamecube = SelectedGcGame(state) != nullptr;
+	if (gamecube) {
 		// A GameCube game: none of the Wii's picture or online settings
 		// reach it; its own instead.
 		if (riftwii::kGcDriveTimingReady) {
-			FlowRow discReads;
-			discReads.kind = FlowRow::Kind::Option;
-			discReads.label = tr("Loading speed");
-			discReads.value = game.gc_disc_reads == "fast" ? tr("Fast") : tr("As on a GameCube (slower)");
-			discReads.on = game.gc_disc_reads == "drive";
-			rows.push_back(discReads);
-			refs.push_back({W::GcDiscReads});
+			append(W::GcDiscReads, MenuRow(FlowRow::Kind::Option, tr("Loading speed"),
+				game.gc_disc_reads == "fast" ? tr("Fast") : tr("As on a GameCube (slower)"), game.gc_disc_reads == "drive"));
 		}
 		FlowRow card;
 		card.kind = FlowRow::Kind::Option;
@@ -9191,8 +12264,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		card.on = !followsSettings;
 		const std::string used = riftwii::gc_card_effective(game, riftwii::wii::Settings().gc_card);
 		card.dim = (used == "real" || used == "real_b" || used == "real_b_as_a") && riftwii::wii::is_wii_u();
-		rows.push_back(card);
-		refs.push_back({W::GcCard});
+		append(W::GcCard, std::move(card));
 		FlowRow progressive;
 		progressive.kind = FlowRow::Kind::Option;
 		progressive.label = tr("Picture lines");
@@ -9209,99 +12281,69 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		else if (game.gc_progressive == "global")
 			progressive.value = tr("Default ({1})", {nowName});
 		else progressive.value = progressiveNow ? tr("On (480p)") : line240Now ? std::string("240p") : tr("Off");
-		rows.push_back(progressive);
-		refs.push_back({W::GcProgressive});
-		if (riftwii::kGcWidescreenReady) {
-			FlowRow widescreen;
-			widescreen.kind = FlowRow::Kind::Option;
-			widescreen.label = tr("Widescreen");
-			widescreen.on = game.gc_widescreen != "global";
-			const std::string widescreenNow = riftwii::gc_widescreen_on(game, console)
-				? std::string("16:9") : std::string(tr("Game's own"));
-			widescreen.value = game.gc_widescreen == "global" ? tr("Default ({1})", {widescreenNow}) : widescreenNow;
-			rows.push_back(widescreen);
-			refs.push_back({W::GcWidescreen});
+		append(W::GcProgressive, std::move(progressive));
+		FlowRow widescreen;
+		widescreen.kind = FlowRow::Kind::Option;
+		widescreen.label = tr("Widescreen");
+		// A game on gxpatches' list keeps its own picture whatever is
+		// picked: the row is dimmed and A says why.
+		widescreen.dim = riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no;
+		widescreen.on = game.gc_widescreen != "global" && !widescreen.dim;
+		const std::string widescreenNow = riftwii::gc_widescreen_on(game, state.game_id, console)
+			? std::string("16:9") : GcNotWideName(game, state.game_id, console);
+		if (widescreen.dim) widescreen.value = tr("Not for this game");
+		else if (game.gc_widescreen == "global") widescreen.value = tr("Default ({1})", {widescreenNow});
+		else widescreen.value = widescreenNow;
+		append(W::GcWidescreen, std::move(widescreen));
+		append(W::GcLan, MenuRow(FlowRow::Kind::Option, tr("LAN play"),
+			GcLanName(game.gc_lan, game.gc_lan_host), game.gc_lan != "off"));
+		// Only a host chooses whether its room is listed on riftwii.com/rooms:
+		// the meeting server fixes that when the room is created.
+		if (game.gc_lan == "host") {
+			const bool listingOn = game.gc_lan_public == "on";
+			append(W::GcLanPublic, MenuRow(FlowRow::Kind::Option, tr("Room"),
+				listingOn ? tr("Public") : tr("Unlisted"), listingOn));
 		}
-		FlowRow sharp;
-		sharp.kind = FlowRow::Kind::Option;
-		sharp.label = tr("Sharper picture");
-		sharp.on = game.gc_sharp == "on";
-		sharp.value = sharp.on ? tr("On") : tr("Off (as made)");
-		rows.push_back(sharp);
-		refs.push_back({W::GcSharp});
-		FlowRow width;
-		width.kind = FlowRow::Kind::Option;
-		width.label = tr("Picture width");
-		width.on = game.gc_width != "global";
-		width.value = GameValue(game.gc_width, global.video_width, WidthName);
-		rows.push_back(width);
-		refs.push_back({W::GcWidth});
+		const bool sharpOn = game.gc_sharp == "on";
+		append(W::GcSharp, MenuRow(FlowRow::Kind::Option, tr("Sharper picture"),
+			sharpOn ? tr("On") : tr("Off (as made)"), sharpOn));
+		append(W::GcWidth, MenuRow(FlowRow::Kind::Option, tr("Picture width"),
+			GameValue(game.gc_width, global.video_width, WidthName), game.gc_width != "global"));
 		// 50 or 60 Hz is a European game's question only.
 		if (riftwii::gc_pal_game(state.game_id)) {
-			FlowRow speed;
-			speed.kind = FlowRow::Kind::Option;
-			speed.label = tr("Game speed");
-			speed.on = game.gc_speed == "60";
-			speed.value = speed.on ? tr("Smoother (60 Hz)") : tr("As made (50 Hz)");
-			rows.push_back(speed);
-			refs.push_back({W::GcSpeed});
+			const bool speedOn = game.gc_speed == "60";
+			append(W::GcSpeed, MenuRow(FlowRow::Kind::Option, tr("Game speed"),
+				speedOn ? tr("Smoother (60 Hz)") : tr("As made (50 Hz)"), speedOn));
 		}
-		FlowRow volume;
-		volume.kind = FlowRow::Kind::Option;
-		volume.label = tr("Volume boost");
-		volume.on = riftwii::gc_volume_boost_db(game) != 0;
-		volume.value = GcVolumeName(game.gc_volume);
-		rows.push_back(volume);
-		refs.push_back({W::GcVolume});
-		FlowRow language;
-		language.kind = FlowRow::Kind::Option;
-		language.label = tr("Game language");
-		language.on = game.gc_language != "global";
+		append(W::GcVolume, MenuRow(FlowRow::Kind::Option, tr("Volume boost"),
+			GcVolumeName(game.gc_volume), riftwii::gc_volume_boost_db(game) != 0));
 		const int languageNumber = riftwii::gc_language_number(game, console);
 		const std::string languageNow = GcLanguageName(languageNumber >= 0 ? riftwii::kGcLanguages[languageNumber] : "game");
-		language.value = game.gc_language == "global" ? tr("Default ({1})", {languageNow}) : languageNow;
-		rows.push_back(language);
-		refs.push_back({W::GcLanguage});
-		FlowRow controls;
-		controls.kind = FlowRow::Kind::Action;
-		controls.label = tr("Controls");
-		rows.push_back(controls);
-		refs.push_back({W::GcControls});
-		if (settingsOnly) show({W::Cover, W::CoverSet, W::CoverPick});
-		if (settingsOnly) {
-			FlowRow reset;
-			reset.kind = FlowRow::Kind::Action;
-			reset.label = tr("Use default options for this game");
-			rows.push_back(reset);
-			refs.push_back({W::ResetOptions});
-		}
-		return;
+		append(W::GcLanguage, MenuRow(FlowRow::Kind::Option, tr("Game language"),
+			game.gc_language == "global" ? tr("Default ({1})", {languageNow}) : languageNow, game.gc_language != "global"));
+		append(W::GcControls, ActionRow(tr("Controls")));
+	} else {
+		heading(tr("Picture"));
+		show({W::Width, W::Deflicker, W::Borders, W::VideoMode, W::RegionVideo, W::Aspect});
+		heading(tr("Other"));
+		if (settingsOnly && GameRowNotApplied(state.game_id, W::Cheats)) show({W::Cheats});
+		show({W::Language, W::RegionStrings, W::Cios, W::Server, W::Rumble, W::Speaker, W::GameCrashLogs, W::GcControllers});
 	}
-	heading(tr("Picture"));
-	show({W::Width, W::Deflicker, W::Borders, W::VideoMode, W::RegionVideo, W::Aspect});
-	heading(tr("Other"));
-	if (settingsOnly && GameRowNotApplied(state.game_id, W::Cheats)) show({W::Cheats});
-	show({W::Language, W::RegionStrings, W::Cios, W::Server, W::Rumble, W::Speaker});
-	if (settingsOnly) show({W::Cover, W::CoverSet, W::CoverPick});
-	// What RiftWii's extras take of the game's memory this time.
-	const riftwii::ExtrasBudget budget = riftwii::wii::EstimateExtras(state);
-	if (!budget.pieces.empty() && !state.use_channel) {
-		FlowRow memory;
-		// A memory estimate is a fact; focus still shows its advice below.
-		memory.kind = FlowRow::Kind::Info;
-		memory.label = tr("Memory for RiftWii's extras");
-		memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
-		if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
-		memory.on = budget.heavy();
-		rows.push_back(memory);
-		refs.push_back({W::Memory});
+	if (settingsOnly) show({W::Cover, W::CoverSet, W::CoverPick, W::GameTdbEntry});
+	if (!gamecube) {
+		// What RiftWii's extras take of the game's memory this time.
+		const riftwii::ExtrasBudget budget = riftwii::wii::EstimateExtras(state);
+		if (!budget.pieces.empty() && !state.use_channel) {
+			FlowRow memory;
+			// A memory estimate is a fact; focus still shows its advice below.
+			memory.kind = FlowRow::Kind::Info;
+			memory.label = tr("Memory for RiftWii's extras");
+			SetMemoryRowValue(memory, budget);
+			append(W::Memory, std::move(memory));
+		}
 	}
 	if (settingsOnly) {
-		FlowRow reset;
-		reset.kind = FlowRow::Kind::Action;
-		reset.label = tr("Use default options for this game");
-		rows.push_back(reset);
-		refs.push_back({W::ResetOptions});
+		append(W::ResetOptions, ActionRow(tr("Use default options for this game")));
 	}
 }
 
@@ -9332,12 +12374,9 @@ static bool MakeSdImage(const FrontendState& state, const riftwii::LaunchPackage
 	riftwii::wii::VsdMakePlan plan;
 	std::string error;
 	bool ok;
-	{
-		PopupBox box(tr("SD image"), tr("Looking at the build's files..."));
-		ResumeGui();
+	RunBehindBox(tr("SD image"), tr("Looking at the build's files..."), [&] {
 		ok = riftwii::wii::PlanVsdMake(p.file, state.game_id, plan, error);
-		HaltGui();
-	}
+	});
 	if (!ok) {
 		ShowPopup(tr("No SD image made"), error, tr("OK"));
 		return false;
@@ -9405,10 +12444,7 @@ static bool MakeSdImage(const FrontendState& state, const riftwii::LaunchPackage
 // The game picked, when it is a GameCube one (on the SD card or the USB drive).
 static const riftwii::wii::ImageGame* SelectedGcGame(const FrontendState& state)
 {
-	const riftwii::wii::ImageGame* game = nullptr;
-	if (state.use_sd && state.sd_index < state.sd_catalog.games.size()) game = &state.sd_catalog.games[state.sd_index];
-	else if (state.use_usb && state.usb_index < state.usb_catalog.games.size())
-		game = &state.usb_catalog.games[state.usb_index];
+	const auto* game = SelectedImage(state, riftwii::wii::ImageDevice::Sd);
 	return game && game->gamecube ? game : nullptr;
 }
 
@@ -9445,22 +12481,10 @@ static void ShowCompatReport(const FrontendState& state)
 	const std::size_t hash = link.find('#');
 	riftwii::QrCode code;
 	const bool made = riftwii::make_qr(link, code) && code.size != 0;
-	constexpr int kModule = 4;
-	const int side = made ? QrImage::Side(code, kModule) : 0;
-	QrImage qr(code, 588 - 16 - side, 150, kModule);
-	PopupBox box(tr("Report how it runs"),
+	ShowQrPopup(code, 4, tr("Report how it runs"),
 		std::string(made ? tr("Scan the code with a phone to report how this game runs. The form opens with the game filled in. Or go to:")
 				 : tr("Go to this link to report how this game runs. The form opens with the game filled in:")) +
-			"\n" + link.substr(0, hash) + "\n" + link.substr(hash),
-		tr("OK"));
-	if (made) box.Add(&qr, 588 - 16 - side - 56 - 16);
-	box.Wait();
-}
-
-static std::string ImageGameName(const riftwii::wii::ImageGame& game)
-{
-	if (!game.display.empty()) return game.display;
-	return game.title.empty() ? game.id : game.title;
+			"\n" + link.substr(0, hash) + "\n" + link.substr(hash));
 }
 
 // The game a patch makes its game from, when it is listed.
@@ -9484,8 +12508,7 @@ static std::string GcBuildTime(std::uint64_t bytes)
 	return tr("About {1}-{2} minutes", {std::to_string(std::max(1u, fast)), std::to_string(slow)});
 }
 
-// Room and time for the Play tile and the box that asks: "1.4 GB · about
-// 6 minutes", from the original's size (0 when it cannot be opened).
+// The original image's size in bytes, or 0 if it cannot be opened.
 static std::uint64_t GcBuildBytes(const riftwii::wii::ImageGame& patch)
 {
 	riftwii::wii::GcImage image{patch.path, patch.id, patch.gc_patch_source};
@@ -9607,6 +12630,7 @@ static bool PrepareGcGameInMenu(FrontendState& state)
 	// The entry now is the prepared image, so the launch starts it as any other.
 	game.path = image.path;
 	game.gc_patch_source.clear();
+	RememberLibrary(state);
 	return true;
 }
 
@@ -9864,7 +12888,7 @@ static bool ShowGcControls(bool starting)
 static std::string GcLeaveLine()
 {
 	const std::vector<GcControlsCard> cards = GcControlsCards();
-	return cards.empty() ? std::string(tr("Hold HOME for two seconds to leave the game.")) : cards.front().leave;
+	return cards.front().leave;
 }
 
 // Before a game's memory card changes between its own and the shared one.
@@ -9895,10 +12919,7 @@ static bool ShowGcControlsOnce(const FrontendState& state)
 	if (!ShowGcControls(true)) return false;
 	mkdir("sd:/riftwii", 0777);
 	mkdir("sd:/riftwii/gc", 0777);
-	if (FILE* f = std::fopen(kMarker, "w")) {
-		std::fprintf(f, "shown\n");
-		std::fclose(f);
-	}
+	WriteMarker(kMarker, "shown");
 	return true;
 }
 
@@ -9942,18 +12963,18 @@ static bool GcCardIsRealSlotA(const std::string& card)
 static std::string GcRealSlotANote(const std::string& card)
 {
 	if (card == "real_b_as_a")
-		return tr("This game uses the real card in slot B as its slot A. Its saves are not on the SD card.");
-	return tr("This game uses the real card in slot A. Its saves are not on the SD card.");
+		return tr("This game uses the card in slot B as slot A, not the SD card.");
+	return tr("This game saves to the card in slot A, not the SD card.");
 }
 
-// The game's card, named as the loader names it (gcnative.cpp): its own
-// file, or the shared one when the game's Memory card option says so (a
-// named card, cards/named or named-jp, is GcCardPath's own case).
 static bool GcCardShared(const FrontendState& state)
 {
 	return EffectiveGcCard(state) == "shared";
 }
 
+// The game's card, named as the loader names it (gcnative.cpp): its own
+// file, or the shared one when the game's Memory card option says so (a
+// named card, cards/named or named-jp, is GcCardPath's own case).
 static std::string GcCardPath(const FrontendState& state)
 {
 	const std::string source = EffectiveGcCard(state);
@@ -10010,8 +13031,8 @@ static bool GcCardFull(const FrontendState& state)
 static std::string GcCardFullNote(const FrontendState& state)
 {
 	return GcCardShared(state)
-		? tr("The card is full: this game can't save. Make room on the Memory Card page or use its own card.")
-		: tr("The memory card is full: this game can't save. Delete or copy saves on the Memory Card page to make room.");
+		? tr("The card is full. Make room on the Memory Card page or use a different card to save.")
+		: tr("The card is full. Free up space on the Memory Card page before you play.");
 }
 
 // The icons of a card's saves as textures (32x32 RGB5A3, 2 KB each) for
@@ -10141,6 +13162,24 @@ static riftwii::GcBackupResult BackupMenuCard(const std::string& path, const std
 	return failed;
 }
 
+static riftwii::GcBackupStamp MenuCardStamp()
+{
+	const time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	return riftwii::gc_backup_stamp(local);
+}
+
+static void LogCardBackup(const std::string& cardPath, const std::string& folder,
+	const riftwii::GcBackupResult& before, const char* reason)
+{
+	if (before.what == riftwii::GcBackupResult::What::Made)
+		logf("GameCube card %s: backed up to %s/%s %s\n", cardPath.c_str(), folder.c_str(), before.name.c_str(), reason);
+	for (const std::string& old : before.pruned)
+		logf("GameCube card %s: oldest backup %s/%s deleted, to keep the newest %u\n", cardPath.c_str(), folder.c_str(),
+			old.c_str(), static_cast<unsigned>(riftwii::kGcBackupsKept));
+}
+
 // The SD card folders a card file goes in, made when missing: a named
 // card's (cards/named, cards/named-jp) is made only when a game starts, and
 // the menu may write to the card first (a copy, a Nintendont save).
@@ -10177,27 +13216,13 @@ static std::string GcSaveName(const riftwii::GcSave& save, bool shiftJis)
 // "10/16/2026": a save's time, seconds since 2000-01-01.
 static std::string GcSaveDate(std::uint32_t seconds)
 {
-	// Whole years, then whole months, from 2000 (a leap year every fourth,
-	// enough until 2100).
-	std::uint32_t days = seconds / 86400;
-	unsigned year = 2000;
-	for (;;) {
-		const std::uint32_t inYear = year % 4 == 0 ? 366 : 365;
-		if (days < inYear) break;
-		days -= inYear;
-		++year;
-	}
-	static const unsigned kMonthDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-	unsigned month = 0;
-	for (; month < 11; ++month) {
-		const std::uint32_t inMonth = kMonthDays[month] + (month == 1 && year % 4 == 0 ? 1 : 0);
-		if (days < inMonth) break;
-		days -= inMonth;
-	}
+	const time_t when = static_cast<time_t>(riftwii::kWiiEpochUnix + seconds);
+	struct tm date;
+	if (!gmtime_r(&when, &date)) return {};
 	// A whole date in the language's own order: month, day and year are
 	// {1}, {2} and {3} ("10/16/2026"; "16/10/2026", "2026/10/16").
-	return tr("{1}/{2}/{3}", {std::to_string(month + 1), std::to_string(static_cast<unsigned>(days) + 1),
-		std::to_string(year)});
+	return tr("{1}/{2}/{3}", {std::to_string(date.tm_mon + 1), std::to_string(date.tm_mday),
+		std::to_string(date.tm_year + 1900)});
 }
 
 // A save's own file name on the SD card: "GMSE01-Sunshine save.gci", with
@@ -10284,14 +13309,14 @@ using PageAside = std::function<void(const std::function<void()>&)>;
 // (with the GUI halted); it returns true to leave.
 // `rowHeight`, when given, makes the rows that tall, for rows with a
 // second line (FlowRow::detail).
+// `tick`, when given, is called each turn of the page with the focused row
+// (and the GUI halted), for rows that change while the page is open: it
+// returns the row to focus after changing them, or -1 when it did not.
 static void RunRowPage(const std::string& title, const std::string& subtitle, std::vector<FlowRow>& rows,
 		       const std::function<std::string(int)>& note, const std::function<bool(int, const PageAside&)>& act,
-		       const std::function<std::string()>& status = nullptr, int rowHeight = 0, int initial = 0)
+		       const std::function<std::string()>& status = nullptr, int rowHeight = 0, int initial = 0,
+		       const skin::Tex* icon = &skin::iconSaves, const std::function<int(int)>& tick = nullptr)
 {
-	GuiText titleTxt(title.c_str(), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
-	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconSaves);
 	const std::string sub = FlatCapped(subtitle, 40);
 	GuiText subTxt(sub.c_str(), 16, skin::kInkDim);
 	subTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
@@ -10300,94 +13325,181 @@ static void RunRowPage(const std::string& title, const std::string& subtitle, st
 	GuiText statusTxt(status ? status().c_str() : "", 14, skin::kInkDim);
 	statusTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	statusTxt.SetPosition(-40, 48);
-	NoteCard noteCard;
-	// Taller rows fit fewer in the same space: four of 56 where five of 44 go.
-	GuiFlowList list(44, 84, 540, rowHeight > 0 ? 4 : 5);
-	if (rowHeight > 0) list.SetRowHeight(rowHeight);
-	list.SetCards(true);
-	list.SetRows(&rows);
-	list.Select(initial);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Select"));
-
+	RowPage frame(title.c_str(), icon, rows, initial, {}, rowHeight);
+	frame.prompts.Add("A", tr("Select"));
 	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&pageIcon);
-	w.Append(&titleTxt);
-	w.Append(&subTxt);
-	if (status) w.Append(&statusTxt);
-	w.Append(&noteCard);
-	w.Append(&list);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	mainWindow->Append(&w);
-	ResumeGui();
+	frame.Open(&subTxt, status ? &statusTxt : nullptr);
 
 	// A nested page ends with the GUI halted, as `act` was called.
 	const PageAside aside = [&](const std::function<void()>& nested) {
-		transition::Hold(transition::Kind::SlideForward);
-		mainWindow->Remove(&w);
-		nested();
-		HaltGui();
-		transition::Hold(transition::Kind::SlideBack);
-		mainWindow->Append(&w);
+		OpenPage(frame.window, [&] {
+			nested();
+			HaltGui();
+		});
 	};
 
 	int shownRow = -1;
 	bool done = false;
 	while (!done) {
-		usleep(10000);
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int row = list.Selected();
+		frame.Wait();
+		// No row here steps back: - (Y) would stay a waiting press and hold
+		// `tick` off until the next A.
+		frame.list.GetClickedBack();
+		// Not under a press: that was made on the rows as they are.
+		if (tick && !frame.list.HasPress()) {
+			const int focus = tick(frame.list.Selected());
+			if (focus >= 0) {
+				frame.list.Refresh();
+				frame.list.Select(focus);
+				shownRow = -1;
+			}
+		}
+		const int row = frame.list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < rows.size()) {
 			shownRow = row;
-			noteTxt.SetText(note(row).c_str());
+			frame.noteTxt.SetText(note(row).c_str());
 		}
-		const int acted = list.GetClicked();
+		const int acted = frame.list.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < rows.size()) {
 			done = act(acted, aside);
 			// What was pressed in a page or popup opened from here is not
 			// this page's: B there must not also leave this one.
-			list.GetClicked();
-			list.GetClickedBack();
-			prompts.GetClicked();
-			backBtn.button.ResetState();
+			frame.list.GetClicked();
+			frame.list.GetClickedBack();
+			frame.backBtn.button.ResetState();
 			if (status) statusTxt.SetText(status().c_str());
-			list.Refresh();
-			if (!rows.empty()) list.Select(std::min<int>(acted, static_cast<int>(rows.size()) - 1));
+			frame.list.Refresh();
+			if (!rows.empty()) frame.list.Select(std::min<int>(acted, static_cast<int>(rows.size()) - 1));
 			shownRow = -1;
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (backBtn.Clicked()) done = true;
+		if (frame.backBtn.Clicked()) done = true;
 		ResumeGui();
 	}
 	HaltGui();
-	mainWindow->Remove(&w);
+	mainWindow->Remove(&frame.window);
+}
+
+// The game page's note for Saves: CTGP-R's own folder when it starts natively.
+static std::string SaveNoteFor(const FrontendState& state, bool read_again = false)
+{
+	const std::string folder = CtgprSaveFolder(state);
+	if (!folder.empty())
+		return tr("CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.", {folder});
+	return SaveNote(state.model, state.game_id, read_again);
+}
+// A file with a backup's name is none: put in place, the game would find a
+// file where its save folder belongs.
+static bool IsSaveBackupFolder(const std::string& path)
+{
+	struct stat entry = {};
+	return stat(path.c_str(), &entry) == 0 && S_ISDIR(entry.st_mode);
+}
+
+// The older saves kept in the game's "SD, from Wii save" folder (a netplay
+// save kept over it, or a downloaded one), beside its data folder: each
+// row's title folder and backup, newest first.
+struct WiiSaveBackupRow {
+	std::string titleDir;
+	riftwii::SaveBackup backup;
+};
+
+static std::vector<WiiSaveBackupRow> WiiSaveBackups(const std::string& id)
+{
+	std::vector<WiiSaveBackupRow> found;
+	const riftwii::SaveOverride sd = riftwii::resolve_save_override("separate", "", id);
+	if (sd.dir.empty()) return found;
+	for (const std::uint32_t type : {riftwii::kSaveDiscTitle, riftwii::kSaveDiscChannelTitle}) {
+		const std::string titleDir = sd.dir + riftwii::save_wii_title_path(id, type);
+		DIR* d = opendir(titleDir.c_str());
+		if (!d) continue;
+		std::vector<std::string> names;
+		unsigned seen = 0;
+		while (dirent* e = readdir(d)) {
+			if (++seen > 2000) break;
+			names.push_back(e->d_name);
+		}
+		closedir(d);
+		for (const riftwii::SaveBackup& b : riftwii::save_backups(names)) {
+			if (IsSaveBackupFolder(titleDir + "/" + b.name)) found.push_back(WiiSaveBackupRow{titleDir, b});
+		}
+	}
+	std::sort(found.begin(), found.end(), [](const WiiSaveBackupRow& a, const WiiSaveBackupRow& b) {
+		return a.backup.stamp != b.backup.stamp ? a.backup.stamp > b.backup.stamp : a.backup.serial > b.backup.serial;
+	});
+	if (found.size() > 50) found.resize(50);
+	return found;
+}
+
+// Picking one puts it back as the save in use; the save in use becomes a
+// backup in turn, so a restore can be undone the same way.
+static void MenuRestoreWiiSave(FrontendState& state)
+{
+	const std::vector<WiiSaveBackupRow> backups = WiiSaveBackups(state.game_id);
+	if (backups.empty()) return;
+	std::vector<FlowRow> rows;
+	for (const WiiSaveBackupRow& b : backups) {
+		rows.push_back(ActionRow(riftwii::save_backup_date(b.backup.stamp)));
+	}
+	const auto note = [&](int) -> std::string {
+		return tr("Press A to put this game's SD save back to how it was then. The save as it is now is kept as a backup first.");
+	};
+	const auto act = [&](int row, const PageAside&) {
+		const WiiSaveBackupRow& b = backups[static_cast<std::size_t>(row)];
+		const std::string when = riftwii::save_backup_date(b.backup.stamp);
+		if (ShowPopup(tr("Restore this save?"),
+			tr("Your SD save goes back to how it was on {1}. Your save as it is now is kept as a copy first, so you can come back to it.", {when}),
+			tr("Restore"), tr("Cancel")) != 0) return false;
+		const riftwii::SavePublishOps ops = SdSaveMoves();
+		const std::string target = b.titleDir + "/data";
+		const std::string keep = riftwii::save_backup_path(b.titleDir, SaveBackupStamp(), ops.exists);
+		std::string error;
+		if (keep.empty()) {
+			logf("Saves: no free backup name in %s\n", b.titleDir.c_str());
+			ShowPopup(tr("Restore an older save"), tr("This save has too many backups. Delete some old ones on a computer first."), tr("OK"));
+			return false;
+		}
+		const std::string older = b.titleDir + "/" + b.backup.name;
+		if (!IsSaveBackupFolder(older)) {
+			error = "it is no longer a folder on the card";
+		} else if (riftwii::save_publish(older, target, keep, true, ops, error)) {
+			logf("Saves: %s's SD save restored from %s; the one it replaced is %s\n", state.game_id.c_str(),
+				b.backup.name.c_str(), keep.c_str());
+			ShowPopup(tr("Restore an older save"), tr("Done."), tr("OK"));
+			return true;
+		}
+		logf("Saves: restoring %s for %s failed: %s\n", b.backup.name.c_str(), state.game_id.c_str(), error.c_str());
+		ShowPopup(tr("Restore an older save"), tr("The save could not be restored. See session.log for details."), tr("OK"));
+		return false;
+	};
+	RunRowPage(tr("Restore an older save"), GameTitle(state), rows, note, act, nullptr, 56);
 }
 
 // Where new Wii saves go. The tile opens this page instead of cycling:
 // the current choice is lit, A picks it and stays, B leaves it unchanged.
 // Saves already made stay where they are.
+static void MenuGetSave(FrontendState& state);
+
 static void MenuWiiSaves(FrontendState& state)
 {
 	static const char* const kModes[] = {"global", "nand", "separate", "fresh", "emunand"};
 	constexpr int kModeCount = 5;
-	const bool kept = !state.model.pack_save_owner().empty();
-	std::vector<FlowRow> rows(kModeCount);
+	// CTGP-R started natively keeps its save in its own SD folder whatever is
+	// picked here (RunLaunch), so the page is shown as a pack's that keeps its own.
+	const std::string ctgprFolder = CtgprSaveFolder(state);
+	const bool kept = !state.model.pack_save_owner().empty() || !ctgprFolder.empty();
+	// Get a save first, where it is seen; the locations under it (row
+	// i + 1 is kModes[i]).
+	constexpr int kGetRow = 0;
+	// Restore an older save last, when the game's SD folder has backups.
+	bool canRestore = !kept && !WiiSaveBackups(state.game_id).empty();
+	const int restoreRow = kModeCount + 1;
+	std::vector<FlowRow> rows(kModeCount + 1 + (canRestore ? 1 : 0));
 	for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
+	rows[kGetRow].label = tr("Get a save");
+	if (canRestore) rows[static_cast<std::size_t>(restoreRow)].label = tr("Restore an older save");
 	for (int i = 0; i < kModeCount; ++i) {
-		rows[static_cast<std::size_t>(i)].label = SaveValue(kModes[i]);
-		rows[static_cast<std::size_t>(i)].dim = kept;
+		rows[static_cast<std::size_t>(i + 1)].label = SaveValue(kModes[i]);
+		rows[static_cast<std::size_t>(i + 1)].dim = kept;
 	}
 	int current = 0;
 	while (current < kModeCount && state.model.save_mode != kModes[current]) ++current;
@@ -10399,22 +13511,39 @@ static void MenuWiiSaves(FrontendState& state)
 			r.on = false;
 			r.value.clear();
 		}
-		rows[static_cast<std::size_t>(inUse)].on = true;
-		rows[static_cast<std::size_t>(inUse)].value = tr("In use");
+		rows[static_cast<std::size_t>(inUse + 1)].on = true;
+		rows[static_cast<std::size_t>(inUse + 1)].value = tr("In use");
 	};
 	if (!kept) mark(current);
 	// Read the shared-saves folder from this SD card now: the card may have
 	// been swapped since it was last looked up.
 	if (!kept) SharedNandFor(state.game_id, true);
 	const auto note = [&](int row) -> std::string {
-		if (kept) return tr("This pack keeps its own saves. Turn it off to choose here.");
-		const std::string shown = kModes[row];
-		const bool fresh = row == current;
+		if (row == kGetRow) return tr("Download a save for this game. The current save is backed up first.");
+		if (canRestore && row == restoreRow)
+			return tr("Put this game's SD save back to an older one: the save a RiftPlay save or a download replaced.");
+		if (kept) return SaveNoteFor(state);
+		const std::string shown = kModes[row - 1];
+		const bool fresh = row - 1 == current;
 		return SaveNote(state.model, state.game_id, !fresh, &shown) + " " + tr("Changing this never moves or deletes saves already made.");
 	};
-	RunRowPage(tr("Save location"), GameTitle(state), rows, note, [&](int pickedRow, const auto&) {
+	RunRowPage(tr("Save location"), GameTitle(state), rows, note, [&](int pickedRow, const PageAside& aside) {
+		if (pickedRow == kGetRow) {
+			aside([&] { MenuGetSave(state); });
+			// A download that replaced a save leaves a backup: offer it now.
+			if (!kept && !canRestore && !WiiSaveBackups(state.game_id).empty()) {
+				canRestore = true;
+				rows.push_back(ActionRow(tr("Restore an older save")));
+			}
+			return false;
+		}
+		if (canRestore && pickedRow == restoreRow) {
+			aside([&] { MenuRestoreWiiSave(state); });
+			return false;
+		}
 		if (kept) return false;
-		const std::string picked = kModes[pickedRow];
+		const int mode = pickedRow - 1;
+		const std::string picked = kModes[mode];
 		const std::string previous = state.model.save_mode;
 		state.model.save_mode = picked;
 		std::string error;
@@ -10424,11 +13553,11 @@ static void MenuWiiSaves(FrontendState& state)
 			ShowPopup(tr("Save location"), tr("Could not save the settings to the SD card."), tr("OK"));
 			return false;
 		}
-		mark(pickedRow);
-		current = pickedRow;
+		mark(mode);
+		current = mode;
 		logf("Save location: %s picked for %s, earlier saves stay where they are\n", picked.c_str(), state.game_id.c_str());
 		return false;
-	}, nullptr, 0, current);
+	}, nullptr, 0, current + 1);
 }
 
 // The .gci files in sd:/riftwii/gc/saves, sorted, at most 200.
@@ -10474,35 +13603,12 @@ static bool PickGciFile(const std::vector<std::string>& names, std::string& path
 // Restore an older save: the backups the loader makes of a GameCube game's
 // memory card before each start (riftwii/gcbackup.hpp).
 
-// A backup's date, as GcSaveDate writes one.
-static std::string GcBackupDate(const riftwii::GcBackupStamp& stamp)
-{
-	return tr("{1}/{2}/{3}", {std::to_string(stamp.month), std::to_string(stamp.day), std::to_string(stamp.year)});
-}
-
 // A backup's date and time: the time as Home's clock writes it (the Clock
 // setting); a second backup in the same minute gets its number.
 static std::string GcBackupWhen(const riftwii::GcBackupStamp& stamp)
 {
-	const std::string date = GcBackupDate(stamp);
-	char minutes[4];
-	snprintf(minutes, sizeof(minutes), "%02u", stamp.minute % 60);
-	const unsigned hour12 = stamp.hour % 12 == 0 ? 12 : stamp.hour % 12;
-	const bool morning = stamp.hour < 12;
-	const char* const ampm = morning ? "{1}:{2} AM" : "{1}:{2} PM";
-	const std::string& mode = riftwii::wii::Settings().clock;
-	std::string timeText;
-	if (mode == "24") {
-		timeText = std::to_string(stamp.hour) + ":" + minutes;
-	} else if (mode == "12") {
-		// The language's own 12-hour way, unless it writes the 24-hour
-		// hour: then the English one, as ClockText does.
-		const std::string own = tr(ampm);
-		timeText = own.find("{1}") != std::string::npos ? tr(ampm, {std::to_string(hour12), minutes, std::to_string(hour12)})
-			: std::to_string(hour12) + ":" + minutes + (morning ? " AM" : " PM");
-	} else {
-		timeText = tr(ampm, {std::to_string(hour12), minutes, std::to_string(stamp.hour)});
-	}
+	const std::string date = tr("{1}/{2}/{3}", {std::to_string(stamp.month), std::to_string(stamp.day), std::to_string(stamp.year)});
+	const std::string timeText = TimeText(stamp.hour, stamp.minute % 60);
 	std::string when = date + " \xC2\xB7 " + timeText;
 	if (stamp.serial >= 2) when += " (" + std::to_string(stamp.serial) + ")";
 	return when;
@@ -10527,11 +13633,8 @@ static bool RestoreGcBackup(const std::string& cardPath, const std::string& fold
 		ShowPopup(tr("Save not restored"), tr("That copy is damaged, so your save was not changed."), tr("OK"));
 		return false;
 	}
-	const time_t now = time(nullptr);
-	struct tm local;
-	localtime_r(&now, &local);
 	// Marked as the undo copy, which the list names "before you restored".
-	riftwii::GcBackupStamp stamp = riftwii::gc_backup_stamp(local);
+	auto stamp = MenuCardStamp();
 	stamp.undo = true;
 	// The copy being restored is not pruned to make room for the undo one.
 	const std::string source = from.substr(from.rfind('/') + 1);
@@ -10543,11 +13646,7 @@ static bool RestoreGcBackup(const std::string& cardPath, const std::string& fold
 			{FlatCapped(before.error, 120)}), tr("OK"));
 		return false;
 	}
-	if (before.what == riftwii::GcBackupResult::What::Made)
-		logf("GameCube card %s: backed up to %s/%s before the restore\n", cardPath.c_str(), folder.c_str(), before.name.c_str());
-	for (const std::string& old : before.pruned)
-		logf("GameCube card %s: oldest backup %s/%s deleted, to keep the newest %u\n", cardPath.c_str(), folder.c_str(),
-			old.c_str(), static_cast<unsigned>(riftwii::kGcBackupsKept));
+	LogCardBackup(cardPath, folder, before, "before the restore");
 	// A card that was never made: its folder may be missing too
 	// (OverwriteMenuCard makes it).
 	if (!OverwriteMenuCard(cardPath, bytes, why)) {
@@ -10599,9 +13698,7 @@ static std::vector<std::string> ListNamedGcCards(bool shiftJis)
 		if (names.size() < 200) names.push_back(name);
 	}
 	closedir(dir);
-	std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
-		return LowerAscii(a) < LowerAscii(b);
-	});
+	std::sort(names.begin(), names.end(), riftwii::sort_name_less);
 	return names;
 }
 
@@ -10609,14 +13706,7 @@ static std::vector<std::string> ListNamedGcCards(bool shiftJis)
 static bool AskGcCardName(std::string& name)
 {
 	GuiSearchKeys keys(std::string(), tr("Name the new card"), riftwii::kGcCardNameMax);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	AskKeys(keys);
 	if (keys.Result() < 0) return false;
 	name = keys.Text();
 	return true;
@@ -10641,23 +13731,11 @@ static NamedCardPick MenuPickNamedGcCard(const std::string& gameId, std::string&
 		names.insert(names.begin(), name);
 	std::vector<FlowRow> rows;
 	for (const std::string& n : names) {
-		FlowRow row;
-		row.kind = FlowRow::Kind::Action;
-		row.label = n;
-		row.on = isGameCard(n);
-		row.value = row.on ? tr("In use") : tr("Pick");
-		rows.push_back(row);
+		const bool inUse = isGameCard(n);
+		rows.push_back(ActionRow(n, inUse ? tr("In use") : tr("Pick"), inUse));
 	}
-	FlowRow newCard;
-	newCard.kind = FlowRow::Kind::Action;
-	newCard.label = tr("New card");
-	newCard.value = tr("Add");
-	rows.push_back(newCard);
-	FlowRow other;
-	other.kind = FlowRow::Kind::Action;
-	other.label = tr("Other kinds of card");
-	other.value = tr("Switch");
-	rows.push_back(other);
+	rows.push_back(ActionRow(tr("New card"), tr("Add")));
+	rows.push_back(ActionRow(tr("Other kinds of card"), tr("Switch")));
 	const std::size_t newRow = names.size();
 	const std::size_t otherRow = names.size() + 1;
 
@@ -10846,10 +13924,7 @@ static bool GcDolphinImport(const FrontendState& state, const std::string& cardP
 	// The copy is made only now that there is something to add (still before
 	// anything is written), so a second try that finds nothing new makes none.
 	const std::string folder = GcBackupFolder(state, shared);
-	const time_t now = time(nullptr);
-	struct tm local;
-	localtime_r(&now, &local);
-	const riftwii::GcBackupResult before = BackupMenuCard(cardPath, folder, riftwii::gc_backup_stamp(local));
+	const auto before = BackupMenuCard(cardPath, folder, MenuCardStamp());
 	if (before.what == riftwii::GcBackupResult::What::Failed) {
 		logf("GameCube card %s: Dolphin saves not brought, as the card could not be backed up: %s\n", cardPath.c_str(),
 			before.error.c_str());
@@ -10857,19 +13932,22 @@ static bool GcDolphinImport(const FrontendState& state, const std::string& cardP
 			tr("RiftWii could not keep a copy of the memory card, so it was not changed: {1}", {FlatCapped(before.error, 120)}), tr("OK"));
 		return false;
 	}
-	if (before.what == riftwii::GcBackupResult::What::Made)
-		logf("GameCube card %s: backed up to %s/%s before bringing the Dolphin saves\n", cardPath.c_str(), folder.c_str(),
-			before.name.c_str());
-	for (const std::string& old : before.pruned)
-		logf("GameCube card %s: oldest backup %s/%s deleted, to keep the newest %u\n", cardPath.c_str(), folder.c_str(),
-			old.c_str(), static_cast<unsigned>(riftwii::kGcBackupsKept));
+	LogCardBackup(cardPath, folder, before, "before bringing the Dolphin saves");
 	return true;
+}
+
+static std::string GcCardOffNote(const std::string& gameId)
+{
+	const std::string path = riftwii::gc_card_off_path(gameId);
+	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return {};
+	return tr("The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.");
 }
 
 // The game's memory card: its saves, how full it is, and adding a save.
 static void MenuGcSdCard(FrontendState& state)
 {
 	const std::string path = GcCardPath(state);
+	const std::string cardOffNote = GcCardOffNote(state.game_id);
 	const bool shared = GcCardShared(state);
 	std::vector<std::uint8_t> card;
 	bool missing = false;
@@ -10916,44 +13994,38 @@ static void MenuGcSdCard(FrontendState& state)
 			row.dim = !save.intact;
 			rows.push_back(row);
 		}
-		FlowRow add;
-		add.kind = FlowRow::Kind::Action;
-		add.label = tr("Add a save from the SD card");
-		add.icon_column = true;
-		rows.push_back(add);
-		FlowRow restore;
-		restore.kind = FlowRow::Kind::Action;
-		restore.label = tr("Restore an older save");
-		restore.icon_column = true;
-		rows.push_back(restore);
+		rows.push_back(ActionRow(tr("Add a save from the SD card")));
+		rows.back().icon_column = true;
+		rows.push_back(ActionRow(tr("Restore an older save")));
+		rows.back().icon_column = true;
 		// Only when Dolphin's folder has been copied to the SD card; the
 		// Add a save note says where to put it otherwise.
 		dolphinRow = riftwii::gc_dolphin_folder_exists(kGcDolphinDir);
 		if (dolphinRow) {
-			FlowRow dolphin;
-			dolphin.kind = FlowRow::Kind::Action;
-			dolphin.label = tr("Bring your Dolphin saves");
-			dolphin.icon_column = true;
-			rows.push_back(dolphin);
+			rows.push_back(ActionRow(tr("Bring your Dolphin saves")));
+			rows.back().icon_column = true;
 		}
 	};
 	rebuild();
 	// Set when the card file could not be read back after a failed write:
 	// the page leaves rather than show saves that may not be there.
 	bool leavePage = false;
+	const auto reloadCard = [&]() {
+		std::vector<std::uint8_t> onDisk;
+		riftwii::GcCardInfo again;
+		std::string error;
+		if (!ReadSmallFile(path, 16u << 20, onDisk) || !riftwii::gc_card_read(onDisk, again, error)) return false;
+		card = std::move(onDisk);
+		info = again;
+		rebuild();
+		return true;
+	};
 	const auto commit = [&](const std::vector<std::uint8_t>& changed, CardChange change) {
 		if (!WriteChangedBlocks(path, card, changed, change)) {
 			logf("GameCube card %s: could not be written\n", path.c_str());
 			// Part of it may have reached the SD card: what the page shows
 			// is read from the file again, so it matches what is there.
-			std::vector<std::uint8_t> onDisk;
-			riftwii::GcCardInfo again;
-			std::string why;
-			if (ReadSmallFile(path, 16u << 20, onDisk) && riftwii::gc_card_read(onDisk, again, why)) {
-				card = std::move(onDisk);
-				info = again;
-				rebuild();
-			} else {
+			if (!reloadCard()) {
 				logf("GameCube card %s: could not be read back after the failed write, so the page closes\n", path.c_str());
 				leavePage = true;
 			}
@@ -11001,14 +14073,7 @@ static void MenuGcSdCard(FrontendState& state)
 			aside([&] { restored = MenuGcRestore(state); });
 			if (!restored) return false;
 			// The card is the backup's now: read again, as the page shows it.
-			std::vector<std::uint8_t> onDisk;
-			riftwii::GcCardInfo again;
-			if (ReadSmallFile(path, 16u << 20, onDisk) && riftwii::gc_card_read(onDisk, again, why)) {
-				card = std::move(onDisk);
-				info = again;
-				rebuild();
-				return false;
-			}
+			if (reloadCard()) return false;
 			logf("GameCube card %s: could not be read back after the restore, so the page closes\n", path.c_str());
 			return true;
 		}
@@ -11091,7 +14156,8 @@ static void MenuGcSdCard(FrontendState& state)
 	const auto space = [&] {
 		return tr("{1} of {2} blocks free", {std::to_string(info.free_blocks), std::to_string(info.blocks - 5)});
 	};
-	RunRowPage(shared ? tr("Shared Memory Card") : tr("Memory Card"), GameTitle(state), rows, note, act, space);
+	RunRowPage(shared ? tr("Shared Memory Card") : tr("Memory Card"), GameTitle(state), rows,
+		[&](int row) { return cardOffNote.empty() ? note(row) : cardOffNote + "\n" + note(row); }, act, space);
 }
 
 // ---------------------------------------------------------------------------
@@ -11114,7 +14180,7 @@ static bool ReserveNintendontBuffer(std::size_t bytes)
 		g_nintendontBuffer = nullptr;
 		g_nintendontBufferBytes = 0;
 	}
-	u8* block = skin::Mem2Alloc(bytes);
+	u8* block = skin::Mem2Alloc(bytes, skin::Mem2Part::GameCubeSaveImport);
 	if (!block) return false;
 	g_nintendontBuffer = block;
 	g_nintendontBufferBytes = bytes;
@@ -11124,8 +14190,10 @@ static bool ReserveNintendontBuffer(std::size_t bytes)
 static void ReleaseNintendontBuffer()
 {
 	if (g_nintendontBuffer && skin::Mem2Release(g_nintendontBuffer, g_nintendontBufferBytes)) {
+		const std::size_t released = g_nintendontBufferBytes;
 		g_nintendontBuffer = nullptr;
 		g_nintendontBufferBytes = 0;
+		logf("Nintendont save import: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
 	}
 }
 
@@ -11139,16 +14207,11 @@ struct NintendontFinds {
 
 // A folder of sd: is read with opendir; usb: is not a mounted file system,
 // so the menu's own view of the drive lists it (read only).
-static bool NintendontLister(const std::string& folder, std::vector<riftwii::GcFolderEntry>& out)
-{
-	return riftwii::wii::ListImportCards(folder, out);
-}
-
 static void ScanNintendontCards(NintendontFinds& finds)
 {
 	std::vector<std::string> folders{"sd:/saves"};
 	for (const std::string& root : riftwii::wii::usb_volume_roots()) folders.push_back(root + "saves");
-	finds.files = riftwii::gc_nintendont_scan(folders, NintendontLister);
+	finds.files = riftwii::gc_nintendont_scan(folders, riftwii::wii::ListImportCards);
 	logf("Nintendont saves: %u memory card file(s) found in the saves folders on the SD card and every readable USB partition, %u of a size no card has%s\n",
 		static_cast<unsigned>(finds.files.cards.size()), finds.files.wrong_size,
 		finds.files.truncated ? ", more than RiftWii reads at once, so some were left out" : "");
@@ -11184,9 +14247,6 @@ static bool ReadNintendontCard(const riftwii::GcNintendontCard& card)
 // Lists the saves in every card found.
 static void ListNintendontSaves(NintendontFinds& finds)
 {
-	finds.saves.clear();
-	finds.unreadable = 0;
-	finds.noMemory = false;
 	std::uint64_t largest = 0;
 	for (const riftwii::GcNintendontCard& card : finds.files.cards) largest = std::max(largest, card.bytes);
 	if (largest == 0) return;
@@ -11216,13 +14276,12 @@ static void ListNintendontSaves(NintendontFinds& finds)
 // (none: Settings' card): its own, the shared or its named card.
 static std::string GcGameCardFile(const std::string& id)
 {
-	std::vector<std::uint8_t> bytes;
+	// As the game page reads it: the backup when a save was cut short.
+	std::string text;
 	riftwii::LaunchModel choices;
-	if (ReadSmallFile(std::string(riftwii::wii::kChoicesDir) + "/" + id + ".txt", 1u << 20, bytes))
-		choices.restore(std::string(bytes.begin(), bytes.end()));
-	riftwii::GcNintendontSave save;
-	save.id = id;
-	return riftwii::gc_nintendont_route(save, choices.game, riftwii::wii::Settings().gc_card);
+	if (riftwii::wii::ReadReplacedFile(std::string(riftwii::wii::kChoicesDir) + "/" + id + ".txt", text))
+		choices.restore(text);
+	return riftwii::gc_card_file_of(choices.game, riftwii::wii::Settings().gc_card, id);
 }
 
 // Name the USB partition so equal card names can be told apart.
@@ -11309,11 +14368,9 @@ static void BringNintendontSaves(const NintendontFinds& finds, const std::vector
 			// The copy is made only now that there is something to add, and
 			// before anything is written.
 			if (exists) {
-				const time_t now = time(nullptr);
-				struct tm local;
-				localtime_r(&now, &local);
+				const auto stamp = MenuCardStamp();
 				const std::string folder = riftwii::gc_card_backup_folder(target.path);
-				const riftwii::GcBackupResult backup = BackupMenuCard(target.path, folder, riftwii::gc_backup_stamp(local));
+				const riftwii::GcBackupResult backup = BackupMenuCard(target.path, folder, stamp);
 				if (backup.what == riftwii::GcBackupResult::What::Failed) {
 					logf("Nintendont saves: %s was not changed, as it could not be backed up: %s\n", target.path.c_str(),
 						backup.error.c_str());
@@ -11382,16 +14439,9 @@ static bool ChooseNintendontSaves(const NintendontFinds& finds)
 			row.dim = !save.intact;
 			rows.push_back(row);
 		}
-		FlowRow all;
-		all.kind = FlowRow::Kind::Action;
-		all.label = tr("Tick all");
-		rows.push_back(all);
-		FlowRow bring;
-		bring.kind = FlowRow::Kind::Action;
-		bring.label = tr("Bring the ticked saves");
-		bring.value = std::to_string(ticks());
-		bring.dim = ticks() == 0;
-		rows.push_back(bring);
+		rows.push_back(ActionRow(tr("Tick all")));
+		rows.push_back(ActionRow(tr("Bring the ticked saves"), std::to_string(ticks())));
+		rows.back().dim = ticks() == 0;
 	};
 	rebuild();
 	bool brought = false;
@@ -11463,8 +14513,7 @@ static void NintendontSavesPage()
 {
 	NintendontFinds finds;
 	ScanNintendontCards(finds);
-	if (finds.files.cards.empty()) SayNoNintendontSaves(finds);
-	else if (PrepareNintendontSaves(finds)) ChooseNintendontSaves(finds);
+	if (PrepareNintendontSaves(finds)) ChooseNintendontSaves(finds);
 	ReleaseNintendontBuffer();
 }
 
@@ -11578,7 +14627,11 @@ static void CopyRealGcCard(const FrontendState& state, bool wholeCard)
 	const int slot = PickRealGcCardSlot();
 	if (slot < 0) return;
 	riftwii::wii::GcRealCard physical;
-	int result = physical.Open(slot);
+	int result = 0;
+	{
+		const riftwii::wii::MenuAudioOffForCard audioOff("the memory card is opened");
+		result = physical.Open(slot);
+	}
 	std::vector<std::uint8_t> raw;
 	if (result >= 0) {
 		// A 16 MB card is held whole. Ask for it now (the build has no
@@ -11608,10 +14661,7 @@ static void CopyRealGcCard(const FrontendState& state, bool wholeCard)
 	}
 	mkdir("sd:/riftwii", 0777);
 	mkdir("sd:/riftwii/gc", 0777);
-	const time_t now = time(nullptr);
-	struct tm local;
-	localtime_r(&now, &local);
-	const riftwii::GcBackupStamp stamp = riftwii::gc_backup_stamp(local);
+	const auto stamp = MenuCardStamp();
 	bool sourceChanged = false;
 	const auto unchanged = [&] {
 		const bool same = physical.Unchanged(raw);
@@ -11746,21 +14796,26 @@ static void MenuGcCard(FrontendState& state)
 	const std::string used = EffectiveGcCard(state);
 	const bool real = GcCardIsRealSlotA(used);
 	const bool noSlots = riftwii::wii::is_wii_u();
-	std::vector<FlowRow> rows(3);
+	std::vector<FlowRow> rows(4);
 	for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
 	rows[0].label = tr("Memory Card");
 	rows[0].value = "SD";
 	rows[0].dim = real;
 	rows[1].label = tr("Copy from a memory card in the Wii");
 	rows[2].label = tr("Save a copy of the whole card");
+	rows[3].label = tr("Get a save");
 	rows[1].dim = rows[2].dim = noSlots;
+	const std::string cardOffNote = GcCardOffNote(state.game_id);
 	const auto note = [&](int row) -> std::string {
+		if (row == 0 && !cardOffNote.empty()) return cardOffNote;
+		if (row == 3) return tr("Download a save for this game. The current save is backed up first.");
 		if (row > 0 && noSlots) return tr("Wii U has no GameCube memory card slots.");
 		if (real) return GcRealSlotANote(used);
 		return tr("Nothing is written to the card. Copies go to the SD card.");
 	};
 	RunRowPage(tr("Memory Card"), GameTitle(state), rows, note, [&](int row, const PageAside& aside) {
-		if (row == 0 && !real) aside([&] { MenuGcSdCard(state); });
+		if (row == 3) aside([&] { MenuGetSave(state); });
+		else if (row == 0 && !real) aside([&] { MenuGcSdCard(state); });
 		else if (row > 0 && !noSlots) aside([&] {
 			// The copy asks for its room before it reads or writes anything
 			// (gc_real_have_room) and says when there is not enough.
@@ -11770,12 +14825,176 @@ static void MenuGcCard(FrontendState& state)
 	});
 }
 
+// The network thread owns all download and install work. The menu only
+// reads atomic progress and consumes the result after that thread ended.
+static bool RunSaveDownload(const riftwii::SaveListing* save, const std::string& destination,
+	std::uint64_t title_id, std::string& backup, std::string& error)
+{
+	namespace saves = riftwii::wii::saves;
+	ProgressBar bar(56, 280, 528);
+	PopupBox box(tr("Get a save"), tr("Downloading..."), "", tr("Cancel"));
+	box.CenterCancel();
+	box.AddProgress(&bar);
+	bar.SetUnknown();
+	const riftwii::wii::CardWriteHold hold;
+	const bool started = save ? saves::StartInstall(*save, destination, title_id) : saves::StartList();
+	if (!started) {
+		error = "the save downloader could not start (not enough memory or the network is busy)";
+		return false;
+	}
+	bool success = false;
+	bool cancelled = false;
+	int shown = -1;
+	saves::Stage shownStage = saves::Stage::Download;
+	ResumeGui();
+	for (;;) {
+		usleep(50000);
+		HaltGui();
+		lastActive = gettime();
+		const saves::Progress progress = saves::CurrentProgress();
+		const int change = static_cast<int>(progress.stage) * 101 + progress.percent;
+		if (change != shown && !cancelled) {
+			shown = change;
+			// Each stage counts from 0 again: the bar starts over with it.
+			if (progress.stage != shownStage) {
+				shownStage = progress.stage;
+				bar.Restart();
+			}
+			if (!save || (progress.stage == saves::Stage::Download && progress.percent == 0)) bar.SetUnknown();
+			else bar.Set(progress.percent / 100.0);
+			const char* stage = progress.stage == saves::Stage::Check ? "Checking the download..."
+				: progress.stage == saves::Stage::Install ? "Installing the save..."
+				: progress.stage == saves::Stage::Finish ? "Finishing..." : "Downloading...";
+			box.SetBody(tr(stage));
+		}
+		if (!cancelled && box.Pressed()) {
+			cancelled = true;
+			saves::Cancel();
+			box.SetBody(tr("Stopping..."));
+		}
+		if (saves::TakeResult(success, backup, error)) break;
+		ResumeGui();
+	}
+	return success;
+}
+
+static void MenuGetSave(FrontendState& state)
+{
+	namespace saves = riftwii::wii::saves;
+	const bool gamecube = SelectedGcGame(state) != nullptr;
+	if (!riftwii::save_game_id_ok(state.game_id) || state.use_channel) return;
+	// Finish earlier cover work and scans before taking ownership of mounts.
+	riftwii::wii::NetCancelBackground();
+	ResumeGui();
+	riftwii::wii::WaitDriveScan();
+	riftwii::wii::NetWaitForBackground();
+	HaltGui();
+	struct ReleaseSavesOnExit {
+		~ReleaseSavesOnExit() { saves::ReleaseList(); }
+	} releaseSaves;
+	std::string backup, error;
+	if (!saves::HaveList() && !RunSaveDownload(nullptr, "", 0, backup, error)) {
+		logf("Saves: the list could not be downloaded: %s.\n", error.c_str());
+		ShowPopup(tr("Get a save"), tr("The save list could not be downloaded. Check the connection and try again."), tr("OK"));
+		return;
+	}
+	std::size_t count = 0;
+	const riftwii::SaveListing* listing = saves::Listing(count);
+	std::vector<std::size_t> matches;
+	std::vector<FlowRow> rows;
+	for (std::size_t i = 0; i < count; ++i) {
+		if (!riftwii::save_matches(listing[i], state.game_id,
+			gamecube ? riftwii::SavePlatform::GameCube : riftwii::SavePlatform::Wii)) continue;
+		FlowRow row;
+		row.kind = FlowRow::Kind::Action;
+		row.label = FlatCapped(listing[i].title, 38);
+		row.detail = FlatCapped(listing[i].author, 32);
+		if (listing[i].format == riftwii::SaveFormat::DataBin) row.value = tr("Get it on a PC");
+		rows.push_back(row);
+		matches.push_back(i);
+	}
+	if (rows.empty()) {
+		ShowPopup(tr("Get a save"), tr("There are no saves listed for this version of the game yet."), tr("OK"));
+		return;
+	}
+	RunRowPage(tr("Get a save"), GameTitle(state), rows,
+		[&](int row) { return std::string(listing[matches[row]].description); },
+		[&](int row, const PageAside&) {
+			const riftwii::SaveListing& save = listing[matches[row]];
+			if (save.format == riftwii::SaveFormat::DataBin) {
+				ShowPopup(tr("Get it on a PC"), tr("This save needs to be extracted on a PC first. Source: {1}", {save.page}), tr("OK"));
+				return false;
+			}
+			std::string destination;
+			if (gamecube) {
+				const std::string card = EffectiveGcCard(state);
+				if (card != "own" && card != "shared" && card != "named" && card != "real_b") {
+					ShowPopup(tr("Get a save"), tr("Choose a RiftWii SD memory card in Options before installing a download."), tr("OK"));
+					return false;
+				}
+				destination = GcCardPath(state);
+			} else {
+				if (!state.model.pack_save_owner().empty() || !CtgprSaveFolder(state).empty()) {
+					ShowPopup(tr("Get a save"), tr("This pack keeps its own saves. Turn it off to choose here."), tr("OK"));
+					return false;
+				}
+				const std::string mode = riftwii::wii::EffectiveSaveMode(state);
+				if (mode == "nand") {
+					ShowPopup(tr("Get a save"), tr("Downloads go only to emulated NAND, never to the Wii. Choose an SD or emulated NAND save location first."), tr("OK"));
+					return false;
+				}
+				std::string shared;
+				if (mode == "emunand") {
+					const auto& found = SharedNandFor(state.game_id, true);
+					if (!found.usable) {
+						ShowPopup(tr("Get a save"), SaveNoteFor(state, true), tr("OK"));
+						return false;
+					}
+					shared = found.folder;
+				}
+				destination = riftwii::resolve_save_override(mode, "", state.game_id, shared).dir;
+				if (destination.empty()) return false;
+				// A disc's saves stay on the SD card (the launch refuses a USB
+				// emulated NAND for it), so a save put there would not be read.
+				if (!state.use_sd && !state.use_usb && riftwii::shared_nand_on_usb(destination)) {
+					ShowPopup(tr("Get a save"), tr("A game on a disc can't use an emulated NAND on the USB drive. Choose a save location on the SD card first."), tr("OK"));
+					return false;
+				}
+			}
+			if (ShowPopup(tr("Get a save"),
+				tr("Install {1} in {2}? Any save it replaces is backed up first.", {save.title, destination}),
+				tr("Install"), tr("Cancel")) != 0) return false;
+			riftwii::SaveListing selected;
+			if (!riftwii::save_select_game(save, state.game_id,
+				gamecube ? riftwii::SavePlatform::GameCube : riftwii::SavePlatform::Wii, selected)) return false;
+			// Its title ID from the image's TMD, when the scan read it.
+			const auto* game = SelectedImage(state, riftwii::wii::ImageDevice::Sd);
+			const std::uint64_t titleId = game ? game->title_id : 0;
+			const bool ok = RunSaveDownload(&selected, destination, titleId, backup, error);
+			if (!ok) {
+				logf("Saves: installation failed: %s.\n", error.c_str());
+				ShowPopup(tr("Get a save"), tr("The save could not be installed: {1}", {error}), tr("OK"));
+			} else {
+				// Only the backup's own name: its full path is too long for the
+				// popup (it ran off both sides), and the log keeps the path.
+				const std::string backupName = backup.substr(backup.rfind('/') + 1);
+				std::string done = tr("The save is installed.");
+				if (!backup.empty() && gamecube)
+					done = tr("The save is installed. The memory card was backed up first ({1}).", {backupName});
+				else if (!backup.empty())
+					done = tr("The save is installed. Your previous save is kept next to it as {1}.", {backupName});
+				ShowPopup(tr("Get a save"), done, tr("OK"));
+			}
+			return false;
+		}, nullptr, 56);
+}
+
 // A GameCube game's crash screen (gcplugin.hpp's SetGcCrashScreen, laid
 // out as runtime/gc/gc_crash.h says), in the menu's own font and language,
 // made here as the launch screen cannot show translations: a header line,
 // a hint saying which button goes where, and the pieces the blob puts the
 // register dump together from at the crash.
-static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
+static void MakeGcCrashCard(const riftwii::wii::ImageGame& game, bool wide)
 {
 	std::string hint;
 	// The ways back say that HOME or A goes back; with none the hint says
@@ -11796,7 +15015,6 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	}
 	// A 16:9 TV stretches the game's picture, so there the glyphs are drawn
 	// 3/4 as wide, as the menu itself is.
-	const bool wide = riftwii::wii::MenuWidescreen();
 	const auto glyphWidth = [wide](int size) { return static_cast<FT_UInt>(wide ? size * 3 / 4 : 0); };
 	const unsigned cardW = GC_CRASH_CARD_W;
 	std::vector<std::uint8_t> card(static_cast<std::size_t>(cardW) * GC_CRASH_CARD_H, 0);
@@ -11891,25 +15109,82 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
 }
 
-// Before a GameCube game starts: its controls the first time, and its
-// crash screen. False: Back.
+// `warning` names a picked cheat whose code is cut short; no text when there
+// is none. False: Cancel.
+static bool ConfirmIncompleteCheat(FrontendState& state, const riftwii::wii::CheatWarning& warning)
+{
+	state.cheat_warning_asked = true;
+	if (warning.text.empty() || warning.key() == state.cheat_warning_accepted) return true;
+	if (ShowPopupSafeFirst(tr("Before you play"), warning.text, tr("Cancel"), tr("Continue")) != 1) return false;
+	state.cheat_warning_accepted = warning.key();
+	return true;
+}
+
+// `sdCard`: the launch uses an SD card in slot A whatever the saved choice
+// says (a real card's fallback to the game's own SD card).
+static bool ConfirmGcCardOff(const FrontendState& state, bool sdCard = false)
+{
+	const auto* game = SelectedGcGame(state);
+	if (!game) return true;
+	const std::string used = EffectiveGcCard(state);
+	// Real card in slot B plays with the game's own SD card in slot A.
+	if (!sdCard && used != "own" && used != "shared" && used != "named" && used != "real_b") return true;
+
+	const std::string path = riftwii::gc_card_off_path(state.game_id);
+	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return true;
+
+	const std::string name = FlatCappedChars(GameName(*game), 60);
+	const std::string title = tr("This game can't use its memory card yet");
+	const std::string body = tr("Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.", {name});
+	PopupBox box(title, body, tr("Play anyway"), tr("Cancel"));
+	box.SetTitleFitted(title);
+	return box.Wait() == 0;
+}
+
+// Before a GameCube game starts: a real memory card it uses checked (with
+// the game's SD card offered when it can't be used), its controls the
+// first time, and its crash screen. False: Back.
 static bool ReadyGcStart(FrontendState& state)
 {
 	state.gc_card_fallback = false;
 	const riftwii::wii::ImageGame* game = SelectedGcGame(state);
 	if (!game) return true;
 	const std::string used = EffectiveGcCard(state);
-	if (GcCardIsRealSlotA(used)) {
-		// Slot B's card as slot A is read from slot B.
+	// "real_b" passes slot B's card through beside the game's own card in
+	// slot A. It is checked too: the launch checks it again and can only
+	// stop, and a Wii's saved choice read on a Wii U would stop every game
+	// left on Default. The fallback drops slot B and keeps the own card.
+	if (GcCardIsRealSlotA(used) || used == "real_b") {
+		// Slot B's card, as slot A or beside it, is read from slot B.
 		const int slot = used == "real" ? 0 : 1;
-		riftwii::wii::GcRealCard physical;
-		int result = physical.Open(slot);
-		std::vector<std::uint8_t> system;
+		const std::string slotName(1, static_cast<char>('A' + slot));
+		// A card that never answers would hold the menu forever: the check
+		// gives up after a few seconds (a tester's Wii froze here).
+		struct Waiting {
+			std::string slot;
+			std::unique_ptr<PopupBox> box;
+		} waiting{slotName, nullptr};
+		bool timedOut = false;
+		riftwii::wii::GcRealCardCheck check;
+		{
+			const riftwii::wii::MenuAudioOffForCard audioOff("the memory card is checked");
+			check = riftwii::wii::CheckGcRealCard(slot, 8000, timedOut, [](void* context) {
+				Waiting& shown = *static_cast<Waiting*>(context);
+				if (shown.box) return;
+				shown.box.reset(new PopupBox(tr("Memory card"), tr("Checking the memory card in slot {1}...", {shown.slot})));
+				ResumeGui();
+			}, &waiting);
+			if (waiting.box) {
+				HaltGui();
+				waiting.box.reset();
+			}
+		}
+		int result = check.result;
+		std::vector<std::uint8_t>& system = check.system;
 		riftwii::GcCardSpace space;
 		std::array<std::uint8_t, 12> flashId{};
 		std::string error;
-		if (result >= 0) result = physical.ReadSystem(system);
-		if (result >= 0 && (!riftwii::gc_card_space(system, physical.Bytes(), space, error) ||
+		if (result >= 0 && (!riftwii::gc_card_space(system, check.bytes, space, error) ||
 			!riftwii::gc_card_flash_id(system, flashId))) {
 			logf("Memory card: the card in slot %c cannot be played with: %s\n", 'A' + slot,
 				error.empty() ? "its header holds no card ID" : error.c_str());
@@ -11917,21 +15192,265 @@ static bool ReadyGcStart(FrontendState& state)
 		}
 		if (result >= 0 && ((system[0x25] != 0) != riftwii::gc_card_shift_jis(state.game_id)))
 			result = CARD_ERROR_ENCODING;
+		// Slot A empty while a card sits in slot B: offered straight away,
+		// as "Real card in slot B, as slot A" (saved as the game's choice).
+		if (result < 0 && !timedOut && used == "real" && check.other_slot_has_card && !riftwii::wii::is_wii_u()) {
+			const int answer = ShowPopup(tr("Real card in slot A"),
+				tr("Slot A is empty, but there is a memory card in slot B. Play with the card in slot B? RiftWii will remember this for this game."),
+				tr("Use slot B"), tr("No"));
+			// No goes on to the usual question, which still offers the
+			// SD card for this launch (DeepSeek on #760).
+			if (answer == 0) {
+				riftwii::GameSettings& choices = state.model.game;
+				const riftwii::GameSettings before = choices;
+				// Checked again from the start, now from slot B, and saved
+				// only once slot B passes: a card that fails its check (or a
+				// Cancel) leaves the game's earlier choice in place
+				// (CodeRabbit on #760).
+				choices.gc_card = "real_b_as_a";
+				const bool ready = ReadyGcStart(state);
+				// The recheck settled on another card itself (and saved it).
+				if (choices.gc_card != "real_b_as_a") return ready;
+				if (!ready) {
+					choices = before;
+					return false;
+				}
+				// Slot B failed too and the player took the SD card for this
+				// launch: nothing is saved.
+				if (state.gc_card_fallback) {
+					choices = before;
+					return true;
+				}
+				std::string saveError;
+				if (!SaveChoices(state, saveError)) {
+					choices = before;
+					logf("Memory card: slot B was not saved as this game's card: %s\n", saveError.c_str());
+					ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					return false;
+				}
+				logf("Memory card: slot A was empty and slot B holds a card, so %s now plays with the card in slot B as slot A.\n",
+					state.game_id.c_str());
+				return true;
+			}
+		}
 		if (result < 0) {
-			std::string why = GcRealError(result);
+			std::string why = result == CARD_ERROR_ENCODING || result == CARD_ERROR_BROKEN
+				? GcRealError(result)
+				: tr("The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now.", {slotName});
 			if (riftwii::wii::is_wii_u()) why = tr("Wii U has no GameCube memory card slots.");
+			else if (timedOut)
+				why = tr("The memory card in slot {1} did not answer. Take it out, put it back in and restart RiftWii, or use this game's SD card for now.", {slotName});
 			else if ((result == CARD_ERROR_NOCARD || result == CARD_ERROR_WRONGDEVICE) && slot == 0)
 				why = tr("Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A.");
 			else if (result == CARD_ERROR_NOCARD || result == CARD_ERROR_WRONGDEVICE)
 				why = tr("The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.");
-			if (ShowPopup(GcCardName(used), why, tr("Use this game's SD card"), tr("Cancel")) != 0) return false;
+			if (ShowPopup(GcCardName(used), why, tr("Use SD card"), tr("Cancel")) != 0) return false;
+			// That SD card may be the one that couldn't be connected last
+			// time (CodeRabbit on #666): ask as Play does for it.
+			if (!ConfirmGcCardOff(state, true)) return false;
 			state.gc_card_fallback = true;
 			logf("GameCube: the player chose this game's SD card for this launch because slot %c could not be mounted; the saved real-card choice is kept.\n",
 				'A' + slot);
 		}
 	}
 	if (!ShowGcControlsOnce(state)) return false;
-	MakeGcCrashCard(*game);
+	// A Wii U shows it in the game's shape, not the menu's: the TV has switched by then.
+	MakeGcCrashCard(*game, riftwii::wii::TvShapeCanChange()
+		? riftwii::wii::TvShapeIsWide(riftwii::gc_tv_shape(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
+		: riftwii::wii::MenuWidescreen());
+	return true;
+}
+
+// Join over the internet: type a code or an address, or pick one of the
+// public rooms for this game. False, with `host` as it was, on Back.
+static bool PickGcLanRoom(const FrontendState& state, std::string& host)
+{
+	namespace rooms = riftwii::wii::rooms;
+	const riftwii::wii::ImageGame* game = SelectedGcGame(state);
+	if (!game) return EditGcLanHost(host);
+	bool online = riftwii::wii::Settings().online;
+#ifdef RIFTWII_TEST_BUILD
+	// Dolphin tests keep Downloads off (a scripted press can send a problem
+	// report with it on): this file asks for the list all the same.
+	struct stat liveSt;
+	online = online || stat("sd:/riftwii/test_rooms_live", &liveSt) == 0;
+#endif
+	bool open = online && rooms::Open();
+	struct CloseRoomsOnExit {
+		~CloseRoomsOnExit() { rooms::Close(); }
+	} closeRooms;
+	if (open) rooms::Request(game->id, game->revision);
+
+	// What the rows show: Idle is Downloads off (nothing is asked for).
+	const auto listState = [&]() {
+		if (!online) return rooms::State::Idle;
+		return open ? rooms::Poll() : rooms::State::Failed;
+	};
+	std::vector<FlowRow> rows;
+	std::vector<std::string> codes;  // the room on each row, empty on the others
+	rooms::State shown = rooms::State::Idle;
+	const auto build = [&](rooms::State now) {
+		shown = now;
+		rows.clear();
+		codes.clear();
+		FlowRow type;
+		type.kind = FlowRow::Kind::Action;
+		type.label = tr("Type a code or address");
+		type.value = FlatCapped(host, 24);
+		type.opens = true;
+		rows.push_back(type);
+		codes.emplace_back();
+		std::size_t count = 0;
+		const riftwii::RoomListing* listing = now == rooms::State::Ready ? rooms::Listing(count) : nullptr;
+		for (std::size_t i = 0; i < count; ++i) {
+			FlowRow row;
+			row.kind = FlowRow::Kind::Action;
+			row.label = listing[i].code;
+			row.value = tr("{1} of {2}", {std::to_string(listing[i].players), std::to_string(listing[i].max)});
+			rows.push_back(row);
+			codes.emplace_back(listing[i].code);
+		}
+		if (count == 0) {
+			FlowRow status;  // Info: words only; the D-pad goes past it to Refresh
+			status.passed = true;
+			status.label = now == rooms::State::Loading ? tr("Looking for rooms...")
+				: now == rooms::State::Ready ? tr("No public rooms to join for this game right now.")
+				: now == rooms::State::Failed ? tr("The room list could not be loaded.")
+				: tr("Downloads are off in Settings.");
+			rows.push_back(status);
+			codes.emplace_back();
+		}
+		FlowRow refresh;
+		refresh.kind = FlowRow::Kind::Action;
+		refresh.label = tr("Refresh");
+		// With no MEM2 for the list the row stays: it tries for it again.
+		refresh.dim = !online || now == rooms::State::Loading;
+		rows.push_back(refresh);
+		codes.emplace_back();
+	};
+	build(listState());
+
+	const auto note = [&](int row) -> std::string {
+		if (row == 0) return tr("Type a room code, or a friend's IP address or host name.");
+		if (rows[static_cast<std::size_t>(row)].passed) return {};  // the pointer on the status line
+		if (!codes[static_cast<std::size_t>(row)].empty())
+			return tr("Public room. Press A to join it when the game starts. Its host can see your internet address.");
+		if (!online) return tr("Downloads are off. Turn on Settings > Online > Downloads first.");
+		return tr("Get the list of public rooms again.");
+	};
+	bool picked = false;
+	const auto act = [&](int row, const PageAside&) {
+		if (row == 0) {
+			std::string typed = host;
+			if (!EditGcLanHost(typed)) return false;
+			host = typed;
+			picked = true;
+		} else if (!codes[static_cast<std::size_t>(row)].empty()) {
+			riftwii::GcLanTarget target;
+			std::string error;
+			if (!riftwii::parse_gc_lan_host(codes[static_cast<std::size_t>(row)], target, error)) return false;
+			// Saved just as the same code typed on the keyboard is.
+			host = riftwii::format_gc_lan_host(target);
+			picked = true;
+		} else if (online && shown != rooms::State::Loading) {
+			if (!open) open = rooms::Open();
+			if (open) rooms::Request(game->id, game->revision);
+		}
+		return picked;
+	};
+	const auto tick = [&](int focused) -> int {
+		const rooms::State now = listState();
+		if (now == shown) return -1;
+		// The focus stays on what it was on: Refresh, a room still listed,
+		// else the first row.
+		const bool onRefresh = focused == static_cast<int>(rows.size()) - 1;
+		const std::string code = focused > 0 && focused < static_cast<int>(codes.size())
+			? codes[static_cast<std::size_t>(focused)] : std::string();
+		build(now);
+		if (onRefresh) return static_cast<int>(rows.size()) - 1;
+		for (std::size_t i = 0; !code.empty() && i < codes.size(); ++i)
+			if (codes[i] == code) return static_cast<int>(i);
+		return 0;
+	};
+	// The setting's short name: "Join over the internet" runs into the
+	// game's name at the right of a 4:3 screen.
+	RunRowPage(tr("LAN play"), GameTitle(state), rows, note, act, nullptr, 0, 0, &skin::iconGear, tick);
+	return picked;
+}
+
+// LAN play's last step before a launch, after every other question (so a
+// host's room is only finished for a launch that goes ahead): the host's
+// room code screen, or a joiner's meeting-server lookup.
+static bool ReadyGcLanStart(FrontendState& state)
+{
+	const riftwii::wii::ImageGame* game = SelectedGcGame(state);
+	if (!game) return true;
+	bool lanSwitchOverride = false;
+#ifdef RIFTWII_TEST_BUILD
+	struct stat bbaSt;
+	lanSwitchOverride = stat("sd:/riftwii/gc/test/bba", &bbaSt) == 0;
+#endif
+	if (!lanSwitchOverride) {
+		const std::string& lanMode = state.model.game.gc_lan;
+		if (lanMode == "host") {
+			std::string netError;
+			RunBehindBox(tr("Host over the internet"), tr("Checking your network..."), [&] {
+				riftwii::wii::NetStopMenuRetry();
+				riftwii::wii::NetStart(netError, true);
+			});
+			const u32 ip = net_gethostip();
+			if (ip == 0) {
+				ShowPopup(tr("Host over the internet"),
+					tr("Could not connect to your home network. Check the Wii's internet settings, then try again."), tr("OK"));
+				return false;
+			}
+			char ipText[32];
+			std::snprintf(ipText, sizeof(ipText), "%u.%u.%u.%u",
+				static_cast<unsigned>((ip >> 24) & 0xFFu),
+				static_cast<unsigned>((ip >> 16) & 0xFFu),
+				static_cast<unsigned>((ip >> 8) & 0xFFu),
+				static_cast<unsigned>(ip & 0xFFu));
+			// A room code from the meeting server while the box waits; the
+			// port-forward way when there is none (meetsession.hpp).
+			riftwii::wii::MeetHostRoom room;
+			PopupBox hostBox(tr("Host over the internet"), room.Status(), tr("Start"), tr("Cancel"));
+			ResumeGui();  // drawn while Open looks the server up
+			room.Open(riftwii::wii::MeetGcLanRequest(game->id, game->revision, ip, riftwii::kGcLanDefaultPort,
+				state.model.game.gc_lan_public == "on"), ipText);
+			int choice = -1;
+			while (choice < 0) {
+				usleep(20000);
+				RestartIfOutOfMemory();
+				room.Pump();
+				HaltGui();
+				if (room.TakeChanged()) hostBox.SetBody(room.Status());
+				choice = hostBox.Poll();
+				if (choice < 0) ResumeGui();
+			}
+			if (choice != 0) return false;  // Cancel: the room is left as `room` goes
+			room.Finish();
+		} else if (lanMode == "join") {
+			riftwii::GcLanTarget parsed;
+			std::string parseError;
+			if (!riftwii::parse_gc_lan_host(state.model.game.gc_lan_host, parsed, parseError)) {
+				ShowPopup(tr("Join over the internet"),
+					tr("Enter a room code or the host's address in Options > LAN play before starting."), tr("OK"));
+				return false;
+			}
+			if (parsed.is_room_code) {
+				bool found = false;
+				RunBehindBox(tr("Join over the internet"), tr("Finding the meeting server..."), [&] {
+					riftwii::wii::NetStopMenuRetry();
+					found = riftwii::wii::MeetWarmUp();
+				});
+				if (!found) {
+					ShowPopup(tr("Join over the internet"),
+						tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead."), tr("OK"));
+					return false;
+				}
+			}
+		}
+	}
 	return true;
 }
 
@@ -11956,6 +15475,9 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		head.kind = p.valid ? FlowRow::Kind::Toggle : FlowRow::Kind::Header;
 		head.heading = true;
 		head.label = PackLabel(p);
+		// A pack made for "Controllers act as" (#658 step 5: it asks for a
+		// form or brings a layout) carries a GameCube controller's picture.
+		if (p.valid && (!p.package.gc_controllers.empty() || p.package.names_gc_layout())) head.badge = "gamecube";
 		head.value = !p.valid ? tr("Broken") : p.enabled ? tr("On") : tr("Off");
 		head.on = p.enabled;
 		head.dim = !p.valid;
@@ -11971,19 +15493,15 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 			continue;
 		}
 		if (p.code_build() && riftwii::wii::IsPickedCodeBuild(p.file)) {
-			FlowRow forget;
-			forget.kind = FlowRow::Kind::Action;
+			FlowRow forget = ActionRow("Remove from the list");
 			forget.indent = true;
-			forget.label = "Remove from the list";
-			add(forget, {RowRef::What::ForgetCodes, i});
+			add(std::move(forget), {RowRef::What::ForgetCodes, i});
 		}
 		// A build on the SD card itself can go into an image of its own.
 		if (p.code_build() && p.gct_path.compare(0, 4, "sd:/") == 0 && !riftwii::wii::IsPickedCodeBuild(p.file)) {
-			FlowRow image;
-			image.kind = FlowRow::Kind::Action;
+			FlowRow image = ActionRow("Make an SD image...");
 			image.indent = true;
-			image.label = "Make an SD image...";
-			add(image, {RowRef::What::MakeImage, i});
+			add(std::move(image), {RowRef::What::MakeImage, i});
 		}
 		if (!p.enabled) continue;
 		// How the code build starts, remembered for it on every page and
@@ -12027,68 +15545,66 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		FlowRow hint;
 		hint.dim = true;
 		hint.label = scanStatus != riftwii::wii::kScanReady ? FlatCapped(scanStatus, 44)
-			: state.model.packages.empty() ? "Put Riivolution XML in sd:/riivolution"
+			: state.model.packages.empty() ? tr("Choose a pack folder in Settings > Drives.")
 			: state.model.packages.size() == 1 ? tr("1 XML file is for another game")
 			: tr("{1} XML files are for other games", {std::to_string(state.model.packages.size())});
 		add(hint, {RowRef::What::Note});
 	}
-	FlowRow pick;
-	pick.kind = FlowRow::Kind::Action;
-	pick.label = tr("Add a code build...");
-	add(pick, {RowRef::What::AddCodes});
+	// Riivolution mods from GameBanana, in the Rift Store (docs/MODS.md): a
+	// Wii game's, matched by the game IDs the mods' XMLs name.
+	if (!state.game_id.empty() && !SelectedGcGame(state)) {
+		add(ActionRow(tr("Get more mods...")), {RowRef::What::GetMods});
+	}
+	add(ActionRow(tr("Add a code build...")), {RowRef::What::AddCodes});
 	// Home tiles of their own for these mods (riftwii/profiles.hpp): for a
 	// game on a drive, which Home lists by itself (the disc's tile is the drive's).
 	if ((state.use_usb || state.use_sd) && !state.game_id.empty() && shown != 0) {
-		FlowRow tile;
-		tile.kind = FlowRow::Kind::Action;
-		tile.label = tr("Make a Home tile with these mods...");
-		add(tile, {RowRef::What::SaveTile});
+		add(ActionRow(tr("Make a Home tile with these mods...")), {RowRef::What::SaveTile});
 		if (!state.profile_key.empty()) {
-			FlowRow rename;
-			rename.kind = FlowRow::Kind::Action;
-			rename.label = tr("Rename this tile...");
-			add(rename, {RowRef::What::RenameTile});
-			FlowRow remove;
-			remove.kind = FlowRow::Kind::Action;
-			remove.label = tr("Remove this tile from Home");
-			add(remove, {RowRef::What::RemoveTile});
+			add(ActionRow(tr("Rename this tile...")), {RowRef::What::RenameTile});
+			add(ActionRow(tr("Remove this tile from Home")), {RowRef::What::RemoveTile});
 		}
 	}
 }
 
-static std::string GameTitle(const FrontendState& state);
-
 // The name for a Home tile, typed on the search's keyboard (its name
 // mode). False when cancelled.
-static bool AskTileName(const std::string& title, std::string& name)
+static bool AskTileName(const std::string& title, std::string& name, std::size_t limit = riftwii::kMaxProfileName)
 {
-	GuiSearchKeys keys(riftwii::clean_profile_name(name), title, riftwii::kMaxProfileName);
-	mainWindow->SetState(STATE::DISABLED);
-	mainWindow->Append(&keys);
-	keys.SetState(STATE::DEFAULT);
-	ResumeGui();
-	while (keys.Result() == 0) usleep(20000);
-	HaltGui();
-	mainWindow->Remove(&keys);
-	mainWindow->SetState(STATE::DEFAULT);
+	GuiSearchKeys keys(riftwii::clean_profile_name(name), title, limit);
+	AskKeys(keys);
 	if (keys.Result() < 0) return false;
 	name = keys.Text();
 	return true;
 }
 
+static bool AskSteamGridKey(std::string& key)
+{
+	// Start empty: replacing a saved key never reveals it on the keyboard.
+	GuiSearchKeys keys(GuiSearchKeys::Secret{}, tr("SteamGridDB key"));
+	AskKeys(keys);
+	if (keys.Result() < 0) return false;
+	key = keys.Text();
+	return true;
+}
+
+static std::string GameOwnTitle(const FrontendState& state);
+
 // A new tile's name to start from: the first mod turned on (what the tile
-// is for, as often as not), else the game's.
+// is for, as often as not), else the game's own (on a tile's page too, so
+// a tile going back to Automatic doesn't get the entry's title again).
 static std::string SuggestedTileName(const FrontendState& state)
 {
 	for (const riftwii::LaunchPackage& p : state.model.packages)
 		if (p.valid && p.enabled && riftwii::show_package(p)) return PackLabel(p);
-	return GameTitle(state);
+	return GameOwnTitle(state);
 }
 
 static std::string SourceWhere(const FrontendState& state)
 {
 	if (state.use_usb) return "USB drive";
 	if (state.use_sd) return "SD card";
+	if (state.use_share) return "Network share";
 	if (state.use_channel && state.channel_index < state.channels.size() && !state.channels[state.channel_index].emu_nand.empty())
 		return "SD card";
 	if (state.use_channel) return "Wii channels";
@@ -12098,10 +15614,7 @@ static std::string SourceWhere(const FrontendState& state)
 // The game's own name, whichever tile opened it.
 static std::string GameOwnTitle(const FrontendState& state)
 {
-	if (state.use_usb && state.usb_index < state.usb_catalog.games.size())
-		return GameName(state.usb_catalog.games[state.usb_index]);
-	if (state.use_sd && state.sd_index < state.sd_catalog.games.size())
-		return GameName(state.sd_catalog.games[state.sd_index]);
+	if (const auto* game = SelectedImage(state)) return GameName(*game);
 	if (state.use_channel && state.channel_index < state.channels.size())
 		return ChannelName(state.channels[state.channel_index]);
 	return riftwii::game_page_name(riftwii::wii::Settings(), state.game_id,
@@ -12230,11 +15743,13 @@ static bool DownloadGameInfoNow()
 // The selected game's details from the cache, or read out of the database
 // for it and the drives' games (with a popup and a bar while that takes
 // seconds). Downloads nothing.
-static riftwii::wii::GameInfoResult ReadGameInfo(const FrontendState& state, riftwii::GameInfo& info, std::string& error)
+static riftwii::wii::GameInfoResult ReadGameInfo(const FrontendState& state, const std::string& id,
+	riftwii::GameInfo& info, std::string& error, bool tileEntry = false)
 {
 	std::set<std::string> wanted;
 	for (const riftwii::wii::ImageGame& g : state.usb_catalog.games) wanted.insert(g.id);
 	for (const riftwii::wii::ImageGame& g : state.sd_catalog.games) wanted.insert(g.id);
+	for (const auto& game : g_networkGames) wanted.insert(game.id);
 	std::unique_ptr<ProgressBar> bar;
 	std::unique_ptr<PopupBox> box;
 	const auto progress = [&](double done) {
@@ -12251,8 +15766,11 @@ static riftwii::wii::GameInfoResult ReadGameInfo(const FrontendState& state, rif
 		ResumeGui();
 		return !stop;
 	};
-	const riftwii::wii::GameInfoResult result = riftwii::wii::FindGameInfo(GameInfoKey(state.game_id, state.use_channel),
-		wanted, info, error, progress);
+	// A tile's GameTDB entry (typed or chosen) is looked up on its own: the
+	// drives' games' lists stay as they are whether GameTDB has it or not.
+	const riftwii::wii::GameInfoResult result = tileEntry
+		? riftwii::wii::LookUpTypedGameInfo(id, info, error, progress)
+		: riftwii::wii::FindGameInfo(id, wanted, info, error, progress);
 	if (box) {
 		HaltGui();
 		box.reset();
@@ -12266,14 +15784,18 @@ static riftwii::wii::GameInfoResult ReadGameInfo(const FrontendState& state, rif
 // first when the player agrees. False, having said why, when there are none.
 static bool FetchGameInfo(const FrontendState& state, riftwii::GameInfo& info)
 {
+	const std::string id = TileDetailsId(state);
+	// A mod tile's chosen GameTDB entry, not one of the drives' games: read
+	// on its own, so its mods never join the drives' games' list.
+	const bool chosenEntry = id != GameInfoKey(state.game_id, state.use_channel);
 	for (int attempt = 0; attempt < 2; ++attempt) {
 		std::string error;
-		const riftwii::wii::GameInfoResult result = ReadGameInfo(state, info, error);
+		const riftwii::wii::GameInfoResult result = ReadGameInfo(state, id, info, error, chosenEntry);
 		switch (result) {
 			case riftwii::wii::GameInfoResult::Found:
 				return true;
 			case riftwii::wii::GameInfoResult::NotListed:
-				ShowPopup(tr("No details for this game"), tr("GameTDB's database does not list {1}.", {state.game_id}), tr("OK"));
+				ShowPopup(tr("No details for this game"), tr("GameTDB's database does not list {1}.", {id}), tr("OK"));
 				return false;
 			case riftwii::wii::GameInfoResult::Failed:
 				if (error != "stopped")
@@ -12290,7 +15812,7 @@ static bool FetchGameInfo(const FrontendState& state, riftwii::GameInfo& info)
 			return false;
 		}
 		if (ShowPopup(tr("Download game details?"),
-			    tr("They come from GameTDB's database of every Wii game: about 2 MB, kept on the SD card. Download it now?"),
+			    tr("They come from GameTDB's database of every Wii game: about 3 MB, kept on the SD card. Download it now?"),
 			    tr("Download"), tr("Cancel")) != 0)
 			return false;
 		if (!DownloadGameInfoNow()) return false;
@@ -12298,29 +15820,143 @@ static bool FetchGameInfo(const FrontendState& state, riftwii::GameInfo& info)
 	return false;
 }
 
+static bool PickTileGameTdbEntry(const FrontendState& state, const riftwii::Profile* profile,
+	riftwii::CustomGame& chosen)
+{
+	using namespace riftwii;
+	const std::string title = tr("GameTDB entry");
+	const std::string formatHelp = tr("Enter six letters or numbers.");
+	std::vector<CustomGame> entries;
+	riftwii::wii::LoadModTitles(entries);
+	std::sort(entries.begin(), entries.end(), [](const CustomGame& left, const CustomGame& right) {
+		const int order = strcasecmp(left.title.c_str(), right.title.c_str());
+		return order == 0 ? left.id < right.id : order < 0;
+	});
+	// The saved choice is lit and focused: Automatic when there is none,
+	// whatever the tile's name matches now (its help line says which).
+	const std::string saved = profile ? profile->gametdb_id : std::string();
+	const std::string current = profile ? profile_cover_id(entries, *profile) : std::string();
+	const std::string prefix = custom_prefix(state.game_id);
+	std::vector<const CustomGame*> choices;
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	const std::size_t room = entries.size() + 3;
+	if (!try_reserve(choices, room) || !try_reserve(rows, room) || !try_reserve(help, room)) {
+		RestartIfOutOfMemory();
+		return false;
+	}
+	const auto add = [&](const std::string& label, const std::string& id, const std::string& note, bool on) {
+		FlowRow row;
+		row.kind = FlowRow::Kind::Action;
+		row.label = label;
+		row.value = id;
+		row.on = on;
+		rows.push_back(std::move(row));
+		help.push_back(note);
+	};
+	std::string automaticHelp = tr("Use the tile's name to look for a match.");
+	if (saved.empty() && !current.empty()) {
+		const CustomGame* matched = find_gametdb_entry(entries, current);
+		const std::string matchedName = matched && !matched->title.empty() ? matched->title : current;
+		automaticHelp = tr("Use the tile's name to look for a match. Now: {1}", {matchedName});
+	}
+	add(tr("Automatic"), "", automaticHelp, saved.empty());
+	add(tr("Type an ID"), "", formatHelp, false);
+	int first = 0;
+	// `label` is what the row shows; `entry` what choosing it saves, its
+	// title possibly empty (then no tile is named after it).
+	const auto addEntry = [&](const CustomGame& entry, const std::string& label) {
+		const bool chosenNow = !saved.empty() && entry.id == saved;
+		if (chosenNow) first = static_cast<int>(rows.size());
+		add(label, entry.id, label, chosenNow);
+		choices.push_back(&entry);
+	};
+	// Keep the two ways to change the match beside the current choice, even
+	// when a game has hundreds of entries or the saved one is from another region.
+	CustomGame extra;
+	if (const CustomGame* selected = find_gametdb_entry(entries, current)) {
+		addEntry(*selected, selected->title);
+	} else if (!current.empty()) {
+		extra.id = current;
+		GameInfo info;
+		if (riftwii::wii::PeekGameInfo(current, info)) extra.title = info.title;
+		addEntry(extra, extra.title.empty() ? tr("Current entry") : extra.title);
+	}
+	for (const CustomGame& entry : entries) {
+		if (prefix.empty() || entry.id.compare(0, prefix.size(), prefix) != 0) continue;
+		if (entry.id == state.game_id || entry.id == current) continue;
+		addEntry(entry, entry.title);
+	}
+	return EmulatorRowsPage(title, rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			chosen = {};
+			return true;
+		}
+		if (clicked > 1) {
+			chosen = *choices[static_cast<std::size_t>(clicked - 2)];
+			return true;
+		}
+		std::string typed;
+		if (!AskTileName(tr("Type an ID"), typed, 6)) return false;
+		const std::string id = normalize_gametdb_id(typed);
+		if (id.empty()) {
+			ShowPopup(title, formatHelp, tr("OK"));
+			return false;
+		}
+		if (const CustomGame* entry = find_gametdb_entry(entries, id)) {
+			chosen = *entry;
+			return true;
+		}
+		GameInfo info;
+		std::string error;
+		const auto result = ReadGameInfo(state, id, info, error, true);
+		if (result == riftwii::wii::GameInfoResult::Found) {
+			// No title: chosen for its art and details only.
+			chosen = {id, info.title};
+			return true;
+		}
+		if (result == riftwii::wii::GameInfoResult::Failed) {
+			if (error != "stopped") ShowPopup(title, tr("Could not read them: {1}", {FlatCapped(error, 140)}), tr("OK"));
+		} else {
+			ShowPopup(title, tr("This ID is not in the GameTDB data on the SD card."), tr("OK"));
+		}
+		return false;
+	}, true, first);
+}
+
 // Where the page's parts go: inside a TV's overscan, 5% of the screen in
 // from each edge (32 across, 24 down), the box over the band's edge.
 static constexpr int kHeroX = 40, kHeroY = 80, kHeroW = 150, kHeroH = 206;
-static constexpr int kTilesX = 214, kTilesRight = 600;  // 40 in from each side, as the box
+// The tiles start 12 after the box, the gap between the tiles themselves.
+static constexpr int kTilesX = kHeroX + kHeroW + 12, kTilesRight = 600;  // 40 in from each side, as the box
 static constexpr int kTilesW = kTilesRight - kTilesX;
+// The tiles' first row starts 12 under the game's band, as the rows are
+// apart; a channel's card (no box) starts there too, level with Play.
+static constexpr int kTilesTop = 132;
 // The game's disc under its box (Settings > Disc art), at the left of
 // the space the Favourite tile has otherwise: as tall as fits between the
 // box's shadow and the status lines along the bottom, the Favourite tile
-// narrowed to its star beside it.
-static constexpr int kHeroDiscSize = 78, kHeroDiscY = 306;
-static constexpr int kFavoriteY = 310, kFavoriteH = 70;
+// narrowed to its star beside it. The lower row is as tall as the one
+// above it (Cheats, Saves), and the disc ends with it.
+static constexpr int kHeroDiscSize = 60, kHeroDiscY = 296;
+static constexpr int kFavoriteY = 298, kFavoriteH = 58;
 static constexpr int kStarX = kHeroX + kHeroDiscSize + 8, kStarW = kHeroX + kHeroW - kStarX;
 
 
-// The game's box on its page: the front of its full cover when one is
-// kept (the shelf's, wii/menu/boxart.hpp), else its small cover made
-// larger, else the disc drive's box for a disc, else the game's colour.
-// The art fills the box with slightly rounded corners of its own (a real
-// case's), over a soft drop shadow; a frame with larger corners around it
-// cut the art's corners off.
 // The page's tile's cover name, as Home's CoverName: a mod tile's key.
 static std::string PageCoverName(const FrontendState& state) {
 	return state.profile_key.empty() ? state.game_id : state.profile_key;
+}
+
+// The page's game's case colour, as Home's tile has it (its case on the
+// shelf): from GameTDB's details, or the player's own pick.
+static GXColor PageCaseColour(const FrontendState& state) {
+	std::uint8_t rgb[3];
+	const auto* details = riftwii::wii::PeekGameInfo(GameInfoKey(state.game_id, state.use_channel));
+	const std::string databaseCase = details ? details->case_colour : "";
+	riftwii::resolve_case_colour(state.game_id, SelectedGcGame(state) != nullptr, riftwii::wii::PlayerCaseColours(),
+				     databaseCase, rgb);
+	return {rgb[0], rgb[1], rgb[2], 255};
 }
 
 // The page's box, as the shelf's (riftwii::wii::TileBoxTexture): the
@@ -12332,6 +15968,12 @@ static const u8* PageBox(const std::string& game, const std::string& name) {
 	return riftwii::wii::TileBoxTexture(name, game, riftwii::wii::CoverTexture(name));
 }
 
+// The game's box on its page: the front of its full cover when one is
+// kept (the shelf's, wii/menu/boxart.hpp), else its small cover made
+// larger, else the disc drive's box for a disc, else the game's colour.
+// The art fills the box with slightly rounded corners of its own (a real
+// case's), over a soft drop shadow; a frame with larger corners around it
+// cut the art's corners off.
 class HeroCover : public GuiElement {
 public:
 	// `channel`: a WiiWare or Virtual Console game, drawn as its channel
@@ -12364,18 +16006,31 @@ public:
 	// GameTDB's picture of the game's disc, drawn under the box; nullptr
 	// for none. Set with the GUI halted; the menu thread owns it.
 	void SetDisc(const riftwii::wii::DiscArt* art) { discArt = art; }
+	// The page's tile the disc is (GameTile::Disc): lit, the disc grows a
+	// little, as the box does.
+	void LightDisc(const GuiTiles* grid, int tile) {
+		litDiscGrid = grid;
+		litDiscTile = tile;
+	}
 	bool HasDisc() const { return discArt != nullptr; }
 	// A box or cover was drawn: there is something to see up close. Read
 	// by the menu thread, as the textures are the GUI thread's.
 	bool HasArt() const { return hasArt; }
+	// Somewhere other than the page's place, `scale`d: the launch
+	// screen shows the box on its card (ShowLaunchFrame).
+	void MoveTo(float x, float y, float scale) {
+		placeX = x;
+		placeY = y;
+		placeScale = scale;
+	}
 	void Draw() override {
 		riftwii::wii::DrawTrace trace("the page's cover");
 		DrawDisc();
 		const float lit = litGrid && litTile >= 0 ? litGrid->Lift(litTile) : 0.0f;
-		const float grow = litGrid && litTile >= 0 ? litGrid->SwellScale(litTile) : 1.0f;
-		const float w = kHeroW * grow, h = kHeroH * grow;
-		// The cover already sits at the safe left edge: grow inward there.
-		const float x = static_cast<float>(kHeroX), y = kHeroY - (h - kHeroH) / 2;
+		// Lit, the cover keeps its size, as the tiles do (grown, it stuck
+		// out past the Favourite tile under it): its ring shows it.
+		const float w = kHeroW * placeScale, h = kHeroH * placeScale;
+		const float x = placeX, y = placeY;
 		const auto ring = [&](float rx, float ry, float rw, float rh) {
 			if (lit <= 0.0f) return;
 			const GXColor c = skin::WithAlpha(skin::kAccent, static_cast<int>(255 * lit));
@@ -12400,7 +16055,12 @@ public:
 		// A channel's icon gets a card of its own shape (4:3, as the
 		// Channels view shows it), centred down the box's place, rather
 		// than the box's tall one with black above and below.
-		const float ch = icon ? (w - 8) * 3 / 4 + 8 : h, cy = y + (h - ch) / 2;
+		// Its top is 12 under the band, level with the page's first row
+		// (kTilesTop) at any size, rather than centred down the box's
+		// place, which left it 5 pixels above Play and, on About (a
+		// smaller box), over the band's edge.
+		const float ch = icon ? (w - 8) * 3 / 4 + 8 : h;
+		const float cy = icon ? y + (kTilesTop - kHeroY) : y;
 		skin::DrawNine(skin::card9, x - 8, cy - 8, w + 16, ch + 16, riftwii::kCardCorner);
 		ring(x, cy, w, ch);
 		const float ax = x + 4, ay = cy + 4, aw = w - 8, ah = ch - 8;
@@ -12433,17 +16093,19 @@ private:
 		if (!discArt || !discArt->data) return;
 		// Square, beside the Favourite tile's star; a picture of another
 		// shape keeps it.
-		const float k = static_cast<float>(kHeroDiscSize) / std::max(discArt->w, discArt->h);
+		const float lit = litDiscGrid && litDiscTile >= 0 ? litDiscGrid->Lift(litDiscTile) : 0.0f;
+		const float size = kHeroDiscSize * (1.0f + 0.08f * lit);
+		const float k = size / std::max(discArt->w, discArt->h);
 		const float dw = discArt->w * k, dh = discArt->h * k;
-		const float dx = kHeroX + (kHeroDiscSize - dw) / 2, dy = kHeroDiscY + (kHeroDiscSize - dh) / 2;
+		const float dx = placeX + (kHeroDiscSize - dw) / 2, dy = kHeroDiscY + (kHeroDiscSize - dh) / 2;
 		// A round drop shadow, lit from above as the box's is.
 		if (skin::discShadow.data) {
 			constexpr float kDrop = 4.0f;
 			// skin::Draw scales about the picture's centre: place that
 			// centre under the disc's.
-			const float scale = static_cast<float>(kHeroDiscSize) / riftwii::kDiscShadowDisc;
+			const float scale = size / riftwii::kDiscShadowDisc;
 			const float half = riftwii::kDiscShadowSize / 2.0f;
-			const float cx = kHeroX + kHeroDiscSize / 2.0f, cy = kHeroDiscY + kHeroDiscSize / 2.0f;
+			const float cx = placeX + kHeroDiscSize / 2.0f, cy = kHeroDiscY + kHeroDiscSize / 2.0f;
 			skin::Draw(skin::discShadow, cx - half, cy - half + kDrop, 255, scale);
 		}
 		skin::DrawRgb5a3Part(discArt->data, discArt->w, discArt->h, 0.0f, 1.0f, dx, dy, dw, dh);
@@ -12483,8 +16145,11 @@ private:
 	bool disc;
 	bool channel;
 	GXColor hue;
+	float placeX = kHeroX, placeY = kHeroY, placeScale = 1.0f;
 	const GuiTiles* litGrid = nullptr;
 	int litTile = -1;
+	const GuiTiles* litDiscGrid = nullptr;
+	int litDiscTile = -1;
 	volatile bool hasArt = false;
 	u8* rounded = nullptr;  // kBoxFrontWidth x kBoxHeight at most, 32-aligned
 	std::string madeUpTitle, madeUpId;
@@ -12501,88 +16166,206 @@ private:
 	const riftwii::wii::DiscArt* discArt = nullptr;
 };
 
-// The game's box up close (A on the box on its page): it grows out of the
-// box over the dimmed page to most of the screen's height; Down turns it
-// over to its back, Up back to its front, B puts it back. The back comes
-// from the full cover the shelf keeps (wii/menu/boxart.hpp); with only the
-// small cover there is a front alone.
+// The game's box up close (A on the box on its page), in 3D: it grows out
+// of the box over the dimmed page and turns any way you like. A turns it
+// over to its other side; with the pointer, A held and dragged turns and
+// tips it with the pointer and lets it glide on when let go. Left and
+// Right, held, spin it round, and so does tilting the Wii Remote to one
+// side while pointing; Up and Down tip its top towards or away from you.
+// 2 slides the disc out of its open edge and back in. B puts it back on
+// the page. The back comes from the full cover the shelf keeps
+// (wii/menu/boxart.hpp); with only the small cover, from a back made up
+// from it, as the shelf makes one.
 class CoverCloseup : public GuiElement {
 public:
-	CoverCloseup(std::string id, std::string cover) : id(std::move(id)), coverName(std::move(cover)) {
+	CoverCloseup(std::string id, std::string cover, GXColor hue, GXColor caseColour,
+		     const riftwii::wii::DiscArt* disc)
+		: id(std::move(id)), coverName(std::move(cover)), hue(hue), caseColour(caseColour), discArt(disc) {
 		width = screenwidth;
 		height = screenheight;
 		selectable = true;
 	}
-	// The side to show; the box turns to it.
-	void ShowBack(bool back) { wantBack = back; }
-	bool ShowingBack() const { return wantBack; }
-	// A back to turn to: the full cover is in memory. Read by the menu thread.
-	bool HasBack() const { return hasBack; }
-	// Shrinks back into the page's box, turning to its front on the way
-	// as the page shows it; Closed() once it is there.
+	// A disc to take out: GameTDB's picture of it is in memory.
+	bool HasDisc() const { return discArt && discArt->data; }
+	bool DiscWanted() const { return discWanted; }
+	void ToggleDisc() { discWanted = !discWanted && HasDisc(); }
+	// Turns it over: from the side nearest you to the other one.
+	void TurnOver() {
+		const float pi = static_cast<float>(M_PI);
+		yawTarget = (std::round(yawTarget / pi) + 1.0f) * pi;
+		glide = 0.0f;
+	}
+	// The back is the side nearest you (or will be once it has turned).
+	bool ShowingBack() const { return std::cos(yawTarget) < 0.0f; }
+	// Puts the disc back, turns the box to its front and shrinks it back
+	// into the page's box; Closed() once it is there.
 	void Close() {
 		closing = true;
-		wantBack = false;
+		discWanted = false;
+		dragging = false;
+		glide = 0.0f;
+		const float turn = 2.0f * static_cast<float>(M_PI);
+		yawTarget = std::round(yawTarget / turn) * turn;
+		pitchTarget = 0.0f;
 	}
 	bool Closed() const { return closing && open <= 0.0f; }
-	// Down, Up and B since the last call, from any controller.
-	bool TakeDown() { return Take(down); }
-	bool TakeUp() { return Take(up); }
+	// B, A (as a turn over) and 2 since the last call, from any controller.
 	bool TakeBack() { return Take(back); }
+	bool TakeTurnOver() { return Take(turnOver); }
+	bool TakeDisc() { return Take(discPress); }
 
 	void Draw() override {
-		riftwii::wii::DrawTrace trace("the cover up close");
-		open += ((closing ? 0.0f : 1.0f) - open) * 0.25f;
+		riftwii::wii::DrawTrace trace("the box up close");
+		// The clock's seconds, not the frames', so it turns as fast at 50
+		// as at 60 a second; a long stall does not throw it.
+		const u64 now = gettime();
+		const float dt = last == 0 ? 0.0f : std::min(0.05f, ticks_to_microsecs(now - last) / 1e6f);
+		last = now;
+		// Closing, it first puts the disc back and turns to its front, then
+		// shrinks: the page's box is its front.
+		const bool settled = std::fabs(yaw - yawTarget) < 0.05f && std::fabs(pitch) < 0.05f && discOut < 0.05f;
+		const float wantOpen = closing && settled ? 0.0f : 1.0f;
+		open += (wantOpen - open) * 0.25f;
 		if (open < 0.01f) open = 0.0f;
 		if (open > 0.99f) open = 1.0f;
-		const float target = wantBack && hasBack ? 1.0f : 0.0f;
-		turn += (target - turn) * 0.2f;
-		if (std::fabs(target - turn) < 0.01f) turn = target;
+
+		if (!closing) {
+			float spin = 0.0f, tip = 0.0f;
+			for (int c = 0; c < kChannels; ++c) {
+				spin += heldSpin[c] + tiltSpin[c];
+				tip += heldTip[c];
+			}
+			spin = std::max(-1.0f, std::min(1.0f, spin));
+			tip = std::max(-1.0f, std::min(1.0f, tip));
+			if (!dragging) {
+				yawTarget += (spin * kSpinSpeed + glide) * dt;
+				pitchTarget = std::max(-kMaxPitch, std::min(kMaxPitch, pitchTarget + tip * kTipSpeed * dt));
+				glide *= std::exp(-kGlideDrag * dt);
+				if (std::fabs(glide) < 0.05f) glide = 0.0f;
+			}
+		}
+		const float follow = 1.0f - std::exp(-kFollow * dt);
+		yaw += (yawTarget - yaw) * follow;
+		pitch += (pitchTarget - pitch) * follow;
+		discOut += ((discWanted ? 1.0f : 0.0f) - discOut) * (1.0f - std::exp(-kDiscFollow * dt));
+		if (discOut < 0.002f) discOut = 0.0f;
+		// The disc turns while it is out, as one just lifted off a spindle.
+		discTurn = std::fmod(discTurn + kDiscSpin * discOut * dt, 2.0f * static_cast<float>(M_PI));
 
 		f32 vx, vy, vw, vh;
 		Menu_VisibleArea(&vx, &vy, &vw, &vh);
 		Menu_DrawRectangle(vx, vy, vw, vh, (GXColor){0, 0, 0, static_cast<u8>(200 * open)}, 1);
+		// The page's own prompts under ours, dimmed once more: four of ours
+		// over its four read as a jumble.
+		const float promptsTop = GuiPrompts::CardTop() - 6.0f;
+		Menu_DrawRectangle(vx, promptsTop, vw, vy + vh - promptsTop, (GXColor){0, 0, 0, static_cast<u8>(200 * open)}, 1);
+		if (open <= 0.0f) return;
 
-		const u8* box = PageBox(id, coverName);
-		const u8* cover = box || id.empty() ? nullptr : riftwii::wii::CoverTexture(coverName);
-		hasBack = box != nullptr;
-		if (!box && !cover) return;
-		// Large: as tall as fits between the band's top and the prompts,
-		// as wide as the art's own shape; grown out of the page's box.
-		const float artW = box ? riftwii::kBoxFrontWidth : riftwii::kCoverWidth;
-		const float artH = box ? riftwii::kBoxHeight : riftwii::kCoverHeight;
-		constexpr float kBigH = 340.0f, kBigY = 40.0f;
-		const float bigW = kBigH * artW / artH, bigX = (screenwidth - bigW) / 2;
+		// Grown out of the page's box, which is its front: the same size and
+		// place at first, then as tall as fits between the band and the
+		// prompts, moved aside for the disc while it is out.
 		const float e = open * open * (3 - 2 * open);  // eased
-		const float w = kHeroW + (bigW - kHeroW) * e, h = kHeroH + (kBigH - kHeroH) * e;
-		const float x = kHeroX + (bigX - kHeroX) * e, y = kHeroY + (kBigY - kHeroY) * e;
-		// Turned about its middle: narrower towards the half turn, where the
-		// side changes.
-		const float face = std::fabs(std::cos(turn * static_cast<float>(M_PI)));
-		const float fw = std::max(1.0f, w * face), fx = x + (w - fw) / 2;
-		const bool showBack = turn > 0.5f;
-		const float m = riftwii::kShadowMargin;
-		skin::DrawNine(skin::dropShadow9, fx - m + 2, y - m + 8, fw + 2 * m - 4, h + 2 * m, riftwii::kShadowCorner,
-			       static_cast<int>(255 * open));
-		if (box) {
-			const float spine = static_cast<float>(riftwii::kBoxSpineWidth) / riftwii::kBoxWidth;
-			const float front = static_cast<float>(riftwii::kBoxSpineWidth + riftwii::kBoxFrontWidth) / riftwii::kBoxWidth;
-			if (showBack) skin::DrawRgb5a3Part(box, riftwii::kBoxWidth, riftwii::kBoxHeight, front, 1.0f, fx, y, fw, h);
-			else skin::DrawRgb5a3Part(box, riftwii::kBoxWidth, riftwii::kBoxHeight, spine, front, fx, y, fw, h);
-		} else {
-			// Square, as the box's front is: the cover's rounded corners
-			// are the covers view's.
-			skin::DrawRgb5a3Part(cover, riftwii::kCoverWidth, riftwii::kCoverHeight, 0.0f, 1.0f, fx, y, fw, h, 255, true);
+		const float fromCx = WidePageBounds().left + kHeroW / 2.0f, fromCy = kHeroY + kHeroH / 2.0f;
+		const float bigCx = screenwidth / 2.0f - BoxInspectDiscShift(yaw, kBigH, discOut);
+		BoxInspectPose pose;
+		pose.id = id;
+		pose.coverName = coverName;
+		pose.hue = hue;
+		pose.caseColour = caseColour;
+		pose.cx = fromCx + (bigCx - fromCx) * e;
+		pose.cy = fromCy + (kBigCy - fromCy) * e;
+		pose.height = kHeroH + (kBigH - kHeroH) * e;
+		pose.yaw = yaw;
+		pose.pitch = pitch;
+		if (HasDisc()) {
+			pose.disc = discArt->data;
+			pose.discW = discArt->w;
+			pose.discH = discArt->h;
+			pose.discOut = discOut;
+			pose.discTurn = discTurn;
 		}
+		DrawBoxInspect(pose, static_cast<int>(255 * std::min(1.0f, open * 1.5f)));
 	}
 	void Update(GuiTrigger* t) override {
 		if (state == STATE::DISABLED || !t || closing) return;
-		if (t->Down()) down = true;
-		else if (t->Up()) up = true;
-		const u32 wpadB = WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B;
-		if ((t->wpad && (t->wpad->btns_d & wpadB)) || (t->pad.btns_d & PAD_BUTTON_B) ||
-		    (t->wiidrcdata.btns_d & WIIDRC_BUTTON_B))
-			back = true;
+		const int c = t->chan;
+		if (c < 0 || c >= kChannels) return;
+		const WPADData* wpad = t->wpad;
+		if (riftwii::wii::PressedB(t)) back = true;
+		const u32 wpad2 = WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X;
+		if ((wpad && (wpad->btns_d & wpad2)) || (t->pad.btns_d & PAD_TRIGGER_Z) ||
+		    (t->wiidrcdata.btns_d & WIIDRC_BUTTON_Y))
+			discPress = true;
+
+		// Held directions, and a stick by how far it is pushed. A Wii Remote
+		// held sideways has its D-pad turned with it, as the menu's own.
+		const bool turned = t->WiimoteTurned;
+		const u32 held = wpad ? wpad->btns_h : 0;
+		const auto wii = [&](u32 upright, u32 sideways, u32 classic) {
+			return (held & ((turned ? sideways : upright) | classic)) != 0;
+		};
+		const bool left = wii(WPAD_BUTTON_LEFT, WPAD_BUTTON_UP, WPAD_CLASSIC_BUTTON_LEFT) ||
+				  (t->pad.btns_h & PAD_BUTTON_LEFT) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_LEFT);
+		const bool right = wii(WPAD_BUTTON_RIGHT, WPAD_BUTTON_DOWN, WPAD_CLASSIC_BUTTON_RIGHT) ||
+				   (t->pad.btns_h & PAD_BUTTON_RIGHT) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_RIGHT);
+		const bool up = wii(WPAD_BUTTON_UP, WPAD_BUTTON_RIGHT, WPAD_CLASSIC_BUTTON_UP) ||
+				(t->pad.btns_h & PAD_BUTTON_UP) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_UP);
+		const bool down = wii(WPAD_BUTTON_DOWN, WPAD_BUTTON_LEFT, WPAD_CLASSIC_BUTTON_DOWN) ||
+				  (t->pad.btns_h & PAD_BUTTON_DOWN) || (t->wiidrcdata.btns_h & WIIDRC_BUTTON_DOWN);
+		// The GamePad's stick reads smaller (WIIDRCCAL where a GameCube
+		// stick's line is PADCAL): put on the same scale first.
+		const int stickX = Larger(Larger(t->pad.stickX, t->WPAD_StickX(0)), t->wiidrcdata.stickX * PADCAL / WIIDRCCAL);
+		const int stickY = Larger(Larger(t->pad.stickY, t->WPAD_StickY(0)), t->wiidrcdata.stickY * PADCAL / WIIDRCCAL);
+		heldSpin[c] = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f) + StickShare(stickX);
+		heldTip[c] = (up ? 1.0f : 0.0f) - (down ? 1.0f : 0.0f) + StickShare(stickY);
+
+		// Tilting the Remote to one side while pointing spins it that way,
+		// past a margin a hand holds it in anyway; never while dragging.
+		const bool pointing = wpad && wpad->ir.valid;
+		tiltSpin[c] = 0.0f;
+		if (pointing && !(dragging && dragChan == c)) {
+			const float roll = wpad->orient.roll;
+			const float past = std::fabs(roll) - kTiltMargin;
+			if (past > 0.0f) tiltSpin[c] = std::min(1.0f, past / kTiltFull) * (roll > 0 ? 1.0f : -1.0f);
+		}
+
+		const bool pressedA = riftwii::wii::PressedA(t);
+		const bool heldA = riftwii::wii::HeldA(t);
+		const u64 now = gettime();
+		if (pointing && heldA && open > 0.9f) {
+			const float px = wpad->ir.x, py = wpad->ir.y;
+			if (!dragging) {
+				// Grabbed: it turns as far as the pointer goes.
+				dragging = true;
+				dragChan = c;
+				dragTravel = 0.0f;
+				dragStart = now;
+				glide = 0.0f;
+			} else if (c == dragChan) {
+				const float dx = px - dragX, dy = py - dragY;
+				const float dts = std::max(0.001f, ticks_to_microsecs(now - dragTime) / 1e6f);
+				yawTarget += dx * kDragTurn;
+				pitchTarget = std::max(-kMaxPitch, std::min(kMaxPitch, pitchTarget + dy * kDragTurn));
+				dragTravel += std::fabs(dx) + std::fabs(dy);
+				glide = 0.6f * glide + 0.4f * dx * kDragTurn / dts;
+			}
+			if (c == dragChan) {
+				dragX = px;
+				dragY = py;
+				dragTime = now;
+			}
+		} else if (dragging && c == dragChan) {
+			dragging = false;
+			// Let go without having moved it: a tap, which turns it over.
+			if (dragTravel < kTapTravel && ticks_to_millisecs(now - dragStart) < 500) turnOver = true;
+			// Held still at the end of a drag, it stays where it was put.
+			if (ticks_to_millisecs(now - dragTime) > 80) glide = 0.0f;
+			glide = std::max(-kMaxGlide, std::min(kMaxGlide, glide));
+		}
+		// An A press that did not grab it (no pointer): it turns over. With
+		// the pointer, a press while it is still opening is neither: held on,
+		// it becomes a drag once open, and only a tap after that turns it.
+		if (pressedA && !(dragging && c == dragChan) && !(pointing && open <= 0.9f)) turnOver = true;
 	}
 
 private:
@@ -12591,23 +16374,58 @@ private:
 		flag = false;
 		return was;
 	}
+	// The one of two stick readings pushed further.
+	static int Larger(int a, int b) { return std::abs(a) >= std::abs(b) ? a : b; }
+	// A stick's push past its slack, as a share of full (signed).
+	static float StickShare(int value) {
+		constexpr int kSlack = 24, kFull = 70;
+		const int past = std::abs(value) - kSlack;
+		if (past <= 0) return 0.0f;
+		const float share = std::min(1.0f, static_cast<float>(past) / (kFull - kSlack));
+		return value < 0 ? -share : share;
+	}
+	static constexpr int kChannels = 4;
+	// As tall as the old flat close-up, a little less for the room a
+	// tipped box needs: from under the band to above the prompts.
+	static constexpr float kBigH = 300.0f, kBigCy = 212.0f;
+	// Radians a second: a held direction turns it round in about two and
+	// a half seconds; tipped at most about 40 degrees either way.
+	static constexpr float kSpinSpeed = 2.6f, kTipSpeed = 1.6f, kMaxPitch = 0.7f;
+	static constexpr float kFollow = 12.0f;     // how quickly it catches up with where it is turned to
+	static constexpr float kDragTurn = 0.012f;  // radians a pointer pixel
+	static constexpr float kGlideDrag = 3.0f, kMaxGlide = 9.0f;
+	static constexpr float kTapTravel = 10.0f;  // pointer pixels a tap may wander
+	static constexpr float kTiltMargin = 15.0f, kTiltFull = 45.0f;  // degrees of roll
+	static constexpr float kDiscFollow = 7.0f, kDiscSpin = 2.2f;
 	std::string id;
 	std::string coverName;  // the tile's cover (CoverName): a mod tile's own, else the game's
-	float open = 0.0f, turn = 0.0f;
-	bool wantBack = false, closing = false;
-	volatile bool hasBack = false;
-	bool down = false, up = false, back = false;
+	GXColor hue, caseColour;
+	const riftwii::wii::DiscArt* discArt;
+	float open = 0.0f;
+	float yaw = 0.0f, yawTarget = 0.0f, pitch = 0.0f, pitchTarget = 0.0f, glide = 0.0f;
+	float discOut = 0.0f, discTurn = 0.0f;
+	bool discWanted = false;
+	float heldSpin[kChannels] = {}, heldTip[kChannels] = {}, tiltSpin[kChannels] = {};
+	u64 last = 0, dragTime = 0, dragStart = 0;
+	float dragX = 0.0f, dragY = 0.0f, dragTravel = 0.0f;
+	int dragChan = -1;
+	bool dragging = false, closing = false;
+	bool back = false, turnOver = false, discPress = false;
 };
 
 // Shows the game's box up close until B (or the Close prompt), over the
-// game page, which stays where it is underneath.
-static void MenuCoverCloseup(const std::string& game_id, const std::string& cover)
+// game page, which stays where it is underneath. `disc`: GameTDB's picture
+// of the game's disc, or nullptr (none to take out).
+static void MenuCoverCloseup(const std::string& game_id, const std::string& cover, GXColor caseColour,
+			     const riftwii::wii::DiscArt* disc)
 {
-	CoverCloseup closeup(game_id, cover);
+	CoverCloseup closeup(game_id, cover, skin::HueFor(game_id), caseColour, disc);
 	GuiPrompts prompts;
 	const int promptClose = prompts.Add("B", tr("Close"));
-	const int promptTurn = prompts.Add("D-pad", tr("Back of the box"));
-	prompts.SetShown(promptTurn, false);
+	const int promptTurn = prompts.Add("A", tr("Back of the box"));
+	const int promptSpin = prompts.Add("D-pad", tr("Spin"));
+	const int promptDisc = prompts.Add("2", tr("Take out the disc"));
+	prompts.SetShown(promptDisc, closeup.HasDisc());
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&closeup);
 	w.Append(&prompts);
@@ -12615,29 +16433,214 @@ static void MenuCoverCloseup(const std::string& game_id, const std::string& cove
 	mainWindow->Append(&w);
 	w.SetState(STATE::DEFAULT);
 	ResumeGui();
-	bool shownBack = false, shownTurn = false, closing = false;
+	bool shownBack = false, shownDiscOut = false, closing = false;
 	while (!closeup.Closed()) {
 		usleep(10000);
 		HaltGui();
-		const int prompt = prompts.GetClicked();
 		if (closing) {
-			// shrinking back: no more presses
-		} else if (closeup.TakeBack() || prompt == promptClose) {
+			// putting the disc away and shrinking back: no more presses
+		} else if (closeup.TakeBack()) {
+			closeup.Close();
+			closing = true;
+			for (const int prompt : {promptClose, promptTurn, promptSpin, promptDisc}) prompts.SetShown(prompt, false);
+		} else {
+			if (closeup.TakeTurnOver()) closeup.TurnOver();
+			if (closeup.TakeDisc()) closeup.ToggleDisc();
+		}
+		// A shows the other side's name; 2 says which way the disc goes.
+		if (!closing && closeup.ShowingBack() != shownBack) {
+			shownBack = closeup.ShowingBack();
+			prompts.SetAction(promptTurn, shownBack ? tr("Front of the box") : tr("Back of the box"));
+		}
+		if (!closing && closeup.DiscWanted() != shownDiscOut) {
+			shownDiscOut = closeup.DiscWanted();
+			prompts.SetAction(promptDisc, shownDiscOut ? tr("Put the disc back") : tr("Take out the disc"));
+		}
+		ResumeGui();
+	}
+	HaltGui();
+	mainWindow->Remove(&w);
+	mainWindow->SetState(STATE::DEFAULT);
+}
+
+// The game's disc up close (A on the disc under its box on its page): it
+// grows out of the page's disc over the dimmed page to most of the screen's
+// height; B puts it back. A (tapped, or held with the pointer dragging
+// round the disc) and Left and Right spin it, as a fidget spinner is: a
+// flick spins it up, it slows quickly and stops of itself in a few seconds.
+class DiscCloseup : public GuiElement {
+public:
+	explicit DiscCloseup(const riftwii::wii::DiscArt* art) : discArt(art) {
+		width = screenwidth;
+		height = screenheight;
+		selectable = true;
+	}
+	// Shrinks back into the page's disc; Closed() once it is there.
+	void Close() { closing = true; }
+	bool Closed() const { return closing && open <= 0.0f; }
+	// A flick on the way it already turns (clockwise from rest); flicks add
+	// up, to the top speed.
+	void Flick() { Kick(omega < 0 ? -kFlick : kFlick); }
+	// A kick of this much speed: positive is clockwise.
+	void Kick(float speed) {
+		omega = std::max(-kMaxSpin, std::min(kMaxSpin, omega + speed));
+	}
+	// B since the last call, from any controller.
+	bool TakeBack() {
+		const bool was = back;
+		back = false;
+		return was;
+	}
+
+	void Draw() override {
+		riftwii::wii::DrawTrace trace("the disc up close");
+		open += ((closing ? 0.0f : 1.0f) - open) * 0.25f;
+		if (open < 0.01f) open = 0.0f;
+		if (open > 0.99f) open = 1.0f;
+		f32 vx, vy, vw, vh;
+		Menu_VisibleArea(&vx, &vy, &vw, &vh);
+		Menu_DrawRectangle(vx, vy, vw, vh, (GXColor){0, 0, 0, static_cast<u8>(200 * open)}, 1);
+		// The clock's seconds (not the frames' count), so the spin looks the
+		// same at 50 and 60 a second; a long stall does not throw it.
+		const u64 now = gettime();
+		const float dt = last == 0 ? 0.0f : std::min(0.05f, ticks_to_microsecs(now - last) / 1e6f);
+		last = now;
+		if (!dragging) {
+			angle += omega * dt;
+			// A fidget spinner's bearing: the faster, the more it drags,
+			// and a little steady friction so it settles rather than creeps.
+			const float slowed = omega * std::exp(-kDrag * dt);
+			const float steady = kFriction * dt;
+			omega = std::fabs(slowed) <= steady ? 0.0f : slowed - (slowed < 0 ? -steady : steady);
+			if (std::fabs(omega) < 0.05f) omega = 0.0f;
+		}
+		angle = std::fmod(angle, 2.0f * static_cast<float>(M_PI));
+		if (!discArt || !discArt->data) return;
+		// As large as fits between the band's top and the prompts, in the
+		// picture's own shape; grown out of the page's disc.
+		const float e = open * open * (3 - 2 * open);  // eased
+		const float fromX = WidePageBounds().left + kHeroDiscSize / 2.0f, fromY = kHeroDiscY + kHeroDiscSize / 2.0f;
+		const float size = kHeroDiscSize + (kBigSize - kHeroDiscSize) * e;
+		const float cx = fromX + (screenwidth / 2.0f - fromX) * e;
+		const float cy = fromY + (kBigY + kBigSize / 2.0f - fromY) * e;
+		if (skin::discShadow.data) {
+			const float half = riftwii::kDiscShadowSize / 2.0f;
+			skin::Draw(skin::discShadow, cx - half, cy - half + 8.0f * e, static_cast<int>(255 * open),
+				   size / riftwii::kDiscShadowDisc);
+		}
+		const float k = size / std::max(discArt->w, discArt->h);
+		const float dw = discArt->w * k, dh = discArt->h * k;
+		skin::DrawRgb5a3Turned(discArt->data, discArt->w, discArt->h, cx - dw / 2, cy - dh / 2, dw, dh, angle);
+	}
+	void Update(GuiTrigger* t) override {
+		if (state == STATE::DISABLED || !t || closing) return;
+		if (riftwii::wii::PressedB(t)) back = true;
+		const bool pressedA = riftwii::wii::PressedA(t);
+		const bool heldA = riftwii::wii::HeldA(t);
+		// Left and Right flick it that way; A, tapped, flicks it on the
+		// way it already turns (clockwise from rest).
+		if (t->Left()) Kick(-kFlick);
+		if (t->Right()) Kick(kFlick);
+		const bool pointing = t->wpad && t->wpad->ir.valid;
+		if (pointing && heldA && open > 0.9f) {
+			// Dragged round: the disc follows the pointer's angle about its
+			// middle and lets go with the speed it had.
+			const float px = t->wpad->ir.x - screenwidth / 2.0f, py = t->wpad->ir.y - kBigCentreY;
+			const float at = std::atan2(py, px);
+			const u64 now = gettime();
+			// Right at the middle the angle swings wildly for a pixel or two
+			// of movement, so those samples are ignored; the angle is rebased
+			// on leaving, so crossing the middle adds no spin or travel.
+			const bool outside = px * px + py * py >= kDeadZone * kDeadZone;
+			if (dragging && t->chan == dragChan) {
+				if (!outside) {
+					// Held at the middle the disc stands still (a drag has no
+					// friction): let go there and it stays put, rather than
+					// taking back the speed it had before.
+					dragAtValid = false;
+					omega = 0.0f;
+				} else if (!dragAtValid) {
+					dragAt = at;
+					dragTime = now;
+					dragAtValid = true;
+				} else {
+					float step = at - dragAt;
+					const float pi = static_cast<float>(M_PI);
+					if (step > pi) step -= 2 * pi;
+					if (step < -pi) step += 2 * pi;
+					const float dt = std::max(0.001f, ticks_to_microsecs(now - dragTime) / 1e6f);
+					angle += step;
+					dragTravel += std::fabs(step);
+					omega = std::max(-kMaxSpin, std::min(kMaxSpin, 0.6f * omega + 0.4f * step / dt));
+				}
+			} else if (!dragging && outside && px * px + py * py < kBigSize * kBigSize / 4.0f) {
+				dragging = true;
+				dragAtValid = true;
+				dragChan = t->chan;
+				dragTravel = 0.0f;
+				dragStart = now;
+				omega = 0.0f;
+			}
+			if ((!dragging || t->chan == dragChan) && (outside || !dragging)) {
+				dragAt = at;
+				dragTime = now;
+			}
+		} else if (dragging && t->chan == dragChan) {
+			dragging = false;
+			// Let go without having dragged it anywhere: a tap, which flicks
+			// it on (the pointer's A is a tap far more often than a drag).
+			if (dragTravel < 0.25f && ticks_to_millisecs(gettime() - dragStart) < 500) Flick();
+		}
+		// An A press that did not start a drag (no pointer, or a pad's own
+		// pointer away from the disc) is a tap: A flicks it.
+		if (pressedA && !(dragging && t->chan == dragChan)) Flick();
+	}
+
+private:
+	static constexpr float kDeadZone = 24.0f;
+	static constexpr float kBigSize = 340.0f, kBigY = 40.0f, kBigCentreY = kBigY + kBigSize / 2.0f;
+	// Radians a second: a flick is nearly two turns a second, a hard fling
+	// up to some five; the bearing's drag (1 a second) and a steady
+	// 1 rad/s^2 bring a tap to rest in about two seconds and the hardest
+	// fling in about three and a half, a few turns each: a fidget spinner
+	// that settles rather than one that keeps on.
+	static constexpr float kFlick = 11.0f, kMaxSpin = 30.0f, kDrag = 1.0f, kFriction = 1.0f;
+	const riftwii::wii::DiscArt* discArt;
+	float open = 0.0f;
+	float angle = 0.0f, omega = 0.0f;
+	u64 last = 0, dragTime = 0;
+	float dragAt = 0.0f, dragTravel = 0.0f;
+	bool dragAtValid = false;
+	u64 dragStart = 0;
+	int dragChan = -1;
+	bool dragging = false;
+	bool closing = false, back = false;
+};
+
+// Shows the game's disc up close until B (or the Close prompt), over
+// the game page, which stays where it is underneath.
+static void MenuDiscCloseup(const riftwii::wii::DiscArt* art)
+{
+	DiscCloseup closeup(art);
+	GuiPrompts prompts;
+	const int promptClose = prompts.Add("B", tr("Close"));
+	const int promptSpin = prompts.Add("A", tr("Spin"));
+	GuiWindow w(screenwidth, screenheight);
+	w.Append(&closeup);
+	w.Append(&prompts);
+	mainWindow->SetState(STATE::DISABLED);
+	mainWindow->Append(&w);
+	w.SetState(STATE::DEFAULT);
+	ResumeGui();
+	bool closing = false;
+	while (!closeup.Closed()) {
+		usleep(10000);
+		HaltGui();
+		if (!closing && closeup.TakeBack()) {
 			closeup.Close();
 			closing = true;
 			prompts.SetShown(promptClose, false);
-		} else if (closeup.HasBack()) {
-			if (closeup.TakeDown()) closeup.ShowBack(true);
-			if (closeup.TakeUp()) closeup.ShowBack(false);
-			if (prompt == promptTurn) closeup.ShowBack(!closeup.ShowingBack());
-		}
-		// Down for the back, or Up for the front: the other side's name.
-		const bool turnShown = closeup.HasBack() && !closing;
-		if (turnShown != shownTurn || closeup.ShowingBack() != shownBack) {
-			shownTurn = turnShown;
-			shownBack = closeup.ShowingBack();
-			prompts.SetShown(promptTurn, shownTurn);
-			prompts.SetAction(promptTurn, shownBack ? tr("Front of the box") : tr("Back of the box"));
+			prompts.SetShown(promptSpin, false);
 		}
 		ResumeGui();
 	}
@@ -12651,6 +16654,13 @@ static void MenuCoverCloseup(const std::string& game_id, const std::string& cove
 static void DrawScaledFromCorner(const skin::Tex& t, float x, float y, int alpha, float scale)
 {
 	skin::Draw(t, x - t.w * (1 - scale) / 2, y - t.h * (1 - scale) / 2, alpha, scale);
+}
+
+static std::string Upper(std::string text)
+{
+	for (char& ch : text)
+		if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+	return text;
 }
 
 // The About page's body, right of the box and under it: the facts in two
@@ -12667,31 +16677,33 @@ public:
 		std::string type, name;
 		bool required = false, seen = false, connected = false;
 	};
-	static constexpr int kGridX = kTilesX, kGridY = 132, kColW = 186, kColGap = 14, kRowH = 38;
-	static constexpr int kStoryX = 40, kStoryY = 326, kStoryW = 520, kStoryLines = 4, kLineH = 19;  // ends by y 402, clear of the prompts
-	static constexpr int kControlTextW = 560, kControlFont = 14, kControlLineH = kControlFont + 6;
+	static constexpr int kGridY = 132, kColGap = 14, kRowH = 30;
+	static constexpr int kStoryY = 302, kStoryLines = 5, kLineH = 19;
+	static constexpr int kControlY = 232, kControlTextY = 260;
+	static constexpr int kControlFont = 12;
 
 	AboutBody(std::vector<Fact> facts, std::vector<Control> controls, std::string rating, std::string ratingSystem,
 		const skin::Tex& ratingMark, const std::string& story)
 		: facts(std::move(facts)), controls(std::move(controls)), rating(std::move(rating)),
-		  ratingSystem(std::move(ratingSystem)), ratingMark(ratingMark)
+		  ratingSystem(std::move(ratingSystem)), ratingMark(ratingMark), page(WidePageBounds())
 	{
+		gridX = page.left + 132;
+		columnWidth = (page.right - gridX - kColGap) / 2;
+		storyWidth = page.Width() - 48;
 		width = screenwidth;
 		height = screenheight;
 		for (const Fact& f : this->facts) {
-			std::string upper = f.name;
-			for (char& ch : upper)
-				if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
-			names.emplace_back(new GuiText(upper.c_str(), 12, skin::kInkDim));
-			values.emplace_back(new GuiText(f.value.c_str(), 16, skin::kInk));
-			values.back()->SetMaxWidth(kColW - 4);
+			const std::string upper = Upper(f.name);
+			names.emplace_back(new GuiText(upper.c_str(), 11, skin::kInkDim));
+			values.emplace_back(new GuiText(f.value.c_str(), 15, skin::kInk));
+			values.back()->SetMaxWidth(columnWidth - 4);
 		}
 		playsWith.reset(new GuiText(Upper(tr("Plays with")).c_str(), 12, skin::kInkDim));
 		storyHead.reset(new GuiText(Upper(tr("Story")).c_str(), 12, skin::kInkDim));
 		ratingTxt.reset(new GuiText(this->rating.c_str(), 26, skin::kInk));
 		systemTxt.reset(new GuiText(this->ratingSystem.c_str(), 11, skin::kInkSoft));
-		// Names use the full width below the cover, with no shortened names
-		// or ellipsis. Measure the translated text in the active menu font.
+		// Controller names stay in the fixed area at the right. Long lists
+		// join the scrollable story instead of pushing it into the bar.
 		const auto joined = [&](bool required) {
 			std::string out;
 			for (const Control& c : this->controls)
@@ -12705,7 +16717,7 @@ public:
 		if (!also.empty()) controlBlocks.push_back(tr("Also works with: {1}", {also}));
 		for (const std::string& block : controlBlocks) {
 			// Even one character per row fits this limit, so no names are cut.
-			for (const std::string& line : ChunksFitting(block, kControlTextW, kControlFont, block.size())) {
+			for (const std::string& line : ChunksFitting(block, page.right - gridX, kControlFont, block.size())) {
 				controlNames.emplace_back(new GuiText(line.c_str(), kControlFont, skin::kInk));
 				controlNames.back()->SetParent(this);
 			}
@@ -12713,13 +16725,12 @@ public:
 		scrollHint.reset(new GuiText(tr("Up and Down scroll the story"), 12, skin::kInkDim));
 		scrollHint->SetParent(this);
 		WrapStory(story);
-		compactControls = controlNames.size() >= 4;
 		// Unusual controller names or a wider user font can need more room.
 		// Let the same read-only scroll area show every name before the story.
-		if (controlNames.size() > 4) {
+		if (controlNames.size() > 1) {
 			std::vector<std::string> details;
 			for (const std::string& block : controlBlocks) {
-				const auto wrapped = ChunksFitting(block, kStoryW, 15, block.size());
+				const auto wrapped = ChunksFitting(block, storyWidth, 15, block.size());
 				details.insert(details.end(), wrapped.begin(), wrapped.end());
 			}
 			if (!lines.empty()) {
@@ -12730,7 +16741,9 @@ public:
 			details.insert(details.end(), lines.begin(), lines.end());
 			lines = std::move(details);
 			controlNames.clear();
-			storyHead->SetText(Upper(tr("Plays with")).c_str());
+			// The box starts with the controllers' names, then the story:
+			// its heading says both, not "Plays with" again under the icons.
+			storyHead->SetText(Upper(tr("Controllers and story")).c_str());
 			scrollHint->SetText(tr("Up and Down scroll"));
 		}
 		for (int i = 0; i < kStoryLines; ++i) shown.emplace_back(new GuiText("", 15, skin::kInkSoft));
@@ -12750,63 +16763,52 @@ public:
 		const int alpha = GetAlpha();
 		// The facts, two to a row.
 		for (std::size_t i = 0; i < facts.size(); ++i) {
-			const int x = kGridX + static_cast<int>(i % 2) * (kColW + kColGap);
+			const int x = gridX + static_cast<int>(i % 2) * (columnWidth + kColGap);
 			const int y = kGridY + static_cast<int>(i / 2) * kRowH;
 			Place(*names[i], x, y);
 			names[i]->Draw();
-			Place(*values[i], x, y + 14);
+			Place(*values[i], x, y + 12);
 			values[i]->Draw();
 		}
 		// The controllers: needed ones first, at full strength; the ones
 		// that also work, fainter; a dot under each one that is connected.
-		const int rows = static_cast<int>((facts.size() + 1) / 2);
-		const int cy = kGridY + rows * kRowH + 4;
-		iconScale = compactControls ? 0.55f : 0.95f;
-		iconY = compactControls ? cy : cy + 18;
-		iconStart = compactControls ? kGridX + playsWith->GetTextWidth() + 12 : kGridX;
-		const int iconWidth = static_cast<int>(40 * iconScale);
-		iconStep = 46;
+		iconStart = gridX + playsWith->GetTextWidth() + 12;
+		iconStep = 40;
 		if (controls.size() > 1) {
-			const int availableWidth = kTilesRight - iconStart - iconWidth;
 			const int gaps = static_cast<int>(controls.size() - 1);
-			iconStep = std::min(iconStep, availableWidth / gaps);
+			iconStep = std::min(iconStep, (page.right - iconStart - 22) / gaps);
 		}
-		int controlBottom = 0;
 		if (!controls.empty()) {
-			Place(*playsWith, kGridX, cy);
+			Place(*playsWith, gridX, kControlY);
 			playsWith->Draw();
 			for (std::size_t i = 0; i < controls.size(); ++i) {
-				const Control& c = controls[i];
-				const float x = static_cast<float>(IconX(static_cast<int>(i)));
-				const int a = c.required ? alpha : alpha * 120 / 255;
-				// No lift on hover: the icons are read, not pressed, and the
-				// pointer's box must stay where the icon is drawn.
-				DrawScaledFromCorner(skin::ControlIcon(c.type), x, iconY, a, iconScale);
-				if (c.connected)
-					Menu_DrawRectangle(x + 40 * iconScale / 2 - 2, iconY + 40 * iconScale + 2, 4, 4,
+				const Control& control = controls[i];
+				const int x = IconX(static_cast<int>(i));
+				const int iconAlpha = control.required ? alpha : alpha * 120 / 255;
+				DrawScaledFromCorner(skin::ControlIcon(control.type), x, kControlY - 2, iconAlpha, kIconScale);
+				if (control.connected) {
+					Menu_DrawRectangle(x + 9, kControlY + 22, 4, 4,
 						skin::WithAlpha(skin::kAccent, alpha), 1);
+				}
 			}
-			// Six pixels after the connection dots and the cover, then six
-			// between text rows. Both one-group and two-group lists flow here.
-			controlBottom = static_cast<int>(iconY) + iconWidth + 6;
-			int textY = std::max(kHeroY + kHeroH + 6, controlBottom + 6);
-			for (auto& name : controlNames) {
-				Place(*name, kStoryX, textY);
-				name->Draw();
-				controlBottom = textY + kControlFont;
-				textY += kControlLineH;
+			if (!controlNames.empty()) {
+				Place(*controlNames.front(), gridX, kControlTextY);
+				controlNames.front()->Draw();
 			}
 		}
 		// The age rating: a badge in the band's top right corner.
 		if (HasRating()) {
-			const float bx = 548, by = 32, bw = 52, bh = 62;
-			skin::DrawNine(skin::card9, bx - 8, by - 8, bw + 16, bh + 16, riftwii::kCardCorner, alpha);
+			const float bx = page.right - 52, by = 32, bw = 52, bh = 62;
 			if (ratingMark.data) {
-				// The mark (64 high at most), centred on the card.
+				// The board's own mark is a badge with its own border: on its
+				// own, without the card, which showed round an ESRB mark
+				// (44 x 64, taller than the card) as a second frame. Centred
+				// where the card would be.
 				const float mx = bx + (bw - ratingMark.w) / 2.0f;
 				const float my = by + (bh - ratingMark.h) / 2.0f;
 				skin::Draw(ratingMark, mx, my, alpha);
 			} else {
+				skin::DrawNine(skin::card9, bx - 8, by - 8, bw + 16, bh + 16, riftwii::kCardCorner, alpha);
 				ratingTxt->SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 				ratingTxt->SetPosition(static_cast<int>(bx + bw / 2) - screenwidth / 2, static_cast<int>(by + 8));
 				ratingTxt->Draw();
@@ -12817,30 +16819,28 @@ public:
 		}
 		// The story, a window of it at a time.
 		if (!lines.empty()) {
-			// Heading: 12 pixels high, with six pixels on either side. Keep
-			// the last 15-point story row six pixels above the prompts.
-			storyY = std::max(kStoryY, controlBottom + 6 + 12 + 6);
-			const int storyBottom = std::min(418, GuiPrompts::CardTop()) - 6;
-			storyLines = std::min(kStoryLines, 1 + (storyBottom - storyY - 15) / kLineH);
-			first = std::min(first, std::max(0, static_cast<int>(lines.size()) - storyLines));
-			Place(*storyHead, kStoryX, storyY - 18);
+			// Five fixed rows end at 402, with room for descenders and an
+			// eight-pixel gap before the controls band. Metadata never moves it.
+			Place(*storyHead, page.left, kStoryY - 18);
 			storyHead->Draw();
 			if (Scrolls() && scrollHint) {
-				Place(*scrollHint, kStoryX + storyHead->GetTextWidth() + 12, storyY - 18);
+				Place(*scrollHint, page.left + storyHead->GetTextWidth() + 12, kStoryY - 18);
 				scrollHint->Draw();
 			}
-			for (int i = 0; i < storyLines; ++i) {
+			Menu_Scissor(page.left, kStoryY - 4, storyWidth, 104);
+			for (int i = 0; i < kStoryLines; ++i) {
 				const std::size_t at = static_cast<std::size_t>(first + i);
 				shown[i]->SetText(at < lines.size() ? lines[at].c_str() : "");
-				Place(*shown[i], kStoryX, storyY + i * kLineH);
+				Place(*shown[i], page.left, kStoryY + i * kLineH);
 				shown[i]->Draw();
 			}
+			GX_SetScissor(0, 0, Menu_XfbWidth(), Menu_EfbHeight());
 			if (Scrolls()) {
-				if (first > 0) DrawScaledFromCorner(overUp ? skin::scrollUpOver : skin::scrollUp,
-					ArrowX(true), ArrowY(true), alpha, ArrowScale());
-				if (first + storyLines < static_cast<int>(lines.size()))
-					DrawScaledFromCorner(overDown ? skin::scrollDownOver : skin::scrollDown,
-						ArrowX(false), ArrowY(false), alpha, ArrowScale());
+				DrawScaledFromCorner(overUp ? skin::scrollUpOver : skin::scrollUp,
+					ArrowX(), ArrowY(true), first > 0 ? alpha : alpha / 3, kArrowScale);
+				const bool more = first + kStoryLines < static_cast<int>(lines.size());
+				DrawScaledFromCorner(overDown ? skin::scrollDownOver : skin::scrollDown,
+					ArrowX(), ArrowY(false), more ? alpha : alpha / 3, kArrowScale);
 			}
 		}
 	}
@@ -12848,7 +16848,7 @@ public:
 	void Update(GuiTrigger* t) override
 	{
 		if (!t) return;
-		const int most = std::max(0, static_cast<int>(lines.size()) - storyLines);
+		const int most = std::max(0, static_cast<int>(lines.size()) - kStoryLines);
 		if (t->Down() && first < most) ++first;
 		if (t->Up() && first > 0) --first;
 		if (!t->wpad || !t->wpad->ir.valid) {
@@ -12859,10 +16859,10 @@ public:
 		hoverControl = -1;
 		for (int i = 0; i < static_cast<int>(controls.size()); ++i) {
 			const int x = IconX(i);
-			if (px >= x && px < x + 40 * iconScale && py >= iconY && py < iconY + 40 * iconScale) hoverControl = i;
+			if (px >= x && px < x + 40 * kIconScale && py >= kControlY - 2 && py < kControlY - 2 + 40 * kIconScale) hoverControl = i;
 		}
 		overUp = first > 0 && OverArrow(px, py, true);
-		overDown = first + storyLines < static_cast<int>(lines.size()) && OverArrow(px, py, false);
+		overDown = first + kStoryLines < static_cast<int>(lines.size()) && OverArrow(px, py, false);
 		if (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A)) {
 			if (overUp && first > 0) --first;
 			if (overDown && first < most) ++first;
@@ -12870,52 +16870,19 @@ public:
 	}
 
 private:
-	static constexpr int kArrowX = 572;
-	// With one or two story rows the full-size arrows would overlap.
-	float ArrowScale() const { return storyLines <= 2 ? 0.5f : 1.0f; }
-	int ArrowX(bool up) const {
-		if (storyLines <= 2) return up ? kArrowX - 6 : kArrowX + 17;
-		return kArrowX - 4;
-	}
-	int ArrowY(bool up) const {
-		if (storyLines <= 2) return storyY - 2;
-		return up ? storyY - 6 : storyY + storyLines * kLineH - 30;
-	}
+	static constexpr float kIconScale = 0.55f, kArrowScale = 0.8f;
+	int ArrowX() const { return page.right - 30; }
+	static int ArrowY(bool up) { return up ? 306 : 364; }
 	bool OverArrow(int x, int y, bool up) const {
-		const skin::Tex& arrow = up ? skin::scrollUp : skin::scrollDown;
-		return Scrolls() && x >= ArrowX(up) && x < ArrowX(up) + arrow.w * ArrowScale() &&
-			y >= ArrowY(up) && y < ArrowY(up) + arrow.h * ArrowScale();
-	}
-	static std::string Upper(std::string text)
-	{
-		for (char& ch : text)
-			if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
-		return text;
+		return Scrolls() && x >= ArrowX() && x < ArrowX() + 28 &&
+			y >= ArrowY(up) && y < ArrowY(up) + 28;
 	}
 	int IconX(int i) const { return iconStart + i * iconStep; }
-	bool Scrolls() const { return static_cast<int>(lines.size()) > storyLines; }
-	// The story in lines as wide as the column, measured in the menu's
-	// font, a word at a time.
+	bool Scrolls() const { return static_cast<int>(lines.size()) > kStoryLines; }
+	// Measure in the active menu font, including text without spaces.
 	void WrapStory(const std::string& text)
 	{
-		GuiText measure("", 15, skin::kInkSoft);
-		std::string line;
-		std::size_t i = 0;
-		while (i < text.size()) {
-			std::size_t j = text.find(' ', i);
-			if (j == std::string::npos) j = text.size();
-			const std::string word = text.substr(i, j - i);
-			const std::string tryLine = line.empty() ? word : line + " " + word;
-			measure.SetText(tryLine.c_str());
-			if (!line.empty() && measure.GetTextWidth() > kStoryW) {
-				lines.push_back(line);
-				line = word;
-			} else {
-				line = tryLine;
-			}
-			i = j + 1;
-		}
-		if (!line.empty()) lines.push_back(line);
+		lines = ChunksFitting(text, storyWidth, 15, text.size());
 	}
 
 	std::vector<Fact> facts;
@@ -12925,14 +16892,12 @@ private:
 	std::vector<std::unique_ptr<GuiText>> names, values, shown, controlNames;
 	std::unique_ptr<GuiText> playsWith, storyHead, ratingTxt, systemTxt;
 	std::unique_ptr<GuiText> scrollHint;
-	bool compactControls = false;
-	int iconStart = kGridX, iconStep = 46;
-	float iconScale = 0.95f;
-	int storyY = kStoryY, storyLines = kStoryLines;
+	PageBounds page;
+	int gridX = 0, columnWidth = 0, storyWidth = 0;
+	int iconStart = 0, iconStep = 40;
 	std::vector<std::string> lines;
 	int first = 0;
 	int hoverControl = -1;
-	float iconY = 0;
 	bool overUp = false, overDown = false;
 };
 
@@ -12958,12 +16923,14 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 			online = tr("Left to the mod");
 		else if (server == "off" || server.empty())
 			online = tr("Off: no server chosen");
+		else if (server == "nossl")
+			online = tr("Without https");
 		else
 			online = tr("Through {1}", {ServerName(server)});
 		if (state.model.packs_patch_game() || (server != "off" && !server.empty()))
 			online += " \xC2\xB7 " + tr("Up to {1} players", {std::to_string(info.online_players)});
 		facts.push_back({tr("Online"), online});
-	} else if (riftwii::game_has_no_online(state.game_id) || info.players > 0) {
+	} else if (riftwii::game_has_no_online(info.id) || info.players > 0) {
 		facts.push_back({tr("Online"), tr("No online play")});
 	}
 	if (!info.developer.empty() && info.developer == info.publisher) {
@@ -12990,26 +16957,28 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 		}
 	}
 
+	const PageBounds page = WidePageBounds();
+	const int titleX = page.left + 132;
 	const bool fromDisc = !state.use_usb && !state.use_sd && !state.use_channel;
 	GameBanner banner(skin::HueFor(state.game_id), state.game_id, fromDisc, PageCoverName(state));
 	HeroCover hero(state.game_id, PageCoverName(state), fromDisc, skin::HueFor(state.game_id), state.use_channel);
+	hero.MoveTo(page.left, kHeroY, 0.78f);
 	const skin::Tex& ratingMark = riftwii::wii::RatingBadge(info.rating_system, info.rating);
 	AboutBody body(facts, controls, info.rating, info.rating_system, ratingMark,
 		riftwii::plain_punctuation(info.synopsis));
 	// The band's text as on the game page: an overline, the name.
-	std::string overline = tr("About this game");
-	for (char& ch : overline)
-		if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
-	GuiText whereTxt(overline.c_str(), 13, (GXColor){225, 228, 235, 255});
-	const std::string title = GameOwnTitle(state);
+	const std::string overline = Upper(tr("About this game"));
+	// 16 points: at 13 a composite cable blurred its strokes together.
+	GuiText whereTxt(overline.c_str(), 16, (GXColor){225, 228, 235, 255});
+	const std::string title = GameTitle(state);
 	hero.SetMadeUpName(title, riftwii::emulator_cover_id(state.game_id) ? std::string() : state.game_id);
-	const int titleRoom = kTilesW - (body.HasRating() ? 70 : 0);
+	const int titleRoom = page.right - titleX - (body.HasRating() ? 70 : 0);
 	GuiText titleTxt(title.c_str(), 28, skin::kWhite);
 	int titleSize = 28;
 	while (titleSize > 20 && titleTxt.GetTextWidth() > titleRoom) titleTxt.SetFontSize(--titleSize);
 	if (titleTxt.GetTextWidth() > titleRoom) titleTxt.SetWrap(true, titleRoom, 2);
-	OutlinedText whereOutlined(whereTxt, kTilesX + 1, 34, (GXColor){225, 228, 235, 255}, 1, 1);
-	OutlinedText titleOutlined(titleTxt, kTilesX, 52, skin::kWhite, 2, 2);
+	OutlinedText whereOutlined(whereTxt, titleX + 1, 30, (GXColor){225, 228, 235, 255}, 1, 1);
+	OutlinedText titleOutlined(titleTxt, titleX, 52, skin::kWhite, 2, 2);
 
 	// The line at the foot: where the details come from, or the control
 	// the pointer is on.
@@ -13017,21 +16986,22 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 	std::time_t written = 0;
 	std::string sourceLine = tr("From GameTDB, the database of Wii games its community keeps.");
 	if (riftwii::wii::GameInfoSource(source, written)) {
-		char date[16];
-		std::strftime(date, sizeof date, "%Y-%m-%d", std::localtime(&written));
+		char date[16] = "";
+		if (const std::tm* local = std::localtime(&written)) riftwii::format_time(date, sizeof date, "%Y-%m-%d", *local);
 		sourceLine = tr("Game details of {1}", {date}) + " \xC2\xB7 GameTDB";
 	}
 	GuiText footTxt(sourceLine.c_str(), 14, skin::kInkDim);
-	Place(footTxt, 40, 428);
-	footTxt.SetMaxWidth(300);
+	Place(footTxt, page.left, 424);
 
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
+	prompts.SetRightEdge(page.right);
 	const bool online = riftwii::wii::Settings().online;
 	const int promptUpdate = online ? prompts.Add("-", tr("Update")) : -1;
+	footTxt.SetMaxWidth(std::max(60, prompts.LeftEdge() - page.left - 16));
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -13045,7 +17015,7 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 	w.Append(&prompts);
 	mainWindow->Append(&w);
 	ResumeGui();
-	logf("About: %s, %u controller(s) listed, %u bytes of story\n", state.game_id.c_str(),
+	logf("About: %s, %u controller(s) listed, %u bytes of story\n", info.id.c_str(),
 		static_cast<unsigned>(info.controls.size()), static_cast<unsigned>(info.synopsis.size()));
 
 	int footFor = -2;
@@ -13075,9 +17045,6 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 				(userInput[i].pad.btns_d & PAD_TRIGGER_L);
 			if (minus) update = true;
 		}
-		const int pressed = prompts.GetClicked();
-		if (pressed == promptBack) backBtn.PressSilently();
-		if (pressed >= 0 && pressed == promptUpdate) update = true;
 		if (backBtn.Clicked() || update) done = true;
 		ResumeGui();
 	}
@@ -13091,15 +17058,23 @@ static void MenuAbout(const FrontendState& state, riftwii::GameInfo info)
 {
 	while (ShowAbout(state, info)) {
 		riftwii::GameInfo fresh;
-		if (!FetchGameInfo(state, fresh)) return;
+		if (!FetchGameInfo(state, fresh)) break;
 		info = fresh;
 	}
+	riftwii::wii::ReleaseRatingBadges();
 }
 
 // ---------------------------------------------------------------------------
 // Cheats: the game's cheat file as a list to tick, opened from the game
 // page. The file is plain text (riftwii/cheats.hpp); when the Wii is
 // online a missing one is fetched from the GeckoCodes archive.
+
+// A cheat's notes as shown (the list's note card, the keypad's box): long
+// ones roll up through the box (SCROLL::VERTICAL) rather than end in "...",
+// so a button list such as a controller remapper's is read in full. GuiText
+// keeps 20 wrapped lines: about 1200 plain characters in the narrower card;
+// a note longer than that ends its 20th line in "...".
+constexpr std::size_t kCheatNoteChars = 1200;
 
 // A cheat's values (its X's, Y's...) asked one by one on a hex keypad,
 // its notes above it (they say what the values are), then written into
@@ -13109,7 +17084,7 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 	std::string& error)
 {
 	error.clear();
-	std::vector<riftwii::CheatField> fields = riftwii::wii::CheatFields(state.game_id, c.name, state.game_revision);
+	std::vector<riftwii::CheatField> fields = riftwii::wii::CheatFields(state.model.game.cheat_source, c.name, state.game_revision);
 	if (fields.empty()) {
 		error = tr("Its values could not be found in the file.");
 		return false;
@@ -13120,23 +17095,126 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 	for (riftwii::CheatField& f : fields) {
 		const std::string title = tr("{1}: {2} ({3} digits)",
 			{FlatCapped(c.name, 22), std::string(1, f.letter), std::to_string(f.digits)});
-		GuiSearchKeys keys(f.value, title, FlatCapped(notes, 220), f.digits);
-		mainWindow->SetState(STATE::DISABLED);
-		mainWindow->Append(&keys);
-		keys.SetState(STATE::DEFAULT);
-		ResumeGui();
-		while (keys.Result() == 0) usleep(20000);
-		HaltGui();
-		mainWindow->Remove(&keys);
-		mainWindow->SetState(STATE::DEFAULT);
+		GuiSearchKeys keys(f.value, title, FlatCappedChars(notes, kCheatNoteChars), f.digits);
+		AskKeys(keys);
 		if (keys.Result() < 0) return false;
 		f.value = keys.Text();
 	}
-	if (!riftwii::wii::FillCheatValues(state.game_id, c.name, fields, state.game_revision, error)) return false;
+	if (!riftwii::wii::FillCheatValues(state.model.game.cheat_source, c.name, fields, state.game_revision, error)) return false;
 	values.clear();
-	for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.game_id, c.name, state.game_revision))
+	for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.model.game.cheat_source, c.name, state.game_revision))
 		values += std::string(values.empty() ? "" : ", ") + f.letter + " = " + f.value;
 	return true;
+}
+
+// Edits stay in memory until Save. Byte offsets from the parser keep
+// comments, templates, whitespace and mixed line endings untouched.
+static bool EditCheatCode(const FrontendState& state, const std::string& name)
+{
+	const std::string path = state.model.game.cheat_source;
+	std::string original, error;
+	riftwii::CheatFile parsed;
+	if (!riftwii::wii::ReadGameCheatText(path, original) ||
+		!riftwii::parse_cheat_text(original, parsed, error, state.game_revision, true)) {
+		logf("Cheats: could not read the code in %s: %s\n", path.c_str(), error.c_str());
+		ShowPopup(tr("Edit code"), error.find("not enough memory") != std::string::npos
+			? tr("There is not enough free memory.") : tr("Its values could not be found in the file."), tr("OK"));
+		return false;
+	}
+	const riftwii::Cheat* selected = nullptr;
+	for (const riftwii::Cheat& cheat : parsed.cheats) {
+		if (cheat.name == name) selected = &cheat;
+	}
+	if (!selected || selected->code_lines.empty()) return false;
+	std::vector<std::string> lines;
+	std::vector<FlowRow> rows;
+	const std::size_t lineCount = selected->code_lines.size();
+	if (!riftwii::try_reserve(lines, lineCount) || !riftwii::try_resize(rows, lineCount + 2) ||
+		!riftwii::can_allocate(lineCount * 256)) return false;
+	rows[0].kind = FlowRow::Kind::Action;
+	rows[0].label = tr("Save");
+	rows[1].kind = FlowRow::Kind::Action;
+	rows[1].label = tr("Cancel");
+	for (std::size_t i = 0; i < lineCount; ++i) {
+		std::string line = selected->code_lines[i].text;
+		lines.push_back(line);
+		rows[i + 2].kind = FlowRow::Kind::Action;
+		rows[i + 2].label = tr("Line {1}", {std::to_string(i + 1)});
+		rows[i + 2].value = line;
+	}
+	std::string notes;
+	for (const std::string& note : selected->notes) notes += (notes.empty() ? "" : " ") + note;
+	parsed = riftwii::CheatFile{};
+	const std::string help = tr("Choose a line to edit, then Save. Cancel keeps the file as it was.");
+	bool saved = false;
+	RunRowPage(tr("Edit code"), FlatCapped(name, 40), rows,
+		[&](int) { return FlatCappedChars(help + " " + notes, kCheatNoteChars); },
+		[&](int row, const PageAside&) {
+			if (row == 1) return true;
+			if (row == 0) {
+				std::string current;
+				const bool readable = riftwii::wii::ReadGameCheatText(path, current);
+				const bool unchanged = readable && current == original;
+				current.clear();
+				if (unchanged) {
+					// The edit goes into a copy, so a failed write leaves
+					// `original` as the file still is and Save can be tried again.
+					std::string edited;
+					const bool copied = riftwii::can_allocate(original.size() + 1);
+					if (copied) edited = original;
+					if (!copied) error = "not enough memory for a copy of the file";
+					bool written = false;
+					if (copied && riftwii::replace_cheat_code_lines(edited, name, lines, error, state.game_revision) &&
+						riftwii::wii::SaveGameCheatText(path, edited, error, &written)) {
+						original.swap(edited);
+						logf("Cheats: saved the edited code \"%s\" in %s.\n", name.c_str(), path.c_str());
+						saved = true;
+						return true;
+					}
+					if (written) {
+						// The edit is on the USB drive, but the drive couldn't be
+						// read again after it, so its files can't be used until
+						// RiftWii starts again.
+						original.swap(edited);
+						logf("Cheats: saved the edited code \"%s\" in %s, but could not read the USB drive again: %s\n",
+							name.c_str(), path.c_str(), error.c_str());
+						ShowPopup(tr("Edit code"),
+							tr("The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."), tr("OK"));
+						saved = true;
+						return true;
+					}
+				}
+				// The file changed under the editor (edited on a computer, or
+				// downloaded again): the drive is fine, the edit is stale, and
+				// the page closes. Otherwise it stays open with the digits typed.
+				const bool changedMeanwhile = readable && !unchanged;
+				logf("Cheats: could not save the edited code in %s: %s\n", path.c_str(),
+					changedMeanwhile ? "the file changed while it was being edited"
+					: !readable ? "the file could not be read again" : error.c_str());
+				ShowPopup(tr("Edit code"),
+					changedMeanwhile ? tr("The cheat file changed while you were editing, so the code was not saved. Open Edit code again.")
+					: tr("Could not save code. Check that the drive has room and can be written."), tr("OK"));
+				return changedMeanwhile;
+			}
+			const std::size_t index = static_cast<std::size_t>(row - 2);
+			std::string digits = lines[index].substr(0, 8) + lines[index].substr(9, 8);
+			// Only the line being edited gets concrete starting values.
+			// Cancelling its keypad leaves its original placeholders intact.
+			for (char& digit : digits) {
+				if (!std::isxdigit(static_cast<unsigned char>(digit))) digit = '0';
+			}
+			GuiSearchKeys keys(digits, rows[static_cast<std::size_t>(row)].label,
+				FlatCappedChars(notes, kCheatNoteChars), 16);
+			AskKeys(keys);
+			if (keys.Result() > 0) {
+				digits = keys.Text();
+				digits.insert(0, 16 - digits.size(), '0');
+				lines[index] = digits.substr(0, 8) + " " + digits.substr(8);
+				rows[static_cast<std::size_t>(row)].value = lines[index];
+			}
+			return false;
+		}, nullptr, 0, 2, &skin::iconCheats);
+	return saved;
 }
 
 static void MenuCheats(FrontendState& state)
@@ -13145,87 +17223,113 @@ static void MenuCheats(FrontendState& state)
 	riftwii::CheatFile file;
 	std::string status;
 	bool loaded = false;
-	const std::string fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.",
-		{CheatFileShown(state.game_id)});
+	std::string fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.",
+		{game.cheat_source.empty() ? riftwii::wii::CheatPath(state.game_id) : game.cheat_source});
+	// The player's chosen file while it is missing (a USB drive unplugged)
+	// and RiftWii's own is shown in its place: the choice is what is saved,
+	// so the file is used again once it is back. Empty when none is missing.
+	std::string keptSource;
+	// Saves the game's choices with the kept file as the choice, the picks
+	// of the file shown kept under its own name.
+	const auto saveChoices = [&](std::string& error) {
+		if (keptSource.empty()) return SaveChoices(state, error);
+		const std::string shown = game.cheat_source;
+		game.select_cheat_source(keptSource);
+		const bool ok = SaveChoices(state, error);
+		game.select_cheat_source(shown);
+		return ok;
+	};
 
-	enum class Act { Use, Source, Download, Cheat, Values, None };
+	enum class Act { Use, Source, Download, Cheat, Values, Edit, None };
 	struct Ref {
 		Act act;
 		std::size_t cheat;
 	};
 	std::vector<FlowRow> rows;
 	std::vector<Ref> refs;
+	// The words searched for; empty shows the whole page.
+	std::string search;
+	const auto addCheat = [&](std::size_t i) {
+		const riftwii::Cheat& c = file.cheats[i];
+		FlowRow row;
+		row.kind = FlowRow::Kind::Toggle;
+		row.label = FlatCapped(c.name, 48);
+		if (c.needs_values) {
+			// Its X's are filled in here (a tester: "Edit first" meant
+			// a computer).
+			row.kind = FlowRow::Kind::Action;
+			row.value = tr("Set values");
+		} else {
+			row.on = game.cheat_names.count(c.name) != 0;
+			row.value = row.on ? tr("On") : tr("Off");
+		}
+		rows.push_back(row);
+		refs.push_back({Act::Cheat, i});
+		if (c.has_template) {
+			// Values filled in here: they can be changed again.
+			rows.push_back(ActionRow(tr("Its values"), tr("Change")));
+			rows.back().indent = true;
+			refs.push_back({Act::Values, i});
+		}
+		rows.push_back(ActionRow(tr("Edit code")));
+		rows.back().indent = true;
+		refs.push_back({Act::Edit, i});
+	};
 	const auto build = [&]() {
 		rows.clear();
 		refs.clear();
-		FlowRow use;
-		use.kind = FlowRow::Kind::Toggle;
-		use.label = tr("Use cheats");
-		use.value = game.cheats ? tr("On") : tr("Off");
-		use.on = game.cheats;
-		rows.push_back(use);
+		if (loaded && !search.empty()) {
+			const auto words = riftwii::cheat_search_words(search);
+			for (std::size_t i = 0; i < file.cheats.size(); ++i)
+				if (riftwii::cheat_name_matches(file.cheats[i].name, words)) addCheat(i);
+			if (!rows.empty()) return;
+		}
+		// No search, or a changed file has nothing left for it.
+		search.clear();
+		rows.push_back(ToggleRow(tr("Use cheats"), game.cheats));
 		refs.push_back({Act::Use, 0});
 		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
-		if (!sources.empty()) {
-			FlowRow source;
-			source.kind = FlowRow::Kind::Action;
-			source.label = tr("Cheat file");
-			source.value = sources.size() > 1 ? tr("Change") : "";
-			source.detail = riftwii::wii::GameCheatPath(state.game_id);
-			rows.push_back(source);
+		if (sources.size() > 1) {
+			rows.push_back(ActionRow(tr("Cheat file: {1}", {game.cheat_source.substr(game.cheat_source.rfind('/') + 1)}),
+				tr("Change")));
+			rows.back().detail = game.cheat_source;
 			refs.push_back({Act::Source, 0});
 		}
-		FlowRow download;
-		download.kind = FlowRow::Kind::Action;
-		download.label = loaded ? tr("Get the latest cheats") : tr("Download cheats");
-		download.value = tr("Download");
-		download.dim = !riftwii::wii::Settings().online;
-		rows.push_back(download);
+		rows.push_back(ActionRow(loaded ? tr("Get the latest cheats") : tr("Download cheats"), tr("Download")));
+		rows.back().dim = !riftwii::wii::Settings().online;
 		refs.push_back({Act::Download, 0});
 		if (!loaded) {
 			for (const std::string& line : ChunksFitting(status, kNoteRowPixels, 15, 3)) {
-				FlowRow note;
-				note.label = line;
-				note.dim = true;
-				rows.push_back(note);
+				rows.push_back(MenuRow(FlowRow::Kind::Info, line));
+				rows.back().dim = true;
 				refs.push_back({Act::None, 0});
 			}
 			return;
 		}
-		for (std::size_t i = 0; i < file.cheats.size(); ++i) {
-			const riftwii::Cheat& c = file.cheats[i];
-			FlowRow row;
-			row.kind = FlowRow::Kind::Toggle;
-			row.label = FlatCapped(c.name, 48);
-			if (c.needs_values) {
-				// Its X's are filled in here (a tester: "Edit first" meant
-				// a computer).
-				row.kind = FlowRow::Kind::Action;
-				row.value = tr("Set values");
-			} else {
-				row.on = game.cheat_names.count(c.name) != 0;
-				row.value = row.on ? tr("On") : tr("Off");
-			}
-			rows.push_back(row);
-			refs.push_back({Act::Cheat, i});
-			if (c.has_template) {
-				// Values filled in here: they can be changed again.
-				FlowRow values;
-				values.kind = FlowRow::Kind::Action;
-				values.label = tr("Its values");
-				values.value = tr("Change");
-				values.indent = true;
-				rows.push_back(values);
-				refs.push_back({Act::Values, i});
-			}
-		}
+		for (std::size_t i = 0; i < file.cheats.size(); ++i) addCheat(i);
 	};
 	// Picks of cheats the file no longer has are dropped, so the game page
 	// counts only what will be applied.
-	const auto load = [&](bool download) {
-		if (game.cheat_source.empty()) game.cheat_source = riftwii::wii::CheatPath(state.game_id);
-		game.select_cheat_source(riftwii::wii::GameCheatPath(state.game_id));
-		loaded = riftwii::wii::LoadGameCheats(state.game_id, state.game_revision, download, file, status);
+	const auto load = [&]() {
+		const bool firstChoice = game.cheat_source.empty();
+		const std::string main = riftwii::wii::CheatPath(state.game_id);
+		if (firstChoice) game.cheat_source = main;  // migrate legacy ticks to the main file
+		const std::string wanted = keptSource.empty() ? game.cheat_source : keptSource;
+		std::string chosen = riftwii::wii::GameCheatPath(state.game_id, wanted);
+		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
+		if (firstChoice && !sources.empty() && std::find(sources.begin(), sources.end(), main) == sources.end())
+			chosen = sources.front();
+		// The first choice is made and saved; a chosen file that is missing
+		// is only stood in for (keptSource).
+		const bool firstSwitch = firstChoice && chosen != game.cheat_source;
+		keptSource = !firstChoice && chosen != wanted ? wanted : std::string();
+		game.select_cheat_source(chosen);
+		fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.", {chosen});
+		if (firstSwitch) {
+			std::string error;
+			if (!SaveChoices(state, error)) logf("Cheats: could not save the file choice: %s\n", error.c_str());
+		}
+		loaded = riftwii::wii::LoadGameCheats(state.game_id, state.game_revision, false, file, status, chosen);
 		if (!loaded) return;
 		std::set<std::string> names;
 		for (const riftwii::Cheat& c : file.cheats) names.insert(c.name);
@@ -13238,9 +17342,9 @@ static void MenuCheats(FrontendState& state)
 			}
 		}
 		std::string error;
-		if (pruned) SaveChoices(state, error);
+		if (pruned) saveChoices(error);
 	};
-	load(false);
+	load();
 	build();
 
 	GuiText titleTxt(tr("Cheats"), 30, skin::kInk);
@@ -13251,6 +17355,11 @@ static void MenuCheats(FrontendState& state)
 	GuiText gameTxt(gameName.c_str(), 16, skin::kInkDim);
 	gameTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	gameTxt.SetPosition(-40, 40);
+	// Search the cheats: at the band's right, as in Settings; 1 (Classic Y,
+	// GameCube Y) too. The margin of 2 is 1 pixel at half size.
+	constexpr int kSearchX = 562, kSearchY = 27;
+	SkinButton searchBtn(skin::roundBtn, skin::roundBtnOver, 2, kSearchX, kSearchY, nullptr,
+		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f);
 	// Whenever the codes came from GameHacking.org (the note beside the file,
 	// kept by DownloadCheats): a small line at a fixed place just under the note
 	// card, left with the note's text, above the prompts. The list
@@ -13258,17 +17367,18 @@ static void MenuCheats(FrontendState& state)
 	GuiText sourceTxt("", 12, skin::kInkDim);
 	Place(sourceTxt, NoteCard::kTextX, NoteCard::kY + NoteCard::kH);
 	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
+	GuiFlowList list(40, 84, 560, 5);
+	list.SetSideKeys(true);  // Y searches, so a GameCube controller steps back with L
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
+	RollingText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a long cheat note rolls up, not cut
 	// A fourth line of the note would run to y 410, over the source label, so
 	// the note keeps to three lines (ending by y 389) while the label shows.
 	const auto showSource = [&]() {
-		const bool fromGameHacking = riftwii::wii::CheatsFromGameHacking(state.game_id);
+		const bool fromGameHacking = riftwii::wii::CheatsFromGameHacking(state.game_id, game.cheat_source);
 		const std::string from = tr("Cheats from GameHacking.org");
 		sourceTxt.SetText(fromGameHacking ? from.c_str() : "");
 		noteTxt.SetWrap(true, NoteCard::kTextW, fromGameHacking ? NoteCard::kLines - 1 : NoteCard::kLines);
@@ -13278,10 +17388,35 @@ static void MenuCheats(FrontendState& state)
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
+	const int searchPrompt = prompts.Add("1", tr("Search"));
 	prompts.Add("A", tr("Select"));
 
+	// The title, the game's name and the search button share the band. The
+	// button is there only with a cheat file; the name stops short of it, and
+	// of a long search's words in the title.
+	const auto fitted = [](const std::string& text, int width, int size) {
+		const std::vector<std::string> lines = ChunksFitting(text, width, size, 1);
+		return lines.empty() ? std::string() : lines.front();
+	};
+	bool headerLoaded = false;
+	std::string headerSearch;
+	const auto showHeader = [&]() {
+		headerLoaded = loaded;
+		headerSearch = search;
+		const std::string title = search.empty() ? std::string(tr("Cheats"))
+			: fitted(tr("Search: {1}", {search}), 270, 30);
+		titleTxt.SetText(title.c_str());
+		const int nameRight = loaded ? kSearchX - 10 : 600;
+		gameTxt.SetText(fitted(gameName, nameRight - (78 + titleTxt.GetTextWidth() + 16), 16).c_str());
+		gameTxt.SetPosition(nameRight - 640, 40);
+		searchBtn.button.SetVisible(loaded);
+		searchBtn.button.SetPosition(loaded ? kSearchX - 1 : -4000, kSearchY - 1);
+		prompts.SetShown(searchPrompt, loaded);
+	};
+
 	HaltGui();
+	showHeader();
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&titleBand);
 	w.Append(&pageIcon);
@@ -13292,25 +17427,55 @@ static void MenuCheats(FrontendState& state)
 	w.Append(&list);
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
+	w.Append(&searchBtn.button);
 	w.Append(&prompts);
 	mainWindow->Append(&w);
 
 	const auto say = [&](const std::string& text) { noteTxt.SetText(text.c_str()); };
+	// The rows again, as they are now. A press still waiting was made on the
+	// old rows, and must not act on whatever has taken their place.
+	const auto rebuild = [&]() {
+		build();
+		list.GetClicked();
+		list.GetClickedBack();
+		list.Refresh();
+	};
 	// Fetching blocks for a few seconds: the message is drawn first.
 	const auto fetch = [&]() {
 		BusyScope busy;
+		// The waiting ring turns where the search button is.
+		searchBtn.button.SetVisible(false);
 		std::string text = tr("Downloading cheats...");
 		say(text);
 		ResumeGui();
+		// Download is the player asking: the network is tried now, not
+		// after the pause it is in since its last failure.
+		if (riftwii::wii::NetFailed()) {
+			std::string why;
+			riftwii::wii::NetStart(why, true);
+		}
 		std::string error;
 		const std::size_t before = loaded ? file.cheats.size() : 0;
 		const bool hadFile = loaded;
 		riftwii::wii::CheatSource source = riftwii::wii::CheatSource::Archive;
-		const bool ok = riftwii::wii::DownloadCheats(state.game_id, error, state.model.game.cheat_names, &source);
+		const std::string main = riftwii::wii::CheatPath(state.game_id);
+		const auto savedMain = game.cheat_picks.find(main);
+		const std::set<std::string> none;
+		const auto& mainPicks = game.cheat_source == main ? game.cheat_names
+			: savedMain == game.cheat_picks.end() ? none : savedMain->second;
+		const bool ok = riftwii::wii::DownloadCheats(state.game_id, error, mainPicks, &source);
 		HaltGui();
+		// A press made while waiting must not open the keyboard now.
+		searchBtn.button.ResetState();
 		showSource();
+		if (ok) load();
+		showHeader();
 		if (ok) {
-			load(false);
+			if (game.cheat_source != main) {
+				say(tr("Downloaded cheats to {1}. Your chosen file stays selected.", {main}));
+				rebuild();
+				return;
+			}
 			// Said plainly either way: the same list again looked like
 			// nothing had happened (a tester).
 			const std::size_t now = loaded ? file.cheats.size() : 0;
@@ -13324,19 +17489,18 @@ static void MenuCheats(FrontendState& state)
 			logf("Cheats: download failed: %s\n", error.c_str());
 			say(tr("Could not download cheats: {1}", {FlatCapped(error, 90)}));
 		}
-		build();
-		list.Refresh();
+		rebuild();
 	};
 	// A game opened for the first time gets its cheats straight away, with
 	// the page drawn and saying so (it was blank and still while the
 	// download waited: a tester's menu sat for minutes with the network
-	// down). Not when the network already failed this session.
+	// down). Not while the network is down (the menu keeps looking for
+	// it in the background; Download still tries at once).
 	if (!loaded && riftwii::wii::Settings().online && !state.game_id.empty()) {
-		if (riftwii::wii::NetFailed()) {
+		if (riftwii::wii::NetDown()) {
 			status = tr("No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.");
 			logf("Cheats: none for %s yet; not downloaded, the network failed earlier\n", state.game_id.c_str());
-			build();
-			list.Refresh();
+			rebuild();
 		} else {
 			fetch();
 		}
@@ -13344,12 +17508,93 @@ static void MenuCheats(FrontendState& state)
 	ResumeGui();
 
 	int shownRow = -1;
+	// Where `act`'s row of the cheat called `name` is after the rows were
+	// built again, else the cheat's first row, else the top.
+	const auto cheatRow = [&](const std::string& name, Act act) {
+		int first = -1;
+		for (std::size_t i = 0; i < refs.size(); ++i) {
+			const Ref& ref = refs[i];
+			const bool ofCheat = ref.act == Act::Cheat || ref.act == Act::Values || ref.act == Act::Edit;
+			if (!ofCheat || file.cheats[ref.cheat].name != name) continue;
+			if (ref.act == act) return static_cast<int>(i);
+			if (first < 0) first = static_cast<int>(i);
+		}
+		return std::max(first, 0);
+	};
+	// The whole page again, on the cheat the search was left on.
+	const auto showAll = [&]() {
+		const int at = list.Selected();
+		std::string name;
+		Act act = Act::None;
+		if (at >= 0 && static_cast<std::size_t>(at) < refs.size()) {
+			const Ref& ref = refs[static_cast<std::size_t>(at)];
+			act = ref.act;
+			name = file.cheats[ref.cheat].name;
+		}
+		search.clear();
+		rebuild();
+		list.Select(cheatRow(name, act));
+		shownRow = -1;
+	};
+	// Asks for the words, counting the matches as they are typed; the rows
+	// change only on OK. An empty search shows everything again.
+	const auto askSearch = [&]() {
+		constexpr std::size_t kNamesShown = 6;
+		const auto typed = [&](const std::string& text, std::string& matches, std::string& next) {
+			next = riftwii::cheat_search_next(file.cheats, text);
+			matches.clear();
+			if (TrimSearch(text).empty()) return std::string();
+			const auto words = riftwii::cheat_search_words(text);
+			std::size_t count = 0;
+			for (const riftwii::Cheat& c : file.cheats) {
+				if (!riftwii::cheat_name_matches(c.name, words)) continue;
+				if (count < kNamesShown) matches += (count ? ", " : "") + FlatCapped(c.name, 24);
+				++count;
+			}
+			if (count > kNamesShown) matches += ", ...";
+			return count == 1 ? std::string(tr("1 cheat"))
+					  : std::string(tr("{1} cheats", {std::to_string(count)}));
+		};
+		std::string text = search;
+		const auto findsNothing = [&]() {
+			const auto words = riftwii::cheat_search_words(text);
+			return !words.empty() && std::none_of(file.cheats.begin(), file.cheats.end(),
+				[&](const riftwii::Cheat& c) { return riftwii::cheat_name_matches(c.name, words); });
+		};
+		// The dimmed keys can't stop two letters typed at once on a USB
+		// keyboard, so words that find nothing are asked for again.
+		bool confirmed;
+		do {
+			confirmed = AskSearch(text, typed, tr("Search cheats"));
+		} while (confirmed && findsNothing());
+		// Presses the keyboard took must not land on the page.
+		list.GetClicked();
+		list.GetClickedBack();
+		backBtn.button.ResetState();
+		searchBtn.button.ResetState();
+		shownRow = -1;
+		if (!confirmed) return;
+		const std::string words = TrimSearch(text);
+		if (words.empty()) {
+			if (!search.empty()) showAll();
+			return;
+		}
+		search = words;
+		rebuild();
+		list.Select(0);
+	};
 	bool done = false;
 	while (!done)
 	{
 		usleep(10000);
 		HaltGui();
-		ClearStaleButtons({&backBtn.button});
+		ClearStaleButtons({&backBtn.button, &searchBtn.button});
+		if (loaded != headerLoaded || search != headerSearch) showHeader();
+		// Its hotkeys fire even while it is off the screen.
+		if (searchBtn.Clicked(loaded)) {
+			searchBtn.button.ResetState();
+			if (loaded) askSearch();
+		}
 
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < refs.size()) {
@@ -13360,16 +17605,18 @@ static void MenuCheats(FrontendState& state)
 				std::string note;
 				for (const std::string& n : c.notes) note += (note.empty() ? "" : " ") + n;
 				if (c.needs_values) note = tr("This cheat has values to fill in (the X's): press A to set them.") + (note.empty() ? "" : " " + note);
-				say(FlatCapped(note.empty() ? c.name : c.name + ": " + note, 200));
+				say(FlatCappedChars(note.empty() ? c.name : c.name + ": " + note, kCheatNoteChars));
 			} else if (ref.act == Act::Values) {
 				std::string values;
-				for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.game_id, file.cheats[ref.cheat].name, state.game_revision))
+				for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.model.game.cheat_source, file.cheats[ref.cheat].name, state.game_revision))
 					values += std::string(values.empty() ? "" : ", ") + f.letter + " = " + f.value;
 				say(tr("Values of {1}: {2}. Press A to change them.", {FlatCapped(file.cheats[ref.cheat].name, 60), values}));
+			} else if (ref.act == Act::Edit) {
+				say(tr("Choose a line to edit, then Save. Cancel keeps the file as it was."));
 			} else if (ref.act == Act::Use) {
 				say(tr("Cheats are only applied when this is On."));
 			} else if (ref.act == Act::Source) {
-				say(tr("The cheats are in {1}. Edit it on a computer to add your own.", {riftwii::wii::GameCheatPath(state.game_id)}));
+				say(tr("The cheats are in {1}. Edit it on a computer to add your own.", {game.cheat_source}));
 			} else if (ref.act == Act::Download) {
 				say(riftwii::wii::Settings().online ? tr("Gets the latest cheats from the GeckoCodes archive. Your own cheats and values stay.")
 						      : tr("Downloads are off. Turn on Settings > Online > Downloads first."));
@@ -13388,13 +17635,33 @@ static void MenuCheats(FrontendState& state)
 				changed = true;
 			} else if (ref.act == Act::Source) {
 				const auto sources = riftwii::wii::GameCheatSources(state.game_id);
-				if (sources.size() > 1) {
-					const auto next = StepList(sources, riftwii::wii::GameCheatPath(state.game_id), 1);
-					if (riftwii::wii::SelectGameCheatSource(state.game_id, next)) {
-						load(false);
-						showSource();
-						changed = true;
-					} else say(tr("Could not save the settings to the SD card."));
+				std::vector<FlowRow> choices(sources.size());
+				int current = 0;
+				for (std::size_t i = 0; i < sources.size(); ++i) {
+					choices[i].kind = FlowRow::Kind::Action;
+					choices[i].label = sources[i].substr(sources[i].rfind('/') + 1);
+					choices[i].detail = sources[i];
+					if (sources[i] == game.cheat_source) {
+						choices[i].value = tr("In use");
+						current = static_cast<int>(i);
+					}
+				}
+				int picked = -1;
+				OpenPage(w, [&] {
+					RunRowPage(tr("Cheat file"), gameName, choices,
+						[&](int i) { return sources[static_cast<std::size_t>(i)]; },
+						[&](int i, const PageAside&) { picked = i; return true; }, nullptr, 0, current, &skin::iconCheats);
+				});
+				list.GetClicked();
+				list.GetClickedBack();
+				backBtn.button.ResetState();
+				shownRow = -1;
+				if (picked >= 0) {
+					keptSource.clear();  // the player's own pick replaces a missing one
+					game.select_cheat_source(sources[static_cast<std::size_t>(picked)]);
+					load();
+					showSource();
+					changed = true;
 				}
 			} else if (ref.act == Act::Download) {
 				if (!riftwii::wii::Settings().online) say(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
@@ -13403,47 +17670,76 @@ static void MenuCheats(FrontendState& state)
 				const riftwii::Cheat c = file.cheats[ref.cheat];
 				std::string values, error;
 				if (AskCheatValues(state, c, values, error)) {
-					load(false);
-					// Set means wanted: it is turned on.
+					// Set means wanted: it is turned on, in the picks of the
+					// file the values went into, before the reload can switch
+					// to a chosen file that came back meanwhile.
 					game.cheat_names.insert(c.name);
 					game.cheats = true;
+					const std::string source = game.cheat_source;
+					load();
+					showSource();
 					std::string saveError;
-					if (!SaveChoices(state, saveError)) logf("Cheats: %s\n", saveError.c_str());
-					build();
-					list.Refresh();
-					list.Select(acted);
-					shownRow = acted;
+					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
+					rebuild();
+					// Another file shown now: its cheat of that name is not this one.
+					shownRow = game.cheat_source == source ? cheatRow(c.name, ref.act) : 0;
+					list.Select(shownRow);
 					say(tr("{1}: {2}. It is on.", {FlatCapped(c.name, 60), values}));
 				} else if (!error.empty()) {
 					say(tr("The values were not saved: {1}", {FlatCapped(error, 120)}));
 				}
+			} else if (ref.act == Act::Edit) {
+				const std::string name = file.cheats[ref.cheat].name;
+				bool saved;
+				OpenPage(w, [&] { saved = EditCheatCode(state, name); });
+				list.GetClicked();
+				list.GetClickedBack();
+				backBtn.button.ResetState();
+				shownRow = -1;
+				if (saved) {
+					const std::string source = game.cheat_source;
+					load();
+					showSource();
+					rebuild();
+					shownRow = game.cheat_source == source ? cheatRow(name, ref.act) : 0;
+					list.Select(shownRow);
+					// Said plainly: the page looks the same after a save.
+					say(tr("Saved the code of {1}.", {FlatCapped(name, 60)}));
+				}
 			} else if (ref.act == Act::Cheat) {
 				const riftwii::Cheat& c = file.cheats[ref.cheat];
-				{
-					if (game.cheat_names.count(c.name)) game.cheat_names.erase(c.name);
-					else {
-						game.cheat_names.insert(c.name);
-						game.cheats = true;  // picking one means cheats are wanted
-					}
-					changed = true;
+				if (game.cheat_names.count(c.name)) game.cheat_names.erase(c.name);
+				else {
+					game.cheat_names.insert(c.name);
+					game.cheats = true;  // picking one means cheats are wanted
 				}
+				changed = true;
 			}
 			if (changed) {
 				std::string error;
-				if (!SaveChoices(state, error)) say(error);
-				build();
-				list.Refresh();
+				const bool saved = saveChoices(error);
+				if (!saved) say(error);
+				rebuild();
 				list.Select(acted);
-				shownRow = -1;
+				shownRow = saved ? -1 : acted;  // why it was not saved stays up
 			}
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (backBtn.Clicked()) done = true;
+		if (backBtn.Clicked()) {
+			// Back leaves a search first, then the page.
+			if (search.empty()) {
+				done = true;
+			} else {
+				backBtn.button.ResetState();
+				showAll();
+			}
+		}
 		ResumeGui();
 	}
 
 	HaltGui();
 	mainWindow->Remove(&w);
+	// The game page saves its choices again: with the kept file as the choice.
+	if (!keptSource.empty()) game.select_cheat_source(keptSource);
 }
 
 // What the game page says about the Mods row.
@@ -13451,19 +17747,16 @@ static std::string ModsNote(const FrontendState& state, const std::string& scanS
 {
 	if (const std::string problem = riftwii::wii::ModPlaceProblem(state, true); !problem.empty())
 		return FlatCapped(problem, 90);
-	if (riftwii::wii::HomebrewAppPackOn(state))
+	if (riftwii::wii::CtgprNativeStandIn(state))
 	{
-		switch (riftwii::wii::ctgpr_native_status()) {
-		case riftwii::wii::CtgprNativeStatus::Installed: return tr("CTGP Revolution: offline only (see Start).");
-		case riftwii::wii::CtgprNativeStatus::NotInstalled: break;
-		}
-		return tr("CTGP Revolution does not work from RiftWii yet (see Start).");
+		if (riftwii::wii::CtgprNativeOptedIn()) return tr("CTGP Revolution only plays offline here.");
+		return tr("CTGP Revolution starts from its own channel.");
 	}
 	std::size_t enabled = 0;
 	const std::size_t shown = ShownPacks(state, &enabled);
 	if (shown == 0) {
 		if (scanStatus != riftwii::wii::kScanReady) return FlatCapped(scanStatus, 90);
-		return state.model.packages.empty() ? tr("No mods on the SD card. Put Riivolution XML in sd:/riivolution.")
+		return state.model.packages.empty() ? tr("No mod packs found. Choose a pack folder in Settings > Drives.")
 						    : tr("No mods for this game.");
 	}
 	std::string names;
@@ -13493,147 +17786,88 @@ static bool MenuPickCodes(const FrontendState& state, std::string& key)
 		});
 		rows.clear();
 		if (folder != "sd:") {
-			FlowRow up;
-			up.kind = FlowRow::Kind::Action;
-			up.label = "..  (up a folder)";
-			rows.push_back(up);
+			rows.push_back(ActionRow("..  (up a folder)"));
 		}
 		for (const riftwii::wii::CodeBrowseEntry& e : entries) {
-			FlowRow row;
-			row.kind = FlowRow::Kind::Action;
-			row.label = e.folder ? e.name + "/" : e.name;
-			if (!e.folder) {
-				row.value = "Pick";
-				row.on = strcasecmp(e.name.c_str(), wanted.c_str()) == 0;
-			}
-			rows.push_back(row);
+			if (e.folder) rows.push_back(ActionRow(e.name + "/"));
+			else rows.push_back(ActionRow(e.name, "Pick", strcasecmp(e.name.c_str(), wanted.c_str()) == 0));
 		}
 		if (rows.empty()) {
-			FlowRow none;
-			none.label = "Nothing here";
-			none.dim = true;
-			rows.push_back(none);
+			rows.push_back(MenuRow(FlowRow::Kind::Info, "Nothing here"));
+			rows.back().dim = true;
 		}
 	};
 	fill();
 
-	GuiText titleTxt(tr("Add a code build"), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
-	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconMods);
 	std::string whereText = folder + "/";
 	GuiText whereTxt(whereText.c_str(), 16, skin::kInkDim);
 	whereTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	whereTxt.SetPosition(-40, 40);
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
-	list.SetRows(&rows);
 	// In a folder, the first entry (the game's code file when it is there),
 	// not the way up.
 	const auto firstRow = [&]() { return folder != "sd:" && rows.size() > 1 ? 1 : 0; };
-	list.Select(firstRow());
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	RowPage frame(tr("Add a code build"), &skin::iconMods, rows, firstRow());
 	const std::string help = "Open the build's folder and pick its code file (" + state.game_id +
 		".gct). Its gameconfig.txt is read from the same folder, a folder above it or the top of the card.";
-	noteTxt.SetText(help.c_str());
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Select"));
-
-	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&pageIcon);
-	w.Append(&titleTxt);
-	w.Append(&whereTxt);
-	w.Append(&noteCard);
-	w.Append(&list);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	mainWindow->Append(&w);
-	ResumeGui();
-
-	bool picked = false;
-	bool done = false;
-	while (!done)
-	{
-		usleep(10000);
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int acted = list.GetClicked();
-		if (acted >= 0 && static_cast<std::size_t>(acted) < rows.size() && !rows[static_cast<std::size_t>(acted)].dim) {
-			std::size_t at = static_cast<std::size_t>(acted);
-			bool moved = false;
-			if (folder != "sd:" && at == 0) {
-				folder = folder.substr(0, folder.rfind('/'));
+	frame.noteTxt.SetText(help.c_str());
+	return frame.RunPicker(&whereTxt, [&](int acted) {
+		if (rows[static_cast<std::size_t>(acted)].dim) return false;
+		std::size_t at = static_cast<std::size_t>(acted);
+		bool moved = false;
+		if (folder != "sd:" && at == 0) {
+			folder = folder.substr(0, folder.rfind('/'));
+			moved = true;
+		} else {
+			if (folder != "sd:") --at;
+			const riftwii::wii::CodeBrowseEntry e = entries[at];
+			if (e.folder) {
+				folder += "/" + e.name;
 				moved = true;
 			} else {
-				if (folder != "sd:") --at;
-				const riftwii::wii::CodeBrowseEntry e = entries[at];
-				if (e.folder) {
-					folder += "/" + e.name;
-					moved = true;
+				std::string error;
+				if (riftwii::wii::PickCodeBuild(state.game_id, folder + "/" + e.name, key, error)) {
+					return true;
 				} else {
-					std::string error;
-					if (riftwii::wii::PickCodeBuild(state.game_id, folder + "/" + e.name, key, error)) {
-						picked = true;
-						done = true;
-					} else {
-						noteTxt.SetText(FlatCapped(error, 200).c_str());
-					}
+					frame.noteTxt.SetText(FlatCapped(error, 200).c_str());
 				}
 			}
-			if (moved) {
-				fill();
-				whereText = folder + "/";
-				whereTxt.SetText(whereText.c_str());
-				list.Refresh();
-				list.Select(firstRow());
-				noteTxt.SetText(help.c_str());
-			}
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (backBtn.Clicked()) done = true;
-		ResumeGui();
-	}
-
-	HaltGui();
-	mainWindow->Remove(&w);
-	return picked;
+		if (moved) {
+			fill();
+			whereText = folder + "/";
+			whereTxt.SetText(whereText.c_str());
+			frame.list.Refresh();
+			frame.list.Select(firstRow());
+			frame.noteTxt.SetText(help.c_str());
+		}
+		return false;
+	});
 }
 
-// ---------------------------------------------------------------------------
-// Settings > Music file: the SD card's and the USB drive's folders, to pick
-// a song, a playlist or a whole folder to shuffle (settings.txt music_file).
-// True with the pick in `choice` ("" for RiftWii's own music) when one was
-// made. With the GUI halted, as MenuPickCodes.
+enum class BrowseFor { Music, Games, Packs };
 
-static bool MenuPickMusic(std::string& choice)
+// Keep drive roots without a slash until listing them. Music choices use
+// a trailing slash for shuffle; game and pack folders never have one.
+static bool BrowseFolder(std::string& choice, BrowseFor purpose)
 {
-	// "" is the top (the drives); "sd:" and "usb:" a drive's top; else a
-	// folder with no '/' at its end ("usb:/Music").
+	const bool music = purpose == BrowseFor::Music;
 	std::string folder;
-	const std::string current = riftwii::wii::Settings().music_file;
-	const bool usbReadable = riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready();
-	if (!current.empty() && (!riftwii::is_usb_path(current) || usbReadable)) {
-		std::string start = current;
-		if (riftwii::music_choice_is_folder(start)) start.pop_back();
-		folder = start.substr(0, start.rfind('/'));
+	std::string current;
+	if (music) {
+		current = riftwii::wii::Settings().music_file;
+		const bool usbReadable = riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready();
+		if (!current.empty() && (!riftwii::is_usb_path(current) || usbReadable)) {
+			std::string start = current;
+			if (riftwii::music_choice_is_folder(start)) start.pop_back();
+			folder = start.substr(0, start.rfind('/'));
+		}
 	}
 	const auto isDriveTop = [&]() {
 		if (folder == "sd:") return true;
 		return folder.find('/') == std::string::npos && riftwii::is_usb_path(folder + "/");
 	};
 	const auto listed = [&]() { return isDriveTop() ? folder + "/" : folder; };
-	const auto folderChoice = [&]() { return listed() + (isDriveTop() ? "" : "/"); };
-	enum class RowWhat { Up, Default, Drive, Shuffle, Folder, File };
+	enum class RowWhat { Up, Default, Drive, Shuffle, Folder, File, Use };
 	std::vector<RowWhat> whats;
 	std::vector<std::string> names;
 	std::vector<FlowRow> rows;
@@ -13641,210 +17875,53 @@ static bool MenuPickMusic(std::string& choice)
 		whats.clear();
 		names.clear();
 		rows.clear();
-		const auto add = [&](RowWhat what, const std::string& name, const std::string& label, const std::string& value,
-				     bool on, bool dim = false) {
-			FlowRow row;
-			row.kind = FlowRow::Kind::Action;
-			row.label = label;
-			row.value = value;
-			row.on = on;
-			row.dim = dim;
-			rows.push_back(row);
+		const auto add = [&](RowWhat what, const std::string& name, FlowRow row) {
+			rows.push_back(std::move(row));
 			whats.push_back(what);
 			names.push_back(name);
 		};
 		if (folder.empty()) {
-			add(RowWhat::Default, "", tr("RiftWii's own music"), tr("Pick"), current.empty());
-			add(RowWhat::Drive, "sd:", tr("SD card"), "", current.compare(0, 4, "sd:/") == 0);
-			const bool usbReady = riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready();
-			if (usbReady) {
+			if (music) add(RowWhat::Default, "", ActionRow(tr("RiftWii's own music"), tr("Pick"), current.empty()));
+			add(RowWhat::Drive, "sd:", ActionRow(tr("SD card"), "", current.compare(0, 4, "sd:/") == 0));
+			// With Games on the SD card off, no SD folder is read: pressed, it says why.
+			rows.back().dim = purpose == BrowseFor::Games && riftwii::wii::Settings().sd_games == "off";
+			if (riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready()) {
 				for (const std::string& root : riftwii::wii::usb_volume_roots()) {
 					const std::string device = riftwii::usb_path_device(root);
-					const std::string value = device == "usb:" ? "" : device;
-					add(RowWhat::Drive, device, tr("USB drive"), value, riftwii::usb_path_device(current) == device);
+					const bool active = music && riftwii::usb_path_device(current) == device;
+					add(RowWhat::Drive, device, ActionRow(tr("USB drive"), device == "usb:" ? "" : device, active));
 				}
 			} else {
-				add(RowWhat::Drive, "usb:", tr("USB drive"), "", false, true);
+				add(RowWhat::Drive, "usb:", ActionRow(tr("USB drive")));
+				rows.back().dim = true;
 			}
 			return;
 		}
-		add(RowWhat::Up, "", tr("Up a folder"), "", false);
-		add(RowWhat::Shuffle, "", tr("Shuffle this folder"), tr("Shuffle"), current == folderChoice());
-		for (const riftwii::MusicFolderEntry& e : riftwii::wii::MenuMusicBrowse(listed())) {
-			const std::string path = listed() + (isDriveTop() ? "" : "/") + e.name;
-			if (e.is_directory)
-				add(RowWhat::Folder, e.name, e.name + "/", "", current.compare(0, path.size() + 1, path + "/") == 0);
-			else
-				add(RowWhat::File, e.name, e.name, tr("Play"), current == path);
+		add(RowWhat::Up, "", ActionRow(tr("Up a folder")));
+		if (music) {
+			add(RowWhat::Shuffle, "", ActionRow(tr("Shuffle this folder"), tr("Shuffle"), current == folder + "/"));
+		} else if (!isDriveTop()) {
+			// A drive's top would make every folder on it a game folder.
+			add(RowWhat::Use, "", ActionRow(tr("Use this folder"), tr("Pick")));
+		}
+		const auto entries = riftwii::wii::MenuMusicBrowse(listed(), !music);
+		for (const auto& entry : entries) {
+			if (!music) {
+				add(RowWhat::Folder, entry.name, ActionRow(entry.name + "/"));
+				continue;
+			}
+			const std::string path = folder + "/" + entry.name;
+			if (entry.is_directory) {
+				const bool active = current.compare(0, path.size() + 1, path + "/") == 0;
+				add(RowWhat::Folder, entry.name, ActionRow(entry.name + "/", "", active));
+			} else {
+				add(RowWhat::File, entry.name, ActionRow(entry.name, tr("Play"), current == path));
+			}
 		}
 	};
 	fill();
 
-	GuiText titleTxt(tr("Music file"), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
-	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconSound);
 	std::string whereText = folder.empty() ? std::string() : listed();
-	GuiText whereTxt(whereText.c_str(), 16, skin::kInkDim);
-	whereTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	whereTxt.SetPosition(-40, 40);
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
-	list.SetRows(&rows);
-	// In a folder, its first song or folder, not the way up.
-	const auto firstRow = [&]() { return folder.empty() ? 0 : std::min<int>(2, static_cast<int>(rows.size()) - 1); };
-	list.Select(firstRow());
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
-	const std::string help = tr("Pick a song (.ogg or .mp3) or a playlist (.m3u/.m3u8), or open a folder and pick Shuffle this folder to hear all its songs in a shuffled order.");
-	noteTxt.SetText(help.c_str());
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Select"));
-
-	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&pageIcon);
-	w.Append(&titleTxt);
-	w.Append(&whereTxt);
-	w.Append(&noteCard);
-	w.Append(&list);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	mainWindow->Append(&w);
-	ResumeGui();
-
-	bool picked = false;
-	bool done = false;
-	while (!done)
-	{
-		usleep(10000);
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int acted = list.GetClicked();
-		if (acted >= 0 && static_cast<std::size_t>(acted) < rows.size()) {
-			const std::size_t at = static_cast<std::size_t>(acted);
-			bool moved = false;
-			switch (whats[at]) {
-				case RowWhat::Default:
-					choice.clear();
-					picked = done = true;
-					break;
-				case RowWhat::Drive:
-					if (rows[at].dim) {
-						noteTxt.SetText(tr("There is no USB drive, or RiftWii has not finished reading it yet."));
-						break;
-					}
-					folder = names[at];
-					moved = true;
-					break;
-				case RowWhat::Up:
-					folder = isDriveTop() ? std::string() : folder.substr(0, folder.rfind('/'));
-					moved = true;
-					break;
-				case RowWhat::Folder:
-					folder = listed() + (isDriveTop() ? "" : "/") + names[at];
-					moved = true;
-					break;
-				case RowWhat::Shuffle:
-					if (riftwii::wii::MenuMusicFolderSongs(folderChoice()) == 0) {
-						noteTxt.SetText(tr("There are no .ogg or .mp3 songs in this folder or the folders in it."));
-						break;
-					}
-					choice = folderChoice();
-					picked = done = true;
-					break;
-				case RowWhat::File:
-					choice = listed() + (isDriveTop() ? "" : "/") + names[at];
-					picked = done = true;
-					break;
-			}
-			if (moved) {
-				fill();
-				whereText = folder.empty() ? std::string() : listed();
-				whereTxt.SetText(whereText.c_str());
-				list.Refresh();
-				list.Select(firstRow());
-				noteTxt.SetText(help.c_str());
-			}
-		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (backBtn.Clicked()) done = true;
-		ResumeGui();
-	}
-
-	HaltGui();
-	mainWindow->Remove(&w);
-	return picked;
-}
-
-// A folder on the SD card or a USB drive, for the Game folders page:
-// the drives, then folders down to the one to pick ("sd:/Wii Games",
-// "usb2:/iso"). False: Back.
-static bool MenuPickFolder(std::string& picked)
-{
-	// "" is the top (the drives); "sd:" and "usb:" a drive's top; else a
-	// folder with no '/' at its end, as MenuPickMusic keeps it.
-	std::string folder;
-	const auto isDriveTop = [&]() {
-		if (folder == "sd:") return true;
-		return folder.find('/') == std::string::npos && riftwii::is_usb_path(folder + "/");
-	};
-	const auto listed = [&]() { return isDriveTop() ? folder + "/" : folder; };
-	enum class RowWhat { Up, Use, Drive, Folder };
-	std::vector<RowWhat> whats;
-	std::vector<std::string> names;
-	std::vector<FlowRow> rows;
-	const auto fill = [&]() {
-		whats.clear();
-		names.clear();
-		rows.clear();
-		const auto add = [&](RowWhat what, const std::string& name, const std::string& label, const std::string& value,
-				     bool dim = false) {
-			FlowRow row;
-			row.kind = FlowRow::Kind::Action;
-			row.label = label;
-			row.value = value;
-			row.dim = dim;
-			rows.push_back(row);
-			whats.push_back(what);
-			names.push_back(name);
-		};
-		if (folder.empty()) {
-			// With Games on the SD card off, no SD folder is read: dimmed, and
-			// pressed it says why.
-			add(RowWhat::Drive, "sd:", tr("SD card"), "", riftwii::wii::Settings().sd_games == "off");
-			const bool usbReady = riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready();
-			if (usbReady) {
-				for (const std::string& root : riftwii::wii::usb_volume_roots()) {
-					const std::string device = riftwii::usb_path_device(root);
-					add(RowWhat::Drive, device, tr("USB drive"), device == "usb:" ? "" : device);
-				}
-			} else {
-				add(RowWhat::Drive, "usb:", tr("USB drive"), "", true);
-			}
-			return;
-		}
-		add(RowWhat::Up, "", tr("Up a folder"), "");
-		// A drive's top would make every folder on it a game folder.
-		if (!isDriveTop()) add(RowWhat::Use, "", tr("Use this folder"), tr("Pick"));
-		for (const riftwii::MusicFolderEntry& e : riftwii::wii::MenuFolderBrowse(listed()))
-			add(RowWhat::Folder, e.name, e.name + "/", "");
-	};
-	fill();
-
-	GuiText titleTxt(tr("Choose a folder"), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
-	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconDrives);
-	std::string whereText;
 	GuiText whereTxt(whereText.c_str(), 16, skin::kInkDim);
 	whereTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	whereTxt.SetPosition(-40, 40);
@@ -13854,6 +17931,7 @@ static bool MenuPickFolder(std::string& picked)
 	const auto showWhere = [&]() {
 		whereText = folder.empty() ? std::string() : listed();
 		whereTxt.SetText(whereText.c_str());
+		if (music) return;
 		constexpr int kWhereWidth = 250;
 		std::string tail = whereText;
 		while (whereTxt.GetTextWidth() > kWhereWidth) {
@@ -13873,91 +17951,113 @@ static bool MenuPickFolder(std::string& picked)
 			whereTxt.SetText(whereText.c_str());
 		}
 	};
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
-	list.SetRows(&rows);
-	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
-	const std::string help = tr("Open the folder that holds your games, then pick Use this folder.");
-	noteTxt.SetText(help.c_str());
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Select"));
-
-	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&pageIcon);
-	w.Append(&titleTxt);
-	w.Append(&whereTxt);
-	w.Append(&noteCard);
-	w.Append(&list);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	mainWindow->Append(&w);
-	ResumeGui();
-
-	bool done = false;
-	bool chosen = false;
-	while (!done)
-	{
-		usleep(10000);
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int acted = list.GetClicked();
-		if (acted >= 0 && static_cast<std::size_t>(acted) < rows.size()) {
-			const std::size_t at = static_cast<std::size_t>(acted);
-			bool moved = false;
-			switch (whats[at]) {
-				case RowWhat::Drive:
-					if (rows[at].dim && names[at] == "sd:") {
-						noteTxt.SetText(tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work."));
-						break;
-					}
-					if (rows[at].dim) {
-						noteTxt.SetText(tr("There is no USB drive, or RiftWii has not finished reading it yet."));
-						break;
-					}
-					folder = names[at];
-					moved = true;
-					break;
-				case RowWhat::Up:
-					folder = isDriveTop() ? std::string() : folder.substr(0, folder.rfind('/'));
-					moved = true;
-					break;
-				case RowWhat::Use:
-					picked = folder;
-					chosen = done = true;
-					break;
-				case RowWhat::Folder:
-					folder = listed() + (isDriveTop() ? "" : "/") + names[at];
-					moved = true;
-					break;
-			}
-			if (moved) {
-				fill();
-				showWhere();
-				list.Refresh();
-				// In a folder, Use this folder rather than the way up.
-				list.Select(folder.empty() || rows.size() < 2 ? 0 : 1);
-				noteTxt.SetText(help.c_str());
-			}
-		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (backBtn.Clicked()) done = true;
-		ResumeGui();
+	// Prefer the first song or Use this folder over the way up.
+	const auto firstRow = [&]() {
+		return folder.empty() ? 0 : std::min(music ? 2 : 1, static_cast<int>(rows.size()) - 1);
+	};
+	RowPage frame(music ? tr("Music file") : tr("Choose a folder"),
+		music ? &skin::iconSound : &skin::iconDrives, rows, firstRow());
+	std::string help;
+	if (music) {
+		help = tr("Pick a song (.ogg or .mp3) or a playlist (.m3u/.m3u8), or open a folder and pick Shuffle this folder to hear all its songs in a shuffled order.");
+	} else if (purpose == BrowseFor::Packs) {
+		help = tr("Open the folder that holds your Riivolution XML files, then pick Use this folder.");
+	} else {
+		help = tr("Open the folder that holds your games, then pick Use this folder.");
 	}
+	frame.noteTxt.SetText(help.c_str());
+	return frame.RunPicker(&whereTxt, [&](int acted) {
+		const std::size_t at = static_cast<std::size_t>(acted);
+		switch (whats[at]) {
+			case RowWhat::Default:
+				choice.clear();
+				return true;
+			case RowWhat::Use:
+				choice = folder;
+				return true;
+			case RowWhat::File:
+				choice = folder + "/" + names[at];
+				return true;
+			case RowWhat::Shuffle:
+				if (riftwii::wii::MenuMusicFolderSongs(folder + "/") == 0) {
+					frame.noteTxt.SetText(tr("There are no .ogg or .mp3 songs in this folder or the folders in it."));
+					return false;
+				}
+				choice = folder + "/";
+				return true;
+			case RowWhat::Drive:
+				if (rows[at].dim && names[at] == "sd:") {
+					frame.noteTxt.SetText(tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work."));
+					return false;
+				}
+				if (rows[at].dim) {
+					frame.noteTxt.SetText(tr("There is no USB drive, or RiftWii has not finished reading it yet."));
+					return false;
+				}
+				folder = names[at];
+				break;
+			case RowWhat::Up:
+				folder = isDriveTop() ? std::string() : folder.substr(0, folder.rfind('/'));
+				break;
+			case RowWhat::Folder:
+				folder += "/" + names[at];
+				break;
+		}
+		fill();
+		showWhere();
+		frame.list.Refresh();
+		frame.list.Select(firstRow());
+		frame.noteTxt.SetText(help.c_str());
+		return false;
+	});
+}
 
-	HaltGui();
-	mainWindow->Remove(&w);
-	return chosen;
+static bool MenuPickMusic(std::string& choice)
+{
+	return BrowseFolder(choice, BrowseFor::Music);
+}
+
+static bool MenuPickFolder(std::string& picked, bool packs = false)
+{
+	return BrowseFolder(picked, packs ? BrowseFor::Packs : BrowseFor::Games);
+}
+
+// The custom pack folder, with an explicit way back to the usual folders.
+static bool MenuPackFolder(std::string& folder)
+{
+	const std::string before = folder;
+	std::vector<FlowRow> rows;
+	rows.push_back(ActionRow(tr("Choose a folder")));
+	rows.push_back(ActionRow(tr("Use default folders")));
+	const auto fill = [&]() {
+		rows[0].value = folder.empty() ? tr("Default") : FlatCapped(folder, 40);
+		rows[1].on = folder.empty();
+	};
+	fill();
+	RowPage frame(tr("Pack folder"), &skin::iconDrives, rows, 0);
+	frame.noteTxt.SetText(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."));
+	frame.RunPicker(nullptr, [&](int acted) {
+		if (acted == 0) {
+			mainWindow->Remove(&frame.window);
+			std::string picked;
+			const bool chosen = MenuPickFolder(picked, true);
+			mainWindow->Append(&frame.window);
+			if (chosen) {
+				riftwii::LoaderSettings scratch;
+				if (riftwii::set_pack_folder(scratch, picked)) {
+					folder = scratch.pack_folder;
+				} else {
+					frame.noteTxt.SetText(tr("That folder's name cannot be saved. Choose a shorter, plain folder name."));
+				}
+			}
+		} else if (acted == 1) {
+			folder.clear();
+		}
+		fill();
+		frame.list.Refresh();
+		return false;
+	});
+	return folder != before;
 }
 
 // Where a game_folders entry is looked for, as the Game folders page
@@ -13989,125 +18089,69 @@ static bool MenuGameFolders(std::vector<std::string>& folders)
 		rows.clear();
 		for (const std::string& entry : scratch.game_folders) {
 			const riftwii::GameFolderPlace place = riftwii::game_folder_place(entry);
-			FlowRow row;
-			row.kind = FlowRow::Kind::Action;
-			row.label = place.path;
-			row.value = GameFolderDriveName(place);
-			row.on = true;
-			rows.push_back(row);
+			rows.push_back(ActionRow(place.path, GameFolderDriveName(place), true));
 			whats.push_back(RowWhat::Folder);
 		}
-		FlowRow add;
-		add.kind = FlowRow::Kind::Action;
-		add.label = tr("Add a folder");
-		add.value = tr("Add");
-		add.dim = scratch.game_folders.size() >= riftwii::kMaxGameFolders;
-		rows.push_back(add);
+		rows.push_back(ActionRow(tr("Add a folder"), tr("Add")));
+		rows.back().dim = scratch.game_folders.size() >= riftwii::kMaxGameFolders;
 		whats.push_back(RowWhat::Add);
 	};
 	fill();
 
-	GuiText titleTxt(tr("Game folders"), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
-	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconDrives);
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
-	list.SetRows(&rows);
 	// With no folders yet, Add is the only thing to do.
-	list.Select(static_cast<int>(rows.size()) - 1);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	RowPage frame(tr("Game folders"), &skin::iconDrives, rows, static_cast<int>(rows.size()) - 1);
 	const std::string help = tr("RiftWii always looks for games in wbfs and games. It also looks in these folders, and in the folders inside them. Press a folder to remove it.");
-	noteTxt.SetText(help.c_str());
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Select"));
-
-	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&pageIcon);
-	w.Append(&titleTxt);
-	w.Append(&noteCard);
-	w.Append(&list);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	mainWindow->Append(&w);
-	ResumeGui();
-
+	frame.noteTxt.SetText(help.c_str());
 	bool changed = false;
-	bool done = false;
-	while (!done)
-	{
-		usleep(10000);
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int acted = list.GetClicked();
-		if (acted >= 0 && static_cast<std::size_t>(acted) < rows.size()) {
-			const std::size_t at = static_cast<std::size_t>(acted);
-			int select = acted;
-			if (whats[at] == RowWhat::Folder) {
-				// The drive too: the same folder can be listed for each.
-				const std::string body = tr("Stop looking for games in {1}? The games stay on the drive.",
-					{rows[at].label + " (" + rows[at].value + ")"});
-				// Over this page, called with the GUI halted (as AskGcCardSwitch is).
-				const bool remove = ShowPopup(tr("Game folders"), body, tr("Remove"), tr("Cancel")) == 0;
-				if (remove) {
-					scratch.game_folders.erase(scratch.game_folders.begin() + static_cast<std::ptrdiff_t>(at));
-					changed = true;
-					noteTxt.SetText(tr("Removed. Its games leave Home when you leave Settings."));
-				}
-			} else if (rows[at].dim) {
-				noteTxt.SetText(tr("There are already {1} folders. Remove one to add another.",
-					{std::to_string(riftwii::kMaxGameFolders)}).c_str());
-			} else {
-				std::string picked;
-				transition::Hold(transition::Kind::SlideForward);
-				mainWindow->Remove(&w);
-				const bool chose = MenuPickFolder(picked);
-				transition::Hold(transition::Kind::SlideBack);
-				mainWindow->Append(&w);
-				if (chose) {
-					switch (riftwii::add_game_folder(scratch, picked)) {
-						case riftwii::GameFolderAdd::Added:
-							changed = true;
-							select = static_cast<int>(scratch.game_folders.size()) - 1;
-							noteTxt.SetText(tr("Added. Its games show on Home when you leave Settings."));
-							break;
-						case riftwii::GameFolderAdd::AlreadyListed:
-							noteTxt.SetText(tr("That folder is in the list already."));
-							break;
-						case riftwii::GameFolderAdd::AlwaysSearched:
-							noteTxt.SetText(tr("RiftWii always looks in wbfs and games, so there is no need to add them."));
-							break;
-						case riftwii::GameFolderAdd::Full:
-							noteTxt.SetText(tr("There are already {1} folders. Remove one to add another.",
-								{std::to_string(riftwii::kMaxGameFolders)}).c_str());
-							break;
-						case riftwii::GameFolderAdd::NotAFolder:
-							noteTxt.SetText(tr("That folder can't be added. Pick a folder inside the drive with a shorter path, without ; in its name."));
-							break;
-					}
+	frame.RunPicker(nullptr, [&](int acted) {
+		const std::size_t at = static_cast<std::size_t>(acted);
+		int select = acted;
+		if (whats[at] == RowWhat::Folder) {
+			// The drive too: the same folder can be listed for each.
+			const std::string body = tr("Stop looking for games in {1}? The games stay on the drive.",
+				{rows[at].label + " (" + rows[at].value + ")"});
+			// Over this page, called with the GUI halted (as AskGcCardSwitch is).
+			const bool remove = ShowPopup(tr("Game folders"), body, tr("Remove"), tr("Cancel")) == 0;
+			if (remove) {
+				scratch.game_folders.erase(scratch.game_folders.begin() + static_cast<std::ptrdiff_t>(at));
+				changed = true;
+				frame.noteTxt.SetText(tr("Removed. Its games leave Home when you leave Settings."));
+			}
+		} else if (rows[at].dim) {
+			frame.noteTxt.SetText(tr("There are already {1} folders. Remove one to add another.",
+				{std::to_string(riftwii::kMaxGameFolders)}).c_str());
+		} else {
+			std::string picked;
+			bool chose;
+			OpenPage(frame.window, [&] { chose = MenuPickFolder(picked); });
+			if (chose) {
+				switch (riftwii::add_game_folder(scratch, picked)) {
+					case riftwii::GameFolderAdd::Added:
+						changed = true;
+						select = static_cast<int>(scratch.game_folders.size()) - 1;
+						frame.noteTxt.SetText(tr("Added. Its games show on Home when you leave Settings."));
+						break;
+					case riftwii::GameFolderAdd::AlreadyListed:
+						frame.noteTxt.SetText(tr("That folder is in the list already."));
+						break;
+					case riftwii::GameFolderAdd::AlwaysSearched:
+						frame.noteTxt.SetText(tr("RiftWii always looks in wbfs and games, so there is no need to add them."));
+						break;
+					case riftwii::GameFolderAdd::Full:
+						frame.noteTxt.SetText(tr("There are already {1} folders. Remove one to add another.",
+							{std::to_string(riftwii::kMaxGameFolders)}).c_str());
+						break;
+					case riftwii::GameFolderAdd::NotAFolder:
+						frame.noteTxt.SetText(tr("That folder can't be added. Pick a folder inside the drive with a shorter path, without ; in its name."));
+						break;
 				}
 			}
-			fill();
-			list.Refresh();
-			list.Select(std::min<int>(select, static_cast<int>(rows.size()) - 1));
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (backBtn.Clicked()) done = true;
-		ResumeGui();
-	}
-
-	HaltGui();
-	mainWindow->Remove(&w);
+		fill();
+		frame.list.Refresh();
+		frame.list.Select(std::min<int>(select, static_cast<int>(rows.size()) - 1));
+		return false;
+	});
 	if (changed) folders = scratch.game_folders;
 	return changed;
 }
@@ -14115,37 +18159,20 @@ static bool MenuGameFolders(std::vector<std::string>& folders)
 // ---------------------------------------------------------------------------
 // Mods: the packs made for the game, opened from the game page.
 
-// A mod's picture beside its row while it is pointed at (or focused): the
-// PNG next to the mod (wii/menu/modpicture.hpp), else the game's own cover,
-// else the disc; with no picture of its own, the file name to add. Fades
-// in and out like the hover names.
 // A mod's own picture, small, below the list beside Back: never over a
 // row or its switch (a tester's pointer kept landing on it), and only
 // for a mod that has one (the "Add a picture" stand-in confused).
 class ModPicturePopup : public GuiElement {
 public:
 	static constexpr int kInset = 4;
-	static constexpr int kCaption = 38;
 	static constexpr float kScale = 0.55f;
 	static constexpr int kPicW = static_cast<int>(riftwii::wii::kModPictureW * kScale);
 	static constexpr int kPicH = static_cast<int>(riftwii::wii::kModPictureH * kScale);
 	static constexpr int kW = kPicW + 2 * kInset;
-	static constexpr int kH = kPicH + 2 * kInset + kCaption;
+	static constexpr int kH = kPicH + 2 * kInset;
 
-	explicit ModPicturePopup(std::string gameId)
-		: gameId(std::move(gameId)), caption(tr("Add a picture:"), 13, skin::kInkDim), name("", 14, skin::kInkSoft) {
-		// Without a parent a text's position is the screen's: centred on x.
-		caption.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
-		name.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
-		caption.SetMaxWidth(kW - 8);
-	}
-	// What to show, beside a row whose top is at `rowTop`: below it, else
-	// above it (beside the Back button there is room down to the bottom).
-	void Show(const u8* picture, const std::string& hint, int rowTop) {
-		(void)hint;
-		(void)rowTop;
+	void Show(const u8* picture) {
 		tex = picture;
-		hinted = false;
 		if (!picture) {
 			wanted = false;
 			return;
@@ -14158,15 +18185,14 @@ public:
 	// Whether it is up (or coming up) across screen rows `top` to `bottom`,
 	// and its frame's left edge: text below the list keeps clear of it.
 	bool Covers(int top, int bottom) const {
-		return wanted && y - riftwii::kHintBoxMargin < bottom && y + (hinted ? kH : kH - kCaption) + riftwii::kHintBoxMargin > top;
+		return wanted && y - riftwii::kHintBoxMargin < bottom && y + kH + riftwii::kHintBoxMargin > top;
 	}
 	int Left() const { return x - riftwii::kHintBoxMargin; }
 	// Once a loop pass: the fade.
 	void Step() { alpha = std::max(0, std::min(255, alpha + (wanted ? 40 : -40))); }
 	void Draw() override {
 		if (alpha <= 0) return;
-		// The hint's lines only when there is a hint.
-		const skin::Tex frame = skin::ArtFrame(kW, hinted ? kH : kH - kCaption);
+		const skin::Tex frame = skin::ArtFrame(kW, kH);
 		skin::Draw(frame, x - riftwii::kHintBoxMargin, y - riftwii::kHintBoxMargin, alpha);
 		const int px = x + kInset, py = y + kInset;
 		if (tex) {
@@ -14174,36 +18200,13 @@ public:
 			Menu_DrawImg(px + kPicW / 2.0f - riftwii::wii::kModPictureW / 2.0f,
 				py + kPicH / 2.0f - riftwii::wii::kModPictureH / 2.0f, riftwii::wii::kModPictureW,
 				riftwii::wii::kModPictureH, const_cast<u8*>(tex), 0, kScale, kScale, static_cast<u8>(alpha));
-		} else if (const u8* cover = riftwii::wii::CoverTexture(gameId)) {
-			// 80x112 at 1.5 fills the 120x168 box; it scales about its centre.
-			skin::DrawRgb5a3(cover, riftwii::kCoverWidth, riftwii::kCoverHeight,
-				px + (riftwii::wii::kModPictureW - riftwii::kCoverWidth) / 2.0f,
-				py + (riftwii::wii::kModPictureH - riftwii::kCoverHeight) / 2.0f, alpha, 1.5f);
-		} else if (skin::discCase.data) {
-			// No cover (the disc's game not read yet): the disc drive's box, the box's height.
-			const float k = static_cast<float>(riftwii::wii::kModPictureH) / skin::discCase.h;
-			skin::Draw(skin::discCase, px + (riftwii::wii::kModPictureW - skin::discCase.w) / 2.0f,
-				py + (riftwii::wii::kModPictureH - skin::discCase.h) / 2.0f, alpha, k);
-		} else {
-			skin::Draw(skin::iconDisc, px + (riftwii::wii::kModPictureW - skin::iconDisc.w) / 2,
-				py + (riftwii::wii::kModPictureH - skin::iconDisc.h) / 2, alpha);
 		}
-		if (!hinted) return;
-		const int ty = py + riftwii::wii::kModPictureH + 4;
-		caption.SetPosition(x + kW / 2, ty);
-		name.SetPosition(x + kW / 2, ty + 16);
-		caption.SetAlpha(alpha);
-		name.SetAlpha(alpha);
-		caption.Draw();
-		name.Draw();
 	}
 
 private:
-	std::string gameId;
-	GuiText caption, name;
 	const u8* tex = nullptr;
 	int x = 0, y = 0, alpha = 0;
-	bool wanted = false, hinted = false;
+	bool wanted = false;
 };
 
 static void MenuMods(FrontendState& state, std::string& scanStatus)
@@ -14221,21 +18224,27 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 	gameTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	gameTxt.SetPosition(-40, 40);
 	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
+	// A mod turned on shows its options, which can make the list scroll: the
+	// rows keep one width either way, so the switch pressed stays put. The
+	// scroll bar goes beside the rows on a widescreen menu; at 4:3 there is no
+	// room for it there, and the rows always end short of it.
+	const int beside = std::clamp(WidePageBounds().right - PageBounds{}.right, 0, GuiFlowList::kScrollColumn);
+	GuiFlowList list(40, 84, 560 + beside, 5);
+	list.SetKeepScrollColumn(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	int noteWidth = NoteCard::kTextW;  // narrower while the picture is beside it
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
 	prompts.Add("A", tr("Select"));
-	ModPicturePopup picture(state.game_id);
+	ModPicturePopup picture;
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -14280,7 +18289,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				picture.Hide();
 			} else if (modRow && ++pictureRest == 20) {
 				const riftwii::LaunchPackage& p = state.model.packages[refs[static_cast<std::size_t>(row)].pkg];
-				picture.Show(riftwii::wii::ModPicture(p), riftwii::wii::ModPictureName(p), list.RowTop(row));
+				picture.Show(riftwii::wii::ModPicture(p));
 			}
 			picture.Step();
 			// The note's lines wrap short of the picture.
@@ -14307,6 +18316,8 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 			} else if (ref.what == RowRef::What::CrashLogs) {
 				say(tr("Off: no crash report. On: saves a crash report to the SD card if {1} crashes, using about 4 KB of the game's memory (some mods freeze with it on).",
 				       {PackName(state.model.packages[ref.pkg].file)}));
+			} else if (ref.what == RowRef::What::GetMods) {
+				say(tr("Riivolution mods for this game from GameBanana: pick one and it is put on the SD card."));
 			} else if (ref.what == RowRef::What::AddCodes) {
 				say("For mods made of Gecko codes, like Project+ builds: pick the build's code file on the SD card.");
 			} else if (ref.what == RowRef::What::ForgetCodes) {
@@ -14330,7 +18341,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 		}
 		if (acted >= 0 && static_cast<std::size_t>(acted) < refs.size()) {
 			const RowRef ref = refs[static_cast<std::size_t>(acted)];
-			bool changed = false, ctgprSaid = false;
+			bool changed = false, said = false;
 			if (ref.what == RowRef::What::Pack) {
 				riftwii::LaunchPackage& p = state.model.packages[ref.pkg];
 				const std::size_t ctgprPack = riftwii::wii::CtgprPackOn(state);
@@ -14353,49 +18364,69 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 						state.model.set_enabled(i, false);
 						others = true;
 					}
-					if (others) say(mine.empty() ? "Turned off the code builds in .raw images: the game gets the SD card."
-								      : "Turned off the other code builds: the game gets " + mine + " as its SD card.");
+					if (others) {
+						said = true;
+						say(mine.empty() ? "Turned off the code builds in .raw images: the game gets the SD card."
+								 : "Turned off the other code builds: the game gets " + mine + " as its SD card.");
+					}
 				}
 			} else if (ref.what == RowRef::What::Option) {
 				changed = state.model.cycle(ref.pkg, ref.opt, direction);
-			} else if (ref.what == RowRef::What::CodeStart) {
-				// Not the game's choices: the answer is the mod's own.
+			} else if (ref.what == RowRef::What::CodeStart || ref.what == RowRef::What::CrashLogs) {
+				// Extras and crash logs (#496) belong to the mod, not the game's choices.
 				const std::string& key = state.model.packages[ref.pkg].file;
-				const riftwii::CodeModStart next = NextCodeModStart(riftwii::wii::CodeModAnswer(state.game_id, key), direction);
-				const riftwii::wii::CodeModAnswerKept kept = riftwii::wii::SetCodeModAnswer(state.game_id, key, next);
+				const bool extras = ref.what == RowRef::What::CodeStart;
+				riftwii::wii::CodeModAnswerKept kept;
+				std::string answer;
+				if (extras) {
+					const auto next = NextCodeModStart(riftwii::wii::CodeModAnswer(state.game_id, key), direction);
+					kept = riftwii::wii::SetCodeModAnswer(state.game_id, key, next);
+					answer = CodeModStartName(next);
+				} else {
+					const bool on = !riftwii::wii::CodeModCrashLogs(state.game_id, key);
+					kept = riftwii::wii::SetCodeModCrashLogs(state.game_id, key, on);
+					answer = on ? "on" : "off";
+				}
 				if (kept == riftwii::wii::CodeModAnswerKept::UntilClose)
 					say(tr("Could not write sd:/riftwii/codemods.txt: the answer lasts until RiftWii closes."));
 				else if (kept == riftwii::wii::CodeModAnswerKept::NotKept)
 					say(tr("This answer was not kept: sd:/riftwii/codemods.txt can't take it now."));
 				else
 					shownRow = -1;
-				logf("Mods: %s on %s, extras: %s\n", key.c_str(), state.game_id.c_str(), CodeModStartName(next).c_str());
-				BuildModRows(state, scanStatus, rows, refs);
-				list.Refresh();
-				list.Select(acted);
-			} else if (ref.what == RowRef::What::CrashLogs) {
-				// The mod's own too, like its Extras (#496).
-				const std::string& key = state.model.packages[ref.pkg].file;
-				const bool on = !riftwii::wii::CodeModCrashLogs(state.game_id, key);
-				const riftwii::wii::CodeModAnswerKept kept = riftwii::wii::SetCodeModCrashLogs(state.game_id, key, on);
-				if (kept == riftwii::wii::CodeModAnswerKept::UntilClose)
-					say(tr("Could not write sd:/riftwii/codemods.txt: the answer lasts until RiftWii closes."));
-				else if (kept == riftwii::wii::CodeModAnswerKept::NotKept)
-					say(tr("This answer was not kept: sd:/riftwii/codemods.txt can't take it now."));
-				else
-					shownRow = -1;
-				logf("Mods: %s on %s, crash logs: %s\n", key.c_str(), state.game_id.c_str(), on ? "on" : "off");
+				logf("Mods: %s on %s, %s: %s\n", key.c_str(), state.game_id.c_str(),
+					extras ? "extras" : "crash logs", answer.c_str());
 				BuildModRows(state, scanStatus, rows, refs);
 				list.Refresh();
 				list.Select(acted);
 			} else if (ref.what == RowRef::What::SaveTile || ref.what == RowRef::What::RenameTile) {
 				const bool renaming = ref.what == RowRef::What::RenameTile;
-				std::string name = renaming ? state.profile_name : SuggestedTileName(state);
+				riftwii::CustomGame entry;
+				bool picked = true;
+				if (!renaming) {
+					mainWindow->Remove(&w);
+					picked = PickTileGameTdbEntry(state, nullptr, entry);
+					mainWindow->Append(&w);
+				}
+				// A chosen entry's title is offered as the name; kept as it is,
+				// the tile follows the entry's title (and gives the pack's name
+				// back if it goes back to Automatic). An entry without a title,
+				// or Automatic, offers the pack's name.
+				const std::string packName = renaming ? std::string() : SuggestedTileName(state);
+				std::string name = renaming ? state.profile_name : packName;
+				const bool entryTitled = !renaming && !entry.id.empty() && !riftwii::clean_profile_name(entry.title).empty();
+				if (entryTitled) name = entry.title;
+				const std::string suggested = riftwii::clean_profile_name(name);
+				const std::string fullName = name;
+				const bool enteredName = picked && AskTileName(renaming ? tr("Rename the tile") : tr("Name the new tile"), name);
+				const bool useEntryName = entryTitled && riftwii::clean_profile_name(name) == suggested;
 				std::string key, error;
-				if (!AskTileName(renaming ? tr("Rename the tile") : tr("Name the new tile"), name)) {
-					// cancelled
+				const bool unchanged = renaming && riftwii::clean_profile_name(name) == riftwii::clean_profile_name(state.profile_name);
+				if (!enteredName || unchanged) {
+					// cancelled, or OK on the name as it was: a GameTDB title
+					// longer than a typed name stays whole
 				} else if (renaming ? riftwii::wii::RenameProfile(state, name, error)
-						    : riftwii::wii::CreateProfile(state, name, key, error)) {
+				                    : riftwii::wii::CreateProfile(state, useEntryName ? fullName : name,
+					                    entry.id, useEntryName, packName, key, error)) {
 					if (renaming) {
 						// Matched again at once, so a rename that changes the
 						// GameTDB entry is counted, even one changed back later.
@@ -14435,16 +18466,35 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				} else {
 					say(error);
 				}
+			} else if (ref.what == RowRef::What::GetMods) {
+				if (!riftwii::wii::Settings().online) {
+					say(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+				} else {
+					// The drive scan has the network the store uses.
+					WaitForDriveScan(noteTxt);
+					std::vector<std::string> before;
+					for (const riftwii::LaunchPackage& p : state.model.packages) before.push_back(p.file);
+					bool checkUpdate = false;
+					bool installed;
+					OpenRunningPage(w, [&] { installed = MenuAppStore(checkUpdate, state.game_id, GameOwnTitle(state)); });
+					if (installed) {
+						scanStatus = riftwii::wii::ScanPackages(state);
+						// A mod just put on the card is turned on: it was
+						// picked for this game.
+						for (std::size_t i = 0; i < state.model.packages.size(); ++i) {
+							const riftwii::LaunchPackage& p = state.model.packages[i];
+							const bool isNew = std::find(before.begin(), before.end(), p.file) == before.end();
+							if (isNew && p.valid && !p.enabled && riftwii::show_package(p)) state.model.set_enabled(i, true);
+						}
+						changed = true;
+					}
+				}
 			} else if (ref.what == RowRef::What::AddCodes || ref.what == RowRef::What::ForgetCodes ||
 				   ref.what == RowRef::What::MakeImage) {
 				std::string key, error;
 				bool listChanged = false;
 				if (ref.what == RowRef::What::AddCodes) {
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					listChanged = MenuPickCodes(state, key);
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					OpenPage(w, [&] { listChanged = MenuPickCodes(state, key); });
 				} else if (ref.what == RowRef::What::MakeImage) {
 					listChanged = MakeSdImage(state, state.model.packages[ref.pkg], key);
 				} else if (riftwii::wii::ForgetCodeBuild(state.model.packages[ref.pkg].file, error)) {
@@ -14475,18 +18525,20 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				// Options can turn CTGP-R back on too, not just the pack switch.
 				state.ctgpr_cache.valid = false;
 				if (riftwii::wii::ApplyCtgprPrecedence(state)) {
-					ctgprSaid = true;
+					said = true;
 					say(tr("CTGP-R is on, so cheats and other mods were turned off. They can't be enabled while it is on."));
 				}
 				std::string error;
-				if (!SaveChoices(state, error)) say(error);
+				if (!SaveChoices(state, error)) {
+					said = true;
+					say(error);
+				}
 				BuildModRows(state, scanStatus, rows, refs);
 				list.Refresh();
 				list.Select(acted);
-				shownRow = ctgprSaid ? acted : -1;  // the answer stays up
+				shownRow = said ? acted : -1;  // the answer stays up
 			}
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
 		if (backBtn.Clicked()) done = true;
 		ResumeGui();
 	}
@@ -14507,10 +18559,10 @@ static std::string PlayTileNote(const FrontendState& state)
 	// Said first, as the page opens on Play: the game would start, but
 	// could not save.
 	if (SelectedGcGame(state) && GcCardFull(state)) return GcCardFullNote(state);
-	if (!patch) return tr("Starts the game with the mods and settings shown here.");
+	if (!patch) return tr("Play with the mods and settings shown here.");
 	const riftwii::wii::ImageGame* original = GcOriginal(state, *patch);
 	const std::string originalName = original ? ImageGameName(*original) : FlatCapped(patch->gc_patch_source, 40);
-	return tr("Made from {1} on first start, once; every start after that is immediate.", {originalName});
+	return tr("The first start makes a copy of {1}. After that, it starts right away.", {originalName});
 }
 
 // The Saves tile's note for a GameCube game.
@@ -14518,46 +18570,68 @@ static std::string GcSaveNote(const FrontendState& state)
 {
 	const std::string used = EffectiveGcCard(state);
 	if (GcCardIsRealSlotA(used)) return GcRealSlotANote(used);
-	const std::string card = GcCardPath(state);
-	if (used == "nintendont" || used == "dolphin")
-		return tr("Saves are written to {1}. A backup is kept before the game starts.", {card});
+	if (used == "nintendont" || used == "dolphin") {
+		const char* cardOwner = used == "nintendont" ? "Nintendont" : "Dolphin";
+		return tr("Saves to your {1} memory card and backs it up before play.", {cardOwner});
+	}
 	// Two lines at most: the full card's note takes the place of where it is.
 	if (GcCardFull(state)) return GcCardFullNote(state);
 	if (used == "named")
-		return tr("Saves go to the named memory card {1} on the SD card: {2}.", {state.model.game.gc_card_name, card}) + " " +
+		return tr("Saves to the memory card named {1}.", {state.model.game.gc_card_name}) + " " +
 			tr("Press A to see its saves.");
 	const std::string where = GcCardShared(state)
-		? tr("Saves go to the shared memory card on the SD card: {1}.", {card})
-		: tr("Saves go to this game's own memory card on the SD card: {1}.", {card});
+		? tr("Saves to the shared memory card.")
+		: tr("Saves to this game's own memory card.");
 	return where + " " + tr("Press A to see its saves.");
 }
 
 // The band's line of facts: the ID, the year, the genre, how many play,
 // online, how often it was played here (GameTDB's from the cache only).
-static std::string GameFacts(const FrontendState& state)
+// `level` shortens the line when it is too wide (FitFacts): 1 drops the
+// played-last date, then 2 "Online", 3 the players, 4 the genre, 5 the year,
+// 6 a profile's name, 7 the ID. The play time is never dropped or cut.
+static std::string GameFacts(const FrontendState& state, int level = 0)
 {
 	std::vector<std::string> parts;
 	// A profile's page is headed with its own name: which game it starts.
-	if (!state.profile_key.empty()) parts.push_back(GameOwnTitle(state));
-	if (!state.game_id.empty()) parts.push_back(state.game_id);
-	if (SelectedGcGame(state)) parts.push_back(tr("GameCube"));
+	if (!state.profile_key.empty() && level < 6) parts.push_back(GameOwnTitle(state));
+	if (!state.game_id.empty() && level < 7) parts.push_back(state.game_id);
+	if (SelectedGcGame(state) && level < 7) parts.push_back(tr("GameCube"));
 	riftwii::GameInfo info;
-	if (!state.game_id.empty() && riftwii::wii::PeekGameInfo(GameInfoKey(state.game_id, state.use_channel), info)) {
-		if (info.year) parts.push_back(std::to_string(info.year));
-		if (!info.genres.empty()) parts.push_back(GenreText({info.genres[0]}));
-		if (info.players == 1) parts.push_back(tr("1 player"));
-		else if (info.players > 1) parts.push_back(tr("1 to {1} players", {std::to_string(info.players)}));
-		if (info.online_players > 0) parts.push_back(tr("Online"));
+	if (!state.game_id.empty() && riftwii::wii::PeekGameInfo(TileDetailsId(state), info)) {
+		if (info.year && level < 5) parts.push_back(std::to_string(info.year));
+		if (!info.genres.empty() && level < 4) parts.push_back(GenreText({info.genres[0]}));
+		if (level < 3) {
+			if (info.players == 1) parts.push_back(tr("1 player"));
+			else if (info.players > 1) parts.push_back(tr("1 to {1} players", {std::to_string(info.players)}));
+		}
+		if (info.online_players > 0 && level < 2) parts.push_back(tr("Online"));
 	}
-	const std::string played = riftwii::wii::PlayNote(riftwii::wii::TileKey(state));
+	const std::string key = riftwii::wii::TileKey(state);
+	const std::string played = riftwii::wii::PlayNote(key, level >= 1);
 	if (!played.empty()) parts.push_back(played);
+	const std::string playTime = riftwii::wii::PlayTimeNote(key, SelectedGcGame(state) != nullptr);
+	if (!playTime.empty()) parts.push_back(playTime);
 	std::string out;
 	for (const std::string& part : parts) out += (out.empty() ? "" : " \xC2\xB7 ") + part;
 	return out;
 }
 
+// Sets the facts line to the fullest level that fits `width` (the play time
+// stays whole; the rest gives way first).
+static std::string FitFacts(const FrontendState& state, GuiText& text, int width)
+{
+	std::string facts;
+	for (int level = 0; level <= 7; ++level) {
+		facts = GameFacts(state, level);
+		text.SetText(facts.c_str());
+		if (text.GetTextWidth() <= width) break;
+	}
+	return facts;
+}
+
 // How many of the game's own settings differ from Settings.
-static int ChangedGameSettings(const riftwii::GameSettings& g)
+static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string& gameId)
 {
 	int changed = 0;
 	for (const std::string* v : {&g.video_width, &g.deflicker, &g.borders, &g.video_mode, &g.aspect, &g.language,
@@ -14569,7 +18643,10 @@ static int ChangedGameSettings(const riftwii::GameSettings& g)
 	if (riftwii::kGcDriveTimingReady && g.gc_disc_reads == "drive") ++changed;
 	if (g.gc_card != "global") ++changed;
 	if (g.gc_progressive != "global") ++changed;
-	if (riftwii::kGcWidescreenReady && g.gc_widescreen != "global") ++changed;
+	// A pick saved for a game on the off list counts for nothing (its row is dimmed).
+	if (g.gc_widescreen != "global" &&
+	    riftwii::gc_widescreen_off(gameId) == riftwii::GcWidescreenOff::no) ++changed;
+	if (g.gc_lan != "off") ++changed;
 	if (g.gc_language != "global") ++changed;
 	if (g.gc_sharp == "on") ++changed;
 	if (g.gc_width != "global") ++changed;
@@ -14577,10 +18654,89 @@ static int ChangedGameSettings(const riftwii::GameSettings& g)
 	if (riftwii::gc_volume_boost_db(g) != 0) ++changed;
 	if (g.rumble == "off") ++changed;
 	if (g.speaker == "off") ++changed;
+	if (g.crash_logs == "off") ++changed;
+	if (riftwii::is_controller_form(g.gc_controllers))
+		++changed;
 	return changed;
 }
 
-enum class GameTile { Play, Mods, Cheats, Saves, Favorite, Options, About, Cover };
+// Games whose players already have a better way to play online, so
+// the Netplay tile points there instead of opening a room. Super Smash
+// Bros. Melee (GAL*): its players use Melee Unlocked, and RiftWii's
+// netplay doesn't keep its matches in step (it reads the controllers
+// from a timer of its own). Mario Kart Wii (RMC*, all regions): its own
+// online play is through RiftWFC, and two consoles with different saves
+// and settings go different ways in its menus. Super Smash Bros. Brawl
+// (RSB*, mods too): its players have Brawl Online, and its save, with a
+// 14 MB photo album in it, doesn't fit in memory to be shared.
+struct NetplayElsewhereGame {
+	const char* id_prefix;
+	bool cube;
+	const char* hint;
+	const char* popup;
+};
+
+static const NetplayElsewhereGame kNetplayElsewhere[] = {
+	{"GAL", true, "To play Melee online, use Melee Unlocked.", "RiftPlay doesn't support Melee."},
+	{"RMC", false, "To play Mario Kart Wii online, use RiftWFC.", "RiftPlay doesn't support Mario Kart Wii."},
+	{"RSB", false, "To play Brawl online, use Brawl Online.", "RiftPlay doesn't support Brawl."},
+};
+
+static const NetplayElsewhereGame* NetplayElsewhere(const FrontendState& state)
+{
+	const bool cube = SelectedGcGame(state) != nullptr;
+	for (const auto& game : kNetplayElsewhere) {
+		if (game.cube == cube && state.game_id.rfind(game.id_prefix, 0) == 0) return &game;
+	}
+	return nullptr;
+}
+
+static bool OpenNetplay(const FrontendState& state)
+{
+	using namespace riftwii;
+	rwp_netplay_request request{};
+	request.crypto = wii::RoomCrypto();
+	request.size = sizeof(request);
+	request.cube = SelectedGcGame(state) != nullptr;
+	request.revision = state.game_revision;
+	std::snprintf(request.game, sizeof(request.game), "%s", state.game_id.c_str());
+	std::snprintf(request.title, sizeof(request.title), "%s", GameOwnTitle(state).c_str());
+	std::snprintf(request.build, sizeof(request.build), "%s", RIFTWII_BUILD_STAMP);
+	// IPL.NIK is ten big-endian UTF-16 characters and a length. The lobby
+	// accepts printable ASCII names only, never half a character.
+	u16 nickname[11]{};
+	if (CONF_GetLength("IPL.NIK") == sizeof(nickname) && CONF_Get("IPL.NIK", nickname, sizeof(nickname)) >= 0) {
+		for (unsigned index = 0; index < 10 && nickname[index]; ++index) {
+			if (nickname[index] < 32 || nickname[index] > 126) break;
+			request.nickname[index] = static_cast<char>(nickname[index]);
+		}
+	}
+	if (!request.nickname[0]) std::strcpy(request.nickname, "Wii");
+
+	NetPackList packs;
+	std::string unreadable;
+	if (!riftwii::wii::NetplayPackList(state, packs, unreadable)) {
+		logf("Netplay: could not read the pack XML %s\n", unreadable.c_str());
+		HaltGui();
+		ShowPopup(tr("RiftPlay"), tr("This XML cannot be read; fix it on the card and come back."), tr("OK"));
+		ResumeGui();
+		return false;
+	}
+	request.mods = net_pack_list_print(packs);
+	std::string message;
+	const int result = wii::plugin::Launch("netplay", &request, sizeof(request), message);
+	wii::plugin::ShutdownAll("the netplay menu closed");
+	if (result != RWP_LAUNCH_DONE && !message.empty()) {
+		HaltGui();
+		ShowPopup(tr("RiftPlay"), message, tr("OK"));
+		ResumeGui();
+	}
+	const bool start = result == RWP_LAUNCH_DONE && request.start;
+	if (start) wii::ArmNetplay();
+	return start;
+}
+
+enum class GameTile { Play, Netplay, Mods, Cheats, Saves, Favorite, Options, About, Cover, Disc };
 
 // The game page's tiles: Play first and largest, the mods beside it, then
 // what is changed most (cheats, saves), then the rest; the favourite
@@ -14591,6 +18747,10 @@ enum class GameTile { Play, Mods, Cheats, Saves, Favorite, Options, About, Cover
 static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& tiles, std::vector<GameTile>& what,
 	bool disc = false)
 {
+	const PageBounds page = WidePageBounds();
+	const int heroX = page.left;
+	const int tilesX = heroX + kHeroW + 12;
+	const int tilesWidth = page.right - tilesX;
 	tiles.clear();
 	what.clear();
 	const auto add = [&](GameTile kind, int x, int y, int w, int h, const std::string& label, const std::string& value,
@@ -14605,19 +18765,34 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		t.icon = icon;
 		t.on = on;
 		t.primary = kind == GameTile::Play;
+		t.opensPage = kind == GameTile::Netplay || kind == GameTile::Mods || kind == GameTile::Cheats || kind == GameTile::Saves ||
+			kind == GameTile::Options || kind == GameTile::About;
 		tiles.push_back(t);
 		what.push_back(kind);
 	};
 	const auto addCover = [&] {
 		if (state.game_id.empty()) return;
-		add(GameTile::Cover, kHeroX, kHeroY, kHeroW, kHeroH, "", "", nullptr, false);
+		add(GameTile::Cover, heroX, kHeroY, kHeroW, kHeroH, "", "", nullptr, false);
 		tiles.back().hidden = true;
+		// The disc under the box (drawn by HeroCover): A on it shows it
+		// up close.
+		if (disc) {
+			add(GameTile::Disc, heroX, kHeroDiscY, kHeroDiscSize, kHeroDiscSize, "", "", nullptr, false);
+			tiles.back().hidden = true;
+		}
 	};
 	std::size_t enabled = 0;
 	const std::size_t shown = ShownPacks(state, &enabled);
 	const std::string modsOn = enabled == 0 ? std::string() : tr("Mods on: {1}", {std::to_string(enabled)});
 	const riftwii::GameSettings& game = state.model.game;
-	const int changed = ChangedGameSettings(game);
+	const std::set<std::string>& cheatsPicked = AppliedCheatNames(state);
+	int changed = ChangedGameSettings(game, state.game_id);
+	// Automatic counts where it keeps the game from taking Settings' slot
+	// (a tester's page said "Default" while Newer ignored the setting).
+	// Discs and GameCube games have no cIOS row.
+	const bool hasCiosRow = (state.use_usb || state.use_sd) && !SelectedGcGame(state);
+	if (hasCiosRow && riftwii::automatic_cios_overrides(game, riftwii::wii::Settings()))
+		++changed;
 	const bool favorite = riftwii::wii::Settings().favorites.count(riftwii::wii::TileKey(state)) != 0;
 	const riftwii::wii::ImageGame* gamecube = SelectedGcGame(state);
 	const riftwii::wii::ImageGame* toBuild = SelectedGcPatch(state);
@@ -14627,13 +18802,14 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 	const std::string saves = cardFull ? std::string(tr("Memory card full"))
 		: gamecube && GcCardIsRealSlotA(EffectiveGcCard(state)) ? GcCardName(EffectiveGcCard(state))
 		: gamecube ? std::string(tr("Memory Card")) + " \xC2\xB7 SD"
+		: !CtgprSaveFolder(state).empty() ? std::string(tr("SD card"))
 		: !state.model.pack_save_owner().empty() ? std::string(tr("Kept by the pack"))
 		// The tile names where the saves go; "Default (...)" doesn't fit it.
 		: std::string(tr(SaveLabel(riftwii::wii::EffectiveSaveMode(state)).c_str()));
 	const bool cheatsLocked = CtgprLocksOthers(state);
 	const std::string cheats = cheatsLocked ? std::string(tr("Off (CTGP-R)"))
 		: GameRowNotApplied(state.game_id, RowRef::What::Cheats)
-		? std::string(tr("Not applied")) : CheatsValue(game);
+		? std::string(tr("Not applied")) : CheatsValue(game, cheatsPicked);
 	// Until a patch's game is made: what making it takes, where the mods
 	// count would be.
 	std::string play = tr("Play"), playValue = modsOn;
@@ -14645,85 +18821,169 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 	}
 
 	// The lower rows: two tiles across the tiles' width, 12 apart.
-	constexpr int kHalfW = (kTilesW - 12) / 2, kRightX = kTilesRight - kHalfW;
+	const int halfWidth = (tilesWidth - 12) / 2;
+	const int rightX = page.right - halfWidth;
 	if (state.use_channel) {
 		// A WiiWare or Virtual Console game: no packs are made for them,
 		// and its saves stay where the Wii keeps them. Play across the
 		// row, the cheats and the game's settings under it.
-		add(GameTile::Play, kTilesX, 132, kTilesRight - kTilesX, 84, tr("Play"), "", &skin::iconPlay, false);
-		add(GameTile::Cheats, kTilesX, 228, kHalfW, 70, tr("Cheats"), cheats, &skin::iconCheats,
-			game.cheats && !game.cheat_names.empty());
-		add(GameTile::Saves, kRightX, 228, kHalfW, 70, tr("Boot"), ChannelBootLabel(game.nand_source),
+		add(GameTile::Play, tilesX, kTilesTop, page.right - tilesX, 84, tr("Play"), "", &skin::iconPlay, false);
+		add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
+			game.cheats && !cheatsPicked.empty());
+		add(GameTile::Saves, rightX, 228, halfWidth, 58, tr("Boot"), ChannelBootLabel(game.nand_source),
 			&skin::iconSaves, game.nand_source != "auto");
-		add(GameTile::Options, kTilesX, 310, kHalfW, 70, tr("Options"),
+		add(GameTile::Options, tilesX, kFavoriteY, halfWidth, kFavoriteH, tr("Options"),
 			changed == 0 ? tr("Default") : tr("{1} changed", {std::to_string(changed)}), &skin::iconGear, changed != 0);
-		add(GameTile::Favorite, kHeroX, 310, kHeroW, 70, tr("Favourite"), favorite ? tr("On") : tr("Off"),
+		add(GameTile::Favorite, heroX, kFavoriteY, kHeroW, kFavoriteH, tr("Favourite"), favorite ? tr("On") : tr("Off"),
 			favorite ? &skin::iconStarOn : &skin::iconStar, favorite);
-		add(GameTile::About, kRightX, 310, kHalfW, 70, tr("Manage game"), "", &skin::iconGear, false);
+		add(GameTile::About, rightX, kFavoriteY, halfWidth, kFavoriteH, tr("Manage game"), "", &skin::iconGear, false);
 		addCover();
 		return;
 	}
-	add(GameTile::Play, kTilesX, 132, 252, 84, play, playValue, &skin::iconPlay, false);
+	const bool netplay = !toBuild && !state.use_share && !cheatsLocked && state.game_id.size() == 6;
+	const int playWidth = netplay ? (tilesWidth - 20) * 38 / 100 : 252 + (tilesWidth - kTilesW) / 2;
+	const int modsX = netplay ? tilesX + (tilesWidth - 20) * 72 / 100 + 20 : tilesX + playWidth + 12;
+	if (netplay) playValue.clear();
+	add(GameTile::Play, tilesX, kTilesTop, playWidth, 84, play, playValue, &skin::iconPlay, false);
+	if (netplay)
+		add(GameTile::Netplay, tilesX + playWidth + 10, kTilesTop, modsX - tilesX - playWidth - 20, 84,
+			tr("RiftPlay"), "", nullptr, false);
 	// "On" alone: the tile is narrow ("1 switched on" was cut to "1 switc..."),
 	// and Play beside it says how many.
-	add(GameTile::Mods, kTilesX + 264, 132, kTilesRight - kTilesX - 264, 84, tr("Mods"),
+	add(GameTile::Mods, modsX, kTilesTop, page.right - modsX, 84, tr("Mods"),
 		shown == 0 ? tr("None") : enabled == 0 ? tr("Off") : tr("On"),
 		&skin::iconMods, enabled != 0);
-	add(GameTile::Cheats, kTilesX, 228, kHalfW, 70, tr("Cheats"), cheats, &skin::iconCheats,
-		game.cheats && !game.cheat_names.empty());
-	add(GameTile::Saves, kRightX, 228, kHalfW, 70, tr("Saves"), saves, &skin::iconSaves,
-		!gamecube && riftwii::wii::EffectiveSaveMode(state) != "nand");
+	add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
+		game.cheats && !cheatsPicked.empty());
+	add(GameTile::Saves, rightX, 228, halfWidth, 58, tr("Saves"), saves, &skin::iconSaves,
+		!gamecube && (!CtgprSaveFolder(state).empty() || riftwii::wii::EffectiveSaveMode(state) != "nand"));
 	// A full card is a warning, in the theme's colour for one.
 	tiles.back().warn = cardFull;
 	if (disc) {
-		add(GameTile::Favorite, kStarX, kFavoriteY, kStarW, kFavoriteH, "", "",
+		add(GameTile::Favorite, heroX + kHeroDiscSize + 8, kFavoriteY, kStarW, kFavoriteH, "", "",
 			favorite ? &skin::iconStarOn : &skin::iconStar, favorite);
 	} else {
-		add(GameTile::Favorite, kHeroX, kFavoriteY, kHeroW, kFavoriteH, tr("Favourite"), favorite ? tr("On") : tr("Off"),
+		add(GameTile::Favorite, heroX, kFavoriteY, kHeroW, kFavoriteH, tr("Favourite"), favorite ? tr("On") : tr("Off"),
 			favorite ? &skin::iconStarOn : &skin::iconStar, favorite);
 	}
-	add(GameTile::Options, kTilesX, 310, kHalfW, 70, tr("Options"),
+	add(GameTile::Options, tilesX, kFavoriteY, halfWidth, kFavoriteH, tr("Options"),
 		changed == 0 ? tr("Default") : tr("{1} changed", {std::to_string(changed)}), &skin::iconGear, changed != 0);
-	add(GameTile::About, kRightX, 310, kHalfW, 70, tr("Manage game"), "", &skin::iconGear, false);
+	add(GameTile::About, rightX, kFavoriteY, halfWidth, kFavoriteH, tr("Manage game"), "", &skin::iconGear, false);
 	addCover();
+}
+
+// The GameTDB cover row asked for the second set: a download that finds
+// none says so (and the first stays).
+static bool g_coverSecondAsked = false;
+
+// A game's own Settings page uses the same switches, action buttons and
+// advanced settings switch as Settings. A changed game option stays in
+// sight even when advanced settings are hidden.
+static bool AdvancedSettingsShown()
+{
+	const auto& other = riftwii::wii::Settings().other;
+	const auto it = other.find("settings_advanced");
+	return it != other.end() && it->second == "on";
+}
+
+static bool GameRowAdvanced(RowRef::What what)
+{
+	using W = RowRef::What;
+	return what == W::Cios || what == W::NandSource || what == W::RegionVideo || what == W::RegionStrings ||
+		what == W::GcDiscReads || what == W::Memory;
+}
+
+// BuildGameRows' rows for the game's Settings page, made as above.
+static void DecorateGameSettingRows(const FrontendState& state, std::vector<FlowRow>& rows, std::vector<RowRef>& refs)
+{
+	using W = RowRef::What;
+	const bool showAdvanced = AdvancedSettingsShown();
+	bool anyAdvanced = false;
+	std::vector<FlowRow> kept;
+	std::vector<RowRef> keptRefs;
+	for (std::size_t i = 0; i < rows.size() && i < refs.size(); ++i) {
+		FlowRow row = rows[i];
+		const RowRef ref = refs[i];
+		// One list, as on Settings' pages: no group names.
+		if (row.heading) continue;
+		if (GameRowAdvanced(ref.what)) {
+			anyAdvanced = true;
+			// Changed from Settings' choice. The cIOS row's "on" leaves out
+			// Automatic while Settings says the same, but the game still has
+			// a choice of its own: shown, so it can be put back to Default.
+			const bool changed = row.on || (ref.what == W::Cios && state.model.game.cios != "global");
+			if (!showAdvanced && !changed) continue;
+		}
+		// Sharper picture is on or off: a switch, as Rumble's.
+		if (ref.what == W::GcSharp) {
+			row.kind = FlowRow::Kind::Toggle;
+			row.value = row.on ? tr("On") : tr("Off");
+		}
+		if (ref.what == W::Cover && row.kind == FlowRow::Kind::Action) row.button = true;
+		if (ref.what == W::ResetOptions) {
+			row.value = tr("Reset");
+			row.button = true;
+		}
+		if (ref.what == W::GcControls || ref.what == W::CoverPick) row.opens = true;
+		kept.push_back(row);
+		keptRefs.push_back(ref);
+	}
+	if (anyAdvanced) {
+		FlowRow advanced;
+		advanced.kind = FlowRow::Kind::Toggle;
+		advanced.label = tr("Show advanced settings");
+		advanced.on = showAdvanced;
+		advanced.value = showAdvanced ? tr("On") : tr("Off");
+		kept.push_back(advanced);
+		keptRefs.push_back({W::ShowAdvanced});
+	}
+	rows.swap(kept);
+	refs.swap(keptRefs);
 }
 
 // A game's own settings (the game page's Game settings tile): the picture,
 // the language, the online server and the rest, as a list: they are many,
 // and each is changed with Left and Right. `coverAsked`: the Cover row was
 // pressed, and the game page downloads it.
-// The GameTDB cover row asked for the second set: a download that finds
-// none says so (and the first stays).
-static bool g_coverSecondAsked = false;
-
 static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 {
 	std::vector<FlowRow> rows;
 	std::vector<RowRef> refs;
 	BuildGameRows(state, rows, refs, true, false);
+	DecorateGameSettingRows(state, rows, refs);
 
+	// As wide as the game page that opened it: at 16:9 the rows' names get
+	// the room the TV has past the 4:3 middle ("GameCube controllers" was
+	// cut beside its choice), and at 4:3 the page is as it always was.
+	const PageBounds page = WidePageBounds();
 	GuiText titleTxt(tr("Game settings"), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
+	Place(titleTxt, page.left + 38, 28);
 	TitleBand titleBand;
-	PageIcon pageIcon(&skin::iconGear);
+	PageIcon pageIcon(&skin::iconGear, page.left);
 	const std::string gameName = FlatCapped(GameTitle(state), 40);
 	GuiText gameTxt(gameName.c_str(), 16, skin::kInkDim);
 	gameTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	gameTxt.SetPosition(-40, 40);
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
+	// Right-aligned, so placed from the right edge of the page's window.
+	gameTxt.SetPosition(page.right - screenwidth, 40);
+	// A long name (a mod tile's GameTDB title) ends in "..." before the
+	// page's title rather than over it, at 4:3 most of all.
+	const int titleEnd = page.left + 38 + titleTxt.GetTextWidth();
+	gameTxt.SetMaxWidth(page.right - titleEnd - 24);
+	NoteCard noteCard(page.left);
+	GuiFlowList list(page.left, 84, page.Width(), 5);
 	list.SetRows(&rows);
-	list.Select(1);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	list.Select(0);
+	RollingText noteTxt("", 15, skin::kInkSoft);
+	Place(noteTxt, page.left + 36, NoteCard::kTextY);
+	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines (a long translation) rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
 	const int promptChange = prompts.Add("A", tr("Change"));
+	prompts.SetRightEdge(page.right);
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -14743,7 +19003,12 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	// Show the settings already in memory before touching the card.
 	while (FrameTimer == firstFrame) usleep(1000);
 
-	const auto refreshRows = [&] {
+	// `keepFocus` (the automatic refresh): the focus stays on the row it is
+	// on once the new rows are ready (a move made while they were built
+	// counts), found again among them by what it is; and a press made or held while
+	// they were built keeps the old rows, for the press to be handled on the
+	// rows it was made on (false: the next look builds them; CodeRabbit).
+	const auto refreshRows = [&](bool keepFocus = false) -> bool {
 		// Build into separate vectors while the GUI keeps drawing its own.
 		// Read fresh details on each refresh, including a cover that a
 		// download may have finished while this page was open.
@@ -14751,22 +19016,235 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 		std::vector<FlowRow> readyRows;
 		std::vector<RowRef> readyRefs;
 		BuildGameRows(state, readyRows, readyRefs, true);
+		DecorateGameSettingRows(state, readyRows, readyRefs);
 		HaltGui();
+		if (keepFocus && list.HasPress()) return false;
+		// A press while the GUI ran named a row of the old list.
+		list.GetClicked();
+		list.GetClickedBack();
+		const int selected = keepFocus ? list.Selected() : -1;
+		const bool known = selected >= 0 && static_cast<std::size_t>(selected) < refs.size();
+		const RowRef::What focus = known ? refs[static_cast<std::size_t>(selected)].what : RowRef::What::Memory;
 		rows.swap(readyRows);
 		refs.swap(readyRefs);
 		list.Refresh();
+		for (std::size_t i = 0; known && i < refs.size(); ++i)
+			if (refs[i].what == focus) {
+				list.Select(static_cast<int>(i));
+				break;
+			}
+		return true;
 	};
 	refreshRows();
 	ResumeGui();
 
-	const auto say = [&](const std::string& text) { noteTxt.SetText(text.c_str()); };
+	// The text under the list, kept as said: a choice's list shows its row's.
+	std::string said;
+	const auto say = [&](const std::string& text) {
+		said = text;
+		noteTxt.SetText(text.c_str());
+	};
+	// A choice's values in the order its row steps through them, named as
+	// the row shows them, and which is set: -1 for a row with no list
+	// (picking value i steps the row i - set, as Settings' lists do).
+	// The Memory card choices in the order the arrows step through them.
+	const auto gcCardSources = [&]() {
+		std::vector<std::string> sources{"global", "own", "shared", "named"};
+		if (!riftwii::wii::is_wii_u()) {
+			sources.push_back("real");
+			sources.push_back("real_b");
+			sources.push_back("real_b_as_a");
+		}
+		for (const char* source : {"nintendont", "dolphin"}) {
+			if (!riftwii::wii::ExternalCardPath(state.game_id, source).empty()) sources.push_back(source);
+		}
+		return sources;
+	};
+	// Switching cards leaves the saves behind: said once per visit to this
+	// page, not at every step (asked at each press, it made stepping
+	// through the cards a chore).
+	bool gcCardSwitchAsked = false;
+	// The value picked from an option's list, for options whose handler
+	// needs it rather than a step count (the Memory card).
+	int listPicked = -1;
+	// The Memory card list as its page showed it, and whether the game's
+	// card was in it: a pick is read against that list, not one rebuilt
+	// after it (a Nintendont or Dolphin card can come or go meanwhile),
+	// and a card no longer listed lets Default be picked (CodeRabbit on #760).
+	std::vector<std::string> shownCardSources;
+	bool shownCardListed = false;
+	const auto choicesOf = [&](RowRef::What what, std::vector<std::string>& labels) -> int {
+		using W = RowRef::What;
+		labels.clear();
+		const riftwii::GameSettings& game = state.model.game;
+		const riftwii::LoaderSettings& global = riftwii::wii::Settings();
+		const auto fromList = [&](const auto& list, const std::string& value, const std::string& globalValue,
+					  std::string (*name)(const std::string&)) {
+			int set = 0;
+			const std::size_t n = sizeof(list) / sizeof(list[0]);
+			for (std::size_t i = 0; i < n; ++i) {
+				if (value == list[i]) set = static_cast<int>(i);
+				labels.push_back(GameValue(list[i], globalValue, name));
+			}
+			return set;
+		};
+		const riftwii::GcConsoleSettings console = riftwii::wii::GcConsoleNow();
+		// The GameCube rows' Default, named as what it comes to now.
+		riftwii::GameSettings asDefault = game;
+		switch (what) {
+			case W::Width: return fromList(kWidths, game.video_width, global.video_width, WidthName);
+			case W::GcWidth: return fromList(kWidths, game.gc_width, global.video_width, WidthName);
+			case W::Deflicker: return fromList(kDeflickers, game.deflicker, global.deflicker, DeflickerName);
+			case W::Borders: {
+				const int set = fromList(kBorderModes, game.borders, global.borders, BordersName);
+				labels[0] = tr("Default ({1})", {BordersShortName(global.borders)});
+				return set;
+			}
+			case W::VideoMode: return fromList(kVideoModes, game.video_mode, global.video_mode, VideoModeName);
+			case W::Aspect: return fromList(kAspects, game.aspect, riftwii::wii::DefaultAspectFor(state), AspectName);
+			case W::Language: return fromList(kGameLanguages, game.language, global.game_language, GameLanguageName);
+			case W::Cios: {
+				if (!state.use_channel) return fromList(kCiosChoices, game.cios, global.game_cios, CiosName);
+				// The channel's order, as its handler steps: Automatic
+				// (saved as "global"), then each slot.
+				const std::vector<std::string>& values = ChannelIosValues();
+				const std::string current = game.cios == "global" ? std::string("auto") : game.cios;
+				int set = 0;
+				for (std::size_t i = 0; i < values.size(); ++i) {
+					if (values[i] == current) set = static_cast<int>(i);
+					labels.push_back(ChannelIosName(values[i]));
+				}
+				return set;
+			}
+			case W::Server: return fromList(kServers, game.server, global.wfc_server, ServerName);
+			case W::GcVolume: return fromList(kGcVolumeChoices, game.gc_volume, game.gc_volume, GcVolumeName);
+			case W::GcProgressive: {
+				asDefault.gc_progressive = "global";
+				const std::string now = riftwii::gc_progressive_on(asDefault, state.game_id, console) ? std::string(tr("On"))
+					: riftwii::gc_line240_on(asDefault, state.game_id, console) ? std::string("240p") : std::string(tr("Off"));
+				// kGcProgressiveChoices' order: global, 480p, 240p, game.
+				labels = {tr("Default ({1})", {now}), tr("On (480p)"), "240p", tr("Off")};
+				int set = 0;
+				for (std::size_t i = 0; i < sizeof(kGcProgressiveChoices) / sizeof(kGcProgressiveChoices[0]); ++i)
+					if (game.gc_progressive == kGcProgressiveChoices[i]) set = static_cast<int>(i);
+				return set;
+			}
+			case W::GcWidescreen: {
+				asDefault.gc_widescreen = "global";
+				const std::string now = riftwii::gc_widescreen_on(asDefault, state.game_id, console)
+					? std::string("16:9") : GcNotWideName(asDefault, state.game_id, console);
+				// kGcWidescreenChoices' order: global, 16:9, game.
+				labels = {tr("Default ({1})", {now}), "16:9", tr("Game's own")};
+				return game.gc_widescreen == "16:9" ? 1 : game.gc_widescreen == "game" ? 2 : 0;
+			}
+			case W::GcLan: {
+				int set = 0;
+				for (std::size_t i = 0; i < sizeof(kGcLanChoices) / sizeof(kGcLanChoices[0]); ++i) {
+					if (game.gc_lan == kGcLanChoices[i]) set = static_cast<int>(i);
+					labels.push_back(std::strcmp(kGcLanChoices[i], "join") == 0
+						? GcLanName(kGcLanChoices[i], game.gc_lan_host)
+						: GcLanName(kGcLanChoices[i]));
+				}
+				return set;
+			}
+			case W::GcLanguage: {
+				asDefault.gc_language = "global";
+				const int number = riftwii::gc_language_number(asDefault, console);
+				const std::string now = GcLanguageName(number >= 0 ? riftwii::kGcLanguages[number] : "game");
+				int set = 0;
+				for (std::size_t i = 0; i < sizeof(kGcLanguageChoices) / sizeof(kGcLanguageChoices[0]); ++i) {
+					if (game.gc_language == kGcLanguageChoices[i]) set = static_cast<int>(i);
+					labels.push_back(i == 0 ? tr("Default ({1})", {now}) : GcLanguageName(kGcLanguageChoices[i]));
+				}
+				return set;
+			}
+			// Two each: the handler switches between them.
+			case W::GcSpeed:
+				labels = {tr("As made (50 Hz)"), tr("Smoother (60 Hz)")};
+				return game.gc_speed == "60" ? 1 : 0;
+			case W::GcDiscReads:
+				labels = {tr("Fast"), tr("As on a GameCube (slower)")};
+				return game.gc_disc_reads == "drive" ? 1 : 0;
+			// The Memory card: A lists every card instead of stepping one
+			// at a time.
+			case W::GcCard: {
+				const std::vector<std::string> sources = gcCardSources();
+				// A named card without a usable name plays as Default.
+				const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
+				const std::string current = namedUnusable ? std::string("global") : game.gc_card;
+				int set = 0;
+				shownCardSources = sources;
+				shownCardListed = false;
+				for (std::size_t i = 0; i < sources.size(); ++i) {
+					if (sources[i] == current) {
+						set = static_cast<int>(i);
+						shownCardListed = true;
+					}
+					if (sources[i] == "global")
+						labels.push_back(tr("Default ({1})", {GcCardName(riftwii::gc_card_effective(riftwii::GameSettings(), global.gc_card))}));
+					else if (sources[i] == "named")
+						labels.push_back(current == "named" ? tr("Named: {1}", {game.gc_card_name}) : std::string(tr("Named cards")));
+					else
+						labels.push_back(GcCardName(sources[i]));
+				}
+				return set;
+			}
+			// The GameCube controllers setting: A opens its list too
+			// (CodeRabbit on #610).
+			case W::GcControllers: {
+				// kGcControllers' order: Default first, named as on the row
+				// (what an enabled pack asks for, else Off).
+				const std::string fromPack = state.model.pack_gc_controllers();
+				labels.push_back(GcDefaultName(fromPack, UsbClassicOnDefault(state)));
+				int set = 0;
+				for (std::size_t i = 1; i < sizeof(kGcControllers) / sizeof(kGcControllers[0]); ++i) {
+					if (game.gc_controllers == kGcControllers[i]) set = static_cast<int>(i);
+					labels.push_back(GcFormName(kGcControllers[i]));
+				}
+				return set;
+			}
+			default:
+				return -1;
+		}
+	};
 	int shownRow = -1;
 	bool done = false;
+	// "Controllers act as" on Default names USB controllers as Classic
+	// Controllers when one is plugged in: a pad plugged in or pulled out
+	// while this page is open changes the row and its help, as the launch
+	// would see it (CodeRabbit). Looked at about twice a second, against
+	// what the row shows (a rebuilt row may already have it).
+	unsigned usbLook = 0;
 	while (!done)
 	{
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+
+		if (++usbLook >= 50) {
+			usbLook = 0;
+			const riftwii::GameSettings& game = state.model.game;
+			const bool gcForm = riftwii::is_controller_form(game.gc_controllers);
+			if (!gcForm) {
+				const std::string label = GcDefaultName(state.model.pack_gc_controllers(), UsbClassicOnDefault(state));
+				bool changed = false;
+				for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
+					// (A dimmed row says "Not applied": left as it is.)
+					if (refs[i].what != RowRef::What::GcControllers || rows[i].dim || rows[i].value == label) continue;
+					changed = true;
+					break;
+				}
+				// The memory row counts the Classic Controller stand-in on
+				// Default too: it changes with the label, and comes or goes
+				// with it where nothing else is counted (BuildGameRows lists
+				// it only with something in it). So the rows are built again,
+				// the focus kept on the row it was on (CodeRabbit). Not with a
+				// press waiting: it is handled below first, and the next look
+				// builds them (CodeRabbit).
+				if (changed && !list.HasPress() && refreshRows(true))
+					shownRow = -1;  // its help again, below
+			}
+		}
 
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < refs.size()) {
@@ -14785,35 +19263,43 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::Width)
 				say(WidthNote(gameSettings.video_width == "global" ? riftwii::wii::Settings().video_width : gameSettings.video_width));
 			else if (ref.what == RowRef::What::Deflicker)
-				say(tr("A filter that softens the picture to hide flicker. Off gives the sharpest picture."));
+				say(tr("Softens flicker. Turn it off for a sharper picture."));
 			else if (ref.what == RowRef::What::Borders) {
 				const std::string seen = riftwii::wii::BorderNote(state.game_id);
-				const std::string how = tr("Remove takes away the bars at the sides; Remove all also the top and bottom (experimental).");
+				const std::string how = tr("Remove the side bars, or try removing the top and bottom bars too.");
 				say(seen.empty() ? how : seen + " " + how);
 			}
 			else if (ref.what == RowRef::What::VideoMode)
 				say(VideoModeNote(gameSettings.video_mode == "global" ? riftwii::wii::Settings().video_mode : gameSettings.video_mode, false));
 			else if (ref.what == RowRef::What::RegionVideo)
-				say(tr("For a US or Japanese game that shows no picture on a console from another region: the game is told the video hardware matches its region."));
+				say(tr("Try this if an imported US or Japanese game has no picture."));
 			else if (ref.what == RowRef::What::Aspect)
-				say(tr("Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed."));
+				say(AspectNote());
 			else if (ref.what == RowRef::What::Rumble)
-				say(tr("Off: the Wii Remotes never rumble in this game."));
+				say(tr("Turn rumble off for this game only."));
 			else if (ref.what == RowRef::What::Speaker)
-				say(tr("Off: no sound from the Wii Remotes' speakers in this game."));
+				say(tr("Turn Wii Remote sound off for this game only."));
+			else if (ref.what == RowRef::What::GameCrashLogs)
+				say(tr("Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."));
+			else if (ref.what == RowRef::What::GcControllers)
+				// The chosen one's help (GcControllersHelp).
+				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(),
+					(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)),
+					UsbClassicOnDefault(state)));
 			else if (ref.what == RowRef::What::RegionStrings)
-				say(tr("For a game from another region (an import): the game sees its own region's country names where it looks for the console's."));
+				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
-				say(tr("The language the game is told the console uses. Pick one the game has: some games stop without it."));
+				say(tr("Choose the game's language. Some games won't start in one they don't have."));
 			else if (ref.what == RowRef::What::Cover)
-				say(tr("Downloads this game's box art from GameTDB now."));
+				say(tr("Downloads this game's cover."));
 			else if (ref.what == RowRef::What::CoverSet)
-				say(tr("Some games have a second cover on GameTDB. Your own riftwii/covers/{1}.png on the SD card or USB drive comes before either.",
-				       {PageCoverName(state)}));  // a mod tile reads its own, by its key
+				say(tr("Use another cover if one is available. A cover you added takes priority."));
 			else if (ref.what == RowRef::What::CoverPick)
-				say(tr("Pick any of GameTDB's covers for this game. It is kept as your own cover on the SD card, so it works offline; Back to automatic removes it."));
+				say(tr("Pick a cover to keep offline. Back to automatic removes your choice."));
+			else if (ref.what == RowRef::What::GameTdbEntry)
+				say(tr("Choose which cover and game details to show."));
 			else if (ref.what == RowRef::What::GcDiscReads)
-				say(tr("Fast suits almost every game; a few need the GameCube's own, slower speed (experimental, it can freeze some games)."));
+				say(tr("Use Fast unless the game needs the original speed. Original speed can freeze some games."));
 			else if (ref.what == RowRef::What::GcCard) {
 				std::string help = tr("Save to this game's SD card, a shared SD card, or a real card in slot A (original Wii only).");
 				const bool nintendont = !riftwii::wii::ExternalCardPath(state.game_id, "nintendont").empty();
@@ -14822,56 +19308,65 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				else if (nintendont) help = tr("Use this game's card, a shared card, Nintendont's card, or a real card in slot A (Wii only).");
 				else if (dolphin) help = tr("Use this game's card, a shared card, Dolphin's card, or a real card in slot A (Wii only).");
 				if (state.model.game.gc_card == "real_b_as_a")
-					help = tr("For a game that only looks in slot A: the real card in slot B is its slot A, and slot B looks empty to it (original Wii only).");
+					help = tr("Lets a game use the real card in slot B as slot A (original Wii only).");
 				if (state.model.game.gc_card == "named" && !state.model.game.gc_card_name.empty())
-					help = tr("Press A to pick another named card or make a new one; Left for the other kinds of card.");
+					help = tr("Press A to choose or make a named card. Press Left for other kinds.");
 				say(help);
 			}
 			else if (ref.what == RowRef::What::GcProgressive && riftwii::gc_pal_game(state.game_id))
-				say(tr("480p and 240p are for US and Japanese games; this European game keeps its own picture."));
+				say(tr("480p and 240p are for US and Japanese games. This game keeps its own picture."));
 			else if (ref.what == RowRef::What::GcProgressive &&
 				 riftwii::gc_line240_on(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
-				say(tr("240p is for CRT TVs and pixel art: the game's 480-line picture goes out every other line, progressive, with no flicker. Games that draw fewer lines keep their own picture."));
+				say(tr("Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."));
 			else if (ref.what == RowRef::What::GcProgressive && state.model.game.gc_progressive == "global" &&
 				 !riftwii::gc_progressive_on(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
-				say(tr("Default turns 480p on when the Wii is set to 480p and a component cable is seen; pick On (480p) if your TV takes it anyway."));
+				say(tr("Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway."));
 			else if (ref.what == RowRef::What::GcProgressive)
-				say(tr("Gives a sharper, steadier picture on a component cable, even in games with no 480p mode; some games ask first."));
+				say(tr("A sharper, steadier picture on a component cable, even in games without 480p."));
+			else if (ref.what == RowRef::What::GcWidescreen &&
+				 riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no)
+				say(tr("16:9 isn't available for this game yet."));
 			else if (ref.what == RowRef::What::GcWidescreen)
-				say(tr("Fills a widescreen TV with the game world; menus stay stretched, and some games show wrong colors (experimental)."));
+				say(GcWidescreenHelp(state.model.game, state.game_id));
+			else if (ref.what == RowRef::What::GcLan)
+				say(tr("Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."));
+			else if (ref.what == RowRef::What::GcLanPublic)
+				say(tr("Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."));
 			else if (ref.what == RowRef::What::GcSharp)
 				say(tr("Turns off the soft blur some games add."));
 			else if (ref.what == RowRef::What::GcWidth)
 				say(WidthNote(gameSettings.gc_width == "global" ? riftwii::wii::Settings().video_width : gameSettings.gc_width));
 			else if (ref.what == RowRef::What::GcSpeed)
-				say(tr("Smoother plays at 60 Hz in games that have a 60 Hz mode, on a TV that takes it; the others stay at 50 Hz."));
+				say(tr("Choose 60 Hz for smoother play if the game and TV support it."));
 			else if (ref.what == RowRef::What::GcVolume)
-				say(tr("Makes all of a quiet game's sound louder. At +6 dB the loudest sounds may flatten."));
+				say(tr("Makes quiet games louder. At +6 dB, loud sounds may sound rough."));
 			else if (ref.what == RowRef::What::GcLanguage)
-				say(tr("The language this game plays in, leaving the Wii's own setting alone (most US and Japanese games have only one)."));
+				say(tr("Change this game's language without changing the Wii's language."));
 			else if (ref.what == RowRef::What::GcControls)
-				say(tr("Shows which Wii Remote, Nunchuk or Classic Controller buttons act as the GameCube controller's, and how to leave the game."));
+				say(tr("See which buttons to use to play or quit a GameCube game."));
 			else if (ref.what == RowRef::What::Memory) {
 				const riftwii::ExtrasBudget budget = riftwii::wii::EstimateExtras(state);
-				std::string text = tr("Taken from the game's own memory by what RiftWii adds to this launch: {1}.", {budget.list()});
+				std::string text = tr("RiftWii uses memory for {1}.", {budget.list()});
 				if (budget.heavy())
-					text += std::string(" ") + tr("That is a lot: if the game crashes or stays black only with RiftWii, turn off what it does not need (screenshots, the GameCube adapter, mods) and try again.");
+					text += std::string(" ") + tr("If the game crashes or stays black, turn off extras you don't need and try again.");
 				say(text);
 			}
 			else if (ref.what == RowRef::What::Cios && state.use_channel)
 				say(tr("The IOS RiftWii starts the channel under."));
 			else if (ref.what == RowRef::What::Cios)
-				say(tr("The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works."));
+				say(tr("Choose a game cIOS or let RiftWii pick one that works."));
 			else if (ref.what == RowRef::What::NandSource)
-				say(tr("Automatic uses RiftWii's loader. On the Wii starts like the Wii Menu, without Game IOS, cheats or loader extras."));
+				say(tr("Start like the Wii Menu to skip cheats and other RiftWii features."));
 			else if (ref.what == RowRef::What::Server && riftwii::game_has_no_online(state.game_id))
-				say(tr("This game has no online play, so it needs no server."));
+				say(tr("This game can't be played online."));
 			else if (ref.what == RowRef::What::Server && state.model.packs_patch_game())
-				say(tr("With a pack on, the game keeps the pack's own online setup. Turn the packs off to choose here."));
+				say(tr("Turn off the mod pack to choose your own online server."));
 			else if (ref.what == RowRef::What::Server)
-				say(tr("The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt."));
+				say(tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt."));
 			else if (ref.what == RowRef::What::ResetOptions)
-				say(tr("Puts this game's picture, language, controller and launch choices back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay."));
+				say(tr("Restore this game's default options without changing saves, cheats, mods or favorites."));
+			else if (ref.what == RowRef::What::ShowAdvanced)
+				say(tr("Show extra options. Any option you already changed stays visible."));
 			else say("");
 		}
 
@@ -14893,6 +19388,89 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				ResumeGui();
 				continue;
 			}
+			if (ref.what == RowRef::What::ShowAdvanced) {
+				// The same switch as Settings' pages, saved with the settings.
+				auto& other = riftwii::wii::Settings().other;
+				const bool wasShown = AdvancedSettingsShown();
+				other["settings_advanced"] = wasShown ? "off" : "on";
+				if (!riftwii::wii::SaveSettings()) {
+					other["settings_advanced"] = wasShown ? "on" : "off";
+					say(SettingsWriteFailureText());
+				}
+				refreshRows();
+				// Rows came or went above it: the focus stays on this row.
+				for (std::size_t i = 0; i < refs.size(); ++i)
+					if (refs[i].what == RowRef::What::ShowAdvanced) list.Select(static_cast<int>(i));
+				ResumeGui();
+				continue;
+			}
+			// A on a choice (not its arrows) lists its values to pick from,
+			// as on Settings' pages; the arrows still step.
+			const FlowRow actedRow = rows[static_cast<std::size_t>(acted)];
+			listPicked = -1;
+			if (direction > 0 && !list.LastClickStepped() && actedRow.kind == FlowRow::Kind::Option && !actedRow.dim) {
+				std::vector<std::string> labels;
+				const int set = choicesOf(ref.what, labels);
+				if (set >= 0 && labels.size() > 1) {
+					const std::string about = said;
+					std::vector<FlowRow> choiceRows(labels.size());
+					// A game's memory card that is not in the list (a Nintendont
+					// card whose file is gone) leaves the focus on Default, but
+					// Default is not what the game uses, so nothing is marked.
+					const bool currentListed = ref.what != RowRef::What::GcCard || shownCardListed;
+					for (std::size_t i = 0; i < labels.size(); ++i) {
+						choiceRows[i].kind = FlowRow::Kind::Action;
+						choiceRows[i].label = labels[i];
+						if (static_cast<int>(i) == set && currentListed) {
+							choiceRows[i].on = true;
+							choiceRows[i].value = tr("In use");
+						}
+					}
+					int picked = -1;
+					OpenPage(w, [&] {
+						// Each choice's own help where there is one (Controllers act as, Grant
+						// 28 Nov); the row's otherwise.
+						const auto choiceHelp = [&](int i) -> std::string {
+							constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
+							constexpr int kGcLanCount = static_cast<int>(sizeof(kGcLanChoices) / sizeof(kGcLanChoices[0]));
+							if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
+								return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(),
+									(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)),
+									UsbClassicOnDefault(state));
+							if (ref.what == RowRef::What::GcLan && i >= 0 && i < kGcLanCount)
+								return GcLanChoiceHelp(kGcLanChoices[i]);
+							if (ref.what == RowRef::What::GcWidescreen && i >= 0 && static_cast<std::size_t>(i) < std::size(kGcWidescreenChoices)) {
+								riftwii::GameSettings asPicked = state.model.game;
+								asPicked.gc_widescreen = kGcWidescreenChoices[i];
+								return GcWidescreenHelp(asPicked, state.game_id);
+							}
+							return about;
+						};
+						RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,
+							[&](int i, const PageAside&) { picked = i; return true; }, nullptr, 0, set, &skin::iconGear);
+					});
+					list.GetClicked();
+					list.GetClickedBack();
+					backBtn.button.ResetState();
+					// The Memory card's Named entry opens its card picker
+					// even when it is the one in use (to change cards).
+					const bool reopenNamed = ref.what == RowRef::What::GcCard && picked == set &&
+						state.model.game.gc_card == "named" && !state.model.game.gc_card_name.empty();
+					// Join over the internet opens its page again so the player
+					// can pick another room or edit the saved address.
+					const bool reopenJoin = ref.what == RowRef::What::GcLan && picked == set &&
+						state.model.game.gc_lan == "join";
+					// A card that is no longer listed shows Default as in use;
+					// picking Default then still switches to it.
+					const bool unlistedCard = ref.what == RowRef::What::GcCard && !shownCardListed;
+					if (picked < 0 || (picked == set && !reopenNamed && !reopenJoin && !unlistedCard)) {
+						ResumeGui();
+						continue;
+					}
+					direction = picked - set;
+					listPicked = picked;
+				}
+			}
 			riftwii::GameSettings& game = state.model.game;
 			// What a reset that cannot be saved puts back.
 			const riftwii::GameSettings beforePress = game;
@@ -14905,6 +19483,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::Aspect) game.aspect = StepValue(kAspects, game.aspect, direction);
 			else if (ref.what == RowRef::What::Rumble) game.rumble = game.rumble == "off" ? "on" : "off";
 			else if (ref.what == RowRef::What::Speaker) game.speaker = game.speaker == "off" ? "on" : "off";
+			else if (ref.what == RowRef::What::GameCrashLogs) game.crash_logs = game.crash_logs == "off" ? "on" : "off";
+			else if (ref.what == RowRef::What::GcControllers) game.gc_controllers = StepValue(kGcControllers, game.gc_controllers, direction);
 			else if (ref.what == RowRef::What::RegionStrings) game.region_strings = game.region_strings == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::Language) game.language = StepValue(kGameLanguages, game.language, direction);
 			else if (ref.what == RowRef::What::Cios && state.use_channel) {
@@ -14918,44 +19498,62 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcDiscReads) game.gc_disc_reads = game.gc_disc_reads == "fast" ? "drive" : "fast";
 			else if (ref.what == RowRef::What::GcCard) {
-				// Asked when switching, where it matters: the saves stay behind.
-				if (AskGcCardSwitch()) {
-					std::vector<std::string> sources{"global", "own", "shared", "named"};
-					if (!riftwii::wii::is_wii_u()) {
-						sources.push_back("real");
-						sources.push_back("real_b");
-						sources.push_back("real_b_as_a");
-					}
-					for (const char* source : {"nintendont", "dolphin"}) {
-						if (!riftwii::wii::ExternalCardPath(state.game_id, source).empty()) sources.push_back(source);
-					}
+				// A pick from the list is read against the list that was shown.
+				const std::vector<std::string> sources = listPicked >= 0 ? shownCardSources : gcCardSources();
+				const bool fromList = listPicked >= 0 && listPicked < static_cast<int>(sources.size());
+				// Asked when switching, where it matters: the saves stay
+				// behind. Once per visit; reopening the named picker for
+				// another name is no switch of kind.
+				// Named with no usable name plays as Default, so it is compared
+				// as Default: picking Named cards from it is a switch (DeepSeek
+				// on #760).
+				const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
+				const std::string current = namedUnusable ? std::string("global") : game.gc_card;
+				const bool sameKind = fromList && sources[static_cast<std::size_t>(listPicked)] == current;
+				const bool goOn = sameKind || gcCardSwitchAsked || AskGcCardSwitch();
+				if (goOn) {
+					if (!sameKind) gcCardSwitchAsked = true;
 					// A named card opens its picker: on the way to it, and
 					// with A on it again (to change cards; Left steps on).
 					// (Named with no usable name plays as Default: it steps on.)
-					const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
-					const bool onNamed = game.gc_card == "named" && !namedUnusable && direction > 0;
-					// Shown as Default, so it steps from Default.
-					const std::string current = namedUnusable ? std::string("global") : game.gc_card;
-					const std::string next = onNamed ? std::string("named") : StepList(sources, current, direction);
+					const bool onNamed = !fromList && game.gc_card == "named" && !namedUnusable && direction > 0;
+					const std::string next = fromList ? sources[static_cast<std::size_t>(listPicked)]
+						: onNamed ? std::string("named") : StepList(sources, current, direction);
 					if (next == "named") {
 						// Lit only when the game is on it now; a name left from
 						// before another kind of card was picked is not.
 						std::string name = game.gc_card == "named" ? game.gc_card_name : std::string();
 						// Where Other kinds of card goes, named as the row would show it.
-						const std::string afterNamed = StepList(sources, "named", direction);
+						// One step on, in the direction picked (a pick from the
+						// list may be several entries away, or Named itself).
+						const std::string afterNamed = StepList(sources, "named", direction < 0 ? -1 : 1);
 						const std::string afterNamedShown = afterNamed == "global"
 							? tr("Default ({1})", {GcCardName(riftwii::gc_card_effective(riftwii::GameSettings(), riftwii::wii::Settings().gc_card))})
 							: GcCardName(afterNamed);
-						transition::Hold(transition::Kind::SlideForward);
-						mainWindow->Remove(&w);
-						const NamedCardPick pick = MenuPickNamedGcCard(state.game_id, name, afterNamedShown);
-						transition::Hold(transition::Kind::SlideBack);
-						mainWindow->Append(&w);
-						if (pick == NamedCardPick::Picked) {
+						NamedCardPick pick;
+						OpenPage(w, [&] { pick = MenuPickNamedGcCard(state.game_id, name, afterNamedShown); });
+						// Another named card than the one the game uses is a
+						// switch too: its saves stay on the old card. Asked
+						// once per visit, like a switch of kind (CodeRabbit on
+						// #760). Names ignore case, as the card files do: the
+						// picker hands back the file's own spelling (DeepSeek
+						// on #760).
+						const bool otherName = pick == NamedCardPick::Picked && game.gc_card == "named" &&
+							!game.gc_card_name.empty() && LowerAscii(name) != LowerAscii(game.gc_card_name);
+						if (otherName && !gcCardSwitchAsked && !AskGcCardSwitch()) {
+							changed = false;
+						} else if (pick == NamedCardPick::Picked) {
+							if (otherName) gcCardSwitchAsked = true;
 							game.gc_card = "named";
 							game.gc_card_name = name;
 						} else if (pick == NamedCardPick::Other) {
-							game.gc_card = afterNamed;
+							// Leaving named cards is a switch of kind: asked
+							// here when reopening the picker skipped it
+							// (DeepSeek on #760).
+							if (gcCardSwitchAsked || AskGcCardSwitch()) {
+								gcCardSwitchAsked = true;
+								game.gc_card = afterNamed;
+							} else changed = false;
 						} else changed = false;
 					} else game.gc_card = next;
 				}
@@ -14963,7 +19561,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcProgressive && riftwii::gc_pal_game(state.game_id)) {
 				// The row is dimmed: nothing to change, only why.
-				say(tr("480p and 240p are for US and Japanese games; this European game keeps its own picture."));
+				say(tr("480p and 240p are for US and Japanese games. This game keeps its own picture."));
 				changed = false;
 			}
 			else if (ref.what == RowRef::What::GcProgressive) {
@@ -14981,7 +19579,42 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					next = game.gc_progressive;
 				game.gc_progressive = next;
 			}
+			else if (ref.what == RowRef::What::GcWidescreen &&
+				 riftwii::gc_widescreen_off(state.game_id) != riftwii::GcWidescreenOff::no) {
+				// The row is dimmed: nothing to change, only why.
+				say(tr("16:9 isn't available for this game yet."));
+				changed = false;
+			}
 			else if (ref.what == RowRef::What::GcWidescreen) game.gc_widescreen = StepValue(kGcWidescreenChoices, game.gc_widescreen, direction);
+			else if (ref.what == RowRef::What::GcLan) {
+				const std::string next = listPicked >= 0 ? std::string(kGcLanChoices[static_cast<std::size_t>(listPicked)])
+					: StepValue(kGcLanChoices, game.gc_lan, direction);
+				if (next == "join") {
+					std::string host = game.gc_lan_host;
+					// The code or a public room: a page of its own over this one.
+					transition::Hold(transition::Kind::SlideForward);
+					mainWindow->Remove(&w);
+					const bool chosen = PickGcLanRoom(state, host);
+					transition::Hold(transition::Kind::SlideBack);
+					mainWindow->Append(&w);
+					list.GetClicked();
+					list.GetClickedBack();
+					backBtn.button.ResetState();
+					if (chosen) {
+						game.gc_lan = "join";
+						game.gc_lan_host = host;
+						game.gc_lan_public = "off";  // an old Public choice must not come back with Host
+					} else {
+						changed = false;
+					}
+				} else {
+					game.gc_lan = next;
+					// Public belongs to hosting only: leaving Host puts the room back to
+					// Unlisted, so choosing Host again later never lists it unasked.
+					if (next != "host") game.gc_lan_public = "off";
+				}
+			}
+			else if (ref.what == RowRef::What::GcLanPublic) game.gc_lan_public = game.gc_lan_public == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
@@ -14992,45 +19625,33 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				changed = false;
 			}
 			else if (ref.what == RowRef::What::Server && riftwii::game_has_no_online(state.game_id)) {
-				say(tr("This game has no online play, so it needs no server."));
+				say(tr("This game can't be played online."));
 				changed = false;
 			} else if (ref.what == RowRef::What::Server && state.model.packs_patch_game()) {
-				say(tr("With a pack on, the game keeps the pack's own online setup. Turn the packs off to choose here."));
+				say(tr("Turn off the mod pack to choose your own online server."));
 				changed = false;
 			} else if (ref.what == RowRef::What::Server) {
 				game.server = StepValue(kServers, game.server, direction);
 			} else if (ref.what == RowRef::What::ResetOptions) {
 				// Cancel first, as in Reset all settings: A, B and HOME
 				// answer the safe button, so a stray press never resets.
-				if (ShowPopupSafeFirst(tr("Use default options for this game?"),
-				    tr("This game's picture, language, controller and launch choices go back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay as they are."),
+				if (ShowPopupSafeFirst(tr("Reset this game's options?"),
+				    tr("This game will use the default settings again. Your saves, save location, cheats, mods and favorite star stay as they are."),
 				    tr("Cancel"), tr("Reset")) != 1) {
 					changed = false;
 				} else {
 					// Not the GameCube memory card or the channel's NAND: both say
 					// where saves are, and saves stay as they are.
-					const riftwii::GameSettings fresh;
-					game.video_width = fresh.video_width;
-					game.deflicker = fresh.deflicker;
-					game.borders = fresh.borders;
-					game.video_mode = fresh.video_mode;
-					game.aspect = fresh.aspect;
-					game.language = fresh.language;
-					game.rumble = fresh.rumble;
-					game.speaker = fresh.speaker;
-					game.cios = fresh.cios;
-					game.server = fresh.server;
-					game.region_video = fresh.region_video;
-					game.region_strings = fresh.region_strings;
-					game.gc_disc_reads = fresh.gc_disc_reads;
-					game.gc_progressive = fresh.gc_progressive;
-					game.gc_widescreen = fresh.gc_widescreen;
-					game.gc_language = fresh.gc_language;
-					game.gc_sharp = fresh.gc_sharp;
-					game.gc_width = fresh.gc_width;
-					game.gc_speed = fresh.gc_speed;
-					game.gc_volume = fresh.gc_volume;
-					// Kept: cheats, save mode, packs, favourite.
+					riftwii::GameSettings fresh;
+					fresh.cheats = game.cheats;
+					fresh.cheat_names = std::move(game.cheat_names);
+					fresh.cheat_source = std::move(game.cheat_source);
+					fresh.cheat_picks = std::move(game.cheat_picks);
+					fresh.gc_card = std::move(game.gc_card);
+					fresh.gc_card_name = std::move(game.gc_card_name);
+					fresh.nand_source = std::move(game.nand_source);
+					fresh.gc_lan_host = std::move(game.gc_lan_host);
+					game = std::move(fresh);
 					logf("Game settings: %s options reset to the defaults (saves, cheats, mods kept)\n", state.game_id.c_str());
 				}
 			} else if (ref.what == RowRef::What::Cover && !state.game_id.empty()) {
@@ -15044,6 +19665,27 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				mainWindow->Remove(&w);
 				PickGameCover(state);
 				mainWindow->Append(&w);
+				changed = false;
+			} else if (ref.what == RowRef::What::GameTdbEntry) {
+				const riftwii::Profile* profile = riftwii::wii::Profiles().find(state.profile_key);
+				if (profile) {
+					riftwii::CustomGame entry;
+					const std::string before = profile->gametdb_id;
+					mainWindow->Remove(&w);
+					const bool picked = PickTileGameTdbEntry(state, profile, entry);
+					mainWindow->Append(&w);
+					if (picked && entry.id != before) {
+						std::string error;
+						const std::string previousMatch = riftwii::wii::ModTileCoverId(state.profile_key);
+						if (riftwii::wii::SetProfileGameTdbEntry(state, entry.id, entry.title, SuggestedTileName(state), error)) {
+							UpdateModCoverIds();
+							if (riftwii::wii::ModTileCoverId(state.profile_key) != previousMatch) ++g_tileMatchChanges;
+							done = true;
+						} else {
+							say(error);
+						}
+					}
+				}
 				changed = false;
 			} else if (ref.what == RowRef::What::CoverSet && !state.game_id.empty()) {
 				// The other set, downloaded on the game page as Cover's is.
@@ -15063,6 +19705,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			if (changed) {
 				std::string error;
+				bool notSaved = false;
 				if (!SaveChoices(state, error)) {
 					if (ref.what == RowRef::What::ResetOptions) {
 						// A reset the card does not keep would still be used by the
@@ -15071,16 +19714,27 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						game = beforePress;
 						logf("Game settings: %s reset not saved, options put back: %s\n", state.game_id.c_str(), error.c_str());
 						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					} else if (ref.what == RowRef::What::GcLan || ref.what == RowRef::What::GcLanPublic) {
+						// Public must not look withdrawn while the card still keeps it (the next
+						// Host would list the room): put LAN play and Room back, and say so in a
+						// popup the row help cannot replace.
+						game.gc_lan = beforePress.gc_lan;
+						game.gc_lan_host = beforePress.gc_lan_host;
+						game.gc_lan_public = beforePress.gc_lan_public;
+						logf("Game settings: %s LAN play change not saved, put back: %s\n", state.game_id.c_str(), error.c_str());
+						ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
 					} else {
 						say(error);
+						notSaved = true;
 					}
 				}
 				refreshRows();
 				list.Select(acted);
-				shownRow = ref.what == RowRef::What::GcCard && riftwii::wii::is_wii_u() ? acted : -1;
+				// What was just said stays up until the focus moves on.
+				const bool said = notSaved || (ref.what == RowRef::What::GcCard && riftwii::wii::is_wii_u());
+				shownRow = said ? acted : -1;
 			}
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
 		if (backBtn.Clicked()) done = true;
 		ResumeGui();
 	}
@@ -15089,7 +19743,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 }
 
 // The selected game's banner sound, for its page opened outside the
-// Channels view (Settings > Banner music on game pages): its stored banner,
+// Channels view (Settings > Game page music): its stored banner,
 // read from the game's image first when it is not on the card yet (seconds
 // on USB: call it with the GUI running). Empty when it has none: a disc in
 // the drive, a GameCube game's picture banner, or one that cannot be read.
@@ -15103,10 +19757,8 @@ static std::vector<std::uint8_t> PageBannerSound(const FrontendState& state)
 		bool stored = false;
 		if (state.use_channel && state.channel_index < state.channels.size())
 			stored = riftwii::wii::StoreChannelBanner(state.channels[state.channel_index], why);
-		else if (state.use_usb && state.usb_index < state.usb_catalog.games.size())
-			stored = riftwii::wii::StoreBanner(state.usb_catalog.games[state.usb_index], why);
-		else if (state.use_sd && state.sd_index < state.sd_catalog.games.size())
-			stored = riftwii::wii::StoreBanner(state.sd_catalog.games[state.sd_index], why);
+		else if (const auto* game = SelectedImage(state))
+			stored = riftwii::wii::StoreBanner(*game, why);
 		if (!stored || !riftwii::wii::LoadBanner(id, bytes)) {
 			if (!why.empty()) logf("Game page: no banner sound for %s: %s\n", id.c_str(), why.c_str());
 			return {};
@@ -15139,26 +19791,27 @@ static bool MenuManageGame(FrontendState& state)
 		rows.clear();
 		help.clear();
 		actions.clear();
+		// Hide and Restore name act at once; the others open a page, the
+		// keyboard or a question first, and end in ">" to show it.
 		const auto add = [&](Action action, const std::string& label, const std::string& note) {
 			FlowRow row;
 			row.kind = FlowRow::Kind::Action;
 			row.label = label;
+			row.opens = action == About || action == Rename || action == Delete;
 			rows.push_back(row);
 			help.push_back(note);
 			actions.push_back(action);
 		};
-		add(About, tr("About"), tr("What GameTDB says about the game: when it came out, how many can play, the controllers it takes and its story."));
+		add(About, tr("About"), tr("See the game's story, release date and how many can play."));
 		if (listed) add(Hide, game_page_hidden(settings, state.game_id) ? tr("Unhide from Home") : tr("Hide from Home"),
-			tr("Hidden games stay on the drive. Settings > Home > Show hidden games lets you find and unhide them."));
-		add(Rename, tr("Rename"), tr("Change the name shown for this game. The files on the drive keep their names."));
+			tr("Hide the game without deleting it. Find it again in Settings > Home > Show hidden games."));
+		add(Rename, tr("Rename"), tr("Change the name you see without renaming any files."));
 		if (settings.other.count("game_name_" + state.game_id))
 			add(Restore, tr("Restore name"), tr("Use the game's original name again."));
-		const auto* selected = state.use_usb && state.usb_index < state.usb_catalog.games.size()
-			? &state.usb_catalog.games[state.usb_index]
-			: state.use_sd && state.sd_index < state.sd_catalog.games.size() ? &state.sd_catalog.games[state.sd_index] : nullptr;
+		const auto* selected = SelectedImage(state);
 		const bool writable = selected && (!state.use_usb || riftwii::wii::usb_file_writable(selected->path));
 		if (image && selected && writable && selected->wbfs_slot < 0 && selected->gc_patch_source.empty())
-			add(Delete, tr("Delete this game"), tr("Remove this game's image, covers and cheats. USB deletion needs FAT32; NTFS is read-only."));
+			add(Delete, tr("Delete this game"), tr("Delete the game files, covers and cheats. On USB, this only works on FAT32 drives."));
 	};
 	build();
 	return EmulatorRowsPage(tr("Manage game"), rows, help, [&](int clicked, int) {
@@ -15182,18 +19835,18 @@ static bool MenuManageGame(FrontendState& state)
 			bool saves = false;
 			std::vector<FlowRow> deleteRows(2);
 			deleteRows[0].kind = keepSharedSaves ? FlowRow::Kind::Action : FlowRow::Kind::Toggle;
-			deleteRows[0].label = tr("Delete its saves too");
+			deleteRows[0].label = tr("Delete saves too");
 			deleteRows[0].value = keepSharedSaves ? tr("Kept") : tr("Off");
 			deleteRows[1].kind = FlowRow::Kind::Action;
 			deleteRows[1].label = tr("Delete this game");
 			const std::vector<std::string> deleteHelp{
-				keepSharedSaves ? tr("Saves are kept because another copy of this game remains.")
-					: tr("Only RiftWii's separate saves. Shared and named cards, pack saves and the Wii's own saves are kept."),
-				tr("Remove this game's image, covers and cheats. Saves are kept unless you choose to delete them too.")};
+				keepSharedSaves ? tr("Your saves stay because you have another copy of this game.")
+					: tr("Only deletes this game's separate saves. Shared cards, named cards, mod saves and Wii saves stay."),
+				tr("Delete the game, covers and cheats. Your saves stay unless you choose to delete them too.")};
 			const bool removed = EmulatorRowsPage(tr("Delete this game"), deleteRows, deleteHelp, [&](int row, int) {
 				if (row == 0) {
 					if (keepSharedSaves) {
-						ShowPopup(tr("Delete its saves too"), tr("Saves are kept because another copy of this game remains."), tr("OK"));
+						ShowPopup(tr("Delete saves too"), tr("Your saves stay because you have another copy of this game."), tr("OK"));
 						return false;
 					}
 					saves = !saves;
@@ -15201,10 +19854,10 @@ static bool MenuManageGame(FrontendState& state)
 					deleteRows[0].value = saves ? tr("On") : tr("Off");
 					return false;
 				}
-				std::string confirmation = tr("Its image files, covers and cheats will be deleted. This cannot be undone.");
+				std::string confirmation = tr("This permanently deletes the game files, covers and cheats.");
 				if (keepSharedSaves) {
 					confirmation += "\n";
-					confirmation += tr("Saves are kept because another copy of this game remains.");
+					confirmation += tr("Your saves stay because you have another copy of this game.");
 				}
 				if (ShowPopupSafeFirst(tr("Delete {1}?", {GameOwnTitle(state)}),
 					confirmation, tr("Keep it"), tr("Delete")) != 1) return false;
@@ -15236,6 +19889,7 @@ static bool MenuManageGame(FrontendState& state)
 				};
 				erase(state.sd_catalog);
 				erase(state.usb_catalog);
+				RememberLibrary(state);
 				riftwii::wii::ForgetCover(game.id);
 				return true;
 			}
@@ -15255,7 +19909,248 @@ static bool MenuManageGame(FrontendState& state)
 		}
 		build();
 		return false;
-	});
+	}, true);
+}
+
+static bool CiosAllowsStart(const riftwii::wii::CiosCheck& cios)
+{
+	if (cios.verdict == riftwii::wii::CiosCheck::Verdict::Refused) {
+		logf("cIOS: refused: %s\n", cios.why.c_str());
+		ShowPopup(tr("This cIOS can't start games"), cios.why, tr("OK"));
+		return false;
+	}
+	// Out of date or incomplete: reminded once a session, then started.
+	if (cios.verdict != riftwii::wii::CiosCheck::Verdict::Ok && !g_oldCiosReminded) {
+		g_oldCiosReminded = true;
+		ShowCiosReminder(cios);
+	}
+	return true;
+}
+
+static bool RatingAllowsStart(FrontendState& state, const std::string& id, bool channel, bool& unlocked)
+{
+	if (!riftwii::parental_rules(riftwii::wii::Settings()).active) return true;
+	// The cache only has the games Home's read asked for: a disc, or a
+	// game added since, is read for here. Not listed is unrated; no
+	// answer at all (no database, a failed or stopped read) is not
+	// taken as unrated, as that would let any game through.
+	riftwii::GameInfo info;
+	bool known = riftwii::wii::PeekGameInfo(GameInfoKey(id, channel), info);
+	if (!known && !id.empty()) {
+		std::string error;
+		const auto read = ReadGameInfo(state, GameInfoKey(id, channel), info, error);
+		known = read == riftwii::wii::GameInfoResult::Found || read == riftwii::wii::GameInfoResult::NotListed;
+		if (!known) logf("Parental controls: no rating could be read for %s, so it needs the PIN\n", id.c_str());
+	}
+	if (known && ParentalVerdictFor(id, channel) == riftwii::ParentalVerdict::Allowed) return true;
+	// Locked for its age, (with Games with no rating set to Treat as too
+	// old) for having no rating at all, or for a rating that could not
+	// be read: the pad says which.
+	const bool unrated = RatedAgeFor(id, channel) < 0;
+	unlocked = AskParentalPin(!known
+		? tr("This game's age rating could not be read, so parental controls lock it. Type the PIN to play it.")
+		: unrated
+		? tr("This game has no known age rating, and parental controls lock games without one. Type the PIN to play it.")
+		: tr("This game's age rating is above what parental controls allow. Type the PIN to play it."));
+	return unlocked;
+}
+
+// A network game reloads into d2x as an SD game does: the cIOS checks its
+// game page makes before Start, so a missing or refused cIOS is explained
+// here instead of failing once the menu has closed. Called with the GUI
+// halted and the game selected.
+static bool NetShareCiosReady(const FrontendState& state)
+{
+	if (state.sd_catalog.cios == riftwii::CiosReadiness::Missing) {
+		ShowFullPopup(tr("Games cannot start"), tr("Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again."));
+		return false;
+	}
+	const riftwii::wii::LaunchSource source = riftwii::wii::SelectedSource(state);
+	ResumeGui();
+	const riftwii::wii::CiosCheck cios = riftwii::wii::image_cios_check(source.game, source.cios_slot,
+		riftwii::wii::EffectiveSaveMode(state) != "nand");
+	HaltGui();
+	return CiosAllowsStart(cios);
+}
+
+// At 4:3 content starts at x=202, leaving 398 pixels. Widescreen keeps
+// the same safe inset. The lower button ends at y=397, above overscan.
+struct QuickGamePage {
+	const PageBounds bounds = WidePageBounds();
+	const int contentX = bounds.left + kHeroW + 12;
+	const int contentWidth = bounds.right - contentX;
+	GameBanner banner;
+	HeroCover hero;
+	GuiText title;
+	OutlinedText heading;
+	// No row to move through: A plays without pointing. Check Back first
+	// so pointing at Back and pressing A still goes back.
+	SkinButton playBtn{skin::pillPrimary, skin::pillPrimaryOver, 4, contentX, 283, tr("Play"),
+		WPAD_BUTTON_PLUS | WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_A,
+		PAD_BUTTON_START | PAD_BUTTON_X | PAD_BUTTON_A, WIIDRC_BUTTON_PLUS | WIIDRC_BUTTON_A};
+	SkinButton backBtn{skin::pill, skin::pillOver, 4, contentX, 345, tr("Back"),
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME,
+		PAD_BUTTON_B, WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME};
+	GuiWindow window{screenwidth, screenheight};
+
+	explicit QuickGamePage(const GridItem& item)
+		: banner(item.hue, item.id, false, CoverName(item)), hero(item.id, CoverName(item), false, item.hue),
+		  title(item.title.c_str(), 24, skin::kWhite), heading(title, contentX, 42, skin::kWhite, 2, 2)
+	{
+		hero.MoveTo(bounds.left, kHeroY, 1.0f);
+		hero.SetMadeUpName(item.title, item.id);
+		title.SetWrap(true, contentWidth, 2);
+	}
+
+	void AddControls(GuiElement& note, GuiText* source = nullptr, bool launchable = true)
+	{
+		window.Append(&banner);
+		window.Append(&hero);
+		window.Append(&heading);
+		if (source) window.Append(source);
+		window.Append(&note);
+		if (launchable) window.Append(&playBtn.button);
+		window.Append(&backBtn.button);
+	}
+
+	void Open()
+	{
+		riftwii::wii::ForgetPopupPresses();
+		transition::Begin(transition::Kind::Fade);
+		mainWindow->Append(&window);
+		g_homeOpeningGame = true;
+	}
+
+	void Wait()
+	{
+		ResumeGui();
+		usleep(THREAD_SLEEP);
+		RestartIfOutOfMemory();
+		HaltGui();
+		ClearStaleButtons({&backBtn.button, &playBtn.button});
+	}
+
+	void Close()
+	{
+		mainWindow->Remove(&window);
+		g_homeOpeningGame = false;
+		riftwii::wii::ForgetPopupPresses();
+	}
+};
+
+// Network games use the same cover, banner, safe page bounds and buttons
+// as the early SD page. Local image settings do not describe this source.
+// Called and returned with the GUI halted, like the other game pages.
+// True when Play selected the game: the caller leaves for the launch.
+static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game& game, const GridItem& item, bool play)
+{
+	bool selected = false;
+	std::string why;
+	bool launchable = true;
+	if (game.gamecube) {
+		launchable = false;
+		why = tr("GameCube games cannot be played from a network share yet.");
+	}
+	std::string reasons;
+	for (const std::string& reason : game.rvz_reasons) {
+		if (!reasons.empty()) reasons += "\n";
+		reasons += tr(reason.c_str());
+	}
+	if (game.format == riftwii::netshare::Format::Rvz && game.rvz_support == riftwii::RvzSupport::Unsupported) {
+		launchable = false;
+		if (!reasons.empty()) why = reasons;
+	}
+	QuickGamePage page(item);
+	const std::string sourceName = game.gamecube
+		? std::string(tr("GameCube")) + " · " + tr("Network share") : tr("Network share");
+	GuiText source(sourceName.c_str(), 16, skin::kInkSoft);
+	Place(source, page.contentX, 130);
+	source.SetWrap(true, page.contentWidth, 1);
+	std::string message = launchable ? reasons : tr(why.c_str());
+	RollingText note(message.c_str(), 18, skin::kInk);
+	Place(note, page.contentX, 160);
+	note.SetWrap(true, page.contentWidth, 4);
+	note.SetScroll(SCROLL::VERTICAL);
+	page.AddControls(note, &source, launchable);
+	page.Open();
+	while (!ExitRequested) {
+		page.Wait();
+		if (page.backBtn.Clicked()) break;
+		const bool requested = play || page.playBtn.Clicked();
+		play = false;
+		if (!launchable || !requested) continue;
+		page.playBtn.button.ResetState();
+		bool unlocked = false;
+		if (!RatingAllowsStart(state, game.id, false, unlocked)) continue;
+		if (!reasons.empty() && ShowPopup(tr("Before you play"), reasons, tr("Play"), tr("Not now")) != 0) continue;
+		// The same warning Play gives for a disc that is not a game (one
+		// that erases the Wii's system memory, 007E01).
+		if (!ConfirmNotAGameDisc(game.id)) continue;
+		// Reading its headers over the network takes a moment: drawing goes
+		// on meanwhile. The launch itself runs after the menu has closed.
+		// A cover download or share scan still running stops first, so the
+		// game's connection has the network to itself.
+		ResumeGui();
+		riftwii::wii::NetCancelBackground();
+		riftwii::wii::NetWaitForBackground();
+		std::string error;
+		selected = riftwii::wii::SelectNetShareGame(state, game, error);
+		HaltGui();
+		// A network game keeps its cheats too, so it gets the game page's question.
+		if (selected && (!NetShareCiosReady(state) ||
+				 !ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state)))) {
+			selected = false;
+			state.use_share = false;
+			continue;
+		}
+		if (selected) break;
+		logf("Network game: %s could not start. %s\n", game.id.c_str(), error.c_str());
+		message = tr(error.c_str());
+		note.SetText(message.c_str());
+		ShowFullPopup(tr("The game could not start"), message);
+	}
+	page.Close();
+	// Cheats and video settings go with every launch (as the game page's
+	// Play does): a network game's too.
+	if (selected) riftwii::wii::PrepareLaunchExtras(state);
+	return selected;
+}
+
+// The SD tile already has enough information to draw a page. Probing the
+// image or loading editable choices here would compete with the worker
+// and could use an incomplete list of mods.
+static bool ShowSdGameWhileScanning(const GridItem& item, bool& play)
+{
+	QuickGamePage page(item);
+	GuiText note(tr("Mod settings open after the scan. Play checks for mods and skips the rest of the game list."),
+		18, skin::kInk);
+	Place(note, page.contentX, 151);
+	note.SetWrap(true, page.contentWidth, 5);
+	page.AddControls(note);
+	const auto requestPlay = [&] {
+		riftwii::wii::PrioritizeDriveScanForPlay();
+		note.SetText(tr("Checking for mods before play..."));
+		page.playBtn.button.SetState(STATE::DISABLED);
+		play = true;
+	};
+	if (play) requestPlay();
+	page.Open();
+	logf("Game page: showing %s while the USB library is being read.\n", item.id.c_str());
+	bool back = false;
+	while (!riftwii::wii::DriveScanDone()) {
+		// Asked for by this very game (NeedsHeldUsb), the scan may still be
+		// waiting for a background download to end.
+		riftwii::wii::StartDriveScan();
+		page.Wait();
+		if (page.backBtn.Clicked() || ExitRequested) {
+			back = true;
+			break;
+		}
+		if (!play && page.playBtn.Clicked()) requestPlay();
+	}
+	page.Close();
+	if (!back) riftwii::wii::WaitDriveScan();
+	return !back;
 }
 
 static int MenuHome(FrontendState& state)
@@ -15278,9 +20173,8 @@ static int MenuHome(FrontendState& state)
 	}
 	const bool buildBehindBanner = g_startOnOpen && g_lingerBanner;
 	if (buildBehindBanner) ResumeGui();
-	g_gamePageTiming.Step("finishing Home");
 	riftwii::OutOfMemoryScope out_of_memory;
-	std::string scanStatus = ScanPackages(state, true, [](const char* step) { g_gamePageTiming.Step(step); });
+	std::string scanStatus = ScanPackages(state, true);
 	if (out_of_memory.failed()) scanStatus = "Package scan failed; go back and try again";
 	if (state.use_channel && state.model.game.cios == "auto") state.model.game.cios = "global";
 	std::vector<TileSpec> tiles;
@@ -15303,27 +20197,30 @@ static int MenuHome(FrontendState& state)
 			icon = LoadIcon(state.game_id);
 		if (icon) KeepIcon(state.game_id, std::move(icon));
 	}
-	g_gamePageTiming.Step("building the tiles and channel icon");
 
 	// A console's game page: the game's box on the left, over the band's
 	// edge; its name and a line of facts in the band; tiles to the right,
 	// Play first and largest. All inside a TV's overscan.
+	const PageBounds page = WidePageBounds();
+	const int tilesX = page.left + kHeroW + 12;
+	const int tilesWidth = page.right - tilesX;
 	const bool fromDisc = !state.use_usb && !state.use_sd && !state.use_channel;
 	GameBanner banner(skin::HueFor(state.game_id), state.game_id, fromDisc, PageCoverName(state));
 	HeroCover hero(state.game_id, PageCoverName(state), fromDisc, skin::HueFor(state.game_id), state.use_channel);
+	hero.MoveTo(page.left, kHeroY, 1.0f);
 	if (discArt.data) hero.SetDisc(&discArt);
 	// The band's text, as a store page heads a game: where it is as a small
 	// capital overline, the name large (as large as fits on one line, two
 	// smaller lines for a long one), the facts under it; each outlined in
 	// black over a drop shadow (OutlinedText), so it reads on bright art.
-	std::string where = tr(SourceWhere(state).c_str());
-	for (char& ch : where)
-		if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+	const std::string where = Upper(tr(SourceWhere(state).c_str()));
 	// Centred in the band (y 24, the overscan's edge, to 120), the facts
 	// ending some 16 above its lower edge.
-	constexpr int kWhereY = 30;
+	// The overline and the facts as large as fit: at 13 and 15 points a
+	// composite cable blurred their strokes together (under 2:1).
+	constexpr int kWhereY = 27;
 	const GXColor kWhereInk = {225, 228, 235, 255}, kFactsInk = {235, 237, 242, 255};
-	GuiText whereTxt(where.c_str(), 13, kWhereInk);
+	GuiText whereTxt(where.c_str(), 16, kWhereInk);
 	const std::string title = GameTitle(state);
 	hero.SetMadeUpName(title, riftwii::emulator_cover_id(state.game_id) ? std::string() : state.game_id);
 	GuiText titleTxt(title.c_str(), 28, skin::kWhite);
@@ -15331,31 +20228,30 @@ static int MenuHome(FrontendState& state)
 		titleTxt.SetWrap(false);
 		titleTxt.SetFontSize(28);
 		int titleSize = 28;
-		while (titleSize > 22 && titleTxt.GetTextWidth() > kTilesW) titleTxt.SetFontSize(--titleSize);
+		while (titleSize > 22 && titleTxt.GetTextWidth() > tilesWidth) titleTxt.SetFontSize(--titleSize);
 		// A long name gets two smaller lines and moves the facts below it.
-		const bool wraps = titleTxt.GetTextWidth() > kTilesW;
+		const bool wraps = titleTxt.GetTextWidth() > tilesWidth;
 		if (wraps) {
 			titleTxt.SetFontSize(19);
-			titleTxt.SetWrap(true, kTilesW, 2);
+			titleTxt.SetWrap(true, tilesWidth, 2);
 		}
 		return wraps;
 	};
 	const bool titleWraps = sizeTitle();
 	const int titleY = titleWraps ? 44 : 48, factsY = titleWraps ? 92 : 86;
-	g_gamePageTiming.Step("building the banner text");
-	const std::string facts = GameFacts(state);
-	g_gamePageTiming.Step("checking cached game information");
-	GuiText factsTxt(facts.c_str(), 15, kFactsInk);
-	factsTxt.SetMaxWidth(kTilesW);
-	OutlinedText whereOutlined(whereTxt, kTilesX + 1, kWhereY, kWhereInk, 1, 1);
-	OutlinedText titleOutlined(titleTxt, kTilesX, titleY, skin::kWhite, 2, 2);
-	OutlinedText factsOutlined(factsTxt, kTilesX, factsY, kFactsInk, 1, 1);
+	GuiText factsTxt("", 17, kFactsInk);
+	OutlinedText whereOutlined(whereTxt, tilesX + 1, kWhereY, kWhereInk, 1, 1);
+	OutlinedText titleOutlined(titleTxt, tilesX, titleY, skin::kWhite, 2, 2);
+	OutlinedText factsOutlined(factsTxt, tilesX, factsY, kFactsInk, 1, 1);
+	factsOutlined.SetMarquee(tilesWidth);
+	FitFacts(state, factsTxt, tilesWidth);
+	factsOutlined.ResetMarquee();
 
 	const auto refreshTitle = [&] {
 		titleTxt.SetText(GameTitle(state).c_str());
 		const bool wraps = sizeTitle();
-		titleOutlined.MoveTo(kTilesX, wraps ? 44 : 48);
-		factsOutlined.MoveTo(kTilesX, wraps ? 92 : 86);
+		titleOutlined.MoveTo(tilesX, wraps ? 44 : 48);
+		factsOutlined.MoveTo(tilesX, wraps ? 92 : 86);
 	};
 
 	if (riftwii::wii::g_gxWatch) logf("Game page: texts made\n");
@@ -15365,6 +20261,8 @@ static int MenuHome(FrontendState& state)
 	const auto lightHero = [&] {
 		const auto at = std::find(tileWhat.begin(), tileWhat.end(), GameTile::Cover);
 		hero.Light(&tileGrid, at == tileWhat.end() ? -1 : static_cast<int>(at - tileWhat.begin()));
+		const auto discAt = std::find(tileWhat.begin(), tileWhat.end(), GameTile::Disc);
+		hero.LightDisc(&tileGrid, discAt == tileWhat.end() ? -1 : static_cast<int>(discAt - tileWhat.begin()));
 	};
 	lightHero();
 
@@ -15377,26 +20275,25 @@ static int MenuHome(FrontendState& state)
 	HideButton(backBtn);
 	HideButton(startBtn);
 	GuiPrompts prompts;
+	// B first: Back at the right end, as on every other page, then Select.
+	prompts.Add("B", tr("Back"));
+	prompts.Add("A", tr("Select"));
+	prompts.SetRightEdge(page.right);
 	// The same words as the Play tile: Build and play while the game is still
 	// to be made from its patch (rebuildTiles keeps it so).
 	const int promptPlay = prompts.Add("+", SelectedGcPatch(state) ? tr("Build and play") : tr("Play"));
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Select"));
 	// 1: the compatibility list's report form, as a code (ShowCompatReport).
 	// One short word: the row has no room to spare beside "Build and play".
-	const int promptReport = prompts.Add("1", tr("Report"));
+	prompts.Add("1", tr("Report"));
 	SkinButton reportBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
 	HideButton(reportBtn);
-	// Two lines over the prompts: a cIOS remedy or a compile error must
-	// stay readable in full. The second line is cut short of the prompts.
-	PromptsNote statusTxt(prompts, 40, 392, 568, 2, 15, skin::kInkSoft);
-	// Dump (a development aid) has no button: the Wii Remote's 2 or a
-	// GameCube pad's Z.
-	GuiTrigger trigDump;
-	trigDump.SetButtonOnlyTrigger(-1, WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_Z);
-	GuiButton dumpBtn(0, 0);
-	dumpBtn.SetTrigger(&trigDump);
+	// Both help lines fit above the controls band, even at 4:3. Longer
+	// errors and translated help scroll through this same two-line area.
+	RollingText statusTxt("", 15, skin::kInkSoft);
+	Place(statusTxt, page.left, 366);
+	statusTxt.SetWrap(true, page.Width(), 2);
+	statusTxt.SetScroll(SCROLL::VERTICAL);
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -15410,7 +20307,6 @@ static int MenuHome(FrontendState& state)
 	w.Append(&backBtn.button);
 	w.Append(&startBtn.button);
 	w.Append(&prompts);
-	w.Append(&dumpBtn);
 	w.Append(&reportBtn.button);
 	// Start on the banner screen: this page's Start, pressed for the player,
 	// so its checks and warnings still stand (the page stays when one does).
@@ -15419,6 +20315,7 @@ static int MenuHome(FrontendState& state)
 	// banner, which plays on: it only shows if a check keeps the player on
 	// it (the status says why); a launch goes from the banner to its own
 	// screen.
+	bool openRoom = false;
 	bool bannerHeld = false;
 	if (g_startOnOpen) {
 		g_startOnOpen = false;
@@ -15432,21 +20329,19 @@ static int MenuHome(FrontendState& state)
 	// show every element again, the ones the page keeps hidden too.
 	if (!bannerHeld) mainWindow->Append(&w);
 	if (riftwii::wii::g_gxWatch) logf("Game page: shown, the GUI runs\n");
-	g_gamePageTiming.Step("building the page");
 	const u32 firstPageFrame = FrameTimer;
 	ResumeGui();
 	if (!bannerHeld) {
 		while (FrameTimer == firstPageFrame) usleep(1000);
-		g_gamePageTiming.Shown();
 	}
 	// The mod warning may inspect enabled XML files and a replacement app.
 	// Its note can appear once the page is drawing: worked out while the
 	// GUI draws, set with the GUI halted, as the GUI thread reads the text.
 	const std::string modsNote = ModsNote(state, scanStatus);
 	HaltGui();
-	statusTxt.SetText(modsNote);
+	statusTxt.SetText(modsNote.c_str());
 	ResumeGui();
-	// Settings > Banner music on game pages: the game's banner sound, as
+	// Settings > Game page music: the game's banner sound, as
 	// the Channels view's banner screen plays it, for a page opened from
 	// Home's other views (the Channels view's banner screen already played
 	// it). Not for a Start pressed for the player: the game is starting.
@@ -15461,22 +20356,28 @@ static int MenuHome(FrontendState& state)
 	}
 	// Downloads need no part of the first frame. Check their files with
 	// drawing running, once the page (or the continuing Start banner) is up.
-	bool coverStart = riftwii::wii::Settings().online && riftwii::wii::Settings().home_tiles != "names" &&
-	                  !CoverDownloadsOff(state.game_id) && !riftwii::wii::NetFailed() && g_coversChecked.insert(state.game_id).second &&
-	                  riftwii::wii::CoverWanted(state.game_id);
-	// The name that fetch is for: the game's, or a mod tile's own (its key).
+	const auto automaticCovers = [] {
+		return riftwii::wii::Settings().online && riftwii::wii::Settings().home_tiles != "names";
+	};
+	// The first game check counts even if the file is already stored. A
+	// tile, or a retry, only counts once a download is queued.
+	bool coverStart = automaticCovers() && !CoverDownloadsOff(state.game_id) && !riftwii::wii::NetFailed() &&
+		g_coversChecked.insert(state.game_id).second && riftwii::wii::CoverWanted(state.game_id);
 	std::string coverStartName = state.game_id;
-	// A mod tile's own cover, when the game's needs none (its stock cover is
-	// stored): Home may only have queued it, so the page asks for it now,
-	// as it does for the game's.
-	if (!coverStart && riftwii::wii::Settings().online && riftwii::wii::Settings().home_tiles != "names" &&
-	    !CoverDownloadsOff(state.game_id) && !riftwii::wii::NetFailed()) {
+	const auto queueCover = [&](const std::string& name) {
+		g_coversChecked.insert(name);
+		coverStartName = name;
+		coverStart = true;
+	};
+	const auto askCover = [&](const std::string& name) {
+		if (!CoverDownloadsOff(name) && !riftwii::wii::NetFailed() && riftwii::wii::CoverWanted(name))
+			queueCover(name);
+	};
+	// Home may only have queued the mod tile's own cover.
+	if (!coverStart && automaticCovers() && !CoverDownloadsOff(state.game_id) && !riftwii::wii::NetFailed()) {
 		const std::string pageCover = PageCoverName(state);
-		if (pageCover != state.game_id && !CoverDownloadsOff(pageCover) && riftwii::wii::CoverWanted(pageCover)) {
-			g_coversChecked.insert(pageCover);
-			coverStartName = pageCover;
-			coverStart = true;
-		}
+		if (pageCover != state.game_id && !CoverDownloadsOff(pageCover) && riftwii::wii::CoverWanted(pageCover))
+			queueCover(pageCover);
 	}
 	// A press on the Cover row asks again even after automatic downloads stopped.
 	bool coverAsked = false;
@@ -15515,17 +20416,12 @@ static int MenuHome(FrontendState& state)
 	std::string boxStartName = pageBoxWanted();
 	bool boxStart = !boxStartName.empty();
 
-	const auto say = [&](const std::string& text) { statusTxt.SetText(text); };
+	const auto say = [&](const std::string& text) { statusTxt.SetText(text.c_str()); };
 	// After About or Mods the tile may match another GameTDB entry: its own
 	// cover is asked for as at page entry, when no fetch is waiting.
 	const auto askTileCover = [&](const std::string& tileCover) {
-		if (!coverStart && tileCover != state.game_id && riftwii::wii::Settings().online &&
-		    riftwii::wii::Settings().home_tiles != "names" && !CoverDownloadsOff(state.game_id) &&
-		    !CoverDownloadsOff(tileCover) && !riftwii::wii::NetFailed() && riftwii::wii::CoverWanted(tileCover)) {
-			g_coversChecked.insert(tileCover);
-			coverStartName = tileCover;
-			coverStart = true;
-		}
+		if (!coverStart && tileCover != state.game_id && automaticCovers() && !CoverDownloadsOff(state.game_id))
+			askCover(tileCover);
 		// Its own box too, after the cover: a box not started yet may be
 		// the old match's, so the choice is made again. Not once box
 		// downloads stopped (no answer again and again, a full card): only
@@ -15541,27 +20437,40 @@ static int MenuHome(FrontendState& state)
 	const auto saveOrSay = [&]() {
 		std::string error;
 		if (SaveChoices(state, error)) return true;
+		logf("Game page: the choices for %s (%s) could not be saved (%s).\n", GameTitle(state).c_str(), state.game_id.c_str(), error.c_str());
 		say(error);
 		return false;
 	};
 	// Start's save: with a banner playing on screen, written with the GUI
 	// running, so the banner does not stop (the page is out of sight).
+	// A failed save asks whether to play anyway; Play keeps the current
+	// choices without saving again.
 	const auto saveForStart = [&]() {
-		if (!bannerHeld) return saveOrSay();
 		std::string error;
-		ResumeGui();
-		const bool saved = SaveChoices(state, error);
-		HaltGui();
-		if (!saved) say(error);
-		return saved;
+		bool saved;
+		if (!bannerHeld) {
+			saved = SaveChoices(state, error);
+		} else {
+			ResumeGui();
+			saved = SaveChoices(state, error);
+			HaltGui();
+		}
+		if (saved) return true;
+		logf("Game page: the choices for %s (%s) could not be saved (%s); asking whether to play anyway.\n", GameTitle(state).c_str(), state.game_id.c_str(), error.c_str());
+		const bool play = ShowPopup(tr("Could not save choices"), std::string(tr("Choices for this game could not be saved. Check the SD card is not full or locked.")) + " " + tr("Play anyway?"), tr("Play"), tr("Not now")) == 0;
+		logf("Game page: the player %s.\n", play ? "played anyway" : "stayed");
+		return play;
 	};
 	// Start's cIOS check reads the slots from the NAND: with a banner
 	// playing on screen, with the GUI running (it stopped for 0.2 s).
+	// CTGP-R started natively takes the game's usual cIOS whatever the
+	// GameCube adapter setting (#716), so the check looks at that one too.
 	const auto ciosCheck = [&]() {
 		if (bannerHeld) ResumeGui();
+		const bool ctgprNative = riftwii::wii::CtgprNativeStandIn(state) && riftwii::wii::CtgprNativeOptedIn();
 		const riftwii::wii::CiosCheck check = riftwii::wii::image_cios_check(riftwii::wii::SelectedSource(state).game,
 			riftwii::wii::SelectedSource(state).cios_slot,
-			!state.model.selections().empty() || riftwii::wii::EffectiveSaveMode(state) != "nand");
+			!state.model.selections().empty() || riftwii::wii::EffectiveSaveMode(state) != "nand", !ctgprNative);
 		if (bannerHeld) HaltGui();
 		return check;
 	};
@@ -15570,37 +20479,17 @@ static int MenuHome(FrontendState& state)
 	// again after a warning). Every way to start a game passes here.
 	bool parentalUnlocked = false;
 	const auto parentalAllows = [&]() {
-		if (parentalUnlocked || !riftwii::parental_rules(riftwii::wii::Settings()).active) return true;
-		// The cache only has the games Home's read asked for: a disc, or a
-		// game added since, is read for here. Not listed is unrated; no
-		// answer at all (no database, a failed or stopped read) is not
-		// taken as unrated, as that would let any game through.
-		riftwii::GameInfo info;
-		bool known = riftwii::wii::PeekGameInfo(GameInfoKey(state.game_id, state.use_channel), info);
-		if (!known && !state.game_id.empty()) {
-			std::string error;
-			const riftwii::wii::GameInfoResult read = ReadGameInfo(state, info, error);
-			known = read == riftwii::wii::GameInfoResult::Found || read == riftwii::wii::GameInfoResult::NotListed;
-			if (!known) logf("Parental controls: no rating could be read for %s, so it needs the PIN\n", state.game_id.c_str());
-		}
-		if (known && ParentalVerdictFor(state.game_id, state.use_channel) == riftwii::ParentalVerdict::Allowed) return true;
-		// Locked for its age, (with Games with no rating set to Treat as too
-		// old) for having no rating at all, or for a rating that could not
-		// be read: the pad says which.
-		const bool unrated = RatedAgeFor(state.game_id, state.use_channel) < 0;
-		parentalUnlocked = AskParentalPin(!known
-			? tr("This game's age rating could not be read, so parental controls lock it. Type the PIN to play it.")
-			: unrated
-			? tr("This game has no known age rating, and parental controls lock games without one. Type the PIN to play it.")
-			: tr("This game's age rating is above what parental controls allow. Type the PIN to play it."));
+		if (parentalUnlocked) return true;
+		const bool allowed = RatingAllowsStart(state, state.game_id, state.use_channel, parentalUnlocked);
 		if (parentalUnlocked) logf("Parental controls: %s started with the PIN\n", state.game_id.c_str());
-		return parentalUnlocked;
+		return allowed;
 	};
 	const auto rebuildTiles = [&]() {
 		BuildGameTiles(state, tiles, tileWhat, hero.HasDisc());
 		tileGrid.Refresh();
 		lightHero();
-		factsTxt.SetText(GameFacts(state).c_str());
+		FitFacts(state, factsTxt, tilesWidth);
+		factsOutlined.ResetMarquee();
 		prompts.SetAction(promptPlay, SelectedGcPatch(state) ? tr("Build and play") : tr("Play"));
 	};
 	bool discStart = discArtOn && !hero.HasDisc() && riftwii::wii::Settings().online && !riftwii::wii::NetFailed() &&
@@ -15628,19 +20517,10 @@ static int MenuHome(FrontendState& state)
 			                        std::find(broken.begin(), broken.end(), pageCover) != broken.end();
 			const bool gameWanted = riftwii::wii::CoverWanted(state.game_id);
 			const bool tileWanted = pageCover != state.game_id && riftwii::wii::CoverWanted(pageCover);
-			if ((gameBroken || tileBroken) && !coverStart && riftwii::wii::Settings().online &&
-			    riftwii::wii::Settings().home_tiles != "names" && !CoverDownloadsOff(state.game_id) &&
+			if ((gameBroken || tileBroken) && !coverStart && automaticCovers() && !CoverDownloadsOff(state.game_id) &&
 			    !riftwii::wii::NetFailed() && (gameWanted || tileWanted)) {
-				// The game's own broken cover first, as before; the tile's
-				// when it is the one broken (the game's may be stored).
-				if (gameBroken && gameWanted)
-					coverStartName = state.game_id;
-				else if (tileWanted)
-					coverStartName = pageCover;
-				else
-					coverStartName = state.game_id;
-				g_coversChecked.insert(coverStartName);
-				coverStart = true;
+				// The game's own broken cover first; the tile's when that is the broken one.
+				queueCover((gameBroken && gameWanted) || !tileWanted ? state.game_id : pageCover);
 			}
 		}
 
@@ -15695,13 +20575,8 @@ static int MenuHome(FrontendState& state)
 					// The game's cover came first: a mod tile's own is asked for
 					// next, as at page entry when the game's is stored.
 					const std::string tileCover = PageCoverName(state);
-					if (!coverAsked && !stop && tileCover != state.game_id && riftwii::wii::Settings().online &&
-					    riftwii::wii::Settings().home_tiles != "names" && !CoverDownloadsOff(tileCover) &&
-					    !riftwii::wii::NetFailed() && riftwii::wii::CoverWanted(tileCover)) {
-						g_coversChecked.insert(tileCover);
-						coverStartName = tileCover;
-						coverStart = true;
-					}
+					if (!coverAsked && !stop && tileCover != state.game_id && automaticCovers())
+						askCover(tileCover);
 					if (coverAsked) {
 						// Asked for the second set, and back on the first (downloaded
 						// again, or kept): GameTDB has only the one.
@@ -15769,31 +20644,39 @@ static int MenuHome(FrontendState& state)
 			shownTile = lit;
 			switch (tileWhat[static_cast<std::size_t>(lit)]) {
 				case GameTile::Play:
-					say(state.use_channel ? std::string(tr("Starts the game with the cheats and settings shown here.")) : PlayTileNote(state));
+					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
+				case GameTile::Netplay: {
+					const NetplayElsewhereGame* elsewhere = NetplayElsewhere(state);
+					say(elsewhere ? tr(elsewhere->hint) : tr("Play with friends on other Wiis, at home or online."));
+					break;
+				}
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
 					else if (GameRowNotApplied(state.game_id, RowRef::What::Cheats)) say(ProtectedGameNote());
-					else say(tr("Cheat codes for this game. Press A to choose them."));
+					else say(tr("Press A to choose cheats for this game."));
 					break;
 				case GameTile::Saves:
 					if (state.use_channel) say(ChannelBootNote(state));
 					else if (SelectedGcGame(state)) say(GcSaveNote(state));
-					else say(SaveNote(state.model, state.game_id));
+					else say(SaveNoteFor(state));
 					break;
-				case GameTile::Favorite: say(tr("Favourites have their own view on Home: press 1 there until it shows.")); break;
+				case GameTile::Favorite: say(tr("On Home, press 1 to find your favorites.")); break;
 				case GameTile::Options:
-					say(SelectedGcGame(state) ? std::string(tr("This game's own options: how its disc is read, and its controls."))
-								  : std::string(tr("This game's own picture, language, online server and the rest. The ones not changed follow Settings.")));
+					say(SelectedGcGame(state) ? std::string(tr("Change the read speed and controls for this game."))
+								  : std::string(tr("Change the picture, language and other options for this game only.")));
 					break;
 				case GameTile::About:
 					say(tr("Hide or rename this game, manage its files, or read about it."));
 					break;
 				case GameTile::Cover:
 					// A made-up cover (no art) has nothing more to show up close.
-					if (hero.HasArt()) say(tr("The game's box. Press A to see it up close, then Down for its back."));
+					if (hero.HasArt()) say(tr("Press A to see the box up close."));
 					else say(tr("There is no box art for this game yet."));
+					break;
+				case GameTile::Disc:
+					say(tr("Press A to spin the disc."));
 					break;
 			}
 		}
@@ -15801,46 +20684,40 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Play) {
+			const NetplayElsewhereGame* elsewhere = tile == GameTile::Netplay ? NetplayElsewhere(state) : nullptr;
+			if (elsewhere) {
+				ShowPopup(tr("RiftPlay"), std::string(tr(elsewhere->popup)) + " " + tr(elsewhere->hint), tr("OK"));
+			} else if (tile == GameTile::Play || tile == GameTile::Netplay) {
+				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
-				if (hero.HasArt()) MenuCoverCloseup(state.game_id, PageCoverName(state));
+				if (hero.HasArt())
+					MenuCoverCloseup(state.game_id, PageCoverName(state), PageCaseColour(state),
+							 discArt.data ? &discArt : nullptr);
 				else say(tr("There is no box art for this game yet."));
+			} else if (tile == GameTile::Disc) {
+				if (discArt.data) MenuDiscCloseup(&discArt);
 			} else if (tile == GameTile::Saves && SelectedGcGame(state)) {
-				transition::Hold(transition::Kind::SlideForward);
-				mainWindow->Remove(&w);
-				MenuGcCard(state);
-				transition::Hold(transition::Kind::SlideBack);
-				mainWindow->Append(&w);
+				OpenPage(w, [&] { MenuGcCard(state); });
 				rebuildTiles();
 				shownTile = -1;
 			} else if (tile == GameTile::Saves && state.use_channel) {
 				CycleChannelNand(state);
-				saveOrSay();
+				const bool saved = saveOrSay();
 				rebuildTiles();
-				say(ChannelBootNote(state));
+				if (saved) say(ChannelBootNote(state));  // else why not stays up
 			} else if (tile == GameTile::Saves) {
-				transition::Hold(transition::Kind::SlideForward);
-				mainWindow->Remove(&w);
-				MenuWiiSaves(state);
-				transition::Hold(transition::Kind::SlideBack);
-				mainWindow->Append(&w);
+				OpenPage(w, [&] { MenuWiiSaves(state); });
 				rebuildTiles();
 				shownTile = -1;
-				say(SaveNote(state.model, state.game_id, true));
+				say(SaveNoteFor(state, true));
 			} else if (tile == GameTile::Favorite && !state.game_id.empty()) {
-				std::set<std::string>& favorites = riftwii::wii::Settings().favorites;
-				const std::string key = riftwii::wii::TileKey(state);
-				if (favorites.count(key) != 0) favorites.erase(key);
-				else favorites.insert(key);
+				ToggleFavorite(riftwii::wii::TileKey(state));
 				if (!riftwii::wii::SaveSettings()) say(tr("Could not save the settings to the SD card."));
 				rebuildTiles();
 			} else if (tile == GameTile::About) {
-				transition::Hold(transition::Kind::SlideForward);
-				mainWindow->Remove(&w);
-				const bool returnHome = MenuManageGame(state);
-				transition::Hold(transition::Kind::SlideBack);
-				mainWindow->Append(&w);
+				bool returnHome;
+				OpenPage(w, [&] { returnHome = MenuManageGame(state); });
 				if (returnHome) {
 					menu = MENU_SOURCE;
 					break;
@@ -15867,14 +20744,19 @@ static int MenuHome(FrontendState& state)
 				bool askedCover = false;
 				const bool secondBefore = riftwii::wii::CoverSecondSet(state.game_id);
 				const unsigned matchChangesBefore = g_tileMatchChanges;
+				const std::string nameBefore = state.profile_name;
 				if (tile == GameTile::Mods) MenuMods(state, scanStatus);
-				else if (tile == GameTile::Cheats) MenuCheats(state);
+				else if (tile == GameTile::Cheats) {
+					MenuCheats(state);
+					// Another file or pick is another question.
+					state.cheat_warning_accepted.clear();
+				}
 				else MenuGameSettings(state, askedCover);
 				transition::Hold(transition::Kind::SlideBack);
 				mainWindow->Append(&w);
-				// The Mods page renames a profile's tile, or removes it (the
-				// page is the game's own then).
-				if (tile == GameTile::Mods) {
+				const bool matchChanged = g_tileMatchChanges != matchChangesBefore;
+				// Mods can rename or remove the tile; Options can choose another entry.
+				if (tile == GameTile::Mods || matchChanged || state.profile_name != nameBefore) {
 					refreshTitle();
 					hero.SetMadeUpName(GameTitle(state),
 							   riftwii::emulator_cover_id(state.game_id) ? std::string() : state.game_id);
@@ -15885,11 +20767,10 @@ static int MenuHome(FrontendState& state)
 					hero.SetCoverName(tileCover);
 					banner.SetCoverName(tileCover);
 					// Its GameTDB match changed there (even back to the one it
-					// had): a fresh look at its box, as at page entry
-					// (PageBoxAsks::back_from_mods). A rename that kept the match
-					// keeps the earlier try.
-					if (tileCover != state.game_id)
-						boxesAsked.back_from_mods(tileCover, g_tileMatchChanges != matchChangesBefore);
+					// had): a fresh look at its box, as at page entry.
+					// A rename that kept the match keeps the earlier try.
+					if (matchChanged && tileCover != state.game_id)
+						boxesAsked.retry_tile(tileCover);
 					askTileCover(tileCover);
 				} else if (g_coverPicked) {
 					// Choose cover changed the player's own cover.
@@ -15898,13 +20779,7 @@ static int MenuHome(FrontendState& state)
 					banner.SetCoverName(pageCover);
 					// Back to automatic, with no automatic cover stored: it is
 					// asked for now, as at page entry, rather than at the next visit.
-					if (!coverStart && riftwii::wii::Settings().online &&
-					    riftwii::wii::Settings().home_tiles != "names" && !CoverDownloadsOff(pageCover) &&
-					    !riftwii::wii::NetFailed() && riftwii::wii::CoverWanted(pageCover)) {
-						g_coversChecked.insert(pageCover);
-						coverStartName = pageCover;
-						coverStart = true;
-					}
+					if (!coverStart && automaticCovers()) askCover(pageCover);
 				} else if (riftwii::wii::CoverSecondSet(state.game_id) != secondBefore) {
 					// Another GameTDB cover set: the band's art was the old one's.
 					banner.SetCoverName(PageCoverName(state));
@@ -15923,14 +20798,15 @@ static int MenuHome(FrontendState& state)
 				}
 			}
 		}
-		const int prompt = prompts.GetClicked();
-		if (prompt == promptBack) backBtn.PressSilently();
-		else if (prompt == promptPlay) startBtn.PressSilently();
-		else if (prompt == promptReport) reportBtn.PressSilently();
-
 		if (backBtn.Clicked()) {
-			if (saveOrSay()) menu = MENU_SOURCE;
-			else backBtn.button.ResetState();
+			std::string error;
+			if (SaveChoices(state, error)) {
+				menu = MENU_SOURCE;
+			} else {
+				logf("Game page: the choices for %s (%s) could not be saved (%s); the player left.\n", GameTitle(state).c_str(), state.game_id.c_str(), error.c_str());
+				ShowPopup(tr("Could not save choices"), tr("Choices for this game could not be saved. Check the SD card is not full or locked."), tr("OK"));
+				menu = MENU_SOURCE;
+			}
 		} else if (startBtn.Clicked()) {
 			startBtn.button.ResetState();
 			startHandled = true;
@@ -15949,6 +20825,10 @@ static int MenuHome(FrontendState& state)
 					if ((!copies.wii && !copies.emu) || (nand_source == "real" && !copies.wii) ||
 					    (emulated && !copies.emu)) {
 						say(ChannelBootNote(state));
+					} else if (!riftwii::wii::ChannelStartsWithoutRiftWii(state) &&
+						   !ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
+						// Cancel stays on the page. A channel the Wii itself starts
+						// gets no cheats, so there is nothing to ask.
 					} else if (emulated && !PrepareWadInMenu(channel)) {
 						// The preparation popup explains the failure; stay on the page.
 					} else {
@@ -15979,15 +20859,9 @@ static int MenuHome(FrontendState& state)
 				   (cios = ciosCheck()).verdict != riftwii::wii::CiosCheck::Verdict::Ok &&
 				   (cios.verdict == riftwii::wii::CiosCheck::Verdict::Refused || !g_oldCiosReminded)) {
 				// The cIOS the game would start on: refused while the menu is
-				// up, or d2x v11's earlier betas reminded once, then started.
-				if (cios.verdict == riftwii::wii::CiosCheck::Verdict::Refused) {
-					logf("cIOS: refused: %s\n", cios.why.c_str());
-					ShowPopup(tr("This cIOS can't start games"), cios.why, tr("OK"));
-				} else {
-					g_oldCiosReminded = true;
-					ShowOldCiosReminder(cios.slot, cios.name);
-					startBtn.button.SetState(STATE::CLICKED);
-				}
+				// up, or an out-of-date or incomplete set reminded once, then
+				// started.
+				if (CiosAllowsStart(cios)) startBtn.button.SetState(STATE::CLICKED);
 			} else if (const std::string problem = riftwii::wii::ModPlaceProblem(state); !problem.empty()) {
 				// Mods where they cannot work: not even tried. In a popup: the
 				// remedy takes more than the status line's two rows.
@@ -15995,11 +20869,15 @@ static int MenuHome(FrontendState& state)
 			} else if (std::string codes_error; !riftwii::wii::CheckCodeBuilds(state, codes_error)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
+			} else if (!ConfirmIncompleteCheat(state, riftwii::wii::IncompleteCheatWarning(state))) {
+				// Keep the picks intact so the player can edit the named cheat.
+			} else if (!ConfirmGcCardOff(state)) {
+				// Cancel stays on the game's page.
 			} else if (!PrepareGcGameInMenu(state)) {
 				// stopped or failed: the popup said why; stays on the page
 			} else if (!ReadyGcStart(state)) {
 				// Back: stays on the page (a game just made stays made)
-			} else if (!LaunchNote(state).empty() && !state.warning_shown) {
+			} else if (!openRoom && !LaunchNote(state).empty() && !state.warning_shown) {
 				state.warning_shown = true;
 				// In a popup: the status line holds two rows, which cut
 				// the CTGP warning off before it said what to do.
@@ -16013,7 +20891,30 @@ static int MenuHome(FrontendState& state)
 			} else if (!PickCodeModStart(state)) {
 				// B: back on the game page
 			} else if (!saveForStart()) {
-				// the status shows why
+				// Not now stays on the page.
+			} else if (!RemoveNetplayFiles() && openRoom) {
+				ShowPopup(tr("RiftPlay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
+			} else if (openRoom && ![&]() {
+				// The room starts the game on every Wii at once, so a note
+				// before playing (an at-risk RVZ, low memory) is read here, once,
+				// and the room opens on the same press.
+				// Titled Netplay, not "Before you play": a tester took the
+				// same popup Play shows for a press of Play.
+				if (!LaunchNote(state).empty() && !state.warning_shown) {
+					state.warning_shown = true;
+					ShowPopup(tr("RiftPlay"), LaunchNote(state), tr("OK"));
+				}
+				mainWindow->Remove(&w);
+				ResumeGui();
+				const bool start = OpenNetplay(state);
+				HaltGui();
+				mainWindow->Append(&w);
+				return start;
+			}()) {
+				RemoveNetplayFiles();
+			} else if (!openRoom && !ReadyGcLanStart(state)) {
+				// Not for netplay: its room has made the connection already.
+				// Cancel on the host's room screen: stays on the page.
 			} else if (!riftwii::needs_launch_pipeline(!state.model.selections().empty(), riftwii::wii::EffectiveSaveMode(state))) {
 				menu = MENU_BOOT;  // no resident work: boot the game as it is
 			} else if (state.use_usb || state.use_sd || (riftwii::wii::MenuCiosSlot() == 0 && PacksOnUsb(state))) {
@@ -16053,9 +20954,13 @@ static int MenuHome(FrontendState& state)
 		} else if (reportBtn.Clicked()) {
 			reportBtn.button.ResetState();
 			ShowCompatReport(state);
-		} else if (dumpBtn.GetState() == STATE::CLICKED) {
-			menu = MENU_DUMP;
 		}
+		// A room that started a launch which was then called off (the mods
+		// could not be prepared, the player went back) leaves nothing armed
+		// for a later launch.
+		if (openRoom && startHandled && menu != MENU_LAUNCH && menu != MENU_BOOT && riftwii::wii::NetplayArmed())
+			RemoveNetplayFiles();
+		if (startHandled && startBtn.button.GetState() != STATE::CLICKED) openRoom = false;
 		if (bannerHeld && startHandled) {
 			// Start handled: staying on the page, it comes in now (the
 			// launch screen takes the banner's place itself; Play on the
@@ -16086,8 +20991,12 @@ static int MenuHome(FrontendState& state)
 		const bool playing = g_lingerBanner != nullptr;
 		if (playing) ResumeGui();
 		riftwii::wii::PrepareLaunchExtras(state);
-		riftwii::wii::RecordPlay(riftwii::wii::TileKey(state));
-		riftwii::wii::TagGame(state.game_id, true);
+		// A disc launch is counted once a waiting CTGP-R update has let it
+		// go (after InstallCtgpUpdateIfWaiting): Back there is no play.
+		if (menu != MENU_LAUNCH) {
+			riftwii::wii::RecordPlay(riftwii::wii::TileKey(state), SelectedGcGame(state) != nullptr);
+			riftwii::wii::TagGame(state.game_id, true);
+		}
 		if (playing) HaltGui();
 	}
 	return menu;
@@ -16096,7 +21005,7 @@ static int MenuHome(FrontendState& state)
 // ---------------------------------------------------------------------------
 // Settings
 
-static const char* const kLanguages[] = {"auto", "en", "es", "ja", "pt", "it", "fr", "ko"};
+static const char* const kLanguages[] = {"auto", "en", "es", "ja", "pt", "it", "fr", "ko", "ru"};
 
 // Each language by its own name, as players look for it.
 static std::string LanguageName(const std::string& lang)
@@ -16107,6 +21016,7 @@ static std::string LanguageName(const std::string& lang)
 	if (lang == "pt") return "Português";
 	if (lang == "it") return "Italiano";
 	if (lang == "fr") return "Français";
+	if (lang == "ru") return "Русский";
 	// With its English name too: RiftWii's own font has no Hangul.
 	if (lang == "ko") return "한국어 (Korean)";
 	return tr("Wii: {1}", {LanguageName(riftwii::wii::MenuLanguage())});
@@ -16136,11 +21046,11 @@ static std::string PadButtons(const gcad_pad& pad)
 static std::string AdapterNote(const std::string& mode)
 {
 	// Experimental: confirmed in the menu on a Wii U, not yet in games.
-	if (mode == "off") return tr("Experimental. The adapter is left alone.");
+	if (mode == "off") return tr("Leave the adapter off.");
 	if (mode == "on" && riftwii::wii::is_wii_u())
-		return tr("WARNING: on this Wii U, games from the SD card or a USB drive can freeze at 97% with this on. Use Automatic unless you are testing the adapter.");
-	if (mode == "on") return tr("Experimental. Always on, even with no adapter plugged in, so it can be plugged in during a game. It needs IOS 58 or a d2x cIOS.");
-	return tr("Experimental. With the adapter plugged in when a game starts, its controllers fill the empty ports in games that take a GameCube controller. Needs IOS 58 or a d2x cIOS.");
+		return tr("This can freeze a Wii U when starting a game from SD or USB. Use Automatic for normal play.");
+	if (mode == "on") return tr("Lets you plug in the adapter after a game starts. Requires IOS 58 or d2x cIOS.");
+	return tr("Plug in the adapter before play to use GameCube controllers in free ports. Requires IOS 58 or d2x cIOS.");
 }
 
 static std::string AdapterStatus(const riftwii::wii::GcAdapterView& v)
@@ -16162,32 +21072,130 @@ static std::string AdapterStatus(const riftwii::wii::GcAdapterView& v)
 	}
 }
 
+// Enter and return with the GUI halted, like EmulatorRowsPage.
+static void NintendontLayoutsPage()
+{
+	using namespace riftwii::wii;
+	const std::string title = tr("Import from Nintendont");
+	std::vector<std::string> paths;
+	bool limited = false;
+	if (!FindNintendontLayouts(paths, limited)) {
+		ShowPopup(title, tr("There is not enough free memory."), tr("OK"));
+		return;
+	}
+	if (paths.empty()) {
+		ShowPopup(title, tr("No controller files were found. Check controller.ini in the root or nintendont folder, or VID_PID.ini in controllers, on the SD card or USB drive."), tr("OK"));
+		return;
+	}
+	if (limited) {
+		ShowPopup(title, tr("Only the first 64 files and 512 entries per folder are checked. Move the files you want into a smaller controllers folder, then try again."), tr("OK"));
+	}
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	if (!riftwii::try_reserve(rows, paths.size()) || !riftwii::try_reserve(help, paths.size())) {
+		ShowPopup(title, tr("There is not enough free memory."), tr("OK"));
+		return;
+	}
+	for (const std::string& path : paths) {
+		FlowRow row;
+		row.kind = FlowRow::Kind::Action;
+		row.label = path;
+		row.value = tr("Import");
+		rows.push_back(row);
+		help.push_back(tr("Press A to check and copy this layout to sd:/riftwii/controllers. Existing files ask before being replaced. Restart RiftWii to use imported layouts."));
+	}
+	// The read buffer lives only while this page is open, off the menu
+	// thread's small stack. The live controller catalog stays untouched.
+	std::unique_ptr<NintendontLayout> layout;
+	if (riftwii::can_allocate(sizeof(NintendontLayout))) {
+		layout.reset(new (std::nothrow) NintendontLayout);
+	}
+	if (!layout) {
+		ShowPopup(title, tr("There is not enough free memory."), tr("OK"));
+		return;
+	}
+	EmulatorRowsPage(title, rows, help, [&](int clicked, int) {
+		const std::string& path = paths[static_cast<std::size_t>(clicked)];
+		std::string detail;
+		const NintendontRead read = ReadNintendontLayout(path, *layout, detail);
+		std::string reason;
+		switch (read) {
+			case NintendontRead::Ready: break;
+			case NintendontRead::Unreadable: reason = tr("The file could not be read."); break;
+			case NintendontRead::TooLarge: reason = tr("The controller file is larger than 8 KiB."); break;
+			case NintendontRead::Invalid: reason = tr("This layout is invalid or unsupported. See session.log for details."); break;
+			case NintendontRead::WrongDevice: reason = tr("The device IDs in the file do not match its filename."); break;
+		}
+		if (read != NintendontRead::Ready) {
+			logf("Controller import: skipped %s. %s %s\n", path.c_str(), reason.c_str(), detail.c_str());
+			rows[static_cast<std::size_t>(clicked)].value = tr("Skipped");
+			ShowPopup(title, path + "\n" + reason, tr("OK"));
+			return false;
+		}
+		const std::string_view text(layout->text.data(), layout->bytes);
+		std::string destination;
+		if (!PrepareControllerFolder()) {
+			ShowPopup(title, tr("The layout could not be saved. Check the SD card's free space and lock switch."), tr("OK"));
+			return false;
+		}
+		auto saved = riftwii::save_hid_import("sd:/riftwii/controllers", text, false, destination, detail);
+		if (saved == riftwii::HidImportSave::Exists) {
+			if (ShowPopupSafeFirst(title, tr("{1} already exists. Replace it with {2}?", {destination, path}),
+				tr("No"), tr("Yes")) != 1) {
+				rows[static_cast<std::size_t>(clicked)].value = tr("Skipped");
+				ShowPopup(title, tr("The existing layout was kept."), tr("OK"));
+				return false;
+			}
+			saved = riftwii::save_hid_import("sd:/riftwii/controllers", text, true, destination, detail);
+		}
+		if (saved != riftwii::HidImportSave::Saved) {
+			logf("Controller import: could not save %s from %s. %s\n", destination.c_str(), path.c_str(), detail.c_str());
+			ShowPopup(title, tr("The layout could not be saved. Check the SD card's free space and lock switch."), tr("OK"));
+			return false;
+		}
+		forget_sd_layout();
+		logf("Controller import: copied %s to %s. Restart RiftWii to use it.\n", path.c_str(), destination.c_str());
+		rows[static_cast<std::size_t>(clicked)].value = tr("Imported");
+		ShowPopup(title, tr("Copied {1} to {2}. Restart RiftWii to use it.", {path, destination}), tr("OK"));
+		return false;
+	});
+}
+
 static void GcAdapterTestPage()
 {
 	GuiText titleTxt(tr("USB controllers"), 30, skin::kInk);
 	Place(titleTxt, 40, 28);
 	TitleBand titleBand;
-	Panel panel(skin::panelSettings, 34, 76);
+	// A shorter panel than the Settings one, so the buttons fit between it
+	// and the bar's line (they sat on the line, over the Back prompt, and
+	// the note's last line on the panel's edge). Its sheet ends near 340.
+	Panel panel(skin::panelSettings, 34, 76, 0, 272);
 	GuiText statusTxt("", 18, skin::kInk);
 	Place(statusTxt, 56, 96);
 	GuiText hidTxt("", 15, skin::kInkDim);
 	Place(hidTxt, 56, 122);
 	GuiText portTxt[GCAD_PORTS] = {GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft),
 		GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft)};
-	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 154 + static_cast<int>(p) * 32);
-	GuiText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
+	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 150 + static_cast<int>(p) * 26);
+	RollingText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
 		15, skin::kInkDim);
-	Place(noteTxt, 56, 288);
+	// Three lines end near 318, about as far above the sheet's edge as the
+	// status line is below its top.
+	Place(noteTxt, 56, 258);
 	noteTxt.SetWrap(true, 528, 3);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a longer translation rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 326, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
 	// Which IOS reaches the adapter: games run on a d2x cIOS, the menu on
 	// IOS 58 (a Wii U's front ports work in the menu only).
-	SkinButton checkBtn(skin::pill, skin::pillOver, 4, 198, 380, tr("Check each cIOS"),
+	SkinButton checkBtn(skin::pill, skin::pillOver, 4, 56, 348, tr("Check each cIOS"),
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
+	SkinButton importBtn(skin::pill, skin::pillOver, 4, 328, 348, tr("Import from Nintendont"), 0, 0, 0);
+	// The French label is the widest of the six translations.
+	importBtn.text.SetFontSize(16);
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -16201,6 +21209,7 @@ static void GcAdapterTestPage()
 	w.Append(&backBtn.button);
 	w.Append(&prompts);
 	w.Append(&checkBtn.button);
+	w.Append(&importBtn.button);
 	mainWindow->Append(&w);
 	std::string why;
 	// The menu may already run it (its controllers work the menu); then
@@ -16214,12 +21223,19 @@ static void GcAdapterTestPage()
 	ResumeGui();
 
 	bool done = false;
+	bool reading = started;  // the lines below follow the adapter
 	while (!done)
 	{
 		usleep(20000);
 		RestartIfOutOfMemory();
 		HaltGui();
-		ClearStaleButtons({&backBtn.button, &checkBtn.button});
+		ClearStaleButtons({&backBtn.button, &checkBtn.button, &importBtn.button});
+		if (importBtn.Clicked()) {
+			importBtn.button.ResetState();
+			mainWindow->Remove(&w);
+			NintendontLayoutsPage();
+			mainWindow->Append(&w);
+		}
 		if (checkBtn.Clicked()) {
 			checkBtn.button.ResetState();
 			if (ShowPopup(tr("Check each cIOS?"),
@@ -16232,9 +21248,10 @@ static void GcAdapterTestPage()
 				logf("Settings: USB check for the adapter (%s port); restarting\n", front ? "front" : "back");
 				riftwii::wii::WarmRestart(riftwii::wii::RestartKind::UsbCheck, tr("Checking the USB ports"));
 				statusTxt.SetText(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
+				reading = false;  // the adapter may be stopped, and this stays up
 			}
 		}
-		if (started) {
+		if (reading) {
 			riftwii::wii::GcAdapterView v;
 			riftwii::wii::GcAdapterPoll(v);
 			statusTxt.SetText(AdapterStatus(v).c_str());
@@ -16249,7 +21266,6 @@ static void GcAdapterTestPage()
 				portTxt[p].SetText(line.c_str());
 			}
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
 		if (backBtn.Clicked()) done = true;
 		ResumeGui();
 	}
@@ -16441,7 +21457,6 @@ static void GcCalibratePage()
 	Place(lLbl, GcPadView::kTriggerLX + 5, GcPadView::kTop + GcPadView::kHeight + 4);
 	GuiText rLbl("R", 14, skin::kInkDim);
 	Place(rLbl, GcPadView::kTriggerRX + 5, GcPadView::kTop + GcPadView::kHeight + 4);
-	// The buttons, lit while held.
 	// The buttons, lit while held. The letters and Start as the controller
 	// prints them; the D-pad's directions in words.
 	struct ButtonLabel {
@@ -16565,15 +21580,7 @@ static void GcCalibratePage()
 		HaltGui();
 		ClearStaleButtons({&backBtn.button, &calibrateBtn.button, &nextBtn.button, &resetBtn.button, &lessBtn.button,
 			&moreBtn.button});
-		// What was pressed this frame: a prompt the pointer pressed counts
-		// as its button.
-		const int clickedPrompt = prompts.GetClicked();
-		if (clickedPrompt == promptBack) backBtn.PressSilently();
-		if (clickedPrompt == promptNext) nextBtn.PressSilently();
-		if (clickedPrompt == promptCalibrate) calibrateBtn.PressSilently();
-		if (clickedPrompt == promptReset) resetBtn.PressSilently();
-		if (clickedPrompt == promptLess) lessBtn.PressSilently();
-		if (clickedPrompt == promptMore) moreBtn.PressSilently();
+		// What was pressed this frame.
 		const bool backAsked = backBtn.Clicked();
 		const bool nextAsked = nextBtn.Clicked();
 		const bool calibrateAsked = calibrateBtn.Clicked();
@@ -16754,21 +21761,32 @@ static void CreditsPage()
 	versionTxt.SetPosition(-40, 40);
 	// About 900 lines of 60 characters (64 ran past the list's 548 px with wide letters): moved into
 	// the rows, not copied (the MEM1 heap is small).
+	// A section's heading is the list's larger heading; an entry's name is
+	// in the accent's ink, its description indented under it in the softer
+	// one.
 	std::vector<FlowRow> rows;
 	{
-		std::vector<std::string> lines = riftwii::wii::CreditsLines(60);
+		std::vector<riftwii::wii::CreditLine> lines = riftwii::wii::CreditsRows(60);
 		rows.resize(lines.size());
-		for (std::size_t i = 0; i < lines.size(); ++i) rows[i].label = std::move(lines[i]);
+		for (std::size_t i = 0; i < lines.size(); ++i) {
+			rows[i].label = std::move(lines[i].text);
+			rows[i].heading = lines[i].style == riftwii::wii::CreditLine::Style::Heading;
+			rows[i].indent = lines[i].style == riftwii::wii::CreditLine::Style::Detail;
+			rows[i].accent = lines[i].style == riftwii::wii::CreditLine::Style::Name;
+		}
 	}
 	Panel panel(skin::panelSettings, 34, 76);
-	GuiFlowList list(46, 82, 548, 6);
+	// Lines of text, not buttons: rows 33 high, so the list's most rows
+	// (eight) fill the panel's 264 (six of the usual 44).
+	GuiFlowList list(40, 82, 560, 8);
+	list.SetRowHeight(33);
 	list.SetRows(&rows);
 	list.Select(0);
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -16792,7 +21810,6 @@ static void CreditsPage()
 		ClearStaleButtons({&backBtn.button});
 		list.GetClicked();
 		list.GetClickedBack();
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
 		if (backBtn.Clicked()) done = true;
 		if (!done && !readItAll && list.AtEnd()) {
 			readItAll = true;
@@ -16811,32 +21828,27 @@ static void CreditsPage()
 // Settings' sections: the hub's tiles, each a short list of its own.
 enum class SettingsSection { Picture, Games, Controllers, HomeScreen, Look, Online, Finding, More, Count };
 
-static std::string SectionName(SettingsSection s)
-{
-	switch (s) {
-		case SettingsSection::Picture: return tr("Picture");
-		case SettingsSection::Games: return tr("Games");
-		case SettingsSection::Controllers: return tr("Controllers");
-		case SettingsSection::HomeScreen: return tr("Home");
-		case SettingsSection::Look: return tr("Menu");
-		case SettingsSection::Online: return tr("Online");
-		case SettingsSection::Finding: return tr("Drives");
-		default: return tr("Help");
-	}
-}
+struct SectionInfo {
+	const char* name;
+	const skin::Tex* icon;
+	const char* note;
+};
 
-static const skin::Tex* SectionIcon(SettingsSection s)
+static const SectionInfo kSections[] = {
+	{"Picture", &skin::iconPicture, "Change how games look on your TV."},
+	{"Games", &skin::iconPlay, "Choose the language, saves and other settings games use."},
+	{"Controllers", &skin::iconControllers, "Set up your controllers and their buttons."},
+	{"Home", &skin::iconHome, "Choose what Home shows and how it looks."},
+	{"Menu", &skin::iconSound, "Change the menu's look, language and sound."},
+	{"Online", &skin::iconOnline, "Set up downloads, online play and updates."},
+	{"Drives", &skin::iconDrives, "Find games and mods or copy a Wii disc."},
+	{"Help", &skin::iconHelp, "Get help, see what's new or report a problem."},
+};
+static_assert(std::size(kSections) == static_cast<std::size_t>(SettingsSection::Count));
+
+static std::string SectionName(SettingsSection section)
 {
-	switch (s) {
-		case SettingsSection::Picture: return &skin::iconPicture;
-		case SettingsSection::Games: return &skin::iconPlay;
-		case SettingsSection::Controllers: return &skin::iconControllers;
-		case SettingsSection::HomeScreen: return &skin::iconHome;
-		case SettingsSection::Look: return &skin::iconSound;
-		case SettingsSection::Online: return &skin::iconOnline;
-		case SettingsSection::Finding: return &skin::iconDrives;
-		default: return &skin::iconHelp;
-	}
+	return tr(kSections[static_cast<int>(section)].name);
 }
 
 // ---------------------------------------------------------------------------
@@ -16954,14 +21966,10 @@ static bool CopyGameDisc()
 	riftwii::wii::DiscCopyJob job;
 	std::string error;
 	bool ok;
-	{
-		// A few seconds: every partition's file table is read.
-		PopupBox box(title, tr("Reading the disc..."));
-		ResumeGui();
+	// A few seconds: every partition's file table is read.
+	RunBehindBox(title, tr("Reading the disc..."), [&] {
 		ok = riftwii::wii::PrepareDiscCopy(job, error);
-		HaltGui();
-		box.Close();
-	}
+	});
 	if (!ok) {
 		ShowPopup(title, tr("The disc can't be copied: {1}", {FlatCapped(error, 140)}), tr("OK"));
 		return false;
@@ -17044,14 +22052,22 @@ static bool CopyGameDisc()
 	const bool parentalHides = ParentalVerdictFor(job.id, false) == riftwii::ParentalVerdict::Hidden;
 	const std::string& source = riftwii::wii::Settings().home_source;
 	const bool sdLooked = place.usb || riftwii::wii::Settings().sd_games != "off";
+	// The USB drive stays mounted until Settings is left, so a copy can go to
+	// it just after Games on a USB drive was set to Don't look.
+	const bool usbLooked = !place.usb || riftwii::wii::Settings().usb_games != "off";
 	const bool sourceShows = source == "all" || source == (place.usb ? "usb" : "sd");
 	const bool hasMods = g_packs.has_packs(job.id) || riftwii::wii::IsCustomGame(job.id);
 	const bool filterShows = g_filter == Filter::All || g_filter == Filter::Wii || (g_filter == Filter::Mods && hasMods);
 	std::string done;
 	if (parentalHides)
 		done = tr("{1} is copied to the {2}, and plays without the disc. Parental controls hide it on Home: its age rating is above the highest age allowed.", {name, drive});
+	// The drive's row off and Games from naming the other drive: both are needed.
+	else if ((!sdLooked || !usbLooked) && !sourceShows)
+		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > {3} is set to Look for them and Settings > Home > Games from is set to All games.", {name, drive, place.usb ? std::string(tr("Games on a USB drive")) : std::string(tr("Games on the SD card"))});
 	else if (!sdLooked)
 		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on the SD card is set to Look for them.", {name, drive});
+	else if (!usbLooked)
+		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them.", {name, drive});
 	else if (!sourceShows)
 		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Home > Games from is set to All games.", {name, drive});
 	else if (!filterShows)
@@ -17077,7 +22093,6 @@ static bool InstallThemeWithProgress(std::size_t index, const std::string& name,
 	namespace themes = riftwii::wii::themes;
 	cancelled = false;
 	std::string folder;
-	bool done = false;
 	{
 		// The bar before the box, so it lasts until the box is off the screen.
 		ProgressBar bar(56, 280, 528);
@@ -17096,7 +22111,7 @@ static bool InstallThemeWithProgress(std::size_t index, const std::string& name,
 		ResumeGui();
 		int shownPercent = -1;
 		int shownStage = -1;
-		while (!done) {
+		while (true) {
 			usleep(50000);
 			HaltGui();
 			themes::Pump();
@@ -17118,7 +22133,6 @@ static bool InstallThemeWithProgress(std::size_t index, const std::string& name,
 				box.SetBody(tr("Stopping..."));
 			}
 			if (themes::TakeInstall(folder, error)) {
-				done = true;
 				break;
 			}
 			ResumeGui();
@@ -17185,7 +22199,7 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 			const themes::Installed state = themes::InstalledState(i);
 			FlowRow row;
 			row.kind = FlowRow::Kind::Action;
-			row.label = FlatCapped(listing[i].name, 26);
+			row.label = FlatCapped(listing[i].name, 48);
 			row.value = statusName(state);
 			row.on = state == themes::Installed::Current;
 			rows.push_back(row);
@@ -17201,11 +22215,10 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 	countTxt.SetPosition(-40, 40);
 	NoteCard noteCard;
 	// The list on the left, the focused theme's preview and facts on the right.
-	GuiFlowList list(44, 84, 340, 5);
-	list.SetCards(true);
+	GuiFlowList list(40, 84, 368, 5);
 	list.SetRows(&rows);
 	list.Select(0);
-	constexpr int kPreviewX = 410, kPreviewY = 92;
+	constexpr int kPreviewX = 600 - ThemePreview::kWidth, kPreviewY = 92;  // its right edge on the page's, 600
 	ThemePreview preview(kPreviewX, kPreviewY, ThemePreview::kWidth, ThemePreview::kHeight);
 	riftwii::wii::BusyRing listBusy(320, 308);
 	riftwii::wii::BusyRing previewBusy(kPreviewX + ThemePreview::kWidth / 2, kPreviewY + 28, false);
@@ -17213,15 +22226,16 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 	Place(previewTxt, kPreviewX + 10, kPreviewY + ThemePreview::kHeight / 2 - 9);
 	GuiText factsTxt("", 14, skin::kInkSoft);
 	Place(factsTxt, kPreviewX, kPreviewY + ThemePreview::kHeight + 10);
-	factsTxt.SetWrap(true, 190, 4);
-	GuiText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
+	factsTxt.SetWrap(true, ThemePreview::kWidth, 4);
+	RollingText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
+	prompts.Add("B", tr("Back"));
 	prompts.Add("A", tr("Select"));
 
 	build();
@@ -17284,8 +22298,6 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 				listShown = true;
 				rebuild(0);
 				shownRow = -2;
-				if (state == themes::ListState::Failed)
-					say(tr("Could not get the list of themes: {1}", {FlatCapped(listError, 100)}));
 				countTxt.SetText(state == themes::ListState::Ready
 					? (count == 1 ? std::string(tr("1 theme")) : std::string(tr("{1} themes", {std::to_string(count)}))).c_str() : "");
 			}
@@ -17374,7 +22386,6 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 					// What was pressed in the popup is not this page's.
 					list.GetClicked();
 					list.GetClickedBack();
-					prompts.GetClicked();
 					backBtn.button.ResetState();
 					rebuild(acted);
 					shownRow = acted;  // the note below stays
@@ -17387,14 +22398,12 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 							tr("{1} could not be installed: {2}. Nothing was changed.", {name, FlatCapped(error, 120)}), tr("OK"));
 						list.GetClicked();
 						list.GetClickedBack();
-						prompts.GetClicked();
 						backBtn.button.ResetState();
 						say(tr("{1} was not installed.", {name}));
 					}
 				}
 			}
 		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
 		if (backBtn.Clicked()) done = true;
 		ResumeGui();
 	}
@@ -17406,6 +22415,88 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 }
 
 // ---------------------------------------------------------------------------
+// Rift Store (Settings > Online): the app store, which is the appstore
+// plugin's own screen (docs/APPSTORE.md), so the DOL carries none of its
+// pages. Called and returns with the GUI running; true when apps were
+// installed or removed. `checkUpdate`: RiftWii's own page in the store
+// asked for RiftWii's update check (CheckForUpdateFromStore runs it).
+static bool MenuAppStore(bool& checkUpdate, const std::string& gameId, const std::string& gameName)
+{
+	checkUpdate = false;
+	rwp_appstore_request request;
+	std::memset(&request, 0, sizeof(request));
+	request.size = sizeof(request);
+	request.console = riftwii::wii::is_wii_u() ? RWP_CONSOLE_VWII : RWP_CONSOLE_WII;
+	std::snprintf(request.game_id, sizeof(request.game_id), "%s", gameId.c_str());
+	std::snprintf(request.game_name, sizeof(request.game_name), "%s", gameName.c_str());
+	std::string message;
+	const int32_t result = riftwii::wii::plugin::Launch("appstore", &request, sizeof(request), message);
+	// Its code and memory go back as soon as it is closed.
+	riftwii::wii::plugin::ShutdownAll("the app store closed");
+	if (result == RWP_LAUNCH_DONE) {
+		checkUpdate = request.check_update != 0;
+		return request.changed != 0;
+	}
+	if (message.empty())
+		message = request.error[0] ? tr("The Rift Store could not open: {1}", {request.error}) : tr("The Rift Store could not open.");
+	logf("App store: %s\n", request.error[0] ? request.error : "it could not open");
+	HaltGui();
+	ShowPopup(tr("Rift Store"), message, tr("OK"));
+	ResumeGui();
+	return false;
+}
+
+// RiftWii's own page in the Rift Store: the same check as Settings > Online >
+// Check for updates, and the same install (RunUpdate, which brings the
+// channel up to date too). The store never installs RiftWii itself. Called
+// with the GUI halted; a restart into the new version is left in
+// g_startUpdate for Home or Settings to carry out.
+// Settings keeps its busy indicator through the installer. The Store
+// closes its question and releases the indicator before opening another.
+static std::string UpdateCheckMessage(bool fromStore)
+{
+	std::string latest, error;
+	bool newer = false;
+	bool ok;
+	const auto check = [&] {
+		ResumeGui();
+		ok = riftwii::wii::CheckForUpdate(true, latest, newer, error);
+		HaltGui();
+	};
+	if (fromStore) {
+		PopupBox box(tr("Rift Store"), tr("Asking GitHub..."));
+		BusyScope busy;
+		check();
+		box.Close();
+	} else {
+		check();
+	}
+	if (fromStore) {
+		logf("Rift Store: RiftWii's update check from its page: %s\n",
+			!ok ? error.c_str() : newer ? latest.c_str() : "no newer version");
+	} else if (!ok) {
+		logf("Update check: %s\n", error.c_str());
+	}
+	// Leave room for the TLS reason after the host and error number.
+	if (!ok) return tr("Could not check: {1}", {FlatCapped(error, 220)});
+	if (newer) {
+		RunUpdate(latest);
+		if (fromStore || g_startUpdate) return {};
+		return riftwii::wii::UpdateInstalled(latest)
+			? tr("RiftWii {1} is installed. Start RiftWii again to use it.", {latest})
+			: tr("RiftWii {1} is out: {2}", {latest, riftwii::wii::kReleasesPage});
+	}
+	if (latest.empty()) return tr("No release is out yet. This is RiftWii {1}.", {RIFTWII_VERSION});
+	return tr("RiftWii {1} is the newest version.", {RIFTWII_VERSION});
+}
+
+static void CheckForUpdateFromStore()
+{
+	const std::string result = UpdateCheckMessage(true);
+	if (!result.empty()) ShowPopup(tr("Rift Store"), result, tr("OK"));
+}
+
+// ---------------------------------------------------------------------------
 // My RiiTag (Settings > Online): the player's tag, the picture
 // riitag.t0g3pii.de draws for riitag_id in settings.txt, downloaded each
 // visit (wii/menu/riitagview.hpp). A downloads it again.
@@ -17413,10 +22504,10 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 // What the My RiiTag row says, and why it does nothing when it can't.
 static std::string RiiTagNote(const riftwii::LoaderSettings& settings)
 {
-	if (!settings.online) return tr("Downloads are off. Turn on Settings > Online > Downloads first.");
+	if (!settings.online) return tr("Turn on Downloads in Settings > Online first.");
 	if (settings.riitag_id.empty())
-		return tr("Shows your RiiTag. Put riitag_id = <your Discord ID> in sd:/riftwii/settings.txt first (Discord: Settings > Advanced > Developer Mode, then Copy User ID).");
-	return tr("Shows your RiiTag, downloaded from riitag.t0g3pii.de.");
+		return tr("To see your RiiTag, set riitag_id to your Discord user ID in sd:/riftwii/settings.txt.");
+	return tr("See the game you last played on your RiiTag.");
 }
 
 // The tag at its own shape: kRiiTagShownWidth x kRiiTagShownHeight is
@@ -17460,15 +22551,16 @@ static void MenuRiiTag(const std::string& discordId)
 	pictureTxt.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	pictureTxt.SetPosition(0, RiiTagPicture::kY + riftwii::kRiiTagShownHeight / 2 - 10);
 	NoteCard noteCard;
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	const int promptRefresh = prompts.Add("A", tr("Refresh"));
+	prompts.Add("B", tr("Back"));
+	prompts.Add("A", tr("Refresh"));
 	SkinButton refreshBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
 		WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A, WIIDRC_BUTTON_A);
 	HideButton(refreshBtn);
@@ -17519,9 +22611,6 @@ static void MenuRiiTag(const std::string& discordId)
 
 		bool refresh = refreshBtn.Clicked();
 		refreshBtn.button.ResetState();
-		const int pressed = prompts.GetClicked();
-		if (pressed == promptBack) backBtn.PressSilently();
-		if (pressed >= 0 && pressed == promptRefresh) refresh = true;
 		if (backBtn.Clicked()) done = true;
 		else if (refresh && state != riitag::TagState::Loading) startAsked = true;
 		ResumeGui();
@@ -17547,7 +22636,8 @@ static void MenuParentalControls()
 	const auto save = [&](const std::function<void()>& undo) {
 		if (riftwii::wii::SaveSettings()) return true;
 		undo();
-		ShowPopup(tr("Parental controls"), tr("Cannot write sd:/riftwii/settings.txt"), tr("OK"));
+		std::string failure = SettingsWriteFailureText();
+		ShowPopup(tr("Parental controls"), failure.c_str(), tr("OK"));
 		return false;
 	};
 	// A new PIN, typed twice; "" when cancelled or the two differ (said).
@@ -17555,17 +22645,17 @@ static void MenuParentalControls()
 		std::string first;
 		while (true) {
 			first = TypePin(tr("New PIN"),
-				tr("Pick four digits a child won't guess. Only a scrambled form of them is kept on the SD card."));
+				tr("Choose four digits that are hard to guess."));
 			if (first.empty()) return std::string();
 			const std::string warning = GuessablePinWarning(first);
 			if (warning.empty()) break;
 			// No (or B) is back to the pad, for other digits.
 			if (ShowPopup(tr("New PIN"), warning, tr("Yes"), tr("No")) == 0) break;
 		}
-		const std::string again = TypePin(tr("Type the new PIN again"), tr("The same four digits, to be sure."));
+		const std::string again = TypePin(tr("Type the new PIN again"), tr("Enter the same four digits."));
 		if (again.empty()) return std::string();
 		if (again != first) {
-			ShowPopup(tr("PIN not changed"), tr("The two PINs were not the same. Nothing was changed."), tr("OK"));
+			ShowPopup(tr("PIN not changed"), tr("The two PINs didn't match."), tr("OK"));
 			return std::string();
 		}
 		return first;
@@ -17596,22 +22686,21 @@ static void MenuParentalControls()
 			help.push_back(note);
 		};
 		add(FlowRow::Kind::Action, tr("PIN"), active ? tr("Change") : tr("Set"), active,
-			active ? tr("Parental controls are on. Change the four-digit PIN they ask for.")
-				: tr("Parental controls are off. Set a four-digit PIN to turn them on."));
+			active ? tr("Change the four-digit PIN.")
+				: tr("Set a four-digit PIN to turn on parental controls."));
 		add(FlowRow::Kind::Option, tr("Games rated too old"), modeName(), settings.parental_mode == "hide",
-			tr("Lock them: they stay on Home and ask for the PIN to start. Hide them: they are left off Home, and still ask for the PIN if started another way (a disc)."));
+			tr("Locked games need the PIN to start. Hidden games also disappear from Home."));
 		add(FlowRow::Kind::Option, tr("Highest age allowed"), std::to_string(settings.parental_age), true,
-			tr("Games rated for players older than this need the PIN. The rating is GameTDB's, as the game's About page shows it."));
+			tr("Games rated above this age need the PIN."));
 		add(FlowRow::Kind::Option, tr("Games with no rating"), unratedName(), settings.parental_unrated == "restrict",
-			tr("Ratings come from GameTDB's database ({1} in {2} > {3}), read for a game when it starts or its About page opens. Treat as too old locks or hides the others too.",
-				{tr("Downloads"), tr("Settings"), tr("Online")}));
+			tr("Choose whether games with no age rating need the PIN."));
 		add(FlowRow::Kind::Option, tr("HOME Menu buttons"), exitsName(), settings.parental_exits != "show",
-			tr("The HOME Menu's Homebrew Channel and Priiloader (or Restart) buttons, where a press can delete apps or change the Wii. Ask for the PIN, or hide them and keep only Wii Menu and Power off."));
+			tr("Hide extra HOME Menu buttons or make them ask for the PIN."));
 		add(FlowRow::Kind::Option, tr("Settings"), settings.parental_settings == "pin" ? tr("Ask for the PIN") : tr("No PIN"),
 			settings.parental_settings == "pin",
-			tr("Ask for the PIN before Settings opens from Home. This page always asks."));
+			tr("Choose whether opening Settings from Home needs the PIN. This page always needs it."));
 		add(FlowRow::Kind::Action, tr("Turn off parental controls"), tr("Turn off"), false,
-			tr("Removes the PIN, and with it every lock. Deleting the parental_pin line in sd:/riftwii/settings.txt does the same."));
+			tr("Remove the PIN and unlock all games."));
 		rows.back().dim = !active;
 	};
 	build();
@@ -17629,7 +22718,7 @@ static void MenuParentalControls()
 				if (save([&]() { settings.parental_pin = before; })) {
 					logf("Parental controls: a PIN was %s\n", before.empty() ? "set" : "changed");
 					ShowPopup(tr("Parental controls are on"),
-						tr("Games rated above the age you pick ask for this PIN. To turn the controls off without it, delete the parental_pin line in sd:/riftwii/settings.txt."),
+						tr("Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."),
 						tr("OK"));
 				}
 				break;
@@ -17659,10 +22748,7 @@ static void MenuParentalControls()
 			case kExits: {
 				static const char* const kExitChoices[] = {"show", "pin", "hide"};
 				const std::string before = settings.parental_exits;
-				std::size_t at = 0;
-				while (at < 3 && before != kExitChoices[at]) ++at;
-				at = direction < 0 ? (at + 2) % 3 : (at + 1) % 3;
-				settings.parental_exits = kExitChoices[at];
+				settings.parental_exits = StepValue(kExitChoices, before, direction < 0 ? -1 : 1);
 				if (save([&]() { settings.parental_exits = before; }))
 					logf("Parental controls: the Homebrew Channel and Priiloader buttons are %s\n",
 						settings.parental_exits == "hide" ? "hidden" : settings.parental_exits == "pin" ? "behind the PIN" : "shown");
@@ -17694,11 +22780,110 @@ static void MenuParentalControls()
 	});
 }
 
-// One section of Settings (the hub's tile): its rows only. `backToHub`:
-// left with Back, for the hub (any other way out goes where it says).
-static int MenuSettingsSection(FrontendState& state, SettingsSection section, bool& backToHub)
+// What Settings' two-pane page tells the loop around it (MenuSettings):
+// whether it is coming back from the search (its slide), and whether it
+// is leaving for the search. `section` out: the section lit when it left.
+struct SettingsPaneState {
+	bool fromSearch = false;
+	bool searchAsked = false;
+	int section = 0;
+	// The page asks to be built again (a change of language or of the menu's
+	// shape or size moves everything): with the side and the row it was on.
+	bool redo = false;
+	int side = 0;
+	std::array<int, static_cast<std::size_t>(SettingsSection::Count)> rowMemory{};
+	// A note the rebuild must not lose (the Korean font notice or a save
+	// error after a change of language): shown on the new page until the
+	// focus moves.
+	std::string notice;
+};
+
+// Keep the same starting choices through search and layout rebuilds. A
+// choice left for the next start does not ask again on an unchanged visit.
+struct SettingsRestartChoices {
+	std::string theme;
+	std::string font;
+	int iosSlot;
+	bool geckoLog;
+	// Turning the log on starts it at once, so "running but set to off" on
+	// entry means an earlier visit already chose Later.
+	bool geckoRunning;
+};
+
+// What each section holds, in a line: the note while its name is lit, and
+// the note of the Exit button.
+static const char* SectionAbout(int index)
+{
+	if (index >= 0 && index < static_cast<int>(SettingsSection::Count)) return kSections[index].note;
+	if (riftwii::parental_rules(riftwii::wii::Settings()).exits == riftwii::ParentalExits::Hidden)
+		return "Wii Menu or power off.";
+	return HomeRestartsConsole() ? "Homebrew Channel, Wii Menu, restart or power off."
+		: "Homebrew Channel, Wii Menu, Priiloader or power off.";
+}
+
+// Settings > Start at power-on (wii/storage/poweronboot.hpp): the row's note.
+static std::string PowerOnNote(riftwii::wii::PowerOnStart state)
+{
+	if (state == riftwii::wii::PowerOnStart::UnknownSettings)
+		return tr("RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.");
+	if (state == riftwii::wii::PowerOnStart::Unfinished)
+		return tr("A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.");
+	if (state == riftwii::wii::PowerOnStart::OtherProgram)
+		return tr("Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.");
+	return tr("When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.");
+}
+
+// What turning it on or off did.
+static std::string PowerOnResult(riftwii::wii::PowerOnError error, bool turnedOn)
+{
+	switch (error) {
+		case riftwii::wii::PowerOnError::None:
+			return turnedOn ? tr("On. Priiloader starts RiftWii the next time you turn on the Wii.")
+				: tr("Off. Priiloader starts what it started before.");
+		case riftwii::wii::PowerOnError::NoInstaller:
+			return tr("This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.");
+		case riftwii::wii::PowerOnError::BadInstaller:
+			return tr("The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.");
+		case riftwii::wii::PowerOnError::NoSettings:
+			return tr("Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.");
+		case riftwii::wii::PowerOnError::UnknownSettings:
+			return PowerOnNote(riftwii::wii::PowerOnStart::UnknownSettings);
+		case riftwii::wii::PowerOnError::Refused:
+			return tr("The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.");
+		case riftwii::wii::PowerOnError::BackupFailed:
+			return tr("The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::CardWriteFailed:
+			return tr("RiftWii couldn't write to the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::ReadFailed:
+			return tr("RiftWii couldn't read Priiloader's files, so nothing was changed.");
+		case riftwii::wii::PowerOnError::BackupUnreadable:
+			return tr("RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::OutOfMemory:
+			return tr("RiftWii ran out of memory. Restart RiftWii, then try again.");
+		case riftwii::wii::PowerOnError::WriteFailed:
+		default:
+			return tr("Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was.");
+	}
+}
+
+// Settings: the sections in a list on the left, the lit section's rows on
+// the right (they follow the focus before A is pressed). `section` is the
+// one lit first. Left and Right go between the two sides, Up and Down move
+// within one, A changes the lit row (or opens the lit section), B goes
+// from the rows back to the list and from the list out (MENU_SOURCE).
+// SettingsSection::Count is Settings' search: every section's rows that
+// match what the player types first, in a single list (the search button;
+// `backToHub` there: left with Back, for the two-pane page).
+static int MenuSettingsSection(FrontendState& state, SettingsSection section, bool& backToHub,
+	const SettingsRestartChoices& onEntry, SettingsPaneState* pane = nullptr)
 {
 	int menu = MENU_NONE;
+	const bool searching = section == SettingsSection::Count;
+	const bool twoPane = !searching;
+	// 0: the list of sections has the focus, 1: its rows.
+	int side = twoPane && pane ? pane->side : 0;
+	bool redoPane = false;  // a change that needs the page's geometry and texts again
+	std::string query;
 	riftwii::LoaderSettings& settings = riftwii::wii::Settings();
 	// The theme and font this run of the menu shows (read at the first
 	// visit, before anything here changes them): stepping through them
@@ -17720,15 +22905,424 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kNetTest, kNames, kRiiTag, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kIos, kNet, kResync, kWads, kDiscCopy,
-		kMissingCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading };
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kUsbGames, kStartScan, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
+		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kNone, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
+	const bool channelNewer = riftwii::wii::ChannelUpdateAvailable(channelVersion);
 	std::string channelWhy;
 	const bool channelCan = riftwii::wii::ChannelInstallerPresent(channelWhy);
+	// Settings > Start at power-on, shown only where Priiloader is installed.
+	// Not looked for while the drive scan runs (as HomeRestartsConsole): the
+	// look shares the scan's NAND permission patch and could close it. The
+	// row appears when the scan is done (the loop below looks then).
+	bool powerOnLooked = riftwii::wii::DriveScanDone();
+	riftwii::wii::PowerOnStart powerOn = powerOnLooked ? riftwii::wii::ReadPowerOnStart()
+		: riftwii::wii::PowerOnStart::NoPriiloader;
+	// Plain, translated descriptions let search find a setting by what it does.
+	const auto searchDescription = [](RowAction a) -> std::string {
+		switch (a) {
+			case kEmulators: return tr("Default options for installed emulators.");
+			case kLanguage: return tr("The language the menu is written in.");
+			case kWidth: return tr("How wide the game's picture is drawn.");
+			case kDeflicker: return tr("Softens the picture to hide flicker.");
+			case kBorders: return tr("Removes black bars at the picture's edges.");
+			case kVideoMode: return tr("The TV signal games use: 60 Hz, 50 Hz, 480p or 240p.");
+			case kAspect: return tr("Makes games use 4:3 or widescreen.");
+			case kGameLanguage: return tr("The language games are told to use.");
+			case kGameCios: return tr("The system software games run under.");
+			case kWiiSaves: return tr("Where Wii games keep their saves.");
+			case kEmuNandFolder: return tr("Which drive holds the copy of the Wii's memory.");
+			case kEmuNandKeeps: return tr("What the copy of the Wii's memory keeps.");
+			case kEmuNandManager: return tr("Install WADs, or copy saves and Miis.");
+			case kNonGames: return tr("Lists the Wii's own channels on Home too.");
+			case kServer: return tr("The online service that replaces Nintendo's.");
+			case kReturnTo: return tr("Where you go when you quit a game.");
+			case kLeaveButtons: return tr("Which buttons take you out of a game.");
+			case kShots: return tr("Take pictures while you play.");
+			case kGcCard: return tr("Which memory card GameCube games use.");
+			case kGcBackups: return tr("Copies GameCube saves before each game starts.");
+			case kDiscLight: return tr("Blinks the disc slot while a game loads.");
+			case kNintendontSaves: return tr("Copy your saves over from Nintendont.");
+			case kParental: return tr("Lock games by age rating with a PIN.");
+			case kGcAdapter: return tr("GameCube controllers through a USB adapter.");
+			case kGcRumble: return tr("Lets GameCube controllers rumble.");
+			case kWiiRumble: return tr("Lets Wii Remotes rumble.");
+			case kGcTest: return tr("See what your USB controllers are pressing.");
+			case kGcCalibrate: return tr("Fix worn sticks and triggers.");
+			case kNintendontImport: return tr("Copy controller layouts from Nintendont.");
+			case kUsbInput: return tr("Use USB controllers, keyboards and mice.");
+			case kHomeTiles: return tr("How games look on Home.");
+			case kChannelCorners: return tr("How round the Channels view's tiles are.");
+			case kChannelBackground: return tr("A white box behind channel banners.");
+			case kPagePeek: return tr("Shows the edges of the next and previous pages.");
+			case kGridSpacing: return tr("Smaller tiles with more room between them.");
+			case kHomeSource: return tr("Which games Home shows.");
+			case kHomeSort: return tr("The order games are listed in.");
+			case kHomeStart: return tr("Which page Home opens on.");
+			case kStartLastGame: return tr("Starts your last game after a short countdown.");
+			case kShowHidden: return tr("Shows the games you hid from Home.");
+			case kPlayHistory: return tr("Counts the games you play, for Recently played.");
+			case kDiscTile: return tr("Shows the disc drive on Home.");
+			case kWidescreen: return tr("Draws the menu for a 4:3 or a 16:9 TV.");
+			case kScreenSize: return tr("Shrinks the menu if your TV cuts off its edges.");
+			case kTheme: return tr("The menu's colors, pictures and sounds.");
+			case kThemeBrowse: return tr("Download themes made by the community.");
+			case kClockFormat: return tr("12-hour or 24-hour time.");
+			case kNoClock: return tr("Turns off the clock on Home.");
+			case kFont: return tr("The letters the menu is written in.");
+			case kSounds: return tr("How loud the menu's clicks are.");
+			case kWiiSounds: return tr("Uses this Wii's own menu sounds.");
+			case kWiiMusic: return tr("Uses this Wii's own menu music.");
+			case kMusic: return tr("Plays music while the menu is open.");
+			case kMusicFile: return tr("Which song the menu plays.");
+			case kLaunchMusic: return tr("Keeps the music playing while a game starts.");
+			case kLaunchLog: return tr("What you see while a game starts.");
+			case kPageBannerSound: return tr("Plays a game's banner music on its page.");
+			case kDiscArt: return tr("Shows the game's disc on its page.");
+			case kIos: return tr("The system software the menu runs under.");
+			case kNone: return tr("No d2x cIOS was found.");
+			case kSdGames: return tr("Whether games are looked for on the SD card.");
+			case kUsbGames: return tr("Whether a USB drive is looked for.");
+			case kStartScan: return tr("Whether RiftWii looks for games each time it starts.");
+			case kGameFolders: return tr("More folders to look for games in.");
+			case kPackFolder: return tr("Where to look for Riivolution XML files first.");
+			case kNetworkShares: return tr("Network shares");
+			case kRescan: return tr("Reads your drives again.");
+			case kPartitionFailures: return tr("Some USB partitions could not be read.");
+			case kNet: return tr("Finds mod packs shared from a PC.");
+			case kResync: return tr("Copies network packs again on the next launch.");
+			case kDiscCopy: return tr("Copies a Wii disc to your USB drive or SD card.");
+			case kOnline: return tr("Lets RiftWii download names, covers and updates.");
+			case kEmulatorCovers: return tr("Downloads covers for emulator games.");
+			case kSteamGridCovers: return tr("Extra covers from SteamGridDB.");
+			case kSteamGridKey: return tr("Your SteamGridDB key.");
+			case kSteamGridClear: return tr("Removes your SteamGridDB key.");
+			case kAppStore: return tr("Download homebrew apps.");
+			case kNames: return tr("Downloads the newest game names.");
+			case kNetTest: return tr("Checks that the Wii is online.");
+			case kMissingCovers: return tr("Downloads covers Home doesn't have yet.");
+			case kAll3dCovers: return tr("Downloads a 3D cover for every game.");
+			case kRiiTag: return tr("Shows your RiiTag.");
+			case kUpdate: return tr("Checks for a newer version of RiftWii.");
+			case kTests: return tr("Test switches are turning parts of RiftWii off.");
+			case kGeckoLog: return tr("Sends RiftWii's log to a USB Gecko.");
+			case kWiirdDebugger: return tr("Starts games with the WiiRD debugger.");
+			case kReport: return tr("Sends a report to help fix a problem.");
+			case kWhatsNew: return tr("What changed in this version.");
+			case kUsbHelp: return tr("How to set up a USB drive.");
+			case kTutorial: return tr("A short tour of RiftWii.");
+			case kWiiChannel: return tr("Start RiftWii from the Wii Menu.");
+			case kPowerOn: return tr("Starts RiftWii when the Wii is turned on.");
+			case kResetAll: return tr("Puts every setting back as it came.");
+			case kCredits: return tr("Who made RiftWii's parts, and its license.");
+			default: return "";
+		}
+	};
+	const auto isAdvanced = [](RowAction a) {
+		switch (a) {
+			case kGameCios: case kIos: case kNone: case kEmuNandFolder: case kEmuNandKeeps: case kGeckoLog:
+			case kWiirdDebugger: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNet:
+			case kResync: case kChannelCorners: case kNonGames: case kLeaveButtons:
+				return true;
+			default:
+				return false;
+		}
+	};
+	// Words a player may search by that the row's name and line do not
+	// have (English; the translated name and line are searched too).
+	const auto keywords = [](RowAction a) -> const char* {
+		switch (a) {
+			case kWidth: return "video picture screen tv";
+			case kDeflicker: return "video picture blur filter";
+			case kBorders: return "video picture black bars";
+			case kVideoMode: return "video picture tv ntsc pal 480p 240p hz progressive";
+			case kAspect: return "video picture widescreen 16:9 4:3 tv";
+			case kLanguage: case kGameLanguage: return "language";
+			case kGameCios: case kIos: return "cios ios d2x";
+			case kWiiSaves: return "save saves nand";
+			case kEmuNandFolder: case kEmuNandKeeps: case kEmuNandManager: return "nand emunand saves wad";
+			case kServer: return "online wiimmfi wfc wiilink riftwii nossl ssl https";
+			case kGcCard: return "memory card save saves gamecube";
+			case kGcBackups: return "memory card backup save saves restore gamecube";
+			case kNintendontSaves: return "memory card save saves nintendont import";
+			case kGcAdapter: return "gamecube controller adapter usb";
+			case kGcRumble: case kWiiRumble: return "rumble vibration controller";
+			case kGcCalibrate: return "controller stick drift calibrate";
+			case kNintendontImport: return "controller layout ini import";
+			case kUsbInput: return "usb controller keyboard mouse";
+			case kHomeTiles: return "layout view covers grid shelf";
+			case kHomeSort: return "home order sort";
+			case kReturnTo: return "quit exit game wii menu";
+			case kWidescreen: return "video 16:9 4:3 tv";
+			case kScreenSize: return "video overscan tv edges";
+			case kTheme: case kThemeBrowse: return "look colors colours";
+			case kSounds: case kWiiSounds: case kMusic: case kMusicFile: case kLaunchMusic: case kPageBannerSound:
+				return "sound audio music volume";
+			case kShots: return "screenshot picture";
+			case kParental: return "pin lock age kids children";
+			case kOnline: case kNetTest: return "internet network wifi download";
+			case kUpdate: return "update version";
+			case kReport: return "bug problem help";
+			case kSdGames: case kUsbGames: case kStartScan: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
+			case kDiscCopy: return "rip dump disc copy";
+			case kClockFormat: case kNoClock: return "time clock";
+			case kFont: return "text letters";
+			case kResetAll: return "default reset";
+			case kPowerOn: return "priiloader autoboot boot startup power";
+			default: return "";
+		}
+	};
+	// Settings' search: every word typed is in the row's name, its line,
+	// its section's name or its other words (letters compared without case).
+	// The keyboard has a to z only, so accented letters are compared as the
+	// plain letter: a French player finds "écran" by typing "ecran".
+	const auto lowerAscii = [](const std::string& text) {
+		// UTF-8 C3 80 to C3 BF (À to ÿ), as plain letters; "" keeps the letter.
+		static const char* const kLatin1[64] = {
+			"a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+			"d", "n", "o", "o", "o", "o", "o", "", "o", "u", "u", "u", "u", "y", "", "ss",
+			"a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+			"d", "n", "o", "o", "o", "o", "o", "", "o", "u", "u", "u", "u", "y", "", "y"};
+		std::string folded;
+		folded.reserve(text.size());
+		for (std::size_t i = 0; i < text.size(); ++i) {
+			const unsigned char c = static_cast<unsigned char>(text[i]);
+			const unsigned char next = i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0;
+			const bool latin1 = c == 0xC3 && next >= 0x80 && next <= 0xBF && kLatin1[next - 0x80][0] != '\0';
+			const bool oeLigature = c == 0xC5 && (next == 0x92 || next == 0x93);  // Œ œ
+			if (latin1) {
+				folded += kLatin1[next - 0x80];
+				++i;
+			} else if (oeLigature) {
+				folded += "oe";
+				++i;
+			} else if (c >= 'A' && c <= 'Z') {
+				folded += static_cast<char>(c - 'A' + 'a');
+			} else {
+				folded += static_cast<char>(c);
+			}
+		}
+		return folded;
+	};
+	const auto hayOf = [&](const FlowRow& row, RowAction a, SettingsSection s) {
+		return lowerAscii(row.label + " " + searchDescription(a) + " " + SectionName(s) + " " + keywords(a));
+	};
+	const auto hayMatches = [](const std::string& hay, const std::string& typed) {
+		std::size_t at = 0;
+		bool any = false;
+		while (at < typed.size()) {
+			const std::size_t end = typed.find(' ', at);
+			const std::string word = typed.substr(at, end == std::string::npos ? std::string::npos : end - at);
+			at = end == std::string::npos ? typed.size() : end + 1;
+			if (word.empty()) continue;
+			any = true;
+			if (hay.find(word) == std::string::npos) return false;
+		}
+		return any;
+	};
+	// Every searchable row's words, kept by build() for the keyboard's keys.
+	std::vector<std::string> allHays;
+	const auto matchesQuery = [&](const FlowRow& row, RowAction a, SettingsSection s) {
+		return hayMatches(hayOf(row, a, s), lowerAscii(query));
+	};
+	// The values Games from offers (SD only while the SD card is searched,
+	// USB only while a USB drive is; GameCube always, as network shares can
+	// hold GameCube games) and the GameCube memory cards this console has:
+	// the picker lists these and the handlers step through or take them, so
+	// the two always agree.
+	const auto homeSourceChoices = [&]() {
+		std::vector<std::string> sources{"all"};
+		if (settings.sd_games != "off") sources.push_back("sd");
+		if (settings.usb_games != "off") sources.push_back("usb");
+		sources.push_back("wii");
+		sources.push_back("gamecube");
+		return sources;
+	};
+	const auto gcCardChoices = []() {
+		std::vector<std::string> cards{"own", "shared"};
+		// The real cards only where the Wii has GameCube slots.
+		if (!riftwii::wii::is_wii_u()) {
+			cards.push_back("real");
+			cards.push_back("real_b");
+		}
+		return cards;
+	};
+	static const char* const kSoundChoices[] = {"normal", "quiet", "off"};
+	static const char* const kAutoOnOff[] = {"auto", "on", "off"};
+	const auto themeFolders = [&] {
+		std::vector<std::string> folders{"default"};
+		for (const riftwii::wii::ThemeEntry& t : themes) folders.push_back(t.folder);
+		if (std::find(folders.begin(), folders.end(), settings.theme) == folders.end())
+			folders.push_back(settings.theme);
+		return folders;
+	};
+	// A choice's values in the order its handler steps through them, named
+	// (and each one's note, where it has one), and which is set: -1 for a
+	// row that is not a list. Picking value i steps the handler i - set.
+	const auto choicesOf = [&](RowAction a, std::vector<std::string>& labels, std::vector<std::string>& notes) -> int {
+		labels.clear();
+		notes.clear();
+		const auto fromList = [&](const auto& list, bool withGlobal, const std::string& value, const auto& name) {
+			const std::size_t first = withGlobal ? 0 : 1;
+			const std::size_t n = sizeof(list) / sizeof(list[0]);
+			int set = 0;
+			for (std::size_t i = first; i < n; ++i) {
+				if (value == list[i]) set = static_cast<int>(i - first);
+				labels.push_back(name(list[i]));
+			}
+			return set;
+		};
+		const auto two = [&](bool secondSet, const std::string& first, const std::string& second) {
+			labels = {first, second};
+			return secondSet ? 1 : 0;
+		};
+		switch (a) {
+			case kLanguage: return fromList(kLanguages, true, settings.language, LanguageName);
+			case kWidth: {
+				const int set = fromList(kWidths, false, settings.video_width, WidthName);
+				for (std::size_t i = 1; i < sizeof(kWidths) / sizeof(kWidths[0]); ++i) notes.push_back(WidthNote(kWidths[i]));
+				return set;
+			}
+			case kDeflicker: return fromList(kDeflickers, false, settings.deflicker, DeflickerName);
+			case kBorders: return fromList(kBorderModes, false, settings.borders, BordersName);
+			case kVideoMode: {
+				const int set = fromList(kVideoModes, false, settings.video_mode, VideoModeName);
+				for (std::size_t i = 1; i < sizeof(kVideoModes) / sizeof(kVideoModes[0]); ++i)
+					notes.push_back(VideoModeNote(kVideoModes[i], true));
+				return set;
+			}
+			case kAspect: return fromList(kAspects, false, settings.aspect, AspectName);
+			case kGameLanguage: return fromList(kGameLanguages, false, settings.game_language, GameLanguageName);
+			case kGameCios: return fromList(kCiosChoices, false, settings.game_cios, CiosName);
+			case kWiiSaves: {
+				const auto name = [](const std::string& v) { return std::string(tr(SaveLabel(v).c_str())); };
+				return fromList(kSavesEveryGameChoices, true, settings.saves_every_game, name);
+			}
+			case kEmuNandFolder: return fromList(kEmuNandFolderChoices, true, settings.emunand_folder, EmuNandFolderName);
+			case kEmuNandKeeps: return fromList(kEmuNandKeepChoices, true, settings.emunand_keeps, EmuNandKeepsName);
+			case kServer: return fromList(kServers, false, settings.wfc_server, ServerName);
+			case kChannelCorners:
+				return fromList(kChannelCornerChoices, true, settings.channel_corners, ChannelCornersName);
+			case kReturnTo:
+				return two(settings.return_to == "menu", tr("Back to RiftWii"),
+					tr("Wii Menu"));
+			case kLeaveButtons:
+				return two(settings.leave_buttons == "off", tr("HOME or buttons"), tr("HOME only"));
+			case kHomeStart:
+				return two(settings.home_start == "last", tr("First page"), tr("Last game"));
+			case kGridSpacing:
+				return two(settings.grid_spacing == "roomy", tr("Normal"), tr("Roomy"));
+			case kChannelBackground:
+				return two(settings.channel_background == "card", tr("Transparent"), tr("White"));
+			case kLaunchMusic:
+				return two(settings.launch_music == "off", tr("Keep playing"), tr("Fade out"));
+			case kLaunchLog:
+				return two(settings.launch_log == "on", tr("Game's box"), tr("Log"));
+			case kFont:
+				return two(settings.menu_font == "wii", "RiftWii", tr("Wii Menu"));
+			case kSdGames:
+				return two(settings.sd_games == "off", tr("Look for them"), tr("Don't look"));
+			case kUsbGames:
+				return two(settings.usb_games == "off", tr("Look for them"), tr("Don't look"));
+			case kStartScan:
+				return two(settings.start_scan == "off", tr("On"), tr("Off"));
+			case kHomeSource: {
+				const std::vector<std::string> sources = homeSourceChoices();
+				int set = 0;
+				for (std::size_t i = 0; i < sources.size(); ++i) {
+					if (settings.home_source == sources[i]) set = static_cast<int>(i);
+					labels.push_back(HomeSourceName(sources[i]));
+					notes.push_back(HomeSourceNote(sources[i]));
+				}
+				return set;
+			}
+			case kHomeSort: {
+				int set = 0;
+				for (int i = 0; i < 4; ++i) {
+					if (settings.home_sort == kHomeSorts[i]) set = i;
+					labels.push_back(HomeSortName(kHomeSorts[i]));
+				}
+				return set;
+			}
+			case kSounds: {
+				int set = 0;
+				for (int i = 0; i < 3; ++i) {
+					if (settings.menu_sounds == kSoundChoices[i]) set = i;
+					labels.push_back(MenuSoundsName(kSoundChoices[i]));
+				}
+				return set;
+			}
+			case kHomeTiles: {
+				// NextHomeTiles' order, from Covers.
+				std::string tiles = "covers";
+				int set = 0;
+				for (int i = 0; i < 6; ++i) {
+					if (settings.home_tiles == tiles) set = i;
+					labels.push_back(HomeTilesName(tiles));
+					notes.push_back(HomeTilesNote(tiles));
+					tiles = NextHomeTiles(tiles);
+				}
+				return set;
+			}
+			case kWidescreen: {
+				labels = {tr("Automatic"), "16:9", "4:3"};
+				return settings.menu_widescreen == "on" ? 1 : settings.menu_widescreen == "off" ? 2 : 0;
+			}
+			case kScreenSize: {
+				for (int size = 80; size <= 100; size += 5) labels.push_back(std::to_string(size) + "%");
+				const int set = (settings.screen_size - 80) / 5;
+				return set < 0 ? 0 : set > 4 ? 4 : set;
+			}
+			case kClockFormat: {
+				labels = {tr("Automatic"), tr("12-hour"), tr("24-hour")};
+				return settings.clock == "12" ? 1 : settings.clock == "24" ? 2 : 0;
+			}
+			case kWiirdDebugger: {
+				labels = {tr("Off"), tr("On"), tr("Pause at start")};
+				return settings.wiird_debugger == "on" ? 1 : settings.wiird_debugger == "pause" ? 2 : 0;
+			}
+			case kGcAdapter: {
+				labels = {tr("Automatic"), tr("On"), tr("Off")};
+				for (const char* v : kAutoOnOff) notes.push_back(AdapterNote(v));
+				return settings.gc_adapter == "on" ? 1 : settings.gc_adapter == "off" ? 2 : 0;
+			}
+			case kGcCard: {
+				const std::vector<std::string> cards = gcCardChoices();
+				int set = 0;
+				for (std::size_t i = 0; i < cards.size(); ++i) {
+					if (settings.gc_card == cards[i]) set = static_cast<int>(i);
+					labels.push_back(GcCardName(cards[i]));
+				}
+				return set;
+			}
+			case kTheme: {
+				const auto folders = themeFolders();
+				int set = 0;
+				for (std::size_t i = 0; i < folders.size(); ++i) {
+					if (settings.theme == folders[i]) set = static_cast<int>(i);
+					labels.push_back(themeName(folders[i]));
+				}
+				return set;
+			}
+			case kIos: {
+				int set = 0;
+				for (std::size_t i = 0; i < iosChoices.size(); ++i) {
+					if (iosChoices[i] == iosSlot) set = static_cast<int>(i);
+					labels.push_back(MenuIosLabel(iosChoices[i]));
+					notes.push_back(MenuIosNote(iosChoices[i]));
+				}
+				return set;
+			}
+			default:
+				return -1;
+		}
+	};
 	std::vector<FlowRow> rows;
 	std::vector<RowAction> actions;
+	std::string steamGridSuffixCached;
+	bool steamGridStale = true;
 	const auto build = [&]() {
 		rows.clear();
 		actions.clear();
@@ -17742,18 +23336,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			rows.push_back(row);
 			actions.push_back(action);
 		};
-		// A group's name: a larger row the focus passes over.
-		const auto heading = [&](const char* name) {
-			FlowRow row;
-			row.kind = FlowRow::Kind::Info;
-			row.heading = true;
-			row.label = name;
-			rows.push_back(row);
-			// Its own: kNone's note is the Menu IOS row's ("No d2x cIOS was
-			// found"), which a heading under the pointer showed.
-			actions.push_back(kHeading);
+		// A command's verb goes on a button. Rows for opening a page or
+		// editing a setting use the regular Action row with a chevron instead.
+		const auto command = [&](const std::string& label, const std::string& verb, RowAction action, bool dim = false) {
+			option(label, verb, false, action, FlowRow::Kind::Action);
+			rows.back().button = true;
+			rows.back().dim = dim;
 		};
-		heading(tr("Games"));
 		option(tr("Emulators"), tr("Open"), false, kEmulators, FlowRow::Kind::Action);
 		option(tr("Picture width"), WidthName(settings.video_width), settings.video_width != "game", kWidth);
 		option(tr("Deflicker"), DeflickerName(settings.deflicker), settings.deflicker != "game", kDeflicker);
@@ -17767,6 +23356,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			kWiiSaves);
 		option(tr("Emulated NAND"), EmuNandFolderName(settings.emunand_folder), settings.emunand_folder != "gx",
 			kEmuNandFolder);
+		option(tr("Manage emulated NAND"), tr("Open"), false, kEmuNandManager, FlowRow::Kind::Action);
 		option(tr("NAND keeps"), EmuNandKeepsName(settings.emunand_keeps), settings.emunand_keeps != "saves",
 			kEmuNandKeeps);
 		option(tr("Show non-game channels"), settings.nand_non_games ? tr("On") : tr("Off"),
@@ -17776,27 +23366,17 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			settings.return_to != "menu", kReturnTo);
 		option(tr("Leaving a game"), settings.leave_buttons == "off" ? tr("HOME only") : tr("HOME or buttons"),
 			settings.leave_buttons == "off", kLeaveButtons);
-		option(tr("In-game screenshots"), settings.screenshots == "demo" ? std::string("Demo")
-			: settings.screenshots == "on" ? tr("On") : tr("Off"), settings.screenshots != "off", kShots,
+		option(tr("In-game screenshots"), settings.screenshots == "on" ? tr("On") : tr("Off"),
+			settings.screenshots != "off", kShots,
 			FlowRow::Kind::Toggle);
 		option(tr("GameCube memory card"), GcCardName(settings.gc_card), settings.gc_card != "own", kGcCard);
 		option(tr("Back up GameCube saves"), settings.gc_backups == "off" ? tr("Off") : tr("On"), settings.gc_backups != "off",
 			kGcBackups, FlowRow::Kind::Toggle);
 		option(tr("Disc slot light"), settings.disc_light ? tr("On") : tr("Off"), settings.disc_light,
 			kDiscLight, FlowRow::Kind::Toggle);
-		FlowRow nintendontSaves;
-		nintendontSaves.kind = FlowRow::Kind::Action;
-		nintendontSaves.label = tr("Bring your Nintendont saves");
-		nintendontSaves.value = tr("Open");
-		rows.push_back(nintendontSaves);
-		actions.push_back(kNintendontSaves);
-		FlowRow parental;
-		parental.kind = FlowRow::Kind::Action;
-		parental.label = tr("Parental controls");
-		parental.value = settings.parental_pin.empty() ? tr("Off") : tr("On");
-		parental.on = !settings.parental_pin.empty();
-		rows.push_back(parental);
-		actions.push_back(kParental);
+		command(tr("Bring your Nintendont saves"), tr("Import"), kNintendontSaves);
+		option(tr("Parental controls"), settings.parental_pin.empty() ? tr("Off") : tr("On"),
+			!settings.parental_pin.empty(), kParental, FlowRow::Kind::Action);
 		option(tr("GameCube adapter"), settings.gc_adapter == "demo" ? std::string("Demo")
 			: settings.gc_adapter == "on" ? tr("On") : settings.gc_adapter == "off" ? tr("Off") : tr("Automatic"),
 			settings.gc_adapter != "off", kGcAdapter);
@@ -17804,28 +23384,20 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			kGcRumble, FlowRow::Kind::Toggle);
 		option(tr("Wii Remote rumble"), settings.wiimote_rumble == "off" ? tr("Off") : tr("On"),
 			settings.wiimote_rumble != "off", kWiiRumble, FlowRow::Kind::Toggle);
-		FlowRow gcTest;
-		gcTest.kind = FlowRow::Kind::Action;
-		gcTest.label = tr("Check USB controllers");
-		gcTest.value = tr("Test");
-		rows.push_back(gcTest);
-		actions.push_back(kGcTest);
-		FlowRow gcCalibrate;
-		gcCalibrate.kind = FlowRow::Kind::Action;
-		gcCalibrate.label = tr("Calibrate a GameCube controller");
-		gcCalibrate.value = tr("Open");
-		rows.push_back(gcCalibrate);
-		actions.push_back(kGcCalibrate);
+		command(tr("Test USB controllers"), tr("Test"), kGcTest);
+		option(tr("Calibrate GameCube pads"), tr("Open"), false, kGcCalibrate, FlowRow::Kind::Action);
+		// Here too, not only on the USB controllers check page: players
+		// coming from Nintendont look for it among the controller settings.
+		command(tr("Import from Nintendont"), tr("Import"), kNintendontImport);
 		option(tr("USB input devices"), settings.usb_input == "off" ? tr("Off") : tr("On"),
 			settings.usb_input != "off", kUsbInput, FlowRow::Kind::Toggle);
-		heading(tr("Menu"));
 		option(tr("Language"), LanguageName(settings.language), settings.language != "auto", kLanguage);
 		option(tr("Home tiles"), HomeTilesName(settings.home_tiles), settings.home_tiles != "names", kHomeTiles);
 		if (settings.home_tiles == "names" || settings.home_tiles == "channels") {
 			option(tr("Grid spacing"), settings.grid_spacing == "roomy" ? tr("Roomy") : tr("Normal"),
 				settings.grid_spacing == "roomy", kGridSpacing);
 		}
-		// Only the Channels view has channel corners and neighbouring pages to show.
+		// Channel frames have their own settings; both grids can show side pages.
 		if (settings.home_tiles == "channels") {
 			option(tr("Channel corners"), ChannelCornersName(settings.channel_corners), settings.channel_corners != "theme",
 				kChannelCorners);
@@ -17840,7 +23412,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		option(tr("Home order"), HomeSortName(settings.home_sort), settings.home_sort != "az", kHomeSort);
 		option(tr("Home starts on"), settings.home_start == "first" ? tr("First page") : tr("Last game"),
 			settings.home_start == "first", kHomeStart);
-		option(tr("Start the last game right away"), settings.start_last_game ? tr("On") : tr("Off"),
+		option(tr("Auto-start last game"), settings.start_last_game ? tr("On") : tr("Off"),
 			settings.start_last_game, kStartLastGame, FlowRow::Kind::Toggle);
 		option(tr("Play history"), settings.play_history == "off" ? tr("Off") : tr("On"), settings.play_history != "off",
 			kPlayHistory, FlowRow::Kind::Toggle);
@@ -17852,16 +23424,10 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			settings.menu_widescreen != "off", kWidescreen);
 		option(tr("Screen size"), std::to_string(settings.screen_size) + "%", settings.screen_size != 100, kScreenSize);
 		option(tr("Theme"), themeName(settings.theme), settings.theme != "default", kTheme);
-		FlowRow themeBrowse;
-		themeBrowse.kind = FlowRow::Kind::Action;
-		themeBrowse.label = tr("Get more themes");
-		themeBrowse.value = tr("Browse");
-		themeBrowse.dim = !settings.online;
-		rows.push_back(themeBrowse);
-		actions.push_back(kThemeBrowse);
+		command(tr("Get more themes"), tr("Browse"), kThemeBrowse, !settings.online);
 		option(tr("Clock"), settings.clock == "12" ? tr("12-hour") : settings.clock == "24" ? tr("24-hour") : tr("Automatic"),
 			settings.clock != "auto", kClockFormat);
-		option(tr("Disable clock on Home screen"), tr("Off"), false, kNoClock, FlowRow::Kind::Toggle);
+		option(tr("Hide Home clock"), tr("Off"), false, kNoClock, FlowRow::Kind::Toggle);
 		option(tr("Menu font"), settings.menu_font == "wii" ? tr("Wii Menu") : "RiftWii", settings.menu_font == "wii", kFont);
 		option(tr("Menu sounds"), MenuSoundsName(settings.menu_sounds), settings.menu_sounds != "off", kSounds);
 		option(tr("Wii Menu sounds"), settings.wii_menu_sounds ? tr("On") : tr("Off"), settings.wii_menu_sounds,
@@ -17870,249 +23436,216 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			kWiiMusic, FlowRow::Kind::Toggle);
 		option(tr("Menu music"), settings.menu_music == "off" ? tr("Off") : tr("On"), settings.menu_music != "off",
 			kMusic, FlowRow::Kind::Toggle);
-		FlowRow musicFile;
-		musicFile.kind = FlowRow::Kind::Action;
-		musicFile.label = tr("Music file");
-		musicFile.value = MusicFileName(settings.music_file);
-		musicFile.on = !settings.music_file.empty();
-		musicFile.dim = settings.menu_music == "off";
-		rows.push_back(musicFile);
-		actions.push_back(kMusicFile);
+		option(tr("Music file"), MusicFileName(settings.music_file),
+			!settings.music_file.empty(), kMusicFile, FlowRow::Kind::Action);
+		rows.back().dim = settings.menu_music == "off";
 		option(tr("Launch music"), settings.launch_music == "off" ? tr("Fade out") : tr("Keep playing"),
 			settings.launch_music != "off", kLaunchMusic);
 		// Without menu music there is nothing to keep or fade.
 		if (settings.menu_music == "off") rows.back().dim = true;
-		option(tr("Banner music on game pages"), settings.page_banner_sound == "on" ? tr("On") : tr("Off"),
+		option(tr("Launch screen"), settings.launch_log == "on" ? tr("Log") : tr("Game's box"),
+			settings.launch_log != "on", kLaunchLog);
+		option(tr("Game page music"), settings.page_banner_sound == "on" ? tr("On") : tr("Off"),
 			settings.page_banner_sound == "on", kPageBannerSound, FlowRow::Kind::Toggle);
 		// The Channels view's banner screen plays it already.
 		if (settings.home_tiles == "channels") rows.back().dim = true;
 		option(tr("Disc art"), settings.disc_art == "on" ? tr("On") : tr("Off"), settings.disc_art == "on", kDiscArt,
 			FlowRow::Kind::Toggle);
-		FlowRow ios;
-		ios.kind = iosChoosable ? FlowRow::Kind::Option : FlowRow::Kind::Info;
-		ios.label = iosChoosable ? "Menu IOS" : "Menu IOS: IOS 58 (no d2x cIOS found)";
-		if (iosChoosable) {
-			ios.value = MenuIosLabel(iosSlot);
-			ios.on = iosSlot != 0;
-		}
-		ios.dim = !iosChoosable;
-		rows.push_back(ios);
-		actions.push_back(iosChoosable ? kIos : kNone);
-		heading(tr("Finding games"));
+		option(iosChoosable ? "Menu IOS" : "Menu IOS: IOS 58 (no d2x cIOS found)",
+			iosChoosable ? MenuIosLabel(iosSlot) : std::string(), iosChoosable && iosSlot != 0,
+			iosChoosable ? kIos : kNone, iosChoosable ? FlowRow::Kind::Option : FlowRow::Kind::Info);
+		rows.back().dim = !iosChoosable;
 		if (!state.usb_catalog.partition_failures.empty()) {
-			FlowRow details;
-			details.kind = FlowRow::Kind::Action;
-			details.label = tr("USB scan details");
-			details.value = std::to_string(state.usb_catalog.partition_failures.size());
-			rows.push_back(details);
-			actions.push_back(kPartitionFailures);
+			option(tr("USB drive issues"), std::to_string(state.usb_catalog.partition_failures.size()),
+				false, kPartitionFailures, FlowRow::Kind::Action);
 		}
 		option(tr("Games on the SD card"), settings.sd_games == "off" ? tr("Don't look") : tr("Look for them"),
 			settings.sd_games == "off", kSdGames);
-		FlowRow gameFolders;
-		gameFolders.kind = FlowRow::Kind::Action;
-		gameFolders.label = tr("Game folders");
-		gameFolders.value = settings.game_folders.empty() ? tr("None") : std::to_string(settings.game_folders.size());
-		gameFolders.on = !settings.game_folders.empty();
-		rows.push_back(gameFolders);
-		actions.push_back(kGameFolders);
-		FlowRow rescan;
-		rescan.kind = FlowRow::Kind::Action;
-		rescan.label = "Look for games again";
-		rescan.value = "Rescan";
-		rows.push_back(rescan);
-		actions.push_back(kRescan);
-		FlowRow net;
-		net.kind = FlowRow::Kind::Toggle;
-		net.label = "Find network packs (RiiFS)";
-		net.value = netOn ? tr("On") : tr("Off");
-		net.on = netOn;
-		rows.push_back(net);
-		actions.push_back(kNet);
-		FlowRow resync;
-		resync.kind = FlowRow::Kind::Action;
-		resync.label = "Copy network packs again";
-		resync.value = "Resync";
-		rows.push_back(resync);
-		actions.push_back(kResync);
-		// WiiWare and Virtual Console games from .wad files, into the
-		// emulated NAND RiftWii lists channels from.
-		const std::size_t wadCount = riftwii::wii::list_wad_files().size();
-		FlowRow wads;
-		wads.kind = FlowRow::Kind::Action;
-		wads.label = tr("Install WAD files");
-		wads.value = wadCount == 0 ? tr("None") : tr("{1} found", {std::to_string(wadCount)});
-		wads.dim = wadCount == 0;
-		rows.push_back(wads);
-		actions.push_back(kWads);
+		option(tr("Games on a USB drive"), settings.usb_games == "off" ? tr("Don't look") : tr("Look for them"),
+			settings.usb_games == "off", kUsbGames);
+		option(tr("Look for games at start"), settings.start_scan == "off" ? tr("Off") : tr("On"),
+			settings.start_scan == "off", kStartScan);
+		option(tr("Game folders"), settings.game_folders.empty() ? tr("None") : std::to_string(settings.game_folders.size()),
+			!settings.game_folders.empty(), kGameFolders, FlowRow::Kind::Action);
+		option(tr("Pack folder"), settings.pack_folder.empty() ? tr("Default") : FlatCapped(settings.pack_folder, 32),
+			!settings.pack_folder.empty(), kPackFolder, FlowRow::Kind::Action);
+		command(tr("Network shares"), tr("Open"), kNetworkShares);
+		command("Look for games again", "Rescan", kRescan);
+		option("Find network packs (RiiFS)", netOn ? tr("On") : tr("Off"), netOn, kNet, FlowRow::Kind::Toggle);
+		command("Copy network packs again", "Resync", kResync);
 		// A Wii disc to a .wbfs file on the USB drive or the SD card.
-		FlowRow discCopy;
-		discCopy.kind = FlowRow::Kind::Action;
-		discCopy.label = tr("Copy a game disc");
-		discCopy.value = tr("Copy");
-		rows.push_back(discCopy);
-		actions.push_back(kDiscCopy);
-		heading(tr("Online"));
+		command(tr("Copy a game disc"), tr("Copy"), kDiscCopy);
 		option(tr("Downloads"), settings.online ? tr("On") : tr("Off"), settings.online, kOnline,
 			FlowRow::Kind::Toggle);
 		option(tr("Covers for emulator games"), settings.emulator_covers ? tr("On") : tr("Off"),
 			settings.emulator_covers, kEmulatorCovers, FlowRow::Kind::Toggle);
-		const bool steamGridKey = riftwii::wii::SteamGridKeyFound();
+		// Read from the card once, and again after the key changes: build()
+		// runs at every step through the sections.
+		if (steamGridStale) {
+			steamGridSuffixCached = riftwii::wii::SteamGridKeySuffix();
+			steamGridStale = false;
+		}
+		const std::string steamGridSuffix = steamGridSuffixCached;
+		const bool steamGridKey = !steamGridSuffix.empty();
 		option(tr("SteamGridDB covers"), steamGridKey
-			? (settings.steamgrid_covers ? tr("On (key found)") : tr("Off (key found)")) : tr("No API key"),
+			? tr("Key found") : tr("No API key"),
 			settings.steamgrid_covers, kSteamGridCovers, FlowRow::Kind::Toggle);
 		rows.back().dim = !steamGridKey || !settings.emulator_covers || !settings.online;
-		FlowRow names;
-		names.kind = FlowRow::Kind::Action;
-		names.label = tr("Get the latest game names");
-		names.value = tr("Update");
-		names.dim = !settings.online;
-		rows.push_back(names);
-		actions.push_back(kNames);
-		FlowRow netTest;
-		netTest.kind = FlowRow::Kind::Action;
-		netTest.label = tr("Network Test");
-		netTest.value = tr("Test");
-		rows.push_back(netTest);
-		actions.push_back(kNetTest);
-		FlowRow covers;
-		covers.kind = FlowRow::Kind::Action;
-		covers.label = tr("Download missing covers");
-		covers.value = tr("Download");
-		covers.dim = !settings.online;
-		rows.push_back(covers);
-		actions.push_back(kMissingCovers);
-		FlowRow tag;
-		tag.kind = FlowRow::Kind::Action;
-		tag.label = tr("My RiiTag");
-		tag.value = tr("Show");
-		tag.dim = !settings.online || settings.riitag_id.empty();
-		rows.push_back(tag);
-		actions.push_back(kRiiTag);
-		FlowRow update;
-		update.kind = FlowRow::Kind::Action;
-		update.label = tr("Check for a new version");
-		update.value = tr("Check");
-		update.dim = !settings.online;
-		rows.push_back(update);
-		actions.push_back(kUpdate);
-		heading(tr("More"));
+		option(tr("SteamGridDB key"), steamGridKey ? tr("Ends in {1}", {steamGridSuffix}) : tr("No API key"),
+			false, kSteamGridKey, FlowRow::Kind::Action);
+		command(tr("Clear SteamGridDB key"), tr("Clear"), kSteamGridClear);
+		command(tr("Rift Store"), tr("Browse"), kAppStore, !settings.online);
+		command(tr("Update game names"), tr("Update"), kNames, !settings.online);
+		command(tr("Test network"), tr("Test"), kNetTest);
+		command(tr("Download missing covers"), tr("Download"), kMissingCovers, !settings.online);
+		command(tr("Download all 3D covers"), tr("Download"), kAll3dCovers, !settings.online);
+		command(tr("My RiiTag"), tr("Show"), kRiiTag, !settings.online || settings.riitag_id.empty());
+		command(tr("Check for updates"), tr("Check"), kUpdate, !settings.online);
 		// Only while settings.txt has test switches (debug_off), which turn
 		// parts of RiftWii off and were left in for days by a tester.
 		const auto tests = settings.other.find("debug_off");
 		if (tests != settings.other.end() && !tests->second.empty()) {
-			FlowRow testRow;
-			testRow.kind = FlowRow::Kind::Action;
-			testRow.label = tr("Test switches are on");
-			testRow.value = tr("Clear");
-			rows.push_back(testRow);
-			actions.push_back(kTests);
+			command(tr("Test switches are on"), tr("Clear"), kTests);
 		}
 		// For developers with a USB Gecko (wii/core/gecko.hpp, vendor-gecko).
 		option(tr("USB Gecko log"), settings.usb_gecko_log == "on" ? tr("On") : tr("Off"), settings.usb_gecko_log == "on",
 			kGeckoLog, FlowRow::Kind::Toggle);
 		option(tr("WiiRD debugger"), settings.wiird_debugger == "pause" ? tr("Pause at start")
 			: settings.wiird_debugger == "on" ? tr("On") : tr("Off"), settings.wiird_debugger != "off", kWiirdDebugger);
-		FlowRow report;
-		report.kind = FlowRow::Kind::Action;
-		report.label = tr("Send a problem report");
-		report.value = tr("Send");
-		rows.push_back(report);
-		actions.push_back(kReport);
-		FlowRow whatsNew;
-		whatsNew.kind = FlowRow::Kind::Action;
-		whatsNew.label = tr("What's new");
-		whatsNew.value = tr("Show");
-		rows.push_back(whatsNew);
-		actions.push_back(kWhatsNew);
-		FlowRow usbHelp;
-		usbHelp.kind = FlowRow::Kind::Action;
-		usbHelp.label = tr("USB drive help");
-		usbHelp.value = tr("Show");
-		rows.push_back(usbHelp);
-		actions.push_back(kUsbHelp);
-		FlowRow tutorial;
-		tutorial.kind = FlowRow::Kind::Action;
-		tutorial.label = tr("Tutorial");
-		tutorial.value = tr("Show");
-		rows.push_back(tutorial);
-		actions.push_back(kTutorial);
-		FlowRow wiiChannel;
-		wiiChannel.kind = FlowRow::Kind::Action;
-		wiiChannel.label = tr("RiftWii channel on the Wii Menu");
-		wiiChannel.value = channelThere ? tr("Installed") : tr("Add");
-		wiiChannel.dim = !channelCan;
-		rows.push_back(wiiChannel);
-		actions.push_back(kWiiChannel);
-		FlowRow resetAll;
-		resetAll.kind = FlowRow::Kind::Action;
-		resetAll.label = tr("Reset all settings");
-		resetAll.value = tr("Reset");
-		rows.push_back(resetAll);
-		actions.push_back(kResetAll);
-		FlowRow credits;
-		credits.kind = FlowRow::Kind::Action;
-		credits.label = tr("Credits and license");
-		credits.value = tr("View");
-		rows.push_back(credits);
-		actions.push_back(kCredits);
-		FlowRow exitRow;
-		exitRow.kind = FlowRow::Kind::Action;
-		exitRow.label = "Leave RiftWii";
-		exitRow.value = "Exit";
-		rows.push_back(exitRow);
-		actions.push_back(kExit);
+		command(tr("Send a problem report"), tr("Send"), kReport);
+		option(tr("What's new"), tr("Show"), false, kWhatsNew, FlowRow::Kind::Action);
+		option(tr("USB drive help"), tr("Show"), false, kUsbHelp, FlowRow::Kind::Action);
+		option(tr("Tutorial"), tr("Show"), false, kTutorial, FlowRow::Kind::Action);
+		option(tr("RiftWii channel"), channelNewer ? tr("Update available") : channelThere ? tr("Installed") : tr("Add"),
+			false, kWiiChannel, FlowRow::Kind::Action);
+		rows.back().dim = !channelCan;
+		if (powerOn != riftwii::wii::PowerOnStart::NoPriiloader) {
+			// Unfinished shows On, so a press runs Off, which finishes it.
+			const bool powerOnOn = powerOn == riftwii::wii::PowerOnStart::On ||
+				powerOn == riftwii::wii::PowerOnStart::Unfinished;
+			option(tr("Start at power-on"), powerOnOn ? tr("On") : tr("Off"), powerOnOn, kPowerOn,
+				FlowRow::Kind::Toggle);
+			rows.back().dim = powerOn == riftwii::wii::PowerOnStart::UnknownSettings;
+		}
+		command(tr("Reset all settings"), tr("Reset"), kResetAll);
+		option(tr("Credits and license"), tr("View"), false, kCredits, FlowRow::Kind::Action);
 
-		// This section's rows alone, without the group names (the hub's
-		// tile named the section).
 		const auto sectionOf = [](RowAction a) {
 			switch (a) {
 				case kWidth: case kDeflicker: case kBorders: case kVideoMode: case kAspect:
 					return SettingsSection::Picture;
-				case kEmulators: case kGameLanguage: case kGameCios: case kWiiSaves: case kEmuNandFolder: case kEmuNandKeeps: case kNonGames: case kReturnTo: case kLeaveButtons: case kShots: case kGcCard: case kGcBackups: case kDiscLight: case kNintendontSaves:
+				case kEmulators: case kGameLanguage: case kGameCios: case kWiiSaves: case kEmuNandFolder: case kEmuNandKeeps: case kEmuNandManager: case kNonGames: case kReturnTo: case kLeaveButtons: case kShots: case kGcCard: case kGcBackups: case kDiscLight: case kNintendontSaves:
 				case kParental:
 					return SettingsSection::Games;
-				case kGcAdapter: case kGcRumble: case kWiiRumble: case kGcTest: case kGcCalibrate: case kUsbInput:
+				case kGcAdapter: case kGcRumble: case kWiiRumble: case kGcTest: case kGcCalibrate: case kNintendontImport: case kUsbInput:
 					return SettingsSection::Controllers;
 				case kHomeTiles: case kChannelCorners: case kChannelBackground: case kPagePeek: case kGridSpacing: case kHomeSource: case kHomeSort: case kHomeStart: case kStartLastGame:
 				case kShowHidden: case kPlayHistory: case kDiscTile: case kClockFormat:
 				case kNoClock:
 					return SettingsSection::HomeScreen;
-				case kLanguage: case kWidescreen: case kScreenSize: case kTheme: case kThemeBrowse: case kFont: case kSounds: case kWiiSounds: case kWiiMusic: case kMusic: case kMusicFile: case kLaunchMusic:
+				case kLanguage: case kWidescreen: case kScreenSize: case kTheme: case kThemeBrowse: case kFont: case kSounds: case kWiiSounds: case kWiiMusic: case kMusic: case kMusicFile: case kLaunchMusic: case kLaunchLog:
 				case kPageBannerSound: case kDiscArt:
 				case kIos: case kNone:
 					return SettingsSection::Look;
-				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kNetTest: case kNames: case kRiiTag: case kMissingCovers: case kServer: case kUpdate:
+				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
-				case kSdGames: case kGameFolders: case kRescan: case kPartitionFailures: case kNet: case kResync: case kWads: case kDiscCopy:
+				case kSdGames: case kUsbGames: case kStartScan: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
-				case kHeading:
-				case kExit:  // the hub's Leave RiftWii tile
-					return SettingsSection::Count;
 				default:
 					return SettingsSection::More;
 			}
 		};
+		// Advanced rows are left out unless shown (a search finds them all).
 		std::vector<FlowRow> kept;
 		std::vector<RowAction> keptActions;
+		allHays.clear();
+		const bool showAdvanced = searching || AdvancedSettingsShown();
+		bool anyAdvanced = false;
 		for (std::size_t i = 0; i < rows.size(); ++i) {
-			if (sectionOf(actions[i]) != section) continue;
-			kept.push_back(rows[i]);
-			keptActions.push_back(actions[i]);
+			const RowAction a = actions[i];
+			const SettingsSection from = sectionOf(a);
+			if (searching) allHays.push_back(hayOf(rows[i], a, from));
+			if (searching ? !matchesQuery(rows[i], a, from) : from != section) continue;
+			if (isAdvanced(a)) {
+				anyAdvanced = true;
+				if (!showAdvanced) continue;
+			}
+			FlowRow row = rows[i];
+			// Search results need the section name because there is no section list.
+			if (searching) row.detail = SectionName(from);
+			kept.push_back(row);
+			keptActions.push_back(a);
+		}
+		if (!searching && anyAdvanced) {
+			FlowRow advanced;
+			advanced.kind = FlowRow::Kind::Toggle;
+			advanced.label = tr("Show advanced settings");
+			advanced.value = AdvancedSettingsShown() ? tr("On") : tr("Off");
+			advanced.on = AdvancedSettingsShown();
+			kept.push_back(advanced);
+			keptActions.push_back(kAdvanced);
 		}
 		rows.swap(kept);
 		actions.swap(keptActions);
 	};
+	// Search: what to look for first, on the keyboard, with how many rows
+	// match as it is typed. Cancelled, it goes back to the hub.
+	if (searching) {
+		const auto typed = [&](const std::string& text, std::string& matches, std::string& next) {
+			query = text;
+			build();
+			// The keys still worth pressing: those that leave something found.
+			next.clear();
+			// As typed, a space at its end kept: "memory " then "c" is
+			// "memory c", which the memory card's rows match.
+			std::string typedLower = lowerAscii(text);
+			typedLower.erase(0, typedLower.find_first_not_of(' ') == std::string::npos ? typedLower.size()
+				: typedLower.find_first_not_of(' '));
+			for (const char c : std::string("abcdefghijklmnopqrstuvwxyz0123456789 :-'.")) {
+				for (const std::string& hay : allHays) {
+					const bool fits = c == ' ' ? !typedLower.empty() && typedLower.back() != ' ' && hayMatches(hay, typedLower)
+						: hayMatches(hay, typedLower + c);
+					if (fits) {
+						next += c;
+						break;
+					}
+				}
+			}
+			std::string names;
+			for (std::size_t i = 0; i < rows.size() && i < 6; ++i) names += (i ? ", " : "") + rows[i].label;
+			if (rows.size() > 6) names += ", ...";
+			matches = query.empty() ? std::string() : names;
+			if (query.empty()) return std::string();
+			return rows.size() == 1 ? std::string(tr("1 setting")) : tr("{1} settings", {std::to_string(rows.size())});
+		};
+		std::string text;
+		if (!AskSearch(text, typed, tr("Search settings")) || TrimSearch(text).empty()) {
+			backToHub = true;
+			return MENU_SOURCE;
+		}
+		query = TrimSearch(text);
+	}
 	build();
 
-	const std::string sectionTitle = SectionName(section);
-	GuiText titleTxt(sectionTitle.c_str(), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
+	// What the sub-pages (a choice's list) name as the page they came from.
+	const auto currentTitle = [&]() -> std::string {
+		return searching ? std::string(tr("Search: {1}", {FlatCapped(query, 24)})) : SectionName(section);
+	};
+	const auto pageTitle = [&]() -> std::string {
+		return twoPane ? std::string(tr("Settings")) : currentTitle();
+	};
+	// The page's room: 40 to 600 at 4:3, wider at 16:9 (inside the overscan).
+	const PageBounds page = twoPane ? WidePageBounds() : PageBounds{};
+	// PageIcon's 28-pixel picture starts at y 32. The menu font's visible
+	// centres sit 22 pixels below the title origin and 11 below the version's.
+	constexpr int kHeaderCentre = 46;
+	GuiText titleTxt(pageTitle().c_str(), 30, skin::kInk);
+	Place(titleTxt, twoPane ? page.left : 78, kHeaderCentre - 22);
 	TitleBand titleBand;
-	PageIcon pageIcon(SectionIcon(section));
+	PageIcon pageIcon(searching ? &skin::iconSearch : kSections[static_cast<int>(section)].icon);
 	GuiText versionTxt("RiftWii " RIFTWII_VERSION, 15, skin::kInkDim);
 	const auto saveSettings = [&]() {
-		if (!riftwii::wii::SaveSettings()) return std::string(tr("Cannot write sd:/riftwii/settings.txt"));
+		if (!riftwii::wii::SaveSettings()) return SettingsWriteFailureText();
 		return std::string();
 	};
 	// New names: the title list again, and the scanned games renamed.
@@ -18123,25 +23656,92 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		riftwii::wii::ReloadTitles();
 		riftwii::wii::RenameGames(state.usb_catalog);
 		riftwii::wii::RenameGames(state.sd_catalog);
+		// Network games keep the name they were given at their scan, which
+		// Home prefers: give them the new list's names too.
+		for (auto& tile : g_networkTiles) tile.display = riftwii::wii::GameDisplayName(tile.id, tile.title);
 		if (g_scanning) g_renameAfterScan = true;
+		RememberLibrary(state);
 	};
 	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	versionTxt.SetPosition(-40, 40);
-	NoteCard noteCard;
-	GuiFlowList list(44, 84, 540, 5);
-	list.SetCards(true);
+	versionTxt.SetPosition(twoPane ? page.right - 52 - 640 : -40, kHeaderCentre - 11);
+
+	// At 4:3 the section list leaves less room for the rows, so put the
+	// value under the name and keep the small arrows at the row's end.
+	constexpr int kPaneGap = 18, kListTop = 87, kTilePitch = 34, kTileH = 30;
+	const int leftW = page.Width() > 600 ? 188 : 168;
+	const int rowsX = twoPane ? page.left + leftW + kPaneGap : 40;
+	const int rowsW = twoPane ? page.right - rowsX : 560;
+	const bool compact = twoPane && rowsW < 470;
+	const int noteX = twoPane ? rowsX : NoteCard::kX;
+	// The note ends where the rows' cards do (the scroll column, 42 wide,
+	// is left clear), and is three lines at 4:3.
+	const int noteW = twoPane ? rowsW - 42 - 36 : NoteCard::kTextW;
+
+	std::vector<TileSpec> sectionTiles;
+	GuiTiles sectionList;
+	SkinButton* searchButton = nullptr;
+	std::unique_ptr<SkinButton> searchOwned;
+	if (twoPane) {
+		for (int i = 0; i <= static_cast<int>(SettingsSection::More); ++i) {
+			TileSpec t;
+			t.x = page.left;
+			t.y = kListTop + i * kTilePitch;
+			t.w = leftW;
+			t.h = kTileH;
+			t.label = SectionName(static_cast<SettingsSection>(i));
+			t.icon = kSections[i].icon;
+			t.labelPoints = 18;
+			t.minPoints = 13;  // a long name (Controladores, コントローラー) steps down, all alike, before "..."
+			sectionTiles.push_back(t);
+		}
+		// Exit is a button of its own, apart from the sections.
+		TileSpec exitTile;
+		exitTile.x = page.left;
+		exitTile.y = kListTop + 8 * kTilePitch + 8;
+		exitTile.w = leftW;
+		exitTile.h = kTileH;
+		exitTile.label = tr("Exit RiftWii");
+		exitTile.icon = skin::iconExit.data ? &skin::iconExit : &skin::iconPower;
+		exitTile.labelPoints = 18;
+		exitTile.ownSize = true;
+		sectionTiles.push_back(exitTile);
+		sectionList.SetTiles(&sectionTiles);
+		sectionList.SetSideKeys(true);
+		sectionList.Select(static_cast<int>(section));
+		sectionList.SetCurrent(static_cast<int>(section));
+		// Search every setting: at the band's right, as Home's is on its
+		// bar; 1 (Classic Y, GameCube Y) too.
+		searchOwned.reset(new SkinButton(skin::roundBtn, skin::roundBtnOver, 2, page.right - 38, kHeaderCentre - 19, nullptr,
+			WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f));
+		searchOwned->backAction = false;
+		searchButton = searchOwned.get();
+	}
+	NoteCard noteCard(noteX);
+	// Compact rows need four taller slots; their cards end above the note
+	// at y 316. Five plain rows end at y 304, and search ends at y 300.
+	GuiFlowList list(rowsX, 84, rowsW, (compact || searching) ? 4 : 5);
+	if (compact) list.SetRowHeight(58);
+	else if (searching) list.SetRowHeight(54);
+	list.SetCompact(compact);
+	list.SetSideKeys(twoPane);
 	list.SetRows(&rows);
-	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	list.Select(twoPane ? pane->rowMemory[static_cast<int>(section)] : 0);
+	if (twoPane) list.SetKeysActive(false);
+	const int noteLines = NoteCard::kLines;  // four lines of 13 points end at y 402 at 4:3, 15 points at y 410 at 16:9
+	RollingText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
+	Place(noteTxt, noteX + 36, NoteCard::kTextY);
+	noteTxt.SetWrap(true, noteW, noteLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
+	if (searching && rows.empty()) noteTxt.SetText(tr("No settings match \"{1}\".", {query}).c_str());
 
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	const int promptChange = prompts.Add("A", tr("Change"));
+	if (twoPane) prompts.SetRightEdge(page.right);
+	prompts.Add("B", tr("Back"));
+	if (twoPane) prompts.Add("1", tr("Search"));
+	const int promptChange = prompts.Add("A", twoPane ? tr("Open") : tr("Change"));
 
 	HaltGui();
 	f32 safeX, safeW;
@@ -18149,15 +23749,20 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	riftwii::wii::BusyRing networkBusy(static_cast<int>(safeX + safeW) - 58, 70, false);
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&titleBand);
-	w.Append(&pageIcon);
+	if (!twoPane) w.Append(&pageIcon);
 	w.Append(&titleTxt);
 	w.Append(&versionTxt);
+	if (twoPane) {
+		w.Append(&sectionList);
+		w.Append(&searchButton->button);
+	}
 	w.Append(&noteCard);
 	w.Append(&list);
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
 	w.Append(&prompts);
 	w.Append(&networkBusy);
+	if (pane && pane->fromSearch) transition::Hold(transition::Kind::SlideBack);
 	mainWindow->Append(&w);
 	ResumeGui();
 
@@ -18165,115 +23770,133 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	// keeps the page's own note until the focus moves).
 	const auto help = [&](RowAction action) -> std::string {
 		switch (action) {
-			case kEmulators: return tr("Changes the defaults for installed emulators. Find their games on Home > Show > Emulators.");
-			case kLanguage: return tr("The menu's language. Wii follows the console's own setting.");
+			case kEmulators: return tr("Choose the settings your emulators start with.");
+			case kLanguage: return tr("Choose a menu language or use the Wii's setting.");
 			case kWidth: return WidthNote(settings.video_width);
-			case kDeflicker: return tr("A filter that softens the picture to hide flicker. Off gives the sharpest picture.");
+			case kDeflicker: return tr("Softens flicker. Turn it off for a sharper picture.");
 			case kBorders: return tr(kBordersNote);
 			case kVideoMode: return VideoModeNote(settings.video_mode, true);
-			case kAspect: return tr("Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed.");
-			case kGameLanguage: return tr("The language the game is told the console uses. Pick one the game has: some games stop without it.");
-			case kGameCios: return tr("The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works.");
+			case kAspect: return AspectNote();
+			case kGameLanguage: return tr("Choose the game's language. Some games won't start in one they don't have.");
+			case kGameCios: return tr("Choose a game cIOS or let RiftWii pick one that works.");
 			case kWiiSaves: return tr(kWiiSavesNote);
 			case kEmuNandFolder: return tr(kEmuNandFolderNote);
 			case kEmuNandKeeps: return tr(kEmuNandKeepsNote);
-			case kNonGames: return tr("Show all channels even if they aren't detected as a game.");
+			case kNonGames: return tr("Show Wii channels that aren't games on Home too.");
 			case kHomeTiles: return HomeTilesNote(settings.home_tiles);
-			case kChannelCorners: return tr("How round the corners of the Channels view's tiles are. Theme keeps the theme's own; the others are the same in every theme.");
+			case kChannelCorners: return tr("Choose how round the channel tiles are or use the theme's shape.");
 			case kChannelBackground:
-				return tr("White will add a box behind channel banners shown in the menu to prevent the banners from becoming transparent.");
-			case kGridSpacing: return tr("Roomy makes the Names and Channels tiles a little smaller, with wider gaps between them and at the sides, as on the Wii Menu.");
-			case kPagePeek: return tr("Channels: the edges of the previous and the next page at the sides of the screen, as on the Wii Menu. Point at one and press A to turn to that page.");
-			case kWidescreen: return tr("On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting.");
-			case kScreenSize: return tr("Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows.");
-			case kTheme: return tr("The menu's colors and pictures. Themes are folders in sd:/riftwii/themes (docs/THEMES.md on GitHub).");
-			case kThemeBrowse: return settings.online ? tr("Themes made by the community, from riftwii.github.io, each with a preview. They are put in sd:/riftwii/themes.")
-				: tr("Downloads are off. Turn on Settings > Online > Downloads first.");
+				return tr("Put a white background behind channel banners.");
+			case kGridSpacing: return tr("Roomy makes Names and Channels tiles smaller and farther apart.");
+			case kPagePeek: return tr("Point at a page edge and press A to open that page.");
+			case kWidescreen: return tr("Match the menu to your TV so pictures keep their shape.");
+			case kScreenSize: return tr("Make the menu smaller if your TV cuts off the edges.");
+			case kTheme: return tr("Change the menu's colors and pictures.");
+			case kThemeBrowse: return settings.online ? tr("Preview and download themes made by other players.")
+				: tr("Turn on Downloads in Settings > Online first.");
 			case kNoClock: return tr("Turns off the clock on Home.");
-			case kClockFormat: return tr("How Home's clock writes the time: 12-hour (with AM and PM) or 24-hour. Automatic writes it as the menu's language does.");
-			case kFont: return tr("The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii.");
-			case kWiiSounds: return tr("Read this Wii's own menu sounds into memory. A theme's sounds take priority.");
-			case kWiiMusic: return tr("Read this Wii's own menu music into memory. A theme's music takes priority. Menu music sets whether it plays.");
-			case kSounds: return tr("How loud the menu's clicks are. Quiet softens the tick the pointer makes moving onto something.");
+			case kClockFormat: return tr("Choose a 12-hour or 24-hour clock for Home.");
+			case kFont: return tr("Use RiftWii's letters or the Wii Menu's.");
+			case kWiiSounds: return tr("Use Wii Menu sounds if your theme has none.");
+			case kWiiMusic: return tr("Use Wii Menu music if your theme has none.");
+			case kSounds: return tr("Quiet makes the pointer click softer.");
 			case kReturnTo: return ReturnToNote();
-			case kLeaveButtons: return tr("In GameCube games, hold HOME for two seconds to go back to RiftWii (HOME and - on a Wii Remote alone). HOME or buttons: holding L, R, Z and Start on a GameCube controller leaves too, and in Wii games with the adapter. HOME only turns the buttons off, so a game's own button combos can't leave by accident. Without a Wii Remote or a Wii U Pro Controller, only the console's Reset button then gets back.");
-			case kShots: return tr("Experimental. In a game, hold 1 and press HOME (GameCube controller: hold L and R, press Down). Pictures go to sd:/riftwii/screenshots when RiftWii next starts. Some games and mods don't work with it.");
-			case kDiscTile: return DiscTileNote();
-			case kDiscLight: return tr("Blinks gently while a game loads or a disc is copied. Turns off when finished or if something goes wrong.");
-			case kGcCard: return tr("The memory card of every GameCube game whose own Memory card option is Default. A game's own choice wins.");
-			case kGcBackups: return tr("Before a GameCube game starts, its memory card is copied to the SD card. The last five copies are kept, for Restore an older save on the game's Saves page.");
-			case kPlayHistory: return tr("Counts the games you start from RiftWii, for Recently played, Home order and a game's page. Off: nothing more is counted, and the counts are not shown.");
+			case kLeaveButtons: return tr("Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.");
+			case kShots: return tr("Hold 1 and press HOME to take a picture (hold L and R, then press Down on GameCube). Pictures are saved when RiftWii opens again, but some games and mods don't support this.");
+			case kDiscTile: return tr("Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.");
+			case kDiscLight: return tr("Blinks while a game loads or a disc is copied.");
+			case kGcCard: return tr("Choose the card GameCube games use unless you pick another for a game.");
+			case kGcBackups: return tr("Keeps the last five copies of each card so you can restore an older save.");
+			case kPlayHistory: return tr("Remembers what you play so you can find recent games on Home.");
 			case kHomeSource: return HomeSourceNote(settings.home_source);
-			case kStartLastGame: return tr("Starts your last game after a five-second countdown. Any button cancels it. Hold B at start-up to skip it. Never starts the disc drive.");
-			case kShowHidden: return tr("Show games you hid from Home. Open Manage game to unhide one. Parental controls still apply.");
-			case kHomeStart: return tr("Last game: Home opens on the page of the last game you played as soon as its drive has been read, unless you have already pressed a button or moved the stick. First page: Home opens on page 1.");
-			case kHomeSort: return tr("The order of the games on Home. Last played and Most played put the games you played from RiftWii first, the rest after them A to Z. Your order is yours: on Home, hold B and press A on a game to move it.");
-			case kLaunchMusic: return tr("Keep playing: the menu's music plays on under the launch screen and fades out as the game starts. Fade out: it fades out when you start a game.");
-			case kPageBannerSound: return tr("Plays a game's banner music when you open its page from Home, as the Channels view's banner screen does. Not in the Channels view, which plays it already.");
-			case kDiscArt: return tr("Shows the game's disc under its box on the game's page. The picture comes from GameTDB when downloads are on, and is kept in sd:/riftwii/discs.");
+			case kStartLastGame: return tr("Starts your last game after five seconds. Press any button to cancel.");
+			case kShowHidden: return tr("Show the games you hid. Parental controls still apply.");
+			case kHomeStart: return tr("Open Home on the first page or the page with your last game.");
+			case kHomeSort: return tr("Choose the order on Home. When you see B+A: move, hold B and press A on a tile.");
+			case kLaunchMusic: return tr("Choose when the menu music fades out as you start a game.");
+			case kLaunchLog: return tr("Show the game's box or the steps as it starts. Press any button to see the steps from the box.");
+			case kPageBannerSound: return tr("Play the game's music when you open its page.");
+			case kDiscArt: return tr("Show the disc under the box on the game's page.");
 			case kMusicFile: return MusicFileNote(settings.music_file);
-			case kMusic: return (riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Music while the menu is open: music.ogg from sd:/riftwii, or the one in RiftWii's own folder.") : tr("Music is on, but there is none to play: put a music.ogg in sd:/riftwii, or pick a theme with music.");
-			case kServer: return tr("The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt.");
+			case kMusic: return (settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
+			case kServer: return tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.");
 			case kOnline:
-				return tr("Allows downloads of game names, covers, cheats, game details, themes and updates. Files already on the card still work when this is off.");
-			case kEmulatorCovers: return tr("Downloads emulator covers from libretro. Off uses your own PNG covers only.");
-			case kSteamGridCovers: return tr("Fallback covers from SteamGridDB. Put your own API key in sd:/riftwii/steamgriddb.txt.");
-			case kNames: return tr("Downloads the newest game names from GameTDB.");
-			case kNetTest: return tr("Checks if network is online.");
+				return tr("Let RiftWii get files and updates online. Your saved files still work when this is off.");
+			case kEmulatorCovers: return tr("Get covers for emulator games instead of adding them yourself.");
+			case kSteamGridCovers: return tr("Get missing covers from SteamGridDB after adding your key.");
+			case kSteamGridKey: return tr("Enter your SteamGridDB key. Only the last four characters are shown.");
+			case kSteamGridClear: return tr("Remove the key without deleting your covers.");
+			case kNames: return tr("Gets up-to-date names for your games.");
+			case kNetTest: return tr("Checks your Wii's internet connection.");
 			case kRiiTag: return RiiTagNote(settings);
-			case kMissingCovers: return tr("Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one.");
+			case kAppStore: return settings.online ? tr("Browse and download homebrew apps.")
+				: tr("Turn on Downloads in Settings > Online first.");
+			case kMissingCovers: return tr("Downloads the covers Home is missing.");
+			case kAll3dCovers: return tr("Downloads all available 3D covers instead of waiting until you scroll to each game.");
 			case kGcAdapter: return AdapterNote(settings.gc_adapter);
-			case kGcRumble: return tr("Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports.");
-			case kWiiRumble: return tr("Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only.");
-			case kGcTest: return tr("Shows live what the controllers in the adapter are pressing.");
-			case kGcCalibrate: return tr("Tests a GameCube controller and fixes a worn one: sticks that don't reach the edge, sticks that drift, triggers that don't go all the way. GameCube games get the fix, and Wii games get it while a GameCube adapter or USB controller is in use.");
-			case kUsbInput: return tr("USB pads use controller.ini mappings in the menu and games; wired Xbox 360 pads need none. Off also leaves keyboards, mice, tablets and the uDraw alone.");
-			case kParental: return tr("A PIN that locks or hides the games rated for players older than an age you pick.");
-			case kNintendontSaves: return tr("Copy saves from Nintendont's memory cards (in sd:/saves or usb:/saves) to RiftWii's. Nintendont's files are not changed.");
-			case kTutorial: return tr("The short tour of RiftWii's basics that a new SD card starts with.");
-			case kUsbHelp: return tr("What a USB drive needs to work with RiftWii, step by step.");
-			case kWhatsNew: return tr("This version's main changes. The release notes on GitHub have all of them.");
-			case kTests: {
-				const auto tests = settings.other.find("debug_off");
-				return tr("settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.",
-					{tests != settings.other.end() ? tests->second : std::string()});
-			}
-			case kCredits: return tr("Who RiftWii's parts come from, its license (the GNU GPL, version 3 or later) and where its source is.");
-			case kResetAll: return tr("Every setting back to how RiftWii comes. Games' own pages, favourites, play history, mods and parental controls are kept.");
+			case kGcRumble: return tr("Turn rumble on or off for GameCube controllers in games.");
+			case kWiiRumble: return tr("Turn Wii Remote rumble on or off. Each game can have its own setting.");
+			case kGcTest: return tr("See which buttons your controllers are pressing.");
+			case kNintendontImport: return tr("Copy your controller layouts from Nintendont.");
+			case kGcCalibrate: return tr("Adjust sticks that drift and triggers that don't reach all the way.");
+			case kUsbInput: return tr("Let games and menus use USB controllers, keyboards and mice.");
+			case kParental: return tr("Use a PIN to lock or hide games by age rating.");
+			case kNintendontSaves: return tr("Bring your saves over without changing your Nintendont files.");
+			case kTutorial: return tr("Learn how to get started with RiftWii.");
+			case kUsbHelp: return tr("Learn how to set up a USB drive.");
+			case kWhatsNew: return tr("See the main changes in this version.");
+			case kTests:
+				return tr("Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.");
+			case kCredits: return tr("See who helped make RiftWii and how you can share it.");
+			case kResetAll: return tr("Restore the default settings without deleting your games, saves or mods.");
 			case kIos: return MenuIosNote(iosSlot);
 			case kNet:
-				return netOn ? tr("Looks for a PC running a RiiFS server when the games are read. Use Settings > Drives > Look for games again to look now.")
-					: "Only servers named by <network> in an XML on the card are used.";
-			case kResync: return "The next launch copies every file of its network packs again.";
-			case kDiscCopy: return tr("Copies the Wii disc in the drive to the wbfs folder of a FAT32 USB drive or the SD card, with every partition of the disc, so the game plays without the disc. Needs a d2x cIOS.");
-			case kWads: return tr("Installs the .wad files in the wad folder of the SD card into the emulated NAND USB Loader GX keeps its channels in, and lists them on Home. The Wii itself is not changed.");
-			case kSdGames: return tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work.");
-			case kGameFolders: return tr("More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.");
-			case kRescan: return tr("Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.");
-			case kPartitionFailures: return tr("Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.");
-			case kUpdate: return tr("This is RiftWii {1}. Looks on GitHub for a newer release.", {RIFTWII_VERSION});
-			case kReport: return tr("Something went wrong? Sends what it takes to find out to a paste site, and shows a link to pass on.");
+				return netOn ? tr("Find mod packs shared from a computer when RiftWii looks for games.")
+					: tr("Only looks for computers listed in your mod packs.");
+			case kResync: return tr("Copies all files from shared packs again the next time you start a game.");
+			case kDiscCopy: return tr("Copy a Wii disc to SD or USB so you can play without the disc.");
+			case kEmuNandManager: return tr("Add channels or copy saves and Miis between your Wii and its backup.");
+			case kSdGames: return tr("Skip SD games but keep using mods, themes and saves from the card.");
+			case kUsbGames: return tr("Skip the USB drive for a faster start: nothing on it is used.");
+			case kStartScan: return tr(kStartScanNote);
+			case kGameFolders: return tr("Add more folders where RiftWii looks for games.");
+			case kPackFolder: return tr("Add a folder where RiftWii looks for mod packs.");
+			case kNetworkShares: return tr("Add, edit, remove or test the network shares that hold your games.");
+			case kRescan: return tr("Look for games again and retry missing covers.");
+			case kPartitionFailures: return tr("See which parts of the USB drive RiftWii couldn't read and how to fix them.");
+			case kUpdate: return tr("Checks for a newer version of RiftWii.");
+			case kReport: return tr("Send details about a problem and get a link you can share.");
 			case kGeckoLog:
-				return tr("For developers. RiftWii's log also goes to a USB Gecko in memory card slot B as it is written, for a PC to read.");
+				return tr("Send RiftWii's log to a USB Gecko in slot B so you can read it on a computer.");
 			case kWiirdDebugger:
-				return tr("For developers. Wii games start with the WiiRD debugger, for a PC on a USB Gecko in slot B or A (WiiRD, Gecko dotNET). Pause at start holds the game at its first frame until the PC lets it go.");
+				return tr("Use WiiRD to check games for bugs. Pause at start waits for your computer before play begins.");
 			case kWiiChannel:
 				if (!channelCan) return std::string(tr(channelWhy.c_str())) + ".";
-				return tr("A Wii Menu channel that starts RiftWii from the SD card. It holds no copy of RiftWii, so updates keep working. Opens the channel installer, to add, update or remove it.");
-			case kExit:
-				if (riftwii::parental_rules(riftwii::wii::Settings()).exits == riftwii::ParentalExits::Hidden)
-					return tr("Pick where to go: the Wii Menu, or power off.");
-				if (HomeRestartsConsole())
-					return tr("Pick where to go: the Homebrew Channel, the Wii Menu, a restart of the console, or power off.");
-				return tr("Pick where to go: the Homebrew Channel, the Wii Menu, Priiloader, or power off.");
-			case kHeading: return "";
+				return tr("Add, update or remove the channel that opens RiftWii from the Wii Menu.");
+			case kPowerOn:
+				return PowerOnNote(powerOn);
+			case kAdvanced:
+				return tr("Show more settings. You can find them in Search even when this is off.");
 			case kNone:  // the Menu IOS row when there is nothing to choose
-				return tr("No d2x cIOS was found in slots 248 to 252, so the menu runs under IOS 58. Install d2x to play games from SD or USB.");
+				return tr("RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.");
 			default: return "";
 		}
 	};
 	int shownRow = -1;
 	std::string shownVerb;
+	bool sectionNote = false;  // two-pane: the note is the lit section's
+	// A note the page before this rebuild left: it stays until the focus moves.
+	if (twoPane && pane && !pane->notice.empty()) {
+		noteTxt.SetText(pane->notice.c_str());
+		if (side == 1) {
+			shownRow = list.Selected();
+		} else {
+			shownRow = -100 - std::min(sectionList.Selected(), static_cast<int>(SettingsSection::More) + 1);
+			prompts.SetAction(promptChange, tr("Open"));
+			prompts.SetShown(promptChange, true);
+		}
+		pane->notice.clear();
+	}
 	while(menu == MENU_NONE)
 	{
 		usleep(10000);
@@ -18284,20 +23907,131 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			networkBusy.Show(false);
 			noteTxt.SetText(networkTest.online ? tr("Online") : tr("Offline"));
 			if (!networkTest.online)
-				ShowPopup(tr("Network Test"), tr(networkTest.error.c_str()), tr("OK"));
+				ShowPopup(tr("Test network"), tr(networkTest.error.c_str()), tr("OK"));
 		}
 		ClearStaleButtons({&backBtn.button});
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
+		// Settings opened while the drive scan ran: Priiloader is looked for
+		// now that it has finished, and the rows built again if it is there.
+		if (!powerOnLooked && riftwii::wii::DriveScanDone()) {
+			powerOnLooked = true;
+			powerOn = riftwii::wii::ReadPowerOnStart();
+			if (powerOn != riftwii::wii::PowerOnStart::NoPriiloader) {
+				// A press made on the old rows would land on the new ones'
+				// numbering (the row goes in above Reset all settings): it is
+				// dropped. The focus stays on the same setting.
+				(void)list.GetClicked();
+				(void)list.GetClickedBack();
+				const int keepIndex = list.Selected();
+				const bool hadFocus = keepIndex >= 0 && static_cast<std::size_t>(keepIndex) < actions.size();
+				const RowAction keepAction = hadFocus ? actions[static_cast<std::size_t>(keepIndex)] : kNone;
+				build();
+				list.Refresh();
+				int focusAt = 0;
+				for (std::size_t i = 0; i < actions.size(); ++i) {
+					if (hadFocus && actions[i] == keepAction) {
+						focusAt = static_cast<int>(i);
+						break;
+					}
+				}
+				if (!rows.empty()) list.Select(focusAt);
+				shownRow = -1;
+			}
+		}
+		if (twoPane) {
+			ClearStaleButtons({&searchButton->button});
+			// Where the pointers are: on the rows (not the note under them), or on
+			// the tiles' column at all.
+			bool pointerOnRows = false, anyPointer = false;
+			for (int chan = 0; chan < 4; ++chan) {
+				const auto* wpad = userInput[chan].wpad;
+				if (!wpad || !wpad->ir.valid) continue;
+				anyPointer = true;
+				if (wpad->ir.x >= rowsX - 8 && wpad->ir.y >= 80 && wpad->ir.y < 316) pointerOnRows = true;
+			}
+			// The right-hand rows follow the section list's focus, or the
+			// pointer on a section, before A is pressed. Each section keeps
+			// the row it was left on.
+			const int lastSection = static_cast<int>(SettingsSection::More);
+			const int litTile = sectionList.Selected();
+			if (litTile >= 0 && litTile <= lastSection && litTile != static_cast<int>(section)) {
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				section = static_cast<SettingsSection>(litTile);
+				build();
+				list.Refresh();
+				list.Select(std::min(pane->rowMemory[litTile], std::max(0, static_cast<int>(rows.size()) - 1)));
+				sectionList.SetCurrent(litTile);
+				shownRow = -1;
+				// The pointer chose another section: the list has the focus again.
+				if (side == 1) {
+					side = 0;
+					shownVerb.clear();
+				}
+			}
+			// The pointer left the Exit tile: its focus does not stay lit.
+			if (anyPointer && !sectionList.Hovered() && sectionList.Selected() > lastSection)
+				sectionList.Select(static_cast<int>(section));
+			const auto intoRows = [&]() {
+				if (rows.empty()) return;
+				side = 1;
+				// Where this section was left (a fact or a note is not a row to stop on).
+				int at = std::min(pane->rowMemory[static_cast<int>(section)], static_cast<int>(rows.size()) - 1);
+				for (int tries = 0; tries < static_cast<int>(rows.size()) && (rows[at].kind == FlowRow::Kind::Info);
+				     ++tries)
+					at = (at + 1) % static_cast<int>(rows.size());
+				list.Select(at);
+				shownRow = -1;
+				shownVerb.clear();
+			};
+			const int pressed = sectionList.GetClicked();
+			if (pressed == lastSection + 1) {
+				if (ShowHomeMenu() > 0) menu = MENU_EXIT;
+			} else if (pressed >= 0) {
+				intoRows();
+			} else if (side == 0 && sectionList.TakeRight() && litTile <= lastSection) {
+				intoRows();
+			}
+			if (side == 1 && list.TakeLeft()) {
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				side = 0;
+				shownRow = -1;
+			}
+			sectionList.SetKeysActive(side == 0);
+			list.SetKeysActive(side == 1);
+			if (searchButton->Clicked()) {
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				pane->searchAsked = true;
+				transition::Hold(transition::Kind::SlideForward);
+				menu = MENU_SOURCE;
+				backToHub = true;
+			}
+			// While the sections have the focus, the note is the lit
+			// section's (or the Exit button's), the key hint opens it.
+			// The pointer on the rows shows their help, not the section's.
+			sectionNote = side == 0 && !pointerOnRows;
+			if (sectionNote) {
+				const int tile = std::min(sectionList.Selected(), static_cast<int>(SettingsSection::More) + 1);
+				const int noteKey = -100 - tile;
+				if (noteKey != shownRow) {
+					shownRow = noteKey;
+					noteTxt.SetText(tr(SectionAbout(tile)));
+					prompts.SetAction(promptChange, tr("Open"));
+					prompts.SetShown(promptChange, true);
+					shownVerb.clear();
+				}
+			}
+		}
 		const int focused = list.Selected();
-		if (focused >= 0 && static_cast<std::size_t>(focused) < actions.size()) {
+		if (!(twoPane && sectionNote) && focused >= 0 && static_cast<std::size_t>(focused) < actions.size()) {
 			const FlowRow& row = rows[static_cast<std::size_t>(focused)];
 			std::string verb = tr("Change");
+			// A on an option opens its choices (Left and Right go between the two panes).
+			if (twoPane && row.kind == FlowRow::Kind::Option && !row.dim) verb = tr("Choose");
 			if (row.dim || row.kind == FlowRow::Kind::Info)
 				verb = tr("About this");
 			else if (row.kind == FlowRow::Kind::Action) {
 				const RowAction action = actions[static_cast<std::size_t>(focused)];
-				if (action == kMusicFile || action == kWads || action == kWiiChannel || action == kPartitionFailures ||
-				    action == kGameFolders)
+				if (action == kMusicFile || action == kWiiChannel || action == kPartitionFailures ||
+				    action == kGameFolders || action == kPackFolder)
 					verb = tr("Open");
 				else
 					verb = tr(row.value.c_str());
@@ -18350,7 +24084,79 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				if (saved) note(text);
 				return saved;
 			};
-			switch (actions[static_cast<std::size_t>(acted)]) {
+			// A on a choice opens its list (the current one lit), as a modern
+			// console's settings do; its arrows and Left/Right still step it.
+			// Picking value i steps the row's own handler (below) by i - set at
+			// once, so whatever that value asks (a warning) is asked once.
+			bool stepIt = true;
+			int listPick = -1;  // the value picked from the list, else -1 (stepped)
+			const RowAction actedAction = actions[static_cast<std::size_t>(acted)];
+			const FlowRow& actedRow = rows[static_cast<std::size_t>(acted)];
+			if (direction > 0 && !list.LastClickStepped() && actedRow.kind == FlowRow::Kind::Option && !actedRow.dim) {
+				std::vector<std::string> labels, notes;
+				const int set = choicesOf(actedAction, labels, notes);
+				// Screen size saved between the fives (settings.txt takes 82):
+				// none of the list is in use; the focus starts on the five
+				// under it, and picking any one sets it.
+				const bool sizeBetween = settings.screen_size % 5 != 0 || settings.screen_size < 80 ||
+					settings.screen_size > 100;
+				const bool setListed = !(actedAction == kScreenSize && sizeBetween);
+				if (set >= 0 && labels.size() > 1) {
+					const std::string about = help(actedAction);
+					std::vector<FlowRow> choiceRows(labels.size());
+					for (std::size_t i = 0; i < labels.size(); ++i) {
+						choiceRows[i].kind = FlowRow::Kind::Action;
+						choiceRows[i].label = labels[i];
+						if (static_cast<int>(i) == set && setListed) {
+							choiceRows[i].on = true;
+							choiceRows[i].value = tr("In use");
+						}
+					}
+					int picked = -1;
+					OpenPage(w, [&] {
+						RunRowPage(actedRow.label, currentTitle(), choiceRows,
+							[&](int i) { return i < static_cast<int>(notes.size()) && !notes[i].empty() ? notes[i] : about; },
+							[&](int i, const PageAside&) { picked = i; return true; }, nullptr, 0, set,
+							searching ? &skin::iconSearch : kSections[static_cast<int>(section)].icon);
+					});
+					list.GetClicked();
+					list.GetClickedBack();
+					backBtn.button.ResetState();
+					// Games from and the memory card can hold a value their
+					// list lacks (SD with the SD card not searched, a Wii U's
+					// saved real card), shown as the first: picking even that
+					// one sets it, as the handler takes a pick as it is.
+					// Menu IOS whose saved slot is no longer installed: the
+					// list marks IOS 58, the slot that is used, and picking it
+					// saves it.
+					const bool iosSlotGone = std::find(iosChoices.begin(), iosChoices.end(), iosSlot) == iosChoices.end();
+					const bool takesPick = actedAction == kGcCard || actedAction == kHomeSource ||
+						(actedAction == kIos && iosSlotGone) || !setListed;
+					if (picked < 0 || (picked == set && !takesPick)) stepIt = false;
+					else {
+						direction = picked - set;
+						listPick = picked;
+					}
+				}
+			}
+			if (actedAction == kAdvanced) {
+				stepIt = false;
+				settings.other["settings_advanced"] = AdvancedSettingsShown() ? "off" : "on";
+				if (saveOrUndo()) note(help(kAdvanced));
+				// Rows came or went above it: the focus stays on this row, the last.
+				build();
+				list.Refresh();
+				list.Select(static_cast<int>(rows.size()) - 1);
+			}
+			const auto change = [&](std::string& setting, const std::string& next) {
+				setting = next;
+				saveAndNote(help(actedAction));
+				rebuild();
+			};
+			const auto toggle = [&](std::string& setting) {
+				change(setting, setting == "off" ? "on" : "off");
+			};
+			if (stepIt) switch (actedAction) {
 				case kEmulators:
 					WaitForDriveScan(noteTxt);
 					// Home still has to collect the finished scan's new catalog.
@@ -18363,11 +24169,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					mainWindow->Append(&w);
 					break;
 				case kParental:
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					MenuParentalControls();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					OpenPage(w, [&] { MenuParentalControls(); });
 					rebuild();
 					break;
 				case kLanguage: {
@@ -18379,116 +24181,78 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					const bool drawable = riftwii::wii::MenuLanguageDrawable(lang);
 					riftwii::wii::SetMenuLanguage(drawable ? lang : "en");
 					namesStale = true;  // fetched once, on the way out
-					titleTxt.SetText(SectionName(section).c_str());
+					titleTxt.SetText(pageTitle().c_str());
 					// With no Hangul source the catalog above is English, so
 					// the player can still read how to copy the font.
-					if (error.empty() && !drawable)
-						note(tr(riftwii::wii::kKoreanNeedsFont));
-					else
-						note(error.empty() ? tr("Game names follow the language when they are downloaded.") : error);
+					const std::string told = error.empty() && !drawable ? tr(riftwii::wii::kKoreanNeedsFont)
+						: error.empty() ? tr("Game names follow the language when they are downloaded.") : error;
+					note(told);
+					redoPane = twoPane;  // the section names and Exit are in the new language too
+					if (twoPane && pane) pane->notice = told;  // the rebuilt page shows it again
 					rebuild();
 					break;
 				}
 				case kWidth:
-					settings.video_width = StepValue(kWidths, settings.video_width, direction, false);
-					saveAndNote(WidthNote(settings.video_width));
-					rebuild();
+					change(settings.video_width, StepValue(kWidths, settings.video_width, direction, false));
 					break;
 				case kDeflicker:
-					settings.deflicker = StepValue(kDeflickers, settings.deflicker, direction, false);
-					saveAndNote(tr("A filter that softens the picture to hide flicker. Off gives the sharpest picture."));
-					rebuild();
+					change(settings.deflicker, StepValue(kDeflickers, settings.deflicker, direction, false));
 					break;
 				case kBorders:
-					settings.borders = StepValue(kBorderModes, settings.borders, direction, false);
-					saveAndNote(tr(kBordersNote));
-					rebuild();
+					change(settings.borders, StepValue(kBorderModes, settings.borders, direction, false));
 					break;
 				case kVideoMode:
-					settings.video_mode = StepValue(kVideoModes, settings.video_mode, direction, false);
-					saveAndNote(VideoModeNote(settings.video_mode, true));
-					rebuild();
+					change(settings.video_mode, StepValue(kVideoModes, settings.video_mode, direction, false));
 					break;
 				case kAspect:
-					settings.aspect = StepValue(kAspects, settings.aspect, direction, false);
-					saveAndNote(tr("Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed."));
-					rebuild();
+					change(settings.aspect, StepValue(kAspects, settings.aspect, direction, false));
 					break;
 				case kGameLanguage:
-					settings.game_language = StepValue(kGameLanguages, settings.game_language, direction, false);
-					saveAndNote(tr("The language the game is told the console uses. Pick one the game has: some games stop without it."));
-					rebuild();
+					change(settings.game_language, StepValue(kGameLanguages, settings.game_language, direction, false));
 					break;
 				case kGameCios:
-					settings.game_cios = StepValue(kCiosChoices, settings.game_cios, direction, false);
-					saveAndNote(tr("The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works."));
-					rebuild();
+					change(settings.game_cios, StepValue(kCiosChoices, settings.game_cios, direction, false));
 					break;
 				case kWiiSaves:
-					settings.saves_every_game = StepValue(kSavesEveryGameChoices, settings.saves_every_game, direction, false);
-					saveAndNote(tr(kWiiSavesNote));
-					rebuild();
+					change(settings.saves_every_game, StepValue(kSavesEveryGameChoices, settings.saves_every_game, direction));
 					break;
 				case kEmuNandFolder:
-					settings.emunand_folder = StepValue(kEmuNandFolderChoices, settings.emunand_folder, direction, false);
-					saveAndNote(tr(kEmuNandFolderNote));
-					rebuild();
+					change(settings.emunand_folder, StepValue(kEmuNandFolderChoices, settings.emunand_folder, direction));
 					break;
 				case kEmuNandKeeps:
-					settings.emunand_keeps = StepValue(kEmuNandKeepChoices, settings.emunand_keeps, direction, false);
-					saveAndNote(tr(kEmuNandKeepsNote));
-					rebuild();
+					change(settings.emunand_keeps, StepValue(kEmuNandKeepChoices, settings.emunand_keeps, direction));
 					break;
 				case kNonGames: {
 					settings.nand_non_games = !settings.nand_non_games;
 					if (!saveOrUndo()) break;
 					note(settings.nand_non_games ? tr("Nintendo's own channels are listed on Home now.")
 									: tr("Only games are listed on Home now."));
-					for (FlowRow& row : rows)
-						if (row.label == tr("Show non-game channels")) {
-							row.value = settings.nand_non_games ? tr("On") : tr("Off");
-							row.on = settings.nand_non_games;
-							break;
-						}
-					list.Refresh();
-					list.Select(acted);
+					rebuild();
 					break;
 				}
 				case kServer:
-					settings.wfc_server = StepValue(kServers, settings.wfc_server, direction, false);
-					saveAndNote(tr("The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt."));
-					rebuild();
+					change(settings.wfc_server, StepValue(kServers, settings.wfc_server, direction, false));
 					break;
 				case kPagePeek:
-					settings.page_peek = settings.page_peek == "off" ? "on" : "off";
-					saveAndNote(tr("Channels: the edges of the previous and the next page at the sides of the screen, as on the Wii Menu. Point at one and press A to turn to that page."));
-					rebuild();
+					toggle(settings.page_peek);
 					break;
 				case kPlayHistory:
-					settings.play_history = settings.play_history == "off" ? "on" : "off";
-					saveAndNote(tr("Counts the games you start from RiftWii, for Recently played, Home order and a game's page. Off: nothing more is counted, and the counts are not shown."));
-					rebuild();
+					toggle(settings.play_history);
 					break;
 				case kHomeSource: {
-					static const char* const kSourceChoices[] = {"all", "sd", "usb", "wii", "gamecube"};
-					constexpr int kSources = 5;
-					int at = 0;
-					while (at < kSources && settings.home_source != kSourceChoices[at]) ++at;
-					// With the SD scan off SD would list nothing: stepped over. GameCube stays, it lists USB games too.
-					const bool sdScanned = settings.sd_games != "off";
-					for (int tries = 0; tries < kSources; ++tries) {
-						at = ((at % kSources) + kSources + direction) % kSources;
-						const std::string choice = kSourceChoices[at];
-						if (sdScanned || choice != "sd") break;
-					}
-					settings.home_source = kSourceChoices[at];
-					saveAndNote(HomeSourceNote(settings.home_source));
+					// With the SD scan off SD would list nothing: not offered.
+					// GameCube stays, it lists USB games too.
+					const std::vector<std::string> sources = homeSourceChoices();
+					settings.home_source = listPick >= 0 && listPick < static_cast<int>(sources.size())
+						? sources[static_cast<std::size_t>(listPick)]
+						: StepList(sources, settings.home_source, direction);
+					saveAndNote(help(kHomeSource));
 					rebuild();
 					break;
 				}
 				case kStartLastGame:
 					settings.start_last_game = !settings.start_last_game;
-					saveAndNote(tr("Start the last game right away"));
+					saveAndNote(tr("Auto-start last game"));
 					rebuild();
 					break;
 				case kShowHidden:
@@ -18502,105 +24266,93 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					rebuild();
 					break;
 				case kHomeSort: {
-					static const char* const kSortChoices[] = {"az", "recent", "most", "custom"};
-					int at = 0;
-					while (at < 4 && settings.home_sort != kSortChoices[at]) ++at;
-					settings.home_sort = kSortChoices[((at % 4) + 4 + direction) % 4];
-					saveAndNote(tr("The order of the games on Home. Last played and Most played put the games you played from RiftWii first, the rest after them A to Z. Your order is yours: on Home, hold B and press A on a game to move it."));
-					rebuild();
+					change(settings.home_sort, StepValue(kHomeSorts, settings.home_sort, direction));
 					break;
 				}
 				case kWiiSounds:
 					settings.wii_menu_sounds = !settings.wii_menu_sounds;
-					if (saveOrUndo()) riftwii::wii::LoadWiiMenuSounds();
+					if (saveOrUndo()) {
+						if (!settings.wii_menu_sounds) {
+							riftwii::wii::ReleaseWiiMenuSounds();
+							note(help(kWiiSounds));
+						} else {
+							// With MEM2 short they wait for the next start (LoadWiiMenuSounds).
+							// The note is set either way, so turning them off again takes
+							// back the promise of a note left from the last press.
+							const bool loaded = riftwii::wii::LoadWiiMenuSounds();
+							note(loaded ? help(kWiiSounds) : tr("The Wii Menu sounds start the next time RiftWii starts."));
+						}
+					}
 					rebuild();
 					break;
 				case kWiiMusic:
 					settings.wii_menu_music = !settings.wii_menu_music;
 					if (saveOrUndo()) {
 						riftwii::wii::MenuMusicStop();
+						if (!settings.wii_menu_music) riftwii::wii::ReleaseWiiMenuMusic();
+						riftwii::wii::WiiMenuMusicForgetHeldBack();
 						riftwii::wii::MenuMusicStart();
+						// With MEM2 short it waits for the next start (WiiMenuMusicFound).
+						const bool heldBack = settings.wii_menu_music && riftwii::wii::WiiMenuMusicHeldBack();
+						note(heldBack ? tr("The Wii Menu music starts the next time RiftWii starts.") : help(kWiiMusic));
 					}
 					rebuild();
 					break;
 				case kSounds: {
-					static const char* const kSoundChoices[] = {"normal", "quiet", "off"};
-					int at = 0;
-					while (at < 3 && settings.menu_sounds != kSoundChoices[at]) ++at;
-					settings.menu_sounds = kSoundChoices[((at % 3) + 3 + direction) % 3];
+					settings.menu_sounds = StepValue(kSoundChoices, settings.menu_sounds, direction);
 					// Applied only once it is saved, so a failed save leaves the old sound.
-					if (saveAndNote(tr("How loud the menu's clicks are. Quiet softens the tick the pointer makes moving onto something.")))
+					if (saveAndNote(tr("Quiet makes the pointer click softer."))) {
 						ApplyMenuSounds();
+						if (settings.menu_sounds == "off") riftwii::wii::ReleaseThemeSounds();
+						else riftwii::wii::LoadThemeSounds();
+					}
 					rebuild();
 					break;
 				}
 				case kReturnTo:
-					if (riftwii::wii::debug_off("returnto")) {
-						// The test switch first, which a tester had left in
-						// settings.txt for days: taken out of debug_off (the
-						// line goes when nothing is left in it).
-						auto it = settings.other.find("debug_off");
-						std::string kept;
-						std::size_t at = 0;
-						while (it != settings.other.end() && at < it->second.size()) {
-							const std::size_t end = std::min(it->second.find_first_of(", ", at), it->second.size());
-							const std::string word = it->second.substr(at, end - at);
-							if (!word.empty() && word != "returnto") kept += (kept.empty() ? "" : ", ") + word;
-							at = end + 1;
-						}
-						if (kept.empty()) settings.other.erase(it);
-						else it->second = kept;
-						logf("Settings: debug_off returnto taken out (%s left)\n", kept.empty() ? "nothing" : kept.c_str());
-					} else {
-						settings.return_to = settings.return_to == "menu" ? "riftwii" : "menu";
-					}
-					saveAndNote(ReturnToNote());
-					rebuild();
+					change(settings.return_to, settings.return_to == "menu" ? "riftwii" : "menu");
 					break;
 				case kDiscLight:
 					settings.disc_light = !settings.disc_light;
-					saveAndNote(tr("Disc slot light"));
+					saveAndNote(help(kDiscLight));
 					rebuild();
 					break;
 				case kGcCard: {
-					// The real cards only where the Wii has GameCube slots.
-					std::vector<std::string> cards{"own", "shared"};
-					if (!riftwii::wii::is_wii_u()) {
-						cards.push_back("real");
-						cards.push_back("real_b");
-					}
-					settings.gc_card = StepList(cards, settings.gc_card, 1);
-					saveAndNote(tr("The memory card of every GameCube game whose own Memory card option is Default. A game's own choice wins."));
+					const std::vector<std::string> cards = gcCardChoices();
+					settings.gc_card = listPick >= 0 && listPick < static_cast<int>(cards.size())
+						? cards[static_cast<std::size_t>(listPick)]
+						: StepList(cards, settings.gc_card, direction);
+					saveAndNote(help(kGcCard));
 					rebuild();
 					break;
 				}
 				case kLeaveButtons:
-					settings.leave_buttons = settings.leave_buttons == "off" ? "on" : "off";
-					saveAndNote(tr("In GameCube games, hold HOME for two seconds to go back to RiftWii (HOME and - on a Wii Remote alone). HOME or buttons: holding L, R, Z and Start on a GameCube controller leaves too, and in Wii games with the adapter. HOME only turns the buttons off, so a game's own button combos can't leave by accident. Without a Wii Remote or a Wii U Pro Controller, only the console's Reset button then gets back."));
-					rebuild();
+					toggle(settings.leave_buttons);
 					break;
 				case kGcBackups:
-					settings.gc_backups = settings.gc_backups == "off" ? "on" : "off";
-					saveAndNote(tr("Before a GameCube game starts, its memory card is copied to the SD card. The last five copies are kept, for Restore an older save on the game's Saves page."));
-					rebuild();
+					toggle(settings.gc_backups);
 					break;
 				case kShots:
-					settings.screenshots = settings.screenshots == "off" ? "on" : "off";
-					saveAndNote(tr("Experimental. In a game, hold 1 and press HOME (GameCube controller: hold L and R, press Down). Pictures go to sd:/riftwii/screenshots when RiftWii next starts. Some games and mods don't work with it."));
-					rebuild();
+					toggle(settings.screenshots);
 					break;
 				case kDiscTile:
-					settings.home_disc = settings.home_disc == "off" ? "on" : "off";
-					saveAndNote(DiscTileNote());
-					rebuild();
+					toggle(settings.home_disc);
 					break;
 				case kMusic:
 					settings.menu_music = settings.menu_music == "off" ? "on" : "off";
 					if (saveOrUndo()) {
-						if (settings.menu_music == "off") riftwii::wii::MenuMusicStop();
+						riftwii::wii::WiiMenuMusicForgetHeldBack();
+						if (settings.menu_music == "off") riftwii::wii::MenuMusicRelease();
 						else riftwii::wii::MenuMusicStart();
 						// The note depends on whether music was found, so it follows the start.
-						note((riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Music while the menu is open: music.ogg from sd:/riftwii, or the one in RiftWii's own folder.") : tr("Music is on, but there is none to play: put a music.ogg in sd:/riftwii, or pick a theme with music."));
+						// Wii Menu music held back for want of MEM2 (WiiMenuMusicFound) plays
+						// RiftWii's own meanwhile, and says it waits for the next start.
+						const bool wiiMusicHeldBack = settings.menu_music == "on" && settings.wii_menu_music &&
+							riftwii::wii::WiiMenuMusicHeldBack();
+						if (wiiMusicHeldBack) note(tr("The Wii Menu music starts the next time RiftWii starts."));
+						// Off is checked first: asking whether music is found could load the
+						// Wii Menu's just given back.
+						else note((settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
 					}
 					rebuild();
 					break;
@@ -18610,11 +24362,10 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						break;
 					}
 					std::string choice;
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					const bool picked = MenuPickMusic(choice);
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					// The picker shows the USB drive's folders.
+					if (g_usbHeld) WaitForUsbDrive(state, noteTxt);
+					bool picked;
+					OpenPage(w, [&] { picked = MenuPickMusic(choice); });
 					if (!picked || choice == settings.music_file) {
 						note(MusicFileNote(settings.music_file));
 						break;
@@ -18636,59 +24387,61 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						break;
 					}
 					settings.page_banner_sound = settings.page_banner_sound == "on" ? "off" : "on";
-					saveAndNote(tr("Plays a game's banner music when you open its page from Home, as the Channels view's banner screen does. Not in the Channels view, which plays it already."));
+					saveAndNote(help(kPageBannerSound));
 					rebuild();
 					break;
 				case kDiscArt:
-					settings.disc_art = settings.disc_art == "on" ? "off" : "on";
-					saveAndNote(tr("Shows the game's disc under its box on the game's page. The picture comes from GameTDB when downloads are on, and is kept in sd:/riftwii/discs."));
-					rebuild();
+					change(settings.disc_art, settings.disc_art == "on" ? "off" : "on");
+					break;
+				case kLaunchLog:
+					change(settings.launch_log, settings.launch_log == "on" ? "off" : "on");
 					break;
 				case kLaunchMusic:
-					settings.launch_music = settings.launch_music == "off" ? "on" : "off";
-					saveAndNote(tr("Keep playing: the menu's music plays on under the launch screen and fades out as the game starts. Fade out: it fades out when you start a game."));
-					rebuild();
+					toggle(settings.launch_music);
 					break;
 				case kHomeTiles:
-					settings.home_tiles = NextHomeTiles(settings.home_tiles);
-					saveAndNote(HomeTilesNote(settings.home_tiles));
+					// Six views, in NextHomeTiles' order: back is five on.
+					for (int steps = ((direction % 6) + 6) % 6; steps > 0; --steps)
+						settings.home_tiles = NextHomeTiles(settings.home_tiles);
+					saveAndNote(help(kHomeTiles));
 					rebuild();
 					break;
 				case kChannelCorners:
 					settings.channel_corners = StepValue(kChannelCornerChoices, settings.channel_corners, direction);
-					if (saveAndNote(tr("How round the corners of the Channels view's tiles are. Theme keeps the theme's own; the others are the same in every theme.")))
+					if (saveAndNote(tr("Choose how round the channel tiles are or use the theme's shape.")))
 						skin::SetChannelCorners(settings.channel_corners);
 					rebuild();
 					break;
 				case kChannelBackground:
 					settings.channel_background = settings.channel_background == "card" ? "none" : "card";
-					saveAndNote(tr("White will add a box behind channel banners shown in the menu to prevent the banners from becoming transparent."));
+					saveAndNote(tr("Put a white background behind channel banners."));
 					rebuild();
 					break;
 				case kGridSpacing:
-					settings.grid_spacing = settings.grid_spacing == "roomy" ? "normal" : "roomy";
-					saveAndNote(tr("Roomy makes the Names and Channels tiles a little smaller, with wider gaps between them and at the sides, as on the Wii Menu."));
-					rebuild();
+					change(settings.grid_spacing, settings.grid_spacing == "roomy" ? "normal" : "roomy");
 					break;
 				case kWidescreen: {
-					static const char* const kWide[] = {"auto", "on", "off"};
-					int at = 0;
-					while (at < 3 && settings.menu_widescreen != kWide[at]) ++at;
-					settings.menu_widescreen = kWide[((at % 3) + 3 + direction) % 3];
-					if (saveAndNote(tr("On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting."))) {
+					settings.menu_widescreen = StepValue(kAutoOnOff, settings.menu_widescreen, direction);
+					if (saveAndNote(tr("Match the menu to your TV so pictures keep their shape."))) {
 						riftwii::wii::ApplyMenuDisplay();
 						skin::EnsureBackgrounds();
+						redoPane = twoPane;  // the page's width changed with the shape
 					}
 					rebuild();
 					break;
 				}
 				case kScreenSize:
-					// 100% down to 80%, 5 at a time, round and round.
-					settings.screen_size += direction < 0 ? -5 : 5;
-					if (settings.screen_size > 100) settings.screen_size = 80;
-					if (settings.screen_size < 80) settings.screen_size = 100;
-					if (saveAndNote(tr("Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows.")))
+				{
+					// 80 to 100 in fives, round from one end to the other.
+					int at = (settings.screen_size - 80) / 5;
+					at = at < 0 ? 0 : at > 4 ? 4 : at;
+					if (listPick >= 0 && listPick <= 4) settings.screen_size = 80 + 5 * listPick;
+					else settings.screen_size = 80 + 5 * (((at + direction) % 5 + 5) % 5);
+				}
+					if (saveAndNote(tr("Make the menu smaller if your TV cuts off the edges."))) {
 						riftwii::wii::ApplyMenuDisplay();
+						redoPane = twoPane;
+					}
 					rebuild();
 					break;
 				case kTheme: {
@@ -18699,15 +24452,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						note(tr("No themes in sd:/riftwii/themes. The zip's themes folder has one to copy there."));
 						break;
 					}
-					std::vector<std::string> folders{"default"};
-					for (const riftwii::wii::ThemeEntry& t : themes) folders.push_back(t.folder);
-					if (std::find(folders.begin(), folders.end(), settings.theme) == folders.end())
-						folders.push_back(settings.theme);
-					std::size_t at = 0;
-					while (at < folders.size() && folders[at] != settings.theme) ++at;
-					if (at == folders.size()) at = 0;
-					const int n = static_cast<int>(folders.size());
-					settings.theme = folders[static_cast<std::size_t>(((static_cast<int>(at) + direction) % n + n) % n)];
+					settings.theme = StepList(themeFolders(), settings.theme, direction);
 					const std::string error = saveSettings();
 					rebuild();
 					if (!error.empty()) {
@@ -18720,18 +24465,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				}
 				case kThemeBrowse: {
 					if (!settings.online) {
-						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+						note(tr("Turn on Downloads in Settings > Online first."));
 						break;
 					}
 					// The scan reads the card and the network the page uses.
 					WaitForDriveScan(noteTxt);
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					ResumeGui();
-					const bool deletedInUse = MenuThemeBrowser(settings.theme);
-					HaltGui();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					bool deletedInUse;
+					OpenRunningPage(w, [&] { deletedInUse = MenuThemeBrowser(settings.theme); });
 					// Themes came or went: the Theme row steps through the new list.
 					themes = riftwii::wii::ListMenuThemes();
 					if (deletedInUse) {
@@ -18740,17 +24480,15 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						if (!error.empty()) note(error);
 						else note(tr("The theme in use was deleted, so the menu goes back to the default look. It restarts when you leave Settings."));
 					} else {
-						note(tr("The menu's colors and pictures. Themes are folders in sd:/riftwii/themes (docs/THEMES.md on GitHub)."));
+						note(tr("Change the menu's colors and pictures."));
 					}
 					rebuild();
 					break;
 				}
 				case kClockFormat: {
 					static const char* const kClocks[] = {"auto", "12", "24"};
-					int at = 0;
-					while (at < 3 && settings.clock != kClocks[at]) ++at;
-					settings.clock = kClocks[((at % 3) + 3 + direction) % 3];
-					saveAndNote(tr("How Home's clock writes the time: 12-hour (with AM and PM) or 24-hour. Automatic writes it as the menu's language does."));
+					settings.clock = StepValue(kClocks, settings.clock, direction);
+					saveAndNote(help(kClockFormat));
 					rebuild();
 					break;
 				}
@@ -18791,6 +24529,24 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						: tr("The menu restarts to show it when you leave Settings."));
 					break;
 				}
+				case kAppStore: {
+					if (!settings.online) {
+						note(tr("Turn on Downloads in Settings > Online first."));
+						break;
+					}
+					// The scan reads the card and the network the store uses.
+					WaitForDriveScan(noteTxt);
+					bool checkUpdate = false;
+					OpenStore(w, checkUpdate);
+					if (checkUpdate) {
+						CheckForUpdateFromStore();
+						if (g_startUpdate) {
+							g_startUpdate = false;
+							menu = MENU_HOMEBREW;
+						}
+					}
+					break;
+				}
 				case kRiiTag: {
 					if (!settings.online || settings.riitag_id.empty()) {
 						note(RiiTagNote(settings));
@@ -18798,13 +24554,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					}
 					// The scan reads the card and the network the page uses.
 					WaitForDriveScan(noteTxt);
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					ResumeGui();
-					MenuRiiTag(settings.riitag_id);
-					HaltGui();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					OpenRunningPage(w, [&] { MenuRiiTag(settings.riitag_id); });
 					note(RiiTagNote(settings));
 					break;
 				}
@@ -18828,23 +24578,50 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					settings.emulator_covers = !settings.emulator_covers;
 					ResetCoverDownloads();
 					riftwii::wii::ForgetAllCovers();
-					saveAndNote(tr("Downloads emulator covers from libretro. Off uses your own PNG covers only."));
+					saveAndNote(help(kEmulatorCovers));
 					rebuild();
 					break;
 				case kSteamGridCovers:
 					if (!settings.online || !settings.emulator_covers) break;
 					if (!riftwii::wii::SteamGridKeyFound()) {
-						note(tr("Fallback covers from SteamGridDB. Put your own API key in sd:/riftwii/steamgriddb.txt."));
+						note(help(kSteamGridKey));
 						break;
 					}
 					settings.steamgrid_covers = !settings.steamgrid_covers;
 					ResetCoverDownloads();
-					saveAndNote(tr("Fallback covers from SteamGridDB. Put your own API key in sd:/riftwii/steamgriddb.txt."));
+					saveAndNote(help(kSteamGridCovers));
 					rebuild();
 					break;
+				case kSteamGridKey: {
+					WaitForDriveScan(noteTxt);
+					std::string key;
+					mainWindow->Remove(&w);
+					const bool entered = AskSteamGridKey(key);
+					mainWindow->Append(&w);
+					if (!entered) break;
+					if (!riftwii::steamgrid_key_valid(key)) {
+						note(tr("Use 16 to 128 letters, numbers, - or _."));
+						break;
+					}
+					const bool saved = riftwii::wii::SaveSteamGridKey(key);
+					steamGridStale = true;
+					if (saved) ResetCoverDownloads();
+					note(saved ? tr("SteamGridDB key saved.") : tr("Could not change the SteamGridDB key. Check the SD card."));
+					rebuild();
+					break;
+				}
+				case kSteamGridClear: {
+					WaitForDriveScan(noteTxt);
+					const bool cleared = riftwii::wii::ClearSteamGridKey();
+					steamGridStale = true;
+					if (cleared) ResetCoverDownloads();
+					note(cleared ? tr("SteamGridDB key cleared.") : tr("Could not change the SteamGridDB key. Check the SD card."));
+					rebuild();
+					break;
+				}
 				case kNames: {
 					if (!settings.online) {
-						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+						note(tr("Turn on Downloads in Settings > Online first."));
 						break;
 					}
 					WaitForDriveScan(noteTxt);
@@ -18866,86 +24643,88 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				}
 				case kMissingCovers:
 					if (!settings.online) {
-						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+						note(tr("Turn on Downloads in Settings > Online first."));
 						break;
 					}
 					g_retryMissingCovers = true;
 					note(tr("Missing covers will be downloaded when you go back to Home."));
 					break;
+				case kAll3dCovers:
+					if (!settings.online) {
+						note(tr("Turn on Downloads in Settings > Online first."));
+						break;
+					}
+					// Listed again from the whole library when Home is back; games
+					// already looked at this session are skipped (g_covers3dChecked), as
+					// are those that have one. Asked for by name, so downloads stopped
+					// earlier (no answer, or the card refusing a picture) are tried again;
+					// a card that refuses again stops them, with its note, and ends this.
+					g_all3dCovers = true;
+					g_all3dListed = false;
+					g_all3dQueue.clear();
+					g_all3dDoneUntil = 0;
+					if (g_covers3dOff || g_covers3dCardFailed) {
+						g_covers3dOff = false;
+						g_covers3dCardFailed = false;
+						g_covers3dRetryAt = 0;
+						g_cover3dRun.forgive_failures();
+					}
+					note(tr("3D covers for every game will be downloaded when you go back to Home."));
+					break;
 				case kGcRumble:
-					settings.gc_rumble = settings.gc_rumble == "off" ? "on" : "off";
-					saveAndNote(tr("Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports."));
-					rebuild();
+					toggle(settings.gc_rumble);
 					break;
 				case kWiiRumble:
-					settings.wiimote_rumble = settings.wiimote_rumble == "off" ? "on" : "off";
-					saveAndNote(tr("Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only."));
-					rebuild();
+					toggle(settings.wiimote_rumble);
 					break;
 				case kUsbInput:
 					settings.usb_input = settings.usb_input == "off" ? "on" : "off";
 					// After the save: one that fails puts the setting back, and
 					// the drivers follow what the row shows.
-					saveAndNote(tr("USB pads use controller.ini mappings in the menu and games; wired Xbox 360 pads need none. Off also leaves keyboards, mice, tablets and the uDraw alone."));
+					saveAndNote(help(kUsbInput));
 					riftwii::wii::UsbInputSetEnabled(settings.usb_input != "off");
 					rebuild();
 					break;
 				case kGcAdapter: {
 					// Right: Automatic, On, Off, and round again; left the other
 					// way (Automatic to Off without passing On).
-					static const char* const kAdapterChoices[] = {"auto", "on", "off"};
-					int at = 0;
-					while (at < 3 && settings.gc_adapter != kAdapterChoices[at]) ++at;
-					const std::string next = kAdapterChoices[((at % 3) + 3 + direction) % 3];
+					const std::string next = StepValue(kAutoOnOff, settings.gc_adapter, direction);
 					// On a Wii U, On can freeze a game's start (d2x's /dev/usb/hid
 					// sometimes never answers and takes the cIOS with it): two
 					// windows before it is set.
 					if (next == "on" && riftwii::wii::is_wii_u() &&
-						(ShowPopup(tr("WARNING: this can freeze your Wii U"), tr("On a Wii U, the GameCube adapter in games can freeze the console at 97% while a game from the SD card or a USB drive starts. It works some times and freezes others, and RiftWii cannot tell beforehand. If it freezes, hold the power button to turn the console off. Automatic is safe: it leaves the adapter out of those games."), tr("Turn it on anyway"), tr("Cancel")) != 0 ||
-						 ShowPopup(tr("Are you sure?"), tr("Some game launches WILL freeze and need the power button. Only turn this on to test the adapter, and send a problem report when it freezes. You can set it back to Automatic here at any time."), tr("Yes, turn it on"), tr("Keep it as it is")) != 0)) {
+						(ShowPopup(tr("Your Wii U may freeze"), tr("The adapter can freeze your Wii U when you start a game from SD or USB. If it freezes, hold the power button to turn the console off."), tr("Turn on anyway"), tr("Cancel")) != 0 ||
+						 ShowPopup(tr("Are you sure?"), tr("Turn this on only to test the adapter. You can switch back to Automatic here at any time."), tr("Turn on"), tr("Keep current")) != 0)) {
 						riftwii::wii::logf("GameCube adapter: On refused at the warnings\n");
 						note(tr("Left as it was."));
 						break;
 					}
 					settings.gc_adapter = next;
-					saveAndNote(AdapterNote(settings.gc_adapter));
+					saveAndNote(help(kGcAdapter));
 					rebuild();
 					break;
 				}
 				case kNintendontSaves:
 					// The drives are read first: the cards may be on the USB drive.
-					WaitForDriveScan(noteTxt);
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					ResumeGui();
-					NintendontSavesPage();
-					HaltGui();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					WaitForUsbDrive(state, noteTxt);
+					OpenRunningPage(w, [&] { NintendontSavesPage(); });
 					break;
 				case kGcCalibrate:
 					// The adapter's controllers show once the scan's reads are over.
 					WaitForDriveScan(noteTxt);
 					riftwii::wii::GcAdapterMenuAllowStart();
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					ResumeGui();
-					GcCalibratePage();
-					HaltGui();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					OpenRunningPage(w, [&] { GcCalibratePage(); });
+					break;
+				case kNintendontImport:
+					// It reads the USB drive: not while the scan does.
+					WaitForUsbDrive(state, noteTxt);
+					OpenPage(w, [&] { NintendontLayoutsPage(); });
 					break;
 				case kGcTest:
 					// The adapter starts once the scan's reads are over (TakeUsbScanPart).
 					WaitForDriveScan(noteTxt);
 					riftwii::wii::GcAdapterMenuAllowStart();
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					ResumeGui();
-					GcAdapterTestPage();
-					HaltGui();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					OpenRunningPage(w, [&] { GcAdapterTestPage(); });
 					break;
 				case kTutorial:
 					ShowTutorial();
@@ -18960,7 +24739,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					// Cancel is the first button: A, B and HOME all answer it, so
 					// a stray press never resets (Jack, on a real Wii).
 					if (ShowPopupSafeFirst(tr("Reset all settings?"),
-						    tr("Every setting goes back to how RiftWii comes, and RiftWii restarts. Games' own pages, favourites, play history, mods and parental controls are kept."),
+						    tr("RiftWii will reset and restart. Your per-game settings, favorites, play history, mods and parental controls stay as they are."),
 						    tr("Cancel"), tr("Reset")) != 1)
 						break;
 					logf("Settings: all reset to the defaults (favorites and game folders kept)\n");
@@ -18974,7 +24753,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						note(error);
 						break;
 					}
-					riftwii::wii::WarmRestart(riftwii::wii::RestartKind::Theme, tr("Settings reset to the defaults"));
+					riftwii::wii::WarmRestart(riftwii::wii::RestartKind::Theme, tr("Default settings restored."));
 					note(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
 					break;
 				}
@@ -18985,44 +24764,38 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					rebuild();
 					break;
 				case kCredits:
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					ResumeGui();
-					CreditsPage();
-					HaltGui();
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					OpenRunningPage(w, [&] { CreditsPage(); });
 					break;
 				case kIos: {
 					// Step to the next installed choice (IOS58, then each d2x slot).
 					std::size_t at = 0;
 					while (at < iosChoices.size() && iosChoices[at] != iosSlot) ++at;
 					const int n = static_cast<int>(iosChoices.size());
-					iosSlot = iosChoices[static_cast<std::size_t>((static_cast<int>(at % n) + direction + n) % n)];
-					if (riftwii::wii::SaveMenuIos(iosSlot)) {
+					const int wanted = listPick >= 0 && listPick < n
+						? iosChoices[static_cast<std::size_t>(listPick)]
+						: iosChoices[static_cast<std::size_t>((static_cast<int>(at % n) + direction + n) % n)];
+					if (riftwii::wii::SaveMenuIos(wanted)) {
+						iosSlot = wanted;
 						logf("Menu IOS set to %s\n", MenuIosLabel(iosSlot).c_str());
 						noteTxt.SetText(MenuIosNote(iosSlot).c_str());
 					} else {
-						noteTxt.SetText("Cannot write sd:/riftwii/menu_ios.txt");
+						// A failed write may have emptied the file: shown as the card has it.
+						iosSlot = riftwii::wii::LoadMenuIos();
+						logf("Menu IOS: could not save %s\n", MenuIosLabel(wanted).c_str());
+						noteTxt.SetText(tr("Cannot write sd:/riftwii/menu_ios.txt"));
 					}
-					build();
-					list.Refresh();
-					list.Select(acted);
+					rebuild();
 					break;
 				}
 				case kNet:
 					netOn = !netOn;
 					riftwii::wii::SetNetworkPacksEnabled(netOn);
-					noteTxt.SetText(netOn
-						? tr("Looks for a PC running a RiiFS server when the games are read. Use Settings > Drives > Look for games again to look now.")
-						: "Only servers named by <network> in an XML on the card are used.");
-					build();
-					list.Refresh();
-					list.Select(acted);
+					note(help(kNet));
+					rebuild();
 					break;
 				case kResync:
 					riftwii::wii::ForceNextSync();
-					noteTxt.SetText("The next launch copies every file of its network packs again.");
+					noteTxt.SetText(tr("Copies all files from shared packs again the next time you start a game."));
 					break;
 				case kSdGames:
 					// The drive scan may still be running on its thread, and scan_sd_games reads
@@ -19034,8 +24807,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						settings.home_source = "all";
 					// The note follows the value the row just changed to.
 					if (saveAndNote(settings.sd_games == "off"
-						? tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work.")
-						: tr("Look for them: games in sd:/wbfs and sd:/games are listed on Home."))) {
+						? tr("Skip SD games but keep using mods, themes and saves from the card.")
+						: tr("Show games from the SD card on Home."))) {
 						// Only once saved: what the last scan found on the card is stale at once, and
 						// Home, the counts and the empty-Home card must not show it while the rescan
 						// is still to come. Home reads the drives again when you leave Settings.
@@ -19043,18 +24816,72 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							state.sd_catalog = riftwii::wii::ImageCatalog{};
 							state.sd_catalog.device = riftwii::wii::ImageDevice::Sd;
 						}
-						g_scanned = false;
+						LookAgainOnHome();
 					}
 					rebuild();
 					break;
+				case kUsbGames:
+					// As for the SD card's row: the scan reads this setting on its thread.
+					WaitForDriveScan(noteTxt);
+					settings.usb_games = settings.usb_games == "off" ? "on" : "off";
+					// Games from: USB would list nothing now (GameCube still lists SD and network games).
+					if (settings.usb_games == "off" && settings.home_source == "usb")
+						settings.home_source = "all";
+					if (saveAndNote(settings.usb_games == "off"
+						? tr("Skip the USB drive for a faster start: nothing on it is used.")
+						: tr("Show games from a USB drive on Home."))) {
+						// As for the SD card: the drive's last games go at once, and Home
+						// reads the drives again (letting go of the drive) when you leave Settings.
+						if (settings.usb_games == "off") {
+							state.usb_catalog = riftwii::wii::ImageCatalog{};
+							state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
+							// A drive problem said before is said again if it's still there
+							// once the row is turned back on.
+							g_driveProblemShown.clear();
+							// A song playing from the drive stops now, not once Settings is
+							// left: RiftWii's own music instead (the pick is skipped while off).
+							if (riftwii::is_usb_path(settings.music_file)) {
+								riftwii::wii::MenuMusicStop();
+								riftwii::wii::MenuMusicStart();
+							}
+						}
+						LookAgainOnHome();
+					}
+					rebuild();
+					break;
+				case kStartScan:
+					// Nothing is read again now: Home has its games, and the
+					// next start goes by this.
+					settings.start_scan = settings.start_scan == "off" ? "on" : "off";
+					if (!g_scanned || g_scanning) NoteLookDue();
+					saveAndNote(settings.start_scan == "off" ? tr(kStartScanNote)
+						: tr("Look for new games on your drives every time RiftWii starts."));
+					rebuild();
+					break;
+				case kPackFolder: {
+					std::string folder = settings.pack_folder;
+					// The background scan reads this setting too.
+					WaitForUsbDrive(state, noteTxt);
+					bool changed;
+					OpenPage(w, [&] { changed = MenuPackFolder(folder); });
+					if (!changed) break;
+					settings.pack_folder = folder;
+					if (saveAndNote(tr("Packs are read again when you leave Settings."))) {
+						logf("Settings: packs are read from the usual folders, then %s.\n",
+							folder.empty() ? "no other folder" : folder.c_str());
+						state.package_catalog = riftwii::wii::PackageCatalog{};
+						state.ctgpr_cache.valid = false;
+						LookAgainOnHome();
+					}
+					rebuild();
+					break;
+				}
 				case kGameFolders: {
 					std::vector<std::string> folders = settings.game_folders;
 					const std::vector<std::string> foldersBefore = folders;
-					transition::Hold(transition::Kind::SlideForward);
-					mainWindow->Remove(&w);
-					const bool changed = MenuGameFolders(folders);
-					transition::Hold(transition::Kind::SlideBack);
-					mainWindow->Append(&w);
+					if (g_usbHeld) WaitForUsbDrive(state, noteTxt);
+					bool changed;
+					OpenPage(w, [&] { changed = MenuGameFolders(folders); });
 					if (!changed) break;
 					// The drive scan reads game_folders on its thread: wait for
 					// it before the list changes under it.
@@ -19075,17 +24902,23 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							}
 						}
 						// Home reads the drives again when you leave Settings.
-						g_scanned = false;
+						LookAgainOnHome();
 					}
 					rebuild();
 					break;
 				}
+				case kNetworkShares:
+					WaitForDriveScan(noteTxt);
+					OpenPage(w, [&] { MenuNetworkShares(); });
+					break;
 				case kRescan:
 					WaitForDriveScan(noteTxt);
+					riftwii::wii::RelistVsdCodeBuilds();
+					riftwii::wii::RejudgeUnlistedChannels();
 					// Halted GUI: no tile can retain an icon that this frees.
 					riftwii::wii::ForgetAppIcons();
 					riftwii::wii::RescanHomebrewApps();
-					g_scanned = false;
+					LookAgainOnHome();
 					menu = MENU_SOURCE;
 					break;
 				case kPartitionFailures:
@@ -19093,51 +24926,34 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					break;
 				case kDiscCopy:
 					// The scan lists the copy, and must not read the drive while it is written.
-					WaitForDriveScan(noteTxt);
+					WaitForUsbDrive(state, noteTxt);
 					if (CopyGameDisc()) {
-						g_scanned = false;
+						LookAgainOnHome();
 						menu = MENU_SOURCE;
 					}
 					break;
-				case kWads:
-					// The scan lists the emulated NAND's channels the install writes.
-					WaitForDriveScan(noteTxt);
-					if (InstallWads()) {
-						g_scanned = false;
-						menu = MENU_SOURCE;
-					}
+				case kEmuNandManager:
+					WaitForUsbDrive(state, noteTxt);
+					// Its pages replace this one on screen, as the Emulators page does.
+					OpenPage(w, [&] { MenuEmulatedNand(); });
+					// A deleted or installed channel: read the drives again on Home.
+					LookAgainOnHome();
+					rebuild();
 					break;
 				case kUpdate: {
 					if (!settings.online) {
-						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+						note(tr("Turn on Downloads in Settings > Online first."));
 						break;
 					}
 					WaitForDriveScan(noteTxt);
 					BusyScope busy;
-					note(tr("Asking GitHub..."));
-					ResumeGui();
-					std::string latest, error;
-					bool newer = false;
-					const bool ok = riftwii::wii::CheckForUpdate(true, latest, newer, error);
-					HaltGui();
-					if (!ok) {
-						logf("Update check: %s\n", error.c_str());
-						// TLS reason follows host and error number.
-						note(tr("Could not check: {1}", {FlatCapped(error, 220)}));
-					} else if (newer) {
-						RunUpdate(latest);
-						if (g_startUpdate) {
-							g_startUpdate = false;
-							menu = MENU_HOMEBREW;
-							break;
-						}
-						note(riftwii::wii::UpdateInstalled(latest)
-							? tr("RiftWii {1} is installed. Start RiftWii again to use it.", {latest})
-							: tr("RiftWii {1} is out: {2}", {latest, riftwii::wii::kReleasesPage}));
-					} else if (latest.empty()) {
-						note(tr("No release is out yet. This is RiftWii {1}.", {RIFTWII_VERSION}));
+					note(tr("Checking for updates..."));
+					const std::string result = UpdateCheckMessage(false);
+					if (result.empty() && g_startUpdate) {
+						g_startUpdate = false;
+						menu = MENU_HOMEBREW;
 					} else {
-						note(tr("RiftWii {1} is the newest version.", {RIFTWII_VERSION}));
+						note(result);
 					}
 					break;
 				}
@@ -19145,14 +24961,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					settings.usb_gecko_log = settings.usb_gecko_log == "on" ? "off" : "on";
 					// Saved first: a card that refuses it undoes the change, and
 					// the output is left as it was. On starts at once when the
-					// USB Gecko is there; off takes a restart, as stdout stays
-					// pointed at it until then.
+					// USB Gecko is there; an active log stops on the next start.
 					if (!saveOrUndo()) {
 						rebuild();
 						break;
 					}
 					if (settings.usb_gecko_log == "off") {
-						note(tr("Off from the next start of RiftWii."));
+						note(riftwii::wii::GeckoActive() ? tr("Off from the next start of RiftWii.") : tr("Off"));
 					} else if (riftwii::wii::GeckoActive() || riftwii::wii::GeckoStart()) {
 						logf("USB Gecko log: turned on in Settings\n");
 						// That line was the first to go out: the log turns itself
@@ -19170,9 +24985,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					break;
 				case kWiirdDebugger: {
 					static const char* const kDebuggerChoices[] = {"off", "on", "pause"};
-					int at = 0;
-					while (at < 3 && settings.wiird_debugger != kDebuggerChoices[at]) ++at;
-					settings.wiird_debugger = kDebuggerChoices[((at % 3) + 3 + direction) % 3];
+					settings.wiird_debugger = StepValue(kDebuggerChoices, settings.wiird_debugger, direction);
 					saveAndNote(settings.wiird_debugger == "off" ? tr("Games start with the plain code handler.")
 						: riftwii::wii::GeckoInSlot(EXI_CHANNEL_1) || riftwii::wii::GeckoInSlot(EXI_CHANNEL_0)
 							? tr("Wii games start with the WiiRD debugger, except ones whose RiftWii hooks need its memory. Connect from the PC once the game is running.")
@@ -19191,43 +25004,118 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						note(std::string(tr(channelWhy.c_str())) + ".");
 						break;
 					}
+					// The installer updates with no button to press (a GameCube
+					// controller on a Wii U's adapter can't press one there).
+					std::string updateWhy;
+					state.channel_update_now = false;
+					// The card still has the old installer, which would put
+					// the old channel back on.
+					if (channelNewer && riftwii::wii::AppsPackPending()) {
+						note(tr("The channel's new installer is still downloading. Try again later."));
+						break;
+					}
+					if (channelNewer && ChannelUpdateReady(updateWhy)) {
+						if (ShowPopup(tr("Update the RiftWii channel"), ChannelUpdateText(channelVersion),
+								tr("Update now"), tr("Not now")) == 0) {
+							logf("Channel: update from version %u to %u picked in Settings\n", channelVersion,
+								riftwii::wii::kChannelVersion);
+							riftwii::wii::ForgetChannelUpdateDeclined();
+							state.channel_update_now = true;
+							menu = MENU_CHANNEL;
+						}
+						break;
+					}
 					if (ShowPopup(tr("Open the channel installer?"),
-							tr("RiftWii closes and the channel installer opens. It adds, updates or removes the RiftWii channel, then brings you back here."),
+							tr("RiftWii will close while you add, update or remove its Wii Menu channel. It opens again when you're done."),
 							tr("Open"), tr("Cancel")) == 0) {
 						menu = MENU_CHANNEL;
 					}
 					break;
 				}
-				case kExit:
-					if (ShowHomeMenu() > 0) menu = MENU_EXIT;
+				case kPowerOn: {
+					if (powerOn == riftwii::wii::PowerOnStart::UnknownSettings) {
+						note(PowerOnNote(powerOn));
+						break;
+					}
+					const bool turnOn = powerOn != riftwii::wii::PowerOnStart::On &&
+						powerOn != riftwii::wii::PowerOnStart::Unfinished;
+					if (turnOn && ShowPopup(tr("Start RiftWii when the Wii turns on?"),
+							tr("Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader."),
+							tr("Turn on"), tr("Cancel")) != 0)
+						break;
+					// The drive scan may still be reading the Wii's channels from its NAND.
+					WaitForDriveScan(noteTxt);
+					riftwii::wii::PowerOnError error = riftwii::wii::PowerOnError::None;
+					{
+						BusyScope busy;
+						noteTxt.SetText(tr("Changing Priiloader's settings..."));
+						ResumeGui();
+						usleep(60000);
+						HaltGui();
+						error = riftwii::wii::SetPowerOnStart(turnOn);
+					}
+					powerOn = riftwii::wii::ReadPowerOnStart();
+					rebuild();
+					note(PowerOnResult(error, turnOn));
 					break;
+				}
 				default:
 					break;
 			}
 		}
-		if (menu == MENU_NONE && backBtn.Clicked()) {
+		if (twoPane && redoPane && menu == MENU_NONE) {
+			pane->redo = true;
+			pane->side = side;
+			pane->rowMemory[static_cast<int>(section)] = list.Selected();
 			menu = MENU_SOURCE;
-			backToHub = true;
 		}
-		// Leaving with another theme or font than the one on screen: one
-		// restart for both (Later leaves them for the next start).
-		if (menu == MENU_SOURCE && (settings.theme != runningTheme || settings.menu_font != runningFont)) {
-			const bool theme = settings.theme != runningTheme;
-			const bool font = settings.menu_font != runningFont;
-			const std::string what = theme && font ? tr("{1} and the new font", {themeName(settings.theme)})
-				: theme ? themeName(settings.theme)
-				: settings.menu_font == "wii" ? tr("the Wii Menu's font") : tr("RiftWii's font");
-			if (ShowPopup(tr("Restart the menu?"),
-				    tr("RiftWii's menu restarts to show {1}. Your games and settings stay as they are.", {what}),
-				    tr("Restart"), tr("Later")) == 0) {
-				logf("Settings: theme %s, menu font %s; restarting the menu\n", settings.theme.c_str(),
-					settings.menu_font.c_str());
-				WaitForDriveScan(noteTxt);
-				riftwii::wii::WarmRestart(theme ? riftwii::wii::RestartKind::Theme : riftwii::wii::RestartKind::MenuFont,
-					theme ? tr("Theme: {1}", {themeName(settings.theme)})
-						: tr("Menu font: {1}", {settings.menu_font == "wii" ? tr("Wii Menu") : std::string("RiftWii")}));
-				noteTxt.SetText(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
-				menu = MENU_NONE;
+		if (menu == MENU_NONE && backBtn.Clicked()) {
+			if (twoPane && side == 1) {
+				// From the rows back to the list of sections.
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				side = 0;
+				shownRow = -1;
+				// The keys go with the focus at once, not on the next pass.
+				sectionList.SetKeysActive(true);
+				list.SetKeysActive(false);
+				// This press is spent: it must not also leave Settings.
+				backBtn.button.ResetState();
+			} else {
+				menu = MENU_SOURCE;
+				backToHub = !twoPane;
+			}
+		}
+		// Leaving Settings, not just Search or a layout rebuild. Startup
+		// choices don't need to interrupt someone who's already on Home.
+		if (menu == MENU_SOURCE && !backToHub && !(pane && pane->redo)) {
+			const bool themePending = settings.theme != runningTheme;
+			const bool fontPending = settings.menu_font != runningFont;
+			const bool iosPending = iosSlot != riftwii::wii::MenuCiosSlot() &&
+				std::find(iosChoices.begin(), iosChoices.end(), iosSlot) != iosChoices.end();
+			const bool geckoOff = settings.usb_gecko_log != "on" && riftwii::wii::GeckoActive();
+			const bool askRestart = (themePending && settings.theme != onEntry.theme) ||
+				(fontPending && settings.menu_font != onEntry.font) ||
+				(iosPending && iosSlot != onEntry.iosSlot) || (geckoOff && (onEntry.geckoLog || !onEntry.geckoRunning));
+			if (askRestart) {
+				std::string changed;
+				const auto addSetting = [&](const char* name) {
+					if (!changed.empty()) changed += ", ";
+					changed += name;
+				};
+				if (themePending) addSetting(tr("Theme"));
+				if (fontPending) addSetting(tr("Menu font"));
+				if (iosPending) addSetting(tr("Menu IOS"));
+				if (geckoOff) addSetting(tr("USB Gecko log"));
+				if (ShowPopup(tr("Restart the menu?"),
+					    tr("Restart now to apply these settings: {1}. Later keeps your changes for the next start.", {changed}),
+					    tr("Restart"), tr("Later")) == 0) {
+					logf("RiftWii is restarting to apply the saved menu settings.\n");
+					WaitForDriveScan(noteTxt);
+					riftwii::wii::WarmRestart(riftwii::wii::RestartKind::SettingsChanged,
+						tr("Settings changed: {1}", {changed}));
+					noteTxt.SetText(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
+					menu = MENU_NONE;
+				}
 			}
 		}
 		if (menu != MENU_NONE && menu != MENU_EXIT && namesStale) {
@@ -19244,142 +25132,41 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	}
 
 	HaltGui();
+	if (pane) pane->section = static_cast<int>(section);
 	mainWindow->Remove(&w);
 	return menu;
 }
 
-// Settings: a tile for each section, with what it is set to now; A opens
-// the section's short list. `focus`: the tile lit, kept between visits.
-// -1 when the player goes back to Home, kLeaveRiftWii to leave RiftWii.
-static constexpr int kLeaveRiftWii = -3;
-static int SettingsHub(FrontendState& state, int& focus, bool fromSection)
-{
-	const riftwii::LoaderSettings& settings = riftwii::wii::Settings();
-	std::string theme = settings.theme == "default" ? std::string(tr("Default")) : settings.theme;
-	if (settings.theme == riftwii::kTimeThemeFolder) theme = "Would You Look at the Time";
-	for (const riftwii::wii::ThemeEntry& t : riftwii::wii::ListMenuThemes())
-		if (t.folder == settings.theme) theme = t.name;
-	const std::size_t games = state.usb_catalog.games.size() + state.sd_catalog.games.size();
-	const std::string tiles = HomeTilesName(settings.home_tiles);
-
-	struct Section {
-		SettingsSection id;
-		const skin::Tex* icon;
-		std::string value;
-		const char* about;
-	};
-	const Section sections[] = {
-		{SettingsSection::Picture, &skin::iconPicture, VideoModeName(settings.video_mode),
-			"How games are drawn on your TV: picture width, the flicker filter, black borders, the video mode and the aspect ratio."},
-		{SettingsSection::Games, &skin::iconPlay, GameLanguageName(settings.game_language),
-			"The language games are told the console uses, the cIOS they run under, where you go when you quit a game, and in-game screenshots."},
-		{SettingsSection::Controllers, &skin::iconControllers, "",
-			"The GameCube controller adapter for Wii U, and rumble for GameCube controllers and Wii Remotes."},
-		{SettingsSection::HomeScreen, &skin::iconHome, tiles,
-			"How Home shows your games: covers, a shelf or channels, from which drive, in what order, play history and the clock."},
-		{SettingsSection::Look, &skin::iconSound, theme,
-			"The menu's language, theme, letters, size on the TV, sounds and music."},
-		{SettingsSection::Online, &skin::iconOnline, settings.online ? tr("Downloads on") : tr("Downloads off"),
-			"Downloads of game names, covers and cheats, the online server for games, and RiftWii's updates."},
-		{SettingsSection::Finding, &skin::iconDrives, tr("{1} games", {std::to_string(games)}),
-			"Reading the SD card and the USB drive again, and mods from a PC on the network (RiiFS)."},
-		{SettingsSection::More, &skin::iconHelp, RIFTWII_VERSION,
-			"Problem reports, what's new, the tutorial, the RiftWii channel, resetting the settings and the credits."},
-		// Not a section: the HOME Menu's ways out, as a tile of its own.
-		{SettingsSection::Count, &skin::iconPower, "",
-			riftwii::parental_rules(settings).exits == riftwii::ParentalExits::Hidden ? "Pick where to go: the Wii Menu, or power off."
-			: HomeRestartsConsole() ? "Pick where to go: the Homebrew Channel, the Wii Menu, a restart of the console, or power off."
-				: "Pick where to go: the Homebrew Channel, the Wii Menu, Priiloader, or power off."},
-	};
-	// Three across, three down, inside a TV's overscan.
-	std::vector<TileSpec> tilesSpec;
-	constexpr int kLeft = 40, kTop = 88, kW = 178, kH = 78, kGap = 13;  // x 40 to 600, inside a TV's overscan
-	for (int i = 0; i < static_cast<int>(sizeof(sections) / sizeof(sections[0])); ++i) {
-		TileSpec t;
-		t.x = kLeft + (i % 3) * (kW + kGap);
-		t.y = kTop + (i / 3) * (kH + kGap);
-		t.w = kW;
-		t.h = kH;
-		t.label = sections[i].id == SettingsSection::Count ? std::string(tr("Exit")) : SectionName(sections[i].id);
-		t.value = sections[i].value;
-		t.icon = sections[i].icon;
-		tilesSpec.push_back(t);
-	}
-
-	GuiText titleTxt(tr("Settings"), 30, skin::kInk);
-	Place(titleTxt, 40, 28);
-	TitleBand titleBand;
-	GuiText versionTxt("RiftWii " RIFTWII_VERSION, 15, skin::kInkDim);
-	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	versionTxt.SetPosition(-40, 40);
-	GuiTiles tileGrid;
-	tileGrid.SetTiles(&tilesSpec);
-	tileGrid.Select(focus);
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	const int promptBack = prompts.Add("B", tr("Back"));
-	prompts.Add("A", tr("Open"));
-	// Three lines; the third is cut short of the prompts.
-	PromptsNote noteTxt(prompts, 44, 360, 556, 3, 16, skin::kInkSoft);
-
-	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&titleTxt);
-	w.Append(&versionTxt);
-	w.Append(&tileGrid);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	if (fromSection) transition::Hold(transition::Kind::SlideBack);
-	mainWindow->Append(&w);
-	ResumeGui();
-
-	int picked = -2;
-	int shown = -1;
-	while (picked == -2)
-	{
-		usleep(10000);
-		RestartIfOutOfMemory();
-		HaltGui();
-		ClearStaleButtons({&backBtn.button});
-		const int lit = tileGrid.Selected();
-		if (lit != shown && lit >= 0 && lit < static_cast<int>(tilesSpec.size())) {
-			shown = lit;
-			noteTxt.SetText(tr(sections[lit].about));
-		}
-		const int clicked = tileGrid.GetClicked();
-		if (clicked >= 0 && sections[clicked].id == SettingsSection::Count) {
-			focus = clicked;
-			if (ShowHomeMenu() > 0) picked = kLeaveRiftWii;
-		} else if (clicked >= 0) {
-			focus = clicked;
-			picked = clicked;
-		}
-		if (prompts.GetClicked() == promptBack) backBtn.PressSilently();
-		if (picked == -2 && backBtn.Clicked()) picked = -1;
-		ResumeGui();
-	}
-	HaltGui();
-	if (picked >= 0) transition::Hold(transition::Kind::SlideForward);
-	mainWindow->Remove(&w);
-	return picked;
-}
-
+// Settings: the sections on the left, the lit section's options on the
+// right (MenuSettingsSection). `focus`: the section lit, kept between visits.
+// MENU_SOURCE (Home) when the player goes back, or where a row sends them.
 static int MenuSettings(FrontendState& state)
 {
 	static int focus = 0;
-	bool fromSection = false;
+	const auto& settings = riftwii::wii::Settings();
+	const SettingsRestartChoices onEntry = {
+		settings.theme, settings.menu_font, riftwii::wii::LoadMenuIos(), settings.usb_gecko_log == "on",
+		riftwii::wii::GeckoActive()
+	};
+	SettingsPaneState pane;
 	for (;;) {
-		const int picked = SettingsHub(state, focus, fromSection);
-		if (picked == kLeaveRiftWii) return MENU_EXIT;
-		if (picked < 0) return MENU_SOURCE;
+		pane.section = focus;
+		pane.searchAsked = false;
+		pane.redo = false;
 		bool backToHub = false;
-		const int menu = MenuSettingsSection(state, static_cast<SettingsSection>(picked), backToHub);
-		if (!backToHub) return menu;
-		fromSection = true;
+		const int menu = MenuSettingsSection(state, static_cast<SettingsSection>(focus), backToHub, onEntry, &pane);
+		focus = pane.section;
+		if (pane.redo) {
+			pane.fromSearch = false;
+			continue;  // built again, on the same section and row
+		}
+		if (!pane.searchAsked) return menu;
+		// Settings' search, then the two-pane page again.
+		backToHub = false;
+		const int found = MenuSettingsSection(state, SettingsSection::Count, backToHub, onEntry);
+		if (!backToHub) return found;
+		pane.side = 0;
+		pane.fromSearch = true;
 	}
 }
 
@@ -19462,25 +25249,60 @@ static int MenuNeedsSd()
 // ---------------------------------------------------------------------------
 // Launch frame: stays on screen while the boot log prints into its card.
 
-static void ShowLaunchFrame(const FrontendState& state, int action)
+class LaunchCard : public GuiElement {
+public:
+	void Draw() override
+	{
+		const int extra = PopupExtra();
+		// Use the menu's painted card, so a replacement Settings panel PNG
+		// cannot leave a white surround around the theme-coloured log.
+		// Its shadow fits within x 32..608 at 4:3; the face is inset by 8.
+		skin::DrawNine(skin::card9, 32 - extra, 152, 576 + 2 * extra, 288, riftwii::kCardCorner);
+	}
+};
+
+// `logOnly`: the log is what comes next on the card whatever the setting
+// (back from a launch question, wii/main.cpp).
+void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly)
 {
 	const bool homebrew = action == MENU_HOMEBREW;
 	const std::string title = homebrew ? riftwii::wii::HomebrewToStart().name
 		: action == MENU_CHANNEL ? std::string(tr("The RiftWii channel")) : GameTitle(state);
-	const char* doing = action == MENU_DUMP ? tr("Dumping files from")
-		: action == MENU_CHANNEL ? tr("Opening the installer for") : tr("Starting");
+	const char* doing = action == MENU_CHANNEL ? tr("Opening the installer for") : tr("Starting");
 	// The game page's band in the game's colour, as the page it starts from.
 	GameBanner banner(skin::HueFor(action == MENU_CHANNEL ? std::string("RIFTWII") : homebrew ? title : state.game_id),
-		action == MENU_CHANNEL || homebrew ? std::string() : state.game_id, !state.use_usb && !state.use_sd && !state.use_channel);
+		action == MENU_CHANNEL || homebrew ? std::string() : state.game_id, !state.use_usb && !state.use_sd && !state.use_channel && !state.use_share);
 	GuiText doingTxt(doing, 16, skin::WithAlpha(skin::kWhite, 200));
-	Place(doingTxt, 40, 10);
+	Place(doingTxt, 40, 26);
 	GuiText titleTxt(title.c_str(), 28, skin::kWhite);
-	Place(titleTxt, 40, 30);
+	Place(titleTxt, 40, 46);
 	titleTxt.SetWrap(true, 560, 2);
 	// As wide as a popup on a widescreen menu: the log printed into it
-	// (wii/main.cpp, EnterConsolePhase) gets the same room.
-	Panel card(skin::panelSettings, 34, 160, PopupExtra());
+	// (wii/main.cpp, EnterConsolePhase) gets the same room. Its inset keeps
+	// the rounded themed panel's corners and shadow clear of the log.
+	LaunchCard card;
+	// A game's launch shows its box on the card, as on its page, unless
+	// the log was asked for (Settings > Launch screen). wii/main.cpp keeps
+	// the log behind it until a button or a failure (console.hpp); the
+	// same test decides there.
+	const bool showBox = !logOnly && (action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_PLAY_CHANNEL) &&
+		riftwii::wii::Settings().launch_log != "on";
+	HeroCover box(state.game_id, PageCoverName(state), !state.use_usb && !state.use_sd && !state.use_channel && !state.use_share,
+		skin::HueFor(state.game_id), state.use_channel);
+	// Inside the card's log window (176 to 384 down), drop shadow and all
+	// (it reaches riftwii::kShadowMargin less its 6 drop above the box and
+	// the margin plus the drop below it): the log, when it is asked for,
+	// clears that window and nothing outside it.
+	constexpr float kBoxScale = 0.8f;
+	box.MoveTo(320 - kHeroW * kBoxScale / 2, 186, kBoxScale);
+	box.SetMadeUpName(title, riftwii::emulator_cover_id(state.game_id) ? std::string() : state.game_id);
 	riftwii::wii::BusyRing launchBusy(320, 130);
+	const auto launchHint = [&]() {
+		if (action == MENU_CHANNEL) return tr("RiftWii starts again when it is done.");
+		if (homebrew) return tr("The app will start when ready.");
+		if (showBox) return tr("Press any button to see what RiftWii is doing.");
+		return tr("The game takes over the screen when it is ready.");
+	};
 	// The launch waits for the start's update check or a cover download
 	// first (wii/main.cpp): say so, as nothing else is on the screen yet.
 	// Said here, in the frame, not by the console: the job's thread is
@@ -19489,10 +25311,9 @@ static void ShowLaunchFrame(const FrontendState& state, int action)
 		: riftwii::wii::NetBackgroundBusy() && !riftwii::wii::BoxFetchGame().empty() ? tr("Waiting for a box art download to finish...")
 		: riftwii::wii::UpdatePacksBusy() ? tr("Stopping the theme download...")
 		: riftwii::wii::NetBackgroundBusy() ? tr("Waiting for the update check to finish...")
-		: action == MENU_CHANNEL ? tr("RiftWii starts again when it is done.")
-		: homebrew ? tr("The app will start when ready.")
-		: tr("The game takes over the screen when it is ready."), 15, skin::kInkDim);
-	Place(footTxt, 0, 444, true);
+		: launchHint(), 15, skin::kInkDim);
+	footTxt.SetMaxWidth(560);
+	Place(footTxt, 0, 438, true);
 
 	HaltGui();
 	hidePointers = true;
@@ -19502,11 +25323,23 @@ static void ShowLaunchFrame(const FrontendState& state, int action)
 	w.Append(&doingTxt);
 	w.Append(&titleTxt);
 	w.Append(&card);
+	if (showBox) w.Append(&box);
 	w.Append(&footTxt);
 	w.Append(&launchBusy);
 	mainWindow->Append(&w);
 	DropLingerBanner();  // a banner Start was pressed on gives way to this
 	ResumeGui();
+	// Fade as this screen appears, before a download can hold the launch
+	// here. A saved "Keep playing" choice still carries music into the log.
+	if (riftwii::wii::Settings().launch_music == "off") {
+		// HaltGui services the music: an opening-sound wait ending now
+		// would start the music only for it to be faded at once.
+		riftwii::wii::MenuMusicCancelStart();
+		usleep(100000);  // let the launch frame reach both framebuffers first
+		HaltGui();  // music start/stop must not race the GUI's fallback player
+		riftwii::wii::MenuMusicFadeOut();
+		ResumeGui();
+	}
 	// Finish network work with the GUI still drawing the launch ring.
 	// main.cpp retains its fallback wait for any other route out of the menu.
 	if (riftwii::wii::NetBackgroundBusy()) {
@@ -19515,11 +25348,16 @@ static void ShowLaunchFrame(const FrontendState& state, int action)
 		riftwii::wii::NetWaitForBackground();
 		logf("Launch: the background job is done\n");
 		HaltGui();
-		footTxt.SetText(action == MENU_CHANNEL ? tr("RiftWii starts again when it is done.")
-			: homebrew ? tr("The app will start when ready.")
-			: tr("The game takes over the screen when it is ready."));
+		footTxt.SetText(launchHint());
 		ResumeGui();
 	}
+	// The box's art is read by the cover loader, a few frames after it is
+	// first asked for (a launch from Home rather than the game's page):
+	// a moment for it, as this frame stays on screen.
+	// Only for art on the card: a game with none would wait for nothing.
+	const bool artOnCard = showBox && (riftwii::wii::CoverStored(PageCoverName(state)) ||
+		riftwii::wii::CoverStored(state.game_id));
+	for (int wait = 0; artOnCard && !box.HasArt() && wait < 25; ++wait) usleep(20000);
 	// Faded in all the way first: this frame stays on screen.
 	transition::Settle();
 	HaltGui();
@@ -19530,21 +25368,819 @@ static void ShowLaunchFrame(const FrontendState& state, int action)
 	mainWindow->Remove(&w);
 }
 
-void RefreshLaunchFrame(const FrontendState& state, int action)
+template <typename Question>
+static bool ConfirmDuringLaunch(const FrontendState& state, const Question& question)
 {
-	ShowLaunchFrame(state, action);
+	launchPopup = true;
+	ResetVideo_Menu();
+	hidePointers = false;
+	const bool play = question();
+	// The launch goes on with its log on the card (wii/main.cpp): no box
+	// to flash up and be cleared at once.
+	ShowLaunchFrame(state, MENU_LAUNCH, true);
+	launchPopup = false;
+	return play;
 }
 
 bool ConfirmLaunchMissingModInputs(const FrontendState& state,
 	const std::vector<riftwii::MissingModInput>& missing)
 {
-	launchPopup = true;
-	ResetVideo_Menu();
-	hidePointers = false;
-	const bool play = ConfirmMissingModInputs(missing);
-	ShowLaunchFrame(state, MENU_LAUNCH);
-	launchPopup = false;
-	return play;
+	return ConfirmDuringLaunch(state, [&] { return ConfirmMissingModInputs(missing); });
+}
+
+bool ConfirmLaunchFileDeviceOff(const FrontendState& state, FileDeviceOffReason reason)
+{
+	return ConfirmDuringLaunch(state, [&] {
+		const std::string body = std::string(FileDeviceReason(reason)) + "\n" + FileDeviceExplanation();
+		PopupBox box(FileDeviceTitle(), body, tr("Cancel"), tr("Play anyway"), true);
+		box.BodySize(16, PopupBox::kBodyLines);
+		return box.Wait() == 1;
+	});
+}
+
+// The time-left line of a CTGP-R update box (riftwii/timeleft.hpp).
+static std::string CtgpTimeLeftLine(const riftwii::TimeLeft& estimate)
+{
+	const riftwii::TimeLeftText text = estimate.text();
+	switch (text.wording) {
+	case riftwii::TimeLeftWording::UnderAMinute: return tr("Less than a minute left");
+	case riftwii::TimeLeftWording::AboutAMinute: return tr("About a minute left");
+	case riftwii::TimeLeftWording::AboutMinutes: return tr("About {1} minutes left", {std::to_string(text.minutes)});
+	case riftwii::TimeLeftWording::WorkingOut: break;
+	}
+	return tr("Working out the time left...");
+}
+
+// Keeps the screen lit while a CTGP-R update's bar runs, as RunUpdate does
+// (a file can take most of a minute between two moves of the bar), and
+// starts the dim time over when it ends. lastActive is written with the GUI
+// parked: the GUI thread reads it, and a 64-bit write could be read torn.
+struct CtgpUpdateScreenLit {
+	CtgpUpdateScreenLit() { updateRunning = true; }
+	~CtgpUpdateScreenLit()
+	{
+		const bool wasHalted = guiHalt;
+		HaltGui();
+		updateRunning = false;
+		lastActive = gettime();
+		if (!wasHalted) ResumeGui();
+	}
+	CtgpUpdateScreenLit(const CtgpUpdateScreenLit&) = delete;
+	CtgpUpdateScreenLit& operator=(const CtgpUpdateScreenLit&) = delete;
+};
+
+// Asks CTGP-R's update server whether an update waits for the packages on
+// the card now (the plugin reads them again for every check). False when the
+// server could not be asked; `reply` says whether one waits. Called and
+// returns with the GUI halted.
+static bool CheckCtgpUpdateServer(riftwii::wii::CtgpUpdater& updater, riftwii::CtgpCheckReply& reply,
+	std::string& error)
+{
+	bool checked;
+	// Keep drawing while the network comes up.
+	RunBehindBox(tr("CTGP-R update"), tr("Checking for a CTGP-R update..."), [&] {
+		checked = updater.check(reply, error);
+	});
+	if (!checked) logf("CTGP-R update: no check: %s\n", error.c_str());
+	return checked;
+}
+
+// Downloads the update the check offered to sd:/ctgpr/update.dif. `heading`
+// is the box's first line ("Update 2: downloading..."). True when it is
+// there to install; on a failure `error` says why, and the player has been
+// told when the file was set aside, or (`say_failure`) of any failure. Called and returns with the GUI halted.
+static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii::CtgpCheckReply& reply,
+	const std::string& heading, bool say_failure, std::string& error)
+{
+	bool ok;
+	{
+		ProgressBar bar(56, 280, 528);
+		PopupBox box(tr("Updating CTGP-R"), heading + "\n" + tr("Working out the time left..."));
+		box.AddProgress(&bar);
+		// The power button waits while the download is written to the card.
+		const riftwii::wii::CardWriteHold hold;
+		const CtgpUpdateScreenLit lit;
+		ResumeGui();
+		// The time left goes by bytes, timed from the first bytes: before
+		// them the plugin loads and the server is asked again (several
+		// seconds), and counting that as download time made the first
+		// estimate hundreds of times too long.
+		u64 started = 0;
+		riftwii::TimeLeft estimate;
+		ok = updater.download(
+			reply.update_bytes,
+			[&](std::uint64_t done, std::uint64_t total) {
+				const double fraction = total ? double(done) / double(total) : 1.0;
+				const u64 now = gettime();
+				if (started == 0 && done > 0) started = now;
+				if (started != 0) estimate.update(fraction, diff_msec(started, now));
+				HaltGui();
+				bar.Set(fraction);
+				box.SetBody(heading + "\n" + CtgpTimeLeftLine(estimate));
+				ResumeGui();
+				return true;
+			},
+			error);
+		HaltGui();
+		box.Close();
+	}
+	if (!ok && updater.offer_changed()) {
+		// Not a fault: the server's offer changed after the player agreed
+		// (none now, or another size). Nothing was downloaded.
+		logf("CTGP-R update: nothing downloaded: %s\n", error.c_str());
+		if (say_failure)
+			ShowPopup(tr("CTGP-R update"),
+				tr("The CTGP-R update the server offers changed after Update was chosen, so nothing was downloaded. RiftWii checks again the next time CTGP-R starts. CTGP-R starts now."),
+				tr("OK"));
+	} else if (!ok && updater.channel_installs()) {
+		// Genuine, for a package CTGP-R's channel installs (GHOST): the
+		// plugin removed it, and the caller says the channel installs it.
+		logf("CTGP-R update: %s\n", error.c_str());
+	} else if (!ok && updater.bad_update()) {
+		// The plugin kept it as update.dif.bad: it can never be installed.
+		logf("CTGP-R update: the download can't be used, set aside as update.dif.bad: %s\n", error.c_str());
+		ShowPopup(tr("CTGP-R update"),
+			tr("The CTGP-R update on the SD card can't be used ({1}), so it was set aside.", {FlatCapped(error, 140)}),
+			tr("OK"));
+	} else if (!ok) {
+		logf("CTGP-R update: download failed: %s\n", error.c_str());
+		// After a step went in, the chain's summary says it instead.
+		if (say_failure)
+			ShowPopup(tr("CTGP-R update failed"),
+				tr("The update could not be downloaded: {1}. CTGP-R starts without it.", {FlatCapped(error, 140)}),
+				tr("OK"));
+	}
+	return ok;
+}
+
+// Moves sd:/ctgpr/update.dif out of the way (riftwii/ctgppending.hpp).
+// False, and the file still there, when the rename failed.
+static bool MoveCtgpUpdate(const char* to)
+{
+	if (riftwii::ctgp_move_aside(riftwii::wii::kCtgpUpdatePath, to,
+		    [](const char* path) { return std::remove(path); },
+		    [](const char* from, const char* name) { return std::rename(from, name); }))
+		return true;
+	logf("CTGP-R update: %s could not be renamed to %s\n", riftwii::wii::kCtgpUpdatePath, to);
+	return false;
+}
+
+static void ShowCtgpUpdateFailed(const std::string& error)
+{
+	ShowPopup(tr("CTGP-R update failed"),
+		tr("The update could not be installed: {1}. CTGP-R starts without it.", {FlatCapped(error, 140)}),
+		tr("OK"));
+}
+
+// An update that can never be installed (CtgpUpdater::bad_update) is set
+// aside as update.dif.bad, so it isn't offered again and the server can be
+// asked for a good one. Says which happened; false when it is still there.
+static bool SetCtgpUpdateAside(const std::string& error)
+{
+	logf("CTGP-R update: %s can't be used: %s\n", riftwii::wii::kCtgpUpdatePath, error.c_str());
+	if (!MoveCtgpUpdate("sd:/ctgpr/update.dif.bad")) {
+		ShowPopup(tr("CTGP-R update failed"),
+			tr("The CTGP-R update on the SD card can't be used ({1}), and it could not be moved aside. CTGP-R starts without it.",
+				{FlatCapped(error, 140)}),
+			tr("OK"));
+		return false;
+	}
+	logf("CTGP-R update: set aside as update.dif.bad\n");
+	ShowPopup(tr("CTGP-R update"),
+		tr("The CTGP-R update on the SD card can't be used ({1}), so it was set aside.", {FlatCapped(error, 140)}),
+		tr("OK"));
+	return true;
+}
+
+// Reads the waiting update's header and checks its signature, which reads
+// the whole file (a few seconds on a Wii): a box shows meanwhile. Called and
+// returns with the GUI halted.
+static bool InspectCtgpUpdate(riftwii::wii::CtgpUpdater& updater, riftwii::wii::CtgpUpdateInfo& info,
+	std::string& error)
+{
+	bool ok;
+	RunBehindBox(tr("CTGP-R update"), tr("Checking for a CTGP-R update..."), [&] {
+		ok = updater.inspect(info, error);
+	});
+	return ok;
+}
+
+// sd:/ctgpr/update.dif's probe for ctgp_hold_update / ctgp_restore_held:
+// 0 there, -1 not there, -2 the card could not say.
+static int CtgpFileProbe(const char* path, std::uint64_t* size)
+{
+	struct stat st;
+	if (stat(path, &st) != 0) {
+		const int why = errno;
+		if (why == ENOENT || why == ENOTDIR) return -1;
+		logf("CTGP-R update: the SD card could not say whether %s is there (%s)\n", path, strerror(why));
+		return -2;
+	}
+	*size = static_cast<std::uint64_t>(st.st_size);
+	return 0;
+}
+
+static constexpr const char* kCtgpHeldPath = "sd:/ctgpr/update.dif.held";
+
+// A waiting update held while its hash lists were fetched goes back to
+// update.dif once that is free (riftwii::ctgp_restore_held). Failed: the
+// card refused the rename, and the update stays held.
+static riftwii::CtgpRestoreHeld RestoreHeldCtgpUpdate()
+{
+	const auto rename = [](const char* from, const char* to) { return std::rename(from, to); };
+	const riftwii::CtgpRestoreHeld result =
+		riftwii::ctgp_restore_held(riftwii::wii::kCtgpUpdatePath, kCtgpHeldPath, CtgpFileProbe, rename);
+	if (result == riftwii::CtgpRestoreHeld::Restored)
+		logf("CTGP-R update: the update held while the hash lists were fetched is waiting again\n");
+	else if (result == riftwii::CtgpRestoreHeld::Failed)
+		logf("CTGP-R update: %s could not be renamed back to %s\n", kCtgpHeldPath, riftwii::wii::kCtgpUpdatePath);
+	return result;
+}
+
+// What the player reads when the held update could not be put back: a
+// note of its own, beside whatever the chain did.
+static void ShowCtgpHeldStuck()
+{
+	ShowPopup(tr("CTGP-R update"),
+		tr("A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time."),
+		tr("OK"));
+}
+
+// Removes the waiting update so CTGP-R's channel downloads it fresh. True
+// when it is gone (or was never there); false, logged, when the card kept it.
+static bool RemoveCtgpUpdateFile(const char* path)
+{
+	if (std::remove(path) == 0 || errno == ENOENT) return true;
+	logf("CTGP-R update: %s could not be removed (%s)\n", path, strerror(errno));
+	return false;
+}
+
+// The notice for an update only CTGP-R's channel can install. `done`
+// updates went in before it (`reached`: CTGPR's version then, empty when
+// only hash lists); `form`: RiftWii doesn't know its form (else jelly.bin
+// needs more room); `kept`: its file could not be removed from the card.
+// With the native launch on, nothing starts the channel, so the player
+// chooses: false means Back (no launch). Called with the GUI halted.
+static bool ShowCtgpChannelInstalls(bool native_launch_on, std::size_t done, const std::string& reached, bool form,
+	bool kept)
+{
+	const std::string kept_line = kept ? std::string(tr("The update file update.dif in the ctgpr folder on the SD card could not be removed. Delete it on a computer.")) : std::string();
+	if (native_launch_on) {
+		logf("CTGP-R update: CTGP-R's channel has to install the next update, but the native launch is on, so nothing starts the channel; the player chooses\n");
+		// Its own box first: the choice's text already fills one.
+		if (kept) ShowFullPopup(tr("CTGP-R update"), kept_line);
+		// Back is the safe answer: A on it, B and HOME all mean Back, and
+		// Play anyway needs the pointer on it (ShowPopupSafeFirst).
+		const bool play_anyway = ShowPopupSafeFirst(tr("CTGP-R update"),
+			done == 0
+				? std::string(tr("CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To update: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway."))
+				: std::string(tr("CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.")),
+			tr("Back"), tr("Play anyway")) == 1;
+		if (!play_anyway) {
+			logf("CTGP-R update: the player went back instead of starting CTGP-R without the rest of the update\n");
+			return false;
+		}
+		return true;
+	}
+	const std::string text = done == 0 ? std::string(form
+			? tr("The next CTGP-R update is in a form RiftWii can't install, so CTGP-R's channel installs it itself. CTGP-R starts now.")
+			: tr("The next CTGP-R update needs more room in jelly.bin, so CTGP-R's channel installs it itself. CTGP-R starts now."))
+		: reached.empty()
+			? std::string(tr("CTGP-R's hash lists were updated. CTGP-R's channel installs the next update itself. CTGP-R starts now."))
+			: tr("CTGP-R was updated to {1}. CTGP-R's channel installs the next update itself. CTGP-R starts now.", {reached});
+	if (kept)
+		ShowFullPopup(tr("CTGP-R update"), text + " " + kept_line);
+	else
+		ShowPopup(tr("CTGP-R update"), text, tr("OK"));
+	return true;
+}
+
+// CTGP-R's own installer stops under RiftWii while it reads base files from
+// the game disc. The channel leaves the download at sd:/ctgpr/update.dif;
+// RiftWii installs it itself, before the game starts, so the installer's
+// disc read is never on the path. The work is done by the ctgpupd plugin,
+// loaded here and shut down when `updater` goes. Called and returns with the
+// GUI halted. False when the player chose Back from the notice that the
+// native launch can't finish the update, or when an earlier update's undo
+// journal could not be played back (the launch would refuse that pack
+// anyway): the caller then returns to the game page instead of launching,
+// and no play is counted. True otherwise.
+static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
+{
+	if (riftwii::wii::CtgprPackOn(state) == SIZE_MAX) return true;
+	const riftwii::wii::ImageGame& game = riftwii::wii::SelectedSource(state).game;
+	const riftwii::wii::LaunchSource::Kind kind = riftwii::wii::SelectedSource(state).kind;
+	if (kind == riftwii::wii::LaunchSource::Kind::Disc) {
+		// A retail disc's files are read through the menu's own DI path;
+		// the image path below is the one RiftWii launches from.
+		logf("CTGP-R update: the game runs from a disc, so its base files are not read here\n");
+		return true;
+	}
+	// The launch's own refusal (ctgp_sd_image_blocked, in RunLaunch): CTGP-R's
+	// channel app with Mario Kart Wii on the SD card. CtgprPackOn found a pack
+	// whose app passes ctgp_is_native_stand_in, so the app is the channel's,
+	// and only the game and where it lies decide. No update is offered or
+	// written for a launch that won't start.
+	if (riftwii::ctgp_sd_image_blocked(state.game_id, "sd:/apps/ctgpr/boot.dol",
+			kind == riftwii::wii::LaunchSource::Kind::Sd)) {
+		logf("CTGP-R update: the game's image is on the SD card, which CTGP-R can't start from, so no update is installed\n");
+		return true;
+	}
+	const char* const update_path = riftwii::wii::kCtgpUpdatePath;
+	{
+		std::string journal_error;
+		bool recovered;
+		{
+			// The power button waits while pack bytes are put back; it is
+			// let go before any message.
+			const riftwii::wii::CardWriteHold hold;
+			recovered = riftwii::wii::CtgpRecoverPackJournal(journal_error);
+		}
+		if (!recovered) {
+			ShowPopup(tr("CTGP-R update"),
+				tr("An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card.",
+					{FlatCapped(journal_error, 140)}),
+				tr("OK"));
+			return false;
+		}
+	}
+	// One held while its hash lists were fetched, when a power cut came
+	// before it was put back. The rename is tried once per start: when the
+	// card refuses it, the chain stops before asking for more, and the
+	// player reads why on whichever way this function returns (after any
+	// other message).
+	struct HeldStuckNote {
+		bool stuck = false;
+		~HeldStuckNote() { if (stuck) ShowCtgpHeldStuck(); }
+	} held;
+	held.stuck = RestoreHeldCtgpUpdate() == riftwii::CtgpRestoreHeld::Failed;
+	bool& held_stuck = held.stuck;
+	riftwii::wii::CtgpUpdater updater;
+	riftwii::wii::CtgpUpdateInfo info;
+	std::string error;
+	// An empty update.dif (CTGP-R's channel leaves one when it starts) is
+	// not an update: it goes quietly, and the server is asked as usual.
+	// A card that can't say whether the file is there (a read error, not
+	// "no such file") is not "no update": nothing is downloaded over a file
+	// that may be waiting, and the player is told to try again.
+	bool probe_failed = false;
+	const auto updateWaiting = [update_path, &probe_failed]() {
+		return riftwii::ctgp_update_waiting(
+			update_path, CtgpFileProbe,
+			[](const char* path) {
+				logf("CTGP-R update: %s is empty (CTGP-R's channel leaves one), removed\n", path);
+				return std::remove(path);
+			},
+			&probe_failed);
+	};
+	if (updateWaiting()) {
+		// A file left on the card may not be usable any more: one that can't
+		// be read, or one made for another version of the pack, is set aside
+		// as update.dif.bad; one already installed (a power cut between the
+		// install and its rename) is retired. Either way the server is then
+		// asked again, so a stale file never blocks later updates.
+		// A move that fails stops here: the file is still there, and offering
+		// it would only fail again.
+		const bool inspected = InspectCtgpUpdate(updater, info, error);
+		if (!inspected && updater.channel_installs()) {
+			// Genuine, for a package CTGP-R's channel installs (GHOST): it
+			// goes, so the channel downloads it fresh, and CTGP-R starts.
+			logf("CTGP-R update: %s: %s\n", update_path, error.c_str());
+			const bool kept = !RemoveCtgpUpdateFile(update_path);
+			// With the native launch on, nothing starts the channel: the
+			// same choice as at the end of the chain.
+			const bool native_launch_on =
+				riftwii::wii::CtgprNativeStandIn(state) && riftwii::wii::CtgprNativeOptedIn();
+			return ShowCtgpChannelInstalls(native_launch_on, 0, std::string(), true, kept);
+		}
+		switch (riftwii::ctgp_pending_step(inspected, updater.bad_update(), info.pack_version, info.version,
+			info.base_version)) {
+		case riftwii::CtgpPendingStep::Stop:
+			// The card, memory or the plugin: the file may be fine, so it stays.
+			logf("CTGP-R update: %s: %s\n", update_path, error.c_str());
+			ShowCtgpUpdateFailed(error);
+			return true;
+		case riftwii::CtgpPendingStep::Retire:
+			logf("CTGP-R update: %s is %s, which is already installed\n", update_path,
+				riftwii::ctgp_version_text(info.version).c_str());
+			if (!MoveCtgpUpdate("sd:/ctgpr/update.dif.installed")) {
+				ShowPopup(tr("CTGP-R update"),
+					tr("The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now."),
+					tr("OK"));
+				return true;
+			}
+			break;
+		case riftwii::CtgpPendingStep::SetAside:
+			if (!inspected) {
+				if (!SetCtgpUpdateAside(error)) return true;
+				break;
+			}
+			logf("CTGP-R update: %s updates %s, but the pack is %s\n", update_path,
+				riftwii::ctgp_version_text(info.base_version).c_str(), riftwii::ctgp_version_text(info.pack_version).c_str());
+			if (!MoveCtgpUpdate("sd:/ctgpr/update.dif.bad")) {
+				ShowPopup(tr("CTGP-R update failed"),
+					tr("The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it.",
+						{riftwii::ctgp_version_text(info.base_version), riftwii::ctgp_version_text(info.pack_version)}),
+					tr("OK"));
+				return true;
+			}
+			logf("CTGP-R update: set aside as update.dif.bad\n");
+			ShowPopup(tr("CTGP-R update"),
+				tr("The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside.",
+					{riftwii::ctgp_version_text(info.base_version), riftwii::ctgp_version_text(info.pack_version)}),
+				tr("OK"));
+			break;
+		case riftwii::CtgpPendingStep::Install:
+			break;
+		}
+	} else if (probe_failed) {
+		ShowCtgpUpdateFailed(tr("the SD card could not be read; try again"));
+		return true;
+	}
+	// The chain (riftwii/ctgpchain.hpp): one update after another, CTGPR and
+	// HASH in whatever order the server offers them, until CTGP-R is
+	// current. The player is asked once for the whole chain. A step that
+	// fails stops it; what went in stays, and CTGP-R starts on it.
+	riftwii::CtgpChain chain;
+	std::string failed;   // why the step that stopped the chain failed
+	bool told = false;    // the player was already told about the failure
+	bool channel_rest = false;  // the next update is CTGP-R's channel's to install
+	bool channel_form = false;  // ...because RiftWii doesn't know its form (else: jelly.bin needs more room)
+	bool agreed = false;  // "Update CTGP-R" was chosen
+	bool update_kept = false;  // a file for the channel could not be removed
+	// A waiting update that can't go in because jelly.bin's hash list is
+	// older than it (or doesn't vouch for its files) is kept, and the server
+	// is asked once, even though an update is waiting, for the lists it
+	// needs. If that doesn't fix it, the player is told how to finish the
+	// update through CTGP-R's channel (the summary below).
+	std::string list_trouble;  // why the update can't be checked (for the log); empty: no trouble open
+	// What the player reads of it: the version of jelly.bin's list when it
+	// is older than the update (0: the list does not vouch for a file), and
+	// the update's own version.
+	std::uint32_t list_label = 0;
+	std::uint32_t list_update_version = 0;
+	bool asked_for_lists = false;
+	bool ask_server_anyway = false;
+	std::uint64_t waiting_bytes = 0;  // the size of the update that failed that way
+	// Why the lists were not got, for the words the player reads: 0 the
+	// server had nothing useful (nothing newer, the same file, or a second
+	// failure), 1 Downloads are off, 2 the server could not be asked, 3 what
+	// it offered could not be downloaded or read, 4 it offered an update that
+	// is not newer, 5 a newer update came but still can't be checked.
+	int list_reason = 0;
+	// Nothing on the network may write to the card while a pack is being
+	// rewritten.
+	bool network_stopped = false;
+	riftwii::CtgpDiscBase disc = [game](const std::string& path, const riftwii::CtgpDiscSink& sink,
+					     std::uint32_t* size, std::string& why) {
+		return riftwii::wii::read_image_disc_file(game, path, sink, size, why);
+	};
+	for (;;) {
+		const std::string number = std::to_string(chain.next_number());
+		// The step limit goes before the server is asked: nothing is
+		// downloaded that this start won't install.
+		if (chain.steps().size() >= riftwii::kCtgpChainMaxSteps) {
+			logf("CTGP-R update: the chain stops after %zu updates (the most at one start)\n", chain.steps().size());
+			failed = tr("{1} updates were installed in a row, the most at one start; the rest install next time",
+				{std::to_string(chain.steps().size())});
+			break;
+		}
+		// The held update goes back once its prerequisite went in (and was
+		// retired) or came to nothing, and installs next.
+		if (!ask_server_anyway) {
+			const riftwii::CtgpRestoreHeld restored =
+				held_stuck ? riftwii::CtgpRestoreHeld::Failed : RestoreHeldCtgpUpdate();
+			if (restored == riftwii::CtgpRestoreHeld::Failed) {
+				held_stuck = true;  // told on the way out; not tried again
+				break;
+			}
+			if (restored == riftwii::CtgpRestoreHeld::Restored && !InspectCtgpUpdate(updater, info, error)) {
+				// Read afresh: the step below goes by what the file is.
+				failed = error;
+				break;
+			}
+		}
+		const bool waiting = !ask_server_anyway && updateWaiting();
+		if (!ask_server_anyway && !waiting && probe_failed) {
+			failed = tr("the SD card could not be read; try again");
+			break;
+		}
+		if (ask_server_anyway || !waiting) {
+			const bool asking_for_lists = ask_server_anyway;
+			ask_server_anyway = false;
+			// Asking the server is a download: it waits for the Downloads
+			// setting, like covers and cheats. An update already on the
+			// card installs either way.
+			if (!riftwii::wii::Settings().online) {
+				logf("CTGP-R update: Downloads are off, so the update server is not asked\n");
+				if (asking_for_lists) list_reason = 1;
+				break;
+			}
+			riftwii::CtgpCheckReply reply;
+			std::string check_error;
+			if (!CheckCtgpUpdateServer(updater, reply, check_error)) {
+				if (asking_for_lists) list_reason = 2;
+				// After an update went in, the player hears that the check
+				// for the next one failed, not that CTGP-R is current.
+				if (!chain.steps().empty())
+					failed = tr("the update server could not be asked for the next one ({1})", {FlatCapped(check_error, 80)});
+				break;
+			}
+			if (!reply.update_waiting) {
+				logf("CTGP-R update: the server has nothing newer%s\n",
+					asking_for_lists ? " (no newer hash lists for the waiting update)" : ": CTGP-R is current");
+				break;
+			}
+			if (asking_for_lists && reply.update_bytes == waiting_bytes) {
+				// The server offers the update that is already waiting, not
+				// the lists it needs: downloading it again would change
+				// nothing.
+				logf("CTGP-R update: the server offers the update that is already waiting, not newer hash lists\n");
+				break;
+			}
+			if (!agreed) {
+				const std::string megabytes = std::to_string((reply.update_bytes + (1u << 19)) >> 20);
+				if (ShowPopup(tr("CTGP-R update"),
+						tr("A CTGP-R update is available. Update CTGP-R to the latest version now? The first update is {1} MB; there may be more after it.",
+							{megabytes}),
+						tr("Update"), tr("Not now")) != 0) {
+					logf("CTGP-R update: the player chose not to update\n");
+					break;
+				}
+				agreed = true;
+			}
+			// The download replaces update.dif: the waiting update the lists
+			// are for is held aside until they are in, so it is never lost.
+			if (asking_for_lists) {
+				const auto rename = [](const char* from, const char* to) { return std::rename(from, to); };
+				if (!riftwii::ctgp_hold_update(update_path, kCtgpHeldPath, CtgpFileProbe, rename)) {
+					logf("CTGP-R update: the waiting update could not be held aside, so the hash lists were not downloaded\n");
+					list_reason = 3;
+					break;
+				}
+			}
+			const bool first = chain.steps().empty();
+			if (!DownloadCtgpUpdate(updater, reply, tr("Update {1}: downloading...", {number}), first, error)) {
+				if (!list_trouble.empty() && !updater.channel_installs()) list_reason = 3;
+				if (updater.channel_installs()) {
+					channel_form = true;
+					channel_rest = true;
+					break;
+				}
+				failed = updater.offer_changed()
+					? std::string(tr("the update the server offers changed after Update was chosen, so nothing was downloaded"))
+					: error;
+				told = first || updater.bad_update();
+				break;
+			}
+			if (!InspectCtgpUpdate(updater, info, error)) {
+				if (!list_trouble.empty() && !updater.channel_installs()) list_reason = 3;
+				if (updater.channel_installs()) {
+					logf("CTGP-R update: %s\n", error.c_str());
+					if (!RemoveCtgpUpdateFile(update_path)) update_kept = true;
+					channel_form = true;
+					channel_rest = true;
+					break;
+				}
+				if (updater.bad_update()) {
+					SetCtgpUpdateAside(error);
+					told = true;
+				}
+				failed = error;
+				break;
+			}
+		} else if (!agreed) {
+			// An update the channel (or an earlier start) left on the card.
+			if (ShowPopup(tr("CTGP-R update"), tr("A CTGP-R update is ready. Update CTGP-R to the latest version now?"),
+					tr("Update"), tr("Not now")) != 0) {
+				logf("CTGP-R update: the player chose not to install it\n");
+				break;
+			}
+			agreed = true;
+		}
+		logf("CTGP-R update: step %s: %s %s -> %s (%llu bytes, %u files)\n", number.c_str(), info.component.c_str(),
+			riftwii::ctgp_version_text(info.pack_version).c_str(), riftwii::ctgp_version_text(info.version).c_str(),
+			(unsigned long long)info.bytes, unsigned(info.files));
+		const riftwii::CtgpChainVerdict verdict = chain.offer(info.component, info.version, info.pack_version);
+		if (verdict != riftwii::CtgpChainVerdict::Take) {
+			if (!list_trouble.empty()) list_reason = 4;
+			// The update stays on the card; the chain ends here.
+			const char* why = verdict == riftwii::CtgpChainVerdict::NotOurs ? "a package RiftWii doesn't install"
+				: verdict == riftwii::CtgpChainVerdict::NotNewer ? "not newer than what is installed"
+				: verdict == riftwii::CtgpChainVerdict::Repeat ? "offered again after it was installed"
+				: "the chain's step limit";
+			logf("CTGP-R update: the chain stops: %s %s is %s\n", info.component.c_str(),
+				riftwii::ctgp_version_text(info.version).c_str(), why);
+			const std::string offered = riftwii::ctgp_version_text(info.version);
+			switch (verdict) {
+			case riftwii::CtgpChainVerdict::NotOurs:
+				failed = tr("the server offered an update for {1}, which RiftWii doesn't install", {info.component});
+				break;
+			case riftwii::CtgpChainVerdict::NotNewer:
+				failed = tr("the server offered {1} {2}, which is not newer than what is installed", {info.component, offered});
+				break;
+			case riftwii::CtgpChainVerdict::Repeat:
+				failed = tr("the server offered {1} {2} again after it was installed", {info.component, offered});
+				break;
+			default:
+				break;
+			}
+			break;
+		}
+		if (!network_stopped) {
+			// A cover still loading is asked to stop; the screen keeps
+			// drawing while it does, as on the launch screen, and is
+			// parked again (if it was) before the popup changes.
+			riftwii::wii::NetCancelBackground();
+			if (riftwii::wii::NetBackgroundBusy()) {
+				logf("CTGP-R update: waiting for the network's background job (update check or cover)\n");
+				const bool was_halted = guiHalt;
+				ResumeGui();
+				riftwii::wii::NetWaitForBackground();
+				if (was_halted) HaltGui();
+			} else {
+				riftwii::wii::NetWaitForBackground();
+			}
+			network_stopped = true;
+		}
+		const bool hash = info.component == "HASH";
+		const std::string heading = hash
+			? tr("Update {1}: CTGP-R's hash lists", {number})
+			: tr("Update {1}: CTGP-R {2} to {3}",
+				{number, riftwii::ctgp_version_text(info.pack_version), riftwii::ctgp_version_text(info.version)});
+		// What the install has to work with, and (below) what it left.
+		riftwii::wii::mem::LogUsage("CTGP-R update start");
+		riftwii::wii::mem::CheckHeap("CTGP-R update start");
+		bool ok;
+		{
+			ProgressBar bar(56, 280, 528);
+			PopupBox box(tr("Updating CTGP-R"), heading + "\n" + tr("Working out the time left..."));
+			box.AddProgress(&bar);
+			// The power button waits while a pack is rewritten (and, on a
+			// failure, put back).
+			const riftwii::wii::CardWriteHold hold;
+			const CtgpUpdateScreenLit lit;
+			ResumeGui();
+			// The bar moves inside each file too (a file takes most of a
+			// minute on a Wii); it is redrawn at most five times a second.
+			// The bar and the time left both follow the update's share done
+			// by size (the files differ by more than twice), not file by file.
+			u64 lastDrawn = 0;
+			// The clock starts with the first file: the checks before it
+			// (the update's signature, the journal) move no bar and would
+			// only make the first estimate long.
+			u64 started = 0;
+			riftwii::TimeLeft estimate;
+			ok = updater.install(
+				disc,
+				[&](std::size_t index, std::size_t count, const std::string& path, double part, double overall) {
+					const u64 now = gettime();
+					if (started == 0) started = now;
+					estimate.update(overall, diff_msec(started, now));
+					if (lastDrawn != 0 && part > 0.0 && part < 1.0 && diff_msec(lastDrawn, now) < 200) return;
+					lastDrawn = now;
+					HaltGui();
+					bar.Set(overall);
+					box.SetBody(hash ? heading + "\n" + CtgpTimeLeftLine(estimate)
+							 : heading + "\n" +
+								   tr("File {1} of {2}", {std::to_string(index + 1), std::to_string(count)}) +
+								   ": " + FlatCapped(path, 48) + "\n" + CtgpTimeLeftLine(estimate));
+					ResumeGui();
+				},
+				error);
+			HaltGui();
+			box.Close();
+		}
+		riftwii::wii::mem::LogUsage("CTGP-R update end");
+		riftwii::wii::mem::CheckHeap("CTGP-R update end");
+		if (!ok && updater.channel_installs()) {
+			// A genuine update that needs jelly.bin made larger, or is in a
+			// form RiftWii doesn't know: CTGP-R's channel installs it.
+			// Nothing of it is left on the card (anything written was put
+			// back). The file goes, so the channel downloads it fresh; it is
+			// not "bad".
+			channel_form = updater.channel_installs_unknown_form();
+			logf("CTGP-R update: %s; CTGP-R's channel installs it itself\n", error.c_str());
+			if (!RemoveCtgpUpdateFile(update_path)) update_kept = true;
+			channel_rest = true;
+			break;
+		}
+		if (!ok && updater.hash_list_trouble()) {
+			// The pack was put back and the file stays: it may be fine, and a
+			// newer list can make it install. The server is asked once; the
+			// download then replaces the file only when it is whole and checked.
+			logf("CTGP-R update: the hash lists can't vouch for the waiting update: %s\n", error.c_str());
+			list_trouble = error;
+			list_label = updater.hash_list_older_label();
+			list_update_version = info.version;
+			if (!asked_for_lists) {
+				asked_for_lists = true;
+				ask_server_anyway = true;
+				waiting_bytes = info.bytes;
+				logf("CTGP-R update: asking the server for the hash lists it needs\n");
+				continue;
+			}
+			list_reason = 5;
+			failed = error;
+			break;
+		}
+		if (!ok) {
+			logf("CTGP-R update: FAILED: %s\n", error.c_str());
+			// The pack was put back; an update that can never install is set
+			// aside so it isn't offered at every start.
+			if (updater.bad_update()) {
+				SetCtgpUpdateAside(error);
+				told = true;
+			}
+			failed = error;
+			break;
+		}
+		logf("CTGP-R update: step %s done: %s is %s\n", number.c_str(), info.component.c_str(),
+			riftwii::ctgp_version_text(info.version).c_str());
+		chain.installed(info.component, info.pack_version, info.version);
+		list_trouble.clear();
+		// The last update's file goes first: FAT does not rename onto a file
+		// that is there.
+		std::remove("sd:/ctgpr/update.dif.installed");
+		if (std::rename(update_path, "sd:/ctgpr/update.dif.installed") != 0) {
+			logf("CTGP-R update: installed but %s could not be renamed; the chain stops\n", update_path);
+			failed = tr("the last update went in, but its file on the SD card could not be moved aside");
+			break;
+		}
+	}
+	if (!held_stuck) held_stuck = RestoreHeldCtgpUpdate() == riftwii::CtgpRestoreHeld::Failed;
+	// One summary for the whole chain. A failed step never stops the game:
+	// CTGP-R starts on what is installed.
+	const std::size_t done = chain.steps().size();
+	const std::string reached = chain.ctgpr_to() != 0 ? riftwii::ctgp_version_text(chain.ctgpr_to()) : std::string();
+	if (done > 0) logf("CTGP-R update: the chain installed %zu update(s)%s%s\n", done, reached.empty() ? "" : ", CTGPR now ",
+		reached.c_str());
+	// With the native launch on, RiftWii itself starts CTGP-R, and nothing
+	// starts CTGP-R's channel: the player has to switch. CTGP-R's own channel
+	// is the launch otherwise (wii/launch/launchrun.cpp), and does start it.
+	const bool native_launch_on = riftwii::wii::CtgprNativeStandIn(state) && riftwii::wii::CtgprNativeOptedIn();
+	bool go_on = true;
+	if (!list_trouble.empty() && !channel_rest) {
+		// Only what is known: the update can't be checked against the lists
+		// on the card, why the server wasn't a way out, and that CTGP-R's
+		// own channel can update CTGP-R.
+		// Built from whole sentences, each translated: what can't be checked,
+		// why the server was no way out, and what CTGP-R's channel can do.
+		// Long, so it pages (ShowFullPopup) instead of running past the box.
+		std::string cause;
+		switch (list_reason) {
+		case 1: cause = tr("Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again."); break;
+		case 2: cause = tr("RiftWii could not reach the update server to ask for newer ones. Try again later."); break;
+		case 3: cause = tr("RiftWii could not download or read what the update server offered."); break;
+		case 4: cause = tr("The update server offered an update that is not newer, and no newer hash lists."); break;
+		case 5: cause = tr("RiftWii got a newer update from the update server, but it still can't be checked."); break;
+		default: cause = tr("The update server had no newer hash lists for it."); break;
+		}
+		// The reason in the player's words, from the plugin's reason code and
+		// versions; its own English sentence is in the log above.
+		const std::string reason = list_label != 0
+			? tr("The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.",
+				{riftwii::ctgp_version_text(list_update_version), riftwii::ctgp_version_text(list_label)})
+			: std::string(tr("The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files."));
+		ShowFullPopup(tr("CTGP-R update failed"), reason + " " + cause + " " +
+			tr("CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update."));
+	} else if (channel_rest) {
+		go_on = ShowCtgpChannelInstalls(native_launch_on, done, reached, channel_form, update_kept);
+	} else if (!failed.empty() && riftwii::wii::CtgpUndoWaiting()) {
+		// The failed update could not be taken back out of the pack: its
+		// journal waits, and the launch tries the undo again and starts
+		// CTGP-R only once it works (CtgpPackReady). Not "starts without it".
+		const std::string what = done == 0
+			? tr("The update could not be installed: {1}.", {FlatCapped(failed, 140)})
+			: reached.empty()
+				? tr("CTGP-R's hash lists were updated, but the next update could not be installed: {1}.",
+					{FlatCapped(failed, 140)})
+				: tr("CTGP-R was updated to {1}, but the next update could not be installed: {2}.",
+					{reached, FlatCapped(failed, 140)});
+		ShowFullPopup(tr("CTGP-R update failed"), what + " " +
+			tr("What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works."));
+		// Back to the game page before the play is counted: the launch would
+		// refuse anyway, and the next Play tries the undo first.
+		go_on = false;
+	} else if (done == 0 && !failed.empty()) {
+		if (!told) ShowCtgpUpdateFailed(failed);
+	} else if (done > 0 && failed.empty()) {
+		ShowPopup(tr("CTGP-R update"),
+			reached.empty() ? std::string(tr("CTGP-R's hash lists were updated. CTGP-R starts now."))
+					: tr("CTGP-R was updated to {1}. CTGP-R starts now.", {reached}),
+			tr("OK"));
+	} else if (done > 0) {
+		ShowPopup(tr("CTGP-R update"),
+			reached.empty()
+				? tr("CTGP-R's hash lists were updated, but the next update could not be installed: {1}. CTGP-R starts now.",
+					{FlatCapped(failed, 140)})
+				: tr("CTGP-R was updated to {1}, but the next update could not be installed: {2}. CTGP-R starts now.",
+					{reached, FlatCapped(failed, 140)}),
+			tr("OK"));
+	}
+	// The held-update note (HeldStuckNote) follows the summary: what went
+	// in went in.
+	return go_on;
 }
 
 int MainMenu(int menu, FrontendState& state)
@@ -19555,16 +26191,36 @@ int MainMenu(int menu, FrontendState& state)
 	g_lastGameStartPending = menu == MENU_SOURCE && riftwii::wii::Settings().start_last_game &&
 		!startupCancelled && !MenuButtonHeld() && riftwii::wii::CurrentRestartNote().kind == riftwii::wii::RestartKind::None;
 
+	// A CTGP-R update cut off by a power loss or crash left blob.bin half
+	// written; put it back before anything reads it. If it can't be put back
+	// now, every CTGP-R launch tries again and refuses to start while it
+	// can't (CtgpPackReady).
+	{
+		std::string journal_error;
+		// The power button waits while pack bytes are put back.
+		const riftwii::wii::CardWriteHold hold;
+		riftwii::wii::CtgpRecoverPackJournal(journal_error);
+	}
+
 	// Pick the native widescreen pictures using the saved display width.
 	riftwii::wii::ApplyMenuDisplay();
 	const u64 skinStart = gettime();
 	skin::Init();
 	logf("Startup: menu art drawn in %u ms\n", static_cast<unsigned>(diff_msec(skinStart, gettime())));
 	ApplyMenuSounds();
-	const u64 musicStart = gettime();
-	riftwii::wii::MenuMusicStart();
-	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
+	// Before the music: the Wii Menu's opening sound comes from them.
 	riftwii::wii::LoadWiiMenuSounds();
+	const u64 musicStart = gettime();
+	// As the Wii Menu opens: its opening sound, then the music as the sound
+	// ends. Not when the last game is about to start by itself.
+	const unsigned openingMs = g_lastGameStartPending ? 0 : riftwii::wii::PlayWiiMenuOpeningSound();
+	if (openingMs > 0) {
+		logf("Startup: the Wii Menu's opening sound plays (%u ms); the music starts as it ends\n", openingMs);
+		riftwii::wii::MenuMusicStartAfter(openingMs);
+	} else {
+		riftwii::wii::MenuMusicStart();
+	}
+	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
 	riftwii::wii::LoadThemeSounds();  // before the first GuiSound
 	soundOver = new GuiSound(button_over_pcm, button_over_pcm_size, SOUND::PCM);
 	mainWindow = new GuiWindow(screenwidth, screenheight);
@@ -19581,9 +26237,9 @@ int MainMenu(int menu, FrontendState& state)
 	                                ? "sd:/riftwii/guiscript.txt"
 	                                : "sd:/riftwii/guiscript-restart.txt");
 
+menu_loop:
 	ResumeGui();
-
-	while(currentMenu != MENU_EXIT && currentMenu != MENU_LAUNCH && currentMenu != MENU_BOOT && currentMenu != MENU_DUMP &&
+	while(currentMenu != MENU_EXIT && currentMenu != MENU_LAUNCH && currentMenu != MENU_BOOT &&
 		currentMenu != MENU_CHANNEL && currentMenu != MENU_PLAY_CHANNEL && currentMenu != MENU_HOMEBREW)
 	{
 		RestartIfOutOfMemory();
@@ -19629,21 +26285,59 @@ int MainMenu(int menu, FrontendState& state)
 	logf("Screen: %s\n", ScreenName(currentMenu));
 	// Leaving the menu from Settings while the drives were still being read
 	// (a channel, HOME > exit): the scan is over before anything else takes
-	// the drives.
-	if (!riftwii::wii::DriveScanDone()) logf("Menu: waiting for the scan to finish reading the drives\n");
+	// the drives, the wait said on screen (a big USB drive takes seconds).
+	if (g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay();
+	if (!riftwii::wii::DriveScanDone()) {
+		logf("Menu: waiting for the scan to finish reading the drives\n");
+		HaltGui();
+		PopupBox box(tr("Play"), tr("Waiting for RiftWii to finish reading the drives..."), {}, {});
+		ResumeGui();
+		riftwii::wii::WaitDriveScan();
+		HaltGui();
+	}
 	riftwii::wii::WaitDriveScan();
 	// The compiler and the game need this memory. After a failed launch,
 	// the next game page reads a fresh catalog when it sees this one empty.
 	state.package_catalog = riftwii::wii::PackageCatalog{};
 	state.prepared_choices = riftwii::wii::PreparedGameChoices{};
-	if (currentMenu == MENU_LAUNCH || currentMenu == MENU_BOOT || currentMenu == MENU_DUMP || currentMenu == MENU_CHANNEL ||
-		currentMenu == MENU_PLAY_CHANNEL || currentMenu == MENU_HOMEBREW) {
+	if (currentMenu == MENU_LAUNCH && !InstallCtgpUpdateIfWaiting(state)) {
+		// Back: no launch. MENU_HOME is the game's page, shown again as after a
+		// launch that failed. The catalog above was emptied, so the page scans
+		// the packs afresh (ScanPackages, which also forgets the CTGP-R pack
+		// answers; done here too, as the update may have changed the card) and
+		// builds its cover again. The cover, cheat and theme downloads that the
+		// update stopped (NetCancelBackground) are asked for again by the page
+		// and the shelf as on any visit, like after a launch that failed in
+		// PrepareWadInMenu, which stops them the same way.
+		state.ctgpr_cache.valid = false;
+		riftwii::wii::CtgprNativeForget();
+		// A Channels banner kept for the launch belongs to no page now: the
+		// rebuilt game page would otherwise keep its sound going. (Accepted
+		// launches keep it; ShowLaunchFrame removes it.)
+		HaltGui();
+		DropLingerBanner();
+		currentMenu = MENU_HOME;
+		goto menu_loop;
+	}
+	if (currentMenu == MENU_LAUNCH) {
+		// The play, counted only now the launch goes ahead (MenuHome). A
+		// banner still on screen plays on meanwhile, as in MenuHome: TagGame
+		// may wait for a cover download to finish. Only a halted GUI is
+		// resumed (ResumeGui releases the cover loader), and only that one is
+		// halted again after, before the launch frame changes any widget.
+		const bool resume = g_lingerBanner != nullptr && guiHalt;
+		if (resume) ResumeGui();
+		riftwii::wii::RecordPlay(riftwii::wii::TileKey(state), SelectedGcGame(state) != nullptr);
+		riftwii::wii::TagGame(state.game_id, true);
+		if (resume) HaltGui();
+	}
+	if (currentMenu != MENU_EXIT) {
 		if (currentMenu == MENU_LAUNCH) {
 			HaltGui();
-			CacheMissingModPopupText(state);
+			CacheLaunchPopupText(state);
 		}
-		if (riftwii::wii::Settings().wii_menu_sounds && currentMenu != MENU_DUMP)
-			riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Start);
+		// No sound of its own: the Play button's press already clicked, as
+		// the Wii Menu's Start does. Its opening sound plays as RiftWii opens.
 		// The GUI thread is halted after this; main prints the boot log
 		// into the card of the frame left on screen.
 		ShowLaunchFrame(state, currentMenu);

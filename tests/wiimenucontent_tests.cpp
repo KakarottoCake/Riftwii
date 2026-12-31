@@ -182,8 +182,6 @@ void TestReadFailuresAndBounds() {
     EXPECT(!ReadContent(reader, reader.Metadata().contents[1], bytes, size, why));
     EXPECT(close_calls == 1);
     EXPECT(size == 64);
-    EXPECT(!AllocateMenuContentBuffer(kMaxMenuContentSize + 1, why));
-    EXPECT(!AllocateMenuContentBuffer(0, why));
 
     Reset();
     WiiMenuContentReader unavailable("Menu font");
@@ -231,26 +229,6 @@ void TestRealContentSize() {
     }
 }
 
-void TestEsReadRequiresRewind() {
-    Reset();
-    alignas(32) tikview view{};
-    const s32 fd = ES_OpenTitleContent(kSystemMenu, &view, 23);
-    EXPECT(fd == 42);
-    EXPECT(ES_SeekContent(fd, 0, SEEK_END) == file_size);
-
-    // Measuring the content leaves it at the end; reading needs a rewind.
-    alignas(32) u8 bytes[64]{};
-    EXPECT(ES_ReadContent(fd, bytes, sizeof bytes) == -1026);
-    EXPECT(read_calls == 1);
-    EXPECT(bytes[63] == 0);
-    EXPECT(ES_SeekContent(fd, 0, SEEK_SET) == 0);
-    EXPECT(ES_ReadContent(fd, bytes, sizeof bytes) == file_size);
-    EXPECT(read_calls == 2);
-    EXPECT(bytes[63] == 0x5a);
-    EXPECT(ES_CloseContent(fd) == 0);
-    EXPECT(close_calls == 1);
-}
-
 // ES refuses every view (a Wii and a vWii started from the RiftWii
 // channel, 2610-810): the NAND's copy is read instead.
 void TestNandWhenEsRefuses() {
@@ -294,9 +272,8 @@ void TestNandWhenEsRefuses() {
 
 bool riftwii::wii::ReadMenuContentFromNand(const TmdContent& content, const MenuContentAllocator& allocate,
                                          std::size_t& size, const char*, std::string& why,
-                                         NandPermissionSession* permissions) {
-    EXPECT(permissions != nullptr);
-    permissions->Open();
+                                         NandPermissionSession& permissions) {
+    permissions.Open();
     ++nand_calls;
     EXPECT(content.index == 23);
     if (!nand_works) {
@@ -387,7 +364,6 @@ int main() {
     TestMetadataFailures();
     TestReadFailuresAndBounds();
     TestRealContentSize();
-    TestEsReadRequiresRewind();
     TestNandWhenEsRefuses();
     return failures == 0 ? 0 : 1;
 }

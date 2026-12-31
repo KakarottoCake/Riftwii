@@ -16,6 +16,10 @@ void InitGcRealCards();
 // U and while a card session is open.
 bool GcRealSlotHasCard(int slot);
 
+// Whether a memory card itself answers in the slot, not just any device
+// (a USB Gecko there is not one). Same limits as GcRealSlotHasCard.
+bool GcRealSlotHasMemoryCard(int slot);
+
 // One read-only session. Removal is sticky until the next Open, even when
 // another card is inserted while the player reads a confirmation popup.
 class GcRealCard {

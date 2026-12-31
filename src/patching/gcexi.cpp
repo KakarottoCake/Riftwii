@@ -3,10 +3,10 @@
 #include "riftwii/gcexi.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <map>
 #include <string>
 
+#include "codescan.hpp"
 #include "gc_card.h"
 
 namespace riftwii {
@@ -14,59 +14,16 @@ namespace {
 
 static_assert(kGcExiHooks == GC_EXI_HOOKS, "The EXI finder must match the runtime's hook table.");
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& range : text_) {
-            for (std::uint32_t offset = 0; offset + 4 <= range.size; offset += 4) {
-                const std::uint32_t address = range.address + offset;
-                f(address, at(address));
-            }
-        }
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
-
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if ((w & 0xFC000003) != 0x48000001) return 0;
-    std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (d & 0x02000000) d -= 0x04000000;
-    return at + d;
-}
+using codescan::Words;
+using codescan::bl_target;
 
 // Where any relative branch goes, linked or not, conditional or not (b, bl,
 // bc, bcl): a tail call reaches a function as surely as a call does. 0 for
 // anything else and for absolute branches.
-std::uint32_t any_branch_target(std::uint32_t at, std::uint32_t w) {
-    const unsigned op = w >> 26;
-    if ((w & 2) != 0) return 0;  // AA: an absolute address, not code reached from here
-    if (op == 18) {
-        std::int32_t d = static_cast<std::int32_t>(w & 0x03FFFFFC);
-        if (d & 0x02000000) d -= 0x04000000;
-        return at + d;
-    }
-    if (op == 16) {
-        std::int32_t d = static_cast<std::int32_t>(w & 0xFFFC);
-        if (d & 0x8000) d -= 0x10000;
-        return at + d;
-    }
-    return 0;
+std::uint32_t any_branch_target(std::uint32_t at, std::uint32_t word) {
+    const unsigned op = codescan::opcode(word);
+    if ((word & 2) != 0 || (op != 16 && op != 18)) return 0;
+    return codescan::branch_target(word, at);
 }
 
 std::uint32_t function_start(const Words& code, std::uint32_t at) {
@@ -120,22 +77,89 @@ BothTables find_block_tables(const Words& code) {
         BlockTables& tables = index == kModernIndex ? both.modern : both.old;
         const std::uint32_t f = function_start(code, a);
         if (f == 0 || a - f > 0x40) return;
+        // The register holding the block's offset: slwi writes rA, mulli rD.
+        const unsigned offset_register = index == kModernIndex ? (w >> 16) & 31 : (w >> 21) & 31;
+        // The table is the address added to that offset. The first address
+        // the function builds is taken when no add links one: the release
+        // SDK builds the table first. The debug SDK (Billy Hatcher and the
+        // Giant Egg USA) builds its assert messages' address before it, and
+        // taking that one filed most EXI functions under the wrong table.
         std::uint32_t hi[32] = {};
-        bool known[32] = {};
-        for (std::uint32_t b = f; b < f + 0x50; b += 4) {
+        bool hi_known[32] = {};
+        std::uint32_t address[32] = {};
+        bool address_known[32] = {};
+        std::uint32_t table = 0;
+        auto in_ram = [](std::uint32_t value) { return value >= 0x80000000 && value < 0x81800000; };
+        // A register written by anything else no longer holds the address
+        // tracked in it (CodeRabbit on #759: a stale address picked as table).
+        auto forget = [&](unsigned r) {
+            hi_known[r] = false;
+            address_known[r] = false;
+        };
+        const std::uint32_t scan_end = std::max(f + 0x50, a + 0x20);
+        // Whether the offset register still holds the block offset the index
+        // instruction made: another write or a call ends it, and an add of a
+        // register that no longer holds it names no table (CodeRabbit on #759).
+        bool offset_live = false;
+        for (std::uint32_t b = f; b < scan_end && code.has(b); b += 4) {
             const std::uint32_t x = code.at(b);
-            const unsigned op = x >> 26, d = (x >> 21) & 31, ra = (x >> 16) & 31;
-            if (op == 15 && ra == 0) {
-                hi[d] = (x & 0xFFFF) << 16;
-                known[d] = true;
-            } else if (op == 14 && ra != 0 && known[ra]) {
-                const std::uint32_t value = hi[ra] + static_cast<std::uint32_t>(static_cast<std::int16_t>(x & 0xFFFF));
-                if (value >= 0x80000000 && value < 0x81800000) {
-                    tables.users[value]++;
-                    tables.base_of[f] = value;
-                    return;
+            // This function ends here: the next one's table is not its own.
+            if (x == 0x4E800020) break;  // blr
+            const unsigned op = x >> 26, d = (x >> 21) & 31, ra = (x >> 16) & 31, rb = (x >> 11) & 31;
+            const unsigned xo = (x >> 1) & 0x1FF;
+            const bool tracked = (op == 15 && ra == 0) || (op == 14 && ra != 0 && hi_known[ra]);
+            // An add after the index is checked below before its destination
+            // is forgotten: add r5,r3,r5 reads the table it overwrites.
+            const bool index_add = op == 31 && xo == 266 && b > a;
+            if (!tracked && !index_add) {
+                // Which registers an instruction writes is the controller
+                // finders' shared reading (codescan.cpp), so compares, cache
+                // operations and floating-point loads leave the table alone
+                // (DeepSeek on #759).
+                for (unsigned r = 0; r < 32; ++r) {
+                    if (codescan::writes_register(x, r)) forget(r);
+                }
+                // A call (bl, bctrl, blrl) may change r0 and r3-r12.
+                const bool call = (op == 18 && (x & 1)) || x == 0x4E800421 || x == 0x4E800021;
+                if (call) {
+                    forget(0);
+                    for (unsigned r = 3; r <= 12; ++r) forget(r);
+                    if (offset_register == 0 || (offset_register >= 3 && offset_register <= 12)) offset_live = false;
                 }
             }
+            // Any write to the offset register ends it, the tracked lis and
+            // addi included (CodeRabbit on #759); the add checks its operands
+            // first, below.
+            if (!index_add && codescan::writes_register(x, offset_register)) offset_live = false;
+            if (b == a) offset_live = true;  // the index instruction makes the offset
+            if (op == 15 && ra == 0) {
+                hi[d] = (x & 0xFFFF) << 16;
+                hi_known[d] = true;
+                address_known[d] = false;
+            } else if (op == 14 && ra != 0 && hi_known[ra]) {
+                const std::uint32_t value = hi[ra] + static_cast<std::uint32_t>(static_cast<std::int16_t>(x & 0xFFFF));
+                hi_known[d] = false;
+                address_known[d] = false;
+                if (in_ram(value)) {
+                    address[d] = value;
+                    address_known[d] = true;
+                    if (table == 0 && b < f + 0x50) table = value;  // the old window
+                }
+            } else if (op == 31 && xo == 266 && b > a) {  // add rD,rA,rB after the index
+                unsigned table_register = 32;
+                if (ra == offset_register) table_register = rb;
+                if (rb == offset_register) table_register = ra;
+                if (offset_live && table_register < 32 && address_known[table_register]) {
+                    table = address[table_register];
+                    break;
+                }
+                forget(d);
+                if (d == offset_register) offset_live = false;
+            }
+        }
+        if (table != 0) {
+            tables.users[table]++;
+            tables.base_of[f] = table;
         }
     });
     return both;
@@ -149,21 +173,13 @@ std::uint32_t next_function(const Words& code, std::uint32_t end) {
     return code.has(a) ? a : 0;
 }
 
-// Why a listed game's missing EXIProbeEx was not accepted (for the log).
-struct Refusal {
-    GcExiFunctions::ListedRefusal reason = GcExiFunctions::ListedRefusal::None;
-    std::uint32_t at = 0;
-};
-
 // The functions using one table, and whether all of them were placed. `out`
 // keeps what was placed either way (for the log); a doubtful one stays 0.
 bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uint32_t ecb,
                            const BlockTables& tables, bool probe_ex_may_be_absent,
-                           std::array<std::uint32_t, kGcExiHooks>& out, bool& probe_ex_absent,
-                           Refusal& refusal) {
+                           std::array<std::uint32_t, kGcExiHooks>& out, bool& probe_ex_absent) {
     out.fill(0);
     probe_ex_absent = false;
-    refusal = Refusal{};
     struct Fn {
         std::uint32_t start = 0;
         std::uint32_t size = 0;
@@ -172,7 +188,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         bool stores_16_20 = false;
         bool minus_one = false;
         bool probe_times = false;
-        bool dma_start = false;  // ori rX,rX,3: a DMA transfer's control word
+        bool dma_start = false;  // ori rA,rS,3: a DMA transfer's control word
         std::vector<std::uint32_t> calls;
     };
     std::vector<Fn> fns;
@@ -182,7 +198,8 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         fn.start = f;
         bool stores_buffer = false;
         bool stores_length = false;
-        for (std::uint32_t a = f; code.has(a) && a < f + 0x800; a += 4) {
+        std::uint32_t before = 0;  // the previous word
+        for (std::uint32_t a = f; code.has(a) && a < f + 0x800; before = code.at(a), a += 4) {
             const std::uint32_t x = code.at(a);
             const unsigned op = x >> 26;
             const bool self_ori = op == 24 && ((x >> 21) & 31) == ((x >> 16) & 31);
@@ -191,7 +208,13 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                     if ((x & 0xFFFF) == (1u << bit)) fn.sets[bit] = true;  // ori rX,rX,1<<bit
                 }
             }
-            if (self_ori && (x & 0xFFFF) == 3) fn.dma_start = true;
+            // A DMA's control word: ori rX,rX,3 (65 of the 92 images, all
+            // ori r0,r0,3), or in the debug SDK (Billy Hatcher USA) ori rY,rX,3
+            // straight after slwi rX,rT,2 shifted the transfer type. Any
+            // other ori ...,3 is not taken for one (DeepSeek on #759).
+            const bool shifted_type = (before & 0xFC00FFFF) == 0x5400103A &&  // rlwinm rX,rT,2,0,29
+                                      ((before >> 16) & 31) == ((x >> 21) & 31);
+            if (op == 24 && (x & 0xFFFF) == 3 && (self_ori || shifted_type)) fn.dma_start = true;
             if (op == 21 && ((x >> 11) & 31) == 0) {  // rlwinm rA,rS,0,MB,ME clearing one bit
                 const unsigned mb = (x >> 6) & 31, me = (x >> 1) & 31;
                 if (mb == (me + 2) % 32) fn.clears[31 - ((me + 1) % 32)] = true;
@@ -200,7 +223,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
             if (op == 36 && (x & 0xFFFF) == 20) stores_length = true;
             if (x == 0x3860FFFF) fn.minus_one = true;  // li r3,-1
             if (op == 14 && (x & 0xFFFF) == 0x30C0) fn.probe_times = true;
-            if (std::uint32_t t = bl_target(a, x)) fn.calls.push_back(t);
+            if (std::uint32_t t = codescan::bl_target(a, x)) fn.calls.push_back(t);
             if (x == 0x4E800020) {
                 fn.size = a + 4 - f;
                 break;
@@ -280,9 +303,46 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
     out[GC_EXI_PROBE] = only([&](const Fn& fn) {
         return calls(fn, probe) && calls(fn, out[GC_EXI_GET_ID]) && !fn.minus_one && !fn.sets[3] && fn.size < 0x100;
     });
-    out[GC_EXI_PROBE_EX] = only([&](const Fn& fn) {
+    auto probe_ex_shape = [&](const Fn& fn) {
         return calls(fn, probe) && calls(fn, out[GC_EXI_GET_ID]) && fn.minus_one && !fn.sets[3];
-    });
+    };
+    out[GC_EXI_PROBE_EX] = only(probe_ex_shape);
+    // Two such functions are doubtful, not missing: the fallback below is
+    // only for a game where none indexes a block (CodeRabbit on #759).
+    const bool probe_ex_ambiguous = out[GC_EXI_PROBE_EX] == 0 && std::any_of(fns.begin(), fns.end(), probe_ex_shape);
+    // The debug SDK (Billy Hatcher and the Giant Egg USA): its EXIProbeEx
+    // indexes no control block, so it is not among `fns`. It is the SDK's
+    // next function after EXIProbe, calls EXIProbe, reads the probe times
+    // and returns -1: all four are required.
+    if (out[GC_EXI_PROBE_EX] == 0 && !probe_ex_ambiguous && out[GC_EXI_PROBE] != 0) {
+        const Fn* probe_fn = function_at(out[GC_EXI_PROBE]);
+        const std::uint32_t after =
+            probe_fn != nullptr && probe_fn->size != 0 ? next_function(code, probe_fn->start + probe_fn->size) : 0;
+        bool calls_probe = false;
+        bool probe_times = false;
+        bool minus_one = false;
+        for (std::uint32_t a = after; after != 0 && code.has(a) && a < after + 0x100; a += 4) {
+            const std::uint32_t x = code.at(a);
+            if (codescan::bl_target(a, x) == out[GC_EXI_PROBE]) calls_probe = true;
+            if ((x >> 26) == 14 && (x & 0xFFFF) == 0x30C0) probe_times = true;
+            if (x == 0x3860FFFF) minus_one = true;
+            if (x == 0x4E800020) break;
+        }
+        if (calls_probe && probe_times && minus_one) {
+            out[GC_EXI_PROBE_EX] = after;
+            // Billy Hatcher's public EXIAttach calls EXIProbe, checks the
+            // cached ID's timestamp, then calls the helper that sets the attached bit.
+            // Our virtual probe leaves that cache empty, so the public
+            // function would reject the card before reaching a hooked helper.
+            const std::uint32_t helper = out[GC_EXI_ATTACH];
+            auto wraps_attach = [&](const Fn& fn) {
+                return calls(fn, out[GC_EXI_PROBE]) && calls(fn, helper) && fn.start != get_id;
+            };
+            if (std::any_of(fns.begin(), fns.end(), wraps_attach)) {
+                out[GC_EXI_ATTACH] = only(wraps_attach);
+            }
+        }
+    }
     // The 2001 SDK: no EXIProbe around the probe, and no EXIProbeEx.
     const bool old_sdk = index_word == kOldIndex;
     const bool old_probe = old_sdk && out[GC_EXI_PROBE] == 0 && out[GC_EXI_PROBE_EX] == 0 && probe != 0;
@@ -319,8 +379,6 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
     // Anything else rejects: a branch from outside the EXI functions, a span
     // longer than kLongestSpan, a placed function of unknown size.
     constexpr std::uint32_t kLongestSpan = 0x1000;
-    // The first branch to the probe that failed, for the log.
-    std::uint32_t refused_branch = 0;
     auto only_exi_code_branches_to_probe = [&]() {
         // A 0 target is what any_branch_target gives a word that is not a
         // branch: never compared against.
@@ -362,7 +420,6 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                                                    [a](const Fn* fn) { return a >= fn->start && a < fn->start + fn->size; });
             if (!inside_placed && !bracketed_span_is_clean(a)) {
                 clear = false;
-                refused_branch = a;
             }
         });
         return clear;
@@ -386,25 +443,8 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                                               ? next_function(code, probe_function->start + probe_function->size)
                                               : 0;
         const bool attach_follows = after_probe != 0 && after_probe == out[GC_EXI_ATTACH];
-        // The checks in turn, the first that refuses named for the log.
-        using Reason = GcExiFunctions::ListedRefusal;
-        Refusal why;
-        if (probe_like != out[GC_EXI_PROBE]) {
-            why.reason = Reason::ProbeLike;
-        } else if (!attach_follows) {
-            why = {Reason::AttachDoesNotFollow, after_probe};
-        } else if (!only_exi_code_branches_to_probe()) {
-            why = {Reason::ProbeCaller, refused_branch};
-        } else {
-            modern_without_probe_ex = true;
-        }
-        // Named only when the other ten were all placed: otherwise a missing
-        // function is the reason, and the log says that.
-        bool others_placed = true;
-        for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
-            if (i != GC_EXI_PROBE_EX && out[i] == 0) others_placed = false;
-        }
-        if (others_placed) refusal = why;
+        modern_without_probe_ex = probe_like == out[GC_EXI_PROBE] && attach_follows &&
+                                  only_exi_code_branches_to_probe();
     }
     for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
         const bool may_be_absent = i == GC_EXI_PROBE_EX && (old_probe || modern_without_probe_ex);
@@ -435,7 +475,7 @@ struct LayoutResult {
     // (for the log only).
     std::uint32_t best_partial_blocks = 0;
     std::array<std::uint32_t, kGcExiHooks> best_partial{};
-    Refusal best_partial_refusal;
+    bool mount_function_placed = false;  // by any table, not only that one
 };
 
 LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, const BlockTables& tables,
@@ -446,8 +486,11 @@ LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, 
         ++result.tables_tried;
         std::array<std::uint32_t, kGcExiHooks> hooks{};
         bool absent = false;
-        Refusal refusal;
-        if (resolve_exi_functions(code, index_word, table, tables, probe_ex_may_be_absent, hooks, absent, refusal)) {
+        const bool resolved =
+            resolve_exi_functions(code, index_word, table, tables, probe_ex_may_be_absent, hooks, absent);
+        for (const unsigned index : {GC_EXI_PROBE, GC_EXI_PROBE_EX, GC_EXI_ATTACH, GC_EXI_GET_ID})
+            result.mount_function_placed = result.mount_function_placed || hooks[index] != 0;
+        if (resolved) {
             if (++result.resolving_tables == 1) {
                 result.first_blocks = table;
                 result.first_hooks = hooks;
@@ -456,7 +499,6 @@ LayoutResult find_exi_functions_by(const Words& code, std::uint32_t index_word, 
         } else if (result.best_partial_blocks == 0 || placed(hooks) > placed(result.best_partial)) {
             result.best_partial_blocks = table;
             result.best_partial = hooks;
-            result.best_partial_refusal = refusal;
         }
     }
     return result;
@@ -496,6 +538,7 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
     GcExiFunctions found;
     found.tables_tried = modern.tables_tried + old_sdk.tables_tried;
     found.resolving_tables = modern.resolving_tables + old_sdk.resolving_tables;
+    found.mount_function_placed = modern.mount_function_placed || old_sdk.mount_function_placed;
     const LayoutResult& first_resolving = modern.resolving_tables != 0 ? modern : old_sdk;
     if (found.resolving_tables == 1) {
         found.blocks = first_resolving.first_blocks;
@@ -517,9 +560,11 @@ GcExiFunctions find_gc_exi_functions(const std::vector<CodeRange>& text, const s
     const LayoutResult& best = old_placed_more ? old_sdk : modern;
     found.partial = best.best_partial;
     found.partial_blocks = best.best_partial_blocks;
-    found.listed_refusal = best.best_partial_refusal.reason;
-    found.listed_refusal_at = best.best_partial_refusal.at;
     return found;
+}
+
+bool gc_exi_cannot_mount_card(const GcExiFunctions& found) {
+    return !found.mount_function_placed;  // a table that resolved placed them all
 }
 
 GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector<CodeRange>& text) {
@@ -529,19 +574,10 @@ GcExiDecision decide_gc_exi_hooks(const GcExiFunctions& found, const std::vector
             decision.verdict = GcExiVerdict::SeveralTables;
         } else if (found.tables_tried == 0) {
             decision.verdict = GcExiVerdict::NoTables;
-        } else if (found.listed_refusal != GcExiFunctions::ListedRefusal::None) {
-            decision.verdict = GcExiVerdict::ListedRefused;
         } else {
             decision.verdict = GcExiVerdict::NotAllFound;
         }
         return decision;
-    }
-    for (unsigned i = 0; i < kGcExiHooks; ++i) {
-        const bool may_be_absent = i == GC_EXI_PROBE_EX && found.probe_ex_absent;
-        if (found.hooks[i] == 0 && !may_be_absent) {
-            decision.verdict = GcExiVerdict::Incomplete;
-            return decision;
-        }
     }
     // Every hooked function at least kGcExiHookSpan from every other: two
     // roles on one address would replay the first hook's branch (the word

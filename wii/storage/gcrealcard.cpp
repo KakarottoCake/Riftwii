@@ -21,6 +21,7 @@
 
 #include "boot.hpp"
 #include "log.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcreal.hpp"
 
@@ -77,8 +78,6 @@ bool sram_card_id(int slot, std::array<u8, 12>& id) {
 // Keeping reads synchronous avoids CARD's async removal callback cancelling
 // its watchdog while a raw-read completion is still pending.
 int read_sector(int slot, unsigned address, unsigned latency, void* buffer) {
-    if (!gc_real_dma_range(reinterpret_cast<std::uintptr_t>(buffer), CARD_READSIZE))
-        return CARD_ERROR_FATAL_ERROR;
     const u64 started = gettime();
     while (!EXI_Lock(slot, EXI_DEVICE_0, nullptr)) {
         if (removed[slot] || ticks_to_millisecs(gettime() - started) >= 1000)
@@ -106,6 +105,43 @@ int read_sector(int slot, unsigned address, unsigned latency, void* buffer) {
     return ok ? CARD_ERROR_READY : CARD_ERROR_IOERROR;
 }
 
+// libogc reports a device it has just seen as "busy" (CARD_ERROR_BUSY,
+// EXI_ProbeEx 0) until it has stayed in the slot for a moment, and the
+// first probe after the menu starts is always such a first sighting. A
+// single probe therefore said "no card" for a card that was there all
+// along (a maintainer's Wii, 2612-495). Asked again until it settles; an
+// empty slot is asked a few more times too, in case it was read mid-change.
+s32 probe_card_settled(s32 slot, s32* mbits, s32* sector) {
+    constexpr u32 kSettleMs = 1500;
+    constexpr u32 kEmptyMs = 300;
+    constexpr u32 kStepMs = 50;
+    const u64 started = gettime();
+    s32 probe = CARD_ProbeEx(slot, mbits, sector);
+    for (;;) {
+        const u32 waited = ticks_to_millisecs(gettime() - started);
+        const bool settling = probe == CARD_ERROR_BUSY && waited < kSettleMs;
+        const bool maybe_empty = probe == CARD_ERROR_NOCARD && waited < kEmptyMs;
+        if (!settling && !maybe_empty) break;
+        usleep(kStepMs * 1000);
+        probe = CARD_ProbeEx(slot, mbits, sector);
+    }
+    return probe;
+}
+
+// The same wait for any device (EXI_ProbeEx: 1 there, 0 seen but still
+// settling, -1 none; libogc's exi.o, CodeRabbit on #760).
+bool slot_has_device_settled(int slot) {
+    constexpr u32 kSettleMs = 1000;
+    constexpr u32 kStepMs = 50;
+    const u64 started = gettime();
+    s32 probe = EXI_ProbeEx(slot);
+    while (probe == 0 && ticks_to_millisecs(gettime() - started) < kSettleMs) {
+        usleep(kStepMs * 1000);
+        probe = EXI_ProbeEx(slot);
+    }
+    return probe > 0;
+}
+
 }  // namespace
 
 void InitGcRealCards() {
@@ -120,7 +156,16 @@ void InitGcRealCards() {
 
 bool GcRealSlotHasCard(int slot) {
     if (is_wii_u() || slot < 0 || slot > 1 || session_slot >= 0) return false;
-    return EXI_Probe(slot) != 0;
+    return slot_has_device_settled(slot);
+}
+
+bool GcRealSlotHasMemoryCard(int slot) {
+    if (is_wii_u() || slot < 0 || slot > 1 || session_slot >= 0) return false;
+    s32 mbits = 0;
+    s32 sector = 0;
+    const s32 probe = probe_card_settled(slot, &mbits, &sector);
+    // A card still settling after the wait counts: it is a card, only slow.
+    return probe >= 0 || probe == CARD_ERROR_BUSY;
 }
 
 GcRealCard::~GcRealCard() { Close(); }
@@ -152,7 +197,13 @@ int GcRealCard::Open(int slot) {
     CARD_Init(nullptr, nullptr);
     s32 mbits = 0;
     s32 sector = 0;
-    const s32 probe = CARD_ProbeEx(slot, &mbits, &sector);
+    logf("Memory card: asking slot %c for a memory card\n", slot_name);
+    const s32 probe = probe_card_settled(slot, &mbits, &sector);
+    if (probe == CARD_ERROR_BUSY) {
+        logf("Memory card: something is in slot %c, but it never settled into a memory card that answers (libogc's probe said %d)\n",
+             slot_name, static_cast<int>(probe));
+        return probe;
+    }
     if (probe < 0) {
         logf("Memory card: nothing answered as a memory card in slot %c (libogc's probe said %d)\n", slot_name,
              static_cast<int>(probe));
@@ -174,6 +225,7 @@ int GcRealCard::Open(int slot) {
     previous_exi_callback = EXI_RegisterEXICallback(slot, nullptr);
     std::array<u8, 12> sram_id_before{};
     const bool sram_read_before = sram_card_id(slot, sram_id_before);
+    logf("Memory card: mounting the %d Mbit card in slot %c\n", static_cast<int>(mbits), slot_name);
     const s32 mounted = CARD_Mount(slot, card_workarea, detached);
     if (mounted < 0) {
         logf("Memory card: the %d Mbit card in slot %c could not be mounted (libogc said %d; the DMA workarea is %p in MEM1).\n",
@@ -208,18 +260,13 @@ int GcRealCard::ReadBlocks(unsigned bytes, std::vector<std::uint8_t>& out) {
     // CARD_Mount has finished all DMA. Its MEM1 workarea is now our bounce
     // buffer; vectors and ordinary memalign allocations may be in MEM2.
     auto* buffer = static_cast<u8*>(card_workarea);
-    // A big third-party card is 16 MB, read whole. The DOL is built without
-    // exceptions, so a vector that cannot grow aborts the menu: ask malloc
-    // first, which says no instead, and report the card as unreadable.
-    void* room = std::malloc(bytes);
-    if (!room) {
+    // A large third-party card takes 16 MB. Report a full heap instead of aborting the menu.
+    if (!try_resize(out, bytes)) {
         logf("Memory card: no room for a copy of the %u KB card in slot %c; nothing was read (libogc code %d).\n",
              bytes >> 10, 'A' + slot_, CARD_ERROR_INSSPACE);
         Close();
         return CARD_ERROR_INSSPACE;
     }
-    std::free(room);
-    out.resize(bytes);
     s32 result = CARD_ERROR_READY;
     for (unsigned at = 0; at < bytes; at += CARD_READSIZE) {
         result = read_sector(slot_, at, latency_, buffer);

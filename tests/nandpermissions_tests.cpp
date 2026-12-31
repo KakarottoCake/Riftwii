@@ -5,6 +5,7 @@
 #include "riftwii/nandcheck.hpp"
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 #include <cstdarg>
 #include <cstdio>
@@ -48,6 +49,15 @@ unsigned writes = 0;
 unsigned scans = 0;
 unsigned openings = 0;
 unsigned closings = 0;
+// IOS's processor running the old branch from its instruction cache: an
+// open is refused this many ES calls after the store.
+unsigned stale_es_calls = 0;
+s32 probe_error = 0;  // another error than the check's, when not 0
+s32 late_error = 0;   // the same, but only once the check lets files through
+unsigned probes = 0;
+unsigned probe_closes = 0;
+unsigned es_calls = 0;
+u64 now_ms = 0;
 std::mutex permission_mutex;
 std::mutex log_mutex;
 thread_local bool permission_locked = false;
@@ -89,6 +99,30 @@ s32 LWP_MutexUnlock(mutex_t mutex) {
     return 0;
 }
 
+u64 gettime() { return now_ms; }
+u64 ticks_to_millisecs(u64 ticks) { return ticks; }
+s32 IOS_Open(const char* path, u32) {
+    ++probes;
+    ++now_ms;
+    if (std::strcmp(path, "/title/00000001/00000002/content/title.tmd") != 0) return -4;
+    if (probe_error != 0) return probe_error;
+    if ((current & 0xFFFFu) != 0xE001u || stale_es_calls != 0) return -102;
+    return late_error != 0 ? late_error : 7;
+}
+s32 IOS_Close(s32 fd) {
+    if (fd == 7) ++probe_closes;
+    return 0;
+}
+s32 ES_GetStoredTMDSize(u64, u32*) {
+    ++es_calls;
+    if (stale_es_calls) --stale_es_calls;
+    return 0;
+}
+s32 ES_GetNumTitles(u32*) {
+    ++es_calls;
+    if (stale_es_calls) --stale_es_calls;
+    return 0;
+}
 int IOS_GetVersion() { return ios; }
 int IOS_GetRevision() { return revision; }
 u16 read16(u32) {
@@ -380,6 +414,86 @@ int main() {
     close_nand_permissions("longer lived user");
     check(g_last_log.find("temporary opening label:") == 0);
     check(current == kBefore && saved->magic == 0);
+
+    // IOS lets files through at once: one open, one close, no ES call.
+    probes = probe_closes = es_calls = 0;
+    check(open_nand_permissions("at once"));
+    check(probes == 1 && probe_closes == 1 && es_calls == 0);
+    check(g_last_log.find("opened at 0xd3400100.") != std::string::npos);
+    // A nested opening does not ask again.
+    check(open_nand_permissions("nested"));
+    check(probes == 1);
+    close_nand_permissions("nested");
+    close_nand_permissions("at once");
+    // IOS still runs the old branch: the opening returns only once a file
+    // is let through, and says so.
+    probes = probe_closes = es_calls = 0;
+    stale_es_calls = 5;
+    check(open_nand_permissions("stale"));
+    check(stale_es_calls == 0 && probes == 4 && probe_closes == 1);
+    check(g_last_log.find("then let them through (3 refusal(s), 4 ms)") != std::string::npos);
+    close_nand_permissions("stale");
+    check(current == kBefore && saved->magic == 0);
+    // It never does: the wait ends, and the check is open as before, with a
+    // close that still puts it back.
+    probes = probe_closes = 0;
+    stale_es_calls = 1000000;
+    check(open_nand_permissions("always stale"));
+    check(probes == 200 && probe_closes == 0 && current == 0x428BE001u);
+    check(g_last_log.find("still refuses files (200 refusal(s), 200 ms)") != std::string::npos);
+    close_nand_permissions("always stale");
+    check(current == kBefore && saved->magic == 0);
+    // The next opening under that IOS asks once and doesn't wait again.
+    probes = es_calls = 0;
+    check(open_nand_permissions("still stale"));
+    check(probes == 1 && es_calls == 0 && current == 0x428BE001u);
+    check(g_last_log.find("still refuses files (1 refusal(s)") != std::string::npos);
+    close_nand_permissions("still stale");
+    // After a handoff or a reload, or once a file was let through, an
+    // opening waits again.
+    CloseAllNandPermissions("handoff");
+    probes = 0;
+    stale_es_calls = 5;
+    check(open_nand_permissions("after a handoff"));
+    check(probes == 4);
+    close_nand_permissions("after a handoff");
+    stale_es_calls = 1000000;
+    check(open_nand_permissions("stale again"));
+    close_nand_permissions("stale again");
+    stale_es_calls = 0;
+    check(open_nand_permissions("let through"));
+    close_nand_permissions("let through");
+    // Refused, then another error: no more tries, and the log doesn't say
+    // the file was let through.
+    probes = probe_closes = 0;
+    stale_es_calls = 5;
+    late_error = -106;
+    check(open_nand_permissions("late error"));
+    check(probes == 4 && probe_closes == 0);
+    check(g_last_log.find("then gave error -106 (3 refusal(s), 4 ms)") != std::string::npos);
+    check(g_last_log.find("let them through") == std::string::npos);
+    close_nand_permissions("late error");
+    late_error = 0;
+    probes = 0;
+    stale_es_calls = 5;
+    check(open_nand_permissions("waits again"));
+    check(probes == 4);
+    close_nand_permissions("waits again");
+    check(current == kBefore && saved->magic == 0);
+    // An error that isn't the check's is nothing to wait for.
+    probes = es_calls = 0;
+    probe_error = -106;
+    check(open_nand_permissions("no such file"));
+    check(probes == 1 && es_calls == 0);
+    check(g_last_log.find("the file that tests it gave error -106") != std::string::npos);
+    close_nand_permissions("no such file");
+    probe_error = 0;
+    // An opening that fails asks nothing of IOS.
+    probes = 0;
+    stuck_protection = true;
+    check(!open_nand_permissions("not opened"));
+    stuck_protection = false;
+    check(probes == 0);
 
     // All readers acquire together and stay alive until every acquisition
     // finished: no reader may restore the check while the others hold it.

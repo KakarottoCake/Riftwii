@@ -34,13 +34,23 @@ class GuiSearchKeys : public GuiElement {
 public:
     static constexpr std::size_t kMaxLength = 32;
 
-    explicit GuiSearchKeys(const std::string& start);
+    // Home's search; `titleText` in place of "Search games" (the app store's).
+    explicit GuiSearchKeys(const std::string& start, const std::string& titleText = "");
     GuiSearchKeys(const std::string& start, const std::string& title, const std::string& note, std::size_t maxLength);
     // The name mode.
     GuiSearchKeys(const std::string& start, const std::string& title, std::size_t maxLength);
     // The PIN mode: four digits, `note` above the card.
     struct Pin {};
     GuiSearchKeys(Pin, const std::string& title, const std::string& note);
+    // An API key: case-sensitive letters, digits, '-' and '_', masked on
+    // screen. Shift switches letter case and stays set until pressed again.
+    struct Secret {};
+    GuiSearchKeys(Secret, const std::string& title);
+    // Connection fields: all printable ASCII symbols, persistent Shift,
+    // optional masking from the first frame (including an existing password).
+    struct Network { bool masked = false; };
+    GuiSearchKeys(Network field, const std::string& start, const std::string& title,
+                  std::size_t maxLength);
     ~GuiSearchKeys() override;
     const std::string& Text() const { return text; }
     // A short line at the right of the title (Home's live search: how many
@@ -63,7 +73,7 @@ private:
     struct Key {
         std::string label;
         char ch;  // typed; 0 for the action keys
-        enum class Act { Type, Space, Back, Clear, Cancel, Search, Shift } act;
+        enum class Act { Type, Space, Back, Clear, Cancel, Search, Shift, Symbols } act;
         int row, x, w;
         GuiText* caption;
         int captionSize = 18;
@@ -74,25 +84,30 @@ private:
     // Whether `k` can be pressed: an action, or a character still available.
     bool Live(const Key& k) const;
     int KeyAt(int x, int y) const;
+    int NearestKey(int row, int x, bool centres) const;
     int Neighbour(int from, int dRow) const;
     int Y(int row) const;
 
-    enum class Mode { Search, Hex, Name, Pin };
-    // What the field shows: the text, or a star a digit in the PIN mode.
+    enum class Mode { Search, Hex, Name, Pin, Secret, Network };
+    // What the field shows: text, or stars for a PIN or API key.
     std::string Shown() const;
     void Build(const std::string& titleText, const std::string& noteText, Mode mode);
     // The name mode: the letter keys show the case the next letter takes,
     // and the symbol keys their symbol while Shift is on.
     void ShowCase();
+    char TypedCharacter(char key) const;
 
     std::vector<Key> keys;
     std::string text;
     std::string available;  // SetAvailable's characters
     bool limited = false;   // SetAvailable was called
     std::size_t maxLength = kMaxLength;
-    bool hex = false;
-    bool naming = false;  // the name mode
-    bool pin = false;     // the PIN mode
+    Mode mode = Mode::Search;
+    bool UsesShift() const {
+        return mode == Mode::Name || mode == Mode::Secret || mode == Mode::Network;
+    }
+    bool masked = false;
+    bool symbols = false;
     riftwii::NameShift shift = riftwii::NameShift::Off;  // the name mode: what the next key types
     GuiText* shown;
     GuiText* title;

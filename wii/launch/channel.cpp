@@ -9,6 +9,7 @@
 #include <ogc/machine/processor.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <sys/stat.h>
 
 #include <cstring>
@@ -33,6 +34,7 @@
 #include "riftwii/returnstub.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "riftwii_stub_bin.h"
+#include "tvshape.hpp"
 #include "usbcatalog.hpp"
 #include "usbinput.hpp"
 
@@ -42,21 +44,15 @@ const char* const kChannelMarkerError = "the SD card would not save a note befor
 
 namespace {
 
-// 00010001-UFTW (tools/make_channel.py); up to its version 5 it was
-// 00010001-RFTW, which counts too until the installer replaces it.
-constexpr u64 kChannelTitles[] = {0x0001000155465457ull, 0x0001000152465457ull};
+constexpr u64 kChannelTitle = 0x0001000155465457ull;  // UFTW (tools/make_channel.py)
 constexpr const char* kInstaller = "sd:/apps/riftwii_channel/boot.dol";
 constexpr const char* kInstallerMarker = "sd:/riftwii/channel_installer_opened.txt";
+constexpr const char* kUpdateDeclined = "sd:/riftwii/channel_update_declined.txt";
 
 void clear_installer_marker(const char* reason) {
     if (std::remove(kInstallerMarker) == 0) {
         logf("Channel: the installer marker was cleared because %s.\n", reason);
     }
-}
-
-bool installer_on_card() {
-    struct stat st;
-    return stat(kInstaller, &st) == 0;
 }
 
 // A ticket and a TMD: a ticket alone is what a failed install leaves, and
@@ -75,12 +71,19 @@ bool title_installed(u64 title, unsigned& version) {
 
 }  // namespace
 
+// Remembered once found. A launch asks again after d2x's NAND emulation
+// is on (the game's saves in an emulated NAND on the USB drive or the SD
+// card), and ES then looks in that NAND, where the channel is not: a
+// game on a vWii went back to the Wii Menu instead of RiftWii (a tester,
+// 2611-242, Mario Kart Wii with saves in usb1:/vwiinand). The channel is
+// installed or removed only by other programs, so the answer from the
+// console's own NAND, asked at RiftWii's start, holds for this run.
 unsigned long long ChannelTitle() {
+    static u64 found = 0;
+    if (found != 0) return found;
     unsigned version = 0;
-    for (u64 title : kChannelTitles) {
-        if (title_installed(title, version)) return title;
-    }
-    return 0;
+    if (title_installed(kChannelTitle, version)) found = kChannelTitle;
+    return found;
 }
 
 // RiftWii's own return stub (plant_return_stub, below) has "STUBHAXX" too:
@@ -102,15 +105,38 @@ unsigned long long HomebrewChannelTitle() {
 }
 
 bool ChannelInstalled(unsigned& version) {
-    for (u64 title : kChannelTitles) {
-        if (title_installed(title, version)) return true;
-    }
-    return false;
+    return title_installed(kChannelTitle, version);
 }
 
 unsigned ChannelVersionNeeded() {
-    return is_wii_u() ? kChannelVersion : 11;
+    return riftwii::channel_version_needed(is_wii_u());
 }
+
+bool ChannelUpdateAvailable(unsigned& version) {
+    const bool installed = ChannelInstalled(version);
+    return riftwii::channel_update_available(installed, version, ChannelVersionNeeded(), kChannelVersion);
+}
+
+unsigned ChannelUpdateDeclined() {
+    unsigned declined = 0;
+    if (FILE* f = std::fopen(kUpdateDeclined, "r")) {
+        char line[16];
+        if (std::fgets(line, sizeof(line), f)) declined = static_cast<unsigned>(std::strtoul(line, nullptr, 10));
+        std::fclose(f);
+    }
+    return declined;
+}
+
+void NoteChannelUpdateDeclined() {
+    bool saved = false;
+    if (FILE* f = std::fopen(kUpdateDeclined, "w")) {
+        const bool wrote = std::fprintf(f, "%u\n", kChannelVersion) > 0;
+        saved = std::fclose(f) == 0 && wrote;
+    }
+    if (!saved) logf("Channel: the answer could not be saved to the SD card, so the next start asks again.\n");
+}
+
+void ForgetChannelUpdateDeclined() { std::remove(kUpdateDeclined); }
 
 riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     struct stat st;
@@ -131,19 +157,14 @@ riftwii::ChannelUpdateState ChannelInstallerUpdateState() {
     const bool installed = ChannelInstalled(version);
     const auto state = channel_update_state(installed, version, ChannelVersionNeeded(), attempt, refused);
     if (state.clear_marker) {
-        clear_installer_marker(refused ? "the installer could not be opened" : "the channel needs no update");
+        clear_installer_marker(refused ? "the installer could not be opened" : "the installed channel is new enough");
     }
     return state;
 }
 
-void ChannelUpdateNotNow() {
-    // Keep the marker so later starts still offer Not now until a completed
-    // update removes it or the channel no longer needs updating.
-    logf("Channel: the update was postponed for this start; Home opens and the next start asks again.\n");
-}
-
 bool ChannelInstallerPresent(std::string& why) {
-    if (installer_on_card()) return true;
+    struct stat st;
+    if (stat(kInstaller, &st) == 0) return true;
     why = "Copy apps/riftwii_channel from the RiftWii zip to the SD card first";
     return false;
 }
@@ -224,6 +245,8 @@ bool StartChannelInstaller(std::string& error, bool allow_unmarked, bool update)
     const std::string line = update ? riftwii::app_command_line(kInstaller, {"update"}) : std::string();
     if (update) logf("Channel: the installer updates at once (its \"update\" argument).\n");
     NetStopForLaunch();
+    SetTvShape(TvShape::Console);
+    TvShapeLeave();
     LogClose();
     fatUnmount("sd:");
     fatUnmount("usb:");
@@ -334,11 +357,11 @@ HomebrewExit HomebrewExitGoesTo() {
     return ChannelTitle() != 0 ? HomebrewExit::RiftWii : HomebrewExit::NotSaid;
 }
 
-bool StartHomebrewApp(const std::string& path, std::string& error) {
+bool StartHomebrewApp(const std::string& path, std::string& error, bool write_args) {
     std::string line = path;
     line.push_back('\0');
     line.push_back('\0');
-    return StartHomebrewApp(path, line, error);
+    return StartHomebrewApp(path, line, error, write_args);
 }
 
 namespace {
@@ -409,9 +432,10 @@ u8* check_homebrew_dol(const std::string& path, u8* dol, u32& size) {
 
 }  // namespace
 
-bool StartHomebrewApp(const std::string& path, const std::string& command_line, std::string& error) {
+bool StartHomebrewApp(const std::string& path, const std::string& command_line, std::string& error,
+                      bool write_args) {
     DiscLightActivity discLight;
-    if (command_line.empty() || command_line.size() > 1024 || command_line.back() != '\0') {
+    if (write_args && (command_line.empty() || command_line.size() > 1024 || command_line.back() != '\0')) {
         error = "The app arguments are empty or exceed the 1024-byte limit.";
         logf("Homebrew app: %s\n", error.c_str());
         return false;
@@ -420,9 +444,10 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
     u8* dol = read_homebrew_dol(path, size);
     const bool valid = dol && dolboot_valid(dol, size);
     // An app that reads its arguments (its own path, mostly) and has no
-    // place for them is refused rather than started without them.
-    const bool line_fits = valid && dolboot_line_fits(dol, static_cast<u32>(command_line.size()));
-    if (valid && !line_fits) logf("Homebrew app: its argument line has no place in memory\n");
+    // place for them is refused rather than started without them. With
+    // write_args false no line is written at all (see dolboot_run_no_args).
+    const bool line_fits = valid && (!write_args || dolboot_line_fits(dol, static_cast<u32>(command_line.size())));
+    if (write_args && valid && !line_fits) logf("Homebrew app: its argument line has no place in memory\n");
     if (!line_fits) {
         error = path + " is missing, damaged or does not fit next to RiftWii";
         logf("Homebrew app: %s\n", error.c_str());
@@ -430,6 +455,7 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         return false;
     }
     logf("Homebrew app: starting %s (%u bytes)\n", path.c_str(), static_cast<unsigned>(size));
+    SetTvShape(TvShape::Console);  // the app finds the console's own, not the menu's
     NetStopForLaunch();
     // The menu's USB users close first, so their requests don't outlive it
     // (an IOS reload below closes them too; this is for when there's none).
@@ -478,8 +504,9 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         // MEM2's free part may have moved with the reload.
         const bool valid_again = dol && dolboot_valid(dol, size);
         const bool line_fits_again =
-            valid_again && dolboot_line_fits(dol, static_cast<u32>(command_line.size()));
-        if (valid_again && !line_fits_again) logf("Homebrew app: its argument line has no place in memory\n");
+            valid_again && (!write_args || dolboot_line_fits(dol, static_cast<u32>(command_line.size())));
+        if (write_args && valid_again && !line_fits_again)
+            logf("Homebrew app: its argument line has no place in memory\n");
         if (!line_fits_again) {
             error = tr("{1} could not be read again after the IOS restart", {path});
             logf("Homebrew app: %s\n", error.c_str());
@@ -487,10 +514,12 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
             return false;
         }
     }
+    TvShapeLeave();
     plant_return_stub(dol, size);
     // An app that loads over RiftWii itself (WiiSX, Wii64) is finished by
     // a small copier in MEM2, as the Homebrew Channel does it.
-    if (const u32 far_at = dolboot_far_address(dol, static_cast<u32>(command_line.size()))) {
+    if (const u32 far_at = write_args ? dolboot_far_address(dol, static_cast<u32>(command_line.size()))
+                                      : dolboot_far_address_no_args(dol)) {
         logf("Homebrew app: it loads over RiftWii's own memory, so a small copier at 0x%08x finishes starting it\n",
              static_cast<unsigned>(far_at));
     }
@@ -502,7 +531,8 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
     else fatUnmount("usb:");
     AUDIO_StopDMA();
     StopDiscLight();
-    dolboot_run_line(dol, command_line.data(), static_cast<u32>(command_line.size()));
+    if (write_args) dolboot_run_line(dol, command_line.data(), static_cast<u32>(command_line.size()));
+    else dolboot_run_no_args(dol);
 }
 
 }  // namespace riftwii::wii

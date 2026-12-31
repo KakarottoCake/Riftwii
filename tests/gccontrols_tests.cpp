@@ -361,6 +361,7 @@ void test_pro_decode() {
     EXPECT_EQ(in.cstick_x, 0);
     EXPECT_EQ(in.cstick_y, 0);
     EXPECT_TRUE(!gc_pro_home_held(pro));
+    EXPECT_TRUE(!gc_pro_a_held(pro));
 
     // Left stick right and up, right stick left and down, all the way.
     set_axis(pro + 0, GC_PRO_STICK_CENTRE + GC_PRO_STICK_REACH);
@@ -388,6 +389,8 @@ void test_pro_decode() {
     // The buttons, in a Classic Controller's places: A and ZR, then HOME.
     gc_pro_rest(pro);
     pro[9] = 0xFF & ~0x10 & ~0x04;
+    EXPECT_TRUE(gc_pro_a_held(pro));
+    EXPECT_TRUE(!gc_pro_home_held(pro));
     gc_pro_decode(pro, &in);
     EXPECT_EQ(in.held, held(GC_IN_A) | held(GC_IN_ZR));
     gc_map map;
@@ -398,6 +401,8 @@ void test_pro_decode() {
     // + and R: Start and R, as on a Classic Controller.
     gc_pro_rest(pro);
     pro[8] = 0xFF & ~0x04 & ~0x02;
+    EXPECT_TRUE(!gc_pro_a_held(pro));
+    EXPECT_TRUE(!gc_pro_home_held(pro));
     gc_pro_decode(pro, &in);
     EXPECT_EQ(press(map, GC_MAP_CLASSIC, in.held).buttons, GC_PAD_START | GC_PAD_R);
 }

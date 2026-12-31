@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,8 @@
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {
+
+class PadsPluginForLaunch;
 
 // After a launch with d2x's IOS reload block failed: without clearing it,
 // every later IOS reload (the menu's own) would land in the cIOS instead.
@@ -52,17 +55,14 @@ struct Session {
     bool keep_reload_block = false;
 
     explicit Session(const LaunchSource& launch_source = LaunchSource(), const char* active_log = nullptr)
-        : source(launch_source), log_path(active_log) {}
+        : source(launch_source), log_path(active_log) {
+        ForgetGcPortCheck();  // each launch looks at the GameCube ports once
+    }
 
     // A launch that comes back failed: d2x's IOS reload block (set for
     // every USB/SD game) would send the menu's later IOS reloads, and the
     // next game's, into this cIOS.
-    ~Session() {
-        TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
-        if (keep_reload_block) return;
-        std::string ignored;
-        ClearIosReloadBlock(ignored);
-    }
+    ~Session();
 
     // Saves on the game's page (RiftWii's own folder, not a pack's): the
     // folder, whether the Wii's save is copied in, and whether d2x's NAND
@@ -78,6 +78,14 @@ struct Session {
     // keep it, at this partition of the drive (usb_d2x_nand_partition).
     bool own_saves_on_usb = false;
     std::int32_t own_saves_usb_partition = -1;
+    // The pads plugin, loaded before d2x's NAND emulation takes the SD card
+    // (ensure_probe), so boot_game's own load finds it already in memory.
+    // Shut down with the session when the launch comes back.
+    std::shared_ptr<PadsPluginForLaunch> pads_plugin;
+    // CTGP-R started natively: no pads plugin at all. CTGP-R takes none of
+    // RiftWii's in-game extras, and the ctgpr plugin, loaded after the
+    // probe, needs the plugin arena (a Wii's launch stopped with both in it).
+    bool ctgpr_native = false;
     // The game reads the SD card as it runs (packs, saves): the cIOS
     // choice keeps to the bases that reach it (image_cios_order).
     bool sd_in_use = false;

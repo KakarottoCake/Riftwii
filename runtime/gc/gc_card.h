@@ -41,17 +41,29 @@ enum gc_exi_fn {
     GC_EXI_HOOKS
 };
 
+#define GC_EXI_READ 0u
+#define GC_EXI_WRITE 1u
+#define GC_EXI_READ_WRITE 2u
+
 /* 251 blocks (16 Mbit), 8 KB sectors, the shortest read latency. */
 #define GC_CARD_ID 0x00000010u
 #define GC_CARD_BYTES 0x00200000u
 #define GC_CARD_SECTOR 0x2000u
 #define GC_CARD_MAX_BYTES 0x01000000u
 #define GC_CARD_FILE_SECTORS (GC_CARD_MAX_BYTES / 512u)
-#define GC_CARD_RUNS 32u
+/* At worst, every 512-byte sector of the largest card is a separate run. */
+#define GC_CARD_MAX_RUNS GC_CARD_FILE_SECTORS
 #define GC_CARD_IMAGE 0x91000000u  /* MEM2, cached, after the ARAM (gc_rt.c) */
 
-/* A stretch of the card file: card bytes [card, card + count * 512) are
- * storage sectors [sd, sd + count). */
+/* flush_error when the write-back itself lost track, which the launch's
+ * checks rule out: a dirty sector no piece of the file covers, or sectors
+ * counted dirty that the bitmap no longer shows. Saves stop reaching the
+ * file then, so the trace shows it instead of nothing (JackW on #664). */
+#define GC_CARD_FLUSH_UNMAPPED (-1001)
+#define GC_CARD_FLUSH_LOST (-1002)
+
+/* Card sectors [card_sector, card_sector + count) are stored starting at
+ * sd_sector, on SD or USB. */
 struct gc_card_run {
     uint32_t card_sector;
     uint32_t sd_sector;
@@ -71,7 +83,7 @@ struct gc_card {
     uint32_t on_usb;        /* its extents refer to USB instead of SD */
     uint32_t ecb;           /* the game's EXI control blocks: channel 0's EXI callback first */
     uint32_t run_count;
-    struct gc_card_run runs[GC_CARD_RUNS];
+    const struct gc_card_run* runs;  /* in MEM2, ordered by card sector */
     /* The card's state. */
     uint32_t selected;
     uint32_t locked;
@@ -88,14 +100,15 @@ struct gc_card {
      * beside the card image in MEM2, keeping large cards out of MEM1. */
     uint8_t* dirty;
     uint32_t dirty_count;
-    uint32_t activity;      /* bumped on every access */
+    uint32_t dirty_start;   /* earliest sector that may be dirty */
+    uint32_t activity;      /* bumped on every change (a program or an erase), not on polls */
     uint32_t seen_activity; /* activity at the last heartbeat */
     /* For the trace. */
     uint32_t reads;
     uint32_t programs;
     uint32_t erases;
     uint32_t flushes;
-    int32_t flush_error;
+    int32_t flush_error;    /* the last failed write's IOS result, or GC_CARD_FLUSH_* */
     uint32_t last_cmd;
     /* The real card in slot B, seen as slot A (loader-filled, 1: on). The
      * game's slot A card commands go to EXI channel 1's registers as they
@@ -107,6 +120,10 @@ struct gc_card {
      * interrupt before the game's EXI callback runs (0: not waiting). */
     uint32_t real_wait;
     uint32_t real_timeouts;  /* waits that ran out, for a memory dump */
+    /* The stride of the game's EXI control blocks (0x40, or 0x38 for the
+     * 2001 SDK), with ecb, so a program switch that restores one restores
+     * the other: a game's programs can use different SDKs. */
+    uint32_t ecb_stride;
 };
 
 /* The real card's channel and the EXI registers (Wii: 0xCD006800, five
@@ -133,7 +150,8 @@ struct gc_rt_context;
 uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                    uint32_t a4, uint32_t* pass);
 void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t os_context);
-/* From the heartbeat: what was written, back to the card file once quiet. */
+void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context);
+void gc_bba_kick_alarm(struct gc_rt_context* ctx);
 /* Writes the image's changed sectors back to the card file. Without
  * `force` only once a heartbeat has seen no card access (the game is not
  * in the middle of a save); with it at once (leaving the game). */

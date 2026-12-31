@@ -6,7 +6,7 @@
 #include <cstring>
 #include <new>
 
-#include "riftwii/pngdecode.hpp"
+#include "riftwii/zipread.hpp"
 
 namespace riftwii {
 namespace {
@@ -81,13 +81,9 @@ struct PngWriter::Impl {
         std::uint8_t head_bytes[8];
         Be32(head_bytes, static_cast<std::uint32_t>(size));
         std::memcpy(head_bytes + 4, type, 4);
-        std::uint8_t* joined = static_cast<std::uint8_t*>(std::malloc(size + 4));
-        if (!joined) return ok = false;
-        std::memcpy(joined, type, 4);
-        if (size) std::memcpy(joined + 4, data, size);
+        const std::uint32_t type_crc = zip_crc32_update(0, head_bytes + 4, 4);
         std::uint8_t crc[4];
-        Be32(crc, png_crc32(joined, size + 4));
-        std::free(joined);
+        Be32(crc, zip_crc32_update(type_crc, data, size));
         return Put(head_bytes, 8) && Put(data, size) && Put(crc, 4);
     }
 
@@ -96,7 +92,7 @@ struct PngWriter::Impl {
         std::uint8_t length[4];
         Be32(length, static_cast<std::uint32_t>(idat_used));
         std::uint8_t crc[4];
-        Be32(crc, png_crc32(idat, idat_used + 4));
+        Be32(crc, zip_crc32_update(0, idat, idat_used + 4));
         Put(length, 4) && Put(idat, idat_used + 4) && Put(crc, 4);
         idat_used = 0;
     }
@@ -290,15 +286,6 @@ bool AppendSink(void* user, const std::uint8_t* data, std::size_t size) {
     return true;
 }
 }  // namespace
-
-bool encode_png_rgb(const std::uint8_t* rgb, std::uint32_t width, std::uint32_t height,
-                    std::vector<std::uint8_t>& out) {
-    out.clear();
-    PngWriter w(width, height, AppendSink, &out);
-    for (std::uint32_t y = 0; y < height; ++y)
-        if (!w.add_row(rgb + static_cast<std::size_t>(y) * width * 3)) return false;
-    return w.finish();
-}
 
 bool encode_png_rgba(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height,
                      std::vector<std::uint8_t>& out) {

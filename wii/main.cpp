@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "boot.hpp"
+#include "tvshape.hpp"
 #include "startuptrace.hpp"
 #include "nandpermissions.hpp"
 #include "homebrew.hpp"
@@ -23,6 +24,7 @@
 #include "nandchannels.hpp"
 #include "wfsdrive.hpp"
 #include "disccopy.hpp"
+#include "gameextras.hpp"
 #include "menumusic.hpp"
 #include "menusounds.hpp"
 #include "screenshot.hpp"
@@ -35,6 +37,7 @@
 #include "launchrun.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "autorun.hpp"
+#include "netplayarm.hpp"
 #endif
 #include "headless.hpp"
 #include "console.hpp"
@@ -50,6 +53,8 @@
 #include "guiscript.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
+#include "playerassign.hpp"
+#include "padhook.hpp"
 #include "loadersettings.hpp"
 #include "d2xsd.hpp"
 #include "di.hpp"
@@ -121,15 +126,37 @@ bool StageMovedChannel(u64 title, std::string& error) {
     });
 }
 
+[[noreturn]] void RestartOrExit(const std::string& message) {
+    if (riftwii::wii::CanRestart())
+        riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed, message);
+    std::exit(0);
+}
+
 // The game could not be copied from the SD card: neither RiftWii's loader
 // nor the system can start it, so back to RiftWii, which says why.
 void StagingFailed(const std::string& error) {
     riftwii::wii::StopDiscLight();
     riftwii::wii::logf("Wii channels: the game could not be copied from the SD card: %s\n", error.c_str());
-    if (riftwii::wii::CanRestart())
-        riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed,
-                                  "The game could not be copied from the SD card: " + error);
-    std::exit(0);
+    RestartOrExit("The game could not be copied from the SD card: " + error);
+}
+
+// The system starts the title, as the Wii Menu does; this returns only to
+// the Wii Menu. Music kept for the launch is faded out and the audio shut
+// down first: left playing, the DSP repeated its last buffer for a second
+// or so while the system started the channel (a tester's Everybody Votes
+// Channel, which RiftWii's loader hands to the system).
+void HandToSystem(u64 title) {
+    riftwii::wii::LaunchMusicEnd("the system starts the game");
+    riftwii::wii::release_wii_remotes();
+    riftwii::wii::SavePlayerOrderAfterShutdown();
+    UnmountDrives();
+    riftwii::wii::StopDiscLight();
+    riftwii::wii::TvShapeLeave();
+    if (WII_Initialize() >= 0) WII_LaunchTitle(title);
+    // It did not start: the Wii Menu gets the console's own shape.
+    riftwii::wii::SetTvShape(riftwii::TvShape::Console);
+    riftwii::wii::TvShapeLeave();
+    SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 }
 
 // Dragon Quest X (a WFS title, wfsdrive.hpp): its boot program on the Wii
@@ -143,24 +170,15 @@ void StartWfsTitle(u64 title) {
     riftwii::wii::logf("Wii channels: a WFS title (Dragon Quest X): %s\n", detail.c_str());
     if (install == riftwii::wii::WfsInstall::Missing) {
         riftwii::wii::StopDiscLight();
-        if (riftwii::wii::CanRestart())
-            riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed,
-                                      "Dragon Quest X cannot start: " + detail +
-                                          ". Install it from its disc with the Wii Menu first.");
-        std::exit(0);
+        RestartOrExit("Dragon Quest X cannot start: " + detail +
+                      ". Install it from its disc with the Wii Menu first.");
     }
     riftwii::wii::logf("Wii channels: the system starts it with IOS59, which reads the WFS drive, as the Wii Menu "
                        "does, with none of RiftWii's loader\n");
     // Its boot program, when the Wii Menu moved it to the SD card, goes
     // back to the Wii first, as for any channel the system starts.
     if (std::string error; !StageMovedChannel(title, error)) StagingFailed(error);
-    riftwii::wii::LaunchMusicEnd("the system starts the game");
-    riftwii::wii::LogClose();
-    fatUnmount("sd:");
-    fatUnmount("usb:");
-    riftwii::wii::StopDiscLight();
-    if (WII_Initialize() >= 0) WII_LaunchTitle(title);
-    SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+    HandToSystem(title);
 }
 
 // A WiiWare or Virtual Console game, on the launch screen (boot.log open):
@@ -174,6 +192,10 @@ void StartChannel(u64 title) {
     // This also covers channels handed straight to the system, including
     // WFS titles, which never enter RiftWii's channel loader.
     riftwii::wii::NetStopForLaunch();
+    // A Virtual Console game draws for 4:3 without being told.
+    const bool virtual_console = riftwii::classify_channel(title).kind == riftwii::ChannelKind::VirtualConsole;
+    riftwii::wii::SetTvShapeForWiiGame(
+        !(riftwii::wii::ChannelToStartWfs() || riftwii::wii::ChannelToStartDirect()) || virtual_console);
     riftwii::wii::logf("Wii channels: starting %08x-%08x\n", static_cast<unsigned>(title >> 32),
                        static_cast<unsigned>(title));
     if (riftwii::wii::ChannelToStartWfs()) {
@@ -183,13 +205,7 @@ void StartChannel(u64 title) {
     if (riftwii::wii::ChannelToStartDirect()) {
         riftwii::wii::logf("Wii channels: the system starts it as the Wii Menu does, with none of RiftWii's loader\n");
         if (std::string error; !StageMovedChannel(title, error)) StagingFailed(error);
-        riftwii::wii::LaunchMusicEnd("the system starts the game");
-        riftwii::wii::LogClose();
-        fatUnmount("sd:");
-        fatUnmount("usb:");
-        riftwii::wii::StopDiscLight();
-        if (WII_Initialize() >= 0) WII_LaunchTitle(title);
-        SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+        HandToSystem(title);
         return;
     }
     riftwii::wii::ProgressStage("Getting the game ready", 30);
@@ -203,45 +219,70 @@ void StartChannel(u64 title) {
     if (std::string staging_error; !StageMovedChannel(title, staging_error)) StagingFailed(staging_error);
     if (read) {
         riftwii::wii::boot_channel(std::move(files), error);  // returns only when it did not start
-        if (riftwii::wii::reload_terminal_failure()) riftwii::wii::halt_after_terminal_reload();
+        if (riftwii::wii::reload_terminal_failure()) {
+            // The Wii stops here for good: the log shows why.
+            riftwii::wii::ConsoleRevealDeferred();
+            riftwii::wii::halt_after_terminal_reload();
+        }
+    }
+    // Only a channel that was tried (boot_channel, which starts each launch
+    // with no refusal): one whose files couldn't be read can't have been
+    // stopped by the pad code, whatever an earlier launch left (CodeRabbit
+    // CLI, #593).
+    if (read && riftwii::wii::pads_plugin_stopped_launch()) {
+        // Without the pad code the system's own start would leave a player
+        // whose only controllers are GameCube or USB ones with none: back
+        // to RiftWii, which says why.
+        riftwii::wii::StopDiscLight();
+        riftwii::wii::logf("Wii channels: it did not start: %s\n", error.c_str());
+        // d2x's FAT module still holding the SD card (it wouldn't let go of
+        // it, boot_channel): RiftWii restarts in place, with no IOS reload,
+        // and would mount the card under it. An IOS reload ends the module
+        // first, so the restarted RiftWii has the card to itself.
+        if (riftwii::wii::sd_held_by_d2x_fat()) {
+            std::string reload_error;
+            riftwii::wii::release_wii_remotes();
+            if (riftwii::wii::reload_ios(IOS_GetVersion(), reload_error, true) ==
+                riftwii::wii::ReloadResult::Terminal)
+                riftwii::wii::halt_after_terminal_reload();
+        }
+        // A reload refused before the old IOS went (an ES error) leaves the
+        // module running and the card held: no restart onto it (it would
+        // mount it as its own). Leaving RiftWii brings the next program up
+        // on its own IOS, which ends the module.
+        if (riftwii::wii::sd_held_by_d2x_fat()) {
+            riftwii::wii::logf("Wii channels: d2x still holds the SD card; leaving RiftWii, not restarting it\n");
+            std::exit(0);
+        }
+        RestartOrExit(riftwii::wii::tr("The game did not start: {1}", {error}));
     }
     if (!emu_nand.empty()) {
         riftwii::wii::StopDiscLight();
         // The Wii does not have it: back to RiftWii, which says why.
         riftwii::wii::logf("Wii channels: it did not start from %s: %s\n", emu_nand.c_str(), error.c_str());
-        if (riftwii::wii::CanRestart())
-            riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed, "The game did not start: " + error);
-        std::exit(0);
+        RestartOrExit("The game did not start: " + error);
     }
     riftwii::wii::logf("Wii channels: RiftWii's loader did not start it (%s); the system starts it as the Wii Menu "
                        "does, without RiftWii's extras (screenshots, the crash recorder, the GameCube adapter, the "
                        "Wii Remote log, cheats, Return to RiftWii)\n",
                        error.c_str());
-    riftwii::wii::LogClose();
-    fatUnmount("sd:");
-    fatUnmount("usb:");
-    riftwii::wii::StopDiscLight();
-    if (WII_Initialize() >= 0) WII_LaunchTitle(title);
-    SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+    // Nor is it told the Aspect ratio picked for it.
+    riftwii::wii::SetTvShapeForWiiGame(virtual_console);
+    HandToSystem(title);
 }
 
 // Anywhere but the loader that started RiftWii, which std::exit returns to.
 void LeaveTo(int where) {
+    // The next program finds the console's own shape, not the menu's.
+    riftwii::wii::SetTvShape(riftwii::TvShape::Console);
+    riftwii::wii::TvShapeLeave();
     if (where == 1) {
         // Started by the Homebrew Channel, std::exit goes back through its
         // stub; the drives finish their writes first all the same.
         if (riftwii::wii::StartedByHomebrewChannel()) UnmountDrives();
         else StartHomebrewChannelTitle();
-    } else if (where == 4) {
-        // Standby or off, as the Wii's own power setting says; the drives
-        // finish their writes first, as for the power button. The disc
-        // drive's motor stops first, while the log can still reach the
-        // card, or a disc keeps spinning in standby.
-        riftwii::di::stop_motor_for_power_off();
-        UnmountDrives();
-        SYS_ResetSystem(SYS_POWEROFF, 0, 0);
-    } else if (where == 5) {
-        // The power button: the drives finish their writes, then standby
+    } else if (where == 4 || where == 5) {
+        // Power off and the power button: finish writes, then standby
         // or off as the Wii's own setting says, as the Wii Menu's power
         // button does (a tester's Wii, set to standby, went fully off).
         // SYS_POWEROFF_STANDBY would always mean off, with the red light.
@@ -298,9 +339,67 @@ void ExitApp() {
 
 namespace {
 
+// A game launch with Settings > Launch screen on Game's box: the box
+// stays on the card (ShowLaunchFrame drew it) and the log is held back
+// until a button or a failure asks for it (console.hpp).
+bool g_log_behind_box = false;
+
+// The launch screen of a continuation (see its call in main). The game's
+// name comes from the names list on the card, read for this and let go
+// at once so the launch keeps that memory, and never downloaded here: a
+// download would hold the black screen up to its timeout. The game's ID
+// when the list doesn't have it.
+void ShowContinuationScreen(const std::vector<std::string>& args) {
+    void* xfb = nullptr;
+    int fb_width = 0, fb_height = 0;
+    if (!riftwii::wii::ConsoleFramebuffer(xfb, fb_width, fb_height)) return;
+    // The progress line looks at the GameCube ports for a button that
+    // shows the log (progress.cpp, ShowLogOnButton): nothing started them
+    // on this path, and PAD_ScanPads without PAD_Init jumps to nowhere.
+    // The Wii Remotes are left off: not every launch path lets go of
+    // Bluetooth before handing over (a GameCube one), so the hint names
+    // a GameCube controller, and a failure shows the log anyway.
+    PAD_Init();
+    // Only a GameCube controller in the Wii's own ports can show the log
+    // here (the USB adapter isn't started on this path, and a Wii U has no
+    // ports): without one plugged in, the log shows from the start, as it
+    // did before this screen. The ports answer after SI's first polls.
+    bool gamecube_pad = false;
+    for (int frame = 0; frame < 4 && !gamecube_pad; ++frame) {
+        VIDEO_WaitVSync();
+        gamecube_pad = PAD_ScanPads() != 0;
+    }
+    // The lines logged behind the card are kept, so a button or a failure
+    // can show them (as the menu's launch does). Off the screen already for
+    // the names list's line, which would flash on the black console.
+    riftwii::wii::LogKeepScreen();
+    riftwii::wii::LogEchoToScreen(false);
+    // The screen's words in the player's language (only the menu loads it
+    // otherwise); one the console font can't write shows them in English.
+    riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
+    // And in the player's theme's colours, as the menu's launch screen is.
+    riftwii::wii::skin::LoadThemeColors();
+    std::string id;
+    bool packed_game = false;
+    for (const std::string& arg : args) {
+        if (arg.compare(0, 5, "game=") == 0) id = arg.substr(5);
+        // A bonus disc's menu starting a game packed on it (gc_tgc=):
+        // game= is the disc's own ID, not the game's, so no name is shown.
+        if (arg.compare(0, 7, "gc_tgc=") == 0) packed_game = true;
+    }
+    if (packed_game) id.clear();
+    std::string title = riftwii::wii::GameTitleOnCard(id);
+    if (title.empty()) title = id;
+    riftwii::wii::ProgressLaunchScreen(xfb, fb_width, fb_height, riftwii::wii::tr("Starting"), "Starting", title.c_str(),
+                                       id.c_str(),
+                                       riftwii::wii::tr("Press a button on a GameCube controller to see what RiftWii is doing."),
+                                       "Press a button on a GameCube controller to see what RiftWii is doing.",
+                                       riftwii::wii::Settings().launch_log == "on" || !gamecube_pad);
+}
+
 // Leaves the libwiigui renderer for the disc phase (the GUI thread is
 // already halted by MainMenu): its last frame, the launch screen, stays
-// up and the log prints into the white card on it. Music kept for the
+// up and the log prints into the themed card on it. Music kept for the
 // launch plays on, and LaunchMusicEnd shuts the audio down later.
 void EnterConsolePhase(bool music_kept) {
     ShutoffRumble();
@@ -317,9 +416,17 @@ void EnterConsolePhase(bool music_kept) {
     Menu_MenuToXfb(48 - extra, 388, &left, &barTop);
     left = (left + 1) & ~1;
     const int width = (right - left) & ~7, height = (bottom - top) & ~15;  // whole 8x16 cells
-    riftwii::wii::ConsoleStartInFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, top, width, height);
+    if (g_log_behind_box)
+        riftwii::wii::ConsoleDeferInFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, top, width, height);
+    else {
+        riftwii::wii::ConsoleStartInFrame(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, top, width, height);
+        // The launch's lines so far, shown or held behind the box (a
+        // launch back from the missing-files question): on screen again.
+        // None at the first call.
+        riftwii::wii::LogPrintHeld();
+    }
     riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
-    // Under the log, still on the white card: the stage and the bar.
+    // Under the log, still on the themed card: the stage and the bar.
     riftwii::wii::ProgressAttach(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, barTop, width);
 }
 
@@ -327,6 +434,8 @@ void EnterConsolePhase(bool music_kept) {
 // wii/core/restart.hpp; also after two minutes untouched) or out to the
 // Homebrew Channel.
 void OfferRestart(const std::string& error) {
+    // The log says what went wrong: on screen now, over the game's box.
+    riftwii::wii::ConsoleRevealDeferred();
     // The failure is the news now: no music under it or the choice below.
     riftwii::wii::LaunchMusicEnd("the launch failed");
     // Players asking for help seldom know where the logs are: say it here,
@@ -338,6 +447,24 @@ void OfferRestart(const std::string& error) {
     if (riftwii::wii::WaitForChoice(120) != riftwii::wii::ExitChoice::Restart) std::exit(0);
     riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed,
                               "The launch failed: " + error);
+}
+
+[[noreturn]] void WaitAndExit() {
+    riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
+    riftwii::wii::WaitForExit();
+    std::exit(0);
+}
+
+void LaunchFailed(const std::string& error) {
+    if (riftwii::wii::reload_terminal_failure()) {
+        // The Wii stops here for good: the log shows why. The
+        // console only writes to the frame, with no IOS call.
+        riftwii::wii::ConsoleRevealDeferred();
+        riftwii::wii::halt_after_terminal_reload();
+    }
+    riftwii::wii::LogOpen("sd:/riftwii/boot.log", true);  // boot_game closed it and remounted the card
+    riftwii::wii::logf("FAILED: %s\n", error.c_str());
+    OfferRestart(error);
 }
 
 // libfat's default initializer probes USB as well as SD. Mount only the SD
@@ -360,13 +487,10 @@ bool MountStartupSd() {
     return false;
 }
 
-// The Homebrew Channel passes the DOL's path, "usb:/apps/..." when it
-// started RiftWii from a USB drive.
 // Started with a path (argv[0]): the Homebrew Channel and the RiftWii
 // channel pass the DOL's path; CTGP-R's way back to its channel does not.
 bool StartedWithPath() {
-    return __system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-           __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr;
+    return riftwii::wii::ReadArgv0() != nullptr;
 }
 
 // Whether the loader gave a path, as it was before AdoptCtgprReturnPath:
@@ -403,10 +527,11 @@ void AdoptCtgprReturnPath(bool sd_mounted) {
     g_path_from_ctgpr_note = true;
 }
 
+// The Homebrew Channel passes the DOL's path, "usb:/apps/..." when it
+// started RiftWii from a USB drive.
 bool StartedFromUsb() {
-    return __system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC && __system_argv->argc > 0 &&
-           __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr &&
-           std::strncmp(__system_argv->argv[0], "usb:", 4) == 0;
+    const char* path = riftwii::wii::ReadArgv0();
+    return path && std::strncmp(path, "usb:", 4) == 0;
 }
 
 // The menu phase's log: every scan, probe and failure from startup until a
@@ -415,6 +540,7 @@ bool StartedFromUsb() {
 void OpenSessionLog(bool sd_mounted) {
     if (!sd_mounted) {
         riftwii::wii::EntropyStart();  // the console and the clock, at least
+        riftwii::wii::TvShapeForMenu();
         return;
     }
     riftwii::wii::startup::Mark(riftwii::wii::startup::Step::LogDirectory);
@@ -437,13 +563,13 @@ void OpenSessionLog(bool sd_mounted) {
                        riftwii::wii::running_in_dolphin() ? "Dolphin" : "Wii", IOS_GetVersion(), IOS_GetRevision());
     // Who started it: the Homebrew Channel and the RiftWii channel both
     // pass the DOL's path.
-    const bool has_path = __system_argv != nullptr && __system_argv->argvMagic == ARGV_MAGIC &&
-                          __system_argv->argc > 0 && __system_argv->argv != nullptr && __system_argv->argv[0] != nullptr;
-    riftwii::wii::logf("Started from %s%s\n", has_path ? __system_argv->argv[0] : "(no path given)",
+    const char* launch_path = riftwii::wii::ReadArgv0();
+    riftwii::wii::logf("Started from %s%s\n", launch_path ? launch_path : "(no path given)",
                        g_path_from_ctgpr_note ? " (the path CTGP-R's way back left on the card; the loader gave none)" : "");
     // AHBPROT off (the Homebrew Channel, the channel since version 9): what
     // needs the hardware (IOS patches, the GameCube adapter) can work.
     riftwii::wii::logf("Hardware access: %s\n", read32(0x0D800064) == 0xFFFFFFFF ? "yes" : "no (AHBPROT on)");
+    riftwii::wii::TvShapeForMenu();
 #ifndef RIFTWII_TEST_BUILD
     // The test driver is left out of release builds (docs/DEVELOPING.md): a
     // card that still has its script from a test run starts the menu.
@@ -490,6 +616,7 @@ int main() {
     // Keeps the loader out of the memory the game's apploader and IOS
     // reloads overwrite (wii/core/memlimits.hpp).
     riftwii::wii::mem::Init();
+    riftwii::wii::ReloadCheckInit();
     riftwii::wii::InitNandPermissionLock();
     // Before any thread reads the USB drive (the drive scan, the covers).
     riftwii::wii::InitUsbLock();
@@ -501,6 +628,9 @@ int main() {
     const riftwii::wii::RestartNote restart = riftwii::wii::TakeRestartNote();
     riftwii::wii::startup::Mark(Step::Crash);
     riftwii::wii::CrashInstall();
+    // Looked up now, on the console's own NAND, and remembered: a launch's
+    // d2x NAND emulation hides it later (channel.cpp, ChannelTitle).
+    riftwii::wii::ChannelTitle();
     bool sd_mounted = MountStartupSd();
     AdoptCtgprReturnPath(sd_mounted);
     riftwii::wii::startup::Mark(Step::TestLimits);
@@ -509,7 +639,9 @@ int main() {
     // Another loader (USB Loader GX) starting a game through RiftWii:
     // no menu (docs/HEADLESS.md).
     riftwii::wii::startup::Mark(Step::ArgumentsRead);
-    if (std::vector<std::string> args; riftwii::wii::HeadlessArguments(args)) {
+    std::vector<std::string> headless_args;
+    riftwii::wii::HeadlessSource headless_source = riftwii::wii::HeadlessSource::Request;
+    if (riftwii::wii::HeadlessArguments(headless_args, headless_source)) {
         // A headless start has no log before its first IOS reload, so it
         // asks here; the menu and autorun ask once their logs are open.
         riftwii::wii::mem::DetectDolphin();
@@ -519,9 +651,15 @@ int main() {
         // mirroring every line to it a second time.
         if (sd_mounted && riftwii::wii::Settings().usb_gecko_log == "on") riftwii::wii::GeckoStart();
         riftwii::wii::ConsoleStart(false);
+        // A game carrying on (a GameCube program switch, a Wii game's own
+        // Reset) looks like the launch the player saw start: a launch
+        // screen with the game's name and a progress bar, the log behind
+        // it. Another loader's start keeps its plain log (docs/HEADLESS.md).
+        if (headless_source == riftwii::wii::HeadlessSource::Continuation) ShowContinuationScreen(headless_args);
         riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
-        riftwii::wii::RunHeadless(args);
+        riftwii::wii::RunHeadless(headless_args, headless_source);
         riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
+        riftwii::wii::ProgressLogShown();
         riftwii::wii::WaitForExit();
         std::exit(0);
     }
@@ -530,6 +668,9 @@ int main() {
     // The Dolphin harness's test driver (make -f Makefile.wii TEST=1).
     riftwii::wii::startup::Mark(Step::Autorun);
     if (riftwii::wii::AutorunPresent()) {
+        // Offline test cards need only autorun.txt. A room launch still requires its settings.
+        struct stat settings;
+        if (stat("sd:/riftwii/netplay.txt", &settings) == 0) riftwii::wii::ArmNetplay();
         // As the menu does at start: copies a `channelboot` staged last
         // time go before the driver runs again.
         if (sd_mounted) riftwii::wii::UnstageMovedChannels();
@@ -550,7 +691,9 @@ int main() {
     riftwii::wii::mem::DetectDolphin();
     // A chosen cIOS (fakemote's USB pads) must be running before the pads
     // and the drives are brought up.
-    if (restart.kind != riftwii::wii::RestartKind::None) {
+    if (restart.kind == riftwii::wii::RestartKind::LaunchCancelled) {
+        riftwii::wii::logf("Restarted after the player cancelled the launch.\n");
+    } else if (restart.kind != riftwii::wii::RestartKind::None) {
         riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
     }
     int session_slot = 0;
@@ -581,17 +724,14 @@ int main() {
         if (sd_mounted) {
             AdoptCtgprReturnPath(true);
             OpenSessionLog(true);
-            riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
+            if (!restart.message.empty()) riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
             riftwii::wii::logf("SD card: read only after the restart's fresh IOS%d\n", IOS_GetVersion());
             // The menu's saved cIOS (menu_ios.txt) could not be read before.
             riftwii::wii::StartMenuIos(true);
         }
     }
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();
-    // Games copied to the Wii from the SD card for the last session go
-    // again, so they take no room on the Wii past the game they were for.
-    if (sd_mounted) riftwii::wii::UnstageMovedChannels();
-    if (sd_mounted) riftwii::wii::ReserveUpdatePacks();
+    if (sd_mounted) riftwii::wii::NoteUpdatePacks();
     const bool selected_wii_font = riftwii::wii::Settings().menu_font == "wii";
     const bool own_font_tried = !selected_wii_font;
     bool font_ready = own_font_tried && riftwii::wii::fullfont::Load();
@@ -657,6 +797,7 @@ int main() {
     // Settings > Check the GameCube adapter > Check each cIOS.
     if (restart.kind == riftwii::wii::RestartKind::UsbCheck) SetHomeNotice(riftwii::wii::RunUsbCheck(sd_mounted));
     if (sd_mounted) riftwii::wii::ImportGameCrash();
+    if (sd_mounted) riftwii::wii::ImportNetplayWaits();
     if (sd_mounted) riftwii::wii::ImportWpadLog();
     FrontendState state;
     // Where the start's time goes (the log's own clock does the rest).
@@ -669,6 +810,8 @@ int main() {
     riftwii::wii::InitializeFrontend(state);
     riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
     timed("settings and language");
+    // Play time (#642): the log the game left in the NAND, once.
+    if (sd_mounted) riftwii::wii::CollectPlayTime();
 
     InitVideo();
     // Logged either side: with four Wii Remotes connected the menu froze on a
@@ -763,20 +906,19 @@ int main() {
         riftwii::wii::NetWaitForBackground();
         riftwii::wii::logf("Menu closed: the background job is done\n");
         // The launch frame said it was waiting; it is not any more.
-        if (action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_DUMP || action == MENU_CHANNEL ||
+        if (action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_CHANNEL ||
             action == MENU_PLAY_CHANNEL || action == MENU_HOMEBREW)
-            RefreshLaunchFrame(state, action);
+            ShowLaunchFrame(state, action);
     }
-    riftwii::wii::ReleaseUpdatePacks();
+    riftwii::wii::ForgetUpdatePacks();
     // The menu's background work is over: the launch gets its spare back.
     riftwii::wii::mem::EndMenuMemoryGuard();
     // Before the adapter stops: what the player had plugged in, for the
     // launch's log.
     const std::string controllers = riftwii::wii::DescribeControllers();
-    // A launch keeps the music under its log, so the launch screen is not
-    // silent while the disc is checked and the launch prepared (a tester
-    // found the quiet gap awkward); it fades out before the game's IOS or
-    // the game itself takes over (LaunchMusicEnd).
+    // Only an explicit "Keep playing" choice carries music into a launch.
+    // The default already faded it as the launch frame appeared; other
+    // ways out of the menu stop it here too.
     const bool game_launch = action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_PLAY_CHANNEL;
     const bool music_kept = game_launch && riftwii::wii::MenuMusicKeepForLaunch();
     if (!music_kept) riftwii::wii::MenuMusicFadeOut();  // also stops it for a launch that keeps none
@@ -792,6 +934,8 @@ int main() {
     const bool heap_whole = riftwii::wii::mem::CheckHeap("menu closed");
     const riftwii::wii::LaunchSource source = riftwii::wii::SelectedSource(state);
 
+    g_log_behind_box = game_launch && riftwii::wii::Settings().launch_log != "on";
+    riftwii::wii::LogKeepScreen();
     EnterConsolePhase(music_kept);
     // A tester's heap broke between "menu closed" and the first reload
     // (once; the same launch worked when tried again): checked at the steps
@@ -816,42 +960,51 @@ int main() {
         riftwii::wii::LogDeclinedUpdate();
         if (riftwii::wii::GuiScriptFailLaunch()) error = "a test failure the guiscript asked for";
         bool launch_cancelled = false;
-        const auto confirm_missing = [&](const std::vector<riftwii::MissingModInput>& missing) {
-            // Image launches compile after the IOS reload. The renderer is
-            // parked, but its art and font are still in memory. Read only
-            // controller input here; storage remains owned by this launch.
+        const auto ask_during_launch = [&](const auto& question) {
+            // The renderer is parked, but the art and font are still in
+            // memory. Use controller input without touching launch storage.
             riftwii::wii::LogEchoToScreen(false);
             riftwii::wii::release_wii_remotes();
             SetupPads();
             const bool launch_music_playing = riftwii::wii::LaunchMusicPlaying();
             if (!launch_music_playing) InitAudio();
-            const bool play = ConfirmLaunchMissingModInputs(state, missing);
+            const bool play = question();
             ShutoffRumble();
             WPAD_Shutdown();  // release_wii_remotes already remembers this state
+            // The question was drawn over the box: the log from here on,
+            // with what was held behind the box before it.
+            g_log_behind_box = false;
             EnterConsolePhase(launch_music_playing);
             launch_cancelled = !play;
             return play;
         };
+        const auto confirm_missing = [&](const std::vector<riftwii::MissingModInput>& missing) {
+            return ask_during_launch([&] { return ConfirmLaunchMissingModInputs(state, missing); });
+        };
+        const auto confirm_file_device = [&](riftwii::wii::FileDeviceOffReason reason) {
+            return ask_during_launch([&] { return ConfirmLaunchFileDeviceOff(state, reason); });
+        };
         const bool booted = !error.empty() ? false : riftwii::wii::mem::GuardLaunchMemory(error, [&] {
-            // The CTGP-R pack with the native launch set up goes through
+            // The CTGP-R pack (its channel app, or the native launch) goes through
             // RunLaunch, not the packs compiled in the menu.
-            return (source.kind == riftwii::wii::LaunchSource::Kind::Disc && state.has_compiled &&
-                    !riftwii::wii::CtgprNativeLaunch(state.model.selections(), state.game_id))
-                       ? riftwii::wii::BootCompiled(std::move(state.compiled), error, source, riftwii::wii::EffectiveSaveMode(state), state.game_id)
-                       : riftwii::wii::RunLaunch(state.model.selections(), error, source, riftwii::wii::EffectiveSaveMode(state),
-                                                 state.game_id, confirm_missing);
+            const auto selections = state.model.selections();
+            const auto save_mode = riftwii::wii::EffectiveSaveMode(state);
+            if (source.kind == riftwii::wii::LaunchSource::Kind::Disc && state.has_compiled &&
+                !riftwii::wii::CtgprPackGoesThroughRunLaunch(selections, state.game_id)) {
+                return riftwii::wii::BootCompiled(std::move(state.compiled), error, source,
+                                                 save_mode, state.game_id, confirm_file_device);
+            }
+            return riftwii::wii::RunLaunch(selections, error, source, save_mode, state.game_id,
+                                          confirm_missing, confirm_file_device);
         });
         if (launch_cancelled) {
-            // RunLaunch's session has now released the virtual disc and
-            // save emulation. Back starts a clean menu, without an error.
-            riftwii::wii::WarmRestart(riftwii::wii::RestartKind::None, "");
+            // The launch session has released its disc and any save
+            // emulation. Cancellation starts a clean menu.
+            riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchCancelled, "");
             std::exit(0);
         }
         if (!booted) {
-            if (riftwii::wii::reload_terminal_failure()) riftwii::wii::halt_after_terminal_reload();
-            riftwii::wii::LogOpen("sd:/riftwii/boot.log", true);  // boot_game closed it and remounted the card
-            riftwii::wii::logf("FAILED: %s\n", error.c_str());
-            OfferRestart(error);
+            LaunchFailed(error);
         }
     } else if (action == MENU_BOOT) {
         riftwii::wii::LogOpen("sd:/riftwii/boot.log");
@@ -860,10 +1013,7 @@ int main() {
         riftwii::wii::LogDeclinedUpdate();
         if (riftwii::wii::GuiScriptFailLaunch()) error = "a test failure the guiscript asked for";
         if (!error.empty() || !riftwii::wii::mem::GuardLaunchMemory(error, [&] { return riftwii::wii::RunBoot(true, error, source); })) {
-            if (riftwii::wii::reload_terminal_failure()) riftwii::wii::halt_after_terminal_reload();
-            riftwii::wii::LogOpen("sd:/riftwii/boot.log", true);  // boot_game closed it and remounted the card
-            riftwii::wii::logf("FAILED: %s\n", error.c_str());
-            OfferRestart(error);
+            LaunchFailed(error);
         }
     } else if (action == MENU_PLAY_CHANNEL) {
         // A WiiWare or Virtual Console game, on the same launch screen as a
@@ -881,33 +1031,16 @@ int main() {
         std::string error;
         riftwii::wii::StartHomebrew(app, error);
         riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed, "The app did not start: " + error);
-        riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
-        riftwii::wii::WaitForExit();
-        std::exit(0);
+        WaitAndExit();
     } else if (action == MENU_CHANNEL) {
         // The channel installer app (wii/launch/channel.hpp). Only comes back if
         // it cannot start; a fresh start then says why on Home.
         std::string error;
         riftwii::wii::StartChannelInstaller(error, state.channel_allow_unmarked, state.channel_update_now);
         riftwii::wii::WarmRestart(riftwii::wii::RestartKind::ChannelDone, error);
-        riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
-        riftwii::wii::WaitForExit();
-        std::exit(0);
-    } else if (action == MENU_DUMP) {
-        riftwii::wii::LogOpen("sd:/riftwii/dump.log");
-        riftwii::wii::logf("RiftWii: dump test files\n");
-        riftwii::wii::GuiScriptFinalShot(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
-        const std::vector<std::string> files = {"/opening.bnr"};
-        if (riftwii::wii::RunDump(files, "sd:/riftwii/dump", error)) {
-            riftwii::wii::logf("Done.\n");
-        } else {
-            riftwii::wii::logf("FAILED: %s\n", error.c_str());
-        }
+        WaitAndExit();
     }
     riftwii::wii::LaunchMusicEnd("the launch ended");
     riftwii::wii::LogClose();
-    riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
-    riftwii::wii::WaitForExit();
-    std::exit(0);
-    return 0;
+    WaitAndExit();
 }

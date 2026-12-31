@@ -11,12 +11,14 @@
 #include <cmath>
 #include <utility>
 
+#include "bannerplay.hpp"
 #include "boxart.hpp"
 #include "covers.hpp"
 #include "madecover.hpp"
 #include "menutheme.hpp"
 #include "riftwii/coverart.hpp"
 #include "riftwii/emulatorart.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "skin.hpp"
@@ -28,12 +30,19 @@ namespace skin = riftwii::wii::skin;
 
 riftwii::PlayerActed GuiGameGrid::acted;
 
-const u8* MadeUpCoverFor(const GridItem& item) {
+const u8* MadeUpCoverFor(const GridItem& item, int textBottom) {
     if (item.badge == "DISC") return nullptr;
-    // An emulator game's ID is only its cover key: none printed.
-    const std::string id = riftwii::emulator_cover_id(item.id) ? std::string() : item.id;
-    return riftwii::wii::MadeUpCover(CoverName(item), item.title, id);
+    // Apps and emulator games have internal picture keys, not IDs to print.
+    const bool app = item.key.compare(0, 4, "app:") == 0;
+    const std::string id = app || riftwii::emulator_cover_id(item.id) ? std::string() : item.id;
+    return riftwii::wii::MadeUpCover(CoverName(item), item.title, id, textBottom);
 }
+
+using riftwii::wii::AnyPointer;
+using riftwii::wii::HeldA;
+using riftwii::wii::PressedA;
+using riftwii::wii::PressedB;
+using riftwii::wii::PressedPage;
 
 namespace {
 
@@ -56,10 +65,13 @@ bool PlayerActedThisFrame(GuiTrigger* t) {
 
 constexpr int kTitleSize = 15;       // names: the tile's two lines
 constexpr int kCoverTitleSize = 13;  // covers: a tile without a cover
-constexpr int kCaptionSize = 18;     // covers: the lit game's name
+constexpr int kCoverBadgeSize = 12;  // covers: readable TV-sized source/mods badges
+constexpr int kCaptionSize = 18;     // channels and shelf: the lit game's name
+constexpr int kCoverCaptionSize = 19;  // covers: title inside the focused game card
+constexpr int kCoverInfoSize = 13;     // covers: metadata line inside the focused game card
 constexpr int kCaptionY = 266;
+constexpr int kCaptionBandHeight = 26;  // the 18-unit font's ascender and descender together
 constexpr int kShelfCaptionY = 276;  // under the shelf (wii/menu/gui_shelf.cpp)
-constexpr int kChannelLabelSize = 15;  // channels: the lit icon's name
 constexpr int kTextLeft = 11;
 constexpr int kCoverTextLeft = 6;
 // Everything on Home stays inside a TV's overscan: 5% of the screen in from
@@ -67,10 +79,11 @@ constexpr int kCoverTextLeft = 6;
 // many TVs crop. The page arrows (36 across in a 48 canvas, drawn 2 to the
 // left) end at those edges.
 constexpr int kArrowLeftX = 26, kArrowRightX = 570;
-// The tiles between the arrows: covers at 92% of the stored size (6
-// across), 20% larger than stored on a widescreen menu, which has the room; names and channels 92%
-// as wide, as wide again as a widescreen menu is.
-constexpr float kCoverScale4x3 = 0.925f, kCoverScaleWide = 1.2f;
+// The tiles between the arrows: covers sized generously for both 4:3
+// (76 x 106, filling the safe width between the arrows) and widescreen
+// (86 x 120, leaving clean room above and below for the focused game card);
+// names and channels 92% as wide, as wide again as a widescreen menu is.
+constexpr float kCoverScale4x3 = 0.95f, kCoverScaleWide = 1.075f;
 constexpr float kTileNarrow = 0.92f;
 
 // How much wider than 640 the menu is (1 on a 4:3 menu).
@@ -80,7 +93,6 @@ float WideFactor() {
     Menu_SafeArea(&safeX, &safeW);
     return safeW > 640.0f ? safeW / 640.0f : 1.0f;
 }
-float CoverScale() { return WideFactor() > 1.0f ? kCoverScaleWide : kCoverScale4x3; }
 
 // The frame's pixels per menu unit across at the full screen size (a
 // widescreen menu fits 4/3 as many units into the same pixels).
@@ -127,38 +139,11 @@ constexpr float kSlideFrom = 150.0f;
 // of their alpha, more while the pointer is on them (that page's arrow).
 constexpr float kPeekDim = 0.5f, kPeekLit = 0.8f;
 
-bool PressedPage(GuiTrigger* t, int delta) {
-    const u32 wpad = delta < 0 ? (WPAD_BUTTON_MINUS | WPAD_CLASSIC_BUTTON_MINUS) : (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS);
-    const u32 drc = delta < 0 ? WIIDRC_BUTTON_MINUS : WIIDRC_BUTTON_PLUS;
-    return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
-}
-
-bool AnyPointer() {
-    for (int i = 0; i < 4; i++)
-        if (userInput[i].wpad && userInput[i].wpad->ir.valid) return true;
-    return false;
-}
-
-bool PressedA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_d & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_A);
-}
-
-bool HeldA(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A))) || (t->pad.btns_h & PAD_BUTTON_A) ||
-           (t->wiidrcdata.btns_h & WIIDRC_BUTTON_A);
-}
-
 // B as the grid's letters take it: L on a GameCube controller, whose B
 // has no place beside A for holding both.
 bool HeldLetterB(GuiTrigger* t) {
     return (t->wpad && (t->wpad->btns_h & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B))) || (t->pad.btns_h & PAD_TRIGGER_L) ||
            (t->wiidrcdata.btns_h & WIIDRC_BUTTON_B);
-}
-
-bool PressedB(GuiTrigger* t) {
-    return (t->wpad && (t->wpad->btns_d & (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B))) || (t->pad.btns_d & PAD_BUTTON_B) ||
-           (t->wiidrcdata.btns_d & WIIDRC_BUTTON_B);
 }
 
 // Home's search button answers a GameCube controller's B and a Classic
@@ -227,13 +212,6 @@ GuiText* MakeText(GuiElement* parent, int size, GXColor color) {
     return t;
 }
 
-// A cut at byte `n` moved back to the start of a UTF-8 character, so a
-// name is never split inside one.
-std::size_t CharBoundary(const std::string& s, std::size_t n) {
-    while (n > 0 && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
-    return n;
-}
-
 // A GameCube game's badge in the GameCube's indigo, so it stands out
 // among the Wii games; the theme's badge colour for the rest.
 GXColor BadgeColor(const GridItem& item) {
@@ -241,9 +219,42 @@ GXColor BadgeColor(const GridItem& item) {
     return skin::kBadge;
 }
 
+// The tiny labels' text on `background`: near-black on a light one, white
+// on a dark one, whatever the theme makes them (Midnight's pale accent
+// left MODS white on pale blue, almost unreadable on a TV).
+GXColor ReadableOn(GXColor background) {
+    // Whichever of the two stands out more from the badge, by the contrast
+    // of their relative luminances (mid tones too, where a plain brightness
+    // cut-off gave white on a badge dark text reads better on).
+    const auto linear = [](std::uint8_t channel) {
+        const float c = channel / 255.0f;
+        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    };
+    const auto luminance = [&](GXColor c) {
+        return 0.2126f * linear(c.r) + 0.7152f * linear(c.g) + 0.0722f * linear(c.b);
+    };
+    const GXColor dark{24, 28, 36, 255};
+    const GXColor white{255, 255, 255, 255};
+    const float back = luminance(background);
+    const float withWhite = (1.0f + 0.05f) / (back + 0.05f);
+    const float withDark = (back + 0.05f) / (luminance(dark) + 0.05f);
+    return withDark > withWhite ? dark : white;
+}
+
+// A tiny label (WII, GC, SD, MODS), drawn twice a pixel apart: at 10
+// pixels the single-pixel strokes of I, l and T blurred into grey on a TV.
+// Its box is a pixel wider to match (kTinyBold).
+constexpr int kTinyBold = 1;
+void DrawTinyLabel(GuiText* text, int x, int y) {
+    text->SetPosition(x, y);
+    text->Draw();
+    text->SetPosition(x + kTinyBold, y);
+    text->Draw();
+}
+
 }  // namespace
 
-GuiGameGrid::GuiGameGrid() {
+GuiGameGrid::GuiGameGrid(int homeBarTop) : homeBarTop(homeBarTop) {
     width = screenwidth;
     height = screenheight;
     selectable = true;
@@ -251,7 +262,9 @@ GuiGameGrid::GuiGameGrid() {
         for (int i = 0; i < kPerPage; ++i) {
             Slot& s = set[i];
             for (GuiText*& line : s.lines) line = MakeText(this, kTitleSize, skin::kInk);
-            s.id = MakeText(this, 11, skin::kInkDim);
+            // The softer ink, not the dim one: through a composite cable
+            // the ID came to about 2:1.
+            s.id = MakeText(this, 11, skin::kInkSoft);
             s.badge = MakeText(this, 10, skin::kInkSoft);
             s.mods = MakeText(this, 10, skin::kTextOnAccent);
         }
@@ -283,6 +296,7 @@ GuiGameGrid::~GuiGameGrid() {
     }
     delete measure;
     delete caption;
+    delete letterText;
     delete captionInfo;
     delete spineText;
     delete soundOver;
@@ -299,21 +313,31 @@ float GuiGameGrid::Stretch() const {
     return kTileNarrow * WideFactor();
 }
 
+float GuiGameGrid::CoverScale() const {
+    return WideFactor() > 1.0f ? kCoverScaleWide : kCoverScale4x3;
+}
+
 const GuiGameGrid::Geometry& GuiGameGrid::Geo() const {
     // The top row leaves room above it for the grown ring and its shadow.
     // 120 x 84, the Wii Menu's channel shape (about 1.43 to 1 on a 4:3
-    // menu); clear of the search button (x 568).
+    // menu).
     static const Geometry names = {kNameCols, 120, 84, 61, 36, 13, 12};  // channels: channelGeo
     // Roomy: 9/10 the size and 18 apart, about 77 at each side, the rows
     // centred where the normal ones are.
     static const Geometry roomyNames = {kNameCols, 108, 76, 77, 40, 18, 14};
     if (covers) {
-        // Six across about the middle, 8 apart (12 on a widescreen menu).
+        // Six across centred between the page arrows, with clean margins
+        // from top overscan (y 24) and room below row 2 for the focused
+        // game card. 4:3: 76 x 106 (x 72..568, y 46..272); 16:9: 86 x 120
+        // (x 17..623, y 34..286).
         const float k = CoverScale();
+        const bool wide = k > 1.0f;
         const int w = static_cast<int>(riftwii::kCoverWidth * k + 0.5f);
         const int h = static_cast<int>(riftwii::kCoverHeight * k + 0.5f);
-        const int gap = k > 1.0f ? 12 : 8;
-        coverGeo = {kCoverCols, w, h, 320 - (kCoverCols * w + (kCoverCols - 1) * gap) / 2, 38, gap, 10};
+        const int gapX = wide ? 18 : 8;
+        const int gapY = wide ? 12 : 14;
+        const int top = wide ? 34 : 46;
+        coverGeo = {kCoverCols, w, h, 320 - (kCoverCols * w + (kCoverCols - 1) * gapX) / 2, top, gapX, gapY};
         return coverGeo;
     }
     if (channels) {
@@ -338,7 +362,22 @@ const GuiGameGrid::Geometry& GuiGameGrid::Geo() const {
     return stretched;
 }
 
-int GuiGameGrid::CoverCaptionY() const { return std::max(kCaptionY, TileY(kPerPage - 1) + Geo().tileH + 8); }
+int GuiGameGrid::CoverCardY(bool hasInfo) const {
+    const int cardH = hasInfo ? 50 : 34;
+    const int row2Bottom = BaseY(kPerPage - 1) + Geo().tileH;
+    // Stay clear of the bar's side curves (y 349) and the LCD clock (y 348).
+    const int bandBottom = WideFactor() > 1.0f ? 348 : 344;
+    return row2Bottom + std::max(6, (bandBottom - row2Bottom - cardH) / 2);
+}
+
+int GuiGameGrid::CoverCaptionY() const {
+    // Under the channels' taller grid, 4 under it: centred between the
+    // tiles and the clock (8 under left it 4 nearer the clock).
+    // From the last row's resting place, not where a carried tile is now:
+    // carried down to the bar it took the caption off the screen.
+    const int gap = channels ? 4 : 8;
+    return std::max(kCaptionY, BaseY(kPerPage - 1) + Geo().tileH + gap);
+}
 
 int GuiGameGrid::ArrowX(int dir) const {
     // At the safe area's edges, which a widescreen Channels view widens.
@@ -379,17 +418,20 @@ void GuiGameGrid::SetItems(const std::vector<GridItem>* list) {
     // A click not yet taken was an index into the old list: after a rescan
     // the same place is another game (the old grid stays live meanwhile).
     clicked = -1;
+    blockedMove = false;
     // A game being moved was an index into the old list as well: it goes
     // back (a rescan, another view).
     carryFrom = carryTo = -1;
     carryDropped = false;
     shiftPage = -1;
     EndCoverZoom();  // its index was into the old list too
+    for (BoxPose& pose : poses) pose.hadBox = false;  // the same index may now be another game
     if (focus >= Count()) focus = Count() > 0 ? Count() - 1 : 0;
     page = focus / kPerPage;
     laidOut = false;
     leavingPage = -1;  // its names were the old list's
     captionFor = -1;
+    infoFor = -1;  // a search's first game is another game at the same index
 }
 
 void GuiGameGrid::SetCovers(bool on) {
@@ -397,12 +439,18 @@ void GuiGameGrid::SetCovers(bool on) {
     covers = on;
     EndCoverZoom();
     for (Slot* set : {slots, leaving}) {
-        for (int i = 0; i < kPerPage; ++i)
+        for (int i = 0; i < kPerPage; ++i) {
             for (GuiText* line : set[i].lines) line->SetFontSize(covers ? kCoverTitleSize : kTitleSize);
+            set[i].badge->SetFontSize(covers ? kCoverBadgeSize : 10);
+            set[i].mods->SetFontSize(covers ? kCoverBadgeSize : 10);
+        }
     }
+    caption->SetFontSize(covers && !shelf ? kCoverCaptionSize : kCaptionSize);
+    captionInfo->SetFontSize(covers && !shelf ? kCoverInfoSize : 14);
     leavingPage = -1;
     laidOut = false;
     captionFor = -1;
+    infoFor = -1;
 }
 
 void GuiGameGrid::SetRoomy(bool on) {
@@ -410,6 +458,14 @@ void GuiGameGrid::SetRoomy(bool on) {
     roomy = on;
     laidOut = false;  // the names wrap to the tiles' new width
     captionFor = -1;
+}
+
+void GuiGameGrid::SetPagePeek(bool on) {
+    if (pagePeek == on) return;
+    pagePeek = on;
+    laidOut = false;
+    leavingPage = -1;
+    slide = 0.0f;
 }
 
 float GuiGameGrid::IconScale() const { return roomy ? kRoomyIconScale : 1.0f; }
@@ -436,6 +492,10 @@ void GuiGameGrid::SetRing(bool on) {
     EndCoverZoom();
     ringPlaced = false;
     poses.clear();
+    if (!on) {
+        caption->SetPosition(0, shelf ? kShelfCaptionY : kCaptionY);
+        captionInfo->SetPosition(0, kShelfCaptionY + 24);
+    }
 }
 
 void GuiGameGrid::SetShelf(bool on) {
@@ -446,6 +506,8 @@ void GuiGameGrid::SetShelf(bool on) {
     spineFit.clear();
     captionFor = -1;
     infoFor = -1;
+    caption->SetFontSize(covers && !shelf ? kCoverCaptionSize : kCaptionSize);
+    captionInfo->SetFontSize(covers && !shelf ? kCoverInfoSize : 14);
     caption->SetPosition(0, shelf ? kShelfCaptionY : kCaptionY);
     if (shelf) SetCovers(true);
 }
@@ -502,48 +564,54 @@ std::string GuiGameGrid::Fit(const std::string& text, int widthLimit) {
     };
     if (text.empty() || width_of(text) <= widthLimit) return text;
     std::string cut = text;
-    while (cut.size() > 1 && width_of(cut + "...") > widthLimit) cut.resize(CharBoundary(cut, cut.size() - 1));
+    while (cut.size() > 1 && width_of(cut + "...") > widthLimit) cut.resize(riftwii::utf8_cut(cut, cut.size() - 1));
     while (!cut.empty() && cut.back() == ' ') cut.pop_back();
     return cut + "...";
 }
 
-// Greedy word wrap, at spaces and after hyphens; a name without either
-// (Japanese) is cut by characters.
-std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLimit, int lines) {
-    const auto width_of = [&](const std::string& s) {
-        measure->SetText(s.c_str());
-        return measure->GetTextWidth();
+std::string riftwii::wii::TakeTitleLine(GuiText& measure, std::string& rest, int widthLimit, bool* split) {
+    const auto width_of = [&](const std::string& text) {
+        measure.SetText(text.c_str());
+        return measure.GetTextWidth();
     };
+    std::string line;
+    std::size_t at = 0;
+    while (at < rest.size()) {
+        std::size_t next = rest.find_first_of(" -", at);
+        if (next == std::string::npos) next = rest.size();
+        else if (rest[next] == '-') ++next;  // the hyphen stays on the line
+        const std::string candidate = rest.substr(0, next);
+        if (width_of(candidate) > widthLimit) break;
+        line = candidate;
+        at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
+    }
+    if (line.empty()) {
+        // One long word: cut it by characters.
+        std::size_t n = rest.size();
+        while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = riftwii::utf8_cut(rest, n - 1);
+        line = rest.substr(0, n);
+        at = n;
+        if (split) *split = n < rest.size() && rest[n] != ' ';
+    }
+    rest = at < rest.size() ? rest.substr(at) : "";
+    return line;
+}
+
+std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLimit, int lines) {
     std::vector<std::string> out;
     std::string rest = text;
+    wrapCut = false;
+    wrapSplit = false;
     for (int l = 0; l < lines; ++l) {
         while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
         if (rest.empty()) break;
         if (l == lines - 1) {
-            out.push_back(Fit(rest, widthLimit));
+            const std::string fitted = Fit(rest, widthLimit);
+            wrapCut = fitted != rest;
+            out.push_back(fitted);
             break;
         }
-        // Words onto the line while they fit.
-        std::string line;
-        std::size_t at = 0;
-        while (at < rest.size()) {
-            std::size_t next = rest.find_first_of(" -", at);
-            if (next == std::string::npos) next = rest.size();
-            else if (rest[next] == '-') ++next;  // the hyphen stays on the line
-            const std::string candidate = rest.substr(0, next);
-            if (width_of(candidate) > widthLimit) break;
-            line = candidate;
-            at = next < rest.size() && rest[next] == ' ' ? next + 1 : next;
-        }
-        if (line.empty()) {
-            // One long word: cut it by characters.
-            std::size_t n = rest.size();
-            while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = CharBoundary(rest, n - 1);
-            line = rest.substr(0, n);
-            at = n;
-        }
-        out.push_back(line);
-        rest = at < rest.size() ? rest.substr(at) : "";
+        out.push_back(riftwii::wii::TakeTitleLine(*measure, rest, widthLimit, &wrapSplit));
     }
     return out;
 }
@@ -559,26 +627,55 @@ void GuiGameGrid::Layout() {
         s.scale = 1.0f;
         if (page * kPerPage + i >= Count()) continue;
         const GridItem& item = (*items)[ItemAt(i)];
-        // A name tile's disc (top right, from tileW - 46) keeps its name short of it.
+        // A name tile's disc (top right, its 40-pixel picture from
+        // tileW - 46) keeps its name 2 short of it.
         const bool disc = !covers && item.badge == "DISC";
         // A profile's name keeps short of its picture in the corner.
         const bool corner = item.profile && (channels || ProfilePictureOf(ItemAt(i)));
         const int pictureRoom = !covers && corner ? static_cast<int>(ProfilePictureSize()) + 2 : 0;
-        const std::vector<std::string> lines =
-            Wrap(item.title, disc ? Geo().tileW - 46 - kTextLeft - 4 : textWidth - pictureRoom, lineCount);
-        for (int l = 0; l < 3; ++l) s.lines[l]->SetText(l < static_cast<int>(lines.size()) ? lines[l].c_str() : "");
-        // An emulator game's id is only its cover key (emu- and a hash): its
-        // system badge names it instead.
-        s.id->SetText(riftwii::emulator_cover_id(item.id) ? "" : item.id.c_str());
+        const int nameWidth = disc ? Geo().tileW - 46 - kTextLeft - 2 : textWidth - pictureRoom;
+        std::vector<std::string> lines = Wrap(item.title, nameWidth, lineCount);
+        // A name tile's name that two lines cut, or that breaks inside a
+        // word ("Disc Channel" beside the disc on a 4:3 menu), steps down
+        // to smaller and more lines, the first that shows all of it whole
+        // ("Mario & Sonic at the London 2012 Olympic Games" takes four on a
+        // 4:3 menu); a channel without its icon too. A roomy grid's shorter
+        // tile has no room for more lines above the ID. With no step that
+        // fits, the two lines stay, the second ending in "...".
+        s.nameLines = 2;
+        int namePoints = kTitleSize;
+        if (!covers && Geo().tileH >= 84 && (wrapCut || wrapSplit)) {
+            struct Step { int points, lines; };
+            static constexpr Step kSteps[] = {{13, 2}, {13, 3}, {12, 2}, {12, 3}, {12, 4}};
+            for (const Step& step : kSteps) {
+                measure->SetFontSize(step.points);
+                std::vector<std::string> tried = Wrap(item.title, nameWidth, step.lines);
+                if (wrapCut || wrapSplit) continue;
+                lines = std::move(tried);
+                s.nameLines = step.lines;
+                namePoints = step.points;
+                break;
+            }
+            measure->SetFontSize(size);
+        }
+        for (int l = 0; l < 4; ++l) {
+            if (!covers) s.lines[l]->SetFontSize(namePoints);
+            s.lines[l]->SetText(l < static_cast<int>(lines.size()) ? lines[l].c_str() : "");
+        }
+        // Apps' folder keys and emulator picture hashes stay out of the UI;
+        // their badges say what they are.
+        const bool app = item.key.compare(0, 4, "app:") == 0;
+        s.id->SetText(app || riftwii::emulator_cover_id(item.id) ? "" : item.id.c_str());
         std::string badge = item.badge;
         s.badge->SetText(badge.c_str());
         // An emulator author names the system; a long name must stay
         // inside its tile just as the short built-in source badges do.
         while (!badge.empty() && s.badge->GetTextWidth() > textWidth - 10) {
-            badge.resize(CharBoundary(badge, badge.size() - 1));
+            badge.resize(riftwii::utf8_cut(badge, badge.size() - 1));
             s.badge->SetText(badge.c_str());
         }
-        s.badge->SetColor(item.badge == "GC" ? skin::kWhite : skin::kInkSoft);
+        s.badge->SetColor(ReadableOn(BadgeColor(item)));
+        s.mods->SetColor(ReadableOn(skin::kAccentInk));
         // The tag beside the badge: BUILD before MODS, as the game must be
         // made before a mod can run on it.
         s.mods->SetText(item.to_build ? "BUILD" : item.mods ? "MODS" : "");
@@ -606,21 +703,35 @@ void GuiGameGrid::TurnPage(int delta) {
         f32 vx, vy, vw, vh;
         Menu_VisibleArea(&vx, &vy, &vw, &vh);
         const float top = static_cast<float>(TileY(0) - 16);
-        // Down past the lit game's name under the covers, all of it: an
-        // edge across it showed the old name's top over the new one's foot.
-        const float bottom = static_cast<float>(
-            std::max(TileY(kPerPage - 1) + Geo().tileH + 30, covers ? CoverCaptionY() + kCaptionSize + 14 : 0));
+        int bottom = std::min(TileY(kPerPage - 1) + Geo().tileH + (covers ? 14 : 30), homeBarTop);
+        // Covers: above the name card (the higher one, with a details
+        // line) and its shadow, 6 above it (Painter::Sheet), which stay
+        // put, or the old page's card slid over the new. That is 5 under
+        // the tiles on a 4:3 menu and at their bottom edge on 16:9.
+        if (covers && !shelf) bottom = std::min(bottom, CoverCardY(true) - 6);
+        if (channels) {
+            const int captionTop = CoverCaptionY();
+            const int captionBottom = captionTop + kCaptionBandHeight;
+            if (captionBottom < homeBarTop) {
+                bottom = std::max(bottom, captionBottom);
+            } else {
+                // Keep the whole name live when its descenders reach into the dip.
+                // Leave room for the font snapping to the nearest screen pixel.
+                bottom = std::min(bottom, captionTop - 1);
+            }
+        }
         // Across the tiles' columns only (their lit edge included): the
-        // search button above the last column and the page arrows stay
-        // out, or the sliding picture took a copy of them along (a
-        // tester saw the magnifier's ghost).
+        // page arrows stay out, or the sliding picture took a copy of them
+        // along (a tester saw a button's ghost).
         const Geometry& g = Geo();
         const float left = std::max({vx, static_cast<float>(g.left - 12), static_cast<float>(ArrowX(-1) + 44)});
         const float right = std::min({vx + vw, static_cast<float>(g.left + cols * g.tileW + (cols - 1) * g.gapX + 12),
-                                      static_cast<float>(ArrowX(1))});  // the right arrow and the search button start here
-        riftwii::wii::transition::Begin(delta > 0 ? riftwii::wii::transition::Kind::PageForward
-                                                  : riftwii::wii::transition::Kind::PageBack,
-                                        riftwii::wii::transition::Rect{left, top, right - left, bottom - top});
+                                      static_cast<float>(ArrowX(1))});  // the right arrow starts here
+        if (right > left && bottom > top) {
+            riftwii::wii::transition::Begin(delta > 0 ? riftwii::wii::transition::Kind::PageForward
+                                                      : riftwii::wii::transition::Kind::PageBack,
+                                            riftwii::wii::transition::Rect{left, top, right - left, bottom - top});
+        }
     }
     page = target;
     // Enter the new page at the facing column of the same row.
@@ -652,6 +763,8 @@ int GuiGameGrid::SlotAt(int x, int y) const {
 }
 
 int GuiGameGrid::ArrowAt(int x, int y) const {
+    // The side pages' band runs the tiles' height (Layout and Search are
+    // on the bar, under it).
     if (PagePeek() && y >= TileY(0) && y < TileY(kPerPage - 1) + Geo().tileH) {
         // A neighbouring page's column is its arrow, from the screen's edge
         // to the page's own columns.
@@ -674,7 +787,8 @@ void GuiGameGrid::DrawNameTile(int index, Slot& s, float x, float y, bool on, in
         // stay as they were, whole while the tile fades.)
         const int gridAlpha = GetAlpha();
         const int textAlpha = gridAlpha > 0 ? std::min(255, alpha * 255 / gridAlpha) : 0;
-        for (GuiText* t : {s.lines[0], s.lines[1], s.id, s.badge, s.mods}) t->SetAlpha(textAlpha);
+        for (GuiText* line : s.lines) line->SetAlpha(textAlpha);
+        for (GuiText* t : {s.id, s.badge, s.mods}) t->SetAlpha(textAlpha);
     }
     if (channels && skin::channelCard9.data) {
         // A game without a banner in the Channels view: the channel's own
@@ -698,32 +812,39 @@ void GuiGameGrid::DrawNameTile(int index, Slot& s, float x, float y, bool on, in
     const float by = y + tileH - 7 + grow * tileH / 2;
     Menu_DrawRectangle(bx, by, bw, 3, skin::WithAlpha(item.hue, alpha), 1);
     const float dx = -grow * (tileW / 2.0f - kTextLeft), dy = -grow * (tileH / 2.0f - 9);
-    s.lines[0]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + 9 + dy));
-    s.lines[1]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + 27 + dy));
-    s.lines[0]->Draw();
-    s.lines[1]->Draw();
+    // Two lines 18 apart or three smaller ones 15 apart, ending above the
+    // ID (y + tileH - 26); four 13 apart take the ID's place, from higher
+    // up so the fourth line's letters end above the badge row's boxes
+    // (source and MODS, from y + tileH - 27).
+    const int lineCount = s.nameLines;
+    const int firstLine = lineCount == 4 ? 3 : lineCount == 3 ? 7 : 9;
+    const int lineGap = lineCount == 4 ? 13 : lineCount == 3 ? 15 : 18;
+    for (int l = 0; l < lineCount; ++l) {
+        s.lines[l]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + firstLine + l * lineGap + dy));
+        s.lines[l]->Draw();
+    }
     if (item.badge == "DISC")
         skin::Draw(skin::iconDisc, x + tileW - 46 - dx, y + 8 + dy, alpha, s.scale);
     // Source badge and MODS tag along the bottom line.
     const int baseY = static_cast<int>(y + tileH - 26 + grow * (tileH / 2.0f - 26));
-    const int badgeW = s.badge->GetTextWidth() + 10;
+    const int badgeW = s.badge->GetTextWidth() + 10 + kTinyBold;
     const int badgeX = static_cast<int>(x + tileW - kTextLeft - badgeW - dx);
-    // The ID gives way to the MODS tag on a tile too narrow for both.
+    // The ID gives way to the MODS tag on a tile too narrow for both, and
+    // to a name's fourth line, which reaches down to it (the game's page
+    // still shows the ID).
     const int idX = static_cast<int>(x + kTextLeft + dx);
-    const int modsLeft = item.mods || item.to_build ? badgeX - (s.mods->GetTextWidth() + 10) - 5 : badgeX;
-    if (idX + s.id->GetTextWidth() + 4 <= modsLeft) {
+    const int modsLeft = item.mods || item.to_build ? badgeX - (s.mods->GetTextWidth() + 10 + kTinyBold) - 5 : badgeX;
+    if (s.nameLines < 4 && idX + s.id->GetTextWidth() + 4 <= modsLeft) {
         s.id->SetPosition(idX, baseY);
         s.id->Draw();
     }
     Menu_DrawRectangle(badgeX, baseY - 1, badgeW, 15, skin::WithAlpha(BadgeColor(item), alpha), 1);
-    s.badge->SetPosition(badgeX + 5, baseY);
-    s.badge->Draw();
+    DrawTinyLabel(s.badge, badgeX + 5, baseY);
     if (item.mods || item.to_build) {
-        const int modsW = s.mods->GetTextWidth() + 10;
+        const int modsW = s.mods->GetTextWidth() + 10 + kTinyBold;
         const int modsX = badgeX - modsW - 5;
         Menu_DrawRectangle(modsX, baseY - 1, modsW, 15, skin::WithAlpha(skin::kAccentInk, alpha), 1);
-        s.mods->SetPosition(modsX + 5, baseY);
-        s.mods->Draw();
+        DrawTinyLabel(s.mods, modsX + 5, baseY);
     }
 }
 
@@ -768,89 +889,178 @@ bool GuiGameGrid::DrawChannelTile(int index, float x, float y, float scale, bool
         box.y = SnapY(box.y);
     }
     box.alpha = alpha;
-    if (channel_backdrop) {
-        const float m = static_cast<float>(riftwii::kChannelFrameMargin);
-        skin::DrawNine(skin::channelCard9, cx - tileW / 2 - m, cy - tileH / 2 - m, tileW + 2 * m,
-                       tileH + 2 * m, riftwii::kChannelFrameCorner, alpha);
-    }
+    if (channel_backdrop) frame(skin::channelCard9);
     if (iconDrawer(index, box)) {
         rim();
         return true;
     }
-    if ((*items)[index].badge == "DISC" && skin::iconDisc.data) {
-        // The disc drive, as the Wii Menu's Disc Channel: its disc,
-        // large in the middle of a plain channel; its name on the
-        // label when lit, as the others'.
-        frame(skin::channelCard9);
-        if (on) frame(skin::channelCardOver9, true);
-        const float k = std::min(box.clipH * 0.70f, box.clipW * 0.5f) / skin::iconDisc.h;
-        skin::Draw(skin::iconDisc, cx - skin::iconDisc.w / 2.0f, cy - skin::iconDisc.h / 2.0f, alpha, k);
+    if ((*items)[index].badge == "DISC" && skin::discChannel.data && skin::discChannelDisc.data) {
+        DrawDiscChannel(box, cx);
+        rim();
         return true;
     }
     return false;
 }
 
-void GuiGameGrid::DrawCoverTile(int i, bool on, int alpha) {
+// The disc drive with no disc in, as the Wii Menu's Disc Channel shows it
+// (watched in Dolphin): a white glossy face, a silver disc about three
+// quarters of the tile high a little above the middle, its reflection on the floor
+// under it. Every six seconds or so the disc makes a half turn about its
+// upright line, speeding up then slowing down, and rests facing front.
+void GuiGameGrid::DrawDiscChannel(const IconBox& box, float cx) {
+    riftwii::wii::RoundClip clip;
+    clip.x = box.clipX;
+    clip.y = box.clipY;
+    clip.w = box.clipW;
+    clip.h = box.clipH;
+    clip.radius = box.radius;
+    riftwii::wii::DrawRoundPicture(skin::discChannel.data, skin::discChannel.w, skin::discChannel.h, GX_TF_RGBA8, clip,
+                                   box.alpha);
+
+    constexpr float kCycleMs = 5950.0f;     // one rest and one turn
+    constexpr float kTurnShare = 0.42f;     // the turn's part of the cycle (2.5 s)
+    constexpr float kDiscRows = 64.0f;      // the disc's rows in the picture, its reflection under them
+    const float phase = riftwii::wii::transition::Cycle(kCycleMs);
+    float turn = 0.0f;
+    if (phase > 1.0f - kTurnShare) turn = riftwii::wii::transition::Ease((phase - (1.0f - kTurnShare)) / kTurnShare);
+    // Seen from the front, a disc turned by an angle is that much narrower.
+    const float narrowing = std::fabs(std::cos(turn * 3.14159265f));
+    const skin::Tex& disc = skin::discChannelDisc;
+    const float k = box.clipH * 0.78f / kDiscRows;
+    // The disc's middle at 47% of the tile's height, as the Wii Menu's.
+    const float discMiddleY = box.clipY + box.clipH * 0.47f;
+    const float pictureMiddleY = discMiddleY + (disc.h / 2.0f - kDiscRows / 2.0f) * k;
+    // Menu_DrawImg scales about the picture's middle.
+    Menu_DrawImg(cx - disc.w / 2.0f, pictureMiddleY - disc.h / 2.0f, static_cast<u16>(disc.w), static_cast<u16>(disc.h),
+                 disc.data, 0, k * narrowing, k, static_cast<u8>(box.alpha));
+}
+
+void GuiGameGrid::DrawCoverTile(int index, Slot& text, float x, float y, float scale, bool on, int alpha) {
     const int tileW = Geo().tileW, tileH = Geo().tileH;
-    const GridItem& item = (*items)[ItemAt(i)];
-    Slot& s = slots[i];
-    const float x = TileX(i), y = TileY(i);
+    const GridItem& item = (*items)[index];
+    bool idShown = false;  // a tile without a cover: its ID goes over the labels
     // A point of the tile, scaled about its centre with the tile.
-    const auto at_x = [&](float off) { return static_cast<int>(x + tileW / 2.0f + (off - tileW / 2.0f) * s.scale); };
-    const auto at_y = [&](float off) { return static_cast<int>(y + tileH / 2.0f + (off - tileH / 2.0f) * s.scale); };
+    const auto at_x = [&](float off) { return static_cast<int>(x + tileW / 2.0f + (off - tileW / 2.0f) * scale); };
+    const auto at_y = [&](float off) { return static_cast<int>(y + tileH / 2.0f + (off - tileH / 2.0f) * scale); };
     // The stored cover and its frame, drawn at CoverScale() about the tile's middle.
     const float kCoverScale = CoverScale();
     const float cx = x + tileW / 2.0f, cy = y + tileH / 2.0f;
+    // Taller 18px badges (12pt text) inset cleanly from the cover's bottom.
+    constexpr int kBadgeHeight = 18;
+    constexpr int kBadgeBaselineInset = 25;
+    const int baseY = at_y(tileH - kBadgeBaselineInset);
+    // The name and ID are printed into the made-up texture. Reserve the
+    // badge row in that texture's units, with room for rounding and filtering.
+    // Use the resting tile so growing or carrying it does not remake its cover.
+    constexpr int kTextBadgeGap = 8;  // the ID keeps clear of the badge
+    const int badgeTop = tileH - kBadgeBaselineInset - 2;
+    const float coverTop = (tileH - riftwii::kCoverHeight * kCoverScale) / 2.0f;
+    const int textBottom = static_cast<int>(std::floor((badgeTop - kTextBadgeGap - coverTop) / kCoverScale));
     // No cover: one made up (the name on a blank cover) once it is made.
     const u8* cover = riftwii::wii::CoverTexture(CoverName(item));
-    const u8* madeUp = cover ? nullptr : MadeUpCoverFor(item);
-    // A cover stands on its own, a made-up one too: the card's grey edge
-    // and shadow, the cover's size, ringed it (plain on a white Wii cover's
-    // edge). The card stays for the lit tile's ring and under a tile with
-    // no cover.
-    const skin::Tex& frame = skin::coverTile;
-    if (on || (!cover && !madeUp)) skin::Draw(frame, cx - frame.w / 2.0f, cy - frame.h / 2.0f, alpha, s.scale * kCoverScale);
-    if (on) skin::Draw(skin::coverTileOver, cx - frame.w / 2.0f, cy - frame.h / 2.0f,
-                       static_cast<int>(alpha * riftwii::wii::transition::Pulse()), s.scale * kCoverScale);
+    const u8* madeUp = cover ? nullptr : MadeUpCoverFor(item, textBottom);
+    // Real box art, not a made-up cover (which prints the name and ID into
+    // its own picture, where MODS moved up a row would cover the ID).
+    const bool boxArt = cover != nullptr;
+    // A cover stands on its own, a made-up one too: a soft drop shadow
+    // lifts it off the backdrop so every poster feels grounded, deepening
+    // when focused alongside the pulsing accent ring.
+    //
+    // The card pictures (cover_tile, cover_tile_over) are a cover-sized card
+    // 7 in from their edges, padded 2 more on the right and at the foot to a
+    // texture's multiple of 4: their middle is the card's plus a pixel each
+    // way. The lit card's ring is drawn just inside the card's edge; at the
+    // cover's size the cover hid it, and a pixel off its middle only its
+    // top and left showed. Lit, the card is drawn a ring's width larger all
+    // round, so the ring shows whole, just outside the cover.
+    constexpr float kCardPadding = 1.0f;  // the picture's middle past the card's
+    constexpr float kRingWidth = 2.5f;    // as skinpaint.cpp's Card() draws it
+    const auto draw_card = [&](const skin::Tex& t, int cardAlpha, bool ringOutside) {
+        if (!t.data || cardAlpha <= 0) return;
+        const float k = scale * kCoverScale;
+        const float kx = ringOutside ? k * riftwii::kCoverWidth / (riftwii::kCoverWidth - 2 * kRingWidth) : k;
+        const float ky = ringOutside ? k * riftwii::kCoverHeight / (riftwii::kCoverHeight - 2 * kRingWidth) : k;
+        // Menu_DrawImg scales about the picture's middle: put the card's on
+        // the tile's.
+        Menu_DrawImg(cx + kCardPadding * kx - t.w / 2.0f, cy + kCardPadding * ky - t.h / 2.0f, static_cast<u16>(t.w),
+                     static_cast<u16>(t.h), t.data, 0, kx, ky, static_cast<u8>(cardAlpha > 255 ? 255 : cardAlpha));
+    };
+    // A cover stands on its own (#422) unless the theme frames every one.
+    const bool framed = riftwii::wii::MenuTheme().cover_frames;
+    if (!framed && skin::dropShadow9.data && (cover || madeUp || (item.badge == "DISC" && skin::discCase.data))) {
+        const float drawW = tileW * scale, drawH = tileH * scale;
+        const float m = riftwii::kShadowMargin * 0.55f;
+        const float drop = on ? 5.0f : 3.0f;
+        const int shadowAlpha = alpha * (on ? 185 : 115) / 255;
+        skin::DrawNine(skin::dropShadow9, cx - drawW / 2.0f - m + 1.0f, cy - drawH / 2.0f - m + drop,
+                       drawW + 2.0f * m - 2.0f, drawH + 2.0f * m, riftwii::kShadowCorner * 0.55f, shadowAlpha);
+    }
+    if (on || framed || (!cover && !madeUp)) draw_card(skin::coverTile, alpha, on);
+    if (on) draw_card(skin::coverTileOver, static_cast<int>(alpha * riftwii::wii::transition::Pulse()), true);
     if (madeUp) {
         riftwii::wii::DrawMadeUpCover(madeUp, cx - riftwii::kCoverWidth / 2.0f, cy - riftwii::kCoverHeight / 2.0f, alpha,
-                                      s.scale * kCoverScale);
+                                      scale * kCoverScale);
         cover = madeUp;
     } else if (cover) {
         skin::DrawRgb5a3(cover, riftwii::kCoverWidth, riftwii::kCoverHeight, cx - riftwii::kCoverWidth / 2.0f,
-                         cy - riftwii::kCoverHeight / 2.0f, alpha, s.scale * kCoverScale);
+                         cy - riftwii::kCoverHeight / 2.0f, alpha, scale * kCoverScale);
     } else if (item.badge == "DISC" && skin::discCase.data) {
         // The disc drive's own box, at a cover's size.
         const float k = static_cast<float>(tileH) / skin::discCase.h;
         skin::Draw(skin::discCase, x + tileW / 2.0f - skin::discCase.w / 2.0f, y + tileH / 2.0f - skin::discCase.h / 2.0f,
-                   alpha, s.scale * k);
+                   alpha, scale * k);
     } else {
         // No cover: the name, the ID and the game's colour, as a name tile.
         for (int l = 0; l < 3; ++l) {
-            s.lines[l]->SetPosition(at_x(kCoverTextLeft), at_y(8 + l * 16));
-            s.lines[l]->Draw();
+            text.lines[l]->SetPosition(at_x(kCoverTextLeft), at_y(8 + l * 16));
+            text.lines[l]->Draw();
         }
-        s.id->SetPosition(at_x(kCoverTextLeft), at_y(tileH - 40));
-        s.id->Draw();
+        // The ID is drawn with the labels below: on a narrow tile it gives
+        // way to MODS moved up a row beside it.
+        idShown = true;
         // The disc drive has no box art: a disc instead.
-        if (item.badge == "DISC") skin::Draw(skin::iconDisc, at_x(20), at_y(44), alpha, s.scale);
-        Menu_DrawRectangle(at_x(8), at_y(tileH - 6), (tileW - 16) * s.scale, 3, skin::WithAlpha(item.hue, alpha), 1);
+        if (item.badge == "DISC") skin::Draw(skin::iconDisc, at_x(20), at_y(44), alpha, scale);
+        Menu_DrawRectangle(at_x(8), at_y(tileH - 6), (tileW - 16) * scale, 3, skin::WithAlpha(item.hue, alpha), 1);
     }
     // Source badge and MODS tag along the bottom, over the cover. The disc
     // drive's box says what it is: no DISC badge over its disc.
-    if (item.badge == "DISC" && !cover && skin::discCase.data) return;
-    const int baseY = at_y(tileH - 22);
-    const int badgeW = s.badge->GetTextWidth() + 10;
+    const int badgeW = text.badge->GetTextWidth() + 12 + kTinyBold;
     const int badgeX = at_x(tileW - 5) - badgeW;
-    Menu_DrawRectangle(badgeX, baseY - 1, badgeW, 15, skin::WithAlpha(skin::WithAlpha(BadgeColor(item), 235), alpha), 1);
-    s.badge->SetPosition(badgeX + 5, baseY);
-    s.badge->Draw();
-    if (item.mods || item.to_build) {
-        const int modsW = s.mods->GetTextWidth() + 10;
-        const int modsX = at_x(5);
-        Menu_DrawRectangle(modsX, baseY - 1, modsW, 15, skin::WithAlpha(skin::kAccentInk, alpha), 1);
-        s.mods->SetPosition(modsX + 5, baseY);
-        s.mods->Draw();
+    const bool tagged = item.mods || item.to_build;
+    const int modsW = text.mods->GetTextWidth() + 12 + kTinyBold;
+    const int modsX = at_x(5);
+    // A narrow cover (4:3) has no room for MODS and the source side by side
+    // with a gap, rather than touching it ("MODSSD"): over box art MODS goes
+    // a row up, at the cover's right like the badge; over a made-up cover,
+    // whose name and ID fill the middle, into the top right corner, on the
+    // cover's own band. A bare tile (no cover, not even a made-up one) has
+    // its name from the top: MODS goes a row up as over box art, and the ID
+    // on that row gives way when the two would touch.
+    constexpr int kGap = 4;
+    const bool sideBySide = modsX + modsW + kGap <= badgeX;
+    const bool bareTile = idShown;
+    const int tagX = sideBySide ? modsX : badgeX + badgeW - modsW;
+    const int tagY = sideBySide ? baseY : boxArt || bareTile ? baseY - (kBadgeHeight + 3) : at_y(6);
+    if (idShown && tagged && !sideBySide) {
+        const int idRight = at_x(kCoverTextLeft) + text.id->GetTextWidth();
+        if (idRight + kGap > tagX) idShown = false;
+    }
+    if (idShown) {
+        text.id->SetPosition(at_x(kCoverTextLeft), at_y(tileH - 44));
+        text.id->Draw();
+    }
+    if (item.badge == "DISC" && !cover && skin::discCase.data) return;
+    const auto draw_badge_box = [&](int bx, int by, int bw, GXColor fill) {
+        // Subtle 1px dark rim keeps light badges readable against white box art.
+        const GXColor rim = {0, 0, 0, static_cast<u8>(alpha * 70 / 255)};
+        Menu_DrawRectangle(bx - 1, by - 2, bw + 2, kBadgeHeight + 2, rim, 1);
+        Menu_DrawRectangle(bx, by - 1, bw, kBadgeHeight, skin::WithAlpha(skin::WithAlpha(fill, 245), alpha), 1);
+    };
+    draw_badge_box(badgeX, baseY, badgeW, BadgeColor(item));
+    DrawTinyLabel(text.badge, badgeX + 6, baseY - 1);
+    if (tagged) {
+        draw_badge_box(tagX, tagY, modsW, skin::kAccentInk);
+        DrawTinyLabel(text.mods, tagX + 6, tagY - 1);
     }
 }
 
@@ -898,35 +1108,12 @@ void GuiGameGrid::DrawProfilePicture(int slot, float scale, int alpha) {
                  static_cast<u16>(pictureSide), const_cast<u8*>(picture), 0, k, k, static_cast<u8>(alpha));
 }
 
-void GuiGameGrid::DrawChannelLabel(int slot, int alpha) {
-    const int shown = ItemAt(slot);
-    if (shown != captionFor) {
-        captionFor = shown;
-        measure->SetFontSize(kChannelLabelSize);
-        caption->SetFontSize(kChannelLabelSize);
-        caption->SetText(Fit((*items)[shown].title, 220).c_str());
-        measure->SetFontSize(kTitleSize);
-    }
-    // A pill under the tile, overlapping its foot, as the Wii Menu labels
-    // a channel; inside a TV's overscan.
-    const int textW = caption->GetTextWidth();
-    const int boxW = textW + 28, boxH = 28;
-    int x = TileX(slot) + Geo().tileW / 2 - boxW / 2;
-    x = x < 32 ? 32 : x + boxW > 608 ? 608 - boxW : x;
-    const int y = TileY(slot) + Geo().tileH - 8;
-    const int m = riftwii::kLabelMargin;
-    skin::DrawNine(skin::label9, x - m, y - m, boxW + 2 * m, boxH + 2 * m, riftwii::kLabelCorner, alpha);
-    // The caption is centred on the screen's middle: move it to the box's.
-    // The font's letters sit low in their line: one up looks centred.
-    caption->SetPosition(x + boxW / 2 - screenwidth / 2, y + (boxH - kChannelLabelSize) / 2 - 2);
-    caption->SetAlpha(alpha);
-    caption->Draw();
-}
-
-// Channels only, as the Wii Menu's home screen: the other views' tiles
-// fill the screen between the arrows.
+// Channels uses the sliding strip with neighbouring columns peeking at the
+// sides. Covers shows a clean 6x2 page between unobstructed page arrows,
+// and Names/Shelf keep their own page turns and pointer controls.
 bool GuiGameGrid::PagePeek() const {
-    return pagePeek && channels && iconDrawer && skin::channelCard9.data;
+    if (!pagePeek || shelf) return false;
+    return channels && iconDrawer && skin::channelCard9.data;
 }
 
 // A page's columns and the gap after the last: the next page's first
@@ -953,8 +1140,8 @@ int GuiGameGrid::PeekAlpha(float x, int alpha) const {
 // The pages either side of the one shown, on the strip it is part of:
 // up to three either way, as turns in quick succession leave the old
 // pages sliding off. Only tiles on screen are drawn: at rest a column a side,
-// at most six icons more than the page's twelve. Their icons are the
-// ones the menu keeps loaded for the pages either side (rift_menu.cpp).
+// at most six tiles more than the page's twelve. Icons come from the
+// menu's loaded banners.
 // Not lit or pointable; the column a side is that page's arrow.
 void GuiGameGrid::DrawNeighbourPages(int alpha) {
     f32 vx, vy, vw, vh;
@@ -1005,9 +1192,10 @@ void GuiGameGrid::PrefetchCovers() {
     }
 }
 
-// Room for every game's cover, and the loader told to read them all, from
-// the page shown onwards: once read, no page waits for its covers. Again
-// when the list changes (a filter, a rescan).
+// Room for every game's cover (or as many as MEM2 spares, CoverReserve),
+// and the loader told to read them, from the page shown onwards: when they
+// all fit, no page waits for its covers. Again when the list changes (a
+// filter, a rescan).
 void GuiGameGrid::ReadAllCovers() {
     const std::string first = Count() > 0 ? (*items)[0].id : "", last = Count() > 0 ? (*items)[Count() - 1].id : "";
     if (items == readAllItems && Count() == readAllCount && first == readAllFirst && last == readAllLast) return;
@@ -1025,8 +1213,7 @@ void GuiGameGrid::ReadAllCovers() {
 
 // An empty place in the grid (past the last game, or where a game held
 // by the pointer would land), at the slot's own place.
-void GuiGameGrid::DrawEmptyPlace(int i, int alpha) const {
-    const float x = static_cast<float>(BaseX(i)) + slide, y = static_cast<float>(BaseY(i));
+void GuiGameGrid::DrawEmptyPlace(float x, float y, int alpha) const {
     const float tileW = static_cast<float>(Geo().tileW), tileH = static_cast<float>(Geo().tileH);
     if (channels && iconDrawer && skin::channelCard9.data) {
         // As the Wii Menu's empty channel: the very box a channel's
@@ -1110,6 +1297,7 @@ void GuiGameGrid::Draw() {
     if (covers) ReadAllCovers();
     if (shelf) {
         DrawShelf(alpha);
+        DrawLetter(alpha);
         UpdateEffects();
         return;
     }
@@ -1132,24 +1320,12 @@ void GuiGameGrid::Draw() {
     // Empty places first, then tiles, the lit one last so it sits on top.
     for (int i = 0; i < kPerPage; ++i) {
         if (page * kPerPage + i < Count()) continue;
-        if (channels && iconDrawer && skin::channelCard9.data) {
-            // As the Wii Menu's empty channel: the very box a channel's
-            // icon fills (its size, place and rim), faded and blank. The
-            // Names view's empty tile, smaller and rounder, stood out
-            // beside the icons.
-            const float m = static_cast<float>(riftwii::kChannelFrameMargin);
-            const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
-            skin::DrawNine(skin::channelCard9, TileX(i) - m, TileY(i) - m, Geo().tileW + 2 * m, Geo().tileH + 2 * m,
-                           riftwii::kChannelFrameCorner, a * 110 / 255);
-            continue;
-        }
-        if (covers)
-            skin::Draw(skin::coverTile, TileX(i) + Geo().tileW / 2.0f - skin::coverTile.w / 2.0f,
-                       TileY(i) + Geo().tileH / 2.0f - skin::coverTile.h / 2.0f, tileAlpha * 70 / 255, CoverScale());
-        else DrawTilePicture(skin::tileEmpty.data ? skin::tileEmpty : skin::tile, TileX(i), TileY(i), skin::tileEmpty.data ? tileAlpha : tileAlpha * 70 / 255, 1.0f);
+        const bool fade = peek && (covers || (channels && iconDrawer && skin::channelCard9.data));
+        DrawEmptyPlace(TileX(i), TileY(i), fade ? PeekAlpha(TileX(i), alpha) : tileAlpha);
     }
     // Where a game held by the pointer would land: an empty place there.
-    if (carrySlot >= 0 && carryPointer) DrawEmptyPlace(carrySlot, tileAlpha);
+    if (carrySlot >= 0 && carryPointer)
+        DrawEmptyPlace(BaseX(carrySlot) + slide, BaseY(carrySlot), tileAlpha);
     const auto draw_tile_body = [&](int i) {
         Slot& s = slots[i];
         const bool on = i == lit;
@@ -1159,9 +1335,9 @@ void GuiGameGrid::Draw() {
         if (!on && s.scale < 1.002f) s.scale = 1.0f;  // settled: a channel's icon back on whole pixels
         const int index = ItemAt(i);  // with a game picked up, the tiles shifted round it
         const int a = peek ? PeekAlpha(TileX(i), alpha) : tileAlpha;
-        iconShown[i] = channels && iconDrawer && DrawChannelTile(index, TileX(i), TileY(i), s.scale, on, a);
-        if (iconShown[i]) return;
-        if (covers) DrawCoverTile(i, on, a);
+        const bool iconShown = channels && iconDrawer && DrawChannelTile(index, TileX(i), TileY(i), s.scale, on, a);
+        if (iconShown) return;
+        if (covers) DrawCoverTile(index, s, TileX(i), TileY(i), s.scale, on, a);
         else DrawNameTile(index, s, TileX(i), TileY(i), on, a);
     };
     // A profile's picture over its tile, the item and alpha as the tile's
@@ -1175,21 +1351,23 @@ void GuiGameGrid::Draw() {
         draw_tile(i);
     }
     if (lit >= 0 && page * kPerPage + lit < Count()) draw_tile(lit);
-    // Channels: the lit icon's name on a label across its tile's foot.
-    if (channels && lit >= 0 && lit < kPerPage && iconShown[lit] && page * kPerPage + lit < Count())
-        DrawChannelLabel(lit, peek ? PeekAlpha(TileX(lit), alpha) : tileAlpha);
+    // Covers: a grounded theme card under the grid showing the focused game's
+    // title and metadata. Channels keeps its plain single-line name under the
+    // taller 4x3 icon grid.
     if (covers) {
-        // The lit game's name (the focused one's while nothing is lit).
+        const int shown = lit >= 0 ? ItemAt(lit) : focus;
+        DrawCoverCaption(alpha, shown);
+        PrefetchCovers();
+    } else if (channels) {
         const int shown = lit >= 0 ? ItemAt(lit) : focus;
         if (shown != captionFor) {
             captionFor = shown;
             measure->SetFontSize(kCaptionSize);
             caption->SetText(shown >= 0 && shown < Count() ? Fit((*items)[shown].title, 560).c_str() : "");
-            measure->SetFontSize(kCoverTitleSize);
+            measure->SetFontSize(kTitleSize);
         }
         caption->SetPosition(0, CoverCaptionY());
         caption->Draw();
-        PrefetchCovers();
     }
     if (page > 0)
         riftwii::wii::DrawInvitingArrow(skin::arrowLeft, skin::arrowLeftOver, ArrowX(-1) - 2, ArrowY() - 2,
@@ -1197,22 +1375,117 @@ void GuiGameGrid::Draw() {
     if (page + 1 < Pages())
         riftwii::wii::DrawInvitingArrow(skin::arrowRight, skin::arrowRightOver, ArrowX(1) - 2, ArrowY() - 2,
                                       1, 0, arrowHover > 0, arrowLift[1], alpha);
+    DrawLetter(alpha);
     UpdateEffects();
+}
+
+void GuiGameGrid::DrawCoverCaption(int alpha, int shown) {
+    if (shown < 0 || shown >= Count()) return;
+    const GridItem& item = (*items)[shown];
+    const bool wide = WideFactor() > 1.0f;
+    const int maxTextW = wide ? 440 : 420;
+    if (shown != captionFor) {
+        captionFor = shown;
+        // A long name steps down a size or two before it is cut ("Mario &
+        // Sonic at the London 2012 Olympic Games" at 19 is wider than the
+        // card can grow).
+        static constexpr int kTitlePoints[] = {kCoverCaptionSize, 17, 15};
+        for (const int points : kTitlePoints) {
+            captionPoints = points;
+            measure->SetFontSize(points);
+            measure->SetText(item.title.c_str());
+            if (measure->GetTextWidth() <= maxTextW) break;
+        }
+        caption->SetFontSize(captionPoints);
+        caption->SetText(Fit(item.title, maxTextW).c_str());
+        measure->SetFontSize(kCoverTitleSize);
+    }
+    if (shown != infoFor) {
+        infoFor = shown;
+        const std::string info = GameCaptionInfo(item);
+        if (info.empty()) {
+            captionInfo->SetText("");
+        } else {
+            measure->SetFontSize(kCoverInfoSize);
+            captionInfo->SetText(Fit(info, maxTextW).c_str());
+            measure->SetFontSize(kCoverTitleSize);
+        }
+    }
+    const int titleW = caption->GetTextWidth();
+    const int infoW = captionInfo->GetTextWidth();
+    const bool hasInfo = infoW > 0;
+    const int cardW = std::clamp(std::max(titleW, infoW) + 40, 220, maxTextW + 40);
+    const int cardH = hasInfo ? 50 : 34;
+    const int cardY = CoverCardY(hasInfo);
+    const float cardX = 320.0f - cardW / 2.0f;
+    // Plain theme sheet (card9, not a glossy button) so it reads as an
+    // informational nameplate rather than a pressable control.
+    skin::DrawNine(skin::card9, cardX - 8.0f, cardY - 8.0f, cardW + 16.0f, cardH + 16.0f, riftwii::kCardCorner, alpha);
+    caption->SetAlpha(alpha);
+    // The card's visible sheet runs from cardY + 2 to cardY + cardH - 3
+    // (card9's shadow fills the rest): the text sits in its middle, about
+    // 7 px from its top and bottom edges.
+    // A smaller title keeps the middle of the 19-point line.
+    const int smaller = (kCoverCaptionSize - captionPoints) / 2;
+    caption->SetPosition(0, cardY + (hasInfo ? 2 : 3) + smaller);
+    caption->Draw();
+    if (hasInfo) {
+        captionInfo->SetAlpha(alpha);
+        captionInfo->SetPosition(0, cardY + 25);
+        captionInfo->Draw();
+    }
+}
+
+void GuiGameGrid::ShowLetter(int item) {
+    if (item < 0 || item >= Count()) return;
+    const std::string& title = (*items)[static_cast<std::size_t>(item)].title;
+    const char letter = riftwii::sort_letter(title);
+    std::string shown(1, letter);
+    if (letter == riftwii::kOtherScriptLetter) {
+        // Another script's group: the game's own first character (a kana,
+        // a hangul syllable) rather than a sign that means nothing.
+        const std::size_t from = riftwii::sort_name_start(title);
+        std::size_t end = from + 1;
+        while (end < title.size() && (static_cast<unsigned char>(title[end]) & 0xC0) == 0x80) ++end;
+        shown = title.substr(from, end - from);
+    }
+    if (!letterText) letterText = new GuiText(nullptr, 64, skin::kInk);
+    letterText->SetText(shown.c_str());
+    // About a second on screen, the last third fading out.
+    letterFrames = 54;
+}
+
+void GuiGameGrid::DrawLetter(int alpha) {
+    if (letterFrames <= 0 || !letterText) return;
+    --letterFrames;
+    const int fade = letterFrames >= 18 ? 255 : letterFrames * 255 / 18;
+    const int a = alpha * fade / 255;
+    // In the middle of the games, on a card of its own. The letter is
+    // placed as the caption is, from the grid's own top and middle.
+    const float size = 104.0f;
+    const float cx = GetLeft() + GetWidth() / 2.0f;
+    f32 vx, vy, vw, vh;
+    Menu_VisibleArea(&vx, &vy, &vw, &vh);
+    const float cy = shelf ? vy + vh * 0.4f : (TileY(0) + TileY(kPerPage - 1) + Geo().tileH) / 2.0f;
+    skin::DrawNine(skin::card9, cx - size / 2, cy - size / 2, size, size, riftwii::kCardCorner, a);
+    letterText->SetParent(this);
+    letterText->SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
+    // The menu font sits low in its line: its top a little above the
+    // card's middle less half its size.
+    letterText->SetPosition(0, static_cast<int>(cy - GetTop() - 40.0f));
+    letterText->SetAlpha(a);
+    letterText->Draw();
 }
 
 // The first game (in the view's order) whose name starts with the letter
 // after (dir 1) or before (-1) the focused one's, wrapping round. Names that
-// start with anything else come before A; the disc tile (when Home has it)
-// has no letter.
+// start with a digit or a sign come before A, names in another script (not
+// Latin) after Z; the disc tile (when Home has it) has no letter.
 int GuiGameGrid::LetterTarget(int dir) const {
     const auto letter = [&](int i) -> int {
         if ((*items)[static_cast<std::size_t>(i)].badge == "DISC") return -1;
-        const std::string& title = (*items)[static_cast<std::size_t>(i)].title;
-        // As Home sorts them: a leading "The" is skipped.
-        const std::size_t at = riftwii::sort_name_start(title);
-        const char c = at < title.size() ? title[at] : 0;
-        if (c >= 'a' && c <= 'z') return c - 'a' + 'A';
-        return c >= 'A' && c <= 'Z' ? c : '#';
+        // As Home sorts them: past a leading "The", accents taken off.
+        return static_cast<int>(riftwii::sort_letter((*items)[static_cast<std::size_t>(i)].title));
     };
     const int n = Count();
     if (n <= 1) return focus;
@@ -1264,6 +1537,7 @@ bool GuiGameGrid::LetterKeys(GuiTrigger* t) {
     const auto go = [&](int target) {
         if (target == focus) return;
         Focus(target);
+        ShowLetter(target);
         shelfHover = -1;
         hover = -1;
         soundOver->Play();
@@ -1325,6 +1599,12 @@ void GuiGameGrid::SetMovable(bool on, int fixed) {
         carryFrom = carryTo = -1;
         laidOut = false;
     }
+}
+
+bool GuiGameGrid::TakeBlockedMove() {
+    const bool blocked = blockedMove;
+    blockedMove = false;
+    return blocked;
 }
 
 bool GuiGameGrid::TakeMove(int& from, int& to) {
@@ -1396,19 +1676,28 @@ bool GuiGameGrid::CarryKeys(GuiTrigger* t, int shoulderPage) {
     }
     const int ch = t->chan;
     if (carryFrom < 0) {
-        if (!movable || shelf || !PressedA(t) || !HeldLetterB(t)) return false;
+        if (!PressedA(t) || !HeldLetterB(t)) return false;
         const bool pointing = t->wpad && t->wpad->ir.valid;
         int index = focus;
-        if (pointing) {
+        if (pointing && shelf) {
+            index = ShelfHit(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
+        } else if (pointing) {
             const int slot = SlotAt(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
             if (slot < 0) return false;
             index = page * kPerPage + slot;
             carryX = t->wpad->ir.x;
             carryY = t->wpad->ir.y;
-        } else if (AnyPointer() || focus / kPerPage != page) {
+        } else if (AnyPointer() || (!shelf && focus / kPerPage != page)) {
             return false;
         }
-        if (index < fixedFirst || index >= Count()) return false;
+        if (index < 0 || index >= Count()) return false;
+        // A blocked pickup must not open the tile or jump a letter on B release.
+        if (!movable || shelf || index < fixedFirst) {
+            blockedMove = true;
+            LettersDone(t);
+            KeepFromSearch(t);
+            return true;
+        }
         carryFrom = carryTo = index;
         carryChan = ch;
         carryPointer = pointing;

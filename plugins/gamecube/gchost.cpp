@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gchost.hpp"
+#include "riftwii/checkedalloc.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -90,27 +91,16 @@ private:
     mutable std::vector<std::uint8_t> sector_;
 };
 
-// A file shared with whatever else reads it, as the disc itself.
-class ImageView final : public ByteSource {
-public:
-    explicit ImageView(std::shared_ptr<ByteSource> file) : file_(std::move(file)) {}
-    std::uint64_t size() const override { return file_->size(); }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        return file_->read(offset, destination, length);
-    }
-
-private:
-    std::shared_ptr<ByteSource> file_;
-};
-
 // The image's bytes as a file: on the card, or on the USB drive.
-std::shared_ptr<ByteSource> open_image_file(const GcImage& image) {
+std::unique_ptr<ByteSource> open_image_file(const GcImage& image) {
     if (!image.usb_fragments.empty()) {
-        std::shared_ptr<UsbDriveFile> usb(new UsbDriveFile(image.usb_fragments, image.usb_bytes));
-        return usb->ok() ? usb : nullptr;
+        std::unique_ptr<UsbDriveFile> usb(new UsbDriveFile(image.usb_fragments, image.usb_bytes));
+        if (!usb->ok()) return nullptr;
+        return usb;
     }
-    std::shared_ptr<CardFile> card(new CardFile(image.path));  // not make_shared: its tag type needs RTTI
-    return card->ok() ? card : nullptr;
+    std::unique_ptr<CardFile> card(new CardFile(image.path));
+    if (!card->ok()) return nullptr;
+    return card;
 }
 
 }  // namespace
@@ -128,7 +118,7 @@ void logf(const char* format, ...) {
 
 void LogClose() { plugin::host().log_close(); }
 
-bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error) {
+bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error, std::uint32_t max_pieces) {
     out = Fat32File{};
     // Most files are in a few pieces; a scattered one is asked again with
     // room for all of them.
@@ -143,11 +133,22 @@ bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& er
             error = reason;
             return false;
         }
-        if (count <= room) break;
-        pieces.resize(count);
+        if (count > max_pieces) {
+            error = "the file is in too many pieces";
+            return false;
+        }
+        if (count <= room || attempt == 1) break;
+        if (!try_resize(pieces, count)) {
+            error = "there is not enough memory to read the file's pieces";
+            return false;
+        }
     }
     if (count > pieces.size()) {
         error = "its pieces on the card changed while they were read";
+        return false;
+    }
+    if (!try_reserve(out.fragments, count)) {
+        error = "there is not enough memory to read the file's pieces";
         return false;
     }
     out.entry.size = static_cast<std::uint32_t>(file_bytes);
@@ -167,17 +168,17 @@ bool hand_over_sd_card(rwp_sd_card& card, std::string& error) {
 bool open_gc_disc(const GcImage& image, std::unique_ptr<ByteSource>& out, const RvzDiscSource*& rvz_disc,
                   std::string& error) {
     rvz_disc = nullptr;
-    std::shared_ptr<ByteSource> file = open_image_file(image);
+    std::unique_ptr<ByteSource> file = open_image_file(image);
     if (!file) {
         error = "cannot open " + image.path;
         return false;
     }
     if (!image.rvz) {
-        out.reset(new ImageView(file));
+        out = std::move(file);
         return true;
     }
     std::unique_ptr<RvzDiscSource> disc;
-    if (!RvzDiscSource::open(file, disc, error)) {
+    if (!RvzDiscSource::open(std::move(file), disc, error)) {
         error = image.path + ": " + error;
         return false;
     }

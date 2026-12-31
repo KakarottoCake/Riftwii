@@ -1,16 +1,14 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/d2xversion.hpp"
+#include "riftwii/byteorder.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cctype>
-#include <cstring>
+#include <string_view>
 
 namespace riftwii {
 namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
 
 // A 16-byte field up to its first zero, printable characters only.
 std::string field(const std::uint8_t* p) {
@@ -20,12 +18,8 @@ std::string field(const std::uint8_t* p) {
     return out;
 }
 
-bool starts_with(const std::string& text, const char* prefix) {
-    const std::size_t n = std::strlen(prefix);
-    if (text.size() < n) return false;
-    for (std::size_t i = 0; i < n; ++i)
-        if (std::tolower(static_cast<unsigned char>(text[i])) != prefix[i]) return false;
-    return true;
+bool starts_with(std::string_view text, std::string_view prefix) {
+    return same_no_case(text.substr(0, prefix.size()), prefix);
 }
 
 // The number after a prefix ("beta3" -> 3), -1 when there is none.
@@ -67,6 +61,43 @@ std::string d2x_name(const D2xInfo& info) {
     std::string name = "d2x v" + std::to_string(info.major);
     if (!info.release.empty()) name += " " + info.release;
     return name;
+}
+
+D2xSlotStatus d2x_slot_status(int slot, bool installed, const D2xInfo* info) {
+    D2xSlotStatus status;
+    status.slot = slot;
+    if (!installed) {
+        status.state = D2xSlotState::Empty;
+    } else if (info == nullptr) {
+        status.state = D2xSlotState::Unread;
+    } else if (!info->d2x) {
+        status.state = D2xSlotState::NotD2x;
+    } else {
+        status.state = d2x_current(*info) ? D2xSlotState::Current : D2xSlotState::OutOfDate;
+        status.name = d2x_name(*info);
+    }
+    return status;
+}
+
+D2xSetup d2x_setup_verdict(const std::vector<D2xSlotStatus>& slots, std::vector<D2xSlotStatus>& behind) {
+    behind.clear();
+    bool any_current = false;
+    bool any_installed = false;
+    for (const D2xSlotStatus& status : slots) {
+        if (status.state == D2xSlotState::Current) any_current = true;
+        if (status.state == D2xSlotState::OutOfDate || status.state == D2xSlotState::NotD2x) any_installed = true;
+        const bool needs_update = status.state == D2xSlotState::OutOfDate ||
+                                  status.state == D2xSlotState::NotD2x || status.state == D2xSlotState::Empty;
+        if (needs_update) behind.push_back(status);
+    }
+    if (behind.empty()) return D2xSetup::Complete;
+    if (any_current) return D2xSetup::Incomplete;
+    if (!any_installed) {
+        // Nothing in any of the slots: no reminder, the launch says it.
+        behind.clear();
+        return D2xSetup::Complete;
+    }
+    return D2xSetup::OutOfDate;
 }
 
 }  // namespace riftwii

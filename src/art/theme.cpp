@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/theme.hpp"
+#include "riftwii/textlines.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -10,12 +11,7 @@
 namespace riftwii {
 namespace {
 
-std::string trim(const std::string& s) {
-    const auto first = s.find_first_not_of(" \t");
-    if (first == std::string::npos) return std::string();
-    const auto last = s.find_last_not_of(" \t");
-    return s.substr(first, last - first + 1);
-}
+std::string trim(const std::string& s) { return trim_text(s, " \t"); }
 
 std::string to_lower(const std::string& s) {
     std::string out = s;
@@ -33,83 +29,23 @@ void add_note(std::vector<std::string>& notes, int line_num, const std::string& 
     notes.push_back(std::string(buf) + msg);
 }
 
-// A cut at `limit` bytes moved back to the start of a UTF-8 character,
-// so a long name never ends inside one (as riftwii/profiles.hpp does).
-std::size_t utf8_cut(const std::string& text, std::size_t limit) {
-    if (text.size() <= limit) return text.size();
-    std::size_t at = limit;
-    while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) --at;
-    return at;
-}
-bool parse_decimal(const std::string& s, float& out) {
-    if (s.empty()) return false;
-    std::size_t i = 0;
-    bool neg = false;
-    if (s[i] == '-') {
-        neg = true;
-        ++i;
-    } else if (s[i] == '+') {
-        ++i;
-    }
-    if (i >= s.size()) return false;
-
-    const std::size_t start_digits = i;
-    double integer_part = 0.0;
-    while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-        integer_part = integer_part * 10.0 + (s[i] - '0');
-        ++i;
-    }
-    const bool has_int_digits = (i > start_digits);
-
-    double frac_num = 0.0;
-    double divisor = 1.0;
-    bool has_frac_digits = false;
-    bool has_dot = false;
-
-    if (i < s.size() && s[i] == '.') {
-        has_dot = true;
-        ++i;
-        const std::size_t start_frac = i;
-        while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-            frac_num = frac_num * 10.0 + (s[i] - '0');
-            divisor *= 10.0;
-            ++i;
-        }
-        has_frac_digits = (i > start_frac);
-    }
-
-    if (i != s.size()) return false;
-    if (!has_int_digits && !has_frac_digits) return false;
-    if (has_dot && !has_frac_digits) return false;
-
-    double result = integer_part + (frac_num / divisor);
-    if (neg) result = -result;
-    out = static_cast<float>(result);
-    return true;
+bool parse_boolean(const std::string& key, const std::string& value, bool fallback,
+                   std::vector<std::string>& notes, int line_num) {
+    const std::string word = to_lower(value);
+    if (word == "yes" || word == "true" || word == "on" || word == "1") return true;
+    if (word == "no" || word == "false" || word == "off" || word == "0") return false;
+    add_note(notes, line_num, key + ": \"" + value + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
+    return fallback;
 }
 
-// A whole number, for the keys that count frames or steps a second.
-bool parse_int(const std::string& s, int& out) {
-    if (s.empty()) return false;
-    std::size_t i = 0;
-    bool neg = false;
-    if (s[i] == '-') {
-        neg = true;
-        ++i;
-    } else if (s[i] == '+') {
-        ++i;
-    }
-    if (i >= s.size()) return false;
-
-    const std::size_t start = i;
-    int value = 0;
-    while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
-        // Far past every range a key has: stopping here still clamps right.
-        if (value < 1000000) value = value * 10 + (s[i] - '0');
-        ++i;
-    }
-    if (i == start || i != s.size()) return false;
-    out = neg ? -value : value;
+// The whole of `text` as one number, with nothing after it.
+template <typename Number>
+bool parse_number(const std::string& text, Number& out) {
+    WordReader reader(text);
+    Number value;
+    std::string after;
+    if (!reader.next(value) || reader.next(after)) return false;
+    out = value;
     return true;
 }
 
@@ -158,22 +94,10 @@ bool parse_theme_color(const std::string& text, ThemeColor& out) {
         return false;
     }
     for (std::size_t i = offset; i < text.size(); ++i) {
-        const char c = text[i];
-        const bool is_hex = (c >= '0' && c <= '9') ||
-                            (c >= 'a' && c <= 'f') ||
-                            (c >= 'A' && c <= 'F');
-        if (!is_hex) {
-            return false;
-        }
+        if (hex_digit(text[i]) < 0) return false;
     }
-    auto hex_val = [](char c) -> unsigned int {
-        if (c >= '0' && c <= '9') return static_cast<unsigned int>(c - '0');
-        if (c >= 'a' && c <= 'f') return static_cast<unsigned int>(c - 'a' + 10);
-        if (c >= 'A' && c <= 'F') return static_cast<unsigned int>(c - 'A' + 10);
-        return 0;
-    };
     auto parse_byte = [&](std::size_t idx) -> std::uint8_t {
-        return static_cast<std::uint8_t>((hex_val(text[idx]) << 4) | hex_val(text[idx + 1]));
+        return static_cast<std::uint8_t>((hex_digit(text[idx]) << 4) | hex_digit(text[idx + 1]));
     };
 
     ThemeColor parsed;
@@ -211,19 +135,12 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
         at = 3;
     }
 
+    LineReader lines(std::string_view(text).substr(at));
+    std::string raw_line;
     int line_num = 0;
-    while (at < text.size()) {
+    while (lines.next(raw_line)) {
         ++line_num;
-        std::size_t end = text.find('\n', at);
-        const std::size_t next = (end == std::string::npos) ? text.size() : end + 1;
-        if (end == std::string::npos) end = text.size();
-
-        std::size_t len = end - at;
-        if (len > 0 && text[at + len - 1] == '\r') {
-            --len;
-        }
-        const std::string raw_line = text.substr(at, len);
-        at = next;
+        if (!raw_line.empty() && raw_line.back() == '\r') raw_line.pop_back();
 
         const std::string line = trim(raw_line);
         if (line.empty() || line[0] == '#' || line[0] == ';') {
@@ -307,7 +224,7 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
         } else if (section == Section::Shape) {
             if (key == "corners") {
                 float corners_val = 0.0f;
-                if (!parse_decimal(val, corners_val)) {
+                if (!parse_number(val, corners_val)) {
                     theme.corners = 1.0f;
                     add_note(notes, line_num, "corners: \"" + val + "\" is not a number; the default 1.0 stays");
                 } else if (corners_val < 0.0f) {
@@ -320,28 +237,15 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
                     theme.corners = corners_val;
                 }
             } else if (key == "gloss") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.gloss = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.gloss = false;
-                } else {
-                    add_note(notes, line_num, "gloss: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.gloss = parse_boolean(key, val, theme.gloss, notes, line_num);
             } else if (key == "bar") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "bump") theme.bar_bump = true;
-                else if (lower_val == "dip") theme.bar_bump = false;
-                else add_note(notes, line_num, "bar: \"" + val + "\" is not dip or bump; the default stays");
+                // Retired: Home's bar always dips under the clock now. Older
+                // themes still say "bar = dip" (or "bump"), so the key is
+                // accepted and ignored rather than reported as unknown.
             } else if (key == "shelf_grain") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.shelf_grain = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.shelf_grain = false;
-                } else {
-                    add_note(notes, line_num, "shelf_grain: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.shelf_grain = parse_boolean(key, val, theme.shelf_grain, notes, line_num);
+            } else if (key == "cover_frames") {
+                theme.cover_frames = parse_boolean(key, val, theme.cover_frames, notes, line_num);
             } else if (key == "home_menu") {
                 const std::string lower_val = to_lower(val);
                 if (lower_val == "ios6") theme.home_ios6 = true;
@@ -352,18 +256,10 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
             }
         } else if (section == Section::Backdrop) {
             if (key == "stripes") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {
-                    theme.stripes = true;
-                } else if (lower_val == "no" || lower_val == "false" || lower_val == "off" || lower_val == "0") {
-                    theme.stripes = false;
-                } else {
-                    theme.stripes = true;
-                    add_note(notes, line_num, "stripes: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
-                }
+                theme.stripes = parse_boolean(key, val, true, notes, line_num);
             } else if (key == "frames") {
                 int value = 0;
-                if (!parse_int(val, value)) {
+                if (!parse_number(val, value)) {
                     theme.loop_frames = 0;
                     add_note(notes, line_num, "frames: \"" + val + "\" is not a number; the default 0 stays");
                 } else if (value < 0) {
@@ -380,7 +276,7 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
                 }
             } else if (key == "fps") {
                 int value = 0;
-                if (!parse_int(val, value)) {
+                if (!parse_number(val, value)) {
                     theme.loop_fps = 12;
                     add_note(notes, line_num, "fps: \"" + val + "\" is not a number; the default 12 stays");
                 } else if (value < 1) {
@@ -484,6 +380,9 @@ const std::vector<ThemeImage>& theme_images() {
         {"icon_star", 28, 28},
         {"icon_star_on", 28, 28},
         {"icon_disc", 40, 40},
+        {"icon_store", 28, 28},
+        {"disc_channel", 64, 64},
+        {"disc_channel_disc", 64, 76},
         {"tile9", 64, 64},
         {"tile9_over", 64, 64},
         {"tile9_primary", 64, 64},
@@ -501,6 +400,7 @@ const std::vector<ThemeImage>& theme_images() {
         {"icon_home", 28, 28},
         {"icon_sound", 28, 28},
         {"icon_power", 28, 28},
+        {"icon_exit", 28, 28},
         {"icon_wii", 28, 28},
         {"icon_gamecube", 28, 28},
         {"disc_case", 128, 176},
@@ -530,6 +430,29 @@ const std::vector<ThemeImage>& theme_images() {
         {"layout_names", 28, 28},
         // A cover for games without one: the menu prints the name on it.
         {"blank_cover", 160, 224},
+        // The back of that game's box on the shelf, the carousel and the
+        // 3D covers: the menu sets three crops of the cover on it.
+        {"blank_back", 160, 224},
+        // The app store's (plugins/appstore): each category's icon on its
+        // front, and the icons of the facts on an app's page.
+        {"store_games", 40, 40},
+        {"store_emulators", 40, 40},
+        {"store_system", 40, 40},
+        {"store_gametools", 40, 40},
+        {"store_wiimenu", 40, 40},
+        {"store_controllers", 40, 40},
+        {"store_creative", 40, 40},
+        {"store_toys", 40, 40},
+        {"store_media", 40, 40},
+        {"store_internet", 40, 40},
+        {"store_online", 40, 40},
+        {"store_loaders", 40, 40},
+        {"store_more", 40, 40},
+        {"store_logo", 40, 40},
+        {"store_size", 28, 28},
+        {"store_date", 28, 28},
+        {"store_console", 28, 28},
+        {"store_license", 28, 28},
     };
     return images;
 }

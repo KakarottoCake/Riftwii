@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/http.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/gcrouter.hpp"
+#include "riftwii/textlines.hpp"
+#include "riftwii/timetext.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -23,11 +26,6 @@ constexpr int kX509NotCa = 58;          // BR_ERR_X509_NOT_CA
 constexpr int kX509WeakPublicKey = 60;  // BR_ERR_X509_WEAK_PUBLIC_KEY
 constexpr int kX509NotTrusted = 62;     // BR_ERR_X509_NOT_TRUSTED
 constexpr int kX509RangeEnd = 63;       // "X.509 error codes are in the 32..63 range" (bearssl_x509.h)
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 std::string trim(const std::string& s) {
     std::size_t a = 0;
@@ -61,7 +59,8 @@ bool parse_headers(const std::vector<std::uint8_t>& raw, std::size_t end, HttpRe
         if (next == std::string::npos || next == at) break;
         const std::string line = text.substr(at, next - at);
         const std::size_t colon = line.find(':');
-        if (colon != std::string::npos) out.headers[lower(trim(line.substr(0, colon)))] = trim(line.substr(colon + 1));
+        if (colon != std::string::npos)
+            out.headers[path_fold_case(trim(line.substr(0, colon)))] = trim(line.substr(colon + 1));
         at = next + 2;
     }
     return true;
@@ -69,7 +68,7 @@ bool parse_headers(const std::vector<std::uint8_t>& raw, std::size_t end, HttpRe
 
 bool chunked(const HttpResponse& r) {
     const auto it = r.headers.find("transfer-encoding");
-    return it != r.headers.end() && lower(it->second).find("chunked") != std::string::npos;
+    return it != r.headers.end() && path_fold_case(it->second).find("chunked") != std::string::npos;
 }
 
 // A Content-Length: decimal digits only ("abc" or "-1" is no length).
@@ -81,13 +80,6 @@ bool parse_length(const std::string& text, std::uint64_t& out) {
         out = out * 10 + static_cast<std::uint64_t>(c - '0');
     }
     return true;
-}
-
-int hex_digit(std::uint8_t c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
 }
 
 constexpr std::size_t kMaxChunkLine = 1024;
@@ -174,18 +166,6 @@ std::string http_url_for_messages(const std::string& url) {
 
 namespace {
 
-// Days from 1970-01-01 to `day` of `month` of `year`, in the Gregorian
-// calendar (the year counted from March, so leap days come last).
-long long days_since_1970(int year, int month, int day) {
-    const int y = month <= 2 ? year - 1 : year;
-    const int era = y / 400;
-    const int year_of_era = y - era * 400;
-    const int month_from_march = month > 2 ? month - 3 : month + 9;
-    const int day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    const int day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    return static_cast<long long>(era) * 146097 + day_of_era - 719468;
-}
-
 int days_in_month(int year, int month) {
     static const int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
@@ -250,7 +230,7 @@ std::string tls_failure_reason(int bearssl_code, std::time_t wii_now) {
         // The date shown is the Wii's clock as set in Wii Settings.
         std::tm clock_time = {};
         std::tm* clock_ok = ::gmtime_r(&wii_now, &clock_time);
-        if (clock_ok != nullptr && std::strftime(date, sizeof(date), "%Y-%m-%d", &clock_time) != 0)
+        if (clock_ok != nullptr && format_time(date, sizeof(date), "%Y-%m-%d", clock_time) != 0)
             return "the certificate is outside its valid dates; the Wii's clock says " +
                 std::string(date) +
                 "; if that date is wrong, set it in Wii Settings";
@@ -292,11 +272,11 @@ bool parse_http_url(const std::string& url, HttpUrl& out, std::string& error) {
     out = HttpUrl{};
     const std::string shown = http_url_for_messages(url);
     std::string scheme = "http://";
-    if (lower(url.substr(0, 8)) == "https://") {
+    if (path_fold_case(url.substr(0, 8)) == "https://") {
         scheme = "https://";
         out.tls = true;
         out.port = 443;
-    } else if (lower(url.substr(0, scheme.size())) != scheme) {
+    } else if (path_fold_case(url.substr(0, scheme.size())) != scheme) {
         error = "only http:// and https:// addresses can be fetched: " + shown;
         return false;
     }
@@ -335,7 +315,7 @@ bool parse_http_url(const std::string& url, HttpUrl& out, std::string& error) {
 
 bool http_redirect(const HttpUrl& from, const std::string& location, HttpUrl& to, std::string& error) {
     const std::string where = trim(location);
-    const std::string head = lower(where.substr(0, 8));
+    const std::string head = path_fold_case(where.substr(0, 8));
     // Only the first path segment can carry a scheme. Colons after a
     // slash, query marker or fragment marker belong to the relative URL.
     const std::size_t colon = where.find(':');
@@ -381,28 +361,10 @@ namespace {
 // "localhost", or an IPv4 address in 0/8, 10/8, 127/8, 169.254/16,
 // 172.16/12 or 192.168/16. A name that only resolves to one is not seen.
 bool local_host(const std::string& name) {
-    const std::string host = lower(name);
+    const std::string host = path_fold_case(name);
     if (host == "localhost") return true;
-    unsigned parts[4];
-    std::size_t at = 0;
-    for (int i = 0; i < 4; ++i) {
-        if (at >= host.size() || host[at] < '0' || host[at] > '9') return false;
-        unsigned value = 0;
-        std::size_t digits = 0;
-        while (at < host.size() && host[at] >= '0' && host[at] <= '9' && digits < 4) {
-            value = value * 10 + static_cast<unsigned>(host[at] - '0');
-            ++at;
-            ++digits;
-        }
-        if (value > 255) return false;
-        parts[i] = value;
-        if (i < 3) {
-            if (at >= host.size() || host[at] != '.') return false;
-            ++at;
-        }
-    }
-    if (at != host.size()) return false;
-    return http_local_ipv4(parts[0] << 24 | parts[1] << 16 | parts[2] << 8 | parts[3]);
+    std::uint32_t ip = 0;
+    return gcrouter::parse_dotted_ipv4(host, ip, 4) && http_local_ipv4(ip);
 }
 
 }  // namespace
@@ -422,14 +384,14 @@ bool http_redirect_allowed(HttpRedirects policy, const HttpUrl& from, const Http
     case HttpRedirects::Never: return false;
     case HttpRedirects::SameHost: break;
     case HttpRedirects::GitHubRelease: {
-        const std::string host = lower(to.host);
+        const std::string host = path_fold_case(to.host);
         return to.tls && to.port == 443 &&
                (host == "github.com" || host == "release-assets.githubusercontent.com" ||
                 host == "objects.githubusercontent.com");
     }
     }
     // Host names are not case-sensitive; parse_http_url keeps them as written.
-    return lower(from.host) == lower(to.host) && from.port == to.port && from.tls == to.tls;
+    return path_fold_case(from.host) == path_fold_case(to.host) && from.port == to.port && from.tls == to.tls;
 }
 
 namespace {
@@ -489,11 +451,6 @@ bool http_response_complete(const std::vector<std::uint8_t>& raw, HttpReadState&
     }
     if (reading.has_length) return reading.done = raw.size() - reading.body_at >= reading.length;
     return false;
-}
-
-bool http_response_complete(const std::vector<std::uint8_t>& raw) {
-    HttpReadState reading;
-    return http_response_complete(raw, reading);
 }
 
 bool parse_http_response(const std::vector<std::uint8_t>& raw, HttpResponse& out, std::string& error, bool head) {
@@ -569,6 +526,33 @@ std::string url_encode(const std::string& text) {
     std::string out;
     url_encode_append(text, out);
     return out;
+}
+
+bool HttpChunkDecoder::line(const std::uint8_t* data, std::size_t size, std::size_t from, std::size_t& end) {
+    for (std::size_t i = from; i + 1 < size; ++i) {
+        if (data[i] == '\r' && data[i + 1] == '\n') {
+            end = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+// "1a2b" with an optional ";extension": hex digits, at most 15 of them
+// (anything bigger than the body's cap fails anyway).
+bool HttpChunkDecoder::chunk_size(const std::uint8_t* text, std::size_t length, std::uint64_t& size) {
+    size = 0;
+    std::size_t at = 0;
+    for (; at < length && text[at] != ';' && text[at] != ' ' && text[at] != '\t'; ++at) {
+        const unsigned char c = text[at];
+        const int digit = hex_digit(c);
+        if (digit < 0) return false;
+        if (at >= 15) return false;
+        size = size * 16 + digit;
+    }
+    if (at == 0) return false;
+    while (at < length && (text[at] == ' ' || text[at] == '\t')) ++at;
+    return at == length || text[at] == ';';
 }
 
 }  // namespace riftwii

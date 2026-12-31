@@ -2,14 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/source.hpp"
 #include "riftwii/usbgame.hpp"
-#include "riftwii/apply.hpp"
-#include "riftwii/patch.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <string>
 
@@ -74,27 +71,6 @@ UsbImage wbfs_image(bool active = true, std::uint16_t wlba = 20, bool split = tr
     return x;
 }
 
-// A source with a huge reported size but only a small served prefix.
-// Models multi-GB images without allocating them; reads outside the
-// prefix fail, like an unmapped region would.
-class BigSource final : public ByteSource {
-public:
-    BigSource(std::uint64_t size, std::vector<std::uint8_t> prefix)
-        : size_(size), prefix_(std::move(prefix)) {}
-    std::uint64_t size() const override { return size_; }
-    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        if (offset > size_ || static_cast<std::uint64_t>(length) > size_ - offset) return false;
-        if (length == 0) return true;
-        if (destination == nullptr) return false;
-        if (offset + length > prefix_.size()) return false;
-        std::memcpy(destination, prefix_.data() + static_cast<std::size_t>(offset), length);
-        return true;
-    }
-private:
-    std::uint64_t size_;
-    std::vector<std::uint8_t> prefix_;
-};
-
 // A huge sparse file with byte ranges placed at explicit offsets. This lets
 // the USB mapper prove second-layer reads without allocating an image-sized
 // buffer.
@@ -102,16 +78,21 @@ class SparseSource final : public ByteSource {
 public:
     struct Span { std::uint64_t offset; std::vector<std::uint8_t> bytes; };
     SparseSource(std::uint64_t size, std::vector<Span> spans) : size_(size), spans_(std::move(spans)) {}
+    SparseSource(std::uint64_t size, std::vector<std::uint8_t> prefix) : size_(size) {
+        spans_.push_back({0, std::move(prefix)});
+    }
     std::uint64_t size() const override { return size_; }
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
         if (offset > size_ || static_cast<std::uint64_t>(length) > size_ - offset) return false;
+        if (length == 0) return true;
+        if (destination == nullptr) return false;
         for (const Span& span : spans_) {
             if (offset < span.offset || static_cast<std::uint64_t>(length) > span.bytes.size() ||
                 offset - span.offset > span.bytes.size() - length) continue;
             std::memcpy(destination, span.bytes.data() + static_cast<std::size_t>(offset - span.offset), length);
             return true;
         }
-        return length == 0;
+        return false;
     }
 private:
     std::uint64_t size_;
@@ -120,42 +101,18 @@ private:
 
 UsbImagePiece big_piece(std::uint64_t bytes, std::uint64_t sector, std::vector<std::uint8_t> prefix) {
     UsbImagePiece p;
-    p.source = std::make_shared<BigSource>(bytes, std::move(prefix));
+    p.source = std::make_shared<SparseSource>(bytes, std::move(prefix));
     p.file.entry.size = static_cast<std::uint32_t>(bytes);
     p.file.fragments.push_back({sector, bytes / 512});
     return p;
 }
-
-// ContentProvider serving the disc side from a USB image source and the
-// SD side from memory. The disc path is cosmetic here: file-to-FST mapping
-// is loader-side, while this proves plan output applies over a USB-mapped
-// source through the same overlay machinery as disc images.
-class UsbTestProvider final : public ContentProvider {
-public:
-    UsbTestProvider(std::vector<std::uint8_t> disc, std::map<std::string, std::vector<std::uint8_t>> ext)
-        : disc_(std::move(disc)), ext_(std::move(ext)) {}
-    OpenStatus open_disc(const std::string&, std::unique_ptr<ByteSource>& out, std::string& error) override {
-        if (disc_.empty()) { error = "no disc"; return OpenStatus::NotFound; }
-        out.reset(new MemorySource(disc_));
-        return OpenStatus::Ok;
-    }
-    OpenStatus open_external(const std::string& p, std::unique_ptr<ByteSource>& out, std::string& error) override {
-        auto it = ext_.find(p);
-        if (it == ext_.end()) { error = "no such external"; return OpenStatus::NotFound; }
-        out.reset(new MemorySource(it->second));
-        return OpenStatus::Ok;
-    }
-private:
-    std::vector<std::uint8_t> disc_;
-    std::map<std::string, std::vector<std::uint8_t>> ext_;
-};
 
 void test_basic() {
     std::string error; D2xFragmentList list; std::vector<std::uint8_t> bytes;
     UsbImage iso = iso_image();
     EXPECT_TRUE(build_usb_fragments(iso, list, error));
     EXPECT_EQ(list.size, std::uint32_t(4));
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(100));
     EXPECT_EQ(list.entries[1].offset, std::uint32_t(2));
     EXPECT_EQ(list.entries[1].sector, std::uint32_t(200));
@@ -163,12 +120,12 @@ void test_basic() {
     EXPECT_TRUE(UsbDiscSource::open(iso, disc, error));
     std::uint8_t out[4] = {};
     EXPECT_TRUE(disc->read(1022, out, sizeof(out)) && out[0] == 254 && out[2] == 7);
-    EXPECT_TRUE(build_usb_fragments(iso_image(true), list, error) && list.num == 1 && list.entries[0].count == 4);
+    EXPECT_TRUE(build_usb_fragments(iso_image(true), list, error) && list.entries.size() == 1 && list.entries[0].count == 4);
 
     UsbImage wbfs = wbfs_image();
     EXPECT_TRUE(build_usb_fragments(wbfs, list, error));
     EXPECT_EQ(list.size, std::uint32_t(143432u * 64u));  // single layer: nothing past 4.7 GB
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[0].offset, std::uint32_t(0));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(2280));
     EXPECT_EQ(list.entries[0].count, std::uint32_t(16));
@@ -206,9 +163,9 @@ void test_basic() {
     }
     EXPECT_FALSE(build_usb_fragments(wbfs_image(true, 20, false, false, 14), list, error));
 
-    D2xFragmentList bad; bad.size = 4; bad.num = 2; bad.entries = {{0, 1, 3}, {2, 5, 1}};
+    D2xFragmentList bad; bad.size = 4; bad.entries = {{0, 1, 3}, {2, 5, 1}};
     EXPECT_FALSE(bad.encode(bytes, error));
-    bad.size = 4; bad.num = 1; bad.entries = {{0, 0xFFFFFFFFu, 2}};
+    bad.size = 4; bad.entries = {{0, 0xFFFFFFFFu, 2}};
     EXPECT_FALSE(bad.encode(bytes, error));
 
     UsbImage excessive; excessive.format = UsbImageFormat::Iso;
@@ -237,7 +194,7 @@ void test_large_iso() {
     std::string error; D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(x, list, error));
     EXPECT_EQ(list.size, std::uint32_t(12582912));
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[0].offset, std::uint32_t(0));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(100));
     EXPECT_EQ(list.entries[0].count, std::uint32_t(6291456));
@@ -267,32 +224,30 @@ void test_large_iso() {
 }
 
 void test_large_wbfs() {
-    // A 4 GiB container file with a valid header/table mapping one Wii
-    // block, placed past the table like real images do. hd sectors and
-    // WLBA targets exceed any 32-bit long file offsets on purpose.
+    // A file one byte short of 4 GiB has a partial last sector.
+    // The first Wii block lives 1 MiB into the container.
     constexpr std::size_t kPrefixBytes = 2 * 1024 * 1024;
     constexpr std::uint64_t kBlockSector = 2048;  // container sector of Wii block 0
     std::vector<std::uint8_t> prefix(kPrefixBytes, 0);
     std::memcpy(prefix.data(), "WBFS", 4);
-    auto put32 = [&](std::size_t at, std::uint32_t v) {
-        prefix[at] = v >> 24; prefix[at + 1] = v >> 16; prefix[at + 2] = v >> 8; prefix[at + 3] = v;
-    };
-    put32(4, 16777216); prefix[8] = 9; prefix[9] = 15; prefix[12] = 1;
-    prefix[kDiscInfo] = 'R'; prefix[kDiscInfo + 1] = 'M';
-    prefix[kDiscInfo + 2] = 'C'; prefix[kDiscInfo + 3] = 'E';
-    put32(kDiscInfo + 0x18, 0x5D1C9EA3);
-    prefix[kWlba] = 0; prefix[kWlba + 1] = 32;  // block 0 lives at container sector 2048
+    be32(prefix, 4, 16777216);
+    prefix[8] = 9;
+    prefix[9] = 15;
+    prefix[12] = 1;
+    std::memcpy(prefix.data() + kDiscInfo, "RMCE", 4);
+    be32(prefix, kDiscInfo + 0x18, 0x5D1C9EA3);
+    be16(prefix, kWlba, 32);
     for (int i = 0; i < 64; ++i) prefix[kBlockSector * 512 + i] = static_cast<std::uint8_t>(0xA0 + i);
     UsbImage x; x.format = UsbImageFormat::Wbfs;
     UsbImagePiece p;
-    p.source = std::make_shared<BigSource>(0xFFFFFFFFull, std::move(prefix));
+    p.source = std::make_shared<SparseSource>(0xFFFFFFFFull, std::move(prefix));
     p.file.entry.size = 0xFFFFFFFFu;
     p.file.fragments.push_back({1000, 2000000});
     p.path = "usb:/wbfs/big.wbfs";
     x.pieces.push_back(std::move(p));
     std::string error; D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(x, list, error));
-    EXPECT_EQ(list.num, std::uint32_t(1));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(1));
     EXPECT_EQ(list.entries[0].offset, std::uint32_t(0));
     EXPECT_EQ(list.entries[0].sector, std::uint32_t(3048));
     EXPECT_EQ(list.entries[0].count, std::uint32_t(64));
@@ -302,6 +257,55 @@ void test_large_wbfs() {
     EXPECT_TRUE(disc->read(0, out, sizeof(out)));
     EXPECT_EQ(out[0], std::uint8_t(0xA0));
     EXPECT_EQ(out[3], std::uint8_t(0xA3));
+}
+
+void test_fragmented_wbfs_near_four_gib() {
+    constexpr std::uint64_t block_sectors = 2048;
+    constexpr std::uint64_t split_sector = (4ull << 30) / 512 - 64;
+    constexpr std::uint64_t crossing_sector = 4095 * block_sectors;
+    constexpr std::uint64_t second_sectors = 64 + block_sectors;
+    std::vector<std::uint8_t> header(32 * 1024, 0);
+    std::memcpy(header.data(), "WBFS", 4);
+    be32(header, 4, static_cast<std::uint32_t>(split_sector + second_sectors));
+    header[8] = 9;
+    header[9] = 20;
+    header[12] = 1;
+    be32(header, kDiscInfo + 0x18, 0x5D1C9EA3);
+    be16(header, kWlba, 4095);
+    be16(header, kWlba + 2, 1);
+    be16(header, kWlba + 6, 4096);
+
+    UsbImage image;
+    image.format = UsbImageFormat::Wbfs;
+    UsbImagePiece first = big_piece(split_sector * 512, 1000, std::move(header));
+    first.file.fragments = {{1000, block_sectors},
+                            {10000, crossing_sector + 1 - block_sectors},
+                            {10000000, split_sector - crossing_sector - 1}};
+    image.pieces.push_back(std::move(first));
+    UsbImagePiece second = big_piece(second_sectors * 512, 20000000, {});
+    second.file.fragments = {{20000000, 65}, {30000000, block_sectors - 1}};
+    image.pieces.push_back(std::move(second));
+
+    const D2xFragment expected[] = {
+        // Block zero starts one sector before a FAT break and ends in .wbf1.
+        {0, 10000 + crossing_sector - block_sectors, 1},
+        {1, 10000000, block_sectors - 65},
+        {block_sectors - 64, 20000000, 64},
+        {block_sectors, 10000, block_sectors},
+        // Block two is a hole; block three starts inside the first .wbf1 run.
+        {3 * block_sectors, 20000064, 1},
+        {3 * block_sectors + 1, 30000000, block_sectors - 1},
+    };
+    std::string error;
+    D2xFragmentList list;
+    EXPECT_TRUE(build_usb_fragments(image, list, error));
+    EXPECT_EQ(list.size, std::uint32_t(143432u * 64u));
+    EXPECT_EQ(list.entries.size(), std::size(expected));
+    for (std::size_t index = 0; index < std::min(list.entries.size(), std::size(expected)); ++index) {
+        EXPECT_EQ(list.entries[index].offset, expected[index].offset);
+        EXPECT_EQ(list.entries[index].sector, expected[index].sector);
+        EXPECT_EQ(list.entries[index].count, expected[index].count);
+    }
 }
 
 void test_dual_layer_split_wbfs() {
@@ -330,7 +334,7 @@ void test_dual_layer_split_wbfs() {
     UsbImage image;
     image.format = UsbImageFormat::Wbfs;
     UsbImagePiece first;
-    first.source = std::make_shared<BigSource>(kFirstBytes, std::move(prefix));
+    first.source = std::make_shared<SparseSource>(kFirstBytes, std::move(prefix));
     first.file.entry.size = static_cast<std::uint32_t>(kFirstBytes);
     first.file.fragments.push_back({1000, kFirstBytes / 512});
     first.path = "usb:/wbfs/dual.wbfs";
@@ -347,7 +351,7 @@ void test_dual_layer_split_wbfs() {
     D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(image, list, error));
     EXPECT_EQ(list.size, std::uint32_t(143432u * 2u * 64u));
-    EXPECT_EQ(list.num, std::uint32_t(1));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(1));
     EXPECT_EQ(list.entries[0].offset, static_cast<std::uint32_t>(kSecondLayerBlock * kBlockSectors));
     EXPECT_EQ(list.entries[0].sector, static_cast<std::uint32_t>(20000000ull + kSecondLocal / 512));
     EXPECT_EQ(list.entries[0].count, static_cast<std::uint32_t>(kBlockSectors));
@@ -385,7 +389,7 @@ void test_single_layer_wbfs_size() {
     UsbImage image;
     image.format = UsbImageFormat::Wbfs;
     UsbImagePiece only;
-    only.source = std::make_shared<BigSource>(3 * kBlockBytes, std::move(prefix));
+    only.source = std::make_shared<SparseSource>(3 * kBlockBytes, std::move(prefix));
     only.file.entry.size = static_cast<std::uint32_t>(3 * kBlockBytes);
     only.file.fragments.push_back({1000, 3 * kBlockBytes / 512});
     only.path = "usb:/wbfs/SB4E01.wbfs";
@@ -395,7 +399,7 @@ void test_single_layer_wbfs_size() {
     D2xFragmentList list;
     EXPECT_TRUE(build_usb_fragments(image, list, error));
     EXPECT_EQ(list.size, static_cast<std::uint32_t>(kSingleLayerSectors));
-    EXPECT_EQ(list.num, std::uint32_t(2));
+    EXPECT_EQ(list.entries.size(), std::uint32_t(2));
     EXPECT_EQ(list.entries[1].offset, static_cast<std::uint32_t>(kLastBlock * kBlockSectors));
     EXPECT_EQ(list.entries[1].sector, static_cast<std::uint32_t>(1000 + kBlockSectors));
     EXPECT_EQ(list.entries[1].count, static_cast<std::uint32_t>(kSingleLayerSectors - kLastBlock * kBlockSectors));
@@ -568,6 +572,19 @@ void test_d2x_usb_capacity() {
     EXPECT_FALSE(d2x_usb_capacity_available(-1, 513));
     EXPECT_FALSE(d2x_usb_capacity_available(-1, 64 * 1024));
 
+    // d2x on bases 57 to 59 before the drive is ready: the failed request's
+    // 1, and no sector size.
+    EXPECT_FALSE(d2x_usb_capacity_available(1, 0));
+    EXPECT_FALSE(d2x_usb_capacity_available(1000000, 0));
+    EXPECT_EQ(d2x_usb_start_problem(0, 1, 0), std::string("d2x sees no USB drive in this port"));
+    EXPECT_EQ(d2x_usb_start_problem(0, -22, 0), std::string("the USB drive did not start through d2x (0, -22)"));
+    EXPECT_EQ(d2x_usb_start_problem(-100, 1, 0), std::string("the USB drive did not start through d2x (-100, 1)"));
+    // Beside a port whose drive is still starting, an empty port doesn't hide
+    // that, and a failed request keeps its number.
+    EXPECT_EQ(d2x_usb_start_problem(-100, 1, 0, true), std::string("d2x sees no USB drive in this port"));
+    EXPECT_EQ(d2x_usb_start_problem(0, -22, 0, true), std::string("the USB drive did not start through d2x (0, -22)"));
+    EXPECT_EQ(d2x_usb_start_problem(-5, 1, 0, true), std::string("the USB drive did not start through d2x (-5, 1)"));
+
     for (const std::int32_t error : {-2, -4, -6, -12, -22, -1017, -0x100000}) {
         EXPECT_FALSE(d2x_usb_capacity_available(error, 512));
     }
@@ -633,23 +650,6 @@ void test_gc_container_by_magic() {
     EXPECT_TRUE(gc_container_skip_reason(GcContainer::Gcz).find("Convert File") != std::string::npos);
     EXPECT_TRUE(gc_container_skip_reason(GcContainer::Wia).find("WIA image") != std::string::npos);
     EXPECT_TRUE(gc_container_skip_reason(GcContainer::Rvz).find(".rvz") != std::string::npos);
-}
-
-// A two-disc game's folder (issue #173, Splinter Cell Double Agent): disc 2
-// goes with disc 1, in either order the folder lists them; alone, or beside
-// another game's first disc, it is listed itself.
-void test_gc_second_disc_of() {
-    std::vector<int> first = gc_second_disc_of({{"GWYE41", 0}, {"GWYE41", 1}});
-    EXPECT_EQ(first[0], -1);
-    EXPECT_EQ(first[1], 0);
-    first = gc_second_disc_of({{"GWYE41", 1}, {"GWYE41", 0}});
-    EXPECT_EQ(first[0], 1);
-    EXPECT_EQ(first[1], -1);
-    first = gc_second_disc_of({{"GWYE41", 1}});
-    EXPECT_EQ(first[0], -1);
-    first = gc_second_disc_of({{"GALE01", 0}, {"GWYE41", 1}});
-    EXPECT_EQ(first[1], -1);
-    EXPECT_TRUE(gc_second_disc_of({}).empty());
 }
 
 // The disc a two-disc game changes to (runtime/gc/gc_disc.h): the same ID's
@@ -900,39 +900,6 @@ void test_gc_folder_skip_reason() {
     EXPECT_EQ(gc_folder_skip_reason("game.dec"), std::string("not an image RiftWii plays (it plays .iso, .gcm and .rvz)"));
 }
 
-void test_plan_over_usb() {
-    // XML -> plan -> replacement over a USB-mapped disc source, consumed
-    // through the read overlay. File-to-FST mapping is loader-side; here
-    // the planned file applies over the mapped bytes directly.
-    const std::string xml =
-        std::string("<wiidisc version=\"1\" root=\"/riivolution\">") +
-        "<options><section name=\"Mods\">"
-        "<option name=\"Mod\" default=\"1\">"
-        "<choice name=\"On\"><patch id=\"p\"/></choice>"
-        "</option></section></options>"
-        "<patch id=\"p\"><file disc=\"/DATA/sys.bin\" external=\"mod.bin\""
-        " offset=\"8\" length=\"16\" resize=\"false\" create=\"false\"/></patch>"
-        "</wiidisc>";
-    Package pkg; std::string err;
-    EXPECT_TRUE(parse_package(xml, pkg, err));
-    Plan plan; PlanOptions opts;
-    EXPECT_TRUE(plan_package(pkg, DiscIdentity{"ABCDEF", 0, 0}, opts, plan, err));
-    EXPECT_EQ(plan.files.size(), std::size_t(1));
-    EXPECT_EQ(plan.files[0].external, std::string("/riivolution/mod.bin"));
-    std::vector<std::uint8_t> orig(64);
-    for (std::size_t i = 0; i < orig.size(); ++i) orig[i] = static_cast<std::uint8_t>(i);
-    std::vector<std::uint8_t> mod(16, 0xA0);
-    UsbTestProvider provider(orig, {{"/riivolution/mod.bin", mod}});
-    std::unique_ptr<AppliedFile> applied;
-    EXPECT_TRUE(build_replacement(plan.files[0], provider, applied, err));
-    EXPECT_EQ(applied->size(), std::uint64_t(64));
-    std::vector<std::uint8_t> got(64, 0);
-    EXPECT_TRUE(applied->read(0, got.data(), got.size()));
-    std::vector<std::uint8_t> want = orig;
-    std::copy(mod.begin(), mod.end(), want.begin() + 8);
-    EXPECT_TRUE(got == want);
-}
-
 // An RVZ game's stub: two ranges of one file placed on an otherwise empty
 // disc, the file itself in two pieces on the device.
 void test_sparse_fragments() {
@@ -971,6 +938,40 @@ void test_sparse_fragments() {
     EXPECT_FALSE(build_sparse_fragments(stub, {{0x118240000ull, 0, 0x200}}, 0x118240000ull, list, error));
 }
 
+void test_unordered_sparse_fragments() {
+    constexpr std::uint32_t sector_count = kD2xFragmentLimit + 1;
+    UsbImage image;
+    image.pieces.push_back(big_piece(std::uint64_t(sector_count) * 512, 1000, {}));
+
+    // Even sectors followed by odd sectors exceed the limit in input order,
+    // but form one contiguous fragment when mapped in disc order.
+    std::vector<DiscRange> ranges;
+    for (std::uint32_t parity = 0; parity < 2; ++parity) {
+        for (std::uint32_t sector = parity; sector < sector_count; sector += 2) {
+            const std::uint64_t offset = std::uint64_t(sector) * 512;
+            ranges.push_back({offset, offset, 512});
+        }
+    }
+
+    D2xFragmentList list;
+    std::string error;
+    EXPECT_TRUE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 512, list, error));
+    EXPECT_TRUE(error.empty());
+    EXPECT_EQ(list.entries.size(), std::size_t(1));
+    if (list.entries.size() == 1) {
+        EXPECT_EQ(list.entries[0].offset, 0u);
+        EXPECT_EQ(list.entries[0].sector, 1000u);
+        EXPECT_EQ(list.entries[0].count, sector_count);
+    }
+    EXPECT_EQ(ranges[1].disc_offset, std::uint64_t(1024));
+    EXPECT_EQ(ranges[1].file_offset, std::uint64_t(1024));
+
+    // Gaps in disc order prevent merging, so the same count must still fail.
+    for (DiscRange& range : ranges) range.disc_offset *= 2;
+    EXPECT_FALSE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 1024, list, error));
+    EXPECT_EQ(error, std::string("USB image needs more than 20000 d2x fragments"));
+}
+
 // A Wii disc burned to a DVD in a USB DVD drive: one fragment in the
 // drive's 2048-byte sectors, sized by where the last partition ends.
 void test_raw_disc_fragments() {
@@ -997,7 +998,7 @@ void test_raw_disc_fragments() {
     D2xFragmentList list;
     EXPECT_TRUE(build_raw_disc_fragments(end, 2048, list, error));
     EXPECT_EQ(list.size, static_cast<std::uint32_t>(kSingle / 2048));
-    EXPECT_EQ(list.num, 1u);
+    EXPECT_EQ(list.entries.size(), 1u);
     EXPECT_EQ(list.entries[0].offset, 0u);
     EXPECT_EQ(list.entries[0].sector, 0u);
     EXPECT_EQ(list.entries[0].count, static_cast<std::uint32_t>((end + 2047) / 2048));
@@ -1016,21 +1017,124 @@ void test_raw_disc_fragments() {
     EXPECT_FALSE(build_raw_disc_fragments(kDual + 1, 2048, list, error));
 }
 
+void test_channel_partition_layout() {
+    std::vector<std::uint8_t> raw(512, 0);
+    be32(raw, 0, 2);
+    be32(raw, 4, 0x40020 / 4);
+    be32(raw, 0x20, 0xf800000 / 4);
+    be32(raw, 0x28, 0x1155d0000ull / 4);
+    be32(raw, 0x2c, 2);
+    std::array<std::uint8_t, 512> sector;
+    std::copy(raw.begin(), raw.end(), sector.begin());
+    const auto original = sector;
+    bool changed = false;
+    std::string error;
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(changed);
+    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, original.begin() + 0x28));
+    EXPECT_TRUE(std::equal(sector.begin() + 0x28, sector.begin() + 0x30, original.begin() + 0x20));
+    for (std::size_t i = 0; i < sector.size(); ++i)
+        if (i < 0x20 || i >= 0x30) EXPECT_EQ(sector[i], original[i]);
+    const auto corrected = sector;
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_FALSE(changed);
+    EXPECT_TRUE(sector == corrected);
+
+    // A game-only image gets a second alias to the real partition.
+    sector = original;
+    sector[3] = 1;
+    std::fill(sector.begin() + 0x28, sector.end(), 0);
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(sector[3], 2);
+    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, sector.begin() + 0x28));
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_FALSE(changed);
+
+    sector = original;
+    sector[3] = 61;
+    EXPECT_FALSE(second_game_partition(sector, 0x230480000ull, changed, error));
+    sector = original;
+    sector[7] = 0;
+    EXPECT_FALSE(second_game_partition(sector, 0x230480000ull, changed, error));
+    sector = original;
+    sector[11] = 1;
+    EXPECT_FALSE(second_game_partition(sector, 0x230480000ull, changed, error));
+    sector = original;
+    EXPECT_FALSE(second_game_partition(sector, 0x100000, changed, error));
+
+    // A game-only image whose scrubber left an old entry in the slot after
+    // the count (here the dropped channel partition's) still gets the alias.
+    sector = original;
+    sector[3] = 1;
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(sector[3], 2);
+    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, original.begin() + 0x20));
+    EXPECT_TRUE(std::equal(sector.begin() + 0x28, sector.begin() + 0x30, original.begin() + 0x20));
+    for (std::size_t i = 0x30; i < sector.size(); ++i) EXPECT_EQ(sector[i], original[i]);
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_FALSE(changed);
+}
+
+void test_replace_d2x_sector() {
+    D2xFragmentList list;
+    list.size = 1024;
+    list.entries = {{0, 1000, 600}, {700, 5000, 100}};
+    std::string error;
+    EXPECT_TRUE(replace_d2x_sector(list, 0x40000 / 512, 9000, error));
+    std::vector<std::uint8_t> encoded;
+    EXPECT_TRUE(list.encode(encoded, error));
+    EXPECT_EQ(list.entries.size(), 4u);
+    auto resolve = [&](std::uint32_t logical) {
+        for (const auto& entry : list.entries)
+            if (logical >= entry.offset && logical - entry.offset < entry.count)
+                return entry.sector + logical - entry.offset;
+        return 0u;
+    };
+    for (std::uint32_t i = 0; i < 1024; ++i) {
+        const std::uint32_t expected = i == 512 ? 9000 : i < 600 ? 1000 + i :
+                                       i >= 700 && i < 800 ? 5000 + i - 700 : 0;
+        EXPECT_EQ(resolve(i), expected);
+    }
+    EXPECT_TRUE(replace_d2x_sector(list, 511, 8999, error));
+    EXPECT_EQ(resolve(510), 1510u);
+    EXPECT_EQ(resolve(511), 8999u);
+    EXPECT_EQ(resolve(512), 9000u);
+    EXPECT_TRUE(list.encode(encoded, error));
+    EXPECT_TRUE(replace_d2x_sector(list, 650, 9100, error));
+    EXPECT_EQ(resolve(649), 0u);
+    EXPECT_EQ(resolve(650), 9100u);
+    EXPECT_EQ(resolve(651), 0u);
+    EXPECT_EQ(resolve(700), 5000u);
+    EXPECT_TRUE(list.encode(encoded, error));
+    EXPECT_FALSE(replace_d2x_sector(list, 1024, 1, error));
+    EXPECT_TRUE(replace_d2x_sector(list, 0, 0xffffffffu, error));
+    EXPECT_EQ(resolve(0), 0xffffffffu);
+    EXPECT_EQ(resolve(1), 1001u);
+    EXPECT_TRUE(list.encode(encoded, error));
+    D2xFragmentList invalid = list;
+    invalid.entries.push_back({512, 12, 1});
+    EXPECT_FALSE(replace_d2x_sector(invalid, 512, 9000, error));
+}
+
 }  // namespace
 
 int main() {
+    test_channel_partition_layout();
+    test_replace_d2x_sector();
     test_raw_disc_fragments();
     test_sparse_fragments();
+    test_unordered_sparse_fragments();
     test_basic();
     test_large_iso();
     test_large_wbfs();
+    test_fragmented_wbfs_near_four_gib();
     test_dual_layer_split_wbfs();
     test_single_layer_wbfs_size();
     test_collect_split_pieces();
     test_cios_readiness();
-    test_plan_over_usb();
     test_ciso_detection();
-    test_gc_second_disc_of();
     test_gc_disc_change_partner();
     test_gc_top_folder_probe();
     test_gc_folder_skip_reason();

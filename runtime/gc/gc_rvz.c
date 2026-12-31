@@ -4,6 +4,8 @@
  * calls beyond Zstandard's, like the rest of the GameCube blob. */
 #include "gc_rvz.h"
 
+#include "../rtbytes.h"
+
 #ifdef RT_TARGET_PPC
 void gc_io_checkpoint(void* io);
 /* Zstandard for the blob (runtime/resident/rt_zstd.c): addresses are
@@ -37,22 +39,9 @@ static int32_t gc_rvz_zstd_decode(uintptr_t dctx, uint8_t* dst, uint32_t capacit
 }
 #endif
 
-static uint32_t gc_rvz_be32(const uint8_t* p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-static void gc_rvz_copy_bytes(uint8_t* dst, const uint8_t* src, uint32_t n) {
-    while (n--) *dst++ = *src++;
-}
-
-static void gc_rvz_zero(uint8_t* dst, uint32_t n) {
-    while (n--) *dst++ = 0;
-}
-
-static int gc_rvz_fail(struct gc_rvz* rvz, uint32_t error, uint32_t offset) {
+static int gc_rvz_fail(struct gc_rvz* rvz, uint32_t error) {
     rvz->failures++;
     rvz->last_error = error;
-    rvz->last_failed_offset = offset;
     return 0;
 }
 
@@ -60,7 +49,7 @@ static int gc_rvz_fail(struct gc_rvz* rvz, uint32_t error, uint32_t offset) {
  * through the pieces the loader gave: one card request per piece, at
  * most GC_RVZ_REQUEST_SECTORS at a time. 1: read; 0: a sector outside
  * the pieces (*missing set) or a failed request. */
-static int gc_rvz_file_read(struct gc_rvz* rvz, void* io, uint32_t usb, const struct gc_rvz_extent* extents,
+static int gc_rvz_file_read(void* io, uint32_t usb, const struct gc_rvz_extent* extents,
                             uint32_t extent_count, uint32_t file_sector, uint32_t count, uintptr_t target,
                             int* missing) {
     *missing = 0;
@@ -81,7 +70,6 @@ static int gc_rvz_file_read(struct gc_rvz* rvz, void* io, uint32_t usb, const st
         n = piece->count - (file_sector - piece->file_sector);
         if (n > count) n = count;
         if (n > GC_RVZ_REQUEST_SECTORS) n = GC_RVZ_REQUEST_SECTORS;
-        rvz->card_requests++;
         if (!gc_rvz_device_read(io, usb, piece->device_sector + (file_sector - piece->file_sector), n, target))
             return 0;
         file_sector += n;
@@ -93,38 +81,37 @@ static int gc_rvz_file_read(struct gc_rvz* rvz, void* io, uint32_t usb, const st
 
 /* Group `group`'s two words from the table on the card: the sector that
  * holds them is read unless it is the one held. */
-static int gc_rvz_entry(struct gc_rvz* rvz, void* io, uint32_t group, uint32_t offset, uint32_t* word0,
+static int gc_rvz_entry(struct gc_rvz* rvz, void* io, uint32_t group, uint32_t* word0,
                         uint32_t* word1) {
     const uint32_t sector = group / GC_RVZ_ENTRIES_PER_SECTOR;
     const uint8_t* entry;
     if (rvz->entry_sector != sector) {
         int missing;
         rvz->entry_sector = GC_RVZ_NO_GROUP;  /* the buffer is about to change */
-        if (!gc_rvz_file_read(rvz, io, 0, gc_rvz_table_extents(rvz), rvz->table_extent_count, sector, 1,
+        if (!gc_rvz_file_read(io, 0, gc_rvz_table_extents(rvz), rvz->table_extent_count, sector, 1,
                               (uintptr_t)rvz->entries, &missing)) {
-            return gc_rvz_fail(rvz, missing ? GC_RVZ_ERR_EXTENT : GC_RVZ_ERR_TABLE, offset);
+            return gc_rvz_fail(rvz, missing ? GC_RVZ_ERR_EXTENT : GC_RVZ_ERR_TABLE);
         }
         rvz->entry_sector = sector;
         rvz->entry_loads++;
     }
     /* Big endian in the file, whatever reads it. */
     entry = (const uint8_t*)rvz->entries + 8u * (group % GC_RVZ_ENTRIES_PER_SECTOR);
-    *word0 = gc_rvz_be32(entry);
-    *word1 = gc_rvz_be32(entry + 4);
+    *word0 = rt_be32(entry);
+    *word1 = rt_be32(entry + 4);
     return 1;
 }
 
 /* Makes `group` the one `slot` holds: its stored bytes fetched and, when
  * compressed, decoded. `payload` is how much of the disc it holds. */
-static int gc_rvz_load(struct gc_rvz* rvz, void* io, struct gc_rvz_slot* slot, uint32_t group, uint32_t payload,
-                       uint32_t offset) {
+static int gc_rvz_load(struct gc_rvz* rvz, void* io, struct gc_rvz_slot* slot, uint32_t group, uint32_t payload) {
     uint32_t word0, word1, size, skip, sectors, room;
     uintptr_t target;
     int compressed;
     int missing;
     if (slot->group == group) return 1;
     slot->group = GC_RVZ_NO_GROUP;  /* its buffer is about to change */
-    if (!gc_rvz_entry(rvz, io, group, offset, &word0, &word1)) return 0;
+    if (!gc_rvz_entry(rvz, io, group, &word0, &word1)) return 0;
     size = word1 & GC_RVZ_SIZE_MASK;
     if (size == 0) {
         /* Every byte zero (WiaAndRvz.md: a group of size 0). */
@@ -141,18 +128,18 @@ static int gc_rvz_load(struct gc_rvz* rvz, void* io, struct gc_rvz_slot* slot, u
     compressed = (word1 & GC_RVZ_COMPRESSED) != 0;
     target = compressed ? rvz->stored_buffer : slot->buffer;
     room = compressed ? rvz->stored_bytes : slot->buffer_bytes;
-    if (target == 0 || sectors > room / GC_RVZ_SECTOR) return gc_rvz_fail(rvz, GC_RVZ_ERR_TOO_BIG, offset);
-    if (!gc_rvz_file_read(rvz, io, rvz->extents_on_usb, rvz->extents, rvz->extent_count, word0 >> 7, sectors,
+    if (target == 0 || sectors > room / GC_RVZ_SECTOR) return gc_rvz_fail(rvz, GC_RVZ_ERR_TOO_BIG);
+    if (!gc_rvz_file_read(io, rvz->extents_on_usb, rvz->extents, rvz->extent_count, word0 >> 7, sectors,
                           target, &missing)) {
-        return gc_rvz_fail(rvz, missing ? GC_RVZ_ERR_EXTENT : GC_RVZ_ERR_CARD, offset);
+        return gc_rvz_fail(rvz, missing ? GC_RVZ_ERR_EXTENT : GC_RVZ_ERR_CARD);
     }
     if (compressed) {
         int32_t got;
         if (rvz->dctx == 0) rvz->dctx = gc_rvz_zstd_init(rvz->dctx_buffer, rvz->dctx_bytes, io);
-        if (rvz->dctx == 0) return gc_rvz_fail(rvz, GC_RVZ_ERR_DECODER, offset);
+        if (rvz->dctx == 0) return gc_rvz_fail(rvz, GC_RVZ_ERR_DECODER);
         got = gc_rvz_zstd_decode(rvz->dctx, (uint8_t*)slot->buffer, slot->buffer_bytes,
                                  (const uint8_t*)(target + skip), size, io);
-        if (got < 0) return gc_rvz_fail(rvz, GC_RVZ_ERR_DECODE, offset);
+        if (got < 0) return gc_rvz_fail(rvz, GC_RVZ_ERR_DECODE);
         slot->data = slot->buffer;
         slot->bytes = (uint32_t)got;
     } else {
@@ -162,7 +149,7 @@ static int gc_rvz_load(struct gc_rvz* rvz, void* io, struct gc_rvz_slot* slot, u
     slot->packed = (word1 & GC_RVZ_PACKED) != 0;
     /* A packed stream's length says nothing of what it unpacks to; the
      * unpacking checks that itself. */
-    if (!slot->packed && slot->bytes < payload) return gc_rvz_fail(rvz, GC_RVZ_ERR_DATA, offset);
+    if (!slot->packed && slot->bytes < payload) return gc_rvz_fail(rvz, GC_RVZ_ERR_DATA);
     slot->group = group;
     rvz->groups_loaded++;
     return 1;
@@ -173,7 +160,7 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
     uint8_t* const start_dst = dst;
     const uint32_t start = offset;
     if (offset > rvz->disc_bytes || length > rvz->disc_bytes - offset || rvz->chunk_bytes == 0) {
-        return gc_rvz_fail(rvz, GC_RVZ_ERR_PAST_END, offset);
+        return gc_rvz_fail(rvz, GC_RVZ_ERR_PAST_END);
     }
     while (length != 0) {
         const uint32_t group = offset / rvz->chunk_bytes;
@@ -183,10 +170,10 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
         const uint32_t payload = left_on_disc < rvz->chunk_bytes ? left_on_disc : rvz->chunk_bytes;
         uint32_t n = payload - within;
         if (n > length) n = length;
-        if (group >= rvz->group_count) return gc_rvz_fail(rvz, GC_RVZ_ERR_PAST_END, offset);
-        if (!gc_rvz_load(rvz, io, slot, group, payload, offset)) return 0;
+        if (group >= rvz->group_count) return gc_rvz_fail(rvz, GC_RVZ_ERR_PAST_END);
+        if (!gc_rvz_load(rvz, io, slot, group, payload)) return 0;
         if (slot->data == 0) {
-            gc_rvz_zero(dst, n);
+            rt_clear_bytes(dst, n);
         } else if (slot->packed) {
             /* Unpacked straight into the game's buffer. GameCube padding
              * is generated from disc offsets: the group's start is where
@@ -200,10 +187,10 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
 #endif
             if (result != RTRVZ_OK) {
                 slot->group = GC_RVZ_NO_GROUP;
-                return gc_rvz_fail(rvz, GC_RVZ_ERR_DATA, offset);
+                return gc_rvz_fail(rvz, GC_RVZ_ERR_DATA);
             }
         } else {
-            gc_rvz_copy_bytes(dst, (const uint8_t*)(slot->data + within), n);
+            rt_copy_bytes(dst, (const uint8_t*)(slot->data + within), n);
         }
         dst += n;
         offset += n;
@@ -213,7 +200,7 @@ int gc_rvz_read(struct gc_rvz* rvz, void* io, uint32_t slot_index, uint8_t* dst,
      * first group. */
     if (start < GC_RVZ_HEADER_BYTES) {
         const uint32_t end = offset < GC_RVZ_HEADER_BYTES ? offset : GC_RVZ_HEADER_BYTES;
-        gc_rvz_copy_bytes(start_dst, rvz->header + start, end - start);
+        rt_copy_bytes(start_dst, rvz->header + start, end - start);
     }
     return 1;
 }

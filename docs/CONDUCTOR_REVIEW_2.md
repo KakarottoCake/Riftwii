@@ -908,10 +908,10 @@ plan's own `<file>` patches. Semantics follow the patch-format wiki:
   creates it with `create` (missing directories included, through
   section 18). A rooted folder that is not on the disc is an error
   unless `create`.
-- An empty `disc` is a filename search: every external file replaces
-  every disc file of that name, anywhere; subfolders are not entered. A
-  bare name is treated the same way (the wiki gives `recursive` a
-  meaning only for rooted paths, and no meaning for a bare folder name).
+- An empty `disc` or a bare folder name searches by filename. As in
+  Dolphin's `RiivolutionPatcher.cpp`, each external file replaces only
+  the first file of that name in disc table order, ignoring ASCII case.
+  With `recursive`, the search includes files in external subfolders.
 - `resize` and `length` carry over to each file.
 External entries are visited in ASCII-folded name order so the card's
 directory order never matters. `ContentProvider` gained
@@ -1012,8 +1012,8 @@ Applied, each verified first:
 - Folder expansion resolved every entry from the FST root; a
   directory's children are now listed once. Trailing slashes and the
   root as the external folder are handled.
-- A bare `<file>` name with several disc matches was refused; every
-  match is patched now, as a by-name `<folder>` does.
+- A bare `<file>` name now patches only the first match in disc table
+  order, ignoring ASCII case, as Dolphin does for both kinds of search.
 - Files of 0 bytes (mods null videos this way) were refused; allowed. A
   32-bit size could wrap in the window cursor; widened. Relocations
   look the path up case-insensitively as a fallback.

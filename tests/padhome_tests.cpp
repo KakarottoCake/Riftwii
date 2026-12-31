@@ -6,6 +6,7 @@
 // the buttons and sticks it carries (on the Classic Controller and on its
 // Wii Remote, with the pointer), whether part 1 stays on in a game after a
 // stand-in, and the float bits it writes.
+#include "gcwii_pads.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -21,29 +22,10 @@ static int g_failures = 0;
 namespace {
 
 constexpr std::uint32_t kGcCombo = 0x1070;  // Start, L, R, Z
-constexpr std::uint32_t kGcA = 0x0100;
-constexpr std::uint32_t kGcStart = 0x1000;
-constexpr std::uint32_t kGcUp = 0x0008;
 // Ticks, as the loader fills them in at 1 tick a millisecond for the tests.
 constexpr std::uint32_t kHold = 2000, kPress = 600, kWait = 1500, kLinger = 300;
-
-struct Pads {
-    std::uint8_t s[48];
-    Pads() {
-        std::memset(s, 0, sizeof s);
-        for (int i = 0; i < 4; ++i) s[i * 12 + 10] = 0xFF;  // nothing plugged in
-    }
-    // Port `port` plugged in, with these buttons and its stick.
-    Pads& port(int port, std::uint32_t buttons, int x = 0, int y = 0) {
-        std::uint8_t* p = s + port * 12;
-        p[0] = static_cast<std::uint8_t>(buttons >> 8);
-        p[1] = static_cast<std::uint8_t>(buttons);
-        p[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(x));
-        p[3] = static_cast<std::uint8_t>(static_cast<std::int8_t>(y));
-        p[10] = 0;
-        return *this;
-    }
-};
+// The pointer's move by time: ticks in 1/256 of a frame, and in a frame.
+constexpr std::uint32_t kSlice = 1, kFrame = 256 * kSlice;
 
 rthome Fresh() {
     rthome h;
@@ -52,6 +34,7 @@ rthome Fresh() {
     h.press = kPress;
     h.wait = kWait;
     h.linger = kLinger;
+    h.slice = kSlice;
     h.channel = RTHOME_NO_CHANNEL;
     return h;
 }
@@ -180,6 +163,30 @@ void TestEvenTicks() {
     EXPECT_EQ(h.phase, RTHOME_OPEN);
 }
 
+// One PADRead sample at `t` on port 1, then the Classic and Remote words
+// worked out from it.
+struct Sample {
+    std::uint32_t hold, trig, release, remote_hold, remote_trig, remote_release;
+    std::int32_t axes[6], pointer[2];
+};
+Sample Read(rthome& h, std::uint32_t t, std::uint32_t buttons, int x = 0, int y = 0) {
+    Sample s;
+    rthome_pads(&h, Pads().port(1, buttons, x, y).s, t);
+    rthome_classic(&h, t, &s.hold, &s.trig, &s.release, s.axes);
+    rthome_remote(&h, &s.remote_hold, &s.remote_trig, &s.remote_release, s.pointer);
+    return s;
+}
+
+// An open menu, the combo let go and nothing held.
+rthome OpenMenu() {
+    rthome h = Fresh();
+    HoldCombo(h, 0, 2016);
+    (void)rthome_stand_in(&h, 2016 + kPress);
+    rthome_menu_frame(&h, 2700);
+    (void)Read(h, 2700, 0);
+    return h;
+}
+
 // A Virtual Console game's Operations Guide: A on it, HBMCalc stops, and
 // the stand-in must stay so the guide can be used and closed (Cruis'n USA,
 // d2x Dolphin, 27 Oct). HOME closes it; the menu not coming back ends the
@@ -188,23 +195,18 @@ void TestOperationsGuide() {
     rthome h = Fresh();
     HoldCombo(h, 0, 2016);
     (void)rthome_stand_in(&h, 2000 + kPress);
-    std::uint32_t hold, trig, release;
-    std::int32_t axes[6];
     std::uint32_t t = 2700;
     for (; t < 3000; t += 16) rthome_menu_frame(&h, t);
-    rthome_pads(&h, Pads().port(1, 0).s, t);
-    rthome_classic(&h, t, &hold, &trig, &release, axes);
-    rthome_pads(&h, Pads().port(1, kGcA).s, t + 16);  // A on Operations Guide
-    rthome_classic(&h, t + 16, &hold, &trig, &release, axes);
-    EXPECT_EQ(trig, RTHOME_CL_A);
+    (void)Read(h, t, 0);
+    const Sample guide = Read(h, t + 16, kGcA);
+    EXPECT_EQ(guide.trig, RTHOME_CL_A);
     rthome_selected(&h, 3);                         // the menu ends on the Operations Guide
     rthome_menu_frame(&h, t + 16);                  // the menu's last frame
     EXPECT_EQ(rthome_stand_in(&h, t + 16 + kLinger), 0u);  // HBMCalc stopped: aside, still there
     EXPECT_EQ(h.phase, RTHOME_ASIDE);
     EXPECT_EQ(rthome_stand_in(&h, t + 60000), 0u);  // a minute in the guide: still there
-    rthome_pads(&h, Pads().port(1, kGcStart).s, t + 60016);  // Start: HOME closes the guide
-    rthome_classic(&h, t + 60016, &hold, &trig, &release, axes);
-    EXPECT_EQ(trig, RTHOME_CL_HOME);
+    const Sample close = Read(h, t + 60016, kGcStart);
+    EXPECT_EQ(close.trig, RTHOME_CL_HOME);
     EXPECT_EQ(rthome_stand_in(&h, t + 60016 + kWait - 1), 0u);
     EXPECT_EQ(rthome_stand_in(&h, t + 60016 + kWait), RTHOME_NO_CHANNEL);  // back in the game
     // The guide closing back into the menu: open again, as before.
@@ -212,8 +214,7 @@ void TestOperationsGuide() {
     HoldCombo(g, 0, 2016);
     (void)rthome_stand_in(&g, 2000 + kPress);
     rthome_menu_frame(&g, 2700);
-    rthome_pads(&g, Pads().port(1, kGcA).s, 2716);
-    rthome_classic(&g, 2716, &hold, &trig, &release, axes);
+    (void)Read(g, 2716, kGcA);
     rthome_selected(&g, 3);
     EXPECT_EQ(rthome_stand_in(&g, 2700 + kLinger), 0u);
     EXPECT_EQ(g.phase, RTHOME_ASIDE);
@@ -238,13 +239,9 @@ void TestClosedByHome() {
     rthome h = Fresh();
     HoldCombo(h, 0, 2016);
     (void)rthome_stand_in(&h, 2000 + kPress);
-    std::uint32_t hold, trig, release;
-    std::int32_t axes[6];
     rthome_menu_frame(&h, 2700);
-    rthome_pads(&h, Pads().port(1, 0).s, 2716);
-    rthome_classic(&h, 2716, &hold, &trig, &release, axes);
-    rthome_pads(&h, Pads().port(1, kGcStart).s, 2732);
-    rthome_classic(&h, 2732, &hold, &trig, &release, axes);
+    (void)Read(h, 2716, 0);
+    (void)Read(h, 2732, kGcStart);
     rthome_menu_frame(&h, 2748);
     EXPECT_EQ(rthome_stand_in(&h, 2748 + kLinger), RTHOME_NO_CHANNEL);
     EXPECT_EQ(h.phase, RTHOME_DONE);
@@ -255,64 +252,34 @@ void TestButtonsInTheMenu() {
     HoldCombo(h, 0, 2016);
     (void)rthome_stand_in(&h, 2016 + kPress);
     rthome_menu_frame(&h, 2700);
-    std::uint32_t hold, trig, release;
-    std::int32_t axes[6];
-    rthome_classic(&h, 2700, &hold, &trig, &release, axes);  // HOME let go after the press
+    Sample sample{};
+    rthome_classic(&h, 2700, &sample.hold, &sample.trig, &sample.release, sample.axes);  // HOME let go
     // Start is still held from the combo: it doesn't close the menu.
-    rthome_pads(&h, Pads().port(1, kGcStart).s, 2716);
-    rthome_classic(&h, 2716, &hold, &trig, &release, axes);
-    EXPECT_EQ(hold, 0u);
+    sample = Read(h, 2716, kGcStart);
+    EXPECT_EQ(sample.hold, 0u);
     // Let go, then A and Up pressed.
     rthome_pads(&h, Pads().port(1, 0).s, 2732);
-    rthome_pads(&h, Pads().port(1, kGcA | kGcUp, 50, -80).s, 2748);
-    rthome_classic(&h, 2748, &hold, &trig, &release, axes);
-    EXPECT_EQ(hold, RTHOME_CL_A | RTHOME_CL_UP);
-    EXPECT_EQ(trig, RTHOME_CL_A | RTHOME_CL_UP);
-    EXPECT_EQ(axes[0], (50 - 10) * RTHOME_AXIS_FULL / 62);
-    EXPECT_EQ(axes[1], -RTHOME_AXIS_FULL);  // past full tilt
+    sample = Read(h, 2748, kGcA | kGcUp, 50, -80);
+    EXPECT_EQ(sample.hold, RTHOME_CL_A | RTHOME_CL_UP);
+    EXPECT_EQ(sample.trig, RTHOME_CL_A | RTHOME_CL_UP);
+    EXPECT_EQ(sample.axes[0], (50 - 10) * RTHOME_AXIS_FULL / 62);
+    EXPECT_EQ(sample.axes[1], -RTHOME_AXIS_FULL);  // past full tilt
     // A second read before the next PADRead: the same words, A still newly
     // pressed (Naruto reads the channel twice a frame; the HOME Menu acts on
     // newly pressed buttons).
-    rthome_classic(&h, 2750, &hold, &trig, &release, axes);
-    EXPECT_EQ(trig, RTHOME_CL_A | RTHOME_CL_UP);
+    rthome_classic(&h, 2750, &sample.hold, &sample.trig, &sample.release, sample.axes);
+    EXPECT_EQ(sample.trig, RTHOME_CL_A | RTHOME_CL_UP);
     // The next sample, the same buttons: held, not pressed again.
-    rthome_pads(&h, Pads().port(1, kGcA | kGcUp, 50, -80).s, 2764);
-    rthome_classic(&h, 2764, &hold, &trig, &release, axes);
-    EXPECT_EQ(trig, 0u);
+    sample = Read(h, 2764, kGcA | kGcUp, 50, -80);
+    EXPECT_EQ(sample.trig, 0u);
     // Start now presses HOME: the menu closes on it.
-    rthome_pads(&h, Pads().port(1, kGcStart).s, 2780);
-    rthome_classic(&h, 2780, &hold, &trig, &release, axes);
-    EXPECT_EQ(hold, RTHOME_CL_HOME);
-    EXPECT_EQ(release, RTHOME_CL_A | RTHOME_CL_UP);
+    sample = Read(h, 2780, kGcStart);
+    EXPECT_EQ(sample.hold, RTHOME_CL_HOME);
+    EXPECT_EQ(sample.release, RTHOME_CL_A | RTHOME_CL_UP);
     // The stick at rest reads 0.
-    rthome_pads(&h, Pads().port(1, 0, 6, -7).s, 2796);
-    rthome_classic(&h, 2796, &hold, &trig, &release, axes);
-    EXPECT_EQ(axes[0], 0);
-    EXPECT_EQ(axes[1], 0);
-}
-
-// One PADRead sample at `t` on port 1, then the Classic and Remote words
-// worked out from it.
-struct Sample {
-    std::uint32_t hold, trig, release, remote_hold, remote_trig, remote_release;
-    std::int32_t axes[6], pointer[2];
-};
-Sample Read(rthome& h, std::uint32_t t, std::uint32_t buttons, int x = 0, int y = 0) {
-    Sample s;
-    rthome_pads(&h, Pads().port(1, buttons, x, y).s, t);
-    rthome_classic(&h, t, &s.hold, &s.trig, &s.release, s.axes);
-    rthome_remote(&h, &s.remote_hold, &s.remote_trig, &s.remote_release, s.pointer);
-    return s;
-}
-
-// An open menu, the combo let go and nothing held.
-rthome OpenMenu() {
-    rthome h = Fresh();
-    HoldCombo(h, 0, 2016);
-    (void)rthome_stand_in(&h, 2016 + kPress);
-    rthome_menu_frame(&h, 2700);
-    (void)Read(h, 2700, 0);
-    return h;
+    sample = Read(h, 2796, 0, 6, -7);
+    EXPECT_EQ(sample.axes[0], 0);
+    EXPECT_EQ(sample.axes[1], 0);
 }
 
 // The Wii Remote side: Bomberman Blast opens its HOME Menu on the Remote's
@@ -347,7 +314,8 @@ void TestRemoteSide() {
 }
 
 // The pointer: from the screen's centre, full tilt crosses half the screen
-// in 16 samples, and it stays on the screen; stick up points up (y falls).
+// in 16 frames (a read a frame here), and it stays on the screen; stick up
+// points up (y falls).
 void TestPointer() {
     rthome h = OpenMenu();
     std::uint32_t hold, trig, release;
@@ -356,16 +324,16 @@ void TestPointer() {
     EXPECT_EQ(pointer[0], 0);
     EXPECT_EQ(pointer[1], 0);
     Sample s{};
-    std::uint32_t t = 2716;
-    for (int i = 0; i < 16; ++i, t += 16) s = Read(h, t, 0, 80, 0);  // full right
+    std::uint32_t t = 2700 + kFrame;
+    for (int i = 0; i < 16; ++i, t += kFrame) s = Read(h, t, 0, 80, 0);  // full right
     EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 2);
-    for (int i = 0; i < 40; ++i, t += 16) s = Read(h, t, 0, 80, 0);
+    for (int i = 0; i < 40; ++i, t += kFrame) s = Read(h, t, 0, 80, 0);
     EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL);  // the right edge
-    for (int i = 0; i < 8; ++i, t += 16) s = Read(h, t, 0, 0, 80);  // full up
+    for (int i = 0; i < 8; ++i, t += kFrame) s = Read(h, t, 0, 0, 80);  // full up
     EXPECT_EQ(s.pointer[1], -RTHOME_POINTER_FULL / 4);
-    // A second read of one sample doesn't move it again.
+    // A second read of one sample at the same moment doesn't move it again.
     std::int32_t again[2];
-    rthome_classic(&h, t, &hold, &trig, &release, s.axes);
+    rthome_classic(&h, t - kFrame, &hold, &trig, &release, s.axes);
     rthome_remote(&h, &hold, &trig, &release, again);
     EXPECT_EQ(again[1], s.pointer[1]);
     // At rest it stays.
@@ -377,6 +345,138 @@ void TestPointer() {
     g.pointer[0] = 1234;
     HoldCombo(g, 0, 2016);
     EXPECT_EQ(g.pointer[0], 0);
+}
+
+// A read of the stand-in, with no new sample since the last.
+Sample ReadAgain(rthome& h, std::uint32_t t) {
+    Sample s;
+    rthome_classic(&h, t, &s.hold, &s.trig, &s.release, s.axes);
+    rthome_remote(&h, &s.remote_hold, &s.remote_trig, &s.remote_release, s.pointer);
+    return s;
+}
+
+// The pointer moves by time, not by sample (awesome, 14 Dec: New Super Mario
+// Bros. Wii, whose HOME Menu got one or two samples a frame at random, the
+// pointer one or two steps a frame).
+void TestPointerByTime() {
+    {
+        // One or two samples a frame: the same move every frame.
+        rthome h = OpenMenu();
+        Sample s{};
+        std::int32_t was = 0;
+        for (int i = 0; i < 12; ++i) {
+            const std::uint32_t t = 2700 + kFrame * (1 + static_cast<std::uint32_t>(i));
+            if (i % 3 != 0) rthome_pads(&h, Pads().port(1, 0, 80, 0).s, t - kFrame / 2);  // a second sample between reads
+            s = Read(h, t, 0, 80, 0);
+            EXPECT_EQ(s.pointer[0] - was, RTHOME_POINTER_FULL / 32);
+            was = s.pointer[0];
+        }
+    }
+    {
+        // Two reads a frame, of one sample or of two: half a frame's move each.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2700 + kFrame, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        s = ReadAgain(h, 2700 + kFrame + kFrame / 2);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32 + RTHOME_POINTER_FULL / 64);
+        s = Read(h, 2700 + 2 * kFrame, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], 2 * (RTHOME_POINTER_FULL / 32));
+        // A second read at the same moment, an odd tick, doesn't (CodeRabbit CLI).
+        const std::uint32_t odd = 2700 + 2 * kFrame + 1;
+        s = ReadAgain(h, odd);
+        const std::int32_t at_odd = s.pointer[0];
+        s = ReadAgain(h, odd);
+        EXPECT_EQ(s.pointer[0], at_odd);
+        // A read a frame later with no new sample still moves, by the last one.
+        s = ReadAgain(h, 2700 + 3 * kFrame);
+        EXPECT_EQ(s.pointer[0], 3 * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // A long gap counts for RTHOME_POINTER_GAP_FRAMES frames, no more.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2700 + kFrame, 0, 80, 0);
+        s = Read(h, 2700 + kFrame + 25 * kFrame / 2, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], static_cast<std::int32_t>(1 + RTHOME_POINTER_GAP_FRAMES) * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // A slight push moves as it did a sample at a time, once a frame: a
+        // tilt of 33 is 16.5 a frame, shown as 16, and back again to 0.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2700 + kFrame, 0, 18, 0);
+        EXPECT_EQ(s.axes[0], 33);
+        EXPECT_EQ(s.pointer[0], 16);
+        s = Read(h, 2700 + 2 * kFrame, 0, -18, 0);
+        EXPECT_EQ(s.pointer[0], 0);
+    }
+    {
+        // Close reads lose nothing either: the smallest tilt past the dead
+        // zone (4, 2 a frame), read after 3/4 of a frame and after 1/4 more,
+        // moves 2 in the frame, as one read a frame on does (CodeRabbit CLI).
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2700 + 3 * kFrame / 4, 0, 11, 0);
+        EXPECT_EQ(s.axes[0], 4);
+        EXPECT_EQ(s.pointer[0], 1);
+        s = Read(h, 2700 + kFrame, 0, 11, 0);
+        EXPECT_EQ(s.pointer[0], 2);
+    }
+    {
+        // Reads every 5/8 of a frame: 80 a read, 640 in 5 frames.
+        rthome h = OpenMenu();
+        Sample s{};
+        for (std::uint32_t t = 2700 + 5 * kFrame / 8; t <= 2700 + 5 * kFrame; t += 5 * kFrame / 8) s = Read(h, t, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], 5 * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // With the console's 256th of a frame (3,955 ticks, as the loader
+        // gives it), a frame's time (1,012,500 ticks) in two reads (607,500
+        // and 405,000) moves full tilt the whole 128, as one read does: the
+        // ticks short of a whole 256th count at the next read (CodeRabbit CLI).
+        rthome h = OpenMenu();
+        h.slice = 3955;
+        Sample s = Read(h, 2700 + 607500, 0, 80, 0);
+        s = Read(h, 2700 + 1012500, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        rthome g = OpenMenu();
+        g.slice = 3955;
+        s = Read(g, 2700 + 1012500, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        // And no tick counts twice: after 205,664 ticks (52 256ths and 4
+        // ticks) full tilt moves 26, and a second read at that moment moves
+        // nothing (CodeRabbit on GitHub: with a frame's ticks, the time used
+        // was rounded down, and the second read moved again).
+        rthome f = OpenMenu();
+        f.slice = 3955;
+        s = Read(f, 2700 + 205664, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], 26);
+        s = ReadAgain(f, 2700 + 205664);
+        EXPECT_EQ(s.pointer[0], 26);
+    }
+    {
+        // No slice from the loader: a frame's move each read.
+        rthome h = OpenMenu();
+        h.slice = 0;
+        Sample s = Read(h, 2716, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        s = ReadAgain(h, 2800);
+        EXPECT_EQ(s.pointer[0], 2 * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // The next stand-in starts at the centre, and the time since the
+        // last one's menu doesn't move it: its reads while it presses HOME
+        // have the sticks at rest, the combo's stick held or not.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2716, 0, 80, 0);
+        rthome g = h;
+        g.phase = RTHOME_DONE;
+        rthome_pads(&g, Pads().port(1, 0).s, 5000);  // let go: armed again
+        HoldCombo(g, 5016, 7100);
+        EXPECT_EQ(g.phase, RTHOME_PRESSING);
+        s = ReadAgain(g, 7100);
+        EXPECT_EQ(s.pointer[0], 0);
+        rthome_pads(&g, Pads().port(1, kGcCombo, 80, 0).s, 7116);
+        s = ReadAgain(g, 7116);
+        EXPECT_EQ(s.pointer[0], 0);
+    }
 }
 
 // After each stand-in, whether part 1 stays on in this game (rthome_keep).
@@ -447,6 +547,51 @@ void TestReadsPads() {
     EXPECT_TRUE(rthome_reads_pads(&v, 5000 + kWindow - 1, kWindow));
     EXPECT_TRUE(!rthome_reads_pads(&v, 5000 + kWindow, kWindow));  // the menu has closed
     EXPECT_TRUE(!rthome_reads_pads(&v, 60000, kWindow));            // a loading screen later
+    // The time base wraps round (about every 70 seconds on the console): a
+    // menu seen to close stays closed when the low word comes back round to
+    // its last frame. The PADReads and probes in between see it close.
+    (void)rthome_stand_in(&v, 5000 + kWindow);  // within the linger: not yet
+    EXPECT_EQ(v.menu_over, 0u);
+    (void)rthome_stand_in(&v, 5000 + kLinger);
+    EXPECT_EQ(v.menu_over, v.menu_seen);
+    EXPECT_TRUE(!rthome_reads_pads(&v, 5000, kWindow));       // wrapped round to its last frame
+    EXPECT_TRUE(!rthome_reads_pads(&v, 5000 + 50, kWindow));
+    rthome_menu_frame(&v, 5000 + 40);  // the menu again, on a later lap
+    EXPECT_TRUE(rthome_reads_pads(&v, 5000 + 50, kWindow));
+    (void)rthome_stand_in(&v, 5000 + 50);  // a probe while it runs: still running
+    EXPECT_TRUE(rthome_reads_pads(&v, 5000 + 50, kWindow));
+    // Near the wrap itself: the frame's time and the probe's straddle it.
+    rthome w = Fresh();
+    rthome_menu_frame(&w, 0xFFFFFFF0u);
+    (void)rthome_stand_in(&w, 0x10u);  // 32 ticks later
+    EXPECT_TRUE(rthome_reads_pads(&w, 0x10u, kWindow));
+    (void)rthome_stand_in(&w, 0xFFFFFFF0u + kLinger);
+    EXPECT_TRUE(!rthome_reads_pads(&w, 0xFFFFFFF0u + 20u, kWindow));  // the next lap
+}
+
+// The pad code's own check between PADReads (the Classic Controllers'):
+// the menu runs within the whole linger, and a menu seen to close stays
+// closed when the time base wraps round to its last frame.
+void TestMenuRuns() {
+    rthome h = Fresh();
+    EXPECT_TRUE(!rthome_menu_runs(&h, 1000, kLinger));  // no menu yet
+    rthome_menu_frame(&h, 5000);
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000, kLinger));
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000 + kLinger - 1, kLinger));  // past the probes' window, still running
+    EXPECT_TRUE(!rthome_menu_runs(&h, 5000 + kLinger, kLinger));
+    (void)rthome_stand_in(&h, 5000 + kLinger - 1);  // a PADRead within the linger: nothing noted
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000 + 10, kLinger));
+    (void)rthome_stand_in(&h, 5000 + kLinger);  // the PADRead that sees it close
+    EXPECT_TRUE(!rthome_menu_runs(&h, 5000, kLinger));                // wrapped round to its last frame
+    EXPECT_TRUE(!rthome_menu_runs(&h, 5000 + kLinger - 1, kLinger));
+    rthome_menu_frame(&h, 5000 + 40);  // the menu again, on a later lap
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000 + 50, kLinger));
+    // Near the wrap itself: the frame's time and the check's straddle it.
+    rthome w = Fresh();
+    rthome_menu_frame(&w, 0xFFFFFFF0u);
+    EXPECT_TRUE(rthome_menu_runs(&w, 0x10u, kLinger));  // across the wrap itself
+    (void)rthome_stand_in(&w, 0xFFFFFFF0u + kLinger);
+    EXPECT_TRUE(!rthome_menu_runs(&w, 0xFFFFFFF0u, kLinger));  // the next lap
 }
 
 void TestFloatBits() {
@@ -469,9 +614,6 @@ void TestFloatBits() {
 
 }  // namespace
 
-// The stand-in's raw status (KPADGetUnifiedWpadStatus), as Mario Kart Wii
-// reads a Classic Controller: no error, device 2, a Classic format, the
-// buttons big-endian; the rest at rest, whatever the buffer held before.
 // With `announce`, the stand-in is there with nothing pressed first, then
 // HOME is newly pressed and held for `press`: Naruto Shippuden: Clash of
 // Ninja Revolution III takes no new press on the frame a controller appears.
@@ -481,19 +623,13 @@ static void TestAnnounce() {
     HoldCombo(h, 1000, 3100);
     EXPECT_EQ(h.phase, RTHOME_PRESSING);
     const std::uint32_t start = h.since & ~1u;
-    std::uint32_t hold, trig, release, remote_hold, remote_trig, remote_release;
-    std::int32_t axes[6], pointer[2];
-    rthome_pads(&h, Pads().port(1, kGcCombo).s, start + 100);
-    rthome_classic(&h, start + 100, &hold, &trig, &release, axes);
-    rthome_remote(&h, &remote_hold, &remote_trig, &remote_release, pointer);
-    EXPECT_EQ(hold, 0u);
-    EXPECT_EQ(remote_hold, 0u);
-    rthome_pads(&h, Pads().port(1, kGcCombo).s, start + 250);
-    rthome_classic(&h, start + 250, &hold, &trig, &release, axes);
-    rthome_remote(&h, &remote_hold, &remote_trig, &remote_release, pointer);
-    EXPECT_EQ(hold, RTHOME_CL_HOME);
-    EXPECT_EQ(trig, RTHOME_CL_HOME);  // newly pressed, a sample after the stand-in appeared
-    EXPECT_EQ(remote_trig, RTHOME_WR_HOME);
+    const Sample early = Read(h, start + 100, kGcCombo);
+    EXPECT_EQ(early.hold, 0u);
+    EXPECT_EQ(early.remote_hold, 0u);
+    const Sample pressed = Read(h, start + 250, kGcCombo);
+    EXPECT_EQ(pressed.hold, RTHOME_CL_HOME);
+    EXPECT_EQ(pressed.trig, RTHOME_CL_HOME);  // newly pressed, a sample after the stand-in appeared
+    EXPECT_EQ(pressed.remote_trig, RTHOME_WR_HOME);
     // The press lasts `press` after the announcement, not from the start.
     EXPECT_EQ(rthome_stand_in(&h, start + 700), 0u);
     EXPECT_EQ(h.phase, RTHOME_PRESSING);
@@ -522,6 +658,9 @@ static void TestConnectChange() {
     EXPECT_EQ(join, 2u);
 }
 
+// The stand-in's raw status (KPADGetUnifiedWpadStatus), as Mario Kart Wii
+// reads a Classic Controller: no error, device 2, a Classic format, the
+// buttons big-endian; the rest at rest, whatever the buffer held before.
 static void TestWpadStatus() {
     std::uint8_t entry[RTHOME_WPAD_STATUS_BYTES + 4];
     for (std::uint8_t& b : entry) b = 0xAA;
@@ -554,8 +693,10 @@ int main() {
     TestButtonsInTheMenu();
     TestRemoteSide();
     TestPointer();
+    TestPointerByTime();
     TestKeep();
     TestReadsPads();
+    TestMenuRuns();
     TestFloatBits();
     TestWpadStatus();
     TestConnectChange();

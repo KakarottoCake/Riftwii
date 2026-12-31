@@ -11,17 +11,23 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
 
+#include "covers.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "menutheme.hpp"
 #include "riftwii/canvas.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/inputicons.hpp"
+#include "riftwii/menuheap.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "riftwii/theme.hpp"
+#include "stash.hpp"
+#include "zstd.h"
 
 namespace riftwii::wii::skin {
 
@@ -29,43 +35,98 @@ Tex tile, tileOver, coverTile, coverTileOver, roundBtn, roundBtnOver, pill, pill
     stepBack, stepBackOver, stepForward, stepForwardOver, switchOn, switchOff,
     panelGame, panelSettings, popup, bar, bannerStripes, arrowLeft, arrowLeftOver, arrowRight, arrowRightOver, iconDrives,
     scrollUp, scrollUpOver, scrollDown, scrollDownOver,
-    iconGear, iconDisc, discCase, blankCover, iconSearch, iconStar, iconStarOn, hand[4];
+    iconGear, iconDisc, iconStore, discChannel, discChannelDisc, discCase, blankCover, blankBack, iconSearch, iconStar, iconStarOn, hand[4];
 
-// Textures and the menu font live below the MEM2 arena's low end, taken
-// once and never freed: the menu keeps them until the game replaces all of
-// memory, and the MEM1 heap stays for scans, packs and fragment lists.
-// The menu thread and the GUI thread both take memory here (the USB drive
-// pick against box art and cover slots), so reading the arena's low end
-// and moving it is one step with interrupts off: two callers could
-// otherwise be handed the same block.
-u8* Mem2Alloc(std::size_t bytes) {
-    u32 level;
-    _CPU_ISR_Disable(level);
-    const u32 lo = (reinterpret_cast<u32>(SYS_GetArena2Lo()) + 31) & ~31u;
-    const u32 size = (bytes + 31) & ~std::size_t(31);
-    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
-    u8* out = nullptr;
-    if (lo <= hi && size <= hi - lo) {
-        SYS_SetArena2Lo(reinterpret_cast<void*>(lo + size));
-        out = reinterpret_cast<u8*>(lo);
-    }
-    _CPU_ISR_Restore(level);
-    return out;
+// Share the low end with _sbrk_r instead of fencing off a fixed pool:
+// malloc can grow into any unclaimed room, and plugins still own the high
+// end. Protect both the free list and the arena with the same interrupt
+// lock as heap growth, across the menu, GUI and cover loader threads.
+namespace {
+MenuHeap g_menu_heap;
+
+// Who holds each Mem2Alloc block, for the memory log. Its table comes from
+// MEM2 itself (the first block taken, kept for good), not .bss, which is
+// MEM1's.
+Mem2Ledger g_ledger;
+bool g_ledger_table_tried = false;
+// The menu's blocks: about 150 with a large library (cover reserves, box and
+// 3D cover slots, fonts, sounds); past this they still count, but a block
+// given back is not taken off its part.
+constexpr std::size_t kLedgerBlocks = 512;
+
+// Interrupts off. nullptr when MEM2 is full.
+u8* TakeFromArena(std::size_t bytes) {
+    auto low = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Lo());
+    const auto high = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Hi());
+    u8* block = g_menu_heap.allocate(bytes, low, high);
+    if (block) SYS_SetArena2Lo(reinterpret_cast<void*>(low));
+    return block;
 }
 
-// Gives back what Mem2Alloc took for `block`, when nothing was taken after
-// it (the arena only moves one way): the theme browser's blocks come and go
-// with its page. False when something was (a cover slot, the heap growing
-// into MEM2), so the block stays, and its owner keeps it for the next visit.
-bool Mem2Release(u8* block, std::size_t bytes) {
-    if (!block) return false;
+}  // namespace
+
+std::size_t Mem2Free() {
+    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
+    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
+    return hi > lo ? hi - lo : 0;
+}
+
+u8* Mem2Alloc(std::size_t bytes, Mem2Part part) {
     u32 level;
     _CPU_ISR_Disable(level);
-    const u32 size = (bytes + 31) & ~std::size_t(31);
-    const bool on_top = reinterpret_cast<u32>(SYS_GetArena2Lo()) == reinterpret_cast<u32>(block) + size;
-    if (on_top) SYS_SetArena2Lo(block);
+    if (!g_ledger_table_tried) {
+        g_ledger_table_tried = true;
+        const std::size_t table_bytes = kLedgerBlocks * sizeof(Mem2Block);
+        u8* table = TakeFromArena(table_bytes);
+        if (table) {
+            g_ledger.attach(reinterpret_cast<Mem2Block*>(table), kLedgerBlocks);
+            g_ledger.add(reinterpret_cast<u32>(table), static_cast<u32>(table_bytes), Mem2Part::MemoryLog);
+        }
+    }
+    u8* block = TakeFromArena(bytes);
+    if (block) g_ledger.add(reinterpret_cast<u32>(block), static_cast<u32>((bytes + 31) & ~std::size_t(31)), part);
     _CPU_ISR_Restore(level);
-    return on_top;
+    return block;
+}
+
+Mem2PartBytes Mem2Parts() {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    const Mem2PartBytes parts = g_ledger.bytes();
+    _CPU_ISR_Restore(level);
+    return parts;
+}
+
+bool Mem2Release(u8* block, std::size_t bytes) {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    auto low = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Lo());
+    const bool released = g_menu_heap.release(block, bytes, low);
+    if (released) {
+        SYS_SetArena2Lo(reinterpret_cast<void*>(low));
+        g_ledger.remove(reinterpret_cast<u32>(block));
+    }
+    _CPU_ISR_Restore(level);
+    return released;
+}
+
+bool PageBlock::Ensure(std::size_t need, Mem2Part part) {
+    if (data && bytes >= need) return true;
+    GiveBack();
+    data = Mem2Alloc(need, part);
+    bytes = data ? need : 0;
+    return data != nullptr;
+}
+
+std::size_t PageBlock::GiveBack() {
+    if (!data || !Mem2Release(data, bytes)) return 0;
+    const std::size_t released = bytes;
+    *this = PageBlock{};
+    return released;
+}
+
+std::size_t Mem2ReusableBytes() {
+    return g_menu_heap.reusable_bytes();
 }
 
 GXColor kInk = {46, 46, 54, 255};
@@ -178,7 +239,7 @@ void LoadBackdropLoop() {
         return;
     }
 
-    u8* block = Mem2Alloc(total);
+    u8* block = Mem2Alloc(total, Mem2Part::MovingBackdrop);
     if (!block) {
         logf("Theme: the backdrop loop needs %.1f MiB and MEM2 is full; the normal pictures are used\n",
              Mebibytes(total));
@@ -218,17 +279,20 @@ void LoadBackdropLoop() {
          Mebibytes(total));
 }
 
-Tex Upload(const Canvas& c) {
-    Tex t;
-    const std::vector<std::uint8_t> gx = to_gx_rgba8(c);
-    if (gx.empty()) return t;
-    t.data = Mem2Alloc(gx.size());
-    if (!t.data) return t;
-    std::memcpy(t.data, gx.data(), gx.size());
-    DCFlushRange(t.data, gx.size());
-    t.w = c.width();
-    t.h = c.height();
-    return t;
+Tex UploadRgba(const std::vector<std::uint8_t>& pixels, int width, int height) {
+    if (width <= 0 || height <= 0 || pixels.size() != std::uint64_t(width) * height * 4) return {};
+    u8* data = Mem2Alloc(pixels.size(), Mem2Part::MenuPictures);
+    if (!data) return {};
+    if (!to_gx_rgba8(pixels.data(), width, height, data)) {
+        Mem2Release(data, pixels.size());
+        return {};
+    }
+    DCFlushRange(data, pixels.size());
+    return {data, width, height};
+}
+
+Tex Upload(const Canvas& canvas) {
+    return UploadRgba(canvas.pixels(), canvas.width(), canvas.height());
 }
 
 // The clock-dial theme's soyjak (themes/TheTime/soyjak.png, by
@@ -260,21 +324,34 @@ void AddSoyjak(Canvas& c) {
     }
 }
 
+// The flat box is already painted by tools/make_disc_case.py. Bound the
+// output by the menu's known dimensions, not the compressed frame header.
+bool LoadDiscCase(const ThemeImage& image, std::vector<std::uint8_t>& rgba) {
+    const u8* packed = nullptr;
+    u32 size = 0;
+    const std::size_t bytes = image.w * image.h * 4;
+    if (!stash::Find("disc_case.zst", packed, size) || !can_allocate(bytes)) return false;
+    rgba.resize(bytes);
+    return ZSTD_decompress(rgba.data(), bytes, packed, size) == bytes;
+}
+
 // The theme's <name>.png, else RiftWii's own picture in the theme's
 // colours (src/art/skinpaint.cpp). The theme's picture must be the painted
 // one's size (riftwii/theme.hpp lists them). The backdrop has no picture
 // of its own: GuiBackdrop draws it, unless the theme gives background.png.
 Tex Pick(const ThemeImage& im) {
     std::vector<std::uint8_t> rgba;
-    if (LoadThemeImage(im.name, im.w, im.h, rgba)) {
-        Tex t;
-        t.data = Mem2Alloc(rgba.size());
-        if (t.data && to_gx_rgba8(rgba.data(), im.w, im.h, t.data)) {
-            DCFlushRange(t.data, rgba.size());
-            t.w = im.w;
-            t.h = im.h;
-            return t;
-        }
+    // A theme made before the exit sign has the power icon in its place.
+    const bool exitFromPower = std::strcmp(im.name, "icon_exit") == 0 && !ThemeImageExists("icon_exit") &&
+                               ThemeImageExists("icon_power");
+    if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba) ||
+        (std::strcmp(im.name, "disc_case") == 0 && LoadDiscCase(im, rgba))) {
+        const Tex picture = UploadRgba(rgba, im.w, im.h);
+        if (picture.data) return picture;
+    }
+    if (std::strcmp(im.name, "disc_case") == 0) {
+        logf("The disc drive's flat case could not be loaded from the theme or the start-up data\n");
+        return Tex();
     }
     // Only a theme's own: without them the menu paints the backdrop
     // (GuiBackdrop) and mirrors the 640 bar outward.
@@ -282,6 +359,10 @@ Tex Pick(const ThemeImage& im) {
         std::vector<std::uint8_t> own;
         if (LoadThemeImage("bar", 640, 124, own)) return Tex();
     }
+    // A box's made-up back: only a theme's own. Without one the shelf lays
+    // the back out itself, in the game's colour (gui_shelf.cpp,
+    // DrawMadeUpBack); the painted one is the theme kit's template.
+    if (std::strcmp(im.name, "blank_back") == 0) return Tex();
     // The clock-dial theme paints its own wall, at 640 and natively at 856
     // (only the two: every screen's wall falls back to them, so the clocks
     // stay behind Settings and the game pages too).
@@ -350,7 +431,7 @@ Tex tileEmpty;
 Tex shelfPlank;
 Tex tile9, tile9Over, tile9Primary, tile9PrimaryOver, promptButton;
 Tex iconPlay, iconMods, iconCheats, iconSaves, iconInfo, iconHelp, iconPicture, iconControllers, iconOnline,
-    iconHome, iconSound, iconPower, iconWii, iconGameCube;
+    iconHome, iconSound, iconPower, iconExit, iconWii, iconGameCube;
 
 Tex ArtFrame(int w, int h) {
     // Two sizes at most (with and without the popup's hint line), each painted once.
@@ -372,7 +453,7 @@ Tex HintBox(int w, int h) {
         int w, h;
         Tex tex;
     };
-    // A few at most (one per hover name and language): MEM2 is never given back.
+    // Keep one per hover name and language for the life of the menu.
     static std::vector<Kept> kept;
     for (const Kept& k : kept)
         if (k.w == w && k.h == h) return k.tex;
@@ -383,47 +464,56 @@ Tex HintBox(int w, int h) {
     return kept.back().tex;
 }
 
+namespace {
+
+// The pictures Init() reads, each into its Tex.
+struct Slot {
+    const char* name;
+    Tex* tex;
+};
+const Slot kSlots[] = {
+    {"background", &background}, {"tile", &tile}, {"tile_over", &tileOver}, {"tile_empty", &tileEmpty}, {"cover_tile", &coverTile},
+    {"cover_tile_over", &coverTileOver}, {"round_button", &roundBtn}, {"round_button_over", &roundBtnOver},
+    {"pill", &pill}, {"pill_over", &pillOver}, {"pill_primary", &pillPrimary},
+    {"pill_primary_over", &pillPrimaryOver}, {"home_button", &homeBtn}, {"home_button_over", &homeBtnOver},
+    {"chip_off", &chipOff}, {"chip_on", &chipOn}, {"row_focus", &rowFocus}, {"step_back", &stepBack},
+    {"step_back_over", &stepBackOver}, {"step_forward", &stepForward}, {"step_forward_over", &stepForwardOver},
+    {"switch_on", &switchOn}, {"switch_off", &switchOff}, {"panel_game", &panelGame},
+    {"panel_settings", &panelSettings}, {"popup", &popup}, {"bar", &bar}, {"banner_stripes", &bannerStripes},
+    {"arrow_left", &arrowLeft}, {"arrow_left_over", &arrowLeftOver}, {"arrow_right", &arrowRight},
+    {"arrow_right_over", &arrowRightOver}, {"scroll_up", &scrollUp}, {"scroll_up_over", &scrollUpOver},
+    {"scroll_down", &scrollDown}, {"scroll_down_over", &scrollDownOver}, {"icon_drives", &iconDrives},
+    {"icon_gear", &iconGear}, {"icon_search", &iconSearch}, {"icon_star", &iconStar}, {"icon_star_on", &iconStarOn}, {"icon_disc", &iconDisc}, {"icon_store", &iconStore}, {"disc_channel", &discChannel}, {"disc_channel_disc", &discChannelDisc}, {"disc_case", &discCase}, {"blank_cover", &blankCover}, {"blank_back", &blankBack}, {"pointer1", &hand[0]}, {"pointer2", &hand[1]},
+    {"pointer3", &hand[2]}, {"pointer4", &hand[3]}, {"shelf", &shelfPlank},
+    {"tile9", &tile9}, {"tile9_over", &tile9Over}, {"tile9_primary", &tile9Primary},
+    {"tile9_primary_over", &tile9PrimaryOver}, {"prompt_button", &promptButton}, {"icon_play", &iconPlay},
+    {"icon_mods", &iconMods}, {"icon_cheats", &iconCheats}, {"icon_saves", &iconSaves}, {"icon_info", &iconInfo},
+    {"icon_help", &iconHelp}, {"icon_picture", &iconPicture}, {"icon_controllers", &iconControllers},
+    {"icon_online", &iconOnline}, {"icon_home", &iconHome}, {"icon_sound", &iconSound}, {"icon_power", &iconPower}, {"icon_exit", &iconExit},
+    {"icon_wii", &iconWii}, {"icon_gamecube", &iconGameCube},
+    {"background_wide", &backgroundWide}, {"bar_wide", &barWide},
+    {"layout_covers", &layoutIcons[0]}, {"layout_covers3d", &layoutIcons[1]},
+    {"layout_carousel", &layoutIcons[2]}, {"layout_shelf", &layoutIcons[3]},
+    {"layout_channels", &layoutIcons[4]}, {"layout_names", &layoutIcons[5]},
+};
+
+}  // namespace
+
+void LoadThemeColors() {
+    if (g_ready) return;  // Init has them already
+    LoadMenuTheme();
+    ApplyColors(MenuTheme());
+}
+
 void Init() {
     if (g_ready) return;
     LoadMenuTheme();
     ApplyColors(MenuTheme());
     LoadBackdropLoop();
-    struct Slot {
-        const char* name;
-        Tex* tex;
-    };
-    const Slot slots[] = {
-        {"background", &background}, {"tile", &tile}, {"tile_over", &tileOver}, {"tile_empty", &tileEmpty}, {"cover_tile", &coverTile},
-        {"cover_tile_over", &coverTileOver}, {"round_button", &roundBtn}, {"round_button_over", &roundBtnOver},
-        {"pill", &pill}, {"pill_over", &pillOver}, {"pill_primary", &pillPrimary},
-        {"pill_primary_over", &pillPrimaryOver}, {"home_button", &homeBtn}, {"home_button_over", &homeBtnOver},
-        {"chip_off", &chipOff}, {"chip_on", &chipOn}, {"row_focus", &rowFocus}, {"step_back", &stepBack},
-        {"step_back_over", &stepBackOver}, {"step_forward", &stepForward}, {"step_forward_over", &stepForwardOver},
-        {"switch_on", &switchOn}, {"switch_off", &switchOff}, {"panel_game", &panelGame},
-        {"panel_settings", &panelSettings}, {"popup", &popup}, {"bar", &bar}, {"banner_stripes", &bannerStripes},
-        {"arrow_left", &arrowLeft}, {"arrow_left_over", &arrowLeftOver}, {"arrow_right", &arrowRight},
-        {"arrow_right_over", &arrowRightOver}, {"scroll_up", &scrollUp}, {"scroll_up_over", &scrollUpOver},
-        {"scroll_down", &scrollDown}, {"scroll_down_over", &scrollDownOver}, {"icon_drives", &iconDrives},
-        {"icon_gear", &iconGear}, {"icon_search", &iconSearch}, {"icon_star", &iconStar}, {"icon_star_on", &iconStarOn}, {"icon_disc", &iconDisc}, {"disc_case", &discCase}, {"blank_cover", &blankCover}, {"pointer1", &hand[0]}, {"pointer2", &hand[1]},
-        {"pointer3", &hand[2]}, {"pointer4", &hand[3]}, {"shelf", &shelfPlank},
-        {"tile9", &tile9}, {"tile9_over", &tile9Over}, {"tile9_primary", &tile9Primary},
-        {"tile9_primary_over", &tile9PrimaryOver}, {"prompt_button", &promptButton}, {"icon_play", &iconPlay},
-        {"icon_mods", &iconMods}, {"icon_cheats", &iconCheats}, {"icon_saves", &iconSaves}, {"icon_info", &iconInfo},
-        {"icon_help", &iconHelp}, {"icon_picture", &iconPicture}, {"icon_controllers", &iconControllers},
-        {"icon_online", &iconOnline}, {"icon_home", &iconHome}, {"icon_sound", &iconSound}, {"icon_power", &iconPower},
-        {"icon_wii", &iconWii}, {"icon_gamecube", &iconGameCube},
-        {"background_wide", &backgroundWide}, {"bar_wide", &barWide},
-        {"background_shelf", &backgroundShelf}, {"background_shelf_wide", &backgroundShelfWide},
-        {"background_plain", &backgroundPlain}, {"background_plain_wide", &backgroundPlainWide},
-        {"background_channels", &backgroundChannels}, {"background_channels_wide", &backgroundChannelsWide},
-        {"layout_covers", &layoutIcons[0]}, {"layout_covers3d", &layoutIcons[1]},
-        {"layout_carousel", &layoutIcons[2]}, {"layout_shelf", &layoutIcons[3]},
-        {"layout_channels", &layoutIcons[4]}, {"layout_names", &layoutIcons[5]},
-    };
     for (const ThemeImage& im : theme_images()) {
         // The walls: only the set the menu shows (EnsureBackgrounds).
         if (std::strncmp(im.name, "background", 10) == 0) continue;
-        for (const Slot& s : slots) {
+        for (const Slot& s : kSlots) {
             if (std::strcmp(s.name, im.name) == 0) *s.tex = Pick(im);
         }
     }
@@ -469,8 +559,56 @@ void Init() {
     g_ready = true;
 }
 
+const Tex& Picture(const std::string& name) {
+    static const Tex kNone;
+    for (const Slot& s : kSlots) {
+        if (name == s.name) return *s.tex;
+    }
+    // Pictures only a few pages use (the app store's) are read the first
+    // time they are asked for, and kept: the theme is read once.
+    static std::deque<std::pair<std::string, Tex>> loaded;  // a deque: its items never move
+    for (const auto& picture : loaded) {
+        if (picture.first == name) return picture.second;
+    }
+    // The walls are big and have their own loading (EnsureBackgrounds).
+    if (name.compare(0, 10, "background") == 0) return kNone;
+    for (const ThemeImage& im : theme_images()) {
+        if (name != im.name) continue;
+        loaded.emplace_back(name, Pick(im));
+        return loaded.back().second;
+    }
+    return kNone;
+}
+
+const Tex& DiscCase3d() {
+    static Tex picture;
+    static bool tried = false;
+    if (tried) return picture;
+    tried = true;
+    constexpr int kWidth = 176, kHeight = 248;
+    std::vector<std::uint8_t> rgba;
+    if (!LoadThemeImage("disc_case3d", kWidth, kHeight, rgba)) {
+        const u8* data = nullptr;
+        u32 size = 0;
+        if (!stash::Find("disc_case3d.png", data, size) || !can_allocate(size)) {
+            logf("The disc drive's 3D case was unavailable at start-up; the 3D covers view shows its flat picture\n");
+            return picture;
+        }
+        const std::vector<std::uint8_t> png(data, data + size);
+        int width = 0, height = 0;
+        std::string error;
+        if (!DecodePngRgba(png, rgba, width, height, error) || width != kWidth || height != kHeight) {
+            logf("The disc drive's 3D case could not be read (%s); the 3D covers view shows its flat picture\n",
+                 error.empty() ? "wrong size" : error.c_str());
+            return picture;
+        }
+    }
+    picture = UploadRgba(rgba, kWidth, kHeight);
+    return picture;
+}
+
 // A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
-// menu's MEM2 is never given back: each is read the first time the menu
+// menu keeps them once loaded: each is read the first time the menu
 // can show it. On a widescreen menu a wall's _wide picture when the theme
 // has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
 // menu's shape (Settings) reads the other set then.
@@ -537,7 +675,6 @@ void SetChannelCorners(const std::string& choice) {
     paint(channelCardOver9, true, true);
 }
 
-bool BarBump() { return MenuTheme().bar_bump; }
 
 bool HomeIos6() { return MenuTheme().home_ios6; }
 
@@ -551,8 +688,6 @@ void SetOnHome(bool home) {
                                                             : HomeWall::Plain;
     g_onHome = home;
 }
-
-bool Ready() { return g_ready; }
 
 GXColor BannerTint() { return g_banner_tint; }
 
@@ -591,24 +726,21 @@ void DrawNine(const Tex& t, float x, float y, float w, float h, float corner, in
     }
 }
 
-void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha, float scale) {
-    if (!data || alpha <= 0) return;
-    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
-    GXTexObj tex;
-    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
-                  GX_FALSE);
-    GX_LoadTexObj(&tex, GX_TEXMAP0);
-    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    // Scaled about the centre, as Menu_DrawImg does, in libgui's 2D view
-    // (the identity moved to z = -50, video.cpp).
+// The caller binds the texture and sets up its own colour and mask stages.
+void DrawCentredQuad(float x, float y, float width, float height, int alpha, QuadTransform transform, float value) {
+    // Scale or turn about the centre in libgui's 2D view (video.cpp).
     Mtx view;
     guMtxIdentity(view);
     guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    const f32 hw = w / 2.0f, hh = h / 2.0f;
+    const f32 hw = width / 2.0f, hh = height / 2.0f;
     Mtx m, mv;
-    guMtxIdentity(m);
-    guMtxScaleApply(m, m, scale, scale, 1.0f);
+    if (transform == QuadTransform::Turn) {
+        // Screen y runs down, so a positive angle is clockwise.
+        guMtxRotRad(m, 'z', value);
+    } else {
+        guMtxIdentity(m);
+        guMtxScaleApply(m, m, value, value, 1.0f);
+    }
     guMtxTransApply(m, m, x + hw, y + hh, 0);
     guMtxConcat(view, m, mv);
     GX_LoadPosMtxImm(mv, GX_PNMTX0);
@@ -628,6 +760,33 @@ void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha, float
     GX_TexCoord2f32(0, 1);
     GX_End();
     GX_LoadPosMtxImm(view, GX_PNMTX0);
+}
+
+void DrawRgb5a3(const u8* data, int w, int h, float x, float y, int alpha, float scale) {
+    if (!data || alpha <= 0) return;
+    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
+    GXTexObj tex;
+    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
+                  GX_FALSE);
+    GX_LoadTexObj(&tex, GX_TEXMAP0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    DrawCentredQuad(x, y, w, h, alpha, QuadTransform::Scale, scale);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+}
+
+void DrawRgb5a3Turned(const u8* data, int w, int h, float x, float y, float dw, float dh, float angle, int alpha) {
+    if (!data || alpha <= 0) return;
+    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
+    GXTexObj tex;
+    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
+                  GX_FALSE);
+    GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&tex, GX_TEXMAP0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    DrawCentredQuad(x, y, dw, dh, alpha, QuadTransform::Turn, angle);
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
 }
@@ -639,12 +798,12 @@ void DrawRgb5a3Part(const u8* data, int w, int h, float u0, float u1, float x, f
                      (GXColor){0xFF, 0xFF, 0xFF, a}, opaque);
 }
 
-void DrawRgb5a3Region(const u8* data, int w, int h, float u0, float v0, float u1, float v1, float x, float y, float dw,
-                      float dh, GXColor top, GXColor bottom, bool opaque) {
+static void DrawRgbRegion(const u8* data, int w, int h, u8 format, float u0, float v0, float u1, float v1,
+                          float x, float y, float dw, float dh, GXColor top, GXColor bottom, bool opaque) {
     if (!data || (top.a == 0 && bottom.a == 0)) return;
-    GxTraceTexture(data, w, h, GX_TF_RGB5A3);
+    GxTraceTexture(data, w, h, format);
     GXTexObj tex;
-    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB5A3, GX_CLAMP, GX_CLAMP,
+    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), format, GX_CLAMP, GX_CLAMP,
                   GX_FALSE);
     GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GX_LoadTexObj(&tex, GX_TEXMAP0);
@@ -675,6 +834,11 @@ void DrawRgb5a3Region(const u8* data, int w, int h, float u0, float v0, float u1
     GX_End();
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+}
+
+void DrawRgb5a3Region(const u8* data, int w, int h, float u0, float v0, float u1, float v1, float x, float y, float dw,
+                      float dh, GXColor top, GXColor bottom, bool opaque) {
+    DrawRgbRegion(data, w, h, GX_TF_RGB5A3, u0, v0, u1, v1, x, y, dw, dh, top, bottom, opaque);
 }
 
 GXColor WithAlpha(GXColor c, int alpha) {
@@ -726,43 +890,6 @@ int Runs(float pos, int size, int band, float lo, float hi, Run* out, int max) {
     return n;
 }
 
-// Texels [u0, u1) x [v0, v1) of a w x h RGB565 texture drawn at (x, y),
-// dw x dh, smoothed (a small frame scaled up stays soft). Each frame sits
-// at its own address in the loop's block, so GX loads the new one without
-// invalidating its texture cache.
-void DrawRgb565Region(const u8* data, int w, int h, float u0, float v0, float u1, float v1, float x, float y,
-                      float dw, float dh) {
-    GxTraceTexture(data, w, h, GX_TF_RGB565);
-    GXTexObj tex;
-    GX_InitTexObj(&tex, const_cast<u8*>(data), static_cast<u16>(w), static_cast<u16>(h), GX_TF_RGB565, GX_CLAMP,
-                  GX_CLAMP, GX_FALSE);
-    GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
-    GX_LoadTexObj(&tex, GX_TEXMAP0);
-    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-    // libgui's 2D view: the identity moved to z = -50 (video.cpp).
-    Mtx view;
-    guMtxIdentity(view);
-    guMtxTransApply(view, view, 0.0f, 0.0f, -50.0f);
-    GX_LoadPosMtxImm(view, GX_PNMTX0);
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(x, y, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u0, v0);
-    GX_Position3f32(x + dw, y, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u1, v0);
-    GX_Position3f32(x + dw, y + dh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u1, v1);
-    GX_Position3f32(x, y + dh, 0);
-    GX_Color4u8(0xFF, 0xFF, 0xFF, 0xFF);
-    GX_TexCoord2f32(u0, v1);
-    GX_End();
-    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-    GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
-}
-
 // Which frame the clock says (not how many were drawn): the same speed at
 // 50 and 60 a second, and after a dropped frame.
 int LoopFrame() {
@@ -784,7 +911,9 @@ void DrawBackdropLoop(float vx, float vy, float vw, float vh) {
     const float ox = vx + (vw - dw) / 2.0f, oy = vy + (vh - dh) / 2.0f;
     const float u0 = (vx - ox) / dw, u1 = (vx + vw - ox) / dw;
     const float v0 = (vy - oy) / dh, v1 = (vy + vh - oy) / dh;
-    DrawRgb565Region(data, g_loop.w, g_loop.h, u0, v0, u1, v1, vx, vy, vw, vh);
+    // Each frame has its own address, so GX needs no texture cache invalidation.
+    constexpr GXColor white = {255, 255, 255, 255};
+    DrawRgbRegion(data, g_loop.w, g_loop.h, GX_TF_RGB565, u0, v0, u1, v1, vx, vy, vw, vh, white, white, false);
 }
 
 }  // namespace

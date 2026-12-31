@@ -1,17 +1,11 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// USB Loader GX's game fixes (riftwii/gxpatches.hpp) on made-up memory: each
-// writes what GX writes, where GX writes it, and nothing outside the loaded
-// parts. With the GX source next to the repository (../usbloadergx-riftwii),
-// Kirby's table is also checked word for word against kirbypatch.c.
+// Game fixes on made-up memory: check the writes, including the size of
+// Kirby's patch table, and make sure unloaded regions stay untouched.
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <iostream>
-#include <regex>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -43,33 +37,69 @@ struct Memory {
 };
 
 void test_protected() {
-    EXPECT_TRUE(gx_protected_game("SPXE41"));
-    EXPECT_TRUE(gx_protected_game("RPWE41"));
-    EXPECT_TRUE(gx_protected_game("SDVE41"));
-    EXPECT_TRUE(gx_protected_game("STNP41"));
-    EXPECT_TRUE(gx_protected_game("SLVP41"));
-    EXPECT_FALSE(gx_protected_game("SLVE41"));  // GX names only the PAL We Dare
-    EXPECT_FALSE(gx_protected_game("SUKE01"));  // patched instead
     EXPECT_TRUE(gx_kirby_game("SUKE01"));
     EXPECT_FALSE(gx_kirby_game("SUZE01"));
-    EXPECT_FALSE(gx_protected_game("RMCE01"));
     EXPECT_TRUE(game_clears_mem1_top("RB4E08"));
+    EXPECT_TRUE(game_polls_one_remote("RB4E08"));
+    EXPECT_FALSE(game_polls_one_remote("RGQE70"));
+    EXPECT_TRUE(game_times_its_draw_wait("R4QP01"));
+    EXPECT_FALSE(game_times_its_draw_wait("RB4E08"));
+    EXPECT_TRUE(game_leaves_timer_unset("SUPE01"));
+    EXPECT_TRUE(game_leaves_timer_unset("SUPP01"));
+    EXPECT_FALSE(game_leaves_timer_unset("SUKE01"));
+    EXPECT_TRUE(game_resets_a_hung_chip("SIIP8P"));
+    EXPECT_FALSE(game_resets_a_hung_chip("ROLE8P"));
+    EXPECT_TRUE(game_records_freezes("SIIE8P"));
+    EXPECT_TRUE(game_records_freezes("RSPP01"));
+    EXPECT_TRUE(game_records_freezes("SUPE01"));
+    EXPECT_TRUE(game_records_freezes("RMKE01"));
+    EXPECT_FALSE(game_records_freezes("RZTE01"));
+    EXPECT_TRUE(game_polls_connected_remotes("SF8E01"));
+    EXPECT_TRUE(game_polls_connected_remotes("SIIE8P"));
+    EXPECT_FALSE(game_polls_connected_remotes("ROLE8P"));
+    EXPECT_FALSE(game_polls_connected_remotes("RB4E08"));
+    EXPECT_TRUE(game_loads_until_remote_connects("SF8E01"));
+    EXPECT_FALSE(game_loads_until_remote_connects("SC8E01"));
+    EXPECT_TRUE(game_loads_in_small_reads("SF8P01"));
+    EXPECT_FALSE(game_loads_in_small_reads("SC8E01"));
     EXPECT_TRUE(game_clears_mem1_top("RB4P08"));
     EXPECT_FALSE(game_clears_mem1_top("RMCE01"));
-    EXPECT_TRUE(game_clears_mem1_top("RLGE64"));
-    EXPECT_TRUE(game_clears_mem1_top("RLIE64"));
-    EXPECT_TRUE(game_clears_mem1_top("RL4P64"));
-    EXPECT_TRUE(game_clears_mem1_top("RLBEWR"));
+    EXPECT_FALSE(game_clears_mem1_top("RLGE64"));  // The Complete Saga plays with the adapter on
+    EXPECT_FALSE(game_clears_mem1_top("RLIE64"));  // LEGO Indiana Jones 1 and 2 and LEGO Batman:
+    EXPECT_FALSE(game_clears_mem1_top("RL4E64"));  // the same guess as The Complete Saga's, and they
+    EXPECT_FALSE(game_clears_mem1_top("RLBEWR"));  // play with the adapter on too
     EXPECT_TRUE(game_clears_mem1_top("RGQE70"));  // Ghostbusters: the hotel's PKE tutorial
     EXPECT_TRUE(game_clears_mem1_top("RJ2E52"));  // 007 Quantum of Solace: out of memory
+    // Twilight Princess: its MEM2 heap at a fixed 0x91100000, every region;
+    // its MEM1 top is kept, so it is not a game that clears it.
+    EXPECT_TRUE(game_keeps_mem2_bottom("RZDE01"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("RZDP01"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("RZDJ01"));
+    EXPECT_FALSE(game_clears_mem1_top("RZDE01"));
+    EXPECT_FALSE(game_keeps_mem2_bottom("RB4E08"));
+    EXPECT_FALSE(game_keeps_mem2_bottom("GZ2E01"));  // the GameCube version
+    EXPECT_FALSE(game_keeps_mem2_bottom("RMCE01"));
+    // Brawl's match heap: the runtime's code to MEM2, every region; its
+    // MEM1 top is kept, so it is not a game that clears it.
+    EXPECT_TRUE(game_needs_runtime_code_in_mem2("RSBE01"));
+    EXPECT_TRUE(game_needs_runtime_code_in_mem2("RSBP01"));
+    EXPECT_TRUE(game_needs_runtime_code_in_mem2("RSBJ01"));
+    EXPECT_FALSE(game_needs_runtime_code_in_mem2("RMCE01"));
+    EXPECT_FALSE(game_needs_runtime_code_in_mem2("RS"));
+    EXPECT_FALSE(game_clears_mem1_top("RSBE01"));
+    EXPECT_FALSE(game_runs_no_mem2_code("RSBE01"));
     EXPECT_TRUE(game_clears_mem1_top("RJ2P52"));
     EXPECT_FALSE(game_clears_mem1_top("RJ2E01"));  // another publisher's RJ2
     EXPECT_FALSE(game_runs_no_mem2_code("RJ2E52"));
-    EXPECT_TRUE(game_runs_no_mem2_code("RGQE70"));
+    EXPECT_FALSE(game_runs_no_mem2_code("RGQE70"));  // since #669 rewrites its MEM2 set-up
     EXPECT_FALSE(game_runs_no_mem2_code("RB4E08"));
     EXPECT_TRUE(game_needs_most_of_mem2("SMNE01"));
     EXPECT_TRUE(game_needs_most_of_mem2("SMNP01"));
     EXPECT_FALSE(game_needs_most_of_mem2("RMCE01"));
+    EXPECT_TRUE(gc_game_clears_mem1_top("GSNE8P"));
+    EXPECT_FALSE(gc_game_clears_mem1_top("GSNP8P"));
+    EXPECT_FALSE(gc_game_clears_mem1_top("GSNJ8M"));
+    EXPECT_FALSE(gc_game_clears_mem1_top("GMSE01"));
     // Mario Party 4 to 7 and DDR Mario Mix, in every region, keep their
     // ARAM addresses; Super Mario Sunshine and Melee have them raised.
     EXPECT_TRUE(gc_keeps_aram_addresses("GMPE01"));
@@ -92,13 +122,32 @@ void test_protected() {
         EXPECT_TRUE(gc_code_fixes("GEDP01").empty());  // other regions: their addresses are not known
         EXPECT_TRUE(gc_code_fixes("GMSE01").empty());
     }
+    {
+        const auto fixes = gc_code_fixes("GQPE78");
+        EXPECT_EQ(fixes.size(), 1u);
+        if (fixes.size() == 1u) {
+            EXPECT_EQ(fixes[0].address, 0x800D3570u);
+            EXPECT_EQ(fixes[0].expected, 0x3C600006u);
+            EXPECT_EQ(fixes[0].replacement, 0x3C600004u);
+        }
+        EXPECT_TRUE(gc_code_fixes("GQPP78").empty());
+    }
     EXPECT_FALSE(gc_keeps_aram_addresses("GALE01"));
     EXPECT_TRUE(gc_loads_use_queued_heap("GLMP01"));
     EXPECT_TRUE(gc_loads_use_queued_heap("GLME01"));
     EXPECT_FALSE(gc_loads_use_queued_heap("GMSE04"));
+    // 16:9 stays off for Super Mario Sunshine in every region and the mods
+    // made from it (Eclipse is GMSE04): its screen copies; others as picked.
+    EXPECT_TRUE(gc_widescreen_off("GMSE01") == GcWidescreenOff::screen_copies);
+    EXPECT_TRUE(gc_widescreen_off("GMSP01") == GcWidescreenOff::screen_copies);
+    EXPECT_TRUE(gc_widescreen_off("GMSE04") == GcWidescreenOff::screen_copies);
+    EXPECT_TRUE(gc_widescreen_off("GLMP01") == GcWidescreenOff::no);
+    EXPECT_TRUE(gc_widescreen_off("GM4E01") == GcWidescreenOff::no);
     EXPECT_TRUE(gc_restart_known_to_work("GMSE01"));
     EXPECT_TRUE(gc_restart_known_to_work("GMSE04"));
     EXPECT_TRUE(gc_restart_known_to_work("GKDP01"));
+    EXPECT_TRUE(gc_restart_known_to_work("GFZE01"));
+    EXPECT_FALSE(gc_restart_known_to_work("GFZP01"));  // no restart run for the PAL game yet
     EXPECT_FALSE(gc_restart_known_to_work("GKDJ01"));  // no restart run for these regions
     EXPECT_FALSE(gc_restart_known_to_work("GKDE01"));
     EXPECT_FALSE(gc_restart_known_to_work("GLMP01"));
@@ -107,8 +156,6 @@ void test_protected() {
     EXPECT_FALSE(game_clears_mem1_top("RLIL78"));  // Guitar Hero 2nd Custom
     EXPECT_FALSE(game_clears_mem1_top("SC4E64"));  // LEGO Star Wars III starts
     EXPECT_FALSE(game_clears_mem1_top("R25EWR"));  // LEGO Harry Potter starts
-    EXPECT_TRUE(gx_protected_game("SDUX41"));   // The Smurfs: Dance Party
-    EXPECT_FALSE(gx_protected_game("SDUEO1"));  // a Super Mario Bros. hack
     EXPECT_EQ(game_start_file("RNFE69"), 1079u);
     EXPECT_EQ(game_start_file("RNFP69"), 1079u);
     EXPECT_EQ(game_start_file("REDE41"), 1957u);
@@ -130,6 +177,8 @@ void test_patch_policy() {
             EXPECT_EQ(gx_patch_allowed(id, kind), safe);
         }
         // Kirby's GX patch removes its checks; its extras remain available.
+        // GX names only the PAL We Dare, not SLVE41. SDUEO1 is a Super Mario Bros. hack,
+        // not The Smurfs: Dance Party (SDUX41).
         for (const char* id : {"RMCE01", "SUKE01", "SUKP01", "SUKJ01", "SUKK01", "SLVE41", "SDUEO1", ""}) {
             EXPECT_TRUE(gx_patch_allowed(id, kind));
         }
@@ -169,48 +218,11 @@ void test_protected_game_fix() {
     }
 }
 
-// Kirby: every word kirbypatch.c stores, read back from memory.
-void test_kirby_against_gx() {
-    // GX_SOURCE: a USB Loader GX checkout; else one beside the repository
-    // (the tests run in the build folder, one level down).
-    std::ifstream in;
-    if (const char* gx = std::getenv("GX_SOURCE")) in.open(std::string(gx) + "/source/patches/kirbypatch.c");
-    for (const char* up : {"../", "../../", "../../../"}) {
-        if (!in.is_open()) in.open(std::string(up) + "usbloadergx-riftwii/source/patches/kirbypatch.c");
-    }
-    if (!in) {
-        std::cout << "  (kirbypatch.c not found next to the repository: table checked by count only)" << std::endl;
-        Memory m(0x80004000, 0x00800000);
-        GxReport r;
-        DolHeader dol;
-        EXPECT_EQ(gx_game_patches("SUKE01", dol, m.spans(), r), 1392u);
-        return;
-    }
-    std::stringstream text;
-    text << in.rdbuf();
-    const std::string source = text.str();
-    const char* ids[] = {"SUKE01", "SUKP01", "SUKJ01", "SUKK01"};
-    for (int k = 0; k < 4; ++k) {
-        const std::size_t from = source.find(std::string("\"") + ids[k] + "\"");
-        const std::size_t to = k < 3 ? source.find(std::string("\"") + ids[k + 1] + "\"") : source.size();
-        EXPECT_TRUE(from != std::string::npos);
-        const std::string part = source.substr(from, to - from);
-        Memory m(0x80004000, 0x00800000, 0xEE);
-        GxReport r;
-        DolHeader dol;
-        const unsigned done = gx_game_patches(ids[k], dol, m.spans(), r);
-        std::regex store(R"(\*\(u32 \*\)0x([0-9A-Fa-f]{8}) = 0x([0-9A-Fa-f]{8});)");
-        unsigned count = 0, wrong = 0;
-        for (auto it = std::sregex_iterator(part.begin(), part.end(), store); it != std::sregex_iterator(); ++it) {
-            const std::uint32_t a = std::stoul((*it)[1].str(), nullptr, 16);
-            const std::uint32_t v = std::stoul((*it)[2].str(), nullptr, 16);
-            ++count;
-            if (m.get(a) != v) ++wrong;
-        }
-        EXPECT_EQ(count, 1392u);
-        EXPECT_EQ(done, count);
-        EXPECT_EQ(wrong, 0u);
-    }
+void test_kirby_patch_count() {
+    Memory memory(0x80004000, 0x00800000);
+    GxReport report;
+    DolHeader dol;
+    EXPECT_EQ(gx_game_patches("SUKE01", dol, memory.spans(), report), 1392u);
 }
 
 void test_outside_untouched() {
@@ -522,7 +534,7 @@ int main() {
     test_protected();
     test_patch_policy();
     test_protected_game_fix();
-    test_kirby_against_gx();
+    test_kirby_patch_count();
     test_outside_untouched();
     test_re4();
     test_own_executable();

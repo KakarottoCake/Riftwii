@@ -1,15 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/tpl.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
-           (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
-}
-std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p[0] << 8) | p[1]); }
 
 // Block size in pixels and bits per pixel.
 bool block_of(std::uint32_t format, int& bw, int& bh, int& bpp) {
@@ -85,10 +80,6 @@ bool parse_tpl(const std::uint8_t* data, std::size_t size, std::vector<TplImage>
         im.width = be16(h + 2);
         im.format = be32(h + 4);
         im.data_offset = be32(h + 8);
-        im.wrap_s = be32(h + 0xC);
-        im.wrap_t = be32(h + 0x10);
-        im.min_filter = be32(h + 0x14);
-        im.mag_filter = be32(h + 0x18);
         im.data_size = gx_texture_size(im.format, im.width, im.height);
         if (im.data_size == 0) {
             error = "TPL image format " + std::to_string(im.format) + " is not supported";

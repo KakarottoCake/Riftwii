@@ -11,6 +11,10 @@ namespace riftwii::wii {
 
 void LogOpen(const char* sd_path, bool append = false);
 void LogClose();
+// No more lines for the card, for good: called right before the game takes the
+// console over, when a line kept for later would only touch heap memory that
+// may already be the game's. The USB Gecko still gets every line.
+void LogCardGone();
 // Opens the last path again, appending: for code that must close the
 // file around an unmount of the card.
 void LogReopen();
@@ -18,6 +22,14 @@ void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Whether logf also prints to the text console. ConsoleStart turns it on;
 // it is off during the GUI, where lines go to the SD log only.
 void LogEchoToScreen(bool on);
+// From now on (a launch), the last few KB of what logf prints, or would
+// print with the echo off, are kept: the launch screen can show the
+// game's box instead of its log, and its log window is cleared when it
+// is drawn again (after the missing-files question). LogPrintHeld puts
+// those lines back. Drops what was kept before.
+void LogKeepScreen();
+// Prints what LogKeepScreen kept to the console; keeps it for next time.
+void LogPrintHeld();
 bool LogEchoesToScreen();
 // Every line is written to the card as it is logged (about 9 ms each on a
 // Wii's SD card), so a hang leaves the line before it. Lines that only

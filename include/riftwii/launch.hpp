@@ -13,6 +13,14 @@
 
 namespace riftwii {
 
+// Where network (RiiFS) packs are copied on the card, a folder per server
+// ("sd:/riftwii/riifs/192.168.1.20_1137/riivolution/x.xml"), laid out as on
+// the server (wii/online/netpacks.hpp).
+constexpr const char* kNetworkPackCache = "sd:/riftwii/riifs";
+// A network pack's controls (its layout and gestures), kept apart from its
+// patches and saves: <this>/<server folder>/<path on the PC>.
+constexpr const char* kNetworkControlsCache = "sd:/riftwii/riifs-controls";
+
 // What a frontend hands the compiler for one package: its path and the
 // choices to apply over the package's defaults (option as "Section/Option",
 // choice by name, "" for off; see select_choice).
@@ -57,9 +65,6 @@ bool needs_launch_pipeline(bool has_selected_packages, const std::string& save_m
 // "nand" or "emunand" (#487); anything else there is "nand".
 std::string effective_save_mode(const std::string& save_mode, const std::string& every_game);
 
-// The frontend's state: the packages found, which are enabled and what
-// each option is set to. Pure data so the host tests cover it; the Wii
-// side lists the directory, draws and boots.
 // The UI's save handling for one game, persisted with its choices:
 // "global" (Settings' choice for every game, effective_save_mode),
 // "nand" (the Wii saves as usual), "separate" (an SD folder the NAND save
@@ -102,13 +107,17 @@ class PackIndex {
 public:
     void add(const std::string& xml);
     void add_filter(const DiscFilter& filter);
-    void add_game(const std::string& game_id);  // a code build's game
+    // A code build's game, or one remembered with mods. False when there
+    // is no memory for it (the Wii build has no exceptions to throw).
+    bool add_game(const std::string& game_id);
     bool has_packs(const std::string& game_id) const;
     std::size_t size() const { return filters_.size(); }
 
 private:
     std::vector<DiscFilter> filters_;
 };
+
+bool is_controller_form(const std::string& choice);
 
 // Loader settings for one game besides its packs. "global" means the
 // Settings screen's default.
@@ -129,6 +138,18 @@ struct GameSettings {
     std::string aspect = "global";      // Settings' (LoaderSettings::aspect), or "game", "4:3", "16:9" (gx_force_aspect)
     std::string rumble = "on";          // "off": gx_rumble_off
     std::string speaker = "on";         // "off": gx_speaker_off
+    std::string crash_logs = "on";      // "off": leave the game's crash handler alone
+    // GameCube controllers in a Wii game (#587), the menu's "Controllers act
+    // as": "off", its Default, leaves them as they are unless an enabled
+    // pack asks for a form (pack_gc_controllers), which it then takes;
+    // "classic": each one is a Classic Controller on its
+    // own Wii Remote channel (runtime/rtgcwii.h); "nunchuk": each one is a
+    // Wii Remote with a Nunchuk there; "sideways": a Wii Remote held
+    // sideways; "pointing": a Wii Remote held upright, pointed at the screen;
+    // "gamecube": the other way round (#658), each real Classic
+    // Controller plays as a GameCube controller (in the first free port,
+    // kept for the session).
+    std::string gc_controllers = "off";
     std::string region_strings = "off"; // "on": the Region strings fix (gx_country_strings)
     std::string nand_source = "auto";
     // A GameCube game's disc reads: "drive" take a GameCube drive's time
@@ -173,6 +194,16 @@ struct GameSettings {
     // that many decibels louder (runtime/gc/gc_volume.h); "off" is the
     // game as made.
     std::string gc_volume = "off";
+    // GameCube Broadband Adapter LAN play (docs/GCNET.md, stage 4):
+    // "off" (default), "lan" (this network), "host" (host over the internet),
+    // "join" (join a host over the internet at gc_lan_host).
+    std::string gc_lan = "off";
+    std::string gc_lan_host;
+    // Host over the internet: "off" keeps the room unlisted (only friends
+    // with its code can find it); "on" lists it on riftwii.com/rooms and in
+    // Discord (the meeting server fixes this when the room is created, so it
+    // is a setting rather than a choice on the room screen).
+    std::string gc_lan_public = "off";
 };
 
 // The GameCube's languages in the order of their number in its settings
@@ -187,9 +218,6 @@ int gc_sram_language(const std::string& name);
 // picture is 50 Hz or 576 lines, never NTSC's 480.
 bool gc_pal_game(const std::string& id);
 
-// What a GameCube game's "global" options follow: Settings' choices for
-// every game and the Wii's own settings (the menu and the loader read
-// them from the console; a test sets them by hand).
 // The memory card a GameCube game uses: its own choice, or for "global"
 // Settings' (`settings_card`: own, shared, real or real_b; anything else
 // is own). "named" comes only from the game's own choice, with
@@ -201,6 +229,9 @@ std::string gc_card_effective(const GameSettings& game, const std::string& setti
 // card, the one RiftWii keeps for it on the SD card.
 std::string gc_card_file_of(const GameSettings& game, const std::string& settings_card, const std::string& game_id);
 
+// What a GameCube game's "global" options follow: Settings' choices for
+// every game and the Wii's own settings (the menu and the loader read
+// them from the console; a test sets them by hand).
 struct GcConsoleSettings {
     std::string aspect = "game";            // LoaderSettings::aspect: "game" (the Wii's TV setting), "4:3", "16:9"
     std::string game_language = "console";  // LoaderSettings::game_language (riftwii/gamelang.hpp names)
@@ -210,20 +241,42 @@ struct GcConsoleSettings {
     int wii_language = -1;                  // the Wii's language, as libogc's CONF_LANG_* number
     std::string video_width = "game";       // LoaderSettings::video_width (riftwii/videopatch.hpp names)
     std::string video_mode = "game";        // LoaderSettings::video_mode: "240p" there makes Default 240p
+    // The Wii's own TV setting, for Video mode's "system": "ntsc", "pal50",
+    // "pal60" (a European Wii set to 60 Hz) or "mpal".
+    std::string wii_video = "ntsc";
 };
 
-// Whether the game's 3D is drawn for 16:9: only "16:9", picked for the
-// game; "game" and "global" (Default) keep the game's own picture, as the
-// widening is experimental.
-bool gc_widescreen_on(const GameSettings& game, const GcConsoleSettings& console);
+// Whether the game's 3D is drawn for 16:9: "16:9" yes, "game" no,
+// "global" follows Settings. Games on gxpatches.hpp's gc_widescreen_off
+// list always keep their own picture.
+bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
 
-// Held back from this release, to come back in a PR of their own: on a Wii,
+// The shape a Wii U shows a game's picture in (wii/core/tvshape.hpp).
+// Console: the Wii side's own TV setting, as RiftWii finds it.
+enum class TvShape { Console, FourThree, Wide };
+
+// For a GameCube game, which draws for a 4:3 TV: 4:3 on Default, and the
+// whole screen where its picture is widened, where the player picked the
+// game's own (its picture stretched, for a game with a 16:9 mode of its
+// own) or where Settings' aspect is 16:9.
+TvShape gc_tv_shape(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
+
+// For a Wii game or channel, from its Aspect ratio as the launch has it:
+// -1 the game's own, 0 4:3, 1 16:9.
+TvShape wii_tv_shape(int aspect);
+
+// What Default ("global") of a Wii game's or channel's Aspect ratio comes
+// to: Settings' aspect, but 4:3 for a Virtual Console game on a Wii U. Its
+// picture is a 4:3 console's and can't be drawn wider, so anything else
+// there only stretches it.
+std::string default_aspect(const std::string& settings_aspect, bool virtual_console, bool wii_u);
+
+// Held back from this release, to come back in a PR of its own: on a Wii,
 // "As on a GameCube" loading still freezes Super Mario Eclipse at its
-// welcome scene, and 16:9 inverts the colours in some games. While a switch
-// is off, its row is hidden from the game page and the launch ignores the
-// choice; a choice already saved in a game's settings is kept for then.
+// welcome scene. While a switch is off, its row is hidden from the game
+// page and the launch ignores the choice; a choice already saved in a
+// game's settings is kept for then.
 constexpr bool kGcDriveTimingReady = false;
-constexpr bool kGcWidescreenReady = false;
 
 // Whether the game gets 480p: "480p" yes, "game" no, "global" when the
 // Wii's own 480p setting is on and a component cable is plugged in. Never
@@ -239,6 +292,27 @@ bool gc_line240_on(const GameSettings& game, const std::string& id, const GcCons
 // Whether a European game (gc_pal_game) is told the TV takes 60 Hz.
 bool gc_sixty_hz_on(const GameSettings& game, const std::string& id);
 
+// The colour signal the Wii's video encoder sends while a GameCube game
+// runs. The game sets up only the VI (lines and timing); the encoder keeps
+// what RiftWii sets just before the game starts, so this is the only say
+// RiftWii has in it. libogc's EuRGB60 mode writes the VI exactly as NTSC
+// does and differs only in the encoder (the PAL colour flag and the
+// EuRGB60 filter), so an NTSC game handed over in it goes out as PAL 60
+// unchanged. A 50 Hz picture can't be made from a 60 Hz game, or the other
+// way round.
+enum class GcTvSignal { Ntsc, Pal50, Pal60 };
+
+// Settings > Picture > Video mode (or the game's own, when not "global";
+// "system" is the Wii's own TV setting) for a GameCube game:
+//  - an NTSC or Japanese game goes out as NTSC, or as PAL 60 for "pal60"
+//    and "pal50" (the nearest a 60 Hz game can come to PAL 50). 480p stays
+//    NTSC, its own picture. 240p, unless one of those is picked, follows
+//    the Wii's TV setting: PAL 60 on a Wii set to PAL, as a Wii game gets.
+//  - a European game goes out as PAL 50 when it runs at 50 Hz (its Game
+//    speed); at 60 Hz, as PAL 60, or NTSC for "ntsc".
+GcTvSignal gc_tv_signal(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
+const char* gc_tv_signal_name(GcTvSignal signal);
+
 // The game's Volume boost in decibels: 0 (off), 3 or 6.
 unsigned gc_volume_boost_db(const GameSettings& game);
 
@@ -252,6 +326,16 @@ std::string gc_picture_width(const GameSettings& game, const GcConsoleSettings& 
 // when Settings says the console's, else -1.
 int gc_language_number(const GameSettings& game, const GcConsoleSettings& console);
 
+// The file a pack at `pack_path` (its XML's path) means by its
+// riftwii-layout `named`, as LaunchModel::pack_gc_layout finds it; empty
+// where it names no usable file (above the card's root, the root itself,
+// or one a network copy can't keep), said in `skipped` if given.
+std::string gc_layout_file(const std::string& pack_path, const std::string& named,
+                           std::vector<std::string>* skipped = nullptr);
+
+// The frontend's state: the packages found, which are enabled and what
+// each option is set to. Pure data so the host tests cover it; the Wii
+// side lists the directory, draws and boots.
 class LaunchModel {
 public:
     std::vector<LaunchPackage> packages;
@@ -299,6 +383,8 @@ public:
         std::size_t option;
     };
     std::vector<OptionRef> merge_group(std::size_t package, std::size_t option) const;
+    // restore(): at most one pick per shared option, the earliest record's.
+    void keep_one_pick_per_shared_option(const std::vector<std::size_t>& first_line);
     // Whether a list shows this option: false for a merged option's copy
     // when an earlier enabled pack already shows it.
     bool option_shown(std::size_t package, std::size_t option) const;
@@ -307,6 +393,28 @@ public:
     // folder and it wins over save_mode (resolve_save_override), so the
     // frontend shows the save setting as the pack's instead of offering it.
     std::string pack_save_owner() const;
+    // The GameCube controllers' stand-in form an enabled pack for this disc
+    // asks for (its `riftwii-controllers`, with something of it chosen),
+    // empty for none; the first such pack's when several do.
+    std::string pack_gc_controllers() const;
+    // The layout file (riftwii-layout, #658 step 5) of the first enabled
+    // pack for this disc that names one, with something of it chosen, empty
+    // for none, on the device its XML came from ("sd:/riivolution/x/layout.txt").
+    // A chosen patch's own layout (on its <patch>) is used over the one on
+    // <wiidisc>: the first such patch, options in order.
+    // A pack may give a layout without a form: it is read for whatever Wii
+    // controller form the launch uses (none with the GameCube controller
+    // choice, which has no layout). A pack whose path climbs above its
+    // card's root is skipped for the next one, and said in `skipped` (the
+    // pack, its path), for the log. A network pack's root is its server's
+    // folder in kNetworkControlsCache, where its copy puts the layout in a
+    // folder of its own (riifs::controls_set_folder): "/x.txt" from one is
+    // "sd:/riftwii/riifs-controls/<server>/x.txt-<code>/layout.txt", and a
+    // path climbing out of that folder is skipped.
+    std::string pack_gc_layout(std::vector<std::string>* skipped = nullptr) const;
+    // The form this launch uses: the game's own choice of a form, or with
+    // it at Default ("off"), the one a pack asks for ("off" for none).
+    std::string effective_gc_controllers() const;
     // Whether an enabled pack patches the game: one with a choice picked,
     // or one with no options (it applies as a whole). Code builds do not
     // count. The launch then leaves online play to the packs (wii/launch/boot.cpp
@@ -322,20 +430,13 @@ public:
     // options at all applies as a whole and is never listed.
     std::vector<std::size_t> packs_with_nothing_picked() const;
 
-    // Persistence, one line per fact, tab-separated:
-    //   *riftwii*\tsaves\t<nand|separate|fresh>
-    //   *riftwii*\tcheats\t<on|off>
-    //   *riftwii*\tcheat\t<name>          (one per cheat picked)
-    //   *riftwii*\tvideo\t<width>, deflicker\t<filter>, borders\t<keep|remove|remove_all>
-    //   *riftwii*\tvideomode\t<mode>, gamelang\t<language>, cios\t<auto|slot>
-    //   *riftwii*\tserver\t<off|wiimmfi|wiilink|altwfc|custom>
-    //   <file>\t<on|off>
-    //   <file>\t<Section/Option>\t<choice name or empty>
+    // Save game settings, enabled packs and option choices as tab-separated lines.
     // Restoring ignores files, options and choices it no longer finds, and
     // any save mode it does not know.  A saved enabled package with exactly
     // one option and one choice is normalized to that choice, including old
     // files that stored an empty choice before this convenience existed.
-    std::string save() const;
+    // Keep saved choices for packs not available to this model.
+    std::string save(const std::string& existing = {}) const;
     void restore(const std::string& text);
     // Back to what a game with no choices file has: saves on the Wii and
     // every GameSettings default. restore() only sets what the file names,

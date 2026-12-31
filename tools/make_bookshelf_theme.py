@@ -22,7 +22,8 @@ picture from anywhere else):
   background_plain_wide.png / background_channels_wide.png: the same,
   856 across, for a widescreen menu;
 - theme.ini: cream paper panels, dark brown ink, and the games' own
-  colours mixed with walnut (their banners and plain spines).
+  colours mixed with walnut (their banners and plain spines);
+- LICENSE: CC0, as Indigo's.
 
     python tools/make_bookshelf_theme.py      (needs numpy and Pillow)
 """
@@ -42,11 +43,12 @@ RNG = np.random.default_rng(1206)
 WALL_STATE = {}
 
 # Home's cover rows (wii/menu/gui_gamegrid.cpp): 80x112 covers, rounded
-# to the nearest pixel after scaling, from y 38 with a 10-pixel gap.
-# Widescreen uses 1.2 instead of 0.925, so its shelves stand lower too.
+# to the nearest pixel after scaling. 4:3 uses 0.95 (106 high) from y 46
+# with a 14-pixel gap; widescreen uses 1.075 (120 high) from y 34 with a
+# 12-pixel gap.
 COVER_ROW_BOTTOMS = {
-    640: (38 + 104, 38 + 104 + 10 + 104),
-    856: (38 + 134, 38 + 134 + 10 + 134),
+    640: (46 + 106, 46 + 106 + 14 + 106),
+    856: (34 + 120, 34 + 120 + 12 + 120),
 }
 # Home's channels: three rows of 88 from y 36, 10 apart (wii/menu/gui_gamegrid.cpp).
 CHANNEL_ROW_BOTTOMS = (36 + 88, 36 + 88 + 10 + 88, 36 + 3 * 88 + 2 * 10)
@@ -59,7 +61,6 @@ author = RiftWii
 
 [shape]
 corners = 1
-bar = dip
 shelf_grain = yes
 gloss = yes
 # The HOME Menu as iOS 6 drew things (iBooks kept its books on a wooden shelf).
@@ -145,8 +146,6 @@ def wood(w, h, light, dark, phase=0.0, ring=0.085, wave=7.0):
 def shade(img, y0, y1, top, bottom):
     """Multiplies rows y0..y1 by a factor going from `top` to `bottom`."""
     n = y1 - y0
-    if n <= 0:
-        return
     f = np.linspace(top, bottom, n)[:, None, None]
     img[y0:y1] *= f
 
@@ -159,15 +158,14 @@ def background(W=640, shelves=None):
     # The wall: planks 60 high, each its own cut of the wood.
     y = 0
     while y < H:
-        ph = min(60, H - y)
+        ph = 60
         tone = RNG.uniform(-10, 10)
         plank = wood(W, ph, (214 + tone, 176 + tone, 122 + tone), (176 + tone, 132 + tone, 84 + tone),
                      phase=RNG.uniform(0, 6))
         img[y:y + ph] = plank
         # The seam: a dark groove with a lit edge under it.
         img[y:y + 1] *= 0.62
-        if y + 1 < H:
-            img[y + 1:y + 2] *= 1.08
+        img[y + 1:y + 2] *= 1.08
         y += ph
     # Light from above, a little darker at the sides.
     yy, xx = np.mgrid[0:H, 0:W]
@@ -284,10 +282,30 @@ def shelf_picture():
     out[:, :32] = img[:, :32] * ramp + img[:, 256:288] * (1 - ramp)
     return np.clip(out, 0, 255).astype(np.uint8)
 
+LICENSE = """License: CC0-1.0
+Author: RiftWii contributors
+
+Bookshelf, a theme for RiftWii: a light wooden bookcase, your covers
+standing on its shelves, with cream paper panels.
+
+To the extent possible under law, the author has waived all copyright and
+related or neighboring rights to this theme (theme.ini and every PNG
+picture in its folder), under Creative Commons CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The pictures were drawn by RiftWii's tools/make_bookshelf_theme.py
+(https://github.com/KakarottoCake/Riftwii) from layered waves and noise:
+no photos, source images, textures or fonts. The theme keeps RiftWii's own
+sounds and music.
+
+Third-party parts: none.
+"""
+
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "theme.ini").write_bytes(INI.replace("\n", "\r\n").encode("utf-8"))
+    (OUT / "LICENSE").write_bytes(LICENSE.encode("utf-8"))
     WALL_STATE[640] = RNG.bit_generator.state
     Image.fromarray(background()).save(OUT / "background.png", optimize=True)
     Image.fromarray(cover_tile(False)).save(OUT / "cover_tile.png", optimize=True)

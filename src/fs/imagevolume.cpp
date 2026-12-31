@@ -7,25 +7,14 @@
 
 #include "riftwii/ntfs.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/byteorder.hpp"
 
 namespace riftwii {
 namespace {
 
 constexpr std::size_t kMaxGptEntries = 128;
 
-std::uint32_t le32(const std::uint8_t* p) {
-    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
-           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-}
 std::uint64_t le64(const std::uint8_t* p) { return le32(p) | (static_cast<std::uint64_t>(le32(p + 4)) << 32); }
-
-VolumeEntry from_fat(const Fat32Entry& e) {
-    VolumeEntry v;
-    v.name = e.name;
-    v.is_directory = e.is_directory;
-    v.size = e.size;
-    return v;
-}
 
 class Fat32ImageVolume final : public ImageVolume {
 public:
@@ -34,7 +23,7 @@ public:
     bool lookup(const std::string& path, VolumeFile& out, std::string& error) const override {
         Fat32File f;
         if (!volume_.lookup(path, f, error)) return false;
-        out.entry = from_fat(f.entry);
+        out.entry = volume_entry_from_fat(f.entry);
         out.fragments = std::move(f.fragments);
         return true;
     }
@@ -42,8 +31,15 @@ public:
         std::vector<Fat32Entry> entries;
         if (!volume_.list(path, entries, error)) return false;
         out.clear();
-        out.reserve(entries.size());
-        for (const Fat32Entry& e : entries) out.push_back(from_fat(e));
+        // The message's room is set aside first, so that saying the
+        // listing did not fit needs no memory of its own.
+        static constexpr char kNoMemory[] = "there is not enough memory to list the folder";
+        if (!try_reserve(error, sizeof(kNoMemory) - 1)) return false;
+        if (!try_reserve(out, entries.size())) {
+            error = kNoMemory;
+            return false;
+        }
+        for (const Fat32Entry& e : entries) out.push_back(volume_entry_from_fat(e));
         return true;
     }
     bool read(const VolumeFile& file, std::uint64_t offset, std::uint8_t* out, std::size_t length) const override {
@@ -52,6 +48,10 @@ public:
         f.entry.size = static_cast<std::uint32_t>(file.entry.size);
         f.fragments = file.fragments;
         return volume_.read(f, offset, out, length);
+    }
+    bool fat32_start(std::uint64_t& lba) const override {
+        lba = volume_.geometry().volume_lba;
+        return true;
     }
 
 private:
@@ -98,16 +98,6 @@ void logical_partitions(const BlockReader& reader, std::uint64_t extended, std::
     }
 }
 
-int ascii_lower(int c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
-
-bool same_name(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (ascii_lower(static_cast<unsigned char>(a[i])) != ascii_lower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-
 // How well a volume's top folder matches `wanted`: the first name counts
 // most. Leading slashes and anything past the first folder are ignored.
 std::size_t score_volume(const ImageVolume& volume, const std::vector<std::string>& wanted) {
@@ -121,7 +111,7 @@ std::size_t score_volume(const ImageVolume& volume, const std::vector<std::strin
         name = name.substr(0, name.find('/'));
         if (name.empty()) continue;
         for (const VolumeEntry& entry : top) {
-            if (entry.is_directory && same_name(entry.name, name)) {
+            if (entry.is_directory && same_no_case(entry.name, name)) {
                 score += wanted.size() - i;
                 break;
             }
@@ -156,6 +146,15 @@ void gpt_partitions(const BlockReader& reader, std::vector<DrivePartition>& out)
 }
 
 }  // namespace
+
+VolumeEntry volume_entry_from_fat(const Fat32Entry& e) {
+    VolumeEntry v;
+    v.name = e.name;
+    v.is_directory = e.is_directory;
+    v.size = e.size;
+    v.modified = static_cast<std::uint64_t>(e.write_date) << 16 | e.write_time;
+    return v;
+}
 
 std::vector<DrivePartition> drive_partitions(const BlockReader& reader, const std::uint8_t* mbr) {
     std::vector<DrivePartition> out;
@@ -326,6 +325,12 @@ bool is_usb_path(const std::string& path) {
 std::string usb_path_device(const std::string& path) {
     if (!is_usb_path(path)) return {};
     return path.substr(0, path.find(':') + 1);
+}
+
+bool volume_folder_missing(const std::string& error) {
+    // Fat32Volume's and NtfsVolume's words. The quote ends the folder's name:
+    // NTFS says "is not a directory" of its own damaged root too.
+    return error.rfind("no such ", 0) == 0 || error.find("' is not a directory") != std::string::npos;
 }
 
 std::string image_volume_path(const std::string& path) {

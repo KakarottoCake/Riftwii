@@ -12,6 +12,7 @@
  * at two different addresses and checks the binaries are identical.
  */
 #include "rt_hook.h"
+#include "../rtppc.h"
 #include "rtable.h"
 
 #define RT_DI_READ 0x71u
@@ -160,43 +161,16 @@ static int rt_gecko_putc(struct rt_context* ctx, uint32_t ch) {
     return 0;
 }
 
-/* Writes the CPU's copy of [address, address + length) back to RAM and
- * drops it from the cache, so DMA readers (GX, IOS) see what the game
- * will see, and DMA writers (IOS) are not shadowed by stale lines. */
-static void rt_flush_range(uintptr_t address, uint32_t length) {
-    uintptr_t line = address & ~(uintptr_t)31u;
-    const uintptr_t end = address + length;
-    while (line < end) {
-        __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-        line += 32u;
-    }
-    __asm__ volatile("sync" : : : "memory");
-}
-
-/* External interrupts off/on around the claim of a pending record: the
- * hook runs on game threads and from the IPC interrupt handler (the DVD
- * driver issues its next command from the completion callback), so the
- * claim must not be interleaved. MSR[EE] is 0x8000; mtmsr is what the
- * SDK's OSDisableInterrupts uses too. */
-static uint32_t rt_interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-static void rt_interrupts_restore(uint32_t msr) {
-    __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory");
-}
-
 /* The game's IOS_IoctlvAsync (SDK: fd, ioctl, in count, out count,
  * vectors, callback, user data), reached through the context, so the
  * call is a register-indirect one and the blob stays relocatable. */
 typedef int32_t (*rt_ioctlv_async_fn)(uint32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                        struct rt_ioctlv* vec, uint32_t callback, struct rt_pending* record);
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
+static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
+                                      uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
     if (fn == 0) return -1;
-    return fn(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
+    return fn(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
 
 /* The unhooked IOS_IoctlAsync (the replay slot runs the displaced
@@ -334,9 +308,7 @@ static int rt_fs_in_thread(void) {
     return (msr & 0x8000u) != 0;
 }
 static uint32_t rt_fs_ticks(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
+    return rt_ticks();
 }
 /* One turn of a sync arrival's wait: a synchronous SD GETSTATUS through
  * the game's IOS_Ioctl. The SDK sleeps this thread until IOS answers,
@@ -357,6 +329,7 @@ static void rt_fs_wait_tick(struct rt_context* ctx, struct rt_fs_state* st) {
     rt_fs_ioctl_sync(st, (int32_t)ctx->sdio_fd, RT_SDIO_GETSTATUS, 0, 0, (uint32_t)(uintptr_t)st->wait_status, 4);
 }
 #else
+uint32_t rt_host_rvz_ticks = 0;
 int32_t (*rt_host_ioctlv_async)(uint32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                 struct rt_ioctlv* vec, uint32_t callback, struct rt_pending* record) = 0;
 int32_t (*rt_host_ioctl_async)(uint32_t fd, uint32_t ioctl, uint32_t* in, uint32_t in_len, uint32_t out,
@@ -379,7 +352,6 @@ int32_t (*rt_host_fs_ioctl_async)(int32_t fd, uint32_t request, uint32_t in, uin
                                    uint32_t out_len, uint32_t callback, void* tag) = 0;
 int rt_host_fs_in_thread = 1;
 struct rt_restart_block* rt_host_restart_block = 0;
-void (*rt_host_game_callback)(uint32_t cb, int32_t result, uint32_t user_data) = 0;
 static int32_t rt_fs_open_async(struct rt_fs_state* st, const char* path, uint32_t mode, void* tag) {
     return rt_host_fs_open_async == 0 ? -1 : rt_host_fs_open_async(path, mode, st->complete_fs, tag);
 }
@@ -480,9 +452,10 @@ static uint32_t rt_interrupts_off(void) {
 static void rt_interrupts_restore(uint32_t msr) {
     (void)msr;
 }
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
+static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
+                                      uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
-    return rt_host_ioctlv_async(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
+    return rt_host_ioctlv_async(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
 #endif
 
@@ -508,11 +481,18 @@ void* memcpy(void* dst, const void* src, __SIZE_TYPE__ n) {
     return dst;
 }
 #endif
+/* Words when both ends are word aligned, as a game's read buffer and a
+ * decoded RVZ group usually are: a quarter of the loads and stores of
+ * the byte loop, on copies of up to a whole group per read. */
 static void rt_copy(uint8_t* dst, const uint8_t* src, uint32_t n) {
+    if ((((uintptr_t)dst | (uintptr_t)src) & 3u) == 0) {
+        for (; n >= 4; n -= 4, dst += 4, src += 4) {
+            uint32_t word;
+            __builtin_memcpy(&word, src, 4);
+            __builtin_memcpy(dst, &word, 4);
+        }
+    }
     while (n--) *dst++ = *src++;
-}
-static void rt_zero(uint8_t* dst, uint32_t n) {
-    while (n--) *dst++ = 0;
 }
 
 /* Splits `length` bytes at partition byte `offset` against the table into
@@ -893,11 +873,23 @@ static void rt_cardlog_note(struct rt_context* ctx, struct rt_fs_state* st, uint
                             uint32_t sector, uint32_t count, uint32_t attempt, uint32_t flags, uint32_t status,
                             uint32_t polls) {
     uint32_t msr;
+    uint32_t slot;
     if (st->cardlog_lba == 0) return;
     flags |= rt_mod_reading(ctx);
     msr = rt_interrupts_off();
-    if (st->cardlog.events < RT_CARDLOG_RECORDS) {
-        struct rt_cardlog_record* r = &st->cardlog.records[st->cardlog.events];
+    slot = st->cardlog.events;
+    if (kind != RT_CARDLOG_STATUS_FAILED) {
+        /* Some cards answer no status check after a bigger write, and a few
+         * saves fill the log with those: what went wrong takes the last
+         * one's place, so the log still says what it was. */
+        st->cardlog.trouble++;
+        if (slot >= RT_CARDLOG_RECORDS &&
+            st->cardlog.records[RT_CARDLOG_RECORDS - 1u].kind == RT_CARDLOG_STATUS_FAILED) {
+            slot = RT_CARDLOG_RECORDS - 1u;
+        }
+    }
+    if (slot < RT_CARDLOG_RECORDS) {
+        struct rt_cardlog_record* r = &st->cardlog.records[slot];
         const uint32_t now = rt_fs_ticks();
         r->kind = (uint8_t)kind;
         r->attempt = (uint8_t)attempt;
@@ -1246,6 +1238,28 @@ static void rt_cardlog_end(struct rt_fs_state* st) {
     rt_interrupts_restore(msr);
 }
 
+/* The card log's header, as it goes out: the savegame engine's own
+ * counters and the ES content requests the runtime answered for the game (a
+ * pack's DLC), so the menu's problem report says what the card answered as
+ * well as what went wrong with it. */
+static void rt_cardlog_fill(struct rt_context* ctx, struct rt_fs_state* st) {
+    const struct rtdlc_state* d = &st->dlc;
+    st->cardlog.magic = RT_CARDLOG_MAGIC;
+    st->cardlog.version = RT_CARDLOG_VERSION;
+    st->cardlog.path = ctx->sdio_sdhc == RT_SD_D2X ? RT_CARDLOG_PATH_D2X
+                       : ctx->sdio_sdhc            ? RT_CARDLOG_PATH_SDHC
+                                                   : RT_CARDLOG_PATH_SDSC;
+    st->cardlog.transfers = st->transfers;
+    st->cardlog.failures = st->failures;
+    st->cardlog.retries = st->io_retries;
+    st->cardlog.settle_polls = st->settle_polls;
+    st->cardlog.es_requests = d->requests;
+    st->cardlog.es_refused = d->refused;
+    st->cardlog.es_short_reads = d->short_reads;
+    st->cardlog.es_card_opens = d->card_opens;
+    st->cardlog.es_learned = d->learned;
+}
+
 /* Writes the card log to its sector when events are waiting and the
  * engine is free, claiming the engine as a request would (the game's
  * requests wait or queue behind it). `sync`: on the caller's thread;
@@ -1263,15 +1277,7 @@ static void rt_cardlog_flush(struct rt_context* ctx, struct rt_fs_state* st, int
     st->cardlog_writing = 1;
     st->cardlog_dirty = 0;
     rt_interrupts_restore(msr);
-    st->cardlog.magic = RT_CARDLOG_MAGIC;
-    st->cardlog.version = RT_CARDLOG_VERSION;
-    st->cardlog.path = ctx->sdio_sdhc == RT_SD_D2X ? RT_CARDLOG_PATH_D2X
-                       : ctx->sdio_sdhc            ? RT_CARDLOG_PATH_SDHC
-                                                   : RT_CARDLOG_PATH_SDSC;
-    st->cardlog.transfers = st->transfers;
-    st->cardlog.failures = st->failures;
-    st->cardlog.retries = st->io_retries;
-    st->cardlog.settle_polls = st->settle_polls;
+    rt_cardlog_fill(ctx, st);
     op->io_lba = st->cardlog_lba;
     op->io_count = 1;
     op->io_buffer = (uint32_t)(uintptr_t)&st->cardlog;
@@ -1371,7 +1377,6 @@ static int rt_fs_deliver(struct rt_context* ctx, struct rt_fs_state* st, uint32_
             rt_interrupts_restore(clear_msr);
         }
     }
-    st->delivery_failures++;
     st->dead = 1;
     return 0;
 }
@@ -1394,7 +1399,6 @@ static int rt_fs_admit(struct rt_fs_state* st, uint32_t entry_index, const struc
         r = RT_FS_ADMIT_BEGUN;
     } else if (may_queue && st->queue_count < RT_FS_QUEUE) {
         struct rt_fs_queued* q = &st->queue[(st->queue_head + st->queue_count) % RT_FS_QUEUE];
-        q->in_use = 1;
         q->entry_index = entry_index;
         q->job = (uint32_t)job;
         q->ipc = *ipc;
@@ -1406,7 +1410,7 @@ static int rt_fs_admit(struct rt_fs_state* st, uint32_t entry_index, const struc
 }
 
 /* rtfs_probe under interrupts off (the scratch record is shared by both
- * contexts); the classification and result come back in the arguments. */
+ * contexts); only the classification is needed after interrupts resume. */
 static void rt_fs_probe(struct rt_fs_state* st, const struct rtfs_ipc* ipc, uint32_t* classification) {
     const uint32_t msr = rt_interrupts_off();
     rtfs_probe(&st->fs, &st->probe, ipc);
@@ -1430,7 +1434,6 @@ static void rt_fs_start_queued(struct rt_context* ctx, struct rt_fs_state* st) {
         int32_t r;
         const uint32_t msr = rt_interrupts_off();
         q = st->queue[st->queue_head];
-        st->queue[st->queue_head].in_use = 0;
         st->queue_head = (st->queue_head + 1u) % RT_FS_QUEUE;
         st->queue_count--;
         if (!st->dead) {
@@ -1501,12 +1504,39 @@ static int rt_fs_wait(struct rt_context* ctx, struct rt_fs_state* st) {
     return 1;
 }
 
+static int rt_dlc_content_path(const struct rtdlc_state* d, const struct rtdlc_title* t, uint32_t index,
+                               char* out);
+
+/* Admits one of the runtime's own requests. A DLC content open (`title`
+ * not 0) writes its path into the shared d->path right before each try,
+ * with interrupts off: another of the game's threads may have opened a
+ * content while this one waited, and the engine copies the path when it
+ * admits the request, so it must still be this request's then. */
+static int rt_fs_admit_internal(struct rt_fs_state* st, const struct rtfs_ipc* ipc, const struct rtdlc_title* title,
+                                uint32_t index) {
+    uint32_t msr;
+    int admit;
+    if (title == 0) return rt_fs_admit(st, 0, ipc, 0, 0);
+    msr = rt_interrupts_off();
+    admit = rt_dlc_content_path(&st->dlc, title, index, st->dlc.path) ? rt_fs_admit(st, 0, ipc, 0, 0) : -1;
+    rt_interrupts_restore(msr);
+    return admit;
+}
+
 /* Runs one of the runtime's own requests on the engine, on the game's
  * thread: waits for the engine, performs the transfers inline. */
-static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc) {
+static int32_t rt_fs_run_internal_ex(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc,
+                                     const struct rtdlc_title* title, uint32_t index) {
+    int admit;
     if (st->dead) return RTFAT_EIO;
-    while (rt_fs_admit(st, 0, ipc, 0, 0) != RT_FS_ADMIT_BEGUN) {
+    /* The runtime's own requests (the DLC's content opens) read the card
+     * through the "file" device paths: the loader refuses a pack whose
+     * "file" device is off, so it is on whenever a pack is loaded. */
+    admit = rt_fs_admit_internal(st, ipc, title, index);
+    while (admit != RT_FS_ADMIT_BEGUN) {
+        if (admit < 0) return RTFAT_EINVAL;
         if (!rt_fs_wait(ctx, st)) return RTFAT_EIO;
+        admit = rt_fs_admit_internal(st, ipc, title, index);
     }
     if (st->req.classification == RTFS_PASS_THROUGH) return RTFAT_EINVAL;
     if (st->req.classification == RTFS_NEEDS_IO) rt_fs_advance(ctx, st, 1);
@@ -1517,6 +1547,10 @@ static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st
         rt_fs_start_queued(ctx, st);
         return r;
     }
+}
+
+static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc) {
+    return rt_fs_run_internal_ex(ctx, st, ipc, 0, 0);
 }
 
 /* Whether the game's synchronous functions an import or a clone needs
@@ -2108,7 +2142,6 @@ static int rt_fs_job_run(struct rt_context* ctx, struct rt_fs_state* st) {
  * null round trip). */
 static void rt_fs_job_end(struct rt_context* ctx, struct rt_fs_state* st) {
     struct rt_fs_job* j = &st->job;
-    j->active = 0;
     rt_fs_release_copy(st);
     j->phase = RT_FS_JOB_IDLE;
     if (j->result < 0) st->import_failures++;
@@ -2134,7 +2167,7 @@ static void rt_fs_job_resume(struct rt_context* ctx, struct rt_fs_state* st, int
  * the async originals are unknown: the caller falls back), 1 when it is
  * in flight (the game's callback follows from a completion), 2 when it
  * ended at once (job.result, ended: the caller delivers). */
-static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint32_t entry_index,
+static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st,
                            const struct rtfs_ipc* ipc, const char* src, const char* dst) {
     struct rt_fs_job* j = &st->job;
     uint32_t i;
@@ -2144,15 +2177,12 @@ static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint3
      * held from here to rt_fs_job_end). */
     if (!rt_fs_claim_copy(st)) return 0;
     rt_zero_bytes((uint8_t*)j, sizeof(*j));
-    j->active = 1;
     j->tag.kind = RT_FS_OP_JOB;
     j->fs_fd = ipc->fd;
     j->src_fd = -1;
     j->fake_fd = -1;
     j->callback = ipc->callback;
     j->user_data = ipc->user_data;
-    j->entry_index = entry_index;
-    j->ipc = *ipc;
     for (i = 0; i < RTFS_PATH_BYTES - 1 && src[i] != 0; ++i) j->src[i] = src[i];
     for (i = 0; i < RTFS_PATH_BYTES - 1 && dst[i] != 0; ++i) j->dst[i] = dst[i];
     {
@@ -2161,7 +2191,6 @@ static int rt_fs_job_start(struct rt_context* ctx, struct rt_fs_state* st, uint3
         rt_backup_name(backup_name);
         if (!rt_fs_internal_path(st, j->stage, stage_name) ||
             !rt_fs_internal_path(st, j->backup, backup_name)) {
-            j->active = 0;
             rt_fs_release_copy(st);
             return 0;
         }
@@ -2357,6 +2386,34 @@ static int rt_on_sync_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_t
     if (st == 0) return 0;
     if (st->clone_pending) rt_fs_clone(ctx, st); /* the game's first call: on its thread */
     if (!rt_build_fs_ipc(entry_index, args, &ipc)) return 0;
+    if (ipc.command == RTFS_CMD_OPEN && rtdlc_is_es_device((const char*)(uintptr_t)ipc.args.open.path)) {
+        /* The game opening /dev/es: done for it through the original, so
+         * the fd is known from then on. */
+        int32_t fd = rt_fs_open_sync(st, ipc.args.open.path, ipc.args.open.mode);
+        if (fd >= 0) {
+            rtdlc_learn_es_fd(&st->dlc, fd);
+        }
+        *result = (uint32_t)fd;
+        return 1;
+    }
+    if (ipc.command == RTFS_CMD_CLOSE && rtdlc_es_fd_known(&st->dlc, ipc.fd)) {
+        /* A close of /dev/es: done for it through the original, then the
+         * fd is forgotten. */
+        int32_t r = rt_fs_close_sync(st, ipc.fd);
+        if (r >= 0) rtdlc_forget_es_fd(ctx, st, ipc.fd);
+        *result = (uint32_t)r;
+        return 1;
+    }
+    if (ipc.command == RTFS_CMD_IOCTLV && rtdlc_es_fd_known(&st->dlc, ipc.fd)) {
+        /* The content requests of the card's titles (rtdlc_ioctlv). */
+        uint32_t r = 0;
+        if (rtdlc_ioctlv(ctx, st, ipc.args.ioctlv.request, ipc.args.ioctlv.in_count,
+                         ipc.args.ioctlv.out_count, ipc.args.ioctlv.vectors, &r)) {
+            ctx->fs_hijacked++;
+            *result = r;
+            return 1;
+        }
+    }
     if (ipc.command == RTFS_CMD_OPEN && rtfs_is_fs_device((const char*)(uintptr_t)ipc.args.open.path)) {
         /* The game opening /dev/fs: done for it through the original, so
          * the fd is known from then on. */
@@ -2528,7 +2585,7 @@ static int rt_on_async_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_
             rtfs_learn_fs_fd(&st->fs, ipc.fd);
             ctx->fs_hijacked++;
             if (kind > 0) {
-                started = rt_fs_job_start(ctx, st, entry_index, &ipc, src, dst);
+                started = rt_fs_job_start(ctx, st, &ipc, src, dst);
                 if (started == 2) r = st->job.result;
                 else if (started == 0 && rt_fs_in_thread()) r = rt_fs_import(ctx, st, ipc.fd, src, dst);
                 else if (started == 0) st->import_refused++;
@@ -2722,6 +2779,576 @@ int rt_answer_bca(struct rt_context* ctx, uintptr_t* args) {
     return 1;
 }
 
+/* --- the game's downloadable content over /dev/es ------------------------ */
+
+/* ES requests, as libogc's es.c makes them: every argument is a vector of
+ * its own, and some answers come back as the call's result rather than in
+ * an out buffer (a content's fd from 0x24, the bytes read from 0x0A, the
+ * new position from 0x23). A request with another layout is not the
+ * card's: IOS answers it as it would have without the pack. */
+#define RTDLC_GETCONTENTSCNT 0x10u   /* in: title u64; out: count u32 */
+#define RTDLC_GETCONTENTS 0x11u      /* in: title u64, count u32; out: the indices, u32 each */
+#define RTDLC_GETVIEWCNT 0x12u       /* in: title u64; out: count u32 */
+#define RTDLC_GETVIEWS 0x13u         /* in: title u64, count u32; out: the views, 0xD8 each */
+#define RTDLC_SEEKCONTENT 0x23u      /* in: fd s32, where s32, whence s32; result: the position */
+#define RTDLC_OPENTITLECONTENT 0x24u /* in: title u64, view 0xD8, index u32; result: the fd s32 */
+#define RTDLC_READCONTENT 0x0Au      /* in: fd s32; out: the bytes; result: the bytes read */
+#define RTDLC_CLOSECONTENT 0x0Bu     /* in: fd s32; result: 0 */
+#define RTDLC_GETTMDSIZE 0x34u       /* in: title u64; out: size u32 */
+#define RTDLC_GETTMD 0x35u           /* in: title u64, size u32; out: the TMD */
+
+#define RTDLC_MAX_IN 3u
+#define RTDLC_MAX_OUT 1u
+
+static uint32_t rt_dlc_rd32(const uint8_t* p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static uint32_t rt_dlc_rd16(const uint8_t* p) { return ((uint32_t)p[0] << 8) | (uint32_t)p[1]; }
+
+static uint64_t rt_dlc_rd64(const uint8_t* p) {
+    return ((uint64_t)rt_dlc_rd32(p) << 32) | rt_dlc_rd32(p + 4);
+}
+
+static void rt_dlc_wr32(uint8_t* p, uint32_t v) {
+    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+
+static void rt_dlc_wr64(uint8_t* p, uint64_t v) {
+    rt_dlc_wr32(p, (uint32_t)(v >> 32));
+    rt_dlc_wr32(p + 4, (uint32_t)v);
+}
+
+static const struct rtdlc_title* rt_dlc_title_of(const struct rtdlc_state* d, uint64_t id) {
+    uint32_t i;
+    const uint32_t type = (uint32_t)(id >> 32);
+    const uint32_t code = (uint32_t)id;
+    if (type != RTDLC_TITLE_TYPE || d->table == 0) return 0;
+    for (i = 0; i < d->titles; ++i) {
+        if (d->table[i].title == code) return &d->table[i];
+    }
+    return 0;
+}
+
+/* The title's TMD: the pack's own bytes, in the loader's block. */
+static const uint8_t* rt_dlc_tmd_of(const struct rtdlc_state* d, const struct rtdlc_title* t) {
+    if (d->tmd == 0 || t->tmd_size == 0) return 0;
+    return d->tmd + t->tmd_offset;
+}
+
+/* The card's contents' own TMD: the pack's header and one record per file
+ * the folder holds. The game lists and opens the contents from this one, so
+ * a record whose file the folder lacks (no song to play) is not in it. */
+static const uint8_t* rt_dlc_card_of(const struct rtdlc_state* d, const struct rtdlc_title* t) {
+    if (d->tmd == 0 || t->card_size == 0) return 0;
+    return d->tmd + t->card_offset;
+}
+
+/* Its signature area: 0x140 bytes for an RSA-2048 signed TMD, 0x240 for
+ * an RSA-4096 one. The loader reads no other. */
+static uint32_t rt_dlc_tmd_header(const struct rtdlc_title* t, const uint8_t* tmd) {
+    if (t == 0 || tmd == 0 || t->tmd_size < 4u) return 0;
+    if (rt_dlc_rd32(tmd) == RTDLC_TMD_RSA2048) return RTDLC_TMD_SIG_2048;
+    if (rt_dlc_rd32(tmd) == RTDLC_TMD_RSA4096) return RTDLC_TMD_SIG_4096;
+    return 0;
+}
+
+/* One of the TMD's content records, or 0 past its end. */
+static const uint8_t* rt_dlc_record(const uint8_t* tmd, uint32_t header, uint32_t tmd_size, uint32_t i) {
+    const uint32_t at = header + RTDLC_TMD_CONTENTS_IN + i * RTDLC_TMD_CONTENT_BYTES;
+    if (at > tmd_size || tmd_size - at < RTDLC_TMD_CONTENT_BYTES) return 0;
+    return tmd + at;
+}
+
+/* The record of the content the game opens by `index`, or 0 when the
+ * card does not hold the content. */
+static const uint8_t* rt_dlc_record_of(const struct rtdlc_state* d, const struct rtdlc_title* t,
+                                       uint32_t index) {
+    const uint8_t* tmd = rt_dlc_card_of(d, t);
+    const uint32_t header = rt_dlc_tmd_header(t, tmd);
+    uint32_t i;
+    if (header == 0) return 0;
+    for (i = 0; i < t->count; ++i) {
+        const uint8_t* c = rt_dlc_record(tmd, header, t->card_size, i);
+        if (c == 0) return 0;
+        if (rt_dlc_rd16(c + RTDLC_TMD_INDEX_IN) == index) return c;
+    }
+    return 0;
+}
+
+/* "file" plus <dlc root>/private/wii/data/<title>/<found filename>, into the
+ * state's path buffer: the engine addresses it through 32-bit fields. */
+static int rt_dlc_content_path(const struct rtdlc_state* d, const struct rtdlc_title* t, uint32_t index,
+                               char* out) {
+    uint32_t at = 0, i;
+    const uint8_t* tmd = rt_dlc_card_of(d, t);
+    const uint8_t* record = rt_dlc_record_of(d, t, index);
+    const uint32_t header = rt_dlc_tmd_header(t, tmd);
+    const uint8_t* name;
+    uint32_t ordinal, length = 0;
+    if (record == 0) return 0;
+    ordinal = (uint32_t)(record - tmd - header - RTDLC_TMD_CONTENTS_IN) / RTDLC_TMD_CONTENT_BYTES;
+    name = tmd + t->card_size + ordinal * RTDLC_CONTENT_NAME_BYTES;
+    while (length < RTDLC_CONTENT_NAME_BYTES && name[length] != 0) ++length;
+    if (length == 0 || length == RTDLC_CONTENT_NAME_BYTES ||
+        d->root_len + 28u + length > RTFS_PATH_BYTES) return 0;
+    /* Spelled out like the import's hidden names: string literals would
+     * land in .rodata and break the blob's position independence. */
+    out[at++] = 'f'; out[at++] = 'i'; out[at++] = 'l'; out[at++] = 'e';
+    for (i = 0; i < d->root_len; ++i) out[at++] = d->root[i];
+    out[at++] = '/'; out[at++] = 'p'; out[at++] = 'r'; out[at++] = 'i'; out[at++] = 'v';
+    out[at++] = 'a'; out[at++] = 't'; out[at++] = 'e'; out[at++] = '/'; out[at++] = 'w';
+    out[at++] = 'i'; out[at++] = 'i'; out[at++] = '/'; out[at++] = 'd'; out[at++] = 'a';
+    out[at++] = 't'; out[at++] = 'a'; out[at++] = '/';
+    out[at++] = (char)((t->title >> 24) & 0xFFu);
+    out[at++] = (char)((t->title >> 16) & 0xFFu);
+    out[at++] = (char)((t->title >> 8) & 0xFFu);
+    out[at++] = (char)(t->title & 0xFFu);
+    out[at++] = '/';
+    for (i = 0; i < length; ++i) out[at++] = (char)name[i];
+    out[at] = 0;
+    return 1;
+}
+
+/* A slot's in_use: taken by an open still in flight, then open. Only an
+ * open slot is a handle the game holds. */
+#define RTDLC_SLOT_RESERVED 2u
+#define RTDLC_SLOT_OPEN 1u
+
+static struct rtdlc_file* rt_dlc_file_of(struct rtdlc_state* d, uint32_t handle) {
+    uint32_t slot;
+    if (handle < RTDLC_HANDLE_BASE) return 0;
+    slot = handle - RTDLC_HANDLE_BASE;
+    return slot < RTDLC_MAX_FDS && d->files[slot].in_use == RTDLC_SLOT_OPEN ? &d->files[slot] : 0;
+}
+
+/* Takes a free slot for an open, with interrupts off: the open waits for
+ * the card, and another of the game's threads may open a content
+ * meanwhile, so the slot is claimed before the wait, not after it. */
+static struct rtdlc_file* rt_dlc_file_reserve(struct rtdlc_state* d, uint32_t* slot) {
+    struct rtdlc_file* file = 0;
+    const uint32_t msr = rt_interrupts_off();
+    uint32_t i;
+    for (i = 0; i < RTDLC_MAX_FDS; ++i) {
+        if (d->files[i].in_use) continue;
+        d->files[i].in_use = RTDLC_SLOT_RESERVED;
+        *slot = i;
+        file = &d->files[i];
+        break;
+    }
+    rt_interrupts_restore(msr);
+    return file;
+}
+
+static int32_t rt_dlc_internal(struct rt_context* ctx, struct rt_fs_state* st, uint32_t command, int32_t fd,
+                               uint32_t data, uint32_t length, int32_t where, uint32_t whence) {
+    struct rtfs_ipc ipc;
+    rt_zero_bytes((uint8_t*)&ipc, sizeof(ipc));
+    ipc.command = command;
+    ipc.fd = fd;
+    /* The union's members overlap: an open's path and mode are the same
+     * fields as a read's buffer and length, so only the command's own are
+     * filled (a seek's zero (where, whence) would zero an open's path). */
+    if (command == RTFS_CMD_SEEK) {
+        ipc.args.seek.where = where;
+        ipc.args.seek.whence = whence;
+    } else {
+        ipc.args.readwrite.data = data;
+        ipc.args.readwrite.length = length;
+    }
+    return rt_fs_run_internal(ctx, st, &ipc);
+}
+
+static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rtdlc_title* t, uint32_t index,
+                       struct rtdlc_file** out_file, uint32_t* slot) {
+    struct rtdlc_state* d = &st->dlc;
+    const uint8_t* record;
+    struct rtdlc_file* file;
+    struct rtfs_ipc ipc;
+    int32_t fd;
+    record = rt_dlc_record_of(d, t, index);
+    if (record == 0) return 0;
+    file = rt_dlc_file_reserve(d, slot);
+    if (file == 0) return 0;
+    /* The open's union: its path is the buffer, and its mode the access
+     * the file device takes (0 read, 1 write, 2 both), not the engine's
+     * mode bit: a pack's open went to IOS with access 1 (write), so its
+     * content could not even be read. The path is written into the
+     * buffer as the engine admits the open (rt_fs_admit_internal). */
+    rt_zero_bytes((uint8_t*)&ipc, sizeof(ipc));
+    ipc.command = RTFS_CMD_OPEN;
+    ipc.fd = -1;
+    ipc.args.readwrite.data = (uint32_t)(uintptr_t)d->path;
+    ipc.args.readwrite.length = 0u; /* read */
+    fd = rt_fs_run_internal_ex(ctx, st, &ipc, t, index);
+    if (fd < 0) {
+        file->in_use = 0;
+        return 0;
+    }
+    file->title = t->title;
+    file->content = index;
+    /* The size its TMD gives it: what the game reads it to. */
+    {
+        const uint64_t size = rt_dlc_rd64(record + RTDLC_TMD_SIZE_IN);
+        file->size = size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)size;
+    }
+    file->position = 0;
+    file->fd = fd;
+    /* The game closed its last /dev/es while this open waited for the
+     * card: the close skipped this slot, so it is released here, or the
+     * file would stay open with no descriptor left to close it. The
+     * check and the publish happen with interrupts off, so a close
+     * cannot fall between them. */
+    {
+        const uint32_t msr = rt_interrupts_off();
+        const int orphaned = d->known == 0;
+        /* Published last: the slot is a handle once every field is set. */
+        if (!orphaned) file->in_use = RTDLC_SLOT_OPEN;
+        rt_interrupts_restore(msr);
+        if (orphaned) {
+            rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, fd, 0, 0, 0, 0);
+            file->fd = -1;
+            file->in_use = 0;
+            return 0;
+        }
+    }
+    *out_file = file;
+    d->card_opens++;
+    return 1;
+}
+
+/* One of the call's in vectors: check its length before returning its data. */
+static int rt_dlc_in(const struct rtfs_iovec* v, uint32_t in_count, uint32_t i, uint32_t need,
+                     const uint8_t** data) {
+    if (v == 0 || in_count > RTDLC_MAX_IN || i >= in_count) return 0;
+    if (v[i].data == 0 || v[i].len < need) return 0;
+    *data = (const uint8_t*)(uintptr_t)v[i].data;
+    return 1;
+}
+
+/* An out vector: the vectors after the in ones (libogc passes none for
+ * the calls that answer in their result). */
+static int rt_dlc_out(const struct rtfs_iovec* v, uint32_t in_count, uint32_t out_count, uint32_t i,
+                      uint32_t need, uint8_t** data, uint32_t* len) {
+    const struct rtfs_iovec* o;
+    if (v == 0 || in_count > RTDLC_MAX_IN || out_count > RTDLC_MAX_OUT || i >= out_count) return 0;
+    o = v + in_count;
+    if (o[i].data == 0 || o[i].len < need) return 0;
+    *data = (uint8_t*)(uintptr_t)o[i].data;
+    *len = o[i].len;
+    return 1;
+}
+
+/* One title in, one number out: contents, ticket views or metadata bytes. */
+static int rt_dlc_title_number(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                               uint32_t out_count, uint32_t request, int32_t* result) {
+    const uint8_t* title;
+    uint8_t* out;
+    uint32_t out_len;
+    const struct rtdlc_title* t;
+    /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
+    if (in_count != 1u || out_count != 1u) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
+    if (t == 0) return 0;
+    if (request == RTDLC_GETCONTENTSCNT) rt_dlc_wr32(out, t->count);
+    else if (request == RTDLC_GETTMDSIZE) rt_dlc_wr32(out, t->tmd_size);
+    else rt_dlc_wr32(out, 1);  /* The card's one view is the title's own. */
+    *result = 0;
+    return 1;
+}
+
+/* 0x11: which contents the title has. */
+static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                           uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    const uint8_t* num;
+    uint8_t* out;
+    uint32_t out_len, want, i;
+    const struct rtdlc_title* t;
+    const uint8_t* tmd;
+    uint32_t header;
+    /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
+    if (in_count != 2u || out_count != 1u) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
+    if (t == 0) return 0;
+    want = rt_dlc_rd32(num);
+    if (want > out_len / 4u) want = out_len / 4u;
+    if (want > t->count) want = t->count;
+    tmd = rt_dlc_card_of(d, t);
+    header = rt_dlc_tmd_header(t, tmd);
+    if (header == 0) return 0;
+    for (i = 0; i < want; ++i) {
+        const uint8_t* c = rt_dlc_record(tmd, header, t->card_size, i);
+        if (c == 0) break;
+        rt_dlc_wr32(out + i * 4u, rt_dlc_rd32(c));  /* its content ID */
+    }
+    *result = 0;
+    return 1;
+}
+
+/* 0x13: that view. Its title ID is what the open checks read, and its
+ * masks are all ones, as the real ticket has them: the title's contents
+ * are the pack's, so every bit of a content set is on. */
+static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                        uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    const uint8_t* num;
+    uint8_t* out;
+    uint32_t out_len, i;
+    const struct rtdlc_title* t;
+    /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
+    if (in_count != 2u || out_count != 1u) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, RTDLC_VIEW_BYTES, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
+    if (t == 0) return 0;
+    rt_zero_bytes(out, RTDLC_VIEW_BYTES);
+    rt_dlc_wr64(out + RTDLC_VIEW_TITLE_AT, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
+    out[RTDLC_VIEW_ACCESS_AT] = 0xFF;
+    out[RTDLC_VIEW_ACCESS_AT + 1u] = 0xFF;
+    for (i = 0; i < RTDLC_VIEW_CONTENT_BYTES; ++i) out[RTDLC_VIEW_CONTENT_AT + i] = 0xFF;
+    *result = 0;
+    return 1;
+}
+
+/* 0x35: the title metadata itself. */
+static int rt_dlc_tmd_read(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                           uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    const uint8_t* size_in;
+    uint8_t* out;
+    uint32_t out_len, size;
+    const struct rtdlc_title* t;
+    const uint8_t* tmd;
+    /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
+    if (in_count != 2u || out_count != 1u) return 0;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &size_in)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_rd64(title));
+    if (t == 0) return 0;
+    tmd = rt_dlc_tmd_of(d, t);
+    if (tmd == 0) return 0;
+    size = rt_dlc_rd32(size_in);
+    if (size > out_len) size = out_len;
+    if (size > t->tmd_size) size = t->tmd_size;
+    rt_copy(out, tmd, size);
+    *result = 0;
+    return 1;
+}
+
+/* 0x24: open one content by index. The fd is the call's result, as
+ * libogc's ES_OpenTitleContent returns it. A content the card lacks goes
+ * to IOS, which answers it as it would have without the pack. */
+static int rt_dlc_open_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                               uint32_t in_count, uint32_t out_count, int32_t* result) {
+    struct rtdlc_state* d = &st->dlc;
+    const uint8_t* title;
+    const uint8_t* view;
+    const uint8_t* idx;
+    uint32_t index, slot;
+    struct rtdlc_title* t;
+    struct rtdlc_file* file;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, RTDLC_VIEW_BYTES, &view)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &idx)) return 0;
+    if (out_count != 0) return 0;
+    t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_rd64(title));
+    if (t == 0) return 0;
+    index = rt_dlc_rd32(idx);
+    if (rt_dlc_record_of(d, t, index) == 0) return 0;
+    if (!rt_dlc_open(ctx, st, t, index, &file, &slot)) {
+        d->refused++;
+        *result = -101;  /* EINVAL: the card could not open it */
+        return 1;
+    }
+    *result = (int32_t)(RTDLC_HANDLE_BASE + slot);
+    return 1;
+}
+
+/* 0x0A: read the content the handle names, from the card. The bytes read
+ * are the call's result. */
+static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                               uint32_t in_count, uint32_t out_count, int32_t* result) {
+    struct rtdlc_state* d = &st->dlc;
+    const uint8_t* fd_in;
+    uint8_t* out;
+    uint32_t out_len;
+    struct rtdlc_file* file;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
+    if (out_count != 1u || out_len == 0) return 0;
+    file = rt_dlc_file_of(d, rt_dlc_rd32(fd_in));
+    if (file == 0) return 0; /* not one of the card's handles: IOS's */
+    {
+        /* The content ends at its TMD's size, as IOS serves it: a file
+         * the loader found longer (kept padding) is read no further. */
+        const uint32_t left = file->position < file->size ? file->size - file->position : 0u;
+        const uint32_t want = out_len < left ? out_len : left;
+        int32_t read;
+        if (want == 0) {
+            *result = 0;
+            return 1;
+        }
+        read = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd, (uint32_t)(uintptr_t)out, want, 0, 0);
+        *result = read;
+        if (read < 0) {
+            d->refused++;
+        } else {
+            file->position += (uint32_t)read;
+            /* The engine fills the whole request unless the file ends
+             * inside it (runtime/rtfat.c stops at the file's size), and
+             * the loader refuses a file shorter than its TMD's size, so a
+             * shorter answer is the engine's failure, not IOS's way of
+             * reading a content. */
+            if ((uint32_t)read < want) d->short_reads++;
+        }
+    }
+    return 1;
+}
+
+/* 0x23: move the read position. The new one is the call's result. */
+static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                               uint32_t in_count, uint32_t out_count, int32_t* result) {
+    const uint8_t* fd_in;
+    const uint8_t* where;
+    const uint8_t* whence;
+    struct rtdlc_file* file;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &where)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &whence)) return 0;
+    if (out_count != 0) return 0;
+    file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
+    if (file == 0) return 0;
+    {
+        uint32_t origin = rt_dlc_rd32(whence);
+        int32_t offset = (int32_t)rt_dlc_rd32(where);
+        int32_t moved;
+        /* The content ends at its TMD's size, not at a longer file's end
+         * (the read stops there too): every origin's target is worked out
+         * here, and one outside 0 to that size is refused as IOS refuses
+         * a seek past a NAND file's end. Tell and flush go to the engine
+         * as they are. */
+        if (origin == RTFS_SEEK_SET || origin == RTFS_SEEK_CUR || origin == RTFS_SEEK_END) {
+            int64_t target = (int64_t)offset;
+            if (origin == RTFS_SEEK_CUR) target += (int64_t)file->position;
+            if (origin == RTFS_SEEK_END) target += (int64_t)file->size;
+            if (target < 0 || target > (int64_t)file->size) {
+                *result = RTFAT_EINVAL;
+                return 1;
+            }
+            offset = (int32_t)target;
+            origin = RTFS_SEEK_SET;
+        }
+        moved = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0, offset, origin);
+        *result = moved;
+        /* The seek's answer is the new position; Riivolution's flush
+         * origin answers 0 without moving. */
+        if (moved >= 0 && origin != RTFS_RIIVO_SYNC) file->position = (uint32_t)moved;
+    }
+    return 1;
+}
+
+/* 0x0B: release the handle. */
+static int rt_dlc_close_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                                uint32_t in_count, uint32_t out_count, int32_t* result) {
+    const uint8_t* fd_in;
+    struct rtdlc_file* file;
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in)) return 0;
+    if (out_count != 0) return 0;
+    file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
+    if (file == 0) return 0;
+    rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, file->fd, 0, 0, 0, 0);
+    file->in_use = 0;
+    file->fd = -1;
+    *result = 0;
+    return 1;
+}
+
+int rtdlc_is_es_device(const char* path) {
+    /* "/dev/es", spelled out: the runtime keeps no string literals. */
+    return path != 0 && path[0] == '/' && path[1] == 'd' && path[2] == 'e' && path[3] == 'v' &&
+           path[4] == '/' && path[5] == 'e' && path[6] == 's' && path[7] == 0;
+}
+
+void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
+    if (fd < 0) return;
+    if (rtdlc_es_fd_known(d, fd)) return;
+    /* A game opens /dev/es once or twice; past four at once the fifth
+     * one's requests go to IOS, as they did before the first open. */
+    if (d->known >= RTDLC_MAX_ES_FDS) return;
+    d->es_fds[d->known++] = fd;
+    d->learned++;
+}
+
+int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd) {
+    uint32_t i;
+    for (i = 0; i < d->known; ++i) {
+        if (d->es_fds[i] == fd) return 1;
+    }
+    return 0;
+}
+
+void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd) {
+    struct rtdlc_state* d;
+    uint32_t i;
+    d = &st->dlc;
+    for (i = 0; i < d->known; ++i) {
+        if (d->es_fds[i] != fd) continue;
+        d->es_fds[i] = d->es_fds[d->known - 1u];
+        d->es_fds[--d->known] = -1;
+        break;
+    }
+    /* The content handles belong to the game's use of /dev/es as a
+     * whole, so closing one of two descriptors keeps the other's
+     * reads working; they are released in the file engine once the
+     * game holds none, so it never runs out of them. */
+    if (d->known != 0) return;
+    for (i = 0; i < RTDLC_MAX_FDS; ++i) {
+        /* A slot an open still waits on is that open's to finish. */
+        if (d->files[i].in_use != RTDLC_SLOT_OPEN) continue;
+        rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, d->files[i].fd, 0, 0, 0, 0);
+        d->files[i].in_use = 0;
+        d->files[i].fd = -1;
+    }
+}
+
+int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t request, uint32_t in_count,
+                 uint32_t out_count, uint32_t vectors, uint32_t* result) {
+    struct rtdlc_state* d;
+    const struct rtfs_iovec* v;
+    int32_t r = 0;
+    int handled;
+    if (ctx == 0 || st == 0 || vectors == 0 || result == 0) return 0;
+    d = &st->dlc;
+    if (!d->known) return 0;
+    v = (const struct rtfs_iovec*)(uintptr_t)vectors;
+    switch (request) {
+        case RTDLC_GETCONTENTSCNT:
+        case RTDLC_GETVIEWCNT:
+        case RTDLC_GETTMDSIZE:
+            handled = rt_dlc_title_number(d, v, in_count, out_count, request, &r);
+            break;
+        case RTDLC_GETCONTENTS: handled = rt_dlc_contents(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETVIEWS: handled = rt_dlc_views(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETTMD: handled = rt_dlc_tmd_read(d, v, in_count, out_count, &r); break;
+        case RTDLC_OPENTITLECONTENT: handled = rt_dlc_open_content(ctx, st, v, in_count, out_count, &r); break;
+        case RTDLC_READCONTENT: handled = rt_dlc_read_content(ctx, st, v, in_count, out_count, &r); break;
+        case RTDLC_SEEKCONTENT: handled = rt_dlc_seek_content(ctx, st, v, in_count, out_count, &r); break;
+        case RTDLC_CLOSECONTENT: handled = rt_dlc_close_content(ctx, st, v, in_count, out_count, &r); break;
+        default: handled = 0; break;
+    }
+    if (!handled) return 0;
+    d->requests++;
+    *result = (uint32_t)r;
+    return 1;
+}
 int rt_on_ipc(struct rt_context* ctx, uint32_t entry_index, uintptr_t* args, uint32_t* result) {
     if (entry_index == RT_IPC_ASYNC_IOCTL) {
         /* Disc reads and seeks keep their hook; every other async ioctl
@@ -2866,7 +3493,7 @@ static int rt_issue_sd_read(struct rt_context* ctx, struct rt_pending* record, i
     ctx->sd_requests++;
     /* A read of /dev/sdio/slot0 in flight: savegame commands wait for it. */
     record->pad_request[1] = !usb && ctx->sdio_sdhc != RT_SD_D2X ? 1u : 0u;
-    if (fd == 0xFFFFFFFFu || rt_ioctlv_async(ctx, record, fd, ioctl) < 0) {
+    if (fd == 0xFFFFFFFFu || rt_ioctlv_async_counts(ctx, record, fd, ioctl, 2, 1) < 0) {
         record->pad_request[1] = 0;
         ctx->sd_failures++;
         if (!usb) rt_cardlog_mod_read(ctx, record, -1);
@@ -2897,18 +3524,28 @@ static int rt_issue_sd_chunk(struct rt_context* ctx, struct rt_pending* record) 
     const uint32_t sector = (uint32_t)run->source + byte_in_sectors / RT_SECTOR_BYTES;
     const uint32_t skip = byte_in_sectors % RT_SECTOR_BYTES;
     const uint32_t destination = (uint32_t)(uintptr_t)(rt_run_destination(record, run) + record->run_done);
+    const uint32_t physical = destination & 0x3FFFFFFFu;
+    const int usb = run->kind == RT_KIND_USB;
     uint32_t want = skip + remaining;
     uint32_t sectors;
     uint32_t target = record->bounce;
     record->direct = 0;
     if (run->kind == RT_KIND_DISC) return rt_issue_disc_chunk(ctx, record);
     if ((run->kind != RT_KIND_SD && run->kind != RT_KIND_USB) || remaining == 0) return 0;
-    if (skip == 0 && remaining >= RT_SECTOR_BYTES && destination % 32u == 0) {
+    if (skip == 0 && remaining >= RT_SECTOR_BYTES && destination % 32u == 0 &&
+        (!usb || (physical >= RT_MEM2_PHYSICAL_START && physical <= RT_MEM2_GAME_PHYSICAL_END - RT_SECTOR_BYTES))) {
         /* Whole sectors, aligned for IOS's DMA: straight into the game's
          * buffer, as the drive itself would deliver them. A partial sector
          * at either end still goes through the bounce buffer. */
         sectors = remaining / RT_SECTOR_BYTES;
         if (sectors > RT_DIRECT_SECTORS) sectors = RT_DIRECT_SECTORS;
+        if (usb) {
+            /* d2x's USB driver only writes into MEM2, in at most 32 KB:
+             * every sector of the request lands below MEM2's end. */
+            const uint32_t room = (RT_MEM2_GAME_PHYSICAL_END - physical) / RT_SECTOR_BYTES;
+            if (sectors > RT_USB_DIRECT_SECTORS) sectors = RT_USB_DIRECT_SECTORS;
+            if (sectors > room) sectors = room;
+        }
         record->direct = 1;
         record->chunk_skip = 0;
         record->chunk_bytes = sectors * RT_SECTOR_BYTES;
@@ -2970,7 +3607,7 @@ static void rt_fill_memory_runs(struct rt_pending* record) {
         if (run->kind == RT_KIND_MEM) {
             rt_copy(dst, (const uint8_t*)(uintptr_t)run->source, n);
         } else if (run->kind == RT_KIND_ZERO || (run->kind == RT_KIND_PASSTHROUGH && record->is_virtual)) {
-            rt_zero(dst, n); /* nothing on the disc belongs in a virtual gap */
+            rt_zero_bytes(dst, n); /* nothing on the disc belongs in a virtual gap */
         } else {
             continue; /* PASSTHROUGH: the disc already filled it; SD and DISC: fetched later */
         }
@@ -3010,6 +3647,7 @@ static int rt_next_window(struct rt_context* ctx, struct rt_pending* record) {
 #define RT_RVZ_ERR_DATA 8u
 #define RT_RVZ_ERR_EXTENT 9u
 #define RT_RVZ_ERR_START 10u
+#define RT_RVZ_ERR_NET 11u
 
 static struct rt_rvz_state* rt_rvz_of(const struct rt_context* ctx) {
     struct rt_rvz_state* st = (struct rt_rvz_state*)(uintptr_t)ctx->rvz_state;
@@ -3018,18 +3656,127 @@ static struct rt_rvz_state* rt_rvz_of(const struct rt_context* ctx) {
 
 static uint32_t rt_rvz_ticks(void) {
 #ifdef RT_TARGET_PPC
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
+    return rt_ticks();
 #else
-    return 0;
+    return rt_host_rvz_ticks;
 #endif
+}
+
+static void rt_rvz_net_wait(struct rt_rvz_state* st, int waiting) {
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    if (waiting && !st->net_test_waiting) {
+        st->net_test_wait_start = rt_rvz_ticks();
+        st->net_test_waiting = 1;
+    } else if (!waiting && st->net_test_waiting) {
+        st->net_test_wait_ticks += rt_rvz_ticks() - st->net_test_wait_start;
+        st->net_test_waiting = 0;
+    }
+#else
+    (void)st;
+    (void)waiting;
+#endif
+}
+
+static void rt_rvz_net_evict(struct rt_rvz_state* st, uint32_t slot) {
+    struct rt_rvz_net_cache* cache = &st->net_cache[slot];
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    uint32_t i;
+    for (i = 0; i < 2u; ++i) {
+        uint32_t unused = cache->unused[i];
+        while (unused) {
+            st->net_test_ahead_misses++;
+            unused &= unused - 1u;
+        }
+        cache->unused[i] = 0;
+    }
+#endif
+    cache->bytes = 0;
+}
+
+static void rt_rvz_net_discard(struct rt_rvz_state* st) {
+    uint32_t i;
+    for (i = 0; i < RT_RVZ_NET_SLOTS; ++i) rt_rvz_net_evict(st, i);
+}
+
+static uint32_t rt_rvz_net_room(const struct rt_rvz_state* st) {
+    return st->net_slot_bytes ? st->net_slot_bytes : st->stored_bytes;
+}
+
+static uint32_t rt_rvz_net_find(const struct rt_rvz_state* st, uint64_t byte, uint32_t size) {
+    uint32_t i;
+    for (i = 0; i < RT_RVZ_NET_SLOTS; ++i) {
+        const struct rt_rvz_net_cache* cache = &st->net_cache[i];
+        const uint64_t start = (uint64_t)cache->sector * RT_SECTOR_BYTES;
+        if (cache->bytes && byte >= start && byte - start <= cache->bytes &&
+            size <= cache->bytes - (uint32_t)(byte - start)) return i;
+    }
+    return RT_RVZ_NET_SLOTS;
+}
+
+/* Exclude the slot whose CPU-owned bytes are still being decoded. Every
+ * other slot is independently reusable, including while a stream seeks. */
+static uint32_t rt_rvz_net_reserve(struct rt_rvz_state* st, uint32_t protect) {
+    const uint32_t room = rt_rvz_net_room(st);
+    uint32_t count = room ? st->stored_bytes / room : 1u;
+    uint32_t oldest = RT_RVZ_NET_SLOTS;
+    uint32_t i;
+    if (count > RT_RVZ_NET_SLOTS) count = RT_RVZ_NET_SLOTS;
+    for (i = 0; i < count; ++i) {
+        if (i == protect) continue;
+        if (st->net_cache[i].bytes == 0) return i;
+        if (oldest == RT_RVZ_NET_SLOTS ||
+            st->net_age - st->net_cache[i].age > st->net_age - st->net_cache[oldest].age) oldest = i;
+    }
+    return oldest;
+}
+
+/* A contiguous read can change size. A stream with gaps must repeat its
+ * positive stride twice before we predict it; unrelated seeks start cold.
+ * The bounded learning window is eight groups, never a disc-wide guess. */
+static void rt_rvz_net_track(struct rt_rvz_state* st, uint64_t start, uint32_t length) {
+    uint32_t chosen = RT_RVZ_NET_STREAMS;
+    uint32_t oldest = 0;
+    uint64_t nearest = ~(uint64_t)0;
+    uint64_t window = (uint64_t)st->group_kib * 1024u * 8u;
+    uint32_t i;
+    for (i = 0; i < RT_RVZ_NET_STREAMS; ++i) {
+        const struct rt_rvz_net_stream* stream = &st->net_streams[i];
+        if (!stream->age || st->net_age - stream->age > st->net_age - st->net_streams[oldest].age) oldest = i;
+        if (!stream->age || start <= stream->start) continue;
+        if (start == stream->end || (stream->stride && start - stream->start == stream->stride)) {
+            chosen = i;
+            break;
+        }
+        /* A nearby seek may teach a cold stream a stride, but must not
+         * replace a continuation that the game has already established. */
+        if (stream->reads == 0 && start >= stream->end && start - stream->start <= window &&
+            start - stream->end < nearest) {
+            nearest = start - stream->end;
+            chosen = i;
+        }
+    }
+    if (chosen == RT_RVZ_NET_STREAMS) {
+        chosen = oldest;
+        st->net_streams[chosen].age = 0;
+    }
+    {
+        struct rt_rvz_net_stream* stream = &st->net_streams[chosen];
+        const uint64_t stride = start - stream->start;
+        const int follows = stream->age &&
+            (start == stream->end || (stride <= 0xFFFFFFFFu && stride == stream->stride));
+        st->net_sequential = follows && stream->reads >= 1u;
+        if (!follows) stream->reads = 0;
+        stream->stride = stream->age && start != stream->end && stride <= window && stride <= 0xFFFFFFFFu
+                             ? (uint32_t)stride : 0;
+        st->net_stream = chosen;
+    }
+    st->net_read_start = start;
+    st->net_read_end = start + length;
 }
 
 /* Word `i` of the table sector held (big endian on the card). */
 static uint32_t rt_rvz_entry_word(const struct rt_rvz_state* st, uint32_t i) {
-    const uint8_t* p = (const uint8_t*)st->entries + 4u * i;
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+    return rt_dlc_rd32((const uint8_t*)st->entries + 4u * i);
 }
 
 /* The card sector holding sector `file_sector` of a file, and how many of
@@ -3155,6 +3902,10 @@ static int rt_rvz_on_read(struct rt_context* ctx, struct rt_rvz_state* st, uintp
     rec->chunk_bytes = 0;
     rec->chunk_skip = 0;
     rec->di_result = RT_DI_SUCCESS;
+    /* Train only when a run actually asks for disc bytes. A memory-only
+     * replacement must leave every network stream's history alone. */
+    st->net_stream = RT_RVZ_NET_STREAMS;
+    st->net_sequential = 0;
     if (in_window) ctx->virtual_reads++;
     if (rt_rvz_null_trip(ctx, st, rec) < 0) {
         rec->in_use = 0;
@@ -3196,16 +3947,246 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
     return rt_issue_sd_read(ctx, record, 0, sector, sectors, target, phase);
 }
 
+/* An RVZ on a network share (docs/NETSHARES.md): each piece of a group is
+ * one READ on the connection the loader opened, sent and received through
+ * IOS's /dev/net/ip/top like the card's reads, from the IPC interrupt.
+ * The request numbers and vector layouts are IOS's (libogc's net_send and
+ * net_recv send the same). */
+#define RT_NET_RECVFROM 12u
+#define RT_NET_SENDTO 13u
+#define RT_NET_POLL 11u
+#define RT_NET_POLLIN 0x0003u
+#define RT_NET_POLLOUT 0x0008u
+#define RT_NET_POLLHUP 0x0040u
+#define RT_NET_POLL_FAILED 0x00E0u /* POLLERR | POLLHUP | POLLNVAL */
+/* IOS waits in an async timed POLL before every send/receive. Each wait
+ * gets only the READ's remaining time, so silence costs one pending poll,
+ * not repeated IPC calls. Keep per-call nonblocking flag 4 and raw EAGAIN
+ * -6 (before libogc's errno conversion): a spurious readiness notification
+ * polls again instead of hanging in send/recv or retrying them in a loop.
+ * libogc's network_wii.c / headers and Dolphin's IOS/Network/IP/Top.cpp
+ * document the layout and behavior. Only completed calls can end a READ,
+ * so IOS cannot still be writing into its buffers after a disc error. */
+#define RT_NET_MSG_NONBLOCK 4u
+#define RT_NET_EAGAIN (-6)
+
+/* A network failure: the connection may be out of step with its replies,
+ * so every read after this one fails at once (a disc error to the game)
+ * rather than taking another reply's bytes for its own. */
+static int rt_rvz_net_broke(struct rt_rvz_state* st, int32_t why) {
+    st->net_broken = 1;
+    rt_rvz_net_discard(st);
+    st->net_last = why;
+    return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+}
+
+/* IOS refused the submission, so it will not call back or touch the
+ * buffers. Until any request bytes were sent, the socket is still in step.
+ * A refusal partway through an exchange cannot safely abandon its reply. */
+static int rt_rvz_net_refused(struct rt_rvz_state* st, int32_t why) {
+    if (st->net_sent != 0) return rt_rvz_net_broke(st, why);
+    /* The server never saw this ID. Reuse it, rather than consume SMB's
+     * granted message-number window on repeated local IPC refusals. */
+    if (st->net.protocol == RTNET_SMB2) st->net.message_id = st->net.expect_id;
+    else st->net.xid = (uint32_t)st->net.expect_id;
+    st->net_last = why;
+    return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+}
+
+/* POLL (ioctl 11): input is an 8-byte big-endian millisecond timeout
+ * (high word 0, low word remaining ms); output is an in/out pollsd array,
+ * each entry three 32-bit words: socket, events, revents. Its byte length
+ * gives the entry count. Both buffers must outlive the async request. */
+static int rt_rvz_net_poll(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
+                           uint32_t events) {
+    const uint32_t elapsed = rt_rvz_ticks() - st->net_start_ticks;
+    uint32_t remaining_ticks;
+    int32_t queued;
+    if (elapsed >= RT_RVZ_NET_READ_TICKS) return rt_rvz_net_broke(st, RTNET_ERR_TIMEOUT);
+    remaining_ticks = RT_RVZ_NET_READ_TICKS - elapsed;
+    st->net_params[0] = 0;
+    /* Round up so even the final fraction of a millisecond waits at least 1 ms. */
+    st->net_params[1] = (remaining_ticks + 60749u) / 60750u;
+    st->net_poll_events = events;
+    st->net_poll[0] = (uint32_t)st->net.socket;
+    st->net_poll[1] = events;
+    st->net_poll[2] = 0;
+    rt_flush_range((uintptr_t)st->net_params, 8);
+    rt_flush_range((uintptr_t)st->net_poll, sizeof(st->net_poll));
+    record->phase = RT_PHASE_NET_POLL;
+#ifdef RT_TARGET_PPC
+    {
+        rt_ioctl_async_fn fn = (rt_ioctl_async_fn)(uintptr_t)ctx->di_read_entry;
+        queued = fn == 0 ? -1 : fn(st->net_fd, RT_NET_POLL, st->net_params, 8,
+                                    (uint32_t)(uintptr_t)st->net_poll, 12, ctx->complete_entry, record);
+    }
+#else
+    queued = ctx->di_read_entry == 0 || rt_host_ioctl_async == 0 ? -1
+        : rt_host_ioctl_async(st->net_fd, RT_NET_POLL, st->net_params, 8,
+                               (uint32_t)(uintptr_t)st->net_poll, 12, ctx->complete_entry, record);
+#endif
+    if (queued < 0) return rt_rvz_net_refused(st, queued);
+    return 1;
+}
+
+/* Sends the rest of the request. 1: in flight. */
+static int rt_rvz_net_send(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    int32_t queued;
+    st->net_params[0] = (uint32_t)st->net.socket;
+    st->net_params[1] = RT_NET_MSG_NONBLOCK;
+    st->net_params[2] = 0; /* no destination: the socket is connected */
+    record->vec[0].data = (uint32_t)(uintptr_t)(st->net_request + st->net_sent);
+    record->vec[0].len = st->net_request_len - st->net_sent;
+    record->vec[1].data = (uint32_t)(uintptr_t)st->net_params;
+    record->vec[1].len = sizeof(st->net_params);
+    rt_flush_range((uintptr_t)st->net_request, sizeof(st->net_request));
+    rt_flush_range((uintptr_t)st->net_params, sizeof(st->net_params));
+    rt_flush_range((uintptr_t)record->vec, sizeof(record->vec));
+    record->phase = RT_PHASE_NET_SEND;
+    queued = rt_ioctlv_async_counts(ctx, record, st->net_fd, RT_NET_SENDTO, 2, 0);
+    if (queued < 0) return rt_rvz_net_refused(st, queued);
+    return 1;
+}
+
+/* Receives the next part of the reply where rtnet says. 1: in flight. */
+static int rt_rvz_net_recv(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    uintptr_t where = 0;
+    uint32_t len = 0;
+    if (rtnet_next(&st->net, &where, &len) != RTNET_MORE || len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    st->net_params[0] = (uint32_t)st->net.socket;
+    st->net_params[1] = RT_NET_MSG_NONBLOCK;
+    record->vec[0].data = (uint32_t)(uintptr_t)st->net_params;
+    record->vec[0].len = 8;
+    record->vec[1].data = (uint32_t)where;
+    record->vec[1].len = len;
+    record->vec[2].data = 0; /* no sender's address wanted */
+    record->vec[2].len = 0;
+    rt_flush_range((uintptr_t)st->net_params, sizeof(st->net_params));
+    rt_flush_range((uintptr_t)record->vec, sizeof(record->vec));
+    rt_flush_range(where, len); /* no stale lines over what IOS writes */
+    record->phase = RT_PHASE_NET_RECV;
+    if (rt_ioctlv_async_counts(ctx, record, st->net_fd, RT_NET_RECVFROM, 1, 2) < 0) {
+        return rt_rvz_net_broke(st, -1);
+    }
+    return 1;
+}
+
+/* Starts the READ of the group's next piece: at most what the server
+ * takes (64 KiB, or less for an SMB server's MaxReadSize), and never past
+ * the end of the file. 1: in flight. */
+static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    const uint64_t offset = ((uint64_t)st->fetch_file_sector + st->fetch_done) * RT_SECTOR_BYTES;
+    uint32_t sectors = st->fetch_sectors - st->fetch_done;
+    uint32_t bytes;
+    if (st->net_broken) return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+    if (offset >= st->net_file_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
+    if (st->net_max_read < RT_SECTOR_BYTES || st->net_max_read > RTNET_MAX_READ) {
+        return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    }
+    if (sectors > st->net_max_read / RT_SECTOR_BYTES) sectors = st->net_max_read / RT_SECTOR_BYTES;
+    bytes = sectors * RT_SECTOR_BYTES;
+    if (st->net_file_bytes - offset < bytes) bytes = (uint32_t)(st->net_file_bytes - offset);
+    st->fetch_last = sectors;
+    st->net_want = bytes;
+    st->net_request_len = rtnet_begin_read(&st->net, offset, bytes,
+                                           st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
+    if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    st->net_sent = 0;
+    st->net_start_ticks = rt_rvz_ticks();
+    st->sd_requests++;
+    if (!st->net_ahead) rt_rvz_net_wait(st, 1);
+    /* A speculative first send is nonblocking too. Queue it before CPU
+     * decoding, without needing a poll completion to get it onto the wire. */
+    if (st->net_ahead) return rt_rvz_net_send(ctx, st, record);
+    return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLOUT);
+}
+
+/* A poll, send or receive came back with `result`. 1: the next one is in
+ * flight; 0: the piece has all landed; -1: the read fails. */
+static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
+                           int32_t result) {
+    int r;
+    /* Unsigned subtraction also works across the low time-base word's
+     * wrap. Progress and SMB interim replies do not restart the deadline. */
+    if (rt_rvz_ticks() - st->net_start_ticks >= RT_RVZ_NET_READ_TICKS) {
+        return rt_rvz_net_broke(st, RTNET_ERR_TIMEOUT);
+    }
+    if (record->phase == RT_PHASE_NET_POLL) {
+        if (result < 0) return rt_rvz_net_broke(st, result);
+        /* Ready wins over an error or hang-up in the same answer: the last
+         * of a reply can arrive with the close, and the receive then hands
+         * over what is left (or reports the end) itself. */
+        if (result > 0 && (st->net_poll[2] & st->net_poll_events) != 0) {
+            return st->net_poll_events == RT_NET_POLLOUT ? rt_rvz_net_send(ctx, st, record)
+                                                         : rt_rvz_net_recv(ctx, st, record);
+        }
+        /* A hang-up alone while waiting for the reply: the share may have
+         * closed right after sending the rest of it, which can still be
+         * waiting here. The receive hands it over, or returns 0 at the end. */
+        if (result > 0 && st->net_poll_events == RT_NET_POLLIN &&
+            (st->net_poll[2] & RT_NET_POLL_FAILED) == RT_NET_POLLHUP) {
+            return rt_rvz_net_recv(ctx, st, record);
+        }
+        if ((st->net_poll[2] & RT_NET_POLL_FAILED) != 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
+        return rt_rvz_net_poll(ctx, st, record, st->net_poll_events);
+    }
+    if (result == RT_NET_EAGAIN) {
+        const uint32_t events = record->phase == RT_PHASE_NET_SEND ? RT_NET_POLLOUT : RT_NET_POLLIN;
+        /* Nothing to hand over after a hang-up: the socket is closed, and
+         * polling it again would only report the hang-up again. */
+        if ((st->net_poll[2] & RT_NET_POLLHUP) != 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
+        return rt_rvz_net_poll(ctx, st, record, events);
+    }
+    if (result < 0) return rt_rvz_net_broke(st, result);
+    if (record->phase == RT_PHASE_NET_SEND) {
+        if (result == 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
+        st->net_sent += (uint32_t)result;
+        if (st->net_sent > st->net_request_len) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+        if (st->net_sent == st->net_request_len) {
+            st->net_test_reads++;
+            if (st->net_ahead) st->net_test_ahead_reads++;
+        }
+#endif
+        const uint32_t events = st->net_sent < st->net_request_len ? RT_NET_POLLOUT : RT_NET_POLLIN;
+        return rt_rvz_net_poll(ctx, st, record, events);
+    }
+    {
+        const uint32_t previous = st->net.got;
+        r = rtnet_received(&st->net, (uint32_t)result);
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+        st->net_test_bytes += st->net.got - previous;
+#else
+        (void)previous;
+#endif
+    }
+    if (r == RTNET_MORE) return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLIN);
+    if (r != RTNET_DONE) {
+        return rt_rvz_net_broke(st, r);
+    }
+    st->net_reads++;
+    if (st->net.got == st->net_want) return 0;
+    /* A server may send fewer bytes than asked without being at the end
+     * of the file (RFC 7530 16.25; one that caps reads below 64 KiB): the
+     * whole sectors that came count as the piece, and the next READ asks
+     * for the rest. Less than a sector is no progress at all. */
+    if (st->net.got < RT_SECTOR_BYTES) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+    st->fetch_last = st->net.got / RT_SECTOR_BYTES;
+    return 0;
+}
+
 /* Issues the next piece of the group being fetched. 1: in flight. */
 static int rt_rvz_fetch_piece(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
     uint32_t device = 0;
     uint32_t run = 0;
     uint32_t n = st->fetch_sectors - st->fetch_done;
+    if (st->on_net) return rt_rvz_net_fetch(ctx, st, record);
     if (!rt_rvz_locate(st->extents, st->extent_count, st->fetch_file_sector + st->fetch_done, &device, &run)) {
         return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
     }
     if (n > run) n = run;
     if (n > RT_RVZ_REQUEST_SECTORS) n = RT_RVZ_REQUEST_SECTORS;
+    if (st->on_usb != 0 && n > RT_RVZ_USB_REQUEST_SECTORS) n = RT_RVZ_USB_REQUEST_SECTORS;
     st->fetch_last = n;
     st->sd_requests++;
     if ((st->on_usb != 0 ? rt_issue_sd_read(ctx, record, 1, device, n,
@@ -3219,10 +4200,162 @@ static int rt_rvz_fetch_piece(struct rt_context* ctx, struct rt_rvz_state* st, s
     return 1;
 }
 
+/* Bound the work spent on a prediction. Most replaced groups need one
+ * lookup; unusually fragmented overlays can simply forgo this shortcut. */
+static int rt_rvz_net_replaced(const struct rt_context* ctx, uint64_t start, uint32_t length) {
+    uint32_t i;
+    if (ctx->table == 0) return 0;
+    for (i = 0; i < RT_MAX_RUNS && length != 0; ++i) {
+        rt_run run;
+        uint32_t count = 0;
+        const int rc = rt_lookup((const rt_header*)(uintptr_t)ctx->table, start, length, &run, 1, &count);
+        if ((rc != RT_OK && rc != RT_ERR_RUNS) || count != 1 || run.length == 0 ||
+            run.kind == RT_KIND_PASSTHROUGH || run.kind == RT_KIND_DISC) return 0;
+        start += run.length;
+        length -= (uint32_t)run.length;
+    }
+    return length == 0;
+}
+
+/* Extend a transformed group's fetch over adjacent groups that this run
+ * already asks for. The stored buffer keeps their bytes while each group
+ * is decoded into the separate group buffer. Never read another table
+ * sector just to batch or cross a hole in a WBFS. The caller supplies the
+ * run's end, or the partition's end for a confirmed sequential stream. */
+static void rt_rvz_net_batch(const struct rt_context* ctx, struct rt_rvz_state* st, uint32_t group,
+                              uint32_t start_kib, uint32_t payload, uint64_t requested_end, uint32_t room) {
+    uint32_t next_group = group + 1u;
+    uint32_t next_start_kib = start_kib + (payload >> 10);
+    const uint64_t first_byte = (uint64_t)st->fetch_file_sector * RT_SECTOR_BYTES;
+    uint64_t end_byte = (uint64_t)st->fetch_word0 * 4u + (st->fetch_word1 & RT_RVZ_SIZE_MASK);
+    uint32_t limit = room;
+    if (limit > st->net_max_read) limit = st->net_max_read;
+    while (next_group < st->group_count && next_start_kib < st->data_kib &&
+           ((uint64_t)next_start_kib << 10) < requested_end &&
+           next_group / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector) {
+        const uint32_t slot = next_group % RT_RVZ_ENTRIES_PER_SECTOR;
+        const uint32_t word0 = rt_rvz_entry_word(st, 2u * slot);
+        const uint32_t word1 = rt_rvz_entry_word(st, 2u * slot + 1u);
+        const uint32_t size = word1 & RT_RVZ_SIZE_MASK;
+        const uint64_t byte = (uint64_t)word0 * 4u;
+        const uint64_t next_end = byte + size;
+        uint32_t mapped_group;
+        uint32_t mapped_start;
+        uint32_t next_payload;
+        uint32_t sectors;
+        if (rt_rvz_net_find(st, byte, size) != RT_RVZ_NET_SLOTS ||
+            size == 0 || !(word1 & (RT_RVZ_COMPRESSED | RT_RVZ_ENCRYPTED)) ||
+            byte != ((end_byte + 3u) & ~(uint64_t)3u) || next_end > st->net_file_bytes ||
+            next_end - first_byte > limit) break;
+        sectors = (uint32_t)((next_end - first_byte + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES);
+        if (sectors > limit / RT_SECTOR_BYTES) break;
+        rt_rvz_group_of(st, next_start_kib, &mapped_group, &mapped_start, &next_payload);
+        if (mapped_group != next_group || mapped_start != next_start_kib || next_payload == 0) break;
+        if (rt_rvz_net_replaced(ctx, (uint64_t)next_start_kib << 10, next_payload)) break;
+        st->fetch_sectors = sectors;
+        end_byte = next_end;
+        next_start_kib += next_payload >> 10;
+        next_group++;
+    }
+}
+
+static int rt_rvz_decode(struct rt_rvz_state* st, uint32_t group, uint32_t word1,
+                          uint32_t target, uint32_t skip);
+
+/* Predict only the active stream. Never bring in a table sector for a
+ * guess, and never repeat a group already resident in any stored slot. */
+static void rt_rvz_net_ahead(struct rt_context* ctx, struct rt_rvz_state* st, uint32_t protect) {
+    const struct rt_rvz_net_stream* stream;
+    uint64_t at = st->net_read_end;
+    uint64_t requested_end;
+    uint32_t group;
+    uint32_t start_kib;
+    uint32_t payload;
+    uint32_t word0 = 0;
+    uint32_t word1 = 0;
+    uint32_t size = 0;
+    uint32_t sectors;
+    uint32_t slot;
+    uint32_t room = rt_rvz_net_room(st);
+    uint64_t byte = 0;
+    struct rt_pending* ahead;
+    if (!st->on_net || st->net_stream >= RT_RVZ_NET_STREAMS ||
+        !st->net_sequential || st->net_broken || st->net_ahead) return;
+    stream = &st->net_streams[st->net_stream];
+    if (stream->stride && st->net_read_start + stream->stride > at) at = st->net_read_start + stream->stride;
+    requested_end = at + (st->net_read_end - st->net_read_start);
+    if (at == st->net_read_end) {
+        const uint64_t decoded_end = ((uint64_t)st->cached_start_kib << 10) + st->cached_payload;
+        if (at <= decoded_end && decoded_end - at <= 0x4000u && requested_end <= decoded_end) {
+            requested_end = decoded_end + 1u;
+        }
+    }
+    while (at < requested_end && (at >> 10) < st->data_kib) {
+        rt_rvz_group_of(st, (uint32_t)(at >> 10), &group, &start_kib, &payload);
+        if (group >= st->group_count || payload == 0 ||
+            group / RT_RVZ_ENTRIES_PER_SECTOR != st->entry_sector) return;
+        if (rt_rvz_net_replaced(ctx, (uint64_t)start_kib << 10, payload)) {
+            at = ((uint64_t)start_kib << 10) + payload;
+            continue;
+        }
+        word0 = rt_rvz_entry_word(st, 2u * (group % RT_RVZ_ENTRIES_PER_SECTOR));
+        word1 = rt_rvz_entry_word(st, 2u * (group % RT_RVZ_ENTRIES_PER_SECTOR) + 1u);
+        size = word1 & RT_RVZ_SIZE_MASK;
+        byte = (uint64_t)word0 * 4u;
+        if (byte + size > st->net_file_bytes) return;
+        if (group != st->cached_group) {
+            if (size == 0) return;
+            if (rt_rvz_net_find(st, byte, size) == RT_RVZ_NET_SLOTS) break;
+        }
+        at = ((uint64_t)start_kib << 10) + payload;
+    }
+    if (at >= requested_end || (at >> 10) >= st->data_kib) return;
+    if (at == st->net_read_end || !stream->stride || stream->stride <= st->net_read_end - st->net_read_start) {
+        requested_end = (uint64_t)st->data_kib << 10;
+        if ((word1 & RT_RVZ_ENCRYPTED) && st->net_read_end - st->net_read_start <= RT_CLUSTER_DATA_BYTES &&
+            room > RT_CLUSTER_BYTES) room = RT_CLUSTER_BYTES;
+    }
+    sectors = ((uint32_t)(byte % RT_SECTOR_BYTES) + size + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES;
+    if (sectors > room / RT_SECTOR_BYTES || sectors > st->net_max_read / RT_SECTOR_BYTES) return;
+    slot = rt_rvz_net_reserve(st, protect);
+    if (slot == RT_RVZ_NET_SLOTS) return;
+    ahead = rt_claim_pending(ctx);
+    if (ahead == 0) return;
+    rt_rvz_net_evict(st, slot);
+    st->net_slot = slot;
+    st->fetch_group = group;
+    st->fetch_word0 = word0;
+    st->fetch_word1 = word1;
+    st->fetch_file_sector = (uint32_t)(byte / RT_SECTOR_BYTES);
+    st->fetch_sectors = sectors;
+    st->fetch_done = 0;
+    st->fetch_skip = (uint32_t)(byte % RT_SECTOR_BYTES);
+    st->fetch_target = st->stored_buffer + slot * rt_rvz_net_room(st);
+    rt_rvz_net_batch(ctx, st, group, start_kib, payload, requested_end, room);
+    st->net_ahead = (uint32_t)(ahead - ctx->pending) + 1u;
+    if (rt_rvz_net_fetch(ctx, st, ahead) < 0) {
+        ahead->in_use = 0;
+        st->net_ahead = 0;
+    }
+}
+
+static int rt_rvz_decode_ready(struct rt_context* ctx, struct rt_rvz_state* st,
+                                uint32_t group, uint32_t word1, uint32_t target, uint32_t skip) {
+    const uint64_t group_end = ((uint64_t)st->cached_start_kib << 10) + st->cached_payload;
+    if (st->on_net && st->net_read_end <= group_end) {
+        const uint32_t word0 = rt_rvz_entry_word(st, 2u * (group % RT_RVZ_ENTRIES_PER_SECTOR));
+        const uint32_t slot = rt_rvz_net_find(st, (uint64_t)word0 * 4u, word1 & RT_RVZ_SIZE_MASK);
+        /* Start the next transfer while AES/Zstandard consumes this slot.
+         * The transport may replace fetch_*; decode keeps its own arguments. */
+        rt_rvz_net_ahead(ctx, st, slot);
+    }
+    return rt_rvz_decode(st, group, word1, target, skip);
+}
+
 /* Makes `group` (entry in the held table sector) the cached one: at once
  * for a group of zeros, else by fetching its stored bytes (1: in flight). */
 static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
-                              uint32_t group, uint32_t start_kib, uint32_t payload) {
+                              uint32_t group, uint32_t start_kib, uint32_t payload, uint64_t requested_end) {
     const uint32_t slot = group % RT_RVZ_ENTRIES_PER_SECTOR;
     const uint32_t word0 = rt_rvz_entry_word(st, 2u * slot);
     const uint32_t word1 = rt_rvz_entry_word(st, 2u * slot + 1u);
@@ -3242,57 +4375,136 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
         return 0;
     }
     byte = (uint64_t)word0 * 4u;
+    /* A share's file has an exact length: a group whose stored bytes end
+     * past it would decode from whatever the buffer held before. */
+    if (st->on_net && byte + size > st->net_file_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
     skip = (uint32_t)(byte % RT_SECTOR_BYTES);
+    if (st->on_net) {
+        const uint32_t index = rt_rvz_net_find(st, byte, size);
+        if (st->net_broken) return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+        if (index != RT_RVZ_NET_SLOTS) {
+            struct rt_rvz_net_cache* cache = &st->net_cache[index];
+            const uint32_t cached_skip = (uint32_t)(byte - (uint64_t)cache->sector * RT_SECTOR_BYTES);
+            cache->age = ++st->net_age;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+            if (group >= cache->first_group && group - cache->first_group < 64u) {
+                const uint32_t relative = group - cache->first_group;
+                const uint32_t bit = 1u << (relative % 32u);
+                if (cache->unused[relative / 32u] & bit) {
+                    st->net_test_ahead_hits++;
+                    cache->unused[relative / 32u] &= ~bit;
+                }
+            }
+#endif
+            /* fetch_* and the IPC buffers still belong to read-ahead.
+             * Decode a retained slot without changing either of them. */
+            return rt_rvz_decode_ready(ctx, st, group, word1, cache->target, cached_skip);
+        }
+    }
     st->fetch_group = group;
     st->fetch_word0 = word0;
     st->fetch_word1 = word1;
     st->fetch_file_sector = (uint32_t)(byte / RT_SECTOR_BYTES);
     st->fetch_sectors = (skip + size + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES;
     st->fetch_done = 0;
+    st->fetch_skip = skip;
     {
-        const uint32_t room = (word1 & RT_RVZ_COMPRESSED) ? st->stored_bytes : st->group_bytes;
+        /* A compressed group or encrypted clusters land in the stored
+         * buffer and are decoded or decrypted into the group buffer. */
+        const int transformed = (word1 & (RT_RVZ_COMPRESSED | RT_RVZ_ENCRYPTED)) != 0;
+        const uint32_t slot_room = rt_rvz_net_room(st);
+        const int use_stored = transformed || (st->on_net && st->fetch_sectors <= slot_room / RT_SECTOR_BYTES);
+        const uint32_t room = use_stored ? slot_room : st->group_bytes;
         if (size > room || st->fetch_sectors * RT_SECTOR_BYTES > room) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
+        st->fetch_target = use_stored ? st->stored_buffer : st->group_buffer;
+        if (st->on_net) {
+            const uint32_t index = rt_rvz_net_reserve(st, RT_RVZ_NET_SLOTS);
+            if (index == RT_RVZ_NET_SLOTS) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
+            rt_rvz_net_evict(st, index);
+            st->net_slot = index;
+            if (use_stored) st->fetch_target = st->stored_buffer + index * slot_room;
+            if (transformed) rt_rvz_net_batch(ctx, st, group, start_kib, payload, requested_end, room);
+        }
     }
-    st->fetch_target = (word1 & RT_RVZ_COMPRESSED) ? st->stored_buffer : st->group_buffer;
     return rt_rvz_fetch_piece(ctx, st, record);
 }
 
+/* An ISO's or WBFS's clusters have landed: each cluster's 0x7C00 bytes of
+ * data, decrypted with the title key and the IV at 0x3D0 of its (still
+ * encrypted) hash block (riftwii/wiicrypt.hpp), go back to back into the
+ * group buffer. The hashes are not checked, as the game never reads them. */
+static int rt_rvz_decrypt(struct rt_rvz_state* st, uint32_t group, uint32_t word1,
+                           uint32_t target, uint32_t skip) {
+    const uint32_t size = word1 & RT_RVZ_SIZE_MASK;
+    const uint32_t clusters = size / RT_CLUSTER_BYTES;
+    const uint8_t* stored = (const uint8_t*)(uintptr_t)target + skip;
+    uint8_t* data = (uint8_t*)(uintptr_t)st->group_buffer;
+    uint32_t c;
+    if (size % RT_CLUSTER_BYTES != 0 || clusters * RT_CLUSTER_DATA_BYTES > st->group_bytes ||
+        clusters * RT_CLUSTER_DATA_BYTES < st->cached_payload || st->dctx_bytes < RTAES_WORKSPACE_BYTES) {
+        return rt_rvz_fail(st, RT_RVZ_ERR_DATA);
+    }
+    if (st->dctx == 0) {
+        rtaes_setup((struct rtaes*)(uintptr_t)st->dctx_buffer, st->title_key);
+        st->dctx = st->dctx_buffer;
+    }
+    for (c = 0; c < clusters; ++c) {
+        const uint8_t* cluster = stored + c * RT_CLUSTER_BYTES;
+        rtaes_cbc_decrypt((const struct rtaes*)(uintptr_t)st->dctx, cluster + RT_CLUSTER_IV_AT,
+                          cluster + RT_CLUSTER_HASH_BYTES, data + c * RT_CLUSTER_DATA_BYTES, RT_CLUSTER_DATA_BYTES);
+    }
+    st->cached_data = (uint32_t)(uintptr_t)data;
+    st->cached_bytes = clusters * RT_CLUSTER_DATA_BYTES;
+    st->cached_skip = 0;
+    st->cached_packed = 0;
+    st->cached_group = group;
+    st->groups_loaded++;
+    return 0;
+}
+
 /* The fetched group's stored bytes have all landed: decode them. */
-static int rt_rvz_decode(struct rt_rvz_state* st) {
-    const uint32_t size = st->fetch_word1 & RT_RVZ_SIZE_MASK;
-    const uint32_t skip = (st->fetch_word0 * 4u) % RT_SECTOR_BYTES;
-    const int compressed = (st->fetch_word1 & RT_RVZ_COMPRESSED) != 0;
+static int rt_rvz_decode(struct rt_rvz_state* st, uint32_t group, uint32_t word1,
+                          uint32_t target, uint32_t skip) {
+    const uint32_t size = word1 & RT_RVZ_SIZE_MASK;
+    const int compressed = (word1 & RT_RVZ_COMPRESSED) != 0;
     const uint8_t* data;
     uint32_t bytes;
     uint32_t lists = 0;
+    if (word1 & RT_RVZ_ENCRYPTED) return rt_rvz_decrypt(st, group, word1, target, skip);
     if (compressed) {
-        uint32_t t0;
         int32_t got;
         if (st->dctx == 0) st->dctx = rt_zstd_init(st->dctx_buffer, st->dctx_bytes);
         if (st->dctx == 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODER);
-        t0 = rt_rvz_ticks();
         got = rt_zstd_decode(st->dctx, (uint8_t*)(uintptr_t)st->group_buffer, st->group_bytes,
-                             (const uint8_t*)(uintptr_t)st->stored_buffer + skip, size);
-        st->decode_ticks += rt_rvz_ticks() - t0;
+                             (const uint8_t*)(uintptr_t)target + skip, size);
         if (got < 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODE);
         data = (const uint8_t*)(uintptr_t)st->group_buffer;
         bytes = (uint32_t)got;
     } else {
-        data = (const uint8_t*)(uintptr_t)st->group_buffer + skip;
+        /* Speculative raw groups land in stored_buffer too. Keep the
+         * decoded cache independent before the next fetch reuses it. */
+        if (target != st->group_buffer) {
+            if (size > st->group_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
+            rt_copy((uint8_t*)(uintptr_t)st->group_buffer,
+                      (const uint8_t*)(uintptr_t)target + skip, size);
+            data = (const uint8_t*)(uintptr_t)st->group_buffer;
+        } else {
+            data = (const uint8_t*)(uintptr_t)target + skip;
+        }
         bytes = size;
     }
     /* Groups stored as they are pad their exception lists to 4 bytes. */
     if (rtrvz_exception_bytes(data, bytes, st->lists, !compressed, &lists) != RTRVZ_OK) {
         return rt_rvz_fail(st, RT_RVZ_ERR_LISTS);
     }
-    if (!(st->fetch_word1 & RT_RVZ_PACKED) && bytes - lists < st->cached_payload) {
+    if (!(word1 & RT_RVZ_PACKED) && bytes - lists < st->cached_payload) {
         return rt_rvz_fail(st, RT_RVZ_ERR_DATA);
     }
     st->cached_data = (uint32_t)(uintptr_t)data;
     st->cached_bytes = bytes;
     st->cached_skip = lists;
-    st->cached_packed = (st->fetch_word1 & RT_RVZ_PACKED) != 0;
-    st->cached_group = st->fetch_group;
+    st->cached_packed = (word1 & RT_RVZ_PACKED) != 0;
+    st->cached_group = group;
     st->groups_loaded++;
     return 0;
 }
@@ -3302,7 +4514,7 @@ static int rt_rvz_copy(struct rt_rvz_state* st, uint32_t within, uint8_t* dst, u
     const uint8_t* data = (const uint8_t*)(uintptr_t)st->cached_data + st->cached_skip;
     const uint32_t available = st->cached_bytes - st->cached_skip;
     if (st->cached_data == 0) {
-        rt_zero(dst, n);
+        rt_zero_bytes(dst, n);
         return 0;
     }
     if (st->cached_packed) {
@@ -3322,6 +4534,9 @@ static int rt_rvz_copy(struct rt_rvz_state* st, uint32_t within, uint8_t* dst, u
 static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
     const rt_run* run = &record->runs[record->run_index];
     const uint64_t base = run->kind == RT_KIND_DISC ? run->source : run->vstart;
+    if (st->on_net && st->net_stream == RT_RVZ_NET_STREAMS) {
+        rt_rvz_net_track(st, (uint64_t)record->word_offset << 2, record->length);
+    }
     while (record->run_done < run->length) {
         const uint64_t at = base + record->run_done;
         uint8_t* dst = rt_run_destination(record, run) + record->run_done;
@@ -3341,6 +4556,23 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
         if (st->cached_group != group) {
             const uint32_t sector = group / RT_RVZ_ENTRIES_PER_SECTOR;
             int rc;
+            if (st->net_ahead) {
+                int retained = 0;
+                if (st->entry_sector == sector) {
+                    const uint32_t slot = group % RT_RVZ_ENTRIES_PER_SECTOR;
+                    const uint64_t byte = (uint64_t)rt_rvz_entry_word(st, 2u * slot) * 4u;
+                    const uint32_t size = rt_rvz_entry_word(st, 2u * slot + 1u) & RT_RVZ_SIZE_MASK;
+                    retained = size == 0 || rt_rvz_net_find(st, byte, size) != RT_RVZ_NET_SLOTS;
+                }
+                if (!retained) {
+                    /* Only the transport and the shared table must wait.
+                     * Decoded bytes and complete stored slots are CPU-owned. */
+                    st->net_waiter = (uint32_t)(record - ctx->pending) + 1u;
+                    record->phase = RT_PHASE_SD_WAIT;
+                    rt_rvz_net_wait(st, 1);
+                    return 1;
+                }
+            }
             if (st->entry_sector != sector) {
                 uint32_t device = 0;
                 uint32_t contiguous = 0;
@@ -3358,7 +4590,7 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
                 }
                 return 1;
             }
-            rc = rt_rvz_begin_group(ctx, st, record, group, start_kib, payload);
+            rc = rt_rvz_begin_group(ctx, st, record, group, start_kib, payload, base + run->length);
             if (rc != 0) return rc;
         }
         n = (uint32_t)(run->length - record->run_done);
@@ -3370,9 +4602,64 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
     return 0;
 }
 
+/* A piece of the group being fetched has landed: the next piece (1: in
+ * flight), or the group decoded (0), or -1. */
+static int rt_rvz_piece_landed(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    const uint32_t group = st->fetch_group;
+    const uint32_t word1 = st->fetch_word1;
+    const uint32_t target = st->fetch_target;
+    const uint32_t skip = st->fetch_skip;
+    st->fetch_done += st->fetch_last;
+    if (st->fetch_done < st->fetch_sectors) return rt_rvz_fetch_piece(ctx, st, record) > 0 ? 1 : -1;
+    if (st->on_net) {
+        const uint64_t byte = (uint64_t)st->fetch_file_sector * RT_SECTOR_BYTES;
+        uint32_t bytes = st->fetch_sectors * RT_SECTOR_BYTES;
+        if (st->net_file_bytes - byte < bytes) bytes = (uint32_t)(st->net_file_bytes - byte);
+        {
+            struct rt_rvz_net_cache* cache = &st->net_cache[st->net_slot];
+            cache->sector = st->fetch_file_sector;
+            cache->bytes = target == st->group_buffer ? 0 : bytes;
+            cache->target = target;
+            cache->age = ++st->net_age;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+            uint32_t next;
+            cache->first_group = group;
+            for (next = group; next < st->group_count &&
+                 next / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector; ++next) {
+                const uint32_t entry = next % RT_RVZ_ENTRIES_PER_SECTOR;
+                const uint64_t entry_byte = (uint64_t)rt_rvz_entry_word(st, 2u * entry) * 4u;
+                const uint32_t size = rt_rvz_entry_word(st, 2u * entry + 1u) & RT_RVZ_SIZE_MASK;
+                const uint32_t relative = next - group;
+                if (size == 0 || entry_byte < byte || entry_byte + size > byte + bytes) break;
+                if (st->net_ahead) cache->unused[relative / 32u] |= 1u << (relative % 32u);
+            }
+#endif
+        }
+        if (st->net_ahead) return 0; /* speculation stays encrypted until used */
+        rt_rvz_net_wait(st, 0);
+    }
+    return rt_rvz_decode_ready(ctx, st, group, word1, target, skip) < 0 ? -1 : 0;
+}
+
 /* The completion entry for an RVZ game's reads. */
 static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int32_t* result,
                             struct rt_pending* record, uintptr_t* callback, uintptr_t* user_data) {
+    if (st->net_ahead == (uint32_t)(record - ctx->pending) + 1u) {
+        const int step = rt_rvz_net_step(ctx, st, record, *result);
+        const int next = step == 0 ? rt_rvz_piece_landed(ctx, st, record) : step;
+        *callback = 0;
+        if (next > 0) return;
+        record->in_use = 0;
+        st->net_ahead = 0;
+        rt_rvz_net_wait(st, 0);
+        if (st->net_waiter == 0) return;
+        record = &ctx->pending[st->net_waiter - 1u];
+        st->net_waiter = 0;
+        if (record->phase != RT_PHASE_RVZ_START) record->phase = RT_PHASE_SD_WAIT;
+        /* A speculative error is visible only when the normal path needs
+         * uncached bytes. The connection itself remains broken. */
+        *result = RT_DI_SUCCESS;
+    }
     if (record->phase == RT_PHASE_RVZ_START) {
         rt_fill_memory_runs(record); /* MEM and ZERO runs, zeros in virtual gaps */
     } else if (record->phase == RT_PHASE_RVZ_WAIT) {
@@ -3387,6 +4674,16 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
         record->di_result = RT_DI_ERROR;
     } else if (record->phase == RT_PHASE_SD_WAIT) {
         /* A mod's chunk waited for the card: the loop below issues it. */
+    } else if (record->phase == RT_PHASE_NET_SEND || record->phase == RT_PHASE_NET_RECV ||
+               record->phase == RT_PHASE_NET_POLL) {
+        /* A socket's answer is a readiness count, byte count, or error below zero. */
+        const int step = rt_rvz_net_step(ctx, st, record, *result);
+        const int next = step == 0 ? rt_rvz_piece_landed(ctx, st, record) : step;
+        if (next > 0) {
+            *callback = 0;
+            return;
+        }
+        if (next < 0) record->di_result = RT_DI_ERROR;
     } else if (*result < 0) {
         ctx->sd_failures++;
         st->last_error = RT_RVZ_ERR_SD;
@@ -3394,16 +4691,12 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
     } else if (record->phase == RT_PHASE_RVZ_ENTRY) {
         st->entry_sector = st->want_entry_sector;
     } else if (record->phase == RT_PHASE_RVZ_GROUP) {
-        st->fetch_done += st->fetch_last;
-        if (st->fetch_done < st->fetch_sectors) {
-            if (rt_rvz_fetch_piece(ctx, st, record) > 0) {
-                *callback = 0;
-                return;
-            }
-            record->di_result = RT_DI_ERROR;
-        } else if (rt_rvz_decode(st) < 0) {
-            record->di_result = RT_DI_ERROR;
+        const int next = rt_rvz_piece_landed(ctx, st, record);
+        if (next > 0) {
+            *callback = 0;
+            return;
         }
+        if (next < 0) record->di_result = RT_DI_ERROR;
     } else if (record->phase == RT_PHASE_SD) {
         /* A chunk of one of the table's SD or USB runs (a mod's file). */
         rt_take_chunk(record);
@@ -3444,6 +4737,19 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
     *user_data = (uintptr_t)record->user_data;
     if (record->di_result != RT_DI_SUCCESS) st->failures++;
     st->reads++;
+    rt_rvz_net_wait(st, 0);
+    if (st->on_net && st->net_stream < RT_RVZ_NET_STREAMS) {
+        struct rt_rvz_net_stream* stream = &st->net_streams[st->net_stream];
+        if (record->di_result == RT_DI_SUCCESS) {
+            if (stream->age && stream->reads < 2u) stream->reads++;
+            stream->start = st->net_read_start;
+            stream->end = st->net_read_end;
+            stream->age = ++st->net_age;
+        } else {
+            stream->reads = 0;
+            st->net_sequential = 0;
+        }
+    }
     if (ctx->flags & RT_FLAG_GECKO) {
         /* "Z<word offset>:<length>:<result>:<groups loaded>\n" */
         const uint32_t msr = rt_interrupts_off();
@@ -3460,6 +4766,9 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
     }
     record->in_use = 0;
     st->busy = 0;
+    if (st->on_net && st->cached_group != RT_RVZ_NO_GROUP) {
+        rt_rvz_net_ahead(ctx, st, RT_RVZ_NET_SLOTS);
+    }
 }
 #endif
 
@@ -3651,17 +4960,18 @@ static void rt_restart_report(struct rt_context* ctx, uint32_t what, uint32_t va
 }
 
 /* One sector of the card, from `sector` (a line-aligned 512 bytes of the
- * block), written as the savegame engine writes one (rt_fs_build_sendcmd):
- * a CMD25 of one block on /dev/sdio/slot0, or d2x's sector and count. */
+ * block), at `lba`, written as the savegame engine writes one
+ * (rt_fs_build_sendcmd): a CMD25 of one block on /dev/sdio/slot0, or
+ * d2x's sector and count. */
 static int32_t rt_restart_write(struct rt_context* ctx, struct rt_restart* rs, struct rt_restart_block* blk,
-                                const uint8_t* sector) {
+                                const uint8_t* sector, uint32_t lba) {
     struct rt_sdio_request* rq = &blk->request;
     uint32_t ioctl;
     uint32_t in_count;
     uint32_t out_count;
     if (ctx->sdio_fd == RT_RESTART_NONE) return RTFAT_EIO;
     if (ctx->sdio_sdhc == RT_SD_D2X) {
-        rq->cmd = rs->lba;
+        rq->cmd = lba;
         rq->cmd_type = 1u;
         blk->vec[0].data = (uint32_t)(uintptr_t)&rq->cmd;
         blk->vec[0].len = 4;
@@ -3677,7 +4987,7 @@ static int32_t rt_restart_write(struct rt_context* ctx, struct rt_restart* rs, s
         rq->cmd = RT_SD_CMD_WRITEMULTIBLOCK;
         rq->cmd_type = RT_SD_CMDTYPE_AC;
         rq->rsp_type = RT_SD_RESPONSE_R1;
-        rq->arg = ctx->sdio_sdhc ? rs->lba : rs->lba * RT_SECTOR_BYTES;
+        rq->arg = ctx->sdio_sdhc ? lba : lba * RT_SECTOR_BYTES;
         rq->blk_cnt = 1u;
         rq->blk_size = RT_SECTOR_BYTES;
         rq->dma_addr = (uint32_t)(uintptr_t)sector;
@@ -3699,6 +5009,27 @@ static int32_t rt_restart_write(struct rt_context* ctx, struct rt_restart* rs, s
     rt_flush_range((uintptr_t)blk->vec, sizeof(blk->vec));
     rt_flush_range((uintptr_t)sector, RT_SECTOR_BYTES);
     return rt_restart_call(rs, ctx->sdio_fd, ioctl, in_count, out_count, blk->vec);
+}
+
+/* The card log written when the game leaves: without it, a game that
+ * served a pack's DLC and had no trouble with the card would leave
+ * nothing for the menu's problem report to show, and a tester's report
+ * could not say whether the card answered. It is written as the Reset
+ * writes its request (below), through the game's own IOS calls: the
+ * savegame engine may be gone with the game's own devices. */
+static void rt_cardlog_at_reset(struct rt_context* ctx, struct rt_fs_state* st, struct rt_restart* rs,
+                               struct rt_restart_block* blk) {
+    const struct rtdlc_state* d;
+    if (st == 0) return;
+    d = &st->dlc;
+    if (st->cardlog_lba == 0 || (st->cardlog.events == 0 && d->requests == 0)) return;
+    rt_cardlog_fill(ctx, st);
+    st->cardlog_dirty = 0;  /* written now, not by the engine later */
+    if (rt_restart_write(ctx, rs, blk, (const uint8_t*)(uintptr_t)&st->cardlog, st->cardlog_lba) < 0) {
+        st->cardlog_errors++;
+        return;
+    }
+    rt_restart_settle();
 }
 
 /* ES_LaunchTitle of the channel: the title ID and its ticket view the
@@ -3755,6 +5086,9 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
         rs->refused != 0 || !rt_fs_in_thread()) {
         return 0;
     }
+    /* What the card answered for a pack's DLC, and what went wrong with
+     * it: the menu's problem report shows both. */
+    rt_cardlog_at_reset(ctx, rt_fs_of(ctx), rs, blk);
     /* With Return to RiftWii patched in, the game leaves through its own
      * OSReturnToMenu, which shuts its devices down (the disc, Bluetooth,
      * USB, the NAND) before __OSLaunchMenu starts the channel, as the HOME
@@ -3762,12 +5096,12 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
      * directly from here with all of them still running, the channel's
      * launch could hang on a Wii U (a black screen, the request armed). */
     if (rs->return_to_menu != 0) {
-        result = rt_restart_write(ctx, rs, blk, blk->armed);
+        result = rt_restart_write(ctx, rs, blk, blk->armed, rs->lba);
         rt_restart_report(ctx, 'W', (uint32_t)result);
         if (result < 0) {
             rs->last_result = (uint32_t)result;
             rs->refused++;
-            if (rt_restart_write(ctx, rs, blk, blk->idle) >= 0) rt_restart_settle();
+            if (rt_restart_write(ctx, rs, blk, blk->idle, rs->lba) >= 0) rt_restart_settle();
             return 0;
         }
         rs->written++;
@@ -3784,7 +5118,7 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
         rs->refused++;
         return 0;
     }
-    result = rt_restart_write(ctx, rs, blk, blk->armed);
+    result = rt_restart_write(ctx, rs, blk, blk->armed, rs->lba);
     rt_restart_report(ctx, 'W', (uint32_t)result);
     if (result < 0) {
         rs->last_result = (uint32_t)result;
@@ -3792,7 +5126,7 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
         /* In case part of it landed; the game's own restart that follows can
          * take the card down while it still programs this sector, so wait
          * as after the armed write. */
-        if (rt_restart_write(ctx, rs, blk, blk->idle) >= 0) rt_restart_settle();
+        if (rt_restart_write(ctx, rs, blk, blk->idle, rs->lba) >= 0) rt_restart_settle();
         rt_restart_close_es(rs, es_fd);
         return 0;
     }
@@ -3806,6 +5140,6 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
     rt_restart_report(ctx, 'L', (uint32_t)result);
     rs->last_result = (uint32_t)result;
     rs->refused++;
-    if (!rs->keep && rt_restart_write(ctx, rs, blk, blk->idle) >= 0) rt_restart_settle();
+    if (!rs->keep && rt_restart_write(ctx, rs, blk, blk->idle, rs->lba) >= 0) rt_restart_settle();
     return 0;
 }

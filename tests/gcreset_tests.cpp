@@ -3,6 +3,8 @@
 // A GameCube game's restart: OSResetSystem and the reset routine as the
 // loader finds them (riftwii/gcreset.hpp). The code here is made up
 // instruction by instruction in the shape the SDK's functions have.
+#include "ppctext.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gcreset.hpp"
 
 #include <cstdint>
@@ -27,23 +29,7 @@ std::uint32_t b(std::uint32_t from, std::uint32_t to) { return 0x48000000u | ((t
 std::uint32_t mr(unsigned to, unsigned from) { return (31u << 26) | (from << 21) | (to << 16) | (from << 11) | (444u << 1); }
 std::uint32_t cmpwi(unsigned reg, std::uint16_t value) { return (11u << 26) | (reg << 16) | value; }
 
-struct Text {
-    std::vector<std::uint32_t> words;
-    std::vector<std::uint8_t> bytes;
-    std::uint32_t here() const { return kBase + 4 * static_cast<std::uint32_t>(words.size()); }
-    void add(std::uint32_t w) { words.push_back(w); }
-    void put(std::uint32_t at, std::uint32_t w) { words[(at - kBase) / 4] = w; }
-    std::vector<riftwii::CodeRange> ranges() {
-        bytes.clear();
-        for (std::uint32_t w : words) {
-            bytes.push_back(static_cast<std::uint8_t>(w >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(w));
-        }
-        return {riftwii::CodeRange{kBase, bytes.data(), bytes.size()}};
-    }
-};
+using Text = PpcText<kBase>;
 
 // The reset routine: branches about, the PI writes, then a loop of its
 // own (no blr). Returns its first word.
@@ -270,24 +256,22 @@ void test_old_reboot() {
 }
 
 // A switched-to program's arguments in BI2, where __start reads them.
-std::uint32_t be32(const std::vector<std::uint8_t>& b, std::size_t at) {
-    return std::uint32_t(b[at]) << 24 | std::uint32_t(b[at + 1]) << 16 | std::uint32_t(b[at + 2]) << 8 | b[at + 3];
-}
 void test_exec_args() {
     std::vector<std::uint8_t> bi2(0x2000, 0);
     bi2[0x24] = 7;  // a field of the disc's own, kept
     EXPECT_TRUE(riftwii::gc_pack_exec_args(bi2, {"cd", "mode=2"}));
-    const std::uint32_t argc_at = be32(bi2, 8);
+    const std::uint32_t argc_at = riftwii::be32(&bi2[8]);
     EXPECT_TRUE(argc_at >= 0x1000u && argc_at < 0x2000u && argc_at % 4 == 0);
-    EXPECT_EQ(be32(bi2, argc_at), 2u);
-    const std::uint32_t first = be32(bi2, argc_at + 4), second = be32(bi2, argc_at + 8);
+    EXPECT_EQ(riftwii::be32(&bi2[argc_at]), 2u);
+    const std::uint32_t first = riftwii::be32(&bi2[argc_at + 4]);
+    const std::uint32_t second = riftwii::be32(&bi2[argc_at + 8]);
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(&bi2[first])), std::string("cd"));
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(&bi2[second])), std::string("mode=2"));
-    EXPECT_EQ(be32(bi2, argc_at + 12), 0u);  // the list ends in 0
+    EXPECT_EQ(riftwii::be32(&bi2[argc_at + 12]), 0u);  // the list ends in 0
     EXPECT_EQ(int(bi2[0x24]), 7);
     // None: the offset 0, so __start passes no arguments.
     EXPECT_TRUE(riftwii::gc_pack_exec_args(bi2, {}));
-    EXPECT_EQ(be32(bi2, 8), 0u);
+    EXPECT_EQ(riftwii::be32(&bi2[8]), 0u);
     // More than BI2's upper half holds.
     EXPECT_TRUE(!riftwii::gc_pack_exec_args(bi2, {std::string(0x1000, 'x')}));
 }

@@ -12,6 +12,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -24,6 +26,7 @@
 #include "riftwii/homechord.hpp"
 #include "riftwii/shotfile.hpp"
 #include "skin.hpp"
+#include "tvshape.hpp"
 #include "nanduse.hpp"
 
 namespace riftwii::wii {
@@ -35,9 +38,9 @@ constexpr std::size_t kFrameBytes = kShotHeaderBytes + std::size_t(kShotMaxWidth
 // Worker: one job at a time; the GUI thread hands a frame over only
 // while it is idle.
 lwp_t g_thread = LWP_THREAD_NULL;
-volatile bool g_stop = false;
-volatile bool g_busy = false;       // a frame is being written (or the import runs)
-volatile bool g_frame_ready = false;
+std::atomic<bool> g_stop{false};
+std::atomic<bool> g_busy{false};       // a frame is being written (or the import runs)
+std::atomic<bool> g_frame_ready{false};
 bool g_want = false;                // the combo fired: copy the next frame
 int g_flash = 0;
 
@@ -46,14 +49,34 @@ int g_flash = 0;
 u8* g_frame = nullptr;
 void* g_work = nullptr;
 int g_frame_width = 0, g_frame_height = 0;
+bool g_frame_wide = false;  // as the TV showed it when it was taken
 
 // The next free number per prefix, from the folder at first use.
 std::map<std::string, unsigned> g_next;
 
+void ReleaseBuffers() {
+    std::size_t released = 0;
+    const std::size_t work_bytes = PngWriter::work_bytes();
+    // Release newest first: g_work was taken after g_frame.
+    if (g_work && skin::Mem2Release(static_cast<u8*>(g_work), work_bytes)) {
+        g_work = nullptr;
+        released += work_bytes;
+    }
+    if (g_frame && skin::Mem2Release(g_frame, kFrameBytes)) {
+        g_frame = nullptr;
+        released += kFrameBytes;
+    }
+    if (released > 0) {
+        logf("Screenshot: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+}
+
 bool Buffers() {
-    if (!g_frame) g_frame = skin::Mem2Alloc(kFrameBytes);
-    if (!g_work) g_work = skin::Mem2Alloc(PngWriter::work_bytes());
-    return g_frame && g_work;
+    if (!g_frame) g_frame = skin::Mem2Alloc(kFrameBytes, skin::Mem2Part::Screenshots);
+    if (!g_work) g_work = skin::Mem2Alloc(PngWriter::work_bytes(), skin::Mem2Part::Screenshots);
+    if (g_frame && g_work) return true;
+    ReleaseBuffers();
+    return false;
 }
 
 unsigned NextNumber(const std::string& prefix) {
@@ -78,8 +101,10 @@ bool FileSink(void* user, const std::uint8_t* data, std::size_t size) {
     return std::fwrite(data, 1, size, static_cast<FILE*>(user)) == size;
 }
 
-// Writes a YUYV picture as the next <prefix>-NNNN.png.
-bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std::uint32_t lines, bool double_lines) {
+// Writes a YUYV picture as the next <prefix>-NNNN.png, a third wider when
+// `wide` (as the TV showed it).
+bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std::uint32_t lines, bool double_lines,
+             bool wide) {
     mkdir("sd:/riftwii", 0777);
     mkdir(kShotFolder, 0777);
     const std::string path = std::string(kShotFolder) + "/" + shot_file_name(prefix, NextNumber(prefix));
@@ -91,7 +116,7 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
     const u64 start = gettime();
     // The file's end counts too: a write the card refused while the PNG was
     // buffered came out as a broken PNG that stayed (a tester).
-    bool ok = write_yuyv_png(yuyv, width, lines, std::size_t(width) * 2, double_lines, FileSink, f, g_work);
+    bool ok = write_yuyv_png(yuyv, width, lines, std::size_t(width) * 2, double_lines, wide, FileSink, f, g_work);
     ok = std::fflush(f) == 0 && ok;
     ok = fsync(fileno(f)) == 0 && ok;
     ok = std::fclose(f) == 0 && ok;
@@ -100,23 +125,86 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
         logf("Screenshot: writing %s failed\n", path.c_str());
         return false;
     }
-    logf("Screenshot: %s (%ux%u, %u ms)\n", path.c_str(), static_cast<unsigned>(width),
+    logf("Screenshot: %s (%ux%u, %u ms)\n", path.c_str(), static_cast<unsigned>(shot_png_width(width, wide)),
          static_cast<unsigned>(double_lines ? lines * 2 : lines), static_cast<unsigned>(diff_msec(start, gettime())));
     return true;
+}
+
+#ifdef RTSHOT_RECORD
+// What became of a motion file: saved, dropped (one it can't read), or
+// kept on the NAND for next time (the card refused it).
+enum class MotionSaved { Saved, Dropped, Kept };
+
+// The recording build's motion file (riftwii/shotfile.hpp) from `from` as
+// the next sd:/riftwii/motion/<game ID>-NNNN.txt.
+MotionSaved SaveMotion(const char* from, const u8* bytes, std::size_t size) {
+    std::string text, game_id, error;
+    if (!motion_file_text(bytes, size, text, game_id, error)) {
+        logf("Motion recording: %s: %s; dropped\n", from, error.c_str());
+        return MotionSaved::Dropped;
+    }
+    constexpr const char* kMotionFolder = "sd:/riftwii/motion";
+    mkdir("sd:/riftwii", 0777);
+    mkdir(kMotionFolder, 0777);
+    const std::string prefix = game_id.empty() ? "game" : game_id;
+    std::string path;
+    for (unsigned n = 1; n < 10000 && path.empty(); ++n) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "%s-%04u.txt", prefix.c_str(), n);
+        const std::string candidate = std::string(kMotionFolder) + "/" + name;
+        struct stat st;
+        errno = 0;
+        if (stat(candidate.c_str(), &st) == 0) continue;
+        // Only a name that isn't there is free: one the card can't check may
+        // be an earlier recording, never overwritten (CodeRabbit on GitHub,
+        // 17 Dec). The recording stays on the NAND for next time.
+        if (errno != ENOENT) {
+            logf("Motion recording: can't check %s (%d); kept for later\n", candidate.c_str(), errno);
+            return MotionSaved::Kept;
+        }
+        path = candidate;
+    }
+    if (path.empty()) {
+        // Every number taken: the recording stays on the NAND, nothing is overwritten (CodeRabbit CLI).
+        logf("Motion recording: %s has no free name left; kept for later\n", kMotionFolder);
+        return MotionSaved::Kept;
+    }
+    FILE* f = std::fopen(path.c_str(), "wb");
+    bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    // Flushed and synced before the NAND copy goes, as a screenshot is (CodeRabbit CLI).
+    if (f) {
+        ok = std::fflush(f) == 0 && ok;
+        ok = fsync(fileno(f)) == 0 && ok;
+        ok = std::fclose(f) == 0 && ok;
+    }
+    if (!ok) {
+        unlink(path.c_str());
+        logf("Motion recording: writing %s failed\n", path.c_str());
+        return MotionSaved::Kept;
+    }
+    logf("Motion recording: %s (%u bytes of text)\n", path.c_str(), static_cast<unsigned>(text.size()));
+    return MotionSaved::Saved;
+}
+#endif
+
+// Both passes run in sequence on the import worker. ISFS needs an aligned buffer.
+const char* ShotNames(const char* dir, u32& count) {
+    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
+    if (ISFS_ReadDir(dir, nullptr, &count) < 0 || count == 0) return nullptr;
+    if (count > 64) count = 64;
+    std::memset(names, 0, sizeof(names));
+    if (ISFS_ReadDir(dir, names, &count) < 0) return nullptr;
+    return names;
 }
 
 // Shots still being written when their game ended (the blob writes in
 // part/ and moves a file out once it is whole): never whole, deleted.
 void DropUnfinishedShots() {
-    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
     char dir[48];
     std::snprintf(dir, sizeof(dir), "%s/part", kGameShotDir);
     u32 count = 0;
-    if (ISFS_ReadDir(dir, nullptr, &count) < 0 || count == 0) return;
-    if (count > 64) count = 64;
-    std::memset(names, 0, sizeof(names));
-    if (ISFS_ReadDir(dir, names, &count) < 0) return;
-    const char* name = names;
+    const char* name = ShotNames(dir, count);
+    if (!name) return;
     for (u32 i = 0; i < count; ++i, name += std::strlen(name) + 1) {
         char path[80];
         // A NAND file name is at most 12 characters.
@@ -131,18 +219,14 @@ void DropUnfinishedShots() {
 void ImportOpenShots() {
     DropUnfinishedShots();
     u32 count = 0;
-    if (ISFS_ReadDir(kGameShotDir, nullptr, &count) < 0 || count == 0) return;
-    static char names[64 * 13] ATTRIBUTE_ALIGN(32);
-    if (count > 64) count = 64;
-    std::memset(names, 0, sizeof(names));
-    if (ISFS_ReadDir(kGameShotDir, names, &count) < 0) return;
+    const char* name = ShotNames(kGameShotDir, count);
+    if (!name) return;
     if (!Buffers()) {
         logf("Screenshot: no memory to import the game's screenshots\n");
         return;
     }
     // In the order they were taken (the NAND lists in its own order).
     std::vector<std::string> files;
-    const char* name = names;
     for (u32 i = 0; i < count; ++i, name += std::strlen(name) + 1) {
         const std::size_t len = std::strlen(name);
         if (len >= 5 && len <= 12 && std::strcmp(name + len - 4, ".raw") == 0) files.push_back(name);
@@ -165,20 +249,40 @@ void ImportOpenShots() {
         ISFS_Close(fd);
         ShotInfo info;
         std::string error;
-        if (got < 0 || !parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
-            // Cut short by a power-off, or not ours: it would only fill the NAND.
-            // The NAND's own answer: a size it could not give (-1), or a read it refused.
-            if (got < 0)
-                logf("Screenshot: %s: unreadable (size %d, read %d); deleted\n", path, static_cast<int>(size),
-                     static_cast<int>(got));
-            else
-                logf("Screenshot: %s: %s; deleted\n", path, error.c_str());
+        // Other builds must leave motion files for the recording build.
+        if (got > 0 && is_motion_file(g_frame, static_cast<std::size_t>(got))) {
+#ifdef RTSHOT_RECORD
+            // The recording build's motion (tools/gesture_trim.py): as text, beside the screenshots.
+            // The card: kept for next time, and the screenshots after it
+            // still go (CodeRabbit on GitHub, 17 Dec).
+            // One it can't read counts as dropped, not saved (GitHub
+            // CodeRabbit on #837).
+            const MotionSaved saved = SaveMotion(path, g_frame, static_cast<std::size_t>(got));
+            if (saved == MotionSaved::Kept) continue;
+            ISFS_Delete(path);
+            if (saved == MotionSaved::Saved) ++done;
+            else ++dropped;
+#endif
+            continue;
+        }
+        if (got < 0) {
+            // The NAND's own answer: a size it could not give, or a read it
+            // refused. Not yet known to be broken, so kept for next time
+            // (CodeRabbit on GitHub, 17 Dec); a shot cut short by a power-off
+            // never leaves part/ (DropUnfinishedShots).
+            logf("Screenshot: %s: can't be read now (size %d, read %d); kept for next time\n", path,
+                 static_cast<int>(size), static_cast<int>(got));
+            continue;
+        }
+        if (!parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
+            // Read, and not a picture of ours: it would only fill the NAND.
+            logf("Screenshot: %s: %s; deleted\n", path, error.c_str());
             ISFS_Delete(path);
             ++dropped;
             continue;
         }
         if (!SavePng(info.game_id.empty() ? "game" : info.game_id, g_frame + kShotHeaderBytes, info.width,
-                     info.lines, info.flags & kShotFlagDoubleLines))
+                     info.lines, info.flags & kShotFlagDoubleLines, info.flags & kShotFlagWide))
             break;  // the card: try again next time
         ISFS_Delete(path);
         ++done;
@@ -197,30 +301,31 @@ void ImportGameShots() {
 }
 
 void* Worker(void*) {
-    g_busy = true;
+    g_busy.store(true, std::memory_order_release);
     ImportGameShots();
-    g_busy = false;
-    while (!g_stop) {
-        if (g_frame_ready) {
+    ReleaseBuffers();
+    g_busy.store(false, std::memory_order_release);
+    while (!g_stop.load(std::memory_order_acquire)) {
+        if (g_frame_ready.load(std::memory_order_acquire)) {
             SavePng("riftwii", g_frame, static_cast<std::uint32_t>(g_frame_width),
-                    static_cast<std::uint32_t>(g_frame_height), false);
-            g_frame_ready = false;
-            g_busy = false;
+                    static_cast<std::uint32_t>(g_frame_height), false,
+                    g_frame_wide);
+            g_frame_ready.store(false, std::memory_order_release);
+            // Still under g_busy, so the GUI thread cannot touch g_frame yet.
+            ReleaseBuffers();
+            g_busy.store(false, std::memory_order_release);
         }
         usleep(50000);
     }
     return nullptr;
 }
 
-// The combo per controller. The held button's own press is kept back
-// until it is let go without the combo.
 // The combo per controller, kept back as riftwii/homechord.hpp does.
-using Chord = HeldBack;
-Chord g_remote[4];
-Chord g_pad_l[4], g_pad_r[4];
+HeldBack g_remote[4];
+HeldBack g_pad_l[4], g_pad_r[4];
 // 1 and 2 together on Home: 2 is kept back as 1 is, so the pair works
 // whichever goes down first, but only while Home owns the controllers.
-Chord g_remote_two[4];
+HeldBack g_remote_two[4];
 volatile bool g_view_chord = false;  // the pair was pressed; Home takes it
 
 // Whether Home owns the controllers this frame: its pairs and its search
@@ -281,8 +386,7 @@ bool HomeOwnsNow() {
 // pair or hold finished this frame is dropped: the presses were made on
 // Home, and the new owner gets its own presses from this frame on.
 void DecideHomeOwner() {
-    bool (*owner)() = g_home_owner;
-    const bool owns = owner != nullptr && owner();
+    const bool owns = HomeOwnsNow();
     if (owns == g_home_owns) return;
     g_home_owns = owns;
     if (!owns) ForgetPopupPresses();
@@ -292,9 +396,6 @@ void Fire() {
     if (g_busy || g_want) return;
     g_want = true;
 }
-
-// Keeps a modifier's press back; returns whether it is held.
-bool Modifier(Chord& c, u32& down, u32 held, u32 bit) { return hold_back(c, down, held, bit); }
 
 }  // namespace
 
@@ -312,9 +413,10 @@ void ScreenshotsStart() {
 
 void ScreenshotsStop() {
     if (g_thread == LWP_THREAD_NULL) return;
-    g_stop = true;
+    g_stop.store(true, std::memory_order_release);
     LWP_JoinThread(g_thread, nullptr);
     g_thread = LWP_THREAD_NULL;
+    ReleaseBuffers();
 }
 
 void ScreenshotPoll() {
@@ -325,7 +427,7 @@ void ScreenshotPoll() {
             u32 down = w->btns_d;
             if (g_home_owns && (down & WPAD_BUTTON_1)) g_one_watched[i] = true;
             if (g_home_owns && (down & WPAD_BUTTON_2)) g_two_watched[i] = true;
-            if (Modifier(g_remote[i], down, w->btns_h, WPAD_BUTTON_1) && (down & WPAD_BUTTON_HOME)) {
+            if (hold_back(g_remote[i], down, w->btns_h, WPAD_BUTTON_1) && (down & WPAD_BUTTON_HOME)) {
                 down &= ~WPAD_BUTTON_HOME;
                 g_remote[i].used = true;
                 Fire();
@@ -335,7 +437,7 @@ void ScreenshotPoll() {
             // nothing), so its hold-back always ends.
             const bool one = g_remote[i].held_back && (w->btns_h & WPAD_BUTTON_1);
             if (g_home_owns || g_remote_two[i].held_back) {
-                const bool two = Modifier(g_remote_two[i], down, w->btns_h, WPAD_BUTTON_2);
+                const bool two = hold_back(g_remote_two[i], down, w->btns_h, WPAD_BUTTON_2);
                 // Only a pair made while Home owns the controllers is used
                 // up: one made after gives both presses back when let go.
                 // As riftwii::watch_pair: a half already used (a wake press)
@@ -352,8 +454,8 @@ void ScreenshotPoll() {
         }
         PADData& p = userInput[i].pad;
         u32 down = p.btns_d;
-        const bool l = Modifier(g_pad_l[i], down, p.btns_h, PAD_TRIGGER_L);
-        const bool r = Modifier(g_pad_r[i], down, p.btns_h, PAD_TRIGGER_R);
+        const bool l = hold_back(g_pad_l[i], down, p.btns_h, PAD_TRIGGER_L);
+        const bool r = hold_back(g_pad_r[i], down, p.btns_h, PAD_TRIGGER_R);
         if (l && r && (down & PAD_BUTTON_DOWN)) {
             down &= ~PAD_BUTTON_DOWN;
             g_pad_l[i].used = g_pad_r[i].used = true;
@@ -382,6 +484,7 @@ void ScreenshotAfterFrame(const void* xfb, int width, int height) {
     DCInvalidateRange(cached, bytes);
     std::memcpy(g_frame, cached, bytes);
     g_frame_width = width;
+    g_frame_wide = TvShowsWide();
     g_frame_height = height;
     g_busy = true;
     g_frame_ready = true;
@@ -414,11 +517,11 @@ void ForgetViewChord() { g_view_chord = false; }
 
 void SpendHeldPresses() {
     // Let go later, a press kept back here comes to nothing.
-    const auto spend = [](Chord& c) {
+    const auto spend = [](HeldBack& c) {
         if (c.held_back) c.used = true;
     };
     for (int i = 0; i < 4; ++i) {
-        for (Chord* c : {&g_remote[i], &g_remote_two[i], &g_pad_l[i], &g_pad_r[i], &g_classic_pair[i].first,
+        for (HeldBack* c : {&g_remote[i], &g_remote_two[i], &g_pad_l[i], &g_pad_r[i], &g_classic_pair[i].first,
                          &g_classic_pair[i].second, &g_pad_pair[i].first, &g_pad_pair[i].second,
                          &g_pad_search[i].button, &g_classic_search[i].button})
             spend(*c);

@@ -13,6 +13,10 @@
  * own small blob beside the resident runtime, so a game without the
  * adapter option never carries it and the resident's ABI is untouched.
  *
+ * SIProbe is hooked too, where found, in both builds (with the HOME Menu
+ * and without): a game that asks it what is in a port before it reads one
+ * hears a controller where the adapter plays (#510, rtsiprobe.h).
+ *
  * Layout (pad_entry.S): the header below, the two trampolines with
  * their loader-filled replay slots, the IPC completion entry, the C
  * code, then the context. Position independent like the resident (the
@@ -27,14 +31,15 @@
 #include "rtgcad.h"
 #include "rthome.h"
 #include "rtleave.h"
+#include "rtrestart.h"
 
 #define RT_PAD_MAGIC 0x52575044u          /* "RWPD" */
-#define RT_PAD_VERSION 5u               /* also in pad_entry.S's header */
+#define RT_PAD_VERSION 7u               /* also in pad_entry.S's header */
 #define RT_PAD_CONTEXT_MAGIC 0x52575043u  /* "RWPC" */
-#define RT_PAD_CONTEXT_BYTES 480u  /* also pad_entry.S's fill */
+#define RT_PAD_CONTEXT_BYTES 512u  /* also pad_entry.S's fill */
 /* The context of the blob built without the HOME Menu (RT_PAD_NO_HOME):
  * everything before home_on, as before #387. */
-#define RT_PAD_CONTEXT_BASE_BYTES 256u  /* also pad_entry.S's fill */
+#define RT_PAD_CONTEXT_BASE_BYTES 288u  /* also pad_entry.S's fill */
 
 /* rt_pad_context.leave_asked: the combo asked for the way back; an
  * OSSleepThread has gone into OSReturnToMenu (rtleave_sleep_leaves: the
@@ -46,18 +51,25 @@
  * leaves from the sleep of the thread that read the pads instead. Normal
  * games sleep their main thread every frame, so they never get this far. */
 #define RT_PAD_LEAVE_FALLBACK_MS 500u
+/* A KPAD read with interrupts off leaves only on a sample at most this old
+ * (about three frames): it can't take a fresh one (rtleave_sample_fresh). */
+#define RT_PAD_LEAVE_SAMPLE_MS 50u
 
 /* rt_pad_context.flags */
 #define RT_PAD_FLAG_DEMO 1u  /* no adapter needed: the first empty port presses A about once a second (Dolphin tests) */
 /* The state is the adapter's alone (struct gcad, not struct gcad_hub):
  * no other USB pad's mapping was loaded before the launch and no Xbox 360
- * pad was plugged in, so the four pad links, the catalog and the ven list
+ * pad was plugged in, so the pad links, the catalog and the ven list
  * could never be used. */
 #define RT_PAD_FLAG_ADAPTER_ONLY 2u
 /* A code build started with Xbox 360 pads only (no adapter, no other USB
- * pad): the /dev/usb/hid list owner lies dormant, a pad link's size,
+ * pad): the /dev/usb/hid list owner lies dormant (GCAD_DORMANT_BYTES),
  * asking for no list (#496). */
 #define RT_PAD_FLAG_HID_DORMANT 4u
+/* No adapter and no USB pad (GameCube controllers as Classic Controllers on
+ * a Wii's own ports, #587): the driver is never asked anything, so USB is
+ * left alone; only the console's own ports count. */
+#define RT_PAD_FLAG_NO_USB 8u
 
 /* Big-endian words at the start of the blob. */
 struct rt_pad_header {
@@ -81,6 +93,13 @@ struct rt_pad_header {
     uint32_t hook_suspend;     /* OSSuspendThread's (or from a thread suspending itself) */
     uint32_t replay_suspend;
     uint32_t continue_suspend;
+    uint32_t hook_restart;     /* OSRestart's (the game's own Reset, #458; not in the code builds' blob) */
+    uint32_t replay_restart;
+    uint32_t continue_restart;
+    uint32_t hook_si_probe;    /* SIProbe's (a filled port answers as a controller, #510) */
+    uint32_t replay_si_probe;
+    uint32_t continue_si_probe;
+    /* The HOME Menu's, last: the blob without it has a header that ends here. */
     uint32_t hook_kpad;        /* the KPAD read's (the stand-in Classic Controller's status) */
     uint32_t replay_kpad;
     uint32_t continue_kpad;
@@ -98,6 +117,29 @@ struct rt_pad_header {
     uint32_t continue_unified;
 };
 
+/* The stand-in builds' header goes on after rt_pad_header (the six other
+ * builds have none of it). */
+struct rt_pad_standin_header {
+    uint32_t hook_info;  /* WPADGetInfoAsync's (the 2006 KPAD games wait for its answer) */
+    uint32_t replay_info;
+    uint32_t continue_info;
+    /* The stand-in below KPAD, in the Wii Remote forms' builds (0 in the
+     * Classic Controller's): WPADRead's (a game that reads WPAD itself gets
+     * the stand-in's report) and WPADSetDataFormat's (answered for it). */
+    uint32_t hook_wread;
+    uint32_t replay_wread;
+    uint32_t continue_wread;
+    uint32_t hook_format;
+    uint32_t replay_format;
+    uint32_t continue_format;
+    /* WPADControlMotor's (the stand-in's rumble, #658), in every stand-in
+     * build but the GameCube controller choice's (0 there: its game rumbles
+     * the ports itself, through PADControlMotor's hook). */
+    uint32_t hook_wmotor;
+    uint32_t replay_wmotor;
+    uint32_t continue_wmotor;
+};
+
 struct rt_pad_context {
     uint32_t magic;
     uint32_t state;            /* struct gcad, in MEM2 */
@@ -110,7 +152,6 @@ struct rt_pad_context {
     uint32_t inited;           /* the driver state is set up (first PADRead) */
     uint32_t overlay_mask;     /* ports the last PADRead filled from the adapter */
     uint32_t reads;
-    uint32_t replies;
     uint32_t flags;            /* RT_PAD_FLAG_* (loader-filled) */
     int32_t known_dev;         /* the adapter's device id from the menu's USB list, -1: none */
     uint32_t idle_reset;       /* the game's screen-dimming reset for its controller ports, 0: not found */
@@ -140,6 +181,10 @@ struct rt_pad_context {
      * out (gcad_layout_for) so the game doesn't again (#506). Loader-filled. */
     uint32_t link_count;
     uint32_t ven_at, xbox_at, links_at, catalog_at;
+    /* The game's own Reset (#458), in a launch with no resident runtime to
+     * take it: a struct rtrestart_block in MEM2 (its state says whether
+     * it is on), 0: the game's Reset is left alone. */
+    uint32_t restart;
     /* The GameCube controllers' calibrations (rtpadcal.h's table, in MEM2
      * after the driver's state), 0: none stored. The Wii's own ports take
      * theirs here, the adapter's and the USB pads' in the driver. */
@@ -155,9 +200,9 @@ struct rt_pad_context {
     uint32_t pad_read;
     struct rthome home;
     uint32_t home_buffer;      /* the KPAD buffer the stand-in's status went into last, when the game keeps it (0: on a stack) */
-    uint32_t home_fresh;       /* the KPAD read wrote it since the HOME Menu's last probe */
+    uint32_t home_fresh;       /* PAD_HOME_FRESH at a KPAD read that wrote it, one less each HOME Menu frame; 0: the game's reads have stopped */
     uint32_t home_writes;      /* statuses written in this stand-in's time */
-    uint32_t home_judged;      /* this stand-in's end has been looked at (pad_home_check) */
+    uint32_t home_judged;      /* this stand-in's end has been looked at, or who started it (pad_home_judge) */
     uint32_t last_pad_read;    /* when PADRead last ran (low bit set) */
     uint8_t pad_scratch[48];   /* PADStatus[4] for that read of our own */
     /* KPADGetUnifiedWpadStatus's statuses' size (loader-filled), 0: not
@@ -170,6 +215,23 @@ struct rt_pad_context {
      * the game was last told is connected, plus one (0: none). */
     uint32_t kpad_connect;
     uint32_t kpad_connect_info;
+    /* GameCube controllers as Classic Controllers (#587, rtgcwii.h): the
+     * state's address in MEM2, 0: off (the game's setting is off, the
+     * default, or the KPAD read or WPADProbe wasn't found). Loader-filled.
+     * Independent of home_on: a game that can't take the HOME Menu's
+     * stand-in may still take this one. */
+    uint32_t gcwii;
+    /* No HBMGetSelectBtnNum to hook: HBMCalc returns the button the menu
+     * ended on itself (the 2007 C++ HOME Menu: Wii Sports, Wii Play), so
+     * HBMCalc's hook passes its answer on (pad_on_menu_result). Loader-filled. */
+    uint32_t home_calc_selects;
+    /* In-game screenshots: the screenshot blob's shot_take (loader-filled,
+     * 0: none), and the GameCube controller combo's state on the ports the
+     * stand-ins play (rtshot_pad_combo), which the game's PADRead, and so
+     * the screenshot blob's hook on it, never sees. */
+    uint32_t shot_take;
+    uint8_t shot_down[4];
+    uint8_t shot_masking[4];
 };
 
 #ifdef RT_TARGET_PPC

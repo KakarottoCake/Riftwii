@@ -38,6 +38,9 @@ bool StoreBanner(const ImageGame& game, std::string& error);
 bool GameCubeBannerWanted(const std::string& game_id);
 
 enum class BannerFetch { Stored, NotFound, Failed };
+// The games whose banner download failed this session are asked about
+// again (the network came back).
+void ForgetBannerDownloadMisses();
 // The game's animated banner downloaded on the network's background thread
 // (NetRunInBackground) and stored, checked first (riftwii/gcbanner.hpp's
 // check_gc_banner_download). One at a time: false while the network's

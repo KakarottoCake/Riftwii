@@ -11,22 +11,23 @@
 #include <cstring>
 #include <vector>
 
+#include "hookmemory.hpp"
 #include "log.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii_rt_rvz_rel.h"
-#include "riftwii_rt_rvz_zst.h"
-#include "riftwii_rt_zst.h"
 #include "zstd.h"
 #include "rt_hook.h"
 #include "rtfs.h"
+#include "stash.hpp"
 
 namespace riftwii::wii {
 namespace {
 
 static_assert(sizeof(rt_compact_entry) == RT_ENTRY_COMPACT, "Compact redirect entries must be 16 bytes.");
 static_assert(sizeof(rt_entry) == RT_ENTRY_WIDE, "Wide redirect entries must be 24 bytes.");
-static_assert(sizeof(rt_header) == 32, "The redirect table header must be 32 bytes.");
+static_assert(sizeof(rt_header) == 16, "The redirect table header must be 16 bytes.");
 static_assert(kResidentContextBytes == RT_CONTEXT_BYTES, "The loader and runtime context slots must match.");
 
 // The MEM1 arena end the SDK's OSInit takes, in this order of preference
@@ -46,11 +47,6 @@ constexpr std::uint32_t kMem2ArenaLoField = 0x80003124;   // written by IOS at r
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 constexpr unsigned kContinueScratchRegister = 12;         // see rt_entry.S
 constexpr std::uint32_t kNop = 0x60000000;
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
-}
 
 void sync_code(std::uint32_t address, std::size_t bytes) {
     DCFlushRange(reinterpret_cast<void*>(address), static_cast<u32>(bytes));
@@ -80,6 +76,30 @@ bool unpack_blob(const std::uint8_t* packed, std::size_t size, std::vector<std::
     return true;
 }
 
+// An RVZ on a network share: the connection the loader opened and handed
+// over (netshare::Client::hand_off), as runtime/rtnet.h's reader goes on
+// from it.
+void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz) {
+    const netshare::StreamHandle& net = rvz.net;
+    st.on_net = 1;
+    st.net_fd = static_cast<std::uint32_t>(rvz.net_fd);
+    st.net_file_bytes = net.size;
+    st.net_max_read = net.max_read;
+    rtnet_conn& conn = st.net;
+    conn.protocol = net.protocol == netshare::Protocol::Smb2 ? RTNET_SMB2 : RTNET_NFS4;
+    conn.socket = net.socket;
+    conn.message_id = net.next_message_id;
+    conn.session_id = net.session_id;
+    conn.tree_id = net.tree_id;
+    std::memcpy(conn.file_id, net.file_id.data(), sizeof(conn.file_id));
+    conn.xid = net.next_xid;
+    conn.uid = net.uid;
+    conn.gid = net.gid;
+    const std::size_t handle_bytes = std::min(net.file_handle.size(), sizeof(conn.fh));
+    conn.fh_len = static_cast<std::uint32_t>(handle_bytes);
+    if (handle_bytes != 0) std::memcpy(conn.fh, net.file_handle.data(), handle_bytes);
+}
+
 }  // namespace
 
 std::uint32_t game_arena1_hi() {
@@ -96,11 +116,7 @@ std::uint32_t game_arena1_hi() {
 }
 
 bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, std::string& why) {
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     // The same search install_resident makes: the runtime writes the
     // request and starts the channel through the game's own IOS_Ioctlv.
     // IOS_Open and IOS_Close acquire ES only for that transition.
@@ -128,24 +144,23 @@ bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, s
 }
 
 bool install_resident(const DolHeader& dol, const ResidentOptions& options, ResidentInstall& out,
-                      std::string& error) {
+                      std::string& error, const FileDeviceConfirmation& confirm_file_device) {
     const bool rvz = options.rvz.enabled;
-    // The blob is embedded zstd-compressed (Makefile.runtime).
+    // The blob is in the start-up stash, zstd-compressed (Makefile.runtime).
+    const stash::LaunchBlob packed = stash::GetLaunchBlob(rvz ? "rt_rvz.zst" : "rt.zst");
+    if (packed.size == 0) {
+        error = stash::kNoLaunchBlob;
+        return false;
+    }
     std::vector<std::uint8_t> blob_bytes;
-    if (!unpack_blob(rvz ? riftwii_rt_rvz_zst : riftwii_rt_zst, rvz ? riftwii_rt_rvz_zst_size : riftwii_rt_zst_size,
-                     blob_bytes, error)) {
+    if (!unpack_blob(packed.data, packed.size, blob_bytes, error)) {
         return false;
     }
     ResidentBlob blob;
     if (!parse_resident_blob(blob_bytes.data(), blob_bytes.size(), blob, error)) return false;
 
     // 1. Find the SDK's IPC entry points in the text the apploader loaded.
-    std::vector<CodeRange> text;
-    for (std::size_t i = 0; i < kDolTextSections; ++i) {
-        const DolSection& s = dol.sections[i];
-        if (!s.used()) continue;
-        text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-    }
+    const auto text = loaded_ranges(dol, DolRanges::Text);
     IpcSymbols symbols;
     if (!find_ipc_symbols(text, symbols, error)) return false;
     logf("Resident: IOS_IoctlAsync at 0x%08x (%u DI commands agree), IOS_IoctlvAsync at 0x%08x\n",
@@ -180,7 +195,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     std::uint32_t displaced[RT_IPC_ENTRIES][4] = {};
     std::uint32_t hook_site[RT_IPC_ENTRIES] = {};
     bool hooked[RT_IPC_ENTRIES] = {};
-    unsigned hooked_count = 0;
     bool open_at_second = false;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
         if (entry_address[e] == 0) continue;
@@ -197,7 +211,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
                 hook_site[e] = entry_address[e] + 4;
                 open_at_second = true;
                 hooked[e] = true;
-                ++hooked_count;
                 continue;
             }
         }
@@ -219,7 +232,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             }
         }
         hooked[e] = ok;
-        if (ok) ++hooked_count;
     }
 
     // 3. Reserve the top of the MEM1 arena for the blob and the bottom of
@@ -255,7 +267,11 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             error = "an RVZ game needs an open SD card and the game's IOS_IoctlvAsync";
             return false;
         }
-        if (options.rvz.extents.empty() || options.rvz.extents.size() > RT_RVZ_MAX_EXTENTS ||
+        // An RVZ on a network share has no pieces on a drive: the runtime
+        // reads it over its connection instead.
+        const bool extents_needed = !options.rvz.on_net;
+        const bool extents_missing = extents_needed && options.rvz.extents.empty();
+        if (extents_missing || options.rvz.extents.size() > RT_RVZ_MAX_EXTENTS ||
             options.rvz.table_extents.empty() || options.rvz.table_extents.size() > RT_RVZ_TABLE_EXTENTS) {
             error = "the RVZ is in " + std::to_string(options.rvz.extents.size()) +
                     " pieces on the card (at most " + std::to_string(RT_RVZ_MAX_EXTENTS) +
@@ -268,26 +284,36 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
         // Each buffer as large as this RVZ's groups need; no decoder for
         // one that compresses nothing.
-        rvz_buffers = rvz_buffer_sizes(rvz_table);
-        rvz_dctx_bytes = rvz_buffers.decoder ? RT_RVZ_DCTX_BYTES : 0;
+        rvz_buffers = rvz_buffer_sizes(rvz_table, options.rvz.on_net);
+        // The decoder's workspace, or for an ISO or WBFS the AES tables
+        // in its place (an image is one or the other).
+        rvz_dctx_bytes = rvz_buffers.decoder ? RT_RVZ_DCTX_BYTES : rvz_buffers.aes ? RTAES_WORKSPACE_BYTES : 0;
         rvz_state_bytes = rt_rvz_state_bytes(options.rvz.extents.size(), options.rvz.table_extents.size());
         rvz_bytes = ((rvz_state_bytes + 31) & ~31u) + rvz_buffers.stored + rvz_buffers.group + rvz_dctx_bytes + 32;
     }
     bool has_fs = options.savegame.enabled;
     bool file_device = options.savegame.file_device;
+    FileDeviceOffReason file_device_off = FileDeviceOffReason::None;
     if (file_device && !has_fs) {
         std::string why;
         if (!have_api) {
             why = "the game's IPC API was not found (" + api_error + ")";
+            file_device_off = FileDeviceOffReason::GameIpc;
         } else if (options.sdio_fd < 0) {
             why = "no SD card";
+            file_device_off = FileDeviceOffReason::CardOpen;
         } else if (api.sync[7] == 0 || api.async[7] == 0 || api.async[6] == 0) {
             why = "the game lacks IOS_Ioctlv, IOS_IoctlvAsync or IOS_IoctlAsync";
+            file_device_off = FileDeviceOffReason::GameIpcFunctions;
         } else if (options.savegame.volume.root_cluster < 2) {
             why = "the card's root is unknown";
+            file_device_off = FileDeviceOffReason::CardRoot;
         } else {
-            for (std::uint32_t e = 0; e < RT_IPC_ENTRIES && why.empty(); ++e) {
-                if (entry_address[e] != 0 && !hooked[e]) why = std::string(ipc_entry_name(e)) + " cannot be hooked";
+            for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
+                if (entry_address[e] == 0 || hooked[e]) continue;
+                why = std::string(ipc_entry_name(e)) + " cannot be hooked";
+                file_device_off = FileDeviceOffReason::GameHook;
+                break;
             }
         }
         if (why.empty()) {
@@ -326,7 +352,32 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     // Imports remain available throughout the game. Only a launch with a
     // pending clone needs to retain room for its NAND directory listing.
     const std::uint32_t fs_state_bytes = rt_fs_state_bytes(options.savegame.enabled, options.savegame.clone);
-    const std::uint32_t fs_bytes = has_fs ? fs_state_bytes + 32 : 0;
+    // <dlc>: the card's titles go after the savegame state, in the block the
+    // runtime reads them from (one record per title, a few KiB each).
+    if (options.dlc.enabled) {
+        if (!has_fs || !file_device) {
+            error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and this "
+                    "launch can't";
+            return false;
+        }
+        if (options.dlc.titles.empty() || options.dlc.titles.size() > RTDLC_MAX_TITLES) {
+            error = "the downloadable content lists no titles, or more than the runtime holds";
+            return false;
+        }
+        if (options.dlc.tmd_bytes.empty()) {
+            error = "the downloadable content lists no title metadata to serve";
+            return false;
+        }
+    }
+    const std::uint32_t dlc_table_bytes =
+        options.dlc.enabled
+            ? ((static_cast<std::uint32_t>(options.dlc.titles.size() * sizeof(rtdlc_title)) + 31u) & ~31u)
+            : 0;
+    const std::uint32_t dlc_tmd_bytes =
+        options.dlc.enabled
+            ? ((static_cast<std::uint32_t>(options.dlc.tmd_bytes.size()) + 31u) & ~31u)
+            : 0;
+    const std::uint32_t fs_bytes = has_fs ? fs_state_bytes + 32 + dlc_table_bytes + dlc_tmd_bytes : 0;
     const std::uint32_t sdio_fd = options.sdio_fd < 0 ? 0xFFFFFFFFu : static_cast<std::uint32_t>(options.sdio_fd);
     // The game's own Reset: what the runtime needs to take it, all or none.
     // The hook is a branch from the game's code to the blob, so the blob
@@ -371,32 +422,64 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
     }
     std::vector<std::uint8_t> payload;
-    if (has_table && !build_payload(pieces, 0, options.table_tag, sdio_fd, payload, error)) return false;
+    if (has_table && !build_payload(pieces, 0, payload, error)) return false;
     // Bounce buffers whenever a run may be fetched (SD, USB or DISC):
     // anything beyond plain MEM replacements.
-    const bool has_disc = !options.pieces.disc.empty() || !options.pieces.entries.empty();
-    const std::uint32_t bounce_bytes = has_sd || has_usb || has_disc ? RT_MAX_PENDING * RT_BOUNCE_BYTES : 0;
+    const std::uint32_t bounce_bytes = pieces.entries.empty() ? 0 : RT_MAX_PENDING * RT_BOUNCE_BYTES;
     const std::uint32_t arena1_hi = game_arena1_hi();
     const std::uint32_t arena2_lo = read32(kMem2ArenaLoField);
-    const std::uint32_t arena2_end = read32(kMem2ArenaEndField);
+    std::uint32_t arena2_end = read32(kMem2ArenaEndField);
+    const std::uint32_t extra_bytes =
+        static_cast<std::uint32_t>(payload.size()) + bounce_bytes + fs_bytes + rvz_bytes + restart_bytes;
     ResidentPlacement place;
-    const bool code_in_mem2 = options.mem1_veneers != 0;
-    if (!plan_resident_placement(arena1_hi, options.mem1_floor, arena2_lo, arena2_end, blob.size,
-                                 static_cast<std::uint32_t>(payload.size()) + bounce_bytes + fs_bytes + rvz_bytes + restart_bytes,
-                                 place, error, code_in_mem2, options.mem2_top)) {
+    const bool code_in_mem2 = options.mem1_veneers != 0 || options.veneers_at_arena_top;
+    if (options.plugin_arena_lo != 0 && arena2_end <= options.plugin_arena_hi) {
+        arena2_end = std::min(arena2_end, options.plugin_arena_lo);
+    }
+    if (!plan_resident_placement(arena1_hi, options.mem1_floor, arena2_lo, arena2_end, blob.size, extra_bytes,
+                                 place, error, code_in_mem2, options.mem2_top,
+                                 options.veneers_at_arena_top ? kResidentArenaTopVeneerBytes : 0, options.mem2_floor)) {
         return false;
     }
+    if (place.data_bytes != 0 && options.plugin_arena_lo != 0) {
+        const std::uint32_t safe_end =
+            avoid_plugin_arena(arena2_end, place.data_bytes, options.plugin_arena_lo, options.plugin_arena_hi);
+        if (safe_end != arena2_end) {
+            arena2_end = safe_end;
+            if (!plan_resident_placement(arena1_hi, options.mem1_floor, arena2_lo, arena2_end, blob.size, extra_bytes,
+                                         place, error, code_in_mem2, options.mem2_top,
+                                         options.veneers_at_arena_top ? kResidentArenaTopVeneerBytes : 0,
+                                         options.mem2_floor)) {
+                return false;
+            }
+        }
+    }
+    // Where the veneers into code in MEM2 are written from: the code
+    // handler's list room, or the MEM1 arena's top.
+    const std::uint32_t veneer_room = options.veneers_at_arena_top ? place.veneer_base : options.mem1_veneers;
     const std::uint32_t payload_address = place.data_base + (code_in_mem2 ? blob.size : 0);
     const std::size_t planned_payload_bytes = payload.size();
-    if (has_table && !build_payload(pieces, payload_address, options.table_tag, sdio_fd, payload, error)) {
+    if (has_table && !build_payload(pieces, payload_address, payload, error)) {
         return false;
     }
     if (payload.size() != planned_payload_bytes) {
         error = "the redirect payload changed size after its memory was reserved";
         return false;
     }
+    // Check the last condition before touching the staging area or the
+    // game's code. The warning may briefly bring the menu renderer back.
+    if (file_device && !rtfs_valid_file_device_root(&options.savegame.volume)) {
+        logf("Resident: Riivolution's \"file\" device is off: root cluster %u is not on the card\n",
+             options.savegame.volume.root_cluster);
+        file_device = false;
+        file_device_off = FileDeviceOffReason::CardRoot;
+    }
+    if (!confirm_file_device(file_device_off)) return false;
+
     const std::uint32_t bounce_address = payload_address + static_cast<std::uint32_t>(payload.size());
     const std::uint32_t fs_state_address = (bounce_address + bounce_bytes + 31) & ~31u;
+    const std::uint32_t dlc_table_address = (fs_state_address + fs_state_bytes + 31u) & ~31u;
+    const std::uint32_t dlc_tmd_address = dlc_table_address + dlc_table_bytes;
     const std::uint32_t rvz_state_address = (fs_state_address + fs_bytes + 31) & ~31u;
     const std::uint32_t rvz_stored_address = rvz_state_address + ((rvz_state_bytes + 31) & ~31u);
     const std::uint32_t rvz_group_address = rvz_stored_address + rvz_buffers.stored;
@@ -423,7 +506,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     ctx->flags = options.gecko ? RT_FLAG_GECKO : 0;
     if (options.retail_bca) ctx->flags |= RT_FLAG_BCA;
     ctx->gecko_channel = 1;
-    ctx->original_ioctl_async = symbols.ioctl_async;
     ctx->table = payload.empty() ? 0 : payload_address;
     ctx->complete_entry = place.code_base + blob.complete_di_offset;
     ctx->virtual_start_words = payload.empty() ? 0 : options.virtual_start_words;
@@ -487,10 +569,17 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             error = "savegame redirection: rtfs_init refused the prefix '" + options.savegame.prefix + "'";
             return false;
         }
-        if (file_device && rtfs_enable_file_device(&st->fs) != RTFAT_OK) {
-            logf("Resident: Riivolution's \"file\" device is off: root cluster %u is not on the card\n",
-                 options.savegame.volume.root_cluster);
-            file_device = false;
+        if (file_device) rtfs_enable_file_device(&st->fs);
+        // The card's DLC titles: copied into the block the runtime reads.
+        if (options.dlc.enabled) {
+            const std::size_t title_bytes = options.dlc.titles.size() * sizeof(rtdlc_title);
+            std::memcpy(reinterpret_cast<void*>(staged(dlc_table_address)), options.dlc.titles.data(), title_bytes);
+            std::memcpy(reinterpret_cast<void*>(staged(dlc_tmd_address)), options.dlc.tmd_bytes.data(),
+                        options.dlc.tmd_bytes.size());
+            rtdlc_init(&st->dlc, options.dlc.root.c_str(),
+                       reinterpret_cast<const rtdlc_title*>(dlc_table_address),
+                       static_cast<std::uint32_t>(options.dlc.titles.size()),
+                       reinterpret_cast<const uint8_t*>(dlc_tmd_address));
         }
         st->complete_fs = place.code_base + blob.complete_fs_offset;
         st->clone_pending = options.savegame.enabled && options.savegame.clone ? 1u : 0u;
@@ -519,15 +608,18 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         st->group_count = rvz_table.group_count;
         st->lists = rvz_table.lists;
         st->stored_bytes = rvz_buffers.stored;
+        st->net_slot_bytes = rvz_buffers.stored_slot;
         st->group_bytes = rvz_buffers.group;
         st->stored_buffer = rvz_buffers.stored ? rvz_stored_address : 0;
         st->group_buffer = rvz_group_address;
         st->dctx_buffer = rvz_dctx_bytes ? rvz_dctx_address : 0;
         st->dctx_bytes = rvz_dctx_bytes;
+        if (rvz_table.encrypted) std::copy(rvz_table.title_key.begin(), rvz_table.title_key.end(), st->title_key);
         st->table_sector = 0;
         st->extent_count = static_cast<std::uint32_t>(options.rvz.extents.size());
         st->table_extent_count = static_cast<std::uint32_t>(options.rvz.table_extents.size());
         st->on_usb = options.rvz.usb_fd >= 0 ? 1 : 0;
+        if (options.rvz.on_net) fill_rvz_net(*st, options.rvz);
         st->cached_group = RT_RVZ_NO_GROUP;
         st->entry_sector = RT_RVZ_NO_GROUP;
         std::copy(options.rvz.extents.begin(), options.rvz.extents.end(), st->extents);
@@ -546,7 +638,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     for (std::uint32_t e = 0, v = 0; e < RT_IPC_ENTRIES; ++e) {
         if (!hooked[e]) continue;
         const std::uint32_t target =
-            code_in_mem2 ? options.mem1_veneers + v++ * 16 : place.code_base + blob.hook_offsets[e];
+            code_in_mem2 ? veneer_room + v++ * 16 : place.code_base + blob.hook_offsets[e];
         std::uint32_t branch = 0;
         if (encode_branch(hook_site[e], target, branch)) continue;
         char buf[128];
@@ -558,14 +650,13 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
         logf("Resident: %s; not hooked\n", buf);
         hooked[e] = false;
-        --hooked_count;
     }
     unsigned veneers = 0;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
         if (!hooked[e]) continue;
         std::uint32_t target = place.code_base + blob.hook_offsets[e];
         if (code_in_mem2) {
-            const std::uint32_t veneer = options.mem1_veneers + veneers++ * 16;
+            const std::uint32_t veneer = veneer_room + veneers++ * 16;
             const auto jump = encode_absolute_jump(kContinueScratchRegister, target);
             store_words(veneer, jump.data(), 4);
             sync_code(veneer, 16);
@@ -576,7 +667,6 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             // Checked above; kept so nothing is ever written out of reach.
             logf("Resident: %s is out of a branch's reach; not hooked\n", ipc_entry_name(e));
             hooked[e] = false;
-            --hooked_count;
             continue;
         }
         store_words(hook_site[e], &branch, 1);
@@ -585,25 +675,37 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     // The game's own Reset: OSRestart goes to the runtime first, which
     // starts the game again through RiftWii; when it cannot, the function
     // runs from the replay slot (its first word, then the jump back to its
-    // second).
+    // second). With the code in MEM2 (veneers at the arena's top: only
+    // then is restart_on with code there) it goes through the last veneer.
     if (restart_on) {
         const std::uint32_t site = restart.os_restart;
         const std::uint32_t first = *reinterpret_cast<const volatile std::uint32_t*>(site);
+        const std::uint32_t entry = place.code_base + blob.os_restart_offset;
+        const std::uint32_t restart_veneer = code_in_mem2 ? veneer_room + RT_IPC_ENTRIES * 16 : 0;
         std::string why;
         std::uint32_t branch = 0;
         if (!displaceable(first, kContinueScratchRegister, why)) {
             logf("Reset: OSRestart at 0x%08x not hooked, the game's own Reset restarts it without its packs: its first "
                  "word %s\n", site, why.c_str());
-        } else if (!encode_branch(site, place.code_base + blob.os_restart_offset, branch)) {
+        } else if (!encode_branch(site, code_in_mem2 ? restart_veneer : entry, branch)) {
             logf("Reset: OSRestart at 0x%08x is out of a branch's reach; not hooked, the game's own Reset restarts "
                  "it without its packs\n", site);
         } else {
             const std::uint32_t replay = place.code_base + blob.os_restart_replay_offset;
             const std::uint32_t replay_words[4] = {first, kNop, kNop, kNop};
-            store_words(replay, replay_words, 4);
+            store_words(code_now(replay), replay_words, 4);
             const auto resume = encode_absolute_jump(kContinueScratchRegister, site + 4);
-            store_words(replay + 16, resume.data(), 4);
-            sync_code(replay, 32);
+            store_words(code_now(replay + 16), resume.data(), 4);
+            if (code_in_mem2) {
+                // OSRestart's first word is displaced, so r12 is free there,
+                // as at the IPC functions' veneers. The replay slot is synced
+                // with the rest of the code after the copy at the jump.
+                const auto jump = encode_absolute_jump(kContinueScratchRegister, entry);
+                store_words(restart_veneer, jump.data(), 4);
+                sync_code(restart_veneer, 16);
+            } else {
+                sync_code(replay, 32);
+            }
             store_words(site, &branch, 1);
             sync_code(site, 4);
             out.restart_hooked = true;
@@ -612,7 +714,8 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
 
     out.code_base = place.code_base;
     out.code_bytes = place.code_bytes;
-    out.old_arena1_hi = arena1_hi;
+    out.veneer_base = place.veneer_base;
+    out.veneer_bytes = place.veneer_base != 0 ? arena1_hi - place.veneer_base : 0;
     out.new_arena1_hi = place.new_arena1_hi;
     out.data_base = place.data_base;
     out.data_bytes = place.data_bytes;
@@ -620,16 +723,11 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     out.old_arena2_lo = arena2_lo;
     out.new_arena2_lo = place.new_arena2_lo;
     out.new_arena2_hi = place.new_arena2_hi;
-    out.ioctl_async = symbols.ioctl_async;
     out.ioctlv_async = symbols.ioctlv_async;
     out.ioctl_async_original = original(RT_IPC_ASYNC_IOCTL);
     out.ioctlv_async_original = original(RT_IPC_ASYNC(7)) != 0 ? original(RT_IPC_ASYNC(7)) : symbols.ioctlv_async;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) out.originals[e] = original(e);
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) out.entries[e] = entry_address[e];
-    out.table = ctx->table;
-    out.payload_bytes = static_cast<std::uint32_t>(payload.size());
-    out.bounce_bytes = bounce_bytes;
-    out.hooked = hooked_count;
     out.hook_site_count = 0;
     for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
         if (!hooked[e]) continue;
@@ -637,28 +735,30 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     }
     out.fs_state = has_fs ? fs_state_address : 0;
     out.context_now = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(ctx));
-    out.rvz_state = rvz ? rvz_state_address : 0;
     logf("Resident: %u bytes at 0x%08x, MEM1 arena top 0x%08x -> 0x%08x, gecko %s, %u IPC function(s) hooked\n",
-         blob.size, place.code_base, arena1_hi, place.new_arena1_hi, options.gecko ? "on" : "off", hooked_count);
-    if (code_in_mem2) {
+         blob.size, place.code_base, arena1_hi, place.new_arena1_hi, options.gecko ? "on" : "off", out.hook_site_count);
+    if (options.veneers_at_arena_top) {
+        logf("Resident: code in MEM2 with the data; %u veneer(s)%s at the MEM1 arena's top, 0x%08x (%u bytes of MEM1 "
+             "instead of the code's %u)\n", veneers, out.restart_hooked ? " and OSRestart's" : "", veneer_room,
+             out.veneer_bytes, blob.size);
+    } else if (code_in_mem2) {
         logf("Resident: code in MEM2 with the data, the MEM1 arena kept whole; %u veneer(s) at 0x%08x\n", veneers,
              options.mem1_veneers);
     }
     if (place.new_arena2_hi != 0) {
-        logf("Resident: at the top of MEM2, 0x%08x, the MEM2 arena end 0x%08x -> 0x%08x (the game clears MEM1's top "
-             "and uses MEM2's bottom)\n", place.data_base, arena2_end, place.new_arena2_hi);
+        logf("Resident: data at MEM2's top, 0x%08x, MEM2 arena end 0x%08x -> 0x%08x\n",
+             place.data_base, arena2_end, place.new_arena2_hi);
     }
     if (place.data_bytes != 0) {
-        logf("Resident: %u bytes of data at 0x%08x (staged at 0x%08x), MEM2 arena start 0x%08x -> 0x%08x, end 0x%08x kept\n",
+        logf("Resident: %u bytes of data at 0x%08x (staged at 0x%08x), MEM2 arena start 0x%08x -> 0x%08x, original end 0x%08x\n",
              place.data_bytes, place.data_base, place.stage_base, arena2_lo, place.new_arena2_lo, arena2_end);
     }
     if (in_place_bytes != 0) {
         logf("Resident: %u bytes served from the game's own FST at 0x%08x, not copied\n", in_place_bytes, fst_address);
     }
     if (!payload.empty()) {
-        logf("Resident: redirect table at 0x%08x, %u MEM + %u SD + %u DISC replacement(s) + %u entries, payload %u bytes, virtual window from word 0x%08x\n",
+        logf("Resident: redirect table at 0x%08x, %u MEM replacement(s) + %u entries, payload %u bytes, virtual window from word 0x%08x\n",
              ctx->table, static_cast<unsigned>(options.pieces.mem.size()),
-             static_cast<unsigned>(options.pieces.sd.size()), static_cast<unsigned>(options.pieces.disc.size()),
              static_cast<unsigned>(options.pieces.entries.size()), static_cast<unsigned>(payload.size()),
              ctx->virtual_start_words);
     }
@@ -674,17 +774,25 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
              options.savegame.volume.root_cluster, open_at_second ? ", IOS_Open hooked at +4" : "");
     }
     if (rvz) {
-        const std::string where = options.rvz.usb_fd >= 0
-                                      ? "USB drive (d2x fd " + std::to_string(options.rvz.usb_fd) + ")"
-                                      : std::string("card");
-        logf("Resident: RVZ game, %u groups of %u KiB in %u piece(s) on the %s; buffers %u (as stored) + %u "
-             "(decoded) bytes, decoder %u bytes, state at 0x%08x\n",
-             rvz_table.group_count, rvz_table.group_kib, static_cast<unsigned>(options.rvz.extents.size()),
-             where.c_str(), rvz_buffers.stored, rvz_buffers.group, rvz_dctx_bytes, rvz_state_address);
+        const std::string where = options.rvz.on_net        ? std::string("network share")
+                                  : options.rvz.usb_fd >= 0 ? "USB drive (d2x fd " + std::to_string(options.rvz.usb_fd) + ")"
+                                                            : std::string("card");
+        logf("Resident: %s game, %u groups of %u KiB in %u piece(s) on the %s; buffers %u (as stored) + %u "
+             "(%s) bytes, %s %u bytes, state at 0x%08x\n",
+             rvz_table.encrypted ? "ISO/WBFS" : "RVZ", rvz_table.group_count, rvz_table.group_kib,
+             static_cast<unsigned>(options.rvz.extents.size()), where.c_str(), rvz_buffers.stored, rvz_buffers.group,
+             rvz_table.encrypted ? "decrypted" : "decoded", rvz_table.encrypted ? "AES tables" : "decoder",
+             rvz_dctx_bytes, rvz_state_address);
     }
     if (has_fs && !options.savegame.enabled) {
         logf("Resident: card state %u bytes at 0x%08x, SD fd %d (%s)\n", static_cast<unsigned>(fs_state_bytes),
              fs_state_address, options.sdio_fd, options.sdio_sdhc ? "SDHC" : "SDSC");
+    }
+    if (options.dlc.enabled) {
+        logf("Resident: DLC %u title(s) from %s, table %u bytes at 0x%08x, TMDs %u bytes at 0x%08x\n",
+             static_cast<unsigned>(options.dlc.titles.size()),
+             options.dlc.root.empty() ? "the card's root" : options.dlc.root.c_str(), dlc_table_bytes,
+             dlc_table_address, dlc_tmd_bytes, dlc_tmd_address);
     }
     if (options.savegame.enabled) {
         logf("Resident: savegame %s served from folder cluster %u, state %u bytes at 0x%08x, SD fd %d (%s)%s\n",

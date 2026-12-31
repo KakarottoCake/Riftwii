@@ -20,12 +20,11 @@ constexpr u8 kPadEnter = 0x58;
 constexpr u8 kF1 = 0x3A;
 }  // namespace key
 
-constexpr u8 kModShift = 1 << 0, kModCtrl = 1 << 1, kModAlt = 1 << 2, kModGui = 1 << 3;
+constexpr u8 kModShift = 1 << 0, kModCtrl = 1 << 1;
 
 struct KeyPress {
     u8 code = 0;  // USB HID usage code
     char ch = 0;  // printable ASCII for the press (Shift and Caps Lock aware), else 0
-    u8 mods = 0;  // kMod* held at the time
 };
 
 // Starts the thread that finds and reads the keyboard (now or whenever one

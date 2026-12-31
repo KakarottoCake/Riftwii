@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "menumusic.hpp"
 
-#include <asndlib.h>
 #include <dirent.h>
 #include <gccore.h>
-#include <mp3player.h>
 #include <ogc/lwp_watchdog.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,9 +18,11 @@
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "menutheme.hpp"
+#include "mp3plugin.hpp"
 #include "oggplayer.h"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/musiclist.hpp"
+#include "riftwii/titles.hpp"
 #include "riftwii/imagevolume.hpp"
 #include "skin.hpp"
 #include "usbcatalog.hpp"
@@ -61,7 +61,7 @@ std::string g_default_path;
 std::string g_pick;
 std::vector<std::string> g_songs;
 std::size_t g_song_at = 0;
-std::size_t g_scan_remaining = 0;  // a failed batch continues on the next menu service call
+MusicScan g_scan;  // a failed batch continues on the next menu service call
 bool g_pick_failed = false;     // nothing in the pick plays: RiftWii's own music instead
 bool g_waiting_for_usb = false;  // the pick is on the USB drive, which is not read yet
 
@@ -69,7 +69,10 @@ bool g_playing = false;
 bool g_using_wii = false;
 bool g_using_pick = false;
 bool g_kept_for_launch = false;
-bool g_mp3_ready = false;
+// When the music starts after the Wii Menu's opening sound (gettime ticks;
+// 0: no start waiting). MenuMusicStartAfter sets it, MenuMusicService acts on it.
+u64 g_start_at = 0;
+bool g_mp3_paused = false;  // the menu's music is paused (any format, not only MP3)
 u64 g_song_started = 0;  // when the player was last started, for PlayerEnded
 s32 g_resume_at_ms = -1;  // where the track was when a cIOS reload paused it
 
@@ -114,11 +117,11 @@ bool ReadIntoBlock(const std::string& path, std::size_t reserve, bool quiet = fa
             g_capacity = 0;
         }
         std::size_t wanted = std::max(bytes, reserve);
-        u8* block = skin::Mem2Alloc(wanted);
+        u8* block = skin::Mem2Alloc(wanted, skin::Mem2Part::MenuMusic);
         // Reserving for later songs is optional; this song may still fit.
         if (!block && wanted > bytes) {
             wanted = bytes;
-            block = skin::Mem2Alloc(wanted);
+            block = skin::Mem2Alloc(wanted, skin::Mem2Part::MenuMusic);
         }
         if (!block) {
             logf("Menu music: no room in MEM2 for %s (%u bytes)\n", path.c_str(), static_cast<unsigned>(wanted));
@@ -144,6 +147,7 @@ bool ReadIntoBlock(const std::string& path, std::size_t reserve, bool quiet = fa
     }
     g_bytes = static_cast<long>(bytes);
     g_loaded = path;
+    Mp3PlayerNewSong();
     return true;
 }
 
@@ -176,21 +180,25 @@ bool ListFolder(const std::string& folder, std::vector<MusicFolderEntry>& out) {
         std::vector<VolumeEntry> entries;
         if (!list_usb_folder(folder, entries)) return false;
         for (const VolumeEntry& entry : entries) out.push_back({entry.name, entry.is_directory});
-        return true;
+    } else {
+        DIR* dir = opendir(folder.c_str());
+        if (!dir) return false;
+        const std::string base = folder.back() == '/' ? folder : folder + "/";
+        while (dirent* entry = readdir(dir)) {
+            const std::string name = entry->d_name;
+            if (name == "." || name == "..") continue;
+            struct stat st;
+            const bool is_dir = stat((base + name).c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+            out.push_back({name, is_dir});
+        }
+        closedir(dir);
     }
-    DIR* dir = opendir(folder.c_str());
-    if (!dir) return false;
-    const std::string base = folder.back() == '/' ? folder : folder + "/";
-    while (dirent* entry = readdir(dir)) {
-        const std::string name = entry->d_name;
-        if (name == "." || name == "..") continue;
-        struct stat st;
-        const bool is_dir = stat((base + name).c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-        out.push_back({name, is_dir});
-    }
-    closedir(dir);
+    // Both drives in the same order (the USB drive's listing came unsorted).
     std::sort(out.begin(), out.end(),
-              [](const MusicFolderEntry& a, const MusicFolderEntry& b) { return a.name < b.name; });
+              [](const MusicFolderEntry& a, const MusicFolderEntry& b) {
+                  // As a person reads them: "apps" beside "Apps", not after "YABDM".
+                  return sort_name_less(a.name, b.name);
+              });
     return true;
 }
 
@@ -243,42 +251,42 @@ bool PickLoops() { return g_songs.size() == 1; }
 
 void PlayerStop() {
     if (g_format == MusicFormat::Mp3) {
-        if (g_mp3_ready) MP3Player_Stop();
+        Mp3PlayerStop();
     } else {
         StopOgg();
     }
 }
 
-bool PlayerStart(s32 at_ms) {
+MusicTry TryPlayer(s32 at_ms, int initial_volume = kVolume) {
     if (g_format == MusicFormat::Mp3) {
-        if (!g_mp3_ready) {
-            MP3Player_Init();
-            g_mp3_ready = true;
-        }
-        // libogc's MP3 player cannot start part way: a song paused for a
-        // cIOS reload starts again from the top.
+        // The MP3 decoder starts from the top after a reload or plugin restart.
         g_song_started = gettime();
-        return MP3Player_PlayBuffer(g_music, g_bytes, nullptr) == 0;
+        return Mp3PlayerStart(g_music, g_bytes, initial_volume);
     }
     const int mode = g_using_pick && !PickLoops() ? OGG_ONE_TIME : OGG_INFINITE_TIME;
     g_song_started = gettime();
-    return PlayOgg(g_music, g_bytes, at_ms, mode) >= 0;
+    return PlayOgg(g_music, g_bytes, at_ms, mode) >= 0 ? MusicTry::Playing : MusicTry::SongFailed;
+}
+
+bool PlayerStart(s32 at_ms, int initial_volume = kVolume) {
+    return TryPlayer(at_ms, initial_volume) == MusicTry::Playing;
 }
 
 // Whether the song came to its end (not paused, not stopped by the menu).
 bool PlayerEnded() {
-    // The MP3 player says it plays only once its thread has begun, so a
-    // song just started is not taken for one that ended.
+    // Give a newly started track a moment before checking whether it ended.
     if (ticks_to_millisecs(gettime() - g_song_started) < 1000) return false;
-    if (g_format == MusicFormat::Mp3) return g_mp3_ready && !MP3Player_IsPlaying();
-    // The Ogg decoder is done at the end of the file; the mixer still has
-    // its last piece to play.
-    return StatusOgg() == OGG_STATUS_EOF && ASND_StatusVoice(0) == SND_UNUSED;
+    // A song that ended just before a banner's sound paused the music: the
+    // next one waits for that sound rather than starting over it.
+    if (g_mp3_paused) return false;
+    if (g_format == MusicFormat::Mp3) return !Mp3PlayerIsPlaying();
+    // The Ogg player says so once the mixer has played its last piece too.
+    return StatusOgg() == OGG_STATUS_EOF;
 }
 
 void MusicVolume(int volume) {
     if (g_using_wii) WiiMenuMusicVolume(volume);
-    else if (g_format == MusicFormat::Mp3) MP3Player_Volume(static_cast<u32>(volume));
+    else if (g_format == MusicFormat::Mp3) Mp3PlayerVolume(volume);
     else SetVolumeOgg(volume);
 }
 
@@ -299,29 +307,34 @@ void BeginPickScan() {
         if (g_songs.size() > 1) music_shuffle(g_songs, ShuffleSeed(), last);
         g_song_at = 0;
     }
-    g_scan_remaining = g_songs.size();
+    music_begin_scan(g_scan, g_songs.size());
 }
 
-// Reads the pick's song at g_song_at and starts it; on failure the songs
-// after it, so one damaged file does not silence a whole folder. Each
-// call tries at most eight; g_scan_remaining keeps the rest for later.
+// Reads one of the pick's songs and starts it.
+MusicTry TryPickSong(const std::string& song) {
+    const MusicFormat format = music_format(song);
+    if (format == MusicFormat::None) return MusicTry::SongFailed;
+    if (!ReadIntoBlock(song, g_songs.size() > 1 ? kMaxMusicBytes : 0)) return MusicTry::SongFailed;
+    g_format = format;
+    const MusicTry result = TryPlayer(0);
+    if (result == MusicTry::Playing) {
+        logf("Menu music: playing %s (%ld bytes)\n", song.c_str(), g_bytes);
+        return result;
+    }
+    logf("Menu music: the player refused %s\n", song.c_str());
+    if (result == MusicTry::Mp3Unavailable && g_scan.remaining > 0) {
+        logf("Menu music: any other MP3 songs are skipped in this look through the list, "
+             "because the mp3 add-on could not be used\n");
+    }
+    return result;
+}
+
+// Starts the pick's song at g_song_at; on failure the songs after it, so
+// one damaged file does not silence a whole folder. Each call tries at most
+// eight; g_scan keeps the rest for later.
 bool PlayPickSong() {
-    const bool played = music_try_song_batch(g_scan_remaining, []() {
-        if (g_song_at >= g_songs.size()) g_song_at = 0;
-        const std::string& song = g_songs[g_song_at];
-        const MusicFormat format = music_format(song);
-        if (format != MusicFormat::None && ReadIntoBlock(song, g_songs.size() > 1 ? kMaxMusicBytes : 0)) {
-            g_format = format;
-            if (PlayerStart(0)) {
-                logf("Menu music: playing %s (%ld bytes)\n", song.c_str(), g_bytes);
-                return true;
-            }
-            logf("Menu music: the player refused %s\n", song.c_str());
-        }
-        ++g_song_at;
-        return false;
-    });
-    if (!played && g_scan_remaining == 0) {
+    const bool played = music_try_song_batch(g_scan, g_songs, g_song_at, TryPickSong);
+    if (!played && g_scan.remaining == 0) {
         g_pick_failed = true;
         logf("Menu music: none of %s plays; RiftWii's own music instead\n", g_pick.c_str());
     }
@@ -337,11 +350,19 @@ bool StartPick(bool& waiting) {
     if (pick != g_pick) {
         g_pick = pick;
         g_songs.clear();
-        g_scan_remaining = 0;
+        g_scan.remaining = 0;
         g_pick_failed = false;
     }
     if (pick.empty()) return false;
     if (g_pick_failed) return false;
+    // Settings > Drives > Games on a USB drive set to Don't look: nothing on
+    // the drive is used, even while it is still mounted (Settings open).
+    // Failed like a missing drive, so Home's next look retries it.
+    if (OnUsb(pick) && Settings().usb_games == "off") {
+        logf("Menu music: %s is on the USB drive, which is not looked at (Settings); RiftWii's own music instead\n", pick.c_str());
+        g_pick_failed = true;
+        return false;
+    }
     if (OnUsb(pick) && (!DriveScanDone() || !usb_volume_ready())) {
         // Before Home's first look at the drives (the menu starts its
         // music first) or while one runs, the drive is not the menu's to
@@ -360,7 +381,7 @@ bool StartPick(bool& waiting) {
     }
     // A scan already started gets its next batch only from the menu
     // service, even if fallback music has to be restarted meanwhile.
-    if (g_scan_remaining > 0) return false;
+    if (g_scan.remaining > 0) return false;
     BeginPickScan();
     g_using_pick = true;
     if (!PlayPickSong()) {
@@ -389,6 +410,7 @@ void StartFallback() {
 // Internal batch changes stop the current player while keeping the scan.
 // A public stop cancels the scan too, so it cannot restart after a fade.
 void StopPlayback() {
+    g_start_at = 0;
     g_kept_for_launch = false;
     g_resume_at_ms = -1;
     g_waiting_for_usb = false;
@@ -401,6 +423,7 @@ void StopPlayback() {
 }  // namespace
 
 void MenuMusicStart() {
+    g_start_at = 0;
     if (g_playing || Settings().menu_music == "off") return;
     // The player's own pick first, then a theme's music, then the selected
     // NAND source, then the card's and RiftWii's own Ogg files.
@@ -418,17 +441,42 @@ void MenuMusicStart() {
 }
 
 void MenuMusicUpdate() {
-    if (!g_using_wii || !WiiMenuMusicFailed()) return;
+    // A launch can now stop the music while its waiting frame keeps drawing.
+    if (!g_playing || !g_using_wii || !WiiMenuMusicFailed()) return;
     WiiMenuMusicStop();
     g_using_wii = false;
     g_playing = false;
     MenuMusicStart();
 }
 
+void MenuMusicStartAfter(unsigned delay_ms) {
+    if (delay_ms == 0) {
+        MenuMusicStart();
+        return;
+    }
+    if (g_playing || Settings().menu_music == "off") return;
+    // The deadline is taken before the music is read, so reading it counts
+    // towards the wait instead of adding to it.
+    u64 start_at = gettime() + millisecs_to_ticks(delay_ms);
+    if (start_at == 0) start_at = 1;
+    // The Wii Menu's music is read now, while the opening sound plays, so
+    // starting it when the sound ends doesn't hold the menu still.
+    if (Settings().music_file.empty() && Settings().wii_menu_music && MenuThemeMusic().empty()) WiiMenuMusicFound();
+    g_start_at = start_at;
+}
+
+void MenuMusicCancelStart() { g_start_at = 0; }
+
 void MenuMusicService() {
     // Not under a launch: the launch reads the drives itself, and the
     // music it kept plays on as it is.
     if (g_kept_for_launch || Settings().menu_music == "off") return;
+    // The opening sound has played out: the music follows it.
+    if (g_start_at != 0) {
+        if (gettime() < g_start_at) return;
+        MenuMusicStart();
+        return;
+    }
     if (g_waiting_for_usb) {
         if (DriveScanDone() && (usb_volume_ready() || DriveScanFinished())) {
             g_waiting_for_usb = false;
@@ -436,18 +484,18 @@ void MenuMusicService() {
         }
         return;
     }
-    if (g_scan_remaining == 0 && (!g_playing || !g_using_pick || !PlayerEnded())) return;
+    if (g_scan.remaining == 0 && (!g_playing || !g_using_pick || !PlayerEnded())) return;
     // Home's look at the drives owns the USB drive while it runs (Settings
     // can start one): the next song waits for it.
     if (OnUsb(g_pick) && (!DriveScanDone() || !usb_volume_ready())) return;
-    if (g_scan_remaining == 0 && PickLoops()) {
+    if (g_scan.remaining == 0 && PickLoops()) {
         // A lone MP3 at its end (a lone Ogg goes round by itself).
         if (PlayerStart(0)) MusicVolume(kVolume);
         return;
     }
     // The next song. The GUI is parked meanwhile, so the screen holds
     // still for the moment the song takes to read.
-    if (g_scan_remaining == 0) {
+    if (g_scan.remaining == 0) {
         ++g_song_at;
         BeginPickScan();
     }
@@ -468,10 +516,14 @@ void MenuMusicService() {
 void MenuMusicForgetPick() {
     g_pick_failed = false;
     g_songs.clear();
-    g_scan_remaining = 0;
+    g_scan.remaining = 0;
     // The block's bytes may be from a card that is gone, at the same path as
     // a file on this one: read again. The callers stop the music first.
     g_loaded.clear();
+    // RiftWii's own music is looked for again too: the theme and the card it
+    // was found on may be others now.
+    g_tried = false;
+    g_default_path.clear();
 }
 
 bool MenuMusicRetryFailedPick() {
@@ -483,14 +535,43 @@ bool MenuMusicRetryFailedPick() {
 
 void MenuMusicStop() {
     StopPlayback();
-    g_scan_remaining = 0;
+    g_scan.remaining = 0;
+    g_mp3_paused = false;
+}
+
+void MenuMusicRelease() {
+    MenuMusicStop();
+    if (g_music && skin::Mem2Release(g_music, g_capacity)) {
+        const std::size_t released = g_capacity;
+        g_music = nullptr;
+        g_capacity = 0;
+        g_bytes = 0;
+        g_loaded.clear();
+        logf("Menu music: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+    if (Settings().menu_music == "off" || !Settings().wii_menu_music) {
+        ReleaseWiiMenuMusic();
+    }
+}
+
+bool MenuMusicPauseForPluginShutdown() {
+    if (!g_playing || g_using_wii || g_format != MusicFormat::Mp3) return false;
+    Mp3PlayerStop();
+    g_playing = false;
+    return true;
+}
+
+void MenuMusicResumeAfterPluginShutdown() {
+    if (g_playing || g_using_wii || g_format != MusicFormat::Mp3 || !g_music || g_bytes <= 0) return;
+    if (!PlayerStart(0, kVolume)) return;
+    if (g_mp3_paused) Mp3PlayerPause(true);
+    g_playing = true;
 }
 
 void MenuMusicPause(bool pause) {
+    g_mp3_paused = pause;
     if (g_using_wii) WiiMenuMusicPause(pause);
-    // The MP3 player has no pause of its own; its voice (0) is held, and
-    // its decoder waits for the voice to want more.
-    else if (g_format == MusicFormat::Mp3) ASND_PauseVoice(0, pause ? 1 : 0);
+    else if (g_format == MusicFormat::Mp3) Mp3PlayerPause(pause);
     else PauseOgg(pause ? 1 : 0);
 }
 
@@ -511,10 +592,12 @@ std::string MenuMusicPickProblem() {
     const std::string& pick = Settings().music_file;
     if (pick.empty() || pick != g_pick) return "";
     if (g_waiting_for_usb) return "waiting";
+    // Skipped, not broken: the pick is fine once the USB drive is looked at.
+    if (g_pick_failed && OnUsb(pick) && Settings().usb_games == "off") return "usb_off";
     return g_pick_failed ? "failed" : "";
 }
 
-std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder) {
+std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder, bool folders_only) {
     std::vector<MusicFolderEntry> folders, files;
     std::vector<MusicFolderEntry> entries;
     if (!ListFolder(folder, entries)) return folders;
@@ -523,8 +606,8 @@ std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder) {
         if (entry.name.empty() || entry.name[0] == '.') continue;
         if (entry.is_directory) {
             if (folders.size() < 300) folders.push_back(entry);
-        } else if ((music_format(entry.name) != MusicFormat::None || music_is_playlist(entry.name)) &&
-                   files.size() < 500) {
+        } else if (!folders_only && files.size() < 500 &&
+                   (music_format(entry.name) != MusicFormat::None || music_is_playlist(entry.name))) {
             files.push_back(entry);
         }
     }
@@ -532,20 +615,13 @@ std::vector<MusicFolderEntry> MenuMusicBrowse(const std::string& folder) {
     return folders;
 }
 
-std::vector<MusicFolderEntry> MenuFolderBrowse(const std::string& folder) {
-    std::vector<MusicFolderEntry> folders;
-    std::vector<MusicFolderEntry> entries;
-    if (!ListFolder(folder, entries)) return folders;
-    for (const MusicFolderEntry& entry : entries) {
-        if (entry.name.empty() || entry.name[0] == '.' || !entry.is_directory) continue;
-        if (folders.size() < 300) folders.push_back(entry);
-    }
-    return folders;
-}
-
 std::size_t MenuMusicFolderSongs(const std::string& folder) { return music_folder_songs(folder, ListFolder).size(); }
 
 bool MenuMusicKeepForLaunch() {
+    // A game started while the opening sound still plays: with Keep playing,
+    // the music it was waiting for starts now rather than never, since
+    // MenuMusicService doesn't run under a launch.
+    if (!g_playing && g_start_at != 0 && Settings().launch_music != "off") MenuMusicStart();
     if (!g_playing) return false;
     // "Fade out": nothing is kept, so nothing is paused or resumed around the
     // cIOS reload either (g_resume_at_ms stays -1): the music stays off for the
@@ -553,6 +629,10 @@ bool MenuMusicKeepForLaunch() {
     // (LaunchMusicPauseForReload / LaunchMusicResumeAfterReload), by design.
     if (Settings().launch_music == "off") {
         logf("Menu music: fades out as the menu closes (Settings: Launch music is Fade out)\n");
+        return false;
+    }
+    if (!g_using_wii && g_format == MusicFormat::Mp3) {
+        logf("Menu music: MP3 fades out as the menu closes so the game launch can use the plugin memory\n");
         return false;
     }
     // The decoder runs on its own thread from the file in MEM2 and the
@@ -600,14 +680,24 @@ void LaunchMusicPauseForReload(const char* why) {
     FadeOutAndStop(why, at_ms >= 0 ? at_ms : 0);
 }
 
+MenuAudioOffForCard::MenuAudioOffForCard(const char* why) : music_(g_playing) {
+    MenuMusicStop();
+    ShutdownAudio();
+    logf("Menu sound: off while %s, so the DSP can unlock the card\n", why);
+}
+
+MenuAudioOffForCard::~MenuAudioOffForCard() {
+    InitAudio();
+    if (music_) MenuMusicStart();
+    logf("Menu sound: on again\n");
+}
+
 void LaunchMusicResumeAfterReload() {
     if (g_resume_at_ms < 0) return;
     const s32 at_ms = g_resume_at_ms;
     g_resume_at_ms = -1;
     InitAudio();
-    // The MP3 player was stopped with the audio; it starts afresh.
-    g_mp3_ready = false;
-    const bool resumed = g_using_wii ? WiiMenuMusicStart() : PlayerStart(at_ms);
+    const bool resumed = g_using_wii ? WiiMenuMusicStart() : PlayerStart(at_ms, 0);
     if (!resumed) {
         ShutdownAudio();
         logf("Menu music: not resumed after the reload (the player refused the file)\n");

@@ -4,6 +4,7 @@
 
 #include <gccore.h>
 #include <ogc/cache.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
 #include <ogc/mutex.h>
 
@@ -62,6 +63,8 @@ struct CheckAddress {
     int revision = 0;
     u32 match = 0;
     u32 before = 0;
+    // A whole wait (WaitForEffect) ran out under this IOS.
+    bool no_effect = false;
 };
 CheckAddress g_check;
 const char* g_recovery = nullptr;
@@ -91,6 +94,95 @@ bool UnprotectIosCode(u16& was) {
     }
     write16(kMemProt, was);
     return false;
+}
+
+// IOS's code, from 0xD3400000 (MEM2's uncached mirror, where the patch is
+// written) to 0xD4000000.
+constexpr u32 kIosCodeFrom = 0xD3400000, kIosCodeTo = 0xD4000000;
+
+// Looks for the check in IOS's code through MEM2's cached mirror (the same
+// memory at 0x93400000). Through the uncached one every byte the search
+// reads is a trip to memory of its own: up to IOS58's check, about 6 MB in,
+// that took 0.59 s at every start on a vWii (13 Dec 2026). Cached, each
+// 32-byte line comes in one burst. Each piece's lines leave the cache
+// before it is read, so nothing cached earlier is read (a line from while
+// protection was on would hold the fill pattern), and again afterwards, so
+// no stale copy of IOS's code stays behind for a later read. How they
+// leave depends on whose memory it is (riftwii/nandcheck.hpp,
+// split_for_cache): IOS's lines are invalidated, never written back over
+// its code; under an IOS that leaves the PowerPC MEM2 up to 0x935E0000, the
+// range's start is RiftWii's own memory, whose lines are flushed so that
+// none of its writes is lost. It goes a piece at a time, so only what it
+// reads leaves the cache: the search stops at the check, about halfway
+// through. `at` is the offset from kIosCodeFrom, the same in either mirror.
+bool FindNandCheckCached(std::size_t& at) {
+    constexpr u32 kPiece = 64 * 1024;  // even, so the 2-byte steps stay on Thumb code
+    constexpr u32 size = kIosCodeTo - kIosCodeFrom;
+#if defined(GEKKO)
+    constexpr u32 kUncachedToCached = 0x40000000;
+    constexpr u32 kIpcBufferEndField = 0x80003134;
+    const u32 ios_from = ios_memory_from(read32(kIpcBufferEndField));
+    const u32 cached_from = kIosCodeFrom - kUncachedToCached;
+    auto* code = reinterpret_cast<u8*>(cached_from);
+    const auto leave_cache = [cached_from, ios_from](std::size_t start, std::size_t length) {
+        const CacheSplit split = split_for_cache(cached_from + static_cast<u32>(start), static_cast<u32>(length), ios_from);
+        if (split.flush_length) DCFlushRange(reinterpret_cast<void*>(split.flush_from), split.flush_length);
+        if (split.invalidate_length) {
+            DCInvalidateRange(reinterpret_cast<void*>(split.invalidate_from), split.invalidate_length);
+        }
+    };
+#else
+    // The host tests map IOS's code once, at its uncached address, with no
+    // cache to manage.
+    auto* code = reinterpret_cast<u8*>(kIosCodeFrom);
+    const auto leave_cache = [](std::size_t, std::size_t) {};
+#endif
+    return find_nand_check_in_pieces(code, size, kPiece, at, leave_cache);
+}
+
+// The opening's store reads back at once, yet IOS may go on refusing files
+// (-102) for a while, and then let them through with nothing written again.
+// Most likely IOS's own processor still has the old branch in its
+// instruction cache, from ES reading files before the opening; the PowerPC
+// can't empty that cache. So the opening asks for a file only ES may read
+// (every Wii has the Wii Menu's TMD) until IOS stops refusing it, with ES
+// calls between the tries to give IOS other code to run: four requests in a
+// row without any were all refused. On a vWii (21 Dec 2026) 13 of 18
+// openings were let through at the first try, one open and one close; the
+// other 5 took 1 to 13 more tries, 3 to 37 ms. If IOS still refuses after
+// kEffectMs, the check stays open as before and the callers log what is
+// refused; later openings under that IOS then ask once and don't wait, so a
+// console the patch does nothing for loses that time only once.
+constexpr u32 kEffectMs = 200;
+constexpr u64 kWiiMenuTitle = 0x0000000100000002ull;
+
+struct Effect {
+    unsigned refusals = 0;
+    unsigned ms = 0;
+    bool reached = false;  // IOS stopped refusing: the file opened, or
+    int error = 0;         // this error, which isn't the check's
+};
+
+Effect WaitForEffect(u32 longest_ms) {
+    static const char path[64] ATTRIBUTE_ALIGN(32) = "/title/00000001/00000002/content/title.tmd";
+    Effect effect;
+    const u64 from = gettime();
+    for (;;) {
+        const s32 fd = IOS_Open(path, ISFS_OPEN_READ);
+        if (fd >= 0) IOS_Close(fd);
+        effect.ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - from));
+        // Any other error is not this check's, so there is nothing to wait for.
+        if (fd != -102) {
+            effect.reached = true;
+            if (fd < 0) effect.error = static_cast<int>(fd);
+            return effect;
+        }
+        ++effect.refusals;
+        if (longest_ms == 0 || effect.ms >= longest_ms) return effect;
+        u32 ignored = 0;
+        ES_GetStoredTMDSize(kWiiMenuTitle, &ignored);
+        ES_GetNumTitles(&ignored);
+    }
 }
 
 enum class CloseResult {
@@ -238,7 +330,6 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
             return false;
         }
     }
-    constexpr u32 kFrom = 0xD3400000, kTo = 0xD4000000;
     u16 protection = 0;
     if (!UnprotectIosCode(protection)) {
         messages.Add("%s: IOS%d's memory protection did not turn off; IOS is left as it is.\n", who, IOS_GetVersion());
@@ -251,12 +342,12 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     if (!g_check.match) {
         messages.Add("%s: checking IOS%d's NAND permission code before opening it.\n", who, ios);
         std::size_t at = 0;
-        if (!find_nand_check(reinterpret_cast<const u8*>(kFrom), kTo - kFrom, at)) {
+        if (!FindNandCheckCached(at)) {
             write16(kMemProt, protection);
             messages.Add("%s: IOS%d's NAND permission check was not found.\n", who, ios);
             return false;
         }
-        const u32 match = kFrom + static_cast<u32>(at);
+        const u32 match = kIosCodeFrom + static_cast<u32>(at);
         const NandCheckStore store = nand_check_store(match);
         const u32 before = read32(store.word);
         // The search and store are separate reads. Never patch a branch
@@ -323,7 +414,23 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     note()->checksum = nand_permission_checksum(*note());
     FlushNote();
     g_users = 1;
-    messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
+    const Effect effect = WaitForEffect(g_check.no_effect ? 0 : kEffectMs);
+    g_check.no_effect = !effect.reached;
+    if (effect.refusals == 0 && effect.error != 0) {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; the file that tests it gave error %d.\n", who,
+                     IOS_GetVersion(), match, effect.error);
+    } else if (effect.refusals == 0) {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x.\n", who, IOS_GetVersion(), match);
+    } else if (effect.error != 0) {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; IOS refused files at first, then gave "
+                     "error %d (%u refusal(s), %u ms).\n",
+                     who, IOS_GetVersion(), match, effect.error, effect.refusals, effect.ms);
+    } else {
+        messages.Add("%s: IOS%d's NAND permission check opened at 0x%08x; IOS %s (%u refusal(s), %u ms).\n", who,
+                     IOS_GetVersion(), match,
+                     effect.reached ? "refused files at first, then let them through" : "still refuses files",
+                     effect.refusals, effect.ms);
+    }
     return true;
 }
 

@@ -48,9 +48,11 @@ u64 g_started = 0;
 // the crash screen's printing, logging and controllers ran past it, over
 // the end of the report (crash.txt garbled from R19 on, no stack line;
 // a tester's crash screen hung at "Saving..."). The MEM1 one is only a
-// fallback for a MEM2 that was full.
+// fallback for a MEM2 that was full. It is pinned past the 16 MiB line
+// with the other buffers nothing needs before main (wii/core/mem1tail.ld),
+// which leaves .bss room under the line.
 constexpr std::size_t kCrashStackBytes = 65536;
-alignas(16) u8 g_fallback_stack[0x4000];
+__attribute__((section(".mem1crash"), aligned(32))) u8 g_fallback_stack[0x4000];
 u8* g_stack = nullptr;
 std::size_t g_stack_bytes = 0;
 char g_report[3072];
@@ -154,6 +156,8 @@ void ShowOnScreen() {
         VIDEO_Flush();
         std::printf("\x1b[37m\x1b[44m\x1b[2J\x1b[2;0H");
     } else if (g_phase == CrashPhase::Console) {
+        // The game's box may stand in for the log: the console first.
+        ConsoleRevealForCrash();
         std::printf("\n\n");
     } else {
         return;  // no picture yet
@@ -288,9 +292,9 @@ void RiftPanic(unsigned exid, PPCContext* ctx) {
 
 void CrashInstall() {
     g_started = gettime();
-    if (g_save_stack == nullptr) g_save_stack = skin::Mem2Alloc(kSaveStackBytes);
+    if (g_save_stack == nullptr) g_save_stack = skin::Mem2Alloc(kSaveStackBytes, skin::Mem2Part::CrashRecorder);
     if (g_stack == nullptr) {
-        g_stack = skin::Mem2Alloc(kCrashStackBytes);
+        g_stack = skin::Mem2Alloc(kCrashStackBytes, skin::Mem2Part::CrashRecorder);
         g_stack_bytes = g_stack ? kCrashStackBytes : 0;
     }
     PPCExcptCurPanicFn = RiftPanic;

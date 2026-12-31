@@ -10,7 +10,6 @@
 
 #include "riftwii/playhistory.hpp"
 #include "riftwii/textlines.hpp"
-#include "riftwii/themepack.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -227,25 +226,6 @@ static void TestPlayHistoryFields() {
     EXPECT_TRUE(h.find("SOUE01") && h.find("SOUE01")->last == 9);
 }
 
-// A theme pack's "retire" line: its words with any white space between.
-static void TestThemePackRetire() {
-    const std::string text = "RIFTWII THEMES 1\nretire \tOld\t  New  a.png\t b.png \nretire Gone -\nend\n";
-    riftwii::ThemePack pack;
-    std::string error;
-    EXPECT_TRUE(riftwii::parse_theme_pack(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), pack, error));
-    EXPECT_EQ(pack.retired.size(), 2u);
-    if (pack.retired.size() == 2) {
-        EXPECT_EQ(pack.retired[0].name, std::string("Old"));
-        EXPECT_EQ(pack.retired[0].replacement, std::string("New"));
-        EXPECT_EQ(pack.retired[0].files, (Lines{"a.png", "b.png"}));
-        EXPECT_TRUE(pack.retired[1].replacement.empty());
-    }
-    // A retire line with no name is refused.
-    const std::string bare = "RIFTWII THEMES 1\nretire \nend\n";
-    riftwii::ThemePack none;
-    EXPECT_TRUE(!riftwii::parse_theme_pack(reinterpret_cast<const std::uint8_t*>(bare.data()), bare.size(), none, error));
-}
-
 int main() {
     TestLinesMatchGetline();
     TestMixedDelimiters();
@@ -254,7 +234,6 @@ int main() {
     TestFloatStopsAtLetters();
     TestRestMatchesGetline();
     TestPlayHistoryFields();
-    TestThemePackRetire();
     if (g_failures == 0) std::cout << "textlines: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

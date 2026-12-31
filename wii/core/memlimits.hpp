@@ -55,8 +55,7 @@ void Init();
 
 // A quiet, freeable heap allocation in MEM2. `bytes` is raised past the
 // entire MEM1 heap's size if necessary, so malloc cannot put it there.
-// Unlike skin::Mem2Alloc, std::free returns this block even after art or
-// another thread has taken more of the arena. nullptr leaves the menu up.
+// Return this block with std::free, not skin::Mem2Release.
 void* TryMem2Alloc(std::size_t& bytes);
 
 // Test builds only (make WII_DEFINES=-DRIFTWII_TEST_LIMITS): once the SD
@@ -87,13 +86,21 @@ bool TestConsoleTypeAsWii();
 // Test builds: "wii_u_card_slots = 1" treats the console as a Wii U's vWii,
 // with no memory card slots, for the codes reaching slot B (Dolphin).
 bool TestWiiUCardSlots();
-
-// session.log lines: the limits and the physical sizes (Dolphin's memory
-// size override shows here), then, with LogUsage, what is used and free.
+// Test builds: "wii_u_picture = 1" treats the console as a Wii U where the
+// picture's shape is set (tvshape.hpp), so Gecko shows the writes.
+bool TestWiiUPicture();
+// Test builds: "jelly_cut_after = N" makes the SD card stop taking in-place
+// writes to CTGP-R's jelly.bin after N blocks of a HASH update's install, as
+// a power cut would leave it (its own undo fails too), so the start-up
+// replay of the jelly journal can be proven in Dolphin. 0 (off) in other
+// builds.
+u32 TestJellyCutAfter();
 // Asks IOS once whether this is Dolphin, for PoisonReloadArea. Logs
 // nothing, so a launch path that never opens the session log (headless)
 // still sets it before its first IOS reload.
 void DetectDolphin();
+// session.log lines: the limits and the physical sizes (Dolphin's memory
+// size override shows here), then, with LogUsage, what is used and free.
 void LogLimits();
 void LogUsage(const char* when);
 
@@ -123,6 +130,9 @@ bool WatchHeap(const char* when);
 extern const char* const kLaunchOutOfMemory;
 std::string LaunchOutOfMemoryMessage();
 
+// Logs the step's own error before GuardLaunchMemory replaces it.
+void LogLaunchOutOfMemory(const std::string& step_error);
+
 // While it lives, a failed allocation ends the launch with
 // kLaunchOutOfMemory instead of throwing std::bad_alloc, which the Wii
 // build cannot catch (no C++ exceptions, issue #242). The launch's big
@@ -132,9 +142,6 @@ std::string LaunchOutOfMemoryMessage();
 // restarts RiftWii with the message on screen (as A does on the failed
 // launch screen), or leaves to the Homebrew Channel when it cannot.
 // Nested guards share the outermost one's handler.
-// Logs the step's own error before GuardLaunchMemory replaces it.
-void LogLaunchOutOfMemory(const std::string& step_error);
-
 class LaunchMemoryGuard {
 public:
     LaunchMemoryGuard();
@@ -187,5 +194,11 @@ bool MenuOutOfMemoryRestartDue();
 // arena 2's low end up to kMem2Floor with 0xDEADBEEF. Called by
 // reload_ios once the new IOS is launched.
 void PoisonReloadArea();
+
+// Writes back every line of RiftWii's MEM2 (from where libogc left arena
+// 2's low end up to its top at start) that the data cache holds changed.
+// reload_ios calls it just before the new IOS starts, whose start-up
+// loses what is written to MEM2 for a few milliseconds.
+void FlushMem2Cache();
 
 }  // namespace riftwii::wii::mem

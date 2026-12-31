@@ -7,8 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "filedevice.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
 #include "rt_hook.h"
 #include "rtfat.h"
@@ -47,6 +49,22 @@ struct SavegameOptions {
     std::uint32_t cardlog_lba = 0;
 };
 
+// <dlc>: the game's downloadable content (Rock Band 3's songs and the
+// like) read from a folder of the card. The runtime answers the game's
+// /dev/es content requests with that folder's
+// private/wii/data/<code>/<NNN>.bin files (runtime/resident/rt_hook.c's
+// rtdlc code). Needs Riivolution's "file" device, which serves those
+// paths from the card's root, and the card open (sdio_fd).
+struct DlcOptions {
+    bool enabled = false;
+    std::string root;                 // the folder's card path, "" for the card's root (no "sd:")
+    std::vector<rtdlc_title> titles;  // the card's titles, as the loader found them
+    // Their own TMDs and the card's contents' ones, one after another:
+    // each title's TMD is served as the pack ships it, and its card TMD
+    // lists only the contents whose files the folder holds.
+    std::vector<std::uint8_t> tmd_bytes;
+};
+
 // An RVZ game (docs/RVZ.md): the RVZ blob (riftwii_rt_rvz_bin) is
 // installed instead and serves every read of the game partition from the
 // RVZ on the card. Needs the card open (sdio_fd) and the game's
@@ -59,6 +77,12 @@ struct RvzResidentOptions {
     // The RVZ is on the USB drive: d2x's /dev/usb2 handle (wii/storage/umsdev.hpp)
     // and `extents` are its sectors. -1: on the card.
     std::int32_t usb_fd = -1;
+    // The RVZ is on a network share (docs/NETSHARES.md): no `extents`; the
+    // runtime reads it over the connection in `net`, through its own
+    // handle to IOS's /dev/net/ip/top.
+    bool on_net = false;
+    std::int32_t net_fd = -1;
+    netshare::StreamHandle net;
 };
 
 // The game's own Reset (riftwii/osrestart.hpp): the runtime takes OSRestart,
@@ -88,7 +112,6 @@ struct ResidentOptions {
     // IOS_IoctlvAsync; DISC runs need the game's IOS_IoctlAsync (always
     // found, it is the hooked one).
     PayloadPieces pieces;
-    std::uint64_t table_tag = 0;
     std::int32_t sdio_fd = -1;
     bool sdio_sdhc = false;
     bool sdio_d2x = false;  // sdio_fd is d2x's /dev/sdio/sdhc (d2xsd.hpp)
@@ -106,10 +129,25 @@ struct ResidentOptions {
     // jumps there through a 16-byte veneer written from this MEM1 address
     // (RT_IPC_ENTRIES of them at most), so the MEM1 arena stays whole.
     std::uint32_t mem1_veneers = 0;
-    // With mem1_veneers: code and data at the top of MEM2, its end lowered
+    // Data at MEM2's top, its end lowered; code stays in MEM1 unless
+    // mem1_veneers or veneers_at_arena_top moves it to MEM2 as well
     // (riftwii/hook.hpp plan_resident_placement mem2_top).
     bool mem2_top = false;
+    // A game may own memory below this address regardless of its arena start.
+    std::uint32_t mem2_floor = 0;
+    // Active plugin arena [lo, hi) in MEM2 (wiinet during a Wii netplay launch):
+    // staged resident data stays clear of it.
+    std::uint32_t plugin_arena_lo = 0;
+    std::uint32_t plugin_arena_hi = 0;
+    // Instead of mem1_veneers: the code goes to MEM2 with the data and its
+    // veneers to the MEM1 arena's top, where the code would have been
+    // (kResidentArenaTopVeneerBytes; game_needs_runtime_code_in_mem2). The
+    // code handler's list room stays the cheats', and OSRestart gets a
+    // veneer of its own after the IPC functions', so the Reset still goes
+    // through the runtime.
+    bool veneers_at_arena_top = false;
     SavegameOptions savegame;
+    DlcOptions dlc;
     RvzResidentOptions rvz;
     // The game is an image without a retail BCA: the runtime answers
     // DVDLowReadDiskBca with one (RT_FLAG_BCA).
@@ -117,10 +155,15 @@ struct ResidentOptions {
     RestartOptions restart;
 };
 
+// The veneers' room at the MEM1 arena's top (veneers_at_arena_top): one per
+// IPC function the runtime can hook, then OSRestart's.
+constexpr std::uint32_t kResidentArenaTopVeneerBytes = (RT_IPC_ENTRIES + 1) * 16;
+
 struct ResidentInstall {
-    std::uint32_t code_base = 0;        // the blob, at the top of the MEM1 arena
+    std::uint32_t code_base = 0;        // the blob, at the top of the MEM1 arena (or in MEM2 with veneers)
     std::uint32_t code_bytes = 0;
-    std::uint32_t old_arena1_hi = 0;    // the MEM1 arena end as the apploader left it (below the BI2 and FST)
+    std::uint32_t veneer_base = 0;      // veneers_at_arena_top: their room in MEM1, 0 when none
+    std::uint32_t veneer_bytes = 0;
     std::uint32_t new_arena1_hi = 0;    // to be stored at 0x80000034 and 0x80003110 (== code_base)
     std::uint32_t data_base = 0;        // payload and buffers at the bottom of the MEM2 arena, 0 when none
     std::uint32_t data_bytes = 0;
@@ -128,7 +171,6 @@ struct ResidentInstall {
     std::uint32_t old_arena2_lo = 0;
     std::uint32_t new_arena2_lo = 0;    // to be written to 0x80003124 after the low-memory flush
     std::uint32_t new_arena2_hi = 0;    // to be written to 0x80003128, 0 when it stays (mem2_top)
-    std::uint32_t ioctl_async = 0;    // hooked function
     std::uint32_t ioctlv_async = 0;   // found, not hooked (0 if unknown)
     // What calls into the game's IOS without passing the runtime: the
     // replay slot of a hooked function, else the function (0 if absent).
@@ -139,17 +181,11 @@ struct ResidentInstall {
     // The SDK entries themselves as found (0: not found), same order:
     // once hooked, a later search no longer recognises them.
     std::array<std::uint32_t, RT_IPC_ENTRIES> entries{};
-    std::uint32_t table = 0;          // redirect table address, 0 when there are no replacements
-    std::uint32_t payload_bytes = 0;
-    std::uint32_t bounce_bytes = 0;   // SD bounce buffers after the payload, 0 without SD replacements
-    unsigned hooked = 0;              // SDK IPC API functions diverted (1 = only IOS_IoctlAsync)
-    // Exactly the SDK entry addresses overwritten with 16-byte trampolines.
-    // Entries after `hook_site_count` are zero.
+    // The first hook_site_count entries name the SDK sites patched with a four-byte branch.
     std::array<std::uint32_t, RT_IPC_ENTRIES> hook_sites{};
     unsigned hook_site_count = 0;
     std::uint32_t fs_state = 0;       // the savegame state block, 0 when not redirected
     std::uint32_t context_now = 0;    // the blob's rt_context where it is built now (staged or in place)
-    std::uint32_t rvz_state = 0;      // struct rt_rvz_state, 0 when not an RVZ game
     bool restart_hooked = false;      // OSRestart goes to the runtime, which starts the game again through RiftWii
 };
 
@@ -165,8 +201,9 @@ std::uint32_t game_arena1_hi();
 bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, std::string& why);
 
 // `dol` describes the sections the apploader has already loaded; the text
-// sections are searched in place.
+// sections are searched in place. Report the file device check to the caller
+// before writing the blob or changing the game's code, so it can ask and cancel.
 bool install_resident(const DolHeader& dol, const ResidentOptions& options, ResidentInstall& out,
-                      std::string& error);
+                      std::string& error, const FileDeviceConfirmation& confirm_file_device);
 
 }  // namespace riftwii::wii

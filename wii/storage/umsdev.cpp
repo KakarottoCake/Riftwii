@@ -39,6 +39,11 @@ std::string g_failure;
 // The device opened but the drive did not start (not there yet, or slow
 // to come up after the reload): worth asking again (OpenWaiting).
 bool g_not_ready = false;
+// Only the other port's silence says so: that port may just be empty beside a
+// drive that will never do, so OpenWaiting gives it kSilentPortSeconds.
+bool g_maybe_empty = false;
+constexpr int kSilentPortSeconds = 5;
+constexpr unsigned kRetryPauseMs = 1000;  // between two tries
 std::uint8_t* g_bounce = nullptr;
 std::uint32_t g_args[8] ATTRIBUTE_ALIGN(32);
 ioctlv g_vec[3] ATTRIBUTE_ALIGN(32);
@@ -157,13 +162,18 @@ struct Started {
     bool ok() const { return init >= 0 && counted && size_ok; }
 };
 
-// d2x's drive on `port`: false when this d2x cannot switch ports.
+// Select d2x's drive on `port`: false if the request fails locally or in d2x.
 bool set_port(std::uint32_t port) {
     g_args[0] = port;
     g_vec[0].data = &g_args[0];
     g_vec[0].len = 4;
     DCFlushRange(g_args, sizeof(g_args));
-    return ioctlv_limited(kSetPort, 1, 0, g_vec, "set port") >= 0;
+    const s32 reply = ioctlv_limited(kSetPort, 1, 0, g_vec, "set port");
+    if (reply < 0 && !g_stuck) {
+        logf("USB (d2x): Selecting port %u failed (error %d).\n",
+             static_cast<unsigned>(port), static_cast<int>(reply));
+    }
+    return reply >= 0;
 }
 
 // Whether the started drive's sector 0 ends in 0x55AA (a partition table,
@@ -200,8 +210,6 @@ Started start_drive() {
     return s;
 }
 
-bool ReadBlocks(std::uint64_t lba, std::uint32_t count, std::uint8_t* out) { return Read(lba, count, out); }
-
 }  // namespace
 
 bool Open(std::string& error) {
@@ -215,6 +223,7 @@ bool Open(std::string& error) {
         return false;
     }
     g_not_ready = false;
+    g_maybe_empty = false;
     static char path[] ATTRIBUTE_ALIGN(32) = "/dev/usb2";
     g_fd = open_limited(path);
     if (g_stuck) return fail_stuck(error);
@@ -235,7 +244,7 @@ bool Open(std::string& error) {
     // (a tester's: init -100 for as long as RiftWii waited). A drive that
     // starts but holds nothing RiftWii reads (a Wii U's own drive, beside
     // the games' in the other port) gives way to one that does.
-    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes);
+    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes, skin::Mem2Part::UsbDrives);
     if (!g_bounce) {
         // Without it no drive's sector 0 can be read, and every drive
         // would look empty.
@@ -251,8 +260,12 @@ bool Open(std::string& error) {
     std::uint64_t menu_hash = 0;
     const bool match = usb_picked_drive(menu_bytes, menu_hash);
     Started s, any;
+    Started failed;            // a port whose size request failed (some_failed), for the error text
+    bool some_failed = false;
     int found = -1, readable = -1, matched = -1;
     bool some_unread = false;  // a drive that started but whose sector 0 could not be read
+    bool sizeless = false;     // a port whose drive answered without a size: it is still starting
+    bool silent = false;       // a port that answered with an error: empty, or its drive is still starting
     std::uint32_t last = 0;
     for (int attempt = 0; attempt < 2 && (match ? matched < 0 : readable < 0); ++attempt) {
         const std::uint32_t port = attempt == 0 ? g_port : 1u - g_port;
@@ -263,9 +276,23 @@ bool Open(std::string& error) {
         s = start_drive();
         if (g_stuck) return fail_stuck(error);
         last = port;
-        logf("USB (d2x): fd %d, port %u, init %d, %u sectors of %u bytes\n", static_cast<int>(g_fd),
-             static_cast<unsigned>(port), static_cast<int>(s.init), static_cast<unsigned>(s.sectors),
+        // A failed request answers with a small negative number; a big drive's
+        // count is past 2^31, so only the failure is shown with its sign.
+        const std::string shown_sectors = s.sectors < 0 && !s.counted
+                                              ? std::to_string(s.sectors)
+                                              : std::to_string(static_cast<std::uint32_t>(s.sectors));
+        logf("USB (d2x): fd %d, port %u, init %d, %s sectors of %u bytes\n", static_cast<int>(g_fd),
+             static_cast<unsigned>(port), static_cast<int>(s.init), shown_sectors.c_str(),
              static_cast<unsigned>(s.sector_bytes));
+        // No size and no sector count either is a request that failed: it keeps
+        // its own error text (d2x_usb_start_problem) and the short wait.
+        const bool size_failed = s.init >= 0 && s.sector_bytes == 0 && s.sectors <= 0;
+        if (size_failed) {
+            failed = s;
+            some_failed = true;
+        }
+        if (s.init < 0 || size_failed) silent = true;
+        else if (s.sector_bytes == 0) sizeless = true;
         if (s.init < 0 || !s.counted) continue;
         if (s.sectors == -1) {
             logf("USB (d2x): the drive has more sectors than d2x can count (over 2 TiB with 512-byte sectors); "
@@ -277,7 +304,8 @@ bool Open(std::string& error) {
         // read failed).
         const bool has_volume = s.ok() && HasVolume(s.sector_bytes, hash) && (s.sectors != -1 || hash != 0);
         if (g_stuck) return fail_stuck(error);
-        if (s.ok() && hash == 0) some_unread = true;
+        // Only these sizes are tried (HasVolume): another one is no slow start.
+        if (s.ok() && hash == 0 && (s.sector_bytes == 512 || s.sector_bytes == 2048)) some_unread = true;
         if (has_volume) {
             if (readable < 0) readable = static_cast<int>(port);
             if (match && s.sector_bytes == menu_bytes && hash == menu_hash) {
@@ -298,43 +326,35 @@ bool Open(std::string& error) {
             any = s;
         }
     }
+    const auto fail_drive = [&error](bool not_ready) {
+        IOS_Close(g_fd);
+        g_fd = -1;
+        g_failed = true;
+        g_failure = error;
+        g_not_ready = not_ready;
+        return false;
+    };
     if (match && matched < 0 && some_unread) {
         // A drive's sector 0 could not be read (on either port): it may be
         // the menu's, still starting. Asked again, as for a drive that has
         // not started yet, before any other drive is called the wrong one.
         error = "d2x started the USB drive but could not read its first sector yet";
-        IOS_Close(g_fd);
-        g_fd = -1;
-        g_failed = true;
-        g_failure = error;
-        g_not_ready = true;
-        return false;
+        return fail_drive(true);
     }
     if (match && matched < 0 && readable >= 0) {
         // Another drive than the menu's: reading it would give the game
         // the wrong sectors. Say so instead (as before two-drive support).
         error = "d2x cannot find the USB drive the games were listed from (it sees only the other one); plug the "
                 "games' drive into the Wii's other USB port, or leave only that drive plugged in";
-        IOS_Close(g_fd);
-        g_fd = -1;
-        g_failed = true;
-        g_failure = error;
-        return false;
+        return fail_drive(sizeless || silent);  // the menu's drive may be the one still starting
     }
     if (match && matched < 0 && found >= 0 && any.sector_bytes != menu_bytes) {
         // The only drive that started has other sectors than the menu's:
         // not the games' drive (that one may still be starting). Asked
         // again instead of reading the other drive.
-        // A size of 0 is d2x finding no drive in that port at all.
-        error = any.sector_bytes == 0 ? d2x_sector_size_problem(0, nullptr)
-                                      : "d2x sees only a USB drive other than the games' (" +
-                                            std::to_string(any.sector_bytes) + "-byte sectors)";
-        IOS_Close(g_fd);
-        g_fd = -1;
-        g_failed = true;
-        g_failure = error;
-        g_not_ready = true;
-        return false;
+        error = "d2x sees only a USB drive other than the games' (" + std::to_string(any.sector_bytes) +
+                "-byte sectors)";
+        return fail_drive(true);
     }
     if (match && matched < 0 && found >= 0) {
         // d2x started a drive whose sector 0 it read, holding no volume
@@ -345,11 +365,7 @@ bool Open(std::string& error) {
         error = "d2x reads a different drive than the one the games were listed from (a card reader or an "
                 "enclosure with several drives: d2x takes the first slot that answers); put the games' card "
                 "in the first slot, or take the other cards out";
-        IOS_Close(g_fd);
-        g_fd = -1;
-        g_failed = true;
-        g_failure = error;
-        return false;
+        return fail_drive(sizeless || silent);
     }
     const int chosen = matched >= 0 ? matched : readable >= 0 ? readable : found;
     if (chosen >= 0) {
@@ -367,35 +383,31 @@ bool Open(std::string& error) {
             }
         }
         g_port = static_cast<std::uint32_t>(chosen);
+    } else if (some_failed && !(s.init >= 0 && s.counted)) {
+        // The failed request says more than an empty port or a drive that is
+        // still starting, whichever port was asked last. A drive that did
+        // answer, with a size RiftWii can't use, keeps its own message and
+        // wait.
+        s = failed;
     }
-    const s32 init = s.init;
-    const s32 sectors = s.sectors;
-    const std::uint32_t sector_bytes = s.sector_bytes;
-    const bool counted = s.counted;
     if (!s.ok()) {
-        error = init < 0 || !counted ? "the USB drive did not start through d2x (" + std::to_string(init) + ", " +
-                                           std::to_string(sectors) + ")"
-                                     : d2x_sector_size_problem(sector_bytes, nullptr);
-        IOS_Close(g_fd);
-        g_fd = -1;
-        g_failed = true;
-        g_failure = error;
-        g_not_ready = init < 0 || !counted;
-        return false;
+        // A size of 0 is d2x finding no drive, or not yet: a drive can take
+        // a moment to be listed after the IOS reload, so it is asked again
+        // (OpenWaiting). Giving up at once stopped a tester's GameCube
+        // games on a USB drive 0.15 s after the reload.
+        const bool started = s.init >= 0 && s.counted;
+        // A port that answered without a size says more than an empty one.
+        error = started ? d2x_sector_size_problem(s.sector_bytes, nullptr)
+                        : d2x_usb_start_problem(s.init, s.sectors, s.sector_bytes, sizeless);
+        g_maybe_empty = started && !sizeless;
+        return fail_drive(!started || sizeless || silent);
     }
-    g_sector_bytes = sector_bytes;
-    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes);
-    if (!g_bounce) {
-        error = "no MEM2 left for the USB buffer";
-        IOS_Close(g_fd);
-        g_fd = -1;
-        return false;
-    }
+    g_sector_bytes = s.sector_bytes;
     return true;
 }
 
 void ReserveBuffer() {
-    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes);
+    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes, skin::Mem2Part::UsbDrives);
 }
 
 const std::uint8_t* Buffer() { return g_bounce; }
@@ -414,9 +426,14 @@ bool OpenWaiting(std::string& error, int seconds) {
             return true;
         }
         const u64 waited_ms = ticks_to_millisecs(gettime() - started);
-        if (!g_not_ready || waited_ms >= static_cast<u64>(seconds) * 1000) return false;
+        const int limit = g_maybe_empty ? std::min(seconds, kSilentPortSeconds) : seconds;
+        // The pause before the next try counts too, so none starts late.
+        if (!g_not_ready || waited_ms + kRetryPauseMs >= static_cast<u64>(limit) * 1000) {
+            logf("USB (d2x): gave up on the drive after %u ms (try %d)\n", static_cast<unsigned>(waited_ms), tries);
+            return false;
+        }
         Forget();  // asked again from scratch
-        usleep(1000000);
+        usleep(kRetryPauseMs * 1000);
     }
 }
 
@@ -471,7 +488,7 @@ bool Volume(const ImageVolume*& out, std::string& error, const std::string& path
     }
     std::uint64_t preferred_lba = 0;
     const bool keep_preferred = usb_preferred_volume_lba(preferred_lba);
-    if (g_volumes.empty() && !mount_image_volumes(&ReadBlocks, g_volumes, error, usb_wanted_folders(), nullptr,
+    if (g_volumes.empty() && !mount_image_volumes(&Read, g_volumes, error, usb_wanted_folders(), nullptr,
                                                  keep_preferred ? &preferred_lba : nullptr)) {
         error = "the USB drive has no FAT32 or NTFS volume: " + error;
         g_volumes.clear();

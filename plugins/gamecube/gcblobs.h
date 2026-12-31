@@ -5,8 +5,7 @@
 
 /* The GameCube runtime blobs (Makefile.runtime's build-runtime/), carried
  * in the gamecube plugin's .rodata (gcblobs.S) instead of the DOL: only
- * this plugin copies them into a game. The names and types are bin2s's,
- * which the DOL used for them before. */
+ * this plugin copies them into a game. */
 
 #include <stdint.h>
 
@@ -14,8 +13,8 @@
 extern "C" {
 #endif
 
-extern const uint8_t riftwii_gc_bin[];       /* runtime/gc, the build for ISOs */
-extern const uint32_t riftwii_gc_bin_size;
+extern const uint8_t riftwii_gc_zst[];       /* runtime/gc, the build for ISOs, zstd-compressed */
+extern const uint32_t riftwii_gc_zst_size;
 extern const uint8_t riftwii_gc_rvz_zst[];   /* the RVZ build, zstd-compressed */
 extern const uint32_t riftwii_gc_rvz_zst_size;
 extern const uint8_t riftwii_gc_rvz_rel[];   /* its relocations (tools/rtreloc.py) */

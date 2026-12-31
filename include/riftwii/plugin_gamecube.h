@@ -65,7 +65,7 @@ typedef struct rwp_gc_launch {
     const rwp_fragment* card_fragments;
     uint32_t card_fragment_count;
     uint32_t shared_card;  /* the shared memory card, not the game's own */
-    const char* card_path; /* the emulated card's file (own, shared or named card); NULL: by the ID and shared_card */
+    const char* card_path; /* the emulated card's file (own, shared or named card) */
     uint32_t drive_timing; /* reads take a GameCube drive's time */
     uint32_t progressive;  /* 480p */
     uint32_t line240;      /* 240p: every other line of whole 480-line pictures, progressive (never with 480p) */
@@ -172,6 +172,32 @@ typedef struct rwp_gc_launch {
     const void* pad_calibration;
     uint32_t pad_calibration_bytes;
 
+    /* The colour signal the video encoder is handed over in, RWP_TV_NTSC,
+     * RWP_TV_PAL or RWP_TV_EURGB60 (riftwii/launch.hpp's gc_tv_signal).
+     * 480p turns NTSC into RWP_TV_NTSC_480P in the plugin. */
+    uint32_t tv_signal;
+
+    /* GameCube Broadband Adapter LAN transport (runtime/gc/gc_bbanet.h,
+     * docs/GCNET.md stages 3-4). bba_socket and bba_net_fd are -1 when no
+     * LAN socket was opened (adapter off, or network setup failed so
+     * stage 2 drops frames). */
+    int32_t bba_socket;
+    int32_t bba_net_fd;
+    uint32_t bba_ip;
+    uint32_t bba_broadcast_ip;
+    uint8_t bba_mac[6];
+    uint8_t bba_mac_set; /* 1 when bba_mac was filled by the DOL */
+    uint8_t bba_active;  /* 1 when Broadband Adapter should be attached */
+    /* The UDP port frames are sent to (0: RiftWii's LAN port). Only a test
+     * build's switch file changes it, or Join's host :port. */
+    uint32_t bba_peer_port;
+    /* Exchange the staged netplay card before the SD handoff. */
+    uint32_t netplay_role, netplay_delay, netplay_jitter;
+    uint32_t (*sync_card)(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options);
+    uint32_t bba_mode;       /* RWP_GC_LAN_* */
+    uint32_t bba_host_ip;    /* resolved host IPv4 when joining over internet */
+    uint32_t bba_local_port; /* bound local UDP port (53780 or 0) */
+
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;
     uint32_t error_bytes;
@@ -183,8 +209,14 @@ typedef struct rwp_gc_launch {
 } rwp_gc_launch;
 
 
+#define RWP_GC_LAN_OFF 0u
+#define RWP_GC_LAN_LOCAL 1u
+#define RWP_GC_LAN_HOST 2u
+#define RWP_GC_LAN_JOIN 3u
+
 #define RWP_GC_ERROR_EXTERNAL_CARD 2u
 #define RWP_GC_ERROR_CARD_MEMORY 3u
+#define RWP_GC_ERROR_LAN_HOOKS 4u /* LAN play chosen, but the adapter couldn't be connected to this game */
 #define RWP_GC_ERROR_NONE 0u
 #define RWP_GC_ERROR_REAL_CARD_SRAM 1u /* the real card's ID could not be written to SRAM */
 

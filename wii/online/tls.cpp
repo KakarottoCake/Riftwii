@@ -5,7 +5,9 @@
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <cstring>
 #include <ctime>
 
@@ -14,6 +16,7 @@
 #include "log.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/http.hpp"
+#include "riftwii/timetext.hpp"
 
 extern "C" {
 extern const br_x509_trust_anchor kTlsRoots[];
@@ -22,9 +25,41 @@ extern const unsigned kTlsRootCount;
 
 namespace riftwii::wii {
 
+// Some servers send their certificates out of order: GameBanana's file
+// servers send the root's cross-certificate before the intermediate that
+// signed their own (leaf, root, intermediate). BearSSL's checker wants each
+// certificate followed by its issuer and stops at the first name that does
+// not match (BR_ERR_X509_DN_MISMATCH), where browsers put the chain in order
+// first. This keeps the certificates the server sends and hands them to the
+// checker as sent; only when it finds a name mismatch does it try the
+// other orders of the ones after the server's own. Whatever the order, the
+// checker still has to reach one of RiftWii's roots: nothing is trusted
+// that the chain in its right order would not be.
+struct ChainSorter {
+    const br_x509_class* vtable;  // first: BearSSL passes &vtable as the context
+    br_x509_minimal_context* inner;
+    static constexpr std::size_t kMaxCerts = 8;
+    static constexpr std::size_t kMaxBytes = 16384;
+    char server_name[256];
+    bool has_name;
+    unsigned char der[kMaxBytes];
+    std::size_t used;
+    std::size_t offset[kMaxCerts], length[kMaxCerts];
+    std::size_t count;
+    bool too_big;
+    std::time_t checked_at;  // the time the certificates' dates are held against
+};
+
+// The Wii's clock is set to the player's own time and knows no time zone,
+// while certificates count in UTC. In the Americas a certificate that a
+// server has just renewed seems to start hours from now, and every
+// download from it would fail until then.
+constexpr std::time_t kClockLeeway = 24 * 60 * 60;
+
 struct TlsStream::State {
     br_ssl_client_context client;
     br_x509_minimal_context x509;
+    ChainSorter sorter;
     br_sslio_context io;
     SocketTransport* socket = nullptr;
     // The time base at which reads give up (0: none), and whether one did.
@@ -59,37 +94,49 @@ int LowWrite(void* ctx, const unsigned char* data, std::size_t length) {
 // last about three months and GitHub's are renewed every few weeks, so no
 // fixed date can stand in for it: the date is asked of a server instead
 // (example.com, which the network test asks too, else GameTDB; github.com
-// sends no date over plain HTTP), once a session, and kept as the
-// difference from the Wii's clock. The answer comes over plain HTTP, so
-// someone on the network could give a wrong one; accepted only when it is
-// after this release came out, it can at most let a certificate count that
-// expired after that, while the chain itself is still checked in full.
+// sends no date over plain HTTP), until one gives it or each had its turn,
+// and kept as the difference from the Wii's clock. The answer comes over
+// plain HTTP, so someone on the network could give a wrong one; accepted
+// only when it is after this release came out, it can at most let a
+// certificate count that expired after that, while the chain itself is
+// still checked in full.
 // With no answer, certificates are checked against the release's first
 // day: a forged answer could set that date too, so it adds no new risk,
 // and it still passes the certificates current when this release came out.
-// Each host gets kDateSeconds in all, so a slow one can't hold the lock
-// the other downloads wait on.
+// Each host gets kDateSeconds once its name is found, so a slow one can't
+// hold the lock the other downloads wait on. A job told to stop meanwhile
+// leaves the host to be asked again, until such tries took kDateStopSeconds
+// in all (its name's look-up counts too): a page that gives up after a few
+// seconds would otherwise never get past a network that drops plain HTTP.
+// Such a job's tries leave the other downloads' own untouched: it does
+// without IOS's look-up, which may be the only one that finds the host.
 constexpr const char* kDateHosts[] = {"example.com", "www.gametdb.com"};
 constexpr unsigned kDateSeconds = 8;
+constexpr unsigned kDateStopSeconds = 6;
 mutex_t g_clock_lock = LWP_MUTEX_NULL;
-bool g_server_date_asked = false;
+struct DateTries {
+    std::size_t hosts_asked = 0;  // of kDateHosts, in order
+    u64 stopped_ticks = 0;        // spent on the next one, in tries that were stopped
+};
+DateTries g_date_tries;            // the downloads'
+DateTries g_stoppable_date_tries;  // those of jobs that can be stopped
 bool g_server_date_known = false;
 std::time_t g_server_offset = 0;  // the server's date minus the Wii's clock
 
 std::string DateText(std::time_t when) {
     std::tm parts = {};
     char text[32];
-    if (::gmtime_r(&when, &parts) == nullptr || std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &parts) == 0)
+    if (::gmtime_r(&when, &parts) == nullptr || format_time(text, sizeof(text), "%Y-%m-%d %H:%M", parts) == 0)
         return "an unknown date";
     return text;
 }
 
 // The Date header of a HEAD request to `host` over plain HTTP.
-bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
+bool AskServerDate(const char* host, std::time_t& date, std::string& error, bool can_stop) {
     HttpUrl url;
     if (!parse_http_url(std::string("http://") + host + "/", url, error)) return false;
     NetServer server;
-    if (!ResolveServer(url.host, url.port, server, error)) return false;
+    if (!ResolveServer(url.host, url.port, server, error, can_stop)) return false;
     const u64 give_up = gettime() + secs_to_ticks(kDateSeconds);
     SocketTransport socket;
     if (!socket.connect(server, kDateSeconds * 1000, error)) return false;
@@ -134,7 +181,7 @@ bool AskServerDate(const char* host, std::time_t& date, std::string& error) {
 }
 
 // The time certificates are checked against (see kDateHosts above).
-std::time_t CertificateTime() {
+std::time_t CertificateTime(bool can_stop) {
     const std::time_t wii_now = std::time(nullptr);
     const std::time_t released = release_month_start(RIFTWII_VERSION);
     if (released == 0 || wii_now >= released) return wii_now;
@@ -148,13 +195,48 @@ std::time_t CertificateTime() {
     }
     // Without the lock, another download may be asking right now: the
     // release's first day is the safe answer, with no shared state read.
-    if (g_clock_lock == LWP_MUTEX_NULL || LWP_MutexLock(g_clock_lock) != 0) return released;
-    if (!g_server_date_asked) {
-        g_server_date_asked = true;
-        for (const char* host : kDateHosts) {
+    if (g_clock_lock == LWP_MUTEX_NULL) return released;
+    if (can_stop) {
+        // Another download may hold it for as long as the servers take: a
+        // job told to stop does not wait that out.
+        while (LWP_MutexTryLock(g_clock_lock) != 0) {
+            if (NetCancelRequested()) return released;
+            usleep(20 * 1000);
+        }
+    } else if (LWP_MutexLock(g_clock_lock) != 0) {
+        return released;
+    }
+    constexpr std::size_t kHosts = sizeof(kDateHosts) / sizeof(kDateHosts[0]);
+    DateTries& tries = can_stop ? g_stoppable_date_tries : g_date_tries;
+    // A host that gave the other downloads no date gives this one none.
+    if (can_stop && tries.hosts_asked < g_date_tries.hosts_asked) tries = {g_date_tries.hosts_asked, 0};
+    if (!g_server_date_known && tries.hosts_asked < kHosts) {
+        while (tries.hosts_asked < kHosts) {
+            const char* host = kDateHosts[tries.hosts_asked];
             std::time_t date = 0;
             std::string error;
-            if (!AskServerDate(host, date, error)) {
+            const u64 asked_at = gettime();
+            const bool answered = AskServerDate(host, date, error, can_stop);
+            // The connection itself was lost: that says nothing about the
+            // host, and the next one could not be reached either.
+            if (!answered && NetDown()) {
+                logf("TLS: the network was lost while asking %s for the date; it is asked again next time\n", host);
+                break;
+            }
+            if (!answered && NetCancelRequested()) {
+                tries.stopped_ticks += gettime() - asked_at;
+                const bool passed_over = tries.stopped_ticks >= secs_to_ticks(kDateStopSeconds);
+                if (passed_over) {
+                    ++tries.hosts_asked;
+                    tries.stopped_ticks = 0;
+                }
+                logf("TLS: stopped while asking %s for the date; %s\n", host,
+                     passed_over ? "that took too long, so the next such try passes it over" : "it is asked again next time");
+                break;
+            }
+            ++tries.hosts_asked;
+            tries.stopped_ticks = 0;
+            if (!answered) {
                 logf("TLS: the Wii's clock says %s, before this RiftWii came out, and %s gave no date (%s)\n",
                      DateText(wii_now).c_str(), host, error.c_str());
                 continue;
@@ -164,18 +246,19 @@ std::time_t CertificateTime() {
                      "that date is not used\n", DateText(wii_now).c_str(), host, DateText(date).c_str());
                 continue;
             }
-            g_server_offset = date - wii_now;
+            g_server_offset = date - std::time(nullptr);  // now: the answer took a while
             g_server_date_known = true;
             logf("TLS: the Wii's clock says %s, before this RiftWii came out, so certificates are checked against "
                  "%s's date, %s (set the clock in Wii Settings to stop this)\n",
                  DateText(wii_now).c_str(), host, DateText(date).c_str());
             break;
         }
-        if (!g_server_date_known)
+        if (!g_server_date_known && tries.hosts_asked == kHosts)
             logf("TLS: no server gave the date, so certificates are checked against the first day of the month "
-                 "this RiftWii came out; a newer certificate will fail until the clock is set in Wii Settings\n");
+                 "this RiftWii came out; a newer certificate will fail until %sthe clock is set in Wii Settings\n",
+                 can_stop ? "a download gets the date or " : "");
     }
-    const std::time_t checked = g_server_date_known ? wii_now + g_server_offset : released;
+    const std::time_t checked = g_server_date_known ? std::time(nullptr) + g_server_offset : released;
     LWP_MutexUnlock(g_clock_lock);
     return checked;
 }
@@ -191,10 +274,124 @@ void Seed(br_ssl_engine_context& engine) {
     std::memset(seed, 0, sizeof(seed));
 }
 
-// Only what GitHub needs, to keep the DOL small: TLS 1.2, ECDHE with
-// AES-GCM, P-256/P-384 (BearSSL's compact i15 code), SHA-256/384, and RSA
-// signatures in case its certificate changes kind.
-void Configure(br_ssl_client_context& cc, br_x509_minimal_context& xc) {
+ChainSorter& Sorter(const br_x509_class** ctx) { return *reinterpret_cast<ChainSorter*>(ctx); }
+
+void SorterStartChain(const br_x509_class** ctx, const char* server_name) {
+    ChainSorter& c = Sorter(ctx);
+    c.has_name = server_name != nullptr;
+    if (c.has_name) {
+        std::strncpy(c.server_name, server_name, sizeof(c.server_name) - 1);
+        c.server_name[sizeof(c.server_name) - 1] = '\0';
+    }
+    c.used = 0;
+    c.count = 0;
+    c.too_big = false;
+}
+
+void SorterStartCert(const br_x509_class** ctx, std::uint32_t length) {
+    ChainSorter& c = Sorter(ctx);
+    if (c.count >= ChainSorter::kMaxCerts || length > ChainSorter::kMaxBytes - c.used) {
+        c.too_big = true;
+        return;
+    }
+    c.offset[c.count] = c.used;
+    c.length[c.count] = 0;
+}
+
+void SorterAppend(const br_x509_class** ctx, const unsigned char* buf, std::size_t len) {
+    ChainSorter& c = Sorter(ctx);
+    if (c.too_big || len > ChainSorter::kMaxBytes - c.used) {
+        c.too_big = true;
+        return;
+    }
+    std::memcpy(c.der + c.used, buf, len);
+    c.used += len;
+    c.length[c.count] += len;
+}
+
+void SorterEndCert(const br_x509_class** ctx) {
+    ChainSorter& c = Sorter(ctx);
+    if (!c.too_big) ++c.count;
+}
+
+// The certificates to the checker in the order `order`; its verdict.
+unsigned CheckInOrder(ChainSorter& c, const std::size_t* order) {
+    const br_x509_class** inner = &c.inner->vtable;
+    (*inner)->start_chain(inner, c.has_name ? c.server_name : nullptr);
+    for (std::size_t i = 0; i < c.count; ++i) {
+        const std::size_t k = order[i];
+        (*inner)->start_cert(inner, static_cast<std::uint32_t>(c.length[k]));
+        (*inner)->append(inner, c.der + c.offset[k], c.length[k]);
+        (*inner)->end_cert(inner);
+    }
+    return (*inner)->end_chain(inner);
+}
+
+void SetCheckedTime(br_x509_minimal_context& checker, std::time_t when) {
+    constexpr std::uint32_t kDaysFromYearZeroTo1970 = 719528;
+    br_x509_minimal_set_time(&checker, static_cast<std::uint32_t>(when / 86400) + kDaysFromYearZeroTo1970,
+                             static_cast<std::uint32_t>(when % 86400));
+}
+
+// The checker's verdict on the chain, in whichever order it fits together.
+unsigned CheckChain(ChainSorter& c) {
+    std::size_t order[ChainSorter::kMaxCerts];
+    for (std::size_t i = 0; i < c.count; ++i) order[i] = i;
+    const unsigned as_sent = CheckInOrder(c, order);
+    if (as_sent != BR_ERR_X509_DN_MISMATCH || c.count < 3) return as_sent;
+    // The server's own certificate stays first; the rest are tried in
+    // their other orders, a few dozen at most (servers send 2 to 4).
+    int tries = 0;
+    while (std::next_permutation(order + 1, order + c.count) && ++tries <= 40) {
+        if (CheckInOrder(c, order) == 0) {
+            logf("TLS: %s sent its certificates out of order; they check out in the right one\n",
+                 c.has_name ? c.server_name : "a server");
+            return 0;
+        }
+    }
+    // Back to the order sent, so the error and the key are its.
+    for (std::size_t i = 0; i < c.count; ++i) order[i] = i;
+    return CheckInOrder(c, order);
+}
+
+unsigned SorterEndChain(const br_x509_class** ctx) {
+    ChainSorter& c = Sorter(ctx);
+    if (c.too_big) {
+        logf("TLS: %s sent more certificates than RiftWii keeps (%u, at most %u KB)\n",
+             c.has_name ? c.server_name : "a server", static_cast<unsigned>(ChainSorter::kMaxCerts),
+             static_cast<unsigned>(ChainSorter::kMaxBytes / 1024));
+        return BR_ERR_X509_LIMIT_EXCEEDED;
+    }
+    if (c.count == 0) return BR_ERR_X509_EMPTY_CHAIN;
+    const unsigned verdict = CheckChain(c);
+    // BearSSL gives BR_ERR_X509_EXPIRED for a certificate that has ended and
+    // for one that hasn't begun. In a chain sent out of order, either is
+    // hidden behind the name mismatch of the order sent. A later time can
+    // only help a certificate that hasn't begun, so whatever passes now
+    // begins within kClockLeeway.
+    if (verdict != BR_ERR_X509_EXPIRED && verdict != BR_ERR_X509_DN_MISMATCH) return verdict;
+    SetCheckedTime(*c.inner, c.checked_at + kClockLeeway);
+    const unsigned verdict_ahead = CheckChain(c);
+    SetCheckedTime(*c.inner, c.checked_at);
+    if (verdict_ahead != 0) return verdict;
+    logf("TLS: the certificate of %s begins less than a day after the time on the Wii's clock, which knows no time "
+         "zone; it is accepted\n", c.has_name ? c.server_name : "a server");
+    return 0;
+}
+
+const br_x509_pkey* SorterGetPkey(const br_x509_class* const* ctx, unsigned* usages) {
+    const ChainSorter& c = *reinterpret_cast<const ChainSorter*>(ctx);
+    const br_x509_class* const* inner = &c.inner->vtable;
+    return (*inner)->get_pkey(inner, usages);
+}
+
+const br_x509_class kSorterVtable = {
+    sizeof(ChainSorter), SorterStartChain, SorterStartCert, SorterAppend, SorterEndCert, SorterEndChain, SorterGetPkey,
+};
+
+// Keep the DOL small with TLS 1.2, ECDHE with AES-GCM, P-256/P-384
+// (BearSSL's compact i15 code), SHA-256/384 and RSA signatures.
+void Configure(br_ssl_client_context& cc, br_x509_minimal_context& xc, ChainSorter& sorter) {
     static const std::uint16_t kSuites[] = {
         BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
         BR_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, BR_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
@@ -217,7 +414,10 @@ void Configure(br_ssl_client_context& cc, br_x509_minimal_context& xc) {
     br_ssl_engine_set_aes_ctr(&cc.eng, &br_aes_ct_ctr_vtable);
     br_ssl_engine_set_ghash(&cc.eng, br_ghash_ctmul32);
     br_ssl_engine_set_gcm(&cc.eng, &br_sslrec_in_gcm_vtable, &br_sslrec_out_gcm_vtable);
-    br_ssl_engine_set_x509(&cc.eng, &xc.vtable);
+    // The server's chain goes through the sorter, which hands it to xc.
+    sorter.vtable = &kSorterVtable;
+    sorter.inner = &xc;
+    br_ssl_engine_set_x509(&cc.eng, &sorter.vtable);
 }
 
 }  // namespace
@@ -259,17 +459,17 @@ bool TlsStream::open(SocketTransport& socket, const std::string& host, std::stri
     State& s = *state_;
     s.socket = &socket;
     s.deadline = deadline_;
-    Configure(s.client, s.x509);
+    Configure(s.client, s.x509, s.sorter);
     // Certificates are checked against the Wii's clock, or a server's date
     // when the clock is before this release (CertificateTime). The failure
     // text still shows the Wii's own clock, the one the player can fix.
     const std::time_t now = std::time(nullptr);
     const u64 asking_from = gettime();
-    const std::time_t checked = CertificateTime();
+    const std::time_t checked = CertificateTime(can_stop_);
     // Asking a server for the date isn't part of the handshake's time.
     if (s.deadline != 0) s.deadline += gettime() - asking_from;
-    br_x509_minimal_set_time(&s.x509, static_cast<std::uint32_t>(checked / 86400 + 719528),
-                             static_cast<std::uint32_t>(checked % 86400));
+    SetCheckedTime(s.x509, checked);
+    s.sorter.checked_at = checked;
     br_ssl_engine_set_buffer(&s.client.eng, s.buffer, sizeof(s.buffer), 0);
     Seed(s.client.eng);
     if (!br_ssl_client_reset(&s.client, host.c_str(), 0)) {

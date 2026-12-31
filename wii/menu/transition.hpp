@@ -70,9 +70,6 @@ float PressScale(float& elapsedMs);
 float Follow(float current, float target, float responseMs, float snap = 0.001f);
 float Coast(float& velocity, float responseMs);
 
-// Easing curves, t from 0 to 1.
-float Ease(float t);       // in and out
-float EaseOut(float t);    // fast, then settling
-float EaseBack(float t);   // past the end a little, then back (a pop)
+float Ease(float t);  // in and out
 
 }  // namespace riftwii::wii::transition

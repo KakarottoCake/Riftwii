@@ -294,8 +294,16 @@ static inline int rtzstd_huffman_symbol(const uint16_t* table, unsigned log,
 }
 
 /* The literals loop is the decoder's hottest: -O3 here makes the whole
- * decoder about 8% faster for about 1 KB of code (the rest stays -O2). */
-__attribute__((optimize("O3"))) static int rtzstd_huffman_streams(struct rtzstd_context* ctx, uint8_t* output,
+ * decoder about 8% faster for about 1 KB of code (the rest stays -O2).
+ * Only GCC knows the attribute (the Wii build is GCC); Clang warns that it
+ * ignores it, which the host build's -Werror turns into a failed build. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define RTZSTD_HOT __attribute__((optimize("O3")))
+#else
+#define RTZSTD_HOT
+#endif
+
+RTZSTD_HOT static int rtzstd_huffman_streams(struct rtzstd_context* ctx, uint8_t* output,
                                   unsigned decoded, const uint8_t* src,
                                   unsigned bytes, unsigned streams) {
     struct rtzstd_bits bits[4];
@@ -373,13 +381,25 @@ static void rtzstd_copy_long(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
     }
 }
 
-/* Most literal runs and matches are a few bytes: those copy inline, a
- * byte at a time (always correct forward), and skip the long copy's
- * setup and its checkpoint (the sequence loop has its own). */
+/* Most literal runs and matches are a few bytes: those copy inline and
+ * skip the long copy's setup and its checkpoint (the sequence loop has
+ * its own). Words when the source is at least four bytes away, for the
+ * reason rtzstd_copy_long gives; closer repeats a byte at a time, which
+ * is always correct forward. */
 static inline void rtzstd_copy(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
     if (bytes <= 16) {
-        uint32_t i;
-        for (i = 0; i < bytes; ++i) dst[i] = src[i];
+        const uintptr_t d = (uintptr_t)dst;
+        const uintptr_t s = (uintptr_t)src;
+        const uintptr_t distance = d > s ? d - s : s - d;
+        uint32_t i = 0;
+        if (distance >= 4) {
+            for (; i + 4 <= bytes; i += 4) {
+                uint32_t word;
+                __builtin_memcpy(&word, src + i, 4);
+                __builtin_memcpy(dst + i, &word, 4);
+            }
+        }
+        for (; i < bytes; ++i) dst[i] = src[i];
         return;
     }
     rtzstd_copy_long(dst, src, bytes);

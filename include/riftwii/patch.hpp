@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <map>
-#include <iosfwd>
 #include <string>
 #include <vector>
 
@@ -50,7 +49,7 @@ struct FilePatch {
 
 struct FolderPatch {
     // Absolute disc directory, a bare directory name (is_name), or empty to
-    // match files anywhere on the disc by name.
+    // match files anywhere on the disc by name, the first of each name.
     std::string disc;
     std::string external;
     std::uint64_t length = 0;
@@ -74,6 +73,15 @@ struct MemoryPatch {
     std::uint64_t align = 1;
 };
 
+// <dlc external=…>: the game's downloadable content (the 00010005 title
+// beside it) is read from `external`'s private/wii/data/<code> folder, as
+// Riivolution serves it, instead of from the console's NAND. The title
+// and the folder are the game's own, so the element only names the folder
+// its content comes from.
+struct DlcPatch {
+    std::string external;
+};
+
 struct SavegamePatch {
     std::string external;
     bool clone = true;
@@ -87,9 +95,9 @@ struct ShiftPatch {
     std::string destination;
 };
 
-enum class PatchKind { File, Folder, Memory, Savegame, Shift };
+enum class PatchKind { File, Folder, Memory, Savegame, Dlc, Shift };
 
-// Document order across the per-kind vectors below, so later runtime work
+// Document order across the per-kind vectors below, so expansion
 // can honour "first entry wins / last entry wins" rules exactly as written.
 struct PatchStep {
     PatchKind kind = PatchKind::File;
@@ -102,8 +110,14 @@ struct Patch {
     std::vector<FolderPatch> folders;
     std::vector<MemoryPatch> memory;
     std::vector<SavegamePatch> savegames;
+    std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
+    // RiftWii's own `riftwii-layout` (or the older `riftwii-gc-layout`) on a
+    // <patch>: a layout file for the choices that pick this patch, written
+    // like the <wiidisc> one (Package::gc_layout) and used over it, so one
+    // option can pick a layout per choice (chosen_gc_layout). Empty for none.
+    std::string gc_layout;
 };
 
 struct Choice {
@@ -140,14 +154,33 @@ struct Package {
     // Where external paths start: the wiidisc root, taken from the XML's
     // folder when relative, or the folder itself when there is none.
     std::string root = "/riivolution";
-    // Parsed from wiidisc shiftfiles but intentionally unused: every resized
-    // or created file is relocated into the virtual window and the FST is
-    // rewritten to point there, so on-disc shifting is never needed and a
-    // package that forbids it still applies. Newer SMBW 1.30 sets it.
-    bool shift_files = false;
     std::vector<Option> options;
     std::map<std::string, Patch> patches;
     std::vector<NetworkServer> networks;
+    // RiftWii's own `riftwii-controllers` (or the older
+    // `riftwii-gc-controllers`) on <wiidisc>: the stand-in form the pack's
+    // controls expect ("classic", "nunchuk", "sideways", "pointing"), empty
+    // for none. While the pack is on, a game whose own setting is Default
+    // ("off") takes it (LaunchModel::pack_gc_controllers); other loaders
+    // ignore the attribute.
+    std::string gc_controllers;
+    // RiftWii's own `riftwii-layout` (or the older `riftwii-gc-layout`) on
+    // <wiidisc> (#658 step 5): the pack's layout file for the stand-in
+    // (riftwii/padlayout.hpp), as the
+    // pack wrote it: a path from the XML's own folder, or from the card's
+    // root when it starts with '/'; empty for none. LaunchModel::pack_gc_layout
+    // resolves it against the folder the XML was read from, and the player's
+    // own layout file is read over it.
+    std::string gc_layout;
+    // True when the pack names a layout file anywhere: on <wiidisc>, or on
+    // one of its patches, chosen or not (the mods list's badge; what a launch
+    // uses is chosen_gc_layout).
+    bool names_gc_layout() const {
+        if (!gc_layout.empty()) return true;
+        for (const auto& entry : patches)
+            if (!entry.second.gc_layout.empty()) return true;
+        return false;
+    }
     // Non-fatal notes: unknown attributes/elements that were ignored, defaults
     // that were clamped. Parsing succeeds; a frontend should surface these.
     std::vector<std::string> warnings;
@@ -157,10 +190,11 @@ struct Package {
 // is not allowed makes plan_package() fail with a message naming the option,
 // choice, patch and feature - a mod is never launched partially applied.
 struct PlanOptions {
-    bool allow_folders = false;
-    bool allow_memory = false;
     bool allow_savegames = false;
-    bool allow_filename_targets = false;
+    // <dlc> needs a runtime that serves that folder: the resident runtime
+    // does for an SD or disc launch, which sets this. Off, a pack that
+    // selects it is refused (src/patching/patch.cpp), as for a network pack.
+    bool allow_dlc = false;
 };
 
 struct Plan {
@@ -168,6 +202,7 @@ struct Plan {
     std::vector<FolderPatch> folders;
     std::vector<MemoryPatch> memory;
     std::vector<SavegamePatch> savegames;
+    std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
 };
@@ -184,10 +219,6 @@ constexpr std::size_t kMaxPackageXml = 1048576;
 // the root when the XML names none.
 bool parse_package(const std::string& xml, Package& output, std::string& error,
                    const std::string& folder = "/riivolution");
-// The same from a stream, read up to kMaxPackageXml. Host only
-// (src/patching/patchstream.cpp): the Wii build has no streams.
-bool read_package(std::istream& input, Package& output, std::string& error,
-                  const std::string& folder = "/riivolution");
 // Well-formed XML whose root is not <wiidisc>: not a Riivolution pack at
 // all (a Homebrew Channel meta.xml left in the folder, say). Riivolution
 // skips those; the pack lists do too, rather than show them as broken.
@@ -197,6 +228,14 @@ bool is_foreign_xml(const std::string& xml);
 // and "..", and rejects escapes above "/" and characters that cannot be part
 // of an SD/disc path. Placeholders must already be substituted.
 bool resolve_path(const std::string& root, const std::string& path, std::string& output);
+
+// Whether a resolved <savegame> folder ("/riivolution/save/x", any case) is
+// one a game's saves may go to: not the card's root, the packs' folder
+// itself, or a folder holding someone else's files (RiftWii's, the Homebrew
+// Channel's, game images', other loaders' emulated NANDs). plan_package
+// refuses a pack whose folder fails; a launch that moves the folder later
+// (a pack's folder copied beside its XML) checks the new place the same way.
+bool savegame_folder_allowed(const std::string& resolved);
 
 // Replaces every {$name} with the built-ins __gameid (id[0..3)), __region
 // (id[3]), __maker (id[4..6)) and __ngid (the console ID, 8 hex digits),
@@ -213,6 +252,22 @@ bool substitute_params(const std::string& input, const std::vector<Param>& param
 // "0" to turn the option off. Fails, leaving the package untouched, when
 // the option or choice does not exist or the name is ambiguous.
 bool select_choice(Package& package, const std::string& option, const std::string& choice, std::string& error);
+
+// The layout file a pack names for what is chosen of it, as written: the
+// first chosen patch (options in order) that names one of its own, else the
+// one on <wiidisc>; empty for none. A patch id defined more than once is
+// every definition. LaunchModel::pack_gc_layout resolves it to a path.
+std::string chosen_gc_layout(const Package& package);
+
+// The files a pack's chosen layout needs beside its XML, as paths from the
+// same root as `pack_folder` (the folder the XML is in, "/riivolution"):
+// the layout file and the `gestures` folder next to it, where the pack's own
+// gestures are (wii/controllers/padlayoutstore.cpp). A network pack's copy
+// has to bring them, as no patch names them. False, and both left empty,
+// when nothing chosen names a layout or it isn't a file under the root
+// (LaunchModel::pack_gc_layout skips the same).
+bool chosen_gc_layout_files(const Package& package, const std::string& pack_folder, std::string& layout,
+                            std::string& gestures_folder);
 
 // Resolves the selected choices of `package` for `disc` into a Plan with all
 // paths substituted and resolved. Returns an empty plan when the package's

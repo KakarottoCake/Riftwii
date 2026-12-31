@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/canvas.hpp"
+#include "riftwii/artmath.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +18,7 @@ float rounded_rect_distance(float px, float py, float x, float y, float w, float
     const float qx = std::fabs(px - (x + hw)) - (hw - radius);
     const float qy = std::fabs(py - (y + hh)) - (hh - radius);
     const float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
-    return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - radius;
+    return art_sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - radius;
 }
 
 // A value in [0, 255.5) to the nearest byte, halves up: what std::lround
@@ -205,13 +206,13 @@ void Canvas::rounded_gradient(float x, float y, float w, float h, float radius, 
 
 void Canvas::circle(float cx, float cy, float radius, Rgba color) {
     paint(cx - radius - 1, cy - radius - 1, cx + radius + 1, cy + radius + 1, color, [&](float px, float py) {
-        return clamp01(radius + 0.5f - std::hypot(px - cx, py - cy));
+        return clamp01(radius + 0.5f - art_hypot(px - cx, py - cy));
     });
 }
 
 void Canvas::ring(float cx, float cy, float radius, float thickness, Rgba color) {
     paint(cx - radius - 1, cy - radius - 1, cx + radius + 1, cy + radius + 1, color, [&](float px, float py) {
-        const float d = std::hypot(px - cx, py - cy) - radius;
+        const float d = art_hypot(px - cx, py - cy) - radius;
         return clamp01(0.5f - d) * clamp01(d + thickness + 0.5f);
     });
 }
@@ -249,7 +250,7 @@ void Canvas::line(float x0, float y0, float x1, float y1, float thickness, Rgba 
     const float len2 = dx * dx + dy * dy;
     const auto coverage = [&](float px, float py) {
         const float t = len2 > 0 ? clamp01(((px - x0) * dx + (py - y0) * dy) / len2) : 0.0f;
-        const float d = std::hypot(px - (x0 + t * dx), py - (y0 + t * dy)) - r;
+        const float d = art_hypot(px - (x0 + t * dx), py - (y0 + t * dy)) - r;
         return clamp01(0.5f - d);
     };
     const float bx0 = std::min(x0, x1) - r - 1, bx1 = std::max(x0, x1) + r + 1;
@@ -331,7 +332,7 @@ void Canvas::curve(const std::vector<float>& top, float thickness, Rgba color) {
                 const float ax = k + 0.5f, ay = top[k], bx = k + 1.5f, by = top[k + 1];
                 const float dx = bx - ax, dy = by - ay;
                 const float t = clamp01(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy));
-                best = std::min(best, std::hypot(px - (ax + t * dx), py - (ay + t * dy)));
+                best = std::min(best, art_hypot(px - (ax + t * dx), py - (ay + t * dy)));
             }
             const float c = clamp01(r + 0.5f - best);
             if (c > 0.0f) blend(x, y, color, c);

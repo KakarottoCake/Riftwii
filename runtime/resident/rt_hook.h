@@ -62,6 +62,8 @@
 
 #include "rtable.h"
 #include "rtfs.h"
+#include "rtaes.h"
+#include "rtnet.h"
 #include "rtrvz.h"
 
 #ifdef __cplusplus
@@ -107,6 +109,15 @@ extern "C" {
  * are read straight there, up to this many per request (64 KiB): no copy
  * out of the bounce buffer, and a quarter of the requests. */
 #define RT_DIRECT_SECTORS 128u
+/* A pack on the USB drive: d2x's USB driver writes only into MEM2 (these
+ * physical addresses) and takes at most 64 sectors (32 KiB) a request, as
+ * the menu reads it (wii/storage/umsdev.cpp); a direct read elsewhere goes
+ * through the bounce buffer. The game's MEM2 ends where IOS's starts
+ * (0x133E0000 physical, docs/ARCHITECTURE.md "Memory"): d2x's own plugins
+ * and IPC buffer live above it, so the drive never writes there directly. */
+#define RT_USB_DIRECT_SECTORS 64u
+#define RT_MEM2_PHYSICAL_START 0x10000000u
+#define RT_MEM2_GAME_PHYSICAL_END 0x133E0000u
 #define RT_READ_RETRIES 3u        /* a failed SD or disc request is issued again this often */
 
 /* rt_pending.phase */
@@ -119,6 +130,9 @@ extern "C" {
 #define RT_PHASE_SD_WAIT 6u  /* a null round trip while the card finishes a savegame write */
 #define RT_PHASE_RVZ_WAIT 7u /* RVZ: a null round trip before a read of the card (as RT_PHASE_SD_WAIT) */
 #define RT_PHASE_NO_DRIVE 8u /* a read the table serves whole: the null round trip that starts it */
+#define RT_PHASE_NET_SEND 9u  /* RVZ on a network share: a READ request is being sent */
+#define RT_PHASE_NET_RECV 10u /* RVZ on a network share: part of its reply is being received */
+#define RT_PHASE_NET_POLL 11u /* IOS waits for socket readiness within the READ's deadline */
 
 /* DI results as the DVD driver sees them (wiibrew /dev/di). */
 #define RT_DI_SUCCESS 1
@@ -207,13 +221,6 @@ struct rt_pending {
     uint32_t di_command[8];          /* offset 0xC0: DVDLowRead block for DISC runs */
     rt_run runs[RT_MAX_RUNS];        /* offset 0xE0 */
 };
-
-/* Async game callbacks are plain C functions taking (result, user_data).
- * The completion entry tail-calls them from the IPC interrupt, as IOS
- * would; the dispatcher calls one directly only as a last resort (no
- * IOS round trip could be issued), and on the host, where the address
- * would truncate, tests observe that through a hook instead. */
-typedef void (*rt_game_callback_fn)(int32_t result, uint32_t user_data);
 
 /*
  * Savegame requests (docs section 24). One request runs at a time on the
@@ -309,10 +316,13 @@ typedef void (*rt_game_callback_fn)(int32_t result, uint32_t user_data);
  * where the savegame engine notes what went wrong with the card during
  * the game, so a failure on hardware can be traced to its cause. Words
  * are big-endian (the Wii's own order). The first RT_CARDLOG_RECORDS
- * events are kept; `events` counts them all. */
+ * events are kept; `events` counts them all. When the game leaves, the
+ * sector is written even with no event, so the ES content requests the
+ * runtime answered for a pack's DLC reach the menu's problem report: the
+ * two words after the savegame counters are theirs. */
 #define RT_CARDLOG_MAGIC 0x52574344u  /* "RWCD" */
-#define RT_CARDLOG_VERSION 1u
-#define RT_CARDLOG_RECORDS 15u
+#define RT_CARDLOG_VERSION 2u            /* 2: the ES counters below */
+#define RT_CARDLOG_RECORDS 14u            /* two more header words leave room for 14 */
 /* Event kinds. */
 #define RT_CARDLOG_REFUSED 1u         /* IOS refused to take a save transfer */
 #define RT_CARDLOG_FAILED 2u          /* a save transfer failed */
@@ -354,6 +364,16 @@ struct rt_cardlog {
     uint32_t failures;
     uint32_t retries;
     uint32_t settle_polls;
+    /* rt_fs_state.dlc's counters as they stood when the log was written:
+     * the ES content requests the card answered for the game (a pack's
+     * DLC), and what it answered. */
+    uint32_t es_requests;
+    uint32_t es_refused;
+    uint32_t es_short_reads;
+    uint32_t es_card_opens;
+    uint32_t es_learned;
+    uint32_t trouble;        /* events other than RT_CARDLOG_STATUS_FAILED, kept or not */
+    uint32_t spare[2];       /* explicit: zero, so the records start at 64 bytes */
     struct rt_cardlog_record records[RT_CARDLOG_RECORDS];
 };
 /* Both come out of the game's MEM2 arena. Saves are small and written
@@ -416,13 +436,11 @@ struct rt_fs_pend {
     uint32_t job;        /* FILE: the request is the import job's; its completion resumes the job */
     int32_t fd;          /* CLOSE_SNOOP: forget only this fd after a successful completion */
     uint32_t reserved;   /* FILE: CMD13s sent since its write completed (rt_fs_settle_next), 0 = none */
-    char path[64];       /* SNOOP: the opened path, for the /dev/fs compare */
     uint32_t status[8] __attribute__((aligned(32)));  /* DELIVER: GETSTATUS's out word, its own line */
 };
 
 /* An async request that arrived while the engine was busy. */
 struct rt_fs_queued {
-    uint32_t in_use;
     uint32_t entry_index;
     uint32_t job;        /* the import job's request (no report, no game callback) */
     struct rtfs_ipc ipc;
@@ -431,7 +449,6 @@ struct rt_fs_queued {
 /* The asynchronous import (one at a time). */
 struct rt_fs_job {
     struct rt_fs_pend tag;       /* the NAND requests' tag (kind RT_FS_OP_JOB); in_use while one is in flight */
-    uint32_t active;
     uint32_t phase;              /* RT_FS_JOB_* */
     int32_t last;                /* the result the job was resumed with */
     int32_t fs_fd;               /* the game's /dev/fs fd the rename came on */
@@ -445,14 +462,147 @@ struct rt_fs_job {
     int32_t result;              /* the rename's */
     uint32_t callback;           /* the game's */
     uint32_t user_data;
-    uint32_t entry_index;
-    struct rtfs_ipc ipc;         /* the rename, for the report */
     char src[RTFS_PATH_BYTES] __attribute__((aligned(32)));  /* IOS reads it: its own lines */
     char dst[RTFS_PATH_BYTES] __attribute__((aligned(32)));
     char stage[RTFS_PATH_BYTES] __attribute__((aligned(32)));
     char backup[RTFS_PATH_BYTES] __attribute__((aligned(32)));
     char paths[2u * RTFS_PATH_BYTES] __attribute__((aligned(32)));
 };
+
+struct rt_context;
+struct rt_fs_state;
+
+/* The game's downloadable content (Riivolution's <dlc>): the card's
+ * 00010005 titles, listed by the loader into a table this state points
+ * at, and their contents read through ES (/dev/es). The game asks how
+ * many contents a title has, opens one by index, reads it and reads its
+ * title metadata; the runtime answers those from the card. */
+#define RTDLC_MAX_TITLES 16u
+#define RTDLC_MAX_FDS 8u
+#define RTDLC_MAX_ES_FDS 4u   /* /dev/es descriptors remembered at once */
+#define RTDLC_HANDLE_BASE 0x50000000u   /* above any IOS and the file engine's */
+#define RTDLC_TITLE_TYPE 0x00010005u
+/* A title's TMD, as the pack ships it in the title's folder and as the
+ * runtime serves it. Its signature area is 0x140 bytes when RSA-2048
+ * signed (0x00010001) and 0x240 when RSA-4096 signed (0x00010000), so
+ * everything after it moves with it: the title ID 0x4C into it, the
+ * number of contents 0x9E and the content records 0xA4, where libogc's
+ * tmd places them. A record is 36 bytes: its content ID, the index it is
+ * opened by, its type, its size and its hash. */
+#define RTDLC_TMD_RSA2048 0x00010001u
+#define RTDLC_TMD_RSA4096 0x00010000u
+#define RTDLC_TMD_SIG_2048 0x140u
+#define RTDLC_TMD_SIG_4096 0x240u
+#define RTDLC_TMD_TITLE_IN 0x4Cu
+#define RTDLC_TMD_COUNT_IN 0x9Eu
+#define RTDLC_TMD_CONTENTS_IN 0xA4u
+#define RTDLC_TMD_CONTENT_BYTES 36u
+#define RTDLC_TMD_INDEX_IN 4u      /* a record's index, after its content ID */
+#define RTDLC_TMD_SIZE_IN 8u       /* its size, a 64-bit field after the type */
+#define RTDLC_CONTENT_NAME_BYTES 13u /* eight hex digits, .app and a null */
+#define RTDLC_VIEW_BYTES 0xD8u            /* a ticket view */
+/* Where the title ID of a ticket view starts, as libogc's tikview lays
+ * it out: the view at 0, the ticket's ID at 4 and the device type at
+ * 0xC come first. */
+#define RTDLC_VIEW_TITLE_AT 0x10u
+/* Its access mask and the 64-byte content mask after the view's reserved
+ * bytes, as libogc's tikview lays them out (0x18 and 0x56): the pack's
+ * title is the whole of it, as the real ticket has them (0xFFFF and every
+ * bit of a content set). */
+#define RTDLC_VIEW_ACCESS_AT 0x18u
+#define RTDLC_VIEW_CONTENT_AT 0x56u
+#define RTDLC_VIEW_CONTENT_BYTES 0x40u
+/* One title of the card (loader-filled). The pack ships its whole TMD:
+ * every record and the signature, as a console's own title has it, and
+ * that is what the game reads for the title's metadata (0x34/0x35) at
+ * `tmd_offset`. `count` is the contents whose .bin or .app file the
+ * folder holds, and the game lists and opens those (0x10/0x11/0x24) from
+ * a second TMD that holds just their records and the pack's header, at
+ * `card_offset`: a record with no file has no song to play there. Fixed
+ * RTDLC_CONTENT_NAME_BYTES slots immediately follow the card TMD, one
+ * actual filename per served record. Those names are not sent to ES. */
+struct rtdlc_title {
+    uint32_t title;       /* its title ID's low four bytes, as the folder names them */
+    uint32_t count;       /* the contents on the card: the TMD's records with a file */
+    uint32_t tmd_size;    /* its TMD's bytes, as the pack ships them */
+    uint32_t card_size;   /* the card's contents' TMD: its header and those records */
+    uint32_t tmd_offset;  /* where the pack's TMD starts in the state's TMD block */
+    uint32_t card_offset; /* where the card's contents' one starts there */
+};
+
+/* A content the game has open. */
+struct rtdlc_file {
+    uint32_t in_use;
+    uint32_t title;
+    uint32_t content;
+    uint32_t size;     /* the content's bytes, as the card's table lists them */
+    uint32_t position; /* where the game's next read starts */
+    int32_t fd;        /* the file engine's descriptor for the card file */
+};
+
+/* Lives in rt_fs_state (the fixed part: nothing is served until the
+ * loader lists a folder, and the table stays empty until then). */
+struct rtdlc_state {
+    uint32_t known;           /* how many of es_fds are the game's /dev/es descriptors */
+    int32_t es_fds[RTDLC_MAX_ES_FDS];
+    uint32_t titles;
+    uint32_t root_len;
+    uint32_t requests;        /* ES requests the card answered */
+    uint32_t refused;         /* content handles refused (-101) */
+    uint32_t short_reads;     /* content reads that ended before their length, the file not ended */
+    uint32_t card_opens;      /* content files opened on the card */
+    uint32_t learned;         /* /dev/es opens done for the game */
+    const struct rtdlc_title* table;  /* loader-filled: the card's titles */
+    const uint8_t* tmd;               /* loader-filled: their TMDs, one after another */
+    char root[RTFS_PATH_BYTES];        /* the <dlc> folder, no trailing slash; empty = card root */
+    char path[RTFS_PATH_BYTES] __attribute__((aligned(32)));  /* an internal request's "file" path */
+    struct rtdlc_file files[RTDLC_MAX_FDS];
+};
+
+/* Loader-filled: `root` is the folder holding private/wii/data ("", or
+ * "/" for the card's root), `titles` the card's titles and `tmd` the
+ * block their TMDs start in (the table and the block live in the
+ * loader's state block and must outlive the game). Inline: the loader
+ * passes a zeroed state block and fills it in without linking runtime code. */
+static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles,
+                             uint32_t count, const uint8_t* tmd) {
+    uint32_t n = 0, i;
+    /* An empty path is the card's root; a longer one (past the engine's
+     * 64-byte path field) cannot be served. */
+    if (root != 0) {
+        while (n < RTFS_PATH_BYTES && root[n] != 0) ++n;
+        if (n >= RTFS_PATH_BYTES || (n != 0 && (root[0] != '/' || n > RTFS_PATH_BYTES - 35u))) n = 0;
+        while (n > 1 && root[n - 1u] == '/') --n;
+        if (n == 1) n = 0;
+    }
+    d->root_len = n;
+    for (i = 0; i < n; ++i) d->root[i] = root[i];
+    d->root[n] = 0;
+    d->path[0] = 0;
+    if (titles == 0 || count == 0) return;
+    d->table = titles;
+    d->tmd = tmd;
+    d->titles = count > RTDLC_MAX_TITLES ? RTDLC_MAX_TITLES : count;
+}
+
+/* Whether `path` (the game's IOS_Open path) is the /dev/es device. */
+int rtdlc_is_es_device(const char* path);
+
+/* The /dev/es descriptors the game's opens returned (a game can hold
+ * more than one), and the game's close of one of them: the content
+ * handles are released once it holds none any more. */
+void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd);
+int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd);
+void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd);
+
+/* One ES ioctlv on the game's /dev/es, made as libogc's es.c makes it:
+ * every argument is a vector of its own, and some answers (a content's fd,
+ * the bytes read, the new position) are the call's result. 1 when the
+ * card answers it (the out vectors hold the answer and `*result` the
+ * call's result), 0 when it goes to IOS (another title, another request,
+ * or another layout). */
+int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t request, uint32_t in_count,
+                 uint32_t out_count, uint32_t vectors, uint32_t* result);
 
 /* Savegame FS interception state. Lives in a loader-owned block (MEM2
  * data area on the console, 32-byte aligned) so struct rt_context stays
@@ -484,8 +634,6 @@ struct rt_fs_state {
     uint32_t transfers;            /* SD requests issued for FS operations */
     uint32_t failures;             /* of those, refused or failed */
     uint32_t deferred;             /* results carried by a null round trip */
-    uint32_t inline_deliveries;    /* retained ABI counter: always zero; callbacks are never inline */
-    uint32_t delivery_failures;    /* null delivery refused after retries; engine failed closed */
     uint32_t queued;               /* async arrivals queued behind a busy engine */
     uint32_t waits;                /* sync arrivals that waited */
     uint32_t wait_timeouts;        /* of those, answered -114 after RT_FS_WAIT_TICKS */
@@ -540,10 +688,9 @@ struct rt_fs_state {
     struct rt_ioctlv dvec[4] __attribute__((aligned(32)));      /* the clone's ReadDir vectors */
     uint8_t bounce[RT_FS_BOUNCE_BYTES] __attribute__((aligned(32)));
     struct rt_cardlog cardlog __attribute__((aligned(32)));  /* one sector, DMAed to the card */
-    /* Savegame redirection only, from here to the end: the imports'
-     * buffers. With no save directory served (the file
-     * device alone) nothing classifies as inside it, so no import or clone
-     * runs, and the loader leaves this tail out. */
+    /* DLC stays in the fixed part even when no save folder is served. */
+    struct rtdlc_state dlc;
+    /* The loader omits this tail when no save folder needs imports or clones. */
     uint8_t import[RT_FS_IMPORT_BYTES] __attribute__((aligned(32)));
     /* The synchronous import's stage/backup/rename paths. They cannot live
      * on the stack like the job's can in its record: the engine only ever
@@ -567,16 +714,31 @@ static inline uint32_t rt_fs_state_bytes(uint32_t savegame, uint32_t clone) {
 
 /* RVZ games. Group table entries (8 bytes, big endian, the loader's
  * copy of the RVZ's own table for the game partition's groups in data
- * order): the file offset / 4, then the stored size with two flags. */
+ * order): the file offset / 4, then the stored size with three flags.
+ * An ISO or WBFS game from a network share is read the same way: each of
+ * its groups is one or more of the disc's clusters as they are stored,
+ * encrypted, which the runtime decrypts instead of decoding. */
 #define RT_RVZ_MAGIC 0x5257525Au           /* 'RWRZ' */
+/* Ten seconds at the Wii's 60.75 MHz time base: allow a slow share, but
+ * return a disc error when a sleeping PC or lost Wi-Fi stops a READ. */
+#define RT_RVZ_NET_READ_TICKS 607500000u
 #define RT_RVZ_COMPRESSED 0x80000000u      /* stored with Zstandard */
 #define RT_RVZ_PACKED 0x40000000u          /* RVZ packing after the exception lists */
-#define RT_RVZ_SIZE_MASK 0x3FFFFFFFu
+#define RT_RVZ_ENCRYPTED 0x20000000u       /* whole 0x8000-byte clusters as on the disc */
+#define RT_RVZ_SIZE_MASK 0x1FFFFFFFu
 #define RT_RVZ_ENTRIES_PER_SECTOR 64u
 #define RT_RVZ_MAX_EXTENTS 1024u           /* pieces of the RVZ file on the card */
 #define RT_RVZ_TABLE_EXTENTS 32u           /* pieces of the file holding the group table */
-#define RT_RVZ_REQUEST_SECTORS 64u         /* one SD request moves at most 32 KiB */
+#define RT_RVZ_REQUEST_SECTORS 128u        /* one card request moves at most 64 KiB */
+#define RT_RVZ_USB_REQUEST_SECTORS 64u     /* d2x's USB driver takes at most 32 KiB per read */
 #define RT_RVZ_NO_GROUP 0xFFFFFFFFu
+/* A Wii disc's cluster (https://wiibrew.org/wiki/Wii_disc): 0x400 bytes of
+ * hashes, whose bytes 0x3D0 to 0x3DF (still encrypted) are the IV for
+ * the 0x7C00 bytes of data after them. */
+#define RT_CLUSTER_BYTES 0x8000u
+#define RT_CLUSTER_HASH_BYTES 0x400u
+#define RT_CLUSTER_DATA_BYTES 0x7C00u
+#define RT_CLUSTER_IV_AT 0x3D0u
 
 /* One piece of a file on the card: `count` sectors of the file from
  * `file_sector` lie at `device_sector`. */
@@ -588,6 +750,28 @@ struct rt_rvz_extent {
 
 /* Lives in the loader's MEM2 data block; the context holds its address.
  * The buffers are separate blocks there (32-byte aligned, IOS DMA). */
+#define RT_RVZ_NET_SLOTS 6u
+#define RT_RVZ_NET_STREAMS 4u
+
+struct rt_rvz_net_cache {
+    uint32_t sector;
+    uint32_t bytes;
+    uint32_t target;
+    uint32_t age;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    uint32_t first_group;
+    uint32_t unused[2]; /* relative to first_group, independent of the held table */
+#endif
+};
+
+struct rt_rvz_net_stream {
+    uint64_t start;
+    uint64_t end;
+    uint32_t stride;
+    uint32_t reads; /* successful continuations, capped at two */
+    uint32_t age;
+};
+
 struct rt_rvz_state {
     uint32_t magic;               /* RT_RVZ_MAGIC */
     /* The game partition (loader-filled). Offsets and sizes in KiB: all
@@ -599,21 +783,32 @@ struct rt_rvz_state {
     uint32_t first_groups;        /* groups before `split_kib` */
     uint32_t group_count;         /* entries in the group table */
     uint32_t lists;               /* hash exception lists at the start of each group */
-    uint32_t stored_bytes;        /* size of stored_buffer (0: no group is compressed) */
+    uint32_t stored_bytes;        /* stored_buffer capacity for compressed, encrypted or speculative bytes */
     uint32_t group_bytes;         /* size of group_buffer */
-    uint32_t stored_buffer;       /* a compressed group as stored */
+    uint32_t stored_buffer;       /* compressed/encrypted bytes; on a share, adjacent groups may share a fetch */
     uint32_t group_buffer;        /* a group decoded (or stored uncompressed) */
-    uint32_t dctx_buffer;         /* the Zstandard decoder's workspace */
+    uint32_t dctx_buffer;         /* the Zstandard decoder's workspace; for an ISO or WBFS
+                                   * (RT_RVZ_ENCRYPTED groups) the AES tables (rtaes.h) */
     uint32_t dctx_bytes;
+    uint8_t title_key[16];        /* the game partition's title key, decrypted (ISO or WBFS
+                                   * only); the loader's copy, never logged */
     uint32_t table_sector;        /* the table's first sector inside its file */
     uint32_t extent_count;
     uint32_t table_extent_count;
     uint32_t on_usb;              /* 1: the RVZ is on the USB drive, read through the context's
                                    * usb_fd (d2x's /dev/usb2); 0: on the card (sdio_fd). The
                                    * group table is always on the card. */
+    uint32_t on_net;              /* 1: the RVZ is on a network share, read through `net` on
+                                   * net_fd (IOS's /dev/net/ip/top) with the connection the loader
+                                   * opened (rtnet.h). The group table is still on the card. */
+    uint32_t net_fd;
+    uint64_t net_file_bytes;      /* the RVZ's size: a read stops at its end */
+    uint32_t net_max_read;        /* the biggest READ the server takes: whole sectors,
+                                   * 512 to RTNET_MAX_READ (SMB's MaxReadSize) */
     /* Runtime state. */
-    uint32_t dctx;                /* the decoder, set up at the first compressed group; 0 = not yet */
-    uint32_t busy;                /* a read is being served (the cache and the fetch are one) */
+    uint32_t dctx;                /* the decoder, set up at the first compressed group (or the
+                                   * AES tables at the first encrypted one); 0 = not yet */
+    uint32_t busy;                /* a game read is being served; net_ahead owns speculation separately */
     uint32_t cached_group;        /* RT_RVZ_NO_GROUP: none */
     uint32_t cached_data;         /* address of its exception lists */
     uint32_t cached_bytes;        /* bytes from there */
@@ -631,6 +826,29 @@ struct rt_rvz_state {
     uint32_t fetch_done;          /* sectors landed */
     uint32_t fetch_last;          /* sectors of the request in flight */
     uint32_t fetch_target;        /* where they land */
+    uint32_t fetch_skip;          /* bytes before this group in the fetched buffer */
+    uint64_t net_read_end;        /* end of the current partition read */
+    uint32_t net_sequential;      /* this read follows the previous successful read */
+    uint32_t net_ahead;           /* pending slot + 1 owning the speculative fetch; 0: none */
+    uint32_t net_waiter;          /* pending slot + 1 waiting for that fetch; 0: none */
+    uint32_t net_slot_bytes;
+    uint32_t net_slot;            /* cache slot reserved by the transport */
+    uint32_t net_age;             /* LRU clock; unsigned differences handle wrapping */
+    uint32_t net_stream;          /* current read's stream slot */
+    uint64_t net_read_start;
+    struct rt_rvz_net_cache net_cache[RT_RVZ_NET_SLOTS];
+    struct rt_rvz_net_stream net_streams[RT_RVZ_NET_STREAMS];
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    /* Test-only, modulo 2^32. Time uses the 60.75 MHz Wii time base. */
+    uint32_t net_test_reads;
+    uint32_t net_test_bytes;
+    uint32_t net_test_ahead_reads;
+    uint32_t net_test_ahead_hits;
+    uint32_t net_test_ahead_misses;
+    uint32_t net_test_wait_ticks;
+    uint32_t net_test_wait_start;
+    uint32_t net_test_waiting;
+#endif
     /* Counters. */
     uint32_t reads;               /* DVDLowReads served */
     uint32_t groups_loaded;       /* groups fetched and decoded */
@@ -639,12 +857,25 @@ struct rt_rvz_state {
     uint32_t failures;            /* reads answered with RT_DI_ERROR */
     uint32_t past_end;            /* of those, reads past the partition's data */
     uint32_t busy_refusals;       /* of those, reads that arrived while another was served */
-    uint32_t decode_ticks;        /* time base ticks spent decoding, wraps */
     uint32_t last_error;          /* a code for the last failure (rt_hook.c) */
     /* The read of the card waiting for a savegame command (RT_PHASE_RVZ_WAIT). */
     uint32_t wait_sector;
     uint32_t wait_target;
     uint32_t wait_how;            /* its phase << 16 | sectors */
+    /* The network READ in flight (on_net). */
+    uint32_t net_request_len;     /* bytes of the request */
+    uint32_t net_sent;            /* of those, sent */
+    uint32_t net_want;            /* data bytes it asks for */
+    uint32_t net_start_ticks;     /* this READ's deadline includes sending and every reply fragment */
+    uint32_t net_broken;          /* a reply went wrong: the connection is out of step, so every
+                                   * read after fails at once instead of reading the wrong bytes */
+    int32_t net_last;             /* the last network result: a socket error, or rtnet's */
+    uint32_t net_reads;           /* READs answered */
+    uint32_t net_poll_events;     /* wanted readiness, kept apart from IOS's output */
+    uint32_t net_params[10] __attribute__((aligned(32)));  /* sendto's and recv's parameter block */
+    uint32_t net_poll[8] __attribute__((aligned(32)));     /* one pollsd, alone on its cache line */
+    uint8_t net_request[RTNET_REQUEST_BYTES] __attribute__((aligned(32)));
+    struct rtnet_conn net;
     uint32_t entries[RT_RVZ_ENTRIES_PER_SECTOR * 2] __attribute__((aligned(32)));  /* one table sector */
     uint32_t status[8] __attribute__((aligned(32)));  /* the null round trip's out word */
     rtrvz_junk junk;
@@ -717,7 +948,6 @@ struct rt_context {
     uint32_t magic;               /* RT_CONTEXT_MAGIC (non-zero so the struct lives in .data) */
     uint32_t flags;               /* RT_FLAG_* */
     uint32_t gecko_channel;       /* EXI channel of the USB Gecko (1 = memory card slot B) */
-    uint32_t original_ioctl_async; /* address of the hooked IOS_IoctlAsync, for diagnostics */
     /* Counters, updated by the hook. */
     uint32_t ioctl_async_calls;   /* every IOS_IoctlAsync call seen */
     uint32_t di_reads;            /* DVDLowRead (ioctl 0x71) calls */
@@ -782,7 +1012,7 @@ typedef char rt_pending_layout[(offsetof(struct rt_context, pending) % 32u == 0 
  * the console, wider on the host where this is unit-tested). May rewrite
  * the callback and user data (the trampoline restores the registers from
  * this array). Returns 0 to let the original function run, non-zero to
- * return `*result` to the caller instead (unused so far).
+ * return `*result` to the caller instead.
  */
 int rt_on_ioctl_async(struct rt_context* ctx, uintptr_t* args, uint32_t* result);
 
@@ -835,6 +1065,7 @@ int rt_is_di_read(uint32_t ioctl, const uint32_t* in, uint32_t in_len);
 uint32_t rt_checksum(const uint8_t* bytes, uint32_t length); /* h = h * 31 + byte */
 
 #ifndef RT_TARGET_PPC
+extern uint32_t rt_host_rvz_ticks; /* the RVZ clock, advanced by host tests */
 /* Host stand-ins for the game's IOS_IoctlvAsync and the unhooked
  * IOS_IoctlAsync (the console calls through rt_context.ioctlv_async and
  * di_read_entry). Tests set them; they return the IPC result. */
@@ -850,8 +1081,7 @@ extern int32_t (*rt_host_ioctl_async)(uint32_t fd, uint32_t ioctl, uint32_t* in,
  * the test's fake IOS records the request and later calls
  * rt_on_fs_complete with the tag; they return 0 when accepted, negative
  * when refused. Wait: the test's chance to run its fake IOS while a sync
- * arrival waits for the engine. Game callback: observes an inline
- * delivery (the last resort). Null stand-ins refuse. */
+ * arrival waits for the engine. Null stand-ins refuse. */
 extern int32_t (*rt_host_fs_transfer)(uint32_t lba, uint32_t count, uint32_t buffer, uint32_t is_write);
 extern int32_t (*rt_host_fs_issue)(uint32_t lba, uint32_t count, uint32_t buffer, uint32_t is_write, void* tag);
 extern int32_t (*rt_host_fs_defer)(void* tag);
@@ -876,7 +1106,6 @@ extern int32_t (*rt_host_fs_ioctl_async)(int32_t fd, uint32_t request, uint32_t 
  * at rt_restart.block, a 32-bit address; a host test points here instead. */
 extern struct rt_restart_block* rt_host_restart_block;
 extern int rt_host_fs_in_thread; /* 1: hooks run as on a thread (interrupts on); 0: as from an IPC callback */
-extern void (*rt_host_game_callback)(uint32_t cb, int32_t result, uint32_t user_data);
 #endif
 
 #ifdef __cplusplus

@@ -5,35 +5,14 @@
 #include <algorithm>
 #include <map>
 
+#include "codescan.hpp"
 #include "gc_video.h"
 
 namespace riftwii {
 namespace {
 
-// The game's code as words by address.
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-    bool has(std::uint32_t a) const { return find(a) != nullptr; }
-    std::uint32_t at(std::uint32_t a) const {
-        const std::uint8_t* p = find(a);
-        if (p == nullptr) return 0;
-        return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    template <class F>
-    void each(F f) const {
-        for (const CodeRange& r : text_)
-            for (std::uint32_t i = 0; i + 4 <= r.size; i += 4) f(r.address + i, at(r.address + i));
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t a) const {
-        for (const CodeRange& r : text_)
-            if (a >= r.address && a + 4 <= r.address + r.size) return r.bytes + (a - r.address);
-        return nullptr;
-    }
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 unsigned opcode(std::uint32_t w) { return w >> 26; }
 unsigned reg_d(std::uint32_t w) { return (w >> 21) & 31; }
@@ -72,15 +51,6 @@ bool takes_bit(const Words& code, std::uint32_t a, std::uint32_t take) {
     return false;
 }
 
-// `bl` (opcode 18, link set, not absolute) and where it goes; 0 for any
-// other word.
-std::uint32_t bl_target(std::uint32_t at, std::uint32_t w) {
-    if (opcode(w) != 18 || (w & 3) != 1) return 0;
-    std::int32_t offset = static_cast<std::int32_t>(w & 0x03FFFFFC);
-    if (offset & 0x02000000) offset -= 0x04000000;
-    return at + static_cast<std::uint32_t>(offset);
-}
-
 bool is_extsb_of(std::uint32_t w, unsigned source) {
     return opcode(w) == 31 && ((w >> 1) & 0x3FF) == 954 && reg_d(w) == source;  // extsb rA,rS: rS in rD's field
 }
@@ -99,7 +69,79 @@ constexpr std::uint16_t kSharpHigh1 = 0x5400, kSharpLow1 = 0x0015;
 // writes the sample pattern (four registers) between them.
 constexpr std::uint32_t kTestReach = 0x80;
 
+// A later SDK's GXGetFifoPtrs (Puyo Pop Fever) with no GXSaveCPUFifo of
+// the shape above to vouch for the PI global: the write pointer is read
+// only here, in the block for the CPU's FIFO, between the two
+// comparisons of the FIFO asked about with the CPU's and the GP's:
+//     lwz r0,cpu(r13); cmplw r3,r0; bne next
+//     lwz r6,pi(r13); lwz r0,20(r6); rlwinm r6,r0,0,6,4
+//     addis r0,r6,0x8000; stw r0,24(r3)
+//     next: lwz r0,gp(r13); cmplw r3,r0; bne ...
+// The game keeps that pointer as each frame's end and waits for the GP's
+// read pointer to reach it: with the Wii's wrap flag left in, it never
+// does once the FIFO has wrapped, and the game stops on a still picture
+// (its memory card screen on a real Wii). Exactly one, or nothing.
+std::vector<GcFifoFix> find_gc_fifo_ptrs_fix(const Words& code) {
+    std::vector<GcFifoFix> fixes;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (word != 0x54060188 || address < 20) return;
+        const bool cpu_test = (code.at(address - 20) & 0xFFFF0000) == 0x800D0000 &&
+                              code.at(address - 16) == 0x7C030040 && code.at(address - 12) == 0x40820018;
+        const bool read = (code.at(address - 8) & 0xFFFF0000) == 0x80CD0000 && code.at(address - 4) == 0x80060014 &&
+                          code.at(address + 4) == 0x3C068000 && code.at(address + 8) == 0x90030018;
+        const bool gp_test = (code.at(address + 12) & 0xFFFF0000) == 0x800D0000 &&
+                             code.at(address + 16) == 0x7C030040 &&
+                             (code.at(address + 20) & 0xFFFF0003) == 0x40820000;
+        if (cpu_test && read && gp_test) fixes.push_back({address, 0x540600C2});
+    });
+    if (fixes.size() != 1) return {};
+    return fixes;
+}
+
 }  // namespace
+
+std::vector<GcFifoFix> find_gc_fifo_fixes(const std::vector<CodeRange>& text) {
+    const Words code(text);
+    std::vector<GcFifoFix> fixes;
+
+    // GXSaveCPUFifo reads base, end and write pointer from one PI global.
+    // Require all three before trusting that global in the other readers.
+    std::uint32_t pi_load = 0;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (word != 0x54030188 || address < 40) return;
+        const std::uint32_t load = code.at(address - 8);
+        if ((load & 0xFFFF0000) != 0x806D0000 || code.at(address - 4) != 0x80030014) return;
+        if (code.at(address - 40) != load || code.at(address - 36) != 0x8063000C ||
+            code.at(address - 32) != 0x3C038000 || code.at(address - 28) != 0x901E0000 ||
+            code.at(address - 24) != load || code.at(address - 20) != 0x80630010 ||
+            code.at(address - 16) != 0x3C038000 || code.at(address - 12) != 0x901E0004 ||
+            code.at(address + 4) != 0x3C038000 || code.at(address + 8) != 0x901E0018) return;
+        pi_load = load;
+        fixes.push_back({address, 0x540300C2});
+    });
+    if (fixes.empty()) return find_gc_fifo_ptrs_fix(code);
+    if (fixes.size() != 1) return {};
+
+    // Hollywood's wrap flag is bit 29, not 26. Leaving it in the pointer
+    // makes a negative write-minus-read positive: Super Monkey Ball skips
+    // adding the ring size and stalls at overflow. Clear it in both pointer
+    // readers and extract it separately in GXEndDisplayList. Leave stores alone.
+    const std::uint32_t global = immediate(pi_load);
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (address < 12) return;
+        if (word == 0x54060188 && code.at(address - 8) == (0x80CD0000 | global) &&
+            code.at(address - 4) == 0x80060014 && code.at(address + 4) == 0x3C068000 &&
+            code.at(address + 8) == 0x90030018) {
+            fixes.push_back({address, 0x540600C2});
+        }
+        if (word == 0x541E37FE && code.at(address - 12) == (0x808D0000 | global) &&
+            code.at(address - 8) == 0x7FE3FB78 && code.at(address - 4) == 0x80040014 &&
+            (code.at(address + 4) & 0xFC000003) == 0x48000001) {
+            fixes.push_back({address, 0x541E1FFE});
+        }
+    });
+    return fixes;
+}
 
 GcCopyFilterSwitch find_gc_copy_filter_switch(const std::vector<CodeRange>& text) {
     const Words code(text);
@@ -368,26 +410,6 @@ std::uint32_t gc_tlut_li_for(std::uint32_t stale_word) {
     // the second shape's `lwz rA,4(r3)` (target).
     const unsigned kept = reg_d(stale_word);
     return (14u << 26) | (kept << 21);  // addi rA,0,0
-}
-
-std::vector<std::uint32_t> patch_gc_tlut(const std::vector<CodeRange>& text) {
-    const GcTlutSites sites = find_gc_tlut_sites(text);
-    for (std::uint32_t at : sites.stale) {
-        for (const CodeRange& range : text) {
-            if (at < range.address || at + 4 > range.address + range.size) continue;
-            std::uint8_t* bytes = const_cast<std::uint8_t*>(range.bytes + (at - range.address));
-            const std::uint32_t old =
-                (std::uint32_t(bytes[0]) << 24) | (std::uint32_t(bytes[1]) << 16) |
-                (std::uint32_t(bytes[2]) << 8) | bytes[3];
-            const std::uint32_t patched = gc_tlut_li_for(old);
-            bytes[0] = static_cast<std::uint8_t>(patched >> 24);
-            bytes[1] = static_cast<std::uint8_t>(patched >> 16);
-            bytes[2] = static_cast<std::uint8_t>(patched >> 8);
-            bytes[3] = static_cast<std::uint8_t>(patched);
-            break;
-        }
-    }
-    return sites.stale;
 }
 
 }  // namespace riftwii

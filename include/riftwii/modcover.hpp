@@ -18,11 +18,16 @@
 // single match counts. Never a guess: none, or more than one, is no cover.
 namespace riftwii {
 
+struct Profile;
+
 // One of GameTDB's custom games: its ID and its English title.
 struct CustomGame {
     std::string id;
     std::string title;
 };
+
+const CustomGame* find_gametdb_entry(const std::vector<CustomGame>& entries, const std::string& id);
+std::string profile_cover_id(const std::vector<CustomGame>& entries, const Profile& profile);
 
 // Network data, bounded: Mario Kart Wii alone had about 400 custom entries
 // in 2026, of about 60 bytes a line in the file below.
@@ -45,7 +50,14 @@ bool parse_wiitdb_custom(const std::string& block, CustomGame& out);
 // goes past the bounds; the reader takes at most those.
 // `written`, when given: how many entries went in (fewer than given when
 // some were not valid or the bounds cut the list).
-std::string serialize_custom_games(const std::vector<CustomGame>& games, std::size_t* written = nullptr);
+// `made_for`: the games' first four characters the list was read for
+// (custom_prefixes of them), kept on a "# for:" comment line so a later
+// start can tell when a game it didn't cover has come (a drive mounted late).
+std::string serialize_custom_games(const std::vector<CustomGame>& games, std::size_t* written = nullptr,
+                                   const std::set<std::string>& made_for = {});
+// The "# for:" line's prefixes; false when the list has none (made by an
+// older RiftWii) or it isn't one the writer makes.
+bool custom_games_made_for(const std::string& text, std::set<std::string>& out);
 // `damaged`, when given: set when a line (not blank, not a comment) isn't
 // one the writer makes, or comes after the first kMaxCustomGames. The rest is still read, but a list with a line
 // missing could make one mod look like the only match.
@@ -113,6 +125,25 @@ struct TileArtOrder {
 // memory comes before the game's 3D cover or box (CoverBeforeBox).
 TileArtOrder tile_art_order(bool is_tile, bool own_png_for_tile, bool flat_first);
 
+// The player's own full box and 3D cover, as their own flat cover (#384):
+// a PNG beside the pictures RiftWii stores, named as those are (a game's
+// ID, or a mod tile's key). sd:/riftwii/boxes/<name>.png is a full cover
+// scan laid out as GameTDB's (back, spine, front); sd:/riftwii/covers3d/
+// <name>.png a 3D cover picture as GameTDB's. Each is cut once into
+// "<name>.own.rw2" or ".own.rw3" beside it and comes before every other
+// box or 3D cover of its tile or game: a mod tile's own needs no GameTDB
+// entry, so a tile can be called anything.
+//
+// Which PNG a cut copy was made from: its size and modification time,
+// kept beside the cut copy as "<name>.own.src". Size and time rather than
+// "newer than the cut": a picture copied in from a PC keeps its own,
+// often older, time, and FAT keeps times to two seconds.
+std::string own_art_stamp(long long png_size, long long png_time);
+// Whether the PNG has to be cut (again): it is there, and there is no cut
+// copy, or the cut copy was made from another PNG (`cut_stamp`, read from
+// "<name>.own.src", differs from `png_stamp`, or is empty: no note).
+bool own_art_needs_cut(bool png_there, const std::string& png_stamp, bool cut_there, const std::string& cut_stamp);
+
 // The boxes a game page downloads for its tile, each once a visit: by name
 // and, for a mod tile, the GameTDB entry it matches, so a box still wanted
 // after its answer (no answer, a renamed tile's old entry's) is never asked
@@ -140,11 +171,6 @@ public:
     // page, maybe back to the one it had): what was asked for it is
     // forgotten, and a download already running for it is waited out.
     void retry_tile(const std::string& name);
-    // Back from the Mods page of the mod tile `name`: a fresh look at its
-    // box (retry_tile) only when a rename there changed its GameTDB match
-    // (`match_changed`, even back to the one it had), so unanswered tries
-    // can't pile up and stop the box downloads. True when it retries.
-    bool back_from_mods(const std::string& name, bool match_changed);
 
 private:
     std::set<std::string> asked_;

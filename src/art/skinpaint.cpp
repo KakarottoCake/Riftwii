@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/skinpaint.hpp"
+#include "riftwii/artmath.hpp"
 
 #include "riftwii/inputicons.hpp"
+#include "disccase_data.hpp"
 
 #include <cmath>
 #include <algorithm>
@@ -24,7 +26,7 @@ struct Painter {
           bar(ToRgba(t.colors.bar)), banner_stripe(ToRgba(t.colors.banner_stripe)),
           backdrop(ToRgba(t.colors.backdrop)), backdrop_stripe(ToRgba(t.colors.backdrop_stripe)),
           shelf(ToRgba(t.colors.shelf)), shelf_edge(ToRgba(t.colors.shelf_edge)), corners(t.corners),
-          stripes(t.stripes), grain(t.shelf_grain), dials(t.clock_dials), gloss(t.gloss), bump(t.bar_bump), ios6(t.home_ios6), clock(ToRgba(t.colors.clock)) {
+          stripes(t.stripes), grain(t.shelf_grain), dials(t.clock_dials), gloss(t.gloss), ios6(t.home_ios6), clock(ToRgba(t.colors.clock)) {
         const ThemeColor* p[4] = {&t.colors.pointer1, &t.colors.pointer2, &t.colors.pointer3, &t.colors.pointer4};
         for (int i = 0; i < 4; ++i) pointer[i] = ToRgba(*p[i]);
     }
@@ -32,7 +34,7 @@ struct Painter {
     Rgba card, edge, edge_strong, shadow, accent, glow, glyph, chip_on, chip_off, chip_off_edge, switch_off, bar,
         banner_stripe, backdrop, backdrop_stripe, pointer[4], shelf, shelf_edge;
     float corners;
-    bool stripes, grain, dials, gloss, bump, ios6;
+    bool stripes, grain, dials, gloss, ios6;
     Rgba clock;
 
     // A glossy theme's shine: the top half of a shape, white fading down.
@@ -75,7 +77,7 @@ struct Painter {
         for (int row = 0; row < horizon + 2; ++row) {
             const float yy = row + 0.5f;  // the row's middle, from the light's top
             float cut = 0;  // how far the rounded corners take in from each side
-            if (yy < r) cut = r - std::sqrt(std::max(0.0f, r * r - (r - yy) * (r - yy)));
+            if (yy < r) cut = r - art_sqrt(std::max(0.0f, r * r - (r - yy) * (r - yy)));
             int alpha = 0;
             if (row < horizon) {
                 alpha = top - (top * 9 / 20) * row / std::max(1, horizon - 1);
@@ -122,21 +124,17 @@ struct Painter {
     // accent, a broad gloss, a darker tint for the edge.
     Canvas HomeButton(bool over) const {
         if (ios6) return IosButton(over, false);
-        const auto mix = [](Rgba a, Rgba b, float k) {
-            const auto m = [k](std::uint8_t x, std::uint8_t y) { return static_cast<std::uint8_t>(x + (y - x) * k); };
-            return Rgba{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 255};
-        };
         const int w = 248, h = 72, margin = 8;
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = margin, y = margin, r = h / 2.0f;
         // Pale whatever the theme, as the Wii's (its bars are black on every theme).
-        const Rgba fill = mix(Rgba{255, 255, 255, 255}, accent, over ? 0.32f : 0.22f);
+        const Rgba fill = Mix(Rgba{255, 255, 255, 255}, accent, over ? 0.32f : 0.22f);
         if (over) c.shadow(x - 1, y - 1, w + 2.0f, h + 2.0f, r + 1, margin - 1.0f, glow, 2.0f);
         c.shadow(x + 2, y + 4, static_cast<float>(w), static_cast<float>(h), r, 5, Rgba{0, 0, 0, 120}, 3.0f);
         c.rounded_gradient(x, y, static_cast<float>(w), static_cast<float>(h), r, Shade(fill, 1.04f), Shade(fill, 0.90f));
         c.rounded_gradient(x + 10, y + 4, w - 20.0f, h * 0.42f, r - 8, Rgba{255, 255, 255, 170}, Rgba{255, 255, 255, 30});
         c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), r, over ? 3.0f : 1.5f,
-                         over ? accent : mix(accent, Rgba{0, 0, 0, 255}, 0.25f));
+                         over ? accent : Mix(accent, Rgba{0, 0, 0, 255}, 0.25f));
         return c;
     }
 
@@ -242,21 +240,17 @@ struct Painter {
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = static_cast<float>(margin), y = static_cast<float>(margin);
         radius = R(radius);
-        const auto shade = [](Rgba v, float k, std::uint8_t a) {
-            const auto ch = [k](std::uint8_t q) { return static_cast<std::uint8_t>(std::min(255.0f, q * k)); };
-            return Rgba{ch(v.r), ch(v.g), ch(v.b), a};
-        };
-        c.rounded_gradient(x, y, static_cast<float>(w), static_cast<float>(h), radius, shade(backdrop, 0.97f, 255),
-                           shade(backdrop, 1.02f, 255));
+        c.rounded_gradient(x, y, static_cast<float>(w), static_cast<float>(h), radius, Shade(backdrop, 0.97f, 255),
+                           Shade(backdrop, 1.02f, 255));
         for (int yy = margin + 3; yy < margin + h - 3; yy += 3)
-            c.rect(x + 3, static_cast<float>(yy), w - 6.0f, 1, shade(backdrop, 0.90f, 70));
-        c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, shade(edge, 1.0f, 200));
+            c.rect(x + 3, static_cast<float>(yy), w - 6.0f, 1, Shade(backdrop, 0.90f, 70));
+        c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, Shade(edge, 1.0f, 200));
         c.rounded_border(x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f, std::max(0.0f, radius - 1.5f), 1.5f, Rgba{0, 0, 0, 18});
         return c;
     }
 
     // A card: shadow, body, border; `over` adds the accent outline and glow.
-    Canvas Card(int w, int h, int margin, float radius, bool over, bool primary = false) const {
+    Canvas Card(int w, int h, int margin, float radius, bool over) const {
         // GX textures come in 4x4 tiles: pad right and bottom to fit.
         Canvas c((w + 2 * margin + 3) & ~3, (h + 2 * margin + 3) & ~3);
         const float x = static_cast<float>(margin), y = static_cast<float>(margin);
@@ -266,8 +260,8 @@ struct Painter {
         c.shadow(x, y + 2, static_cast<float>(w), static_cast<float>(h), radius, 4, shadow, 3.0f);
         c.rounded_rect(x, y, static_cast<float>(w), static_cast<float>(h), radius, card);
         Shine(c, x, y, static_cast<float>(w), static_cast<float>(h), radius);
-        if (over || primary) {
-            c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, primary ? 3.0f : 2.5f, accent);
+        if (over) {
+            c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 2.5f, accent);
         } else {
             c.rounded_border(x, y, static_cast<float>(w), static_cast<float>(h), radius, 1.5f, edge);
         }
@@ -276,10 +270,6 @@ struct Painter {
 
     Canvas Round(bool over) const {
         Canvas c(80, 80);
-        const auto shade = [](Rgba v, float k) {
-            const auto ch = [k](std::uint8_t x) { return static_cast<std::uint8_t>(std::min(255.0f, x * k)); };
-            return Rgba{ch(v.r), ch(v.g), ch(v.b), v.a};
-        };
         // Soft all round, the shadow a little lower: a hard dark circle a
         // pixel past the rim, under a dark edge, showed as a rough grey
         // border (uneven, thicker at the foot) on a tester's TV.
@@ -287,7 +277,7 @@ struct Painter {
         c.shadow(3, 4, 74, 74, 37, 2.5f, shadow, 2.0f);
         // The rim: the card's colour shaded top to bottom, a clear edge the
         // same all round it and a white line just inside.
-        c.rounded_gradient(3, 3, 74, 74, 37, shade(card, 1.0f), shade(card, 0.86f));
+        c.rounded_gradient(3, 3, 74, 74, 37, Shade(card, 1.0f), Shade(card, 0.86f));
         // Its edges fade over a pixel each side, so the line reads soft on
         // a TV rather than cut out. Darkened toward the theme's shadow, not
         // black, so it keeps the theme's hue (black made Bookshelf's olive
@@ -303,13 +293,13 @@ struct Painter {
         if (card.r + card.g + card.b > 3 * 128) c.ring(40, 40, 34, 1.0f, Rgba{255, 255, 255, 150});
         // The accent's ring, and the face inside it, light at the top.
         c.ring(40, 40, 31.5f, over ? 4.0f : 3.2f, accent);
-        c.rounded_gradient(11.5f, 11.5f, 57, 57, 28.5f, shade(card, 1.04f), shade(card, 0.90f));
+        c.rounded_gradient(11.5f, 11.5f, 57, 57, 28.5f, Shade(card, 1.04f), Shade(card, 0.90f));
         // The gloss: an oval of light over the face's top, inside the face,
         // brightest at the top and gone before the middle, soft all round.
         for (int y = 11; y < 42; ++y)
             for (int x = 11; x < 69; ++x) {
                 const float px = x + 0.5f, py = y + 0.5f;
-                const float inFace = std::clamp(27.0f - std::hypot(px - 40, py - 40), 0.0f, 1.5f) / 1.5f;
+                const float inFace = std::clamp(27.0f - art_hypot(px - 40, py - 40), 0.0f, 1.5f) / 1.5f;
                 const float ex = (px - 40) / 25.0f, ey = (py - 26) / 14.0f;
                 const float inOval = std::clamp((1.0f - (ex * ex + ey * ey)) * 3.0f, 0.0f, 1.0f);
                 const float down = std::clamp(1.0f - (py - 12) / 28.0f, 0.0f, 1.0f);
@@ -412,12 +402,13 @@ struct Painter {
     // A disc seen from above, `size` across: silver with a faint rainbow
     // that turns with the angle, two bright sweeps where the light catches
     // it, fine tracks, a darker rim, the clear hub and its hole.
-    static Canvas GlossyDisc(int size) {
+    static Canvas Disc() {
+        constexpr int size = 40;
         Canvas c(size, size);
         const float mid = (size - 1) / 2.0f, rim = size / 2.0f - 0.8f;
         for (int y = 0; y < size; ++y)
             for (int x = 0; x < size; ++x) {
-                const float dx = x - mid, dy = y - mid, r = std::sqrt(dx * dx + dy * dy);
+                const float dx = x - mid, dy = y - mid, r = art_sqrt(dx * dx + dy * dy);
                 const float t = r / rim;
                 // Coverage at the outer edge and at the hole's.
                 const float cover = std::clamp(rim + 0.5f - r, 0.0f, 1.0f) * std::clamp(r - rim * 0.075f + 0.5f, 0.0f, 1.0f);
@@ -461,38 +452,157 @@ struct Painter {
         return c;
     }
 
-    Canvas Disc() const { return GlossyDisc(40); }
-
-    // The disc drive's box: a pale blue case like a drive's front, the
-    // slot across its top, the disc behind the clear sleeve, the sleeve
-    // catching the light from the top left.
-    Canvas DiscCase() const {
-        Canvas c(128, 176);
-        c.rounded_gradient(0, 0, 128, 176, 7, rgba(0xEEF4FB), rgba(0xB7CCE6));
-        c.rounded_border(0, 0, 128, 176, 7, 2, rgba(0x8EA8C8));
-        // The drive: a blue band with its slot.
-        c.rounded_gradient(7, 8, 114, 30, 5, rgba(0x4C8FE0), rgba(0x2C63B0));
-        c.rounded_rect(18, 21, 92, 5, 2.5f, rgba(0x163A6E));
-        c.rect(22, 22, 84, 1, rgba(0xFFFFFF, 70));
-        // The disc, half out of the slot's way.
-        const Canvas disc = GlossyDisc(108);
-        const int ox = 10, oy = 56;
-        for (int y = 0; y < disc.height(); ++y)
-            for (int x = 0; x < disc.width(); ++x) {
-                const Rgba s = disc.at(x, y);
-                if (s.a == 0) continue;
-                const Rgba d = c.at(ox + x, oy + y);
-                const int a = s.a;
-                c.put(ox + x, oy + y,
-                      Rgba{static_cast<std::uint8_t>((s.r * a + d.r * (255 - a)) / 255),
-                           static_cast<std::uint8_t>((s.g * a + d.g * (255 - a)) / 255),
-                           static_cast<std::uint8_t>((s.b * a + d.b * (255 - a)) / 255), d.a});
+    // The Rift Store's button on Home's bar: Lucide's "shopping-bag" icon
+    // (ISC license, https://lucide.dev, NOTICE.md), its outline on Lucide's
+    // 24-unit grid drawn 2 pixels in on the menu icons' 28-pixel square,
+    // in the glyph colour as the other bar buttons' pictures are.
+    Canvas ShoppingBag() const {
+        Canvas c(28, 28);
+        constexpr float kIn = 2.0f;      // Lucide's 24 units centred in 28 pixels
+        constexpr float kWidth = 2.7f;   // as heavy as the magnifier's (Search), drawn at half size beside it
+        const auto stroke = [&](float x0, float y0, float x1, float y1) {
+            c.line(x0 + kIn, y0 + kIn, x1 + kIn, y1 + kIn, kWidth, glyph);
+        };
+        // An arc as short strokes, `from` to `to` degrees (y down: 90 is below).
+        const auto arc = [&](float cx, float cy, float r, float from, float to) {
+            constexpr int kSteps = 10;
+            constexpr float kDegree = 3.14159265f / 180.0f;
+            for (int i = 0; i < kSteps; ++i) {
+                const float a0 = (from + (to - from) * i / kSteps) * kDegree;
+                const float a1 = (from + (to - from) * (i + 1) / kSteps) * kDegree;
+                stroke(cx + r * std::cos(a0), cy + r * std::sin(a0), cx + r * std::cos(a1), cy + r * std::sin(a1));
             }
-        // The sleeve's sheen: a soft band from the top left.
-        c.polygon({{2, 40}, {64, 2}, {104, 2}, {2, 74}}, rgba(0xFFFFFF, 34));
+        };
+        // The bag: straight sides, round bottom corners, a top that narrows
+        // to the handle's opening.
+        stroke(3, 6.667f, 3, 20);
+        arc(5, 20, 2, 180, 90);
+        stroke(5, 22, 19, 22);
+        arc(19, 20, 2, 90, 0);
+        stroke(21, 20, 21, 6.667f);
+        stroke(21, 6.667f, 20.6f, 5.467f);
+        stroke(20.6f, 5.467f, 18.6f, 2.8f);
+        stroke(18.6f, 2.8f, 17, 2);
+        stroke(17, 2, 7, 2);
+        stroke(7, 2, 5.4f, 2.8f);
+        stroke(5.4f, 2.8f, 3.4f, 5.467f);
+        stroke(3.4f, 5.467f, 3, 6.667f);
+        // The fold across its top, and the handle hanging below it.
+        stroke(3.103f, 6.034f, 20.897f, 6.034f);
+        arc(12, 10, 4, 0, 180);
         return c;
     }
 
+    // The Disc Channel's face with no disc in, as the Wii Menu shows it:
+    // white (the theme's tile colour), a soft grey step just below the middle like a glossy floor,
+    // lighter again towards the foot (shades measured from the Wii Menu in
+    // Dolphin). Stretched over the tile's inside, its corners cut there.
+    Canvas DiscChannelFace() const {
+        Canvas c(64, 64);
+        for (int y = 0; y < 64; ++y) {
+            const float t = (y + 0.5f) / 64.0f;
+            float shade = 255.0f;
+            if (t >= 0.50f && t < 0.55f) {
+                shade = 255.0f - 7.0f * (t - 0.50f) / 0.05f;
+            } else if (t >= 0.55f && t < 0.68f) {
+                shade = 248.0f - 8.0f * (t - 0.55f) / 0.13f;
+            } else if (t >= 0.68f) {
+                shade = 240.0f + 11.0f * std::min(1.0f, (t - 0.68f) / 0.28f);
+            }
+            // The Wii's white face in the default look; a theme's own tile
+            // colour, shaded the same way, so a dark theme's Disc Channel
+            // is not the one white tile on Home.
+            const float scale = shade / 255.0f;
+            const auto tint = [scale](std::uint8_t channel) {
+                return static_cast<std::uint8_t>(channel * scale + 0.5f);
+            };
+            c.rect(0, static_cast<float>(y), 64, 1, Rgba{tint(card.r), tint(card.g), tint(card.b), 255});
+        }
+        return c;
+    }
+
+    // The Disc Channel's silver disc (64x64 at the top) and its faint
+    // reflection on the face's floor (the rows under it). The menu turns
+    // the picture about its upright middle line to spin the disc.
+    static constexpr int kSilverDisc = 64;
+    static constexpr int kSilverGap = 2;
+    static constexpr int kSilverReflection = 10;
+
+    Canvas SilverDisc() const {
+        const int size = kSilverDisc;
+        Canvas c(size, size + kSilverGap + kSilverReflection);
+        const float mid = (size - 1) / 2.0f, rim = size / 2.0f - 0.6f;
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
+                const float dx = x - mid, dy = y - mid, r = art_sqrt(dx * dx + dy * dy);
+                const float t = r / rim;
+                // Coverage at the outer edge and at the hole's.
+                const float cover = std::clamp(rim + 0.5f - r, 0.0f, 1.0f) * std::clamp(r - rim * 0.09f + 0.5f, 0.0f, 1.0f);
+                if (cover <= 0.0f) continue;
+                float shade;
+                if (t > 0.935f) {
+                    // The white outer rim, greying smoothly into its outline
+                    // (a one-texel line breaks up once the disc is scaled).
+                    shade = 252.0f - 64.0f * std::clamp((t - 0.935f) / 0.065f, 0.0f, 1.0f);
+                } else if (t > 0.30f) {
+                    // Brushed silver: darker towards the hub, light where the
+                    // light falls (top right and bottom left).
+                    const float angle = std::atan2(dy, dx);
+                    const float sheen = std::cos(2.0f * (angle + 0.785398f));
+                    shade = 204.0f + 26.0f * t + 16.0f * sheen;
+                    if (t < 0.33f) shade = 200.0f;  // the hub's outer edge
+                } else if (t > 0.26f) {
+                    shade = 252.0f;  // the hub's white ring
+                } else if (t > 0.22f) {
+                    shade = 212.0f;
+                } else if (t > 0.15f) {
+                    shade = 250.0f;
+                } else {
+                    shade = 226.0f;  // the clear middle round the hole
+                }
+                const auto v = static_cast<std::uint8_t>(std::clamp(shade, 0.0f, 255.0f));
+                c.put(x, y, Rgba{v, v, v, static_cast<std::uint8_t>(255.0f * cover)});
+            }
+        // The reflection: the disc's lowest rows upside down, fading out.
+        for (int row = 0; row < kSilverReflection; ++row) {
+            const float fade = 0.32f * (1.0f - static_cast<float>(row) / kSilverReflection);
+            const int source = size - 1 - row;
+            for (int x = 0; x < size; ++x) {
+                Rgba p = c.at(x, source);
+                p.a = static_cast<std::uint8_t>(p.a * fade);
+                c.put(x, size + kSilverGap + row, p);
+            }
+        }
+        return c;
+    }
+
+#ifndef GEKKO
+    // The Wii loads the same pixels from the start-up stash in skin.cpp.
+    // The disc drive's box: a disc floating over a light blue stage under
+    // a white band, as a Wii case's cover (tools/art/disc_case.png, stored
+    // as 256 colours by tools/make_disc_case.py). The same picture in every
+    // theme; a theme can still give its own disc_case.png.
+    Canvas DiscCase() const {
+        Canvas c(kDiscCaseWidth, kDiscCaseHeight);
+        for (int y = 0; y < kDiscCaseHeight; ++y)
+            for (int x = 0; x < kDiscCaseWidth; ++x) {
+                const unsigned index = kDiscCaseIndices[y * kDiscCaseWidth + x];
+                if (index == 0) continue;  // clear, outside the rounded corners
+                const unsigned char* rgb = &kDiscCasePalette[index * 3];
+                c.put(x, y, Rgba{rgb[0], rgb[1], rgb[2], 255});
+            }
+        // The corners' soft edge.
+        for (unsigned i = 0; i < kDiscCaseEdgeCount; ++i) {
+            const DiscCaseEdge& edge = kDiscCaseEdge[i];
+            const int x = edge.pixel % kDiscCaseWidth, y = edge.pixel / kDiscCaseWidth;
+            Rgba p = c.at(x, y);
+            p.a = edge.alpha;
+            c.put(x, y, p);
+        }
+        return c;
+    }
+
+#endif
     // A game's cover when there is no art for it: a plain white paper
     // insert, a grey band sweeping across its top and a strip along its
     // foot, as a game case's sleeve has; the menu prints the game's name
@@ -521,6 +631,36 @@ struct Painter {
         // The strip along the foot, under a hairline.
         c.rect(0, 196, w, h - 196, rgba(0xE3E5E9));
         c.rect(0, 195, w, 1.5f, rgba(0xC9CCD2));
+        return c;
+    }
+
+    // The back of a game's box without art, as the shelf lays it out when a
+    // theme has no blank_back: a grey band along the top, lines of text, a
+    // rating box and a barcode, and the three places the menu sets crops of
+    // the cover in (a big one, x 13-147 and y 31-105; two small ones, y
+    // 114-148, x 13-77 and 83-147) left as pale grey. The menu itself
+    // draws that layout in the game's colour; this is the theme kit's
+    // template for a theme that wants its own.
+    Canvas BlankBack() const {
+        constexpr int w = 160, h = 224;
+        Canvas c(w, h);
+        c.rounded_gradient(0, 0, w, h, 0, rgba(0xF8F8F7), rgba(0xEEEEEC));
+        c.rect(0, 0, w, 19, rgba(0xCED0D4));
+        c.rect(0, 19, w, 2, rgba(0x9EA3AC));
+        const Rgba place = rgba(0x969AA0);
+        c.rect(13, 31, 134, 74, place);
+        c.rect(13, 114, 64, 34, place);
+        c.rect(83, 114, 64, 34, place);
+        const Rgba text = rgba(0xB0B2B6);
+        c.rect(13, 159, 134, 3, text);
+        c.rect(13, 167, 134, 3, text);
+        c.rect(13, 175, 93, 3, text);
+        c.rect(13, 190, 19, 23, rgba(0x1E1E20));
+        c.rect(106, 193, 41, 18, rgba(0xFFFFFF));
+        for (int i = 0; i < 9; ++i) {
+            const float x = 108.0f + i * 4.2f;
+            c.rect(x, 195, i % 3 == 0 ? 2.0f : 1.0f, 14, rgba(0x181818));
+        }
         return c;
     }
 
@@ -745,6 +885,17 @@ struct Painter {
         c.line(14, 3.5f, 14, 13, 2.6f, glyph);
         return c;
     }
+    // An exit sign: a doorway open on its right and an arrow going out.
+    Canvas Exit() const {
+        Canvas c(28, 28);
+        c.line(13, 4.5f, 5, 4.5f, 2.4f, glyph);
+        c.line(5, 4.5f, 5, 23.5f, 2.4f, glyph);
+        c.line(5, 23.5f, 13, 23.5f, 2.4f, glyph);
+        c.line(11, 14, 24, 14, 2.4f, glyph);
+        c.line(19, 9, 24, 14, 2.4f, glyph);
+        c.line(19, 19, 24, 14, 2.4f, glyph);
+        return c;
+    }
     Canvas Note() const {
         Canvas c(28, 28);
         c.circle(10, 20.5f, 3.6f, glyph);
@@ -778,9 +929,8 @@ struct Painter {
     // `w` across. The Wii Menu's: high at the sides, sinking in the middle
     // (58% of the width) where the clock sits; a body shaded down from the
     // line, faint lines across it, the accent's line along the top with a
-    // light edge under it. A bump theme's: rising in the middle instead.
+    // light edge under it.
     Canvas Bar(int w = 640) const {
-        if (bump) return BumpBar(w);
         Canvas c(w, 124);
         std::vector<float> top(static_cast<std::size_t>(w));
         const float dip = w * 0.58f, dipLeft = w / 2.0f - dip / 2.0f;
@@ -816,23 +966,6 @@ struct Painter {
         for (float& v : under) v += 3.0f;
         c.curve(under, 2.0f, rgba(0xFFFFFF, 150));
         c.curve(top, 3.5f, accent);
-        return c;
-    }
-
-    Canvas BumpBar(int w) const {
-        Canvas c(w, 124);
-        std::vector<float> top(static_cast<std::size_t>(w));
-        const float bumpLeft = w / 2.0f - 144.0f;
-        for (int x = 0; x < w; ++x) {
-            const float t = (x + 0.5f - bumpLeft) / 288.0f;
-            const float bump = (t > 0.0f && t < 1.0f) ? (1.0f - std::cos(t * 2.0f * 3.14159265f)) * 0.5f : 0.0f;
-            top[x] = 46.0f - 32.0f * bump;
-        }
-        std::vector<float> shade(top);
-        for (float& v : shade) v -= 3.0f;
-        c.area_below(shade, rgba(0x000000, 18), 5.0f);  // the bar covers the rest
-        c.area_below(top, bar);
-        c.curve(top, 2.5f, accent);
         return c;
     }
 
@@ -1242,6 +1375,9 @@ bool paint_theme_image(const std::string& name, const Theme& theme, Canvas& out)
         {"icon_star", [](const Painter& q) { return q.Star(false); }},
         {"icon_star_on", [](const Painter& q) { return q.Star(true); }},
         {"icon_disc", [](const Painter& q) { return q.Disc(); }},
+        {"icon_store", [](const Painter& q) { return q.ShoppingBag(); }},
+        {"disc_channel", [](const Painter& q) { return q.DiscChannelFace(); }},
+        {"disc_channel_disc", [](const Painter& q) { return q.SilverDisc(); }},
         {"tile9", [](const Painter& q) { return q.TileNine(false, false); }},
         {"tile9_over", [](const Painter& q) { return q.TileNine(true, false); }},
         {"tile9_primary", [](const Painter& q) { return q.TileNine(false, true); }},
@@ -1259,10 +1395,14 @@ bool paint_theme_image(const std::string& name, const Theme& theme, Canvas& out)
         {"icon_home", [](const Painter& q) { return q.House(); }},
         {"icon_sound", [](const Painter& q) { return q.Note(); }},
         {"icon_power", [](const Painter& q) { return q.Power(); }},
+        {"icon_exit", [](const Painter& q) { return q.Exit(); }},
         {"icon_wii", [](const Painter& q) { return q.WiiRemote(); }},
         {"icon_gamecube", [](const Painter& q) { return q.GameCubePad(); }},
+#ifndef GEKKO
         {"disc_case", [](const Painter& q) { return q.DiscCase(); }},
+#endif
         {"blank_cover", [](const Painter& q) { return q.BlankCover(); }},
+        {"blank_back", [](const Painter& q) { return q.BlankBack(); }},
         {"pointer1", [](const Painter& q) { return Painter::Hand(q.pointer[0]); }},
         {"pointer2", [](const Painter& q) { return Painter::Hand(q.pointer[1]); }},
         {"pointer3", [](const Painter& q) { return Painter::Hand(q.pointer[2]); }},

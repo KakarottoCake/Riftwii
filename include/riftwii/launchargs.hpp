@@ -51,8 +51,11 @@ struct HeadlessLaunch {
     // on its disc (runtime/gc's gc_on_tgc_read, the same exec.txt): the
     // TGC file's offset on the disc (gc_tgc=, in decimal; 0: none). The
     // loader starts the TGC's own program, with its files where the TGC
-    // has them.
+    // has them, and gc_args are then the arguments the menu gave it.
     std::uint32_t gc_tgc = 0;
+    // gc_tgc_args=dropped: the menu had an argument list for that game,
+    // which the blob left out (too long for exec.txt, or not all in MEM1).
+    bool gc_tgc_args_dropped = false;
     // The pack choices file to read instead of the game's own (a file name
     // in sd:/riftwii/choices, "SMNP01.txt" or a profile's): the choices the
     // menu launched the game with, for a launch RiftWii makes for itself.
@@ -92,6 +95,27 @@ bool is_headless_launch(const std::vector<std::string>& args);
 // Reads the arguments after "--launch". False with `error` naming the
 // argument that is missing, unknown or has a value RiftWii does not take.
 bool parse_headless_launch(const std::vector<std::string>& args, HeadlessLaunch& out, std::string& error);
+
+bool same_launch_path(const std::string& left, const std::string& right);
+
+enum class HeadlessImageMatch { Skip, Match, Unreadable };
+
+// Refresh updates the listed ID in place. A named file can have a new ID;
+// otherwise only open images whose listed ID matches the request.
+template <typename Refresh>
+HeadlessImageMatch headless_image_match(const HeadlessLaunch& request, const std::string& path,
+                                       const std::string& id, bool cached_gamecube, Refresh refresh) {
+    const auto matches_id = [&] { return id.compare(0, request.game.size(), request.game) == 0; };
+    if (!request.path.empty()) {
+        if (!same_launch_path(request.path, path)) return HeadlessImageMatch::Skip;
+    } else if (!matches_id()) {
+        return HeadlessImageMatch::Skip;
+    }
+    if (cached_gamecube && !refresh()) {
+        return request.path.empty() ? HeadlessImageMatch::Skip : HeadlessImageMatch::Unreadable;
+    }
+    return matches_id() ? HeadlessImageMatch::Match : HeadlessImageMatch::Skip;
+}
 
 // The arguments that start `h` again, "--launch" first and one key=value
 // each, only what `h` sets: parse_headless_launch reads them back to the

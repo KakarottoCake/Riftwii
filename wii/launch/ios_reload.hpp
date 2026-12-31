@@ -17,6 +17,11 @@ enum class ReloadResult {
     Terminal,        // IOS did not restart after IPC was disabled; do no recovery I/O
 };
 
+// Takes the MEM2 check words reload_ios waits on (MEM2 reads back as zeros
+// for a while after the new IOS starts): once, at start-up, before the menu
+// takes MEM2 for its textures.
+void ReloadCheckInit();
+
 // Reloads IOS the way libogc's IOS_ReloadIOS does, except that a missing
 // ticket view is tolerated under Dolphin, whose HLE boots any IOS it
 // knows without needing one installed in the NAND. Every IOS file
@@ -39,10 +44,14 @@ unsigned ms_since_ios_reload();
 // the reload runs.
 const std::string& last_reload_detail();
 
-// Shuts the Wii Remote stack down once. It keeps Bluetooth IPC in flight
+// Shuts the current Wii Remote stack down once, checking for a later
+// WPAD_Init before reusing that result. It keeps Bluetooth IPC in flight
 // and saves pairings to NAND on shutdown, so it must stop while the
 // running IOS is still alive: before any IOS reload and before handoff.
 void release_wii_remotes();
+// Whether release_wii_remotes has run: the Wii Remotes can't be read
+// any more until WPAD_Init.
+bool wii_remotes_released();
 
 // Never returns and never calls IOS/libogc cleanup. Use only after
 // reload_terminal_failure() is true; physical POWER remains available.

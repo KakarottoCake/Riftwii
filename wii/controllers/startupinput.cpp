@@ -8,12 +8,14 @@
 #include <wiiuse/wpad.h>
 
 #include "log.hpp"
+#include "mem1tail.h"
 #include "wiidrc.h"
 
 namespace riftwii::wii {
 namespace {
 
-alignas(32) unsigned char g_stack[8192];
+// The thread's stack is riftwii_startup_input_stack, in mem1tail.c
+// (mem1tail.h says why).
 lwp_t g_thread = LWP_THREAD_NULL;
 bool g_started = false;
 std::atomic<bool> g_running{false};
@@ -50,7 +52,7 @@ void BeginStartupInput() {
     // Catch an already-held controller before font and sound loading starts.
     SampleStartupB();
     g_running = true;
-    if (LWP_CreateThread(&g_thread, SampleStartup, nullptr, g_stack, sizeof(g_stack), 70) < 0) {
+    if (LWP_CreateThread(&g_thread, SampleStartup, nullptr, riftwii_startup_input_stack, sizeof(riftwii_startup_input_stack), 70) < 0) {
         g_thread = LWP_THREAD_NULL;
         g_running = false;
         // Keep the first sample, and sample again before the menu opens.

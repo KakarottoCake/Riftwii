@@ -2,35 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcload.hpp"
 
+#include "codescan.hpp"
+
 namespace riftwii {
 namespace {
 
-class Words {
-public:
-    explicit Words(const std::vector<CodeRange>& text) : text_(text) {}
-
-    bool has(std::uint32_t address) const { return find(address) != nullptr; }
-
-    std::uint32_t at(std::uint32_t address) const {
-        const std::uint8_t* bytes = find(address);
-        if (bytes == nullptr) return 0;
-        return (std::uint32_t(bytes[0]) << 24) | (std::uint32_t(bytes[1]) << 16) |
-               (std::uint32_t(bytes[2]) << 8) | bytes[3];
-    }
-
-private:
-    const std::uint8_t* find(std::uint32_t address) const {
-        for (const CodeRange& range : text_) {
-            if (address >= range.address && range.size >= 4 &&
-                address - range.address <= range.size - 4) {
-                return range.bytes + (address - range.address);
-            }
-        }
-        return nullptr;
-    }
-
-    const std::vector<CodeRange>& text_;
-};
+using codescan::Words;
+using codescan::bl_target;
 
 constexpr std::uint32_t kBlr = 0x4E800020;
 
@@ -38,13 +16,6 @@ std::int32_t displacement(std::uint32_t word) { return static_cast<std::int16_t>
 
 bool loads_small_data(std::uint32_t word, unsigned destination) {
     return (word & 0xFFFF0000u) == (0x800D0000u | (destination << 21));
-}
-
-std::uint32_t bl_target(std::uint32_t address, std::uint32_t word) {
-    if ((word & 0xFC000003u) != 0x48000001u) return 0;
-    std::int32_t offset = static_cast<std::int32_t>(word & 0x03FFFFFC);
-    if (offset & 0x02000000) offset -= 0x04000000;
-    return address + static_cast<std::uint32_t>(offset);
 }
 
 // The leaf exchange setter returns the old heap and stores r3 in its place.

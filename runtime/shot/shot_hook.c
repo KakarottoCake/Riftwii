@@ -3,21 +3,20 @@
 /* The screenshot blob's C side (shot_hook.h). */
 #include "shot_hook.h"
 
+#include "../rtppc.h"
+
 uint32_t shot_on_ioctlv(struct rt_shot_context* c, uint32_t* args);
 int32_t shot_after_ioctlv(struct rt_shot_context* c, uint32_t slot, int32_t result);
 void shot_on_pad(struct rt_shot_context* c, uint8_t* status);
+void shot_on_take(struct rt_shot_context* c);
 int32_t shot_on_bt(struct rt_shot_context* c, int32_t result, uint32_t tag);
 int32_t shot_on_nand(struct rt_shot_context* c, int32_t result);
 
 /* /dev/fs (wiibrew). */
-#define FS_CREATE_DIR 3u
 #define FS_GET_ATTR 6u
 #define FS_DELETE 7u
 #define FS_RENAME 8u
-#define FS_CREATE_FILE 9u
-#define FS_EXISTS (-105)
 #define FS_NOT_FOUND (-106)
-#define FS_OPEN_WRITE 2u
 
 typedef int32_t (*shot_open_fn)(const char* path, uint32_t mode, uint32_t callback, uint32_t user);
 typedef int32_t (*shot_close_fn)(int32_t fd, uint32_t callback, uint32_t user);
@@ -30,28 +29,10 @@ typedef int32_t (*shot_callback_fn)(int32_t result, uint32_t user);
 #include "shot_host.h"
 #else
 #define SHOT_API(type, address) ((type)(uintptr_t)(address))
-static uint32_t interrupts_off(void) {
-    uint32_t msr;
-    __asm__ volatile("mfmsr %0" : "=r"(msr));
-    __asm__ volatile("mtmsr %0" : : "r"(msr & ~0x8000u) : "memory");
-    return msr;
-}
-
-static void interrupts_restore(uint32_t msr) { __asm__ volatile("mtmsr %0" : : "r"(msr) : "memory"); }
-
-static uint32_t now(void) {
-    uint32_t tb;
-    __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
-    return tb;
-}
-
-static void flush(const void* p, uint32_t len) {
-    uintptr_t line = (uintptr_t)p & ~(uintptr_t)31u;
-    const uintptr_t end = (uintptr_t)p + len;
-    for (; line < end; line += 32u) __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-    __asm__ volatile("sync" : : : "memory");
-}
-
+static uint32_t interrupts_off(void) { return rt_interrupts_off(); }
+static void interrupts_restore(uint32_t msr) { rt_interrupts_restore(msr); }
+static uint32_t now(void) { return rt_ticks(); }
+static void flush(const void* data, uint32_t length) { rt_flush(data, length); }
 #endif
 
 /* Cached RAM the game may pass: MEM1 and MEM2. */
@@ -121,8 +102,11 @@ static int32_t shot_submit(struct rt_shot_context* c, struct rt_shot_state* st) 
         data = (void*)(uintptr_t)st->pixels;
         length = st->pixel_bytes;
         if (st->phase == RT_SHOT_WRITE) {
-            data = (c->flags & RT_SHOT_FLAG_DIRECT) ? (void*)st->header : (void*)(uintptr_t)c->frame;
+            data = st->header;
             length = st->bytes;
+#ifdef RTSHOT_RECORD
+            if (st->motion_job) data = st->motion_file;
+#endif
         }
         return SHOT_API(shot_write_fn, c->write_async)(st->file_fd, data, length, c->complete_nand, 0);
     case RT_SHOT_PROBE:
@@ -208,7 +192,11 @@ static void job_step(struct rt_shot_context* c, struct rt_shot_state* st, int32_
             {
                 const uint32_t expected = st->phase == RT_SHOT_WRITE ? st->bytes : st->pixel_bytes;
                 if (result >= 0 && result != (int32_t)expected) result = -1;
-                if (result >= 0 && st->phase == RT_SHOT_WRITE && (c->flags & RT_SHOT_FLAG_DIRECT))
+                int whole = 0;  /* the file needs no second write */
+#ifdef RTSHOT_RECORD
+                whole = st->motion_job != 0;
+#endif
+                if (result >= 0 && st->phase == RT_SHOT_WRITE && !whole)
                     next = RT_SHOT_WRITE_PIXELS;
             }
             break;
@@ -241,64 +229,57 @@ static void job_step(struct rt_shot_context* c, struct rt_shot_state* st, int32_
     }
 }
 
-/* The picture on screen into the frame buffer, then the job starts.
- * Interrupts are off. */
 #ifndef RTSHOT_HOST_TEST
+static int begin_job(struct rt_shot_context* c, struct rt_shot_state* st);
+
+#ifdef RTSHOT_RECORD
+/* The recording build's combo: the Wii Remotes' motion into its file, then
+ * the same NAND job as a picture's. Interrupts are off. */
+static int capture_motion(struct rt_shot_context* c, struct rt_shot_state* st) {
+    if (st->phase != RT_SHOT_IDLE || c->shots + c->failures >= RT_SHOT_MAX) return 0;
+    st->bytes = rtshot_motion_file(&st->motion, st->motion_file, (const uint8_t*)(uintptr_t)0x80000000u,
+                                   c->ticks_per_second);
+    flush(st->motion_file, st->bytes);
+    st->motion_job = 1;
+    return begin_job(c, st);
+}
+#else
+/* Read the displayed frame directly so the game keeps its MEM2. Interrupts are off. */
+
 static int capture(struct rt_shot_context* c, struct rt_shot_state* st) {
     struct rtshot_frame f;
     const uint16_t vtr = *(volatile uint16_t*)0xCC002000u;
     const uint16_t picture = *(volatile uint16_t*)0xCC002048u;
     const uint32_t top = ((uint32_t) * (volatile uint16_t*)0xCC00201Cu << 16) | *(volatile uint16_t*)0xCC00201Eu;
-    uint32_t y, x;
-    uint8_t* out = (uint8_t*)(uintptr_t)c->frame;
+    uint32_t line;
     if (st->phase != RT_SHOT_IDLE || c->shots + c->failures >= RT_SHOT_MAX) return 0;
     if (!rtshot_frame(vtr, picture, top, &f)) {
         ++c->failures;
         c->last_error = -1000;
         return 0;
     }
-    if (c->flags & RT_SHOT_FLAG_DIRECT) {
-        /* No copy: the header here, the picture read by IOS from the
-         * frame buffer itself. Lines the CPU may hold are written back
-         * first (dcbst: the game's view does not change). */
-        const uint32_t start = 0x80000000u | f.address;
-        st->pixels = start;
-        st->pixel_bytes = f.stride * f.lines;
-        for (x = start & ~31u; x < start + st->pixel_bytes; x += 32u)
-            __asm__ volatile("dcbst 0, %0" : : "r"(x) : "memory");
-        __asm__ volatile("sync" : : : "memory");
-        rtshot_header(st->header, &f, (const uint8_t*)(uintptr_t)0x80000000u, c->shots + c->failures + 1u, now());
-        st->bytes = RTSHOT_HEADER_BYTES;
-        flush(st->header, sizeof(st->header));
-        goto start_job;
-    }
-    /* Through the cache, each line flushed first (the CPU may hold an
-     * older copy) and dropped after, so the game's view of it does not
-     * change. */
-    for (y = 0; y < f.lines; ++y) {
-        const uint32_t base = 0x80000000u | (f.address + y * f.stride);
-        uint32_t* dst = (uint32_t*)(void*)(out + RTSHOT_HEADER_BYTES + y * f.stride);
-        for (x = 0; x < f.stride; x += 32u) {
-            const uint32_t line = base + x;
-            const uint32_t* src = (const uint32_t*)(uintptr_t)line;
-            __asm__ volatile("dcbf 0, %0" : : "r"(line) : "memory");
-            __asm__ volatile("sync" : : : "memory");
-            dst[0] = src[0];
-            dst[1] = src[1];
-            dst[2] = src[2];
-            dst[3] = src[3];
-            dst[4] = src[4];
-            dst[5] = src[5];
-            dst[6] = src[6];
-            dst[7] = src[7];
-            __asm__ volatile("dcbi 0, %0" : : "r"(line) : "memory");
-            dst += 8;
-        }
-    }
-    rtshot_header(out, &f, (const uint8_t*)(uintptr_t)0x80000000u, c->shots + c->failures + 1u, now());
-    st->bytes = RTSHOT_HEADER_BYTES + f.stride * f.lines;
-    flush(out, st->bytes);
-start_job:
+    /* The video interface's registers can't tell: the loader read the
+     * console's setting, which is what the TV shows. */
+    if (c->flags & RT_SHOT_FLAG_WIDE) f.flags |= RTSHOT_WIDE;
+    /* No copy: the header here, the picture read by IOS from the
+     * frame buffer itself. Lines the CPU may hold are written back
+     * first (dcbst: the game's view does not change). */
+    const uint32_t start = 0x80000000u | f.address;
+    st->pixels = start;
+    st->pixel_bytes = f.stride * f.lines;
+    for (line = start & ~31u; line < start + st->pixel_bytes; line += 32u)
+        __asm__ volatile("dcbst 0, %0" : : "r"(line) : "memory");
+    __asm__ volatile("sync" : : : "memory");
+    rtshot_header(st->header, &f, (const uint8_t*)(uintptr_t)0x80000000u, c->shots + c->failures + 1u, now());
+    st->bytes = RTSHOT_HEADER_BYTES;
+    flush(st->header, sizeof(st->header));
+    return begin_job(c, st);
+}
+#endif
+
+/* The NAND job for the file prepared (st->bytes), from /dev/fs's opening.
+ * Interrupts are off. */
+static int begin_job(struct rt_shot_context* c, struct rt_shot_state* st) {
     st->error = 0;
     st->fs_fd = -1;
     st->file_fd = -1;
@@ -330,6 +311,15 @@ static int capture(struct rt_shot_context* c, struct rt_shot_state* st) {
     return 0;
 }
 #endif
+
+/* The combo: a picture, or in the recording build the motion. */
+static int capture_combo(struct rt_shot_context* c, struct rt_shot_state* st) {
+#ifdef RTSHOT_RECORD
+    return capture_motion(c, st);
+#else
+    return capture(c, st);
+#endif
+}
 
 /* The hooks ---------------------------------------------------------- */
 
@@ -370,7 +360,17 @@ int32_t shot_after_ioctlv(struct rt_shot_context* c, uint32_t slot, int32_t resu
 void shot_on_pad(struct rt_shot_context* c, uint8_t* status) {
     struct rt_shot_state* st = state_of(c);
     const uint32_t msr = interrupts_off();
-    if (rtshot_pads(&st->input, status)) capture(c, st);
+    if (rtshot_pads(&st->input, status)) capture_combo(c, st);
+    interrupts_restore(msr);
+}
+
+/* The adapter's stand-in saw the combo (shot_take). */
+void shot_on_take(struct rt_shot_context* c) {
+    struct rt_shot_state* st = state_of(c);
+    const uint32_t msr = interrupts_off();
+    /* As the PAD and Bluetooth reads do: the recording build's motion from
+     * a stand-in port too. */
+    (void)capture_combo(c, st);
     interrupts_restore(msr);
 }
 
@@ -386,15 +386,11 @@ int32_t shot_on_bt(struct rt_shot_context* c, int32_t result, uint32_t tag) {
     user = w->user;
     if (result > 0) {
         const uint32_t size = (uint32_t)result < w->length ? (uint32_t)result : w->length;
-        const uint32_t reports = st->input.reports;
-        if (rtshot_acl(&st->input, (uint8_t*)(uintptr_t)w->data, size)) capture(c, st);
-        if ((c->flags & RT_SHOT_FLAG_DEMO) && st->input.reports != reports) {
-            const uint32_t t = now();
-            if (c->demo_start == 0) c->demo_start = t | 1u;
-            else if (c->shots + c->failures < 2u &&
-                     t - c->demo_start >= (c->shots + c->failures + 1u) * 20u * c->ticks_per_second)
-                capture(c, st);
-        }
+        const int combo = rtshot_acl(&st->input, (uint8_t*)(uintptr_t)w->data, size);
+#ifdef RTSHOT_RECORD
+        rtshot_motion_acl(&st->motion, &st->input, (const uint8_t*)(uintptr_t)w->data, size, now());
+#endif
+        if (combo) capture_combo(c, st);
     }
     w->length = 0;
     if (callback == 0) return 0;

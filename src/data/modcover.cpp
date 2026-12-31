@@ -2,37 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/modcover.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <iterator>
 
 #include "pugixml.hpp"
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/profiles.hpp"
+#include "riftwii/textlines.hpp"
 
 namespace riftwii {
 
 namespace {
 
 bool is_custom_id(const std::string& id) {
-    if (id.size() != 6) return false;
-    for (const char c : id)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return id.size() == 6 && game_id_characters(id);
 }
 
-// A title as the file keeps it: tabs, line breaks and other control
-// characters made spaces, the ends trimmed, cut on a whole UTF-8 character.
 std::string clean_title(const std::string& in) {
-    std::string out;
-    for (const char c : in) out += static_cast<unsigned char>(c) < 32 ? ' ' : c;
-    const std::size_t first = out.find_first_not_of(' ');
-    if (first == std::string::npos) return {};
-    out = out.substr(first, out.find_last_not_of(' ') - first + 1);
-    if (out.size() > kMaxCustomTitleBytes) {
-        std::size_t cut = kMaxCustomTitleBytes;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
-        out.resize(cut);
-    }
-    return out;
+    return single_line_title(in, kMaxCustomTitleBytes);
 }
 
 }  // namespace
@@ -70,8 +58,57 @@ bool parse_wiitdb_custom(const std::string& block, CustomGame& out) {
     return true;
 }
 
-std::string serialize_custom_games(const std::vector<CustomGame>& games, std::size_t* written_out) {
+namespace {
+
+constexpr const char kMadeForLine[] = "# for:";
+
+// What custom_prefix gives: four capital letters and digits.
+bool is_custom_prefix(const std::string& prefix) {
+    return prefix.size() == 4 && game_id_characters(prefix);
+}
+
+}  // namespace
+
+bool custom_games_made_for(const std::string& text, std::set<std::string>& out) {
+    out.clear();
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        if (line[0] != '#') return false;  // the comments come first
+        if (line.compare(0, sizeof(kMadeForLine) - 1, kMadeForLine) != 0) continue;
+        std::size_t word = sizeof(kMadeForLine) - 1;
+        while (word < line.size()) {
+            while (word < line.size() && line[word] == ' ') ++word;
+            const std::size_t stop = std::min(line.find(' ', word), line.size());
+            if (stop == word) break;
+            const std::string prefix = line.substr(word, stop - word);
+            if (!is_custom_prefix(prefix) || out.size() >= kMaxCustomGames) {
+                out.clear();
+                return false;
+            }
+            out.insert(prefix);
+            word = stop;
+        }
+        return true;
+    }
+    return false;
+}
+
+std::string serialize_custom_games(const std::vector<CustomGame>& games, std::size_t* written_out,
+                                   const std::set<std::string>& made_for) {
     std::string out = "# GameTDB's custom games (mods) for the player's games, made by RiftWii from wiitdb.xml\n";
+    if (!made_for.empty()) {
+        std::string line = kMadeForLine;
+        std::size_t kept = 0;
+        for (const std::string& prefix : made_for) {
+            if (!is_custom_prefix(prefix) || kept >= kMaxCustomGames) continue;
+            line += " " + prefix;
+            ++kept;
+        }
+        out += line + "\n";
+    }
     std::size_t written = 0;
     for (const CustomGame& g : games) {
         if (written >= kMaxCustomGames) break;
@@ -89,12 +126,9 @@ std::string serialize_custom_games(const std::vector<CustomGame>& games, std::si
 std::vector<CustomGame> parse_custom_games(const std::string& text, bool* damaged) {
     std::vector<CustomGame> out;
     if (damaged) *damaged = false;
-    std::size_t at = 0;
-    while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
-        if (end == std::string::npos) end = text.size();
-        std::string line = text.substr(at, end - at);
-        at = end + 1;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         const std::size_t tab = line.find('\t');
@@ -167,16 +201,26 @@ std::string mod_cover_id(const std::vector<CustomGame>& customs, const std::stri
     return stock_matches ? std::string() : found;
 }
 
+const CustomGame* find_gametdb_entry(const std::vector<CustomGame>& entries, const std::string& id) {
+    if (!is_custom_id(id)) return nullptr;
+    for (const CustomGame& entry : entries)
+        if (entry.id == id) return &entry;
+    return nullptr;
+}
+
+std::string profile_cover_id(const std::vector<CustomGame>& entries, const Profile& profile) {
+    // A typed entry may have been checked in the database rather than the mod index.
+    if (is_custom_id(profile.gametdb_id)) return profile.gametdb_id;
+    return mod_cover_id(entries, profile.game_id, profile.name);
+}
+
 bool is_tile_art_name(const std::string& name) {
     return name.find('@') != std::string::npos && valid_tile_key(name);
 }
 
 bool valid_art_name(const std::string& name) {
     if (name.find('@') != std::string::npos) return is_tile_art_name(name);
-    if (name.size() != 6 && name.size() != 4) return false;
-    for (const char c : name)
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
-    return true;
+    return loader_file_id(name);
 }
 
 std::string art_download_id(const std::string& name, const std::string& tile_match) {
@@ -196,6 +240,16 @@ TileArtOrder tile_art_order(bool is_tile, bool own_png_for_tile, bool flat_first
     // The player's own PNG for the tile is a flat cover that comes first.
     order.flat_before_game_art = flat_first || (is_tile && own_png_for_tile);
     return order;
+}
+
+std::string own_art_stamp(long long png_size, long long png_time) {
+    return std::to_string(png_size) + " " + std::to_string(png_time);
+}
+
+bool own_art_needs_cut(bool png_there, const std::string& png_stamp, bool cut_there, const std::string& cut_stamp) {
+    if (!png_there) return false;
+    if (!cut_there || cut_stamp.empty()) return true;
+    return cut_stamp != png_stamp;
 }
 
 std::string PageBoxAsks::key(const std::string& name, const std::string& game_id, const std::string& entry) {
@@ -223,11 +277,6 @@ void PageBoxAsks::tile_matched(const std::string& name, const std::string& key) 
     std::string& last = tile_keys_[name];
     if (!last.empty() && last != key) retry_tile(name);
     last = key;
-}
-
-bool PageBoxAsks::back_from_mods(const std::string& name, bool match_changed) {
-    if (match_changed) retry_tile(name);
-    return match_changed;
 }
 
 void PageBoxAsks::retry_tile(const std::string& name) {

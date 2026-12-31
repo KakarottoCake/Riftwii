@@ -20,4 +20,12 @@ bool ini_add_default(std::string& text, const std::string& section, const std::s
 // when the text changed.
 bool ctgp_config_defaults(std::string& text);
 
+// Sets "key = value" in `section` of an INI text: the first such line's
+// value is replaced (its indentation, the line break and every other line
+// kept), or the line is added as ini_add_default would. `old_value`, when
+// given, gets the value that was there ("" when the key was missing).
+// Returns true when the text changed.
+bool ini_set(std::string& text, const std::string& section, const std::string& key, const std::string& value,
+             std::string* old_value = nullptr);
+
 }  // namespace riftwii

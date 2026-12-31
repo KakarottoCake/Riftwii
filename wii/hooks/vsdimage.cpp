@@ -9,10 +9,12 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 
 #include "log.hpp"
+#include "riftwii/vsdbuildcache.hpp"
 #include "riftwii/vsdparts.hpp"
 #include "usbcatalog.hpp"
 
@@ -34,13 +36,19 @@ std::string g_name;
 std::vector<Part> g_parts;
 std::uint64_t g_size = 0;
 int g_mounts = 0;
+// Reads of a mounted image that failed, ever: a folder whose read failed
+// lists as empty, so a look with failures must not be remembered.
+unsigned g_failed_reads = 0;
 
 bool io_startup() { return true; }
 bool io_inserted() { return !g_parts.empty(); }
 bool io_read(sec_t sector, sec_t count, void* buffer) {
     std::uint64_t offset = static_cast<std::uint64_t>(sector) * kSectorBytes;
     std::size_t bytes = static_cast<std::size_t>(count) * kSectorBytes;
-    if (offset > g_size || bytes > g_size - offset) return false;
+    if (offset > g_size || bytes > g_size - offset) {
+        ++g_failed_reads;
+        return false;
+    }
     auto* out = static_cast<std::uint8_t*>(buffer);
     // A read may run from one part into the next.
     for (const Part& part : g_parts) {
@@ -54,11 +62,15 @@ bool io_read(sec_t sector, sec_t count, void* buffer) {
         const bool ok = part.file ? fseeko(part.file, static_cast<off_t>(offset), SEEK_SET) == 0 &&
                                         std::fread(out, 1, here, part.file) == here
                                   : read_usb_range(part.path, offset, out, here, size);
-        if (!ok) return false;
+        if (!ok) {
+            ++g_failed_reads;
+            return false;
+        }
         out += here;
         bytes -= here;
         offset = 0;
     }
+    if (bytes != 0) ++g_failed_reads;
     return bytes == 0;
 }
 bool io_write(sec_t, sec_t, const void*) { return false; }  // read only
@@ -173,6 +185,33 @@ std::string VsdImageLocation(const std::string& name) {
     return "";
 }
 
+bool VsdImageStamp(const VsdImageFile& image, std::string& stamp, std::vector<std::string>* files) {
+    stamp.clear();
+    if (files) files->clear();
+    const std::size_t slash = image.location.rfind('/');
+    if (image.location.compare(0, 4, "sd:/") != 0 || slash == std::string::npos) return false;
+    // The image whole, or else its parts, as the mount picks: a failed look
+    // at the whole file (other than its not being there) would pick the
+    // parts in its place, so it gives no stamp.
+    struct stat whole;
+    errno = 0;
+    if (stat(image.location.c_str(), &whole) != 0 && errno != ENOENT && errno != ENOTDIR) return false;
+    const std::vector<Part> parts = parts_in(image.location.substr(0, slash + 1), image.name);
+    if (parts.empty()) return false;
+    const bool split = parts[0].path != image.location;
+    for (const Part& part : parts) {
+        struct stat st;
+        if (stat(part.path.c_str(), &st) != 0) return false;
+        if (!stamp.empty()) stamp += ',';
+        stamp += vsd_build_cache_file_stamp(static_cast<unsigned long long>(st.st_size),
+                                            static_cast<unsigned long long>(st.st_mtime), split);
+        if (files) files->push_back(part.path);
+    }
+    return true;
+}
+
+unsigned VsdFailedReads() { return g_failed_reads; }
+
 std::string VsdImageOfKey(const std::string& key) {
     const std::size_t slash = key.find('/');
     if (slash == std::string::npos) return "";
@@ -185,6 +224,7 @@ VsdMount::VsdMount(const std::string& name) {
         if (strcasecmp(g_name.c_str(), name.c_str()) != 0) return;  // another image is mounted
         ++g_mounts;
         ok_ = true;
+        for (const Part& part : g_parts) files_.push_back(part.path);
         return;
     }
     const std::string where = VsdImageLocation(name);
@@ -205,6 +245,7 @@ VsdMount::VsdMount(const std::string& name) {
     }
     ++g_mounts;
     ok_ = true;
+    for (const Part& part : g_parts) files_.push_back(part.path);
 }
 
 VsdMount::~VsdMount() {

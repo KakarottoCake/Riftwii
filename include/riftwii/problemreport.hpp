@@ -3,16 +3,19 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 // A problem report: one text holding what it takes to see what went wrong
 // on someone's Wii (the logs, the crash, the settings, the game's choices
-// and its packs' XMLs, the console and its controllers), sent to paste.rs
-// so the player only has to pass a link on (wii/online/reportsend.hpp).
+// and its packs' XMLs, the console and its controllers), sent to dpaste.com
+// (mclo.gs, then paste.c-net.org, when that fails) so the player only has to
+// pass a link on (wii/online/reportsend.hpp).
 namespace riftwii {
 
-// paste.rs keeps at most 384 KiB; the report stays under it.
+// Under 384 KiB, the most paste.rs (the old fallback) kept; paste.c-net.org
+// took 300 KB in a test.
 constexpr std::size_t kReportLimit = 376u * 1024u;
 
 struct ReportPart {
@@ -42,15 +45,28 @@ std::string printable_utf8(const std::string& text);
 // Bros. Brawl"  disc 0 version 2"). "" when neither is there.
 std::string launched_game_id(const std::string& boot_log);
 
+// A pending CTGP-R update's fixed 32-byte DIA0 header and its on-card size.
+// Only metadata is described; no payload, signature or package contents are
+// read or authenticated. Short, damaged and non-printable headers are safe.
+std::string ctgp_update_header_report(const std::uint8_t* data, std::size_t size,
+                                      std::uint64_t file_size);
+
 // settings.txt as a report shows it: a secret's value (riitag_key, the
-// player's RiiTag key, and riitag_id, their Discord ID) replaced by
-// "(hidden)", as a report is posted where anyone can read it.
+// player's RiiTag key, riitag_id, their Discord ID, and parental_pin, the
+// parental PIN's hash, which a 4-digit PIN cannot keep secret once public)
+// replaced by "(hidden)", as a report is posted where anyone can read it.
 std::string hide_settings_secrets(const std::string& settings);
 
 // Every "key=" value in a URL's query ("?key=..." or "&key=...", any case)
 // replaced by "(hidden)": a RiiTag key logged with an address. Reports are
 // posted publicly, so assemble_report applies this to everything.
 std::string hide_url_keys(const std::string& text);
+
+// Every "Network: up, this Wii is a.b.c.d" line with the last two numbers
+// replaced by "x.x", as RiftWii now logs it: a log kept from an older
+// version (session-previous.log after an update) still has the whole
+// address. assemble_report applies this to every part.
+std::string hide_wii_address(const std::string& text);
 
 // The packs a choices file (sd:/riftwii/choices/<ID>.txt) has turned on,
 // as it names them ("RetroRewind6.xml", "mod.xml @ 192.168.1.20:1137").
@@ -64,11 +80,17 @@ std::vector<std::string> enabled_pack_files(const std::string& choices);
 // than the whole file, which can be a downloaded archive of 70 KB.
 std::string picked_cheats_report(const std::string& choices, const std::string& cheat_text);
 
-// paste.rs's answer to the upload: 201 and the link, or 206 and the link
-// to a paste cut short. False with `error` for anything else.
-// `site` names the paste site in the error (paste.rs, or dpaste.com, the
-// fallback; both answer 201 with the link as the whole body).
-bool paste_link(int status, const std::string& answer, std::string& link, bool& partial, std::string& error,
-                const std::string& site = "paste.rs");
+// A paste site's answer to the upload: 200 or 201 and the link as the whole
+// body (dpaste.com, paste.c-net.org). The link must be https://<site>/<name>,
+// the name letters, digits, - or _.
+// False with `error` for anything else: an HTML error page gives
+// only its title, a JSON one only its "error" or "message" text. `site` is
+// the paste site's host name.
+bool paste_link(int status, const std::string& answer, std::string& link, std::string& error,
+                const std::string& site = "paste.c-net.org");
+
+// mclo.gs's answer: 200 and {"success":true,"id":...}; the link is
+// https://mclo.gs/<id>. False with `error` (its "error" text) otherwise.
+bool mclogs_link(int status, const std::string& answer, std::string& link, std::string& error);
 
 }  // namespace riftwii

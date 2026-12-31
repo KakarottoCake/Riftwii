@@ -4,14 +4,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "riftwii/bnr.hpp"
+#include "riftwii/d2xversion.hpp"
 #include "riftwii/fat32.hpp"
+#include "riftwii/netshare.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/usbgame.hpp"
+#include "riftwii/usbscan.hpp"
 #include "resident.hpp"
 #include "usbnand.hpp"
 
@@ -43,6 +48,18 @@ struct ImageGame {
     // ID is listed without being opened (a drive can hold hundreds);
     // check_image_game opens it when it is picked.
     bool checked = false;
+    // Listed from sd:/riftwii/imagecache.txt as a Wii image, without being
+    // opened at this scan: the GameCube scan need not open it either. Not
+    // `checked`: picking it still reads its header.
+    bool cached_wii = false;
+    // A GameCube ISO listed from sd:/riftwii/imagecache.txt, without being
+    // opened at this scan. Picking it reads its header again
+    // (check_image_game) before its choices or memory card are chosen.
+    bool cached_gamecube = false;
+    // Listed from sd:/riftwii/homelist.txt at a start that didn't look for
+    // games (Settings: Look for games at start off). The file may have gone
+    // since: check_image_game opens it and clears this.
+    bool from_saved_list = false;
     // An RVZ image: whether RiftWii plays it (riftwii/rvz.hpp's check_rvz),
     // filled when it is opened. Unsupported ones are listed, and picking
     // one says why it cannot play.
@@ -56,7 +73,17 @@ struct ImageGame {
     // A patch-only mod listed as the game it makes (wii/launch/gcpatch.hpp):
     // `path` is the patch, this the original it is made from.
     std::string gc_patch_source;
+    // An RVZ on a network share (docs/NETSHARES.md): read over the network
+    // instead of from a drive. `device` is Sd, where its stub and group
+    // table go, and `path` names the share's file for the log.
+    std::shared_ptr<const netshare::Game> share;
 };
+
+// The name Home shows, including while it waits for the scan.
+inline std::string ImageGameName(const ImageGame& game) {
+    if (!game.display.empty()) return game.display;
+    return game.title.empty() ? game.id : game.title;
+}
 
 struct ImageCatalog {
     ImageDevice device = ImageDevice::Usb;
@@ -75,17 +102,23 @@ struct LaunchSource {
     enum class Kind { Disc, Usb, Sd } kind = Kind::Disc;
     ImageGame game;
     int cios_slot = 0;  // 0 selects 249, then 250, then 251
+    std::string cios_note{};  // where cios_slot comes from, for the launch's log (cios_choice_note)
 };
-
-using UsbGame = ImageGame;
-using UsbCatalog = ImageCatalog;
 
 // Starts libogc USB storage, mounts usb: read-only from RiftWii's point of
 // view, and scans usb:/wbfs (flat and one nested game folder) and usb:/games,
 // or lists the slots of a drive formatted as WBFS.
 // Entries that cannot be proven to be Wii images are skipped with their first
 // failure retained in status. The USB volume must expose 512-byte sectors.
-bool scan_usb_games(UsbCatalog& out, std::string& error);
+// Mounts USB even if Home defers the game listing to start an SD game.
+// `keep_open`: a drive that is open already is listed as it is, not looked
+// for and mounted again.
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)() = nullptr, bool keep_open = false);
+// While no USB drive has been listed yet, the search for one (up to 10 s)
+// also ends when this says so. Null: only when its time is up.
+void SetUsbSearchStop(bool (*stop)());
+// The last search ended that way, so nothing is known of a drive.
+bool usb_search_stopped();
 // Waits up to `seconds` for USB to list a drive. A launch started at once
 // by another loader (a WiiFlow plugin) looks before the drive it just let
 // go of is listed again under the new IOS; the menu reads drives later.
@@ -97,7 +130,23 @@ bool mount_usb_files(std::string& error);
 // game_folders, then wbfs, games and riivolution. Other partitions are
 // scanned too, under numbered USB paths.
 std::vector<std::string> usb_wanted_folders();
-bool scan_sd_games(ImageCatalog& out, std::string& error);
+// `stop`: asked between games; true ends the listing, whose catalog is then
+// not the whole one. The card is mounted either way.
+bool scan_sd_games(ImageCatalog& out, std::string& error, bool (*stop)() = nullptr);
+// For a start that keeps the saved list (ImageGame::from_saved_list): the
+// drive is made ready to open its games, and no game folder is read. The
+// catalog keeps its games, whether the drive answers or not.
+bool open_saved_sd_games(ImageCatalog& catalog, std::string& error);
+bool open_saved_usb_games(ImageCatalog& catalog, std::string& error);
+// Which partition a saved game on a WBFS drive is in, once the drive is open.
+void place_saved_wbfs_games(ImageCatalog& catalog);
+// A saved game's format and WBFS slot, from its path.
+void prepare_saved_game(ImageGame& game);
+// Whether a cIOS that can start the USB drive's games is installed, for a
+// catalog whose drive was not opened. Nothing is asked of the drive.
+void check_saved_usb_cios(ImageCatalog& catalog);
+// The last look found a Wii disc in a USB DVD drive, not a drive of files.
+bool usb_is_raw_disc();
 void unmount_usb_games();
 // Unmounts and stops libogc's USB driver when it was started in this IOS
 // (before an IOS reload, and before d2x's own USB device takes the drive).
@@ -112,17 +161,31 @@ bool usb_picked_drive(std::uint32_t& sector_bytes, std::uint64_t& sector0_hash);
 // classify_drive_block0): the menu says so once and leaves the drive alone
 // instead of reporting a broken drive at every start.
 bool usb_only_wiiu_drive();
+// IDs of devices that were listed but could not be read in the last scan.
+// Empty for an absent drive or a successful scan. Read after the scan ends.
+const std::string& usb_unreadable_devices();
+using riftwii::UsbReadFailure;
+UsbReadFailure usb_read_failure();
 std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes);
 // Opens a listed game that is not checked yet: its pieces, disc header and
 // d2x fragment list, filling title, revision and disc number (and the ID
 // from the header). Needs the catalog's drive still mounted.
 bool check_image_game(ImageGame& game, std::string& error);
+// A separate header file supplies partition slot 1 to channel updaters.
+// Changes only this launch's fragment list, never the player's image.
+// `no_fat32`, if given, is set when it failed only because the image's USB
+// drive has no FAT32 partition to hold that header (an NTFS-only drive).
+bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool* no_fat32 = nullptr);
 // A file from the game's partition ("/opening.bnr"): an RVZ's as stored,
 // an ISO's or WBFS's decrypted with the console's own key (wii/menu/otpkey.hpp).
 bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, std::vector<std::uint8_t>& out,
                           std::string& error);
-// For an RVZ game that plays at the player's own risk: the warning to show
-// before it starts. Empty otherwise.
+// The same, handing the file to `sink` 64 KiB at a time (riftwii/bnr.hpp).
+bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, const PartitionFileSink& sink,
+                          std::uint32_t* size, std::string& error);
+// For an RVZ game that plays at the player's own risk, or that RiftWii cannot
+// play well from an RVZ: the warning to show before it starts. Empty
+// otherwise.
 std::string rvz_warning(const ImageGame& game);
 // Code builds for `game_id` left on the USB drive (FAT32 or NTFS): a
 // <game ID>.gct in a top folder or its codes folder. A code build reads
@@ -132,12 +195,13 @@ std::string rvz_warning(const ImageGame& game);
 std::vector<std::string> usb_mod_folders(const std::string& game_id);
 // Pack XMLs on the USB drive (FAT32 or NTFS), for the menu: the .xml
 // names directly in `folder` ("/riivolution"), sorted, hidden ones left
-// out; and a whole XML by "usb:/..." path (1 MiB at most). Nothing with no
-// drive mounted.
+// out; and a whole text file by "usb:/..." or "usb2:/..." path (any USB
+// partition the menu sees; at most `cap` bytes, 1 MiB unless given).
+// Nothing with no drive mounted.
 std::vector<std::string> usb_xml_names(const std::string& folder);
 // The same for any extension (".raw"): file names directly in `folder`.
 std::vector<std::string> usb_file_names(const std::string& folder, const char* ext);
-bool read_usb_text(const std::string& usb_path, std::string& out);
+bool read_usb_text(const std::string& usb_path, std::string& out, std::size_t cap = 1u << 20);
 // Bytes of a file on the USB drive (the menu's view), by "usb:/..." path;
 // `size` gets the file's size. False past its end or when there is no
 // such file.
@@ -172,14 +236,37 @@ bool usb_preferred_volume_lba(std::uint64_t& lba);
 // "." and "..": false when no drive is up or there is no such folder
 // (`error`, when given, says why: the file system's own words).
 bool list_usb_folder(const std::string& usb_path, std::vector<VolumeEntry>& out, std::string* error = nullptr);
-// A file on the USB drive as the menu's view finds it, whole (its entry,
-// its pieces, and the bytes an NTFS drive keeps in its file table for a
-// file of a few hundred bytes).
+// The image cache (sd:/riftwii/imagecache.txt, riftwii/imagecache.hpp) for
+// the GameCube scans, which run inside a drive's scan. A GameCube ISO opened
+// at an earlier start whose path, size and last-written stamp still match,
+// as the scan would list it; false when there is no such entry.
+bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game);
+// Verify a cached listing before it can hide a copy or choose a game.
+// The caller writes any changes at scan end or after selection.
+bool refresh_cached_gamecube(ImageGame& game);
+// A headless scan only visits GameCube folders, so save without pruning Wii entries.
+void flush_image_cache();
+// Outside a scan, persist the removal immediately.
+void forget_cached_gamecube(const std::string& path);
+std::string GameCubeRescanMessage();
+// What opening a GameCube image (ISO or RVZ) found, for the next start. An
+// RVZ's entry only spares the Wii scan from opening it: the GameCube scan
+// still opens an RVZ for its playability verdict.
+void remember_gamecube_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified);
 bool usb_file_writable(const std::string& path);
+// Replace through a temporary file and backup on this exact FAT32
+// partition, then refresh the readers so they see its new allocation.
+// `written` (when given) says whether the new bytes reached the drive, so
+// a false return after them means only the refresh failed.
+bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error,
+                      bool* written = nullptr);
 // Overwrite existing FAT32 file sectors only; never changes its size or allocation.
 bool write_usb_file_range(const std::string& path, std::uint64_t offset, const std::uint8_t* data,
                           std::size_t length);
 
+// A file on the USB drive as the menu's view finds it, whole (its entry,
+// its pieces, and the bytes an NTFS drive keeps in its file table for a
+// file of a few hundred bytes).
 bool usb_file_lookup(const std::string& usb_path, VolumeFile& out, std::string& error);
 // A file on the USB drive as the menu's view finds it: its size and its
 // pieces in the drive's 512-byte sectors, in the order of its bytes.
@@ -189,6 +276,17 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
 // disc Dolphin boots (the RVZ's stub, made by tools/rvz) are answered from
 // the RVZ at `sd_path` instead.
 bool serve_disc_from_rvz(const std::string& sd_path, std::string& error);
+// A Wii RVZ on a network share as an image game: connects, reads its
+// headers and what check_rvz says, as a scan does for one on a drive.
+bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error);
+// Just before the game starts: closes the loader's own connection to the
+// share of an RVZ read over the network (the runtime keeps its own), which
+// marks the runtime's connection as the game's.
+void close_share_reads();
+// A launch that failed before that: closes the runtime's connection and its
+// handle to IOS's network device in `rvz`, so a retry does not leave them
+// open. Nothing once close_share_reads has handed them to the game.
+void release_share_stream(RvzResidentOptions& rvz);
 // The RVZ game about to start (its game partition opened through the
 // loader's partition reads): what the in-game runtime needs, with the
 // group table written to sd:/riftwii/rvz/<ID>.groups. Needs the card
@@ -213,6 +311,11 @@ std::string GameDisplayName(const std::string& id, const std::string& internal);
 // without a list. With one, `title` gets the name for `id` (6 characters or
 // a 4-character WiiWare or Virtual Console code), empty when it has none.
 bool GameTitleListed(const std::string& id, std::string& title);
+// `id`'s name from the title list already on the card (the menu's
+// language, else English, else another loader's list), read for this
+// one name and let go: no download and nothing kept, for a start that
+// must not wait on the network. Empty when no list has it.
+std::string GameTitleOnCard(const std::string& id);
 // Reads the title list again (after a language change or a download).
 void ReloadTitles();
 // The title list the last scan read, without reading or downloading it
@@ -240,7 +343,12 @@ bool slot_has_ticket(int slot);
 // or saves there) though the game itself is on the USB drive: GX's rule
 // for the SD card applies as for a game on it (d2x bases 56-60 only; a
 // tester's Retro Rewind on base 38 failed the card's reset at the start).
-std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false);
+//
+// `riftwii_adapter`: false when RiftWii's own adapter code stays out of the
+// game (CTGP-R started natively drives the adapter itself), so the adapter
+// does not move a base-58 slot first (#716).
+std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false,
+                                  bool riftwii_adapter = true);
 
 // Automatic channel choices, with SD-capable bases first for a copied NAND
 // on SD. The caller adds any explicit player choice before these slots.
@@ -269,17 +377,21 @@ bool slot_known_not_d2x(int slot);
 bool d2x_slot_allowed(int slot, std::string& why);
 
 // The cIOS check for starting `game` (its cIOS `chosen`, 0 automatic), in
-// the menu before it closes: the slot the launch will take and whether it
-// is out of date (d2x v11 before beta3: started, after a reminder), or why
-// every slot was turned down. Always Ok in Dolphin.
+// the menu before it closes: the slot the launch will take, or why every
+// slot was turned down. Out of date or incomplete when the four slots the
+// guide fills (riftwii/d2xversion.hpp, kD2xSetupSlots), and the slot the
+// launch takes, are not all on d2x v11 beta3: the game still starts, after
+// a reminder that lists `behind`. Always Ok in Dolphin.
 struct CiosCheck {
-    enum class Verdict { Ok, OutOfDate, Refused };
+    enum class Verdict { Ok, OutOfDate, Incomplete, Refused };
     Verdict verdict = Verdict::Ok;
     int slot = 0;
-    std::string name;  // "d2x v11 beta2" when out of date
-    std::string why;   // when refused
+    std::vector<D2xSlotStatus> behind;  // when out of date or incomplete
+    std::string why;                    // when refused
 };
-CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd = false);
+// `riftwii_adapter` as for image_cios_order, so the check looks at the slot
+// the launch will take.
+CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd = false, bool riftwii_adapter = true);
 
 // On a Wii U, the d2x slot that reaches the GameCube adapter in any USB
 // port, 0 when none is known: the one on base 58; when no slot's base
@@ -294,13 +406,22 @@ int wii_u_adapter_slot(std::string* why = nullptr);
 // that reads a USB keyboard starts on another slot first, so never.
 bool cios_reaches_front_ports(const ImageGame& game, int cios_slot);
 
+// What a launch of `game` reads from its drive before the IOS reload. Called
+// once, before the first cIOS slot is tried: a slot that fails has closed the
+// menu's USB driver, so the drive could not be read again for the next slot
+// (a tester's RVZ on a Wii U failed on IOS249 and never got to IOS251).
+// An RVZ's headers go on the SD card, and `rvz_map` gets the disc map that
+// places them for d2x; other images carry their own map and leave it empty.
+bool prepare_image_launch(const ImageGame& game, D2xFragmentList& rvz_map, std::string& error);
 // The transition after the GUI has stopped. It leaves d2x owning the selected
-// image device and remounts SD, so XML and redirect files remain available. `storage` is
-// caller-owned memory that must outlive d2x configuration and the game boot.
+// image device and remounts SD, so XML and redirect files remain available.
+// `rvz_map` is prepare_image_launch's. `storage` is caller-owned memory that
+// must outlive d2x configuration and the game boot.
 // `block_ios_reload`: d2x keeps its cIOS (and so the virtual disc) when the
 // program started next reloads IOS itself (see di::set_ios_reload_block).
-bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, std::size_t& storage_bytes,
-                         const char* log_path, std::string& error, bool block_ios_reload = false);
+bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,
+                         std::size_t& storage_bytes, const char* log_path, std::string& error,
+                         bool block_ios_reload = false);
 // For a disc whose packs are on the USB drive while the menu runs a non-d2x
 // IOS: reloads the cIOS (`cios_slot`, or 249, then 250, then 251) with the
 // same teardown as activate_image_game, and brings the SD card and the log

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Synthetic PowerPC functions and the blob's shared callback rule: no game
 // bytes or addresses. Buffer and callback lifetimes intentionally differ.
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gcload.hpp"
 #include "gc_load.h"
 
@@ -43,10 +44,7 @@ struct Program {
 
     void put(std::uint32_t address, std::uint32_t word) {
         const std::size_t offset = address - kBase;
-        bytes[offset] = static_cast<std::uint8_t>(word >> 24);
-        bytes[offset + 1] = static_cast<std::uint8_t>(word >> 16);
-        bytes[offset + 2] = static_cast<std::uint8_t>(word >> 8);
-        bytes[offset + 3] = static_cast<std::uint8_t>(word);
+        riftwii::put_be32(&bytes[offset], word);
     }
 
     void add_setter(std::uint32_t address, std::int32_t offset) {

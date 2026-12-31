@@ -3,8 +3,10 @@
 #
 # The checks docs/DEVELOPING.md asks of every change, run on each pull
 # request and every push: the host tests (also under the sanitizers), the
-# Wii build (DOL and channel), the translations and the project rules. Nothing is published: no release, no downloadable
-# build.
+# Wii build (DOL and channel), the translations and the project rules. A pull
+# request leaves out the slow jobs that nothing in it can change
+# (tools/ci_jobs.py); a push to main runs them all. Nothing is published: no
+# release, no downloadable build.
 name: CI
 
 on:
@@ -29,18 +31,74 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: Pick the jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      host: ${{ steps.pick.outputs.host }}
+      wii: ${{ steps.pick.outputs.wii }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          # The change is compared with its base, as in project-rules.
+          fetch-depth: 0
+      - name: Pull request
+        id: pick
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 tools/ci_jobs.py --base "origin/$BASE_REF"
+
+  # The scripts' own tests: seconds, so they always run, also when the host
+  # tests (which run them too) are left out.
+  script-tests:
+    name: Script tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      # For the theme pictures' test, which skips itself without it.
+      - name: Install Pillow
+        run: python3 -m pip install --user --break-system-packages Pillow
+      - name: Test
+        run: |
+          failed=0
+          for test in tests/*_tests.py tools/test_save_list.py; do
+            echo "== $test"
+            # A test that skips itself (exit 77) counts as failed too: all
+            # of them can run here.
+            python3 "$test" || { echo "::error file=$test::$test failed or was skipped"; failed=1; }
+          done
+          exit "$failed"
+
   host-tests:
     name: Host tests (Linux)
+    needs: changes
+    # If the picking itself fails, the job runs.
+    if: ${{ !cancelled() && needs.changes.outputs.host != 'false' }}
     # x86-64 Linux: the low-memory suites (rtfs, rtfat, hook, rvz) need
     # buffers below 4 GiB (MAP_32BIT), which macOS and ARM don't give.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30  # two builds: plain and -O2
     steps:
-      - uses: actions/checkout@v5
-      - name: Install host build dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build zlib1g-dev
-      # As docs/DEVELOPING.md builds it: no build type. With -O2, GCC 13
-      # warns about a memmove in src/patching/wfcpatch.cpp it can't prove safe.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      # The runner image may already have both; and when Ubuntu's package
+      # mirror can't be reached (it was down for hours on 11 Nov 2026),
+      # ninja comes from pip instead of failing the job before it builds.
+      - &host-dependencies
+        name: Install host build dependencies
+        run: |
+          python3 -m pip install --user --break-system-packages Pillow
+          if command -v ninja >/dev/null && [ -f /usr/include/zlib.h ]; then
+            echo "ninja and zlib are on the runner already"
+          elif ! { sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build zlib1g-dev; }; then
+            echo "apt failed; ninja from pip"
+            [ -f /usr/include/zlib.h ] || { echo "zlib headers missing too"; exit 1; }
+            python3 -m pip install --user --break-system-packages ninja
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+      # As docs/DEVELOPING.md builds it: no build type.
       - name: Configure
         run: cmake -S . -B build-host -G Ninja
       - name: Build
@@ -58,9 +116,22 @@ jobs:
             echo "::error::A test found no memory below 4 GiB and skipped. The low-memory tests did not run."
             exit 1
           fi
+      # The same suites built with -O2. The Wii build is optimised (-Os, some
+      # files -O2), so a bug that only shows once the compiler optimises
+      # (undefined behaviour, a warning only -O2 finds) fails here, not on a
+      # console. No build type, so the tests' assert()s stay on.
+      - name: Configure (optimised)
+        run: cmake -S . -B build-o2 -G Ninja -DCMAKE_C_FLAGS=-O2 -DCMAKE_CXX_FLAGS=-O2
+      - name: Build (optimised)
+        run: cmake --build build-o2
+      - name: Test (optimised)
+        run: ctest --test-dir build-o2 --output-on-failure -j4
 
   host-sanitizers:
     name: Host tests (sanitizers)
+    needs: changes
+    # If the picking itself fails, the job runs.
+    if: ${{ !cancelled() && needs.changes.outputs.host != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -70,9 +141,8 @@ jobs:
       # AddressSanitizer stays on.
       ASAN_OPTIONS: detect_stack_use_after_return=0
     steps:
-      - uses: actions/checkout@v5
-      - name: Install host build dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build zlib1g-dev
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - *host-dependencies
       # AddressSanitizer and UndefinedBehaviorSanitizer (RIFTWII_SANITIZE in
       # CMakeLists.txt). Leak detection is on, so a test that forgets to free
       # fails too. UBSan stops the test at the first finding.
@@ -86,7 +156,7 @@ jobs:
       # memory, so those mappings fail and the suites skip or break. They
       # run in the next step with UBSan alone.
       - name: Test (AddressSanitizer and UBSan)
-        run: ctest --test-dir build-asan --output-on-failure -j4 -E '^(rtfs|rtfat|hook|rvz|vsdblob)$'
+        run: ctest --test-dir build-asan --output-on-failure -j4 -E '^(rtfs|rtfat|hook|rvz(_.*)?|vsdblob)$'
       - name: Configure (UBSan only)
         run: cmake -S . -B build-ubsan -G Ninja -DRIFTWII_SANITIZE=ON -DRIFTWII_SANITIZE_ADDRESS=OFF
       - name: Build (UBSan only)
@@ -94,7 +164,7 @@ jobs:
       - name: Test low-memory suites (UBSan only)
         run: |
           set -o pipefail
-          ctest --test-dir build-ubsan --output-on-failure -V -R '^(rtfs|rtfat|hook|rvz|vsdblob)$' 2>&1 | tee ctest.log
+          ctest --test-dir build-ubsan --output-on-failure -j4 -V -R '^(rtfs|rtfat|hook|rvz(_.*)?|vsdblob)$' 2>&1 | tee ctest.log
           # As in the host-tests job: a suite that found no low memory
           # skips (ctest's exit 77) and still passes, so a skip is a failure.
           if grep -F '***Skipped' ctest.log; then
@@ -104,6 +174,9 @@ jobs:
 
   wii-build:
     name: Wii build (devkitPPC)
+    needs: changes
+    # If the picking itself fails, the job runs.
+    if: ${{ !cancelled() && needs.changes.outputs.wii != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # actions: read lets the size report look up main's artifact. A pull
@@ -116,13 +189,13 @@ jobs:
     # devkitPPC 16.1.0 (October 2026).
     container: devkitpro/devkitppc@sha256:44cb1a920e1ec3ec7c06767493c3b85f8d643d6137cc4661f0201895ac6e4967
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           # Makefile.wii numbers the build by the commits since the
           # release's tag, so it needs the history and the tags.
           fetch-depth: 0
-      - name: Install zstd
-        run: apt-get update -qq && apt-get install -y -qq zstd
+      - name: Install zstd and host test dependencies
+        run: apt-get update -qq && apt-get install -y -qq zstd cmake g++ zlib1g-dev
       # A fork has none of RiftWii's tags (GitHub doesn't copy them), so
       # a push to a fork takes them from the main repository.
       - name: Fetch the release tags
@@ -139,16 +212,17 @@ jobs:
             echo "::error::The release DOL contains the autorun test driver."
             exit 1
           fi
-      # The plugins (docs/PLUGINS.md) next to the DOL: each built with this
-      # commit's build stamp and the DOL's API version, whole, and named
-      # for this version. The DOL's own build already checks this; here it
-      # is checked against the commit CI checked out, so a stale plugin can't
-      # pass. riftwii.dol is packed (tools/pack_dol.py): the stamp is read
-      # from the unpacked DOL the build keeps.
-      - name: Plugins match the DOL
+          # Nor scripted menu input (wii/menu/guiscript.cpp): only a test
+          # build reads guiscript.txt.
+          if grep -q "guiscript: %u line(s) from" build_wii/riftwii-unpacked.dol; then
+            echo "::error::The release DOL plays guiscript.txt (scripted menu input)."
+            exit 1
+          fi
+      - name: Check the virtual SD entry points in the Wii build
         run: |
-          python3 tools/make_plugin.py check --dol build_wii/riftwii-unpacked.dol \
-            --commit "$(git rev-parse --short=8 HEAD)" build-plugins/plugins/*.rwp
+          cmake -S . -B build-host
+          cmake --build build-host --target vsd_tests -j"$(nproc)"
+          build-host/vsd_tests build-runtime/riftwii_vsd.bin
       - name: Build the channel
         run: make -f Makefile.channel -j"$(nproc)"
       # The host tests run the far copy's routine from a copy of its bytes;
@@ -204,7 +278,7 @@ jobs:
           # The container's default shell is plain sh: no arrays, no pipefail.
           baseline=""
           if [ -s baseline.json ]; then baseline="--baseline baseline.json"; fi
-          python3 tools/size_report.py --dol build_wii/riftwii-unpacked.dol \
+          python3 tools/size_report.py --dol build_wii/riftwii-unpacked.dol --elf riftwii.elf \
             --blob build-runtime/riftwii_rt.bin \
             --blob build-runtime/riftwii_rt_rvz.bin \
             --blob build-runtime/riftwii_rt_rvz.rel \
@@ -213,14 +287,19 @@ jobs:
             --blob build-runtime/riftwii_fault.bin \
             --blob build-runtime/riftwii_wlog.bin \
             --blob build-runtime/riftwii_vsd.bin \
-            --plugin build-plugins/selftest.rwp \
             --plugin build-plugins/gamecube.rwp \
+            --plugin build-plugins/gcnet.rwp \
             --plugin build-plugins/ctgpr.rwp \
+            --plugin build-plugins/pads.rwp \
+            --plugin build-plugins/netplay.rwp \
+            --plugin build-plugins/wiinet.rwp \
+            --plugin build-plugins/appstore.rwp \
+            --plugin build-plugins/mp3.rwp \
             $baseline --json-out size-report.json > size-report.md
           cat size-report.md >> "$GITHUB_STEP_SUMMARY"
       # Sizes only, a few hundred bytes of JSON. Not the DOL: CI publishes
       # no builds.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: size-report
           path: size-report.json
@@ -235,13 +314,14 @@ jobs:
           make -f Makefile.wii TEST=1 -j"$(nproc)"
           test -s riftwii.dol
           grep -q "RiftWii autorun" build_wii/riftwii-unpacked.dol
+          grep -q "guiscript: %u line(s) from" build_wii/riftwii-unpacked.dol
 
   project-rules:
     name: Project rules
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           # The checks compare the change with its base, so they need the
           # history and the base branch.
@@ -269,7 +349,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       # A key twice in the table: Python keeps the last one without a word.
       - name: No duplicate keys
         run: |
@@ -296,5 +376,31 @@ jobs:
           python3 tools/lang_source.py
           git diff --exit-code -- wii/lang || {
             echo "::error::wii/lang/*.po differ from tools/lang_source.py. Run python3 tools/lang_source.py and commit the result."
+            exit 1
+          }
+      # The stash keeps the English lines once and each language's
+      # translations alone (tools/split_po.py), paired up line by line.
+      - name: Translations split for the start-up stash
+        run: |
+          python3 tools/split_po.py test
+          python3 tools/split_po.py ids wii/lang/*.po > /dev/null
+
+  generated-tables:
+    name: Generated tables
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      # Committed files a script writes from inputs in the repository: each is
+      # written again here and must come out the same, so neither the table
+      # nor its script can change without the other. (The controller button
+      # pictures, src/art/inputicons_data.cpp, are left out: they are scaled
+      # with Pillow, whose output may change between its versions.)
+      - name: Tables match their scripts
+        run: |
+          python3 tools/make_sjis_table.py src/fs/sjis_table.inc
+          python3 tools/make_builtin_pads.py
+          git diff --exit-code -- src/fs/sjis_table.inc src/data/builtinpads_data.cpp src/data/builtinpads_text.cpp || {
+            echo "::error::A generated table differs from its script. Run the script named at the top of the file and commit the result."
             exit 1
           }

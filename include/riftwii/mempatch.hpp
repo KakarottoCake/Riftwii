@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "riftwii/patch.hpp"
+#include "riftwii/symsearch.hpp"
 
 namespace riftwii {
 
@@ -58,8 +59,71 @@ bool apply_memory_patches(const std::vector<MemoryPatch>& patches, const std::ve
 // uncached views of the same RAM are one place).
 std::uint32_t memory_patch_target(const MemoryPatch& p);
 
-// Largest `valuefile` a caller should read into `value`.
-constexpr std::size_t kMaxMemoryValueBytes = 1u << 20;
+// How far past the end of a loaded region a search patch may write: a match
+// lies inside the region, but `value` may be longer than `original`. The most
+// of any search patch in `patches`; 0 when none writes more than it matched.
+std::uint32_t search_write_overrun(const std::vector<MemoryPatch>& patches);
+
+// What the plain patches will leave in memory, for a search that runs
+// before they are applied (RiftWii's PADRead search). In document order,
+// as apply_memory_patches goes: a later write wins over an earlier one,
+// and a patch whose `original` differs from `memory` (the game as loaded,
+// with the earlier writes over it) is skipped. Writes that touch become
+// one range. Search and ocarina patches have no address until applied
+// and aren't run, so a guard they would change isn't seen here: what is
+// found must be checked again once the patches are in. Nor is a patch
+// apply_memory_patches would refuse (it is reported when the patches
+// really go in). A range of one whole-word write points into `patches`,
+// which must outlive this; touching writes, and a write that changes part
+// of a word (the rest of the word read from `memory`), become a copy.
+class PatchedCode final {
+public:
+    // The most plain patches previewed (see build).
+    static constexpr std::size_t kMaxPreviewedPatches = 4096;
+
+    // False (with `error`) when there's no memory for the lists or the
+    // joined copies, or more than kMaxPreviewedPatches plain patches; the
+    // ranges are then empty.
+    bool build(const std::vector<MemoryPatch>& patches, MemoryAccess& memory, std::string& error);
+    // Word-aligned, in address order, not overlapping.
+    const std::vector<CodeRange>& ranges() const { return ranges_; }
+
+private:
+    struct Write {
+        std::uint32_t address;
+        const std::uint8_t* bytes;
+        std::size_t size;
+    };
+    bool read(MemoryAccess& memory, std::uint32_t address, std::vector<std::uint8_t>& out) const;
+    bool join(MemoryAccess& memory);
+
+    std::vector<Write> writes_;                     // document order
+    std::vector<std::vector<std::uint8_t>> joined_;  // touching writes, one copy each
+    std::vector<CodeRange> ranges_;
+};
+
+// The game memory all of a launch's searches may read together. One search
+// reads the loaded game once, a few MiB; but nothing limited how many
+// searches a pack makes (macros repeat them), and each read it all again
+// (CAV-02, BUG-07). Real packs read well under this. The pads' preview of
+// a pack's searches (padhook.cpp) keeps to it too.
+constexpr std::uint64_t kMaxSearchBytes = std::uint64_t(1) << 30;
+
+// A search's stride as the patcher takes it: 0 is 1, and beyond any
+// region's size it leaves one candidate per region, so it is capped
+// there (keeping the patcher's arithmetic inside 32 bits on the
+// console). The pads' preview of a pack's searches takes the same.
+constexpr std::uint64_t search_stride(std::uint64_t align) {
+    return align == 0 ? 1 : align > 0x10000000 ? 0x10000000 : align;
+}
+
+// Largest `valuefile` a caller should read into `value`. A big mod's own
+// code comes this way as one file: Mario World Series (Mario Super Sluggers)
+// has 1,247,292 bytes of it, which the first limit of 1 MiB refused. The
+// file is held whole in the loader's memory until the game's is patched, so
+// it stays well under kMaxPlanMemoryBytes; one that doesn't fit in what is
+// free ends the launch with its own message.
+constexpr std::size_t kMaxMemoryValueBytes = std::size_t(4) << 20;
 
 // All the memory-patch bytes (values and originals) one launch may carry.
 // One XML holds at most 1 MiB of them, but each selection of a patch copies

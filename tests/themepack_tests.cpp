@@ -19,8 +19,8 @@ int main() {
     using riftwii::ThemePack;
     std::string error;
     {
-        const std::string text = "RIFTWII THEMES 1\nretire Linen Bookshelf background.png theme.ini\n"
-                                 "file Bookshelf/theme.ini 5\nab\ncd\nfile My Theme/bar wide.png 0\n\nretire Old -\nend\n";
+        const std::string text = "RIFTWII THEMES 1\n"
+                                 "file Bookshelf/theme.ini 5\nab\ncd\nfile My Theme/bar wide.png 0\n\nend\n";
         ThemePack pack;
         EXPECT_TRUE(parse(text, pack, error));
         EXPECT_EQ(pack.files.size(), 2u);
@@ -28,13 +28,33 @@ int main() {
         EXPECT_EQ(text.substr(pack.files[0].offset, pack.files[0].size), "ab\ncd");
         EXPECT_EQ(pack.files[1].path, "My Theme/bar wide.png");
         EXPECT_EQ(pack.files[1].size, 0u);
-        EXPECT_EQ(pack.retired.size(), 2u);
-        EXPECT_EQ(pack.retired[0].name, "Linen");
-        EXPECT_EQ(pack.retired[0].replacement, "Bookshelf");
-        EXPECT_EQ(pack.retired[0].files.size(), 2u);
-        EXPECT_EQ(pack.retired[0].files[1], "theme.ini");
-        EXPECT_TRUE(pack.retired[1].replacement.empty());
-        EXPECT_TRUE(pack.retired[1].files.empty());
+    }
+    {
+        // A whole update pack read a few bytes at a time, as the in-app
+        // update reads it from the SD card: the same files, their offsets
+        // counted from the pack's first byte, the apps part found after the
+        // themes part's end.
+        const std::string text = "RIFTWII THEMES 1\nfile Bookshelf/theme.ini 5\nab\ncd\nend\n"
+                                 "RIFTWII APPS 1\nfile riftwii/plugins/a.2611-1.rwp 3\nxyz\nend\n";
+        std::size_t reads = 0;
+        const riftwii::ThemePackReader read = [&](std::size_t at, std::uint8_t* out, std::size_t count) {
+            ++reads;
+            if (at > text.size() || count > text.size() - at) return false;
+            for (std::size_t i = 0; i < count; ++i) out[i] = static_cast<std::uint8_t>(text[at + i]);
+            return true;
+        };
+        ThemePack themes;
+        ThemePack apps;
+        std::size_t split = 0;
+        EXPECT_TRUE(riftwii::parse_theme_pack(read, text.size(), 0, themes, error, riftwii::kThemePackHeader, &split));
+        EXPECT_EQ(text.substr(split, 14), "RIFTWII APPS 1");
+        EXPECT_TRUE(riftwii::parse_theme_pack(read, text.size(), split, apps, error, riftwii::kAppsPackHeader));
+        EXPECT_EQ(apps.files.size(), 1u);
+        EXPECT_EQ(text.substr(apps.files[0].offset, apps.files[0].size), "xyz");
+        EXPECT_TRUE(reads > 0);
+        // A card that can't be read is a pack that isn't whole.
+        const riftwii::ThemePackReader broken = [](std::size_t, std::uint8_t*, std::size_t) { return false; };
+        EXPECT_TRUE(!riftwii::parse_theme_pack(broken, text.size(), 0, themes, error));
     }
     ThemePack pack;
     // Not a pack, cut short, or no end.
@@ -48,8 +68,6 @@ int main() {
     EXPECT_TRUE(!parse("RIFTWII THEMES 1\nfile A/c/b.png 1\na\nend\n", pack, error));
     EXPECT_TRUE(!parse("RIFTWII THEMES 1\nfile b.png 1\na\nend\n", pack, error));
     EXPECT_TRUE(!parse("RIFTWII THEMES 1\nfile A/.hidden 1\na\nend\n", pack, error));
-    EXPECT_TRUE(!parse("RIFTWII THEMES 1\nretire .. - x\nend\n", pack, error));
-    EXPECT_TRUE(!parse("RIFTWII THEMES 1\nretire A - ../x\nend\n", pack, error));
     EXPECT_TRUE(!parse("RIFTWII THEMES 1\nfile A/b.png -1\na\nend\n", pack, error));
     EXPECT_TRUE(!parse("RIFTWII THEMES 1\nhello\nend\n", pack, error));
     // The apps pack: its own first line, the same layout.

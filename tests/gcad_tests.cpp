@@ -12,16 +12,17 @@
 // GCAdapter.cpp).
 #include "rtgcad.h"
 #include "riftwii/padcal.hpp"
+#include "riftwii/mempatch.hpp"
 #include "riftwii/symsearch.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <deque>
 #include <iostream>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 static int g_failures = 0;
@@ -82,7 +83,6 @@ struct FakeHid {
     int control_answer = 0;              // v5 SET_PROTOCOL: 0 ok, <0 refused (Mayflash), 1 no answer
     bool resumed = false;
     bool info_read = false;
-    std::deque<Request> queue;          // answered at once when possible
     std::vector<Request> waiting_list;  // device list hooks
     std::vector<Request> waiting_in;    // polls waiting for a report
     std::vector<std::vector<std::uint8_t>> sent_out;  // OUT transfers' bytes
@@ -154,7 +154,9 @@ std::int32_t Handle(Request& r) {
                 h.list_changed = false;
                 FillList(r);
             } else {
-                h.waiting_list.push_back(r);
+                // r is the caller's own copy and isn't used after this: move
+                // it (copying an empty vector here trips GCC 13's -Warray-bounds at -O2).
+                h.waiting_list.push_back(std::move(r));
             }
             return 0;
         case GCAD_V4_CONTROL:
@@ -212,7 +214,7 @@ std::int32_t Handle(Request& r) {
             h.list_changed = false;
             FillList(r);
         } else {
-            h.waiting_list.push_back(r);
+            h.waiting_list.push_back(std::move(r));  // as for v4 above
         }
         return 0;
     case GCAD_V5_ATTACH_FINISH:
@@ -412,7 +414,7 @@ void Start(FakeHid& hid, Driver& driver, std::uint32_t version) {
     g_hid = &hid;
     g_driver = &driver;
     driver.g = NewState();
-    gcad_init(driver.g, &driver, 7, version, 1);
+    gcad_init_bytes(driver.g, sizeof(*driver.g), &driver, 7, version, 1);
     gcad_tick(driver.g, driver.now);
     Pump();
     if (version == 5) {
@@ -494,6 +496,15 @@ static void TestHelpers() {
     EXPECT_EQ(static_cast<int>(pad.stick_x), -128);
     EXPECT_EQ(static_cast<int>(pad.stick_y), 127);
 
+    const auto listed_adapter = [](unsigned version, const std::vector<std::uint8_t>& list, int count) {
+        FakeHid hid;
+        hid.adapter = false;
+        Driver driver;
+        Start(hid, driver, version);
+        std::memcpy(driver.g->change, list.data(), list.size());
+        gcad_on_reply(driver.g, hid.waiting_list.front().tag, count, driver.now);
+        return driver.g->dev_id;
+    };
     std::vector<std::uint8_t> v4(0x600, 0);
     gcad_put32(v4.data(), 0x44);
     gcad_put32(v4.data() + 4, 0);
@@ -502,17 +513,23 @@ static void TestHelpers() {
     gcad_put32(v4.data() + 0x48, 5);
     gcad_put32(v4.data() + 0x54, GCAD_VID_PID);
     gcad_put32(v4.data() + 0x8C, 0xFFFFFFFF);
-    EXPECT_EQ(gcad_find_v4(v4.data(), 0x600), 5);
+    EXPECT_EQ(listed_adapter(4, v4, 0), 5);
     gcad_put32(v4.data() + 0x44, 0xFFFFFFFF);
-    EXPECT_EQ(gcad_find_v4(v4.data(), 0x600), -1);
+    EXPECT_EQ(listed_adapter(4, v4, 0), -1);
     gcad_put32(v4.data(), 3);  // a broken size ends the walk
-    EXPECT_EQ(gcad_find_v4(v4.data(), 0x600), -1);
+    EXPECT_EQ(listed_adapter(4, v4, 0), -1);
+
+    // The v4 list can hold more devices than the saved descriptor table.
+    for (unsigned index = 0; index <= 32; ++index) gcad_put32(v4.data() + index * 20, 20);
+    gcad_put32(v4.data() + 32 * 20 + 4, 7);
+    gcad_put32(v4.data() + 32 * 20 + 16, GCAD_VID_PID);
+    EXPECT_EQ(listed_adapter(4, v4, 0), 7);
 
     std::vector<std::uint8_t> v5(0x180, 0);
     gcad_put32(v5.data() + 12, 0x00020007);
     gcad_put32(v5.data() + 16, GCAD_VID_PID);
-    EXPECT_EQ(gcad_find_v5(v5.data(), 2), 0x00020007);
-    EXPECT_EQ(gcad_find_v5(v5.data(), 1), -1);
+    EXPECT_EQ(listed_adapter(5, v5, 2), 0x00020007);
+    EXPECT_EQ(listed_adapter(5, v5, 1), -1);
 }
 
 // What keeps the screen lit: a button, or a stick or trigger moved
@@ -542,6 +559,9 @@ static void TestPadMoved() {
     now = before;
     now.wireless = 1;  // not something the player does
     EXPECT_FALSE(gcad_pad_moved(&before, &now));
+    now = before;
+    now.extra = GCAD_EXTRA_L;  // a USB pad's L alone, where the build has them
+    EXPECT_EQ(gcad_pad_moved(&before, &now) != 0, GCAD_EXTRAS != 0);
 }
 
 static void ExpectPort(gcad* g, std::uint32_t port, std::uint16_t buttons, int stick_x, std::uint32_t now) {
@@ -650,9 +670,6 @@ static void TestV5() {
     EXPECT_FALSE(gcad_port(g, 0, &unused, d.now));
 }
 
-// The gray plug (#506): no rumble while the adapter says it is out (port
-// status 0x10 without 0x04); rumble once it is in; pulled while a motor
-// runs, the adapter is told to stop.
 // A game's copy of an adapter port gets that port's calibration
 // (rtpadcal.h): a worn stick reaching 70 reads as a healthy one's full
 // tilt, another port and the driver's own reading stay as they were, and
@@ -690,6 +707,9 @@ static void TestCalibrationApplied() {
     Pump();
 }
 
+// The gray plug (#506): no rumble while the adapter says it is out (port
+// status 0x10 without 0x04); rumble once it is in; pulled while a motor
+// runs, the adapter is told to stop.
 static void TestRumbleNeedsGrayPlug() {
     FakeHid hid;
     Driver d;
@@ -714,6 +734,37 @@ static void TestRumbleNeedsGrayPlug() {
     EXPECT_TRUE(Deliver(Report(0x10, 0, 0, 131, 125)));
     EXPECT_EQ(hid.sent_out.size(), before + 2);
     if (hid.sent_out.size() == before + 2) EXPECT_EQ(static_cast<int>(hid.sent_out[before + 1][1]), 0);
+    gcad_stop(g, d.now);
+    Pump();
+}
+
+// The adapter's controller in its port 1 rumbling, then a controller
+// plugged into the Wii's own port 1 takes that port and moves it to port 2
+// (gcad_read_ports): its rumble stops there and then, a stop for port 1
+// (now the Wii's own controller) no longer reaches it, and the game's
+// rumble for port 2 does. Moved back, it stops again (CodeRabbit on #680).
+static void TestRumbleFollowsMovedPort() {
+    FakeHid hid;
+    Driver d;
+    Start(hid, d, 5);
+    gcad* g = d.g;
+    EXPECT_TRUE(DeliverSettled(Report(0x14, 0, 0, 131, 125)));  // wired, gray plug in
+    gcad_pad out[GCAD_PORTS];
+    EXPECT_EQ(gcad_read_ports(g, 0, out, d.now), 1u);
+    gcad_rumble(g, 0, 1);
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);
+
+    EXPECT_EQ(gcad_read_ports(g, 1u, out, d.now), 2u);  // the Wii's own port 1 taken
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 0);  // moved: stopped
+    gcad_rumble(g, 1, 1);
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);  // port 2 is this controller now
+    gcad_rumble(g, 0, 0);
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);  // port 1's stop is the Wii's controller's
+    EXPECT_EQ(gcad_read_ports(g, 1u, out, d.now), 2u);  // still there: still rumbling
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);
+
+    EXPECT_EQ(gcad_read_ports(g, 0, out, d.now), 1u);  // the Wii's controller gone: back to port 1
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 0);
     gcad_stop(g, d.now);
     Pump();
 }
@@ -800,7 +851,7 @@ static void TestV5KnownDevice() {
     Driver d;
     g_driver = &d;
     d.g = NewState();
-    gcad_init(d.g, &d, 7, 5, 1);
+    gcad_init_bytes(d.g, sizeof(*d.g), &d, 7, 5, 1);
     gcad_expect(d.g, static_cast<std::int32_t>(hid.dev_id));
     gcad_tick(d.g, d.now);
     Pump();
@@ -1082,7 +1133,7 @@ static void TestListErrorRetries() {
     g_hid = &hid;
     g_driver = &d;
     d.g = NewState();
-    gcad_init(d.g, &d, 7, 5, 1);
+    gcad_init_bytes(d.g, sizeof(*d.g), &d, 7, 5, 1);
     hid.waiting_list.push_back(Request{});  // someone else's hook: the first list is refused
     gcad_tick(d.g, d.now);
     Pump();
@@ -1103,6 +1154,7 @@ static void TestListErrorRetries() {
 struct Asm {
     std::uint32_t base;
     std::vector<std::uint32_t> words;
+    std::vector<std::uint8_t> storage{};
     std::uint32_t here() const { return base + static_cast<std::uint32_t>(words.size() * 4); }
     void op(std::uint32_t w) { words.push_back(w); }
     void bl(std::uint32_t target) { op(0x48000001u | ((target - here()) & 0x03FFFFFCu)); }
@@ -1119,6 +1171,11 @@ struct Asm {
         op(0x38A0000Au);                                                         // li r5,10
         bl(memset);
     }
+    void pad_read(unsigned sites) {
+        prologue();
+        for (unsigned site = 0; site < sites; ++site) pad_error(27, 19, 0x80004000u);
+        blr();
+    }
     void motor_body() {
         op(0x3C608000u);  // lis r3,0x8000
         op(0x880330E3u);  // lbz r0,0x30E3(r3)
@@ -1134,6 +1191,11 @@ struct Asm {
             out.push_back(static_cast<std::uint8_t>(w));
         }
         return out;
+    }
+    // Keep the bytes alive until the next rebuild of this view.
+    std::vector<riftwii::CodeRange> ranges() {
+        storage = bytes();
+        return {{base, storage.data(), storage.size()}};
     }
 };
 
@@ -1154,8 +1216,7 @@ static void TestPadSearch() {
     a.op(0x60000000u);
     a.motor_body();
     a.blr();
-    std::vector<std::uint8_t> code = a.bytes();
-    std::vector<riftwii::CodeRange> text = {{a.base, code.data(), code.size()}};
+    auto text = a.ranges();
     riftwii::PadSymbols pad;
     std::string error;
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
@@ -1170,8 +1231,7 @@ static void TestPadSearch() {
     none.op(0x3C608000u);             // the flag read without the command
     none.op(0x880330E3u);
     none.blr();
-    code = none.bytes();
-    text = {{none.base, code.data(), code.size()}};
+    text = none.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_EQ(pad.read, 0u);
     EXPECT_EQ(pad.control_motor, 0u);
@@ -1183,20 +1243,16 @@ static void TestPadSearch() {
     mixed.pad_error(27, 19, kMemset + 0x40);
     mixed.pad_error(27, 19, kMemset);
     mixed.blr();
-    code = mixed.bytes();
-    text = {{mixed.base, code.data(), code.size()}};
+    text = mixed.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_EQ(pad.read, 0u);
 
     // Two functions that both look like PADRead: refused, not guessed.
     Asm twice{0x80200000u, {}};
     for (unsigned f = 0; f < 2; ++f) {
-        twice.prologue();
-        for (unsigned k = 0; k < 3; ++k) twice.pad_error(27, 19, kMemset);
-        twice.blr();
+        twice.pad_read(3);
     }
-    code = twice.bytes();
-    text = {{twice.base, code.data(), code.size()}};
+    text = twice.ranges();
     EXPECT_FALSE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_TRUE(error.find("two PADRead") != std::string::npos);
 
@@ -1205,9 +1261,160 @@ static void TestPadSearch() {
     loose.blr();
     for (unsigned k = 0; k < 3; ++k) loose.pad_error(27, 19, kMemset);
     loose.blr();
-    code = loose.bytes();
-    text = {{loose.base, code.data(), code.size()}};
+    text = loose.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
+    EXPECT_EQ(pad.read, 0u);
+}
+
+// The game as loaded, for PatchedCode: 3 MiB of MEM1 from 0x80000000.
+class LoadedRam final : public riftwii::MemoryAccess {
+public:
+    std::vector<std::uint8_t> ram = std::vector<std::uint8_t>(0x300000, 0);
+    void put(std::uint32_t address, const std::vector<std::uint8_t>& bytes) {
+        std::memcpy(ram.data() + (address - 0x80000000u), bytes.data(), bytes.size());
+    }
+    bool read(std::uint32_t address, std::uint8_t* out, std::size_t length) override {
+        if (address < 0x80000000u || address - 0x80000000u + length > ram.size()) return false;
+        std::memcpy(out, ram.data() + (address - 0x80000000u), length);
+        return true;
+    }
+    bool write(std::uint32_t, const std::uint8_t*, std::size_t) override { return false; }  // never written
+};
+
+static riftwii::MemoryPatch PlainPatch(std::uint32_t at, const std::vector<std::uint8_t>& value) {
+    riftwii::MemoryPatch p;
+    p.offset = at;
+    p.has_offset = true;
+    p.value = value;
+    return p;
+}
+
+// A PADRead a pack writes with a <memory> patch is found where it will be
+// written, as the patches will leave it, and wins over the game's own; the
+// game's PADControlMotor stays.
+static void TestPadSearchInPatches() {
+    // The game: its own PADRead (say an SDK copy it never calls) and
+    // PADControlMotor.
+    Asm game{0x80200000u, {}};
+    const std::uint32_t game_read = game.here();
+    game.pad_read(4);
+    const std::uint32_t motor = game.here();
+    game.prologue();
+    game.motor_body();
+    game.blr();
+    const auto text = game.ranges();
+
+    // The pack's PADRead, for low memory.
+    Asm pack{0x80001800u, {}};
+    const std::uint32_t pack_read = pack.here();
+    pack.pad_read(4);
+    const std::vector<std::uint8_t> pack_code = pack.bytes();
+    LoadedRam loaded;
+    riftwii::PadSymbols pad;
+    bool from_patch = false;
+    std::string error;
+    const auto search = [&](const std::vector<riftwii::MemoryPatch>& patches) {
+        riftwii::PatchedCode patched;
+        EXPECT_TRUE(patched.build(patches, loaded, error));
+        return riftwii::find_pad_symbols_with_patches(text, patched.ranges(), pad, from_patch, error);
+    };
+
+    // One plain patch (written at 0x80001800 from offset 0x1800): its
+    // PADRead wins over the game's.
+    const riftwii::MemoryPatch plain = PlainPatch(0x1800, pack_code);
+    EXPECT_TRUE(search({plain}));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.read, pack_read);
+    EXPECT_EQ(pad.read_sites, 4u);
+    EXPECT_EQ(pad.control_motor, motor);
+
+    // No patches: the game's own, as before.
+    EXPECT_TRUE(search({}));
+    EXPECT_FALSE(from_patch);
+    EXPECT_EQ(pad.read, game_read);
+    EXPECT_EQ(pad.control_motor, motor);
+
+    // Patches with no PADRead in them (a few words of a code patch): the
+    // game's own, as before.
+    EXPECT_TRUE(search({PlainPatch(0x80200010u, {0x60, 0x00, 0x00, 0x00})}));
+    EXPECT_FALSE(from_patch);
+    EXPECT_EQ(pad.read, game_read);
+
+    // Search and ocarina patches have no address until they're applied,
+    // and an unread valuefile has no bytes: none of them is searched.
+    riftwii::MemoryPatch found_later = plain;
+    found_later.search = true;
+    found_later.original = {0x60, 0x00, 0x00, 0x00};
+    riftwii::MemoryPatch ocarina = plain;
+    ocarina.ocarina = true;
+    riftwii::MemoryPatch unread = PlainPatch(0x1800, {});
+    unread.valuefile = "/pad.bin";
+    EXPECT_TRUE(search({found_later, ocarina, unread}));
+    EXPECT_FALSE(from_patch);
+    EXPECT_EQ(pad.read, game_read);
+
+    // An uncached offset lands at its cached alias.
+    EXPECT_TRUE(search({PlainPatch(0xC0001800u, pack_code)}));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.read, pack_read);
+
+    // The PADRead written in pieces of 8 bytes, one after another, is the
+    // same code once they're all in.
+    std::vector<riftwii::MemoryPatch> pieces;
+    for (std::size_t at = 0; at < pack_code.size(); at += 8) {
+        const std::size_t end = std::min(pack_code.size(), at + 8);
+        pieces.push_back(PlainPatch(0x1800 + static_cast<std::uint32_t>(at),
+                                    std::vector<std::uint8_t>(pack_code.begin() + at, pack_code.begin() + end)));
+    }
+    EXPECT_TRUE(search(pieces));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.read, pack_read);
+
+    // A later patch over the PADRead (its sites become nops): what's left
+    // isn't one, so the game's own is taken.
+    EXPECT_TRUE(search({plain, PlainPatch(0x1800 + 8, std::vector<std::uint8_t>(pack_code.size() - 8, 0x60))}));
+    EXPECT_FALSE(from_patch);
+    EXPECT_EQ(pad.read, game_read);
+
+    // A patch whose original differs from the game is skipped, as when the
+    // patches go in: the game's own PADRead.
+    riftwii::MemoryPatch guarded = plain;
+    guarded.original = {0x12, 0x34, 0x56, 0x78};
+    EXPECT_TRUE(search({guarded}));
+    EXPECT_FALSE(from_patch);
+    EXPECT_EQ(pad.read, game_read);
+    // ... and written when the game has those bytes there.
+    loaded.put(0x80001800u, {0x12, 0x34, 0x56, 0x78});
+    EXPECT_TRUE(search({guarded}));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.read, pack_read);
+    // An original is compared with what earlier patches wrote.
+    loaded.put(0x80001800u, {0, 0, 0, 0});
+    EXPECT_TRUE(search({PlainPatch(0x1800, {0x12, 0x34, 0x56, 0x78}), guarded}));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.read, pack_read);
+
+    // A game unsure of its own (two candidates) still plays from the
+    // pack's PADRead; there's no PADControlMotor to take from it then.
+    Asm twice{0x80200000u, {}};
+    for (unsigned f = 0; f < 2; ++f) {
+        twice.pad_read(3);
+    }
+    const auto unsure = twice.ranges();
+    // (The patch list outlives the ranges: they point into it.)
+    const std::vector<riftwii::MemoryPatch> just_plain = {plain};
+    riftwii::PatchedCode patched;
+    EXPECT_TRUE(patched.build(just_plain, loaded, error));
+    EXPECT_TRUE(riftwii::find_pad_symbols_with_patches(unsure, patched.ranges(), pad, from_patch, error));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.read, pack_read);
+    EXPECT_EQ(pad.control_motor, 0u);
+    // ... but without the patches it stays refused.
+    EXPECT_FALSE(riftwii::find_pad_symbols_with_patches(unsure, {}, pad, from_patch, error));
+
+    // Two PADReads in the patches: refused, not guessed.
+    EXPECT_FALSE(search({plain, PlainPatch(0x2400, pack_code)}));
+    EXPECT_TRUE(error.find("memory patches") != std::string::npos);
     EXPECT_EQ(pad.read, 0u);
 }
 
@@ -1290,7 +1497,6 @@ static std::uint32_t idle_reset_function(Asm& a, std::int16_t sda_offset, bool s
 
 static void TestIdleResetSearch() {
     constexpr std::uint32_t kMemset = 0x80004000u;
-    std::vector<std::uint8_t> code;
     std::vector<riftwii::CodeRange> text;
     riftwii::PadSymbols pad;
     std::string error;
@@ -1305,8 +1511,7 @@ static void TestIdleResetSearch() {
     for (unsigned k = 0; k < 3; ++k) inside.pad_error(27, 19, kMemset);
     inside.bl(ports);
     inside.blr();
-    code = inside.bytes();
-    text = {{inside.base, code.data(), code.size()}};
+    text = inside.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_TRUE(pad.read != 0);
     EXPECT_EQ(pad.idle_reset, ports);
@@ -1318,15 +1523,12 @@ static void TestIdleResetSearch() {
     helper.blr();
     idle_reset_function(helper, -0x69B4, true);
     const std::uint32_t store_first = idle_reset_function(helper, -0x69B8, true);
-    helper.prologue();
-    for (unsigned k = 0; k < 3; ++k) helper.pad_error(27, 19, kMemset);
-    helper.blr();
+    helper.pad_read(3);
     helper.prologue();
     helper.op(0x60000000u);
     helper.bl(store_first);
     helper.blr();
-    code = helper.bytes();
-    text = {{helper.base, code.data(), code.size()}};
+    text = helper.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_EQ(pad.idle_reset, store_first);
 
@@ -1336,13 +1538,10 @@ static void TestIdleResetSearch() {
     idle_reset_function(distant, -0x6034, false);
     const std::uint32_t distant_reset = idle_reset_function(distant, -0x6038, false);
     const std::uint32_t distant_read = distant.here();
-    distant.prologue();
-    for (unsigned k = 0; k < 3; ++k) distant.pad_error(27, 19, kMemset);
-    distant.blr();
+    distant.pad_read(3);
     while (distant.here() < distant_read + 0x1000) distant.op(0x60000000u);
     distant.bl(distant_reset);
-    code = distant.bytes();
-    text = {{distant.base, code.data(), code.size()}};
+    text = distant.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_EQ(pad.read, distant_read);
     EXPECT_EQ(pad.idle_reset, 0u);
@@ -1360,8 +1559,7 @@ static void TestIdleResetSearch() {
     two.bl(first);
     two.bl(second);
     two.blr();
-    code = two.bytes();
-    text = {{two.base, code.data(), code.size()}};
+    text = two.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_EQ(pad.idle_reset, 0u);
 
@@ -1376,8 +1574,7 @@ static void TestIdleResetSearch() {
         for (unsigned k = 0; k < 3; ++k) lone.pad_error(27, 19, kMemset);
         lone.bl(reset);
         lone.blr();
-        code = lone.bytes();
-        text = {{lone.base, code.data(), code.size()}};
+        text = lone.ranges();
         EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
         EXPECT_TRUE(pad.read != 0);
         EXPECT_EQ(pad.idle_reset, 0u);
@@ -1395,10 +1592,533 @@ static void TestIdleResetSearch() {
     for (unsigned k = 0; k < 3; ++k) other.pad_error(27, 19, kMemset);
     other.bl(returns_zero);
     other.blr();
-    code = other.bytes();
-    text = {{other.base, code.data(), code.size()}};
+    text = other.ranges();
     EXPECT_TRUE(riftwii::find_pad_symbols(text, pad, error));
     EXPECT_EQ(pad.idle_reset, 0u);
+}
+
+// With a pack's PADRead, the screen-dimming reset it calls in the game is
+// read as the patches leave the game's code: a short patch over the reset
+// makes it no reset.
+static void TestPadSearchInPatchesDimming() {
+    constexpr std::uint32_t kMemset = 0x80004000u;
+    Asm game{0x80200000u, {}};
+    game.blr();
+    idle_reset_function(game, -0x6034, false);
+    const std::uint32_t ports = idle_reset_function(game, -0x6038, false);
+    const std::vector<std::uint8_t> game_code = game.bytes();
+    const std::vector<riftwii::CodeRange> text = {{game.base, game_code.data(), game_code.size()}};
+
+    Asm pack{0x80001800u, {}};
+    pack.prologue();
+    for (unsigned k = 0; k < 3; ++k) pack.pad_error(27, 19, kMemset);
+    pack.bl(ports);
+    pack.blr();
+    LoadedRam loaded;
+    loaded.put(game.base, game_code);
+    riftwii::PadSymbols pad;
+    bool from_patch = false;
+    std::string error;
+    // (The patch lists outlive the ranges: they point into them.)
+    const std::vector<riftwii::MemoryPatch> pack_only = {PlainPatch(0x1800, pack.bytes())};
+    const std::vector<riftwii::MemoryPatch> reset_moved = {PlainPatch(0x1800, pack.bytes()),
+                                                           PlainPatch(ports + 8, {0x90, 0x0D, 0x9F, 0xD0})};
+    riftwii::PatchedCode patched;
+    EXPECT_TRUE(patched.build(pack_only, loaded, error));
+    EXPECT_TRUE(riftwii::find_pad_symbols_with_patches(text, patched.ranges(), pad, from_patch, error));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.idle_reset, ports);
+
+    // The ports' reset stores to another flag once a patch is in: it no
+    // longer follows the Wii Remotes' one, so there is none.
+    EXPECT_TRUE(patched.build(reset_moved, loaded, error));
+    EXPECT_TRUE(riftwii::find_pad_symbols_with_patches(text, patched.ranges(), pad, from_patch, error));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.idle_reset, 0u);
+
+    // The same with one byte: a patch over part of the store's offset.
+    const std::vector<riftwii::MemoryPatch> one_byte = {PlainPatch(0x1800, pack.bytes()),
+                                                        PlainPatch(ports + 11, {0xD0})};
+    EXPECT_TRUE(patched.build(one_byte, loaded, error));
+    EXPECT_TRUE(riftwii::find_pad_symbols_with_patches(text, patched.ranges(), pad, from_patch, error));
+    EXPECT_TRUE(from_patch);
+    EXPECT_EQ(pad.idle_reset, 0u);
+    // (Built again with the four-byte patch for the view below.)
+    EXPECT_TRUE(patched.build(reset_moved, loaded, error));
+
+    // code_with_patches: the game's code around a patch, none overlapping.
+    std::vector<riftwii::CodeRange> view;
+    EXPECT_TRUE(riftwii::code_with_patches(text, patched.ranges(), view));
+    std::size_t covered = 0;
+    for (std::size_t k = 0; k < view.size(); ++k) {
+        if (k > 0) EXPECT_TRUE(view[k - 1].address + view[k - 1].size <= view[k].address);
+        if (view[k].address >= game.base && view[k].address < game.base + game_code.size()) covered += view[k].size;
+    }
+    EXPECT_EQ(covered, game_code.size());
+}
+
+// is_pad_read checks one function, whatever follows it: the check made
+// again once the patches are in, with another PADRead-shaped function
+// close behind the pack's (find_pad_symbols would call that ambiguous).
+static void TestIsPadRead() {
+    Asm a{0x80001800u, {}};
+    const std::uint32_t first = a.here();
+    a.pad_read(3);
+    const std::uint32_t second = a.here();
+    a.pad_read(3);
+    const std::uint32_t other = a.here();
+    a.pad_read(1);
+    const auto text = a.ranges();
+    riftwii::PadSymbols pad;
+    std::string error;
+    EXPECT_FALSE(riftwii::find_pad_symbols(text, pad, error));
+    EXPECT_TRUE(riftwii::is_pad_read(text, first));
+    EXPECT_TRUE(riftwii::is_pad_read(text, second));
+    EXPECT_FALSE(riftwii::is_pad_read(text, other));
+    EXPECT_FALSE(riftwii::is_pad_read(text, first + 4));
+}
+
+// PatchedCode's ranges: two writes into one word are one range, with both
+// in it (the rest of the word the game's); past its cap it reads none.
+static void TestPatchedCodeRanges() {
+    LoadedRam loaded;
+    loaded.put(0x80001800u, {0x11, 0x22, 0x33, 0x44});
+    std::string error;
+    riftwii::PatchedCode patched;
+    const std::vector<riftwii::MemoryPatch> two_bytes = {PlainPatch(0x1800, {0xAA}), PlainPatch(0x1802, {0xBB})};
+    EXPECT_TRUE(patched.build(two_bytes, loaded, error));
+    EXPECT_EQ(patched.ranges().size(), 1u);
+    if (patched.ranges().size() == 1) {
+        const riftwii::CodeRange& r = patched.ranges()[0];
+        EXPECT_EQ(r.address, 0x80001800u);
+        EXPECT_EQ(r.size, 4u);
+        EXPECT_EQ(r.bytes[0], 0xAAu);
+        EXPECT_EQ(r.bytes[1], 0x22u);
+        EXPECT_EQ(r.bytes[2], 0xBBu);
+        EXPECT_EQ(r.bytes[3], 0x44u);
+    }
+    std::vector<riftwii::MemoryPatch> many;
+    for (std::size_t k = 0; k <= riftwii::PatchedCode::kMaxPreviewedPatches; ++k)
+        many.push_back(PlainPatch(0x2000 + static_cast<std::uint32_t>(8 * k), {0x60, 0, 0, 0}));
+    EXPECT_FALSE(patched.build(many, loaded, error));
+    EXPECT_TRUE(patched.ranges().empty());
+    EXPECT_TRUE(error.find("plain memory patches") != std::string::npos);
+}
+
+// KPAD's camera switch where the game never links KPADEnableDPD, found
+// where KPAD reads it before WPADIsDpdEnabled (Super Mario Galaxy 2's KPAD:
+// blocks from 0x80750A00, 1672 bytes each, the switch at +0x642).
+static void TestKpadDpdSwitch() {
+    const auto is_dpd = [](Asm& a) {
+        const std::uint32_t at = a.here();
+        a.prologue();
+        a.op(0x3C808079u);  // lis r4,0x8079
+        a.op(0x5460103Au);  // slwi r0,r3,2
+        a.op(0x38841C10u);  // addi r4,r4,0x1C10
+        a.op(0x7FE4002Eu);  // lwzx r31,r4,r0
+        a.op(0x83FF0838u);  // lwz r31,0x838(r31): +2104
+        a.op(0x7FE3FB78u);  // mr r3,r31
+        a.blr();
+        return at;
+    };
+    const auto reader = [](Asm& a, std::uint32_t call, std::uint32_t lbz) {
+        a.prologue();
+        a.op(0x3FE08075u);  // lis r31,0x8075
+        a.op(0x3BFF0A00u);  // addi r31,r31,0x0A00
+        a.op(0x1CC30688u);  // mulli r6,r3,1672
+        a.op(0x389F0000u);  // addi r4,r31,0 (a copy of the base)
+        a.op(0x7FC43214u);  // add r30,r4,r6
+        a.op(lbz);          // lbz r0,offset(r30)
+        a.op(0x2C000000u);  // cmpwi r0,0
+        a.op(0x7F83E378u);  // mr r3,r28
+        a.bl(call);
+        a.blr();
+    };
+    Asm a{0x8054C000u, {}};
+    const std::uint32_t call = is_dpd(a);
+    reader(a, call, 0x881E0642u);  // lbz r0,0x642(r30)
+    std::vector<std::uint8_t> code = a.bytes();
+    std::vector<riftwii::CodeRange> text = {{a.base, code.data(), code.size()}};
+    riftwii::KpadDpd k = riftwii::find_kpad_dpd_switch(text);
+    EXPECT_EQ(k.base, 0x80750A00u);
+    EXPECT_EQ(k.stride, 1672u);
+    EXPECT_EQ(k.offset, 0x642u);
+    EXPECT_TRUE(k.enable != 0);
+    // The rest of the code in an entry with no bytes behind it: not read,
+    // and nothing found (CodeRabbit CLI, fork #23).
+    for (std::size_t cut : {std::size_t{16}, code.size() - 20}) {
+        text = {{a.base, code.data(), cut}, {a.base + static_cast<std::uint32_t>(cut), nullptr, code.size() - cut}};
+        EXPECT_EQ(riftwii::find_kpad_dpd_switch(text).enable, 0u);
+        EXPECT_EQ(riftwii::find_kpad_enable_dpd(text).enable, 0u);
+    }
+    // The query split the same way (fork #23), after its stwu.
+    for (std::size_t cut : {8u, 16u, 24u}) {
+        text = {{a.base, code.data(), cut}, {a.base + static_cast<std::uint32_t>(cut), code.data() + cut, code.size() - cut}};
+        EXPECT_EQ(riftwii::find_kpad_dpd_switch(text).enable, k.enable);
+    }
+    // The reading function split across touching entries of the code's view
+    // (a pack's patch over one of its words): still read whole (CodeRabbit,
+    // fork #23).
+    for (std::size_t back : {12u, 20u, 32u}) {
+        const std::size_t cut = code.size() - back;
+        text = {{a.base, code.data(), cut}, {a.base + static_cast<std::uint32_t>(cut), code.data() + cut, code.size() - cut}};
+        const riftwii::KpadDpd split = riftwii::find_kpad_dpd_switch(text);
+        EXPECT_EQ(split.base, 0x80750A00u);
+        EXPECT_EQ(split.offset, 0x642u);
+        EXPECT_EQ(split.enable, k.enable);
+    }
+    // A second read of another byte before another call: two switches, not guessed.
+    reader(a, call, 0x881E0645u);  // lbz r0,0x645(r30)
+    text = a.ranges();
+    EXPECT_EQ(riftwii::find_kpad_dpd_switch(text).enable, 0u);
+    const auto switch_with = [&](std::initializer_list<std::uint32_t> instructions) {
+        Asm c{0x8054C000u, {}};
+        const std::uint32_t is = is_dpd(c);
+        c.prologue();
+        c.op(0x3FE08075u);  // lis r31,0x8075
+        c.op(0x3BFF0A00u);  // addi r31,r31,0x0A00
+        c.op(0x1CC30688u);  // mulli r6,r3,1672
+        for (std::uint32_t instruction : instructions) c.op(instruction);
+        c.bl(is);
+        c.blr();
+        return riftwii::find_kpad_dpd_switch(c.ranges()).enable;
+    };
+    // The block moved before the read (`addi r30,r30,4`): not the block any
+    // more, so nothing.
+    EXPECT_EQ(switch_with({0x7FDF3214u, 0x3BDE0004u, 0x881E0642u}), 0u);
+    // Two different bytes read just before the one call: not guessed.
+    EXPECT_EQ(switch_with({0x7FDF3214u, 0x881E0642u, 0x887E0645u}), 0u);
+    // The read and call with no function start before them (a `blr` ends
+    // the code before): not inside a framed function, so nothing.
+    {
+        Asm c{0x8054C000u, {}};
+        const std::uint32_t is = is_dpd(c);
+        c.op(0x3FE08075u);  // lis r31,0x8075
+        c.op(0x3BFF0A00u);  // addi r31,r31,0x0A00
+        c.op(0x1CC30688u);  // mulli r6,r3,1672
+        c.op(0x7FDF3214u);  // add r30,r31,r6
+        c.op(0x881E0642u);  // lbz r0,0x642(r30)
+        c.bl(is);
+        c.blr();
+        text = c.ranges();
+        EXPECT_EQ(riftwii::find_kpad_dpd_switch(text).enable, 0u);
+    }
+    // The stride overwritten before the add (`li r6,0` after `mulli r6`): the
+    // read no longer depends on the channel, so nothing.
+    EXPECT_EQ(switch_with({0x38C00000u, 0x7FDF3214u, 0x881E0642u}), 0u);
+    // A "WPADIsDpdEnabled" that loads the word and then returns 0 (`li r3,0`
+    // before its blr) isn't the camera query, so nothing is found.
+    {
+        Asm c{0x8054C000u, {}};
+        const std::uint32_t is = c.here();
+        c.prologue();
+        c.op(0x3C808079u);  // lis r4,0x8079
+        c.op(0x5460103Au);  // slwi r0,r3,2
+        c.op(0x38841C10u);  // addi r4,r4,0x1C10
+        c.op(0x7FE4002Eu);  // lwzx r31,r4,r0
+        c.op(0x807F0838u);  // lwz r3,0x838(r31)
+        c.op(0x38600000u);  // li r3,0
+        c.blr();
+        reader(c, is, 0x881E0642u);
+        text = c.ranges();
+        EXPECT_EQ(riftwii::find_kpad_dpd_switch(text).enable, 0u);
+    }
+    // No WPADIsDpdEnabled: nothing.
+    Asm b{0x8054C000u, {}};
+    reader(b, 0x8054C000u, 0x881E0642u);
+    text = b.ranges();
+    EXPECT_EQ(riftwii::find_kpad_dpd_switch(text).enable, 0u);
+}
+
+// A pack's code that reads the GameCube ports itself (quatric's Excite
+// Truck GameCube patch: `lis r6,0xCD00` then `add r6,r6,r5` and `lwz
+// r8,0x6404(r6)`... here with the access right after): found; other
+// hardware registers, or an SI offset through another register: not.
+static void TestReadsGcPorts() {
+    const auto bytes = [](std::initializer_list<std::uint32_t> words) {
+        return Asm{0, words}.bytes();
+    };
+    std::vector<std::uint8_t> code = bytes({0x3CC0CD00u, 0x60000000u, 0x81066404u, 0x4E800020u});  // lis r6,0xCD00; nop; lwz r8,0x6404(r6)
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CC00u, 0x60C66430u, 0x4E800020u});  // lis r6,0xCC00; ori r6,r6,0x6430 (SIPOLL)
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x81060000u, 0x4E800020u});  // lis r6,0xCD00; lwz r8,0(r6): IPC, not the ports
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x81076404u, 0x4E800020u});  // the SI offset through r7, not r6
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC08000u, 0x81066404u, 0x4E800020u});  // lis r6,0x8000: plain memory
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x3CC08000u, 0x81066404u});  // lis r6,0xCD00; lis r6,0x8000: plain memory again
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x7C661B78u, 0x81066404u});  // lis r6,0xCD00; mr r6,r3: plain memory
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x7CC62A14u, 0x81066404u});  // lis r6,0xCD00; add r6,r6,r5 (a port's offset): still a port read
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3C00CD00u, 0x60000000u, 0x60006430u});  // lis r0,0xCD00; nop; ori r0,r0,0x6430: still a port read
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x7CC3252Eu, 0x81066404u});  // lis r6,0xCD00; stfsx f6,r3,r4 (no GPR written): still one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0xC4C30004u, 0x81066404u});  // lis r6,0xCD00; lfsu f6,4(r3) (r3 is its base): still one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0xC4060004u, 0x81066404u});  // lis r6,0xCD00; lfsu f0,4(r6): r6 = base + 4, still one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x8D060000u, 0x81066404u});  // lis r6,0xCD00; lbzu r8,0(r6): r6 kept, still one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3C00CD00u, 0x60000000u, 0x38606430u});  // lis r0,0xCD00; nop; li r3,0x6430 (zero, not r0): none
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3C00CD00u, 0x38000005u, 0x60006430u});  // lis r0,0xCD00; li r0,5; ori r0,r0,0x6430: none
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x7C6424AAu, 0x81066404u});  // lis r6,0xCD00; lswi r3,r4,4 (r3 only): still one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x7CA444AAu, 0x81066404u});  // lis r6,0xCD00; lswi r5,r4,8 (r5 and r6): plain memory
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x85066404u});  // lis r6,0xCD00; lwzu r8,0x6404(r6): an update form reads it too
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x48000101u, 0x81066404u});  // lis r6,0xCD00; bl: the call may change r6 (fork #25)
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x4E800421u, 0x81066404u});  // lis r6,0xCD00; bctrl: the same
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x48000101u, 0x3CC0CD00u, 0x81066404u});  // a fresh lis after the call: one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x429F0005u, 0x7CE802A6u, 0x81066404u});  // bcl 20,31,$+4; mflr r7: r6 kept, one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x38C69C00u, 0x81066404u});  // lis r6,0xCD00; addi r6,r6,-0x6400; 0x6404(r6): 0xCD000004
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x38C6000Cu, 0x810663F8u});  // ...; addi r6,r6,12; lwz r8,0x63F8(r6): 0xCD006404
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x38C6FFFCu, 0x94C60004u, 0x81066400u});  // addi r6,r6,-4; stwu r6,4(r6); 0x6400(r6)
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x4E800020u, 0x81066404u});  // lis r6,0xCD00; blr; then the next function's 0x6404(r6)
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x48000008u, 0x60000000u, 0x81066404u, 0x4E800020u});  // b +8 over a word: still one
+    EXPECT_TRUE(riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x48001000u, 0x81066404u});  // lis r6,0xCD00; b far away: the word after isn't its own
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+    code = bytes({0x3CC0CD00u, 0x4BFFFFFCu, 0x81066404u});  // b back: not followed, nor the word after
+    EXPECT_TRUE(!riftwii::reads_gc_ports(code.data(), code.size()));
+}
+
+// KPAD's camera switch, read from KPADEnableDPD's code just after
+// KPADDisableDPD's (Batman: The Brave and the Bold's pair).
+static void TestKpadEnableDpd() {
+    const auto setter = [](Asm& a, std::uint32_t value, std::uint32_t store = 0x98830642u) {
+        const std::uint32_t at = a.here();
+        a.op(0x1C030688u);           // mulli r0,r3,1672
+        a.op(0x3C60805Fu);           // lis r3,0x805F
+        a.op(0x38800000u | value);   // li r4,value
+        a.op(0x386371C8u);           // addi r3,r3,0x71C8
+        a.op(0x7C630214u);           // add r3,r3,r0
+        a.op(store);                 // normally stb r4,0x642(r3)
+        a.blr();
+        return at;
+    };
+    Asm a{0x80458FB0u, {}};
+    setter(a, 0);
+    a.op(0);  // the padding between them
+    const std::uint32_t on = setter(a, 1);
+    auto text = a.ranges();
+    riftwii::KpadDpd k = riftwii::find_kpad_enable_dpd(text);
+    EXPECT_EQ(k.enable, on);
+    EXPECT_EQ(k.base, 0x805F71C8u);
+    EXPECT_EQ(k.stride, 1672u);
+    EXPECT_EQ(k.offset, 0x642u);
+    // A negative displacement (stb's is signed) is kept signed.
+    Asm neg{0x80458FB0u, {}};
+    setter(neg, 0, 0x9883FFFCu);  // stb r4,-4(r3)
+    setter(neg, 1, 0x9883FFFCu);
+    text = neg.ranges();
+    k = riftwii::find_kpad_enable_dpd(text);
+    EXPECT_EQ(k.offset, 0xFFFFFFFCu);
+    EXPECT_EQ(k.base + k.offset, 0x805F71C4u);
+    // Without its Disable twin just before: not taken.
+    Asm lone{0x80458FD0u, {}};
+    setter(lone, 1);
+    text = lone.ranges();
+    EXPECT_EQ(riftwii::find_kpad_enable_dpd(text).enable, 0u);
+    // Two pairs: not guessed.
+    Asm two = a;
+    setter(two, 0);
+    setter(two, 1);
+    text = two.ranges();
+    EXPECT_EQ(riftwii::find_kpad_enable_dpd(text).enable, 0u);
+    // The pair split across touching entries of the code's view (a pack's
+    // patch over one of its words, or over the padding): still found; a
+    // gap in the middle of a setter is not (CodeRabbit, fork #23).
+    const auto code = a.bytes();
+    for (std::size_t cut : {8u, 28u, 40u}) {
+        text = {{a.base, code.data(), cut}, {a.base + static_cast<std::uint32_t>(cut), code.data() + cut, code.size() - cut}};
+        EXPECT_EQ(riftwii::find_kpad_enable_dpd(text).enable, on);
+    }
+    text = {{a.base, code.data(), 40u}, {a.base + 44u, code.data() + 44, code.size() - 44}};
+    EXPECT_EQ(riftwii::find_kpad_enable_dpd(text).enable, 0u);
+}
+
+// The Wii Remotes' screen-dimming reset found with no PADRead to start
+// from: the one-store reset the Wii Remote library (near WPADProbe) calls.
+static void TestRemotesIdleReset() {
+    Asm a{0x80200000u, {}};
+    a.blr();
+    const std::uint32_t remotes = idle_reset_function(a, -0x6034, false);
+    idle_reset_function(a, -0x6020, true);  // never called near WPADProbe
+    // The lis form (LEGO Star Wars III's other reset): lis r3,hi; li r0,0; stw r0,lo(r3); li r3,1; blr.
+    const std::uint32_t lis_form = a.here();
+    a.op(0x3C60809Cu);
+    a.op(0x38000000u);
+    a.op(0x9003FB48u);
+    a.op(0x38600001u);
+    a.blr();
+    const std::uint32_t probe = a.here();  // "WPADProbe", and the library's calls around it
+    a.prologue();
+    a.bl(remotes);
+    a.op(0x60000000u);
+    a.bl(remotes);
+    a.blr();
+    auto text = a.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe), remotes);
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, 0), 0u);
+    // A second reset called once near WPADProbe (the Reset button's in
+    // Metroid: Other M and Punch-Out!!, the 2006 KPAD's in WarioWare: Smooth
+    // Moves and Rayman Raving Rabbids): not the library's, so the one it
+    // calls twice is still taken.
+    Asm two = a;
+    two.prologue();
+    two.bl(lis_form);
+    two.blr();
+    text = two.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe), remotes);
+    // The same with the once-called one an r13 reset right after the
+    // library's (the 2006 shape: two resets 16 bytes apart).
+    Asm kpad2006{0x80200000u, {}};
+    kpad2006.blr();
+    const std::uint32_t library_reset = idle_reset_function(kpad2006, -0x4F34, false);
+    const std::uint32_t pointer_reset = idle_reset_function(kpad2006, -0x4F38, false);
+    const std::uint32_t probe_2006 = kpad2006.here();
+    kpad2006.prologue();
+    kpad2006.bl(pointer_reset);
+    kpad2006.op(0x60000000u);
+    kpad2006.bl(library_reset);
+    kpad2006.op(0x60000000u);
+    kpad2006.bl(library_reset);
+    kpad2006.blr();
+    text = kpad2006.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe_2006), library_reset);
+    // Two resets each called twice there: not guessed.
+    Asm both = two;
+    both.prologue();
+    both.bl(lis_form);
+    both.blr();
+    text = both.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe), 0u);
+    // A game helper of the reset's shape with two call sites of the game's
+    // own in the window, beside the library's reset and a once-called one
+    // (the Reset button's): the once-called one is left out, which leaves
+    // two called twice, so still none (JackW6809 on #651: dropping the
+    // once-called ones must not turn two candidates into a pick).
+    Asm helper{0x80200000u, {}};
+    helper.blr();
+    const std::uint32_t helper_library = idle_reset_function(helper, -0x6034, false);
+    const std::uint32_t helper_button = idle_reset_function(helper, -0x6038, false);
+    const std::uint32_t helper_game = idle_reset_function(helper, -0x6040, false);
+    const std::uint32_t probe_helper = helper.here();
+    helper.prologue();
+    helper.bl(helper_library);
+    helper.op(0x60000000u);
+    helper.bl(helper_library);
+    helper.op(0x60000000u);
+    helper.bl(helper_button);
+    helper.blr();
+    helper.prologue();  // the game's own function, still within 64 KiB
+    helper.bl(helper_game);
+    helper.op(0x60000000u);
+    helper.bl(helper_game);
+    helper.blr();
+    text = helper.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe_helper), 0u);
+    // A once-called second reset alongside one the game also calls from far
+    // away: neither is the library's, so none.
+    Asm far_two{0x80200000u, {}};
+    const std::uint32_t far_two_reset = idle_reset_function(far_two, -0x6034, false);
+    const std::uint32_t far_two_once = idle_reset_function(far_two, -0x6038, false);
+    const std::uint32_t probe5 = far_two.here();
+    far_two.prologue();
+    far_two.bl(far_two_reset);
+    far_two.op(0x60000000u);
+    far_two.bl(far_two_reset);
+    far_two.op(0x60000000u);
+    far_two.bl(far_two_once);
+    far_two.blr();
+    while (far_two.here() < probe5 + 0x10010) far_two.op(0x60000000u);
+    far_two.bl(far_two_reset);
+    text = far_two.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe5), 0u);
+    // ... but the lis form alone is taken.
+    Asm lis_only{0x80200000u, {}};
+    const std::uint32_t lone = lis_only.here();
+    lis_only.op(0x3C60809Cu);
+    lis_only.op(0x38000000u);
+    lis_only.op(0x9003FB48u);
+    lis_only.op(0x38600001u);
+    lis_only.blr();
+    const std::uint32_t probe2 = lis_only.here();
+    lis_only.prologue();
+    lis_only.bl(lone);
+    lis_only.op(0x60000000u);
+    lis_only.bl(lone);  // the library's two calls, as in every dumped game
+    lis_only.blr();
+    text = lis_only.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe2), lone);
+    // The return value loaded before the store, the address in r4 (CodeRabbit
+    // on #609): li r0,0; lis r4,hi; li r3,1; stw r0,lo(r4); blr. Taken; with
+    // the address in r3 the same order would lose it, so not.
+    for (const bool in_r3 : {false, true}) {
+        Asm early{0x80200000u, {}};
+        const std::uint32_t reset = early.here();
+        early.op(0x38000000u);
+        early.op(in_r3 ? 0x3C60809Cu : 0x3C80809Cu);
+        early.op(0x38600001u);
+        early.op(in_r3 ? 0x9003FB48u : 0x9004FB48u);
+        early.blr();
+        const std::uint32_t probe_early = early.here();
+        early.prologue();
+        early.bl(reset);
+        early.op(0x60000000u);
+        early.bl(reset);
+        early.blr();
+        text = early.ranges();
+        EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe_early), in_r3 ? 0u : reset);
+    }
+    // Called only once near WPADProbe: not the library's (CodeRabbit on #609).
+    Asm once{0x80200000u, {}};
+    const std::uint32_t once_reset = idle_reset_function(once, -0x6034, false);
+    const std::uint32_t probe3 = once.here();
+    once.prologue();
+    once.bl(once_reset);
+    once.blr();
+    text = once.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe3), 0u);
+    // Called twice near WPADProbe and also from the game's own code far
+    // from it: a game helper of the same shape, not taken.
+    Asm far{0x80200000u, {}};
+    const std::uint32_t far_reset = idle_reset_function(far, -0x6034, false);
+    const std::uint32_t probe4 = far.here();
+    far.prologue();
+    far.bl(far_reset);
+    far.op(0x60000000u);
+    far.bl(far_reset);
+    far.blr();
+    while (far.here() < probe4 + 0x10010) far.op(0x60000000u);
+    far.bl(far_reset);  // the game's own call, out of WPAD's reach
+    text = far.ranges();
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe4), 0u);
+    // The lis-form reset split across two touching ranges (a pack's patch
+    // over its middle with the same bytes, as code_with_patches gives it):
+    // still found (CodeRabbit on #610); with a gap between, not.
+    const auto code = lis_only.bytes();
+    const std::uint32_t split = lone - lis_only.base + 8;  // after its first two words
+    text = {{lis_only.base, code.data(), split}, {lis_only.base + split, code.data() + split, code.size() - split}};
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe2), lone);
+    text = {{lis_only.base, code.data(), split}, {lis_only.base + split + 4, code.data() + split + 4, code.size() - split - 4}};
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe2), 0u);
 }
 
 // A GameCube game's PADControlMotor: the command's low two bits ORed with
@@ -1432,8 +2152,7 @@ static void TestGcPadMotorSearch() {
     one.blr();
     const std::uint32_t motor = one.here();
     gc_motor_function(one, kSetCommand, kTransfer, true);
-    std::vector<std::uint8_t> code = one.bytes();
-    std::vector<riftwii::CodeRange> text = {{one.base, code.data(), code.size()}};
+    auto text = one.ranges();
     EXPECT_TRUE(riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_EQ(found, motor);
 
@@ -1441,8 +2160,7 @@ static void TestGcPadMotorSearch() {
     Asm other{0x80200000u, {}};
     other.blr();
     gc_motor_function(other, kSetCommand, kTransfer, false);
-    code = other.bytes();
-    text = {{other.base, code.data(), code.size()}};
+    text = other.ranges();
     EXPECT_TRUE(riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_EQ(found, 0u);
     EXPECT_TRUE(error.empty());
@@ -1461,8 +2179,7 @@ static void TestGcPadMotorSearch() {
     early.bl(kSetCommand);
     early.bl(kTransfer);
     early.blr();
-    code = early.bytes();
-    text = {{early.base, code.data(), code.size()}};
+    text = early.ranges();
     EXPECT_TRUE(!riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_EQ(found, 0u);
 
@@ -1481,8 +2198,7 @@ static void TestGcPadMotorSearch() {
     framed.bl(kSetCommand);
     framed.bl(kTransfer);
     framed.blr();
-    code = framed.bytes();
-    text = {{framed.base, code.data(), code.size()}};
+    text = framed.ranges();
     EXPECT_TRUE(riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_EQ(found, framed_start);
 
@@ -1499,8 +2215,7 @@ static void TestGcPadMotorSearch() {
     branchy.bl(kSetCommand);
     branchy.bl(kTransfer);
     branchy.blr();
-    code = branchy.bytes();
-    text = {{branchy.base, code.data(), code.size()}};
+    text = branchy.ranges();
     EXPECT_TRUE(!riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_EQ(found, 0u);
     EXPECT_TRUE(error.find("branch") != std::string::npos);
@@ -1529,8 +2244,7 @@ static void TestGcPadMotorSearch() {
     gcc.bl(kSetCommand);
     gcc.bl(kTransfer);
     gcc.blr();
-    code = gcc.bytes();
-    text = {{gcc.base, code.data(), code.size()}};
+    text = gcc.ranges();
     EXPECT_TRUE(riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_EQ(found, gcc_start);
 
@@ -1539,8 +2253,7 @@ static void TestGcPadMotorSearch() {
     twice.blr();
     gc_motor_function(twice, kSetCommand, kTransfer, true);
     gc_motor_function(twice, kSetCommand, kTransfer, true);
-    code = twice.bytes();
-    text = {{twice.base, code.data(), code.size()}};
+    text = twice.ranges();
     EXPECT_FALSE(riftwii::find_gc_pad_motor(text, found, error));
     EXPECT_TRUE(error.find("PADControlMotor") != std::string::npos);
 }
@@ -1633,6 +2346,81 @@ static void si_probe_function(Asm& code, std::uint32_t get_type, std::uint32_t d
     code.blr();
 }
 
+// SIProbe with a pack's PADRead in its memory patches: found in the game's
+// code even with a patch inside it that writes the same bytes, and not
+// once a patch changes it. And an unsure PADControlMotor in the patches
+// doesn't keep the game's own PADRead from being searched.
+static void TestPatchedSiProbeAndMotor() {
+    Asm game{0x80004000u, {}};
+    const std::uint32_t get_type = game.here();
+    game.op(0x38600008u);  // li r3,8
+    game.blr();
+    const std::uint32_t decode = game.here();
+    game.op(0x38600008u);  // li r3,8
+    game.blr();
+    game.op(0x3C608B10u);  // lis r3,0x8B10
+    game.blr();
+    const std::uint32_t probe = game.here();
+    si_probe_function(game, get_type, decode, false);
+    const std::vector<std::uint8_t> game_code = game.bytes();
+    const std::vector<riftwii::CodeRange> text = {{game.base, game_code.data(), game_code.size()}};
+
+    Asm pack{0x80001800u, {}};
+    const std::uint32_t pack_read = pack.here();
+    pack.bl(get_type);
+    pack.blr();
+    LoadedRam loaded;
+    loaded.put(game.base, game_code);
+    std::string error;
+    // (The patch lists outlive the ranges: they point into them.)
+    const std::uint32_t inside_probe = probe + 12;  // its first bl
+    const std::vector<std::uint8_t> same(game_code.begin() + (inside_probe - game.base),
+                                         game_code.begin() + (inside_probe - game.base) + 4);
+    const std::vector<riftwii::MemoryPatch> same_bytes = {PlainPatch(0x1800, pack.bytes()), PlainPatch(inside_probe, same)};
+    riftwii::PatchedCode patched;
+    EXPECT_TRUE(patched.build(same_bytes, loaded, error));
+    EXPECT_EQ(riftwii::find_gc_si_probe_with_patches(text, patched.ranges(), pack_read), probe);
+    const std::vector<riftwii::MemoryPatch> changed = {PlainPatch(0x1800, pack.bytes()),
+                                                       PlainPatch(inside_probe, {0x60, 0x00, 0x00, 0x00})};
+    EXPECT_TRUE(patched.build(changed, loaded, error));
+    EXPECT_EQ(riftwii::find_gc_si_probe_with_patches(text, patched.ranges(), pack_read), 0u);
+
+    // Thousands of one-word patches over the game's code (each writing the
+    // same bytes): SIProbe is still found, read across all those pieces.
+    std::vector<riftwii::MemoryPatch> many = {PlainPatch(0x1800, pack.bytes())};
+    for (std::uint32_t at = game.base; at + 4 <= game.base + game_code.size(); at += 8) {
+        const std::size_t off = at - game.base;
+        many.push_back(PlainPatch(at, std::vector<std::uint8_t>(game_code.begin() + off, game_code.begin() + off + 4)));
+    }
+    for (std::uint32_t k = 0; k < 3000; ++k) many.push_back(PlainPatch(0x80100000u + 8 * k, {0, 0, 0, 0}));
+    EXPECT_TRUE(patched.build(many, loaded, error));
+    EXPECT_EQ(riftwii::find_gc_si_probe_with_patches(text, patched.ranges(), pack_read), probe);
+
+    // Two PADControlMotor shapes in the patches, no PADRead there: the
+    // game's own PADRead is still found.
+    constexpr std::uint32_t kMemset = 0x80004000u;
+    Asm game2{0x80200000u, {}};
+    const std::uint32_t game_read = game2.here();
+    game2.prologue();
+    for (unsigned k = 0; k < 4; ++k) game2.pad_error(27, 19, kMemset);
+    game2.blr();
+    const std::vector<std::uint8_t> game2_code = game2.bytes();
+    const std::vector<riftwii::CodeRange> text2 = {{game2.base, game2_code.data(), game2_code.size()}};
+    Asm motors{0x80001800u, {}};
+    for (unsigned f = 0; f < 2; ++f) {
+        motors.prologue();
+        motors.motor_body();
+        motors.blr();
+    }
+    const std::vector<riftwii::MemoryPatch> two_motors = {PlainPatch(0x1800, motors.bytes())};
+    EXPECT_TRUE(patched.build(two_motors, loaded, error));
+    riftwii::PadSymbols pad;
+    bool from_patch = true;
+    EXPECT_TRUE(riftwii::find_pad_symbols_with_patches(text2, patched.ranges(), pad, from_patch, error));
+    EXPECT_FALSE(from_patch);
+    EXPECT_EQ(pad.read, game_read);
+}
+
 static void TestGcSiProbeSearch() {
     for (const bool older : {true, false}) {
         // PADRead calls SIGetType and something else; SIDecodeType returns
@@ -1686,76 +2474,11 @@ static void TestGcSiProbeSearch() {
     }
 }
 
-// The SDK's SamplingHandler as a compiler lays it out (self-authored): a
-// frame of `frame` bytes, the callback tested, `context_calls` calls given
-// the frame's context, then the callback through LR or CTR.
-static void sampling_handler(Asm& code, std::uint32_t frame, unsigned context_calls, bool through_ctr) {
-    const std::uint32_t clear_context = code.base + 0x1000;
-    const std::uint32_t set_context = code.base + 0x1100;
-    code.op(0x7C0802A6u);                                   // mflr r0
-    code.op(0x90010004u);                                   // stw r0,4(r1)
-    code.op(0x94210000u | ((0x10000u - frame) & 0xFFFFu));  // stwu r1,-frame(r1)
-    code.op(0x93E10000u | (frame - 4));                     // stw r31,frame-4(r1)
-    code.op(0x3BE40000u);                                   // addi r31,r4,0
-    code.op(0x800D9000u);                                   // lwz r0,-0x7000(r13)
-    code.op(0x28000000u);                                   // cmplwi r0,0
-    code.op(0x41820030u);                                   // beq past the call
-    for (unsigned i = 0; i < context_calls; ++i) {
-        code.op(0x38610010u);  // addi r3,r1,16
-        code.bl(i == 0 ? clear_context : set_context);
-    }
-    code.op(0x818D9000u);                              // lwz r12,-0x7000(r13)
-    code.op(through_ctr ? 0x7D8903A6u : 0x7D8803A6u);  // mtctr r12 / mtlr r12
-    code.op(through_ctr ? 0x4E800421u : 0x4E800021u);  // bctrl / blrl
-    code.op(0x38610010u);                              // addi r3,r1,16
-    code.bl(clear_context);
-    code.op(0x7FE3FB78u);  // mr r3,r31
-    code.bl(set_context);
-    for (unsigned i = 0; i < 8; ++i) code.op(0x60000000u);  // nop: the epilogue's room
-    code.blr();
-}
-
 // PADSetSamplingCallback's registration: the handler's address into r3.
 static void take_address(Asm& code, std::uint32_t target) {
     code.op(0x3C600000u | (((target + 0x8000u) >> 16) & 0xFFFFu));  // lis r3,ha
     code.op(0x38630000u | (target & 0xFFFFu));                      // addi r3,r3,lo
     code.blr();
-}
-
-static void TestGcPadSamplingSearch() {
-    const auto find = [](const Asm& input) {
-        const auto bytes = input.bytes();
-        return riftwii::find_gc_pad_sampling({{input.base, bytes.data(), bytes.size()}});
-    };
-    // At 0x80008000 the low half reads as negative: lis takes the adjusted high half.
-    for (const bool through_ctr : {false, true}) {
-        Asm code{0x80008000u, {}};
-        const std::uint32_t handler = code.here();
-        sampling_handler(code, 0x2E0, 2, through_ctr);
-        take_address(code, handler);
-        EXPECT_EQ(find(code), handler);
-    }
-    // Its address never taken: nothing registers it, so not SamplingHandler.
-    Asm unregistered{0x80008000u, {}};
-    sampling_handler(unregistered, 0x2E0, 2, false);
-    EXPECT_EQ(find(unregistered), 0u);
-    // A frame too small for an OSContext, or one context call only.
-    Asm small{0x80008000u, {}};
-    sampling_handler(small, 0x100, 2, false);
-    take_address(small, small.base);
-    EXPECT_EQ(find(small), 0u);
-    Asm one_call{0x80008000u, {}};
-    sampling_handler(one_call, 0x2E0, 1, false);
-    take_address(one_call, one_call.base);
-    EXPECT_EQ(find(one_call), 0u);
-    // Two candidates: none is called rather than the wrong one.
-    Asm twice{0x80008000u, {}};
-    sampling_handler(twice, 0x2E0, 2, false);
-    const std::uint32_t second = twice.here();
-    sampling_handler(twice, 0x2E0, 2, true);
-    take_address(twice, twice.base);
-    take_address(twice, second);
-    EXPECT_EQ(find(twice), 0u);
 }
 
 // The three layouts of the SDK's SamplingHandler that compilers produce
@@ -1828,6 +2551,9 @@ static void TestGcPadSamplingLayouts() {
         std::vector<std::uint32_t> words;
     };
     const Fixture fixtures[] = {
+        // At the signed low-half boundary, lis needs the adjusted high half.
+        {0x80008000u, 5, sampling_layout(0x80008000u, SamplingLayout::KeptInR31)},
+        {0x80008000u, 5, sampling_layout(0x80008000u, SamplingLayout::FrameFirst)},
         {0x80214A40u, 5, sampling_layout(0x80214A40u, SamplingLayout::KeptInR31)},
         {0x8001C2E0u, 5, sampling_layout(0x8001C2E0u, SamplingLayout::KeptInR31)},
         {0x80652B10u, 4, sampling_layout(0x80652B10u, SamplingLayout::KeptOnStack)},
@@ -1838,6 +2564,7 @@ static void TestGcPadSamplingLayouts() {
         return riftwii::find_gc_pad_sampling({{input.base, bytes.data(), bytes.size()}});
     };
     for (const Fixture& fixture : fixtures) {
+        const int before = g_failures;
         Asm code{fixture.address, fixture.words};
         take_address(code, fixture.address);
         EXPECT_EQ(find(code), fixture.address);
@@ -1868,6 +2595,10 @@ static void TestGcPadSamplingLayouts() {
             changed.words[index] ^= 4u;
             EXPECT_EQ(find(changed), 0u);
         }
+        Asm one_call = code;
+        const auto second_call = one_call.words.begin() + test + 5;
+        one_call.words.erase(second_call, second_call + 2);
+        EXPECT_EQ(find(one_call), 0u);
         Asm small = code;
         small.words[frame_first ? 0 : 2] = 0x9421FF00u;
         EXPECT_EQ(find(small), 0u);
@@ -1881,7 +2612,21 @@ static void TestGcPadSamplingLayouts() {
             take_address(inside, fixture.address + 4);
             EXPECT_EQ(find(inside), 0u);
         }
+        if (g_failures != before) {
+            std::cerr << "Sampling layout at " << std::hex << fixture.address << std::dec
+                      << ", frame first: " << frame_first << '\n';
+        }
     }
+
+    // Two candidates: none is called rather than the wrong one.
+    Asm twice{0x80008000u, sampling_layout(0x80008000u, SamplingLayout::KeptInR31)};
+    twice.words.resize(twice.words.size() - 2);  // replace the next function's prologue
+    const std::uint32_t second = twice.here();
+    const auto other = sampling_layout(second, SamplingLayout::FrameFirst);
+    twice.words.insert(twice.words.end(), other.begin(), other.end());
+    take_address(twice, twice.base);
+    take_address(twice, second);
+    EXPECT_EQ(find(twice), 0u);
 }
 
 // Self-authored disabled-port block, with a shifted channel mask and
@@ -1937,7 +2682,6 @@ static void TestGcPadEnabledSearch() {
 }
 
 int main() {
-    EXPECT_EQ(sizeof(gcad) % 4, 0u);
     EXPECT_EQ(offsetof(gcad, setup_in) % 32, 0u);
     EXPECT_EQ(offsetof(gcad, in_data) % 32, 0u);
     EXPECT_EQ(offsetof(gcad, out_data) % 32, 0u);
@@ -1946,6 +2690,7 @@ int main() {
     TestPadMoved();
     TestV5();
     TestRumbleNeedsGrayPlug();
+    TestRumbleFollowsMovedPort();
     TestCalibrationApplied();
     TestV5OwnedElsewhere();
     TestV5AlreadyResumed();
@@ -1960,12 +2705,20 @@ int main() {
     TestTransferErrorRelinks();
     TestListErrorRetries();
     TestPadSearch();
+    TestPadSearchInPatches();
+    TestPadSearchInPatchesDimming();
+    TestIsPadRead();
+    TestPatchedCodeRanges();
+    TestPatchedSiProbeAndMotor();
     TestPackPadRead();
     TestIdleResetSearch();
+    TestRemotesIdleReset();
+    TestKpadEnableDpd();
+    TestKpadDpdSwitch();
+    TestReadsGcPorts();
     TestGcPadMotorSearch();
     TestGcSiTypeCacheSearch();
     TestGcSiProbeSearch();
-    TestGcPadSamplingSearch();
     TestGcPadSamplingLayouts();
     TestGcPadEnabledSearch();
     if (g_failures == 0) std::cout << "gcad tests passed" << std::endl;

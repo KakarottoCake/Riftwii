@@ -12,7 +12,10 @@ Without --all, words that are zero in every record are left out. In a run
 with the test remote (sd:/riftwii/gc/test/fakeremote, or fakepro for a
 Wii U Pro Controller) the projection_callers words hold its results instead
 (gc_bt.h's fake_log). In a record with projections 0 (16:9 off) they hold
-the VI's registers 0x00-0x3F, two to a word.
+the VI's registers 0x00-0x3F, two to a word. A crash in the line of memory
+IOS counts in (0x800031A0) takes the first three of them: a tag, the word that
+was at the crash address before the game started, and where the blob's guard of
+that line is (0: off).
 """
 import argparse
 import os
@@ -23,10 +26,17 @@ HEADER = os.path.join(os.path.dirname(__file__), '..', 'runtime', 'gc', 'gc_rt.h
 MAGIC = 0x52575452  # "RWTR"
 RECORD_BYTES = 512
 WHERE = {1: 'read', 2: 'pad', 3: 'ai', 4: 'ar', 5: 'jump', 6: 'beat', 7: 'fatal', 8: 'command', 9: 'leave',
-         10: 'restart', 11: 'exec', 12: 'pad_si', 13: 'disc', 14: 'usb_controller', 15: 'program'}
+         10: 'restart', 11: 'exec', 12: 'pad_si', 13: 'disc', 14: 'usb_controller', 15: 'program', 16: 'stream',
+         17: 'lan'}
+FATAL_WHERE = 7
+COUNTER_TAG = 0x47434C4D  # gc_rt.h's GC_COUNTER_TAG
+COUNTER_NAMES = ['counter_tag', 'counter_word_at_start', 'counter_guard']
 PAD_SI_WHERE = 12
 DISC_WHERE = 13
 DISC_NAMES = ['disc_state', 'disc_stops', 'disc_dicvr', 'disc_step']
+# The Broadband Adapter's counts (gc_rt.h's GC_TR_BBA_ words).
+LAN_NAMES = ['lan_sent', 'lan_send_drops', 'lan_received', 'lan_turned_away', 'lan_last_error', 'lan_state',
+             'lan_down_drops']
 PAD_SI_NAMES = ['si_type_1', 'si_type_2', 'si_type_3', 'si_type_4', 'sisr', 'pad_enabled_before',
                 'pad_enabled_after', 'pad_raw_errs', 'pad_native', 'pad_probes']
 # Counters read better in decimal; everything else (addresses, registers) in hex.
@@ -36,7 +46,8 @@ DECIMAL = {'seq', 'commands', 'reads', 'read_bytes', 'sd_requests', 'failures', 
            'stream_refills', 'ai_dmas', 'ar_dmas', 'alarms', 'beats', 'guard_hits', 'bt_events', 'bt_acl',
            'card_reads', 'card_flushes', 'card_dirty', 'vi_configures', 'projections', 'stream_starved',
            'stream_fetch_busy', 'stream_buffered', 'orthographics', 'ar_waits', 'ar_wait_longest',
-           'ar_wait_timeouts', 'restarts'}
+           'ar_wait_timeouts', 'restarts', 'lan_sent', 'lan_send_drops', 'lan_received', 'lan_turned_away',
+           'lan_down_drops'}
 
 
 def word_names():
@@ -63,10 +74,16 @@ def word_names():
     return [n.replace('GC_TR_', '').lower() for n in names]
 
 
-def record_names(names, where):
-    """New pad records and disc-change records reuse crash-only words; older pad and fatal records do not."""
+def record_names(names, record):
+    """Only records with a distinct diagnostic type reuse crash-only words."""
+    where = record[names.index('where')]
+    callers = names.index('projection_callers')
+    if where == FATAL_WHERE and record[callers] == COUNTER_TAG:
+        return names[:callers] + COUNTER_NAMES + names[callers + len(COUNTER_NAMES):]
     overlay = {PAD_SI_WHERE: PAD_SI_NAMES, DISC_WHERE: DISC_NAMES,
-               14: ['usb_vid_pid', 'usb_diagnostic', 'usb_result', 'usb_slot']}.get(where)
+               14: ['usb_vid_pid', 'usb_diagnostic', 'usb_result', 'usb_slot'],
+               16: ['stream_start', 'stream_length', 'stream_fetched', 'stream_consumed', 'ai_vr', 'ai_sc'],
+               17: LAN_NAMES}.get(where)
     if overlay is None:
         return names
     overlaid = list(names)
@@ -91,11 +108,10 @@ def main():
     records.sort(key=lambda words: words[1])
     print('%d record(s)' % len(records))
 
-    where_index = names.index('where')
     named_records = []
     nonzero_names = set()
     for record in records:
-        labels = record_names(names, record[where_index])
+        labels = record_names(names, record)
         named_records.append((record, labels))
         for name, value in zip(labels, record):
             if value:
@@ -123,6 +139,9 @@ def main():
                     fields.append('pad_probes=0x%x (SIProbe not hooked)' % value)
             elif name in ('pad_enabled_before', 'pad_enabled_after') and value == 0xFFFFFFFF:
                 fields.append('%s=unknown' % name)
+            elif name == 'lan_last_error':
+                # An IOS error, negative.
+                fields.append('lan_last_error=%d' % (value - (1 << 32) if value >> 31 else value))
             elif name in DECIMAL:
                 fields.append('%s=%d' % (name, value))
             elif name == 'vi_mode' and value & VI_WIDTH_KEPT:

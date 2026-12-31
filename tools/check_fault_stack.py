@@ -4,7 +4,8 @@
 import argparse
 from pathlib import Path
 import re
-import subprocess
+
+from check_pad_stack import read_code
 
 
 def check_stack(elf, objdump, header):
@@ -21,25 +22,10 @@ def check_stack(elf, objdump, header):
     if not frames:
         raise ValueError("No linked stack-usage reports were found")
 
-    assembly = subprocess.check_output([str(objdump), "-d", str(elf)], text=True)
-    calls = {}
-    instructions = {}
-    name = None
-    for line in assembly.splitlines():
-        symbol = re.match(r"^[0-9a-f]+ <([^>]+)>:", line)
-        if symbol:
-            name = symbol[1]
-            calls[name] = set()
-            instructions[name] = []
-        elif name:
-            instructions[name].append(line)
-            branch = re.search(r"\s(?:b|bl|beq|bne|blt|bgt|ble|bge)\s+[0-9a-f]+ <([^>]+)>", line)
-            if branch:
-                target = branch[1].split("+")[0]
-                if target != name:
-                    calls[name].add(target)
-            if name in frames and re.search(r"\s(?:bctrl|bctr)\s*$", line):
-                raise ValueError(f"Indirect call needs a stack bound: {name}")
+    # Unlike the pad hooks, the recorder requires exact frame names and sizes.
+    calls, _, register_exits = read_code(elf, objdump, strict=True)
+    for name in register_exits.intersection(frames):
+        raise ValueError(f"Indirect call needs a stack bound: {name}")
 
     def maximum(name, ancestors=()):
         if name in ancestors:
@@ -48,8 +34,6 @@ def check_stack(elf, objdump, header):
             # libgcc's restore suffixes only unwind their caller's frame.
             if not name.startswith("_restgpr_"):
                 raise ValueError(f"Missing stack-usage entry: {name}")
-            if any(re.search(r"stwu\s+r1,", line) for line in instructions[name]):
-                raise ValueError(f"Restore helper allocates a frame: {name}")
             return 0, (name,)
         children = [maximum(child, ancestors + (name,)) for child in calls[name]]
         child_bytes, child_path = max(children, default=(0, ()))
@@ -62,9 +46,11 @@ def check_stack(elf, objdump, header):
     if margin < 128:
         raise ValueError(f"Crash stack margin is only {margin} bytes; at least 128 are required")
     bca_used, _ = maximum("fault_on_ioctl")
+    clock_used, _ = maximum("fault_on_clock")
     print(f"Crash stack: {used} C bytes + {linkage} linkage + {margin} margin = {stack_bytes}")
     print("Longest path: " + " -> ".join(path))
     print(f"BCA hook: {bca_used + 64} bytes on the game's stack, including its trampoline")
+    print(f"Freeze watch: {clock_used + 16} bytes on the game's stack, including its trampoline")
 
 
 def main():

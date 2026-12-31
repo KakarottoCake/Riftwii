@@ -83,8 +83,23 @@ For things that worked, a short "works" with the game, where it ran from
   you use.
 - [ ] **Aspect ratio** (Settings): 16:9 and 4:3 menus, on a Wii U's TV
   and a Wii's.
-- [ ] **Themes** (Settings > Theme): Default, Midnight, Bookshelf and
-  Indigo, each with its own colours and pictures (and music, where it has
+- [ ] **Picture shape on a Wii U** set to 16:9, with Settings > Aspect ratio
+  on Game's own and Widescreen menu on Automatic: a Virtual Console game and
+  a GameCube game (Mario Kart: Double Dash!!; Super Mario Sunshine has no
+  16:9) on Default, and a Wii game (New Super Mario Bros. Wii) with Aspect
+  ratio 4:3, each with bars at the sides; the same on 16:9, filling the
+  screen; the menu fills the screen again after each, and so does the Wii
+  Menu. The bars also come with the menu on a cIOS (Settings > Menu IOS).
+  The loading screen after Play keeps the menu's shape: the TV switches as
+  the game starts (earlier only for a GameCube game that needs the USB drive,
+  or when IOS can't be told to keep the hardware access: the log says so).
+  A launch called off at a question (a mod whose files are missing) leaves
+  the menu as it was.
+  Then Widescreen menu on 4:3 gives the menu itself the bars; a Wii game
+  with Aspect ratio 16:9, the Homebrew Channel and the Wii Menu started
+  from it don't have them.
+- [ ] **Themes** (Settings > Theme): Default, RiftWii, Midnight,
+  Bookshelf and Indigo, each with its own colours and pictures (and music, where it has
   some). Theme updates come with app updates.
 - [ ] **Transitions**: opening a game, Settings and a channel zooms and
   slides smoothly, with no freeze.
@@ -110,13 +125,20 @@ For things that worked, a short "works" with the game, where it ran from
   Power off.
 - [ ] **Power button**: the console's and a Wii Remote's turn the Wii off.
 - [ ] **Look for games again** (Settings) finds a game you just copied.
+- [ ] At a second start, Home shows the whole library at once, with
+      installed channels, WADs and emulator games, and a game picked in the
+      first seconds opens at once. A game copied to a drive or deleted from
+      it on a computer joins or goes a little later by itself.
+- [ ] With **Look for games at start** off (Settings > Drives), a restart
+      shows the same library without reading the USB drive or the SD card's
+      WADs and channels, and a USB game still opens and starts.
 - [ ] **Two USB drives** (Wii U: a drive in each port, or port 2 alone):
   the menu and the game read the drive with the games.
 - [ ] **Credits and license** (Settings) opens and scrolls.
 
 ## 2. Updates
 
-- [ ] **Check for a new version** offers the newest release and nothing
+- [ ] **Check for updates** offers the newest release and nothing
   older. The update shows its progress and RiftWii restarts into the new
   version.
 - [ ] **Offline**: with no network, the start-up check gives up after a
@@ -251,6 +273,44 @@ From a USB drive or the SD card where you can:
 - [ ] **Wii Fit Plus** with a Balance Board.
 - [ ] **Metroid Prime Trilogy** with a cheat on, inside one of its games.
 
+### Rock Band 3 with one DLC song (Dolphin)
+
+Use a Rock Band 3 pack that lists DLC songs, such as Rock Band 3
+Deluxe, with one DLC song in its XML: **Bohemian Rhapsody (Queen)**.
+Dolphin is the only way to try a console whose owned-DLC list is not the
+game's, short of a Wii with the same files. The pack's folder must hold
+the title's own `title.tmd` beside its `NNN.bin` files: its records say
+each content's ID, type and size. The game's own SD backups (the `Bk`
+header) stop the launch by name, and a file that is not a U8 archive is
+served with a note in `boot.log`.
+
+- [ ] **Start** the pack on the SD card, open Rock Band 3's song list:
+  Bohemian Rhapsody is there with its chart and plays its audio. This
+  item decides it: a song that is listed but won't play needs looking
+  into, whatever the counters say. Encrypted data reaching the game is
+  one cause, a read that failed on the card another: while the game
+  runs that is in the card log (its refusals and short reads), since
+  `boot.log` stops before the game starts and only has what failed at
+  the launch.
+- [ ] **Leave through the game**, not Dolphin's stop button: its own Reset
+  or Return to RiftWii, so the card log gets written (a switch-off
+  leaves no DLC line).
+- [ ] **Card log**: before the run, move or delete
+  `sd:/riftwii/cardlog.txt`, since the menu adds to it and an older DLC
+  line would look like this run's. After returning to RiftWii, read the
+  new `sd:/riftwii/cardlog.txt`; no new entry means this run wrote none. The menu writes it from
+  `sd:/riftwii/cardlog.bin` (version 2) when it starts, and clears the
+  `.bin` sector then, so copy the `.bin` before that start if you want
+  it. The text carries the `DLC: N content request(s) the card answered,
+  …` line, N counting every request the card answered for the pack
+  (repeats and the title's metadata included, so not a count of songs;
+  the line has no song name), with no refusals or short reads. The line
+  can't tell plain files from encrypted ones.
+- [ ] **Report**: Settings > Help > Send a problem report carries the card
+  log's text (`sd:/riftwii/cardlog.txt`) as a file, with the same DLC
+  line and counts, so it shows whether the card answered; the song
+  playing is what shows the files reached the game as they were.
+
 ## 14. GameCube games
 
 Super Mario Sunshine as `sd:/games/GMSE01/game.iso` with Super Mario
@@ -282,7 +342,8 @@ and `sd:/riftwii/gc/trace.bin`.
   with Settings > Games > Leaving a game on HOME only), just after saving:
   Settings > Return to: RiftWii goes back to the RiftWii channel (the Wii
   Menu without it), Wii Menu to the Wii Menu; the save is there next time.
-- [ ] **A crash** (`sd:/riftwii/gc/test/crash` makes one 600 pad reads in;
+- [ ] **A crash** (with the test build, `make -f Makefile.wii TEST=1`, as
+  the release build ignores these switches: `sd:/riftwii/gc/test/crash` makes one 600 pad reads in;
   `sd:/riftwii/gc/test/crashblack` makes it on a blanked screen, as in a game's
   first moments): the blue screen shows "The game stopped.", the register
   dump (the exception, SRR0 to DAR, R0-R31, the callers, the game's ID and
@@ -291,10 +352,13 @@ and `sd:/riftwii/gc/trace.bin`.
   next start offers the report. In Dolphin, `sd:/riftwii/gc/test/leave` as well
   takes A as pressed after twenty seconds.
 - [ ] **Options**: Disc reads Fast loads sooner; 480p on a component
-  cable (the game asks first); 16:9, picked by hand (Default keeps the
-  game's own), widens the 3D (experimental: on a Wii Super Mario Eclipse's
-  colours inverted and its picture doubled); a PAL game's language
-  changes its menus.
+  cable (the game asks first); 16:9, picked for the game or as Settings'
+  aspect (Default does not follow the Wii's TV for GameCube games yet),
+  widens the 3D with the 2D stretched: check the colours match 16:9 off
+  (inverted colours were seen once, in Super Mario Eclipse on a Wii), and
+  that a TV set to 4:3, zoom or pillarbox shows the picture squashed, as
+  expected; Super Mario Sunshine's row is dimmed, Not for this game; a PAL
+  game's language changes its menus.
 - [ ] **Packs**: Luigi's Mansion with a pack that changes a file.
 
 ## 15. WiiWare and Virtual Console channels

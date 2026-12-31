@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/videopatch.hpp"
 
+#include "riftwii/byteorder.hpp"
+
 namespace riftwii {
 namespace {
 
@@ -10,15 +12,6 @@ constexpr std::size_t kModeBytes = 60;
 constexpr std::size_t kTvMode = 0, kFbWidth = 4, kEfbHeight = 6, kXfbHeight = 8, kViX = 10, kViY = 12, kViWidth = 14,
                       kViHeight = 16, kXfbMode = 20, kField = 24, kAa = 25, kPattern = 26, kFilter = 50;
 constexpr unsigned kLine = 720;  // the TV line the VI can fill
-
-std::uint32_t be32(const std::uint8_t* p) {
-    return (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-}
-unsigned be16(const std::uint8_t* p) { return (unsigned(p[0]) << 8) | p[1]; }
-void put16(std::uint8_t* p, unsigned v) {
-    p[0] = static_cast<std::uint8_t>(v >> 8);
-    p[1] = static_cast<std::uint8_t>(v);
-}
 
 // VI_TVMODE(format, mode): formats NTSC, PAL, MPAL, DEBUG, DEBUG_PAL,
 // EURGB60; modes interlaced, non-interlaced ("DS"), progressive.
@@ -30,13 +23,6 @@ bool double_strike(std::uint32_t m) { return (m & 3) == 1; }
 unsigned full_height(std::uint32_t tv_mode) {
     const unsigned lines = pal_lines(tv_mode) ? 574 : 480;
     return double_strike(tv_mode) ? lines / 2 : lines;
-}
-
-void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v >> 24);
-    p[1] = static_cast<std::uint8_t>(v >> 16);
-    p[2] = static_cast<std::uint8_t>(v >> 8);
-    p[3] = static_cast<std::uint8_t>(v);
 }
 
 void set_filter(std::uint8_t* p, Deflicker d) {
@@ -106,10 +92,10 @@ bool convert(std::uint8_t* p, const VideoTarget& target) {
     const bool to_interlaced = !to_240p && !keep_format && mode == 2 && (!target.progressive || to576);
     if (from576 != to576 || to_progressive || to_240p) {
         const Heights& h = to576 ? kLines576[kind] : kLines480[kind];
-        put16(p + kEfbHeight, h.efb);
-        put16(p + kXfbHeight, h.xfb);
-        put16(p + kViY, h.y);
-        put16(p + kViHeight, h.h);
+        put_be16(p + kEfbHeight, h.efb);
+        put_be16(p + kXfbHeight, h.xfb);
+        put_be16(p + kViY, h.y);
+        put_be16(p + kViHeight, h.h);
     }
     if (to_240p) {
         // The game keeps drawing and copying its whole 480-line picture
@@ -120,20 +106,20 @@ bool convert(std::uint8_t* p, const VideoTarget& target) {
         // picture, 240 lines, progressive. The copy cannot halve the
         // picture itself: its y scale only enlarges.
         mode = 1;
-        put32(p + kXfbMode, 1);  // double field: the VI reads every other line
+        put_be32(p + kXfbMode, 1);  // double field: the VI reads every other line
         set_filter(p, Deflicker::Off);
     } else if (to_progressive) {
         mode = 2;
-        put32(p + kXfbMode, 0);  // single field
+        put_be32(p + kXfbMode, 0);  // single field
         set_filter(p, Deflicker::Off);
     } else if (to_interlaced) {
         mode = 0;
-        put32(p + kXfbMode, full ? 1 : 0);  // full frames: double field
+        put_be32(p + kXfbMode, full ? 1 : 0);  // full frames: double field
         set_filter(p, Deflicker::Medium);
     }
     const std::uint32_t now = (format << 2) | mode;
     const bool changed = now != tv || from576 != to576 || to_progressive || to_interlaced || to_240p;
-    put32(p + kTvMode, now);
+    put_be32(p + kTvMode, now);
     return changed;
 }
 
@@ -246,6 +232,50 @@ bool game_keeps_picture_height(const std::string& game_id) {
     return false;
 }
 
+int told_tv_format(bool pal_game, int format) {
+    if (pal_game && (format == kViNtsc || format == kViMpal)) return kViEurgb60;
+    if (!pal_game && (format == kViEurgb60 || format == kViMpal)) return kViNtsc;
+    return -1;
+}
+
+unsigned patch_tv_format_answer(std::uint8_t* bytes, std::size_t size, int answer) {
+    if (answer < 0) return 0;
+    // From the switch over the format in use to the return, the same in all
+    // 13 games looked at (2006 to 2011). Zero marks a word that differs: the
+    // number of formats the SDK knows, addresses and calls.
+    static const std::uint32_t kGetTvFormat[] = {
+        0,           // cmplwi r31, 7 or 8
+        0x41810028,  // bgt to the return: any other format is given as it is
+        0,           // lis r4, the table
+        0x57E0103A,  // slwi r0, r31, 2
+        0,           // addi r4, r4, the table
+        0x7C84002E,  // lwzx r4, r4, r0
+        0x7C8903A6,  // mtctr r4
+        0x4E800420,  // bctr
+        0x3BE00000,  // li r31, 0: NTSC
+        0x48000008,  // b to the return
+        0x3BE00001,  // li r31, 1: PAL
+        0,           // bl OSRestoreInterrupts
+        0x7FE3FB78,  // mr r3, r31
+    };
+    constexpr std::size_t kWords = sizeof(kGetTvFormat) / sizeof(kGetTvFormat[0]);
+    constexpr std::size_t kResultAt = (kWords - 1) * 4;
+    constexpr std::uint32_t kLoadResult = 0x38600000;  // li r3, 0
+    unsigned changed = 0;
+    for (std::size_t at = 0; at + kWords * 4 <= size; at += 4) {
+        const std::uint32_t compare = be32(bytes + at);
+        if (compare != 0x281F0007 && compare != 0x281F0008) continue;
+        bool same = true;
+        for (std::size_t i = 1; i < kWords && same; ++i) {
+            same = kGetTvFormat[i] == 0 || be32(bytes + at + i * 4) == kGetTvFormat[i];
+        }
+        if (!same) continue;
+        put_be32(bytes + at + kResultAt, kLoadResult | static_cast<std::uint32_t>(answer));
+        ++changed;
+    }
+    return changed;
+}
+
 void patch_video_modes(std::uint8_t* bytes, std::size_t size, const VideoSettings& settings, VideoPatchReport& report) {
     for (std::size_t at = 0; at + kModeBytes <= size; at += 4) {
         std::uint8_t* p = bytes + at;
@@ -268,17 +298,17 @@ void patch_video_modes(std::uint8_t* bytes, std::size_t size, const VideoSetting
         if (width == VideoWidth::W704) new_w = 704;
         if (width == VideoWidth::W720) new_w = kLine;
         if (new_w != w) {
-            put16(p + kViWidth, new_w);
-            put16(p + kViX, (kLine - new_w) / 2);
+            put_be16(p + kViWidth, new_w);
+            put_be16(p + kViX, (kLine - new_w) / 2);
             changed = true;
         }
         if (settings.remove_borders && settings.remove_top_bottom && h < full && !double_strike(tv)) {
             // The whole height: the game's copy to the frame buffer then
             // scales its picture to it (the SDK sets that scale from the
             // table's heights).
-            put16(p + kViY, 0);
-            put16(p + kViHeight, full);
-            put16(p + kXfbHeight, full);
+            put_be16(p + kViY, 0);
+            put_be16(p + kViHeight, full);
+            put_be16(p + kXfbHeight, full);
             changed = true;
         }
         // With 240p the Deflicker setting skips the double-strike

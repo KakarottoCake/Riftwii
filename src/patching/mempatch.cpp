@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/mempatch.hpp"
 
+#include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
+#include "riftwii/hook.hpp"
+
 #include <algorithm>
 #include <cstring>
 
@@ -14,12 +18,6 @@ constexpr std::size_t kSearchChunk = 0x8000;
 // again: a one-byte pattern of zeros matched tens of millions of times and
 // the launch never ended (BUG-07). Real searches find a handful.
 constexpr std::size_t kMaxSearchMatches = 65536;
-// The game memory all of a launch's searches may read together. One search
-// reads the loaded game once, a few MiB; but nothing limited how many
-// searches a pack makes (macros repeat them), and each read it all again
-// (CAV-02, BUG-07). Real packs read well under this.
-constexpr std::uint64_t kMaxSearchBytes = std::uint64_t(1) << 30;
-
 // What the searches of one launch share: the read budget, and the chunk
 // last read, so the matches of one search come from the chunk in hand
 // rather than each reading 32 KiB again. A search only writes below where
@@ -31,11 +29,24 @@ struct SearchState {
     std::vector<std::uint8_t> chunk;
 };
 
-std::string hex32(std::uint32_t v) {
-    static const char digits[] = "0123456789abcdef";
-    std::string s = "0x";
-    for (int shift = 28; shift >= 0; shift -= 4) s += digits[(v >> shift) & 0xF];
-    return s;
+bool read_chunk(SearchState& state, MemoryAccess& memory, std::uint64_t start, std::size_t size,
+                std::string& error) {
+    if (size > state.budget) {
+        error = "the pack's memory searches read more than " + std::to_string(kMaxSearchBytes >> 20) +
+                " MiB of the game's memory in all";
+        return false;
+    }
+    state.budget -= size;
+    if (!try_resize(state.chunk, size)) {
+        error = "no memory to read the packs' memory patches";
+        return false;
+    }
+    state.chunk_start = start;
+    const auto address = static_cast<std::uint32_t>(start);
+    if (memory.read(address, state.chunk.data(), size)) return true;
+    state.chunk.clear();
+    error = "memory read failed at " + hex32(address);
+    return false;
 }
 
 bool inside(const std::vector<MemoryRegion>& regions, std::uint32_t address, std::size_t length) {
@@ -81,10 +92,7 @@ bool write_checked(const std::vector<MemoryRegion>& writable, MemoryAccess& memo
 bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory, const std::vector<std::uint8_t>& pattern,
                   std::uint64_t align, std::uint32_t& found, std::size_t& region_index, std::string& error,
                   SearchState& state, std::uint64_t from = 0) {
-    if (align == 0) align = 1;
-    // Beyond any region's size the stride leaves one candidate per region;
-    // clamping keeps the arithmetic below inside 32 bits on the console.
-    if (align > 0x10000000) align = 0x10000000;
+    align = search_stride(align);
     const std::size_t n = pattern.size();
     for (std::size_t ri = 0; ri < loaded.size(); ++ri) {
         const MemoryRegion& r = loaded[ri];
@@ -103,22 +111,10 @@ bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory,
                 want = static_cast<std::size_t>(std::min<std::uint64_t>(chunk_end - pos, region_end - pos));
                 bytes = state.chunk.data() + (pos - state.chunk_start);
             } else {
-                if (want > state.budget) {
-                    error = "the pack's memory searches read more than " + std::to_string(kMaxSearchBytes >> 20) +
-                            " MiB of the game's memory in all";
-                    return false;
-                }
-                state.budget -= want;
-                state.chunk.resize(want);
-                state.chunk_start = pos;
-                if (!memory.read(static_cast<std::uint32_t>(pos), state.chunk.data(), want)) {
-                    state.chunk.clear();
-                    error = "memory read failed at " + hex32(static_cast<std::uint32_t>(pos));
-                    return false;
-                }
+                if (!read_chunk(state, memory, pos, want, error)) return false;
                 bytes = state.chunk.data();
             }
-            const std::size_t starts = want >= n ? want - n + 1 : 0;
+            const std::size_t starts = want - n + 1;
             for (std::size_t i = 0; i < starts; i += static_cast<std::size_t>(align)) {
                 if (std::memcmp(bytes + i, pattern.data(), n) == 0) {
                     found = static_cast<std::uint32_t>(pos + i);
@@ -126,7 +122,6 @@ bool find_pattern(const std::vector<MemoryRegion>& loaded, MemoryAccess& memory,
                     return true;
                 }
             }
-            if (starts == 0) break;
             // Next chunk begins at the first candidate not yet examined.
             std::uint64_t next = pos + starts;
             if (next % align != 0) next += align - next % align;
@@ -255,29 +250,14 @@ bool apply_ocarina(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded
     // a match near a region's start could read the whole region for every
     // ocarina patch (CodeRabbit on #168, CAV-02).
     std::uint64_t scan = at;
-    std::vector<std::uint8_t> chunk;
-    std::uint64_t chunk_start = 0;
+    state.chunk.clear();  // Start a fresh, separately charged read at the match.
     for (; scan + 4 <= region_end; scan += 4) {
-        if (chunk.empty() || scan + 4 > chunk_start + chunk.size()) {
+        if (state.chunk.empty() || scan + 4 > state.chunk_start + state.chunk.size()) {
             const std::size_t want =
                 static_cast<std::size_t>(std::min<std::uint64_t>(kSearchChunk, (region_end - scan) & ~std::uint64_t(3)));
-            if (want > state.budget) {
-                error = "the pack's memory searches read more than " + std::to_string(kMaxSearchBytes >> 20) +
-                        " MiB of the game's memory in all";
-                return false;
-            }
-            state.budget -= want;
-            chunk.resize(want);
-            chunk_start = scan;
-            if (!memory.read(static_cast<std::uint32_t>(scan), chunk.data(), want)) {
-                error = "memory read failed at " + hex32(static_cast<std::uint32_t>(scan));
-                return false;
-            }
+            if (!read_chunk(state, memory, scan, want, error)) return false;
         }
-        const std::uint8_t* word = chunk.data() + (scan - chunk_start);
-        const std::uint32_t v = (std::uint32_t(word[0]) << 24) | (std::uint32_t(word[1]) << 16) |
-                                (std::uint32_t(word[2]) << 8) | std::uint32_t(word[3]);
-        if (v != kBlr) continue;
+        if (be32(state.chunk.data() + (scan - state.chunk_start)) != kBlr) continue;
         const std::uint32_t blr = static_cast<std::uint32_t>(scan);
         const std::uint32_t target = memory_patch_target(p);
         const std::int64_t displacement = static_cast<std::int64_t>(target) - static_cast<std::int64_t>(blr);
@@ -286,8 +266,8 @@ bool apply_ocarina(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded
             return false;
         }
         const std::uint32_t branch = 0x48000000u | (static_cast<std::uint32_t>(displacement) & 0x03FFFFFCu);
-        const std::vector<std::uint8_t> bytes = {static_cast<std::uint8_t>(branch >> 24), static_cast<std::uint8_t>(branch >> 16),
-                                                 static_cast<std::uint8_t>(branch >> 8), static_cast<std::uint8_t>(branch)};
+        std::vector<std::uint8_t> bytes(4);
+        put_be32(bytes.data(), branch);
         if (!write_checked(writable, memory, blr, bytes, error)) return false;
         notes.push_back("ocarina: match at " + hex32(at) + ", blr at " + hex32(blr) + " -> b " + hex32(target));
         return true;
@@ -302,6 +282,133 @@ std::uint32_t memory_patch_target(const MemoryPatch& p) {
     std::uint32_t address = static_cast<std::uint32_t>(p.offset);
     if ((address & 0xE0000000u) == 0xC0000000u) address -= 0x40000000u;
     return address | 0x80000000u;
+}
+
+std::uint32_t search_write_overrun(const std::vector<MemoryPatch>& patches) {
+    std::size_t most = 0;
+    for (const MemoryPatch& p : patches) {
+        if (p.search && p.value.size() > p.original.size()) most = std::max(most, p.value.size() - p.original.size());
+    }
+    return static_cast<std::uint32_t>(std::min<std::size_t>(most, 0xFFFFFFFFu));
+}
+
+// What `memory` holds at `address` with the writes so far over it.
+bool PatchedCode::read(MemoryAccess& memory, std::uint32_t address, std::vector<std::uint8_t>& out) const {
+    if (!memory.read(address, out.data(), out.size())) return false;
+    const std::uint64_t end = std::uint64_t{address} + out.size();
+    for (const Write& w : writes_) {
+        const std::uint64_t stop = std::uint64_t{w.address} + w.size;
+        if (stop <= address || w.address >= end) continue;
+        const std::uint64_t from = std::max<std::uint64_t>(w.address, address);
+        const std::uint64_t to = std::min(stop, end);
+        std::memcpy(out.data() + (from - address), w.bytes + (from - w.address), static_cast<std::size_t>(to - from));
+    }
+    return true;
+}
+
+bool PatchedCode::build(const std::vector<MemoryPatch>& patches, MemoryAccess& memory, std::string& error) {
+    writes_.clear();
+    joined_.clear();
+    ranges_.clear();
+    // The preview's loops grow with the square of the plain patches it
+    // keeps; past this many (macros can repeat a patch thousands of times)
+    // it gives up rather than hold the launch up, and the game's own
+    // PADRead is searched as before.
+    std::size_t plain = 0;
+    for (const MemoryPatch& p : patches) {
+        if (p.has_offset && !p.search && !p.ocarina && !p.value.empty()) ++plain;
+    }
+    if (plain > kMaxPreviewedPatches) {
+        error = std::to_string(plain) + " plain memory patches, more than the " +
+                std::to_string(kMaxPreviewedPatches) + " the preview reads";
+        return false;
+    }
+    if (!try_reserve(writes_, plain)) {
+        error = "no memory to read the packs' memory patches";
+        return false;
+    }
+    for (const MemoryPatch& p : patches) {
+        if (!p.has_offset || p.search || p.ocarina || p.value.empty()) continue;
+        const std::uint32_t address = memory_patch_target(p);
+        // What apply_plain refuses (outside game RAM) fails the launch
+        // there, with its own message; it isn't previewed.
+        if (!inside_game_ram(address, p.value.size()) || !inside_game_ram(address, p.original.size())) continue;
+        if (!p.original.empty()) {
+            std::vector<std::uint8_t> current;
+            if (!try_resize(current, p.original.size())) {
+                error = "no memory to read the packs' memory patches";
+                writes_.clear();
+                return false;
+            }
+            if (!read(memory, address, current) || current != p.original) continue;  // skipped, as when applied
+        }
+        writes_.push_back(Write{address, p.value.data(), p.value.size()});
+    }
+    if (!join(memory)) {
+        error = "no memory to read the packs' memory patches";
+        writes_.clear();
+        joined_.clear();
+        ranges_.clear();
+        return false;
+    }
+    return true;
+}
+
+// The writes as address ranges: each run of touching or overlapping
+// writes once, the later ones on top, widened to whole words (code is
+// word-aligned; the rest of a partly written word is the game's). A lone
+// whole-word write is used in place.
+bool PatchedCode::join(MemoryAccess& memory) {
+    std::vector<std::size_t> order;
+    if (!try_resize(order, writes_.size()) || !try_reserve(ranges_, writes_.size()) ||
+        !try_reserve(joined_, writes_.size())) {
+        return false;
+    }
+    // By address, document order kept among equals (insertion sort: a
+    // pack has few plain patches, and the standard sorts' code is several
+    // kilobytes in the DOL).
+    for (std::size_t k = 0; k < order.size(); ++k) {
+        std::size_t at = k;
+        while (at > 0 && writes_[order[at - 1]].address > writes_[k].address) {
+            order[at] = order[at - 1];
+            --at;
+        }
+        order[at] = k;
+    }
+    std::size_t first = 0;
+    while (first < order.size()) {
+        const Write& head = writes_[order[first]];
+        const std::uint64_t lo = head.address;
+        std::uint64_t hi = lo + head.size;
+        std::size_t last = first + 1;
+        // Grouped by whole words: two writes into the same word are one
+        // run, or each copy would hold only one of them.
+        while (last < order.size() && (writes_[order[last]].address & ~3u) <= ((hi + 3u) & ~std::uint64_t{3})) {
+            hi = std::max(hi, std::uint64_t{writes_[order[last]].address} + writes_[order[last]].size);
+            ++last;
+        }
+        const std::uint64_t begin = lo & ~std::uint64_t{3};
+        const std::uint64_t end = (hi + 3u) & ~std::uint64_t{3};
+        if (last - first == 1 && begin == lo && end == hi) {
+            ranges_.push_back(CodeRange{head.address, head.bytes, head.size});
+        } else {
+            std::vector<std::uint8_t> run;
+            if (!try_resize(run, static_cast<std::size_t>(end - begin))) return false;
+            // The game's bytes first, for the parts of the edge words no
+            // write covers; then the run's writes in document order, so
+            // the later one wins.
+            if (!memory.read(static_cast<std::uint32_t>(begin), run.data(), run.size())) return false;
+            for (const Write& w : writes_) {
+                if (w.address < lo || w.address >= hi) continue;
+                std::memcpy(run.data() + (w.address - begin), w.bytes, w.size);
+            }
+            joined_.push_back(std::move(run));
+            ranges_.push_back(CodeRange{static_cast<std::uint32_t>(begin), joined_.back().data(),
+                                        static_cast<std::size_t>(end - begin)});
+        }
+        first = last;
+    }
+    return true;
 }
 
 std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion>& regions,

@@ -17,9 +17,12 @@ import argparse
 import heapq
 from pathlib import Path
 import random
+import shutil
 import struct
 import subprocess
 import tempfile
+
+from check_mem1_line import all_symbols, read_elf
 
 from unicorn import Uc, UC_ARCH_PPC, UC_MODE_32, UC_MODE_BIG_ENDIAN
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
@@ -42,8 +45,7 @@ FIELDS = (
     "read_length", "read_generation", "io_pending", "io_reply", "sd_requests", "cold",
     "stream", "stream_generation", "card", "beat_alarm", "drive_timing", "rvz",
     "card_rca", "ipc_sending", "bt", "gcad", "disc_id_offset", "read_drive_ticks",
-    "last_read_end", "reads", "read_tgc_watch", "tgc_count", "tgc_offset", "tgc_dol_start",
-    "tgc_dol_end", "disc_change", "di_regs", "leave_buf", "leave_fd",
+    "last_read_end", "reads", "read_tgc_watch", "tgc_count", "disc_change", "di_regs", "leave_buf", "leave_fd",
     "trace_buf", "xfb", "xfb_bytes", "crash_card", "restart_count", "exec_sector", "tgc_sector",
     "leave_since", "leave_hold", "leave_card_quiet", "leave_card_activity", "last_error",
     "io_buffers_idle", "io_stream_restart", "io_sp", "read_started", "read_addr", "read_offset",
@@ -52,9 +54,9 @@ FIELDS = (
 EXTRA_FIELDS = {
     # ipc, vec and request are 64, 32 and 64 bytes, one after another: the
     # 160 bytes the tests compare start at cold.ipc.
-    "cold": ("ipc", "vec", "request", "response", "crash_chain"),
+    "cold": ("ipc", "vec", "request", "response", "crash_chain", "tgc_offset", "tgc_dol_start", "tgc_dol_end"),
     "stream": ("buf", "buf_bytes", "playing", "start", "length", "pos", "fetched", "consumed", "refills"),
-    "card": ("image", "run_count", "runs", "dirty", "dirty_count", "activity", "seen_activity", "flushes",
+    "card": ("image", "bytes", "run_count", "runs", "dirty", "dirty_count", "activity", "seen_activity", "flushes",
              "flush_error"),
     "rvz": ("disc_bytes", "chunk_bytes", "group_count", "stored_buffer", "stored_bytes", "dctx_buffer",
             "dctx_bytes", "extent_count", "table_extent_count", "slots", "entry_sector",
@@ -68,27 +70,41 @@ EXTRA_FIELDS = {
 }
 
 
+# struct gc_card's dirty map is a pointer to a bit per sector (gc_card.h),
+# loader-placed in MEM2. The tests give each card one at DIRTY_MAP.
+DIRTY_MAP = 0x900E0000
+CARD_RUNS = 0x900E1000
+
+
+def set_single_sector_card_run(machine, card):
+    machine.put_object(card, "card", "bytes", 512)
+    machine.put_object(card, "card", "run_count", 1)
+    machine.put_object(card, "card", "runs", CARD_RUNS)
+    machine.uc.mem_write(CARD_RUNS, struct.pack(">3I", 0, 300, 1))
+
+
+def mark_first_sector_dirty(machine, card):
+    machine.put_object(card, "card", "dirty", DIRTY_MAP)
+    machine.uc.mem_write(DIRTY_MAP, b"\x01")
+
+
+def first_sector_dirty_bits(machine):
+    return bytes(machine.uc.mem_read(DIRTY_MAP, 1))
+
+
 def words(data):
     return struct.unpack(f">{len(data) // 4}I", data)
 
 
 def symbols(path):
-    data = path.read_bytes()
-    section_offset = struct.unpack_from(">I", data, 32)[0]
-    section_size, section_count = struct.unpack_from(">HH", data, 46)
-    sections = [struct.unpack_from(">10I", data, section_offset + i * section_size)
-                for i in range(section_count)]
-    result = {}
-    for section in sections:
-        if section[1] != 2:
-            continue
-        strings = sections[section[6]]
-        names = data[strings[4]:strings[4] + strings[5]]
-        for offset in range(section[4], section[4] + section[5], section[9]):
-            name, address = struct.unpack_from(">II", data, offset)
-            end = names.find(b"\0", name)
-            result[names[name:end].decode()] = BASE + address
-    return result
+    data, sections = read_elf(path)
+    return {name: BASE + address for address, _, _, name in all_symbols(data, sections)}
+
+
+def far_jump(address):
+    """lis r12 / ori r12 / mtctr r12 / bctr, as the loader writes them."""
+    return struct.pack(">4I", 0x3D800000 | (address >> 16), 0x618C0000 | (address & 0xFFFF), 0x7D8903A6,
+                       0x4E800420)
 
 
 def context_layout(devkitppc):
@@ -237,10 +253,8 @@ class Machine:
         # mftb/mftbu: Unicorn supplies no running time base of its own.
         if instruction & 0xFC1FFFFF in (0x7C0C42E6, 0x7C0D42E6):
             destination = (instruction >> 21) & 31
-            self.set_reg(destination, self.ticks if instruction & 0xFFFF == 0x42E6 else 0)
-            # The TBU form uses SPR 269 instead of 268.
-            if instruction & 0xFC1FFFFF == 0x7C0D42E6:
-                self.set_reg(destination, 0)
+            upper = instruction & 0xFC1FFFFF == 0x7C0D42E6
+            self.set_reg(destination, 0 if upper else self.ticks)
             uc.reg_write(UC_PPC_REG_PC, address + 4)
 
     def finish_ios(self):
@@ -344,6 +358,9 @@ class Machine:
         for number, value in enumerate(arguments, 3):
             self.set_reg(number, value)
         started = self.ticks
+        if function not in self.functions:
+            raise AssertionError(f"{function} is not a symbol of the blob: LTO inlined or cloned it; "
+                                 "mark it GC_EMUTEST_ENTRY (runtime/gc/gc_rt.h)")
         self.uc.emu_start(self.functions[function], RETURN + 4, count=8000000)
         self.durations.append(self.ticks - started)
         if terminal:
@@ -393,9 +410,7 @@ def test_replacement(layout):
     machine.call("gc_on_read", machine.ctx, 0x80040000, 0x10000, 0, CALLBACK)
     # Start the job, then suspend its DMA before replacing the command.
     for _ in range(2):
-        ticks, alarm = heapq.heappop(machine.alarms)
-        machine.ticks = max(machine.ticks, ticks)
-        machine.call("gc_on_alarm", machine.ctx, alarm, 0)
+        machine.alarm()
     machine.call("gc_on_read", machine.ctx, 0x80050000, 512, 4096, CALLBACK)
     machine.drain()
     assert [kind for _, kind in machine.callbacks] == [1]
@@ -617,14 +632,15 @@ def test_fatal_fp_exception(layout):
     # A floating-point program exception (SRR1 0x00100000) is one the game
     # asked for and handles itself (Call of Duty: Finest Hour's divide by
     # zero): the hook sends it to the game's own __OSUnhandledException
-    # through the replay slot, not to the crash screen. The replay slot's
-    # nops and a continue jump set to RETURN stand in for that function.
+    # through the replay slot, not to the crash screen. As the loader does,
+    # the body's replay slot jumps to the front's (MEM1); that slot's nops
+    # and a continue jump set to RETURN stand in for the game's function.
     machine = Machine(layout)
-    replay = machine.functions["gc_replay_fatal"]
-    resume = machine.functions["gc_continue_fatal"]
+    replay = machine.functions["front_replay_fatal"]
+    resume = machine.functions["front_continue_fatal"]
+    machine.uc.mem_write(machine.functions["gc_replay_fatal"], far_jump(replay))
     machine.uc.mem_write(replay, struct.pack(">4I", *([0x60000000] * 4)))
-    machine.uc.mem_write(resume, struct.pack(">4I", 0x3D800000 | (RETURN >> 16), 0x618C0000 | (RETURN & 0xFFFF),
-                                             0x7D8903A6, 0x4E800420))
+    machine.uc.mem_write(resume, far_jump(RETURN))
     context = 0x80030000
     machine.uc.mem_write(context, bytes(0x200))
     machine.uc.mem_write(context + 0x19C, struct.pack(">I", 0x0010B932))
@@ -653,7 +669,7 @@ def test_disk_id(layout):
         machine.put("tgc_count", 1)
         for name, value in {"tgc_offset": offset, "tgc_dol_start": offset,
                             "tgc_dol_end": offset + 0x100}.items():
-            machine.put(name, value)
+            machine.put_object(machine.cold, "cold", name, value)
         machine.call("gc_on_disk_id", machine.ctx, 0x80020000, CALLBACK)
         assert not machine.callbacks and machine.get("sd_requests") == 1
         machine.drain()
@@ -717,6 +733,8 @@ def test_cancel_before_start(layout):
 
 
 def test_stream(layout):
+    test_stream_without_polls(layout)
+    test_stream_ring_tail(layout)
     stream = 0x90040000
     for cancel in (False, True):
         machine = Machine(layout, slow=True)
@@ -740,17 +758,61 @@ def test_stream(layout):
     print("Music ring: PADRead returns before I/O, complete bytes publish once, cancellation discards them")
 
 
+def test_stream_without_polls(layout):
+    # A movie or menu can keep handing over sound buffers without reading
+    # the controller or the disc. Only an alarm may do the actual USB I/O.
+    machine = Machine(layout, usb=True)
+    stream = 0x90040000
+    machine.put("stream", stream)
+    machine.put_object(stream, "stream", "buf", 0x90060000)
+    machine.put_object(stream, "stream", "buf_bytes", 32768)
+    machine.uc.mem_write(0xCD006C00, struct.pack(">II", 1, 0xFFFF))
+    machine.call("gc_on_audio_stream", machine.ctx, 0, 65536, 8192, CALLBACK)
+    machine.drain()
+    initial = machine.get_object(stream, "stream", "fetched")
+    assert initial > 0
+    for _ in range(20):
+        sends = len(machine.sends)
+        machine.call("gc_on_ai_dma", machine.ctx, 0x80020000, 2048)
+        assert len(machine.sends) == sends, "the audio interrupt sent a storage request"
+        machine.drain()
+    assert machine.get_object(stream, "stream", "fetched") > initial, "music stopped without PADRead"
+    assert machine.get_object(stream, "stream", "consumed") >= 20 * 512 * 32 // 28
+
+
+def test_stream_ring_tail(layout):
+    # A track ending on an ADPCM block instead of a sector can leave less
+    # than a sector at the ring's end. The next track must still wrap.
+    machine = Machine(layout, usb=True)
+    stream = 0x90040000
+    ring = 0x90060000
+    machine.put("stream", stream)
+    for name, value in {"buf": ring, "buf_bytes": 32768, "playing": 1, "start": 8192,
+                        "length": 65536, "pos": 8192, "fetched": 32736, "consumed": 32736}.items():
+        machine.put_object(stream, "stream", name, value)
+    # The first 32 bytes also straddle two noncontiguous USB runs.
+    machine.put("run_count", 2)
+    machine.uc.mem_write(0x90000000, struct.pack(">10I", 0, 8208, 10, 37, 4, 8208, 65536, 90, 0, 4))
+    machine.call("gc_on_pad_read", machine.ctx, 0, 0)
+    machine.drain()
+    assert machine.get_object(stream, "stream", "fetched") > 32768, "music stalled at the ring tail"
+    expected = bytes((10 * 512 + 37 + 8192 + index) % 251 for index in range(16))
+    expected += bytes((90 * 512 + index) % 251 for index in range(48))
+    actual = machine.uc.mem_read(ring + 32736, 32) + machine.uc.mem_read(ring, 32)
+    assert actual == expected
+
+
 def test_card(layout):
     machine = Machine(layout, slow=True, latency=607500)
     card = 0x90040000
     image = 0x90080000
     machine.put("card", card)
     machine.put("card_rca", 1)
-    for name, value in {"image": image, "run_count": 1, "dirty_count": 1,
+    for name, value in {"image": image, "dirty_count": 1,
                         "activity": 1, "seen_activity": 1}.items():
         machine.put_object(card, "card", name, value)
-    machine.uc.mem_write(card + layout["card.runs"], struct.pack(">3I", 0, 300, 1))
-    machine.uc.mem_write(card + layout["card.dirty"], b"\x01")
+    set_single_sector_card_run(machine, card)
+    mark_first_sector_dirty(machine, card)
     machine.uc.mem_write(image, b"A" * 512)
 
     def heartbeat():
@@ -780,17 +842,17 @@ def test_card_status_error(layout):
     card = 0x90040000
     image = 0x90080000
     machine.put("card_rca", 1)
-    for name, value in {"image": image, "run_count": 1, "dirty_count": 1}.items():
+    for name, value in {"image": image, "dirty_count": 1}.items():
         machine.put_object(card, "card", name, value)
-    machine.uc.mem_write(card + layout["card.runs"], struct.pack(">3I", 0, 300, 1))
-    machine.uc.mem_write(card + layout["card.dirty"], b"\x01")
+    set_single_sector_card_run(machine, card)
+    mark_first_sector_dirty(machine, card)
     machine.uc.mem_write(image, b"S" * 512)
     machine.sd_status_result = -5
     machine.uc.reg_write(UC_PPC_REG_MSR, machine.uc.reg_read(UC_PPC_REG_MSR) | 0x8000)
     machine.call("gc_card_flush", machine.ctx, card, 1)
     assert machine.writes == [(300, b"S" * 512)]
     assert machine.get_object(card, "card", "dirty_count") == 1, "failed CMD13 lost the dirty save"
-    assert bytes(machine.uc.mem_read(card + layout["card.dirty"], 1)) == b"\x01"
+    assert first_sector_dirty_bits(machine) == b"\x01"
     assert machine.get_object(card, "card", "flush_error") == (-5 & 0xFFFFFFFF)
     assert machine.get("storage_busy") == 0
     assert machine.uc.reg_read(UC_PPC_REG_MSR) & 0x8000, "failed write left interrupts disabled"
@@ -1005,7 +1067,7 @@ def prepare_stalled_leave(machine):
     machine.uc.mem_write(0x90060000, bytes(range(256)))
     machine.put("card", 0x90040000)
     machine.put_object(0x90040000, "card", "dirty_count", 1)
-    machine.uc.mem_write(0x90040000 + machine.layout["card.dirty"], b"\x01")
+    mark_first_sector_dirty(machine, 0x90040000)
 
 
 def protect_storage(machine):
@@ -1088,7 +1150,7 @@ def test_stalled_teardown(layout):
             assert machine.get("io_pending") == pending, "failed drain released DMA quarantine"
             assert not machine.callbacks and not machine.writes
             assert machine.get_object(0x90040000, "card", "dirty_count") == 1
-            assert bytes(machine.uc.mem_read(0x90040000 + layout["card.dirty"], 1)) == b"\x01"
+            assert first_sector_dirty_bits(machine) == b"\x01"
             if function in ("gc_leave", "gc_on_reset_system", "gc_on_hot_reset"):
                 check_private_launch(machine, regions)
                 assert machine.get_object(0x90040000, "card", "flush_error") == (-1000 & 0xFFFFFFFF)
@@ -1184,8 +1246,7 @@ def test_forced_save_timeout(layout):
     prepare_stalled_leave(machine)
     card = machine.get("card")
     machine.put_object(card, "card", "image", 0x90080000)
-    machine.put_object(card, "card", "run_count", 1)
-    machine.uc.mem_write(card + layout["card.runs"], struct.pack(">3I", 0, 300, 1))
+    set_single_sector_card_run(machine, card)
     machine.uc.mem_write(0x90080000, b"S" * 512)
     machine.send_timeout_at = machine.ticks
     guarded = []
@@ -1214,10 +1275,10 @@ def prepare_returning_leave(machine, failed_save, card_saves=False):
     if failed_save or card_saves:
         card = 0x90040000
         machine.put("card", card)
-        for name, value in {"image": 0x90080000, "run_count": 1, "dirty_count": 1}.items():
+        for name, value in {"image": 0x90080000, "dirty_count": 1}.items():
             machine.put_object(card, "card", name, value)
-        machine.uc.mem_write(card + machine.layout["card.runs"], struct.pack(">3I", 0, 300, 1))
-        machine.uc.mem_write(card + machine.layout["card.dirty"], b"\x01")
+        set_single_sector_card_run(machine, card)
+        mark_first_sector_dirty(machine, card)
         machine.uc.mem_write(0x90080000, b"S" * 512)
         machine.sd_write_result = -5 if failed_save else 0
 
@@ -1478,7 +1539,9 @@ def test_rvz(layout, devkitppc):
     generator = random.Random(229)
     pieces = [generator.randbytes(64) for _ in range(256)]
     payload = b"".join(generator.choice(pieces) + generator.randbytes(4) for _ in range(2000))[:0x20000]
-    zstd = devkitppc.parent / "msys2/usr/bin/zstd.exe"
+    # zstd on PATH (Linux, macOS, CI), else the one devkitPro's MSYS2 has on Windows.
+    found = shutil.which("zstd")
+    zstd = Path(found) if found else devkitppc.parent / "msys2/usr/bin/zstd.exe"
     compressed = subprocess.run([str(zstd), "-q", "-c", "-5"], input=payload,
                                 capture_output=True, check=True).stdout
     read_rvz_fixture(layout, compressed, 0x80000000, payload, "Zstandard")

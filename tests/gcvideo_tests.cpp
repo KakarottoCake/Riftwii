@@ -3,6 +3,8 @@
 // A GameCube game's picture settings: what the loader finds in its code
 // (riftwii/gcvideo.hpp). The code here is made up instruction by
 // instruction in the shape the SDK's functions have.
+#include "ppctext.hpp"
+#include "riftwii/byteorder.hpp"
 #include "riftwii/gcvideo.hpp"
 
 #include "gc_video.h"
@@ -26,23 +28,72 @@ std::uint32_t addi(unsigned rd, unsigned ra, std::uint16_t value) { return (14u 
 std::uint32_t beq(std::uint32_t from, std::uint32_t to) { return (16u << 26) | (12u << 21) | (2u << 16) | ((to - from) & 0xFFFC); }
 std::uint32_t bne(std::uint32_t from, std::uint32_t to) { return (16u << 26) | (4u << 21) | (2u << 16) | ((to - from) & 0xFFFC); }
 
-// Code at kBase, as big-endian bytes.
-struct Text {
-    std::vector<std::uint32_t> words;
-    std::vector<std::uint8_t> bytes;
-    std::uint32_t here() const { return kBase + 4 * static_cast<std::uint32_t>(words.size()); }
-    void add(std::uint32_t w) { words.push_back(w); }
-    std::vector<riftwii::CodeRange> ranges() {
-        bytes.clear();
-        for (std::uint32_t w : words) {
-            bytes.push_back(static_cast<std::uint8_t>(w >> 24));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 16));
-            bytes.push_back(static_cast<std::uint8_t>(w >> 8));
-            bytes.push_back(static_cast<std::uint8_t>(w));
-        }
-        return {riftwii::CodeRange{kBase, bytes.data(), bytes.size()}};
-    }
-};
+using Text = PpcText<kBase>;
+
+void test_fifo_wrap() {
+    Text text;
+    text.words = {
+        0x806D1234, 0x8063000C, 0x3C038000, 0x901E0000,  // save base
+        0x806D1234, 0x80630010, 0x3C038000, 0x901E0004,  // save end
+        0x806D1234, 0x80030014, 0x54030188, 0x3C038000, 0x901E0018,
+        0x80CD1234, 0x80060014, 0x54060188, 0x3C068000, 0x90030018,
+        0x808D1234, 0x7FE3FB78, 0x80040014, 0x541E37FE, 0x4BFFFF81,
+        0x54000188, 0x90030014,  // setting the pointer, not reading it
+    };
+    const auto fixes = riftwii::find_gc_fifo_fixes(text.ranges());
+    EXPECT_EQ(fixes.size(), 3u);
+    if (fixes.size() != 3) return;
+    EXPECT_EQ(fixes[0].address, kBase + 40);
+    EXPECT_EQ(fixes[0].word, 0x540300C2u);  // rlwinm r3,r0,0,3,1
+    EXPECT_EQ(fixes[1].address, kBase + 60);
+    EXPECT_EQ(fixes[1].word, 0x540600C2u);
+    EXPECT_EQ(fixes[2].address, kBase + 84);
+    EXPECT_EQ(fixes[2].word, 0x541E1FFEu);  // rotate bit 29 into bit zero
+
+    Text changed = text;
+    changed.words[13] = 0x80CD1238;
+    changed.words[18] = 0x808D1238;
+    EXPECT_EQ(riftwii::find_gc_fifo_fixes(changed.ranges()).size(), 1u);
+    changed = text;
+    changed.words[5] = 0x80630014;
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words.resize(12);
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words.insert(changed.words.end(), text.words.begin(), text.words.end());
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    for (const auto& fix : fixes) text.words[(fix.address - kBase) / 4] = fix.word;
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(text.ranges()).empty());
+}
+
+// Puyo Pop Fever's SDK: no GXSaveCPUFifo of Super Monkey Ball's shape,
+// only GXGetFifoPtrs's write-pointer read (0x800e94d8 in GPUE8P).
+void test_fifo_wrap_get_ptrs() {
+    Text text;
+    text.words = {
+        0x800D9288, 0x7C030040, 0x40820018,              // the CPU's FIFO?
+        0x80CD9278, 0x80060014, 0x54060188, 0x3C068000, 0x90030018,
+        0x800D928C, 0x7C030040, 0x40820034,              // the GP's?
+    };
+    const auto fixes = riftwii::find_gc_fifo_fixes(text.ranges());
+    EXPECT_EQ(fixes.size(), 1u);
+    if (fixes.size() != 1) return;
+    EXPECT_EQ(fixes[0].address, kBase + 20);
+    EXPECT_EQ(fixes[0].word, 0x540600C2u);  // rlwinm r6,r0,0,3,1
+
+    Text changed = text;
+    changed.words[9] = 0x7C040040;  // not the same FIFO compared
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words[3] = 0x80C39278;  // the PI's registers not from a global
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words.insert(changed.words.end(), text.words.begin(), text.words.end());
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    text.words[5] = fixes[0].word;
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(text.ranges()).empty());
+}
 
 // GXSetCopyFilter's shape: the test of vf, the sample pattern's writes,
 // `beq` to the sharp weights, the weights from vfilter, then the sharp
@@ -114,10 +165,6 @@ void test_copy_filter() {
 
 std::uint32_t lbz(unsigned rd, unsigned ra, std::uint16_t offset) { return (34u << 26) | (rd << 21) | (ra << 16) | offset; }
 std::uint32_t lwz(unsigned rd, unsigned ra, std::uint16_t offset) { return (32u << 26) | (rd << 21) | (ra << 16) | offset; }
-// rlwinm rA,rS,shift,31,31: takes one bit (rS is the source, in rD's place).
-std::uint32_t take_bit(unsigned ra, unsigned rs, unsigned shift) {
-    return (21u << 26) | (rs << 21) | (ra << 16) | (shift << 11) | (31u << 6) | (31u << 1);
-}
 // rlwinm rDest,rSrc,shift,first,last, built from its fields.
 std::uint32_t rlwinm_word(unsigned dest, unsigned src, unsigned shift, unsigned first, unsigned last) {
     return (21u << 26) | (src << 21) | (dest << 16) | (shift << 11) | (first << 6) | (last << 1);
@@ -136,11 +183,6 @@ std::uint32_t rlwimi_word(unsigned dest, unsigned src, unsigned shift, unsigned 
     return (20u << 26) | (src << 21) | (dest << 16) | (shift << 11) | (first << 6) | (last << 1);
 }
 
-std::uint32_t word_at_bytes(const std::vector<std::uint8_t>& bytes, std::size_t index) {
-    return (std::uint32_t(bytes[4 * index]) << 24) | (std::uint32_t(bytes[4 * index + 1]) << 16) |
-           (std::uint32_t(bytes[4 * index + 2]) << 8) | bytes[4 * index + 3];
-}
-
 // A getter of the console's settings, as the SDK's are built: the copy's
 // address (lis/addi), the lock (lwz r0,0x48 and addi r4,0x48), the byte,
 // then, when `shift` is not 0, its bit taken. Returns where the load is.
@@ -156,7 +198,7 @@ std::uint32_t add_sram_getter(Text& t, std::uint32_t copy, std::uint16_t offset,
     const std::uint32_t load = t.here();
     t.add(lbz(0, base, offset));
     t.add(kNop);
-    if (shift != 0) t.add(take_bit(base, 0, shift));
+    if (shift != 0) t.add(rlwinm_word(base, 0, shift, 31, 31));
     t.add(kBlr);
     return load;
 }
@@ -275,11 +317,11 @@ struct Mode {
     std::uint8_t bytes[GC_RM_BYTES] = {};
     Mode(std::uint32_t tv_mode, unsigned fb_width, unsigned x, unsigned width, std::uint32_t xfb_mode,
          std::uint8_t field_rendering = 0) {
-        gc_video_put32(bytes + GC_RM_TV_MODE, tv_mode);
+        rt_put_be32(bytes + GC_RM_TV_MODE, tv_mode);
         gc_video_put16(bytes + GC_RM_FB_WIDTH, fb_width);
         gc_video_put16(bytes + GC_RM_VI_X, x);
         gc_video_put16(bytes + GC_RM_VI_WIDTH, width);
-        gc_video_put32(bytes + GC_RM_XFB_MODE, xfb_mode);
+        rt_put_be32(bytes + GC_RM_XFB_MODE, xfb_mode);
         bytes[GC_RM_FIELD_RENDERING] = field_rendering;
         bytes[50] = 21;  // something past the fields changed, copied as it is
     }
@@ -299,8 +341,8 @@ void test_video_pick() {
         // 480p: interlaced whole frames become progressive, single field.
         const Mode ntsc(GC_VI_NTSC_INTERLACED, 640, 40, 640, GC_VI_XFB_DOUBLE);
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 1, 0, copy), 1u);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_XFB_MODE), GC_VI_XFB_SINGLE);
+        EXPECT_EQ(rt_be32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
+        EXPECT_EQ(rt_be32(copy + GC_RM_XFB_MODE), GC_VI_XFB_SINGLE);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 640u);
         // A field at a time, or a PAL mode: left alone.
         const Mode fields(GC_VI_NTSC_INTERLACED, 640, 40, 640, GC_VI_XFB_DOUBLE, 1);
@@ -314,7 +356,7 @@ void test_video_pick() {
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 0, 720, copy), 1u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 720u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_X), 0u);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_TV_MODE), GC_VI_NTSC_INTERLACED);
+        EXPECT_EQ(rt_be32(copy + GC_RM_TV_MODE), GC_VI_NTSC_INTERLACED);
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 0, 704, copy), 1u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 704u);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_X), 8u);
@@ -328,7 +370,7 @@ void test_video_pick() {
         EXPECT_EQ(gc_video_width_kept(wide.bytes, 0), 0u);
         // Both at once.
         EXPECT_EQ(gc_video_pick(ntsc.bytes, 1, 720, copy), 1u);
-        EXPECT_EQ(gc_video_get32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
+        EXPECT_EQ(rt_be32(copy + GC_RM_TV_MODE), GC_VI_NTSC_PROGRESSIVE);
         EXPECT_EQ(gc_video_get16(copy + GC_RM_VI_WIDTH), 720u);
         // Already that wide: nothing to change.
         const Mode full(GC_VI_NTSC_INTERLACED, 640, 0, 720, GC_VI_XFB_DOUBLE);
@@ -350,6 +392,14 @@ void test_video_pick() {
     EXPECT_EQ(riftwii::gc_vi_width("704"), 704u);
     EXPECT_EQ(riftwii::gc_vi_width("720"), 720u);
     EXPECT_EQ(riftwii::gc_vi_width("1080"), 0u);
+}
+
+std::vector<riftwii::CodeRange> apply_tlut(Text& text, const riftwii::GcTlutSites& sites) {
+    for (const auto address : sites.stale) {
+        const auto word = text.words.at((address - kBase) / 4);
+        text.put(address, riftwii::gc_tlut_li_for(word));
+    }
+    return text.ranges();
 }
 
 // GXInitTlutObj's stale palette address (riftwii/gcvideo.hpp): every word
@@ -380,11 +430,10 @@ void test_tlut() {
         EXPECT_EQ(sites.stale.size(), 1u);
         EXPECT_EQ(sites.clean.size(), 0u);
         if (sites.stale.size() == 1) EXPECT_EQ(sites.stale[0], kBase + 4 * 9);
-        EXPECT_EQ(riftwii::gc_tlut_li_for(word_at_bytes(t.bytes, 9)), addi(4, 0, 0));
-        const std::vector<std::uint32_t> patched = riftwii::patch_gc_tlut(ranges);
-        EXPECT_EQ(patched.size(), 1u);
-        EXPECT_EQ(word_at_bytes(t.bytes, 9), 0x38800000u);
-        EXPECT_EQ(word_at_bytes(t.bytes, 14), oris_word(0, 0, 0x6400));
+        EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 9])), addi(4, 0, 0));
+        ranges = apply_tlut(t, sites);
+        EXPECT_EQ(riftwii::be32(&t.bytes[4 * 9]), 0x38800000u);
+        EXPECT_EQ(riftwii::be32(&t.bytes[4 * 14]), oris_word(0, 0, 0x6400));
         const riftwii::GcTlutSites after = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(after.stale.size(), 0u);
         EXPECT_EQ(after.clean.size(), 1u);
@@ -403,9 +452,9 @@ void test_tlut() {
         std::vector<riftwii::CodeRange> ranges = t.ranges();
         const riftwii::GcTlutSites sites = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(sites.stale.size(), 1u);
-        EXPECT_EQ(riftwii::gc_tlut_li_for(word_at_bytes(t.bytes, 1)), addi(9, 0, 0));
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 1u);
-        EXPECT_EQ(word_at_bytes(t.bytes, 1), addi(9, 0, 0));
+        EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 1])), addi(9, 0, 0));
+        ranges = apply_tlut(t, sites);
+        EXPECT_EQ(riftwii::be32(&t.bytes[4 * 1]), addi(9, 0, 0));
     }
     {
         // Already clean: the load is followed by `li` instead of the keep.
@@ -420,34 +469,6 @@ void test_tlut() {
         const riftwii::GcTlutSites sites = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(sites.stale.size(), 0u);
         EXPECT_EQ(sites.clean.size(), 1u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
-    }
-    {
-        // No `oris` with 0x6400 nearby: not this function.
-        Text t;
-        add_mp4(t);
-        t.words[14] = oris_word(0, 0, 0x6300);
-        std::vector<riftwii::CodeRange> ranges = t.ranges();
-        EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
-    }
-    {
-        // Another mask (last bit 11, not 10): the old word is not kept.
-        Text t;
-        add_mp4(t);
-        t.words[9] = rlwinm_word(4, 4, 0, 0, 11);
-        std::vector<riftwii::CodeRange> ranges = t.ranges();
-        EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
-    }
-    {
-        // The load reads another word of the object: not the address word.
-        Text t;
-        add_mp4(t);
-        t.words[8] = lwz(4, 3, 8);
-        std::vector<riftwii::CodeRange> ranges = t.ranges();
-        EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
     }
     // Sonic Gems Collection's shape: the `lwz` of the old word immediately
     // followed by `rlwimi rA,rB,27,11,31`, with an `rlwimi rX,rY,24,0,7`
@@ -477,10 +498,9 @@ void test_tlut() {
         EXPECT_EQ(sites.stale.size(), 1u);
         EXPECT_EQ(sites.clean.size(), 0u);
         if (sites.stale.size() == 1) EXPECT_EQ(sites.stale[0], kBase + 4 * 6);
-        EXPECT_EQ(riftwii::gc_tlut_li_for(word_at_bytes(t.bytes, 6)), addi(5, 0, 0));
-        const std::vector<std::uint32_t> patched = riftwii::patch_gc_tlut(ranges);
-        EXPECT_EQ(patched.size(), 1u);
-        EXPECT_EQ(word_at_bytes(t.bytes, 6), 0x38A00000u);
+        EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 6])), addi(5, 0, 0));
+        ranges = apply_tlut(t, sites);
+        EXPECT_EQ(riftwii::be32(&t.bytes[4 * 6]), 0x38A00000u);
         const riftwii::GcTlutSites after = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(after.stale.size(), 0u);
         EXPECT_EQ(after.clean.size(), 1u);
@@ -500,9 +520,9 @@ void test_tlut() {
         EXPECT_EQ(sites.stale.size(), 1u);
         EXPECT_EQ(sites.clean.size(), 0u);
         if (sites.stale.size() == 1) EXPECT_EQ(sites.stale[0], kBase);
-        EXPECT_EQ(riftwii::gc_tlut_li_for(word_at_bytes(t.bytes, 0)), addi(9, 0, 0));
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 1u);
-        EXPECT_EQ(word_at_bytes(t.bytes, 0), addi(9, 0, 0));
+        EXPECT_EQ(riftwii::gc_tlut_li_for(riftwii::be32(&t.bytes[4 * 0])), addi(9, 0, 0));
+        ranges = apply_tlut(t, sites);
+        EXPECT_EQ(riftwii::be32(&t.bytes[4 * 0]), addi(9, 0, 0));
     }
     {
         // Already clean: `li` stands where the `lwz` was, before the same
@@ -514,41 +534,64 @@ void test_tlut() {
         const riftwii::GcTlutSites sites = riftwii::find_gc_tlut_sites(ranges);
         EXPECT_EQ(sites.stale.size(), 0u);
         EXPECT_EQ(sites.clean.size(), 1u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
     }
-    {
-        // Another insert mask (last bit 30, not 31): the old word is kept
-        // differently.
-        Text t;
-        add_gems(t);
-        t.words[7] = rlwimi_word(5, 4, 27, 11, 30);
-        std::vector<riftwii::CodeRange> ranges = t.ranges();
+    const struct {
+        void (*build)(Text&);
+        unsigned index;
+        std::uint32_t replacement;
+        const char* reason;
+    } rejected[] = {
+        {add_mp4, 14, oris_word(0, 0, 0x6300), "missing oris with 0x6400"},
+        {add_mp4, 9, rlwinm_word(4, 4, 0, 0, 11), "mask ends at bit 11"},
+        {add_mp4, 8, lwz(4, 3, 8), "load misses the address word"},
+        {add_gems, 7, rlwimi_word(5, 4, 27, 11, 30), "insert ends at bit 30"},
+        {add_gems, 10, rlwimi_word(4, 0, 24, 0, 8), "missing insert at bits 0 to 7"},
+        {add_gems, 12, sth_word(6, 3, 10), "missing sth r6,8(r3)"},
+    };
+    for (const auto& test : rejected) {
+        Text code;
+        test.build(code);
+        code.words[test.index] = test.replacement;
+        auto ranges = code.ranges();
+        const int before = g_failures;
         EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
-    }
-    {
-        // No `rlwimi ...,24,0,7` nearby: not this function.
-        Text t;
-        add_gems(t);
-        t.words[10] = rlwimi_word(4, 0, 24, 0, 8);
-        std::vector<riftwii::CodeRange> ranges = t.ranges();
-        EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
-    }
-    {
-        // No `sth r6,8(r3)` nearby: not this function.
-        Text t;
-        add_gems(t);
-        t.words[12] = sth_word(6, 3, 10);
-        std::vector<riftwii::CodeRange> ranges = t.ranges();
-        EXPECT_EQ(riftwii::find_gc_tlut_sites(ranges).stale.size(), 0u);
-        EXPECT_EQ(riftwii::patch_gc_tlut(ranges).size(), 0u);
+        if (g_failures != before) std::cerr << test.reason << '\n';
     }
 }
 
 }  // namespace
 
+// 16:9's widening of a perspective projection (gc_projection_widen): the x
+// row, [0][0] and the frustum's offset [0][2], times 3/4, sign kept (a
+// mirrored camera); every other word as it was.
+static void test_projection_widen() {
+    // 1.0 to 0.75; a negative offset, -0.5 to -0.375; a zero offset stays 0.
+    std::uint32_t m[16];
+    for (std::uint32_t i = 0; i < 16; ++i) m[i] = 0x11110000u + i;
+    m[0] = 0x3F800000u;
+    m[2] = 0xBF000000u;
+    gc_projection_widen(m);
+    EXPECT_EQ(m[0], 0x3F400000u);
+    EXPECT_EQ(m[2], 0xBEC00000u);
+    for (std::uint32_t i = 0; i < 16; ++i)
+        if (i != 0 && i != 2) EXPECT_EQ(m[i], 0x11110000u + i);
+    m[0] = 0xBFDDB3D7u;  // -1.7320508 (a mirrored 60-degree camera)
+    m[2] = 0u;
+    gc_projection_widen(m);
+    EXPECT_EQ(m[0], 0xBFA646E1u);  // -1.2990381, as the FPU rounds it
+    EXPECT_EQ(m[2], 0u);
+    // A result that is a power of two: 1.3333334 times 3/4 rounds to 1.0.
+    EXPECT_EQ(gc_float_three_quarters(0x3FAAAAABu), 0x3F800000u);
+    // Zero, negative zero, infinity and NaN come back as they are.
+    EXPECT_EQ(gc_float_three_quarters(0x80000000u), 0x80000000u);
+    EXPECT_EQ(gc_float_three_quarters(0x7F800000u), 0x7F800000u);
+    EXPECT_EQ(gc_float_three_quarters(0x7FC00000u), 0x7FC00000u);
+}
+
 int main() {
+    test_fifo_wrap();
+    test_fifo_wrap_get_ptrs();
+    test_projection_widen();
     test_copy_filter();
     test_video_pick();
     test_sram_reads();

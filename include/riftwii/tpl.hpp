@@ -23,8 +23,6 @@ struct TplImage {
     std::uint16_t width = 0, height = 0;
     std::uint32_t format = 0;
     std::size_t data_offset = 0, data_size = 0;  // in the file
-    std::uint32_t wrap_s = 0, wrap_t = 0;        // 0 clamp, 1 repeat, 2 mirror
-    std::uint32_t min_filter = 1, mag_filter = 1;
     bool has_palette = false;
     std::uint32_t palette_format = 0;  // 0 IA8, 1 RGB565, 2 RGB5A3
     std::uint16_t palette_count = 0;

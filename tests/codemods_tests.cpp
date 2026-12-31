@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/codemods.hpp"
+#include "riftwii/textlines.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -59,25 +60,15 @@ static void TestBounds() {
         EXPECT_TRUE(riftwii::set_code_mod_answer(answers, "RSBE01", "mod" + std::to_string(i), CodeModStart::With));
     // Full: no new mod, but a known one can still change.
     EXPECT_TRUE(!riftwii::set_code_mod_answer(answers, "RSBE01", "one more", CodeModStart::With));
+    EXPECT_TRUE(riftwii::code_mod_answer(answers, "RSBE01", "one more") == CodeModStart::Unset);
     EXPECT_TRUE(riftwii::set_code_mod_answer(answers, "RSBE01", "mod0", CodeModStart::Without));
     EXPECT_EQ(riftwii::parse_code_mods(riftwii::serialize_code_mods(answers)).size(), riftwii::kCodeModsMaxAnswers);
-    // The fullest file the menu can write is read back whole: every answer
-    // with a key as long as it may be fits the read limit.
-    CodeModAnswers longest;
-    for (std::size_t i = 0; i < riftwii::kCodeModsMaxAnswers; ++i) {
-        std::string key = std::to_string(i);
-        key.resize(riftwii::kCodeModsMaxKey, 'k');
-        EXPECT_TRUE(riftwii::set_code_mod_answer(longest, "RSBE01", key, CodeModStart::Without));
-    }
-    EXPECT_TRUE(!riftwii::set_code_mod_answer(longest, "RSBE01", std::string(riftwii::kCodeModsMaxKey + 1, 'k'),
+    CodeModAnswers empty;
+    EXPECT_TRUE(!riftwii::set_code_mod_answer(empty, "RSBE01", std::string(riftwii::kCodeModsMaxKey + 1, 'k'),
                                               CodeModStart::Without));
-    EXPECT_TRUE(riftwii::serialize_code_mods(longest).size() <= riftwii::kCodeModsMaxBytes);
-    // A full file takes no new mod's answer, and says so.
-    EXPECT_TRUE(!riftwii::set_code_mod_answer(longest, "RSBE01", "one more", CodeModStart::With));
-    EXPECT_TRUE(riftwii::code_mod_answer(longest, "RSBE01", "one more") == CodeModStart::Unset);
     // A file read up to the limit is cut back to its last whole line.
-    EXPECT_EQ(riftwii::code_mods_whole_lines("RSBE01\tA\twith\nRSBE01\tB\twi", true), std::string("RSBE01\tA\twith\n"));
-    EXPECT_EQ(riftwii::code_mods_whole_lines("RSBE01\tA\twith", false), std::string("RSBE01\tA\twith"));
+    EXPECT_EQ(riftwii::whole_lines("RSBE01\tA\twith\nRSBE01\tB\twi", true), std::string("RSBE01\tA\twith\n"));
+    EXPECT_EQ(riftwii::whole_lines("RSBE01\tA\twith", false), std::string("RSBE01\tA\twith"));
 }
 
 static void TestSeveral() {
@@ -112,21 +103,23 @@ void CrashLogs() {
     const std::string text =
         "# a comment\nRSBE01\tProject+\twith\nRSBE01\tProject+\tlogs\nRSBE01\trex_\tlogs\n"
         "RSBE01\tbad\tlogs\textra\nRSB\tshort\tlogs\n";
-    const riftwii::CodeModCrashLogs logs = riftwii::parse_code_mod_crash_logs(text);
+    riftwii::CodeModCrashLogs logs;
+    const CodeModAnswers answers = riftwii::parse_code_mods(text, &logs);
     EXPECT_EQ(logs.size(), 2u);
     EXPECT_TRUE(riftwii::code_mod_crash_logs(logs, "RSBE01", "Project+"));
     EXPECT_TRUE(riftwii::code_mod_crash_logs(logs, "RSBE01", "rex_"));
     EXPECT_TRUE(!riftwii::code_mod_crash_logs(logs, "RSBE01", "Other"));
     // The answers' reader skips the logs lines, as a build from before #496 does.
-    const CodeModAnswers answers = riftwii::parse_code_mods(text);
     EXPECT_EQ(answers.size(), 1u);
     EXPECT_TRUE(riftwii::code_mod_answer(answers, "RSBE01", "Project+") == CodeModStart::With);
     EXPECT_TRUE(riftwii::code_mod_answer(answers, "RSBE01", "rex_") == CodeModStart::Unset);
     // Written and read back.
     const std::string written = riftwii::serialize_code_mods(answers, logs);
-    EXPECT_TRUE(riftwii::parse_code_mods(written) == answers);
-    EXPECT_TRUE(riftwii::parse_code_mod_crash_logs(written) == logs);
-    EXPECT_TRUE(riftwii::parse_code_mod_crash_logs(riftwii::serialize_code_mods(answers)).empty());
+    riftwii::CodeModCrashLogs read_logs;
+    EXPECT_TRUE(riftwii::parse_code_mods(written, &read_logs) == answers);
+    EXPECT_TRUE(read_logs == logs);
+    riftwii::parse_code_mods(riftwii::serialize_code_mods(answers), &read_logs);
+    EXPECT_TRUE(read_logs.empty());
     // Switching on and off.
     riftwii::CodeModCrashLogs set;
     EXPECT_TRUE(riftwii::set_code_mod_crash_logs(set, "RSBE01", "A", true));
@@ -152,7 +145,7 @@ void CrashLogs() {
     for (std::size_t i = 0; i < riftwii::kCodeModsMaxAnswers; ++i) {
         std::string key = std::to_string(i);
         key.resize(riftwii::kCodeModsMaxKey, 'k');
-        riftwii::set_code_mod_answer(longest, "RSBE01", key, CodeModStart::Without);
+        EXPECT_TRUE(riftwii::set_code_mod_answer(longest, "RSBE01", key, CodeModStart::Without));
         if (i < riftwii::kCodeModsMaxCrashLogs) riftwii::set_code_mod_crash_logs(longest_logs, "RSBE01", key, true);
     }
     EXPECT_TRUE(riftwii::serialize_code_mods(longest, longest_logs).size() <= riftwii::kCodeModsMaxBytes);

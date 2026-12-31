@@ -6,8 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
-#include <string>
 #include <vector>
 
 #include "riftwii/fat32.hpp"
@@ -19,18 +17,6 @@
 // mount. The key and IV are CTGP-R's own constants, built into RiftWii
 // (riftwii/ctgptables.hpp); nothing but blob.bin is read from the card.
 namespace riftwii {
-
-// AES-128, decryption only.
-class Aes128Decrypt {
-public:
-    explicit Aes128Decrypt(const std::array<std::uint8_t, 16>& key);
-    void decrypt_block(const std::uint8_t in[16], std::uint8_t out[16]) const;
-    // CBC over `length` bytes (a multiple of 16), in place allowed.
-    void decrypt_cbc(const std::uint8_t iv[16], const std::uint8_t* in, std::uint8_t* out, std::size_t length) const;
-
-private:
-    std::uint8_t round_keys_[11][16];
-};
 
 constexpr std::uint32_t kCtgpEfaChunkSectors = 64;  // 32 KiB
 constexpr std::uint32_t kCtgpEfaChunkBytes = 64 * 512;

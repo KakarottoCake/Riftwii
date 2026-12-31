@@ -111,7 +111,7 @@ int parse_case_colour_overrides(const std::string& text, CaseColourOverrides& ou
 }
 
 CaseColourSource resolve_case_colour(const std::string& game_id, bool gamecube, const CaseColourOverrides& overrides,
-                                     std::uint8_t (&rgb)[3]) {
+                                     const std::string& database_colour, std::uint8_t (&rgb)[3]) {
     std::string id;
     for (const char c : game_id) id.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
     // The player's line with the longest ID that this game's starts with.
@@ -121,6 +121,15 @@ CaseColourSource resolve_case_colour(const std::string& game_id, bool gamecube, 
     if (best != nullptr) {
         for (int i = 0; i < 3; ++i) rgb[i] = best->rgb[i];
         return CaseColourSource::Player;
+    }
+    // GameTDB's database on the card knows every game it lists, including
+    // ones newer than the list built into RiftWii. GameTDB writes some
+    // white cases as an off-white (f8f8f8); those are the plain white case.
+    std::array<std::uint8_t, 3> listed{};
+    if (ParseRgb(database_colour, listed)) {
+        const bool white = listed[0] >= 0xf0 && listed[1] >= 0xf0 && listed[2] >= 0xf0;
+        for (int i = 0; i < 3; ++i) rgb[i] = white ? 0xff : listed[i];
+        return CaseColourSource::Database;
     }
     // GameTDB's colour for this exact game only: a mod that keeps the
     // game's first letters (SMNE with a maker code of its own) is not the

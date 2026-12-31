@@ -20,12 +20,9 @@
 
 #define FAT_MASK 0x0FFFFFFFu
 #define FAT_EOC 0x0FFFFFFFu
-#define FAT_BAD 0x0FFFFFF7u
 #define ENTRY_BYTES 32u
 #define ENTRIES_PER_SECTOR 16u
-#define ATTR_READ_ONLY 0x01u
 #define ATTR_HIDDEN 0x02u
-#define ATTR_SYSTEM 0x04u
 #define ATTR_LABEL 0x08u
 #define ATTR_DIRECTORY 0x10u
 #define ATTR_ARCHIVE 0x20u
@@ -169,7 +166,8 @@ static int names_equal(const char* a, const char* b) {
     }
     return *a == 0 && *b == 0;
 }
-/* Characters a long name may hold (what ISFS names may hold too). */
+/* Characters a long name may hold. ISFS names hold the same but no space,
+ * which rtfs.c checks (path_type). */
 static int lfn_char_ok(int c) {
     if (c < 0x20 || c > 0x7E) return 0;
     switch (c) {
@@ -182,7 +180,6 @@ static int lfn_char_ok(int c) {
         case '?':
         case '\\':
         case '|':
-        case ' ':
             return 0;
         default:
             return 1;
@@ -240,7 +237,7 @@ int rtfat_valid_name(const char* name) {
         if (!lfn_char_ok((unsigned char)name[n])) return 0;
         if (++n > RTFAT_NAME_MAX) return 0;
     }
-    if (n == 0) return 0;
+    if (n == 0 || name[n - 1] == ' ') return 0; /* a PC drops a space at the end */
     if (name[0] == '.' && (n == 1 || (n == 2 && name[1] == '.'))) return 0;
     return 1;
 }
@@ -518,10 +515,37 @@ static uint32_t free_alias_number(const struct rtfat_op* op) {
     return 0;
 }
 
+/* One more name for LIST. As IOS answers ReadDir: the names one after
+ * another, each NUL-terminated (Dolphin's IOS, libogc's callers). At most
+ * `length` of them: with sort_names, the first ones in order. */
+static void list_name(struct rtfat_op* op, const char* name) {
+    char* const list = (char*)(uintptr_t)op->buffer;
+    const uint32_t bytes = str_len(name) + 1;
+    uint32_t end = op->list_bytes;
+    uint32_t at = op->sort_names ? 0 : end;
+    uint32_t i;
+    while (at < end) {
+        for (i = 0; name[i] == list[at + i] && name[i] != 0; ++i) {
+        }
+        if (name[i] < list[at + i]) break;
+        at += str_len(list + at) + 1;
+    }
+    if (op->count >= op->length) {
+        if (at == end) return;
+        do { /* the last one makes room */
+            --end;
+        } while (end > at && list[end - 1] != 0);
+    }
+    op->list_bytes = end + bytes;
+    while (end-- > at) list[end + bytes] = list[end];
+    for (i = bytes; i-- != 0;) list[at + i] = name[i];
+}
+
 /* One in-use short entry during the scan: 0 to go on, 1 to stop (the
  * operation's state has been set). */
 static int on_short_entry(struct rtfat_op* op, const uint8_t* e, uint32_t lba, uint32_t index) {
     struct rtfat_dirent d;
+    const char* listed;
     const uint32_t attr = e[11];
     const int long_valid = op->lfn_count > 0 && op->lfn_expect == 0 && op->lfn_ok &&
                            rtfat_short_checksum(e) == op->lfn_sum && op->lfn[0] != 0;
@@ -549,11 +573,12 @@ static int on_short_entry(struct rtfat_op* op, const uint8_t* e, uint32_t lba, u
         for (i = 0; i <= RTFAT_LIST_NAME_MAX; ++i) d.name[i] = d.alias[i];
     }
     reset_lfn(op);
+    /* What LIST calls it; the game can open it by that name too. */
+    listed = str_len(d.name) > RTFAT_LIST_NAME_MAX ? d.alias : d.name;
     switch (op->scan_mode) {
         case SCAN_FIND:
             if ((!(attr & ATTR_DIRECTORY) || op->want_dirs) &&
-                (names_equal(d.name, op->new_name) ||
-                 (str_len(d.name) > RTFAT_LIST_NAME_MAX && names_equal(d.alias, op->new_name)))) {
+                (names_equal(d.name, op->new_name) || names_equal(listed, op->new_name))) {
                 op->found = d;
                 op->state = op->next_state;
                 return 1;
@@ -579,16 +604,14 @@ static int on_short_entry(struct rtfat_op* op, const uint8_t* e, uint32_t lba, u
             return 0;
         }
         case SCAN_EMPTY:
-            if ((attr & ATTR_DIRECTORY) && d.name[0] == '.' &&
-                (d.name[1] == 0 || (d.name[1] == '.' && d.name[2] == 0))) {
-                return 0;
-            }
-            finish(op, RTFAT_EACCESS);
-            return 1;
         case SCAN_NEXT:
             if ((attr & ATTR_DIRECTORY) && d.name[0] == '.' &&
                 (d.name[1] == 0 || (d.name[1] == '.' && d.name[2] == 0))) {
                 return 0;
+            }
+            if (op->scan_mode == SCAN_EMPTY) {
+                finish(op, RTFAT_EACCESS);
+                return 1;
             }
             op->found = d;
             op->cursor_cluster = op->scan_cluster;
@@ -598,18 +621,10 @@ static int on_short_entry(struct rtfat_op* op, const uint8_t* e, uint32_t lba, u
             return 1;
         default: /* SCAN_LIST */
             if (!(attr & ATTR_DIRECTORY)) {
-                if (op->kind == RTFAT_OP_LIST && op->count < op->length) {
-                    /* As IOS answers ReadDir: the names one after another,
-                     * each NUL-terminated (Dolphin's IOS, libogc's callers). */
-                    uint8_t* slot = (uint8_t*)(uintptr_t)op->buffer + op->list_bytes;
-                    const char* shown = str_len(d.name) > RTFAT_LIST_NAME_MAX ? d.alias : d.name;
-                    for (i = 0; i < RTFAT_LIST_NAME_MAX && shown[i]; ++i) slot[i] = (uint8_t)shown[i];
-                    slot[i] = 0;
-                    op->list_bytes += i + 1;
-                }
+                if (op->kind == RTFAT_OP_LIST) list_name(op, listed);
                 op->count++;
                 /* Rounding up must not wrap near FAT32's 4 GiB size limit. */
-                op->usage_blocks += ((uint64_t)d.size + USAGE_BLOCK - 1) / USAGE_BLOCK;
+                op->usage_blocks += d.size / USAGE_BLOCK + (d.size % USAGE_BLOCK != 0);
             }
             return 0;
     }
@@ -692,8 +707,7 @@ static __attribute__((noinline)) void scan_begin_in(const struct rtfat_volume* v
     op->scan_lba = rtfat_cluster_lba(vol, op->scan_cluster) + op->scan_sector;
     op->scan_clusters = 1;
     op->scan_end = 0;
-    op->free_lba = 0;
-    op->free_index = 0;
+    op->free_lba = 0; /* free_index means nothing until this is set */
     op->free_run = 0;
     op->short_taken[0] = op->short_taken[1] = op->short_taken[2] = op->short_taken[3] = 0;
     op->count = 0;
@@ -982,6 +996,7 @@ static int run_state(struct rtfat_volume* vol, struct rtfat_op* op) {
             return step_transfer(vol, op);
         /* ---- directory scan ---- */
         case S_SCAN_PROCESS:
+            op->sort_names = (uint8_t)vol->sort_names;
             if (scan_process(op)) return RT_CONT;
             if (op->scan_end) return scan_ended(vol, op);
             if (++op->scan_sector < vol->sectors_per_cluster) {
@@ -1472,14 +1487,12 @@ void rtfat_begin(struct rtfat_op* op, uint32_t kind) {
     op->io_buffer = 0;
     op->io_status = 0;
     op->io_pending = 0;
-    op->io_transfers = 0;
 }
 
 int rtfat_step(struct rtfat_volume* vol, struct rtfat_op* op) {
     int r;
     if (op->io_pending) {
         op->io_pending = 0;
-        op->io_transfers++;
         if (op->io_status != 0) {
             op->fat_cached_lba = 0;
             if (recovery_state(op->state)) {
