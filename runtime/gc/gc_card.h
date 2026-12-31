@@ -124,6 +124,10 @@ struct gc_card {
      * 2001 SDK), with ecb, so a program switch that restores one restores
      * the other: a game's programs can use different SDKs. */
     uint32_t ecb_stride;
+    /* The callback of the game's last EXIAttach on slot A, which the SDK
+     * calls when a card is pulled out: a loaded save state calls it when
+     * the card is not the one the state knew (gc_state.h). */
+    uint32_t ext_callback;
 };
 
 /* The real card's channel and the EXI registers (Wii: 0xCD006800, five

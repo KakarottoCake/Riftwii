@@ -1,0 +1,90 @@
+# Save states (GameCube games)
+
+A save state keeps the whole running game in a file on the SD card and puts
+it back later, at that very moment. It is a per-game option, off by default:
+the game's Options > **Save states**.
+
+In the game, with any controller that gives it L, R and Z:
+
+| Held together | What it does |
+| --- | --- |
+| L, R, Z and Down on the +Control Pad | saves the state |
+| L, R, Z and Up on the +Control Pad | goes back to it |
+
+The game stands still for a few seconds with a bar near the bottom of the
+screen. White is work under way and green a finished save. Red means it did
+not work: the game goes on as it was, and the next start of the game writes
+the reason to the log ("the last save state action in this game").
+
+There is one state per game, `sd:/riftwii/gc/states/<game ID>.state`. The file
+is 41 MB from the start, made the first time the game starts with the option
+on, because nothing can make a file longer while a game runs.
+
+## What fits a state
+
+- **The same start.** A state holds RiftWii's own code inside the game too. It
+  only loads into a game started with the same RiftWii version and the same
+  options, mods and cheats that change its code (`GcStateStart` in
+  `gcnative.cpp`). Otherwise the bar turns red. One thing it cannot notice is
+  a mod file replaced by another of the same size.
+- **A finished file.** The file's header is cleared before a save and written
+  last. If the console is switched off meanwhile, there is no state, rather
+  than half of one. Every block has a checksum.
+
+It is off for LAN play, RiftPlay, Triforce games, games built on libogc, and
+real memory cards.
+
+## Memory card saves are safe
+
+A state does not contain the memory card, and loading one never undoes a save.
+But the game that comes back remembers the card's directory as it was, and
+would write that old directory over newer saves. So when the card's contents
+are not the ones the state knew, RiftWii tells the game that the card was
+pulled out, as the console does. The game then reads the card again before it
+uses it. Some games show their "no memory card" message once.
+
+## How it works
+
+`runtime/gc/gc_state.h` (format, buttons, checks), `gc_state_game.h` (inside the
+game), `gc_pack.h` (packing), `gc_state_switch` in `gc_entry.S` (the
+processor), and `prepare_gc_state_file` in `plugins/gamecube/gcnative.cpp` (the
+file). `tests/gcstate_tests.cpp` covers what does not need a game.
+
+1. **The moment.** The combo is looked for in the PADRead hook, so the thread
+   that reads the pads is the one running and every other thread's registers
+   are in memory. The state waits until no disc, SD or memory card work is
+   under way, the graphics chip has finished what it was given, and the DSP has
+   finished the current sound buffer (`gc_state_unready`). A state taken in the
+   middle would leave the game waiting for an answer that came long ago. After
+   1.5 seconds without a perfect moment a passable one will do; after 4 it
+   gives up.
+2. **The processor.** `gc_state_switch` keeps the registers and moves to a stack
+   in MEM2, since the game's own is in the memory being replaced. After a load
+   it returns with the state's registers, to the call that saved the state.
+3. **The memory.** MEM1 (24 MB) and the ARAM (16 MB, in MEM2 while RiftWii runs
+   the game) go through a small word-based packer in 64 KB blocks, and to the
+   card in 32 KB writes.
+4. **The hardware.** The registers memory does not show: the graphics chip's
+   place in its command list, the video, audio, controller and interrupt
+   settings.
+5. **RiftWii's own part.** Its alarms are links in the game's alarm queue, so
+   they travel with it (`gc_state_own_piece`: a new alarm belongs there).
+   What belongs to the console now stays: the controllers, the open SD card and
+   where the memory card's file is on it.
+6. **The time.** The time base goes back too, so the game does not notice the
+   break. Its clock shows the time of the state until it is started again.
+
+## Limits
+
+- The graphics chip's settings and the DSP's own memory cannot be read back.
+  They are left as the running game had them. That is right for a state of the
+  same scene. One loaded somewhere quite different (from the title screen into a
+  level, say) relies on the game sending its settings again.
+- A read error halfway through a load leaves no game to go back to: RiftWii
+  returns to its menu. The game's memory card saves are written before a load
+  starts.
+
+## Testing
+
+Test builds only: `sd:/riftwii/gc/test/state` saves at the 1500th pad read and
+loads at the 2100th and after every 900 more.

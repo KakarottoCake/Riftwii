@@ -29,6 +29,9 @@ static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
 #include "gc_volume.h"
 #include "gc_load.h"
 #include "gc_disc.h"
+#if GC_SAVE_STATES
+#include "gc_state.h"
+#endif
 #if GC_PROGRAMS
 #include "gc_programs.h"
 #endif
@@ -4029,6 +4032,7 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
         card->tc_callback = 0;
         card->exi_pending = 0;
         card->alarm_set = 0;
+        card->ext_callback = 0;
     }
     /* The restarted game has not asked for rumble yet: the first pad read
      * after the restart switches a rumbling Wii Remote's motor off, instead
@@ -4771,6 +4775,10 @@ int gc_net_periodic_push_allowed(struct gc_rt_context* ctx) {
 }
 #endif /* GC_NETPLAY */
 
+#if GC_SAVE_STATES
+#include "gc_state_game.h"
+#endif
+
 uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t result) {
     const uint32_t n = ctx->pad_reads++;
     const uint32_t previous_native = ctx->native_ports;
@@ -4878,6 +4886,11 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         if (status != 0) gc_leave_check(ctx, (const uint8_t*)(uintptr_t)status);
     }
     gc_reset_check(ctx, n);
+#if GC_SAVE_STATES
+    /* Last of the player's combos: after a load the rest of this call runs
+     * as the one that saved the state. */
+    gc_state_check_pads(ctx, (uint8_t*)(uintptr_t)status, n);
+#endif
     /* The test of a disc change, with no game that asks for one: the
      * motor stopped as DVDLowStopMotor would stop it, disc 2 going in two
      * seconds later and disc 1 again after the second stop. */

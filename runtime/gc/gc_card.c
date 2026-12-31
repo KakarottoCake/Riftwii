@@ -703,6 +703,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
         *(uint32_t*)(uintptr_t)a2 = (card->bytes >> 17);
         return 1;
     }
+    if (fn == GC_EXI_ATTACH) card->ext_callback = a1;
     return 1;  /* probe, probe-ex and attach: a card is there */
 }
 
