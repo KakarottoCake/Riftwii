@@ -19,8 +19,11 @@
 # and this file, its uses and the check can go.
 SD_BUFFER_MK := $(lastword $(MAKEFILE_LIST))
 
+# Taken out with "ar x" in a folder of its own: "ar p" to a file could turn
+# the object's line-feed bytes into two on Windows.
 aligned-%.o: $(LIBOGC_LIB)/libogc.a $(SD_BUFFER_MK)
 	@echo aligned SD buffer ... $(notdir $@)
-	@$(PREFIX)ar p $< $(*F).o > $@.tmp
-	@$(OBJCOPY) --set-section-alignment .bss.__sd0_functions=64 $@.tmp $@
-	@rm -f $@.tmp
+	@rm -rf $@.d && mkdir -p $@.d
+	@cd $@.d && $(PREFIX)ar x $< $(*F).o
+	@$(OBJCOPY) --set-section-alignment .bss.__sd0_functions=64 $@.d/$(*F).o $@
+	@rm -rf $@.d
