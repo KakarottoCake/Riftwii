@@ -365,6 +365,17 @@ static void test_chain_capped_by_size() {
     std::vector<Fragment> all;
     EXPECT_TRUE(v.chain(150, all, err));
     EXPECT_EQ(all.size(), scattered.size());
+    // One piece more than the volume's limit is an ordinary error, for that
+    // file only.
+    riftwii::Fat32Limits limits;
+    limits.max_file_pieces = static_cast<std::uint32_t>(scattered.size());
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err, limits));
+    EXPECT_TRUE(v.lookup("/whole.bin", f, err));
+    --limits.max_file_pieces;
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err, limits));
+    EXPECT_FALSE(v.lookup("/whole.bin", f, err));
+    EXPECT_CONTAINS(err, "in more than 49 pieces");
+    EXPECT_TRUE(v.lookup("/tiny.bin", f, err));
 }
 
 // Chains all over the FAT, visited in turn, read each window of the FAT

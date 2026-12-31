@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netshare_compat.h"
 
+// The hooks of RiftWii's changes to ntlm.c (vendor-usmb2/README.riftwii.md).
+#define USMB2_CLIENT_CHALLENGE(smb, out) rift_share_random((smb)->fd, out, 8)
+#define USMB2_WIPE(data, length) rift_wipe(data, length)
 #define ntlm_generate_auth rift_ntlm_unchecked
 #include "../../vendor-usmb2/ntlm.c"
 #undef ntlm_generate_auth

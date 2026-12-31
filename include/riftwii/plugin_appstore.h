@@ -24,6 +24,12 @@ typedef struct rwp_appstore_request {
      * game_name is the game's name for the page's title. */
     char game_id[8];
     char game_name[64];
+    /* in: the running RiftWii's boot.dol and the folder it reads its
+     * plugins from, as paths ("sd:/apps/riftwii/boot.dol",
+     * "sd:/apps/riftwii/plugins/"); "" when not known. No entry of a list
+     * may take the folders they are in. */
+    char running_dol[256];
+    char plugins_folder[256];
 } rwp_appstore_request;
 
 #endif

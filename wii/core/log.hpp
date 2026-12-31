@@ -18,7 +18,13 @@ void LogCardGone();
 // Opens the last path again, appending: for code that must close the
 // file around an unmount of the card.
 void LogReopen();
+// One message, up to 1023 bytes. Only printable text comes out (a control
+// byte in an argument becomes '?'), and it stays one line whatever its
+// arguments hold: only the format's own line breaks count. So a format with
+// a line break before its end must quote nothing from outside RiftWii.
 void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
+// Text RiftWii made itself, with a line break after each of its lines.
+void LogLines(const char* lines);
 // Whether logf also prints to the text console. ConsoleStart turns it on;
 // it is off during the GUI, where lines go to the SD log only.
 void LogEchoToScreen(bool on);

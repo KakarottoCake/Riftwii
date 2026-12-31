@@ -152,11 +152,9 @@ void CopyPath(std::uint8_t* out, const std::string& path) {
     std::memcpy(out, path.c_str(), path.size());
 }
 
+// A request in the slot as the one before it left it.
 template <class Card>
-int Run(Card& fx, Low& low, const rtfs_ipc& ipc) {
-    std::memset(low.request, 0, sizeof(*low.request));
-    low.request->fat.bounce = Addr(low.bounce);
-    low.request->fat.bounce_bytes = Low::kBounce;
+int RunInSameSlot(Card& fx, Low& low, const rtfs_ipc& ipc) {
     Begin(&fx.fs, low.request, &ipc);
     for (int guard = 0; guard < Card::kStepLimit && low.request->classification == RTFS_NEEDS_IO; ++guard) {
         const int r = rtfs_step(&fx.fs, low.request);
@@ -168,6 +166,14 @@ int Run(Card& fx, Low& low, const rtfs_ipc& ipc) {
     TraceContext(fx.fs);
     fs_trace::Image(fx.dev.image.bytes.data(), fx.dev.image.bytes.size());
     return low.request->result;
+}
+
+template <class Card>
+int Run(Card& fx, Low& low, const rtfs_ipc& ipc) {
+    std::memset(low.request, 0, sizeof(*low.request));
+    low.request->fat.bounce = Addr(low.bounce);
+    low.request->fat.bounce_bytes = Low::kBounce;
+    return RunInSameSlot(fx, low, ipc);
 }
 
 rtfs_ipc Open(std::uint32_t path, std::uint32_t mode, std::uint32_t callback = 0, std::uint32_t user_data = 0) {
@@ -1058,6 +1064,81 @@ void TestFileDeviceWrite(Low& low) {
     EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, "/pulsar/Ghosts")), RTFS_RIIVO_ERROR);
 }
 
+#ifdef RTFS_OWN_FOLDERS
+// RiftWii's own folders are read through the device but not changed; the
+// folders beside them are written as ever. (Not in the transcript: the old
+// engine wrote there too.)
+void TestFileDeviceOwnFolders(Low& low) {
+    RiivoFixture fx;
+    RiivoBufs b(low);
+    std::FILE* const transcript = fs_trace::output;
+    const std::uint64_t transfers = fs_trace::transfers;
+    fs_trace::output = nullptr;
+    const auto cluster_of = [&](const char* path) {
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, path)), RTFAT_OK);
+        return riftwii::be32(b.stats + 4);
+    };
+    for (const char* folder : {"/apps", "/apps/riftwii", "/apps/riftwii/plugins", "/apps/other", "/riftwii", "/riftwii2"})
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, folder)), RTFAT_OK);
+    for (const char* file : {"/apps/riftwii/boot.dol", "/apps/riftwii/plugins/a.rwp", "/riftwii/settings.txt"})
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, file)), RTFAT_OK);
+    fx.fs.own_folders[0] = cluster_of("/apps/riftwii");
+    fx.fs.own_folders[1] = cluster_of("/riftwii");
+
+    const fatimg::Bytes before = fx.dev.image.bytes;
+    // Whichever way the path is written.
+    for (const std::string& file : {std::string("/apps/riftwii/boot.dol"), std::string("/mnt/sd/APPS//RiftWii/./Boot.dol"),
+                                    std::string("/apps/riftwii/plugins/a.rwp"), std::string("/riftwii/settings.txt")}) {
+        for (const std::uint32_t flags : {1u, 2u, 1u | RTFS_RIIVO_APPEND, 2u | RTFS_RIIVO_CREAT | RTFS_RIIVO_TRUNC,
+                                          0u | RTFS_RIIVO_CREAT, 0u | RTFS_RIIVO_TRUNC})
+            EXPECT_EQ(OpenR(fx, low, b, "file" + file, flags), RTFS_RIIVO_NOT_OPENED);
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, file)), RTFS_RIIVO_ERROR);
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_STAT, file)), RTFAT_OK);
+        const int fd = OpenR(fx, low, b, "file" + file, 0);
+        EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
+        if (fd >= static_cast<int>(RTFS_FD_BASE)) EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
+    }
+    EXPECT_EQ(OpenR(fx, low, b, "file/riftwii/new.txt", 1 | RTFS_RIIVO_CREAT), RTFS_RIIVO_NOT_OPENED);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/riftwii/new.txt")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/apps/riftwii/new")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/riftwii")), RTFS_RIIVO_ERROR);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/apps/riftwii/plugins")), RTFS_RIIVO_ERROR);
+    EXPECT_TRUE(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_OPENDIR, "/riftwii")) >= static_cast<int>(RTFS_DIR_BASE));
+    // Reads in the slot an open for writing elsewhere has just used: its
+    // flags don't count for them.
+    for (const std::uint32_t code : {RTFS_RIIVO_STAT, RTFS_RIIVO_OPENDIR}) {
+        for (const char* folder : {"/riftwii", "/apps/riftwii/plugins"}) {
+            const std::uint32_t flags = 2u | RTFS_RIIVO_CREAT;
+            const int fd = OpenR(fx, low, b, "file/pulsar/Settings.pul", flags);
+            EXPECT_TRUE(fd >= static_cast<int>(RTFS_FD_BASE));
+            EXPECT_EQ(low.request->flags, flags);  // still there for the next request
+            const int result = RunInSameSlot(fx, low, DeviceIoctl(b, code, folder));
+            if (code == RTFS_RIIVO_STAT) {
+                EXPECT_EQ(result, RTFAT_OK);
+            } else {
+                EXPECT_TRUE(static_cast<std::uint32_t>(result) >= RTFS_DIR_BASE &&
+                            static_cast<std::uint32_t>(result) < RTFS_FD_BASE);
+                *b.handle = result;
+                rtfs_ipc closedir = DeviceIoctl(b, RTFS_RIIVO_CLOSEDIR, "");
+                closedir.args.ioctl.in = Addr(b.handle);
+                closedir.args.ioctl.in_len = 4;
+                EXPECT_EQ(Run(fx, low, closedir), RTFAT_OK);
+            }
+            if (fd >= static_cast<int>(RTFS_FD_BASE)) EXPECT_EQ(CloseR(fx, low, fd), RTFAT_OK);
+        }
+    }
+    EXPECT_TRUE(fx.dev.image.bytes == before);
+    // Its neighbours, and a folder of the same name elsewhere.
+    for (const char* file : {"/apps/other/a.bin", "/riftwii2/a.bin", "/apps/a.bin"})
+        EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, file)), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEDIR, "/pulsar/riftwii")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_CREATEFILE, "/pulsar/riftwii/a.bin")), RTFAT_OK);
+    EXPECT_EQ(Run(fx, low, DeviceIoctl(b, RTFS_RIIVO_DELETE, "/pulsar/riftwii/a.bin")), RTFAT_OK);
+    fs_trace::transfers = transfers;
+    fs_trace::output = transcript;
+}
+#endif
+
 // A listing that runs over sectors and clusters (the folder grows as
 // files are made in it), resumed call by call from the cursor.
 void TestFileDeviceLongListing(Low& low) {
@@ -1281,6 +1362,9 @@ int main(int argc, char** argv) {
     TestHiddenMarker(low);
     TestFileDeviceRead(low);
     TestFileDeviceWrite(low);
+#ifdef RTFS_OWN_FOLDERS
+    TestFileDeviceOwnFolders(low);
+#endif
     TestFileDeviceLongListing(low);
     TestFileDeviceOpenFolders(low);
 #ifndef RTFAT_REFERENCE

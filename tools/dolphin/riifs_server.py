@@ -23,6 +23,11 @@ import threading
 OPT_HANDSHAKE, OPT_FILE, OPT_PATH, OPT_MODE, OPT_LENGTH = 0x00, 0x01, 0x02, 0x03, 0x04
 S_IFDIR, S_IFREG = 0x4000, 0x8000
 NAME_BYTES = 1024
+# The most this server takes for one option and gives for one read; a
+# connection that asks for more is closed. RiftWii stays far below both: its
+# longest option is a path, and it reads at most 1 MiB at a time.
+MAX_OPTION = 64 << 10
+MAX_READ = 16 << 20
 
 
 def local_path(root, path):
@@ -88,6 +93,9 @@ class Connection(socketserver.BaseRequestHandler):
                 action = self.word()
                 if action == 1:
                     option, length = self.word(), self.word()
+                    if length > MAX_OPTION:
+                        self.log('closed: an option of %d bytes' % length)
+                        return
                     options[option] = self.recv_exact(length) if length else b''
                     continue
                 if action != 2:
@@ -118,6 +126,9 @@ class Connection(socketserver.BaseRequestHandler):
                         self.reply(fd)
                 elif command == 0x11:
                     fd, length = opt_word(OPT_FILE), opt_word(OPT_LENGTH) or 0
+                    if length > MAX_READ:
+                        self.log('closed: a read of %d bytes' % length)
+                        return
                     data = files[fd].read(length) if fd in files else b''
                     self.reply(len(data), data + b'\0' * (length - len(data)))
                 elif command == 0x16:

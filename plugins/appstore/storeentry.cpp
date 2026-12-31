@@ -17,6 +17,7 @@
 #include <cstdio>
 
 #include "riftwii/plugin_appstore.h"
+#include "riftwii/reservedfolders.hpp"
 #include "rwpruntime.hpp"
 #include "storeui.hpp"
 
@@ -34,6 +35,10 @@ int32_t appstore_launch(const void* raw, uint32_t bytes) {
     request.changed = 0;
     request.check_update = 0;
     request.error[0] = '\0';
+    request.running_dol[sizeof(request.running_dol) - 1] = '\0';
+    request.plugins_folder[sizeof(request.plugins_folder) - 1] = '\0';
+    // The request outlives the store's run, so the paths are not copied.
+    riftwii::set_running_folders(request.running_dol, request.plugins_folder);
     return riftwii::appstore::RunStore(request);
 }
 

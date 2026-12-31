@@ -560,8 +560,9 @@ public:
 void test_apply_failure_kind() {
     std::string error;
     auto run = [&error](const std::vector<std::uint8_t>& stream, std::uint32_t size, MemoryTarget& target,
-                        CtgpUpdateFailure& failure, const std::string& component = "CTGPR") {
-        const auto dia = make_dia(make_section(size, stream, "/Race/Course/NEW.szs", component));
+                        CtgpUpdateFailure& failure, const std::string& component = "CTGPR",
+                        const std::string& path = "/Race/Course/NEW.szs") {
+        const auto dia = make_dia(make_section(size, stream, path, component));
         const CtgpUpdateRead read = read_from(dia);
         error.clear();
         return ctgp_update_apply(read, dia.size(), target, nullptr, CtgpUpdateFileDone(), CtgpUpdateStep(), failure,
@@ -574,6 +575,19 @@ void test_apply_failure_kind() {
     EXPECT_TRUE(run(good, 17, fine, failure));
     EXPECT_TRUE(failure == CtgpUpdateFailure::None);
     EXPECT_TRUE(fine.sized.empty());
+
+    // A path that leaves the update's own package is the update's fault, and
+    // no file is asked for or stored. Dots inside a name are just a name.
+    for (const char* path : {"/../X", "/..", "/Race/../../CORE/X", "/./X"}) {
+        MemoryTarget outside;
+        outside.expected_path = path;
+        EXPECT_TRUE(!run(good, 17, outside, failure, "CTGPR", path));
+        EXPECT_TRUE(failure == CtgpUpdateFailure::BadUpdate);
+        EXPECT_TRUE(outside.stored.empty() && outside.checked.empty() && outside.base_packed.empty());
+    }
+    MemoryTarget dotted;
+    dotted.expected_path = "/Race/..NEW.szs";
+    EXPECT_TRUE(run(good, 17, dotted, failure, "CTGPR", "/Race/..NEW.szs"));
 
     MemoryTarget broken;
     EXPECT_TRUE(!run({0x55}, 1, broken, failure));  // no such opcode

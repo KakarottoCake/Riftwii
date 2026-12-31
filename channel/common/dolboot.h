@@ -17,6 +17,11 @@ extern "C" {
 // a read that came up short goes back through `release`.
 u8* dolboot_read(const char* path, u32* size, void* (*alloc)(u32 size), void (*release)(void* data));
 
+// RiftWii's update moves `path` to `path`.old and then puts the new DOL in
+// its place. A power cut between the two leaves no `path`: with it gone and
+// the .old there, the .old takes its name back. True only when it did.
+bool dolboot_put_back_old(const char* path);
+
 // Whether the DOL's sections fit its file and land in MEM1's free part,
 // clear of the file's own copy. A DOL that lands on this program is
 // started through the far copy (dolboot.c), which then needs its room at

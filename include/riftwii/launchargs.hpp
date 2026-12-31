@@ -121,6 +121,9 @@ HeadlessImageMatch headless_image_match(const HeadlessLaunch& request, const std
 // each, only what `h` sets: parse_headless_launch reads them back to the
 // same launch. A Wii game's own Reset makes its request from these.
 std::vector<std::string> headless_launch_arguments(const HeadlessLaunch& h);
+// The pack choices file of a launch of `game_id`, in sd:/riftwii/choices:
+// the one the launch names (a Home tile's, say), else the game's own.
+std::string headless_choices_file(const HeadlessLaunch& h, const std::string& game_id);
 
 // A launch file's arguments (docs/HEADLESS.md), one per line, "--launch"
 // first: the text of the file, or of a sector written a whole sector at a

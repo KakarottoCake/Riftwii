@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/emunand.hpp"
+#include "riftwii/nandspace.hpp"
 
 #include <iostream>
 #include <string>
@@ -10,7 +11,31 @@ using namespace riftwii;
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::cerr << "Line " << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
 
+// The room a series of copies into the Wii's memory needs at its fullest.
+void nand_space_need() {
+    NandSpaceNeed need;
+    CHECK(need.clusters() == 0 && need.entries() == 0);
+    need.file_over(100 * 1024, 100 * 1024);  // 7 clusters beside the old 7
+    need.file_over(100 * 1024, 100 * 1024);  // and again, not 14
+    CHECK(need.clusters() == 7 && need.entries() == 1);
+    need.file(1);
+    need.file(0);  // an entry, no cluster
+    need.folder();
+    CHECK(need.clusters() == 7 && need.entries() == 3);
+    need.file_over(6 * 16384, 0);
+    CHECK(need.clusters() == 7 && need.entries() == 4);
+    CHECK(need.fits({71, 12}, 64, 8) && !need.fits({70, 12}, 64, 8) && !need.fits({71, 11}, 64, 8));
+
+    NandSpace space;
+    const std::uint32_t good[7] = {16384, 1234, 1, 2, 3, 56, 7};
+    CHECK(nand_space(good, space) && space.clusters == 1234 && space.entries == 56);
+    const std::uint32_t empty[7] = {};
+    const std::uint32_t too_many[7] = {16384, 0x8001, 0, 0, 0, 56, 7};
+    CHECK(!nand_space(empty, space) && !nand_space(too_many, space));
+}
+
 int main() {
+    nand_space_need();
     constexpr std::uint64_t title = 0x0001000157424D45ULL;
     std::uint64_t parsed = 0;
     CHECK(emunand_parse_title("00010001-57424d45", parsed));

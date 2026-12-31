@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/patch.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/logtext.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/reservedfolders.hpp"
 #include "riftwii/textlines.hpp"
 #include <pugixml.hpp>
 #include <algorithm>
@@ -263,9 +265,12 @@ struct Ctx {
     // <section>...): the parse fails at its end, as for one under <wiidisc>.
     bool stray_dlc = false;
 };
+// Most warnings quote the pack's own text, which may hold line breaks and
+// control bytes: each warning is one printable line.
 void Warn(Ctx& ctx, const std::string& message) {
     if (ctx.pkg.warnings.size() < kMaxWarnings) {
         ctx.pkg.warnings.push_back(message);
+        make_one_line(ctx.pkg.warnings.back());
     } else if (ctx.pkg.warnings.size() == kMaxWarnings) {
         ctx.pkg.warnings.push_back("further warnings suppressed");
     }
@@ -1136,9 +1141,7 @@ bool MendAttributes(const std::string& xml, std::string& out) {
     return out.size() <= kMaxXml;
 }
 
-}  // namespace
-
-bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
+bool ParsePackageText(const std::string& input, Package& output, std::string& error, const std::string& folder) {
     // Anything after the last '>' (NUL padding, a stray line) is not
     // XML; Riivolution cuts it off too. The copy is as big as the pack's
     // file, so its room is checked; the parse's own allocations are small
@@ -1380,6 +1383,14 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     error.clear();
     return true;
 }
+
+}  // namespace
+
+bool parse_package(const std::string& input, Package& output, std::string& error, const std::string& folder) {
+    const bool ok = ParsePackageText(input, output, error, folder);
+    make_one_line(error);  // it may quote the pack, as a warning does
+    return ok;
+}
 namespace {
 struct Selection {
     const Option* option = nullptr;
@@ -1410,27 +1421,32 @@ bool ResolveExternal(const std::string& raw, const std::string& base, const Sele
 }
 }  // namespace
 
-// A save folder is the game's own: the card's root, or a folder RiftWii or
-// the Homebrew Channel keeps (and everything in them), would put the game's
-// saves and a copy of its NAND save among their files (BUG-19). Resolved
-// paths only; FAT does not tell case apart.
+// A save folder is the game's own: the card's root, or a folder that holds
+// someone else's files (reservedfolders.hpp: RiftWii's, the Homebrew
+// Channel's, CTGP-R's, game images', other loaders'), would put the game's
+// saves and a copy of its NAND save among them (BUG-19).
 bool savegame_folder_allowed(const std::string& resolved) {
-    std::string path;
-    for (const char c : resolved) path += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    while (path.size() > 1 && path.back() == '/') path.pop_back();
-    if (path.empty() || path == "/") return false;
-    // Folders that hold someone else's files, which the game's saves could
-    // overwrite: RiftWii's and the Homebrew Channel's, the game images'
-    // (sd:/wbfs, sd:/games), and the emulated NANDs other loaders keep
-    // their saves in (sd:/nands, riftwii/sharednand.hpp).
-    for (const char* kept : {"/riftwii", "/apps", "/private", "/wbfs", "/games", "/nands"}) {
-        const std::string folder = kept;
-        if (path == folder || path.compare(0, folder.size() + 1, folder + "/") == 0) return false;
+    std::string top;
+    std::size_t depth = 0;
+    for (std::size_t at = 0; at < resolved.size();) {
+        std::size_t end = resolved.find('/', at);
+        if (end == std::string::npos) end = resolved.size();
+        const std::string part = resolved.substr(at, end - at);
+        at = end + 1;
+        if (part.empty() || part == ".") continue;
+        const std::string key = card_name_key(part);
+        // ".." is worked out before a path comes here; a name of only dots
+        // and spaces is none FAT can store.
+        if (key.empty()) return false;
+        if (depth++ == 0) top = key;
     }
-    // The packs' own folder, but not one inside it: a pack's saves usually
-    // go to sd:/riivolution/save/<its name>.
-    if (path == "/riivolution") return false;
-    return true;
+    if (depth == 0) return false;
+    if (!reserved_root_folder(top)) return true;
+    // Two reserved folders are shared by design, and a folder inside them
+    // is a save's own: a pack's saves usually go to
+    // sd:/riivolution/save/<its name>, and sd:/saves holds only Nintendont's
+    // memory card files.
+    return depth > 1 && (top == "riivolution" || top == "saves");
 }
 
 namespace {

@@ -35,6 +35,11 @@ std::string trim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
+// Real servers send one or two KiB in twenty or thirty lines. The size is
+// the one httpmem.cpp's downloads take.
+constexpr std::size_t kMaxHeaderBytes = 64u << 10;
+constexpr std::size_t kMaxHeaderLines = 128;
+
 // Where the headers end (the index after the blank line), or npos. The
 // search starts at `from`.
 std::size_t header_end(const std::vector<std::uint8_t>& raw, std::size_t from = 0) {
@@ -47,6 +52,7 @@ std::size_t header_end(const std::vector<std::uint8_t>& raw, std::size_t from = 
 bool parse_headers(const std::vector<std::uint8_t>& raw, std::size_t end, HttpResponse& out, std::string& error) {
     const std::string text(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(end));
     std::size_t line_end = text.find("\r\n");
+    std::size_t lines = 0;
     const std::string status = text.substr(0, line_end);
     if (status.compare(0, 5, "HTTP/") != 0 || status.find(' ') == std::string::npos) {
         error = "not an HTTP response";
@@ -57,6 +63,10 @@ bool parse_headers(const std::vector<std::uint8_t>& raw, std::size_t end, HttpRe
     while (at < text.size()) {
         const std::size_t next = text.find("\r\n", at);
         if (next == std::string::npos || next == at) break;
+        if (++lines > kMaxHeaderLines) {
+            error = "the response has too many header lines";
+            return false;
+        }
         const std::string line = text.substr(at, next - at);
         const std::size_t colon = line.find(':');
         if (colon != std::string::npos)
@@ -425,6 +435,9 @@ bool http_response_complete(const std::vector<std::uint8_t>& raw, HttpReadState&
         // case the blank line straddles the two reads.
         const std::size_t end = header_end(raw, reading.scanned > 3 ? reading.scanned - 3 : 0);
         reading.scanned = raw.size();
+        // Headers past the limit are an error: parse_http_response says so.
+        if (end == std::string::npos ? raw.size() > kMaxHeaderBytes : end > kMaxHeaderBytes)
+            return reading.done = true;
         if (end == std::string::npos) return false;
         reading.decided = true;
         reading.body_at = end;
@@ -456,6 +469,10 @@ bool http_response_complete(const std::vector<std::uint8_t>& raw, HttpReadState&
 bool parse_http_response(const std::vector<std::uint8_t>& raw, HttpResponse& out, std::string& error, bool head) {
     out = HttpResponse{};
     const std::size_t end = header_end(raw);
+    if (end == std::string::npos ? raw.size() > kMaxHeaderBytes : end > kMaxHeaderBytes) {
+        error = "the response's headers are too long";
+        return false;
+    }
     if (end == std::string::npos) {
         error = "the response ended inside its headers";
         return false;

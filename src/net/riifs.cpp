@@ -4,6 +4,7 @@
 
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/logtext.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -39,6 +40,27 @@ constexpr std::size_t kStatBytes = 24;
 // FAT's own limit on one folder: a listing longer than that is not a pack
 // the card could hold, and would only fill the Wii's memory.
 constexpr std::size_t kMaxListing = 65536;
+
+bool is_hex_digit(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+// The form of the short names FAT makes up: at most eight characters that
+// end in '~' and a number, then at most three after a dot. The card library
+// counts in hexadecimal, and uses up to four such digits once a folder has
+// several names that begin alike.
+bool is_short_alias(const std::string& name) {
+    const std::size_t dot = name.find('.');
+    const std::string base = name.substr(0, dot);
+    if (base.size() > 8) return false;
+    if (dot != std::string::npos) {
+        const std::string extension = name.substr(dot + 1);
+        if (extension.size() > 3 || extension.find('.') != std::string::npos) return false;
+    }
+    const std::size_t tilde = base.rfind('~');
+    if (tilde == std::string::npos || tilde + 1 == base.size()) return false;
+    return std::all_of(base.begin() + static_cast<std::ptrdiff_t>(tilde) + 1, base.end(), is_hex_digit);
+}
 
 }  // namespace
 
@@ -110,8 +132,16 @@ bool Client::stat(const std::string& path, Stat& out, bool& missing, std::string
     return true;
 }
 
-bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error) {
+std::size_t listing_bytes(const std::vector<DirEntry>& entries) {
+    std::size_t bytes = 0;
+    for (const DirEntry& e : entries) bytes += kListingEntryBytes + e.name.size();
+    return bytes;
+}
+
+bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& missing, std::string& error,
+                  std::size_t max_bytes, std::size_t* left_out) {
     missing = false;
+    if (left_out) *left_out = 0;
     std::int32_t dir = -1;
     if (!set_option(kOptPath, path.data(), path.size()) || !command(kCmdOpenDir) || !result(dir)) {
         error = "RiiFS: connection lost at listing " + path;
@@ -124,8 +154,13 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
     }
     std::vector<DirEntry> entries;
     std::vector<char> name(kNameBytes + 1, 0);
-    bool too_many = false;
-    bool stat_failed = false;
+    // listing_bytes(entries), and the same for the names left out: a listing
+    // of those alone ends where one of good names would.
+    std::size_t bytes = 0;
+    std::size_t unusable = 0;  // names left out
+    // Why the listing stops early; the folder is closed first, so the
+    // connection stays usable.
+    std::string refused;
     // Every entry the PC sends counts, "." and ".." too (two of each kind
     // at most): skipped ones were not, and a server answering "." for ever
     // held the listing for good (BUG-11).
@@ -139,7 +174,7 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
         }
         if (length < 0) break;  // no more entries
         if (++received > kMaxListing + 2) {
-            too_many = true;
+            refused = path + " lists more than " + std::to_string(kMaxListing) + " entries";
             break;
         }
         DirEntry e;
@@ -149,35 +184,49 @@ bool Client::list(const std::string& path, std::vector<DirEntry>& out, bool& mis
             return false;
         }
         if (rc < 0) {
-            stat_failed = true;
+            // No partial listing: dummy stats could replace cached files, and
+            // entries not reached could be mistaken for stale copies.
+            refused = "the server could not stat an entry while listing " + path;
             break;
         }
         name[kNameBytes] = 0;
         const std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(length), std::strlen(name.data()));
         e.name.assign(name.data(), n);
         if (e.name.empty() || e.name == "." || e.name == "..") continue;
-        if (entries.size() >= kMaxListing) {
-            too_many = true;
+        if (entries.size() + unusable >= kMaxListing) {
+            refused = path + " lists more than " + std::to_string(kMaxListing) + " entries";
             break;
         }
-        entries.push_back(std::move(e));
+        const std::size_t entry_bytes = kListingEntryBytes + e.name.size();
+        if (entry_bytes > max_bytes - bytes) {
+            refused = "the PC lists more files than there is room for, at " + path;
+            break;
+        }
+        bytes += entry_bytes;
+        // Checked before it is kept: a name is one name ("../x" or "a/b"
+        // would land outside this folder, or outside the cache). A Mac or
+        // Linux PC has names the card can't take ("notes?.txt"): such a
+        // file is no reason to do without the rest of the folder.
+        if (!name_ok(e.name)) {
+            ++unusable;
+            continue;
+        }
+        if (!try_push_back(entries, std::move(e))) {
+            refused = "no memory to list " + path;
+            break;
+        }
     }
     std::int32_t ignored = 0;
     if (!set_word(kOptFile, static_cast<std::uint32_t>(dir)) || !command(kCmdCloseDir) || !result(ignored)) {
         error = "RiiFS: connection lost while listing " + path;
         return false;
     }
-    if (too_many) {
-        error = "RiiFS: " + path + " lists more than " + std::to_string(kMaxListing) + " entries";
-        return false;
-    }
-    if (stat_failed) {
-        // No partial listing: dummy stats could replace cached files, and
-        // entries not reached could be mistaken for stale copies.
-        error = "RiiFS: the server could not stat an entry while listing " + path;
+    if (!refused.empty()) {
+        error = "RiiFS: " + refused;
         return false;
     }
     out = std::move(entries);
+    if (left_out) *left_out = unusable;
     return true;
 }
 
@@ -262,9 +311,10 @@ void Client::goodbye() {
 bool name_ok(const std::string& name) {
     if (name.empty() || name.size() > kMaxNameBytes || name == "." || name == "..") return false;
     for (char c : name) {
-        if (c == '/' || c == '\\' || c == ':' || c == '\0') return false;
+        if (is_control_byte(c) || std::strchr("/\\:*?\"<>|", c) != nullptr) return false;
     }
-    return true;
+    if (name.back() == '.' || name.back() == ' ') return false;
+    return !is_short_alias(name);
 }
 
 std::string join_path(const std::string& directory, const std::string& name) {

@@ -6,7 +6,9 @@ import importlib.util
 import io
 import os
 import sys
+import time
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -68,6 +70,14 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(riiv, "Riivolution/")
         self.assertEqual(folders, ["NewerRes"])
 
+    def test_many_top_folders_are_quick(self):
+        names = ["riivolution/a.xml"] + [f"Folder{i}/a.bin" for i in range(100000)]
+        started = time.monotonic()
+        folders = mod_list.pack_layout(names)[3]
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(len(folders), 100000)
+        self.assertEqual(folders[:2], ["Folder0", "Folder1"])  # the archive's order
+
     def test_no_xml_is_no_pack(self):
         with self.assertRaises(mod_list.Skip):
             mod_list.pack_layout(["Pack/a.arc", "riivolution/readme.txt"])
@@ -91,6 +101,12 @@ class TextTests(unittest.TestCase):
         xml = b'<wiidisc version="1"><id game="RMG"><region type="E"/></id></wiidisc>'
         self.assertEqual(mod_list.game_ids([xml, b"<id game='smn'/>", b'<id game="!!"/>']), ["RMG", "SMN"])
 
+    def test_game_ids_in_a_long_text_are_quick(self):
+        text = b'<id game="RMG"/>' + b"<id " * (mod_list.MAX_XML // 4 - 4)
+        started = time.monotonic()
+        self.assertEqual(mod_list.game_ids([text]), ["RMG"])
+        self.assertLess(time.monotonic() - started, 10)
+
 
 class CappedTests(unittest.TestCase):
     def test_output_over_the_cap_stops_the_command(self):
@@ -100,6 +116,75 @@ class CappedTests(unittest.TestCase):
 
     def test_a_failing_command(self):
         self.assertIsNone(mod_list.run_capped([sys.executable, "-c", "raise SystemExit(3)"], 100))
+
+
+class SevenZipTests(unittest.TestCase):
+    """How 7z is called, with a stand-in for the calls: 7z is not needed."""
+    NEW = b"Usage: 7z <command>\n  -so : write to stdout\n  -spd : disable wildcard matching for file names\n"
+    OLD = b"Usage: 7z <command>\n  -so : write to stdout\n  -ssc[-] : set sensitive case mode\n"
+
+    def setUp(self):
+        mod_list.takes_exact_names.cache_clear()
+        self.addCleanup(mod_list.takes_exact_names.cache_clear)
+        self.commands = []
+        self.usage = self.NEW
+        self.name = "Pack/riivolution/a.xml"
+
+        def run(args, limit):
+            self.commands.append(args)
+            if len(args) == 1:
+                if isinstance(self.usage, Exception):
+                    raise self.usage
+                return self.usage
+            return f"Path = {self.name}\n".encode() if args[1] == "l" else b'<id game="RMG"/>'
+        for patch in (mock.patch.object(mod_list, "seven_zip", lambda: "7z"),
+                      mock.patch.object(mod_list, "run_capped", run)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def read(self, name):
+        self.name = name
+        names, xmls = mod_list.other_names_and_xml(b"archive", "7z")
+        self.assertEqual((names, list(xmls)), ([name], [name]))
+        command = self.commands[-1]
+        self.assertEqual(command[-1], name)
+        return command[:-2]  # without the archive's temporary path and the name
+
+    def test_a_7z_with_exact_names(self):
+        for name in ("Pack/riivolution/a.xml", "-pack/riivolution/a.xml", "Pack*/riivolution/a?.xml"):
+            self.assertEqual(self.read(name), ["7z", "e", "-so", "-spd", "--"])
+        self.assertIn("by exact names", mod_list.seven_zip_note())
+
+    def test_a_7z_without_exact_names(self):
+        self.usage = self.OLD
+        self.assertEqual(self.read("Pack/riivolution/a.xml"), ["7z", "e", "-so", "--"])
+        for name in ("Pack*/riivolution/a.xml", "Pack/riivolution/a?.xml", "-pack/riivolution/a.xml"):
+            with self.subTest(name=name), self.assertRaisesRegex(mod_list.Skip, "no -spd"):
+                self.read(name)
+        self.assertIn("has no -spd", mod_list.seven_zip_note())
+
+    def test_the_help_is_asked_for_once(self):
+        for _ in range(3):
+            self.read("Pack/riivolution/a.xml")
+        mod_list.seven_zip_note()
+        self.assertEqual(self.commands.count(["7z"]), 1)
+
+    def test_no_help_means_no_exact_names(self):
+        for usage in (None, b"", OSError("not a program")):
+            mod_list.takes_exact_names.cache_clear()
+            self.usage = usage
+            self.assertEqual(self.read("Pack/riivolution/a.xml"), ["7z", "e", "-so", "--"])
+
+    def test_a_name_7z_would_read_as_a_list_is_left_out(self):
+        for usage in (self.NEW, self.OLD):
+            mod_list.takes_exact_names.cache_clear()
+            self.usage = usage
+            with self.assertRaisesRegex(mod_list.Skip, "starts with @"):
+                self.read("@pack/riivolution/a.xml")
+
+    def test_the_log_says_when_there_is_no_7z(self):
+        with mock.patch.object(mod_list, "seven_zip", lambda: None):
+            self.assertIn("left out", mod_list.seven_zip_note())
 
 
 class XmlTests(unittest.TestCase):
@@ -213,6 +298,40 @@ class ReviewLimitTests(unittest.TestCase):
             while at >= 0:
                 data[at + off:at + off + 2] = (99).to_bytes(2, "little")
                 at = data.find(sig, at + 4)
+        with self.assertRaises(mod_list.Skip):
+            mod_list.zip_layout(bytes(data))
+
+    def test_a_zip_for_a_newer_unzipper_is_only_left_out(self):
+        data = bytearray(make_zip(["riivolution/a.xml", "Pack/a.arc"]))
+        at = data.find(b"PK\x01\x02")
+        data[at + 6:at + 8] = (99).to_bytes(2, "little")  # needs version 9.9 to unpack
+        data = bytes(data)
+        lines = []
+
+        class LocalWeb:
+            def tail(self, url, size, count=65536):
+                return data[-count:]
+
+            def download(self, url, limit):
+                return data
+        builder = mod_list.Builder.__new__(mod_list.Builder)
+        builder.web, builder.log = LocalWeb(), lines.append
+        builder.state = {"mods": {}, "files": {}}
+        record = {"_idRow": 7, "_sFile": "a.zip", "_nFilesize": len(data), "_sDownloadUrl": "https://example.org/a.zip"}
+        self.assertIn("skip", builder.file_verdict(record))
+        hosted = {"id": "rw-a", "name": "A", "url": "https://example.org/a.zip"}
+        self.assertEqual(builder.hosted_entries([hosted]), [])
+        self.assertEqual(len(lines), 1)
+
+    def test_a_damaged_lzma_xml_rejects_the_archive(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_LZMA) as z:
+            z.writestr("riivolution/a.xml", b'<id game="RMG"/>' * 20)
+            z.writestr("Pack/a.arc", b"x" * 10)
+        data = bytearray(out.getvalue())
+        # The entry's data starts with a 4-byte header, then the filter's 5 bytes.
+        at = data.find(b"riivolution/a.xml") + len("riivolution/a.xml")
+        data[at + 4] = 0xFF
         with self.assertRaises(mod_list.Skip):
             mod_list.zip_layout(bytes(data))
 

@@ -4329,6 +4329,12 @@ msgstr "GameBanana aún no tiene mods de Riivolution para este juego."
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "Este mod ya está en la tarjeta SD, no se puso desde aquí. La versión {1} sustituye su XML y los archivos de sus carpetas."
 
+msgid "Replace files for {1}?"
+msgstr "¿Reemplazar archivos para {1}?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "Algunos de sus archivos ya están en la tarjeta SD, en {1}, y no se pusieron desde aquí. Reemplazar pone los archivos de este mod en su lugar. Cancelar no instala nada."
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "Instalado. Está en la página Mods de este juego."
 
@@ -4905,6 +4911,12 @@ msgstr "Esto reemplaza datos de la memoria de Wii. Cambiará tu partida o tus Mi
 msgid "The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone."
 msgstr "Se borrará el título o la partida emulada. Borrar un título también borra su partida y ticket. No se puede deshacer."
 
+msgid "The Wii did not allow this change. Nothing was changed. See session.log for details."
+msgstr "La Wii no permitió este cambio. No se ha cambiado nada. Consulta session.log."
+
+msgid "The action could not be done. Nothing was changed. See session.log for details."
+msgstr "No se pudo completar la operación. No se ha cambiado nada. Consulta session.log."
+
 msgid "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."
 msgstr "No se pudo terminar. Una partida puede haberse copiado parcialmente. Las copias siguen en la carpeta de NAND emulada. Consulta session.log."
 
@@ -5480,6 +5492,9 @@ msgstr "Si el juego se cierra o se queda en negro, desactiva lo que no necesites
 
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Inicia como en el menú de Wii, sin trucos ni otras funciones de RiftWii."
+
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "No se pudo volver a activar la protección de archivos de la Wii, así que el juego no se inició. Apaga y enciende la Wii e inténtalo de nuevo."
 
 msgid "This game can't be played online."
 msgstr "Este juego no se puede jugar en línea."
@@ -6621,6 +6636,15 @@ msgstr "Largo"
 msgid "Start game"
 msgstr "Iniciar juego"
 
+msgid "Remove a player"
+msgstr "Quitar a un jugador"
+
+msgid "They can't join this room again."
+msgstr "No podrá volver a unirse a esta sala."
+
+msgid "The host removed you from this room."
+msgstr "El anfitrión te ha quitado de esta sala."
+
 msgid "The host turned off watching."
 msgstr "El anfitrión no admite espectadores."
 
@@ -6749,6 +6773,24 @@ msgstr "Suele estar en Redirección de puertos, Firewall o Avanzado. O activa UP
 
 msgid "I've forwarded it"
 msgstr "Ya lo he redirigido"
+
+msgid "This mod comes from a PC"
+msgstr "Este mod viene de un PC"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1} se copia de un PC de tu red. Juega con él solo si confías en ese PC."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1} ha cambiado en el PC desde la última vez que lo permitiste. Juega con él solo si confías en ese PC."
+
+msgid "It can run its own code in the game."
+msgstr "Puede ejecutar su propio código en el juego."
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1} viene de un PC y aún no lo has permitido. Inicia el juego desde su página en RiftWii para que te pregunte."
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1} ha cambiado en el PC desde la última vez que lo permitiste. Inicia el juego desde su página en RiftWii para que te pregunte de nuevo."
 
 msgid "Waiting for the other consoles ({1} s)"
 msgstr "Esperando a las demás consolas ({1} s)"

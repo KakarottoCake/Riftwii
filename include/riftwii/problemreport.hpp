@@ -28,8 +28,13 @@ struct ReportPart {
 // header line. When it all comes to more than `limit` bytes, the biggest
 // parts lose the middle (on line boundaries, the start and more of the
 // end kept, since a log's last lines say where it stopped) until it fits.
-// Every part and the summary go through printable_utf8 first.
-std::string assemble_report(const std::string& summary, const std::vector<ReportPart>& parts, std::size_t limit);
+// The summary and every part, its name too, go through the same steps
+// first, whatever file it came from: printable_utf8, hide_settings_secrets,
+// hide_url_keys and hide_private_text (riftwii/reportprivacy.hpp), as a
+// report is posted where anyone can read it. `console_id` is this console's
+// own, so that it can be found and left out; 0 when it is not known.
+std::string assemble_report(const std::string& summary, const std::vector<ReportPart>& parts, std::size_t limit,
+                            std::uint32_t console_id = 0);
 
 // `text` as valid UTF-8 text: each byte that does not start or continue a
 // well-formed sequence (overlong forms, surrogates and code points past
@@ -51,10 +56,14 @@ std::string launched_game_id(const std::string& boot_log);
 std::string ctgp_update_header_report(const std::uint8_t* data, std::size_t size,
                                       std::uint64_t file_size);
 
-// settings.txt as a report shows it: a secret's value (riitag_key, the
-// player's RiiTag key, riitag_id, their Discord ID, and parental_pin, the
-// parental PIN's hash, which a 4-digit PIN cannot keep secret once public)
-// replaced by "(hidden)", as a report is posted where anyone can read it.
+// `settings` with the value of every "key = value" line that sets a secret
+// replaced by "(hidden)": riitag_key, the player's RiiTag key, riitag_id,
+// their Discord ID, parental_pin, the parental PIN's hash (which a 4-digit
+// PIN cannot keep secret once public), and passwords and API keys. The key
+// may be in any case, spelled with other separators or a little off, or
+// follow a byte order mark: RiftWii doesn't read such a line, but it keeps
+// it in the file, with the secret in it. Any other text is unchanged, so
+// this needs no telling which file is settings.txt.
 std::string hide_settings_secrets(const std::string& settings);
 
 // Every "key=" value in a URL's query ("?key=..." or "&key=...", any case)
@@ -62,15 +71,16 @@ std::string hide_settings_secrets(const std::string& settings);
 // posted publicly, so assemble_report applies this to everything.
 std::string hide_url_keys(const std::string& text);
 
-// Every "Network: up, this Wii is a.b.c.d" line with the last two numbers
-// replaced by "x.x", as RiftWii now logs it: a log kept from an older
-// version (session-previous.log after an update) still has the whole
-// address. assemble_report applies this to every part.
-std::string hide_wii_address(const std::string& text);
-
 // The packs a choices file (sd:/riftwii/choices/<ID>.txt) has turned on,
 // as it names them ("RetroRewind6.xml", "mod.xml @ 192.168.1.20:1137").
 std::vector<std::string> enabled_pack_files(const std::string& choices);
+
+// Whether a file a choices file names may go into a report: its name ends
+// in .xml, in any case, and its text has a pack's <wiidisc> element. The
+// XML need not be valid otherwise, as a broken pack is what a report may be
+// about. A choices file can name any file on the card; the rest stay out.
+bool pack_xml_name(const std::string& file);
+bool pack_xml_text(const std::string& text);
 
 // The cheats a choices file has picked ("*riftwii*\tcheat\t<name>" lines),
 // each as the game's cheat file has it (its name, code lines and notes as

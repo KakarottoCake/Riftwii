@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <cstring>
 
+#include "entropy.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
 #include "ios_reload.hpp"
@@ -81,19 +82,12 @@ void pump_socket(std::int32_t sock, meet::Client& client, MeetReceiveStats& rece
     client.tick(now_ms(), sink);
 }
 
-// Not a secret (the server's cookie and the pair secret are what prove a
-// request and a Punch): only something this attempt's replies can be told
-// apart by, the Created for its Create and the replies to its Punches. New
-// for every attempt, as the clock moves on.
-std::array<std::uint8_t, 8> make_nonce(std::int32_t sock) {
-    // A count of calls in the top bytes too, so two attempts differ even if
-    // the clock read the same.
-    static std::uint32_t calls = 0;
-    ++calls;
-    const std::uint64_t t = gettime() ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sock)) << 40) ^
-                            (static_cast<std::uint64_t>(calls) << 48);
+// What this attempt's replies are told apart by: the Created for its Create
+// and the replies to its Punches. New for every attempt and nobody else's to
+// guess, so from the random pool and not the clock.
+std::array<std::uint8_t, 8> make_nonce() {
     std::array<std::uint8_t, 8> nonce{};
-    for (std::size_t i = 0; i < nonce.size(); ++i) nonce[i] = static_cast<std::uint8_t>(t >> (8 * i));
+    EntropyTake(nonce.data(), nonce.size());
     return nonce;
 }
 
@@ -176,6 +170,7 @@ struct HostPaths {
     meet::Code code{};
     meet::PathSlot* table = nullptr;
     std::size_t count = 0;
+    bool everyone = false;  // each friend who tried the code came in (Client::everyone_came_in)
 };
 HostPaths g_host_paths;
 
@@ -240,7 +235,7 @@ bool MeetJoinRoom(std::int32_t sock, const meet::Code& code, const meet::RoomReq
         player_error = tr("Could not reach the meeting server. Check your internet connection, or join with the host's IP address instead.");
         return false;
     }
-    meet::Client client(server, request, make_nonce(sock));
+    meet::Client client(server, request, make_nonce());
     SocketSink sink(sock);
     const std::uint32_t started = now_ms();
     client.join(code, started, sink);
@@ -389,7 +384,7 @@ bool MeetHostRoom::Open(const meet::RoomRequest& request, const std::string& lan
     logged_state_ = meet::Client::State::idle;
     logged_connected_ = 0;
     logged_unreachable_ = 0;
-    client_.emplace(server, request, make_nonce(sock));
+    client_.emplace(server, request, make_nonce());
     client_->attach_path_table(table_);
     // A late reply to an earlier attempt (same port) can still come: the
     // client takes only the Created that echoes this attempt's nonce and
@@ -471,7 +466,10 @@ bool MeetHostRoom::TakeChanged() {
 }
 
 void MeetHostRoom::Finish() {
-    if (sock_ >= 0 && client_ && client_->state() == meet::Client::State::in_room) {
+    // Also when the server closed the room before Start: the friends who
+    // connected are still there.
+    if (sock_ >= 0 && client_ &&
+        (client_->state() == meet::Client::State::in_room || client_->state() == meet::Client::State::closed)) {
         // A friend whose path opened a moment ago may still be waiting for
         // this Wii's answer to its Punch (PROTOCOL.md: 2 s).
         const std::uint32_t started = now_ms();
@@ -482,6 +480,9 @@ void MeetHostRoom::Finish() {
         forget_host_paths();
         g_host_paths.code = client_->code();
         g_host_paths.count = client_->opened_path_count();
+        // Asked now, after the wait above: the server may have closed the
+        // room during it.
+        g_host_paths.everyone = client_->everyone_came_in(now_ms());
         g_host_paths.table = table_;  // the launch's now
         table_ = nullptr;
     }
@@ -501,6 +502,10 @@ void MeetHostRoom::Close() {
     give_back(table_);  // still this room's (Finish hands it on)
 }
 
+bool MeetHostNeedsPort() {
+    return !g_host_paths.everyone;  // Open and MeetHostReopenPaths put it back to false
+}
+
 void MeetHostReopenPaths(std::int32_t sock) {
     // Used once: the table itself is given back at the next room.
     const HostPaths& saved = g_host_paths;
@@ -508,6 +513,7 @@ void MeetHostReopenPaths(std::int32_t sock) {
     // Joiners keep their paths open with a Hello every second, so even
     // after a long launch this send can reopen the host's side.
     g_host_paths.count = 0;
+    g_host_paths.everyone = false;
     if (count == 0 || saved.table == nullptr) return;
     SocketSink sink(sock);
     const std::array<std::uint8_t, 8> no_nonce{};

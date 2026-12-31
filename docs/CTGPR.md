@@ -111,7 +111,12 @@ It keeps to these rules:
   signature checked against CTGP-R's own public list-signing key before it is
   trusted (`src/ctgpr/ctgpdsa.cpp`, `ctgphash.cpp`). Like the channel, DSA
   takes only the first 20 raw header bytes; the package name and version are
-  outside those bytes. A list is accepted, as the channel accepts it, when its
+  outside those bytes, and so are the last 12 of the 20 bytes of the list
+  body's SHA-1. The signature therefore ties a list to its body by the first
+  8 bytes (64 bits) of that SHA-1; the full 20 bytes are then checked against
+  the body itself. RiftWii also knows some bodies by their whole SHA-1, but
+  CTGP-R re-issues its lists, so one it doesn't know is not refused for that.
+  This is CTGP-R's format, and its own channel does the same. A list is accepted, as the channel accepts it, when its
   own version label is the version PACKAGES.BIN names; CTGP-R re-signs both
   lists under the same version when it updates. Because the label is not
   signed, an older signed list could stand in for a newer one, and it would
@@ -142,9 +147,12 @@ It keeps to these rules:
   1,024 bytes per source/destination path and 1 MiB of copied paths. Checked
   allocations refuse malformed lists through the existing files-damaged error.
   The channel button's launch path points at RiftWii's `boot.dol`.
-* **Replacement ghost key.** The card's signing key (on `jelly.bin`) and the
-  console's MAC are not read. CTGP gets a key RiftWii made to prevent accepted
-  signatures (`include/riftwii/ctgpsign.hpp`). A fixed sample made offline
+* **Replacement ghost key.** The launch does not read the card's signing key
+  (on `jelly.bin`) or the console's MAC. (The update check before it does
+  read the MAC, and sends it with the installed package names and versions
+  to CTGP-R's update servers, unencrypted, as CTGP-R's own channel does:
+  `wii/launch/ctgpupdatenet.cpp`.) CTGP gets a key RiftWii made to prevent
+  accepted signatures (`include/riftwii/ctgpsign.hpp`). A fixed sample made offline
   with that key's signing numbers fails RiftWii's DSA verifier under both the
   supplied public value and CTGP's real list-signing public key. This tests
   neither CTGP's in-game signer nor the ghost server's public key, and proves

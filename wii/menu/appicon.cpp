@@ -73,6 +73,10 @@ void LoadAppIcon(const std::string& folder) {
     std::vector<std::uint8_t>().swap(png);
     const std::vector<std::uint8_t> box = riftwii::fit_art(rgba.data(), w, h, kIconW, kIconH);
     std::vector<std::uint8_t>().swap(rgba);
+    if (box.empty()) {
+        logf("Homebrew: %s/icon.png: not enough memory to fit it\n", folder.c_str());
+        return;
+    }
     if (!victim->data) victim->data = skin::Mem2Alloc(static_cast<std::size_t>(kIconW) * kIconH * 4, skin::Mem2Part::AppIcons);
     if (victim->data == nullptr || !riftwii::to_gx_rgba8(box.data(), kIconW, kIconH, victim->data)) {
         victim->ready = false;

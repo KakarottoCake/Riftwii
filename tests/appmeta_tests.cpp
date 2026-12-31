@@ -30,6 +30,11 @@ void test_metadata() {
     expect(!riftwii::parse_app_meta("<app>", meta) && meta.name.empty(), "failure resets prior metadata");
     expect(!riftwii::parse_app_meta("", meta), "empty metadata fails");
     expect(riftwii::app_display_name(meta, "example_app") == "Example app", "folder name fallback");
+    expect(riftwii::parse_app_meta(
+        "<app><name>Two&#10;lines\x7f\xC3\xA9</name><version>1&#13;2</version>"
+        "<arguments><arg>a&#9;b</arg></arguments></app>", meta), "metadata with control bytes parses");
+    expect(meta.name == "Two lines?\xC3\xA9" && meta.version == "1 2", "name and version are one printable line");
+    expect(meta.arguments == std::vector<std::string>({"a\tb"}), "an argument is passed as written");
 
     std::string xml = "<app><name>" + std::string(100, 'n') + "</name><arguments>";
     for (int i = 0; i < 30; ++i) xml += "<arg>value</arg>";

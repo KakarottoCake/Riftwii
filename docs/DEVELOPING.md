@@ -139,7 +139,11 @@ Two scripts on the card drive a run without hands on a controller:
   `returncopy <sd:/folder> <16-digit-title>` (copies the return channel
   and the IOS it starts on from the Wii's own NAND, where both must be
   installed, into that emulated NAND, as a launch from it does; it fills
-  in an existing emulated NAND and does not make a new one).
+  in an existing emulated NAND and does not make a new one),
+  `savefromwii <sd:/folder> <16-digit-title>` and `savetowii
+  <sd:/folder> <16-digit-title>` (Manage emulated NAND's Copy save from
+  Wii and Copy save to Wii, without the menu's questions: `savetowii`
+  replaces that title's save in the Wii's own memory).
   For a two-player test, select the same game on both cards first (`disc`,
   `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
   on one and `room join <host-ip>:53801 53802` on the other. Start the
@@ -788,6 +792,9 @@ there. When the Wii Menu button is set to the Wii Menu, or the app loads over
 `0x80001800`–`0x80002400`, no stub is put and the exit goes to the Wii Menu.
 The start popup says where (all but an app over the stub, which only
 starting it shows), and `boot.log` says why.
+A disc game does not get that access: when it starts under the menu's IOS,
+boot.cpp turns it off right before the jump, except for the native CTGP-R
+launch (`riftwii/hardwareaccess.hpp`). boot.log says which way it went.
 
 An app may fill MEM1 over RiftWii's own memory (`0x80A00000` up): WiiSX and
 Wii64 reach about `0x80BC0000` with the memory of the console they emulate.

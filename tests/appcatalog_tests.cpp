@@ -327,6 +327,16 @@ void test_mod_files() {
     EXPECT_TRUE(!app_install_replaces(mod, "riivolution/config/RMGE.xml", AppFileOnCard::NotOurs, nullptr));
     // Its own files there (put there by the store, unchanged) are.
     EXPECT_TRUE(app_install_replaces(mod, "riivolution/config/RMGE.xml", AppFileOnCard::AsInstalled, &record));
+    // The player is asked before a mod's file takes the place of one the store
+    // did not put there; never about its own, a new one, or one it keeps.
+    using F = AppFileOnCard;
+    EXPECT_TRUE(app_install_asks(mod, "BetaPlanets/a.arc", F::NotOurs, nullptr));
+    EXPECT_TRUE(app_install_asks(mod, "riivolution/BetaPlanets.xml", F::NotOurs, nullptr));
+    EXPECT_TRUE(app_install_asks(mod, "riivolution/BetaPlanets.xml", F::NotOurs, &record));
+    EXPECT_TRUE(!app_install_asks(mod, "BetaPlanets/a.arc", F::NotOurs, &record));
+    EXPECT_TRUE(!app_install_asks(mod, "BetaPlanets/a.arc", F::Absent, nullptr));
+    EXPECT_TRUE(!app_install_asks(mod, "BetaPlanets/a.arc", F::AsInstalled, &record));
+    EXPECT_TRUE(!app_install_asks(mod, "riivolution/Other.xml", F::NotOurs, nullptr));
     // A remove without a note takes the XML only.
     const std::vector<std::string> files = app_remove_files(mod, nullptr, {});
     EXPECT_TRUE(files.size() == 1 && files[0] == "riivolution/BetaPlanets.xml");

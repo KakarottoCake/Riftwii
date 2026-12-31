@@ -28,7 +28,7 @@
 //
 // The journal also records the pack's identity (CtgpPackIo::identity) and
 // the first 512 bytes of 128 chunks spread over the pack, and is not played
-// back into a pack with another identity, or where one of those samples
+// back when it names no identity, into a pack with another one, or where one of those samples
 // outside the journal's own chunks differs: after CTGP-R is installed again,
 // the old journal's chunks don't belong in the new pack. The samples are a
 // spot check, not proof: a pack rewritten in place with the same directory
@@ -54,7 +54,8 @@ public:
     CtgpPackJournal& operator=(const CtgpPackJournal&) = delete;
 
     // Creates the journal file. Fails if one already exists at `path` (a
-    // previous run's journal must be recovered first). `pack` is kept by copy
+    // previous run's journal must be recovered first) or `pack` has no
+    // identity (such a journal is never played back). `pack` is kept by copy
     // and must stay valid until commit, rollback or destruction; its
     // identity goes into the journal's header.
     bool begin(const std::string& path, const CtgpPackIo& pack, std::uint64_t pack_size, std::string& error);

@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 import save_list
 
@@ -440,7 +441,7 @@ class Builder:
                                         "reviewer": "GameBanana source policy", "note": evidence}
                 entries.append(manifest)
                 self.log(f"Keep {label}: {manifest['format']}, {manifest['game_id']} ({evidence})")
-            except (ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError, RuntimeError) as error:
+            except (ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError, RuntimeError, zlib.error, EOFError) as error:
                 self.log(f"Skip {label}: {error}")
         return entries
 

@@ -14,6 +14,7 @@
 #include "log.hpp"
 #include "memlimits.hpp"
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/hardwareaccess.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -31,7 +32,7 @@ constexpr u32 kMessageFourThree = 0x30000002;
 constexpr u32 kHardwareAccess = 0x0D800064;
 // The bits IOS itself clears to end that access (its system call 0x54).
 // The others stay: with the whole register 0, a game never started on a Wii U.
-constexpr u32 kProgramAccessBits = 0x80000DFE;
+constexpr u32 kProgramAccessBits = kHardwareAccessProgramBits;
 
 // The shape the TV was last given, not one that could not be set; Console
 // until then.

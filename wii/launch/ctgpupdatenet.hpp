@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "netsock.hpp"
@@ -82,7 +83,12 @@ public:
     // once, so no connection waits on the player; fails (offer_changed())
     // when the server now offers none, or one of another size. A download the server
     // closes before its first byte is tried once more. `progress` may stop it.
-    bool download(std::uint32_t size, const CtgpDownloadProgress& progress, std::string& error);
+    // `stop` is asked several times a second, also while nothing comes: true
+    // ends the download (stopped() then says so) and removes the part file.
+    bool download(std::uint32_t size, const CtgpDownloadProgress& progress, const std::function<bool()>& stop,
+                  std::string& error);
+    // After a failed download(): whether `stop` ended it.
+    bool stopped() const { return stopped_; }
     // Installs the update at kCtgpUpdatePath into blob.bin. `disc` reads the
     // game's own files; `step` is told how far each file has got.
     bool install(const CtgpDiscBase& disc, const CtgpUpdateStep& step, std::string& error);
@@ -91,9 +97,15 @@ private:
     bool run(CtgpUpdRequest& request, std::string& error);
     bool download_now(std::uint32_t size, const CtgpDownloadProgress& progress, std::string& error);
     void close_connection();
+    bool receive_some(std::uint8_t* out, std::size_t max, std::size_t& got);
+    bool stop_asked();
 
     SocketTransport conn_;
     bool connected_ = false;
+    CtgpTransferWatch watch_;
+    std::function<bool()> stop_;       // during download() only
+    std::uint64_t stop_asked_at_ = 0;  // ms
+    bool stopped_ = false;
     std::size_t next_server_ = 0;
     bool bad_update_ = false;
     bool channel_installs_ = false;

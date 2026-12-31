@@ -281,6 +281,54 @@ bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip) {
     return true;
 }
 
+std::vector<OpenPort> parse_open_ports(std::string_view text, std::uint32_t now) {
+    std::vector<OpenPort> ports;
+    while (!text.empty() && ports.size() < max_open_ports) {
+        const auto newline = text.find('\n');
+        if (newline == View::npos) break;  // cut short
+        View line = text.substr(0, newline);
+        text.remove_prefix(newline + 1);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        OpenPort entry;
+        entry.upnp = line.substr(0, 5) == "upnp ";
+        if (!entry.upnp && line.substr(0, 4) != "pmp ") continue;
+        line.remove_prefix(entry.upnp ? 5 : 4);
+        const auto space = line.find(' ');
+        if (space == View::npos) continue;
+        unsigned port = 0;
+        if (!number(line.substr(0, space), 65535, port) || port == 0) continue;
+        line.remove_prefix(space + 1);
+        const auto end = line.data() + line.size();
+        const auto time = std::from_chars(line.data(), end, entry.opened);
+        if (time.ec != std::errc{} || time.ptr != end) continue;
+        if (entry.opened > now || now - entry.opened >= lease) continue;
+        entry.port = static_cast<std::uint16_t>(port);
+        ports.push_back(entry);
+    }
+    return ports;
+}
+
+std::string format_open_ports(const std::vector<OpenPort>& ports) {
+    std::string text;
+    for (const OpenPort& entry : ports) {
+        text += entry.upnp ? "upnp " : "pmp ";
+        text += std::to_string(entry.port) + " " + std::to_string(entry.opened) + "\n";
+    }
+    return text;
+}
+
+void add_open_port(std::vector<OpenPort>& ports, const OpenPort& port) {
+    drop_open_port(ports, port.upnp, port.port);
+    if (ports.size() >= max_open_ports) ports.erase(ports.begin());
+    ports.push_back(port);
+}
+
+void drop_open_port(std::vector<OpenPort>& ports, bool upnp, std::uint16_t port) {
+    for (std::size_t i = ports.size(); i-- > 0;) {
+        if (ports[i].upnp == upnp && ports[i].port == port) ports.erase(ports.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
 }  // namespace riftwii::gcrouter
 
 namespace riftwii {

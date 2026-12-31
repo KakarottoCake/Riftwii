@@ -10,6 +10,7 @@
 #include "rtwlog.h"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/hidconfig.hpp"
+#include "riftwii/logtext.hpp"
 
 namespace riftwii {
 namespace {
@@ -63,7 +64,17 @@ std::vector<Conversion> conversions(const std::string& format) {
         }
         Conversion c;
         c.start = i++;
-        while (i < format.size() && std::strchr("-+ #.lhLz0123456789", format[i]) != nullptr) c.spec += format[i++];
+        // A width or precision keeps two digits (after leading zeros): the
+        // text goes in a 48-byte buffer, and a longer number would only have
+        // snprintf count padding that is thrown away.
+        unsigned digits = 0;
+        while (i < format.size() && std::strchr("-+ #.lhLz0123456789", format[i]) != nullptr) {
+            const char ch = format[i++];
+            const bool digit = ch >= '0' && ch <= '9';
+            if (!digit) digits = 0;
+            else if (ch != '0' || digits > 0) ++digits;
+            if (digits <= 2) c.spec += ch;
+        }
         if (i >= format.size()) break;
         c.letter = format[i++];
         c.end = i;
@@ -184,11 +195,9 @@ std::string message_text(const std::uint8_t* entry) {
         }
     }
     out += format.substr(at);
-    // One line: the format's own line breaks become spaces.
+    // One printable line: the format's own line breaks become spaces.
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
-    for (char& ch : out) {
-        if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
-    }
+    make_one_line(out);
     return out;
 }
 

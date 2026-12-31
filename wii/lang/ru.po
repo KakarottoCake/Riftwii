@@ -4329,6 +4329,12 @@ msgstr "В GameBanana пока нет модов Riivolution для этой и�
 msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
 msgstr "Этот мод уже есть на SD-карте. Его установили другим способом. Версия {1} заменит XML и файлы в папках мода."
 
+msgid "Replace files for {1}?"
+msgstr "Заменить файлы для {1}?"
+
+msgid "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."
+msgstr "Часть его файлов уже есть на SD-карте, в {1}, и они попали туда не отсюда. «Заменить» поставит на их место файлы этого мода. «Отмена» ничего не установит."
+
 msgid "Installed. It is on this game's Mods page."
 msgstr "Установлено. Это на странице модов этой игры."
 
@@ -4905,6 +4911,12 @@ msgstr "Сохранение или персонажи Mii в памяти Wii �
 msgid "The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone."
 msgstr "Выбранная игра, канал или сохранение будут удалены из копии NAND. Вместе с игрой или каналом удалятся сохранение и билет. Отменить это действие нельзя."
 
+msgid "The Wii did not allow this change. Nothing was changed. See session.log for details."
+msgstr "Wii не разрешила это изменение. Ничего не изменено. Подробности в session.log."
+
+msgid "The action could not be done. Nothing was changed. See session.log for details."
+msgstr "Не удалось выполнить действие. Ничего не изменено. Подробности в session.log."
+
 msgid "The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."
 msgstr "Действие не могло закончиться. Сохранение, возможно, было частично скопировано. Резервные копии остаются в эмулированной папке NAND. См. session.log для деталей."
 
@@ -5480,6 +5492,9 @@ msgstr "Если игра терпит неудачу или остается ч
 
 msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
 msgstr "Начните как меню Wii, чтобы пропустить читы и другие функции RiftWii."
+
+msgid "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again."
+msgstr "Не удалось снова включить защиту файлов Wii, поэтому игра не запущена. Выключите и включите Wii, затем повторите попытку."
 
 msgid "This game can't be played online."
 msgstr "В эту игру нельзя играть онлайн."
@@ -6621,6 +6636,15 @@ msgstr "Длинная"
 msgid "Start game"
 msgstr "Начать игру"
 
+msgid "Remove a player"
+msgstr "Убрать игрока"
+
+msgid "They can't join this room again."
+msgstr "Этот игрок больше не сможет войти в эту комнату."
+
+msgid "The host removed you from this room."
+msgstr "Ведущий убрал вас из этой комнаты."
+
 msgid "The host turned off watching."
 msgstr "Ведущий отключил просмотр."
 
@@ -6749,6 +6773,24 @@ msgstr "Обычно он находится под Port Forwarding, Firewall и
 
 msgid "I've forwarded it"
 msgstr "Порт перенаправлен"
+
+msgid "This mod comes from a PC"
+msgstr "Этот мод получен с ПК"
+
+msgid "{1} is copied from a PC on your network. Play with it only if you trust that PC."
+msgstr "{1} копируется с ПК в вашей сети. Играйте с ним, только если доверяете этому ПК."
+
+msgid "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC."
+msgstr "{1} изменился на ПК с тех пор, как вы его разрешили. Играйте с ним, только если доверяете этому ПК."
+
+msgid "It can run its own code in the game."
+msgstr "Он может выполнять в игре свой код."
+
+msgid "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked."
+msgstr "{1} получен с ПК, и вы его ещё не разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас."
+
+msgid "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again."
+msgstr "{1} изменился на ПК с тех пор, как вы его разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас снова."
 
 msgid "Waiting for the other consoles ({1} s)"
 msgstr "В ожидании других консолей ({1}s)"

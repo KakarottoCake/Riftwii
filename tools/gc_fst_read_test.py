@@ -3,7 +3,8 @@
 """Compile both actual GameCube FST allocation blocks with synthetic headers.
 
 Run with python3 tools/gc_fst_read_test.py --cxx g++. The vector stand-in
-records constructor sizes without allocating disc-controlled amounts of RAM.
+records the sizes asked for, by its constructor or by try_resize, without
+allocating disc-controlled amounts of RAM.
 The surrounding launch functions depend on Wii hardware, so only their FST
 read blocks are compiled, with successful or failed header reads and no pack
 or TGC override.
@@ -34,7 +35,8 @@ bool fst_read_ok = true;
 struct TrackedBytes {
     std::size_t length = 0;
     std::uint8_t byte = 0;
-    explicit TrackedBytes(std::size_t size = 0) : length(size) {
+    TrackedBytes() = default;
+    explicit TrackedBytes(std::size_t size) : length(size) {
         allocations.push_back(size);
     }
     bool empty() const { return length == 0; }
@@ -57,6 +59,13 @@ bool read_at(const Disc& disc, std::uint64_t offset, std::uint8_t* data, std::si
     return disc.read(offset, data, length);
 }
 
+// The readers ask for the FST's memory with try_resize, which can say no.
+bool try_resize(TrackedBytes& bytes, std::size_t size) {
+    allocations.push_back(size);
+    bytes.length = size;
+    return true;
+}
+
 void logf(const char*, ...) { ++logs; }
 
 std::uint32_t be32(const std::uint8_t* bytes) {
@@ -77,6 +86,7 @@ bool plugin_read(std::array<std::uint8_t, 0x440>& boot, std::string& error) {
     const RvzDisc* rvz_disc = &rvz;
     struct Pack { TrackedBytes fst; };
     const Pack* pack = nullptr;
+    const std::uint32_t tgc_offset = 0;
     allocations.clear();
     // PLUGIN_CODE
     (void)fst_max;

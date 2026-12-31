@@ -4,6 +4,7 @@
 import email.message
 import importlib.util
 import io
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -241,6 +242,16 @@ class RuleTests(unittest.TestCase):
     def test_reserved_ids(self):
         self.assertFalse(app_list.id_ok("RiftWii"))
         self.assertTrue(app_list.id_ok("snes9xgx"))
+
+    def test_reserved_folders_are_the_wiis(self):
+        # The list RiftWii itself goes by: a folder on one and not on the
+        # other would publish an entry the Wii leaves out.
+        source = (REPO / "src/data/reservedfolders.cpp").read_text(encoding="utf-8")
+        table = source.split("kReservedFolders[] = {", 1)[1].split("};", 1)[0]
+        self.assertEqual(set(re.findall(r'"([^"]+)"', table)), app_list.RESERVED)
+        for folder in ("ctgpr", "controllers", "config", "usb-loader", "music", "Riftwii"):
+            self.assertFalse(app_list.data_folder_ok(folder))
+        self.assertTrue(app_list.data_folder_ok("snes9xgx"))
 
     def test_riftwii_only_as_its_own_manifest(self):
         # RiftWii's own entry may use the id; no app may name it as `newer`.

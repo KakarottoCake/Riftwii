@@ -230,9 +230,11 @@ bool is_foreign_xml(const std::string& xml);
 bool resolve_path(const std::string& root, const std::string& path, std::string& output);
 
 // Whether a resolved <savegame> folder ("/riivolution/save/x", any case) is
-// one a game's saves may go to: not the card's root, the packs' folder
-// itself, or a folder holding someone else's files (RiftWii's, the Homebrew
-// Channel's, game images', other loaders' emulated NANDs). plan_package
+// one a game's saves may go to: not the card's root, nor in a folder that
+// holds someone else's files (reservedfolders.hpp: RiftWii's and the one it
+// was started from, the Homebrew Channel's, CTGP-R's, game images', other
+// loaders'). A folder inside /riivolution or /saves is fine, those two
+// themselves are not. Names are compared as FAT does. plan_package
 // refuses a pack whose folder fails; a launch that moves the folder later
 // (a pack's folder copied beside its XML) checks the new place the same way.
 bool savegame_folder_allowed(const std::string& resolved);

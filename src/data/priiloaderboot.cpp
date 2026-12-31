@@ -9,6 +9,8 @@
 
 #include "riftwii/byteorder.hpp"
 #include "riftwii/dol.hpp"
+#include "riftwii/nandchannel.hpp"
+#include "riftwii/sha1.hpp"
 
 namespace riftwii {
 namespace {
@@ -63,6 +65,21 @@ bool forwarder_in_package(const std::uint8_t* file, std::size_t size, std::size_
     return true;
 }
 
+// Whether the forwarder has the size and SHA-1 its package's own TMD (its
+// first part) gives for it: the third content, after the banner and the
+// boot program.
+constexpr std::uint16_t kVwiiForwarderContent = 2;
+bool forwarder_matches_tmd(const std::uint8_t* package, const std::uint8_t* forwarder, std::size_t length) {
+    TmdContents tmd;
+    std::string ignored;
+    if (!parse_tmd_contents(package + be32(package + kPackageHeaderBytes),
+                            be32(package + kPackageHeaderBytes + 4), tmd, ignored)) {
+        return false;
+    }
+    const TmdContent* content = tmd_content_by_index(tmd, kVwiiForwarderContent);
+    return content != nullptr && content->size == length && content->sha1 == sha1(forwarder, length);
+}
+
 }  // namespace
 
 int priiloader_autoboot(const std::vector<std::uint8_t>& settings) {
@@ -103,12 +120,15 @@ bool holds_forwarder_line(const std::uint8_t* program, std::size_t size) {
 // Whether `file` carries a whole vWii channel package: the channel
 // installer does (the forwarder is one of its parts), the forwarder doesn't.
 // Try every occurrence of the magic: the letters alone don't identify a package.
-bool find_package(const std::uint8_t* file, std::size_t size, std::size_t& offset, std::size_t& length) {
+// `package` is where the package starts, `offset` and `length` its forwarder.
+bool find_package(const std::uint8_t* file, std::size_t size, std::size_t& package, std::size_t& offset,
+                  std::size_t& length) {
     const std::uint8_t* magic = reinterpret_cast<const std::uint8_t*>(kPackageMagic);
     const std::uint8_t* end = file + size;
     for (const std::uint8_t* at = file; (at = std::search(at, end, magic, magic + sizeof kPackageMagic)) != end;
          ++at) {
-        if (forwarder_in_package(file, size, static_cast<std::size_t>(at - file), offset, length)) return true;
+        package = static_cast<std::size_t>(at - file);
+        if (forwarder_in_package(file, size, package, offset, length)) return true;
     }
     return false;
 }
@@ -117,9 +137,10 @@ bool find_package(const std::uint8_t* file, std::size_t size, std::size_t& offse
 
 bool is_riftwii_forwarder(const std::uint8_t* program, std::size_t size) {
     // The installer holds the line too, inside the forwarder it carries.
+    std::size_t package = 0;
     std::size_t offset = 0;
     std::size_t length = 0;
-    return holds_forwarder_line(program, size) && !find_package(program, size, offset, length);
+    return holds_forwarder_line(program, size) && !find_package(program, size, package, offset, length);
 }
 
 bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std::size_t& offset,
@@ -130,9 +151,10 @@ bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std
         error = "the channel installer is empty";
         return false;
     }
+    std::size_t package = 0;
     std::size_t found_at = 0;
     std::size_t found_size = 0;
-    if (find_package(installer, size, found_at, found_size)) {
+    if (find_package(installer, size, package, found_at, found_size)) {
         DolHeader header;
         std::string dol_error;
         if (!parse_dol_header(installer + found_at, found_size, header, dol_error) ||
@@ -142,6 +164,11 @@ bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std
         }
         if (!is_riftwii_forwarder(installer + found_at, found_size)) {
             error = "the channel installer holds a program that is not RiftWii's forwarder";
+            return false;
+        }
+        // It becomes what the Wii starts at power-on: every byte counts.
+        if (!forwarder_matches_tmd(installer + package, installer + found_at, found_size)) {
+            error = "the forwarder in the channel installer does not match its hash (a damaged file)";
             return false;
         }
         offset = found_at;

@@ -100,6 +100,11 @@ mod installs, updates and removes as an app does. What an install replaces:
   store then asks Replace first, since the mod's XML is there) and for a
   first Install whose folders already hold files of the same name.
 
+Before a file the store didn't put there is replaced, the player is asked,
+once: by that first question, or, when the mod wasn't known to be on the
+card, after the download is unpacked and before anything is put in place.
+The question names the folders. **Cancel** leaves the card as it was.
+
 Everything else is kept: a file the player changed since the store put it
 there, any file in `riivolution/` the store didn't put there (it may be
 another pack's), and anything in `riivolution/save/`, where Riivolution

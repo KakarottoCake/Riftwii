@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace riftwii {
+
+// FNV-1a over the start of sector 0 (512 bytes at most), to tell one drive
+// from another.
+std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes);
+
+// The driver's side of a USB drive, as MountedUsbDrive uses it.
+class UsbDriveIo {
+public:
+    virtual ~UsbDriveIo() = default;
+    virtual std::uint32_t sector_bytes() = 0;
+    virtual bool read(std::uint32_t sector, std::uint32_t count, void* out) = 0;
+    virtual bool write(std::uint32_t sector, std::uint32_t count, const void* in) = 0;
+    // Looks for the drive again after a failure. True when one is open,
+    // which need not be the one that was open before.
+    virtual bool reopen() = 0;
+};
+
+// The drive the menu mounted. Everything the menu keeps about it (where the
+// partitions start, folder listings, buffers sized for its sectors) holds for
+// that drive only, so a drive opened later is used only when it has the same
+// sector size and the same sector 0. A different one is refused, for reads
+// and writes, until the next scan mounts it afresh.
+class MountedUsbDrive {
+public:
+    // Sector 0 of any drive RiftWii looks at fits in this.
+    static constexpr std::size_t kCheckBytes = 4096;
+
+    enum class Reopened {
+        No,         // the drive answered at once, or is already refused
+        Same,       // opened again, and the same drive
+        Gone,       // no drive answered
+        Unchecked,  // one answered, but it could not be compared
+        Different,  // another drive: refused from here on
+    };
+
+    // `sector0` has room for kCheckBytes and stays valid; it is this
+    // object's to write to.
+    void use_buffer(std::uint8_t* sector0) { buffer_ = sector0; }
+    // Before a scan opens a drive: nothing is known about it yet.
+    void forget();
+    // Reads sector 0 of the drive just opened and keeps what identifies it.
+    // Its bytes are then in the buffer.
+    bool remember(UsbDriveIo& io);
+
+    // A failed read looks for the drive once and is tried again if it is
+    // still the one remembered.
+    bool read(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, void* out, Reopened& reopened);
+    // Never retried, but never sent to a drive that was not compared.
+    bool write(UsbDriveIo& io, std::uint32_t sector, std::uint32_t count, const void* in);
+    // For a driver call that may have opened a drive by itself.
+    bool same_drive_inserted(UsbDriveIo& io);
+
+private:
+    Reopened compare(UsbDriveIo& io);
+
+    std::uint8_t* buffer_ = nullptr;
+    std::uint32_t sector_bytes_ = 0;
+    std::uint64_t sector0_hash_ = 0;
+    bool known_ = false;
+    bool unchecked_ = false;  // opened again since it was last compared
+    bool refused_ = false;
+};
+
+// A USB mass-storage command block (31 bytes) that reads or writes sectors,
+// and whose data is not `sector_bytes` for each one. libogc asks a drive for
+// its sector size again after a minute's rest and uses the new answer, while
+// the buffers are still sized by the first. False for any other request.
+bool usb_transfer_size_changed(const std::uint8_t* command, std::size_t length, std::uint32_t sector_bytes);
+
+}  // namespace riftwii

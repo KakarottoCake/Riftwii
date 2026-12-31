@@ -1,0 +1,4 @@
+# Pillow for CI's script tests (.github/workflows/ci.yml), which run the theme
+# pictures' test. One exact file, by its SHA-256: the Linux x86-64 wheel for
+# Python 3.12, the runner's own. To move to a newer one, change both together.
+pillow==13.0.0 --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca

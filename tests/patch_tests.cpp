@@ -132,6 +132,36 @@ static void test_unsupported() {
     EXPECT_EQ(pkg.patches.at("p").folders.size(), std::size_t(1));
     EXPECT_TRUE(pkg.warnings.empty());
 }
+// Warnings and errors quote the pack's text: always one printable line.
+static void test_quoted_text_is_printable() {
+    const auto printable = [](const std::string& text) {
+        for (unsigned char c : text) {
+            if (c < 0x20 || c == 0x7F) return false;
+        }
+        return true;
+    };
+    // Raw 0x1B is no XML character, but the parser takes "&#27;".
+    const std::string odd = "a&#27;[3Ab&#10;c&#127;";
+    const std::string xml =
+        "<wiidisc version=\"1\" shiftfiles=\"" + odd + "\" riftwii-layout=\"" + odd + "\" riftwii-controllers=\"" + odd +
+        "\"><id game=\"RSBE01\"><region type=\"" + odd + "\"/></id><network protocol=\"" + odd +
+        "\"/><options><section name=\"S\"><option name=\"" + odd + "\" default=\"" + odd +
+        "\"><choice name=\"" + odd + "\"><patch id=\"" + odd + "\"/></choice></option></section></options>"
+        "<patch id=\"p" + odd + "\" riftwii-layout=\"" + odd + "\"><file disc=\"/x\" external=\"y\" resize=\"" + odd +
+        "\"/><memory offset=\"" + odd + "\" value=\"00\"/></patch></wiidisc>";
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(xml, pkg, err));
+    EXPECT_TRUE(pkg.warnings.size() >= 9);
+    bool layout = false;
+    for (const std::string& warning : pkg.warnings) {
+        EXPECT_TRUE(printable(warning));
+        layout = layout || warning == "wiidisc: ignoring riftwii-layout 'a?[3Ab c?' (not a path)";
+    }
+    EXPECT_TRUE(layout);
+    EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"" + odd + "\"/>", pkg, err));
+    EXPECT_EQ(err, std::string("unsupported wiidisc version 'a?[3Ab c?'"));
+}
 static void test_duplicates() {
     riftwii::Package pkg;
     std::string err;
@@ -1089,6 +1119,7 @@ int main() {
     test_network();
     test_hex_overflow();
     test_unsupported();
+    test_quoted_text_is_printable();
     test_duplicates();
     test_dtd_pi();
     test_empty();

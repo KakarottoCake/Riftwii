@@ -7,7 +7,7 @@
 #include "compat/endian.h"
 
 // Windows domain challenges and UTF-16 paths need more than upstream's
-// tiny-machine default. The sole vendor change makes this size configurable.
+// tiny-machine default. A vendor change makes this size configurable.
 #define USMB2_SIZE 4096
 
 #define USMB2_FEATURE_OPENDIR
@@ -28,6 +28,15 @@ extern "C" {
 int rift_share_read(int fd, void* buffer, unsigned int length);
 int rift_share_write(int fd, const void* buffer, unsigned int length);
 int rift_share_close(int fd);
+// `length` random bytes from the connection's transport.
+void rift_share_random(int fd, void* buffer, unsigned int length);
+
+// Clears memory that held a password or a key. Written through a volatile
+// pointer: the compiler drops a memset of memory that is freed next.
+static inline void rift_wipe(void* data, unsigned int length) {
+    volatile uint8_t* bytes = (volatile uint8_t*)data;
+    while (length-- != 0) *bytes++ = 0;
+}
 
 // `max_read` gets the server's MaxReadSize from its NEGOTIATE reply.
 struct usmb2_context* rift_smb_context(int fd, const char* user, const char* password, uint32_t* max_read);

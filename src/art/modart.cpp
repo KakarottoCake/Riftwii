@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/coverart.hpp"
 
 namespace riftwii {
@@ -42,8 +43,10 @@ std::vector<std::string> mod_art_paths(const std::string& pack_path, const std::
 }
 
 std::vector<std::uint8_t> fit_art(const std::uint8_t* rgba, int w, int h, int bw, int bh) {
-    std::vector<std::uint8_t> box(static_cast<std::size_t>(bw) * bh * 4, 0);
-    if (!rgba || w <= 0 || h <= 0 || bw <= 0 || bh <= 0) return box;
+    std::vector<std::uint8_t> box;
+    if (bw <= 0 || bh <= 0 || !within_checked_cap(static_cast<std::size_t>(bh), static_cast<std::size_t>(bw) * 4) ||
+        !try_resize(box, static_cast<std::size_t>(bw) * bh * 4)) return {};
+    if (!rgba || w <= 0 || h <= 0) return box;
     // The larger side that fits: w/h against bw/bh.
     int dw = bw, dh = static_cast<int>(static_cast<long long>(h) * bw / w);
     if (dh > bh) {
@@ -52,6 +55,7 @@ std::vector<std::uint8_t> fit_art(const std::uint8_t* rgba, int w, int h, int bw
     }
     dh = std::max(1, dh);
     const std::vector<std::uint8_t> scaled = scale_rgba(rgba, w, h, dw, dh);
+    if (scaled.empty()) return {};
     const int x0 = (bw - dw) / 2, y0 = (bh - dh) / 2;
     for (int y = 0; y < dh; ++y)
         std::copy(scaled.begin() + static_cast<std::ptrdiff_t>(y) * dw * 4,

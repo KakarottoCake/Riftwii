@@ -33,8 +33,15 @@ struct keepaccess_change {
 // (or NULL) gets what this call changed, for keepaccess_undo.
 int keepaccess_for_next_ios(struct keepaccess_change* change);
 
-// Puts `change` back, for a reload the patched IOS refused: only while that
-// IOS still runs. 0 when it could not, and the patch stays.
+// What keepaccess_undo did.
+enum {
+    KEEPACCESS_NOT_UNDONE = 0,       // it could not, or a word is not as the patch left it
+    KEEPACCESS_NOTHING_TO_UNDO = 1,  // nothing changed, or all as before the patch already
+    KEEPACCESS_UNDONE = 2,           // put back
+};
+
+// Puts `change` back, for a reload the patched IOS refused. A word that is
+// not as the patch left it (another IOS runs) is not touched.
 int keepaccess_undo(const struct keepaccess_change* change);
 
 #ifdef __cplusplus

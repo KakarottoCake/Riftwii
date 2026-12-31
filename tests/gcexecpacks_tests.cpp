@@ -51,6 +51,27 @@ void test_round_trip() {
     EXPECT_EQ(back.size(), 2u);
 }
 
+// A network pack keeps the XML the player said yes to; a pack on the card or
+// a USB drive writes the lines it always did.
+void test_network_pack() {
+    std::vector<PackageChoices> packs = sample();
+    std::string text;
+    EXPECT_TRUE(gc_exec_packs_text(kGame, kPath, packs, text));
+    EXPECT_TRUE(text.find("accepted=") == std::string::npos);
+    packs[0].xml_sd_path = "sd:/riftwii/riifs/10.0.0.2_1137/riivolution/mod.xml";
+    packs[0].accepted_hash = "00ff";
+    EXPECT_TRUE(gc_exec_packs_text(kGame, kPath, packs, text));
+    std::vector<PackageChoices> back;
+    EXPECT_TRUE(gc_exec_packs_parse(text, kGame, kPath, back));
+    EXPECT_EQ(back.size(), 2u);
+    if (back.size() == 2) {
+        EXPECT_EQ(back[0].accepted_hash, packs[0].accepted_hash);
+        EXPECT_TRUE(back[0].choices == packs[0].choices);
+        EXPECT_TRUE(back[1].accepted_hash.empty());
+    }
+    EXPECT_FALSE(gc_exec_packs_parse("game=" + kGame + "\npath=" + kPath + "\naccepted=00ff\n", kGame, kPath, back));
+}
+
 void test_other_game_or_image() {
     std::string text;
     EXPECT_TRUE(gc_exec_packs_text(kGame, kPath, sample(), text));
@@ -91,6 +112,7 @@ void test_not_whole() {
 
 int main() {
     test_round_trip();
+    test_network_pack();
     test_other_game_or_image();
     test_not_whole();
     if (g_failures == 0) std::cout << "gcexecpacks: all passed" << std::endl;

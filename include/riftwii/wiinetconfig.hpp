@@ -82,6 +82,10 @@ std::uint64_t wiinet_clock_start(std::uint64_t start, std::uint64_t host_seed, s
 // spare after the trip there, so two thirds stay free for Wi-Fi hiccups.
 // With `relay` the trip there includes the second guest's leg through the host.
 std::uint8_t wiinet_batch(std::uint8_t wanted, std::uint8_t delay, std::uint32_t rtt_ms, bool relay = false);
+// Whether the delay and batch in a host's final setup message are ones the
+// in-game part uses as they are (1 to WNET_MAX_DELAY and WNET_MAX_BATCH): it
+// would cut a bigger one down in one place and not in another.
+bool wiinet_timing_ok(std::uint8_t delay, std::uint8_t batch);
 bool wiinet_needs_port_map(const WiinetConfig& config, std::uint32_t local_ip, std::uint32_t netmask);
 int wiinet_match_watcher_slot(const WiinetConfig& config, WiinetWatcherSlot slots[2],
                               std::uint32_t ip, std::uint16_t port);

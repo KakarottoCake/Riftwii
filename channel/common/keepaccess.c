@@ -57,15 +57,37 @@ int keepaccess_for_next_ios(struct keepaccess_change* change) {
     return patched;
 }
 
+// Whether `now` is what one patch makes of `saved`: one of its bytes set to 1.
+static int is_patched(u32 now, u32 saved) {
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        if (now == ((saved & ~(0xFFu << shift)) | (0x01u << shift))) return 1;
+    }
+    return 0;
+}
+
 int keepaccess_undo(const struct keepaccess_change* change) {
-    if (change->count == 0) return 1;
-    if (read32(0x0D800064) != 0xFFFFFFFF) return 0;
+    if (change->count == 0) return KEEPACCESS_NOTHING_TO_UNDO;
+    if (read32(0x0D800064) != 0xFFFFFFFF) return KEEPACCESS_NOT_UNDONE;
     const u16 protection = read16(0x0D8B420A);
     write16(0x0D8B420A, 2);
     int off = 0;
     for (int tries = 0; tries < 1000 && !off; ++tries) off = (read16(0x0D8B420A) & 1) == 0;
+    int undone = 0, foreign = 0;
     // Last one first: two places in one word leave it as it was at first.
-    for (int i = change->count; off && i > 0; --i) *(volatile u32*)change->at[i - 1] = change->word[i - 1];
+    for (int i = change->count; off && i > 0; --i) {
+        volatile u32* w = (volatile u32*)change->at[i - 1];
+        const u32 now = *w, saved = change->word[i - 1];
+        if (now == saved) continue;
+        // Neither the patch nor what was there before it: another IOS may
+        // run by now, and this word is its own.
+        if (!is_patched(now, saved)) {
+            ++foreign;
+            continue;
+        }
+        *w = saved;
+        ++undone;
+    }
     write16(0x0D8B420A, protection);
-    return off;
+    if (!off || foreign) return KEEPACCESS_NOT_UNDONE;
+    return undone ? KEEPACCESS_UNDONE : KEEPACCESS_NOTHING_TO_UNDO;
 }

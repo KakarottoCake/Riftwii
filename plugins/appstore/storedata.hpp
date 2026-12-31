@@ -96,6 +96,11 @@ private:
     mutable Snapshot last_read_;  // the menu's thread's own
 };
 
+// A staged file and where it goes.
+struct StagedMove {
+    std::string staged, target;
+};
+
 class Store {
 public:
     // The list's records and the store's view of them.
@@ -117,7 +122,14 @@ public:
     // An install (or update) of apps[index]: false when another install or
     // a removal is running. One of the three waits for an icon's or the
     // list's download to end first.
-    bool StartInstall(std::size_t index);
+    // `may_replace`: the player already said that what is on the card may
+    // be replaced. Otherwise a mod whose files would take the place of ones
+    // the store did not put there stops before anything is moved, and
+    // finished_replaces asks.
+    bool StartInstall(std::size_t index, bool may_replace);
+    // The answer to finished_replaces: the unpacked files are put in place,
+    // or thrown away and the install ends as stopped.
+    void AnswerReplace(bool replace);
     // Removes the files the store put there and nobody changed; the app's
     // saves and settings stay (finished_leftovers says where).
     bool StartRemove(std::size_t index);
@@ -126,7 +138,8 @@ public:
     bool Busy() const { return job_ != Job::None; }
     // Running, or waiting for an icon's download to end first.
     bool InstallRunning(std::size_t index) const {
-        return ((job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData) && job_index_ == index) ||
+        return ((job_ == Job::Install || job_ == Job::Place || job_ == Job::Remove || job_ == Job::RemoveData) &&
+                job_index_ == index) ||
                (queued_job_ != Job::None && queued_index_ == index);
     }
     // Not begun yet: a Stop now drops a removal too.
@@ -144,6 +157,10 @@ public:
     std::string finished_error;
     // A removal's: the folders of saves and settings it left ("sd:/snes9xgx").
     std::vector<std::string> finished_leftovers;
+    // An install's that waits for AnswerReplace: the folders ("sd:/Newer")
+    // where its files would replace ones the store did not put there.
+    // Empty for an install that ended.
+    std::vector<std::string> finished_replaces;
     // Read by the page once, then cleared.
     bool TakeFinished() {
         const bool any = finished_pending_;
@@ -161,15 +178,23 @@ public:
     void RunList();
     void RunIcon();
     void RunInstall();
+    void RunPlace();
     void RunRemove();
     void RunRemoveData();
 
 private:
-    enum class Job { None, List, Icon, Install, Remove, RemoveData };
+    // Install: the download, unpacked into the staging folder and put in
+    // place. Place: only the last step, after the player's answer.
+    enum class Job { None, List, Icon, Install, Place, Remove, RemoveData };
+    void PlaceStaged(const AppListing& app);
+    void CleanUpInstall();
+    void ForgetStaged();
+    void FailInstall(const AppListing& app, const std::string& why, const char* logged = nullptr);
     void Start(Job job, std::size_t index);
     // Starts an install or a removal, or lets it wait for the download that
     // runs now. False when another one runs or waits already.
-    bool StartOrQueue(Job job, std::size_t index);
+    // `may_replace` is an install's (StartInstall).
+    bool StartOrQueue(Job job, std::size_t index, bool may_replace = false);
     void Finish();
 
     Job job_ = Job::None;
@@ -177,6 +202,13 @@ private:
     bool job_ok_ = false;
     std::string job_error_;
     std::vector<std::string> job_leftovers_;
+    std::vector<std::string> job_replaces_;
+    // An install's staged files and what each puts on the card, kept while
+    // the player is asked.
+    std::vector<StagedMove> staged_;
+    std::vector<AppRecordFile> staged_files_;
+    bool may_replace_ = false;
+    bool discard_ = false;  // the player said no: Place throws the files away
     // An install's Stop against its move into place: Running, then either
     // StopAsked (the page's Stop won: nothing is moved) or Committing (the
     // job's move won: Stop is no longer taken). One compare-and-swap each
@@ -187,9 +219,9 @@ private:
     bool shutting_down_ = false;
     bool finished_pending_ = false;
     bool want_list_ = false;
-    // An install or a removal asked for while an icon (or the list) was
-    // downloading: it starts as soon as that job ends, before any further
-    // icon.
+    // An install, its last step or a removal asked for while an icon (or
+    // the list) was downloading: it starts as soon as that job ends, before
+    // any further icon.
     Job queued_job_ = Job::None;
     std::size_t queued_index_ = 0;
 

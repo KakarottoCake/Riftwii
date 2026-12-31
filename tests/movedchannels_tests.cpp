@@ -36,6 +36,12 @@ const std::string first_path = nand_content_path(kTitle, 0x10);
 const std::string second_path = nand_content_path(kTitle, 0x11);
 std::vector<u8> stored_tmd;
 std::vector<std::string> deleted;
+// Deletes in RiftWii's folder in /tmp, where a copy waits until it is whole.
+std::vector<std::string> unfinished_deleted;
+s32 rename_result = 0;
+s32 close_result = 0;
+u32 free_clusters = 100;
+bool stats_readable = true;
 s32 nand_result = 0;
 s32 delete_result = 0;
 bool fail_rename = false;
@@ -88,6 +94,10 @@ void reset_files() {
     permission_check_found = true;
     nand_attribute = 0x52;
     attr_result = 0;
+    unfinished_deleted.clear();
+    rename_result = close_result = 0;
+    free_clusters = 100;
+    stats_readable = true;
     create_calls = 0;
     create_ok = false;
     log_lines.clear();
@@ -466,6 +476,65 @@ void test_staging_checks_nand_files() {
     CHECK(deleted == std::vector<std::string>{first_path});
 }
 
+const std::string first_unfinished = "/tmp/riftwii/00000010.app";
+
+// A copy that can't be finished leaves nothing, in the title or in /tmp.
+void test_unfinished_copies() {
+    for (int step = 0; step < 2; ++step) {
+        reset_files();
+        make_card_file();
+        create_ok = true;
+        if (step == 0) rename_result = -101;
+        if (step == 1) close_result = -1;
+        std::string error;
+        CHECK(!stage_moved_channel(kTitle, {}, error));
+        CHECK(error.find("could not be finished") != std::string::npos);
+        CHECK(nand_files.empty());
+    }
+
+    // One a start cut short left goes at the next start, with its path.
+    reset_files();
+    make_card_file();
+    write_file(kList, first_path + "\n");
+    nand_files[first_unfinished] = "part";
+    attr_result = -106;  // the title's folder has no such file
+    UnstageMovedChannels();
+    CHECK(nand_files.empty() && deleted.empty());
+    CHECK(unfinished_deleted == std::vector<std::string>{first_unfinished});
+    CHECK(!fs::exists(kList));
+}
+
+void test_room_on_the_wii() {
+    // Two contents of one cluster each.
+    reset_files();
+    make_card_file();
+    create_ok = true;
+    free_clusters = 1;
+    std::string error;
+    attr_result = -106;
+    CHECK(!stage_moved_channel(kTitle, {}, error));
+    CHECK(error.find("too little free space") != std::string::npos);
+    CHECK(create_calls == 0 && deleted.empty() && !fs::exists(kList));
+    free_clusters = 2;
+    error.clear();
+    CHECK(stage_moved_channel(kTitle, {}, error));
+
+    // A wrong copy of RiftWii's own makes room when it goes.
+    reset_files();
+    make_card_file();
+    create_ok = true;
+    free_clusters = 1;
+    nand_files[first_path] = std::string(16, 'Z');
+    CHECK(stage_moved_channel(kTitle, {}, error));
+
+    // Unreadable free space does not stop a copy that would fit.
+    reset_files();
+    make_card_file();
+    create_ok = true;
+    stats_readable = false;
+    CHECK(stage_moved_channel(kTitle, {}, error));
+}
+
 void test_nand_failures_keep_list() {
     reset_files();
     make_card_file();
@@ -631,7 +700,7 @@ s32 ISFS_Open(const char* path, u8) {
     read_at = 0;
     return 3;
 }
-s32 ISFS_Close(s32) { return 0; }
+s32 ISFS_Close(s32) { return close_result; }
 s32 ISFS_GetFileStats(s32, fstats* stats) {
     stats->file_length = static_cast<u32>(nand_files[open_path].size());
     return 0;
@@ -648,6 +717,10 @@ s32 ISFS_GetAttr(const char*, u32*, u16*, u8* attribute, u8*, u8*, u8*) {
     return attr_result;
 }
 s32 ISFS_Delete(const char* path) {
+    if (std::string(path).compare(0, 13, "/tmp/riftwii/") == 0) {
+        unfinished_deleted.emplace_back(path);
+        return delete_result < 0 ? delete_result : nand_files.erase(path) ? 0 : -106;
+    }
     deleted.emplace_back(path);
     return delete_result;
 }
@@ -659,8 +732,31 @@ s32 ISFS_CreateFile(const char* path, u8, u8, u8, u8) {
 }
 s32 ISFS_Write(s32, const void* data, u32 size) {
     if (!create_ok) return -1;
+    // Never a part of a file in the title's own folder.
+    CHECK(open_path.compare(0, 13, "/tmp/riftwii/") == 0);
     nand_files[open_path].append(static_cast<const char*>(data), size);
     return static_cast<s32>(size);
+}
+
+s32 ISFS_CreateDir(const char* path, u8, u8, u8, u8) {
+    CHECK(std::string(path) == "/tmp/riftwii");
+    return -105;  // there from an earlier start
+}
+// As IOS: a file keeps its name.
+s32 ISFS_Rename(const char* from, const char* to) {
+    const auto name = [](const std::string& path) { return path.substr(path.find_last_of('/') + 1); };
+    if (rename_result < 0) return rename_result;
+    if (nand_files.count(from) == 0) return -106;
+    if (name(from) != name(to)) return -101;
+    nand_files[to] = nand_files[from];
+    nand_files.erase(from);
+    return 0;
+}
+s32 ISFS_GetStats(void* stats) {
+    if (!stats_readable) return -101;
+    const u32 words[7] = {16 * 1024, free_clusters, 0, 0, 0, 100, 0};
+    std::memcpy(stats, words, sizeof words);
+    return 0;
 }
 
 namespace riftwii::wii {
@@ -687,6 +783,8 @@ int main() {
     test_notes_that_do_not_fit();
     test_no_note_without_a_check();
     test_staging_checks_nand_files();
+    test_unfinished_copies();
+    test_room_on_the_wii();
     test_nand_failures_keep_list();
     test_cleanup_without_permission_patch();
     test_rewrite_failure_keeps_list();

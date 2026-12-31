@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "riftwii/ctgpjournal.hpp"
+#include "riftwii/zipread.hpp"
 
 #ifdef _WIN32
 #include <process.h>
@@ -33,6 +34,18 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::uint32_t kChunk = kCtgpJournalChunkBytes;
+constexpr std::size_t kHeader = 560;  // the journal's header (version 3, with 128 content samples)
+
+CtgpPackIdentity identity_of(std::uint32_t first_cluster, std::uint16_t create_time) {
+    Fat32Entry e;
+    e.size = 6 * kChunk;
+    e.first_cluster = first_cluster;
+    e.create_time = create_time;
+    e.create_date = 0x5B78;
+    e.write_time = 0x1234;
+    e.write_date = 0x5B79;
+    return ctgp_pack_identity(e, true);
+}
 
 // A pack behind a write cache, as blob.bin is on the Wii behind libfat's
 // (libdvm's): writes land in `cache`, and sync() copies them to `card`, except
@@ -42,7 +55,7 @@ struct CachedPack {
     std::vector<std::uint8_t> cache, card;
     std::set<std::uint64_t> pending;  // 512-byte blocks written since the last sync
     std::set<std::uint64_t> lose;     // blocks the card refuses (sync still says yes)
-    CtgpPackIdentity identity;
+    CtgpPackIdentity identity = identity_of(100, 0x1000);
     CtgpPackIo io() {
         CtgpPackIo io;
         io.read = [this](std::uint64_t o, std::uint32_t n, std::uint8_t* out) {
@@ -82,17 +95,6 @@ CachedPack make_cached(std::size_t size, std::uint8_t seed) {
     return p;
 }
 
-CtgpPackIdentity identity_of(std::uint32_t first_cluster, std::uint16_t create_time) {
-    Fat32Entry e;
-    e.size = 6 * kChunk;
-    e.first_cluster = first_cluster;
-    e.create_time = create_time;
-    e.create_date = 0x5B78;
-    e.write_time = 0x1234;
-    e.write_date = 0x5B79;
-    return ctgp_pack_identity(e, true);
-}
-
 // The journal file as the card holds it: the real file, except that reads
 // of the bytes from `lose_from` on come back changed while `losing` is set
 // (the card refused them, and libfat's sync said yes).
@@ -117,6 +119,7 @@ struct MemPack {
     std::vector<std::uint8_t> data;
     bool fail_writes = false;
     int syncs = 0;
+    CtgpPackIdentity identity = identity_of(100, 0x1000);
     CtgpPackIo io() {
         CtgpPackIo io;
         io.read = [this](std::uint64_t o, std::uint32_t n, std::uint8_t* out) {
@@ -129,6 +132,7 @@ struct MemPack {
             std::memcpy(data.data() + o, in, n);
             return true;
         };
+        io.identity = identity;
         return io;
     }
     std::function<bool()> sync() { return [this] { syncs++; return true; }; }
@@ -140,6 +144,16 @@ MemPack make_pack(std::size_t size) {
     for (std::size_t i = 0; i < size; i++) p.data[i] = std::uint8_t((i * 7 + (i >> 8)) & 0xFF);
     return p;
 }
+
+// The checksum of `bytes`'s first `length` written after them.
+void put_crc(std::vector<std::uint8_t>& bytes, std::size_t length) {
+    const std::uint32_t crc = zip_crc32_update(0, bytes.data(), length);
+    if (bytes.size() < length + 4) bytes.resize(length + 4);
+    for (int i = 0; i < 4; ++i) bytes[length + std::size_t(i)] = std::uint8_t(crc >> (24 - 8 * i));
+}
+
+// A changed journal header made whole again.
+void seal_header(std::vector<std::uint8_t>& journal) { put_crc(journal, kHeader - 4); }
 
 std::vector<std::uint8_t> filled(std::size_t n, std::uint8_t v) { return std::vector<std::uint8_t>(n, v); }
 
@@ -648,6 +662,73 @@ int main() {
                     CtgpJournalRecovery::RolledBack);
         EXPECT_TRUE(old_pack.cache == old_orig && old_pack.card == old_orig);
         EXPECT_TRUE(!exists(jp));
+    }
+    // Which pack a journal is for is checked whatever its own flag says: one
+    // without the flag names no pack, and is never played back, not into the
+    // pack it was made for either.
+    for (const bool flag : {true, false}) {
+        for (const bool same_pack : {true, false}) {
+            MemPack p = make_pack(size);
+            const auto orig = p.data;
+            {
+                CtgpPackJournal j;
+                EXPECT_TRUE(j.begin(jp, p.io(), size, err));
+                do_writes(j.io());
+            }
+            auto jd = slurp(jp);
+            EXPECT_EQ(int(jd[23]), 1);  // begin always sets it
+            if (!flag) {
+                jd[23] = 0;
+                seal_header(jd);
+                spit(jp, jd);
+            }
+            if (!same_pack) p.identity = identity_of(200, 0x2000);
+            const auto changed = p.data;
+            std::size_t n = 0;
+            const CtgpJournalRecovery r = ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err);
+            if (flag && same_pack) {
+                EXPECT_TRUE(r == CtgpJournalRecovery::RolledBack);
+                EXPECT_TRUE(p.data == orig && !exists(jp));
+            } else {
+                EXPECT_TRUE(r == CtgpJournalRecovery::Failed);
+                EXPECT_EQ(n, std::size_t(0));
+                EXPECT_TRUE(p.data == changed && exists(jp));
+            }
+            std::remove(jp.c_str());
+        }
+    }
+    {   // no journal is begun for a pack that can't be identified
+        MemPack p = make_pack(size);
+        p.identity = CtgpPackIdentity();
+        CtgpPackJournal j;
+        EXPECT_TRUE(!j.begin(jp, p.io(), size, err));
+        EXPECT_TRUE(!err.empty() && !exists(jp));
+    }
+    // An entry is a whole chunk, as the update writes them: a shorter one, or
+    // one that starts inside a chunk, is damage, its checksum right or not.
+    for (const bool inside : {false, true}) {
+        MemPack p = make_pack(size);
+        {
+            CtgpPackJournal j;
+            EXPECT_TRUE(j.begin(jp, p.io(), size, err));
+        }
+        auto jd = slurp(jp);
+        for (int i = 0; i < 2; ++i) {
+            const std::uint32_t length = inside ? kChunk : 1;
+            std::vector<std::uint8_t> entry(12 + length, 0x77);
+            const std::uint64_t offset = inside ? 512 : 0;
+            for (int b = 0; b < 8; ++b) entry[std::size_t(b)] = std::uint8_t(offset >> (56 - 8 * b));
+            for (int b = 0; b < 4; ++b) entry[std::size_t(8 + b)] = std::uint8_t(length >> (24 - 8 * b));
+            put_crc(entry, entry.size());
+            jd.insert(jd.end(), entry.begin(), entry.end());
+        }
+        jd.resize(jd.size() + 2 * kChunk, 0x77);
+        spit(jp, jd);
+        const auto before = p.data;
+        std::size_t n = 0;
+        EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::Failed);
+        EXPECT_TRUE(p.data == before && n == 0 && exists(jp));
+        std::remove(jp.c_str());
     }
     {   // the identity: write time counts only when asked for
         Fat32Entry e;

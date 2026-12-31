@@ -8180,12 +8180,12 @@ FR.update({
 def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
-    sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
+    sources = ["wii/launch/modplan.cpp", "wii/launch/boot.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
                "wii/online/portmap.cpp", "wii/hooks/wiinethook.cpp", "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp", "wii/menu/pluginscreen.cpp",
-               "src/net/gclan.cpp", "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/meetsession.cpp",
+               "src/net/gclan.cpp", "src/net/netshare.cpp", "wii/online/netshares.cpp", "wii/online/netpacks.cpp", "wii/online/meetsession.cpp",
                "plugins/netplay/netmenu.cpp", "plugins/netplay/session.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
@@ -8532,6 +8532,12 @@ MORE["fr"]['GameBanana has no Riivolution mods for this game yet.'] = 'GameBanan
 T['This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.'] = ('Este mod ya está en la tarjeta SD, no se puso desde aquí. La versión {1} sustituye su XML y los archivos de sus carpetas.', 'このMODはここから入れたものではなく、すでにSDカードにあります。バージョン{1}がXMLとフォルダ内のファイルを置き換えます。', 'Este mod já está no cartão SD, não foi colocado daqui. A versão {1} substitui o XML e os arquivos das pastas dele.', 'Questa mod è già sulla scheda SD, non messa da qui. La versione {1} sostituisce il suo XML e i file nelle sue cartelle.')
 MORE["ko"]['This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.'] = '이 모드는 여기서 넣은 것이 아니라 이미 SD 카드에 있습니다. 버전 {1}이(가) XML과 폴더의 파일을 바꿉니다.'
 MORE["fr"]['This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders.'] = "Ce mod est déjà sur la carte SD, sans être venu d'ici. La version {1} remplace son XML et les fichiers de ses dossiers."
+T['Replace files for {1}?'] = ('¿Reemplazar archivos para {1}?', '{1}のためにファイルを置き換えますか?', 'Substituir arquivos para {1}?', 'Sostituire i file per {1}?')
+MORE["ko"]['Replace files for {1}?'] = '{1}에 필요한 파일을 바꿀까요?'
+MORE["fr"]['Replace files for {1}?'] = 'Remplacer des fichiers pour {1} ?'
+T["Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."] = ('Algunos de sus archivos ya están en la tarjeta SD, en {1}, y no se pusieron desde aquí. Reemplazar pone los archivos de este mod en su lugar. Cancelar no instala nada.', '一部のファイルはすでにSDカードの{1}にあり、ここから入れたものではありません。「置き換える」でこのMODのファイルに置き換わります。「キャンセル」では何も入れません。', 'Alguns dos arquivos já estão no cartão SD, em {1}, e não foram colocados daqui. Substituir coloca os arquivos deste mod no lugar deles. Cancelar não instala nada.', 'Alcuni dei suoi file sono già sulla scheda SD, in {1}, e non sono stati messi da qui. Sostituisci mette i file di questa mod al loro posto. Annulla non installa nulla.')
+MORE["ko"]["Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."] = '일부 파일이 이미 SD 카드의 {1}에 있으며 여기서 넣은 것이 아닙니다. 바꾸기를 누르면 이 모드의 파일로 바뀝니다. 취소를 누르면 아무것도 설치하지 않습니다.'
+MORE["fr"]["Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing."] = "Certains de ses fichiers sont déjà sur la carte SD, dans {1}, sans être venus d'ici. Remplacer met les fichiers de ce mod à leur place. Annuler n'installe rien."
 T['Installed. It is on this game\'s Mods page.'] = ('Instalado. Está en la página Mods de este juego.', '入りました。このゲームのMODページにあります。', 'Instalado. Está na página Mods deste jogo.', 'Installata. È nella pagina Mod di questo gioco.')
 MORE["ko"]['Installed. It is on this game\'s Mods page.'] = '설치했습니다. 이 게임의 모드 페이지에 있습니다.'
 MORE["fr"]['Installed. It is on this game\'s Mods page.'] = 'Installé. Il est dans la page Mods de ce jeu.'
@@ -9587,6 +9593,8 @@ T.update({
     'The destination will be replaced. A backup is kept in the emulated NAND folder first. Keep the Wii turned on until copying finishes.': ('Se reemplazará el destino. Primero se guardará una copia en la carpeta de NAND emulada. No apagues la Wii hasta terminar.', 'コピー先を置き換えます。先に仮想NANDのフォルダにバックアップを保存します。コピーが終わるまでWiiの電源を切らないでください。', 'O destino será substituído. Uma cópia será guardada antes na pasta da NAND emulada. Mantenha o Wii ligado até terminar.', 'La destinazione verrà sostituita. Prima verrà salvata una copia nella cartella della NAND emulata. Lascia la Wii accesa fino alla fine.'),
     "This replaces data in the Wii's own memory. Your current save or Miis will change. Are you sure you want to write to the Wii?": ('Esto reemplaza datos de la memoria de Wii. Cambiará tu partida o tus Miis. ¿Seguro que quieres escribir en la Wii?', 'Wii本体のメモリーのデータを置き換えます。現在のセーブやMiiが変わります。本当にWii本体に書き込みますか？', 'Isto substitui dados da memória do Wii. Seu save ou Miis atuais serão alterados. Quer mesmo gravar no Wii?', 'Verranno sostituiti dati nella memoria della Wii. Il salvataggio o i Mii attuali cambieranno. Vuoi davvero scrivere sulla Wii?'),
     'The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone.': ('Se borrará el título o la partida emulada. Borrar un título también borra su partida y ticket. No se puede deshacer.', '選んだ仮想NANDのタイトルやセーブを削除します。タイトルの削除ではセーブとチケットも削除します。元に戻せません。', 'O título ou save emulado será apagado. Apagar um título também apaga seu save e ticket. Isso não pode ser desfeito.', 'Il titolo o salvataggio emulato verrà eliminato. Eliminare un titolo elimina anche salvataggio e ticket. Non puoi annullare.'),
+    'The Wii did not allow this change. Nothing was changed. See session.log for details.': ('La Wii no permitió este cambio. No se ha cambiado nada. Consulta session.log.', 'Wii本体がこの変更を許可しませんでした。何も変更されていません。詳細はsession.logを確認してください。', 'O Wii não permitiu esta alteração. Nada foi alterado. Veja session.log.', 'La Wii non ha consentito questa modifica. Non è cambiato nulla. Vedi session.log.'),
+    'The action could not be done. Nothing was changed. See session.log for details.': ('No se pudo completar la operación. No se ha cambiado nada. Consulta session.log.', '処理を実行できませんでした。何も変更されていません。詳細はsession.logを確認してください。', 'Não foi possível concluir a ação. Nada foi alterado. Veja session.log.', 'Operazione non riuscita. Non è cambiato nulla. Vedi session.log.'),
     'The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details.': ('No se pudo terminar. Una partida puede haberse copiado parcialmente. Las copias siguen en la carpeta de NAND emulada. Consulta session.log.', '処理を完了できませんでした。セーブの一部だけがコピーされた可能性があります。バックアップは仮想NANDのフォルダにあります。詳細はsession.logを確認してください。', 'A ação não terminou. Um save pode ter sido copiado em parte. As cópias ficam na pasta da NAND emulada. Veja session.log.', 'Operazione non completata. Un salvataggio potrebbe essere stato copiato solo in parte. Le copie restano nella cartella della NAND emulata. Vedi session.log.'),
     "The emulated Wii settings will be backed up and removed. The Wii's own settings stay as they are.": ('Se guardará una copia de los ajustes de Wii emulados y se quitarán. Los ajustes de la Wii no cambiarán.', '仮想NANDのWii設定をバックアップして削除します。Wii本体の設定は変わりません。', 'As configurações emuladas do Wii serão copiadas e removidas. As configurações do próprio Wii ficam como estão.', 'Le impostazioni Wii emulate verranno copiate e rimosse. Le impostazioni della Wii resteranno invariate.'),
 })
@@ -9618,6 +9626,8 @@ KO.update({
     'The destination will be replaced. A backup is kept in the emulated NAND folder first. Keep the Wii turned on until copying finishes.': '대상을 교체합니다. 먼저 에뮬레이트 NAND 폴더에 백업을 저장합니다. 복사가 끝날 때까지 Wii를 켜 두세요.',
     "This replaces data in the Wii's own memory. Your current save or Miis will change. Are you sure you want to write to the Wii?": 'Wii 본체 메모리의 데이터를 교체합니다. 현재 저장 데이터나 Mii가 바뀝니다. 정말 Wii에 쓰시겠습니까?',
     'The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone.': '선택한 에뮬레이트 타이틀이나 저장 데이터를 삭제합니다. 타이틀을 삭제하면 저장 데이터와 티켓도 삭제됩니다. 되돌릴 수 없습니다.',
+    'The Wii did not allow this change. Nothing was changed. See session.log for details.': 'Wii가 이 변경을 허용하지 않았습니다. 바뀐 것은 없습니다. session.log를 확인하세요.',
+    'The action could not be done. Nothing was changed. See session.log for details.': '작업을 하지 못했습니다. 바뀐 것은 없습니다. session.log를 확인하세요.',
     'The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details.': '작업을 마치지 못했습니다. 저장 데이터가 일부만 복사되었을 수 있습니다. 백업은 에뮬레이트 NAND 폴더에 있습니다. session.log를 확인하세요.',
     "The emulated Wii settings will be backed up and removed. The Wii's own settings stay as they are.": '에뮬레이트 Wii 설정을 백업하고 삭제합니다. Wii 본체의 설정은 그대로 유지됩니다.',
 })
@@ -9649,6 +9659,8 @@ FR.update({
     'The destination will be replaced. A backup is kept in the emulated NAND folder first. Keep the Wii turned on until copying finishes.': 'La destination sera remplacée. Une copie sera conservée dans le dossier de NAND émulée. Laissez la Wii allumée pendant la copie.',
     "This replaces data in the Wii's own memory. Your current save or Miis will change. Are you sure you want to write to the Wii?": 'Les données dans la mémoire de la Wii seront remplacées. Votre sauvegarde ou vos Mii vont changer. Voulez-vous vraiment écrire sur la Wii ?',
     'The selected emulated title or save will be deleted. Deleting a title also deletes its save and ticket. This cannot be undone.': 'Le titre ou la sauvegarde émulée sera supprimé. Supprimer un titre supprime aussi sa sauvegarde et son ticket. Cette action est définitive.',
+    'The Wii did not allow this change. Nothing was changed. See session.log for details.': 'La Wii n’a pas autorisé cette modification. Rien n’a été modifié. Consultez session.log.',
+    'The action could not be done. Nothing was changed. See session.log for details.': 'L’action n’a pas pu être effectuée. Rien n’a été modifié. Consultez session.log.',
     'The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details.': 'L’action a échoué. Une sauvegarde peut avoir été partiellement copiée. Les copies restent dans le dossier de NAND émulée. Consultez session.log.',
     "The emulated Wii settings will be backed up and removed. The Wii's own settings stay as they are.": 'Les paramètres Wii émulés seront sauvegardés puis retirés. Les paramètres de la Wii resteront inchangés.',
 })
@@ -10794,6 +10806,11 @@ T.update({
         "Wiiメニューと同じように起動し、チートなどのRiftWiiの機能を使いません。",
         "Inicie como no Menu Wii, sem trapaças nem outros recursos do RiftWii.",
         "Avvia come dal menu Wii, senza trucchi né altre funzioni di RiftWii."),
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.": (
+        "No se pudo volver a activar la protección de archivos de la Wii, así que el juego no se inició. Apaga y enciende la Wii e inténtalo de nuevo.",
+        "Wiiのファイル保護を元に戻せなかったため、ゲームを起動しませんでした。Wiiの電源を入れ直してから、もう一度試してください。",
+        "Não foi possível reativar a proteção de arquivos do Wii, por isso o jogo não foi iniciado. Desligue e ligue o Wii e tente de novo.",
+        "Non è stato possibile riattivare la protezione dei file della Wii, quindi il gioco non è stato avviato. Spegni e riaccendi la Wii, poi riprova."),
     "This game can't be played online.": (
         "Este juego no se puede jugar en línea.",
         "このゲームはオンラインで遊べません。",
@@ -11624,6 +11641,8 @@ KO.update({
         "게임이 멈추거나 화면이 검게 나오면 필요 없는 기능을 끄고 다시 해 보세요.",
     "Start like the Wii Menu to skip cheats and other RiftWii features.":
         "Wii 메뉴처럼 치트와 다른 RiftWii 기능 없이 시작해요.",
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.":
+        "Wii의 파일 보호를 다시 켤 수 없어 게임을 시작하지 않았어요. Wii를 껐다 켠 뒤 다시 시도해 보세요.",
     "This game can't be played online.":
         "이 게임은 온라인으로 플레이할 수 없어요.",
     "Turn off the mod pack to choose your own online server.":
@@ -12052,6 +12071,8 @@ FR.update({
         "Si le jeu plante ou reste sur un écran noir, coupez les options inutiles et réessayez.",
     "Start like the Wii Menu to skip cheats and other RiftWii features.":
         "Lancez le jeu comme depuis le menu Wii, sans codes de triche ni autres fonctions de RiftWii.",
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.":
+        "La protection des fichiers de la Wii n'a pas pu être réactivée, le jeu n'a donc pas été lancé. Éteignez puis rallumez la Wii et réessayez.",
     "This game can't be played online.":
         "Ce jeu ne se joue pas en ligne.",
     "Turn off the mod pack to choose your own online server.":
@@ -14022,6 +14043,9 @@ T.update({
     "Same game / Same mods": ('Mismo juego y mods', '同じゲームとMOD', 'Mesmo jogo e mods', 'Stesso gioco e mod'),
     "Long": ('Largo', '長い', 'Longo', 'Lungo'),
     "Start game": ('Iniciar juego', 'ゲーム開始', 'Iniciar jogo', 'Avvia gioco'),
+    "Remove a player": ('Quitar a un jugador', 'プレイヤーを外す', 'Remover um jogador', 'Rimuovi un giocatore'),
+    "They can't join this room again.": ('No podrá volver a unirse a esta sala.', 'この部屋にはもう参加できなくなります。', 'Essa pessoa não poderá voltar a esta sala.', 'Non potrà più entrare in questa stanza.'),
+    "The host removed you from this room.": ('El anfitrión te ha quitado de esta sala.', 'ホストがあなたをこの部屋から外しました。', 'O anfitrião removeu você desta sala.', "L'host ti ha rimosso da questa stanza."),
     "The host turned off watching.": ('El anfitrión no admite espectadores.', 'ホストが観戦をオフにしました。', 'O anfitrião não permite espectadores.', "L'host non consente spettatori."),
     "The room is full.": ('La sala está llena.', '部屋がいっぱいです。', 'A sala está cheia.', 'La stanza è piena.'),
     "Turn off all controllers.": ('Apaga todos los mandos.', 'すべてのコントローラーをオフにしてください。', 'Desligue todos os controles.', 'Spegni tutti i controller.'),
@@ -14085,6 +14109,9 @@ KO.update({
     "Same game / Same mods": '같은 게임과 모드',
     "Long": '길게',
     "Start game": '게임 시작',
+    "Remove a player": '플레이어 내보내기',
+    "They can't join this room again.": '이 방에 다시 참가할 수 없게 됩니다.',
+    "The host removed you from this room.": '호스트가 이 방에서 내보냈습니다.',
     "The host turned off watching.": '호스트가 관전을 껐습니다.',
     "The room is full.": '방이 가득 찼습니다.',
     "Turn off all controllers.": '모든 컨트롤러를 끄세요.',
@@ -14148,6 +14175,9 @@ FR.update({
     "Same game / Same mods": 'Même jeu et mêmes mods',
     "Long": 'Long',
     "Start game": 'Lancer le jeu',
+    "Remove a player": 'Retirer un joueur',
+    "They can't join this room again.": 'Cette personne ne pourra plus rejoindre ce salon.',
+    "The host removed you from this room.": 'L’hôte vous a retiré de ce salon.',
     "The host turned off watching.": 'L’hôte refuse les spectateurs.',
     "The room is full.": 'Le salon est complet.',
     "Turn off all controllers.": 'Éteignez toutes les manettes.',
@@ -14276,6 +14306,38 @@ FR.update({
     "UDP port": 'Port UDP',
     "It is usually under Port Forwarding, Firewall or Advanced. Or turn on UPnP, which lets games open the port themselves.": "C'est souvent dans Redirection de ports, Pare-feu ou Avancé. Ou activez l'UPnP, qui laisse les jeux ouvrir le port eux-mêmes.",
     "I've forwarded it": "C'est fait",
+})
+T.update({
+    "This mod comes from a PC": ("Este mod viene de un PC", "このMODはPCから来ています", "Este mod vem de um PC", "Questa mod viene da un PC"),
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.": ("{1} se copia de un PC de tu red. Juega con él solo si confías en ese PC.", "{1}はネットワーク上のPCからコピーされます。そのPCを信頼できる場合だけ使ってください。", "{1} é copiado de um PC da sua rede. Jogue com ele só se confiar nesse PC.", "{1} viene copiata da un PC della tua rete. Giocaci solo se ti fidi di quel PC."),
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": ("{1} ha cambiado en el PC desde la última vez que lo permitiste. Juega con él solo si confías en ese PC.", "{1}は、前に許可したあとPCで変更されました。そのPCを信頼できる場合だけ使ってください。", "{1} mudou no PC desde a última vez que você o permitiu. Jogue com ele só se confiar nesse PC.", "{1} è cambiata sul PC da quando l'hai consentita l'ultima volta. Giocaci solo se ti fidi di quel PC."),
+    "It can run its own code in the game.": ("Puede ejecutar su propio código en el juego.", "ゲーム内で独自のコードを実行できます。", "Ele pode executar o próprio código no jogo.", "Può eseguire il proprio codice nel gioco."),
+})
+KO.update({
+    "This mod comes from a PC": "이 모드는 PC에서 왔습니다",
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.": "{1}은(는) 네트워크의 PC에서 복사됩니다. 그 PC를 신뢰할 때만 사용하세요.",
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. 그 PC를 신뢰할 때만 사용하세요.",
+    "It can run its own code in the game.": "게임에서 자체 코드를 실행할 수 있습니다.",
+})
+FR.update({
+    "This mod comes from a PC": "Ce mod vient d'un PC",
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.": "{1} est copié depuis un PC de votre réseau. N'y jouez que si vous faites confiance à ce PC.",
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.": "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. N'y jouez que si vous faites confiance à ce PC.",
+    "It can run its own code in the game.": "Il peut exécuter son propre code dans le jeu.",
+})
+
+# The launch's error for a mod from a PC the player has not said yes to.
+T.update({
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.": ("{1} viene de un PC y aún no lo has permitido. Inicia el juego desde su página en RiftWii para que te pregunte.", "{1}はPCから来たMODで、まだ許可されていません。RiftWiiのゲームのページから起動すると確認できます。", "{1} vem de um PC e você ainda não o permitiu. Inicie o jogo pela página dele no RiftWii para que ele pergunte.", "{1} viene da un PC e non l'hai ancora consentita. Avvia il gioco dalla sua pagina in RiftWii per ricevere la domanda."),
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.": ("{1} ha cambiado en el PC desde la última vez que lo permitiste. Inicia el juego desde su página en RiftWii para que te pregunte de nuevo.", "{1}は、前に許可したあとPCで変更されました。RiftWiiのゲームのページから起動すると、もう一度確認できます。", "{1} mudou no PC desde a última vez que você o permitiu. Inicie o jogo pela página dele no RiftWii para que ele pergunte de novo.", "{1} è cambiata sul PC da quando l'hai consentita l'ultima volta. Avvia il gioco dalla sua pagina in RiftWii per ricevere di nuovo la domanda."),
+})
+KO.update({
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.": "{1}은(는) PC에서 온 모드이며 아직 허용하지 않았습니다. RiftWii의 게임 페이지에서 게임을 시작하면 물어봅니다.",
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.": "{1}은(는) 마지막으로 허용한 뒤 PC에서 변경되었습니다. RiftWii의 게임 페이지에서 게임을 시작하면 다시 물어봅니다.",
+})
+FR.update({
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.": "{1} vient d'un PC et vous ne l'avez pas encore autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous pose la question.",
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.": "{1} a changé sur le PC depuis la dernière fois que vous l'avez autorisé. Lancez le jeu depuis sa page dans RiftWii pour qu'il vous repose la question.",
 })
 
 
@@ -18852,6 +18914,37 @@ MORE["ru"] = {
     "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}":
         "Этот чит-код, похоже, неполный, и игра может зависнуть. Отключите его или замените: {1}",
 }
+# Russian for the texts that reached main after the Russian table was written.
+MORE["ru"].update({
+    "Replace files for {1}?":
+        "Заменить файлы для {1}?",
+    "Some of its files are on the SD card already, in {1}, and were not put there from here. Replace puts this mod's files in their place. Cancel installs nothing.":
+        "Часть его файлов уже есть на SD-карте, в {1}, и они попали туда не отсюда. «Заменить» поставит на их место файлы этого мода. «Отмена» ничего не установит.",
+    "The Wii did not allow this change. Nothing was changed. See session.log for details.":
+        "Wii не разрешила это изменение. Ничего не изменено. Подробности в session.log.",
+    "The action could not be done. Nothing was changed. See session.log for details.":
+        "Не удалось выполнить действие. Ничего не изменено. Подробности в session.log.",
+    "The Wii's file protection could not be turned back on, so the game was not started. Turn the Wii off and on, then try again.":
+        "Не удалось снова включить защиту файлов Wii, поэтому игра не запущена. Выключите и включите Wii, затем повторите попытку.",
+    "Remove a player":
+        "Убрать игрока",
+    "They can't join this room again.":
+        "Этот игрок больше не сможет войти в эту комнату.",
+    "The host removed you from this room.":
+        "Ведущий убрал вас из этой комнаты.",
+    "This mod comes from a PC":
+        "Этот мод получен с ПК",
+    "{1} is copied from a PC on your network. Play with it only if you trust that PC.":
+        "{1} копируется с ПК в вашей сети. Играйте с ним, только если доверяете этому ПК.",
+    "{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.":
+        "{1} изменился на ПК с тех пор, как вы его разрешили. Играйте с ним, только если доверяете этому ПК.",
+    "It can run its own code in the game.":
+        "Он может выполнять в игре свой код.",
+    "{1} comes from a PC and you haven't allowed it yet. Start the game from its page in RiftWii to be asked.":
+        "{1} получен с ПК, и вы его ещё не разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас.",
+    "{1} has changed on the PC since you last allowed it. Start the game from its page in RiftWii to be asked again.":
+        "{1} изменился на ПК с тех пор, как вы его разрешили. Запустите игру с её страницы в RiftWii, и RiftWii спросит вас снова.",
+})
 
 
 # The Cheats page's search.

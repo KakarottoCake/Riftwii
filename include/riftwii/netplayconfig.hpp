@@ -29,6 +29,18 @@ struct NetplayConfig {
 // writes nothing (the caller removes it).
 std::string FormatNetplayConfig(const NetplayConfig& config);
 
+// How many controllers the room gave each guest of a GameCube host, in the
+// order of its peer lines: "peer_seats 1 0 2". The setup holds every guest
+// to its number.
+struct PeerSeats {
+    int seats[kNetplayMaxPeers] = {-1, -1, -1};  // -1: the file doesn't say
+    // Whether a guest that asks for `asked` controllers gets them.
+    bool allows(std::size_t peer, unsigned asked) const;
+};
+std::string FormatPeerSeats(const unsigned* seats, std::size_t count);
+// False, and no change, when `line` isn't such a line or isn't whole.
+bool ParsePeerSeats(const char* line, PeerSeats& out);
+
 // Reads a typed dotted IPv4 address with an optional ":port". Missing ports
 // use default_port. The output is always "address:port".
 bool NormalizePeer(const std::string& typed, std::uint16_t default_port, std::string& out, std::string& error);

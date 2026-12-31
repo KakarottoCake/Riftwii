@@ -85,6 +85,11 @@ void ForceNextSync();
 std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy,
                                 const std::vector<NetworkXmlFolder>* known = nullptr);
 
+// Whether the launch must stop because the player has not said yes to this
+// pack as its XML reads now (network_pack_answer). `error` is then what the
+// player reads, translated; the log gets it in English with the pack's path.
+bool RefuseNetworkPack(const PackageChoices& pack, const std::string& xml, std::string& error);
+
 // Launch: copies what the chosen options of the network packs among
 // `packages` need, before the compile reads the card. A server that is
 // not reachable leaves the last copy in use, with a warning. The same

@@ -21,6 +21,7 @@
 
 #include "boot.hpp"
 #include "di.hpp"
+#include "emunandmanage.hpp"
 #include "frontend.hpp"
 #include "gameextras.hpp"
 #include "ios_reload.hpp"
@@ -36,6 +37,7 @@
 #include "netsock.hpp"
 #include "netplayarm.hpp"
 #include "netwire.hpp"
+#include "online.hpp"
 #include "plugins.hpp"
 #include <unistd.h>
 #include "reportsend.hpp"
@@ -134,6 +136,13 @@ void PrepareCrashLogs(const std::string& game_id) {
     // Not SetLaunchExtras: its USB refresh must not run after the probe has
     // already reloaded to the image's cIOS.
     SetLaunchCrashLogs(model.game.crash_logs != "off");
+}
+
+// Exactly 16 hex digits: a typo must not name some other title.
+bool ParseTitleId(const std::string& text, u64& title) {
+    if (text.size() != 16 || text.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+    title = std::strtoull(text.c_str(), nullptr, 16);
+    return true;
 }
 
 }  // namespace
@@ -273,17 +282,30 @@ void RunAutorun() {
             std::string folder, title_text;
             words.next(folder);
             words.next(title_text);
-            // Exactly 16 hex digits: a typo must not copy some other title.
-            char* end = nullptr;
-            const u64 title = std::strtoull(title_text.c_str(), &end, 16);
-            if (title_text.size() != 16 || end == nullptr || *end != '\0' ||
-                title_text.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+            u64 title = 0;
+            if (!ParseTitleId(title_text, title)) {
                 ok = false;
                 error = "returncopy needs an sd:/ folder and a 16-digit channel title ID";
             } else {
                 ok = copy_return_channel_to_emu_nand(folder, title, error);
                 // The copy logs the IOS itself when it copies one.
                 if (ok) logf("  the way back is prepared in %s\n", folder.c_str());
+            }
+        } else if (cmd == "savetowii" || cmd == "savefromwii") {
+            // Settings > Games > Manage emulated NAND's Copy save to Wii and
+            // Copy save from Wii, without its two questions:
+            // savetowii <sd:/folder> <title>.
+            std::string folder, title_text, extra;
+            words.next(folder);
+            words.next(title_text);
+            u64 title = 0;
+            if (folder.compare(0, 4, "sd:/") != 0 || !ParseTitleId(title_text, title) || words.next(extra)) {
+                ok = false;
+                error = cmd + " needs an sd:/ folder and a 16-digit title ID";
+            } else {
+                const CardWriteHold hold;
+                ok = emunand_manager_action(folder, cmd == "savetowii" ? EmuNandAction::SaveToWii : EmuNandAction::SaveToEmulated,
+                                            title, error);
             }
         } else if (cmd == "netshares") {
             NetWaitForBackground();
@@ -360,6 +382,8 @@ void RunAutorun() {
             } else {
                 PackageSelection selection;
                 selection.xml_sd_path = sd_path;
+                // A test names its packs: that is the yes to a network one.
+                if (is_network_pack(sd_path)) selection.accepted_hash = pack_xml_hash(ReadPackText(sd_path));
                 packages.push_back(selection);
                 ok = recompile(error);
                 if (!ok) packages.pop_back();
@@ -424,6 +448,7 @@ void RunAutorun() {
                          state.model.choice_name(i, o).c_str());
                 }
             }
+            for (const std::size_t pack : state.model.network_packs_to_confirm()) state.model.accept_network_pack(pack);
             const std::vector<PackageChoices> selections = state.model.selections();
             PrepareLaunchExtras(state);  // the game's cheats and video settings
             if (state.game_id.empty()) {

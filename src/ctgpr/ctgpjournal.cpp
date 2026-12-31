@@ -133,6 +133,13 @@ struct Entry {
     std::vector<std::uint8_t> data;
 };
 
+// Whether an entry's head is one the update writes: a whole chunk of the
+// pack, or its shorter last one.
+bool entry_fits(std::uint64_t offset, std::uint32_t length, std::uint64_t pack_size) {
+    return offset < pack_size && offset % kCtgpJournalChunkBytes == 0 &&
+           length == std::min<std::uint64_t>(kCtgpJournalChunkBytes, pack_size - offset);
+}
+
 enum class EntryRead { Ok, Torn, Bad, BadSum, ReadError };
 
 // Reads the entry at `pos` of a journal `size` bytes long. Torn: the file
@@ -148,8 +155,7 @@ EntryRead read_entry(std::FILE* f, std::uint64_t pos, std::uint64_t size, std::u
     if (std::fread(head, 1, sizeof head, f) != sizeof head) return EntryRead::ReadError;
     e.offset = get64(head);
     length = be32(head + 8);
-    if (length == 0 || length > kCtgpJournalChunkBytes || e.offset > pack_size || length > pack_size - e.offset)
-        return EntryRead::Bad;
+    if (!entry_fits(e.offset, length, pack_size)) return EntryRead::Bad;
     if (size - pos < sizeof head + length + 4) return EntryRead::Torn;
     if (!try_resize(e.data, length)) return EntryRead::ReadError;
     std::uint8_t tail[4];
@@ -284,16 +290,19 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
     // Nothing goes back into a pack this journal wasn't made for: after
     // CTGP-R was installed again, a pack of the same size holds other bytes
     // (jelly.bin's are even encrypted for other file times).
-    if ((be32(header + 20) & kFlagIdentity) != 0) {
-        if (!pack.identity.known) {
-            error = "the pack file could not be identified, so the journal is not played back into it";
-            return CtgpJournalRecovery::Failed;
-        }
-        if (std::memcmp(header + 24, pack.identity.bytes.data(), pack.identity.bytes.size()) != 0) {
-            error = "the journal was made for another copy of the pack file (was CTGP-R installed again?), so "
-                    "nothing was put back";
-            return CtgpJournalRecovery::Failed;
-        }
+    // Every journal names its pack: begin makes none without an identity.
+    if ((be32(header + 20) & kFlagIdentity) == 0) {
+        error = "the journal doesn't say which pack file it was made for, so nothing was put back";
+        return CtgpJournalRecovery::Failed;
+    }
+    if (!pack.identity.known) {
+        error = "the pack file could not be identified, so the journal is not played back into it";
+        return CtgpJournalRecovery::Failed;
+    }
+    if (std::memcmp(header + 24, pack.identity.bytes.data(), pack.identity.bytes.size()) != 0) {
+        error = "the journal was made for another copy of the pack file (was CTGP-R installed again?), so "
+                "nothing was put back";
+        return CtgpJournalRecovery::Failed;
     }
     // Which chunks the journal covers, from the entries' heads alone, then
     // the content samples outside them: all before the first write.
@@ -315,7 +324,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         }
         const std::uint64_t offset = get64(head);
         const std::uint32_t length = be32(head + 8);
-        if (length == 0 || length > kCtgpJournalChunkBytes || offset > pack_size || length > pack_size - offset) {
+        if (!entry_fits(offset, length, pack_size)) {
             if (!confirmed_only && unwritten_tail(f, at, size, pack_size)) break;  // the last append, never written
             error = "the journal is damaged";
             return CtgpJournalRecovery::Failed;
@@ -325,8 +334,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
             error = "the journal is damaged";
             return CtgpJournalRecovery::Failed;
         }
-        for (std::uint64_t c = offset / kCtgpJournalChunkBytes; c <= (offset + length - 1) / kCtgpJournalChunkBytes; c++)
-            covered.add(c);
+        covered.add(offset / kCtgpJournalChunkBytes);
         at += kEntryOverhead + length;
     }
     // The confirmed bytes end exactly at an entry's end: anything left over
@@ -643,6 +651,11 @@ bool CtgpPackJournal::begin(const std::string& path, const CtgpPackIo& pack, std
     case Presence::Absent:
         break;
     }
+    // A journal that does not name its pack is never played back.
+    if (!pack.identity.known) {
+        error = "the pack file could not be identified";
+        return false;
+    }
     // Everything the writes will need, before the file exists: a pack too
     // large for the memory left fails here, cleanly, with nothing written.
     const std::uint64_t chunks = chunk_count(pack_size);
@@ -660,10 +673,8 @@ bool CtgpPackJournal::begin(const std::string& path, const CtgpPackIo& pack, std
     put32(header + 4, kVersion);
     put64(header + 8, pack_size);
     put32(header + 16, kCtgpJournalChunkBytes);
-    if (pack.identity.known) {
-        put32(header + 20, kFlagIdentity);
-        std::memcpy(header + 24, pack.identity.bytes.data(), pack.identity.bytes.size());
-    }
+    put32(header + 20, kFlagIdentity);
+    std::memcpy(header + 24, pack.identity.bytes.data(), pack.identity.bytes.size());
     put32(header + kSampleCountAt, kSamples);
     for (std::uint32_t i = 0; i < kSamples; i++) {
         std::uint64_t offset = 0;

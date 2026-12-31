@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace riftwii::gcrouter {
 
@@ -139,6 +140,25 @@ std::uint16_t granted(const std::uint8_t* data, unsigned size, std::uint16_t por
 // 0 when granted() is 0.
 unsigned granted_seconds(const std::uint8_t* data, unsigned size, std::uint16_t port);
 bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip);
+
+// The ports RiftWii had a router open and hasn't closed: a game that starts
+// never comes back to close its own, so the next start of RiftWii does
+// (sd:/riftwii/open-ports.txt, a line each: "upnp 53780 1790000000", or
+// "pmp", with the Wii's clock in seconds when it was opened).
+struct OpenPort {
+    bool upnp = false;
+    std::uint16_t port = 0;
+    std::uint32_t opened = 0;
+};
+constexpr std::size_t max_open_ports = 8;
+// The whole lines of `text`, at most max_open_ports of them. One older than
+// `lease`, or from later than `now`, is left out: the router has closed it,
+// or the clock was changed and nobody knows.
+std::vector<OpenPort> parse_open_ports(std::string_view text, std::uint32_t now);
+std::string format_open_ports(const std::vector<OpenPort>& ports);
+// Adds `port`, or renews the time of the one there. The oldest makes room.
+void add_open_port(std::vector<OpenPort>& ports, const OpenPort& port);
+void drop_open_port(std::vector<OpenPort>& ports, bool upnp, std::uint16_t port);
 
 }  // namespace riftwii::gcrouter
 

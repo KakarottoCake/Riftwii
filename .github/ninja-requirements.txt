@@ -1,0 +1,4 @@
+# ninja for CI's host test jobs, when Ubuntu's package mirror can't be
+# reached (.github/workflows/ci.yml). One exact file, by its SHA-256: the
+# Linux x86-64 wheel. To move to a newer one, change both together.
+ninja==1.13.2 --hash=sha256:65a24341b5ac09fcadcc37082660be40a94174e51a937fabf6e2cae26225fa2c

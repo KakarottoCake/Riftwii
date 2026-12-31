@@ -19,7 +19,10 @@
 // server no longer has are removed from a mirrored folder, so a folder
 // patch never picks up a stale file. `keep` protects folders (save
 // folders): one the card already has is left alone, one it lacks is copied
-// once, so a save starts from the PC's and lives on the card after.
+// once, so a save starts from the PC's and lives on the card after. The
+// card remembers them (remember_saves), so a folder that ever held a pack's
+// saves stays protected when another pack, or a newer version of the same
+// one, copies the folder around it.
 namespace riftwii::riifs {
 
 struct LocalEntry {
@@ -40,6 +43,10 @@ public:
     virtual bool write(const std::uint8_t* data, std::size_t length) = 0;
     virtual bool end_file(bool keep) = 0;                     // close; delete when !keep
     virtual bool remove(const std::string& path) = 0;         // a file, or a folder and all it holds; true when absent
+    // A small file's bytes; false when it is there but can't be read, or is
+    // bigger than `cap`. One that isn't there is true with `exists` false.
+    virtual bool read_file(const std::string& path, std::size_t cap, std::string& out, bool& exists) = 0;
+    virtual bool append_file(const std::string& path, const std::string& text) = 0;  // created when missing
     // Bytes the card has room for; UINT64_MAX when it cannot say.
     virtual std::uint64_t free_bytes() { return UINT64_MAX; }
 };
@@ -57,14 +64,40 @@ struct SyncStats {
     std::uint64_t bytes = 0;       // copied bytes
     std::uint32_t removed = 0;     // local entries the server no longer has
     std::uint32_t missing = 0;     // items the server does not have
+    std::uint32_t too_big = 0;     // files past SyncOptions::max_file_bytes
+    std::uint32_t too_many = 0;    // files past SyncOptions::max_files
+    std::uint32_t kept = 0;        // files and folders left alone for being the card's saves
 };
 
 struct SyncOptions {
     bool force = false;
-    std::vector<std::string> keep;  // server folders copied only while the card lacks them
+    // Server folders copied only while the card lacks them, besides those
+    // remember_saves noted.
+    std::vector<std::string> keep;
+    // For what the folders list (0: no limit): a file bigger than this, and
+    // every file after this many, is left on the PC, and the card's copy of
+    // it goes as if the PC didn't have it. The copy goes on.
+    std::uint64_t max_file_bytes = 0;
+    std::uint32_t max_files = 0;
     // After every file; `current` is its server path. Return false to stop.
     std::function<bool(const SyncStats&, const std::string& current)> progress;
+    // After the listing of a folder (a server path) that has names the card
+    // can't take (name_ok), with how many. Those files and folders are left
+    // on the PC, as if it didn't have them; the copy goes on.
+    std::function<void(const std::string& folder, std::size_t names)> left_out;
 };
+
+// The list of the folders under `local_root` that packs keep saves in, one
+// server path a line: a file beside `local_root`, not in it, so no server
+// path names it. Only RiftWii writes it.
+std::string saves_list_path(const std::string& local_root);
+constexpr std::size_t kMaxSavesList = 64 * 1024;  // bytes
+// Adds the save folders of a launch (server paths) to that list, before
+// anything is copied and also when the server can't be reached: the game
+// saves on the card either way. A folder savegame_folder_allowed refuses
+// holds no saves and is left out. False when the card couldn't take them.
+bool remember_saves(LocalStore& local, const std::string& local_root, const std::vector<std::string>& folders,
+                    std::string& error);
 
 // Copies `items` from the server to `local_root`. `stats` is added to, never
 // reset, so calls in a row add up.

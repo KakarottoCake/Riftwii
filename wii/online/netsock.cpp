@@ -887,6 +887,9 @@ std::vector<NetServer> DiscoverServers(std::uint16_t port, int timeout_ms) {
             bool seen = false;
             for (const NetServer& f : found) seen = seen || (f.ip == server.ip && f.port == server.port);
             if (!seen) found.push_back(server);
+            // One device can answer for any number of ports, and the pack
+            // list asks each server found.
+            if (found.size() >= kMaxDiscoveredServers) break;
         }
         if (!found.empty()) break;
     }
@@ -953,12 +956,20 @@ bool SocketTransport::send(const void* data, std::size_t length) {
     const auto* p = static_cast<const std::uint8_t*>(data);
     // A server that stops reading must not hold the send for ever: the time
     // limit counts from the last bytes that went out, so a long send that
-    // keeps moving is never cut, and EAGAIN after a ready poll can't loop.
+    // keeps moving is cut only by a deadline its caller set, and EAGAIN after
+    // a ready poll can't loop.
     u64 progress_at = gettime();
     while (length > 0 && socket_ >= 0) {
-        const u64 waited = diff_msec(progress_at, gettime());
+        const u64 now = gettime();
+        const u64 waited = diff_msec(progress_at, now);
         if (waited >= static_cast<u64>(timeout_ms_)) return false;
-        if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
+        int wait_ms = timeout_ms_ - static_cast<int>(waited);
+        if (send_deadline_ != 0) {
+            if (now >= send_deadline_) return false;
+            const u64 left_ms = ticks_to_millisecs(send_deadline_ - now);
+            if (left_ms < static_cast<u64>(wait_ms)) wait_ms = static_cast<int>(left_ms);
+        }
+        if (!wait_for(socket_, POLLOUT, wait_ms)) return false;
         const s32 n = ios_send_once(socket_, p, length);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
@@ -987,10 +998,26 @@ bool SocketTransport::send_some(const void* data, std::size_t max, std::size_t& 
     return false;
 }
 
+void SocketTransport::set_time_limit(int limit_ms) {
+    limit_ms_ = limit_ms;
+    limit_from_ = gettime();
+}
+
+bool SocketTransport::time_is_up() const {
+    return limit_ms_ > 0 && diff_msec(limit_from_, gettime()) >= static_cast<u64>(limit_ms_);
+}
+
+int SocketTransport::next_wait_ms() const {
+    if (limit_ms_ <= 0) return timeout_ms_;
+    const u64 spent = diff_msec(limit_from_, gettime());
+    if (spent >= static_cast<u64>(limit_ms_)) return 0;
+    return std::min(timeout_ms_, limit_ms_ - static_cast<int>(spent));
+}
+
 bool SocketTransport::receive(void* data, std::size_t length) {
     auto* p = static_cast<std::uint8_t*>(data);
     while (length > 0 && socket_ >= 0) {
-        if (!wait_for(socket_, POLLIN, timeout_ms_)) return false;
+        if (time_is_up() || !wait_for(socket_, POLLIN, next_wait_ms())) return false;
         const s32 n = net_recv(socket_, p, static_cast<s32>(length > 0x8000 ? 0x8000 : length), 0);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
@@ -998,6 +1025,11 @@ bool SocketTransport::receive(void* data, std::size_t length) {
         length -= static_cast<std::size_t>(n);
     }
     return length == 0;
+}
+
+bool SocketTransport::wait_for_answer(int wait_ms) {
+    std::uint32_t revents = 0;
+    return socket_ < 0 || poll_for(socket_, POLLIN, wait_ms, revents) != 0;
 }
 
 bool SocketTransport::receive_some(void* data, std::size_t max, std::size_t& got) {

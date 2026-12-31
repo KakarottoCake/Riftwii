@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace riftwii {
 namespace {
@@ -278,6 +279,62 @@ bool apply_ocarina(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded
 
 }  // namespace
 
+const MemoryRegion* overlapped_region(const std::vector<MemoryRegion>& regions, std::uint32_t start, std::uint32_t length) {
+    const std::uint64_t end = std::uint64_t{start} + length;
+    for (const MemoryRegion& r : regions) {
+        if (start < std::uint64_t{r.address} + r.length && end > r.address) return &r;
+    }
+    return nullptr;
+}
+
+bool HeldWrites::read(std::uint32_t address, std::uint8_t* out, std::size_t length) {
+    if (!memory_.read(address, out, length)) return false;
+    const std::uint64_t end = std::uint64_t{address} + length;
+    for (const Waiting& w : waiting_) {
+        const std::uint64_t from = std::max(w.address, address);
+        const std::uint64_t to = std::min(std::uint64_t{w.address} + w.bytes.size(), end);
+        if (from < to) std::memcpy(out + (from - address), w.bytes.data() + (from - w.address), static_cast<std::size_t>(to - from));
+    }
+    return true;
+}
+
+bool HeldWrites::write(std::uint32_t address, const std::uint8_t* bytes, std::size_t length) {
+    const std::uint32_t size = static_cast<std::uint32_t>(length);
+    if (overlapped_region(held_, address, size) == nullptr) return memory_.write(address, bytes, length);
+    std::vector<MemoryRegion> whole;
+    std::vector<MemoryRegion> now;
+    std::vector<MemoryRegion> later;
+    if (!try_push_back(whole, MemoryRegion{address, size}) || !try_subtract_memory_regions(whole, held_, now) ||
+        !try_subtract_memory_regions(whole, now, later)) {
+        return false;
+    }
+    // Everything that needs memory comes first, so a write there is no room
+    // for changes nothing.
+    std::vector<Waiting> kept;
+    if (!try_reserve(kept, later.size())) return false;
+    for (const MemoryRegion& part : later) {
+        Waiting w{part.address, {}};
+        if (!try_resize(w.bytes, part.length)) return false;
+        std::memcpy(w.bytes.data(), bytes + (part.address - address), part.length);
+        kept.push_back(std::move(w));
+    }
+    const std::size_t before = waiting_.size();
+    if (!try_append(waiting_, std::make_move_iterator(kept.begin()), std::make_move_iterator(kept.end()))) return false;
+    for (const MemoryRegion& part : now) {
+        if (memory_.write(part.address, bytes + (part.address - address), part.length)) continue;
+        waiting_.erase(waiting_.begin() + static_cast<std::ptrdiff_t>(before), waiting_.end());
+        return false;
+    }
+    return true;
+}
+
+bool HeldWrites::release() const {
+    for (const Waiting& w : waiting_) {
+        if (!memory_.write(w.address, w.bytes.data(), w.bytes.size())) return false;
+    }
+    return true;
+}
+
 std::uint32_t memory_patch_target(const MemoryPatch& p) {
     std::uint32_t address = static_cast<std::uint32_t>(p.offset);
     if ((address & 0xE0000000u) == 0xC0000000u) address -= 0x40000000u;
@@ -411,8 +468,32 @@ bool PatchedCode::join(MemoryAccess& memory) {
     return true;
 }
 
-std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion>& regions,
-                                                   const std::vector<MemoryRegion>& exclusions) {
+namespace {
+
+// How subtract_regions asks for memory: checked, or straight from the
+// library (which stops RiftWii when there is none).
+struct CheckedGrowth {
+    template <typename T>
+    static bool reserve(std::vector<T>& v, std::size_t count) { return try_reserve(v, count); }
+    template <typename T>
+    static bool push(std::vector<T>& v, const T& value) { return try_push_back(v, value); }
+};
+struct LibraryGrowth {
+    template <typename T>
+    static bool reserve(std::vector<T>& v, std::size_t count) {
+        v.reserve(count);
+        return true;
+    }
+    template <typename T>
+    static bool push(std::vector<T>& v, const T& value) {
+        v.push_back(value);
+        return true;
+    }
+};
+
+template <typename Growth>
+bool subtract_regions(const std::vector<MemoryRegion>& regions, const std::vector<MemoryRegion>& exclusions,
+                      std::vector<MemoryRegion>& result) {
     struct Interval {
         std::uint64_t begin;
         std::uint64_t end;
@@ -420,7 +501,7 @@ std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion
     constexpr std::uint64_t kAddressEnd = std::uint64_t{1} << 32;
 
     std::vector<Interval> blocked;
-    blocked.reserve(exclusions.size());
+    if (!Growth::reserve(blocked, exclusions.size())) return false;
     for (const MemoryRegion& r : exclusions) {
         if (r.length == 0) continue;
         const std::uint64_t begin = r.address;
@@ -431,7 +512,7 @@ std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion
         return a.begin != b.begin ? a.begin < b.begin : a.end < b.end;
     });
     std::vector<Interval> merged;
-    merged.reserve(blocked.size());
+    if (!Growth::reserve(merged, blocked.size())) return false;
     for (const Interval& next : blocked) {
         if (merged.empty() || next.begin > merged.back().end) {
             merged.push_back(next);
@@ -440,7 +521,6 @@ std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion
         }
     }
 
-    std::vector<MemoryRegion> result;
     for (const MemoryRegion& r : regions) {
         if (r.length == 0) continue;
         const std::uint64_t begin = r.address;
@@ -450,17 +530,35 @@ std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion
             if (cut.end <= cursor) continue;
             if (cut.begin >= end) break;
             if (cut.begin > cursor) {
-                result.push_back({static_cast<std::uint32_t>(cursor),
-                                  static_cast<std::uint32_t>(cut.begin - cursor)});
+                const MemoryRegion left{static_cast<std::uint32_t>(cursor), static_cast<std::uint32_t>(cut.begin - cursor)};
+                if (!Growth::push(result, left)) return false;
             }
             if (cut.end > cursor) cursor = std::min(cut.end, end);
             if (cursor == end) break;
         }
         if (cursor < end) {
-            result.push_back({static_cast<std::uint32_t>(cursor), static_cast<std::uint32_t>(end - cursor)});
+            const MemoryRegion left{static_cast<std::uint32_t>(cursor), static_cast<std::uint32_t>(end - cursor)};
+            if (!Growth::push(result, left)) return false;
         }
     }
+    return true;
+}
+
+}  // namespace
+
+std::vector<MemoryRegion> subtract_memory_regions(const std::vector<MemoryRegion>& regions,
+                                                   const std::vector<MemoryRegion>& exclusions) {
+    std::vector<MemoryRegion> result;
+    subtract_regions<LibraryGrowth>(regions, exclusions, result);
     return result;
+}
+
+bool try_subtract_memory_regions(const std::vector<MemoryRegion>& regions, const std::vector<MemoryRegion>& exclusions,
+                                 std::vector<MemoryRegion>& out) {
+    out.clear();
+    if (subtract_regions<CheckedGrowth>(regions, exclusions, out)) return true;
+    out.clear();
+    return false;
 }
 
 bool apply_memory_patches(const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,

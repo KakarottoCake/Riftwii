@@ -104,6 +104,14 @@ struct LogFile {
 };
 
 int main() {
+    // A message is one printable line, whatever the game printed.
+    {
+        LogFile log;
+        log.add(1, "one\ntwo\x1b[5A\x7f %s", {0}, {"a\x01z"});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_TRUE(has(text, "one two?[5A? \"a?z\""));
+    }
     {
         LogFile log;
         log.add(0, "RiftWii USB controller diagnostic", {0x054C0268, GCAD_HID_WAKE, 17});
@@ -301,6 +309,28 @@ int main() {
         EXPECT_TRUE(has(text, "20 07 94 xx xx xx xx xx 01"));
         EXPECT_TRUE(has(text, "0e 04 01 03 0c 00"));
     }
+    // Answers and events about an address keep its last byte only: the
+    // Wii's own (Read BD_ADDR) and a controller's.
+    {
+        LogFile log;
+        log.pro(1, 1);
+        log.pro(9, 4);
+        for (const unsigned command : {0x1009u, 0x040Bu, 0x040Cu, 0x040Du, 0x040Eu}) {
+            log.packet(0.5, RTWLOG_BT_EVENT, 0, 0, 0,
+                       {0x0E, 0x0A, 0x01, static_cast<std::uint8_t>(command), static_cast<std::uint8_t>(command >> 8), 0x00, 0x93,
+                        0x11, 0x22, 0x33, 0x44, 0x55});
+        }
+        log.packet(0.6, RTWLOG_BT_EVENT, 0, 0, 0, {0x20, 0x07, 0x94, 0x11, 0x22, 0x33, 0x44, 0x55, 0x01});
+        log.packet(0.7, RTWLOG_BT_EVENT, 0, 0, 0, {0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00});
+        log.packet(0.8, RTWLOG_BT_EVENT, 0, 0, 0, {0x0E, 0x01});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_FALSE(has(text, "11 22"));
+        EXPECT_TRUE(has(text, "Read BD_ADDR, status 0x00: 0e 0a 01 09 10 00 93 xx xx xx xx xx"));
+        EXPECT_TRUE(has(text, "Link Key Request Reply, status 0x00: 0e 0a 01 0b 04 00 93 xx xx xx xx xx"));
+        EXPECT_TRUE(has(text, "20 07 94 xx xx xx xx xx 01"));
+        EXPECT_TRUE(has(text, "0e 04 01 03 0c 00"));
+    }
     // A Pro Controller recognised late: what the translator did around the
     // game's reporting mode requests, and the extension's data format.
     {
@@ -357,6 +387,15 @@ int main() {
         EXPECT_EQ(riftwii::find_extension_tables(spans), 0x80290100u);
         data[answers + 48 + 256 * 8 + 3] = data[answers + 48 + 256 * 8 + 4];
         EXPECT_EQ(riftwii::find_extension_tables(spans), 0u);
+    }
+
+    // A width or precision of more than two digits is cut to two.
+    {
+        LogFile log;
+        log.add(0, "wide %2000000000d|%.1000000000d|%-010d|%08x|%5d", {7, 7, 7, 0x1234, 7});
+        std::string text, error;
+        EXPECT_TRUE(riftwii::describe_wpad_log(log.bytes.data(), log.bytes.size(), text, error));
+        EXPECT_TRUE(has(text, "wide " + std::string(19, ' ') + "7|0000000007|7         |00001234|    7"));
     }
 
     // Not a log, or another version: refused with a reason.

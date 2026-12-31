@@ -22,6 +22,7 @@
 #include "gcadapter.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
+#include "keepaccess.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "disclight.hpp"
@@ -473,7 +474,8 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         const bool on_usb = riftwii::is_usb_path(path);
         // Hardware access, as the Homebrew Channel leaves it for an app that
         // asks for it (<ahb_access/>), carried over to the new IOS.
-        if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Homebrew app");
+        keepaccess_change es_change{};
+        if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Homebrew app", &es_change);
         release_wii_remotes();  // Bluetooth stops before its IOS goes
         logf("Homebrew app: on a fresh IOS58\n");
         LogClose();
@@ -485,9 +487,12 @@ bool StartHomebrewApp(const std::string& path, const std::string& command_line, 
         USB_Deinitialize();
         libogc_sd_stop();
         std::string reload_error;
-        if (reload_ios(58, reload_error, true) == ReloadResult::Terminal) halt_after_terminal_reload();
+        const ReloadResult reloaded = reload_ios(58, reload_error, true);
+        if (reloaded == ReloadResult::Terminal) halt_after_terminal_reload();
         const bool card = libogc_sd_start() && fatMountSimple("sd", sd_interface());
         if (card) LogReopen();
+        if (reloaded == ReloadResult::Failed || reloaded == ReloadResult::NotInstalled)
+            undo_keep_hardware_access("Homebrew app", &es_change);
         logf("Homebrew app: IOS%d rev %d now%s\n", IOS_GetVersion(), IOS_GetRevision(),
              reload_error.empty() ? "" : (" (" + reload_error + ")").c_str());
         // The app is read again on the new IOS: on a Wii U the copy read

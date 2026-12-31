@@ -186,6 +186,7 @@
 #include "netsock.hpp"
 #include "riftwii/gclan.hpp"
 #include "netshares.hpp"
+#include "portmap.hpp"
 #include "netlaunch.hpp"
 #include "sharednandfind.hpp"
 #include "emunandmanage.hpp"
@@ -4633,6 +4634,28 @@ static bool TurnOffEmptyPacks(FrontendState& state)
 	return true;
 }
 
+// Mods copied from a PC play only with the player's yes to their XML as it
+// is now: asked for one that was never allowed (choices saved before this
+// was asked, a launch file), or that changed on the PC since. False: stay
+// here. The yes is saved with the game's choices.
+static bool ConfirmNetworkPacks(FrontendState& state)
+{
+	for (const std::size_t i : state.model.network_packs_to_confirm()) {
+		const riftwii::LaunchPackage& p = state.model.packages[i];
+		const bool changed = !p.accepted_hash.empty();
+		const std::string name = FlatCapped(PackLabel(p), 80);
+		std::string text = changed ? tr("{1} has changed on the PC since you last allowed it. Play with it only if you trust that PC.", {name})
+					   : tr("{1} is copied from a PC on your network. Play with it only if you trust that PC.", {name});
+		if (riftwii::pack_can_carry_code(p.package)) text += std::string(" ") + tr("It can run its own code in the game.");
+		const bool play = ShowPopupSafeFirst(tr("This mod comes from a PC"), text, tr("Not now"), tr("Play")) == 1;
+		logf("Start: %s %s: the player %s\n", p.file.c_str(), changed ? "changed on its PC" : "comes from a PC and was not allowed yet",
+			play ? "allowed it" : "did not allow it");
+		if (!play) return false;
+		state.model.accept_network_pack(i);
+	}
+	return true;
+}
+
 // A game's small cover at (x, y), `w` x `h`: its cover when one is kept,
 // else its colour with a disc on it. Drawn in a popup, over the page.
 class SmallCover : public GuiElement {
@@ -7754,6 +7777,17 @@ static bool RemoveNetplayFiles()
 	return true;
 }
 
+// What a failed request to the emulated NAND manager says on screen.
+static std::string EmulatedNandFailureText(riftwii::wii::EmuNandFailure failure)
+{
+	using riftwii::wii::EmuNandFailure;
+	if (failure == EmuNandFailure::Refused)
+		return tr("The Wii did not allow this change. Nothing was changed. See session.log for details.");
+	if (failure == EmuNandFailure::Unchanged)
+		return tr("The action could not be done. Nothing was changed. See session.log for details.");
+	return tr("The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details.");
+}
+
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
 	std::uint64_t title, const std::string& label)
 {
@@ -7774,15 +7808,16 @@ static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNa
 		tr("Cancel"), tr("Write to Wii")) != 1) return false;
 	bool ok = false;
 	std::string error;
+	EmuNandFailure failure = EmuNandFailure::Unchanged;
 	{
 		const CardWriteHold hold;
 		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
 		ResumeGui();
-		ok = emunand_manager_action(folder, action, title, error);
+		ok = emunand_manager_action(folder, action, title, error, &failure);
 		HaltGui();
 		forget_sd_layout();
 	}
-	ShowPopup(label, ok ? tr("Done.") : tr("The action could not finish. A save may have been partly copied. Backups stay in the emulated NAND folder. See session.log for details."), tr("OK"));
+	ShowPopup(label, ok ? std::string(tr("Done.")) : EmulatedNandFailureText(failure), tr("OK"));
 	return ok;
 }
 
@@ -7923,14 +7958,16 @@ static bool MenuOneMii(const std::string& folder, const std::string& name, std::
 		}
 		bool ok = false;
 		std::string error;
+		EmuNandFailure failure = EmuNandFailure::Unchanged;
 		{
 			const CardWriteHold hold;
 			RunBehindBox(tr("Miis"), tr("Working..."), [&] {
-				ok = emunand_manager_change_mii(folder, change, slot, error);
+				ok = emunand_manager_change_mii(folder, change, slot, error, &failure);
 			});
 		}
 		if (!ok) {
-			ShowPopup(label, tr("The Mii could not be changed. See session.log for the reason."), tr("OK"));
+			ShowPopup(label, failure == EmuNandFailure::Refused ? EmulatedNandFailureText(failure)
+				: std::string(tr("The Mii could not be changed. See session.log for the reason.")), tr("OK"));
 			return false;
 		}
 		changed = true;
@@ -9505,6 +9542,14 @@ static int MenuSource(FrontendState& state)
 		RestartIfOutOfMemory();
 		riftwii::wii::StartDriveScan();
 		PollMenuDiscCover();
+		// Once a start: a game that hosted can't close its port on the
+		// router, so RiftWii does when it is back. Before the share scan,
+		// which waits for the network's worker.
+		static bool portsClosed = false;
+		if (!portsClosed && !g_scanning && !g_sdGone && !g_sdRemovalPending && !riftwii::wii::NetBackgroundBusy()) {
+			portsClosed = true;
+			riftwii::wii::CloseLeftOpenPorts();
+		}
 		// Drive discovery owns the card and network first. Start before the
 		// optional art downloads so those cannot keep the share scan waiting.
 		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
@@ -18349,6 +18394,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 				if (!p.valid) say("This XML cannot be read; fix it on the card and come back.");
 				else if (lockedOut) say(CtgprModsNote());
 				else changed = state.model.set_enabled(ref.pkg, !p.enabled);
+				if (changed && p.enabled) state.model.accept_network_pack(ref.pkg);
 				if (!changed && p.valid && !lockedOut) say("This pack cannot be turned on.");
 				// The game gets one SD card: a code build turned on turns off
 				// the ones on another card (another .raw image, or the SD card).
@@ -20845,6 +20891,8 @@ static int MenuHome(FrontendState& state)
 				}
 			} else if (!TurnOffEmptyPacks(state)) {
 				// stays on the page, the pack as it was
+			} else if (!ConfirmNetworkPacks(state)) {
+				// Not now: stays on the page, the pack as it was
 			} else if (state.use_usb && state.usb_catalog.cios == riftwii::CiosReadiness::Missing) {
 				// No cIOS in any candidate slot: refuse while the remedy is
 				// still readable on screen. Every USB game needs it, a
@@ -22429,6 +22477,8 @@ static bool MenuAppStore(bool& checkUpdate, const std::string& gameId, const std
 	request.console = riftwii::wii::is_wii_u() ? RWP_CONSOLE_VWII : RWP_CONSOLE_WII;
 	std::snprintf(request.game_id, sizeof(request.game_id), "%s", gameId.c_str());
 	std::snprintf(request.game_name, sizeof(request.game_name), "%s", gameName.c_str());
+	std::snprintf(request.running_dol, sizeof(request.running_dol), "%s", riftwii::wii::SelfDolPath().c_str());
+	std::snprintf(request.plugins_folder, sizeof(request.plugins_folder), "%s", riftwii::wii::plugin::Directory().c_str());
 	std::string message;
 	const int32_t result = riftwii::wii::plugin::Launch("appstore", &request, sizeof(request), message);
 	// Its code and memory go back as soon as it is closed.
@@ -25448,16 +25498,20 @@ static bool CheckCtgpUpdateServer(riftwii::wii::CtgpUpdater& updater, riftwii::C
 // Downloads the update the check offered to sd:/ctgpr/update.dif. `heading`
 // is the box's first line ("Update 2: downloading..."). True when it is
 // there to install; on a failure `error` says why, and the player has been
-// told when the file was set aside, or (`say_failure`) of any failure. Called and returns with the GUI halted.
+// told when the file was set aside, or (`say_failure`) of any failure. The
+// player may cancel it (updater.stopped()), which is no failure and says
+// nothing. Called and returns with the GUI halted.
 static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii::CtgpCheckReply& reply,
 	const std::string& heading, bool say_failure, std::string& error)
 {
 	bool ok;
 	{
 		ProgressBar bar(56, 280, 528);
-		PopupBox box(tr("Updating CTGP-R"), heading + "\n" + tr("Working out the time left..."));
+		PopupBox box(tr("Updating CTGP-R"), heading + "\n" + tr("Working out the time left..."), "", tr("Cancel"));
+		box.CenterCancel();
 		box.AddProgress(&bar);
-		// The power button waits while the download is written to the card.
+		// The power button waits while the download is written to the card;
+		// it ends the download too, so the wait is short.
 		const riftwii::wii::CardWriteHold hold;
 		const CtgpUpdateScreenLit lit;
 		ResumeGui();
@@ -25480,11 +25534,26 @@ static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii
 				ResumeGui();
 				return true;
 			},
+			[&] {
+				HaltGui();
+				const bool stop = box.Pressed() || ExitRequested;
+				if (stop) box.SetBody(tr("Stopping..."));
+				ResumeGui();
+				return stop;
+			},
 			error);
 		HaltGui();
 		box.Close();
 	}
-	if (!ok && updater.offer_changed()) {
+	if (updater.stopped() && ExitRequested) {
+		// The GUI thread turns the Wii off, now that nothing is written.
+		logf("CTGP-R update: the download was stopped by the power button\n");
+		ResumeGui();
+		while (true) usleep(THREAD_SLEEP);
+	}
+	if (!ok && updater.stopped()) {
+		logf("CTGP-R update: the player stopped the download\n");
+	} else if (!ok && updater.offer_changed()) {
 		// Not a fault: the server's offer changed after the player agreed
 		// (none now, or another size). Nothing was downloaded.
 		logf("CTGP-R update: nothing downloaded: %s\n", error.c_str());
@@ -25922,6 +25991,8 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			const bool first = chain.steps().empty();
 			if (!DownloadCtgpUpdate(updater, reply, tr("Update {1}: downloading...", {number}), first, error)) {
 				if (!list_trouble.empty() && !updater.channel_installs()) list_reason = 3;
+				// As "Not now": CTGP-R starts on what is installed.
+				if (updater.stopped()) break;
 				if (updater.channel_installs()) {
 					channel_form = true;
 					channel_rest = true;

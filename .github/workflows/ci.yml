@@ -58,9 +58,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-      # For the theme pictures' test, which skips itself without it.
+      # For the theme pictures' test, which skips itself without it. One
+      # exact file, by its SHA-256 (.github/pillow-requirements.txt).
       - name: Install Pillow
-        run: python3 -m pip install --user --break-system-packages Pillow
+        run: |
+          python3 -m pip install --user --break-system-packages --only-binary :all: --require-hashes -r .github/pillow-requirements.txt
       - name: Test
         run: |
           failed=0
@@ -89,13 +91,16 @@ jobs:
       - &host-dependencies
         name: Install host build dependencies
         run: |
-          python3 -m pip install --user --break-system-packages Pillow
+          # Pillow, for the theme picture test, which is skipped without it.
+          if ! python3 -c "import PIL" 2>/dev/null; then
+            { sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil; } || echo "apt failed; no Pillow"
+          fi
           if command -v ninja >/dev/null && [ -f /usr/include/zlib.h ]; then
             echo "ninja and zlib are on the runner already"
           elif ! { sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build zlib1g-dev; }; then
             echo "apt failed; ninja from pip"
             [ -f /usr/include/zlib.h ] || { echo "zlib headers missing too"; exit 1; }
-            python3 -m pip install --user --break-system-packages ninja
+            python3 -m pip install --user --break-system-packages --only-binary :all: --require-hashes -r .github/ninja-requirements.txt
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
       # As docs/DEVELOPING.md builds it: no build type.
@@ -390,7 +395,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       # Committed files a script writes from inputs in the repository: each is
       # written again here and must come out the same, so neither the table
       # nor its script can change without the other. (The controller button

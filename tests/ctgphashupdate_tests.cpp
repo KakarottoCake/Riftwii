@@ -163,6 +163,7 @@ struct Raw {
 
 CtgpPackIo raw_io(Raw& raw) {
     CtgpPackIo io;
+    io.identity = ctgp_pack_identity(raw.file.entry, true);
     io.read = [&raw](std::uint64_t offset, std::uint32_t length, std::uint8_t* out) {
         // Through the file's fragments, as the DOL's raw reads go.
         if (offset + length > raw.file.entry.size) return false;
@@ -419,6 +420,7 @@ void test_refusals(const fs::path& dir) {
         const CtgpPackIo base = raw_io(raw);
         int reads = 0;
         CtgpPackIo counted;
+        counted.identity = base.identity;
         counted.read = [&](std::uint64_t offset, std::uint32_t length, std::uint8_t* out) {
             ++reads;
             return base.read(offset, length, out);
@@ -444,6 +446,7 @@ void test_refusals(const fs::path& dir) {
             const CtgpPackIo tbase = raw_io(traw);
             int left = open_reads + extra;
             CtgpPackIo tio;
+            tio.identity = tbase.identity;
             tio.read = [&](std::uint64_t offset, std::uint32_t length, std::uint8_t* out) {
                 if (left == 0) return false;
                 --left;

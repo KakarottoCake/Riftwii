@@ -29,6 +29,9 @@
 #include "riftwii/miidb.hpp"
 #include "riftwii/nandchannel.hpp"
 #include "riftwii/nandlist.hpp"
+#include "riftwii/nandspace.hpp"
+#include "riftwii/nandwrite.hpp"
+#include "riftwii/sha1.hpp"
 #include "riftwii/sharednand.hpp"
 #include "riftwii/wadfile.hpp"
 
@@ -65,7 +68,7 @@ struct CardRoot {
     ~CardRoot() { if (mounted) unmount_usb_nand_folder(); }
 };
 
-// Separate buffers are needed for the two arguments of ISFS_Rename.
+// A path as IOS takes it; empty when it is too long.
 struct NandPath {
     char text[64] ATTRIBUTE_ALIGN(32) = {};
     explicit NandPath(const std::string& path) {
@@ -80,29 +83,64 @@ struct Location {
 
 enum class Kind { Missing, File, Directory, Failed };
 
-struct Attributes {
-    u32 owner = 0;
-    u16 group = 0;
-    u8 flags = 0;
-    u8 owner_perm = 3;
-    u8 group_perm = 3;
-    u8 other_perm = 0;
+using Attributes = NandAttributes;
+
+// IOS's "that is not a path (or a handle) of mine".
+constexpr s32 kNandInvalid = -101;
+
+// The Wii's memory, for write_nand_file and set_nand_attributes. A path too
+// long for IOS is refused here as IOS would.
+class WiiNand final : public NandFiles {
+public:
+    std::int32_t create_file(const std::string& path, const Attributes& attributes) override {
+        const NandPath name(path);
+        if (!name.text[0]) return kNandInvalid;
+        return ISFS_CreateFile(name.text, attributes.flags, attributes.owner_perm, attributes.group_perm,
+                               attributes.other_perm);
+    }
+    std::int32_t get_attributes(const std::string& path, Attributes& attributes) override {
+        const NandPath name(path);
+        if (!name.text[0]) return kNandInvalid;
+        u32 owner = 0;
+        u16 group = 0;
+        const s32 result = ISFS_GetAttr(name.text, &owner, &group, &attributes.flags, &attributes.owner_perm,
+                                        &attributes.group_perm, &attributes.other_perm);
+        attributes.owner = owner;
+        attributes.group = group;
+        return result;
+    }
+    std::int32_t set_attributes(const std::string& path, const Attributes& attributes) override {
+        const NandPath name(path);
+        if (!name.text[0]) return kNandInvalid;
+        return ISFS_SetAttr(name.text, attributes.owner, attributes.group, attributes.flags, attributes.owner_perm,
+                            attributes.group_perm, attributes.other_perm);
+    }
+    std::int32_t open(const std::string& path, bool for_writing) override {
+        const NandPath name(path);
+        return name.text[0] ? ISFS_Open(name.text, for_writing ? ISFS_OPEN_WRITE : ISFS_OPEN_READ) : kNandInvalid;
+    }
+    std::int32_t read(std::int32_t file, void* data, std::uint32_t bytes) override { return ISFS_Read(file, data, bytes); }
+    std::int32_t write(std::int32_t file, const void* data, std::uint32_t bytes) override {
+        return ISFS_Write(file, data, bytes);
+    }
+    std::int32_t close(std::int32_t file) override { return ISFS_Close(file); }
+    std::int32_t remove(const std::string& path) override {
+        const NandPath name(path);
+        return name.text[0] ? ISFS_Delete(name.text) : kNandInvalid;
+    }
+    std::int32_t rename(const std::string& from, const std::string& to) override {
+        // Separate buffers for the two arguments of ISFS_Rename.
+        const NandPath old_name(from);
+        const NandPath new_name(to);
+        return old_name.text[0] && new_name.text[0] ? ISFS_Rename(old_name.text, new_name.text) : kNandInvalid;
+    }
 };
 
-bool get_attributes(const std::string& path, Attributes& attributes) {
-    const NandPath name(path);
-    return name.text[0] && ISFS_GetAttr(name.text, &attributes.owner, &attributes.group, &attributes.flags,
-        &attributes.owner_perm, &attributes.group_perm, &attributes.other_perm) >= 0;
-}
-
-bool set_attributes(const std::string& path, const Attributes& attributes) {
-    const NandPath name(path);
-    return name.text[0] && ISFS_SetAttr(name.text, attributes.owner, attributes.group, attributes.flags,
-        attributes.owner_perm, attributes.group_perm, attributes.other_perm) >= 0;
-}
-
-Kind inspect(const Location& location, std::uint64_t& size) {
+// `why`, when given, gets the call IOS refused and its answer, for a Failed
+// in the Wii's memory; it is left empty otherwise.
+Kind inspect(const Location& location, std::uint64_t& size, std::string* why = nullptr) {
     size = 0;
+    if (why) why->clear();
     if (!location.real) {
         struct stat info = {};
         if (lstat(location.path.c_str(), &info) != 0) return errno == ENOENT ? Kind::Missing : Kind::Failed;
@@ -111,18 +149,29 @@ Kind inspect(const Location& location, std::uint64_t& size) {
         size = static_cast<std::uint64_t>(info.st_size);
         return Kind::File;
     }
+    const auto failed = [why](const std::string& reason) {
+        if (why) *why = reason;
+        return Kind::Failed;
+    };
     const NandPath path(location.path);
-    if (!path.text[0]) return Kind::Failed;
+    if (!path.text[0]) return failed(" (the path is too long for the Wii)");
     u32 count = 0;
     const s32 listed = ISFS_ReadDir(path.text, nullptr, &count);
     if (listed >= 0) return Kind::Directory;
     const s32 file = ISFS_Open(path.text, ISFS_OPEN_READ);
-    if (file < 0) return file == kNandNotFound && listed == kNandNotFound ? Kind::Missing : Kind::Failed;
+    if (file == kNandNotFound && listed == kNandNotFound) return Kind::Missing;
+    if (file < 0) {
+        // IOS lists no file (-101): the refusal is then the open's.
+        if (listed != kNandInvalid && listed != kNandNotFound) return failed(nand_call_error("ISFS_ReadDir", listed));
+        return failed(nand_call_error("ISFS_Open", file));
+    }
     fstats stats ATTRIBUTE_ALIGN(32) = {};
-    const bool ok = ISFS_GetFileStats(file, &stats) >= 0;
-    const bool closed = ISFS_Close(file) >= 0;
+    const s32 measured = ISFS_GetFileStats(file, &stats);
+    const s32 closed = ISFS_Close(file);
     size = stats.file_length;
-    return ok && closed ? Kind::File : Kind::Failed;
+    if (measured < 0) return failed(nand_call_error("ISFS_GetFileStats", measured));
+    if (closed < 0) return failed(nand_call_error("ISFS_Close", closed));
+    return Kind::File;
 }
 
 std::int32_t read_directory(void* context, char* list, std::uint32_t* count) {
@@ -134,14 +183,18 @@ std::int32_t read_directory(void* context, char* list, std::uint32_t* count) {
 
 void* allocate_list(std::size_t size) { return memalign(32, size); }
 
-bool directory_names(const Location& location, std::vector<std::string>& names) {
+// `nand_error`, when given, gets IOS's answer for a folder in the Wii's
+// memory (0 when it was not a refusal).
+bool directory_names(const Location& location, std::vector<std::string>& names, s32* nand_error = nullptr) {
     names.clear();
     if (location.real) {
         NandPath path(location.path);
         std::uint32_t count = 0;
         std::int32_t error = 0;
-        return path.text[0] && list_nand_strict_with(read_directory, &path, allocate_list, std::free,
+        const bool listed = path.text[0] && list_nand_strict_with(read_directory, &path, allocate_list, std::free,
             names, count, error) == NandList::Ok;
+        if (nand_error) *nand_error = error;
+        return listed;
     }
     DIR* directory = opendir(location.path.c_str());
     if (!directory) return false;
@@ -182,9 +235,10 @@ bool scan_tree(const Location& root, const std::string& relative, unsigned depth
                bool save, std::uint64_t title, Tree& tree, std::string& error) {
     const Location at = child(root, relative);
     std::uint64_t size = 0;
-    const Kind kind = inspect(at, size);
+    std::string why;
+    const Kind kind = inspect(at, size, &why);
     if (kind != Kind::Directory && kind != Kind::File) {
-        error = "could not read " + at.path;
+        error = "could not read " + at.path + why;
         return false;
     }
     const std::uint64_t file_limit = save ? kEmuNandMaxSaveFile : 512ULL * 1024 * 1024;
@@ -208,8 +262,9 @@ bool scan_tree(const Location& root, const std::string& relative, unsigned depth
     }
     if (kind == Kind::File) return true;
     std::vector<std::string> names;
-    if (!directory_names(at, names)) {
-        error = "could not list " + at.path;
+    s32 listed = 0;
+    if (!directory_names(at, names, &listed)) {
+        error = "could not list " + at.path + (listed < 0 ? nand_call_error("ISFS_ReadDir", listed) : "");
         return false;
     }
     for (const std::string& name : names) {
@@ -237,28 +292,63 @@ bool make_card_dirs(const std::string& path) {
     }
 }
 
-bool make_directory(const Location& location, const Attributes& attributes) {
+// `changed`, here and in the copies below, is set once something at the
+// destination is, or may be, other than it was.
+bool make_directory(const Location& location, const Attributes& attributes, bool& changed, std::string& error) {
     std::uint64_t ignored = 0;
-    const Kind kind = inspect(location, ignored);
+    std::string why;
+    const Kind kind = inspect(location, ignored, &why);
+    WiiNand nand;
+    const std::string what = "the folder " + location.path;
     if (kind == Kind::Directory) {
         if (!location.real) return true;
         // In the Wii's memory a folder already there (one a failed copy
         // left) must have the title's owner too, or is put right first.
         Attributes existing;
-        if (!get_attributes(location.path, existing)) return false;
-        if (existing.owner == attributes.owner && existing.group == attributes.group) return true;
-        existing.owner = attributes.owner;
-        existing.group = attributes.group;
-        return set_attributes(location.path, existing);
+        const s32 read = nand.get_attributes(location.path, existing);
+        if (read < 0) {
+            error = "the owner of " + what + " could not be read" + nand_call_error("ISFS_GetAttr", read);
+            return false;
+        }
+        Attributes wanted = existing;
+        wanted.owner = attributes.owner;
+        wanted.group = attributes.group;
+        if (existing == wanted) return true;
+        logf("Emulated NAND: %s has another owner; setting it back to the title's.\n", location.path.c_str());
+        if (!set_nand_attributes(nand, location.path, what, existing, wanted, error)) return false;
+        changed = true;
+        return true;
     }
-    if (kind != Kind::Missing) return false;
-    if (!location.real) return make_card_dirs(location.path);
+    if (kind != Kind::Missing) {
+        error = kind == Kind::File ? "there is a file where " + what + " should be" : what + " could not be read" + why;
+        return false;
+    }
+    if (!location.real) {
+        changed = true;
+        if (make_card_dirs(location.path)) return true;
+        error = "could not create " + location.path;
+        return false;
+    }
     const NandPath path(location.path);
-    if (!path.text[0] || ISFS_CreateDir(path.text, attributes.flags, attributes.owner_perm,
-        attributes.group_perm, attributes.other_perm) < 0) return false;
-    if (set_attributes(location.path, attributes)) return true;
-    // Not left behind with the wrong owner: a retry would take it as it is.
-    ISFS_Delete(path.text);
+    const s32 made = path.text[0] ? ISFS_CreateDir(path.text, attributes.flags, attributes.owner_perm,
+        attributes.group_perm, attributes.other_perm) : kNandInvalid;
+    if (made < 0) {
+        error = what + " could not be created" + nand_call_error("ISFS_CreateDir", made);
+        return false;
+    }
+    Attributes created;
+    const s32 read = nand.get_attributes(location.path, created);
+    if (read < 0) error = "the owner of " + what + " could not be read" + nand_call_error("ISFS_GetAttr", read);
+    else if (set_nand_attributes(nand, location.path, what, created, attributes, error)) {
+        changed = true;
+        return true;
+    }
+    // Not left behind with the wrong owner.
+    const s32 removed = nand.remove(location.path);
+    if (removed < 0) {
+        changed = true;
+        error += "; the new folder could not be removed" + nand_call_error("ISFS_Delete", removed);
+    }
     return false;
 }
 
@@ -268,12 +358,8 @@ bool remove_one(const Location& location, bool directory) {
     return path.text[0] && ISFS_Delete(path.text) >= 0;
 }
 
-bool rename_one(const Location& from, const Location& to) {
-    if (from.real != to.real) return false;
-    if (!from.real) return std::rename(from.path.c_str(), to.path.c_str()) == 0;
-    const NandPath old_path(from.path);
-    const NandPath new_path(to.path);
-    return old_path.text[0] && new_path.text[0] && ISFS_Rename(old_path.text, new_path.text) >= 0;
+bool rename_on_card(const Location& from, const Location& to) {
+    return std::rename(from.path.c_str(), to.path.c_str()) == 0;
 }
 
 bool unused_path(const Location& base, const std::string& suffix, Location& result) {
@@ -287,15 +373,14 @@ bool unused_path(const Location& base, const std::string& suffix, Location& resu
     return false;
 }
 
-// Temporary real-NAND files stay in the permitted data folder (or the
-// FaceLib folder for Miis), with a twelve-byte name and no overwrite.
+// A temporary file on the card, in the folder its copy goes to, with a
+// twelve-byte name and no overwrite.
 bool temporary_path(const Location& root, const std::string& destination, Location& result) {
     for (unsigned index = 0; index < 10000; ++index) {
         char name[13];
         std::snprintf(name, sizeof(name), "rw%06u.tmp", index);
         result = child(root, name);
         if (result.path == destination) continue;
-        if (result.real && result.path.size() >= 64) return false;
         std::uint64_t ignored = 0;
         const Kind kind = inspect(result, ignored);
         if (kind == Kind::Missing) return true;
@@ -304,42 +389,138 @@ bool temporary_path(const Location& root, const std::string& destination, Locati
     return false;
 }
 
+// Where a file for the Wii's memory is written first. IOS moves a file only
+// to a folder where it keeps its name, and such a move takes the place of
+// the file there in one step: so the copy waits in RiftWii's own folder in
+// /tmp under its final name. What a copy cut short left there goes first.
+constexpr const char* kNandStaging = "/tmp/riftwii";
+constexpr s32 kNandExists = -105;
+
+bool nand_staging_path(const Location& to, Location& result, std::string& error) {
+    const Location folder{true, kNandStaging};
+    const std::string what = "the Wii's folder for temporary files, " + folder.path + ",";
+    const NandPath path(folder.path);
+    const s32 made = ISFS_CreateDir(path.text, 0, 3, 3, 3);
+    if (made < 0 && made != kNandExists) {
+        error = what + " could not be created" + nand_call_error("ISFS_CreateDir", made);
+        return false;
+    }
+    std::vector<std::string> left;
+    s32 listed = 0;
+    if (!directory_names(folder, left, &listed)) {
+        error = what + " could not be listed" + (listed < 0 ? nand_call_error("ISFS_ReadDir", listed) : "");
+        return false;
+    }
+    WiiNand nand;
+    for (const std::string& name : left) {
+        const s32 removed = nand.remove(child(folder, name).path);
+        if (removed < 0) {
+            error = what + " could not be emptied of " + name + nand_call_error("ISFS_Delete", removed);
+            return false;
+        }
+    }
+    result = child(folder, to.path.substr(to.path.find_last_of('/') + 1));
+    if (result.path.size() < sizeof(NandPath::text)) return true;
+    error = "the path " + result.path + " is too long for the Wii";
+    return false;
+}
+
+// Before anything is backed up or changed in the Wii's memory: whether IOS
+// lets RiftWii give new files the attributes they will need. Which user IOS
+// runs RiftWii as depends on how it was started, and the answer on that. The
+// log has the facts either way. Each set of attributes is tried once.
+// `failure` becomes Refused only when IOS refused the attributes themselves;
+// a test file that can't be made, read or removed is another reason.
+bool wii_takes_files(const std::vector<Attributes>& wanted, EmuNandFailure& failure, std::string& error) {
+    failure = EmuNandFailure::Unchanged;
+    for (auto at = wanted.begin(); at != wanted.end(); ++at) {
+        if (std::find(wanted.begin(), at, *at) != at) continue;
+        Location temp;
+        if (!nand_staging_path({true, "/rwowner.tmp"}, temp, error)) return false;
+        WiiNand nand;
+        NandOwnerTrial trial;
+        const bool ok = try_nand_owner(nand, temp.path, *at, trial, error);
+        if (ok || trial.asked) logf("Emulated NAND: %s.\n", describe_nand_owner_trial(trial).c_str());
+        if (ok) continue;
+        if (trial.asked && trial.result < 0) failure = EmuNandFailure::Refused;
+        error += "; nothing was changed";
+        return false;
+    }
+    return true;
+}
+
+// Gives `temp` its final name on the card. The file there is moved aside
+// first, to `old`, which the caller deletes.
 bool publish_temp(const Location& temp, const Location& to, const Location& temp_root,
                   Kind existing, Location& old, bool log_restore_failure) {
-    if (existing == Kind::Missing) return rename_one(temp, to);
-    if (existing != Kind::File) return false;
-    if (!temporary_path(temp_root, to.path, old) || !rename_one(to, old)) return false;
-    if (rename_one(temp, to)) return true;
-    if (!rename_one(old, to) && log_restore_failure) {
+    if (existing != Kind::Missing && existing != Kind::File) return false;
+    if (existing == Kind::Missing) return rename_on_card(temp, to);
+    if (!temporary_path(temp_root, to.path, old) || !rename_on_card(to, old)) return false;
+    if (rename_on_card(temp, to)) return true;
+    if (!rename_on_card(old, to) && log_restore_failure) {
         logf("Emulated NAND: the old file could not be put back; it remains at %s.\n", old.path.c_str());
     }
     return false;
 }
 
-// Both endpoints are already bounded by the manifest. Copy in small aligned
-// pieces, close successfully, then publish with rename. Never delete the old
-// file to make room for the new one.
-bool copy_file(const Location& from, const Location& to, std::uint64_t size,
-               const Location& temp_root, const Attributes& inherited, std::string& error) {
-    std::uint64_t current_size = 0;
-    if (inspect(from, current_size) != Kind::File || current_size != size) {
-        error = "the source file changed or could not be read: " + from.path;
+bool read_card_file(void* context, void* data, std::uint32_t bytes) {
+    return std::fread(data, 1, bytes, static_cast<FILE*>(context)) == bytes;
+}
+
+// A file from the card into the Wii's memory (write_nand_file has the
+// steps). Every call is inside the caller's NandSession: once the new file
+// is the title's, RiftWii writes and reads it only by that session's
+// opened permission check.
+bool copy_file_to_wii(const Location& from, const Location& to, std::uint64_t size,
+                      const Attributes& attributes, u8* buffer, bool& changed, std::string& error) {
+    Location temp;
+    if (!nand_staging_path(to, temp, error)) return false;
+    FILE* input = std::fopen(from.path.c_str(), "rb");
+    if (!input) {
+        error = "could not open " + from.path;
         return false;
     }
-    const Kind destination_kind = inspect(to, current_size);
+    NandFileWrite file;
+    file.temporary = temp.path;
+    file.destination = to.path;
+    file.wanted = attributes;
+    file.size = size;
+    file.read_source = read_card_file;
+    file.source = input;
+    file.buffer = buffer;
+    file.buffer_bytes = kChunk;
+    WiiNand nand;
+    const bool ok = write_nand_file(nand, file, changed, error);
+    std::fclose(input);  // only read from: what it says changes nothing
+    return ok;
+}
+
+// Both endpoints are already bounded by the manifest. Copy in small aligned
+// pieces, close successfully, then publish with rename. Never delete the old
+// file to make room for the new one: on the card it is moved aside (a rename
+// there does not overwrite), in the Wii's memory the rename replaces it, so
+// the final name always has a whole file.
+bool copy_file(const Location& from, const Location& to, std::uint64_t size,
+               const Location& temp_root, const Attributes& inherited, bool& changed, std::string& error) {
+    std::uint64_t current_size = 0;
+    std::string why;
+    if (inspect(from, current_size, &why) != Kind::File || current_size != size) {
+        error = "the source file changed or could not be read: " + from.path + why;
+        return false;
+    }
+    const Kind destination_kind = inspect(to, current_size, &why);
     if (destination_kind != Kind::Missing && destination_kind != Kind::File) {
-        error = "the destination is not a writable file: " + to.path;
+        error = destination_kind == Kind::Directory ? "there is a folder where the file " + to.path + " should be"
+                                                    : "the destination file could not be read: " + to.path + why;
         return false;
     }
     Attributes attributes = inherited;
-    if (to.real && destination_kind == Kind::File && !get_attributes(to.path, attributes)) {
-        error = "could not read the destination file's permissions";
-        return false;
-    }
-    Location temp;
-    if (!temporary_path(temp_root, to.path, temp)) {
-        error = "there is no unused temporary filename";
-        return false;
+    if (to.real && destination_kind == Kind::File) {
+        const s32 read = WiiNand().get_attributes(to.path, attributes);
+        if (read < 0) {
+            error = "could not read the permissions of " + to.path + nand_call_error("ISFS_GetAttr", read);
+            return false;
+        }
     }
     using Buffer = std::unique_ptr<u8, decltype(&std::free)>;
     Buffer buffer(static_cast<u8*>(memalign(32, kChunk)), &std::free);
@@ -347,42 +528,33 @@ bool copy_file(const Location& from, const Location& to, std::uint64_t size,
         error = "there is not enough memory to copy a file";
         return false;
     }
+    if (to.real) return copy_file_to_wii(from, to, size, attributes, buffer.get(), changed, error);
+    Location temp;
+    if (!temporary_path(temp_root, to.path, temp)) {
+        error = "there is no unused temporary filename";
+        return false;
+    }
     const NandPath source_path(from.path);
-    const NandPath temp_path(temp.path);
     const s32 input_nand = from.real ? ISFS_Open(source_path.text, ISFS_OPEN_READ) : -1;
     FILE* input_card = from.real ? nullptr : std::fopen(from.path.c_str(), "rb");
-    bool created = false;
-    s32 output_nand = -1;
-    FILE* output_card = nullptr;
-    if (from.real ? input_nand >= 0 : input_card != nullptr) {
-        if (to.real) {
-            created = ISFS_CreateFile(temp_path.text, attributes.flags, attributes.owner_perm,
-                attributes.group_perm, attributes.other_perm) >= 0;
-            if (created) output_nand = ISFS_Open(temp_path.text, ISFS_OPEN_WRITE);
-        } else {
-            output_card = std::fopen(temp.path.c_str(), "wb");
-            created = output_card != nullptr;
-        }
-    }
-    bool ok = created && (to.real ? output_nand >= 0 : output_card != nullptr);
+    FILE* output = nullptr;
+    if (from.real ? input_nand >= 0 : input_card != nullptr) output = std::fopen(temp.path.c_str(), "wb");
+    const bool created = output != nullptr;
+    bool ok = created;
     std::uint64_t done = 0;
     while (ok && done < size) {
         const u32 bytes = static_cast<u32>(std::min<std::uint64_t>(kChunk, size - done));
         ok = from.real ? ISFS_Read(input_nand, buffer.get(), bytes) == static_cast<s32>(bytes)
                        : std::fread(buffer.get(), 1, bytes, input_card) == bytes;
-        if (ok) {
-            ok = to.real ? ISFS_Write(output_nand, buffer.get(), bytes) == static_cast<s32>(bytes)
-                         : std::fwrite(buffer.get(), 1, bytes, output_card) == bytes;
-        }
+        if (ok) ok = std::fwrite(buffer.get(), 1, bytes, output) == bytes;
         done += bytes;
     }
     if (input_nand >= 0 && ISFS_Close(input_nand) < 0) ok = false;
     if (input_card && std::fclose(input_card) != 0) ok = false;
-    if (output_nand >= 0 && ISFS_Close(output_nand) < 0) ok = false;
-    if (output_card && std::fclose(output_card) != 0) ok = false;
-    if (ok && to.real) ok = set_attributes(temp.path, attributes);
+    if (output && std::fclose(output) != 0) ok = false;
 
     Location old;
+    if (ok) changed = true;
     if (!ok || !publish_temp(temp, to, temp_root, destination_kind, old, true)) {
         if (created) remove_one(temp, false);
         error = "could not finish copying " + from.path + " to " + to.path;
@@ -396,19 +568,52 @@ bool copy_file(const Location& from, const Location& to, std::uint64_t size,
 }
 
 bool copy_tree(const Location& from, const Location& to, const Tree& tree,
-               const Attributes& attributes, std::string& error) {
+               const Attributes& attributes, bool& changed, std::string& error) {
     for (const Node& node : tree.nodes) {
         const Location destination = child(to, node.relative);
         if (node.directory) {
-            if (!make_directory(destination, attributes)) {
-                error = "could not create " + destination.path;
-                return false;
-            }
-        } else if (!copy_file(child(from, node.relative), destination, node.size, to, attributes, error)) {
+            if (!make_directory(destination, attributes, changed, error)) return false;
+        } else if (!copy_file(child(from, node.relative), destination, node.size, to, attributes, changed, error)) {
             return false;
         }
     }
     return true;
+}
+
+// Whether the Wii's memory has room for `incoming` over `previous`, with a
+// megabyte left for the Wii itself. Asked before the first file changes: a
+// memory that fills up halfway leaves a mix of both saves.
+bool room_on_wii(const Tree& incoming, const Tree& previous, std::string& error) {
+    NandSpaceNeed need;
+    need.folder();  // kNandStaging
+    for (const Node& node : incoming.nodes) {
+        const auto old = std::find_if(previous.nodes.begin(), previous.nodes.end(),
+            [&](const Node& entry) { return entry.relative == node.relative; });
+        const bool there = old != previous.nodes.end();
+        if (node.directory) {
+            if (!there) need.folder();
+        } else if (there) {
+            need.file_over(node.size, old->size);
+        } else {
+            need.file(node.size);
+        }
+    }
+    u32 words[7] ATTRIBUTE_ALIGN(32) = {};
+    NandSpace free;
+    const s32 asked = ISFS_GetStats(words);
+    if (asked < 0 || !nand_space(words, free)) {
+        error = "the free space in the Wii's memory could not be read" +
+                (asked < 0 ? nand_call_error("ISFS_GetStats", asked) : " (IOS's numbers make no sense)") +
+                ", so nothing was changed";
+        return false;
+    }
+    logf("Emulated NAND: the save needs %d clusters and %d entries of the Wii's memory at most; %u and %u are free.\n",
+         static_cast<int>(need.clusters()), static_cast<int>(need.entries()), static_cast<unsigned>(free.clusters),
+         static_cast<unsigned>(free.entries));
+    constexpr std::uint32_t kSpareClusters = 64, kSpareEntries = 8;
+    if (need.fits(free, kSpareClusters, kSpareEntries)) return true;
+    error = "the Wii's memory has too little free space for this save, so nothing was changed";
+    return false;
 }
 
 bool delete_tree(const Location& root, const Tree& tree, std::string& error) {
@@ -424,8 +629,9 @@ bool delete_tree(const Location& root, const Tree& tree, std::string& error) {
 
 bool backup_tree(const Location& source, const Tree& tree, const std::string& base, std::string& error) {
     Location backup;
+    bool changed = false;  // the backup's own folder: not what the request changes
     if (!unused_path({false, base}, ".bak", backup) ||
-        !copy_tree(source, backup, tree, Attributes{}, error)) {
+        !copy_tree(source, backup, tree, Attributes{}, changed, error)) {
         if (error.empty()) error = "could not create a backup";
         return false;
     }
@@ -440,7 +646,8 @@ bool backup_file(const Location& source, std::uint64_t size, const std::string& 
         return false;
     }
     const Location parent{false, backup.path.substr(0, backup.path.find_last_of('/'))};
-    if (!make_card_dirs(parent.path) || !copy_file(source, backup, size, parent, Attributes{}, error)) return false;
+    bool changed = false;  // the backup itself: not what the request changes
+    if (!make_card_dirs(parent.path) || !copy_file(source, backup, size, parent, Attributes{}, changed, error)) return false;
     logf("Emulated NAND: kept a backup of %s at %s.\n", source.path.c_str(), backup.path.c_str());
     return true;
 }
@@ -488,7 +695,8 @@ bool card_file_matches(const std::string& path, std::uint64_t size, const Sha1Di
 
 // Installation is checked through ES again at write time. The ownership of
 // a newly created data folder comes from this Wii's uid.sys, never the card.
-bool real_title_attributes(std::uint64_t title, Attributes& attributes) {
+bool real_title_attributes(std::uint64_t title, Attributes& attributes, std::string& error) {
+    error = "this title is not installed on the Wii, or its save permissions could not be read";
     u32 size = 0;
     if (!emunand_manageable_title(title) || ES_GetStoredTMDSize(title, &size) < 0 || size < 0x1E4 || size > 0x10000) return false;
     void* buffer = memalign(32, (size + 31) & ~31u);
@@ -516,17 +724,14 @@ bool real_title_attributes(std::uint64_t title, Attributes& attributes) {
     EmuNandTitlePaths paths;
     emunand_title_paths(title, paths);
     Attributes existing;
-    if (get_attributes(paths.data, existing)) {
-        // The folder's own permissions, the title's owner and group: put
-        // right first when they differ, or nothing is copied.
+    WiiNand nand;
+    if (nand.get_attributes(paths.data, existing) >= 0) {
+        // The folder's own permissions, the title's owner and group: the
+        // copy puts the folder right first when they differ.
         attributes = existing;
-        attributes.owner = owner;
-        attributes.group = group;
-        if (existing.owner == owner && existing.group == group) return true;
-        logf("Emulated NAND: %s had another owner; it is set back to the title's.\n", paths.data.c_str());
-        return set_attributes(paths.data, attributes);
+    } else {
+        attributes = {};
     }
-    attributes = {};
     attributes.owner = owner;
     attributes.group = group;
     return true;
@@ -585,7 +790,12 @@ std::string title_name(const Location& root, std::uint64_t title) {
     return code;
 }
 
-bool perform(const std::string& root, EmuNandAction action, std::uint64_t title, std::string& error) {
+bool read_mii_db(const Location& file, std::vector<std::uint8_t>& db, bool& missing, std::string& error);
+
+// `failure` says, when it returns false, how far it came.
+bool perform(const std::string& root, EmuNandAction action, std::uint64_t title, EmuNandFailure& failure,
+             std::string& error) {
+    failure = EmuNandFailure::Unchanged;
     EmuNandTitlePaths paths;
     const bool title_action = action == EmuNandAction::DeleteTitle || action == EmuNandAction::DeleteSave ||
         action == EmuNandAction::SaveToEmulated || action == EmuNandAction::SaveToWii;
@@ -606,6 +816,7 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
             const Location ticket{false, root + paths.ticket};
             if (inspect(source, ignored) == Kind::Missing && inspect(ticket, ignored) == Kind::File) {
                 if (remove_one(ticket, false)) return true;
+                failure = EmuNandFailure::Started;
                 error = "the title's ticket could not be removed";
                 return false;
             }
@@ -621,6 +832,7 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
             error = "the title's ticket could not be read";
             return false;
         }
+        failure = EmuNandFailure::Started;
         if (!delete_tree(source, tree, error)) return false;
         if (action == EmuNandAction::DeleteTitle && ticket_kind == Kind::File && !remove_one(ticket, false)) {
             error = "the title was deleted, but its ticket could not be removed";
@@ -633,10 +845,8 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
         const Location source{!into_wii, (into_wii ? root : "") + paths.data};
         const Location destination{into_wii, (into_wii ? "" : root) + paths.data};
         Attributes attributes;
-        if (into_wii && !real_title_attributes(title, attributes)) {
-            error = "this title is not installed on the Wii, or its save permissions could not be read";
-            return false;
-        }
+        if (into_wii && !real_title_attributes(title, attributes, error)) return false;
+        error.clear();
         Tree incoming;
         if (!scan_tree(source, "", 0, true, title, incoming, error) || incoming.nodes.empty() || !incoming.nodes[0].directory) {
             if (error.empty()) error = "the source is not a save folder";
@@ -657,7 +867,8 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
             return false;
         }
         std::uint64_t ignored = 0;
-        const Kind existing = inspect(destination, ignored);
+        std::string why;
+        const Kind existing = inspect(destination, ignored, &why);
         Tree previous;
         if (existing == Kind::Directory) {
             if (!scan_tree(destination, "", 0, true, title, previous, error)) return false;
@@ -676,10 +887,9 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
                     }
                 }
             }
-            if (!backup_tree(destination, previous, root + "/riftwii-backups/" + emunand_title_text(title) +
-                    (into_wii ? "/wii-save" : "/emulated-save"), error)) return false;
         } else if (existing != Kind::Missing) {
-            error = "the destination save folder could not be read";
+            error = existing == Kind::File ? "there is a file where the destination save folder should be"
+                                           : "the destination save folder could not be read" + why;
             return false;
         }
         // FAT (the card) ignores case: SAVE.BIN and save.bin are one file
@@ -711,15 +921,56 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
                 return false;
             }
         }
-        if (!copy_tree(source, destination, incoming, attributes, error)) return false;
+        if (into_wii) {
+            if (!room_on_wii(incoming, previous, error)) return false;
+            // A file already there keeps its attributes; a new one gets the
+            // title's. A folder counts only when make_directory will create
+            // it or give it another owner: a copy that changes no owner must
+            // not be refused for one.
+            std::vector<Attributes> wanted;
+            for (const Node& node : incoming.nodes) {
+                Attributes needed = attributes;
+                const std::string path = child(destination, node.relative).path;
+                const bool there = std::any_of(previous.nodes.begin(), previous.nodes.end(),
+                    [&](const Node& old) { return old.relative == node.relative; });
+                const s32 read = there ? WiiNand().get_attributes(path, needed) : 0;
+                if (read < 0) {
+                    error = "could not read the permissions of " + path + nand_call_error("ISFS_GetAttr", read);
+                    return false;
+                }
+                if (node.directory) {
+                    if (there && needed.owner == attributes.owner && needed.group == attributes.group) continue;
+                    needed = attributes;
+                }
+                if (std::find(wanted.begin(), wanted.end(), needed) != wanted.end()) continue;
+                if (!try_push_back(wanted, needed)) {
+                    error = "there is not enough memory to check the save's owners";
+                    return false;
+                }
+            }
+            if (!wii_takes_files(wanted, failure, error)) return false;
+        }
+        if (existing == Kind::Directory &&
+            !backup_tree(destination, previous, root + "/riftwii-backups/" + emunand_title_text(title) +
+                (into_wii ? "/wii-save" : "/emulated-save"), error)) return false;
+        bool changed = false;
+        if (!copy_tree(source, destination, incoming, attributes, changed, error)) {
+            if (changed) failure = EmuNandFailure::Started;
+            return false;
+        }
+        failure = EmuNandFailure::Started;
         // A save is a complete folder, not a merge. Remove old-only entries
         // only after all incoming files are published and a backup is safe.
         for (auto old = previous.nodes.rbegin(); old != previous.nodes.rend(); ++old) {
             const bool kept = std::any_of(incoming.nodes.begin(), incoming.nodes.end(), [&](const Node& node) {
                 return same_name(old->relative, node.relative);
             });
-            if (!kept && !remove_one(child(destination, old->relative), old->directory)) {
-                error = "the save was copied, but an old file could not be removed";
+            if (kept) continue;
+            const Location left = child(destination, old->relative);
+            const s32 removed = left.real ? WiiNand().remove(left.path) : remove_one(left, old->directory) ? 0 : -1;
+            if (removed < 0) {
+                error = "the save was copied, but the old " + left.path + " could not be removed" +
+                        (left.real ? nand_call_error("ISFS_Delete", removed) : "");
                 return false;
             }
         }
@@ -734,8 +985,16 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
             error = "the source Mii database is empty, too large or could not be read";
             return false;
         }
+        if (into_wii) {
+            // The Wii only takes a whole database: one whose own check does
+            // not match would cost it every Mii.
+            std::vector<std::uint8_t> db;
+            bool missing = false;
+            if (!read_mii_db(source, db, missing, error)) return false;
+        }
         std::uint64_t old_size = 0;
-        const Kind existing = inspect(destination, old_size);
+        std::string why;
+        const Kind existing = inspect(destination, old_size, &why);
         Attributes attributes;
         if (existing == Kind::File) {
             // This is a byte-for-byte database transfer. Match this Wii's
@@ -748,13 +1007,15 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
                 error = "the old Mii database is too large to back up";
                 return false;
             }
-            if (!backup_file(destination, old_size, root + kEmuNandMiis + (into_wii ? ".wii" : ""), error)) return false;
-            if (into_wii && !get_attributes(destination.path, attributes)) {
-                error = "the Wii's Mii file permissions could not be read";
+            const s32 read = into_wii ? WiiNand().get_attributes(destination.path, attributes) : 0;
+            if (read < 0) {
+                error = "the Wii's Mii file permissions could not be read" + nand_call_error("ISFS_GetAttr", read);
                 return false;
             }
+            if (into_wii && !wii_takes_files({attributes}, failure, error)) return false;
+            if (!backup_file(destination, old_size, root + kEmuNandMiis + (into_wii ? ".wii" : ""), error)) return false;
         } else if (existing != Kind::Missing || into_wii) {
-            error = "the destination Mii database could not be read";
+            error = "the destination Mii database could not be read" + why;
             return false;
         }
         const Location parent{into_wii, destination.path.substr(0, destination.path.find_last_of('/'))};
@@ -762,7 +1023,10 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
             error = "the Mii folder could not be created";
             return false;
         }
-        return copy_file(source, destination, size, parent, attributes, error);
+        bool changed = false;
+        const bool copied = copy_file(source, destination, size, parent, attributes, changed, error);
+        if (changed) failure = EmuNandFailure::Started;
+        return copied;
     }
     if (action == EmuNandAction::RemoveSettings) {
         // Back up both files before removing either one. These are the only
@@ -783,6 +1047,7 @@ bool perform(const std::string& root, EmuNandAction action, std::uint64_t title,
             error = "the emulated NAND has no settings files";
             return false;
         }
+        failure = EmuNandFailure::Started;
         for (const Location& file : files) {
             if (!remove_one(file, false)) {
                 error = "a settings file could not be removed; the backup was kept";
@@ -944,7 +1209,8 @@ bool copy_title(const std::string& from, const std::string& to, std::uint64_t ti
     // The title's own folder first, then what makes it usable. Cut short,
     // the half-copied title is taken out again; a shared content copied
     // before that stays unused, harmless, until the list names it.
-    if (!copy_tree({false, from + paths.title}, destination, tree, Attributes{}, error)) {
+    bool changed = false;  // what fails here is taken out again
+    if (!copy_tree({false, from + paths.title}, destination, tree, Attributes{}, changed, error)) {
         std::string ignored_error;
         Tree partial;
         if (scan_tree(destination, "", 0, false, title, partial, ignored_error)) delete_tree(destination, partial, ignored_error);
@@ -964,14 +1230,14 @@ bool copy_title(const std::string& from, const std::string& to, std::uint64_t ti
     };
     const std::string ticket_dir = ticket_copy.path.substr(0, ticket_copy.path.find_last_of('/'));
     if (!make_card_dirs(ticket_dir) ||
-        !copy_file(ticket, ticket_copy, ticket_size, {false, ticket_dir}, Attributes{}, error))
+        !copy_file(ticket, ticket_copy, ticket_size, {false, ticket_dir}, Attributes{}, changed, error))
         return undo(error.empty() ? "the ticket could not be copied" : error);
     ticket_copied = true;
     if (!shared.empty() && !make_card_dirs(to + "/shared1")) return undo("the shared-content folder could not be made");
     for (const SharedCopy& copy : shared) {
         if (copy.present) continue;
         if (!copy_file({false, copy.from}, {false, to + "/shared1/" + copy.name + ".app"}, copy.size,
-                       {false, to + "/shared1"}, Attributes{}, error))
+                       {false, to + "/shared1"}, Attributes{}, changed, error))
             return undo(error);
     }
     if (map_changed) {
@@ -1237,33 +1503,44 @@ bool empty_mii_db(const std::vector<std::uint8_t>& wii, std::vector<std::uint8_t
 // Wii it goes by a file on the card, copied with the Wii's file's own
 // permissions, as Miis to Wii copies the whole database.
 bool write_mii_db(const std::string& root, const Location& to, bool existed, const std::vector<std::uint8_t>& db,
-                  std::string& error) {
+                  EmuNandFailure& failure, std::string& error) {
+    failure = EmuNandFailure::Unchanged;
+    std::uint64_t old_size = 0;
+    std::string why;
+    if (existed && inspect(to, old_size, &why) != Kind::File) {
+        error = "the old Mii database could not be read" + why;
+        return false;
+    }
+    Attributes attributes;
+    if (to.real) {
+        if (db.size() != old_size) {
+            error = "the changed Mii database has a different size from the Wii's";
+            return false;
+        }
+        const s32 read = WiiNand().get_attributes(to.path, attributes);
+        if (read < 0) {
+            error = "the Wii's Mii file permissions could not be read" + nand_call_error("ISFS_GetAttr", read);
+            return false;
+        }
+        if (!wii_takes_files({attributes}, failure, error)) return false;
+    }
     const std::string card_name = root + kEmuNandMiis;
     const std::string parent = card_name.substr(0, card_name.find_last_of('/'));
     if (!make_card_dirs(parent)) {
         error = "the Mii folder could not be created";
         return false;
     }
-    std::uint64_t old_size = 0;
-    if (existed && (inspect(to, old_size) != Kind::File ||
-                    !backup_file(to, old_size, card_name + (to.real ? ".wii" : ""), error))) {
-        if (error.empty()) error = "the old Mii database could not be backed up";
-        return false;
-    }
-    if (!to.real) return write_card_file(to, db, {false, parent}, error);
-    if (db.size() != old_size) {
-        error = "the changed Mii database has a different size from the Wii's";
-        return false;
-    }
-    Attributes attributes;
-    if (!get_attributes(to.path, attributes)) {
-        error = "the Wii's Mii file permissions could not be read";
-        return false;
+    if (existed && !backup_file(to, old_size, card_name + (to.real ? ".wii" : ""), error)) return false;
+    if (!to.real) {
+        failure = EmuNandFailure::Started;
+        return write_card_file(to, db, {false, parent}, error);
     }
     const Location staged{false, card_name + ".new"};
     if (!write_card_file(staged, db, {false, parent}, error)) return false;
     const Location wii_parent{true, to.path.substr(0, to.path.find_last_of('/'))};
-    const bool copied = copy_file(staged, to, db.size(), wii_parent, attributes, error);
+    bool changed = false;
+    const bool copied = copy_file(staged, to, db.size(), wii_parent, attributes, changed, error);
+    if (changed) failure = EmuNandFailure::Started;
     remove_one(staged, false);
     return copied;
 }
@@ -1289,8 +1566,10 @@ bool emunand_manager_read_miis(const std::string& folder, std::vector<std::uint8
     return read_mii_db({false, root.path + kEmuNandMiis}, emulated, emulated_missing, error);
 }
 
-bool emunand_manager_change_mii(const std::string& folder, MiiChange change, std::size_t slot, std::string& error) {
+bool emunand_manager_change_mii(const std::string& folder, MiiChange change, std::size_t slot, std::string& error,
+                                EmuNandFailure* failure) {
     error.clear();
+    EmuNandFailure how = EmuNandFailure::Unchanged;
     const char* description = change == MiiChange::CopyToEmulated ? "copy a Mii from the Wii to the emulated NAND"
                             : change == MiiChange::CopyToWii      ? "copy a Mii from the emulated NAND to the Wii"
                                                                   : "remove a Mii from the emulated NAND";
@@ -1327,18 +1606,20 @@ bool emunand_manager_change_mii(const std::string& folder, MiiChange change, std
         else ok = mii_db_remove(emulated, slot, error);
     }
     if (ok) {
-        ok = change == MiiChange::CopyToWii ? write_mii_db(root.path, wii_file, true, wii, error)
-                                            : write_mii_db(root.path, emulated_file, !emulated_missing, emulated, error);
+        ok = change == MiiChange::CopyToWii ? write_mii_db(root.path, wii_file, true, wii, how, error)
+                                            : write_mii_db(root.path, emulated_file, !emulated_missing, emulated, how, error);
     }
     if (ok) logf("Emulated NAND: finished the request to %s: \"%s\"%s.\n", description, name.c_str(),
                  change == MiiChange::RemoveFromEmulated ? "" : (" in slot " + std::to_string(placed)).c_str());
     else logf("Emulated NAND: could not %s because %s.\n", description, error.c_str());
+    if (failure) *failure = how;
     return ok;
 }
 
 bool emunand_manager_action(const std::string& folder, EmuNandAction action,
-                            std::uint64_t title, std::string& error) {
+                            std::uint64_t title, std::string& error, EmuNandFailure* failure) {
     error.clear();
+    EmuNandFailure how = EmuNandFailure::Unchanged;
     const char* description = "unknown action";
     switch (action) {
         case EmuNandAction::DeleteTitle: description = "delete the emulated title and ticket"; break;
@@ -1360,9 +1641,10 @@ bool emunand_manager_action(const std::string& folder, EmuNandAction action,
         error = "the Wii's internal storage could not be opened";
         ok = false;
     }
-    if (ok) ok = perform(root.path, action, title, error);
+    if (ok) ok = perform(root.path, action, title, how, error);
     if (ok) logf("Emulated NAND: finished the request to %s.\n", description);
     else logf("Emulated NAND: could not %s because %s.\n", description, error.c_str());
+    if (failure) *failure = how;
     return ok;
 }
 

@@ -305,7 +305,9 @@ Limits:
   2048 games per share and across the Wii's saved results. Duplicate names
   or malformed listings fail that folder. Only one subfolder level is read.
 - File sizes and read offsets are 64-bit. Reads use at most 32 KiB per
-  request. Connections and protocol exchanges have a ten-second deadline;
+  request. Connections and protocol exchanges have a ten-second deadline,
+  a whole folder listing one of a minute, and a whole read 20 seconds plus
+  ten for every 256 KiB asked for;
   repeated interim replies and empty directory pages are bounded too.
 - Four clients can be connected at once. Each client belongs to one
   thread. Share operations are read-only; no server files are changed.

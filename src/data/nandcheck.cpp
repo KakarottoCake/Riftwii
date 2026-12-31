@@ -45,6 +45,19 @@ NandCheckStore nand_check_store(std::uint32_t match_address) {
     return s;
 }
 
+std::uint32_t nand_check_neighbour(std::uint32_t word, unsigned shift) {
+    constexpr std::uint32_t kCode = 0xD3400000, kCodeEnd = 0xD4000000;
+    if (word < kCode || word >= kCodeEnd) return 0;
+    if (shift == 0) return word + 4 < kCodeEnd ? word + 4 : 0;
+    return word > kCode ? word - 4 : 0;
+}
+
+bool nand_check_at(std::uint32_t before, std::uint32_t neighbour, unsigned shift) {
+    // 428B D001 | 2566 ....  or  .... 428B | D001 2566
+    if (shift == 0) return before == 0x428BD001 && (neighbour >> 16) == 0x2566;
+    return before == 0xD0012566 && (neighbour & 0xFFFF) == 0x428B;
+}
+
 std::uint32_t nand_check_opened(std::uint32_t word, unsigned shift) {
     return (word & ~(0xFFFFu << shift)) | (0xE001u << shift);
 }

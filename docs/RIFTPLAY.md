@@ -24,6 +24,9 @@ Up to four consoles can play in a room, and others can watch.
    joins without a controller.
 4. When everybody is in, the host presses **Start game**.
 
+If someone is in your room who shouldn't be, press - and pick them under
+**Remove a player**. They can't join that room again.
+
 Nobody has to open a port on their router for a room code. Each player uses
 the first controllers on their own console, and the room shows who is which player.
 

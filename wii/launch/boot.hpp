@@ -345,6 +345,9 @@ void close_nand_permissions(const char* who);
 // not found. `change` gets what it changed (keepaccess.h), for a caller that
 // puts it back when the reload is refused.
 bool keep_hardware_access(const char* who, keepaccess_change* change = nullptr);
+// Puts that back when the reload it was for failed and the same IOS goes on
+// running. After the last try: a retried reload still needs it.
+void undo_keep_hardware_access(const char* who, const keepaccess_change* change);
 // Test switches from settings.txt (debug_off = a, b, ...; docs/DEVELOPING.md).
 bool debug_off(const char* what);
 

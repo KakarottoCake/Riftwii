@@ -17,6 +17,7 @@
 #include "boot.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "ios_reload.hpp"
+#include "keepaccess.h"
 #include "d2xsd.hpp"
 #include "log.hpp"
 #include "usbcatalog.hpp"
@@ -83,7 +84,8 @@ int MenuIosLost() { return g_menu_ios_lost; }
 bool LeaveSessionCios(bool sd_mounted, const char* why) {
     if (g_menu_cios == 0) return IOS_GetVersion() == 58;
     logf("Menu IOS: back to IOS58 from IOS%d (%s)\n", g_menu_cios, why);
-    if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Menu IOS");
+    keepaccess_change es_change{};
+    if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Menu IOS", &es_change);
     if (sd_mounted) {
         LogClose();
         fatUnmount("sd:");
@@ -100,6 +102,7 @@ bool LeaveSessionCios(bool sd_mounted, const char* why) {
     if (IOS_GetVersion() != 58) {
         g_menu_cios = IOS_GetVersion() == g_menu_cios ? g_menu_cios : 0;
         logf("Menu IOS: still on IOS%d (%s)\n", IOS_GetVersion(), error.c_str());
+        undo_keep_hardware_access("Menu IOS", &es_change);
         return false;
     }
     g_menu_cios = 0;
@@ -130,7 +133,8 @@ bool StartMenuIos(bool sd_mounted, bool fresh, int session_slot, const char* ses
         // Hardware access (the Homebrew Channel's AHBPROT) kept over the
         // reload: without it the restarted menu could not read the Wii's
         // channels, the cIOS slots or its font (a tester's vWii).
-        if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Menu IOS");
+        keepaccess_change es_change{};
+        if (read32(0x0D800064) == 0xFFFFFFFF) keep_hardware_access("Menu IOS", &es_change);
         if (sd_mounted) {
             LogClose();
             fatUnmount("sd:");
@@ -151,6 +155,7 @@ bool StartMenuIos(bool sd_mounted, bool fresh, int session_slot, const char* ses
         if (sd_mounted && libogc_sd_start() && fatMountSimple("sd", sd_interface())) {
             LogReopen();
         }
+        if (r == ReloadResult::Failed || r == ReloadResult::NotInstalled) undo_keep_hardware_access("Menu IOS", &es_change);
         if (!first_error.empty()) logf("Menu IOS: the reload into IOS58 after a restart failed once (%s)\n", first_error.c_str());
         logf("Menu IOS: fresh IOS%d after a restart%s%s\n", IOS_GetVersion(), error.empty() ? "" : ": ",
              error.c_str());

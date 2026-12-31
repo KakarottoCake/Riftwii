@@ -3,6 +3,7 @@
 #include "riftwii/riifs_sync.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/patch.hpp"
 #include "riftwii/textlines.hpp"
 
 #include <cstdio>
@@ -31,8 +32,10 @@ std::string normal(const std::string& path) {
 }
 
 // A pack's path as the server's: "." and ".." worked out, so the copy
-// cannot land outside the cache. False for a path that climbs above the
-// server's root or holds a name the card cannot take.
+// cannot land outside the cache. Dots and spaces at a name's end go, as the
+// card (and a Windows PC) drops them: the path is then spelled as the file
+// is. False for a path that climbs above the server's root or holds a name
+// the card cannot take.
 bool clean_path(const std::string& path, std::string& out) {
     std::vector<std::string> parts;
     std::string part;
@@ -46,6 +49,7 @@ bool clean_path(const std::string& path, std::string& out) {
             if (parts.empty()) return false;
             parts.pop_back();
         } else if (!part.empty() && part != ".") {
+            while (!part.empty() && (part.back() == '.' || part.back() == ' ')) part.pop_back();
             if (!name_ok(part)) return false;
             parts.push_back(part);
         }
@@ -68,14 +72,55 @@ bool ends_with(const std::string& name, const std::string& suffix) {
     return path_fold_case(name.substr(name.size() - suffix.size())) == path_fold_case(suffix);
 }
 
+std::string without_end_slashes(std::string root) {
+    while (!root.empty() && root.back() == '/') root.pop_back();
+    return root;
+}
+
+// A line of the saves list, or a pack's save folder, as the list spells it.
+bool save_folder(const std::string& path, std::string& out) {
+    return !path.empty() && clean_path(path, out) && savegame_folder_allowed(out);
+}
+
+// The folders the saves list names, folded, and whether its last line is
+// whole. A line that is no save folder is skipped.
+bool read_saves(LocalStore& local, const std::string& root, std::set<std::string>& folders, std::size_t& bytes,
+                bool& ends_line, std::string& error) {
+    const std::string path = saves_list_path(root);
+    std::string text;
+    bool exists = false;
+    if (!local.read_file(path, kMaxSavesList, text, exists)) {
+        error = "RiiFS: cannot read " + path + ", which says where the packs' saves are";
+        return false;
+    }
+    if (!exists) text.clear();
+    bytes = text.size();
+    ends_line = text.empty() || text.back() == '\n';
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = text.find('\n', at);
+        if (end == std::string::npos) break;  // cut short while it was written
+        std::string line = text.substr(at, end - at);
+        if (!line.empty() && line.back() == '\r') line.pop_back();  // edited on a PC
+        std::string folder;
+        if (save_folder(line, folder)) folders.insert(path_fold_case(folder));
+        at = end + 1;
+    }
+    return true;
+}
+
 // FAT on the card compares names without case; a server on Linux may not.
 // Comparing folded keeps a copy from being taken for a stale file.
 class Syncer {
 public:
     Syncer(Client& client, LocalStore& local, const std::string& root, const SyncOptions& options,
-           SyncStats& stats, std::string& error)
+           const std::set<std::string>& saves, SyncStats& stats, std::string& error)
         : client_(client), local_(local), root_(root), options_(options), stats_(stats), error_(error) {
-        for (const std::string& k : options.keep) keep_.push_back(path_fold_case(normal(k)));
+        for (const std::string& k : options.keep) {
+            // Spelled as the paths copied are, so the two compare.
+            std::string clean;
+            keep_.push_back(path_fold_case(clean_path(k, clean) ? clean : normal(k)));
+        }
+        keep_.insert(keep_.end(), saves.begin(), saves.end());
     }
 
     bool file(const std::string& path, const Stat* known) {
@@ -83,7 +128,11 @@ public:
             error_ = "RiiFS: the path is too long: " + path.substr(0, 80) + "...";
             return false;
         }
-        if ((!seeding_ && kept(path)) || !done_.insert(path_fold_case(path)).second) return true;
+        if (!seeding_ && kept(path)) {
+            ++stats_.kept;
+            return true;
+        }
+        if (!done_.insert(path_fold_case(path)).second) return true;
         Stat st;
         if (known) {
             st = *known;
@@ -150,7 +199,10 @@ public:
                 error_ = "RiiFS: cannot list " + root_ + path;
                 return false;
             }
-            if (exists) return true;
+            if (exists) {
+                ++stats_.kept;
+                return true;
+            }
             seeding_ = true;
             const bool ok = folder(path, true, std::string());
             seeding_ = false;
@@ -170,7 +222,10 @@ public:
         }
         std::vector<DirEntry> remote;
         bool missing = false;
-        if (!client_.list(path, remote, missing, error_)) {
+        std::size_t left_out = 0;
+        // A folder's listing is held while its subfolders are copied, so the
+        // listings open at once share one allowance.
+        if (!client_.list(path, remote, missing, error_, kMaxListingBytes - open_listings_, &left_out)) {
             if (!missing) return false;
             if (seeding_) return true;  // no save on the PC: the game starts one
             ++stats_.missing;
@@ -181,15 +236,10 @@ public:
             if (recursive && suffix.empty()) return drop(path);
             return prune(path, std::set<std::string>(), recursive, suffix);
         }
-        std::set<std::string> present;
-        for (const DirEntry& e : remote) {
-            // A name is one name: "../x" or "a/b" would land outside this
-            // folder, or outside the cache.
-            if (!name_ok(e.name)) {
-                error_ = "RiiFS: the PC listed a name the card cannot take in " + path;
-                return false;
-            }
-            present.insert(path_fold_case(e.name));
+        if (left_out != 0 && options_.left_out) options_.left_out(path, left_out);
+        const std::size_t held_bytes = listing_bytes(remote);
+        open_listings_ += held_bytes;
+        for (DirEntry& e : remote) {
             const std::string child = join_path(path == "/" ? std::string() : path, e.name);
             if (e.stat.is_directory()) {
                 if (recursive) {
@@ -199,8 +249,20 @@ public:
                     if (!ok) return false;
                 }
             } else if (ends_with(e.name, suffix)) {
+                const bool too_big = options_.max_file_bytes != 0 && e.stat.size > options_.max_file_bytes;
+                if (too_big || (options_.max_files != 0 && listed_files_ >= options_.max_files)) {
+                    ++(too_big ? stats_.too_big : stats_.too_many);
+                    e.name.clear();  // not among `present` below
+                    continue;
+                }
+                ++listed_files_;
                 if (!file(child, &e.stat)) return false;
             }
+        }
+        open_listings_ -= held_bytes;
+        std::set<std::string> present;
+        for (const DirEntry& e : remote) {
+            if (!e.name.empty()) present.insert(path_fold_case(e.name));
         }
         return prune(path, present, recursive, suffix);
     }
@@ -313,6 +375,8 @@ private:
     bool seeding_ = false;
     unsigned depth_ = 0;
     unsigned folders_ = 0;
+    std::uint32_t listed_files_ = 0;  // counted against max_files
+    std::size_t open_listings_ = 0;  // listing_bytes of the folders being copied
 };
 
 }  // namespace
@@ -388,7 +452,8 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     std::string layout, gestures;
     if (!clean_path(request.layout, layout) || !clean_path(request.gestures, gestures) || layout == "/" ||
         gestures == "/") {
-        error = "RiiFS: a pack names a layout outside the PC's shared folder: " + request.layout.substr(0, 80);
+        error = "RiiFS: a pack names a layout outside the PC's shared folder, or with a name the card cannot take: " +
+                request.layout.substr(0, 80);
         return false;
     }
     std::string text;
@@ -482,15 +547,51 @@ bool copy_controls(Client& client, LocalStore& local, const std::string& local_r
     return true;
 }
 
+std::string saves_list_path(const std::string& local_root) { return without_end_slashes(local_root) + ".saves.txt"; }
+
+bool remember_saves(LocalStore& local, const std::string& local_root, const std::vector<std::string>& folders,
+                    std::string& error) {
+    if (folders.empty()) return true;
+    const std::string root = without_end_slashes(local_root);
+    std::set<std::string> known;
+    std::size_t bytes = 0;
+    bool ends_line = true;
+    if (!read_saves(local, root, known, bytes, ends_line, error)) return false;
+    std::string added;
+    for (const std::string& path : folders) {
+        std::string folder;
+        if (save_folder(path, folder) && known.insert(path_fold_case(folder)).second) added += folder + "\n";
+    }
+    if (added.empty()) return true;
+    // A line cut short is ended with a character no name has, so it is
+    // never read as the folder its first half names.
+    if (!ends_line) added.insert(0, "?\n");
+    const std::string list = saves_list_path(root);
+    if (added.size() > kMaxSavesList - bytes) {
+        error = "RiiFS: " + list + " is full; delete the lines of saves that are gone";
+        return false;
+    }
+    const std::string parent = parent_of(root);
+    if ((!parent.empty() && !local.make_dirs(parent)) || !local.append_file(list, added)) {
+        error = "RiiFS: cannot write " + list;
+        return false;
+    }
+    return true;
+}
+
 bool sync(Client& client, LocalStore& local, const std::string& local_root, const std::vector<SyncItem>& items,
           const SyncOptions& options, SyncStats& stats, std::string& error) {
-    std::string root = local_root;
-    while (!root.empty() && root.back() == '/') root.pop_back();
-    Syncer syncer(client, local, root, options, stats, error);
+    const std::string root = without_end_slashes(local_root);
+    std::set<std::string> saves;
+    std::size_t bytes = 0;
+    bool ends_line = true;
+    if (!read_saves(local, root, saves, bytes, ends_line, error)) return false;
+    Syncer syncer(client, local, root, options, saves, stats, error);
     for (const SyncItem& item : items) {
         std::string path;
         if (!clean_path(item.path, path)) {
-            error = "RiiFS: a pack names a path outside the PC's shared folder: " + item.path.substr(0, 80);
+            error = "RiiFS: a pack names a path outside the PC's shared folder, or with a name the card cannot take: " +
+                    item.path.substr(0, 80);
             return false;
         }
         const bool ok = item.folder ? syncer.folder(path, item.recursive, item.suffix)

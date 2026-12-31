@@ -13,4 +13,9 @@ struct ioctlv {
 
 inline s32 IOS_Open(const char*, u32) { return 1; }
 inline s32 IOS_Close(s32) { return 0; }
-inline s32 IOS_Ioctlv(s32, s32, u32, u32, ioctlv* vectors) { return static_cast<s32>(vectors[0].len); }
+// The most one send takes (0: all of it), for a peer that reads slowly.
+inline u32 netsock_test_send_most = 0;
+inline s32 IOS_Ioctlv(s32, s32, u32, u32, ioctlv* vectors) {
+    const u32 length = vectors[0].len;
+    return static_cast<s32>(netsock_test_send_most != 0 && length > netsock_test_send_most ? netsock_test_send_most : length);
+}

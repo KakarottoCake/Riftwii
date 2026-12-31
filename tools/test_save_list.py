@@ -11,6 +11,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import save_list
@@ -265,6 +266,34 @@ class SaveListTests(unittest.TestCase):
         record["_sDownloadUrl"] = "https://example.org/unexpected"
         with self.assertRaisesRegex(ValueError, "unexpected download URL"):
             web.names(record)
+
+    def test_a_damaged_zip_is_only_left_out(self):
+        damaged = bytearray(self.zip_bytes([("save.gci", self.gci)]))
+        at = damaged.find(b"save.gci") + len("save.gci")
+        damaged[at] = 0x07  # a deflate block type that does not exist
+        newer = bytearray(self.zip_bytes([("save.gci", self.gci)]))
+        at = newer.find(b"PK\x01\x02")
+        newer[at + 6:at + 8] = (99).to_bytes(2, "little")  # needs version 9.9 to unpack
+        downloads = {1: bytes(damaged), 2: bytes(newer), 3: self.zip_bytes([("save.gci", self.gci)])}
+        profile = {"_aGame": {"_sName": "Synthetic"}, "_sName": "100% save", "_sText": "A save file.",
+                   "_aSubmitter": {"_sName": "Test"},
+                   "_aFiles": [{"_idRow": row, "_sFile": "save.zip", "_sDownloadUrl": "https://gamebanana.com/dl/1"}
+                               for row in downloads]}
+
+        class LocalWeb:
+            def api(self, endpoint, **params):
+                return profile
+
+            def names(self, record):
+                return None
+
+            def file(self, record):
+                return downloads[record["_idRow"]]
+        lines = []
+        with mock.patch.dict(save_gamebanana.GAMES, {"Synthetic": ("GAAE01",)}):
+            entries = save_gamebanana.Builder(LocalWeb(), lines.append).entries(5, "Synthetic")
+        self.assertEqual([entry["id"] for entry in entries], ["gb5-3"])
+        self.assertEqual(sum(line.startswith("Skip ") for line in lines), 2)
 
     def test_zip_rejects_split_and_null_names(self):
         data = bytearray(self.zip_bytes([("data/banner.bin", b"WIBN"), ("data/save.dat", b"save")]))
