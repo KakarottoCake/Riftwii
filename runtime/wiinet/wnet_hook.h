@@ -973,19 +973,20 @@ static __attribute__((noinline)) void wnet_put_raw_acc(uint8_t* counts, const in
 static __attribute__((noinline)) void wnet_raw_sample(uint8_t* status, uint32_t bytes,
                                                       const struct wnet_seat_input* seat) {
     const int8_t* const sticks = (const int8_t*)seat + offsetof(struct wnet_seat_input, stick_x);
+    const uint32_t plugged_in = wnet_ext_bytes(seat->dev_type);
     uint32_t axis;
     wnet_zero(status, bytes);
     wnet_put_be16(status, seat->hold);
     wnet_put_raw_acc(status + 2, (const int8_t*)seat + offsetof(struct wnet_seat_input, acc_x));
     status[40] = seat->dev_type;
-    if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
+    if (plugged_in == WNET_EXT_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
         for (axis = 0u; axis < 4u; ++axis)
             wnet_put_be16(status + 44 + axis * 2u, (uint16_t)wnet_raw_axis(sticks[axis], 60, 250));
         status[52] = (uint8_t)wnet_raw_axis(seat->l_trig, 30, 76);
         status[53] = (uint8_t)wnet_raw_axis(seat->r_trig, 30, 76);
     }
-    if (seat->dev_type == WNET_DEV_FREESTYLE && bytes >= 50u) {
+    if (plugged_in == WNET_EXT_NUNCHUK && bytes >= 50u) {
         wnet_put_raw_acc(status + 42, (const int8_t*)seat + offsetof(struct wnet_seat_input, fs_acc_x));
         for (axis = 0u; axis < 2u; ++axis) status[48 + axis] = (uint8_t)wnet_raw_axis(sticks[axis], 15, 57);
     }
@@ -1009,15 +1010,17 @@ static inline void wnet_read_seat(const struct rt_wnet_context* c, const struct 
     if (seat->dpd_valid) wnet_put_dots(status + 8, seat);
 }
 
+/* A Motion Plus report's state: that something is plugged into it, and that
+ * this report has its part. Wii Sports Resort's archery takes the Nunchuk's
+ * motion only from the readings whose raw report says so. */
+#define WNET_RAW_MOTION_STATE 54u
+#define WNET_RAW_MOTION_PLUGGED_IN 0x41u
 static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    uint32_t device;
     wnet_raw_sample(status, bytes, seat);
-    if (seat->dev_type == WNET_DEV_CLASSIC) {
-        status[bytes - 2] = 7;
-    } else {
-        status[bytes - 2] = wnet_is_motion_device(seat->dev_type)     ? WNET_FORMAT_MOTION
-                            : seat->dev_type == WNET_DEV_FREESTYLE ? 4
-                                                                   : 1;
-    }
+    device = status[40]; /* as the sample has it now: shorter code than from the seat */
+    status[bytes - 2] = wnet_data_format_for(device, 0);
+    if (device == 6u || device == 7u) status[WNET_RAW_MOTION_STATE] = WNET_RAW_MOTION_PLUGGED_IN;
 }
 
 /* The SDK fills in as many samples as the game asks for, up to the 16 it
