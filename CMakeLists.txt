@@ -256,7 +256,7 @@ if(BUILD_TESTING)
     # Offline tool tests and host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ingame_mem1 mod_list release_notes waitfor)
+        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes waitfor)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
@@ -582,6 +582,21 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(emulatorcovers_prepare PROPERTIES FIXTURES_SETUP emulatorcovers_card)
     set_tests_properties(emulatorcovers_restart PROPERTIES FIXTURES_REQUIRED emulatorcovers_card)
+    # The Ogg player's thread against a pretend mixer and decoder (#939): a
+    # song's end, pauses near it, and a looping song.
+    add_executable(oggplayer_tests tests/oggplayer_tests.cpp vendor-libgui/source/oggplayer.c)
+    target_include_directories(oggplayer_tests PRIVATE tests/ogg_mock vendor-libgui/source)
+    # The third-party player casts its file callbacks to Tremor's types.
+    target_compile_options(oggplayer_tests PRIVATE -Wall -Wextra -Werror -Wno-cast-function-type)
+    add_test(NAME oggplayer COMMAND oggplayer_tests)
+    # The menu's video code after a launch reset the graphics chip (#951).
+    # libwiigui's input.h and gui.h are left out by their own include guards.
+    add_executable(menuvideo_tests tests/menuvideo_tests.cpp vendor-libgui/source/video.cpp)
+    target_include_directories(menuvideo_tests PRIVATE tests/menuvideo_mock vendor-libgui/source wii/core)
+    target_compile_definitions(menuvideo_tests PRIVATE _INPUT_H_ LIBWIIGUI_H)
+    # libwiigui's own code has a variable it never uses.
+    target_compile_options(menuvideo_tests PRIVATE -Wall -Wextra -Werror -Wno-unused-variable)
+    add_test(NAME menuvideo COMMAND menuvideo_tests)
     # The loading/copying light, including timer failures and shutdown.
     add_executable(disclight_tests tests/disclight_tests.cpp wii/core/disclight.cpp)
     target_include_directories(disclight_tests PRIVATE tests/disclight_mock wii/core)
@@ -625,7 +640,7 @@ if(BUILD_TESTING)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")
-            target_include_directories(netcrypt_tests PRIVATE runtime/gc vendor-bearssl/inc vendor-bearssl/src
+            target_include_directories(netcrypt_tests PRIVATE runtime runtime/gc vendor-bearssl/inc vendor-bearssl/src
                 plugins/netplay plugins/common)
             target_sources(netcrypt_tests PRIVATE runtime/netcrypt.c runtime/gc/gc_netplay.c src/net/netkeys.cpp
                 plugins/netplay/session.cpp

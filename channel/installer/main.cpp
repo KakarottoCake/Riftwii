@@ -120,7 +120,7 @@ void shutdown_pads() {
 // tester's Wii, 2611-54). Called while the SD card is still mounted, so
 // its line reaches channel.log; the patch stays in place until the reload.
 void keep_access_for_reload(int next_ios) {
-    const int patched = keepaccess_for_next_ios();
+    const int patched = keepaccess_for_next_ios(nullptr);
     if (patched == KEEPACCESS_NO_ACCESS)
         installer::Log("No hardware access to keep; IOS%d is started without it.\n", next_ios);
     else if (patched == KEEPACCESS_PROTECTION_ON)

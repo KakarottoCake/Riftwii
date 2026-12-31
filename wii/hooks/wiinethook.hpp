@@ -32,6 +32,7 @@ struct WiinetPeer {
 struct WiinetSession {
     bool active = false;
     std::int32_t socket = -1;
+    std::int32_t spare_socket = -1;  // for wnet_change_socket; -1: IOS had none left
     std::int32_t net_fd = -1;
     std::uint8_t role = 1;
     std::uint8_t total_players = 2;
@@ -127,6 +128,9 @@ struct WiinetHook {
     std::uint32_t first_waiting = 0;  // find_first_waiting_read, with start_wait
     MoviePlayer movies;            // with start_wait
     TuneGone tune_gone;
+    std::uint32_t operator_new = 0;  // find_operator_new, for game_leaves_timer_unset
+    std::uint32_t hung_chip_check = 0;  // find_hung_chip_check
+    std::uint32_t freeze_watch = 0;  // the part of the state the crash recorder's freeze watch looks at
     std::uint32_t replaced_words = 0;  // what those changes replace, as found (install_wiinet_hook checks it)
     std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
     std::uint32_t load_done = 0;

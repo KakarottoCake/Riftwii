@@ -9,27 +9,44 @@
 #include "rthome.h"
 
 void rtdeliver_arrived(struct rtdeliver* d, uint32_t slot, uint32_t hold) {
-    if (slot < RTDELIVER_SLOTS) d->delivered[slot] = hold;
+    if (slot >= RTDELIVER_SLOTS) return;
+    d->delivered[slot] = hold;
+    d->paced[slot] = 0;  /* the delay starts over at its first read */
 }
 
 void rtdeliver_gone(struct rtdeliver* d, uint32_t slot) {
     if (slot < RTDELIVER_SLOTS) d->delivered[slot] = 0;
 }
 
-void rtdeliver_take(struct rtdeliver* d, uint32_t slot, uint32_t sample, uint32_t hold, uint32_t* trig,
-                    uint32_t* release) {
+uint32_t rtdeliver_take(struct rtdeliver* d, uint32_t slot, uint32_t sample, uint32_t hold, uint32_t* trig,
+                        uint32_t* release) {
     if (slot >= RTDELIVER_SLOTS) {
         *trig = *release = 0;
-        return;
+        return hold;
     }
     if (d->worked[slot] != sample) {
+        const uint32_t before = d->delivered[slot] & ~RTDELIVER_REPEAT;
+        const uint32_t timing = d->timing, pulse = timing & 0xFFFFu;
+        uint32_t reports = (d->now - d->counted[slot]) / RTDELIVER_REPORT_TICKS;
+        uint32_t due;
         d->worked[slot] = sample;
-        d->trig[slot] = hold & ~d->delivered[slot];
-        d->release[slot] = d->delivered[slot] & ~hold;
-        d->delivered[slot] = hold;
+        d->trig[slot] = due = hold & ~before;
+        d->release[slot] = before & ~hold;
+        /* The button repeat, counted as KPAD counts it. */
+        d->counted[slot] += reports * RTDELIVER_REPORT_TICKS;
+        if (reports > d->room) reports = d->room;
+        if (hold != before || d->paced[slot] != timing) {
+            d->paced[slot] = timing;
+            d->left[slot] = (int32_t)(timing >> 16);
+        } else if ((d->left[slot] -= (int32_t)reports) <= 0) {
+            d->left[slot] += (int32_t)pulse;
+            due = hold;
+        }
+        d->delivered[slot] = due != 0 && pulse != 0 ? hold | RTDELIVER_REPEAT : hold;
     }
     *trig = d->trig[slot];
     *release = d->release[slot];
+    return d->delivered[slot];
 }
 
 uint32_t rtdeliver_float_bits(int32_t numerator) {

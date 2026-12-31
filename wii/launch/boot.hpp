@@ -31,6 +31,8 @@
 // the public description of the Wii boot process and Brainslug's MIT
 // loader (see NOTICE.md); every disc structure is parsed by the
 // host-tested code in riftwii/disc.hpp and riftwii/fst.hpp.
+struct keepaccess_change;  // channel/common/keepaccess.h
+
 namespace riftwii::wii {
 
 struct DiscProbe {
@@ -340,8 +342,9 @@ void close_nand_permissions(const char* who);
 // cIOS reloads), so a Homebrew Channel app that asks for it still has it
 // under the cIOS. Until the running IOS's next reload. `who` names the
 // caller in the log. False without AHBPROT access or when ES's check was
-// not found.
-bool keep_hardware_access(const char* who);
+// not found. `change` gets what it changed (keepaccess.h), for a caller that
+// puts it back when the reload is refused.
+bool keep_hardware_access(const char* who, keepaccess_change* change = nullptr);
 // Test switches from settings.txt (debug_off = a, b, ...; docs/DEVELOPING.md).
 bool debug_off(const char* what);
 

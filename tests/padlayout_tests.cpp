@@ -455,6 +455,48 @@ void TestShakeOptions() {
 }
 
 
+// `shake remote` and `shake nunchuk` shake one hand; plain `shake` both. The
+// options may follow, and belong to the whole layout as ever.
+void TestShakeHands() {
+    std::vector<std::string> notes;
+    riftwii::GcLayout l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext c = held b\n[nunchuk]\nx = Shake Remote\nr = shake  nunchuk\nl = shake\n"
+        "z = shake nunchuk burst 11 speed 8, c\ny = shake remote, shake nunchuk\n[nunchuk when c]\na = shake nunchuk\n",
+        riftwii::GcShape::Nunchuk, notes);
+    EXPECT_EQ(notes.size(), 0u);
+    EXPECT_EQ(l.buttons[10], riftwii::kGcLayoutShakeRemote);
+    EXPECT_EQ(l.buttons[5], riftwii::kGcLayoutShakeNunchuk);
+    EXPECT_EQ(l.buttons[6], riftwii::kGcLayoutShake);
+    EXPECT_EQ(l.buttons[4], riftwii::kGcLayoutShakeNunchuk | 0x4000u);  // with the Nunchuk's C
+    EXPECT_EQ(l.buttons[11], riftwii::kGcLayoutShake);                  // both named: both
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst), 11u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_hz), 8u);
+    EXPECT_EQ(l.contexts.size(), 1u);
+    if (l.contexts.size() == 1) EXPECT_EQ(l.contexts[0].buttons[8], riftwii::kGcLayoutShakeNunchuk);
+    // In a context's section the hand counts, the options don't (noted).
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext c = held b\n[nunchuk when c]\na = shake nunchuk burst 9\n",
+        riftwii::GcShape::Nunchuk, notes);
+    EXPECT_EQ(notes.size(), 1u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst), 0u);
+    EXPECT_EQ(l.contexts.size(), 1u);
+    if (l.contexts.size() == 1) EXPECT_EQ(l.contexts[0].buttons[8], riftwii::kGcLayoutShakeNunchuk);
+    // The forms without a Nunchuk: `shake remote` shakes, `shake nunchuk` is
+    // a mistake and the button keeps what it had. A hand after the options too.
+    notes.clear();
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\nx = shake remote\nr = shake nunchuk\n",
+                                 riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(notes.size(), 1u);
+    EXPECT_EQ(l.buttons[10], riftwii::kGcLayoutShakeRemote);
+    EXPECT_EQ(l.buttons[5], riftwii::kGcLayoutShake);
+    notes.clear();
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[nunchuk]\nr = shake burst 11 nunchuk\n", riftwii::GcShape::Nunchuk,
+                                 notes);
+    EXPECT_EQ(notes.size(), 1u);
+    EXPECT_EQ(l.buttons[5], 0x4000u);  // r keeps the Nunchuk's C
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst), 0u);
+}
+
 // Gestures in a layout (part 4): `gesture <name>` gives the button the name's
 // number plus 1, the same name the same number, in any section; mistakes noted
 // with the line skipped and no name kept from it.
@@ -648,6 +690,7 @@ int main() {
     TestPlayerWrittenFiles();
     TestFromFiles();
     TestShakeOptions();
+    TestShakeHands();
     TestGestureWords();
     TestGestureFile();
     if (g_failures != 0) {

@@ -308,7 +308,14 @@ a 256-byte stack of its own (sized at every build by
 `tools/check_fault_stack.py`). It writes `/shared2/riftwii/crash.bin`. At its
 next start the menu turns that into `sd:/riftwii/gamecrash.txt`, deletes
 it, and offers to send a problem report. A game that freezes without an
-exception leaves nothing.
+exception leaves nothing, except in RiftPlay in a game on the
+`game_records_freezes` list: there the blob's tail, which other launches
+leave out, also hooks `OSGetTime`, and when RiftPlay has let no update
+through for 30 seconds the game thread's registers and stack go into the
+same record (`fault_on_clock`). In those games the halt after a failed check
+of the game's own (`OSPanic`, which turns interrupts off, so nothing reads
+the clock any more) becomes a trap at launch (`find_panic_halt`) and is saved
+as a crash.
 
 **Virtual SD card** (`runtime/vsd/`, `runtime/rtvsd.c`, `wii/hooks/vsdhook.cpp`).
 When the code builds launched are inside `riftwii/sd.raw` (a FAT32 card
@@ -1205,7 +1212,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/order.txt` | Home's own order, one game a line as `drive:ID` (`src/data/homeorder.cpp`) |
 | `sd:/riftwii/homebrew-order.txt` | The Homebrew view's own order of apps, one app a line as `app:` and its folder, such as `app:sd:/apps/scummvm` (characters other than letters, digits, `-`, `_` and `.` percent-encoded, `src/data/appmeta.cpp`). Used only in Your order, and kept apart so moving an app doesn't move apps in Favorites (`wii/menu/gameextras.cpp`) |
 | `sd:/riftwii/homelist.txt` | Home's whole library as the last look at the drives found it: games, channels, WADs and emulator games, one a line (`src/data/homelist.cpp`). Home shows it at once at the next start and opens games from it, while `wii/menu/homescan.cpp` checks it against the drives behind it, or keeps it until the player looks again with Look for games at start off; rewritten only when something changed. Safe to delete |
-| `sd:/riftwii/homelist-due.txt` | With Look for games at start off: a look the player asked for has not finished, so the next start looks even so. Removed once one has (`wii/menu/homeremember.cpp`) |
+| `sd:/riftwii/homelist-due.txt` | With Look for games at start off: a look the player asked for has not finished, or a deleted channel was opened and a copy of it may be on a drive, so the next start looks even so. Removed once one has (`wii/menu/homeremember.cpp`) |
 | `sd:/riftwii/imagecache.txt` | The headers of Wii images without an ID in their name and GameCube images, matched by path, size and last-written time (`src/data/imagecache.cpp`). GameCube RVZ files are checked for playability every scan. Plain GameCube images are checked before hiding duplicates, choosing a game or starting it. Only changes to the list cause a write. Safe to delete |
 | `sd:/riftwii/channelchecks.txt` | For each channel on the Wii that GameTDB's title list does not name: whether it stays off Home and why, matched by its title ID and a digest of its TMD (`src/data/channelchecks.cpp`). Look for games again ignores it. Only changes cause a write. Safe to delete |
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |

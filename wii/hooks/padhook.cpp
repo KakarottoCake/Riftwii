@@ -1141,6 +1141,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     // in a 2006 KPAD game.
     if (out.standin && !old_kpad && out.wpad_info == 0) {
         out.wpad_info = find_wpad_get_info_async_later(text, later_table);
+        // The 2006 WPAD under a newer KPAD (Super Paper Mario Rev 0, whose
+        // file select waits on the answer).
+        if (out.wpad_info == 0) out.wpad_info = find_wpad_get_info_2006(text);
         if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_ANSWER;
     }
     if (out.standin) {
@@ -1211,6 +1214,13 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     if (out.kpad_dpd.enable == 0)
         logf("GameCube adapter: no KPAD camera switch (the 2006 KPAD has none): the pointing and Nunchuk forms keep "
              "the pointer on, the sideways form tilts\n");
+    // Optional: the button repeat a game asks its KPAD for (Super Paper
+    // Mario's menus move only on it), in the same view of its code.
+    if (have_view) out.kpad_repeat = find_kpad_set_btn_repeat(dpd_view);
+    if (out.kpad_repeat.address != 0)
+        logf("GameCube adapter: KPADSetBtnRepeat at 0x%08x (the delay and pulse at 0x%08x + channel * %u): held "
+             "buttons repeat as the game asks\n",
+             out.kpad_repeat.address, out.kpad_repeat.timing, out.kpad_repeat.stride);
     // Optional: where the game has it (Mario Kart Wii), it reads a Classic
     // Controller's buttons from there, and the stand-in fills it too.
     const KpadUnified unified = find_kpad_unified(text);
@@ -3405,6 +3415,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->kpad_dpd = out.kpad_dpd.base;
         state->kpad_dpd_stride = out.kpad_dpd.stride;
         state->kpad_dpd_offset = out.kpad_dpd.offset;
+        // Read without a check in the game, so all four channels' are in MEM1.
+        const bool repeats = out.kpad_repeat.timing >= 0x80000000u && out.kpad_repeat.stride < 0x10000u &&
+                             out.kpad_repeat.timing + 3 * out.kpad_repeat.stride <= 0x817FFFFCu;
+        for (std::uint32_t k = 0; k < RTGCWII_CHANNELS; ++k)
+            state->kpad_repeat[k] = repeats ? out.kpad_repeat.timing + k * out.kpad_repeat.stride
+                                            : out.gcwii_base + static_cast<std::uint32_t>(offsetof(rtgcwii, no_repeat));
+        static_assert(RTDELIVER_REPORT_TICKS == 5u * (kBusClock / 4000u), "a Wii Remote's report: 5 ms");
         // In RiftPlay the pad code tells the game nothing of its own (0
         // here, in wpad_ext_table and in the context's kpad_connect): only
         // this console's game would hear that a controller connected, and
@@ -3418,7 +3435,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // the GameCube controller choice has no layout.
         if (out.layout != nullptr && !out.standin_gamecube) {
             static_assert(RTSHAPE_LAYOUT_BUTTONS == kGcLayoutButtons, "a layout's table: one word per GameCube button");
-            static_assert(RTSHAPE_LAYOUT_SHAKE == kGcLayoutShake, "a layout's shake bit");
+            static_assert(RTSHAPE_LAYOUT_SHAKE_REMOTE == kGcLayoutShakeRemote &&
+                              RTSHAPE_LAYOUT_SHAKE_NUNCHUK == kGcLayoutShakeNunchuk,
+                          "a layout's shake bits");
             for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) state->shape.layout[k] = out.layout->buttons[k];
             state->shape.layout_sticks = out.layout_swap ? RTSHAPE_STICKS_SWAP : 0u;
             // Its contexts (layouts by situation, chords), each with its condition and whole table.

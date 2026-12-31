@@ -272,6 +272,32 @@ bool game_polls_one_remote(const std::string& id) { return id_is(id, "RB4"); }
 // log says when the wait wasn't found in another release.
 bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); }
 
+// Wii Party never sets the timer that starts a board character's next idle
+// move, so it begins as whatever its memory held before. A move draws random
+// numbers: when the island came back after a minigame, two testers' consoles
+// drew 318 and 315 in a second and split. In RiftPlay it starts at 0
+// (find_operator_new). Clearing all memory the game hands out did the same
+// for the timer, but three of four emulated pairs then froze within 20,000
+// updates, waiting for the graphics chip. Only SUPE01 was checked.
+bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
+
+// Mario & Sonic at the London 2012 Olympic Games resets its graphics chip
+// when a frame takes it 0.4 seconds, by a clock that runs fast in RiftPlay
+// (find_hung_chip_check). Only SIIE8P was checked, so a tester's log says
+// when the check wasn't found in another release.
+bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
+
+// Games that stood still for good on a tester's Wii. London 2012 (on the ESRB
+// page), Wii Sports and Wii Party (in the first second) never did on emulated
+// consoles; Mario Sports Mix (in its advanced basketball tutorial) hasn't been
+// tried there. In RiftPlay the crash recorder saves where they stand
+// (fault_hook.h, find_panic_halt). Only for games under investigation: the
+// record is written past the game's own calls to IOS, whose answers in that
+// moment are lost, so a game that only pauses very long would not go on.
+bool game_records_freezes(const std::string& id) {
+    return id_is(id, "SII") || id_is(id, "RSP") || id_is(id, "SUP") || id_is(id, "RMK");
+}
+
 // Donkey Kong Country Returns reads only the channels with a controller. An
 // update began at player 2's, in the middle of a sweep, and moved to player
 // 1's on one console alone once a load made its steps longer than a

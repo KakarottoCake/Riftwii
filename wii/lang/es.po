@@ -3333,23 +3333,14 @@ msgstr "Quién hizo las partes de RiftWii y su licencia."
 msgid "Your SteamGridDB key."
 msgstr "Tu clave de SteamGridDB."
 
-msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
-msgstr "RiftPlay: mandos de GameCube y USB como mandos de Wii"
+msgid "The Rift Store is back, with a new list of apps"
+msgstr "La Rift Store ha vuelto, con una nueva lista de apps"
 
-msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
-msgstr "RiftPlay: arreglos para Wii Party y Mario Super Sluggers"
+msgid "Fewer downloads fail because of the Wii's clock"
+msgstr "Menos descargas fallan por el reloj de la Wii"
 
-msgid "See a game's box in 3D, and take the disc out"
-msgstr "Mira la caja de un juego en 3D y saca el disco"
-
-msgid "GameCube LAN play: pick a public room from a list"
-msgstr "Juego en LAN de GameCube: elige una sala pública"
-
-msgid "Move homebrew apps on Home: hold B and press A"
-msgstr "Mueve las apps de Homebrew en Inicio: mantén B y pulsa A"
-
-msgid "Settings > Drives: turn off the game search at start"
-msgstr "Ajustes > Unidades: no buscar juegos al iniciar"
+msgid "Questions while a game starts can be read again"
+msgstr "Las preguntas al iniciar un juego se leen de nuevo"
 
 msgid "Channel background"
 msgstr "Fondo de los canales"
@@ -6467,6 +6458,15 @@ msgstr "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio c
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Tu música está en la unidad USB, que no se revisa: pon Ajustes > Unidades > Juegos en una unidad USB en Buscarlos."
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "En 4:3, el juego se ve con barras a los lados en lugar de estirado."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3 tiene barras a los lados. Elige El del juego si el juego tiene modo panorámico."
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Usa el ajuste de pantalla de la Wii U. Elígelo si el juego tiene modo panorámico."
 
 msgid "RiftPlay"
 msgstr "RiftPlay"

@@ -234,6 +234,7 @@ void UnstageMovedChannels() {
     ++cleanups;
 }
 
+bool wii_has_deleted_channel = false;
 bool list_nand_channels(std::vector<NandChannel>& out, std::string&, bool, const ChannelLook& look) {
     channels_were_known = look.known != nullptr;
     known_channels_seen = look.known ? look.known->size() : 0;
@@ -241,6 +242,12 @@ bool list_nand_channels(std::vector<NandChannel>& out, std::string&, bool, const
     EXPECT(cleanups == (leaving ? 0 : 1));
     EXPECT(write_holds == 0);
     ++channel_lists;
+    if (wii_has_deleted_channel) {
+        NandChannel gone;
+        gone.code = "AAAA";
+        gone.deleted = true;
+        out.insert(out.begin(), gone);
+    }
     return !wii_titles_fail;
 }
 bool list_emu_channels(const std::string&, std::vector<NandChannel>&, std::string&, bool, const ChannelLook&) {
@@ -659,6 +666,14 @@ int main(int argc, char** argv) {
     emulator_folder_fails = false;
     EXPECT(TakeSdScan(part) && !part.place_unread);
     EXPECT(TakeUsbScan(part) && part.place_unread);
+    // Home gets no channel deleted on the Wii Menu: its tiles go by a
+    // channel's place in the list, so an extra one would open the wrong game.
+    wii_has_deleted_channel = true;
+    RequestDriveScan();
+    WaitDriveScan();
+    wii_has_deleted_channel = false;
+    EXPECT(TakeSdScan(part) && part.channels.size() == 1 && !part.channels[0].deleted);
+    EXPECT(TakeUsbScan(part));
 
     // An SD upload cannot restart the USB driver. Keep the previously
     // published USB games while updating mods and the card library.

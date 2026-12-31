@@ -148,11 +148,16 @@ below. The server never carries them. Codes are not listed anywhere.
   a router that gives a console another outside port should work, as long
   as it keeps giving that one. The game opens the same local port again,
   and the consoles send to each other first during the setup.
-- Not checked: whether routers keep that outside port while the game
-  starts, when nothing is sent for some seconds. One that gives a new port
-  then ends the setup, as the other console waits for the old one. Only
-  simulated homes (`tests/netcrypt_tests.cpp`) and two Dolphins behind one
-  router have run so far.
+- A network can give a console a new outside port or address while the
+  game runs, as phone hotspots do. The other console then follows it: a
+  packet that opens with a player's key came from that player, wherever it
+  came from (`gc_net_open`, and `wnet_open_packet` in Wii games). This
+  needs the packets to get in. A router that lets in only what comes from
+  the exact address and port its console sent to still keeps them out,
+  unless RiftWii (UPnP) or the player opened the port on it.
+- A new port during the setup still ends the setup, as that goes by the
+  address. Only simulated homes (`tests/netcrypt_tests.cpp`) and two Dolphins
+  behind one router have run so far.
 - It can't work when a router uses another outside port for every address
   it sends to (a "symmetric NAT", as on some mobile and shared
   connections). The guest is told to join by address after the host set up

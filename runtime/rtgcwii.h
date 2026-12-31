@@ -190,6 +190,13 @@ struct rtgcwii {
     /* With shared, by Wii Remote number: the port it plays, plus one, 0:
      * none (rtgcwii_share_ports). */
     uint8_t shared_port[RTGCWII_CHANNELS];
+    /* Where KPAD keeps the button repeat the game asked for on each channel
+     * (KPADSetBtnRepeat's code): the delay and the pulse, 16 bits each. In a
+     * game without that function, whose KPAD never repeats, all four are
+     * no_repeat's address. Loader-filled, always (the pad code reads them
+     * unchecked). The stand-in counts for itself (rtdeliver.h). */
+    uint32_t kpad_repeat[RTGCWII_CHANNELS];
+    uint32_t no_repeat;  /* 0: no delay, no pulse */
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
@@ -234,7 +241,7 @@ void rtgcwii_camera(struct rtgcwii* w, uint32_t channel, uint32_t mode);
 /* The stand-in's Wii Remote on `channel` in the build's shape (with a
  * Nunchuk, or sideways) at `now`, into `out`. The game's own KPAD read
  * takes the words (RTGCWII_TAKE_WORDS: newly pressed and let go against
- * what it last got) and the shake's step (RTGCWII_TAKE_STEP: its jump in
+ * what it last got, and the button repeat's bit in the held word) and the shake's step (RTGCWII_TAKE_STEP: its jump in
  * speed); a look takes neither and leaves them for that read: a raw report
  * (it has neither) takes 0, and the HOME Menu's stand-in's status in this
  * shape, whose buttons are its own, takes the step alone. Where the

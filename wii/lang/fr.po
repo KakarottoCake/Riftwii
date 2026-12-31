@@ -3333,23 +3333,14 @@ msgstr "Les auteurs des parties de RiftWii et sa licence."
 msgid "Your SteamGridDB key."
 msgstr "Votre clé SteamGridDB."
 
-msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
-msgstr "RiftPlay : manettes GameCube et USB comme Wiimote"
+msgid "The Rift Store is back, with a new list of apps"
+msgstr "Le Rift Store est de retour, avec une nouvelle liste d'apps"
 
-msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
-msgstr "RiftPlay : Wii Party et Mario Super Sluggers corrigés"
+msgid "Fewer downloads fail because of the Wii's clock"
+msgstr "Moins de téléchargements échouent à cause de l'horloge"
 
-msgid "See a game's box in 3D, and take the disc out"
-msgstr "Voyez le boîtier d'un jeu en 3D et sortez le disque"
-
-msgid "GameCube LAN play: pick a public room from a list"
-msgstr "Jeu en LAN GameCube : choisissez un salon public"
-
-msgid "Move homebrew apps on Home: hold B and press A"
-msgstr "Déplacez les applis Homebrew sur l'Accueil : B et A"
-
-msgid "Settings > Drives: turn off the game search at start"
-msgstr "Paramètres > Supports : pas de recherche au démarrage"
+msgid "Questions while a game starts can be read again"
+msgstr "Les questions au lancement d'un jeu sont à nouveau lisibles"
 
 msgid "Channel background"
 msgstr "Fond des chaînes"
@@ -6467,6 +6458,15 @@ msgstr "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "Votre musique est sur le disque USB, qui n'est pas consulté : mettez Paramètres > Supports > Jeux sur un disque USB sur Les chercher."
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "En 4:3, le jeu s'affiche avec des bandes sur les côtés au lieu d'être étiré."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3 a des bandes sur les côtés. Choisissez Celui du jeu si le jeu a un mode écran large."
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Utilise le réglage d'écran de la Wii U. À choisir si le jeu a un mode écran large."
 
 msgid "RiftPlay"
 msgstr "RiftPlay"

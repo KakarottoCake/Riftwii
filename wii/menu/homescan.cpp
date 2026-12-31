@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -142,6 +143,12 @@ void ListCardChannels(DriveScanPart& part) {
     }
     if (look.stopped()) return;
     part.unreadable_wads = list_wad_channels(false, part.channels, look, &part.hidden_channels);
+    // The emulated NAND's copies and the WADs have taken their places by now.
+    // Home must not get the rest: its tiles go by a channel's place in the
+    // list, and are only made again when what they show has changed.
+    part.channels.erase(std::remove_if(part.channels.begin(), part.channels.end(),
+                                       [](const NandChannel& channel) { return channel.deleted; }),
+                        part.channels.end());
 }
 
 void ReadSdCard(DriveScanPart& part) {

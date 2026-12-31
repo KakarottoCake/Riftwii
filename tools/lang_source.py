@@ -6596,28 +6596,19 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes": ("RiftPlay: mandos de GameCube y USB como mandos de Wii", "RiftPlay: ゲームキューブやUSBのコントローラをWiiリモコンとして", "RiftPlay: controles de GameCube e USB como Wii Remote", "RiftPlay: controller GameCube e USB come Telecomando Wii"),
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": ("RiftPlay: arreglos para Wii Party y Mario Super Sluggers", "RiftPlay: Wii PartyとMario Super Sluggersを修正", "RiftPlay: correções para Wii Party e Mario Super Sluggers", "RiftPlay: correzioni per Wii Party e Mario Super Sluggers"),
-    "See a game's box in 3D, and take the disc out": ("Mira la caja de un juego en 3D y saca el disco", "ゲームのケースを3Dで見て、ディスクを取り出せる", "Veja a caixa do jogo em 3D e tire o disco", "Guarda la custodia del gioco in 3D ed estrai il disco"),
-    "GameCube LAN play: pick a public room from a list": ("Juego en LAN de GameCube: elige una sala pública", "ゲームキューブのLANプレイ: 公開ルームを一覧から選べる", "Jogo em LAN do GameCube: escolha uma sala pública", "Gioco in LAN GameCube: scegli una stanza pubblica"),
-    "Move homebrew apps on Home: hold B and press A": ("Mueve las apps de Homebrew en Inicio: mantén B y pulsa A", "ホームでHomebrewのアプリを移動: Bを押しながらA", "Mova apps do Homebrew no Início: segure B e aperte A", "Sposta le app Homebrew nella Home: tieni B e premi A"),
-    "Settings > Drives: turn off the game search at start": ("Ajustes > Unidades: no buscar juegos al iniciar", "設定 > ドライブ: 起動時のゲーム検索をオフにできる", "Configurações > Unidades: sem busca de jogos ao iniciar", "Impostazioni > Unità: niente ricerca all'avvio"),
+    "The Rift Store is back, with a new list of apps": ("La Rift Store ha vuelto, con una nueva lista de apps", "Rift Storeが新しいアプリ一覧で再開しました", "A Rift Store voltou, com uma nova lista de apps", "Il Rift Store è tornato, con una nuova lista di app"),
+    "Fewer downloads fail because of the Wii's clock": ("Menos descargas fallan por el reloj de la Wii", "Wiiの時計が原因のダウンロード失敗が減りました", "Menos downloads falham por causa do relógio do Wii", "Meno download falliscono per l'orologio della Wii"),
+    "Questions while a game starts can be read again": ("Las preguntas al iniciar un juego se leen de nuevo", "ゲーム起動中の質問がまた読めるようになりました", "As perguntas ao iniciar um jogo voltaram a ser legíveis", "Le domande all'avvio di un gioco si leggono di nuovo"),
 })
 KO.update({
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay: 게임큐브·USB 컨트롤러를 Wii 리모컨으로",
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay: Wii Party와 Mario Super Sluggers 수정",
-    "See a game's box in 3D, and take the disc out": "게임 케이스를 3D로 보고 디스크를 꺼내기",
-    "GameCube LAN play: pick a public room from a list": "게임큐브 LAN 플레이: 목록에서 공개 방 선택",
-    "Move homebrew apps on Home: hold B and press A": "홈에서 홈브류 앱 이동: B를 누른 채 A",
-    "Settings > Drives: turn off the game search at start": "설정 > 드라이브: 시작할 때 게임 찾기 끄기",
+    "The Rift Store is back, with a new list of apps": "Rift Store가 새 앱 목록으로 돌아왔습니다",
+    "Fewer downloads fail because of the Wii's clock": "Wii 시계 때문에 실패하는 다운로드가 줄었습니다",
+    "Questions while a game starts can be read again": "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다",
 })
 FR.update({
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes": "RiftPlay : manettes GameCube et USB comme Wiimote",
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers": "RiftPlay : Wii Party et Mario Super Sluggers corrigés",
-    "See a game's box in 3D, and take the disc out": "Voyez le boîtier d'un jeu en 3D et sortez le disque",
-    "GameCube LAN play: pick a public room from a list": "Jeu en LAN GameCube : choisissez un salon public",
-    "Move homebrew apps on Home: hold B and press A": "Déplacez les applis Homebrew sur l'Accueil : B et A",
-    "Settings > Drives: turn off the game search at start": "Paramètres > Supports : pas de recherche au démarrage",
+    "The Rift Store is back, with a new list of apps": "Le Rift Store est de retour, avec une nouvelle liste d'apps",
+    "Fewer downloads fail because of the Wii's clock": "Moins de téléchargements échouent à cause de l'horloge",
+    "Questions while a game starts can be read again": "Les questions au lancement d'un jeu sont à nouveau lisibles",
 })
 
 def escape(s):
@@ -13945,6 +13936,38 @@ for _msgid, _vals in _USB_GAMES_ROW.items():
     KO[_msgid] = _vals[4]
     FR[_msgid] = _vals[5]
 
+# The picture's shape on a Wii U (wii/core/tvshape.hpp). Order as above.
+_TV_SHAPE = {
+    "4:3 shows the game with bars at the sides instead of stretched.": (
+        "En 4:3, el juego se ve con barras a los lados en lugar de estirado.",
+        "4:3では、横に伸びず、左右に黒い帯がついて表示されます。",
+        "Em 4:3, o jogo aparece com barras nas laterais em vez de esticado.",
+        "In 4:3 il gioco si vede con bande ai lati invece che allungato.",
+        "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 줘요.",
+        "En 4:3, le jeu s'affiche avec des bandes sur les côtés au lieu d'être étiré.",
+    ),
+    "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.": (
+        "4:3 tiene barras a los lados. Elige El del juego si el juego tiene modo panorámico.",
+        "4:3は左右に黒い帯がつきます。ゲームにワイド画面モードがあるときは「ゲームのまま」を選んでください。",
+        "4:3 tem barras nas laterais. Escolha O do jogo se o jogo tiver um modo widescreen.",
+        "4:3 ha bande ai lati. Scegli Del gioco se il gioco ha una modalità widescreen.",
+        "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요.",
+        "4:3 a des bandes sur les côtés. Choisissez Celui du jeu si le jeu a un mode écran large.",
+    ),
+    "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.": (
+        "Usa el ajuste de pantalla de la Wii U. Elígelo si el juego tiene modo panorámico.",
+        "Wii Uの画面設定をそのまま使います。ゲームにワイド画面モードがあるときに選んでください。",
+        "Usa o ajuste de tela do Wii U. Escolha se o jogo tiver um modo widescreen.",
+        "Usa l'impostazione schermo del Wii U. Sceglilo se il gioco ha una modalità widescreen.",
+        "Wii U의 화면 설정을 그대로 써요. 게임에 와이드 화면 모드가 있으면 고르세요.",
+        "Utilise le réglage d'écran de la Wii U. À choisir si le jeu a un mode écran large.",
+    ),
+}
+for _msgid, _vals in _TV_SHAPE.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
 
 # Netplay rooms.
 T.update({
@@ -16540,18 +16563,12 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "RiftPlay: GameCube and USB controllers play as Wii Remotes":
-        "RiftPlay: геймпады GameCube и USB вместо пультов Wii",
-    "RiftPlay: fixes for Wii Party and Mario Super Sluggers":
-        "RiftPlay: исправления для Wii Party и Mario Super Sluggers",
-    "See a game's box in 3D, and take the disc out":
-        "Поверните 3D-коробку игры и достаньте диск",
-    "GameCube LAN play: pick a public room from a list":
-        "Игра по сети на GameCube: выберите открытую комнату",
-    "Move homebrew apps on Home: hold B and press A":
-        "Чтобы переместить приложение, удерживайте B и нажмите A.",
-    "Settings > Drives: turn off the game search at start":
-        "Настройки > Накопители: отключение поиска при запуске",
+    "The Rift Store is back, with a new list of apps":
+        "Rift Store снова работает, с новым списком программ",
+    "Fewer downloads fail because of the Wii's clock":
+        "Меньше загрузок срывается из-за часов Wii",
+    "Questions while a game starts can be read again":
+        "Вопросы при запуске игры снова можно прочитать",
     "Channel background":
         "Фон канала",
     "White":
@@ -18844,6 +18861,14 @@ T['{1} cheats'] = ('{1} trucos', '{1}件のチート', '{1} trapaças', '{1} tru
 MORE["ko"].update({'Search cheats': '치트 검색', '1 cheat': '치트 1개', '{1} cheats': '치트 {1}개'})
 MORE["fr"].update({'Search cheats': 'Chercher un code', '1 cheat': '1 code', '{1} cheats': '{1} codes'})
 MORE["ru"].update({'Search cheats': 'Поиск чит-кодов', '1 cheat': '1 чит-код', '{1} cheats': 'Чит-кодов: {1}'})
+MORE["ru"].update({
+    "4:3 shows the game with bars at the sides instead of stretched.":
+        "В режиме 4:3 игра показана с полосами по бокам, а не растянутой.",
+    "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode.":
+        "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим.",
+    "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.":
+        "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
+})
 
 # FTP on Home (Spanish, Japanese, Portuguese, Italian, Korean, French)
 _FTP = {

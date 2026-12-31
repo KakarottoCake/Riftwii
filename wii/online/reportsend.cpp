@@ -653,18 +653,18 @@ std::string DescribeControllers() {
     return out + "; " + DescribePadPairings(pairings);
 }
 
-static void save_game_crash(const std::string& text, const char* source) {
+// Whether the text is on the card now; it is in the log either way.
+static bool save_game_crash(const std::string& text, const char* source) {
+    bool saved = false;
     if (FILE* f = std::fopen(kGameCrashFile, "wb")) {
-        std::fputs(text.c_str(), f);
-        std::fclose(f);
+        const bool written = std::fputs(text.c_str(), f) >= 0;
+        saved = std::fclose(f) == 0 && written;
     }
     g_game_crashed = true;
     const std::string first = text.substr(0, text.find('\n'));
-    if (source) {
-        logf("Game crash: %s (from %s, saved as %s)\n", first.c_str(), source, kGameCrashFile);
-    } else {
-        logf("Game crash: %s (saved as %s)\n", first.c_str(), kGameCrashFile);
-    }
+    const std::string from = source ? std::string("from ") + source + ", " : std::string();
+    logf("Game crash: %s (%s%s %s)\n", first.c_str(), from.c_str(), saved ? "saved as" : "couldn't be saved as",
+         kGameCrashFile);
     // The whole record in the log too, so an older report still has it.
     std::size_t at = 0;
     while (at < text.size()) {
@@ -673,6 +673,7 @@ static void save_game_crash(const std::string& text, const char* source) {
         if (end == std::string::npos) break;
         at = end + 1;
     }
+    return saved;
 }
 
 // A GameCube game's crash: its loader's trace (riftwii/gccrash.hpp), kept
@@ -730,11 +731,29 @@ void ImportNetplayWaits() {
             stats.motion_plus[sizeof(stats.motion_plus) - 1] = '\0';
             if (stats.motion_plus[0])
                 logf("Wii netplay: Wii Motion Plus in that game: %s.\n", stats.motion_plus);
+            // In an older build's record a long text above can reach into the
+            // count. The Wii keeps a number's highest byte first, so a letter
+            // there makes it far bigger than any game's.
+            if (stats.moves && stats.moves < 0x01000000u)
+                logf("Wii netplay: another console's internet address or port changed %u time(s) during that game, as on "
+                     "a phone hotspot. This console followed it there.\n", static_cast<unsigned>(stats.moves));
+            if (stats.changed_socket)
+                logf("Wii netplay: the Wii's system stopped handing over what the other consoles sent, at update %u. "
+                     "RiftPlay gave up that connection %s (%d).\n",
+                     static_cast<unsigned>(stats.changed_socket - 1u),
+                     stats.changed_result < 0 ? "but could not open its spare one" : "and went on with its spare one",
+                     static_cast<int>(stats.changed_result));
             if (stats.settled)
                 logf("Wii netplay: %u of those frames also waited for the game's own background work: %u ms in all, "
                      "%u TV refreshes given up, longest %u ms.\n",
-                     static_cast<unsigned>(stats.settled), static_cast<unsigned>(stats.settle_ticks / 60750u),
+                     static_cast<unsigned>(stats.settled),
+                     static_cast<unsigned>(stats.settle_time * 64ull / 60750u),
                      static_cast<unsigned>(stats.settle_refreshes), static_cast<unsigned>(stats.settle_longest / 60750u));
+            if (stats.gave_up)
+                logf("Wii netplay: %u time(s) a thread of the game was still busy after 5 seconds, and the game went on "
+                     "without waiting for it. The last one had priority %u and was at 0x%08x, called from 0x%08x.\n",
+                     static_cast<unsigned>(stats.gave_up), static_cast<unsigned>(stats.gave_up_priority),
+                     static_cast<unsigned>(stats.gave_up_pc), static_cast<unsigned>(stats.gave_up_lr));
             if (stats.extra_reads) {
                 logf("Wii netplay: %u read(s) ended on this console only. The game got each one after 10 seconds and "
                      "went on shared.\n", static_cast<unsigned>(stats.extra_reads));
@@ -778,7 +797,7 @@ void ImportNetplayWaits() {
             // An older build's record has nothing here.
             if (stats.reason == WNET_END_NO_ANSWER && stats.own_words[0])
                 logf("Wii netplay: by then this console had sent %u packets to the other one (the first other one, "
-                     "with more than two) and had its number %u; %u were refused as damaged or old. IOS's last "
+                     "with more than two) and had its number %u; %u were refused as damaged, old or a stranger's. IOS's last "
                      "answers: %d to a send (-1: none), %d to a receive (-6: nothing there). In the other console's "
                      "report, the same numbers tell whose packets got lost.\n",
                      static_cast<unsigned>(stats.own_words[0]), static_cast<unsigned>(stats.other_words[0]),
@@ -813,15 +832,19 @@ void ImportGameCrash() {
     }
     const s32 got = ISFS_Read(fd, record, sizeof(record));
     ISFS_Close(fd);
-    ISFS_Delete(kGameCrashRecord);
     // /dev/fs is not kept open: an IOS reload with it open damages the heap.
     NandClose();
     std::string text, error;
     if (got < 0 || !describe_game_fault(record, static_cast<std::size_t>(got), text, error)) {
         logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
+    } else if (!save_game_crash(text, nullptr)) {
+        // The only copy: a tester's freeze may take a long evening to get.
+        logf("Game crash: the record stays in the Wii's memory for the next start\n");
         return;
     }
-    save_game_crash(text, nullptr);
+    if (NandOpen() < 0) return;
+    ISFS_Delete(kGameCrashRecord);
+    NandClose();
 }
 
 void ImportWpadLog() {

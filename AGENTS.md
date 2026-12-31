@@ -66,7 +66,8 @@ to fix.
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the host tests
 on Linux, the Wii and channel builds, and the translation checks on every push
-and pull request. A change is ready when all three would pass.
+and pull request. A pull request leaves out the slow jobs that nothing in it
+can change (`tools/ci_jobs.py`). A change is ready when all three would pass.
 
 There is no configured formatter or linter (no `.clang-format`). Match the
 surrounding code by hand, and say so when you hand work back.

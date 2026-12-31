@@ -32,11 +32,20 @@
 #include "stash.hpp"
 #include "wnet_hook.h"
 #include "rtwnet.h"
+#include "fault/fault_hook.h"
 
 namespace riftwii::wii {
 namespace {
 
 static_assert(sizeof(rt_wnet_context) == RT_WNET_CONTEXT_BYTES, "rt_wnet_context size mismatch");
+// What the crash recorder's freeze watch reads, from gate_started on.
+constexpr std::size_t watch_offset(std::size_t word) { return offsetof(rt_wnet_state, gate_started) + word * 4; }
+static_assert(offsetof(rt_wnet_state, stopped) == watch_offset(RT_FAULT_WATCH_STOPPED) &&
+                  offsetof(rt_wnet_state, cur_frame) == watch_offset(RT_FAULT_WATCH_UPDATE) &&
+                  offsetof(rt_wnet_state, main_thread) == watch_offset(RT_FAULT_WATCH_THREAD) &&
+                  offsetof(rt_wnet_state, released_tb) == watch_offset(RT_FAULT_WATCH_RELEASED) &&
+                  watch_offset(RTFAULT_FREEZE_WATCH_WORDS) <= sizeof(rt_wnet_state),
+              "the freeze watch's words moved: fault_hook.h");
 static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_state, sends) % 32 == 0 &&
                   sizeof(wnet_send) % 32 == 0,
               "Wii netplay DMA buffers must stay 32-byte aligned");
@@ -143,7 +152,16 @@ struct SetupPacket {
 // a missing Remote and the random numbers in the check in Mario & Sonic's
 // London 2012 and Olympic Winter Games. Whether Mario Strikers Charged's wait
 // for the graphics chip was changed is compared in the echo word (stream_print).
-constexpr std::uint8_t kSetupVersion = 13;
+// 14 for a press in every reading of an update instead of the newest alone (Wii
+// Sports baseball): a game on the other version would miss the press. 15 for
+// the Nunchuk's movement (Wii Sports boxing), which makes the packets longer.
+// 16 for a timer the game never sets (Wii Party): on the other version its
+// characters' first idle moves come at other times. 17 for a fourth reading in
+// every third update (Wii Sports Resort's basketball): a game that gets three
+// there would not start the same shot. 18 for a read that ends while the game
+// waits for the graphics chip or the next picture (Mario Super Sluggers): the
+// other version hands it back before the agreed update.
+constexpr std::uint8_t kSetupVersion = 18;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -649,6 +667,18 @@ bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, Wii
         error = "RiftPlay: could not make UDP socket nonblocking";
         return false;
     }
+
+    // The game changes to this one, on the same port, when IOS stops answering
+    // for the first (wnet_change_socket). Without it the game goes as before.
+    out.spare_socket = wiinet_services->net_socket_fn(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (out.spare_socket >= 0) {
+        const s32 spare_flags = wiinet_services->net_fcntl_fn(out.spare_socket, F_GETFL, 0);
+        if (spare_flags < 0 || wiinet_services->net_fcntl_fn(out.spare_socket, F_SETFL, spare_flags | kIosNonBlock) < 0) {
+            wiinet_services->net_close_fn(out.spare_socket);
+            out.spare_socket = -1;
+        }
+    }
+    if (out.spare_socket < 0) wiinet_services->logf_fn("Wii netplay: no spare connection; IOS gave no second socket.\n");
 
     const s32 net_fd = riftwii::plugin::host().ios_open("/dev/net/ip/top", 0);
     if (net_fd < 0) {
@@ -1251,8 +1281,8 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
     const auto matches = [&](const SetupPacket& remote) {
         if (remote.echo_ts != session.stream_print) {
             wiinet_services->logf_fn("Wii netplay: the consoles differ in the music and movies they found, in sharing the "
-                                     "buttons the game reads through WPADRead, in stopping its tunes at once or in its "
-                                     "wait for the graphics chip.\n");
+                                     "buttons the game reads through WPADRead, in stopping its tunes at once, in "
+                                     "setting a timer the game leaves out or in its wait for the graphics chip.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
@@ -1489,9 +1519,10 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 }
 
 // The instructions the changes at the controllers' start, in the movie player,
-// in the look at a stopped tune and in the wait for the graphics chip replace,
-// as one number (FNV-1a). They are found before a pack's memory patches go in
-// and replaced after, so a patch in between shows.
+// in the look at a stopped tune, where the game makes its objects, in the wait
+// for the graphics chip and in the check for a hung one replace, as one number
+// (FNV-1a). They are found before a pack's memory patches go in and replaced
+// after, so a patch in between shows.
 static std::uint32_t words_to_replace(const WiinetHook& hook) {
     std::uint32_t sum = 2166136261u;
     const auto add = [&sum](std::uint32_t address, std::size_t words) {
@@ -1499,6 +1530,11 @@ static std::uint32_t words_to_replace(const WiinetHook& hook) {
             sum = (sum ^ reinterpret_cast<const std::uint32_t*>(address)[i]) * 16777619u;
     };
     if (hook.tune_gone.address != 0) add(hook.tune_gone.address, TuneGone::kWords);
+    if (hook.operator_new != 0) {
+        add(hook.operator_new + kNewGoesOnAt, 1);
+        add(hook.operator_new + kNewSpareAt, std::size(kNewSpareWords));
+    }
+    if (hook.hung_chip_check != 0) add(hook.hung_chip_check, 1);
     if (hook.draw_wait != 0) {
         add(hook.draw_wait, 1);
         add(hook.draw_wait + kDrawWaitSecondRead, 1);
@@ -1641,6 +1677,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: the game's log of its system calls reads the clock at 0x%08x and keeps the real "
              "clock.\n", wsyms.ipc_log_read - 4u);
     }
+    if (wsyms.draw_queue_addr) {
+        wiinet_services->logf_fn("Wii netplay: the game waits for the graphics chip on queue 0x%08x; that isn't taken for a wait "
+             "for a file.\n", wsyms.draw_queue_addr);
+    } else {
+        wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip was not found, so it can be taken for a "
+             "wait for a file, as before.\n");
+    }
     out.retrace_count_addr = wsyms.retrace_count_addr;
     out.retrace_queue_addr = wsyms.retrace_queue_addr;
     out.os_sleep_thread = wsyms.os_sleep_thread;
@@ -1702,6 +1745,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         wiinet_services->logf_fn("Wii netplay: a tune the game waits for stops at once (0x%08x), so the game goes on at "
                                  "the same update on every console.\n", out.tune_gone.address);
 
+    // A timer the game never sets is whatever its memory held before, and
+    // that is each console's own.
+    if (game_leaves_timer_unset(game_id)) {
+        out.operator_new = find_operator_new(text);
+        if (out.operator_new != 0)
+            wiinet_services->logf_fn("Wii netplay: a board character's timer that the game never sets starts at 0 "
+                                     "(0x%08x), the same on every console.\n", out.operator_new);
+        else
+            wiinet_services->logf_fn("Wii netplay: where the game makes its objects was not found, so a timer it never "
+                                     "sets can differ and split the game.\n");
+    }
+
     // Mario Strikers Charged asks the clock until the graphics chip has drawn
     // the frame. A thousand reads make an update, so a console with a slower
     // frame made more of them. And when the other console was gone, the wait
@@ -1714,6 +1769,18 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     else if (out.os_get_tick != 0 && game_times_its_draw_wait(game_id))
         wiinet_services->logf_fn("Wii netplay: the game's wait for the graphics chip was not found, so it stays on the "
                                  "shared clock, and slow frames can make extra updates.\n");
+
+    // Mario & Sonic at the London 2012 Olympic Games does the same on
+    // another thread, whose clock moves with each of its reads
+    // (wnet_clock_step): 0.4 seconds were over after 14 ms, and a frame that
+    // took the chip longer was thrown away and the chip reset.
+    out.hung_chip_check = find_hung_chip_check(text);
+    if (out.hung_chip_check != 0)
+        wiinet_services->logf_fn("Wii netplay: the game no longer takes its graphics chip for hung (0x%08x), as that "
+                                 "thread's clock runs fast here.\n", out.hung_chip_check);
+    else if (game_resets_a_hung_chip(game_id))
+        wiinet_services->logf_fn("Wii netplay: the game's check for a hung graphics chip was not found, so slow "
+                                 "frames can be cut off.\n");
     out.replaced_words = words_to_replace(out);
 
     out.code_bytes = align_up(h.size);
@@ -1758,6 +1825,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // A console whose tunes stop at once and one whose tunes fade would go on
     // at different updates, so the room compares this change too.
     if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
+    if (out.operator_new != 0) out.stream_print = net_pack_hash_word(out.operator_new, out.stream_print);
+    if (out.hung_chip_check != 0) out.stream_print = net_pack_hash_word(out.hung_chip_check, out.stream_print);
     // So would one that makes updates while it waits for the graphics chip.
     if (out.draw_wait != 0) out.stream_print = net_pack_hash_word(out.draw_wait, out.stream_print);
     if (streams_full)
@@ -1874,8 +1943,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         ctx->rng_addrs[0] = wsyms.rng_seed;
         if (ctx->rng_addrs[1] == 0u) ctx->rng_addrs[1] = wsyms.rng_other;
     }
-    ctx->fault_type = session.fault_type;
-    ctx->fault_frame = session.fault_frame;
+    ctx->draw_queue = wsyms.draw_queue_addr;
+    ctx->fault_frame = session.fault_type != 0u ? session.fault_frame : 0xFFFFFFFFu;
     ctx->complete_net = out.code_base + h.complete_net;
     ctx->complete_di = out.code_base + h.complete_di;
 
@@ -1946,6 +2015,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         prepared->stats_write = write;
         prepared->stats_close = close;
         prepared->ios_ioctl = control;
+        if (session.spare_socket >= 0) {
+            prepared->spare_bind[0] = static_cast<std::uint32_t>(session.spare_socket);
+            prepared->spare_bind[1] = 1u;
+            prepared->spare_bind[2] = (8u << 24) | (AF_INET << 16) | session.local_port;
+            prepared->spare_ready = 1u;
+        }
         constexpr char network[] = "/dev/net/kd/request";
         static_assert(sizeof(network) <= sizeof(prepared->network_path));
         std::memcpy(prepared->network_path, network, sizeof(network));
@@ -1973,6 +2048,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         prepared->sync.motion_local = motion->local;
     }
     riftwii::plugin::host().flush_range(prepared, out.state_bytes);
+    out.freeze_watch = out.state_base + offsetof(rt_wnet_state, gate_started);
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;
@@ -1994,8 +2070,8 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         return false;
     }
     if (words_to_replace(hook) != hook.replaced_words) {
-        why = "a memory patch changed the game's controller start, its movie player, its music or its wait for the "
-              "graphics chip, which RiftPlay changes too";
+        why = "a memory patch changed the game's controller start, its movie player, its music, how it makes its "
+              "objects or its wait for the graphics chip, which RiftPlay changes too";
         hook.active = false;
         return false;
     }
@@ -2103,6 +2179,17 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
     if (hook.tune_gone.address != 0) {
         store_words(hook.tune_gone.address, hook.tune_gone.words, TuneGone::kWords);
         sync_code(hook.tune_gone.address, TuneGone::kWords * 4);
+    }
+    if (hook.operator_new != 0) {
+        const std::uint32_t spare = hook.operator_new + kNewSpareAt;
+        store_words(spare, kNewSpareWords, std::size(kNewSpareWords));
+        sync_code(spare, sizeof(kNewSpareWords));
+        store_words(hook.operator_new + kNewGoesOnAt, &kNewGoesOnWord, 1);
+        sync_code(hook.operator_new + kNewGoesOnAt, 4);
+    }
+    if (hook.hung_chip_check != 0) {
+        store_words(hook.hung_chip_check, &kChipNeverHung, 1);
+        sync_code(hook.hung_chip_check, 4);
     }
     if (hook.draw_wait != 0 && !hook.draw_wait_left) {
         const std::uint32_t real_clock = 0x7C6C42E6u;  // mftb r3

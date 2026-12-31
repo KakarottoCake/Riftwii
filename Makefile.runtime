@@ -287,10 +287,13 @@ WNETBLOB := $(OUT)/riftwii_wnet.bin
 # it more than they save. A function's last call made as a jump costs a second
 # copy of its register restores: 448 bytes in all. Values kept from an earlier
 # read (-fno-tree-fre) and loop ends worked out ahead (-fno-tree-scev-cprop)
-# take registers too: 128 bytes. Private: netcrypt.o is shared with the
+# take registers too: 128 bytes. So do addresses worked out before a loop
+# (-fno-tree-loop-im), and returns that skip the register restores each have
+# their own copy (-fno-shrink-wrap): 96 bytes. Sharing out the registers loop
+# by loop (-fira-region=all) saves another 32. Private: netcrypt.o is shared with the
 # GameCube blobs.
 $(WNETOUT)/%: private CFLAGS += -fno-move-loop-invariants -fno-inline-small-functions -fno-optimize-sibling-calls \
-    -fno-tree-fre -fno-tree-scev-cprop
+    -fno-tree-fre -fno-tree-scev-cprop -fno-tree-loop-im -fno-shrink-wrap -fira-region=all
 WNETOBJS := $(WNETOUT)/wnet_entry.o $(WNETOUT)/wnet_hook.o $(WNETOUT)/rtwnet.o
 WNETOBJS += $(OUT)/netcrypt.o
 GCNETOBJS += $(OUT)/netcrypt.o

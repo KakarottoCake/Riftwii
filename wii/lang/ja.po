@@ -3333,23 +3333,14 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "RiftPlay: GameCube and USB controllers play as Wii Remotes"
-msgstr "RiftPlay: ゲームキューブやUSBのコントローラをWiiリモコンとして"
+msgid "The Rift Store is back, with a new list of apps"
+msgstr "Rift Storeが新しいアプリ一覧で再開しました"
 
-msgid "RiftPlay: fixes for Wii Party and Mario Super Sluggers"
-msgstr "RiftPlay: Wii PartyとMario Super Sluggersを修正"
+msgid "Fewer downloads fail because of the Wii's clock"
+msgstr "Wiiの時計が原因のダウンロード失敗が減りました"
 
-msgid "See a game's box in 3D, and take the disc out"
-msgstr "ゲームのケースを3Dで見て、ディスクを取り出せる"
-
-msgid "GameCube LAN play: pick a public room from a list"
-msgstr "ゲームキューブのLANプレイ: 公開ルームを一覧から選べる"
-
-msgid "Move homebrew apps on Home: hold B and press A"
-msgstr "ホームでHomebrewのアプリを移動: Bを押しながらA"
-
-msgid "Settings > Drives: turn off the game search at start"
-msgstr "設定 > ドライブ: 起動時のゲーム検索をオフにできる"
+msgid "Questions while a game starts can be read again"
+msgstr "ゲーム起動中の質問がまた読めるようになりました"
 
 msgid "Channel background"
 msgstr "チャンネルの背景"
@@ -6467,6 +6458,15 @@ msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "音楽はUSBドライブにありますが、USBドライブは探していません。設定 > ドライブ > USBドライブのゲームを「探す」にしてください。"
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "4:3では、横に伸びず、左右に黒い帯がついて表示されます。"
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3は左右に黒い帯がつきます。ゲームにワイド画面モードがあるときは「ゲームのまま」を選んでください。"
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Wii Uの画面設定をそのまま使います。ゲームにワイド画面モードがあるときに選んでください。"
 
 msgid "RiftPlay"
 msgstr "RiftPlay"
