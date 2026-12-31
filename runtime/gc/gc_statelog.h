@@ -138,16 +138,17 @@ static inline uint32_t gc_state_still_for(uint32_t still, int moved, uint32_t* m
 }
 
 /* A heartbeat: `pad_reads` is RiftWii's count, which a load sets back, and
- * `drawing` the chip's place in its list. Adds to watch->due. */
-static inline void gc_state_log_beat(struct gc_state_log* log, struct gc_state_watch* watch, uint32_t pad_reads,
-                                     uint32_t drawing) {
+ * `drawing` the chip's place in its list. Adds to watch->due, and returns 1
+ * when where the game stands is to be noted now: later it may go on again. */
+static inline int gc_state_log_beat(struct gc_state_log* log, struct gc_state_watch* watch, uint32_t pad_reads,
+                                    uint32_t drawing) {
     struct gc_state_log_entry* const entry = gc_state_log_last(log);
     const uint32_t pads_before = watch->pad_reads;
     const uint32_t drawing_before = watch->drawing;
     log->beats++;
     watch->pad_reads = pad_reads;
     watch->drawing = drawing;
-    if (entry == 0) return;
+    if (entry == 0) return 0;
     entry->went_on++;
     if (pad_reads > pads_before) entry->pad_reads += pad_reads - pads_before;
     entry->pads_still = gc_state_still_for(entry->pads_still, pad_reads != pads_before, &entry->pads_still_most);
@@ -160,8 +161,11 @@ static inline void gc_state_log_beat(struct gc_state_log* log, struct gc_state_w
     }
     if (gc_state_log_moment(entry->went_on)) watch->due |= GC_STATE_DUE_LOG;
     if (entry->pads_still == GC_STATE_STILL_FIRST || entry->pads_still == GC_STATE_STILL_AGAIN ||
-        entry->drawing_still == GC_STATE_STILL_FIRST || entry->drawing_still == GC_STATE_STILL_AGAIN)
+        entry->drawing_still == GC_STATE_STILL_FIRST || entry->drawing_still == GC_STATE_STILL_AGAIN) {
         watch->due |= GC_STATE_DUE_LOG | GC_STATE_DUE_STILL;
+        return 1;
+    }
+    return 0;
 }
 
 #endif

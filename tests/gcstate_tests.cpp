@@ -297,6 +297,12 @@ void test_file_room() {
     const std::uint64_t data = blocks * ((GC_STATE_STORED_MAX + 31u) & ~31u) + others;
     EXPECT_TRUE(GC_STATE_DATA_SECTOR * GC_STATE_SECTOR + data + GC_STATE_CHUNK_BYTES <= GC_STATE_FILE_BYTES);
     EXPECT_EQ(GC_STATE_FILE_BYTES % GC_STATE_SECTOR, 0u);
+    // ... and the larger one, the most of the Wii's extra memory with it.
+    const std::uint64_t extra = GC_STATE_EXTRA_MAX / GC_STATE_BLOCK_BYTES * ((GC_STATE_STORED_MAX + 31u) & ~31u);
+    EXPECT_TRUE(GC_STATE_DATA_SECTOR * GC_STATE_SECTOR + data + extra + GC_STATE_CHUNK_BYTES <=
+                GC_STATE_FILE_BYTES_EXTRA);
+    EXPECT_EQ(GC_STATE_FILE_BYTES_EXTRA % GC_STATE_SECTOR, 0u);
+    EXPECT_EQ(GC_STATE_EXTRA_END - GC_STATE_EXTRA_MAX, 0x91200000u);  // behind the smallest memory card
     EXPECT_TRUE(sizeof(gc_state_header) <= GC_STATE_SECTOR && GC_STATE_STILL_SECTOR < GC_STATE_DATA_SECTOR);
 }
 

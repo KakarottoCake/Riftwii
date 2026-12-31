@@ -661,7 +661,7 @@ static uint32_t gc_state_transfer(struct gc_rt_context* ctx, const struct gc_sta
 
 /* The state's parts, one after another. Part 0 tells the rest, so it is
  * the first in the file. */
-#define GC_STATE_PARTS 5u
+#define GC_STATE_PARTS 6u
 #define GC_STATE_PART_MEM1 1u
 static uint32_t gc_state_part(const struct gc_rt_context* ctx, struct gc_state* st, uint32_t part, uint32_t* bytes) {
     const struct gc_rt_stream* stream = (const struct gc_rt_stream*)(uintptr_t)ctx->stream;
@@ -685,6 +685,10 @@ static uint32_t gc_state_part(const struct gc_rt_context* ctx, struct gc_state* 
     if (part == 4 && st->kept.hardware.locked_cache) {
         *bytes = GC_STATE_LOCKED_CACHE_BYTES;
         return (uint32_t)(uintptr_t)gc_state_work(st)->locked_cache;
+    }
+    if (part == 5 && st->kept.hardware.extra_bytes == st->extra_bytes) {
+        *bytes = st->extra_bytes;
+        return st->extra;
     }
     return 0;
 }
@@ -743,7 +747,9 @@ static uint32_t gc_state_write_block(struct gc_rt_context* ctx, struct gc_state*
         const uint32_t result = gc_state_write_chunk(ctx, st, file, GC_STATE_CHUNK_SECTORS);
         if (result != GC_STATE_OK) return result;
         gc_state_stream_shift(work, file, GC_STATE_CHUNK_BYTES);
-        gc_state_bar(ctx, file->done / ((GC_STATE_MEM1_BYTES + GC_STATE_ARAM_BYTES) / 256u), GC_STATE_BAR_FULL);
+        gc_state_bar(ctx,
+                     file->done / ((GC_STATE_MEM1_BYTES + GC_STATE_ARAM_BYTES + st->kept.hardware.extra_bytes) / 256u),
+                     GC_STATE_BAR_FULL);
     }
     return GC_STATE_OK;
 }
@@ -883,6 +889,16 @@ static void gc_state_card_now(const struct gc_rt_context* ctx, uint32_t* sums, u
     gc_state_card_sum((const uint32_t*)(uintptr_t)card->image, card->bytes / 4u, sums);
 }
 
+/* Whether the game has put anything into the Wii's extra memory. */
+static int gc_state_extra_used(const struct gc_state* st) {
+    const uint32_t* at = (const uint32_t*)(uintptr_t)st->extra;
+    const uint32_t* const end = at + st->extra_bytes / 4u;
+    for (; at != end; at += 8) {
+        if ((at[0] | at[1] | at[2] | at[3] | at[4] | at[5] | at[6] | at[7]) != 0) return 1;
+    }
+    return 0;
+}
+
 static uint32_t gc_state_save(struct gc_rt_context* ctx, struct gc_state* st) {
     const struct gc_disc_change* const dc = (const struct gc_disc_change*)(uintptr_t)ctx->disc_change;
     struct gc_state_header header;
@@ -890,6 +906,10 @@ static uint32_t gc_state_save(struct gc_rt_context* ctx, struct gc_state* st) {
     uint32_t result;
     uint32_t i;
     for (i = 0; i < sizeof(header) / 4u; ++i) (&header.magic)[i] = 0;
+    gc_flush(st->extra, st->extra_bytes);
+    st->kept.hardware.extra_bytes = gc_state_extra_used(st) ? st->extra_bytes : 0;
+    if (st->kept.hardware.extra_bytes != 0 && st->file_sectors < GC_STATE_FILE_BYTES_EXTRA / GC_STATE_SECTOR)
+        return GC_STATE_NEEDS_ROOM;
     /* The old state is gone from here on. */
     result = gc_state_sector_words(ctx, st, 1, 0, &header.magic, sizeof(header) / 4u);
     if (result != GC_STATE_OK) return result;
@@ -980,19 +1000,25 @@ static int32_t gc_state_write_note(struct gc_rt_context* ctx, struct gc_state* s
     return count == 0 ? 0 : gc_sd_write(ctx, sector, 1, buffer);
 }
 
-/* From the worker, which may wait for the card while the game runs. What a
- * heartbeat changes meanwhile comes with the next note. */
+/* Struck off first: a heartbeat may ask for it again during the write. */
+static void gc_state_write_due(struct gc_rt_context* ctx, struct gc_state* st, uint32_t what, uint32_t at,
+                               uint32_t buffer) {
+    uint32_t msr = gc_irq_off();
+    const uint32_t due = st->watch.due & what;
+    st->watch.due &= ~what;
+    gc_irq_restore(msr);
+    if (due == 0 || gc_state_write_note(ctx, st, at, buffer) >= 0) return;
+    msr = gc_irq_off();
+    st->watch.due |= what;
+    gc_irq_restore(msr);
+}
+
+/* From the worker, which may wait for the card while the game runs. */
 static void gc_state_write_log(struct gc_rt_context* ctx) {
     struct gc_state* const st = gc_state_of(ctx);
     if (st == 0 || st->watch.due == 0) return;
-    if (st->watch.due & GC_STATE_DUE_STILL) {
-        if (gc_state_write_note(ctx, st, GC_STATE_STILL_SECTOR, (uint32_t)(uintptr_t)&st->still) < 0) return;
-        st->watch.due &= ~GC_STATE_DUE_STILL;
-    }
-    if (st->watch.due & GC_STATE_DUE_LOG) {
-        if (gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0) return;
-        st->watch.due &= ~GC_STATE_DUE_LOG;
-    }
+    gc_state_write_due(ctx, st, GC_STATE_DUE_STILL, GC_STATE_STILL_SECTOR, (uint32_t)(uintptr_t)&st->still);
+    gc_state_write_due(ctx, st, GC_STATE_DUE_LOG, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log);
 }
 
 /* The game is being left: without this, the log could not tell that from a
@@ -1088,8 +1114,8 @@ static void gc_state_note_still(const struct gc_rt_context* ctx, struct gc_state
 static void gc_state_beat(struct gc_rt_context* ctx, uint32_t os_context) {
     struct gc_state* const st = gc_state_of(ctx);
     if (st == 0) return;
-    gc_state_log_beat(&st->log, &st->watch, ctx->pad_reads, gc_state_list_register(GC_STATE_LIST_READ));
-    if (st->watch.due & GC_STATE_DUE_STILL) gc_state_note_still(ctx, st, gc_state_log_last(&st->log), os_context);
+    if (gc_state_log_beat(&st->log, &st->watch, ctx->pad_reads, gc_state_list_register(GC_STATE_LIST_READ)))
+        gc_state_note_still(ctx, st, gc_state_log_last(&st->log), os_context);
 }
 
 /* An action's end, in its entry. */
@@ -1100,6 +1126,8 @@ static void gc_state_log_end(struct gc_rt_context* ctx, struct gc_state* st, uin
     entry->ticks = st->ticks;
     entry->waited = st->waited;
     entry->error = ctx->last_error;
+    /* The next heartbeat counts from here, not from the one before. */
+    st->watch.pad_reads = ctx->pad_reads;
     if (gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0)
         st->watch.due |= GC_STATE_DUE_LOG;
 }

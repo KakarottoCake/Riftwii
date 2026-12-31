@@ -24,6 +24,12 @@ There is one state per game, `sd:/riftwii/gc/states/<game ID>.state`. The file
 is 41 MB from the start, made the first time the game starts with the option
 on, because nothing can make a file longer while a game runs.
 
+A few mods made for the Wii also use its extra memory (MEM2), which a
+GameCube does not have. RiftWii empties what it leaves of that memory before
+the game starts, so a save can tell. The first save of such a game shows the
+red bar once: its state needs a file of 72 MB, which the next start makes.
+From then on the extra memory is a part of the state.
+
 ## What fits a state
 
 - **The same start.** A state holds RiftWii's own code inside the game too. It

@@ -75,6 +75,7 @@ enum gc_state_result {
     GC_STATE_DAMAGED,         /* a block is not what was written */
     GC_STATE_NOT_READY,       /* the game never stood still long enough */
     GC_STATE_REAL_CARD,       /* the game uses a real memory card: nothing can tell whether it changed */
+    GC_STATE_NEEDS_ROOM,      /* the game uses the Wii's extra memory: the next start makes a larger file */
     GC_STATE_UNDER_WAY        /* in the log only: it never came to an end */
 };
 
@@ -164,6 +165,7 @@ struct gc_state_hardware {
     uint32_t list_drawing;
     uint32_t list_shape[5];
     uint32_t list_known;       /* a bit for each of them that the list has told */
+    uint32_t extra_bytes;      /* the Wii's extra memory in the state, 0: the game had not used it */
 };
 
 /* RiftWii's own fields that belong to the game: see gc_state_game.h's
@@ -208,6 +210,16 @@ struct gc_state_block {
 /* The room that holds any state, however badly it packs: 41 MB. */
 #define GC_STATE_FILE_BYTES 0x02900000u
 
+/* A GameCube has no MEM2, but a mod made for the Wii may use what RiftWii
+ * leaves of it (an Eclipse build keeps its levels' walls and floors there,
+ * and crashed after a load that left them as they were). The loader empties
+ * it before the game starts, so what is not zero is the game's. It ends well
+ * below IOS, whatever IOS runs. Few games do this: only theirs get the
+ * larger file, once a save has found it. */
+#define GC_STATE_EXTRA_END 0x93000000u
+#define GC_STATE_EXTRA_MAX 0x01E00000u  /* from the smallest memory card's end: 30 MB */
+#define GC_STATE_FILE_BYTES_EXTRA (GC_STATE_FILE_BYTES + GC_STATE_EXTRA_MAX + 0x00100000u)
+
 /* What goes to or from the card at a time: 64 KB, 128 sectors (in two of
  * gc_state_transfer's requests). */
 #define GC_STATE_CHUNK_BYTES 0x10000u
@@ -242,6 +254,8 @@ struct gc_state {
     uint32_t pieces;           /* struct gc_state_piece[piece_count] */
     uint32_t piece_count;
     uint32_t file_sectors;
+    uint32_t extra;            /* MEM2 that RiftWii leaves the game, whole blocks */
+    uint32_t extra_bytes;
     /* The buttons. */
     uint32_t held;             /* enum gc_state_action held now */
     uint32_t held_since;       /* timebase */

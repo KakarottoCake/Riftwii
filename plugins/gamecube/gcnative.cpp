@@ -2368,6 +2368,8 @@ const char* gc_state_result_name(std::uint32_t result) {
         case GC_STATE_DAMAGED: return "failed: the state's file is damaged";
         case GC_STATE_NOT_READY: return "failed: the game never stood still long enough";
         case GC_STATE_REAL_CARD: return "failed: the game uses a real memory card";
+        case GC_STATE_NEEDS_ROOM:
+            return "failed: the game also uses the Wii's extra memory, which needs a larger file, made at the next start";
         default: return "ended in a way this version does not know";
     }
 }
@@ -2457,25 +2459,30 @@ void log_gc_state_still(const gc_state_still& still) {
 }
 
 // What the game's saves and loads came to the last time it ran, which only
-// the state's file can tell (gc_statelog.h). Logged once.
-void log_gc_state_file(std::FILE* file) {
+// the state's file can tell (gc_statelog.h). Logged once. True if a save
+// needed a larger file.
+bool log_gc_state_file(std::FILE* file) {
+    bool needs_room = false;
     gc_state_log log{};
     gc_state_still still{};
     const long at = GC_STATE_LOG_SECTOR * GC_STATE_SECTOR;
     static_assert(GC_STATE_STILL_SECTOR == GC_STATE_LOG_SECTOR + 1, "read one after the other");
     if (std::fseek(file, at, SEEK_SET) != 0 || std::fread(&log, 1, sizeof(log), file) != sizeof(log) ||
         std::fread(&still, 1, sizeof(still), file) != sizeof(still))
-        return;
-    if (log.magic != GC_STATE_LOG_MAGIC || log.actions == 0) return;
+        return false;
+    if (log.magic != GC_STATE_LOG_MAGIC || log.actions == 0) return false;
     const std::uint32_t kept = std::min<std::uint32_t>(log.actions, GC_STATE_LOG_ENTRIES);
     logf("GameCube: the last time this game ran with save states, %u save(s) and load(s) were asked for; here are the "
          "last %u\n", static_cast<unsigned>(log.actions), static_cast<unsigned>(kept));
-    for (std::uint32_t number = log.actions - kept + 1; number != log.actions + 1; ++number)
-        log_gc_state_entry(number, log.entries[(number - 1) % GC_STATE_LOG_ENTRIES], number == log.actions,
-                           log.left != 0);
+    for (std::uint32_t number = log.actions - kept + 1; number != log.actions + 1; ++number) {
+        const gc_state_log_entry& entry = log.entries[(number - 1) % GC_STATE_LOG_ENTRIES];
+        log_gc_state_entry(number, entry, number == log.actions, log.left != 0);
+        if ((entry.what >> 16 & 0xFF) == GC_STATE_NEEDS_ROOM) needs_room = true;
+    }
     if (still.magic == GC_STATE_STILL_MAGIC) log_gc_state_still(still);
     const std::uint8_t cleared[2 * GC_STATE_SECTOR] = {};
     if (std::fseek(file, at, SEEK_SET) == 0) (void)std::fwrite(cleared, 1, sizeof(cleared), file);
+    return needs_room;
 }
 
 // The state's file, made the first time at the size that holds any state:
@@ -2492,7 +2499,21 @@ bool prepare_gc_state_file(const std::string& game_id, GcStateFile& out, std::st
         why = "the size of its file could not be read";
         return false;
     }
-    if (!found || info.st_size != static_cast<off_t>(GC_STATE_FILE_BYTES)) {
+    std::uint32_t file_bytes = GC_STATE_FILE_BYTES;
+    bool usable = found && (info.st_size == static_cast<off_t>(GC_STATE_FILE_BYTES) ||
+                            info.st_size == static_cast<off_t>(GC_STATE_FILE_BYTES_EXTRA));
+    if (std::FILE* file = usable ? std::fopen(path.c_str(), "r+b") : nullptr) {
+        if (info.st_size == static_cast<off_t>(GC_STATE_FILE_BYTES_EXTRA)) file_bytes = GC_STATE_FILE_BYTES_EXTRA;
+        if (log_gc_state_file(file) && file_bytes != GC_STATE_FILE_BYTES_EXTRA) {
+            // An older state in it goes: it is from before the game used
+            // that memory, or from a RiftWii that did not know of it.
+            file_bytes = GC_STATE_FILE_BYTES_EXTRA;
+            usable = false;
+        }
+        std::fclose(file);
+        forget_sd_layout();
+    }
+    if (!usable) {
         gc_progress("Making room for the save state", 27);
         std::vector<std::uint8_t> zeros;
         if (!try_resize(zeros, 0x10000)) {
@@ -2500,7 +2521,7 @@ bool prepare_gc_state_file(const std::string& game_id, GcStateFile& out, std::st
             return false;
         }
         std::FILE* file = std::fopen(path.c_str(), "wb");
-        std::uint32_t left = GC_STATE_FILE_BYTES;
+        std::uint32_t left = file_bytes;
         while (file != nullptr && left != 0) {
             const std::uint32_t bytes = std::min<std::uint32_t>(left, zeros.size());
             if (std::fwrite(zeros.data(), 1, bytes, file) != bytes) break;
@@ -2512,19 +2533,15 @@ bool prepare_gc_state_file(const std::string& game_id, GcStateFile& out, std::st
             const rwp_host& host = plugin::host();
             if (RWP_HOST_HAS(&host, remove_path)) host.remove_path(path.c_str());
             forget_sd_layout();
-            why = "the SD card has no room for its " + std::to_string(GC_STATE_FILE_BYTES >> 20) + " MB file";
+            why = "the SD card has no room for its " + std::to_string(file_bytes >> 20) + " MB file";
             return false;
         }
         logf("GameCube: made %s (%u MB) for this game's save state\n", path.c_str(),
-             static_cast<unsigned>(GC_STATE_FILE_BYTES >> 20));
-    } else if (std::FILE* file = std::fopen(path.c_str(), "r+b")) {
-        log_gc_state_file(file);
-        std::fclose(file);
-        forget_sd_layout();
+             static_cast<unsigned>(file_bytes >> 20));
     }
     Fat32File layout;
     if (!resolve_sd_file(path, layout, why)) return false;
-    out.sectors = GC_STATE_FILE_BYTES / GC_STATE_SECTOR;
+    out.sectors = file_bytes / GC_STATE_SECTOR;
     std::uint32_t covered = 0;
     if (!try_reserve(out.pieces, layout.fragments.size())) {
         why = "its file is in too many pieces";
@@ -4537,6 +4554,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // What the jump needs of the disc's own program: Reset's restart table
     // (in MEM2's window, copied there at the jump) and the clocks the game
     // is told.
+#if GC_SAVE_STATES
+    std::uint32_t state_extra = 0;
+    std::uint32_t state_extra_bytes = 0;
+#endif
     gc_restart_region restart_table[GC_RESTART_REGIONS] = {};
     std::uint32_t restart_count = 0;
     GcClocks clocks = kWiiClocks;
@@ -5951,6 +5972,28 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                           bi2_addr, fst_addr, static_cast<std::uint32_t>(fst.size()), stream_addr,
                                           adp_addr, cold_addr, disc_change_addr, card_bytes})
             start.add(place);
+        // The rest of MEM2 is the game's, if it knows of it: from behind the
+        // restart's copy of MEM1, the last thing RiftWii has there. The 4 KB
+        // stack that a restart runs on lies in it, unused until then.
+        std::uint32_t extra_from = kGcRestartWindow + sizeof(restart_table);
+        for (std::uint32_t i = 0; i < restart_count; ++i)
+            if (restart_table[i].source != 0)
+                extra_from = std::max(extra_from, restart_table[i].source + restart_table[i].length);
+        extra_from = (extra_from + GC_STATE_BLOCK_BYTES - 1) & ~(GC_STATE_BLOCK_BYTES - 1);
+        std::string in_the_way;
+        const std::uint32_t extra_end =
+            plugin_clear_of(kGcRestartEnd, GC_STATE_EXTRA_END, in_the_way) ? GC_STATE_EXTRA_END : kGcRestartEnd;
+        state_extra_bytes = extra_from < extra_end ? extra_end - extra_from : 0;
+        // It is emptied at the jump, from this very stack.
+        const auto stack = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+        if (stack >= extra_from && stack < extra_end) {
+            state_extra_bytes = 0;
+            logf("GameCube: a save state leaves out the Wii's extra memory: RiftWii's stack is there (0x%08x)\n",
+                 static_cast<unsigned>(stack));
+        }
+        state_extra = extra_from;
+        start.add(state_extra);
+        start.add(state_extra_bytes);
         auto* const state = static_cast<gc_state*>(staged(state_addr));
         state->magic = GC_STATE_MAGIC;
         state->start[0] = start.sums[0];
@@ -5959,12 +6002,15 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         state->pieces = state_pieces_addr;
         state->piece_count = static_cast<std::uint32_t>(state_file.pieces.size());
         state->file_sectors = state_file.sectors;
+        state->extra = state_extra;
+        state->extra_bytes = state_extra_bytes;
         std::memcpy(staged(state_pieces_addr), state_file.pieces.data(),
                     state_file.pieces.size() * sizeof(gc_state_piece));
         static_cast<gc_rt_cold*>(staged(cold_addr))->state = state_addr;
-        logf("GameCube: Save states are on: L, R, Z and Down save, L, R, Z and Up load (file in %u piece(s), start "
-             "%08x%08x, state 0x%08x)\n",
-             state->piece_count, state->start[0], state->start[1], state_addr);
+        logf("GameCube: Save states are on: L, R, Z and Down save, L, R, Z and Up load (%u MB file in %u piece(s), "
+             "start %08x%08x, state 0x%08x; the Wii's extra memory from 0x%08x on, %u KB, is watched)\n",
+             static_cast<unsigned>(state->file_sectors / 2048), state->piece_count, state->start[0], state->start[1],
+             state_addr, state_extra, static_cast<unsigned>(state_extra_bytes / 1024));
     }
 #endif
     const std::uint32_t mem2_card_bytes = card_hooked ? card_reserved : 0;
@@ -6173,6 +6219,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         std::memcpy(reinterpret_cast<void*>(kGcRestartWindow), restart_table, sizeof(restart_table));
         DCFlushRange(reinterpret_cast<void*>(kGcRestartWindow), sizeof(restart_table));
     }
+#if GC_SAVE_STATES
+    // Emptied, so that a save can tell whether the game uses it. The heap
+    // that lay there is not needed any more either.
+    if (state_extra_bytes != 0) {
+        std::memset(reinterpret_cast<void*>(state_extra), 0, state_extra_bytes);
+        DCFlushRange(reinterpret_cast<void*>(state_extra), state_extra_bytes);
+    }
+#endif
     ICInvalidateRange(reinterpret_cast<void*>(0x80000000), kLoaderStart - 0x80000000);
     // A guard against anything done before the game's OSInit leaving the
     // blob believing an alarm is queued: OSInitAlarm empties the game's
