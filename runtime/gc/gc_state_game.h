@@ -7,12 +7,17 @@
 #define RIFTWII_GC_STATE_GAME_H
 
 #define GC_STATE_HOLD_TICKS 24300000u      /* 0.4 s: the combo held this long */
-/* How long an action looks for the best moment, then for a passable one,
- * before it is given up. */
-#define GC_STATE_STRICT_TICKS 91125000u    /* 1.5 s */
+/* How long an action looks for the best moment, then for a good one, then
+ * for a passable one, before it is given up. */
+#define GC_STATE_BEST 2u
+#define GC_STATE_GOOD 1u
+#define GC_STATE_PASSABLE 0u
+#define GC_STATE_BEST_TICKS 91125000u      /* 1.5 s */
+#define GC_STATE_GOOD_TICKS 182250000u     /* 3 s */
 #define GC_STATE_GIVE_UP_TICKS 243000000u  /* 4 s */
 #define GC_STATE_LOOK_TICKS 607500u        /* 10 ms: the wait inside one look */
 #define GC_STATE_GP_TICKS 121500u          /* 2 ms: the graphics chip taking the last commands */
+#define GC_STATE_PIPE_TICKS 60750u         /* 1 ms at most: the pipe's 32 bytes on their way to memory */
 #define GC_STATE_RED_TICKS 42525000u       /* 0.7 s: a refusal stays on screen */
 #define GC_STATE_TRIES 3u                  /* of each card transfer */
 /* What one request to IOS's card driver moves: 32 KB, the most the Wii
@@ -40,11 +45,14 @@
 #define GC_STATE_SI_STATUS 0xCD006438u
 #define GC_STATE_SI_SEND 0x80000000u       /* the commands go out to the ports */
 #define GC_STATE_EXI_CHANNELS 3u
+#define GC_STATE_EXI_SIGNALS 0x000Au       /* in a channel's status: the device's interrupt, a transfer done */
 #define GC_STATE_GATHER_PIPE 0xCC008000u
 #define GC_STATE_HID2_WPE 0x40000000u      /* the gather pipe is on: the game has set up its graphics */
 #define GC_STATE_HID2_LCE 0x10000000u      /* half the data cache is locked, as memory at 0xE0000000 */
 #define GC_STATE_OS_CONTEXT 0x800000D4u    /* the SDK's current OSContext */
-#define GC_STATE_MSR_EE 0x8000u
+#define GC_STATE_CP_READ 0x0001u           /* in GC_CP_CR: the chip reads its list */
+#define GC_STATE_CP_LINK 0x0010u           /* ... and the gather pipe adds to it */
+#define GC_STATE_PHYSICAL 0x1FFFFFFFu
 
 /* The bar's colours, two pixels a word (YUYV). */
 #define GC_STATE_BAR_EMPTY 0x30803080u
@@ -76,8 +84,9 @@ static uint32_t gc_state_hid2(void) {
 
 /* ---- The moment ----------------------------------------------------- */
 
-/* 1: bytes wait in the gather pipe for 32 of them to be together. */
-static uint32_t gc_state_pipe_holds(void) {
+/* 1: 32 bytes of the gather pipe are on their way. Fewer than 32, which
+ * wait for more, do not show here: the SDK waits for a 0 with some in it. */
+static uint32_t gc_state_pipe_sends(void) {
     uint32_t value;
     __asm__ volatile("mfspr %0,921" : "=r"(value));
     return value & 1u;
@@ -87,23 +96,13 @@ static int gc_state_graphics_idle(void) {
     return (gc_read16(GC_CP_SR) & GC_CP_SR_IDLE) == GC_CP_SR_IDLE;
 }
 
-/* Everything the game has drawn reaches the graphics chip, and the chip
- * finishes it. The pipe sends 32 bytes at a time: empty commands (zeros)
- * push out what is in it, as the SDK's GXFlush does. That is only right
- * between two of the game's own commands, where a thread that reads the
- * pads is. An interrupt may have come in the middle of one: then the pipe
- * has to be empty by itself. */
-static int gc_state_graphics_done(int in_thread, int strict) {
-    volatile uint8_t* const pipe = (volatile uint8_t*)(uintptr_t)GC_STATE_GATHER_PIPE;
+/* The graphics chip has finished what was sent to it. What waits in the
+ * gather pipe for 32 bytes to be together goes with the state (gc_state_
+ * take_pipe). */
+static int gc_state_graphics_done(uint32_t moment) {
     const uint32_t started = gc_timebase();
     uint32_t signals;
-    uint32_t i;
     if ((gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return 1;  /* no graphics yet */
-    if (in_thread) {
-        for (i = 0; i < 32u; ++i) *pipe = 0;
-        for (i = 0; i < 32u && gc_state_pipe_holds(); ++i) *pipe = 0;
-    }
-    if (gc_state_pipe_holds()) return 0;
     __asm__ volatile("sync" : : : "memory");
     while (!gc_state_graphics_idle())
         if (gc_timebase() - started >= GC_STATE_GP_TICKS) return 0;
@@ -115,29 +114,32 @@ static int gc_state_graphics_done(int in_thread, int strict) {
     /* The best moment has nothing left in the list. A game that stops the
      * chip in the middle of it (Super Smash Bros. Melee always does) goes
      * on from the kept registers. */
-    return !strict || (gc_read16(GC_STATE_CP_DISTANCE) == 0 && gc_read16(GC_STATE_CP_DISTANCE + 2u) == 0);
+    return moment < GC_STATE_BEST || (gc_read16(GC_STATE_CP_DISTANCE) == 0 && gc_read16(GC_STATE_CP_DISTANCE + 2u) == 0);
 }
 
 /* The DSP mixes the next sound buffer as soon as the one before starts to
  * play, and tells the game when it is done. Both have to be over in the
  * state and in the game it goes into, or the game would wait for a message
- * that came long ago. So: no signal and no mail waiting, and the playing
- * buffer past its middle. */
-static int gc_state_sound_done(const struct gc_rt_context* ctx, int strict) {
+ * that came long ago. So: no signal and no mail waiting, and at best the
+ * playing buffer past its middle. Mail that still waits after GC_STATE_GOOD_
+ * TICKS is mail the game does not take. */
+static int gc_state_sound_done(const struct gc_rt_context* ctx, uint32_t moment) {
     const uint32_t csr = gc_read16(GC_DSP_CSR);
     const uint32_t playing = gc_read16(GC_AI_DMA_CONTROL);
+    const uint32_t samples = gc_read32(GC_AI_CR);
     if (gc_cold(ctx)->ar_held || (csr & GC_DSP_CSR_DMA_BUSY) != 0) return 0;
     if ((csr & GC_STATE_DSP_SIGNALS & ((csr & GC_STATE_DSP_MASKS) >> 1)) != 0) return 0;
-    if (!strict) return 1;
+    if ((samples & GC_AI_INT) != 0 && (samples & GC_AI_INTMSK) != 0) return 0;
+    if (moment == GC_STATE_PASSABLE) return 1;
     if (((gc_read16(GC_DSP_MAIL_TO_DSP) | gc_read16(GC_DSP_MAIL_FROM_DSP)) & 0x8000u) != 0) return 0;
-    return (playing & GC_AI_DMA_ON) == 0 || gc_read16(GC_STATE_AUDIO_LEFT) * 2u <= (playing & GC_STATE_AUDIO_LENGTH);
+    return moment < GC_STATE_BEST || (playing & GC_AI_DMA_ON) == 0 || gc_read16(GC_STATE_AUDIO_LEFT) * 2u <= (playing & GC_STATE_AUDIO_LENGTH);
 }
 
 static uint32_t gc_state_exi(uint32_t channel, uint32_t reg) {
     return GC_EXI_REG_BASE + 4u * (5u * channel + reg);
 }
 
-static uint32_t gc_state_unready(const struct gc_rt_context* ctx, int in_thread, int strict) {
+static uint32_t gc_state_unready(const struct gc_rt_context* ctx, uint32_t moment) {
     const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
     const struct gc_disc_change* dc = (const struct gc_disc_change*)(uintptr_t)ctx->disc_change;
     uint32_t channel;
@@ -151,10 +153,10 @@ static uint32_t gc_state_unready(const struct gc_rt_context* ctx, int in_thread,
     if ((gc_read32(GC_STATE_SI_CONTROL) & 1u) != 0) return GC_STATE_BUSY_CONTROLLERS;
     for (channel = 0; channel < GC_STATE_EXI_CHANNELS; ++channel)
         if ((gc_read32(gc_state_exi(channel, GC_EXI_CR)) & GC_EXI_CR_START) != 0) return GC_STATE_BUSY_CARD;
-    if (!gc_state_sound_done(ctx, strict)) return GC_STATE_BUSY_SOUND;
-    if (!gc_state_graphics_done(in_thread, strict)) return GC_STATE_BUSY_GRAPHICS;
+    if (!gc_state_sound_done(ctx, moment)) return GC_STATE_BUSY_SOUND;
+    if (!gc_state_graphics_done(moment)) return GC_STATE_BUSY_GRAPHICS;
     /* The graphics chip may have taken a while. */
-    return gc_state_sound_done(ctx, strict) ? GC_STATE_IDLE : GC_STATE_BUSY_SOUND;
+    return gc_state_sound_done(ctx, moment) ? GC_STATE_IDLE : GC_STATE_BUSY_SOUND;
 }
 
 /* ---- The bar -------------------------------------------------------- */
@@ -185,7 +187,7 @@ static void gc_state_bar(const struct gc_rt_context* ctx, uint32_t part, uint32_
 
 /* ---- The hardware --------------------------------------------------- */
 
-static void gc_state_keep_hardware(struct gc_state_hardware* hw, int in_thread) {
+static void gc_state_keep_hardware(struct gc_state_hardware* hw) {
     uint32_t i;
     gc_vi_read_all(hw->vi);
     for (i = 0; i < GC_STATE_CP_FIFO_COUNT; ++i) hw->cp[i] = (uint16_t)gc_read16(GC_STATE_CP_FIFO + 2u * i);
@@ -200,13 +202,13 @@ static void gc_state_keep_hardware(struct gc_state_hardware* hw, int in_thread) 
     hw->ai_control = gc_read32(GC_AI_CR) & ~(GC_AI_INT | GC_AI_SCRESET);
     hw->ai_volume = gc_read32(GC_AI_VR);
     hw->ai_count = gc_read32(GC_AI_IT);
+    hw->ai_samples = gc_read32(GC_AI_SC);
     for (i = 0; i < 4u; ++i) hw->si_out[i] = gc_read32(GC_STATE_SI_OUT + 12u * i);
     hw->si_poll = gc_read32(GC_STATE_SI_POLL);
     hw->si_masks = gc_read32(GC_STATE_SI_CONTROL) & GC_STATE_SI_MASKS;
     for (i = 0; i < GC_STATE_EXI_CHANNELS; ++i)
         hw->exi_masks[i] = gc_read32(gc_state_exi(i, GC_EXI_CSR)) & GC_EXI_CSR_MASKS;
     hw->locked_cache = (gc_state_hid2() & GC_STATE_HID2_LCE) != 0;
-    hw->in_thread = in_thread != 0;
 }
 
 /* The picture's frame buffers and interrupts, and the whole mode only when
@@ -236,13 +238,100 @@ static void gc_state_put_video(const uint32_t* kept) {
     }
 }
 
+static void gc_state_write_pipe(const uint8_t* bytes, uint32_t count) {
+    volatile uint8_t* const pipe = (volatile uint8_t*)(uintptr_t)GC_STATE_GATHER_PIPE;
+    uint32_t i;
+    for (i = 0; i < count; ++i) *pipe = bytes[i];
+}
+
+/* The bytes `from` to 32 of a row that counts up, sent into the pipe, and
+ * the 32 bytes that go out then, awaited in `line`. */
+static int gc_state_fill_pipe(volatile uint8_t* line, uint32_t from) {
+    const uint32_t started = gc_timebase();
+    uint8_t number;
+    line[GC_STATE_PIPE_BYTES - 1u] = 0xFF;
+    gc_flush((uint32_t)(uintptr_t)line, GC_STATE_PIPE_BYTES);
+    for (number = (uint8_t)from; number < GC_STATE_PIPE_BYTES; ++number) gc_state_write_pipe(&number, 1);
+    __asm__ volatile("sync" : : : "memory");
+    do {
+        gc_invalidate((uint32_t)(uintptr_t)line, GC_STATE_PIPE_BYTES);
+        if (line[GC_STATE_PIPE_BYTES - 1u] != 0xFF) return 1;
+    } while (gc_timebase() - started < GC_STATE_PIPE_TICKS);
+    return 0;
+}
+
+/* What waits in the gather pipe for 32 bytes to be together, taken out of
+ * it into `bytes`; the count. Nothing tells how much there is. So the pipe
+ * is turned away from the graphics chip's list to a buffer in MEM2, and 32
+ * numbered bytes follow what it holds: the 32 that go out end with one whose
+ * number tells how many came before them. As many numbers stay behind, and
+ * are filled up and sent there too. */
+static uint32_t gc_state_take_pipe(struct gc_state_work* work, const struct gc_state_hardware* hw, uint8_t* bytes) {
+    const uint32_t started = gc_timebase();
+    const uint32_t buffer = (uint32_t)(uintptr_t)work->sector;
+    uint32_t count = 0;
+    uint32_t i;
+    if ((gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return 0;
+    while (gc_state_pipe_sends() && gc_timebase() - started < GC_STATE_PIPE_TICKS) {
+    }
+    gc_write16(GC_CP_CR, hw->cp_control & ~GC_STATE_CP_LINK);
+    /* Its first line is also its last: the next 32 go to the same place. */
+    for (i = 0; i < 3u; ++i) gc_write32(GC_STATE_PI_FIFO + 4u * i, buffer & GC_STATE_PHYSICAL);
+    if (gc_state_fill_pipe(work->sector, 0)) {
+        count = GC_STATE_PIPE_BYTES - 1u - work->sector[GC_STATE_PIPE_BYTES - 1u];
+        if (count >= GC_STATE_PIPE_BYTES) count = 0;
+        for (i = 0; i < count; ++i) bytes[i] = work->sector[i];
+        if (count != 0) (void)gc_state_fill_pipe(work->sector, count);
+    }
+    for (i = 0; i < 3u; ++i) gc_write32(GC_STATE_PI_FIFO + 4u * i, hw->pi_fifo[i] & ~GC_STATE_PI_FIFO_WRAP);
+    gc_write16(GC_CP_CR, hw->cp_control);
+    return count;
+}
+
+/* The chip still holds textures of the game before the load: both halves of
+ * its texture cache are emptied (BP register 0x66, as the SDK's
+ * GXInvalidateTexAll). From a list of RiftWii's own, as the game's may stand
+ * in the middle of a command. The chip has just been reset. */
+static void gc_state_forget_textures(struct gc_state_work* work) {
+    const uint32_t list = (uint32_t)(uintptr_t)work->sector;
+    uint32_t* const words = (uint32_t*)(void*)work->sector;
+    /* Base, end, high and low mark, waiting, write, read, breakpoint. */
+    uint32_t setup[8];
+    const uint32_t started = gc_timebase();
+    uint32_t i;
+    for (i = 0; i < GC_STATE_SECTOR / 4u; ++i) words[i] = 0;
+    /* 61 66001000, 61 66001100, then empty commands. */
+    words[0] = 0x61660010u;
+    words[1] = 0x00616600u;
+    words[2] = 0x11000000u;
+    gc_flush(list, GC_STATE_SECTOR);
+    setup[0] = list & GC_STATE_PHYSICAL;
+    setup[1] = setup[0] + GC_STATE_SECTOR - 32u;
+    setup[2] = GC_STATE_SECTOR;
+    setup[3] = 0;
+    setup[4] = 32;
+    setup[5] = setup[0] + 32u;
+    setup[6] = setup[0];
+    setup[7] = 0;
+    for (i = 0; i < 8u; ++i) {
+        gc_write16(GC_STATE_CP_FIFO + 4u * i, setup[i] & 0xFFFFu);
+        gc_write16(GC_STATE_CP_FIFO + 4u * i + 2u, setup[i] >> 16);
+    }
+    __asm__ volatile("sync" : : : "memory");
+    gc_write16(GC_CP_CR, GC_STATE_CP_READ);
+    while ((gc_read16(GC_STATE_CP_DISTANCE) != 0 || !gc_state_graphics_idle()) &&
+           gc_timebase() - started < GC_STATE_GP_TICKS) {
+    }
+    gc_write16(GC_CP_CR, 0);
+}
+
 /* The graphics chip stopped, given the state's list at its place in it,
  * and started again as the game had it. */
-static void gc_state_put_graphics(const struct gc_state_hardware* hw) {
-    volatile uint8_t* const pipe_byte = (volatile uint8_t*)(uintptr_t)GC_STATE_GATHER_PIPE;
-    volatile uint32_t* const pipe_word = (volatile uint32_t*)(uintptr_t)GC_STATE_GATHER_PIPE;
+static void gc_state_put_graphics(struct gc_state_work* work, const struct gc_state_hardware* hw) {
+    const int graphics_on = (gc_state_hid2() & GC_STATE_HID2_WPE) != 0;
     uint32_t i;
     gc_gp_abort();
+    if (graphics_on) gc_state_forget_textures(work);
     for (i = 0; i < GC_STATE_CP_FIFO_COUNT; ++i) gc_write16(GC_STATE_CP_FIFO + 2u * i, hw->cp[i]);
     for (i = 0; i < 3u; ++i) gc_write32(GC_STATE_PI_FIFO + 4u * i, hw->pi_fifo[i] & ~GC_STATE_PI_FIFO_WRAP);
     for (i = 0; i < GC_STATE_PE_COUNT; ++i) gc_write16(GC_STATE_PE + 2u * i, hw->pe[i]);
@@ -250,31 +339,26 @@ static void gc_state_put_graphics(const struct gc_state_hardware* hw) {
     gc_write16(GC_STATE_PE_SIGNALS, hw->pe_signals | 0xCu);
     __asm__ volatile("sync" : : : "memory");
     gc_write16(GC_CP_CR, hw->cp_control);
-    if (!hw->in_thread || (gc_state_hid2() & GC_STATE_HID2_WPE) == 0) return;
-    /* The chip still holds textures of the game before the load: both
-     * halves of its texture cache are emptied (BP register 0x66, as the
-     * SDK's GXInvalidateTexAll), with empty commands up to 32 bytes. */
-    *pipe_byte = 0x61;
-    *pipe_word = 0x66001000u;
-    *pipe_byte = 0x61;
-    *pipe_word = 0x66001100u;
-    for (i = 10; i < 32u; ++i) *pipe_byte = 0;
+    if (graphics_on && hw->pipe_bytes < GC_STATE_PIPE_BYTES) gc_state_write_pipe(hw->pipe, hw->pipe_bytes);
 }
 
 static void gc_state_put_sound(const struct gc_state_hardware* hw) {
     const uint32_t kept_bits = ~(GC_STATE_DSP_SIGNALS | GC_STATE_DSP_MASKS) & 0xFFFFu;
-    gc_write16(GC_DSP_CSR, (gc_read16(GC_DSP_CSR) & kept_bits) | hw->dsp_masks);
+    /* The signals, here and below, written as 1 take back what the game
+     * before the load had waiting: the state let none of them through. */
+    gc_write16(GC_DSP_CSR, (gc_read16(GC_DSP_CSR) & kept_bits) | hw->dsp_masks | GC_STATE_DSP_SIGNALS);
     gc_write32(GC_AI_VR, hw->ai_volume);
-    gc_write32(GC_AI_IT, hw->ai_count);
-    gc_write32(GC_AI_CR, hw->ai_control);
+    /* As many samples ahead as in the state. */
+    gc_write32(GC_AI_IT, gc_read32(GC_AI_SC) + (hw->ai_count - hw->ai_samples));
+    gc_write32(GC_AI_CR, hw->ai_control | GC_AI_INT);
     gc_write16(GC_STATE_AUDIO_START, hw->audio_start >> 16);
     gc_write16(GC_STATE_AUDIO_START + 2u, hw->audio_start);
     gc_write16(GC_AI_DMA_CONTROL, hw->audio_control);
 }
 
-static void gc_state_put_hardware(const struct gc_state_hardware* hw) {
+static void gc_state_put_hardware(struct gc_state_work* work, const struct gc_state_hardware* hw) {
     uint32_t i;
-    gc_state_put_graphics(hw);
+    gc_state_put_graphics(work, hw);
     gc_state_put_video(hw->vi);
     gc_state_put_sound(hw);
     for (i = 0; i < 4u; ++i) gc_write32(GC_STATE_SI_OUT + 12u * i, hw->si_out[i]);
@@ -283,23 +367,37 @@ static void gc_state_put_hardware(const struct gc_state_hardware* hw) {
     gc_write32(GC_STATE_SI_STATUS, GC_STATE_SI_SEND);
     for (i = 0; i < GC_STATE_EXI_CHANNELS; ++i) {
         const uint32_t csr = gc_state_exi(i, GC_EXI_CSR);
-        gc_write32(csr, (gc_read32(csr) & GC_EXI_CSR_SETUP & ~GC_EXI_CSR_MASKS) | hw->exi_masks[i]);
+        gc_write32(csr, (gc_read32(csr) & GC_EXI_CSR_SETUP & ~GC_EXI_CSR_MASKS) | hw->exi_masks[i] |
+                            GC_STATE_EXI_SIGNALS);
     }
     gc_write32(GC_STATE_PI_MASK, hw->pi_mask);
 }
 
-/* The locked half of the data cache, which no memory has a copy of. */
 static void gc_state_copy_words(uint32_t to, uint32_t from, uint32_t bytes) { gc_copy_region(to, from, bytes); }
 
-static void gc_state_put_locked_cache(const struct gc_state_work* work) {
+/* Half of the data cache locked as memory of its own, or not, as in the
+ * state. What the half held must not be lost: 32 KB of clean lines (the
+ * game's memory, just written out) push everything else out of the cache
+ * first, as the SDK's LCEnable does. */
+#define GC_STATE_CACHE_BYTES 0x8000u
+static void gc_state_lock_cache(int on) {
+    const uint32_t hid2 = gc_state_hid2();
     uint32_t line;
-    if ((gc_state_hid2() & GC_STATE_HID2_LCE) == 0) {
-        __asm__ volatile("mtspr 920,%0\n\tisync" : : "r"(gc_state_hid2() | GC_STATE_HID2_LCE));
-        /* dcbz_l 0,line: the cache's lines get their addresses. */
-        for (line = GC_STATE_LOCKED_CACHE; line < GC_STATE_LOCKED_CACHE + GC_STATE_LOCKED_CACHE_BYTES; line += 32u)
-            __asm__ volatile("mr 11,%0\n\t.long 0x10005FEC" : : "r"(line) : "r11", "memory");
+    if (((hid2 & GC_STATE_HID2_LCE) != 0) == (on != 0)) return;
+    if (!on) {
+        for (line = 0; line < GC_STATE_LOCKED_CACHE_BYTES; line += 32u)
+            __asm__ volatile("dcbi 0,%0" : : "r"(GC_STATE_LOCKED_CACHE + line) : "memory");
+        __asm__ volatile("sync\n\tmtspr 920,%0\n\tisync" : : "r"(hid2 & ~GC_STATE_HID2_LCE) : "memory");
+        return;
     }
-    gc_state_copy_words(GC_STATE_LOCKED_CACHE, (uint32_t)(uintptr_t)work->locked_cache, GC_STATE_LOCKED_CACHE_BYTES);
+    for (line = GC_STATE_MEM1; line < GC_STATE_MEM1 + GC_STATE_CACHE_BYTES; line += 32u) {
+        (void)gc_read32(line);
+        __asm__ volatile("dcbst 0,%0" : : "r"(line) : "memory");
+    }
+    __asm__ volatile("sync\n\tmtspr 920,%0\n\tisync" : : "r"(hid2 | GC_STATE_HID2_LCE) : "memory");
+    /* dcbz_l 0,line: the locked lines get their addresses. */
+    for (line = 0; line < GC_STATE_LOCKED_CACHE_BYTES; line += 32u)
+        __asm__ volatile("mr 11,%0\n\t.long 0x10005FEC" : : "r"(GC_STATE_LOCKED_CACHE + line) : "r11", "memory");
 }
 
 /* ---- RiftWii's own part --------------------------------------------- */
@@ -308,6 +406,15 @@ static void gc_state_put_locked_cache(const struct gc_state_work* work) {
  * words; 0: no more. The alarms are links of the game's own alarm queue,
  * which is in MEM1, so they go wherever it goes, with the notes of which
  * are in it. A new alarm of the game's belongs here too. */
+GC_FLAG_CHECK(gc_state_rumble_is_a_word,
+              sizeof(((struct gc_bt*)0)->rumble_want) == 4u && __builtin_offsetof(struct gc_bt, rumble_want) % 4u == 0,
+              "gc_bt.rumble_want must be one aligned word");
+/* What the game asked the Wii Remotes' motors for. */
+static uint32_t* gc_state_rumble(const struct gc_rt_context* ctx) {
+    struct gc_bt* const bt = (struct gc_bt*)(uintptr_t)ctx->bt;
+    return bt != 0 ? (uint32_t*)(void*)bt->rumble_want : 0;
+}
+
 static uint32_t gc_state_own_piece(struct gc_rt_context* ctx, uint32_t index, uint32_t** at) {
     struct gc_rt_cold* const cold = gc_cold(ctx);
     struct gc_card* const card = (struct gc_card*)(uintptr_t)ctx->card;
@@ -360,6 +467,9 @@ static uint32_t gc_state_own_piece(struct gc_rt_context* ctx, uint32_t index, ui
         *at = dc != 0 ? (uint32_t*)(void*)dc->alarm : 0;
         return GC_DISC_ALARM_BYTES / 4u;
     }
+    if (index == 18) *at = &ctx->commands;  /* the first one sets the heartbeat's alarm */
+    if (index == 19) *at = gc_state_rumble(ctx);
+    if (index <= 19) return 1;
     return 0;
 }
 
@@ -477,7 +587,7 @@ struct gc_state_file {
     uint32_t used;     /* bytes in work->stream */
     uint32_t taken;    /* reading: of those, the ones already unpacked */
     uint32_t block;    /* the next block's number */
-    uint32_t done;     /* unpacked bytes behind it, for the bar */
+    uint32_t done;     /* writing: unpacked bytes behind it, for the bar */
 };
 
 /* Moves the rest of the stream to its front. Blocks are whole 32-byte
@@ -574,7 +684,8 @@ static uint32_t gc_state_read_block(struct gc_rt_context* ctx, struct gc_state* 
     block = (const struct gc_state_block*)(const void*)(work->stream + file->taken);  /* it may have moved */
     data = (const uint32_t*)(const void*)(block + 1);
     if (gc_pack_sum(GC_PACK_SUM_START, data, stored / 4u) != block->sum) return GC_STATE_DAMAGED;
-    /* From the first block of the game's memory on there is no way back. */
+    /* From the first block of the game's memory on there is no way back:
+     * this stays set for whatever fails after it, until the next action. */
     if (file->block != 0) st->broken = 1;
     if (!gc_state_unpack(data, stored, (uint32_t*)(uintptr_t)to, bytes)) return GC_STATE_DAMAGED;
     file->taken += ((uint32_t)sizeof(*block) + stored + 31u) & ~31u;
@@ -735,7 +846,11 @@ static uint32_t gc_state_load(struct gc_rt_context* ctx, struct gc_state* st) {
     gc_state_keep_records(ctx, gc_state_work(st), 1);
     if (result != GC_STATE_OK) return result;
     gc_guard(ctx);
-    if (st->kept.hardware.locked_cache) gc_state_put_locked_cache(gc_state_work(st));
+    gc_state_lock_cache(st->kept.hardware.locked_cache != 0);
+    /* No memory has a copy of it: it was a part of the state. */
+    if (st->kept.hardware.locked_cache)
+        gc_state_copy_words(GC_STATE_LOCKED_CACHE, (uint32_t)(uintptr_t)gc_state_work(st)->locked_cache,
+                            GC_STATE_LOCKED_CACHE_BYTES);
     if (dc != 0 && header.disc < GC_DISC_COUNT && dc->current != header.disc) {
         dc->current = header.disc;
         gc_disc_insert(ctx, dc);
@@ -769,10 +884,17 @@ void gc_state_run(struct gc_rt_context* ctx) {
     const int ready = st->result != GC_STATE_NOT_READY;
     uint32_t audio_control;  /* kept here: a load that fails has the state's in st->kept */
     uint32_t ai_control;
+    uint8_t pipe[GC_STATE_PIPE_BYTES];
+    uint32_t i;
+    uint32_t* const rumble = gc_state_rumble(ctx);
+    const uint32_t rumble_wanted = rumble != 0 ? *rumble : 0;
     st->card_removed = 0;
     st->broken = 0;
     st->data_bytes = 0;
-    gc_state_keep_hardware(&st->kept.hardware, st->in_thread != 0);
+    gc_state_keep_hardware(&st->kept.hardware);
+    st->pipe_bytes = gc_state_take_pipe(gc_state_work(st), &st->kept.hardware, pipe);
+    st->kept.hardware.pipe_bytes = st->pipe_bytes;
+    for (i = 0; i < GC_STATE_PIPE_BYTES; ++i) st->kept.hardware.pipe[i] = i < st->pipe_bytes ? pipe[i] : 0;
     gc_state_copy_words((uint32_t)(uintptr_t)&st->kept.cpu, (uint32_t)(uintptr_t)&st->now, sizeof(st->now));
     gc_state_own(ctx, &st->kept, 0);
     /* A running DMA would repeat the last sound buffer as a loud buzz. */
@@ -782,7 +904,9 @@ void gc_state_run(struct gc_rt_context* ctx) {
     if (ai_control & GC_AI_PSTAT) gc_write32(GC_AI_CR, ai_control & ~GC_AI_PSTAT);
     if (ctx->bt && !(ctx->flags & GC_FLAG_FAKE_REMOTE)) gc_bt_stop_rumble(ctx, (struct gc_bt*)(uintptr_t)ctx->bt);
     if (ready) {
-        gc_state_bar(ctx, 0, GC_STATE_BAR_FULL);
+        /* A load's bar is full from the start: it replaces the memory the
+         * picture is in, where a bar drawn later could hit the state's data. */
+        gc_state_bar(ctx, action == GC_STATE_LOAD ? 256u : 0u, GC_STATE_BAR_FULL);
         if (gc_state_real_card(ctx)) st->result = GC_STATE_REAL_CARD;
         else if (!gc_state_card_written(ctx)) st->result = GC_STATE_NO_CARD_ACCESS;
         else st->result = action == GC_STATE_SAVE ? gc_state_save(ctx, st) : gc_state_load(ctx, st);
@@ -805,9 +929,14 @@ void gc_state_run(struct gc_rt_context* ctx) {
     }
     if (action == GC_STATE_LOAD && st->result == GC_STATE_OK) {
         /* Last, with nothing left to do: the picture and the sound go on
-         * from here. */
-        gc_state_put_hardware(&st->kept.hardware);
+         * from here. The gather pipe is on as in the state (HID2) and
+         * empty: setting its address (WPAR) drops what it holds. */
+        __asm__ volatile("mtspr 920,%0\n\tisync\n\tmtspr 921,%1\n\tisync"
+                         : : "r"(st->now.hid2), "r"(GC_STATE_GATHER_PIPE & 0x0FFFFFFFu));
+        gc_state_put_hardware(gc_state_work(st), &st->kept.hardware);
     } else {
+        gc_state_write_pipe(pipe, st->pipe_bytes);
+        if (rumble != 0) *rumble = rumble_wanted;
         if (ai_control & GC_AI_PSTAT) gc_write32(GC_AI_CR, ai_control);
         gc_write16(GC_AI_DMA_CONTROL, audio_control);
     }
@@ -818,11 +947,11 @@ void gc_state_run(struct gc_rt_context* ctx) {
 
 /* The looks inside one pad read: the sound's quiet part comes round every
  * few milliseconds, more often than the pads are read. */
-static uint32_t gc_state_wait_for_moment(const struct gc_rt_context* ctx, int in_thread, int strict) {
+static uint32_t gc_state_wait_for_moment(const struct gc_rt_context* ctx, uint32_t moment) {
     const uint32_t started = gc_timebase();
     uint32_t busy;
     do {
-        busy = gc_state_unready(ctx, in_thread, strict);
+        busy = gc_state_unready(ctx, moment);
         /* Only the sound goes on by itself with interrupts off. */
     } while (busy == GC_STATE_BUSY_SOUND && gc_timebase() - started < GC_STATE_LOOK_TICKS);
     return busy;
@@ -854,8 +983,9 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     if (st->asked == GC_STATE_NOTHING) return;
     msr = gc_irq_off();
     waited = now - st->asked_at;
-    st->in_thread = (msr & GC_STATE_MSR_EE) != 0;
-    busy = gc_state_wait_for_moment(ctx, st->in_thread != 0, waited < GC_STATE_STRICT_TICKS);
+    busy = gc_state_wait_for_moment(ctx, waited < GC_STATE_BEST_TICKS   ? GC_STATE_BEST
+                                         : waited < GC_STATE_GOOD_TICKS ? GC_STATE_GOOD
+                                                                        : GC_STATE_PASSABLE);
     if (busy != GC_STATE_IDLE) st->unready = busy;
     if (busy != GC_STATE_IDLE && waited < GC_STATE_GIVE_UP_TICKS) {
         gc_irq_restore(msr);

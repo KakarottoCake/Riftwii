@@ -79,6 +79,11 @@ void test_pack_shapes() {
             // A room too small is noticed, whatever its size.
             const Words whole = pack(in, words * 2 + 8);
             EXPECT_TRUE(!whole.empty());
+            // What only fits a bigger room (there_and_back skips it) still
+            // has to come back as it was.
+            Words back(words);
+            EXPECT_TRUE(gc_unpack_words(whole.data(), whole.size(), back.data(), words));
+            EXPECT_TRUE(back == in);
             for (std::uint32_t less : {1u, 2u, 100u})
                 if (whole.size() > less) EXPECT_TRUE(pack(in, whole.size() - less).empty());
         }

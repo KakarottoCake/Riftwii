@@ -3818,7 +3818,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // game starts without save states rather than not at all.
         std::vector<std::uint8_t> stage_room;
         std::vector<std::uint8_t> image_room;
-        const std::size_t stage_bytes = body_bytes + (mem2_next - kGcMem2Data);
+        // At their largest: the programs a game loads itself add to them.
+        const std::size_t stage_bytes = body_bytes + kGcMem2DataMax;
         const bool fits = mem2_next - kGcMem2Data <= kGcMem2DataMax && try_reserve(stage_room, stage_bytes) &&
                           try_reserve(image_room, card_reserved + stage_bytes);
         if (!fits) {
@@ -5850,6 +5851,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         for (const Section& s : dol.data) start.add(s.data(), s.size());
         start.add(mem2_stage.data(), h.size);
         start.add(fst.data(), fst.size());  // the disc's files, and the mods'
+        if (second.on) start.add(second.boot.data(), second.boot.size());
         for (const GcDiscPatch& patch : program_patches) {
             start.add(static_cast<std::uint32_t>(patch.offset));
             start.add(patch.word);
@@ -5865,7 +5867,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         }
         for (const std::uint32_t place : {mem2.body, kGcMem2Data, blob_addr, card_addr, moved_addr, stubs_addr, di_regs,
                                           bi2_addr, fst_addr, static_cast<std::uint32_t>(fst.size()), stream_addr,
-                                          adp_addr, cold_addr, disc_change_addr})
+                                          adp_addr, cold_addr, disc_change_addr, card_bytes})
             start.add(place);
         auto* const state = static_cast<gc_state*>(staged(state_addr));
         state->magic = GC_STATE_MAGIC;

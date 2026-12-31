@@ -126,6 +126,7 @@ GC_STATE_CHECK(gc_state_cpu_whole, sizeof(struct gc_state_cpu) == GC_STATE_CPU_B
 
 #define GC_STATE_VI_WORDS 30u  /* gc_rt.h's GC_VI_HANDOVER_WORDS */
 
+#define GC_STATE_PIPE_BYTES 32u
 struct gc_state_hardware {
     uint32_t vi[GC_STATE_VI_WORDS];
     uint16_t cp[16];           /* the graphics chip's list: 0xCC000020 to 0x3E */
@@ -139,13 +140,17 @@ struct gc_state_hardware {
     uint32_t audio_control;
     uint32_t ai_control;
     uint32_t ai_volume;
-    uint32_t ai_count;
+    uint32_t ai_count;         /* the sample that raises the AI's interrupt ... */
+    uint32_t ai_samples;       /* ... of those counted so far, which cannot be set */
     uint32_t si_out[4];
     uint32_t si_poll;
     uint32_t si_masks;
     uint32_t exi_masks[3];
     uint32_t locked_cache;     /* 1: the 16 KB of it are in the state too */
-    uint32_t in_thread;        /* gc_state.in_thread */
+    /* What the CPU's gather pipe held: the bytes of the last commands that
+     * wait for 32 to be together. */
+    uint32_t pipe_bytes;
+    uint8_t pipe[GC_STATE_PIPE_BYTES];
 };
 
 /* RiftWii's own fields that belong to the game: see gc_state_game.h's
@@ -204,7 +209,8 @@ struct gc_state_block {
 /* The room that holds any state, however badly it packs: 41 MB. */
 #define GC_STATE_FILE_BYTES 0x02900000u
 
-/* One transfer to or from the card. */
+/* What goes to or from the card at a time: 64 KB, 128 sectors (in two of
+ * gc_state_transfer's requests). */
 #define GC_STATE_CHUNK_BYTES 0x10000u
 #define GC_STATE_CHUNK_SECTORS (GC_STATE_CHUNK_BYTES / GC_STATE_SECTOR)
 #define GC_STATE_LOCKED_CACHE 0xE0000000u
@@ -245,7 +251,7 @@ struct gc_state {
     uint32_t asked_at;
     /* The action under way. */
     uint32_t running;
-    uint32_t in_thread;        /* the pads were read by a thread, not in an interrupt */
+    uint32_t pipe_bytes;       /* what the running game's gather pipe held */
     uint32_t card_removed;     /* a load found another memory card: the game is told */
     uint32_t broken;           /* a load failed with the game's memory half replaced */
     /* For the trace and a memory dump. */

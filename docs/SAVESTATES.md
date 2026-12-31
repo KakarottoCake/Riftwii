@@ -12,9 +12,10 @@ In the game, with any controller that gives it L, R and Z:
 | L, R, Z and Up on the +Control Pad | goes back to it |
 
 The game stands still for a few seconds with a bar near the bottom of the
-screen. White is work under way and green a finished save. Red means it did
-not work: the game goes on as it was, and the next start of the game writes
-the reason to the log ("the last save state action in this game").
+screen. White is work under way (a save fills the bar; a load shows it full
+until the saved picture takes its place) and green a finished save. Red means
+it did not work: the game goes on as it was, and the next start of the game
+writes the reason to the log ("the last save state action in this game").
 
 There is one state per game, `sd:/riftwii/gc/states/<game ID>.state`. The file
 is 41 MB from the start, made the first time the game starts with the option
@@ -56,8 +57,8 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
    under way, the graphics chip has finished what it was given, and the DSP has
    finished the current sound buffer (`gc_state_unready`). A state taken in the
    middle would leave the game waiting for an answer that came long ago. After
-   1.5 seconds without a perfect moment a passable one will do; after 4 it
-   gives up.
+   1.5 seconds without a perfect moment a good one will do, after 3 a passable
+   one; after 4 it gives up.
 2. **The processor.** `gc_state_switch` keeps the registers and moves to a stack
    in MEM2, since the game's own is in the memory being replaced. After a load
    it returns with the state's registers, to the call that saved the state.
@@ -66,7 +67,12 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
    card in 32 KB writes.
 4. **The hardware.** The registers memory does not show: the graphics chip's
    place in its command list, the video, audio, controller and interrupt
-   settings.
+   settings. The processor sends drawing commands 32 bytes at a time, and what
+   waits for the rest cannot be read, nor how much it is: 32 numbered bytes are
+   sent after it to a buffer of RiftWii's, and the last one to arrive tells
+   (`gc_state_take_pipe`). WPAR's "not empty" bit is no help: games wait for it
+   to clear with bytes left in there (Mario Party 4 at its start). After a load
+   the chip's texture cache is emptied from a command list of RiftWii's own.
 5. **RiftWii's own part.** Its alarms are links in the game's alarm queue, so
    they travel with it (`gc_state_own_piece`: a new alarm belongs there).
    What belongs to the console now stays: the controllers, the open SD card and
@@ -80,6 +86,10 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
   They are left as the running game had them. That is right for a state of the
   same scene. One loaded somewhere quite different (from the title screen into a
   level, say) relies on the game sending its settings again.
+- The sound buffer that was playing, a few milliseconds of it, starts again
+  after a save or a load: the hardware cannot be told to go on in its middle.
+- A state brings back what the game asked of the Wii Remotes' motors, but the
+  adapter's controllers are not stopped for the pause.
 - A read error halfway through a load leaves no game to go back to: RiftWii
   returns to its menu. The game's memory card saves are written before a load
   starts.
