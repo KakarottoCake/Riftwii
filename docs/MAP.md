@@ -109,7 +109,7 @@ headers, generated data and assets with the code that uses them.
 | `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
 | `Makefile.channel` | The Wii Menu channel and its installer |
-| `Makefile.sdbuffer` | libogc's SD driver with its start-up buffer aligned, linked by `Makefile.wii` and `Makefile.channel` ([MEMORY.md](MEMORY.md), "The SD card's start-up buffer") |
+| `Makefile.sdbuffer` | A copy of libogc with its SD driver's start-up buffer aligned, linked by `Makefile.wii` and `Makefile.channel` ([MEMORY.md](MEMORY.md), "The SD card's start-up buffer") |
 | `hbc/` | The Homebrew Channel files: `meta.xml` (name, version), `icon.png`, `music.ogg` (the menu's music) |
 | `release/` | The next release's texts, filled in by `.github/workflows/release.yml` (`docs/DEVELOPING.md`, Releasing): `notes.md` (GitHub's release notes), `discord.md` (the testers' message), `zip/` (the zip's README.txt, SOURCE.txt and folder notes) |
 | `AGENTS.md` | Build, test, style and coordination rules for agents |

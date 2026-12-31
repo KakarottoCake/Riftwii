@@ -300,8 +300,8 @@ and stopped on a black screen on a real Wii as it started the SD card,
 before `session.log` opened, which fits that bug. Dolphin starts the same
 build.
 
-`Makefile.sdbuffer` links a copy of the driver with the buffer aligned to
-64 bytes, where it can't cross a line, into `riftwii.dol`, the channel's
+`Makefile.sdbuffer` makes a copy of libogc with the buffer aligned to
+64 bytes, where it can't cross a line, for `riftwii.dol`, the channel's
 two forwarders and its installer. `tools/check_sd_buffer.py` fails the
 build of any of them when the buffer isn't on such a boundary. It takes no
 memory beyond up to 32 bytes of padding. RiftWii's own SD code
