@@ -139,6 +139,7 @@ if(BUILD_TESTING)
     target_link_libraries(usbscanlimit_tests PRIVATE riftwii)
     target_compile_options(usbscanlimit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME usbscanlimit COMMAND usbscanlimit_tests)
+    add_test(NAME usbscanlimit_reserve COMMAND usbscanlimit_tests reserve)
     add_executable(playerassign_tests tests/playerassign_tests.cpp wii/controllers/playerassign.cpp)
     target_include_directories(playerassign_tests PRIVATE
         tests/playerassign_mock wii/controllers wii/launch wii/core wii/storage)

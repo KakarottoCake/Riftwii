@@ -88,8 +88,21 @@ bool g_console_type_as_wii = false;
 bool g_wii_u_card_slots = false;
 bool g_wii_u_picture = false;
 u32 g_jelly_cut_after = 0;
+
+// All of MEM2: the most either arena test setting can sensibly ask for.
+// Larger values wrap when turned into bytes (4194304 KiB is 0), and
+// strtoul's answer to a number too large is the "not set" value below.
+constexpr unsigned kMaxArenaTestKib = 64 * 1024;
+constexpr bool ArenaTestValueAllowed(unsigned kib) { return kib <= kMaxArenaTestKib; }
+static_assert(ArenaTestValueAllowed(65536), "all of MEM2 can be asked for");
+static_assert(!ArenaTestValueAllowed(65537), "more than MEM2 is refused");
+static_assert(!ArenaTestValueAllowed(4194304), "a value that wraps to 0 bytes is refused");
+static_assert(!ArenaTestValueAllowed(0xFFFFFFFFu), "strtoul's overflow value is refused");
+
 #ifdef RIFTWII_TEST_LIMITS
 unsigned g_arena_left_kib = ~0u, g_heap_grow_kib = 0;
+// A refused value, for LogLimits (no log is open when the file is read); 0: none.
+unsigned g_refused_arena_left_kib = 0, g_refused_heap_grow_kib = 0;
 void* g_pieces[64];
 
 const char* SkipSpaces(const char* text) {
@@ -131,12 +144,19 @@ void TestBallast() {
         else if (ReadSetting(line, "wii_mem2_top", v)) g_wii_mem2_top = v != 0;
         else if (ReadSetting(line, "console_type_as_wii", v)) g_console_type_as_wii = v != 0;
         else if (ReadSetting(line, "wii_u_card_slots", v)) g_wii_u_card_slots = v != 0;
-        else if (ReadSetting(line, "mem2_arena_left_kib", v)) g_arena_left_kib = v;
-        else if (ReadSetting(line, "heap_grow_kib", v)) g_heap_grow_kib = v;
+        else if (ReadSetting(line, "mem2_arena_left_kib", v)) {
+            if (ArenaTestValueAllowed(v)) g_arena_left_kib = v;
+            else g_refused_arena_left_kib = v;
+        } else if (ReadSetting(line, "heap_grow_kib", v)) {
+            if (ArenaTestValueAllowed(v)) g_heap_grow_kib = v;
+            else g_refused_heap_grow_kib = v;
+        }
         else if (ReadSetting(line, "wii_u_picture", v)) g_wii_u_picture = v != 0;
         else if (ReadSetting(line, "jelly_cut_after", v)) g_jelly_cut_after = v;
     }
     std::fclose(f);
+    // One bad value and the arena is not touched at all.
+    if (g_refused_arena_left_kib || g_refused_heap_grow_kib) g_arena_left_kib = ~0u;
     // Never freed: the run (menu and launch) has that much less.
     for (unsigned held = 0; held < ballast; held += chunk) {
         void* p = std::malloc(std::size_t(chunk) << 10);
@@ -168,28 +188,39 @@ void TestFillArena() {
     // taken down to N KiB, and the heap's block is freed after it (the
     // heap keeps it: its top no longer meets the arena's start, so malloc
     // cannot give it back; the log line says if the arena moved anyway).
-    const unsigned left = g_arena_left_kib;
+    const unsigned asked_kib = g_arena_left_kib;
     g_arena_left_kib = ~0u;  // once
     void* grown = nullptr;
-    if (g_heap_grow_kib) {
-        grown = std::malloc(std::size_t(g_heap_grow_kib) << 10);
-        if (!grown) {
-            logf("Memory: TEST BUILD: heap_grow_kib = %u failed; the arena is left as it is\n", g_heap_grow_kib);
-            return;
-        }
-    }
+    if (g_heap_grow_kib) grown = std::malloc(std::size_t(g_heap_grow_kib) << 10);
+    const bool grow_failed = g_heap_grow_kib != 0 && grown == nullptr;
     const u32 grown_at = Address(grown);
-    const u32 keep = left << 10;
+    const u32 keep = asked_kib << 10;
     const u32 lo = Address(SYS_GetArena2Lo()), hi = Address(SYS_GetArena2Hi());
-    if (hi > lo + keep + 32) skin::Mem2Alloc(hi - lo - keep - 32, skin::Mem2Part::TestBuild);
+    if (!grow_failed && hi > lo + keep + 32) skin::Mem2Alloc(hi - lo - keep - 32, skin::Mem2Part::TestBuild);
     const u32 filled_lo = Address(SYS_GetArena2Lo());
     std::free(grown);
-    const u32 after_lo = Address(SYS_GetArena2Lo());
-    logf("Memory: TEST BUILD: MEM2 arena filled, %u KiB left (test_limits.txt); heap grown %u KiB at 0x%08x%s%s\n",
-         static_cast<unsigned>((Address(SYS_GetArena2Hi()) - after_lo) >> 10), g_heap_grow_kib,
-         static_cast<unsigned>(grown_at),
-         grown_at != 0 && grown_at < kMem2Floor ? " (in MEM1: raise heap_grow_kib past MEM1's heap)" : "",
-         after_lo != filled_lo ? "; ARENA MOVED BACK by the heap's free: this test is void" : "");
+    const u32 after_lo = Address(SYS_GetArena2Lo()), after_hi = Address(SYS_GetArena2Hi());
+    // What is left says whether the limit holds, not what was tried: the
+    // arena may have been smaller already, or Mem2Alloc may have failed or
+    // used a gap inside the menu's own blocks.
+    const bool sane = after_lo >= kMem2Floor && after_lo <= after_hi && after_hi <= g_mem2_top;
+    const u32 left_bytes = sane ? after_hi - after_lo : 0;
+    const u32 off_by = left_bytes > keep ? left_bytes - keep : keep - left_bytes;
+    constexpr u32 kRoundingBytes = 1024;  // Mem2Alloc's header and 32-byte rounding
+    const bool moved_back = after_lo < filled_lo;
+    if (grow_failed || moved_back || !sane || off_by > kRoundingBytes) {
+        const char* why = grow_failed  ? "the heap could not grow by heap_grow_kib"
+                          : !sane      ? "the arena's ends make no sense"
+                          : moved_back ? "freeing the heap's block moved the arena back"
+                                       : "the arena could not be brought to that size";
+        logf("Memory: TEST BUILD: the MEM2 arena limit was NOT applied: %u KiB left was asked for and %u KiB is left, "
+             "because %s. This test is void.\n",
+             asked_kib, static_cast<unsigned>(left_bytes >> 10), why);
+        return;
+    }
+    logf("Memory: TEST BUILD: MEM2 arena filled, %u KiB left (test_limits.txt); heap grown %u KiB at 0x%08x%s\n",
+         static_cast<unsigned>(left_bytes >> 10), g_heap_grow_kib, static_cast<unsigned>(grown_at),
+         grown_at != 0 && grown_at < kMem2Floor ? " (in MEM1: raise heap_grow_kib past MEM1's heap)" : "");
 #endif
 }
 
@@ -224,6 +255,15 @@ void LogLimits() {
          kMem1Ceiling, kMem2Floor, g_mem2_top, kMem2Floor, g_dolphin ? ", poisoned in Dolphin" : "");
     stash::Log();
     if (g_ballast_kib) logf("Memory: TEST BUILD: %u KiB of the heap held back (test_limits.txt)\n", g_ballast_kib);
+#ifdef RIFTWII_TEST_LIMITS
+    const auto refused = [](const char* setting, unsigned value) {
+        if (value == 0) return;
+        logf("Memory: TEST BUILD: %s = %u is more than MEM2's %u KiB, so the arena test will not run.\n", setting,
+             value, kMaxArenaTestKib);
+    };
+    refused("mem2_arena_left_kib", g_refused_arena_left_kib);
+    refused("heap_grow_kib", g_refused_heap_grow_kib);
+#endif
 }
 
 // libogc's kernel heap (lwp_wkspace.c), 64 KiB: thread stacks without a

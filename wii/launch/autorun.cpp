@@ -388,6 +388,21 @@ void RunAutorun() {
             // channel app, which is the default.
             ForceCtgprNativeLaunch(true);
             logf("  the CTGP-R pack uses the native launch at the next launch\n");
+        } else if (cmd == "fillarena") {
+            // Now, so a drive plugged in afterwards is scanned on a full
+            // MEM2 arena; "launch" then leaves the arena as it is.
+            mem::TestFillArena();
+        } else if (cmd == "wait") {
+            // Time to do something by hand, such as plugging in a drive.
+            int seconds = 0;
+            std::string extra;
+            if (!words.next(seconds) || words.next(extra) || seconds < 1 || seconds > 120) {
+                ok = false;
+                error = "wait needs a whole number of seconds from 1 to 120";
+            } else {
+                logf("  waiting %d seconds\n", seconds);
+                sleep(seconds);
+            }
         } else if (cmd == "launch" || cmd == "room") {
             // The menu's sound leaves the chip at 48 kHz, and this path never
             // starts that sound. Games hung on it in netplay, from the menu

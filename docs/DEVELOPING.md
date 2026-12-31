@@ -131,7 +131,8 @@ Two scripts on the card drive a run without hands on a controller:
   [cios]`, `usb <path-or-id> [cios]`, `probe`, `layout`, `meta [dir]`,
   `dump <disc path> [sd path]`, `dol [sd path]`, `xml <sd path>`,
   `set <option>=<choice>`, `hook`, `nofallback`, `boot`,
-  `launch`, `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
+  `launch`, `fillarena` and `wait <seconds>` (see the arena test below),
+  `room host [code] [local-port]`, `room join <host-ip>:<host-port> [local-port]`, `room watch <host-ip>:<host-port> [local-port]`
   (a room code in place of the address joins through the meeting server),
   `channelread <16-digit-title>` (reads a channel's program,
   ticket and certificates as a launch does, without starting it) and
@@ -370,16 +371,24 @@ For this one, build with both switches,
 `make -f Makefile.wii TEST=1 WII_DEFINES=-DRIFTWII_TEST_LIMITS`: it runs
 from `autorun.txt`, which the limits-only build ignores.
 `mem2_arena_left_kib = N` leaves the loader's MEM2 arena as a large
-library's menu does (covers and the Wii Menu's sounds), N KiB left, when
-autorun's `launch` starts (after `usb` has mounted the drive, as the menu
-had); `heap_grow_kib = H` grows the heap by H KiB first and frees it after,
-so the heap has room as on the tester's Wii (pass more than MEM1's heap,
-e.g. 12288, to grow it into MEM2; the line says if it landed in MEM1). The
-log's "Memory: TEST BUILD: MEM2 arena filled" line says what was left and
-where the heap grew. The USB drive's bounce buffers are taken at start-up
-(main.cpp, ReserveUsbBuffers), so the knob shows that a launch works on a
-full arena; the "USB buffers" line shows where they are (with libogc's
-storage heap, taken then too).
+library's menu does (covers and the Wii Menu's sounds), N KiB left, at
+autorun's `fillarena` or `launch`, whichever comes first; `heap_grow_kib = H`
+grows the heap by H KiB first and frees it after, so the heap has room as on
+the tester's Wii (pass more than MEM1's heap, e.g. 12288, to grow it into
+MEM2; the line says if it landed in MEM1). The log says "MEM2 arena filled"
+with what was left, or "the MEM2 arena limit was NOT applied" with why, and
+then the test is void. Values over 65536 (all of MEM2) are refused and the
+arena is left alone. The USB drive's memory is taken at start-up (main.cpp,
+ReserveUsbBuffers), so the knob shows that a full arena still works; the
+"USB buffers" line shows it. To try a drive plugged in late, on a Wii:
+
+```
+fillarena
+# plug the drive in while this waits (1 to 120 seconds)
+wait 30
+usb RMCE01
+launch
+```
 
 The same blob runs the Wii U Pro Controller translator and keeps a trace of
 the game's Bluetooth traffic in the log (docs/BLUETOOTH.md).

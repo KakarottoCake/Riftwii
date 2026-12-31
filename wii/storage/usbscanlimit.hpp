@@ -9,6 +9,9 @@ namespace riftwii::wii {
 bool UsbScanExpired();
 bool UsbScanExhausted();
 bool UsbScanAllocationFailed();
+// Takes the scan's request buffers (64 KiB of MEM2) ahead of the first scan.
+// False when MEM2 has no room; a later scan tries again.
+bool ReserveUsbScanBuffers();
 // Only the current readiness scope, not abandoned requests on closed handles.
 bool UsbScanPending();
 bool UsbScanPending(std::int32_t device);

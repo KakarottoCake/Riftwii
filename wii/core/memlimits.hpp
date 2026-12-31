@@ -66,8 +66,8 @@ void* TryMem2Alloc(std::size_t& bytes);
 void TestBallast();
 // Test builds only: test_limits.txt's "mem2_arena_left_kib = N" (with
 // "heap_grow_kib = H") takes the MEM2 arena down to N KiB, as a large
-// library's menu leaves it, when autorun's "launch" starts. A no-op in
-// other builds and without the setting.
+// library's menu leaves it, at autorun's "fillarena" or "launch", whichever
+// comes first. A no-op in other builds and without the setting.
 void TestFillArena();
 
 // Test builds only: test_limits.txt's "game_mem1_kib = N",

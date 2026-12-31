@@ -168,8 +168,35 @@ unsigned char* Mem2Alloc(std::size_t size, riftwii::Mem2Part) {
 }
 }
 
-int main() {
+namespace {
+// The start-up reservation. Run on its own ("reserve"): the pool is built
+// once and kept, and main's other test needs a run that starts without it.
+int test_reserved_at_start() {
     using namespace riftwii::wii;
+    EXPECT(!ReserveUsbScanBuffers());
+    EXPECT(allocations == 1);
+    EXPECT(storage_lock_depth == 0);
+    fail_allocation = false;
+    EXPECT(ReserveUsbScanBuffers());
+    EXPECT(ReserveUsbScanBuffers());
+    EXPECT(allocations == 2);
+    // A drive plugged in once MEM2 is full can still be scanned.
+    fail_allocation = true;
+    std::array<unsigned char, 32> caller{};
+    {
+        UsbScanLimit scan(10000);
+        EXPECT(!UsbScanAllocationFailed());
+        EXPECT(storage_read(caller.data(), caller.size()) == 32);
+        EXPECT(caller[0] == 0x42);
+    }
+    EXPECT(allocations == 2);
+    return failures == 0 ? 0 : 1;
+}
+}
+
+int main(int argc, char** argv) {
+    using namespace riftwii::wii;
+    if (argc > 1 && std::strcmp(argv[1], "reserve") == 0) return test_reserved_at_start();
     std::array<unsigned char, 32> caller{};
     {
         UsbScanLimit failed_allocation(10000);

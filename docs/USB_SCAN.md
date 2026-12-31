@@ -143,8 +143,10 @@ IOS replies. An eventual reply makes that slot reusable. With all four
 slots stuck, the adapter logs the shortage once and refuses new requests;
 the scan reports that it must wait for replies or the console must restart.
 It never allocates more buffers or frees memory IOS may still write.
-If the initial MEM2 allocation fails, no pool is constructed; the next outer
-readiness scope retries the allocation. Allocation failure has its own
+The pool is allocated at start-up (`ReserveUsbBuffers`), before the menu
+fills MEM2, so a drive plugged in later can still be scanned.
+If that allocation fails, no pool is constructed; each outer
+readiness scope retries it. Allocation failure has its own
 out-of-memory diagnosis. Request-pool exhaustion has a translated recovery
 message and is recorded only in the scan that actually refused a request;
 a later scan with no transfers cannot inherit that diagnosis.
