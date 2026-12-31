@@ -7759,6 +7759,23 @@ FR.update({
     "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin et libogc // fonctionnement de l'Adaptateur haut débit de la GameCube, pour le jeu en LAN ; consultés comme documentation, aucun code copié.",
 })
 
+# ProMote's behavior reference (GameCube games' Bluetooth), shown with the
+# other credits.
+T.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": (
+        "ProMote de yossariano, basado en fakemote de xerpi (GPL-2.0) // cómo se conecta en los juegos de GameCube un mando que se hace pasar por un mando de Wii; consultado como documentación, no se copió código.",
+        "ProMote：yossariano、元はxerpiのfakemote（GPL-2.0） // Wiiリモコンのかわりになるコントローラーが、ゲームキューブのゲームで接続する動きを参照しました。資料として読んだだけで、コードはコピーしていません。",
+        "ProMote de yossariano, baseado no fakemote de xerpi (GPL-2.0) // como um controle que se passa por um Wii Remote se conecta nos jogos de GameCube; consultado como documentação, nenhum código foi copiado.",
+        "ProMote di yossariano, basato su fakemote di xerpi (GPL-2.0) // come si collega nei giochi GameCube un controller che si presenta come un telecomando Wii; consultato come documentazione, nessun codice copiato.",
+    ),
+})
+KO.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": "ProMote(yossariano 제작, xerpi의 fakemote 기반, GPL-2.0) // Wii 리모컨을 대신하는 컨트롤러가 게임큐브 게임에서 연결되는 방식을 문서로 참고했습니다. 코드는 복사하지 않았습니다.",
+})
+FR.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": "ProMote de yossariano, issu de fakemote de xerpi (GPL-2.0) // connexion dans les jeux GameCube d'une manette qui se fait passer pour une télécommande Wii ; consulté comme documentation, aucun code copié.",
+})
+
 # The ES fallback's behavior reference, shown with the other credits.
 T.update({
     "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": (
@@ -18868,6 +18885,11 @@ MORE["ru"].update({
         "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим.",
     "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.":
         "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
+})
+
+MORE["ru"].update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.":
+        "ProMote от yossariano, на основе fakemote от xerpi (GPL-2.0) // как в играх GameCube подключается контроллер, выдающий себя за пульт Wii; использовано как документация, код не копировался.",
 })
 
 if __name__ == "__main__":
