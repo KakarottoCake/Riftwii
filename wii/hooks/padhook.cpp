@@ -3218,6 +3218,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     where.loader_mem2_lo = mem::kMem2Floor;
     where.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
     where.state_top_floor = out.state_top_floor;
+    // That floor is already above what this loader uses, and can lie lower
+    // than its arena's end (private_mem2_floor).
+    if (where.state_top_floor != 0) where.loader_mem2_hi = std::min(where.loader_mem2_hi, where.state_top_floor);
     where.low_veneers = mem1_veneer;
     where.code_bytes = out.code_bytes;
     where.state_bytes = out.state_bytes;

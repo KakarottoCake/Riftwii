@@ -2958,6 +2958,16 @@ void set_sound_rate_for_netplay() {
     AUDIO_SetDSPSampleRate(AI_SAMPLERATE_32KHZ);
 }
 
+// private_mem2_floor for this launch, as its memory stands now.
+std::uint32_t state_floor_at_mem2_top() {
+    std::uint32_t plugin_lo = 0;
+    std::uint32_t plugin_hi = 0;
+    if (!plugin::ArenaRange(plugin_lo, plugin_hi)) plugin_hi = 0;
+    const std::uint32_t loader_live_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+    return private_mem2_floor(read32(0x80003128), reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()), loader_live_end,
+                              plugin_hi);
+}
+
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
@@ -3924,12 +3934,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             if (clears_mem1_top || code_build) ro.mem1_veneers = kCodeVeneers;
             ro.mem2_top = true;
             if (keeps_mem2_bottom) {
-                std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-                if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
-                    const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
-                    floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
-                }
-                ro.mem2_floor = std::max(kGameMem2BottomEnd, floor);
+                ro.mem2_floor = state_floor_at_mem2_top();
             }
         } else if (runtime_jumps_at_arena_top) {
             ro.veneers_at_arena_top = true;
@@ -4125,12 +4130,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.code_build_crash_logs = extras_context.code_mods_on && g_extras.code_build_crash_logs;
     extras_context.clears_mem1_top = clears_mem1_top;
     if (keeps_mem2_bottom) {
-        std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
-            const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
-            floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
-        }
-        extras_context.state_top_floor = std::max(kGameMem2BottomEnd, floor);
+        extras_context.state_top_floor = state_floor_at_mem2_top();
     }
     extras_context.runs_no_mem2_code = runs_no_mem2_code;
     extras_context.pad_place = pad_place;

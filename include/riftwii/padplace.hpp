@@ -81,6 +81,16 @@ struct PadLayout {
     std::uint32_t new_arena2_hi = 0;  // Mem2Top: the MEM2 arena's new end, else 0
 };
 
+// For a game that keeps MEM2's bottom (game_keeps_mem2_bottom): the lowest
+// address its state may take at MEM2's top. The game's MEM2 ends at
+// `game_end`, this loader's arena at `loader_arena_end`, what the loader
+// really uses now, with room to grow, at `loader_live_end`; a loaded plugin
+// ends at `plugin_end` (0 for none). Normally above all of the loader's
+// arena. Under an IOS that ends both at the same address there is nothing
+// above, so it goes as far down as the loader's memory in use allows.
+std::uint32_t private_mem2_floor(std::uint32_t game_end, std::uint32_t loader_arena_end, std::uint32_t loader_live_end,
+                                 std::uint32_t plugin_end);
+
 // The addresses for `in.place`, or false with `why` (no room anywhere).
 // `mem2_why` says why MEM2 was given up when it falls back to MEM1.
 bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std::string* mem2_why = nullptr);
