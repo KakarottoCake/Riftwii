@@ -163,4 +163,18 @@ inline void side_keys(BarKeys& keys, const KeyPress& press, const bool* shown, i
         keys.lit = keys.active() ? step_shown(shown, count, keys.lit, 1) : last_shown(shown, count);
 }
 
+// A question's two buttons, 0 on the left and 1 on the right: Left lights
+// the left one, Right the right one. `sideways_taken`: Left and Right do
+// something else in this box (turn its cards), so a new Down gives them to
+// the buttons and a new Up gives them back. New presses only: a Right still
+// held from the grid as the question opens must not light its second button.
+inline void pair_keys(BarKeys& keys, const KeyPress& press, bool sideways_taken) {
+    if (press.pointer) keys.leave();
+    else if (sideways_taken && !keys.active()) {
+        if (press.fresh_down) keys.lit = 0;
+    } else if (sideways_taken && press.fresh_up) keys.leave();
+    else if (press.fresh_left) keys.lit = 0;
+    else if (press.fresh_right) keys.lit = 1;
+}
+
 }  // namespace riftwii

@@ -30,6 +30,17 @@ static KeyPress right() {
     return p;
 }
 
+static KeyPress fresh_left() {
+    KeyPress p = left();
+    p.fresh_left = true;
+    return p;
+}
+static KeyPress fresh_right() {
+    KeyPress p = right();
+    p.fresh_right = true;
+    return p;
+}
+
 static void test_fresh_press() {
     FreshPress down;
     // Held when the screen opened: not a new press until let go.
@@ -156,11 +167,63 @@ static void test_rows() {
     EXPECT_EQ(keys.lit, 0);
 }
 
+static void test_pair() {
+    BarKeys keys;
+    // Only a new Left or Right moves it: one held since before the question
+    // opened does not.
+    pair_keys(keys, right(), false);
+    pair_keys(keys, left(), false);
+    pair_keys(keys, fresh_down(), false);
+    pair_keys(keys, fresh_up(), false);
+    EXPECT_EQ(keys.lit, -1);
+    pair_keys(keys, fresh_right(), false);
+    EXPECT_EQ(keys.lit, 1);
+    pair_keys(keys, fresh_right(), false);
+    EXPECT_EQ(keys.lit, 1);
+    pair_keys(keys, fresh_left(), false);
+    EXPECT_EQ(keys.lit, 0);
+    pair_keys(keys, fresh_up(), false);
+    pair_keys(keys, fresh_down(), false);
+    EXPECT_EQ(keys.lit, 0);
+    KeyPress pointing = fresh_right();
+    pointing.pointer = true;
+    pair_keys(keys, pointing, false);
+    EXPECT_EQ(keys.lit, -1);
+
+    // Left and Right taken by the box: only a new Down gets in.
+    pair_keys(keys, fresh_left(), true);
+    pair_keys(keys, fresh_right(), true);
+    EXPECT_EQ(keys.lit, -1);
+    KeyPress held_down;
+    held_down.down = true;
+    pair_keys(keys, held_down, true);
+    EXPECT_EQ(keys.lit, -1);
+    pair_keys(keys, fresh_down(), true);
+    EXPECT_EQ(keys.lit, 0);
+    pair_keys(keys, fresh_right(), true);
+    EXPECT_EQ(keys.lit, 1);
+    pair_keys(keys, fresh_left(), true);
+    EXPECT_EQ(keys.lit, 0);
+    pair_keys(keys, fresh_right(), true);
+    pair_keys(keys, fresh_down(), true);
+    EXPECT_EQ(keys.lit, 1);
+    KeyPress held_up;
+    held_up.up = true;
+    pair_keys(keys, held_up, true);
+    EXPECT_EQ(keys.lit, 1);
+    pair_keys(keys, fresh_up(), true);
+    EXPECT_EQ(keys.lit, -1);
+    pair_keys(keys, fresh_down(), true);
+    pair_keys(keys, pointing, true);
+    EXPECT_EQ(keys.lit, -1);
+}
+
 int main() {
     test_fresh_press();
     test_home();
     test_home_empty();
     test_rows();
+    test_pair();
     if (g_failures) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
