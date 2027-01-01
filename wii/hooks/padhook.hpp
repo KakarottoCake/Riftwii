@@ -7,9 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "riftwii/codeledger.hpp"
 #include "riftwii/classicroute.hpp"
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
+#include "riftwii/hbmsearch.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/padfeatures.hpp"
 #include "riftwii/padlayout.hpp"
@@ -222,6 +223,9 @@ struct PadHook {
     // Classic Controller stand-in for USB pads only (rtgcwii.usb_only); the
     // adapter's and the Wii's own GameCube controllers stay as they are.
     bool standin_usb_only = false;
+    // RiftPlay (Wii netplay): the stand-in feeds this console's shared Wii
+    // Remotes and the game hears of it from netplay alone (rtgcwii.shared).
+    bool standin_shared = false;
     // find_pad_functions got as far as taking the adapter's handle (its
     // refusals before that are about the game, not the adapter).
     bool handle_tried = false;
@@ -294,6 +298,7 @@ struct PadHook {
     std::uint32_t kpad_unified = 0;       // KPADGetUnifiedWpadStatus (optional: Mario Kart Wii reads a Classic there)
     KpadDpd kpad_dpd;                     // KPAD's camera switch (optional: the Wii Remote + Nunchuk form's pointer shows while it's on)
     std::uint32_t kpad_unified_bytes = 0; // its statuses' size
+    KpadRepeat kpad_repeat;               // KPADSetBtnRepeat (optional: a game without it never has held buttons repeated)
     std::uint32_t kpad_connect = 0;       // the game's connect callbacks in KPAD's block (optional, GoldenEye 007): channel 0's
     std::uint32_t kpad_connect_stride = 0;  // and the block's size per channel
 };
@@ -399,6 +404,9 @@ std::string pads_plugin_refusal();
 // the adapter off): the plugin shut down now, before the resident runtime
 // and the extras are placed, rather than when the launch is over.
 void release_pads_plugin();
+// A hook find_pad_functions found that the launch then goes without: its USB
+// handles are closed.
+void drop_pad_hook(PadHook& hook);
 
 // The pads plugin loaded before a launch lets go of the card (an IOS
 // reload unmounts it; d2x's NAND emulation takes it for a channel), so

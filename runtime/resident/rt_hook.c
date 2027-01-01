@@ -166,21 +166,12 @@ static int rt_gecko_putc(struct rt_context* ctx, uint32_t ch) {
  * call is a register-indirect one and the blob stays relocatable. */
 typedef int32_t (*rt_ioctlv_async_fn)(uint32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                        struct rt_ioctlv* vec, uint32_t callback, struct rt_pending* record);
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
-    rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
-    if (fn == 0) return -1;
-    return fn(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
-}
-#ifdef RT_RVZ
-/* The same with other vector counts (a socket's send and receive, for an
- * RVZ on a network share). */
 static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
                                       uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
     if (fn == 0) return -1;
     return fn(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
-#endif
 
 /* The unhooked IOS_IoctlAsync (the replay slot runs the displaced
  * instructions and continues in the original), for DVDLowReads of our
@@ -461,17 +452,11 @@ static uint32_t rt_interrupts_off(void) {
 static void rt_interrupts_restore(uint32_t msr) {
     (void)msr;
 }
-static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record, uint32_t fd, uint32_t ioctl) {
-    if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
-    return rt_host_ioctlv_async(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
-}
-#ifdef RT_RVZ
 static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
                                       uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
     if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
     return rt_host_ioctlv_async(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
 }
-#endif
 #endif
 
 static void rt_gecko_hex(struct rt_context* ctx, uint32_t value) {
@@ -3508,7 +3493,7 @@ static int rt_issue_sd_read(struct rt_context* ctx, struct rt_pending* record, i
     ctx->sd_requests++;
     /* A read of /dev/sdio/slot0 in flight: savegame commands wait for it. */
     record->pad_request[1] = !usb && ctx->sdio_sdhc != RT_SD_D2X ? 1u : 0u;
-    if (fd == 0xFFFFFFFFu || rt_ioctlv_async(ctx, record, fd, ioctl) < 0) {
+    if (fd == 0xFFFFFFFFu || rt_ioctlv_async_counts(ctx, record, fd, ioctl, 2, 1) < 0) {
         record->pad_request[1] = 0;
         ctx->sd_failures++;
         if (!usb) rt_cardlog_mod_read(ctx, record, -1);
@@ -3677,6 +3662,13 @@ static uint32_t rt_rvz_ticks(void) {
 #endif
 }
 
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+/* Out of line in test builds: inlined at its six calls, the network-wait
+ * counters made the test build's RVZ runtime a few hundred bytes bigger
+ * than it needs to be, against the same MEM1 cap as the release build's
+ * (tools/check_ingame_mem1.py). The release build's is empty. */
+__attribute__((noinline))
+#endif
 static void rt_rvz_net_wait(struct rt_rvz_state* st, int waiting) {
 #if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
     if (waiting && !st->net_test_waiting) {
@@ -3987,7 +3979,10 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
 
 /* A network failure: the connection may be out of step with its replies,
  * so every read after this one fails at once (a disc error to the game)
- * rather than taking another reply's bytes for its own. */
+ * rather than taking another reply's bytes for its own. Out of line: LTO
+ * inlined it at every one of its calls, which cost the RVZ runtime more
+ * of its MEM1 cap than one call each (tools/check_ingame_mem1.py). */
+__attribute__((noinline))
 static int rt_rvz_net_broke(struct rt_rvz_state* st, int32_t why) {
     st->net_broken = 1;
     rt_rvz_net_discard(st);
@@ -4103,9 +4098,15 @@ static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, str
     if (st->net_file_bytes - offset < bytes) bytes = (uint32_t)(st->net_file_bytes - offset);
     st->fetch_last = sectors;
     st->net_want = bytes;
+    /* No request: out of bounds, or the signing code can't run, when this
+     * call sets net.status to RTNET_ERR_SIGN_CODE (rtnet.h); either way the
+     * game gets a read error, as for a broken connection, and net_last
+     * says which. Set here first, so no earlier READ's status is taken for
+     * this one's (a READ that goes out sets it to 0). */
+    st->net.status = (uint32_t)RTNET_ERR_STATE;
     st->net_request_len = rtnet_begin_read(&st->net, offset, bytes,
                                            st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
-    if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    if (st->net_request_len == 0) return rt_rvz_net_broke(st, (int32_t)st->net.status);
     st->net_sent = 0;
     st->net_start_ticks = rt_rvz_ticks();
     st->sd_requests++;
@@ -4402,8 +4403,9 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
             const uint32_t cached_skip = (uint32_t)(byte - (uint64_t)cache->sector * RT_SECTOR_BYTES);
             cache->age = ++st->net_age;
 #if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
-            if (group >= cache->first_group && group - cache->first_group < 64u) {
-                const uint32_t relative = group - cache->first_group;
+            /* Unsigned: a group before first_group wraps to a large value. */
+            const uint32_t relative = group - cache->first_group;
+            if (relative < 64u) {
                 const uint32_t bit = 1u << (relative % 32u);
                 if (cache->unused[relative / 32u] & bit) {
                     st->net_test_ahead_hits++;
@@ -4639,14 +4641,16 @@ static int rt_rvz_piece_landed(struct rt_context* ctx, struct rt_rvz_state* st, 
 #if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
             uint32_t next;
             cache->first_group = group;
-            for (next = group; next < st->group_count &&
+            /* Only a read-ahead marks its groups unused; nothing else
+             * happens in the loop. */
+            for (next = group; st->net_ahead && next < st->group_count &&
                  next / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector; ++next) {
                 const uint32_t entry = next % RT_RVZ_ENTRIES_PER_SECTOR;
                 const uint64_t entry_byte = (uint64_t)rt_rvz_entry_word(st, 2u * entry) * 4u;
                 const uint32_t size = rt_rvz_entry_word(st, 2u * entry + 1u) & RT_RVZ_SIZE_MASK;
                 const uint32_t relative = next - group;
                 if (size == 0 || entry_byte < byte || entry_byte + size > byte + bytes) break;
-                if (st->net_ahead) cache->unused[relative / 32u] |= 1u << (relative % 32u);
+                cache->unused[relative / 32u] |= 1u << (relative % 32u);
             }
 #endif
         }

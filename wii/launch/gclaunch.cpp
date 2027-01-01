@@ -48,6 +48,7 @@
 #include "riftwii/textlines.hpp"
 #include "sdfile.hpp"
 #include "textfile.hpp"
+#include "tvshape.hpp"
 #include "umsdev.hpp"
 
 namespace riftwii::wii {
@@ -508,24 +509,25 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
     // Patches on the same file apply in order, one on top of the other.
     std::vector<std::string> order;
     std::map<std::string, std::vector<FilePatch>> groups;
-    for (const FilePatch& patch : files) {
-        std::vector<std::string> targets;
+    for (FilePatch patch : files) {
         if (patch.is_filename) {
-            std::vector<std::uint32_t> named = fst.find_files_named(patch.disc, true);
-            for (std::uint32_t i : named) {
-                std::string path;
-                if (fst.path_of(i, path)) targets.push_back(path);
+            bool multiple = false;
+            const std::uint32_t match = fst.first_file_named(patch.disc, &multiple);
+            if (match == Fst::npos) {
+                logf("GameCube: no disc file is called '%s', skipped\n", patch.disc.c_str());
+                continue;
             }
-        } else {
-            targets.push_back(patch.disc);
+            std::string path;
+            if (!fst.path_of(match, path)) {
+                error = "cannot name '" + patch.disc + "'";
+                return false;
+            }
+            if (multiple) logf("GameCube: %s\n", multiple_matches_note(patch.disc, path).c_str());
+            patch.disc = std::move(path);
+            patch.is_filename = false;
         }
-        for (const std::string& t : targets) {
-            FilePatch one = patch;
-            one.disc = t;
-            one.is_filename = false;
-            if (!groups.count(t)) order.push_back(t);
-            groups[t].push_back(one);
-        }
+        if (!groups.count(patch.disc)) order.push_back(patch.disc);
+        groups[patch.disc].push_back(std::move(patch));
     }
     out.clear();
     for (const std::string& disc_path : order) {
@@ -771,7 +773,7 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
 // `folder_roots`: the folders besides games and wbfs whose subfolders are
 // game folders (gc_catalog_hidden_by).
 void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out,
-                      const std::vector<std::string>& folder_roots, GcScanCounts& counts) {
+                      const std::vector<std::string>& folder_roots, GcScanCounts& counts, bool (*stop)()) {
     std::vector<GcCatalogImage> images;
     if (!try_reserve(images, found.size())) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
@@ -791,6 +793,7 @@ void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out
             for (const std::size_t member : {index, static_cast<std::size_t>(hidden_by[index])}) {
                 ImageGame& game = found[member];
                 if (!game.cached_gamecube) continue;
+                if (stop && stop()) return;  // nothing is listed: the look goes on later
                 --counts.from_cache;
                 ++counts.opened;
                 if (!refresh_cached_gamecube(game)) {
@@ -911,7 +914,7 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
     }
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
-    append_gc_images(found, out, walked, counts);
+    append_gc_images(found, out, walked, counts, stop);
 }
 
 void finish_gc_scan(ImageDevice device, std::vector<ImageGame>& games, GcScanCounts counts, u64 started,
@@ -955,7 +958,7 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     return true;
 }
 
-void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card) {
+void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolume* card, bool (*stop)()) {
     forget_sd_layout();
     const u64 started = gettime();
     // The folders through the SD scan's view of the card when it is the
@@ -978,8 +981,8 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, const ImageVolum
         card = nullptr;
     }
     GcScanCounts counts;
-    scan_gc_images("sd", out, ciso, counts, nullptr, card);
-    finish_gc_scan(ImageDevice::Sd, out, counts, started);
+    scan_gc_images("sd", out, ciso, counts, stop, card);
+    if (!stop || !stop()) finish_gc_scan(ImageDevice::Sd, out, counts, started, stop);
 }
 
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)()) {
@@ -1272,6 +1275,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         image.progressive = gc_progressive_on(game, image.id, console);
         image.line240 = gc_line240_on(game, image.id, console);
         image.widescreen = gc_widescreen_on(game, image.id, console);
+        SetTvShapeForGcGame(gc_tv_shape(game, image.id, console));
         image.language = gc_language_number(game, console);
         image.sharp = game.gc_sharp == "on";
         image.sixty_hz = gc_sixty_hz_on(game, image.id);
@@ -1283,6 +1287,14 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
              (game.video_mode == "global" ? console.video_mode : game.video_mode).c_str(), console.wii_video.c_str());
         image.vi_width = gc_vi_width(gc_picture_width(game, console));
         image.volume_boost_db = gc_volume_boost_db(game);
+        // Never in RiftPlay: a state takes one console back and leaves the
+        // others where they are. Its add-on has no code for them either.
+        // The page's choice when it sent one (a profile's), as LAN play's below.
+        const bool statesFromPage = extras.game_id == image.id && !extras.gc_save_states.empty();
+        const bool statesOn = (statesFromPage ? extras.gc_save_states : game.gc_save_states) == "on";
+        image.save_states = statesOn && !NetplayArmed();
+        if (statesOn && !image.save_states)
+            logf("GameCube: Save states are off for this start: this is a RiftPlay game\n");
         // The page's choice when it sent one (a profile's), else the game's.
         const bool lanFromPage = extras.game_id == image.id && !extras.gc_lan.empty();
         image.lan_mode = lanFromPage ? extras.gc_lan : game.gc_lan;

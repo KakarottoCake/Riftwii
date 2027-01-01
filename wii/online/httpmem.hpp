@@ -31,6 +31,9 @@ struct MemoryGet {
     // The User-Agent to send (riftwii/http.hpp's http_get_request); "RiftWii"
     // when empty.
     const char* user_agent = nullptr;
+    // Looks the name up only in ways NetCancelBackground can stop
+    // (netsock.hpp's ResolveServer), for a job the menu waits out.
+    bool can_stop = false;
     // What was received: the body is buffer[body_offset, body_offset + body_length).
     std::size_t body_offset = 0;
     std::size_t body_length = 0;

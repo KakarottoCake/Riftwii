@@ -282,6 +282,29 @@ int gc_net_release_load(const struct gc_netplay* play);
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status);
 uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t* packet);
 int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* packet, uint32_t size);
+
+/* Opens a received packet in place. Returns the link it came in on, or
+ * play->links when no link's key opens it. The key alone names the console:
+ * its network can give it another outside port or address in the middle of a
+ * game (a phone hotspot does), and the link then sends to wherever its newest
+ * packet came from. The same rule as wnet_open_packet's for Wii games, which
+ * says why that is safe. IOS can leave the port out (0). */
+static inline unsigned gc_net_open(struct gc_netplay* play, uint32_t ip, uint32_t port, uint8_t* packet,
+                                   uint32_t* size) {
+    unsigned index;
+    for (index = 0; index < play->links; ++index) {
+        struct gc_net_link* const peer = &play->peers[index];
+        const uint32_t plain = net_game_open(&peer->protection, packet, *size, GC_NET_MAGIC);
+        if (!plain) continue;
+        if (port) {
+            peer->ip = ip;
+            peer->port = port;
+        }
+        *size = plain;
+        break;
+    }
+    return index;
+}
 void gc_net_capture(struct gc_netplay* play, const uint8_t* status);
 uint32_t gc_net_send_limit(const struct gc_netplay* play);
 void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);

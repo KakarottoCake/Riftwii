@@ -138,9 +138,10 @@ struct DownloadConnection {
         return false;
     }
 
-    bool start(int timeout_ms, void* tls_block, std::size_t tls_bytes, const char* agent) {
+    // `can_stop`: MemoryGet has it.
+    bool start(int timeout_ms, void* tls_block, std::size_t tls_bytes, const char* agent, bool can_stop = false) {
         NetServer server;
-        if (!ResolveServer(url.host, url.port, server, error)) return false;
+        if (!ResolveServer(url.host, url.port, server, error, can_stop)) return false;
         if (http_local_ipv4(server.ip)) {
             error = url.host + " (" + server.label() + ") is an address on this network, not the internet; not used";
             return false;
@@ -149,6 +150,7 @@ struct DownloadConnection {
         started = gettime();
         tls.use_memory(tls_block, tls_bytes);
         tls.set_deadline(started + millisecs_to_ticks(budget_ms));
+        tls.set_can_stop(can_stop);
         if (url.tls && !tls.open(socket, url.host, error)) return tls.timed_out() ? too_slow() : false;
         const std::string request = agent && *agent ? http_get_request(url, agent) : http_get_request(url);
         const bool sent = url.tls ? tls.send(request.data(), request.size()) : socket.send(request.data(), request.size());
@@ -171,7 +173,7 @@ bool Exchange(const HttpUrl& url, MemoryGet& get, Headers& headers, std::string&
     DownloadConnection connection(url, error, timeout_ms);
     // Allow at least 16 KiB/s for the whole buffer.
     connection.budget_ms = std::max<std::uint64_t>(connection.budget_ms, get.capacity / 16u);
-    if (!connection.start(timeout_ms, get.tls_block, get.tls_bytes, get.user_agent)) return false;
+    if (!connection.start(timeout_ms, get.tls_block, get.tls_bytes, get.user_agent, get.can_stop)) return false;
     std::size_t used = 0;
     headers = Headers{};
     HttpChunkDecoder chunks(get.max_body ? get.max_body : std::numeric_limits<std::uint64_t>::max());

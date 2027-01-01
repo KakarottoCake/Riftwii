@@ -30,6 +30,9 @@ struct FlowRow {
     bool on = false;       // accent colour; a Toggle's state
     bool dim = false;      // greyed and fixed (broken pack, notes, unavailable)
     bool heading = false;  // larger label (a pack)
+    // An Info row between two controls (a list's "none" line): the D-pad
+    // passes over it. Without it the focus stops there, so text scrolls.
+    bool passed = false;
     bool indent = false;   // under a heading (a pack's options)
     bool accent = false;   // the label in the accent's ink (a credit's name on the credits page)
     // An Action with no value that opens another screen, a choice or the
@@ -84,6 +87,9 @@ public:
     void Refresh();                                  // after the rows changed
     void Select(int index);
     int Selected() const { return focus; }
+    // Whether Up has nowhere left to go: no row above the focused one to
+    // stop on, and the list scrolled to its start.
+    bool AtTop() const;
     // Taller rows for a list whose rows have a second line (FlowRow::detail);
     // kRowHeight by default. Set before the list is shown.
     void SetRowHeight(int h) { rowH = h; }
@@ -107,6 +113,10 @@ private:
     enum class Part { None, Body, Back, Forward };
     static constexpr int kMaxVisible = 8;
     int Count() const { return rows ? static_cast<int>(rows->size()) : 0; }
+    // A group's name, and a row marked for it: the D-pad passes over it.
+    bool IsPassed(int row) const {
+        return (*rows)[row].kind == FlowRow::Kind::Info && ((*rows)[row].heading || (*rows)[row].passed);
+    }
     int MaxScroll() const;
     void ScrollTo(float y);
     int RowAt(int x, int y) const;

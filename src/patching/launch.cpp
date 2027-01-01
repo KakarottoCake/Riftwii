@@ -110,6 +110,23 @@ bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcC
     return console.aspect == "16:9";
 }
 
+TvShape gc_tv_shape(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
+    if (gc_widescreen_on(game, id, console)) return TvShape::Wide;
+    // A choice saved for a game on the off list counts for nothing, as in
+    // gc_widescreen_on: Settings' aspect is what is left for it.
+    const bool own_choice = gc_widescreen_off(id) == GcWidescreenOff::no;
+    if (own_choice && game.gc_widescreen == "game") return TvShape::Console;
+    return console.aspect == "16:9" ? TvShape::Wide : TvShape::FourThree;
+}
+
+TvShape wii_tv_shape(int aspect) {
+    return aspect == 0 ? TvShape::FourThree : aspect == 1 ? TvShape::Wide : TvShape::Console;
+}
+
+std::string default_aspect(const std::string& settings_aspect, bool virtual_console, bool wii_u) {
+    return virtual_console && wii_u ? "4:3" : settings_aspect;
+}
+
 bool gc_progressive_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
     if (gc_pal_game(id)) return false;
     if (game.gc_progressive == "480p") return true;
@@ -631,6 +648,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.gc_width != "global") text += "*riftwii*\tgcwidth\t" + clean(game.gc_width) + "\n";
     if (game.gc_speed == "60") text += "*riftwii*\tgcspeed\t60\n";
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
+    if (game.gc_save_states == "on") text += "*riftwii*\tgcsavestates\ton\n";
     if (game.gc_lan == "lan" || game.gc_lan == "host" || game.gc_lan == "join")
         text += "*riftwii*\tgclan\t" + game.gc_lan + "\n";
     if (game.gc_lan == "host" && game.gc_lan_public == "on") text += "*riftwii*\tgclanpublic\ton\n";
@@ -767,6 +785,8 @@ void LaunchModel::restore(const std::string& text) {
                 game.gc_speed = value == "60" ? "60" : "50";
             } else if (key == "gcvolume") {
                 game.gc_volume = value == "3" || value == "6" ? value : "off";
+            } else if (key == "gcsavestates") {
+                game.gc_save_states = value == "on" ? "on" : "off";
             } else if (key == "gclan") {
                 game.gc_lan = (value == "lan" || value == "host" || value == "join") ? value : "off";
             } else if (key == "gclanpublic") {

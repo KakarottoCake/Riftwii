@@ -149,7 +149,7 @@ bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::
     return resolve_to_fake_server(port, out);
 }
 // The netplay branch's form, which can be stopped.
-bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::string&, bool) {
+bool ResolveServer(const std::string&, std::uint16_t port, NetServer& out, std::string&, bool, bool) {
     return resolve_to_fake_server(port, out);
 }
 

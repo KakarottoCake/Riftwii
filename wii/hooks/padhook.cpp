@@ -20,6 +20,7 @@
 
 #include "boot.hpp"
 #include "hidsession.hpp"
+#include "hookmemory.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -156,7 +157,6 @@ bool await_async(s32 submitted, s32& result) {
     result = g_async_result;
     return true;
 }
-std::uint32_t align_up(std::uint32_t v) { return (v + 31) & ~31u; }
 
 // The launch's own /dev/usb/hid, opened before libogc's USB touches it:
 // libogc's USB_Deinitialize sends v5 a Shutdown, after which a Wii U's
@@ -623,16 +623,6 @@ std::uint32_t close_up_build(int kind, std::uint32_t drop) {
              parts.c_str(), static_cast<unsigned>(whole - g_build_closed_bytes));
     }
     return g_build_closed_bytes;
-}
-
-void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
-    volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
-    for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
-}
-
-void sync_code(std::uint32_t address, std::uint32_t bytes) {
-    DCFlushRange(reinterpret_cast<void*>(address), bytes);
-    ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
 }
 
 // Its address as the patcher takes it (0xC0..., 0x80... or a short one:
@@ -1151,6 +1141,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     // in a 2006 KPAD game.
     if (out.standin && !old_kpad && out.wpad_info == 0) {
         out.wpad_info = find_wpad_get_info_async_later(text, later_table);
+        // The 2006 WPAD under a newer KPAD (Super Paper Mario Rev 0, whose
+        // file select waits on the answer).
+        if (out.wpad_info == 0) out.wpad_info = find_wpad_get_info_2006(text);
         if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_ANSWER;
     }
     if (out.standin) {
@@ -1221,6 +1214,13 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     if (out.kpad_dpd.enable == 0)
         logf("GameCube adapter: no KPAD camera switch (the 2006 KPAD has none): the pointing and Nunchuk forms keep "
              "the pointer on, the sideways form tilts\n");
+    // Optional: the button repeat a game asks its KPAD for (Super Paper
+    // Mario's menus move only on it), in the same view of its code.
+    if (have_view) out.kpad_repeat = find_kpad_set_btn_repeat(dpd_view);
+    if (out.kpad_repeat.address != 0)
+        logf("GameCube adapter: KPADSetBtnRepeat at 0x%08x (the delay and pulse at 0x%08x + channel * %u): held "
+             "buttons repeat as the game asks\n",
+             out.kpad_repeat.address, out.kpad_repeat.timing, out.kpad_repeat.stride);
     // Optional: where the game has it (Mario Kart Wii), it reads a Classic
     // Controller's buttons from there, and the stand-in fills it too.
     const KpadUnified unified = find_kpad_unified(text);
@@ -2565,6 +2565,15 @@ void give_back_or_close(PadHook& out) {
     close_pad_handles(out);
 }
 
+}  // namespace
+
+void drop_pad_hook(PadHook& hook) {
+    close_pad_handles(hook);
+    hook = PadHook{};
+}
+
+namespace {
+
 // Which USB controllers the game's state makes room for, and so which
 // build of the pad code it takes: from the menu's catalog of USB pads and
 // the handles find_pad_functions opened. fetch_pad_build takes the
@@ -2706,10 +2715,10 @@ PadsPluginForLaunch::PadsPluginForLaunch(bool wanted) {
 }
 
 // Only a launch that failed and came back gets here (a started game never
-// returns): the copy goes with the plugin. Guarded on pads being loaded so an
-// unused guard never shuts down another launch plugin (wiinet).
+// returns): the copy goes with the plugin. Its own alone, here and below: a
+// RiftPlay launch still needs the wiinet plugin.
 PadsPluginForLaunch::~PadsPluginForLaunch() {
-    if (plugin::Loaded(kPadsPlugin)) plugin::ShutdownAll("the launch no longer needs it");
+    plugin::Shutdown(kPadsPlugin, "the launch no longer needs it");
     forget_build();
 }
 
@@ -2723,7 +2732,7 @@ void pads_plugin_forget_refusal() {
 std::string pads_plugin_refusal() { return g_pads_refusal; }
 
 void release_pads_plugin() {
-    if (plugin::Loaded(kPadsPlugin)) plugin::ShutdownAll("this game takes no pad code");
+    plugin::Shutdown(kPadsPlugin, "this game takes no pad code");
     forget_build();
 }
 
@@ -2805,8 +2814,9 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
         }
     }
     // The copy needs none of the plugin's code: its arena goes back to the
-    // heap before anything else of the launch is placed.
-    plugin::ShutdownAll("the pad code is copied");
+    // heap before anything else of the launch is placed (in RiftPlay it stays
+    // for the wiinet plugin, until that has set up the game).
+    plugin::Shutdown(kPadsPlugin, "the pad code is copied");
     const auto fail = [&](const std::string& why, bool damaged) {
         logf("GameCube adapter and USB controllers: the game can't start without the pad code from RiftWii's %s "
              "plugin in %s: %s\n",
@@ -3405,7 +3415,19 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->kpad_dpd = out.kpad_dpd.base;
         state->kpad_dpd_stride = out.kpad_dpd.stride;
         state->kpad_dpd_offset = out.kpad_dpd.offset;
-        state->wpad_connect_table = out.wpad_connect_table;
+        // Read without a check in the game, so all four channels' are in MEM1.
+        const bool repeats = out.kpad_repeat.timing >= 0x80000000u && out.kpad_repeat.stride < 0x10000u &&
+                             out.kpad_repeat.timing + 3 * out.kpad_repeat.stride <= 0x817FFFFCu;
+        for (std::uint32_t k = 0; k < RTGCWII_CHANNELS; ++k)
+            state->kpad_repeat[k] = repeats ? out.kpad_repeat.timing + k * out.kpad_repeat.stride
+                                            : out.gcwii_base + static_cast<std::uint32_t>(offsetof(rtgcwii, no_repeat));
+        static_assert(RTDELIVER_REPORT_TICKS == 5u * (kBusClock / 4000u), "a Wii Remote's report: 5 ms");
+        // In RiftPlay the pad code tells the game nothing of its own (0
+        // here, in wpad_ext_table and in the context's kpad_connect): only
+        // this console's game would hear that a controller connected, and
+        // New Super Mario Bros. Wii split at its first screen from that.
+        state->shared = out.standin_shared ? 1u : 0u;
+        state->wpad_connect_table = out.standin_shared ? 0u : out.wpad_connect_table;
         state->wpad_connect_offset = out.wpad_connect_offset;
         state->wpad_connect_later = out.wpad_connect_later ? 1u : 0u;
         state->slot.inputless = out.standin_inputless ? 1u : 0u;
@@ -3413,7 +3435,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // the GameCube controller choice has no layout.
         if (out.layout != nullptr && !out.standin_gamecube) {
             static_assert(RTSHAPE_LAYOUT_BUTTONS == kGcLayoutButtons, "a layout's table: one word per GameCube button");
-            static_assert(RTSHAPE_LAYOUT_SHAKE == kGcLayoutShake, "a layout's shake bit");
+            static_assert(RTSHAPE_LAYOUT_SHAKE_REMOTE == kGcLayoutShakeRemote &&
+                              RTSHAPE_LAYOUT_SHAKE_NUNCHUK == kGcLayoutShakeNunchuk,
+                          "a layout's shake bits");
             for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) state->shape.layout[k] = out.layout->buttons[k];
             state->shape.layout_sticks = out.layout_swap ? RTSHAPE_STICKS_SWAP : 0u;
             // Its contexts (layouts by situation, chords), each with its condition and whole table.
@@ -3484,7 +3508,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                     RTSHAPE_SHAKE_FLIP * ((kBusClock / 4u) / (out.layout->shake_hz * RTSHAPE_SHAKE_PERIOD));
             state->shape.layout_on = 1u;
         }
-        state->wpad_ext_table = out.wpad_ext_table;
+        state->wpad_ext_table = out.standin_shared ? 0u : out.wpad_ext_table;
         state->wpad_ext_offset = out.wpad_ext_offset;
         state->info_answers = out.info_answers;
         // The Wii's own ports read by the pad code (`native`, above).
@@ -3642,7 +3666,7 @@ public:
     std::uint32_t read(std::uint32_t at) const override { return *reinterpret_cast<const std::uint32_t*>(at); }
     void write(std::uint32_t at, const std::uint32_t* words, unsigned count) override {
         store_words(at, words, count);
-        sync_code(at & ~31u, ((at & 31u) + count * 4 + 31u) & ~31u);
+        sync_hook_code(at & ~31u, ((at & 31u) + count * 4 + 31u) & ~31u);
     }
 };
 
@@ -4064,7 +4088,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             wread_site.function = 0;
         }
     }
-    sync_code(hook.code_base, hook.code_bytes);
+    sync_hook_code(hook.code_base, hook.code_bytes);
     // The game's MEM2 set-ups rewritten (checked unchanged above) only now
     // that nothing above can turn the adapter off, and before any branch
     // into MEM2 goes in (CodeRabbit on fork #28). PADRead's reach, the one
@@ -4081,7 +4105,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         ledger.add_mapping(site);
         if (!site.rewrites()) continue;
         store_words(site.at, site.patched, site.words);
-        sync_code(site.at, site.words * 4);
+        sync_hook_code(site.at, site.words * 4);
         ++rewritten;
     }
     if (rewritten != 0)
@@ -4113,7 +4137,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             ++veneers;
             const auto jump = encode_absolute_jump(kScratchRegister, target);
             store_words(at, jump.data(), 4);
-            sync_code(at, 16);
+            sync_hook_code(at, 16);
             target = at;
         }
         std::uint32_t branch = 0;
@@ -4145,7 +4169,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         }
         site_record[&s - sites] = recorded;
         store_words(s.function, &branch, 1);
-        sync_code(s.function & ~31u, 32);
+        sync_hook_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
         if (&s == &wread_site) wpad_read_in = true;
         if (&s == &format_site) wpad_format_in = true;
@@ -4223,7 +4247,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     ctx->kpad_takes_error = hook.kpad_takes_error ? 1u : 0u;
     ctx->pad_read = hook.read;
     ctx->kpad_unified_bytes = unified ? hook.kpad_unified_bytes : 0u;
-    ctx->kpad_connect = home || standin_reads ? hook.kpad_connect : 0u;
+    ctx->kpad_connect = (home || standin_reads) && !hook.standin_shared ? hook.kpad_connect : 0u;
     ctx->kpad_connect_info = hook.kpad_connect_stride & 0xFFFFu;
     ctx->home.hold = kLeaveHoldMs * ctx->ticks_per_ms;
     ctx->home.press = kHomePressMs * ctx->ticks_per_ms;
@@ -4313,14 +4337,15 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                  state->classic_wpad_read != 0 ? "read through WPADRead" : "read through the KPAD read", ctx->gcwii);
         }
     } else if (ctx->gcwii != 0) {
-        logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "
-             "state at 0x%08x)%s\n",
+        logf("GameCube adapter: GameCube controllers are %s in this game (%s; state at 0x%08x)%s\n",
              hook.standin_nunchuk    ? "Wii Remotes + Nunchuks"
              : hook.standin_sideways ? "sideways Wii Remotes"
              : hook.standin_pointing ? "pointing Wii Remotes"
                                      : "Classic Controllers",
-             ctx->gcwii,
-             hook.kpad_connect != 0 ? "; the game's connect callback hears of each" : "");
+             hook.standin_shared ? "RiftPlay: the first one plays as this console's first Wii Remote, whatever its "
+                                   "port, and the game hears of it from RiftPlay alone"
+                                 : "port 1 plays as Wii Remote 1 and so on",
+             ctx->gcwii, ctx->kpad_connect != 0 ? "; the game's connect callback hears of each" : "");
     } else if (hook.standin && hook.gcwii_base != 0) {
         logf(hook.standin_gamecube
                  ? "GameCube adapter: Classic Controllers don't play as GameCube controllers here: the KPAD read's or "

@@ -15,8 +15,9 @@
 // __OSUnhandledException and writes what the processor held when the
 // game crashed to the NAND (/shared2/riftwii/crash.bin); the menu makes
 // sd:/riftwii/gamecrash.txt of it at its next start and offers to send a
-// report (wii/online/reportsend.hpp). Crashes only: a game that freezes without
-// an exception leaves nothing.
+// report (wii/online/reportsend.hpp). A game that freezes without an exception
+// leaves nothing, except in RiftPlay with `watch_freezes`: once the game has
+// stood still for 30 seconds, where it stands is saved the same way.
 //
 // With `answer_bca` it also answers the game's BCA read as a retail disc
 // does (runtime/fault/fault_hook.h), for images that have none, when the
@@ -45,6 +46,9 @@ struct FaultHook {
     // game's function reaching them through a 16-byte veneer in low MEM1.
     std::uint32_t veneer = 0;  // 0: the blob is in MEM1
     std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
+    bool watches_freezes = false;     // the blob's freeze watch is in place (install_freeze_watch hooks it)
+    std::uint32_t panic_halt = 0;     // with it: the call find_panic_halt found (0: none) and its word
+    std::uint32_t panic_call = 0;
 };
 
 // Before the <memory> patches; `arena1_hi` and `arena2_lo` are the arena
@@ -52,9 +56,15 @@ struct FaultHook {
 // MEM2's top through a veneer, or move only state above a private floor.
 bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                      bool answer_bca, const std::vector<MemoryPatch>& patches, FaultHook& out, std::string& why,
-                     bool record_crashes = true, const BlobHookPlacement& placement = {});
+                     bool record_crashes = true, const BlobHookPlacement& placement = {},
+                     bool watch_freezes = false);
 
 // After the patches, the cheats and the other blobs' hooks.
 bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why);
+
+// After RiftPlay's own hooks, which it goes in front of: `clock` is the
+// game's OSGetTime, `watch` RiftPlay's state (WiinetHook::freeze_watch).
+bool install_freeze_watch(FaultHook& hook, std::uint32_t clock, std::uint32_t watch, CodeLedger& ledger,
+                          std::string& why);
 
 }  // namespace riftwii::wii

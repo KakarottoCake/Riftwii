@@ -885,9 +885,6 @@ msgstr "이 게임은 Wii의 메모리를 거의 전부 사용하며, 이 RVZ의
 msgid "Packs on USB are experimental; if it fails, copy them to SD."
 msgstr "USB의 팩은 실험적인 기능입니다. 실패할 경우 SD 카드로 복사하세요."
 
-msgid "RVZ is experimental for GameCube games; if it fails, use an ISO copy."
-msgstr "GameCube 게임의 RVZ는 실험적인 기능입니다. 실패할 경우 ISO 사본을 사용하세요."
-
 msgid "Play at your own risk:"
 msgstr "사용 시 발생하는 문제는 사용자의 책임입니다:"
 
@@ -2105,9 +2102,6 @@ msgstr "{1}: {2}. 켜져 있습니다."
 
 msgid "Your cIOS is out of date"
 msgstr "cIOS가 오래되었습니다"
-
-msgid "IOS{1} is {2}. You're on an out-of-date cIOS, and this makes it harder to find out which bugs are causing what, so please update to the latest cIOS (d2x v11 beta3). Follow this guide: {3}"
-msgstr "IOS{1}은(는) {2}입니다. 오래된 cIOS를 쓰면 어떤 버그가 무엇 때문에 생기는지 알아내기 어려우므로 최신 cIOS(d2x v11 beta3)로 업데이트하세요. 이 가이드를 따르세요: {3}"
 
 msgid "No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download."
 msgstr "아직 치트 파일이 없고 네트워크도 연결되지 않았습니다. Wii의 인터넷 설정을 확인한 뒤 다운로드를 선택하세요."
@@ -3339,38 +3333,17 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "RiftPlay: play Wii and GameCube games with friends online"
-msgstr "RiftPlay: Wii·게임큐브 게임을 친구와 온라인으로"
+msgid "GameCube games can have save states (see Options)"
+msgstr "게임큐브 게임에서 상태 저장을 쓸 수 있습니다 (옵션)"
 
-msgid "GameCube LAN games over the internet with a room code"
-msgstr "게임큐브 LAN 게임을 방 코드로 인터넷에서"
+msgid "The D-pad reaches every button in the menu"
+msgstr "십자 버튼으로 메뉴의 모든 버튼을 고를 수 있습니다"
 
-msgid "Cheats work together with mods like Newer Super Mario Bros."
-msgstr "Newer Super Mario Bros. 같은 모드와 치트를 함께 사용"
+msgid "Games start from Windows 11 and Mac shares too"
+msgstr "Windows 11과 Mac 공유 폴더에서도 게임이 시작됩니다"
 
-msgid "Wii U Pro Controller in Project+ and other Brawl mods"
-msgstr "Project+ 등 Brawl 모드에서 Wii U 프로 컨트롤러 사용"
-
-msgid "The menu shows sooner after you start RiftWii"
-msgstr "RiftWii를 시작하면 메뉴가 더 빨리 표시됨"
-
-msgid "Controls packs: a button layout of its own for a game"
-msgstr "조작 팩: 게임별 전용 버튼 배치"
-
-msgid "RVZ note before a game starts"
-msgstr "게임 시작 전 RVZ 안내"
-
-msgid "Show again"
-msgstr "다시 표시"
-
-msgid "Don't show again turned off the RVZ note before a game starts."
-msgstr "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다."
-
-msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
-msgstr "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다."
-
-msgid "The RVZ note comes before RVZ games again."
-msgstr "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다."
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다"
 
 msgid "Channel background"
 msgstr "채널 배경"
@@ -5604,8 +5577,23 @@ msgstr "숨긴 게임을 표시합니다. 자녀 보호 설정은 그대로 적�
 msgid "Open Home on the first page or the page with your last game."
 msgstr "홈에서 첫 페이지나 마지막 게임이 있는 페이지를 열어요."
 
-msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
-msgstr "홈의 게임 순서를 정해요. 직접 정한 순서에서는 B를 누른 채 A를 눌러 게임을 옮겨요."
+msgid "Choose the order on Home. When you see B+A: move, hold B and press A on a tile."
+msgstr "홈 순서를 정해요. B+A: 이동이 보이면 타일에서 B를 누른 채 A를 누르세요."
+
+msgid "Clear the search to move tiles."
+msgstr "타일을 옮기려면 검색을 지우세요."
+
+msgid "Recently played shows the latest first. Switch views to move tiles."
+msgstr "최근 플레이한 게임은 최신순으로 표시돼요. 타일을 옮기려면 보기를 바꾸세요."
+
+msgid "This layout has no grid. Switch to Covers, Channels or Names to move tiles."
+msgstr "이 배치에는 격자가 없어요. 타일을 옮기려면 커버, 채널 또는 이름으로 바꾸세요."
+
+msgid "The Disc Channel stays first. Move another tile instead."
+msgstr "디스크 채널은 항상 첫 번째예요. 다른 타일을 옮기세요."
+
+msgid "Could not save Home's order to the SD card. It lasts until RiftWii closes."
+msgstr "홈 정렬 순서를 SD 카드에 저장할 수 없어요. RiftWii를 닫을 때까지만 유지돼요."
 
 msgid "Choose when the menu music fades out as you start a game."
 msgstr "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요."
@@ -6063,8 +6051,14 @@ msgstr "shares.txt가 64 KiB를 초과합니다. 컴퓨터에서 파일 크기�
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "shares.txt를 저장하지 못했습니다. SD 카드의 여유 공간과 쓰기 가능 여부를 확인하세요."
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다."
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다. 서명을 필수로 요구하는 서버에는 사용자 이름과 비밀번호도 필요합니다."
+
+msgid "The server's signed replies could not be checked. See session.log."
+msgstr "서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요."
+
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "이 서버 로그인에 필요한 난수를 Wii가 얻지 못했습니다. session.log를 확인하세요."
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "서버가 로그인을 허용했지만 이 사용자는 공유를 읽을 수 없습니다. 공유 권한을 확인하세요."
@@ -6213,8 +6207,8 @@ msgstr "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩�
 msgid "Checking your network..."
 msgstr "네트워크 확인 중..."
 
-msgid "Join a friend's room with its code, or connect with their IP address or host name."
-msgstr "코드로 친구의 방에 참가하거나, IP 주소나 호스트 이름으로 연결합니다."
+msgid "Pick a public room, or type a friend's code, IP address or host name."
+msgstr "공개 방을 고르거나 친구의 코드, IP 주소, 호스트 이름을 입력합니다."
 
 msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
 msgstr "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요."
@@ -6248,6 +6242,27 @@ msgstr "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이�
 
 msgid "Or forward UDP port 53780 on your router to {1} and give friends your public IP address."
 msgstr "또는 공유기에서 UDP 포트 53780을 {1}(으)로 포워딩하고 친구들에게 공인 IP 주소를 알려 주세요."
+
+msgid "Type a code or address"
+msgstr "코드 또는 주소 입력"
+
+msgid "No public rooms to join for this game right now."
+msgstr "지금 이 게임에 참가할 수 있는 방이 없습니다."
+
+msgid "The room list could not be loaded."
+msgstr "방 목록을 불러오지 못했습니다."
+
+msgid "Downloads are off in Settings."
+msgstr "설정에서 다운로드가 꺼져 있습니다."
+
+msgid "Type a room code, or a friend's IP address or host name."
+msgstr "방 코드 또는 친구의 IP 주소나 호스트 이름을 입력합니다."
+
+msgid "Public room. Press A to join it when the game starts. Its host can see your internet address."
+msgstr "공개 방입니다. A를 누르면 게임을 시작할 때 이 방에 참가합니다. 방장이 내 인터넷 주소를 볼 수 있습니다."
+
+msgid "Get the list of public rooms again."
+msgstr "공개 방 목록을 다시 가져옵니다."
 
 msgid "Room code or host address"
 msgstr "방 코드 또는 호스트 주소"
@@ -6303,8 +6318,8 @@ msgstr "비공개"
 msgid "Public"
 msgstr "공개"
 
-msgid "Public puts your room on riftwii.com/rooms, so anyone can join. Unlisted keeps it to friends who have the code."
-msgstr "공개로 하면 방이 riftwii.com/rooms에 올라 누구나 참가할 수 있습니다. 비공개는 코드를 아는 친구만 참가합니다."
+msgid "Public lists your room: anyone can join and see your internet address. Unlisted is for friends who have the code."
+msgstr "공개는 방이 목록에 올라 누구나 참가하고 내 인터넷 주소를 볼 수 있습니다. 비공개는 코드를 아는 친구용입니다."
 
 msgid "Friends join with this code."
 msgstr "친구는 이 코드로 참가합니다."
@@ -6452,6 +6467,15 @@ msgstr "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수
 
 msgid "Your music is on the USB drive, which isn't looked at: set Settings > Drives > Games on a USB drive to Look for them."
 msgstr "음악이 USB 드라이브에 있지만 USB 드라이브를 찾지 않고 있어요. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하세요."
+
+msgid "4:3 shows the game with bars at the sides instead of stretched."
+msgstr "4:3은 화면을 늘이지 않고 양옆에 검은 띠를 넣어 보여 줘요."
+
+msgid "4:3 has bars at the sides. Pick Game's own if the game has a widescreen mode."
+msgstr "4:3은 양옆에 검은 띠가 생겨요. 게임에 와이드 화면 모드가 있으면 게임 자체를 고르세요."
+
+msgid "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode."
+msgstr "Wii U의 화면 설정을 그대로 써요. 게임에 와이드 화면 모드가 있으면 고르세요."
 
 msgid "RiftPlay"
 msgstr "RiftPlay"
@@ -6734,3 +6758,42 @@ msgstr "보통 포트 포워딩, 방화벽 또는 고급 설정에 있습니다.
 
 msgid "I've forwarded it"
 msgstr "포워딩했습니다"
+
+msgid "Waiting for the other consoles ({1} s)"
+msgstr "다른 본체를 기다리는 중 ({1}초)"
+
+msgid "Connected to the other consoles"
+msgstr "다른 본체와 연결되었습니다"
+
+msgid "empty"
+msgstr "비어 있음"
+
+msgid "not d2x"
+msgstr "d2x 아님"
+
+msgid "Your cIOS installation is incomplete"
+msgstr "cIOS 설치가 완료되지 않았습니다"
+
+msgid "Only some of your cIOS slots have the latest cIOS (d2x v11 beta3). Different games use different slots, so these need it too: {1}. Follow this guide: {2}"
+msgstr "일부 cIOS 슬롯에만 최신 cIOS(d2x v11 beta3)가 있습니다. 게임마다 쓰는 슬롯이 다르므로 이 슬롯에도 필요합니다: {1}. 이 가이드를 따르세요: {2}"
+
+msgid "These cIOS slots need the latest cIOS (d2x v11 beta3): {1}. Out-of-date cIOSes make bugs harder to track down. Follow this guide: {2}"
+msgstr "이 cIOS 슬롯에는 최신 cIOS(d2x v11 beta3)가 필요합니다: {1}. 오래된 cIOS를 쓰면 버그의 원인을 찾기 어렵습니다. 이 가이드를 따르세요: {2}"
+
+msgid "This cheat looks incomplete and may crash the game. Turn it off or replace it: {1}"
+msgstr "이 치트는 일부가 누락된 것 같아 게임이 멈출 수 있습니다. 끄거나 교체하세요: {1}"
+
+msgid "Search cheats"
+msgstr "치트 검색"
+
+msgid "1 cheat"
+msgstr "치트 1개"
+
+msgid "{1} cheats"
+msgstr "치트 {1}개"
+
+msgid "Save states"
+msgstr "상태 저장"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다."

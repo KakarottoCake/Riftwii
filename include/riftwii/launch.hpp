@@ -194,6 +194,10 @@ struct GameSettings {
     // that many decibels louder (runtime/gc/gc_volume.h); "off" is the
     // game as made.
     std::string gc_volume = "off";
+    // Save states (runtime/gc/gc_state.h): "on" keeps room for one on the
+    // SD card and listens for its buttons in the game; "off", the default,
+    // leaves the game without them.
+    std::string gc_save_states = "off";
     // GameCube Broadband Adapter LAN play (docs/GCNET.md, stage 4):
     // "off" (default), "lan" (this network), "host" (host over the internet),
     // "join" (join a host over the internet at gc_lan_host).
@@ -250,6 +254,26 @@ struct GcConsoleSettings {
 // "global" follows Settings. Games on gxpatches.hpp's gc_widescreen_off
 // list always keep their own picture.
 bool gc_widescreen_on(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
+
+// The shape a Wii U shows a game's picture in (wii/core/tvshape.hpp).
+// Console: the Wii side's own TV setting, as RiftWii finds it.
+enum class TvShape { Console, FourThree, Wide };
+
+// For a GameCube game, which draws for a 4:3 TV: 4:3 on Default, and the
+// whole screen where its picture is widened, where the player picked the
+// game's own (its picture stretched, for a game with a 16:9 mode of its
+// own) or where Settings' aspect is 16:9.
+TvShape gc_tv_shape(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);
+
+// For a Wii game or channel, from its Aspect ratio as the launch has it:
+// -1 the game's own, 0 4:3, 1 16:9.
+TvShape wii_tv_shape(int aspect);
+
+// What Default ("global") of a Wii game's or channel's Aspect ratio comes
+// to: Settings' aspect, but 4:3 for a Virtual Console game on a Wii U. Its
+// picture is a 4:3 console's and can't be drawn wider, so anything else
+// there only stretches it.
+std::string default_aspect(const std::string& settings_aspect, bool virtual_console, bool wii_u);
 
 // Held back from this release, to come back in a PR of its own: on a Wii,
 // "As on a GameCube" loading still freezes Super Mario Eclipse at its

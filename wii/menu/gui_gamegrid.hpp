@@ -182,6 +182,21 @@ public:
     void SetGenreKeys(bool on) { genreKeys = on; }
     int TakeGenreStep();
     bool GenreHeld() const { return genreHeld; }
+    // B (L on a GameCube controller) held: the letters' and genres' button.
+    static bool LettersHeld(GuiTrigger* t);
+    // Home's bar below the grid (riftwii/barfocus.hpp). While it has the
+    // D-pad (ParkKeys), the grid lights no tile and leaves the D-pad and A
+    // alone; its page, letter and genre buttons still work.
+    void ParkKeys(bool on) { parked = on; }
+    bool HasTiles() const { return Count() > 0; }
+    // Whether Down has a tile to go to from the focused one (never on the
+    // shelf: its Down goes to the bar).
+    bool CanStepDown() const {
+        return !shelf && focus % kPerPage + Cols() < kPerPage && focus + Cols() < Count();
+    }
+    // Counts pages turned and letters jumped to by a button: the player has
+    // moved in the grid, which takes the keys back from the bar.
+    unsigned Moves() const { return moves; }
     // Keeps the focus on `index` (and its page).
     void Focus(int index, bool crossfade = true);
     int FocusedIndex() const { return focus; }
@@ -207,6 +222,9 @@ public:
     // puts it down and B puts it back. Not on the shelf. The first `fixed`
     // tiles stay where they are (the disc drive's).
     void SetMovable(bool on, int fixed);
+    // True once after B+A on a tile that can't be moved here, for the
+    // notice that says why.
+    bool TakeBlockedMove();
     bool Carrying() const { return carryFrom >= 0; }
     bool CarryingWithPointer() const { return carryFrom >= 0 && carryPointer; }
     // The game put down since the last call moved from `from` to `to`
@@ -219,7 +237,7 @@ public:
     // presses are the zoom's only (not the View or Settings button's). A
     // tile without a cover leaves 1 and 2 to the bar. On the shelf and the
     // carousel it is a box pointed at, its back if it is the focused box
-    // turned round (Up or Down). Drawn by
+    // turned round (Up). Drawn by
     // GuiCoverZoom, over everything else on Home.
     bool CoverZoomed() const { return zoomItem >= 0; }
     void DrawCoverZoom();
@@ -281,6 +299,8 @@ private:
     // B held with Down or Up while genreKeys is on (SetGenreKeys).
     bool GenreKeys(GuiTrigger* t);
     bool genreKeys = false;
+    bool parked = false;  // ParkKeys
+    unsigned moves = 0;   // Moves
     int genreStep = 0;  // waiting for TakeGenreStep
     bool genreHeld = false;
     int genreChan = -1;  // the controller that stepped
@@ -301,6 +321,7 @@ private:
     // Moving a game (SetMovable). carryFrom is its index in the list,
     // carryTo the place it would land; the tiles between them shift by one.
     bool movable = false;
+    bool blockedMove = false;
     int fixedFirst = 0;
     int carryFrom = -1, carryTo = -1, carryChan = -1;
     bool carryPointer = false;  // following a pointer (else the D-pad's)
@@ -373,6 +394,8 @@ private:
     void DrawShelfCaption(int alpha);
     void UpdateShelf(GuiTrigger* t);
     void ShelfStep(int delta);
+    // The same for a button: counted in `moves` when the shelf moved.
+    void ShelfStepByButton(int delta);
     int ShelfHit(int x, int y) const;
     std::vector<BoxPose> poses;
     std::vector<SpineRect> spineRects;  // the boxes as last drawn, nearest last
@@ -401,7 +424,7 @@ private:
     float ringPos = 0.0f;  // the ring's turn, in games (0 to Count()), following the focus
     bool ringPlaced = false;
     int shelfHover = -1;                // the box a pointer is on
-    // The focused box turned round to its back (Up or Down), for that box
+    // The focused box turned round to its back (Up), for that box
     // only; elapsed time in nominal 60 Hz frames (the sway and backdrop
     // keep the same pace at 50 Hz).
     bool shelfFlip = false;

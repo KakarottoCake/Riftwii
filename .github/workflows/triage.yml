@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 RiftWii contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Sorts new issues and pull requests (docs/DEVELOPING.md, Issue triage):
+# labels them, and asks for a problem report when a bug came without one. The
+# "needs report" label comes off when the player answers.
+#
+# tools/issue_triage.py holds the rules. The issue's text reaches it only
+# through GitHub's event file: never put ${{ github.event.issue.title }} or
+# .body into a `run:` line, where a title could run as a command.
+#
+# A pull request is labelled when its CI run starts (workflow_run), because one
+# from a fork gets no token that may add labels itself, and GitHub blocks
+# pull_request_target in public repositories by default. This run has that
+# right, so it must never check out or run the pull request's own code, nor use anything its
+# CI run made: the script comes from main, and it asks GitHub for the names of
+# the changed files.
+#
+# A pull request into another branch than main, or one with a merge conflict,
+# has no CI run of its own. So every CI run, whatever started it, also labels
+# the open pull requests that have no label yet.
+name: Issue triage
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [CI]
+    # The end of the run too: a newcomer's CI waits for a maintainer first.
+    types: [requested, completed]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Label this older issue or pull request (its number). Never posts a comment."
+        type: number
+        required: true
+
+# What adding labels and commenting on issues needs. The token could do more
+# with issues and pull requests; the script doesn't.
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  triage:
+    name: Add labels
+    # Not in forks. An edit or a comment only matters while a report is being
+    # waited for, and only from the player who opened the issue. GitHub also
+    # sends pull requests' comments here.
+    #
+    # No concurrency group: a waiting run would be dropped for a newer one,
+    # and the player's answer with it. Runs can't get in each other's way, as
+    # an answer only counts once the first run has added the label.
+    if: >-
+      github.repository == 'KakarottoCake/Riftwii' &&
+      !github.event.issue.pull_request &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'workflow_run' ||
+       github.event.action == 'opened' ||
+       (contains(github.event.issue.labels.*.name, 'needs report') &&
+        github.event.sender.login == github.event.issue.user.login))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: New issue or pull request, edit or comment
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/issue_triage.py
+      - name: Older issue or pull request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ inputs.issue }}
+        run: python3 tools/issue_triage.py --issue "$ISSUE"

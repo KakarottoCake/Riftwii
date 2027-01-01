@@ -44,6 +44,12 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
 // back to the heap. `why` is for the log ("the menu closed").
 void ShutdownAll(const char* why);
 
+// The same for plugin `name` alone, if it is loaded. While another one is (a
+// RiftPlay launch takes the pad code's plugin beside its own), the arena
+// stays, and with it this one's place: the other may have taken memory past
+// it since.
+void Shutdown(const char* name, const char* why);
+
 // True while plugin `name` is currently loaded in the arena.
 bool Loaded(const char* name);
 

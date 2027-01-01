@@ -728,6 +728,36 @@ void TestCheats() {
     EXPECT_EQ(gct[8], 0x04);
     EXPECT_EQ(gct[gct.size() - 8], 0xF0);
 
+    // Warn about a block reaching into the next pick without changing the list.
+    CheatFile short_file;
+    EXPECT_TRUE(parse_cheat_text("TEST01\nTest\n\nShort\nC2001000 00000002\n60000000 00000000\n\n"
+                                 "Other\n04002000 00000001\n", short_file, error));
+    std::string incomplete;
+    const auto warned = build_gct(short_file, {"Short", "Other"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    EXPECT_EQ(count, 2u);
+    EXPECT_TRUE(warned == build_gct(short_file, {"Short", "Other"}, count));
+    short_file.cheats[0].words = {0xC2001000, 1, 0xC2002000, 0xFFFFFFFF};
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+    short_file.cheats[0].words[1] = 0xFFFFFFFFu;
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    // What follows a goto or a gosub (68 to 6E, and the same with bit 0x10)
+    // may be data.
+    for (std::uint32_t jump : {0x66200002u, 0x68000002u, 0x6A000002u, 0x6C000002u, 0x6E000002u, 0x7E000002u}) {
+        short_file.cheats[0].words = {jump, 0, 0xC2001000, 10};
+        build_gct(short_file, {"Short"}, count, &incomplete);
+        EXPECT_TRUE(incomplete.empty());
+    }
+    // A return (64) is one line like any other.
+    short_file.cheats[0].words = {0x64000000, 0, 0xC2001000, 10};
+    build_gct(short_file, {"Short"}, count, &incomplete);
+    EXPECT_EQ(incomplete, "Short");
+    incomplete = "old";
+    build_gct(short_file, {"Other"}, count, &incomplete);
+    EXPECT_TRUE(incomplete.empty());
+
     // A download over a file with the player's own work in it: a cheat
     // added by hand and values filled in stay; the rest is the download's.
     const std::string old_text =
@@ -1125,6 +1155,47 @@ std::vector<std::uint8_t> to_bytes(const std::vector<std::uint32_t>& words) {
     std::vector<std::uint8_t> bytes(words.size() * 4);
     for (std::size_t index = 0; index < words.size(); ++index) put_be32(bytes.data() + index * 4, words[index]);
     return bytes;
+}
+
+// A tester's European Wii Party crashed at the start with Video mode NTSC: it
+// took the SDK's answer for its region and opened a folder its disc lacks.
+void TestTvFormatAnswer() {
+    EXPECT_EQ(told_tv_format(true, kViNtsc), kViEurgb60);
+    EXPECT_EQ(told_tv_format(false, kViEurgb60), kViNtsc);
+    EXPECT_EQ(told_tv_format(true, kViMpal), kViEurgb60);  // a Brazilian Wii's own setting
+    EXPECT_EQ(told_tv_format(false, kViMpal), kViNtsc);
+    // The game's own standard, its own settings, and PAL 50 (its speed).
+    EXPECT_EQ(told_tv_format(true, kViEurgb60), -1);
+    EXPECT_EQ(told_tv_format(true, kViPal), -1);
+    EXPECT_EQ(told_tv_format(true, -1), -1);
+    EXPECT_EQ(told_tv_format(false, kViNtsc), -1);
+    EXPECT_EQ(told_tv_format(false, kViPal), -1);
+
+    // VIGetTvFormat as Wii Party has it.
+    std::vector<std::uint32_t> words = {
+        0x9421FFF0, 0x7C0802A6, 0x90010014, 0x93E1000C, 0x4BFF34B1, 0x83ED8E88, 0x281F0008, 0x41810028,
+        0x3C808022, 0x57E0103A, 0x3884FDD0, 0x7C84002E, 0x7C8903A6, 0x4E800420, 0x3BE00000, 0x48000008,
+        0x3BE00001, 0x4BFF34BD, 0x7FE3FB78, 0x83E1000C, 0x80010014, 0x7C0803A6, 0x38210010, 0x4E800020};
+    constexpr std::size_t kResult = 18;  // mr r3, r31
+    const std::vector<std::uint8_t> original = to_bytes(words);
+    std::vector<std::uint8_t> copy = original;
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), -1), 0u);
+    EXPECT_TRUE(copy == original);
+    for (const std::uint32_t formats_known : {0x281F0008u, 0x281F0007u}) {  // 7: Brawl, the first Wii Sports
+        words[6] = formats_known;
+        copy = to_bytes(words);
+        EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), kViEurgb60), 1u);
+        EXPECT_EQ(be32(copy.data() + kResult * 4), 0x38600005u);  // li r3, 5
+        std::vector<std::uint32_t> expected = words;
+        expected[kResult] = 0x38600005;
+        EXPECT_TRUE(copy == to_bytes(expected));  // nothing else changes
+    }
+    // Code that only looks like it, and a function cut off by the end.
+    words[14] = 0x3BE00003;
+    copy = to_bytes(words);
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), kViNtsc), 0u);
+    copy = original;
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), kResult * 4, kViNtsc), 0u);
 }
 
 void TestVideo() {
@@ -1678,6 +1749,8 @@ void TestSettings() {
     EXPECT_EQ(again.language, "ja");
     again.parse("language = ko\n");
     EXPECT_EQ(again.language, "ko");
+    again.parse("language = ru\n");
+    EXPECT_EQ(again.language, "ru");
     again.parse("language = fr\n");
     EXPECT_EQ(again.language, "fr");
     EXPECT_EQ(again.other["future"], "1");
@@ -4139,28 +4212,6 @@ static void test_last_game_key() {
     EXPECT_EQ(last_game_key(PlayHistory{}, false, "RMCE01"), "RMCE01");
 }
 
-static void TestUpdatePackMemory() {
-    riftwii::UpdatePackMemory memory;
-    constexpr std::size_t kTlsBytes = 33001;
-    EXPECT_TRUE(riftwii::update_pack_memory_size(7520256, kTlsBytes, memory));
-    // Headers, and a 32nd of the body for a chunked answer's framing.
-    EXPECT_EQ(memory.response_bytes, 7520256u + (64u << 10) + 7520256u / 32);
-    EXPECT_EQ(memory.tls_offset % 32, 0u);
-    EXPECT_TRUE(memory.tls_offset >= memory.response_bytes);
-    EXPECT_EQ(memory.total_bytes, memory.tls_offset + kTlsBytes);
-
-    // The TLS region stays aligned even for a body with an odd size.
-    EXPECT_TRUE(riftwii::update_pack_memory_size(1, kTlsBytes, memory));
-    EXPECT_EQ(memory.tls_offset - memory.response_bytes, 31u);
-    EXPECT_TRUE(riftwii::update_pack_memory_size(riftwii::kMaxUpdatePackBytes, 0, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(0, kTlsBytes, memory));
-    EXPECT_EQ(memory.total_bytes, 0u);
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(riftwii::kMaxUpdatePackBytes + 1, kTlsBytes, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(~0ull, kTlsBytes, memory));
-    EXPECT_TRUE(!riftwii::update_pack_memory_size(1, ~std::size_t(0), memory));
-    EXPECT_EQ(memory.total_bytes, 0u);
-}
-
 static void TestCheatFileChoices() {
     const std::string main = "sd:/riftwii/cheats/RMCE01.txt";
     const std::string online = "sd:/riftwii/cheats/RMCE01 online.txt";
@@ -4309,10 +4360,48 @@ static void TestCheatCodeEditing() {
     }
 }
 
+static std::size_t CountCheats(const std::vector<Cheat>& cheats, const std::string& typed) {
+    std::size_t count = 0;
+    for (const Cheat& cheat : cheats) {
+        if (cheat_name_matches(cheat.name, cheat_search_words(typed))) ++count;
+    }
+    return count;
+}
+
+static void TestCheatSearch() {
+    std::vector<Cheat> cheats(4);
+    cheats[0].name = "Infinite Health [wiiztec]";
+    cheats[1].name = "Moon Jump [someone]";
+    cheats[2].name = "Play as any character in every mode of the game, Peach included";
+    cheats[3].name = "Vie infinie \xC3\xA9toile";
+
+    EXPECT_EQ(CountCheats(cheats, "infinite health"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "HEALTH inf"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "WiiZtec"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "[someone]"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "in"), 3u);
+    EXPECT_EQ(CountCheats(cheats, ""), 4u);
+    EXPECT_EQ(CountCheats(cheats, "   "), 4u);
+    EXPECT_EQ(CountCheats(cheats, "moon health"), 0u);
+    EXPECT_EQ(CountCheats(cheats, "peach"), 1u);  // past the 48 characters a row shows
+    EXPECT_EQ(CountCheats(cheats, "\xC3\xA9toile"), 1u);
+    EXPECT_EQ(CountCheats(cheats, "\xC3\x89toile"), 0u);  // only ASCII ignores case
+
+    EXPECT_EQ(cheat_search_next(cheats, "moon"), " ");
+    EXPECT_EQ(cheat_search_next(cheats, "Moon J"), "u ");
+    EXPECT_EQ(cheat_search_next(cheats, "moon "), "ejmnopsu");   // any letter of the name
+    EXPECT_EQ(cheat_search_next(cheats, "in"), "cfi ");      // every place the word is
+    EXPECT_EQ(cheat_search_next(cheats, "zzz"), "");
+    EXPECT_EQ(cheat_search_next(cheats, "zzz "), "");
+    EXPECT_TRUE(cheat_search_next(cheats, "").find(' ') == std::string::npos);
+    EXPECT_TRUE(cheat_search_next(cheats, "").find('m') != std::string::npos);
+    EXPECT_EQ(cheat_search_next({}, ""), "");
+}
+
 int main() {
+    TestCheatSearch();
     TestCheatFileChoices();
     TestCheatCodeEditing();
-    TestUpdatePackMemory();
     test_last_game_key();
     test_last_game_countdown();
     TestPlayLogRecord();
@@ -4332,6 +4421,7 @@ int main() {
     TestCheats();
     TestCheatRevisions();
     TestVideo();
+    TestTvFormatAnswer();
     TestVideoModes();
     TestKeepsPictureWidth();
     TestSettings();

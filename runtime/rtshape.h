@@ -66,7 +66,11 @@
 /* A layout's table (struct rtshape's layout): a word per GameCube button,
  * bits 0-12 of a sample's button word (bit 7 is none). */
 #define RTSHAPE_LAYOUT_BUTTONS 13u
-#define RTSHAPE_LAYOUT_SHAKE 0x80000000u
+/* A button's shake: the Wii Remote's, the Nunchuk's, or both (a plain
+ * `shake`; the forms without a Nunchuk shake on either bit). */
+#define RTSHAPE_LAYOUT_SHAKE_REMOTE 0x80000000u
+#define RTSHAPE_LAYOUT_SHAKE_NUNCHUK 0x40000000u
+#define RTSHAPE_LAYOUT_SHAKE (RTSHAPE_LAYOUT_SHAKE_REMOTE | RTSHAPE_LAYOUT_SHAKE_NUNCHUK)
 #define RTSHAPE_STICKS_SWAP 1u
 /* A button's gesture (#658 step 5, part 4: a recorded motion a press plays
  * once): its number in struct rtshape's gesture table plus 1, in these
@@ -129,17 +133,25 @@ struct rtshape_context {
     uint32_t sticks;   /* RTSHAPE_STICKS_SWAP */
 };
 
+/* The hands that shake, each on its own: slot i's Wii Remote is hand i, its
+ * Nunchuk hand RTSHAPE_NUNCHUK_HAND(i). A layout can put each on a button of
+ * its own (`shake remote`, `shake nunchuk`), and one can start while the
+ * other still swings. */
+#define RTSHAPE_HANDS (2u * RTSHAPE_PORTS)
+#define RTSHAPE_NUNCHUK_HAND(i) (RTSHAPE_PORTS + (i))
+
 /* The motion each slot's shape keeps between samples. */
 struct rtshape {
     uint32_t pointer_show;                  /* ticks the pointer stays shown after the C-stick (loader-filled) */
     int32_t pointer[RTSHAPE_PORTS][2];      /* each slot's pointer, x and y over RTHOME_POINTER_FULL */
     uint32_t pointer_moved[RTSHAPE_PORTS];  /* when the C-stick last moved it (low bit set), 0: never */
-    uint32_t shake[RTSHAPE_PORTS];          /* the shake's count while its button is held, 0: not held */
+    uint32_t shake[RTSHAPE_HANDS];          /* each hand's shake's count while its button is held, 0: not held */
     /* The shake's rhythm by time, not by samples (a game that reads more
      * often would shake faster): when its button went down (low bit set),
-     * which slots stepped since a read last took it, and the ticks between
-     * steps (loader-filled; 0: every RTSHAPE_SHAKE_FLIP samples). */
-    uint32_t shake_from[RTSHAPE_PORTS];
+     * which hands stepped since a read last took it (one bit each), and the
+     * ticks between steps (loader-filled; 0: every RTSHAPE_SHAKE_FLIP
+     * samples). */
+    uint32_t shake_from[RTSHAPE_HANDS];
     uint32_t shake_jump;
     uint32_t shake_flip;
     uint32_t camera;  /* slots whose Wii Remote camera the game wants on (KPAD's switch), one bit each */
@@ -178,7 +190,7 @@ struct rtshape {
      * the player's own, riftwii/padlayout.hpp), loader-filled. layout_on 0:
      * the form's built-in layout. Otherwise, for each GameCube button by its
      * bit in a sample's button word, the Wii buttons it presses in this
-     * build's form, RTSHAPE_LAYOUT_SHAKE where it shakes; and
+     * build's form, RTSHAPE_LAYOUT_SHAKE's bits where it shakes; and
      * layout_sticks's RTSHAPE_STICKS_SWAP: the control stick does the
      * C-stick's built-in job and the C-stick the control stick's. The
      * layout that plays on a slot is this one or the context rtshape_pick
@@ -197,12 +209,12 @@ struct rtshape {
     /* The layout's shake (part 3), loader-filled: shake_burst frames of
      * swing per press (0: the held wave, as without a layout), the peak
      * (0: RTSHAPE_SHAKE_G). Its speed is shake_flip's, set by the loader.
-     * Per slot: when the burst began (low bit set, 0: none playing), which
+     * Per hand: when the burst began (low bit set, 0: none playing), which
      * way the latest one started, whether its button was let go since it
      * began, and whether it was pressed again after that (one bit each). */
     uint32_t shake_burst;
     uint32_t shake_peak;
-    uint32_t burst_from[RTSHAPE_PORTS];
+    uint32_t burst_from[RTSHAPE_HANDS];
     uint32_t shake_sign;
     uint32_t burst_up;
     uint32_t burst_again;
@@ -358,9 +370,9 @@ void rtshape_rest(struct rtshape_out* out);
 
 /* The Wii Remote + Nunchuk's motion on `port` from sample `p` at `now`
  * into `out` (the words are left alone): the Nunchuk's stick, the pointer,
- * and both accelerometers shaking together while the shake's button is
- * held, a new step of it a jump in speed until a read takes it
- * (rtshape_take_step). */
+ * and each accelerometer shaking while its shake's button is held (both
+ * together for a plain shake), a new step of it a jump in speed until a
+ * read takes it (rtshape_take_step). */
 void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now,
                      struct rtshape_out* out);
 
@@ -387,13 +399,14 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
  * no speed, leaves it. */
 void rtshape_take_step(struct rtshape* sh, uint32_t port);
 
-/* The Wii Remote's acceleration on `port` `ago` ticks before `now`, for a
+/* Hand `hand`'s acceleration (a slot's number for its Wii Remote,
+ * RTSHAPE_NUNCHUK_HAND for its Nunchuk) `ago` ticks before `now`, for a
  * delivery that needs past moments (KPAD's raw samples, each at its own
  * time). `acc` comes in as the form's tilt (rtgcwii_report): 0 when no
  * time-kept shake is held (nothing written); 1 when one is but that moment
  * was before it began (`acc` left at the tilt); 2 with `acc` at the
  * shake's step then, turned with the tilt. */
-int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3]);
+int rtshape_shake_at(const struct rtshape* sh, uint32_t hand, uint32_t now, uint32_t ago, int32_t acc[3]);
 
 /* The gesture playing on `port` (part 4) over `out`'s motion, after the
  * form's own (rtshape_nunchuk, rtshape_sideways, rtshape_pointing): its

@@ -108,7 +108,8 @@ public:
     }
 
     // A whole number, 0 to 4294967295; `ok` false for a sign, a fraction,
-    // an exponent or a bigger value (the field is then left out).
+    // an exponent or a bigger value (the field is then left out). Returns
+    // false for what JSON does not write as a number: "01", "1." or "1e+".
     bool number(std::uint64_t& value, bool& ok) {
         skip_space();
         value = 0;
@@ -122,12 +123,17 @@ public:
             if (value <= 0xFFFFFFFFull) value = value * 10 + static_cast<unsigned>(text_[at_] - '0');
             ++at_;
         }
-        if (at_ == digits) return false;
-        if (at_ < size_ && (text_[at_] == '.' || text_[at_] == 'e' || text_[at_] == 'E')) {
+        if (at_ == digits || (text_[digits] == '0' && at_ - digits > 1)) return false;
+        if (at_ < size_ && text_[at_] == '.') {
             ok = false;
-            while (at_ < size_ && (text_[at_] == '.' || text_[at_] == 'e' || text_[at_] == 'E' ||
-                                          text_[at_] == '+' || text_[at_] == '-' || (text_[at_] >= '0' && text_[at_] <= '9')))
-                ++at_;
+            ++at_;
+            if (!skip_digits()) return false;
+        }
+        if (at_ < size_ && (text_[at_] == 'e' || text_[at_] == 'E')) {
+            ok = false;
+            ++at_;
+            if (at_ < size_ && (text_[at_] == '+' || text_[at_] == '-')) ++at_;
+            if (!skip_digits()) return false;
         }
         if (value > 0xFFFFFFFFull) ok = false;
         return true;
@@ -167,6 +173,13 @@ public:
     }
 
 private:
+    // One digit or more.
+    bool skip_digits() {
+        const std::size_t start = at_;
+        while (at_ < size_ && text_[at_] >= '0' && text_[at_] <= '9') ++at_;
+        return at_ > start;
+    }
+
     const char* text_;
     std::size_t size_;
     std::size_t at_ = 0;

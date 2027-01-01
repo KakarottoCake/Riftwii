@@ -39,6 +39,9 @@
 #endif
 #include "gc_video.h"
 #include "gc_volume.h"
+#if GC_SAVE_STATES
+#include "gc_state.h"
+#endif
 #include "gcblobs.h"
 #include "rtzstd.h"
 #include "riftwii/byteorder.hpp"
@@ -1526,7 +1529,7 @@ unsigned patch_dsp_programs(Dol& dol) {
 // the relative branches that leave the copy aimed back where they went;
 // the original's first word becomes a branch to the copy. The blob's
 // guard still puts IOS's writes back, for anything else in the area.
-constexpr std::uint32_t kIosCounter = 0x800031A0;
+constexpr std::uint32_t kIosCounter = GC_COUNTER_LINE;
 constexpr std::uint32_t kMovedBytes = 0x100;
 
 bool move_out_of_ios(Code& code, std::uint32_t moved_addr, std::vector<std::uint32_t>& moved) {
@@ -2344,6 +2347,250 @@ bool write_sd_capture(const char* path, const std::vector<std::uint8_t>& bytes, 
     return written && resolve_sd_file(path, layout, why) && !layout.fragments.empty();
 }
 
+static void gc_progress(const char* stage, int percent);
+
+#if GC_SAVE_STATES
+// The file a game's save state goes to, and its pieces on the card.
+struct GcStateFile {
+    std::vector<gc_state_piece> pieces;
+    std::uint32_t sectors = 0;
+};
+
+const char* gc_state_result_name(std::uint32_t result) {
+    switch (result) {
+        case GC_STATE_OK: return "worked";
+        case GC_STATE_NO_CARD_ACCESS: return "failed: the SD card did not take or give the data";
+        case GC_STATE_NO_STATE: return "failed: the file held no finished state";
+        case GC_STATE_OTHER_START:
+            return "failed: the state was saved with another RiftWii version, or with other options, cheats or mods";
+        case GC_STATE_OTHER_PROGRAM: return "failed: the state belongs to another of the disc's programs";
+        case GC_STATE_TOO_BIG: return "failed: the state did not fit in its file";
+        case GC_STATE_DAMAGED: return "failed: the state's file is damaged";
+        case GC_STATE_NOT_READY: return "failed: the game never stood still long enough";
+        case GC_STATE_REAL_CARD: return "failed: the game uses a real memory card";
+        case GC_STATE_NEEDS_ROOM:
+            return "failed: the game also uses the Wii's extra memory, which needs a larger file, made at the next start";
+        default: return "ended in a way this version does not know";
+    }
+}
+
+const char* gc_state_busy_name(std::uint32_t busy) {
+    switch (busy) {
+        case GC_STATE_BUSY_DISC: return "the disc or the SD card";
+        case GC_STATE_BUSY_CARD: return "the memory card";
+        case GC_STATE_BUSY_SOUND: return "the sound";
+        case GC_STATE_BUSY_CONTROLLERS: return "the controllers";
+        case GC_STATE_BUSY_GRAPHICS: return "the graphics chip";
+        default: return "nothing";
+    }
+}
+
+// Heartbeats as seconds, the way the log's sentences give them.
+std::string gc_state_seconds(std::uint32_t beats) {
+    char text[24];
+    std::snprintf(text, sizeof(text), "%u.%u s", static_cast<unsigned>(beats / GC_STATE_BEATS_A_SECOND),
+                  static_cast<unsigned>(beats % GC_STATE_BEATS_A_SECOND * 5));
+    return text;
+}
+
+std::string gc_state_callers_text(const std::uint32_t (&calls)[GC_STATE_CALLS]) {
+    std::string text;
+    for (const std::uint32_t call : calls) {
+        if (call == 0) break;
+        char one[16];
+        std::snprintf(one, sizeof(one), " %08x", static_cast<unsigned>(call));
+        text += one;
+    }
+    return text.empty() ? " none" : text;
+}
+
+// One save or load, and how the game went on after it.
+void log_gc_state_entry(std::uint32_t number, const gc_state_log_entry& entry, bool last, bool left) {
+    const char* const action = entry.what >> 24 == GC_STATE_SAVE ? "save" : "load";
+    const std::uint32_t result = entry.what >> 16 & 0xFF;
+    const std::string at = gc_state_seconds(entry.at);
+    if (result == GC_STATE_UNDER_WAY) {
+        logf("GameCube: save state action %u, a %s %s after the start, never came to an end: the console froze or was "
+             "switched off during it\n", static_cast<unsigned>(number), action, at.c_str());
+        return;
+    }
+    logf("GameCube: save state action %u, a %s %s after the start, %s (%u KB in %u ms, after waiting %u ms for %s, the "
+         "card's last error %d%s%s%s)\n", static_cast<unsigned>(number), action, at.c_str(), gc_state_result_name(result),
+         static_cast<unsigned>(entry.data_bytes / 1024), static_cast<unsigned>(entry.ticks / 60750),
+         static_cast<unsigned>(entry.waited / 60750), gc_state_busy_name(entry.what >> 8 & 0xFF),
+         static_cast<int>(entry.error),
+         (entry.what & GC_STATE_NOTE_CARD_REMOVED) != 0
+             ? "; the memory card had changed, so the game was told it was pulled out"
+             : "",
+         (entry.what & GC_STATE_NOTE_MID_PICTURE) != 0 ? "; in the middle of a picture" : "",
+         (entry.what & GC_STATE_NOTE_CHIP_RESET) != 0 ? "; the graphics chip had to be reset" : "");
+    const char* end = "; then came the next action";
+    if (last && left) end = "; then the game was left through RiftWii";
+    else if (last) end = "; that is the last note, so the console froze for good, was switched off or was reset after it";
+    if (entry.went_on == 0) {
+        logf("GameCube:   the game was not seen going on after it%s\n", end);
+        return;
+    }
+    logf("GameCube:   seen for %s after it, with %u controller reads (none for the last %s, at most %s in a row); the "
+         "graphics chip stood still for the last %s, at most %s in a row%s\n",
+         gc_state_seconds(entry.went_on).c_str(), static_cast<unsigned>(entry.pad_reads),
+         gc_state_seconds(entry.pads_still).c_str(), gc_state_seconds(entry.pads_still_most).c_str(),
+         gc_state_seconds(entry.drawing_still).c_str(), gc_state_seconds(entry.drawing_still_most).c_str(), end);
+}
+
+// Where the game stood when it had read no controller, or drawn nothing,
+// for a while. A loading screen does that too: the entry tells.
+void log_gc_state_still(const gc_state_still& still) {
+    logf("GameCube: the game stood still %s after the start, after save state action %u: no controller read for %s, the "
+         "graphics chip still for %s\n", gc_state_seconds(still.beats).c_str(), static_cast<unsigned>(still.action),
+         gc_state_seconds(still.pads_still).c_str(), gc_state_seconds(still.drawing_still).c_str());
+    logf("GameCube:   at %08x, lr %08x, msr %08x, thread %08x, called from%s\n", static_cast<unsigned>(still.pc),
+         static_cast<unsigned>(still.lr), static_cast<unsigned>(still.msr), static_cast<unsigned>(still.thread),
+         gc_state_callers_text(still.calls).c_str());
+    logf("GameCube:   graphics chip %08x, its list read at %08x, written at %08x, %u bytes between, breakpoint %08x; "
+         "interrupts %08x of %08x; sound %08x; disc %08x, error %d\n", static_cast<unsigned>(still.chip),
+         static_cast<unsigned>(still.chip_list[0]), static_cast<unsigned>(still.chip_list[1]),
+         static_cast<unsigned>(still.chip_list[2]), static_cast<unsigned>(still.chip_list[3]),
+         static_cast<unsigned>(still.interrupts[0]), static_cast<unsigned>(still.interrupts[1]),
+         static_cast<unsigned>(still.sound), static_cast<unsigned>(still.disc), static_cast<int>(still.error));
+    for (const gc_state_thread& thread : still.threads) {
+        if (thread.address == 0) break;
+        logf("GameCube:   thread %08x: state %u, suspended %u, waits in %08x, at %08x, called from%s\n",
+             static_cast<unsigned>(thread.address), static_cast<unsigned>(thread.state >> 16),
+             static_cast<unsigned>(thread.state & 0xFFFF), static_cast<unsigned>(thread.queue),
+             static_cast<unsigned>(thread.pc), gc_state_callers_text(thread.calls).c_str());
+    }
+}
+
+// What the game's saves and loads came to the last time it ran, which only
+// the state's file can tell (gc_statelog.h). Logged once. True if a save
+// needed a larger file.
+bool log_gc_state_file(std::FILE* file) {
+    bool needs_room = false;
+    gc_state_log log{};
+    gc_state_still still{};
+    const long at = GC_STATE_LOG_SECTOR * GC_STATE_SECTOR;
+    static_assert(GC_STATE_STILL_SECTOR == GC_STATE_LOG_SECTOR + 1, "read one after the other");
+    if (std::fseek(file, at, SEEK_SET) != 0 || std::fread(&log, 1, sizeof(log), file) != sizeof(log) ||
+        std::fread(&still, 1, sizeof(still), file) != sizeof(still))
+        return false;
+    if (log.magic != GC_STATE_LOG_MAGIC || log.actions == 0) return false;
+    const std::uint32_t kept = std::min<std::uint32_t>(log.actions, GC_STATE_LOG_ENTRIES);
+    logf("GameCube: the last time this game ran with save states, %u save(s) and load(s) were asked for; here are the "
+         "last %u\n", static_cast<unsigned>(log.actions), static_cast<unsigned>(kept));
+    for (std::uint32_t number = log.actions - kept + 1; number != log.actions + 1; ++number) {
+        const gc_state_log_entry& entry = log.entries[(number - 1) % GC_STATE_LOG_ENTRIES];
+        log_gc_state_entry(number, entry, number == log.actions, log.left != 0);
+        if ((entry.what >> 16 & 0xFF) == GC_STATE_NEEDS_ROOM) needs_room = true;
+    }
+    if (still.magic == GC_STATE_STILL_MAGIC) log_gc_state_still(still);
+    const std::uint8_t cleared[2 * GC_STATE_SECTOR] = {};
+    if (std::fseek(file, at, SEEK_SET) == 0) (void)std::fwrite(cleared, 1, sizeof(cleared), file);
+    return needs_room;
+}
+
+// The state's file, made the first time at the size that holds any state:
+// the game cannot make a file longer. An unfinished one is made again.
+bool prepare_gc_state_file(const std::string& game_id, GcStateFile& out, std::string& why) {
+    mkdir("sd:/riftwii/gc/states", 0777);
+    const std::string path = "sd:/riftwii/gc/states/" + game_id + ".state";
+    struct stat info;
+    const bool found = stat(path.c_str(), &info) == 0;
+    // A file that opens although its size could not be read is left alone:
+    // it may hold a state.
+    if (std::FILE* there = found ? nullptr : std::fopen(path.c_str(), "rb")) {
+        std::fclose(there);
+        why = "the size of its file could not be read";
+        return false;
+    }
+    std::uint32_t file_bytes = GC_STATE_FILE_BYTES;
+    bool usable = found && (info.st_size == static_cast<off_t>(GC_STATE_FILE_BYTES) ||
+                            info.st_size == static_cast<off_t>(GC_STATE_FILE_BYTES_EXTRA));
+    if (std::FILE* file = usable ? std::fopen(path.c_str(), "r+b") : nullptr) {
+        if (info.st_size == static_cast<off_t>(GC_STATE_FILE_BYTES_EXTRA)) file_bytes = GC_STATE_FILE_BYTES_EXTRA;
+        if (log_gc_state_file(file) && file_bytes != GC_STATE_FILE_BYTES_EXTRA) {
+            // An older state in it goes: it is from before the game used
+            // that memory, or from a RiftWii that did not know of it.
+            file_bytes = GC_STATE_FILE_BYTES_EXTRA;
+            usable = false;
+        }
+        std::fclose(file);
+        forget_sd_layout();
+    }
+    if (!usable) {
+        gc_progress("Making room for the save state", 27);
+        std::vector<std::uint8_t> zeros;
+        if (!try_resize(zeros, 0x10000)) {
+            why = "there is not enough memory to make its file";
+            return false;
+        }
+        std::FILE* file = std::fopen(path.c_str(), "wb");
+        std::uint32_t left = file_bytes;
+        while (file != nullptr && left != 0) {
+            const std::uint32_t bytes = std::min<std::uint32_t>(left, zeros.size());
+            if (std::fwrite(zeros.data(), 1, bytes, file) != bytes) break;
+            left -= bytes;
+        }
+        const bool closed = file != nullptr && std::fclose(file) == 0;
+        forget_sd_layout();
+        if (left != 0 || !closed) {
+            const rwp_host& host = plugin::host();
+            if (RWP_HOST_HAS(&host, remove_path)) host.remove_path(path.c_str());
+            forget_sd_layout();
+            why = "the SD card has no room for its " + std::to_string(file_bytes >> 20) + " MB file";
+            return false;
+        }
+        logf("GameCube: made %s (%u MB) for this game's save state\n", path.c_str(),
+             static_cast<unsigned>(file_bytes >> 20));
+    }
+    Fat32File layout;
+    if (!resolve_sd_file(path, layout, why)) return false;
+    out.sectors = file_bytes / GC_STATE_SECTOR;
+    std::uint32_t covered = 0;
+    if (!try_reserve(out.pieces, layout.fragments.size())) {
+        why = "its file is in too many pieces";
+        return false;
+    }
+    for (const Fragment& fragment : layout.fragments) {
+        if (covered == out.sectors) break;
+        const auto count =
+            static_cast<std::uint32_t>(std::min<std::uint64_t>(fragment.sector_count, out.sectors - covered));
+        if (count == 0 || fragment.sector > UINT32_MAX - count) {
+            why = "its file has an unusable piece";
+            return false;
+        }
+        out.pieces.push_back({static_cast<std::uint32_t>(fragment.sector), count});
+        covered += count;
+    }
+    if (covered != out.sectors) why = "its file's sector list is too short";
+    return covered == out.sectors;
+}
+
+// What a save state has to have in common with the game it goes into. A
+// state brings back all of MEM1, with RiftWii's hooks and the calls under
+// way in RiftWii's code, so that code and everything it is placed by must
+// be the same: another version, another option that changes the game's
+// code, another memory card size. Two sums, as gc_state_card_sum's.
+struct GcStateStart {
+    std::uint32_t sums[2] = {GC_PACK_SUM_START, 0};
+
+    void add(std::uint32_t word) {
+        sums[0] = (sums[0] ^ word) * 0x01000193u;
+        sums[1] = (sums[1] << 5 | sums[1] >> 27) + word;
+    }
+    void add(const std::uint8_t* bytes, std::size_t size) {
+        std::size_t at = 0;
+        for (; at + 4 <= size; at += 4) {
+            std::uint32_t word;
+            std::memcpy(&word, bytes + at, 4);
+            add(word);
+        }
+        for (; at < size; ++at) add(bytes[at]);
+        add(static_cast<std::uint32_t>(size));
+    }
+};
+#endif  // GC_SAVE_STATES
+
 // `source` is the RVZ's disc as open_gc_disc opened it (the plugin has no
 // RTTI to ask a ByteSource what it is).
 // `groups_name` names its group table's file (the game ID, and for a
@@ -2891,6 +3138,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const bool test_stream_only = player_test_switch("streamonly");
     // And of the restart: two Reset presses (GC_FLAG_RESET_TEST).
     const bool test_reset = player_test_switch("reset");
+    // And of the save states: a save, then loads (GC_FLAG_STATE_TEST).
+    const bool test_state = player_test_switch("state");
     // And of a program switch, in a game that has none (gc_on_boot_dol).
     const bool test_exec = player_test_switch("exec");
     // And of the GameCube Broadband Adapter on EXI channel 0, device 2
@@ -2971,6 +3220,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                          {test_no_ar_hold, "noarhold"},
                          {test_no_bt, "nobt"},
                          {test_reset, "reset"},
+                         {test_state, "state"},
                          {test_exec, "exec"},
                          {test_disc_change, "discchange"},
                          {test_bba, "bba"}};
@@ -3153,6 +3403,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 
 
     Code code(dol.text);
+    const std::uint32_t line_end = kIosCounter + 28;
+    const std::uint32_t loaded_counter = code.at(kIosCounter);
+    const std::uint32_t loaded_end = code.at(line_end);
     DvdLow low;
     if (!find_dvd_low(code, low, error)) return false;
 #if GC_TRIFORCE
@@ -3525,6 +3778,27 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     }
 #endif
 
+#if GC_SAVE_STATES
+    // Save states (gc_state.h). Left out where a state could not be right:
+    // another console plays along (LAN play), the arcade boards keep a
+    // state of their own, a libogc game's disc drive answers in the middle
+    // of its code, and a real memory card may be another one by the time a
+    // state is loaded. After the memory card, whose file comes first on an
+    // SD card with little room left.
+    GcStateFile state_file;
+    bool save_states = image.save_states;
+    if (save_states) {
+        std::string why;
+        save_states = false;
+        if (extras.bba_mode != RWP_GC_LAN_OFF || test_bba || extras.bba_active) why = "LAN play is on";
+        else if (image.real_card || image.real_card_b || image.real_card_b_as_a) why = "the game uses a real memory card";
+        else if (low.triforce) why = "this is a Triforce arcade game";
+        else if (ogc) why = "the game is built on libogc";
+        else save_states = prepare_gc_state_file(game_id, state_file, why);
+        if (!save_states) logf("GameCube: Save states are off for this start: %s\n", why.c_str());
+    }
+#endif
+
     // The card's table follows its dirty bitmap, next to the blob's data.
     // Keep the body in the same staged move as the card and disc data.
     const auto card_runs_bytes = static_cast<std::uint32_t>(card_runs.size() * sizeof(gc_card_run));
@@ -3630,6 +3904,29 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             return false;
         }
     }
+#if GC_SAVE_STATES
+    std::uint32_t state_addr = 0, state_work_addr = 0, state_pieces_addr = 0;
+    if (save_states) {
+        const std::uint32_t mem2_before = mem2_next;
+        state_addr = mem2_take(sizeof(gc_state));
+        state_work_addr = mem2_take(sizeof(gc_state_work));
+        state_pieces_addr = mem2_take(static_cast<std::uint32_t>(state_file.pieces.size() * sizeof(gc_state_piece)));
+        // The two buffers below that all of it goes through, tried now: the
+        // game starts without save states rather than not at all.
+        std::vector<std::uint8_t> stage_room;
+        std::vector<std::uint8_t> image_room;
+        // At their largest: the programs a game loads itself add to them.
+        const std::size_t stage_bytes = body_bytes + kGcMem2DataMax;
+        const bool fits = mem2_next - kGcMem2Data <= kGcMem2DataMax && try_reserve(stage_room, stage_bytes) &&
+                          try_reserve(image_room, card_reserved + stage_bytes);
+        if (!fits) {
+            logf("GameCube: Save states are off for this start: there is no room for their %u KB\n",
+                 static_cast<unsigned>((mem2_next - mem2_before) / 1024));
+            mem2_next = mem2_before;
+            state_addr = 0;
+        }
+    }
+#endif
     // Disc 2 dropped after its MEM2 was planned (the RVZ's buffers, MEM1's
     // layout): what MEM2 holds for it stays unused, disc 1 runs as before.
     auto drop_second = [&](const char* why) {
@@ -4261,9 +4558,18 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // What the jump needs of the disc's own program: Reset's restart table
     // (in MEM2's window, copied there at the jump) and the clocks the game
     // is told.
+#if GC_SAVE_STATES
+    std::uint32_t state_extra = 0;
+    std::uint32_t state_extra_bytes = 0;
+#endif
     gc_restart_region restart_table[GC_RESTART_REGIONS] = {};
     std::uint32_t restart_count = 0;
     GcClocks clocks = kWiiClocks;
+    // A bonus disc's menu that uses no memory card itself: the game it starts
+    // comes back through RiftWii and gets the card then. Never set when this
+    // start can bring up a game of its own: a packed one (tgc_offset),
+    // another program of the disc (image.exec) or one of its ELF files.
+    bool menu_without_card = false;
     auto patch_program = [&](Dol& dol, Code& code, const DvdLow& low, bool ogc, std::uint32_t ogc_di_handler,
                              std::uint32_t ogc_create_alarm, const std::vector<std::uint32_t>& di_starts,
                              bool main_program, std::string& error) -> bool {
@@ -4717,6 +5023,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             if (test_fake_remote || test_fake_pro) ctx->flags |= GC_FLAG_FAKE_REMOTE;
             if (test_fake_pro) ctx->flags |= GC_FLAG_FAKE_PRO;
             if (test_leave) ctx->flags |= GC_FLAG_LEAVE;
+            if (test_state) ctx->flags |= GC_FLAG_STATE_TEST;
             if (test_crash || test_crash_black) ctx->flags |= GC_FLAG_CRASH;
             if (test_crash_black) ctx->flags |= GC_FLAG_CRASH_BLACK;
             // SIProbe: a game that reads only the ports SIProbe calls a
@@ -4960,6 +5267,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // own EXI half way through a card command. Only an EXIProbeEx the
             // finder says the SDK has none of may stay unhooked.
             const GcExiDecision decision = decide_gc_exi_hooks(found_exi, code.ranges());
+#if GC_PROGRAMS
+            if (main_program && !image.exec && tgc_offset == 0 && ctx->tgc_count != 0 &&
+                gc_exi_cannot_mount_card(found_exi))
+                menu_without_card = find_gc_fst_files_ending(fst, ".elf", 1).empty();
+#endif
             if (decision.verdict == GcExiVerdict::Hook && !test_card_off) {
                 for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
                     if (exi[i] == 0) continue;  // an EXIProbeEx the game's SDK does not have
@@ -5020,6 +5332,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // Without the hooks the game talks to the Wii's own EXI, which has no
             // GameCube card: it reports "no card". The first line says why, so a
             // problem report shows the cause.
+            if (menu_without_card)
+                logf("GameCube: the disc's menu uses no memory card; the game it starts gets the card\n");
             switch (decision.verdict) {
             case GcExiVerdict::Hook:
                 if (test_card_off) {
@@ -5045,9 +5359,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 }
                 break;
             case GcExiVerdict::NoTables:
+                if (menu_without_card) break;
                 logf("GameCube: memory card off: no EXI control-block table with more than 7 users was found\n");
                 break;
             case GcExiVerdict::NotAllFound:
+                if (menu_without_card) break;
                 logf("GameCube: memory card off: the EXI functions were not all found (%u table(s) tried)\n",
                      found_exi.tables_tried);
                 logf("GameCube: memory card: in the table at 0x%08x, the finder could not place these EXI functions: "
@@ -5623,6 +5939,84 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // and file pieces when hooked, then the blob's other buffers.
     // A program the game loads itself may hook the card where the disc's
     // own does not (EA's loader has no card functions of its own).
+#if GC_SAVE_STATES
+    if (state_addr != 0 && ctx->card == 0) {
+        logf("GameCube: Save states are off for this start: RiftWii does not keep this game's memory card\n");
+        state_addr = 0;
+    }
+    if (state_addr != 0) {
+        // The game as it starts, with every change made to it, RiftWii's
+        // code in it, and where RiftWii's parts are.
+        GcStateStart start;
+        for (const auto* sections : {&dol.text, &dol.data}) {
+            for (const Section& s : *sections) {
+                start.add(s.address);
+                start.add(s.data(), s.size());
+            }
+        }
+        start.add(dol.bss);
+        start.add(dol.bss_size);
+        start.add(mem2_stage.data(), h.size);
+        start.add(fst.data(), fst.size());  // the disc's files, and the mods'
+        if (second.on) start.add(second.boot.data(), second.boot.size());
+        for (const GcDiscPatch& patch : program_patches) {
+            start.add(static_cast<std::uint32_t>(patch.offset));
+            start.add(patch.word);
+        }
+        // What only goes into memory at the jump: the cheats, with their
+        // handler, and the packs' memory patches.
+        start.add(cheats.gct.data(), cheats.gct.size());
+        start.add(cheats.handler.data(), cheats.handler.size());
+        start.add(cheats.builtin);
+        for (const GcMemoryWrite& write : pack_writes) {
+            start.add(write.address);
+            start.add(write.bytes.data(), write.bytes.size());
+        }
+        for (const std::uint32_t place : {mem2.body, kGcMem2Data, blob_addr, card_addr, moved_addr, stubs_addr, di_regs,
+                                          bi2_addr, fst_addr, static_cast<std::uint32_t>(fst.size()), stream_addr,
+                                          adp_addr, cold_addr, disc_change_addr, card_bytes})
+            start.add(place);
+        // The rest of MEM2 is the game's, if it knows of it: from behind the
+        // restart's copy of MEM1, the last thing RiftWii has there. The 4 KB
+        // stack that a restart runs on lies in it, unused until then.
+        std::uint32_t extra_from = kGcRestartWindow + sizeof(restart_table);
+        for (std::uint32_t i = 0; i < restart_count; ++i)
+            if (restart_table[i].source != 0)
+                extra_from = std::max(extra_from, restart_table[i].source + restart_table[i].length);
+        extra_from = (extra_from + GC_STATE_BLOCK_BYTES - 1) & ~(GC_STATE_BLOCK_BYTES - 1);
+        std::string in_the_way;
+        const std::uint32_t extra_end =
+            plugin_clear_of(kGcRestartEnd, GC_STATE_EXTRA_END, in_the_way) ? GC_STATE_EXTRA_END : kGcRestartEnd;
+        state_extra_bytes = extra_from < extra_end ? extra_end - extra_from : 0;
+        // It is emptied at the jump, from this very stack.
+        const auto stack = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+        if (stack >= extra_from && stack < extra_end) {
+            state_extra_bytes = 0;
+            logf("GameCube: a save state leaves out the Wii's extra memory: RiftWii's stack is there (0x%08x)\n",
+                 static_cast<unsigned>(stack));
+        }
+        state_extra = extra_from;
+        start.add(state_extra);
+        start.add(state_extra_bytes);
+        auto* const state = static_cast<gc_state*>(staged(state_addr));
+        state->magic = GC_STATE_MAGIC;
+        state->start[0] = start.sums[0];
+        state->start[1] = start.sums[1];
+        state->work = state_work_addr;
+        state->pieces = state_pieces_addr;
+        state->piece_count = static_cast<std::uint32_t>(state_file.pieces.size());
+        state->file_sectors = state_file.sectors;
+        state->extra = state_extra;
+        state->extra_bytes = state_extra_bytes;
+        std::memcpy(staged(state_pieces_addr), state_file.pieces.data(),
+                    state_file.pieces.size() * sizeof(gc_state_piece));
+        static_cast<gc_rt_cold*>(staged(cold_addr))->state = state_addr;
+        logf("GameCube: Save states are on: L, R, Z and Down save, L, R, Z and Up load (%u MB file in %u piece(s), "
+             "start %08x%08x, state 0x%08x; the Wii's extra memory from 0x%08x on, %u KB, is watched)\n",
+             static_cast<unsigned>(state->file_sectors / 2048), state->piece_count, state->start[0], state->start[1],
+             state_addr, state_extra, static_cast<unsigned>(state_extra_bytes / 1024));
+    }
+#endif
     const std::uint32_t mem2_card_bytes = card_hooked ? card_reserved : 0;
     const std::uint32_t mem2_from = mem2.body - mem2_card_bytes;
     std::vector<std::uint8_t> mem2_image;
@@ -5642,6 +6036,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // A loader can have no card functions of its own (EA's loader, for
     // example). Count an ELF's hooks only if its table made it into the game.
     const bool card_connected = main_card_hooked || (ctx->programs != 0 && card_hooked);
+    // The last line the SD card can take on this: cheats and a pack's memory
+    // patches go in later, and the crash record keeps what they leave.
+    logf("GameCube: text at 0x%08x and 0x%08x (%s, %s) was %08x %08x on load and %08x %08x with RiftWii's own "
+         "changes, before any cheats and pack patches. The IOS guard is %s.\n",
+         kIosCounter, line_end, code.has(kIosCounter) ? "present" : "absent", code.has(line_end) ? "present" : "absent",
+         loaded_counter, loaded_end, code.at(kIosCounter), code.at(line_end), ctx->guard_addr ? "on" : "off");
     // The console's TV format the game reads (0x800000CC): its own region
     // always, even in PAL 60: the VI it sets up for that is the same, and
     // a game told PAL might pick its 576-line modes or refuse to start.
@@ -5669,7 +6069,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                                                          : "NTSC 480i");
     // Last, while the frame on screen is still the launch screen.
     gc_progress("Starting the game", 100);
-    if (uses_sd_card) record_card_connection(gc_card_off_path(image.id), card_connected);
+    // A menu without a card leaves no note: Home would tell the player the
+    // game couldn't save and ask for a problem report. It takes one away, as
+    // older versions left one here. A game whose card failed writes its note
+    // again when the menu starts it, and the player was asked about this one
+    // before the menu began.
+    if (uses_sd_card || menu_without_card)
+        record_card_connection(gc_card_off_path(image.id), card_connected || menu_without_card);
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
     rwp_sd_card card{};
@@ -5817,6 +6223,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         std::memcpy(reinterpret_cast<void*>(kGcRestartWindow), restart_table, sizeof(restart_table));
         DCFlushRange(reinterpret_cast<void*>(kGcRestartWindow), sizeof(restart_table));
     }
+#if GC_SAVE_STATES
+    // Emptied, so that a save can tell whether the game uses it. The heap
+    // that lay there is not needed any more either.
+    if (state_extra_bytes != 0) {
+        std::memset(reinterpret_cast<void*>(state_extra), 0, state_extra_bytes);
+        DCFlushRange(reinterpret_cast<void*>(state_extra), state_extra_bytes);
+    }
+#endif
     ICInvalidateRange(reinterpret_cast<void*>(0x80000000), kLoaderStart - 0x80000000);
     // A guard against anything done before the game's OSInit leaving the
     // blob believing an alarm is queued: OSInitAlarm empties the game's
@@ -5840,6 +6254,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         DCFlushRange(card, sizeof(*card));
     }
     DCFlushRange(ctx, sizeof(*ctx));
+    // The SD log is closed. Keep the same uncached view the crash handler
+    // reads, after the section copies, pack writes and last IOS requests.
+    auto* const cold = gc_cold(ctx);
+    for (unsigned i = 0; i < 8; ++i)
+        cold->counter_start[i] = load32((kIosCounter | 0x40000000u) + 4 * i);
+    DCFlushRange(cold->counter_start, sizeof(cold->counter_start));
     reinterpret_cast<void (*)()>(dol.entry)();
     return false;
 }

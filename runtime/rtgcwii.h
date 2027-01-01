@@ -178,6 +178,25 @@ struct rtgcwii {
     /* With usb_only, by Wii Remote number: the USB link it plays, 0: none
      * (rtgcwii_usb_place). */
     uint8_t usb_link[RTGCWII_CHANNELS];
+    /* RiftPlay (Wii netplay): the stand-in only feeds this console's shared
+     * Wii Remotes, which netplay reads through the pad code's hooks and
+     * sends to every console. A console shares its first Wii Remotes, so a
+     * controller in any port plays the lowest number that is free
+     * (rtgcwii_share_ports), and the game's own PADRead and SIProbe find
+     * every port empty, as another console's game knows nothing of them.
+     * The loader also leaves out the game's connect and extension callbacks
+     * (netplay tells every console's game the same). Loader-filled. */
+    uint32_t shared;
+    /* With shared, by Wii Remote number: the port it plays, plus one, 0:
+     * none (rtgcwii_share_ports). */
+    uint8_t shared_port[RTGCWII_CHANNELS];
+    /* Where KPAD keeps the button repeat the game asked for on each channel
+     * (KPADSetBtnRepeat's code): the delay and the pulse, 16 bits each. In a
+     * game without that function, whose KPAD never repeats, all four are
+     * no_repeat's address. Loader-filled, always (the pad code reads them
+     * unchecked). The stand-in counts for itself (rtdeliver.h). */
+    uint32_t kpad_repeat[RTGCWII_CHANNELS];
+    uint32_t no_repeat;  /* 0: no delay, no pulse */
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
@@ -186,6 +205,14 @@ struct rtgcwii {
  * `grace` ticks loses its channel's stand-in. A short gap (a wireless pad's
  * dropped report) never unplugs the player. */
 void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now);
+
+/* RiftPlay (rtgcwii.shared), before anything reads the ports: the four
+ * ports' statuses and w->extra put in the order of the Wii Remote numbers
+ * they play, so from here on port N is Wii Remote N as always. A controller
+ * keeps its number while it plays (a dropped report included); a new one
+ * takes the lowest number that no real controller and no other port holds.
+ * One with no number left is dropped. */
+void rtgcwii_share_ports(struct rtgcwii* w, uint8_t* status);
 
 #if RTGCWII_USB_ONLY
 /* Default's USB pads (usb_only), before rtgcwii_pads, which then plays
@@ -214,7 +241,7 @@ void rtgcwii_camera(struct rtgcwii* w, uint32_t channel, uint32_t mode);
 /* The stand-in's Wii Remote on `channel` in the build's shape (with a
  * Nunchuk, or sideways) at `now`, into `out`. The game's own KPAD read
  * takes the words (RTGCWII_TAKE_WORDS: newly pressed and let go against
- * what it last got) and the shake's step (RTGCWII_TAKE_STEP: its jump in
+ * what it last got, and the button repeat's bit in the held word) and the shake's step (RTGCWII_TAKE_STEP: its jump in
  * speed); a look takes neither and leaves them for that read: a raw report
  * (it has neither) takes 0, and the HOME Menu's stand-in's status in this
  * shape, whose buttons are its own, takes the step alone. Where the

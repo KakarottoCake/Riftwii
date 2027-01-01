@@ -48,6 +48,7 @@
 #include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/textlines.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/wbfspart.hpp"
 #include "riftwii/bnr.hpp"
@@ -146,6 +147,15 @@ std::unique_ptr<RvzImage> g_rvz;
 // still the same one.
 std::uint64_t g_stub_file_bytes = 0;
 Sha1Digest g_stub_digest{};
+// And whether a share session of this Play signed, or a reply's signature
+// was wrong: the game must not then be read over an unsigned one, after the
+// reload or when another cIOS slot is tried (#751). Only a new Play clears
+// it (open_share_game).
+bool g_play_signed = false;
+std::string signing_lost_error() {
+    return std::string("RVZ: ") +
+           tr("this SMB server needed signing earlier but does not use it now, so the game was not started");
+}
 std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
 VolumeFile g_rvz_volume_file;
@@ -166,26 +176,46 @@ public:
             return false;
         }
         netshare::Entry entry;
-        if (!client_->connect(game_.share, error) || !client_->stat(game_.path, entry, error)) return false;
+        const bool connected = client_->connect(game_.share, error);
+        note_signing();
+        if (!connected) return false;
+        if (!client_->stat(game_.path, entry, error)) {
+            note_signing();
+            return false;
+        }
         size_ = entry.size;
+        entry_ = entry;
         return true;
     }
+
+    // Whether the loader's own session signs (SMB signing, #715).
+    bool signing() const { return client_ && client_->signing_active(); }
+    // Whether reconnect found the server no longer signing after it had.
+    bool signing_lost() const { return signing_lost_; }
 
     // For after the network was stopped under the connection: its socket is
     // gone, and its number may already be a new socket's, so it is
     // forgotten rather than closed.
     // The file must still be the one the image's header and group table
-    // were read from: a share reports only names and sizes, so a file that
-    // changed size since is refused (the same size is the best this check
-    // can see).
+    // were read from: one whose size or write or change time (SMB's
+    // LastWriteTime and ChangeTime, NFS's time_modify) differs from the
+    // first stat's is refused (netshare::same_file).
     bool reconnect(std::string& error) {
-        const std::uint64_t opened_size = size_;
+        const netshare::Entry opened = entry_;
         if (transport_) transport_->release_socket();
         client_.reset();
         transport_.reset();
         if (!NetStart(error, true) || !connect(error)) return false;
-        if (size_ != opened_size) {
+        if (!netshare::same_file(opened, entry_)) {
             error = "the file changed on the share since it was opened";
+            return false;
+        }
+        // The image's header and group table came over a signing session, or a
+        // reply since was signed wrongly: an unsigned replacement must not
+        // stand in for it.
+        if (signed_once_ && !signing()) {
+            signing_lost_ = true;
+            error = "the share's new connection is not signed, and this game's has to be";
             return false;
         }
         return true;
@@ -197,16 +227,33 @@ public:
         if (!client_) return false;
         std::string error;
         if (client_->read(game_.path, offset, destination, length, error)) return true;
+        note_signing();
         logf("Network share: reading %s at 0x%llx failed (%s)\n", game_.path.c_str(),
              static_cast<unsigned long long>(offset), error.c_str());
         return false;
     }
 
     const netshare::Game& game() const { return game_; }
+    // The file as the loader's stat found it (its size and times).
+    const netshare::Entry& opened() const { return entry_; }
 
 private:
+    // Kept across reconnect, as the group table and header were read over a
+    // signed session, and for the whole Play, whose next cIOS slot opens the
+    // file anew (#751 review). Noted when a connection is made, and again
+    // when a stat or a read fails: a reply's signature can be wrong at any
+    // point, on a session that had not needed signing too.
+    void note_signing() const {
+        if (!client_->next_must_sign()) return;
+        signed_once_ = true;
+        g_play_signed = true;
+    }
+
     netshare::Game game_;
     std::uint64_t size_ = 0;
+    netshare::Entry entry_;
+    mutable bool signed_once_ = false;  // a session of this image signed, or stopped over signing
+    bool signing_lost_ = false;         // and reconnect found a session that did not
     std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
     mutable std::unique_ptr<netshare::Client> client_;
 };
@@ -650,8 +697,12 @@ bool lock_volumes(std::vector<MountedImageVolume>& volumes) {
     return true;
 }
 
+bool (*g_usb_search_stop)() = nullptr;  // SetUsbSearchStop
+bool g_usb_search_stopped = false;
+
 bool ensure_usb(std::string& error) {
     UsbLocked scan_locked;
+    g_usb_search_stopped = false;
     if (g_raw_mounted && (!g_usb_volumes.empty() || g_usb_raw_disc || !g_usb_wbfs.empty())) {
         g_usb_unreadable_devices.clear();
         return true;
@@ -717,6 +768,12 @@ bool ensure_usb(std::string& error) {
             devices[drives++] = devices[i];
         }
         if (drives != 0 || ready_limit->expired()) break;
+        if (g_usb_search_stop && g_usb_search_stop()) {
+            g_usb_search_stopped = true;
+            error = "the search for a USB drive was stopped";
+            logf("USB: the search for a drive was stopped, as something was opened; it is done again later\n");
+            return false;
+        }
         usleep(250000);
     } while (!ready_limit->expired());
     if (drives == 0) {
@@ -1092,11 +1149,19 @@ bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::F
 
 // The same for an RVZ, ISO or WBFS on a network share: the loader reads it
 // over its own connection, which starts the network if it is not up.
-bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
+// `must_sign`: this Play already read the game over a session that signed,
+// so one that does not is refused before anything of the image is read.
+bool open_share_rvz_reads(const netshare::Game& game, std::string& error, bool must_sign = false) {
     close_rvz_reads();
     auto source = std::make_shared<ShareFileSource>(game);
-    if (!NetStart(error, true) || !source->connect(error)) {
+    const bool connected = NetStart(error, true) && source->connect(error);
+    if (!connected) {
         error = game.share.label() + ": " + error;
+        return false;
+    }
+    if (must_sign && !source->signing()) {
+        error = signing_lost_error();
+        logf("%s\n", error.c_str());
         return false;
     }
     g_rvz_share = source;
@@ -1118,9 +1183,9 @@ bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
     return true;
 }
 
-// An RVZ game's reads, opened from wherever it is.
+// An RVZ game's reads for its launch, opened from wherever it is.
 bool open_game_rvz_reads(const ImageGame& game, const ImageVolume* volume, std::string& error) {
-    if (game.share) return open_share_rvz_reads(*game.share, error);
+    if (game.share) return open_share_rvz_reads(*game.share, error, g_play_signed);
     return open_rvz_reads(volume, game.path, error);
 }
 
@@ -1626,6 +1691,14 @@ const char* const kTitleFiles[] = {
     "sd:/config/titles.txt", "sd:/apps/usbloader_gx/titles.txt", "sd:/usb-loader/titles.txt",
 };
 
+std::vector<std::string> TitleListPaths(const std::string& lang) {
+    std::vector<std::string> paths = {TitlesPath(lang)};
+    const std::string english = TitlesPath("en");
+    if (paths.front() != english) paths.push_back(english);
+    for (const char* path : kTitleFiles) paths.push_back(path);
+    return paths;
+}
+
 bool less_folded(const std::string& a, const std::string& b) {
     const std::size_t n = std::min(a.size(), b.size());
     for (std::size_t i = 0; i < n; ++i) {
@@ -1671,9 +1744,7 @@ const TitleTable* titles() {
             logf("Titles: not downloaded now: the network is busy\n");
         }
     }
-    std::vector<std::string> paths = {TitlesPath(lang)};
-    if (lang != "en") paths.push_back(TitlesPath("en"));
-    for (const char* p : kTitleFiles) paths.push_back(p);
+    const auto paths = TitleListPaths(lang);
     for (const std::string& path : paths) {
         std::string text;
         if (!ReadWholeFile(path, text)) continue;
@@ -2571,7 +2642,7 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
     return true;
 }
 
-std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
+std::string rvz_warning(const ImageGame& game) {
     if (game.format != UsbImageFormat::Rvz) return std::string();
     if (gx_protected_game(game.id)) {
         // Serving an RVZ's reads means hooking the game's code, which these
@@ -2587,9 +2658,8 @@ std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
         return "This game overwrites the memory RiftWii needs to play it from an RVZ: it will likely freeze partway. "
                "Use a WBFS or ISO copy.";
     }
-    std::string text = "RVZ is experimental; if it fails, use a WBFS or ISO copy.";
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
-    text += " Play at your own risk:";
+    if (game.rvz_support != RvzSupport::AtOwnRisk) return std::string();
+    std::string text = tr("Play at your own risk:");
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
 }
@@ -2604,6 +2674,8 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error) {
 
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error) {
     out = ImageGame{};
+    // Every Play of a share's game starts here, before its first connection.
+    g_play_signed = false;
     if (!open_share_rvz_reads(share_game, error)) return false;
     const RvzHead head = g_rvz->head();
     const std::uint64_t file_bytes = g_rvz_file->size();
@@ -2669,6 +2741,10 @@ bool card_extents(const VolumeFile& file, std::vector<rt_rvz_extent>& out, std::
 // opened again for the group table and the apploader's reads.
 bool share_reconnect_for_launch(std::string& error) {
     if (g_rvz_share->reconnect(error)) return true;
+    if (g_rvz_share->signing_lost()) {
+        error = signing_lost_error();
+        return false;
+    }
     error = "RVZ: the network share could not be reached again: " + error;
     return false;
 }
@@ -2688,9 +2764,19 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
         error = "RVZ: the game's connection to the network share could not be opened: " + error;
         return false;
     }
+    // The game's connection must follow the loader's: a server that
+    // required signing for the loader's reads does not get an unsigned
+    // game connection because the second login happened to negotiate none.
+    if (g_rvz_share->signing() && !out.net.signing) {
+        logf("RVZ: the game's connection to the network share came up unsigned, although the share signs\n");
+        error = signing_lost_error();
+        net_close(out.net.socket);
+        out.net = netshare::StreamHandle{};
+        return false;
+    }
     // As reconnect: the file the game reads must still be the one the group
-    // table was made from.
-    if (out.net.size != g_rvz_share->size()) {
+    // table was made from, by its size and its times.
+    if (!netshare::same_file(g_rvz_share->opened(), out.net)) {
         error = "RVZ: the file changed on the network share since it was opened";
         net_close(out.net.socket);
         out.net = netshare::StreamHandle{};
@@ -2707,8 +2793,9 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     }
     out.on_net = true;
     g_share_stream_given = false;
-    logf("RVZ: the game reads %s over its own %s connection (socket %d)\n", game.path.c_str(),
-         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket));
+    logf("RVZ: the game reads %s over its own %s connection (socket %d)%s\n", game.path.c_str(),
+         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket),
+         out.net.signing ? ", its READs signed" : "");
     return true;
 }
 
@@ -2819,9 +2906,7 @@ bool GameTitleListed(const std::string& id, std::string& title) {
 std::string GameTitleOnCard(const std::string& id) {
     if (id.empty()) return std::string();
     const std::string lang = MenuLanguage();
-    std::vector<std::string> paths = {TitlesPath(lang)};
-    if (lang != "en") paths.push_back(TitlesPath("en"));
-    for (const char* p : kTitleFiles) paths.push_back(p);
+    const auto paths = TitleListPaths(lang);
     // Lists may name a game by its first four characters alone (GALE for
     // GALE01), which TitleTable::find falls back to.
     std::set<std::string> wanted = {id};
@@ -2956,6 +3041,66 @@ const D2xInfo* slot_info(int slot) {
     return nullptr;
 }
 
+namespace {
+
+// What the slot holds, for the check of the guide's four slots:
+// slot_infos lists every slot that has a title, read or not.
+D2xSlotStatus slot_status(int slot) {
+    for (const SlotInfo& s : slot_infos())
+        if (s.slot == slot) return d2x_slot_status(slot, true, s.read ? &s.info : nullptr);
+    return d2x_slot_status(slot, false, nullptr);
+}
+
+void set_setup_verdict(const std::vector<D2xSlotStatus>& statuses, CiosCheck& check) {
+    const D2xSetup setup = d2x_setup_verdict(statuses, check.behind);
+    if (setup == D2xSetup::OutOfDate) check.verdict = CiosCheck::Verdict::OutOfDate;
+    else if (setup == D2xSetup::Incomplete) check.verdict = CiosCheck::Verdict::Incomplete;
+}
+
+#ifdef RIFTWII_TEST_BUILD
+// Test builds only (docs/DEVELOPING.md): sd:/riftwii/test_cios.txt stands
+// in for the cIOS slots in the check before a game starts, so its reminder
+// can be seen in Dolphin, which has no cIOS, and in Gecko, whose slots
+// can't be read. One slot a line: "249 current", "251 old d2x v5",
+// "250 notd2x" or "248 empty".
+bool test_cios_check(CiosCheck& check) {
+    std::string text;
+    if (!ReadWholeFile("sd:/riftwii/test_cios.txt", text)) return false;
+    std::vector<D2xSlotStatus> statuses;
+    LineReader lines(text);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        D2xSlotStatus status;
+        char state[16] = "";
+        int name_at = 0;
+        if (std::sscanf(line.c_str(), "%d %15s %n", &status.slot, state, &name_at) < 2) continue;
+        const std::string word = state;
+        if (word == "current") {
+            status.state = D2xSlotState::Current;
+            status.name = kD2xWantedName;
+        } else if (word == "old") {
+            status.state = D2xSlotState::OutOfDate;
+            if (name_at > 0 && static_cast<std::size_t>(name_at) <= line.size()) status.name = line.substr(name_at);
+        } else if (word == "notd2x") {
+            status.state = D2xSlotState::NotD2x;
+        } else if (word == "empty") {
+            status.state = D2xSlotState::Empty;
+        } else {
+            continue;
+        }
+        if (check.slot == 0 && status.state != D2xSlotState::Empty) check.slot = status.slot;
+        statuses.push_back(status);
+    }
+    logf("cIOS: TEST BUILD: %u slots from test_cios.txt stand in for the NAND's\n",
+         static_cast<unsigned>(statuses.size()));
+    set_setup_verdict(statuses, check);
+    return true;
+}
+#endif
+
+}  // namespace
+
 bool d2x_slot_allowed(int slot, std::string& why) {
     const D2xInfo* info = slot_info(slot);
     if (info == nullptr || d2x_allowed(*info)) return true;  // not read: the check cannot tell
@@ -2973,6 +3118,9 @@ bool d2x_slot_allowed(int slot, std::string& why) {
 
 CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
     CiosCheck check;
+#ifdef RIFTWII_TEST_BUILD
+    if (test_cios_check(check)) return check;
+#endif
     if (running_in_dolphin()) return check;
     for (int slot : image_cios_order(game, chosen, uses_sd, riftwii_adapter)) {
         if (!slot_has_ticket(slot)) continue;
@@ -2984,11 +3132,17 @@ CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool
         // The slot the launch will take (activate_image_game's order).
         check.slot = slot;
         check.why.clear();
-        const D2xInfo* info = slot_info(slot);
-        if (info != nullptr && !d2x_current(*info)) {
-            check.verdict = CiosCheck::Verdict::OutOfDate;
-            check.name = d2x_name(*info);
+        // The four slots the guide fills, and the launch's own slot when it
+        // is another one: all on the latest d2x, or a reminder listing the
+        // ones that are not.
+        std::vector<D2xSlotStatus> statuses;
+        bool launch_slot_listed = false;
+        for (const int setup_slot : kD2xSetupSlots) {
+            statuses.push_back(slot_status(setup_slot));
+            if (setup_slot == slot) launch_slot_listed = true;
         }
+        if (!launch_slot_listed) statuses.push_back(slot_status(slot));
+        set_setup_verdict(statuses, check);
         return check;
     }
     // No slot to start on: refused when one was turned down; otherwise
@@ -3177,16 +3331,21 @@ bool mount_usb_files(std::string& error) {
     return ensure_usb(error);
 }
 
-bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)()) {
+void SetUsbSearchStop(bool (*stop)()) { g_usb_search_stop = stop; }
+bool usb_search_stopped() { return g_usb_search_stopped; }
+
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), bool keep_open) {
     out = ImageCatalog{};
     out.device = ImageDevice::Usb;
-    // A rescan must retry partitions that failed earlier, including after
-    // the player repairs the drive on a computer and plugs it back in.
-    unmount_usb_games();
-    // Close the drive picked last time and forget it, so the scan picks
-    // from the drives plugged in now rather than retrying only that one.
-    if (g_picked.open) picked_shutdown();
-    g_picked.known = false;
+    if (!keep_open || Settings().usb_games == "off") {
+        // A rescan must retry partitions that failed earlier, including after
+        // the player repairs the drive on a computer and plugs it back in.
+        unmount_usb_games();
+        // Close the drive picked last time and forget it, so the scan picks
+        // from the drives plugged in now rather than retrying only that one.
+        if (g_picked.open) picked_shutdown();
+        g_picked.known = false;
+    }
     // For setups that keep everything on the SD card: no USB drive is
     // looked for at all. The search waits up to 10 s for a drive to be
     // listed, and the GameCube adapter may start before the scan (StartScan
@@ -3246,6 +3405,13 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
         ScanUsbGcImages(out.games, &out.ciso, defer_listing);
     }
     if (defer_listing && defer_listing()) return true;
+    // Nothing but errors from a drive that was open before: it was unplugged
+    // meanwhile, and what it held is not to be forgotten.
+    if (keep_open && out.games.empty() && !failure.empty()) {
+        begin_image_cache_scan();
+        error = failure;
+        return false;
+    }
     finish_image_cache(ImageDevice::Usb);
     apply_titles(out);
     const std::string empty_drive = g_usb_volumes.empty() ? std::string("No Wii games on the WBFS drive") : std::string("No valid Wii images in wbfs or games on the USB partitions");
@@ -3297,23 +3463,25 @@ bool usb_is_raw_disc() {
     return g_usb_raw_disc;
 }
 
+void place_saved_wbfs_games(ImageCatalog& catalog) {
+    UsbLocked locked;
+    for (ImageGame& game : catalog.games) {
+        if (!game.from_saved_list || game.wbfs_slot < 0) continue;
+        for (const WbfsPartition& partition : g_usb_wbfs) {
+            // The names scan_usb_games gives the partitions.
+            const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
+            const std::string device = legacy ? "usb:" : "usb" + std::to_string(partition.partition) + ":";
+            if (usb_path_device(game.path) == device) game.wbfs_partition_lba = partition.lba;
+        }
+    }
+}
+
 bool open_saved_usb_games(ImageCatalog& catalog, std::string& error) {
     std::vector<ImageGame> games = std::move(catalog.games);
     // Everything a scan does before its first folder, and nothing after.
     const bool ok = scan_usb_games(catalog, error, [] { return true; });
     catalog.games = std::move(games);
-    if (ok) {
-        UsbLocked locked;
-        for (ImageGame& game : catalog.games) {
-            if (!game.from_saved_list || game.wbfs_slot < 0) continue;
-            for (const WbfsPartition& partition : g_usb_wbfs) {
-                // The names scan_usb_games gives the partitions.
-                const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
-                const std::string device = legacy ? "usb:" : "usb" + std::to_string(partition.partition) + ":";
-                if (usb_path_device(game.path) == device) game.wbfs_partition_lba = partition.lba;
-            }
-        }
-    }
+    if (ok) place_saved_wbfs_games(catalog);
     check_saved_usb_cios(catalog);
     logf("USB: %s; its %u game(s) are from the saved list\n", ok ? "the drive is open" : "the drive could not be opened",
          static_cast<unsigned>(catalog.games.size()));
@@ -3363,7 +3531,7 @@ bool open_saved_sd_games(ImageCatalog& catalog, std::string& error) {
     return true;
 }
 
-bool scan_sd_games(ImageCatalog& out, std::string& error) {
+bool scan_sd_games(ImageCatalog& out, std::string& error, bool (*stop)()) {
     out = ImageCatalog{}; out.device = ImageDevice::Sd;
     // For setups that keep every game on a USB drive: the card still serves packs,
     // themes, saves and logs, only the image scan is skipped. No status either, so
@@ -3378,9 +3546,14 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     if (!mount_image_volume(&sd_read, g_sd_volume, error)) { error = "SD has no readable FAT32 or NTFS volume: " + error; return false; }
     begin_image_cache_scan();
     walked_image_volume("sd:/");
-    std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
-    scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
-    ScanGcImages(out.games, &out.ciso, g_sd_volume.get());
+    std::string failure;
+    scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure, stop);
+    scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure, stop);
+    scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure, stop);
+    // Stopped: the images not reached yet are not gone from the cache.
+    if (stop && stop()) return true;
+    ScanGcImages(out.games, &out.ciso, g_sd_volume.get(), stop);
+    if (stop && stop()) return true;
     finish_image_cache(ImageDevice::Sd);
     apply_titles(out);
     out.status = out.games.empty() ? (failure.empty() ? "No valid Wii images under sd:/wbfs or sd:/games" : "No valid SD images: " + failure) : "SD: " + std::to_string(out.games.size()) + " valid game(s)";

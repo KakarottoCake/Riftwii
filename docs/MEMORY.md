@@ -189,8 +189,10 @@ before growing again. Equal-sized slots fit exactly; larger gaps split
 when enough remains for another block. This keeps large stretches together
 for temporary buffers such as the theme browser. Live buffers and malloc
 segments cannot move, so several gaps may still not fit one large request.
-The update pack uses `TryMem2Alloc` and `free` instead: its space goes back
-to malloc, not the menu list.
+Short-lived buffers (a NAND save's copy, CTGP-R's program) use
+`TryMem2Alloc` and `free` instead: their space goes back to malloc, not the
+menu list. The update pack is never held whole: it goes to the SD card as it
+downloads.
 
 In `Memory (label)` the MEM2 free count includes both the shared gap and
 released menu spans (including their headers). A separate line reports the
@@ -285,6 +287,25 @@ November 2611 the line was only `0x6C0` bytes into the scan stack, and
 moving the Wii Menu music thread's stack into the file gave back about
 30 KiB; at 2611-387 the test build had `0x6360` bytes of room left, which
 is why the launch's and the d2x SD reads' bounce buffers moved there.
+
+### The SD card's start-up buffer
+
+libogc's SD driver reads the card's list of features into a 64-byte
+buffer, `__sd0_functions`, as it starts the card. libogc's master says IOS
+has a bug with that kind of read (command type 1): it never ends when the
+buffer crosses a 4 KiB line. libogc 3.1.0 aligns the buffer to 32 bytes
+only, so any change to the code before it could move it across one.
+Build 2612-1772, a test build, had it at `0x80F9EFE0`, across `0x80F9F000`,
+and stopped on a black screen on a real Wii as it started the SD card,
+before `session.log` opened, which fits that bug. Dolphin starts the same
+build.
+
+`Makefile.sdbuffer` makes a copy of libogc with the buffer aligned to
+64 bytes, where it can't cross a line, for `riftwii.dol`, the channel's
+two forwarders and its installer. `tools/check_sd_buffer.py` fails the
+build of any of them when the buffer isn't on such a boundary. It takes no
+memory beyond up to 32 bytes of padding. RiftWii's own SD code
+(`wii/storage/sdio.cpp`, `runtime/`) reads with command type 3 only.
 
 ### Where the stash may load
 

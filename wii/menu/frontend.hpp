@@ -87,15 +87,20 @@ struct FrontendState {
     std::size_t usb_index = 0;
     std::size_t sd_index = 0;
     std::size_t channel_index = 0;
-    // Shown on the first press of Start for an RVZ: the plain "experimental"
-    // note, or the at-own-risk warning (with its reasons); the second press
-    // starts it.
+    // Shown on the first press of Start: a burned disc's warning, or an RVZ's
+    // when it may not play (with its reasons); the second press starts it.
     std::string launch_warning;
     bool warning_shown = false;
-    // launch_warning is the plain "RVZ is experimental" note, which the
-    // player may turn off (Don't show again). The menu offers the button only
-    // when it is also all the Start box holds (LaunchNote in rift_menu.cpp).
-    bool rvz_note_hideable = false;
+    // The incomplete-cheat warning the player chose to go on with, after the
+    // cheat file it was about: when another note asks for Start again, this
+    // one isn't asked twice. Cleared when a game is picked and when its
+    // Cheats page was open.
+    std::string cheat_warning_accepted;
+    // A start from the menu asked about cut-short cheats: the launch then
+    // leaves out one the player wasn't asked about (their cheat file gone
+    // since, and the game's other one used). Not set by a launch nobody can
+    // answer for (autorun, another loader).
+    bool cheat_warning_asked = false;
     // Picked at Start for a code mod: without RiftWii's extras (as the
     // mod's own loader would start it).
     bool code_build_plain = false;
@@ -130,7 +135,7 @@ void InitializeFrontend(FrontendState& state);
 // until removal or DI invalidation. Launches still perform their own fresh probe.
 void IdentifyDisc(FrontendState& state, void (*progress)(const char*) = nullptr);
 // A channel the system's own loader starts, with none of RiftWii's pad
-// code (main.cpp's StartChannel): one on the Wii's own NAND (Boot from:
+// code or cheats (main.cpp's StartChannel): one on the Wii's own NAND (Boot from:
 // Real NAND), or one on a WFS drive.
 inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
     if (!state.use_channel) return false;
@@ -138,6 +143,9 @@ inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
     return state.channel_index < state.channels.size() &&
            state.channels[state.channel_index].kind.kind == ChannelKind::Wfs;
 }
+
+// What Default of the game's Aspect ratio comes to (riftwii::default_aspect).
+std::string DefaultAspectFor(const FrontendState& state);
 
 void ResetPickedGame(FrontendState& state);
 void ResetGameWarning(FrontendState& state);

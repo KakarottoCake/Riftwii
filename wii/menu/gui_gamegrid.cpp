@@ -164,7 +164,7 @@ constexpr int kZoomDim = 175;
 
 // What the zoom shows: the front of the game's shelf box when one is kept
 // (128 x 176, sharper made large), else its cover (80 x 112). A box the
-// shelf has turned round (Up or Down) shows its back instead: the box's
+// shelf has turned round (Up) shows its back instead: the box's
 // own, or one made up from the cover as the shelf makes it up.
 struct ZoomArt {
     const u8* data = nullptr;
@@ -418,6 +418,7 @@ void GuiGameGrid::SetItems(const std::vector<GridItem>* list) {
     // A click not yet taken was an index into the old list: after a rescan
     // the same place is another game (the old grid stays live meanwhile).
     clicked = -1;
+    blockedMove = false;
     // A game being moved was an index into the old list as well: it goes
     // back (a rescan, another view).
     carryFrom = carryTo = -1;
@@ -684,6 +685,7 @@ void GuiGameGrid::Layout() {
 void GuiGameGrid::TurnPage(int delta) {
     const int target = page + delta;
     if (target < 0 || target >= Pages()) return;
+    ++moves;
     const int cols = Cols();
     const int row = (focus % kPerPage) / cols;
     // Not with a game picked up: the old page's picture (or its names,
@@ -1314,7 +1316,7 @@ void GuiGameGrid::Draw() {
     const int focusSlot = focus / kPerPage == page ? focus % kPerPage : -1;
     // A game picked up is the lit one, drawn last over the others.
     const int carrySlot = carryFrom >= 0 && carryTo / kPerPage == page ? carryTo % kPerPage : -1;
-    const int lit = carrySlot >= 0 ? carrySlot : hover >= 0 ? hover : (AnyPointer() ? -1 : focusSlot);
+    const int lit = carrySlot >= 0 ? carrySlot : hover >= 0 ? hover : (AnyPointer() || parked ? -1 : focusSlot);
     if (peek) DrawNeighbourPages(alpha);
     // Empty places first, then tiles, the lit one last so it sits on top.
     for (int i = 0; i < kPerPage; ++i) {
@@ -1536,6 +1538,7 @@ bool GuiGameGrid::LetterKeys(GuiTrigger* t) {
     const auto go = [&](int target) {
         if (target == focus) return;
         Focus(target);
+        ++moves;
         ShowLetter(target);
         shelfHover = -1;
         hover = -1;
@@ -1570,6 +1573,8 @@ bool GuiGameGrid::LetterKeys(GuiTrigger* t) {
     return true;
 }
 
+bool GuiGameGrid::LettersHeld(GuiTrigger* t) { return HeldLetterB(t); }
+
 bool GuiGameGrid::GenreKeys(GuiTrigger* t) {
     if (!genreKeys || t->chan < 0 || t->chan > 3 || !HeldLetterB(t)) return false;
     // L and R together are the screenshot combo (with Down), not a genre.
@@ -1598,6 +1603,12 @@ void GuiGameGrid::SetMovable(bool on, int fixed) {
         carryFrom = carryTo = -1;
         laidOut = false;
     }
+}
+
+bool GuiGameGrid::TakeBlockedMove() {
+    const bool blocked = blockedMove;
+    blockedMove = false;
+    return blocked;
 }
 
 bool GuiGameGrid::TakeMove(int& from, int& to) {
@@ -1669,19 +1680,28 @@ bool GuiGameGrid::CarryKeys(GuiTrigger* t, int shoulderPage) {
     }
     const int ch = t->chan;
     if (carryFrom < 0) {
-        if (!movable || shelf || !PressedA(t) || !HeldLetterB(t)) return false;
+        if (!PressedA(t) || !HeldLetterB(t)) return false;
         const bool pointing = t->wpad && t->wpad->ir.valid;
         int index = focus;
-        if (pointing) {
+        if (pointing && shelf) {
+            index = ShelfHit(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
+        } else if (pointing) {
             const int slot = SlotAt(static_cast<int>(t->wpad->ir.x), static_cast<int>(t->wpad->ir.y));
             if (slot < 0) return false;
             index = page * kPerPage + slot;
             carryX = t->wpad->ir.x;
             carryY = t->wpad->ir.y;
-        } else if (AnyPointer() || focus / kPerPage != page) {
+        } else if (AnyPointer() || (!shelf && focus / kPerPage != page)) {
             return false;
         }
-        if (index < fixedFirst || index >= Count()) return false;
+        if (index < 0 || index >= Count()) return false;
+        // A blocked pickup must not open the tile or jump a letter on B release.
+        if (!movable || shelf || index < fixedFirst) {
+            blockedMove = true;
+            LettersDone(t);
+            KeepFromSearch(t);
+            return true;
+        }
         carryFrom = carryTo = index;
         carryChan = ch;
         carryPointer = pointing;
@@ -1812,7 +1832,7 @@ void GuiGameGrid::Update(GuiTrigger* t) {
     if (GenreKeys(t)) return;
     if (LetterKeys(t)) return;
     if (shoulderPage != 0) {
-        if (shelf) ShelfStep(shoulderPage);
+        if (shelf) ShelfStepByButton(shoulderPage);
         else TurnPage(shoulderPage);
         hover = shelfHover = -1;
         return;
@@ -1848,6 +1868,7 @@ void GuiGameGrid::Update(GuiTrigger* t) {
     if (AnyPointer()) return;  // another channel points; it decides
     hover = -1;
     arrowHover = 0;
+    if (parked) return;  // Home's bar has the D-pad and A
     const int cols = Cols();
     const int slot = focus % kPerPage, column = slot % cols;
     int target = focus;

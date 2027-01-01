@@ -36,9 +36,11 @@ void* (*pending_job)(void*) = nullptr;
 // What the last net_sendto sent, and to whom, for the DNS server to answer.
 std::vector<std::uint8_t> last_sent;
 std::uint32_t last_destination = 0;
+std::vector<std::uint32_t> to_answer;  // the DNS servers whose answer is on its way
 std::vector<std::uint32_t> asked;  // every DNS server asked, in order
 // The DNS servers that answer (Reply::Dns); the others stay quiet.
 std::vector<std::uint32_t> answering;
+unsigned lost_questions = 0;  // the next ones to get lost on the way
 // Of those, the ones that answer "server failure", and the ones that
 // answer with an address on a private network (a captive portal).
 std::vector<std::uint32_t> failing;
@@ -187,13 +189,14 @@ int LWP_JoinThread(lwp_t, void**) {
 
 s32 net_close(s32) {
     ++closed;
+    to_answer.clear();
     return 0;
 }
 
 s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
     // Stop the hostile stream eventually so the old code fails assertions
     // rather than hanging the test runner. A real sender need never stop.
-    const bool silent_dns = reply == Reply::Dns && !answers(last_destination);
+    const bool silent_dns = reply == Reply::Dns && to_answer.empty();
     if (reply != Reply::Quiet && !silent_dns && received < 10000) {
         ++netsock_test_time;
         sockets[0].revents = POLLIN;
@@ -210,6 +213,10 @@ s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* to, socklen
     last_sent.assign(bytes, bytes + size);
     last_destination = ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr);
     if (reply == Reply::Dns || reply == Reply::DnsOtherSender) asked.push_back(last_destination);
+    if (lost_questions > 0)
+        --lost_questions;
+    else if (answers(last_destination))
+        to_answer.push_back(last_destination);
     return size;
 }
 
@@ -217,6 +224,10 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
     ++received;
     auto* from = reinterpret_cast<sockaddr_in*>(address);
     if (reply == Reply::Dns || reply == Reply::DnsOtherSender) {
+        if (!to_answer.empty()) {
+            last_destination = to_answer.front();
+            to_answer.erase(to_answer.begin());
+        }
         // The question sent, turned into an answer with one A record that
         // points back at the question's name.
         std::vector<std::uint8_t> answer = last_sent;
@@ -577,6 +588,217 @@ void test_unreachable_address_forgotten() {
     reply = Reply::Quiet;
 }
 
+// The public room list leaves a try after a few seconds: with the address
+// kept, a lost connection only showed as a connect that never ended, so no
+// try ever found it out. A connect stopped early keeps the address.
+u64 stop_connect_at = 0;
+riftwii::wii::NetServer stopped_server;
+void connect_job() {
+    std::string error;
+    riftwii::wii::SocketTransport transport;
+    expect(!transport.connect(stopped_server, 8000, error), "A stopped connect connected");
+}
+
+void test_stopped_connect_forgets_address() {
+    using namespace riftwii::wii;
+    for (const bool waited_long : {false, true}) {
+        reply = Reply::Dns;
+        answering = {kCloudflare};
+        fresh_network();
+        std::string error;
+        expect(ResolveServer("list.example", 443, stopped_server, error, true), "The name was not found");
+        // The Wi-Fi goes: no DNS server answers, and a connect just waits.
+        answering.clear();
+        mock_connect_result = -EINPROGRESS;
+        stop_connect_at = netsock_test_time + (waited_long ? 7000 : 1000);
+        mock_during_connect = [] {
+            if (netsock_test_time >= stop_connect_at) NetCancelBackground();
+        };
+        cleanup_calls.clear();
+        expect(NetRunInBackground(connect_job, true, false), "Could not start mock network job");
+        NetWaitForBackground();
+        mock_during_connect = nullptr;
+        mock_connect_result = 0;
+        expect(cleanup_calls.empty() && !NetDown(), "A stopped connect closed the network itself");
+        NetServer found;
+        expect(ResolveServer("list.example", 443, found, error, true) == !waited_long,
+               waited_long ? "An address that stayed silent for seconds was kept" : "A connect stopped early lost the address");
+        expect(NetDown() == waited_long, "The next try did not find the lost connection out");
+        netsock_test_time += 5000;
+        expect(NetStart(error, true), "The network did not start again");
+    }
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// However many public servers were left out already, a look-up that can be
+// stopped asks each once, and the one that last answered once more, and
+// knows within the room list's eight seconds.
+void test_lost_connection_found_in_time() {
+    using namespace riftwii::wii;
+    const std::vector<std::uint32_t> order = {kCloudflare, kCloudflareBackup, kGoogle, kGoogleBackup};
+    mock_gateway = 0xC0A80101u;
+    for (std::size_t skipped = 0; skipped < order.size(); ++skipped) {
+        reply = Reply::Dns;
+        answering = {order[skipped]};  // the ones before it get left out
+        fresh_network();
+        NetServer found;
+        std::string error;
+        expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+        answering.clear();
+        asked.clear();
+        cleanup_calls.clear();
+        const u64 started = netsock_test_time;
+        expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
+        expect(cleanup_calls == "handle;service;" && NetDown(), "The lost connection was not found out");
+        expect(netsock_test_time - started <= 7700, "Finding the lost connection out took too long");
+        expect(asked.size() == order.size() + 2, "A server was asked too often, or not at all");
+        netsock_test_time += 5000;
+        expect(NetStart(error, true), "The network did not start again");
+    }
+    mock_gateway = 0;
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// The public servers go silent on a network that works: the router still
+// finding the name, or a server whose five minutes ran out during the
+// check, keeps it open.
+void test_working_network_stays_open() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    mock_gateway = 0xC0A80101u;
+    answering = {mock_gateway};
+    cleanup_calls.clear();
+    expect(ResolveServer("list.example", 443, found, error, true), "The router's answer was not taken");
+    expect(cleanup_calls.empty() && !NetDown(), "A network whose router finds names was closed");
+
+    // The same for a server typed into the Wii's settings, and for the
+    // router after that server answered without an address.
+    for (const bool typed_in_fails : {false, true}) {
+        answering = {kCloudflare};
+        fresh_network();
+        expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+        nand_config = typed_dns_config();
+        answering = {kSavedDnsServer};
+        if (typed_in_fails) {
+            answering.push_back(mock_gateway);
+            failing = {kSavedDnsServer};
+        }
+        cleanup_calls.clear();
+        const u64 started = netsock_test_time;
+        expect(ResolveServer("list.example", 443, found, error, true), "The answer of a typed-in server or the router was not taken");
+        expect(cleanup_calls.empty() && !NetDown(), "A network whose typed-in server finds names was closed");
+        expect(netsock_test_time - started <= 7000, "The typed-in server was asked too late");
+        nand_config.clear();
+        failing.clear();
+    }
+
+    // One that answers without an address finds nothing, but shows that the
+    // connection works.
+    answering = {kCloudflare};
+    fresh_network();
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    answering = failing = {mock_gateway};
+    cleanup_calls.clear();
+    expect(!ResolveServer("list.example", 443, found, error, true), "A failed answer gave an address");
+    expect(cleanup_calls.empty() && !NetDown(), "A network whose router answers was closed");
+    failing.clear();
+
+    // An address on a private network does not keep a later, usable one out,
+    // and is still taken when it is the only one.
+    for (const bool router_too : {true, false}) {
+        answering = {kCloudflare};
+        fresh_network();
+        expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+        nand_config = typed_dns_config();
+        answering = private_answer = {kSavedDnsServer};
+        if (router_too) answering.push_back(mock_gateway);
+        expect(ResolveServer("list.example", 443, found, error, true) &&
+                   found.ip == (router_too ? kAnsweredAddress : 0xC0A80101u),
+               "The wrong one of two addresses was taken");
+        nand_config.clear();
+        private_answer.clear();
+    }
+
+    // Where the public servers never answered nothing is checked, so the
+    // router gets its full wait straight away.
+    answering.clear();
+    fresh_network();
+    expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
+    expect(std::count(asked.begin(), asked.end(), mock_gateway) == 2, "The router was not asked its usual two times");
+    mock_gateway = 0;
+
+    // A look-up with no short wait asks every public server once more, not
+    // only the one that answered last, unless all were just asked.
+    answering = {kGoogle};
+    fresh_network();
+    // Leaves Cloudflare's two out from here on.
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    answering = {kGoogleBackup};
+    lost_questions = 2;  // to Google's two
+    cleanup_calls.clear();
+    ResolveServer("after.example", 80, found, error);
+    expect(cleanup_calls.empty() && !NetDown(), "A public server that answers was not asked once more");
+    // It is the one that answered last now, and has the second chance.
+    lost_questions = 1;
+    asked.clear();
+    ResolveServer("list.example", 443, found, error, true);
+    expect(std::count(asked.begin(), asked.end(), kGoogleBackup) == 2 && cleanup_calls.empty() && !NetDown(),
+           "The server that answered the check had no second chance");
+
+    answering = {kGoogle};
+    fresh_network();
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    // Cloudflare's marks (1.5 s and 3 s after the start) run out while
+    // Google's servers are asked.
+    netsock_test_time += 298000;
+    answering = {kCloudflare};
+    cleanup_calls.clear();
+    mock_connect_result = -EHOSTUNREACH;
+    SocketTransport transport;
+    expect(!transport.connect(found, 1000, error), "An unreachable server connected");
+    mock_connect_result = 0;
+    expect(cleanup_calls.empty() && !NetDown(), "A server whose mark ran out was not asked");
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// Where only one public server can be reached, a question lost on the way
+// to it does not close a network that works.
+void test_lost_question_keeps_network() {
+    using namespace riftwii::wii;
+    for (const std::uint32_t only : {kCloudflare, kGoogle}) {
+        for (const bool can_stop : {false, true}) {
+            reply = Reply::Dns;
+            answering = {only};
+            fresh_network();
+            NetServer found;
+            std::string error;
+            expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+            cleanup_calls.clear();
+            // Twice: a server that answered in the end is not left out of
+            // the next look-up, which has a second chance again.
+            for (int i = 0; i < 2; ++i) {
+                lost_questions = 1;
+                ResolveServer("list.example", 443, found, error, can_stop);
+                expect(lost_questions == 0, "No question was lost");
+                expect(cleanup_calls.empty() && !NetDown(), "One lost question closed a working network");
+            }
+            asked.clear();
+            expect(ResolveServer("list.example", 443, found, error, can_stop) && asked.size() == 1 && asked[0] == only,
+                   "The server that answered in the end was left out");
+        }
+    }
+    NetStop();
+    reply = Reply::Quiet;
+}
+
 // With no Wi-Fi the menu tries every so often for as long as it is open:
 // the log (which goes into problem reports) says so once, and says when
 // it is back.
@@ -696,8 +918,17 @@ void test_lost_connection_reconnects() {
     // server) never closes them: the home network can still be up.
     answering.clear();
     cleanup_calls.clear();
-    expect(!ResolveServer("room.example", 0, found, error, true), "A name was found with no server answering");
+    expect(!ResolveServer("room.example", 0, found, error, true, true), "A name was found with no server answering");
     expect(cleanup_calls.empty() && !NetFailed(), "A room's failed look-up closed the network under the room");
+
+    // One that only has to stop when told (the public room list's) finds a
+    // lost connection out, with one quick question to the router.
+    asked.clear();
+    mock_gateway = 0xC0A80101u;
+    expect(!ResolveServer("list.example", 443, found, error, true), "A name was found with no server answering");
+    expect(cleanup_calls == "handle;service;" && NetFailed(), "A stoppable look-up missed the lost connection");
+    expect(std::count(asked.begin(), asked.end(), mock_gateway) == 1, "The router was not asked just once");
+    mock_gateway = 0;
 
     // A network that never let the public servers answer is not judged by
     // them: a failed lookup there leaves the network up.
@@ -724,6 +955,10 @@ int main() {
     test_player_start_stops_menu_retry();
     test_home_names_stay_home();
     test_unreachable_address_forgotten();
+    test_stopped_connect_forgets_address();
+    test_lost_connection_found_in_time();
+    test_lost_question_keeps_network();
+    test_working_network_stays_open();
     test_failures_logged_once();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();

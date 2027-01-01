@@ -69,7 +69,12 @@ inline s32 net_setsockopt(s32, int, int, const void*, std::size_t) { return 0; }
 inline s32 net_fcntl(s32, int, u32) { return 0; }
 // What a TCP connect returns (0: connected).
 inline s32 mock_connect_result = 0;
-inline s32 net_connect(s32, const sockaddr*, socklen_t) { return mock_connect_result; }
+// Called at each try, for a test that cancels the job meanwhile.
+inline void (*mock_during_connect)() = nullptr;
+inline s32 net_connect(s32, const sockaddr*, socklen_t) {
+    if (mock_during_connect != nullptr) mock_during_connect();
+    return mock_connect_result;
+}
 inline s32 net_send(s32, const void*, s32 size, int) { return size; }
 inline s32 net_recv(s32, void*, s32, int) { return 0; }
 

@@ -182,6 +182,8 @@ void IdentifyDisc(FrontendState& state, void (*progress)(const char*)) {
 
 // Even an unsuccessful pick drops the last tile's choices and compiled mod.
 void ResetPickedGame(FrontendState& state) {
+    state.cheat_warning_accepted.clear();
+    state.cheat_warning_asked = false;
     state.profile_key.clear();
     state.profile_name.clear();
     state.has_compiled = false;
@@ -190,7 +192,6 @@ void ResetPickedGame(FrontendState& state) {
 
 void ResetGameWarning(FrontendState& state) {
     state.launch_warning.clear();
-    state.rvz_note_hideable = false;
     state.warning_shown = false;
 }
 
@@ -252,14 +253,6 @@ bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const
     return true;
 }
 
-// Don't show again on the plain RVZ note at Start (rift_menu.cpp) keeps
-// rvz_note = off in settings.txt.
-static bool RvzNoteOff() {
-    const auto& other = Settings().other;
-    const auto it = other.find("rvz_note");
-    return it != other.end() && it->second == "off";
-}
-
 // The USB game the games screen hands over: index into the catalog.
 bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) {
     ResetPickedGame(state);
@@ -282,9 +275,7 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     state.game_revision = g.revision;
     state.game_disc_number = g.disc_number;
     state.disc_status = "USB: " + (g.display.empty() ? g.title : g.display) + "  (" + g.id + ")";
-    state.launch_warning = rvz_warning(g, RvzNoteOff());
-    // Only the plain note can be turned off: it is gone without it.
-    state.rvz_note_hideable = !state.launch_warning.empty() && rvz_warning(g, true).empty();
+    state.launch_warning = rvz_warning(g);
     // A short note for logs; the menu shows translated setup advice.
     if (state.usb_catalog.cios == CiosReadiness::Missing)
         state.disc_status += "  [no cIOS: install d2x for USB boot]";
@@ -293,15 +284,12 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     return true;
 }
 
-// The note at Start for a GameCube game from an RVZ (wii/launch/gclaunch.hpp),
-// as rvz_warning gives a Wii game's: experimental, and at the player's own
-// risk when check_rvz says so, with its reasons.
-static std::string GcRvzWarning(const ImageGame& game, bool plain_note_off = false) {
-    if (game.format != UsbImageFormat::Rvz) return std::string();
-    std::string text = tr("RVZ is experimental for GameCube games; if it fails, use an ISO copy.");
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
-    text += " ";
-    text += tr("Play at your own risk:");
+// The warning at Start for a GameCube game from an RVZ (wii/launch/gclaunch.hpp),
+// as rvz_warning gives a Wii game's: only when check_rvz says it plays at the
+// player's own risk, with its reasons.
+static std::string GcRvzWarning(const ImageGame& game) {
+    if (game.format != UsbImageFormat::Rvz || game.rvz_support != RvzSupport::AtOwnRisk) return std::string();
+    std::string text = tr("Play at your own risk:");
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
 }
@@ -312,10 +300,7 @@ bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
     if (!check_image_game(state.sd_catalog.games[index], error)) return false;
     state.use_usb = false; state.use_sd = true; state.use_channel = false; state.use_share = false; state.usb_index = 0; state.sd_index = index;
     const ImageGame& g = state.sd_catalog.games[index];
-    const bool note_off = RvzNoteOff();
-    state.launch_warning = g.gamecube ? GcRvzWarning(g, note_off) : rvz_warning(g, note_off);
-    const std::string without_note = g.gamecube ? GcRvzWarning(g, true) : rvz_warning(g, true);
-    state.rvz_note_hideable = !state.launch_warning.empty() && without_note.empty();
+    state.launch_warning = g.gamecube ? GcRvzWarning(g) : rvz_warning(g);
     state.warning_shown = false;
     state.game_id=g.id; state.disc_title=g.title; state.disc_status="SD: "+(g.display.empty() ? g.title : g.display)+"  ("+g.id+")";
     state.game_revision=g.revision; state.game_disc_number=g.disc_number;
@@ -336,6 +321,7 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
         error = "no such channel";
         return false;
     }
+    if (!open_saved_channel(state.channels[index], error)) return false;
     const NandChannel& channel = state.channels[index];
     if (!channel.playable) {
         error = tr("This game's data was removed from the Wii, so it can't start.");

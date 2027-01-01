@@ -58,7 +58,7 @@ CAPS = {
     "padan": 12288,
     "padpn": 17664,
     "padc": 40448,
-    "padac": 27392,
+    "padac": 27456,
     "padw": 53248,
     "padaw": 40960,
     "padsw": 53504,

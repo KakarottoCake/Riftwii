@@ -93,14 +93,36 @@ bool music_read_playlist(std::FILE* file, std::string& text) {
     return true;
 }
 
-bool music_try_song_batch(std::size_t& remaining, const std::function<bool()>& play_next) {
+void music_begin_scan(MusicScan& scan, std::size_t song_count) {
+    scan = MusicScan{};
+    scan.remaining = song_count;
+}
+
+bool music_try_song_batch(MusicScan& scan, const std::vector<std::string>& songs, std::size_t& song_at,
+                          const MusicPlayer& play) {
     constexpr std::size_t kMaxSongTries = 8;
-    for (std::size_t tries = 0; tries < kMaxSongTries && remaining > 0; ++tries) {
-        --remaining;
-        if (play_next()) {
-            remaining = 0;
+    if (songs.empty()) scan.remaining = 0;
+    std::size_t tries = 0;
+    while (scan.remaining > 0) {
+        if (song_at >= songs.size()) song_at = 0;
+        const std::string& song = songs[song_at];
+        if (scan.mp3_unavailable && music_format(song) == MusicFormat::Mp3) {
+            --scan.remaining;
+            ++song_at;
+            continue;
+        }
+        // Checked after the skipping, so a list with only skipped songs left
+        // ends here rather than in one more call.
+        if (tries == kMaxSongTries) return false;
+        --scan.remaining;
+        ++tries;
+        const MusicTry result = play(song);
+        if (result == MusicTry::Playing) {
+            scan.remaining = 0;
             return true;
         }
+        if (result == MusicTry::Mp3Unavailable) scan.mp3_unavailable = true;
+        ++song_at;
     }
     return false;
 }

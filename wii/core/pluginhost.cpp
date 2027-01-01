@@ -76,7 +76,7 @@ int32_t NetResolve(const char* name, uint32_t* ip) {
     if (name == nullptr || ip == nullptr) return 0;
     NetServer server;
     std::string why;
-    if (!ResolveServer(name, 0, server, why, true)) {
+    if (!ResolveServer(name, 0, server, why, true, true)) {
         logf("Network: %s\n", why.c_str());
         return 0;
     }
@@ -95,7 +95,7 @@ int32_t HttpGet(const char* url, uint8_t* buffer, uint32_t capacity, uint32_t* l
     // The test build only: a list on the card stands in for the store's or
     // the mods' (Dolphin tests of list fields the published list does not
     // have yet).
-    const char* local_list = std::strcmp(url, "https://riftwii.github.io/apps/apps.json") == 0   ? "sd:/riftwii/test_apps.json"
+    const char* local_list = std::strcmp(url, "https://apps.riftwii.com/apps.json") == 0        ? "sd:/riftwii/test_apps.json"
                              : std::strcmp(url, "https://riftwii.com/mods/mods.json") == 0       ? "sd:/riftwii/test_mods.json"
                                                                                                  : nullptr;
     // A mod's picture (tools/mod_list.py's icons/ folder) from

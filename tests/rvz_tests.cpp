@@ -9,9 +9,11 @@
 #include "riftwii/hook.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/smbsign.hpp"
 #include "riftwii/source.hpp"
 #include "riftwii/wiicrypt.hpp"
 #include "rt_hook.h"
+#include "rtsign.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1283,6 +1285,25 @@ struct NetworkReply {
 NetworkReply g_network;
 constexpr std::uint32_t kNetFd = 12;
 
+// SMB signing (#715): when on, the runtime's SMB2 connection gets the
+// loader's CMAC context, and the fake share checks each READ's signature
+// with the menu's own signing code (src/net/smbsign.cpp, a separate
+// implementation) and signs its final replies with it.
+struct NetSigning {
+    bool on = false;
+    riftwii::netshare::SmbKey key{};
+    rtaes_cmac context{};
+    unsigned checked = 0;     // signed READs the share accepted
+    unsigned bad = 0;         // READs that came unsigned or wrongly signed
+    bool tamper = false;      // flip a data byte after signing
+    bool unsigned_reply = false;
+};
+NetSigning g_signing;
+
+rtaes_cmac* NetSignContext(std::uint32_t protocol) {
+    return g_signing.on && protocol == RTNET_SMB2 ? &g_signing.context : nullptr;
+}
+
 // The offset and length the READ on the wire asks for: SMB2's READ body
 // (count at 4, offset at 8, little endian), NFS's READ4args at the end of
 // the call (offset, then count, big endian).
@@ -1342,6 +1363,10 @@ void NetAppendSmbReply(std::uint32_t status, bool interim) {
         reply[70] = 80;
         NetPutLe32(reply, 72, static_cast<std::uint32_t>(data.size()));
         std::copy(data.begin(), data.end(), reply.begin() + 84);
+        if (g_signing.on && !g_signing.unsigned_reply) {
+            riftwii::netshare::smb2_sign(reply.data() + 4, reply.size() - 4, g_signing.key);
+            if (g_signing.tamper) reply[reply.size() - 1] ^= 1;
+        }
     }
     g_network.reply.resize(start + reply.size());
     std::copy(reply.begin(), reply.end(), g_network.reply.begin() + start);
@@ -1504,6 +1529,19 @@ std::int32_t NetworkIoctlv(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t 
         g_async_result = static_cast<std::int32_t>(count);
         if (g_network.sent.size() == g_network.state->net_request_len) {
             EXPECT_TRUE(std::equal(g_network.sent.begin(), g_network.sent.end(), g_network.state->net_request));
+            if (g_signing.on && g_network.state->net.protocol == RTNET_SMB2) {
+                const bool flagged = (g_network.sent[4 + 16] & 8) != 0;
+                if (flagged && riftwii::netshare::smb2_signature_valid(g_network.sent.data() + 4,
+                                                                      g_network.sent.size() - 4, g_signing.key)) {
+                    ++g_signing.checked;
+                } else {
+                    ++g_signing.bad;
+                }
+            } else if (g_network.state->net.protocol == RTNET_SMB2) {
+                // Without signing the request is as it always was.
+                EXPECT_EQ(g_network.sent[4 + 16] & 8, 0);
+                for (unsigned i = 0; i < 16; ++i) EXPECT_EQ(g_network.sent[4 + 48 + i], 0);
+            }
             NetBuildReply();
         }
         return 0;
@@ -1540,12 +1578,14 @@ void TestRuntimeNetwork() {
         Hangup, PollEventError, PollInvalid, PollError, PollQueueError, SendQueueError,
         PartialSendQueueError, RecvQueueError,
         EarlyEmpty, Unwanted, UnwantedDeadline, LastMillisecond,
-        HangupWithReply, HangupEmpty, HangupAgain, TwoReads, Encrypted, Count
+        HangupWithReply, HangupEmpty, HangupAgain, TwoReads, Encrypted, Tampered, UnsignedReply, Count
     };
     for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
         for (int index = 0; index < static_cast<int>(Reply::Count); ++index) {
             const auto kind = static_cast<Reply>(index);
             if (kind == Reply::Interim && protocol != RTNET_SMB2) continue;
+            const bool signature_case = kind == Reply::Tampered || kind == Reply::UnsignedReply;
+            if (signature_case && (!g_signing.on || protocol != RTNET_SMB2)) continue;
             // Repeat across the low time-base word's wrap, as on a running Wii.
             for (const std::uint32_t start : {0u, 0xF0000000u}) {
                 const int before = g_failures;
@@ -1583,6 +1623,8 @@ void TestRuntimeNetwork() {
                 st.net.protocol = protocol;
                 st.net.socket = 5;
                 st.net.fh_len = 28;
+                st.net.sign = NetSignContext(protocol);
+                st.net.sign_hook = st.net.sign != nullptr ? rtsign_hook : nullptr;
                 g_network = NetworkReply{};
                 g_network.state = &st;
                 g_network.data.resize(31 * 1024);
@@ -1591,6 +1633,8 @@ void TestRuntimeNetwork() {
                 }
                 g_network.silent = kind == Reply::Silent;
                 g_network.closed = kind == Reply::Closed;
+                g_signing.tamper = kind == Reply::Tampered;
+                g_signing.unsigned_reply = kind == Reply::UnsignedReply;
                 if (kind == Reply::Slow) g_network.recv_delay_ms = 9000;
                 if (kind == Reply::SendSlow) g_network.send_delay_ms = 9000;
                 if (kind == Reply::RecvAgain) g_network.recv_waits = 1;
@@ -1699,6 +1743,7 @@ void TestRuntimeNetwork() {
                 const bool refused_before_send = kind == Reply::PollQueueError || kind == Reply::SendQueueError;
                 if (refused_before_send || kind == Reply::PartialSendQueueError) failure = -22;
                 if (kind == Reply::RecvQueueError) failure = -1;
+                if (signature_case) failure = RTNET_ERR_SIGNATURE;
                 // Two READs: a disc read across the pieces' seam at 16 KiB.
                 const std::uint32_t read_bytes = kind == Reply::TwoReads ? 0x6000 : 0x400;
                 const auto result = RuntimeRead(ctx, 0, read_bytes, out);
@@ -1940,6 +1985,8 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
     st.net.protocol = protocol;
     st.net.socket = 5;
     st.net.fh_len = 28;
+    st.net.sign = NetSignContext(protocol);
+    st.net.sign_hook = st.net.sign != nullptr ? rtsign_hook : nullptr;
     g_card.clear();
     const auto extents = Place(g_card, table.entries, 64, 1000, 0);
     st.table_extent_count = static_cast<std::uint32_t>(extents.size());
@@ -2390,24 +2437,44 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
     rt_host_rvz_ticks = 0;
 }
 
-void TestNetworkStreams() {
-    for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
-        for (const char* name : {"iso", "wbfs"}) {
-            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, false, true);
-        }
-        for (const char* name : {"iso", "wbfs", "none-128k.rvz", "zstd-32k-l19.rvz",
-                                 "zstd-128k-l5.rvz", "zstd-256k-l22.rvz", "zstd-2m-l3.rvz"}) {
-            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ);
-        }
-        CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ);
-        CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097);
-        CheckNetworkStream("zstd-32k-l19.rvz", protocol, RTNET_MAX_READ, 4097);
-        for (const char* name : {"iso", "wbfs", "zstd-32k-l19.rvz", "zstd-128k-l5.rvz", "none-128k.rvz"}) {
-            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, true);
-        }
-        CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ, true);
-        CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097, true);
+void TestNetworkStreams(std::uint32_t protocol) {
+    for (const char* name : {"iso", "wbfs", "none-128k.rvz", "zstd-32k-l19.rvz",
+                             "zstd-128k-l5.rvz", "zstd-256k-l22.rvz", "zstd-2m-l3.rvz"}) {
+        CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ);
     }
+    CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ);
+    CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097);
+    CheckNetworkStream("zstd-32k-l19.rvz", protocol, RTNET_MAX_READ, 4097);
+    for (const char* name : {"iso", "wbfs", "zstd-32k-l19.rvz", "zstd-128k-l5.rvz", "none-128k.rvz"}) {
+        CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, true);
+    }
+    CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ, true);
+    CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097, true);
+}
+
+// The network cases in parts of similar length, which ctest runs side by
+// side (CMakeLists.txt): one after another they took a minute. A part with
+// `interleaved` set is that one disc, read by several streams in turn.
+struct NetworkPart {
+    const char* name;
+    std::uint32_t protocol;
+    const char* interleaved;
+};
+constexpr NetworkPart kNetworkParts[] = {
+    {"smb2", RTNET_SMB2, nullptr},
+    {"smb2_iso", RTNET_SMB2, "iso"},
+    {"smb2_wbfs", RTNET_SMB2, "wbfs"},
+    {"nfs4", RTNET_NFS4, nullptr},
+    {"nfs4_iso", RTNET_NFS4, "iso"},
+    {"nfs4_wbfs", RTNET_NFS4, "wbfs"},
+};
+// Everything else: the image reader, and the runtime off the card and USB.
+constexpr char kLocalPart[] = "local";
+
+bool KnownPart(const std::string& part) {
+    if (part == kLocalPart) return true;
+    return std::any_of(std::begin(kNetworkParts), std::end(kNetworkParts),
+                       [&part](const NetworkPart& network) { return part == network.name; });
 }
 
 void TestRuntime() {
@@ -2432,22 +2499,51 @@ void TestRuntime() {
     CheckRuntime(kDiscName, true, 37, false, true);
 }
 
+void TestNetworkPart(const NetworkPart& network) {
+    if (network.interleaved != nullptr) {
+        CheckNetworkStream(network.interleaved, network.protocol, RTNET_MAX_READ, RTNET_MAX_READ, false, true);
+    } else {
+        TestNetworkStreams(network.protocol);
+    }
+}
+
+// Runs `test` again with SMB signing (#715): every READ signed and every
+// reply checked. TestRuntimeNetwork also sends tampered and unsigned
+// replies, which must break the connection.
+template <typename Test>
+void WithSigning(const Test& test) {
+    g_signing.on = true;
+    for (std::uint8_t i = 0; i < 16; ++i) g_signing.key[i] = static_cast<std::uint8_t>(0x30 + i * 5);
+    rtaes_cmac_setup(&g_signing.context, g_signing.key.data());
+    test();
+    EXPECT_TRUE(g_signing.checked > 0);
+    EXPECT_EQ(g_signing.bad, 0u);
+    std::cout << "RVZ network signing: " << g_signing.checked << " signed READs checked" << std::endl;
+    g_signing = NetSigning{};
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "usage: rvz_tests <tests/fixtures>" << std::endl;
+    // Without a part, all of them run.
+    const bool everything = argc == 2;
+    const std::string part = argc == 3 ? argv[2] : "";
+    if (!everything && !KnownPart(part)) {
+        std::cerr << "usage: rvz_tests <tests/fixtures> [part]" << std::endl;
         return 2;
     }
     g_dir = argv[1];
-    TestSha1();
-    TestUnpackWindows();
-    TestImages();
-    TestStub();
-    TestVerdicts();
-    TestDamage();
-    TestHostile();
-    TestDiscImage();
+    const bool local = everything || part == kLocalPart;
+    if (local) {
+        TestSha1();
+        TestUnpackWindows();
+        TestImages();
+        TestStub();
+        TestVerdicts();
+        TestDamage();
+        TestHostile();
+        TestDiscImage();
+    }
     // The runtime keeps 32-bit addresses, so its tests need memory below
     // 4 GiB, which not every host gives (macOS has no way to ask for it).
     // The image tests above have run and still count.
@@ -2455,9 +2551,16 @@ int main(int argc, char** argv) {
         std::cerr << "no memory below 4 GiB on this host; skipping the runtime tests" << std::endl;
         return g_failures == 0 ? 77 : 1;  // 77: ctest counts the run skipped, not passed
     }
-    TestRuntime();
-    TestRuntimeNetwork();
-    TestNetworkStreams();
+    if (local) {
+        TestRuntime();
+        TestRuntimeNetwork();
+        WithSigning([] { TestRuntimeNetwork(); });
+    }
+    for (const NetworkPart& network : kNetworkParts) {
+        if (!everything && part != network.name) continue;
+        TestNetworkPart(network);
+        if (network.protocol == RTNET_SMB2) WithSigning([&network] { TestNetworkPart(network); });
+    }
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

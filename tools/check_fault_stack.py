@@ -46,9 +46,11 @@ def check_stack(elf, objdump, header):
     if margin < 128:
         raise ValueError(f"Crash stack margin is only {margin} bytes; at least 128 are required")
     bca_used, _ = maximum("fault_on_ioctl")
+    clock_used, _ = maximum("fault_on_clock")
     print(f"Crash stack: {used} C bytes + {linkage} linkage + {margin} margin = {stack_bytes}")
     print("Longest path: " + " -> ".join(path))
     print(f"BCA hook: {bca_used + 64} bytes on the game's stack, including its trampoline")
+    print(f"Freeze watch: {clock_used + 16} bytes on the game's stack, including its trampoline")
 
 
 def main():

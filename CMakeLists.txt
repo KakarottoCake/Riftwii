@@ -6,8 +6,8 @@ cmake_minimum_required(VERSION 3.20)
 # after it adds the number of commits since that release (2610-123 is 123
 # commits on). Makefile.wii counts them from RIFTWII_BASE_TAG, the release's
 # git tag. A new release: its YYMM here and its tag there (then -0 builds).
-project(Riftwii VERSION 2612 LANGUAGES C CXX)
-set(RIFTWII_BASE_TAG "v2611-361")
+project(Riftwii VERSION 2701 LANGUAGES C CXX)
+set(RIFTWII_BASE_TAG "v2612-1679")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -62,7 +62,7 @@ target_compile_options(zstddec PRIVATE -w)
 # The resident runtime is built with its RVZ code (RT_RVZ): the tests cover
 # both blobs' logic, and without an RVZ state the RVZ code stays out of the
 # way. Its Zstandard is the host library here.
-add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c runtime/rtwnet.c
+add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtsign.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c runtime/rtwnet.c
     runtime/resident/rt_hook.c runtime/resident/rt_zstd.c runtime/vsd/vsd_hook.c runtime/gc/gc_rvz.c)
 target_sources(riftwii_runtime PRIVATE runtime/rtbytes.h runtime/rtppc.h)
 target_include_directories(riftwii_runtime PUBLIC runtime runtime/resident runtime/vsd PRIVATE vendor-zstd runtime/gc)
@@ -86,10 +86,14 @@ target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motion
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
 
-target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp)
+target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
 target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
+# netshare_ntlm.c calls back into the share client (its random source and
+# session key), so linkers that read static libraries once, in order (GNU
+# ld), need riftwii again after netshare_vendor.
+target_link_libraries(netshare_vendor INTERFACE riftwii)
 if(WIN32)
     target_link_libraries(riftwii PRIVATE ws2_32)
 endif()
@@ -264,7 +268,7 @@ if(BUILD_TESTING)
     # Offline tool tests and host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ingame_mem1 mod_list release_notes)
+        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes sd_buffer waitfor)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
@@ -362,6 +366,15 @@ if(BUILD_TESTING)
     target_link_libraries(meetsession_tests PRIVATE riftwii)
     target_compile_options(meetsession_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME meetsession COMMAND meetsession_tests)
+    # The public room list's turn on the network's thread: it waits for the
+    # update pack and stops the jobs that can be stopped.
+    add_executable(roomfetch_tests tests/roomfetch_tests.cpp wii/online/roomfetch.cpp)
+    target_include_directories(roomfetch_tests BEFORE PRIVATE tests/meetsession_mock)
+    target_include_directories(roomfetch_tests PRIVATE include wii/online)
+    find_package(Threads REQUIRED)
+    target_link_libraries(roomfetch_tests PRIVATE riftwii Threads::Threads)
+    target_compile_options(roomfetch_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME roomfetch COMMAND roomfetch_tests)
     # The in-memory HTTP client's body limits, against a fragmented response.
     add_executable(httpmem_tests tests/httpmem_tests.cpp wii/online/httpmem.cpp)
     target_include_directories(httpmem_tests PRIVATE tests/netsock_mock tests/wii_mock wii/online)
@@ -581,6 +594,21 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(emulatorcovers_prepare PROPERTIES FIXTURES_SETUP emulatorcovers_card)
     set_tests_properties(emulatorcovers_restart PROPERTIES FIXTURES_REQUIRED emulatorcovers_card)
+    # The Ogg player's thread against a pretend mixer and decoder (#939): a
+    # song's end, pauses near it, and a looping song.
+    add_executable(oggplayer_tests tests/oggplayer_tests.cpp vendor-libgui/source/oggplayer.c)
+    target_include_directories(oggplayer_tests PRIVATE tests/ogg_mock vendor-libgui/source)
+    # The third-party player casts its file callbacks to Tremor's types.
+    target_compile_options(oggplayer_tests PRIVATE -Wall -Wextra -Werror -Wno-cast-function-type)
+    add_test(NAME oggplayer COMMAND oggplayer_tests)
+    # The menu's video code after a launch reset the graphics chip (#951).
+    # libwiigui's input.h and gui.h are left out by their own include guards.
+    add_executable(menuvideo_tests tests/menuvideo_tests.cpp vendor-libgui/source/video.cpp)
+    target_include_directories(menuvideo_tests PRIVATE tests/menuvideo_mock vendor-libgui/source wii/core)
+    target_compile_definitions(menuvideo_tests PRIVATE _INPUT_H_ LIBWIIGUI_H)
+    # libwiigui's own code has a variable it never uses.
+    target_compile_options(menuvideo_tests PRIVATE -Wall -Wextra -Werror -Wno-unused-variable)
+    add_test(NAME menuvideo COMMAND menuvideo_tests)
     # The loading/copying light, including timer failures and shutdown.
     add_executable(disclight_tests tests/disclight_tests.cpp wii/core/disclight.cpp)
     target_include_directories(disclight_tests PRIVATE tests/disclight_mock wii/core)
@@ -620,11 +648,11 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
-    foreach(suite gclan meet menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
+    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare smbsign seedfile ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage gcstate padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout barfocus)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")
-            target_include_directories(netcrypt_tests PRIVATE runtime/gc vendor-bearssl/inc vendor-bearssl/src
+            target_include_directories(netcrypt_tests PRIVATE runtime runtime/gc vendor-bearssl/inc vendor-bearssl/src
                 plugins/netplay plugins/common)
             target_sources(netcrypt_tests PRIVATE runtime/netcrypt.c runtime/gc/gc_netplay.c src/net/netkeys.cpp
                 plugins/netplay/session.cpp
@@ -648,7 +676,7 @@ if(BUILD_TESTING)
             target_link_libraries(${suite}_tests PRIVATE ZLIB::ZLIB)
         endif()
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage")
+        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage" OR suite STREQUAL "gcstate")
             target_include_directories(${suite}_tests PRIVATE runtime/gc)
         endif()
         # The adapter's ports in a GameCube game: its port-filling half
@@ -671,7 +699,15 @@ if(BUILD_TESTING)
             target_include_directories(${suite}_tests PRIVATE runtime vendor-zstd)
             target_link_libraries(${suite}_tests PRIVATE zstddec)
             add_test(NAME ${suite} COMMAND ${suite}_tests "${CMAKE_SOURCE_DIR}/tests/fixtures")
-        elseif(suite STREQUAL "compat" OR suite STREQUAL "rvz" OR suite STREQUAL "vcdiff" OR suite STREQUAL "stash" OR suite STREQUAL "plugin")
+        elseif(suite STREQUAL "rvz")
+            # The parts of tests/rvz_tests.cpp, so that its minute of work
+            # is spread over the processor's cores.
+            add_test(NAME rvz COMMAND rvz_tests "${CMAKE_SOURCE_DIR}/tests/fixtures" local)
+            foreach(part smb2 smb2_iso smb2_wbfs nfs4 nfs4_iso nfs4_wbfs)
+                add_test(NAME rvz_${part} COMMAND rvz_tests "${CMAKE_SOURCE_DIR}/tests/fixtures" ${part})
+                set_tests_properties(rvz_${part} PROPERTIES SKIP_RETURN_CODE 77)
+            endforeach()
+        elseif(suite STREQUAL "compat" OR suite STREQUAL "vcdiff" OR suite STREQUAL "stash" OR suite STREQUAL "plugin")
             add_test(NAME ${suite} COMMAND ${suite}_tests "${CMAKE_SOURCE_DIR}/tests/fixtures")
         elseif(suite STREQUAL "vsd")
             add_test(NAME ${suite} COMMAND ${suite}_tests)

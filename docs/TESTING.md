@@ -83,8 +83,23 @@ For things that worked, a short "works" with the game, where it ran from
   you use.
 - [ ] **Aspect ratio** (Settings): 16:9 and 4:3 menus, on a Wii U's TV
   and a Wii's.
-- [ ] **Themes** (Settings > Theme): Default, Midnight, Bookshelf and
-  Indigo, each with its own colours and pictures (and music, where it has
+- [ ] **Picture shape on a Wii U** set to 16:9, with Settings > Aspect ratio
+  on Game's own and Widescreen menu on Automatic: a Virtual Console game and
+  a GameCube game (Mario Kart: Double Dash!!; Super Mario Sunshine has no
+  16:9) on Default, and a Wii game (New Super Mario Bros. Wii) with Aspect
+  ratio 4:3, each with bars at the sides; the same on 16:9, filling the
+  screen; the menu fills the screen again after each, and so does the Wii
+  Menu. The bars also come with the menu on a cIOS (Settings > Menu IOS).
+  The loading screen after Play keeps the menu's shape: the TV switches as
+  the game starts (earlier only for a GameCube game that needs the USB drive,
+  or when IOS can't be told to keep the hardware access: the log says so).
+  A launch called off at a question (a mod whose files are missing) leaves
+  the menu as it was.
+  Then Widescreen menu on 4:3 gives the menu itself the bars; a Wii game
+  with Aspect ratio 16:9, the Homebrew Channel and the Wii Menu started
+  from it don't have them.
+- [ ] **Themes** (Settings > Theme): Default, RiftWii, Midnight,
+  Bookshelf and Indigo, each with its own colours and pictures (and music, where it has
   some). Theme updates come with app updates.
 - [ ] **Transitions**: opening a game, Settings and a channel zooms and
   slides smoothly, with no freeze.
@@ -110,9 +125,13 @@ For things that worked, a short "works" with the game, where it ran from
   Power off.
 - [ ] **Power button**: the console's and a Wii Remote's turn the Wii off.
 - [ ] **Look for games again** (Settings) finds a game you just copied.
+- [ ] At a second start, Home shows the whole library at once, with
+      installed channels, WADs and emulator games, and a game picked in the
+      first seconds opens at once. A game copied to a drive or deleted from
+      it on a computer joins or goes a little later by itself.
 - [ ] With **Look for games at start** off (Settings > Drives), a restart
-      shows the same games without reading the USB drive, and a USB game
-      still opens and starts.
+      shows the same library without reading the USB drive or the SD card's
+      WADs and channels, and a USB game still opens and starts.
 - [ ] **Two USB drives** (Wii U: a drive in each port, or port 2 alone):
   the menu and the game read the drive with the games.
 - [ ] **Credits and license** (Settings) opens and scrolls.

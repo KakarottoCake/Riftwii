@@ -69,13 +69,39 @@ bool wii_button(const std::string& word, GcShape shape, std::uint32_t& out) {
     return look_up(kRemote, word, out);
 }
 
-// `shake` with its options (`burst 11 speed 8 strength 3.0`) into `layout`;
-// false with `why` for options it can't use. `word` starts with "shake ".
-bool shake_options(const std::string& word, GcLayout& layout, std::string& why) {
-    std::vector<std::string> parts;
+const char* section_name(GcShape shape) {
+    switch (shape) {
+    case GcShape::Classic: return "classic";
+    case GcShape::Nunchuk: return "nunchuk";
+    case GcShape::Sideways: return "sideways";
+    case GcShape::Pointing: return "pointing";
+    }
+    return "";
+}
+
+// A `shake` word's parts after "shake": which hands it shakes (kGcLayoutShake's
+// bits) from a first `remote` or `nunchuk`, which is taken off, and the
+// options that follow left in `parts`; false with `why` for the Nunchuk in a
+// form without one.
+bool shake_hands(const std::string& word, GcShape shape, std::uint32_t& hands, std::vector<std::string>& parts,
+                 std::string& why) {
     WordReader words(word.substr(5));
     std::string part;
     while (words.next(part)) parts.push_back(part);
+    hands = kGcLayoutShake;
+    if (parts.empty() || (parts[0] != "remote" && parts[0] != "nunchuk")) return true;
+    if (parts[0] == "nunchuk" && shape != GcShape::Nunchuk) {
+        why = std::string("`shake nunchuk`: the ") + section_name(shape) + " form has no Nunchuk";
+        return false;
+    }
+    hands = parts[0] == "remote" ? kGcLayoutShakeRemote : kGcLayoutShakeNunchuk;
+    parts.erase(parts.begin());
+    return true;
+}
+
+// The shake's options (`burst 11 speed 8 strength 3.0`, by word) into
+// `layout`; false with `why` for options it can't use.
+bool shake_options(const std::vector<std::string>& parts, GcLayout& layout, std::string& why) {
     if (parts.size() % 2 != 0) {
         why = "the shake's options come in pairs (`burst 11`, `speed 8`, `strength 3.0`)";
         return false;
@@ -119,16 +145,6 @@ bool shake_options(const std::string& word, GcLayout& layout, std::string& why) 
     layout.shake_hz = hz;
     layout.shake_tenths = tenths;
     return true;
-}
-
-const char* section_name(GcShape shape) {
-    switch (shape) {
-    case GcShape::Classic: return "classic";
-    case GcShape::Nunchuk: return "nunchuk";
-    case GcShape::Sideways: return "sideways";
-    case GcShape::Pointing: return "pointing";
-    }
-    return "";
 }
 
 // The form's two stick jobs: the control stick's as built, then the C-stick's.
@@ -596,21 +612,24 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
             if (word.empty()) continue;  // a stray comma (`y = 1,`)
             named_any = true;
             std::uint32_t value = 0;
-            if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0 && context != nullptr) {
-                // Options for the whole layout from a context's section would
-                // hold even where the context isn't kept (past the first four;
-                // GitHub CodeRabbit): the shake plays, its options don't.
-                notes.push_back(where + "the shake's options go on the plain section's line; here it shakes as the "
-                                        "layout's shake does");
-                value = kGcLayoutShake;
-            } else if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0) {
-                // The shake with its options (part 3), for the whole layout.
+            if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0) {
+                // The shake with the hand it moves and its options (part 3),
+                // which are for the whole layout.
+                std::vector<std::string> options;
                 std::string why;
-                if (!shake_options(word, layout, why)) {
+                if (!shake_hands(word, shape, value, options, why)) {
+                    notes.push_back(where + why);
+                    usable = false;
+                } else if (context != nullptr && !options.empty()) {
+                    // Options for the whole layout from a context's section would
+                    // hold even where the context isn't kept (past the first four;
+                    // GitHub CodeRabbit): the shake plays, its options don't.
+                    notes.push_back(where + "the shake's options go on the plain section's line; here it shakes as the "
+                                            "layout's shake does");
+                } else if (!shake_options(options, layout, why)) {
                     notes.push_back(where + why);
                     usable = false;
                 }
-                value = kGcLayoutShake;
             } else if (shape != GcShape::Classic && word.compare(0, 8, "gesture ") == 0) {
                 // A recorded motion (part 4): its number in the layout's list, plus 1.
                 const std::string name = trimmed_lower(word.substr(8));

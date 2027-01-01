@@ -50,7 +50,7 @@ struct CompiledMod {
     // game's private/wii/data/<code>), empty = none: the runtime serves the
     // game's downloadable content from it.
     std::string dlc_dir;
-    std::vector<std::string> notes;  // one line per folder, patched file and memory patch, for the log
+    std::vector<std::string> notes;  // for the log: per folder, patched file, memory patch and ambiguous name
     std::vector<std::string> warnings;  // from the package parser
     std::vector<MissingModInput> missing_inputs;
     // The game's executable, when a patch names the bare file "main.dol"

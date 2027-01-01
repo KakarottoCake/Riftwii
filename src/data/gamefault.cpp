@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gamefault.hpp"
+#include "riftwii/symsearch.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/timetext.hpp"
 
 #include <cstdio>
 #include <ctime>
 
+#include "fault/fault_hook.h"
 #include "rtfault.h"
 
 namespace riftwii {
@@ -57,8 +59,12 @@ bool describe_game_fault(const std::uint8_t* bytes, std::size_t size, std::strin
     const std::uint8_t* game = bytes + offsetof(rtfault_record, game);
     const std::string id = text_field(game, 6);
 
-    text = "The game crashed: " + (id.empty() ? std::string("unknown game") : id) + " (disc " +
-           std::to_string(game[6]) + ", version " + std::to_string(game[7]) + "), under RiftWii " +
+    const bool froze = exception == RTFAULT_FREEZE;
+    const auto own_word = [&word](std::size_t index) { return word(offsetof(rtfault_record, reserved) + index * 4); };
+
+    text = froze ? "The game stood still in RiftPlay: " : "The game crashed: ";
+    text += (id.empty() ? std::string("unknown game") : id) + " (disc " + std::to_string(game[6]) + ", version " +
+            std::to_string(game[7]) + "), under RiftWii " +
            text_field(bytes + offsetof(rtfault_record, riftwii), RTFAULT_VERSION_BYTES) + "\n";
     const std::uint32_t ticks = word(offsetof(rtfault_record, ticks_per_second));
     if (ticks != 0) {
@@ -69,10 +75,38 @@ bool describe_game_fault(const std::uint8_t* bytes, std::size_t size, std::strin
         if (const std::tm* t = std::gmtime(&when)) format_time(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", *t);
         text += std::string("When: ") + buf + " (the console's clock)\n";
     }
-    text += std::string("What: ") + exception_name(exception) + " (exception " + std::to_string(exception) + ") at " +
-            hex(srr0);
-    if (exception == RTFAULT_DSI) text += std::string((dsisr & 0x02000000u) ? ", writing to " : ", reading from ") + hex(dar);
-    text += "\n";
+    if (froze) {
+        text += "What: no shared update for " + std::to_string(RT_FAULT_FREEZE_SECONDS) + " seconds after update " +
+                std::to_string(own_word(RTFAULT_FREEZE_WATCH + RT_FAULT_WATCH_UPDATE)) + "; the game thread is at " +
+                hex(srr0) + "\n";
+        text += "RiftPlay:";
+        for (unsigned i = 0; i < RTFAULT_FREEZE_WATCH_WORDS; ++i) text += " " + hex(own_word(RTFAULT_FREEZE_WATCH + i));
+        text += "\nGraphics chip: " + hex(own_word(RTFAULT_FREEZE_CHIP)) + "\nGame thread (state, suspended, queue, mutex):";
+        for (unsigned i = 0; i < RTFAULT_FREEZE_THREAD_WORDS; ++i) text += " " + hex(own_word(RTFAULT_FREEZE_THREAD + i));
+        const auto frame = [&word](unsigned index) { return word(offsetof(rtfault_record, frames) + index * 4); };
+        const auto marker = frame(RTFAULT_FP_MARK);
+        if (word(offsetof(rtfault_record, frame_count)) <= RTFAULT_FP_MARK &&
+            (marker & ~RTFAULT_FP_VALID) == RTFAULT_FP_MAGIC) {
+            const auto owner = frame(RTFAULT_FP_OWNER);
+            text += "\nFP owner " + hex(owner);
+            if (!(marker & RTFAULT_FP_VALID)) text += " (context has no saved FP state)";
+            else text += owner == own_word(RT_FAULT_WATCH_THREAD) ? " (live)" : " (saved)";
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned index = RTFAULT_FP_VALUES + i * 2;
+                text += "  F" + std::to_string(i < 2 ? i : i + 27) + " " + hex(frame(index)) + hex(frame(index + 1));
+            }
+        }
+        text += "\n";
+    } else if (exception == RTFAULT_PROGRAM && word(offsetof(rtfault_record, code_count)) == RTFAULT_CODE_WORDS &&
+               word(offsetof(rtfault_record, code) + 4 * 4) == kPanicTrap) {
+        text += "What: a check of the game's own failed and it stopped itself (OSPanic) at " + hex(srr0) + "\n";
+    } else {
+        text += std::string("What: ") + exception_name(exception) + " (exception " + std::to_string(exception) +
+                ") at " + hex(srr0);
+        if (exception == RTFAULT_DSI)
+            text += std::string((dsisr & 0x02000000u) ? ", writing to " : ", reading from ") + hex(dar);
+        text += "\n";
+    }
     text += "SRR0 " + hex(srr0) + "  SRR1 " + hex(word(offsetof(rtfault_record, srr1))) + "  DSISR " + hex(dsisr) +
             "  DAR " + hex(dar) + "\n";
     text += "LR " + hex(word(offsetof(rtfault_record, lr))) + "  CR " + hex(word(offsetof(rtfault_record, cr))) +

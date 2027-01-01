@@ -81,6 +81,46 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
     }
 }
 
+#ifndef RT_PAD_FORM_GAMECUBE
+void rtgcwii_share_ports(struct rtgcwii* w, uint8_t* status) {
+    /* Entry 0 is an empty port, entry N port N, as shared_port has them. */
+    uint8_t ports[(1u + RTGCWII_CHANNELS) * RTGCWII_PAD_BYTES];
+    uint32_t c, k, port;
+    uint32_t waiting = 0; /* ports whose controller has no number yet, one bit each */
+#ifndef GCAD_ADAPTER_ONLY /* the adapter's controllers have no extra buttons */
+    uint8_t extra[1u + RTGCWII_CHANNELS];
+    extra[0] = 0;
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) extra[1u + c] = w->extra[c];
+#endif
+    for (k = 0; k < sizeof(ports); ++k) ports[k] = k < RTGCWII_PAD_BYTES ? 0u : status[k - RTGCWII_PAD_BYTES];
+    ports[RTSRC_PAD_ERR] = 0xFF; /* PAD_ERR_NO_CONTROLLER */
+    for (port = 1; port <= RTGCWII_CHANNELS; ++port)
+        if (ports[port * RTGCWII_PAD_BYTES + RTSRC_PAD_ERR] == 0) waiting |= 1u << port;
+    /* Who keeps a number: a controller still plugged in, or gone for less
+     * than the grace period, unless a real one has taken the number. */
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) {
+        port = w->shared_port[c];
+        if (((w->slot.real >> c) & 1u) || !(((waiting >> port) | (w->slot.present >> c)) & 1u))
+            w->shared_port[c] = 0;
+        else
+            waiting &= ~(1u << port);
+    }
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) {
+        port = w->shared_port[c];
+        if (port == 0 && waiting != 0 && !((w->slot.real >> c) & 1u)) {
+            while (!((waiting >> port) & 1u)) ++port;
+            w->shared_port[c] = (uint8_t)port;
+            waiting &= ~(1u << port);
+        }
+#ifndef GCAD_ADAPTER_ONLY
+        w->extra[c] = extra[port];
+#endif
+        for (k = 0; k < RTGCWII_PAD_BYTES; ++k)
+            status[c * RTGCWII_PAD_BYTES + k] = ports[port * RTGCWII_PAD_BYTES + k];
+    }
+}
+#endif
+
 #if RTGCWII_USB_ONLY
 uint32_t rtgcwii_usb_port(const struct rtgcwii* w, uint32_t channel) {
     uint32_t p;
@@ -168,7 +208,7 @@ void rtgcwii_classic(struct rtgcwii* w, uint32_t channel, uint32_t* hold, uint32
         return;
     }
     *hold = w->hold[channel];
-    rtdeliver_take(&w->deliver, channel, w->src.samples[channel], *hold, trig, release);
+    *hold = rtdeliver_take(&w->deliver, channel, w->src.samples[channel], *hold, trig, release);
     rtgcwii_classic_axes(w, channel, axes);
 }
 
@@ -194,7 +234,7 @@ void rtgcwii_wii_remote(struct rtgcwii* w, uint32_t channel, uint32_t now, struc
     if (!rtslot_on(&w->slot, channel)) return;
     out->hold = w->hold[channel];
     if (takes & RTGCWII_TAKE_WORDS)
-        rtdeliver_take(&w->deliver, channel, w->src.samples[channel], out->hold, &out->trig, &out->release);
+        out->hold = rtdeliver_take(&w->deliver, channel, w->src.samples[channel], out->hold, &out->trig, &out->release);
     rtgcwii_sample(w, channel, &p);
 #ifdef RT_PAD_FORM_POINTING
     (void)now;
@@ -313,6 +353,7 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
         {
 #ifdef RT_PAD_FORM_NUNCHUK
             int32_t acc[3], fs[3], shake[3] = {0, -RTHOME_AXIS_FULL, 0};  /* never tilted */
+            int32_t fs_shake[3] = {0, -RTHOME_AXIS_FULL, 0};
             (void)tilt;
 #else
             int32_t acc[3], fs[3], shake[3] = {tilt[0], tilt[1], tilt[2]};
@@ -326,7 +367,8 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
             if (gesture & RTSHAPE_GESTURE_REMOTE) rtdeliver_put_acc(e + 2, acc);
             else if (shaking != 0) rtdeliver_put_acc(e + 2, shake);
             /* The Nunchuk's part, where the sample has it: zeros, except
-             * while the shake swings it with the Wii Remote (rtshape_nunchuk).
+             * while a shake swings it (rtshape_nunchuk), with the Wii Remote
+             * or alone.
              * The stand-in's slot never had a real Nunchuk, so the game has
              * no calibration for one: any other steady value reads as the
              * Nunchuk moving. Batman: The Brave and the Bold's heavy attack
@@ -337,7 +379,8 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
             if (n == RTDELIVER_WPAD_FS_BYTES) {
                 for (k = 42; k < 48; ++k) e[k] = 0;
                 if (gesture & RTSHAPE_GESTURE_NUNCHUK) rtdeliver_put_acc(e + 42, fs);
-                else if (shaking == 2) rtdeliver_put_acc(e + 42, shake);
+                else if (rtshape_shake_at(&w->shape, RTSHAPE_NUNCHUK_HAND(channel), now, i * sample_ticks, fs_shake) == 2)
+                    rtdeliver_put_acc(e + 42, fs_shake);
             }
 #else
             (void)fs;
@@ -368,7 +411,9 @@ uint32_t rtgcwii_motor_source(const struct rtgcwii* w, uint32_t slot, int classi
         return ((w->src.present >> slot) & 1u) && port < RTGCWII_CHANNELS ? RTGCWII_MOTOR_PORT(port) : RTGCWII_MOTOR_NONE;
     }
 #endif
-    return ((w->src.present >> slot) & 1u) ? RTGCWII_MOTOR_PORT(slot) : RTGCWII_MOTOR_NONE;
+    if (!((w->src.present >> slot) & 1u)) return RTGCWII_MOTOR_NONE;
+    /* RiftPlay: the port that plays this number (none any more: no motor). */
+    return w->shared ? RTGCWII_MOTOR_PORT(0u) + w->shared_port[slot] - 1u : RTGCWII_MOTOR_PORT(slot);
 }
 
 struct rtgcwii_motor_steps rtgcwii_motor(struct rtgcwii* w, uint32_t slot, uint32_t command, int allowed,

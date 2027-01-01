@@ -295,6 +295,66 @@ void insert_in_section(CheatBlocks& into, const CheatBlocks& from, std::size_t m
 
 }  // namespace
 
+namespace {
+
+// Where `word` next is in `name` from `from`, ASCII case ignored (names come
+// from downloaded files in whatever encoding, so other bytes must be the
+// same); npos when not.
+// Reads in place: it runs for thousands of names at each key.
+std::size_t find_word(const std::string& name, const std::string& word, std::size_t from) {
+    const auto same = [](char a, char b) { return ascii_lower(a) == ascii_lower(b); };
+    const auto at = std::search(name.begin() + static_cast<std::ptrdiff_t>(from), name.end(),
+                                word.begin(), word.end(), same);
+    return at == name.end() ? std::string::npos : static_cast<std::size_t>(at - name.begin());
+}
+
+}  // namespace
+
+std::vector<std::string> cheat_search_words(const std::string& typed) {
+    std::vector<std::string> words;
+    WordReader reader(typed);
+    std::string word;
+    while (reader.next(word)) words.push_back(word);
+    return words;
+}
+
+bool cheat_name_matches(const std::string& name, const std::vector<std::string>& words) {
+    for (const std::string& word : words) {
+        if (find_word(name, word, 0) == std::string::npos) return false;
+    }
+    return true;
+}
+
+std::string cheat_search_next(const std::vector<Cheat>& cheats, const std::string& typed) {
+    const std::vector<std::string> words = cheat_search_words(typed);
+    // After a space (or with nothing typed) a new word starts, which may be
+    // anywhere in a name; otherwise the last word grows where it is found.
+    const bool new_word = typed.empty() || std::isspace(static_cast<unsigned char>(typed.back()));
+    bool follows[256] = {};
+    bool found = false;
+    for (const Cheat& cheat : cheats) {
+        const std::string& name = cheat.name;
+        if (!cheat_name_matches(name, words)) continue;
+        found = true;
+        if (new_word) {
+            for (const char c : name) follows[static_cast<unsigned char>(ascii_lower(c))] = true;
+            continue;
+        }
+        const std::string& last = words.back();
+        for (std::size_t at = find_word(name, last, 0); at != std::string::npos; at = find_word(name, last, at + 1)) {
+            const std::size_t after = at + last.size();
+            if (after < name.size()) follows[static_cast<unsigned char>(ascii_lower(name[after]))] = true;
+        }
+    }
+    // A space takes nothing away, but two in a row say nothing.
+    follows[static_cast<unsigned char>(' ')] = found && !new_word;
+    std::string next;
+    for (const char c : std::string("abcdefghijklmnopqrstuvwxyz0123456789-'. ")) {
+        if (follows[static_cast<unsigned char>(c)]) next += c;
+    }
+    return next;
+}
+
 bool cheat_file_name(const std::string& game_id, const std::string& name) {
     if (!loader_file_id(game_id) || name.size() > kMaxCheatFileName ||
         name.size() < game_id.size() + 4 || name.compare(0, game_id.size(), game_id) != 0) return false;
@@ -755,13 +815,20 @@ bool replace_cheat_code_lines(std::string& text, const std::string& name,
     return false;
 }
 
-std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count) {
+namespace {
+bool truncated_cheat(const Cheat& cheat);
+}
+
+std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count,
+                                    std::string* incomplete) {
     std::vector<std::uint8_t> out;
     count = 0;
     put32(out, 0x00D0C0DE);
     put32(out, 0x00D0C0DE);
+    if (incomplete) incomplete->clear();
     for (const Cheat& c : file.cheats) {
         if (c.needs_values || c.words.empty() || enabled.count(c.name) == 0) continue;
+        if (incomplete && incomplete->empty() && truncated_cheat(c)) *incomplete = c.name;
         for (std::uint32_t w : c.words) put32(out, w);
         ++count;
     }
@@ -1059,6 +1126,32 @@ bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
     if (type >= 0x80 && type <= 0x8E) return true;
     if (type >= 0xA0 && type <= 0xAE) return true;
     if ((type >= 0xC6 && type <= 0xCE) || type == 0xE0 || type == 0xE2) return true;
+    return false;
+}
+
+// Check each pick before joining them. Otherwise missing instructions
+// can consume the next cheat or the list terminator. Leave unfamiliar
+// formats alone since we cannot tell where their next header starts.
+bool truncated_cheat(const Cheat& cheat) {
+    const auto& words = cheat.words;
+    if (words.size() % 2 != 0) return true;
+    for (std::size_t line = 0; line < words.size() / 2; ++line) {
+        const auto first = words[2 * line];
+        const auto value = words[2 * line + 1];
+        const auto type = (first >> 24) & 0xFEu;
+        // Without the bit that changes nothing on a goto (66) or a gosub (68
+        // to 6E, all four to the handler).
+        const auto jump = type & ~0x10u;
+        std::size_t extra = 0;
+        if (type == 0xF2 || type == 0xF4) extra = value & 0xFFu;
+        else if (type == 0xF6) extra = first & 0xFFu;
+        // A jump can skip data or lead into another pick. Its offset
+        // isn't a block length, and the following lines may be data.
+        else if (jump == 0x66 || (jump >= 0x68 && jump <= 0x6E)) return false;
+        else if (!lines_after(type, value, extra)) return false;
+        if (extra > words.size() / 2 - line - 1) return true;
+        line += extra;
+    }
     return false;
 }
 
@@ -1638,6 +1731,14 @@ std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t
                                             std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found,
                                             bool with_unknown) {
     return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan, max_found, with_unknown);
+}
+
+bool codes_write_over(const std::uint8_t* gct, std::size_t size, std::uint32_t address) {
+    if (size == 0) return false;
+    KeptOutScan scan;
+    const bool found = !codes_writing_into(gct, size, address, address + 4, &scan, 1).empty();
+    // A code too long for one goto is only counted.
+    return found || scan.more || scan.too_long != 0 || !scan.complete;
 }
 
 }  // namespace riftwii
