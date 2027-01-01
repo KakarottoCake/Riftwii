@@ -329,6 +329,21 @@ static int test_flush_lost_track() {
 }
 
 int main() {
+    // The game clears only the attached bit on detach. A changed card
+    // must use the flags from the saved game, even after another attach.
+    static gc_card slot{};
+    std::uint32_t flags = 0x14;
+    card_attach(&slot, 123, &flags);
+    CHECK(flags == 0x1C && interrupt_state == 0x8000);
+    const auto attached = flags;
+    flags &= ~8u;
+    const auto detached = flags;
+    card_attach(&slot, 123, &flags);
+    CHECK(gc_card_removal_callback(&slot, detached) == 0);
+    CHECK(gc_card_removal_callback(&slot, attached) == 123);
+    card_attach(&slot, 0, &flags);
+    CHECK(gc_card_removal_callback(&slot, flags) == 0);
+
     static gc_card card{};
     static std::uint8_t dirty[GC_CARD_FILE_SECTORS / 8];
     gc_card_run run{};

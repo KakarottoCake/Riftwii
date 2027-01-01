@@ -3333,14 +3333,14 @@ msgstr "Les auteurs des parties de RiftWii et sa licence."
 msgid "Your SteamGridDB key."
 msgstr "Votre clé SteamGridDB."
 
-msgid "The Rift Store is back, with a new list of apps"
-msgstr "Le Rift Store est de retour, avec une nouvelle liste d'apps"
+msgid "GameCube games can have save states (see Options)"
+msgstr "Les jeux GameCube ont des états sauvegardés (voir Options)"
 
-msgid "Fewer downloads fail because of the Wii's clock"
-msgstr "Moins de téléchargements échouent à cause de l'horloge"
+msgid "The D-pad reaches every button in the menu"
+msgstr "La croix atteint tous les boutons du menu"
 
-msgid "Questions while a game starts can be read again"
-msgstr "Les questions au lancement d'un jeu sont à nouveau lisibles"
+msgid "Games start from Windows 11 and Mac shares too"
+msgstr "Les jeux se lancent aussi depuis un partage Windows 11 ou Mac"
 
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "ce serveur SMB exigeait la signature auparavant mais ne l'utilise plus, donc le jeu n'a pas été lancé"
@@ -6791,3 +6791,9 @@ msgstr "1 code"
 
 msgid "{1} cheats"
 msgstr "{1} codes"
+
+msgid "Save states"
+msgstr "États sauvegardés"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir."
