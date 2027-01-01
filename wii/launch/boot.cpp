@@ -2966,10 +2966,11 @@ std::uint32_t state_floor_at_mem2_top() {
     const std::uint32_t loader_live_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
     const std::uint32_t loader_arena_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
     const std::uint32_t floor = private_mem2_floor(read32(0x80003128), loader_arena_end, loader_live_end, plugin_hi);
-    // The state goes into what was the loader's arena: its heap stops below
-    // it from here on, so a big patch that needs more memory ends the launch
-    // with a message instead of overwriting the state.
-    if (plugin_hi == 0 && floor < loader_arena_end) {
+    // The state goes into what was the loader's arena, below a loaded plugin
+    // too: the loader's heap stops below it from here on, so a big patch that
+    // needs more memory ends the launch with a message instead of overwriting
+    // the state.
+    if (floor < loader_arena_end) {
         SYS_SetArena2Hi(reinterpret_cast<void*>(floor));
         logf("Memory: this game's MEM2 ends where RiftWii's does, so RiftWii's heap now ends at 0x%08x\n",
              static_cast<unsigned>(floor));
