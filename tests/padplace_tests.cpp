@@ -638,7 +638,7 @@ static void test_arenas_clear() {
 // Plan the complete stack with a runtime, an RVZ's buffers and a controller
 // stand-in. Every top allocation must survive the game's fixed MEM2 heap.
 static void test_private_mem2_bottom() {
-    for (const char* id : {"RZDE01", "RZDP01", "RZDJ01"}) {
+    for (const char* id : {"RZDE01", "RZDP01", "RZDJ01", "SFYPAF", "SFKEG9"}) {
         EXPECT_TRUE(game_keeps_mem2_bottom(id));
         ResidentPlacement resident;
         std::string why;

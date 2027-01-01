@@ -78,7 +78,7 @@ bool gx_kirby_game(const std::string& game_id);
 // loader puts below the FST is wiped, so RiftWii's blobs stay out.
 bool game_clears_mem1_top(const std::string& game_id);
 // Games that use the bottom of MEM2 themselves, whatever the MEM2 arena's
-// start says (Twilight Princess). Their code can stay in MEM1; all state
+// start says (Twilight Princess, two Family Party games). Their code can stay in MEM1; all state
 // and buffers in MEM2 must instead be reserved from its top.
 bool game_keeps_mem2_bottom(const std::string& game_id);
 // The end of that private memory, excluded from every top reservation.

@@ -42,7 +42,7 @@ enum class PadPlace {
 struct PadPlaceInput {
     bool code_build = false;         // a code build (Project+): the game's heaps take all of MEM1
     bool clears_mem1_top = false;    // game_clears_mem1_top (Resident Evil 4, Ghostbusters, 007)
-    bool keeps_mem2_bottom = false;  // game_keeps_mem2_bottom (Twilight Princess)
+    bool keeps_mem2_bottom = false;  // game_keeps_mem2_bottom (Twilight Princess, Family Party)
     bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (no game listed now)
     bool mem1_asked = false;         // settings.txt debug_off = padmem2: the old place, for a test
 };
