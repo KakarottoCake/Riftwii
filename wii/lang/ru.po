@@ -3333,20 +3333,14 @@ msgstr "Который сделал детали RiftWii и его лиценз�
 msgid "Your SteamGridDB key."
 msgstr "Ключ SteamGridDB."
 
-msgid "RiftPlay rooms no longer end when a Wii loses an answer"
-msgstr "Комнаты RiftPlay не закрываются, если Wii теряет ответ"
+msgid "The Rift Store is back, with a new list of apps"
+msgstr "Rift Store снова работает, с новым списком программ"
 
-msgid "Some European games no longer crash on NTSC"
-msgstr "Некоторые европейские игры не вылетают в NTSC"
+msgid "Fewer downloads fail because of the Wii's clock"
+msgstr "Меньше загрузок срывается из-за часов Wii"
 
-msgid "RiftWii has a theme of its own"
-msgstr "У RiftWii появилась своя тема"
-
-msgid "Deleted channels no longer stay on Home"
-msgstr "Удалённые каналы не остаются на главном экране"
-
-msgid "Menu music goes on after an Ogg song"
-msgstr "Музыка меню продолжается после песни Ogg"
+msgid "Questions while a game starts can be read again"
+msgstr "Вопросы при запуске игры снова можно прочитать"
 
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "раньше этот сервер SMB требовал подпись, а теперь её не использует, поэтому игра не запущена"

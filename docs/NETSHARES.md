@@ -108,6 +108,12 @@ The settings file is not added to problem reports.
   server advertising only SMB 2.0/2.1. User names
   and passwords are limited to 31 ASCII bytes each. Domain authentication
   and non-ASCII credentials are not supported in this pass.
+- **macOS:** turn on SMB in the File Sharing options and tick the account
+  under Windows File Sharing there; without the tick a right password is
+  refused too. macOS is stricter about the login message than Samba:
+  `vendor-usmb2/ntlm.c` was changed to send its flags in the right place
+  and the time the Mac gave.
+  A refused login's error code from the server is in `session.log`.
 - **SMB signing** (Windows 11 Pro, Enterprise and Education since 24H2
   require it, issue #715): the menu signs every request and checks every
   reply's signature whenever the server requires signing, with SMB 3.0's
@@ -185,7 +191,7 @@ The settings file is not added to problem reports.
     again.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
-  used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
+  used by `netshare_client.cpp`'s exchange. Signing stays outside usmb2.
   **Playing** a game from such a server works too: the menu hands the
   signing key over with the connection, and the loader puts two things in
   the runtime's data area in MEM2, only for a signing share: the CMAC's

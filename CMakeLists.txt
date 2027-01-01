@@ -260,7 +260,7 @@ if(BUILD_TESTING)
     # Offline tool tests and host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes waitfor)
+        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes sd_buffer waitfor)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
@@ -593,6 +593,14 @@ if(BUILD_TESTING)
     # The third-party player casts its file callbacks to Tremor's types.
     target_compile_options(oggplayer_tests PRIVATE -Wall -Wextra -Werror -Wno-cast-function-type)
     add_test(NAME oggplayer COMMAND oggplayer_tests)
+    # The menu's video code after a launch reset the graphics chip (#951).
+    # libwiigui's input.h and gui.h are left out by their own include guards.
+    add_executable(menuvideo_tests tests/menuvideo_tests.cpp vendor-libgui/source/video.cpp)
+    target_include_directories(menuvideo_tests PRIVATE tests/menuvideo_mock vendor-libgui/source wii/core)
+    target_compile_definitions(menuvideo_tests PRIVATE _INPUT_H_ LIBWIIGUI_H)
+    # libwiigui's own code has a variable it never uses.
+    target_compile_options(menuvideo_tests PRIVATE -Wall -Wextra -Werror -Wno-unused-variable)
+    add_test(NAME menuvideo COMMAND menuvideo_tests)
     # The loading/copying light, including timer failures and shutdown.
     add_executable(disclight_tests tests/disclight_tests.cpp wii/core/disclight.cpp)
     target_include_directories(disclight_tests PRIVATE tests/disclight_mock wii/core)
@@ -632,7 +640,7 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
-    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare smbsign seedfile ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
+    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare smbsign seedfile ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout barfocus)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")
