@@ -34,36 +34,35 @@ have it, or that haven't changed since the last release's tag.
 
 -->
 
-RiftWii {{VERSION}} brings the Rift Store back. It had been down, and now it's fixed and has more apps than before. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
+RiftWii {{VERSION}} has a revamped Rift Store, rebuilt from the ground up. It should look and feel the same. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
 
-**Everyone in a RiftPlay room needs this version**, even though RiftPlay itself hasn't changed.
-
-![The Rift Store]({{SCREENSHOTS}}2612-1650-store.png)
+![The Rift Store's games]({{SCREENSHOTS}}2612-1680-rift-store.png)
 
 ## What changed
 
-- **The Rift Store works again.** It couldn't load its list of apps. You need this update for it: older versions still look for the list in its old place.
-- **There are more apps than before.** The store now has more than 300, with new games, emulators and tools among them.
-- A few of the older apps are no longer listed.
-- **The website's [Apps page](https://riftwii.com/apps.html)** shows the same apps.
+### Rift Store
+- **We revamped the store from the ground up.** It should look and feel the same. There are 329 apps, and every one has a picture.
+- **You need this version for it.** The store doesn't load in older ones.
 
-New apps can come to the store at any time, without a RiftWii update.
+### Everything else
+- **Fewer downloads fail because of the Wii's clock.** When a website renewed its security certificate, players in the Americas could be locked out of it for a few hours.
+- **Questions that come up while a game starts are readable again.** On a real Wii, "Mod files are missing" could be white text on a white box.
 
 ## What to test
 
-1. Open the Rift Store (the bag on Home, or Settings > Online > Rift Store). Does the list load?
-2. Install an app or two and start them.
-3. If an app doesn't install or start, tell us which one.
+1. Open the Rift Store and install an app. Does it start?
+2. If something in the store looks wrong, like a description or a picture, tell us which app it is.
 
-We tried the store in an emulator so far, not yet on a real Wii. If something doesn't work, send a problem report (Settings > Help > Send a problem report).
+If something doesn't work, send a problem report (Settings > Help > Send a problem report).
 
 ## Known issues
 
 ### RiftPlay
-- Every console needs this version. Older ones are turned away when they join.
+- Every console needs 2612-1675 or newer. Older ones are turned away when they join.
 - A connection that changes before the game has started still ends the start.
 - In Mario Strikers Charged, a Classic Controller hasn't been tried, and with a cheat that changes how the game reads its controllers, each console only sees its own buttons.
-- London 2012 freezes on the ESRB page at the start on some real Wiis, and Wii Sports and Wii Party can stay on a black screen as they start. We haven't found out why yet. RiftWii saves what we need to know. Its opening movie also runs slightly apart on the consoles.
+- Wii Sports and Wii Party can stay on a black screen as they start. We fixed one cause in 2612-1675, but there may be another one. RiftWii saves what we need to know.
+- London 2012 freezes on the ESRB page at the start on some real Wiis. We haven't found out why yet, and RiftWii saves what we need to know. Its opening movie also runs slightly apart on the consoles.
 - Mario Sports Mix can stay on a black screen in the "Advanced How to Play Basketball" tutorial. We don't have the game, so your reports are all we have.
 - Wii Sports Resort can show each console a different match (other teammates and another crowd) without RiftPlay noticing.
 - Mario & Sonic at the Olympic Winter Games loads very slowly and goes out of step during a race.
@@ -76,7 +75,6 @@ We tried the store in an emulator so far, not yet on a real Wii. If something do
 
 ### Rift Store
 - "Without a Wii Remote" is empty for now. We're adding which controllers each app works with again.
-- Some apps have no icon of their own yet.
 - Some apps come as RAR, 7z or tar files. The store shows them, but you have to unpack them on a computer.
 
 ### Everything else

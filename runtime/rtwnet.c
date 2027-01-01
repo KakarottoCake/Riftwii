@@ -298,6 +298,13 @@ size_t wnet_format_seat_note(const struct wnet_seat_map* map, char* buf, size_t 
     return n;
 }
 
+/* One digit for each device, from 7 down to 0: the in-game code has no room
+ * for a comparison each. */
+#define WNET_EXT_DIGITS 0x82000820u
+__attribute__((noinline)) uint32_t wnet_ext_bytes(uint32_t dev_type) {
+    return dev_type < 8u ? (WNET_EXT_DIGITS >> (dev_type * 4u)) & 0xFu : 0u;
+}
+
 static uint32_t wnet_ex_offset(uint32_t status_bytes) {
     /* Older 192-byte KPADStatus shifted EXStatus by 16 bytes (runtime/pad/pad_hook.c). */
     return status_bytes == 192u ? 16u : 0u;
@@ -382,7 +389,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
                         int32_t probe_res, uint32_t probe_dev, const struct wnet_seat_input* previous,
                         struct wnet_seat_input* out) {
     uint8_t dev;
-    uint32_t ex, i;
+    uint32_t ex, i, plugged_in;
     /* Neighbouring byte fields are filled in short loops, to keep the in-game
      * code small, by their place in the whole input: a pointer to one field
      * may not reach the next (GCC at -O2 refuses it). */
@@ -401,7 +408,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
         out->dev_type = dev;
         out->wpad_err = 0;
         out->acc_y = -32; /* -1.0g pointing rest */
-        if (dev == WNET_DEV_FREESTYLE) out->fs_acc_y = -32;
+        if (wnet_ext_bytes(dev) == WNET_EXT_NUNCHUK) out->fs_acc_y = -32;
         return;
     }
     dev = kpad_status[WNET_KPAD_DEV_TYPE + (old ? 3u : 0u)]; /* the word's low byte in 2006 */
@@ -418,11 +425,12 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     wnet_read_acc(kpad_status + WNET_KPAD_ACC_X, bytes + offsetof(struct wnet_seat_input, acc_x));
 
     ex = wnet_ex_offset(kpad_status_bytes);
-    if (dev == WNET_DEV_FREESTYLE) {
+    plugged_in = wnet_ext_bytes(dev);
+    if (plugged_in == WNET_EXT_NUNCHUK) {
         wnet_read_acc(kpad_status + ex + WNET_KPAD_FS_ACC_X, bytes + offsetof(struct wnet_seat_input, fs_acc_x));
         out->stick_x = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X));
         out->stick_y = wnet_quantize_stick(wnet_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X + 4u));
-    } else if (dev == WNET_DEV_CLASSIC) {
+    } else if (plugged_in == WNET_EXT_CLASSIC) {
         const uint8_t* axes = kpad_status + ex + WNET_KPAD_CL_AXES;
         out->cl_hold = (uint16_t)(wnet_be32(kpad_status + ex + WNET_KPAD_CL_HOLD) & 0xFFFFu);
         for (i = 0u; i < 4u; ++i)
@@ -459,7 +467,7 @@ void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes
             wnet_read_acc(statuses + 3u * kpad_status_bytes, oldest);
             if (wnet_acc_square(oldest) < before) wnet_read_acc(statuses + 2u * kpad_status_bytes, oldest);
         }
-        if (out->dev_type != WNET_DEV_FREESTYLE) break;
+        if (wnet_ext_bytes(out->dev_type) != WNET_EXT_NUNCHUK) break;
         statuses += wnet_ex_offset(kpad_status_bytes) + WNET_KPAD_FS_ACC_X - WNET_KPAD_ACC_X;
     }
     for (i = 0u; i < sizeof(out->older); ++i) {
@@ -469,11 +477,12 @@ void wnet_add_older_readings(const uint8_t* statuses, uint32_t kpad_status_bytes
     if (!out->moving) wnet_hold_still(out);
 }
 
-static uint8_t wnet_data_format_for(uint8_t dev_type, int8_t dpd_valid) {
+uint8_t wnet_data_format_for(uint32_t dev_type, int8_t dpd_valid) {
+    /* Three formats each for a bare Remote, a Nunchuk and a Classic
+     * Controller: buttons, with motion, and with the pointer too. */
+    const uint32_t family = dev_type <= WNET_DEV_CLASSIC ? dev_type : 0u;
     if (wnet_is_motion_device(dev_type)) return WNET_FORMAT_MOTION;
-    if (dev_type == WNET_DEV_FREESTYLE) return dpd_valid > 0 ? 5u : 4u;
-    if (dev_type == WNET_DEV_CLASSIC) return dpd_valid > 0 ? 8u : 7u;
-    return dpd_valid > 0 ? 2u : 1u;
+    return (uint8_t)(family * 3u + (dpd_valid > 0 ? 2u : 1u));
 }
 
 static void wnet_put_device(uint8_t* kpad_status, uint32_t kpad_status_bytes, uint8_t dev, int8_t err,
@@ -511,7 +520,7 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
     const uint32_t acc = offsetof(struct wnet_seat_input, acc_x);
     const uint32_t fs_acc = offsetof(struct wnet_seat_input, fs_acc_x);
     uint32_t i;
-    uint32_t ex;
+    uint32_t ex, plugged_in;
     uint32_t prev_hold = 0u;
     uint32_t prev_cl = 0u;
     uint32_t mag256;
@@ -571,13 +580,14 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
     wnet_put_device(kpad_status, kpad_status_bytes, cur->dev_type, 0, cur->dpd_valid);
 
     ex = wnet_ex_offset(kpad_status_bytes);
-    if (cur->dev_type == WNET_DEV_FREESTYLE) {
+    plugged_in = wnet_ext_bytes(cur->dev_type);
+    if (plugged_in == WNET_EXT_NUNCHUK) {
         const int8_t sticks[2] = {cur->stick_x, cur->stick_y};
         for (i = 0u; i < 2u; ++i)
             wnet_put_be32(kpad_status + ex + WNET_KPAD_FS_STICK_X + i * 4u, wnet_dequantize_stick(sticks[i]));
         wnet_put_acc(kpad_status + ex + WNET_KPAD_FS_ACC_X, (const int8_t*)cur + fs_acc,
-                     prev != 0 && prev->dev_type == WNET_DEV_FREESTYLE ? (const int8_t*)prev + fs_acc : 0);
-    } else if (cur->dev_type == WNET_DEV_CLASSIC) {
+                     prev != 0 && prev->dev_type == cur->dev_type ? (const int8_t*)prev + fs_acc : 0);
+    } else if (plugged_in == WNET_EXT_CLASSIC) {
         wnet_put_be32(kpad_status + ex + WNET_KPAD_CL_HOLD, (uint32_t)cur->cl_hold);
         wnet_put_be32(kpad_status + ex + WNET_KPAD_CL_TRIG, (uint32_t)cur->cl_hold & ~prev_cl);
         wnet_put_be32(kpad_status + ex + WNET_KPAD_CL_RELEASE, prev_cl & ~(uint32_t)cur->cl_hold);
@@ -853,20 +863,13 @@ static uint8_t seat_diff_mask(const struct wnet_seat_input* cur, const struct wn
 /* How much of a reading's acceleration is sent: the Nunchuk's half only with
  * a Nunchuk. The extension goes before it, so the reader knows. */
 static uint32_t wnet_acc_used(const struct wnet_seat_input* seat) {
-    return seat->dev_type == WNET_DEV_FREESTYLE ? WNET_READING_ACC : 3u;
+    return wnet_ext_bytes(seat->dev_type) == WNET_EXT_NUNCHUK ? WNET_READING_ACC : 3u;
 }
 
 /* What the accelerations `mask` names take in a packet: the newest reading,
  * and the two before it. */
 static uint32_t wnet_acc_bytes(uint8_t mask, uint32_t used) {
     return ((mask & WNET_CH_ACC) ? used : 0u) + ((mask & WNET_CH_OLDER) ? 2u * used : 0u);
-}
-
-/* What a device adds to a seat in a packet: a Nunchuk's stick, or a Classic
- * Controller's buttons, sticks and triggers. */
-static uint32_t wnet_ext_bytes(uint8_t dev_type) {
-    if (dev_type == WNET_DEV_FREESTYLE) return 2u;
-    return dev_type == WNET_DEV_CLASSIC ? 8u : 0u;
 }
 
 static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mask, const struct wnet_seat_input* c,
@@ -903,7 +906,7 @@ static size_t encode_seat_delta(uint8_t* out, size_t at, size_t cap, uint8_t mas
         if (at + 2u + ext > cap) return cap + 1u;
         out[at++] = c->dev_type;
         out[at++] = (uint8_t)c->wpad_err;
-        if (c->dev_type == WNET_DEV_CLASSIC) {
+        if (ext == WNET_EXT_CLASSIC) {
             wnet_put_be16(out + at, c->cl_hold);
             at += 2u;
             ext -= 2u;
@@ -979,8 +982,8 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
          * the fields the new device happens to use. */
         c->cl_hold = 0;
         wnet_zero(sticks, offsetof(struct wnet_seat_input, dev_type) - offsetof(struct wnet_seat_input, stick_x));
-        if (c->dev_type != WNET_DEV_FREESTYLE) wnet_zero((uint8_t*)c + offsetof(struct wnet_seat_input, fs_acc_x), 3u);
-        if (c->dev_type == WNET_DEV_CLASSIC) {
+        if (ext != WNET_EXT_NUNCHUK) wnet_zero((uint8_t*)c + offsetof(struct wnet_seat_input, fs_acc_x), 3u);
+        if (ext == WNET_EXT_CLASSIC) {
             c->cl_hold = wnet_be16(in + at);
             at += 2u;
             ext -= 2u;

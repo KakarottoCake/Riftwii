@@ -13,7 +13,7 @@ Three pieces:
   [RiftWii/store](https://github.com/RiftWii/store) repository).
 - **`tools/app_list.py`**, which pins each manifest to a release, downloads
   every pinned file, checks it, and writes `apps.json` and the icons.
-- **`apps.json`**, published at `https://riftwii.com/store/apps.json`
+- **`apps.json`**, published at `https://apps.riftwii.com/apps.json`
   and read by RiftWii (`src/net/applist.cpp`) and, later, by the separate
   downloader. One list, read by both.
 
@@ -96,7 +96,7 @@ What `app_list.py build` writes, schema 1:
   {"id": "snes9xgx", "name": "Snes9x GX", "author": "Tantric", "version": "5.0.6",
    "released": "2026-11-18", "category": "emulators", "description": "Plays SNES games.",
    "license": "GPL-2.0", "page": "https://github.com/dborth/snes9xgx",
-   "platforms": ["wii", "vwii", "mini"], "icon": "https://riftwii.github.io/store/icons/snes9xgx.png",
+   "platforms": ["wii", "vwii", "mini"], "icon": "https://apps.riftwii.com/icons/snes9xgx.png",
    "data_folders": ["snes9xgx"],
    "download": {"url": "https://github.com/dborth/snes9xgx/releases/download/5.0.6/Snes9xGX-5.0.6.zip",
                 "format": "zip", "size": 2523211, "sha256": "…", "files": 41, "unpacked_size": 6012345},

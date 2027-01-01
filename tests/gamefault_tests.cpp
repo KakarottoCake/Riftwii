@@ -110,6 +110,20 @@ int main() {
         EXPECT_TRUE(has(text, "RiftPlay: 00000000 00000000 00000000 000005DF 00000000"));
         EXPECT_TRUE(has(text, "Graphics chip: 0000001E\n"));
         EXPECT_TRUE(has(text, "Stack: 80010000 80020000\n"));
+        EXPECT_FALSE(has(text, "FP owner"));
+        const auto frames = offsetof(rtfault_record, frames);
+        put32(b, frames + 4 * RTFAULT_FP_MARK, RTFAULT_FP_MAGIC);
+        put32(b, frames + 4 * RTFAULT_FP_OWNER, 0x80080000);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "FP owner 80080000 (context has no saved FP state)"));
+        put32(b, frames + 4 * RTFAULT_FP_MARK, RTFAULT_FP_MAGIC | RTFAULT_FP_VALID);
+        for (unsigned i = 0; i < 8; ++i) put32(b, frames + 4 * (RTFAULT_FP_VALUES + i), 0x12340000 + i);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "FP owner 80080000 (saved)  F0 1234000012340001  F1 1234000212340003"));
+        EXPECT_TRUE(has(text, "F29 1234000412340005  F30 1234000612340007"));
+        put32(b, offsetof(rtfault_record, reserved) + 4 * 4, 0x80080000);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "FP owner 80080000 (live)"));
         // The game's own halt after a failed check, which RiftWii made a trap.
         put32(b, offsetof(rtfault_record, exception), RTFAULT_PROGRAM);
         put32(b, offsetof(rtfault_record, code) + 4 * 4, riftwii::kPanicTrap);

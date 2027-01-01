@@ -509,8 +509,10 @@ bool app_download_url_ok(const std::string& url) { return web_url_ok(url, 300, t
 bool app_page_url_ok(const std::string& url) { return web_url_ok(url, 200, false); }
 
 bool app_icon_url_ok(const std::string& url) {
-    const std::string site = kAppSiteUrl;
-    return url.size() > site.size() && url.compare(0, site.size(), site) == 0 && web_url_ok(url, 200, false) &&
+    const auto under = [&](const std::string& folder) {
+        return url.size() > folder.size() && url.compare(0, folder.size(), folder) == 0;
+    };
+    return (under(kAppIconsUrl) || under(kModIconsUrl)) && web_url_ok(url, 200, false) &&
            url.find('?') == std::string::npos;
 }
 
