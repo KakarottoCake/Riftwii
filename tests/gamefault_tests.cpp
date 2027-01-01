@@ -140,6 +140,36 @@ int main() {
         EXPECT_FALSE(describe_game_fault(b.data(), 100, text, error));
     }
 
+    // The start of memory: a wiped one is said in words (Mario Kart Wii,
+    // 2026-12-31), an older record without the words still gives the ID away.
+    {
+        const auto own = [](std::size_t index) { return offsetof(rtfault_record, reserved) + index * 4; };
+        std::vector<std::uint8_t> b(RTFAULT_RECORD_BYTES, 0);
+        std::string text, error;
+        put32(b, 0, RTFAULT_MAGIC);
+        put32(b, 4, RTFAULT_VERSION);
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_DSI);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "the game's ID there is gone.\n"));
+        EXPECT_FALSE(has(text, "Memory at"));
+        put32(b, own(RTFAULT_LOW_MARK), RTFAULT_LOW_MAGIC);
+        put32(b, own(RTFAULT_LOW_SYSTEM + 21), 0x12345678);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "is gone, and so is the note of which thread runs.\n"));
+        EXPECT_TRUE(has(text, " 12345678\n"));
+        // An intact one is listed without the sentence.
+        std::memcpy(&b[offsetof(rtfault_record, game)], "RMCE01", 6);
+        put32(b, own(RTFAULT_LOW_HEAD), 0x524D4345);
+        put32(b, own(RTFAULT_LOW_SYSTEM + 9), 0x80346E10);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_FALSE(has(text, "overwritten"));
+        EXPECT_TRUE(has(text, "Memory at 80000000: 524D4345 "));
+        // A freeze uses the same words for its own notes.
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_FREEZE);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_FALSE(has(text, "Memory at"));
+    }
+
     // Finding __OSUnhandledException by its string: through a string
     // pool's base (lis/addi, then addi rX, base, offset), or directly.
     {

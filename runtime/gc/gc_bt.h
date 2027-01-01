@@ -42,6 +42,14 @@
 /* PADReads a port a remote has just taken reads as a controller plugged in
  * but not ready (gc_bt.c, gc_bt_fill): a few frames at any game's rate. */
 #define GC_BT_ARRIVE_READS 16u
+/* Polls in all that L2CAP signalling for a handle no remote has yet may wait
+ * while a connection is being set up (gc_bt.c, bt_acl_waits): its
+ * Connection_Complete event can still be a poll or two behind it, as each
+ * poll handles only GC_BT_EVENT_READS events. 8 leaves room to spare. The
+ * count starts over only at a Connection_Request or Connection_Complete, so
+ * once it is used up nothing waits until the next of those, and a connection
+ * that never completes can't keep holding the other remotes' input back. */
+#define GC_BT_ACL_HOLD_PASSES 8u
 #define GC_BT_KEYS 8u
 #define GC_BT_COMMANDS 6u   /* HCI commands waiting for the controller to take another */
 #define GC_BT_FAKE_STEPS 8u /* the test remote's steps (gc_bt_fake) */
@@ -200,6 +208,7 @@ struct gc_bt {
     uint16_t pro_min[4];
     uint16_t pro_max[4];
     uint8_t pro_axes_seen;
+    uint8_t acl_held_passes;  /* polls spent waiting since the last connection event (bt_acl_waits) */
 #ifdef RT_TEST_BUILD
     /* The test remote's results (gc_bt_fake): two words a step. Test
      * builds only (Makefile.runtime), as the test remote is (#506). */
