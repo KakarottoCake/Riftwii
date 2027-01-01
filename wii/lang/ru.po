@@ -6791,3 +6791,9 @@ msgstr "1 чит-код"
 
 msgid "{1} cheats"
 msgstr "Чит-кодов: {1}"
+
+msgid "Save states"
+msgstr "Сохранения состояния"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться."

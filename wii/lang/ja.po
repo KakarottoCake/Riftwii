@@ -6791,3 +6791,9 @@ msgstr "1件のチート"
 
 msgid "{1} cheats"
 msgstr "{1}件のチート"
+
+msgid "Save states"
+msgstr "ステートセーブ"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。"

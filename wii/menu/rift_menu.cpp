@@ -11764,7 +11764,7 @@ struct RowRef {
 	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
 		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan, GcLanPublic,
-		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
+		GcSharp, GcWidth, GcSpeed, GcVolume, GcSaveStates, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
 		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
 };
@@ -12542,6 +12542,9 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		}
 		append(W::GcVolume, MenuRow(FlowRow::Kind::Option, tr("Volume boost"),
 			GcVolumeName(game.gc_volume), riftwii::gc_volume_boost_db(game) != 0));
+		const bool saveStatesOn = game.gc_save_states == "on";
+		append(W::GcSaveStates, MenuRow(FlowRow::Kind::Option, tr("Save states"),
+			saveStatesOn ? tr("On") : tr("Off"), saveStatesOn));
 		const int languageNumber = riftwii::gc_language_number(game, console);
 		const std::string languageNow = GcLanguageName(languageNumber >= 0 ? riftwii::kGcLanguages[languageNumber] : "game");
 		append(W::GcLanguage, MenuRow(FlowRow::Kind::Option, tr("Game language"),
@@ -18889,6 +18892,7 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	if (g.gc_width != "global") ++changed;
 	if (g.gc_speed == "60") ++changed;
 	if (riftwii::gc_volume_boost_db(g) != 0) ++changed;
+	if (g.gc_save_states == "on") ++changed;
 	if (g.rumble == "off") ++changed;
 	if (g.speaker == "off") ++changed;
 	if (g.crash_logs == "off") ++changed;
@@ -19151,8 +19155,8 @@ static void DecorateGameSettingRows(const FrontendState& state, std::vector<Flow
 			const bool changed = row.on || (ref.what == W::Cios && state.model.game.cios != "global");
 			if (!showAdvanced && !changed) continue;
 		}
-		// Sharper picture is on or off: a switch, as Rumble's.
-		if (ref.what == W::GcSharp) {
+		// Sharper picture and Save states are on or off: a switch, as Rumble's.
+		if (ref.what == W::GcSharp || ref.what == W::GcSaveStates) {
 			row.kind = FlowRow::Kind::Toggle;
 			row.value = row.on ? tr("On") : tr("Off");
 		}
@@ -19577,6 +19581,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Choose 60 Hz for smoother play if the game and TV support it."));
 			else if (ref.what == RowRef::What::GcVolume)
 				say(tr("Makes quiet games louder. At +6 dB, loud sounds may sound rough."));
+			else if (ref.what == RowRef::What::GcSaveStates)
+				say(tr("In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."));
 			else if (ref.what == RowRef::What::GcLanguage)
 				say(tr("Change this game's language without changing the Wii's language."));
 			else if (ref.what == RowRef::What::GcControls)
@@ -19853,6 +19859,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcLanPublic) game.gc_lan_public = game.gc_lan_public == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
+			else if (ref.what == RowRef::What::GcSaveStates)
+				game.gc_save_states = game.gc_save_states == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
 			else if (ref.what == RowRef::What::GcVolume) game.gc_volume = StepValue(kGcVolumeChoices, game.gc_volume, direction);

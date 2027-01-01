@@ -6791,3 +6791,9 @@ msgstr "치트 1개"
 
 msgid "{1} cheats"
 msgstr "치트 {1}개"
+
+msgid "Save states"
+msgstr "상태 저장"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다."

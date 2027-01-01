@@ -194,6 +194,10 @@ struct GameSettings {
     // that many decibels louder (runtime/gc/gc_volume.h); "off" is the
     // game as made.
     std::string gc_volume = "off";
+    // Save states (runtime/gc/gc_state.h): "on" keeps room for one on the
+    // SD card and listens for its buttons in the game; "off", the default,
+    // leaves the game without them.
+    std::string gc_save_states = "off";
     // GameCube Broadband Adapter LAN play (docs/GCNET.md, stage 4):
     // "off" (default), "lan" (this network), "host" (host over the internet),
     // "join" (join a host over the internet at gc_lan_host).

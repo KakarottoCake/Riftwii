@@ -18911,5 +18911,30 @@ MORE["ru"].update({
         "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
 })
 
+# GameCube games' Save states (runtime/gc/gc_state.h).
+T.update({
+    'Save states': ('Estados guardados', 'ステートセーブ', 'Estados salvos', 'Stati salvati'),
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.': (
+        'En el juego, mantén L, R, Z y Abajo un momento para guardar, o L, R, Z y Arriba para volver.',
+        'ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。',
+        'No jogo, segure L, R, Z e Baixo por um momento para salvar, ou L, R, Z e Cima para voltar.',
+        'Nel gioco, tieni premuti L, R, Z e Giù per un momento per salvare, o L, R, Z e Su per tornare.'),
+})
+MORE["ko"].update({
+    'Save states': '상태 저장',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        '게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다.',
+})
+MORE["fr"].update({
+    'Save states': 'États sauvegardés',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        'En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir.',
+})
+MORE["ru"].update({
+    'Save states': 'Сохранения состояния',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        'В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться.',
+})
+
 if __name__ == "__main__":
     main()
