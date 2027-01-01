@@ -2121,7 +2121,7 @@ void report_state_actions(FILE* file, const rtstate_history& history) {
         if (entry.result == RTSTATE_REMOTE_SETTINGS)
             result = "stopped because the Wii Remote accessory, lights, speaker or infrared status changed";
         if (entry.result == RTSTATE_REMOTE_RESTART)
-            result = "stopped because an accessory needs the original Wii Remote session";
+            result = "stopped because the Nunchuk or other accessory could not be matched to the one at the save";
         if (entry.result == RTSTATE_FILES_CHANGED) result = "stopped because the game used files since the save";
         std::fprintf(file, "Wii states: %s %s. It waited %u ms and ran for %u ms.\n",
                      entry.action == RTSTATE_SAVE ? "Saving" : "Loading", result, entry.wait_ms, entry.elapsed_ms);
@@ -2171,11 +2171,18 @@ std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstat
             std::fclose(other);
             return 0;
         }
-        FILE* file = std::fopen(path.c_str(), "wb");
+        // Under another name until it is complete: a full card or a power
+        // cut must not leave a short file that later launches refuse.
+        const auto unfinished = path + ".new";
+        std::remove(unfinished.c_str());
+        FILE* file = std::fopen(unfinished.c_str(), "wb");
         if (!file) return 0;
         std::uint32_t left = RTSTATE_FILE_BYTES;
         while (left && std::fwrite(zero.data(), 1, zero.size(), file) == zero.size()) left -= zero.size();
-        if (std::fclose(file) != 0 || left) return 0;
+        if (std::fclose(file) != 0 || left || std::rename(unfinished.c_str(), path.c_str()) != 0) {
+            std::remove(unfinished.c_str());
+            return 0;
+        }
     }
     forget_sd_layout();
     Fat32File layout;
@@ -2185,6 +2192,14 @@ std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstat
     if (run.sector_count < RTSTATE_FILE_BYTES / 512u ||
         run.sector > UINT32_MAX - RTSTATE_FILE_BYTES / 512u) return 0;
     return static_cast<std::uint32_t>(run.sector);
+}
+
+// The game gets the memory back that was kept for a save state code which
+// then could not go in. It lies above every other extra's.
+void release_state_memory(GameExtras& extras) {
+    if (!extras.state_base) return;
+    write32(0x80003124, extras.state_base);
+    extras.state_base = 0;
 }
 
 bool install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
@@ -2781,7 +2796,7 @@ void install_game_extras(GameExtras& extras) {
                 logf("Wii netplay: off: %s\n", why.c_str());
                 extras.wiinet.active = false;
             }
-            extras.state_base = 0;
+            release_state_memory(extras);
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -4847,6 +4862,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     install_game_extras(extras);
     const bool state_card_free = card.fd < 0 && !pad_reset && !options.install_resident;
     const bool state_installed = extras.state_base && install_state_probe(extras, card, state_card_free);
+    if (!state_installed) release_state_memory(extras);
     if (state_requested && !state_installed && !g_card_live_for_log && state_card_free &&
         !sd_held_by_d2x_fat() && !using_d2x_sd() && sd_interface()->startup() &&
         fatMountSimple("sd", sd_interface())) {

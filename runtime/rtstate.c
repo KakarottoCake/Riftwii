@@ -57,11 +57,12 @@ void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uin
     uint32_t address;
     uint32_t size;
     uint32_t i;
+    int changed = 0;
     if (bytes < 15 || (data[8] != HID_OUTPUT && data[8] != HID_SET_OUTPUT) ||
         (data[9] != OUT_WRITE && data[9] != OUT_READ)) return;
     address = ((uint32_t)data[11] << 16) | ((uint32_t)data[12] << 8) | data[13];
     const int registers = (data[10] & REGISTER_SPACE) != 0;
-    /* Bit 0 of the address's second byte is ignored by the Remote's bus. */
+    /* The Remote's bus ignores the lowest bit of 0xA4. */
     const int extension = registers && (address & 0xFE0000u) == 0xA40000u;
     link = cipher_link(cipher, data, 1);
     if (!link) return;
@@ -76,21 +77,24 @@ void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uin
     if ((address & 0xFFFFFFu) == 0xA600FEu && size && data[15]) {
         /* A MotionPlus switched on sends everything unscrambled. */
         key->mode = RTSTATE_CIPHER_PLAIN;
-        link->parts = 0;
+        changed = 1;
     }
     if (extension) {
+        /* A new key from its first byte on, even without the usual start. */
+        if ((address & 0xFFFFu) == 0x40u && size > 1) {
+            link->parts = 0;
+            if (key->mode == RTSTATE_CIPHER_KEYED) key->mode = RTSTATE_CIPHER_ARMED;
+        }
         for (i = 0; i < size; ++i) {
             const uint32_t at = (address + i) & 0xFFFFu;
             const uint8_t value = data[15 + i];
-            if (at == 0xF0u && value == 0xAAu) {
-                key->mode = RTSTATE_CIPHER_ARMED;
-                link->parts = 0;
-            } else if (at == 0xF0u && value == 0x55u) {
-                key->mode = RTSTATE_CIPHER_PLAIN;
-                link->parts = 0;
+            if (at == 0xF0u && (value == 0xAAu || value == 0x55u)) {
+                key->mode = value == 0xAAu ? RTSTATE_CIPHER_ARMED : RTSTATE_CIPHER_PLAIN;
+                changed = 1;
             } else if (at >= 0x40u && at < 0x50u) {
                 key->written[at - 0x40u] = value;
                 link->parts |= 1u << (at - 0x40u);
+                changed = 1;
             }
         }
         if ((address & 0xFFFFu) == 0x40u && size == 1 && !data[15] &&
@@ -102,8 +106,9 @@ void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uin
             cipher_make(cipher->tables, key);
         }
     }
-    /* The game wrote it, so the game reads with it from now on. */
-    cipher_copy(&link->game, key);
+    /* The game wrote it, so the game reads with it from now on. Any other
+     * register, such as the camera's sensitivity, leaves both as they are. */
+    if (changed) cipher_copy(&link->game, key);
 }
 
 static int cipher_same(const struct rtstate_key* a, const struct rtstate_key* b) {
@@ -213,12 +218,13 @@ static int cipher_known(const struct rtstate_key* key) {
 }
 
 int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
-                        const struct rtstate_saved_keys* saved, int apply) {
+                        const struct rtstate_saved_keys* saved, int restarted, int apply) {
     uint32_t i;
     uint32_t j;
     for (i = 0; i < 4; ++i) {
         struct rtstate_cipher_link* link;
         struct rtstate_key key;
+        int same;
         if (!(saved_remote->links[i].status & 2u)) continue;
         link = cipher_route(cipher, saved_remote->links[i].route);
         key.mode = saved->mode[i];
@@ -226,7 +232,13 @@ int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remo
         for (j = 0; j < 16; ++j) key.written[j] = saved->written[i][j];
         for (j = 0; j < 8; ++j) key.xor_table[j] = key.add_table[j] = 0;
         cipher_make(cipher->tables, &key);
-        if (!link || !cipher_known(&link->live) || !cipher_known(&key)) return 0;
+        if (!link) return 0;
+        /* Without a restart nothing needs changing while the key is still
+         * the same, even one RiftWii can't read. Never in the middle of
+         * setting an extension up: its key would be half the new one. */
+        same = !restarted && key.mode == link->live.mode && key.mode != RTSTATE_CIPHER_ARMED;
+        for (j = 0; j < 16; ++j) same &= key.written[j] == link->live.written[j];
+        if (!same && (!cipher_known(&link->live) || !cipher_known(&key))) return 0;
         if (apply) cipher_copy(&link->game, &key);
     }
     return 1;
@@ -311,7 +323,7 @@ enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
         if (saved->links[j].status != link->status) return RTSTATE_REMOTE_SETTINGS;
         const uint32_t mode = link->report & 255u;
         const int bare = !live->types[0] && !(link->status & 2) && (mode == 0x30 || mode == 0x31 || mode == 0x33);
-        if (restarted && !bare && !keys_match) return RTSTATE_REMOTE_RESTART;
+        if (!bare && !keys_match) return RTSTATE_REMOTE_RESTART;
     }
     for (i = 0; i < 4; ++i) {
         if (saved->links[i].route && !(matched & (1u << i))) return RTSTATE_REMOTE_CHANGED;
@@ -1338,7 +1350,7 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
     *(volatile uint16_t*)0xCC005030u = regs[203] >> 16;
     *(volatile uint16_t*)0xCC005032u = regs[203];
     *(volatile uint16_t*)0xCC005036u = regs[204] >> 16;
-    rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, 1);
+    rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, check->existing, 1);
     state[112] = 11;
 }
 
@@ -1583,7 +1595,7 @@ void rtstate_poll(volatile uint32_t* state) {
             const uint32_t files = state[108] & 0xFFFFu;
             enum rtstate_log_result result = RTSTATE_MISMATCH;
             if (opened) {
-                const int keys = rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, 0);
+                const int keys = rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, check->existing, 0);
                 const int same = rtstate_same_remotes(rtstate_cipher_at(state), &check->remote, &check->keys);
                 result = rtstate_remote_check(rtstate_remote_at(state), &check->remote, check->existing, keys, same);
                 if (files == 65535u || files != check->files) result = RTSTATE_FILES_CHANGED;

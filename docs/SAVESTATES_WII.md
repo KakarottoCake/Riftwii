@@ -278,7 +278,9 @@ at the save. After a load every extension byte is changed from the one into
 the other before the game sees it (`rtstate_cipher_reply`), in all report
 layouts and in answers to register reads. Nothing is sent to the Remote, so
 nothing can fail half way. When the game sets the extension up anew, both
-sides agree again and the bytes pass unchanged. Two 8-byte tables do the
+sides agree again and the bytes pass unchanged. Other settings, such as the
+camera's, change neither key. A load in the middle of such a set-up is
+refused. Two 8-byte tables do the
 work. They are made from the key and the game's own lookup tables
 (`find_extension_tables`), with the code the Pro Controller translator uses
 (`runtime/rtcipher.h`). A MotionPlus sends plain bytes once it is on.

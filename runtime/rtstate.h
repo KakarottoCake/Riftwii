@@ -101,10 +101,10 @@ void rtstate_cipher_save(const struct rtstate_cipher* cipher, const struct rtsta
  * the restored game knows its players by. */
 int rtstate_same_remotes(const struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
                          const struct rtstate_saved_keys* saved);
-/* Whether every saved extension can be read by the restored game, and, with
- * `apply`, the switch to doing so. */
+/* Whether every saved extension can be read by the restored game, in the
+ * same session or after a restart, and, with `apply`, the switch to doing so. */
 int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
-                        const struct rtstate_saved_keys* saved, int apply);
+                        const struct rtstate_saved_keys* saved, int restarted, int apply);
 
 void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const uint8_t* data, uint32_t bytes);
 enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
