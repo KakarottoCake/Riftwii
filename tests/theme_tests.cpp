@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -543,6 +544,36 @@ static void test_painted_images() {
     EXPECT_EQ(piece.width(), 48);
     paint_notice_icon(def, true, piece);
     EXPECT_EQ(piece.width(), 28);
+    // The D-pad's ring round a round button, at each size it is used at.
+    for (int size : {80, 48, 40}) {
+        paint_round_focus(def, size, piece);
+        const int side = size + 2 * kRoundFocusMargin;
+        EXPECT_EQ(piece.width(), side);
+        EXPECT_EQ(piece.height(), side);
+        EXPECT_EQ(int(piece.at(side / 2, side / 2).a), 0);
+        for (int x : {0, side - 1}) {
+            for (int y : {0, side - 1}) EXPECT_EQ(int(piece.at(x, y).a), 0);
+        }
+        const float centre = side / 2.0f, rim = 38.0f * size / 80.0f;
+        const float middle = rim + 0.5f;  // of the ring's three pixels
+        const float diagonal = middle * 0.7071f;
+        const float at[5][2] = {{middle, 0}, {-middle, 0}, {0, middle}, {0, -middle}, {diagonal, diagonal}};
+        for (const auto& offset : at) {
+            const Rgba ring = piece.at(static_cast<int>(std::floor(centre + offset[0])),
+                                       static_cast<int>(std::floor(centre + offset[1])));
+            EXPECT_EQ(int(ring.a), 255);
+            EXPECT_EQ(int(ring.r), int(def.colors.accent.r));
+            EXPECT_EQ(int(ring.g), int(def.colors.accent.g));
+            EXPECT_EQ(int(ring.b), int(def.colors.accent.b));
+        }
+        int beyond = 0;
+        for (int y = 0; y < side; ++y) {
+            for (int x = 0; x < side; ++x) {
+                if (std::hypot(x + 0.5f - centre, y + 0.5f - centre) > rim + 7 && piece.at(x, y).a != 0) ++beyond;
+            }
+        }
+        EXPECT_EQ(beyond, 0);
+    }
     paint_home_danger(def, false, piece);
     EXPECT_EQ(piece.width(), 264);
     paint_ios_bar_button(def, true, piece);
