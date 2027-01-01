@@ -1289,8 +1289,11 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         image.volume_boost_db = gc_volume_boost_db(game);
         // Never in RiftPlay: a state takes one console back and leaves the
         // others where they are. Its add-on has no code for them either.
-        image.save_states = game.gc_save_states == "on" && !NetplayArmed();
-        if (game.gc_save_states == "on" && !image.save_states)
+        // The page's choice when it sent one (a profile's), as LAN play's below.
+        const bool statesFromPage = extras.game_id == image.id && !extras.gc_save_states.empty();
+        const bool statesOn = (statesFromPage ? extras.gc_save_states : game.gc_save_states) == "on";
+        image.save_states = statesOn && !NetplayArmed();
+        if (statesOn && !image.save_states)
             logf("GameCube: Save states are off for this start: this is a RiftPlay game\n");
         // The page's choice when it sent one (a profile's), else the game's.
         const bool lanFromPage = extras.game_id == image.id && !extras.gc_lan.empty();

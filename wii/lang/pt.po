@@ -6786,5 +6786,5 @@ msgstr "{1} trapaças"
 msgid "Save states"
 msgstr "Estados salvos"
 
-msgid "In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it."
-msgstr "No jogo, segure L, R e Z e aperte Baixo para salvar o momento ou Cima para voltar a ele."
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "No jogo, segure L, R, Z e Baixo por um momento para salvar, ou L, R, Z e Cima para voltar."

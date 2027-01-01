@@ -6786,5 +6786,5 @@ msgstr "{1} trucchi"
 msgid "Save states"
 msgstr "Stati salvati"
 
-msgid "In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it."
-msgstr "Nel gioco, tieni premuti L, R e Z, poi premi Giù per salvare il momento o Su per tornarci."
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "Nel gioco, tieni premuti L, R, Z e Giù per un momento per salvare, o L, R, Z e Su per tornare."

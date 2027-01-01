@@ -18873,26 +18873,26 @@ MORE["ru"].update({
 # GameCube games' Save states (runtime/gc/gc_state.h).
 T.update({
     'Save states': ('Estados guardados', 'ステートセーブ', 'Estados salvos', 'Stati salvati'),
-    'In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it.': (
-        'En el juego, mantén L, R y Z y pulsa Abajo para guardar ese momento o Arriba para volver a él.',
-        'ゲーム中にL、R、Zを押したまま、下でその瞬間を保存、上でそこに戻ります。',
-        'No jogo, segure L, R e Z e aperte Baixo para salvar o momento ou Cima para voltar a ele.',
-        'Nel gioco, tieni premuti L, R e Z, poi premi Giù per salvare il momento o Su per tornarci.'),
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.': (
+        'En el juego, mantén L, R, Z y Abajo un momento para guardar, o L, R, Z y Arriba para volver.',
+        'ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。',
+        'No jogo, segure L, R, Z e Baixo por um momento para salvar, ou L, R, Z e Cima para voltar.',
+        'Nel gioco, tieni premuti L, R, Z e Giù per un momento per salvare, o L, R, Z e Su per tornare.'),
 })
 MORE["ko"].update({
     'Save states': '상태 저장',
-    'In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it.':
-        '게임에서 L, R, Z를 누른 채 아래로 그 순간을 저장하고 위로 그 순간으로 돌아갑니다.',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        '게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다.',
 })
 MORE["fr"].update({
     'Save states': 'États sauvegardés',
-    'In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it.':
-        'En jeu, maintenez L, R et Z, puis Bas pour sauvegarder l\'instant ou Haut pour y revenir.',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        'En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir.',
 })
 MORE["ru"].update({
     'Save states': 'Сохранения состояния',
-    'In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it.':
-        'В игре удерживайте L, R и Z и нажмите вниз, чтобы сохранить момент, или вверх, чтобы вернуться к нему.',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        'В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться.',
 })
 
 if __name__ == "__main__":

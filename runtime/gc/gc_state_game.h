@@ -183,8 +183,7 @@ static int gc_state_sound_done(const struct gc_rt_context* ctx, uint32_t moment)
     if (gc_cold(ctx)->ar_held || (csr & GC_DSP_CSR_DMA_BUSY) != 0) return 0;
     if ((csr & GC_STATE_DSP_SIGNALS & ((csr & GC_STATE_DSP_MASKS) >> 1)) != 0) return 0;
     if ((samples & GC_AI_INT) != 0 && (samples & GC_AI_INTMSK) != 0) return 0;
-    if (moment == GC_STATE_PASSABLE) return 1;
-    if (((gc_read16(GC_DSP_MAIL_TO_DSP) | gc_read16(GC_DSP_MAIL_FROM_DSP)) & 0x8000u) != 0) return 0;
+    if (moment != GC_STATE_PASSABLE && ((gc_read16(GC_DSP_MAIL_TO_DSP) | gc_read16(GC_DSP_MAIL_FROM_DSP)) & 0x8000u) != 0) return 0;
     return (playing & GC_AI_DMA_ON) == 0 || gc_read16(GC_STATE_AUDIO_LEFT) * 2u <= (playing & GC_STATE_AUDIO_LENGTH);
 }
 
@@ -799,7 +798,7 @@ static uint32_t gc_state_write_block(struct gc_rt_context* ctx, struct gc_state*
     block->number = file->block++;
     block->bytes = bytes;
     block->stored = stored;
-    block->sum = gc_pack_sum(GC_PACK_SUM_START, data, stored / 4u);
+    block->sum = gc_state_block_sum(block);
     file->used += ((uint32_t)sizeof(*block) + stored + 31u) & ~31u;
     file->done += bytes;
     /* Twice for the block that fills two chunks to the byte: what is left
@@ -858,8 +857,7 @@ static uint32_t gc_state_next_block(struct gc_rt_context* ctx, struct gc_state* 
     result = gc_state_read_ahead(ctx, st, file, (uint32_t)sizeof(*block) + stored);
     if (result != GC_STATE_OK) return result;
     block = (const struct gc_state_block*)(const void*)(work->stream + file->taken);  /* it may have moved */
-    if (gc_pack_sum(GC_PACK_SUM_START, (const uint32_t*)(const void*)(block + 1), stored / 4u) != block->sum)
-        return GC_STATE_DAMAGED;
+    if (gc_state_block_sum(block) != block->sum) return GC_STATE_DAMAGED;
     *found = block;
     return GC_STATE_OK;
 }
@@ -1242,7 +1240,9 @@ static void gc_state_log_end(struct gc_rt_context* ctx, struct gc_state* st, uin
     entry->error = ctx->last_error;
     /* The next heartbeat counts from here, not from the one before. */
     st->watch.pad_reads = ctx->pad_reads;
-    if (gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0)
+    /* Not while IOS still has a request that timed out: the worker writes it. */
+    if (ctx->ipc_sending || ctx->io_pending != 0 ||
+        gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0)
         st->watch.due |= GC_STATE_DUE_LOG;
 }
 
@@ -1278,8 +1278,10 @@ void gc_state_run(struct gc_rt_context* ctx) {
     if (ctx->bt && !(ctx->flags & GC_FLAG_FAKE_REMOTE)) gc_bt_stop_rumble(ctx, (struct gc_bt*)(uintptr_t)ctx->bt);
     if (ready) {
         gc_state_bar(ctx, 0u, GC_STATE_BAR_FULL);
-        (void)gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log);
-        if (gc_state_real_card(ctx)) st->result = GC_STATE_REAL_CARD;
+        /* A note that timed out is still IOS's, and so is its request. */
+        if (gc_state_write_note(ctx, st, GC_STATE_LOG_SECTOR, (uint32_t)(uintptr_t)&st->log) < 0 &&
+            !gc_io_drain(ctx, 1)) st->result = GC_STATE_NO_CARD_ACCESS;
+        else if (gc_state_real_card(ctx)) st->result = GC_STATE_REAL_CARD;
         else if (!gc_state_card_written(ctx)) st->result = GC_STATE_NO_CARD_ACCESS;
         else st->result = action == GC_STATE_SAVE ? gc_state_save(ctx, st) : gc_state_load(ctx, st);
     }
@@ -1332,7 +1334,7 @@ static uint32_t gc_state_wait_for_moment(const struct gc_rt_context* ctx, uint32
         now = gc_timebase();
         if (busy == GC_STATE_IDLE) {
             if (was != GC_STATE_IDLE) quiet_since = now;
-            if (moment == GC_STATE_PASSABLE || now - quiet_since >= GC_STATE_QUIET_TICKS) return GC_STATE_IDLE;
+            if (now - quiet_since >= GC_STATE_QUIET_TICKS) return GC_STATE_IDLE;
         }
         was = busy;
         /* Only the sound goes on by itself with interrupts off. */

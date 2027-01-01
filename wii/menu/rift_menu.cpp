@@ -19345,7 +19345,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcVolume)
 				say(tr("Makes quiet games louder. At +6 dB, loud sounds may sound rough."));
 			else if (ref.what == RowRef::What::GcSaveStates)
-				say(tr("In the game, hold L, R and Z, then press Down to save this moment or Up to go back to it."));
+				say(tr("In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."));
 			else if (ref.what == RowRef::What::GcLanguage)
 				say(tr("Change this game's language without changing the Wii's language."));
 			else if (ref.what == RowRef::What::GcControls)

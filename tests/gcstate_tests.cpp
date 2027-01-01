@@ -122,6 +122,29 @@ void test_unpack_damaged() {
     }
 }
 
+// A damaged header of a block shows in its sum like damaged data does, so a
+// load refuses the file before it replaces anything.
+void test_block_sum() {
+    Words words(sizeof(gc_state_block) / 4 + 8, 0x1234u);
+    auto* const block = reinterpret_cast<gc_state_block*>(words.data());
+    block->number = 7;
+    block->bytes = GC_STATE_BLOCK_BYTES;
+    block->stored = 8 * 4;
+    const std::uint32_t whole = gc_state_block_sum(block);
+    block->bytes = GC_STATE_BLOCK_BYTES - 4;
+    EXPECT_TRUE(gc_state_block_sum(block) != whole);
+    block->bytes = GC_STATE_BLOCK_BYTES;
+    block->number = 8;
+    EXPECT_TRUE(gc_state_block_sum(block) != whole);
+    block->number = 7;
+    block->stored = 7 * 4;
+    EXPECT_TRUE(gc_state_block_sum(block) != whole);
+    block->stored = 8 * 4;
+    EXPECT_EQ(gc_state_block_sum(block), whole);
+    words.back() ^= 1u;
+    EXPECT_TRUE(gc_state_block_sum(block) != whole);
+}
+
 struct Pads {
     std::uint8_t status[GC_STATE_PORTS * GC_STATE_PAD_BYTES] = {};
 
@@ -724,6 +747,7 @@ int main() {
     test_pack_sizes();
     test_pack_shapes();
     test_unpack_damaged();
+    test_block_sum();
     test_buttons();
     test_hidden_buttons();
     test_hidden_until_let_go();
