@@ -2207,7 +2207,7 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         store_words(hook.operator_new + kNewGoesOnAt, &kNewGoesOnWord, 1);
         sync_code(hook.operator_new + kNewGoesOnAt, 4);
     }
-    if (hook.sequence_position != 0) {
+    if (hook.sequence_position != 0 && !hook.sequence_left) {
         const auto patch = sequence_patch(hook.sequence_position);
         const auto detach = hook.sequence_position + kSequenceDetachOffset;
         store_words(hook.sequence_position, patch.position, std::size(patch.position));
