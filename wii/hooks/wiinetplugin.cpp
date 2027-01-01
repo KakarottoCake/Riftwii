@@ -47,6 +47,7 @@ const WiinetServices kServices = {
     net_socket,
     net_bind,
     net_fcntl,
+    net_close,
     net_recvfrom,
     usleep,
     stash::GetLaunchBlob,
@@ -167,6 +168,10 @@ void close_wiinet_session(WiinetSession& session) {
     if (session.socket >= 0) {
         net_close(session.socket);
         session.socket = -1;
+    }
+    if (session.spare_socket >= 0) {
+        net_close(session.spare_socket);
+        session.spare_socket = -1;
     }
     session.active = false;
 }

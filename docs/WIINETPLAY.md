@@ -167,11 +167,20 @@ sample once for a raise, while for a lower they skip one sample, as that update'
 input was already sent. The wait report also says why sharing ended. If a player leaves or stops responding,
 the host sends a stop to the others and play continues locally.
 
-When an update has to wait, the game thread sleeps only until IOS answers
-each repeated nonblocking receive. Lower-priority loading threads can run
-without making input wait for the next TV refresh. Interrupt handlers,
-callers with interrupts off and games without a known synchronous receive
-keep the asynchronous poll. The first poll and sends are unchanged.
+When an update has to wait, each repeated nonblocking receive is followed by
+a question IOS answers at once (the console's address), and the game thread
+sleeps until that answer. Lower-priority loading threads can run without
+making input wait for the next TV refresh. Interrupt handlers, callers with
+interrupts off and games without a known `IOS_Ioctl` wait awake. The receive
+itself is never slept on: that sleep has no time limit.
+
+**A receive IOS never answers.** Four testers' Wii Sports room ended at its
+first updates: the host's receive was still out after 15 seconds, while IOS
+went on answering its sends. Why IOS keeps it is not known. After half a
+second without an answer the console closes that socket and goes on with a
+spare one on the same port (`wnet_change_socket`), so the others notice only
+the pause. The loader opens the spare; it is used once. The report then says
+at which update that was.
 
 The game writes wait counts and how far it got (`WNET_STAGE_*`) to
 `/shared2/riftwii/waits.bin` after sharing stops and at each step of leaving
@@ -271,7 +280,7 @@ upper half of the watched word, and the lower half was zero in Dolphin.
   - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`
   - Pointer tilt (`tilt`, one byte): the sensor bar's direction (`horizon`) in 64 steps per quadrant, within one degree. The sender holds small changes around a rounding boundary before recording the frame. Only a changed tilt costs a byte, independent of pointer position. Losing the bar resets the direction to (1, 0). Distance stays at 1, and changes and speeds for direction and distance stay at zero.
   - Accelerometer `acc_x`, `acc_y`, `acc_z` (signed 8-bit quantized, step `1/32 g` covering `[-3.97g, +3.97g]`), and `acc_value`, `acc_speed` and `acc_vertical` derived identically on both consoles from the quantized vector, with the formulas checked against New Super Mario Bros. Wii's own KPAD in Dolphin (`acc_vertical` is the length of the X-Y part over the whole vector, and minus Z over the whole vector, so raising the remote's nose gives a negative Y. A sign the other way inverted tilt, as two testers found on 2612-970).
-  - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) and acceleration (`fs_acc_x/y/z`, as the Remote's) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`)
+  - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) and acceleration (`fs_acc_x/y/z`, as the Remote's) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`). The same behind a Wii Motion Plus, where WPAD counts them as devices of their own (6 and 7; `wnet_ext_bytes`). Wii Sports Resort's archery also wants the raw report to say that it has the Nunchuk's part (bit 0 of byte 54, `wnet_unified_sample`), or it leaves the Nunchuk's pull out and the bow draws at its slow speed
   - Both sender and receiver feed their game ONLY the quantized values so behavior stays bit-identical.
 
 - **Controllers read in the retrace interrupt** (`find_controller_start_wait`, `wnet_on_retrace_work`): Mario Party 8 reads them, and counts its own time, in its retrace callback. That comes at another point of the game's work on every console. So a retrace only counts once that work is done (`wnet_at_rest`): no thread runs and the game's own waits for the retrace (not for the graphics chip: `GXDrawDone` sleeps too, nor a movie's decoder, which waits on the same queue), or all threads have slept for three retraces with a held disc read out. The files the game waits for in loops come back when it asks whether they are there (`find_read_status`), without an update, as in Donkey Kong Country Returns. Any other retrace is left out whole (the callback isn't called and the SDK's count goes back). The game's wait of 120 retraces before its first read is cut to none, as it loads files meanwhile, and nothing sleeps in an interrupt (that was a crash at the wrist strap screen). After nine seconds without rest one retrace counts all the same, so a game that never rests makes an update every nine seconds. Once netplay has ended every retrace counts.

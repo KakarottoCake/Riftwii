@@ -27,7 +27,8 @@ class NeededJobsTests(unittest.TestCase):
                      "plugins/pads/pads.c", "channel/loader/main.c", "Makefile.wii", "vendor-zstd/zstd.c",
                      "wii/lang/fr.po", "tools/lang_source.py", "tools/pack_dol.py", "LICENSE", "hbc/meta.xml",
                      "wii/menu/credits.txt", ".github/workflows/ci.yml", "tools/ci_jobs.py",
-                     "tools/size_report.py", "tools/check_mem1_line.py"):
+                     "tools/size_report.py", "tools/check_mem1_line.py", "tools/check_sd_buffer.py",
+                     "Makefile.sdbuffer"):
             self.check([path, "docs/MAP.md"], True, True)
 
     def test_unknown_files_run_everything(self):

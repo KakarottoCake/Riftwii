@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 RiftWii contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# libogc with its SD card driver's 64-byte buffer on a 64-byte boundary.
+# Included by the makefiles of every shipped program with the driver: Makefile.wii and
+# Makefile.channel (the forwarders and the installer), which link
+# -logc-sdaligned instead of -logc.
+#
+# While it starts the card, the driver reads the card's list of features into
+# __sd0_functions with SDIO command type 1. libogc's master says IOS has a
+# bug there: such a read never ends when its buffer crosses a 4 KiB line.
+# libogc 3.1.0 aligns the buffer to 32 bytes only, so where it lands, and
+# whether a build can hang on a black screen, changes with every build. On a
+# 64-byte boundary its 64 bytes can't cross one. The driver's other reads
+# are of command type 3, which isn't affected.
+#
+# The installed libogc isn't touched: this is a copy with the one object
+# (wiisd.o) changed, in its old place, so the programs are laid out as they
+# were but for the padding before the buffer.
+# After installing another libogc, run both "make -f Makefile.wii clean" and
+# "make -f Makefile.channel clean": each build has its own copy, and the new
+# libogc's files can be dated earlier, so make would keep the old ones.
+# tools/check_sd_buffer.py checks each finished program. A libogc that has
+# the fix (after 3.1.0) no longer has __sd0_functions: the check then fails,
+# and this file, its uses and the check can go.
+SD_BUFFER_MK := $(lastword $(MAKEFILE_LIST))
+
+# Taken out with "ar x" in a folder of its own: "ar p" to a file could turn
+# the object's line-feed bytes into two on Windows. "ar r" puts the changed
+# object back where the old one was.
+# (libogc.a is spelled out: with a %, make would look for it below the
+# target's own folder, and devkitPro's "%.a" rule would then write an empty
+# library.)
+lib%-sdaligned.a: $(LIBOGC_LIB)/libogc.a $(SD_BUFFER_MK)
+	@echo aligned SD buffer ... $(notdir $@)
+	@rm -rf $@ $@.d && mkdir -p $@.d
+	@cd $@.d && $(PREFIX)ar x $< wiisd.o
+	@$(OBJCOPY) --set-section-alignment .bss.__sd0_functions=64 $@.d/wiisd.o
+	@cp $< $@.d/copy.a && $(PREFIX)ar r $@.d/copy.a $@.d/wiisd.o
+	@mv $@.d/copy.a $@ && rm -rf $@.d

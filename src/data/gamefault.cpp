@@ -83,6 +83,19 @@ bool describe_game_fault(const std::uint8_t* bytes, std::size_t size, std::strin
         for (unsigned i = 0; i < RTFAULT_FREEZE_WATCH_WORDS; ++i) text += " " + hex(own_word(RTFAULT_FREEZE_WATCH + i));
         text += "\nGraphics chip: " + hex(own_word(RTFAULT_FREEZE_CHIP)) + "\nGame thread (state, suspended, queue, mutex):";
         for (unsigned i = 0; i < RTFAULT_FREEZE_THREAD_WORDS; ++i) text += " " + hex(own_word(RTFAULT_FREEZE_THREAD + i));
+        const auto frame = [&word](unsigned index) { return word(offsetof(rtfault_record, frames) + index * 4); };
+        const auto marker = frame(RTFAULT_FP_MARK);
+        if (word(offsetof(rtfault_record, frame_count)) <= RTFAULT_FP_MARK &&
+            (marker & ~RTFAULT_FP_VALID) == RTFAULT_FP_MAGIC) {
+            const auto owner = frame(RTFAULT_FP_OWNER);
+            text += "\nFP owner " + hex(owner);
+            if (!(marker & RTFAULT_FP_VALID)) text += " (context has no saved FP state)";
+            else text += owner == own_word(RT_FAULT_WATCH_THREAD) ? " (live)" : " (saved)";
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned index = RTFAULT_FP_VALUES + i * 2;
+                text += "  F" + std::to_string(i < 2 ? i : i + 27) + " " + hex(frame(index)) + hex(frame(index + 1));
+            }
+        }
         text += "\n";
     } else if (exception == RTFAULT_PROGRAM && word(offsetof(rtfault_record, code_count)) == RTFAULT_CODE_WORDS &&
                word(offsetof(rtfault_record, code) + 4 * 4) == kPanicTrap) {
