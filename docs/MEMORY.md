@@ -288,6 +288,25 @@ moving the Wii Menu music thread's stack into the file gave back about
 30 KiB; at 2611-387 the test build had `0x6360` bytes of room left, which
 is why the launch's and the d2x SD reads' bounce buffers moved there.
 
+### The SD card's start-up buffer
+
+libogc's SD driver reads the card's list of features into a 64-byte
+buffer, `__sd0_functions`, as it starts the card. libogc's master says IOS
+has a bug with that kind of read (command type 1): it never ends when the
+buffer crosses a 4 KiB line. libogc 3.1.0 aligns the buffer to 32 bytes
+only, so any change to the code before it could move it across one.
+Build 2612-1772, a test build, had it at `0x80F9EFE0`, across `0x80F9F000`,
+and stopped on a black screen on a real Wii as it started the SD card,
+before `session.log` opened, which fits that bug. Dolphin starts the same
+build.
+
+`Makefile.sdbuffer` makes a copy of libogc with the buffer aligned to
+64 bytes, where it can't cross a line, for `riftwii.dol`, the channel's
+two forwarders and its installer. `tools/check_sd_buffer.py` fails the
+build of any of them when the buffer isn't on such a boundary. It takes no
+memory beyond up to 32 bytes of padding. RiftWii's own SD code
+(`wii/storage/sdio.cpp`, `runtime/`) reads with command type 3 only.
+
 ### Where the stash may load
 
 The stash is dead before a launch starts, so the apploader may overwrite
