@@ -21,15 +21,15 @@
 
 #define IOSRT_DEVICE "/dev/riftwii"
 #define IOSRT_MAGIC 0x52494654u /* "RIFT" */
-#define IOSRT_VERSION 12u
+#define IOSRT_VERSION 13u
 /* The card for others: the loader, and RiftWii's code beside a game. The name and
  * the requests are d2x's, so what reads the card through d2x can use it as it is.
- * It has no way to write. */
+ * It writes only after IOSRT_WRITES_ALLOW. */
 #define IOSRT_SHARED_CARD "/dev/sdio/sdhc"
 enum {
     IOSRT_SHARED_INIT = 1,
     IOSRT_SHARED_READ = 2, /* in: the sector, how many; out: their room */
-    IOSRT_SHARED_WRITE = 3,
+    IOSRT_SHARED_WRITE = 3, /* in: the sector, how many, what goes there */
     IOSRT_SHARED_INSERTED = 4
 };
 #define IOSRT_SHARED_MOST_SECTORS 0xFFFFu /* in one request */
@@ -53,7 +53,7 @@ enum {
     IOSRT_ASK_VERSION = 2,
     IOSRT_ASK_START_NUMBER = 3,
     IOSRT_ASK_STATE = 4, /* out: struct iosrt_state */
-    /* The SD card, which RiftWii must have let go of. Only ever read. */
+    /* The SD card, which RiftWii must have let go of. */
     IOSRT_CARD_START = 5,
     IOSRT_CARD_SUM = 6, /* in: struct iosrt_card_range; out: struct iosrt_sum */
     IOSRT_CARD_STOP = 7,
@@ -64,18 +64,33 @@ enum {
     /* A USB drive, which RiftWii must have let go of. Only ever read. */
     IOSRT_DRIVE_START = 11, /* in: struct iosrt_drive */
     IOSRT_DRIVE_SUM = 12,   /* as IOSRT_CARD_SUM */
-    IOSRT_DRIVE_STOP = 13
+    IOSRT_DRIVE_STOP = 13,
+    /* Lets the shared card be written, inside of a range that is never the card's
+     * first sector, and never in one of the places given or where the disc's pieces
+     * are. Only with an image set that is on the card, with no USB drive started, and
+     * until that image is cleared or RiftWii has the card stopped. A card that somebody
+     * pulls out ends no more than what iosrt_card.c finds out: before each write it asks
+     * whether this is still the card it started. Nothing but a test command asks for
+     * writes, and there is no such request for a USB drive. */
+    IOSRT_WRITES_ALLOW = 14 /* in: struct iosrt_writes and its places */
 };
 #define IOSRT_UNKNOWN_REQUEST (-101)
 #define IOSRT_BAD_REQUEST (-102)
 #define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
-#define IOSRT_READ_ONLY (-104)
+#define IOSRT_READ_ONLY (-104) /* no writes, or not there */
 #define IOSRT_DRIVE_ERROR (-105) /* as IOSRT_CARD_ERROR, for the USB drive */
 
 #define IOSRT_SECTOR_BYTES 512u
 #define IOSRT_CARD_ROOM_SECTORS 64u
 struct iosrt_card_range {
     uint32_t sector, count;
+};
+/* Where writes may go: a range of the card, and behind it `places` more ranges, one
+ * after the other, that no write may touch. Those are for all of the game's files, as
+ * the disc's list knows only what the disc has: not a WBFS file's header and table,
+ * nor its blocks without data. No sectors at all: no writes from here on. */
+struct iosrt_writes {
+    uint32_t first, count, places;
 };
 /* Of the words of those sectors, in order. Both sides make it with this. */
 struct iosrt_sum {
@@ -176,7 +191,9 @@ enum {
     IOSRT_CARD_SELECT,
     IOSRT_CARD_SETTINGS,
     IOSRT_CARD_RANGE, /* not one this card can have: nothing was read */
-    IOSRT_CARD_READ   /* `detail`: the sector */
+    IOSRT_CARD_READ,  /* `detail`: the sector */
+    IOSRT_CARD_WRITE, /* the same */
+    IOSRT_CARD_CHANGED /* not seen to be the card that was started; `detail`: what the slot says of it */
 };
 struct iosrt_card_state {
     uint32_t started, high_capacity;
@@ -185,6 +202,13 @@ struct iosrt_card_state {
     uint32_t error;
     int32_t answer;
     uint32_t detail;
+    uint32_t write_errors;
+    /* It is not known what a write left on the card. No other is tried then,
+     * until the card is started anew. */
+    uint32_t writes_stopped;
+    uint32_t good_stops; /* writes that went well, but the card had to be told that they were over */
+    uint32_t quiet;      /* questions around a write that the card did not answer */
+    uint32_t slot;       /* what the slot said of the card at its start; 0: nothing, so no writes */
 };
 
 /* What came to the shared card's device or the shared drive's, from the program's start on. */
@@ -193,7 +217,12 @@ struct iosrt_shared_state {
     uint32_t reads, sectors;
     uint32_t bad_requests; /* not read: no such request, or a room outside the game's memory */
     uint32_t failed;       /* reads the card or the drive did not give */
-    uint32_t writes;       /* all refused */
+    uint32_t writes;       /* refused: not allowed at all, or not there. The drive's are all refused */
+    /* All of these stay 0 for the drive. */
+    uint32_t refused_at;   /* the last of those that were not there */
+    uint32_t writable_from, writable_sectors; /* none: no writes */
+    uint32_t written, written_sectors;
+    uint32_t failed_writes;
 };
 
 /* Where a request about the drive failed. */

@@ -7,6 +7,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/video.h>
 #include <tuxedo/ppc/exception.h>
+#include <unistd.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -14,13 +15,18 @@
 #include <cstring>
 #include <string>
 
+#ifdef RIFTWII_TEST_BUILD
+#include "cardindoubt.hpp"
+#endif
 #include "console.hpp"
+#include "d2xsd.hpp"
 #include "guiscript.hpp"
 #include "log.hpp"
 #include "menu.h"
 #include "plugins.hpp"
 #include "restart.hpp"
 #include "skin.hpp"
+#include "tvshape.hpp"
 #include "video.h"
 
 namespace riftwii::wii {
@@ -155,6 +161,12 @@ void ReportToDebugPort() {
 }
 #endif
 
+#ifdef RIFTWII_TEST_BUILD
+// RiftWii's piece in IOS has the card, or what RiftWii wrote through it may have damaged the
+// card: nothing is saved there then.
+bool g_card_off_limits = false;
+#endif
+
 // Text straight onto the picture on screen, with no allocation (the
 // crash may have happened inside malloc).
 void ShowOnScreen() {
@@ -177,6 +189,9 @@ void ShowOnScreen() {
     }
     PrintIndented("RiftWii stopped because of a bug. This report helps fix it:\n\n");
     PrintIndented(g_report);
+#ifdef RIFTWII_TEST_BUILD
+    if (g_card_off_limits) return;  // no picture to the card, nor a wait for libfat's lock
+#endif
     if (g_phase == CrashPhase::Menu) GuiScriptCrashShot(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight());
 }
 
@@ -194,6 +209,13 @@ u8* g_save_stack = nullptr;
 constexpr unsigned kSaveWaitMs = 3000;
 
 void* SaveReport(void*) {
+#ifdef RIFTWII_TEST_BUILD
+    // No log line and no crash.txt (CrashContinue has the piece's writes stopped too).
+    if (g_card_off_limits) {
+        g_save_done = true;
+        return nullptr;
+    }
+#endif
     // The open log gets it line by line (logf takes 1 KB at a time).
     const char* line = g_report;
     while (*line != '\0') {
@@ -211,14 +233,24 @@ void* SaveReport(void*) {
 }
 
 [[noreturn]] void CrashContinue() {
+#ifdef RIFTWII_TEST_BUILD
+    // First of all: other threads run on while this screen waits, and may have the card
+    // mounted for writes through RiftWii's piece in IOS. They fail from here on.
+    const bool in_doubt = ios_piece_writes_in_doubt();
+    stop_ios_piece_writes();
+    g_card_off_limits = in_doubt || sd_held_by_ios_piece();
+#endif
     LogEchoToScreen(false);
     BuildReport();
     ShowOnScreen();
     const bool loop = CurrentRestartNote().kind == RestartKind::Crashed &&
                       ticks_to_secs(gettime() - g_started) < kCrashLoopSeconds;
-    if (g_phase != CrashPhase::Early) {
-        PrintIndented("\nSaving this to sd:/riftwii/crash.txt...");
-    }
+    bool saves = g_phase != CrashPhase::Early;
+#ifdef RIFTWII_TEST_BUILD
+    if (in_doubt) SayCardInDoubt();
+    saves = saves && !g_card_off_limits;
+#endif
+    if (saves) PrintIndented("\nSaving this to sd:/riftwii/crash.txt...");
     // The restart note carries the registers too (no card needed): the
     // next start logs them, so a report has them even when saving hung.
     // Its first line is Home's notice.
@@ -273,6 +305,14 @@ void* SaveReport(void*) {
     // neither way out returns to it.
     RunLaunchUndo();
     if (!loop && choice == ExitChoice::Restart) WarmRestart(RestartKind::Crashed, summary, false);
+#ifdef RIFTWII_TEST_BUILD
+    // Not std::exit: it writes out and closes every open file, and would wait for good for
+    // libfat's lock if the crash was in the middle of a write.
+    if (g_card_off_limits) {
+        TvShapeRestoreForCrash();
+        _exit(0);
+    }
+#endif
     std::exit(0);
 }
 

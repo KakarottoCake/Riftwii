@@ -70,6 +70,9 @@
 #include "netsock.hpp"
 #include "online.hpp"
 #include "progress.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "pieceagain.hpp"
+#endif
 #include <ogc/wiilaunch.h>
 
 #include "reportsend.hpp"
@@ -472,7 +475,11 @@ void LaunchFailed(const std::string& error) {
 // Home reads the drives (wii/storage/usbcatalog.cpp), after the menu IOS is up.
 // A few tries: some cards are slow to answer right after the Homebrew
 // Channel lets go of them.
+#ifdef RIFTWII_TEST_BUILD
+bool MountStartupSd(const DISC_INTERFACE* card) {
+#else
 bool MountStartupSd() {
+#endif
     for (int attempt = 0; attempt < 3; ++attempt) {
         if (attempt > 0) {
             riftwii::wii::startup::Mark(riftwii::wii::startup::Step::SdStop);
@@ -482,10 +489,58 @@ bool MountStartupSd() {
         riftwii::wii::startup::Mark(riftwii::wii::startup::Step::SdStart);
         if (!riftwii::wii::libogc_sd_start()) continue;
         riftwii::wii::startup::Mark(riftwii::wii::startup::Step::SdMount);
+#ifdef RIFTWII_TEST_BUILD
+        if (fatMountSimple("sd", card)) return true;
+#else
         if (fatMountSimple("sd", riftwii::wii::sd_interface())) return true;
+#endif
     }
     return false;
 }
+
+#ifdef RIFTWII_TEST_BUILD
+// The answer was to write nothing, or the card can't be trusted (pieceagain.hpp).
+[[noreturn]] void LeaveAfterPieceQuestion() {
+    const auto say = riftwii::wii::SayPieceQuestionLeaves;
+    if (riftwii::wii::StartedByHomebrewChannel()) {
+        say("the Homebrew Channel that started it");
+        LeaveTo(1);
+        std::exit(0);
+    }
+    if (riftwii::wii::HomebrewChannelTitle() != 0) {
+        say("the Homebrew Channel");
+        LeaveTo(1);  // returns when that did not start
+    }
+    say("the Wii Menu");
+    UnmountDrives();
+    LeaveTo(2);
+    SYS_ResetSystem(SYS_POWEROFF, 0, 0);
+    for (;;) VIDEO_WaitVSync();
+}
+
+// Mounts the card, and asks first when a game left a request for RiftWii's piece in IOS on it.
+// `again` is whether the player wants that game, whose launch is `args`.
+bool MountStartupSdAndAsk(std::vector<std::string>& args, bool& again) {
+    using riftwii::PieceAgain;
+    const PieceAgain result = riftwii::wii::MountAndAskPieceAgain(MountStartupSd, args);
+    if (result == PieceAgain::Leave || result == PieceAgain::Failed) LeaveAfterPieceQuestion();
+    again = result == PieceAgain::Start;
+    return result != PieceAgain::NoCard;
+}
+
+// As the headless start in main(), but the question is on the console already.
+[[noreturn]] void StartPieceAgain(const std::vector<std::string>& args) {
+    riftwii::wii::mem::DetectDolphin();
+    if (riftwii::wii::Settings().usb_gecko_log == "on") riftwii::wii::GeckoStart();
+    ShowContinuationScreen(args);
+    riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
+    riftwii::wii::RunHeadless(args, riftwii::wii::HeadlessSource::Continuation);
+    riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
+    riftwii::wii::ProgressLogShown();
+    riftwii::wii::WaitForExit();
+    std::exit(0);
+}
+#endif
 
 // Started with a path (argv[0]): the Homebrew Channel and the RiftWii
 // channel pass the DOL's path; CTGP-R's way back to its channel does not.
@@ -628,10 +683,19 @@ int main() {
     // Looked up now, on the console's own NAND, and remembered: a launch's
     // d2x NAND emulation hides it later (channel.cpp, ChannelTitle).
     riftwii::wii::ChannelTitle();
+#ifdef RIFTWII_TEST_BUILD
+    std::vector<std::string> piece_args;
+    bool piece_again = false;
+    bool sd_mounted = MountStartupSdAndAsk(piece_args, piece_again);
+#else
     bool sd_mounted = MountStartupSd();
+#endif
     AdoptCtgprReturnPath(sd_mounted);
     riftwii::wii::startup::Mark(Step::TestLimits);
     riftwii::wii::mem::TestBallast();  // test builds only
+#ifdef RIFTWII_TEST_BUILD
+    if (piece_again) StartPieceAgain(piece_args);
+#endif
 
     // Another loader (USB Loader GX) starting a game through RiftWii:
     // no menu (docs/HEADLESS.md).
@@ -710,21 +774,39 @@ int main() {
     if (started_under_game_ios)
         riftwii::wii::logf("Started under IOS%d with no path (CTGP-R's channel button?): reloading the menu's IOS\n",
                            IOS_GetVersion());
+#ifdef RIFTWII_TEST_BUILD
+    // Starting the session's cIOS mounts the card. One that is not mounted yet is asked about
+    // first, below, under a fresh IOS58, and that cIOS comes after it.
+    riftwii::wii::StartMenuIos(sd_mounted, restart.kind != riftwii::wii::RestartKind::None || started_under_game_ios,
+                               sd_mounted ? session_slot : 0, session_why);
+#else
     riftwii::wii::StartMenuIos(sd_mounted, restart.kind != riftwii::wii::RestartKind::None || started_under_game_ios,
                                session_slot, session_why);
+#endif
     // A restart mounts the card before the fresh IOS above, under whatever
     // the last run left (a tester got "RiftWii needs an SD card" right
     // after a game failed to start, with the card in). The fresh IOS has
     // let go of it, so once more before saying there is no card.
     if (!sd_mounted && restart.kind != riftwii::wii::RestartKind::None) {
+#ifdef RIFTWII_TEST_BUILD
+        sd_mounted = MountStartupSdAndAsk(piece_args, piece_again);
+#else
         sd_mounted = MountStartupSd();
+#endif
         if (sd_mounted) {
             AdoptCtgprReturnPath(true);
+#ifdef RIFTWII_TEST_BUILD
+            if (piece_again) StartPieceAgain(piece_args);
+#endif
             OpenSessionLog(true);
             if (!restart.message.empty()) riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
             riftwii::wii::logf("SD card: read only after the restart's fresh IOS%d\n", IOS_GetVersion());
             // The menu's saved cIOS (menu_ios.txt) could not be read before.
+#ifdef RIFTWII_TEST_BUILD
+            riftwii::wii::StartMenuIos(true, false, session_slot, session_why);
+#else
             riftwii::wii::StartMenuIos(true);
+#endif
         }
     }
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();

@@ -63,6 +63,9 @@ struct DlcOptions {
     // each title's TMD is served as the pack ships it, and its card TMD
     // lists only the contents whose files the folder holds.
     std::vector<std::uint8_t> tmd_bytes;
+#ifdef RIFTWII_TEST_BUILD
+    std::vector<std::string> files;  // the contents' own files, "sd:/..."
+#endif
 };
 
 // An RVZ game (docs/RVZ.md): the RVZ blob (riftwii_rt_rvz_bin) is

@@ -79,6 +79,8 @@ static int32_t start_drive(const struct ios_request *request) {
     /* Whole cache lines of its own, since what the cache has of it is dropped. */
     if (wanted == 0 || ((uint32_t)wanted & 31) != 0 || request->of.ioctl.in_bytes != sizeof(*wanted))
         return IOSRT_BAD_REQUEST;
+    /* Never a drive while the card may be written (iosrt_image_allow). */
+    if (iosrt_state.shared.writable_sectors != 0) return IOSRT_BAD_REQUEST;
     ios_sync_before_read(wanted, 32);
     return iosrt_drive_start(wanted);
 }
@@ -136,6 +138,8 @@ static int32_t answer(const struct ios_request *request) {
     case IOSRT_DRIVE_START: return start_drive(request);
     case IOSRT_DRIVE_SUM: return sum_sectors(request, iosrt_drive_check, iosrt_drive_read);
     case IOSRT_DRIVE_STOP: return iosrt_state.disc.set ? IOSRT_BAD_REQUEST : iosrt_drive_stop();
+    case IOSRT_WRITES_ALLOW:
+        return iosrt_image_allow((const struct iosrt_writes *)request->of.ioctl.in, request->of.ioctl.in_bytes);
     default: return IOSRT_UNKNOWN_REQUEST;
     }
 }

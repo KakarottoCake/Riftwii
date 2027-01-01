@@ -37,6 +37,7 @@
 #include "ios_reload.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "iosmemory.hpp"
+#include "piecewrite.hpp"
 #endif
 #include "log.hpp"
 #include "plugins.hpp"
@@ -570,6 +571,14 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
 #ifdef RIFTWII_TEST_BUILD
     if (!s.use_ios_piece(error)) return false;
     if (s.from_ios_piece) {
+        PieceSaves asked;
+        asked.allowed = PieceSavesAllowed();
+        asked.game_on_usb = source.kind == LaunchSource::Kind::Usb;
+        error = piece_saves_problem(asked);
+        if (!error.empty()) {
+            s.from_ios_piece = false;
+            return false;
+        }
         const std::string user = LaunchCardUser();
         if (!user.empty()) {
             s.from_ios_piece = false;
@@ -584,6 +593,12 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
     BootOptions options;
     options.allow_ios_fallback = allow_ios_fallback;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0;
+#ifdef RIFTWII_TEST_BUILD
+    // An RVZ has RiftWii's code beside it, which can write the request of the game's own Reset.
+    if (s.from_ios_piece && PieceSavesAllowed() && s.source.game.format == UsbImageFormat::Rvz &&
+        !FindPieceWritePlaces(s.source.game, {}, options.piece_writes, error))
+        return false;
+#endif
     return boot_game(s.probe, std::move(options), error);
 }
 
@@ -1000,10 +1015,16 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc) {
         // What is known before anything is changed; the rest once the packs are compiled.
         const std::string user = LaunchCardUser();
+        PieceSaves asked;
+        asked.allowed = PieceSavesAllowed();
+        asked.game_on_usb = source.kind == LaunchSource::Kind::Usb;
+        asked.folder = !s.own_saves_dir.empty();
+        asked.folder_on_usb = s.own_saves_on_usb;
+        asked.whole_nand = s.own_saves_whole;
+        error = piece_saves_problem(asked);
         if (s.usb_packs && source.kind != LaunchSource::Kind::Usb)
             error = "RiftWii's piece reads packs on the USB drive only beside a game on that drive";
-        else if (!s.own_saves_dir.empty())
-            error = "saves can't be kept on the card or the drive yet with a game that RiftWii's piece plays";
+        else if (!error.empty()) {}
         else if (!user.empty())
             error = "this launch has " + user + ", which was never tried with a game that RiftWii's piece plays";
         else s.use_ios_piece(error);
@@ -1018,12 +1039,15 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (s.from_ios_piece) {
         const bool usb = std::any_of(mod.entries.begin(), mod.entries.end(),
                                      [](const rt_entry& entry) { return entry.kind == RT_KIND_USB; });
-        if (!mod.savegame_dir.empty()) error = "a pack keeps the game's save on the card";
-        else if (!mod.dlc_dir.empty()) error = "a pack has downloadable content on the card";
-        else if (usb && !IosPieceHasDrive()) error = "a pack has files on the USB drive";
-        else error.clear();
+        PieceSaves asked;
+        asked.allowed = PieceSavesAllowed();
+        asked.game_on_usb = IosPieceHasDrive();
+        asked.savegame = !mod.savegame_dir.empty();
+        asked.dlc = !mod.dlc_dir.empty();
+        error = piece_saves_problem(asked);
+        if (error.empty() && usb && !IosPieceHasDrive())
+            error = "a pack has files on the USB drive, which RiftWii's piece can't do yet with this game";
         if (!error.empty()) {
-            error += ", which RiftWii's piece can't do yet with this game";
             return false;
         }
     }
@@ -1069,6 +1093,14 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0 || s.on_cios;
     set_mod_options(options, mod, saves, dir, xml_saves, confirm_file_device);
     KeepOwnSaves(s, xml_saves, options);
+#ifdef RIFTWII_TEST_BUILD
+    // Saves, the "file" device, which writes where a pack's code tells it to, and the request
+    // of the game's own Reset: all of it is the work of RiftWii's code beside the game.
+    if (s.from_ios_piece && PieceSavesAllowed() &&
+        (options.install_resident || s.source.game.format == UsbImageFormat::Rvz) &&
+        !FindPieceWritePlaces(s.source.game, options.table_entries, options.piece_writes, error))
+        return false;
+#endif
     return boot_game(s.probe, std::move(options), error);
 }
 

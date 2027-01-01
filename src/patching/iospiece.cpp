@@ -9,6 +9,10 @@
 #include <cstring>
 
 #include "riftwii/byteorder.hpp"
+#include "riftwii/disc.hpp"
+#include "riftwii/launchargs.hpp"
+#include "riftwii/osrestart.hpp"
+#include "riftwii/rvz.hpp"
 
 namespace riftwii {
 namespace {
@@ -521,6 +525,467 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint32_t device, std::ui
     return true;
 }
 
+namespace {
+
+// Sorted, and joined where they touch or overlap.
+void put_in_order(std::vector<Fragment>& places) {
+    std::sort(places.begin(), places.end(), [](const Fragment& a, const Fragment& b) { return a.sector < b.sector; });
+    std::size_t kept = 0;
+    for (const Fragment& place : places) {
+        if (place.sector_count == 0) continue;
+        if (kept != 0 && place.sector <= places[kept - 1].sector + places[kept - 1].sector_count) {
+            Fragment& last = places[kept - 1];
+            last.sector_count = std::max(last.sector_count, place.sector + place.sector_count - last.sector);
+        } else {
+            places[kept++] = place;
+        }
+    }
+    places.resize(kept);
+}
+
+}  // namespace
+
+std::vector<Fragment> card_places(const std::vector<rt_entry>& entries) {
+    std::vector<Fragment> out;
+    for (const rt_entry& entry : entries) {
+        if (entry.kind != RT_KIND_SD || entry.length == 0) continue;
+        out.push_back({entry.source, (std::uint64_t{entry.skip} + entry.length + RT_SECTOR_BYTES - 1) / RT_SECTOR_BYTES});
+    }
+    put_in_order(out);
+    return out;
+}
+
+namespace {
+constexpr char kPieceRequest[] = "piece=";
+
+bool is_piece_request(const std::string& arg) { return arg.compare(0, sizeof(kPieceRequest) - 1, kPieceRequest) == 0; }
+
+std::string piece_request_line(const std::string& game, std::uint32_t card) {
+    char serial[9];
+    std::snprintf(serial, sizeof(serial), "%08X", static_cast<unsigned>(card));
+    return std::string(kPieceRequest) + "saves:" + game + ":" + serial;
+}
+
+// The game that a request names, or nothing when it names none, two, or not a whole ID.
+std::string requested_game(const std::vector<std::string>& args) {
+    std::string game;
+    for (const std::string& arg : args) {
+        if (arg.compare(0, 5, "game=") != 0) continue;
+        if (!game.empty()) return std::string();
+        game = arg.substr(5);
+        const auto of_an_id = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); };
+        if (game.size() != 6 || !std::all_of(game.begin(), game.end(), of_an_id)) return std::string();
+    }
+    return game;
+}
+
+// A Reset's own request that says where on the card the game is.
+bool for_a_game_on_the_card(const std::vector<std::string>& args) {
+    bool reset = false, card = false, path = false;
+    for (const std::string& arg : args) {
+        reset = reset || arg == "reset=1";
+        card = card || arg == "from=sd";
+        path = path || (arg.compare(0, 9, "path=sd:/") == 0 && arg.size() > 9);
+    }
+    return reset && card && path;
+}
+}  // namespace
+
+bool add_piece_request(std::vector<std::string>& args, std::uint32_t card) {
+    const std::string game = requested_game(args);
+    if (game.empty() || card == 0 || !for_a_game_on_the_card(args)) return false;
+    args.erase(std::remove_if(args.begin(), args.end(), is_piece_request), args.end());
+    args.push_back(piece_request_line(game, card));
+    return true;
+}
+
+bool has_piece_request(const std::vector<std::string>& args) {
+    return std::any_of(args.begin(), args.end(), is_piece_request);
+}
+
+bool take_piece_request(std::vector<std::string>& args, std::uint32_t card, PieceRequest& out, std::string& error) {
+    out = {};
+    const std::string game = requested_game(args);
+    const auto at = std::find_if(args.begin(), args.end(), is_piece_request);
+    if (at == args.end() || std::count_if(args.begin(), args.end(), is_piece_request) != 1 || game.empty()) {
+        error = "the request does not name one game";
+        return false;
+    }
+    constexpr std::size_t kSerialDigits = 8;
+    const std::string wanted = piece_request_line(game, card);
+    const std::size_t before_serial = wanted.size() - kSerialDigits;
+    if (at->size() != wanted.size() || at->compare(0, before_serial, wanted, 0, before_serial) != 0) {
+        error = "the request is for another game than the one it starts, or from an older RiftWii";
+        return false;
+    }
+    if (card == 0 || *at != wanted) {
+        error = "the request was made on another SD card";
+        return false;
+    }
+    if (!for_a_game_on_the_card(args)) {
+        error = "the request is not of a game on the SD card that reset itself";
+        return false;
+    }
+    args.erase(at);
+    out.game = game;
+    out.card = card;
+    return true;
+}
+
+std::uint32_t fat32_serial(const std::uint8_t* boot_sector) {
+    // The byte before the number says whether it is there.
+    if (boot_sector[66] != 0x28 && boot_sector[66] != 0x29) return 0;
+    return static_cast<std::uint32_t>(boot_sector[67]) | static_cast<std::uint32_t>(boot_sector[68]) << 8 |
+           static_cast<std::uint32_t>(boot_sector[69]) << 16 | static_cast<std::uint32_t>(boot_sector[70]) << 24;
+}
+
+bool read_fat32_serial(const BlockReader& card, const Fat32Volume& volume, std::uint32_t& serial) {
+    alignas(32) std::uint8_t first[kFatBlockBytes];
+    if (!card(volume.geometry().volume_lba, 1, first)) return false;
+    serial = fat32_serial(first);
+    return true;
+}
+
+std::uint32_t ios_write_places(std::uint32_t disc_pieces) {
+    if (disc_pieces >= IOSRT_DISC_PIECES) return 0;
+    return static_cast<std::uint32_t>((IOSRT_DISC_PIECES - disc_pieces) * sizeof(iosrt_disc_piece) /
+                                      sizeof(iosrt_card_range));
+}
+
+std::size_t ios_write_list_bytes(std::size_t places) {
+    return sizeof(iosrt_writes) + places * sizeof(iosrt_card_range);
+}
+
+bool put_ios_write_list(std::uint32_t first, std::uint32_t count, std::vector<Fragment>& keep_out, std::uint8_t* out,
+                        std::size_t room, std::size_t& bytes, std::string& error) {
+    bytes = 0;
+    for (const Fragment& place : keep_out) {
+        if (place.sector >= 0x100000000ull || place.sector_count > 0x100000000ull - place.sector) {
+            error = "one of the files to keep clear of is where no card has a sector";
+            return false;
+        }
+    }
+    put_in_order(keep_out);
+    if (keep_out.empty() || count == 0) {
+        error = "there is nothing on the card to keep clear of";
+        return false;
+    }
+    if (keep_out.size() > ios_write_places(0) || ios_write_list_bytes(keep_out.size()) > room) {
+        error = "the files to keep clear of are in too many pieces: " + std::to_string(keep_out.size());
+        return false;
+    }
+    put_be32(out + offsetof(iosrt_writes, first), first);
+    put_be32(out + offsetof(iosrt_writes, count), count);
+    put_be32(out + offsetof(iosrt_writes, places), static_cast<std::uint32_t>(keep_out.size()));
+    std::uint8_t* at = out + sizeof(iosrt_writes);
+    for (const Fragment& place : keep_out) {
+        // One place can't be all 2^32 sectors: the card's first one is never a file's.
+        put_be32(at, static_cast<std::uint32_t>(place.sector));
+        put_be32(at + 4, static_cast<std::uint32_t>(place.sector_count));
+        at += sizeof(iosrt_card_range);
+    }
+    bytes = ios_write_list_bytes(keep_out.size());
+    error.clear();
+    return true;
+}
+
+bool piece_game_paths(const std::string& path, UsbImageFormat format, const std::string& game_id,
+                      const std::string& made_dir, const std::vector<std::string>& siblings,
+                      std::vector<std::string>& out, std::string& error) {
+    if (format == UsbImageFormat::Rvz) {
+        const std::string made = made_dir + "/" + game_id;
+        out = {path, made + ".stub", made + ".groups"};
+        return true;
+    }
+    const std::size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) {
+        error = "the game is in no folder";
+        return false;
+    }
+    return collect_split_pieces(path.substr(0, slash), path.substr(slash + 1), siblings, format, out, error);
+}
+
+bool piece_write_places(const Fat32Geometry& volume, const std::vector<Fragment>& game,
+                        const std::vector<Fragment>& packs, PieceWritePlaces& out, std::string& error) {
+    out = {};
+    const std::uint64_t start = volume.volume_lba, blocks = volume.blocks_per_sector();
+    // Behind the last cluster there may be sectors of the volume that no file ever has.
+    const std::uint64_t end = volume.cluster_lba(volume.cluster_count + 1) + volume.sectors_per_cluster * blocks;
+    if (blocks == 0 || volume.cluster_count == 0 || end <= start + 1 || end > 0x100000000ull ||
+        end > start + volume.total_sectors * blocks || volume.reserved_sectors < 2) {
+        error = "the card's volume has no place that could be written";
+        return false;
+    }
+    const auto real = [](const Fragment& place) { return place.sector_count != 0; };
+    if (std::none_of(game.begin(), game.end(), real)) {
+        error = "the game has no place on the card that could be guarded";
+        return false;
+    }
+    out.first = static_cast<std::uint32_t>(start + 1);
+    out.count = static_cast<std::uint32_t>(end - out.first);
+    out.behind = static_cast<std::uint32_t>(start + volume.total_sectors * blocks - end);
+    out.keep_out = game;
+    out.keep_out.insert(out.keep_out.end(), packs.begin(), packs.end());
+    // FSInfo is the volume's second sector: libfat writes it there and nowhere else, and only
+    // if the volume says that it is there.
+    if (blocks > 1) out.keep_out.push_back({start + 1, blocks - 1});
+    out.keep_out.push_back({start + 2 * blocks, (volume.reserved_sectors - 2) * blocks});
+    out.allowed = true;
+    return true;
+}
+
+const char* piece_reset_problem(const PieceWritePlaces& places) {
+    if (!places.allowed)
+        return "RiftWii's piece in IOS has the card and only reads it, so the request for the restart can't be written";
+    if (places.card == 0)
+        return "the card has no serial number, so the request for the restart could not say which card it is for";
+    return nullptr;
+}
+
+bool piece_keeps_saves(bool piece_has_card, const PieceWritePlaces& places) { return piece_has_card && places.allowed; }
+
+bool piece_takes_reset(const PieceWritePlaces& places, std::vector<std::string>& args, std::string& why) {
+    if (const char* const problem = piece_reset_problem(places)) {
+        why = problem;
+        return false;
+    }
+    if (add_piece_request(args, places.card)) return true;
+    why = "the request could not name the game and where it is on the card";
+    return false;
+}
+
+const char* piece_pad_reset_blocked(const PadResetLaunch& launch, const char* why) {
+    PadResetLaunch free = launch;
+    free.sd_card_free = true;
+    const char* other = nullptr;
+    return why != nullptr && pad_hook_takes_reset(free, other)
+               ? "RiftWii's piece in IOS has the SD card the request is written to"
+               : why;
+}
+
+PieceRequestFound find_piece_request(const std::string& text, std::vector<std::string>& args, std::string& why) {
+    if (launch_lines_from_text(text, args)) return has_piece_request(args) ? PieceRequestFound::Whole : PieceRequestFound::None;
+    if (text.empty() || text.compare(0, 8, "--idle--") == 0) return PieceRequestFound::None;
+    why = "restart.txt is on the card but can't be understood";
+    return PieceRequestFound::Unclear;
+}
+
+namespace {
+bool is_small_fat_boot_sector(const std::uint8_t* b) {
+    const std::uint32_t sector = le16(b + 0x0B), cluster = b[0x0D], reserved = le16(b + 0x0E), fats = b[0x10];
+    const std::uint32_t root_entries = le16(b + 0x11), fat = le16(b + 0x16);
+    const std::uint32_t total = le16(b + 0x13) != 0 ? le16(b + 0x13) : le32(b + 0x20);
+    if ((b[0] != 0xEB && b[0] != 0xE9 && b[0] != 0xE8) || b[0x1FE] != 0x55 || b[0x1FF] != 0xAA) return false;
+    if (sector != 512 && sector != 1024 && sector != 2048 && sector != 4096) return false;
+    if (cluster == 0 || (cluster & (cluster - 1)) != 0 || reserved == 0 || fats < 1 || fats > 2) return false;
+    if (root_entries == 0 || fat == 0) return false;  // FAT32 has neither
+    const std::uint32_t data = reserved + fats * fat + (root_entries * 32 + sector - 1) / sector;
+    if (total <= data) return false;
+    const std::uint32_t clusters = (total - data) / cluster;
+    if (clusters == 0 || clusters > 65524) return false;
+    return std::uint64_t(fat) * sector * 8 >= std::uint64_t(clusters + 2) * (clusters < 4085 ? 12 : 16);
+}
+}  // namespace
+
+bool is_small_fat_card(const BlockReader& card) {
+    Fat32Volume volume;
+    std::string error;
+    std::uint8_t first[kFatBlockBytes], boot[kFatBlockBytes];
+    if (Fat32Volume::mount(card, volume, error) || !card(0, 1, first)) return false;
+    if (is_small_fat_boot_sector(first)) return true;
+    if (first[0x1FE] != 0x55 || first[0x1FF] != 0xAA) return false;
+    bool found = false;
+    for (const std::uint8_t* part = first + 0x1BE; part != first + 0x1FE; part += 16) {
+        const std::uint32_t at = le32(part + 8);
+        if (part[4] == 0 || at == 0) continue;
+        if (!card(at, 1, boot)) return false;  // it could be FAT32
+        found = found || is_small_fat_boot_sector(boot);
+    }
+    return found;
+}
+
+bool piece_request_gone(const BlockReader& card, const std::function<bool()>& libfat_misses_it) {
+    return is_small_fat_card(card) ? libfat_misses_it() : piece_request_on(card) == PieceFileSeen::Absent;
+}
+
+PieceFileSeen piece_request_on(const BlockReader& card) {
+    Fat32Volume volume;
+    Fat32File found;
+    std::string error;
+    bool missing = false;
+    if (!Fat32Volume::mount(card, volume, error)) return PieceFileSeen::Unknown;
+    if (volume.lookup(kPieceRequestOnCard, found, missing, error)) return PieceFileSeen::Present;
+    return missing ? PieceFileSeen::Absent : PieceFileSeen::Unknown;
+}
+
+PieceRequestFound unread_piece_request(PieceFileSeen libfat, const BlockReader& card, std::string& why) {
+    using Seen = PieceFileSeen;
+    const Seen own = piece_request_on(card);
+    if (libfat == Seen::Absent && (own == Seen::Absent || is_small_fat_card(card))) return PieceRequestFound::None;
+    if (libfat == Seen::Absent && own == Seen::Present)
+        why = "RiftWii's two ways to read the card disagree on whether there is a restart.txt";
+    else if (libfat == Seen::Present || own == Seen::Present)
+        why = "restart.txt is on the card but can't be read";
+    else
+        why = "RiftWii can't tell whether there is a restart.txt on the card";
+    return PieceRequestFound::Unclear;
+}
+
+std::string piece_image_problem(const ByteSource& image, const std::string& name, const std::string& game) {
+    std::string why;
+    DiscHeader disc;
+    std::uint8_t bytes[1024] = {};  // a WBFS file's header, and the start of its disc's from 512 on
+    const std::uint8_t* header = bytes;
+    std::size_t need = kDiscHeaderBytes;
+    RvzHead rvz;
+    UsbImageFormat format = UsbImageFormat::Iso;
+    bool good = catalog_image_format(name, UsbImageFormat::Rvz, format);
+    if (!good) {
+        why = "it is no ISO, WBFS or RVZ";
+    } else if (format == UsbImageFormat::Rvz) {
+        good = read_rvz_head(image, rvz, why);
+        header = rvz.disc_header.data();
+        need = rvz.disc_header.size();
+    } else {
+        const bool wbfs = format == UsbImageFormat::Wbfs;
+        if (wbfs) header += kUsbSectorBytes;
+        const std::size_t take = wbfs ? kUsbSectorBytes + need : need;
+        good = image.size() >= take && image.read(0, bytes, take);
+        if (!good) {
+            why = "it can't be read";
+        } else if (wbfs && (std::memcmp(bytes, "WBFS", 4) != 0 || bytes[8] != 9 || bytes[12] == 0)) {
+            good = false;
+            why = "it is no WBFS file with a game";
+        }
+    }
+    if (good && !(parse_disc_header(header, need, disc, why) && disc.wii_magic)) {
+        good = false;
+        why = "it has no Wii disc's header";
+    }
+    if (!good) return "the game's file " + name + " can't be used: " + why;
+    if (disc.game_id == game) return std::string();
+    return "the file " + name + " holds another game now, " + disc.game_id;
+}
+
+std::string piece_question_text(PieceRequestFound found, const std::string& game, const std::string& why) {
+    const bool may_start = found == PieceRequestFound::Whole;
+    const bool unclear = found == PieceRequestFound::Unclear;
+    std::string text;
+    if (may_start) {
+        text = "Piece request: ASKING: start " + game +
+               " again, with writes to the SD card allowed?\n\n"
+               "It played through RiftWii's own program in IOS, which may write to this card. This is a test: the "
+               "card may be lost.\n";
+    } else {
+        text = "Piece request: NOT TAKEN: " + why + ". Nothing was written to the card.\n\n";
+        text += unclear ? "There may be a request on it to start a game again with RiftWii's own program in IOS and writes to "
+                          "the card allowed.\n"
+                        : "On this card is a request to start a game again with RiftWii's own program in IOS and "
+                          "writes to the card allowed.\n";
+    }
+    text += unclear ? "THE CARD MAY BE DAMAGED: press HOME, and check it for errors on a computer first.\n\n"
+                    : "If the game did not reset itself just now (the power went, or it froze), THE CARD MAY BE "
+                      "DAMAGED: press HOME, and check it for errors on a computer first.\n\n";
+    if (may_start) text += "A     Start the game again, with writes to the card allowed.\n";
+    text += unclear ? "B     Delete restart.txt" : "B     Forget the request";
+    text += " and open RiftWii, which writes to the card in its menu as always (settings, logs).\n"
+            "HOME  Leave RiftWii. Nothing is written, and the next start asks again.\n\n"
+            "These answer: a Wii Remote, or a GameCube controller in the Wii's own ports (Start is its HOME). No other "
+            "controller does.\n";
+    return text;
+}
+
+PieceAnswer piece_buttons_answer(bool a, bool b, bool home, bool may_start) {
+    if (a + b + home != 1) return PieceAnswer::None;
+    if (a) return may_start ? PieceAnswer::Start : PieceAnswer::None;
+    return b ? PieceAnswer::Menu : PieceAnswer::Leave;
+}
+
+PieceAnswer piece_file_answer(const std::string& text, bool in_dolphin, bool may_start) {
+    if (!in_dolphin) return PieceAnswer::None;
+    if (text == "yes" || text == "fail") return may_start ? PieceAnswer::Start : PieceAnswer::None;
+    if (text == "menu") return PieceAnswer::Menu;
+    return text == "leave" ? PieceAnswer::Leave : PieceAnswer::None;
+}
+
+PieceAgain piece_again(PieceAgainCard& card, std::string& why) {
+    if (!card.mount_to_read()) return PieceAgain::NoCard;
+    const PieceRequestFound found = card.look(why);
+    if (found == PieceRequestFound::None) return card.mount_to_write() ? PieceAgain::NoRequest : PieceAgain::NoCard;
+    const PieceAnswer answer = card.ask(found, why);
+    const bool start = answer == PieceAnswer::Start && found == PieceRequestFound::Whole;
+    if (!start && answer != PieceAnswer::Menu) return PieceAgain::Leave;
+
+    const auto failed = [&](const char* reason) {
+        card.write_nothing_more();
+        why = reason;
+        return PieceAgain::Failed;
+    };
+    card.first_failure_ends_writes(true);
+    if (!card.mount_to_write()) return failed("the card could not be mounted again");
+    if (card.write_failed()) return failed("a write to the card failed");
+    if (!card.remove_request()) return failed("restart.txt could not be deleted from the card");
+    if (card.write_failed()) return failed("a write to the card failed");
+    card.unmount();
+    if (card.write_failed()) return failed("a write to the card failed");
+    if (!card.request_is_gone()) return failed("the card, read back, does not say that restart.txt is gone");
+    if (!card.mount_to_write()) return failed("the card could not be mounted again");
+    if (card.write_failed()) return failed("a write to the card failed");
+    card.first_failure_ends_writes(false);
+    return start ? PieceAgain::Start : PieceAgain::Menu;
+}
+
+PieceLateCard piece_mount_without_asking(PieceAgainCard& card) {
+    if (!card.mount_to_read()) return PieceLateCard::NotMounted;
+    std::string why;
+    if (card.look(why) == PieceRequestFound::None)
+        return card.mount_to_write() ? PieceLateCard::Mounted : PieceLateCard::NotMounted;
+    card.unmount();
+    return PieceLateCard::LeftAlone;
+}
+
+std::string console_text(const std::string& text, std::size_t columns, std::size_t margin) {
+    std::string out;
+    for (std::size_t start = 0; start <= text.size();) {
+        const std::size_t end = std::min(text.find('\n', start), text.size());
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        std::size_t hanging = line.find("  ");
+        hanging = hanging == std::string::npos ? 0 : line.find_first_not_of(' ', hanging);
+        if (hanging == std::string::npos || hanging >= columns / 2) hanging = 0;
+        while (line.size() > columns) {
+            std::size_t cut = line.rfind(' ', columns);
+            const bool at_space = cut != std::string::npos && cut > hanging;
+            if (!at_space) cut = columns;
+            out += std::string(margin, ' ') + line.substr(0, cut) + "\n";
+            line = std::string(hanging, ' ') + line.substr(at_space ? cut + 1 : cut);
+        }
+        if (!line.empty()) out += std::string(margin, ' ') + line;
+        out += "\n";
+    }
+    return out;
+}
+
+std::vector<Fragment> outside_of_disc(std::vector<Fragment> files, const D2xFragmentList& map) {
+    std::vector<Fragment> disc;
+    for (const D2xFragment& entry : map.entries) disc.push_back({entry.sector, entry.count});
+    put_in_order(disc);
+    put_in_order(files);
+    std::vector<Fragment> out;
+    std::size_t next = 0;
+    for (const Fragment& file : files) {
+        std::uint64_t at = file.sector;
+        const std::uint64_t end = file.sector + file.sector_count;
+        while (next < disc.size() && disc[next].sector + disc[next].sector_count <= at) ++next;
+        for (std::size_t i = next; i < disc.size() && disc[i].sector < end; ++i) {
+            if (disc[i].sector > at) out.push_back({at, disc[i].sector - at});
+            at = disc[i].sector + disc[i].sector_count;
+        }
+        if (at < end) out.push_back({at, end - at});
+    }
+    return out;
+}
+
 // Three letters stand for every region. The two games are those d2x has a rule for
 // about the IOS they load (es-plugin); there may be more.
 std::string ios_piece_game_problem(const std::string& game_id) {
@@ -539,6 +1004,32 @@ std::string ios_piece_held_problem(bool card, bool drive) {
     if (!card && !drive) return "";
     return std::string("RiftWii's piece may still have the ") + (card && drive ? "card and the USB drive" : card ? "card" : "USB drive") +
            " from before: restart the console before starting a game";
+}
+
+std::string piece_saves_problem(const PieceSaves& asked) {
+    if (asked.game_on_usb) {
+        const std::string yet = ", which RiftWii's piece can't do yet with a game on a USB drive";
+        if (asked.allowed)
+            return "the words that let RiftWii's piece write to the card are for a game on the SD card only: beside a "
+                   "game on a USB drive nothing is written yet";
+        if (asked.folder)
+            return "saves can't be kept on the card or the drive yet with a game RiftWii's piece reads from a USB "
+                   "drive: pick the Wii's own memory";
+        if (asked.savegame) return "a pack keeps the game's save on the card" + yet;
+        if (asked.dlc) return "a pack has downloadable content on the card" + yet;
+        return "";
+    }
+    if (!asked.allowed) {
+        const std::string yet = ", which RiftWii's piece can't do yet: it only reads the card";
+        if (asked.folder) return "RiftWii's piece only reads the card, so saves can't be kept there";
+        if (asked.savegame) return "a pack keeps the game's save on the card" + yet;
+        if (asked.dlc) return "a pack has downloadable content on the card" + yet;
+    }
+    if (asked.folder && asked.folder_on_usb) return "RiftWii's piece can't keep saves on the USB drive";
+    if (asked.folder && asked.whole_nand)
+        return "the whole emulated NAND needs d2x's NAND emulation: with RiftWii's piece only the game's saves can be "
+               "kept there";
+    return "";
 }
 
 bool names_sd_slot(const std::uint8_t* bytes, std::size_t size) {

@@ -10,6 +10,9 @@
 
 #include "filedevice.hpp"
 #include "nandchannels.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "piecewrite.hpp"
+#endif
 #include "riftwii/ctgplaunch.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/dol.hpp"
@@ -187,6 +190,11 @@ struct BootOptions {
     NetPackList netplay_packs;
     std::uint32_t netplay_files = 2166136261u;
     std::vector<WiinetPackFile> netplay_media;
+#ifdef RIFTWII_TEST_BUILD
+    // With RiftWii's piece in IOS: where it takes writes while the game runs, for saves
+    // and the "file" device (piecewrite.hpp). Without places it takes none.
+    PieceWritePlaces piece_writes;
+#endif
 };
 
 // The GameCube controller adapter for Wii U. Auto: on when one is plugged

@@ -13,6 +13,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#ifdef RIFTWII_TEST_BUILD
+#include <sys/iosupport.h>
+#include <utility>
+#endif
 
 #include "gcadapter.hpp"
 #include "gecko.hpp"
@@ -88,7 +92,36 @@ private:
 namespace {
 void* g_console_xfb = nullptr;
 int g_console_width = 0, g_console_height = 0;
+#ifdef RIFTWII_TEST_BUILD
+void* g_given_picture = nullptr;
+const devoptab_t* g_out_before = nullptr;
+const devoptab_t* g_err_before = nullptr;
+bool g_on_given_picture = false;
+#endif
 }  // namespace
+
+#ifdef RIFTWII_TEST_BUILD
+void ConsoleUsePicture(void* picture) {
+    g_given_picture = picture;
+    g_out_before = devoptab_list[STD_OUT];
+    g_err_before = devoptab_list[STD_ERR];
+    g_on_given_picture = true;
+}
+
+void ConsoleLeavePicture() {
+    if (!g_on_given_picture) return;
+    g_on_given_picture = false;
+    LogEchoToScreen(false);
+    std::fflush(stdout);
+    devoptab_list[STD_OUT] = g_out_before;
+    devoptab_list[STD_ERR] = g_err_before;
+    g_console_xfb = nullptr;
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    VIDEO_WaitVSync();  // an interlaced picture's other half
+}
+#endif
 
 bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height) {
     xfb = g_console_xfb;
@@ -100,7 +133,12 @@ bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height) {
 void ConsoleStart(bool video_initialised) {
     if (!video_initialised) VIDEO_Init();
     GXRModeObj* rmode = VIDEO_GetPreferredMode(nullptr);
+#ifdef RIFTWII_TEST_BUILD
+    void* const given = std::exchange(g_given_picture, nullptr);
+    void* xfb = MEM_K0_TO_K1(given ? given : SYS_AllocateFramebuffer(rmode));
+#else
     void* xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
+#endif
     g_console_xfb = xfb;
     g_console_width = rmode->fbWidth;
     g_console_height = rmode->xfbHeight;

@@ -28,6 +28,11 @@
 #include "menuios.hpp"
 #include "netpacks.hpp"
 #include "riftwii/imagevolume.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "iosmemory.hpp"
+#include "pieceagain.hpp"
+#include "piecewrite.hpp"
+#endif
 
 namespace riftwii::wii {
 namespace {
@@ -235,8 +240,34 @@ bool parental_allows(const std::string& game_id, std::string& error) {
 
 bool launch(const std::vector<std::string>& args, HeadlessSource request_source, std::string& error) {
     HeadlessLaunch h;
+#ifdef RIFTWII_TEST_BUILD
+    // Only a game that played through RiftWii's piece in IOS leaves a request that is asked
+    // about. The console's own IOS runs again now, so the piece is started anew, or nothing
+    // is. A line for the piece from anywhere else is still in `args`, which refuses it.
+    std::string piece_game;
+    const bool piece = TakePieceAgain(piece_game) && request_source == HeadlessSource::Continuation;
+#endif
     if (!parse_headless_launch(args, h, error)) return false;
     const bool continuation = request_source == HeadlessSource::Continuation;
+#ifdef RIFTWII_TEST_BUILD
+    if (piece) {
+        if (!h.reset || h.from != "sd") {
+            error = "a request for RiftWii's piece that is not of a game on the SD card that reset itself";
+            return false;
+        }
+        logf("The game played through RiftWii's piece in IOS, with writes to the card allowed, and the question whether "
+             "to do that again was answered with yes%s: the piece is started again first\n",
+             PieceAgainAnsweredByTestCard() ? " (by the test card's file " RIFTWII_PIECE_AGAIN_FILE ", not by a player)" : "");
+        if (!StartIosFromMemory(58, IosPiece::Count, false, error)) {
+            if (reload_terminal_failure()) halt_after_terminal_reload();
+            return false;
+        }
+        if (!IosPieceStarted() || !IosPieceHasDisc()) {
+            error = "RiftWii's piece is not in IOS58";
+            return false;
+        }
+    }
+#endif
     // Settings > Drives > Games on a USB drive set to Don't look: nothing on
     // a USB drive is used, so no wait for one (select_game says so for a
     // game asked for on USB).
@@ -411,11 +442,23 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     }
     const LaunchSource source = SelectedSource(state);
     const std::vector<PackageChoices> selections = state.model.selections();
-    const bool booted = mem::GuardLaunchMemory(error, [&] {
-        return needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))
-                   ? RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id)
-                   : RunBoot(true, error, source);
-    });
+    const auto start = [&] {
+        return mem::GuardLaunchMemory(error, [&] {
+            return needs_launch_pipeline(!selections.empty(), EffectiveSaveMode(state))
+                       ? RunLaunch(selections, error, source, EffectiveSaveMode(state), state.game_id)
+                       : RunBoot(true, error, source);
+        });
+    };
+#ifdef RIFTWII_TEST_BUILD
+    if (piece && (state.game_id != piece_game || source.game.id != piece_game)) {
+        error = "the request is for " + piece_game + ", and the game on the card is another one";
+        return false;
+    }
+    if (piece && !(error = IosPieceGameProblem(source)).empty()) return false;
+    const bool booted = LaunchWithPieceSaves(piece, error, start);
+#else
+    const bool booted = start();
+#endif
     if (reload_terminal_failure()) halt_after_terminal_reload();
     LogOpen(kLogPath, true);  // the boot closed it and remounted the card
     return booted;

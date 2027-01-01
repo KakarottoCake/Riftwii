@@ -624,8 +624,14 @@ if(BUILD_TESTING)
     add_executable(d2xsd_tests tests/d2xsd_tests.cpp wii/storage/d2xsd.cpp wii/core/mem1tail.c)
     target_include_directories(d2xsd_tests PRIVATE tests/wii_mock wii/storage wii/core runtime)
     target_compile_options(d2xsd_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD)
+    # What ends all writes to the card for good, each in a run of its own: 0 up to the last number,
+    # which the test's own table must match to compile.
+    set(d2xsd_last_write 26)
+    target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD RIFTWII_D2XSD_LAST_WRITE=${d2xsd_last_write})
     add_test(NAME d2xsd COMMAND d2xsd_tests)
+    foreach(last RANGE ${d2xsd_last_write})
+        add_test(NAME d2xsd_last_write_${last} COMMAND d2xsd_tests ${last})
+    endforeach()
     # d2x's NAND emulation from the SD card (#128): the card let go before
     # d2x's FAT module mounts it, against a mocked IOS and libfat.
     add_executable(d2xnandemu_tests tests/d2xnandemu_tests.cpp wii/storage/d2xnandemu.cpp)
@@ -743,6 +749,21 @@ if(BUILD_TESTING)
         add_test(NAME ${suite} COMMAND ${suite}_tests)
         # Exit 77: this suite cannot run here (shown as skipped, not passed).
         set_tests_properties(${suite} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
+    # Saves on the card through RiftWii's piece in IOS (#718): the runtime's FAT code and
+    # the piece's ARM words, whole and with a fault at every write. The faults are spread
+    # over several runs.
+    add_executable(iospiecesaves_tests tests/iospiecesaves_tests.cpp tests/high_runtime_rtfat.cpp
+        tests/high_runtime_rtfs.cpp tests/high_runtime_rt_hook.cpp)
+    target_link_libraries(iospiecesaves_tests PRIVATE riftwii)
+    target_compile_options(iospiecesaves_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME iospiecesaves COMMAND iospiecesaves_tests)
+    set_tests_properties(iospiecesaves PROPERTIES SKIP_RETURN_CODE 77)
+    foreach(way once refused lost torn pulled pulledtorn)
+        foreach(part 0 1)
+            add_test(NAME iospiecesaves_${way}_${part} COMMAND iospiecesaves_tests cuts ${way} ${part} 2)
+            set_tests_properties(iospiecesaves_${way}_${part} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
     endforeach()
     # Keep the pre-rewrite engine as a host-only differential oracle. Both
     # executables use the same scenarios and emit address-free I/O transcripts.

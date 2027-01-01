@@ -4025,6 +4025,33 @@ void close_piece_image() {
     close_rvz_reads();
     g_rvz_usb_volumes.clear();
 }
+
+bool piece_game_files(const ImageGame& game, std::vector<Fragment>& out, std::string& error) {
+    out.clear();
+    const std::string prefix = "sd:/";
+    const std::size_t slash = game.path.find_last_of('/');
+    if (game.device != ImageDevice::Sd || game.share || game.path.compare(0, prefix.size(), prefix) != 0 ||
+        slash < prefix.size()) {
+        error = "this is not a game in a folder of the SD card";
+        return false;
+    }
+    std::unique_ptr<ImageVolume> volume;
+    if (!mount_image_volume(&sd_read, volume, error)) return false;
+    std::vector<VolumeEntry> entries;
+    std::vector<std::string> siblings, paths;
+    if (!volume->list(game.path.substr(prefix.size() - 1, slash - (prefix.size() - 1)), entries, error)) return false;
+    for (const VolumeEntry& entry : entries) siblings.push_back(entry.name);
+    if (!piece_game_paths(game.path, game.format, game.id, kRvzStubDir, siblings, paths, error)) return false;
+    UsbImage image;
+    for (const std::string& path : paths)
+        if (!add_piece(*volume, prefix, path, image, error)) return false;
+    for (const UsbImagePiece& piece : image.pieces) {
+        const std::vector<Fragment>& places = piece.file.fragments;
+        out.insert(out.end(), places.begin(), places.end());
+        logf("SD: %s is in %u fragments\n", piece.path.c_str(), static_cast<unsigned>(places.size()));
+    }
+    return true;
+}
 #endif
 
 bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, int cios_slot, void*& storage,

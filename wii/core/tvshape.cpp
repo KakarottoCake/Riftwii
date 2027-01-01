@@ -209,6 +209,10 @@ void TvShapePutIosBack() {
          undone ? "is as it was" : "could not be put back as it was");
 }
 
+#ifdef RIFTWII_TEST_BUILD
+void TvShapeRestoreForCrash() { RestoreAtExit(); }
+#endif
+
 void TvShapeLeave() {
     TvShapeSwitchNow();
     TvShapePutIosBack();

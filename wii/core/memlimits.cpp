@@ -18,6 +18,10 @@
 #include <reent.h>
 #include <unistd.h>
 
+#ifdef RIFTWII_TEST_BUILD
+#include "cardindoubt.hpp"
+#include "d2xsd.hpp"
+#endif
 #include "ios_reload.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
@@ -538,6 +542,15 @@ std::new_handler g_handler_before_launch = nullptr;
     std::set_new_handler(nullptr);
     std::free(g_launch_spare);
     g_launch_spare = nullptr;
+#ifdef RIFTWII_TEST_BUILD
+    // In the middle of writes through RiftWii's piece in IOS. std::exit would leave them half
+    // done without a word.
+    if (ios_piece_writes_in_doubt()) {
+        SYS_Report("FAILED: RiftWii ran out of memory while it wrote to the card\n");
+        RunLaunchUndo();
+        LeaveWithCardInDoubt();
+    }
+#endif
     if (reload_terminal_failure()) halt_after_terminal_reload();
     const std::string message = LaunchOutOfMemoryMessage();
     logf("FAILED: %s\n", message.c_str());

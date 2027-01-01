@@ -424,6 +424,10 @@ bool prepare_piece_image(const ImageGame& game, D2xFragmentList& rvz_map, std::s
 bool open_piece_image(const ImageGame& game, std::string& error);
 // After a launch that came back, before the card changes hands.
 void close_piece_image();
+// All of the card that a game's files have, the unused end of their last clusters too:
+// an ISO, a WBFS with its .wbf1 and so on, or an RVZ with its headers and group table
+// (after prepare_piece_image). Read anew from the card. For the write test.
+bool piece_game_files(const ImageGame& game, std::vector<Fragment>& out, std::string& error);
 #endif
 // The transition after the GUI has stopped. It leaves d2x owning the selected
 // image device and remounts SD, so XML and redirect files remain available.
