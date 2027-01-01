@@ -2316,8 +2316,10 @@ A Wii Remote (pointer or D-pad), Classic Controller or GameCube
 controller, with the same button names on all of them. The GameCube
 control stick and the Classic Controller's left stick move a pointer
 like a Wii Remote's; the D-pad moves the highlight. With no pointer on
-screen, only the highlighted tile, row or button answers to A, and every
-button can be reached with the D-pad.
+screen, only the highlighted tile, row or button answers to A, and the D-pad
+reaches every button, with two exceptions: the buttons on the **Test USB
+controllers** page with a GameCube or USB controller, and the second
+button of a question that can't be undone, which **+** presses.
 
 In a question box, **+** (**Start** on a GameCube controller) presses
 the first button, as A does: Start on a homebrew app's question starts
