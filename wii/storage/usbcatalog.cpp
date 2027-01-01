@@ -4071,7 +4071,7 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
         // appear across this reload prove it is in this slot.
         const PadPairings pads = ReadPadPairings();
         logf("%s: %s%s\n", device_name(game.device), DescribePadPairings(pads).c_str(),
-             pads.fake > pads_before.fake ? ", added by this IOS just now (fakemote is in it)" : "");
+             pads.fake > pads_before.fake ? ", added by this IOS just now (fakemote, ProMote or PadMote is in it)" : "");
     }
     if (!check_reload_revision(cios_slot, revision, error)) return post_reload_failure(log_path, error);
     if (!di::open(error)) { error = "after cIOS reload: " + error; return post_reload_failure(log_path, error); }
