@@ -14,6 +14,9 @@ struct WiiStateOptions {
     bool code_build = false;
     bool channel = false;
     bool virtual_sd = false;
+    bool sd_image = false;
+    bool resident = false;
+    bool card_busy = false;
 };
 
 // A null reason permits looking for the hooks. The installer must still
@@ -24,6 +27,9 @@ inline const char* wii_state_refusal(const std::string& id, const WiiStateOption
     if (options.channel) return "Wii save states are unavailable for channels.";
     if (options.code_build) return "Wii save states are unavailable for code builds.";
     if (options.virtual_sd) return "Wii save states need the physical SD card to themselves.";
+    if (options.sd_image) return "The game and its save states cannot share the SD card.";
+    if (options.resident) return "Save states are unavailable while RiftWii serves game files.";
+    if (options.card_busy) return "Another part of the game needs the SD card.";
     if (!game_has_no_online(id)) return "The game may support online play.";
     if (game_keeps_mem2_bottom(id) || game_runs_no_mem2_code(id))
         return "The game cannot keep the save state code at the bottom of MEM2.";

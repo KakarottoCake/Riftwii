@@ -6783,8 +6783,8 @@ msgstr "1 trucco"
 msgid "{1} cheats"
 msgstr "{1} trucchi"
 
-msgid "Hold - and + for one second with Down to save or Up to load."
-msgstr "Tieni premuti - e + per un secondo con Giù per salvare o Su per caricare."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
+msgstr "Sperimentale. Tieni premuti - e + per un secondo con Giù per salvare o Su per caricare."
 
 msgid "Save states"
 msgstr "Stati salvati"

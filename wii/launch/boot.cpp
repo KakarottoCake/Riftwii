@@ -113,13 +113,13 @@
 #include "nandpermissions.hpp"
 #include "netplaylist.hpp"
 
-#ifdef RIFTWII_TEST_BUILD
 #include "riftwii_state_bin.h"
+#include "riftwii_stub_bin.h"
+#include "riftwii/returnstub.hpp"
 #include "riftwii/wiistate.hpp"
 #include "riftwii/hbmsearch.hpp"
 #include "hookmemory.hpp"
 #include "rtstate.h"
-#endif
 
 namespace riftwii::wii {
 
@@ -209,9 +209,7 @@ bool aligned32(const void* p) { return (reinterpret_cast<std::uintptr_t>(p) & 31
 
 // What the menu adds to the launch (SetLaunchExtras).
 LaunchExtras g_extras;
-#ifdef RIFTWII_TEST_BUILD
 bool state_requested = false;
-#endif
 // Whether the card and boot.log are still up (see release_card_and_log).
 bool g_card_live_for_log = false;
 // A code build's virtual SD card (wii/hooks/vsdhook.hpp), found before the
@@ -1891,13 +1889,12 @@ public:
 
 // The extras' blobs as planned, each below the one before.
 struct GameExtras {
-#ifdef RIFTWII_TEST_BUILD
+    std::string state_refusal;
     std::uint32_t state_sample_bytes = 0;
     std::uint32_t state_base = 0;
     std::uint32_t state_end = 0;
     std::uint32_t state_sites[5]{};
     std::uint32_t state_first[5]{};
-#endif
     PadHook pad;
     ShotHook shot;
     FaultHook fault;
@@ -1913,17 +1910,13 @@ struct GameExtras {
     CodeLedger ledger;
 
     bool any() const {
-#ifdef RIFTWII_TEST_BUILD
         if (state_base) return true;
-#endif
         return pad.active || shot.active || fault.active || wlog.active || wiinet.active;
     }
     // `with_wlog` false: all but the Wii Remote log's blob (a code build's
     // translator alone can come out after the codes' run, #710).
     bool has_mem2_extra_code(bool with_wlog = true) const {
-#ifdef RIFTWII_TEST_BUILD
         if (state_base) return true;
-#endif
         return (shot.active && shot.veneer != 0) || (fault.active && fault.veneer != 0) ||
                (with_wlog && wlog.active && wlog.veneer != 0) || (wiinet.active && wiinet.veneer != 0);
     }
@@ -1940,9 +1933,7 @@ struct GameExtras {
     // The MEM2 arena's start above the highest blob's state; `none` when
     // there is none.
     std::uint32_t arena2_lo(std::uint32_t none) const {
-#ifdef RIFTWII_TEST_BUILD
         if (state_base) return state_end;
-#endif
         if (wiinet.active) return wiinet.new_arena2_lo;
         if (wlog.active) return wlog.new_arena2_lo;
         if (fault.active) return fault.new_arena2_lo;
@@ -1964,12 +1955,10 @@ struct GameExtras {
     // Remote log's code (and their state with `with_state`), for keeping
     // patches and codes off them.
     void add_ranges(std::vector<MemoryRegion>& out, bool with_state) const {
-#ifdef RIFTWII_TEST_BUILD
         if (state_base) {
             out.push_back({state_base, state_end - state_base});
             out.push_back({kPadVeneers, 80});
         }
-#endif
         if (pad.active) {
             out.push_back(MemoryRegion{pad.code_base, pad.code_bytes});
             if (with_state) out.push_back(MemoryRegion{pad.state_base, pad.state_bytes});
@@ -2026,7 +2015,6 @@ bool scan_extras_mem2_code(const DolHeader& dol, Mem2CodeScan& scan) {
     return true;
 }
 
-#ifdef RIFTWII_TEST_BUILD
 // The first cache line holds the marker and counters. Each 32-byte entry
 // follows a veneer which has already put that entry's address in r12.
 constexpr std::uint32_t kProbeBytes = 480;
@@ -2039,11 +2027,13 @@ void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     std::string why;
     const auto hooks = find_state_hooks(loaded_ranges(dol, DolRanges::Text), why);
     if (!hooks.submit) {
+        out.state_refusal = why;
         logf("Wii states: %s\n", why.c_str());
         return;
     }
     if (!out.pad.active || out.pad.place == PadPlace::Mem1) {
         if (!scan_extras_mem2_code(dol, out.mem2_extra_code) || !mem2_extra_code_known(out.mem2_extra_code, why)) {
+            out.state_refusal = why;
             logf("Wii states: cannot run code in MEM2. %s\n", why.c_str());
             return;
         }
@@ -2083,10 +2073,49 @@ void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     out.state_end = end;
 }
 
-// Reopen an existing snapshot for reading only. An unrelated file at
+// Check ownership before handing raw sectors to the game. A foreign file at
 // this path must never become a target for raw sector writes.
-std::uint32_t test_state_sector(bool& existing, std::uint32_t& oversized) {
-    const auto path = "sd:/riftwii/" + g_extras.game_id + ".teststate";
+// Keep the return code out of both the restored image and the SD buffers.
+// On a console without the channel the empty stub asks IOS to restart.
+void prepare_state_exit(std::uint32_t workspace) {
+    auto* image = reinterpret_cast<void*>(workspace - RTSTATE_EXIT_OFFSET);
+    static_assert(riftwii_stub_bin_size <= RTSTUB_LIMIT - RTSTUB_BASE);
+    std::memset(image, 0, RTSTUB_LIMIT - RTSTUB_BASE);
+    std::memcpy(image, riftwii_stub_bin, riftwii_stub_bin_size);
+    const u64 title = ChannelTitle();
+    static tikview view ATTRIBUTE_ALIGN(32);
+    u32 count = 0;
+    if (title && ES_GetNumTicketViews(title, &count) >= 0 && count &&
+        ES_GetTicketViews(title, &view, 1) >= 0) {
+        ReturnStubTitle target;
+        target.title = title;
+        std::memcpy(target.view.data(), &view, sizeof(view));
+        std::string error;
+        const auto filled = fill_return_stub(riftwii_stub_bin, riftwii_stub_bin_size, {target}, error);
+        if (!filled.empty()) std::memcpy(image, filled.data(), filled.size());
+    }
+    DCFlushRange(image, RTSTUB_LIMIT - RTSTUB_BASE);
+}
+
+void report_state_actions(FILE* file, const rtstate_history& history) {
+    if (history.magic != RTSTATE_MAGIC) return;
+    for (const auto& entry : history.recent) {
+        if (entry.action != RTSTATE_SAVE && entry.action != RTSTATE_LOAD) continue;
+        const char* result = "failed";
+        if (entry.result == RTSTATE_FINISHED) result = "finished";
+        if (entry.result == RTSTATE_BUSY) result = "stopped because the game was busy";
+        if (entry.result == RTSTATE_MISMATCH) result = "stopped because the state did not match";
+        if (entry.result == RTSTATE_REPLACING) result = "started replacing memory and did not finish";
+        if (entry.result == RTSTATE_LOST_DATA) result = "lost the state data during restore and left the game";
+        if (entry.result == RTSTATE_FILES_CHANGED) result = "stopped because the game used files since the save";
+        std::fprintf(file, "Wii states: %s %s. It waited %u ms and ran for %u ms.\n",
+                     entry.action == RTSTATE_SAVE ? "Saving" : "Loading", result, entry.wait_ms, entry.elapsed_ms);
+    }
+}
+
+std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstate_history& history) {
+    const auto path = "sd:/riftwii/wii/states/" + g_extras.game_id + ".state";
+    if (!make_directories(path)) return 0;
     std::vector<std::uint8_t> zero;
     if (!try_resize(zero, 32768)) return 0;
     struct stat info;
@@ -2095,10 +2124,31 @@ std::uint32_t test_state_sector(bool& existing, std::uint32_t& oversized) {
         if (!S_ISREG(info.st_mode) || info.st_size != RTSTATE_FILE_BYTES) return 0;
         FILE* prior = std::fopen(path.c_str(), "rb");
         if (!prior) return 0;
+        std::uint32_t header[4]{};
+        bool owned = std::fread(header, sizeof(header), 1, prior) == 1;
+        if (owned && !header[0]) {
+            // Only a completely empty allocation may lack a signature.
+            std::rewind(prior);
+            for (std::size_t pos = 0; owned && pos < RTSTATE_FILE_BYTES; pos += zero.size()) {
+                owned = std::fread(zero.data(), 1, zero.size(), prior) == zero.size() &&
+                        std::all_of(zero.begin(), zero.end(), [](auto byte) { return byte == 0; });
+            }
+            existing = false;
+        } else {
+            owned = owned && header[0] == RTSTATE_MAGIC &&
+                    std::memcmp(header + 2, g_extras.game_id.data(), 6) == 0;
+        }
+        if (!owned) {
+            std::fclose(prior);
+            return 0;
+        }
         std::uint32_t note[2]{};
         if (std::fseek(prior, 4 * 512, SEEK_SET) == 0 &&
-            std::fread(note, sizeof(note), 1, prior) == 1 && note[0] == RTSTATE_TEST_MAGIC)
+            std::fread(note, sizeof(note), 1, prior) == 1 && note[0] == RTSTATE_MAGIC)
             oversized = note[1];
+        if (std::fseek(prior, RTSTATE_LOG_SECTOR * 512, SEEK_SET) ||
+            std::fread(&history, sizeof(history), 1, prior) != 1 || history.magic != RTSTATE_MAGIC)
+            history = {};
         std::fclose(prior);
     } else {
         if (errno != ENOENT) return 0;
@@ -2122,19 +2172,23 @@ std::uint32_t test_state_sector(bool& existing, std::uint32_t& oversized) {
     return static_cast<std::uint32_t>(run.sector);
 }
 
-void install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
+bool install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
     const auto base = extras.state_base;
     auto& ledger = extras.ledger;
     std::uint32_t branches[5];
     std::string why;
-    if (ledger.hook_count + 5 > CodeLedger::kMaxHooks) return;
+    if (ledger.hook_count + 5 > CodeLedger::kMaxHooks) {
+        extras.state_refusal = "The game already uses too many hooks.";
+        return false;
+    }
     for (unsigned i = 0; i < 5; ++i) {
         const auto at = extras.state_sites[i];
         const auto first = extras.state_first[i];
         if (read32(at) != first || (i && !displaceable(first, 12, why)) ||
             !encode_branch(at, kPadVeneers + i * 16, branches[i])) {
-            logf("Wii states: cannot hook %08x. %s\n", at, why.c_str());
-            return;
+            extras.state_refusal = why.empty() ? "A required game instruction changed during launch." : why;
+            logf("Wii states: cannot hook %08x. %s\n", at, extras.state_refusal.c_str());
+            return false;
         }
     }
     std::memset(reinterpret_cast<void*>(base), 0, kProbeBytes);
@@ -2195,22 +2249,34 @@ void install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
     DCFlushRange(slots, 8192);
     // A disc launch may already have closed the log for an IOS reload.
     // As for the video report, never mount over the runtime's raw handle.
-    if (!g_card_live_for_log && may_mount && sd_interface()->startup() && fatMountSimple("sd", sd_interface())) {
+    // A USB image keeps its IOS and the existing log mount. Finish the
+    // log before opening the physical slot for the state writer.
+    if (may_mount && g_card_live_for_log) release_card_and_log();
+    if (may_mount && sd_interface()->startup() && fatMountSimple("sd", sd_interface())) {
         bool existing = false;
         std::uint32_t oversized = 0;
-        const auto sector = test_state_sector(existing, oversized);
+        const auto workspace = extras.state_end - 4096u;
+        prepare_state_exit(workspace);
+        auto& history = *reinterpret_cast<rtstate_history*>(workspace - RTSTATE_LOG_OFFSET);
+        history = {};
+        const auto sector = state_file_sector(existing, oversized, history);
+        DCFlushRange(&history, sizeof(history));
         store32(extras.state_end - 4096u - 98304u, 0);
         store32(extras.state_end - 4096u - 98304u + 10240u, existing ? 1 : 0);
         store32(base + 472, sector);
         if (FILE* f = std::fopen("sd:/riftwii/boot.log", "a")) {
+            report_state_actions(f, history);
             if (oversized > RTSTATE_REPLY_BYTES)
                 std::fprintf(f, "Wii states: loading stopped last time because a reply needed %u bytes. The limit is %u.\n",
                              oversized, RTSTATE_REPLY_BYTES);
             if (sector) {
                 std::fprintf(f, "Wii states: the file is %s. Hold - and + with Up to load or Down to save.\n",
-                             existing ? "read-only" : "ready");
+                             existing ? "ready to use again" : "ready");
+            } else {
+                std::fprintf(f, "Wii states: could not create or verify wii/states/%s.state. Existing files were left alone.\n",
+                             g_extras.game_id.c_str());
             }
-            std::fprintf(f, "The Wii state test file starts at sector %u (zero means unavailable).\n", sector);
+            std::fprintf(f, "The Wii state file starts at sector %u (zero means unavailable).\n", sector);
             std::fprintf(f, "Wii states: counters at %08x, code at %08x, arena starts at %08x, jumps at %08x.\n",
                          base, base + kProbeBytes, extras.state_end, kPadVeneers);
             std::fclose(f);
@@ -2218,7 +2284,7 @@ void install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
         fatUnmount("sd:");
         sd_interface()->shutdown();
         // Hand off the selected slot as the reset request does.
-        if (sdio::open_card(card, why)) {
+        if (sector && sdio::open_card(card, why)) {
             store32(base + 436, card.fd);
             store32(base + 440, card.sdhc);
         } else {
@@ -2227,8 +2293,8 @@ void install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
         }
     }
     DCFlushRange(reinterpret_cast<void*>(base + 416), 64);
+    return true;
 }
-#endif
 
 // A code build's translator alone (#710): a code that may write into its
 // blob, its state or its jumps in low memory, by what the list alone says,
@@ -2691,9 +2757,7 @@ void install_game_extras(GameExtras& extras) {
                 logf("Wii netplay: off: %s\n", why.c_str());
                 extras.wiinet.active = false;
             }
-#ifdef RIFTWII_TEST_BUILD
             extras.state_base = 0;
-#endif
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -4398,20 +4462,22 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     } else {
         plan_game_extras(dol, extras_context, extras);
     }
-#ifdef RIFTWII_TEST_BUILD
     if (state_requested && !options.ctgpr) {
         WiiStateOptions choice;
         choice.enabled = true;
         choice.riftplay = wiinet.active;
         choice.code_build = code_build || extras_context.code_mods_on;
-        choice.virtual_sd = vsd.active;
+        choice.virtual_sd = vsd.active || g_vsd.enabled;
+        choice.sd_image = using_d2x_sd();
+        choice.resident = options.install_resident;
+        choice.card_busy = pad_reset || card.fd >= 0 || sd_held_by_d2x_fat();
         if (const char* reason = wii_state_refusal(g_extras.game_id, choice)) {
+            extras.state_refusal = reason;
             logf("Wii states: %s\n", reason);
         } else {
             plan_state_probe(dol, extras_context, extras);
         }
     }
-#endif
     if (wiinet.active && !extras.wiinet.active) {
         error = "This game can't be played online.";
         return false;
@@ -4755,9 +4821,21 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         extras.pad.mem2_code_done = true;
     }
     install_game_extras(extras);
-#ifdef RIFTWII_TEST_BUILD
-    if (extras.state_base) install_state_probe(extras, card, card.fd < 0 && !pad_reset && !options.install_resident);
-#endif
+    const bool state_card_free = card.fd < 0 && !pad_reset && !options.install_resident;
+    const bool state_installed = extras.state_base && install_state_probe(extras, card, state_card_free);
+    if (state_requested && !state_installed && !g_card_live_for_log && state_card_free &&
+        !sd_held_by_d2x_fat() && !using_d2x_sd() && sd_interface()->startup() &&
+        fatMountSimple("sd", sd_interface())) {
+        if (FILE* file = std::fopen("sd:/riftwii/boot.log", "a")) {
+            const char* reason = extras.state_refusal.empty()
+                                     ? "This launch could not reserve the hooks and memory needed to save."
+                                     : extras.state_refusal.c_str();
+            std::fprintf(file, "Wii states: %s\n", reason);
+            std::fclose(file);
+        }
+        fatUnmount("sd:");
+        sd_interface()->shutdown();
+    }
     if (wiinet.active && !extras.wiinet.active) {
         error = "This game can't be played online.";
         return false;
@@ -5579,9 +5657,8 @@ void SetLaunchExtras(LaunchExtras extras) {
     // Refresh the menu's list before any launch IOS reload. Asking libogc
     // to start USB again under a storage cIOS can break its disc reads.
     HidPadsPreload(true);
-#ifdef RIFTWII_TEST_BUILD
     state_requested = false;
-    if (extras.game_id.size() == 6 && game_has_no_online(extras.game_id) &&
+    if (extras.game_id.size() == 6 &&
         std::all_of(extras.game_id.begin(), extras.game_id.end(), [](unsigned char c) { return std::isalnum(c); })) {
         const auto path = "sd:/riftwii/choices/" + extras.game_id + ".txt";
         if (FILE* file = std::fopen(path.c_str(), "r")) {
@@ -5594,7 +5671,6 @@ void SetLaunchExtras(LaunchExtras extras) {
             std::fclose(file);
         }
     }
-#endif
     g_extras = std::move(extras);
 }
 
@@ -6627,6 +6703,22 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
     }
 
+    // Some launches give up the card before the game code is available.
+    // Explain known conflicts while the tester can still get a log.
+    if (state_requested) {
+        WiiStateOptions choice;
+        choice.enabled = true;
+        choice.riftplay = wiinet.active;
+        choice.code_build = options.ctgpr || !g_extras.code_builds.empty();
+        choice.virtual_sd = g_vsd.enabled;
+        choice.sd_image = using_d2x_sd();
+        choice.resident = effective.install_resident;
+        choice.card_busy = sd_held_by_d2x_fat();
+        if (const char* reason = wii_state_refusal(g_extras.game_id, choice)) {
+            logf("Wii states: %s\n", reason);
+            state_requested = false;
+        }
+    }
     // The menu's music ends here, while the log is still open to say so,
     // when the game's IOS is loaded next: no audio across a reload. With
     // the running IOS kept it plays on while the game is loaded, until

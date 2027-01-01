@@ -10,23 +10,6 @@ _rt_blob_start:
     b state_reply
     b state_submit
     b state_write
-    b rtstate_place
-    b rtstate_buttons
-    b rtstate_moment
-    b rtstate_submit
-    b rtstate_hold_reply
-    b rtstate_pairs
-    b rtstate_retarget
-    b rtstate_deliver
-    b rtstate_file_reply
-    b rtstate_same_files
-    b rtstate_map
-    b rtstate_transfer
-    b rtstate_scratch_bytes
-    b rtstate_stream
-    b rtstate_card_bytes
-    b rtstate_other_done
-
 /* r12 is the counter stub, r11 its incremented count. Only the idle
  * entry saves the entire register set. The reply reader consumes the register just once. */
 state_idle:
@@ -79,7 +62,8 @@ state_idle:
     stw 0,756(11)
     mr 31,11
     addi 1,11,-1024
-    addi 1,1,-32768
+    addis 1,1,-2
+    addi 1,1,28672
     stwu 1,-32(1)
     addi 3,12,-32
     bl rtstate_poll

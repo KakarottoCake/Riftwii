@@ -12,8 +12,31 @@ extern "C" {
 #define RTSTATE_CODE_BYTES 16384u
 #define RTSTATE_WORK_BYTES 0x40000u
 #define RTSTATE_JUMPS 5u  /* controller, idle, submit, register write and reply */
-#define RTSTATE_TEST_MAGIC 0x52575435u
-#define RTSTATE_TEST_TABLE_SECTOR (8u + 2496u * 64u)
+#define RTSTATE_MAGIC 0x52575436u
+#define RTSTATE_TABLE_SECTOR 8u
+#define RTSTATE_EXIT_OFFSET 163840u
+#define RTSTATE_LOG_OFFSET 159744u
+#define RTSTATE_LOG_SECTOR 5u
+
+struct rtstate_record {
+    uint32_t action;
+    uint32_t result;
+    uint32_t wait_ms;
+    uint32_t elapsed_ms;
+};
+
+struct rtstate_history {
+    uint32_t magic;
+    struct rtstate_record recent[8];
+    uint32_t padding[95];
+};
+
+enum rtstate_log_result {
+    RTSTATE_FAILED, RTSTATE_FINISHED, RTSTATE_BUSY, RTSTATE_MISMATCH,
+    RTSTATE_REPLACING, RTSTATE_LOST_DATA, RTSTATE_FILES_CHANGED
+};
+
+void rtstate_log(struct rtstate_history* history, const struct rtstate_record* record, int update);
 
 struct rtstate_layout {
     uint32_t code;

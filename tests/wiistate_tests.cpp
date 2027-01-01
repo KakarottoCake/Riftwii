@@ -268,6 +268,24 @@ void fragments() {
     CHECK(!rtstate_card_bytes(&card, 1, RTSTATE_FILE_BYTES - 1, source.data(), 2));
 }
 
+void action_history() {
+    rtstate_history history{};
+    static_assert(sizeof(history) == 512);
+    for (unsigned i = 1; i <= 10; ++i) {
+        rtstate_record record{RTSTATE_LOAD, RTSTATE_REPLACING, i, 13};
+        rtstate_log(&history, &record, false);
+        record.result = RTSTATE_FINISHED;
+        record.elapsed_ms = 28;
+        rtstate_log(&history, &record, true);
+    }
+    CHECK(history.magic == RTSTATE_MAGIC);
+    for (unsigned i = 0; i < 8; ++i) {
+        CHECK(history.recent[i].result == RTSTATE_FINISHED);
+        CHECK(history.recent[i].wait_ms == i + 3);
+        CHECK(history.recent[i].elapsed_ms == 28);
+    }
+}
+
 void eligibility() {
     riftwii::WiiStateOptions options;
     CHECK(wii_state_refusal("SMNE01", options));
@@ -277,7 +295,8 @@ void eligibility() {
     CHECK(wii_state_refusal("RMCE01", options));
     CHECK(wii_state_refusal("????", options));
     CHECK(wii_state_refusal("RZDE01", options));
-    for (bool* flag : {&options.riftplay, &options.lan, &options.code_build, &options.channel, &options.virtual_sd}) {
+    for (bool* flag : {&options.riftplay, &options.lan, &options.code_build, &options.channel, &options.virtual_sd,
+                       &options.sd_image, &options.resident, &options.card_busy}) {
         *flag = true;
         CHECK(wii_state_refusal("RZTE01", options));
         *flag = false;
@@ -294,6 +313,7 @@ int main() {
     files();
     storage();
     fragments();
+    action_history();
     eligibility();
     return failures != 0;
 }

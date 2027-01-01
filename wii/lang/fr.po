@@ -6783,8 +6783,8 @@ msgstr "1 code"
 msgid "{1} cheats"
 msgstr "{1} codes"
 
-msgid "Hold - and + for one second with Down to save or Up to load."
-msgstr "Maintenez - et + une seconde avec Bas pour sauvegarder ou Haut pour charger."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
+msgstr "Expérimental. Maintenez - et + une seconde avec Bas pour sauvegarder ou Haut pour charger."
 
 msgid "Save states"
 msgstr "États sauvegardés"

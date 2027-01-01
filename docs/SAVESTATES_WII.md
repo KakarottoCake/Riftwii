@@ -1,21 +1,39 @@
 # Wii save states in RiftWii
 
-This is an experiment in Dolphin. The Wii option appears only in the
-test build. [GameCube save states](SAVESTATES.md) use a different runtime.
+Wii save states are experimental and off by default. Testing so far is in
+Dolphin. [GameCube save states](SAVESTATES.md) use a different runtime.
 
 ## What the worktree builds
 
-The normal build leaves the hooks out. In a TEST=1 build, turn on Save
-states in an eligible Wii game's Options. The older test setting
+In an eligible Wii game's Options, turn on Save states. The older test setting
 `wii_save_states = on` in `sd:/riftwii/choices/<ID>.txt` also works.
 Hold - and + for a second with Down to save or Up to load. Use a disposable
-Dolphin profile and card. The test writes game memory to a new 80 MiB
-file named `sd:/riftwii/<ID>.teststate`. Keep it private. Only use files
-created by your own test launch. The writer needs one continuous allocation.
-On restart an existing file opens for reading only. The restore command
-is experimental and can stop the game.
-A read error after replacement begins leaves the test build stopped with
-a red bar. Use a fresh test profile for each launch.
+Dolphin profile and card. The game uses one continuous 80 MiB
+allocation at `sd:/riftwii/wii/states/<ID>.state`. Keep it private. Use only
+your own states. A restart allows another save to the same file if the
+size, signature and game ID match or every byte is zero. An interrupted
+save can leave a file with a blank header and nonzero data. Move that
+file aside before trying again.
+
+The SD slot must be free. A disc or plain USB image can leave it free.
+A game on SD needs the slot for d2x. A resident file server, a virtual
+SD card or a reset request can also own it. These launches cannot use
+states. USB still needs a test with d2x installed.
+
+Each of the 1,248 blocks holds 64 KiB before packing. The runtime checks
+the whole file before copying anything back, then checks each block
+again on the second read. Once copying starts, a failure makes it unsafe
+to resume. The runtime copies RiftWii's return stub into low memory and
+asks it to launch the channel. Without the channel the stub asks the
+system to restart. If IOS stops answering, a restart can still be needed.
+The state remains on the card.
+
+Sector 5 keeps the last eight actions for the next launch's boot.log.
+Each entry separates the wait for a safe moment from time spent on the
+operation. An unfinished load can report only the time up to the start
+of replacement if the card stopped responding. Sector 4 records oversized
+replies. Sectors 8 through 27 hold the request table, block lengths and
+checksums. Data starts at sector 28.
 
 The controller read, idle loop, request submission, register writer and
 reply reader run through five jumps recorded in the code ledger. The first line of the
@@ -42,20 +60,36 @@ The test keeps up to 64 reply addresses in arrival order. The last card
 interrupt delivers one reply. Further reads from idle supply interrupts
 for the rest. An unknown reply prevents a restore before the first write.
 The three live requests keep their private storage across the load. Their
-game addresses come from the saved table. Timeouts during card access
-still need a recovery path.
+game addresses come from the saved table. A timed-out card request disables
+further transfers for that launch so its buffers are never reused by a
+second request.
 
-The test image is uncompressed. The first sector is written last and read
-back. A 1,024-byte register record starts in sector 1. Sector 8 starts
-2,496 blocks of 32 KiB each, covering 24 MiB of MEM1 and 54 MiB of MEM2.
-The writer zeroes the part of MEM2 below the raised arena start. Twenty sectors starting at sector 159752 hold the saved request table
-and checksums. The header identifies the disc, runtime and workspace.
-The register return site and saved destinations are checked before the
-memory copy. The file operation count helps reject changes during a
-launch. Across a restart the same count does not prove that files did
-not change. This is one reason to keep the feature in the test build.
+The first sector is written last and read back. The register record
+uses sectors 1 and 2. Each packed block covers 64 KiB of the 24 MiB
+of MEM1 and 54 MiB of MEM2. The writer zeroes the part of MEM2 below
+the raised arena start. The header identifies the disc, runtime and
+workspace. Register return sites and saved destinations are checked
+before copying memory.
 
 ## Through RiftWii in Dolphin
+
+### Packed files
+
+Wii Sports completed five saves with two loads each at the title screen,
+then five more saves with two loads each in bowling. The Wii Remote
+still moved the player and the sound buffers changed after the last load.
+Kirby's Epic Yarn completed the same title test. In Patch Castle, all five
+save attempts timed out. No in-level state was available to load. Kirby's
+Return to Dream Land was refused because a required instruction had
+changed between planning and installing the hooks. Do not count either
+Kirby game as supported in play.
+
+A forced failure at block 120 of the second pass in Resort put the return
+stub at its entry address. The next launch reported the interruption and
+loaded the same file. The isolated profile did not have the RiftWii channel,
+so a return all the way to the menu still needs testing.
+
+### Earlier uncompressed tests
 
 With private requests, the two games each passed 50 more holds and ten
 saves with two loads apiece. In World 1-1 Mario jumped after every load.
@@ -98,6 +132,12 @@ even while pressing A. IOS could still write into the old game's memory.
 No game memory was restored in those runs.
 
 ## Launch checks with the option off
+
+With the option off, all five instructions at the proposed hook sites
+matched a test build of `main` at `57999536f`, in both games. No state
+marker was present. The second memory arena began at `0x90000ba0`, as
+in the previous round on this branch. That address was `0x90001b00` on
+`main`. These checks cover the five hook sites only.
 
 With low-level sound emulation and a fresh test card for each game, the
 RiftWii test build reached the new save data prompts in both games. A host
@@ -175,8 +215,7 @@ slot and did not reset the emulator between the two loads.
 
 These tests do not establish that the extra check improves the overall
 success rate. They also do not show that every buffer is safe to reuse.
-The file and memory checks below are still needed before enabling this
-in RiftWii.
+The following checks limit when a game can be saved or restored.
 
 ## Where to stop
 
@@ -199,10 +238,20 @@ The idle hook polls with interrupts off throughout the quiet interval.
 ## Regular game saves
 
 The game's own saves stay on the console. If the game writes a save after
-a snapshot, the file tracker refuses the older snapshot. The game keeps
+a snapshot in the same launch, the runtime refuses the older snapshot. The game keeps
 running with the newer save. A seek back to the same position or closing
 the file does not cancel that refusal. A restart loses the write history,
-so loading across launches still needs a separate check of the files.
+so equal operation counts across launches cannot prove the files stayed
+unchanged. Avoid loading a state from before a regular save, especially
+after restarting. A refused load leaves play where it was.
+
+In New Super Mario Bros. Wii, Quick Save raised the operation count
+from 51 to 63. Loading the map state was refused. The game continued,
+made another Quick Save and reopened it after restarting Dolphin.
+In Resort, the first skydive ended with a change from 29 to 35. The
+older state was refused. Changing Sensor Bar Assist raised the count
+to 41. On restart the game skipped the skydive and showed the new
+setting. This checks a setting, not the scores of a player.
 
 ## What stays live
 
@@ -227,15 +276,33 @@ uses a physical vector pointer to distinguish a reply awaiting delivery from
 old records. This needs to be checked against actual submissions and
 completions before it can be trusted.
 
-The test build pairs requests by file handle, command and request number.
+The runtime pairs requests by file handle, command and request number.
 It can change destinations while a reply is outstanding because IOS only
 has the private buffers. The host model checks that each destination fits
 inside one of the supplied ranges and rejects overlapping destinations.
-The test build also rejects saved destinations that overlap one another
+The runtime also rejects saved destinations that overlap one another
 or point into its reserved MEM2 area. It does not identify every other
 reserved region in the launch.
 
 ## Space in the console
+
+In the current 256 KiB reservation, offsets from the start are as follows.
+Unused gaps separate the stack, requests and transfer buffers.
+
+| Offset | Use | Bytes |
+| ---: | --- | ---: |
+| 0 | Plain block | 65,536 |
+| 65,536 | Compression table | 8,192 |
+| 94,208 | Return stub and room for its stack | 3,072 |
+| 98,304 | Action history | 512 |
+| 126,976 | Private requests, replies and controller data | 8,192 |
+| 155,648 | Stack top, grows down | |
+| 159,744 | Index and local flag | 10,244 |
+| 171,008 | Encoded packet, at most 129 sectors | 66,048 |
+| 258,048 | Card request and register area | 4,096 |
+
+The last 32 KiB transfer buffer below the card request overlaps the
+packet. It holds the header or registers only between block transfers.
 
 The experiment uses the debugger area at `0x80002000`. RiftWii already uses
 parts of that space for jumps. Place the new code beside the existing
@@ -267,6 +334,14 @@ high-water mark and live request sizes still need measuring. Keep the
 runtime's live card handle and sector map across a load.
 
 ## File size
+
+In Dolphin, the packed data including the header used 60,387 sectors
+(29.49 MiB) in World 1-1 and 77,045 sectors (37.62 MiB) in Resort.
+The uncompressed Resort run took 59 frames to save and 86 to load.
+Packing took 62 and 82 frames at a similar point. These timings include
+the wait for a safe moment. They do not predict physical SD card speed.
+
+### Earlier host estimates
 
 The supplied Dolphin samples contain 25,165,824 bytes from `0x80000000` and
 56,623,104 from `0x90000000`, including the request area from `0x935E0000`
@@ -316,9 +391,9 @@ unpack the entire file into scratch space one block at a time. Recheck live
 requests before the second pass. A read failure after replacement starts
 requires a controlled return to the menu.
 
-## Before enabling it
+## Limits on the Wii
 
-The eligibility test starts off and excludes channels, code builds,
+Save states default to off. RiftWii excludes channels, code builds,
 the virtual SD card, LAN games, RiftPlay and all games with
 online play, including Mario Kart Wii. Unknown eligibility must leave it
 off. Real hardware still needs tests of memory ownership, cache and card

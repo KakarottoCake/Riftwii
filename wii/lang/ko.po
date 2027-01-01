@@ -6783,8 +6783,8 @@ msgstr "치트 1개"
 msgid "{1} cheats"
 msgstr "치트 {1}개"
 
-msgid "Hold - and + for one second with Down to save or Up to load."
-msgstr "-와 +를 아래와 함께 1초간 누르면 저장하고 위와 함께 누르면 불러옵니다."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
+msgstr "실험 기능입니다. -와 +를 아래와 함께 1초간 누르면 저장하고 위와 함께 누르면 불러옵니다."
 
 msgid "Save states"
 msgstr "상태 저장"

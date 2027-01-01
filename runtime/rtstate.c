@@ -5,6 +5,17 @@
 #include "rthome.h"
 #include "stateblock.h"
 
+void rtstate_log(struct rtstate_history* history, const struct rtstate_record* record, int update) {
+    uint32_t i;
+    /* The launcher has already cleared unrecognised records. Replace
+     * the in-progress entry in place so a load takes only one slot. */
+    if (!update) {
+        for (i = 0; i < 7; ++i) history->recent[i] = history->recent[i + 1];
+    }
+    history->magic = RTSTATE_MAGIC;
+    history->recent[7] = *record;
+}
+
 int rtstate_place(struct rtstate_layout* layout, uint32_t low, uint32_t high,
                   uint32_t code_bytes, uint32_t free_jumps) {
     uint32_t work;
@@ -262,7 +273,7 @@ uint32_t rtstate_transfer(const struct rtstate_run* runs, uint32_t count, uint32
     return 0;
 }
 
-#define RTSTATE_MAGIC 0x52575331u
+#define RTSTATE_STREAM_MAGIC 0x52575331u
 
 struct rtstate_header {
     uint32_t magic;
@@ -337,13 +348,13 @@ enum rtstate_status rtstate_stream(struct rtstate_scratch* w, const struct rtsta
     if (saving) {
         for (i = 0; i <= last; ++i) w->first.words[i] = 0;
         if (!io->card(io->context, 1, 0, w->first.words, RTSTATE_HEADER_BYTES)) return RTSTATE_REFUSED;
-        h->magic = RTSTATE_MAGIC;
+        h->magic = RTSTATE_STREAM_MAGIC;
         h->bytes = bytes;
         for (i = 0; i < sizeof(*live); ++i)
             ((uint8_t*)&h->identity)[i] = ((const uint8_t*)live)[i];
     } else {
         if (!io->card(io->context, 0, 0, w->first.words, RTSTATE_HEADER_BYTES)) return RTSTATE_REFUSED;
-        if (h->magic != RTSTATE_MAGIC || h->bytes != bytes || h->end > RTSTATE_FILE_BYTES ||
+        if (h->magic != RTSTATE_STREAM_MAGIC || h->bytes != bytes || h->end > RTSTATE_FILE_BYTES ||
             w->first.words[last] != gc_pack_sum(GC_PACK_SUM_START, w->first.words, last)) return RTSTATE_REFUSED;
         for (i = 0; i < 8; ++i) {
             if (h->identity.launch[i] != live->launch[i]) return RTSTATE_REFUSED;
@@ -557,6 +568,9 @@ struct rtstate_controls {
     uint32_t stride;
     uint32_t pending;
     uint32_t last_buttons;
+    uint32_t started;
+    uint32_t replacing;
+    uint32_t logged;
     struct rtstate_hold hold[8];
 };
 
@@ -706,6 +720,7 @@ static int rtstate_sectors(volatile uint32_t* state, uint32_t sector, uint32_t c
             if (answer == physical) break;
         }
         if (rtstate_ticks() - start >= RTSTATE_SECOND) {
+            state[109] = UINT32_MAX;
             state[112] = 3;
             return 0;
         }
@@ -718,14 +733,15 @@ static int rtstate_sectors(volatile uint32_t* state, uint32_t sector, uint32_t c
     return (int32_t)block[1] >= 0;
 }
 
-/* The 20 sectors immediately after the image hold the saved slot
+/* The 20 sectors immediately before the image hold the saved slot
  * table and checksums. The last word below stays local to this boot. */
 struct rtstate_check {
     uint32_t saved;
     uint32_t files;
     uint32_t requests[3][5];
     uint32_t registers;
-    uint32_t sums[2496];
+    uint32_t sums[1248];
+    uint32_t sectors[1248];
     uint32_t attempts;
     uint32_t matches;
     uint32_t difference;
@@ -747,16 +763,16 @@ static int rtstate_reopen(volatile uint32_t* state, struct rtstate_check* check)
     const uint32_t first = state[118];
     uint32_t* buffer = (uint32_t*)(state[111] - 32768u);
     uint32_t sum;
-    if (check->saved == RTSTATE_TEST_MAGIC) return 1;
+    if (check->saved == RTSTATE_MAGIC) return 1;
     if (!first || !check->existing || !rtstate_sectors(state, first, 1, buffer, 0, 0)) return 0;
-    if (buffer[0] != RTSTATE_TEST_MAGIC || buffer[1] != 2496u * 64u ||
+    if (buffer[0] != RTSTATE_MAGIC || buffer[1] > RTSTATE_FILE_BYTES / 512u ||
         buffer[2] != *(volatile uint32_t*)0x80000000u ||
         buffer[3] != *(volatile uint32_t*)0x80000004u ||
         buffer[4] != state[111] || buffer[5] != rtstate_identity(state)) return 0;
     sum = buffer[6];
-    if (!rtstate_sectors(state, first + RTSTATE_TEST_TABLE_SECTOR, 20, (uint32_t*)check, 0, 0) ||
+    if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR, 20, (uint32_t*)check, 0, 0) ||
         gc_pack_sum(GC_PACK_SUM_START, (uint32_t*)check, 2560) != sum ||
-        check->saved != RTSTATE_TEST_MAGIC) {
+        check->saved != RTSTATE_MAGIC) {
         check->saved = 0;
         return 0;
     }
@@ -822,39 +838,140 @@ static int rtstate_targets(volatile uint32_t* state, uint32_t entries[3][5], int
     return 1;
 }
 
-/* Only the last pass may change game memory. A card failure after
- * that point leaves no complete game to return to in this test build. */
-static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* check,
-                            uint32_t* buffer, uint32_t first) {
+/* Keep both halves of the codec clear of the live slots, the checksum
+ * table and the private stack. Short last sectors contain only zeros. */
+struct rtstate_encoded {
+    struct gc_state_block block;
+    uint32_t payload[GC_PACK_BLOCK_WORDS + 124];
+};
+
+static int rtstate_image(volatile uint32_t* state, int writing, int replacing, int last) {
+    struct rtstate_check* check = rtstate_checks(state);
+    uint32_t* plain = (uint32_t*)(state[111] - 258048u);
+    uint16_t* table = (uint16_t*)(state[111] - 192512u);
+    struct rtstate_encoded* packet = (struct rtstate_encoded*)(state[111] - 87040u);
+    struct gc_state_block* block = &packet->block;
+    uint32_t offset = RTSTATE_TABLE_SECTOR + 20;
+    uint32_t i;
+    for (i = 0; i < 1248; ++i) {
+        const uint32_t address = i < 384 ? 0x80000000u + i * 65536u : 0x90000000u + (i - 384) * 65536u;
+        uint32_t* const target = (uint32_t*)address;
+        uint32_t begin = 0;
+        uint32_t word;
+        uint32_t count;
+        uint32_t done = 0;
+        if (address >= 0x90000000u && address < state[111] + 4096u) {
+            begin = (state[111] + 4096u - address) / 4;
+            if (begin > GC_PACK_BLOCK_WORDS) begin = GC_PACK_BLOCK_WORDS;
+        }
+        if (writing) {
+            uint32_t packed;
+            for (word = 0; word < begin; ++word) plain[word] = 0;
+            for (; word < GC_PACK_BLOCK_WORDS; ++word) plain[word] = target[word];
+            packed = gc_pack_words(plain, GC_PACK_BLOCK_WORDS, packet->payload, GC_PACK_BLOCK_WORDS - 1, table);
+            if (!packed) {
+                for (word = 0; word < GC_PACK_BLOCK_WORDS; ++word) packet->payload[word] = plain[word];
+                packed = GC_PACK_BLOCK_WORDS;
+            }
+            block->number = i;
+            block->bytes = GC_STATE_BLOCK_BYTES;
+            block->stored = packed * 4;
+            block->sum = gc_state_block_sum(block);
+            check->sums[i] = block->sum;
+            check->sectors[i] = (packed + 131u) / 128u;
+            for (word = packed; word < check->sectors[i] * 128u - 4; ++word) packet->payload[word] = 0;
+        }
+        count = check->sectors[i];
+        state[115] = i;
+        if (!count || count > 129 || offset + count > RTSTATE_FILE_BYTES / 512u) return 0;
+        while (done < count) {
+            const uint32_t part = count - done > 64 ? 64 : count - done;
+            if (!rtstate_sectors(state, state[118] + offset + done, part,
+                                 (uint32_t*)packet + done * 128u, writing,
+                                 last && i == 1247 && done + part == count)) return 0;
+            done += part;
+        }
+        offset += count;
+        if (writing) continue;
+        if (block->number != i || block->bytes != GC_STATE_BLOCK_BYTES || !block->stored ||
+            block->stored > GC_STATE_BLOCK_BYTES || (block->stored & 3u) ||
+            (block->stored + 527u) / 512u != count || block->sum != check->sums[i] ||
+            gc_state_block_sum(block) != block->sum) return 0;
+        if (block->stored == GC_STATE_BLOCK_BYTES) {
+            for (word = 0; word < GC_PACK_BLOCK_WORDS; ++word) plain[word] = packet->payload[word];
+        } else if (!gc_unpack_words(packet->payload, block->stored / 4, plain, GC_PACK_BLOCK_WORDS)) return 0;
+        if (!replacing || begin == GC_PACK_BLOCK_WORDS) continue;
+        if (!i && rtstate_queue(state)->unknown) return 0;
+        rtstate_controls_at(state)->replacing = 1;
+        for (word = begin; word < GC_PACK_BLOCK_WORDS; ++word) target[word] = plain[word];
+        rt_flush(target + begin, GC_STATE_BLOCK_BYTES - begin * 4);
+        for (word = begin; word < GC_PACK_BLOCK_WORDS; word += 8) {
+            __asm__ volatile("icbi 0,%0" : : "r"(target + word) : "memory");
+        }
+    }
+    state[115] = offset;
+    return 1;
+}
+
+/* Only the last request may leave an interrupt for the game's reply.
+ * A timed-out request still owns its buffers, including the header. */
+static int rtstate_record_action(volatile uint32_t* state, uint32_t result, int final) {
+    struct rtstate_controls* controls = rtstate_controls_at(state);
+    struct rtstate_history* history = (struct rtstate_history*)(state[111] - RTSTATE_LOG_OFFSET);
+    struct rtstate_record entry;
+    const uint32_t status = state[112];
+    const uint32_t reply = state[113];
+    if (!state[118] || status == 3 || status == 4 || state[114]) return 0;
+    entry.action = state[116] == 5 ? RTSTATE_SAVE : RTSTATE_LOAD;
+    entry.result = result;
+    entry.wait_ms = (controls->started - state[6]) / (RTSTATE_SECOND / 1000);
+    entry.elapsed_ms = (rtstate_ticks() - controls->started) / (RTSTATE_SECOND / 1000);
+    rtstate_log(history, &entry, controls->logged);
+    controls->logged = 1;
+    const uint32_t sector = state[118] + RTSTATE_LOG_SECTOR;
+    int ok = rtstate_sectors(state, sector, 1, (uint32_t*)history, 1, 0);
+    if (ok && final) {
+        const uint32_t progress = state[115];
+        ok = rtstate_sectors(state, sector, 1, (uint32_t*)(state[111] + 192u), 0, 1);
+        state[115] = progress;
+    }
+    state[112] = status;
+    state[113] = reply;
+    return ok;
+}
+
+/* After the first copy no SDK call or game instruction is safe. Only
+ * now can we reclaim the homebrew return stub's normal low address. */
+static void rtstate_leave(volatile uint32_t* state) {
+    uint32_t* const stub = (uint32_t*)0x80001800u;
+    const uint32_t* source = (const uint32_t*)(state[111] - RTSTATE_EXIT_OFFSET);
+    uint32_t i;
+    *(volatile uint16_t*)0xCC005036u = 0;
+    for (i = 0; i < 768; ++i) stub[i] = source[i];
+    rt_flush(stub, 3072);
+    for (i = 0; i < 768; i += 8)
+        __asm__ volatile("icbi 0,%0" : : "r"(stub + i) : "memory");
+    __asm__ volatile("sync; isync" : : : "memory");
+    __asm__ volatile("mtctr %0; bctr" : : "r"(stub) : "ctr", "memory");
+    __builtin_unreachable();
+}
+
+static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* check) {
     uint32_t* const regs = (uint32_t*)(state[111] + 1024);
     const uint32_t* const saved = (const uint32_t*)(state[111] + 3072);
     volatile uint16_t* const cp = (volatile uint16_t*)0xCC000000u;
     uint32_t i;
-    for (i = 0; i < 2496; ++i) {
-        const uint32_t address = i < 768 ? 0x80000000u + i * 32768u : 0x90000000u + (i - 768) * 32768u;
-        uint32_t* const target = (uint32_t*)address;
-        uint32_t begin = 0;
-        uint32_t word;
-        if (!rtstate_sectors(state, first + 8 + 64 * i, 64, buffer, 0, i == 2495) ||
-            gc_pack_sum(GC_PACK_SUM_START, buffer, 8192) != check->sums[i]) {
-            state[112] = 12;
-            state[115] = i;
-            if (!i) return;
-            for (;;) rtstate_bar(state, 0x515A51F0u, 0);
+    if (!rtstate_record_action(state, RTSTATE_REPLACING, 0)) {
+        state[112] = 12;
+        return;
+    }
+    if (!rtstate_image(state, 0, 1, 0)) {
+        if (rtstate_controls_at(state)->replacing) {
+            rtstate_record_action(state, RTSTATE_LOST_DATA, 1);
+            rtstate_leave(state);
         }
-        if (!i && rtstate_queue(state)->unknown) {
-            state[112] = 13;
-            return;
-        }
-        if (address >= 0x90000000u && address < state[111] + 4096u) {
-            begin = (state[111] + 4096u - address) / 4;
-            if (begin >= 8192) continue;
-        }
-        for (word = begin; word < 8192; ++word) target[word] = buffer[word];
-        rt_flush(target + begin, 32768u - begin * 4);
-        for (word = begin; word < 8192; word += 8) {
-            __asm__ volatile("icbi 0,%0" : : "r"(target + word) : "memory");
-        }
+        if (state[112] != 3) state[112] = 12;
+        return;
     }
     __asm__ volatile("sync; isync" : : : "memory");
     for (i = 0; i < 64; ++i) state[40 + i] = 0;
@@ -880,15 +997,15 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
     state[112] = 11;
 }
 
-static void rtstate_verify_test(volatile uint32_t* state) {
+static void rtstate_verify(volatile uint32_t* state) {
     struct rtstate_check* check = rtstate_checks(state);
     uint32_t* const buffer = (uint32_t*)(state[111] - 32768u);
     const uint32_t first = state[118];
     uint32_t i;
-    if (!first || check->saved != RTSTATE_TEST_MAGIC) return;
+    if (!first || check->saved != RTSTATE_MAGIC) return;
     if (!rtstate_sectors(state, first, 3, buffer, 0, 0)) return;
     const uint32_t* live = (const uint32_t*)(state[111] + 1024);
-    if (buffer[0] != check->saved || buffer[1] != 2496u * 64u ||
+    if (buffer[0] != check->saved || buffer[1] > RTSTATE_FILE_BYTES / 512u ||
         buffer[128 + 12] != live[12] || buffer[128 + 32] != live[32] ||
         buffer[128 + 35] != live[35] ||
         gc_pack_sum(GC_PACK_SUM_START, buffer + 128, 256) != check->registers) {
@@ -896,31 +1013,22 @@ static void rtstate_verify_test(volatile uint32_t* state) {
         return;
     }
     for (i = 0; i < 256; ++i) ((uint32_t*)(state[111] + 3072))[i] = buffer[128 + i];
-    for (i = 0; i < 2496; ++i) {
-        if (!rtstate_sectors(state, first + 8 + 64 * i, 64, buffer, 0, i == 2495 && state[116] != 7)) return;
-        if (gc_pack_sum(GC_PACK_SUM_START, buffer, 8192) != check->sums[i]) {
-            state[112] = 9;
-            state[115] = i;
-            return;
-        }
+    const uint32_t end = buffer[1];
+    if (!rtstate_image(state, 0, 0, state[116] != 7) || state[115] != end) {
+        state[112] = 9;
+        return;
     }
     state[112] = 10;
-    state[115] = i;
-    if (state[116] == 7) rtstate_restore(state, check, buffer, first);
+    if (state[116] == 7) rtstate_restore(state, check);
 }
 
-/* Exercise the full file length before allowing a memory restore. A
- * sector at the front remains blank until the final transfer. */
-static void rtstate_write_test(volatile uint32_t* state) {
+/* Leave the completion sector blank until the last block and its index are on the card. */
+static void rtstate_save(volatile uint32_t* state) {
     uint32_t* const buffer = (uint32_t*)(state[111] - 32768u);
     const uint32_t first = state[118];
     struct rtstate_check* check = rtstate_checks(state);
     uint32_t offset = 0;
     uint32_t i;
-    if (check->existing) {
-        state[112] = 15;
-        return;
-    }
     check->saved = 0;
     state[112] = 1;
     if (!first || first > UINT32_MAX - RTSTATE_FILE_BYTES / 512u) return;
@@ -945,29 +1053,17 @@ static void rtstate_write_test(volatile uint32_t* state) {
     for (i = 0; i < 256; ++i) buffer[i] = regs[i];
     check->registers = gc_pack_sum(GC_PACK_SUM_START, buffer, 256);
     if (!rtstate_sectors(state, first + 1, 2, buffer, 1, 0)) return;
-    for (i = 0; i < 2496; ++i) {
-        uint32_t word;
-        const uint32_t address = i < 768 ? 0x80000000u + i * 32768u : 0x90000000u + (i - 768) * 32768u;
-        const volatile uint32_t* const source = (volatile uint32_t*)address;
-        for (word = 0; word < 8192; ++word) {
-            const uint32_t here = address + word * 4;
-            /* Never read the live blob, stack or the card's DMA buffer. */
-            buffer[word] = here >= 0x90000000u && here < state[111] + 4096u ? 0 : source[word];
-        }
-        check->sums[i] = gc_pack_sum(GC_PACK_SUM_START, buffer, 8192);
-        if (!rtstate_sectors(state, first + 8 + offset, 64, buffer, 1, 0)) break;
-        offset += 64;
-        state[115] = offset;
-    }
+    if (!rtstate_image(state, 1, 0, 0)) return;
+    offset = state[115];
     for (i = 0; i < 128; ++i) buffer[i] = 0;
-    if (offset == 2496u * 64u) {
+    {
         for (i = 0; i < 43; ++i) check->reserved[i] = 0;
-        check->saved = RTSTATE_TEST_MAGIC;
-        if (!rtstate_sectors(state, first + RTSTATE_TEST_TABLE_SECTOR, 20, (uint32_t*)check, 1, 0)) {
+        check->saved = RTSTATE_MAGIC;
+        if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR, 20, (uint32_t*)check, 1, 0)) {
             check->saved = 0;
             return;
         }
-        buffer[0] = RTSTATE_TEST_MAGIC;
+        buffer[0] = RTSTATE_MAGIC;
         buffer[1] = offset;
         buffer[2] = *(volatile uint32_t*)0x80000000u;
         buffer[3] = *(volatile uint32_t*)0x80000004u;
@@ -978,9 +1074,9 @@ static void rtstate_write_test(volatile uint32_t* state) {
     }
     if (state[112] == 3 || state[112] == 4) return;
     if (!rtstate_sectors(state, first, 1, buffer, 1, 0)) return;
-    if (!rtstate_sectors(state, first, 1, buffer, 0, 1)) return;
+    if (!rtstate_sectors(state, first, 1, buffer, 0, 0)) return;
     state[115] = buffer[0];
-    if (buffer[0] == RTSTATE_TEST_MAGIC) {
+    if (buffer[0] == RTSTATE_MAGIC) {
         const uint32_t started = rtstate_ticks();
         check->saved = buffer[0];
         if (rtstate_controls_at(state)->pending) return;
@@ -997,7 +1093,7 @@ static void rtstate_write_test(volatile uint32_t* state) {
  * 109-111 describe the card and workspace. 112-119 report I/O, retain a
  * reply, track the pending action and record the file sector and retries.
  *
- * Test only. The first cache line is shared with the four observers.
+ * The first cache line is shared with the observers.
  * Do not block idle for four seconds with interrupts masked. Only the
  * quiet interval is sampled continuously within a single idle visit. */
 void rtstate_poll(volatile uint32_t* state) {
@@ -1009,15 +1105,23 @@ void rtstate_poll(volatile uint32_t* state) {
     uint32_t end;
     uint32_t read;
     uint32_t entries[3][5];
+    /* A timed-out transfer may still own the packet or the log sector.
+     * Do not even prepare another header in that memory. */
+    if (state[109] == UINT32_MAX && state[5] >= 4) {
+        rtstate_bar(state, 0x515A51F0u, rtstate_controls_at(state)->pending);
+        rtstate_controls_at(state)->pending = 0;
+        state[5] = 0;
+        return;
+    }
     /* One card interrupt can deliver one SDK reply. Supply another
      * interrupt from idle only after the previous one has been taken. */
     if (state[5] == 10) {
         /* This record is outside the image and its completion header.
          * Never touch another file already present on a test card. */
-        if (state[118] && !rtstate_checks(state)->existing) {
+        if (state[118]) {
             uint32_t* note = (uint32_t*)(state[111] + 192u);
             for (i = 0; i < 128; ++i) note[i] = 0;
-            note[0] = RTSTATE_TEST_MAGIC;
+            note[0] = RTSTATE_MAGIC;
             note[1] = state[104];
             rtstate_sectors(state, state[118] + 4u, 1, note, 1, 1);
         }
@@ -1038,11 +1142,18 @@ void rtstate_poll(volatile uint32_t* state) {
     }
     if (state[5] == 1) {
         state[7] = 0;
+        rtstate_controls_at(state)->replacing = 0;
+        rtstate_controls_at(state)->logged = 0;
+        state[112] = 0;
         state[6] = start;
         state[106] = 0;
         state[5] = 2;
     }
     if (start - state[6] >= RTSTATE_SECOND * 4) {
+        if (state[116] == 5 || state[116] == 7) {
+            rtstate_controls_at(state)->started = start;
+            rtstate_record_action(state, RTSTATE_BUSY, 1);
+        }
         state[116] = 0;
         rtstate_bar(state, 0x515A51F0u, rtstate_controls_at(state)->pending);
         rtstate_controls_at(state)->pending = 0;
@@ -1113,12 +1224,19 @@ void rtstate_poll(volatile uint32_t* state) {
         if (!rtstate_sound_quiet(&sample)) return;
     } while (rtstate_ticks() - base < RTSTATE_SECOND / 1000u);
     if (state[116]) {
+        /* Leave a pending send or acknowledgement to the game. */
+        if (*(volatile uint32_t*)0xCD000004u & 3u) return;
+        state[115] = 0;
+        rtstate_controls_at(state)->started = rtstate_ticks();
         if (state[116] == 5) {
-            state[115] = 0;
             rtstate_targets(state, entries, 1);
-            rtstate_write_test(state);
+            rtstate_save(state);
         } else if (state[116] == 7 || state[116] == 8) {
-            if (!rtstate_reopen(state, rtstate_checks(state))) {
+            struct rtstate_check* check = rtstate_checks(state);
+            const int opened = rtstate_reopen(state, check);
+            const uint32_t files = state[108] & 0xFFFFu;
+            if (!opened || files == 65535u || files != check->files) {
+                rtstate_record_action(state, opened ? RTSTATE_FILES_CHANGED : RTSTATE_MISMATCH, 1);
                 state[112] = 16;
                 rtstate_bar(state, 0x515A51F0u, rtstate_controls_at(state)->pending);
                 rtstate_controls_at(state)->pending = 0;
@@ -1130,17 +1248,22 @@ void rtstate_poll(volatile uint32_t* state) {
                 state[7] = 8;
                 return;
             }
-            rtstate_verify_test(state);
+            rtstate_verify(state);
         } else rtstate_sectors(state, 0, 1, (uint32_t*)(state[111] + 192u), 0, 1);
         if (state[112] == 2 && !state[115] && !state[114]) {
             ++state[119];
             return;
         }
+        if (state[116] == 5 || state[116] == 7) {
+            const int done = state[116] == 5 ? state[112] == 5 && state[115] == RTSTATE_MAGIC :
+                                              state[112] == 11;
+            rtstate_record_action(state, done ? RTSTATE_FINISHED : RTSTATE_FAILED, 1);
+        }
         state[116] = 0;
     }
     const uint32_t action = rtstate_controls_at(state)->pending;
     const int success = !action || (action == RTSTATE_SAVE ?
-        state[112] == 5 && state[115] == RTSTATE_TEST_MAGIC : state[112] == 11);
+        state[112] == 5 && state[115] == RTSTATE_MAGIC : state[112] == 11);
     rtstate_controls_at(state)->pending = 0;
     rtstate_bar(state, success ? 0x91569136u : 0x515A51F0u, action);
     state[7] = 7;

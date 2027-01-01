@@ -6783,8 +6783,8 @@ msgstr "1件のチート"
 msgid "{1} cheats"
 msgstr "{1}件のチート"
 
-msgid "Hold - and + for one second with Down to save or Up to load."
-msgstr "-と+を下と一緒に1秒押すと保存、上と一緒に押すと読み込みます。"
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
+msgstr "試験中。-と+を下と一緒に1秒押すと保存、上と一緒に押すと読み込みます。"
 
 msgid "Save states"
 msgstr "ステートセーブ"
