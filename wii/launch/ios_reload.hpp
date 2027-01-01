@@ -30,6 +30,13 @@ void ReloadCheckInit();
 // a game when the menu runs under the same cIOS).
 ReloadResult reload_ios(int version, std::string& error, bool force = false);
 
+#ifdef RIFTWII_TEST_BUILD
+// Test build: called in reload_ios once the new IOS has announced itself and
+// MEM2 reads back, before anything is asked of that IOS. It must not ask IOS
+// anything either.
+extern void (*g_test_ios_announced)();
+#endif
+
 // True only after reload_ios() returned Terminal. Callers must return to a
 // non-IOS-dependent top level without mounting media, reopening logs, or
 // initializing input.

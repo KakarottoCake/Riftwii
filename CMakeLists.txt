@@ -85,7 +85,7 @@ target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
 target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motionplus.cpp src/net/wiinetconfig.cpp)
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
-target_sources(riftwii PRIVATE src/patching/iosstart.cpp)
+target_sources(riftwii PRIVATE src/patching/iosstart.cpp src/patching/iospiece.cpp)
 
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
 target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
@@ -729,7 +729,7 @@ if(BUILD_TESTING)
     set_tests_properties(hidimport PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hidimport-test")
     # RiftWii's own IOS in memory (#718): a list apart, so that a suite added to the long one
     # above does not clash with these.
-    foreach(suite iosstart)
+    foreach(suite iosstart iospiece)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)

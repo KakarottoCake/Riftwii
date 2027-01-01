@@ -25,6 +25,9 @@ struct IosSegment {
     std::uint32_t physical_address = 0;
     std::uint32_t file_size = 0;
     std::uint32_t memory_size = 0;
+    // Bits 0 to 2: run, write, read. Bits 20 to 27: which processes may use
+    // it (its protection domain); 0 for a piece IOS gives no memory page.
+    std::uint32_t flags = 0;
 };
 constexpr std::uint32_t kIosSegmentLoaded = 1;
 
@@ -59,6 +62,13 @@ struct IosImage {
 // False, with the reason, for anything that is not an IOS image or whose
 // parts don't fit in it. An image with an unknown kernel is read all right.
 bool parse_ios_image(const std::uint8_t* data, std::size_t size, IosImage& out, std::string& error);
+
+// The same list for another of an IOS's files, a module it loads once it runs.
+// The pieces are added to `out`. False, with the reason, for a damaged one.
+bool parse_ios_module(const std::uint8_t* data, std::size_t size, std::vector<IosSegment>& out, std::string& error);
+
+// Whether a file is of the kind modules are.
+bool is_ios_module(const std::uint8_t* data, std::size_t size);
 
 // Whether nothing of the IOS is put in the `size` bytes at `address`
 // (physical): room for code of RiftWii's own.

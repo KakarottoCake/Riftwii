@@ -8,9 +8,10 @@ memory, for that one launch. Nothing would be installed or written to the
 Wii's memory.
 
 **This is not in RiftWii yet.** The test build can read the console's own IOS
-files and start an unchanged copy of one installed IOS from memory. No game
-is served from the card or a USB drive by it, and every launch still works as
-before.
+files and start a copy of one installed IOS from memory, unchanged or with one
+small piece of RiftWii's own in it. That piece only answers that it is there.
+No game is served from the card or a USB drive by it, and every launch still
+works as before.
 
 ## What exists
 
@@ -19,9 +20,11 @@ before.
 | `include/riftwii/iosimage.hpp`, `src/patching/iosimage.cpp` | Reads the file an IOS starts from, lists its pieces and recognizes its kernel, the innermost part of IOS |
 | `wii/launch/iosimages.cpp` | Runs that over every installed IOS and logs the result. It also gives the reader to `iosmemory.cpp`. It only reads. |
 | `include/riftwii/iosstart.hpp`, `src/patching/iosstart.cpp` | The MEM2 block and the ARM code that puts a copy of an IOS's boot content in place of the one the Wii loaded: the small stub at the next-IOS call, and the word that changes the running kernel to use it |
-| `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from an unchanged copy in MEM2 |
+| `include/riftwii/iospiece.hpp`, `src/patching/iospiece.cpp` | RiftWii's own piece: its ARM code, putting it into a copy of an IOS, and the checks that its memory is free |
+| `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from a copy in MEM2, and asks the piece whether it is there |
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
 | `tests/iosstart_tests.cpp` | The ARM words run on a small ARM stand-in with a data cache, against a made-up kernel and image |
+| `tests/iospiece_tests.cpp` | The changed image word for word, every refusal, and the piece's ARM words on the same stand-in (`tests/arm926.hpp`) |
 
 ## Using it in the test build
 
@@ -58,6 +61,16 @@ IOS memory: test switch: changed the copy's last word (byte 168916 of 168920)
 IOS memory: IOS33 copy result: what the Wii loaded at 0x10100000 differs from the copy, first in the word at byte 168916 of 168920
 ```
 
+`iosmemory <ios> piece` puts RiftWii's piece into the copy first. The loaded
+image is still compared with the unchanged copy; only then does the changed
+one go in. After the reload RiftWii opens `/dev/riftwii`, a device only the
+piece has. The command is ok only when the
+piece answers in time with its fixed number, its version and this start's own
+number, which RiftWii makes up and writes into the piece just before.
+
+`iosmemory <ios> piece mismatch` is for making the stub refuse as above. The
+command is then ok only when `/dev/riftwii` can't be opened.
+
 Any other result fails the command, so a script stops there: a game that runs
 on the installed IOS is never taken for one on the copy.
 
@@ -66,8 +79,20 @@ of another IOS number. To run a game on a copy, use the game's own IOS number
 first (for example `iosmemory 33` for a disc whose TMD names IOS33), then
 `disc` and `launch`. The launch then finds that IOS already running and keeps
 it. RiftWii's log cannot show that when the game starts: a disc launch closes
-the log right after `Booting RMGP01 with IOS33`. In the real-IOS Dolphin build,
+the log before it looks at the IOS. The screen shows it for a moment
+(`IOS33 already running`). In the real-IOS Dolphin build,
 Dolphin's own log shows it: one `ES launch of IOS33`, not two.
+
+After `iosmemory <ios> piece`, a Wii game's launch from the disc asks the piece
+the same three questions again once the game's IOS is chosen, just before it
+opens the disc, and stops with `Boot failed:` in the log without the right
+answers. The other launches don't ask, so autorun refuses
+them then: channels, GameCube games, games on a card or drive, rooms and mod
+packs. The answers go to the screen and to the console's debug port, which
+Dolphin writes to its own log. As soon as the new IOS announces itself, both
+also say whether the copy was put in place, in case it hangs after that. The
+refusals of the other launches, a launch that stops for want of an answer, and
+a copy that never starts have not been run.
 
 ## How the way in works
 
@@ -120,6 +145,44 @@ The ARM words are in `src/patching/iosstart.cpp` with their assembly;
 `tests/iosstart_tests.cpp` runs them. They were also assembled with
 devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 
+## How the piece gets in
+
+- An IOS's boot content starts with two lists. The table of pieces says what
+  goes where in memory, and which processes may use it. The notes behind it
+  name the processes the kernel starts itself: number, entry, priority and
+  stack. d2x's, saoirse's and StarStruck's sources and Pro2vWii's all describe
+  the same layout.
+- RiftWii adds one entry to each: 32 bytes for the piece's memory and 40 for
+  its process. In the file, everything behind the lists moves back by 96 bytes
+  and is otherwise the same, word for word. The piece itself goes at the end.
+- In memory the lists stay at `0x138F0000`, where the kernel looks for them,
+  and grow by 72 bytes. IOS58, IOS33 and IOS36 give them far more memory there
+  than they fill. In StarStruck, which rebuilds IOS, that is 768 KB, and the
+  rest is unused until every process is started; then the kernel makes its heap
+  over the lists themselves. Pro2vWii and RVLoader's Hiidra grow them in the
+  same place.
+  RiftWii refuses an IOS that has anything else there.
+- The table is in the order of the addresses, and stays so. The new entry
+  comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
+  own after the lists.
+- The piece is one page of MEM2 at `0x13700000`: its code, its few numbers,
+  its queue and its stack. d2x puts its own modules' memory there on the ten
+  IOS versions it is made from. RiftWii still checks for each IOS: the pieces
+  in its boot content, the modules among its other files, and the kernel's own
+  list of memory. A file that is not a module can't be checked: its number and
+  size are logged. If anything is there, or closes that part of memory to
+  other processes, or can't be read, the command refuses and says why.
+- It shares process number 4 with the USB driver OH0, as all of d2x's modules
+  do: IOS has only 20 numbers, and several processes can share one.
+- The changed image is bigger than the loaded one. The stub checks its whole
+  length: inside MEM2, below `mem::kMem2Floor` (what a reload overwrites
+  anyway), and clear of the block that holds both images.
+- **Pro2vWii.** Its driver's memory (`0x136C0000` to `0x136D9FFF`, and the page
+  at `0x13A7C000`) stays free. But that driver only accepts an IOS of exactly
+  15 pieces, and the changed copy has 16, so as it is now it would leave a
+  changed copy alone. RiftWii's own check has the same limit: it does not add a
+  piece to an IOS that already has another one's.
+
 ## What was tested
 
 In the Dolphin build that runs the real IOS (29 December 2026), with one
@@ -155,10 +218,35 @@ discs and no USB drive), on that same build:
 So the stub's cache handling was enough in these runs, and the result words
 came through the time where a Wii's MEM2 reads as zeroes.
 
+With RiftWii's piece in the copy, in the Dolphin build that runs the real IOS
+(29 December 2026, Super Mario Galaxy as the disc):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece` | IOS58 started from the changed copy, and the piece answered |
+| `iosmemory 36 piece` | IOS36 started from the changed copy, and the piece answered |
+| `iosmemory 33 piece`, `disc`, `launch` | IOS33 started from the changed copy. The piece answered after the start and again right before the game, and the launch did not load IOS33 again. |
+| `disc`, `launch` | The normal launch, to compare with |
+| `iosmemory 33 piece mismatch`, `disc`, `launch` | The changed copy was refused, the installed IOS33 started without the piece, and the launch went on |
+
+The three launches lasted a minute each and read about the same from the disc
+(1161, 1157 and 1131 drive commands). The game's screen was not checked. All
+five were repeated on the build with the review's fixes, with the same results
+(1163, 1169 and 1159).
+
+On the same original Wii (29 December 2026, one run of each, no USB drive):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece` | All 168920 bytes matched, IOS58 started from the changed copy, and the piece answered. The Wii Remote's HOME button then worked under it. |
+| `iosmemory 33 piece`, `disc`, `launch` (Wii Fit) | All 161028 bytes matched and IOS33 started from the changed copy. The piece answered after the start and again right before the game, the launch kept that IOS (`IOS33 already running`), and the game played normally past its wrist strap screen. |
+
 ## What was not tested yet
 
-- **Playing for longer on a copy on a real Wii.** In the run on
-  the copy, nothing past Wii Fit's wrist strap screen was recorded.
+- **A changed copy being refused on a real Wii.** That has run there only
+  without the piece.
+- **A long session on a copy.** Wii Fit was played on the changed copy, but
+  for how long was not recorded.
 - **How often it works.** Each real run was done once, on one Wii. A mistake
   in the cache handling could show only now and then, and Dolphin cannot show
   it: its memory is always up to date for both processors and its ARM cache
@@ -202,14 +290,11 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Starting a changed copy of the console's own IOS to serve a game from SD
-   or USB. An unchanged copy starts a game in Dolphin and on one original
-   Wii.
-2. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
+1. Serving a game from the SD card to it. d2x does this today, and Pro2vWii
    has nothing for it, because it is about controllers.
-3. The same for USB drives.
-4. Keeping all that when the game loads its own IOS.
-5. Longer tests on original Wiis, and any on a Wii U.
+2. The same for USB drives.
+3. Keeping all that when the game loads its own IOS.
+4. Longer tests on original Wiis, and any on a Wii U.
 
 Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
 this. The real-IOS Dolphin build and Gecko run the real one.

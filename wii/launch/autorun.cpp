@@ -47,6 +47,11 @@
 namespace riftwii::wii {
 namespace {
 
+// After `iosmemory <ios> piece`: the game could run on another IOS unseen.
+constexpr char kPieceNotAsked[] =
+    "after iosmemory's piece only a Wii game's disc without mod packs can start: the other launches do not check for "
+    "the piece";
+
 std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
 
 bool StartRoom(WordReader& words, const FrontendState& state, bool cube, std::string& error) {
@@ -256,6 +261,9 @@ void RunAutorun() {
             if (title_text.size() != 16 || end == nullptr || *end != '\0' || channel_code(title).empty()) {
                 ok = false;
                 error = "channelread/channelboot needs a 16-digit channel title ID";
+            } else if (cmd == "channelboot" && IosPieceStarted()) {
+                ok = false;
+                error = kPieceNotAsked;
             } else {
                 ChannelBootFiles files;
                 ok = mem::GuardLaunchMemory(error, [&] {
@@ -290,13 +298,18 @@ void RunAutorun() {
         } else if (cmd == "iosimages") {
             ok = LogInstalledIosImages(error);
         } else if (cmd == "iosmemory") {
-            // `iosmemory <ios> [mismatch]`: start an unchanged copy of the
-            // console's own IOS from MEM2 (docs/OWN_IOS.md); the "mismatch"
-            // switch changes one word of the copy so the installed IOS
-            // must start instead.
+            // `iosmemory <ios> [piece] [mismatch]`: start a copy of the
+            // console's own IOS from MEM2 (docs/OWN_IOS.md), unchanged or
+            // with RiftWii's piece in it; the "mismatch" switch changes one
+            // word of the copy so the installed IOS must start instead.
             std::string ios_text, mode, extra;
             words.next(ios_text);
             words.next(mode);
+            const bool piece = mode == "piece";
+            if (piece) {
+                mode.clear();
+                words.next(mode);
+            }
             char* end = nullptr;
             const long ios = std::strtol(ios_text.c_str(), &end, 10);
             if (ios_text.empty() || end == nullptr || *end != '\0' || ios < 3 || ios > 255) {
@@ -304,12 +317,12 @@ void RunAutorun() {
                 error = "iosmemory needs an IOS number (3 to 255)";
             } else if (words.next(extra)) {
                 ok = false;
-                error = "iosmemory takes an IOS number and at most 'mismatch'";
+                error = "iosmemory takes an IOS number and at most 'piece' and 'mismatch'";
             } else if (!mode.empty() && mode != "mismatch") {
                 ok = false;
-                error = "iosmemory's only switch is 'mismatch'";
+                error = "iosmemory's only switches are 'piece' and 'mismatch'";
             } else {
-                ok = StartIosFromMemory(static_cast<int>(ios), mode == "mismatch", error);
+                ok = StartIosFromMemory(static_cast<int>(ios), piece, mode == "mismatch", error);
             }
         } else if (cmd == "netshares") {
             NetWaitForBackground();
@@ -455,6 +468,11 @@ void RunAutorun() {
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
+            } else if (IosPieceStarted() && (cmd == "room" || source.kind != LaunchSource::Kind::Disc ||
+                                             source.game.gamecube || !selections.empty())) {
+                // A pack can start an app in the game's place.
+                ok = false;
+                error = kPieceNotAsked;
             } else if (source.game.share && !selections.empty()) {
                 // As the menu, which offers no packs for a network game.
                 ok = false;
@@ -506,7 +524,11 @@ void RunAutorun() {
             const bool pack_given = !mods.mem.empty() || !mods.entries.empty() || !mods.relocations.empty() ||
                                     !mods.memory.empty() || !mods.main_dol.empty() || banner_given ||
                                     !mods.savegame_dir.empty() || !mods.dlc_dir.empty();
-            if (source.game.share && pack_given) {
+            if (IosPieceStarted() &&
+                (source.kind != LaunchSource::Kind::Disc || source.game.gamecube || pack_given)) {
+                ok = false;
+                error = kPieceNotAsked;
+            } else if (source.game.share && pack_given) {
                 ok = false;
                 error = "mod packs cannot be used with a network game yet";
             } else if (!s.ensure_probe(error)) {

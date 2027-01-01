@@ -10,8 +10,6 @@
 
 #include "log.hpp"
 #include "memlimits.hpp"
-#include "riftwii/iosimage.hpp"
-#include "riftwii/nandchannel.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -72,7 +70,7 @@ bool IosFiles::installed(int ios) const {
            tmd_size <= kMaxTmdBytes;
 }
 
-bool IosFiles::read_boot_content(int ios, NandBytes& out, u32& size, Sha1Digest& sha1, std::string& why) const {
+bool IosFiles::read_contents_list(int ios, TmdContents& out, std::string& why) const {
     const u64 title = kIosTitles | static_cast<u64>(ios);
     u32 tmd_size = 0;
     if (!installed(ios) || ES_GetStoredTMDSize(title, &tmd_size) < 0) {
@@ -85,23 +83,59 @@ bool IosFiles::read_boot_content(int ios, NandBytes& out, u32& size, Sha1Digest&
         why = "its list of contents could not be read";
         return false;
     }
+    return parse_tmd_contents(tmd.get(), tmd_size, out, why);
+}
+
+bool IosFiles::read_content(int ios, const TmdContent& content, const char* missing, NandBytes& out, u32& size,
+                            std::string& why) const {
+    const u64 title = kIosTitles | static_cast<u64>(ios);
+    if ((content.type & kSharedContent) == 0)
+        return read_whole_file(nand_content_path(title, content.id), kMaxImageBytes, out, size, why);
+    const std::string name =
+        shared_ ? shared_content_name(shared_.get(), shared_size_, content.sha1.data()) : std::string();
+    if (name.empty()) {
+        why = missing;
+        return false;
+    }
+    return read_whole_file("/shared1/" + name + ".app", kMaxImageBytes, out, size, why);
+}
+
+bool IosFiles::read_boot_content(int ios, NandBytes& out, u32& size, Sha1Digest& sha1, std::string& why) const {
     TmdContents contents;
-    if (!parse_tmd_contents(tmd.get(), tmd_size, contents, why)) return false;
+    if (!read_contents_list(ios, contents, why)) return false;
     const TmdContent* const boot = tmd_content_by_index(contents, contents.boot_index);
     if (boot == nullptr) {
         why = "its list of contents names none to start";
         return false;
     }
     sha1 = boot->sha1;
-    if ((boot->type & kSharedContent) == 0)
-        return read_whole_file(nand_content_path(title, boot->id), kMaxImageBytes, out, size, why);
-    const std::string name =
-        shared_ ? shared_content_name(shared_.get(), shared_size_, boot->sha1.data()) : std::string();
-    if (name.empty()) {
-        why = "its kernel is not in the Wii's list of shared contents";
-        return false;
+    return read_content(ios, *boot, "its kernel is not in the Wii's list of shared contents", out, size, why);
+}
+
+bool IosFiles::read_module_segments(int ios, std::vector<IosSegment>& out, std::string& why) const {
+    TmdContents contents;
+    if (!read_contents_list(ios, contents, why)) return false;
+    for (const TmdContent& content : contents.contents) {
+        if (content.index == contents.boot_index) continue;
+        const std::string name = "content " + std::to_string(content.index);
+        NandBytes bytes(nullptr, &std::free);
+        u32 size = 0;
+        if (!read_content(ios, content, "it is not in the Wii's list of shared contents", bytes, size, why)) {
+            why = name + ": " + why;
+            return false;
+        }
+        // What is not a program has no pieces, and can't say where it goes.
+        if (!is_ios_module(bytes.get(), size)) {
+            logf("IOS memory: IOS%d %s (%u bytes) is not a program, so it is not checked\n", ios, name.c_str(),
+                 static_cast<unsigned>(size));
+            continue;
+        }
+        if (!parse_ios_module(bytes.get(), size, out, why)) {
+            why = name + ": " + why;
+            return false;
+        }
     }
-    return read_whole_file("/shared1/" + name + ".app", kMaxImageBytes, out, size, why);
+    return true;
 }
 
 std::string short_ios_hash(const Sha1Digest& sha1) {
