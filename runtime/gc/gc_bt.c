@@ -317,6 +317,7 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
     if (code == GC_EV_CONNECTION_REQUEST) {
         bt->progress |= GC_BT_SEEN_CONN_REQUEST;
         bt->connecting++;
+        bt->stage_polls = 0;
         bbanet_copy(reply, p, 6);
         reply[6] = 0x00;  /* become the master: several remotes share this end */
         bt_command(bt, GC_HCI_ACCEPT_CONNECTION, reply, 7);
@@ -582,8 +583,13 @@ static void bt_on_input(struct gc_bt* bt, struct gc_bt_remote* r, const uint8_t*
             bt->progress |= GC_BT_SEEN_PRO;
             gc_pro_rest(r->ext);
         } else {
-            r->ext[0] = r->ext[1] = 0x80;
-            r->ext[2] = r->ext[3] = 0x80;
+            /* A Classic Controller packs its sticks: the Nunchuk's middle
+             * there is both of them pushed to the lower left. */
+            const int classic = r->ext_kind == GC_BT_EXT_CLASSIC;
+            r->ext[0] = classic ? 0xA0 : 0x80;
+            r->ext[1] = classic ? 0x20 : 0x80;
+            r->ext[2] = classic ? 0x10 : 0x80;
+            r->ext[3] = classic ? 0x00 : 0x80;
             r->ext[4] = r->ext[5] = 0xFF;
         }
         bt_set_mode(bt, r);
@@ -713,6 +719,20 @@ static void bt_on_acl(struct gc_bt* bt, const uint8_t* a, uint32_t length) {
 }
 
 /* --- Driving it ----------------------------------------------------- */
+
+/* Whether a packet is from a remote whose Connection_Complete has not been
+ * read yet. Events and packets come through separate reads, and few events
+ * fit in a poll. A Wii Remote made up by a module in IOS (ProMote, for the
+ * Wii U GamePad) asks for its first channel 5 ms after it connects, so that
+ * request can be here first. Dropped, the remote never got its channels. It
+ * waits for the event instead, for GC_BT_EARLY_POLLS polls at most: the
+ * other remotes' reports wait behind it. */
+static int bt_is_early(struct gc_bt* bt, const uint8_t* a) {
+    if (!bt->connecting || bt_by_handle(bt, bt_le16(a) & 0x0FFFu)) return 0;
+    if (bt->stage_polls >= GC_BT_EARLY_POLLS) return 0;
+    bt->stage_polls++;
+    return 1;
+}
 
 /* The completed ACL read that came back first, GC_BT_ACL_READS when none.
  * IOS fills the reads in the order they were sent, and each is sent again
@@ -932,6 +952,7 @@ GC_EMUTEST_ENTRY void gc_bt_poll(struct gc_rt_context* ctx, struct gc_bt* bt) {
     for (n = 0; n < GC_BT_ACL_READS && bt->stage != GC_BT_STAGE_FAILED && (i = bt_first_acl(bt)) < GC_BT_ACL_READS;
          ++n) {
         struct gc_bt_rq* rq = &bt->acl[i];
+        if (rq->result > 0 && bt_is_early(bt, bt->acl_buf[i])) break;
         if (rq->result > 0) bt_on_acl(bt, bt->acl_buf[i], (uint32_t)rq->result);
         else bt->last_error = rq->result;
         bt_read(bt, rq, GC_USB_BLKMSG, GC_BT_EP_ACL_IN, bt->acl_buf[i]);

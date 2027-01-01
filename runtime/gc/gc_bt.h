@@ -57,6 +57,7 @@
 #define GC_BT_ACL_WINDOW 4u
 #define GC_BT_RUMBLE_GAP 3u
 #define GC_BT_ACL_STALL_POLLS 60u
+#define GC_BT_EARLY_POLLS 30u
 #define GC_BT_FAKE_FRAMES 60u  /* PADReads a step */
 
 /* One IOS request with its vectors and small input buffers. */
@@ -157,7 +158,8 @@ struct gc_bt {
     uint32_t command_count;
     uint32_t key_count;
     uint32_t ident;         /* the next L2CAP signalling identifier */
-    uint32_t stage_polls;   /* polls since the start-up's last step */
+    uint32_t stage_polls;   /* polls since the start-up's last step; then, polls a new remote's first
+                             * packet has waited for its connection event (gc_bt.c's bt_is_early) */
     /* For the trace. */
     uint32_t polls;
     uint32_t event_count;

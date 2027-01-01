@@ -2075,18 +2075,29 @@ real Wii.
 
 ### Wii U GamePad
 
-The GamePad's buttons work in RiftWii's menu only when RiftWii runs as a
-Wii Virtual Console inject on the Wii U Menu. That needs a specially
-patched inject, such as one built with TeconMoon's WiiVC Injector. Started
-the usual way, from the Homebrew Channel or the RiftWii channel in Wii
-mode, the GamePad only shows the picture and its buttons do nothing. In
-Wii mode, the Wii U passes the GamePad's buttons on only to a Virtual
-Console inject.
+By itself, a Wii U in Wii mode only shows the picture on the GamePad, and
+its buttons do nothing. A separate plugin for the Wii U changes that:
+[ProMote](https://github.com/yossariano/fakemote-wiiupro), version 0.6 or
+newer, which needs Aroma. With it, the GamePad works in RiftWii's menu and
+in Wii games as a Classic Controller or as a Wii Remote, and RiftWii needs
+no setting for it.
 
-Games never get the GamePad's buttons. Even in an inject, starting a game
-switches to a d2x cIOS, and that ends the inject's GamePad support. To play
-wirelessly on a Wii U, use a Wii Remote or a Wii U Pro Controller: in
-games, the Pro Controller plays as a Classic Controller Pro.
+- Press a button on the GamePad to connect it. ProMote's own page lists its
+  layouts and how to switch them.
+- Leave **Settings > Menu > Menu IOS** and a game's cIOS as they are. An
+  older ProMote or fakemote installed in a cIOS slot is used instead of the
+  plugin when a game runs on that slot.
+- In **GameCube games**, ProMote 0.6 leaves the controllers to RiftWii: the
+  Wii U Pro Controller plays there, the GamePad doesn't yet.
+- If something goes wrong, send a problem report as usual. It includes
+  ProMote's log (`wiiu/promote.log`) when there is one on the SD card.
+
+Without ProMote, the GamePad's buttons work only in RiftWii's menu, and only
+when RiftWii runs as a Wii Virtual Console inject on the Wii U Menu. That
+needs a specially patched inject, such as one built with TeconMoon's WiiVC
+Injector. Starting a game from it ends its GamePad support. To play
+wirelessly then, use a Wii Remote or a Wii U Pro Controller: in games, the
+Pro Controller plays as a Classic Controller Pro.
 
 ### Wii Remote controls in GameCube games
 

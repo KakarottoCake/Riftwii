@@ -174,7 +174,7 @@ bool StartMenuIos(bool sd_mounted, bool fresh, int session_slot, const char* ses
     const PadPairings after = ReadPadPairings();
     logf("Menu IOS: running IOS%d rev %d (%s); %s%s\n", IOS_GetVersion(), IOS_GetRevision(),
          last_reload_detail().c_str(), DescribePadPairings(after).c_str(),
-         after.fake > before.fake ? ", added by this IOS just now (fakemote is in it)" : "");
+         after.fake > before.fake ? ", added by this IOS just now (fakemote or ProMote is in it)" : "");
     return g_menu_cios != 0;
 }
 
@@ -243,7 +243,7 @@ PadPairings ReadPadPairings() {
 
 std::string DescribePadPairings(const PadPairings& p) {
     if (p.registered < 0) return "SYSCONF pad list unreadable";
-    return std::to_string(p.registered) + " Wii Remote pairing(s), " + std::to_string(p.fake) + " from fakemote";
+    return std::to_string(p.registered) + " Wii Remote pairing(s), " + std::to_string(p.fake) + " made up by fakemote or ProMote";
 }
 
 }  // namespace riftwii::wii
