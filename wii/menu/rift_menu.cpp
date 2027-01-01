@@ -9036,9 +9036,10 @@ static int MenuSource(FrontendState& state)
 	// at 14 px is wider than that, so the old cut ended it in "...".
 	const int sideW = dipLeft - 2 - (36 - wide);  // a widescreen menu's start further out, at its own edge
 	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-	// Between the bar's line above (y 350) and the round buttons below, whose
-	// ring reaches up to y 373 while the D-pad lights them (ButtonKeysFrame).
-	constexpr int kSideTextY = 353;
+	// Between the bar's line above (y 350) and the round buttons below. The
+	// letters' tails end at y 370; the ring round a button the D-pad has lit
+	// (ButtonKeysFrame) starts at y 373, its faint outer glow just above.
+	constexpr int kSideTextY = 351;
 	viewTxt.SetPosition(36 - wide, kSideTextY);
 	viewTxt.SetMaxWidth(sideW);
 	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
