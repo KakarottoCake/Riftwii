@@ -9297,15 +9297,23 @@ static int MenuSource(FrontendState& state)
 	// only for the boxes either side of the shelf's focus, so a game's full
 	// cover came only once the shelf had been scrolled to it.
 	std::vector<std::string> coverQueue;
+	// Emulator games whose sources had no picture last time. Whether it is
+	// time to ask again is in a file for each: with a thousand games, reading
+	// them all before Home drew held it for a minute (#970). They are read a
+	// few at a time on the network's thread, once the covers are in.
+	std::vector<std::string> noteQueue;
+	unsigned notesRead = 0, notesDue = 0;
 	// Left for a game's page (or anywhere) before they were fetched, the
 	// queued covers are no longer looked at: back on Home they are queued
 	// again, before the full covers waiting in g_boxQueue.
 	struct ForgetUnfetchedCovers {
 		std::vector<std::string>& queue;
+		std::vector<std::string>& notes;
 		~ForgetUnfetchedCovers() {
 			for (const std::string& id : queue) g_coversChecked.erase(id);
+			for (const std::string& id : notes) g_coversChecked.erase(id);
 		}
-	} forgetUnfetchedCovers{coverQueue};
+	} forgetUnfetchedCovers{coverQueue, noteQueue};
 	// Appends the games listed now and not looked at yet: called again as
 	// the list changes (another view, a search, a part of the scan), as a
 	// game the Mods view leaves out is first listed under All games.
@@ -9320,21 +9328,34 @@ static int MenuSource(FrontendState& state)
 		// games): the pictures' folders are listed once for them all, rather
 		// than walked for each (wii/menu/artfolder.hpp).
 		riftwii::wii::ArtFolderLook look;
+		// SteamGridDB's key is read once for them all, and only if asked about.
+		int steamGridKey = riftwii::wii::Settings().steamgrid_covers ? -1 : 0;
+		const auto queueIfWanted = [&](const std::string& id) {
+			if (!riftwii::emulator_cover_id(id) && !riftwii::emulator_banner_id(id)) {
+				if (riftwii::wii::CoverWanted(id)) coverQueue.push_back(id);
+				return;
+			}
+			if (steamGridKey < 0) steamGridKey = riftwii::wii::SteamGridKeyFound() ? 1 : 0;
+			switch (riftwii::wii::AskEmulatorCover(id, steamGridKey != 0)) {
+				case riftwii::wii::EmulatorCoverAsk::Wanted: coverQueue.push_back(id); break;
+				case riftwii::wii::EmulatorCoverAsk::CheckNotes: noteQueue.push_back(id); break;
+				case riftwii::wii::EmulatorCoverAsk::No: break;
+			}
+		};
 		for (const GridItem& item : items) {
 			// A mod's tile asks for the game's cover, which it shows without
 			// one of its own, and for its own (#385), when GameTDB has one.
 			for (const std::string& cover : {item.id, CoverName(item)}) {
 				if (cover.empty()) continue;
 				if (CoverDownloadsOff(cover)) continue;
-				if (g_coversChecked.insert(cover).second && cover != riftwii::wii::CoverFetchGame() &&
-				    riftwii::wii::CoverWanted(cover))
-					coverQueue.push_back(cover);
+				if (g_coversChecked.insert(cover).second && cover != riftwii::wii::CoverFetchGame())
+					queueIfWanted(cover);
 			}
 			if (grid.Channels()) {
 				const std::string banner = riftwii::emulator_banner_key(item.id, skin::WideMenu());
 				if (!banner.empty() && !g_emulatorBannersOff && g_coversChecked.insert(banner).second &&
-				    banner != riftwii::wii::CoverFetchGame() && riftwii::wii::CoverWanted(banner))
-					coverQueue.push_back(banner);
+				    banner != riftwii::wii::CoverFetchGame())
+					queueIfWanted(banner);
 			}
 		}
 		if (g_boxesOff || g_coversOff) return;
@@ -9600,6 +9621,8 @@ static int MenuSource(FrontendState& state)
 	if (g_retryMissingCovers) {
 		// Asked for by name, so even the games GameTDB had no picture for
 		// in the last week are asked again (it may have one by now).
+		// The folders are listed once, to pass over the games without a note.
+		riftwii::wii::ArtFolderLook look;
 		for (const GridItem& item : items) {
 			riftwii::wii::ForgetCoverMiss(item.id);
 			// A mod tile's own cover too (#385).
@@ -9613,6 +9636,7 @@ static int MenuSource(FrontendState& state)
 		}
 		ResetCoverDownloads();
 		coverQueue.clear();  // queued by the first refresh, before the misses were forgotten
+		noteQueue.clear();
 		g_retryMissingCovers = false;
 		logf("Covers: downloading the missing covers, boxes and 3D covers again for %u game(s), "
 		     "including those GameTDB had none for (Settings > Online > Download missing covers)\n",
@@ -9771,8 +9795,10 @@ static int MenuSource(FrontendState& state)
 			bool coverBusy = false;
 			if (CountCoverFetch(got, arrived, coverError, &coverBusy)) {
 				CoverDownloadsOff(arrived) = true;
-				coverQueue.erase(std::remove_if(coverQueue.begin(), coverQueue.end(),
-					[](const std::string& id) { return CoverDownloadsOff(id); }), coverQueue.end());
+				for (std::vector<std::string>* queue : {&coverQueue, &noteQueue}) {
+					queue->erase(std::remove_if(queue->begin(), queue->end(),
+						[](const std::string& id) { return CoverDownloadsOff(id); }), queue->end());
+				}
 				coverNote = tr("Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.", {FlatCapped(coverError, 60)});
 			}
 			// Asked for again first, once the wait is over.
@@ -9886,6 +9912,7 @@ static int MenuSource(FrontendState& state)
 			g_covers3dCardFailed = cardFailed;
 			g_covers3dOff = cardFailed;
 			coverQueue.clear();
+			noteQueue.clear();
 			queueCovers();
 			g_gcBannersAsked.clear();
 			g_gcBannersOff = false;
@@ -10173,6 +10200,33 @@ static int MenuSource(FrontendState& state)
 					g_boxQueue.erase(g_boxQueue.begin() + static_cast<std::ptrdiff_t>(pick));
 			}
 		}
+		// The emulator games whose sources had no picture last time, a few
+		// notes at a time and after everything above, which shows something.
+		std::vector<std::string> lookAgain;
+		if (riftwii::wii::TakeEmulatorNoteCheck(lookAgain)) {
+			for (const std::string& id : lookAgain) {
+				if (CoverDownloadsOff(id) || std::find(coverQueue.begin(), coverQueue.end(), id) != coverQueue.end()) continue;
+				coverQueue.push_back(id);
+				++notesDue;
+			}
+			if (noteQueue.empty()) {
+				logf("Emulator covers: %u game(s) had no picture last time; %u of them are looked for again now\n",
+				     notesRead, notesDue);
+				notesRead = notesDue = 0;
+			}
+		}
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && !noteQueue.empty() &&
+		    !networkTaken() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
+			// Few enough that a launch or a download waiting for the thread
+			// gets it within a second.
+			constexpr std::size_t kNotesAtOnce = 8;
+			const std::size_t count = std::min(kNotesAtOnce, noteQueue.size());
+			const auto end = noteQueue.begin() + static_cast<std::ptrdiff_t>(count);
+			if (riftwii::wii::StartEmulatorNoteCheck({noteQueue.begin(), end})) {
+				noteQueue.erase(noteQueue.begin(), end);
+				notesRead += static_cast<unsigned>(count);
+			}
+		}
 		// None of either started this turn: what the downloads came to so
 		// far, once for each new batch.
 		if (!riftwii::wii::NetBackgroundBusy() && riftwii::wii::BoxFetchGame().empty() &&
@@ -10322,6 +10376,7 @@ static int MenuSource(FrontendState& state)
 			// tried) are asked for again, for every game now listed.
 			ResetCoverDownloads();
 			coverQueue.clear();
+			noteQueue.clear();
 			queueCovers();
 			// The scan is done with the SD card: the Homebrew view's
 			// covers may read the game database now.

@@ -13,6 +13,20 @@ std::string SteamGridSearchTitle(const std::string& title);
 // Publishes a bounded copy for the cover loader and download threads.
 void ConfigureEmulatorCovers(const EmulatorCatalog& catalog);
 bool EmulatorCoverWanted(const std::string& id);
+// The same question for Home, which asks it for every game it lists at once:
+// answered from the folders' listings (an ArtFolderLook must be open), never
+// from a file of the game's own. A game whose sources had no picture has a
+// note saying so and since when. Each note is a file to open, so CheckNotes
+// leaves them to StartEmulatorNoteCheck. `steamgrid_key`: SteamGridDB is on
+// and has a key.
+enum class EmulatorCoverAsk { No, Wanted, CheckNotes };
+EmulatorCoverAsk AskEmulatorCover(const std::string& id, bool steamgrid_key);
+// Reads those notes for a few games on the network's thread. False when that
+// thread is busy, or an earlier check was not taken yet.
+bool StartEmulatorNoteCheck(const std::vector<std::string>& ids);
+// Once it is done: the games to look for again, their notes being too old or
+// about another source.
+bool TakeEmulatorNoteCheck(std::vector<std::string>& due);
 void ForgetEmulatorCoverMiss(const std::string& id);
 bool SteamGridKeyFound();
 // Only the last four characters leave the key reader for display.
