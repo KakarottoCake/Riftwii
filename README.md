@@ -87,7 +87,7 @@ You can see your games as covers, 3D cases, a carousel, a shelf or animated chan
 - Wii games run from the disc, a USB drive (FAT32, NTFS or formatted as WBFS) or the SD card, as WBFS, ISO or Dolphin's RVZ.
 - GameCube games are files in their own folders (`games/<name>/game.iso` or `game.rvz`), with memory cards, controllers and mods.
 - WiiWare and Virtual Console channels on your Wii, and those in an emulated NAND on the SD card, are on Home with the rest, with cheats and video settings. Settings can install WAD files into that emulated NAND.
-- Supported controllers are the Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu and Wii games with the ProMote plugin for Aroma; without it, only in the menu of a Wii VC inject), and USB DS3/DS4 pads through fakemote. The menu also takes a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
+- Supported controllers are the Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu and Wii games with the ProMote or PadMote plugin for Aroma; without it, only in the menu of a Wii VC inject), and USB DS3/DS4 pads through fakemote. The menu also takes a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
 - Burned Wii discs, in the Wii's drive or a USB DVD drive, are experimental.
 
 ### Mods

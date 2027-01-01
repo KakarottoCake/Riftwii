@@ -2076,23 +2076,31 @@ real Wii.
 ### Wii U GamePad
 
 By itself, a Wii U in Wii mode only shows the picture on the GamePad, and
-its buttons do nothing. A separate plugin for the Wii U changes that:
-[ProMote](https://github.com/yossariano/fakemote-wiiupro), version 0.6 or
-newer, which needs Aroma. With it, the GamePad works in RiftWii's menu and
-in Wii games as a Classic Controller or as a Wii Remote, and RiftWii needs
-no setting for it.
+its buttons do nothing. A separate plugin for the Wii U changes that. There
+are two, and both need Aroma:
 
-- Press a button on the GamePad to connect it. ProMote's own page lists its
-  layouts and how to switch them.
+- [ProMote](https://github.com/yossariano/fakemote-wiiupro), version 0.6 or
+  newer.
+- [PadMote](https://github.com/JordyDLC/PadMote), made from ProMote. Its
+  developer calls it experimental.
+
+Install only one of them: they change the same parts of the system. With
+either, the GamePad works in RiftWii's menu and in Wii games as a Classic
+Controller or as a Wii Remote, and RiftWii needs no setting for it.
+
+- Press a button on the GamePad to connect it. The plugin's own page lists
+  its layouts and how to switch them.
 - Leave **Settings > Menu > Menu IOS** and a game's cIOS as they are. An
   older ProMote or fakemote installed in a cIOS slot is used instead of the
   plugin when a game runs on that slot.
-- In **GameCube games**, ProMote 0.6 leaves the controllers to RiftWii: the
-  Wii U Pro Controller plays there, the GamePad doesn't yet.
-- If something goes wrong, send a problem report as usual. It includes
-  ProMote's log (`wiiu/promote.log`) when there is one on the SD card.
+- In **GameCube games**, the GamePad plays as a Classic Controller with
+  PadMote. ProMote 0.6 leaves the controllers there to RiftWii: the Wii U
+  Pro Controller plays, the GamePad doesn't yet.
+- If something goes wrong, send a problem report as usual. It includes the
+  plugin's log (`wiiu/promote.log` or `wiiu/padmote.log`) when there is one
+  on the SD card.
 
-Without ProMote, the GamePad's buttons work only in RiftWii's menu, and only
+Without either plugin, the GamePad's buttons work only in RiftWii's menu, and only
 when RiftWii runs as a Wii Virtual Console inject on the Wii U Menu. That
 needs a specially patched inject, such as one built with TeconMoon's WiiVC
 Injector. Starting a game from it ends its GamePad support. To play

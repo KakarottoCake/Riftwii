@@ -375,10 +375,13 @@ bool gather(const std::string& reason, std::size_t limit, std::string& report) {
     parts.push_back(file_part(kCrashFile));
     parts.push_back(file_part(kGameCrashFile));
     parts.push_back(file_part(kWpadLogFile));
-    // ProMote (a Wii U plugin that turns the GamePad and the Wii U Pro
-    // Controller into Wii Remotes) writes this when it runs or fails to.
-    const ReportPart promote = file_part("sd:/wiiu/promote.log");
-    if (promote.found) parts.push_back(promote);
+    // ProMote and PadMote (Wii U plugins that turn the GamePad and the Wii U
+    // Pro Controller into Wii Remotes) write these, mostly when a part of
+    // them could not be set up.
+    for (const char* path : {"sd:/wiiu/promote.log", "sd:/wiiu/padmote.log"}) {
+        const ReportPart plugin_log = file_part(path);
+        if (plugin_log.found) parts.push_back(plugin_log);
+    }
     const ReportPart boot = file_part("sd:/riftwii/boot.log");
     parts.push_back(boot);
     if (boot.text.find("CTGP-R channel: starting ") != std::string::npos)
