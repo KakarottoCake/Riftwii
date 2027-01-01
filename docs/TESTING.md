@@ -237,20 +237,33 @@ For things that worked, a short "works" with the game, where it ran from
 - For a test profile with both drives off, check the startup message,
   then restore SD and USB access. To check saved events, enable log
   saving on the test profile before starting the server again.
-- On a disposable test card, simulate an interrupted replacement with
-  the app closed. Put the original in `/sd/test/.rwftp.old/file.bin` and
+- For the next three checks, use a disposable card with a working
+  password-protected FTP profile. Phase 1 has no account setup on Home.
+  If you have no such profile, skip these checks. With RiftWii closed,
+  back up `sd:/riftwii/settings.txt`. In that file set `ftp_sd = on`,
+  `ftp_protect = on`, `ftp_delete = on` and `ftp_replace = on`. Keep the
+  existing username and password record. Sign in with that account
+  for each check. Restore the settings backup with RiftWii closed
+  when finished. Use disposable files only. Never remove a card during a write.
+- **Missing destination.** With RiftWii closed, put the original in
+  `/sd/test/.rwftp.old/file.bin`, leave `/sd/test/file.bin` absent and
   write `/sd/test/file.bin` followed by one LF to `/sd/.rwftp.pending`.
   Here `/sd` means the card root. Start password-protected FTP, then
   download the file without listing the folder first. Check the bytes.
-  Repeat with a different file already at the destination. Both copies
+- **Existing destination.** Close RiftWii. Recreate the backup and
+  record above with a different file already at the destination.
+  Start FTP and check that the newer file is still in place. Both copies
   must survive. On the disposable card, delete the published test file
   over FTP. List the folder twice and restart FTP. The file must stay
   deleted. The older copy stays in a private .rwftp.saved folder with a
   number at the end. Compare copies on a computer before removing any.
-- Repeat with an empty or unfinished .rwftp.pending file at the drive
-  root. Check that the record moves aside and that replacements work
-  in two different folders. A failed read or a full drive may require
-  manual recovery. Never pull a card during a write or test on real saves.
+- **Unfinished record.** Start a separate test with RiftWii closed.
+  Create existing files `/sd/one/file.bin` and `/sd/two/file.bin` with
+  no backup files in either folder. Create an empty `/sd/.rwftp.pending`.
+  Start FTP. The record has no destination to restore. Check that both
+  files are unchanged, then replace each over FTP and verify the new
+  bytes. Close RiftWii and check on a computer that the empty record
+  was moved aside. A failed read or a full drive may require manual recovery.
 - During a USB transfer, try a USB write from Home. The menu should say
   FTP is using the drive and let you cancel. Check that Home still works.
 - With a password-protected test profile, send two disposable files
