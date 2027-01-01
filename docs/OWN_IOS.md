@@ -105,6 +105,16 @@ mods, RiftPlay, the two games known to load another IOS, and a game that uses th
 slot itself. "How the card is shared" below has the details. Any other game that loads
 another IOS while it runs is not refused: it loses the piece at that moment.
 
+**Game images without a right signature**, which somebody changed, can be opened too.
+IOS refuses to open the partition of such an image (the drive interface's reply 64, ES
+result -2011). d2x takes any signature, and with `count` the copy of IOS in memory does
+as well: two instructions that give the answer "wrong" give the answer "right" instead.
+They are changed only when both are where d2x's table has them. Otherwise the copy keeps
+checking, and the log says why. This holds for everything that asks this copy of IOS
+about a signature, not only for games, until another IOS is loaded or the console
+restarts. The installed IOS stays as it is. Only the signature is let through: IOS still
+compares the game's data with its hashes.
+
 The log on the card ends when the piece takes the card, with a line saying so.
 From there on only the screen and the debug port tell what happens. When the
 launch stops before the game starts, RiftWii takes the card back, and the lines
@@ -211,7 +221,9 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   the same layout.
 - RiftWii adds one entry to each: 32 bytes for the piece's memory and 40 for
   its process. In the file, everything behind the lists moves back by 96 bytes
-  and is otherwise the same, word for word. The piece itself goes at the end.
+  and is otherwise the same, word for word, but for the kernel's word, which
+  `look` and `count` change, and the two signature checks, which `count` changes. The
+  piece itself goes at the end.
 - In memory the lists stay at `0x138F0000`, where the kernel looks for them,
   and grow by 72 bytes. IOS58, IOS33 and IOS36 give them far more memory there
   than they fill. In StarStruck, which rebuilds IOS, that is 768 KB, and the
@@ -435,7 +447,9 @@ Two more games there, the same day, did not get to a title screen:
 - **New Super Mario Bros. Wii (SMNP01), a WBFS in one piece.** IOS refused to open
   the game's partition (the drive interface's reply 64, ES result -2011). It did so
   with the piece, and in the same way for the same file as a disc without the piece,
-  so that copy of the game can't be used for a test. The launch then stopped as it
+  probably because of its signature: the RVZ of that game used on 30 December has a blank
+  one. That was before the copy of IOS took any
+  signature (see 30 December 2026 below). The launch then stopped as it
   should: the piece let go of the card, RiftWii had it back, and the log has the reason.
 - **Super Mario Galaxy as an ISO, cut at 4 GB.** A FAT32 file can't hold more, and no
   game at hand is smaller. The partition opened, and then the game showed its disc
@@ -484,21 +498,32 @@ With the card shared, there too (29 December 2026, one run of each):
   than 1024 pieces, and a file with Wii Fit Plus's ID. RiftWii had the card back after
   each one that had handed it over.
 
+**New Super Mario Bros. Wii, whose image has a blank signature**, was launched as an RVZ
+in 13 pieces on 30 December 2026, first on a copy of IOS that checks signatures and then
+on one that takes any, in the real-IOS Dolphin build with
+an IOS58 v6176. Before the copy took any signature, IOS refused the partition with ES
+result -2011. With it, the partition opened with ES result 0, the drive got no command,
+no read had failed by then, and the game ran.
+
+On one real Wii, the same day, all from the SD card with the drive empty:
+
+- **`readtest` with Mario Kart Wii**, a WBFS split into two files: the same data through
+  the piece and through d2x on IOS249. In order it was about 4.4 MB/s through the piece and
+  3.9 MB/s through d2x, from all over the game 2.3 and 2.0 MB/s.
+- **Mario Kart Wii**, alone and with the strap screen pack: a race each time. HOME and Wii
+  Menu led back to RiftWii.
+- **New Super Mario Bros. Wii**, the RVZ with the blank signature: a level was played.
+
 ## What was not tested yet
 
-- **The shared card, a pack beside a game and an RVZ on a real Wii.** They ran in Dolphin
-  only, once each.
+
+- **Bigger packs on a real Wii.** The one that ran there swaps one file.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
 - **The game's own Reset** with a pack or an RVZ (see "How the card is shared").
-- **The piece in C, and its detours, on a real Wii.** The runs there were of the
-  first piece, written by hand as ARM words.
-- **The piece's card reads on a real Wii.** They ran in Dolphin only.
-- **A game from the card on a real Wii.** It ran in Dolphin only, once, to the title
-  screen.
-- **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
-- **A third game.** Super Mario Galaxy and Mario Kart Wii are the only two that got there.
+- **A fourth game.** Super Mario Galaxy, Mario Kart Wii and New Super Mario Bros. Wii are
+  the only three that ran.
 - **A changed copy being refused on a real Wii.** That has run there only
   without the piece.
 - **A long session on a copy.** Wii Fit was played on the changed copy, but
