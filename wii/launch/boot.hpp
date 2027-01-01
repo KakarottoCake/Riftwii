@@ -307,6 +307,10 @@ const LaunchExtras& CurrentLaunchExtras();
 // unlike SetLaunchExtras it leaves USB alone, since those commands may
 // already run under the image's cIOS.
 void SetLaunchCrashLogs(bool crash_logs);
+#ifdef RIFTWII_TEST_BUILD
+// What the next launch has that reads the SD card while the game runs, or empty.
+std::string LaunchCardUser();
+#endif
 // A network (RiiFS) pack's layout file and its gestures reach the card with
 // the launch's network copy (SyncNetworkPackages), after PrepareLaunchExtras
 // first looked for them: read them again from the copy, before the game's

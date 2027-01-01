@@ -218,6 +218,20 @@ void test_held_card_refuses_until_the_reload() {
 // the new IOS starts answering: the wait tries again every 10 ms while
 // IOS_Open says -6, and counts the real time, opens and pauses both
 // (Gecko: 22 ms, every SD launch).
+// The hold of RiftWii's own piece in IOS is another one: giving the card back from
+// d2x, as every launch's end does, must not end it.
+void test_piece_hold_is_its_own() {
+    start_over();
+    riftwii::wii::hold_sd_for_ios_piece(true);
+    CHECK(!riftwii::wii::sd_held_by_d2x_fat());  // so TakeCardBackFromD2x does nothing
+    riftwii::wii::hold_sd_for_d2x_fat(false);
+    CHECK(riftwii::wii::sd_held_by_ios_piece());
+    CHECK(!riftwii::wii::sd_interface()->startup());
+    CHECK(!riftwii::wii::libogc_sd_start());
+    riftwii::wii::hold_sd_for_ios_piece(false);
+    CHECK(!riftwii::wii::sd_held_by_ios_piece());
+}
+
 void test_wait_for_the_device_after_reload() {
     start_over();
     riftwii::wii::use_d2x_sd(true);
@@ -426,6 +440,7 @@ int main() {
     test_missing_device_after_reload();
     test_forget_without_a_handle();
     test_held_card_refuses_until_the_reload();
+    test_piece_hold_is_its_own();
     test_wait_for_the_device_after_reload();
     test_wait_gives_up_at_the_limit();
     test_wait_starts_no_try_after_the_limit();

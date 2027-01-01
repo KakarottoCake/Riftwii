@@ -39,6 +39,7 @@
 #include "netplayarm.hpp"
 #include "netwire.hpp"
 #include "plugins.hpp"
+#include "readtest.hpp"
 #include <unistd.h>
 #include "reportsend.hpp"
 #include "textfile.hpp"
@@ -49,8 +50,22 @@ namespace {
 
 // After `iosmemory <ios> piece`: the game could run on another IOS unseen.
 constexpr char kPieceNotAsked[] =
-    "after iosmemory's piece only a Wii game's disc without mod packs can start: the other launches do not check for "
-    "the piece";
+    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card, without mod packs can "
+    "start: the other launches do not check for the piece";
+
+// Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
+std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
+    if (!IosPieceStarted()) return "";
+    if (source.kind != LaunchSource::Kind::Disc) {
+        const std::string problem = IosPieceGameProblem(source);
+        if (!problem.empty()) return problem;
+        if (packs) return "RiftWii's piece has the card while the game runs, so mod packs on it can't be read";
+        if (!room && needs_launch_pipeline(false, save_mode))
+            return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
+                   "own memory";
+    }
+    return room || source.game.gamecube || packs ? kPieceNotAsked : "";
+}
 
 std::string trim(const std::string& s) { return trim_text(s, " \t\r\n"); }
 
@@ -298,17 +313,25 @@ void RunAutorun() {
         } else if (cmd == "iosimages") {
             ok = LogInstalledIosImages(error);
         } else if (cmd == "iosmemory") {
-            // `iosmemory <ios> [piece] [mismatch]`: start a copy of the
-            // console's own IOS from MEM2 (docs/OWN_IOS.md), unchanged or
-            // with RiftWii's piece in it; the "mismatch" switch changes one
+            // `iosmemory <ios> [piece [look|count]] [mismatch]`: start a copy
+            // of the console's own IOS from MEM2 (docs/OWN_IOS.md), unchanged or
+            // with RiftWii's piece in it ("look": that also checks the disc
+            // drive's program; "count": it puts its detours in there and counts
+            // what goes by); the "mismatch" switch changes one
             // word of the copy so the installed IOS must start instead.
             std::string ios_text, mode, extra;
             words.next(ios_text);
             words.next(mode);
-            const bool piece = mode == "piece";
-            if (piece) {
+            IosPiece piece = IosPiece::None;
+            if (mode == "piece") {
+                piece = IosPiece::Alone;
                 mode.clear();
                 words.next(mode);
+                if (mode == "look" || mode == "count") {
+                    piece = mode == "look" ? IosPiece::Look : IosPiece::Count;
+                    mode.clear();
+                    words.next(mode);
+                }
             }
             char* end = nullptr;
             const long ios = std::strtol(ios_text.c_str(), &end, 10);
@@ -317,13 +340,33 @@ void RunAutorun() {
                 error = "iosmemory needs an IOS number (3 to 255)";
             } else if (words.next(extra)) {
                 ok = false;
-                error = "iosmemory takes an IOS number and at most 'piece' and 'mismatch'";
+                error = "iosmemory takes an IOS number and at most 'piece', 'look' or 'count', and 'mismatch'";
             } else if (!mode.empty() && mode != "mismatch") {
                 ok = false;
-                error = "iosmemory's only switches are 'piece' and 'mismatch'";
+                error = "iosmemory's only switches are 'piece' (with 'look' or 'count') and 'mismatch'";
             } else {
                 ok = StartIosFromMemory(static_cast<int>(ios), piece, mode == "mismatch", error);
             }
+        } else if (cmd == "readtest") {
+            // Times reads of the picked game's files, through whatever serves it.
+            s = Session(source, kAutorunLogPath);  // a new one opens the game for this
+            ok = mem::GuardLaunchMemory(error, [&] { return RunReadTest(source, error); });
+            if (reload_terminal_failure()) halt_after_terminal_reload();
+            LogOpen(kAutorunLogPath, true);
+        } else if (cmd == "iospiece") {
+            // What RiftWii's piece in the running IOS has seen up to now.
+            ok = IosPieceStarted();
+            if (ok) ok = LogIosPieceState("now", error);
+            else error = "no copy with RiftWii's piece runs";
+        } else if (cmd == "ioscard") {
+            // `ioscard <path on the card>`: that piece reads the file's sectors
+            // from inside IOS, and they are compared with RiftWii's own reads.
+            std::string path;
+            words.rest(path);
+            path = trim(path);
+            ok = !path.empty();
+            if (ok) ok = CompareIosCard(path, error);
+            else error = "ioscard needs a file on the card";
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();
@@ -357,6 +400,11 @@ void RunAutorun() {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
             logf("  %s\n", RunUsbCheck(true).c_str());
+        } else if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc &&
+                   (cmd == "probe" || cmd == "layout" || cmd == "meta" || cmd == "dump" || cmd == "dol" || cmd == "xml")) {
+            // These would start a cIOS for the image, in place of the copy.
+            ok = false;
+            error = "after iosmemory's piece a game on the card is only for `launch`";
         } else if (cmd == "probe") {
             ok = s.ensure_probe(error);
         } else if (cmd == "layout") {
@@ -468,11 +516,12 @@ void RunAutorun() {
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
-            } else if (IosPieceStarted() && (cmd == "room" || source.kind != LaunchSource::Kind::Disc ||
-                                             source.game.gamecube || !selections.empty())) {
+            } else if (const std::string problem = PieceLaunchProblem(source, cmd == "room", !selections.empty(),
+                                                                      EffectiveSaveMode(state));
+                       !problem.empty()) {
                 // A pack can start an app in the game's place.
                 ok = false;
-                error = kPieceNotAsked;
+                error = problem;
             } else if (source.game.share && !selections.empty()) {
                 // As the menu, which offers no packs for a network game.
                 ok = false;

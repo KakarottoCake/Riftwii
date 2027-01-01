@@ -1663,6 +1663,15 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
     return nullptr;
 }
 
+// Where the game's image is: 0 for a disc, 1 for the USB drive, 2 for the card. What
+// depends on d2x's own USB asks di::frag_device() (settle_gc_adapter).
+std::uint32_t image_device() {
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceHasGame()) return 2;
+#endif
+    return di::frag_device();
+}
+
 // A code build's launch: its code list and its codes (Project+ and its kind).
 bool launch_is_code_build() { return g_extras.code_list_start != 0 && !g_extras.cheat_gct.empty(); }
 
@@ -2610,6 +2619,9 @@ void prepare_restart_request(const BootOptions& options) {
         launch.code_build = launch_is_code_build();
         launch.hooks_allowed = gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks);
         launch.sd_card_free = !sd_held_by_d2x_fat();
+#ifdef RIFTWII_TEST_BUILD
+        if (sd_held_by_ios_piece()) launch.sd_card_free = false;
+#endif
         const char* blocked = nullptr;
         if (!pad_hook_takes_reset(launch, blocked)) {
             if (blocked != nullptr) {
@@ -3016,6 +3028,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // it has to be rewritten.
     OpenedPartition layout;
     if (!read_partition_layout(layout, error)) return false;
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceHasDisc() && !LogIosPieceState("with the game's partition open", error)) return false;
+#endif
     const ApploaderHeader& apploader = layout.apploader;
     // A game whose main.dol only starts another executable: that one is
     // loaded over the game after the apploader has run (with main.dol, as
@@ -4378,7 +4393,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         GxReport gx;
         const bool own_executable = !options.main_dol.empty();
         unsigned changed = gx_game_patches(probe.header.game_id, dol, loaded_spans, gx, own_executable);
-        if (di::frag_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
+        if (image_device() == 2 && !own_executable && allow_game_patch(GamePatchKind::SdCard, "SD card game fix"))
             changed += gx_sd_card_patches(probe.header.game_id, loaded_spans, gx);
         // Wii netplay routes each player's Wii Remote speaker sound to that
         // player's own remote. When the game's speaker functions were not all
@@ -5334,6 +5349,14 @@ const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 
 void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
 
+#ifdef RIFTWII_TEST_BUILD
+std::string LaunchCardUser() {
+    if (g_extras.code_build_in_image) return "a code mod in a virtual SD card";
+    if (!g_extras.code_builds.empty() || launch_is_code_build()) return "a code mod";
+    return "";
+}
+#endif
+
 void ReloadNetworkPadLayout() {
     const std::string cache = std::string(kNetworkControlsCache) + "/";
     if (!g_extras.gc_standin || g_extras.gc_standin_gamecube ||
@@ -6110,6 +6133,12 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         logf("Keeping IOS%d for the code build, as its own launcher does; reporting IOS%u to the game\n",
              running_ios, required);
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (!effective.preserve_current_ios && IosPieceHasDisc()) {
+        effective.preserve_current_ios = true;
+        logf("Keeping IOS%d with RiftWii's piece; reporting IOS%u to the game\n", running_ios, required);
+    }
+#endif
     if (gx_patch_allowed(g_extras.game_id, GamePatchKind::RuntimeHooks) &&
         !effective.preserve_current_ios && running_ios != static_cast<int>(required) && !keyboard_ios &&
         g_extras.gc_adapter != GcAdapterMode::Off && usb_hid_present()) {
@@ -6122,10 +6151,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // has no BCA either, and d2x answers the same way.
     std::uint32_t d2x_mode = 0;
     std::string no_d2x;
-    const bool burned = di::frag_device() == 0 && !di::has_partition_resolver() && MenuCiosSlot() != 0 &&
+    const bool burned = image_device() == 0 && !di::has_partition_resolver() && MenuCiosSlot() != 0 &&
                         di::probe_d2x(d2x_mode, no_d2x) && (d2x_mode & 1u) != 0;
     if (burned) logf("Disc: a burned disc, read through d2x's DVD-ROM mode\n");
-    if (di::frag_device() != 0 || di::has_partition_resolver() || burned) {
+    if (image_device() != 0 || di::has_partition_resolver() || burned) {
         // An image has no drive to answer the BCA read; d2x answers from
         // its bytes 0x100-0x13F, usually zero in images made from a dump.
         // A game that checks it (New Super Mario Bros. Wii) stops minutes
@@ -6388,6 +6417,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     di::close();
     if (effective.preserve_current_ios) {
         g_card_live_for_log = true;
+#ifdef RIFTWII_TEST_BUILD
+        // RiftWii's piece in IOS has the card already, and the log is closed.
+        if (sd_held_by_ios_piece()) g_card_live_for_log = false;
+#endif
     } else {
         LogClose();
         fatUnmount("sd:");
@@ -6401,6 +6434,11 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     } else if (effective.preserve_current_ios && sd_held_by_d2x_fat()) {
         // d2x's NAND emulation still has the card: the launch's session
         // has d2x let go of it first (TakeCardBackFromD2x).
+#ifdef RIFTWII_TEST_BUILD
+    } else if (sd_held_by_ios_piece()) {
+        // The launch's session takes it back (EndIosPieceGame). The line below is
+        // kept until the log is open again.
+#endif
     } else if (effective.preserve_current_ios) {
         // The preserved IOS may own a USB virtual disc. Reacquiring all
         // default devices could interfere with it, so recover only SD/log.

@@ -244,6 +244,12 @@ bool open_card(Card& card, std::string& error) {
         error = "d2x's FAT module has the SD card, and RiftWii stays off it while it does";
         return false;
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (sd_held_by_ios_piece()) {
+        error = "RiftWii's piece in IOS has the SD card, and RiftWii stays off it while it does";
+        return false;
+    }
+#endif
     if (using_d2x_sd()) {
         // The game is on this card and d2x drives it: share its device.
         if (!d2x_sd_open(error)) return false;

@@ -1,0 +1,166 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef IOSRT_H
+#define IOSRT_H
+
+/* RiftWii's program inside a copy of the Wii's IOS (docs/OWN_IOS.md): what it
+ * and the loader both have to know. It runs on the ARM, at one fixed address,
+ * as a process the copy starts; put_ios_piece (src/patching/iospiece.cpp) puts
+ * it there. All numbers are 32 bits, big-endian, addresses the ARM's. */
+
+#include <stdint.h>
+
+#define IOSRT_ADDRESS 0x13700000u
+/* All the memory the program has: code, state, the room for card sectors, the
+ * list of a disc's pieces, and the stack. 288 KB of MEM2, 235 of them for the
+ * longest list d2x takes too. It is where d2x's own modules go, which are not
+ * there on a copy with this program, and games have no use of it: it is IOS's part.
+ * Only test builds put the program anywhere. */
+#define IOSRT_MEMORY_BYTES 0x48000u
+#define IOSRT_STACK_BYTES 0x1000u
+
+#define IOSRT_DEVICE "/dev/riftwii"
+#define IOSRT_MAGIC 0x52494654u /* "RIFT" */
+#define IOSRT_VERSION 4u
+
+/* The ioctls. The first three answer with a number, the others with 0 or an
+ * error. */
+enum {
+    IOSRT_ASK_MAGIC = 1,
+    IOSRT_ASK_VERSION = 2,
+    IOSRT_ASK_START_NUMBER = 3,
+    IOSRT_ASK_STATE = 4, /* out: struct iosrt_state */
+    /* The SD card, which RiftWii must have let go of. Only ever read. */
+    IOSRT_CARD_START = 5,
+    IOSRT_CARD_SUM = 6, /* in: struct iosrt_card_range; out: struct iosrt_sum */
+    IOSRT_CARD_STOP = 7,
+    /* From here on the disc drive's program gets its answers from the card. */
+    IOSRT_DISC_SET = 8, /* in: struct iosrt_disc_list and its pieces */
+    IOSRT_DISC_CLEAR = 9,
+    IOSRT_DISC_READ = 10 /* only for the detours. in: struct iosrt_card_range, of the disc */
+};
+#define IOSRT_UNKNOWN_REQUEST (-101)
+#define IOSRT_BAD_REQUEST (-102)
+#define IOSRT_CARD_ERROR (-103) /* iosrt_state says which step, and why */
+
+#define IOSRT_SECTOR_BYTES 512u
+#define IOSRT_CARD_ROOM_SECTORS 64u
+struct iosrt_card_range {
+    uint32_t sector, count;
+};
+/* Of the words of those sectors, in order. Both sides make it with this. */
+struct iosrt_sum {
+    uint32_t words, order;
+};
+static inline void iosrt_sum_word(struct iosrt_sum *sum, uint32_t word) {
+    sum->words += word;
+    sum->order = (sum->order << 1 | sum->order >> 31) ^ sum->words;
+}
+
+/* The two places in the disc drive's program that RiftWii looks in on. */
+enum { IOSRT_IOCTL = 0, IOSRT_COMMAND = 1, IOSRT_PLACES = 2 };
+#define IOSRT_MOVED_WORDS 3u /* the instructions a detour takes the room of */
+
+/* At the program's start, made by its link (iosrt_entry.S). */
+#define IOSRT_HEADER_AT 0x04u
+struct iosrt_header {
+    uint32_t file_bytes;
+    uint32_t module_hook;            /* where the kernel's module call goes */
+    uint32_t detours[IOSRT_PLACES];  /* where the two places go */
+    uint32_t stack_top;
+};
+
+/* What the loader fills in for one start. */
+#define IOSRT_CONFIG_AT 0x40u
+struct iosrt_config {
+    uint32_t start_number;
+    /* The kernel's own routine, to be called after the hook. */
+    uint32_t module_call;
+    /* The disc drive's program: 0 for one that is left alone. */
+    uint32_t disc_entry;
+    /* 0: only see whether it is as expected, and write nothing into it. */
+    uint32_t put_detours;
+    uint32_t disc_mark_at, disc_mark;
+    struct {
+        uint32_t address;
+        uint32_t words[IOSRT_MOVED_WORDS]; /* what must be there */
+    } places[IOSRT_PLACES];
+    /* Thumb code that does what those words did and goes on behind them. The
+     * loader makes it from the console's own file. */
+    uint32_t onward[IOSRT_PLACES][6];
+    /* What reading a disc's ID leads to in there: a routine, and two bytes that
+     * say whether the disc is a Wii's and whether the routine has run. */
+    uint32_t read_hash, read_control;
+    uint32_t disc_from, disc_to; /* all of its memory */
+};
+
+/* What became of the detours. */
+enum {
+    IOSRT_NOT_SEEN = 0, /* the disc drive's program was not loaded, or not wanted */
+    IOSRT_INSTALLED = 1,
+    IOSRT_ONLY_LOOKED = 2, /* it is as expected, and was left alone */
+    IOSRT_OTHER_BUILD = 3,
+    IOSRT_OTHER_WORDS = 4
+};
+
+/* A game's disc: every sector of it in one piece, in order, without gaps. What
+ * the image does not have is a piece with IOSRT_DISC_HOLE, and reads as zeroes. */
+#define IOSRT_DISC_PIECES 20000u
+#define IOSRT_DISC_HOLE 0xFFFFFFFFu
+#define IOSRT_DISC_MOST_SECTORS 0xFDA700u /* a disc of two layers */
+struct iosrt_disc_piece {
+    uint32_t at, card_sector, sectors;
+};
+struct iosrt_disc_list {
+    uint32_t sectors, pieces;
+};
+struct iosrt_disc_state {
+    uint32_t set, sectors, pieces;
+    /* All counted from when the image was set. */
+    uint32_t reads, read_sectors; /* what the disc drive's program asked for */
+    uint32_t refused;             /* reads outside of the disc: some games do that on purpose */
+    uint32_t failed;              /* reads the card did not give */
+    uint32_t bad_places;          /* reads to memory no read may go to */
+    uint32_t short_rooms;         /* reads longer than the room they name */
+    uint32_t last_at, last_bytes, last_to;     /* of the last of those four */
+    int32_t last_answer;
+};
+
+/* Where a request about the card failed. */
+enum {
+    IOSRT_CARD_FINE = 0,
+    IOSRT_CARD_NOT_STARTED,
+    IOSRT_CARD_OPEN,
+    IOSRT_CARD_MISSING,
+    IOSRT_CARD_STATUS,
+    IOSRT_CARD_CONTROLLER, /* the card slot's own registers */
+    IOSRT_CARD_IDENTIFY,   /* `detail`: the command */
+    IOSRT_CARD_SELECT,
+    IOSRT_CARD_SETTINGS,
+    IOSRT_CARD_RANGE, /* not one this card can have: nothing was read */
+    IOSRT_CARD_READ   /* `detail`: the sector */
+};
+struct iosrt_card_state {
+    uint32_t started, high_capacity;
+    uint32_t reads, sectors, read_errors; /* a failed try that a later one made good counts too */
+    /* The last error: one of the numbers above, IOS's answer, and what it was at. */
+    uint32_t error;
+    int32_t answer;
+    uint32_t detail;
+};
+
+#define IOSRT_MODULES 16u
+struct iosrt_state {
+    /* The kernel's module calls, and those with something else than a module's
+     * header where it is expected. */
+    uint32_t module_calls, odd_calls, last_header;
+    uint32_t detour; /* one of the numbers above */
+    uint32_t entries[IOSRT_MODULES];
+    /* How often each request and each drive command went by. */
+    uint32_t ioctls[256];
+    uint32_t commands[256];
+    struct iosrt_card_state card;
+    struct iosrt_disc_state disc;
+};
+
+#endif

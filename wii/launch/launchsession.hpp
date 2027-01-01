@@ -49,6 +49,14 @@ struct Session {
     // A game image is kept as the disc for a program that reloads IOS
     // itself (a Homebrew app stand-in): d2x blocks those reloads.
     bool block_ios_reload = false;
+#ifdef RIFTWII_TEST_BUILD
+    // The game is played from the card by RiftWii's piece in IOS
+    // (iosmemory.hpp), without a cIOS.
+    bool from_ios_piece = false;
+    // Sets that for a game on the card once iosmemory's piece runs. False, with the
+    // reason, when that can't play it. Before ensure_probe.
+    bool use_ios_piece(std::string& error);
+#endif
 
     // Set when the session hands a Homebrew Channel app the d2x setup and
     // its reload block, which must outlive this session.
@@ -101,6 +109,8 @@ struct Session {
     // The probe, then the partition's file table.
     bool ensure_layout(std::string& error);
     void open_usb_for_packs();
+    // Reads the game's image as the disc it stands in for, and checks that it is the picked game.
+    bool probe_image(std::string& error);
 };
 
 }  // namespace riftwii::wii

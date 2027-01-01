@@ -365,6 +365,9 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // emulation with it: RiftWii may use the card again. A reload refused
     // before this point leaves them running, and the card held.
     hold_sd_for_d2x_fat(false);
+#ifdef RIFTWII_TEST_BUILD
+    hold_sd_for_ios_piece(false);
+#endif
 
     // IOS is gone until it comes back up: hold the IPC interrupt, wait for
     // the new kernel to announce its version and open the IPC registers,

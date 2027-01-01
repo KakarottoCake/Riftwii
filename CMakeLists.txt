@@ -85,7 +85,7 @@ target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
 target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motionplus.cpp src/net/wiinetconfig.cpp)
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
-target_sources(riftwii PRIVATE src/patching/iosstart.cpp src/patching/iospiece.cpp)
+target_sources(riftwii PRIVATE src/patching/iosstart.cpp src/patching/iospiece.cpp src/patching/iosdisc.cpp src/disc/readplan.cpp)
 
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
 target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
@@ -618,6 +618,7 @@ if(BUILD_TESTING)
     add_executable(d2xsd_tests tests/d2xsd_tests.cpp wii/storage/d2xsd.cpp wii/core/mem1tail.c)
     target_include_directories(d2xsd_tests PRIVATE tests/wii_mock wii/storage wii/core runtime)
     target_compile_options(d2xsd_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_definitions(d2xsd_tests PRIVATE RIFTWII_TEST_BUILD)
     add_test(NAME d2xsd COMMAND d2xsd_tests)
     # d2x's NAND emulation from the SD card (#128): the card let go before
     # d2x's FAT module mounts it, against a mocked IOS and libfat.
@@ -729,7 +730,7 @@ if(BUILD_TESTING)
     set_tests_properties(hidimport PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hidimport-test")
     # RiftWii's own IOS in memory (#718): a list apart, so that a suite added to the long one
     # above does not clash with these.
-    foreach(suite iosstart iospiece)
+    foreach(suite iosstart iospiece iosdisc readplan)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)

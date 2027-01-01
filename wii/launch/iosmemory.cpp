@@ -12,14 +12,17 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 #include "d2xsd.hpp"
+#include "di.hpp"
 #include "ios_reload.hpp"
 #include "iosimages.hpp"
 #include "log.hpp"
@@ -28,6 +31,7 @@
 #include "riftwii/iosimage.hpp"
 #include "riftwii/iospiece.hpp"
 #include "riftwii/iosstart.hpp"
+#include "sdfile.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -52,10 +56,23 @@ constexpr int kHookWaitMs = 1000;
 constexpr int kPieceWaitMs = 1000;
 // And how long one request to it may take.
 constexpr int kPieceReplyMs = 2000;
+// One about the card, which the piece may have to wake or ask three times.
+constexpr int kCardReplyMs = 15000;
+// How often the piece is told to let go of the card, when closing the slot fails.
+constexpr int kStopTries = 2;
 constexpr s32 kNoSuchDevice = -6;
+// How long the disc drive's program may take to be loaded.
+constexpr int kDiscWaitMs = 2000;
 // The number the running copy's piece must answer with, 0 when no copy with a
 // piece was started last.
 u32 g_piece_start_number = 0;
+IosPiece g_piece_kind = IosPiece::None;
+int g_piece_ios = 0;
+// The drive's program is one the piece can put an image in the place of; else why not.
+std::string g_piece_image_problem;
+bool g_piece_has_game = false;
+// Who has the card since RiftWii last let go of it for the piece.
+IosCardTurn g_card_turn;
 
 std::string hex(u32 value) {
     char text[16];
@@ -227,14 +244,14 @@ void ExpectPieceReply() {
 
 // Waits for the request just submitted (`submitted` is what that returned).
 // False when no answer came in time.
-bool WaitForPiece(s32 submitted, s32& result) {
+bool WaitForPiece(s32 submitted, s32& result, int limit_ms = kPieceReplyMs) {
     if (submitted < 0) {
         result = submitted;
         g_piece_waiting = false;
         return true;
     }
     for (int waited = 0; !g_piece_done; ++waited) {
-        if (waited >= kPieceReplyMs) return false;
+        if (waited >= limit_ms) return false;
         usleep(1000);
     }
     result = g_piece_result;
@@ -256,6 +273,7 @@ bool OpenPiece(s32& handle) {
         if (handle != kNoSuchDevice) break;
         usleep(20000);
     }
+    if (handle == kNoSuchDevice) g_card_turn.no_device();
     return true;
 }
 
@@ -263,6 +281,19 @@ bool ClosePiece(s32 handle) {
     s32 result = 0;
     ExpectPieceReply();
     return WaitForPiece(IOS_CloseAsync(handle, OnPieceReply, nullptr), result) && result >= 0;
+}
+
+// One request to the piece. False when no answer came in time.
+bool AskOne(s32 handle, u32 question, void* out, u32 out_bytes, s32& answer, void* in = nullptr, u32 in_bytes = 0,
+            int limit_ms = kPieceReplyMs) {
+    ExpectPieceReply();
+    g_card_turn.asked(question);
+    if (!WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(question), in, static_cast<s32>(in_bytes), out,
+                                     static_cast<s32>(out_bytes), OnPieceReply, nullptr),
+                      answer, limit_ms))
+        return false;
+    g_card_turn.answered(answer);
+    return true;
 }
 
 // Whether the piece answers, and is the one with this start number. After a
@@ -278,13 +309,10 @@ bool AskPiece(u32 start_number, std::string& error) {
         error = std::string(ios_piece::kDeviceName) + " could not be opened (" + std::to_string(handle) + ")";
         return false;
     }
-    constexpr u32 kQuestions[3] = {ios_piece::kAskMagic, ios_piece::kAskVersion, ios_piece::kAskStartNumber};
+    constexpr u32 kQuestions[3] = {IOSRT_ASK_MAGIC, IOSRT_ASK_VERSION, IOSRT_ASK_START_NUMBER};
     s32 answers[3] = {};
     for (int i = 0; i < 3; ++i) {
-        ExpectPieceReply();
-        if (!WaitForPiece(IOS_IoctlAsync(handle, static_cast<s32>(kQuestions[i]), nullptr, 0, nullptr, 0,
-                                         OnPieceReply, nullptr),
-                          answers[i])) {
+        if (!AskOne(handle, kQuestions[i], nullptr, 0, answers[i])) {
             error = std::string(ios_piece::kDeviceName) + " opened, but did not answer question " +
                     std::to_string(kQuestions[i]) + " in time";
             return false;
@@ -309,6 +337,122 @@ bool AskPiece(u32 start_number, std::string& error) {
     return true;
 }
 
+const char* DetourText(u32 detour) {
+    switch (detour) {
+    case IOSRT_NOT_SEEN: return "the disc drive's program was not seen";
+    case IOSRT_INSTALLED: return "the detours are in the disc drive's program";
+    case IOSRT_ONLY_LOOKED: return "the disc drive's program is as expected and was left alone";
+    case IOSRT_OTHER_BUILD: return "the disc drive's program is another build and was left alone";
+    case IOSRT_OTHER_WORDS: return "the disc drive's program has other code there and was left alone";
+    default: return "an unknown answer";
+    }
+}
+
+// The debug port cuts a line at 256 characters, so a long list takes several.
+void SayCounts(const std::string& start, const u32* counts) {
+    constexpr int kOnALine = 12;
+    std::string text;
+    int here = 0, lines = 0;
+    for (u32 i = 0; i < 256; ++i) {
+        if (counts[i] == 0) continue;
+        char one[24];
+        std::snprintf(one, sizeof one, " %02x:%u", static_cast<unsigned>(i), static_cast<unsigned>(counts[i]));
+        text += one;
+        if (++here < kOnALine) continue;
+        Say(start + text);
+        text.clear();
+        here = 0;
+        ++lines;
+    }
+    if (!text.empty() || lines == 0) Say(start + (text.empty() ? " none" : text));
+}
+
+const char* CardErrorText(u32 error) {
+    constexpr const char* kTexts[] = {"no error",
+                                      "it was not started",
+                                      "the slot's device did not open or close",
+                                      "no card is in",
+                                      "the slot gave no status",
+                                      "the slot's registers did not answer as they should",
+                                      "the card did not identify itself",
+                                      "the card could not be selected",
+                                      "the card's settings were refused",
+                                      "sectors no such card can have",
+                                      "a read failed"};
+    return error < std::size(kTexts) ? kTexts[error] : "an unknown error";
+}
+
+void SayCard(const std::string& start, const iosrt_card_state& card) {
+    Say(start + "card " + (card.started ? "in use" : "not in use") + (card.high_capacity ? ", SDHC" : "") + ", " +
+        std::to_string(card.reads) + " reads, " + std::to_string(card.sectors) + " sectors, " +
+        std::to_string(card.read_errors) + " failed; " + CardErrorText(card.error) + " (" +
+        std::to_string(card.error) + ", " + std::to_string(card.answer) + ", " + std::to_string(card.detail) + ")");
+}
+
+void SayGame(const std::string& start, const iosrt_disc_state& disc) {
+    Say(start + "game's image " + (disc.set ? "in the drive's place" : "not set") + ", " +
+        std::to_string(disc.sectors) + " sectors in " + std::to_string(disc.pieces) + " pieces, " +
+        std::to_string(disc.reads) + " reads of " + std::to_string(disc.read_sectors) + " sectors");
+    Say(start + "reads outside the disc " + std::to_string(disc.refused) + ", failed " + std::to_string(disc.failed) +
+        ", to a forbidden place " + std::to_string(disc.bad_places) + ", longer than their room " +
+        std::to_string(disc.short_rooms) + "; the last of these four: word " + hex(disc.last_at) + ", " +
+        std::to_string(disc.last_bytes) + " bytes to " + hex(disc.last_to) + " (" + std::to_string(disc.last_answer) +
+        ")");
+}
+
+void SayState(const char* when, const iosrt_state& state) {
+    const std::string start = std::string("IOS memory: piece ") + when + ": ";
+    Say(start + std::to_string(state.module_calls) + " module calls, " + std::to_string(state.odd_calls) +
+        " without a module's header, the last with " + hex(state.last_header));
+    std::string entries;
+    for (u32 i = 0; i < state.module_calls && i < IOSRT_MODULES; ++i) entries += " " + hex(state.entries[i]);
+    Say("IOS memory: module entries" + (entries.empty() ? " none" : entries));
+    Say(start + DetourText(state.detour) + " (" + std::to_string(state.detour) + ")");
+    SayCounts(start + "requests", state.ioctls);
+    SayCounts(start + "drive commands", state.commands);
+    SayCard(start, state.card);
+    SayGame(start, state.disc);
+}
+
+// The piece's state. With `wait_for_disc`, as it is once the disc drive's
+// program was loaded, or after kDiscWaitMs.
+bool ReadPieceState(bool wait_for_disc, iosrt_state& state, std::string& error) {
+    constexpr u32 kBytes = (sizeof(iosrt_state) + 31) & ~31u;
+    std::size_t allocation = kBytes;
+    void* const raw = mem::TryMem2Alloc(allocation);
+    if (raw == nullptr) {
+        error = "no room in MEM2 for the piece's answer";
+        return false;
+    }
+    NandBytes room(static_cast<u8*>(raw), &std::free);
+    s32 handle = 0;
+    if (!OpenPiece(handle) || handle < 0) {
+        error = std::string(ios_piece::kDeviceName) + " could not be opened";
+        return false;
+    }
+    for (int waited = 0;; waited += 20) {
+        std::memset(room.get(), 0, kBytes);
+        s32 answer = 0;
+        if (!AskOne(handle, IOSRT_ASK_STATE, room.get(), kBytes, answer)) {
+            // It may still write there.
+            room.release();
+            error = "the piece did not tell its state in time";
+            return false;
+        }
+        if (answer != 0) {
+            ClosePiece(handle);
+            error = "the piece did not tell its state (" + std::to_string(answer) + ")";
+            return false;
+        }
+        std::memcpy(&state, room.get(), sizeof(state));
+        if (!wait_for_disc || state.detour != IOSRT_NOT_SEEN || waited >= kDiscWaitMs) break;
+        usleep(20000);
+    }
+    if (ClosePiece(handle)) return true;
+    error = std::string(ios_piece::kDeviceName) + " told its state, but did not close";
+    return false;
+}
+
 // For SayAnnounced: the block of the start under way.
 const std::uint8_t* g_announced_block = nullptr;
 
@@ -326,6 +470,296 @@ void SayAnnounced() {
 
 bool IosPieceStarted() { return g_piece_start_number != 0; }
 
+bool IosPieceHasDisc() {
+    return IosPieceStarted() && (g_piece_kind == IosPiece::Look || g_piece_kind == IosPiece::Count);
+}
+
+bool LogIosPieceState(const char* when, std::string& error) {
+    if (!IosPieceStarted()) return true;
+    iosrt_state state;
+    if (!ReadPieceState(false, state, error)) return false;
+    SayState(when, state);
+    if (!g_piece_has_game) return true;
+    const iosrt_disc_state& disc = state.disc;
+    if (disc.set && disc.reads != 0 && disc.failed == 0 && disc.bad_places == 0 && disc.short_rooms == 0) return true;
+    error = "the game's reads were not all answered from the card by RiftWii's piece";
+    return false;
+}
+
+namespace {
+
+// RiftWii off the card, for the piece: the log closed, the card unmounted, the
+// driver stopped, and nothing of RiftWii's starts it again until TakeCard. False,
+// with the reason, when the driver did not stop; the card is mounted then. Also
+// false while an earlier turn of the piece is not surely over: that stays known.
+bool LetGoOfCard(std::string& error) {
+    if (sd_held_by_ios_piece()) {
+        error = "RiftWii's piece may still have the card from before";
+        return false;
+    }
+    LogClose();
+    fatUnmount("sd:");
+    if (!sd_interface()->shutdown()) {
+        error = "RiftWii's own card driver did not stop";
+        if (fatMountSimple("sd", sd_interface())) LogReopen();
+        return false;
+    }
+    hold_sd_for_ios_piece(true);
+    g_card_turn.begin();
+    return true;
+}
+
+// The card back, once the piece surely does not have it. False, with the reason,
+// otherwise: RiftWii then stays off it until an IOS reload.
+bool TakeCard(std::string& why) {
+    if (!g_card_turn.is_over()) {
+        why = "RiftWii's piece may still have the card, so RiftWii stays off it";
+        return false;
+    }
+    hold_sd_for_ios_piece(false);
+    if (!fatMountSimple("sd", sd_interface())) {
+        why = "the card could not be mounted again";
+        return false;
+    }
+    LogReopen();
+    Say("IOS memory: RiftWii has the card back");
+    return true;
+}
+
+// Sectors of a file to compare, and their sum as RiftWii's own driver read them.
+struct CardPart {
+    iosrt_card_range range;
+    iosrt_sum sum;
+};
+
+// The start and the end of the first fragments and of the last one: more than
+// the piece reads at once where there is that much.
+std::vector<CardPart> PartsOf(const std::vector<Fragment>& fragments) {
+    constexpr std::size_t kFirst = 3;
+    constexpr u64 kSectors = IOSRT_CARD_ROOM_SECTORS * 3 + 5;
+    std::vector<CardPart> parts;
+    const auto add = [&parts](u64 sector, u64 count) {
+        if (count != 0 && sector + count <= 0x100000000ull)
+            parts.push_back({{static_cast<u32>(sector), static_cast<u32>(count)}, {0, 0}});
+    };
+    for (std::size_t i = 0; i < fragments.size(); ++i) {
+        if (i >= kFirst && i + 1 != fragments.size()) continue;
+        const Fragment& fragment = fragments[i];
+        const u64 count = std::min<u64>(fragment.sector_count, kSectors);
+        add(fragment.sector, count);
+        if (fragment.sector_count > count) add(fragment.sector + fragment.sector_count - count, count);
+    }
+    return parts;
+}
+
+// What the piece does with the card while RiftWii has let go of it. False, with
+// the reason, unless every sum came out the same. `room` is lost when an answer
+// may still be written to it.
+bool ComparePartsInPiece(const std::vector<CardPart>& parts, NandBytes& room, std::string& error) {
+    s32 handle = 0;
+    if (!OpenPiece(handle) || handle < 0) {
+        error = std::string(ios_piece::kDeviceName) + " could not be opened";
+        return false;
+    }
+    u8* const in = room.get();
+    u8* const out = room.get() + 32;
+    s32 answer = 0;
+    const auto ask = [&](u32 question, u32 in_bytes, u32 out_bytes) {
+        if (AskOne(handle, question, out_bytes != 0 ? out : nullptr, out_bytes, answer, in_bytes != 0 ? in : nullptr,
+                   in_bytes, kCardReplyMs)) {
+            return true;
+        }
+        room.release();
+        error = "the piece did not answer request " + std::to_string(question) + " in time";
+        return false;
+    };
+    if (!ask(IOSRT_CARD_START, 0, 0)) return false;
+    std::string why;
+    if (answer != 0) why = "the piece could not start the card (" + std::to_string(answer) + ")";
+    for (std::size_t i = 0; why.empty() && i < parts.size(); ++i) {
+        const CardPart& part = parts[i];
+        std::memcpy(in, &part.range, sizeof(part.range));
+        std::memset(out, 0, 32);
+        if (!ask(IOSRT_CARD_SUM, sizeof(part.range), 32)) return false;
+        iosrt_sum sum;
+        std::memcpy(&sum, out, sizeof(sum));
+        const bool same = answer == 0 && sum.words == part.sum.words && sum.order == part.sum.order;
+        Say("IOS memory: card part " + std::to_string(i + 1) + " of " + std::to_string(parts.size()) + ": " +
+            std::to_string(part.range.count) + " sectors from " + std::to_string(part.range.sector) + ", RiftWii " +
+            hex(part.sum.words) + " " + hex(part.sum.order) + ", the piece " + hex(sum.words) + " " + hex(sum.order) +
+            " (" + std::to_string(answer) + "): " + (same ? "the same" : "DIFFERENT"));
+        if (!same) why = "the piece did not read the same from the card";
+    }
+    for (int tries = 0; tries < kStopTries && (tries == 0 || answer != 0); ++tries)
+        if (!ask(IOSRT_CARD_STOP, 0, 0)) return false;
+    if (answer != 0 && why.empty()) why = "the piece could not let go of the card (" + std::to_string(answer) + ")";
+    if (!ClosePiece(handle) && why.empty()) why = std::string(ios_piece::kDeviceName) + " did not close";
+    if (why.empty()) return true;
+    error = why;
+    return false;
+}
+
+}  // namespace
+
+bool CompareIosCard(const std::string& path, std::string& error) {
+    if (!IosPieceStarted()) {
+        error = "no copy with RiftWii's piece runs";
+        return false;
+    }
+    Fat32File file;
+    if (!resolve_sd_file(path, file, error)) return false;
+    std::vector<CardPart> parts = PartsOf(file.fragments);
+    if (parts.empty()) {
+        error = path + " has no sectors on the card";
+        return false;
+    }
+    constexpr u32 kRoomBytes = IOSRT_CARD_ROOM_SECTORS * IOSRT_SECTOR_BYTES;
+    std::size_t allocation = kRoomBytes;
+    void* const raw = mem::TryMem2Alloc(allocation);
+    if (raw == nullptr) {
+        error = "no room in MEM2 for the card's sectors";
+        return false;
+    }
+    NandBytes room(static_cast<u8*>(raw), &std::free);
+    for (CardPart& part : parts) {
+        for (u32 done = 0; done < part.range.count;) {
+            const u32 now = std::min<u32>(part.range.count - done, IOSRT_CARD_ROOM_SECTORS);
+            if (!sd_interface()->readSectors(part.range.sector + done, now, room.get())) {
+                error = "RiftWii itself could not read sector " + std::to_string(part.range.sector + done);
+                return false;
+            }
+            for (u32 i = 0; i < now * IOSRT_SECTOR_BYTES; i += 4) iosrt_sum_word(&part.sum, be32(room.get() + i));
+            done += now;
+        }
+    }
+    logf("IOS memory: %s is in %u fragments; comparing %u parts\n", path.c_str(),
+         static_cast<unsigned>(file.fragments.size()), static_cast<unsigned>(parts.size()));
+    Say("IOS memory: RiftWii lets go of the card for its piece; no log is written until it is back");
+    if (!LetGoOfCard(error)) return false;
+    const bool same = ComparePartsInPiece(parts, room, error);
+    std::string why;
+    if (!TakeCard(why)) {
+        error = why + (same ? std::string() : "; before that, " + error);
+        Say("IOS memory: " + error);
+        return false;
+    }
+    std::string state_error;
+    if (!LogIosPieceState("after the card", state_error)) {
+        if (same) error = state_error;
+        return false;
+    }
+    return same;
+}
+
+namespace {
+
+constexpr int kOnlyIos = 58;
+
+// One request, on a handle of its own. `known`: whether the piece surely is done
+// with it; `room` is lost otherwise. -6 when there is no such device.
+s32 AskAlone(u32 question, NandBytes* room, u32 bytes, bool& known) {
+    s32 handle = 0, answer = 0;
+    known = OpenPiece(handle);
+    if (!known || handle < 0) return known ? handle : -1;
+    known = AskOne(handle, question, nullptr, 0, answer, room != nullptr ? room->get() : nullptr, bytes, kCardReplyMs);
+    if (!known) {
+        if (room != nullptr) room->release();
+        return -1;
+    }
+    ClosePiece(handle);
+    return answer;
+}
+
+// The game's image out of the drive's place and the card back from the piece,
+// whatever it had started of it. False, with the reason, as TakeCard.
+bool EndGameInPiece(std::string& why) {
+    bool known = false;
+    const s32 cleared = AskAlone(IOSRT_DISC_CLEAR, nullptr, 0, known);
+    s32 stopped = cleared;
+    for (int tries = 0; known && cleared == 0 && tries < kStopTries && (tries == 0 || stopped != 0); ++tries)
+        stopped = AskAlone(IOSRT_CARD_STOP, nullptr, 0, known);
+    if (g_card_turn.is_over()) g_piece_has_game = false;
+    return TakeCard(why);
+}
+
+}  // namespace
+
+std::string IosPieceGameProblem(const LaunchSource& source) {
+    const ImageGame& game = source.game;
+    if (!IosPieceStarted()) return "no copy with RiftWii's piece runs";
+    if (g_piece_kind != IosPiece::Count) return "the piece was started without its detours: use `iosmemory 58 piece count`";
+    if (g_piece_ios != kOnlyIos || IOS_GetVersion() != kOnlyIos)
+        return "games play from the card on a copy of IOS58 only, not IOS" + std::to_string(IOS_GetVersion());
+    if (!g_piece_image_problem.empty()) return "the disc drive's program can't take an image: " + g_piece_image_problem;
+    if (source.kind == LaunchSource::Kind::Usb || game.device == ImageDevice::Usb || game.wbfs_slot >= 0)
+        return "RiftWii's piece can't read a USB drive yet";
+    if (source.kind != LaunchSource::Kind::Sd) return "this is not a game on the SD card";
+    if (game.gamecube) return "RiftWii's piece plays no GameCube games";
+    if (game.share) return "RiftWii's piece can't read a network share";
+    if (game.format == UsbImageFormat::Rvz) return "RiftWii's piece can't read an RVZ: use an ISO or a WBFS";
+    if (game.format != UsbImageFormat::Iso && game.format != UsbImageFormat::Wbfs)
+        return "RiftWii's piece reads an ISO or a WBFS only";
+    if (!game.checked) return "the game was not opened before the launch";
+    return "";
+}
+
+bool IosPieceHasGame() { return g_piece_has_game; }
+
+bool StartIosPieceGame(const ImageGame& game, std::string& error) {
+    if (!CheckIosPiece(error)) return false;
+    // In MEM2 as it goes to IOS, in whole cache lines.
+    constexpr u32 kRoom = (ios_piece::kDiscListBytes + 31) & ~31u;
+    std::size_t allocation = kRoom;
+    void* const raw = mem::TryMem2Alloc(allocation);
+    if (raw == nullptr) {
+        error = "no room in MEM2 for the image's list of pieces";
+        return false;
+    }
+    NandBytes room(static_cast<u8*>(raw), &std::free);
+    std::size_t bytes = 0;
+    if (!put_ios_disc_list(game.fragments, room.get(), ios_piece::kDiscListBytes, bytes, error)) return false;
+    // The real drive still answers. An error is a fact to log too: the game must
+    // not need the drive.
+    bool inserted = false;
+    std::string drive;
+    if (!di::open(drive) || !di::cover_status(inserted, drive)) drive = "the drive did not say (" + drive + ")";
+    else drive = inserted ? "a disc is in the drive" : "the drive is empty";
+    Say("IOS memory: before the game: " + drive);
+    Say("IOS memory: " + game.id + " (" + (game.format == UsbImageFormat::Iso ? "ISO" : "WBFS") + ") is in " +
+        std::to_string(game.fragments.entries.size()) + " fragments on the card, " +
+        std::to_string(game.fragments.size) + " sectors in all; the list takes " + std::to_string(bytes) + " bytes");
+    std::string ignored;
+    di::close_partition(ignored);
+    Say("IOS memory: RiftWii lets go of the card for good and its piece plays the game from it. The log on the card "
+        "ends here; more lines follow only if the launch comes back");
+    if (!LetGoOfCard(error)) return false;
+    bool known = false;
+    s32 answer = AskAlone(IOSRT_CARD_START, nullptr, 0, known);
+    const char* step = "start the card";
+    if (known && answer == 0) {
+        step = "take the image's list";
+        answer = AskAlone(IOSRT_DISC_SET, &room, static_cast<u32>(bytes), known);
+    }
+    if (known && answer == 0) {
+        g_piece_has_game = true;
+        Say("IOS memory: RiftWii's piece answers for the disc drive now");
+        return true;
+    }
+    error = std::string("RiftWii's piece could not ") + step + " (" + std::to_string(answer) + ")";
+    std::string why;
+    if (!EndGameInPiece(why)) error += "; " + why;
+    SYS_Report("IOS memory: %s\n", error.c_str());
+    if (known) LogIosPieceState("after the refusal", ignored);
+    return false;
+}
+
+void EndIosPieceGame() {
+    if (!g_piece_has_game) return;
+    std::string why;
+    LogIosPieceState("at the end of the launch", why);
+    if (!EndGameInPiece(why)) Say("IOS memory: " + why);
+}
+
 bool CheckIosPiece(std::string& error) {
     if (g_piece_start_number == 0) return true;
     std::string why;
@@ -335,7 +769,9 @@ bool CheckIosPiece(std::string& error) {
     return false;
 }
 
-bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::string& error) {
+bool StartIosFromMemory(int ios, IosPiece piece, bool mismatch_for_test, std::string& error) {
+    const bool with_piece = piece != IosPiece::None;
+    const bool with_disc = piece == IosPiece::Look || piece == IosPiece::Count;
     if (ios < 3 || ios > 255) {
         error = "IOS number " + std::to_string(ios) + " is not 3 to 255";
         return false;
@@ -351,6 +787,7 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     NandBytes target_bytes(nullptr, &std::free);
     u32 target_size = 0;
     std::vector<IosSegment> modules;  // of the target's other files
+    IosDiscModule disc;
     {
         IosFiles files("IOS memory");
         if (!files.is_open()) {
@@ -369,7 +806,7 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
         }
         if (with_piece) {
             LogImageMap(ios, target);
-            if (!files.read_module_segments(ios, modules, why)) {
+            if (!files.read_module_segments(ios, modules, disc, why)) {
                 error = "target IOS" + std::to_string(ios) + ": " + why;
                 return false;
             }
@@ -378,6 +815,11 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
             error = ios_piece_problem(target_bytes.get(), target_size, target, modules);
             if (!error.empty()) {
                 error = "IOS" + std::to_string(ios) + " cannot take RiftWii's piece: " + error;
+                return false;
+            }
+            error = with_disc ? ios_disc_problem(disc) : "";
+            if (!error.empty()) {
+                error = "IOS" + std::to_string(ios) + "'s disc drive program is left alone: " + error;
                 return false;
             }
         }
@@ -434,7 +876,11 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     if (with_piece) {
         // Behind the copy, which stays what the loaded image is compared
         // with. Nothing is written past what a reload overwrites anyway.
-        if (!put_ios_piece(target_bytes.get(), target_size, target, modules, start_number,
+        IosPieceOptions options;
+        options.start_number = start_number;
+        if (with_disc) options.disc = &disc;
+        options.put_detours = piece == IosPiece::Count;
+        if (!put_ios_piece(target_bytes.get(), target_size, target, modules, options,
                            block.get() + ios_changed_image_at(image_bytes), changed_bytes, error) ||
             !use_changed_image(block.get(), changed_bytes, mem::kMem2Floor - 0x80000000u, error)) {
             return false;
@@ -502,6 +948,7 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
     g_test_ios_announced = nullptr;
     g_announced_block = nullptr;
     g_piece_waiting = false;  // no request outlives a reload
+    if (!sd_held_by_ios_piece()) g_piece_has_game = false;  // reload_ios ends the hold with the old IOS
     if (reload == ReloadResult::Terminal) {
         // What the stub did is told apart here: called and done, or never
         // called. reload_ios only returns this once MEM2 reads back, and as
@@ -601,7 +1048,20 @@ bool StartIosFromMemory(int ios, bool with_piece, bool mismatch_for_test, std::s
         error = "IOS" + std::to_string(ios) + " started from the changed copy, but " + error;
         return false;
     }
+    if (with_disc) {
+        iosrt_state state;
+        if (!ReadPieceState(true, state, error)) return false;
+        SayState("after the start", state);
+        const u32 wanted = piece == IosPiece::Count ? IOSRT_INSTALLED : IOSRT_ONLY_LOOKED;
+        if (state.detour != wanted) {
+            error = "IOS" + std::to_string(ios) + " runs with RiftWii's piece, but " + DetourText(state.detour);
+            return false;
+        }
+    }
     g_piece_start_number = start_number;
+    g_piece_kind = piece;
+    g_piece_ios = ios;
+    g_piece_image_problem = with_disc ? disc.image_problem : "";
     return true;
 }
 

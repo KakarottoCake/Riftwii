@@ -106,6 +106,7 @@ headers, generated data and assets with the code that uses them.
 | `CMakeLists.txt` | The host build: the portable library, the runtime's C code and the test suites (`ctest`) |
 | `Makefile.wii` | The Wii app (`riftwii.dol`); builds the runtime blobs and BearSSL first and embeds them |
 | `Makefile.runtime` | The in-game blobs (resident runtime, RVZ runtime, adapter, screenshot, crash and virtual SD card), each checked position independent |
+| `Makefile.iosrt` | RiftWii's program inside IOS (`runtime/ios/`, `docs/OWN_IOS.md`); needs devkitARM, and only after a change there |
 | `Makefile.plugin` | The plugins (`plugins/<name>/`), run by `Makefile.wii` with the DOL's version and build stamp; each linked at two bases and checked relocatable |
 | `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
@@ -221,6 +222,7 @@ The build compiles every folder into one, so no two files share a name.
 | `menuios.cpp` | Which IOS the menu runs under (58 or a d2x cIOS slot) |
 | `ios_reload.cpp` | IOS reloads, and telling Dolphin apart from a Wii |
 | `iosimages.cpp` | Which installed IOS versions RiftWii knows, and the reader for their boot content (`docs/OWN_IOS.md`); test builds only |
+| `readtest.cpp` | Timing the same reads of a game through d2x, RiftWii's own piece or the disc (`docs/OWN_IOS.md`); test builds only |
 | `iosmemory.cpp` | Starting a copy of an installed IOS from MEM2, unchanged or with RiftWii's own piece in it (`docs/OWN_IOS.md`); test builds only |
 | `nandpermissions.cpp` | Opening and closing the running IOS's NAND permission check, with a note saved first so the next start closes a patch an interrupted run left open (`include/riftwii/nandcheck.hpp`, `tests/nandpermissions_tests.cpp`) |
 | `channel.cpp` | Offering and installing the Wii Menu channel |
@@ -339,7 +341,9 @@ reader helpers stay beside their source.
 | `launch` | `LaunchModel`: the packs and code builds for a game and their choices |
 | `iosimage` | Reading the file an IOS starts from and recognizing its kernel (`docs/OWN_IOS.md`) |
 | `iosstart` | The MEM2 block and ARM stub that put a copy of an IOS's boot content, unchanged or not, in place of the one the Wii loaded (`docs/OWN_IOS.md`) |
-| `iospiece` | Adding RiftWii's own piece to a copy of an IOS, when that is refused, and the piece's ARM code (`docs/OWN_IOS.md`) |
+| `iospiece` | Adding RiftWii's own piece to a copy of an IOS, when that is refused, and the piece's built ARM words with its detours (`docs/OWN_IOS.md`) |
+| `readplan` | Which parts of a game `readtest` reads (`docs/OWN_IOS.md`) |
+| `iosdisc` | Finding IOS's disc drive program and telling whether it is the known build (`docs/OWN_IOS.md`) |
 | `symsearch` | Finding SDK functions (IPC and its submit routine, PAD, the crash handler, OSReturnToMenu) in a game's code |
 | `hook` | Branch encoding and placing the resident runtime |
 | `codehook` | Where the Gecko code handler is called from |
@@ -580,7 +584,7 @@ per-call paths it replaced (`gc_storage_legacy.h`): the same flushes, IPC
 blocks, vectors and replies, including waits that time out.
 `iosstart_tests.cpp` runs the ARM words for starting an IOS from a MEM2 copy
 (`include/riftwii/iosstart.hpp`, `docs/OWN_IOS.md`) on a small ARM stand-in
-with a data cache (`arm926.hpp`); `iospiece_tests.cpp` puts RiftWii's own piece
+with both caches (`arm926.hpp`); `iospiece_tests.cpp` puts RiftWii's own piece
 into a made-up IOS and runs its ARM words there too; `iosimage_tests.cpp` reads
 made-up IOS boot content.
 

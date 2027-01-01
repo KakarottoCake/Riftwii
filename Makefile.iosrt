@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 RiftWii contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Rebuild RiftWii's program inside the Wii's IOS (runtime/ios, docs/OWN_IOS.md)
+# and its words in src/patching/iosrt_words.inc. Only needed after a change in
+# runtime/ios: the other builds take the words, and need no devkitARM. CI builds
+# them again and compares.
+#
+#   export DEVKITARM=/opt/devkitpro/devkitARM
+#   make -f Makefile.iosrt
+DEVKITARM ?= /opt/devkitpro/devkitARM
+PREFIX    := $(DEVKITARM)/bin/arm-none-eabi-
+PYTHON    ?= python3
+SRC       := runtime/ios
+OUT       := build-iosrt
+WORDS     := src/patching/iosrt_words.inc
+SOURCES   := $(sort $(wildcard $(SRC)/*.S) $(wildcard $(SRC)/*.c))
+HEADERS   := $(wildcard $(SRC)/*.h)
+
+# The Wii's ARM926EJ-S, big-endian. ARM instructions, which the host tests' small
+# ARM (tests/arm926.hpp) runs; what they come back to may be Thumb code. No
+# paths or dates get into the output.
+CFLAGS := -Os -marm -march=armv5t -mtune=arm926ej-s -mbig-endian -mfloat-abi=soft \
+          -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-jump-tables \
+          -fno-common -fno-stack-protector -fno-asynchronous-unwind-tables -fno-exceptions \
+          -fno-strict-aliasing -std=c99 -Wall -Wextra -Werror -I$(SRC)
+# The numbers the link needs, from the header.
+LINK_NUMBERS := IOSRT_ADDRESS IOSRT_MEMORY_BYTES IOSRT_STACK_BYTES IOSRT_CONFIG_AT
+number = $(shell awk '$$2 == "$(1)" { sub("u$$", "", $$3); print $$3 }' $(SRC)/iosrt.h)
+LDFLAGS := -nostdlib -nostartfiles -static -T $(SRC)/iosrt.ld -Wl,--build-id=none -Wl,--no-warn-rwx-segments \
+           -Wl,-Map,$(OUT)/iosrt.map $(foreach name,$(LINK_NUMBERS),-Wl,--defsym,$(name)=$(call number,$(name)))
+
+.PHONY: all clean
+.DELETE_ON_ERROR:
+all: $(WORDS)
+
+$(OUT)/iosrt.elf: $(SOURCES) $(HEADERS) $(SRC)/iosrt.ld Makefile.iosrt
+	@mkdir -p $(OUT)
+	$(PREFIX)gcc $(CFLAGS) $(LDFLAGS) $(SOURCES) -lgcc -o $@
+
+$(WORDS): $(OUT)/iosrt.elf tools/words_inc.py
+	$(PREFIX)objcopy -O binary $< $(OUT)/iosrt.bin
+	$(PYTHON) tools/words_inc.py $(OUT)/iosrt.bin $@ "RiftWii's program in IOS, built from runtime/ios by Makefile.iosrt."
+
+clean:
+	@rm -fr $(OUT)
