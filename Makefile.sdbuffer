@@ -16,8 +16,9 @@
 # The installed libogc isn't touched: this is a copy with the one object
 # (wiisd.o) changed, in its old place, so the programs are laid out as they
 # were but for the padding before the buffer.
-# Run make clean after installing another libogc: its files can be dated
-# earlier than this copy, and make would then keep the old one.
+# After installing another libogc, run both "make -f Makefile.wii clean" and
+# "make -f Makefile.channel clean": each build has its own copy, and the new
+# libogc's files can be dated earlier, so make would keep the old ones.
 # tools/check_sd_buffer.py checks each finished program. A libogc that has
 # the fix (after 3.1.0) no longer has __sd0_functions: the check then fails,
 # and this file, its uses and the check can go.
