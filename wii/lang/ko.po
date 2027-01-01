@@ -1221,8 +1221,8 @@ msgstr "보고서가 너무 커서 일부를 뺐습니다."
 msgid "Report sent"
 msgstr "보고서 보내기"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
-msgstr "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다."
+msgid "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
+msgstr "이곳에는 RiftWii의 로그와 설정, ProMote 또는 PadMote 플러그인의 로그(있는 경우), 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다."
 
 msgid "RiftWii crashed last time"
 msgstr "지난번에 RiftWii가 충돌했음"
@@ -3884,6 +3884,9 @@ msgstr "WAD가 손상되었거나 SD 카드가 가득 찼거나 잠겨 있을 �
 
 msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
 msgstr "Dolphin과 libogc // LAN 플레이를 위해 게임큐브 브로드밴드 어댑터의 동작을 문서로 참고했습니다. 코드는 복사하지 않았습니다."
+
+msgid "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied."
+msgstr "ProMote(yossariano 제작, xerpi의 fakemote 기반, GPL-2.0) // Wii 리모컨을 대신하는 컨트롤러가 게임큐브 게임에서 연결되는 방식을 문서로 참고했습니다. 코드는 복사하지 않았습니다."
 
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew // 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다."

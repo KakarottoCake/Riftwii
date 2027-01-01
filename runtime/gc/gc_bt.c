@@ -317,6 +317,7 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
     if (code == GC_EV_CONNECTION_REQUEST) {
         bt->progress |= GC_BT_SEEN_CONN_REQUEST;
         bt->connecting++;
+        bt->acl_held_passes = 0;  /* a new setup gets its own wait (bt_acl_waits) */
         bbanet_copy(reply, p, 6);
         reply[6] = 0x00;  /* become the master: several remotes share this end */
         bt_command(bt, GC_HCI_ACCEPT_CONNECTION, reply, 7);
@@ -326,6 +327,7 @@ static void bt_on_event(struct gc_bt* bt, const uint8_t* e, uint32_t length) {
         struct gc_bt_remote* r;
         uint32_t slot;
         bt->conn_status = p[0];
+        bt->acl_held_passes = 0;  /* another setup still under way gets its own wait */
         if (bt->connecting != 0) bt->connecting--;  /* this setup is over, failed or not */
         if (p[0] != 0) {
             bt->progress |= GC_BT_SEEN_CONN_FAILED;
@@ -582,8 +584,13 @@ static void bt_on_input(struct gc_bt* bt, struct gc_bt_remote* r, const uint8_t*
             bt->progress |= GC_BT_SEEN_PRO;
             gc_pro_rest(r->ext);
         } else {
-            r->ext[0] = r->ext[1] = 0x80;
-            r->ext[2] = r->ext[3] = 0x80;
+            /* A Classic Controller packs its sticks: the Nunchuk's middle
+             * there is both of them pushed to the lower left. */
+            const int classic = r->ext_kind == GC_BT_EXT_CLASSIC;
+            r->ext[0] = classic ? 0xA0 : 0x80;
+            r->ext[1] = classic ? 0x20 : 0x80;
+            r->ext[2] = classic ? 0x10 : 0x80;
+            r->ext[3] = classic ? 0x00 : 0x80;
             r->ext[4] = r->ext[5] = 0xFF;
         }
         bt_set_mode(bt, r);
@@ -729,6 +736,26 @@ static uint32_t bt_first_acl(const struct gc_bt* bt) {
         if (first == GC_BT_ACL_READS || (int32_t)(rq->arrival - bt->acl[first].arrival) < 0) first = i;
     }
     return first;
+}
+
+/* Whether the oldest ACL packet must wait for a later poll: it is L2CAP
+ * signalling for a handle no remote has, while a connection is being set up,
+ * so its Connection_Complete event may not be handled yet. Signalling is all
+ * a new connection can send first; anything else for an unknown handle is
+ * left over from a remote that has gone. A device that answers at once (the
+ * ProMote plugin on a Wii U, which presents a Wii U Pro Controller as a Wii
+ * Remote) has its events and its first L2CAP connection request waiting
+ * together; that request is not sent again on that connection (ProMote gives
+ * up after 10 s and starts a new one), so it must not be dropped here.
+ * GC_BT_ACL_HOLD_PASSES polls of waiting are allowed in all until the next
+ * connection event (bt_on_event). A failed or short read never waits. */
+static int bt_acl_waits(struct gc_bt* bt, const uint8_t* packet, int32_t length) {
+    if (length < 8 || bt->connecting == 0) return 0;
+    if (bt_le16(packet + 6) != GC_L2_SIGNALLING) return 0;
+    if (bt_by_handle(bt, bt_le16(packet) & 0x0FFFu)) return 0;
+    if (bt->acl_held_passes >= GC_BT_ACL_HOLD_PASSES) return 0;
+    bt->acl_held_passes++;
+    return 1;
 }
 
 static void bt_read(struct gc_bt* bt, struct gc_bt_rq* rq, uint32_t ioctl, uint32_t endpoint, uint8_t* buf) {
@@ -927,11 +954,13 @@ GC_EMUTEST_ENTRY void gc_bt_poll(struct gc_rt_context* ctx, struct gc_bt* bt) {
      * at an earlier poll are retried, once in this pass as well. A read
      * sent again can come back while a report's answer is written (bt_on_acl
      * waits for its write), so a pass takes at most GC_BT_ACL_READS reports,
-     * with interrupts off; the rest keep their order for the next poll. */
+     * with interrupts off; the rest keep their order for the next poll, as
+     * do all of them behind a packet that waits (bt_acl_waits). */
     handled = 0;
     for (n = 0; n < GC_BT_ACL_READS && bt->stage != GC_BT_STAGE_FAILED && (i = bt_first_acl(bt)) < GC_BT_ACL_READS;
          ++n) {
         struct gc_bt_rq* rq = &bt->acl[i];
+        if (bt_acl_waits(bt, bt->acl_buf[i], rq->result)) break;
         if (rq->result > 0) bt_on_acl(bt, bt->acl_buf[i], (uint32_t)rq->result);
         else bt->last_error = rq->result;
         bt_read(bt, rq, GC_USB_BLKMSG, GC_BT_EP_ACL_IN, bt->acl_buf[i]);
