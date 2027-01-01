@@ -291,7 +291,7 @@ static int chan0_bba_selected(const struct gc_rt_cold* cold) {
  * counts as device 1's (CodeRabbit on #793). */
 static int chan0_sdk_locked(const struct gc_card* card) {
     if (card == 0 || card->ecb == 0u) return 0;
-    const uint32_t flags = *(const volatile uint32_t*)(uintptr_t)(card->ecb + 0x0Cu);
+    const uint32_t flags = *(const volatile uint32_t*)(uintptr_t)(card->ecb + GC_CARD_ECB_STATE);
     return (flags & 0x10u) != 0u;
 }
 
@@ -577,6 +577,15 @@ static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
 }
 #endif /* GC_BBA */
 
+/* We replace EXIAttach. Give the game's own EXIDetach the bit to clear,
+ * so the saved game memory tells whether slot A was in use. */
+static void card_attach(struct gc_card* card, uint32_t callback, volatile uint32_t* flags) {
+    const uint32_t msr = gc_irq_off();
+    card->ext_callback = callback;
+    if (flags != 0) *flags = *flags | GC_CARD_ECB_ATTACHED;
+    gc_irq_restore(msr);
+}
+
 uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                    uint32_t a4, uint32_t* pass) {
     struct gc_card* card = card_of(ctx);
@@ -702,6 +711,12 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     if (fn == GC_EXI_GET_ID) {
         *(uint32_t*)(uintptr_t)a2 = (card->bytes >> 17);
         return 1;
+    }
+    if (fn == GC_EXI_ATTACH) {
+        volatile uint32_t* flags = 0;
+        if (cold->state != 0 && card->ecb != 0)
+            flags = (volatile uint32_t*)(uintptr_t)(card->ecb + GC_CARD_ECB_STATE);
+        card_attach(card, a1, flags);
     }
     return 1;  /* probe, probe-ex and attach: a card is there */
 }

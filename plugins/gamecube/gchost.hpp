@@ -59,6 +59,7 @@ struct GcImage {
     bool screen_offset_set = false;  // the game is told screen_offset as the console's screen position
     int screen_offset = 0;
     std::uint32_t volume_boost_db = 0;  // Volume boost: 0, 3 or 6 dB (runtime/gc/gc_volume.h)
+    bool save_states = false;           // a save state's file and buttons (runtime/gc/gc_state.h)
     // A switch to another program on the disc (rwp_gc_launch's exec).
     bool exec = false;
     std::uint32_t exec_dol = 0;
