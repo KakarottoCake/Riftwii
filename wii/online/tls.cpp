@@ -47,7 +47,14 @@ struct ChainSorter {
     std::size_t offset[kMaxCerts], length[kMaxCerts];
     std::size_t count;
     bool too_big;
+    std::time_t checked_at;  // the time the certificates' dates are held against
 };
+
+// The Wii's clock is set to the player's own time and knows no time zone,
+// while certificates count in UTC. In the Americas a certificate that a
+// server has just renewed seems to start hours from now, and every
+// download from it would fail until then.
+constexpr std::time_t kClockLeeway = 24 * 60 * 60;
 
 struct TlsStream::State {
     br_ssl_client_context client;
@@ -320,15 +327,14 @@ unsigned CheckInOrder(ChainSorter& c, const std::size_t* order) {
     return (*inner)->end_chain(inner);
 }
 
-unsigned SorterEndChain(const br_x509_class** ctx) {
-    ChainSorter& c = Sorter(ctx);
-    if (c.too_big) {
-        logf("TLS: %s sent more certificates than RiftWii keeps (%u, at most %u KB)\n",
-             c.has_name ? c.server_name : "a server", static_cast<unsigned>(ChainSorter::kMaxCerts),
-             static_cast<unsigned>(ChainSorter::kMaxBytes / 1024));
-        return BR_ERR_X509_LIMIT_EXCEEDED;
-    }
-    if (c.count == 0) return BR_ERR_X509_EMPTY_CHAIN;
+void SetCheckedTime(br_x509_minimal_context& checker, std::time_t when) {
+    constexpr std::uint32_t kDaysFromYearZeroTo1970 = 719528;
+    br_x509_minimal_set_time(&checker, static_cast<std::uint32_t>(when / 86400) + kDaysFromYearZeroTo1970,
+                             static_cast<std::uint32_t>(when % 86400));
+}
+
+// The checker's verdict on the chain, in whichever order it fits together.
+unsigned CheckChain(ChainSorter& c) {
     std::size_t order[ChainSorter::kMaxCerts];
     for (std::size_t i = 0; i < c.count; ++i) order[i] = i;
     const unsigned as_sent = CheckInOrder(c, order);
@@ -346,6 +352,31 @@ unsigned SorterEndChain(const br_x509_class** ctx) {
     // Back to the order sent, so the error and the key are its.
     for (std::size_t i = 0; i < c.count; ++i) order[i] = i;
     return CheckInOrder(c, order);
+}
+
+unsigned SorterEndChain(const br_x509_class** ctx) {
+    ChainSorter& c = Sorter(ctx);
+    if (c.too_big) {
+        logf("TLS: %s sent more certificates than RiftWii keeps (%u, at most %u KB)\n",
+             c.has_name ? c.server_name : "a server", static_cast<unsigned>(ChainSorter::kMaxCerts),
+             static_cast<unsigned>(ChainSorter::kMaxBytes / 1024));
+        return BR_ERR_X509_LIMIT_EXCEEDED;
+    }
+    if (c.count == 0) return BR_ERR_X509_EMPTY_CHAIN;
+    const unsigned verdict = CheckChain(c);
+    // BearSSL gives BR_ERR_X509_EXPIRED for a certificate that has ended and
+    // for one that hasn't begun. In a chain sent out of order, either is
+    // hidden behind the name mismatch of the order sent. A later time can
+    // only help a certificate that hasn't begun, so whatever passes now
+    // begins within kClockLeeway.
+    if (verdict != BR_ERR_X509_EXPIRED && verdict != BR_ERR_X509_DN_MISMATCH) return verdict;
+    SetCheckedTime(*c.inner, c.checked_at + kClockLeeway);
+    const unsigned verdict_ahead = CheckChain(c);
+    SetCheckedTime(*c.inner, c.checked_at);
+    if (verdict_ahead != 0) return verdict;
+    logf("TLS: the certificate of %s begins less than a day after the time on the Wii's clock, which knows no time "
+         "zone; it is accepted\n", c.has_name ? c.server_name : "a server");
+    return 0;
 }
 
 const br_x509_pkey* SorterGetPkey(const br_x509_class* const* ctx, unsigned* usages) {
@@ -437,8 +468,8 @@ bool TlsStream::open(SocketTransport& socket, const std::string& host, std::stri
     const std::time_t checked = CertificateTime(can_stop_);
     // Asking a server for the date isn't part of the handshake's time.
     if (s.deadline != 0) s.deadline += gettime() - asking_from;
-    br_x509_minimal_set_time(&s.x509, static_cast<std::uint32_t>(checked / 86400 + 719528),
-                             static_cast<std::uint32_t>(checked % 86400));
+    SetCheckedTime(s.x509, checked);
+    s.sorter.checked_at = checked;
     br_ssl_engine_set_buffer(&s.client.eng, s.buffer, sizeof(s.buffer), 0);
     Seed(s.client.eng);
     if (!br_ssl_client_reset(&s.client, host.c_str(), 0)) {

@@ -32,6 +32,7 @@ struct WiinetPeer {
 struct WiinetSession {
     bool active = false;
     std::int32_t socket = -1;
+    std::int32_t spare_socket = -1;  // for wnet_change_socket; -1: IOS had none left
     std::int32_t net_fd = -1;
     std::uint8_t role = 1;
     std::uint8_t total_players = 2;

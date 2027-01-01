@@ -3333,11 +3333,17 @@ msgstr "Который сделал детали RiftWii и его лиценз�
 msgid "Your SteamGridDB key."
 msgstr "Ключ SteamGridDB."
 
-msgid "The Rift Store works again"
-msgstr "Rift Store снова работает"
+msgid "The Rift Store is back, with a new list of apps"
+msgstr "Rift Store снова работает, с новым списком программ"
 
-msgid "The Rift Store has more apps than before"
-msgstr "В Rift Store больше приложений, чем раньше"
+msgid "Fewer downloads fail because of the Wii's clock"
+msgstr "Меньше загрузок срывается из-за часов Wii"
+
+msgid "Questions while a game starts can be read again"
+msgstr "Вопросы при запуске игры снова можно прочитать"
+
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "раньше этот сервер SMB требовал подпись, а теперь её не использует, поэтому игра не запущена"
 
 msgid "Channel background"
 msgstr "Фон канала"
@@ -6045,8 +6051,14 @@ msgstr "Размер shares.txt превышает 64 КиБ. Уменьшите
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "Не удалось записать shares.txt. Проверьте свободное место на SD-карте и защиту от записи."
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешить SMB 3.0 без обязательной подписи или шифрования."
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешать SMB 3.0 без обязательного шифрования. Если сервер требует подпись, нужны также имя пользователя и пароль."
+
+msgid "The server's signed replies could not be checked. See session.log."
+msgstr "Не удалось проверить подписанные ответы сервера. Подробности в session.log."
+
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "Для входа на этот сервер нужны случайные числа, но Wii не смогла их получить. Подробности в session.log."
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "Сервер принял логин, но этот пользователь может не прочитать акцию. Проверьте разрешения на акцию."

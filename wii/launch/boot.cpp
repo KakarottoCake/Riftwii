@@ -856,6 +856,7 @@ void run_codes_before_game() {
 void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int language) {
     VideoPatchReport report;
     unsigned language_sites = 0;
+    unsigned tv_format_sites = 0;
     VideoSettings video = g_extras.video;
     if (!gx_patch_allowed(g_extras.game_id, GamePatchKind::VideoModes)) {
         logf("Video: video modes left as the game has them: it checks its own code (MetaFortress)\n");
@@ -872,6 +873,7 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
     for (const MemoryRegion& r : loaded) {
         std::uint8_t* bytes = reinterpret_cast<std::uint8_t*>(r.address);
         patch_video_modes(bytes, r.length, video, report);
+        tv_format_sites += patch_tv_format_answer(bytes, r.length, video.target.answer);
         language_sites += patch_game_language(bytes, r.length, language);
         if (video.any() || language >= 0) DCFlushRange(bytes, r.length);
     }
@@ -880,6 +882,11 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
          to_string(video.mode), to_string(video.width), to_string(video.deflicker),
          !video.remove_borders ? "kept"
          : video.remove_top_bottom ? "all removed (experimental)" : "removed at the sides");
+    if (video.target.answer >= 0) {
+        logf("Video: the game is told its own region's TV format (%d), not the chosen one, in %u place(s)%s\n",
+             video.target.answer, tv_format_sites,
+             tv_format_sites == 0 ? " (it asks some other way: it sees the chosen one)" : "");
+    }
     if (language >= 0) {
         logf("Language: %s, %u place(s) patched%s\n", game_language_name(language), language_sites,
              language_sites == 0 ? " (the game reads it some other way: it keeps the console's)" : "");
@@ -1112,6 +1119,8 @@ VideoTarget resolve_video_target(VideoMode mode, char region, bool progressive_o
         break;
     default: break;
     }
+    const int standard = region_video_standard(region);
+    if (standard >= 0) t.answer = told_tv_format(standard == VI_PAL, t.format);
     return t;
 }
 
@@ -4693,6 +4702,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     card_handed_to_runtime = true;
     wiinet.port_map.detach();
     wiinet.socket = -1;
+    wiinet.spare_socket = -1;
     wiinet.net_fd = -1;
     wiinet.active = false;
     // libogc's shutdown clears the BI2 pointer (0x800000F4) with its own

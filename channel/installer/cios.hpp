@@ -50,4 +50,11 @@ riftwii::D2xInfo ReadCios(int slot, NandReadAccess& access, bool& read);
 // check or the protection register was not put back: nothing may reload IOS.
 bool SearchCios(const int* slots, unsigned count, riftwii::D2xInfo* infos, bool& any_read);
 
+// The order to try the slots in: writes indexes into `infos` to `order`
+// and returns how many. Only identified d2x slots are in it. d2x v11
+// and newer come before older ones: ES on a d2x v6 refused the channel's
+// key (-1017) with a v11 in the next slot. Within each, base 58 comes
+// first, for the SD card, then the slots' own order.
+unsigned OrderCios(const riftwii::D2xInfo* infos, unsigned count, unsigned* order);
+
 }  // namespace installer

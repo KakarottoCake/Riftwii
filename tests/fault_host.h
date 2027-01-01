@@ -16,6 +16,11 @@ static const char* disc_header(void) { return "SIIE8P\0\1"; }
 static uint32_t host_ticks, host_context, host_interrupts = 1;
 static uint32_t rt_ticks(void) { return host_ticks; }
 static uint32_t current_context(void) { return host_context; }
+static uint32_t host_fp_owner;
+static uint32_t fp_owner(void) { return host_fp_owner; }
+static void store_live_fp(uint32_t* values) {
+    for (uint32_t i = 0; i < 8u; ++i) values[i] = 0x2000u + i;
+}
 static uint32_t chip_status(void) { return 0x1Eu; }
 static uint32_t rt_interrupts_off(void) {
     const uint32_t before = host_interrupts;

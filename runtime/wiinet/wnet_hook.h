@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "rtppc.h"
 #include "rtwnet.h"
 #include "netcrypt.h"
 #include "wnet_layout.h" /* the marks, RT_WNET_VERSION, RT_WNET_CONTEXT_BYTES */
@@ -519,8 +520,13 @@ struct rt_wnet_state {
     uint32_t stats_open;
     uint32_t stats_write;
     uint32_t stats_close;
-    uint32_t poll_ioctlv;
+    uint32_t poll_ioctlv; /* the game's IOS_Ioctlv; 0: background threads are not waited for (wnet_settle_threads) */
     uint32_t ios_ioctl; /* the game's IOS_Ioctl, 0 when not found */
+    /* A second socket for wnet_change_socket, not bound yet, as IOS's bind
+     * request: the socket, 1 (it has an address), the address in IOS's 8-byte
+     * form (any address, this console's port) and room for a longer one. */
+    uint32_t spare_ready;
+    uint32_t spare_bind[9] __attribute__((aligned(32)));
     char network_path[32];
     struct wnet_motion_state* motion; /* null for a game without Motion Plus */
     uint32_t history_saved;
@@ -619,7 +625,20 @@ static inline int wnet_prepare_state(const struct rt_wnet_context* context, stru
     state->base_delay = context->delay;
     state->lead = WNET_LEAD_MOST;
     state->lower_after = WNET_LOWER_AFTER;
-    for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) state->sends[slot].request.done = 1u;
+    /* What stays the same in every request to IOS is set once, here, to keep
+     * the code small. No per-call flags (the second word of the parameters,
+     * 0): a real Wii's IOS refuses a send that carries flag 4
+     * (SO_MSG_NONBLOCK, -63 EOPNOTSUPP), though Dolphin accepts it. The
+     * loader already made the sockets non-blocking with fcntl. */
+    for (unsigned slot = 0u; slot < WNET_SENDS; ++slot) {
+        struct wnet_send* const send = &state->sends[slot];
+        send->params[2] = 1u; /* it has an address */
+        send->request.vec[3] = 40u;
+        send->request.done = 1u;
+    }
+    state->rx.vec[1] = 8u;
+    state->rx.vec[3] = sizeof(state->rx_buf);
+    state->rx.vec[5] = 8u;
     state->rx.done = 1u;
     return 1;
 }
@@ -954,19 +973,20 @@ static __attribute__((noinline)) void wnet_put_raw_acc(uint8_t* counts, const in
 static __attribute__((noinline)) void wnet_raw_sample(uint8_t* status, uint32_t bytes,
                                                       const struct wnet_seat_input* seat) {
     const int8_t* const sticks = (const int8_t*)seat + offsetof(struct wnet_seat_input, stick_x);
+    const uint32_t plugged_in = wnet_ext_bytes(seat->dev_type);
     uint32_t axis;
     wnet_zero(status, bytes);
     wnet_put_be16(status, seat->hold);
     wnet_put_raw_acc(status + 2, (const int8_t*)seat + offsetof(struct wnet_seat_input, acc_x));
     status[40] = seat->dev_type;
-    if (seat->dev_type == WNET_DEV_CLASSIC && bytes >= 54u) {
+    if (plugged_in == WNET_EXT_CLASSIC && bytes >= 54u) {
         wnet_put_be16(status + 42, seat->cl_hold);
         for (axis = 0u; axis < 4u; ++axis)
             wnet_put_be16(status + 44 + axis * 2u, (uint16_t)wnet_raw_axis(sticks[axis], 60, 250));
         status[52] = (uint8_t)wnet_raw_axis(seat->l_trig, 30, 76);
         status[53] = (uint8_t)wnet_raw_axis(seat->r_trig, 30, 76);
     }
-    if (seat->dev_type == WNET_DEV_FREESTYLE && bytes >= 50u) {
+    if (plugged_in == WNET_EXT_NUNCHUK && bytes >= 50u) {
         wnet_put_raw_acc(status + 42, (const int8_t*)seat + offsetof(struct wnet_seat_input, fs_acc_x));
         for (axis = 0u; axis < 2u; ++axis) status[48 + axis] = (uint8_t)wnet_raw_axis(sticks[axis], 15, 57);
     }
@@ -990,15 +1010,21 @@ static inline void wnet_read_seat(const struct rt_wnet_context* c, const struct 
     if (seat->dpd_valid) wnet_put_dots(status + 8, seat);
 }
 
+/* A Motion Plus report's state: that something is plugged into it, and that
+ * this report has its part. Wii Sports Resort's archery takes the Nunchuk's
+ * motion only from the readings whose raw report says so. */
+#define WNET_RAW_MOTION_STATE 54u
+#define WNET_RAW_MOTION_PLUGGED_IN 0x41u
 static inline void wnet_unified_sample(uint8_t* status, uint32_t bytes, const struct wnet_seat_input* seat) {
+    uint32_t device;
     wnet_raw_sample(status, bytes, seat);
-    if (seat->dev_type == WNET_DEV_CLASSIC) {
-        status[bytes - 2] = 7;
-    } else {
-        status[bytes - 2] = wnet_is_motion_device(seat->dev_type)     ? WNET_FORMAT_MOTION
-                            : seat->dev_type == WNET_DEV_FREESTYLE ? 4
-                                                                   : 1;
-    }
+    device = status[40]; /* as the sample has it now: shorter code than from the seat */
+    /* 6 and 7. The devices after them never have the Motion Plus format, so
+     * no game looks at their state; leaving them out does not fit. */
+    if (device > 5u) status[WNET_RAW_MOTION_STATE] = WNET_RAW_MOTION_PLUGGED_IN;
+    /* Last: a 56-byte report, from before the Motion Plus, has its format
+     * where the longer ones have that state. */
+    status[bytes - 2] = wnet_data_format_for(device, 0);
 }
 
 /* The SDK fills in as many samples as the game asks for, up to the 16 it
@@ -1037,6 +1063,7 @@ static inline int wnet_scfill_nickname(uint8_t* dst, uint32_t len, uint32_t id) 
 /* The scheduler can change floating-point ownership while IOS runs. Restore
  * only external interrupts, never the old permission to use those registers. */
 #define RT_WNET_MSR_EE 0x8000u
+#define RT_WNET_MSR_FP 0x2000u
 #define RT_WNET_MSR_RI 0x0002u
 
 /* Whether code runs inside an interrupt handler rather than on a thread,
@@ -1055,10 +1082,6 @@ static inline int wnet_interrupt_context(uint32_t running, uint32_t current_cont
     return running == 0u || current_context != running || (msr & RT_WNET_MSR_RI) == 0u;
 }
 
-static inline int wnet_poll_can_sleep(uint32_t running, uint32_t current_context, uint32_t msr) {
-    return (msr & RT_WNET_MSR_EE) && !wnet_interrupt_context(running, current_context, msr);
-}
-
 /* Whether a clock read may hand held disc reads back to the game
  * (wnet_release_stale_di), which runs the game's disc callbacks right there.
  * Thread code and an interrupt's callback in the context the SDK made for it
@@ -1072,8 +1095,15 @@ static inline int wnet_poll_can_sleep(uint32_t running, uint32_t current_context
 static inline int wnet_clock_may_hand_over(uint32_t msr) {
     return (msr & RT_WNET_MSR_RI) != 0u;
 }
-static inline uint32_t wnet_restore_interrupt_bit(uint32_t current, uint32_t saved) {
-    return (current & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
+/* `current` with the interrupt bit of `saved`. If `current` was read with
+ * interrupts on, its floating-point registers can be another thread's since
+ * (rt_interrupts_off in rtppc.h): the bit for them goes. With interrupts off
+ * nothing can come between, and it stays: Wii Party reads the clock in
+ * OSInit, before the SDK can hand the registers out. */
+static inline uint32_t wnet_with_interrupt_bit(uint32_t current, uint32_t saved) {
+    /* EE moved to FP's place: without a branch. */
+    const uint32_t stale = (current & RT_WNET_MSR_EE) / (RT_WNET_MSR_EE / RT_WNET_MSR_FP);
+    return (current & ~stale & ~RT_WNET_MSR_EE) | (saved & RT_WNET_MSR_EE);
 }
 
 /* Galaxy 2 can start another complete controller sweep before the next
