@@ -694,7 +694,12 @@ bool Client::connect(const Address& address, std::string& error) {
                 error = "the SMB share name was not found on the server";
             } else if (state.exchange.last_command == 1 && status != 0 && status != 0xc0000016) {
                 connect_failure_ = ConnectFailure::LoginRefused;
-                error = "the SMB server refused the user name or password";
+                // The server's own code tells a wrong password from a
+                // locked account and the like; Test connection shows one
+                // message for them all.
+                char code[16];
+                std::snprintf(code, sizeof(code), "0x%08X", static_cast<unsigned>(status));
+                error = std::string("the SMB server refused the user name or password; its error code was ") + code;
             } else if (state.exchange.last_command == 3 && status == 0xc0000022) {
                 connect_failure_ = ConnectFailure::ShareAccessDenied;
                 error = state.exchange.guest_without_signing

@@ -19,15 +19,22 @@ redirected to a bounded transport. It supplies an initializer for an
 already connected transport, corrects the tree ID's byte order on Wii,
 and obtains directory pages for a separate bounded UTF-16 decoder.
 `src/net/netshare_ntlm.c` checks the challenge and output sizes before
-calling the unchanged authentication code, then adds what SMB signing
+calling usmb2's authentication code, then adds what SMB signing
 needs to the message it built: the session key (with key exchange when
 the server asks), the negotiated flags in their own field. Requests and
 replies are signed and checked outside upstream, in
 `src/net/netshare_client.cpp`'s exchange (`src/net/smbsign.cpp`). `src/net/compat/endian.h`
 provides newlib/Windows byte-order macros.
 
-The sole vendor change adds `#ifndef USMB2_SIZE` around its default in
-`usmb2.h`. RiftWii sets 4096 instead of 512 before including that header:
+There are two vendor changes. The first is in `ntlm.c`, for logins to
+macOS. The negotiate flags go in their own field (offset 60) and hold what
+both sides agreed to; upstream writes fixed flags into the session key's
+offset (56), and macOS then can't read the message. The login also carries
+the time from the server's challenge (MsvAvTimestamp) instead of zero,
+because macOS refuses a login whose time is more than two hours off.
+
+The second adds `#ifndef USMB2_SIZE` around its default in `usmb2.h`.
+RiftWii sets 4096 instead of 512 before including that header:
 normal Windows authentication challenges and 255-byte UTF-16 filenames
 can exceed the original buffer. Every other file is unchanged. This is
 recorded in `NOTICE.md`; bounds checks remain on both input and output.

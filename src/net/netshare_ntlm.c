@@ -79,8 +79,7 @@ static uint32_t little32(const uint8_t* p) {
 }
 
 // Upstream builds the AUTHENTICATE message ([MS-NLMP] 2.2.1.3) but keeps
-// no session key and sends no negotiated flags (its flag word lands in
-// the session key field's offset). SMB signing needs the key (#715), so
+// no session key after login. SMB signing needs the key (#715), so
 // this works it out from what upstream left in the message, and, when
 // the server asked for key exchange, replaces it with a random key that
 // goes to the server RC4-encrypted ([MS-NLMP] 3.1.5.1.2). `length` is the
@@ -166,7 +165,7 @@ int ntlm_generate_auth(struct usmb2_context* smb, char* user, char* password) {
     // name and terminator, then the 16-byte encrypted session key added
     // below when the key is exchanged. Upstream rounds the request to
     // eight bytes.
-    challenge_flags = little32(input + 20) & rift_share_offered_flags(smb->fd);
+    challenge_flags = (little32(input + 20) & rift_share_offered_flags(smb->fd)) | 1u;  // Always UTF-16LE.
     output_length = 92 + 72 + domain_length + 2 * strlen(user) + 44 + used + 14 + domain_length + 8 +
                     (exchanges_key(challenge_flags) ? 16 : 0);
     if (output_length > USMB2_SIZE - 7) goto bad;

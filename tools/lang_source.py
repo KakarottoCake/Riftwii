@@ -6596,25 +6596,19 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "RiftPlay rooms no longer end when a Wii loses an answer": ("Las salas de RiftPlay ya no se cierran si una Wii pierde una respuesta", "Wiiが応答を失ってもRiftPlayの部屋が終わらなくなりました", "As salas do RiftPlay não terminam mais quando um Wii perde uma resposta", "Le stanze RiftPlay non finiscono più se una Wii perde una risposta"),
-    "Some European games no longer crash on NTSC": ("Algunos juegos europeos ya no fallan en NTSC", "一部のヨーロッパ版ゲームがNTSCで止まらなくなりました", "Alguns jogos europeus não travam mais em NTSC", "Alcuni giochi europei non si bloccano più in NTSC"),
-    "RiftWii has a theme of its own": ("RiftWii tiene su propio tema", "RiftWii専用のテーマができました", "O RiftWii tem seu próprio tema", "RiftWii ha un tema tutto suo"),
-    "Deleted channels no longer stay on Home": ("Los canales borrados ya no se quedan en Inicio", "削除したチャンネルがホームに残らなくなりました", "Canais apagados não ficam mais no Início", "I canali eliminati non restano più nella Home"),
-    "Menu music goes on after an Ogg song": ("La música del menú sigue tras una canción Ogg", "Oggの曲のあともメニューの音楽が続きます", "A música do menu continua após uma música Ogg", "La musica del menu continua dopo un brano Ogg"),
+    "The Rift Store is back, with a new list of apps": ("La Rift Store ha vuelto, con una nueva lista de apps", "Rift Storeが新しいアプリ一覧で再開しました", "A Rift Store voltou, com uma nova lista de apps", "Il Rift Store è tornato, con una nuova lista di app"),
+    "Fewer downloads fail because of the Wii's clock": ("Menos descargas fallan por el reloj de la Wii", "Wiiの時計が原因のダウンロード失敗が減りました", "Menos downloads falham por causa do relógio do Wii", "Meno download falliscono per l'orologio della Wii"),
+    "Questions while a game starts can be read again": ("Las preguntas al iniciar un juego se leen de nuevo", "ゲーム起動中の質問がまた読めるようになりました", "As perguntas ao iniciar um jogo voltaram a ser legíveis", "Le domande all'avvio di un gioco si leggono di nuovo"),
 })
 KO.update({
-    "RiftPlay rooms no longer end when a Wii loses an answer": "Wii가 응답을 놓쳐도 RiftPlay 방이 끝나지 않습니다",
-    "Some European games no longer crash on NTSC": "일부 유럽판 게임이 NTSC에서 더 이상 멈추지 않습니다",
-    "RiftWii has a theme of its own": "RiftWii 전용 테마가 생겼습니다",
-    "Deleted channels no longer stay on Home": "삭제한 채널이 홈에 남지 않습니다",
-    "Menu music goes on after an Ogg song": "Ogg 곡이 끝나도 메뉴 음악이 이어집니다",
+    "The Rift Store is back, with a new list of apps": "Rift Store가 새 앱 목록으로 돌아왔습니다",
+    "Fewer downloads fail because of the Wii's clock": "Wii 시계 때문에 실패하는 다운로드가 줄었습니다",
+    "Questions while a game starts can be read again": "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다",
 })
 FR.update({
-    "RiftPlay rooms no longer end when a Wii loses an answer": "Les salons RiftPlay ne s'arrêtent plus si une Wii perd une réponse",
-    "Some European games no longer crash on NTSC": "Certains jeux européens ne plantent plus en NTSC",
-    "RiftWii has a theme of its own": "RiftWii a son propre thème",
-    "Deleted channels no longer stay on Home": "Les chaînes supprimées ne restent plus sur l'accueil",
-    "Menu music goes on after an Ogg song": "La musique du menu continue après un morceau Ogg",
+    "The Rift Store is back, with a new list of apps": "Le Rift Store est de retour, avec une nouvelle liste d'apps",
+    "Fewer downloads fail because of the Wii's clock": "Moins de téléchargements échouent à cause de l'horloge",
+    "Questions while a game starts can be read again": "Les questions au lancement d'un jeu sont à nouveau lisibles",
 })
 
 T.update({
@@ -16613,16 +16607,12 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "RiftPlay rooms no longer end when a Wii loses an answer":
-        "Комнаты RiftPlay не закрываются, если Wii теряет ответ",
-    "Some European games no longer crash on NTSC":
-        "Некоторые европейские игры не вылетают в NTSC",
-    "RiftWii has a theme of its own":
-        "У RiftWii появилась своя тема",
-    "Deleted channels no longer stay on Home":
-        "Удалённые каналы не остаются на главном экране",
-    "Menu music goes on after an Ogg song":
-        "Музыка меню продолжается после песни Ogg",
+    "The Rift Store is back, with a new list of apps":
+        "Rift Store снова работает, с новым списком программ",
+    "Fewer downloads fail because of the Wii's clock":
+        "Меньше загрузок срывается из-за часов Wii",
+    "Questions while a game starts can be read again":
+        "Вопросы при запуске игры снова можно прочитать",
     "Channel background":
         "Фон канала",
     "White":
