@@ -7,12 +7,16 @@ by the release workflow after the GitHub release is up. Discord's own
 markdown: at most 2000 characters once filled in (the workflow counts).
 
 -->
-{{TESTER_ROLE}} RiftWii {{VERSION}} is out. The Rift Store was down, and now it's fixed and has more apps than before (over 300). You need this update to get it back. If you play RiftPlay, everyone in the room needs it too.
+RiftWii {{VERSION}} is out, with a revamped Rift Store!
 
-Please open the store, install an app or two and see if they start. If one doesn't, tell us which.
+* we revamped the store from the ground up. it should look and feel the same, you just need this update for it
+* fewer downloads fail because of the Wii's clock
+* "Mod files are missing" and other questions while a game starts are readable again on a real Wii
 
-Sending logs (you don't need to take out your SD card anymore): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here with what you tested.
+If you use the standalone Rift Store app, it needs an update too. Get 1.3.0 here: <https://github.com/RiftWii/rift-store/releases/latest>
+
+If something doesn't work, you don't need to take out your SD card: in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here.
 
 {{RELEASE_URL}}
 
-![The Rift Store](docs/screenshots/2612-1650-store.png)
+![The Rift Store](docs/screenshots/2612-1680-rift-store.png)
