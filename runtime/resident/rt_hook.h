@@ -88,6 +88,7 @@ extern "C" {
 #define RT_FLAG_GECKO 0x1u /* report DI reads over the USB Gecko in EXI channel gecko_channel */
 #define RT_FLAG_FS 0x2u    /* route savegame calls through rtfs (docs section 24) */
 #define RT_FLAG_BCA 0x4u   /* answer DVDLowReadDiskBca with a retail Wii disc's BCA (the game is an image) */
+#define RT_FLAG_NO_SD_SLOT 0x8u /* test builds: opens of /dev/sdio/slot0 go to no_device instead */
 
 /* DVDLowReadDiskBca (ioctl 0xDA) returns the disc's 0x40-byte Burst
  * Cutting Area. On a retail Wii disc it is 0x33 zero bytes, then 0x01,
@@ -996,10 +997,19 @@ struct rt_context {
     uint8_t bca_sink[RT_BCA_BYTES + 32u];
     /* The game's own Reset, taken by the runtime (loader-filled). */
     struct rt_restart restart;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    /* RT_FLAG_NO_SD_SLOT: the name of a device no IOS has (loader-filled), so IOS
+     * itself gives the game the answer it knows, on time. */
+    char no_device[12];
+#endif
 };
 
 /* The 32-byte-aligned slot reserved by rt_entry.S and the loader. */
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+#define RT_CONTEXT_BYTES 1312u /* no_device needs a line more */
+#else
 #define RT_CONTEXT_BYTES 1280u
+#endif
 typedef char rt_context_layout[(sizeof(struct rt_context) <= RT_CONTEXT_BYTES) ? 1 : -1];
 /* IOS flushes and invalidates the records' blocks by 32-byte line: each
  * record starts on a line of its own (the context does, see rt_entry.S). */

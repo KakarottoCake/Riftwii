@@ -144,14 +144,18 @@ static int32_t ask_piece(uint32_t sector, uint32_t count) {
  * The kernel's own memory for requests is right behind it. */
 #define IOSRT_GAMES_MEM2_END 0x13600000u
 
+int iosrt_is_games(uint32_t at, uint32_t bytes) {
+    const uint32_t end = at + bytes;
+    if (end < at) return 0;
+    return end <= 0x01800000u || (at >= 0x10000000u && end <= IOSRT_GAMES_MEM2_END);
+}
+
 /* Whether all of it is memory a disc read can be meant for: the game's, or the
  * disc drive program's. */
 static int may_write(uint32_t to, uint32_t bytes) {
     const uint32_t end = to + bytes;
-    if (end < to) return 0;
-    if (end <= 0x01800000u) return 1;
-    if (to >= 0x10000000u && end <= IOSRT_GAMES_MEM2_END) return 1;
-    return to >= iosrt_config.disc_from && end <= iosrt_config.disc_to;
+    if (iosrt_is_games(to, bytes)) return 1;
+    return end >= to && to >= iosrt_config.disc_from && end <= iosrt_config.disc_to;
 }
 
 static void copy(uint8_t *to, const uint8_t *from, uint32_t bytes) {

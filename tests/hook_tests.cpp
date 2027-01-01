@@ -1223,6 +1223,32 @@ void FsFillCard(FsCard& card, fatimg::Bytes& content, rtfat_volume& volume, std:
 
 static void ResetFsHooks();
 
+// RT_FLAG_NO_SD_SLOT: only the slot's exact name, only opens, and with no savegame
+// state either; the request itself still goes to IOS.
+static void TestNoSdSlot() {
+    rt_context ctx{};
+    ctx.magic = RT_CONTEXT_MAGIC;
+    std::memcpy(ctx.no_device, "/dev/none", 10);
+    static const char slot[] = "/dev/sdio/slot0", longer[] = "/dev/sdio/slot01", shorter[] = "/dev/sdio/slot",
+                      other[] = "/dev/sdio/sdhc", upper[] = "/dev/sdio/slot1";
+    const auto opened = [&](std::uint32_t entry, const char* path) {
+        std::uintptr_t args[8] = {reinterpret_cast<std::uintptr_t>(path), 1, 0, 0, 0, 0, 0, 0};
+        std::uint32_t result = 0xDEADu;
+        EXPECT_EQ(rt_on_ipc(&ctx, entry, args, &result), 0);
+        EXPECT_EQ(args[1], std::uintptr_t(1));
+        return reinterpret_cast<const char*>(args[0]);
+    };
+    const std::uint32_t open_entries[] = {RT_IPC_SYNC(1), RT_IPC_ASYNC(1)};
+    for (const std::uint32_t entry : open_entries) EXPECT_TRUE(opened(entry, slot) == slot);  // without the flag
+    ctx.flags = RT_FLAG_NO_SD_SLOT;
+    for (const std::uint32_t entry : open_entries) {
+        EXPECT_TRUE(opened(entry, slot) == ctx.no_device);
+        for (const char* path : {longer, shorter, other, upper, static_cast<const char*>(nullptr)})
+            EXPECT_TRUE(opened(entry, path) == path);
+    }
+    EXPECT_TRUE(opened(RT_IPC_SYNC(2), slot) == slot);
+}
+
 static void TestFsSyncIntercept() {
     FsMemory mem;
     if (!mem.ok) {
@@ -4927,6 +4953,7 @@ int main() {
     TestIpcApiSearchUnoptimized();
     TestReturnToMenuSearch();
     TestFsIpcTranslation();
+    TestNoSdSlot();
     TestFsSyncIntercept();
     TestFsFileOnlyAllocation();
     TestFsAsyncIntercept();

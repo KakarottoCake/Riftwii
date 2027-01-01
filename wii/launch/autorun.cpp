@@ -50,8 +50,8 @@ namespace {
 
 // After `iosmemory <ios> piece`: the game could run on another IOS unseen.
 constexpr char kPieceNotAsked[] =
-    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card, without mod packs can "
-    "start: the other launches do not check for the piece";
+    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card, can "
+    "start, and mod packs only with the latter: the other launches do not check for the piece";
 
 // Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
 std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
@@ -59,10 +59,10 @@ std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs
     if (source.kind != LaunchSource::Kind::Disc) {
         const std::string problem = IosPieceGameProblem(source);
         if (!problem.empty()) return problem;
-        if (packs) return "RiftWii's piece has the card while the game runs, so mod packs on it can't be read";
         if (!room && needs_launch_pipeline(false, save_mode))
             return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
                    "own memory";
+        packs = false;  // RunLaunch refuses those that do more than read the card
     }
     return room || source.game.gamecube || packs ? kPieceNotAsked : "";
 }

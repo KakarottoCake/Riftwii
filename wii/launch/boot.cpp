@@ -41,6 +41,7 @@
 #include "ios_reload.hpp"
 #ifdef RIFTWII_TEST_BUILD
 #include "iosmemory.hpp"
+#include "riftwii/iospiece.hpp"
 #endif
 #include "playerassign.hpp"
 #include "menuios.hpp"
@@ -2639,6 +2640,14 @@ void prepare_restart_request(const BootOptions& options) {
         logf("Reset: debug_off: the game's own Reset is left to the game\n");
         return;
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (sd_held_by_ios_piece()) {
+        SayWithIosPiece(std::string("Reset: the game's own Reset restarts it without ") + loses +
+                        ": RiftWii's piece in IOS has the card and only reads it, so the request for the restart "
+                        "can't be written. Not tested: the game may not come back, above all from an RVZ");
+        return;
+    }
+#endif
     if (ChannelTitle() == 0 && !restart_test_keep()) {
         log_reset_lost(loses, "the RiftWii channel is not installed, and it is what starts RiftWii again");
         return;
@@ -2971,6 +2980,19 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
 // the real clock; the game then finds the chip at 32 kHz and skips its own.
 void set_sound_rate_for_netplay() {
     AUDIO_SetDSPSampleRate(AI_SAMPLERATE_32KHZ);
+}
+
+// Whether the game's program, in its place, has the SDK's SD card driver: that opens
+// the slot by this name.
+bool dol_names_sd_slot(const DolHeader& dol) {
+    static const char kSlot[] = "/dev/sdio/slot0";
+    for (std::size_t i = 0; i < kDolSections; ++i) {
+        const DolSection& s = dol.sections[i];
+        if (!s.used() || s.size < sizeof kSlot) continue;
+        const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(s.address);
+        if (std::search(p, p + s.size, kSlot, kSlot + sizeof kSlot - 1) != p + s.size) return true;
+    }
+    return false;
 }
 
 // The part of the boot that can run without the mounted SD card or log.
@@ -3621,6 +3643,25 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         if (!parse_dol_header(dol_bytes, sizeof(dol_bytes), dol, error)) return false;
     }
+#ifdef RIFTWII_TEST_BUILD
+    // A section over this loader is not in its place yet: its bytes wait in `late`. A module
+    // the game loads later is not seen; the runtime refuses its open where one is in the game.
+    const auto bytes_now = [&](const DolSection& section) -> const std::uint8_t* {
+        for (const LatePiece& piece : late)
+            if (piece.address == section.address && piece.bytes.size() == section.size) return piece.bytes.data();
+        return reinterpret_cast<const std::uint8_t*>(section.address);
+    };
+    const auto brings_the_name = [](const MemoryPatch& patch) {
+        return names_sd_slot(patch.value.data(), patch.value.size());
+    };
+    if (IosPieceHasGame() &&
+        (names_sd_slot(dol, bytes_now) ||
+         std::any_of(options.memory_patches.begin(), options.memory_patches.end(), brings_the_name))) {
+        error = "the game or its mods name the SD card slot (/dev/sdio/slot0), so they may use the card themselves, "
+                "and RiftWii's piece in IOS has it";
+        return false;
+    }
+#endif
     // The adapter's PAD search while boot.log is open; the rest of its
     // setup comes after the runtime's, when the log has ended.
     GameExtras extras;
@@ -3909,6 +3950,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         ro.sdio_sdhc = card.sdhc;
         ro.sdio_d2x = card.d2x;
         ro.sdio_rca = card.rca;
+#ifdef RIFTWII_TEST_BUILD
+        ro.no_sd_slot = IosPieceHasGame();
+#endif
         if (ro.pieces.needs_usb()) {
             // Opened when the packs were compiled, under this same IOS.
             if (!ums::Open(error)) return false;
@@ -4005,16 +4049,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // blob's 9 KB at the MEM1 arena's top is better left to the game
         // (Mario Kart Wii with a pack whose loader puts code just below the
         // runtime stopped with 2610-346). Brawl and City Folk have it.
-        const auto has_sd_driver = [&]() {
-            static const char kSlot[] = "/dev/sdio/slot0";
-            for (std::size_t i = 0; i < kDolSections; ++i) {
-                const DolSection& s = dol.sections[i];
-                if (!s.used() || s.size < sizeof kSlot) continue;
-                const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(s.address);
-                if (std::search(p, p + s.size, kSlot, kSlot + sizeof kSlot - 1) != p + s.size) return true;
-            }
-            return false;
-        };
+        const auto has_sd_driver = [&]() { return dol_names_sd_slot(dol); };
         game_uses_sd = has_sd_driver();
         if (gx_protected) {
             why = "the game checks its own code (MetaFortress)";
@@ -6318,6 +6353,12 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         effective.file_device = false;
         file_device_off = FileDeviceOffReason::TestSwitch;
         logf("Riivolution's \"file\" device is off: a test switch\n");
+    }
+    // It lets a pack's code write to the card, which RiftWii's piece in IOS never does.
+    if (effective.file_device && sd_held_by_ios_piece()) {
+        effective.file_device = false;
+        file_device_off = FileDeviceOffReason::TestSwitch;
+        SayWithIosPiece("Riivolution's \"file\" device is off: RiftWii's piece in IOS has the card and only reads it");
     }
 #endif
     if (effective.install_resident && effective.file_device && !g_extras.code_builds.empty()) {

@@ -7,19 +7,31 @@
 
 #include <stdint.h>
 
-enum { IOS_OPEN = 1, IOS_CLOSE = 2, IOS_IOCTL = 6 };
+enum { IOS_OPEN = 1, IOS_CLOSE = 2, IOS_IOCTL = 6, IOS_IOCTLV = 7 };
+
+struct ios_vector {
+    void *data;
+    uint32_t bytes;
+};
 
 struct ios_request {
     uint32_t command; /* one of the above */
     int32_t result;
     int32_t handle;
-    struct { /* of an ioctl */
-        uint32_t command;
-        const uint32_t *in;
-        uint32_t in_bytes;
-        void *out;
-        uint32_t out_bytes;
-    } ioctl;
+    union {
+        const char *name; /* of an open */
+        struct {
+            uint32_t command;
+            const uint32_t *in;
+            uint32_t in_bytes;
+            void *out;
+            uint32_t out_bytes;
+        } ioctl;
+        struct {
+            uint32_t command, ins, outs;
+            const struct ios_vector *vectors;
+        } ioctlv;
+    } of;
 };
 
 int32_t ios_create_queue(uint32_t *room, uint32_t messages);
@@ -30,10 +42,6 @@ int32_t ios_create_timer(uint32_t microseconds, uint32_t repeat_microseconds, in
 int32_t ios_destroy_timer(int32_t timer);
 int32_t ios_register_device(const char *name, int32_t queue);
 int32_t ios_reply(struct ios_request *request, int32_t result);
-struct ios_vector {
-    void *data;
-    uint32_t bytes;
-};
 int32_t ios_open(const char *name, uint32_t mode);
 int32_t ios_close(int32_t handle);
 int32_t ios_ioctl(int32_t handle, uint32_t command, const void *in, uint32_t in_bytes, void *out, uint32_t out_bytes);

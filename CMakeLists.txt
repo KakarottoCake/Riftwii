@@ -613,6 +613,7 @@ if(BUILD_TESTING)
     add_executable(sdio_tests tests/sdio_tests.cpp wii/storage/sdio.cpp)
     target_include_directories(sdio_tests PRIVATE tests/wii_mock wii/storage)
     target_compile_options(sdio_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_definitions(sdio_tests PRIVATE RIFTWII_TEST_BUILD)
     add_test(NAME sdio COMMAND sdio_tests)
     # d2x's SD device across IOS reloads (#270), against a mocked IOS.
     add_executable(d2xsd_tests tests/d2xsd_tests.cpp wii/storage/d2xsd.cpp wii/core/mem1tail.c)

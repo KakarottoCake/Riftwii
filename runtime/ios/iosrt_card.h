@@ -19,5 +19,7 @@ int32_t iosrt_card_stop(void);
 int32_t iosrt_card_check(uint32_t sector, uint32_t count);
 /* Into iosrt_card_room, from its sector `room_at` on. */
 int32_t iosrt_card_read(uint32_t sector, uint32_t count, uint32_t room_at);
+/* To other memory, which the caller has checked: whole cache lines. */
+int32_t iosrt_card_read_to(uint32_t sector, uint32_t count, uint32_t *to);
 
 #endif

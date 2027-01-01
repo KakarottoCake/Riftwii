@@ -265,7 +265,10 @@ void ClearIosReloadBlock(std::string& error) {
 
 Session::~Session() {
 #ifdef RIFTWII_TEST_BUILD
-    if (from_ios_piece) EndIosPieceGame();  // first: until then it has the card
+    if (from_ios_piece) {
+        close_piece_image();
+        EndIosPieceGame();  // first: until then it has the card
+    }
 #endif
     release_wiinet_plugin("the Wii netplay launch ended");
     TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
@@ -311,7 +314,12 @@ bool Session::ensure_probe(std::string& error) {
             error = "RiftWii's piece in IOS does not work with RiftPlay yet";
             return false;
         }
-        if (!StartIosPieceGame(source.game, error) || !probe_image(error)) return false;
+        D2xFragmentList rvz_map;
+        if (!prepare_piece_image(source.game, rvz_map, error)) return false;
+        const D2xFragmentList& map = source.game.format == UsbImageFormat::Rvz ? rvz_map : source.game.fragments;
+        if (!StartIosPieceGame(source.game, map, error) || !open_piece_image(source.game, error) ||
+            !probe_image(error))
+            return false;
         probed = true;
         return true;
     }
@@ -825,6 +833,12 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                 }
             }
         }
+#ifdef RIFTWII_TEST_BUILD
+        if (stand_in && IosPieceStarted()) {
+            error = "the packs start another app, which does not check for RiftWii's piece";
+            return false;
+        }
+#endif
         if (stand_in) {
             // The app or CTGP-R sets its own shape, from the console's.
             SetTvShape(TvShape::Console);
@@ -975,10 +989,35 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     SetOwnSaves(s, save_mode, game_id, shared_nand);
     s.sd_in_use = !packages.empty() || (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
     s.sd_after_probe = packages_need_sd(packages) || !CurrentLaunchExtras().code_builds.empty();
+#ifdef RIFTWII_TEST_BUILD
+    if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc) {
+        // What is known before anything is changed; the rest once the packs are compiled.
+        const std::string user = LaunchCardUser();
+        if (s.usb_packs) error = "RiftWii's piece can't read packs on the USB drive";
+        else if (!s.own_saves_dir.empty()) error = "RiftWii's piece only reads the card, so saves can't be kept there";
+        else if (!user.empty()) error = "the card is taken by RiftWii's piece, and this launch has " + user;
+        else s.use_ios_piece(error);
+        if (!s.from_ios_piece) return false;
+    }
+#endif
     if (!s.ensure_layout(error)) return false;
     CompiledMod mod;
     if (!compile_packages(packages, s.probe, s.partition, mod, error)) return false;
     LogCompileNotes(mod);
+#ifdef RIFTWII_TEST_BUILD
+    if (s.from_ios_piece) {
+        const bool usb = std::any_of(mod.entries.begin(), mod.entries.end(),
+                                     [](const rt_entry& entry) { return entry.kind == RT_KIND_USB; });
+        if (!mod.savegame_dir.empty()) error = "a pack keeps the game's save on the card";
+        else if (!mod.dlc_dir.empty()) error = "a pack has downloadable content on the card";
+        else if (usb) error = "a pack has files on the USB drive";
+        else error.clear();
+        if (!error.empty()) {
+            error += ", which RiftWii's piece can't do yet: it only reads the card";
+            return false;
+        }
+    }
+#endif
     if (!mod.missing_inputs.empty()) {
         if (confirm_missing) {
             if (!confirm_missing(mod.missing_inputs)) {

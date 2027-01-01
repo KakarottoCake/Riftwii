@@ -232,6 +232,39 @@ void test_piece_hold_is_its_own() {
     CHECK(!riftwii::wii::sd_held_by_ios_piece());
 }
 
+// The piece's own device, in the place of d2x's: reads only, and never the slot.
+void test_piece_shares_the_card() {
+    start_over();
+    riftwii::wii::share_sd_with_ios_piece(true);
+    CHECK(!riftwii::wii::sd_shared_by_ios_piece());  // nothing without the hold
+    CHECK((riftwii::wii::sd_interface()->features & FEATURE_MEDIUM_CANWRITE) != 0);
+    riftwii::wii::hold_sd_for_ios_piece(true);
+    CHECK(!riftwii::wii::sd_interface()->startup());  // a new hold starts unshared
+    riftwii::wii::share_sd_with_ios_piece(true);
+    riftwii::wii::use_d2x_sd(true);
+    const DISC_INTERFACE* const card = riftwii::wii::sd_interface();
+    CHECK((card->features & FEATURE_MEDIUM_CANREAD) != 0 && (card->features & FEATURE_MEDIUM_CANWRITE) == 0);
+    CHECK(card->startup() && ios.opens == 1 && ios.inits == 1);
+    alignas(32) static u8 sector[512];
+    CHECK(card->readSectors(0, 1, sector) && read_one_sector() && ios.reads == 2);
+    CHECK(!card->writeSectors(5, 1, sector) && !riftwii::wii::d2x_sd_write(5, 1, sector) && ios.reads == 2);
+    CHECK(!riftwii::wii::libogc_sd_start() && !riftwii::wii::libogc_sd_inserted() && ios.libogc_startups == 0);
+    // d2x's own hold is stronger.
+    riftwii::wii::hold_sd_for_d2x_fat(true);
+    CHECK(!read_one_sector() && !riftwii::wii::sd_interface()->startup());
+    riftwii::wii::hold_sd_for_d2x_fat(false);
+    // Back to the piece alone, then to RiftWii.
+    riftwii::wii::d2x_sd_forget();
+    riftwii::wii::share_sd_with_ios_piece(false);
+    CHECK(ios.closes == 1 && !riftwii::wii::sd_interface()->startup() && !riftwii::wii::libogc_sd_start());
+    riftwii::wii::share_sd_with_ios_piece(true);
+    riftwii::wii::hold_sd_for_ios_piece(false);
+    CHECK(!riftwii::wii::sd_shared_by_ios_piece() && riftwii::wii::libogc_sd_start());
+    riftwii::wii::hold_sd_for_ios_piece(true);
+    CHECK(!riftwii::wii::sd_shared_by_ios_piece());
+    riftwii::wii::hold_sd_for_ios_piece(false);
+}
+
 void test_wait_for_the_device_after_reload() {
     start_over();
     riftwii::wii::use_d2x_sd(true);
@@ -441,6 +474,7 @@ int main() {
     test_forget_without_a_handle();
     test_held_card_refuses_until_the_reload();
     test_piece_hold_is_its_own();
+    test_piece_shares_the_card();
     test_wait_for_the_device_after_reload();
     test_wait_gives_up_at_the_limit();
     test_wait_starts_no_try_after_the_limit();

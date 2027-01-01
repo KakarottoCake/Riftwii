@@ -23,6 +23,9 @@
 #include "rtfs.h"
 #include "rtsign.h"
 #include "stash.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "iosmemory.hpp"
+#endif
 
 namespace riftwii::wii {
 namespace {
@@ -274,6 +277,14 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
         hooked[e] = ok;
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (options.no_sd_slot && (!hooked[RT_IPC_SYNC(1)] || !hooked[RT_IPC_ASYNC(1)])) {
+        // Without both, the game could start the card under the driver that has it, unseen.
+        error = std::string("the game could open the SD card slot itself while RiftWii's piece in IOS has the card: its ") +
+                ipc_entry_name(hooked[RT_IPC_SYNC(1)] ? RT_IPC_ASYNC(1) : RT_IPC_SYNC(1)) + " could not be hooked";
+        return false;
+    }
+#endif
 
     // 3. Reserve the top of the MEM1 arena for the blob and the bottom of
     //    the MEM2 arena for the redirect payload, the bounce buffers and
@@ -571,6 +582,14 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     rt_context* ctx = reinterpret_cast<rt_context*>(code_now(place.code_base + blob.context_offset));
     ctx->flags = options.gecko ? RT_FLAG_GECKO : 0;
     if (options.retail_bca) ctx->flags |= RT_FLAG_BCA;
+#ifdef RIFTWII_TEST_BUILD
+    if (options.no_sd_slot) {
+        ctx->flags |= RT_FLAG_NO_SD_SLOT;
+        std::memcpy(ctx->no_device, "/dev/none", 10);
+        SayWithIosPiece(std::string("Resident: a late open of the SD card slot by the game goes to ") + ctx->no_device +
+                        ", a device that no IOS has");
+    }
+#endif
     ctx->gecko_channel = 1;
     ctx->table = payload.empty() ? 0 : payload_address;
     ctx->complete_entry = place.code_base + blob.complete_di_offset;

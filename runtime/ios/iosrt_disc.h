@@ -16,6 +16,9 @@ void iosrt_module_loaded(uint32_t header);
  * none is set. */
 void iosrt_disc_forget(void);
 
+/* Whether all of it is the game's memory, in MEM1 or MEM2. */
+int iosrt_is_games(uint32_t at, uint32_t bytes);
+
 /* In place of the disc drive program's own two routines, on its thread. */
 int32_t iosrt_disc_ioctl(uint32_t *request, int32_t handle);
 int32_t iosrt_disc_command(uint32_t *command, uint32_t *out, uint32_t out_bytes);

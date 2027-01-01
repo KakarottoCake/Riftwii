@@ -206,4 +206,8 @@ rt_reset_os_restart_replay:
     .globl rt_context_data
 rt_context_data:
     .long 0x52574358, 0, 1, 0
+#ifdef RT_TEST_BUILD
+    .fill 324, 4, 0 /* RT_CONTEXT_BYTES in all */
+#else
     .fill 316, 4, 0
+#endif

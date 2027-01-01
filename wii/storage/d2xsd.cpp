@@ -41,8 +41,13 @@ bool g_active = false;
 std::atomic<bool> g_held_by_fat{false};
 #ifdef RIFTWII_TEST_BUILD
 std::atomic<bool> g_held_by_piece{false};
-[[gnu::always_inline]] inline bool held() { return g_held_by_fat || g_held_by_piece; }
+std::atomic<bool> g_shared_by_piece{false};
+[[gnu::always_inline]] inline bool shared() { return g_held_by_piece && g_shared_by_piece; }
+[[gnu::always_inline]] inline bool held() { return g_held_by_fat || (g_held_by_piece && !g_shared_by_piece); }
+// For what drives the slot itself.
+[[gnu::always_inline]] inline bool slot_held() { return g_held_by_fat || g_held_by_piece; }
 #else
+[[gnu::always_inline]] inline bool slot_held() { return g_held_by_fat; }
 [[gnu::always_inline]] inline bool held() { return g_held_by_fat; }
 #endif
 // Why the last d2x_sd_open failed, for the launch's error message: libfat
@@ -172,6 +177,16 @@ const DISC_INTERFACE g_refused = {
     refused_clear,      refused_shutdown,
 };
 
+#ifdef RIFTWII_TEST_BUILD
+// The card as RiftWii's piece in IOS shares it: no writes.
+const DISC_INTERFACE g_shared = {
+    DEVICE_TYPE_WII_SD,      FEATURE_MEDIUM_CANREAD | FEATURE_WII_SD,
+    Serial<&g_io>::startup,  Serial<&g_io>::inserted,
+    Serial<&g_io>::read,     refused_write,
+    Serial<&g_io>::clear,    Serial<&g_io>::shutdown,
+};
+#endif
+
 // One try: opened is IOS_Open's answer (the handle, or a negative error).
 bool open_device(std::string& error, s32& opened) {
     if (g_fd >= 0) return true;
@@ -272,6 +287,9 @@ bool d2x_sd_read(std::uint32_t sector, std::uint32_t count, void* buffer) {
 
 bool d2x_sd_write(std::uint32_t sector, std::uint32_t count, const void* buffer) {
     if (held()) return false;
+#ifdef RIFTWII_TEST_BUILD
+    if (shared()) return false;
+#endif
     return chunked(kWrite, sector, count, static_cast<u8*>(const_cast<void*>(buffer)));
 }
 
@@ -279,30 +297,38 @@ void use_d2x_sd(bool on) { g_active = on; }
 bool using_d2x_sd() { return g_active; }
 const DISC_INTERFACE* sd_interface() {
     if (held()) return &g_refused;
+#ifdef RIFTWII_TEST_BUILD
+    if (shared()) return &g_shared;
+#endif
     return g_active ? &Serial<&g_io>::io : &Serial<&__io_wiisd>::io;
 }
 
 void hold_sd_for_d2x_fat(bool held) { g_held_by_fat = held; }
 bool sd_held_by_d2x_fat() { return g_held_by_fat; }
 #ifdef RIFTWII_TEST_BUILD
-void hold_sd_for_ios_piece(bool held) { g_held_by_piece = held; }
+void hold_sd_for_ios_piece(bool held) {
+    g_shared_by_piece = false;
+    g_held_by_piece = held;
+}
 bool sd_held_by_ios_piece() { return g_held_by_piece; }
+void share_sd_with_ios_piece(bool shared) { g_shared_by_piece = shared; }
+bool sd_shared_by_ios_piece() { return shared(); }
 #endif
 
 bool libogc_sd_start() {
-    if (held()) return false;
+    if (slot_held()) return false;
     return __io_wiisd.startup() && __io_wiisd.isInserted();
 }
 
 void libogc_sd_stop() {
     // While held, libogc's driver was shut down before d2x's mount and
     // stays down: nothing to stop.
-    if (held()) return;
+    if (slot_held()) return;
     __io_wiisd.shutdown();
 }
 
 bool libogc_sd_inserted() {
-    if (held()) return false;
+    if (slot_held()) return false;
     return __io_wiisd.isInserted();
 }
 
