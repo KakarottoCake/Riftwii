@@ -32,6 +32,7 @@ struct fault_model_trace {
 struct freeze_model_script {
     uint32_t done, stopped, update, released, now;
     uint32_t own_read; /* made by the game thread itself */
+    uint32_t owns_fp;
 };
 struct freeze_model_trace {
     uint32_t requests, step, interrupts;

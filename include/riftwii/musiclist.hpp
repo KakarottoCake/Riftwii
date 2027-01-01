@@ -31,13 +31,37 @@ constexpr std::size_t kMaxMusicPlaylistBytes = 256 * 1024;
 // The caller closes the file. False on a read error or an oversized file.
 bool music_read_playlist(std::FILE* file, std::string& text);
 
-// Tries at most eight songs per menu service call. `remaining` counts the
-// candidates left in this scan; the callback advances past a failed song.
-// Success ends the scan. False with remaining > 0 means try another batch.
-bool music_try_song_batch(std::size_t& remaining, const std::function<bool()>& play_next);
-
 // The format by the name's extension, any case; None for anything else.
 MusicFormat music_format(const std::string& name);
+
+// What became of one song.
+enum class MusicTry {
+    Playing,
+    SongFailed,     // this song can't be played; another one may
+    Mp3Unavailable  // the MP3 decoder can't be used, so no MP3 can be played now
+};
+
+// One look through a list for a song that plays, done in batches.
+struct MusicScan {
+    std::size_t remaining = 0;  // songs this scan has not come to yet
+    // The MP3 decoder could not be used, so this scan skips its other MP3s.
+    // Only for this scan: the next one asks for the decoder again.
+    bool mp3_unavailable = false;
+};
+
+// Starts a new scan of `song_count` songs, with nothing remembered from the
+// last one.
+void music_begin_scan(MusicScan& scan, std::size_t song_count);
+
+// Tries at most eight songs, from songs[song_at] on and round to the start,
+// so one menu service call is not held up by a long list of failing songs.
+// `play` reads a song and starts it. An MP3 skipped because the decoder is
+// unavailable is not read and does not count as one of the eight. True once
+// a song plays: song_at is that song and the scan is over. False with
+// scan.remaining > 0 means try another batch.
+using MusicPlayer = std::function<MusicTry(const std::string& song)>;
+bool music_try_song_batch(MusicScan& scan, const std::vector<std::string>& songs, std::size_t& song_at,
+                          const MusicPlayer& play);
 // An .m3u or .m3u8 playlist, by the name's extension.
 bool music_is_playlist(const std::string& name);
 // A folder pick ends in '/' ("sd:/music/"), so it is told from a file

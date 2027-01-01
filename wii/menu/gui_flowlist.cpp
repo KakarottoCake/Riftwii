@@ -186,6 +186,13 @@ void GuiFlowList::Select(int index) {
     else if (aim < bottom) ScrollTo(bottom);
 }
 
+bool GuiFlowList::AtTop() const {
+    if (aim > 0) return false;
+    for (int i = 0; i < focus && i < Count(); ++i)
+        if (!IsPassed(i)) return false;
+    return true;
+}
+
 int GuiFlowList::GetClicked() {
     const int c = clicked;
     clicked = -1;
@@ -729,10 +736,7 @@ void GuiFlowList::Update(GuiTrigger* t) {
     else if (t->Up()) target = focus - 1;
     // A group's name, and a row marked for it, is passed over; past the first, the list shows its top.
     const int dir = target - focus;
-    const auto isPassed = [&](int i) {
-        return (*rows)[i].kind == FlowRow::Kind::Info && ((*rows)[i].heading || (*rows)[i].passed);
-    };
-    while (dir != 0 && target >= 0 && target < Count() && isPassed(target)) target += dir;
+    while (dir != 0 && target >= 0 && target < Count() && IsPassed(target)) target += dir;
     if (dir != 0 && (target < 0 || target >= Count())) {
         if (dir < 0) ScrollTo(0);
         target = focus;

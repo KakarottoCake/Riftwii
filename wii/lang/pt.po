@@ -3333,23 +3333,17 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "RiftPlay: you can shoot in Resort's 3-on-3 basketball"
-msgstr "RiftPlay: dá para arremessar no basquete 3 contra 3"
+msgid "The Rift Store is back, with a new list of apps"
+msgstr "A Rift Store voltou, com uma nova lista de apps"
 
-msgid "RiftPlay: Mario Super Sluggers stays in step better"
-msgstr "RiftPlay: Mario Super Sluggers sai menos de sincronia"
+msgid "Fewer downloads fail because of the Wii's clock"
+msgstr "Menos downloads falham por causa do relógio do Wii"
 
-msgid "RiftPlay: shorter pauses in some games"
-msgstr "RiftPlay: pausas mais curtas em alguns jogos"
+msgid "Questions while a game starts can be read again"
+msgstr "As perguntas ao iniciar um jogo voltaram a ser legíveis"
 
-msgid "Wii U: 4:3 games are no longer stretched"
-msgstr "Wii U: jogos em 4:3 não ficam mais esticados"
-
-msgid "Super Paper Mario's menus work with other controllers"
-msgstr "Os menus de Super Paper Mario aceitam outros controles"
-
-msgid "HOME on a Classic Controller is no longer missed"
-msgstr "O HOME do Classic Controller não falha mais"
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "este servidor SMB precisava de assinatura antes, mas agora não a usa, então o jogo não foi iniciado"
 
 msgid "Channel background"
 msgstr "Fundo dos canais"
@@ -6057,8 +6051,14 @@ msgstr "shares.txt passa de 64 KiB. Reduza o arquivo em um computador."
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "Não foi possível salvar shares.txt. Confira se o cartão SD tem espaço e permite gravação."
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir assinatura ou criptografia."
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir criptografia. Um servidor que exige assinatura também precisa de um nome de usuário e uma senha."
+
+msgid "The server's signed replies could not be checked. See session.log."
+msgstr "Não foi possível verificar as respostas assinadas do servidor. Consulte session.log."
+
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "O Wii não conseguiu os números aleatórios de que o login deste servidor precisa. Consulte session.log."
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "O servidor aceitou o login, mas este usuário não pode ler o compartilhamento. Confira as permissões do compartilhamento."

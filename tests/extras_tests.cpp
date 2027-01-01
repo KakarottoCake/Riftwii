@@ -1157,6 +1157,47 @@ std::vector<std::uint8_t> to_bytes(const std::vector<std::uint32_t>& words) {
     return bytes;
 }
 
+// A tester's European Wii Party crashed at the start with Video mode NTSC: it
+// took the SDK's answer for its region and opened a folder its disc lacks.
+void TestTvFormatAnswer() {
+    EXPECT_EQ(told_tv_format(true, kViNtsc), kViEurgb60);
+    EXPECT_EQ(told_tv_format(false, kViEurgb60), kViNtsc);
+    EXPECT_EQ(told_tv_format(true, kViMpal), kViEurgb60);  // a Brazilian Wii's own setting
+    EXPECT_EQ(told_tv_format(false, kViMpal), kViNtsc);
+    // The game's own standard, its own settings, and PAL 50 (its speed).
+    EXPECT_EQ(told_tv_format(true, kViEurgb60), -1);
+    EXPECT_EQ(told_tv_format(true, kViPal), -1);
+    EXPECT_EQ(told_tv_format(true, -1), -1);
+    EXPECT_EQ(told_tv_format(false, kViNtsc), -1);
+    EXPECT_EQ(told_tv_format(false, kViPal), -1);
+
+    // VIGetTvFormat as Wii Party has it.
+    std::vector<std::uint32_t> words = {
+        0x9421FFF0, 0x7C0802A6, 0x90010014, 0x93E1000C, 0x4BFF34B1, 0x83ED8E88, 0x281F0008, 0x41810028,
+        0x3C808022, 0x57E0103A, 0x3884FDD0, 0x7C84002E, 0x7C8903A6, 0x4E800420, 0x3BE00000, 0x48000008,
+        0x3BE00001, 0x4BFF34BD, 0x7FE3FB78, 0x83E1000C, 0x80010014, 0x7C0803A6, 0x38210010, 0x4E800020};
+    constexpr std::size_t kResult = 18;  // mr r3, r31
+    const std::vector<std::uint8_t> original = to_bytes(words);
+    std::vector<std::uint8_t> copy = original;
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), -1), 0u);
+    EXPECT_TRUE(copy == original);
+    for (const std::uint32_t formats_known : {0x281F0008u, 0x281F0007u}) {  // 7: Brawl, the first Wii Sports
+        words[6] = formats_known;
+        copy = to_bytes(words);
+        EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), kViEurgb60), 1u);
+        EXPECT_EQ(be32(copy.data() + kResult * 4), 0x38600005u);  // li r3, 5
+        std::vector<std::uint32_t> expected = words;
+        expected[kResult] = 0x38600005;
+        EXPECT_TRUE(copy == to_bytes(expected));  // nothing else changes
+    }
+    // Code that only looks like it, and a function cut off by the end.
+    words[14] = 0x3BE00003;
+    copy = to_bytes(words);
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), copy.size(), kViNtsc), 0u);
+    copy = original;
+    EXPECT_EQ(patch_tv_format_answer(copy.data(), kResult * 4, kViNtsc), 0u);
+}
+
 void TestVideo() {
     const std::uint8_t deflicker[7] = {7, 7, 12, 12, 12, 7, 7};
     const std::uint8_t sharp[7] = {0, 0, 21, 22, 21, 0, 0};
@@ -4366,6 +4407,7 @@ int main() {
     TestCheats();
     TestCheatRevisions();
     TestVideo();
+    TestTvFormatAnswer();
     TestVideoModes();
     TestKeepsPictureWidth();
     TestSettings();

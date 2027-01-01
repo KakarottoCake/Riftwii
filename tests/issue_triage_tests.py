@@ -261,10 +261,10 @@ class PullRequestTests(unittest.TestCase):
 
     def test_kind_from_a_plain_title(self):
         self.check("The menu no longer runs out of memory", ["wii/core/memory.cpp"], ["bug"])
-        self.check("Add a NoSSL online server choice", ["wii/online/online.cpp"], ["enhancement"])
-        self.check("Problem reports: three paste sites", ["wii/online/reportsend.cpp"], [])
-        self.check("SMB signing (part 2, fixes #715)", ["src/net/smb.cpp"], [])
-        self.check("Runs end when done, not after a fixed time", ["wii/main.cpp"], [])
+        self.check("Add a NoSSL online server choice", ["wii/online/online.cpp"], ["enhancement", "network"])
+        self.check("Problem reports: three paste sites", ["wii/online/reportsend.cpp"], ["network"])
+        self.check("SMB signing (part 2, fixes #715)", ["src/net/smb.cpp"], ["network"])
+        self.check("Runs end when done, not after a fixed time", ["wii/main.cpp"], ["menu"])
 
     def test_area_from_the_files(self):
         self.check("Billy Hatcher can save", ["src/patching/gcexi.cpp", "tests/gcexi_tests.cpp"], ["gamecube"])
@@ -279,9 +279,43 @@ class PullRequestTests(unittest.TestCase):
         # The adapter's code isn't a GameCube game's.
         self.check("Starts as Home opens", ["wii/controllers/gcadapter.cpp"], ["controllers"])
 
-    def test_a_clean_up_everywhere_has_no_area(self):
-        self.check("Cleanup", ["runtime/gc/gc_rt.h", "wii/menu/a.cpp", "wii/storage/b.cpp", "wii/core/c.cpp",
-                               "src/net/d.cpp"], [])
+    def test_starting_games_network_and_channel(self):
+        # What #929, #816 and #884 changed.
+        self.check("RiftWii can tell which IOS versions it knows",
+                   ["CMakeLists.txt", "docs/OWN_IOS.md", "include/riftwii/iosimage.hpp", "src/patching/iosimage.cpp",
+                    "wii/launch/autorun.cpp", "wii/launch/iosimages.cpp", "wii/launch/iosimages.hpp"], ["launching"])
+        self.check("A phone's USB tethering", ["runtime/phonenet/phonenet.c", "wii/online/online.cpp"], ["network"])
+        self.check("The installer tries d2x v11 first", ["channel/installer/cios.cpp", "docs/CHANNEL.md"], ["channel"])
+        self.check("The offer to update it", ["wii/launch/channel.cpp"], ["channel"])
+        # RiftWii starts homebrew apps with this one.
+        self.check("WiiSX starts", ["channel/common/dolboot.c"], ["launching"])
+        # A pack's or a room's own files are not counted twice.
+        self.check("A pack's folders", ["src/patching/redirect.cpp"], ["mods"])
+        self.check("The room list", ["src/net/roomlist.cpp"], ["netplay"])
+
+    def test_no_pull_request_stays_without_a_label(self):
+        everywhere = ["runtime/gc/gc_rt.h", "wii/menu/a.cpp", "wii/menu/b.cpp", "wii/storage/b.cpp",
+                      "wii/core/c.cpp", "src/net/d.cpp"]
+        self.check("Cleanup", everywhere, ["menu"])
+        # The title goes first.
+        self.check("WAD files are found in Game folders too", everywhere, ["storage"])
+        self.check("cIOS reminder: check all four slots", everywhere, ["launching"])
+        self.check("Update check at start", everywhere, ["network"])
+        self.check("A folder with files is not deleted", ["runtime/rtfat.c"], ["storage"])
+        self.check("Room in every build", ["tools/size_report.py", "docs/MEMORY.md"], ["tests and tools"])
+        self.check("Build", ["Makefile.wii", "docs/MAP.md"], ["tests and tools"])
+        self.check("The tile", ["tools/make_channel_art.py"], ["channel"])
+        self.check("Waves", ["tools/make_wave_theme.py"], ["menu"])
+        self.check("The RiftWii channel, once more", everywhere, ["channel"])
+        # Words that look like another area's.
+        self.check("Translation update: French", ["wii/lang/fr.po"], ["menu"])
+        self.check("Update pack: leave out unused files", ["tools/make_update_pack.py"], ["tests and tools"])
+        # GitHub cut the list of files short.
+        self.check("Cleanup", [], ["menu"])
+        self.check("Cleanup of the SD card code", [], ["storage"])
+        # Only for want of another one.
+        self.check("Fix a slip", ["wii/core/c.cpp"], ["bug"])
+        self.check("Cleanup", everywhere, [], ["experimental"])
 
     def test_only_documentation_or_tests(self):
         self.check("Words", ["docs/GUIDE.md", "README.md"], ["documentation"])
@@ -291,17 +325,17 @@ class PullRequestTests(unittest.TestCase):
                    [".github/workflows/ci.yml", "AGENTS.md", "CMakeLists.txt", "docs/MAP.md",
                     "tests/ci_jobs_tests.py", "tools/ci_jobs.py"], ["tests and tools"])
         # The translation table is what players read.
-        self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], [])
-        self.check("Nothing changed", [], [])
+        self.check("Texts", ["tools/lang_source.py", "wii/lang/fr.po"], ["menu"])
+        self.check("Nothing changed", [], ["menu"])
 
     def test_words_that_mean_something_else(self):
-        self.check("A model of the Broadband Adapter", [], [])
+        self.check("A model of the Broadband Adapter", [], ["menu"])
         self.check("Finds HOME, for GameCube and USB controllers", [], ["controllers"])
 
-        self.check("Don't show again for the RVZ note", [], [])
+        self.check("Don't show again for the RVZ note", [], ["storage"])
 
     def test_the_version_alone_is_not_a_test(self):
-        self.check("Version", ["CMakeLists.txt"], [])
+        self.check("Version", ["CMakeLists.txt", "wii/core/log.cpp"], ["menu"])
         self.check("A test", ["CMakeLists.txt", "tests/rvz_tests.cpp"], ["tests and tools"])
 
     def test_tools_that_make_what_ships_are_not_test_tools(self):
@@ -317,16 +351,19 @@ class PullRequestTests(unittest.TestCase):
         self.check("Fix the menu", ["wii/menu/a.cpp"], [], ["enhancement", "menu"])
 
     def test_every_area_can_be_created(self):
-        for name in issue_triage.AREA_FILES:
-            self.assertIn(name, issue_triage.LABELS)
+        for areas in (issue_triage.AREA_FILES, issue_triage.WIDE_AREA_FILES,
+                      issue_triage.LAST_RESORT_TITLE, issue_triage.LAST_RESORT_FILES):
+            for name in areas:
+                self.assertIn(name, issue_triage.LABELS)
 
-    def run_ci_event(self, numbers=(7,), settled=False, **changes):
+    def run_ci_event(self, numbers=(7,), settled=False, unlabelled=(), **changes):
         # As GitHub sends it for a fork: no pull request number in it.
         run = {"event": "pull_request", "head_branch": "a-branch", "pull_requests": [],
                "head_repository": {"owner": {"login": "someone"}}}
         github = FakeGitHub(make_issue("Words"))
         github.open_pull_requests = lambda owner, branch: (
             list(numbers) if (owner, branch) == ("someone", "a-branch") else [])
+        github.unlabelled_pull_requests = lambda: list(unlabelled)
         github.labels_were_settled = lambda number: settled
         issue_triage.handle_event("workflow_run", {"action": "requested", "workflow_run": {**run, **changes}}, github)
         return github.calls
@@ -341,6 +378,27 @@ class PullRequestTests(unittest.TestCase):
 
     def test_a_later_push_brings_no_label_back(self):
         self.assertEqual(self.run_ci_event(settled=True), [])
+
+    def test_any_ci_run_labels_what_has_no_label(self):
+        # #942 went into another branch than main: its CI was started by hand.
+        for event in ("workflow_dispatch", "push"):
+            self.assertEqual(self.run_ci_event(event=event, unlabelled=(8, 9)),
+                             [("add", 8, ["documentation"]), ("add", 9, ["documentation"])])
+        # The run's own pull request is not labelled twice.
+        self.assertEqual(self.run_ci_event(unlabelled=(7, 8)),
+                         [("add", 7, ["documentation"]), ("add", 8, ["documentation"])])
+        # Someone took its labels off.
+        self.assertEqual(self.run_ci_event(event="push", settled=True, unlabelled=(8,)), [])
+
+    def test_every_page_of_pull_requests_is_searched(self):
+        github = issue_triage.GitHub("owner/repository", "token")
+        pages = {"1": [{"number": number, "labels": [{"name": "bug"}]} for number in range(100)],
+                 "2": [{"number": 100, "labels": []}, {"number": 101, "labels": [{"name": "menu"}]}]}
+        asked = []
+        github.request = lambda method, path: asked.append(path) or pages[path.rsplit("page=", 1)[1]]
+        self.assertEqual(github.unlabelled_pull_requests(), [100])
+        # Closed ones stay as they are.
+        self.assertTrue(all("state=open&" in path for path in asked), asked)
 
     def test_settled_labels(self):
         def settled(*events):
@@ -368,7 +426,9 @@ class PullRequestTests(unittest.TestCase):
         name = re.search(r"(?m)^name: (.+)$", (folder / "ci.yml").read_text(encoding="utf-8")).group(1)
         triage = (folder / "triage.yml").read_text(encoding="utf-8")
         self.assertIn(f"workflows: [{name}]", triage)
-        self.assertIn("github.event.workflow_run.event == 'pull_request' ||", triage)
+        self.assertIn("github.event_name == 'workflow_run' ||", triage)
+        # Not only for a pull request's own run: some never get one.
+        self.assertNotIn("github.event.workflow_run.event", triage)
         # GitHub blocks this one in public repositories by default.
         self.assertNotRegex(triage, r"(?m)^  pull_request_target:")
 
