@@ -132,7 +132,7 @@ static inline uint32_t wnet_agreed_reads(uint32_t a, uint32_t b) {
 /* Synced and quantized controller snapshot for one seat on one frame (44 bytes). */
 struct wnet_seat_input {
     uint16_t hold;      /* Wii Remote buttons */
-    uint16_t cl_hold;   /* Classic Controller buttons (dev_type == WNET_DEV_CLASSIC) */
+    uint16_t cl_hold;   /* Classic Controller buttons (also one behind a Motion Plus) */
     int16_t pos_x;      /* 10-bit signed [-511..511], units of 1/256 */
     int16_t pos_y;      /* 10-bit signed [-511..511], units of 1/256 */
     int8_t acc_x;       /* 8-bit signed [-127..127], units of 1/32 g */
@@ -177,7 +177,20 @@ struct wnet_motion {
 #define WNET_FORMAT_MOTION 16u     /* WPAD's data format with Motion Plus on */
 
 /* Any Motion Plus device WPAD reports: alone, or with an extension. */
-static inline int wnet_is_motion_device(uint8_t dev_type) { return dev_type >= 5u && dev_type <= 7u; }
+static inline int wnet_is_motion_device(uint32_t dev_type) { return dev_type >= 5u && dev_type <= 7u; }
+
+/* What a device adds to a seat in a packet: a Nunchuk's stick, or a Classic
+ * Controller's buttons, sticks and triggers. It also tells the two apart
+ * wherever that matters, as each is another device behind a Motion Plus: WPAD
+ * counts a Nunchuk there as 6 and a Classic Controller as 7, and keeps their
+ * sticks and motion in the same place as without one. Wii Sports Resort's
+ * archery draws the bow with that Nunchuk. */
+#define WNET_EXT_NUNCHUK 2u
+#define WNET_EXT_CLASSIC 8u
+uint32_t wnet_ext_bytes(uint32_t dev_type);
+
+/* WPAD's data format for a device, with the pointer in it or not. */
+uint8_t wnet_data_format_for(uint32_t dev_type, int8_t dpd_valid);
 
 struct wnet_seat_map {
     uint8_t role;         /* host, guest or watcher */

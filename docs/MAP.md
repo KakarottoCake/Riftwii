@@ -84,7 +84,7 @@ headers, generated data and assets with the code that uses them.
 | A game's About page (GameTDB's details) | `wii/menu/rift_menu.cpp` (`MenuAbout`), `wii/online/gameinfo.cpp`, `src/data/gametdb.cpp` |
 | Downloads: game names, covers, cheats, updates | `wii/online/online.cpp`, `src/net/http.cpp`, `wii/online/netsock.cpp`, `wii/online/tls.cpp`, `src/data/titles.cpp`, `src/art/coverart.cpp`, `src/net/update.cpp` |
 | Packs served from a PC (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `docs/RIIFS.md` |
-| Games on SMB/NFS shares (ISO, WBFS, RVZ) | `include/riftwii/netshare*.hpp`, `src/net/netshare*`, `wii/online/netshares.*`, Home's network tiles and `ShowNetShareGame` in `wii/menu/rift_menu.cpp`, `wii/launch/netlaunch.*` (selecting a network game), the network RVZ launch in `wii/storage/usbcatalog.cpp` (`open_share_game`, `share_stream_for_runtime`), the runtime's reader `runtime/rtnet.*` and `rt_rvz_net_*` in `runtime/resident/rt_hook.c`, an ISO or WBFS read as clusters (`RvzImage::open_disc` in `src/fs/rvz.cpp`) and decrypted in the game by `runtime/rtaes.*`, `tests/netshare_tests.cpp`, `tests/rtnet_tests.cpp`, `tests/rtaes_tests.cpp`, [NETSHARES.md](NETSHARES.md) |
+| Games on SMB/NFS shares (ISO, WBFS, RVZ) | `include/riftwii/netshare*.hpp`, `src/net/netshare*`, `src/net/smbsign.cpp` (SMB signing), `runtime/rtsign.c` and `runtime/sign/` (signing the reads in the game), `wii/online/netshares.*`, Home's network tiles and `ShowNetShareGame` in `wii/menu/rift_menu.cpp`, `wii/launch/netlaunch.*` (selecting a network game), the network RVZ launch in `wii/storage/usbcatalog.cpp` (`open_share_game`, `share_stream_for_runtime`), the runtime's reader `runtime/rtnet.*` and `rt_rvz_net_*` in `runtime/resident/rt_hook.c`, an ISO or WBFS read as clusters (`RvzImage::open_disc` in `src/fs/rvz.cpp`) and decrypted in the game by `runtime/rtaes.*`, `tests/netshare_tests.cpp`, `tests/smbsign_tests.cpp`, `tests/rtnet_tests.cpp`, `tests/rtaes_tests.cpp`, [NETSHARES.md](NETSHARES.md) |
 | A Wii game's own Reset (HOME Menu > Reset) starting the game again through RiftWii | `prepare_restart_request` and `plan_restart` in `wii/launch/boot.cpp`, `RestartArguments` in `wii/menu/gameextras.cpp`, `src/patching/launchargs.cpp` (the request), `src/patching/osrestart.cpp` (OSRestart), `rt_reset_*` in `runtime/resident/` (or, with no runtime and the adapter in use, `pad_on_restart` in `runtime/pad/` with `runtime/rtrestart.c`, `plan_pad_restart` in `wii/launch/boot.cpp`), `HeadlessArguments` in `wii/launch/headless.cpp`, [HEADLESS.md](HEADLESS.md) |
 | Returning to RiftWii (or another title) when a game exits | `src/patching/returnto.cpp`, `apply_return_to` in `wii/launch/boot.cpp`, `wii/core/restart.cpp` |
 | Starting a homebrew app: reading and checking its DOL, copying it into place (from a routine in MEM2 when it lands on RiftWii itself) | `StartHomebrewApp` in `wii/launch/channel.cpp`, `channel/common/dolboot.c`, `channel/common/dolfar.S` |
@@ -110,6 +110,7 @@ headers, generated data and assets with the code that uses them.
 | `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
 | `Makefile.channel` | The Wii Menu channel and its installer |
+| `Makefile.sdbuffer` | A copy of libogc with its SD driver's start-up buffer aligned, linked by `Makefile.wii` and `Makefile.channel` ([MEMORY.md](MEMORY.md), "The SD card's start-up buffer") |
 | `hbc/` | The Homebrew Channel files: `meta.xml` (name, version), `icon.png`, `music.ogg` (the menu's music) |
 | `release/` | The next release's texts, filled in by `.github/workflows/release.yml` (`docs/DEVELOPING.md`, Releasing): `notes.md` (GitHub's release notes), `discord.md` (the testers' message), `zip/` (the zip's README.txt, SOURCE.txt and folder notes) |
 | `AGENTS.md` | Build, test, style and coordination rules for agents |
@@ -310,7 +311,7 @@ The build compiles every folder into one, so no two files share a name.
 | `httpmem.cpp` | One https GET read straight into a caller's block of memory (the theme browser's, MEM2) |
 | `ghfallback.cpp` | Cheats from GameHacking.org when rc24 has none: the newest Wii zip fetched at most once in 30 days, kept in `sd:/riftwii/cheats/gamehacking/`, read from the card after that; its memory is MEM2 |
 | `zipinflate.cpp` | zlib's raw inflate for the zip reader, working in MEM2 blocks the caller lends (theme browser, GameHacking.org cheats) |
-| `entropy.cpp` | the random seed for https: the card's seed file, the console's ID, the Remotes' jitter |
+| `entropy.cpp` | the random seed for https and signed SMB logins: the card's seed file (`include/riftwii/seedfile.hpp`), the console's ID, the Remotes' jitter |
 | `roomfetch.cpp` | The public GameCube LAN room list, downloaded on the network thread into one MEM2 block (`tests/roomfetch_tests.cpp`) |
 | `reportsend.cpp` | Gathering and sending problem reports; log rotation; importing a game's crash |
 | `gameinfo.cpp` | Game details for the About page: GameTDB's database on the card, its download, the cache |
@@ -421,7 +422,7 @@ reader helpers stay beside their source.
 | `appcatalog` | The app store's categories, install state, search and install plan, and a zip read piece by piece from the card |
 | `httpchunk` | A chunked HTTP body decoded as it arrives (streamed downloads) |
 | `riifs`, `riifs_sync` | The RiiFS client and its mirror |
-| `netshare`, `netshare_client` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
+| `netshare`, `netshare_client` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources; `smbsign` holds SMB 3.0 signing (AES-CMAC, HMAC-SHA256, the signing key) |
 | `riitag` | RiiTag: Wiinnertag.xml, the launch URL, the tag picture's URL for a Discord ID and its fit to the menu |
 | `dnsquery` | Looking up a host through the DNS servers typed into the Wii's settings when IOS's own lookup fails: the question, the bounded answer, the servers from `config.dat` |
 | `gclan` | GameCube LAN play internet target validation and `host[:port]` parsing (`tests/gclan_tests.cpp`) |
@@ -501,6 +502,8 @@ reader helpers stay beside their source.
 Header-only helpers in `include/riftwii/`: `checkedalloc.hpp` checks
 allocations before a container grows; `disccache.hpp` tracks disc identity
 between drive probes; `homeinput.hpp` handles Home's controller paging;
+`barfocus.hpp` decides which button the D-pad has lit beside a grid or list
+(Home's bar, the banner screen's row, the search buttons);
 `homechord.hpp` handles Home's held-back buttons (a tap against a hold, one
 button against a pair, the search button's hold, what each screen change
 leaves behind);
@@ -579,7 +582,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `issue_triage_tests.py` checks how new issues and pull requests are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `sd_buffer_tests.py` checks `tools/check_sd_buffer.py`; `issue_triage_tests.py` checks how new issues and pull requests are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
@@ -598,6 +601,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `dol_stash.py` | Adds the start-up stash (translations, GPL) to `riftwii.dol` above its BSS, at the heap's start past the buffers `wii/core/mem1tail.ld` pins (`docs/MEMORY.md`) |
 | `split_po.py` | Splits `wii/lang/*.po` for the start-up stash: the English lines once (`msgids.zst`), each language's translations alone (`<lang>.str.zst`); checks every file lists the same entries. `wii/core/i18n.cpp` pairs them up again |
 | `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside the buffers that need no starting contents (`wii/core/mem1tail.h`); prints how much the DOL can still grow before the buffers after it reach their ceiling, and fails under 2 KiB |
+| `check_sd_buffer.py` | Fails the Wii and channel builds unless the SD driver's start-up buffer is on a 64-byte boundary, where it can't cross a 4 KiB line (`Makefile.sdbuffer`) |
 | `check_ingame_mem1.py` | Fails the Wii build when the in-game blobs a launch can stack in MEM1 (the heaviest ordinary launch, and Twilight Princess's) take more than their cap |
 | `check_pad_stack.py` | Fails the runtime build when a pad build's hook takes more of the game's stack than its limit: each hook's deepest path, from the linked build's frames (`-fstack-usage`, LTO's included) |
 | `pad_segments.py` | Runs in the runtime build for each pad build: finds the words a launch must correct when it leaves a droppable segment out (WPADGetInfoAsync's hook, WPADRead's, KPADGetUnifiedWpadStatus's, the Wii's own ports' code), fails the build on a reference into a segment it can't correct, checks the close-up against links without the segments and appends its table ([PLUGINS.md](PLUGINS.md#the-pads-plugin)) |
