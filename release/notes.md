@@ -34,31 +34,47 @@ have it, or that haven't changed since the last release's tag.
 
 -->
 
-RiftWii {{VERSION}} has a revamped Rift Store, rebuilt from the ground up. It should look and feel the same. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
+RiftWii {{VERSION}} brings save states to GameCube games. You can also reach every button in the menu with the D-pad now, and games start from Windows 11 and Mac shares. RiftWii offers this update by itself, or you can get it from Settings > Online > Check for updates.
 
-![The Rift Store's games]({{SCREENSHOTS}}2612-1680-rift-store.png)
+![Save states in a GameCube game's Options]({{SCREENSHOTS}}2701-1-save-states.png)
+
+![The D-pad on Home's buttons]({{SCREENSHOTS}}2701-1-dpad.png)
 
 ## What changed
 
-### Rift Store
-- **We revamped the store from the ground up.** It should look and feel the same. There are 329 apps, and every one has a picture.
-- **You need this version for it.** The store doesn't load in older ones.
+### GameCube save states
+- **You can save a GameCube game at any moment and go back to it later**, even after turning the Wii off. Turn on **Save states** in the game's Options first. It's off by default.
+- **To save, hold L + R + Z + Down** on the +Control Pad for about half a second. **To go back, hold L + R + Z + Up.** On a Wii Remote with a Nunchuk, it's C + Z + minus with Down or Up.
+- The game stops for a few seconds and shows a bar. Green means it worked. Red means it didn't, and the game goes on as it was.
+- There's one state per game, and it takes 41 MB on the SD card. Going back to an older state never undoes a newer memory card save.
 
-### Everything else
-- **Fewer downloads fail because of the Wii's clock.** When a website renewed its security certificate, players in the Americas could be locked out of it for a few hours.
-- **Questions that come up while a game starts are readable again.** On a real Wii, "Mod files are missing" could be white text on a white box.
+### Menu
+- **Every button can be reached with the D-pad.** Press Down from Home's bottom row to get to Settings, Search and the others.
+- On the shelf and the carousel, Up turns the box around and Down goes to those buttons. Before, both turned the box.
+
+### RiftPlay
+- **In Wii Sports Resort's archery, pulling or shaking the Nunchuk draws the bow fast again.** Everyone in the room needs this version.
+
+### Network shares
+- **Shares from Windows 11 Pro open, and games start from them**, without changing anything on the PC. They ask for signed connections, which RiftWii now supports.
+- **Shares from a Mac work too.**
+
+### RiftWii channel
+- The channel installer tries d2x v11 before older versions, and tries the next one if the first refuses. That should fix the "ES would not encrypt the channel's key" error.
 
 ## What to test
 
-1. Open the Rift Store and install an app. Does it start?
-2. If something in the store looks wrong, like a description or a picture, tell us which app it is.
+1. Turn on Save states for a GameCube game. Save, play on for a minute, then go back. Turn the Wii off and try going back again.
+2. Move around the menu with only the D-pad. Is there a button you can't reach?
+3. Play archery in Wii Sports Resort with someone in RiftPlay.
+4. If you have a Windows or Mac share, start a game from it.
 
 If something doesn't work, send a problem report (Settings > Help > Send a problem report).
 
 ## Known issues
 
 ### RiftPlay
-- Every console needs 2612-1675 or newer. Older ones are turned away when they join.
+- Every console needs {{VERSION}} or newer. Older ones are turned away when they join.
 - A connection that changes before the game has started still ends the start.
 - In Mario Strikers Charged, a Classic Controller hasn't been tried, and with a cheat that changes how the game reads its controllers, each console only sees its own buttons.
 - Wii Sports and Wii Party can stay on a black screen as they start. We fixed one cause in 2612-1675, but there may be another one. RiftWii saves what we need to know.
@@ -77,13 +93,19 @@ If something doesn't work, send a problem report (Settings > Help > Send a probl
 - "Without a Wii Remote" is empty for now. We're adding which controllers each app works with again.
 - Some apps come as RAR, 7z or tar files. The store shows them, but you have to unpack them on a computer.
 
+### GameCube save states
+- A state only loads in the RiftWii version that made it. After an update, old states are refused, so keep saving in the game too.
+- There are no save states in RiftPlay, LAN play, Triforce games and homebrew, or when the game uses a real memory card.
+- Star Fox Adventures and a few other games wait 1.5 seconds before each save or load.
+- Games with two discs haven't been tried.
+
 ### Everything else
 - On a Wii U, a RiftPlay guest or watcher keeps their own console's picture shape, even when the host plays in 4:3.
+- Family Party: 90 Great Games and Family Party: Fitness Fun can stay on a black screen with no controllers. We have a fix, and we're waiting for a player to try it first.
 - The GameCube games Def Jam: Fight for NY and Sonic Riders crashed at the start for one player, and Cars for another. We don't know why yet, so reports help.
 - Each d2x cIOS that can't see a USB drive waits 20 seconds before the next one is tried. Picking the one that works in Settings skips the wait.
 - GameCube LAN games have been tried mostly in Dolphin.
-- Windows 11 Pro shares need a PowerShell step until RiftWii supports signed connections. Run `Set-SmbServerConfiguration -RequireSecuritySignature $false` once, as administrator.
-- Games on a network share have only been tried with a Linux share and in Dolphin so far, not with a Windows PC or on a real Wii. They can't use mod packs yet, and GameCube games on a share can't start yet.
+- Games on a network share have been tried with a Linux share and a Mac, in Dolphin. A Windows PC and a real Wii haven't been tried yet. They can't use mod packs yet, and GameCube games on a share can't start yet.
 - DLC is read from the SD card only. A pack on a USB drive or from a network server can't bring DLC yet.
 - New Super Mario Bros. Wii (newer discs) can hang at the first screen with Sideways Wii Remote picked and a Classic Controller connected at start.
 - Super Monkey Ball: Banana Blitz and WarioWare: Smooth Moves don't work with Controllers act as yet.
