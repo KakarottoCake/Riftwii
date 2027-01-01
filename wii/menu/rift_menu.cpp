@@ -10202,8 +10202,11 @@ static int MenuSource(FrontendState& state)
 		}
 		// The emulator games whose sources had no picture last time, a few
 		// notes at a time and after everything above, which shows something.
+		// The Names view downloads no covers: a batch read as it came on
+		// waits to be taken until a view with pictures is back.
+		const bool picturesShown = riftwii::wii::Settings().home_tiles != "names";
 		std::vector<std::string> lookAgain;
-		if (riftwii::wii::TakeEmulatorNoteCheck(lookAgain)) {
+		if (picturesShown && riftwii::wii::TakeEmulatorNoteCheck(lookAgain)) {
 			for (const std::string& id : lookAgain) {
 				if (CoverDownloadsOff(id) || std::find(coverQueue.begin(), coverQueue.end(), id) != coverQueue.end()) continue;
 				coverQueue.push_back(id);
@@ -10215,7 +10218,7 @@ static int MenuSource(FrontendState& state)
 				notesRead = notesDue = 0;
 			}
 		}
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && !noteQueue.empty() &&
+		if (picturesShown && !g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && !noteQueue.empty() &&
 		    !networkTaken() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
 			// Few enough that a launch or a download waiting for the thread
 			// gets it within a second.
