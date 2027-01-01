@@ -141,7 +141,10 @@ Two scripts on the card drive a run without hands on a controller:
   installed, into that emulated NAND, as a launch from it does; it fills
   in an existing emulated NAND and does not make a new one),
   `iosimages` (reads every installed IOS and logs which ones RiftWii
-  knows, [OWN_IOS.md](OWN_IOS.md)).
+  knows, [OWN_IOS.md](OWN_IOS.md)), `iosmemory <ios> [mismatch]` (starts an
+  unchanged copy of that installed IOS from MEM2 through a hooked next-IOS
+  call; `mismatch` changes one word of the copy so the installed IOS must
+  start instead, test builds only, [OWN_IOS.md](OWN_IOS.md)).
   For a two-player test, select the same game on both cards first (`disc`,
   `sd SMNE01` or `usb SMNE01`). Replace `launch` with `room host 53801`
   on one and `room join <host-ip>:53801 53802` on the other. Start the

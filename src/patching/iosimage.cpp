@@ -143,6 +143,10 @@ bool parse_ios_image(const std::uint8_t* data, std::size_t size, IosImage& out, 
     out.entry = be32(elf + 24);
     if (const KnownKernel* const known = recognize_kernel(out, elf)) {
         out.kernel = known->kernel;
+        out.module_call_at = known->module_call_at;
+        out.module_call = known->module_call;
+        out.next_ios_call_at = known->next_ios_call_at;
+        out.next_ios_call = known->next_ios_call;
         word_at(out, elf, known->game_mem2_end_at, out.game_mem2_end);
     }
     error.clear();

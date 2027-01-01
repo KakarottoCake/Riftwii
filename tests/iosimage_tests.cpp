@@ -98,6 +98,11 @@ void test_known_kernels() {
         EXPECT_TRUE(image.kernel == c.kernel);
         EXPECT_EQ(image.segments.size(), std::size_t(kSegments));
         EXPECT_EQ(image.game_mem2_end, 0x935E0000u);
+        // Where iosstart.cpp changes the kernel, and what it checks first.
+        EXPECT_EQ(image.module_call_at, 0xFFFF0000u + c.words.module_call_at);
+        EXPECT_EQ(image.module_call, c.words.module_call);
+        EXPECT_EQ(image.next_ios_call_at, 0xFFFF0000u + c.words.next_ios_call_at);
+        EXPECT_EQ(image.next_ios_call, c.words.next_ios_call);
         EXPECT_EQ(ios_image_problem(image), std::string());
     }
 }

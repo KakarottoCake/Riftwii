@@ -50,6 +50,10 @@ struct IosImage {
     // Where a known kernel ends the part of MEM2 a game may use; 0 for an
     // unknown one. IOS28 gives games more than the others.
     std::uint32_t game_mem2_end = 0;
+    // The two words of a known kernel that name routines it calls, and those
+    // routines (src/patching/iosimage.cpp says which); 0 for an unknown one.
+    std::uint32_t module_call_at = 0, module_call = 0;
+    std::uint32_t next_ios_call_at = 0, next_ios_call = 0;
 };
 
 // False, with the reason, for anything that is not an IOS image or whose

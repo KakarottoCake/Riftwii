@@ -25,6 +25,7 @@
 #include "gameextras.hpp"
 #include "ios_reload.hpp"
 #include "iosimages.hpp"
+#include "iosmemory.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
@@ -288,6 +289,28 @@ void RunAutorun() {
             }
         } else if (cmd == "iosimages") {
             ok = LogInstalledIosImages(error);
+        } else if (cmd == "iosmemory") {
+            // `iosmemory <ios> [mismatch]`: start an unchanged copy of the
+            // console's own IOS from MEM2 (docs/OWN_IOS.md); the "mismatch"
+            // switch changes one word of the copy so the installed IOS
+            // must start instead.
+            std::string ios_text, mode, extra;
+            words.next(ios_text);
+            words.next(mode);
+            char* end = nullptr;
+            const long ios = std::strtol(ios_text.c_str(), &end, 10);
+            if (ios_text.empty() || end == nullptr || *end != '\0' || ios < 3 || ios > 255) {
+                ok = false;
+                error = "iosmemory needs an IOS number (3 to 255)";
+            } else if (words.next(extra)) {
+                ok = false;
+                error = "iosmemory takes an IOS number and at most 'mismatch'";
+            } else if (!mode.empty() && mode != "mismatch") {
+                ok = false;
+                error = "iosmemory's only switch is 'mismatch'";
+            } else {
+                ok = StartIosFromMemory(static_cast<int>(ios), mode == "mismatch", error);
+            }
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();

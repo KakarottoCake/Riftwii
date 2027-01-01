@@ -85,6 +85,7 @@ target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
 target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motionplus.cpp src/net/wiinetconfig.cpp)
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
+target_sources(riftwii PRIVATE src/patching/iosstart.cpp)
 
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
 target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
@@ -726,6 +727,16 @@ if(BUILD_TESTING)
     target_sources(expand_tests PRIVATE tests/patch_files.cpp)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hidimport-test")
     set_tests_properties(hidimport PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hidimport-test")
+    # RiftWii's own IOS in memory (#718): a list apart, so that a suite added to the long one
+    # above does not clash with these.
+    foreach(suite iosstart)
+        add_executable(${suite}_tests tests/${suite}_tests.cpp)
+        target_link_libraries(${suite}_tests PRIVATE riftwii)
+        target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        add_test(NAME ${suite} COMMAND ${suite}_tests)
+        # Exit 77: this suite cannot run here (shown as skipped, not passed).
+        set_tests_properties(${suite} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
     # Keep the pre-rewrite engine as a host-only differential oracle. Both
     # executables use the same scenarios and emit address-free I/O transcripts.
     add_library(fs_reference STATIC tests/reference/rtfat.c tests/reference/rtfs.c)
