@@ -3333,14 +3333,14 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "The Rift Store is back, with a new list of apps"
-msgstr "Rift Store가 새 앱 목록으로 돌아왔습니다"
+msgid "GameCube games can have save states (see Options)"
+msgstr "게임큐브 게임에서 상태 저장을 쓸 수 있습니다 (옵션)"
 
-msgid "Fewer downloads fail because of the Wii's clock"
-msgstr "Wii 시계 때문에 실패하는 다운로드가 줄었습니다"
+msgid "The D-pad reaches every button in the menu"
+msgstr "십자 버튼으로 메뉴의 모든 버튼을 고를 수 있습니다"
 
-msgid "Questions while a game starts can be read again"
-msgstr "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다"
+msgid "Games start from Windows 11 and Mac shares too"
+msgstr "Windows 11과 Mac 공유 폴더에서도 게임이 시작됩니다"
 
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다"
@@ -6794,3 +6794,9 @@ msgstr "치트 1개"
 
 msgid "{1} cheats"
 msgstr "치트 {1}개"
+
+msgid "Save states"
+msgstr "상태 저장"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다."
