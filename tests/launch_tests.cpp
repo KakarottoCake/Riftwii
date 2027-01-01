@@ -1021,6 +1021,40 @@ static void test_mod_drive_copies() {
     EXPECT_EQ(shared.packages[1].package.options[0].selected, 1u);
     EXPECT_EQ(shared.selections().size(), 2u);
 
+    // The copy on the other drive must not bring A back after the player
+    // picks B from another pack that extends the same option.
+    for (std::size_t drive : {0u, 1u}) {
+        auto switched = copies;
+        switched.add("extra.xml", "sd:/riivolution/extra.xml", xml, nullptr);
+        EXPECT_TRUE(switched.set_enabled(drive, true));
+        EXPECT_TRUE(switched.cycle(drive, 0, 1));
+        EXPECT_EQ(switched.choice_name(drive, 0), "A");
+        EXPECT_TRUE(switched.set_enabled(1 - drive, true));
+        EXPECT_TRUE(switched.cycle(1 - drive, 0, -1));  // extra.xml, C
+        EXPECT_TRUE(switched.cycle(1 - drive, 0, -1));  // extra.xml, B
+        EXPECT_TRUE(switched.set_enabled(drive, true));
+        EXPECT_FALSE(switched.packages[1 - drive].enabled);
+        EXPECT_EQ(switched.choice_name(drive, 0), "B");
+        EXPECT_EQ(switched.packages[drive].package.options[0].selected, 0u);
+        EXPECT_EQ(switched.packages[2].package.options[0].selected, 2u);
+    }
+
+    // Enabling a single-choice copy normally selects its only choice.
+    // That convenience must not select it over another pack's explicit B.
+    auto simple = copies;
+    for (auto& copy : simple.packages) copy.package.options[0].choices.resize(1);
+    simple.add("extra.xml", "sd:/riivolution/extra.xml", xml, nullptr);
+    auto reopened = simple;
+    EXPECT_TRUE(simple.set_enabled(0, true));
+    EXPECT_TRUE(simple.set_enabled(1, true));
+    EXPECT_TRUE(simple.cycle(1, 0, 1));
+    EXPECT_TRUE(simple.cycle(1, 0, 1));
+    EXPECT_TRUE(simple.set_enabled(0, true));
+    EXPECT_EQ(simple.choice_name(0, 0), "B");
+    EXPECT_EQ(simple.packages[0].package.options[0].selected, 0u);
+    reopened.restore(simple.save());
+    EXPECT_EQ(reopened.choice_name(0, 0), "B");
+
     riftwii::LaunchModel paths;
     paths.add("alt @ USB", "usb:/apps/riivolution/screen.xml", xml, nullptr);
     paths.add("different", "sd:/riivolution/screen.xml", xml, nullptr);

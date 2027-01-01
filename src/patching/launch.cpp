@@ -32,13 +32,26 @@ std::string clean(std::string s) {
     return s;
 }
 
-// A one-option, one-choice package has no choice for the user to make.  Its
-// sole choice is the enabled state.  Keep this in one helper so live toggles
-// and restored legacy choices files get identical behaviour.
-void select_simple_choice_on_enable(LaunchPackage& package) {
+bool same_option(const Option& a, const Option& b) {
+    return a.id == b.id && a.section == b.section;
+}
+
+// A simple pack's only choice follows its switch, unless another pack
+// already supplies the selected choice for that shared option.
+void select_simple_choice_on_enable(LaunchPackage& package, const std::vector<LaunchPackage>& packages) {
     if (package.package.options.size() != 1) return;
     Option& option = package.package.options.front();
-    if (option.choices.size() == 1 && option.selected == 0) option.selected = 1;
+    if (option.choices.size() != 1 || option.selected != 0) return;
+    // Switching drives must not recreate a shared pick cleared by cycle().
+    if (package.other_copy != UINT16_MAX && !option.id.empty()) {
+        for (const LaunchPackage& other : packages) {
+            if (!other.enabled || &other == &package) continue;
+            for (const Option& pick : other.package.options) {
+                if (pick.selected && same_option(pick, option)) return;
+            }
+        }
+    }
+    option.selected = 1;
 }
 
 // For XML that does not parse: the game its <id> element names, read
@@ -356,7 +369,7 @@ bool LaunchModel::set_enabled(std::size_t package, bool enabled) {
     // exclusive or independently meaningful and must stay explicit.
     if (enabled) {
         if (p.other_copy != UINT16_MAX) packages[p.other_copy].enabled = false;
-        select_simple_choice_on_enable(p);
+        select_simple_choice_on_enable(p, packages);
     }
     return true;
 }
@@ -396,7 +409,7 @@ std::vector<LaunchModel::OptionRef> LaunchModel::merge_group(std::size_t package
             const Option& o = p.package.options[k];
             if (i == package && k == option) {
                 group.push_back({i, k});
-            } else if (i != package && o.id == self.id && o.section == self.section) {
+            } else if (i != package && same_option(o, self)) {
                 group.push_back({i, k});
                 break;  // one copy per pack
             }
@@ -431,7 +444,17 @@ bool LaunchModel::cycle(std::size_t package, std::size_t option, int direction) 
         }
         const std::size_t n = states.size();
         at = direction >= 0 ? (at + 1) % n : (at + n - 1) % n;
-        for (const OptionRef& r : group) packages[r.package].package.options[r.option].selected = 0;
+        for (const OptionRef& r : group) {
+            LaunchPackage& member = packages[r.package];
+            Option& current = member.package.options[r.option];
+            current.selected = 0;
+            // The other drive is hidden from this list. Its XML may order
+            // the options differently, so match the shared key, not the index.
+            if (member.other_copy == UINT16_MAX) continue;
+            for (Option& copy : packages[member.other_copy].package.options) {
+                if (same_option(copy, current)) copy.selected = 0;
+            }
+        }
         if (at != 0) {
             const OptionRef r = states[at].first;
             packages[r.package].package.options[r.option].selected = states[at].second;
@@ -862,7 +885,6 @@ void LaunchModel::restore(const std::string& text) {
         if (restored_enabled[i] < 0) continue;
         if (restored_enabled[i] != 0 && packages[i].for_disc) {
             packages[i].enabled = true;
-            select_simple_choice_on_enable(packages[i]);
         } else {
             // Package Off is non-destructive: leave every saved choice as it
             // was, including the one choice of a simple package.
@@ -873,6 +895,8 @@ void LaunchModel::restore(const std::string& text) {
     // second copy. Prefer the one with a real pick, then the newer record.
     for (std::size_t i = 0; i < packages.size(); ++i) {
         LaunchPackage& p = packages[i];
+        // All switches must be known before checking for a shared pick.
+        if (p.enabled && restored_enabled[i] > 0) select_simple_choice_on_enable(p, packages);
         if (!p.enabled || p.other_copy == UINT16_MAX || p.other_copy >= i) continue;
         LaunchPackage& other = packages[p.other_copy];
         if (!other.enabled) continue;
