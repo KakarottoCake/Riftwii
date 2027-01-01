@@ -1144,11 +1144,11 @@ T = {
         "O relatório era grande demais, então algumas partes ficaram de fora.",
         "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.": (
-        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo.",
-        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（うまくいかないときはmclo.gsかpaste.c-net.org）、リンクを知っている人なら誰でも読めます。",
-        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o mclo.gs ou o paste.c-net.org se isso falhar, onde qualquer pessoa com o link pode lê-lo.",
-        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su mclo.gs o paste.c-net.org se non riesce, dove chiunque abbia il link può leggerla."),
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.": (
+        "Incluye los registros y ajustes de RiftWii, el registro del plugin ProMote o PadMote si lo hay, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo.",
+        "RiftWiiのログと設定、ProMoteかPadMoteプラグインのログ（ある場合）、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（うまくいかないときはmclo.gsかpaste.c-net.org）、リンクを知っている人なら誰でも読めます。",
+        "Ele traz os registros e as configurações do RiftWii, o registro do plugin ProMote ou PadMote, se houver, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o mclo.gs ou o paste.c-net.org se isso falhar, onde qualquer pessoa com o link pode lê-lo.",
+        "Contiene i log e le impostazioni di RiftWii, il log del plugin ProMote o PadMote se c'è, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su mclo.gs o paste.c-net.org se non riesce, dove chiunque abbia il link può leggerla."),
     "RiftWii crashed last time": ("RiftWii se bloqueó la última vez", "前回RiftWiiがクラッシュしました", "O RiftWii travou da última vez", "L'ultima volta RiftWii si è bloccato"),
     "The game crashed last time": ("El juego se bloqueó la última vez", "前回ゲームがクラッシュしました", "O jogo travou da última vez", "L'ultima volta il gioco si è bloccato"),
     "The last launch failed": ("El último inicio falló", "前回の起動に失敗しました", "A última inicialização falhou", "L'ultimo avvio non è riuscito"),
@@ -2928,8 +2928,8 @@ KO = {
         "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
-        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "이곳에는 RiftWii의 로그와 설정, ProMote 또는 PadMote 플러그인의 로그(있는 경우), 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
     "RiftWii crashed last time":
         "지난번에 RiftWii가 충돌했음",
     "The game crashed last time":
@@ -4621,8 +4621,8 @@ FR = {
         "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
-        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien.",
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii, et celui du plugin ProMote ou PadMote s'il existe. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien.",
     "RiftWii crashed last time":
         "RiftWii a planté la dernière fois",
     "The game crashed last time":
@@ -7774,6 +7774,23 @@ KO.update({
 })
 FR.update({
     "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin et libogc // fonctionnement de l'Adaptateur haut débit de la GameCube, pour le jeu en LAN ; consultés comme documentation, aucun code copié.",
+})
+
+# ProMote's behavior reference (GameCube games' Bluetooth), shown with the
+# other credits.
+T.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": (
+        "ProMote de yossariano, basado en fakemote de xerpi (GPL-2.0) // cómo se conecta en los juegos de GameCube un mando que se hace pasar por un mando de Wii; consultado como documentación, no se copió código.",
+        "ProMote：yossariano、元はxerpiのfakemote（GPL-2.0） // Wiiリモコンのかわりになるコントローラーが、ゲームキューブのゲームで接続する動きを参照しました。資料として読んだだけで、コードはコピーしていません。",
+        "ProMote de yossariano, baseado no fakemote de xerpi (GPL-2.0) // como um controle que se passa por um Wii Remote se conecta nos jogos de GameCube; consultado como documentação, nenhum código foi copiado.",
+        "ProMote di yossariano, basato su fakemote di xerpi (GPL-2.0) // come si collega nei giochi GameCube un controller che si presenta come un telecomando Wii; consultato come documentazione, nessun codice copiato.",
+    ),
+})
+KO.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": "ProMote(yossariano 제작, xerpi의 fakemote 기반, GPL-2.0) // Wii 리모컨을 대신하는 컨트롤러가 게임큐브 게임에서 연결되는 방식을 문서로 참고했습니다. 코드는 복사하지 않았습니다.",
+})
+FR.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": "ProMote de yossariano, issu de fakemote de xerpi (GPL-2.0) // connexion dans les jeux GameCube d'une manette qui se fait passer pour une télécommande Wii ; consulté comme documentation, aucun code copié.",
 })
 
 # The ES fallback's behavior reference, shown with the other credits.
@@ -15190,8 +15207,8 @@ MORE["ru"] = {
         "Отчет был слишком большим, поэтому некоторые его части были исключены.",
     "Report sent":
         "Отчёт отправлен",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
-        "Он содержит журналы и настройки RiftWii, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его.",
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Он содержит журналы и настройки RiftWii, журнал плагина ProMote или PadMote, если он есть, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его.",
     "RiftWii crashed last time":
         "В прошлый раз произошёл сбой RiftWii",
     "The game crashed last time":
@@ -18909,6 +18926,11 @@ MORE["ru"].update({
         "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим.",
     "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.":
         "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
+})
+
+MORE["ru"].update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.":
+        "ProMote от yossariano, на основе fakemote от xerpi (GPL-2.0) // как в играх GameCube подключается контроллер, выдающий себя за пульт Wii; использовано как документация, код не копировался.",
 })
 
 # GameCube games' Save states (runtime/gc/gc_state.h).
