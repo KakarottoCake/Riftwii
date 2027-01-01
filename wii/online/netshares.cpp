@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netshares.hpp"
 
+#include "entropy.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
 #include "textfile.hpp"
@@ -73,6 +74,23 @@ public:
     void close() override { socket_.close(); }
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
+    // The TLS pool: the Wii has no random source of its own. When it is
+    // not seeded the login fails with its "no random numbers" error
+    // rather than send a key someone could guess. No more than the key
+    // exchange asks for. Each take renews the card's seed file
+    // (entropy.hpp has no way to take bytes without that write), once per
+    // SMB login.
+    bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        if (!EntropySeeded()) {
+            logf("SMB login: only the clock, the console's ID and its nickname are behind the random "
+                 "numbers: the card has no marked seed file (none, an old one, or one made from those "
+                 "alone), and no saved network connection or paired Wii Remote could be read (or there "
+                 "was no memory or CONF_Init failed), so the key exchange is refused\n");
+            return false;
+        }
+        EntropyTake(out, length);
+        return true;
+    }
 
 private:
     SocketTransport socket_;
@@ -211,6 +229,12 @@ void test_share() {
                 case netshare::ConnectFailure::UnsupportedSecurity:
                     g_test_result.failure = ShareTestFailure::Other;
                     break;
+                case netshare::ConnectFailure::Signing:
+                    g_test_result.failure = ShareTestFailure::Signing;
+                    break;
+                case netshare::ConnectFailure::RandomSource:
+                    g_test_result.failure = ShareTestFailure::Random;
+                    break;
                 default:
                     g_test_result.failure = ShareTestFailure::Protocol;
                     break;
@@ -220,7 +244,10 @@ void test_share() {
             if (netshare::discover(client, g_test_address, games, error, share_log, nullptr, NetCancelRequested)) {
                 g_test_result.games = games.size();
             } else {
-                g_test_result.failure = ShareTestFailure::Folder;
+                // A reply that failed its signature is not a folder the
+                // player can fix.
+                g_test_result.failure = client.signing_failed() ? ShareTestFailure::Signing
+                                                                : ShareTestFailure::Folder;
             }
         }
         client.disconnect();

@@ -78,7 +78,7 @@ void PauseOgg(int pause);
  * OGG_STATUS_RUNNING
  * OGG_STATUS_ERR    -> not initialized
  * OGG_STATUS_PAUSED
- * OGG_STATUS_EOF    -> player stopped by End Of File
+ * OGG_STATUS_EOF    -> a song that plays once has been heard to its end
  ***************************************************************************/
 int StatusOgg();
 
