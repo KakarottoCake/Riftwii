@@ -109,6 +109,7 @@ headers, generated data and assets with the code that uses them.
 | `plugins/` | The plugins' sources (`docs/PLUGINS.md`): `plugin.ld` (their link), `common/` (a C++ plugin's runtime, `rwpruntime.cpp`: `new`, `delete`, the C library's names on the host table, the throws that cannot be; `rwpzstd.cpp`: Zstandard through the loader's decoder), `gamecube/` (the GameCube loader, built twice into `gamecube` and the netplay-only `gcnet`, each carrying its own `runtime/gc` blobs), `ctgpr/` (the native CTGP-R launch's planning), `appstore/` (the app store's pages and downloads), `netplay/` (the Netplay rooms menu), `wiinet/` (Wii netplay's launch-time session, save transfer and hook install) |
 | `Makefile.bearssl` | BearSSL for the Wii (https for the update check and problem reports) |
 | `Makefile.channel` | The Wii Menu channel and its installer |
+| `Makefile.sdbuffer` | A copy of libogc with its SD driver's start-up buffer aligned, linked by `Makefile.wii` and `Makefile.channel` ([MEMORY.md](MEMORY.md), "The SD card's start-up buffer") |
 | `hbc/` | The Homebrew Channel files: `meta.xml` (name, version), `icon.png`, `music.ogg` (the menu's music) |
 | `release/` | The next release's texts, filled in by `.github/workflows/release.yml` (`docs/DEVELOPING.md`, Releasing): `notes.md` (GitHub's release notes), `discord.md` (the testers' message), `zip/` (the zip's README.txt, SOURCE.txt and folder notes) |
 | `AGENTS.md` | Build, test, style and coordination rules for agents |
@@ -579,7 +580,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `issue_triage_tests.py` checks how new issues and pull requests are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`; `sd_buffer_tests.py` checks `tools/check_sd_buffer.py`; `issue_triage_tests.py` checks how new issues and pull requests are labelled. `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
@@ -598,6 +599,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `dol_stash.py` | Adds the start-up stash (translations, GPL) to `riftwii.dol` above its BSS, at the heap's start past the buffers `wii/core/mem1tail.ld` pins (`docs/MEMORY.md`) |
 | `split_po.py` | Splits `wii/lang/*.po` for the start-up stash: the English lines once (`msgids.zst`), each language's translations alone (`<lang>.str.zst`); checks every file lists the same entries. `wii/core/i18n.cpp` pairs them up again |
 | `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside the buffers that need no starting contents (`wii/core/mem1tail.h`); prints how much the DOL can still grow before the buffers after it reach their ceiling, and fails under 2 KiB |
+| `check_sd_buffer.py` | Fails the Wii and channel builds unless the SD driver's start-up buffer is on a 64-byte boundary, where it can't cross a 4 KiB line (`Makefile.sdbuffer`) |
 | `check_ingame_mem1.py` | Fails the Wii build when the in-game blobs a launch can stack in MEM1 (the heaviest ordinary launch, and Twilight Princess's) take more than their cap |
 | `check_pad_stack.py` | Fails the runtime build when a pad build's hook takes more of the game's stack than its limit: each hook's deepest path, from the linked build's frames (`-fstack-usage`, LTO's included) |
 | `pad_segments.py` | Runs in the runtime build for each pad build: finds the words a launch must correct when it leaves a droppable segment out (WPADGetInfoAsync's hook, WPADRead's, KPADGetUnifiedWpadStatus's, the Wii's own ports' code), fails the build on a reference into a segment it can't correct, checks the close-up against links without the segments and appends its table ([PLUGINS.md](PLUGINS.md#the-pads-plugin)) |
