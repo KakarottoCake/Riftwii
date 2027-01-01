@@ -619,6 +619,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.gc_card_name = state.model.game.gc_card_name;
     extras.gc_lan = state.model.game.gc_lan;
     extras.gc_lan_host = state.model.game.gc_lan_host;
+    extras.gc_save_states = state.model.game.gc_save_states;
     extras.video = effective_video(state.model.game, Settings());
     extras.language = effective_game_language(state.model.game, Settings());
     extras.server = effective_wfc_server(state.model.game, Settings());

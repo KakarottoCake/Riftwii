@@ -222,6 +222,7 @@ struct LaunchExtras {
     // (CodeRabbit on #797). Empty: the launch reads the game's file.
     std::string gc_lan;
     std::string gc_lan_host;
+    std::string gc_save_states;  // the page's Save states, likewise
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode

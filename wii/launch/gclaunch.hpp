@@ -46,6 +46,7 @@ struct GcImage {
     bool screen_offset_set = false;  // the game is told the Wii's screen position
     int screen_offset = 0;           // that position, -32 to 32 (the Wii's IPL.DH)
     std::uint32_t volume_boost_db = 0;  // its Volume boost: 0, 3 or 6 dB louder
+    bool save_states = false;           // its Save states: L, R, Z and Up or Down in the game
     std::string lan_mode = "off";       // "off", "lan", "host" or "join" (the game's LAN play option)
     std::string lan_host{};             // host IPv4 or host name (optional :port), or a room code, for "join"
     std::uint8_t disc_rev = 0;          // the header's revision byte, once the launch has read it
