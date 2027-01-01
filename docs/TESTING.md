@@ -98,8 +98,8 @@ For things that worked, a short "works" with the game, where it ran from
   Then Widescreen menu on 4:3 gives the menu itself the bars; a Wii game
   with Aspect ratio 16:9, the Homebrew Channel and the Wii Menu started
   from it don't have them.
-- [ ] **Themes** (Settings > Theme): Default, Midnight, Bookshelf and
-  Indigo, each with its own colours and pictures (and music, where it has
+- [ ] **Themes** (Settings > Theme): Default, RiftWii, Midnight,
+  Bookshelf and Indigo, each with its own colours and pictures (and music, where it has
   some). Theme updates come with app updates.
 - [ ] **Transitions**: opening a game, Settings and a channel zooms and
   slides smoothly, with no freeze.

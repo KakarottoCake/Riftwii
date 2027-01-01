@@ -7,7 +7,7 @@
 #include <string>
 
 // The list of homebrew apps RiftWii can download (docs/APPSTORE.md):
-// apps.json on riftwii.github.io, schema 1,
+// apps.json, published by the RiftWii/store repository, schema 1,
 //
 //   {"schema":1,"generated":"YYYY-MM-DD","apps":[{"id","name","author",
 //    "version","released","category","description","license","page",
@@ -24,17 +24,19 @@
 // one block of MEM2, as the theme list does (themelist.hpp).
 namespace riftwii {
 
-constexpr const char* kAppListUrl = "https://riftwii.github.io/apps/apps.json";
+// The store has a name of its own, so its list can move to another server
+// without a new RiftWii.
+constexpr const char* kAppListUrl = "https://apps.riftwii.com/apps.json";
+constexpr const char* kAppIconsUrl = "https://apps.riftwii.com/icons/";
 // The Riivolution mods from GameBanana (docs/MODS.md, tools/mod_list.py):
 // the same schema, each entry with "kind":"mod". A game's Mods page opens
 // the store on this list, showing that game's mods.
-// Straight from riftwii.com, where riftwii.github.io redirects.
 constexpr const char* kModListUrl = "https://riftwii.com/mods/mods.json";
 // A mod's category key; only mods may have it.
 constexpr const char* kModCategory = "mods";
 // The game IDs a mod's XML names ("RMG", "SMNE"), at most this many.
 constexpr std::size_t kModMaxGames = 4;
-constexpr const char* kAppSiteUrl = "https://riftwii.github.io/";
+constexpr const char* kModIconsUrl = "https://riftwii.github.io/mods/icons/";
 
 constexpr std::size_t kAppListMaxBytes = 2u << 20;
 constexpr std::size_t kAppListMaxApps = 1000;

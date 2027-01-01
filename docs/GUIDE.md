@@ -282,6 +282,8 @@ once you have played something, **Recently played**, then
 an app and press the star on its Start question (**1** on a Wii Remote,
 **Y** on a Classic or GameCube controller, **X** on the Wii U GamePad).
 Press it again to remove the app; a filled star means it is a favorite.
+With the D-pad, press **Up** to light the star, **A** to press it, and
+**Down** to leave it.
 **Minus** and
 **Plus** turn to the previous and next page of games (the arrows at the
 sides and the D-pad at a page's edge do too). **L/R** also turn pages on
@@ -319,7 +321,18 @@ see the cover up close (**Y** or **Z** on a GameCube controller, **Y** or
 stick); press the same again, A or B to put it back. Pointing at
 anything else, those buttons stay the view and settings buttons.
 To look for new games on the drives, use Settings > Drives > Look for
-games again (or X on a GameCube controller). RiftWii remembers the view
+games again (or X on a GameCube controller).
+
+Every button on Home can be reached with the D-pad alone. Press **Down**
+from the bottom row of games (or from a game with none below it) to light
+the buttons on the bar: Show, Layout, Rift Store, Search and Settings.
+**Left** and **Right** move along them, **A** presses one and **Up** goes
+back to the game you left. A held Down stops at the bottom row, so press it
+again to reach the bar. On the shelf, the carousel and 3D covers, Down goes
+straight to the bar. When there are no games to show, any direction lights
+it. Pointing at the screen puts the bar out.
+
+RiftWii remembers the view
 and opens on the last game
 you played, as soon as the drive that game is on has been read, unless you have already
 pressed a button or moved the stick (Settings > Home > Home starts on > First page opens on page 1
@@ -392,8 +405,8 @@ order*, the same as Settings > Home > Home order). Point at one or move
 with the D-pad and press **A** to choose; **B** closes without changing
 anything. The current layout and order are marked when the picker opens. Classic
 Controller **ZR**, Wii U GamePad **R**, and a USB keyboard's **F2** open
-it too. GameCube L/R keep their page and letter controls; use the control-stick
-pointer to press Layout. In Channels, Layout and Search sit on the bottom
+it too. GameCube L/R keep their page and letter controls; use the D-pad or
+the control-stick pointer to press Layout. In Channels, Layout and Search sit on the bottom
 bar beside the filter and settings buttons. A change keeps the same game
 focused and is saved to the SD card.
 On Home, press **1 and 2** together on a Wii Remote to step
@@ -406,7 +419,7 @@ when you let go of it.
 On the **shelf**, your games stand as boxes, spine out. The one you're
 on slides out and turns to show its front; Left and Right move along the
 shelf (hold one to speed up), Minus and Plus step one game, and A opens
-the game. Up or Down turns the box round to show its back. Point at a
+the game. **Up** turns the box round to show its back. Point at a
 box and press **1** or **2** to see it up close, as in the Covers view
 (its back, if you turned it round). With the
 pointer, point at a spine (it lifts), press A to pull that box out, and
@@ -455,9 +468,12 @@ game's name. Pick a game and its full banner plays, as the Wii Menu opens
 a channel: **Start** (A on it, or Start on a GameCube controller) plays
 the game with the mods and settings already chosen for it, **Settings**
 (or 2) opens the game's page to change them (B there comes back to the
-banner), the star in the top right corner (or 1) makes it a favourite,
+banner), the star between them (or 1) makes it a favourite,
 the arrows (or + and -, or Left and Right) go to the game after or
-before, and B or HOME return to Home. Each game's banner is read from its image the first time its page
+before, and B or HOME return to Home. With the D-pad, press **Down** or
+**Up** to light Start; Left and Right then move between Settings, the star
+and Start, A presses the lit one, and Up goes back to changing games
+(+ and - still change games meanwhile). Each game's banner is read from its image the first time its page
 of tiles is shown (a moment per game) and kept in `sd:/riftwii/banners`.
 For ISO and WBFS games RiftWii decrypts it with your Wii's own key, read
 from the console while it runs; nothing like it ships with RiftWii or is
@@ -584,7 +600,8 @@ USB drive: choose another Saves option on its page.
   values you filled in stay). Tick the ones you want; **Use cheats**
   turns them all on or off. To find one in a long list, press the
   magnifier at the top (or 1, Classic Controller Y, GameCube Y, GamePad
-  X) and type words of its name: only the matching cheats show, and Back
+  X, or press Up from the top of the list and then A) and type words of
+  its name: only the matching cheats show, and Back
   brings the whole list back. The list is a plain text file,
   `sd:/riftwii/cheats/<ID>.txt`, in the format other loaders use, so you
   can add your own on a computer. Codes with values to fill in (`XXXX`)
@@ -788,7 +805,8 @@ changes at once.
   most players never need: system software (cIOS), the emulated NAND's
   folder and contents, debugging and network packs. It is remembered.
 - **Search**: the magnifier at the top right (or **1**, **Y**
-  on a Classic or GameCube controller) searches every setting by name,
+  on a Classic or GameCube controller, or **Up** from the top section or
+  row and then **A**; Down goes back) searches every setting by name,
   what it does and words like *memory card* or *video*. The results are
   the rows themselves, each with its section, and change as they do on
   their page; advanced settings are found too.
@@ -843,7 +861,8 @@ changes at once.
   Leaving Settings, RiftWii offers to restart its menu to show it (once,
   for the theme and the font together). The choice is
   saved as `theme = <folder>` in `sd:/riftwii/settings.txt`
-  (`theme = default` for the default). The zip comes with three:
+  (`theme = default` for the default). The zip comes with four:
+  *RiftWii* (the website's look: blue and violet clouds on a starry sky),
   *Midnight* (dark), *Bookshelf* (a light wooden bookcase: your covers
   stand on its shelves, with paper panels) and *Indigo* (indigo and violet
   glass on a fine dark grid, gold for what is lit). More in
@@ -1104,6 +1123,11 @@ in the Channels view. Those USB Loader GX keeps in an emulated NAND on
 the SD card (its channel folder, `sd:/nands/01` unless you changed it)
 are there too, badged **SD**. **Settings > Home > Games from > Wii channels**
 shows only these.
+
+A channel you delete on the Wii Menu leaves Home too, once RiftWii has
+looked for games, unless the SD card or USB drive has a copy of it. With
+**Look for games at start** off, it goes when you open it or use **Look
+for games again**.
 
 Homebrew channels (forwarders such as Nintendont's, and loaders) stay off
 Home. For a channel GameTDB's title list does not name, RiftWii reads its
@@ -1857,7 +1881,9 @@ Bros. Brawl and others), its controllers fill the ports that have no
 controller plugged in, rumble included. Its controllers work the RiftWii
 menu too, like a GameCube controller in the Wii's own ports.
 **Test USB controllers** shows what each port reports before you
-start a game.
+start a game. On that page, Left and Right on a Wii Remote, Classic
+Controller or Wii U GamePad light the two buttons and A presses one; a
+GameCube or USB controller's don't, as you are trying those out.
 
 **Check each cIOS** on that page restarts RiftWii and asks IOS 58 and
 every installed d2x cIOS whether it sees the adapter where it is plugged
@@ -2290,7 +2316,10 @@ A Wii Remote (pointer or D-pad), Classic Controller or GameCube
 controller, with the same button names on all of them. The GameCube
 control stick and the Classic Controller's left stick move a pointer
 like a Wii Remote's; the D-pad moves the highlight. With no pointer on
-screen, only the highlighted tile or row answers to A.
+screen, only the highlighted tile, row or button answers to A, and the D-pad
+reaches every button, with two exceptions: the buttons on the **Test USB
+controllers** page with a GameCube or USB controller, and the second
+button of a question that can't be undone, which **+** presses.
 
 In a question box, **+** (**Start** on a GameCube controller) presses
 the first button, as A does: Start on a homebrew app's question starts
@@ -2398,10 +2427,10 @@ choice in Settings; a version that had it set to either still updates to
 the newest release.
 
 An update from inside RiftWii also brings the themes that come with it
-(Bookshelf, Indigo, Midnight) and the channel installer
+(RiftWii, Bookshelf, Indigo, Midnight) and the channel installer
 (`apps/riftwii_channel`) up to date, the first time the new version starts
 online. Themes you made or downloaded and your `music.ogg` are left alone;
-changes you made to Bookshelf, Indigo or Midnight themselves are replaced,
+changes you made to RiftWii, Bookshelf, Indigo or Midnight themselves are replaced,
 so copy such a theme to a folder of its own name first.
 
 When the update is in place, **Restart** starts the new RiftWii at once

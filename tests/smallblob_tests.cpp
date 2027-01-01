@@ -3,6 +3,7 @@
 // Frozen pre-rewrite code is the oracle for reports, files and IOS jobs.
 #include "rtshot.h"
 #include "rtfault.h"
+#include "fault/fault_hook.h"
 #include "fixtures/small-blobs/legacy_rtshot.h"
 #include "fixtures/small-blobs/legacy_rtfault.h"
 #include "smallblob_model.h"
@@ -188,12 +189,12 @@ void test_freeze_watch(void* memory) {
         return trace.requests != 0;
     };
     const std::uint32_t late = 0xF0000000u;  // the time base wraps on the way
-    check(!recorded({0, 0, 1503, late, late + 30u * kSecond - 1u, 0}), "Not yet 30 seconds");
-    check(!recorded({1, 0, 1503, late, late + 31u * kSecond, 0}), "Something was recorded before");
-    check(!recorded({0, 1, 1503, late, late + 31u * kSecond, 0}), "Sharing has ended");
-    check(!recorded({0, 0, 0, late, late + 31u * kSecond, 0}), "No update yet");
-    check(!recorded({0, 0, 1503, late, late + 31u * kSecond, 1}), "The game thread's own read");
-    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0}), "30 seconds without an update");
+    check(!recorded({0, 0, 1503, late, late + 30u * kSecond - 1u, 0, 0}), "Not yet 30 seconds");
+    check(!recorded({1, 0, 1503, late, late + 31u * kSecond, 0, 0}), "Something was recorded before");
+    check(!recorded({0, 1, 1503, late, late + 31u * kSecond, 0, 0}), "Sharing has ended");
+    check(!recorded({0, 0, 0, late, late + 31u * kSecond, 0, 0}), "No update yet");
+    check(!recorded({0, 0, 1503, late, late + 31u * kSecond, 1, 0}), "The game thread's own read");
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 0}), "30 seconds without an update");
     check(trace.step == 6, "The record reached the NAND");
     rtfault_record record;
     std::memcpy(&record, trace.record, sizeof(record));
@@ -205,6 +206,19 @@ void test_freeze_watch(void* memory) {
     check(record.reserved[RTFAULT_FREEZE_CHIP] == 0x1Eu && record.reserved[RTFAULT_FREEZE_THREAD] == 0x10B2u &&
               record.reserved[RTFAULT_FREEZE_THREAD + 2] == 0x10B7u &&
               record.reserved[RTFAULT_FREEZE_THREAD + 3] == 0x10BCu, "The chip and what the thread waits on");
+    check(record.frames[RTFAULT_FP_MARK] == (RTFAULT_FP_MAGIC | RTFAULT_FP_VALID) &&
+              record.frames[RTFAULT_FP_OWNER] != record.reserved[RT_FAULT_WATCH_THREAD], "Another context owns FP");
+    for (unsigned i = 0; i < 4; ++i) {
+        check(record.frames[RTFAULT_FP_VALUES + i] == 0x1024u + i, "Saved f0 and f1");
+        check(record.frames[RTFAULT_FP_VALUES + 4 + i] == 0x105Eu + i, "Saved f29 and f30");
+    }
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 1}), "Freeze with live registers");
+    std::memcpy(&record, trace.record, sizeof(record));
+    check(record.frames[RTFAULT_FP_OWNER] == record.reserved[RT_FAULT_WATCH_THREAD], "Game owns FP");
+    check(record.frame_count == RTFAULT_FP_MARK && record.frames[RTFAULT_FP_MARK - 1] == 0x80010034u &&
+              record.frames[RTFAULT_FP_MARK] == (RTFAULT_FP_MAGIC | RTFAULT_FP_VALID), "Only the stack tail is reused");
+    for (unsigned i = 0; i < 8; ++i)
+        check(record.frames[RTFAULT_FP_VALUES + i] == 0x2000u + i, "Live FP values");
 }
 void test_stub() {
     stub_model_trace current{}, old{};
