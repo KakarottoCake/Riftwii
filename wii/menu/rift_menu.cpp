@@ -1128,7 +1128,8 @@ public:
 		}
 		const float swell = swell_.Advance(true);
 		const skin::Tex* ring = keys_.LitIsRound() ? skin::RoundFocus(lit->GetWidth()) : nullptr;
-		if (ring) {
+		// Without data (MEM2 was full at start), the tile's frame still shows.
+		if (ring && ring->data) {
 			// Grows as the button does (GuiButton::Draw), which would
 			// otherwise cover most of the ring.
 			skin::Draw(*ring, lit->GetLeft() + (lit->GetWidth() - ring->w) / 2.0f,
