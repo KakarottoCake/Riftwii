@@ -6091,9 +6091,9 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"The Rift Store is back, with a new list of apps",
-	"Fewer downloads fail because of the Wii's clock",
-	"Questions while a game starts can be read again",
+	"GameCube games can have save states (see Options)",
+	"The D-pad reaches every button in the menu",
+	"Games start from Windows 11 and Mac shares too",
 };
 
 static std::string WhatsNewText()

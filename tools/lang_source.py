@@ -6596,19 +6596,19 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "The Rift Store is back, with a new list of apps": ("La Rift Store ha vuelto, con una nueva lista de apps", "Rift Storeが新しいアプリ一覧で再開しました", "A Rift Store voltou, com uma nova lista de apps", "Il Rift Store è tornato, con una nuova lista di app"),
-    "Fewer downloads fail because of the Wii's clock": ("Menos descargas fallan por el reloj de la Wii", "Wiiの時計が原因のダウンロード失敗が減りました", "Menos downloads falham por causa do relógio do Wii", "Meno download falliscono per l'orologio della Wii"),
-    "Questions while a game starts can be read again": ("Las preguntas al iniciar un juego se leen de nuevo", "ゲーム起動中の質問がまた読めるようになりました", "As perguntas ao iniciar um jogo voltaram a ser legíveis", "Le domande all'avvio di un gioco si leggono di nuovo"),
+    "GameCube games can have save states (see Options)": ("Los juegos de GameCube tienen estados guardados (ver Opciones)", "ゲームキューブのゲームでステートセーブが使えます（オプション）", "Os jogos de GameCube têm estados salvos (veja Opções)", "I giochi GameCube hanno gli stati salvati (vedi Opzioni)"),
+    "The D-pad reaches every button in the menu": ("La cruceta llega a todos los botones del menú", "十字ボタンでメニューのすべてのボタンを選べます", "O direcional alcança todos os botões do menu", "La croce raggiunge tutti i pulsanti del menu"),
+    "Games start from Windows 11 and Mac shares too": ("Los juegos también se inician desde carpetas de Windows 11 y Mac", "Windows 11やMacの共有フォルダーからもゲームを起動できます", "Os jogos também iniciam de pastas do Windows 11 e do Mac", "I giochi partono anche da cartelle di Windows 11 e Mac"),
 })
 KO.update({
-    "The Rift Store is back, with a new list of apps": "Rift Store가 새 앱 목록으로 돌아왔습니다",
-    "Fewer downloads fail because of the Wii's clock": "Wii 시계 때문에 실패하는 다운로드가 줄었습니다",
-    "Questions while a game starts can be read again": "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다",
+    "GameCube games can have save states (see Options)": "게임큐브 게임에서 상태 저장을 쓸 수 있습니다 (옵션)",
+    "The D-pad reaches every button in the menu": "십자 버튼으로 메뉴의 모든 버튼을 고를 수 있습니다",
+    "Games start from Windows 11 and Mac shares too": "Windows 11과 Mac 공유 폴더에서도 게임이 시작됩니다",
 })
 FR.update({
-    "The Rift Store is back, with a new list of apps": "Le Rift Store est de retour, avec une nouvelle liste d'apps",
-    "Fewer downloads fail because of the Wii's clock": "Moins de téléchargements échouent à cause de l'horloge",
-    "Questions while a game starts can be read again": "Les questions au lancement d'un jeu sont à nouveau lisibles",
+    "GameCube games can have save states (see Options)": "Les jeux GameCube ont des états sauvegardés (voir Options)",
+    "The D-pad reaches every button in the menu": "La croix atteint tous les boutons du menu",
+    "Games start from Windows 11 and Mac shares too": "Les jeux se lancent aussi depuis un partage Windows 11 ou Mac",
 })
 
 T.update({
@@ -16598,12 +16598,12 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "The Rift Store is back, with a new list of apps":
-        "Rift Store снова работает, с новым списком программ",
-    "Fewer downloads fail because of the Wii's clock":
-        "Меньше загрузок срывается из-за часов Wii",
-    "Questions while a game starts can be read again":
-        "Вопросы при запуске игры снова можно прочитать",
+    "GameCube games can have save states (see Options)":
+        "В играх GameCube есть сохранения состояния (в настройках игры)",
+    "The D-pad reaches every button in the menu":
+        "Крестовиной можно выбрать любую кнопку меню",
+    "Games start from Windows 11 and Mac shares too":
+        "Игры запускаются и из папок Windows 11 и Mac",
     "Channel background":
         "Фон канала",
     "White":
