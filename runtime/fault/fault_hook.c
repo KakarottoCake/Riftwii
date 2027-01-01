@@ -229,6 +229,16 @@ FREEZE_WATCH static void note_freeze(struct rtfault_record* record, const uint32
     own[RTFAULT_FREEZE_THREAD + 3u] = thread[THREAD_MUTEX];
 }
 
+/* The start of memory as the crash left it (rtfault.h). */
+static void note_low_memory(struct rtfault_record* record) {
+    const volatile uint32_t* low = (const volatile uint32_t*)(uintptr_t)0x80000000u;
+    uint32_t i;
+    record->reserved[RTFAULT_LOW_MARK] = RTFAULT_LOW_MAGIC;
+    for (i = 0; i < RTFAULT_LOW_HEAD_WORDS; ++i) record->reserved[RTFAULT_LOW_HEAD + i] = low[i];
+    low += RTFAULT_LOW_SYSTEM_OFFSET / 4u;
+    for (i = 0; i < RTFAULT_LOW_SYSTEM_WORDS; ++i) record->reserved[RTFAULT_LOW_SYSTEM + i] = low[i];
+}
+
 void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t* context, uint32_t dsisr,
                         uint32_t dar) {
     struct rt_fault_state* st = (struct rt_fault_state*)(uintptr_t)c->state;
@@ -240,6 +250,8 @@ void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t
     for (i = 0; i < RTFAULT_VERSION_BYTES; ++i) st->record.riftwii[i] = c->version[i];
     if (exception == RTFAULT_FREEZE)
         note_freeze(&st->record, (const uint32_t*)(uintptr_t)c->watch, context);
+    else
+        note_low_memory(&st->record);
     save(c, st);
 }
 
