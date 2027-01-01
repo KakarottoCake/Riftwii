@@ -102,6 +102,19 @@ static void fault_time_base(uint32_t* hi, uint32_t* lo) {
  * while one runs. */
 static uint32_t current_context(void) { return *(volatile uint32_t*)0x800000D4u; }
 
+static uint32_t fp_owner(void) { return *(volatile uint32_t*)0x800000D8u; }
+
+/* The SDK saves the owner's registers only when another context needs
+ * them. With interrupts already masked, enable stores without triggering
+ * the unavailable exception or changing ownership. */
+static inline void store_live_fp(uint32_t* values) {
+    uint32_t msr;
+    __asm__ volatile("mfmsr %0" : "=r"(msr));
+    __asm__ volatile("mtmsr %0; isync; stfd 0,0(%1); stfd 1,8(%1); "
+                     "stfd 29,16(%1); stfd 30,24(%1); mtmsr %2; isync"
+                     : : "r"(msr | 0x2000u), "b"(values), "r"(msr) : "memory");
+}
+
 /* The command processor's status: which of its parts are idle, and whether
  * it stopped at a breakpoint (YAGCD, 5.1). */
 static uint32_t chip_status(void) { return *(volatile uint16_t*)0xCC000000u; }
@@ -190,8 +203,24 @@ static void save(struct rt_fault_context* c, struct rt_fault_state* st) {
 #define THREAD_MUTEX 0xBCu
 
 /* What a freeze's record says beside the registers (rtfault.h). */
-FREEZE_WATCH static void note_freeze(uint32_t* own, const uint32_t* watch, const uint32_t* thread) {
+FREEZE_WATCH static void note_freeze(struct rtfault_record* record, const uint32_t* watch, const uint32_t* thread) {
+    uint32_t* own = record->reserved;
+    uint32_t* values = record->frames + RTFAULT_FP_VALUES;
+    const uint32_t owner = fp_owner();
     uint32_t i;
+    if (record->frame_count > RTFAULT_FP_MARK) record->frame_count = RTFAULT_FP_MARK;
+    record->frames[RTFAULT_FP_OWNER] = owner;
+    if (owner == (uint32_t)(uintptr_t)thread) {
+        record->frames[RTFAULT_FP_MARK] = RTFAULT_FP_MAGIC | RTFAULT_FP_VALID;
+        store_live_fp(values);
+    } else {
+        /* A context that has never been saved can still hold old data. */
+        record->frames[RTFAULT_FP_MARK] = RTFAULT_FP_MAGIC | (thread[RTFAULT_CTX_MODE_STATE] & RTFAULT_FP_VALID);
+        for (i = 0; i < 4u; ++i) {
+            values[i] = thread[RTFAULT_CTX_FPR + i];
+            values[4u + i] = thread[RTFAULT_CTX_FPR + 2u * 29u + i];
+        }
+    }
     for (i = 0; i < RTFAULT_FREEZE_WATCH_WORDS; ++i) own[RTFAULT_FREEZE_WATCH + i] = watch[i];
     own[RTFAULT_FREEZE_CHIP] = chip_status();
     own[RTFAULT_FREEZE_THREAD] = thread[THREAD_STATE];
@@ -210,7 +239,7 @@ void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t
     rtfault_fill(&st->record, exception, context, dsisr, dar, disc_header(), hi, lo, c->ticks_per_second, 1);
     for (i = 0; i < RTFAULT_VERSION_BYTES; ++i) st->record.riftwii[i] = c->version[i];
     if (exception == RTFAULT_FREEZE)
-        note_freeze(st->record.reserved, (const uint32_t*)(uintptr_t)c->watch, context);
+        note_freeze(&st->record, (const uint32_t*)(uintptr_t)c->watch, context);
     save(c, st);
 }
 
@@ -221,13 +250,15 @@ void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t
  * so its room is over by then. */
 FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c) {
     const volatile uint32_t* watch = (const volatile uint32_t*)(uintptr_t)c->watch;
+    /* Not in the game's own start-up: rt_interrupts_off says why. */
+    if (watch[RT_FAULT_WATCH_UPDATE] == 0u) return;
     /* Off for the look as well: an update let through between the two
      * reads of the time would make the difference wrap. */
     const uint32_t msr = rt_interrupts_off();
     const uint32_t thread = watch[RT_FAULT_WATCH_THREAD];
     /* The game thread's own read: its context is from its last sleep, so
      * another thread's or an interrupt's read is waited for. */
-    if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] && watch[RT_FAULT_WATCH_UPDATE] != 0u &&
+    if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] &&
         rt_ticks() - watch[RT_FAULT_WATCH_RELEASED] >= RT_FAULT_FREEZE_SECONDS * c->ticks_per_second &&
         rtfault_in_ram(thread) && rtfault_in_ram(thread + THREAD_MUTEX * 4u) && current_context() != thread) {
         fault_on_exception(c, RTFAULT_FREEZE, (uint32_t*)(uintptr_t)thread, 0, 0);

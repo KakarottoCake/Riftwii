@@ -90,43 +90,198 @@ static void TestPlaylistSizeLimit() {
     }
 }
 
+// A pretend music player: which songs were read, and what each one does.
+struct PretendPlayer {
+    bool mp3_addon = true;
+    std::set<std::string> damaged;
+    Songs read;
+
+    riftwii::MusicTry play(const std::string& song) {
+        read.push_back(song);
+        const bool is_mp3 = riftwii::music_format(song) == MusicFormat::Mp3;
+        if (is_mp3 && !mp3_addon) return riftwii::MusicTry::Mp3Unavailable;
+        if (damaged.count(song) != 0) return riftwii::MusicTry::SongFailed;
+        return riftwii::MusicTry::Playing;
+    }
+};
+
+static bool TryBatch(riftwii::MusicScan& scan, const Songs& songs, std::size_t& song_at, PretendPlayer& player) {
+    return riftwii::music_try_song_batch(scan, songs, song_at,
+                                         [&](const std::string& song) { return player.play(song); });
+}
+
+static Songs NumberedSongs(std::size_t count, const std::string& extension) {
+    Songs songs;
+    for (std::size_t i = 1; i <= count; ++i) songs.push_back(std::to_string(i) + extension);
+    return songs;
+}
+
 static void TestSongBatches() {
-    // Eight missing songs must not hide the playable ninth entry.
-    std::size_t remaining = 10;
-    std::size_t tried = 0;
-    const auto play_ninth = [&]() {
-        ++tried;
-        return tried == 9;
-    };
-    EXPECT_TRUE(!riftwii::music_try_song_batch(remaining, play_ninth));
-    EXPECT_EQ(tried, 8u);
-    EXPECT_EQ(remaining, 2u);
-    EXPECT_TRUE(riftwii::music_try_song_batch(remaining, play_ninth));
-    EXPECT_EQ(tried, 9u);
-    EXPECT_EQ(remaining, 0u);
+    // Eight damaged songs must not hide the playable ninth one.
+    Songs songs = NumberedSongs(10, ".ogg");
+    PretendPlayer player;
+    player.damaged.insert(songs.begin(), songs.begin() + 8);
+    riftwii::MusicScan scan;
+    riftwii::music_begin_scan(scan, songs.size());
+    std::size_t song_at = 0;
+    EXPECT_TRUE(!TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(player.read.size(), 8u);
+    EXPECT_EQ(scan.remaining, 2u);
+    EXPECT_TRUE(TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(player.read.size(), 9u);
+    EXPECT_EQ(song_at, 8u);
+    EXPECT_EQ(scan.remaining, 0u);
 
-    // Every candidate is tried once, including the final short batch.
-    remaining = 19;
-    tried = 0;
-    const auto fail_song = [&]() {
-        ++tried;
-        return false;
-    };
-    EXPECT_TRUE(!riftwii::music_try_song_batch(remaining, fail_song));
-    EXPECT_EQ(remaining, 11u);
-    EXPECT_TRUE(!riftwii::music_try_song_batch(remaining, fail_song));
-    EXPECT_EQ(remaining, 3u);
-    EXPECT_TRUE(!riftwii::music_try_song_batch(remaining, fail_song));
-    EXPECT_EQ(remaining, 0u);
-    EXPECT_EQ(tried, 19u);
-    EXPECT_TRUE(!riftwii::music_try_song_batch(remaining, fail_song));
-    EXPECT_EQ(tried, 19u);
+    // Every song is tried once, from the middle round to the start,
+    // including the final short batch.
+    songs = NumberedSongs(19, ".ogg");
+    player = PretendPlayer();
+    player.damaged.insert(songs.begin(), songs.end());
+    riftwii::music_begin_scan(scan, songs.size());
+    song_at = 5;
+    EXPECT_TRUE(!TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(scan.remaining, 11u);
+    EXPECT_TRUE(!TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(scan.remaining, 3u);
+    EXPECT_TRUE(!TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(scan.remaining, 0u);
+    EXPECT_EQ(player.read.size(), 19u);
+    EXPECT_EQ(player.read.front(), "6.ogg");
+    EXPECT_EQ(std::set<std::string>(player.read.begin(), player.read.end()).size(), 19u);
+    // A scan that is over tries nothing more.
+    EXPECT_TRUE(!TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(player.read.size(), 19u);
 
-    remaining = 1;
-    tried = 0;
-    EXPECT_TRUE(!riftwii::music_try_song_batch(remaining, fail_song));
-    EXPECT_EQ(tried, 1u);
-    EXPECT_EQ(remaining, 0u);
+    // No songs at all.
+    riftwii::music_begin_scan(scan, 1);
+    EXPECT_TRUE(!TryBatch(scan, Songs{}, song_at, player));
+    EXPECT_EQ(scan.remaining, 0u);
+}
+
+static void TestMp3AddonMissing() {
+    // Only MP3s: the first one shows the add-on is missing, and the other 26
+    // are not read. One call is enough to give up on the list.
+    const Songs only_mp3 = NumberedSongs(27, ".mp3");
+    PretendPlayer player;
+    player.mp3_addon = false;
+    riftwii::MusicScan scan;
+    riftwii::music_begin_scan(scan, only_mp3.size());
+    std::size_t song_at = 0;
+    EXPECT_TRUE(!TryBatch(scan, only_mp3, song_at, player));
+    EXPECT_EQ(player.read, (Songs{"1.mp3"}));
+    EXPECT_EQ(scan.remaining, 0u);
+
+    // MP3 and Ogg mixed: the Ogg behind 20 MP3s plays in the first call, as
+    // skipped songs are not among the eight tried. The extension's case
+    // doesn't matter.
+    Songs mixed = NumberedSongs(20, ".MP3");
+    mixed.push_back("last.ogg");
+    player.read.clear();
+    riftwii::music_begin_scan(scan, mixed.size());
+    song_at = 0;
+    EXPECT_TRUE(TryBatch(scan, mixed, song_at, player));
+    EXPECT_EQ(player.read, (Songs{"1.MP3", "last.ogg"}));
+    EXPECT_EQ(song_at, 20u);
+
+    // The rest of the scan remembers it, in a later batch too: eight tries
+    // go on the MP3 and seven damaged Oggs, then the MP3s are skipped.
+    Songs long_list = {"first.mp3"};
+    for (const std::string& song : NumberedSongs(7, ".ogg")) long_list.push_back(song);
+    for (const std::string& song : NumberedSongs(10, ".mp3")) long_list.push_back(song);
+    long_list.push_back("last.ogg");
+    player.read.clear();
+    player.damaged.insert(long_list.begin() + 1, long_list.begin() + 8);
+    riftwii::music_begin_scan(scan, long_list.size());
+    song_at = 0;
+    EXPECT_TRUE(!TryBatch(scan, long_list, song_at, player));
+    EXPECT_EQ(player.read.size(), 8u);
+    EXPECT_TRUE(TryBatch(scan, long_list, song_at, player));
+    EXPECT_EQ(player.read.size(), 9u);
+    EXPECT_EQ(player.read.back(), "last.ogg");
+
+    // With only skipped songs left after eight tries, the scan ends in the
+    // same call.
+    long_list.pop_back();
+    player.read.clear();
+    riftwii::music_begin_scan(scan, long_list.size());
+    song_at = 0;
+    EXPECT_TRUE(!TryBatch(scan, long_list, song_at, player));
+    EXPECT_EQ(player.read.size(), 8u);
+    EXPECT_EQ(scan.remaining, 0u);
+
+    // From the middle of a list round to its start: the MP3s on both sides
+    // are skipped.
+    const Songs around = {"a.mp3", "b.ogg", "c.mp3", "d.mp3"};
+    player.read.clear();
+    riftwii::music_begin_scan(scan, around.size());
+    song_at = 2;
+    EXPECT_TRUE(TryBatch(scan, around, song_at, player));
+    EXPECT_EQ(player.read, (Songs{"c.mp3", "b.ogg"}));
+    EXPECT_EQ(song_at, 1u);
+
+    // The limit of eight still holds with skipped MP3s between damaged Oggs:
+    // the MP3 and seven Oggs, then the other three.
+    Songs alternating;
+    for (const std::string& song : NumberedSongs(10, ".ogg")) {
+        alternating.push_back(song + ".mp3");
+        alternating.push_back(song);
+        player.damaged.insert(song);
+    }
+    player.read.clear();
+    riftwii::music_begin_scan(scan, alternating.size());
+    song_at = 0;
+    EXPECT_TRUE(!TryBatch(scan, alternating, song_at, player));
+    EXPECT_EQ(player.read.size(), 8u);
+    EXPECT_TRUE(scan.remaining > 0);
+    EXPECT_TRUE(!TryBatch(scan, alternating, song_at, player));
+    EXPECT_EQ(player.read.size(), 11u);
+    EXPECT_EQ(scan.remaining, 0u);
+}
+
+static void TestDamagedMp3() {
+    // With the add-on there, one damaged MP3 is skipped on its own.
+    const Songs songs = {"damaged.mp3", "good.mp3", "other.ogg"};
+    PretendPlayer player;
+    player.damaged.insert("damaged.mp3");
+    riftwii::MusicScan scan;
+    riftwii::music_begin_scan(scan, songs.size());
+    std::size_t song_at = 0;
+    EXPECT_TRUE(TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(player.read, (Songs{"damaged.mp3", "good.mp3"}));
+    EXPECT_EQ(song_at, 1u);
+    EXPECT_TRUE(!scan.mp3_unavailable);
+}
+
+static void TestMp3AddonComesBack() {
+    // Missing in one scan, there in the next: MP3s are tried again.
+    const Songs songs = NumberedSongs(3, ".mp3");
+    PretendPlayer player;
+    player.mp3_addon = false;
+    riftwii::MusicScan scan;
+    riftwii::music_begin_scan(scan, songs.size());
+    std::size_t song_at = 0;
+    EXPECT_TRUE(!TryBatch(scan, songs, song_at, player));
+    EXPECT_TRUE(scan.mp3_unavailable);
+
+    player.mp3_addon = true;
+    player.read.clear();
+    riftwii::music_begin_scan(scan, songs.size());
+    EXPECT_TRUE(TryBatch(scan, songs, song_at, player));
+    EXPECT_EQ(player.read, (Songs{"1.mp3"}));
+    EXPECT_EQ(song_at, 0u);
+
+    // The same in a mixed list, once the Ogg song has ended.
+    const Songs mixed = {"a.mp3", "b.ogg", "c.mp3"};
+    player.mp3_addon = false;
+    riftwii::music_begin_scan(scan, mixed.size());
+    song_at = 0;
+    EXPECT_TRUE(TryBatch(scan, mixed, song_at, player));
+    EXPECT_EQ(song_at, 1u);
+    player.mp3_addon = true;
+    riftwii::music_begin_scan(scan, mixed.size());
+    song_at = 2;
+    EXPECT_TRUE(TryBatch(scan, mixed, song_at, player));
+    EXPECT_EQ(player.read.back(), "c.mp3");
 }
 
 static void TestFolders() {
@@ -208,6 +363,9 @@ int main() {
     TestPlaylists();
     TestPlaylistSizeLimit();
     TestSongBatches();
+    TestMp3AddonMissing();
+    TestDamagedMp3();
+    TestMp3AddonComesBack();
     TestFolders();
     TestShuffle();
     TestSettingsFile();

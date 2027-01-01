@@ -35,9 +35,9 @@ std::string app_json(const std::string& id = "snes9xgx", const std::string& repl
                      const std::string& replace_to = "") {
     std::string text =
         "{\"id\":\"" + id + "\",\"name\":\"Snes9x GX\",\"author\":\"Tantric\",\"version\":\"5.0.6\","
-        "\"released\":\"2026-11-18\",\"category\":\"emulators\",\"description\":\"Super Nintendo Emulator\","
+        "\"released\":\"2026-11-18\",\"category\":\"emulators\",\"description\":\"Plays SNES games.\","
         "\"license\":\"GPL-2.0\",\"page\":\"https://github.com/dborth/snes9xgx\","
-        "\"icon\":\"https://riftwii.github.io/apps/icons/" + id + ".png\",\"platforms\":[\"wii\",\"vwii\"],"
+        "\"icon\":\"https://apps.riftwii.com/icons/" + id + ".png\",\"platforms\":[\"wii\",\"vwii\"],"
         "\"controllers\":[\"wiimote\",\"classic\",\"gamecube\",\"zapper\"],"
         "\"data_folders\":[\"snes9xgx\"],"
         "\"download\":{\"url\":\"https://github.com/dborth/snes9xgx/releases/download/5.0.6/Snes9xGX-5.0.6.zip\","
@@ -152,7 +152,7 @@ void test_app_rules() {
     EXPECT_TRUE(left_out("\"url\":\"https://github.com/dborth", "\"url\":\"https://192.168.1.2/dborth"));
     EXPECT_TRUE(left_out("releases/download/5.0.6/", "releases/download/5.0.6/../../"));
     EXPECT_TRUE(left_out("\"page\":\"https://github.com/dborth/snes9xgx\"", "\"page\":\"javascript:alert(1)\""));
-    EXPECT_TRUE(left_out("\"icon\":\"https://riftwii.github.io/", "\"icon\":\"https://example.com/"));
+    EXPECT_TRUE(left_out("\"icon\":\"https://apps.riftwii.com/", "\"icon\":\"https://example.com/"));
     // The download.
     EXPECT_TRUE(left_out(kSha, "8CF92160AE5267827E7E2F4B9A9730F001E9F6D9CE5647D202E5FA8589CA5617"));
     EXPECT_TRUE(left_out("\"size\":2500000", "\"size\":0"));
@@ -353,8 +353,14 @@ void test_checks_on_their_own() {
     EXPECT_TRUE(!app_download_url_ok("https://static.wiidatabase.de"));
     EXPECT_TRUE(!app_download_url_ok("https://.org/a"));
     EXPECT_TRUE(!app_download_url_ok("https://[::1]/a"));
-    EXPECT_TRUE(app_icon_url_ok("https://riftwii.github.io/apps/icons/a.png"));
+    EXPECT_TRUE(app_icon_url_ok("https://apps.riftwii.com/icons/a.png"));
+    EXPECT_TRUE(app_icon_url_ok("https://riftwii.github.io/mods/icons/a.png"));
+    EXPECT_TRUE(!app_icon_url_ok("https://apps.riftwii.com/icons/"));
+    EXPECT_TRUE(!app_icon_url_ok("https://apps.riftwii.com/icons/a.png?b"));
+    EXPECT_TRUE(!app_icon_url_ok("https://apps.riftwii.com.evil.com/icons/a.png"));
     EXPECT_TRUE(!app_icon_url_ok("https://riftwii.github.io.evil.com/a.png"));
+    // The store's earlier address.
+    EXPECT_TRUE(!app_icon_url_ok("https://riftwii.github.io/store/icons/a.png"));
 }
 
 }  // namespace

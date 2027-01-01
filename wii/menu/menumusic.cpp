@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "menumusic.hpp"
 
-#include <asndlib.h>
 #include <dirent.h>
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
@@ -62,7 +61,7 @@ std::string g_default_path;
 std::string g_pick;
 std::vector<std::string> g_songs;
 std::size_t g_song_at = 0;
-std::size_t g_scan_remaining = 0;  // a failed batch continues on the next menu service call
+MusicScan g_scan;  // a failed batch continues on the next menu service call
 bool g_pick_failed = false;     // nothing in the pick plays: RiftWii's own music instead
 bool g_waiting_for_usb = false;  // the pick is on the USB drive, which is not read yet
 
@@ -73,7 +72,7 @@ bool g_kept_for_launch = false;
 // When the music starts after the Wii Menu's opening sound (gettime ticks;
 // 0: no start waiting). MenuMusicStartAfter sets it, MenuMusicService acts on it.
 u64 g_start_at = 0;
-bool g_mp3_paused = false;
+bool g_mp3_paused = false;  // the menu's music is paused (any format, not only MP3)
 u64 g_song_started = 0;  // when the player was last started, for PlayerEnded
 s32 g_resume_at_ms = -1;  // where the track was when a cIOS reload paused it
 
@@ -258,7 +257,7 @@ void PlayerStop() {
     }
 }
 
-bool PlayerStart(s32 at_ms, int initial_volume = kVolume) {
+MusicTry TryPlayer(s32 at_ms, int initial_volume = kVolume) {
     if (g_format == MusicFormat::Mp3) {
         // The MP3 decoder starts from the top after a reload or plugin restart.
         g_song_started = gettime();
@@ -266,17 +265,23 @@ bool PlayerStart(s32 at_ms, int initial_volume = kVolume) {
     }
     const int mode = g_using_pick && !PickLoops() ? OGG_ONE_TIME : OGG_INFINITE_TIME;
     g_song_started = gettime();
-    return PlayOgg(g_music, g_bytes, at_ms, mode) >= 0;
+    return PlayOgg(g_music, g_bytes, at_ms, mode) >= 0 ? MusicTry::Playing : MusicTry::SongFailed;
+}
+
+bool PlayerStart(s32 at_ms, int initial_volume = kVolume) {
+    return TryPlayer(at_ms, initial_volume) == MusicTry::Playing;
 }
 
 // Whether the song came to its end (not paused, not stopped by the menu).
 bool PlayerEnded() {
     // Give a newly started track a moment before checking whether it ended.
     if (ticks_to_millisecs(gettime() - g_song_started) < 1000) return false;
+    // A song that ended just before a banner's sound paused the music: the
+    // next one waits for that sound rather than starting over it.
+    if (g_mp3_paused) return false;
     if (g_format == MusicFormat::Mp3) return !Mp3PlayerIsPlaying();
-    // The Ogg decoder is done at the end of the file; the mixer still has
-    // its last piece to play.
-    return StatusOgg() == OGG_STATUS_EOF && ASND_StatusVoice(0) == SND_UNUSED;
+    // The Ogg player says so once the mixer has played its last piece too.
+    return StatusOgg() == OGG_STATUS_EOF;
 }
 
 void MusicVolume(int volume) {
@@ -302,29 +307,34 @@ void BeginPickScan() {
         if (g_songs.size() > 1) music_shuffle(g_songs, ShuffleSeed(), last);
         g_song_at = 0;
     }
-    g_scan_remaining = g_songs.size();
+    music_begin_scan(g_scan, g_songs.size());
 }
 
-// Reads the pick's song at g_song_at and starts it; on failure the songs
-// after it, so one damaged file does not silence a whole folder. Each
-// call tries at most eight; g_scan_remaining keeps the rest for later.
+// Reads one of the pick's songs and starts it.
+MusicTry TryPickSong(const std::string& song) {
+    const MusicFormat format = music_format(song);
+    if (format == MusicFormat::None) return MusicTry::SongFailed;
+    if (!ReadIntoBlock(song, g_songs.size() > 1 ? kMaxMusicBytes : 0)) return MusicTry::SongFailed;
+    g_format = format;
+    const MusicTry result = TryPlayer(0);
+    if (result == MusicTry::Playing) {
+        logf("Menu music: playing %s (%ld bytes)\n", song.c_str(), g_bytes);
+        return result;
+    }
+    logf("Menu music: the player refused %s\n", song.c_str());
+    if (result == MusicTry::Mp3Unavailable && g_scan.remaining > 0) {
+        logf("Menu music: any other MP3 songs are skipped in this look through the list, "
+             "because the mp3 add-on could not be used\n");
+    }
+    return result;
+}
+
+// Starts the pick's song at g_song_at; on failure the songs after it, so
+// one damaged file does not silence a whole folder. Each call tries at most
+// eight; g_scan keeps the rest for later.
 bool PlayPickSong() {
-    const bool played = music_try_song_batch(g_scan_remaining, []() {
-        if (g_song_at >= g_songs.size()) g_song_at = 0;
-        const std::string& song = g_songs[g_song_at];
-        const MusicFormat format = music_format(song);
-        if (format != MusicFormat::None && ReadIntoBlock(song, g_songs.size() > 1 ? kMaxMusicBytes : 0)) {
-            g_format = format;
-            if (PlayerStart(0)) {
-                logf("Menu music: playing %s (%ld bytes)\n", song.c_str(), g_bytes);
-                return true;
-            }
-            logf("Menu music: the player refused %s\n", song.c_str());
-        }
-        ++g_song_at;
-        return false;
-    });
-    if (!played && g_scan_remaining == 0) {
+    const bool played = music_try_song_batch(g_scan, g_songs, g_song_at, TryPickSong);
+    if (!played && g_scan.remaining == 0) {
         g_pick_failed = true;
         logf("Menu music: none of %s plays; RiftWii's own music instead\n", g_pick.c_str());
     }
@@ -340,7 +350,7 @@ bool StartPick(bool& waiting) {
     if (pick != g_pick) {
         g_pick = pick;
         g_songs.clear();
-        g_scan_remaining = 0;
+        g_scan.remaining = 0;
         g_pick_failed = false;
     }
     if (pick.empty()) return false;
@@ -371,7 +381,7 @@ bool StartPick(bool& waiting) {
     }
     // A scan already started gets its next batch only from the menu
     // service, even if fallback music has to be restarted meanwhile.
-    if (g_scan_remaining > 0) return false;
+    if (g_scan.remaining > 0) return false;
     BeginPickScan();
     g_using_pick = true;
     if (!PlayPickSong()) {
@@ -474,18 +484,18 @@ void MenuMusicService() {
         }
         return;
     }
-    if (g_scan_remaining == 0 && (!g_playing || !g_using_pick || !PlayerEnded())) return;
+    if (g_scan.remaining == 0 && (!g_playing || !g_using_pick || !PlayerEnded())) return;
     // Home's look at the drives owns the USB drive while it runs (Settings
     // can start one): the next song waits for it.
     if (OnUsb(g_pick) && (!DriveScanDone() || !usb_volume_ready())) return;
-    if (g_scan_remaining == 0 && PickLoops()) {
+    if (g_scan.remaining == 0 && PickLoops()) {
         // A lone MP3 at its end (a lone Ogg goes round by itself).
         if (PlayerStart(0)) MusicVolume(kVolume);
         return;
     }
     // The next song. The GUI is parked meanwhile, so the screen holds
     // still for the moment the song takes to read.
-    if (g_scan_remaining == 0) {
+    if (g_scan.remaining == 0) {
         ++g_song_at;
         BeginPickScan();
     }
@@ -506,7 +516,7 @@ void MenuMusicService() {
 void MenuMusicForgetPick() {
     g_pick_failed = false;
     g_songs.clear();
-    g_scan_remaining = 0;
+    g_scan.remaining = 0;
     // The block's bytes may be from a card that is gone, at the same path as
     // a file on this one: read again. The callers stop the music first.
     g_loaded.clear();
@@ -525,7 +535,7 @@ bool MenuMusicRetryFailedPick() {
 
 void MenuMusicStop() {
     StopPlayback();
-    g_scan_remaining = 0;
+    g_scan.remaining = 0;
     g_mp3_paused = false;
 }
 

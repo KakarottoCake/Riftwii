@@ -652,7 +652,10 @@ The plugin stays loaded while the music plays. When another plugin's
 first and started again from the song's beginning once the arena is back.
 A launch always stops MP3 music, even with Launch music on, since the
 GameCube and pad plugins need the whole arena then. Without the plugin
-file, MP3 music doesn't play and `session.log` says why.
+file, MP3 music doesn't play and `session.log` says why. Once one MP3
+of a list shows that the plugin can't be used, the others are skipped unread
+for the rest of that look through the list. Ogg songs are still tried. The next
+look through the list asks for the plugin again.
 
 ## The appstore plugin
 

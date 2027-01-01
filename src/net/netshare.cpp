@@ -92,13 +92,19 @@ public:
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
         if (offset > size_ || length > size_ - offset) return false;
         std::string error;
-        return share_.read(path_, offset, destination, length, error);
+        if (share_.read(path_, offset, destination, length, error)) return true;
+        error_ = error;
+        return false;
     }
+
+    // Why the last read failed, for a caller whose parser only says "too short".
+    const std::string& error() const { return error_; }
 
 private:
     Share& share_;
     const std::string& path_;
     std::uint64_t size_;
+    mutable std::string error_;
 };
 
 bool disc_header(Share& share, const std::string& path, const Entry& entry, Format format,
@@ -108,7 +114,12 @@ bool disc_header(Share& share, const std::string& path, const Entry& entry, Form
     if (format == Format::Rvz) {
         ShareSource source(share, path, entry.size);
         RvzHead head;
-        if (!read_rvz_head(source, head, error)) return false;
+        if (!read_rvz_head(source, head, error)) {
+            // A read that failed its signature is the reason, not a file
+            // that is too short; a malformed file keeps the parser's own.
+            if (share.signing_failed() && !source.error().empty()) error = source.error();
+            return false;
+        }
         verdict = check_rvz(head, entry.size);
         std::copy(head.disc_header.begin(), head.disc_header.end(), bytes);
     } else if (format == Format::Wbfs) {
@@ -455,7 +466,10 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
         std::string why;
         if (!share.list(folders[i], entries, why) || !validate_listing(entries, why)) {
             note(log, context, "The share folder could not be scanned: " + why + ".");
-            if (i != 0) continue;
+            // A reply that failed its signature ends the connection: what
+            // is left of the scan would be partial, so it fails as a whole.
+            if (i != 0 && !share.signing_failed()) continue;
+            out.clear();
             error = why;
             return false;
         }
@@ -495,6 +509,13 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
             DiscHeader header;
             RvzVerdict verdict;
             if (!disc_header(share, path, entry, format, header, verdict, why)) {
+                // A reply that failed its signature closed the connection:
+                // the list would be partial, so the scan fails instead.
+                if (share.signing_failed()) {
+                    error = why;
+                    out.clear();
+                    return false;
+                }
                 note(log, context, "Skipped " + path + ": its disc header could not be read (" + why + ").");
                 continue;
             }
