@@ -265,7 +265,7 @@ void ClearIosReloadBlock(std::string& error) {
 
 Session::~Session() {
 #ifdef RIFTWII_TEST_BUILD
-    if (from_ios_piece) EndIosPieceGame();  // first: until then it has the card
+    if (from_ios_piece) EndIosPieceGame();  // first: until then it has the card or the drive
 #endif
     release_wiinet_plugin("the Wii netplay launch ended");
     TakeCardBackFromD2x();  // nothing unless d2x's FAT module still holds the card
@@ -560,7 +560,9 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
         const std::string user = LaunchCardUser();
         if (!user.empty()) {
             s.from_ios_piece = false;
-            error = "the card is the game's alone with RiftWii's piece, and this launch has " + user;
+            error = source.kind == LaunchSource::Kind::Usb
+                        ? "a game RiftWii's piece reads from the USB drive can't have this yet: " + user
+                        : "the card is the game's alone with RiftWii's piece, and this launch has " + user;
             return false;
         }
     }

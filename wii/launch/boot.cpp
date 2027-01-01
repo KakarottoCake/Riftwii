@@ -1521,6 +1521,10 @@ void settle_gc_adapter(int game_ios, int d2x_device, const char* d2x_reads, bool
             // together (a tester's Brawl from USB on IOS251); elsewhere a
             // USB game's reads failed.
             off = std::string(d2x_reads) + " is read from the USB drive, which the adapter breaks";
+#ifdef RIFTWII_TEST_BUILD
+            if (IosPieceGameOnUsb())
+                off = "RiftWii's piece reads the game from the USB drive, and the adapter was never tried beside that";
+#endif
         } else if (d2x_device != 0 && adapter_base != 0 && adapter_base < 57) {
             off = std::string(d2x_reads) + " is read through d2x on base 56 or older, whose USB the adapter check breaks";
         }
@@ -1667,7 +1671,7 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
 // depends on d2x's own USB asks di::frag_device() (settle_gc_adapter).
 std::uint32_t image_device() {
 #ifdef RIFTWII_TEST_BUILD
-    if (IosPieceHasGame()) return 2;
+    if (IosPieceHasGame()) return IosPieceGameOnUsb() ? 1 : 2;
 #endif
     return di::frag_device();
 }
@@ -5350,6 +5354,7 @@ const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
 
 #ifdef RIFTWII_TEST_BUILD
+void SetLaunchGcAdapter(GcAdapterMode mode) { g_extras.gc_adapter = mode; }
 std::string LaunchCardUser() {
     if (g_extras.code_build_in_image) return "a code mod in a virtual SD card";
     if (!g_extras.code_builds.empty() || launch_is_code_build()) return "a code mod";
@@ -6085,7 +6090,28 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // (below). Not for CTGP-R: a plugged-in USB pad would switch the adapter
     // back on, keep the IOS for it and leave its handle open in a game that
     // has no pad hook to use it.
-    if (!options.ctgpr) settle_gc_adapter(running_ios, di::frag_device(), "the game", false);
+    // Never tried beside RiftWii's piece reading the USB drive, so until a Wii has shown
+    // that both work together, as for a game of d2x's: Automatic is off, and On tries. The menu's
+    // USB was let go of when the piece got the drive (StartIosPieceGame).
+#ifdef RIFTWII_TEST_BUILD
+    const bool piece_reads_usb = IosPieceGameOnUsb();
+    const GcAdapterMode asked_adapter = g_extras.gc_adapter;
+#else
+    constexpr bool piece_reads_usb = false;
+#endif
+    if (!options.ctgpr) settle_gc_adapter(running_ios, piece_reads_usb ? 1 : di::frag_device(), "the game", false);
+#ifdef RIFTWII_TEST_BUILD
+    // Always said, so a log without it means that the launch never got here.
+    const auto name = [](GcAdapterMode mode) {
+        return mode == GcAdapterMode::Off    ? "off"
+               : mode == GcAdapterMode::On   ? "on"
+               : mode == GcAdapterMode::Auto ? "auto"
+                                             : "demo";
+    };
+    if (piece_reads_usb)
+        logf("GameCube adapter and USB controllers beside RiftWii's piece: asked for %s, now %s\n",
+             name(asked_adapter), name(g_extras.gc_adapter));
+#endif
     // Games on IOS57 start under it even when the runtime needs the card:
     // Just Dance 2014 goes black under IOS58 (on a tester's Wii U, with a
     // save-only pack and with a files-only one) and runs under IOS57, which

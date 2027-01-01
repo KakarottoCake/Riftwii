@@ -64,6 +64,9 @@ contains theirs names them in its file header, and
   added, where IOS's disc drive program is looked in on, and what a drive's
   commands are answered with for a game image, read as documentation (no
   code copied; details in NOTICE.md).
+- **libogc** (zlib-style), **d2x cIOS** (GPL-3.0) and **saoirse** (MIT, its
+  drive code by Pablo Stebler and Palapeli): how a USB drive is read from
+  inside IOS, read as documentation (no code copied).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
 - **Swiftshine's Kirby's Epic Yarn decompilation**: documentation of the

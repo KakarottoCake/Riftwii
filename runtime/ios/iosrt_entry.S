@@ -46,6 +46,10 @@ iosrt_module_hook:
     ios_call 0x1D, ios_close
     ios_call 0x21, ios_ioctl
     ios_call 0x22, ios_ioctlv
+    ios_call 0x23, ios_open_async
+    ios_call 0x24, ios_close_async
+    ios_call 0x28, ios_ioctl_async
+    ios_call 0x29, ios_ioctlv_async
     ios_call 0x2A, ios_reply
     ios_call 0x3F, ios_sync_before_read
     ios_call 0x40, ios_sync_after_write

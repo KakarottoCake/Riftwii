@@ -47,6 +47,9 @@
 #include "rtgcad.h"
 #include "rtrestart.h"
 #include "skin.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "usbhold.hpp"
+#endif
 
 namespace riftwii::wii {
 namespace {
@@ -770,6 +773,12 @@ bool open_usb_hid(std::int32_t& fd, std::uint32_t& version, std::string& why) {
                       static_cast<int>(v5), static_cast<unsigned>(g_version_out[0]), static_cast<int>(v4));
         tried += (tried.empty() ? "" : "; ") + std::string(buf);
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (usb_held_by_ios_piece()) {
+        why = "/dev/usb/hid answers neither as v4 nor as v5 (" + tried + "); /dev/usb/ven has the game's USB drive";
+        return false;
+    }
+#endif
     // libogc's way when /dev/usb/hid has no version: /dev/usb/ven, v5 only.
     {
         s32 ret = 0;
@@ -2508,6 +2517,12 @@ std::int32_t open_usb_ven_for_game() {
         logf("USB controllers: no Xbox 360 pads in this game: /dev/usb/ven already serves the GameCube adapter.\n");
         return -1;
     }
+#ifdef RIFTWII_TEST_BUILD
+    if (usb_held_by_ios_piece()) {
+        logf("USB controllers: no Xbox 360 pads in this game: /dev/usb/ven has its USB drive.\n");
+        return -1;
+    }
+#endif
     if (!usb_buffers() || g_hid_stuck) return -1;
     s32 fd = 0;
     g_async_done = false;

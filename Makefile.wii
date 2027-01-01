@@ -173,8 +173,11 @@ CFLAGS		+=	-DRIFTWII_BUILD_STAMP='"$(RIFTWII_BUILD_STAMP)"'
 TEST		?=	0
 ifeq ($(TEST),1)
 override WII_DEFINES	+=	-DRIFTWII_TEST_BUILD
+# libogc's USB driver stays off while RiftWii's piece in IOS has the drive
+# (wii/storage/usbhold.cpp).
+LDFLAGS		+=	-Wl,--wrap=USB_Initialize
 else
-EXCLUDES	+=	wii/launch/autorun.cpp wii/launch/iosimages.cpp wii/launch/iosmemory.cpp \
+EXCLUDES	+=	wii/storage/usbhold.cpp wii/launch/autorun.cpp wii/launch/iosimages.cpp wii/launch/iosmemory.cpp \
 				src/patching/iosimage.cpp src/patching/iosstart.cpp src/patching/iospiece.cpp \
 				src/patching/iosdisc.cpp wii/launch/readtest.cpp src/disc/readplan.cpp
 endif
