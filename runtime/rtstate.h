@@ -17,6 +17,7 @@ extern "C" {
 #define RTSTATE_EXIT_OFFSET 163840u
 #define RTSTATE_LOG_OFFSET 159744u
 #define RTSTATE_LOG_SECTOR 5u
+#define RTSTATE_CIPHER_OFFSET 7680u  /* in the cleared 8 KiB area, after the slots, queue and controls */
 
 struct rtstate_record {
     uint32_t action;
@@ -34,22 +35,81 @@ struct rtstate_history {
 enum rtstate_log_result {
     RTSTATE_FAILED, RTSTATE_FINISHED, RTSTATE_BUSY, RTSTATE_MISMATCH,
     RTSTATE_REPLACING, RTSTATE_LOST_DATA, RTSTATE_FILES_CHANGED, RTSTATE_REMOTE_CHANGED,
-    RTSTATE_REMOTE_RESTART
+    RTSTATE_REMOTE_RESTART, RTSTATE_REMOTE_PLAYERS, RTSTATE_REMOTE_SETTINGS
 };
 
 /* The Bluetooth device stays live when the game is restored. A matching
  * connection number alone cannot identify a new extension session. */
-struct rtstate_remote {
+struct rtstate_route {
     uint32_t route;       /* connection handle above the interrupt channel */
     uint32_t report;      /* byte count above the report number */
-    uint32_t generation;  /* connection and accessory changes seen by IOS */
-    uint32_t devices;     /* player mask below player one's controller type */
-    uint32_t extension;   /* status report: unknown, absent or attached */
+    uint32_t status;      /* observed flag, lights, infrared, speaker and extension */
 };
+
+struct rtstate_remote {
+    struct rtstate_route links[4];
+    uint32_t generation;
+    uint32_t players;
+    uint8_t types[4];     /* indexed by player, independent of packet order */
+    uint32_t overflow;
+};
+
+/* What an extension does with its bytes, learned from the game's writes.
+ * After a load in a new session the Nunchuk still uses the key of this
+ * session, while the restored game reads with the key it had at the save.
+ * Every byte is then changed from the one into the other on its way in. */
+enum rtstate_cipher_mode {
+    RTSTATE_CIPHER_UNKNOWN, RTSTATE_CIPHER_PLAIN, RTSTATE_CIPHER_ARMED, RTSTATE_CIPHER_KEYED,
+    RTSTATE_CIPHER_FIXED, RTSTATE_CIPHER_FAILED
+};
+
+struct rtstate_key {
+    uint8_t mode;         /* RTSTATE_CIPHER_* */
+    uint8_t padding[3];
+    uint8_t written[16];  /* as the game wrote it, 0xA40040 on */
+    uint8_t xor_table[8];
+    uint8_t add_table[8];
+};
+
+struct rtstate_cipher_link {
+    uint32_t handle;      /* bit 16 set when in use */
+    uint32_t parts;       /* which of the key's 16 bytes were written */
+    uint8_t reading;      /* the last read asked for the extension's registers */
+    uint8_t known;        /* the Remote's Bluetooth address was seen as it connected */
+    uint8_t address[6];
+    struct rtstate_key live;
+    struct rtstate_key game;
+};
+
+struct rtstate_cipher {
+    uintptr_t tables;     /* the lookup tables in the game's data, 0 for none */
+    struct rtstate_cipher_link links[4];
+};
+
+/* Kept with the state, in the order of the saved routes. */
+struct rtstate_saved_keys {
+    uint8_t mode[4];
+    uint8_t written[4][16];
+    uint8_t address[4][6];  /* all zero when it was never seen */
+};
+
+void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uint32_t bytes);
+void rtstate_cipher_reply(struct rtstate_cipher* cipher, uint32_t slot, uint8_t* data, uint32_t bytes);
+void rtstate_cipher_save(const struct rtstate_cipher* cipher, const struct rtstate_remote* remote,
+                         struct rtstate_saved_keys* saved);
+/* After a restart: whether the very same Remotes answer on the connections
+ * the restored game knows its players by. */
+int rtstate_same_remotes(const struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
+                         const struct rtstate_saved_keys* saved);
+/* Whether every saved extension can be read by the restored game, and, with
+ * `apply`, the switch to doing so. */
+int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
+                        const struct rtstate_saved_keys* saved, int apply);
 
 void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const uint8_t* data, uint32_t bytes);
 enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
-                                              const struct rtstate_remote* saved, int restarted);
+                                              const struct rtstate_remote* saved, int restarted, int keys_match,
+                                              int same_remotes);
 
 void rtstate_log(struct rtstate_history* history, const struct rtstate_record* record, int update);
 

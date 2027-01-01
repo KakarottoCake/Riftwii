@@ -1891,6 +1891,7 @@ public:
 struct GameExtras {
     std::string state_refusal;
     std::uint32_t state_sample_bytes = 0;
+    std::uint32_t state_tables = 0;  // the extension encryption's lookup tables in the game, 0 for none
     std::uint32_t state_base = 0;
     std::uint32_t state_end = 0;
     std::uint32_t state_sites[5]{};
@@ -2068,6 +2069,12 @@ void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     out.state_sites[4] = writer;
     out.state_sample_bytes = find_kpad_read(text).status_bytes;
+    std::vector<CodeSpan> sections;
+    for (const DolSection& section : dol.sections) {
+        if (section.used())
+            sections.push_back({reinterpret_cast<std::uint8_t*>(section.address), section.size, section.address});
+    }
+    out.state_tables = find_extension_tables(sections);
     for (unsigned i = 0; i < 5; ++i) out.state_first[i] = read32(out.state_sites[i]);
     out.state_base = base;
     out.state_end = end;
@@ -2109,6 +2116,10 @@ void report_state_actions(FILE* file, const rtstate_history& history) {
         if (entry.result == RTSTATE_LOST_DATA) result = "lost the state data during restore and left the game";
         if (entry.result == RTSTATE_REMOTE_CHANGED)
             result = "stopped because the Wii Remote connection or reporting mode changed";
+        if (entry.result == RTSTATE_REMOTE_PLAYERS)
+            result = "stopped because player assignments could not be verified after restarting";
+        if (entry.result == RTSTATE_REMOTE_SETTINGS)
+            result = "stopped because the Wii Remote accessory, lights, speaker or infrared status changed";
         if (entry.result == RTSTATE_REMOTE_RESTART)
             result = "stopped because an accessory needs the original Wii Remote session";
         if (entry.result == RTSTATE_FILES_CHANGED) result = "stopped because the game used files since the save";
@@ -2188,12 +2199,20 @@ bool install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
     for (unsigned i = 0; i < 5; ++i) {
         const auto at = extras.state_sites[i];
         const auto first = extras.state_first[i];
-        if (read32(at) != first || (i && !displaceable(first, 12, why)) ||
-            !encode_branch(at, kPadVeneers + i * 16, branches[i])) {
-            extras.state_refusal = why.empty() ? "A required game instruction changed during launch." : why;
-            logf("Wii states: cannot hook %08x. %s\n", at, extras.state_refusal.c_str());
-            return false;
+        if (read32(at) != first) {
+            why = "The game instruction changed during launch.";
+        } else if (i && !displaceable(first, 12, why)) {
+            if (why.empty()) why = "The game instruction cannot be moved safely.";
+        } else if (!encode_branch(at, kPadVeneers + i * 16, branches[i])) {
+            why = "The game instruction is too far from the hook.";
+        } else {
+            continue;
         }
+        char message[192];
+        std::snprintf(message, sizeof(message), "Hook %u at %08x failed. %s", i, at, why.c_str());
+        extras.state_refusal = message;
+        logf("Wii states: cannot hook %08x. %s\n", at, extras.state_refusal.c_str());
+        return false;
     }
     std::memset(reinterpret_cast<void*>(base), 0, kProbeBytes);
     std::memcpy(reinterpret_cast<void*>(base + kProbeBytes), riftwii_state_bin, riftwii_state_bin_size);
@@ -2250,6 +2269,7 @@ bool install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount) {
     // The three private requests and their reply queue share this area.
     std::memset(slots, 0, 8192);
     store32(extras.state_end - 4096u - 131072u + 7168u, extras.state_sample_bytes);
+    store32(extras.state_end - 4096u - 131072u + RTSTATE_CIPHER_OFFSET, extras.state_tables);
     DCFlushRange(slots, 8192);
     // A disc launch may already have closed the log for an IOS reload.
     // As for the video report, never mount over the runtime's raw handle.

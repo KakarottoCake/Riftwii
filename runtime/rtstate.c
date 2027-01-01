@@ -2,48 +2,321 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rtstate.h"
 #include "gc/gc_list.h"
+#include "rtcipher.h"
 #include "rthome.h"
 #include "stateblock.h"
 
-void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const uint8_t* data, uint32_t bytes) {
+#define HID_INPUT 0xA1u
+#define HID_OUTPUT 0xA2u
+#define HID_SET_OUTPUT 0x52u     /* the same reports over the control channel */
+#define OUT_WRITE 0x16u
+#define OUT_READ 0x17u
+#define REGISTER_SPACE 4u
+#define CIPHER_LINK_USED 0x10000u
+
+static struct rtstate_cipher_link* cipher_link(struct rtstate_cipher* cipher, const uint8_t* data, int add) {
+    const uint32_t handle = CIPHER_LINK_USED | data[0] | ((data[1] & 15u) << 8);
+    struct rtstate_cipher_link* unused = 0;
+    uint32_t i;
+    for (i = 0; i < 4; ++i) {
+        if (cipher->links[i].handle == handle) return &cipher->links[i];
+        if (!cipher->links[i].handle && !unused) unused = &cipher->links[i];
+    }
+    if (!add || !unused) return 0;
+    unused->handle = handle;
+    return unused;
+}
+
+static int cipher_scrambles(const struct rtstate_key* key) {
+    return key->mode == RTSTATE_CIPHER_KEYED || key->mode == RTSTATE_CIPHER_FIXED;
+}
+
+static void cipher_make(uintptr_t tables, struct rtstate_key* key) {
+    uint32_t i;
+    if (key->mode == RTSTATE_CIPHER_FIXED) {
+        for (i = 0; i < 8; ++i) key->xor_table[i] = key->add_table[i] = 0x17u;
+    } else if (key->mode == RTSTATE_CIPHER_KEYED &&
+               (!tables || !rtcipher_tables((const uint8_t*)tables, key->written, key->xor_table,
+                                            key->add_table))) {
+        key->mode = RTSTATE_CIPHER_FAILED;
+    }
+}
+
+static void cipher_copy(struct rtstate_key* to, const struct rtstate_key* from) {
+    const uint8_t* source = (const uint8_t*)from;
+    uint8_t* target = (uint8_t*)to;
+    uint32_t i;
+    for (i = 0; i < sizeof(*to); ++i) target[i] = source[i];
+}
+
+/* A report on its way to the Wii Remote: an ACL packet with one HID output
+ * report. Only reads and writes of registers matter here. */
+void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uint32_t bytes) {
+    struct rtstate_cipher_link* link;
+    struct rtstate_key* key;
+    uint32_t address;
+    uint32_t size;
+    uint32_t i;
+    if (bytes < 15 || (data[8] != HID_OUTPUT && data[8] != HID_SET_OUTPUT) ||
+        (data[9] != OUT_WRITE && data[9] != OUT_READ)) return;
+    address = ((uint32_t)data[11] << 16) | ((uint32_t)data[12] << 8) | data[13];
+    const int registers = (data[10] & REGISTER_SPACE) != 0;
+    /* Bit 0 of the address's second byte is ignored by the Remote's bus. */
+    const int extension = registers && (address & 0xFE0000u) == 0xA40000u;
+    link = cipher_link(cipher, data, 1);
+    if (!link) return;
+    if (data[9] == OUT_READ) {
+        link->reading = extension;
+        return;
+    }
+    if (!registers) return;
+    key = &link->live;
+    size = data[14];
+    if (size > 16 || bytes < 15 + size) return;
+    if ((address & 0xFFFFFFu) == 0xA600FEu && size && data[15]) {
+        /* A MotionPlus switched on sends everything unscrambled. */
+        key->mode = RTSTATE_CIPHER_PLAIN;
+        link->parts = 0;
+    }
+    if (extension) {
+        for (i = 0; i < size; ++i) {
+            const uint32_t at = (address + i) & 0xFFFFu;
+            const uint8_t value = data[15 + i];
+            if (at == 0xF0u && value == 0xAAu) {
+                key->mode = RTSTATE_CIPHER_ARMED;
+                link->parts = 0;
+            } else if (at == 0xF0u && value == 0x55u) {
+                key->mode = RTSTATE_CIPHER_PLAIN;
+                link->parts = 0;
+            } else if (at >= 0x40u && at < 0x50u) {
+                key->written[at - 0x40u] = value;
+                link->parts |= 1u << (at - 0x40u);
+            }
+        }
+        if ((address & 0xFFFFu) == 0x40u && size == 1 && !data[15] &&
+            (key->mode == RTSTATE_CIPHER_PLAIN || key->mode == RTSTATE_CIPHER_UNKNOWN)) {
+            key->mode = RTSTATE_CIPHER_FIXED;
+            cipher_make(cipher->tables, key);
+        } else if (key->mode == RTSTATE_CIPHER_ARMED && link->parts == 0xFFFFu) {
+            key->mode = RTSTATE_CIPHER_KEYED;
+            cipher_make(cipher->tables, key);
+        }
+    }
+    /* The game wrote it, so the game reads with it from now on. */
+    cipher_copy(&link->game, key);
+}
+
+static int cipher_same(const struct rtstate_key* a, const struct rtstate_key* b) {
+    uint32_t i;
+    if (!cipher_scrambles(a) && !cipher_scrambles(b)) return 1;
+    if (a->mode != b->mode) return 0;
+    for (i = 0; i < 8; ++i) {
+        if (a->xor_table[i] != b->xor_table[i] || a->add_table[i] != b->add_table[i]) return 0;
+    }
+    return 1;
+}
+
+void rtstate_cipher_reply(struct rtstate_cipher* cipher, uint32_t slot, uint8_t* data, uint32_t bytes) {
+    struct rtstate_cipher_link* link;
+    uint32_t at;
+    uint32_t end;
+    uint32_t address = 0;
     if (slot == 2) {
-        /* HCI connection complete or disconnect. A reconnect can reuse
-         * both the handle and the interrupt channel. */
+        /* A connection made or ended: the extension starts afresh. */
         if (bytes >= 5 && (data[0] == 3 || data[0] == 5) && !data[2]) {
+            link = cipher_link(cipher, data + 3, 0);
+            if (link) {
+                uint8_t* clear = (uint8_t*)link;
+                for (at = 0; at < sizeof(*link); ++at) clear[at] = 0;
+            }
+            if (data[0] == 3 && bytes >= 11) {
+                link = cipher_link(cipher, data + 3, 1);
+                if (link) {
+                    link->known = 1;
+                    for (at = 0; at < 6; ++at) link->address[at] = data[5 + at];
+                }
+            }
+        }
+        return;
+    }
+    if (slot != 1 || bytes < 11 || data[8] != HID_INPUT) return;
+    link = cipher_link(cipher, data, 0);
+    if (!link || cipher_same(&link->live, &link->game)) return;
+    /* Where the extension's bytes start behind the report's number. */
+    const uint32_t report = data[9];
+    if (report == 0x21u) {
+        if (!link->reading || bytes < 16 || (data[12] & 15u)) return;
+        address = data[14];
+        at = 15;
+        end = at + (data[12] >> 4) + 1u;
+    } else {
+        uint32_t size;
+        if (report == 0x32u) { at = 12; size = 8; }
+        else if (report == 0x34u) { at = 12; size = 19; }
+        else if (report == 0x35u) { at = 15; size = 16; }
+        else if (report == 0x36u) { at = 22; size = 9; }
+        else if (report == 0x37u) { at = 25; size = 6; }
+        else if (report == 0x3Du) { at = 10; size = 21; }
+        else return;
+        end = at + size;
+    }
+    if (end > bytes) end = bytes;
+    for (; at < end; ++at, ++address) {
+        uint8_t value = data[at];
+        if (cipher_scrambles(&link->live))
+            value = rtcipher_plain(link->live.xor_table, link->live.add_table, value, address);
+        if (cipher_scrambles(&link->game))
+            value = rtcipher_scramble(link->game.xor_table, link->game.add_table, value, address);
+        data[at] = value;
+    }
+}
+
+static struct rtstate_cipher_link* cipher_route(const struct rtstate_cipher* cipher, uint32_t route) {
+    uint32_t i;
+    for (i = 0; i < 4; ++i) {
+        if (route && cipher->links[i].handle == (CIPHER_LINK_USED | (route >> 16)))
+            return (struct rtstate_cipher_link*)&cipher->links[i];
+    }
+    return 0;
+}
+
+void rtstate_cipher_save(const struct rtstate_cipher* cipher, const struct rtstate_remote* remote,
+                         struct rtstate_saved_keys* saved) {
+    uint32_t i;
+    uint32_t j;
+    for (i = 0; i < 4; ++i) {
+        const struct rtstate_cipher_link* link = cipher_route(cipher, remote->links[i].route);
+        saved->mode[i] = link ? link->game.mode : RTSTATE_CIPHER_UNKNOWN;
+        for (j = 0; j < 16; ++j) saved->written[i][j] = link ? link->game.written[j] : 0;
+        for (j = 0; j < 6; ++j) saved->address[i][j] = link ? link->address[j] : 0;
+    }
+}
+
+int rtstate_same_remotes(const struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
+                         const struct rtstate_saved_keys* saved) {
+    uint32_t i;
+    uint32_t j;
+    for (i = 0; i < 4; ++i) {
+        const struct rtstate_cipher_link* link;
+        if (!saved_remote->links[i].route) continue;
+        link = cipher_route(cipher, saved_remote->links[i].route);
+        if (!link || !link->known) return 0;
+        for (j = 0; j < 6; ++j) {
+            if (link->address[j] != saved->address[i][j]) return 0;
+        }
+    }
+    return 1;
+}
+
+static int cipher_known(const struct rtstate_key* key) {
+    return key->mode == RTSTATE_CIPHER_PLAIN || cipher_scrambles(key);
+}
+
+int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
+                        const struct rtstate_saved_keys* saved, int apply) {
+    uint32_t i;
+    uint32_t j;
+    for (i = 0; i < 4; ++i) {
+        struct rtstate_cipher_link* link;
+        struct rtstate_key key;
+        if (!(saved_remote->links[i].status & 2u)) continue;
+        link = cipher_route(cipher, saved_remote->links[i].route);
+        key.mode = saved->mode[i];
+        for (j = 0; j < 3; ++j) key.padding[j] = 0;
+        for (j = 0; j < 16; ++j) key.written[j] = saved->written[i][j];
+        for (j = 0; j < 8; ++j) key.xor_table[j] = key.add_table[j] = 0;
+        cipher_make(cipher->tables, &key);
+        if (!link || !cipher_known(&link->live) || !cipher_known(&key)) return 0;
+        if (apply) cipher_copy(&link->game, &key);
+    }
+    return 1;
+}
+
+void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const uint8_t* data, uint32_t bytes) {
+    uint32_t i;
+    struct rtstate_route* link = 0;
+    if (slot == 2) {
+        /* A reconnect can reuse both the handle and the interrupt channel. */
+        if (bytes >= 5 && (data[0] == 3 || data[0] == 5) && !data[2]) {
+            const uint32_t handle = data[3] | ((data[4] & 15u) << 8);
             ++remote->generation;
-            remote->route = 0;
-            remote->report = 0;
+            for (i = 0; i < 4; ++i) {
+                if (remote->links[i].route >> 16 == handle) {
+                    remote->links[i] = (struct rtstate_route){0};
+                }
+            }
         }
         return;
     }
     if (slot != 1 || bytes < 10 || data[8] != 0xA1) return;
+    const int status = data[9] == 0x20 && bytes >= 13;
+    if (!status && (data[9] < 0x30 || data[9] > 0x3F)) return;
     const uint32_t handle = data[0] | ((data[1] & 15u) << 8);
     const uint32_t channel = data[6] | (data[7] << 8);
     const uint32_t route = (handle << 16) | channel;
-    if (data[9] == 0x20 && bytes >= 13) {
-        const uint32_t extension = 1u + ((data[12] >> 1) & 1u);
-        if (remote->extension && remote->extension != extension) ++remote->generation;
-        remote->extension = extension;
+    for (i = 0; i < 4; ++i) {
+        struct rtstate_route* candidate = &remote->links[i];
+        if (!candidate->route && !link) link = candidate;
+        if (candidate->route && candidate->route >> 16 == handle) {
+            link = candidate;
+            break;
+        }
     }
-    if (data[9] < 0x30 || data[9] > 0x3F) return;
-    /* A second interrupt route is enough to rule out a single player,
-     * even if the game never polls the other controller. */
-    if (remote->route && remote->route != route) remote->devices |= 2;
-    remote->route = route;
-    remote->report = (bytes << 8) | data[9];
+    if (!link || !channel) {
+        remote->overflow = 1;
+        return;
+    }
+    if (link->route && link->route != route) {
+        ++remote->generation;
+        link->report = 0;
+        link->status = 0;
+    }
+    link->route = route;
+    if (status) {
+        /* Ignore the low battery bit. An unplug followed by a replug
+         * invalidates the save even if the final type is identical. */
+        if (link->status && ((link->status ^ data[12]) & 2)) ++remote->generation;
+        link->status = 0x100u | (data[12] & 0xFEu);
+    } else {
+        link->report = (bytes << 8) | data[9];
+    }
 }
 
 enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
-                                              const struct rtstate_remote* saved, int restarted) {
-    if (!live->route || live->route != saved->route || live->report != saved->report ||
-        live->devices != saved->devices || (live->devices & 255u) != 1 || live->extension != saved->extension ||
+                                              const struct rtstate_remote* saved, int restarted, int keys_match,
+                                              int same_remotes) {
+    uint32_t i;
+    uint32_t matched = 0;
+    uint32_t players = live->players;
+    if (!players || players != saved->players || live->overflow || saved->overflow ||
         live->generation != saved->generation) return RTSTATE_REMOTE_CHANGED;
-    /* Extension data belongs to the original connection. Restrict
-     * restarts to reports containing only buttons, motion and IR. */
-    const uint32_t mode = live->report & 255u;
-    if (restarted && (live->devices != 1 || live->extension == 2 || (mode != 0x30 && mode != 0x31 && mode != 0x33)))
-        return RTSTATE_REMOTE_RESTART;
-    return RTSTATE_FINISHED;
+    /* With several players a connection must lead to the Remote it did at
+     * the save, or the players would change places. */
+    if (restarted && players != 1 && !same_remotes) return RTSTATE_REMOTE_PLAYERS;
+    /* Within a continuous session the game keeps its player assignments.
+     * Compare the player types separately from the unordered set of links. */
+    for (i = 0; i < 4; ++i) {
+        const struct rtstate_route* link = &live->links[i];
+        uint32_t j;
+        if (live->types[i] != saved->types[i]) return RTSTATE_REMOTE_CHANGED;
+        if (!link->route) continue;
+        if (!players || !link->report) return RTSTATE_REMOTE_CHANGED;
+        players &= players - 1;
+        for (j = 0; j < 4; ++j) {
+            if (saved->links[j].route == link->route) break;
+        }
+        if (j == 4 || (matched & (1u << j)) || saved->links[j].report != link->report)
+            return RTSTATE_REMOTE_CHANGED;
+        matched |= 1u << j;
+        if (saved->links[j].status != link->status) return RTSTATE_REMOTE_SETTINGS;
+        const uint32_t mode = link->report & 255u;
+        const int bare = !live->types[0] && !(link->status & 2) && (mode == 0x30 || mode == 0x31 || mode == 0x33);
+        if (restarted && !bare && !keys_match) return RTSTATE_REMOTE_RESTART;
+    }
+    for (i = 0; i < 4; ++i) {
+        if (saved->links[i].route && !(matched & (1u << i))) return RTSTATE_REMOTE_CHANGED;
+    }
+    return players ? RTSTATE_REMOTE_CHANGED : RTSTATE_FINISHED;
 }
 
 void rtstate_log(struct rtstate_history* history, const struct rtstate_record* record, int update) {
@@ -511,6 +784,11 @@ static int rtstate_physical(uint32_t address, uint32_t bytes) {
            (address >= 0x10000000u && address + bytes <= 0x14000000u);
 }
 
+/* In the same area, after the controls. */
+static struct rtstate_cipher* rtstate_cipher_at(volatile uint32_t* state) {
+    return (struct rtstate_cipher*)(state[111] - 131072u + RTSTATE_CIPHER_OFFSET);
+}
+
 uint32_t rtstate_send(volatile uint32_t* state, uint32_t address) {
     const uint32_t* block = (const uint32_t*)(address | 0x80000000u);
     const uint32_t* vec = 0;
@@ -532,6 +810,11 @@ uint32_t rtstate_send(volatile uint32_t* state, uint32_t address) {
         if (vec[1] != 1 || vec[3] != 2 || !rtstate_physical(vec[0], 1)) return address;
         kind = block[3];
         endpoint = (const uint8_t*)(vec[0] | 0x80000000u);
+        if (kind == 1 && *endpoint == 2) {
+            if (rtstate_physical(vec[4], vec[5]))
+                rtstate_cipher_sent(rtstate_cipher_at(state), (const uint8_t*)(vec[4] | 0x80000000u), vec[5]);
+            return address;
+        }
         if (*endpoint != (kind == 1 ? 0x82 : 0x81)) return address;
         out = vec[4];
         size = vec[5];
@@ -594,6 +877,7 @@ uint32_t rtstate_answer(uint32_t address, volatile uint32_t* state) {
         if ((int32_t)bytes < 0) bytes = 0;
         if (bytes > slot->game.bytes) bytes = slot->game.bytes;
         rtstate_remote_reply(rtstate_remote_at(state), i, slot->output, bytes);
+        rtstate_cipher_reply(rtstate_cipher_at(state), i, slot->output, bytes);
         for (j = 0; j < bytes; ++j) output[j] = slot->output[j];
         if (bytes) rt_flush(output, bytes);
         for (j = 0; j < 3; ++j) header[j] = slot->request[j];
@@ -634,11 +918,9 @@ void rtstate_pad(volatile uint32_t* state, uint32_t channel, uint8_t* samples,
         controls->stride < 132 || controls->stride > 240) return;
     if (samples[92] != 0xFF && samples[93] == 0) {
         struct rtstate_remote* remote = rtstate_remote_at(state);
-        remote->devices |= 1u << channel;
-        if (!channel) {
-            remote->devices = (remote->devices & 255u) | ((uint32_t)samples[92] << 8);
-            controls->sample = (uint32_t)samples;
-        }
+        remote->players |= 1u << channel;
+        remote->types[channel] = samples[92];
+        if (!channel) controls->sample = (uint32_t)samples;
     }
     for (device = 0; device < 2; ++device) {
         struct rtstate_hold* hold = controls->hold + channel * 2 + device;
@@ -802,7 +1084,8 @@ struct rtstate_check {
     uint32_t matches;
     uint32_t difference;
     struct rtstate_remote remote;
-    uint32_t reserved[38];
+    struct rtstate_saved_keys keys;
+    uint32_t reserved[43 - (sizeof(struct rtstate_remote) + sizeof(struct rtstate_saved_keys)) / sizeof(uint32_t)];
     uint32_t existing;
 };
 typedef char rtstate_table_layout[sizeof(struct rtstate_check) == 10244 ? 1 : -1];
@@ -872,7 +1155,10 @@ static int rtstate_targets(volatile uint32_t* state, uint32_t entries[3][5], int
     uint32_t j;
     const uint32_t files = state[108] & 0xFFFFu;
     if (saving) {
-        check->remote = *rtstate_remote_at(state);
+        const uint8_t* remote = (const uint8_t*)rtstate_remote_at(state);
+        uint8_t* snapshot = (uint8_t*)&check->remote;
+        for (i = 0; i < sizeof(check->remote); ++i) snapshot[i] = remote[i];
+        rtstate_cipher_save(rtstate_cipher_at(state), &check->remote, &check->keys);
         check->files = files;
         check->attempts = 0;
         check->matches = 0;
@@ -1052,6 +1338,7 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
     *(volatile uint16_t*)0xCC005030u = regs[203] >> 16;
     *(volatile uint16_t*)0xCC005032u = regs[203];
     *(volatile uint16_t*)0xCC005036u = regs[204] >> 16;
+    rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, 1);
     state[112] = 11;
 }
 
@@ -1115,7 +1402,7 @@ static void rtstate_save(volatile uint32_t* state) {
     offset = state[115];
     for (i = 0; i < 128; ++i) buffer[i] = 0;
     {
-        for (i = 0; i < 38; ++i) check->reserved[i] = 0;
+        for (i = 0; i < sizeof(check->reserved) / sizeof(check->reserved[0]); ++i) check->reserved[i] = 0;
         check->saved = RTSTATE_MAGIC;
         if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR, 20, (uint32_t*)check, 1, 0)) {
             check->saved = 0;
@@ -1296,7 +1583,9 @@ void rtstate_poll(volatile uint32_t* state) {
             const uint32_t files = state[108] & 0xFFFFu;
             enum rtstate_log_result result = RTSTATE_MISMATCH;
             if (opened) {
-                result = rtstate_remote_check(rtstate_remote_at(state), &check->remote, check->existing);
+                const int keys = rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, 0);
+                const int same = rtstate_same_remotes(rtstate_cipher_at(state), &check->remote, &check->keys);
+                result = rtstate_remote_check(rtstate_remote_at(state), &check->remote, check->existing, keys, same);
                 if (files == 65535u || files != check->files) result = RTSTATE_FILES_CHANGED;
             }
             if (result != RTSTATE_FINISHED) {

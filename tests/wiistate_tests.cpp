@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/symsearch.hpp"
 #include "riftwii/wiistate.hpp"
+#include "extensionkey.hpp"
 #include "rtstate.h"
 
+#include <algorithm>
 #include <cstring>
 #include <iostream>
+#include <vector>
 
 namespace {
 
@@ -270,35 +273,247 @@ void fragments() {
 
 void remote_sessions() {
     rtstate_remote live{};
-    live.devices = 1;
+    live.players = 1;
     std::uint8_t input[31]{0, 0x21, 27, 0, 23, 0, 0x41, 0, 0xA1, 0x33};
     rtstate_remote_reply(&live, 1, input, sizeof(input));
-    CHECK(live.route == 0x01000041);
+    CHECK(live.links[0].route == 0x01000041);
     const auto saved = live;
-    CHECK(rtstate_remote_check(&live, &saved, true) == RTSTATE_FINISHED);
+    CHECK(rtstate_remote_check(&live, &saved, true, false, false) == RTSTATE_FINISHED);
     input[9] = 0x35;
     rtstate_remote_reply(&live, 1, input, sizeof(input));
-    CHECK(rtstate_remote_check(&live, &saved, true) == RTSTATE_REMOTE_CHANGED);
-    CHECK(rtstate_remote_check(&live, &live, true) == RTSTATE_REMOTE_RESTART);
-    CHECK(rtstate_remote_check(&live, &live, false) == RTSTATE_FINISHED);
+    CHECK(rtstate_remote_check(&live, &saved, true, false, false) == RTSTATE_REMOTE_CHANGED);
+    CHECK(rtstate_remote_check(&live, &live, true, false, false) == RTSTATE_REMOTE_RESTART);
+    CHECK(rtstate_remote_check(&live, &live, false, false, false) == RTSTATE_FINISHED);
     live = saved;
-    live.devices |= 0x100;
-    CHECK(rtstate_remote_check(&live, &live, true) == RTSTATE_REMOTE_RESTART);
+    live.types[0] = 1;
+    CHECK(rtstate_remote_check(&live, &live, true, false, false) == RTSTATE_REMOTE_RESTART);
     live = saved;
-    live.devices |= 2;
-    CHECK(rtstate_remote_check(&live, &live, false) == RTSTATE_REMOTE_CHANGED);
+    live.players |= 2;
+    CHECK(rtstate_remote_check(&live, &live, false, false, false) == RTSTATE_REMOTE_CHANGED);
     live = saved;
     input[9] = 0x33;
     input[6] = 0x43;
     rtstate_remote_reply(&live, 1, input, sizeof(input));
-    CHECK(rtstate_remote_check(&live, &saved, false) == RTSTATE_REMOTE_CHANGED);
+    CHECK(rtstate_remote_check(&live, &saved, false, false, false) == RTSTATE_REMOTE_CHANGED);
     live = saved;
     const std::uint8_t disconnect[] = {5, 4, 0, 0, 1, 0};
     rtstate_remote_reply(&live, 2, disconnect, sizeof(disconnect));
     input[6] = 0x41;
     rtstate_remote_reply(&live, 1, input, sizeof(input));
-    CHECK(live.route == saved.route);
-    CHECK(rtstate_remote_check(&live, &saved, false) == RTSTATE_REMOTE_CHANGED);
+    CHECK(live.links[0].route == saved.links[0].route);
+    CHECK(rtstate_remote_check(&live, &saved, false, false, false) == RTSTATE_REMOTE_CHANGED);
+
+    auto four = [](const int* order) {
+        rtstate_remote group{};
+        group.players = 15;
+        for (int i = 0; i < 4; ++i) {
+            const auto player = static_cast<std::uint8_t>(order[i]);
+            group.types[player] = player;
+            std::uint8_t report[31]{player, 0x21, 27, 0, 23, 0, 0x41, 0, 0xA1, 0x20};
+            report[12] = (16 << player) | (player ? 2 : 0);
+            rtstate_remote_reply(&group, 1, report, sizeof(report));
+            report[9] = 0x33 + player;
+            rtstate_remote_reply(&group, 1, report, sizeof(report));
+        }
+        return group;
+    };
+    int order[]{0, 1, 2, 3};
+    const auto group = four(order);
+    do {
+        live = four(order);
+        CHECK(rtstate_remote_check(&live, &group, false, false, false) == RTSTATE_FINISHED);
+        CHECK(rtstate_remote_check(&live, &group, true, false, false) == RTSTATE_REMOTE_PLAYERS);
+        live.types[3] = 0;
+        CHECK(rtstate_remote_check(&live, &group, false, false, false) == RTSTATE_REMOTE_CHANGED);
+        live = four(order);
+        live.links[2].status ^= 4;
+        CHECK(rtstate_remote_check(&live, &group, false, false, false) == RTSTATE_REMOTE_SETTINGS);
+        live = four(order);
+        live.links[1].report ^= 1;
+        CHECK(rtstate_remote_check(&live, &group, false, false, false) == RTSTATE_REMOTE_CHANGED);
+        live = four(order);
+        live.links[0] = live.links[3];
+        CHECK(rtstate_remote_check(&live, &group, false, false, false) == RTSTATE_REMOTE_CHANGED);
+        live.links[0] = {};
+        CHECK(rtstate_remote_check(&live, &group, false, false, false) == RTSTATE_REMOTE_CHANGED);
+    } while (std::next_permutation(order, order + 4));
+    live = group;
+    input[0] = 4;
+    rtstate_remote_reply(&live, 1, input, sizeof(input));
+    CHECK(rtstate_remote_check(&live, &live, false, false, false) == RTSTATE_REMOTE_CHANGED);
+}
+
+// A Nunchuk after a restart: it scrambles with this session's key, and the
+// loaded game must read the very same stick and buttons with the old one.
+std::vector<std::uint8_t> remote_packet(std::initializer_list<int> report, std::size_t bytes) {
+    std::vector<std::uint8_t> packet{0, 0x21, 0, 0, 0, 0, 0x41, 0};
+    for (int value : report) packet.push_back(static_cast<std::uint8_t>(value));
+    packet.resize(8 + bytes, 0);
+    return packet;
+}
+
+void write_register(rtstate_cipher& cipher, std::uint32_t address, const std::uint8_t* data, unsigned size) {
+    auto packet = remote_packet({0xA2, 0x16, 0x04, static_cast<int>(address >> 16), static_cast<int>(address >> 8 & 255),
+                                 static_cast<int>(address & 255), static_cast<int>(size)}, 23);
+    std::copy(data, data + size, packet.begin() + 15);
+    rtstate_cipher_sent(&cipher, packet.data(), static_cast<std::uint32_t>(packet.size()));
+}
+
+void write_key(rtstate_cipher& cipher, const extensionkey::GameKey& key) {
+    const std::uint8_t start = 0xAA;
+    write_register(cipher, 0xA400F0, &start, 1);
+    write_register(cipher, 0xA40040, key.written, 6);
+    write_register(cipher, 0xA40046, key.written + 6, 6);
+    write_register(cipher, 0xA4004C, key.written + 12, 4);
+}
+
+void extension_keys() {
+    const auto tables = extensionkey::FakeTables();
+    for (unsigned row = 0; row < 7; ++row) {
+        const auto key = extensionkey::MakeKey(tables, row);
+        rtstate_cipher cipher{};
+        cipher.tables = reinterpret_cast<std::uintptr_t>(tables.data());
+        write_key(cipher, key);
+        CHECK(std::memcmp(cipher.links[0].live.xor_table, key.xor_table, 8) == 0);
+        CHECK(std::memcmp(cipher.links[0].live.add_table, key.add_table, 8) == 0);
+    }
+    const auto saved_key = extensionkey::MakeKey(tables, 2);
+    const auto live_key = extensionkey::MakeKey(tables, 5);
+    const auto fresh = [&] {
+        rtstate_cipher cipher{};
+        cipher.tables = reinterpret_cast<std::uintptr_t>(tables.data());
+        return cipher;
+    };
+    const auto scramble = [](const extensionkey::GameKey& key, std::uint8_t value, unsigned at) {
+        return static_cast<std::uint8_t>(static_cast<std::uint8_t>(value - key.add_table[at & 7]) ^ key.xor_table[at & 7]);
+    };
+    rtstate_remote remote{};
+    remote.links[0] = {0x01000041, 31 << 8 | 0x35, 0x102};
+    auto before = fresh();
+    write_key(before, saved_key);
+    CHECK(before.links[0].live.mode == RTSTATE_CIPHER_KEYED);
+    rtstate_saved_keys saved{};
+    rtstate_cipher_save(&before, &remote, &saved);
+
+    auto live = fresh();
+    CHECK(!rtstate_cipher_load(&live, &remote, &saved, 0));  // nothing known about this session yet
+    write_key(live, live_key);
+    const struct { int report; unsigned first, size; } layouts[] = {
+        {0x32, 12, 8}, {0x34, 12, 19}, {0x35, 15, 16}, {0x36, 22, 9}, {0x37, 25, 6}, {0x3D, 10, 21}};
+    const auto read = [&](const extensionkey::GameKey& expected) {
+        for (const auto& layout : layouts) {
+            auto packet = remote_packet({0xA1, layout.report}, 23);
+            for (unsigned i = 8 + 2; i < packet.size(); ++i) packet[i] = static_cast<std::uint8_t>(i * 7);
+            const auto plain = packet;
+            for (unsigned i = 0; i < layout.size; ++i)
+                packet[layout.first + i] = scramble(live_key, plain[layout.first + i], i);
+            rtstate_cipher_reply(&live, 1, packet.data(), static_cast<std::uint32_t>(packet.size()));
+            for (unsigned i = 0; i < layout.size; ++i)
+                CHECK(extensionkey::GameDecrypt(expected, packet[layout.first + i], i) == plain[layout.first + i]);
+            // Buttons, motion and the pointer are never touched.
+            CHECK(std::equal(packet.begin(), packet.begin() + layout.first, plain.begin()));
+        }
+    };
+    read(live_key);  // before the load nothing changes
+    CHECK(rtstate_cipher_load(&live, &remote, &saved, 0));
+    read(live_key);  // asking alone changes nothing either
+    CHECK(rtstate_cipher_load(&live, &remote, &saved, 1));
+    read(saved_key);
+
+    // A register read, such as the calibration at 0xA40020.
+    auto ask = remote_packet({0xA2, 0x17, 0x04, 0xA4, 0x00, 0x23, 0x00, 0x10}, 8);
+    rtstate_cipher_sent(&live, ask.data(), static_cast<std::uint32_t>(ask.size()));
+    auto answer = remote_packet({0xA1, 0x21, 0, 0, 0xF0, 0x00, 0x23}, 23);
+    for (unsigned i = 0; i < 16; ++i) answer[15 + i] = scramble(live_key, static_cast<std::uint8_t>(i + 50), 0x23 + i);
+    const auto answered = answer;
+    rtstate_cipher_reply(&live, 1, answer.data(), static_cast<std::uint32_t>(answer.size()));
+    for (unsigned i = 0; i < 16; ++i) CHECK(extensionkey::GameDecrypt(saved_key, answer[15 + i], 0x23 + i) == i + 50);
+    // The same answer to a read of the Remote's own memory stays as it is.
+    ask[10] = 0;
+    rtstate_cipher_sent(&live, ask.data(), static_cast<std::uint32_t>(ask.size()));
+    answer = answered;
+    rtstate_cipher_reply(&live, 1, answer.data(), static_cast<std::uint32_t>(answer.size()));
+    CHECK(answer == answered);
+
+    // A state made now holds the key the game reads with, not the Nunchuk's.
+    rtstate_saved_keys again{};
+    rtstate_cipher_save(&live, &remote, &again);
+    CHECK(std::memcmp(&again, &saved, sizeof(saved)) == 0);
+    // The game sets the Nunchuk up anew: both sides agree again.
+    write_key(live, live_key);
+    read(live_key);
+
+    // From scrambled to plain, as a newer SDK starts its extensions.
+    const std::uint8_t plain_start = 0x55;
+    auto plain = fresh();
+    write_register(plain, 0xA400F0, &plain_start, 1);
+    CHECK(rtstate_cipher_load(&plain, &remote, &saved, 1));
+    auto packet = remote_packet({0xA1, 0x32, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}, 12);
+    rtstate_cipher_reply(&plain, 1, packet.data(), static_cast<std::uint32_t>(packet.size()));
+    for (unsigned i = 0; i < 8; ++i) CHECK(extensionkey::GameDecrypt(saved_key, packet[12 + i], i) == i + 1);
+
+    // Without the game's tables, and after the Remote left, nothing is promised.
+    auto blind = fresh();
+    blind.tables = 0;
+    write_key(blind, live_key);
+    CHECK(!rtstate_cipher_load(&blind, &remote, &saved, 0));
+    std::uint8_t left[] = {5, 4, 0, 0, 1, 0x13};
+    rtstate_cipher_reply(&live, 2, left, sizeof(left));
+    CHECK(live.links[0].handle == 0);
+    CHECK(!rtstate_cipher_load(&live, &remote, &saved, 0));
+    // Cut short or oversized packets are left alone.
+    for (std::uint32_t size = 0; size < 40; ++size) {
+        std::vector<std::uint8_t> noise(size, 0xA1);
+        rtstate_cipher_sent(&live, noise.data(), size);
+        rtstate_cipher_reply(&live, 1, noise.data(), size);
+    }
+
+    rtstate_remote one{};
+    one.links[0] = remote.links[0];
+    one.players = 1;
+    one.types[0] = 1;
+    CHECK(rtstate_remote_check(&one, &one, true, false, false) == RTSTATE_REMOTE_RESTART);
+    CHECK(rtstate_remote_check(&one, &one, true, true, false) == RTSTATE_FINISHED);
+}
+
+// Two players after a restart: the connections must lead to the same two
+// Remotes, or the players would change places.
+void same_remotes() {
+    const auto connect = [](rtstate_cipher& cipher, std::uint8_t handle, std::uint8_t remote) {
+        std::uint8_t event[] = {3, 11, 0, handle, 1, 0x10, 0x20, 0x30, 0x40, 0x50, remote, 1, 0};
+        rtstate_cipher_reply(&cipher, 2, event, sizeof(event));
+    };
+    rtstate_remote pair{};
+    pair.players = 3;
+    pair.links[0] = {0x01000041, 15 << 8 | 0x30, 0x110};
+    pair.links[1] = {0x01010041, 15 << 8 | 0x30, 0x120};
+    rtstate_cipher before{};
+    connect(before, 0, 0xAA);
+    connect(before, 1, 0xBB);
+    rtstate_saved_keys saved{};
+    rtstate_cipher_save(&before, &pair, &saved);
+
+    rtstate_cipher again{};
+    connect(again, 1, 0xBB);
+    CHECK(!rtstate_same_remotes(&again, &pair, &saved));  // the first one is missing
+    connect(again, 0, 0xAA);
+    CHECK(rtstate_same_remotes(&again, &pair, &saved));
+    rtstate_cipher swapped{};
+    connect(swapped, 0, 0xBB);
+    connect(swapped, 1, 0xAA);
+    CHECK(!rtstate_same_remotes(&swapped, &pair, &saved));
+    // A connection whose start was never seen proves nothing.
+    rtstate_cipher unseen{};
+    rtstate_saved_keys nothing{};
+    std::uint8_t write[24] = {0, 0x21, 0, 0, 0, 0, 0x41, 0, 0xA2, 0x17, 4, 0xA4, 0, 0, 0, 16};
+    rtstate_cipher_sent(&unseen, write, sizeof(write));
+    write[0] = 1;
+    rtstate_cipher_sent(&unseen, write, sizeof(write));
+    rtstate_cipher_save(&unseen, &pair, &nothing);
+    CHECK(!rtstate_same_remotes(&unseen, &pair, &nothing));
+
+    CHECK(rtstate_remote_check(&pair, &pair, true, false, false) == RTSTATE_REMOTE_PLAYERS);
+    CHECK(rtstate_remote_check(&pair, &pair, true, false, true) == RTSTATE_FINISHED);
 }
 
 void action_history() {
@@ -347,6 +562,8 @@ int main() {
     storage();
     fragments();
     remote_sessions();
+    extension_keys();
+    same_remotes();
     action_history();
     eligibility();
     return failures != 0;

@@ -80,9 +80,12 @@ then five more saves with two loads each in bowling. The Wii Remote
 still moved the player and the sound buffers changed after the last load.
 Kirby's Epic Yarn completed the same title test. In Patch Castle, all five
 save attempts timed out. No in-level state was available to load. Kirby's
-Return to Dream Land was refused because a required instruction had
-changed between planning and installing the hooks. Do not count either
-Kirby game as supported in play.
+Return to Dream Land already had a branch at the controller read site
+(0x8006e030) when the installer checked it. Turning off the GameCube
+controller's HOME shortcut let installation proceed, but Dolphin captured
+no frame through frame 6,376. With the shortcut still off and save states
+disabled, the intro played. Keep save states off for this game. Neither
+Kirby game has passed a load in play.
 
 A forced failure at block 120 of the second pass in Resort put the return
 stub at its entry address. The next launch reported the interruption and
@@ -258,22 +261,47 @@ RiftWii checks these conditions before restoring any memory.
 | --- | --- |
 | Connection handle and L2CAP interrupt channel | The observed numbers happened to match in Dolphin. RiftWii compares them, without reassigning them. It does not restore the control channel. |
 | Reporting mode | The last input report number and length must match. The game keeps the current mode. |
-| Extension and MotionPlus | A matching model does not establish the same extension encryption session. After restart, only a bare Remote using report 0x30, 0x31 or 0x33 is accepted. Save again in the new session to use an accessory. |
-| Two Remotes or a later connection | The check accepts one observed player. It rejects a different route, another player or a changed count of observed connections, disconnections and extension changes. |
-| Player lights and speaker | Neither is restored or compared. The light can show the current player assignment. The speaker can keep the current configuration even if the game expects another one. |
+| Extension and MotionPlus | The same kind of extension must be attached. Its bytes may be scrambled with another key than at the save: see "The extension's key" below. Without both keys a load after a restart is refused. |
+| Multiple Remotes | The game must have polled one player per observed route, up to four. Each player's controller type and each route's report must match. Reports may arrive in any order. After a restart each connection must also lead to the same Remote, by its Bluetooth address. Swapped or unknown Remotes are refused. |
+| Later connections | A connection, disconnection, interrupt channel change or reported accessory change invalidates the previous save for that session. |
+| Player lights, speaker and infrared camera | The last status report on each route must agree on lights, speaker enable, infrared enable and accessory presence. These flags can lag behind changes. They do not tell us camera sensitivity, camera mode or speaker volume. |
 
-The earlier restart tests only checked that memory was restored. In
-World 1-1 with a bare Remote, five loads in one session and one load
-each in five fresh sessions kept the game's held word at zero for at
-least 300 frames. Every direction and 2 registered and released each
-time. Bowling passed in the same session and after a restart. With
-a Nunchuk in Mario or MotionPlus in Resort, the same-session load
-worked and the restart was refused. The pointer and angular velocity
-changed with input after a Resort load.
+### The extension's key
 
-These checks use the reports the runtime actually saw. They cannot prove
-that the same physical Remote came back after a restart. A refusal leaves
-the game running and records the reason for the next launch's boot.log.
+At every start the game writes a new 16-byte key to a Nunchuk or Classic
+Controller, which scrambles everything it sends with it. A restored game
+still reads with the key of its own session, and a still stick looked held.
+
+RiftWii follows the game's register writes (`rtstate_cipher_sent`) and so
+knows the key the extension has now. The state keeps the key the game had
+at the save. After a load every extension byte is changed from the one into
+the other before the game sees it (`rtstate_cipher_reply`), in all report
+layouts and in answers to register reads. Nothing is sent to the Remote, so
+nothing can fail half way. When the game sets the extension up anew, both
+sides agree again and the bytes pass unchanged. Two 8-byte tables do the
+work. They are made from the key and the game's own lookup tables
+(`find_extension_tables`), with the code the Pro Controller translator uses
+(`runtime/rtcipher.h`). A MotionPlus sends plain bytes once it is on.
+
+### What was checked
+
+All in Dolphin, where a load counts only after 300 frames with nothing
+held, each direction and 2 pressed and released:
+
+- Mario, World 1-1, with a bare Remote: in one session and after restarts.
+- The same with a Nunchuk, after four separate restarts: a still stick
+  reads as centered, and the four directions, C and Z register and release.
+- Resort in play with MotionPlus, after a restart: the pointer and turns in
+  both directions read as in the session of the save.
+- Bowling with a bare Remote, in one session and after a restart, before the
+  keys were handled.
+- Two Remotes at Mario's file selection: three loads in one session and one
+  after each of two restarts. Both players' buttons register and release,
+  each on its own controller.
+
+No real Wii has been tried. There the connection numbers may come out
+differently after a restart, and such a load is refused. A Classic
+Controller uses the same scrambling but has not been tried either.
 
 ## Regular game saves
 
