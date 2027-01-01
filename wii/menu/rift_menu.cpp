@@ -3685,9 +3685,13 @@ private:
 
 // The popup's title, body and buttons, with the page dimmed behind it.
 // Buttonless work boxes also have an indeterminate bar and a busy ring.
-// The A hotkey's choice stays lit until a pointer selects another button.
+// The A hotkey's choice stays lit until a pointer or the D-pad selects
+// another button.
 // Destructive questions put their safe choice first and reserve + for the
 // other choice; this drawing hint leaves that protection unchanged.
+// Left and Right choose between two buttons (ButtonKeys), except in those
+// destructive (`safeFirst`) questions: the guide promises that only the
+// pointer or + presses their second button.
 class PopupDefaultHighlight : public GuiElement {
 public:
 	PopupDefaultHighlight(GuiButton& first, GuiButton& second, bool hasFirst, bool hasSecond)
@@ -3740,6 +3744,9 @@ public:
 				  : (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME),
 			safeFirst ? PAD_BUTTON_START : PAD_BUTTON_B,
 			safeFirst ? WIIDRC_BUTTON_PLUS : (WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME)),
+		  pairKeys({&okBtn, &cancelBtn}, [this](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+			  PairRule(t, press, keys);
+		  }),
 		  defaultHighlight(okBtn.button, cancelBtn.button, !ok.empty(), !cancel.empty()),
 		  busy(cancel.empty() ? 320 : 100, 330, ok.empty() && cancel.empty()),
 		  hasOk(!ok.empty()), hasCancel(!cancel.empty()), chained(PopupJustClosed()),
@@ -3768,6 +3775,8 @@ public:
 		waitBar.SetVisible(!hasOk && !hasCancel);
 		w.Append(&waitBar);
 		if (!hasOk && !hasCancel) BodyAtTop(kBodyLines - 1);
+		// Ahead of the buttons, so that they see this frame's choice.
+		if (hasOk && hasCancel && !safeFirst) w.Append(&pairKeys);
 		w.Append(&defaultHighlight);
 		if (hasOk) w.Append(&okBtn.button);
 		if (hasCancel) w.Append(&cancelBtn.button);
@@ -3814,6 +3823,9 @@ public:
 	void SetBody(const std::string& body) { bodyTxt.SetText(body.c_str()); }
 	// The D-pad's focus on a button added to the box (it must outlive the box).
 	void SetOtherChoice(const ButtonKeys* keys) { defaultHighlight.other = keys; }
+	// Left and Right do something else in this box: Down gives them to its
+	// two buttons, Up gives them back.
+	void KeepLeftAndRightForContent() { sidewaysTaken = true; }
 	// Something more in the box, over its whole width (it must outlive the box).
 	void Append(GuiElement* e)
 	{
@@ -3876,7 +3888,7 @@ public:
 	// last button was pressed.
 	bool Pressed()
 	{
-		ClearStaleButtons({&okBtn.button, &cancelBtn.button});
+		ClearStaleButtons({&okBtn.button, &cancelBtn.button}, pairKeys.Lit());
 		return hasCancel ? cancelBtn.Clicked() : hasOk && okBtn.Clicked();
 	}
 	// Something more drawn in the box (it must outlive the box), with the
@@ -3913,7 +3925,7 @@ public:
 	// answer once a button was pressed, else -1.
 	int Poll()
 	{
-		ClearStaleButtons({&okBtn.button, &cancelBtn.button});
+		ClearStaleButtons({&okBtn.button, &cancelBtn.button}, pairKeys.Lit());
 		if (hasCancel && cancelBtn.Clicked()) return 1;
 		if (hasOk && okBtn.Clicked()) return 0;
 		return -1;
@@ -3939,6 +3951,18 @@ public:
 		titleTxt.SetMaxWidth(room);  // also drops the text drawn at the old size
 	}
 private:
+	void PairRule(GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys)
+	{
+		// The box's other button is lit (a star): one thing at a time.
+		if (defaultHighlight.other && defaultHighlight.other->Active()) {
+			keys.leave();
+			return;
+		}
+		const bool had = keys.active();
+		riftwii::pair_keys(keys, press, sidewaysTaken);
+		// The same press must not also work what else Left and Right do.
+		if (sidewaysTaken && (had || keys.active())) TakeLeftAndRight(t);
+	}
 	// Centred, it sits in the middle of the room between the title band
 	// and the buttons, as the Wii's message does (libwiigui measures
 	// MIDDLE from the screen's middle, y 240); a list starts at the top.
@@ -3958,6 +3982,8 @@ private:
 	RollingText bodyTxt;
 	SkinButton okBtn;
 	SkinButton cancelBtn;
+	bool sidewaysTaken = false;
+	ButtonKeys pairKeys;  // over okBtn and cancelBtn: after them, before w
 	PopupDefaultHighlight defaultHighlight;
 	riftwii::wii::BusyRing busy;
 	ProgressBar waitBar{56, 280, 528};
@@ -13131,7 +13157,8 @@ static std::string CardDots(std::size_t count, std::size_t shown)
 }
 
 // The controls cards in one popup: Left and Right (or the arrows) turn to
-// the other controllers' cards, the dots say which is shown. `starting`:
+// the other controllers' cards, the dots say which is shown. With Play and
+// Back, Down gives Left and Right to those two until Up. `starting`:
 // before a game starts, with Play and Back; true when Play was pressed.
 // Otherwise OK alone.
 static bool ShowGcControls(bool starting)
@@ -13168,6 +13195,7 @@ static bool ShowGcControls(bool starting)
 		box.Append(&dots);
 		box.Append(&prevBtn.button);
 		box.Append(&nextBtn.button);
+		box.KeepLeftAndRightForContent();
 	}
 	std::size_t shown = 0;
 	const auto show = [&](std::size_t i) {
