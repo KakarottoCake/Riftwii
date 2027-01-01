@@ -220,14 +220,13 @@ void put_config(std::uint8_t* config, const IosImage& image, const IosPieceOptio
     put_be32(config + offsetof(iosrt_config, disc_entry), options.disc->entry);
     put_be32(config + offsetof(iosrt_config, put_detours), options.put_detours ? 1 : 0);
     put_be32(config + offsetof(iosrt_config, disc_mark_at), ios_disc::kMarkAt);
-    put_be32(config + offsetof(iosrt_config, disc_mark), ios_disc::kMark);
-    // Without these the piece refuses an image.
-    if (options.disc->image_problem.empty()) {
-        put_be32(config + offsetof(iosrt_config, read_hash), ios_disc::kReadHashAt);
-        put_be32(config + offsetof(iosrt_config, read_control), ios_disc::kReadControlAt);
-        put_be32(config + offsetof(iosrt_config, disc_from), options.disc->memory_from);
-        put_be32(config + offsetof(iosrt_config, disc_to), options.disc->memory_to);
-    }
+    put_be32(config + offsetof(iosrt_config, disc_mark), options.disc->mark);
+    // put_ios_piece has refused a program of no known build. Without these the piece
+    // itself refuses an image.
+    put_be32(config + offsetof(iosrt_config, read_hash), options.disc->build->read_hash_at);
+    put_be32(config + offsetof(iosrt_config, read_control), options.disc->build->read_control_at);
+    put_be32(config + offsetof(iosrt_config, disc_from), options.disc->memory_from);
+    put_be32(config + offsetof(iosrt_config, disc_to), options.disc->memory_to);
     const IosDiscPlace* const places[IOSRT_PLACES] = {&options.disc->ioctl, &options.disc->command};
     for (std::uint32_t i = 0; i < IOSRT_PLACES; ++i) {
         std::uint8_t* const place = config + offsetof(iosrt_config, places) + i * 16;
@@ -477,7 +476,7 @@ bool put_ios_piece(const std::uint8_t* data, std::size_t size, const IosImage& i
     return true;
 }
 
-bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_t room, std::size_t& bytes,
+bool put_ios_disc_list(const D2xFragmentList& map, std::uint32_t device, std::uint8_t* out, std::size_t room, std::size_t& bytes,
                        std::string& error) {
     bytes = 0;
     if (map.size == 0 || map.size > IOSRT_DISC_MOST_SECTORS) {
@@ -504,7 +503,7 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
         add(entry.sector, entry.count);
     }
     if (pieces == 0) {
-        error = "the image has nothing on the card";
+        error = "the image has nothing in it";
         return false;
     }
     if (at < map.size) add(IOSRT_DISC_HOLE, map.size - at);
@@ -516,6 +515,7 @@ bool put_ios_disc_list(const D2xFragmentList& map, std::uint8_t* out, std::size_
     }
     put_be32(out + offsetof(iosrt_disc_list, sectors), map.size);
     put_be32(out + offsetof(iosrt_disc_list, pieces), pieces);
+    put_be32(out + offsetof(iosrt_disc_list, device), device);
     bytes = wanted;
     error.clear();
     return true;
@@ -533,6 +533,12 @@ std::string ios_piece_game_problem(const std::string& game_id) {
             return std::string(game.name) + " loads another IOS while it runs, which has no piece of RiftWii's";
     }
     return "";
+}
+
+std::string ios_piece_held_problem(bool card, bool drive) {
+    if (!card && !drive) return "";
+    return std::string("RiftWii's piece may still have the ") + (card && drive ? "card and the USB drive" : card ? "card" : "USB drive") +
+           " from before: restart the console before starting a game";
 }
 
 bool names_sd_slot(const std::uint8_t* bytes, std::size_t size) {

@@ -22,6 +22,9 @@
 #include "stash.hpp"
 #include "startuptrace.hpp"
 #include "tvshape.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "usbhold.hpp"
+#endif
 
 // crt0's pieces (libogc's linker script and tuxedo/common_crt0.S).
 extern "C" {
@@ -142,6 +145,9 @@ void RunLaunchUndo() {
 
 bool CanRestart() {
 #ifdef RIFTWII_TEST_BUILD
+    // A restart forgets the hold and need not load IOS anew (autorun), so libogc's USB
+    // could start beside the piece. RiftWii leaves instead, as below.
+    if (usb_held_by_ios_piece()) return false;
     // A restart forgets the hold and mounts the card before any IOS reload, so a second
     // driver could start beside the piece's. RiftWii leaves instead; what starts next is
     // expected to load its own IOS.

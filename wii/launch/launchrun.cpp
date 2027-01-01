@@ -267,7 +267,7 @@ Session::~Session() {
 #ifdef RIFTWII_TEST_BUILD
     if (from_ios_piece) {
         close_piece_image();
-        EndIosPieceGame();  // first: until then it has the card
+        EndIosPieceGame();  // first: until then it has the card or the drive
     }
 #endif
     release_wiinet_plugin("the Wii netplay launch ended");
@@ -279,6 +279,10 @@ Session::~Session() {
 
 bool Session::ensure_probe(std::string& error) {
     if (probed) return true;
+#ifdef RIFTWII_TEST_BUILD
+    error = IosPieceHeldProblem();
+    if (!error.empty()) return false;
+#endif
     ProgressStage(source.kind == LaunchSource::Kind::Disc ? "Reading the disc" : "Opening the game image", 3);
     // Load the wiinet plugin first when netplay is armed, while the SD card
     // and USB drive are still mounted and before any IOS reload. Wii netplay
@@ -317,9 +321,10 @@ bool Session::ensure_probe(std::string& error) {
         D2xFragmentList rvz_map;
         if (!prepare_piece_image(source.game, rvz_map, error)) return false;
         const D2xFragmentList& map = source.game.format == UsbImageFormat::Rvz ? rvz_map : source.game.fragments;
-        if (!StartIosPieceGame(source.game, map, error) || !open_piece_image(source.game, error) ||
-            !probe_image(error))
+        if (!StartIosPieceGame(source.game, map, error) || !open_piece_image(source.game, error))
             return false;
+        open_usb_for_packs();
+        if (!probe_image(error)) return false;
         probed = true;
         return true;
     }
@@ -568,7 +573,9 @@ bool RunBoot(bool allow_ios_fallback, std::string& error, const LaunchSource& so
         const std::string user = LaunchCardUser();
         if (!user.empty()) {
             s.from_ios_piece = false;
-            error = "the card is the game's alone with RiftWii's piece, and this launch has " + user;
+            error = source.kind == LaunchSource::Kind::Usb
+                        ? "a game RiftWii's piece reads from the USB drive can't have this yet: " + user
+                        : "the card is the game's alone with RiftWii's piece, and this launch has " + user;
             return false;
         }
     }
@@ -993,9 +1000,12 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     if (IosPieceStarted() && source.kind != LaunchSource::Kind::Disc) {
         // What is known before anything is changed; the rest once the packs are compiled.
         const std::string user = LaunchCardUser();
-        if (s.usb_packs) error = "RiftWii's piece can't read packs on the USB drive";
-        else if (!s.own_saves_dir.empty()) error = "RiftWii's piece only reads the card, so saves can't be kept there";
-        else if (!user.empty()) error = "the card is taken by RiftWii's piece, and this launch has " + user;
+        if (s.usb_packs && source.kind != LaunchSource::Kind::Usb)
+            error = "RiftWii's piece reads packs on the USB drive only beside a game on that drive";
+        else if (!s.own_saves_dir.empty())
+            error = "saves can't be kept on the card or the drive yet with a game that RiftWii's piece plays";
+        else if (!user.empty())
+            error = "this launch has " + user + ", which was never tried with a game that RiftWii's piece plays";
         else s.use_ios_piece(error);
         if (!s.from_ios_piece) return false;
     }
@@ -1010,10 +1020,10 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                                      [](const rt_entry& entry) { return entry.kind == RT_KIND_USB; });
         if (!mod.savegame_dir.empty()) error = "a pack keeps the game's save on the card";
         else if (!mod.dlc_dir.empty()) error = "a pack has downloadable content on the card";
-        else if (usb) error = "a pack has files on the USB drive";
+        else if (usb && !IosPieceHasDrive()) error = "a pack has files on the USB drive";
         else error.clear();
         if (!error.empty()) {
-            error += ", which RiftWii's piece can't do yet: it only reads the card";
+            error += ", which RiftWii's piece can't do yet with this game";
             return false;
         }
     }

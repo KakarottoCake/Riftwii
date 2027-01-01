@@ -83,6 +83,12 @@ public:
     void drop(u32 address, u32 bytes) {
         for (u32 at = address & ~31u; at < address + bytes; at += 32) cache.erase(at);
     }
+    // From here on without a data cache, as an emulator that has none.
+    void no_data_cache() {
+        for (const auto& [address, line] : cache) clean(address);
+        cache.clear();
+        control &= ~4u;
+    }
 
 private:
     struct Line {
@@ -255,6 +261,12 @@ private:
         if (!wanted(op >> 28)) return;
         const u32 rn = (op >> 16) & 15, rd = (op >> 12) & 15, rm = op & 15;
         if ((op & 0x0FFFFFF0) == 0x012FFF10) return jump(reg(rm, at));
+        if ((op & 0x0FFFFFF0) == 0x012FFF30) {  // blx
+            if (!calls_allowed) return fail("a call", op);
+            const u32 to = reg(rm, at);
+            r[14] = at + 4;
+            return jump(to);
+        }
         if ((op & 0x0FFF0FFF) == 0x010F0000) {
             r[rd] = cpsr;
             return;
@@ -322,6 +334,20 @@ private:
         }
         if ((op & 0x0FD000F0) == 0x00000090) {  // mul, mla
             r[rn] = r[rm] * r[(op >> 8) & 15] + ((op >> 21) & 1 ? r[rd] : 0);
+            return;
+        }
+        if ((op & 0x0E0000F0) == 0x000000B0) {  // ldrh, strh, without a changed address
+            const bool is_load = (op >> 20) & 1;
+            if (((op >> 24) & 1) == 0 || ((op >> 21) & 1) != 0) return fail("unknown transfer", op);
+            const u32 offset = (op >> 22) & 1 ? ((op >> 4) & 0xF0) | (op & 15) : reg(rm, at);
+            const u32 address = (op >> 23) & 1 ? reg(rn, at) + offset : reg(rn, at) - offset;
+            if (address & 1) return fail("a half word that is not on one", address);
+            if (is_load) {
+                r[rd] = load_byte(address) << 8 | load_byte(address + 1);
+            } else {
+                store_byte(address, reg(rd, at) >> 8);
+                store_byte(address + 1, reg(rd, at));
+            }
             return;
         }
         if ((op & 0x0C000000) != 0 || ((op & 0x02000090) == 0x00000090)) return fail("unknown instruction", op);

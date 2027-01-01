@@ -60,6 +60,8 @@ NPLL by the Wii-Linux contributors (GPL-2.0-or-later) and saoirse by Palapeli an
 
 d2x cIOS (GPL-3.0, its files GPL-2.0-or-later), RVLoader (GPL-3.0), saoirse (MIT), Pro2vWii (GPL-3.0) and StarStruck by DacoTaco (GPL-2.0) // how IOS starts its own pieces, how one is added, where IOS's disc drive program is looked in on, and what a drive's commands are answered with for a game image, read as documentation (no code copied).
 
+libogc (zlib-style), d2x cIOS (GPL-3.0) and saoirse by Pablo Stebler and Palapeli (MIT) // how a USB drive is read from inside IOS, read as documentation (no code copied).
+
 wad2bin and Yet Another BlueDump Mod by DarkMatterCore (GPL-3.0) // the layout of the content.bin the Wii Menu writes when it moves a channel to the SD card.
 
 wfslib and wfs-tools by koolkdev (MIT), and Dolphin's IOS59 WFS devices (GPL-2.0-or-later) // the WFS drive format Dragon Quest X installs to, read as documentation.

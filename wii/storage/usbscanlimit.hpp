@@ -12,6 +12,10 @@ bool UsbScanAllocationFailed();
 // Only the current readiness scope, not abandoned requests on closed handles.
 bool UsbScanPending();
 bool UsbScanPending(std::int32_t device);
+#ifdef RIFTWII_TEST_BUILD
+// Any scan's request that IOS never answered, those abandoned long ago too.
+bool UsbRequestsUnanswered();
+#endif
 // The request adapter and catalog share the same recursive storage lock.
 void LockUsbScan();
 void UnlockUsbScan();

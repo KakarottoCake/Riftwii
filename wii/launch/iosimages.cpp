@@ -10,12 +10,14 @@
 
 #include "log.hpp"
 #include "memlimits.hpp"
+#include "riftwii/iospiece.hpp"
 
 namespace riftwii::wii {
 namespace {
 
 constexpr int kFirstIos = 3;
 constexpr int kLastIos = 255;
+constexpr int kPieceIos = 58;  // the one that games from a card or drive are played on
 constexpr u64 kIosTitles = 0x100000000ull;
 constexpr u32 kMaxTmdBytes = 0x10000;
 // An IOS's boot content is a few hundred KiB. The ones Nintendo emptied
@@ -76,9 +78,28 @@ void LogDiscModule(int ios, const IosDiscModule& disc) {
          static_cast<unsigned>(disc.priority), static_cast<unsigned>(disc.stack_bytes));
     LogDiscPlace(ios, "what answers requests", disc.ioctl);
     LogDiscPlace(ios, "what commands the drive", disc.command);
+    if (disc.build != nullptr) {
+        LogDiscPlace(ios, "what reads a disc's hash", disc.read_hash);
+        logf("IOS memory: IOS%d disc program: its word is that of %s, which keeps what it knows of a disc at 0x%08x\n",
+             ios, disc.build->name, static_cast<unsigned>(disc.build->read_control_at));
+    }
     const std::string problem = ios_disc_problem(disc);
     logf("IOS memory: IOS%d disc program %s%s\n", ios, problem.empty() ? "is one RiftWii knows" : "is left alone: ",
          problem.c_str());
+}
+
+// What `iosmemory 58 piece count` checks in the files before it changes anything,
+// without starting anything.
+void LogPieceChecks(const IosFiles& files, int ios, const u8* kernel, u32 size, const IosImage& image) {
+    std::vector<IosSegment> modules;  // of its other files
+    IosDiscModule disc;
+    std::string why;
+    if (files.read_module_segments(ios, modules, disc, why)) {
+        why = ios_piece_problem(kernel, size, image, modules);
+        if (why.empty()) why = ios_disc_problem(disc);
+    }
+    logf("IOS images: IOS%d %s%s\n", ios, why.empty() ? "can take RiftWii's piece" : "can't take RiftWii's piece: ",
+         why.c_str());
 }
 
 }  // namespace
@@ -210,6 +231,7 @@ bool LogInstalledIosImages(std::string& error) {
         logf("IOS images: IOS%d %s%s (%s, %s, %u pieces, %u bytes)\n", ios,
              why.empty() ? "is known" : "is left alone: ", why.c_str(), ios_kernel_name(image.kernel),
              short_ios_hash(sha1).c_str(), static_cast<unsigned>(image.segments.size()), static_cast<unsigned>(size));
+        if (ios == kPieceIos) LogPieceChecks(files, ios, content.get(), size, image);
     }
     logf("IOS images: %d of %d installed IOS versions are ones RiftWii knows\n", known, installed);
     return true;

@@ -151,6 +151,12 @@ void unmount_usb_games();
 // Unmounts and stops libogc's USB driver when it was started in this IOS
 // (before an IOS reload, and before d2x's own USB device takes the drive).
 void release_usb_driver();
+#ifdef RIFTWII_TEST_BUILD
+// The open drive's 512-byte sectors as they are, for a comparison with what
+// RiftWii's piece in IOS reads (wii/launch/iosmemory.cpp). False too for a drive
+// with other sectors. `out` is 32-byte aligned.
+bool read_usb_sectors(std::uint32_t sector, std::uint32_t count, std::uint8_t* out);
+#endif
 // The drive the menu listed the games from when several are plugged in:
 // its sector size and a hash of its sector 0 (partition table or volume
 // header, which carry the drive's own serial numbers). False when the

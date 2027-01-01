@@ -10,9 +10,9 @@ Wii's memory.
 **This is not in RiftWii yet.** The test build can read the console's own IOS
 files and start a copy of one installed IOS from memory, unchanged or with one
 small piece of RiftWii's own in it. In IOS58 that piece can also serve a Wii game
-from the SD card, with mod packs that only read the card. In the test build it is used
-only after an autorun command asks for it. Release builds have none of this, and every
-other launch works as before.
+from the SD card or a USB drive, also with mod packs that only read. Not all of the ways
+to combine these have run: "What was not tested yet" names the ones that have not. In the test build it is used only after an autorun command asks for it.
+Release builds have none of this, and every other launch works as before.
 
 ## What exists
 
@@ -23,7 +23,7 @@ other launch works as before.
 | `include/riftwii/iosstart.hpp`, `src/patching/iosstart.cpp` | The MEM2 block and the ARM code that puts a copy of an IOS's boot content in place of the one the Wii loaded: the small stub at the next-IOS call, and the word that changes the running kernel to use it |
 | `runtime/ios/`, `Makefile.iosrt` | RiftWii's own piece, the program that runs inside IOS on the ARM. Its built words are kept in `src/patching/iosrt_words.inc`, so only a change to it needs devkitARM; CI builds them again and compares. |
 | `include/riftwii/iospiece.hpp`, `src/patching/iospiece.cpp` | Putting that piece into a copy of an IOS, and the checks that its memory is free |
-| `include/riftwii/iosdisc.hpp`, `src/patching/iosdisc.cpp` | Finds IOS's own disc drive program among its files, and checks that it is the build RiftWii knows |
+| `include/riftwii/iosdisc.hpp`, `src/patching/iosdisc.cpp` | Finds IOS's own disc drive program among its files, and tells which of the builds RiftWii knows it is |
 | `wii/launch/readtest.cpp`, `src/disc/readplan.cpp` | Test build only: autorun's `readtest` command, which times the same reads of a game through d2x, the piece or the disc |
 | `wii/launch/iosmemory.cpp` | Test build only: autorun's `iosmemory` command. Starts an installed IOS from a copy in MEM2, and asks the piece whether it is there |
 | `tests/iosimage_tests.cpp` | Made-up files, whole and damaged. Nintendo's are not in the repository. |
@@ -39,8 +39,14 @@ in `sd:/riftwii/autorun.txt` and read `sd:/riftwii/autorun.log`.
 iosimages
 IOS images: IOS58 is known (a Wii's kernel of IOS56 to 80, 2d0239d0, 15 pieces, 168920 bytes)
 IOS images: IOS28 is left alone: it lets games use MEM2 up to 0x937e0000 (...)
+IOS images: IOS58 can take RiftWii's piece
 IOS images: 24 of 47 installed IOS versions are ones RiftWii knows
 ```
+
+For IOS58 it also reads the other files, goes through the checks that
+`iosmemory 58 piece count` makes on IOS58's own files, and logs what it finds in the
+disc drive's program. It starts nothing. Reading them needs the hardware access that the
+Homebrew Channel gives, so start RiftWii from there.
 
 The eight letters and digits are the start of the file's SHA-1, so two logs
 show whether two consoles hold the same kernel.
@@ -76,9 +82,10 @@ number, which RiftWii makes up and writes into the piece just before.
 when the kernel loads it, and compare it with the console's own file. Nothing in
 that program is changed. `iosmemory <ios> piece count` goes one step further: it
 puts two detours in there, which count every request and every drive command and
-pass them on. Both only take an IOS whose disc drive program RiftWii knows
-(by d2x's table IOS56, 57, 58, 61, 70 and 80 of a Wii have the same one; RiftWii
-has only looked at IOS58's, on one Wii), and both fail unless the piece says that exactly this was done.
+pass them on. Both only take an IOS whose disc drive program RiftWii knows, and
+both fail unless the piece says that exactly this was done. Two builds of that program
+are known: a Wii's (by d2x's table in IOS56, 57, 58, 61, 70 and 80; RiftWii has only
+looked at IOS58's, on one Wii) and a Wii U's (below).
 What it saw is logged as `IOS memory: piece after the start: ...`. The command
 `iospiece` logs it again at any later point. A disc launch then keeps that IOS,
 whichever one the game asks for, and sends the counts to the debug port once
@@ -97,19 +104,36 @@ Homebrew Channel when that started RiftWii, otherwise to the Wii Menu. Either is
 to load its own IOS, but nobody has tried this way out yet. The piece has no code that
 writes to the card.
 
+`iosusb <usb: path>` does the same with a file on the USB drive. RiftWii reads
+the sectors, notes which drive it is (vendor, product, logical drive, size and
+its first sector), and shuts libogc's USB driver down. The piece then finds that
+drive through IOS58's own `/dev/usb/ven` and reads the same sectors. It refuses a
+drive that differs in any of these, more than one that fits, and sectors that are
+not 512 bytes. The log stays on the card all the time. Every request of the piece
+but the open of `/dev/usb/ven` has a time limit (see Known limits). After it the request is called off, the drive is reset, and it is
+asked once more before the read fails. A drive that says it waits to be started
+(sense 02/04/02) gets one START STOP UNIT in that read, always with the same bytes:
+start, never stop or eject. It then has about 10 seconds to get ready. None is sent
+before the drive is known to be the right one. While the piece may still have the
+drive, libogc's USB driver does not start until IOS is loaded anew,
+and RiftWii does not restart itself in place: it leaves, as with the card above. The
+piece has no code that writes to a drive.
+
 `iosmemory 58 piece count`, `sd <game>` and `launch` play a Wii game from the
 card, with no cIOS and nothing in the drive. It has to be a whole ISO, WBFS or RVZ
-on the card. Each of these is refused, with its own reason: a USB drive, a network
-share, a GameCube game, packs that write or are on USB, saves kept on the card, code
+on the card. Each of these is refused, with its own reason: a network share, a GameCube game, packs
+with saves or downloadable content, packs on USB beside a game on the card, saves kept on the card, code
 mods, RiftPlay, the two games known to load another IOS, and a game that uses the card
-slot itself. "How the card is shared" below has the details. Any other game that loads
+slot itself. "How the card and the drive are shared" below has the details. Any other game that loads
 another IOS while it runs is not refused: it loses the piece at that moment.
 
 **Game images without a right signature**, which somebody changed, can be opened too.
 IOS refuses to open the partition of such an image (the drive interface's reply 64, ES
 result -2011). d2x takes any signature, and with `count` the copy of IOS in memory does
 as well: two instructions that give the answer "wrong" give the answer "right" instead.
-They are changed only when both are where d2x's table has them. Otherwise the copy keeps
+They are changed only when both are where d2x's table has them. The table has the same
+two places for a Wii U's IOS58 as for a Wii's. That is all that is known there: the
+table does not say what those instructions are on a Wii U, and nobody has run it on one. Otherwise the copy keeps
 checking, and the log says why. This holds for everything that asks this copy of IOS
 about a signature, not only for games, until another IOS is loaded or the console
 restarts. The installed IOS stays as it is. Only the signature is let through: IOS still
@@ -121,7 +145,25 @@ launch stops before the game starts, RiftWii takes the card back, and the lines
 since then are added to the log. Once the game runs, nothing shows the piece's
 counts any more.
 
-`readtest`, after `sd <game>` or `disc`, compares the ways to read a game. It opens
+`usb <game>` in place of `sd <game>` plays it from the USB drive, a WBFS partition
+included. RiftWii hands the drive over as `iosusb` does, and with an ISO or a WBFS the card and the log stay
+RiftWii's as for a disc. Mod packs can be on the card, on the same drive, or on both.
+An RVZ on the drive can be played too; then the piece also gets the card, because the disc's headers
+are a file there, and the log ends as with a game on the card. **Packs beside a USB game and
+an RVZ on USB have run in Dolphin only**, once each, never on a real console.
+Refused as well: a USB DVD drive, more than one drive that
+fits, and a wired Xbox 360 controller that is plugged in while USB controllers are on:
+it would need `/dev/usb/ven`, which the drive uses. While the piece has the drive,
+RiftWii's controller code does not open that device at all.
+
+The GameCube adapter and USB controllers are off in such a game, with packs and an RVZ too, because
+they were never tried beside the piece. With d2x they broke the reads of games on a USB drive. The log
+says that they are off. With the
+GameCube adapter setting on On, RiftWii tries them anyway (never tested), on `/dev/usb/hid` only, and
+refuses the launch when that does not answer.
+In an autorun file, `gcadapter off`, `auto` or `on` before `launch` is that setting.
+
+`readtest`, after `sd <game>`, `usb <game>` or `disc`, compares the ways to read a game. It opens
 the game as `launch` would: through d2x, or through the piece after `iosmemory 58
 piece count`. Then it reads up to 32 MB of the game's files in order, 128 KB at a
 time, and up to 512 parts of 32 KB from all over them. It does all that three times,
@@ -152,10 +194,9 @@ Dolphin's own log shows it: one `ES launch of IOS33`, not two.
 After `iosmemory <ios> piece`, a Wii game's launch from the disc asks the piece
 the same three questions again once the game's IOS is chosen, just before it
 opens the disc, and stops with `Boot failed:` in the log without the right
-answers. With `count` on IOS58, a Wii game on the SD card can be launched too, also with
-mod packs that only read the card (see "How the card is shared"). Autorun refuses the
-other launches then: channels, GameCube games, games on a USB drive
-or a network share, and rooms. The
+answers. With `count` on IOS58, a Wii game on the SD card or a USB drive can be launched too, also with
+mod packs that only read (see "How the card and the drive are shared"). Autorun refuses the
+other launches then: channels, GameCube games, games on a network share, and rooms. The
 answers go to the screen and to the console's debug port, which Dolphin writes to its
 own log. As soon as the new IOS announces itself, both also say whether the copy was put
 in place, in case it hangs after that. The refusals of the other launches, a launch that
@@ -206,7 +247,8 @@ stops for want of an answer, and a copy that never starts have not been run.
 - It never writes the NAND, and it refuses cleanly if AHBPROT is closed, the
   target or running kernel is unknown, the IOS is not installed, `/dev/sha`
   cannot be opened, the kernel word is not as expected, or MEM2 protection
-  does not turn off. A failure may at worst need a power-off.
+  does not turn off. A failure may at worst need a power-off: hold POWER on a Wii, or pull
+  a Wii U's plug.
 
 The ARM words are in `src/patching/iosstart.cpp` with their assembly;
 `tests/iosstart_tests.cpp` runs them. They were also assembled with
@@ -235,8 +277,9 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   comes before the one for the lists, where Pro2vWii's go too. Hiidra puts its
   own after the lists.
 - The piece is 288 KB of MEM2 at `0x13700000`: its code, its numbers, 32 KB for
-  card sectors, 235 KB for a game's list of fragments, its queues and its stack. d2x puts its own modules' memory there on the ten
-  IOS versions it is made from. RiftWii still checks for each IOS: the pieces
+  the game's sectors, 8 KB for USB sectors that others ask for, 223 KB for a game's list of at most 19000 pieces (gaps included), its queues and
+  its stack. d2x puts its own modules' memory there on the ten IOS versions it is made
+  from. RiftWii still checks for each IOS: the pieces
   in its boot content, the modules among its other files, and the kernel's own
   list of memory. A file that is not a module can't be checked: its number and
   size are logged. If anything is there, or closes that part of memory to
@@ -264,22 +307,27 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
 - Once the module is IOS's disc drive program, the piece compares a word that
   differs between its builds, and the start of two routines (the one that
   answers requests, and the one that gives a command to the drive), with the
-  console's own file. d2x's table says where they are.
+  console's own file. d2x's table says where they are. The word in the file picks the
+  build, and the piece gets that build's word and addresses. A program with a known
+  word is refused when the build's other two places can't be right. Where it should read
+  a disc's hash a routine has to start, and something in the program has to use it. Where
+  it should keep what it knows of the disc there has to be memory of the program; what is
+  in it can't be checked in the file.
 - A detour takes the first 12 bytes of a routine: two instructions that jump to
   the piece, and the piece's address. The piece counts, runs the instructions
   that were there, and goes on behind them. RiftWii takes those instructions from
   the console's own file at that moment; none are in RiftWii.
 - The disc drive's program does not wait for anything in the piece. The piece
-  opens one device only, the card's, and never `/dev/di`.
+  opens the card's or the USB drive's device only, and never `/dev/di`.
 - For the ARM's caches, each changed word is written out of the data cache, the
   write buffer is drained, and the word's line is dropped from the instruction
   cache.
 
-## How a game is read from the card
+## How a game is read from the card or a USB drive
 
 - RiftWii gives the piece the same list of the image's fragments that d2x gets.
-  In it every sector of the disc is either on the card, at a given place, or
-  empty. The piece takes the list into its own memory first and then checks it:
+  In it every sector of the disc is either on the card or the USB drive, at a given
+  place, or empty. One word says which of the two it is for the whole image. The piece takes the list into its own memory first and then checks it:
   the count, the order, no gaps or overlaps, and that the pieces add up to the
   disc's size. RiftWii has checked the same before.
 - The disc drive's program goes on opening the partition, decrypting and
@@ -287,11 +335,11 @@ devkitARM's `arm-none-eabi-as` for `armv5te` and compared word for word.
   reads, the disc's ID, the cover, a reset and a few more. What it does not know
   goes to the drive.
 - A read runs through the piece's own room of 32 KB: the piece's process fills it
-  from the card, and the disc drive's thread copies it to where the game wants it.
+  from the card or the drive, and the disc drive's thread copies it to where the game wants it.
   Reading straight into the game's memory would save that copy. It is left out
   until the two ways can be compared.
 - A read past the disc's end, to memory that is not the game's, longer than the
-  room it names, or that the card fails is answered with a drive error, at once.
+  room it names, or that the card or the USB drive fails is answered with a drive error.
 - The disc drive's thread waits for the piece, and the piece never waits for the
   disc drive: it does not open `/dev/di`. When the piece's device is not there yet,
   the read fails instead of waiting.
@@ -303,7 +351,7 @@ take `0x053100` or `0x052000`, and it says that the command does not work on ret
 drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's drive answers
 `0x052000`. No run here shows which of the two a real drive gives.
 
-## How the card is shared
+## How the card and the drive are shared
 
 - IOS's card slot must have one driver. While the piece has the card, RiftWii and the
   code it puts beside a game ask the piece for sectors, on `/dev/sdio/sdhc`. The name and
@@ -314,18 +362,45 @@ drives. The piece answers `0x053100`, as d2x does for its images; Dolphin's driv
   memory (in MEM2 up to `0x13600000`, where IOS58's own begins) and in whole cache
   lines, because the card writes straight into it. The piece's own 32 KB room is never
   used for this: the disc drive's thread may still be copying from it.
-- A mod pack that only reads the card can be used. Refused, with the reason: packs with
-  saves or downloadable content, packs on the USB drive, code mods, saves on the card, and
-  RiftPlay. Riivolution's "file" device is off, as it can write.
+- **The USB drive the same way**, on `/dev/usb2`, for packs on it and for an RVZ. The
+  requests are d2x's: start, size, and read at most 64 sectors. A request to write is refused and
+  counted, and the piece has no code for it. So is the choice of a USB port: the piece has
+  found its drive already. The log's `Selecting port` line fails for that reason and does no harm.
+- What is read from the drive goes through a room of 8 KB of the piece's own, never the one
+  the game's reads use, and is copied from there. A request that ran out of time can then
+  not write into the game later. It costs time: 16 sectors for each command to the drive.
+- One request runs at a time, the game's own or one of the others. A long read of a pack holds the
+  game's up, and the other way round.
+- A mod pack that only reads can be used. Refused, with the reason: packs with
+  saves or downloadable content, packs on a USB drive when the game is not on it, code mods, saves on
+  the card or the drive, and RiftPlay.
+- **Nothing of RiftWii's writes to the card while such a game runs**, wherever the game
+  is. Riivolution's "file" device is off, as it can write; the log says so, and a pack that needs it
+  has to do without. That holds for a game on USB too, although the card is still RiftWii's own
+  then. A pack's memory patch that names the card slot is refused.
+- **A game with its own SD card driver** (Super Smash Bros. Brawl, for one) is another matter,
+  because that is the game itself. Whether it reaches the card depends on RiftWii's code beside it:
+  - From the card, and as an RVZ on USB too, the piece has the card. The launch is refused when the
+    game's program names the card slot. A part that the game loads later is not seen (below).
+  - An ISO or a WBFS on USB with packs that replace files has RiftWii's code beside it. The game
+    finds no card.
+  - An ISO or a WBFS on USB without packs, or with packs of nothing but memory patches, has no such code.
+    The game can use the card as it does from a disc, and write to it.
+- Up to the game's start RiftWii writes its log and its usual small files to the card, unless the
+  piece has it. Screenshots and the crash recorder, where they are on, write to the console's
+  own memory, as in every game.
 - **The game's own Reset is not tested** with packs or an RVZ, and the game may not come
   back from it. With d2x, RiftWii writes a request to the card so that it starts again and
   brings the game back with its packs. Here the card is only read, so that request
   can't be written. The console then restarts the game by itself, without RiftWii's code
-  beside it, and an RVZ can't be read without that code. Only the
-  debug port says so, because the log on the card is closed by then.
+  beside it, and an RVZ can't be read without that code. For a game on USB it is the same,
+  because RiftWii would start again without the piece. Where the piece has the card, only the
+  debug port says so, because the log is closed by then.
+- **When the piece did not let go** of the card or the drive after a launch that failed,
+  every further launch of a Wii game is refused until IOS is loaded anew or the console restarts.
 - **An RVZ:** the disc drive's program gets only the disc's headers, as a list with gaps.
   The data is read and decoded by RiftWii's code beside the game, as with d2x
-  (`docs/RVZ.md`). Its group table and headers are written to the card before the piece
+  (`docs/RVZ.md`), from the card or the USB drive. The headers are on the card either way. Its group table and headers are written to the card before the piece
   gets it. Afterwards the file must still have the same size and headers.
 
 Known limits:
@@ -333,15 +408,35 @@ Known limits:
 - **A card that never answers.** The piece waits for IOS's card driver without a time
   limit. If that never answers, the game's read never ends and the game stands
   still. By its source, d2x waits for the same driver in the same way.
+- **A USB request that IOS never answers.** The piece calls it off after its time
+  limit. If IOS does not give it back even then, no read is answered any more, empty
+  parts of the disc included, because IOS could still write to the room.
+- **An open of `/dev/usb/ven` that IOS never answers.** The piece has no limit for it:
+  by WiiBrew, and in StarStruck's rewrite of the kernel, even the asynchronous open waits
+  for the device. It is only opened before the game starts. RiftWii itself then gives up
+  after 60 seconds: the launch or `iosusb` fails with a message, and RiftWii stays off the
+  drive until IOS is loaded anew, as above. Nobody has seen this happen.
+- **A drive that goes to sleep.** Nothing keeps it awake. The next read waits: about ten
+  seconds when the drive says that it is not ready, and about twenty when it just does
+  not answer, with one reset in between. After that the game gets a disc error, and its
+  next read tries anew. A drive that says it waits for a command to start (sense
+  02/04/02) gets that command once in the read. If it is still not ready about ten
+  seconds later, the game gets a disc error as well.
+- **A game that uses `/dev/usb/ven` itself**, for a microphone or a guitar. Then two
+  programs use that device at once. RiftWii does not look for that.
+- **USB controllers and the drive together.** By its source, RiftWii reads the adapter
+  and the controllers on `/dev/usb/hid`, on a handle of its own, and the piece never
+  opens that. Whether both work at once is not known: with d2x, the adapter broke the
+  reads of games on a USB drive for testers.
 - **A game that loads another IOS while it runs.** The new IOS has no piece in it, so
   the game loses its disc at that moment. RiftWii refuses Wii Fit Plus and Call of Duty 3,
   the two that d2x has a rule for. There may be others.
-- **A game that uses the SD card itself.** Then two drivers would have the card at
-  once. RiftWii refuses a game whose program, or a pack's memory patch, names the card slot.
+- **A game that uses the SD card itself while the piece has the card.** Then two drivers would
+  have it at once. RiftWii refuses a game whose program, or a pack's memory patch, names the card slot.
   A part that the game loads later is not seen. Where RiftWii's code is beside the game, such
   a late open gets "no such device", and the launch is refused if the game's functions
-  for opening a device could not be hooked for that; a game without packs that is no RVZ
-  does not have that code.
+  for opening a device could not be hooked for that. A WBFS or an ISO without packs, or with packs of nothing
+  but memory patches, does not have that code.
 - **Nothing to see after the start.** A read that fails then shows only as the game's
   own disc error.
 
@@ -351,9 +446,94 @@ transfer from the card; and what a read puts in the game's memory is written bac
 the drive's program goes on.
 
 The host tests run the piece's built words against a made-up kernel, disc drive
-program and card slot.
+program, card slot and USB drives. Of RiftWii's own half they cover who may have the
+card or the drive, libogc's drivers staying off meanwhile, and how the drive is told
+apart from others. The order of the hand-over itself (`LetGoOfDrive`,
+`StartIosPieceGame` and `EndGameInPiece` in `wii/launch/iosmemory.cpp`), the adapter's
+choice in `boot.cpp` and the refused restart have no host test.
+
+## On a Wii U
+
+**None of this has run on a Wii U.** Dolphin has no Wii U's IOS either. What RiftWii
+knows of a Wii U's disc drive program comes from d2x's table (IOS56 v5918, IOS57 v6175
+and IOS58 v6432 of its Wii mode) and from the owner of one Wii U, who gave the same
+word and addresses:
+
+| | A Wii's | A Wii U's |
+| --- | --- | --- |
+| The word at `0x20200040` | `0x20207EA8` | `0x20207EC4` |
+| What answers requests | `0x20200400` | the same |
+| What commands the drive | `0x20200EF8` | the same |
+| What reads a disc's hash | `0x20202944` | `0x20202958` |
+| What it knows of the disc | `0x2022CD60` | `0x2022DD60` |
+
+To test it, one step at a time, each in an autorun file of its own. Go on only when
+the log has the line. RiftWii has to be started from the Homebrew Channel with
+`<ahb_access/>` in its `meta.xml`: every step needs the hardware access.
+
+| Step | Commands | The line that says it went well |
+| --- | --- | --- |
+| 1 | `iosimages` | `IOS images: IOS58 can take RiftWii's piece` |
+| 2 | `iosmemory 58` | `IOS memory: IOS58 copy result: all ... bytes the Wii had loaded at ... were the same as the copy; they were wiped and the copy put there` |
+| 3 | `iosmemory 58 piece look` | `IOS memory: piece after the start: the disc drive's program is as expected and was left alone (...)` |
+| 4 | `iosmemory 58 piece count`, `iospiece` | `IOS memory: piece after the start: the detours are in the disc drive's program (...)` |
+| 5 | `iosmemory 58 piece count`, `ioscard <file on the card>` | `the same` for each part, and `RiftWii has the card back` |
+| 6 | `iosmemory 58 piece count`, `disc`, `launch`, with a game's disc in the drive | `IOS memory: piece with the game's partition open: drive commands` with numbers behind it, not `none`. The log ends with `Releasing the SD card`, and the game gets to its title screen. |
+| 7 | `iosmemory 58 piece count`, `sd <game>`, `launch` | The game's title screen. The log ends with `RiftWii lets go of the card for good`. |
+
+- **Step 1 only looks at IOS.** It turns the filesystem's permission check off in the
+  running IOS's memory for that time, as RiftWii does wherever it reads the console's
+  files. Steps 2 to 7 also start a copy of IOS58, and may hang.
+- **What the first log must say of the disc drive's program:** `build word 0x20207ec4`,
+  `its word is that of a Wii U's build`, the address of each place with `is there`, and
+  `is one RiftWii knows`. The reason against it, if there is one, is in the line
+  `IOS images: IOS58 can't take RiftWii's piece:`.
+- **Step 6 keeps the copy of IOS58**, whichever IOS the disc asks for (`Keeping IOS58 with
+  RiftWii's piece; reporting IOS... to the game`). The real drive answers: the detours only
+  count and pass on. It ran in Dolphin with Super Mario Galaxy's disc, and with no other.
+  The game must have no mod packs on, and its saves in the console's own memory.
+- **No line, no success.** Most failures leave `FAILED` and the reason in the log. Some can't:
+  an IOS that does not come up, a card that RiftWii can't take back, and all that happens
+  once a game has started. Then the log just ends, and only the screen may have the reason,
+  so take a photo of it.
+
+What the steps write:
+
+- **On the SD card,** every step writes `sd:/riftwii/autorun.log`. Steps 6 and 7 also write a
+  small note about the game's picture (`sd:/riftwii/choices/<ID>.video`), and for a moment
+  `sd:/riftwii/message_board_try.txt`. Step 7 may renew the list of images
+  (`sd:/riftwii/imagecache.txt`). A crash writes `sd:/riftwii/crash.txt`.
+- **In the console's storage (NAND),** starting the copy writes nothing, but no step is
+  quite without a write. When the commands are done, RiftWii starts the Wii Remotes to wait
+  for HOME. libogc then writes the console's settings file (`/shared2/sys/SYSCONF`) back,
+  and again on the way out. The settings in it are the same, and its lists of Wii Remotes
+  are as they are then. This was read from the built library, as its source was not at
+  hand. RiftWii's menu does the same at every start. Two leftovers go too if they are
+  there, as at any start of the menu: RiftPlay's record of its last game, and the copies
+  of a channel started from the SD card.
+- **Steps 6 and 7 also write what a normal launch does:** the game's line in the play log, and
+  what the game saves. By Dolphin's source, IOS itself also makes the game's folder and
+  puts the disc's TMD there when it opens a game that the console does not have yet.
+- **What the steps change in IOS** is in memory only, and gone when the next IOS is loaded.
+
+How each step ends:
+
+- **Steps 1 to 5** end with `autorun finished`. HOME on a Wii Remote goes back to the Homebrew
+  Channel, which is expected to load its own IOS. On a Wii that button worked under a copy
+  with the first piece. On a Wii U it has not been tried.
+- **Steps 6 and 7** end in the game: its HOME menu leads to the Wii Menu, or to the RiftWii
+  channel where that is installed. No one has left a game on the copy that way yet. A launch
+  that fails comes back to the log, and HOME leaves it.
+- **A hang** has no way out but the power. The owner of one Wii U says that holding the power
+  button does nothing in its Wii mode, so there the plug has to be pulled, although a text
+  on the screen may say to hold POWER. Wait a minute first. While a copy of IOS starts,
+  RiftWii writes nothing to the NAND.
 
 ## What was tested
+
+The piece says its version in the log. Everything below up to "The parts together" was
+run before the parts were joined, the runs on a real Wii too: with earlier versions of the
+piece, on builds that each had only some of the parts.
 
 In the Dolphin build that runs the real IOS (29 December 2026), with one
 original Wii's system files and Super Mario Galaxy (RMGP01) as the disc:
@@ -473,6 +653,24 @@ of each):
 no split ISOs and does not read exFAT. So only an ISO whose data ends below 4 GB can be on
 the card at all. A WBFS leaves out what a disc does not use, and can be split.
 
+`iosusb` there (29 December 2026, one run): three times in one start, with `ioscard`
+between, the piece read the same as RiftWii in all 24 parts of a file in 100 pieces. No
+request failed, ran out of time or needed a reset, and RiftWii had the drive back each
+time. Dolphin counted no write to the drive.
+
+Games from the USB drive there, with no disc in the disc drive (29 December 2026, one run
+of each, 110 seconds, WBFS files scattered on purpose):
+
+| Commands | What happened |
+| --- | --- |
+| `iosmemory 58 piece count`, `usb RMGP01`, `launch` | Super Mario Galaxy, in 3343 fragments, reached its title screen: 44660 KiB read from the drive, 43460 KiB from the disc up to the same point of its own run |
+| the same with `usb RMCP01` | Mario Kart Wii, in 2851 fragments, reached its title screen, the intro film and the demo's races: 140852 KiB read |
+| the same with `usb RMGP01`, then `readtest` twice in place of `launch` | The same data in all rounds as through d2x, from the disc and from the card |
+
+All 1537 and 3521 of the games' decrypted reads were answered without an error. When the
+partition was open and after the read tests, the piece had counted no reset and no timeout. Dolphin
+counted no write to the drive and no failed command in any of the three.
+
 `readtest` with Super Mario Galaxy, there too (one run): the piece, twice in one
 start, d2x on IOS249, both from the same scattered WBFS, and the disc drive with the
 game's disc read the same data in all of their rounds. The speeds from Dolphin say nothing about a Wii.
@@ -514,13 +712,59 @@ On one real Wii, the same day, all from the SD card with the drive empty:
   Menu led back to RiftWii.
 - **New Super Mario Bros. Wii**, the RVZ with the blank signature: a level was played.
 
+### The parts together
+
+The first build with the card, packs, RVZ, any signature, USB and the Wii U's table in one
+(version 11 of the piece, commit `a144814b0`) ran on 30 December 2026 in the real-IOS Dolphin
+build only, one run of each:
+
+| What | What happened |
+| --- | --- |
+| `ioscard`, and `readtest` twice with Super Mario Galaxy from the card | The same in all 8 parts; the same data in all rounds as in the earlier runs |
+| Super Mario Galaxy, WBFS in 3343 fragments on the card | Title screen, 1294 decrypted reads, none failed |
+| Mario Kart Wii, WBFS in 2851 fragments, and the strap screen pack, both on the card | The French strap screen, 1270 decrypted reads, none failed; nothing asked to write to the card |
+| New Super Mario Bros. Wii, RVZ with a blank signature on the card | Its intro; 622 reads through the shared card, none failed |
+| `iosusb`, and `readtest` twice with Super Mario Galaxy from USB | The same in all 8 parts; the same data in all rounds. Dolphin counted no write to the drive and no failed command. |
+| Super Mario Galaxy, the same WBFS on USB | Title screen, 1460 decrypted reads, none failed; no write to the drive |
+
+Since version 12 the piece also gives the USB drive to others, for packs beside a USB game and
+an RVZ on USB. Commit `0d8d54e07` ran the same day in the same Dolphin build. The six cases above
+passed again, and these ran for the first time, one run of each:
+
+| What | What happened |
+| --- | --- |
+| Mario Kart Wii, a WBFS on USB, with the strap screen pack on the card | The French strap screen, then the title and the demo's races |
+| The same with the pack on the same drive | The same; 29 reads through `/dev/usb2`, 20 of them from the pack's file, none failed |
+| New Super Mario Bros. Wii, the RVZ with a blank signature, on USB | Its intro; 1006 reads through `/dev/usb2`, none failed |
+| Mario Kart Wii on the card with the pack on a USB drive | Refused with the reason, and RiftWii had the drive back |
+
+In these and in the two USB cases above Dolphin counted no write to the drive, no failed command
+and no transfer error, and nothing asked `/dev/usb2` to write. In the three new games nothing
+wrote to the card while they ran.
+
 ## What was not tested yet
 
-
+- **Packs beside a USB game and an RVZ on USB, on a real Wii.** Nor how fast they are there through
+  the 8 KB room. RiftWii's half (`wii/`) has no host test.
+- **The refusal of a launch after the piece did not let go** of the card or the drive.
+- **The joined build on a real Wii.** The runs there had some of the parts each.
 - **Bigger packs on a real Wii.** The one that ran there swaps one file.
 - **A game that opens the card slot itself, late.** Only the host tests have shown that it
   gets "no such device". Nor has a launch been refused because an open could not be hooked.
-- **The game's own Reset** with a pack or an RVZ (see "How the card is shared").
+- **The game's own Reset** with a pack or an RVZ (see "How the card and the drive are shared").
+- **A game on USB with its own SD card driver**, with or without packs.
+- **The piece's USB reads and a game from a USB drive on a real Wii.** Both halves, the
+  piece and RiftWii's hand-over, ran together in Dolphin only, with its made-up drive,
+  which never stalls, sleeps, is slow or gets unplugged. The piece's answers to all of
+  those, and to two drives, ran in the host tests only. RiftWii's side of such a
+  failure, a launch that stops with the drive in the piece's hands, ran nowhere. Nor
+  did a hub or the second port.
+- **Whether IOS's own request 17 (cancel) clears a stalled endpoint of a real drive.**
+  The piece uses it after a stall, as libogc's `USB_ClearHalt` does on this device. If
+  it does not, the drive is reset instead.
+- **START STOP UNIT on a real drive.** It ran in the host tests only.
+- **The GameCube adapter or USB controllers beside the piece's USB drive.**
+- **`readtest`'s speeds.** They need a real Wii.
 - **An ISO up to a title screen.**
 - **A fourth game.** Super Mario Galaxy, Mario Kart Wii and New Super Mario Bros. Wii are
   the only three that ran.
@@ -532,8 +776,16 @@ On one real Wii, the same day, all from the SD card with the drive empty:
   in the cache handling could show only now and then, and Dolphin cannot show
   it: its memory is always up to date for both processors and its ARM cache
   instructions do nothing.
-- **A Wii U**, and any system files other than the ones used in the
-  runs above.
+- **A Wii U.** Its build of the disc drive's program is only known from d2x's table
+  and one owner's report, and nothing here has run on one. Three things were only seen on
+  a Wii's IOS and are taken to hold there: the kernel hands over a module's header between
+  `0x13000000` and `0x14000000`, a game's memory ends at `0x13600000` under IOS58
+  (`IOSRT_GAMES_MEM2_END`), and the memory for the piece is not used by anything that the
+  files don't name. Before a reload on a Wii U, RiftWii also changes ES, a part of the
+  running IOS, to keep the hardware access for the picture's shape, and it may do so again
+  before a game. That has not run together with a copy.
+- **A disc of Mario Kart Wii or Wii Play on the copy of IOS58.**
+- **Any system files** other than the ones used in the runs above.
 
 The stub does not assume that the kernel passes the loaded image in r6 or has
 flushed its caches: it checks r6 and every word, flushes the ARM data cache
@@ -571,17 +823,17 @@ Other consoles may hold other versions.
 
 ## What is missing
 
-1. Packs that write, and saves, on the card the game is played from.
-2. The same for USB drives.
+1. Packs that write, and saves, on the card or a USB drive.
+2. Runs of packs and an RVZ on USB (see "What was not tested yet").
 3. Keeping all that when the game loads its own IOS.
 4. Longer tests on original Wiis, and any on a Wii U.
 5. The piece's counts and its last error after a game has ended. They are in its
    memory only. RiftWii could look for them at its next start, but whether that
    memory survives the way back is not known.
-6. Starting the piece from the menu instead of an autorun file. Before that, at least
-   two places must know that the piece has the card: Home's watch for a card that is taken out and put
-   back starts the card driver itself, and the text after a failed launch offers a report by
-   pressing A, which can't come while RiftWii does not restart.
+6. Starting the piece from the menu instead of an autorun file. At least two
+   things are missing for that. Home's watch for a card that is taken out and put back
+   starts the card driver itself, so it must know that the piece has the card. And after a
+   failed launch there is no offer of a problem report, because RiftWii does not restart.
 
 Dolphin's ordinary IOS imitates IOS instead of running it, so it can't test
 this. The real-IOS Dolphin build and Gecko run the real one.

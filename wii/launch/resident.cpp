@@ -280,7 +280,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
 #ifdef RIFTWII_TEST_BUILD
     if (options.no_sd_slot && (!hooked[RT_IPC_SYNC(1)] || !hooked[RT_IPC_ASYNC(1)])) {
         // Without both, the game could start the card under the driver that has it, unseen.
-        error = std::string("the game could open the SD card slot itself while RiftWii's piece in IOS has the card: its ") +
+        error = std::string("the game could open the SD card slot itself beside RiftWii's piece in IOS: its ") +
                 ipc_entry_name(hooked[RT_IPC_SYNC(1)] ? RT_IPC_ASYNC(1) : RT_IPC_SYNC(1)) + " could not be hooked";
         return false;
     }

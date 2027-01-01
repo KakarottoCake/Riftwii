@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <optional>
 
 #include "boot.hpp"
 #include "di.hpp"
@@ -50,8 +51,8 @@ namespace {
 
 // After `iosmemory <ios> piece`: the game could run on another IOS unseen.
 constexpr char kPieceNotAsked[] =
-    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card, can "
-    "start, and mod packs only with the latter: the other launches do not check for the piece";
+    "after iosmemory's piece only a Wii game's disc, or with `launch` a Wii game on the SD card or a USB drive, can "
+    "start, and mod packs only with a game on one of those two: the other launches do not check for the piece";
 
 // Why `launch` can't start this after `iosmemory <ios> piece`, or empty.
 std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs, const std::string& save_mode) {
@@ -59,10 +60,13 @@ std::string PieceLaunchProblem(const LaunchSource& source, bool room, bool packs
     if (source.kind != LaunchSource::Kind::Disc) {
         const std::string problem = IosPieceGameProblem(source);
         if (!problem.empty()) return problem;
+        if (source.kind == LaunchSource::Kind::Usb && !room && needs_launch_pipeline(false, save_mode))
+            return "saves can't be kept on the card or the drive yet with a game RiftWii's piece reads from a USB "
+                   "drive: pick the Wii's own memory";
         if (!room && needs_launch_pipeline(false, save_mode))
             return "RiftWii's piece has the card while the game runs, so its saves can't be kept there: pick the Wii's "
                    "own memory";
-        packs = false;  // RunLaunch refuses those that do more than read the card
+        packs = false;  // RunLaunch refuses those that do more than read the card and the drive
     }
     return room || source.game.gamecube || packs ? kPieceNotAsked : "";
 }
@@ -209,6 +213,7 @@ void RunAutorun() {
         return true;
     };
     std::string error;
+    std::optional<GcAdapterMode> asked_adapter;  // `gcadapter`
     int line_number = 0;
     for (std::string line : script_lines) {
         ++line_number;
@@ -367,6 +372,14 @@ void RunAutorun() {
             ok = !path.empty();
             if (ok) ok = CompareIosCard(path, error);
             else error = "ioscard needs a file on the card";
+        } else if (cmd == "iosusb") {
+            // `iosusb <usb: path>`: the same with a file on the USB drive.
+            std::string path;
+            words.rest(path);
+            path = trim(path);
+            ok = !path.empty();
+            if (ok) ok = CompareIosUsb(path, error);
+            else error = "iosusb needs a file on the USB drive";
         } else if (cmd == "netshares") {
             NetWaitForBackground();
             ok = StartNetShareScan();
@@ -396,6 +409,17 @@ void RunAutorun() {
             // checks each site, so one that fails fails it.
             ok = TestPasteSites();
             if (!ok) error = "a paste site did not take the test text";
+        } else if (cmd == "gcadapter") {
+            // Settings > GameCube adapter for the launches after it.
+            std::string mode;
+            words.next(mode);
+            ok = mode == "off" || mode == "auto" || mode == "on";
+            if (ok) {
+                asked_adapter = mode == "off" ? GcAdapterMode::Off
+                                : mode == "on" ? GcAdapterMode::On
+                                               : GcAdapterMode::Auto;
+                SetLaunchGcAdapter(*asked_adapter);  // `boot` takes what is there
+            } else error = "gcadapter off, auto or on";
         } else if (cmd == "usbcheck") {
             // Settings > Check the GameCube adapter > Check each cIOS,
             // straight away (its results in sd:/riftwii/usbcheck.txt).
@@ -404,7 +428,7 @@ void RunAutorun() {
                    (cmd == "probe" || cmd == "layout" || cmd == "meta" || cmd == "dump" || cmd == "dol" || cmd == "xml")) {
             // These would start a cIOS for the image, in place of the copy.
             ok = false;
-            error = "after iosmemory's piece a game on the card is only for `launch`";
+            error = "after iosmemory's piece a game on the card or a USB drive is only for `launch` and `readtest`";
         } else if (cmd == "probe") {
             ok = s.ensure_probe(error);
         } else if (cmd == "layout") {
@@ -513,6 +537,7 @@ void RunAutorun() {
             }
             const std::vector<PackageChoices> selections = state.model.selections();
             PrepareLaunchExtras(state);  // the game's cheats and video settings
+            if (asked_adapter) SetLaunchGcAdapter(*asked_adapter);
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";

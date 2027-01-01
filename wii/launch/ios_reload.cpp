@@ -37,6 +37,9 @@
 #include "netsock.hpp"
 #include "tvshape.hpp"
 #include "umsdev.hpp"
+#ifdef RIFTWII_TEST_BUILD
+#include "usbhold.hpp"
+#endif
 #include "nanduse.hpp"
 #include "padhook.hpp"
 #include "usbinput.hpp"
@@ -367,6 +370,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     hold_sd_for_d2x_fat(false);
 #ifdef RIFTWII_TEST_BUILD
     hold_sd_for_ios_piece(false);
+    hold_usb_for_ios_piece(false);
 #endif
 
     // IOS is gone until it comes back up: hold the IPC interrupt, wait for

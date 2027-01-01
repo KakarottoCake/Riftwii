@@ -7,5 +7,6 @@
 
 /* An ioctlv of IOSRT_SHARED_CARD. 0, or an error: one of iosrt.h's. */
 int32_t iosrt_shared_request(const struct ios_request *request);
+int32_t iosrt_shared_drive_request(const struct ios_request *request);
 
 #endif
