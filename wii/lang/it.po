@@ -3342,9 +3342,6 @@ msgstr "Meno download falliscono per l'orologio della Wii"
 msgid "Questions while a game starts can be read again"
 msgstr "Le domande all'avvio di un gioco si leggono di nuovo"
 
-msgid "this SMB server requires signing, which playing a game from a share does not support yet"
-msgstr "questo server SMB richiede la firma, e giocare da una condivisione non la supporta ancora"
-
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "questo server SMB prima richiedeva la firma ma ora non la usa, quindi il gioco non è stato avviato"
 

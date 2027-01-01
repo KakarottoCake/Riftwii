@@ -3342,9 +3342,6 @@ msgstr "Меньше загрузок срывается из-за часов Wi
 msgid "Questions while a game starts can be read again"
 msgstr "Вопросы при запуске игры снова можно прочитать"
 
-msgid "this SMB server requires signing, which playing a game from a share does not support yet"
-msgstr "этот сервер SMB требует подпись, а запуск игр с сетевой папки её пока не поддерживает"
-
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "раньше этот сервер SMB требовал подпись, а теперь её не использует, поэтому игра не запущена"
 

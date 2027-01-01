@@ -3342,9 +3342,6 @@ msgstr "Wii 시계 때문에 실패하는 다운로드가 줄었습니다"
 msgid "Questions while a game starts can be read again"
 msgstr "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다"
 
-msgid "this SMB server requires signing, which playing a game from a share does not support yet"
-msgstr "이 SMB 서버는 서명이 필요하지만, 공유에서 게임을 실행할 때는 아직 서명을 지원하지 않습니다"
-
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다"
 

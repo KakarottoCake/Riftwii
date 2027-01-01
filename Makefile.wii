@@ -229,9 +229,9 @@ BINFILES	+=	riftwii_rt_rvz.rel riftwii_fault.bin riftwii_vsd.bin codehandleronly
 # then each language's translated lines alone (<lang>.str.zst), as
 # tools/split_po.py splits them. All menu fonts are external files.
 # Then code only a launch reads (stash::GetLaunchBlob), under its file's name
-# without "riftwii_": the mods' runtime, Wii netplay, the Wii Remote logs and
-# the screenshots.
-export LAUNCHBLOBS	:=	$(foreach f,rt.zst rt_rvz.zst wnet.bin wlog.bin wlog_trace.bin wlog_translate.bin shot.bin,$(PROJECT_ROOT)/build-runtime/riftwii_$(f))
+# without "riftwii_": the mods' runtime, Wii netplay, the Wii Remote logs,
+# the screenshots and SMB signing for a network share's reads.
+export LAUNCHBLOBS	:=	$(foreach f,rt.zst rt_rvz.zst wnet.bin wlog.bin wlog_trace.bin wlog_translate.bin shot.bin sign.bin,$(PROJECT_ROOT)/build-runtime/riftwii_$(f))
 export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
 					disc_case.zst $(PROJECT_ROOT)/wii/assets/disc_case3d.png \
 					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
