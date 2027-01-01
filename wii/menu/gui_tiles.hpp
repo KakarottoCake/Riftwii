@@ -51,6 +51,8 @@ public:
     // off the tiles.
     int Selected() const { return hover >= 0 ? hover : focus; }
     bool Hovered() const { return hover >= 0; }  // the pointer is on a tile
+    // Whether the D-pad has a tile to go to that way (-1, 0 or 1 each).
+    bool CanMove(int dx, int dy) const { return Count() > 0 && Neighbour(Selected(), dx, dy) >= 0; }
     // The tile A was pressed on since the last call; -1 when none.
     int GetClicked();
     // Settings' section list sits beside another list. While keys are off

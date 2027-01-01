@@ -966,12 +966,10 @@ static int gc_state_card_written(struct gc_rt_context* ctx) {
  * callback stays behind when the game lets go of the channel (Sonic
  * Adventure 2 tries slot B at its start), and the slot's own "card is in"
  * signal also reads as set on consoles without one (Dolphin). */
-#define GC_STATE_ECB_STATE 0x0Cu
-#define GC_STATE_ECB_ATTACHED 8u
 static int gc_state_real_card(const struct gc_rt_context* ctx) {
     const struct gc_card* const card = (const struct gc_card*)(uintptr_t)ctx->card;
     if (card == 0) return 1;  /* slot A is the console's own */
-    return card->ecb != 0 && (gc_read32(card->ecb + card->ecb_stride + GC_STATE_ECB_STATE) & GC_STATE_ECB_ATTACHED) != 0;
+    return card->ecb != 0 && (gc_read32(card->ecb + card->ecb_stride + GC_CARD_ECB_STATE) & GC_CARD_ECB_ATTACHED) != 0;
 }
 
 static void gc_state_card_now(const struct gc_rt_context* ctx, uint32_t* sums, uint32_t* bytes) {
@@ -1400,8 +1398,9 @@ static void gc_state_check_pads(struct gc_rt_context* ctx, uint8_t* status, uint
     done = gc_state_of(ctx);
     if (done->running == GC_STATE_LOAD && done->result == GC_STATE_OK && done->card_removed && ctx->card != 0) {
         const struct gc_card* const card = (const struct gc_card*)(uintptr_t)ctx->card;
-        const uint32_t os_context = gc_read32(GC_STATE_OS_CONTEXT);
-        if (card->ext_callback != 0) ((gc_state_removed_fn)(uintptr_t)card->ext_callback)(0, os_context);
+        const uint32_t flags = card->ecb != 0 ? gc_read32(card->ecb + GC_CARD_ECB_STATE) : 0;
+        const uint32_t callback = gc_card_removal_callback(card, flags);
+        if (callback != 0) ((gc_state_removed_fn)(uintptr_t)callback)(0, gc_read32(GC_STATE_OS_CONTEXT));
     }
     gc_irq_restore(msr);
     gc_state_hide_buttons(status, gc_state_of(ctx)->hidden);

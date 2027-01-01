@@ -9,7 +9,7 @@
  * that command for new ones, so it has to know what was taken.
  *
  * Nothing in the list marks where a command starts. So the list is read from
- * the last mark that cannot be mistaken, command by command: the end of a
+ * a recognizable mark, command by command: the end of a
  * picture (GXSetDrawDone, GXDrawDone), a counted place in it (GXSetDrawSync),
  * or its copy to the screen (GXCopyDisp).
  *
@@ -165,9 +165,9 @@ static uint32_t gc_list_command(const struct gc_list_piece* piece, uint32_t at, 
 /* Command by command to the end of `piece`. 0: lost, or `commands_left` ran
  * out. The lists it calls are in `memory`; they may tell how vertices look,
  * too. */
-static int gc_list_walk(const struct gc_list_piece* piece, struct gc_list_shape* shape, const uint8_t* memory,
-                        uint32_t memory_bytes, uint32_t* commands_left, struct gc_list_place* place) {
-    uint32_t at = 0;
+static int gc_list_walk(const struct gc_list_piece* piece, uint32_t at, struct gc_list_shape* shape,
+                        const uint8_t* memory, uint32_t memory_bytes, uint32_t* commands_left,
+                        struct gc_list_place* place) {
     while (at < piece->count) {
         const uint32_t left = piece->count - at;
         const uint32_t command = gc_list_byte(piece, at);
@@ -203,7 +203,7 @@ static int gc_list_walk(const struct gc_list_piece* piece, struct gc_list_shape*
                 called.start = 0;
                 called.count = length;
                 /* A list calls no other one. */
-                if (!gc_list_walk(&called, shape, 0, 0, commands_left, place)) return 0;
+                if (!gc_list_walk(&called, 0, shape, 0, 0, commands_left, place)) return 0;
             }
         }
         at += bytes;
@@ -229,6 +229,36 @@ static int gc_list_is_mark(const struct gc_list_piece* piece, uint32_t at, uint3
     return (reg >> 24) == 0x4Bu && (next >> 16) == 0x5200u && (next & 0x4000u) != 0;
 }
 
+static int gc_list_from_mark(const struct gc_list_piece* piece, uint32_t at, const uint8_t* memory,
+                             uint32_t memory_bytes, uint32_t* commands_left, struct gc_list_place* place) {
+    struct gc_list_shape shape;
+    uint32_t i;
+    shape.known = 0;
+    for (i = 0; i < GC_LIST_SHAPE_WORDS; ++i) shape.word[i] = 0;
+    return gc_list_walk(piece, at, &shape, memory, memory_bytes, commands_left, place);
+}
+
+/* A mark can be data in an XF load or a drawing. Stop each older walk
+ * just before the match: an unfinished command there covers the match.
+ * The nearest older mark that can reach it decides. A lost walk tells
+ * nothing. Keep the original answer if none can tell.
+ * The caller shares its command budget with these walks. */
+static int gc_list_in_data(struct gc_list_piece piece, uint32_t mark, const uint8_t* memory,
+                           uint32_t memory_bytes, uint32_t* commands_left) {
+    uint32_t at = mark;
+    uint32_t tried = 0;
+    piece.count = mark;
+    while (at != 0 && tried < GC_LIST_MARKS_TRIED && *commands_left != 0) {
+        struct gc_list_place end;
+        --at;
+        if (!gc_list_is_mark(&piece, at, mark - at)) continue;
+        ++tried;
+        if (gc_list_from_mark(&piece, at, memory, memory_bytes, commands_left, &end))
+            return end.taken != 0;
+    }
+    return 0;
+}
+
 /* Where a chip stands that has taken the ring's bytes up to `read` and that
  * the CPU has written up to `write`. 1: `place` tells. The vertices of a
  * drawing may look as a picture before told, so older marks are tried too. */
@@ -245,18 +275,11 @@ static inline int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, u
     all.start = write;
     all.count = ring_bytes - ahead;
     for (at = all.count; at-- != 0 && tried < GC_LIST_MARKS_TRIED;) {
-        struct gc_list_piece piece;
-        struct gc_list_shape shape;
-        uint32_t i;
         if (!gc_list_is_mark(&all, at, all.count - at)) continue;
         ++tried;
-        piece.base = ring;
-        piece.bytes = ring_bytes;
-        piece.start = write + at >= ring_bytes ? write + at - ring_bytes : write + at;
-        piece.count = all.count - at;
-        shape.known = 0;
-        for (i = 0; i < GC_LIST_SHAPE_WORDS; ++i) shape.word[i] = 0;
-        if (gc_list_walk(&piece, &shape, memory, memory_bytes, &commands_left, place)) return 1;
+        if (gc_list_from_mark(&all, at, memory, memory_bytes, &commands_left, place) &&
+            !gc_list_in_data(all, at, memory, memory_bytes, &commands_left))
+            return 1;
     }
     return 0;
 }
@@ -273,6 +296,7 @@ static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, ui
     struct gc_list_shape shape;
     uint32_t at;
     uint32_t i;
+    uint32_t commands_left = GC_LIST_BETWEEN_MAX;
     if (ring_bytes == 0 || read >= ring_bytes) return 0;
     piece.base = ring;
     piece.bytes = ring_bytes;
@@ -287,6 +311,7 @@ static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, ui
         copy = gc_list_number(&piece, at + 6u, 4);
         if ((copy >> 24) != 0x52u || gc_list_byte(&piece, at + 5u) != GC_LIST_BP) continue;
         if ((copy & GC_LIST_TO_SCREEN) == 0 || (copy & GC_LIST_AND_EMPTY) == 0) return 0;
+        if (gc_list_in_data(piece, at, 0, 0, &commands_left)) return 0;
         at += GC_LIST_MARK_BYTES;
         while (at < piece.count) {
             const uint32_t command = gc_list_byte(&piece, at);

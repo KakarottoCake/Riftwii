@@ -195,4 +195,17 @@ bool SearchCios(const int* slots, unsigned count, riftwii::D2xInfo* infos, bool&
     return access.Restore();
 }
 
+unsigned OrderCios(const riftwii::D2xInfo* infos, unsigned count, unsigned* order) {
+    unsigned found = 0;
+    for (bool allowed_pass : {true, false}) {
+        for (bool base58_pass : {true, false}) {
+            for (unsigned i = 0; i < count; ++i) {
+                if (!infos[i].d2x || riftwii::d2x_allowed(infos[i]) != allowed_pass) continue;
+                if ((infos[i].base == 58) == base58_pass) order[found++] = i;
+            }
+        }
+    }
+    return found;
+}
+
 }  // namespace installer

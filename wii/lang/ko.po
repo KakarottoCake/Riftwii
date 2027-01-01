@@ -1221,8 +1221,8 @@ msgstr "보고서가 너무 커서 일부를 뺐습니다."
 msgid "Report sent"
 msgstr "보고서 보내기"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
-msgstr "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다."
+msgid "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
+msgstr "이곳에는 RiftWii의 로그와 설정, ProMote 또는 PadMote 플러그인의 로그(있는 경우), 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다."
 
 msgid "RiftWii crashed last time"
 msgstr "지난번에 RiftWii가 충돌했음"
@@ -3333,14 +3333,17 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "The Rift Store is back, with a new list of apps"
-msgstr "Rift Store가 새 앱 목록으로 돌아왔습니다"
+msgid "GameCube games can have save states (see Options)"
+msgstr "게임큐브 게임에서 상태 저장을 쓸 수 있습니다 (옵션)"
 
-msgid "Fewer downloads fail because of the Wii's clock"
-msgstr "Wii 시계 때문에 실패하는 다운로드가 줄었습니다"
+msgid "The D-pad reaches every button in the menu"
+msgstr "십자 버튼으로 메뉴의 모든 버튼을 고를 수 있습니다"
 
-msgid "Questions while a game starts can be read again"
-msgstr "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다"
+msgid "Games start from Windows 11 and Mac shares too"
+msgstr "Windows 11과 Mac 공유 폴더에서도 게임이 시작됩니다"
+
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다"
 
 msgid "Channel background"
 msgstr "채널 배경"
@@ -3881,6 +3884,9 @@ msgstr "WAD가 손상되었거나 SD 카드가 가득 찼거나 잠겨 있을 �
 
 msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
 msgstr "Dolphin과 libogc // LAN 플레이를 위해 게임큐브 브로드밴드 어댑터의 동작을 문서로 참고했습니다. 코드는 복사하지 않았습니다."
+
+msgid "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied."
+msgstr "ProMote(yossariano 제작, xerpi의 fakemote 기반, GPL-2.0) // Wii 리모컨을 대신하는 컨트롤러가 게임큐브 게임에서 연결되는 방식을 문서로 참고했습니다. 코드는 복사하지 않았습니다."
 
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew // 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다."
@@ -6048,8 +6054,14 @@ msgstr "shares.txt가 64 KiB를 초과합니다. 컴퓨터에서 파일 크기�
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "shares.txt를 저장하지 못했습니다. SD 카드의 여유 공간과 쓰기 가능 여부를 확인하세요."
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다."
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다. 서명을 필수로 요구하는 서버에는 사용자 이름과 비밀번호도 필요합니다."
+
+msgid "The server's signed replies could not be checked. See session.log."
+msgstr "서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요."
+
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "이 서버 로그인에 필요한 난수를 Wii가 얻지 못했습니다. session.log를 확인하세요."
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "서버가 로그인을 허용했지만 이 사용자는 공유를 읽을 수 없습니다. 공유 권한을 확인하세요."

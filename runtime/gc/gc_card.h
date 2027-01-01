@@ -130,6 +130,15 @@ struct gc_card {
     uint32_t ext_callback;
 };
 
+/* Both SDK layouts keep the channel flags at byte 12. EXIDetach runs
+ * in the game and clears bit 3, even though its callback stays behind. */
+#define GC_CARD_ECB_STATE 0x0Cu
+#define GC_CARD_ECB_ATTACHED 8u
+
+static inline uint32_t gc_card_removal_callback(const struct gc_card* card, uint32_t flags) {
+    return (flags & GC_CARD_ECB_ATTACHED) != 0 ? card->ext_callback : 0;
+}
+
 /* The real card's channel and the EXI registers (Wii: 0xCD006800, five
  * words a channel; Yet Another GameCube Documentation's EXI section). */
 #define GC_CARD_REAL_CHAN 1u

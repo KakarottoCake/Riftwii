@@ -551,6 +551,28 @@ void test_list_places() {
     }
 }
 
+void test_marks_in_data() {
+    const Bytes finish = {0x61, 0x45, 0, 0, 2};
+    const Bytes copy = {0x61, 0x4B, 0, 0, 0, 0x61, 0x52, 0, 0x48, 0};
+    gc_list_place place;
+    for (const auto& tail : {Bytes{}, finish, copy}) {
+        Bytes list = finish;
+        list.insert(list.end(), {GC_LIST_XF, 0, 15, 0, 0});
+        list.resize(5 + 59 - tail.size(), 0);
+        list.insert(list.end(), tail.begin(), tail.end());
+        EXPECT_TRUE(place_in_ring(list, 0, 3, {}, place));
+        EXPECT_EQ(place.taken, 59u);
+        EXPECT_TRUE(!gc_list_between_pictures(list.data(), list.size(), 0));
+    }
+    // An older walk that loses the vertex size cannot rule out a mark.
+    Bytes list = finish;
+    list.insert(list.end(), {0x99, 0, 1});
+    list.insert(list.end(), copy.begin(), copy.end());
+    EXPECT_TRUE(place_in_ring(list, 0, 3, {}, place));
+    EXPECT_EQ(place.taken, 0u);
+    EXPECT_TRUE(gc_list_between_pictures(list.data(), list.size(), 0));
+}
+
 void test_list_marks() {
     const Bytes no_memory;
     gc_list_place place;
@@ -758,6 +780,7 @@ int main() {
     test_file_room();
     test_vertex_sizes();
     test_list_places();
+    test_marks_in_data();
     test_list_marks();
     test_list_effort();
     test_between_pictures();

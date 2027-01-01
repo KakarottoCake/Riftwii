@@ -138,7 +138,7 @@ LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
 # line would leave a gap below the blank buffers. If room runs short,
 # list libbte-late.a here and replace -lbte with it in LIBS as well.
 LATE_BSS_LIBS :=
-LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte -lasnd -logc \
+LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte -lasnd -logc-sdaligned \
 		-lvorbisidec -logg -lfreetype -lbz2
 # The blank buffers together span 0x81000000 (wii/core/mem1tail.h).
 MEM1_TAIL :=	mem1tail.o
@@ -232,9 +232,9 @@ BINFILES += riftwii_state.bin
 # then each language's translated lines alone (<lang>.str.zst), as
 # tools/split_po.py splits them. All menu fonts are external files.
 # Then code only a launch reads (stash::GetLaunchBlob), under its file's name
-# without "riftwii_": the mods' runtime, Wii netplay, the Wii Remote logs and
-# the screenshots.
-export LAUNCHBLOBS	:=	$(foreach f,rt.zst rt_rvz.zst wnet.bin wlog.bin wlog_trace.bin wlog_translate.bin shot.bin,$(PROJECT_ROOT)/build-runtime/riftwii_$(f))
+# without "riftwii_": the mods' runtime, Wii netplay, the Wii Remote logs,
+# the screenshots and SMB signing for a network share's reads.
+export LAUNCHBLOBS	:=	$(foreach f,rt.zst rt_rvz.zst wnet.bin wlog.bin wlog_trace.bin wlog_translate.bin shot.bin sign.bin,$(PROJECT_ROOT)/build-runtime/riftwii_$(f))
 export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
 					disc_case.zst $(PROJECT_ROOT)/wii/assets/disc_case3d.png \
 					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
@@ -308,6 +308,11 @@ else
 
 DEPENDS	:=	$(OFILES:.o=.d) $(MEM1_TAIL:.o=.d)
 
+# libogc with its SD driver's start-up buffer aligned (Makefile.sdbuffer),
+# linked from LIBS.
+LIBOGC_COPY	:=	libogc-sdaligned.a
+include $(PROJECT_ROOT)/Makefile.sdbuffer
+
 # main targets
 # The DOL is elf2dol's, plus the start-up stash as one more data section
 # at the heap's start, past the buffers wii/core/mem1tail.ld pins above
@@ -333,10 +338,11 @@ PACK		?=	1
 UNPACKED	:=	$(CURDIR)/riftwii-unpacked.dol
 DOLPACK_STUB	:=	$(PROJECT_ROOT)/build-runtime/dolpack.bin
 $(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(LAUNCHBLOBS) $(PROJECT_ROOT)/tools/dol_stash.py $(PROJECT_ROOT)/tools/make_plugin.py \
-		$(PROJECT_ROOT)/tools/check_mem1_line.py \
+		$(PROJECT_ROOT)/tools/check_mem1_line.py $(PROJECT_ROOT)/tools/check_sd_buffer.py \
 		$(PROJECT_ROOT)/tools/pack_dol.py $(DOLPACK_STUB)
 	@echo output ... $(notdir $@)
 	@$(PYTHON) $(PROJECT_ROOT)/tools/check_mem1_line.py $<
+	@$(PYTHON) $(PROJECT_ROOT)/tools/check_sd_buffer.py $<
 	@elf2dol $< "$(UNPACKED)"
 	@$(PYTHON) $(PROJECT_ROOT)/tools/dol_stash.py "$(UNPACKED)" --version "$(RIFTWII_VERSION)" --limit $(STASH_LIMIT) \
 		--elf "$<" $(foreach f,$(STASHFILES),$(notdir $(f))=$(f)) $(foreach f,$(LAUNCHBLOBS),$(patsubst riftwii_%,%,$(notdir $(f)))=$(f))
@@ -360,10 +366,10 @@ lib%-late.a: $(LIBOGC_LIB)/lib%.a $(PROJECT_ROOT)/Makefile.wii
 	@renames=$$($(PREFIX)objdump -h $< | awk '$$2 ~ /^\.bss/ { print "--rename-section " $$2 "=.latebss" substr($$2, 5) }' | sort -u); \
 		$(OBJCOPY) $$renames $< $@
 
-$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL) $(LATE_BSS_LIBS)
+$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL) $(LATE_BSS_LIBS) $(LIBOGC_COPY)
 	$(SILENTMSG) linking ... $(notdir $@)
 	$(ADD_COMPILE_COMMAND) end
-	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL) $(LATE_BSS_LIBS),$^) $(LDFLAGS) $(LIBPATHS) $(LIBS) -o $@
+	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL) $(LATE_BSS_LIBS) $(LIBOGC_COPY),$^) $(LDFLAGS) -L. $(LIBPATHS) $(LIBS) -o $@
 
 # The plugins, built with this build's version and stamp (Makefile.plugin).
 .PHONY: plugins

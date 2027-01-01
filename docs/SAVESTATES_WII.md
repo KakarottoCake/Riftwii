@@ -377,7 +377,7 @@ packet. It holds the header or registers only between block transfers.
 The experiment uses the debugger area at `0x80002000`. RiftWii already uses
 parts of that space for jumps. Place the new code beside the existing
 in-game code, subject to the same build limits and executable memory checks.
-The standalone code has a 16 KiB limit. Five 16-byte
+The standalone code has an 18 KiB limit. Five 16-byte
 jumps must fit unused slots in the existing area. Reserve data at the low end of
 the game's second memory arena after the other hooks, raising the arena
 start before the game runs. Refuse unsupported layouts. Keep this reservation
