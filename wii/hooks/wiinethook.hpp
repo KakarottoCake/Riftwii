@@ -129,6 +129,7 @@ struct WiinetHook {
     MoviePlayer movies;            // with start_wait
     TuneGone tune_gone;
     std::uint32_t operator_new = 0;  // find_operator_new, for game_leaves_timer_unset
+    std::uint32_t sequence_position = 0;  // find_sequence_position, for Poserobics
     std::uint32_t hung_chip_check = 0;  // find_hung_chip_check
     std::uint32_t freeze_watch = 0;  // the part of the state the crash recorder's freeze watch looks at
     std::uint32_t replaced_words = 0;  // what those changes replace, as found (install_wiinet_hook checks it)

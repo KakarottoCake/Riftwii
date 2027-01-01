@@ -473,6 +473,39 @@ void test_find_hung_chip_check() {
     assert(riftwii::find_hung_chip_check(text) == 0u);
 }
 
+void test_find_sequence_position() {
+    static_assert(riftwii::kWiinetSetupVersion == 20);
+    const uint32_t words[] = {0x88030085u, 0x2C000000u, 0x4082000Cu, 0x38600000u,
+                              0x4E800020u, 0x80630270u, 0x4E800020u, 0};
+    const uint32_t detach[] = {0x80830000u, 0x2C040000u, 0x41820018u, 0x80040274u,
+                               0x7C001840u, 0x4082000Cu, 0x38000000u, 0x90040274u,
+                               0x80030000u, 0x2C000000u, 0x4D820020u, 0x38000000u,
+                               0x90030000u, 0x4E800020u, 0, 0};
+    constexpr uint32_t base = 0x80108320u;
+    std::vector<uint8_t> code(0x400, 0);
+    const std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
+    assert(riftwii::find_sequence_position(text) == 0);
+    put_words(code.data(), words);
+    assert(riftwii::find_sequence_position(text) == 0);
+    put_words(code.data() + 0x300, detach);
+    assert(riftwii::find_sequence_position(text) == base);
+    code[3] = 0x89;
+    code[23] = 0x74;
+    assert(riftwii::find_sequence_position(text) == base);
+    code[0x30F] = 0x78;
+    assert(riftwii::find_sequence_position(text) == 0);
+    code[0x30F] = 0x74;
+    put_words(code.data() + 0x80, words);
+    assert(riftwii::find_sequence_position(text) == 0);
+    const auto patch = riftwii::sequence_patch(base);
+    assert(patch.position[0] == 0x3860FFFFu && patch.position[1] == 0x4E800020u);
+    assert(patch.position[6] == 0x3BE0FFFFu);
+    const uint32_t target = (patch.detach[12] << 16) | (patch.detach[13] & 0xFFFFu);
+    constexpr uint32_t return_address = 0x8033B390u;
+    assert((0x48000000u | ((target - return_address) & 0x03FFFFFFu)) == 0x4BDCCFA9u);
+    assert(riftwii::kSequenceDetachOffset + 60u + patch.detach[15] - 0x4C000000u == 8u);
+}
+
 // Wii Party's operator new, as in its US release, and what it becomes.
 void test_find_operator_new() {
     const uint32_t words[] = {0x9421FFD0u, 0x7C0802A6u, 0x2C030000u, 0x90010034u, 0x93E1002Cu, 0x7C3F0B78u, 0x93C10028u,
@@ -3684,6 +3717,7 @@ int main() {
     test_find_controller_start_wait();
     test_find_draw_wait();
     test_find_hung_chip_check();
+    test_find_sequence_position();
     test_find_operator_new();
     test_find_tune_gone();
     test_find_read_status();

@@ -281,6 +281,10 @@ bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); 
 // updates, waiting for the graphics chip. Only SUPE01 was checked.
 bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
 
+// Wii Party's Poserobics sets its beat by local music playback. Only the
+// US disc was checked. Other releases must pass both code searches too.
+bool game_sets_a_beat_by_music(const std::string& id) { return id_is(id, "SUP"); }
+
 // Mario & Sonic at the London 2012 Olympic Games resets its graphics chip
 // when a frame takes it 0.4 seconds, by a clock that runs fast in RiftPlay
 // (find_hung_chip_check). Only SIIE8P was checked, so a tester's log says
