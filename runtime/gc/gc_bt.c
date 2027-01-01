@@ -584,8 +584,13 @@ static void bt_on_input(struct gc_bt* bt, struct gc_bt_remote* r, const uint8_t*
             bt->progress |= GC_BT_SEEN_PRO;
             gc_pro_rest(r->ext);
         } else {
-            r->ext[0] = r->ext[1] = 0x80;
-            r->ext[2] = r->ext[3] = 0x80;
+            /* A Classic Controller packs its sticks: the Nunchuk's middle
+             * there is both of them pushed to the lower left. */
+            const int classic = r->ext_kind == GC_BT_EXT_CLASSIC;
+            r->ext[0] = classic ? 0xA0 : 0x80;
+            r->ext[1] = classic ? 0x20 : 0x80;
+            r->ext[2] = classic ? 0x10 : 0x80;
+            r->ext[3] = classic ? 0x00 : 0x80;
             r->ext[4] = r->ext[5] = 0xFF;
         }
         bt_set_mode(bt, r);

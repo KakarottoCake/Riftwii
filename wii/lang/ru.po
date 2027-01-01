@@ -1221,8 +1221,8 @@ msgstr "Отчет был слишком большим, поэтому неко
 msgid "Report sent"
 msgstr "Отчёт отправлен"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
-msgstr "Он содержит журналы и настройки RiftWii, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его."
+msgid "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
+msgstr "Он содержит журналы и настройки RiftWii, журнал плагина ProMote или PadMote, если он есть, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его."
 
 msgid "RiftWii crashed last time"
 msgstr "В прошлый раз произошёл сбой RiftWii"
