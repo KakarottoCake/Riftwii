@@ -160,8 +160,10 @@ struct SetupPacket {
 // every third update (Wii Sports Resort's basketball): a game that gets three
 // there would not start the same shot. 18 for a read that ends while the game
 // waits for the graphics chip or the next picture (Mario Super Sluggers): the
-// other version hands it back before the agreed update.
-constexpr std::uint8_t kSetupVersion = 18;
+// other version hands it back before the agreed update. 19 for a Nunchuk or
+// Classic Controller behind a Motion Plus (Wii Sports Resort's archery): the
+// other version leaves its sticks and movement out of the packets.
+constexpr std::uint8_t kSetupVersion = 19;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 

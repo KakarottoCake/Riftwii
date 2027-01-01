@@ -10,7 +10,7 @@
 //
 // Around them: a soft reflection below the plank, a shadow behind the
 // focused box, the boxes further from it a little darker, a sheen on its
-// sleeve, and behind it all a blurred copy of its cover. Up or Down turns
+// sleeve, and behind it all a blurred copy of its cover. Up turns
 // it round to show its back; it sways a little while the focus rests. A
 // held direction speeds up, and the pointer with A held drags the shelf
 // and lets it glide.
@@ -1076,6 +1076,12 @@ std::vector<int> GuiGameGrid::ShelfWanted() const {
 void GuiGameGrid::BoxArrived(const std::string& id) { riftwii::wii::ForgetBox(id); }
 void GuiGameGrid::Cover3dArrived(const std::string& id) { riftwii::wii::ForgetCover3d(id); }
 
+void GuiGameGrid::ShelfStepByButton(int delta) {
+    const int before = focus;
+    ShelfStep(delta);
+    if (focus != before) ++moves;
+}
+
 void GuiGameGrid::ShelfStep(int delta) {
     // The ring has no ends: past the last game comes the first.
     const int n = Count();
@@ -1931,7 +1937,7 @@ void GuiGameGrid::UpdateShelf(GuiTrigger* t) {
         } else {
             if (PressedPage(t, step)) {
                 held = 0.0f;
-                ShelfStep(step);
+                ShelfStepByButton(step);
             } else {
                 // One step when a repeat fell due this frame. A frame is
                 // capped at 50 ms (menumotion::frame_ms), under the 83 ms
@@ -1941,14 +1947,15 @@ void GuiGameGrid::UpdateShelf(GuiTrigger* t) {
                 const auto repeats = [&](float ms) {
                     return ms < kRepeatAfterMs ? 0 : 1 + static_cast<int>((ms - kRepeatAfterMs) / kRepeatEveryMs);
                 };
-                if (repeats(held) > repeats(before)) ShelfStep(step);
+                if (repeats(held) > repeats(before)) ShelfStepByButton(step);
             }
             return;
         }
     }
-    // Up or Down: the focused box turns round (not again until it has).
-    // Without GameTDB's full scan its back is made up (DrawMadeUpBack).
-    if (!ring && (t->Up() || t->Down()) && shelfStill > 15) {
+    // Up: the focused box turns round (not again until it has); Down goes
+    // to Home's bar. Without GameTDB's full scan its back is made up
+    // (DrawMadeUpBack).
+    if (!ring && !parked && t->Up() && shelfStill > 15) {
         shelfFlip = !shelfFlip;
         shelfStill = 0;
         soundOver->Play();
@@ -2016,6 +2023,7 @@ void GuiGameGrid::UpdateShelf(GuiTrigger* t) {
     }
     if (AnyPointer()) return;
     shelfHover = -1;
+    if (parked) return;
     const bool right = t->Right(), left = !right && t->Left();
     if (right || left) {
         // Steps close together (a direction held): two, then three at a time.

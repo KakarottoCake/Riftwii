@@ -1221,8 +1221,8 @@ msgstr "El informe era demasiado grande, así que se omitieron algunas partes."
 msgid "Report sent"
 msgstr "Informe enviado"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
-msgstr "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo."
+msgid "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it."
+msgstr "Incluye los registros y ajustes de RiftWii, el registro del plugin ProMote o PadMote si lo hay, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo."
 
 msgid "RiftWii crashed last time"
 msgstr "RiftWii se bloqueó la última vez"
@@ -3333,14 +3333,17 @@ msgstr "Quién hizo las partes de RiftWii y su licencia."
 msgid "Your SteamGridDB key."
 msgstr "Tu clave de SteamGridDB."
 
-msgid "The Rift Store is back, with a new list of apps"
-msgstr "La Rift Store ha vuelto, con una nueva lista de apps"
+msgid "GameCube games can have save states (see Options)"
+msgstr "Los juegos de GameCube tienen estados guardados (ver Opciones)"
 
-msgid "Fewer downloads fail because of the Wii's clock"
-msgstr "Menos descargas fallan por el reloj de la Wii"
+msgid "The D-pad reaches every button in the menu"
+msgstr "La cruceta llega a todos los botones del menú"
 
-msgid "Questions while a game starts can be read again"
-msgstr "Las preguntas al iniciar un juego se leen de nuevo"
+msgid "Games start from Windows 11 and Mac shares too"
+msgstr "Los juegos también se inician desde carpetas de Windows 11 y Mac"
+
+msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
+msgstr "este servidor SMB necesitaba firma antes, pero ahora no la usa, así que no se inició el juego"
 
 msgid "Channel background"
 msgstr "Fondo de los canales"
@@ -3881,6 +3884,9 @@ msgstr "El WAD puede estar dañado, o la tarjeta SD llena o bloqueada. Revisa el
 
 msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
 msgstr "Dolphin y libogc // cómo funciona el Adaptador de banda ancha de GameCube, para el juego en LAN; consultados como documentación, no se copió código."
+
+msgid "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied."
+msgstr "ProMote de yossariano, basado en fakemote de xerpi (GPL-2.0) // cómo se conecta en los juegos de GameCube un mando que se hace pasar por un mando de Wii; consultado como documentación, no se copió código."
 
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Servicio ES de Dolphin (GPL-2.0-or-later) y wiibrew // cómo leer la clave de título de un WAD mediante IOS sin escribir en la consola. Consultados como documentación; no se copió código ni claves."
@@ -6048,8 +6054,14 @@ msgstr "shares.txt supera 64 KiB. Reduce el archivo en un ordenador."
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "No se pudo guardar shares.txt. Comprueba que la tarjeta SD tenga espacio y permita escribir."
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir firma ni cifrado."
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir cifrado. Un servidor que exige firma también necesita un nombre de usuario y una contraseña."
+
+msgid "The server's signed replies could not be checked. See session.log."
+msgstr "No se pudieron comprobar las respuestas firmadas del servidor. Consulta session.log."
+
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "La Wii no pudo obtener los números aleatorios que necesita el inicio de sesión de este servidor. Consulta session.log."
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos."
@@ -6839,3 +6851,9 @@ msgstr "No se pudo iniciar FTP. Comprueba tu nombre de usuario y contraseña."
 
 msgid "FTP cannot start. SD card and USB access are off."
 msgstr "FTP no puede iniciarse. El acceso a la tarjeta SD y al USB está desactivado."
+
+msgid "Save states"
+msgstr "Estados guardados"
+
+msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
+msgstr "En el juego, mantén L, R, Z y Abajo un momento para guardar, o L, R, Z y Arriba para volver."
