@@ -6611,6 +6611,23 @@ FR.update({
     "Questions while a game starts can be read again": "Les questions au lancement d'un jeu sont à nouveau lisibles",
 })
 
+T.update({
+    "this SMB server needed signing earlier but does not use it now, so the game was not started": (
+        "este servidor SMB necesitaba firma antes, pero ahora no la usa, así que no se inició el juego",
+        "このSMBサーバーは先ほどは署名が必要でしたが、今は使っていないため、ゲームは起動しませんでした",
+        "este servidor SMB precisava de assinatura antes, mas agora não a usa, então o jogo não foi iniciado",
+        "questo server SMB prima richiedeva la firma ma ora non la usa, quindi il gioco non è stato avviato"),
+})
+MORE["ko"].update({
+    "this SMB server needed signing earlier but does not use it now, so the game was not started":
+        "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다",
+})
+MORE["fr"].update({
+    "this SMB server needed signing earlier but does not use it now, so the game was not started":
+        "ce serveur SMB exigeait la signature auparavant mais ne l'utilise plus, donc le jeu n'a pas été lancé",
+})
+
+
 def escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
@@ -12843,14 +12860,32 @@ FR.update({
         'Impossible d’enregistrer shares.txt. Vérifiez que la carte SD a de la place et permet l’écriture.',
 })
 
-T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = (
-    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir firma ni cifrado.',
-    'サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。',
-    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir assinatura ou criptografia.',
-    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza firma o cifratura obbligatorie.',
+T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = (
+    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir cifrado. Un servidor que exige firma también necesita un nombre de usuario y una contraseña.',
+    'サーバーがSMBを拒否したか、非対応の設定を要求しています。暗号化を必須にせず、SMB 3.0を許可する必要があります。署名を必須にするサーバーでは、ユーザー名とパスワードも必要です。',
+    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir criptografia. Um servidor que exige assinatura também precisa de um nome de usuário e uma senha.',
+    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza cifratura obbligatoria. Un server che richiede la firma ha bisogno anche di nome utente e password.',
 )
-KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다.'
-FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans signature ni chiffrement obligatoires.'
+KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다. 서명을 필수로 요구하는 서버에는 사용자 이름과 비밀번호도 필요합니다.'
+FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans chiffrement obligatoire. Un serveur qui exige la signature demande aussi un nom d’utilisateur et un mot de passe.'
+
+T["The server's signed replies could not be checked. See session.log."] = (
+    'No se pudieron comprobar las respuestas firmadas del servidor. Consulta session.log.',
+    'サーバーの署名付き応答を確認できませんでした。session.logを確認してください。',
+    'Não foi possível verificar as respostas assinadas do servidor. Consulte session.log.',
+    'Non è stato possibile verificare le risposte firmate del server. Consulta session.log.',
+)
+KO["The server's signed replies could not be checked. See session.log."] = '서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요.'
+FR["The server's signed replies could not be checked. See session.log."] = 'Les réponses signées du serveur n’ont pas pu être vérifiées. Consultez session.log.'
+
+T["This server's login needs random numbers the Wii could not get. See session.log."] = (
+    'La Wii no pudo obtener los números aleatorios que necesita el inicio de sesión de este servidor. Consulta session.log.',
+    'このサーバーのログインに必要な乱数をWiiが取得できませんでした。session.logを確認してください。',
+    'O Wii não conseguiu os números aleatórios de que o login deste servidor precisa. Consulte session.log.',
+    'Il Wii non è riuscito a ottenere i numeri casuali necessari per l’accesso a questo server. Consulta session.log.',
+)
+KO["This server's login needs random numbers the Wii could not get. See session.log."] = '이 서버 로그인에 필요한 난수를 Wii가 얻지 못했습니다. session.log를 확인하세요.'
+FR["This server's login needs random numbers the Wii could not get. See session.log."] = 'La Wii n’a pas pu obtenir les nombres aléatoires dont la connexion à ce serveur a besoin. Consultez session.log.'
 
 T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
     'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',
@@ -18390,8 +18425,14 @@ MORE["ru"] = {
         "Размер shares.txt превышает 64 КиБ. Уменьшите файл на компьютере.",
     "Could not save shares.txt. Check that the SD card has room and can be written.":
         "Не удалось записать shares.txt. Проверьте свободное место на SD-карте и защиту от записи.",
-    "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.":
-        "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешить SMB 3.0 без обязательной подписи или шифрования.",
+    "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.":
+        "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешать SMB 3.0 без обязательного шифрования. Если сервер требует подпись, нужны также имя пользователя и пароль.",
+    "The server's signed replies could not be checked. See session.log.":
+        "Не удалось проверить подписанные ответы сервера. Подробности в session.log.",
+    "This server's login needs random numbers the Wii could not get. See session.log.":
+        "Для входа на этот сервер нужны случайные числа, но Wii не смогла их получить. Подробности в session.log.",
+    "this SMB server needed signing earlier but does not use it now, so the game was not started":
+        "раньше этот сервер SMB требовал подпись, а теперь её не использует, поэтому игра не запущена",
     "The server accepted the login, but this user may not read the share. Check the share's permissions.":
         "Сервер принял логин, но этот пользователь может не прочитать акцию. Проверьте разрешения на акцию.",
     "The connection could not be set up. See session.log for details.":
