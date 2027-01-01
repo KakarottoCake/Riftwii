@@ -10,6 +10,7 @@ namespace riftwii {
 // A Wii room has the host plus up to three guests; each guest lists only
 // the host, and the host lists one peer line per guest.
 constexpr unsigned kMaxWiinetPeers = 3;
+constexpr std::uint8_t kWiinetSetupVersion = 20;
 
 struct WiinetTrips {
     std::uint16_t samples[120]{};

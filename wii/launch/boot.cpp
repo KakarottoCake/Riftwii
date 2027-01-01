@@ -2501,6 +2501,19 @@ void install_game_extras(GameExtras& extras) {
             logf("Wii netplay: a cheat changes, or may change, the game's wait for the graphics chip, so it stays on "
                  "the shared clock\n");
         }
+        // The beat in Poserobics takes two functions that only work together.
+        // A cheat over part of either, maybe behind a condition that differs
+        // between the consoles, would leave half of the change on one of
+        // them, so all leave both functions alone (CodeRabbit on #974).
+        if (wiinet.sequence_position != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.sequence_position,
+                              sizeof(SequencePatch::position)) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes,
+                              wiinet.sequence_position + kSequenceDetachOffset, sizeof(SequencePatch::detach)))) {
+            wiinet.sequence_left = true;
+            logf("Wii netplay: a cheat changes, or may change, the music code for Poserobics, so its beat follows each "
+                 "console's own music and the game can split there. Turn that cheat off on every console to avoid it\n");
+        }
         std::string why;
         if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) {
             logf("Wii netplay: off: %s\n", why.c_str());

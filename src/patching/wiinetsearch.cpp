@@ -1161,6 +1161,63 @@ TuneGone find_tune_gone(const std::vector<CodeRange>& text) {
     return out;
 }
 
+std::uint32_t find_sequence_position(const std::vector<CodeRange>& text) {
+    constexpr ShapeWord getter[] = {
+        {0x88030000u, kKeepRegisters},  // lbz r0, playing(r3)
+        {0x2C000000u, kExact}, {0x4082000Cu, kExact}, {0x38600000u, kExact}, {0x4E800020u, kExact},
+        {0x80630000u, kKeepRegisters},  // lwz r3, position(r3)
+        {0x4E800020u, kExact}, {0, kExact},
+    };
+    // Keep the back pointer offset exact since the replacement uses it.
+    constexpr ShapeWord detach[] = {
+        {0x80830000u, kExact}, {0x2C040000u, kExact}, {0x41820018u, kExact}, {0x80040274u, kExact},
+        {0x7C001840u, kExact}, {0x4082000Cu, kExact}, {0x38000000u, kExact}, {0x90040274u, kExact},
+        {0x80030000u, kExact}, {0x2C000000u, kExact}, {0x4D820020u, kExact}, {0x38000000u, kExact},
+        {0x90030000u, kExact}, {0x4E800020u, kExact}, {0, kExact},          {0, kExact},
+    };
+    const auto position = find_one_shape(text, getter, std::size(getter));
+    if (!position) return 0;
+    const auto release = find_one_shape(text, detach, std::size(detach));
+    return release == position + kSequenceDetachOffset ? position : 0;
+}
+
+SequencePatch sequence_patch(std::uint32_t position) {
+    // The only caller of the getter is in a module loaded later. It saves
+    // the answer in r31, or sets r31 to zero if the handle is empty. Both
+    // paths release the handle. On the empty path only, check for the exact
+    // bl to the getter six words before the return address before changing
+    // r31. The other callers (including tempo changes) keep their registers.
+    const auto target = position + 24u + 1u;  // include the link bit
+    return {{
+                0x3860FFFFu,  // li r3, -1
+                0x4E800020u,  // blr
+                0x54C601BEu,  // clrlwi r6, r6, 6 (relative branch displacement and link)
+                0x64C64800u,  // oris r6, r6, 0x4800
+                0x7C053000u,  // cmpw r5, r6
+                0x4C820020u,  // bnelr
+                0x3BE0FFFFu,  // li r31, -1
+                0x4E800020u,  // blr
+            },
+            {
+                0x80830000u,  // lwz r4, 0(r3)
+                0x2C040000u,  // cmpwi r4, 0
+                0x41820020u,  // beq empty
+                0x80040274u,  // lwz r0, 628(r4)
+                0x7C001840u,  // cmplw r0, r3
+                0x38000000u,  // li r0, 0
+                0x40820008u,  // bne clear
+                0x90040274u,  // stw r0, 628(r4)
+                0x90030000u,  // clear: stw r0, 0(r3)
+                0x4E800020u,  // blr
+                0x7CE802A6u,  // empty: mflr r7
+                0x80A7FFE8u,  // lwz r5, -24(r7)
+                0x3CC00000u | (target >> 16),      // lis r6, target@h
+                0x60C60000u | (target & 0xFFFFu),  // ori r6, r6, target@l
+                0x7CC73050u,  // subf r6, r7, r6
+                0x4BFFFCCCu,  // b position + 8
+            }};
+}
+
 std::uint32_t find_operator_new(const std::vector<CodeRange>& text) {
     constexpr ShapeWord shape[] = {
         {0x9421FFD0u, kExact},          // stwu r1, -48(r1)
