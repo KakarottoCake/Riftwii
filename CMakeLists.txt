@@ -668,7 +668,7 @@ if(BUILD_TESTING)
             target_link_libraries(${suite}_tests PRIVATE ZLIB::ZLIB)
         endif()
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage")
+        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage" OR suite STREQUAL "gcstate")
             target_include_directories(${suite}_tests PRIVATE runtime/gc)
         endif()
         # The adapter's ports in a GameCube game: its port-filling half
