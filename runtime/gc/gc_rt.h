@@ -368,6 +368,11 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_FLAG_NO_SI_SAMPLE 0x40000u  /* tests in Dolphin (sd:/riftwii/gc/test/nosisample): the SI's polling
                                         * interrupt is kept off, as a Wii with no GameCube controller plugged in
                                         * never raises it, so the PAD sampling stand-in runs (gc_sample_tick) */
+#define GC_FLAG_STATE_TEST 0x200000u  /* tests of the save states (gc_state.h): a save at the 1500th pad read, a load at the
+                                       * 2100th and after every 900 more (GC_STATE_TEST_*) */
+#define GC_STATE_TEST_SAVE 1500u
+#define GC_STATE_TEST_LOAD 2100u
+#define GC_STATE_TEST_EVERY 900u
 #define GC_FLAG_NO_AR_HOLD 0x100000u  /* diagnostics (sd:/riftwii/gc/test/noarhold): let ARAM DMA interrupts fire
                                        * right away instead of holding ARINTMSK back on an alarm (gc_ar_hold) */
 
@@ -379,12 +384,14 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
                          GC_FLAG_FAKE_REMOTE | GC_FLAG_FAKE_PRO | GC_FLAG_CRASH_BLACK | GC_FLAG_STREAM_ONLY | \
                          GC_FLAG_PROGRESSIVE | GC_FLAG_RESET_TEST | GC_FLAG_EXEC_TEST | GC_FLAG_DISC_TEST | \
                          GC_FLAG_SD_SLOW | GC_FLAG_WIDEN | GC_FLAG_PAD_TRACE_PENDING | GC_FLAG_TRACE_GAMEPLAY | \
-                         GC_FLAG_OLD_REBOOT | GC_FLAG_NO_SI_SAMPLE | GC_FLAG_HOME_ONLY | GC_FLAG_NO_AR_HOLD)
+                         GC_FLAG_OLD_REBOOT | GC_FLAG_NO_SI_SAMPLE | GC_FLAG_HOME_ONLY | GC_FLAG_NO_AR_HOLD | \
+                         GC_FLAG_STATE_TEST)
 #define GC_FLAGS_ALL_SUM (GC_FLAG_PRESS + GC_FLAG_CRASH + GC_FLAG_LEAVE + GC_FLAG_REMOTE_RUMBLE + GC_FLAG_RUMBLE_TEST + \
                           GC_FLAG_FAKE_REMOTE + GC_FLAG_FAKE_PRO + GC_FLAG_CRASH_BLACK + GC_FLAG_STREAM_ONLY + \
                           GC_FLAG_PROGRESSIVE + GC_FLAG_RESET_TEST + GC_FLAG_EXEC_TEST + GC_FLAG_DISC_TEST + \
                           GC_FLAG_SD_SLOW + GC_FLAG_WIDEN + GC_FLAG_PAD_TRACE_PENDING + GC_FLAG_TRACE_GAMEPLAY + \
-                          GC_FLAG_OLD_REBOOT + GC_FLAG_NO_SI_SAMPLE + GC_FLAG_HOME_ONLY + GC_FLAG_NO_AR_HOLD)
+                          GC_FLAG_OLD_REBOOT + GC_FLAG_NO_SI_SAMPLE + GC_FLAG_HOME_ONLY + GC_FLAG_NO_AR_HOLD + \
+                          GC_FLAG_STATE_TEST)
 /* The runtime is built as C99 (-Wpedantic rejects _Static_assert), so C uses an
  * array whose size goes negative when the check fails. */
 #ifdef __cplusplus
@@ -403,7 +410,8 @@ GC_FLAG_CHECK(gc_flags_distinct, GC_FLAGS_ALL_OR == GC_FLAGS_ALL_SUM, "GC_FLAG_*
  * The diagnostics a tester may be asked to switch on on a Wii stay in both
  * builds: GC_FLAG_SD_SLOW, the trace, GC_FLAG_NO_SI_SAMPLE and GC_FLAG_NO_AR_HOLD. */
 #define GC_TEST_ONLY_FLAGS (GC_FLAG_PRESS | GC_FLAG_CRASH | GC_FLAG_CRASH_BLACK | GC_FLAG_LEAVE | GC_FLAG_RUMBLE_TEST | \
-                            GC_FLAG_STREAM_ONLY | GC_FLAG_RESET_TEST | GC_FLAG_EXEC_TEST | GC_FLAG_DISC_TEST)
+                            GC_FLAG_STREAM_ONLY | GC_FLAG_RESET_TEST | GC_FLAG_EXEC_TEST | GC_FLAG_DISC_TEST | \
+                            GC_FLAG_STATE_TEST)
 #ifdef RT_TEST_BUILD
 #define GC_TEST_FLAG(ctx, flag) ((ctx)->flags & (flag) & GC_TEST_ONLY_FLAGS)
 #else
@@ -440,7 +448,8 @@ GC_FLAG_CHECK(gc_flags_single_bits, GC_FLAG_IS_BIT(GC_FLAG_PRESS) &&
                GC_FLAG_IS_BIT(GC_FLAG_OLD_REBOOT) &&
                GC_FLAG_IS_BIT(GC_FLAG_NO_SI_SAMPLE) &&
                GC_FLAG_IS_BIT(GC_FLAG_HOME_ONLY) &&
-               GC_FLAG_IS_BIT(GC_FLAG_NO_AR_HOLD),
+               GC_FLAG_IS_BIT(GC_FLAG_NO_AR_HOLD) &&
+               GC_FLAG_IS_BIT(GC_FLAG_STATE_TEST),
                "GC_FLAG_* values must be single bits");
 
 /* A stopped game's crash record remains available to problem reports
@@ -867,6 +876,8 @@ struct gc_rt_cold {
      * again anyway. */
     uint32_t chan0_sdk_retries;
     uint32_t counter_start[8]; /* uncached words just before entering the main program */
+    uint32_t state;                /* struct gc_state (gc_state.h, loader-placed), 0: save states are off */
+    uint32_t state_pad[7];         /* whole cache lines */
 };
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
  * lines each: every one starts on a line, and the struct is whole lines, so
