@@ -94,10 +94,13 @@ file). `tests/gcstate_tests.cpp` covers what does not need a game.
    are in memory. The state waits until no disc, SD or memory card work is
    under way, the graphics chip has finished what it was given (or stands where
    the game told it to stop), and the DSP has
-   finished the current sound buffer (`gc_state_unready`). A state taken in the
-   middle would leave the game waiting for an answer that came long ago. After
-   1.5 seconds without a perfect moment a good one will do, after 3 a passable
-   one; after 4 it gives up.
+   finished the current sound buffer (`gc_state_unready`): nothing is waiting,
+   the buffer is past its middle, and it stays so for a millisecond. A state
+   taken in the middle would leave the game waiting for an answer that came long
+   ago: a load into a DSP still at work silenced Mario Kart: Double Dash for
+   good. After 1.5 seconds without a perfect moment one in the middle of a
+   picture will do, after 3 one with mail the game does not take; after 4 it
+   gives up.
 2. **The processor.** `gc_state_switch` keeps the registers and moves to a stack
    in MEM2, since the game's own is in the memory being replaced. After a load
    it returns with the state's registers, to the call that saved the state.

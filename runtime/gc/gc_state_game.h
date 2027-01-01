@@ -18,6 +18,7 @@
 #define GC_STATE_GOOD_TICKS 182250000u     /* 3 s */
 #define GC_STATE_GIVE_UP_TICKS 243000000u  /* 4 s */
 #define GC_STATE_LOOK_TICKS 607500u        /* 10 ms: the wait inside one look */
+#define GC_STATE_QUIET_TICKS 60750u        /* 1 ms: how long the sound has to be quiet */
 #define GC_STATE_GP_TICKS 121500u          /* 2 ms: the graphics chip taking the last commands */
 #define GC_STATE_PIPE_TICKS 60750u         /* 1 ms at most: the pipe's 32 bytes on their way to memory */
 #define GC_STATE_RED_TICKS 42525000u       /* 0.7 s: a refusal stays on screen */
@@ -170,9 +171,11 @@ static int gc_state_graphics_done(uint32_t moment) {
 /* The DSP mixes the next sound buffer as soon as the one before starts to
  * play, and tells the game when it is done. Both have to be over in the
  * state and in the game it goes into, or the game would wait for a message
- * that came long ago. So: no signal and no mail waiting, and at best the
- * playing buffer past its middle. Mail that still waits after GC_STATE_GOOD_
- * TICKS is mail the game does not take. */
+ * that came long ago. So: no signal and no mail waiting, and the playing
+ * buffer past its middle. With only the first two, the DSP may still be
+ * mixing: a load there silenced Mario Kart: Double Dash for good at the
+ * next change of scene. Mail that still waits after GC_STATE_GOOD_TICKS is
+ * mail the game does not take. */
 static int gc_state_sound_done(const struct gc_rt_context* ctx, uint32_t moment) {
     const uint32_t csr = gc_read16(GC_DSP_CSR);
     const uint32_t playing = gc_read16(GC_AI_DMA_CONTROL);
@@ -182,7 +185,7 @@ static int gc_state_sound_done(const struct gc_rt_context* ctx, uint32_t moment)
     if ((samples & GC_AI_INT) != 0 && (samples & GC_AI_INTMSK) != 0) return 0;
     if (moment == GC_STATE_PASSABLE) return 1;
     if (((gc_read16(GC_DSP_MAIL_TO_DSP) | gc_read16(GC_DSP_MAIL_FROM_DSP)) & 0x8000u) != 0) return 0;
-    return moment < GC_STATE_BEST || (playing & GC_AI_DMA_ON) == 0 || gc_read16(GC_STATE_AUDIO_LEFT) * 2u <= (playing & GC_STATE_AUDIO_LENGTH);
+    return (playing & GC_AI_DMA_ON) == 0 || gc_read16(GC_STATE_AUDIO_LEFT) * 2u <= (playing & GC_STATE_AUDIO_LENGTH);
 }
 
 static uint32_t gc_state_exi(uint32_t channel, uint32_t reg) {
@@ -1315,15 +1318,26 @@ void gc_state_run(struct gc_rt_context* ctx) {
 /* ---- From the pads -------------------------------------------------- */
 
 /* The looks inside one pad read: the sound's quiet part comes round every
- * few milliseconds, more often than the pads are read. */
+ * few milliseconds, more often than the pads are read. It has to stay quiet
+ * for a while: a DSP still mixing past the buffer's middle sends its next
+ * mail within that time, or is caught reading the game's memory. */
 static uint32_t gc_state_wait_for_moment(const struct gc_rt_context* ctx, uint32_t moment) {
     const uint32_t started = gc_timebase();
+    uint32_t quiet_since = started;
+    uint32_t was = GC_STATE_BUSY_SOUND;
     uint32_t busy;
+    uint32_t now;
     do {
         busy = gc_state_unready(ctx, moment);
+        now = gc_timebase();
+        if (busy == GC_STATE_IDLE) {
+            if (was != GC_STATE_IDLE) quiet_since = now;
+            if (moment == GC_STATE_PASSABLE || now - quiet_since >= GC_STATE_QUIET_TICKS) return GC_STATE_IDLE;
+        }
+        was = busy;
         /* Only the sound goes on by itself with interrupts off. */
-    } while (busy == GC_STATE_BUSY_SOUND && gc_timebase() - started < GC_STATE_LOOK_TICKS);
-    return busy;
+    } while ((busy == GC_STATE_BUSY_SOUND || busy == GC_STATE_IDLE) && now - started < GC_STATE_LOOK_TICKS);
+    return busy != GC_STATE_IDLE ? busy : GC_STATE_BUSY_SOUND;
 }
 
 /* At every pad read, after the ports are filled: the combo looked for and
