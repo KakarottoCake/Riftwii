@@ -451,6 +451,12 @@ public:
     bool bad_directory = false;
     bool bad_attributes = false;
     bool long_challenge = false;
+    // Length of the time the CHALLENGE's TargetInfo gives: 0 for none, 8 for
+    // a real one, anything else for one the login has to leave alone.
+    unsigned server_time_length = 0;
+    bool named_challenge = false;  // The TargetInfo names the server, too.
+    std::uint32_t server_flags = 0;  // The CHALLENGE's NegotiateFlags, when named.
+    std::vector<std::uint8_t> auth;  // The AUTHENTICATE message, as sent.
     bool saw_auth = false;
     bool saw_high_offset = false;
     bool fail_send = false;
@@ -526,6 +532,18 @@ public:
         if (command == 8) body_size = 20;
         if (command == 14 && directories++ == 0) body_size = 8 + 64 + 16;
         if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 700 : 56);
+        const std::size_t name_pair = 4 + 6;  // "MAC" in UTF-16
+        const std::size_t time_pair = server_time_length == 0 ? 0 : 4 + server_time_length;
+        const std::size_t named_info = name_pair + time_pair + 4;
+        if (command == 1 && challenge && !saw_auth && named_challenge) body_size = 8 + 48 + named_info;
+        if (command == 1 && challenge && saw_auth) {
+            const std::size_t security = 4 + riftwii::le16(request + 80);
+            const std::size_t count = riftwii::le16(request + 82);
+            EXPECT(security <= length && count <= length - security);
+            if (security <= length && count <= length - security) {
+                auth.assign(request + security, request + security + count);
+            }
+        }
         reply.assign(68 + body_size, 0);
         big32(reply, 0, static_cast<std::uint32_t>(reply.size() - 4));
         std::memcpy(reply.data() + 4, "\xfeSMB", 4);
@@ -551,6 +569,24 @@ public:
                     little(reply, body + 8 + 48, 2, 2);
                     little(reply, body + 8 + 50, 592, 2);
                     std::fill(reply.begin() + body + 8 + 52, reply.begin() + body + 8 + 644, 0x61);
+                }
+                if (named_challenge) {
+                    const auto info = body + 8 + 48;
+                    little(reply, body + 8 + 20, server_flags);
+                    little(reply, body + 6, 48 + named_info, 2);
+                    little(reply, body + 8 + 40, named_info, 2);
+                    little(reply, info, 2, 2);  // MsvAvNbDomainName
+                    little(reply, info + 2, 6, 2);
+                    reply[info + 4] = 'M';
+                    reply[info + 6] = 'A';
+                    reply[info + 8] = 'C';
+                    if (time_pair != 0) {
+                        little(reply, info + name_pair, 7, 2);  // MsvAvTimestamp
+                        little(reply, info + name_pair + 2, server_time_length, 2);
+                        for (unsigned i = 0; i < server_time_length; ++i) {
+                            reply[info + name_pair + 4 + i] = static_cast<std::uint8_t>(0xa1 + i);
+                        }
+                    }
                 }
             }
         }
@@ -737,6 +773,58 @@ void smb_max_read() {
     EXPECT(handle.max_read == 0x10000);
 }
 
+// The login message as macOS needs it: its fields where [MS-NLMP] puts them,
+// and the time the server sent, as one more than two hours off is refused
+// whatever the password.
+void login_message() {
+    struct Case {
+        unsigned time_length;
+        std::array<std::uint8_t, 8> sent_time;
+        // NTProofStr, worked out apart from RiftWii's code from [MS-NLMP]
+        // 3.3.2 for "user", "password" and a server challenge of zeros.
+        std::array<std::uint8_t, 16> proof;
+    };
+    const Case cases[] = {
+        {8, {0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8},
+         {0x4c, 0x59, 0xc6, 0x01, 0xb0, 0x68, 0x35, 0x89,
+          0x71, 0xe0, 0x88, 0xa2, 0x61, 0x2a, 0x1f, 0xdd}},
+        // Without a time from the server the login is what it always was.
+        {0, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+         {0xa7, 0x13, 0xb0, 0x0c, 0xc3, 0x04, 0x3e, 0xa9,
+          0x74, 0x71, 0xbd, 0x78, 0x2d, 0x49, 0x30, 0xce}},
+        // A time of the wrong size is passed back but not used.
+        {4, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+         {0x94, 0x28, 0x8b, 0x2f, 0x41, 0x12, 0xb5, 0xd0,
+          0x1f, 0xb9, 0x9c, 0x41, 0xd5, 0x8c, 0xfa, 0x6a}},
+    };
+    for (const Case& test : cases) {
+        Server server;
+        server.challenge = true;
+        server.named_challenge = true;
+        server.server_time_length = test.time_length;
+        server.server_flags = 0xe28a8235;  // As a server that offers much sends them.
+        Client client(server);
+        std::string error;
+        EXPECT(client.connect(parsed("smb://user:password@host/Games"), error));
+        const auto& auth = server.auth;
+        EXPECT(auth.size() >= 72);
+        if (auth.size() < 72) continue;
+        // [MS-NLMP] 2.2.1.3: no workstation (44) and no session key (52),
+        // the flags both sides know (60) and an empty version (64). macOS
+        // refuses a session key offset outside the message, even for no key.
+        EXPECT(std::all_of(auth.begin() + 44, auth.begin() + 60, [](std::uint8_t byte) { return byte == 0; }));
+        EXPECT(riftwii::le32(auth.data() + 60) == 0x20080225);
+        EXPECT(std::all_of(auth.begin() + 64, auth.begin() + 72, [](std::uint8_t byte) { return byte == 0; }));
+        const std::size_t count = riftwii::le16(auth.data() + 20);
+        const std::size_t at = riftwii::le32(auth.data() + 24);
+        EXPECT(at <= auth.size() && count >= 44 && count <= auth.size() - at);
+        if (at > auth.size() || count < 44 || count > auth.size() - at) continue;
+        const auto* response = auth.data() + at;
+        EXPECT(std::equal(test.proof.begin(), test.proof.end(), response));
+        EXPECT(std::equal(test.sent_time.begin(), test.sent_time.end(), response + 24));
+    }
+}
+
 void connection_errors() {
     const Address address = parsed("smb://user:private@host/Games");
     struct Refusal {
@@ -764,6 +852,11 @@ void connection_errors() {
         EXPECT(client.connect_failure() == refusal.kind);
         EXPECT(error.find(refusal.explanation) != std::string::npos);
         EXPECT(error.find("private") == std::string::npos);
+        // A refused login names the server's code for session.log.
+        if (refusal.kind == ConnectFailure::LoginRefused) {
+            const char* code = refusal.status == 0xc000006d ? "0xC000006D" : "0xC0000022";
+            EXPECT(error.find(code) != std::string::npos);
+        }
         // Reusing the client must forget the old refusal status.
         server.refused_command = 0xffff;
         EXPECT(client.connect(address, error));
@@ -878,6 +971,16 @@ void clients() {
         Client client(large);
         std::string error;
         EXPECT(client.connect(parsed("smb://user:password@host/Game%25Share"), error));
+        // This challenge reaches past the login's header, so what the login
+        // leaves unset would show. It agrees to no flags: UNICODE is still
+        // sent, because the names always are UTF-16.
+        EXPECT(large.auth.size() >= 72);
+        if (large.auth.size() >= 72) {
+            const auto header = large.auth.begin();
+            EXPECT(std::all_of(header + 44, header + 60, [](std::uint8_t byte) { return byte == 0; }));
+            EXPECT(riftwii::le32(large.auth.data() + 60) == 1);
+            EXPECT(std::all_of(header + 64, header + 72, [](std::uint8_t byte) { return byte == 0; }));
+        }
         Entry entry;
         EXPECT(client.stat(std::string(255, 'a') + ".iso", entry, error) == false);
         EXPECT(client.stat(std::string(251, 'a') + ".iso", entry, error));
@@ -894,6 +997,7 @@ void clients() {
         clients[0]->disconnect();
         EXPECT(clients[4]->connect(address, error));
     }
+    login_message();
     hand_offs();
     smb_max_read();
     Server server;
