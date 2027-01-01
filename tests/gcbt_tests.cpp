@@ -548,6 +548,9 @@ void test_instant_remote_with_a_classic_controller() {
     EXPECT_EQ(extension_mode, true);
     if (!extension_mode) return;
 
+    // Before its first report, the sticks are centred and the triggers up.
+    for (int axis = 2; axis < 8; ++axis) EXPECT_EQ(g_status[axis], 0);
+
     const std::uint32_t a_button =
         gc_map_targets(&g_bt.map, GC_MAP_CLASSIC, 1u << GC_IN_A) & GC_PAD_BUTTONS;
     EXPECT_EQ(a_button != 0, true);
