@@ -644,6 +644,7 @@ int main() {
     // d2x NAND emulation hides it later (channel.cpp, ChannelTitle).
     riftwii::wii::ChannelTitle();
     bool sd_mounted = MountStartupSd();
+    if (sd_mounted) riftwii::wii::DropOldPlayUndo();
     AdoptCtgprReturnPath(sd_mounted);
     riftwii::wii::startup::Mark(Step::TestLimits);
     riftwii::wii::mem::TestBallast();  // test builds only

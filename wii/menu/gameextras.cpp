@@ -212,33 +212,42 @@ void KeepPlayUndo() {
     if (!WriteWholeFile(kPlayUndoPath, text.data(), text.size())) std::remove(kPlayUndoPath);
 }
 
+namespace {
+bool RestartedByFailedLaunch() {
+    const RestartKind kind = CurrentRestartNote().kind;
+    return kind == RestartKind::LaunchFailed || kind == RestartKind::Crashed;
+}
+}  // namespace
+
+void DropOldPlayUndo() {
+    if (!RestartedByFailedLaunch()) std::remove(kPlayUndoPath);
+}
+
 void TakeBackLastPlay() {
     std::string text;
-    if (!ReadTextFile(kPlayUndoPath, text, 512)) return;
-    std::remove(kPlayUndoPath);  // looked at once, whatever it says
-    // An ordinary start: the last launch's game ran.
-    const RestartKind kind = CurrentRestartNote().kind;
-    if (kind != RestartKind::LaunchFailed && kind != RestartKind::Crashed) return;
-    if (Settings().play_history == "off") return;
+    if (!RestartedByFailedLaunch() || !ReadTextFile(kPlayUndoPath, text, 512)) return;
     PlayHistory undo;
     undo.parse(text);
     const std::vector<std::string> games = undo.recent(1);
-    if (games.empty()) return;
-    const PlayRecord before = *undo.find(games[0]);
-    const PlayRecord* now = History().find(games[0]);
+    const PlayRecord before = games.empty() ? PlayRecord{} : *undo.find(games[0]);
+    const PlayRecord* now = games.empty() || Settings().play_history == "off" ? nullptr : History().find(games[0]);
     // Only the one start the note was written for.
-    if (now == nullptr || now->count != before.count + 1) return;
+    if (now == nullptr || now->count != before.count + 1) {
+        std::remove(kPlayUndoPath);
+        return;
+    }
     g_counted_game = games[0];
     g_counted_had_record = text.find(kPlayUndoNew) == std::string::npos;
     g_counted_before = before;
-    TakeBackPlay();
+    TakeBackPlay();  // takes the note away once the history is saved
 }
 
 void TakeBackPlay() {
     if (g_counted_game.empty()) return;
     g_history.restore(g_counted_game, g_counted_had_record ? &g_counted_before : nullptr);
     if (!WriteHistory()) {
-        // The count is still on the card; the next start tries again (KeepPlayUndo's note).
+        // The count is still on the card. Going back to RiftWii from here tries
+        // again (KeepPlayUndo's note); a card that can't be written can't be marked for later.
         logf("Play history: the launch failed, but %s could not be written, so this start of %s may still count as a play\n",
              kHistoryPath, g_counted_game.c_str());
         return;
