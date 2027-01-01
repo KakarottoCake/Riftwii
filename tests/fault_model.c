@@ -102,6 +102,15 @@ void freeze_model_run(void* memory, const struct freeze_model_script* script, st
     stack[0] = (uint32_t)(uintptr_t)(stack + 4);
     stack[4] = 0;
     stack[5] = 0x80123456u;
+    /* Exercise a deep stack as well as the short saved-context case. */
+    if (script->owns_fp) {
+        for (i = 1; i < RTFAULT_FRAMES; ++i) {
+            stack[4 * i] = (uint32_t)(uintptr_t)(stack + 4 * (i + 1));
+            stack[4 * (i + 1) + 1] = 0x80010000u + i * 4;
+        }
+    } else {
+        thread[RTFAULT_CTX_MODE_STATE] |= RTFAULT_FP_VALID;
+    }
     thread[1] = (uint32_t)(uintptr_t)stack;
     thread[RTFAULT_CTX_SRR0] = (uint32_t)(uintptr_t)memory + 0x15000u; /* the code around it is read too */
     context.state = (uint32_t)(uintptr_t)state;
@@ -110,6 +119,7 @@ void freeze_model_run(void* memory, const struct freeze_model_script* script, st
     context.watch = (uint32_t)(uintptr_t)watch;
     host_ticks = script->now;
     host_context = (uint32_t)(uintptr_t)(script->own_read ? thread : thread + 0x400);
+    host_fp_owner = script->owns_fp ? (uint32_t)(uintptr_t)thread : host_context;
     model_trace = &requests;
     model_failure_at = 0;
     fault_on_clock(&context);

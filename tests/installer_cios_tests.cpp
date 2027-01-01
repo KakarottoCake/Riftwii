@@ -7,9 +7,11 @@
 #include <gccore.h>
 #include <ogc/es.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 
@@ -155,7 +157,36 @@ void Log(const char* format, ...) {
 }
 }  // namespace installer
 
+// Which slots are tried, and in what order. Needs no mapped memory, so it
+// runs everywhere.
+unsigned check_order() {
+    using Infos = riftwii::D2xInfo[3];
+    unsigned failures = 0;
+    const auto expect = [&](const char* name, const Infos& infos, std::initializer_list<unsigned> wanted) {
+        unsigned order[3] = {9, 9, 9};
+        const unsigned found = installer::OrderCios(infos, 3, order);
+        if (found != wanted.size() || !std::equal(wanted.begin(), wanted.end(), order)) {
+            std::cerr << "FAILED: " << name << "\n";
+            ++failures;
+        }
+    };
+    expect("a v11 comes before old d2x (a tester's Wii)",
+           {{true, 6, 37, ""}, {true, 11, 57, "beta3"}, {true, 5, 37, ""}}, {1, 0, 2});
+    expect("base 58 first, then the slots' order",
+           {{true, 11, 56, "beta3"}, {true, 11, 57, "beta3"}, {true, 11, 58, "beta3"}}, {2, 0, 1});
+    expect("an old base 58 does not come before a v11",
+           {{true, 11, 56, "beta3"}, {true, 11, 57, "beta3"}, {true, 10, 58, "beta52"}}, {0, 1, 2});
+    expect("an earlier v11 beta comes before old d2x",
+           {{true, 11, 56, "beta1"}, {true, 6, 37, ""}, {true, 11, 58, "beta1"}}, {2, 0, 1});
+    expect("only old d2x: all are tried",
+           {{true, 6, 37, ""}, {true, 10, 58, "beta52"}, {true, 5, 37, ""}}, {1, 0, 2});
+    expect("a slot that is not d2x is never tried", {{}, {true, 11, 57, "beta3"}, {}}, {1});
+    expect("no d2x at all", {{}, {}, {}}, {});
+    return failures;
+}
+
 int main() {
+    if (check_order() != 0) return 1;
 #if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
     std::cout << "Installer cIOS tests need addresses reserved by AddressSanitizer.\n";
     return 77;

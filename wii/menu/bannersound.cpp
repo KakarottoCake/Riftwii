@@ -71,7 +71,7 @@ bool BannerSoundStart(const std::vector<std::uint8_t>& sound_bin) {
         free(g_buf);
         g_buf = nullptr;
         g_voice = -1;
-        return false;
+        return silent();
     }
     MenuMusicPause(true);
     g_music_paused = true;
