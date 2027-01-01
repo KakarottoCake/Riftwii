@@ -20,6 +20,7 @@
 #include "online.hpp"
 #include "padcalstore.hpp"
 #include "padlayoutstore.hpp"
+#include "restart.hpp"
 #include "textfile.hpp"
 #include "tvshape.hpp"
 #include "riftwii/gxpatches.hpp"
@@ -36,6 +37,8 @@ namespace {
 constexpr const char* kHistoryPath = "sd:/riftwii/history.txt";
 // What KeepPlayUndo leaves for the next start, until the launch is known to have worked.
 constexpr const char* kPlayUndoPath = "sd:/riftwii/play_undo.txt";
+// Its last line for a game that had no record (history.txt can hold one of 0 starts).
+constexpr const char* kPlayUndoNew = "# no record before\n";
 alignas(32) constexpr char kPlayLogName[] = "/title/00000001/00000002/data/play_rec.dat";
 PlayHistory g_history;
 PlayTotals g_totals;
@@ -200,19 +203,23 @@ void RecordPlay(const std::string& game_id, bool gamecube) {
 
 void KeepPlayUndo() {
     if (g_counted_game.empty()) return;
-    // One line as in history.txt: the game as it was, 0 starts for a new one.
+    // The game's line as in history.txt, as it was.
     PlayHistory before;
     before.restore(g_counted_game, &g_counted_before);
-    const std::string text = before.serialize();
+    std::string text = before.serialize();
+    if (!g_counted_had_record) text += kPlayUndoNew;
     // Never half a note. Without one only a launch that restarts RiftWii stays counted.
     if (!WriteWholeFile(kPlayUndoPath, text.data(), text.size())) std::remove(kPlayUndoPath);
 }
 
-void TakeBackLastPlay(bool launch_failed) {
+void TakeBackLastPlay() {
     std::string text;
     if (!ReadTextFile(kPlayUndoPath, text, 512)) return;
     std::remove(kPlayUndoPath);  // looked at once, whatever it says
-    if (!launch_failed || Settings().play_history == "off") return;
+    // An ordinary start: the last launch's game ran.
+    const RestartKind kind = CurrentRestartNote().kind;
+    if (kind != RestartKind::LaunchFailed && kind != RestartKind::Crashed) return;
+    if (Settings().play_history == "off") return;
     PlayHistory undo;
     undo.parse(text);
     const std::vector<std::string> games = undo.recent(1);
@@ -222,7 +229,7 @@ void TakeBackLastPlay(bool launch_failed) {
     // Only the one start the note was written for.
     if (now == nullptr || now->count != before.count + 1) return;
     g_counted_game = games[0];
-    g_counted_had_record = before.count != 0;
+    g_counted_had_record = text.find(kPlayUndoNew) == std::string::npos;
     g_counted_before = before;
     TakeBackPlay();
 }

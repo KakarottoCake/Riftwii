@@ -401,7 +401,7 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
             reset_nand = note.emu_nand;
         }
     }
-    TakeBackLastPlay(false);  // the last launch's note: its game ran
+    TakeBackLastPlay();  // before this launch is counted
     CollectPlayTime();
     if (h.reset) {
         PlayTimeLaunch(reset_key);

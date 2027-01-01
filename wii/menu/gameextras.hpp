@@ -81,10 +81,10 @@ void TakeBackPlay();
 // crash restarts RiftWii from its handler, which must not touch the card.
 // KeepPlayUndo, right before the launch of a disc, SD or USB game, notes what
 // TakeBackPlay would put back (sd:/riftwii/play_undo.txt). TakeBackLastPlay,
-// at the next start, puts it back when that launch failed; the note goes
-// either way.
+// at the next start (the menu's or another loader's, whose arguments a restart
+// keeps), puts it back when that launch failed; the note goes either way.
 void KeepPlayUndo();
-void TakeBackLastPlay(bool launch_failed);
+void TakeBackLastPlay();
 // The tile launched (the game ID, or a profile's key), kept in
 // sd:/riftwii/last_tile.txt even with the history off: a problem report
 // then shows the choices that ran (riftwii/profiles.hpp's launched_choices_key).

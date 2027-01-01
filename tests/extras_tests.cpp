@@ -4030,12 +4030,12 @@ void TestHistory() {
     EXPECT_EQ(failed.serialize(), untouched.serialize());
 
     // The note a launch leaves for the next start (play_undo.txt) is one line
-    // of this file; 0 starts stand for a game that had no record.
+    // of this file, 0 starts included, and a comment line when it had none.
     PlayHistory note;
     const PlayRecord none;
     note.restore("RMCE01", &none);
     PlayHistory read;
-    read.parse(note.serialize());
+    read.parse(note.serialize() + "# no record before\n");
     EXPECT_EQ(read.size(), 1u);
     EXPECT_TRUE(read.recent(1)[0] == "RMCE01" && read.find("RMCE01")->count == 0 && read.find("RMCE01")->last == 0);
 }

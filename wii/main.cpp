@@ -823,9 +823,7 @@ int main() {
     riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
     timed("settings and language");
     // A launch that ran out of memory or crashed was no play either.
-    if (sd_mounted)
-        riftwii::wii::TakeBackLastPlay(restart.kind == riftwii::wii::RestartKind::LaunchFailed ||
-                                       restart.kind == riftwii::wii::RestartKind::Crashed);
+    if (sd_mounted) riftwii::wii::TakeBackLastPlay();
     // Play time (#642): the log the game left in the NAND, once.
     if (sd_mounted) riftwii::wii::CollectPlayTime();
 
