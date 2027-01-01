@@ -212,7 +212,7 @@ Two scripts on the card drive a run without hands on a controller:
   `boot.log` and ignores them, so a file left from a test run or dropped by a
   pack's zip cannot press buttons, crash or restart a game. These are
   `press`, `leave`, `crash`, `crashblack`, `streamonly`, `rumbletest`,
-  `reset`, `exec` and `discchange`, beside `fakeremote` and `fakepro`.
+  `reset`, `exec`, `discchange` and `state`, beside `fakeremote` and `fakepro`.
   The release blob leaves their code out too, so every GameCube game keeps
   those bytes of MEM1 (`GC_TEST_ONLY_FLAGS`, `runtime/gc/gc_rt.h`).
   The rest (`trace`, `sd_slow`, `nowiden`, `keeparam`, `novihook`,
@@ -240,7 +240,8 @@ Two scripts on the card drive a run without hands on a controller:
   region; both for red and blue swapped in 480p) `exec` (a switch to another program at the 1500th pad read, to the
   disc's own with the argument `rwtest`: `sd:/riftwii/gc/exec.txt` is
   written, the game leaves, and RiftWii's next start launches it again),
-  `discchange` (with a disc 2 beside the game: the blob stops the motor
+  `state` (with Save states on: saves one at the 1500th pad read and loads it at
+  the 2100th and after every 900 more), `discchange` (with a disc 2 beside the game: the blob stops the motor
   itself at the 1500th and 2200th pad reads, so a two-disc game's change
   can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
   GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
@@ -559,7 +560,7 @@ For issues:
   how the menu looks. The label comes off when the player
   comments, whatever they say, or adds the link to the issue.
 
-For pull requests, when their first CI run starts:
+For pull requests, when their first CI run starts, or else at the next CI run of anything:
 
 - **Kind:** `bug` or `enhancement`, only when the title makes it plain
   ("no longer freezes", "Add ...").
@@ -575,8 +576,9 @@ For pull requests, when their first CI run starts:
 
 A later push only adds labels while the workflow hasn't added any and nobody
 has taken one off, so a label someone removed doesn't come back. A pull request
-without a CI run (it isn't for main, or it has a merge conflict) gets no labels
-until it has one.
+without a CI run of its own (it isn't for main, or it has a merge conflict) gets
+its labels at the next CI run of any other pull request, of main or by hand:
+each one also looks for open pull requests that have no label yet.
 
 It never closes, assigns or removes anything else. A label the repository
 doesn't have yet is made the first time it is needed. Actions > Issue triage >

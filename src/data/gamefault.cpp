@@ -132,6 +132,22 @@ bool describe_game_fault(const std::uint8_t* bytes, std::size_t size, std::strin
         }
         text += "\n";
     }
+    if (!froze) {
+        const bool has_low = own_word(RTFAULT_LOW_MARK) == RTFAULT_LOW_MAGIC;
+        const std::size_t thread_word = (RTFAULT_LOW_THREAD_OFFSET - RTFAULT_LOW_SYSTEM_OFFSET) / 4;
+        const bool no_thread = has_low && own_word(RTFAULT_LOW_SYSTEM + thread_word) == 0;
+        if (id.empty()) {
+            text += "The start of the console's memory was overwritten before the crash: the game's ID there is gone";
+            text += no_thread ? ", and so is the note of which thread runs.\n" : ".\n";
+        }
+        if (has_low) {
+            text += "Memory at 80000000:";
+            for (unsigned i = 0; i < RTFAULT_LOW_HEAD_WORDS; ++i) text += " " + hex(own_word(RTFAULT_LOW_HEAD + i));
+            text += "\nMemory at 800000C0:";
+            for (unsigned i = 0; i < RTFAULT_LOW_SYSTEM_WORDS; ++i) text += " " + hex(own_word(RTFAULT_LOW_SYSTEM + i));
+            text += "\n";
+        }
+    }
     error.clear();
     return true;
 }

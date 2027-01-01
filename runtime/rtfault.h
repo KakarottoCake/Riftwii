@@ -57,6 +57,20 @@ extern "C" {
 #define RTFAULT_FP_VALUES 15u
 #define RTFAULT_FP_OWNER 23u
 
+/* A crash's own words in `reserved`: the start of memory, where the SDK
+ * keeps the disc's header (0x00), the current context (0xD4) and the
+ * current thread (0xE4), and where a write through an empty physical
+ * address lands. Mario Kart Wii crashed with both gone, and the record
+ * could not say what had been written there. Older records have no marker. */
+#define RTFAULT_LOW_MARK 0u
+#define RTFAULT_LOW_MAGIC 0x4C4F574Du /* "LOWM" */
+#define RTFAULT_LOW_HEAD 1u           /* 0x80000000 on */
+#define RTFAULT_LOW_HEAD_WORDS 16u
+#define RTFAULT_LOW_SYSTEM 17u        /* 0x800000C0 on, into the first exception handler */
+#define RTFAULT_LOW_SYSTEM_WORDS 22u
+#define RTFAULT_LOW_SYSTEM_OFFSET 0xC0u
+#define RTFAULT_LOW_THREAD_OFFSET 0xE4u
+
 /* OSContext word offsets. */
 #define RTFAULT_CTX_CR 0x20u
 #define RTFAULT_CTX_LR 0x21u

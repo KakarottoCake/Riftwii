@@ -34,6 +34,9 @@ contains theirs names them in its file header, and
 - **Brainslug** by Alex Chadwick and Florian Bach (MIT): the boot
   sequence. **wup-028-bslug** by Alex Chadwick (MIT): the GameCube
   controller adapter.
+- **ProMote** by yossariano, from **fakemote** by xerpi (GPL-2.0): how a
+  controller that stands in for a Wii Remote connects in GameCube games
+  (read as documentation, nothing copied).
 - **Nintendont** by FIX94 and contributors: the USB controller layouts
   RiftWii carries and the GameCube sound program patches, used with its
   developers' permission. Its USB HID driver and controller.ini format
@@ -111,6 +114,9 @@ contains theirs names them in its file header, and
 - **zeldaret's oot-gc decompilation**: how the N64 emulator on the Zelda
   Ocarina of Time / Master Quest disc takes its ROM and options as
   arguments, read as documentation; no code copied.
+- **Heimdal** by Kungliga Tekniska Högskolan, as published by Apple
+  (BSD-3-Clause): what macOS accepts in a network share's login, read as
+  documentation; no code copied.
 - **dekuNukem's Nintendo Switch reverse engineering notes**, **HIDtoVPAD**
   by Maschell (its controller_patcher, GPL-3.0), Linux's
   **hid-nintendo** and **SDL**'s Switch driver: the wired Switch Pro

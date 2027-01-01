@@ -50,6 +50,17 @@ bool g_update;
 // No cIOS slot's information could be read (no hardware access on IOS58):
 // the screen says the check failed rather than that d2x is missing.
 bool g_slots_unread;
+// The cIOS slots to try, in order, and the next one: a slot whose ES
+// refuses the channel's key is left for the one after it.
+constexpr int kSlots[] = {249, 250, 251};
+constexpr unsigned kSlotCount = sizeof(kSlots) / sizeof(kSlots[0]);
+struct Candidate {
+    int slot = 0;
+    riftwii::D2xInfo info;
+};
+Candidate g_candidates[kSlotCount];
+unsigned g_candidate_count;
+unsigned g_candidate_next;
 
 enum Button { kNone, kInstall, kRemove, kBack };
 Button wait_button();
@@ -114,7 +125,7 @@ void shutdown_pads() {
 }
 
 // Keeps the Homebrew Channel's hardware access over the reload that comes
-// next. Without it the installer's two reloads (into the cIOS, then back
+// next. Without it the installer's reloads (into a cIOS, then back
 // into IOS 58) gave RiftWii back with AHBPROT on, and RiftWii could not
 // read the Wii Menu's sounds, the cIOS slots or the channels' names (a
 // tester's Wii, 2611-54). Called while the SD card is still mounted, so
@@ -160,11 +171,21 @@ bool reload_cios(int slot, const riftwii::D2xInfo& info) {
     return true;
 }
 
+// Reloads into the next candidate that starts; false when none is left.
+// The cIOS this ran under stays usable if it is still the one running.
+bool next_cios() {
+    while (g_candidate_next < g_candidate_count) {
+        const Candidate& candidate = g_candidates[g_candidate_next++];
+        if (reload_cios(candidate.slot, candidate.info)) return true;
+    }
+    if (IOS_GetVersion() != g_cios) g_cios = 0;
+    return false;
+}
+
 // Its signature patches let the fakesigned channel in. Identify all
 // candidates before a reload drops the Homebrew Channel's AHBPROT access.
 void enter_cios() {
-    constexpr int slots[] = {249, 250, 251};
-    riftwii::D2xInfo candidates[3];
+    riftwii::D2xInfo infos[kSlotCount];
     bool any_read = false;
     const s32 isfs = ISFS_Initialize();
     if (isfs < 0) {
@@ -172,7 +193,7 @@ void enter_cios() {
     } else {
         // The check stays open for the whole search; nothing may reload IOS
         // until SearchCios has put it back.
-        if (!installer::SearchCios(slots, 3, candidates, any_read)) {
+        if (!installer::SearchCios(kSlots, kSlotCount, infos, any_read)) {
             g_ios_state_safe = false;
             ISFS_Deinitialize();
             installer::Log("The installer cannot continue safely because NAND access was not restored. "
@@ -216,27 +237,27 @@ void enter_cios() {
             if (button == kInstall) break;
         }
         installer::Log("The player accepted the unchecked ticket fallback; trying slots with a ticket.\n");
-        for (int slot : slots) {
+        for (int slot : kSlots) {
             u32 views = 0;
             if (ES_GetNumTicketViews(0x0000000100000000ull | slot, &views) < 0 || views == 0) continue;
-            if (reload_cios(slot, riftwii::D2xInfo{})) return;
+            g_candidates[g_candidate_count++].slot = slot;
+        }
+        if (next_cios()) {
+            // The player allowed one unchecked start; a refused key must not
+            // lead to another one, which could freeze the console.
+            g_candidate_count = g_candidate_next;
+            return;
         }
         installer::Log("No cIOS in slots 249, 250 or 251 could be started.\n");
         return;
     }
 
-    // Prefer base 58 for the SD card; bases 56 and 57 and other d2x bases
-    // remain candidates. Only positively identified d2x slots are tried.
+    // Only positively identified d2x slots are tried (OrderCios).
     installer::Log("The cIOS search read slot information; only identified d2x slots will be tried.\n");
-    for (bool base58_pass : {true, false}) {
-        for (unsigned i = 0; i < 3; ++i) {
-            const auto& info = candidates[i];
-            if (!info.d2x) continue;
-            const bool has_base58 = info.base == 58;
-            if (has_base58 != base58_pass) continue;
-            if (reload_cios(slots[i], info)) return;
-        }
-    }
+    unsigned order[kSlotCount];
+    g_candidate_count = installer::OrderCios(infos, kSlotCount, order);
+    for (unsigned i = 0; i < g_candidate_count; ++i) g_candidates[i] = {kSlots[order[i]], infos[order[i]]};
+    if (next_cios()) return;
     installer::Log("No identified d2x cIOS in slots 249, 250 or 251 could be started.\n");
 }
 
@@ -295,6 +316,34 @@ void screen(const std::string& status, const std::string& note) {
                        : riftwii_on_card() ? "Back to RiftWii" : "Back";
     std::printf("  \x1b[36;1m[HOME]\x1b[37;0m   %s   (B or START)\n\n", back);
     if (!note.empty()) std::printf("  %s\n", note.c_str());
+}
+
+// Installs under the running cIOS and, while ES refuses the channel's key,
+// under each one after it. `note` is what the player can do when none took it.
+bool install_channel(const char* doing, std::string& error, std::string& note) {
+    note.clear();
+    for (;;) {
+        screen(doing, "");
+        bool key_refused = false;
+        if (installer::Install(error, key_refused)) return true;
+        if (!key_refused) return false;
+        if (g_candidate_next < g_candidate_count) {
+            installer::Log("IOS%d refused the channel's key; trying the next cIOS.\n", g_cios);
+            const bool started = next_cios();
+            init_pads();  // the reload shut them down
+            if (started) continue;
+        }
+        if (g_slots_unread) {
+            installer::Log("IOS%d refused the channel's key; no other unchecked cIOS is tried.\n", g_cios);
+            note = "\x1b[33mNo other cIOS was tried, as none could be checked. Start RiftWii\n"
+                   "  from the Homebrew Channel, then open this installer again.\x1b[37m";
+            return false;
+        }
+        installer::Log("No cIOS is left to try.\n");
+        note = "\x1b[33mNo cIOS that could be started accepted the channel's key. Check\n"
+               "  that slot 249, 250 or 251 holds d2x v11 beta3, then try again.\x1b[37m";
+        return false;
+    }
 }
 
 void leave() {
@@ -400,9 +449,8 @@ int main(int argc, char** argv) {
         // The update the player already chose in RiftWii, then the result on
         // screen for a few seconds and back to RiftWii, all without a button.
         if (g_ios_state_safe && !dolphin && g_cios) {
-            screen("\x1b[36mUpdating...\x1b[37m", "");
             std::string error;
-            const bool updated = installer::Install(error);
+            const bool updated = install_channel("\x1b[36mUpdating...\x1b[37m", error, note);
             status = updated ? "\x1b[32mDone. The RiftWii channel is on the Wii Menu.\x1b[37m"
                              : "\x1b[31mNot updated: " + error + ".\x1b[37m Nothing else on the Wii changed.";
             installer::Log("Update mode: %s.\n", updated ? "the channel was updated" : error.c_str());
@@ -422,8 +470,7 @@ int main(int argc, char** argv) {
         const bool present = installer::Installed(installed);
         std::string error;
         if (b == kInstall) {
-            screen("\x1b[36mInstalling...\x1b[37m", "");
-            status = installer::Install(error)
+            status = install_channel("\x1b[36mInstalling...\x1b[37m", error, note)
                          ? "\x1b[32mDone. The RiftWii channel is on the Wii Menu.\x1b[37m"
                          : "\x1b[31mNot installed: " + error + ".\x1b[37m Nothing else on the Wii changed.";
         } else if (b == kRemove && present) {
@@ -432,6 +479,7 @@ int main(int argc, char** argv) {
                 status.clear();
                 continue;
             }
+            note.clear();
             status = installer::Remove(error) ? "\x1b[32mRemoved from the Wii Menu.\x1b[37m"
                                               : "\x1b[31mNot removed: " + error + ".\x1b[37m";
         }
