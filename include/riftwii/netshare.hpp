@@ -59,7 +59,24 @@ struct Entry {
     std::string name;
     std::uint64_t size = 0;
     bool is_folder = false;
+    // Which version of the file this is, from a stat (0 in listings): SMB's
+    // LastWriteTime and ChangeTime from the CREATE reply (FILETIMEs), NFS's
+    // time_modify seconds in write_time (change_time 0).
+    std::uint64_t write_time = 0;
+    std::uint64_t change_time = 0;
 };
+
+// Whether a file stat'ed again, or opened for the game, is still the one
+// first stat'ed as `opened`: the same size and times. A share names files
+// only by path, so a same-size file put in its place since would otherwise
+// be read with the first one's offsets.
+inline bool same_file(const Entry& opened, std::uint64_t size, std::uint64_t write_time,
+                      std::uint64_t change_time) {
+    return opened.size == size && opened.write_time == write_time && opened.change_time == change_time;
+}
+inline bool same_file(const Entry& opened, const Entry& now) {
+    return same_file(opened, now.size, now.write_time, now.change_time);
+}
 
 // Rejects an oversized listing before walking it. Servers and test shares
 // use the same checks; names are never normalized into a different name.
@@ -75,6 +92,10 @@ public:
     virtual bool read(const std::string& path, std::uint64_t offset, void* buffer,
                       std::size_t length, std::string& error) = 0;
     virtual void disconnect() = 0;
+    // Whether the last failure was SMB signing's (a reply that failed its
+    // check, or one that should have been signed), so a scan can tell it
+    // from a folder it simply cannot read (#715).
+    virtual bool signing_failed() const { return false; }
 };
 
 enum class Format { Iso, Wbfs, Rvz };
@@ -103,6 +124,9 @@ using Stop = bool (*)();
 // - A game folder whose listing fails, its 4096-entry limit included or
 //   not enough memory to check that listing, and a file whose header
 //   cannot be read are logged and skipped; what was found so far is kept.
+// - A signing failure (Share::signing_failed) on a subfolder's listing or
+//   a header read is the exception: the connection is closed, so the
+//   output is cleared and discover returns false with the reason.
 // - Only the whole scan's 16384-entry limit, the 2048-game limit, running
 //   out of memory for the list of game folders or of games, and `stop`
 //   discard the output and return false.
