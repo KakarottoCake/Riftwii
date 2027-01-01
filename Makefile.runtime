@@ -271,6 +271,12 @@ GCNETRVZOBJS := $(GCNETRVZOUT)/gc_entry.o $(GCNETRVZOUT)/gc_rt.o $(GCNETRVZOUT)/
                 $(GCRVZOUT)/gc_bt.o $(GCRVZOUT)/gc_gcad.o $(GCRVZOUT)/rtgcad.o $(GCRVZOUT)/rthid.o \
                 $(GCRVZOUT)/gc_rvz.o $(GCRVZOUT)/rtrvz.o $(GCRVZOUT)/rt_zstd.o
 
+# Keep the experimental Wii state code separate from every shipping blob.
+STATEOUT := $(OUT)/state
+STATEBLOB := $(OUT)/riftwii_state.bin
+STATEOBJS := $(STATEOUT)/state_entry.o $(STATEOUT)/rtstate.o
+STATE_CHECK = @bytes=$$(wc -c < $@); test $$bytes -le 16384 || { echo "Wii state code exceeds 16384 by $$((bytes-16384)) bytes"; rm -f $@; exit 1; }
+
 # The in-game screenshot blob (runtime/shot): IOS_IoctlvAsync and PADRead
 # hooks, installed only when the option is on.
 SHOTSRC  := runtime/shot
@@ -495,7 +501,7 @@ PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
 PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
-all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(GCZST) $(GCNETBLOB) $(GCNETZST) $(SHOTBLOB) $(WNETBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
+all: $(STATEBLOB) $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(GCZST) $(GCNETBLOB) $(GCNETZST) $(SHOTBLOB) $(WNETBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(GCNETRVZBLOB) $(GCNETRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):
@@ -570,6 +576,7 @@ $(eval $(call BLOB_OBJECTS,$(GCOUT),$(GCSRC),,-I$(GCSRC)))
 $(eval $(call BLOB_OBJECTS,$(GCRVZOUT),$(GCSRC),-DRT_RVZ,-I$(GCSRC)))
 $(eval $(call BLOB_OBJECTS,$(GCNETOUT),$(GCSRC),-DGC_NETPLAY=1,-I$(GCSRC)))
 $(eval $(call BLOB_OBJECTS,$(GCNETRVZOUT),$(GCSRC),-DGC_NETPLAY=1 -DRT_RVZ,-I$(GCSRC)))
+$(eval $(call BLOB_OBJECTS,$(STATEOUT),runtime/state,-DRTSTATE_WII))
 $(eval $(call BLOB_OBJECTS,$(SHOTOUT),$(SHOTSRC),$(SHOT_DEFINES),-I$(SHOTSRC)))
 $(eval $(call BLOB_OBJECTS,$(WNETOUT),$(WNETSRC),,-I$(WNETSRC)))
 $(eval $(call BLOB_OBJECTS,$(FAULTOUT),$(FAULTSRC),,-I$(FAULTSRC)))
@@ -604,7 +611,7 @@ $(eval $(call PAD_STANDIN_BLOB,padapt,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_POINTIN
 $(eval $(call PAD_STANDIN_BLOB,padgc,,rthid.o,-DRT_PAD_FORM_GAMECUBE))
 $(eval $(call PAD_STANDIN_BLOB,padagc,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_GAMECUBE))
 
-$(GCOUT) $(GCRVZOUT) $(GCNETOUT) $(GCNETRVZOUT) $(SHOTOUT) $(WNETOUT) $(FAULTOUT) $(WLOGOUT) $(VSDOUT) $(RVZOUT):
+$(GCOUT) $(GCRVZOUT) $(GCNETOUT) $(GCNETRVZOUT) $(STATEOUT) $(SHOTOUT) $(WNETOUT) $(FAULTOUT) $(WLOGOUT) $(VSDOUT) $(RVZOUT):
 	@mkdir -p $@
 
 # The RVZ decoder alone is built at -O2: it runs while the game loads, and
@@ -680,6 +687,7 @@ $(eval $(call LINK_BLOB,GC,$(GCSRC)/gc.ld,gc))
 $(eval $(call LINK_BLOB,GCRVZ,$(GCSRC)/gc_rvz.ld,GameCube RVZ))
 $(eval $(call LINK_BLOB,GCNET,$(GCSRC)/gc.ld,gc netplay))
 $(eval $(call LINK_BLOB,GCNETRVZ,$(GCSRC)/gc_rvz.ld,GameCube netplay RVZ))
+$(eval $(call LINK_BLOB,STATE,$(SRC)/rt.ld,Wii state))
 $(eval $(call LINK_BLOB,SHOT,$(SRC)/rt.ld,shot))
 $(eval $(call LINK_BLOB,WNET,$(SRC)/rt.ld,wiinet))
 $(eval $(call LINK_BLOB,FAULT,$(SRC)/rt.ld,fault))

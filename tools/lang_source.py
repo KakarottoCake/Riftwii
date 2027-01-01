@@ -18872,6 +18872,11 @@ MORE["ru"].update({
 
 # GameCube games' Save states (runtime/gc/gc_state.h).
 T.update({
+    'Hold - and + for one second with Down to save or Up to load.': (
+        'Mantén - y + un segundo con Abajo para guardar o con Arriba para cargar.',
+        '-と+を下と一緒に1秒押すと保存、上と一緒に押すと読み込みます。',
+        'Segure - e + por um segundo com Baixo para salvar ou Cima para carregar.',
+        'Tieni premuti - e + per un secondo con Giù per salvare o Su per caricare.'),
     'Save states': ('Estados guardados', 'ステートセーブ', 'Estados salvos', 'Stati salvati'),
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.': (
         'En el juego, mantén L, R, Z y Abajo un momento para guardar, o L, R, Z y Arriba para volver.',
@@ -18881,16 +18886,19 @@ T.update({
 })
 MORE["ko"].update({
     'Save states': '상태 저장',
+    'Hold - and + for one second with Down to save or Up to load.': '-와 +를 아래와 함께 1초간 누르면 저장하고 위와 함께 누르면 불러옵니다.',
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
         '게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다.',
 })
 MORE["fr"].update({
     'Save states': 'États sauvegardés',
+    'Hold - and + for one second with Down to save or Up to load.': 'Maintenez - et + une seconde avec Bas pour sauvegarder ou Haut pour charger.',
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
         'En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir.',
 })
 MORE["ru"].update({
     'Save states': 'Сохранения состояния',
+    'Hold - and + for one second with Down to save or Up to load.': 'Удерживайте - и + секунду с кнопкой вниз для сохранения или вверх для загрузки.',
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
         'В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться.',
 })

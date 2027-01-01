@@ -558,6 +558,14 @@ static void test_saves() {
 
         // Sharper picture: off (the game as made) writes nothing, on
         // round-trips, anything else is off.
+        EXPECT_FALSE(gc.game.wii_save_states);
+        gc.game.wii_save_states = true;
+        back.restore(gc.save());
+        EXPECT_TRUE(back.game.wii_save_states);
+        back.restore("*riftwii*\twiisavestates\tmaybe\n");
+        EXPECT_FALSE(back.game.wii_save_states);
+        gc.game.wii_save_states = false;
+        EXPECT_TRUE(gc.save().find("wiisavestates") == std::string::npos);
         EXPECT_EQ(gc.game.gc_save_states, std::string("off"));
         EXPECT_TRUE(gc.save().find("gcsavestates") == std::string::npos);
         gc.game.gc_save_states = "on";

@@ -232,7 +232,7 @@ static int gc_list_is_mark(const struct gc_list_piece* piece, uint32_t at, uint3
 /* Where a chip stands that has taken the ring's bytes up to `read` and that
  * the CPU has written up to `write`. 1: `place` tells. The vertices of a
  * drawing may look as a picture before told, so older marks are tried too. */
-static int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, uint32_t read, uint32_t write,
+static inline int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, uint32_t read, uint32_t write,
                               const uint8_t* memory, uint32_t memory_bytes, struct gc_list_place* place) {
     const uint32_t ahead = write >= read ? write - read : write + ring_bytes - read;
     struct gc_list_piece all;

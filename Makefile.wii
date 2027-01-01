@@ -40,6 +40,8 @@ EXCLUDES	:=	vendor-libgui/source/demo.cpp vendor-libgui/source/menu.cpp vendor-l
 EXCLUDES	+=	src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcreset.cpp src/patching/gcexi.cpp src/patching/gctriforce.cpp src/patching/gcload.cpp src/patching/gcaram.cpp \
 				src/patching/gcfont.cpp src/data/gccontrols.cpp src/disc/gctgc.cpp src/disc/gcdiscs.cpp \
 				src/patching/gcprograms.cpp src/patching/gcmempatch.cpp src/patching/gcnetsearch.cpp
+# Wii save states are still a standalone runtime experiment.
+EXCLUDES	+=	runtime/rtstate.c
 # These whole files are included by bounded RiftWii transport/auth wrappers.
 EXCLUDES	+=	vendor-usmb2/usmb2.c vendor-usmb2/ntlm.c
 # The native CTGP-R launch's planning lives in the ctgpr plugin
@@ -221,6 +223,9 @@ BINFILES	:=	$(filter-out disc_case3d.png,$(BINFILES))
 # and the pad builds (riftwii_pad*) the pads plugin's (plugins/pads), not
 # the DOL's; the DOL keeps the pad builds' sizes (riftwii_pad_sizes.h).
 BINFILES	+=	riftwii_rt_rvz.rel riftwii_fault.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
+ifeq ($(TEST),1)
+BINFILES += riftwii_state.bin
+endif
 # The start-up stash (wii/core/stash.hpp): not linked, but added to the
 # DOL as a section above .bss that crt0 copies to MEM2, so its MEM1 is
 # the heap's after the start. The GPL's text and the credits (credits.cpp),

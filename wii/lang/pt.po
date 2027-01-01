@@ -6783,6 +6783,9 @@ msgstr "1 trapaça"
 msgid "{1} cheats"
 msgstr "{1} trapaças"
 
+msgid "Hold - and + for one second with Down to save or Up to load."
+msgstr "Segure - e + por um segundo com Baixo para salvar ou Cima para carregar."
+
 msgid "Save states"
 msgstr "Estados salvos"
 

@@ -1,0 +1,187 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef RTSTATE_H
+#define RTSTATE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RTSTATE_CODE_BYTES 16384u
+#define RTSTATE_WORK_BYTES 0x40000u
+#define RTSTATE_JUMPS 5u  /* controller, idle, submit, register write and reply */
+#define RTSTATE_TEST_MAGIC 0x52575435u
+#define RTSTATE_TEST_TABLE_SECTOR (8u + 2496u * 64u)
+
+struct rtstate_layout {
+    uint32_t code;
+    uint32_t work;
+    uint32_t arena_low;
+};
+
+/* The caller supplies only unused slots in the existing MEM1 jump area. */
+int rtstate_place(struct rtstate_layout* layout, uint32_t low, uint32_t high,
+                  uint32_t code_bytes, uint32_t free_jumps);
+
+#define RTSTATE_SECOND 60750000u
+
+enum rtstate_action { RTSTATE_NONE, RTSTATE_SAVE, RTSTATE_LOAD };
+
+/* Keep one per channel and device. A disconnected device reports zero. */
+struct rtstate_hold {
+    uint32_t start;
+    int held;
+    int fired;
+};
+
+enum rtstate_action rtstate_buttons(struct rtstate_hold* hold, uint32_t now, uint32_t buttons, int classic);
+
+enum rtstate_result { RTSTATE_WAIT, RTSTATE_READY, RTSTATE_TIMEOUT };
+
+struct rtstate_wait {
+    uint32_t started;
+    uint32_t quiet_since;
+    int quiet;
+};
+
+/* Sample only the upper mailbox halves. Reading the low half consumes mail.
+ * Poll within one uninterrupted idle visit. Clear quiet when leaving it. */
+struct rtstate_sample {
+    uint32_t now;
+    uint32_t dsp_control;
+    uint32_t audio_control;
+    uint32_t mail_to;
+    uint32_t mail_from;
+    uint32_t playing;
+    uint32_t left;
+    int disc_idle;
+    int graphics_idle;
+    int requests_ready;
+    const uint8_t* ring;
+    uint32_t ring_bytes;
+    uint32_t read;
+};
+
+enum rtstate_result rtstate_moment(struct rtstate_wait* wait, const struct rtstate_sample* sample);
+
+#define RTSTATE_REQUESTS 3u
+#define RTSTATE_REPLY_BYTES 2048u
+#define RTSTATE_SYSTEM 0u
+#define RTSTATE_EVENT 1u
+#define RTSTATE_DATA 2u
+
+/* Physical addresses in the game's saved memory. Never use these as IOS
+ * targets. The submission hook must give IOS private storage instead. */
+struct rtstate_request {
+    uint32_t fd;
+    uint32_t header;
+    uint32_t output;
+    uint32_t bytes;
+};
+
+/* Half-open physical ranges selected by the launch, excluding the runtime
+ * and IOS. The SDK request area may be separate from the two game heaps. */
+struct rtstate_range {
+    uint32_t start;
+    uint32_t end;
+};
+
+struct rtstate_pending {
+    struct rtstate_range writable[3];
+    struct rtstate_request request[RTSTATE_REQUESTS];
+    uint32_t open;
+    uint32_t other;
+    uint32_t held;
+    uint32_t order[RTSTATE_REQUESTS];
+    uint32_t count;
+    uint32_t result[RTSTATE_REQUESTS];
+    uint8_t data[RTSTATE_REQUESTS][RTSTATE_REPLY_BYTES];
+};
+
+/* Classify only validated Bluetooth input endpoints and the system wait.
+ * All other submissions, including duplicates, count against the gate. */
+int rtstate_submit(struct rtstate_pending* p, uint32_t command, uint32_t number,
+                   const struct rtstate_request* request, int bluetooth_input);
+/* Match completions by their submitted address before retiring a request. */
+int rtstate_other_done(struct rtstate_pending* p);
+int rtstate_hold_reply(struct rtstate_pending* p, uint32_t slot, int32_t result, const uint8_t* data);
+int rtstate_pairs(const struct rtstate_pending* p, const struct rtstate_request* saved);
+int rtstate_retarget(struct rtstate_pending* p, const struct rtstate_request* saved);
+int rtstate_deliver(struct rtstate_pending* p, uint32_t* header, uint8_t* output, uint32_t room);
+
+#define RTSTATE_FILES 32u
+#define RTSTATE_PATH 64u
+
+struct rtstate_file {
+    uint32_t mode;
+    uint32_t position;
+    uint32_t opened;
+    char path[RTSTATE_PATH];
+};
+
+struct rtstate_files {
+    struct rtstate_file file[RTSTATE_FILES];
+    uint32_t serial;
+    uint32_t writes;
+    uint32_t lost;
+};
+
+/* Call on completion with the command and path recorded at submission.
+ * Failed requests have no effect. Unknown file operations lose tracking. */
+void rtstate_file_reply(struct rtstate_files* files, uint32_t command, uint32_t fd, int32_t result,
+                        const char* path, uint32_t mode);
+int rtstate_same_files(const struct rtstate_files* live, const struct rtstate_files* saved);
+
+#define RTSTATE_FILE_BYTES (80u * 1024u * 1024u)
+#define RTSTATE_HEADER_BYTES 4096u
+#define RTSTATE_BLOCKS 1249u
+#define RTSTATE_RUNS 256u
+
+struct rtstate_run {
+    uint32_t sector;
+    uint32_t count;
+};
+
+/* Require a complete allocation, without overlapping runs. */
+int rtstate_map(const struct rtstate_run* runs, uint32_t count, uint32_t card_sectors);
+uint32_t rtstate_transfer(const struct rtstate_run* runs, uint32_t count, uint32_t logical,
+                          uint32_t wanted, uint32_t* sector);
+
+struct rtstate_identity {
+    uint32_t launch[8];  /* game, patches, layout and file history */
+    struct rtstate_files files;
+    struct rtstate_request request[RTSTATE_REQUESTS];
+};
+
+struct rtstate_io {
+    void* context;
+    int (*card)(void* context, int writing, uint32_t offset, void* buffer, uint32_t bytes);
+    int (*memory)(void* context, int replacing, uint32_t offset, uint32_t* buffer, uint32_t bytes);
+    /* Recheck live destinations and the three open requests after the first pass. */
+    int (*ready)(void* context, const struct rtstate_request* saved);
+};
+
+struct rtstate_scratch;
+uint32_t rtstate_scratch_bytes(void);
+enum rtstate_status { RTSTATE_REFUSED, RTSTATE_DONE, RTSTATE_INTERRUPTED };
+enum rtstate_status rtstate_stream(struct rtstate_scratch* work, const struct rtstate_io* io,
+                                   const struct rtstate_identity* live, uint32_t bytes, int saving);
+
+/* A byte stream over a preallocated, validated map. The caller supplies a
+ * cache-line aligned 32 KiB transfer buffer and synchronous sector I/O. */
+struct rtstate_card {
+    const struct rtstate_run* runs;
+    uint32_t count;
+    uint8_t* buffer;
+    void* context;
+    int (*sectors)(void* context, int writing, uint32_t first, uint32_t count, uint8_t* buffer);
+};
+
+int rtstate_card_bytes(struct rtstate_card* card, int writing, uint32_t offset, void* data, uint32_t bytes);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,0 +1,326 @@
+# Wii save states in RiftWii
+
+This is an experiment in Dolphin. The Wii option appears only in the
+test build. [GameCube save states](SAVESTATES.md) use a different runtime.
+
+## What the worktree builds
+
+The normal build leaves the hooks out. In a TEST=1 build, turn on Save
+states in an eligible Wii game's Options. The older test setting
+`wii_save_states = on` in `sd:/riftwii/choices/<ID>.txt` also works.
+Hold - and + for a second with Down to save or Up to load. Use a disposable
+Dolphin profile and card. The test writes game memory to a new 80 MiB
+file named `sd:/riftwii/<ID>.teststate`. Keep it private. Only use files
+created by your own test launch. The writer needs one continuous allocation.
+On restart an existing file opens for reading only. The restore command
+is experimental and can stop the game.
+A read error after replacement begins leaves the test build stopped with
+a red bar. Use a fresh test profile for each launch.
+
+The controller read, idle loop, request submission, register writer and
+reply reader run through five jumps recorded in the code ledger. The first line of the
+probe holds a marker, counters and the debug command word. The launcher
+logs its address in boot.log. To test the same operations without a controller, the bridge can write
+the command word at offset 20 from the logged counter base.
+
+| Word | Action |
+| --- | --- |
+| 1 | Wait up to four seconds, show the bar and resume. Writing zero releases the hold early. |
+| 4 | Read sector zero through the card handle left by the launch. |
+| 5 | Write memory and registers. At value 6 the bridge can compare memory before releasing with zero. |
+| 7 | Check open requests and file history, verify the whole image, then read it again to restore it. |
+| 8 | Read and verify the file without replacing memory. |
+
+The test uses its own stack. The launch opens and selects the card after
+unmounting the file system, as for a reset request. The in-game code polls
+the system directly while interrupts are off. The register writer gives IOS a private
+copy of each of the three long-lived requests, including input and output
+storage. Each output has room for 2,048 bytes. The reply reader copies
+the result and at most the destination size back to the game.
+
+The test keeps up to 64 reply addresses in arrival order. The last card
+interrupt delivers one reply. Further reads from idle supply interrupts
+for the rest. An unknown reply prevents a restore before the first write.
+The three live requests keep their private storage across the load. Their
+game addresses come from the saved table. Timeouts during card access
+still need a recovery path.
+
+The test image is uncompressed. The first sector is written last and read
+back. A 1,024-byte register record starts in sector 1. Sector 8 starts
+2,496 blocks of 32 KiB each, covering 24 MiB of MEM1 and 54 MiB of MEM2.
+The writer zeroes the part of MEM2 below the raised arena start. Twenty sectors starting at sector 159752 hold the saved request table
+and checksums. The header identifies the disc, runtime and workspace.
+The register return site and saved destinations are checked before the
+memory copy. The file operation count helps reject changes during a
+launch. Across a restart the same count does not prove that files did
+not change. This is one reason to keep the feature in the test build.
+
+## Through RiftWii in Dolphin
+
+With private requests, the two games each passed 50 more holds and ten
+saves with two loads apiece. In World 1-1 Mario jumped after every load.
+In Resort freefall HOME opened after every load. Playing sound buffers
+changed on the world map and the Resort title screen. HOME's Reconnect
+command disconnected and reconnected the emulated Remote in both games.
+A fresh Dolphin process starting RiftWii loaded the same Resort file and
+HOME still worked. A separate run saved and loaded using the Remote
+shortcuts. The Classic Controller combination has only a host test.
+
+The repeated runs used the version before the restart table and controller
+shortcuts were added. The bridge observed 57 to 65 frames per save and
+82 to 91 per load. Each of the 40 loads was followed by six samples of
+the playing sound buffer and every group changed. Neither game queued
+more than one reply in these runs. The multiple-reply test is on the host.
+
+The test menu switched the option on for Resort. Play then launched
+with three private requests. With button input, a load before the first
+save was refused. Red pixels appeared in the video buffer. Save and
+load then produced green pixels. The emulator's captured pictures did
+not include these brief overlays. The launcher logs the card location
+and controls. On a new test card an oversized output also requests a
+record in sector 4 for the next launch.
+
+### Before private requests
+
+With low-level sound emulation, 50 holds resumed in Mario World 1-1 and
+50 in Resort freefall. Mario jumped and Resort opened HOME afterward.
+Six reads of the playing sound buffer varied after each batch.
+
+In two World 1-1 runs every block on the card matched a checksum taken by
+the bridge during the hold. Both register records matched byte for byte.
+The running game read all 2,496 blocks back and verified them in each run.
+
+Before adding private buffers, four attempts to find a safe load point in World 1-1 found 237 otherwise
+suitable moments. None had matching request locations and output buffers.
+The file operation counter stayed the same. Holding the Bluetooth event
+reply for 278 frames left the Remote data request open across five samples,
+even while pressing A. IOS could still write into the old game's memory.
+No game memory was restored in those runs.
+
+## Launch checks with the option off
+
+With low-level sound emulation and a fresh test card for each game, the
+RiftWii test build reached the new save data prompts in both games. A host
+check of the loaded games found the controller read, scheduler idle call,
+request submission and reply reader in each. It left them untouched.
+A later run with the option off reached World 1-1, accepted a jump and
+opened and closed HOME. Resort reached freefall and resumed from HOME.
+Both games kept their original instructions at the observed hook sites.
+A separate Double Dash run made two GameCube saves and two loads with no
+reported failures. All four checks saw eight different sound buffers.
+
+## Earlier external snapshot experiments in Dolphin
+
+With low-level sound emulation, the Mario title screen completed two loads
+at each of 20 different save moments. Each pair started from the same
+Dolphin slot. Pictures changed and six samples of the playing sound buffer
+changed after each of the 40 loads. This checks that the game produced
+samples. It does not establish what a player heard. A separate run that
+continued to the next save without restarting from the slot stalled on
+that save.
+
+In World 1-1, 26 saves gave 22 distinct save pictures. Each loaded twice.
+The character jumped after the button press on all 52 loads. A new
+Dolphin process also loaded the exported level from the title screen and
+accepted the jump. That run installed the hooks again from a cold boot.
+It did not load a Dolphin slot. The state file was on the host computer.
+
+In Wii Sports Resort freefall, 20 distinct save pictures gave 40 loads.
+The pictures changed and the sound buffers varied after each load.
+
+### Why the plane scene stopped
+
+The same two Bluetooth request blocks traded places in a run that kept
+drawing. In a separate test, exchanging their 40-byte request and callback
+records in a copy of the same stopped game did not reproduce the freeze.
+
+The sound test used the same save timing and changed when a load could
+start. With 11 of 12 sound chunks left and the outgoing mailbox reading
+`0x0071`, both loads froze. With two chunks left and a millisecond of
+quiet, both loads continued through Dive. The Bluetooth request addresses
+were the same in both tests.
+
+In the freezes the sound interrupt was still running. The processor held
+`0x8071`, with the mailbox busy bit set. The main thread was sleeping on
+a queue that the graphics finish interrupt normally wakes. The trace
+showed the same interrupt stack at all three checks while both Bluetooth
+reply entries had cleared. A frozen picture alone cannot tell which chip
+is holding up the game.
+
+### Waiting for a reply
+
+In 30 plane trials with the sound check, the experiment waited for both
+Bluetooth requests to be open and passed each reply to the corresponding
+saved request without writing the old header back. It saved 30 times and
+loaded 58 times. Two loads reached the 240-frame limit, about four seconds
+at 60 frames per second. The longest successful waits were 39 frames to
+save and 59 to load. Of 28 pairs that loaded twice, 23 passed the Dive
+screen-change check. Losing control while the game keeps drawing remains
+a separate problem.
+
+A second series also required a finished picture and stopped moving the
+emulated pointer while the action was pending. The pointer was aimed
+farther inside Dive before pressing A. The last series added one check
+at save time. The same Remote data request, output buffer and size had
+to appear at two eligible stops. Both series completed 29 of 30 pairs,
+each with one refusal. They refused different moments.
+
+In the last series the save requested at frame 311 waited 65 frames and
+then loaded twice. The longest successful load waited 44 frames. The
+second load in trial 12 was refused at 240 frames. All 29 completed pairs
+passed the Dive screen-change check, with 22 distinct save pictures. All
+88 checks of the playing sound buffer showed changing samples. The wait
+limit excludes copying memory. The tests started each pair from a Dolphin
+slot and did not reset the emulator between the two loads.
+
+These tests do not establish that the extra check improves the overall
+success rate. They also do not show that every buffer is safe to reuse.
+The file and memory checks below are still needed before enabling this
+in RiftWii.
+
+## Where to stop
+
+The controller hook would recognise a held combination once, hide it until
+release and leave a request for the scheduler. At the idle loop every game
+thread has put its registers in memory. With interrupts off, keep the
+processor registers and time base and switch to a private stack before
+reading or replacing the game's stack. Give up after a bounded wait and
+report which check failed.
+
+An empty graphics queue only says the chip took the commands. Check for a
+copy to the screen that cleared the picture and no drawing since, as in
+`gc_list_between_pictures`. Account for any bytes still in the processor's
+32-byte write buffer. Check the disc, outstanding requests and sound on
+both save and load. Require the second half of the playing sound buffer,
+no transfer, interrupt or mail pending and a full millisecond of quiet.
+Test again after changing scenes with the real sound program emulated.
+The idle hook polls with interrupts off throughout the quiet interval.
+
+## Regular game saves
+
+The game's own saves stay on the console. If the game writes a save after
+a snapshot, the file tracker refuses the older snapshot. The game keeps
+running with the newer save. A seek back to the same position or closing
+the file does not cancel that refusal. A restart loses the write history,
+so loading across launches still needs a separate check of the files.
+
+## What stays live
+
+IOS, the Wii's system software, keeps running. A memory copy cannot undo
+a file open, a close, a seek or a write. Track successful operations from
+launch, including handle reuse. Refuse a load if the set, identity, position
+or contents could have changed, or if any operation went unobserved. A
+matching handle number alone proves nothing. Never roll back the player's
+files.
+
+Keep requests and reply data that IOS can still write in reserved memory
+from submission through completion. Pair only known, unique requests in
+both directions. Check sizes and the complete address ranges before copying
+a reply. Deliver it once through the game's normal reply path. An unknown
+request, a missing partner, a full queue or an unprotected destination must
+stop the attempt before restoring anything. The earlier external script scans memory
+and redirects replies after they arrive. That is too late to protect a
+reused buffer. The two sample files both show the system request and Remote
+data. The Bluetooth event already appears as a reply in both files. The
+original scan missed it because it looked only for requests. The experiment
+uses a physical vector pointer to distinguish a reply awaiting delivery from
+old records. This needs to be checked against actual submissions and
+completions before it can be trusted.
+
+The test build pairs requests by file handle, command and request number.
+It can change destinations while a reply is outstanding because IOS only
+has the private buffers. The host model checks that each destination fits
+inside one of the supplied ranges and rejects overlapping destinations.
+The test build also rejects saved destinations that overlap one another
+or point into its reserved MEM2 area. It does not identify every other
+reserved region in the launch.
+
+## Space in the console
+
+The experiment uses the debugger area at `0x80002000`. RiftWii already uses
+parts of that space for jumps. Place the new code beside the existing
+in-game code, subject to the same build limits and executable memory checks.
+The standalone code has a 16 KiB limit. Five 16-byte
+jumps must fit unused slots in the existing area. Reserve data at the low end of
+the game's second memory arena after the other hooks, raising the arena
+start before the game runs. Refuse unsupported layouts. Keep this reservation
+out of the restore, including during the second read of the file.
+
+| Original estimate | Bytes | Total bytes |
+| --- | ---: | ---: |
+| Private stack | 16,384 | 16,384 |
+| Processor and hardware registers | 4,096 | 20,480 |
+| One block to unpack and check | 65,536 | 86,016 |
+| Packed block | 65,536 | 151,552 |
+| 4,096 two-byte packing table entries | 8,192 | 159,744 |
+| Card transfer buffer | 32,768 | 192,512 |
+| 256 pairs of starting sector and length | 2,048 | 194,560 |
+| Eight 512-byte request and reply records | 4,096 | 198,656 |
+| Eight 2,048-byte reply buffers | 16,384 | 215,040 |
+| Header, log and card requests | 4,096 | 219,136 |
+
+The original estimate was 214 KiB. The planner now leaves 256 KiB for
+data including file tracking and the first pass's block checksums. Together
+with the code and 480 bytes of counters and entry stubs that takes 272,576 bytes plus up to 31 bytes of alignment.
+The build checks the main buffers against this reservation. The stack
+high-water mark and live request sizes still need measuring. Keep the
+runtime's live card handle and sector map across a load.
+
+## File size
+
+The supplied Dolphin samples contain 25,165,824 bytes from `0x80000000` and
+56,623,104 from `0x90000000`, including the request area from `0x935E0000`
+up to `0x93600000`. Those bounds apply only to the samples. Use the actual
+launch memory map on hardware and exclude IOS and live runtime storage.
+
+Together the samples' two ranges per game make 81,788,928 bytes, or 1,248
+blocks of 65,536 bytes. Each went through `gc_pack_words` in Wii word order.
+Each packed block unpacked byte for byte. Blocks that did not fit stayed
+plain. The last column allows 16 bytes per block, 4,096 bytes at the front
+and rounding the end up to a 512-byte sector.
+
+| Sample | Plain blocks | Payload bytes | Bytes through last sector |
+| --- | ---: | ---: | ---: |
+| Wii Sports Resort | 257 | 39,089,604 | 39,113,728 |
+| New Super Mario Bros. Wii | 145 | 23,653,872 | 23,677,952 |
+| All blocks plain | 1,248 | 81,788,928 | 81,812,992 |
+
+These are memory measurements and a file estimate. Reserve extra space for
+registers and any additional ranges. For example, one more 4,096-byte
+register record plus its 16-byte header brings the worst case to 81,817,600
+bytes after rounding. An 80 MiB allocation leaves 2,068,480 bytes spare.
+
+A host stress test filled all 1,249 blocks with synthetic data, using a
+simulated card split into 256 fragments in reverse order. All raw blocks
+used 81,878,544 bytes. Alternating raw and compressible blocks used
+41,029,008 bytes. Both restored 81,854,464 bytes exactly. Changing the
+last byte in either file stopped the load before the first memory write.
+The stream used 148,372 bytes of scratch space within the data budget.
+
+## Writing the card
+
+Before launch, create the full file on the physical SD card and record its
+sector runs. Check that they cover exactly the allocation and are disjoint
+from the virtual card image. Keep the game away from the physical file.
+Use the virtual SD driver's card requests, splitting at run boundaries and
+at 64 sectors (32 KiB). Flush outgoing data and invalidate incoming buffers.
+Poll for answers as the crash recorder does with interrupts off. A crash
+recorder can discard another reply. A game that must resume needs every
+reply preserved and delivered in order.
+
+Clear the completion header first. Stream the numbered blocks, write their
+checksums, then write the finished header last. Keep log sectors separate
+and report failed attempts on the next launch. Before loading, check the
+launch identity, options, patches, layout, all lengths and checksums, and
+unpack the entire file into scratch space one block at a time. Recheck live
+requests before the second pass. A read failure after replacement starts
+requires a controlled return to the menu.
+
+## Before enabling it
+
+The eligibility test starts off and excludes channels, code builds,
+the virtual SD card, LAN games, RiftPlay and all games with
+online play, including Mario Kart Wii. Unknown eligibility must leave it
+off. Real hardware still needs tests of memory ownership, cache and card
+timing, replies during a long transfer, sound across scene changes and
+graphics state the console cannot read back. Dolphin cannot verify these.

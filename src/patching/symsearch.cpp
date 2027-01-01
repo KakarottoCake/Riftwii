@@ -3,6 +3,7 @@
 #include "riftwii/symsearch.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/hbmsearch.hpp"
 #include "codescan.hpp"
 
 #include <algorithm>
@@ -155,6 +156,53 @@ bool find_ipc_symbols(const std::vector<CodeRange>& text, IpcSymbols& out, std::
     }
     error.clear();
     return true;
+}
+
+StateHooks find_state_hooks(const std::vector<CodeRange>& text, std::string& error) {
+    StateHooks result;
+    unsigned readers = 0;
+    unsigned loops = 0;
+    for (const auto& range : text) {
+        if (!range.bytes || (range.address & 3u)) continue;
+        const auto word = [&](std::size_t i) { return be32(range.bytes + 4 * i); };
+        for (std::size_t i = 0; i + 4 <= range.size / 4; ++i) {
+            // Scale the register index, load the IPC base, read by index and return.
+            if (word(i) == 0x5460103Au && word(i + 1) == 0x3C60CD00u &&
+                word(i + 2) == 0x7C63002Eu && word(i + 3) == 0x4E800020u) {
+                ++readers;
+                result.reply = range.address + static_cast<std::uint32_t>(4 * i);
+            }
+            if (!i || (word(i) & 0xFC1F0000u) != 0x800D0000u) continue;
+            const auto reg = (word(i) >> 21) & 31u;
+            if ((word(i + 1) & ~0x04000000u) != (0x28000000u | (reg << 16)) ||
+                word(i + 2) != 0x4182FFF8u || !is_bl(word(i + 3))) continue;
+            auto call = i - 1;
+            if (call && word(call) == 0x60000000u) --call;
+            if (!is_bl(word(call))) continue;
+            // The scheduler clears the current thread before waiting.
+            for (std::size_t back = 1; back <= 8 && back <= call; ++back) {
+                if ((word(call - back) & 0xFC00FFFFu) != 0x900000E4u) continue;
+                ++loops;
+                result.idle = range.address + static_cast<std::uint32_t>(4 * call);
+                break;
+            }
+        }
+    }
+    if (loops != 1) result.idle = 0;
+    if (readers != 1) result.reply = 0;
+    result.buttons = find_kpad_read(text).address;
+    error.clear();
+    if (!result.idle) error = "Could not identify one scheduler idle loop.";
+    else if (!result.reply) error = "Could not identify one IPC reply reader.";
+    else if (!result.buttons) error = "Could not identify one controller read.";
+    else {
+        IpcSymbols known;
+        IpcApi api;
+        if (find_ipc_symbols(text, known, error) && find_ipc_api(text, known, api, error))
+            result.submit = api.submit;
+        if (!result.submit) error = "Could not identify the IPC submit routine.";
+    }
+    return result;
 }
 
 }  // namespace riftwii
