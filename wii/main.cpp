@@ -822,6 +822,10 @@ int main() {
     riftwii::wii::InitializeFrontend(state);
     riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
     timed("settings and language");
+    // A launch that ran out of memory or crashed was no play either.
+    if (sd_mounted)
+        riftwii::wii::TakeBackLastPlay(restart.kind == riftwii::wii::RestartKind::LaunchFailed ||
+                                       restart.kind == riftwii::wii::RestartKind::Crashed);
     // Play time (#642): the log the game left in the NAND, once.
     if (sd_mounted) riftwii::wii::CollectPlayTime();
 
@@ -997,6 +1001,7 @@ int main() {
         const auto confirm_file_device = [&](riftwii::wii::FileDeviceOffReason reason) {
             return ask_during_launch([&] { return ConfirmLaunchFileDeviceOff(state, reason); });
         };
+        riftwii::wii::KeepPlayUndo();
         const bool booted = !error.empty() ? false : riftwii::wii::mem::GuardLaunchMemory(error, [&] {
             // The CTGP-R pack (its channel app, or the native launch) goes through
             // RunLaunch, not the packs compiled in the menu.
@@ -1025,6 +1030,7 @@ int main() {
         riftwii::wii::logf("Controllers: %s\n", controllers.c_str());
         riftwii::wii::LogDeclinedUpdate();
         if (riftwii::wii::GuiScriptFailLaunch()) error = "a test failure the guiscript asked for";
+        riftwii::wii::KeepPlayUndo();
         if (!error.empty() || !riftwii::wii::mem::GuardLaunchMemory(error, [&] { return riftwii::wii::RunBoot(true, error, source); })) {
             LaunchFailed(error);
         }

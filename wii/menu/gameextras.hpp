@@ -77,6 +77,14 @@ void RecordPlay(const std::string& game_id, bool gamecube = false);
 // that fails to start still counts. Nothing when no play was counted
 // (Settings > Play history off, or no RecordPlay in this run).
 void TakeBackPlay();
+// For a launch that never comes back to TakeBackPlay: out of memory or a
+// crash restarts RiftWii from its handler, which must not touch the card.
+// KeepPlayUndo, right before the launch of a disc, SD or USB game, notes what
+// TakeBackPlay would put back (sd:/riftwii/play_undo.txt). TakeBackLastPlay,
+// at the next start, puts it back when that launch failed; the note goes
+// either way.
+void KeepPlayUndo();
+void TakeBackLastPlay(bool launch_failed);
 // The tile launched (the game ID, or a profile's key), kept in
 // sd:/riftwii/last_tile.txt even with the history off: a problem report
 // then shows the choices that ran (riftwii/profiles.hpp's launched_choices_key).

@@ -401,12 +401,14 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
             reset_nand = note.emu_nand;
         }
     }
+    TakeBackLastPlay(false);  // the last launch's note: its game ran
     CollectPlayTime();
     if (h.reset) {
         PlayTimeLaunch(reset_key);
         if (!reset_nand.empty()) PlayTimeLaunchNand(reset_nand);  // the original launch's emulated NAND
     } else {
         RecordPlay(state.game_id);
+        KeepPlayUndo();
         TagGame(state.game_id, false);  // before the cIOS reload takes the network
     }
     const LaunchSource source = SelectedSource(state);
