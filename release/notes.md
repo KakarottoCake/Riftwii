@@ -59,9 +59,6 @@ RiftWii {{VERSION}} brings save states to GameCube games. You can also reach eve
 - **Shares from Windows 11 Pro open, and games start from them**, without changing anything on the PC. They ask for signed connections, which RiftWii now supports.
 - **Shares from a Mac work too.**
 
-### Games
-- **Family Party: 90 Great Games and Family Party: Fitness Fun** should no longer stop at a black screen with no controllers. We don't have these games, so please tell us if they start.
-
 ### RiftWii channel
 - The channel installer tries d2x v11 before older versions, and tries the next one if the first refuses. That should fix the "ES would not encrypt the channel's key" error.
 
@@ -104,6 +101,7 @@ If something doesn't work, send a problem report (Settings > Help > Send a probl
 
 ### Everything else
 - On a Wii U, a RiftPlay guest or watcher keeps their own console's picture shape, even when the host plays in 4:3.
+- Family Party: 90 Great Games and Family Party: Fitness Fun can stay on a black screen with no controllers. We have a fix, and we're waiting for a player to try it first.
 - The GameCube games Def Jam: Fight for NY and Sonic Riders crashed at the start for one player, and Cars for another. We don't know why yet, so reports help.
 - Each d2x cIOS that can't see a USB drive waits 20 seconds before the next one is tried. Picking the one that works in Settings skips the wait.
 - GameCube LAN games have been tried mostly in Dolphin.

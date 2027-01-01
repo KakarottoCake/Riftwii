@@ -14,7 +14,6 @@ RiftWii {{VERSION}} is out, and GameCube games have save states now!
 * every button in the menu can be reached with the D-pad
 * in RiftPlay, the bow in Wii Sports Resort's archery draws fast again. everyone in the room needs this version
 * shares from Windows 11 Pro and Macs open, and Wii games start from them
-* Family Party: 90 Great Games and Family Party: Fitness Fun should start now instead of staying on a black screen. if you have one of them, let us know!
 * the channel installer tries newer d2x versions first
 
 If something doesn't work, you don't need to take out your SD card: in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here.
