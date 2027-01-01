@@ -89,6 +89,12 @@ stub at its entry address. The next launch reported the interruption and
 loaded the same file. The isolated profile did not have the RiftWii channel,
 so a return all the way to the menu still needs testing.
 
+Epic Yarn reached the picture check in Patch Castle. The recent graphics
+commands lacked the screen copy marker the check needs. The title screen
+had it. Looking back up to 64 KiB for diagnosis found no additional
+matching marker in play. There is no evidence that an earlier point
+in that command stream would be safe to restore.
+
 ### Earlier uncompressed tests
 
 With private requests, the two games each passed 50 more holds and ten
@@ -234,6 +240,40 @@ both save and load. Require the second half of the playing sound buffer,
 no transfer, interrupt or mail pending and a full millisecond of quiet.
 Test again after changing scenes with the real sound program emulated.
 The idle hook polls with interrupts off throughout the quiet interval.
+
+## Wii Remote sessions
+
+A load keeps the live Bluetooth connection. The game gets its old memory
+back, including its understanding of how to read the attached controller.
+In World 1-1 a still Nunchuk returned a centered stick before the load
+and a diagonal stick afterwards. The same 31-byte input arrived from
+slot 1 on endpoint `0x82`, handle `0x100`, channel `0x41`, report `0x35`.
+Core buttons stayed clear. Over a thousand more replies arrived while
+Mario moved on his own. The accessory bytes differed between launches.
+A second run also showed an extension button held after loading.
+
+RiftWii checks these conditions before restoring any memory.
+
+| What stays live | What a load can rely on |
+| --- | --- |
+| Connection handle and L2CAP interrupt channel | The observed numbers happened to match in Dolphin. RiftWii compares them, without reassigning them. It does not restore the control channel. |
+| Reporting mode | The last input report number and length must match. The game keeps the current mode. |
+| Extension and MotionPlus | A matching model does not establish the same extension encryption session. After restart, only a bare Remote using report 0x30, 0x31 or 0x33 is accepted. Save again in the new session to use an accessory. |
+| Two Remotes or a later connection | The check accepts one observed player. It rejects a different route, another player or a changed count of observed connections, disconnections and extension changes. |
+| Player lights and speaker | Neither is restored or compared. The light can show the current player assignment. The speaker can keep the current configuration even if the game expects another one. |
+
+The earlier restart tests only checked that memory was restored. In
+World 1-1 with a bare Remote, five loads in one session and one load
+each in five fresh sessions kept the game's held word at zero for at
+least 300 frames. Every direction and 2 registered and released each
+time. Bowling passed in the same session and after a restart. With
+a Nunchuk in Mario or MotionPlus in Resort, the same-session load
+worked and the restart was refused. The pointer and angular velocity
+changed with input after a Resort load.
+
+These checks use the reports the runtime actually saw. They cannot prove
+that the same physical Remote came back after a restart. A refusal leaves
+the game running and records the reason for the next launch's boot.log.
 
 ## Regular game saves
 

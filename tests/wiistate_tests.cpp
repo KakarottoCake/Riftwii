@@ -268,6 +268,39 @@ void fragments() {
     CHECK(!rtstate_card_bytes(&card, 1, RTSTATE_FILE_BYTES - 1, source.data(), 2));
 }
 
+void remote_sessions() {
+    rtstate_remote live{};
+    live.devices = 1;
+    std::uint8_t input[31]{0, 0x21, 27, 0, 23, 0, 0x41, 0, 0xA1, 0x33};
+    rtstate_remote_reply(&live, 1, input, sizeof(input));
+    CHECK(live.route == 0x01000041);
+    const auto saved = live;
+    CHECK(rtstate_remote_check(&live, &saved, true) == RTSTATE_FINISHED);
+    input[9] = 0x35;
+    rtstate_remote_reply(&live, 1, input, sizeof(input));
+    CHECK(rtstate_remote_check(&live, &saved, true) == RTSTATE_REMOTE_CHANGED);
+    CHECK(rtstate_remote_check(&live, &live, true) == RTSTATE_REMOTE_RESTART);
+    CHECK(rtstate_remote_check(&live, &live, false) == RTSTATE_FINISHED);
+    live = saved;
+    live.devices |= 0x100;
+    CHECK(rtstate_remote_check(&live, &live, true) == RTSTATE_REMOTE_RESTART);
+    live = saved;
+    live.devices |= 2;
+    CHECK(rtstate_remote_check(&live, &live, false) == RTSTATE_REMOTE_CHANGED);
+    live = saved;
+    input[9] = 0x33;
+    input[6] = 0x43;
+    rtstate_remote_reply(&live, 1, input, sizeof(input));
+    CHECK(rtstate_remote_check(&live, &saved, false) == RTSTATE_REMOTE_CHANGED);
+    live = saved;
+    const std::uint8_t disconnect[] = {5, 4, 0, 0, 1, 0};
+    rtstate_remote_reply(&live, 2, disconnect, sizeof(disconnect));
+    input[6] = 0x41;
+    rtstate_remote_reply(&live, 1, input, sizeof(input));
+    CHECK(live.route == saved.route);
+    CHECK(rtstate_remote_check(&live, &saved, false) == RTSTATE_REMOTE_CHANGED);
+}
+
 void action_history() {
     rtstate_history history{};
     static_assert(sizeof(history) == 512);
@@ -313,6 +346,7 @@ int main() {
     files();
     storage();
     fragments();
+    remote_sessions();
     action_history();
     eligibility();
     return failures != 0;

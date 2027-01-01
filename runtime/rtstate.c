@@ -5,6 +5,47 @@
 #include "rthome.h"
 #include "stateblock.h"
 
+void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const uint8_t* data, uint32_t bytes) {
+    if (slot == 2) {
+        /* HCI connection complete or disconnect. A reconnect can reuse
+         * both the handle and the interrupt channel. */
+        if (bytes >= 5 && (data[0] == 3 || data[0] == 5) && !data[2]) {
+            ++remote->generation;
+            remote->route = 0;
+            remote->report = 0;
+        }
+        return;
+    }
+    if (slot != 1 || bytes < 10 || data[8] != 0xA1) return;
+    const uint32_t handle = data[0] | ((data[1] & 15u) << 8);
+    const uint32_t channel = data[6] | (data[7] << 8);
+    const uint32_t route = (handle << 16) | channel;
+    if (data[9] == 0x20 && bytes >= 13) {
+        const uint32_t extension = 1u + ((data[12] >> 1) & 1u);
+        if (remote->extension && remote->extension != extension) ++remote->generation;
+        remote->extension = extension;
+    }
+    if (data[9] < 0x30 || data[9] > 0x3F) return;
+    /* A second interrupt route is enough to rule out a single player,
+     * even if the game never polls the other controller. */
+    if (remote->route && remote->route != route) remote->devices |= 2;
+    remote->route = route;
+    remote->report = (bytes << 8) | data[9];
+}
+
+enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
+                                              const struct rtstate_remote* saved, int restarted) {
+    if (!live->route || live->route != saved->route || live->report != saved->report ||
+        live->devices != saved->devices || (live->devices & 255u) != 1 || live->extension != saved->extension ||
+        live->generation != saved->generation) return RTSTATE_REMOTE_CHANGED;
+    /* Extension data belongs to the original connection. Restrict
+     * restarts to reports containing only buttons, motion and IR. */
+    const uint32_t mode = live->report & 255u;
+    if (restarted && (live->devices != 1 || live->extension == 2 || (mode != 0x30 && mode != 0x31 && mode != 0x33)))
+        return RTSTATE_REMOTE_RESTART;
+    return RTSTATE_FINISHED;
+}
+
 void rtstate_log(struct rtstate_history* history, const struct rtstate_record* record, int update) {
     uint32_t i;
     /* The launcher has already cleared unrecognised records. Replace
@@ -530,6 +571,11 @@ uint32_t rtstate_send(volatile uint32_t* state, uint32_t address) {
     return wire;
 }
 
+/* Inside the cleared 8 KiB slot area, between the queue and controls. */
+static struct rtstate_remote* rtstate_remote_at(volatile uint32_t* state) {
+    return (struct rtstate_remote*)(state[111] - 131072u + 6912u);
+}
+
 uint32_t rtstate_answer(uint32_t address, volatile uint32_t* state) {
     struct rtstate_slot* slots = rtstate_slots(state);
     uint32_t i;
@@ -547,6 +593,7 @@ uint32_t rtstate_answer(uint32_t address, volatile uint32_t* state) {
         bytes = slot->request[1];
         if ((int32_t)bytes < 0) bytes = 0;
         if (bytes > slot->game.bytes) bytes = slot->game.bytes;
+        rtstate_remote_reply(rtstate_remote_at(state), i, slot->output, bytes);
         for (j = 0; j < bytes; ++j) output[j] = slot->output[j];
         if (bytes) rt_flush(output, bytes);
         for (j = 0; j < 3; ++j) header[j] = slot->request[j];
@@ -571,6 +618,7 @@ struct rtstate_controls {
     uint32_t started;
     uint32_t replacing;
     uint32_t logged;
+    uint32_t sample;  /* last game buffer for checking held buttons in Dolphin */
     struct rtstate_hold hold[8];
 };
 
@@ -584,6 +632,14 @@ void rtstate_pad(volatile uint32_t* state, uint32_t channel, uint8_t* samples,
     uint32_t device;
     if (!samples || channel >= 4 || !count || count > capacity || count > 16 ||
         controls->stride < 132 || controls->stride > 240) return;
+    if (samples[92] != 0xFF && samples[93] == 0) {
+        struct rtstate_remote* remote = rtstate_remote_at(state);
+        remote->devices |= 1u << channel;
+        if (!channel) {
+            remote->devices = (remote->devices & 255u) | ((uint32_t)samples[92] << 8);
+            controls->sample = (uint32_t)samples;
+        }
+    }
     for (device = 0; device < 2; ++device) {
         struct rtstate_hold* hold = controls->hold + channel * 2 + device;
         const uint32_t offset = device ? (controls->stride == 192 ? 112 : 96) : 0;
@@ -745,7 +801,8 @@ struct rtstate_check {
     uint32_t attempts;
     uint32_t matches;
     uint32_t difference;
-    uint32_t reserved[43];
+    struct rtstate_remote remote;
+    uint32_t reserved[38];
     uint32_t existing;
 };
 typedef char rtstate_table_layout[sizeof(struct rtstate_check) == 10244 ? 1 : -1];
@@ -815,6 +872,7 @@ static int rtstate_targets(volatile uint32_t* state, uint32_t entries[3][5], int
     uint32_t j;
     const uint32_t files = state[108] & 0xFFFFu;
     if (saving) {
+        check->remote = *rtstate_remote_at(state);
         check->files = files;
         check->attempts = 0;
         check->matches = 0;
@@ -1057,7 +1115,7 @@ static void rtstate_save(volatile uint32_t* state) {
     offset = state[115];
     for (i = 0; i < 128; ++i) buffer[i] = 0;
     {
-        for (i = 0; i < 43; ++i) check->reserved[i] = 0;
+        for (i = 0; i < 38; ++i) check->reserved[i] = 0;
         check->saved = RTSTATE_MAGIC;
         if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR, 20, (uint32_t*)check, 1, 0)) {
             check->saved = 0;
@@ -1079,6 +1137,7 @@ static void rtstate_save(volatile uint32_t* state) {
     if (buffer[0] == RTSTATE_MAGIC) {
         const uint32_t started = rtstate_ticks();
         check->saved = buffer[0];
+        check->existing = 0;
         if (rtstate_controls_at(state)->pending) return;
         state[5] = 6;
         while (state[5] == 6 && rtstate_ticks() - started < RTSTATE_SECOND * 20u) {}
@@ -1235,8 +1294,13 @@ void rtstate_poll(volatile uint32_t* state) {
             struct rtstate_check* check = rtstate_checks(state);
             const int opened = rtstate_reopen(state, check);
             const uint32_t files = state[108] & 0xFFFFu;
-            if (!opened || files == 65535u || files != check->files) {
-                rtstate_record_action(state, opened ? RTSTATE_FILES_CHANGED : RTSTATE_MISMATCH, 1);
+            enum rtstate_log_result result = RTSTATE_MISMATCH;
+            if (opened) {
+                result = rtstate_remote_check(rtstate_remote_at(state), &check->remote, check->existing);
+                if (files == 65535u || files != check->files) result = RTSTATE_FILES_CHANGED;
+            }
+            if (result != RTSTATE_FINISHED) {
+                rtstate_record_action(state, result, 1);
                 state[112] = 16;
                 rtstate_bar(state, 0x515A51F0u, rtstate_controls_at(state)->pending);
                 rtstate_controls_at(state)->pending = 0;

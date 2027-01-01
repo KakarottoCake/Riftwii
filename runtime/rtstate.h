@@ -33,8 +33,23 @@ struct rtstate_history {
 
 enum rtstate_log_result {
     RTSTATE_FAILED, RTSTATE_FINISHED, RTSTATE_BUSY, RTSTATE_MISMATCH,
-    RTSTATE_REPLACING, RTSTATE_LOST_DATA, RTSTATE_FILES_CHANGED
+    RTSTATE_REPLACING, RTSTATE_LOST_DATA, RTSTATE_FILES_CHANGED, RTSTATE_REMOTE_CHANGED,
+    RTSTATE_REMOTE_RESTART
 };
+
+/* The Bluetooth device stays live when the game is restored. A matching
+ * connection number alone cannot identify a new extension session. */
+struct rtstate_remote {
+    uint32_t route;       /* connection handle above the interrupt channel */
+    uint32_t report;      /* byte count above the report number */
+    uint32_t generation;  /* connection and accessory changes seen by IOS */
+    uint32_t devices;     /* player mask below player one's controller type */
+    uint32_t extension;   /* status report: unknown, absent or attached */
+};
+
+void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const uint8_t* data, uint32_t bytes);
+enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
+                                              const struct rtstate_remote* saved, int restarted);
 
 void rtstate_log(struct rtstate_history* history, const struct rtstate_record* record, int update);
 

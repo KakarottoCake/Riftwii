@@ -2107,6 +2107,10 @@ void report_state_actions(FILE* file, const rtstate_history& history) {
         if (entry.result == RTSTATE_MISMATCH) result = "stopped because the state did not match";
         if (entry.result == RTSTATE_REPLACING) result = "started replacing memory and did not finish";
         if (entry.result == RTSTATE_LOST_DATA) result = "lost the state data during restore and left the game";
+        if (entry.result == RTSTATE_REMOTE_CHANGED)
+            result = "stopped because the Wii Remote connection or reporting mode changed";
+        if (entry.result == RTSTATE_REMOTE_RESTART)
+            result = "stopped because an accessory needs the original Wii Remote session";
         if (entry.result == RTSTATE_FILES_CHANGED) result = "stopped because the game used files since the save";
         std::fprintf(file, "Wii states: %s %s. It waited %u ms and ran for %u ms.\n",
                      entry.action == RTSTATE_SAVE ? "Saving" : "Loading", result, entry.wait_ms, entry.elapsed_ms);
