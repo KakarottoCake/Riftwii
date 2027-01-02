@@ -121,7 +121,7 @@ const CaseColourOverrides& PlayerCaseColours();
 
 // Forget the play history, Home order and case colours read from the SD
 // card, so the next use reads them again (the card was taken out, maybe
-// swapped).
+// swapped), and settle a failed launch's note on it (SettleLastPlay).
 void ForgetCardHistoryAndOrder();
 // False when the order isn't on the card afterwards (a file that couldn't
 // be read is kept, or the write failed): it lasts until RiftWii closes.

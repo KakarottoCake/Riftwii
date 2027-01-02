@@ -518,6 +518,11 @@ void ForgetCardHistoryAndOrder() {
     g_totals_blocked = false;
     g_home_order = SavedOrder{g_home_order.path, {}};
     g_app_order = SavedOrder{g_app_order.path, {}};
+    // A failed launch's note on this card is settled as at a start: what this
+    // run knew of one was the other card's (the note's own mark tells).
+    g_counted_game.clear();
+    SetPlayUnsettled(false);
+    SettleLastPlay();
 }
 
 bool SaveHomeOrder(const std::vector<std::string>& order, OrderList list) {
