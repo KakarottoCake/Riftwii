@@ -2052,12 +2052,12 @@ void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     std::string why;
     if (!hooks.submit) return;
-    if (!out.pad.active || out.pad.place == PadPlace::Mem1) {
-        if (!scan_extras_mem2_code(dol, out.mem2_extra_code) || !mem2_extra_code_known(out.mem2_extra_code, why)) {
-            out.state_refusal = why;
-            logf("Wii states: cannot run code in MEM2. %s\n", why.c_str());
-            return;
-        }
+    // Also when the adapter's code is planned in MEM2 and brings its own
+    // mappings: its hook can still fail to go in.
+    if (!scan_extras_mem2_code(dol, out.mem2_extra_code) || !mem2_extra_code_known(out.mem2_extra_code, why)) {
+        out.state_refusal = why;
+        logf("Wii states: cannot run code in MEM2. %s\n", why.c_str());
+        return;
     }
     // A state holds MEM2 up to where most IOS versions begin. Where the
     // game's part ends lower, loading one would write over the running IOS.
@@ -2295,10 +2295,12 @@ bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const
     hash.field(g_extras.gc_standin_pointing);
     hash.field(g_extras.gc_standin_gamecube);
     hash.field(g_extras.gc_usb_classic);
+    hash.field(g_extras.pad_calibrated);
     hash.field(g_extras.pad_calibration);
     hash_pad_layout(hash);
     hash.field(options.state_files);
     hash.field(g_extras.rumble_off);
+    hash.field(g_extras.gc_rumble_off);
     hash.field(g_extras.speaker_off);
     hash.field(g_extras.screenshots);
     hash.field(g_extras.crash_logs);
@@ -2312,6 +2314,8 @@ bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const
     hash.list(options.d2x_save_place);
     hash.list(options.main_dol);
     hash.list(g_extras.cheat_gct);
+    hash.field(g_extras.wiird_debugger);
+    hash.field(g_extras.code_hooktype);
     for (const auto& patch : options.memory_patches) {
         hash.field(patch.offset);
         hash.field(patch.has_offset);
@@ -2367,6 +2371,27 @@ bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const
             !sample(std::uint64_t(last.device_sector) + last.count - 1, usb_image)) return false;
     }
     return true;
+}
+
+// What the launch really put into the game. A setting left at Automatic can
+// turn out differently at the next start, as with a Wii U Pro Controller
+// that was connected in the menu: an older state's jumps would then lead to
+// code that isn't there.
+void hash_installed_code(const GameExtras& extras) {
+    auto& hash = state_card.fingerprint;
+    for (unsigned i = 0; i < extras.ledger.hook_count; ++i) {
+        const LedgerHook& hook = extras.ledger.hooks[i];
+        hash.field(hook.function);
+        hash.field(hook.installed);
+    }
+    hash.field(extras.pad.active);
+    hash.field(extras.shot.active);
+    hash.field(extras.fault.active);
+    // The Wii Remote log's own branches are not in the ledger.
+    hash.field(extras.wlog.active);
+    hash.field(extras.wlog.active && extras.wlog.record);
+    hash.field(extras.wlog.active ? extras.wlog.code_base : 0u);
+    hash.field(extras.arena1_hi(0));
 }
 
 // The game gets the memory back that was kept for a save state code which
@@ -2488,6 +2513,7 @@ bool install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount, c
     store32(workspace - 98304u + 10240u, 0);
     auto& share = *reinterpret_cast<rtstate_share*>(workspace - RTSTATE_SHARE_OFFSET);
     share = {};
+    hash_installed_code(extras);
     share.launch = state_card.fingerprint.sum;
     share.fingerprint_ms = ticks_to_millisecs(state_card.ticks);
     if (!may_mount) {

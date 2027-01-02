@@ -1475,7 +1475,8 @@ static int rtstate_record_action(volatile uint32_t* state, uint32_t result, int 
     struct rtstate_record entry;
     const uint32_t status = state[112];
     const uint32_t reply = state[113];
-    if (!state[118] || status == 3 || status == 4 || state[114]) return 0;
+    /* No card handle after a timeout: IOS may still read the history. */
+    if (!state[118] || state[109] == UINT32_MAX || status == 3 || status == 4 || state[114]) return 0;
     entry.action = state[116] == 5 ? RTSTATE_SAVE : RTSTATE_LOAD;
     entry.result = result;
     entry.wait_ms = (controls->started - state[6]) / (RTSTATE_SECOND / 1000);
