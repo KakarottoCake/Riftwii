@@ -44,20 +44,29 @@ state_idle:
     ori 0,0,0x2000
     mtmsr 0
     isync
+    /* The second half of each register goes through GQR0: plain floats
+     * there, whatever format the game left, or they would be rounded.
+     * The game gets its own back, as not every way out restores it. */
+    .irp n,0,1,2,3,4,5,6,7
+    mfspr 0,912+\n
+    stw 0,700+4*\n(11)
+    .endr
+    li 0,0
+    mtspr 912,0
+    isync
     .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     stfd \n,160+8*\n(11)
     psq_st \n,416+8*\n(11),0,0
     .endr
+    lwz 0,700(11)
+    mtspr 912,0
+    isync
     mffs 0
     stfd 0,144(11)
     lfd 0,160(11)
     lwz 0,140(11)
     mtmsr 0
     isync
-    .irp n,0,1,2,3,4,5,6,7
-    mfspr 0,912+\n
-    stw 0,700+4*\n(11)
-    .endr
     li 0,0
     stw 0,756(11)
     mr 31,11
@@ -76,13 +85,17 @@ state_idle:
     ori 0,0,0x2000
     mtmsr 0
     isync
+    li 0,0
+    mtspr 912,0
+    isync
+    .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+    psq_l \n,416+8*\n(11),0,0
+    .endr
     .irp n,0,1,2,3,4,5,6,7
     lwz 0,700+4*\n(11)
     mtspr 912+\n,0
     .endr
-    .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
-    psq_l \n,416+8*\n(11),0,0
-    .endr
+    isync
     lfd 0,144(11)
     mtfsf 0xff,0
     .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
