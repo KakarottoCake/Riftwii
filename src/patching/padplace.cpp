@@ -6,6 +6,7 @@
 
 #include "riftwii/blobstate.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/gxpatches.hpp"
 #include "riftwii/hook.hpp"
 
 namespace riftwii {
@@ -186,6 +187,12 @@ const char* pad_place_name(PadPlace place) {
     case PadPlace::Off: break;
     }
     return "off";
+}
+
+std::uint32_t private_mem2_floor(std::uint32_t game_end, std::uint32_t loader_arena_end, std::uint32_t loader_live_end,
+                                 std::uint32_t plugin_end) {
+    const std::uint32_t loader_end = std::max(loader_arena_end, plugin_end);
+    return std::max(kGameMem2BottomEnd, game_end <= loader_end ? loader_live_end : loader_end);
 }
 
 bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std::string* mem2_why) {

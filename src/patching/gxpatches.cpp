@@ -226,7 +226,16 @@ bool game_clears_mem1_top(const std::string& id) {
 // Wii U and in Felk Dolphin, 2612-495), and that RVZ's reads landed among
 // the game's own (no music on the tester's Wii U). The arena's end the game
 // keeps to: RiftWii's pieces go to MEM2's top, as Resident Evil 4's do.
-bool game_keeps_mem2_bottom(const std::string& id) { return id_is(id, "RZD"); }
+// Family Party: 90 Great Games Party Pack (SFY) black-screened on a tester's
+// Wii (2612-1679). Its crash record shows a jump into the pad code at
+// 0x90000958, where MEM2 held only zeros: the game had cleared it. Family
+// Party: Fitness Fun (SFK), from the same SDK, went black with no controller
+// connecting and no record. The screenshots' list of Bluetooth reads was at
+// 0x90000800 there, and a cleared entry loses the game's own callback. That
+// SFK clears the same memory is likely, not proven.
+bool game_keeps_mem2_bottom(const std::string& id) {
+    return id_is(id, "RZD") || id_is(id, "SFY") || id_is(id, "SFK");
+}
 
 // Ghostbusters' SDK: the runtime's code at the top of MEM2 stopped it at
 // its first disc read (Dolphin: an instruction fetch from 0x93572248), so

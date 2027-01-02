@@ -83,6 +83,10 @@ void test_protected() {
     EXPECT_TRUE(game_keeps_mem2_bottom("RZDE01"));
     EXPECT_TRUE(game_keeps_mem2_bottom("RZDP01"));
     EXPECT_TRUE(game_keeps_mem2_bottom("RZDJ01"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFYPAF"));  // Family Party: 90 Great Games Party Pack
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFYEG9"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFKPAF"));  // Family Party: Fitness Fun
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFKEG9"));
     EXPECT_FALSE(game_clears_mem1_top("RZDE01"));
     EXPECT_FALSE(game_keeps_mem2_bottom("RB4E08"));
     EXPECT_FALSE(game_keeps_mem2_bottom("GZ2E01"));  // the GameCube version
