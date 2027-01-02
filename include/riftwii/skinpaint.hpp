@@ -77,5 +77,11 @@ void paint_linen(Canvas& out);
 // A notice's sign, 28 x 28: news ("i" on the accent) or an error ("!" on
 // the warning colour).
 void paint_notice_icon(const Theme& theme, bool error, Canvas& out);
+// The D-pad's highlight behind a round button whose picture is `size` on
+// screen (80, 48 or 40): the accent's ring just outside the rim, the theme's
+// glow fading out from it, clear within. `size` + 2 * kRoundFocusMargin
+// square. Painted at each size, so the ring is as thick round small buttons.
+constexpr int kRoundFocusMargin = 8;
+void paint_round_focus(const Theme& theme, int size, Canvas& out);
 
 }  // namespace riftwii
