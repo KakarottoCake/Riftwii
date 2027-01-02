@@ -763,6 +763,14 @@ void test_codes_write_over() {
     EXPECT_TRUE(over(Bytes{0x00, 0xD0, 0xC0, 0xDE, 0x00, 0xD0, 0xC0, 0xDE}));
     // Through a pointer (48, then 14): the list alone can't say where.
     EXPECT_FALSE(over(gct({0x48000000u, 0x80001800u, 0x14000010u, 0x00000001u})));
+
+    // A whole function of ours, 16 words: its last word counts, the words on either side don't.
+    const auto over_function = [](const Bytes& list) {
+        return codes_write_over(list.data(), list.size(), 0x801D8F50u, 64);
+    };
+    EXPECT_TRUE(over_function(gct({0x041D8F50u, 0x60000000u})));
+    EXPECT_TRUE(over_function(gct({0x28500000u, 0x00000800u, 0x041D8F8Cu, 0x60000000u, 0xE0000000u, 0x80008000u})));
+    EXPECT_FALSE(over_function(gct({0x041D8F4Cu, 1u, 0x041D8F90u, 1u})));
 }
 
 void test_codes_writing_into() {

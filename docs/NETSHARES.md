@@ -104,10 +104,148 @@ The settings file is not added to problem reports.
 - **Windows and Samba:** use an account with read access to the share.
   Modern Windows normally disables guest access. The pinned usmb2 client
   uses NTLMv2 and negotiates the SMB 3.0 dialect of the SMB2 protocol
-  family. Servers that require SMB signing or encryption are unsupported;
-  a server advertising only SMB 2.0/2.1 is also unsupported. User names
+  family. Servers that require encryption are unsupported, and so is a
+  server advertising only SMB 2.0/2.1. User names
   and passwords are limited to 31 ASCII bytes each. Domain authentication
   and non-ASCII credentials are not supported in this pass.
+- **macOS:** turn on SMB in the File Sharing options and tick the account
+  under Windows File Sharing there; without the tick a right password is
+  refused too. macOS is stricter about the login message than Samba:
+  `vendor-usmb2/ntlm.c` was changed to send its flags in the right place
+  and the time the Mac gave.
+  A refused login's error code from the server is in `session.log`.
+- **SMB signing** (Windows 11 Pro, Enterprise and Education since 24H2
+  require it, issue #715): the menu signs every request and checks every
+  reply's signature whenever the server requires signing, with SMB 3.0's
+  AES-CMAC ([MS-SMB2] 3.1.4.1). The key comes from the NTLMv2 login's
+  session key, with key exchange when the server asks for it ([MS-NLMP]
+  3.1.5.1.2), through SMB 3.0's key derivation (3.1.4.2:
+  SP 800-108 with HMAC-SHA256, label `SMB2AESCMAC`, context `SmbSign`).
+  A server that doesn't require signing gets the same unsigned exchange
+  as before. A reply with a wrong or missing signature closes the
+  connection and says so in the log; an unsigned *error* reply on a
+  signed session is reported as that, with its status. A guest or
+  anonymous login has no key: Samba lets it on unsigned, while Windows
+  refuses it. Only LOGON_FAILURE after a guest login gets the signing
+  diagnostic (the server requires signing and needs a user name and
+  password). ACCESS_DENIED at TREE_CONNECT after such a login may be the
+  share's permissions as well as the missing signature, so it stays the
+  "access denied" result and its error names both causes; any other
+  status (a wrong share name, say) gets its ordinary error. A session that asks for encryption
+  (`ENCRYPT_DATA` in the SESSION_SETUP reply) is refused with a clear
+  message. The limits, so that nothing here is read as more than it is:
+  - Whether signing is required comes from the SecurityMode of the
+    NEGOTIATE reply, which is itself unsigned, so a party that can alter
+    that one reply can make the menu not sign (and accept unsigned
+    replies). usmb2 offers only the 3.0 dialect, so there is no 3.1.1
+    pre-authentication integrity hash to protect the negotiation; the
+    client negotiates SMB 3.0 only (so a server that speaks only 3.0.2
+    cannot be used), and refuses signing with any reply dialect other than
+    3.0 (0x0300); 3.0.2 (0x0302) shares the key derivation and is
+    accepted only defensively.
+  - Replies are matched to their request by the command and the
+    MessageId the client checks in its frame reader, and by the
+    signature once the session is signed; there is no separate table of
+    outstanding requests, and an interim STATUS_PENDING reply (never
+    signed, [MS-SMB2] 3.3.4.2) is skipped without a check.
+  - The signature is checked on the final SESSION_SETUP reply and on
+    every reply after it; the earlier NEGOTIATE and SESSION_SETUP
+    replies of the login are not covered by it.
+  - The random key of the key exchange comes from the TLS entropy pool on
+    the Wii (started by the
+    first take when the menu hasn't started it, as in a test build's
+    autorun). The Wii has no random source of its own: the pool is
+    seeded from the card's seed file (`sd:/riftwii/seed.bin`, renewed at
+    every take, or tried again a minute after a renewal that had to keep
+    the files as they were; 32 bytes of seed, plus a 4-byte `RWQ1` mark only when
+    the pool that wrote it had a source nobody outside the Wii could
+    guess, so an unmarked file, an old one or one made from the clock
+    and the console's ID alone, is stirred in but doesn't count as a
+    source; a refresh is written to `seed.new`, re-read and renamed
+    over; the start takes the best whole seed of `seed.bin`, `seed.tmp`,
+    `seed.new` and `seed.alt` (the second staging name, used while `seed.new` is unreadable and no whole marked seed exists, so that file is never written into or removed before then), a marked one before an unmarked one, and a marked or
+    unreadable file is never overwritten or deleted before a whole marked
+    one has been written and re-read; an unreadable `seed.tmp`, `seed.new` or `seed.alt` is removed once `seed.bin` is a whole marked seed, and until then keeps unmarked refreshes from replacing anything), the console's
+    network connections and paired Wii Remotes (the two settings that
+    count as sources), its nickname (stirred in, but guessable, so not a
+    source), its ID and the clock, and stirred with the Wii Remotes'
+    input while the menu runs. When neither a marked seed file nor a
+    saved network connection or paired remote could be read, so that only
+    the clock, the ID and perhaps the nickname went in (the answer holds
+    until RiftWii restarts), the login fails with "there were no random
+    numbers for the SMB login's key exchange" rather than send a key that
+    could be guessed.
+  - The limit of those sources, accepted for now: they keep the key from
+    a stranger elsewhere, not from someone close by. The paired Wii
+    Remotes are known by their Bluetooth addresses, which go out over the
+    air, and anyone on the same Wi-Fi knows the key in its network
+    connection. Someone already on the share's network who also learns
+    these, and the clock to within seconds, could work out the key
+    exchange's random key, then the session key and the signing key.
+    The seed file only helps once a pool seeded this way has written it.
+    The `RWQ1` mark is new with this change, so no earlier RiftWii
+    release wrote a marked seed file. Going back to an older release
+    rewrites the seed file as 32 bytes, which drops the mark: the next start
+    of this one still mixes the seed in, but counts it as a source only once
+    a boot with a Wii Remote or console source has written a marked one
+    again.
+  The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
+  the key derivation) and `src/net/netshare_ntlm.c` (the session key),
+  used by `netshare_client.cpp`'s exchange. Signing stays outside usmb2.
+  **Playing** a game from such a server works too: the menu hands the
+  signing key over with the connection, and the loader puts two things in
+  the runtime's data area in MEM2, only for a signing share: the CMAC's
+  table, round keys and subkeys, built once (1,280 bytes), and the code
+  that signs and checks (`runtime/rtsign.c` with the CMAC of
+  `runtime/rtaes.c`, its own position-independent blob
+  `riftwii_sign.bin`, 1,440 bytes). The RVZ runtime in MEM1
+  (`runtime/rtnet.c`) only calls it: once for each READ it builds, which
+  it signs, and once for each piece of a reply that lands, before it is
+  counted. A game built with a 2009 or later SDK maps MEM2 for data
+  only (New Super Mario Bros. Wii stopped at its first read), so before
+  each signed READ the runtime reads the IBATs back (BATs 4 to 7 only
+  when HID4's SBE bit, which they need, is set). When a valid one maps
+  the code, nothing changes: Resident Evil 4's older SDK maps MEM2's top,
+  where the code is in that launch, with IBAT7. When none does, IBAT4 or
+  IBAT7 gets DBAT4's or DBAT7's mapping, whichever maps the code, if that
+  IBAT is off, as the older SDKs set it. When nothing can map it, the
+  READ is not sent and fails as on a broken connection, so the game gets
+  a read error instead of crashing, and the runtime's state keeps the
+  reason (`net.status` = `RTNET_ERR_SIGN_CODE`). The header goes into the
+  reply's CMAC with its signature field zeroed, then the bytes before the
+  data, the data and the tail, and the signature is checked as the last
+  byte comes in. **The data reaches the game's buffer before that
+  check**: it is received straight into place as it arrives, and only the
+  reply's last byte completes the signature. A reply that fails the check
+  fails its READ and breaks the game's connection (every later read fails
+  too), so the game never gets a success for those bytes, but the buffer
+  may hold them. Every final reply must be signed, an error reply
+  included (MS-SMB2 3.2.5.1.3): a signed error is checked like any other
+  reply (an async-header final reply too), all of it, and its status is
+  given out only once the signature has checked; an unsigned one breaks
+  the connection as a bad signature rather than being trusted for its
+  status. Only interim replies (STATUS_PENDING with the async flag) are
+  skipped unchecked; a synchronous STATUS_PENDING is a final reply and
+  must be signed. A read-ahead is never
+  dropped part-way through its reply (it completes, or the connection
+  breaks), a READ is never sent while an earlier reply is still coming in
+  (the read and the read-ahead share the one connection in turn; the host
+  build of `rtnet_begin_read` refuses such a READ, so the tests would
+  catch a change that broke it), and every request, a re-sent one too, is
+  signed afresh, so no byte goes around the CMAC. A server that doesn't require signing gets
+  the same READs as before, and the RVZ runtime in MEM1 is about 540
+  bytes larger for the two calls, the IBAT check and the signed error
+  replies taken whole.
+  What counts is whether the session signs, not what the server
+  announced: a server that announces required signing but lets a guest
+  read unsigned (Samba can) also lets that guest play, as the guest has
+  no key to sign with and the server chose to allow it. Once a session
+  of a Play has signed, an unsigned one is refused for the rest of that
+  Play, before anything of the image is read over it, whichever cIOS
+  slot is tried next.
+  The same goes for one that a signing check stopped (a wrong or missing
+  signature, say), but not for a refusal over encryption alone or for a
+  guest login the server refused.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS
@@ -309,6 +447,10 @@ Limits:
   repeated interim replies and empty directory pages are bounded too.
 - Four clients can be connected at once. Each client belongs to one
   thread. Share operations are read-only; no server files are changed.
+- Don't change a game's image on the server while it is being played. The
+  file is checked again when the game's own connection opens it, not after
+  that, and the open lets others write to it. A signature shows that the
+  server sent the data, not that the image is still the same one.
 - NFS file handles are at most 64 bytes. RPC replies use one record
   fragment and the requested TYPE, SIZE and TIME_MODIFY attributes.
 
@@ -328,8 +470,9 @@ written as in `shares.txt`, and the path is relative to its folder (no
 spaces). The line is logged without its address.
 
 A local test server: Samba and the kernel NFS server in WSL (Ubuntu), one
-read-only folder shared by both, a Samba user with `server signing =
-disabled`, and an export with `ro,insecure,all_squash`. Dolphin reaches
+read-only folder shared by both, a Samba user (`server signing =
+mandatory` checks the signing, the menu's and the game's; `disabled`
+checks the unsigned exchange), and an export with `ro,insecure,all_squash`. Dolphin reaches
 WSL at its own address (`ip -4 addr show eth0` inside WSL), not
 `localhost`, where Windows' own SMB server answers on port 445. Newer
 Super Mario Bros. Wii reached its title demo this way in Dolphin's d2x

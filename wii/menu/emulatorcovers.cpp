@@ -17,6 +17,7 @@
 #include "httpmem.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "netsock.hpp"
 #include "online.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/coverart.hpp"
@@ -117,6 +118,29 @@ bool MissFresh(const std::string& id, EmulatorArtMissSource source, const std::s
     std::string text;
     return ReadTextFile(MissPath(id, source), text, 256) &&
            emulator_art_miss_fresh(text, identity, std::time(nullptr));
+}
+
+// Whether a source of this game's pictures has no note, or one too old.
+bool SourceDue(const CoverGame& game, bool steamgrid) {
+    if (!game.covers.empty() && !MissFresh(game.id, EmulatorArtMissSource::Libretro, game.covers)) return true;
+    std::string key;
+    return steamgrid && ReadSteamGridKey(key) &&
+           !MissFresh(game.id, EmulatorArtMissSource::SteamGrid, digest_key(key));
+}
+
+// The notes being read on the network's thread (StartEmulatorNoteCheck).
+// The menu's thread touches these only while no job runs.
+struct NoteCheck {
+    bool pending = false;
+    std::vector<std::string> ids, due;
+};
+NoteCheck g_noteCheck;
+
+void RunNoteCheck() {
+    for (const std::string& id : g_noteCheck.ids) {
+        CoverGame game;
+        if (FindGame(id, game) && SourceDue(game, game.steamgrid)) g_noteCheck.due.push_back(id);
+    }
 }
 
 bool RememberMiss(const std::string& id, EmulatorArtMissSource source, const std::string& identity,
@@ -512,16 +536,50 @@ bool EmulatorCoverWanted(const std::string& id) {
     CoverGame game;
     if (!FindGame(id, game) || !Settings().online || !Settings().emulator_covers) return false;
     if (ArtFileThere(CoverPath(id))) return false;
-    if (!game.covers.empty() && !MissFresh(id, EmulatorArtMissSource::Libretro, game.covers)) return true;
-    std::string key;
-    return Settings().steamgrid_covers && ReadSteamGridKey(key) &&
-           !MissFresh(id, EmulatorArtMissSource::SteamGrid, digest_key(key));
+    return SourceDue(game, Settings().steamgrid_covers);
+}
+
+EmulatorCoverAsk AskEmulatorCover(const std::string& id, bool steamgrid_key) {
+    CoverGame game;
+    if (!FindGame(id, game) || !Settings().online || !Settings().emulator_covers) return EmulatorCoverAsk::No;
+    if (ArtFileThere(CoverPath(id))) return EmulatorCoverAsk::No;
+    bool noted = false;
+    if (!game.covers.empty()) {
+        if (!ArtFileThere(MissPath(id, EmulatorArtMissSource::Libretro))) return EmulatorCoverAsk::Wanted;
+        noted = true;
+    }
+    if (steamgrid_key) {
+        if (!ArtFileThere(MissPath(id, EmulatorArtMissSource::SteamGrid))) return EmulatorCoverAsk::Wanted;
+        noted = true;
+    }
+    return noted ? EmulatorCoverAsk::CheckNotes : EmulatorCoverAsk::No;
+}
+
+bool StartEmulatorNoteCheck(const std::vector<std::string>& ids) {
+    if (ids.empty() || g_noteCheck.pending || NetBackgroundBusy()) return false;
+    g_noteCheck.ids = ids;
+    g_noteCheck.due.clear();
+    g_noteCheck.due.reserve(ids.size());
+    g_noteCheck.pending = NetRunInBackground(RunNoteCheck, false, false);
+    return g_noteCheck.pending;
+}
+
+bool TakeEmulatorNoteCheck(std::vector<std::string>& due) {
+    if (!g_noteCheck.pending || NetBackgroundBusy()) return false;
+    NetWaitForBackground();
+    due = std::move(g_noteCheck.due);
+    g_noteCheck = NoteCheck{};
+    return true;
 }
 
 void ForgetEmulatorCoverMiss(const std::string& id) {
     if (!emulator_cover_id(id) && !emulator_banner_id(id)) return;
-    std::remove(MissPath(id, EmulatorArtMissSource::Libretro).c_str());
-    std::remove(MissPath(id, EmulatorArtMissSource::SteamGrid).c_str());
+    // "Download missing covers" comes here for every game listed, most of
+    // them without a note: inside its ArtFolderLook those cost nothing.
+    for (const auto source : {EmulatorArtMissSource::Libretro, EmulatorArtMissSource::SteamGrid}) {
+        const std::string path = MissPath(id, source);
+        if (ArtFileThere(path)) std::remove(path.c_str());
+    }
 }
 
 bool ReadEmulatorLocalCover(const std::string& id, std::vector<std::uint8_t>& file) {

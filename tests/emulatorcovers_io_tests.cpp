@@ -16,6 +16,7 @@
 
 #include "loadersettings.hpp"
 #include "httpmem.hpp"
+#include "netsock.hpp"
 #include "online.hpp"
 #include "textfile.hpp"
 #include "riftwii/emulatorart.hpp"
@@ -39,6 +40,8 @@ unsigned recovery_list_checks = 0;
 unsigned retry_match_calls = 0;
 bool libretro_recovered = false;
 std::string logs;
+bool background_busy = false;
+void (*background_job)() = nullptr;
 std::vector<std::uint8_t> picture;
 const std::string key = "Example_0123456789-CaseSensitive";
 const std::string found = "emu-" + std::string(64, 'a');
@@ -156,6 +159,53 @@ void prepare() {
     EXPECT(logs.find(key) == std::string::npos);
 }
 
+// What Home asks for every game at once: answered without opening a note,
+// which the check on the network's thread then reads (issue #970).
+void ask_all_at_once() {
+    EXPECT(AskEmulatorCover(found, true) == EmulatorCoverAsk::No);
+    EXPECT(AskEmulatorCover("emu-" + std::string(64, 'f'), true) == EmulatorCoverAsk::No);  // not in the catalog
+    EXPECT(AskEmulatorCover(transient, true) == EmulatorCoverAsk::Wanted);
+    EXPECT(AskEmulatorCover(transient, false) == EmulatorCoverAsk::No);  // it has no other source
+    EXPECT(AskEmulatorCover(missing, true) == EmulatorCoverAsk::CheckNotes);
+    EXPECT(AskEmulatorCover(emulator_banner_key(missing, true), true) == EmulatorCoverAsk::CheckNotes);
+    // A source switched on since has no note yet.
+    EXPECT(AskEmulatorCover(libretro_missing, false) == EmulatorCoverAsk::CheckNotes);
+    EXPECT(AskEmulatorCover(mirror_retry, false) == EmulatorCoverAsk::Wanted);
+    Settings().emulator_covers = false;
+    EXPECT(AskEmulatorCover(transient, true) == EmulatorCoverAsk::No);
+    Settings().emulator_covers = true;
+
+    std::vector<std::string> due;
+    EXPECT(!TakeEmulatorNoteCheck(due));
+    EXPECT(!StartEmulatorNoteCheck({}));
+    background_busy = true;
+    EXPECT(!StartEmulatorNoteCheck({missing}));
+    background_busy = false;
+    EXPECT(StartEmulatorNoteCheck({missing, libretro_missing, mirror_first}));
+    EXPECT(!StartEmulatorNoteCheck({missing}));  // one at a time
+    background_busy = true;
+    EXPECT(!TakeEmulatorNoteCheck(due));
+    background_busy = false;
+    background_job();
+    EXPECT(TakeEmulatorNoteCheck(due));
+    // Both notes are fresh. The one about a source in the old form is not.
+    EXPECT(due == std::vector<std::string>{mirror_first});
+    EXPECT(!TakeEmulatorNoteCheck(due));
+}
+
+// "Download missing covers" forgets the notes, and nothing else.
+void forget_notes() {
+    const std::string note = emulator_art_miss_path(missing, "steamgrid");
+    EXPECT(fs::exists(note));
+    ForgetEmulatorCoverMiss(missing);
+    EXPECT(!fs::exists(note));
+    ForgetEmulatorCoverMiss(missing);
+    EXPECT(fs::exists(emulator_art_cache_path(found)));
+    EXPECT(AskEmulatorCover(missing, true) == EmulatorCoverAsk::Wanted);
+    fetch(missing, CoverFetch::NotFound);
+    EXPECT(fs::exists(note));
+}
+
 void restart() {
     EXPECT(SteamGridKeyFound());
     for (const auto& id : {found, emulator_banner_key(found), emulator_banner_key(found, true)}) {
@@ -245,6 +295,13 @@ namespace riftwii::wii {
 LoaderSettings& Settings() {
     static LoaderSettings settings;
     return settings;
+}
+bool NetBackgroundBusy() { return background_busy; }
+void NetWaitForBackground() {}
+bool NetRunInBackground(void (*job)(), bool, bool run_here) {
+    EXPECT(!run_here);  // never on the menu's thread
+    background_job = job;
+    return true;
 }
 bool DriveScanDone() { return true; }
 // artfolder.cpp's listing cache (Wii threads only): outside a look it asks
@@ -402,6 +459,8 @@ int main(int argc, char** argv) {
     if (std::string(argv[1]) == "prepare") {
         prepare();
         prepare_mirror();
+        ask_all_at_once();
+        forget_notes();
         cut_off_picture();
     } else if (std::string(argv[1]) == "restart") {
         restart();

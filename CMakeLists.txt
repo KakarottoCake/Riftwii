@@ -6,8 +6,8 @@ cmake_minimum_required(VERSION 3.20)
 # after it adds the number of commits since that release (2610-123 is 123
 # commits on). Makefile.wii counts them from RIFTWII_BASE_TAG, the release's
 # git tag. A new release: its YYMM here and its tag there (then -0 builds).
-project(Riftwii VERSION 2612 LANGUAGES C CXX)
-set(RIFTWII_BASE_TAG "v2611-361")
+project(Riftwii VERSION 2701 LANGUAGES C CXX)
+set(RIFTWII_BASE_TAG "v2612-1679")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -62,7 +62,7 @@ target_compile_options(zstddec PRIVATE -w)
 # The resident runtime is built with its RVZ code (RT_RVZ): the tests cover
 # both blobs' logic, and without an RVZ state the RVZ code stays out of the
 # way. Its Zstandard is the host library here.
-add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c runtime/rtwnet.c
+add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtsign.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c runtime/rtwnet.c
     runtime/resident/rt_hook.c runtime/resident/rt_zstd.c runtime/vsd/vsd_hook.c runtime/gc/gc_rvz.c)
 target_sources(riftwii_runtime PRIVATE runtime/rtbytes.h runtime/rtppc.h)
 target_include_directories(riftwii_runtime PUBLIC runtime runtime/resident runtime/vsd PRIVATE vendor-zstd runtime/gc)
@@ -86,10 +86,14 @@ target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motion
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
 
-target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp)
+target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
 target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
+# netshare_ntlm.c calls back into the share client (its random source and
+# session key), so linkers that read static libraries once, in order (GNU
+# ld), need riftwii again after netshare_vendor.
+target_link_libraries(netshare_vendor INTERFACE riftwii)
 if(WIN32)
     target_link_libraries(riftwii PRIVATE ws2_32)
 endif()
@@ -256,7 +260,7 @@ if(BUILD_TESTING)
     # Offline tool tests and host harnesses for the GameCube loader.
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes waitfor)
+        foreach(suite app_list channel_package ci_jobs ingame_mem1 issue_triage mod_list release_notes sd_buffer waitfor)
             add_test(NAME ${suite} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/${suite}_tests.py)
         endforeach()
         add_test(NAME save_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_save_list.py)
@@ -636,7 +640,211 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
-    foreach(suite gclan meet roomlist menuheap usbscan timetext mem2ledger playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache vsdbuildcache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel channelchecks wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot padseg sdhcdriver netlobby netcrypt netplayconfig padlayout)
+    # One suite a line, so that two branches that each add one rarely clash:
+    # put a new one next to related ones rather than at the end.
+    foreach(suite
+        gclan
+        meet
+        roomlist
+        menuheap
+        usbscan
+        timetext
+        mem2ledger
+        playerorder
+        dlcfiles
+        netshare
+        smbsign
+        seedfile
+        ctgprsave
+        dnsquery
+        applist
+        appcatalog
+        httpchunk
+        foldernames
+        homelist
+        imagecache
+        vsdbuildcache
+        disccache
+        patch
+        overlay
+        apply
+        expand
+        mempatch
+        launch
+        compat
+        fst
+        disc
+        redirect
+        fat32
+        ntfs
+        titles
+        canvas
+        usbgame
+        wbfspart
+        wfs
+        wfstitle
+        rtfat
+        rtfs
+        dol
+        hook
+        riifs
+        extras
+        gcad
+        hidconfig
+        hidimport
+        builtinpads
+        png
+        shot
+        rvz
+        codebuild
+        qrcode
+        report
+        gamefault
+        rtfaultstack
+        vsd
+        vsdblob
+        gxpatches
+        ctgpconfig
+        ctgparena
+        ctgpapply
+        ctgpefa
+        ctgpfat
+        ctgpfields
+        ctgpfiles
+        ctgpdsa
+        ctgphash
+        ctgpimage
+        ctgplaunch
+        ctgpmmu
+        ctgppackages
+        ctgpsign
+        ctgptables
+        ctgpupdate
+        ctgphashupdate
+        ctgpchain
+        ctgppackwrite
+        ctgppending
+        timeleft
+        ctgpjournal
+        ctgpcheck
+        ctgphashlookup
+        ctgpstage2
+        ctgpyaz0
+        theme
+        riitag
+        sysfont
+        brfnt
+        vsdparts
+        vsdbuild
+        modart
+        bnr
+        bnrsound
+        themepack
+        d2xversion
+        nandcheck
+        offlinegames
+        casecolour
+        extrasbudget
+        wpadlog
+        gametdb
+        pro
+        vcdiff
+        gcoverlay
+        gccard
+        gccrash
+        gclayout
+        gcload
+        gcclock
+        gcbanner
+        gcrvz
+        gcports
+        gccontrols
+        sharednand
+        emunand
+        nandchannel
+        channelchecks
+        wadfile
+        contentbin
+        homeorder
+        homeinput
+        profiles
+        namekeys
+        gcvideo
+        gcfont
+        gcreset
+        gcprograms
+        gctgc
+        gcexi
+        gctri
+        gcvolume
+        gcaram
+        stash
+        plugin
+        gcrequest
+        gcmempatch
+        gcexecpacks
+        gcgcad
+        gcdsp
+        gcreal
+        osrestart
+        rtrestart
+        textlines
+        appmeta
+        homebrewmatch
+        themebrowse
+        gcdisc
+        ghcheats
+        menufont
+        cardvolume
+        returnstub
+        padleave
+        channelupdate
+        sdhotplug
+        sdwrite
+        wiisound
+        nandlist
+        ratingmark
+        parental
+        musiclist
+        menumotion
+        streamformat
+        emulatorfile
+        emulatorart
+        emulatorbanner
+        picturepick
+        wiiflowplugin
+        codemods
+        modcover
+        homechord
+        discdump
+        gamepage
+        rtzstd
+        vsdra
+        gcstorage
+        gcstate
+        padcal
+        hbmsearch
+        padhome
+        miidb
+        codescan
+        gcwii
+        padnative
+        rtnet
+        rtaes
+        padplace
+        codeledger
+        classicroute
+        padfeatures
+        priiloaderboot
+        padseg
+        sdhcdriver
+        netlobby
+        netcrypt
+        netplayconfig
+        padlayout
+        barfocus
+        gcbt
+    )
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "netcrypt")
@@ -664,13 +872,19 @@ if(BUILD_TESTING)
             target_link_libraries(${suite}_tests PRIVATE ZLIB::ZLIB)
         endif()
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage")
+        if(suite STREQUAL "gcload" OR suite STREQUAL "gccrash" OR suite STREQUAL "gcrvz" OR suite STREQUAL "gcports" OR suite STREQUAL "gccontrols" OR suite STREQUAL "gcvideo" OR suite STREQUAL "gcgcad" OR suite STREQUAL "gcexi" OR suite STREQUAL "gctri" OR suite STREQUAL "gcvolume" OR suite STREQUAL "gctgc" OR suite STREQUAL "gcdisc" OR suite STREQUAL "gcprograms" OR suite STREQUAL "gcstorage" OR suite STREQUAL "gcstate" OR suite STREQUAL "gcbt")
             target_include_directories(${suite}_tests PRIVATE runtime/gc)
         endif()
         # The adapter's ports in a GameCube game: its port-filling half
         # (the rest talks to IOS and is built for the Wii only).
         if(suite STREQUAL "gcgcad")
             target_sources(${suite}_tests PRIVATE runtime/gc/gc_gcad.c)
+        endif()
+        # The Wii Remotes' Bluetooth driver against a made-up controller.
+        # RT_TARGET_PPC declares its entry points; no PowerPC code is run.
+        if(suite STREQUAL "gcbt")
+            target_sources(${suite}_tests PRIVATE runtime/gc/gc_bt.c)
+            target_compile_definitions(${suite}_tests PRIVATE RT_TARGET_PPC)
         endif()
         if(suite STREQUAL "hidimport")
             # Exercise the Wii file reader with a mock USB volume as well.

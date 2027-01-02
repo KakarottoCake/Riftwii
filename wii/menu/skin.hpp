@@ -70,6 +70,10 @@ const Tex& DiscCase3d();
 const Tex& ButtonIcon(const std::string& button, int size);
 extern Tex discShadow;                   // 96x96 round soft shadow (riftwii::paint_disc_shadow)
 extern Tex capsule9;                     // 48x48 outlined black capsule, nine-sliced
+// The D-pad's highlight behind a round button `size` across (80, 48 or 40:
+// riftwii::paint_round_focus), drawn about the button's middle; nullptr for
+// another size.
+const Tex* RoundFocus(int size);
 // A theme with home_menu = ios6 (HomeIos6): the HOME Menu's red button,
 // its Close and the linen behind it.
 extern Tex homeBtnDanger, homeBtnDangerOver;  // 264x88, as homeBtn

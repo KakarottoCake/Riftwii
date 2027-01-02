@@ -51,6 +51,7 @@ riftwii::wii::GcImage image_of(const rwp_gc_launch& request) {
     image.screen_offset_set = request.screen_offset_set != 0;
     image.screen_offset = request.screen_offset;
     image.volume_boost_db = request.volume_boost_db;
+    image.save_states = request.save_states != 0;
     image.exec = request.exec != 0;
     image.exec_dol = request.exec_dol;
     image.exec_restart = request.exec_restart;

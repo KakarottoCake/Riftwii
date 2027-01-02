@@ -592,6 +592,8 @@ non-NTSC paths and other game regions keep their own behavior.
   only channel 0 device 0 is answered by the card image.
 - `gc_rvz.c` (the RVZ build, `riftwii_gc_rvz.bin`): the disc read from an
   RVZ, a group at a time ([RVZ.md](RVZ.md#gamecube-games)).
+- `gc_state_game.h` (with `gc_state.h`, `gc_pack.h` and `gc_list.h`): save states, off by
+  default ([SAVESTATES.md](SAVESTATES.md)).
 - `gc_entry.S`: the hooks' entry points.
 
 Disc reads, stream top-ups and heartbeat storage work share a cooperative
@@ -1015,7 +1017,7 @@ The menu reserves no pool in the game's memory map (see [MEMORY.md](MEMORY.md#sh
 | Top of the game's MEM2 arena, Twilight Princess and two Family Party games | Only data: resident payload, RVZ state and buffers, optional SD pass-through state, pad state (including the controller stand-in, calibration and Reset block), screenshot state, crash state, then Wii Remote log state. Code stays at MEM1's arena top, with no veneers in the cheat list. Every reservation lowers `0x80003128`, leaves `0x80003124` unchanged and refuses to go below `0x91100000` or into the loader's live memory. Twilight Princess keeps `0x90000000`–`0x91100000` for itself regardless of its arena start (`game_keeps_mem2_bottom`). Family Party: 90 Great Games Party Pack cleared the pad code at the arena's start; how far it clears isn't known, so it and Fitness Fun get the same floor. |
 | `0x90000000`–`0x91000000` | A GameCube game's ARAM (in a GameCube game only) |
 | `0x91000000`–`0x91200000` | A GameCube game's memory card image (to `0x92061000` for the largest card, with its dirty-sector bitmap and its list of file pieces) |
-| After the memory card, about 75 KB (90 KB from an RVZ) | The GameCube blob's body: its code, the assembly behind the front's jumps and its context (`plan_gc_mem2` in `src/patching/gclayout.cpp`). The game's own OSInit leaves BAT4 alone, so MEM2 still runs code. Checked in Dolphin, still to be checked on a Wii |
+| After the memory card, about 100 KB (116 KB from an RVZ) | The GameCube blob's body: its code, the assembly behind the front's jumps and its context (`plan_gc_mem2` in `src/patching/gclayout.cpp`). The game's own OSInit leaves BAT4 alone, so MEM2 still runs code. Checked in Dolphin, still to be checked on a Wii |
 | After the body, 1 MB | A GameCube game's data buffers: the SD bounce buffer, the I/O worker's stack and staging buffer, the disc audio ring, the trace record, the Wii Remotes' state, the crash screen (its card and the strip of glyphs the register dump is made from) and the disc runs (and an RVZ's reader) |
 | After the data buffers, 2 MB | A GameCube game from an RVZ: Zstandard's workspace, a group as stored, and two decoded groups (about 430 KB with 128 KiB chunks) |
 | From there to `0x92D00000` | A GameCube game's restart (Reset): the table of what MEM1 gets back, then MEM1's pieces as they were at the jump (the game's sections, BI2, the FST, low memory: about 4 MB for Super Mario Eclipse), and the 4 KB stack the blob puts them back on at the top |
@@ -1236,6 +1238,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/patches/*.xdelta` | Patch-only GameCube mods, built into `sd:/games/<ID>/` once |
 | `sd:/riftwii/gc/cards/<ID>.raw`, `shared.raw`, `shared-jp.raw`, `named/<name>.raw`, `named-jp/<name>.raw` | GameCube memory cards (a named card: `gc_named_card_path`) |
 | `sd:/riftwii/gc/saves/*.gci` | GameCube saves copied out, or to add to a card |
+| `sd:/riftwii/gc/states/<ID>.state` | A GameCube game's save state (41 MB, [SAVESTATES.md](SAVESTATES.md)) |
 | `sd:/riftwii/gc/backups/real/` | Explicit whole physical-card `.raw` backups, not pruned |
 | `sd:/riftwii/gc/dolphin/` | Dolphin's `GC` folder, copied whole (`USA/Card A/*.gci`, `MemoryCardA.USA.raw`...), for Bring your Dolphin saves (`gcimport.hpp`) |
 | `sd:/saves/`, `usb:/saves/` | Nintendont's memory cards (`<ID4>.raw`, `ninmem.raw`, `ninmemj.raw`, slot B names), read and never written, for Bring your Nintendont saves (`gc_nintendont_scan`, `gcimport.hpp`); a card is read into a MEM2 buffer, one at a time |

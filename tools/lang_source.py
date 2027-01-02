@@ -1144,11 +1144,11 @@ T = {
         "O relatório era grande demais, então algumas partes ficaram de fora.",
         "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.": (
-        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo.",
-        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（うまくいかないときはmclo.gsかpaste.c-net.org）、リンクを知っている人なら誰でも読めます。",
-        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o mclo.gs ou o paste.c-net.org se isso falhar, onde qualquer pessoa com o link pode lê-lo.",
-        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su mclo.gs o paste.c-net.org se non riesce, dove chiunque abbia il link può leggerla."),
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.": (
+        "Incluye los registros y ajustes de RiftWii, el registro del plugin ProMote o PadMote si lo hay, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a mclo.gs o paste.c-net.org si eso falla, donde cualquiera con el enlace puede leerlo.",
+        "RiftWiiのログと設定、ProMoteかPadMoteプラグインのログ（ある場合）、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（うまくいかないときはmclo.gsかpaste.c-net.org）、リンクを知っている人なら誰でも読めます。",
+        "Ele traz os registros e as configurações do RiftWii, o registro do plugin ProMote ou PadMote, se houver, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o mclo.gs ou o paste.c-net.org se isso falhar, onde qualquer pessoa com o link pode lê-lo.",
+        "Contiene i log e le impostazioni di RiftWii, il log del plugin ProMote o PadMote se c'è, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su mclo.gs o paste.c-net.org se non riesce, dove chiunque abbia il link può leggerla."),
     "RiftWii crashed last time": ("RiftWii se bloqueó la última vez", "前回RiftWiiがクラッシュしました", "O RiftWii travou da última vez", "L'ultima volta RiftWii si è bloccato"),
     "The game crashed last time": ("El juego se bloqueó la última vez", "前回ゲームがクラッシュしました", "O jogo travou da última vez", "L'ultima volta il gioco si è bloccato"),
     "The last launch failed": ("El último inicio falló", "前回の起動に失敗しました", "A última inicialização falhou", "L'ultimo avvio non è riuscito"),
@@ -2928,8 +2928,8 @@ KO = {
         "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
-        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "이곳에는 RiftWii의 로그와 설정, ProMote 또는 PadMote 플러그인의 로그(있는 경우), 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(실패 시 mclo.gs 또는 paste.c-net.org)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
     "RiftWii crashed last time":
         "지난번에 RiftWii가 충돌했음",
     "The game crashed last time":
@@ -4621,8 +4621,8 @@ FR = {
         "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
-        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien.",
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii, et celui du plugin ProMote ou PadMote s'il existe. Hébergé publiquement sur dpaste.com, ou sur mclo.gs ou paste.c-net.org en cas d'échec, pour être partagé via le lien.",
     "RiftWii crashed last time":
         "RiftWii a planté la dernière fois",
     "The game crashed last time":
@@ -6596,20 +6596,37 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "The Rift Store is back, with a new list of apps": ("La Rift Store ha vuelto, con una nueva lista de apps", "Rift Storeが新しいアプリ一覧で再開しました", "A Rift Store voltou, com uma nova lista de apps", "Il Rift Store è tornato, con una nuova lista di app"),
-    "Fewer downloads fail because of the Wii's clock": ("Menos descargas fallan por el reloj de la Wii", "Wiiの時計が原因のダウンロード失敗が減りました", "Menos downloads falham por causa do relógio do Wii", "Meno download falliscono per l'orologio della Wii"),
-    "Questions while a game starts can be read again": ("Las preguntas al iniciar un juego se leen de nuevo", "ゲーム起動中の質問がまた読めるようになりました", "As perguntas ao iniciar um jogo voltaram a ser legíveis", "Le domande all'avvio di un gioco si leggono di nuovo"),
+    "GameCube games can have save states (see Options)": ("Los juegos de GameCube tienen estados guardados (ver Opciones)", "ゲームキューブのゲームでステートセーブが使えます（オプション）", "Os jogos de GameCube têm estados salvos (veja Opções)", "I giochi GameCube hanno gli stati salvati (vedi Opzioni)"),
+    "The D-pad reaches every button in the menu": ("La cruceta llega a todos los botones del menú", "十字ボタンでメニューのすべてのボタンを選べます", "O direcional alcança todos os botões do menu", "La croce raggiunge tutti i pulsanti del menu"),
+    "Games start from Windows 11 and Mac shares too": ("Los juegos también se inician desde carpetas de Windows 11 y Mac", "Windows 11やMacの共有フォルダーからもゲームを起動できます", "Os jogos também iniciam de pastas do Windows 11 e do Mac", "I giochi partono anche da cartelle di Windows 11 e Mac"),
 })
 KO.update({
-    "The Rift Store is back, with a new list of apps": "Rift Store가 새 앱 목록으로 돌아왔습니다",
-    "Fewer downloads fail because of the Wii's clock": "Wii 시계 때문에 실패하는 다운로드가 줄었습니다",
-    "Questions while a game starts can be read again": "게임 시작 중 나오는 질문을 다시 읽을 수 있습니다",
+    "GameCube games can have save states (see Options)": "게임큐브 게임에서 상태 저장을 쓸 수 있습니다 (옵션)",
+    "The D-pad reaches every button in the menu": "십자 버튼으로 메뉴의 모든 버튼을 고를 수 있습니다",
+    "Games start from Windows 11 and Mac shares too": "Windows 11과 Mac 공유 폴더에서도 게임이 시작됩니다",
 })
 FR.update({
-    "The Rift Store is back, with a new list of apps": "Le Rift Store est de retour, avec une nouvelle liste d'apps",
-    "Fewer downloads fail because of the Wii's clock": "Moins de téléchargements échouent à cause de l'horloge",
-    "Questions while a game starts can be read again": "Les questions au lancement d'un jeu sont à nouveau lisibles",
+    "GameCube games can have save states (see Options)": "Les jeux GameCube ont des états sauvegardés (voir Options)",
+    "The D-pad reaches every button in the menu": "La croix atteint tous les boutons du menu",
+    "Games start from Windows 11 and Mac shares too": "Les jeux se lancent aussi depuis un partage Windows 11 ou Mac",
 })
+
+T.update({
+    "this SMB server needed signing earlier but does not use it now, so the game was not started": (
+        "este servidor SMB necesitaba firma antes, pero ahora no la usa, así que no se inició el juego",
+        "このSMBサーバーは先ほどは署名が必要でしたが、今は使っていないため、ゲームは起動しませんでした",
+        "este servidor SMB precisava de assinatura antes, mas agora não a usa, então o jogo não foi iniciado",
+        "questo server SMB prima richiedeva la firma ma ora non la usa, quindi il gioco non è stato avviato"),
+})
+MORE["ko"].update({
+    "this SMB server needed signing earlier but does not use it now, so the game was not started":
+        "이 SMB 서버는 앞서 서명이 필요했지만 지금은 사용하지 않아서 게임을 시작하지 않았습니다",
+})
+MORE["fr"].update({
+    "this SMB server needed signing earlier but does not use it now, so the game was not started":
+        "ce serveur SMB exigeait la signature auparavant mais ne l'utilise plus, donc le jeu n'a pas été lancé",
+})
+
 
 def escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
@@ -7757,6 +7774,23 @@ KO.update({
 })
 FR.update({
     "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin et libogc // fonctionnement de l'Adaptateur haut débit de la GameCube, pour le jeu en LAN ; consultés comme documentation, aucun code copié.",
+})
+
+# ProMote's behavior reference (GameCube games' Bluetooth), shown with the
+# other credits.
+T.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": (
+        "ProMote de yossariano, basado en fakemote de xerpi (GPL-2.0) // cómo se conecta en los juegos de GameCube un mando que se hace pasar por un mando de Wii; consultado como documentación, no se copió código.",
+        "ProMote：yossariano、元はxerpiのfakemote（GPL-2.0） // Wiiリモコンのかわりになるコントローラーが、ゲームキューブのゲームで接続する動きを参照しました。資料として読んだだけで、コードはコピーしていません。",
+        "ProMote de yossariano, baseado no fakemote de xerpi (GPL-2.0) // como um controle que se passa por um Wii Remote se conecta nos jogos de GameCube; consultado como documentação, nenhum código foi copiado.",
+        "ProMote di yossariano, basato su fakemote di xerpi (GPL-2.0) // come si collega nei giochi GameCube un controller che si presenta come un telecomando Wii; consultato come documentazione, nessun codice copiato.",
+    ),
+})
+KO.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": "ProMote(yossariano 제작, xerpi의 fakemote 기반, GPL-2.0) // Wii 리모컨을 대신하는 컨트롤러가 게임큐브 게임에서 연결되는 방식을 문서로 참고했습니다. 코드는 복사하지 않았습니다.",
+})
+FR.update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.": "ProMote de yossariano, issu de fakemote de xerpi (GPL-2.0) // connexion dans les jeux GameCube d'une manette qui se fait passer pour une télécommande Wii ; consulté comme documentation, aucun code copié.",
 })
 
 # The ES fallback's behavior reference, shown with the other credits.
@@ -12826,14 +12860,32 @@ FR.update({
         'Impossible d’enregistrer shares.txt. Vérifiez que la carte SD a de la place et permet l’écriture.',
 })
 
-T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = (
-    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir firma ni cifrado.',
-    'サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。',
-    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir assinatura ou criptografia.',
-    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza firma o cifratura obbligatorie.',
+T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = (
+    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir cifrado. Un servidor que exige firma también necesita un nombre de usuario y una contraseña.',
+    'サーバーがSMBを拒否したか、非対応の設定を要求しています。暗号化を必須にせず、SMB 3.0を許可する必要があります。署名を必須にするサーバーでは、ユーザー名とパスワードも必要です。',
+    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir criptografia. Um servidor que exige assinatura também precisa de um nome de usuário e uma senha.',
+    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza cifratura obbligatoria. Un server che richiede la firma ha bisogno anche di nome utente e password.',
 )
-KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다.'
-FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans signature ni chiffrement obligatoires.'
+KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다. 서명을 필수로 요구하는 서버에는 사용자 이름과 비밀번호도 필요합니다.'
+FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans chiffrement obligatoire. Un serveur qui exige la signature demande aussi un nom d’utilisateur et un mot de passe.'
+
+T["The server's signed replies could not be checked. See session.log."] = (
+    'No se pudieron comprobar las respuestas firmadas del servidor. Consulta session.log.',
+    'サーバーの署名付き応答を確認できませんでした。session.logを確認してください。',
+    'Não foi possível verificar as respostas assinadas do servidor. Consulte session.log.',
+    'Non è stato possibile verificare le risposte firmate del server. Consulta session.log.',
+)
+KO["The server's signed replies could not be checked. See session.log."] = '서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요.'
+FR["The server's signed replies could not be checked. See session.log."] = 'Les réponses signées du serveur n’ont pas pu être vérifiées. Consultez session.log.'
+
+T["This server's login needs random numbers the Wii could not get. See session.log."] = (
+    'La Wii no pudo obtener los números aleatorios que necesita el inicio de sesión de este servidor. Consulta session.log.',
+    'このサーバーのログインに必要な乱数をWiiが取得できませんでした。session.logを確認してください。',
+    'O Wii não conseguiu os números aleatórios de que o login deste servidor precisa. Consulte session.log.',
+    'Il Wii non è riuscito a ottenere i numeri casuali necessari per l’accesso a questo server. Consulta session.log.',
+)
+KO["This server's login needs random numbers the Wii could not get. See session.log."] = '이 서버 로그인에 필요한 난수를 Wii가 얻지 못했습니다. session.log를 확인하세요.'
+FR["This server's login needs random numbers the Wii could not get. See session.log."] = 'La Wii n’a pas pu obtenir les nombres aléatoires dont la connexion à ce serveur a besoin. Consultez session.log.'
 
 T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
     'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',
@@ -15155,8 +15207,8 @@ MORE["ru"] = {
         "Отчет был слишком большим, поэтому некоторые его части были исключены.",
     "Report sent":
         "Отчёт отправлен",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
-        "Он содержит журналы и настройки RiftWii, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его.",
+    "It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.":
+        "Он содержит журналы и настройки RiftWii, журнал плагина ProMote или PadMote, если он есть, выбор игры и пакеты, и какая консоль, IOS и контроллеры это. Он идет на dpaste.com, или на mclo.gs или paste.c-net.org, когда это не удается, где любой с его ссылкой может прочитать его.",
     "RiftWii crashed last time":
         "В прошлый раз произошёл сбой RiftWii",
     "The game crashed last time":
@@ -16563,12 +16615,12 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "The Rift Store is back, with a new list of apps":
-        "Rift Store снова работает, с новым списком программ",
-    "Fewer downloads fail because of the Wii's clock":
-        "Меньше загрузок срывается из-за часов Wii",
-    "Questions while a game starts can be read again":
-        "Вопросы при запуске игры снова можно прочитать",
+    "GameCube games can have save states (see Options)":
+        "В играх GameCube есть сохранения состояния (в настройках игры)",
+    "The D-pad reaches every button in the menu":
+        "Крестовиной можно выбрать любую кнопку меню",
+    "Games start from Windows 11 and Mac shares too":
+        "Игры запускаются и из папок Windows 11 и Mac",
     "Channel background":
         "Фон канала",
     "White":
@@ -18373,8 +18425,14 @@ MORE["ru"] = {
         "Размер shares.txt превышает 64 КиБ. Уменьшите файл на компьютере.",
     "Could not save shares.txt. Check that the SD card has room and can be written.":
         "Не удалось записать shares.txt. Проверьте свободное место на SD-карте и защиту от записи.",
-    "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.":
-        "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешить SMB 3.0 без обязательной подписи или шифрования.",
+    "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.":
+        "Сервер отказался от SMB или требует неподдерживаемых настроек. Он должен разрешать SMB 3.0 без обязательного шифрования. Если сервер требует подпись, нужны также имя пользователя и пароль.",
+    "The server's signed replies could not be checked. See session.log.":
+        "Не удалось проверить подписанные ответы сервера. Подробности в session.log.",
+    "This server's login needs random numbers the Wii could not get. See session.log.":
+        "Для входа на этот сервер нужны случайные числа, но Wii не смогла их получить. Подробности в session.log.",
+    "this SMB server needed signing earlier but does not use it now, so the game was not started":
+        "раньше этот сервер SMB требовал подпись, а теперь её не использует, поэтому игра не запущена",
     "The server accepted the login, but this user may not read the share. Check the share's permissions.":
         "Сервер принял логин, но этот пользователь может не прочитать акцию. Проверьте разрешения на акцию.",
     "The connection could not be set up. See session.log for details.":
@@ -18868,6 +18926,36 @@ MORE["ru"].update({
         "4:3 даёт полосы по бокам. Выберите «Как в игре», если в игре есть широкоэкранный режим.",
     "Uses the Wii U's own screen setting. Pick it if the game has a widescreen mode.":
         "Берёт настройку экрана Wii U. Выберите, если в игре есть широкоэкранный режим.",
+})
+
+MORE["ru"].update({
+    "ProMote by yossariano, from fakemote by xerpi (GPL-2.0) // how a controller that stands in for a Wii Remote connects in GameCube games, read as documentation; no code copied.":
+        "ProMote от yossariano, на основе fakemote от xerpi (GPL-2.0) // как в играх GameCube подключается контроллер, выдающий себя за пульт Wii; использовано как документация, код не копировался.",
+})
+
+# GameCube games' Save states (runtime/gc/gc_state.h).
+T.update({
+    'Save states': ('Estados guardados', 'ステートセーブ', 'Estados salvos', 'Stati salvati'),
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.': (
+        'En el juego, mantén L, R, Z y Abajo un momento para guardar, o L, R, Z y Arriba para volver.',
+        'ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。',
+        'No jogo, segure L, R, Z e Baixo por um momento para salvar, ou L, R, Z e Cima para voltar.',
+        'Nel gioco, tieni premuti L, R, Z e Giù per un momento per salvare, o L, R, Z e Su per tornare.'),
+})
+MORE["ko"].update({
+    'Save states': '상태 저장',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        '게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다.',
+})
+MORE["fr"].update({
+    'Save states': 'États sauvegardés',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        'En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir.',
+})
+MORE["ru"].update({
+    'Save states': 'Сохранения состояния',
+    'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
+        'В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться.',
 })
 
 if __name__ == "__main__":

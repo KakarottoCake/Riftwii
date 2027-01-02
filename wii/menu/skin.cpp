@@ -387,6 +387,10 @@ Tex layoutIcons[6];
 Tex card9;
 Tex dropShadow9;
 Tex discShadow;
+namespace {
+constexpr int kRoundFocusSizes[3] = {80, 48, 40};
+Tex g_roundFocus[3];
+}  // namespace
 Tex channelFrame9, channelFrameOver9, channelCard9, channelCardOver9;
 Tex label9;
 
@@ -534,6 +538,10 @@ void Init() {
         dropShadow9 = Upload(c);
         paint_disc_shadow(MenuTheme(), c);
         discShadow = Upload(c);
+        for (int k = 0; k < 3; ++k) {
+            paint_round_focus(MenuTheme(), kRoundFocusSizes[k], c);
+            g_roundFocus[k] = Upload(c);
+        }
         SetChannelCorners(riftwii::wii::Settings().channel_corners);
         paint_label9(MenuTheme(), c);
         label9 = Upload(c);
@@ -557,6 +565,13 @@ void Init() {
         }
     }
     g_ready = true;
+}
+
+const Tex* RoundFocus(int size) {
+    for (int k = 0; k < 3; ++k) {
+        if (kRoundFocusSizes[k] == size) return &g_roundFocus[k];
+    }
+    return nullptr;
 }
 
 const Tex& Picture(const std::string& name) {
