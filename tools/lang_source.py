@@ -6596,19 +6596,19 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "GameCube games can have save states (see Options)": ("Los juegos de GameCube tienen estados guardados (ver Opciones)", "ゲームキューブのゲームでステートセーブが使えます（オプション）", "Os jogos de GameCube têm estados salvos (veja Opções)", "I giochi GameCube hanno gli stati salvati (vedi Opzioni)"),
-    "The D-pad reaches every button in the menu": ("La cruceta llega a todos los botones del menú", "十字ボタンでメニューのすべてのボタンを選べます", "O direcional alcança todos os botões do menu", "La croce raggiunge tutti i pulsanti del menu"),
-    "Games start from Windows 11 and Mac shares too": ("Los juegos también se inician desde carpetas de Windows 11 y Mac", "Windows 11やMacの共有フォルダーからもゲームを起動できます", "Os jogos também iniciam de pastas do Windows 11 e do Mac", "I giochi partono anche da cartelle di Windows 11 e Mac"),
+    "Wii games can have save states too (see Options)": ("Los juegos de Wii también tienen estados guardados (ver Opciones)", "Wiiのゲームでもステートセーブが使えます（オプション）", "Os jogos de Wii também têm estados salvos (veja Opções)", "Anche i giochi Wii hanno gli stati salvati (vedi Opzioni)"),
+    "Mario Sports Mix and Wii Party play better in RiftPlay": ("Mario Sports Mix y Wii Party van mejor en RiftPlay", "RiftPlayでMario Sports MixとWii Partyが遊びやすくなりました", "Mario Sports Mix e Wii Party funcionam melhor no RiftPlay", "Mario Sports Mix e Wii Party vanno meglio in RiftPlay"),
+    "Two Family Party games no longer start to a black screen": ("Dos juegos de Family Party ya no se quedan en negro al empezar", "Family Partyの2作品が黒い画面で止まらなくなりました", "Dois jogos Family Party não ficam mais com a tela preta ao iniciar", "Due giochi Family Party non restano più neri all'avvio"),
 })
 KO.update({
-    "GameCube games can have save states (see Options)": "게임큐브 게임에서 상태 저장을 쓸 수 있습니다 (옵션)",
-    "The D-pad reaches every button in the menu": "십자 버튼으로 메뉴의 모든 버튼을 고를 수 있습니다",
-    "Games start from Windows 11 and Mac shares too": "Windows 11과 Mac 공유 폴더에서도 게임이 시작됩니다",
+    "Wii games can have save states too (see Options)": "Wii 게임에서도 상태 저장을 쓸 수 있습니다 (옵션)",
+    "Mario Sports Mix and Wii Party play better in RiftPlay": "RiftPlay에서 Mario Sports Mix와 Wii Party가 더 잘 됩니다",
+    "Two Family Party games no longer start to a black screen": "Family Party 게임 두 개가 이제 검은 화면에서 멈추지 않습니다",
 })
 FR.update({
-    "GameCube games can have save states (see Options)": "Les jeux GameCube ont des états sauvegardés (voir Options)",
-    "The D-pad reaches every button in the menu": "La croix atteint tous les boutons du menu",
-    "Games start from Windows 11 and Mac shares too": "Les jeux se lancent aussi depuis un partage Windows 11 ou Mac",
+    "Wii games can have save states too (see Options)": "Les jeux Wii ont aussi des états sauvegardés (voir Options)",
+    "Mario Sports Mix and Wii Party play better in RiftPlay": "Mario Sports Mix et Wii Party marchent mieux dans RiftPlay",
+    "Two Family Party games no longer start to a black screen": "Deux jeux Family Party ne restent plus sur un écran noir au départ",
 })
 
 T.update({
@@ -16615,12 +16615,9 @@ MORE["ru"] = {
         "Который сделал детали RiftWii и его лицензию.",
     "Your SteamGridDB key.":
         "Ключ SteamGridDB.",
-    "GameCube games can have save states (see Options)":
-        "В играх GameCube есть сохранения состояния (в настройках игры)",
-    "The D-pad reaches every button in the menu":
-        "Крестовиной можно выбрать любую кнопку меню",
-    "Games start from Windows 11 and Mac shares too":
-        "Игры запускаются и из папок Windows 11 и Mac",
+    "Wii games can have save states too (see Options)": "Сохранения состояния есть и в играх Wii (см. параметры)",
+    "Mario Sports Mix and Wii Party play better in RiftPlay": "Mario Sports Mix и Wii Party лучше работают в RiftPlay",
+    "Two Family Party games no longer start to a black screen": "Две игры Family Party больше не остаются на чёрном экране при запуске",
     "Channel background":
         "Фон канала",
     "White":

@@ -3333,14 +3333,14 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "GameCube games can have save states (see Options)"
-msgstr "Os jogos de GameCube têm estados salvos (veja Opções)"
+msgid "Wii games can have save states too (see Options)"
+msgstr "Os jogos de Wii também têm estados salvos (veja Opções)"
 
-msgid "The D-pad reaches every button in the menu"
-msgstr "O direcional alcança todos os botões do menu"
+msgid "Mario Sports Mix and Wii Party play better in RiftPlay"
+msgstr "Mario Sports Mix e Wii Party funcionam melhor no RiftPlay"
 
-msgid "Games start from Windows 11 and Mac shares too"
-msgstr "Os jogos também iniciam de pastas do Windows 11 e do Mac"
+msgid "Two Family Party games no longer start to a black screen"
+msgstr "Dois jogos Family Party não ficam mais com a tela preta ao iniciar"
 
 msgid "this SMB server needed signing earlier but does not use it now, so the game was not started"
 msgstr "este servidor SMB precisava de assinatura antes, mas agora não a usa, então o jogo não foi iniciado"
