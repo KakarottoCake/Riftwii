@@ -181,6 +181,12 @@ The menu, GUI and cover threads update the free list and arena ends with
 interrupts off, just as heap growth does. No menu reservation carries over
 to the game's arena at handover.
 
+The USB drive's memory is taken at every start, drive or none, before the
+menu fills the arena (`ReserveUsbBuffers`): 146 KiB of MEM2, being two 32 KiB
+bounce buffers, the scan's 64 KiB of request buffers (which the first USB
+scan already took) and libogc's 18 KiB storage heap. That heap comes off the
+arena's top, so the "MEM2 by part" line doesn't count it.
+
 Each menu block has a 32-byte header followed by 32-byte-aligned data.
 `Mem2Release` joins touching free blocks in address order. If the result
 reaches the low end of the arena, it moves that end back so either user

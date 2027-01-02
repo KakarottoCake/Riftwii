@@ -29,6 +29,32 @@ private:
 
 UsbReadFailure usb_read_problem(UsbReadFailure failure, bool has_devices, bool wiiu_drive);
 
+// Starts libogc's USB storage driver at most once a session. libogc 3.1.0's
+// USBStorage_Initialize is not safe to call again after it failed for lack of
+// MEM2: it has already noted where its heap would go, so the next call skips
+// the room check, builds the heap in memory that may be in use and reports
+// success. A call after a success does nothing in libogc, so remembering the
+// first answer loses nothing either way.
+class UsbStorageStart {
+public:
+    // `initialize` is USBStorage_Initialize: 0 or more, or a negative error.
+    template <typename Initialize>
+    int start(Initialize initialize) {
+        if (!asked_) {
+            result_ = static_cast<int>(initialize());
+            asked_ = true;
+        }
+        return result_;
+    }
+    bool asked() const { return asked_; }
+    // What the only call answered; 0 while none has been made.
+    int result() const { return result_; }
+
+private:
+    bool asked_ = false;
+    int result_ = 0;
+};
+
 struct UsbScanRequest {
     std::int32_t device = -1;
     bool control = false;

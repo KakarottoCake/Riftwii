@@ -141,6 +141,14 @@ void log_storage_reply(s32 fd, u8 endpoint, u16 length, const void* data, int re
 }
 }  // namespace
 
+bool ReserveUsbScanBuffers() {
+    LockUsbScan();
+    prepare_scan_pool();
+    const bool reserved = g_pool.has_value();
+    UnlockUsbScan();
+    return reserved;
+}
+
 UsbScanLimit::UsbScanLimit(std::uint32_t milliseconds) {
     LockUsbScan();
     g_deadline = clock_now_us() + static_cast<std::uint64_t>(milliseconds) * 1000;

@@ -292,6 +292,41 @@ void test_read_failure_messages() {
         EXPECT(usb_read_problem(failure, true, true) == failure);
     }
 }
+void test_storage_start_after_failure() {
+    // libogc 3.1.0: the first call notes where its heap goes before it finds
+    // there is no room, so a second call "succeeds" in memory it never took.
+    int calls = 0;
+    bool kept_pointer = false;
+    const auto initialize = [&] {
+        ++calls;
+        if (!kept_pointer) {
+            kept_pointer = true;
+            return -22;  // IPC_ENOMEM
+        }
+        return 0;
+    };
+    UsbStorageStart storage;
+    EXPECT(!storage.asked());
+    EXPECT(storage.start(initialize) == -22);
+    EXPECT(storage.start(initialize) == -22);
+    EXPECT(storage.asked());
+    EXPECT(storage.result() == -22);
+    EXPECT(calls == 1);
+}
+
+void test_storage_start_success() {
+    int calls = 0;
+    const auto initialize = [&] {
+        ++calls;
+        return 0;
+    };
+    UsbStorageStart storage;
+    EXPECT(storage.start(initialize) == 0);
+    EXPECT(storage.start(initialize) == 0);
+    EXPECT(storage.asked());
+    EXPECT(storage.result() == 0);
+    EXPECT(calls == 1);
+}
 }  // namespace
 
 int main() {
@@ -303,5 +338,7 @@ int main() {
     test_rescan_without_old_reply();
     test_new_scan_state();
     test_read_failure_messages();
+    test_storage_start_after_failure();
+    test_storage_start_success();
     return failures == 0 ? 0 : 1;
 }

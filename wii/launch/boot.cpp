@@ -6414,6 +6414,11 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         } else {
             error += "; additionally could not remount SD after USB boot failure";
         }
+    } else if (UsbStorageStartFailed()) {
+        // fatInitDefault also starts libogc's USB driver, which must not be
+        // tried again after it failed (riftwii/usbscan.hpp,
+        // UsbStorageStart). The log needs only the card.
+        fatMountSimple("sd", sd_interface());
     } else {
         fatInitDefault();  // give the caller its card back so it can log this
     }

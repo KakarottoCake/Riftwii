@@ -285,6 +285,8 @@ struct PickedDrive {
     bool known = false;
 };
 PickedDrive g_picked;
+UsbStorageStart g_usb_storage;          // libogc's storage driver, started once
+bool g_usb_scan_buffers_reserved = false;  // by ReserveUsbBuffers
 constexpr u32 kPickedBounce = 32 * 1024;
 
 bool reopen_picked();
@@ -464,11 +466,6 @@ PickDriveResult pick_drive(const usb_device_entry* devices, u8 listed, UsbScanDi
     if (!g_picked.bounce) g_picked.bounce = skin::Mem2Alloc(kPickedBounce, skin::Mem2Part::UsbDrives);
     if (!g_picked.bounce) {
         error = "no MEM2 left for the USB buffer";
-        g_usb_read_failure = UsbReadFailure::Memory;
-        return PickDriveResult::SetupFailed;
-    }
-    if (USBStorage_Initialize() < 0) {
-        error = "USB storage could not allocate its request memory";
         g_usb_read_failure = UsbReadFailure::Memory;
         return PickDriveResult::SetupFailed;
     }
@@ -772,6 +769,16 @@ bool ensure_usb(std::string& error) {
     } while (!ready_limit->expired());
     if (drives == 0) {
         error = "no USB mass-storage device is inserted";
+        return false;
+    }
+    // Both ways below need libogc's storage driver, and it must not be asked
+    // again once it failed (UsbStorageStart). After the check for a drive,
+    // so a player without one is not warned. __io_usbstorage.startup() asks
+    // too, which does nothing after this success.
+    if (g_usb_storage.start(USBStorage_Initialize) < 0) {
+        g_usb_read_failure = UsbReadFailure::Memory;
+        error = "USB storage stays off until RiftWii is restarted: there was no MEM2 for its request memory";
+        logf("USB: %s.\n", error.c_str());
         return false;
     }
     // Keep libogc's standard reader for one drive. Only several drives
@@ -2296,6 +2303,34 @@ bool read_usb_range(const std::string& usb_path, std::uint64_t offset, std::uint
 void InitUsbLock() {
     if (g_usb_lock != LWP_MUTEX_NULL) return;
     if (LWP_MutexInit(&g_usb_lock, true) < 0) g_usb_lock = LWP_MUTEX_NULL;  // ensure_usb then mounts nothing
+}
+
+void ReserveUsbBuffers() {
+    if (!g_picked.bounce) g_picked.bounce = skin::Mem2Alloc(kPickedBounce, skin::Mem2Part::UsbDrives);
+    ums::ReserveBuffer();
+    // libogc's storage driver takes its own 18 KiB heap off the MEM2
+    // arena's top the first time it starts, and nothing more: no IOS call.
+    // Taken now, with the scan's request buffers, so a drive plugged in after
+    // the menu filled the arena can still be scanned and started.
+    g_usb_storage.start(USBStorage_Initialize);
+    g_usb_scan_buffers_reserved = ReserveUsbScanBuffers();
+}
+
+void LogUsbBuffers() {
+    const void* d2x = ums::Buffer();
+    const bool heap_ok = g_usb_storage.asked() && g_usb_storage.result() >= 0;
+    logf("USB buffers (MEM2, taken at start-up): menu's driver %p, d2x's %p, libogc's storage heap %s %d, "
+         "scan request buffers %s%s\n",
+         static_cast<void*>(g_picked.bounce), d2x,
+         !g_usb_storage.asked() ? "not asked" : heap_ok ? "ok" : "failed", g_usb_storage.result(),
+         g_usb_scan_buffers_reserved ? "ok" : "failed",
+         g_picked.bounce && d2x && heap_ok && g_usb_scan_buffers_reserved
+             ? ""
+             : " (a 0 or a failure: the MEM2 arena was too small for it)");
+}
+
+bool UsbStorageStartFailed() {
+    return g_usb_storage.asked() && g_usb_storage.result() < 0;
 }
 
 void LockUsbScan() {

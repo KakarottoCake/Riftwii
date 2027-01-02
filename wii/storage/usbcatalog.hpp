@@ -210,6 +210,17 @@ bool read_usb_range(const std::string& usb_path, std::uint64_t offset, std::uint
 // The one lock every use of the USB drive takes (usbcatalog.cpp), made
 // once at start, before any thread but the main one runs.
 void InitUsbLock();
+// Takes the USB drive's MEM2 memory (the menu's driver's and d2x's bounce
+// buffers, 32 KiB each, libogc's storage heap and the scan's request
+// buffers) at start-up, before the menu's covers and sounds fill the MEM2
+// arena; once the arena is full a USB drive could no longer be read and a
+// game on it not launched.
+void ReserveUsbBuffers();
+// One log line: where those buffers are, or that one could not be taken.
+void LogUsbBuffers();
+// libogc's USB storage driver failed to start, so nothing may start it again
+// this session (riftwii/usbscan.hpp, UsbStorageStart).
+bool UsbStorageStartFailed();
 // Whether the menu's view of the USB drive is up (no drive is started for it).
 bool usb_volume_ready();
 // Whether libfat has a FAT32 partition of the USB drive mounted as usb:/,
