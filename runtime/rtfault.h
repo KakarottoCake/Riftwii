@@ -103,6 +103,30 @@ struct rtfault_record {
     uint32_t reserved[(RTFAULT_RECORD_BYTES - 352u) / 4u];
 };
 
+/* A live snapshot has its own file and DMA buffer. An exception can
+ * still be recorded while IOS owns this one. */
+#define RTFAULT_WATCH_PATH "/shared2/riftwii/watch.bin"
+#define RTFAULT_WATCH_MARK 0x57415443u
+#define RTFAULT_CLOCK 1u
+#define RTFAULT_RETRACE 2u
+#define RTFAULT_NO_RECORDER 4u
+#define RTFAULT_NO_ASYNC 8u
+#define RTFAULT_NO_SOURCE 16u
+#define RTFAULT_THREADS 64u
+#define RTFAULT_PICTURE 1u
+#define RTFAULT_STALL 2u
+struct rtfault_thread {
+    uint32_t address, state, priority, pc, lr;
+};
+struct rtfault_snapshot {
+    struct rtfault_record record;
+    uint32_t kind, picture, context, caller, count;
+    uint32_t reason, stage, settled, refreshes, gave_up, priority, pc, lr;
+    uint32_t longest, elapsed, next;
+    uint8_t slots[32];
+    struct rtfault_thread threads[RTFAULT_THREADS];
+};
+
 /* Whether exception `exception` (with SRR1 `srr1`) is a crash worth
  * recording: not the decrementer, not a floating-point exception the
  * game may handle itself. */

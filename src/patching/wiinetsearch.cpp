@@ -963,7 +963,31 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
     out.small_data_base = r13;
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13, out.retrace_queue_addr);
-    if (out.retrace_count_addr != 0) out.os_sleep_thread = sleep_thread;
+    if (out.retrace_count_addr != 0) {
+        out.os_sleep_thread = sleep_thread;
+        // Only a call with the exact queue argument after a store to
+        // retraceCount, in the same function. Ignore the sleep loop and
+        // ambiguous matches. The handler sets up the next picture in between:
+        // the call is 1,040 bytes on in Mario Sports Mix.
+        const auto queue = 0x386D0000u | ((out.retrace_queue_addr - r13) & 0xFFFFu);
+        const auto store = 0x900D0000u | ((out.retrace_count_addr - r13) & 0xFFFFu);
+        unsigned matches = 0;
+        for (const CodeRange& range : text) {
+            std::uint32_t word, next, target;
+            std::size_t until = 0;
+            for (std::size_t off = 0; read_u32(range, off, word); off += 4) {
+                if ((word & 0xFC1FFFFFu) == store) until = off + 2048;
+                if (word == 0x4E800020u) until = 0;
+                if (off >= until || word != queue || !read_u32(range, off + 4, next)) continue;
+                const auto call = range.address + static_cast<std::uint32_t>(off) + 4;
+                if (!decode_bl(next, call, target) || target == sleep_thread || target == call) continue;
+                out.retrace_call = call;
+                out.retrace_word = next;
+                ++matches;
+            }
+        }
+        if (matches != 1) out.retrace_call = out.retrace_word = 0;
+    }
     out.draw_queue_addr = find_draw_done_queue(text, sleep_thread, r13);
     // The random numbers are only read, to compare the consoles.
     const std::uint32_t seed_base = r13 != 0 ? r13 : find_small_data_base_anywhere(text);

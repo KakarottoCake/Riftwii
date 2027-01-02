@@ -4,13 +4,15 @@
 #include "fault_hook.h"
 
 #include "../rtppc.h"
+#include "../rtwnet.h"
 
 typedef char rt_fault_context_size_check[sizeof(struct rt_fault_context) == RT_FAULT_CONTEXT_BYTES ? 1 : -1];
 
 void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t* context, uint32_t dsisr,
                         uint32_t dar);
 void fault_on_ioctl(struct rt_fault_context* c, uint32_t* args);
-void fault_on_clock(struct rt_fault_context* c);
+void fault_on_clock(struct rt_fault_context* c, uint32_t caller);
+void fault_complete(int result, struct rt_fault_context* c);
 
 /* IOS IPC (wiibrew "Hardware/IPC"): PPC message, control, ARM message;
  * the Broadway interrupt flags (the IPC bit is 30). */
@@ -101,6 +103,9 @@ static void fault_time_base(uint32_t* hi, uint32_t* lo) {
 /* The SDK's current context: a thread's own, or an interrupt handler's
  * while one runs. */
 static uint32_t current_context(void) { return *(volatile uint32_t*)0x800000D4u; }
+
+static uint32_t first_thread(void) { return *(volatile uint32_t*)0x800000DCu; }
+static uint32_t picture(void) { return *(volatile uint32_t*)0xCC00201Cu; }
 
 static uint32_t fp_owner(void) { return *(volatile uint32_t*)0x800000D8u; }
 
@@ -243,37 +248,108 @@ void fault_on_exception(struct rt_fault_context* c, uint32_t exception, uint32_t
                         uint32_t dar) {
     struct rt_fault_state* st = (struct rt_fault_state*)(uintptr_t)c->state;
     uint32_t hi, lo, i;
-    if (c->done || (exception != RTFAULT_FREEZE && !rtfault_is_crash(exception, context[RTFAULT_CTX_SRR1]))) return;
+    if (c->done || !rtfault_is_crash(exception, context[RTFAULT_CTX_SRR1])) return;
     c->done = 1;
     fault_time_base(&hi, &lo);
     rtfault_fill(&st->record, exception, context, dsisr, dar, disc_header(), hi, lo, c->ticks_per_second, 1);
     for (i = 0; i < RTFAULT_VERSION_BYTES; ++i) st->record.riftwii[i] = c->version[i];
-    if (exception == RTFAULT_FREEZE)
-        note_freeze(&st->record, (const uint32_t*)(uintptr_t)c->watch, context);
-    else
-        note_low_memory(&st->record);
+    note_low_memory(&st->record);
     save(c, st);
 }
 
-/* RiftPlay let no update through for too long: where the game thread stands
- * goes into the record. Once only, and only with sharing still on: when it
- * ends, the updates end too and the game goes on alone. A game that is only
- * slow counts as well: the other consoles gave this one up after 15 seconds,
- * so its room is over by then. */
-FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c) {
+/* Only the SDK can keep the game's outstanding replies intact. A live
+ * watch never takes the IPC registers, even after a submission failure. */
+static struct rtfault_snapshot* snapshot(struct rt_fault_context* c) {
+    return (struct rtfault_snapshot*)((struct rt_fault_state*)(uintptr_t)c->state + 1);
+}
+
+#ifndef RTFAULT_HOST_TEST
+#define SDK(type, field) ((type)(uintptr_t)c->field)
+#endif
+typedef int (*watch_open)(uint32_t, int, uint32_t, void*);
+typedef int (*watch_write)(int, void*, int, uint32_t, void*);
+typedef int (*watch_close)(int, uint32_t, void*);
+
+#define OPENING 0xffffffffu
+#define CLOSED 0xfffffffeu
+FREEZE_WATCH void fault_complete(int result, struct rt_fault_context* c) {
+    if (c->pending == OPENING) {
+        if (result < 0) {
+            c->pending = CLOSED;
+            return;
+        }
+        c->pending = (uint32_t)result + 1u;
+        if (SDK(watch_write, write_async)(result, snapshot(c), sizeof(struct rtfault_snapshot), c->callback, c) >= 0)
+            return;
+    }
+    if (c->pending != CLOSED) {
+        const int fd = (int)c->pending - 1;
+        c->pending = CLOSED;
+        SDK(watch_close, close_async)(fd, c->callback, c);
+    }
+}
+
+FREEZE_WATCH void fault_on_clock(struct rt_fault_context* c, uint32_t caller) {
     const volatile uint32_t* watch = (const volatile uint32_t*)(uintptr_t)c->watch;
-    /* Not in the game's own start-up: rt_interrupts_off says why. */
-    if (watch[RT_FAULT_WATCH_UPDATE] == 0u) return;
-    /* Off for the look as well: an update let through between the two
-     * reads of the time would make the difference wrap. */
+    /* Calling IOS from its own log can strand a half-submitted request. */
+    if (watch[RT_FAULT_WATCH_UPDATE] == 0u || c->pending || c->done || caller == c->ipc_log_read) return;
     const uint32_t msr = rt_interrupts_off();
+    const uint32_t now = rt_ticks();
+    const uint32_t image = picture();
+    const uint32_t limit = RT_FAULT_FREEZE_SECONDS * c->ticks_per_second;
     const uint32_t thread = watch[RT_FAULT_WATCH_THREAD];
-    /* The game thread's own read: its context is from its last sleep, so
-     * another thread's or an interrupt's read is waited for. */
-    if (!c->done && !watch[RT_FAULT_WATCH_STOPPED] &&
-        rt_ticks() - watch[RT_FAULT_WATCH_RELEASED] >= RT_FAULT_FREEZE_SECONDS * c->ticks_per_second &&
-        rtfault_in_ram(thread) && rtfault_in_ram(thread + THREAD_MUTEX * 4u) && current_context() != thread) {
-        fault_on_exception(c, RTFAULT_FREEZE, (uint32_t*)(uintptr_t)thread, 0, 0);
+    /* Once sharing has ended there are no more shared updates, and a game
+     * that goes on alone is no freeze. Only its picture tells then. */
+    const uint32_t stalled = !watch[RT_FAULT_WATCH_STOPPED] && now - watch[RT_FAULT_WATCH_RELEASED] >= limit;
+    if (image != c->picture || !c->changed) {
+        c->picture = image;
+        c->changed = now;
+    }
+    if (!c->pending && (stalled || now - c->changed >= limit) &&
+        rtfault_in_ram(thread) && rtfault_in_ram(thread + THREAD_MUTEX * 4u)) {
+        struct rtfault_snapshot* s = snapshot(c);
+        const struct wnet_stats* stats = (const struct wnet_stats*)(uintptr_t)c->stats;
+        const uint32_t* main = (const uint32_t*)(uintptr_t)thread;
+        uint32_t hi, lo, i, at;
+        c->pending = OPENING;
+        fault_time_base(&hi, &lo);
+        rtfault_fill(&s->record, RTFAULT_FREEZE, main, 0, 0, disc_header(), hi, lo, c->ticks_per_second, 1);
+        for (i = 0; i < RTFAULT_VERSION_BYTES; ++i) s->record.riftwii[i] = c->version[i];
+        note_freeze(&s->record, (const uint32_t*)watch, main);
+        s->kind = stalled ? RTFAULT_STALL : RTFAULT_PICTURE;
+        s->picture = image;
+        s->context = current_context();
+        s->caller = caller;
+        s->reason = stats->reason;
+        s->stage = stats->stage;
+        s->settled = stats->settled;
+        s->refreshes = stats->settle_refreshes;
+        s->longest = stats->settle_longest;
+        s->elapsed = stats->settle_time;
+        s->gave_up = stats->gave_up;
+        s->priority = stats->gave_up_priority;
+        s->pc = stats->gave_up_pc;
+        s->lr = stats->gave_up_lr;
+        for (i = 0; i < 32u; ++i) s->slots[i] = *(const volatile uint8_t*)&watch[22u + 8u * i];
+        at = first_thread();
+        for (i = 0; i < RTFAULT_THREADS && rtfault_in_ram(at) && rtfault_in_ram(at + 0x2FCu); ++i) {
+            const uint32_t* words = (const uint32_t*)(uintptr_t)at;
+            struct rtfault_thread* t = &s->threads[i];
+            t->address = at;
+            t->state = words[THREAD_STATE];
+            t->priority = words[0x2D0u / 4u];
+            t->pc = words[RTFAULT_CTX_SRR0];
+            t->lr = words[RTFAULT_CTX_LR];
+            at = words[0x2FCu / 4u];
+        }
+        s->count = i;
+        s->next = at;
+        /* Unused rows can contain the loader's data. */
+        for (i *= 5u; i < RTFAULT_THREADS * 5u; ++i) ((uint32_t*)s->threads)[i] = 0;
+        flush(s, sizeof(*s));
+        /* The path occupies the cache line before the callback (fault_entry.S). */
+        if (SDK(watch_open, open_async)(c->callback - 32u, FS_OPEN_WRITE, c->callback, c) < 0)
+            c->pending = CLOSED;
     }
     rt_interrupts_restore(msr);
 }

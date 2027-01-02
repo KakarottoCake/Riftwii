@@ -65,6 +65,11 @@ void test_protected() {
     EXPECT_FALSE(game_loads_until_remote_connects("SC8E01"));
     EXPECT_TRUE(game_loads_in_small_reads("SF8P01"));
     EXPECT_FALSE(game_loads_in_small_reads("SC8E01"));
+    EXPECT_FALSE(game_waits_for_background_threads("RMKE01"));
+    EXPECT_TRUE(game_waits_for_background_threads("RMKP01"));
+    EXPECT_TRUE(game_waits_for_background_threads("RMK"));
+    EXPECT_TRUE(game_waits_for_background_threads("SIIE8P"));
+    EXPECT_TRUE(game_waits_for_background_threads("RZTE01"));
     EXPECT_TRUE(game_clears_mem1_top("RB4P08"));
     EXPECT_FALSE(game_clears_mem1_top("RMCE01"));
     EXPECT_FALSE(game_clears_mem1_top("RLGE64"));  // The Complete Saga plays with the adapter on

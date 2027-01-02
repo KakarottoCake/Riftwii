@@ -823,18 +823,8 @@ static int wnet_threads_have_work(struct rt_wnet_state* st, int give_up) {
         const volatile uint32_t* const words = (const volatile uint32_t*)(uintptr_t)thread;
         const uint32_t state = *(const volatile uint16_t*)(uintptr_t)(thread + 0x2C8u);
         const int ready = state == 1u && (int32_t)words[0x2CCu / 4u] <= 0; /* waits for the CPU, not suspended */
-        uint32_t* slot;
-        uint32_t* noted = 0;
-        uint32_t* free_slot = 0;
-        for (slot = st->busy_threads; slot < st->busy_threads + WNET_BUSY_THREADS; ++slot) {
-            if (*slot == thread) noted = slot;
-            if (*slot == 0u) free_slot = slot;
-        }
-        if (noted != 0) {
-            if (!ready) *noted = 0u;
-        } else if (ready && thread != st->main_thread) {
+        if (wnet_thread_needs_wait(st, thread, ready, give_up)) {
             if (!give_up) return 1;
-            if (free_slot != 0) *free_slot = thread;
             /* For the report: which thread, by its place in the game. */
             ++st->stats.gave_up;
             st->stats.gave_up_priority = words[0x2D0u / 4u];
@@ -967,6 +957,7 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
      * and so updates, in the retrace interrupt: no thread runs until that
      * returns, and to sleep there, with no thread running, was a crash. */
     if (st->poll_ioctlv == 0u || wnet_in_interrupt_context()) return;
+    st->settle_started = start;
     while (!st->stopped && wnet_threads_have_work(st, 0)) {
         const uint32_t now = rt_ticks();
         if ((uint32_t)(now - start) > WNET_HALF_SECONDS(10u)) {
@@ -990,6 +981,7 @@ static void wnet_settle_threads(struct rt_wnet_context* c, struct rt_wnet_state*
         wnet_poll_rx(c, st, 1);
         took = rt_ticks() - start;
     }
+    st->settle_started = 0u;
     if (took != 0u) {
         ++st->stats.settled;
         st->stats.settle_time += took / 64u;

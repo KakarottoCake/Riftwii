@@ -6,7 +6,7 @@
     .section .text.rt_entry, "ax", @progbits
     .globl _rt_blob_start
 _rt_blob_start:
-    .long 0x52574642, 3, _rt_tail_start - _rt_blob_start, fault_context_data - _rt_blob_start
+    .long 0x52574642, 4, _rt_tail_start - _rt_blob_start, fault_context_data - _rt_blob_start
     .long fault_hook - _rt_blob_start, fault_replay - _rt_blob_start, fault_continue - _rt_blob_start
     .long fault_hook_ioctl - _rt_blob_start, fault_replay_ioctl - _rt_blob_start
     .long fault_continue_ioctl - _rt_blob_start, fault_sink - _rt_blob_start
@@ -122,6 +122,14 @@ fault_context_data:
 fault_tail:
     .long fault_hook_clock - fault_tail, fault_clock_context - fault_tail
     .long fault_replay_clock - fault_tail, fault_continue_clock - fault_tail
+    .long fault_callback - fault_tail, fault_path - fault_tail
+    .long fault_retrace - fault_tail, fault_wake - fault_tail
+    .balign 32
+fault_path:
+    .asciz "/shared2/riftwii/watch.bin"
+    .balign 32
+fault_callback:
+    b fault_complete
     .globl fault_hook_clock
 fault_hook_clock:
     stwu 1, -0x10(1)
@@ -131,9 +139,31 @@ fault_hook_clock:
 fault_clock_context:
     lis 3, 0
     ori 3, 3, 0
+    mr 4, 0
     bl fault_on_clock
     lwz 0, 0x14(1)
     mtlr 0
     addi 1, 1, 0x10
     b fault_replay_clock
     FAULT_REPLAY _clock
+
+/* The retrace handler calls the SDK with the queue in r3. Keep the
+ * original return address and tail-call the same routine. */
+fault_retrace:
+    stwu 1, -0x10(1)
+    mflr 0
+    stw 0, 0x14(1)
+    stw 3, 8(1)
+    lwz 4, 0x14(1)
+    ori 4, 4, 1    /* A return address is aligned. Mark this as a retrace. */
+    bl fault_retrace_context
+    lwz 3, 8(1)
+    lwz 0, 0x14(1)
+    mtlr 0
+    addi 1, 1, 0x10
+fault_wake:
+    nop
+fault_retrace_context:
+    nop
+    nop
+    b fault_on_clock

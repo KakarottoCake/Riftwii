@@ -38,6 +38,7 @@
 #include "restart.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gamefault.hpp"
+#include "rtfault.h"
 #include "riftwii/gccrash.hpp"
 #include "riftwii/http.hpp"
 #include "riftwii/problemreport.hpp"
@@ -828,7 +829,38 @@ void ImportNetplayWaits() {
     NandClose();
 }
 
+static void import_freeze_watch() {
+    if (NandOpen() < 0) return;
+    const s32 fd = ISFS_Open(RTFAULT_WATCH_PATH, ISFS_OPEN_READ);
+    if (fd < 0) {
+        NandClose();
+        return;
+    }
+    alignas(32) static rtfault_snapshot snapshot;
+    const s32 got = ISFS_Read(fd, &snapshot, sizeof(snapshot));
+    ISFS_Close(fd);
+    NandClose();
+    std::string text, error;
+    if (got == 0) {
+        logf("RiftPlay: the last game left no confirmation that the freeze watch was installed.\n");
+    } else if (got == 32 && snapshot.record.magic == RTFAULT_WATCH_MARK) {
+        const auto status = snapshot.record.version;
+        logf("RiftPlay: %s\n", freeze_watch_status(status));
+    } else if (got == static_cast<s32>(sizeof(snapshot)) && snapshot.record.exception == RTFAULT_FREEZE &&
+               describe_game_fault(reinterpret_cast<const u8*>(&snapshot), sizeof(snapshot), text, error)) {
+        logf("RiftPlay: the last game's freeze watch was installed and saved a snapshot.\n");
+        if (!save_game_crash(text, "the freeze watch")) return;
+    } else {
+        logf("RiftPlay: the freeze watch left an unreadable record (read %d).\n", static_cast<int>(got));
+        if (got < 0) return;
+    }
+    if (NandOpen() < 0) return;
+    ISFS_Delete(RTFAULT_WATCH_PATH);
+    NandClose();
+}
+
 void ImportGameCrash() {
+    import_freeze_watch();
     if (import_gc_crash()) return;
     if (NandOpen() < 0) return;
     static u8 record[512] ATTRIBUTE_ALIGN(32);

@@ -44,6 +44,9 @@ static_assert(offsetof(rt_wnet_state, stopped) == watch_offset(RT_FAULT_WATCH_ST
                   offsetof(rt_wnet_state, cur_frame) == watch_offset(RT_FAULT_WATCH_UPDATE) &&
                   offsetof(rt_wnet_state, main_thread) == watch_offset(RT_FAULT_WATCH_THREAD) &&
                   offsetof(rt_wnet_state, released_tb) == watch_offset(RT_FAULT_WATCH_RELEASED) &&
+                  offsetof(rt_wnet_state, settle_started) == watch_offset(21) &&
+                  offsetof(rt_wnet_state, di_slots) == watch_offset(22) &&
+                  sizeof(rt_wnet_di_slot) == 32 && RT_WNET_DI_SLOTS == 32 &&
                   watch_offset(RTFAULT_FREEZE_WATCH_WORDS) <= sizeof(rt_wnet_state),
               "the freeze watch's words moved: fault_hook.h");
 static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_state, sends) % 32 == 0 &&
@@ -2019,7 +2022,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
          static_cast<unsigned>(prepared->music_count));
     prepared->fixed_delay = session.fixed_delay;
     prepared->lead_goal = session.lead_goal;
-    prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
+    if (game_waits_for_background_threads(game_id)) {
+        prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
+    } else {
+        prepared->poll_ioctlv = 0;
+        wiinet_services->logf_fn("RiftPlay lets the game advance while its movie worker waits for space.\n");
+    }
     const auto open = original.open ? original.open : api.sync[kIpcOpen];
     const auto close = original.open ? original.close : api.sync[kIpcClose];
     const auto write = original.open ? original.write : api.sync[kIpcWrite];
@@ -2068,6 +2076,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         prepared->sync.motion_local = motion->local;
     }
     riftwii::plugin::host().flush_range(prepared, out.state_bytes);
+    out.ipc_log_read = wsyms.ipc_log_read;
+    out.watch_stats = out.state_base + offsetof(rt_wnet_state, stats);
+    out.retrace_call = wsyms.retrace_call;
+    out.retrace_word = wsyms.retrace_word;
+    out.watch_open = original.watch_open ? original.watch_open : api.async[kIpcOpen];
+    out.watch_write = original.watch_write ? original.watch_write : api.async[kIpcWrite];
+    out.watch_close = original.watch_close ? original.watch_close : api.async[kIpcClose];
     out.freeze_watch = out.state_base + offsetof(rt_wnet_state, gate_started);
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;

@@ -12,6 +12,9 @@
 // report.
 namespace riftwii {
 
+// The loader's last word on the watch when no snapshot made it back.
+const char* freeze_watch_status(std::uint32_t status);
+
 // The record as text, or false with `error` when `bytes` is not one.
 bool describe_game_fault(const std::uint8_t* bytes, std::size_t size, std::string& text, std::string& error);
 
