@@ -501,6 +501,26 @@ static void TestIpcApiSearch() {
     EXPECT_EQ(api.sync[5], 0u);
     EXPECT_EQ(api.submit, submit);
 
+    // With an idle loop, a reply reader and a controller read next to it,
+    // the save states find all their places (made-up code, as in
+    // wiistate_tests.cpp, which has the refusals).
+    FakeText whole = t;
+    const std::uint32_t idle = whole.here() + 4;
+    for (auto w : {0x90A600E4u, 0x48000011u, 0x60000000u, 0x80EDFF00u, 0x2C070000u, 0x4182FFF8u, 0x48000009u})
+        whole.word(w);
+    const std::uint32_t reply = whole.here();
+    for (auto w : {0x5460103Au, 0x3C60CD00u, 0x7C63002Eu, 0x4E800020u}) whole.word(w);
+    const std::uint32_t buttons = whole.here();
+    for (auto w : {0x9421FFC0u, 0x7C0802A6u, 0x1C0300B0u, 0x3BFFFF50u, 0x3BFFFF50u, 0x3BFFFF50u, 0x981F005Cu,
+                   0x981F005Du, 0x4E800020u})
+        whole.word(w);
+    const auto hooks = riftwii::find_state_hooks({whole.range()}, error);
+    EXPECT_EQ(hooks.idle, idle);
+    EXPECT_EQ(hooks.reply, reply);
+    EXPECT_EQ(hooks.buttons, buttons);
+    EXPECT_EQ(hooks.submit, submit);
+    EXPECT_EQ(error, std::string());
+
     // An unknown IOS_IoctlAsync, or one that is not a prologue.
     riftwii::IpcSymbols bad;
     EXPECT_FALSE(riftwii::find_ipc_api({t.range()}, bad, api, error));

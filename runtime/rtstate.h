@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define RTSTATE_CODE_BYTES 22016u
+#define RTSTATE_CODE_BYTES 23040u
 #define RTSTATE_SHARE_OFFSET 158720u
 #define RTSTATE_RUNS_OFFSET (RTSTATE_SHARE_OFFSET - 32u)
 struct rtstate_share {

@@ -255,7 +255,11 @@ second, the end of a picture with no drawing since will do too
 game must also have taken the chip's word that the picture is done. The
 processor sends graphics commands 32 bytes at a time: what waits for more is
 saved with the registers and put back by a load, and nothing is saved or
-loaded while the chip has only half of a command. Check the disc, outstanding requests and sound on
+loaded while the chip has only half of a command. A load also empties the
+chip's texture cache, passes the state's last mark again and puts back the
+picture's registers, with the whole mode only when it is another one. The
+chip's other settings are not in a state: a game sends them again with its
+next picture. Check the disc, outstanding requests and sound on
 both save and load. Require the second half of the playing sound buffer,
 no transfer, interrupt or mail pending and a full millisecond of quiet.
 Test again after changing scenes with the real sound program emulated.
@@ -543,7 +547,7 @@ packet. It holds the header or registers only between block transfers.
 The experiment uses the debugger area at `0x80002000`. RiftWii already uses
 parts of that space for jumps. Place the new code beside the existing
 in-game code, subject to the same build limits and executable memory checks.
-The current build check allows 22,016 bytes of state code. Five 16-byte
+The current build check allows 23,040 bytes of state code. Five 16-byte
 jumps must fit unused slots in the existing area. Reserve data at the low end of
 the game's second memory arena after the other hooks, raising the arena
 start before the game runs. Refuse unsupported layouts. Keep this reservation

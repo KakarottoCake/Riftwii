@@ -1144,7 +1144,8 @@ VideoTarget resolve_video_target(VideoMode mode, char region, bool progressive_o
 // Picks the VI mode the game will find configured and records it in the
 // low-memory global the SDK reads (0x800000CC). A chosen video mode
 // decides it, and becomes the target the game's tables are converted to.
-void configure_video_for_game(char region) {
+// Returns the picked mode's TV mode.
+std::uint32_t configure_video_for_game(char region) {
     const bool component = VIDEO_HaveComponentCable();
     const bool progressive_ok = CONF_GetProgressiveScan() > 0 && component;
     // Keep the same initial system video state as a launch with the
@@ -1170,7 +1171,7 @@ void configure_video_for_game(char region) {
         VIDEO_SetBlack(true);
         VIDEO_Flush();
         VIDEO_WaitVSync();
-        return;
+        return forced->viTVMode;
     }
     const bool progressive = progressive_ok;
     const bool pal60 = CONF_GetEuRGB60() > 0;
@@ -1204,6 +1205,7 @@ void configure_video_for_game(char region) {
     VIDEO_SetBlack(true);
     VIDEO_Flush();
     VIDEO_WaitVSync();
+    return mode->viTVMode;
 }
 
 }  // namespace
@@ -4874,7 +4876,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     store32(0x80003198, static_cast<u32>(probe.partition.offset >> 2));
     ProgressStage("Starting the game", 100);
     const char disc_region = video_region_letter(probe);
-    configure_video_for_game(disc_region);
+    // With the game's own setting, the Wii's settings and the cable decide.
+    state_card.fingerprint.field(configure_video_for_game(disc_region));
+    state_card.fingerprint.field(load32(0x800000CC));
     // A Japanese game: the VI configuration bit the System Menu sets on
     // Japanese consoles (USB Loader GX's gamepatches()). Hollywood's
     // registers need AHBPROT, as the Homebrew Channel leaves it.

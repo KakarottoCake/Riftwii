@@ -12394,6 +12394,13 @@ static bool StateCardHeldForSaves(const FrontendState& state)
 		const auto& shared = SharedNandFor(state.game_id, false);
 		if (shared.usable && riftwii::shared_nand_on_usb(shared.folder)) return false;
 	}
+	// A game on the SD card with a known cIOS: d2x keeps the saves there
+	// only on base 56 or 57, and RiftWii does on another (launchrun.cpp).
+	if (image->device == riftwii::wii::ImageDevice::Sd) {
+		const int picked = riftwii::effective_game_cios(state.model.game, riftwii::wii::Settings());
+		const int base = riftwii::wii::d2x_base(picked != 0 ? picked : riftwii::wii::MenuCiosSlot());
+		if (base != 0 && base != 56 && base != 57) return false;
+	}
 	return true;
 }
 

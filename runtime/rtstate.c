@@ -1557,10 +1557,107 @@ static void rtstate_note_pipe(volatile uint32_t* state, volatile uint32_t* regs)
     rtstate_put_pipe(regs);
 }
 
+/* Further on in the register record: the last mark the graphics chip passed,
+ * the picture's registers, five of the pixel engine's and which of its two
+ * signals the game wants. */
+#define RTSTATE_MARK 214u
+#define RTSTATE_VIDEO 215u
+#define RTSTATE_VIDEO_WORDS 30u
+#define RTSTATE_PIXELS 245u
+#define RTSTATE_PIXELS_COUNT 5u
+#define RTSTATE_SIGNALS 250u
+#define RTSTATE_VI ((volatile uint16_t*)0xCC002000u)
+#define RTSTATE_PE ((volatile uint16_t*)0xCC001000u)
+#define RTSTATE_CP ((volatile uint16_t*)0xCC000000u)
+
+static void rtstate_note_picture(volatile uint32_t* regs) {
+    uint32_t i;
+    regs[RTSTATE_MARK] = RTSTATE_PE[7];
+    regs[RTSTATE_SIGNALS] = RTSTATE_PE[5] & 3u;
+    for (i = 0; i < RTSTATE_VIDEO_WORDS; ++i)
+        regs[RTSTATE_VIDEO + i] = (uint32_t)RTSTATE_VI[2u * i] << 16 | RTSTATE_VI[2u * i + 1u];
+    for (i = 0; i < RTSTATE_PIXELS_COUNT; ++i) regs[RTSTATE_PIXELS + i] = RTSTATE_PE[i];
+}
+
+/* A register a game sets: not where the beam or the light gun is, nor the
+ * cable. `r` counts half-words. */
+static int rtstate_video_setting(uint32_t r) {
+    return r != 0x16u && r != 0x17u && r != 0x37u && (r < 0x20u || r > 0x23u);
+}
+
+/* The frame shown and the picture's interrupts, and the whole mode only when
+ * it is another one, as after VISetBlack: setting that up again makes a TV
+ * lose the picture for a moment. */
+static void rtstate_put_video(const uint32_t* regs) {
+    const uint32_t* const kept = regs + RTSTATE_VIDEO;
+    uint32_t from = 0x0Eu;
+    uint32_t to = 0x20u;
+    uint32_t r;
+    for (r = 0; r < RTSTATE_VIDEO_WORDS * 2u; ++r) {
+        const int is_frame = r >= 0x0Eu && r < 0x16u;
+        const int is_interrupt = r >= 0x18u && r < 0x20u;
+        if (is_frame || is_interrupt || !rtstate_video_setting(r)) continue;
+        if (RTSTATE_VI[r] != (uint16_t)(kept[r / 2u] >> ((r & 1u) ? 0u : 16u))) to = RTSTATE_VIDEO_WORDS * 2u;
+    }
+    if (to != 0x20u) {
+        const uint32_t started = rtstate_ticks();
+        from = 0;
+        RTSTATE_VI[1] = 2;  /* resets the picture's timing */
+        while (rtstate_ticks() - started < 600u) {}
+        RTSTATE_VI[1] = 0;
+    }
+    for (r = from; r < to; ++r) {
+        uint32_t value = kept[r / 2u] >> ((r & 1u) ? 0u : 16u);
+        if (r == 1u || !rtstate_video_setting(r)) continue;
+        if (r >= 0x18u && r < 0x20u && !(r & 1u)) value &= 0x7FFFu;  /* no interrupt that waits */
+        RTSTATE_VI[r] = (uint16_t)value;
+    }
+    if (from == 0) RTSTATE_VI[1] = (uint16_t)kept[0];
+}
+
+static void rtstate_put_list(const uint32_t* places) {
+    uint32_t i;
+    for (i = 0; i < 8; ++i) {
+        RTSTATE_CP[16 + i * 2] = places[i];
+        RTSTATE_CP[17 + i * 2] = places[i] >> 16;
+    }
+}
+
+/* The chip still has textures of the scene before, and its last mark. A list
+ * of RiftWii's own empties both halves of its texture cache (BP 0x66, as
+ * GXInvalidateTexAll) and passes the state's mark again (BP 0x48): a game may
+ * wait for the next one. The chip stands between two commands here. */
+static void rtstate_settle_chip(volatile uint32_t* state, const uint32_t* regs) {
+    uint32_t* const list = (uint32_t*)(state[111] - 32768u);
+    const uint32_t at = (uint32_t)list & 0x1FFFFFFFu;
+    const uint32_t mark = regs[RTSTATE_MARK] & 0xFFFFu;
+    const uint32_t started = rtstate_ticks();
+    uint32_t places[8];
+    uint32_t i;
+    for (i = 0; i < 4; ++i) list[i] = 0;
+    list[4] = 0x00616600u;
+    list[5] = 0x10006166u;
+    list[6] = 0x00110061u;
+    list[7] = 0x48000000u | mark;
+    rt_flush(list, 32);
+    /* Base, end, high and low mark, waiting, write, read, stop. */
+    places[0] = places[6] = at;
+    places[1] = places[5] = at + 32u;
+    places[2] = 64;
+    places[3] = places[7] = 0;
+    places[4] = 32;
+    RTSTATE_CP[2] = 3;
+    rtstate_put_list(places);
+    __asm__ volatile("sync" : : : "memory");
+    RTSTATE_CP[1] = 1;
+    while ((RTSTATE_CP[24] || RTSTATE_CP[25] || (RTSTATE_CP[0] & 12u) != 12u) &&
+           rtstate_ticks() - started < RTSTATE_SECOND / 100u) {}
+    RTSTATE_CP[1] = 0;
+}
+
 static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* check) {
     uint32_t* const regs = (uint32_t*)(state[111] + 1024);
     const uint32_t* const saved = (const uint32_t*)(state[111] + 3072);
-    volatile uint16_t* const cp = (volatile uint16_t*)0xCC000000u;
     uint32_t i;
     if (!rtstate_record_action(state, RTSTATE_REPLACING, 0)) {
         state[112] = 12;
@@ -1585,16 +1682,20 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
         game->bytes = entry[4];
     }
     for (i = 0; i < 256; ++i) regs[i] = saved[i];
-    cp[1] = regs[188] & ~1u;
+    RTSTATE_CP[1] = 0;
     /* Setting the pipe's address drops what the game before left in it. */
     __asm__ volatile("mtspr 921,%0; isync" : : "r"(0x0C008000u));
-    for (i = 0; i < 8; ++i) {
-        cp[16 + i * 2] = regs[190 + i];
-        cp[17 + i * 2] = regs[190 + i] >> 16;
-    }
+    rtstate_settle_chip(state, regs);
+    rtstate_put_list(regs + 190);
     for (i = 0; i < 3; ++i) RTSTATE_PI_FIFO[i] = regs[200 + i];
-    cp[1] = regs[188];
+    for (i = 0; i < RTSTATE_PIXELS_COUNT; ++i) RTSTATE_PE[i] = regs[RTSTATE_PIXELS + i];
+    /* Bits 2 and 3 take back the signal of the mark just passed. The game
+     * had its own long ago, and may show its next picture on another one. */
+    RTSTATE_PE[5] = regs[RTSTATE_SIGNALS] | 12u;
+    __asm__ volatile("sync" : : : "memory");
+    RTSTATE_CP[1] = regs[188];
     rtstate_put_pipe(regs);
+    rtstate_put_video(regs);
     *(volatile uint16_t*)0xCC005030u = regs[203] >> 16;
     *(volatile uint16_t*)0xCC005032u = regs[203];
     *(volatile uint16_t*)0xCC005036u = regs[204] >> 16;
@@ -1649,6 +1750,7 @@ static void rtstate_save(volatile uint32_t* state) {
     regs[188] = *(volatile uint16_t*)0xCC000002u;
     for (i = 0; i < 8; ++i) regs[190 + i] = rtstate_fifo(i);
     for (i = 0; i < 3; ++i) regs[200 + i] = RTSTATE_PI_FIFO[i] & ~RTSTATE_PI_FIFO_WRAP;
+    rtstate_note_picture(regs);
     rtstate_note_pipe(state, regs);
     regs[203] = state[107];
     regs[204] = state[108];
