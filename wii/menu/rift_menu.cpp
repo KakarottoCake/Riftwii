@@ -890,6 +890,7 @@ struct SkinButton {
 	GuiButton button;
 	bool backAction = false;
 	bool clickReported = false;
+	bool round = false;  // a round face: ButtonKeysFrame's highlight is round too
 	// `x`, `y`: where the visible shape starts; `margin`: the texture's
 	// transparent border around it; `scale` shrinks the button (and its
 	// hit area) around the same top left corner.
@@ -909,6 +910,7 @@ struct SkinButton {
 		icon.SetScale(0.5f + scale / 2);
 		button.SetImage(&image);
 		button.SetImageOver(&imageOver);
+		round = &face == &skin::roundBtn;
 		if (&face == &skin::arrowLeft) button.SetPageDirection(-1);
 		if (&face == &skin::arrowRight) button.SetPageDirection(1);
 		if (label) button.SetLabel(&text);
@@ -1009,7 +1011,13 @@ static void TriggerDefaultButtonA(GuiWindow& window, GuiButton& target, GuiTrigg
 class ButtonKeys : public GuiElement {
 public:
 	using Rule = std::function<void(GuiTrigger*, const riftwii::KeyPress&, riftwii::BarKeys&)>;
-	ButtonKeys(std::vector<GuiButton*> buttons, Rule rule) : buttons_(std::move(buttons)), rule_(std::move(rule)) {}
+	ButtonKeys(const std::vector<SkinButton*>& buttons, Rule rule) : rule_(std::move(rule))
+	{
+		for (SkinButton* b : buttons) {
+			buttons_.push_back(&b->button);
+			round_.push_back(b->round);
+		}
+	}
 	// The menu's loop puts a pressed button back to rest, and so does a popup
 	// that closes: the lit one is lit again before it is drawn.
 	void Draw() override { Light(); }
@@ -1035,6 +1043,7 @@ public:
 	}
 	bool Active() const { return keys_.active(); }
 	GuiButton* Lit() const { return keys_.active() ? buttons_[keys_.lit] : nullptr; }
+	bool LitIsRound() const { return keys_.active() && round_[keys_.lit]; }
 	// Gives the keys back. With the GUI halted.
 	void Leave()
 	{
@@ -1090,6 +1099,7 @@ private:
 			lit->SetState(STATE::SELECTED);
 	}
 	std::vector<GuiButton*> buttons_;
+	std::vector<bool> round_;  // which of buttons_ have a round face
 	Rule rule_;
 	riftwii::BarKeys keys_;
 	riftwii::FreshPress fresh_[4][4];
@@ -1097,28 +1107,47 @@ private:
 	GuiButton* lit_ = nullptr;
 };
 
-// The lit tile's frame behind the button the D-pad has lit. The round
-// buttons' own lit picture is only a little brighter: enough under the
-// pointer's hand, not to find the focus by. Append it after what the buttons
-// stand on (a bar, a panel) and before the buttons.
+// A highlight behind the button the D-pad has lit: a ring round a round
+// button, the lit tile's frame round a wide one. The round buttons' own lit
+// picture is only a little brighter: enough under the pointer's hand, not to
+// find the focus by. Append it after what the buttons stand on (a bar, a
+// panel) and before the buttons.
 class ButtonKeysFrame : public GuiElement {
 public:
 	explicit ButtonKeysFrame(const ButtonKeys& keys) : keys_(keys) {}
 	void Draw() override
 	{
 		GuiButton* lit = keys_.Lit();
-		if (!lit || !lit->IsVisible() || lit->GetState() == STATE::DISABLED) return;
-		// The frame's picture has a clear margin for its glow. Around Home's
-		// two large buttons it stays inside their picture, clear of the
-		// view's name and the page number just above them.
+		if (!lit || !lit->IsVisible() || lit->GetState() == STATE::DISABLED) {
+			swelling_ = nullptr;
+			return;
+		}
+		if (lit != swelling_) {
+			swelling_ = lit;
+			swell_ = riftwii::wii::HoverSwell();
+		}
+		const float swell = swell_.Advance(true);
+		const skin::Tex* ring = keys_.LitIsRound() ? skin::RoundFocus(lit->GetWidth()) : nullptr;
+		// Without data (MEM2 was full at start), the tile's frame still shows.
+		if (ring && ring->data) {
+			// Grows as the button does (GuiButton::Draw), which would
+			// otherwise cover most of the ring.
+			skin::Draw(*ring, lit->GetLeft() + (lit->GetWidth() - ring->w) / 2.0f,
+				lit->GetTop() + (lit->GetHeight() - ring->h) / 2.0f, GetAlpha(),
+				riftwii::wii::ButtonSwellScale(lit->GetWidth(), swell));
+			return;
+		}
+		// The frame's picture has a clear margin for its glow.
 		constexpr float kMargin = 8.0f;
-		const float room = lit->GetHeight() > 60 ? -1.0f : 2.0f;
-		const float out = room + kMargin;
+		constexpr float kRoom = 2.0f;
+		const float out = kRoom + kMargin;
 		skin::DrawNine(skin::tile9Over, lit->GetLeft() - out, lit->GetTop() - out, lit->GetWidth() + 2 * out,
 			lit->GetHeight() + 2 * out, skin::kTileCorner, GetAlpha());
 	}
 private:
 	const ButtonKeys& keys_;
+	riftwii::wii::HoverSwell swell_;  // in step with the lit button's own
+	const GuiButton* swelling_ = nullptr;
 };
 
 // For a row of buttons that Left and Right move along.
@@ -2886,9 +2915,9 @@ static ChannelChoice ShowChannel(int& index, int count, const BannerLoader& load
 	FavoriteButton starBtn(kBannerStarX, 387, shownId);
 	// Down or Up wakes the row along the bottom, Start lit; until then Left
 	// and Right change the game.
-	std::vector<GuiButton*> row = {&pageBtn.button};
-	if (!shownId.empty()) row.push_back(&starBtn.button);
-	row.push_back(&goBtn.button);
+	std::vector<SkinButton*> row = {&pageBtn};
+	if (!shownId.empty()) row.push_back(&starBtn);
+	row.push_back(&goBtn);
 	const int rowSize = static_cast<int>(row.size());
 	ButtonKeys rowKeys(row, [rowSize](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
 		const bool shown[3] = {true, true, true};
@@ -3656,9 +3685,13 @@ private:
 
 // The popup's title, body and buttons, with the page dimmed behind it.
 // Buttonless work boxes also have an indeterminate bar and a busy ring.
-// The A hotkey's choice stays lit until a pointer selects another button.
+// The A hotkey's choice stays lit until a pointer or the D-pad selects
+// another button.
 // Destructive questions put their safe choice first and reserve + for the
 // other choice; this drawing hint leaves that protection unchanged.
+// Left and Right choose between two buttons (ButtonKeys), except in those
+// destructive (`safeFirst`) questions: the guide promises that only the
+// pointer or + presses their second button.
 class PopupDefaultHighlight : public GuiElement {
 public:
 	PopupDefaultHighlight(GuiButton& first, GuiButton& second, bool hasFirst, bool hasSecond)
@@ -3711,6 +3744,9 @@ public:
 				  : (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME),
 			safeFirst ? PAD_BUTTON_START : PAD_BUTTON_B,
 			safeFirst ? WIIDRC_BUTTON_PLUS : (WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME)),
+		  pairKeys({&okBtn, &cancelBtn}, [this](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+			  PairRule(t, press, keys);
+		  }),
 		  defaultHighlight(okBtn.button, cancelBtn.button, !ok.empty(), !cancel.empty()),
 		  busy(cancel.empty() ? 320 : 100, 330, ok.empty() && cancel.empty()),
 		  hasOk(!ok.empty()), hasCancel(!cancel.empty()), chained(PopupJustClosed()),
@@ -3739,6 +3775,8 @@ public:
 		waitBar.SetVisible(!hasOk && !hasCancel);
 		w.Append(&waitBar);
 		if (!hasOk && !hasCancel) BodyAtTop(kBodyLines - 1);
+		// Ahead of the buttons, so that they see this frame's choice.
+		if (hasOk && hasCancel && !safeFirst) w.Append(&pairKeys);
 		w.Append(&defaultHighlight);
 		if (hasOk) w.Append(&okBtn.button);
 		if (hasCancel) w.Append(&cancelBtn.button);
@@ -3785,6 +3823,9 @@ public:
 	void SetBody(const std::string& body) { bodyTxt.SetText(body.c_str()); }
 	// The D-pad's focus on a button added to the box (it must outlive the box).
 	void SetOtherChoice(const ButtonKeys* keys) { defaultHighlight.other = keys; }
+	// Left and Right do something else in this box: Down gives them to its
+	// two buttons, Up gives them back.
+	void KeepLeftAndRightForContent() { sidewaysTaken = true; }
 	// Something more in the box, over its whole width (it must outlive the box).
 	void Append(GuiElement* e)
 	{
@@ -3847,7 +3888,7 @@ public:
 	// last button was pressed.
 	bool Pressed()
 	{
-		ClearStaleButtons({&okBtn.button, &cancelBtn.button});
+		ClearStaleButtons({&okBtn.button, &cancelBtn.button}, pairKeys.Lit());
 		return hasCancel ? cancelBtn.Clicked() : hasOk && okBtn.Clicked();
 	}
 	// Something more drawn in the box (it must outlive the box), with the
@@ -3884,7 +3925,7 @@ public:
 	// answer once a button was pressed, else -1.
 	int Poll()
 	{
-		ClearStaleButtons({&okBtn.button, &cancelBtn.button});
+		ClearStaleButtons({&okBtn.button, &cancelBtn.button}, pairKeys.Lit());
 		if (hasCancel && cancelBtn.Clicked()) return 1;
 		if (hasOk && okBtn.Clicked()) return 0;
 		return -1;
@@ -3910,6 +3951,18 @@ public:
 		titleTxt.SetMaxWidth(room);  // also drops the text drawn at the old size
 	}
 private:
+	void PairRule(GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys)
+	{
+		// The box's other button is lit (a star): one thing at a time.
+		if (defaultHighlight.other && defaultHighlight.other->Active()) {
+			keys.leave();
+			return;
+		}
+		const bool had = keys.active();
+		riftwii::pair_keys(keys, press, sidewaysTaken);
+		// The same press must not also work what else Left and Right do.
+		if (sidewaysTaken && (had || keys.active())) TakeLeftAndRight(t);
+	}
 	// Centred, it sits in the middle of the room between the title band
 	// and the buttons, as the Wii's message does (libwiigui measures
 	// MIDDLE from the screen's middle, y 240); a list starts at the top.
@@ -3929,6 +3982,8 @@ private:
 	RollingText bodyTxt;
 	SkinButton okBtn;
 	SkinButton cancelBtn;
+	bool sidewaysTaken = false;
+	ButtonKeys pairKeys;  // over okBtn and cancelBtn: after them, before w
 	PopupDefaultHighlight defaultHighlight;
 	riftwii::wii::BusyRing busy;
 	ProgressBar waitBar{56, 280, 528};
@@ -4309,7 +4364,7 @@ static int ShowHomebrewPopup(const riftwii::wii::HomebrewApp& app, const std::st
 	const std::string key = riftwii::app_tile_key(app.folder);
 	FavoriteButton starBtn(560, 24, key);
 	// Up lights the star, Down leaves it.
-	ButtonKeys starKeys({&starBtn.button}, [](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+	ButtonKeys starKeys({&starBtn}, [](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
 		riftwii::above_keys(keys, press, true, true);
 	});
 	ButtonKeysFrame starFrame(starKeys);
@@ -9007,12 +9062,14 @@ static int MenuSource(FrontendState& state)
 	// at 14 px is wider than that, so the old cut ended it in "...".
 	const int sideW = dipLeft - 2 - (36 - wide);  // a widescreen menu's start further out, at its own edge
 	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-	// About 10 px clear of the bar's line above (y 350) and of the round
-	// buttons' rims below (y 382).
-	viewTxt.SetPosition(36 - wide, 355);
+	// Between the bar's line above (y 350) and the round buttons below. The
+	// letters' tails end at y 370; the ring round a button the D-pad has lit
+	// (ButtonKeysFrame) starts at y 373, its faint outer glow just above.
+	constexpr int kSideTextY = 351;
+	viewTxt.SetPosition(36 - wide, kSideTextY);
 	viewTxt.SetMaxWidth(sideW);
 	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	pageTxt.SetPosition(-36 + wide, 355);
+	pageTxt.SetPosition(-36 + wide, kSideTextY);
 	// A name while the pointer rests on a round button. Every one of them
 	// (Show, Layout, Search and the gear) shares the bar's status line, so
 	// no name covers a game's tile and none pops up anywhere else.
@@ -9130,16 +9187,16 @@ static int MenuSource(FrontendState& state)
 
 	// Down from the grid's bottom row lights the bar's buttons, left to
 	// right; Up goes back to the same tile.
-	GuiButton* const barButtons[5] = {&filterBtn.button, &layoutBtn.button, &storeBtn.button, &searchBtn.button,
-		&settingsBtn.button};
+	SkinButton* const barButtons[5] = {&filterBtn, &layoutBtn, &storeBtn, &searchBtn, &settingsBtn};
 	unsigned gridMoves = grid.Moves();
 	ButtonKeys barKeys({std::begin(barButtons), std::end(barButtons)},
 		[&](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
 			float centres[5];
 			bool shown[5];
 			for (int i = 0; i < 5; ++i) {
-				shown[i] = barButtons[i]->IsVisible();
-				centres[i] = barButtons[i]->GetLeft() + barButtons[i]->GetWidth() / 2.0f;
+				GuiButton& button = barButtons[i]->button;
+				shown[i] = button.IsVisible();
+				centres[i] = button.GetLeft() + button.GetWidth() / 2.0f;
 			}
 			const bool empty = emptyState.IsVisible();
 			riftwii::HomeContent content;
@@ -9248,7 +9305,7 @@ static int MenuSource(FrontendState& state)
 			viewTxt.SetText(name.c_str());
 		} else {
 			viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-			viewTxt.SetPosition(36 - wide, 355);
+			viewTxt.SetPosition(36 - wide, kSideTextY);
 			viewTxt.SetMaxWidth(sideW);
 			setViewText(name);
 		}
@@ -13100,7 +13157,8 @@ static std::string CardDots(std::size_t count, std::size_t shown)
 }
 
 // The controls cards in one popup: Left and Right (or the arrows) turn to
-// the other controllers' cards, the dots say which is shown. `starting`:
+// the other controllers' cards, the dots say which is shown. With Play and
+// Back, Down gives Left and Right to those two until Up. `starting`:
 // before a game starts, with Play and Back; true when Play was pressed.
 // Otherwise OK alone.
 static bool ShowGcControls(bool starting)
@@ -13137,6 +13195,7 @@ static bool ShowGcControls(bool starting)
 		box.Append(&dots);
 		box.Append(&prevBtn.button);
 		box.Append(&nextBtn.button);
+		box.KeepLeftAndRightForContent();
 	}
 	std::size_t shown = 0;
 	const auto show = [&](std::size_t i) {
@@ -17702,7 +17761,7 @@ static void MenuCheats(FrontendState& state)
 	};
 
 	// Up from the top row lights the search button, Down goes back.
-	ButtonKeys searchKeys({&searchBtn.button}, [&](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+	ButtonKeys searchKeys({&searchBtn}, [&](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
 		const bool had = keys.active();
 		riftwii::above_keys(keys, press, searchBtn.button.IsVisible(), list.AtTop());
 		list.SetKeysActive(!had && !keys.active());
@@ -21503,7 +21562,7 @@ static void GcAdapterTestPage()
 	// controller: this page is for trying those, and an A pressed to test
 	// one must not open anything. They have Y for the check, and the import
 	// is in Settings too.
-	ButtonKeys buttonKeys({&checkBtn.button, &importBtn.button},
+	ButtonKeys buttonKeys({&checkBtn, &importBtn},
 		[](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
 			const bool tried = t->pad.btns_h != 0 || t->pad.btns_d != 0 ||
 				std::abs(static_cast<int>(t->pad.stickX)) > PADCAL || std::abs(static_cast<int>(t->pad.stickY)) > PADCAL;
@@ -24052,7 +24111,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	std::unique_ptr<ButtonKeys> searchKeys;
 	std::unique_ptr<ButtonKeysFrame> searchFrame;
 	if (twoPane) {
-		searchKeys.reset(new ButtonKeys({&searchButton->button},
+		searchKeys.reset(new ButtonKeys({searchButton},
 			[&](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
 				const bool had = keys.active();
 				const bool atTop = side == 0 ? !sectionList.CanMove(0, -1) : list.AtTop();

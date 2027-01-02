@@ -1308,6 +1308,28 @@ void paint_notice_icon(const Theme& theme, bool error, Canvas& out) {
     }
 }
 
+void paint_round_focus(const Theme& theme, int size, Canvas& out) {
+    const Painter p(theme);
+    const int side = size + 2 * kRoundFocusMargin;
+    const float centre = side / 2.0f;
+    // The 80 picture's rim has radius 38 (paint_theme_image's round_button).
+    const float rim = 38.0f * size / 80.0f;
+    const float inner = rim - 1.0f;  // tucked under the rim, so no gap shows
+    const float outer = inner + 3.0f;
+    out = Canvas(side, side);
+    out.shadow(centre - outer, centre - outer, 2 * outer, 2 * outer, outer, 5.0f, p.glow);
+    // The button is drawn over this and a theme's may be see-through, so the
+    // glow is cleared within. (shadow()'s `hollow` only clears boxes, which
+    // leaves pieces of a circle filled.)
+    for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+            const float dx = x + 0.5f - centre, dy = y + 0.5f - centre;
+            if (dx * dx + dy * dy < inner * inner) out.put(x, y, Rgba{0, 0, 0, 0});
+        }
+    }
+    out.ring(centre, centre, outer, 3.0f, p.accent);
+}
+
 void paint_art_frame(const Theme& theme, int w, int h, Canvas& out) {
     out = Painter(theme).Card(w, h, kHintBoxMargin, 10, false);
 }

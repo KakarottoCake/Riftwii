@@ -2342,9 +2342,12 @@ button of a question that can't be undone, which **+** presses.
 
 In a question box, **+** (**Start** on a GameCube controller) presses
 the first button, as A does: Start on a homebrew app's question starts
-it. A question whose second button can't be undone (a delete) keeps A
-and B on the safe first button, and + presses the second one (as does
-A with the pointer on it).
+it. With two buttons, Left and Right on the D-pad choose between them
+and A presses the lit one; on the GameCube controls cards, where Left
+and Right turn the card, press Down first (Up goes back to the cards). A
+question whose second button can't be undone (a delete) is the exception:
+Left and Right do nothing there, A and B stay on the safe first button,
+and + presses the second one (as does A with the pointer on it).
 
 The power button, on the Wii or on a Wii Remote, turns the Wii off from
 the menu: the screen fades out, then the Wii goes to standby or fully
