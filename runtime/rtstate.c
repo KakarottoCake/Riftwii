@@ -1558,14 +1558,18 @@ static void rtstate_note_pipe(volatile uint32_t* state, volatile uint32_t* regs)
 }
 
 /* Further on in the register record: the last mark the graphics chip passed,
- * the picture's registers, five of the pixel engine's and which of its two
- * signals the game wants. */
+ * the picture's registers, five of the pixel engine's and its two signals,
+ * mark and finished picture: bits 0 and 1 the game wants them, 2 and 3 they
+ * wait for the game. The pixel engine's own bits 2 and 3 always read as 0. */
 #define RTSTATE_MARK 214u
 #define RTSTATE_VIDEO 215u
 #define RTSTATE_VIDEO_WORDS 30u
 #define RTSTATE_PIXELS 245u
 #define RTSTATE_PIXELS_COUNT 5u
 #define RTSTATE_SIGNALS 250u
+#define RTSTATE_MARK_WAITS 4u
+#define RTSTATE_FINISH_WAITS 8u
+#define RTSTATE_PI_CAUSE ((volatile uint32_t*)0xCC003000u)  /* bits 9 and 10: the same two */
 #define RTSTATE_VI ((volatile uint16_t*)0xCC002000u)
 #define RTSTATE_PE ((volatile uint16_t*)0xCC001000u)
 #define RTSTATE_CP ((volatile uint16_t*)0xCC000000u)
@@ -1573,7 +1577,7 @@ static void rtstate_note_pipe(volatile uint32_t* state, volatile uint32_t* regs)
 static void rtstate_note_picture(volatile uint32_t* regs) {
     uint32_t i;
     regs[RTSTATE_MARK] = RTSTATE_PE[7];
-    regs[RTSTATE_SIGNALS] = RTSTATE_PE[5] & 3u;
+    regs[RTSTATE_SIGNALS] = (RTSTATE_PE[5] & 3u) | (*RTSTATE_PI_CAUSE >> 9 & 3u) << 2;
     for (i = 0; i < RTSTATE_VIDEO_WORDS; ++i)
         regs[RTSTATE_VIDEO + i] = (uint32_t)RTSTATE_VI[2u * i] << 16 | RTSTATE_VI[2u * i + 1u];
     for (i = 0; i < RTSTATE_PIXELS_COUNT; ++i) regs[RTSTATE_PIXELS + i] = RTSTATE_PE[i];
@@ -1623,26 +1627,35 @@ static void rtstate_put_list(const uint32_t* places) {
     }
 }
 
-/* The chip still has textures of the scene before, and its last mark. A list
- * of RiftWii's own empties both halves of its texture cache (BP 0x66, as
- * GXInvalidateTexAll) and passes the state's mark again (BP 0x48): a game may
- * wait for the next one. The chip stands between two commands here, and has
- * this done in microseconds. 0: it doesn't take commands any more. */
+/* The chip still has textures of the scene before, its last mark and signals.
+ * A list of RiftWii's own empties both halves of its texture cache (BP 0x66,
+ * as GXInvalidateTexAll) and sets the state's mark again: a game may wait for
+ * the next one. A signal that waited for the game at the save is given again
+ * (BP 0x48 and 0x45), any other is taken back: New Super Mario Bros. Wii
+ * shows its pictures on them and stood still with one too many or too few.
+ * The chip stands between two commands here, and has this done in
+ * microseconds. 0: it doesn't take commands any more. */
 static int rtstate_settle_chip(volatile uint32_t* state, const uint32_t* regs) {
     uint32_t* const list = (uint32_t*)(state[111] - 32768u);
     const uint32_t at = (uint32_t)list & 0x1FFFFFFFu;
     const uint32_t mark = regs[RTSTATE_MARK] & 0xFFFFu;
+    const uint32_t signals = regs[RTSTATE_SIGNALS];
     const uint32_t started = rtstate_ticks();
     uint32_t places[8];
     uint32_t i;
     RTSTATE_CP[1] = 0;
     /* Setting the pipe's address drops what the game before left in it. */
     __asm__ volatile("mtspr 921,%0; isync" : : "r"(0x0C008000u));
+    RTSTATE_PE[5] = 12;  /* takes back both signals */
     for (i = 0; i < 4; ++i) list[i] = 0;
+    if (signals & RTSTATE_FINISH_WAITS) {
+        list[2] = 0x00000061u;
+        list[3] = 0x45000002u;
+    }
     list[4] = 0x00616600u;
     list[5] = 0x10006166u;
     list[6] = 0x00110061u;
-    list[7] = 0x48000000u | mark;
+    list[7] = (signals & RTSTATE_MARK_WAITS ? 0x48000000u : 0x47000000u) | mark;
     rt_flush(list, 32);
     /* Base, end, high and low mark, waiting, write, read, stop. */
     places[0] = places[6] = at;
@@ -1690,9 +1703,7 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
     rtstate_put_list(regs + 190);
     for (i = 0; i < 3; ++i) RTSTATE_PI_FIFO[i] = regs[200 + i];
     for (i = 0; i < RTSTATE_PIXELS_COUNT; ++i) RTSTATE_PE[i] = regs[RTSTATE_PIXELS + i];
-    /* Bits 2 and 3 take back the signal of the mark just passed. The game
-     * had its own long ago, and may show its next picture on another one. */
-    RTSTATE_PE[5] = regs[RTSTATE_SIGNALS] | 12u;
+    RTSTATE_PE[5] = regs[RTSTATE_SIGNALS] & 3u;
     __asm__ volatile("sync" : : : "memory");
     RTSTATE_CP[1] = regs[188];
     rtstate_put_pipe(regs);
@@ -1942,9 +1953,6 @@ void rtstate_poll(volatile uint32_t* state) {
         sample.left = dsp[29];
         if (!rtstate_sound_quiet(&sample)) return;
     } while (rtstate_ticks() - base < RTSTATE_SECOND / 1000u);
-    /* The chip's word that a picture is done must have reached the game:
-     * a restored game that still waits for it would wait for good. */
-    if (*(volatile uint16_t*)0xCC00100Au & 12u) return;
     if (state[116]) {
         int failure = RTSTATE_FAILED;
         /* Leave a pending send or acknowledgement to the game. */

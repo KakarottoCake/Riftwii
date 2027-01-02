@@ -252,11 +252,15 @@ the next one is due and rest before that: New Super Mario Bros. Wii does in
 Gecko, and never passed that check in four seconds. After a tenth of a
 second, the end of a picture with no drawing since will do too
 (`gc_list_at_rest`). The old picture can then show once after a load. The
-game must also have taken the chip's word that the picture is done. The
+chip's signal that a picture is done, or a mark passed, can still wait for
+the game at a save. The state notes that from the processor interface
+(0xCC003000, bits 9 and 10; the pixel engine's own bits always read as 0),
+and a load gives the game the same signals and takes back any other. New
+Super Mario Bros. Wii stands still after a load without that. The
 processor sends graphics commands 32 bytes at a time: what waits for more is
 saved with the registers and put back by a load, and nothing is saved or
 loaded while the chip has only half of a command. A load also empties the
-chip's texture cache, passes the state's last mark again and puts back the
+chip's texture cache, sets the state's last mark again and puts back the
 picture's registers, with the whole mode only when it is another one. The
 chip's other settings are not in a state: a game sends them again with its
 next picture. Check the disc, outstanding requests and sound on
