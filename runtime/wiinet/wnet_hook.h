@@ -432,6 +432,7 @@ struct rt_wnet_state {
     uint32_t local_reads_completed;
     uint32_t reads_released;
     uint32_t reads_started;
+    volatile uint32_t settle_started; /* freeze watch only, time base or zero outside the wait */
     struct rt_wnet_di_slot di_slots[RT_WNET_DI_SLOTS];
 
     /* Checkpoints and diagnostics (readable live from Dolphin memory). */
@@ -550,6 +551,24 @@ static inline int32_t wnet_motion_news(uint8_t* changing, uint8_t wanted, uint8_
     if ((mode != wanted) == (*changing != 0u)) return -1;
     *changing = mode != wanted;
     return mode == wanted;
+}
+
+/* Threads that timed out stay exempt until observed asleep. Use the
+ * same last free slot as the original scan. An address is present at
+ * most once, so a match ends the search. */
+static inline int wnet_thread_needs_wait(struct rt_wnet_state* st, uint32_t thread, int ready, int give_up) {
+    uint32_t* slot;
+    uint32_t* free_slot = 0;
+    for (slot = st->busy_threads; slot < st->busy_threads + WNET_BUSY_THREADS; ++slot) {
+        if (*slot == thread) {
+            if (!ready) *slot = 0;
+            return 0;
+        }
+        if (*slot == 0u) free_slot = slot;
+    }
+    if (!ready || thread == st->main_thread) return 0;
+    if (give_up && free_slot) *free_slot = thread;
+    return 1;
 }
 
 /* Called with interrupts off. Keep the state pointer valid for callbacks

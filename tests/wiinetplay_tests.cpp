@@ -21,6 +21,38 @@
 
 namespace {
 
+// A page with a permanently ready worker pays the five-second wait
+// once. A different address on each page can pay it on every update.
+void test_background_pages() {
+    auto st = std::make_unique<rt_wnet_state>();
+    st->main_thread = 100;
+    const auto waits = [&](unsigned address) {
+        if (!wnet_thread_needs_wait(st.get(), address, 1, 0)) return 0;
+        assert(wnet_thread_needs_wait(st.get(), address, 1, 1));
+        return 5;
+    };
+    assert(waits(100) == 0);
+    assert(waits(1) == 5 && waits(1) == 0);
+    assert(waits(2) == 5 && waits(2) == 0);
+    // Each was seen asleep before its next turn.
+    for (unsigned page = 0; page < 6; ++page) {
+        const auto worker = 1 + page % 2;
+        assert(!wnet_thread_needs_wait(st.get(), worker, 0, 0));
+        assert(waits(worker) == 5);
+    }
+    assert(waits(3) == 5 && waits(4) == 5);
+    // Missing from the list is different from being seen asleep.
+    assert(waits(5) == 5 && waits(5) == 5);
+    assert(!wnet_thread_needs_wait(st.get(), 3, 0, 0));
+    assert(waits(5) == 5 && waits(5) == 0);
+    // The host has one finished read and waits for the guest's count.
+    // A worker waiting for that callback can still be ready throughout.
+    st->di_slots[0].state = 2;
+    assert(wnet_agreed_reads(1, 0) == 0 && wnet_reads_out(st->di_slots, 1u << 1) == 0);
+    assert(waits(6) == 5);
+    assert(wnet_agreed_reads(1, 1) == 1 && wnet_reads_out(st->di_slots, 1u << 2) == 1);
+}
+
 // The first console to see a split tells the others to stop, before they
 // have made that check themselves.
 void test_check_after_stop() {
@@ -474,7 +506,7 @@ void test_find_hung_chip_check() {
 }
 
 void test_find_sequence_position() {
-    static_assert(riftwii::kWiinetSetupVersion == 20);
+    static_assert(riftwii::kWiinetSetupVersion == 21);
     const uint32_t words[] = {0x88030085u, 0x2C000000u, 0x4082000Cu, 0x38600000u,
                               0x4E800020u, 0x80630270u, 0x4E800020u, 0};
     const uint32_t detach[] = {0x80830000u, 0x2C040000u, 0x41820018u, 0x80040274u,
@@ -723,6 +755,28 @@ void test_draw_queue_finder() {
         put(wait + 16, 0x4182FFF0u);       // beq back
     };
     const std::vector<riftwii::CodeRange> text = {{kBase, code.data(), code.size()}};
+    const auto wake = [&]() { return riftwii::find_wiinet_game_symbols(text, text, kBase).retrace_call; };
+    put(0x600, 0x83ED0010u);
+    put(0x604, 0x386D0020u);
+    call(0x608, kSleep);
+    put(0x60C, 0x800D0010u);
+    put(0x610, 0x7C1F0040u);
+    put(0x614, 0x4182FFF0u);
+    put(0x700, 0x900D0010u);
+    // Mario Sports Mix's distance from the count to the wakeup.
+    put(0xB0C, 0x386D0020u);
+    call(0xB10, 0xF00);
+    assert(wake() == kBase + 0xB10);
+    put(0xB00, 0x4E800020u);  // another function
+    assert(wake() == 0);
+    put(0xB00, 0);
+    put(0xB14, 0x386D0020u);
+    call(0xB18, 0xF00);
+    assert(wake() == 0);
+    put(0xB14, 0);
+    assert(wake() == kBase + 0xB10);
+    put(0x700, 0x900D0014u);
+    assert(wake() == 0);
     const auto queue = [&]() { return riftwii::find_wiinet_game_symbols(text, text, kBase).draw_queue_addr; };
     assert(queue() == 0u);
     draw_done(0x200, 0x200 + 0x6C, 0x09B8u, 0x2C000000u);  // cmpwi
@@ -2476,6 +2530,35 @@ void test_full_packets() {
     }
 }
 
+// The host is inside one long wait. It can repeat the last input but
+// cannot supply the next update until it gets out of the wait.
+void test_guest_during_host_wait() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 7, 1, 0);
+    wnet_sync_init(&guest, &guest_map, 7, 1, 0);
+    wnet_seat_input input[WNET_MAX_SEATS]{};
+    input[0].dev_type = WNET_DEV_CORE;
+    assert(wnet_sync_record_local(&host, 7, input, 0));
+    assert(wnet_sync_record_local(&guest, 7, input, 1));
+    assert(wnet_sync_record_local(&guest, 8, input, 1));
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    const auto bytes = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+    wnet_rx_info rx{};
+    assert(bytes && wnet_decode_packet(&guest, packet, bytes, &rx));
+    assert(wnet_sync_frame_ready(&guest, 7));
+    for (unsigned refresh = 0; refresh < 15 * 60; refresh += 4) {
+        wnet_decode_packet(&guest, packet, bytes, &rx);
+        assert(!wnet_sync_frame_ready(&guest, 8));
+    }
+    assert(wnet_sync_record_local(&host, 8, input, 1));
+    const auto resumed = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+    assert(resumed && wnet_decode_packet(&guest, packet, resumed, &rx));
+    assert(wnet_sync_frame_ready(&guest, 8));
+}
+
 // A packet that arrives over a second late, after 64 newer frames: its
 // frames' ring slots now hold newer frames, which it must leave alone.
 void test_late_packet() {
@@ -3696,6 +3779,7 @@ void test_speaker_answers() {
 
 int main() {
     test_update_history();
+    test_background_pages();
     test_check_after_stop();
     test_failed_read();
     test_extra_read();
@@ -3748,6 +3832,7 @@ int main() {
     test_sticks_behind_motion_plus();
     test_updates_in_a_packet();
     test_full_packets();
+    test_guest_during_host_wait();
     test_late_packet();
     test_finder_patterns();
     test_async_end_finder();

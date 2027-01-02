@@ -88,6 +88,7 @@
 #include "riftwii/launch.hpp"
 #include "riftwii/netsavekeep.hpp"
 #include "rtwnet.h"
+#include "rtfault.h"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
@@ -2341,6 +2342,9 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         // Like the Remote log, keep wait reports out of redirected saves.
         WiinetIos original;
         if (resident) {
+            original.watch_open = resident->originals[RT_IPC_ASYNC(kIpcOpen)];
+            original.watch_write = resident->originals[RT_IPC_ASYNC(kIpcWrite)];
+            original.watch_close = resident->originals[RT_IPC_ASYNC(kIpcClose)];
             original.open = resident->originals[RT_IPC_SYNC(kIpcOpen)];
             original.close = resident->originals[RT_IPC_SYNC(kIpcClose)];
             original.write = resident->originals[RT_IPC_SYNC(kIpcWrite)];
@@ -2517,9 +2521,16 @@ void install_game_extras(GameExtras& extras) {
         std::string why;
         if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) {
             logf("Wii netplay: off: %s\n", why.c_str());
-        } else if (extras.fault.watches_freezes &&
-                   !install_freeze_watch(extras.fault, wiinet.os_get_time, wiinet.freeze_watch, extras.ledger, why)) {
-            logf("Game crashes: a freeze in RiftPlay is not recorded: %s\n", why.c_str());
+        } else if (g_extras.watch_file_ready) {
+            // The SD card is already gone. Record which hooks actually
+            // went in, including failures after the last line of boot.log.
+            const auto status = install_freeze_watch(extras.fault, wiinet, extras.ledger);
+            alignas(32) std::uint32_t marker[8] = {RTFAULT_WATCH_MARK, status};
+            const s32 fd = IOS_Open(RTFAULT_WATCH_PATH, 2);
+            if (fd >= 0) {
+                IOS_Write(fd, marker, sizeof(marker));
+                IOS_Close(fd);
+            }
         }
     }
 }
@@ -5849,6 +5860,20 @@ static NetGameSettings netplay_host_settings(const DiscProbe& probe) {
     return out;
 }
 
+// A new file for the freeze watch. One that holds a report the next start
+// still has to read stays as it is. Without a report (at most the 32-byte note
+// that the watch was installed) it is left over from a launch that failed.
+static bool make_watch_file() {
+    const s32 old = ISFS_Open(RTFAULT_WATCH_PATH, ISFS_OPEN_READ);
+    if (old >= 0) {
+        static fstats stats ATTRIBUTE_ALIGN(32) = {};
+        const bool has_report = ISFS_GetFileStats(old, &stats) < 0 || stats.file_length > 32;
+        ISFS_Close(old);
+        if (has_report || ISFS_Delete(RTFAULT_WATCH_PATH) < 0) return false;
+    }
+    return ISFS_CreateFile(RTFAULT_WATCH_PATH, 0, 3, 3, 3) == 0;
+}
+
 // A guest or watcher gives its game the host's language and TV shape,
 // over its own choices, and says when the picture won't fit its TV.
 static void take_netplay_host_settings(const NetGameSettings& host) {
@@ -6240,10 +6265,13 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
         wiinet.pack_files = std::move(effective.netplay_media);
+        g_extras.watch_file_ready = false;
         // Leave only a single open/write/close for the game's exit hook.
         if (NandOpen() >= 0) {
             ISFS_CreateDir("/shared2/riftwii", 0, 3, 3, 3);
             ISFS_CreateFile(WNET_STATS_PATH, 0, 3, 3, 3);
+            if (game_records_freezes(g_extras.game_id) && g_extras.crash_logs)
+                g_extras.watch_file_ready = make_watch_file();
             NandClose();
         }
         if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);

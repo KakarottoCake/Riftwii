@@ -20,6 +20,8 @@ struct WiinetGameSymbols {
     std::uint32_t ipc_log_read = 0;        // where the IPC library's call log gets the time back, 0: no log
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
+    std::uint32_t retrace_call = 0;  // call that wakes the queue after storing the count
+    std::uint32_t retrace_word = 0;
     std::uint32_t os_sleep_thread = 0;     // set with the two above
     std::uint32_t draw_queue_addr = 0;     // the thread queue GXDrawDone sleeps on, 0 when not found
     std::uint32_t rng_seed = 0;            // the random numbers the consoles compare, 0: none found

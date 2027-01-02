@@ -106,6 +106,7 @@ bool game_records_freezes(const std::string& game_id);
 bool game_polls_connected_remotes(const std::string& game_id);
 bool game_loads_until_remote_connects(const std::string& game_id);
 bool game_loads_in_small_reads(const std::string& game_id);
+bool game_waits_for_background_threads(const std::string& game_id);
 
 // GameCube games that write past ArenaHi into MEM1's top. The loader
 // raises ArenaLo and keeps its runtime below the game's arena instead.

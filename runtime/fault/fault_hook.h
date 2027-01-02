@@ -40,17 +40,16 @@
  *
  * Freezes in RiftPlay. A game that stands still raises no exception, so
  * nothing above sees it. In a game on the list (game_records_freezes) the
- * blob also hooks OSGetTime, in front of RiftPlay's own hook: other threads
- * and the sound's interrupts go on reading the clock, and once RiftPlay has
- * let no update through for RT_FAULT_FREEZE_SECONDS a record of where the
- * game thread stands is written as for a crash. RiftPlay itself gives up on
- * a silent console after 15 seconds, so no such wait gets that far. This
- * part is the blob's tail: other launches leave it out (rt.ld). */
+ * blob watches OSGetTime and, where known, the retrace queue wakeup.
+ * After 30 seconds without an update while sharing is on, or without a
+ * change of display buffer, it saves once through the game's
+ * asynchronous file calls. Only exceptions
+ * may take over the IPC registers. Other launches omit the tail (rt.ld). */
 #ifndef RIFTWII_FAULT_HOOK_H
 #define RIFTWII_FAULT_HOOK_H
 
 #define RT_FAULT_MAGIC 0x52574642u          /* "RWFB" */
-#define RT_FAULT_VERSION 3u                 /* also in fault_entry.S's header */
+#define RT_FAULT_VERSION 4u                 /* also in fault_entry.S's header */
 #define RT_FAULT_CONTEXT_MAGIC 0x52574658u  /* "RWFX" */
 #define RT_FAULT_CONTEXT_BYTES 128u
 /* Linked -fstack-usage audit: 112 bytes of C frames + 16 bytes of
@@ -102,6 +101,7 @@ struct rt_fault_tail {
     uint32_t context;       /* loader-filled: the context's address into r3, two instructions */
     uint32_t replay;
     uint32_t resume;
+    uint32_t callback, path, retrace, wake;
 };
 
 /* Inside the blob, 32-aligned; the loader fills the fields up to
@@ -120,7 +120,9 @@ struct rt_fault_context {
     uint32_t bca_answers;       /* BCA reads answered */
     uint32_t save[6];           /* fault_entry.S: LR, r1, r3-r6 (at RT_FAULT_CTX_SAVE) */
     uint32_t watch;             /* RiftPlay's state for the freeze watch, 0: none */
-    uint32_t spare2[9];
+    uint32_t picture, changed, pending, stats;
+    uint32_t open_async, write_async, close_async, callback;
+    uint32_t ipc_log_read;      /* never submit from inside the SDK's own request log */
 };
 
 struct rt_fault_state {

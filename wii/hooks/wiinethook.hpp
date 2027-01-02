@@ -132,6 +132,9 @@ struct WiinetHook {
     std::uint32_t sequence_position = 0;  // find_sequence_position, for Poserobics
     bool sequence_left = false;  // a cheat writes there, so both functions stay as the game has them
     std::uint32_t hung_chip_check = 0;  // find_hung_chip_check
+    std::uint32_t ipc_log_read = 0;
+    std::uint32_t watch_stats = 0, retrace_call = 0, retrace_word = 0;
+    std::uint32_t watch_open = 0, watch_write = 0, watch_close = 0;
     std::uint32_t freeze_watch = 0;  // the part of the state the crash recorder's freeze watch looks at
     std::uint32_t replaced_words = 0;  // what those changes replace, as found (install_wiinet_hook checks it)
     std::uint32_t ipc_send = 0;  // find_ipc_send, for game_loads_in_small_reads
@@ -198,6 +201,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 void note_host_tv_shape(bool host_widescreen);
 
 struct WiinetIos {
+    std::uint32_t watch_open{}, watch_write{}, watch_close{};
     std::uint32_t open{};
     std::uint32_t close{};
     std::uint32_t write{};

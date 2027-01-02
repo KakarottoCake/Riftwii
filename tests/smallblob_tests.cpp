@@ -177,7 +177,8 @@ void test_crash_save(void* memory) {
     }
 }
 // The freeze watch: a record once RiftPlay let no update through for 30
-// seconds, and nothing before, without sharing or by the game thread itself.
+// seconds, also on the game thread itself. After sharing ends only the
+// picture counts: the game goes on alone.
 void test_freeze_watch(void* memory) {
     constexpr std::uint32_t kSecond = 60750000u;
     freeze_model_trace trace{};
@@ -185,17 +186,32 @@ void test_freeze_watch(void* memory) {
         std::memset(&trace, 0, sizeof(trace));
         freeze_model_run(memory, &script, &trace);
         check(trace.interrupts == 1, "The watch leaves interrupts as they were");
-        check(trace.requests == 0 || trace.requests == 7, "A freeze is written once, or not at all");
+        check(trace.requests == 0 || trace.requests == 3, "A freeze is written once, or not at all");
         return trace.requests != 0;
     };
     const std::uint32_t late = 0xF0000000u;  // the time base wraps on the way
-    check(!recorded({0, 0, 1503, late, late + 30u * kSecond - 1u, 0, 0}), "Not yet 30 seconds");
-    check(!recorded({1, 0, 1503, late, late + 31u * kSecond, 0, 0}), "Something was recorded before");
-    check(!recorded({0, 1, 1503, late, late + 31u * kSecond, 0, 0}), "Sharing has ended");
-    check(!recorded({0, 0, 0, late, late + 31u * kSecond, 0, 0}), "No update yet");
-    check(!recorded({0, 0, 1503, late, late + 31u * kSecond, 1, 0}), "The game thread's own read");
-    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 0}), "30 seconds without an update");
-    check(trace.step == 6, "The record reached the NAND");
+    check(!recorded({0, 0, 1503, late, late + 30u * kSecond - 1u, 0, 0, 0, 0, 0}), "Not yet 30 seconds");
+    check(!recorded({1, 0, 1503, late, late + 31u * kSecond, 0, 0, 0, 0, 0}), "Something was recorded before");
+    check(!recorded({0, 1, 1503, late, late + 31u * kSecond, 0, 0, 0, 0, 0}), "Sharing has ended");
+    check(!recorded({0, 1, 1503, late, late + 30u * kSecond, 0, 0, 2, 0, 0}), "The game goes on alone");
+    check(recorded({0, 1, 1503, late, late + 30u * kSecond, 0, 0, 1, 0, 0}), "It stands still after sharing ended");
+    check(!recorded({0, 0, 0, late, late + 31u * kSecond, 0, 0, 0, 0, 0}), "No update yet");
+    check(recorded({0, 0, 1503, late, late + 31u * kSecond, 1, 0, 0, 0, 0}), "The game thread's own read");
+    rtfault_snapshot live;
+    static_assert(sizeof(live) == sizeof(trace.record));
+    std::memcpy(&live, trace.record, sizeof(live));
+    check(live.caller == 0x80123450 && live.count == 1 && live.gave_up == 4, "Caller, list and background waits");
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 0, 1, 1, 0}), "Same picture, advancing updates");
+    std::memcpy(&live, trace.record, sizeof(live));
+    check(live.kind == RTFAULT_PICTURE && live.count == 64 && live.next, "A cyclic thread list is bounded");
+    check(!recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 0, 2, 0, 0}), "Picture changed");
+    for (unsigned failure : {1u, 2u}) {
+        const freeze_model_script script{0, 0, 1503, late, late + 30u * kSecond, 0, 0, 0, 0, failure};
+        freeze_model_run(memory, &script, &trace);
+        check(trace.requests == (failure == 1 ? 1u : 3u) && !trace.step, "Failed submission never takes IPC");
+    }
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 0, 0, 0, 0}), "30 seconds without an update");
+    check(trace.step == 0, "No raw IPC during a live snapshot");
     rtfault_record record;
     std::memcpy(&record, trace.record, sizeof(record));
     check(record.exception == RTFAULT_FREEZE && record.srr0 == static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(memory)) + 0x15000u && record.game[0] == 'S' &&
@@ -212,7 +228,7 @@ void test_freeze_watch(void* memory) {
         check(record.frames[RTFAULT_FP_VALUES + i] == 0x1024u + i, "Saved f0 and f1");
         check(record.frames[RTFAULT_FP_VALUES + 4 + i] == 0x105Eu + i, "Saved f29 and f30");
     }
-    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 1}), "Freeze with live registers");
+    check(recorded({0, 0, 1503, late, late + 30u * kSecond, 0, 1, 0, 0, 0}), "Freeze with live registers");
     std::memcpy(&record, trace.record, sizeof(record));
     check(record.frames[RTFAULT_FP_OWNER] == record.reserved[RT_FAULT_WATCH_THREAD], "Game owns FP");
     check(record.frame_count == RTFAULT_FP_MARK && record.frames[RTFAULT_FP_MARK - 1] == 0x80010034u &&
