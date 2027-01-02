@@ -114,9 +114,10 @@ struct PadHook {
     std::uint32_t idle_reset = 0;    // the screen-dimming reset PADRead calls, 0: adapter pads don't keep the screen lit
     std::uint32_t si_probe = 0;      // SIProbe, 0: not found (a game that asks it which ports have a controller sees none, #510)
     // Where the blob goes: the launch's choice (choose_pad_place) going in,
-    // where plan_pad_hook put it coming out (MEM2 falls back to MEM1
-    // without room there).
+    // where plan_pad_hook put it coming out (for MEM2 the IPC buffer first,
+    // with try_ipc_buffer; MEM2 falls back to MEM1 without room there).
     PadPlace place = PadPlace::Mem1;
+    bool try_ipc_buffer = false;
     std::uint32_t state_top_floor = 0;  // reserve state at MEM2's top when nonzero
     // A code build (Project+ and the like), as the launch decided. At MEM2's
     // top it tells a code build, which has always run its code from MEM2,
@@ -162,6 +163,10 @@ struct PadHook {
     std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged at MEM2's top)
     std::uint32_t veneer = 0;        // the first veneer: below the MEM1 arena's top (MEM2), in low MEM1 (MEM2's top), 0 in MEM1
     std::uint32_t new_arena2_hi = 0; // MEM2's new end: code_base for Mem2Top, state_base for top state, else 0
+    // With the code in the IPC buffer, that buffer's end (0x80003134) as the
+    // plan found it and as lower_ipc_buffer_for_pad leaves it, else 0.
+    std::uint32_t old_ipc_hi = 0;
+    std::uint32_t new_ipc_hi = 0;
     std::int32_t fd = -1;            // /dev/usb/hid
     std::uint32_t version = 0;       // 4 or 5
     std::int32_t known_dev = -1;     // the adapter's v5 device id from libogc's list, -1: none
@@ -445,7 +450,9 @@ std::int32_t open_usb_ven_for_game();
 // PadPlace::Mem2Top (a code build, a game that clears MEM1's top) puts the
 // blob at the top of MEM2 with its veneers at `mem1_veneer` in low memory
 // (kPadHookSites * 16 bytes); the caller then lowers the MEM2 arena's end
-// to `new_arena2_hi`. A nonzero `stage_base` keeps the blob, in either MEM2
+// to `new_arena2_hi`. PadPlace::Mem2 with `out.try_ipc_buffer` tries the end
+// of the IPC buffer first, and then lower_ipc_buffer_for_pad lowers
+// that buffer's end to `new_ipc_hi`. A nonzero `stage_base` keeps the blob, in either MEM2
 // place, below the data built at the MEM2 arena's top (the runtime's and the
 // virtual SD card's) until the handover copies it down.
 // `loaded`: the regions the patches search, in their order, as for
@@ -504,7 +511,10 @@ struct PadKeep {
     bool active = false;
     riftwii::PadSpans spans;
     std::uint32_t sum = 0;        // the pad code's memory just before the codes, veneers included
-    std::uint32_t bounds[4] = {};  // and the arena bounds then (MEM1's top twice, MEM2's start and end)
+    // and the arena bounds then (MEM1's top twice, MEM2's start and end, the
+    // IPC buffer's end)
+    std::uint32_t bounds[5] = {};
+    std::uint32_t old_ipc_hi = 0;  // the IPC buffer's end before it was lowered, 0: it wasn't
     // The parts that ride on hooks of their own, each with the ledger's
     // indices of its hooks as installed (riftwii/padfeatures.hpp), and where
     // each is switched off after the codes when it lost one: the Classic
@@ -515,6 +525,11 @@ struct PadKeep {
     std::uint32_t context = 0;        // the blob's rt_pad_context (home_on and gcwii only in the HOME Menu's blob)
 };
 PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger);
+// The pad code at the end of the IPC buffer: that buffer's end lowered to it,
+// so the SDK's heaps stop below. Called once nothing can stop the launch any
+// more, and before pad_keep_of: a launch that fails, or that starts without
+// the pad code, leaves the buffer as IOS set it (CodeRabbit on #912).
+void lower_ipc_buffer_for_pad(PadHook& hook);
 void note_pad_before_codes(PadKeep& keep);
 struct AfterCodes {
     // The pad's memory and the arena bounds as they were: its hooks as a whole

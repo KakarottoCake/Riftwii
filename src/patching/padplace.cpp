@@ -180,6 +180,7 @@ RuntimeMem2 runtime_mem2_place(const Mem2CodeScan& scan, bool has_reason) {
 
 const char* pad_place_name(PadPlace place) {
     switch (place) {
+    case PadPlace::Ipc: return "the IPC buffer";
     case PadPlace::Mem2: return "MEM2";
     case PadPlace::Mem2Top: return "MEM2's top";
     case PadPlace::Mem1: return "MEM1";
@@ -225,12 +226,45 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         out.new_arena2_hi = placed.new_arena2_hi;
         return true;
     }
+    // In the IPC buffer or at the MEM2 arena's start: the veneers just below
+    // the MEM1 arena's top, which comes down by them.
+    const std::uint32_t veneer = in.arena1_hi >= kPadVeneerRoom ? (in.arena1_hi - kPadVeneerRoom) & ~31u : 0;
+    const std::string no_jumps = "no room for its jumps at the MEM1 arena's top (" + hex32(in.arena1_hi) +
+                                 ", floor " + hex32(in.mem1_floor) + ")";
+    if (in.place == PadPlace::Ipc) {
+        // Code then state at the buffer's end, which comes down; the SDK
+        // takes its heaps from the buffer's start.
+        const std::uint32_t top = in.ipc_hi & ~31u;
+        // `top`, not ipc_hi, above the start: rounding may bring it below.
+        const bool in_mem2 = in.ipc_lo >= 0x90000000u && in.ipc_hi <= 0x94000000u && in.ipc_lo < top;
+        if (!in_mem2 || !pad_fits_ipc_buffer(top - in.ipc_lo, code + state)) {
+            why = "the IPC buffer (" + hex32(in.ipc_lo) + "-" + hex32(in.ipc_hi) + ") would keep less than " +
+                  std::to_string(kIpcBufferKept / 1024) + " KB for the game";
+            return false;
+        }
+        const std::uint32_t base = top - code - state;
+        if (in_loader(base, top) ||
+            (in.loader_ipc_hi > in.loader_ipc_lo && overlaps(base, top, in.loader_ipc_lo, in.loader_ipc_hi))) {
+            why = "the IPC buffer's end is this loader's memory";
+            return false;
+        }
+        if (veneer == 0 || veneer < in.mem1_floor) {
+            why = no_jumps;
+            return false;
+        }
+        out.place = PadPlace::Ipc;
+        out.code_base = base;
+        out.state_base = base + code;
+        out.veneer = veneer;
+        out.new_arena1_hi = veneer;
+        out.new_arena2_lo = in.arena2_lo;
+        out.new_ipc_hi = base;
+        return true;
+    }
     if (in.place == PadPlace::Mem2) {
-        // Code then state at the MEM2 arena's start, which goes up; the
-        // veneers just below the MEM1 arena's top, which comes down by them.
+        // Code then state at the MEM2 arena's start, which goes up.
         const std::uint32_t base = align_up(in.arena2_lo);
         const std::uint64_t end = static_cast<std::uint64_t>(base) + code + state;
-        const std::uint32_t veneer = in.arena1_hi >= kPadVeneerRoom ? (in.arena1_hi - kPadVeneerRoom) & ~31u : 0;
         std::string reason;
         if (end > in.arena2_end) {
             reason = "no room in the MEM2 arena (" + hex32(in.arena2_lo) + "-" + hex32(in.arena2_end) + ")";
@@ -238,8 +272,7 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
             reason = "the MEM2 arena's start is this loader's memory (" + hex32(in.loader_mem2_lo) + "-" +
                      hex32(in.loader_mem2_hi) + ")";
         } else if (veneer == 0 || veneer < in.mem1_floor) {
-            reason = "no room for its jumps at the MEM1 arena's top (" + hex32(in.arena1_hi) + ", floor " +
-                     hex32(in.mem1_floor) + ")";
+            reason = no_jumps;
         }
         if (reason.empty()) {
             out.place = PadPlace::Mem2;
@@ -310,15 +343,18 @@ bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion
 }
 
 bool pad_arenas_clear(const PadSpans& pad, std::uint32_t arena1_hi, std::uint32_t os_arena1_hi,
-                      std::uint32_t arena2_lo, std::uint32_t arena2_hi) {
+                      std::uint32_t arena2_lo, std::uint32_t arena2_hi, std::uint32_t ipc_hi) {
     if (pad.place == PadPlace::Off) return true;
     // Its part of MEM1 below the arena's top: the code on the fallback, the
-    // veneers in MEM2. At MEM2's top the veneers are in low memory, outside
-    // any arena.
-    const std::uint32_t mem1_part = pad.place == PadPlace::Mem1   ? pad.code_base
-                                    : pad.place == PadPlace::Mem2 ? pad.veneer
-                                                                  : 0u;
+    // veneers in MEM2 or the IPC buffer. At MEM2's top the veneers are in low
+    // memory, outside any arena.
+    const std::uint32_t mem1_part = pad.place == PadPlace::Mem1         ? pad.code_base
+                                    : pad_jumps_at_arena_top(pad.place) ? pad.veneer
+                                                                        : 0u;
     if (mem1_part != 0 && (arena1_hi > mem1_part || os_arena1_hi > mem1_part)) return false;
+    // The SDK's heaps stop at the IPC buffer's end, and the game's own at the
+    // MEM2 arena's, below the buffer.
+    if (pad.place == PadPlace::Ipc) return ipc_hi <= pad.code_base && arena2_hi <= pad.code_base;
     if (pad.place == PadPlace::Mem2Top) return arena2_hi <= pad.code_base;
     if (pad.state_at_mem2_top) return arena2_hi <= pad.state_base;
     // The state is last at the bottom of MEM2 (after the code in MEM2).

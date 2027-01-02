@@ -1848,6 +1848,10 @@ struct ExtrasContext {
     bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (no game listed now)
     // Where the pad code goes (riftwii/padplace.hpp, choose_pad_place).
     PadPlace pad_place = PadPlace::Mem1;
+    // Whether it may go in the IPC buffer instead of the MEM2 arena: a disc
+    // game's launch, which lowers that buffer's end for it. Not a channel's
+    // yet: no WiiWare or Virtual Console program was measured.
+    bool pad_in_ipc_buffer = false;
     bool retail_bca = false;  // the BCA read is to be answered as a retail disc's
 };
 
@@ -1940,7 +1944,7 @@ struct GameExtras {
             if (with_state) out.push_back(MemoryRegion{pad.state_base, pad.state_bytes});
             // Its veneers are code too: at the MEM1 arena's top in MEM2, in
             // low memory at MEM2's top (CodeRabbit on fork #28).
-            if (pad.place == PadPlace::Mem2) out.push_back(MemoryRegion{pad.veneer, kPadVeneerRoom});
+            if (pad_jumps_at_arena_top(pad.place)) out.push_back(MemoryRegion{pad.veneer, kPadVeneerRoom});
             if (pad.place == PadPlace::Mem2Top) out.push_back(MemoryRegion{pad.veneer, kPadVeneerBytes});
         }
         if (shot.active) {
@@ -2101,6 +2105,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         const std::uint32_t pad_veneers = mem2_top ? kPadVeneers : 0;
         out.pad.state_top_floor = ctx.state_top_floor;
         out.pad.place = ctx.pad_place;  // find_pad_functions started the hook afresh
+        out.pad.try_ipc_buffer = ctx.pad_in_ipc_buffer;
         out.pad.code_build = ctx.code_build;
         out.pad.calibration = g_extras.pad_calibrated ? &g_extras.pad_calibration : nullptr;
         out.pad.layout = g_extras.gc_layout.present ? &g_extras.gc_layout : nullptr;
@@ -4158,6 +4163,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     extras_context.runs_no_mem2_code = runs_no_mem2_code;
     extras_context.pad_place = pad_place;
+    extras_context.pad_in_ipc_buffer = !debug_off("padipc");
     extras_context.retail_bca = options.retail_bca;
     // An RVZ game whose adapter could not be planned (or later installed)
     // starts without it, as every other game does: plan_pad_hook writes
@@ -4641,6 +4647,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     }
     install_wpad_log_last(extras);
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
+
+    // Nothing returns with an error from here on.
+    lower_ipc_buffer_for_pad(extras.pad);
 
     // An RVZ on a network share: the loader's reads are done, and the
     // runtime reads over a connection of its own.
@@ -5488,11 +5497,12 @@ bool apply_return_to(const std::vector<MemoryRegion>& loaded, u64 title, std::ui
 
 // Test switches for a game that only fails on a console: settings.txt
 // "debug_off = bca, fault, dolswitch, 480p, returnto, consoletype, prerun,
-// closepart, identify, padmem2, netmem2, netaudio, startfile, prerunkeep,
+// closepart, identify, padipc, padmem2, netmem2, netaudio, startfile, prerunkeep,
 // wpadlog, sdshare, reset, slotb, musicresume"
 // turns those extras off one by one (PMEX Remix's SD files fail under
 // RiftWii on a Wii but not under USB Loader GX with the same cIOS).
-// padmem2 puts the pad code back below the MEM1 arena's top, for a game
+// padipc keeps the pad code out of the IPC buffer, at the MEM2 arena's start
+// as before. padmem2 puts it back below the MEM1 arena's top, for a game
 // that turns out not to run code from MEM2 (riftwii/padplace.hpp); netmem2
 // does so for netplay's code and the resident runtime's in a netplay game. netaudio
 // skips set_sound_rate_for_netplay.

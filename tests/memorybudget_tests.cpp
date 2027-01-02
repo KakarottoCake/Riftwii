@@ -74,8 +74,8 @@ static void test_classic_without_adapter() {
                  {"sideways", kBudgetSidewaysFull},
                  {"pointing", kBudgetPointingFull},
                  {"gamecube", kBudgetGameCubeFull}};
-    // The stand-in's code is in MEM2 with its state, only its jumps at the
-    // MEM1 arena's top, and the crash recorder stays (it stepped aside for
+    // The stand-in's code and state are at the end of the IPC buffer, which is
+    // neither of the game's arenas, only its jumps at the MEM1 arena's top, and the crash recorder stays (it stepped aside for
     // the stand-in while its code was in MEM1: JackW6809 on #651).
     EXPECT_TRUE(off.list().find("crash recorder") != std::string::npos);
     for (const auto& f : forms) {
@@ -83,7 +83,8 @@ static void test_classic_without_adapter() {
         const ExtrasBudget standin = EstimateExtras(state);
         EXPECT_EQ(standin.pieces.size(), off.pieces.size() + 1);
         EXPECT_EQ(standin.mem1() - off.mem1(), kPadVeneerRoom);
-        EXPECT_EQ(standin.mem2() - off.mem2(), f.bytes + state_bytes);
+        EXPECT_EQ(standin.mem2(), off.mem2());
+        EXPECT_TRUE(pad_fits_ipc_buffer(kIpcBufferUsualBytes, f.bytes + state_bytes));
         EXPECT_TRUE(standin.list().find("crash recorder") != std::string::npos);
     }
     // A Wii U has no GameCube ports of its own: with no adapter the Classic
@@ -95,7 +96,7 @@ static void test_classic_without_adapter() {
         state.model.game.gc_controllers = f.form;
         const ExtrasBudget wii_u_off = EstimateExtras(state);
         if (std::string(f.form) != "classic")
-            EXPECT_EQ(wii_u_off.mem2() - off.mem2(), f.bytes + state_bytes);
+            EXPECT_EQ(wii_u_off.mem1() - off.mem1(), kPadVeneerRoom);
         else
             EXPECT_EQ(wii_u_off.total(), off.total());
         EXPECT_TRUE(wii_u_off.list().find("crash recorder") != std::string::npos);
@@ -121,10 +122,10 @@ static void test_adapter_budget() {
             const ExtrasBudget without_adapter = EstimateExtras(state);
             settings.gc_adapter = "on";
             const ExtrasBudget with_adapter = EstimateExtras(state);
-            const auto state_bytes = (sizeof(gcad_hub) + 31) & ~std::size_t(31);
-            // The code in MEM2 beside its state; its jumps alone in MEM1.
+            // The code and its state in the IPC buffer, outside the game's
+            // arenas; its jumps alone in MEM1.
             EXPECT_EQ(with_adapter.mem1() - without_adapter.mem1(), kPadVeneerRoom);
-            EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), budget_pad.size + state_bytes);
+            EXPECT_EQ(with_adapter.mem2(), without_adapter.mem2());
             EXPECT_EQ(with_adapter.pieces.size(), without_adapter.pieces.size() + 1);
 
             settings.gc_adapter = "auto";
@@ -140,6 +141,23 @@ static void test_adapter_budget() {
             }
         }
     }
+}
+
+// A channel's pad code stays in the MEM2 arena, beside its state: its launch
+// doesn't use the IPC buffer (ExtrasContext::pad_in_ipc_buffer).
+static void test_channel_adapter_budget() {
+    FrontendState state;
+    state.game_id = "WTRE01";
+    state.model.save_mode = "nand";
+    state.use_channel = true;
+    settings.gc_adapter = "off";
+    const ExtrasBudget without_adapter = EstimateExtras(state);
+    settings.gc_adapter = "on";
+    const ExtrasBudget with_adapter = EstimateExtras(state);
+    const auto state_bytes = (sizeof(gcad_hub) + 31) & ~std::size_t(31);
+    EXPECT_EQ(with_adapter.mem1() - without_adapter.mem1(), kPadVeneerRoom);
+    EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), budget_pad.size + state_bytes);
+    settings.gc_adapter = "off";
 }
 
 // A code build keeps all of MEM1, so the adapter's code and state both go
@@ -246,9 +264,9 @@ static void test_usb_classic_on_default() {
     const ExtrasBudget plain = EstimateExtras(state);
     usb_pads = 1;
     const ExtrasBudget usb = EstimateExtras(state);
-    const auto standin_state = (sizeof(rtgcwii) + 31) & ~std::size_t(31);
+    // Both are in the IPC buffer, so which build it is only shows in a channel.
     EXPECT_EQ(usb.mem1(), plain.mem1());
-    EXPECT_EQ(usb.mem2() - plain.mem2(), kBudgetClassicFull - budget_pad.size + standin_state);
+    EXPECT_EQ(usb.mem2(), plain.mem2());
     EXPECT_TRUE(usb.list().find("crash recorder") != std::string::npos);
     // A chosen form is counted as before, whatever USB pads are seen.
     state.model.game.gc_controllers = "gamecube";
@@ -273,6 +291,7 @@ static void test_usb_classic_on_default() {
 
 int main() {
     test_adapter_budget();
+    test_channel_adapter_budget();
     test_private_mem2_bottom_budget();
     test_usb_classic_on_default();
     test_clears_mem1_top_adapter_budget();

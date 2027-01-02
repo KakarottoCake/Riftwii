@@ -4,6 +4,7 @@
 #include <iostream>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "riftwii/padplace.hpp"
@@ -44,6 +45,9 @@ PadLayoutInput disc(PadPlace place) {
     in.state_bytes = 2880;
     return in;
 }
+
+// The IPC buffer's end as IOS leaves it, above the arenas used here.
+constexpr std::uint32_t kIpcEnd = 0x93600000;
 
 }  // namespace
 
@@ -602,14 +606,14 @@ static void test_arenas_clear() {
     mem2.veneer_bytes = 0x100;
     const std::uint32_t mem2_end = 0x9000A040;
     // As RiftWii leaves them, and with other extras above.
-    EXPECT_TRUE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, mem2_end, 0x935E0000));
-    EXPECT_TRUE(pad_arenas_clear(mem2, 0x817F0000, 0x817F0000, 0x90010000, 0x935E0000));
+    EXPECT_TRUE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, mem2_end, 0x935E0000, kIpcEnd));
+    EXPECT_TRUE(pad_arenas_clear(mem2, 0x817F0000, 0x817F0000, 0x90010000, 0x935E0000, kIpcEnd));
     // MEM2's start put back below the state, or MEM1's top (either copy)
     // put back over the veneers.
-    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, 0x90000800, 0x935E0000));
-    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, mem2_end - 0x20, 0x935E0000));
-    EXPECT_FALSE(pad_arenas_clear(mem2, 0x81800000, 0x817FFF00, mem2_end, 0x935E0000));
-    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x81800000, mem2_end, 0x935E0000));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, 0x90000800, 0x935E0000, kIpcEnd));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, mem2_end - 0x20, 0x935E0000, kIpcEnd));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x81800000, 0x817FFF00, mem2_end, 0x935E0000, kIpcEnd));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x81800000, mem2_end, 0x935E0000, kIpcEnd));
     // The MEM1 fallback: the code below MEM1's top, the state at MEM2's start.
     PadSpans mem1 = mem2;
     mem1.place = PadPlace::Mem1;
@@ -617,9 +621,9 @@ static void test_arenas_clear() {
     mem1.state_base = 0x90000800;
     mem1.veneer = 0;
     mem1.veneer_bytes = 0;
-    EXPECT_TRUE(pad_arenas_clear(mem1, 0x817F8000, 0x817F8000, 0x90002040, 0x935E0000));
-    EXPECT_FALSE(pad_arenas_clear(mem1, 0x817F8020, 0x817F8000, 0x90002040, 0x935E0000));
-    EXPECT_FALSE(pad_arenas_clear(mem1, 0x817F8000, 0x817F8000, 0x90002000, 0x935E0000));
+    EXPECT_TRUE(pad_arenas_clear(mem1, 0x817F8000, 0x817F8000, 0x90002040, 0x935E0000, kIpcEnd));
+    EXPECT_FALSE(pad_arenas_clear(mem1, 0x817F8020, 0x817F8000, 0x90002040, 0x935E0000, kIpcEnd));
+    EXPECT_FALSE(pad_arenas_clear(mem1, 0x817F8000, 0x817F8000, 0x90002000, 0x935E0000, kIpcEnd));
     // MEM2's top: the end at or below the code; MEM1's top and MEM2's start
     // don't touch it (its veneers are in low memory).
     PadSpans top = mem2;
@@ -628,11 +632,96 @@ static void test_arenas_clear() {
     top.state_base = 0x933D8000;
     top.veneer = 0x80002EF0;
     top.veneer_bytes = 0xF0;
-    EXPECT_TRUE(pad_arenas_clear(top, 0x81800000, 0x81800000, 0x90000800, 0x933D0000));
-    EXPECT_FALSE(pad_arenas_clear(top, 0x81800000, 0x81800000, 0x90000800, 0x933D0020));
+    EXPECT_TRUE(pad_arenas_clear(top, 0x81800000, 0x81800000, 0x90000800, 0x933D0000, kIpcEnd));
+    EXPECT_FALSE(pad_arenas_clear(top, 0x81800000, 0x81800000, 0x90000800, 0x933D0020, kIpcEnd));
     // No pad code: nothing to keep clear.
     PadSpans off;
-    EXPECT_TRUE(pad_arenas_clear(off, 0x81800000, 0x81800000, 0x90000000, 0x93600000));
+    EXPECT_TRUE(pad_arenas_clear(off, 0x81800000, 0x81800000, 0x90000000, 0x93600000, kIpcEnd));
+}
+
+// The end of the IPC buffer: neither arena gives anything but the jumps, and
+// the game keeps its share of the buffer.
+static void test_ipc_buffer() {
+    PadLayoutInput in = disc(PadPlace::Ipc);
+    in.arena2_end = 0x935E0000;
+    in.ipc_lo = 0x935E0000;
+    in.ipc_hi = 0x93600000;
+    PadLayout out;
+    std::string why;
+    EXPECT_TRUE(lay_out_pad(in, out, why));
+    EXPECT_TRUE(out.place == PadPlace::Ipc);
+    EXPECT_FALSE(out.fell_back);
+    EXPECT_EQ(out.state_base + in.state_bytes, 0x93600000u);
+    EXPECT_EQ(out.code_base + in.code_bytes, out.state_base);
+    EXPECT_EQ(out.new_ipc_hi, out.code_base);
+    EXPECT_EQ(out.new_arena2_lo, in.arena2_lo);
+    EXPECT_EQ(out.new_arena2_hi, 0u);
+    EXPECT_EQ(out.veneer, in.arena1_hi - kPadVeneerRoom);
+    EXPECT_EQ(out.new_arena1_hi, out.veneer);
+    EXPECT_EQ(std::string(pad_place_name(out.place)), std::string("the IPC buffer"));
+    // As the launch leaves the bounds, and each one a pack or a code moves.
+    PadSpans spans;
+    spans.place = out.place;
+    spans.code_base = out.code_base;
+    spans.code_bytes = in.code_bytes;
+    spans.state_base = out.state_base;
+    spans.state_bytes = in.state_bytes;
+    spans.veneer = out.veneer;
+    spans.veneer_bytes = kPadVeneerRoom;
+    const std::uint32_t top = out.new_arena1_hi;
+    EXPECT_TRUE(pad_arenas_clear(spans, top, top, in.arena2_lo, in.arena2_end, out.new_ipc_hi));
+    EXPECT_FALSE(pad_arenas_clear(spans, top, top, in.arena2_lo, in.arena2_end, in.ipc_hi));
+    EXPECT_FALSE(pad_arenas_clear(spans, top, top, in.arena2_lo, out.code_base + 32, out.new_ipc_hi));
+    EXPECT_FALSE(pad_arenas_clear(spans, in.arena1_hi, top, in.arena2_lo, in.arena2_end, out.new_ipc_hi));
+    EXPECT_FALSE(pad_arenas_clear(spans, top, in.arena1_hi, in.arena2_lo, in.arena2_end, out.new_ipc_hi));
+    // The most that fits leaves the game exactly its share; 32 bytes more don't.
+    in.code_bytes = 128 * 1024 - kIpcBufferKept - in.state_bytes;
+    EXPECT_TRUE(lay_out_pad(in, out, why));
+    EXPECT_EQ(out.code_base, in.ipc_lo + kIpcBufferKept);
+    in.code_bytes += 32;
+    EXPECT_FALSE(lay_out_pad(in, out, why));
+    EXPECT_TRUE(why.find("64 KB") != std::string::npos);
+    in.code_bytes = 33568;
+    // Bounds that aren't a buffer in MEM2: none, the wrong way round, in MEM1, past MEM2.
+    for (const auto& bounds : {std::pair<std::uint32_t, std::uint32_t>{0, 0}, {0x93600000, 0x935E0000},
+                               {0x80600000, 0x80620000}, {0x93FF0000, 0x94010000}}) {
+        PadLayoutInput odd = in;
+        odd.ipc_lo = bounds.first;
+        odd.ipc_hi = bounds.second;
+        EXPECT_FALSE(lay_out_pad(odd, out, why));
+    }
+    // No room for the jumps, or this loader's memory over it.
+    PadLayoutInput tight = in;
+    tight.mem1_floor = tight.arena1_hi - kPadVeneerRoom + 32;
+    EXPECT_FALSE(lay_out_pad(tight, out, why));
+    PadLayoutInput loader = in;
+    loader.loader_mem2_hi = 0x93600000;
+    EXPECT_FALSE(lay_out_pad(loader, out, why));
+    // Bounds within the same 32 bytes: rounded down, the end is below the
+    // start, which is no buffer rather than one of 4 GB.
+    PadLayoutInput tiny = in;
+    tiny.ipc_lo = in.ipc_hi + 4;
+    tiny.ipc_hi = in.ipc_hi + 8;
+    EXPECT_FALSE(lay_out_pad(tiny, out, why));
+    // This loader's own requests to IOS live at the buffer's start: fine
+    // below the pad code, refused where the code would reach into them. Those
+    // it has in another IOS's buffer don't count.
+    EXPECT_TRUE(lay_out_pad(in, out, why));
+    PadLayoutInput heaps = in;
+    heaps.loader_ipc_lo = in.ipc_lo;
+    heaps.loader_ipc_hi = out.code_base;
+    EXPECT_TRUE(lay_out_pad(heaps, out, why));
+    heaps.loader_ipc_hi += 32;
+    EXPECT_FALSE(lay_out_pad(heaps, out, why));
+    heaps.loader_ipc_lo = 0x933E0000;
+    heaps.loader_ipc_hi = 0x933F0000;
+    EXPECT_TRUE(lay_out_pad(heaps, out, why));
+    // Every other place leaves the buffer alone.
+    for (const PadPlace place : {PadPlace::Mem2, PadPlace::Mem1}) {
+        in.place = place;
+        EXPECT_TRUE(lay_out_pad(in, out, why));
+        EXPECT_EQ(out.new_ipc_hi, 0u);
+    }
 }
 
 // Plan the complete stack with a runtime, an RVZ's buffers and a controller
@@ -666,11 +755,11 @@ static void test_private_mem2_bottom() {
         spans.state_bytes = in.state_bytes;
         spans.state_at_mem2_top = true;
         EXPECT_TRUE(pad_arenas_clear(spans, pad.new_arena1_hi, pad.new_arena1_hi,
-                                     in.arena2_lo, pad.new_arena2_hi));
+                                     in.arena2_lo, pad.new_arena2_hi, kIpcEnd));
         EXPECT_FALSE(pad_arenas_clear(spans, pad.new_arena1_hi, pad.new_arena1_hi,
-                                      in.arena2_lo, pad.new_arena2_hi + 32));
+                                      in.arena2_lo, pad.new_arena2_hi + 32, kIpcEnd));
         EXPECT_FALSE(pad_arenas_clear(spans, pad.new_arena1_hi + 32, pad.new_arena1_hi,
-                                      in.arena2_lo, pad.new_arena2_hi));
+                                      in.arena2_lo, pad.new_arena2_hi, kIpcEnd));
         std::uint32_t end = pad.new_arena2_hi;
         // SD pass-through, screenshots, crash records, Wii Remote log.
         for (std::uint32_t bytes : {0x10000u, 0x2000u, 0x1400u, 0x40000u}) {
@@ -771,6 +860,7 @@ int main() {
     test_mem2_top_blob_stack();
     test_vsd_top_limit();
     test_choose();
+    test_ipc_buffer();
     test_private_mem2_bottom();
     test_mem2();
     test_mem2_falls_back();

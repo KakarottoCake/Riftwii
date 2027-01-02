@@ -32,8 +32,26 @@ constexpr std::uint32_t kPadVeneerBytes = kPadHookSites * 16;
 // MEM1 the pad code takes there.
 constexpr std::uint32_t kPadVeneerRoom = (kPadVeneerBytes + 31u) & ~31u;
 
+// The IPC buffer: the memory IOS sets aside for the game's SDK to talk to it
+// with, right above the MEM2 arena (its bounds are the words at 0x80003130
+// and 0x80003134; 128 KB on a Wii U's vWii and in Dolphin). The SDK takes its
+// small heaps from the start of it and leaves the rest unused, so the pad
+// code at its end costs the game nothing of either arena. What must stay free
+// for the game: more than the most any of 59 games' programs can take, online
+// play included (Mario Sports Mix, 58,184 bytes; four running in Dolphin took
+// 26 to 37 KB, 28 Dec 2026). Skylanders: Swap Force ran out of memory while
+// loading with the pad code in its MEM2 arena (#906).
+constexpr std::uint32_t kIpcBufferKept = 64 * 1024;
+// The size it has had wherever it was read, for the menu's estimate alone: a
+// launch reads the bounds.
+constexpr std::uint32_t kIpcBufferUsualBytes = 128 * 1024;
+constexpr bool pad_fits_ipc_buffer(std::uint32_t buffer_bytes, std::uint32_t pad_bytes) {
+    return buffer_bytes >= kIpcBufferKept && pad_bytes <= buffer_bytes - kIpcBufferKept;
+}
+
 enum class PadPlace {
     Off,      // no pad code: the game clears MEM1's top and runs no code from MEM2 (no game now; Ghostbusters before #734)
+    Ipc,      // the IPC buffer's end, its state right after; veneers at the MEM1 arena's top
     Mem2,     // the MEM2 arena's bottom, its state right after; veneers at the MEM1 arena's top
     Mem2Top,  // the MEM2 arena's top with its state; veneers in low memory (code builds, Resident Evil 4, Ghostbusters)
     Mem1,     // below MEM1's arena top; state at MEM2's bottom, or top with state_top_floor
@@ -47,11 +65,16 @@ struct PadPlaceInput {
     bool mem1_asked = false;         // settings.txt debug_off = padmem2: the old place, for a test
 };
 
-// The place the launch tries first. Mem2 may still end on Mem1 when MEM2 has
-// no room (lay_out_pad).
+// The place the launch goes for. For Mem2 a disc game's launch tries Ipc
+// before it (plan_pad_hook), and Mem2 may still end on Mem1 when MEM2 has no
+// room (lay_out_pad).
 PadPlace choose_pad_place(const PadPlaceInput& in);
 
-// "MEM2", "MEM2's top", "MEM1", "off": for boot.log.
+// Whether the pad code is reached through jumps just below the MEM1 arena's
+// top (kPadVeneerRoom bytes of it).
+constexpr bool pad_jumps_at_arena_top(PadPlace place) { return place == PadPlace::Ipc || place == PadPlace::Mem2; }
+
+// "the IPC buffer", "MEM2", "MEM2's top", "MEM1", "off": for boot.log.
 const char* pad_place_name(PadPlace place);
 
 struct PadLayoutInput {
@@ -66,6 +89,12 @@ struct PadLayoutInput {
     std::uint32_t loader_mem2_hi = 0;
     std::uint32_t state_top_floor = 0;  // nonzero: state at MEM2's top, minimum address there
     std::uint32_t low_veneers = 0;  // Mem2Top: the veneers' address in low memory
+    std::uint32_t ipc_lo = 0;       // Ipc: the IPC buffer's bounds, as IOS left them
+    std::uint32_t ipc_hi = 0;
+    // The part of it this loader's own library has taken for its requests to
+    // IOS, [lo, hi): still in use when the pad code is written. 0, 0: none.
+    std::uint32_t loader_ipc_lo = 0;
+    std::uint32_t loader_ipc_hi = 0;
     std::uint32_t code_bytes = 0;   // 32-byte multiples
     std::uint32_t state_bytes = 0;
 };
@@ -79,6 +108,7 @@ struct PadLayout {
     std::uint32_t new_arena1_hi = 0;  // the MEM1 arena's new top
     std::uint32_t new_arena2_lo = 0;  // the MEM2 arena's new start
     std::uint32_t new_arena2_hi = 0;  // Mem2Top: the MEM2 arena's new end, else 0
+    std::uint32_t new_ipc_hi = 0;     // Ipc: the IPC buffer's new end, else 0
 };
 
 // The addresses for `in.place`, or false with `why` (no room anywhere).
@@ -192,10 +222,11 @@ struct PadSpans {
 // MEM2), the MEM2 arena's start (0x80003124) at or past the end of its state
 // (MEM2 and the MEM1 fallback), and at MEM2's top the arena's end
 // (0x80003128) at or below its code (or state for a MEM1 blob with
-// state_at_mem2_top). A pack's patch or a code can write any
+// state_at_mem2_top). In the IPC buffer that buffer's end (0x80003134) at or
+// below its code. A pack's patch or a code can write any
 // of these words, which the patcher doesn't keep out, so they are read as
 // they are at install and again after the codes' run (CodeRabbit on #669).
 bool pad_arenas_clear(const PadSpans& pad, std::uint32_t arena1_hi, std::uint32_t os_arena1_hi,
-                      std::uint32_t arena2_lo, std::uint32_t arena2_hi);
+                      std::uint32_t arena2_lo, std::uint32_t arena2_hi, std::uint32_t ipc_hi);
 
 }  // namespace riftwii
