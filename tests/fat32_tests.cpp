@@ -367,6 +367,45 @@ static void test_chain_capped_by_size() {
     EXPECT_EQ(all.size(), scattered.size());
 }
 
+// A short (8.3) name with an accented letter and no long name, as DOS,
+// Windows 9x and mtools write "caf\xC3\xA9.bin": its byte 0x82 is code page
+// 437's e-acute. The Wii's libfat lists it in UTF-8 that way, so that is the
+// name this reader gives and finds too; raw bytes would be no UTF-8 at all,
+// and the path libfat listed would not find the file (a mod or game there
+// could not start).
+static void test_short_names_with_accented_letters() {
+    Fixture fx(512, 1, 0);
+    fx.img.write_data({150}, {'x'});
+    Bytes root;
+    cat(root, short_entry("CAF\x82    BIN", 0x20, 150, 1, 0x18));   // caf(e-acute).bin, all lower case
+    cat(root, short_entry("\x99K\xE1        ", 0x10, 0, 0));         // (O-umlaut)K(sharp s), a folder name
+    cat(root, short_entry("\x05" "IGMA   TXT", 0x20, 150, 1));       // 0x05 stands for 0xE5 (sigma) in first place
+    cat(root, short_entry("N\xA5\xA4O    \xFD  ", 0x20, 150, 1));    // N(N-tilde)(n-tilde)O.(superscript two)
+    fx.img.write_dir({2}, root);
+    riftwii::Fat32Volume v;
+    std::string err;
+    EXPECT_TRUE(riftwii::Fat32Volume::mount(fx.img.reader(), v, err));
+    std::vector<riftwii::Fat32Entry> entries;
+    EXPECT_TRUE(v.list("/", entries, err));
+    EXPECT_EQ(entries.size(), std::size_t(4));
+    if (entries.size() == 4) {
+        EXPECT_EQ(entries[0].name, std::string("caf\xC3\xA9.bin"));
+        EXPECT_EQ(entries[0].short_name, std::string("caf\xC3\xA9.bin"));
+        EXPECT_EQ(entries[1].name, std::string("\xC3\x96K\xC3\x9F"));
+        EXPECT_EQ(entries[2].name, std::string("\xCF\x83IGMA.TXT"));
+        EXPECT_EQ(entries[3].name, std::string("N\xC3\x91\xC3\xB1O.\xC2\xB2"));
+    }
+    riftwii::Fat32File f;
+    EXPECT_TRUE(v.lookup("/caf\xC3\xA9.bin", f, err));
+    EXPECT_EQ(f.entry.size, std::uint32_t(1));
+    // The letters A to Z still match in either case; an accented letter
+    // matches as it is listed.
+    EXPECT_TRUE(v.lookup("/CAF\xC3\xA9.BIN", f, err));
+    bool missing = false;
+    EXPECT_TRUE(!v.lookup("/caf\x82.bin", f, missing, err) && missing);
+    EXPECT_TRUE(v.lookup("/N\xC3\x91\xC3\xB1O.\xC2\xB2", f, err));
+}
+
 // Chains all over the FAT, visited in turn, read each window of the FAT
 // once: a pack's thousands of files lie all over the card, and one window
 // re-read per file took 20 seconds on a Wii.
@@ -989,6 +1028,7 @@ int main() {
     test_first_free_cluster();
     test_free_pieces();
     test_chain_capped_by_size();
+    test_short_names_with_accented_letters();
     test_file_of_four_gib();
     test_reserved_bits_and_end_marks();
     test_active_fat_when_not_mirrored();

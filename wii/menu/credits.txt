@@ -66,6 +66,8 @@ d2x cIOS // the USB and SD game loading interface, and how its FAT module mounts
 
 libogc // USB storage request lifetime and interface reference.
 
+FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied.
+
 libwbfs by Kwiirk and contributors, as in Wiimm's WBFS tools // the layout of a WBFS drive. Friivolution by december: the launch argument other loaders pass. Both read as documentation, nothing copied.
 
 Dolphin, wiibrew and the Riivolution patch format wiki // how the Wii and the patch format behave, read as documentation. Dolphin and libogc also for timed network waits used by the in-game read deadline, and Dolphin for how the Wii Remote extension's encryption key is used (the Wii U Pro Controller translator).

@@ -55,24 +55,55 @@ std::uint8_t short_checksum(const std::uint8_t* name11) {
     return sum;
 }
 
+// What the bytes from 0x80 on mean in a short (8.3) name: the upper half of
+// code page 437, as Unicode. A short name has no encoding of its own; the
+// Wii's FAT library (libfat, built on FatFs set to code page 437) reads the
+// bytes this way, and a path it listed must find the same entry here.
+// DOS, Windows 9x and mtools write accented names as short names alone;
+// current Windows, macOS and Linux add a long name, which is used instead.
+constexpr std::uint16_t kCodePage437High[128] = {
+    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
+    0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9, 0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
+    0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA, 0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
+    0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F, 0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
+    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B, 0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
+    0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4, 0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
+    0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
+};
+
 std::string short_name_text(const std::uint8_t* e) {
     std::uint8_t name[11];
     std::memcpy(name, e, 11);
     if (name[0] == 0x05) name[0] = 0xE5;  // escaped KANJI lead byte
     const std::uint8_t flags = e[0x0C];
-    std::string base, ext;
-    for (int i = 0; i < 8; ++i) base.push_back(static_cast<char>(name[i]));
-    for (int i = 8; i < 11; ++i) ext.push_back(static_cast<char>(name[i]));
-    while (!base.empty() && base.back() == ' ') base.pop_back();
-    while (!ext.empty() && ext.back() == ' ') ext.pop_back();
-    auto lower = [](std::string& s) {
-        for (char& c : s) {
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    const bool lower_base = (flags & 0x08) != 0;
+    const bool lower_ext = (flags & 0x10) != 0;
+    int base_length = 8;
+    while (base_length > 0 && name[base_length - 1] == ' ') --base_length;
+    int ext_length = 3;
+    while (ext_length > 0 && name[8 + ext_length - 1] == ' ') --ext_length;
+    // UTF-8 out: ASCII as it is (lower case where the NT flags say so, which
+    // cover the letters A to Z only), the rest through the code page.
+    std::string text;
+    const auto append_part = [&text](const std::uint8_t* part, int length, bool lower) {
+        for (int i = 0; i < length; ++i) {
+            const std::uint8_t byte = part[i];
+            if (byte >= 0x80) {
+                append_utf8(text, kCodePage437High[byte - 0x80]);
+            } else if (lower && byte >= 'A' && byte <= 'Z') {
+                text.push_back(static_cast<char>(byte + 32));
+            } else {
+                text.push_back(static_cast<char>(byte));
+            }
         }
     };
-    if (flags & 0x08) lower(base);
-    if (flags & 0x10) lower(ext);
-    return ext.empty() ? base : base + "." + ext;
+    append_part(name, base_length, lower_base);
+    if (ext_length > 0) {
+        text.push_back('.');
+        append_part(name + 8, ext_length, lower_ext);
+    }
+    return text;
 }
 
 // Splits "/a/b/c" into components; "" and "." are dropped, ".." rejected.

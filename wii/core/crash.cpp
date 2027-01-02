@@ -15,6 +15,8 @@
 #include <string>
 
 #include "console.hpp"
+#include "di.hpp"
+#include "gameextras.hpp"
 #include "guiscript.hpp"
 #include "log.hpp"
 #include "menu.h"
@@ -193,6 +195,7 @@ void* SaveReport(void*) {
         g_saved = std::fputs(g_report, f) >= 0;
         g_saved = std::fclose(f) == 0 && g_saved;
     }
+    MarkPlayFailed();  // a crash during a launch: the player may turn the Wii off from here
     g_save_done = true;
     return nullptr;
 }
@@ -252,6 +255,15 @@ void* SaveReport(void*) {
     // A crash during a launch: put back what the launch changed first, as
     // neither way out returns to it.
     RunLaunchUndo();
+    // The power button: off at once. The report is saved by now, and the
+    // drives are left as they are, since closing them could wait for ever on
+    // whatever crashed. The disc's motor gets its time-limited stop, as from
+    // a stuck menu, so a disc does not keep spinning in standby.
+    if (choice == ExitChoice::PowerOff) {
+        std::string ignored;
+        riftwii::di::stop_motor(riftwii::di::kStopMotorTimeoutMs, ignored);
+        SYS_ResetSystem(SYS_POWEROFF, 0, 0);
+    }
     if (!loop && choice == ExitChoice::Restart) WarmRestart(RestartKind::Crashed, summary, false);
     std::exit(0);
 }

@@ -6168,6 +6168,9 @@ msgstr "Сканирование USB ждет более ранних запро
 msgid "libogc // USB storage request lifetime and interface reference."
 msgstr "libogc // Срок службы USB-запроса и ссылка на интерфейс."
 
+msgid "FatFs by ChaN, as in devkitPro's libfat // how short file names with accented letters are read, read as documentation; no code copied."
+msgstr "FatFs от ChaN, как в libfat из devkitPro // как читаются короткие имена файлов с буквами с диакритикой; использовано как документация, код не копировался."
+
 msgid "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network."
 msgstr "Netslug-wii от MrBean35000vr и Chadderz: сохранение синхронизации игр по сети."
 

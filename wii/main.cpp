@@ -430,9 +430,16 @@ void EnterConsolePhase(bool music_kept) {
     riftwii::wii::ProgressAttach(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, barTop, width);
 }
 
+// A screen that waits for HOME, Start or RESET before RiftWii exits: the
+// console's power button or a Wii Remote's turns the Wii off from it, the
+// drives' writes finished first, as the menu does.
+void WaitForExitOrPowerOff() {
+    if (riftwii::wii::WaitForExit()) LeaveTo(5);
+}
+
 // After a launch that failed: back to Home (a fresh start, see
-// wii/core/restart.hpp; also after two minutes untouched) or out to the
-// Homebrew Channel.
+// wii/core/restart.hpp; also after two minutes untouched), out to the
+// Homebrew Channel, or off with the power button.
 void OfferRestart(const std::string& error) {
     // The log says what went wrong: on screen now, over the game's box.
     riftwii::wii::ConsoleRevealDeferred();
@@ -444,14 +451,18 @@ void OfferRestart(const std::string& error) {
                        "(you don't need to take out your SD card).\n");
     if (!riftwii::wii::CanRestart()) return;
     riftwii::wii::logf("\nA: back to RiftWii   HOME: leave to the Homebrew Channel\n");
-    if (riftwii::wii::WaitForChoice(120) != riftwii::wii::ExitChoice::Restart) std::exit(0);
+    const riftwii::wii::ExitChoice choice = riftwii::wii::WaitForChoice(120);
+    // The power button: off as from the menu, the drives' writes finished
+    // first (the launch's log among them).
+    if (choice == riftwii::wii::ExitChoice::PowerOff) LeaveTo(5);
+    if (choice != riftwii::wii::ExitChoice::Restart) std::exit(0);
     riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchFailed,
                               "The launch failed: " + error);
 }
 
 [[noreturn]] void WaitAndExit() {
     riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
-    riftwii::wii::WaitForExit();
+    WaitForExitOrPowerOff();
     std::exit(0);
 }
 
@@ -464,6 +475,10 @@ void LaunchFailed(const std::string& error) {
     }
     riftwii::wii::LogOpen("sd:/riftwii/boot.log", true);  // boot_game closed it and remounted the card
     riftwii::wii::logf("FAILED: %s\n", error.c_str());
+    // The game did not start, so this was no play: the count the menu took
+    // when the launch began goes back (Home said "Played once" for a game
+    // that never ran, and once more for every try).
+    riftwii::wii::TakeBackPlay();
     OfferRestart(error);
 }
 
@@ -657,7 +672,7 @@ int main() {
         riftwii::wii::RunHeadless(headless_args, headless_source);
         riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
         riftwii::wii::ProgressLogShown();
-        riftwii::wii::WaitForExit();
+        WaitForExitOrPowerOff();
         std::exit(0);
     }
 
@@ -675,7 +690,7 @@ int main() {
         riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
         riftwii::wii::RunAutorun();
         if (riftwii::wii::reload_terminal_failure()) riftwii::wii::halt_after_terminal_reload();
-        riftwii::wii::WaitForExit();
+        WaitForExitOrPowerOff();
         std::exit(0);
     }
 #endif
@@ -727,6 +742,8 @@ int main() {
             riftwii::wii::StartMenuIos(true);
         }
     }
+    // A launch that ran out of memory or crashed was no play either.
+    if (sd_mounted) riftwii::wii::SettleLastPlay();
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();
     if (sd_mounted) riftwii::wii::NoteUpdatePacks();
     const bool selected_wii_font = riftwii::wii::Settings().menu_font == "wii";
@@ -862,7 +879,7 @@ int main() {
                            "Copy apps/riftwii/font.ttf from the RiftWii zip\n"
                            "to the SD card, then start RiftWii again.\n"
                            "Press HOME, Start or RESET to exit.\n");
-        riftwii::wii::WaitForExit();
+        WaitForExitOrPowerOff();
         ExitApp();
         return 0;
     }
@@ -938,6 +955,7 @@ int main() {
     // (once; the same launch worked when tried again): checked at the steps
     // between too (the cIOS search checks after itself), to name the one.
     riftwii::wii::mem::CheckHeap("console phase");
+    if (action == MENU_LAUNCH || action == MENU_BOOT) riftwii::wii::KeepPlayUndo();
     std::string error;
     if (!heap_whole && game_launch) {
         // Damaged while the menu ran: a launch would only fail later, at
@@ -949,6 +967,7 @@ int main() {
         error = "RiftWii's memory was damaged while the menu was open (the details are in session.log); "
                 "start the game again once RiftWii has restarted";
         riftwii::wii::logf("FAILED: %s\n", error.c_str());
+        if (action != MENU_PLAY_CHANNEL) riftwii::wii::TakeBackPlay();  // a channel's start still counts
         OfferRestart(error);
     } else if (action == MENU_LAUNCH) {
         riftwii::wii::LogOpen("sd:/riftwii/boot.log");

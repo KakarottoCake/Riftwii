@@ -92,6 +92,8 @@ contains theirs names them in its file header, and
   libogc also documents the physical GameCube card read protocol, SRAM behavior
   and MEM1-only EXI DMA, SD card initialization when IOS cannot do it,
   network cleanup before a launch, and USB storage request lifetime and interfaces.
+  Its libfat, built on **FatFs** by ChaN, shows how short file names with
+  accented letters are read (read as documentation; no code copied).
 - **Dolphin**, **wiibrew**, the **Riivolution patch format wiki** and
   **libruntimeiospatch**: how the Wii, IOS and the patch format behave,
   including read-only WAD title-key decryption through IOS

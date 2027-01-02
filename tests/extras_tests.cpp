@@ -4006,6 +4006,38 @@ void TestHistory() {
     again.parse(back.serialize());
     EXPECT_EQ(again.size(), 4u);
     EXPECT_TRUE(again.find(emu) != nullptr && again.recent(1)[0] == emu);
+
+    // A launch that fails was no play: the record goes back to what it was
+    // before the launch counted it, count and day both, and a game that had
+    // no record has none again (so Home never says "Played once" for a game
+    // that did not start).
+    PlayHistory failed;
+    failed.parse("SB4E01\t3\t1790000000\n");
+    const PlayRecord before = *failed.find("SB4E01");
+    failed.record("SB4E01", 1790009000);
+    failed.record("RMCE01", 1790009500);
+    EXPECT_EQ(failed.find("SB4E01")->count, 4u);
+    failed.restore("SB4E01", &before);
+    EXPECT_TRUE(failed.find("SB4E01")->count == 3 && failed.find("SB4E01")->last == 1790000000);
+    failed.restore("RMCE01", nullptr);
+    EXPECT_TRUE(failed.find("RMCE01") == nullptr);
+    EXPECT_EQ(failed.size(), 1u);
+    failed.restore("not an id", &before);  // ignored, as record() ignores it
+    EXPECT_EQ(failed.size(), 1u);
+    // The file saved afterwards is the one from before the failed launch.
+    PlayHistory untouched;
+    untouched.parse("SB4E01\t3\t1790000000\n");
+    EXPECT_EQ(failed.serialize(), untouched.serialize());
+
+    // The note a launch leaves for the next start (play_undo.txt) is one line
+    // of this file, 0 starts included, and a comment line when it had none.
+    PlayHistory note;
+    const PlayRecord none;
+    note.restore("RMCE01", &none);
+    PlayHistory read;
+    read.parse(note.serialize() + "# no record before\n");
+    EXPECT_EQ(read.size(), 1u);
+    EXPECT_TRUE(read.recent(1)[0] == "RMCE01" && read.find("RMCE01")->count == 0 && read.find("RMCE01")->last == 0);
 }
 
 }  // namespace

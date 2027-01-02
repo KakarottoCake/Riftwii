@@ -27,6 +27,10 @@ public:
     // `game_id` may also be a profile's tile key ("RMCE01@retro-rewind").
     void record(const std::string& game_id, std::int64_t now);
     void forget(const std::string& game_id);
+    // Takes a record() back that turned out to be no play (the launch
+    // failed): the game's record becomes `before`, a copy of what find()
+    // gave ahead of that record(), or goes when it had none (nullptr).
+    void restore(const std::string& game_id, const PlayRecord* before);
     const PlayRecord* find(const std::string& game_id) const;
     // Game IDs, the most recently played first (at most `limit`).
     std::vector<std::string> recent(std::size_t limit = 64) const;

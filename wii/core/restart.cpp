@@ -49,6 +49,7 @@ struct Handoff {
     u32 kind;
     u32 image;  // the image's data size: a different build ignores the record
     u32 crash_restarts;
+    u32 play_unsettled;
     u32 argv_length;
     char argv[kArgvMax];
     char message[kMessageMax];
@@ -62,6 +63,7 @@ Handoff* handoff() { return reinterpret_cast<Handoff*>(mem::kRestartArea + sizeo
 u32 data_size() { return static_cast<u32>(__sbss_start - __CTOR_LIST__); }
 
 RestartNote g_note;
+bool g_play_unsettled = false;
 
 }  // namespace
 }  // namespace riftwii::wii
@@ -118,12 +120,16 @@ RestartNote TakeRestartNote() {
         h->message[kMessageMax - 1] = '\0';
         g_note.message = h->message;
         g_note.crash_restarts = h->crash_restarts;
+        g_play_unsettled = h->play_unsettled != 0;
     }
     h->magic = 0;
     return g_note;
 }
 
 const RestartNote& CurrentRestartNote() { return g_note; }
+
+void SetPlayUnsettled(bool on) { g_play_unsettled = on; }
+bool PlayUnsettled() { return g_play_unsettled; }
 
 namespace {
 void (*g_launch_undo)() = nullptr;
@@ -145,6 +151,7 @@ bool WarmRestart(RestartKind kind, const std::string& message, bool unmount) {
     h->kind = static_cast<u32>(kind);
     h->image = data_size();
     h->crash_restarts = kind == RestartKind::Crashed ? g_note.crash_restarts + 1 : 0;
+    h->play_unsettled = g_play_unsettled ? 1 : 0;
     std::strncpy(h->message, message.c_str(), kMessageMax - 1);
     h->message[kMessageMax - 1] = '\0';
     h->argv_length = 0;
