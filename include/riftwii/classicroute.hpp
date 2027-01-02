@@ -37,8 +37,10 @@ struct ClassicRouteChoice {
     const char* why = "";  // for the launch log, where it's Off
 };
 
-// The 2006 KPAD's status size: it knows no Classic Controller. The
-// smallest KPAD status that holds a Classic Controller's last axis (the pad
+// The 2006 KPAD's status size (Excite Truck, Wii Sports): it knows a
+// Classic Controller, but only the Wii Remote choices' pad code reads its
+// status, which has the device, the error and the pointer's flag apart from
+// the later ones' (pad_hook.c's pad_put_device). The smallest KPAD status that holds a Classic Controller's last axis (the pad
 // code's PAD_KPAD_END, as its HOME Menu stand-in requires: KakarottoCake on
 // #670). And the largest KPAD status the pad code has room for (rtgcwii's
 // classic_kpad_status).
@@ -51,8 +53,8 @@ constexpr std::uint32_t kClassicKpadStatusRoom = 240;
 // itself would get the Classic Controller's larger report unguarded); where
 // WPADSetDataFormat isn't found (a Classic Controller reporting in a bare
 // Wii Remote's format carries none of its buttons, and nothing would switch
-// it); and where neither WPADRead nor a KPAD read that knows a Classic
-// Controller is there to read it.
+// it); and where neither WPADRead nor a KPAD read the choice's pad code can
+// take a Classic Controller from is there.
 ClassicRouteChoice classic_route(const ClassicRouteFacts& facts);
 
 // As installed: the plan stands only if WPADSetDataFormat's hook went in,

@@ -81,14 +81,28 @@ void TestNoSetFormat() {
     }
 }
 
-// No WPADRead and a KPAD read that can't be used: the 2006 KPAD (no Classic
-// Controller), none found, or a status larger than the pad code's room.
+// The 2006 KPAD's read (Excite Truck, no WPADRead): taken in the Wii Remote
+// choices, whose pad code knows its status; off in the GameCube controller
+// choice; and off without WPADSetDataFormat, as any other.
+void TestThe2006Kpad() {
+    for (int gamecube = 0; gamecube < 2; ++gamecube) {
+        ClassicRouteFacts f = found_all(gamecube != 0);
+        f.wpad_read = 0;
+        f.kpad_status_bytes = riftwii::kClassicKpad2006Bytes;
+        if (gamecube != 0)
+            EXPECT_TRUE(off(classic_route(f)));
+        else
+            EXPECT_TRUE(classic_route(f).route == ClassicRoute::KpadRead);
+        f.wpad_set_format = 0;
+        EXPECT_TRUE(off(classic_route(f)));
+    }
+}
+
+// No WPADRead and a KPAD read that can't be used: none found, or a status
+// larger than the pad code's room.
 void TestNoWayToRead() {
     ClassicRouteFacts f = found_all(false);
     f.wpad_read = 0;
-    f.kpad_status_bytes = riftwii::kClassicKpad2006Bytes;
-    EXPECT_TRUE(off(classic_route(f)));
-    f.kpad_status_bytes = 240;
     f.kpad_read = 0;
     EXPECT_TRUE(off(classic_route(f)));
     f.kpad_read = 0x80202000u;
@@ -122,6 +136,7 @@ int main() {
     TestNotAChoiceThatReadsThem();
     TestUnusableWpadRead();
     TestNoSetFormat();
+    TestThe2006Kpad();
     TestNoWayToRead();
     TestInstalled();
     if (g_failures) {
