@@ -304,8 +304,10 @@ enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
     uint32_t i;
     uint32_t matched = 0;
     uint32_t players = live->players;
+    /* The count of connections and accessory changes starts again with every
+     * launch: it says nothing about a state from an earlier one. */
     if (!players || players != saved->players || live->overflow || saved->overflow ||
-        live->generation != saved->generation) return RTSTATE_REMOTE_CHANGED;
+        (!restarted && live->generation != saved->generation)) return RTSTATE_REMOTE_CHANGED;
     /* With several players a connection must lead to the Remote it did at
      * the save, or the players would change places. */
     if (restarted && players != 1 && !same_remotes) return RTSTATE_REMOTE_PLAYERS;

@@ -288,7 +288,7 @@ RiftWii checks these conditions before restoring any memory.
 | Reporting mode | The last input report number and length must match. The game keeps the current mode. |
 | Extension and MotionPlus | The same kind of extension must be attached. Its bytes may be scrambled with another key than at the save: see "The extension's key" below. Without both keys a load after a restart is refused. |
 | Multiple Remotes | The game must have polled one player per observed route, up to four. Each player's controller type and each route's report must match. Reports may arrive in any order. After a restart each connection must also lead to the same Remote, by its Bluetooth address. Swapped or unknown Remotes are refused. |
-| Later connections | A connection, disconnection, interrupt channel change or reported accessory change invalidates the previous save for that session. |
+| Later connections | A connection, disconnection, interrupt channel change or reported accessory change invalidates the previous save for that session. After a restart their count starts again and is not compared. |
 | Player lights, speaker and infrared camera | The last status report on each route must agree on lights, speaker enable, infrared enable and accessory presence. These flags can lag behind changes. They do not tell us camera sensitivity, camera mode or speaker volume. |
 
 ### The extension's key

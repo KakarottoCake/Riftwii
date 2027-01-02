@@ -388,6 +388,13 @@ void remote_sessions() {
     rtstate_remote_reply(&live, 1, input, sizeof(input));
     CHECK(live.links[0].route == saved.links[0].route);
     CHECK(rtstate_remote_check(&live, &saved, false, true, false) == RTSTATE_REMOTE_CHANGED);
+    // Saved after that reconnection, then loaded in a new launch, where the
+    // same Remote has connected once: the two counts differ, and may.
+    live.players = 1;
+    CHECK(live.generation != saved.generation);
+    CHECK(rtstate_remote_check(&live, &live, false, true, false) == RTSTATE_FINISHED);
+    CHECK(rtstate_remote_check(&saved, &live, true, false, false) == RTSTATE_FINISHED);
+    CHECK(rtstate_remote_check(&saved, &live, false, true, false) == RTSTATE_REMOTE_CHANGED);
 
     auto four = [](const int* order) {
         rtstate_remote group{};
