@@ -1626,14 +1626,18 @@ static void rtstate_put_list(const uint32_t* places) {
 /* The chip still has textures of the scene before, and its last mark. A list
  * of RiftWii's own empties both halves of its texture cache (BP 0x66, as
  * GXInvalidateTexAll) and passes the state's mark again (BP 0x48): a game may
- * wait for the next one. The chip stands between two commands here. */
-static void rtstate_settle_chip(volatile uint32_t* state, const uint32_t* regs) {
+ * wait for the next one. The chip stands between two commands here, and has
+ * this done in microseconds. 0: it doesn't take commands any more. */
+static int rtstate_settle_chip(volatile uint32_t* state, const uint32_t* regs) {
     uint32_t* const list = (uint32_t*)(state[111] - 32768u);
     const uint32_t at = (uint32_t)list & 0x1FFFFFFFu;
     const uint32_t mark = regs[RTSTATE_MARK] & 0xFFFFu;
     const uint32_t started = rtstate_ticks();
     uint32_t places[8];
     uint32_t i;
+    RTSTATE_CP[1] = 0;
+    /* Setting the pipe's address drops what the game before left in it. */
+    __asm__ volatile("mtspr 921,%0; isync" : : "r"(0x0C008000u));
     for (i = 0; i < 4; ++i) list[i] = 0;
     list[4] = 0x00616600u;
     list[5] = 0x10006166u;
@@ -1650,9 +1654,10 @@ static void rtstate_settle_chip(volatile uint32_t* state, const uint32_t* regs) 
     rtstate_put_list(places);
     __asm__ volatile("sync" : : : "memory");
     RTSTATE_CP[1] = 1;
-    while ((RTSTATE_CP[24] || RTSTATE_CP[25] || (RTSTATE_CP[0] & 12u) != 12u) &&
-           rtstate_ticks() - started < RTSTATE_SECOND / 100u) {}
+    while (RTSTATE_CP[24] || RTSTATE_CP[25] || (RTSTATE_CP[0] & 12u) != 12u)
+        if (rtstate_ticks() - started >= RTSTATE_SECOND / 10u) return 0;
     RTSTATE_CP[1] = 0;
+    return 1;
 }
 
 static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* check) {
@@ -1663,7 +1668,7 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
         state[112] = 12;
         return;
     }
-    if (!rtstate_image(state, 0, 1, 0)) {
+    if (!rtstate_image(state, 0, 1, 0) || !rtstate_settle_chip(state, saved)) {
         if (rtstate_controls_at(state)->replacing) {
             rtstate_record_action(state, RTSTATE_LOST_DATA, 1);
             rtstate_leave(state);
@@ -1682,10 +1687,6 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
         game->bytes = entry[4];
     }
     for (i = 0; i < 256; ++i) regs[i] = saved[i];
-    RTSTATE_CP[1] = 0;
-    /* Setting the pipe's address drops what the game before left in it. */
-    __asm__ volatile("mtspr 921,%0; isync" : : "r"(0x0C008000u));
-    rtstate_settle_chip(state, regs);
     rtstate_put_list(regs + 190);
     for (i = 0; i < 3; ++i) RTSTATE_PI_FIFO[i] = regs[200 + i];
     for (i = 0; i < RTSTATE_PIXELS_COUNT; ++i) RTSTATE_PE[i] = regs[RTSTATE_PIXELS + i];
