@@ -2340,11 +2340,12 @@ bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const
         if (sector > UINT32_MAX) return false;
         DCInvalidateRange(buffer, sizeof(buffer));
         if (usb) {
+            // Copied here by the processor, so it may be in the cache only.
             if (!ums::Read(sector, 1, buffer)) return false;
-        } else if (!sdio::read_sectors(card, sector, 1, buffer, why)) {
-            return false;
+        } else {
+            if (!sdio::read_sectors(card, sector, 1, buffer, why)) return false;
+            DCInvalidateRange(buffer, sizeof(buffer));
         }
-        DCInvalidateRange(buffer, sizeof(buffer));
         hash.bytes(buffer, sizeof(buffer));
         return true;
     };

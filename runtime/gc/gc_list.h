@@ -291,6 +291,10 @@ static inline int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, u
 #define GC_LIST_TO_SCREEN 0x4000u  /* of BP register 0x52, a copy: not into a texture */
 #define GC_LIST_AND_EMPTY 0x0800u
 #define GC_LIST_BETWEEN_MAX 0x2000u  /* how far back that copy may be */
+/* gc_list_at_rest's answer when the chip has also taken its last command
+ * to the end, and not only the first bytes of it. */
+#define GC_LIST_WHOLE 2
+
 /* `drawn`: the end of a picture (GXSetDrawDone) will do as well, if nothing
  * was drawn after it. The finished picture is then still in the chip. */
 static inline int gc_list_at_rest(const uint8_t* ring, uint32_t ring_bytes, uint32_t read, int drawn) {
@@ -326,12 +330,12 @@ static inline int gc_list_at_rest(const uint8_t* ring, uint32_t ring_bytes, uint
             if (command == GC_LIST_BP && gc_list_byte(&piece, at + 1u) == 0x52u) return 0;
             at += bytes;
         }
-        return 1;
+        return at == piece.count ? GC_LIST_WHOLE : 1;
     }
     return 0;
 }
 
-static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, uint32_t read) {
+static inline int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, uint32_t read) {
     return gc_list_at_rest(ring, ring_bytes, read, 0);
 }
 

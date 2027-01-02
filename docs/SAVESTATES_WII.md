@@ -252,8 +252,10 @@ the next one is due and rest before that: New Super Mario Bros. Wii does in
 Gecko, and never passed that check in four seconds. After a tenth of a
 second, the end of a picture with no drawing since will do too
 (`gc_list_at_rest`). The old picture can then show once after a load. The
-game must also have taken the chip's word that the picture is done. Account for any bytes still in the processor's
-32-byte write buffer. Check the disc, outstanding requests and sound on
+game must also have taken the chip's word that the picture is done. The
+processor sends graphics commands 32 bytes at a time: what waits for more is
+saved with the registers and put back by a load, and nothing is saved or
+loaded while the chip has only half of a command. Check the disc, outstanding requests and sound on
 both save and load. Require the second half of the playing sound buffer,
 no transfer, interrupt or mail pending and a full millisecond of quiet.
 Test again after changing scenes with the real sound program emulated.

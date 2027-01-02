@@ -110,7 +110,12 @@ void moment() {
         waiting[32] = command;
         CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
     }
+    for (const std::uint8_t command : {0x61, 0x08, 0x10}) {  // only the first bytes of a setting are taken
+        waiting[32] = command;
+        CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
+    }
     waiting[32] = 0;
+    CHECK(rtstate_moment(&wait, &s) == RTSTATE_READY);
     waiting[17] = 0;  // not the end of a picture
     CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
 }

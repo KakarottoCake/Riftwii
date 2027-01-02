@@ -14,7 +14,7 @@
 #define REGISTER_SPACE 4u
 #define CIPHER_LINK_USED 0x10000u
 
-static struct rtstate_cipher_link* cipher_link(struct rtstate_cipher* cipher, const uint8_t* data, int add) {
+static struct rtstate_cipher_link* rtstate_cipher_link(struct rtstate_cipher* cipher, const uint8_t* data, int add) {
     const uint32_t handle = CIPHER_LINK_USED | data[0] | ((data[1] & 15u) << 8);
     struct rtstate_cipher_link* unused = 0;
     uint32_t i;
@@ -27,11 +27,11 @@ static struct rtstate_cipher_link* cipher_link(struct rtstate_cipher* cipher, co
     return unused;
 }
 
-static int cipher_scrambles(const struct rtstate_key* key) {
+static int rtstate_cipher_scrambles(const struct rtstate_key* key) {
     return key->mode == RTSTATE_CIPHER_KEYED || key->mode == RTSTATE_CIPHER_FIXED;
 }
 
-static void cipher_make(uintptr_t tables, struct rtstate_key* key) {
+static void rtstate_cipher_make(uintptr_t tables, struct rtstate_key* key) {
     uint32_t i;
     if (key->mode == RTSTATE_CIPHER_FIXED) {
         for (i = 0; i < 8; ++i) key->xor_table[i] = key->add_table[i] = 0x17u;
@@ -42,7 +42,7 @@ static void cipher_make(uintptr_t tables, struct rtstate_key* key) {
     }
 }
 
-static void cipher_copy(struct rtstate_key* to, const struct rtstate_key* from) {
+static void rtstate_cipher_copy(struct rtstate_key* to, const struct rtstate_key* from) {
     const uint8_t* source = (const uint8_t*)from;
     uint8_t* target = (uint8_t*)to;
     uint32_t i;
@@ -64,7 +64,7 @@ void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uin
     const int registers = (data[10] & REGISTER_SPACE) != 0;
     /* The Remote's bus ignores the lowest bit of 0xA4. */
     const int extension = registers && (address & 0xFE0000u) == 0xA40000u;
-    link = cipher_link(cipher, data, 1);
+    link = rtstate_cipher_link(cipher, data, 1);
     if (!link) return;
     if (data[9] == OUT_READ) {
         link->reading = extension;
@@ -100,20 +100,20 @@ void rtstate_cipher_sent(struct rtstate_cipher* cipher, const uint8_t* data, uin
         if ((address & 0xFFFFu) == 0x40u && size == 1 && !data[15] &&
             (key->mode == RTSTATE_CIPHER_PLAIN || key->mode == RTSTATE_CIPHER_UNKNOWN)) {
             key->mode = RTSTATE_CIPHER_FIXED;
-            cipher_make(cipher->tables, key);
+            rtstate_cipher_make(cipher->tables, key);
         } else if (key->mode == RTSTATE_CIPHER_ARMED && link->parts == 0xFFFFu) {
             key->mode = RTSTATE_CIPHER_KEYED;
-            cipher_make(cipher->tables, key);
+            rtstate_cipher_make(cipher->tables, key);
         }
     }
     /* The game wrote it, so the game reads with it from now on. Any other
      * register, such as the camera's sensitivity, leaves both as they are. */
-    if (changed) cipher_copy(&link->game, key);
+    if (changed) rtstate_cipher_copy(&link->game, key);
 }
 
-static int cipher_same(const struct rtstate_key* a, const struct rtstate_key* b) {
+static int rtstate_cipher_same(const struct rtstate_key* a, const struct rtstate_key* b) {
     uint32_t i;
-    if (!cipher_scrambles(a) && !cipher_scrambles(b)) return 1;
+    if (!rtstate_cipher_scrambles(a) && !rtstate_cipher_scrambles(b)) return 1;
     if (a->mode != b->mode) return 0;
     for (i = 0; i < 8; ++i) {
         if (a->xor_table[i] != b->xor_table[i] || a->add_table[i] != b->add_table[i]) return 0;
@@ -129,13 +129,13 @@ void rtstate_cipher_reply(struct rtstate_cipher* cipher, uint32_t slot, uint8_t*
     if (slot == 2) {
         /* A connection made or ended: the extension starts afresh. */
         if (bytes >= 5 && (data[0] == 3 || data[0] == 5) && !data[2]) {
-            link = cipher_link(cipher, data + 3, 0);
+            link = rtstate_cipher_link(cipher, data + 3, 0);
             if (link) {
                 uint8_t* clear = (uint8_t*)link;
                 for (at = 0; at < sizeof(*link); ++at) clear[at] = 0;
             }
             if (data[0] == 3 && bytes >= 11) {
-                link = cipher_link(cipher, data + 3, 1);
+                link = rtstate_cipher_link(cipher, data + 3, 1);
                 if (link) {
                     link->known = 1;
                     for (at = 0; at < 6; ++at) link->address[at] = data[5 + at];
@@ -145,8 +145,8 @@ void rtstate_cipher_reply(struct rtstate_cipher* cipher, uint32_t slot, uint8_t*
         return;
     }
     if (slot != 1 || bytes < 11 || data[8] != HID_INPUT) return;
-    link = cipher_link(cipher, data, 0);
-    if (!link || cipher_same(&link->live, &link->game)) return;
+    link = rtstate_cipher_link(cipher, data, 0);
+    if (!link || rtstate_cipher_same(&link->live, &link->game)) return;
     /* Where the extension's bytes start behind the report's number. */
     const uint32_t report = data[9];
     if (report == 0x21u) {
@@ -168,15 +168,15 @@ void rtstate_cipher_reply(struct rtstate_cipher* cipher, uint32_t slot, uint8_t*
     if (end > bytes) end = bytes;
     for (; at < end; ++at, ++address) {
         uint8_t value = data[at];
-        if (cipher_scrambles(&link->live))
+        if (rtstate_cipher_scrambles(&link->live))
             value = rtcipher_plain(link->live.xor_table, link->live.add_table, value, address);
-        if (cipher_scrambles(&link->game))
+        if (rtstate_cipher_scrambles(&link->game))
             value = rtcipher_scramble(link->game.xor_table, link->game.add_table, value, address);
         data[at] = value;
     }
 }
 
-static struct rtstate_cipher_link* cipher_route(const struct rtstate_cipher* cipher, uint32_t route) {
+static struct rtstate_cipher_link* rtstate_cipher_route(const struct rtstate_cipher* cipher, uint32_t route) {
     uint32_t i;
     for (i = 0; i < 4; ++i) {
         if (route && cipher->links[i].handle == (CIPHER_LINK_USED | (route >> 16)))
@@ -190,7 +190,7 @@ void rtstate_cipher_save(const struct rtstate_cipher* cipher, const struct rtsta
     uint32_t i;
     uint32_t j;
     for (i = 0; i < 4; ++i) {
-        const struct rtstate_cipher_link* link = cipher_route(cipher, remote->links[i].route);
+        const struct rtstate_cipher_link* link = rtstate_cipher_route(cipher, remote->links[i].route);
         saved->mode[i] = link ? link->game.mode : RTSTATE_CIPHER_UNKNOWN;
         for (j = 0; j < 16; ++j) saved->written[i][j] = link ? link->game.written[j] : 0;
         for (j = 0; j < 6; ++j) saved->address[i][j] = link ? link->address[j] : 0;
@@ -204,7 +204,7 @@ int rtstate_same_remotes(const struct rtstate_cipher* cipher, const struct rtsta
     for (i = 0; i < 4; ++i) {
         const struct rtstate_cipher_link* link;
         if (!saved_remote->links[i].route) continue;
-        link = cipher_route(cipher, saved_remote->links[i].route);
+        link = rtstate_cipher_route(cipher, saved_remote->links[i].route);
         if (!link || !link->known) return 0;
         for (j = 0; j < 6; ++j) {
             if (link->address[j] != saved->address[i][j]) return 0;
@@ -213,8 +213,8 @@ int rtstate_same_remotes(const struct rtstate_cipher* cipher, const struct rtsta
     return 1;
 }
 
-static int cipher_known(const struct rtstate_key* key) {
-    return key->mode == RTSTATE_CIPHER_PLAIN || cipher_scrambles(key);
+static int rtstate_cipher_known(const struct rtstate_key* key) {
+    return key->mode == RTSTATE_CIPHER_PLAIN || rtstate_cipher_scrambles(key);
 }
 
 int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remote* saved_remote,
@@ -226,20 +226,20 @@ int rtstate_cipher_load(struct rtstate_cipher* cipher, const struct rtstate_remo
         struct rtstate_key key;
         int same;
         if (!(saved_remote->links[i].status & 2u)) continue;
-        link = cipher_route(cipher, saved_remote->links[i].route);
+        link = rtstate_cipher_route(cipher, saved_remote->links[i].route);
         key.mode = saved->mode[i];
         for (j = 0; j < 3; ++j) key.padding[j] = 0;
         for (j = 0; j < 16; ++j) key.written[j] = saved->written[i][j];
         for (j = 0; j < 8; ++j) key.xor_table[j] = key.add_table[j] = 0;
-        cipher_make(cipher->tables, &key);
+        rtstate_cipher_make(cipher->tables, &key);
         if (!link) return 0;
         /* Without a restart nothing needs changing while the key is still
          * the same, even one RiftWii can't read. Never in the middle of
          * setting an extension up: its key would be half the new one. */
         same = !restarted && key.mode == link->live.mode && key.mode != RTSTATE_CIPHER_ARMED;
         for (j = 0; j < 16; ++j) same &= key.written[j] == link->live.written[j];
-        if (!same && (!cipher_known(&link->live) || !cipher_known(&key))) return 0;
-        if (apply) cipher_copy(&link->game, &key);
+        if (!same && (!rtstate_cipher_known(&link->live) || !rtstate_cipher_known(&key))) return 0;
+        if (apply) rtstate_cipher_copy(&link->game, &key);
     }
     return 1;
 }
@@ -401,9 +401,9 @@ enum rtstate_result rtstate_moment(struct rtstate_wait* wait, const struct rtsta
     }
     if (sample->now - wait->quiet_since < RTSTATE_SECOND / 1000u) return RTSTATE_WAIT;
     if (!sample->ring || sample->ring_bytes > 0x04000000u ||
-        !(gc_list_between_pictures(sample->ring, sample->ring_bytes, sample->read) ||
+        !(gc_list_at_rest(sample->ring, sample->ring_bytes, sample->read, 0) == GC_LIST_WHOLE ||
           (sample->now - wait->started >= RTSTATE_PICTURE_WAIT &&
-           gc_list_at_rest(sample->ring, sample->ring_bytes, sample->read, 1)))) return RTSTATE_WAIT;
+           gc_list_at_rest(sample->ring, sample->ring_bytes, sample->read, 1) == GC_LIST_WHOLE))) return RTSTATE_WAIT;
     return RTSTATE_READY;
 }
 
@@ -1505,6 +1505,58 @@ static void rtstate_leave(volatile uint32_t* state) {
     __builtin_unreachable();
 }
 
+/* The processor sends graphics commands 32 bytes at a time. What waits for
+ * more stands in the register record: the count, then the bytes. */
+#define RTSTATE_PIPE 205u
+#define RTSTATE_PIPE_BYTES 32u
+#define RTSTATE_PIPE_TICKS (RTSTATE_SECOND / 1000u)
+#define RTSTATE_PI_FIFO ((volatile uint32_t*)0xCC00300Cu)
+#define RTSTATE_PI_FIFO_WRAP 0x20000000u  /* read back with the write place, not part of it */
+
+static void rtstate_put_pipe(const volatile uint32_t* regs) {
+    const volatile uint8_t* bytes = (const volatile uint8_t*)(regs + RTSTATE_PIPE + 1);
+    uint32_t i;
+    for (i = 0; i < regs[RTSTATE_PIPE] && i < RTSTATE_PIPE_BYTES; ++i) *(volatile uint8_t*)0xCC008000u = bytes[i];
+}
+
+/* Numbers from `from` to 31 into the pipe, until 32 bytes arrive in `line`. */
+static int rtstate_fill_pipe(volatile uint8_t* line, uint32_t from) {
+    const uint32_t started = rtstate_ticks();
+    line[RTSTATE_PIPE_BYTES - 1u] = 0xFF;
+    rt_flush((void*)line, RTSTATE_PIPE_BYTES);
+    for (; from < RTSTATE_PIPE_BYTES; ++from) *(volatile uint8_t*)0xCC008000u = (uint8_t)from;
+    __asm__ volatile("sync" : : : "memory");
+    do {
+        rt_invalidate((void*)line, RTSTATE_PIPE_BYTES);
+        if (line[RTSTATE_PIPE_BYTES - 1u] != 0xFF) return 1;
+    } while (rtstate_ticks() - started < RTSTATE_PIPE_TICKS);
+    return 0;
+}
+
+/* Nothing tells how much waits. As in the GameCube games' save states
+ * (gc_state_take_pipe), the pipe is turned to a buffer of ours and filled up
+ * with numbers: the last one to arrive tells how many bytes came before. As
+ * many numbers stay behind, and are filled up and sent there too. */
+static void rtstate_note_pipe(volatile uint32_t* state, volatile uint32_t* regs) {
+    volatile uint16_t* const control = (volatile uint16_t*)0xCC000002u;
+    volatile uint8_t* const line = (volatile uint8_t*)(state[111] - 32768u);
+    volatile uint8_t* const bytes = (volatile uint8_t*)(regs + RTSTATE_PIPE + 1);
+    uint32_t count = 0;
+    uint32_t i;
+    *control = regs[188] & ~0x10u;
+    for (i = 0; i < 3; ++i) RTSTATE_PI_FIFO[i] = (uint32_t)line & 0x1FFFFFFFu;
+    if (rtstate_fill_pipe(line, 0)) {
+        count = RTSTATE_PIPE_BYTES - 1u - line[RTSTATE_PIPE_BYTES - 1u];
+        if (count >= RTSTATE_PIPE_BYTES) count = 0;
+        for (i = 0; i < count; ++i) bytes[i] = line[i];
+        if (count) (void)rtstate_fill_pipe(line, count);
+    }
+    regs[RTSTATE_PIPE] = count;
+    for (i = 0; i < 3; ++i) RTSTATE_PI_FIFO[i] = regs[200 + i];
+    *control = regs[188];
+    rtstate_put_pipe(regs);
+}
+
 static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* check) {
     uint32_t* const regs = (uint32_t*)(state[111] + 1024);
     const uint32_t* const saved = (const uint32_t*)(state[111] + 3072);
@@ -1534,12 +1586,15 @@ static void rtstate_restore(volatile uint32_t* state, struct rtstate_check* chec
     }
     for (i = 0; i < 256; ++i) regs[i] = saved[i];
     cp[1] = regs[188] & ~1u;
+    /* Setting the pipe's address drops what the game before left in it. */
+    __asm__ volatile("mtspr 921,%0; isync" : : "r"(0x0C008000u));
     for (i = 0; i < 8; ++i) {
         cp[16 + i * 2] = regs[190 + i];
         cp[17 + i * 2] = regs[190 + i] >> 16;
     }
-    for (i = 0; i < 3; ++i) ((volatile uint32_t*)0xCC00300Cu)[i] = regs[200 + i];
+    for (i = 0; i < 3; ++i) RTSTATE_PI_FIFO[i] = regs[200 + i];
     cp[1] = regs[188];
+    rtstate_put_pipe(regs);
     *(volatile uint16_t*)0xCC005030u = regs[203] >> 16;
     *(volatile uint16_t*)0xCC005032u = regs[203];
     *(volatile uint16_t*)0xCC005036u = regs[204] >> 16;
@@ -1593,7 +1648,8 @@ static void rtstate_save(volatile uint32_t* state) {
     regs[187] = lower;
     regs[188] = *(volatile uint16_t*)0xCC000002u;
     for (i = 0; i < 8; ++i) regs[190 + i] = rtstate_fifo(i);
-    for (i = 0; i < 3; ++i) regs[200 + i] = ((volatile uint32_t*)0xCC00300Cu)[i];
+    for (i = 0; i < 3; ++i) regs[200 + i] = RTSTATE_PI_FIFO[i] & ~RTSTATE_PI_FIFO_WRAP;
+    rtstate_note_pipe(state, regs);
     regs[203] = state[107];
     regs[204] = state[108];
     for (i = 0; i < 8192; ++i) buffer[i] = 0;
@@ -1765,8 +1821,11 @@ void rtstate_poll(volatile uint32_t* state) {
     state[7] = 5;
     {
         const uint8_t* const list = (const uint8_t*)(base | 0xC0000000u);
-        if (!gc_list_at_rest(list, end - base, read - base, 0) &&
-            (start - state[6] < RTSTATE_PICTURE_WAIT || !gc_list_at_rest(list, end - base, read - base, 1))) return;
+        /* The rest of a command that is only half taken waits in the pipe.
+         * Look again later: the chip could not take it up after a load. */
+        if (gc_list_at_rest(list, end - base, read - base, 0) != GC_LIST_WHOLE &&
+            (start - state[6] < RTSTATE_PICTURE_WAIT ||
+             gc_list_at_rest(list, end - base, read - base, 1) != GC_LIST_WHOLE)) return;
     }
     state[7] = 6;
     base = rtstate_ticks();
