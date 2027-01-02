@@ -240,9 +240,8 @@ void MarkPlayFailed() {
     // Added to the note, never written over it: a full card may have room for
     // a line, and one that takes nothing leaves the note as it was.
     if (FILE* f = std::fopen(kPlayUndoPath, "ab")) {
-        std::fputs(kPlayUndoFailed, f);
-        std::fclose(f);
-        g_play_undo_marked = true;
+        const bool written = std::fputs(kPlayUndoFailed, f) >= 0;
+        g_play_undo_marked = std::fclose(f) == 0 && written;
     }
 }
 
@@ -512,6 +511,8 @@ void ForgetCardHistoryAndOrder() {
     g_case_colours_loaded = false;
     g_history = PlayHistory{};
     g_history_loaded = false;
+    g_history_blocked = false;
+    g_history_from_backup = false;
     g_totals = PlayTotals{};
     g_totals_loaded = false;
     g_totals_blocked = false;
