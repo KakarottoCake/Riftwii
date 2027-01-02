@@ -84,7 +84,11 @@ void TakeBackPlay();
 // SettleLastPlay, at every start once the card and the log are there, puts it back
 // when that launch failed (PlayUnsettled, wii/core/restart.hpp) and takes the
 // note away; the note of a game that ran goes too.
+// MarkPlayFailed adds to the note that the launch is known to have failed, for
+// a next start that is not RiftWii's own restart: the crash screen (the player
+// may turn the Wii off there) and a history that can't be saved.
 void KeepPlayUndo();
+void MarkPlayFailed();
 void SettleLastPlay();
 // The tile launched (the game ID, or a profile's key), kept in
 // sd:/riftwii/last_tile.txt even with the history off: a problem report

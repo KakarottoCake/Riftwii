@@ -16,6 +16,7 @@
 
 #include "console.hpp"
 #include "di.hpp"
+#include "gameextras.hpp"
 #include "guiscript.hpp"
 #include "log.hpp"
 #include "menu.h"
@@ -194,6 +195,7 @@ void* SaveReport(void*) {
         g_saved = std::fputs(g_report, f) >= 0;
         g_saved = std::fclose(f) == 0 && g_saved;
     }
+    MarkPlayFailed();  // a crash during a launch: the player may turn the Wii off from here
     g_save_done = true;
     return nullptr;
 }
